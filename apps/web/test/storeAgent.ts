@@ -25,6 +25,7 @@ vi.mock("../src/components/launcher/installSession", () => ({
     const controller = new AbortController();
     return {
       signal: controller.signal,
+      failureCategory: undefined,
       current,
       cancel: () => controller.abort(),
       thread: Promise.resolve(thread),

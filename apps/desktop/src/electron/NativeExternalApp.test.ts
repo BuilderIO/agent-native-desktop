@@ -563,6 +563,7 @@ describe("createNativeExternalApps", () => {
     const payload = Buffer.from("ghostty-dmg");
     const runner = makeRunner("ghostty");
     const spawn = vi.fn(runner.spawn);
+    const prepare = vi.fn(async () => ({ file: "/helper", args: [] }));
     let wrongProfile = false;
     const execFile = vi.fn<NativeExternalRunner["execFile"]>(async (file, args) => {
       if (file === "/bin/ps") {
@@ -580,6 +581,7 @@ describe("createNativeExternalApps", () => {
         ...runner,
         spawn,
         execFile,
+        ghosttyTabs: { prepare, start: vi.fn(), stop: vi.fn() },
         systemSearchPaths: { ghostty: [personal] },
         fetchImpl: async () => new Response(payload),
       },
@@ -592,7 +594,13 @@ describe("createNativeExternalApps", () => {
       },
     );
     expect((await apps.status("ghostty")).installed).toBe(false);
-    expect(await apps.install("ghostty")).toMatchObject({ source: "managed", appPath: managed });
+    await expect(apps.setMod("ghostty", "toggle-tabs", true)).rejects.toThrow("Install Ghostty");
+    expect(prepare).not.toHaveBeenCalled();
+    expect(await apps.install("ghostty")).toMatchObject({
+      source: "managed",
+      appPath: managed,
+      enabledMods: [],
+    });
     await apps.launch("ghostty");
     await apps.launch("ghostty");
     expect(spawn).toHaveBeenCalledOnce();
@@ -618,6 +626,59 @@ describe("createNativeExternalApps", () => {
     expect((await apps.status("ghostty")).installed).toBe(false);
     await NodeFSP.access(NodePath.join(personal, "Contents/MacOS/ghostty"));
   });
+
+  it.each(["toggle-tabs", "natural-language-terminal", "fix-this-error"])(
+    "defers Accessibility for %s until Open, then retries on the same Ghostty process",
+    async (modId) => {
+      const root = await makeTempDir();
+      const app = NodePath.join(root, "ghostty", "Ghostty.app");
+      await createFakeBundle(app, "ghostty");
+      const runner = makeRunner("ghostty");
+      const spawn = vi.fn(runner.spawn);
+      const prepare = vi.fn(async () => ({ file: "/helper", args: [] }));
+      const start = vi.fn(async () => {});
+      const sync = vi.fn(async () => {});
+      const shortcuts: NativeExternalRunner = {
+        ...runner,
+        spawn,
+        ghosttyTabs: { prepare, start, stop: vi.fn() },
+        ghosttyHud: { prepare, sync, stop: vi.fn() },
+        execFile: async (file, args) => {
+          if (file !== "/bin/ps") return runner.execFile(file, args);
+          const [exe, flags] = spawn.mock.calls[0]!;
+          return { stdout: "S " + [exe, ...flags].join(" "), stderr: "" };
+        },
+      };
+
+      const apps = createNativeExternalApps(root, true, shortcuts);
+      const saved = await apps.setMod("ghostty", modId, true);
+      expect(saved).toMatchObject({ installed: true, running: false, enabledMods: [modId] });
+      expect(prepare).not.toHaveBeenCalled();
+      expect(spawn).not.toHaveBeenCalled();
+
+      const reopened = createNativeExternalApps(root, true, shortcuts);
+      prepare.mockRejectedValueOnce(new Error("Grant Accessibility access"));
+      await expect(reopened.launch("ghostty")).rejects.toThrow("Accessibility");
+      expect(start).not.toHaveBeenCalled();
+      expect(sync).not.toHaveBeenCalled();
+      expect(await reopened.status("ghostty")).toMatchObject({
+        running: true,
+        enabledMods: [modId],
+      });
+
+      await reopened.launch("ghostty");
+      expect(spawn).toHaveBeenCalledOnce();
+      expect(prepare).toHaveBeenCalledTimes(2);
+      if (modId === "toggle-tabs") expect(start).toHaveBeenCalledWith(process.pid, app);
+      else
+        expect(sync).toHaveBeenCalledWith(
+          process.pid,
+          app,
+          [modId],
+          reopened.profileDir("ghostty"),
+        );
+    },
+  );
 
   it("attaches Toggle tabs only to the isolated Ghostty process and detaches it on disable or removal", async () => {
     const root = await makeTempDir();
@@ -651,8 +712,10 @@ describe("createNativeExternalApps", () => {
     expect(ghosttyTabs.start).toHaveBeenCalledWith(process.pid, app);
     await apps.setMod("ghostty", "toggle-tabs", false);
     expect(ghosttyTabs.stop).toHaveBeenCalledOnce();
+    ghosttyTabs.prepare.mockClear();
     command = "unrelated-process " + apps.profileDir("ghostty");
     await apps.setMod("ghostty", "toggle-tabs", true);
+    expect(ghosttyTabs.prepare).not.toHaveBeenCalled();
     expect(ghosttyTabs.start).toHaveBeenCalledTimes(1);
     await apps.launch("ghostty");
     expect(ghosttyTabs.start).toHaveBeenCalledTimes(2);

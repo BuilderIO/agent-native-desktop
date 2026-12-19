@@ -1,4 +1,5 @@
 import "~/index.css";
+import { FLUSH_EDITORS_EVENT } from "@agent-native/shell/unsavedEditors";
 import { GTProvider, useGT } from "gt-react";
 import { expect, it, vi } from "vite-plus/test";
 import { EnvironmentId, ThreadId } from "@t3tools/contracts";
@@ -14,7 +15,31 @@ import {
 } from "./library";
 import { uninstallApp } from "./uninstall";
 import { removeNativeMod } from "./removalRecovery";
-import type { runBackgroundAction } from "./backgroundAction";
+import { manageInstalledApp, type runBackgroundAction } from "./backgroundAction";
+
+const chat = vi.hoisted(() => ({
+  run: { id: "run", userMessageId: "request", status: "running" },
+  stopping: false,
+}));
+vi.mock("~/state/environments", async (original) => ({
+  ...(await original<typeof import("~/state/environments")>()),
+  readPrimaryEnvironmentId: () => "local",
+}));
+vi.mock("~/state/entities", async (original) => ({
+  ...(await original<typeof import("~/state/entities")>()),
+  readThreadShell: () => ({ source: { latestRunStopRequested: chat.stopping }, archivedAt: null }),
+}));
+vi.mock("~/state/threads", async (original) => {
+  const { Atom } = await import("effect/reactivity");
+  const actual = await original<typeof import("~/state/threads")>();
+  return {
+    ...actual,
+    environmentThreadDetails: {
+      ...actual.environmentThreadDetails,
+      quietThreadAtom: () => Atom.make({ projection: { runs: [chat.run] } }),
+    },
+  };
+});
 
 const { source, remove, handoff, forget } = vi.hoisted(() => {
   const remove = vi.fn();
@@ -55,6 +80,7 @@ it.each([
   "cancelled",
   "dirty",
   "edited",
+  "stale",
 ] as const)(
   "honors the uninstall dialog and retains the right FigCraft receipt after %s",
   async (outcome) => {
@@ -91,15 +117,28 @@ it.each([
     await using screen = await render(
       <GTProvider translations={{ en: {} }} locale="en">
         <Control done={finished.resolve} />
-        {outcome === "edited" && <iframe title="Drawing" data-editor-id={app.id} />}
+        {(outcome === "edited" || outcome === "stale") && (
+          <iframe
+            title="Drawing"
+            sandbox="allow-same-origin"
+            data-editor-id={app.id}
+            data-unsaved-changes="false"
+          />
+        )}
       </GTProvider>,
     );
+    const failedFlush = (event: Event) => {
+      (event as CustomEvent<{ pending: Promise<boolean>[] }>).detail.pending.push(
+        Promise.resolve(false),
+      );
+    };
     try {
       await screen.getByRole("button", { name: "Remove FigCraft" }).click();
       const dialog = page.getByRole("alertdialog");
       await dialog.getByText("1 installed mod").click();
       await expect.element(dialog.getByText("Align layers")).toBeVisible();
       await expect.element(dialog.getByText("Paste Table")).not.toBeInTheDocument();
+      if (outcome === "stale") window.addEventListener(FLUSH_EDITORS_EVENT, failedFlush);
       if (outcome === "edited") {
         const frame = screen.container.querySelector("iframe")!;
         frame.dataset.unsavedChanges = "true";
@@ -114,7 +153,8 @@ it.each([
         expect(frame.contentDocument!.body.textContent).toBe("Unsaved drawing");
         expect(removalReceipt(app.id)).toBe(receipt);
       }
-      const blocked = outcome === "deny" || outcome === "dirty" || outcome === "edited";
+      const blocked =
+        outcome === "deny" || outcome === "dirty" || outcome === "edited" || outcome === "stale";
       const removed = outcome === "clean" || outcome === "partial";
       expect(remove).toHaveBeenCalledTimes(blocked ? 0 : outcome === "partial" ? 2 : 1);
       expect(handoff).toHaveBeenCalledTimes(blocked || outcome === "clean" ? 0 : 1);
@@ -126,11 +166,113 @@ it.each([
       expect(installed).toBe(!removed);
       expect(sibling.installed).toBe(true);
     } finally {
+      window.removeEventListener(FLUSH_EDITORS_EVENT, failedFlush);
       remove.mockResolvedValue(undefined);
       await removeEditor(app);
     }
   },
 );
+
+const chatRef = { environmentId: EnvironmentId.make("local"), threadId: ThreadId.make("chat") };
+const uninstall = {
+  operation: "manageApp",
+  target: "installed",
+  action: "uninstall",
+  app: app.id,
+} as const;
+
+it("rejects hidden, foreign, uninstalled and mod-scoped chat uninstalls before confirmation", async () => {
+  vi.clearAllMocks();
+  rememberNativeInstall(app.id, "1");
+  const visible = () => true;
+  try {
+    const remote = { ...chatRef, environmentId: EnvironmentId.make("remote") };
+    expect((await manageInstalledApp(remote, uninstall, visible)).status).toBe("unavailable");
+    expect((await manageInstalledApp(chatRef, uninstall, () => false)).status).toBe("unavailable");
+    expect(
+      (await manageInstalledApp(chatRef, { ...uninstall, app: "excalidraw" }, visible)).status,
+    ).toBe("unavailable");
+    expect(
+      (await manageInstalledApp(chatRef, { ...uninstall, modId: "align" }, visible)).status,
+    ).toBe("unavailable");
+    expect(source).not.toHaveBeenCalled();
+    expect(remove).not.toHaveBeenCalled();
+    expect(handoff).not.toHaveBeenCalled();
+    expect(isAppInstalled(app.id)).toBe(true);
+  } finally {
+    remove.mockResolvedValue(undefined);
+    await removeEditor(app);
+  }
+});
+
+it.each([
+  "confirmed",
+  "declined",
+  "dirty",
+  "hidden",
+  "stopped",
+  "superseded",
+  "replaced",
+  "failed",
+] as const)("uninstalls only the confirmed app in the requesting chat (%s)", async (outcome) => {
+  vi.clearAllMocks();
+  chat.run.id = "run";
+  chat.stopping = false;
+  let visible = true;
+  rememberNativeInstall(app.id, "1");
+  const before = removalReceipt(app.id);
+  let installed = true;
+  source.mockImplementation(async ({ action }) =>
+    action === "reviewedList"
+      ? {
+          reviewedStatus: {
+            items: [{ appId: app.id, id: "align", name: "Align layers", installed }],
+          },
+        }
+      : { dirty: outcome === "dirty" },
+  );
+  remove.mockImplementation(async () => {
+    if (outcome === "failed") throw new Error("Locked file /private/fixture");
+    installed = false;
+  });
+  try {
+    const result = manageInstalledApp(chatRef, uninstall, () => visible);
+    const dialog = page.getByRole("alertdialog");
+    await expect.element(dialog.getByText("Uninstall FigCraft?")).toBeVisible();
+    await dialog.getByText("1 installed mod").click();
+    await expect.element(dialog.getByText("Align layers")).toBeVisible();
+    expect(remove).not.toHaveBeenCalled();
+    if (outcome === "confirmed") {
+      const duplicate = await manageInstalledApp(chatRef, uninstall, () => true);
+      expect(duplicate.status).toBe("busy");
+      expect(page.getByRole("alertdialog").elements()).toHaveLength(1);
+    }
+    if (outcome === "hidden") visible = false;
+    if (outcome === "stopped") chat.stopping = true;
+    if (outcome === "superseded") chat.run.id = "later";
+    if (outcome === "replaced") rememberNativeInstall(app.id, "1");
+    await dialog
+      .getByRole("button", { name: outcome === "declined" ? "Cancel" : "Uninstall" })
+      .click();
+    const receipt = await result;
+    const success = outcome === "confirmed";
+    expect(receipt.status).toBe(success ? "ok" : outcome === "failed" ? "failed" : "declined");
+    expect(receipt.message).not.toContain("/private");
+    if (success) expect(receipt.installed).toBe(false);
+    expect(remove).toHaveBeenCalledTimes(success || outcome === "failed" ? 1 : 0);
+    expect(handoff).not.toHaveBeenCalled();
+    expect(forget).toHaveBeenCalledTimes(success ? 1 : 0);
+    expect(isAppInstalled(app.id)).toBe(!success);
+    expect(
+      !!JSON.parse(localStorage.getItem("agent-native:launcher-library:v1")!).installed[app.id],
+    ).toBe(!success);
+    if (!success && outcome !== "replaced") expect(removalReceipt(app.id)).toBe(before);
+    if (outcome === "replaced") expect(removalReceipt(app.id)).not.toBe(before);
+  } finally {
+    remove.mockResolvedValue(undefined);
+    if (isAppInstalled(app.id)) await removeEditor(app);
+  }
+});
 
 it.each(["host cleanup", "mod verification"])(
   "keeps a replacement receipt for the same version during %s",

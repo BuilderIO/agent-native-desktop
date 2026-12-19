@@ -1715,16 +1715,31 @@ export async function acquireById(
         entry.catalogId &&
         (entry.catalogId === id || firstPartyStoreApps.get(entry.catalogId) === id),
     );
-    if (action === "pin_to_dock" || !app || (action === "open" && !isWorkspaceInstalled(app)))
+    if (
+      action === "pin_to_dock" ||
+      !app?.catalogId ||
+      (action === "open" && !isWorkspaceInstalled(app))
+    )
       return { status: "unavailable" as const };
-    if (action === "get" && !setWorkspaceInstalled(app, true))
-      return { status: "failed" as const, detail: session.error };
-    if (!visible()) return { status: "superseded" as const, detail: app.displayName };
-    const opened = await openWorkspaceApp(app, "panel", { persist: false }).catch(() => null);
-    if (!opened)
-      return { status: "failed" as const, detail: m(msg("Could not open this app. Try again.")) };
-    recordLaunch(app, "agent");
-    return { status: "opened" as const, detail: app.displayName, workspace: true };
+    const finishGet =
+      action === "get" ? measureGet({ appId: app.catalogId, appKind: "workspace" }) : undefined;
+    let outcome: "installed" | "unverified" = "unverified";
+    try {
+      if (action === "get" && !setWorkspaceInstalled(app, true))
+        return { status: "failed" as const, detail: session.error };
+      if (!visible()) {
+        outcome = "installed";
+        return { status: "superseded" as const, detail: app.displayName };
+      }
+      const opened = await openWorkspaceApp(app, "panel", { persist: false }).catch(() => null);
+      if (!opened)
+        return { status: "failed" as const, detail: m(msg("Could not open this app. Try again.")) };
+      recordLaunch(app, "agent");
+      outcome = "installed";
+      return { status: "opened" as const, detail: app.displayName, workspace: true };
+    } finally {
+      finishGet?.(outcome);
+    }
   }
   if (action === "open" && hasSource && /^app-[a-f0-9]{24}$/.test(id)) {
     const requestedFrom = selection;
@@ -1848,6 +1863,25 @@ export type ContinueInstall = (visible: () => boolean) => ReturnType<typeof acqu
 
 type StoreInstall = { current: () => boolean; install: AppInstall };
 
+function measureGet(
+  app: { appId: string; appKind: string; modId?: string; source?: "store" },
+  startedAt = Date.now(),
+) {
+  trackDesktopEvent("desktop.app.install_started", app);
+  return (outcome: "installed" | "cancelled" | "unverified", errorCategory = "unknown") => {
+    const result = { ...app, durationMs: Math.max(0, Date.now() - startedAt) };
+    if (outcome === "installed") {
+      const version =
+        app.appKind === "workspace" ? undefined : session.library.installed[app.appId]?.version;
+      trackDesktopEvent("desktop.app.installed", { ...result, ...(version ? { version } : {}) });
+    } else if (outcome === "cancelled") {
+      trackDesktopEvent("desktop.app.install_cancelled", result);
+    } else {
+      trackDesktopEvent("desktop.app.install_failed", { ...result, action: "get", errorCategory });
+    }
+  };
+}
+
 // A click reserves progress only. Only the matching agent tool receives the installer.
 // A completed provider turn alone is never evidence that an app was installed.
 async function runStoreInstall(
@@ -1860,6 +1894,13 @@ async function runStoreInstall(
     install.finish("cancelled");
     return false;
   }
+  // One accepted selection includes connection, agent turns and any prerequisite repair.
+  const finishGet = measureGet({
+    appId: id,
+    appKind: firstPartyStoreApps.has(id) ? "workspace" : appKindFor(id),
+    source: "store",
+  });
+  let errorCategory: string | undefined;
   const readiness = { ...Promise.withResolvers<boolean>(), jobs: new Set<string>() };
   openingForMods.set(id, readiness);
   ++selection;
@@ -1889,6 +1930,7 @@ async function runStoreInstall(
       running = run(current);
       const result = await running;
       running = undefined;
+      errorCategory = result.status === "failed" ? classifyErrorCategory(result.detail) : undefined;
       declined = result.status === "declined" || install.signal.aborted;
       receipt =
         !declined && (result.status === "opened" || result.status === "superseded") && verified();
@@ -1906,7 +1948,8 @@ async function runStoreInstall(
     });
     complete = claimed && receipt && !install.signal.aborted && verified();
     return complete;
-  } catch {
+  } catch (cause) {
+    errorCategory = classifyErrorCategory(cause);
     return false;
   } finally {
     // A stopped turn may settle before its host IPC. Keep this app reserved until it drains.
@@ -1919,9 +1962,16 @@ async function runStoreInstall(
       getting: session.getting.filter((item) => item !== id),
       cancelEditorGet,
     });
-    install.finish(
-      complete ? "installed" : declined || install.signal.aborted ? "cancelled" : "unverified",
+    const outcome = complete
+      ? "installed"
+      : declined || install.signal.aborted
+        ? "cancelled"
+        : "unverified";
+    finishGet(
+      install.failureCategory ? "unverified" : outcome,
+      install.failureCategory ?? errorCategory,
     );
+    install.finish(outcome);
   }
 }
 
@@ -2046,13 +2096,13 @@ export async function acquire(
     (typeof input === "string" || input.current());
   const startedAt = Date.now();
   const kind = appKindFor(app.id);
-  if (action === "get" && !continuing) {
-    trackDesktopEvent("desktop.app.install_started", {
-      appId: app.id,
-      appKind: kind,
-      ...(modId ? { modId } : {}),
-    });
-  }
+  // A Store continuation is one attempt inside runStoreInstall, including any repair.
+  const finishGet =
+    action === "get" && !continuing
+      ? measureGet({ appId: app.id, appKind: kind, ...(modId ? { modId } : {}) }, startedAt)
+      : undefined;
+  let getOutcome: "installed" | "cancelled" | "unverified" = "cancelled";
+  let errorCategory: string | undefined;
   // Collect selections while stock downloads. The existing mod queue waits on this
   // acquisition instead of attempting a second Get or starting a source checkout.
   const readiness = beforeOpen
@@ -2157,7 +2207,6 @@ export async function acquire(
         : undefined;
     // A declined native download returns the original uninstalled status.
     if (appFlowyVersion === null) {
-      trackDesktopEvent("desktop.app.install_cancelled", { appId: app.id, appKind: kind });
       return "declined" as const;
     }
     const nativeMailspring =
@@ -2216,13 +2265,7 @@ export async function acquire(
         } else {
           rememberInstall(app, { url: "", version, checkedAt: Date.now() });
         }
-        trackDesktopEvent("desktop.app.installed", {
-          appId: app.id,
-          appKind: kind,
-          ...(version ? { version } : {}),
-          ...(modId ? { modId } : {}),
-          durationMs: Math.max(0, Date.now() - startedAt),
-        });
+        getOutcome = isAppInstalled(app.id) ? "installed" : "unverified";
         if (!stillHere()) return "superseded" as const;
         present(version);
         return;
@@ -2280,7 +2323,6 @@ export async function acquire(
         );
       });
       if (installed.setupIssue === "cancelled") {
-        trackDesktopEvent("desktop.app.install_cancelled", { appId: app.id, appKind: kind });
         return "declined" as const;
       }
       if (!installed.editionUrl && installed.setupError && chatRequest)
@@ -2307,7 +2349,6 @@ export async function acquire(
       });
       // Declining the desktop's setup prompt is a choice, not an error. Nothing is installed.
       if (prepared.setupIssue === "cancelled") {
-        trackDesktopEvent("desktop.app.install_cancelled", { appId: app.id, appKind: kind });
         return "declined" as const;
       }
       if (!prepared.workspace) throw new Error(m(msg("Could not set up this app. Try again.")));
@@ -2393,7 +2434,10 @@ export async function acquire(
     if (opensWebsite(app)) {
       if (action === "get") {
         rememberNativeInstall(app.id, "hosted");
-        if (!isAppInstalled(app.id)) return;
+        if (!isAppInstalled(app.id)) {
+          getOutcome = "unverified";
+          return;
+        }
       }
     } else if (
       old ||
@@ -2405,15 +2449,7 @@ export async function acquire(
     ) {
       rememberInstall(app, result);
     }
-    if (action === "get") {
-      trackDesktopEvent("desktop.app.installed", {
-        appId: app.id,
-        appKind: kind,
-        ...(result.version ? { version: result.version } : {}),
-        ...(modId ? { modId } : {}),
-        durationMs: Math.max(0, Date.now() - startedAt),
-      });
-    }
+    getOutcome = isAppInstalled(app.id) ? "installed" : "unverified";
     if (prerequisite) return;
     if (modId) toggleMod(app.id, modId, true);
     if (!stillHere()) {
@@ -2434,14 +2470,18 @@ export async function acquire(
       }
     }
   } catch (error) {
-    trackDesktopEvent(action === "get" ? "desktop.app.install_failed" : "desktop.app.open_failed", {
-      appId: app.id,
-      appKind: kind,
-      action,
-      ...(modId ? { modId } : {}),
-      durationMs: Math.max(0, Date.now() - startedAt),
-      errorCategory: classifyErrorCategory(error),
-    });
+    errorCategory = classifyErrorCategory(error);
+    getOutcome = signal?.aborted ? "cancelled" : "unverified";
+    if (action !== "get") {
+      trackDesktopEvent("desktop.app.open_failed", {
+        appId: app.id,
+        appKind: kind,
+        action,
+        ...(modId ? { modId } : {}),
+        durationMs: Math.max(0, Date.now() - startedAt),
+        errorCategory,
+      });
+    }
     if (prerequisite) {
       const reason = formatLauncherError(error, "");
       if (reason) prerequisiteErrors.set(app.id, reason);
@@ -2483,6 +2523,7 @@ export async function acquire(
       retry: () => void acquire(app, input, modId, true),
     });
   } finally {
+    finishGet?.(getOutcome, errorCategory);
     if (opening && session.opening === opening) patch({ opening: null });
     setGetStage(app.id, null);
     if (readiness) {

@@ -1,3 +1,4 @@
+import { EnvironmentId } from "@t3tools/contracts";
 import type { AppInstall } from "./installChat";
 import { afterEach, expect, it, vi } from "vite-plus/test";
 
@@ -27,17 +28,26 @@ async function studio(
   });
   vi.stubGlobal("launcherPackages", { source, macToolsSupported: true });
   const library = await import("./library");
-  return { library, actions: () => source.mock.calls.map(([request]) => request.action) };
+  const events: string[] = [];
+  const { configureDesktopAnalytics } = await import("~/lib/analytics");
+  configureDesktopAnalytics({
+    getPrimaryEnvironmentId: () => EnvironmentId.make("test"),
+    send: (_, { event }) => {
+      if (event.startsWith("desktop.app.install")) events.push(event);
+    },
+  });
+  return { library, events, actions: () => source.mock.calls.map(([request]) => request.action) };
 }
 
 it("builds the curated openDAW edition before opening its own tab and reuses it", async () => {
-  const { library, actions } = await studio({ saved: true });
+  const { library, events, actions } = await studio({ saved: true });
   expect(await library.acquireById("opendaw", "get")).toMatchObject({ status: "opened" });
   expect(actions()).toEqual(["editorInstall", "open"]);
   expect(library.activeEditor()).toBe("opendaw");
   library.closeEditor("opendaw");
   expect(await library.acquireById("opendaw", "open")).toMatchObject({ status: "opened" });
   expect(actions().slice(2)).toEqual(["close", "open"]);
+  expect(events).toEqual(["desktop.app.install_started", "desktop.app.installed"]);
 });
 
 it.each([
@@ -49,9 +59,15 @@ it.each([
       "openDAW needs Rust nightly through rustup with rust-src and the wasm32-unknown-unknown target.",
   },
 ])("keeps openDAW closed if setup ends with %j", async (build) => {
-  const { library, actions } = await studio(build);
+  const { library, events, actions } = await studio(build);
   const result = await library.acquireById("opendaw", "get");
   expect(result.status).not.toBe("opened");
+  expect(events).toEqual([
+    "desktop.app.install_started",
+    build.setupIssue === "cancelled"
+      ? "desktop.app.install_cancelled"
+      : "desktop.app.install_failed",
+  ]);
   if (build.setupError) {
     expect(result).toMatchObject({
       status: "failed",
@@ -83,6 +99,7 @@ function session() {
   const abort = new AbortController();
   const install = {
     signal: abort.signal,
+    failureCategory: undefined,
     cancel: () => abort.abort(),
     finish: vi.fn(),
     current: () => true,

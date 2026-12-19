@@ -74,7 +74,7 @@ const update = (ref: ScopedThreadRef, app: string) =>
   manageInstalledApp(
     ref,
     { operation: "manageApp", target: "installed", app, action: "update" },
-    false,
+    () => false,
   );
 const ok = { status: "ok", message: "Verified." } as const;
 it("isolates simultaneous app actions and retains only a locator after the initiating run", async () => {
@@ -155,8 +155,8 @@ it("requires foreground intent for a mod outside an active handoff", async () =>
     app: "music",
     modId: "meter",
   } as const;
-  expect((await manageInstalledApp(ref, input, false)).status).toBe("unavailable");
-  expect(await manageInstalledApp(ref, input, true)).toEqual(ok);
+  expect((await manageInstalledApp(ref, input, () => false)).status).toBe("unavailable");
+  expect(await manageInstalledApp(ref, input, () => true)).toEqual(ok);
   expect(handler).toHaveBeenCalledTimes(1);
 });
 
@@ -202,9 +202,13 @@ it("does not grant a stopped, offline, or superseded action and retains a verifi
   expect(execute).toHaveBeenCalledOnce();
 });
 
-it.each([undefined, "native-profile"])(
-  "reopens the same interrupted conversation after restart and only replaces a closed conversation once (%s)",
-  async (modId) => {
+it.each([
+  { action: "restore", modId: undefined },
+  { action: "restore", modId: "native-profile" },
+  { action: "uninstall", modId: undefined },
+] as const)(
+  "reopens the same interrupted conversation after restart and only replaces a closed conversation once ($action, $modId)",
+  async ({ action, modId }) => {
     const storage = new Map<string, string>();
     vi.stubGlobal(
       "window",
@@ -220,7 +224,7 @@ it.each([undefined, "native-profile"])(
       const request = {
         appId: "photo",
         ...(modId ? { modId } : {}),
-        action: "restore" as const,
+        action,
         title: "Photo",
         execute: vi.fn(async () => ({ status: "failed" as const, message: "/private/local/path" })),
         retryable: false,
@@ -230,7 +234,7 @@ it.each([undefined, "native-profile"])(
         target: "installed",
         app: "photo",
         ...(modId ? { modId } : {}),
-        action: "restore",
+        action,
       } as const;
       let first!: ScopedThreadRef;
       fake.send.mockImplementationOnce(async (ref: ScopedThreadRef) => {
@@ -238,12 +242,12 @@ it.each([undefined, "native-profile"])(
         const wrong = await manageInstalledApp(
           ref,
           { ...input, modId: "checkpoint-history" },
-          false,
+          () => false,
         );
         expect(wrong.status).toBe("unavailable");
         expect(request.execute).not.toHaveBeenCalled();
-        await manageInstalledApp(ref, input, false);
-        await manageInstalledApp(ref, input, false);
+        await manageInstalledApp(ref, input, () => false);
+        await manageInstalledApp(ref, input, () => false);
         fake.runs.get(ref.threadId)!.status = "interrupted";
       });
       expect((await runBackgroundAction(request)).status).toBe("failed");
@@ -256,7 +260,9 @@ it.each([undefined, "native-profile"])(
       );
       expect(await restarted.openBackgroundAction(request, router)).toBe(true);
       expect(fake.open).toHaveBeenLastCalledWith(router, first);
-      expect((await restarted.manageInstalledApp(first, input, true)).status).toBe("unavailable");
+      expect((await restarted.manageInstalledApp(first, input, () => true)).status).toBe(
+        "unavailable",
+      );
       const count = fake.counter;
       fake.disconnected = true;
       expect(await restarted.openBackgroundAction(request, router)).toBe(false);
