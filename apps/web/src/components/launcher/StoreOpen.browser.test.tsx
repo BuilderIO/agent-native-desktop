@@ -39,6 +39,7 @@ import {
   editors,
   rememberNativeInstall,
   removeEditor,
+  requestStoreDetail,
   selectLauncherPage,
   setAppPaneHidden,
   setEditor,
@@ -504,6 +505,62 @@ it.each(["All apps", "Excalidraw"])(
     }
   },
 );
+
+it("returns to the linked mod after leaving provider settings without connecting", async () => {
+  const mod = "filmcraft-copy-chapters";
+  const { manifest, patchId } = sourcePackages[mod];
+  const item = {
+    appId: manifest.app,
+    id: manifest.app + ":" + patchId,
+    name: manifest.title,
+    description: manifest.description,
+    installed: false,
+    canUndo: false,
+    phase: "idle",
+  };
+  source.mockResolvedValue({
+    apps: [],
+    listings: [],
+    mods: [],
+    base: manifest.base,
+    editorPatches: [manifest.app],
+    reviewedStatus: { items: [item], busy: false, canRetry: false },
+  });
+  connection.ready = false;
+  requestStoreDetail({ tab: "mods", mod });
+  try {
+    await using screen = await render(
+      <GTProvider translations={{ en: {} }} locale="en">
+        <TooltipProvider>
+          <div className="h-screen">
+            <Shopping mountBehindSettings />
+          </div>
+        </TooltipProvider>
+      </GTProvider>,
+      { router: "/#store" },
+    );
+    const router = screen.router!;
+    const back = page.getByRole("button", { name: "Back to mods" });
+    const get = page.getByRole("button", { name: "Get Copy chapters", exact: true });
+    await expect.element(back).toBeVisible();
+    await get.click();
+    readConnectAi()!.onMoreProviders!(router);
+    await expect.element(back).not.toBeInTheDocument();
+    await router.navigate({ href: "/#store", replace: true });
+    await expect.element(back).toBeVisible();
+    await expect.element(page.getByText("for FilmCraft", { exact: true })).toBeVisible();
+    await expect.element(get).toBeEnabled();
+    expect(await resolveAppInstallThread(manifest.app)).toBeNull();
+    await back.click();
+    await expect.element(back).not.toBeInTheDocument();
+    await expect
+      .element(screen.getByRole("tab", { name: "Mods" }))
+      .toHaveAttribute("aria-selected", "true");
+  } finally {
+    connection.ready = true;
+    requestStoreDetail(null);
+  }
+});
 
 it("restores the search and app detail only when returning to the same visit", async () => {
   await page.viewport(1024, 520);
