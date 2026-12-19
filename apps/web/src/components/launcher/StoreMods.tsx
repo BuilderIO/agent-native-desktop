@@ -960,7 +960,7 @@ export function BuiltInMods({
           ) : (
             <T>Could not check workspace mods.</T>
           )}
-          <Button size="sm" variant="outline" onClick={mods.refresh}>
+          <Button size="sm" variant="outline" disabled={mods.checking} onClick={mods.refresh}>
             <T>Retry</T>
           </Button>
         </div>
