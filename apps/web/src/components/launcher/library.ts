@@ -2131,9 +2131,9 @@ export async function acquire(
   // itself, so it cannot recursively open another conversation.
   // Only messages authored by the launcher may be rendered when chat is unavailable.
   let installSummary: string | undefined;
-  function installFailure(summary: string) {
+  function installFailure(summary: string, cause?: unknown) {
     installSummary = summary;
-    return new Error(summary);
+    return new Error(summary, { cause });
   }
   try {
     if (app.id === t3App.id && closingT3) await closingT3;
@@ -2300,8 +2300,8 @@ export async function acquire(
         (action === "open" && (!app.url || (!old && releaseStockApps.has(app.id)))))
         ? // Fetches the pinned release build when there is one. A failed download stops
           // here with Retry: it never falls back to the website or to source setup.
-          await source({ action: "editorStock", id: app.id }).catch(() => {
-            throw installFailure(m(msg("Could not download {name}"), { name: app.name }));
+          await source({ action: "editorStock", id: app.id }).catch((cause: unknown) => {
+            throw installFailure(m(msg("Could not download {name}"), { name: app.name }), cause);
           })
         : null;
     signal?.throwIfAborted();
@@ -2320,6 +2320,7 @@ export async function acquire(
         if (chatRequest) throw cause;
         throw installFailure(
           m(msg("Could not prepare {name} source. Try again."), { name: app.name }),
+          cause,
         );
       });
       if (installed.setupIssue === "cancelled") {
@@ -2470,7 +2471,10 @@ export async function acquire(
       }
     }
   } catch (error) {
+    // The user-facing summary hides why it failed; the wrapped cause names the real category.
     errorCategory = classifyErrorCategory(error);
+    if (errorCategory === "unknown" && error instanceof Error && error.cause)
+      errorCategory = classifyErrorCategory(error.cause);
     getOutcome = signal?.aborted ? "cancelled" : "unverified";
     if (action !== "get") {
       trackDesktopEvent("desktop.app.open_failed", {

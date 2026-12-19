@@ -11,7 +11,12 @@ afterEach(() => {
 });
 
 async function studio(
-  build: { saved?: boolean; setupIssue?: string | undefined; setupError?: string },
+  build: {
+    saved?: boolean;
+    setupIssue?: string | undefined;
+    setupError?: string;
+    stockError?: string;
+  },
   appId = "opendaw",
 ) {
   const storage = new Map<string, string>();
@@ -21,6 +26,7 @@ async function studio(
   });
   const source = vi.fn(async ({ action, id }: { action: string; id: string }) => {
     if (id !== appId) throw new Error("Unexpected app");
+    if (action === "editorStock" && build.stockError) throw new Error(build.stockError);
     if (action === "editorInstall") return build;
     if (action === "open") return { version: "0.5.2" };
     if (action === "close") return {};
@@ -29,14 +35,16 @@ async function studio(
   vi.stubGlobal("launcherPackages", { source, macToolsSupported: true });
   const library = await import("./library");
   const events: string[] = [];
+  const failures: Record<string, unknown>[] = [];
   const { configureDesktopAnalytics } = await import("~/lib/analytics");
   configureDesktopAnalytics({
     getPrimaryEnvironmentId: () => EnvironmentId.make("test"),
-    send: (_, { event }) => {
+    send: (_, { event, properties }) => {
       if (event.startsWith("desktop.app.install")) events.push(event);
+      if (event === "desktop.app.install_failed") failures.push({ ...properties });
     },
   });
-  return { library, events, actions: () => source.mock.calls.map(([request]) => request.action) };
+  return { library, events, failures, actions: () => source.mock.calls.map(([request]) => request.action) };
 }
 
 it("builds the curated openDAW edition before opening its own tab and reuses it", async () => {
@@ -76,6 +84,20 @@ it.each([
   }
   expect(actions()).toEqual(["editorInstall"]);
   expect(library.activeEditor()).not.toBe("opendaw");
+});
+
+it.each([
+  ["Failed to fetch", "network"],
+  ["connect ECONNREFUSED 127.0.0.1", "network"],
+  ["EACCES: permission denied", "permission"],
+  ["Request timed out", "timeout"],
+])("reports the real cause %j of a failed release download as %s on every Get", async (stockError, errorCategory) => {
+  const { library, failures } = await studio({ stockError }, "squoosh");
+  const app = library.editors.find((item) => item.id === "squoosh")!;
+  await library.acquire(app, "get");
+  await library.acquire(app, "get");
+  expect(failures).toHaveLength(2);
+  for (const failure of failures) expect(failure).toMatchObject({ errorCategory, action: "get" });
 });
 
 it("builds the curated Pireel edition before opening its own tab and reuses it", async () => {
