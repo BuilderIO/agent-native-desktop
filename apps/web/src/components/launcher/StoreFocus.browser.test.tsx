@@ -139,6 +139,44 @@ it("keeps catalog rows steady and disabled during focus checks, dropping them on
 
 const catalog = { status: "ready", overrides: {}, available: DISPATCH_STARTER_SETUP_IDS };
 
+it("keeps the signed-out notice in place during a returning Mods check until recovery", async () => {
+  const denied = { status: "sign-in-required" };
+  const held = Promise.withResolvers<typeof denied>();
+  read.mockReset().mockResolvedValueOnce(denied).mockReturnValueOnce(held.promise);
+  onGuest.mockReturnValue(() => {});
+  const visit = () =>
+    render(
+      <GTProvider translations={{ en: {} }} locale="en">
+        <TooltipProvider>
+          <StoreMods query="export" onManage={vi.fn()} />
+        </TooltipProvider>
+      </GTProvider>,
+    );
+  const row = page.getByRole("button", { name: "Copy chapters", exact: true });
+  let top: number;
+  {
+    await using first = await visit();
+    await expect.element(first.getByRole("status")).toBeVisible();
+    expect(first.getByRole("status").element().textContent).toContain("Sign in to the app");
+    top = row.element().getBoundingClientRect().top;
+  }
+  await using second = await visit();
+  try {
+    expect(read).toHaveBeenCalledTimes(2);
+    expect(row.element().getBoundingClientRect().top).toBe(top);
+    await expect.element(second.getByRole("button", { name: "Retry", exact: true })).toBeDisabled();
+  } finally {
+    await act(async () => held.resolve(denied));
+  }
+  expect(row.element().getBoundingClientRect().top).toBe(top);
+  read.mockResolvedValueOnce(catalog);
+  const retry = page.getByRole("button", { name: "Retry", exact: true });
+  await expect.element(retry).toBeEnabled();
+  await retry.click();
+  await expect.element(second.getByRole("status")).not.toBeInTheDocument();
+  await expect.element(second.getByRole("button", { name: "Get Copy chapters" })).toBeEnabled();
+});
+
 it("keeps an uninstall confirmed after a refresh starts when its stale reply arrives last", async () => {
   const id = "calendar-focus-blocks";
   const installed = { ...catalog, overrides: { [id]: true } };

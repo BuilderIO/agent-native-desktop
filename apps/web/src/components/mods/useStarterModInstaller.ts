@@ -100,7 +100,8 @@ async function refreshRemoteState(
   const pending = setRemoteState(environmentId, {
     ...(switched ? { ...EMPTY_REMOTE_STATE, generation: current.generation + 1 } : {}),
     checking: true,
-    error: undefined,
+    // A background recheck must not collapse the notice above the restored Store rows.
+    error: switched ? undefined : current.error,
   });
   const result = await readWorkspaceStarterSetups(environmentId).catch(() => ({
     status: "unavailable" as const,
@@ -127,6 +128,7 @@ async function refreshRemoteState(
       available: result.available,
       resolved: true,
       checking: false,
+      error: undefined,
     });
   } else if (result.status === "sign-in-required") {
     setRemoteState(environmentId, {
