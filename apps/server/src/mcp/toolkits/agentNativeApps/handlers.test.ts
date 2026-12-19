@@ -1181,14 +1181,17 @@ describe("agent_native_app_open", () => {
             expect(background.structuredContent).toMatchObject({ status: "installed" });
             expect(text(background)).toContain("Installation verified in the background");
             expect(text(background)).toContain("More selections are queued");
+            expect(text(background)).not.toContain("one thing to try");
             expect(text(background)).not.toMatch(/not confirmed|interrupted|superseded/);
             const installed = yield* get();
             expect(installed.structuredContent).toMatchObject({ status: "installed" });
             expect(text(installed)).toContain("Opening the app was not confirmed");
+            expect(text(installed)).toContain("one thing to try");
             expect(text(installed)).not.toMatch(/switched|interrupted|superseded/);
             const unknown = yield* get();
             expect(unknown.structuredContent).toMatchObject({ status: "superseded" });
             expect(text(unknown)).toContain("Installation was not confirmed");
+            expect(text(unknown)).not.toContain("one thing to try");
             expect(text(yield* get())).toContain("verified and the app opened");
             expect(text(yield* get())).toContain("insufficient storage");
           }),
@@ -1406,6 +1409,41 @@ describe("agent_native_app_open", () => {
   });
   const appControlInput = (request: PreviewAutomationBroker.PreviewAutomationInvokeInput) =>
     request.input as { operation?: string; action?: string; app?: string; mods?: string[] };
+
+  it.effect(
+    "invites customization only when every requested mod is active in the right app",
+    () => {
+      const first = { id: "crop", title: "Crop", installed: true, enabled: true };
+      const last = { ...first, id: "rotate", title: "Rotate" };
+      const states = [
+        liveState({ installedMods: [first] }),
+        liveState({ installedMods: [first, { ...last, enabled: null }] }),
+        liveState({ installedMods: [first, { ...last, enabled: false }] }),
+        liveState({ installedMods: [first, last], appId: "another" }),
+        liveState({ installedMods: [first, last], health: "down" }),
+        liveState({ installedMods: [first, last], lastError: "Failed" }),
+        liveState({
+          installedMods: [first, last],
+          activeJobs: [{ kind: "restart", title: "Reload", stage: "waiting", elapsedSeconds: 1 }],
+        }),
+        liveState({ installedMods: [first, last] }),
+      ];
+      return run(
+        ["preview"],
+        (call) =>
+          Effect.gen(function* () {
+            const install = () =>
+              call("app_install_mod", { app: "figcraft", mods: ["crop", "rotate"] });
+            for (let remaining = states.length - 1; remaining > 0; remaining--)
+              expect(text(yield* install())).not.toContain("one thing to try");
+            expect(text(yield* install())).toContain("one thing to try");
+          }),
+        [],
+        undefined,
+        { paneResponse: () => ({ status: "ok", message: "Mod status", state: states.shift() }) },
+      );
+    },
+  );
 
   it.effect(
     "runs every Store app tool through one appControl request and returns its structured state",
