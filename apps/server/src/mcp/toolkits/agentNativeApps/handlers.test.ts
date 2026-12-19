@@ -1996,6 +1996,35 @@ describe("agent_native_app_open", () => {
       ),
   );
 
+  it.effect("lists every app in a category instead of its first eight", () =>
+    run([], (call) =>
+      Effect.gen(function* () {
+        const browse = yield* call("store_find_apps", { category: "Developer tools" });
+        const listed = (browse.structuredContent as { apps: ReadonlyArray<{ id: string }> }).apps;
+        // Five of these used to be unreachable by browsing: nothing said the list was cut.
+        for (const id of ["code-server", "drawdb", "openclaw", "opencode", "storybook"])
+          expect(listed.map((app) => app.id)).toContain(id);
+        expect(listed.length).toBeGreaterThan(8);
+
+        const design = yield* call("store_find_apps", { category: "Design" });
+        expect(
+          (design.structuredContent as { apps: ReadonlyArray<{ id: string }> }).apps.map(
+            (app) => app.id,
+          ),
+        ).toContain("design");
+
+        // A ranked search keeps its short list.
+        const ranked = yield* call("store_find_apps", {
+          query: "editor",
+          category: "Developer tools",
+        });
+        expect(
+          (ranked.structuredContent as { apps: ReadonlyArray<unknown> }).apps.length,
+        ).toBeLessThanOrEqual(8);
+      }),
+    ),
+  );
+
   it.effect("reopens a Recent item by description through the launcher and relays choices", () =>
     run(
       ["preview"],

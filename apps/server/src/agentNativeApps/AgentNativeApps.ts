@@ -60,6 +60,7 @@ import * as ServerSettings from "../serverSettings.ts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 
 import { appActionApprovalHeadline } from "@t3tools/shared/appActionApproval";
+import { firstPartyStoreApps } from "@t3tools/shared/storeLink";
 import * as AppActionApprovalState from "./AppActionApprovalState.ts";
 
 import { appGuideToolReadonly, buildAppGuideContext, WORKSPACE_OWN_CALENDAR } from "./appGuides.ts";
@@ -1189,6 +1190,11 @@ const make = Effect.gen(function* () {
     const apps = entries.filter((entry) => !entry.app.endsWith(":dispatch"));
     const exact = apps.find((entry) => entry.app === key);
     if (exact) return exact;
+    // store_find_apps names a first-party app by its Store id (mail-2); the chat tools list it as mail.
+    const storeApp = firstPartyStoreApps.get(key);
+    const byStoreId =
+      storeApp === undefined ? undefined : apps.find((entry) => entry.app === storeApp);
+    if (byStoreId) return byStoreId;
     const byAppId = apps.filter((entry) => entry.app.split(":").at(-1) === key);
     if (byAppId.length === 1) return byAppId[0];
     const matches = apps.filter((entry) => entry.name.toLowerCase() === key);
