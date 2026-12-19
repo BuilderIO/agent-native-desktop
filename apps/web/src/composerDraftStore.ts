@@ -4,6 +4,7 @@ import {
   composerImageDedupKey,
   rememberComposerImageBytes,
 } from "./components/chat/composerAttachmentFiles";
+import { serializeComposerImages } from "./components/chat/composerImagePersistence";
 import { elementContextToPreviewAnnotation } from "./lib/elementContext";
 import {
   ResponseContextRecord,
@@ -830,7 +831,6 @@ interface ComposerDraftStoreState {
     threadRef: ComposerThreadTarget,
     records: ReadonlyArray<UnknownContextRecord>,
   ) => void;
-  clearPersistedAttachments: (threadRef: ComposerThreadTarget) => void;
   syncPersistedAttachments: (
     threadRef: ComposerThreadTarget,
     attachments: PersistedComposerImageAttachment[],
@@ -839,7 +839,7 @@ interface ComposerDraftStoreState {
   appendPersistedAttachments: (
     threadRef: ComposerThreadTarget,
     images: ReadonlyArray<ComposerImageAttachment>,
-    attachments: ReadonlyArray<PersistedComposerImageAttachment>,
+    attachments?: ReadonlyArray<PersistedComposerImageAttachment>,
   ) => Promise<void>;
   clearComposerContent: (
     threadRef: ComposerThreadTarget,
@@ -4632,30 +4632,6 @@ const composerDraftStore = create<ComposerDraftStoreState>()(
             return { draftsByThreadKey: nextDraftsByThreadKey };
           });
         },
-        clearPersistedAttachments: (threadRef) => {
-          const threadKey = resolveComposerDraftKey(get(), threadRef) ?? "";
-          if (threadKey.length === 0) {
-            return;
-          }
-          set((state) => {
-            const current = state.draftsByThreadKey[threadKey];
-            if (!current) {
-              return state;
-            }
-            const nextDraft: ComposerThreadDraftState = {
-              ...current,
-              persistedAttachments: [],
-              nonPersistedImageIds: [],
-            };
-            const nextDraftsByThreadKey = { ...state.draftsByThreadKey };
-            if (shouldRemoveDraft(nextDraft)) {
-              delete nextDraftsByThreadKey[threadKey];
-            } else {
-              nextDraftsByThreadKey[threadKey] = nextDraft;
-            }
-            return { draftsByThreadKey: nextDraftsByThreadKey };
-          });
-        },
         syncPersistedAttachments: async (threadRef, attachments) => {
           const threadKey = resolveComposerDraftKey(get(), threadRef);
           if (!threadKey) {
@@ -4685,22 +4661,41 @@ const composerDraftStore = create<ComposerDraftStoreState>()(
           await Promise.resolve();
           verifyPersistedAttachments(threadKey, set);
         },
-        appendPersistedAttachments: async (threadRef, images, attachments) => {
-          const current = get().getComposerDraft(threadRef);
-          if (!current || attachments.length === 0) return;
-          const ownedImages = new Set(current.images);
-          const ownedIds = new Set(
-            images.filter((image) => ownedImages.has(image)).map(({ id }) => id),
+        appendPersistedAttachments: async (threadRef, images, attachments = []) => {
+          const draft = get().getComposerDraft(threadRef);
+          if (!draft) return;
+          const missing = images.filter(
+            (image) =>
+              draft.images.includes(image) &&
+              !draft.persistedAttachments.some(({ id }) => id === image.id),
           );
-          const ownedRecords = attachments.filter(({ id }) => ownedIds.has(id));
-          if (ownedRecords.length === 0) return;
+          if (missing.length === 0) return;
+          const records = missing.every((image) => attachments.some(({ id }) => id === image.id))
+            ? attachments
+            : await serializeComposerImages(missing, attachments);
+
+          // A send, removal, or same-id edit can finish while the files are being read.
+          const current = get().getComposerDraft(threadRef);
+          if (!current) return;
           const persistedById = new Map(
             current.persistedAttachments.map((record) => [record.id, record]),
           );
-          for (const record of ownedRecords) {
-            if (!persistedById.has(record.id)) persistedById.set(record.id, record);
+          const owned = missing.filter(
+            (image) => current.images.includes(image) && !persistedById.has(image.id),
+          );
+          if (owned.length === 0) return;
+          for (const record of records) {
+            if (owned.some((image) => image.id === record.id)) persistedById.set(record.id, record);
           }
-          await get().syncPersistedAttachments(threadRef, [...persistedById.values()]);
+          if (
+            persistedById.size === current.persistedAttachments.length &&
+            owned.every(({ id }) => current.nonPersistedImageIds.includes(id))
+          )
+            return;
+          await get().syncPersistedAttachments(
+            threadRef,
+            current.images.flatMap(({ id }) => persistedById.get(id) ?? []),
+          );
         },
         clearComposerContent: (threadRef, options) => {
           const threadKey = resolveComposerDraftKey(get(), threadRef) ?? "";
