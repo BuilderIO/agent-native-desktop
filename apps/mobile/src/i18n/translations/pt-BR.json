@@ -6649,5 +6649,9 @@
   "ad208e3e32c85029": "Ocultar todas",
   "3328503592789bed": "Zen",
   "856812e7e1fc445e": "Chamadas de ferramentas no chat",
-  "8d545d54c0a9e950": "Oculta os comandos, edições e pesquisas que os agentes executam. \"Ocultar bem-sucedidas\" mantém as falhas. Zen mostra só as respostas finais. Aprovações, perguntas e erros sempre aparecem."
+  "8d545d54c0a9e950": "Oculta os comandos, edições e pesquisas que os agentes executam. \"Ocultar bem-sucedidas\" mantém as falhas. Zen mostra só as respostas finais. Aprovações, perguntas e erros sempre aparecem.",
+  "2d66835613da4064": "Comparar versões",
+  "af88994e6b735aa6": "Na barra de menus, confira mudanças de rótulos e conexões entre dois diagramas salvos.",
+  "dedc70b3816cb5c5": "Na barra de menus, encontre pontas soltas perto de formas em um diagrama salvo.",
+  "ff995d2829550c95": "Verificar conectores soltos"
 }

@@ -11,12 +11,17 @@ final class StoreTool: NSObject, NSApplicationDelegate {
     private var exitSources: [DispatchSourceProcess] = []
 
     init?(_ args: [String]) {
-        guard args.count == 5, let pid = pid_t(args[1]), pid > 0,
+        guard args.count == 6, let pid = pid_t(args[1]), pid > 0,
               let host = NSRunningApplication(processIdentifier: pid),
               host.bundleURL?.resolvingSymlinksInPath().path == URL(fileURLWithPath: args[2]).resolvingSymlinksInPath().path,
               host.bundleIdentifier == args[3], !host.isTerminated else { return nil }
         self.host = host
         switch args[3] {
+        case "com.jgraph.drawio.desktop":
+            guard let mode = DiagramReview.Mode(rawValue: args[5]) else { return nil }
+            title = mode.title
+            symbol = mode == .loose ? "link" : "rectangle.on.rectangle"
+            openTool = DiagramReview(mode).show
         case "com.wonderassembly.compositor":
             title = "Compare edits"
             symbol = "rectangle.lefthalf.filled"

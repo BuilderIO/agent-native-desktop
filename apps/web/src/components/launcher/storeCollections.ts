@@ -18,6 +18,7 @@ const collections = [
       "immich",
       "openpencil",
       "opendesign",
+      "drawio",
       "excalidraw",
       "vectorcraft",
       "lightcraft",

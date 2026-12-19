@@ -2409,3 +2409,7 @@ agent-native/mods/texturecraft/texturecraft-budget-maps/assets/preview-2.webp
 Captured locally from the compiled TextureCraft 0.7.3 WebAssembly build running the bundled
 Material Ball sample project with each source mod applied. Icon SVGs are original artwork under the
 MIT license of this repository.
+
+draw.io Desktop 32.8.8, https://github.com/jgraph/drawio-desktop/releases/tag/v32.8.8
+Local captures of the bundled editor in Chromium with our synthetic Northstar diagrams.
+Store and mod icons are original. No affiliation or endorsement is implied.

@@ -6657,5 +6657,9 @@
   "ad208e3e32c85029": "Ukryj wszystko",
   "3328503592789bed": "Zen",
   "856812e7e1fc445e": "Wywołania narzędzi na czacie",
-  "8d545d54c0a9e950": "Ukrywa polecenia, edycje i wyszukiwania uruchamiane przez agentów. Ukryj udane zachowuje niepowodzenia. Zen pokazuje tylko końcowe odpowiedzi. Zatwierdzenia, pytania i błędy są zawsze widoczne."
+  "8d545d54c0a9e950": "Ukrywa polecenia, edycje i wyszukiwania uruchamiane przez agentów. Ukryj udane zachowuje niepowodzenia. Zen pokazuje tylko końcowe odpowiedzi. Zatwierdzenia, pytania i błędy są zawsze widoczne.",
+  "2d66835613da4064": "Porównaj wersje",
+  "af88994e6b735aa6": "Z paska menu sprawdź zmiany etykiet i połączeń między dwoma zapisanymi diagramami.",
+  "dedc70b3816cb5c5": "Z paska menu znajdź wolne końce linii przy kształtach w zapisanym diagramie.",
+  "ff995d2829550c95": "Sprawdź luźne łączniki"
 }

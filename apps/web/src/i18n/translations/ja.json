@@ -15965,5 +15965,16 @@
   "73ff4a05b5204ec5": "Could not update voice settings.",
   "83830f423b579c96": "Loading voice settings…",
   "713536bba4dbe0ae": "Sign in to a Voice workspace to change settings.",
-  "cf8cde4493404d55": "Voice setup"
+  "cf8cde4493404d55": "Voice setup",
+  "2d66835613da4064": "バージョンを比較",
+  "1dd99e043b70d5df": "Appleシリコン搭載Macでオフラインでフローチャートを描き、Visioファイル（.vsdx）を読み込めます。",
+  "0a505174cc80e91c": "Appleシリコン搭載Macでフローチャートやネットワーク図をオフラインで作成できます。図をローカルに保存し、画像やPDFとして共有できます。",
+  "40b0adcf156cfbca": "フローチャートやネットワーク図用の図形ライブラリ",
+  "069a7d6c2a156c80": "図形の移動に追従するコネクタ",
+  "7151b6008dac3d42": "1つの図で複数ページに対応",
+  "3526df2a4c67082f": "Visio（.vsdx）からの読み込み",
+  "e4e43f00e247842f": "PNG、SVG、PDFへの書き出し",
+  "af88994e6b735aa6": "メニューバーから保存済みの図を2つ選び、ラベルと接続の変更を確認します。",
+  "dedc70b3816cb5c5": "メニューバーから保存済みの図を選び、図形付近の未接続の端点を探します。",
+  "ff995d2829550c95": "未接続のコネクタを確認"
 }

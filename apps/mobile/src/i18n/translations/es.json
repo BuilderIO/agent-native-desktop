@@ -6649,5 +6649,9 @@
   "ad208e3e32c85029": "Ocultar todo",
   "3328503592789bed": "Zen",
   "856812e7e1fc445e": "Llamadas a herramientas en el chat",
-  "8d545d54c0a9e950": "Oculta los comandos, ediciones y búsquedas que ejecutan los agentes. Ocultar las correctas mantiene los fallos. Zen solo muestra las respuestas finales. Las aprobaciones, preguntas y errores siempre se muestran."
+  "8d545d54c0a9e950": "Oculta los comandos, ediciones y búsquedas que ejecutan los agentes. Ocultar las correctas mantiene los fallos. Zen solo muestra las respuestas finales. Las aprobaciones, preguntas y errores siempre se muestran.",
+  "2d66835613da4064": "Comparar versiones",
+  "af88994e6b735aa6": "Revisa los cambios de etiquetas y conexiones entre dos diagramas guardados desde la barra de menús.",
+  "dedc70b3816cb5c5": "Busca extremos sueltos cerca de formas en un diagrama guardado desde la barra de menús.",
+  "ff995d2829550c95": "Revisar conectores sueltos"
 }

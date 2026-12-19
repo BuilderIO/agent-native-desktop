@@ -32,7 +32,7 @@ await NodeFSP.cp(extensionOutput, NodePath.join(output, "../chrome-extension"), 
 NodeChildProcess.execFileSync(
   "/usr/bin/swiftc",
   [
-    ...["main", "CompareEdits", "CompareFolders", "ReviewChanges"].map((name) =>
+    ...["main", "CompareEdits", "CompareFolders", "ReviewChanges", "DiagramReview"].map((name) =>
       NodePath.join(root, "native/StoreTools", name + ".swift"),
     ),
     "-O",
