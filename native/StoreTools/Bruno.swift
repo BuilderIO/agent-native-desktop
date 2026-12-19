@@ -103,7 +103,7 @@ enum BrunoCheck: String, CaseIterable {
             guard file.info?.type == "bruno-environment", let variables = file.variables,
                   file.extends == nil else { throw Invalid.format }
             for variable in variables {
-                let state = (variable.enabled ? "Enabled" : "Disabled") + (variable.secret ? " · secret" : " · plain")
+                let state = (variable.enabled ? "Enabled" : "Disabled") + (variable.secret ? " · secret on" : " · secret off")
                 try add([variable.name], Shape(label: state, names: []))
             }
         }
@@ -127,12 +127,12 @@ enum BrunoCheck: String, CaseIterable {
 @MainActor
 final class BrunoPanel: NSObject, NSWindowDelegate {
     let check: BrunoCheck
-    let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 590, height: 396),
+    let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 590, height: 450),
                           styleMask: [.titled, .closable, .resizable], backing: .buffered, defer: false)
     private let summary = NSTextField(labelWithString: "")
     private let output = NSTextView.scrollableTextView()
     private var snapshots: [BrunoCheck.Snapshot?] = [nil, nil]
-    private var buttons: [NSButton] = []
+    private var files: [NSTextField] = []
 
     init(_ check: BrunoCheck) {
         self.check = check
@@ -147,21 +147,33 @@ final class BrunoPanel: NSObject, NSWindowDelegate {
         let reset = NSButton(title: "Clear", target: self, action: #selector(clear))
         reset.keyEquivalent = "k"
         let bar = NSStackView(views: [header, NSView(), reset])
+        let inputs = NSStackView()
         for (index, label) in check.labels.enumerated() {
             let button = NSButton(title: label + "…", target: self, action: #selector(choose(_:)))
             button.tag = index
             button.keyEquivalent = String(index + 1)
-            buttons.append(button)
+            let file = NSTextField(labelWithString: "")
+            file.alignment = .center
+            file.lineBreakMode = .byTruncatingMiddle
+            file.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+            files.append(file)
+            let column = NSStackView(views: [button, file])
+            column.orientation = .vertical
+            column.spacing = 4
+            inputs.addArrangedSubview(column)
+            button.widthAnchor.constraint(equalTo: column.widthAnchor).isActive = true
+            file.widthAnchor.constraint(equalTo: column.widthAnchor).isActive = true
         }
-        let inputs = NSStackView(views: buttons)
         inputs.distribution = .fillEqually
-        let note = NSTextField(labelWithString: "Local JSON files only. Values stay hidden. No requests are sent.")
-        note.textColor = .secondaryLabelColor
+        let note = NSTextField(wrappingLabelWithString: check == .requests
+            ? "Only folders, request names, methods and query parameter names are compared."
+            : "Only variable names and the enabled and secret flags are compared. Values stay hidden.")
+        note.textColor = .labelColor
         note.font = .systemFont(ofSize: 12)
         summary.font = .systemFont(ofSize: 13, weight: .semibold)
         let text = output.documentView as! NSTextView
         text.isEditable = false
-        text.textContainerInset = NSSize(width: 10, height: 9)
+        text.textContainerInset = NSSize(width: 12, height: 14)
         output.borderType = .bezelBorder
         let stack = NSStackView(views: [bar, note, inputs, summary, output])
         stack.orientation = .vertical
@@ -175,6 +187,7 @@ final class BrunoPanel: NSObject, NSWindowDelegate {
             stack.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: 20),
             stack.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -20),
             bar.widthAnchor.constraint(equalTo: stack.widthAnchor),
+            note.widthAnchor.constraint(equalTo: stack.widthAnchor),
             inputs.widthAnchor.constraint(equalTo: stack.widthAnchor),
             output.widthAnchor.constraint(equalTo: stack.widthAnchor)
         ])
@@ -191,6 +204,7 @@ final class BrunoPanel: NSObject, NSWindowDelegate {
 
     @objc private func clear() {
         snapshots = [nil, nil]
+        for file in files { file.stringValue = "" }
         refresh()
     }
 
@@ -206,6 +220,7 @@ final class BrunoPanel: NSObject, NSWindowDelegate {
 
     func load(_ url: URL, at index: Int) {
         snapshots[index] = nil
+        files[index].stringValue = ""
         refresh()
         do {
             guard try url.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile == true else {
@@ -214,6 +229,7 @@ final class BrunoPanel: NSObject, NSWindowDelegate {
             let file = try FileHandle(forReadingFrom: url)
             defer { try? file.close() }
             snapshots[index] = try check.read(file.read(upToCount: 8_000_001) ?? Data(), at: index)
+            files[index].stringValue = url.lastPathComponent.components(separatedBy: .controlCharacters).joined()
             refresh()
         } catch BrunoCheck.Invalid.duplicate {
             summary.stringValue = "Duplicate names. Rename one in the same folder or environment and retry."
@@ -226,27 +242,32 @@ final class BrunoPanel: NSObject, NSWindowDelegate {
     }
 
     private func refresh() {
-        for (index, button) in buttons.enumerated() {
-            button.title = (snapshots[index] == nil ? "" : "✓  ") + check.labels[index] + "…"
-        }
         let text = output.documentView as! NSTextView
         text.string = ""
         guard let left = snapshots[0], let right = snapshots[1] else {
-            summary.stringValue = "Choose " + check.labels[leftMissingIndex].lowercased() + " to compare."
+            let label = check.labels[leftMissingIndex]
+            summary.stringValue = "Choose the " + (check == .requests ? label : label.lowercased()) + " to compare."
             return
         }
         let rows = check.compare(left, right)
         let changes = rows.filter(\.changed)
-        summary.stringValue = "\(changes.count) differences  ·  \(rows.count - changes.count) matching " +
-            (check == .requests ? "requests" : "variables")
+        let difference = changes.count == 1 ? "difference" : "differences"
+        let scope = check == .requests ? "Request structure" : "Variable settings"
+        let matches = rows.count - changes.count
+        let match = matches == 1 ? "match" : "matches"
+        summary.stringValue = "\(scope)  ·  \(changes.count) \(difference)  ·  \(matches) \(match)"
+        let accent = NSColor(name: nil) { appearance in
+            appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+                ? .systemOrange : NSColor(srgbRed: 0.62, green: 0.25, blue: 0, alpha: 1)
+        }
         let result = NSMutableAttributedString()
         for row in changes + rows.filter({ !$0.changed }) {
             result.append(NSAttributedString(string: (row.changed ? "◆  " : "✓  ") + row.name + "\n",
                 attributes: [.font: NSFont.systemFont(ofSize: 13, weight: .medium),
-                             .foregroundColor: row.changed ? NSColor.systemOrange : NSColor.labelColor]))
+                             .foregroundColor: row.changed ? accent : NSColor.labelColor]))
             result.append(NSAttributedString(string: "   " + row.detail + "\n\n",
                 attributes: [.font: NSFont.monospacedSystemFont(ofSize: 12, weight: .regular),
-                             .foregroundColor: NSColor.secondaryLabelColor]))
+                             .foregroundColor: NSColor.labelColor]))
         }
         text.textStorage?.setAttributedString(result)
         text.scrollToBeginningOfDocument(nil)

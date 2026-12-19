@@ -36,7 +36,7 @@ export const nativeToolListings = [
     id: "compare-environments",
     name: msg("Compare environments"),
     summary: msg(
-      "Find missing, disabled or unprotected variables in two Bruno JSON exports without displaying values.",
+      "Find missing variables and changes to enabled or secret flags in two Bruno JSON exports. Values stay hidden.",
     ),
   },
   {

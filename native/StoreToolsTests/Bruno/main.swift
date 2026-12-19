@@ -18,7 +18,10 @@ func export(_ variables: String) -> Data {
     Data(#"{"info":{"type":"bruno-environment"},"variables":[\#(variables)]}"#.utf8)
 }
 let baseline = try env.read(export(variable), at: 0)
-for text in ["", variable.replacingOccurrences(of: "true", with: "false")] {
+let differentValue = try env.read(export(variable.replacingOccurrences(of: "PRIVATE", with: "OTHER")), at: 1)
+precondition(baseline == differentValue)
+for text in ["", variable.replacingOccurrences(of: #""enabled":true"#, with: #""enabled":false"#),
+             variable.replacingOccurrences(of: #""secret":true"#, with: #""secret":false"#)] {
     let rows = env.compare(baseline, try env.read(export(text), at: 1))
     precondition(rows.count == 1 && rows[0].changed && !rows[0].detail.contains("PRIVATE"))
 }
@@ -29,6 +32,6 @@ if CommandLine.arguments.count == 3 {
     let a = try check.read(Data(contentsOf: URL(fileURLWithPath: CommandLine.arguments[1])), at: 0)
     let b = try check.read(Data(contentsOf: URL(fileURLWithPath: CommandLine.arguments[2])), at: 1)
     precondition(a == b && a.count == 5)
-    print("All five imported requests match")
+    print("All five imported requests have matching structure")
 }
 print("Bruno checks passed")
