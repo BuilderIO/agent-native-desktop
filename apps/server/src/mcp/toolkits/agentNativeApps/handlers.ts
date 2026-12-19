@@ -4,6 +4,7 @@ import * as NodePath from "node:path";
 import {
   type AppAcquireRequest,
   AppGithubSearchAnswer,
+  GITHUB_SEARCH_TERMS_MAX,
   type AppImportRequest,
   type AppManageRequest,
   AppManageResult,
@@ -1527,7 +1528,10 @@ const searchGithubForApps = Effect.fn("AgentNativeApps.searchGithubForApps")(fun
       broker.invoke<unknown>({
         scope,
         operation: "workspaceApp",
-        input: { operation: "searchGithubApps", terms: suggested.trim().slice(0, 120) },
+        input: {
+          operation: "searchGithubApps",
+          terms: suggested.trim().slice(0, GITHUB_SEARCH_TERMS_MAX),
+        },
         // The person may take a while to decide.
         timeoutMs: 10 * 60 * 1000,
         updateCurrentTab: false,
@@ -1535,7 +1539,7 @@ const searchGithubForApps = Effect.fn("AgentNativeApps.searchGithubForApps")(fun
     ),
     Effect.map((raw) => decodeGithubSearchAnswer(raw)),
     // A dialog that could not be shown or answered is never consent.
-    Effect.catch(() => Effect.succeed(Option.none<typeof AppGithubSearchAnswer.Type>())),
+    Effect.orElseSucceed(() => Option.none<typeof AppGithubSearchAnswer.Type>()),
   );
   const decision = Option.getOrUndefined(answer);
   if (decision?.status === "declined")
@@ -1551,9 +1555,10 @@ const searchGithubForApps = Effect.fn("AgentNativeApps.searchGithubForApps")(fun
         "The search prompt could not be shown or answered, so nothing was sent. Tell the user it did not run.",
     };
   const nowMs = yield* Clock.currentTimeMillis;
-  const found = yield* Effect.tryPromise(() => searchGitHubApps(terms, fetch, nowMs)).pipe(
-    Effect.option,
-  );
+  const found = yield* Effect.tryPromise({
+    try: () => searchGitHubApps(terms, fetch, nowMs),
+    catch: () => "unreachable" as const,
+  }).pipe(Effect.option);
   if (Option.isNone(found))
     return {
       status: "unreachable" as const,

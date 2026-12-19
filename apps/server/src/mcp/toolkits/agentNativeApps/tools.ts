@@ -290,8 +290,7 @@ const ToolSearchTool = Tool.make("agent_native_tool_search", {
   .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
 
 const StoreFindAppsTool = Tool.make("store_find_apps", {
-  description:
-    "Find an app or mod for a task (edit a PSD, draw a diagram, take local notes) in the Agent-Native Store. Searches only the local Store catalog and sends nothing off this computer. Returns matching Store apps with category, tagline and mods; every Store app is available through Get (`agent_native_app_get`). When nothing matches, `apps` is empty and `note` says so: tell the user the Store has no match and offer to search GitHub for open-source apps (`store_search_github`), which only runs after they approve the terms.",
+  description: "Find Store apps and mods locally by task. If empty, offer store_search_github.",
   parameters: Schema.Struct({
     query: Schema.optional(
       Schema.String.annotate({ description: "What the user wants to do, in their words." }),
@@ -324,11 +323,9 @@ const StoreFindAppsTool = Tool.make("store_find_apps", {
 const StoreSearchGithubTool = Tool.make("store_search_github", {
   ...shared,
   description:
-    "Search GitHub for active, well-starred open-source apps after `store_find_apps` found nothing. Shows the user a prompt with the terms in an editable field and searches only if they approve; only the terms they approve are sent, not yours. Call it only when the user wants an outside search. `declined` means they said no: do not retry or search another way. `unavailable` means the prompt could not be shown. Candidates carry an importHint for `agent_native_app_import_github`.",
+    "Ask to search GitHub after a Store miss. Users edit and approve terms. Respect declines.",
   parameters: Schema.Struct({
-    terms: AppGithubSearchRequest.fields.terms.annotate({
-      description: "Short suggested search terms. The user can edit them before anything is sent.",
-    }),
+    terms: AppGithubSearchRequest.fields.terms,
   }),
   success: Schema.Struct({
     status: Schema.Literals(["searched", "declined", "unavailable", "unreachable"]),

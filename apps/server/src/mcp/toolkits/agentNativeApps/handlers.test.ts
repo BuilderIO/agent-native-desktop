@@ -2031,10 +2031,10 @@ describe("agent_native_app_open", () => {
       Effect.suspend(() => {
         const original = globalThis.fetch;
         const urls: string[] = [];
-        globalThis.fetch = ((input: RequestInfo | URL) => {
+        globalThis.fetch = (input) => {
           urls.push(String(input));
           return reply();
-        }) as typeof fetch;
+        };
         return body(urls).pipe(
           Effect.ensuring(
             Effect.sync(() => {
