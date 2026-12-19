@@ -5373,6 +5373,84 @@ describe("task outcome analytics", () => {
     }),
   );
 
+  it.live("records an unsupported source edit as its own closed result, with no text or ids", () =>
+    Effect.gen(function* () {
+      const secret = "ana@example.com /Users/ana/private/Ana's Secret Deck";
+      for (const tool of ["agent_native_prepare_source", "app_switch_to_dev_mode"] as const) {
+        const events = yield* record(
+          tool,
+          tool === "app_switch_to_dev_mode" ? { app: "plannotator" } : {},
+          () => ({
+            status: "ok",
+            message: "read",
+            state: state({ appId: "plannotator", supportsSourceEditing: false }),
+          }),
+          {
+            editorTurn: {
+              appId: "plannotator",
+              sourceEditor: "unsupported",
+              prompt: `Rename Edit ${secret}`,
+              runId: RunId.make("run:unsupported"),
+            },
+          },
+          { ...invocation(["preview"]), runtimeModeCeiling: "auto" },
+        );
+        const event = yield* first(events);
+        expect(event.properties).toMatchObject({
+          tool,
+          taskIntent: "source_edit",
+          taskResult: "unsupported",
+        });
+        expect(JSON.stringify(event)).not.toMatch(/ana|Secret|plannotator|Rename/);
+      }
+    }),
+  );
+
+  const stubGitHubDown = () => {
+    const original = globalThis.fetch;
+    globalThis.fetch = (() => Promise.reject(new Error("offline"))) as typeof fetch;
+    return () => {
+      globalThis.fetch = original;
+    };
+  };
+
+  it.live("records a Store search with no match, never its words", () =>
+    Effect.gen(function* () {
+      const restore = stubGitHubDown();
+      try {
+        const query = "zzqx ana@example.com sk-live-abcdefghijklmnopqrstuvwxyz";
+        const events = yield* record("store_find_apps", { query }, () => ({}));
+        const event = yield* first(events);
+        expect(event.properties).toMatchObject({
+          tool: "store_find_apps",
+          taskIntent: "store_search",
+          taskResult: "no_match",
+        });
+        expect(JSON.stringify(event)).not.toMatch(/zzqx|ana@|sk-live/);
+      } finally {
+        restore();
+      }
+    }),
+  );
+
+  it.live("records nothing for a Store search that matched or only browsed", () =>
+    Effect.gen(function* () {
+      const restore = stubGitHubDown();
+      try {
+        for (const args of [{ query: "edit a PSD" }, {}, { category: "Design" }]) {
+          const events = yield* record("store_find_apps", args, () => ({}));
+          // Only the marker records, so what comes first is the marker.
+          expect((yield* first(events)).properties).toMatchObject({
+            tool: "agent_native_app_get",
+            taskIntent: "open_app",
+          });
+        }
+      } finally {
+        restore();
+      }
+    }),
+  );
+
   it.live("keeps a declared failure's code and reports a plan-mode refusal as blocked", () =>
     Effect.gen(function* () {
       const events = yield* record(
@@ -5467,7 +5545,7 @@ describe("task outcome analytics", () => {
           [...ALLOWED_TASK_KEYS].filter((key) => key in properties),
         );
         expect(properties.taskIntent).toMatch(
-          /^(acquire_app|open_app|install_mod|remove_mod|source_edit|app_interaction|publish)$/,
+          /^(acquire_app|open_app|install_mod|remove_mod|source_edit|store_search|app_interaction|publish)$/,
         );
         expect(properties.taskResult).toMatch(
           /^(verified|saved_not_loaded|blocked|cancelled|failed|unknown)$/,
