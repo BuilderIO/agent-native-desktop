@@ -20,7 +20,7 @@ afterEach(() => {
 });
 
 it.each([missingTimestamp, untrustedTimestamp])(
-  "retries signing once with the same options for %s",
+  "retries signing with the same options for %s",
   async (reason) => {
     vi.useFakeTimers();
     vi.mocked(signApplication)
@@ -33,19 +33,47 @@ it.each([missingTimestamp, untrustedTimestamp])(
   },
 );
 
-it.each([missingTimestamp, untrustedTimestamp])(
-  "preserves a second signing failure after %s",
-  async (reason) => {
-    vi.useFakeTimers();
-    const second = signingFailure(reason);
-    vi.mocked(signApplication)
-      .mockRejectedValueOnce(signingFailure(reason))
-      .mockRejectedValueOnce(second);
-    const result = expect(sign(options)).rejects.toBe(second);
-    await Promise.all([result, vi.runAllTimersAsync()]);
-    expect(signApplication).toHaveBeenCalledTimes(2);
-  },
-);
+it("retries a second missing timestamp with a longer delay and unchanged signing options", async () => {
+  vi.useFakeTimers();
+  vi.mocked(signApplication)
+    .mockRejectedValueOnce(signingFailure(missingTimestamp))
+    .mockRejectedValueOnce(signingFailure(missingTimestamp))
+    .mockResolvedValueOnce(undefined);
+  const result = sign(options);
+  await vi.advanceTimersByTimeAsync(4_999);
+  expect(signApplication).toHaveBeenCalledTimes(1);
+  await vi.advanceTimersByTimeAsync(1);
+  expect(signApplication).toHaveBeenCalledTimes(2);
+  await vi.advanceTimersByTimeAsync(19_999);
+  expect(signApplication).toHaveBeenCalledTimes(2);
+  await vi.advanceTimersByTimeAsync(1);
+  await expect(result).resolves.toBeUndefined();
+  const batch = { ...options, batchCodesignCalls: true };
+  expect(vi.mocked(signApplication).mock.calls).toEqual([[batch], [batch], [batch]]);
+});
+
+it("propagates the final timestamp failure after the retry budget is exhausted", async () => {
+  vi.useFakeTimers();
+  const last = signingFailure(untrustedTimestamp);
+  vi.mocked(signApplication)
+    .mockRejectedValueOnce(signingFailure(missingTimestamp))
+    .mockRejectedValueOnce(signingFailure(untrustedTimestamp))
+    .mockRejectedValueOnce(last);
+  const result = expect(sign(options)).rejects.toBe(last);
+  await Promise.all([result, vi.runAllTimersAsync()]);
+  expect(signApplication).toHaveBeenCalledTimes(3);
+});
+
+it("stops immediately if a retry encounters a different signing error", async () => {
+  vi.useFakeTimers();
+  const failure = signingFailure("no identity found");
+  vi.mocked(signApplication)
+    .mockRejectedValueOnce(signingFailure(missingTimestamp))
+    .mockRejectedValueOnce(failure);
+  const result = expect(sign(options)).rejects.toBe(failure);
+  await Promise.all([result, vi.runAllTimersAsync()]);
+  expect(signApplication).toHaveBeenCalledTimes(2);
+});
 
 it.each([
   signingFailure("no identity found"),
