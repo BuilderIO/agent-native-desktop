@@ -107,7 +107,13 @@ import { AppDetailTabs } from "./AppDetailTabs";
 import { useReviewedMods, type ReviewedMods } from "./useReviewedMods";
 import { AppDetailMods } from "./AppDetailMods";
 import { SourceUpdate } from "./SourceUpdate";
-import { BuiltInMods, rankStarterMods, StoreListings, StoreMods } from "./StoreMods";
+import {
+  BuiltInMods,
+  rankStarterMods,
+  StoreListings,
+  StoreMods,
+  type ModListPosition,
+} from "./StoreMods";
 import { firstPartyStoreApps } from "@t3tools/shared/storeLink";
 import { ModCollection } from "./ModCard";
 import { InstalledMods } from "../mods/ModsPage";
@@ -171,6 +177,7 @@ type StorePosition = {
         href: string;
         detailId: string | undefined;
         listingTop: number | undefined;
+        mods: ModListPosition | undefined;
       };
   seed: number | undefined;
   catalog: string;
@@ -956,6 +963,10 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
         isAppModalPage(fromLocation.pathname)
       )
         return;
+      const mods =
+        listing.tab === "mods"
+          ? scroller.current?.querySelector<HTMLElement>("[data-store-filter]")
+          : null;
       storeReturn = {
         ...listing,
         top: scroller.current?.scrollTop ?? 0,
@@ -965,6 +976,9 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
           href: fromLocation.href,
           detailId,
           listingTop: origin.current?.top,
+          mods: mods?.dataset.storeFilter
+            ? { filter: mods.dataset.storeFilter, height: mods.getBoundingClientRect().height }
+            : undefined,
         },
       };
     });
@@ -1778,6 +1792,7 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
               </ModCollection>
             ) : inStore && tab === "mods" ? (
               <StoreMods
+                restore={search === back?.search ? modalReturn?.mods : undefined}
                 empty={elsewhere === "apps" ? crossTab : !modCount ? emptySearch : null}
                 onManage={manageMods}
                 spotlights={spotlights}
