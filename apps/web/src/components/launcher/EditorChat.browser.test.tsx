@@ -9,6 +9,8 @@ import {
 } from "@tanstack/react-router";
 import { GTProvider } from "gt-react";
 import { expect, it, vi } from "vite-plus/test";
+import { threadAppKeyForRoute } from "~/appChatStore";
+import { showThreadTab, useLauncherThreads } from "~/launcherThreadTabs";
 import { DraftId, useComposerDraftStore } from "~/composerDraftStore";
 import { dispatchMenuAction, registerMenuAction } from "~/shortcuts/dispatcher";
 import { act, render } from "../../../test/render";
@@ -18,6 +20,8 @@ import { forgetEditorChats } from "./useEditorChat";
 import { LauncherTabs } from "./LauncherTabs";
 import {
   acquire,
+  activeEditor,
+  liveTab,
   closeEditor,
   editors,
   setEditor,
@@ -75,8 +79,18 @@ it("returns each editor document to its own draft or promoted conversation", asy
       },
       draftId,
     );
+    // This fixture mounts only the strip. Supply the app tabs normally owned by the chat route.
+    const key = threadAppKeyForRoute({ kind: "draft", draftId });
+    const active = activeEditor();
+    if (key && active) {
+      const tabs = [photo, fig, copy, t3App]
+        .filter((app) => liveTab(app.id))
+        .map((app) => `editor:${app.id}` as const);
+      showThreadTab(key, `editor:${active}`, true, undefined, tabs);
+    }
     void router.navigate({ to: "/draft/$draftId", params: { draftId } });
   };
+  const previousTabs = useLauncherThreads.getState();
   const unregister = registerMenuAction("chat.new", start);
   const click = async (name: string) => {
     const button = screen.getByRole("button", { name, exact: true });
@@ -87,6 +101,8 @@ it("returns each editor document to its own draft or promoted conversation", asy
   const hideChat = () => act(() => toggleEditorChat());
   const switchSeparately = async (name: string) => {
     if (!screen.container.querySelector('button[aria-label="Chat"]')) await hideChat();
+    // Leave the thread before switching documents. Its own tab strip keeps a single chat.
+    await act(() => router.navigate({ to: "/", search: {} }));
     await click(name);
   };
   // The + opens My Apps inside the pane: the route and the open conversation stay put.
@@ -284,6 +300,7 @@ it("returns each editor document to its own draft or promoted conversation", asy
   } finally {
     unregister();
     await act(() => {
+      useLauncherThreads.setState(previousTabs, true);
       setEditor(null);
       for (const app of [photo, fig, copy, t3App]) {
         forgetEditorChats(app.id);
