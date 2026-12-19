@@ -438,7 +438,7 @@ const nativeExternalListings: readonly NativeExternalListing[] = [
     version: "32.8.8",
     source: "https://github.com/jgraph/drawio-desktop",
     website: "https://www.drawio.com/",
-    summary: msg("Draw flowcharts and open Visio files offline on an Apple silicon Mac."),
+    summary: msg("Draw flowcharts offline and import Visio (.vsdx) files on an Apple silicon Mac."),
     category: msg("Design"),
     storeEnabled: true,
     mods: nativeToolListings.filter((mod) => mod.appId === "drawio"),

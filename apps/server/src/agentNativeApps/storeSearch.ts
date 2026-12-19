@@ -142,7 +142,7 @@ const curatedExtraApps: readonly BaseStoreApp[] = toBaseApps([
     "drawio",
     "draw.io Desktop",
     "Design",
-    "Draw flowcharts and diagrams offline. Open Visio VSDX files on an Apple silicon Mac.",
+    "Draw flowcharts and diagrams offline. Import Visio (.vsdx) files on an Apple silicon Mac.",
   ],
   [
     "compositor",

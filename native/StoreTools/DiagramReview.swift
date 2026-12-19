@@ -50,6 +50,8 @@ struct Diagram {
 
     struct Finding: Equatable {
         let page, title, before, after, detail: String
+        var beforeCaption = "Earlier"
+        var afterCaption = "Newer"
     }
 
     var pages: [Page] = []
@@ -159,7 +161,9 @@ struct Diagram {
                         let from = other.flatMap { page.cells[$0]?.name } ?? line.name
                         results.append(Finding(page: page.name, title: "\(side) near \(shape.name)",
                             before: side == "End" ? from : shape.name, after: side == "End" ? shape.name : from,
-                            detail: "Line #\(line.id)   ·   \(Int(gap.rounded())) units from boundary   ·   (\(Int(tip.x)), \(Int(tip.y)))"))
+                            detail: "Line #\(line.id)   ·   \(Int(gap.rounded())) units from boundary   ·   (\(Int(tip.x)), \(Int(tip.y)))",
+                            beforeCaption: side == "End" ? "From" : "Near",
+                            afterCaption: side == "End" ? "Near" : "To"))
                     }
                 }
             }
@@ -241,7 +245,7 @@ final class DiagramReview {
             alert.messageText = "Couldn’t read the diagram"
             alert.informativeText = (error as? Diagram.Failure) == .tooLarge
                 ? "Try a smaller diagram or save individual pages separately."
-                : "Choose a saved .drawio file. For Visio files, save a copy in the editor first."
+                : "Choose a saved .drawio file. For a Visio .vsdx file, import it and save as .drawio first."
             alert.runModal()
         }
     }
@@ -271,10 +275,10 @@ struct DiagramResults: View {
                 Divider()
                 Text(item.title).font(.title2.bold()).lineLimit(2)
                 HStack(spacing: 12) {
-                    value(item.before, caption: mode == .compare ? "Earlier" : "From")
+                    value(item.before, caption: item.beforeCaption)
                     Image(systemName: mode == .compare ? "arrow.right" : "link.badge.plus")
                         .foregroundStyle(mode == .compare ? Color.secondary : Color.orange)
-                    value(item.after, caption: mode == .compare ? "Newer" : "To")
+                    value(item.after, caption: item.afterCaption)
                 }
                 Text(item.detail).foregroundStyle(.secondary).lineLimit(2)
             }
