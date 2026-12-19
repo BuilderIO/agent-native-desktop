@@ -928,11 +928,13 @@ const appContextTurn = (
   {
     view,
     guide = "connected app guide",
+    driverKind = driver,
     createdBy = "user",
     originalText = text,
   }: {
     view?: unknown;
     guide?: string;
+    driverKind?: ProviderDriverKind;
     createdBy?: OrchestrationV2Actor;
     originalText?: string;
   } = {},
@@ -945,6 +947,7 @@ const appContextTurn = (
     const attemptId = RunAttemptId.make("attempt:run-execution-app-context");
     const session = {
       events: Stream.never,
+      driver: driverKind,
       startTurn: (input: ProviderAdapter.ProviderAdapterV2TurnInput) =>
         Deferred.succeed(started, input),
     } as unknown as ProviderAdapter.ProviderAdapterV2SessionRuntime;
@@ -1016,10 +1019,13 @@ const appContextTurn = (
               findPane: () => undefined,
               markRead: () => false,
               trackHeld: () => false,
-              runtimeContext: (scope) =>
-                Effect.succeed(
-                  scope === "thread:run-execution-app-context" ? guide : "wrong thread",
-                ),
+              runtimeContext: (scope, prefix, policy) => {
+                assert.equal(scope, "thread:run-execution-app-context");
+                assert.equal(prefix, driverKind === "pi" ? "mcp__t3-code__" : "");
+                assert.equal(policy?.runtimeMode, "full-access");
+                assert.equal(policy?.interactionMode, "default");
+                return Effect.succeed(guide);
+              },
             }),
             Layer.mock(McpAppModelContext.McpAppModelContext)({
               forThread: () =>
@@ -1049,6 +1055,20 @@ const appContextTurn = (
       ),
     ),
   );
+
+it.effect("keeps replica guidance user-only and system messages free of mod instructions", () =>
+  Effect.gen(function* () {
+    const agent = yield* appContextTurn("Make a replica of this app", undefined, {
+      createdBy: "agent",
+      driverKind: ProviderDriverKind.make("pi"),
+    });
+    assert.equal(agent.workspaceApps, "connected app guide");
+    const system = yield* appContextTurn("$create-mod add a shortcut", undefined, {
+      createdBy: "system",
+    });
+    assert.equal(system.workspaceApps, "connected app guide");
+  }),
+);
 
 it.effect("passes the thread's MCP app context to the provider under a safe key", () =>
   Effect.gen(function* () {
