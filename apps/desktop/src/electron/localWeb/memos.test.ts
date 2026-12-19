@@ -48,6 +48,9 @@ it("carries only open tasks, even when nested below a completed item", () => {
     memoParts("text\n- [X] done\n  * [ ] keep\n1. [ ] next\n~~~md\n- [ ] example\n~~~", true),
   ).toEqual(["* [ ] keep\n1. [ ] next"]);
   expect(memoParts("- [x] done", true)).toEqual([]);
+  expect(memoParts("- [ ] plan\n    - [ ] draft\n      1. [ ] review\n- [ ] ship", true)).toEqual([
+    "- [ ] plan\n    - [ ] draft\n        1. [ ] review\n- [ ] ship",
+  ]);
 });
 
 it("keeps fenced examples intact across heading levels", () => {

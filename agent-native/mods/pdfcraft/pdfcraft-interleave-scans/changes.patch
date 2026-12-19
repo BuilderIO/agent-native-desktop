@@ -1,91 +1,5 @@
-diff --git a/crates/organize/src/import/combine.rs b/crates/organize/src/import/combine.rs
-index c1a1fed52..007a41c56 100644
---- a/crates/organize/src/import/combine.rs
-+++ b/crates/organize/src/import/combine.rs
-@@ -337,3 +337,81 @@ pub fn combine_grouped_with(runs: &[Run<'_>], conflicts: FieldConflicts) -> Resu
-     set_attachments(&mut out, attachments)?;
-     Ok(CombineOutcome { doc: out, renamed_fields })
- }
-+
-+/// Page order for interleaving a fronts stack and a backs stack: `(stack, page)` where `stack` is
-+/// `0` for fronts and `1` for backs (0-based page indices). When `reverse_backs` is true, backs
-+/// are taken from last to first (matching a reversed duplex feeder stack). Unmatched extra pages
-+/// from the longer stack are appended in order at the end.
-+#[allow(dead_code)]
-+pub fn interleave_plan(fronts_pages: usize, backs_pages: usize, reverse_backs: bool) -> Vec<(usize, usize)> {
-+    let mut out = Vec::with_capacity(fronts_pages.saturating_add(backs_pages));
-+    let pairs = fronts_pages.max(backs_pages);
-+    for i in 0..pairs {
-+        if i < fronts_pages {
-+            out.push((0, i));
-+        }
-+        if i < backs_pages {
-+            let back = if reverse_backs { backs_pages - 1 - i } else { i };
-+            out.push((1, back));
-+        }
-+    }
-+    out
-+}
-+
-+/// Interleave `fronts` and `backs` into a new combined document, leaving both sources untouched.
-+#[allow(dead_code)]
-+pub fn interleave_documents(
-+    fronts_title: &str,
-+    fronts: &Document,
-+    backs_title: &str,
-+    backs: &Document,
-+    reverse_backs: bool,
-+) -> Result<Document, OrganizeError> {
-+    let plan = interleave_plan(crate::page_count(fronts)?, crate::page_count(backs)?, reverse_backs);
-+    let pages: Vec<[usize; 1]> = plan.iter().map(|(_, p)| [*p]).collect();
-+    let mut runs: Vec<Run<'_>> = Vec::with_capacity(plan.len());
-+    for ((stack, _), slice) in plan.iter().zip(pages.iter()) {
-+        if *stack == 0 {
-+            runs.push((0, fronts_title, fronts, Some(slice.as_slice())));
-+        } else {
-+            runs.push((1, backs_title, backs, Some(slice.as_slice())));
-+        }
-+    }
-+    combine_grouped(&runs)
-+}
-+
-+#[cfg(test)]
-+mod interleave_tests {
-+    use super::*;
-+
-+    fn sized_doc(widths: &[f64]) -> Document {
-+        let mut doc = Document::new_empty();
-+        for (i, w) in widths.iter().enumerate() {
-+            let _ = crate::insert_blank_page(&mut doc, i, *w, 792.0);
-+        }
-+        doc
-+    }
-+
-+    #[test]
-+    fn interleave_plan_reverses_backs_and_appends_unmatched() {
-+        assert_eq!(interleave_plan(3, 3, true), vec![(0, 0), (1, 2), (0, 1), (1, 1), (0, 2), (1, 0)]);
-+        assert_eq!(interleave_plan(3, 3, false), vec![(0, 0), (1, 0), (0, 1), (1, 1), (0, 2), (1, 2)]);
-+        assert_eq!(interleave_plan(4, 2, true), vec![(0, 0), (1, 1), (0, 1), (1, 0), (0, 2), (0, 3)]);
-+        assert_eq!(interleave_plan(2, 4, true), vec![(0, 0), (1, 3), (0, 1), (1, 2), (1, 1), (1, 0)]);
-+    }
-+
-+    #[test]
-+    fn interleave_documents_orders_pages_and_keeps_sources_untouched() {
-+        let fronts = sized_doc(&[100.0, 200.0, 300.0]);
-+        let backs = sized_doc(&[600.0, 500.0, 400.0]);
-+        let merged = interleave_documents("Fronts", &fronts, "Backs", &backs, true).ok();
-+        assert!(merged.is_some());
-+        if let Some(merged) = merged {
-+            let boxes = crate::page_boxes(&merged).unwrap_or_default();
-+            let widths: Vec<f64> = boxes.iter().map(|b| b[0][2]).collect();
-+            assert_eq!(widths, vec![100.0, 400.0, 200.0, 500.0, 300.0, 600.0]);
-+        }
-+        assert_eq!(crate::page_count(&fronts).unwrap_or(0), 3);
-+        assert_eq!(crate::page_count(&backs).unwrap_or(0), 3);
-+    }
-+}
 diff --git a/crates/ui-egui/src/workflows/combine_grid.rs b/crates/ui-egui/src/workflows/combine_grid.rs
-index 5f08ddd4c..164d92e72 100644
+index 5f08ddd..164d92e 100644
 --- a/crates/ui-egui/src/workflows/combine_grid.rs
 +++ b/crates/ui-egui/src/workflows/combine_grid.rs
 @@ -26,7 +26,7 @@ mod source;
@@ -98,7 +12,7 @@ index 5f08ddd4c..164d92e72 100644
  /// The most pages one file can be spread out into (each is a tile, laid out every frame).
  pub(crate) const MAX_EXPAND: usize = 2000;
 diff --git a/crates/ui-egui/src/workflows/combine_grid/source.rs b/crates/ui-egui/src/workflows/combine_grid/source.rs
-index d501afe47..c604c0e22 100644
+index d501afe..c604c0e 100644
 --- a/crates/ui-egui/src/workflows/combine_grid/source.rs
 +++ b/crates/ui-egui/src/workflows/combine_grid/source.rs
 @@ -33,7 +33,7 @@ pub(super) fn thumbnails(ctx: &egui::Context) -> Thumbnails<CombineKey> {
@@ -120,7 +34,7 @@ index d501afe47..c604c0e22 100644
      bytes: Arc<Vec<u8>>,
      auth: u64,
 diff --git a/crates/ui-egui/src/workflows/combine_ui.rs b/crates/ui-egui/src/workflows/combine_ui.rs
-index c05fbefc4..7e39fe952 100644
+index c05fbef..7e39fe9 100644
 --- a/crates/ui-egui/src/workflows/combine_ui.rs
 +++ b/crates/ui-egui/src/workflows/combine_ui.rs
 @@ -14,6 +14,7 @@ use crate::combine_grid::OpenDocuments;
@@ -150,7 +64,7 @@ index c05fbefc4..7e39fe952 100644
      }
 diff --git a/crates/ui-egui/src/workflows/combine_ui/interleave.rs b/crates/ui-egui/src/workflows/combine_ui/interleave.rs
 new file mode 100644
-index 000000000..5cf5d1423
+index 0000000..5cf5d14
 --- /dev/null
 +++ b/crates/ui-egui/src/workflows/combine_ui/interleave.rs
 @@ -0,0 +1,278 @@
@@ -433,7 +347,7 @@ index 000000000..5cf5d1423
 +    }
 +}
 diff --git a/crates/ui-egui/src/workflows/combine_ui/session.rs b/crates/ui-egui/src/workflows/combine_ui/session.rs
-index a5160f711..7bf0859b6 100644
+index a5160f7..7bf0859 100644
 --- a/crates/ui-egui/src/workflows/combine_ui/session.rs
 +++ b/crates/ui-egui/src/workflows/combine_ui/session.rs
 @@ -540,4 +540,36 @@ impl PdfCraftApp {
@@ -474,7 +388,7 @@ index a5160f711..7bf0859b6 100644
 +    }
  }
 diff --git a/crates/ui-egui/src/workflows/combine_ui/view.rs b/crates/ui-egui/src/workflows/combine_ui/view.rs
-index e07a435e2..53854a5c6 100644
+index e07a435..29e952b 100644
 --- a/crates/ui-egui/src/workflows/combine_ui/view.rs
 +++ b/crates/ui-egui/src/workflows/combine_ui/view.rs
 @@ -15,7 +15,8 @@ use craft::ui::popover::DropVeil;
@@ -487,31 +401,27 @@ index e07a435e2..53854a5c6 100644
  use super::table::table;
  use crate::PdfCraftApp;
  
-@@ -112,6 +113,23 @@ pub(crate) fn page(app: &mut PdfCraftApp, ui: &mut egui::Ui) {
+@@ -112,6 +113,19 @@ pub(crate) fn page(app: &mut PdfCraftApp, ui: &mut egui::Ui) {
              if IconButton::new(IconId::new("chevron_down")).label(tl!("Move down")).enabled(can_down).show(ui).clicked() {
                  action = Some(RowAction::MoveDown);
              }
 +            let can_interleave = two_readable_indices(&app.combine_draft).is_some();
 +            let order_entries = [
-+                Entry::new(0u8, tl!("Move up").to_string()).enabled(can_up),
-+                Entry::new(1u8, tl!("Move down").to_string()).enabled(can_down),
-+                Entry::new(2u8, tl!("Sort by name").to_string()).enabled(n > 1),
-+                Entry::new(3u8, tl!("Interleave scans…").to_string()).enabled(can_interleave),
++                Entry::new(0u8, tl!("Sort by name").to_string()).enabled(n > 1),
++                Entry::new(1u8, tl!("Interleave scans…").to_string()).enabled(can_interleave),
 +            ];
 +            let order_button = Button::new(tl!("Order")).icon(IconId::new("list")).enabled(n > 1).show(ui);
 +            if let Some(picked) = Menu::new(tl!("Order")).opened_by(&order_button, Trigger::Click).pick(ui, &order_entries).picked {
 +                match picked {
-+                    0 => action = Some(RowAction::MoveUp),
-+                    1 => action = Some(RowAction::MoveDown),
-+                    2 => action = Some(RowAction::Sort(SortKey::Name)),
-+                    3 if can_interleave => app.combine_tab.interleave = Some(InterleaveState::default()),
++                    0 => action = Some(RowAction::Sort(SortKey::Name)),
++                    1 if can_interleave => app.combine_tab.interleave = Some(InterleaveState::default()),
 +                    _ => {}
 +                }
 +            }
              if IconButton::new(IconId::new("trash-2")).label(remove).enabled(count > 0 || pages_picked > 0).show(ui).clicked() {
                  action = Some(RowAction::Remove);
              }
-@@ -217,6 +235,7 @@ pub(crate) fn page(app: &mut PdfCraftApp, ui: &mut egui::Ui) {
+@@ -217,6 +231,7 @@ pub(crate) fn page(app: &mut PdfCraftApp, ui: &mut egui::Ui) {
          }
      }
      skip_prompt(app, ui);

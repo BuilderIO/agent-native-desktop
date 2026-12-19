@@ -1,9 +1,9 @@
 diff --git a/packages/studio-ui/src/caption-correct-all-panel.tsx b/packages/studio-ui/src/caption-correct-all-panel.tsx
 new file mode 100644
-index 0000000..1ed1b84
+index 00000000..dd36f4eb
 --- /dev/null
 +++ b/packages/studio-ui/src/caption-correct-all-panel.tsx
-@@ -0,0 +1,186 @@
+@@ -0,0 +1,189 @@
 +'use client';
 +
 +import { useMemo, useState, useLayoutEffect, useRef } from 'react';
@@ -185,17 +185,90 @@ index 0000000..1ed1b84
 +          {plan.skippedEmptyLineCount > 0 && (
 +            <span>{t('captions.correctAllSkippedEmpty', { n: plan.skippedEmptyLineCount })}</span>
 +          )}
++          {plan.spanningMatchCount > 0 && (
++            <span>{t('captions.correctAllSpanning', { n: plan.spanningMatchCount })}</span>
++          )}
 +        </div>
 +      )}
 +    </div>
 +  );
 +}
+diff --git a/packages/studio-ui/src/caption-correct-all.test.ts b/packages/studio-ui/src/caption-correct-all.test.ts
+new file mode 100644
+index 00000000..702428e7
+--- /dev/null
++++ b/packages/studio-ui/src/caption-correct-all.test.ts
+@@ -0,0 +1,64 @@
++import { describe, expect, it } from 'vitest';
++import type { AsrSegment } from '@pireel/studio-engine/build-blocks';
++import { applyCaptionDocumentEdit } from '@pireel/studio-engine/caption-document-edit';
++import { emptyComposition } from '@pireel/studio-engine/composition-core';
++import { compositionToEditorDocument } from '@pireel/studio-engine/project-document';
++import { firstNarrativeAssetId, managedCaptionLineRows } from '@pireel/studio-engine/composition';
++import { planCaptionReplaceAll } from './caption-correct-all';
++
++const words = (text: string, start: number) => text.split(' ').map((w, i) => ({ text: w, start: start + i * 0.5, end: start + i * 0.5 + 0.4 }));
++const transcript: AsrSegment[] = [
++  { start: 0, end: 2, text: 'meet Jon Smyth today', words: words('meet Jon Smyth today', 0) },
++  { start: 3, end: 5, text: 'smyth said hello', words: words('smyth said hello', 3) },
++  { start: 6, end: 8, text: 'Smyth', words: words('Smyth', 6) },
++];
++
++function fixture() {
++  const composition = { ...emptyComposition(), video: { url: 'blob:main', durationSec: 9 }, shots: [{ id: 'main', srcStart: 0, srcEnd: 9, treatment: 'full' as const }] };
++  const document = compositionToEditorDocument({ projectId: 'replace', composition, videoSig: 'sig' }).document;
++  const on = applyCaptionDocumentEdit({ document, patch: { on: true, preset: 'ln-clean' }, mainTranscript: transcript, clipTranscripts: {} });
++  if (!on.ok) throw new Error('captions');
++  return on.document;
++}
++
++describe('caption replace all', () => {
++  it('replaces across captions in one edit and keeps every word time', () => {
++    const doc = fixture();
++    const plan = planCaptionReplaceAll(doc, 'smyth', 'Smith');
++    expect(plan.matchCount).toBe(3);
++    const out = applyCaptionDocumentEdit({ document: doc, mainTranscript: null, clipTranscripts: {}, cueEdits: plan.cueEdits });
++    expect(out.ok).toBe(true);
++    if (!out.ok) return;
++    const asset = firstNarrativeAssetId(out.document)!;
++    const texts = managedCaptionLineRows(out.document)!.map((r) => r.text).join(' | ');
++    expect(texts).toContain('Smith');
++    expect(texts).not.toMatch(/smyth/i);
++    const before = managedCaptionLineRows(doc)!.map((r) => [r.start, r.end]);
++    const after = managedCaptionLineRows(out.document)!.map((r) => [r.start, r.end]);
++    expect(after).toEqual(before);
++    expect(asset).toBeTruthy();
++  });
++
++  it('match case and literal symbols', () => {
++    const doc = fixture();
++    expect(planCaptionReplaceAll(doc, 'smyth', 'x', { matchCase: true }).matchCount).toBe(1);
++    const p = planCaptionReplaceAll(doc, 'Smyth', '$& $1 $$');
++    const out = applyCaptionDocumentEdit({ document: doc, mainTranscript: null, clipTranscripts: {}, cueEdits: p.cueEdits });
++    expect(out.ok && managedCaptionLineRows(out.document)!.some((r) => r.text.includes('$& $1 $$'))).toBe(true);
++  });
++});
++
++describe('phrases wrapped across caption lines', () => {
++  it('reports matches that span two lines instead of silently dropping them', () => {
++    const text = 'we spoke with Jon Smyth about the new release plan and the Jon Smyth team agreed to ship the build on Friday morning after review';
++    const ws = text.split(' ').map((w, i) => ({ text: w, start: i * 0.4, end: i * 0.4 + 0.35 }));
++    const composition = { ...emptyComposition(), video: { url: 'blob:m', durationSec: 12 }, shots: [{ id: 'main', srcStart: 0, srcEnd: 12, treatment: 'full' as const }] };
++    const base = compositionToEditorDocument({ projectId: 'wrap', composition, videoSig: 's' }).document;
++    const on = applyCaptionDocumentEdit({ document: base, patch: { on: true, preset: 'ln-clean' }, mainTranscript: [{ start: 0, end: 11, text, words: ws }], clipTranscripts: {} });
++    if (!on.ok) throw new Error('captions');
++    const plan = planCaptionReplaceAll(on.document, 'smyth about', 'Smith about');
++    expect(plan.matchCount).toBe(0);
++    expect(plan.spanningMatchCount).toBe(1);
++    expect(planCaptionReplaceAll(on.document, 'Jon Smyth', 'Jon Smith').spanningMatchCount).toBe(0);
++  });
++});
 diff --git a/packages/studio-ui/src/caption-correct-all.ts b/packages/studio-ui/src/caption-correct-all.ts
 new file mode 100644
-index 0000000..c97c0b0
+index 00000000..bd5922da
 --- /dev/null
 +++ b/packages/studio-ui/src/caption-correct-all.ts
-@@ -0,0 +1,212 @@
+@@ -0,0 +1,232 @@
 +import { firstNarrativeAssetId, managedCaptionLineRows, type EditorDocumentV2 } from '@pireel/studio-engine/composition';
 +import { joinWords } from '@pireel/studio-engine/caption-fx';
 +import type { CaptionCueEdit } from '@pireel/studio-engine/caption-document-edit';
@@ -216,6 +289,7 @@ index 0000000..c97c0b0
 +  'captions.correctAllDoneOne': 'Replaced {matches} in one caption',
 +  'captions.correctAllUnchanged': 'Captions already match replacement',
 +  'captions.correctAllSkippedEmpty': '{n} line(s) kept (cannot be empty)',
++  'captions.correctAllSpanning': '{n} across two lines, not changed',
 +};
 +
 +const CORRECT_ALL_ZH: Record<string, string> = {
@@ -232,6 +306,7 @@ index 0000000..c97c0b0
 +  'captions.correctAllDoneOne': '已替换 1 条字幕中的 {matches} 处',
 +  'captions.correctAllUnchanged': '字幕内容无需更改',
 +  'captions.correctAllSkippedEmpty': '已跳过 {n} 条会变空的字幕',
++  'captions.correctAllSpanning': '{n} 处跨两行，未更改',
 +};
 +
 +let messagesRegistered = false;
@@ -259,6 +334,7 @@ index 0000000..c97c0b0
 +  changedMatchCount: number;
 +  changedLineCount: number;
 +  skippedEmptyLineCount: number;
++  spanningMatchCount: number;
 +  cueEdits: CaptionCueEdit[];
 +}
 +
@@ -336,6 +412,7 @@ index 0000000..c97c0b0
 +      changedMatchCount: 0,
 +      changedLineCount: 0,
 +      skippedEmptyLineCount: 0,
++      spanningMatchCount: 0,
 +      cueEdits: [],
 +    };
 +  }
@@ -350,6 +427,20 @@ index 0000000..c97c0b0
 +  let changedMatchCount = 0;
 +  let changedLineCount = 0;
 +  let skippedEmptyLineCount = 0;
++
++  // A phrase the caption layout wraps onto two lines never matches inside one line.
++  // Count those so the panel can say they were left alone instead of reporting a short total.
++  let spanningMatchCount = 0;
++  for (let i = 1; i < units.length; i++) {
++    const a = units[i - 1]!;
++    const b = units[i]!;
++    if (a.assetId !== b.assetId || a.index !== b.index || a.w1 + 1 !== b.w0) continue;
++    const joined = `${a.text} ${b.text}`;
++    pattern.lastIndex = 0;
++    for (const m of joined.matchAll(pattern)) {
++      if (m.index < a.text.length && m.index + m[0].length > a.text.length) spanningMatchCount += 1;
++    }
++  }
 +
 +  for (const unit of units) {
 +    pattern.lastIndex = 0;
@@ -383,6 +474,7 @@ index 0000000..c97c0b0
 +      changedMatchCount: 0,
 +      changedLineCount: 0,
 +      skippedEmptyLineCount,
++      spanningMatchCount,
 +      cueEdits: [],
 +    };
 +  }
@@ -405,11 +497,12 @@ index 0000000..c97c0b0
 +    changedMatchCount,
 +    changedLineCount,
 +    skippedEmptyLineCount,
++    spanningMatchCount,
 +    cueEdits,
 +  };
 +}
 diff --git a/packages/studio-ui/src/transcript-editor.tsx b/packages/studio-ui/src/transcript-editor.tsx
-index 09e0967..8a97eb9 100644
+index 09e09676..8a97eb92 100644
 --- a/packages/studio-ui/src/transcript-editor.tsx
 +++ b/packages/studio-ui/src/transcript-editor.tsx
 @@ -2,7 +2,7 @@

@@ -2,7 +2,7 @@ diff --git a/plugins/agent-native-check-page-turns.qml b/plugins/agent-native-ch
 new file mode 100644
 --- /dev/null
 +++ b/plugins/agent-native-check-page-turns.qml
-@@ -0,0 +1,473 @@
+@@ -0,0 +1,479 @@
 +import QtQuick
 +import QtQuick.Layouts
 +import Muse.Ui
@@ -95,8 +95,14 @@ new file mode 100644
 +
 +        while (seg) {
 +            if (seg.segmentType === Segment.ChordRest) {
-+                var el = seg.elementAt(track);
-+                if (el && (el.type === Element.CHORD || el.type === Element.REST)) {
++                // Scan all four voices: a voice-1 rest with notes in voices 2-4 is not rest.
++                var el = null;
++                for (var v = 0; v < 4; ++v) {
++                    var cand = seg.elementAt(track + v);
++                    if (!cand || (cand.type !== Element.CHORD && cand.type !== Element.REST)) continue;
++                    if (!el || (el.type === Element.REST && cand.type === Element.CHORD)) el = cand;
++                }
++                if (el) {
 +                    var tiedForward = false;
 +                    if (el.type === Element.CHORD && el.notes) {
 +                        for (var n = 0; n < el.notes.length; ++n) {

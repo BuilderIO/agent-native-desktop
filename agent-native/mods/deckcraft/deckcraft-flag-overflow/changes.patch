@@ -15,7 +15,7 @@ index 4c2769e..8914f47 100644
 --- a/crates/ui-egui/src/app/keys.rs
 +++ b/crates/ui-egui/src/app/keys.rs
 @@ -50,6 +50,7 @@ impl SlideApp {
-
+ 
      /// Keyboard and clipboard for the slide (with nothing or the document window focused).
      pub(super) fn keyboard(&mut self, ctx: &egui::Context) {
 +        crate::overflow::cancel(self, ctx);
@@ -36,10 +36,10 @@ index f866144..68966c3 100644
  pub mod theme;
 diff --git a/crates/ui-egui/src/overflow.rs b/crates/ui-egui/src/overflow.rs
 new file mode 100644
-index 0000000..632deb8
+index 0000000..ef39080
 --- /dev/null
 +++ b/crates/ui-egui/src/overflow.rs
-@@ -0,0 +1,294 @@
+@@ -0,0 +1,352 @@
 +use egui::{RichText, Ui};
 +use std::sync::Arc;
 +
@@ -240,7 +240,8 @@ index 0000000..632deb8
 +    }
 +}
 +
-+use deckcraft_model::{Presentation, Shape, resolve};
++use deckcraft_geom::{Affine, Rect, group_child_affine};
++use deckcraft_model::{Presentation, Shape, ShapeKind, resolve};
 +use deckcraft_text::{NoFields, Opts, TextLayout};
 +
 +fn clipped(layout: &TextLayout) -> bool {
@@ -251,12 +252,25 @@ index 0000000..632deb8
 +            .any(|l| l.end > l.start && (l.extent.0 < layout.inner.x0 - 0.5 || l.extent.1 > layout.inner.x1 + 0.5))
 +}
 +
-+fn visit(ctx: &resolve::Ctx<'_>, index: usize, shapes: &[Shape], rows: &mut Vec<Row>) {
++/// Lays text out as the slide draws it: inside a group whose child space scales the shape, the
++/// text is set at the shape's size in slide points, so `parent` carries the group transforms.
++fn visit(ctx: &resolve::Ctx<'_>, index: usize, shapes: &[Shape], parent: Affine, depth: usize, rows: &mut Vec<Row>) {
++    if depth > 32 {
++        return;
++    }
 +    for shape in shapes {
 +        if shape.hidden {
 +            continue;
 +        }
-+        visit(ctx, index, shape.children(), rows);
++        let x = resolve::xfrm(ctx, shape);
++        if !x.is_finite() {
++            continue;
++        }
++        if let ShapeKind::Group { children, child } = &shape.kind {
++            let ch = Rect::new(child.x, child.y, child.x + child.w, child.y + child.h);
++            visit(ctx, index, children, parent * group_child_affine(&x, ch), depth + 1, rows);
++            continue;
++        }
 +        let Some(body) = &shape.text else {
 +            continue;
 +        };
@@ -264,8 +278,14 @@ index 0000000..632deb8
 +        if text.trim().is_empty() {
 +            continue;
 +        }
-+        let x = resolve::xfrm(ctx, shape);
-+        let rect = deckcraft_render::shape_geometry(shape, x.w, x.h).text_rect;
++        let c = (parent * x.affine()).as_coeffs();
++        let (sx, sy) = (c[0].hypot(c[1]), c[2].hypot(c[3]));
++        let ok = |k: f64| k.is_finite() && k > 1e-9;
++        let (mut w, mut h) = (x.w, x.h);
++        if depth > 0 && ok(sx) && ok(sy) && ((sx - 1.0).abs() > 1e-9 || (sy - 1.0).abs() > 1e-9) && (w * sx).is_finite() && (h * sy).is_finite() {
++            (w, h) = (w * sx, h * sy);
++        }
++        let rect = deckcraft_render::shape_geometry(shape, w, h).text_rect;
 +        let layout = deckcraft_text::layout(
 +            ctx,
 +            shape,
@@ -287,7 +307,7 @@ index 0000000..632deb8
 +    let mut rows = Vec::new();
 +    for (index, slide) in pres.slides.iter().enumerate() {
 +        if let Some(ctx) = resolve::Ctx::for_slide(pres, slide) {
-+            visit(&ctx, index, &slide.shapes, &mut rows);
++            visit(&ctx, index, &slide.shapes, Affine::IDENTITY, 0, &mut rows);
 +        }
 +    }
 +    rows
@@ -333,6 +353,44 @@ index 0000000..632deb8
 +    sh.xfrm = Some(Xfrm::new(0.0, 0.0, 72.0, 6.0));
 +    sh.hidden = true;
 +    assert!(scan(&doc).is_empty());
++}
++
++#[test]
++fn checks_text_in_groups_at_the_size_the_slide_draws_it() {
++    use deckcraft_model::{
++        Xfrm,
++        text::{AutoFit, TextBody},
++    };
++    // A 400 x 60 pt box inside a group, with child space `k` times the group's. At k = 0.5 the
++    // box is drawn twice as big as its raw size, at k = 2 half as big.
++    let group = |k: f64, text: &str| {
++        let mut body = TextBody::from_text(text);
++        body.body.autofit = Some(AutoFit::None);
++        let child = Shape {
++            id: deckcraft_model::ShapeId(701),
++            xfrm: Some(Xfrm::new(0.0, 0.0, 400.0 * k, 60.0 * k)),
++            text: Some(body),
++            ..Default::default()
++        };
++        let mut p = Presentation::default();
++        let shape = Shape {
++            id: deckcraft_model::ShapeId(700),
++            xfrm: Some(Xfrm::new(100.0, 100.0, 400.0, 60.0)),
++            kind: ShapeKind::Group { children: vec![child], child: Xfrm::new(0.0, 0.0, 400.0 * k, 60.0 * k) },
++            ..Default::default()
++        };
++        Arc::make_mut(&mut p.slides[0]).shapes = vec![shape];
++        p
++    };
++    let long = "Line one of the text\nLine two of the text\nLine three of the text\nLine four of the text";
++    let short = "Short";
++    // Child space twice the size: raw 800 x 120 holds four lines, drawn at 400 x 60 it does not.
++    assert_eq!(scan(&group(2.0, long)).len(), 1);
++    assert!(scan(&group(2.0, short)).is_empty());
++    // Child space half the size: raw 200 x 30 would clip, drawn at 400 x 60 it still fits.
++    assert!(scan(&group(0.5, "Two\nLines")).is_empty());
++    // Unscaled groups behave like plain shapes.
++    assert_eq!(scan(&group(1.0, long)).len(), 1);
 +}
 diff --git a/crates/ui-egui/src/sorter.rs b/crates/ui-egui/src/sorter.rs
 index b521b06..48bf80c 100644

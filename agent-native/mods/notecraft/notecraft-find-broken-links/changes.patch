@@ -1,9 +1,9 @@
 diff --git a/crates/store/src/broken_links.rs b/crates/store/src/broken_links.rs
 new file mode 100644
-index 0000000..5aa30aa
+index 0000000..04fdb07
 --- /dev/null
 +++ b/crates/store/src/broken_links.rs
-@@ -0,0 +1,295 @@
+@@ -0,0 +1,296 @@
 +//! Read-only scan for unresolved local links across open notebooks.
 +//!
 +//! Reuses forward link resolution (`crate::links::resolve_in`) to flag `Link::Missing` and
@@ -295,6 +295,7 @@ index 0000000..5aa30aa
 +        assert!(!planning.join("q1-matrix").exists());
 +        assert!(!planning.join("ghost-spec").exists());
 +    }
++
 +}
 +
 +#[cfg(target_arch = "wasm32")]
@@ -309,7 +310,7 @@ index 087259c..ff323ee 100644
  pub mod coordination;
 +pub mod broken_links;
 diff --git a/crates/ui-egui/src/app.rs b/crates/ui-egui/src/app.rs
-index cb65c92..3a5c124 100644
+index 87475e4..d07b0d0 100644
 --- a/crates/ui-egui/src/app.rs
 +++ b/crates/ui-egui/src/app.rs
 @@ -5,6 +5,8 @@
@@ -338,7 +339,7 @@ index cb65c92..3a5c124 100644
              tabs_view: None,
              quick_notes_waiting: false,
              picked_pages: Vec::new(),
-@@ -14541,7 +14546,14 @@ impl NoteCraftApp {
+@@ -14540,7 +14545,14 @@ impl NoteCraftApp {
          }
          let field_id = Id::new(("page-search", ctx.viewport_id()));
          let empty = self.search.trim().is_empty();
@@ -354,7 +355,7 @@ index cb65c92..3a5c124 100644
              return;
          }
          let mut chosen: Option<PathBuf> = None;
-@@ -14551,6 +14563,7 @@ impl NoteCraftApp {
+@@ -14550,6 +14562,7 @@ impl NoteCraftApp {
          let mut scope = self.search_scope;
          let mut sort = self.search_sort;
          let mut pin = false;
@@ -362,7 +363,7 @@ index cb65c92..3a5c124 100644
          let tokens = self.tokens;
          // Issue #370: the results hang from the search box itself, as wide as it or wider, and
          // are kept inside the window, rather than sitting at a fixed place on the right.
-@@ -14604,6 +14617,12 @@ impl NoteCraftApp {
+@@ -14603,6 +14616,12 @@ impl NoteCraftApp {
                      {
                          audio = !audio;
                      }
@@ -375,7 +376,7 @@ index cb65c92..3a5c124 100644
                  });
                  if !empty && !self.hits.is_empty() {
                      ui.horizontal_wrapped(|ui| {
-@@ -14694,6 +14713,7 @@ impl NoteCraftApp {
+@@ -14693,6 +14712,7 @@ impl NoteCraftApp {
          });
          // Keep the query editable while results are open. An outside press dismisses them
          // without consuming the press, so the clicked ribbon or page control still works.
@@ -383,7 +384,7 @@ index cb65c92..3a5c124 100644
          let search_rect = ctx.read_response(Id::new(("page-search", ctx.viewport_id()))).map(|response| response.rect);
          let outside = ctx.input(|input| {
              input.pointer.any_pressed()
-@@ -14706,6 +14726,12 @@ impl NoteCraftApp {
+@@ -14705,6 +14725,12 @@ impl NoteCraftApp {
              self.pin_search();
              return;
          }
@@ -396,7 +397,7 @@ index cb65c92..3a5c124 100644
          if let Some(clip) = chosen_clip {
              self.open_spoken_result(ctx, &clip);
              return;
-@@ -20754,6 +20780,7 @@ impl NoteCraftApp {
+@@ -20752,6 +20778,7 @@ impl NoteCraftApp {
          self.tags_panel(ui);
          self.templates_panel(ui);
          self.pinned_search_panel(ui);
@@ -406,16 +407,16 @@ index cb65c92..3a5c124 100644
          #[cfg(all(not(target_arch = "wasm32"), not(target_os = "android")))]
 diff --git a/crates/ui-egui/src/app/broken_links.rs b/crates/ui-egui/src/app/broken_links.rs
 new file mode 100644
-index 0000000..57480c0
+index 0000000..09d8a88
 --- /dev/null
 +++ b/crates/ui-egui/src/app/broken_links.rs
-@@ -0,0 +1,184 @@
+@@ -0,0 +1,196 @@
 +//! Right-side Broken links panel: lists unresolved local link targets across open notebooks
 +//! (or the current search scope) without creating any new pages.
 +
 +use super::{NoteCraftApp, SearchScope, search_trail};
 +use egui::{Key, Modifiers, Ui};
-+use notecraft_store::broken_links::find_broken_links;
++use notecraft_store::broken_links::{BrokenLink, find_broken_links};
 +use std::path::PathBuf;
 +
 +/// Broken links panel state. Closed by default so idle chrome stays untouched.
@@ -425,7 +426,12 @@ index 0000000..57480c0
 +    pub scope_label: String,
 +    pub scope_dir: Option<PathBuf>,
 +    pub pending_block: Option<(PathBuf, usize)>,
++    /// The last scan and the input time it ran at, so the panel does not read every page again on every frame.
++    scan: Option<(f64, Vec<BrokenLink>)>,
 +}
++
++/// Seconds a scan is kept before the pages are read again.
++const RESCAN_AFTER: f64 = 2.0;
 +
 +impl NoteCraftApp {
 +    /// Opens the Broken links panel for the currently selected notebook search scope.
@@ -460,6 +466,7 @@ index 0000000..57480c0
 +        };
 +        self.broken_links.scope_label = label;
 +        self.broken_links.scope_dir = dir;
++        self.broken_links.scan = None;
 +        self.broken_links.open = true;
 +    }
 +
@@ -491,7 +498,13 @@ index 0000000..57480c0
 +        } else {
 +            self.broken_links.scope_label.clone()
 +        };
-+        let entries = find_broken_links(self.session.root(), self.session.opened_elsewhere(), scope_dir.as_deref());
++        let now = ctx.input(|i| i.time);
++        if self.broken_links.scan.as_ref().is_none_or(|(at, _)| now - at >= RESCAN_AFTER) {
++            let found = find_broken_links(self.session.root(), self.session.opened_elsewhere(), scope_dir.as_deref());
++            self.broken_links.scan = Some((now, found));
++        }
++        ctx.request_repaint_after(std::time::Duration::from_secs_f64(RESCAN_AFTER));
++        let entries: Vec<BrokenLink> = self.broken_links.scan.as_ref().map(|(_, e)| e.clone()).unwrap_or_default();
 +        let trails: Vec<String> = entries
 +            .iter()
 +            .map(|entry| search_trail(self.session.tree(), &entry.source_page))

@@ -92,11 +92,13 @@ export function buildTameSibilanceNy(): string {
 (setf k (/ amt 100.0))
 ; Split at the crossover with matched 4th-order Linkwitz-Riley filters so the
 ; two bands have a flat combined magnitude at unity gain.
+; Envelope window is 5 ms at any sample rate (a fixed 220 samples is 27 ms at 8 kHz and 2 ms at 96 kHz).
 (defun deess (s)
   (let* ((fc (min fc (* 0.49 (snd-srate s))))
+         (win (max 4 (round (* 0.005 (snd-srate s)))))
          (hi (highpass2 (highpass2 s fc) fc))
          (lo (lowpass2 (lowpass2 s fc) fc))
-         (env (snd-sqrt (snd-avg (mult hi hi) 220 110 op-average)))
+         (env (snd-sqrt (snd-avg (mult hi hi) win (max 2 (/ win 2)) op-average)))
          (g (s-min (const 1.0 (/ (snd-length s ny:all) (snd-srate s))) (mult thr-lin (recip (sum 1e-6 env)))))
          (gk (sum (- 1.0 k) (mult k g))))
     (sum lo (mult hi gk))))
