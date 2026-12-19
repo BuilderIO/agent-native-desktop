@@ -1,3 +1,4 @@
+import { CHECK_CHAT_IMAGES_EVENT } from "@agent-native/shell/unsavedEditors";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import type { ScopedThreadRef } from "@t3tools/contracts";
 import * as Equal from "effect/Equal";
@@ -33,6 +34,24 @@ const NO_PREPARING_IMAGES: ReadonlyArray<PreparingComposerImage> = [];
 const usePreparingComposerImageStore = create<{
   readonly byTargetKey: Readonly<Record<string, ReadonlyArray<PreparingComposerImage>>>;
 }>(() => ({ byTargetKey: {} }));
+
+if (typeof window !== "undefined") {
+  window.addEventListener(CHECK_CHAT_IMAGES_EVENT, (event) => {
+    // Preparation outlives the mounted composer. Its tile disappears before the draft's
+    // data URL is saved, so check both sides of the handoff across every target.
+    const preparing = Object.values(usePreparingComposerImageStore.getState().byTargetKey);
+    const drafts = Object.values(useComposerDraftStore.getState().draftsByThreadKey);
+    if (
+      preparing.some((images) => images.length > 0) ||
+      drafts.some((draft) =>
+        draft.images.some(
+          (image) => !draft.persistedAttachments.some((saved) => saved.id === image.id),
+        ),
+      )
+    )
+      event.preventDefault();
+  });
+}
 
 const movedImageThreads = new WeakMap<PreparingComposerImage, ScopedThreadRef>();
 

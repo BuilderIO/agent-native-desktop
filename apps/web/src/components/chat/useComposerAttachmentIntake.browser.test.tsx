@@ -25,6 +25,8 @@ import { questionAttachmentDraftId } from "../../questionAttachments";
 import { readComposerImageBytes } from "./composerAttachmentFiles";
 import {
   getPreparingComposerImages,
+  cancelPreparingComposerImages,
+  addPreparingComposerImages,
   useSubmitAfterPreparingImages,
 } from "./preparingComposerImages";
 import { useComposerAttachmentIntake } from "./useComposerAttachmentIntake";
@@ -77,6 +79,46 @@ const compress = async (source: File) => {
 };
 const visiblePreparing = (targetKey: string) =>
   getPreparingComposerImages(targetKey).filter((image) => !image.hidden);
+
+const hasUnsavedChatImages = () =>
+  !window.dispatchEvent(new Event("agent-native:check-chat-images", { cancelable: true }));
+
+it("checks hidden reads in other drafts and protects unsaved images after preparation", async () => {
+  const target = DraftId.make("intake-pending");
+  const other = DraftId.make("elsewhere");
+  const store = useComposerDraftStore.getState();
+  using _draft = {
+    [Symbol.dispose]: () => {
+      cancelPreparingComposerImages(target);
+      cancelPreparingComposerImages(other);
+      store.clearComposerContent(target);
+    },
+  };
+  const image = { id: "held", name: "held.png", file: pastedImage(), hidden: false };
+  expect(hasUnsavedChatImages()).toBe(false);
+  addPreparingComposerImages(target, [image]);
+  addPreparingComposerImages(other, [{ ...image, id: "other", hidden: true }]);
+  cancelPreparingComposerImages(target);
+  expect(hasUnsavedChatImages()).toBe(true);
+  cancelPreparingComposerImages(other);
+  expect(hasUnsavedChatImages()).toBe(false);
+
+  const saved = {
+    id: "ready",
+    name: "ready.png",
+    mimeType: "image/png",
+    sizeBytes: 1,
+    dataUrl: "data:image/png;base64,AQ==",
+  };
+  store.addImages(target, hydrateImagesFromPersisted([saved]));
+  expect(hasUnsavedChatImages()).toBe(true);
+  await store.syncPersistedAttachments(target, []);
+  expect(hasUnsavedChatImages()).toBe(true);
+  await store.syncPersistedAttachments(target, [saved]);
+  expect(hasUnsavedChatImages()).toBe(false);
+  store.removeImage(target, saved.id);
+  expect(hasUnsavedChatImages()).toBe(false);
+});
 
 it.each(["available", "full", "duplicate"] as const)(
   "finishes a cancelled question's screenshot and handles a waiting send (%s)",
@@ -244,6 +286,7 @@ it("prepares a repeated paste without a tile, and still keeps a different image"
   const firstCompression = deferred<void>();
   compression.prepare
     .mockReset()
+    .mockRejectedValueOnce(new Error("read failed"))
     .mockImplementationOnce(async (file: File) => {
       await firstCompression.promise;
       return compress(file);
@@ -291,9 +334,13 @@ it("prepares a repeated paste without a tile, and still keeps a different image"
     />,
   );
 
+  await intake.addComposerAttachments([pastedImage()]);
+  expect(hasUnsavedChatImages()).toBe(false);
+  expect(composerImagesRef.current).toHaveLength(0);
   const first = intake.addComposerAttachments([pastedImage()]);
   const whileCompressing = intake.addComposerAttachments([pastedImage()]);
   expect(visiblePreparing(target)).toHaveLength(1);
+  expect(hasUnsavedChatImages()).toBe(true);
   await act(async () => {
     firstCompression.resolve();
     await Promise.all([first, whileCompressing]);
@@ -376,6 +423,7 @@ it.each(["thread", "session"] as const)(
     );
     const attaching = intake.addComposerAttachments([pastedImage()]);
     await compressing.promise;
+    expect(hasUnsavedChatImages()).toBe(true);
 
     if (kind === "session") {
       discardComposerDraft(target);
@@ -390,6 +438,7 @@ it.each(["thread", "session"] as const)(
     });
 
     expect(getPreparingComposerImages(targetKey)).toHaveLength(0);
+    expect(hasUnsavedChatImages()).toBe(false);
     expect(useComposerDraftStore.getState().getComposerDraft(target)).toBeNull();
     const undo = vi.mocked(showThreadUndoNotice).mock.calls.at(-1)![0].undo;
     expect(AsyncResult.isSuccess(await undo())).toBe(true);
