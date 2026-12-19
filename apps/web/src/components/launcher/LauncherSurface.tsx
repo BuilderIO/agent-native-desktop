@@ -46,6 +46,7 @@ import {
   isNativeApp,
   setPickerOpen,
   isChatShown,
+  forgetFramePaint,
   liveTab,
   tabGeneration,
   setTabEdition,
@@ -540,6 +541,8 @@ export function LauncherSurface({
     if (slot.queued) return slot.queued;
     if (automatic && slot.running) return slot.running;
     const start = () => {
+      // The frame is about to be replaced, so its earlier paint no longer vouches for the app.
+      forgetFramePaint(id);
       const run = reloadEditionNow(id, automatic, agent)
         .catch(() => "failed" as const)
         .finally(() => {

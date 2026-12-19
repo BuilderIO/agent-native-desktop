@@ -2577,8 +2577,25 @@ export function trackFramePaint(appId: string) {
   };
 }
 
+// What the loaded frame itself reported. A tab's address is only a request; a paint from the
+// exact frame the tab shows now (same address, same open) is the evidence that the guest is up.
+const paintReceipts = new Map<string, { generation: number; url: string }>();
+
+export function framePainted(appId: string, url: string) {
+  const receipt = paintReceipts.get(appId);
+  return !!receipt && receipt.generation === tabGeneration(appId) && receipt.url === url;
+}
+
+/** A reload or edition switch replaces the frame, so an earlier paint no longer vouches for it. */
+export function forgetFramePaint(appId: string) {
+  paintReceipts.delete(appId);
+}
+
 /** The frame showing `url` painted, so the changes it reloaded for are on screen. */
 export function noteFramePainted(appId: string, url: string) {
+  // A late paint from a guest the tab has already left must not vouch for the one it shows now.
+  if (session.tabs.some((tab) => tab.app.id === appId && tab.url === url))
+    paintReceipts.set(appId, { generation: tabGeneration(appId), url });
   const tabs = session.tabs.map((tab) =>
     tab.app.id === appId && tab.url === url && tab.loadingMods?.size
       ? { ...tab, loadingMods: new Set<string>() }

@@ -12,6 +12,7 @@ const host = vi.hoisted(() => ({
   setMod: vi.fn(),
   prepareEdit: vi.fn(),
   tabs: new Map<string, { url: string; loadingMods?: Set<string> }>(),
+  painted: new Set<string>(),
   flags: [] as string[],
   toggle: vi.fn(),
   showListing: vi.fn(),
@@ -62,6 +63,7 @@ vi.mock("./library", () => ({
   isNativeApp: (app: { id: string }) =>
     ["zed", "ghostty", "dbeaver", "appflowy", "mailspring"].includes(app.id),
   liveTab: (id: string) => host.tabs.get(id),
+  framePainted: (id: string, url: string) => host.painted.has(id + " " + url),
   noteModChanges: host.pending,
   settleTabMods: vi.fn(),
   appModFlags: () => host.flags,
@@ -137,6 +139,7 @@ const context = {
 };
 
 beforeEach(() => {
+  host.painted.clear();
   vi.setSystemTime(NOW);
   vi.clearAllMocks();
   host.reviewed = { items: [] };
@@ -210,11 +213,26 @@ it("follows a stock app into dev mode and reports a rebuild as work in progress,
   await restart;
   host.tabs.set("figcraft", { url: "https://figcraft.artcraft.invalid/" });
   editorStatus({ prepared: true, editionUrl: "https://figcraft.artcraft.invalid/" });
+  // The tab URL matches, but no frame has painted it yet: that is unknown, not healthy.
   expect(await readLiveAppState("figcraft", "chat")).toMatchObject({
     mode: "dev",
     running: true,
     activeJobs: [],
+    devServer: { healthy: null },
+  });
+  // A paint from some other guest (an earlier address) proves nothing about this one.
+  host.painted.add("figcraft https://old.artcraft.invalid/");
+  expect(await readLiveAppState("figcraft", "chat")).toMatchObject({
+    devServer: { healthy: null },
+  });
+  host.painted.add("figcraft https://figcraft.artcraft.invalid/");
+  expect(await readLiveAppState("figcraft", "chat")).toMatchObject({
     devServer: { healthy: true },
+  });
+  // A reload forgets the receipt, so the next read is unknown again until the new frame paints.
+  host.painted.clear();
+  expect(await readLiveAppState("figcraft", "chat")).toMatchObject({
+    devServer: { healthy: null },
   });
 });
 

@@ -19,6 +19,7 @@ import {
   editors,
   isNativeApp,
   isAppInstalled,
+  framePainted,
   liveTab,
   readLocalApps,
   reviewAppListing,
@@ -287,7 +288,12 @@ async function snapshot(appId: string, threadId?: string): Promise<Snapshot | nu
           port: local ? Number(local.port) || null : null,
           healthy: blocked
             ? false
-            : local || !tab || tab.url !== edition || tab.pendingMods?.size || tab.loadingMods?.size
+            : local ||
+                !tab ||
+                tab.url !== edition ||
+                tab.pendingMods?.size ||
+                tab.loadingMods?.size ||
+                !framePainted(appId, tab.url)
               ? null
               : true,
           ...(status?.lastBuild && { lastBuild: status.lastBuild.outcome }),
