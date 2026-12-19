@@ -370,6 +370,7 @@ function SidebarUpdateControl() {
   };
 
   const runEverything = async () => {
+    if (!everything.hasUpdates && localUpdateVersion === null) return;
     const bridge = window.desktopBridge;
     setIsActionPending(true);
     const result = await settlePromise(() =>

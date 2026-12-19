@@ -39,6 +39,17 @@ vi.mock("./ThreadGitControls", () => ({
   threadTerminalMenu: () => null,
   useThreadGitMenuDefinition: () => null,
 }));
+vi.mock("@effect/atom-react", () => ({ useAtomValue: () => null }));
+vi.mock("../../components/ui/Dialog", () => ({ alert: vi.fn() }));
+vi.mock("../../state/server", () => ({
+  serverEnvironment: { configValueAtom: () => null },
+}));
+vi.mock("../../state/shell", () => ({ shellEnvironment: { openInEditor: null } }));
+vi.mock("../../state/session", () => ({
+  readEnvironmentScope: () => false,
+  useEnvironmentScope: () => false,
+}));
+vi.mock("../../state/use-atom-command", () => ({ useAtomCommand: () => vi.fn() }));
 
 import { ThreadHeader } from "./ThreadHeader";
 
@@ -56,6 +67,7 @@ it("provides an Assistant exit action that backs out of a deep-linked thread", (
         gitControls={{ environmentId: "env", threadId: "assistant" } as never}
         isAlwaysOnAgent
         hasThreadCwd={false}
+        cwd={null}
         inspectorMode={null}
         onOpenFilesInspector={vi.fn()}
       />,
