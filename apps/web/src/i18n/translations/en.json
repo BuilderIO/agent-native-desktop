@@ -16003,5 +16003,16 @@
   "a529ede33fdb4ee1": "Related apps",
   "b8e752cce53c3c73": "Build a prototype with a coding agent.",
   "ceba873d180d7b1c": "Sketch a flowchart by hand.",
-  "d86c60636dfd0e0c": "Draw logos with precise curves and gradients."
+  "d86c60636dfd0e0c": "Draw logos with precise curves and gradients.",
+  "2d66835613da4064": "Compare revisions",
+  "1dd99e043b70d5df": "Draw flowcharts offline and import Visio (.vsdx) files on an Apple silicon Mac.",
+  "0a505174cc80e91c": "Draw flowcharts and network diagrams offline on an Apple silicon Mac. Save diagrams locally and share them as images or PDFs.",
+  "40b0adcf156cfbca": "Shape libraries for flowcharts and networks",
+  "069a7d6c2a156c80": "Connectors that follow shapes as you move them",
+  "7151b6008dac3d42": "Multiple pages in one diagram",
+  "3526df2a4c67082f": "Import from Visio (.vsdx)",
+  "e4e43f00e247842f": "Export to PNG, SVG and PDF",
+  "af88994e6b735aa6": "Review label and connection changes between two saved diagrams from the menu bar.",
+  "dedc70b3816cb5c5": "Find loose ends near shapes in a saved diagram from the menu bar.",
+  "ff995d2829550c95": "Check loose connectors"
 }

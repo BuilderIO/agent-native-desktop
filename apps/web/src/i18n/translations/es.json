@@ -15992,5 +15992,16 @@
   "a529ede33fdb4ee1": "Edita los trazados de un SVG existente.",
   "b8e752cce53c3c73": "Dibuja un diagrama de flujo a mano.",
   "ceba873d180d7b1c": "Convierte texto en un diagrama de flujo.",
-  "d86c60636dfd0e0c": "Apps relacionadas"
+  "d86c60636dfd0e0c": "Apps relacionadas",
+  "2d66835613da4064": "Comparar versiones",
+  "1dd99e043b70d5df": "Dibuja diagramas de flujo sin conexión e importa archivos de Visio (.vsdx) en un Mac con chip de Apple.",
+  "0a505174cc80e91c": "Dibuja diagramas de flujo y de red sin conexión en un Mac con chip de Apple. Guárdalos localmente y compártelos como imágenes o PDF.",
+  "40b0adcf156cfbca": "Bibliotecas de formas para diagramas de flujo y de red",
+  "069a7d6c2a156c80": "Conectores que siguen a las formas al moverlas",
+  "7151b6008dac3d42": "Varias páginas en un diagrama",
+  "3526df2a4c67082f": "Importación desde Visio (.vsdx)",
+  "e4e43f00e247842f": "Exportación a PNG, SVG y PDF",
+  "af88994e6b735aa6": "Revisa los cambios de etiquetas y conexiones entre dos diagramas guardados desde la barra de menús.",
+  "dedc70b3816cb5c5": "Busca extremos sueltos cerca de formas en un diagrama guardado desde la barra de menús.",
+  "ff995d2829550c95": "Revisar conectores sueltos"
 }
