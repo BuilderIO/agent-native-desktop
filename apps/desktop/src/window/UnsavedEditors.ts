@@ -1,9 +1,14 @@
 import {
+  CHECK_CHAT_IMAGES_EVENT,
   FLUSH_EDITORS_EVENT,
   protectedEditors,
   type EditorProtection,
 } from "@agent-native/shell/unsavedEditors";
 import type { BrowserWindow, MessageBoxOptions, MessageBoxReturnValue } from "electron";
+import { msg } from "gt-i18n";
+import { m } from "../i18n/messages.ts";
+
+type UnsavedWork = EditorProtection | "chatImages";
 
 /**
  * Editor frames sit inside the host window, so Electron's guest beforeunload never sees them.
@@ -15,7 +20,8 @@ const EDITOR_FRAMES_SCRIPT = `(async () => {
   window.dispatchEvent(new CustomEvent(${JSON.stringify(FLUSH_EDITORS_EVENT)}, { detail: { pending } }));
   const synced = (await Promise.all(pending)).every(Boolean);
   await new Promise((resolve) => setTimeout(resolve, 0));
-  return { synced, frames: Array.from(document.querySelectorAll("iframe[data-launcher-app-frame]"), (frame) => ({ id: frame.dataset.editorId || "", title: frame.title || "", unsaved: frame.dataset.unsavedChanges ?? null })) };
+  const unsavedChatImages = !window.dispatchEvent(new Event(${JSON.stringify(CHECK_CHAT_IMAGES_EVENT)}, { cancelable: true }));
+  return { synced, unsavedChatImages, frames: Array.from(document.querySelectorAll("iframe[data-launcher-app-frame]"), (frame) => ({ id: frame.dataset.editorId || "", title: frame.title || "", unsaved: frame.dataset.unsavedChanges ?? null })) };
 })()`;
 const QUERY_TIMEOUT_MS = 1_000;
 
@@ -49,7 +55,7 @@ export function setUnsavedEditorsDeps(next: UnsavedEditorsDeps | undefined) {
   deps = next;
 }
 
-async function readEditors(window: BrowserWindow): Promise<EditorProtection[] | null> {
+async function readEditors(window: BrowserWindow): Promise<UnsavedWork[] | null> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     const reply = await Promise.race([
@@ -59,7 +65,8 @@ async function readEditors(window: BrowserWindow): Promise<EditorProtection[] | 
         timer = setTimeout(() => resolve(null), QUERY_TIMEOUT_MS);
       }),
     ]);
-    return protectedEditors(reply);
+    const editors = protectedEditors(reply);
+    return editors && reply.unsavedChatImages === true ? [...editors, "chatImages"] : editors;
   } catch {
     return null;
   } finally {
@@ -71,7 +78,7 @@ async function readEditors(window: BrowserWindow): Promise<EditorProtection[] | 
  * The open editors that warrant a question. A live window that cannot be read, even after one
  * retry (a busy renderer under load), counts as possibly unsaved rather than as clean.
  */
-async function editorsToConfirm(window: BrowserWindow): Promise<EditorProtection[]> {
+async function editorsToConfirm(window: BrowserWindow): Promise<UnsavedWork[]> {
   if (window.isDestroyed()) return [];
   const answer = (await readEditors(window)) ?? (await readEditors(window));
   if (answer) return answer;
@@ -85,11 +92,15 @@ export async function confirmDiscardUnsavedEditors(
 ): Promise<boolean> {
   let host: BrowserWindow | undefined;
   const editors: EditorProtection[] = [];
+  let chatImages = false;
   for (const window of windows) {
     const found = await editorsToConfirm(window);
     if (found.length === 0) continue;
     host ??= window;
-    editors.push(...found);
+    for (const item of found) {
+      if (item === "chatImages") chatImages = true;
+      else editors.push(item);
+    }
   }
   if (!host) return true;
   const label = (editor: EditorProtection) => editor.title || "Untitled";
@@ -105,7 +116,10 @@ export async function confirmDiscardUnsavedEditors(
     unknown.length
       ? `${unknown.join(", ")} may ${known.length ? "also " : ""}have changes that are not saved.`
       : "",
-    "Save or export your work first, or discard it.",
+    editors.length ? "Save or export your work first, or discard it." : "",
+    chatImages
+      ? m(msg("Some chat images are not saved yet. Cancel to keep them, or discard them."))
+      : "",
   ]
     .filter(Boolean)
     .join(" ");
@@ -115,9 +129,10 @@ export async function confirmDiscardUnsavedEditors(
     buttons: ["Cancel", `Discard and ${verb}`],
     defaultId: 0,
     cancelId: 0,
-    message: known.length
-      ? `${verb} with unsaved changes?`
-      : `${verb} with possibly unsaved changes?`,
+    message:
+      chatImages || known.length
+        ? `${verb} with unsaved changes?`
+        : `${verb} with possibly unsaved changes?`,
     detail,
   });
   return response === 1;
