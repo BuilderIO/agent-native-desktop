@@ -9,6 +9,7 @@ import {
   type EnvironmentId,
   type TelemetryTrackInput,
 } from "@t3tools/contracts";
+import { currentReplaySession } from "./sessionRecording";
 
 type DesktopEventTransport = (environmentId: EnvironmentId, input: TelemetryTrackInput) => void;
 type EnvironmentIdReader = () => EnvironmentId | null;
@@ -219,8 +220,15 @@ export function trackDesktopEvent(
   explicitEnvironmentId?: EnvironmentId | null,
 ): void {
   const sanitized = sanitizeProperties(event, properties);
-  const input: TelemetryTrackInput = sanitized ? { event, properties: sanitized } : { event };
   const environmentId = explicitEnvironmentId ?? readEnvironmentId();
+  // A queued event may flush to a different host. Only attach a pair for its immediate recipient.
+  const replaySession =
+    environmentId !== null && transport !== null ? currentReplaySession(environmentId) : null;
+  const input: TelemetryTrackInput = {
+    event,
+    ...(sanitized ? { properties: sanitized } : {}),
+    ...(replaySession ? { replaySession } : {}),
+  };
   if (environmentId === null || transport === null) {
     if (pendingQueue.length >= MAX_QUEUED_EVENTS) pendingQueue.shift();
     pendingQueue.push(input);

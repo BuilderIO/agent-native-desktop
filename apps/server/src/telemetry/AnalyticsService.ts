@@ -2,7 +2,12 @@
 // Builder's production PostHog and Amplitude projects. Never sends to upstream T3.
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { isCiEnvironment, isDoNotTrackSet } from "@t3tools/shared/otelEnvironment";
-import type { ClientOs, TelemetryRecordingConfig } from "@t3tools/contracts";
+import {
+  REPLAY_SESSION_ID_PATTERN,
+  type ClientOs,
+  type TelemetryRecordingConfig,
+  type TelemetryReplaySession,
+} from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
 import * as Config from "effect/Config";
 import * as ConfigProvider from "effect/ConfigProvider";
@@ -34,6 +39,8 @@ declare const __AGENT_NATIVE_BUILD_AMPLITUDE_ENDPOINT__: string | undefined;
 interface BufferedAnalyticsEvent {
   readonly uuid: string;
   readonly anonymous?: true;
+  /** The Desktop recorder's session, sent as `$session_id` to PostHog only. */
+  readonly replaySessionId?: string;
   readonly event: string;
   readonly properties?: Readonly<Record<string, unknown>>;
   readonly capturedAt: string;
@@ -195,7 +202,15 @@ export class AnalyticsService extends Context.Service<
     readonly record: (
       event: string,
       properties?: Readonly<Record<string, unknown>>,
-      options?: { readonly anonymous?: boolean },
+      options?: {
+        readonly anonymous?: boolean;
+        /**
+         * The Desktop recorder's session. Used only when it was recorded under this install's
+         * `distinct_id` and a PostHog key is configured; otherwise dropped and the event keeps
+         * the server's session. Never sent to another sink and ignored for anonymous events.
+         */
+        readonly replaySession?: TelemetryReplaySession;
+      },
     ) => Effect.Effect<boolean>;
 
     readonly flush: Effect.Effect<void>;
@@ -470,7 +485,7 @@ export const make = Effect.gen(function* () {
             ...enrichedProperties(event),
             ...posthogProperties(event),
             $insert_id: event.uuid,
-            ...(event.anonymous ? {} : { $session_id: sessionId }),
+            ...(event.anonymous ? {} : { $session_id: event.replaySessionId ?? sessionId }),
             $process_person_profile: false,
           },
         },
@@ -652,17 +667,24 @@ export const make = Effect.gen(function* () {
       if (Exit.isFailure(uuid)) return false;
 
       const now = yield* DateTime.now;
+      const feedback = event === "agent.feedback";
+      const anonymous = feedback || options?.anonymous;
       const entry: BufferedAnalyticsEvent = {
         uuid: uuid.value,
-        ...(event === "agent.feedback" || options?.anonymous ? { anonymous: true as const } : {}),
+        ...(anonymous ? { anonymous: true as const } : {}),
+        ...(!anonymous &&
+        posthogApiKey !== undefined &&
+        options?.replaySession?.distinctId === distinctId &&
+        REPLAY_SESSION_ID_PATTERN.test(options.replaySession.sessionId)
+          ? { replaySessionId: options.replaySession.sessionId }
+          : {}),
         event,
         ...(properties ? { properties } : {}),
         capturedAt: DateTime.formatIso(now),
       };
 
       // Feedback can include an approved excerpt. Enforce the route here for every caller.
-      const targets =
-        event === "agent.feedback" ? sinks.filter((sink) => sink.name === "agent-native") : sinks;
+      const targets = feedback ? sinks.filter((sink) => sink.name === "agent-native") : sinks;
       if (targets.length === 0) return false;
       for (const sink of targets) {
         const enqueueResult = yield* enqueueToSink(sink, entry);

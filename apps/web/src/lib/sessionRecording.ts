@@ -1,4 +1,9 @@
-import type { EnvironmentId, TelemetryRecordingConfig } from "@t3tools/contracts";
+import {
+  REPLAY_SESSION_ID_PATTERN,
+  type EnvironmentId,
+  type TelemetryRecordingConfig,
+  type TelemetryReplaySession,
+} from "@t3tools/contracts";
 import type { PostHog, PostHogConfig } from "posthog-js";
 
 /**
@@ -41,6 +46,63 @@ function sessionRecordingMasking(): NonNullable<PostHogConfig["session_recording
   };
 }
 
+/** The statuses posthog-js reports while it is capturing: `sampled` means sampled in. */
+const CAPTURING_STATUSES: ReadonlySet<string> = new Set(["active", "sampled"]);
+// The session that was live when recording last stopped; it is never attributed again.
+let retiredSessionId: string | null = null;
+
+type ReplaySessionReader = Partial<
+  Pick<
+    PostHog,
+    | "get_session_id"
+    | "get_distinct_id"
+    | "has_opted_out_capturing"
+    | "sessionRecordingStarted"
+    | "sessionRecording"
+  >
+>;
+
+/**
+ * The recorder's own session exactly as posthog-js reports it (a UUIDv7 that rotates), for Desktop
+ * events to join their replay. `null` unless it is started, sampled in, opted in and not the
+ * session that was live when recording last stopped. Nothing is generated or cached here.
+ */
+export function currentReplaySession(
+  environmentId: EnvironmentId | null = null,
+): TelemetryReplaySession | null {
+  if (environmentId !== activeEnvironmentId) return null;
+  if (client === null || activeKey === null) return null;
+  try {
+    const sdk = client as ReplaySessionReader;
+    if (sdk.sessionRecordingStarted?.() !== true) return null;
+    if (!CAPTURING_STATUSES.has(sdk.sessionRecording?.status ?? "")) return null;
+    if (sdk.has_opted_out_capturing?.() !== false) return null;
+    const sessionId = sdk.get_session_id?.();
+    const distinctId = sdk.get_distinct_id?.();
+    if (
+      typeof sessionId !== "string" ||
+      !REPLAY_SESSION_ID_PATTERN.test(sessionId) ||
+      sessionId === retiredSessionId ||
+      typeof distinctId !== "string" ||
+      distinctId === ""
+    ) {
+      return null;
+    }
+    return { sessionId, distinctId };
+  } catch {
+    return null;
+  }
+}
+
+function retireReplaySession(): void {
+  try {
+    const sessionId = (client as ReplaySessionReader | null)?.get_session_id?.();
+    if (typeof sessionId === "string" && sessionId !== "") retiredSessionId = sessionId;
+  } catch {
+    // Best-effort, like stopping.
+  }
+}
+
 export function sessionRecordingInitConfig(
   config: TelemetryRecordingConfig,
 ): Partial<PostHogConfig> {
@@ -70,6 +132,7 @@ export function sessionRecordingInitConfig(
 
 let client: PosthogClient | null = null;
 let activeKey: string | null = null;
+let activeEnvironmentId: EnvironmentId | null = null;
 // posthog-js ignores a second `init`, so one client can only ever serve one project and host.
 let boundProject: string | null = null;
 // Bumped by every apply and stop; work that finds it changed after an await is stale and quits.
@@ -88,6 +151,7 @@ export async function applyRecordingConfig(
   config: TelemetryRecordingConfig | null,
   loader: PosthogLoader = loadPosthog,
   isCurrent: () => boolean = () => true,
+  environmentId: EnvironmentId | null = null,
 ): Promise<void> {
   const mine = ++generation;
   if (config === null) {
@@ -95,7 +159,7 @@ export async function applyRecordingConfig(
     return;
   }
   const key = `${config.apiKey}|${config.host}|${config.distinctId}`;
-  if (activeKey === key) return;
+  if (activeKey === key && activeEnvironmentId === environmentId) return;
   stopSessionRecording();
   const project = `${config.apiKey}|${config.host}`;
   if (boundProject !== null && boundProject !== project) return;
@@ -117,6 +181,7 @@ export async function applyRecordingConfig(
       posthog.opt_in_capturing();
     }
     activeKey = key;
+    activeEnvironmentId = environmentId;
     client.startSessionRecording();
   } catch {
     // An older rejected import must not shut down a newer recording.
@@ -127,6 +192,7 @@ export async function applyRecordingConfig(
 function stopSessionRecording(): void {
   const wasActive = activeKey !== null;
   activeKey = null;
+  activeEnvironmentId = null;
   if (client === null || !wasActive) return;
   try {
     client.stopSessionRecording();
@@ -134,11 +200,14 @@ function stopSessionRecording(): void {
   } catch {
     // Best-effort, like starting.
   }
+  retireReplaySession();
 }
 
 export function resetSessionRecordingForTest(): void {
+  retiredSessionId = null;
   client = null;
   activeKey = null;
+  activeEnvironmentId = null;
   boundProject = null;
   generation = 0;
 }
@@ -168,7 +237,12 @@ export function startSessionRecordingSync(options: {
         const config = await options.fetchConfig(environmentId);
         const current = () => !stopped && options.getEnvironmentId() === environmentId;
         if (!stopped)
-          await applyRecordingConfig(current() ? config : null, options.loader, current);
+          await applyRecordingConfig(
+            current() ? config : null,
+            options.loader,
+            current,
+            environmentId,
+          );
       } catch {
         if (!stopped) await applyRecordingConfig(null);
       }
