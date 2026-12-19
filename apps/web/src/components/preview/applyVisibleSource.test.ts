@@ -6,6 +6,7 @@ import { applyVisibleSource } from "./applyVisibleSource";
 const host = vi.hoisted(() => ({
   app: "figcraft",
   message: "message",
+  stopping: false,
   generation: 0,
   workspace: "/figcraft",
   target: { appId: "figcraft" },
@@ -21,6 +22,7 @@ vi.mock("@agent-native/shell", () => ({ currentAppCaptureTarget: () => host.targ
 vi.mock("~/state/entities", () => ({
   readThreadShell: () => ({
     projectId: "project",
+    source: { latestRunStopRequested: host.stopping },
     runtime: { activeRunId: "run" },
     interactionMode: "default",
     runtimeMode: "auto",
@@ -74,6 +76,7 @@ beforeEach(() => {
   Object.assign(host, {
     app: "figcraft",
     message: "message",
+    stopping: false,
     generation: 0,
     workspace: "/figcraft",
     target: { appId: "figcraft" },
@@ -97,12 +100,13 @@ it("rejects a replacement document even when it opened before the request reache
   expect(host.source).not.toHaveBeenCalled();
 });
 
-it.each(["tab", "message", "checkout", "document"])(
-  "rejects a new %s before the delayed build starts",
+it.each(["tab", "message", "checkout", "document", "stop"])(
+  "rejects the delayed build after a change to %s",
   async (change) => {
     const gate = Promise.withResolvers<void>();
     host.settle.mockReturnValueOnce(gate.promise);
     const pending = apply();
+    if (change === "stop") host.stopping = true;
     if (change === "tab") host.app = "brave";
     if (change === "message") host.message = "new";
     if (change === "checkout") host.workspace = "/other";

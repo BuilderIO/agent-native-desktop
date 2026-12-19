@@ -157,8 +157,9 @@ async function applySource(
   threadId: string,
   requestId: string,
   appId = app,
+  originalId?: string,
 ) {
-  const runId = "run:" + requestId;
+  const runId = "run:" + (originalId ?? requestId);
   const projectId = "project";
   const shell = Atom.make({
     projectId,
@@ -166,7 +167,11 @@ async function applySource(
     interactionMode: "default",
     runtimeMode: "auto",
   });
-  const detail = Atom.make({ projection: { messages: [{ id: requestId, runId, role: "user" }] } });
+  const detail = Atom.make({
+    projection: originalId
+      ? steeredTurn(originalId, requestId, threadId).projection
+      : { messages: [{ id: requestId, runId, role: "user" }] },
+  });
   using _shell = vi
     .spyOn(environmentThreadShells, "threadShellAtom")
     .mockReturnValue(shell as never);
@@ -209,7 +214,7 @@ async function applySource(
   });
 }
 
-it.each(["tool", "completion"])(
+it.each(["tool", "steer", "completion"])(
   "keeps Review when the %s turn started on earlier unsaved edits",
   async (flow) => {
     const host = await preparedChat();
@@ -218,8 +223,12 @@ it.each(["tool", "completion"])(
       await rememberSourceDraft("/chat", flow);
       expect(sourceBaseline(flow, app, checkout)?.digest).toBe(await sha(earlier));
       host.dirty = earlier + added;
-      if (flow === "tool") {
-        expect(await applySource("chat", "chat", flow)).toEqual({
+      if (flow !== "completion") {
+        const reply =
+          flow === "steer"
+            ? await applySource("chat", "chat", "dirty-steer", app, flow)
+            : await applySource("chat", "chat", flow);
+        expect(reply).toEqual({
           applied: false,
           reason: "baseline",
         });
@@ -693,7 +702,7 @@ it("auto-builds once under the steer message when a steered refinement edits wit
   }
 });
 
-it("keeps Saved from the original prepared message when a steer does not prepare a new baseline", async () => {
+it("applies a steer once when setup finished under the original message in the same run", async () => {
   const host = await preparedChat();
   try {
     await rememberSourceDraft(
@@ -704,9 +713,11 @@ it("keeps Saved from the original prepared message when a steer does not prepare
       "orig-only-chat",
     );
     host.dirty = added;
-    expect(await applySource("orig-only-chat", "orig-only-chat", "orig-only")).toMatchObject({
-      applied: true,
-    });
+    const applySteer = (original: string) =>
+      applySource("orig-only-chat", "orig-only-chat", "steer-no-prepare", app, original);
+    expect(await applySteer("another-run")).toEqual({ applied: false, reason: "stale" });
+    expect(host.patches).toEqual([]);
+    expect(await applySteer("orig-only")).toMatchObject({ applied: true });
     await using screen = await render(
       steeredStatus("orig-only", "steer-no-prepare", "orig-only-chat", false),
     );

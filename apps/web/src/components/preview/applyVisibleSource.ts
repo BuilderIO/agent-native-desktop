@@ -22,7 +22,7 @@ import { captureVisibleApp } from "./captureVisibleApp";
 export async function applyVisibleSource(
   ref: ScopedThreadRef,
   { appId, projectId, runId, messageId }: EditorApplySourceRequest,
-  visible: () => boolean,
+  isCurrentRequest: (owner: string) => boolean,
 ) {
   const stale = { applied: false, reason: "stale" };
   const key = scopedThreadKey(ref);
@@ -34,27 +34,32 @@ export async function applyVisibleSource(
   const checkout = () => visibleSourceWorkspace() ?? preparedSourceCheckout(appId, ref.threadId);
   const workspace = checkout();
   if (!workspace || !original || original.appId !== appId || !liveTab(appId)) return stale;
-  const baseline = sourceBaseline(messageId, appId, workspace);
+  // A steer can arrive while setup is still recording the original message's baseline.
+  // The latest request must still own the run, even when its checkout was prepared earlier.
+  const turn = () => latestSourceTurn(appId, workspace, ref.threadId);
+  const owner = turn()?.messageId;
+  if (!owner || (owner !== messageId && sourceBaseline(messageId, appId, workspace))) return stale;
+  const baseline = sourceBaseline(owner, appId, workspace);
   if (
     !baseline ||
     baseline.listingRequested ||
     (baseline.document && baseline.document.deref() !== original)
   )
     return stale;
-  const turn = () => latestSourceTurn(appId, workspace, ref.threadId);
   const current = () => {
     const chat = readThreadShell(ref);
     return (
-      visible() &&
+      isCurrentRequest(owner) &&
       chat?.projectId === projectId &&
       chat.runtime?.activeRunId === runId &&
+      !chat.source?.latestRunStopRequested &&
       chat.interactionMode === "default" &&
       (chat.runtimeMode === "auto" || chat.runtimeMode === "full-access") &&
       layout() === strip &&
       tabGeneration(appId) === generation &&
       visibleChatEditor() === appId &&
       checkout() === workspace &&
-      turn()?.messageId === messageId
+      turn()?.messageId === owner
     );
   };
   const beforeBuild = () => current() && target() === original;
@@ -62,9 +67,9 @@ export async function applyVisibleSource(
   await settledSourceTurns(appId, workspace, ref.threadId);
   if (!beforeBuild()) return stale;
   if (turn()?.digest !== "") return { applied: false, reason: "baseline" };
-  const built = await buildSourceEdits(appId, workspace, undefined, messageId, beforeBuild);
+  const built = await buildSourceEdits(appId, workspace, undefined, owner, beforeBuild);
   if (!built.applied) return built;
-  if (built.owner !== messageId) return { applied: false, reason: "clean" };
+  if (built.owner !== owner) return { applied: false, reason: "clean" };
 
   // A successful build can outlive its pane. Only the new document that painted this
   // change may supply proof, even if another document has the same editor id.

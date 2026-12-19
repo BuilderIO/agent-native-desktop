@@ -34,6 +34,7 @@ import {
 } from "@agent-native/shell";
 import { captureVisibleApp } from "./captureVisibleApp";
 import { applyVisibleSource } from "./applyVisibleSource";
+import { runUserMessageIds } from "../launcher/sourceTurn";
 import { createShownChats, holdForShownChat } from "./shownChats";
 import { ChatGitHubImport } from "../launcher/CommunityApps";
 import { GithubSearchConsent } from "../launcher/GithubSearchConsent";
@@ -305,17 +306,21 @@ export function WorkspaceAppAutomation({
                 onScreen,
               );
             } else if (input.operation === "applySource") {
-              response = await applyVisibleSource(
-                installThread,
-                input,
-                () =>
-                  !disposed &&
-                  isVisible(request.threadId) &&
-                  registry
-                    .get(environmentThreadDetails.quietThreadAtom(installThread))
-                    ?.projection.messages.findLast((message) => message.role === "user")?.id ===
-                    input.messageId,
-              );
+              response = await applyVisibleSource(installThread, input, (owner) => {
+                if (!onScreen()) return false;
+                const projection = registry.get(
+                  environmentThreadDetails.quietThreadAtom(installThread),
+                )?.projection;
+                const latest = projection?.messages.findLast((message) => message.role === "user");
+                if (!projection || latest?.id !== input.messageId) return false;
+                if (owner === input.messageId) return true;
+                const run = projection.runs.findLast((candidate) => candidate.id === input.runId);
+                return (
+                  !!run &&
+                  latest.runId === run.id &&
+                  runUserMessageIds(run, projection.messages).includes(owner)
+                );
+              });
             } else if (input.operation === "readSelection") {
               response = readSelectedChart(request.threadId);
             } else if (input.operation === "editSelection") {
