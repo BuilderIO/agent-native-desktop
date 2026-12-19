@@ -172,7 +172,7 @@ it("keeps the signed-out notice in place during a returning Mods check until rec
   read.mockResolvedValueOnce(catalog);
   const retry = page.getByRole("button", { name: "Retry", exact: true });
   await expect.element(retry).toBeEnabled();
-  await retry.click();
+  await act(() => window.dispatchEvent(new Event("focus")));
   await expect.element(second.getByRole("status")).not.toBeInTheDocument();
   await expect.element(second.getByRole("button", { name: "Get Copy chapters" })).toBeEnabled();
 });
