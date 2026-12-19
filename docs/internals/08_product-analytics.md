@@ -50,6 +50,11 @@ visiting hosted web without an authenticated connection does not count as produc
   `ok` is not completion: a mod is verified only once the app shows it active, a source edit that
   was saved but not loaded is `saved_not_loaded`, and a generic app action `ok` or a read records
   nothing. The existing `outcome` and `errorCode` are unchanged.
+- Two results mark an empty hand, not a failure. `unsupported` is a source edit on an app that has
+  no editor (`agent_native_prepare_source`, `app_switch_to_dev_mode`, from the tool's closed
+  `reason`). `no_match` is a `store_find_apps` search with words that returned no Store app
+  (`taskIntent: store_search`). A thrown handler is still `failed`. `no_match` is never demand: the
+  search words are not read, a rewording may match, and browsing records nothing.
 - A declared tool failure reaches the MCP result as its message alone. Its code is only known where
   the handler fails, so [`ToolFailures.ts`](../../apps/server/src/mcp/ToolFailures.ts) carries it
   to `mcp.tool.invoked` and to feedback; reading it from the result reports `unknown`.

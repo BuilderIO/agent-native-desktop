@@ -1105,6 +1105,7 @@ const appTurn = Effect.fn("AgentNativeApps.appTurn")(function* (
 
 const unsupportedSource = {
   prepared: false,
+  reason: "unsupported" as const,
   message:
     "This app does not support source editing in Desktop. Changing permissions cannot enable it. Leave files and settings unchanged. Only suggest a matching built-in setting or available mod if verified.",
 };

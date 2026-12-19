@@ -74,7 +74,13 @@ import {
 import { readProject } from "../state/entities";
 
 import { getDesktopSnapShotBridge } from "../lib/desktopSnapShot";
-import { configureDesktopAnalytics, trackDesktopError, trackScreenView } from "../lib/analytics";
+import {
+  configureDesktopAnalytics,
+  trackDesktopError,
+  trackDesktopProcessExit,
+  trackScreenView,
+  trackWindowError,
+} from "../lib/analytics";
 import { startSessionRecordingSync } from "../lib/sessionRecording";
 import { isChunkLoadError } from "../lib/chunkReloadGuard";
 import { shouldResumeSnapShotSetupOnStartup } from "../lib/snapShotSetupResume";
@@ -201,12 +207,17 @@ function RootRouteBranch() {
       },
     });
     const onError = (event: ErrorEvent) => {
-      trackDesktopError("window_error", event.error ?? event.message);
+      trackWindowError(event);
     };
     const onUnhandledRejection = (event: PromiseRejectionEvent) => {
       trackDesktopError("unhandled_rejection", event.reason);
     };
-    window.addEventListener("error", onError);
+    // Main-process crash ledger; the server applies the telemetry opt-outs when it records these.
+    const stopProcessExits = window.desktopBridge?.onProcessExits?.((exits) => {
+      for (const exit of exits) trackDesktopProcessExit(exit);
+    });
+    // Capture phase, so failed script and stylesheet loads (which do not bubble) are seen too.
+    window.addEventListener("error", onError, true);
     window.addEventListener("unhandledrejection", onUnhandledRejection);
     // Session recording is desktop only and opt-in; the server also checks every opt-out.
     const sessionRecordingSync = isElectron
@@ -234,9 +245,10 @@ function RootRouteBranch() {
         })
       : undefined;
     return () => {
+      stopProcessExits?.();
       stopOptInWatch?.();
       sessionRecordingSync?.stop();
-      window.removeEventListener("error", onError);
+      window.removeEventListener("error", onError, true);
       window.removeEventListener("unhandledrejection", onUnhandledRejection);
     };
   }, []);

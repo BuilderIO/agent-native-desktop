@@ -1298,6 +1298,15 @@ function appKindFor(id: string): string {
   return "other";
 }
 
+/** Call once, after the host confirmed the removal. Failed and cancelled removals send nothing. */
+function trackAppRemoved(id: string | undefined, kind = appKindFor(id ?? "")) {
+  trackDesktopEvent("desktop.app.removed", {
+    ...(id ? { appId: id } : {}),
+    appKind: kind,
+    outcome: "succeeded",
+  });
+}
+
 export function recordLaunch(
   app: string | { readonly profileId: string },
   sourceKind = "launcher",
@@ -1357,9 +1366,10 @@ export function isWorkspaceInstalled(app: { readonly profileId: string }) {
   return session.library.installedProfiles.includes(app.profileId);
 }
 export function setWorkspaceInstalled(
-  { profileId }: { readonly profileId: string },
+  app: { readonly profileId: string } | ShellAppEntry,
   installed: boolean,
 ) {
+  const { profileId } = app;
   const library = session.library;
   if (isWorkspaceInstalled({ profileId }) === installed) return true;
   const withoutApp = (ids: string[]) => ids.filter((id) => id !== profileId);
@@ -1372,7 +1382,15 @@ export function setWorkspaceInstalled(
         recent: withoutApp(library.recent),
       };
   patch({ library: next, error: "" }, { requireSave: true });
-  return session.library === next;
+  if (session.library !== next) return false;
+  // Only the bundled catalog ID is sent; a connected app's own name or path never is.
+  if (!installed) {
+    trackAppRemoved(
+      "catalogId" in app && isWorkspaceApp(app) ? app.catalogId : undefined,
+      "workspace",
+    );
+  }
+  return true;
 }
 export function preferences(id: string, change: Partial<Pick<Install, "mods" | "schedule">>) {
   const library = session.library,
@@ -2973,6 +2991,7 @@ export async function removeEditor(app: ArtcraftApp, verify?: () => Promise<bool
     if (isAppInstalled(app.id)) return false;
     window.dispatchEvent(new Event("launcher-mods-changed"));
     if (sourceEditor) closeEditor(app.id);
+    if (receipt) trackAppRemoved(app.id);
     return true;
   } catch (error) {
     patch({
