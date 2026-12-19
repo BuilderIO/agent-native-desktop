@@ -101,7 +101,7 @@ describe("AlwaysOnSidebarSection", () => {
     expect(buttonNames).not.toContain("Memory & skills");
   });
 
-  it("keeps quick compose by Search and splits creation actions once an assistant exists", async () => {
+  it("keeps quick compose above Recent and splits creation actions once an assistant exists", async () => {
     mocks.params = {};
     await page.viewport(414, 736);
     mocks.state = { bots: [], feed: [], unreadCount: 0 };
@@ -121,7 +121,7 @@ describe("AlwaysOnSidebarSection", () => {
     );
     await using screen = await render(shell());
     const chatsHeader = screen
-      .getByRole("button", { name: "Chats", exact: true })
+      .getByRole("button", { name: "Recent", exact: true })
       .element()
       .closest('[data-slot="sidebar-section-header"]');
     await screen.getByRole("button", { name: "New chat", exact: true }).click();
@@ -155,7 +155,7 @@ describe("AlwaysOnSidebarSection", () => {
       withAssistant.getByRole("button", { name: "Create", exact: true }),
     ).not.toBeInTheDocument();
     const populatedChatsHeader = withAssistant
-      .getByRole("button", { name: "Chats", exact: true })
+      .getByRole("button", { name: "Recent", exact: true })
       .element()
       .closest('[data-slot="sidebar-section-header"]');
     const chatPlus = withAssistant

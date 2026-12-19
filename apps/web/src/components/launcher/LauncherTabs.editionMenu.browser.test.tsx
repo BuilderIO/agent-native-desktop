@@ -63,10 +63,6 @@ vi.mock("../mods/useStarterModInstaller", () => ({
 vi.mock("~/hooks/useThreadRouteTarget", () => ({
   useThreadRouteTarget: () => ({ kind: "server", threadRef }),
 }));
-vi.mock("~/lib/appLauncher", async (original) => ({
-  ...(await original<typeof import("~/lib/appLauncher")>()),
-  useLauncherPreview: () => true,
-}));
 vi.mock("./sideTools", async (original) => ({
   ...(await original<typeof import("./sideTools")>()),
   useOfferedSideTools: () => ["browser", "terminal"],

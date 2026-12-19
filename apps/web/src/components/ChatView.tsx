@@ -192,7 +192,6 @@ import {
   LauncherSideChatContext,
   setExploringWithoutAI,
   useLauncherChatStyle,
-  useLauncherPreview,
 } from "../lib/appLauncher";
 import { requestConnectAi } from "../lib/connectAi";
 import { BackgroundThreadContext } from "./chat/backgroundThread";
@@ -572,8 +571,7 @@ export default function ChatView(props: ChatViewProps) {
     embedded: parentPanel,
   } = props;
   const embedded = parentPanel !== undefined;
-  const launcherPreview = useLauncherPreview();
-  const launcherHeader = IS_AGENT_NATIVE && launcherPreview && !embedded;
+  const launcherHeader = IS_AGENT_NATIVE && !embedded;
   const launcherChat = use(LauncherSideChatContext) && !embedded;
   // A library editor whose app pane is hidden leaves this chat as the only pane.
   const library = useLibrary();
@@ -1215,14 +1213,14 @@ export default function ChatView(props: ChatViewProps) {
       ? (serverLatestRun?.runId ?? null)
       : null;
   const installRuns =
-    launcherPreview && !embedded && environmentId === primaryEnvironment?.environmentId
+    !embedded && environmentId === primaryEnvironment?.environmentId
       ? serverProjection?.messages.filter(isStoreTurn).map((message) => message.runId!)
       : undefined;
   const installTurn =
     !limitRecoveryRun &&
     (serverLatestRun
       ? installRuns?.includes(serverLatestRun.runId)
-      : launcherPreview && !embedded && isInstallThread(routeThreadRef));
+      : !embedded && isInstallThread(routeThreadRef));
   const timelineThreadError =
     (limitRecoveryRun !== null || installTurn) && visibleThreadError === serverRuntime?.lastError
       ? null
@@ -1602,7 +1600,6 @@ export default function ChatView(props: ChatViewProps) {
   const launch = useAppLaunch(activeThreadKey ?? "");
   // Closing the last editor tab leaves its unsent chat with the same placeholder model.
   const initialAppChat =
-    launcherPreview &&
     !embedded &&
     (launcherChat || workspaceCompact || !!activeThread?.originApp || !!launch) &&
     environmentId === primaryEnvironment?.environmentId &&
@@ -1649,8 +1646,7 @@ export default function ChatView(props: ChatViewProps) {
       composerModelSelectionApplies ? composerSelectedModelSelection : null,
       activeThread?.modelSelection,
     ].find((selection) => selection?.instanceId === activeProviderInstanceId)?.model ?? null;
-  const brandedHeader =
-    launcherChat || (launcherPreview && workspaceCompact && !embedded && IS_AGENT_NATIVE);
+  const brandedHeader = launcherChat || (launcherHeader && workspaceCompact);
   const { appearance, showAcp, override } = sidebarAppearance(
     brandedHeader || (!embedded && IS_AGENT_NATIVE && chatTheme === "agent-native" && !themeHalves)
       ? stylePreference
@@ -3382,7 +3378,7 @@ export default function ChatView(props: ChatViewProps) {
     agentOpenSideChatStable,
   ]);
   useSideToolBridge({
-    enabled: launcherPreview && !embedded,
+    enabled: !embedded,
     offered: {
       browser: canOperatePreview && browserAvailable,
       terminal: activeProject !== null && canOperateTerminal,
@@ -3785,7 +3781,7 @@ export default function ChatView(props: ChatViewProps) {
   // The end of the timeline holds the thread's present and next turns: what it is doing now,
   // its lifecycle status, guest messages awaiting you, then your queued messages.
   const showPendingInstalls = useHasPendingInstalls(
-    launcherPreview && !embedded && canOperateThread ? routeThreadRef : null,
+    !embedded && canOperateThread ? routeThreadRef : null,
   );
   const timelineFooter =
     pendingHandoff === null &&
@@ -4173,12 +4169,7 @@ export default function ChatView(props: ChatViewProps) {
             <ThreadFind onClose={focusComposerStable} />
             {computerUseBanners.dialog}
             {isWorkspaceFileDragActive ? <WorkspaceFileDropOverlay /> : null}
-            {launcherPreview && (
-              <ModChatStatus
-                environmentId={activeThread.environmentId}
-                threadId={activeThread.id}
-              />
-            )}
+            <ModChatStatus environmentId={activeThread.environmentId} threadId={activeThread.id} />
             <ChatBannerLane
               environmentId={activeThread.environmentId}
               providerStatus={visibleProviderStatus}

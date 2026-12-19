@@ -14,7 +14,6 @@ import {
 import { AppRoot } from "~/AppRoot";
 import { __setClientSettingsForTests } from "~/hooks/useSettings";
 import { useLauncherThreads } from "~/launcherThreadTabs";
-import { enableLauncherPreview } from "~/lib/appLauncher";
 import { getRouter } from "~/router";
 import { waitForProject } from "~/state/entities";
 import {
@@ -115,7 +114,6 @@ it("returns to the editor's own chat after Reopen from the Store", async () => {
     ...DEFAULT_CLIENT_SETTINGS,
     onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
   });
-  enableLauncherPreview();
   const creates = () => dispatchedCommands().filter((command) => command.type === "thread.create");
   const board = editors.find((app) => app.id === "excalidraw")!;
   try {
@@ -139,7 +137,6 @@ it("returns to the editor's own chat after Reopen from the Store", async () => {
   } finally {
     closeEditor(board.id);
     setEditor(null);
-    localStorage.removeItem("agent-native:launcher-preview");
     useLauncherThreads.setState(new Map(), true);
   }
 });
@@ -150,7 +147,6 @@ it("starts the editor's first chat after Reopen when it has none yet", async () 
     ...DEFAULT_CLIENT_SETTINGS,
     onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
   });
-  enableLauncherPreview();
   const board = editors.find((app) => app.id === "excalidraw")!;
   try {
     const router = getRouter(createMemoryHistory({ initialEntries: ["/"] }));
@@ -169,7 +165,6 @@ it("starts the editor's first chat after Reopen when it has none yet", async () 
   } finally {
     closeEditor(board.id);
     setEditor(null);
-    localStorage.removeItem("agent-native:launcher-preview");
     useLauncherThreads.setState(new Map(), true);
   }
 });
@@ -180,7 +175,6 @@ it("keeps the other tabs of a saved chat strip when reopening one editor", async
     ...DEFAULT_CLIENT_SETTINGS,
     onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
   });
-  enableLauncherPreview();
   const board = editors.find((app) => app.id === "excalidraw")!;
   try {
     const router = getRouter(createMemoryHistory({ initialEntries: ["/"] }));
@@ -210,7 +204,6 @@ it("keeps the other tabs of a saved chat strip when reopening one editor", async
   } finally {
     closeEditor(board.id);
     setEditor(null);
-    localStorage.removeItem("agent-native:launcher-preview");
     useLauncherThreads.setState(new Map(), true);
   }
 });
@@ -220,7 +213,6 @@ async function mount() {
     ...DEFAULT_CLIENT_SETTINGS,
     onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
   });
-  enableLauncherPreview();
   const router = getRouter(createMemoryHistory({ initialEntries: ["/"] }));
   await router.load();
   const app = await render(<AppRoot router={router} />, { router: false });
@@ -232,7 +224,6 @@ function cleanup(...ids: string[]) {
   for (const id of ids) closeEditor(id);
   setEditor(null);
   figcraft.saved = false;
-  localStorage.removeItem("agent-native:launcher-preview");
   useLauncherThreads.setState(new Map(), true);
 }
 

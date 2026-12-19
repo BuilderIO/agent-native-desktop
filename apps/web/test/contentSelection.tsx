@@ -17,7 +17,6 @@ import {
   installFakeEnvironment,
 } from "./fakeEnvironment";
 import { act, render } from "./render";
-import { enableLauncherPreview } from "~/lib/appLauncher";
 import "~/index.css";
 
 import {
@@ -115,7 +114,6 @@ export async function renderContentChat(prepare?: () => Promise<void>) {
   const ids = ["docs", "other"].map((v) => DraftId.make("content-" + v));
   for (const id of ids)
     store.setLogicalProjectDraftThreadId(id, ref, id, { threadId: ThreadId.make("thread-" + id) });
-  enableLauncherPreview();
   await page.viewport(1460, 900);
   const router = getRouter(createMemoryHistory({ initialEntries: ["/draft/" + ids[0]] }));
   await router.load();

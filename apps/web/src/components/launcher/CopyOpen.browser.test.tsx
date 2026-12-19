@@ -8,7 +8,6 @@ import { expect, it, vi } from "vite-plus/test";
 import { AppRoot } from "~/AppRoot";
 import { __setClientSettingsForTests } from "~/hooks/useSettings";
 import { useLauncherThreads } from "~/launcherThreadTabs";
-import { enableLauncherPreview } from "~/lib/appLauncher";
 import { getRouter } from "~/router";
 import { waitForProject } from "~/state/entities";
 import {
@@ -70,7 +69,6 @@ it("opens one chat for a copy and settles on it without bouncing through Home", 
     ...DEFAULT_CLIENT_SETTINGS,
     onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
   });
-  enableLauncherPreview();
   const creates = () => dispatchedCommands().filter((command) => command.type === "thread.create");
   let copy = "";
   try {
@@ -105,7 +103,6 @@ it("opens one chat for a copy and settles on it without bouncing through Home", 
   } finally {
     if (copy) closeEditor(copy);
     setEditor(null);
-    localStorage.removeItem("agent-native:launcher-preview");
     useLauncherThreads.setState(new Map(), true);
   }
 });

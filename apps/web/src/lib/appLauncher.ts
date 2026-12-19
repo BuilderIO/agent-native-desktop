@@ -9,12 +9,11 @@ import {
 export const LauncherSideChatContext = createContext(false);
 
 const key = "agent-native:launcher-preview";
-const mode = Schema.Literals([0, 1]);
 
 function desktopStore() {
   return (
     globalThis as typeof globalThis & {
-      launcherPackages?: { ensure?: unknown; enabledByDefault?: boolean };
+      launcherPackages?: { ensure?: unknown };
     }
   ).launcherPackages;
 }
@@ -28,17 +27,13 @@ function launcherChoice() {
   }
 }
 
-export function readLauncherPreview() {
-  return (
-    desktopStore()?.enabledByDefault === true ||
-    import.meta.env.VITE_AGENT_NATIVE_LAUNCHER === "1" ||
-    launcherChoice()
-  );
-}
-
-// A default layout is not evidence that a fresh profile has completed setup.
+// A previous explicit setup choice is honored only for onboarding. It never selects a layout.
 export function skipLauncherSetup() {
   return import.meta.env.VITE_AGENT_NATIVE_LAUNCHER === "1" || launcherChoice();
+}
+
+function subscribe(listener: () => void) {
+  return subscribeLocalStorageKey(key, listener);
 }
 
 export function useSkipLauncherSetup() {
@@ -58,28 +53,6 @@ export function setExploringWithoutAI(value: boolean) {
 }
 export function exploringWithoutAI() {
   return exploring ?? readLocalStorageValue(exploreKey, false, Schema.Boolean);
-}
-
-export function finishStoreOnboarding() {
-  if (!hasDesktopStore()) return false;
-  try {
-    if (globalThis.localStorage.getItem(key) === null) enableLauncherPreview();
-    return readLauncherPreview();
-  } catch {
-    return false;
-  }
-}
-
-function subscribe(listener: () => void) {
-  return subscribeLocalStorageKey(key, listener);
-}
-
-export function useLauncherPreview() {
-  return useSyncExternalStore(subscribe, readLauncherPreview, readLauncherPreview);
-}
-
-export function enableLauncherPreview() {
-  writeLocalStorageValue(key, 1, 0, mode);
 }
 
 const chatStyleKey = "agent-native:launcher-chat-style";
@@ -106,8 +79,4 @@ type Location = { pathname: string; search: { newThread?: boolean } };
 
 export function isLauncherIndex(location: Location) {
   return location.pathname === "/" && location.search.newThread !== true;
-}
-
-export function isLauncherHome(location: Location) {
-  return readLauncherPreview() && isLauncherIndex(location);
 }
