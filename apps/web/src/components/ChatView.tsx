@@ -886,6 +886,7 @@ export default function ChatView(props: ChatViewProps) {
     appAtomRegistry.update(fanoutSelectionsAtom, (current) =>
       typeof selections === "function" ? selections(current) : selections,
     );
+    useComposerDraftStore.getState().setFanoutRecovery(composerDraftTarget, null);
   };
   const setMultipleModelSelectionsStable = useStableCallback(setMultipleModelSelections);
   const feedbackUploadsInFlightRef = useRef(new Set<string>());
@@ -4703,7 +4704,10 @@ export default function ChatView(props: ChatViewProps) {
                                   worktreePath={activeThread.worktreePath}
                                   isServerThread={isServerThread}
                                   showGitControls={
-                                    workspaceModesOffered && !(IS_AGENT_NATIVE && isDraftHeroState)
+                                    workspaceModesOffered &&
+                                    (!IS_AGENT_NATIVE ||
+                                      !isDraftHeroState ||
+                                      multipleModelSelections !== null)
                                   }
                                   showBranchControls={isGitRepo}
                                   {...(routeKind === "draft" && draftId ? { draftId } : {})}
