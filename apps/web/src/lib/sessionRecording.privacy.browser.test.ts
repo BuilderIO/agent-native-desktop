@@ -25,6 +25,9 @@ const SECRETS = [
   "SYNTHMUTATTR",
   "SYNTHQUERY",
   "SYNTHTHREADID",
+  "SYNTHENV",
+  "SYNTHSTYLE",
+  "SYNTHSTYLEDYNAMIC",
 ] as const;
 const SECRET_PATTERN = /SYNTH[A-Z]+/g;
 
@@ -71,7 +74,7 @@ describe("session replay privacy (real SDK, mocked network)", () => {
       return true;
     };
 
-    history.replaceState(null, "", "?q=SYNTHQUERY#/threads/env-1/SYNTHTHREADID?tab=SYNTHQUERY");
+    history.replaceState(null, "", "?q=SYNTHQUERY#/SYNTHENV/SYNTHTHREADID?tab=SYNTHQUERY");
     document.body.innerHTML = `
       <main>
         <h1 title="SYNTHTITLE" aria-label="SYNTHARIA" data-thread="SYNTHDATA">SYNTHTEXT</h1>
@@ -80,7 +83,7 @@ describe("session replay privacy (real SDK, mocked network)", () => {
         <input value="SYNTHINPUT" placeholder="SYNTHPLACEHOLDER">
         <textarea>SYNTHTEXTAREA</textarea>
         <iframe srcdoc="<p>SYNTHGUEST</p>"></iframe>
-        <button id="target" class="btn" style="width: 40px">ok</button>
+        <button id="target" class="btn" style="width: 40px; --label: SYNTHSTYLE">ok</button>
       </main>`;
 
     const recording = await import("./sessionRecording");
@@ -100,6 +103,7 @@ describe("session replay privacy (real SDK, mocked network)", () => {
 
     const main = document.querySelector("main")!;
     main.insertAdjacentHTML("beforeend", `<p>SYNTHMUTATION</p>`);
+    main.style.setProperty("--label", "SYNTHSTYLEDYNAMIC");
     main.setAttribute("aria-description", "SYNTHMUTATTR");
     // The SDK holds its first flush until the user interacts.
     document.getElementById("target")!.click();
@@ -117,9 +121,9 @@ describe("session replay privacy (real SDK, mocked network)", () => {
 
     // Layout and the screen name survive, so the replay is still useful.
     expect(payload).toContain('"class":"btn"');
-    expect(payload).toContain("#/threads");
     expect(payload.match(SECRET_PATTERN) ?? []).toEqual([]);
     expect(SECRETS.filter((secret) => payload.includes(secret))).toEqual([]);
+    expect(payload).toContain("#/threads");
     // Only the configured host is ever contacted.
     expect(requests.length).toBeGreaterThan(0);
     expect(requests.filter((url) => !url.startsWith(`${HOST}/`))).toEqual([]);

@@ -114,9 +114,9 @@ visiting hosted web without an authenticated connection does not count as produc
   same person as the server's events and filter apart from the public apps.
 - **Masking.** `maskAllInputs: true`, `maskTextSelector: "*"` (all text), and iframes, webviews,
   images, video, canvas and `[data-ph-no-capture]` are blocked. `maskAttributeFn` empties every
-  attribute outside a layout allowlist (`class`, `style`, `role`, widget state), so titles,
-  labels, placeholders, links and `data-*` are never sent, and `maskReplayUrl` reduces page
-  addresses to the screen name (`#/threads`, `#/settings/<panel>`). Recordings show layout and
+  attribute outside a layout allowlist (`class`, `role`, widget state), so titles,
+  labels, inline styles, placeholders and links are cleared. `maskReplayUrl` reduces page
+  addresses to the screen name (`#/threads`, `#/settings`, `#/settings/about`). Recordings show layout and
   clicks only, never prompts, responses, code, file names, paths or thread ids.
   [`sessionRecording.privacy.browser.test.ts`](../../apps/web/src/lib/sessionRecording.privacy.browser.test.ts)
   runs the real SDK against synthetic secrets and fails if any reaches a replay event.

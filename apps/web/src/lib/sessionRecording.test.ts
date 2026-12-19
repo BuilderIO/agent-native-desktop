@@ -120,9 +120,15 @@ describe("desktop session recording", () => {
       `${app}#/threads`,
     );
     expect(maskReplayUrl(`${app}#/settings/about?x=secret`)).toBe(`${app}#/settings/about`);
-    expect(maskReplayUrl("https://example.test/path?token=secret#frag")).toBe(
-      "https://example.test/path",
-    );
+    expect(maskReplayUrl(`${app}#/secret-env/thread-9`)).toBe(`${app}#/threads`);
+    expect(maskReplayUrl(`${app}#/settings/secret-panel`)).toBe(`${app}#/settings`);
+    for (const url of [
+      "https://secret.test/private/path?token=secret#frag",
+      "file:///Users/secret/file.txt",
+      "data:text/plain,secret",
+      "blob:https://secret.test/private-id",
+    ])
+      expect(maskReplayUrl(url)).toBe("");
     expect(maskReplayUrl("not a url")).toBe("");
   });
 

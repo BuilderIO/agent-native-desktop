@@ -31,7 +31,6 @@ const loadPosthog: PosthogLoader = async () =>
  */
 const KEPT_ATTRIBUTES = new Set([
   "class",
-  "style",
   "role",
   "type",
   "dir",
@@ -60,31 +59,37 @@ const KEPT_ATTRIBUTES = new Set([
   "data-orientation",
 ]);
 
-function maskReplayAttribute(name: string, value: string, element?: Element): string {
-  const key = name.toLowerCase();
-  if (KEPT_ATTRIBUTES.has(key)) return value;
-  // Stylesheet links are app assets; keep them so the replay is styled, without any query.
-  if (key === "href" && element?.tagName === "LINK") return maskReplayUrl(value);
-  return "";
+function maskReplayAttribute(name: string, value: string): string {
+  // Inline styles can contain URLs or arbitrary custom property values, including on mutation.
+  return KEPT_ATTRIBUTES.has(name.toLowerCase()) ? value : "";
 }
 
-/**
- * Reduces a page address to the screen it shows: the origin and path, plus the first segment of
- * a hash route (`#/threads`, or `#/settings/<panel>`). Ids, queries and search text are dropped.
- */
+// A chat route is /$environmentId/$threadId. Never copy a route segment unless it is a
+// known screen. Project onto a fixed origin so file paths and linked hosts stay local too.
+const REPLAY_SCREENS = new Set([
+  "assistant",
+  "draft",
+  "issues",
+  "linked",
+  "mods",
+  "new",
+  "projects",
+  "pull-requests",
+  "settings",
+  "threads",
+  "usage",
+  "workflows",
+]);
+
 export function maskReplayUrl(url: string): string {
-  let parsed: URL;
-  try {
-    parsed = new URL(url);
-  } catch {
-    return "";
-  }
-  // Custom schemes have an origin of "null" in browsers, so build it from its parts.
-  const base = `${parsed.protocol}//${parsed.host}${parsed.pathname}`;
-  if (!parsed.hash.startsWith("#/")) return base;
-  const [first, second] = (parsed.hash.slice(1).split(/[?#]/)[0] ?? "").split("/").filter(Boolean);
-  if (!first) return `${base}#/`;
-  return first === "settings" && second ? `${base}#/settings/${second}` : `${base}#/${first}`;
+  const parsed = URL.parse(url);
+  if (!parsed || !parsed.hash.startsWith("#/")) return "";
+  const base = "agent-native-desktop://app/#/";
+  const [screen, panel] = parsed.hash.slice(2).split(/[/?#]/);
+  if (!screen) return base;
+  if (screen === "settings" && panel === "about") return base + "settings/about";
+  if (REPLAY_SCREENS.has(screen)) return base + screen;
+  return base + (panel ? "threads" : "other");
 }
 
 /**
