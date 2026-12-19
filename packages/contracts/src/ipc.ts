@@ -1471,14 +1471,25 @@ export type DesktopAppViewCaptureReply =
     };
 
 /** A closed pair; never a raw reason, exit code, name, path or id. */
-export interface DesktopProcessExit {
-  readonly source:
-    | "renderer_process_gone"
-    | "gpu_process_gone"
-    | "utility_process_gone"
-    | "backend_exited";
-  readonly errorCategory: string;
-}
+export const DesktopCrashReason = Schema.Literals([
+  "crashed",
+  "oom",
+  "killed",
+  "abnormal-exit",
+  "launch-failed",
+  "integrity-failure",
+]);
+export const DesktopProcessExit = Schema.Union([
+  Schema.Struct({
+    source: Schema.Literals(["renderer_process_gone", "gpu_process_gone", "utility_process_gone"]),
+    errorCategory: DesktopCrashReason,
+  }),
+  Schema.Struct({
+    source: Schema.Literal("backend_exited"),
+    errorCategory: Schema.Literals(["nonzero_exit", "no_exit_code"]),
+  }),
+]);
+export type DesktopProcessExit = typeof DesktopProcessExit.Type;
 
 export interface DesktopBridge {
   captureAppView?: (request: DesktopAppViewCaptureRequest) => Promise<DesktopAppViewCaptureReply>;

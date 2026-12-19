@@ -1,19 +1,12 @@
-import type { DesktopProcessExit } from "@t3tools/contracts";
+import * as Schema from "effect/Schema";
+import { DesktopCrashReason, type DesktopProcessExit } from "@t3tools/contracts";
 
 /**
  * Unexpected Electron renderer, Electron child process and backend exits, kept as closed
  * `{ source, errorCategory }` pairs until a renderer reports them as `desktop.error`. Raw reasons,
  * exit codes, names, paths and ids never enter the ledger, so nothing else can leak out of it.
  */
-const CRASH_REASONS: ReadonlySet<string> = new Set([
-  "crashed",
-  "oom",
-  "killed",
-  "abnormal-exit",
-  "launch-failed",
-  "integrity-failure",
-]);
-
+const isCrashReason = Schema.is(DesktopCrashReason);
 const MAX_LEDGER_ENTRIES = 16;
 
 const entries = new Map<string, DesktopProcessExit>();
@@ -31,14 +24,14 @@ function record(exit: DesktopProcessExit): void {
 
 /** Any Electron renderer, including hosted app panes. `clean-exit` and unknown reasons are ignored. */
 export function recordRendererProcessGone(reason: string): void {
-  if (CRASH_REASONS.has(reason)) {
+  if (isCrashReason(reason)) {
     record({ source: "renderer_process_gone", errorCategory: reason });
   }
 }
 
 /** GPU and utility processes; a renderer never reports here. */
 export function recordChildProcessGone(type: string, reason: string): void {
-  if (!CRASH_REASONS.has(reason)) return;
+  if (!isCrashReason(reason)) return;
   if (type === "GPU") record({ source: "gpu_process_gone", errorCategory: reason });
   else if (type === "Utility") record({ source: "utility_process_gone", errorCategory: reason });
 }
