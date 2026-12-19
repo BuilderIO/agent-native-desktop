@@ -2,6 +2,7 @@ import {
   serializeAssistantCitation,
   expandAssistantCitationsForProvider,
 } from "@t3tools/shared/assistantCitations";
+import { WORKFLOW_DISCOVERY_PROMPT } from "@t3tools/shared/workflowDiscovery";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it, vi } from "vite-plus/test";
@@ -107,7 +108,10 @@ const normalize = (target: string) => {
 const layerWorktreeLocation = (worktreesDir = managedWorktreesDir) =>
   Layer.mergeAll(
     Path.layer,
-    Layer.mock(ServerConfig.ServerConfig)({ worktreesDir } as ServerConfig.ServerConfig["Service"]),
+    Layer.mock(ServerConfig.ServerConfig)({
+      worktreesDir,
+      stateDir: "/state",
+    } as ServerConfig.ServerConfig["Service"]),
     ServerSettings.layerTest(),
   );
 
@@ -475,6 +479,7 @@ it.each([
 });
 
 function makeLocalCommandHarness(input: {
+  readonly threadId?: string;
   readonly text: string;
   readonly manualContinuation?: boolean;
   readonly nativeResumeUnsupported?: boolean;
@@ -535,7 +540,7 @@ function makeLocalCommandHarness(input: {
 }) {
   const settledRuns: Array<string> = [];
   const now = DateTime.makeUnsafe("2026-09-04T12:00:00Z");
-  const threadId = ThreadId.make("thread-native-account-command");
+  const threadId = ThreadId.make(input.threadId ?? "thread-native-account-command");
   const runId = RunId.make("run-native-account-command");
   const rootNodeId = NodeId.make("root-native-account-command");
   const attemptId = RunAttemptId.make("attempt-native-account-command");
@@ -1190,6 +1195,7 @@ function makeLocalCommandHarness(input: {
     resumeThread: () => Effect.succeed(sideChatThread),
     forkThread,
     startTurn,
+    compactThread: startTurn,
     resumeTurn: input.nativeResumeUnsupported
       ? undefined
       : (input: ProviderAdapter.ProviderAdapterV2ResumeTurnInput) =>
@@ -1492,6 +1498,70 @@ function makeLocalCommandHarness(input: {
     }).pipe(Effect.provide(layer)),
   };
 }
+
+effectIt.effect.each([
+  { threadId: "ordinary", text: "Hello" },
+  { threadId: "always-on-assistant", text: "Hello" },
+  { threadId: "always-on-research", text: "Hello" },
+  { threadId: "always-on-assistant", text: "/goal check" },
+  { threadId: "always-on-assistant", text: "/compact" },
+] as const)(
+  "delivers only the intended assistant context for $threadId and $text",
+  ({ threadId, text }) =>
+    Effect.gen(function* () {
+      const root = "/state/always-on/memories";
+      const files = new Map([
+        [root + "/USER.md", "Legacy user"],
+        [root + "/MEMORY.md", "Legacy memory"],
+        [root + "/assistant/MEMORY.md", "Current memory"],
+        [root + "/research/USER.md", "Research user"],
+      ]);
+      const reads: string[] = [];
+      const harness = makeLocalCommandHarness({
+        threadId,
+        text,
+        previousMessages: ["Prior message"],
+        sideChat: { contextRun: "current" },
+        fileSystem: FileSystem.makeNoop({
+          exists: (file) => Effect.succeed(files.has(file)),
+          readFileString: (file) =>
+            Effect.sync(() => {
+              reads.push(file);
+              return files.get(file)!;
+            }),
+        }),
+      });
+      if (text === "/compact") {
+        harness.startRootRun.mockImplementation((input) =>
+          input.session.compactThread!(input as never).pipe(Effect.orDie),
+        );
+      }
+      harness.tryHandlePromptCommand.mockReturnValue(Effect.succeed(false));
+      yield* harness.start;
+      const turn = harness.startTurn.mock.calls[0]?.[0];
+      expect(harness.startTurn).toHaveBeenCalledOnce();
+      const actual = turn!.message.text;
+      if (threadId === "ordinary") {
+        expect(actual).toBe(withInlineContext("SIDE_CHAT_CONTEXT", text));
+        expect(reads).toEqual([]);
+      } else if (text.startsWith("/")) {
+        expect(actual).toBe(text);
+        expect(turn?.inlineContextLength).toBeUndefined();
+      } else {
+        expect(actual.startsWith("SIDE_CHAT_CONTEXT\n\n<assistant_memory>")).toBe(true);
+        expect(actual.slice(turn!.inlineContextLength)).toBe(text);
+        if (threadId === "always-on-assistant") {
+          expect(reads).toEqual([root + "/USER.md", root + "/assistant/MEMORY.md"]);
+          expect(actual).toContain("Legacy user\n\n## Assistant memory\nCurrent memory");
+          expect(actual).toContain(WORKFLOW_DISCOVERY_PROMPT);
+        } else {
+          expect(reads).toEqual([root + "/research/USER.md"]);
+          expect(actual).toContain("Research user");
+          expect(actual).not.toContain(WORKFLOW_DISCOVERY_PROMPT);
+        }
+      }
+    }),
+);
 
 function layerStartEffectWorker(
   harness: ReturnType<typeof makeLocalCommandHarness>,

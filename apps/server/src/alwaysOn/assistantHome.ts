@@ -3,6 +3,7 @@
 import * as NodeCrypto from "node:crypto";
 
 import {
+  ALWAYS_ON_DEFAULT_BOT_ID,
   AlwaysOnError,
   ProactiveCardKind,
   type ProactiveCard,
@@ -21,11 +22,15 @@ import {
   type AlwaysOnSkillSource,
   type AlwaysOnSkillSummary,
 } from "@t3tools/contracts";
+import { ALWAYS_ON_DEFAULT_THREAD_ID } from "@t3tools/shared/alwaysOnPolicy";
+import { WORKFLOW_DISCOVERY_PROMPT } from "@t3tools/shared/workflowDiscovery";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 import * as Semaphore from "effect/Semaphore";
+
+import * as ServerConfig from "../config.ts";
 
 const MEMORY_FILES: Record<AlwaysOnMemoryTarget, string> = {
   memory: "MEMORY.md",
@@ -61,6 +66,37 @@ export const assistantMemoryContext = (
         "</assistant_memory>",
       ].join("\n");
 };
+
+/** Read the bot's notes on each turn so edits take effect without restarting its session. */
+export const makeAssistantTurnContext = Effect.gen(function* () {
+  const config = yield* ServerConfig.ServerConfig;
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  return Effect.fnUntraced(function* (threadId: string, deferInline: boolean) {
+    const assistantId = /^always-on-(.+)$/.exec(threadId)?.[1];
+    if (assistantId === undefined) return "";
+    const root = path.join(config.stateDir, "always-on", "memories");
+    const documents = yield* Effect.forEach(["user", "memory"] as const, (target) =>
+      Effect.gen(function* () {
+        const name = MEMORY_FILES[target];
+        const file = path.join(root, assistantId, name);
+        if (yield* fs.exists(file)) return { target, text: yield* fs.readFileString(file) };
+        const legacy = path.join(root, name);
+        const text =
+          assistantId === ALWAYS_ON_DEFAULT_BOT_ID && (yield* fs.exists(legacy))
+            ? yield* fs.readFileString(legacy)
+            : "";
+        return { target, text };
+      }),
+    );
+    const discovery =
+      threadId === ALWAYS_ON_DEFAULT_THREAD_ID && !deferInline
+        ? "Follow this discovery procedure only when the person asks for workflow suggestions or a discovery wake assigns it. Use mode requested, offer at most three suggestions, and briefly say if none qualify. For a scheduled discovery pass use the mode and limit specified by the wake.\n" +
+          WORKFLOW_DISCOVERY_PROMPT
+        : "";
+    return [assistantMemoryContext(documents), discovery].filter(Boolean).join("\n\n");
+  });
+});
 
 const isNotFound = (error: { readonly reason?: { readonly _tag?: string } }) =>
   error.reason?._tag === "NotFound";
