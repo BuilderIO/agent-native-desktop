@@ -355,6 +355,7 @@ interface LiveSessionEntry {
   readonly requestEventPermit: Semaphore.Semaphore;
   readonly scope: Scope.Closeable;
   readonly idleGeneration: number;
+  readonly superseded: Deferred.Deferred<void> | undefined;
   readonly busyTurns: ReadonlySet<string>;
   readonly idleFiber: Fiber.Fiber<void, never> | null;
   readonly pinnedSinceMs: number | null;
@@ -2546,25 +2547,29 @@ export const layerWithOptions = (
         );
       });
 
-      /** An exclusive runtime configures MCP at open, so it reopens once nothing would be lost. */
-      const releaseForLinkedEnvironments = Effect.fn(
-        "ProviderSessionManager.releaseForLinkedEnvironments",
+      const releaseForConfigurationChange = Effect.fn(
+        "ProviderSessionManager.releaseForConfigurationChange",
       )(function* (entry: LiveSessionEntry) {
-        if (
-          entry.supportsMultipleProviderThreads ||
-          entry.runtime.canResumeAfterRestart === false ||
-          entry.openedWithLinkedEnvironments === undefined ||
-          entry.busyTurns.size > 0
-        ) {
-          return;
+        if (entry.busyTurns.size > 0) return;
+        const catalogChanged = entry.superseded && (yield* Deferred.isDone(entry.superseded));
+        if (!catalogChanged) {
+          // An exclusive runtime configures MCP at open.
+          if (
+            entry.supportsMultipleProviderThreads ||
+            entry.runtime.canResumeAfterRestart === false ||
+            entry.openedWithLinkedEnvironments === undefined
+          ) {
+            return;
+          }
+          const linkedEnvironments = yield* readLinkedEnvironments;
+          if (
+            typeof linkedEnvironments !== "boolean" ||
+            linkedEnvironments === entry.openedWithLinkedEnvironments
+          ) {
+            return;
+          }
         }
-        const linkedEnvironments = yield* readLinkedEnvironments;
-        if (
-          typeof linkedEnvironments !== "boolean" ||
-          linkedEnvironments === entry.openedWithLinkedEnvironments
-        ) {
-          return;
-        }
+        if (yield* entry.runtime.mcpSignIn?.hasPendingApproval ?? Effect.succeed(false)) return;
         const providerSessionId = entry.runtime.providerSessionId;
         // Any activity during these reads bumps the generation and keeps the runtime.
         const generation = entry.idleGeneration;
@@ -2601,7 +2606,9 @@ export const layerWithOptions = (
         yield* releaseEntry({
           providerSessionId,
           reason: "idle_timeout",
-          detail: "Linked environments changed; reopening the provider session.",
+          detail: catalogChanged
+            ? "Provider model list changed; reopening the provider session."
+            : "Linked environments changed; reopening the provider session.",
           onlyIfIdleGeneration: generation,
           keepIf: hasUnfinishedRecords,
         }).pipe(logReleaseFailure(providerSessionId));
@@ -3454,7 +3461,7 @@ export const layerWithOptions = (
               }
               const key = sessionKey(input.providerSessionId);
               const live = (yield* Ref.get(sessions)).get(key);
-              if (live !== undefined) yield* releaseForLinkedEnvironments(live);
+              if (live !== undefined) yield* releaseForConfigurationChange(live);
               const existing = (yield* Ref.get(sessions)).get(key);
               if (existing !== undefined) {
                 const attached = existing.attachedThreadIds.has(input.threadId);
@@ -3503,6 +3510,14 @@ export const layerWithOptions = (
               const sessionClosed = yield* Deferred.make<void>();
               yield* Scope.addFinalizer(sessionScope, Deferred.done(sessionClosed, Exit.void));
               yield* agentScope.clear(input.threadId);
+              const superseded =
+                adapter.superseded === undefined ? undefined : yield* Deferred.make<void>();
+              if (adapter.superseded && superseded) {
+                yield* adapter.superseded.pipe(
+                  Effect.andThen(Deferred.succeed(superseded, undefined)),
+                  Effect.forkIn(sessionScope),
+                );
+              }
               const runtime = yield* installationGate
                 .execute(
                   input.modelSelection.instanceId,
@@ -3579,6 +3594,7 @@ export const layerWithOptions = (
                 requestEventPermit: yield* Semaphore.make(1),
                 scope: sessionScope,
                 idleGeneration: 0,
+                superseded,
                 busyTurns: new Set(),
                 idleFiber: null,
                 pinnedSinceMs: null,

@@ -116,6 +116,7 @@ const run = <A, E>(
       appId: string;
       worktreePath?: string;
       scratch?: boolean;
+      sourceEditor?: "unsupported";
       prompt: string;
       runId: RunId;
       provider?: string;
@@ -368,7 +369,7 @@ const run = <A, E>(
                         ...steers.toReversed(),
                         userMessage("", turn.prompt, 0, "web", {
                           appId: turn.appId,
-                          sourceEditor: "attached",
+                          sourceEditor: turn.sourceEditor ?? "attached",
                         }),
                       ]
                     : [],
@@ -381,7 +382,7 @@ const run = <A, E>(
                   ...(appsOverrides.runtimeMode ? { runtimeMode: appsOverrides.runtimeMode } : {}),
                   ...(appsOverrides.editorTurn
                     ? {
-                        runtimeMode: "auto",
+                        runtimeMode: appsOverrides.runtimeMode ?? "auto",
                         activeRunId: appsOverrides.editorTurn.runId,
                       }
                     : {}),
@@ -1676,6 +1677,51 @@ describe("agent_native_app_open", () => {
   );
 
   it.effect(
+    "reports unsupported source editing even with full access, without preparing files",
+    () =>
+      Effect.gen(function* () {
+        for (const runtimeMode of ["auto", "full-access"] as const) {
+          yield* run(
+            ["preview"],
+            (call, invocations) =>
+              Effect.gen(function* () {
+                const prepare = yield* call("agent_native_prepare_source", {});
+                expect(invocations).toHaveLength(0);
+                const dev = yield* call("app_switch_to_dev_mode", { app: "plannotator" });
+                for (const result of [prepare, dev]) {
+                  expect(result.structuredContent).toMatchObject({ prepared: false });
+                  expect(text(result)).toContain("does not support source editing");
+                }
+                expect(invocations.map((request) => appControlInput(request).action)).toEqual([
+                  "state",
+                ]);
+              }),
+            [],
+            { ...invocation(["preview"]), runtimeModeCeiling: runtimeMode },
+            {
+              runtimeMode,
+              editorTurn: {
+                appId: "plannotator",
+                sourceEditor: "unsupported",
+                prompt: "Rename Edit to Edit plan",
+                runId: RunId.make("run:edit-plan"),
+              },
+              paneResponse: () => ({
+                status: "ok",
+                message: "read",
+                state: liveState({
+                  appId: "plannotator",
+                  displayName: "Plannotator",
+                  supportsSourceEditing: false,
+                }),
+              }),
+            },
+          );
+        }
+      }),
+  );
+
+  it.effect(
     "switches the attached editor to dev mode through prepare source, and only that editor",
     () =>
       Effect.gen(function* () {
@@ -2033,6 +2079,7 @@ describe("agent_native_app_open", () => {
           ["auto", {}],
           ["auto", { planMode: true, editorTurn }],
           ["approval-required", { editorTurn }],
+          ["auto", { editorTurn, runtimeMode: "approval-required" }],
         ] as const) {
           yield* run(
             ["preview"],
@@ -2040,6 +2087,9 @@ describe("agent_native_app_open", () => {
               Effect.gen(function* () {
                 const result = yield* call("agent_native_prepare_source", {});
                 expect(result.structuredContent).toMatchObject({ prepared: false });
+                expect(text(result)).toContain(
+                  "editorTurn" in options ? "mode does not allow" : "No eligible editor",
+                );
                 expect(invocations).toHaveLength(0);
               }),
             [],

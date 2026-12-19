@@ -1321,6 +1321,27 @@ it("blocks new Mailspring installs but keeps existing copies openable and remova
   expect(saved().installed.mailspring).toBeUndefined();
 });
 
+it("keeps T3 installed until the host removes its runtime after closing", async () => {
+  const { saved } = setup();
+  const calls: string[] = [];
+  let blocked = true;
+  const source = async ({ action }: { action: string }) => {
+    calls.push(action);
+    if (action === "t3Remove" && blocked) throw new Error("busy");
+    return { version: "1" };
+  };
+  vi.stubGlobal("launcherPackages", { source, t3Supported: true });
+  vi.stubGlobal("window", { dispatchEvent: vi.fn(), localStorage });
+  const { acquire, removeEditor, t3App } = await import("./library");
+  await acquire(t3App, "open");
+  expect(await removeEditor(t3App)).toBe(false);
+  expect(saved().installed.t3).toBeDefined();
+  blocked = false;
+  expect(await removeEditor(t3App)).toBe(true);
+  expect(calls).toEqual(["open", "close", "t3Remove", "close", "t3Remove"]);
+  expect(saved().installed.t3).toBeUndefined();
+});
+
 it("serializes T3 close and immediate reopen without recreating the workspace", async () => {
   const { ensure } = setup();
   const closing = Promise.withResolvers<object>();

@@ -61,6 +61,7 @@ const desktop = vi.hoisted(() => ({
   showOpenDialog: vi.fn(async () => ({ canceled: true, filePaths: [] as string[] })),
   showSaveDialog: vi.fn(async () => ({ canceled: true, filePath: "" })),
   showMessageBox: vi.fn(async () => ({ response: 0 })),
+  removeRuntime: vi.fn(async () => {}),
   stop: vi.fn(async () => {}),
   load: vi.fn(async (_url: string, _expectedClient?: string) => {}),
   bounds: vi.fn(),
@@ -238,6 +239,20 @@ function windowOwner() {
   }) as unknown as Electron.WebContents;
 }
 
+it("keeps a standalone T3 runtime and refuses to uninstall a reopened guest", async () => {
+  await using app = await fixture();
+  const remove = Schema.decodeSync(sourceRequest)({ action: "t3Remove" });
+  desktop.macExists.mockResolvedValueOnce(true);
+  await app.handle(remove);
+  expect(desktop.removeRuntime).not.toHaveBeenCalled();
+  await app.handle({ action: "open" });
+  await expect(app.handle(remove)).rejects.toThrow();
+  expect(desktop.removeRuntime).not.toHaveBeenCalled();
+  await app.handle({ action: "close" });
+  await app.handle(remove);
+  expect(desktop.removeRuntime).toHaveBeenCalledOnce();
+});
+
 it("tells the window that asked for a Get which stage the setup is in", async () => {
   await using app = await fixture();
   const asker = windowOwner();
@@ -282,8 +297,12 @@ it("does not let a rejected duplicate background Get hijack stage updates from t
   await expect(
     app.handle(decode({ action: "open", background: true, requestId: "second" }), bystander),
   ).rejects.toThrow(/already in progress/);
-  await app.handle(decode({ action: "status" }), bystander);
-  finish.resolve();
+  try {
+    await expect(app.handle(decode({ action: "t3Remove" }), bystander)).rejects.toThrow();
+    await app.handle(decode({ action: "status" }), bystander);
+  } finally {
+    finish.resolve();
+  }
   expect(await pending).toEqual({ version: "1.0" });
   expect(
     vi.mocked(asker.send).mock.calls.map(([channel, update]) => [channel, update.stage]),

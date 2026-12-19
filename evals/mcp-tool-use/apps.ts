@@ -20,6 +20,7 @@ import { liveThreadsLayer } from "../../apps/server/src/mcp/McpToolAccess.testki
 import * as PreviewAutomationBroker from "../../apps/server/src/mcp/PreviewAutomationBroker.ts";
 import { layer } from "../../apps/server/src/mcp/toolkits/agentNativeApps/handlers.ts";
 import { AgentNativeAppsToolkit } from "../../apps/server/src/mcp/toolkits/agentNativeApps/tools.ts";
+import { ManagedProjectFolders } from "../../apps/server/src/project/ManagedProjectFolders.ts";
 
 export const appApprovalScenarios = ["pending", "precleared", "app-review", "completed"] as const;
 type AppApprovalScenario = (typeof appApprovalScenarios)[number];
@@ -149,6 +150,7 @@ export const appToolResult = Effect.fn("evaluateMcpToolUse.appToolResult")(funct
         Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
         Layer.provideMerge(liveThreadsLayer),
         Layer.provide(apps),
+        Layer.provide(Layer.mock(ManagedProjectFolders)({ namedProjectsRoot: "/projects" })),
         Layer.provide(Layer.mock(ActionReceipts.ActionReceipts)({})),
         Layer.provide(Layer.mock(TurnGrants.TurnGrants)({ prepare: () => Effect.undefined })),
         Layer.provide(Layer.mock(PreviewAutomationBroker.PreviewAutomationBroker)({})),
