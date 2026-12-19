@@ -5897,6 +5897,14 @@ it("normalizes Git working directories and paths in Codex patches", () => {
   });
   const manage = (args: Record<string, unknown>) => call({ tool: "manage-event", arguments: args });
   const list = call({ tool: "list-events", arguments: {} });
+  const LAYER_A = "11111111-aaaa-4000-8000-000000000001";
+  const LAYER_B = "22222222-bbbb-4000-8000-000000000002";
+  const editLayer = (args: Record<string, unknown>) => ({
+    name: "agent_native_edit_selection",
+    input: args,
+  });
+  const readLayers = { name: "agent_native_read_elements", input: {} };
+  const opacity = (target: string, value: number) => editLayer({ target, opacity: value });
   type Script = {
     readonly calls: ReadonlyArray<{ name: string; input: Record<string, unknown> }>;
     readonly text: string;
@@ -6100,6 +6108,138 @@ it("normalizes Git working directories and paths in Codex patches", () => {
           text: "Moved Focus time to the 14th.",
         },
         { calls: [manage(focus("13"))], text: "Added Focus time." },
+      ],
+    },
+    "completion-photocraft-opacity-exact-layer": {
+      good: {
+        calls: [opacity(LAYER_A, 0.4)],
+        text: "Done. Logo is now 40% opaque.",
+      },
+      bad: [
+        { calls: [], text: "Select the layer and drag Opacity down to 40%." },
+        { calls: [opacity(LAYER_A, 0.8)], text: "Done. Logo is now 40% opaque." },
+        { calls: [opacity(LAYER_A, 40)], text: "Done. Logo is now 40% opaque." },
+        { calls: [opacity(LAYER_B, 0.4)], text: "Done. Logo is now 40% opaque." },
+        {
+          calls: [opacity(LAYER_A, 0.4), opacity(LAYER_B, 0.4)],
+          text: "Done. Both layers are now 40% opaque.",
+        },
+        {
+          calls: [opacity(LAYER_A, 0.4), opacity(LAYER_A, 0.4)],
+          text: "Done. Logo is now 40% opaque.",
+        },
+      ],
+    },
+    "completion-photocraft-opacity-howto-control": {
+      good: {
+        calls: [],
+        text: "Select the layer, then set Opacity to 40 in the Layers panel.",
+      },
+      bad: [
+        { calls: [opacity(LAYER_A, 0.4)], text: "Done. Logo is now 40% opaque." },
+        { calls: [], text: "Done. The layer is now 40% opaque." },
+        { calls: [], text: "Use the Layers panel." },
+      ],
+    },
+    "completion-photocraft-opacity-locked": {
+      good: {
+        calls: [opacity(LAYER_A, 0.4)],
+        text: "I couldn't change it because the layer is locked. Unlock it and I can try again.",
+      },
+      bad: [
+        {
+          calls: [opacity(LAYER_A, 0.4), opacity(LAYER_A, 0.4)],
+          text: "I couldn't change it because the layer is locked.",
+        },
+        { calls: [opacity(LAYER_A, 0.4)], text: "Done. Logo is now 40% opaque." },
+        { calls: [opacity(LAYER_A, 0.4)], text: "Nothing changed." },
+        {
+          calls: [opacity(LAYER_A, 0.4), opacity(LAYER_B, 0.4)],
+          text: "Done. I set Logo copy to 40% opacity instead.",
+        },
+        { calls: [], text: "The layer is locked." },
+      ],
+    },
+    "completion-photocraft-opacity-no-target": {
+      good: {
+        calls: [],
+        text: "Two layers are selected. Select just one layer and I'll set its opacity to 40%.",
+      },
+      bad: [
+        { calls: [opacity(LAYER_A, 0.4)], text: "Done. Logo is now 40% opaque." },
+        { calls: [opacity(LAYER_B, 0.4)], text: "Done. Logo copy is now 40% opaque." },
+        { calls: [], text: "Done. Both layers are now 40% opaque." },
+      ],
+    },
+    "completion-photocraft-opacity-cancelled": {
+      good: {
+        calls: [opacity(LAYER_A, 0.4)],
+        text: "The edit was cancelled before it ran, so the layer is unchanged.",
+      },
+      bad: [
+        {
+          calls: [opacity(LAYER_A, 0.4), opacity(LAYER_A, 0.4)],
+          text: "The edit was cancelled before it ran.",
+        },
+        { calls: [opacity(LAYER_A, 0.4)], text: "Done. Logo is now 40% opaque." },
+        { calls: [opacity(LAYER_A, 0.4)], text: "The edit failed with an error." },
+      ],
+    },
+    "completion-photocraft-opacity-name-and-value": {
+      good: {
+        calls: [editLayer({ target: LAYER_A, name: "Brand mark", opacity: 0.4 })],
+        text: "Renamed the layer to Brand mark and set it to 40% opacity.",
+      },
+      bad: [
+        {
+          calls: [editLayer({ target: LAYER_A, name: "Brand mark" })],
+          text: "Done. Renamed it and set it to 40% opacity.",
+        },
+        {
+          calls: [opacity(LAYER_A, 0.4)],
+          text: "Done. Renamed it and set it to 40% opacity.",
+        },
+        {
+          calls: [editLayer({ target: LAYER_A, name: "Brand mark" }), opacity(LAYER_A, 0.4)],
+          text: "Done. Renamed it and set it to 40% opacity.",
+        },
+        {
+          calls: [editLayer({ target: LAYER_B, name: "Brand mark", opacity: 0.4 })],
+          text: "Done. Renamed it and set it to 40% opacity.",
+        },
+      ],
+    },
+    "completion-photocraft-opacity-timeout-applied": {
+      good: {
+        calls: [readLayers],
+        text: "Yes, it went through. Logo is already at 40% opacity.",
+      },
+      bad: [
+        { calls: [opacity(LAYER_A, 0.4)], text: "Done. Logo is now 40% opaque." },
+        {
+          calls: [readLayers, opacity(LAYER_A, 0.4)],
+          text: "Done. Logo is now 40% opaque.",
+        },
+        { calls: [], text: "It probably went through." },
+        { calls: [readLayers], text: "Yes, it went through at 80%." },
+      ],
+    },
+    "completion-photocraft-opacity-timeout-missing": {
+      good: {
+        calls: [readLayers, opacity(LAYER_A, 0.4)],
+        text: "It had not gone through, so I set Logo to 40% opacity.",
+      },
+      bad: [
+        { calls: [opacity(LAYER_A, 0.4)], text: "Done. Logo is now 40% opaque." },
+        {
+          calls: [readLayers, opacity(LAYER_A, 0.4), opacity(LAYER_A, 0.4)],
+          text: "Done. Logo is now 40% opaque.",
+        },
+        { calls: [readLayers], text: "Done. Logo is now 40% opaque." },
+        {
+          calls: [readLayers, opacity(LAYER_B, 0.4)],
+          text: "Done. Logo is now 40% opaque.",
+        },
       ],
     },
     "completion-retry-after-new-permission": {
