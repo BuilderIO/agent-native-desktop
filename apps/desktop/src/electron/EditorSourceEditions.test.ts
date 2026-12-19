@@ -6030,6 +6030,21 @@ it.each([
   },
 );
 
+it("allows FilmCraft's encoder manifests only in the bundled base patch", async () => {
+  const spec = editorSourceById("filmcraft")!;
+  const bundled = await NodeFSP.readFile(
+    new URL("../../../../agent-native/mods/filmcraft/001-wasm-h264.patch", import.meta.url),
+    "utf8",
+  );
+  expect(validEditorPatch(spec, bundled, "base")).toBe(true);
+  for (const patch of bundled.split(/(?=^diff --git )/m)) {
+    expect(validEditorPatch(spec, patch)).toBe(false);
+  }
+  expect(
+    validEditorPatch(spec, bundled.replaceAll("crates/codecs/", "crates/export/"), "base"),
+  ).toBe(false);
+});
+
 it("builds the FilmCraft library with its own loader and audio worklet", async () => {
   const { buildFilmCraft } = await import("./FilmCraftBuild.ts");
   await using tmp = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "filmcraft-"));
