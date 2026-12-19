@@ -167,8 +167,8 @@ describe("desktop session recording", () => {
     await Promise.resolve();
     stop();
     gate.resolve(posthog);
-    await vi.waitFor(() => expect(posthog.init).not.toHaveBeenCalled());
-    await new Promise((r) => setTimeout(r, 0));
+    await gate.promise;
+    expect(posthog.init).not.toHaveBeenCalled();
     expect(posthog.startSessionRecording).not.toHaveBeenCalled();
   });
 
@@ -193,6 +193,16 @@ describe("desktop session recording", () => {
     );
     expect(posthog.init).toHaveBeenCalledTimes(1);
     expect(posthog.reset).toHaveBeenCalledWith({ bootstrap: { distinctID: "other-install" } });
+    expect(posthog.register).toHaveBeenCalledWith(
+      expect.objectContaining({
+        product: "agent-native-desktop",
+        app_surface: "desktop",
+        client_platform: "electron",
+      }),
+    );
+    expect(posthog.register.mock.invocationCallOrder.at(-1)).toBeLessThan(
+      posthog.opt_in_capturing.mock.invocationCallOrder[0]!,
+    );
     expect(posthog.reset.mock.invocationCallOrder[0]).toBeLessThan(
       posthog.opt_in_capturing.mock.invocationCallOrder[0]!,
     );
@@ -249,6 +259,26 @@ describe("desktop session recording", () => {
     gate.resolve(CONFIG);
     await vi.advanceTimersByTimeAsync(0);
     expect(posthog.startSessionRecording).not.toHaveBeenCalled();
+    stop();
+  });
+
+  it("rejects a late SDK load after the current environment changes", async () => {
+    vi.useFakeTimers();
+    const posthog = fakePosthog();
+    const gate = deferred<typeof posthog>();
+    let environmentId = EnvironmentId.make("env-old");
+    const loader = vi.fn(() => gate.promise as never);
+    const stop = startSessionRecordingSync({
+      getEnvironmentId: () => environmentId,
+      fetchConfig: async () => CONFIG,
+      loader,
+    });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(loader).toHaveBeenCalledOnce();
+    environmentId = EnvironmentId.make("env-new");
+    gate.resolve(posthog);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(posthog.init).not.toHaveBeenCalled();
     stop();
   });
 });

@@ -74,29 +74,22 @@ let activeKey: string | null = null;
 let boundProject: string | null = null;
 // Bumped by every apply and stop; work that finds it changed after an await is stale and quits.
 let generation = 0;
-let queue: Promise<void> = Promise.resolve();
-
-/**
- * Starts, keeps or stops recording to match the server's answer. `null` stops it at once.
- * Calls run one at a time and the newest wins, so overlapping applies never build two recorders.
- */
-export function applyRecordingConfig(
-  config: TelemetryRecordingConfig | null,
-  loader: PosthogLoader = loadPosthog,
-): Promise<void> {
-  const mine = ++generation;
-  if (config === null) stopSessionRecording();
-  const run = queue.then(() => reconcile(config, loader, mine));
-  queue = run;
-  return run;
+function registerDesktop(instance: Pick<PosthogClient, "register">) {
+  instance.register({
+    product: PRODUCT,
+    app_name: PRODUCT,
+    app_surface: "desktop",
+    client_platform: "electron",
+  });
 }
 
-async function reconcile(
+/** Stop immediately. A slow import must still belong to the latest environment on completion. */
+export async function applyRecordingConfig(
   config: TelemetryRecordingConfig | null,
-  loader: PosthogLoader,
-  mine: number,
+  loader: PosthogLoader = loadPosthog,
+  isCurrent: () => boolean = () => true,
 ): Promise<void> {
-  if (mine !== generation) return;
+  const mine = ++generation;
   if (config === null) {
     stopSessionRecording();
     return;
@@ -108,33 +101,26 @@ async function reconcile(
   if (boundProject !== null && boundProject !== project) return;
   try {
     const posthog = client ?? (await loader());
-    if (mine !== generation) return;
+    if (mine !== generation || !isCurrent()) return;
     if (client === null) {
       posthog.init(config.apiKey, {
         ...sessionRecordingInitConfig(config),
-        loaded: (instance) => {
-          instance.register({
-            product: PRODUCT,
-            app_name: PRODUCT,
-            app_surface: "desktop",
-            client_platform: "electron",
-          });
-        },
+        loaded: registerDesktop,
       });
       client = posthog;
       boundProject = project;
     } else {
       // Same project, new local identity: a new distinct id and session, before consent returns.
       posthog.reset({ bootstrap: { distinctID: config.distinctId } });
+      // reset clears all registered properties, including the Desktop product filter.
+      registerDesktop(posthog);
       posthog.opt_in_capturing();
     }
     activeKey = key;
     client.startSessionRecording();
   } catch {
-    // Session recording is best-effort and must never throw into the app.
-    stopSessionRecording();
-    client = null;
-    boundProject = null;
+    // An older rejected import must not shut down a newer recording.
+    if (mine === generation) stopSessionRecording();
   }
 }
 
@@ -155,7 +141,6 @@ export function resetSessionRecordingForTest(): void {
   activeKey = null;
   boundProject = null;
   generation = 0;
-  queue = Promise.resolve();
 }
 
 /**
@@ -181,11 +166,11 @@ export function startSessionRecordingSync(options: {
       next = options.intervalMs ?? 60_000;
       try {
         const config = await options.fetchConfig(environmentId);
-        if (!stopped && options.getEnvironmentId() === environmentId) {
-          await applyRecordingConfig(config, options.loader);
-        }
+        const current = () => !stopped && options.getEnvironmentId() === environmentId;
+        if (!stopped)
+          await applyRecordingConfig(current() ? config : null, options.loader, current);
       } catch {
-        // Keep the current state; the next tick asks again.
+        if (!stopped) await applyRecordingConfig(null);
       }
     }
     if (!stopped) timer = setTimeout(() => void tick(), next);
