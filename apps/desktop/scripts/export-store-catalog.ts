@@ -44,6 +44,8 @@ interface StoreRegistries {
     apps: readonly ArtcraftApp[],
     workspace: readonly WorkspaceApp[],
   ) => { id: string; title: string; items: CatalogApp[] }[];
+  modLink: (id: string) => string | undefined;
+  storeDestination: (request: { tab: "mods"; mod: string }) => { modId?: string };
   nativeExternalDiscoveryMods: (id: string) => readonly ModCopy[];
   nativeExternalListing: (
     id: string,
@@ -89,7 +91,7 @@ const readStoreRegistries = Effect.fn("StoreCatalog.readRegistries")(function* (
         resolve: { alias: { "~": path.join(web, "src") } },
         ssr: { noExternal: true },
         // Evaluate the Store with the capabilities of a fully supported Desktop install.
-        define: { "globalThis.launcherPackages": "({ source: true })" },
+        define: { "globalThis.launcherPackages": "({ source: true, immichSupported: true })" },
         plugins: [
           {
             name: "store-catalog",
@@ -99,6 +101,7 @@ const readStoreRegistries = Effect.fn("StoreCatalog.readRegistries")(function* (
               if (id === entry) {
                 return `
                   import { canGet, canImportEditor, canLaunch, opensWebsite } from "~/components/launcher/library.ts";
+                  export { modLink, storeDestination } from "~/components/launcher/storeLinks.ts";
                   export { localWebModListings } from "~/components/launcher/developerToolsCatalog.ts";
                   export { editors } from "~/components/launcher/library.ts";
                   export { picks } from "~/components/launcher/storeModPromos.ts";
@@ -261,6 +264,7 @@ const makeStoreCatalog = Effect.fn("StoreCatalog.make")(function* () {
     modCopy.set(id, { id, appId: mod.app, name: mod.title, summary: mod.summary });
   }
   for (const app of apps) {
+    if (!app.storeListed) continue;
     for (const mod of data.nativeExternalDiscoveryMods(app.id)) {
       const id = `${app.id}-${mod.id}`;
       modCopy.set(id, { ...mod, id, appId: app.id });
@@ -300,9 +304,17 @@ const makeStoreCatalog = Effect.fn("StoreCatalog.make")(function* () {
       const assets = manifest && packageAssets(manifest);
       const images = data.modImages(id);
       const pick = picks.get(id);
+      // Packaged IDs can differ from published slugs. Only advertise a direct
+      // handoff when the renderer can resolve the public URL back to a mod.
+      const link = data.modLink(id);
+      const publicSlug = (link && new URL(link).searchParams.get("mod")) || id;
+      const direct = data.storeDestination({ tab: "mods", mod: publicSlug }).modId;
       return {
         id,
         appId,
+        publicSlug,
+        publicAppSlug: data.firstPartyStoreApps.get(appId) ?? appId,
+        directLink: !!direct,
         name: data.m(name),
         summary: data.modSummary(id) || data.m(summary) || undefined,
         description: data.modDescription(id),
