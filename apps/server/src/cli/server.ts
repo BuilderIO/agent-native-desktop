@@ -47,7 +47,7 @@ const runServerCommand = Effect.fnUntraced(function* (
     ),
   );
   if (config.mode !== "desktop" || config.desktopBootstrapToken === undefined) return yield* run;
-  return yield* stopOnLauncherLoss(run);
+  return yield* stopOnLauncherLoss(run, { launcherPid: config.desktopLauncherPid });
 });
 
 export const runDefaultServerCommand = Effect.fnUntraced(function* (flags: CliServerFlags) {

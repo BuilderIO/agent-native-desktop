@@ -6,11 +6,11 @@ const DEFAULT_POLL_INTERVAL = Duration.seconds(2);
 // The desktop's SIGTERM grace before it escalates to SIGKILL; a lost launcher cannot escalate.
 const DEFAULT_SHUTDOWN_GRACE = Duration.seconds(5);
 
-// Capture before config and bootstrap reads to detect launcher loss during startup.
+// Fallback for older desktops and launchers outside the backend’s PID namespace.
 const startupParentPid = process.ppid;
 
 interface LauncherWatchOptions {
-  readonly launcherPid?: number;
+  readonly launcherPid?: number | undefined;
   readonly getParentPid?: () => number;
   readonly interval?: Duration.Input;
 }
