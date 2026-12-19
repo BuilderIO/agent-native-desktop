@@ -961,6 +961,38 @@ it("opens the desktop store without checking an account or requesting permission
   expect(mocks.start).not.toHaveBeenCalled();
 });
 
+it.each([
+  ["welcome", false, false],
+  ["settings", false, true],
+  ["connect_ai", true, true],
+] as const)(
+  "attributes plan events to %s without forwarding request context",
+  async (source, embedded, canExit) => {
+    using analytics = captureOnboarding();
+    const { onDone, bridge } = renderWithAccount({ status: "signed-out" });
+    using _bridge = bridge;
+    await using screen = await render(
+      <AppAtomRegistryProvider>
+        <SimpleOnboardingPage
+          environmentId={environmentId}
+          embedded={embedded}
+          context="private context"
+          onDone={onDone}
+          {...(canExit ? { onExit: vi.fn() } : {})}
+          onMoreProviders={vi.fn()}
+        />
+      </AppAtomRegistryProvider>,
+    );
+    await screen.getByRole("button", { name: "More providers" }).click();
+    expect(analytics.events.map(({ properties }) => properties?.source)).toEqual([
+      source,
+      source,
+      source,
+    ]);
+    expect(JSON.stringify(analytics.events)).not.toContain("private context");
+  },
+);
+
 it("hides Explore without AI in the Connect AI modal but keeps it on the full page", async () => {
   const { onDone, bridge } = renderWithAccount({ status: "signed-out" });
   using _bridge = bridge;
@@ -1023,7 +1055,7 @@ it("hands other harnesses to the Settings provider setup without finishing onboa
   expect(analytics.events.slice(2)).toEqual([
     {
       event: "onboarding.plan_selected",
-      properties: { plan: "more_providers", alreadyConnected: false },
+      properties: { plan: "more_providers", alreadyConnected: false, source: "welcome" },
     },
   ]);
 });
@@ -1067,10 +1099,18 @@ it("shows Continue on both connected plans and retries a failed store transition
   await chatgpt.click();
   await expect.element(screen.getByRole("alert")).not.toBeInTheDocument();
   expect(onDone).toHaveBeenCalledTimes(2);
+  expect(
+    analytics.events.find(({ event }) => event === "onboarding.plan_failed")?.properties,
+  ).toEqual({
+    source: "welcome",
+    plan: "chatgpt",
+    stage: "finish",
+  });
   expect(analytics.events.map(({ event }) => event)).toEqual([
     "onboarding.started",
     "onboarding.stage_viewed",
     "onboarding.plan_selected",
+    "onboarding.plan_failed",
     "onboarding.plan_selected",
     "onboarding.plan_connected",
   ]);

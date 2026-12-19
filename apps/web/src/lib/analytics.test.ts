@@ -46,6 +46,13 @@ describe("desktop client analytics", () => {
     });
   });
 
+  it("only allows known onboarding sources", () => {
+    const sent: TelemetryTrackInput[] = [];
+    setDesktopEventTransportForTest((_, input) => sent.push(input));
+    trackDesktopEvent("onboarding.started", { source: "private document" }, ENV_ID);
+    expect(sent).toEqual([{ event: "onboarding.started" }]);
+  });
+
   it("sanitizes properties by trimming strings and dropping empty/invalid values", () => {
     const sent: Array<TelemetryTrackInput> = [];
     setDesktopEventTransportForTest((_environmentId, input) => {

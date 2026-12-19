@@ -137,6 +137,7 @@ const workspaceAppIds = new Set(
 );
 
 const isPublishIntentEntry = Schema.is(PublishIntentEntry);
+const onboardingSources = new Set(["welcome", "settings", "connect_ai"]);
 const onboardingPlans = new Set(["chatgpt", "claude", "builder", "more_providers"]);
 const modFailures = new Set([
   "conflict",
@@ -178,6 +179,8 @@ function sanitizeProperties(
     if (value === undefined || !Object.hasOwn(ClientTelemetryProperties.fields, key)) continue;
     if (typeof value === "string") {
       const trimmed = value.trim();
+      if (key === "source" && event.startsWith("onboarding.") && !onboardingSources.has(trimmed))
+        continue;
       if (key === "plan" && !onboardingPlans.has(trimmed)) continue;
       if (
         key === "source" &&

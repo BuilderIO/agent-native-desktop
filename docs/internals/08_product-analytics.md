@@ -88,6 +88,10 @@ visiting hosted web without an authenticated connection does not count as produc
   sent while a workspace app is open. Provider use is `provider.turn.completed` and
   `provider.request.completed`; onboarding provider choice is `onboarding.plan_selected`
   (`plan` is `chatgpt`, `claude`, `builder` or `more_providers`).
+- **Setup.** Filter onboarding events to `source=welcome` for the first-run page. The same
+  picker also opens in Settings (`settings`) and the Connect AI dialog (`connect_ai`).
+  Earlier events without a source are ambiguous. `onboarding.plan_failed` with `stage=finish`
+  means the completion callback rejected. It does not diagnose authentication failure.
 - **Keys.** Release and team-DMG builds read `AGENT_NATIVE_POSTHOG_API_KEY` and
   `AGENT_NATIVE_AMPLITUDE_API_KEY` from repository secrets at build time. Without them that sink
   stays off and the others carry on.
