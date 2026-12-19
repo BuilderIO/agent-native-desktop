@@ -20,7 +20,6 @@ import type {
 import { msg } from "gt-react";
 import { m } from "~/i18n/messages";
 import { requestConfirmDialog } from "../../confirmDialog";
-import { readLauncherPreview } from "../../lib/appLauncher";
 import { artcraftIcons } from "../launcher/icons";
 import { openAppArtwork } from "../launcher/openAppIcons";
 import {
@@ -39,7 +38,6 @@ import { acquireFromChat, isInstallThread } from "../launcher/installChat";
 const catalogs = new WeakMap<readonly ShellAppEntry[], readonly AppTagEntry[]>();
 
 export function composerApps(workspaces: readonly ShellAppEntry[]): readonly AppTagEntry[] {
-  if (!readLauncherPreview()) return workspaces;
   const cached = catalogs.get(workspaces);
   if (cached) return cached;
   const entries: AppTagEntry[] = workspaces.filter(isLauncherApp);
@@ -90,7 +88,7 @@ export async function acquireAppForMessage(
       }
     | undefined,
 ) {
-  if (readLauncherPreview() && input.action !== "pin_to_dock" && !isInstallThread(thread)) {
+  if (input.action !== "pin_to_dock" && !isInstallThread(thread)) {
     const message = readMessage();
     if (input.action === "get" && input.installRunId && message?.runId !== input.installRunId)
       return { status: "unavailable" as const };
@@ -142,7 +140,6 @@ export function composerAppItems(
   label: string,
 ) {
   const entries = composerApps(workspaces);
-  if (entries === workspaces) return appTagMenuItems(entries, query, label);
   const eligible = (entry: AppTagEntry) =>
     "profileId" in entry || entry.available || isTagInstalled(entry);
   const owned = (entry: AppTagEntry) =>
@@ -156,7 +153,6 @@ export function composerAppItems(
 }
 
 export function explicitAppOpen(prompt: string) {
-  if (!readLauncherPreview()) return;
   const tags = collectAppTags(prompt);
   const tag = tags[0];
   if (
@@ -176,10 +172,6 @@ export async function openTaggedApp(
   current: () => boolean,
 ) {
   if (!current()) return;
-  if (!readLauncherPreview() && "profileId" in entry) {
-    await openWorkspaceApp(entry, "panel");
-    return;
-  }
   if (!isTagInstalled(entry)) return "store";
   if ("profileId" in entry) {
     await openWorkspaceApp(entry, "panel", { persist: false, canCommit: current });

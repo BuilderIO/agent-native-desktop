@@ -69,14 +69,15 @@ const localEnvironmentId = EnvironmentId.make("environment-local");
 
 describe("shouldDismissWorkspaceAppForSidebarClick", () => {
   it("dismisses the app only for explicit navigation, not empty space", () => {
-    const threadTarget = {
-      closest: (selector: string) => (selector.includes("data-thread-item") ? {} : null),
-    } as unknown as Element;
-    const appTarget = {
-      closest: (selector: string) => (selector === '[data-slot="app-catalog"]' ? {} : null),
-    } as unknown as Element;
-    expect(shouldDismissWorkspaceAppForSidebarClick(threadTarget)).toBe(true);
-    expect(shouldDismissWorkspaceAppForSidebarClick(appTarget)).toBe(false);
+    const button = (row?: string) =>
+      ({
+        closest: (selector: string) =>
+          selector.includes("sidebar-menu-button") || (row && selector.includes(row)) ? {} : null,
+      }) as unknown as Element;
+    expect(shouldDismissWorkspaceAppForSidebarClick(button())).toBe(true);
+    expect(shouldDismissWorkspaceAppForSidebarClick(button("data-thread-item"))).toBe(false);
+    expect(shouldDismissWorkspaceAppForSidebarClick(button("data-sidebar-row"))).toBe(false);
+    expect(shouldDismissWorkspaceAppForSidebarClick(button("data-opens-chat"))).toBe(false);
     expect(
       shouldDismissWorkspaceAppForSidebarClick({ closest: () => null } as unknown as Element),
     ).toBe(false);

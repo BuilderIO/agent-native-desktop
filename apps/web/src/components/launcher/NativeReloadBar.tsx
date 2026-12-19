@@ -10,7 +10,7 @@ import { GetProgressText } from "./getProgress";
 import { Switch } from "../ui/switch";
 import { AppTile } from "./StoreArt";
 import { nativeExternalListing, type NativeExternalAppStatus } from "./nativeExternalClient";
-import { useNativeReload } from "./nativeReloadClient";
+import { managedNativeApp, manualNativeReload, useNativeReload } from "./nativeReloadClient";
 
 export function NativePaneAction({
   app,
@@ -26,11 +26,11 @@ export function NativePaneAction({
   const gt = useGT();
   const { busy: opening, error } = useLibrary();
   const { status, busy, blocked, reload } = useNativeReload(app.id, !preparing, "manual");
-  const managed = !preparing && state?.installed && state.verified && state.source === "managed";
+  const managed = !preparing && managedNativeApp(state);
   const running = status?.running ?? state?.running;
   const pending = status?.running && status.changesPending;
   const terminal = app.id === "ghostty";
-  const reopen = pending && !terminal && managed;
+  const reopen = pending && !manualNativeReload(app.id, status) && managed;
   return (
     <div className="space-y-2 border-b px-4 py-3">
       <div className="flex min-h-8 items-center gap-2">

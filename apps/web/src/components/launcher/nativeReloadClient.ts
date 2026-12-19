@@ -30,6 +30,27 @@ async function request(
   return reply.nativeReload as NativeReloadStatus & { readonly reload?: NativeReloadOutcome };
 }
 
+export function nativeReloadStatus(appId: string) {
+  return request("nativeReloadStatus", appId);
+}
+
+export function managedNativeApp(
+  state:
+    | {
+        readonly installed: boolean;
+        readonly verified: boolean;
+        readonly source: string | null;
+      }
+    | null
+    | undefined,
+) {
+  return state?.installed === true && state.verified === true && state.source === "managed";
+}
+
+export function manualNativeReload(appId: string, status: NativeReloadStatus | null) {
+  return appId === "ghostty" || status?.applyMode === "manual";
+}
+
 export const reloadNativeApp = (appId: string, background = false) =>
   request("nativeReload", appId, undefined, background);
 
@@ -73,7 +94,7 @@ export function useNativeReload(
     try {
       setStatus(await request("nativeReloadAuto", appId, enabled));
     } catch {
-      setStatus(await request("nativeReloadStatus", appId).catch(() => null));
+      setStatus(await nativeReloadStatus(appId).catch(() => null));
     }
   });
 
@@ -82,14 +103,14 @@ export function useNativeReload(
     if (!enabled) return;
     let live = true;
     async function poll() {
-      const next = await request("nativeReloadStatus", appId).catch(() => null);
+      const next = await nativeReloadStatus(appId).catch(() => null);
       if (!live) return;
       setStatus(next);
       if (!next?.running) setBlocked(false);
       if (
         next?.running &&
         mode === "preference" &&
-        appId !== "ghostty" &&
+        !manualNativeReload(appId, next) &&
         next.autoReload &&
         next.changesPending &&
         next.changeToken !== declined.current

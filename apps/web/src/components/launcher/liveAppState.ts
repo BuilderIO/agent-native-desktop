@@ -39,7 +39,15 @@ import {
   type NativeExternalAppId,
   type NativeExternalAppStatus,
 } from "./nativeExternalClient";
-import { reloadNativeApp } from "./nativeReloadClient";
+import {
+  managedNativeApp,
+  manualNativeReload,
+  nativeReloadStatus,
+  reloadNativeApp,
+} from "./nativeReloadClient";
+import { dbeaverStatus } from "./dbeaverClient";
+import { appflowyStatus } from "./appflowyClient";
+import { mailspringStatus } from "./mailspringClient";
 import { removeCliMods } from "./useLocalApps";
 import { runtimeModEnabled, runtimeMods } from "./runtimeMods";
 import { hasSource, productionBuild, source, supportsProductionBuild } from "./sourceClient";
@@ -131,11 +139,41 @@ async function readEditorStatus(appId: string): Promise<SourceReply | null> {
   ).catch(() => null);
 }
 
+async function readNativeProcess(appId: string, external: NativeExternalAppId | null) {
+  if (external) return nativeExternalStatus(external);
+  if (appId === "dbeaver") return dbeaverStatus();
+  if (appId === "appflowy") return appflowyStatus();
+  if (appId === "mailspring") return mailspringStatus();
+  return null;
+}
+
+const rollbackHint =
+  "Undo prompt edits restores the previous isolated profile after confirmation and keeps starter mods.";
+
+/* oxlint-disable t3code/no-untranslated-copy -- Instructions sent only to the agent. */
+function nativeNextStep(
+  appId: string,
+  running: boolean | null,
+  manual: boolean,
+  pending: boolean | null,
+) {
+  if (appId === "ghostty")
+    return "Press ⌘⇧, in Ghostty when open to reload saved settings. Never quit, relaunch or send commands.";
+  if (manual) return "Apply saved changes manually in the app.";
+  if (running === null) return "Could not verify the process. Check the app before continuing.";
+  if (!running) return "Open the app to load saved changes.";
+  if (pending === null) return "Could not verify the running configuration.";
+  if (pending) return "Changes are pending. Save your work before reloading.";
+  return "No pending changes detected. Verify individual mods in the app.";
+}
+/* oxlint-enable t3code/no-untranslated-copy */
+
 type Snapshot = {
   readonly state: LiveAppState;
   readonly mods: readonly LiveAppMod[];
   readonly reviewed: readonly ReviewedMod[];
   readonly native: NativeExternalAppStatus | null;
+  readonly managed: boolean;
   readonly localWeb: readonly LocalWebModState[] | null;
 };
 
@@ -144,12 +182,25 @@ async function snapshot(appId: string, threadId?: string): Promise<Snapshot | nu
   const editor = sourceEditor(appId);
   if (!app && !editor) return null;
   const native = nativeId(appId);
-  const [catalog, status, nativeStatus, localWeb] = await Promise.all([
+  const isNative = !!native || !!(app && isNativeApp(app));
+  const [catalog, status, process, reload, localWeb] = await Promise.all([
     hasSource ? reviewedModsForAgent.read().catch(() => null) : null,
     readEditorStatus(appId),
-    native ? nativeExternalStatus(native).catch(() => null) : null,
+    isNative ? readNativeProcess(appId, native).catch(() => null) : null,
+    isNative && appId !== "mailspring" ? nativeReloadStatus(appId).catch(() => null) : null,
     hasSource && hasLocalWebMods(appId) ? localWebMods(appId).catch(() => null) : null,
   ]);
+  const nativeStatus = process && "mods" in process ? process : null;
+  const managed = !!process && "source" in process && managedNativeApp(process);
+  const running = process?.running ?? null;
+  const manual = manualNativeReload(appId, reload);
+  const changesPending =
+    process && "restartNeeded" in process
+      ? (process.restartNeeded ?? null)
+      : reload && reload.running === running && typeof reload.changesPending === "boolean"
+        ? reload.changesPending ||
+          !!(process && "studioRestartRequired" in process && process.studioRestartRequired)
+        : null;
   const now = Date.now();
   const reviewed = (catalog?.items ?? []).filter((row) => row.appId === appId);
   const tab = liveTab(appId);
@@ -195,8 +246,11 @@ async function snapshot(appId: string, threadId?: string): Promise<Snapshot | nu
     ...(nativeStatus?.mods ?? []).map((mod) => ({
       id: mod.id,
       title: mod.name,
+      // The Store installs a native mod by toggling its profile setting. A matching
+      // fingerprint alone cannot establish that this process loaded that mod.
       installed: mod.enabled,
-      enabled: mod.enabled,
+      configured: mod.enabled,
+      enabled: running === false ? false : null,
     })),
     ...(localWeb ?? []).map((mod) => ({
       id: mod.id,
@@ -214,7 +268,6 @@ async function snapshot(appId: string, threadId?: string): Promise<Snapshot | nu
     (failed ? modFailureMessage(failed.failure?.kind, failed.error) : undefined) ??
     reviewed.find((row) => row.undoError)?.undoError ??
     null;
-  const isNative = (app && isNativeApp(app)) || !!native;
   const prepared = status?.prepared === true;
   const dev = isNative ? nativeStatus?.canRollbackEdit === true : prepared;
   const workspace = isNative
@@ -222,17 +275,23 @@ async function snapshot(appId: string, threadId?: string): Promise<Snapshot | nu
     : prepared
       ? (preparedSourceCheckout(appId, threadId) ?? null)
       : null;
-  const local = tab ? loopback(tab.url) : null;
-  const healthy =
-    !restarting &&
-    !status?.building &&
-    !status?.updating &&
-    !lastBuildFailed &&
-    !status?.setupError;
-  const devServer = local
-    ? { url: local.origin + "/", port: Number(local.port) || null, healthy }
-    : dev && status?.editionUrl
-      ? { url: status.editionUrl, port: null, healthy }
+  const local = !isNative && tab ? loopback(tab.url) : null;
+  const edition = !isNative && dev ? status?.editionUrl : undefined;
+  const blocked =
+    restarting || status?.building || status?.updating || lastBuildFailed || status?.setupError;
+  // A tab URL is not a liveness probe. Never contact an arbitrary loopback service on send.
+  const devServer =
+    local || edition
+      ? {
+          url: local ? local.origin + "/" : edition!,
+          port: local ? Number(local.port) || null : null,
+          healthy: blocked
+            ? false
+            : local || !tab || tab.url !== edition || tab.pendingMods?.size || tab.loadingMods?.size
+              ? null
+              : true,
+          ...(status?.lastBuild && { lastBuild: status.lastBuild.outcome }),
+        }
       : null;
   return {
     state: {
@@ -244,7 +303,18 @@ async function snapshot(appId: string, threadId?: string): Promise<Snapshot | nu
           ? "local-source-dev"
           : "stock-prebuilt",
       ...(!isNative && { supportsSourceEditing: !!editor }),
-      running: isNative ? nativeStatus?.running === true : !!tab || restarting,
+      running: isNative ? running : !!tab || restarting,
+      ...(isNative && {
+        native: {
+          changesPending,
+          applyMode: manual ? ("manual" as const) : (reload?.applyMode ?? null),
+          autoReload: manual ? false : (reload?.autoReload ?? null),
+          canRollbackEdit: nativeStatus?.canRollbackEdit ?? null,
+          nextStep:
+            nativeNextStep(appId, running, manual, changesPending) +
+            (nativeStatus?.canRollbackEdit ? " " + rollbackHint : ""),
+        },
+      }),
       mode: dev ? "dev" : "stock",
       devServer,
       workspace,
@@ -256,6 +326,7 @@ async function snapshot(appId: string, threadId?: string): Promise<Snapshot | nu
     mods,
     reviewed,
     native: nativeStatus,
+    managed,
     localWeb,
   };
 }
@@ -360,7 +431,10 @@ async function setMods(
   if (queued.length && context.installReviewed(queued) === false)
     return result("unavailable", "This installation is no longer pending.", current);
   const after = await snapshot(appId, context.threadId);
-  if (!install && done.some((id) => after?.mods.some((mod) => mod.id === id && mod.enabled)))
+  if (
+    !install &&
+    done.some((id) => after?.mods.some((mod) => mod.id === id && (mod.configured ?? mod.enabled)))
+  )
     return result(
       "failed",
       "The app still reports an enabled mod. Check its state before retrying.",
@@ -403,18 +477,51 @@ async function rebuild(
       await snapshot(appId, threadId),
     );
   }
-  if (current.native) {
-    if (!current.native.installed)
-      return result("unavailable", `${displayName} is not installed. Get it first.`, current);
-    if (current.native.source !== "managed" || !current.native.verified)
-      return result("unavailable", "Only a verified managed app can be reopened here.", current);
-    const status = await reloadNativeApp(appId);
+  const policy = current.state.native;
+  if (policy) {
+    if (policy.applyMode === "manual") return result("busy", policy.nextStep, current);
+    if (!current.managed || !policy.applyMode || policy.changesPending === null)
+      return result(
+        "unavailable",
+        "Could not verify the managed app and its reload status.",
+        current,
+      );
+    if (current.native && current.state.running && !policy.changesPending)
+      return result(
+        "unavailable",
+        "Already running with no pending changes detected. Left the window untouched.",
+        current,
+      );
+    const status = await reloadNativeApp(appId).catch(() => null);
+    if (!context.current() || !sameTab()) return staleRequest();
     const after = await snapshot(appId, threadId);
+    if (!context.current() || !sameTab()) return staleRequest();
+    if (!status)
+      return result(
+        "failed",
+        "Reload failed or its reply was lost. Check the app. Do not retry automatically.",
+        after,
+      );
+    if (status.reload === "blocked")
+      return result(
+        "busy",
+        "Reload was blocked. Check the app and save your work. Do not retry automatically.",
+        after,
+      );
+    if (status.reload === "pending" || after?.state.native?.changesPending)
+      return result(
+        "busy",
+        "Changes are still pending. Save your work. Do not retry automatically.",
+        after,
+      );
     if (
-      !context.current() ||
-      !status.running ||
-      status.changesPending ||
-      !after?.native?.running ||
+      status.running !== true ||
+      status.changesPending !== false ||
+      !after?.managed ||
+      after.state.running !== true ||
+      after.state.native?.changesPending !== false ||
+      after.state.native.applyMode !== policy.applyMode ||
+      after.state.workspace !== current.state.workspace ||
       (status.reload !== "reloaded" && status.reload !== "opened" && status.reload !== "applied")
     )
       return result(
@@ -685,6 +792,8 @@ async function control(
     case "state":
       return result("ok", "Live state read now.", current);
     case "listMods":
+      if (nativeId(app) && !current.native)
+        return result("unavailable", "Could not read this app's saved mods.", current);
       return result(
         "ok",
         app === "t3"
@@ -715,11 +824,28 @@ async function control(
           `${current.state.displayName} is not installed. Get it first.`,
           current,
         );
+      if (!current.native.editableWorkspace)
+        return result("unavailable", "This app has no editable profile.", current);
       const prepared = await nativeExternalPrepareEdit(current.native.id);
+      const after = await snapshot(app, context.threadId);
+      if (
+        !after?.native?.canRollbackEdit ||
+        !prepared.status.profileEditId ||
+        after.native.profileEditId !== prepared.status.profileEditId ||
+        after.native.editableWorkspace !== prepared.workspace
+      )
+        return result(
+          "unavailable",
+          "Could not verify the profile backup. Stop before editing.",
+          after,
+        );
       return result(
         "ok",
-        `Edit only files in the workspace. ${prepared.prompt}`.slice(0, 2000),
-        await snapshot(app, context.threadId),
+        `Edit only this profile. Skip source builds. After edits, check app_get_state. ${after.state.native?.applyMode === "manual" ? after.state.native.nextStep : rollbackHint} ${prepared.prompt}`.slice(
+          0,
+          2000,
+        ),
+        after,
         { workspace: prepared.workspace },
       );
     }

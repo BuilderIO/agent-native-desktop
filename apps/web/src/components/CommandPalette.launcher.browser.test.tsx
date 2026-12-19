@@ -57,13 +57,8 @@ vi.mock("./launcher/useStorePreview", async (original) => {
 });
 
 function launcher() {
-  const read = window.localStorage.getItem.bind(window.localStorage);
-  const runtime = vi
-    .spyOn(window.localStorage, "getItem")
-    .mockImplementation((key) => (key === "agent-native:launcher-preview" ? "1" : read(key)));
   vi.mocked(acquire).mockClear();
   vi.mocked(openWorkspaceApp).mockClear();
-  return runtime;
 }
 
 async function selectCalendar(action: "Get" | "Open") {
@@ -78,7 +73,7 @@ async function selectCalendar(action: "Get" | "Open") {
 }
 
 it("selects installed Excalidraw immediately and opens it once from the launcher", async () => {
-  using _runtime = launcher();
+  launcher();
   await using _screen = await render(<CommandPalette>{null}</CommandPalette>, { router: "/" });
   openCommandPalette({});
   const input = page.getByRole("combobox");
@@ -108,7 +103,7 @@ it("treats mod details from install progress and public links as navigation only
 });
 
 it("hands a workspace Get to the Store once without registering, opening or replaying it from a copied link", async () => {
-  using _runtime = launcher();
+  launcher();
   using cleanup = new DisposableStack();
   cleanup.defer(() => {
     requestStoreDetail(null);
@@ -151,7 +146,7 @@ it("hands a workspace Get to the Store once without registering, opening or repl
 });
 
 it("asks to connect AI for Calendar and leaves it uninstalled after dismissal", async () => {
-  using _runtime = launcher();
+  launcher();
   using cleanup = new DisposableStack();
   const read = appAtomRegistry.get.bind(appAtomRegistry);
   using _environment = vi
@@ -200,7 +195,7 @@ it("asks to connect AI for Calendar and leaves it uninstalled after dismissal", 
 });
 
 it("opens an installed workspace without starting Get", async () => {
-  using _runtime = launcher();
+  launcher();
   using cleanup = new DisposableStack();
   cleanup.defer(() => {
     setWorkspaceInstalled(calendar, false);

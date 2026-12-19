@@ -79,8 +79,8 @@ it("opens installed apps only in the current requesting chat and keeps unrelated
   await openTaggedApp(entry, ref, current);
   expect(acquireFromChat).toHaveBeenCalledExactlyOnceWith(ref, "excalidraw", "open", current);
   desktop.enabledByDefault = false;
-  expect(results("plannotator")).toHaveLength(0);
-  expect(explicitAppOpen(text)).toBeUndefined();
+  expect(results("plannotator")[0]?.match.entry.appId).toBe("plannotator");
+  expect(explicitAppOpen(text)?.appId).toBe("plannotator");
 });
 
 it("keeps identically named workspace apps distinct from editors and ignores ambiguous requests", async () => {

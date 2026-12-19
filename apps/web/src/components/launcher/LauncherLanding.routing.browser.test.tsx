@@ -8,7 +8,6 @@ import * as Effect from "effect/Effect";
 import { expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
-import { enableLauncherPreview } from "~/lib/appLauncher";
 import { addChatSidebarTab, useChatSidebarTabs } from "~/chatSidebarTabs";
 import { useLauncherThreads } from "~/launcherThreadTabs";
 import {
@@ -97,7 +96,6 @@ async function renderLauncher() {
     ...DEFAULT_CLIENT_SETTINGS,
     onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
   });
-  enableLauncherPreview();
   const store = useComposerDraftStore.getState();
   const created = () => dispatchedCommands().filter((command) => command.type === "thread.create");
   const ref = (threadId: ThreadId) => ({ environmentId: ENVIRONMENT_ID, threadId });
@@ -105,7 +103,6 @@ async function renderLauncher() {
     for (const command of created()) store.clearDraftThread(ref(command.threadId));
     hideWorkspaceApp();
     applyDispatchCatalog(null);
-    localStorage.removeItem("agent-native:launcher-preview");
     useLauncherThreads.setState(new Map(), true);
     // Unmounting AppRoot leaves the fake environment's thread shells alive.
     appAtomRegistry.reset();

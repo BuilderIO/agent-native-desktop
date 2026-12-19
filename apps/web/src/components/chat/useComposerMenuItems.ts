@@ -1,4 +1,3 @@
-import { readLauncherPreview } from "~/lib/appLauncher";
 import { localEnvironmentIdAtom } from "~/state/primaryEnvironment";
 import { visibleChatEditor } from "../launcher/library";
 import { useMentionMods } from "../launcher/storeModCatalog";
@@ -136,8 +135,7 @@ export function useComposerMenuItems({
     pullRequestTextQuery === debouncedPullRequestTextQuery ? pullRequestTextQuery : null;
   const isPathTrigger = composerTriggerKind === "path";
   const local = useAtomValue(localEnvironmentIdAtom);
-  const offersMods =
-    readLauncherPreview() && local === environmentId && questionAttachmentTarget === null;
+  const offersMods = local === environmentId && questionAttachmentTarget === null;
   const mods = useMentionMods(offersMods && isPathTrigger);
   const environmentThreadShells = useVisibleThreadShells(isPathTrigger);
   // Mounts older settled threads matching the mention, here and on linked machines, which shells

@@ -58,10 +58,6 @@ vi.mock("~/hooks/useScratchProject", () => ({
     openScratchProject: async () => ({ environmentId: EnvironmentId.make("local") }),
   }),
 }));
-vi.mock("~/lib/appLauncher", async (load) => ({
-  ...(await load<typeof import("~/lib/appLauncher")>()),
-  useLauncherPreview: () => true,
-}));
 
 function Shopping() {
   const path = useLocation({ select: (location) => location.pathname });

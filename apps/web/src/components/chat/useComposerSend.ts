@@ -144,7 +144,6 @@ import {
   formatInlineContextReference,
 } from "../../lib/composerContextReferences";
 import { appViewContextForSend, isDroppedAppView } from "../../lib/appViewContext";
-import { readLauncherPreview } from "../../lib/appLauncher";
 import { readAiBrowserSettings } from "../../browser/browserController";
 import { browserViewContextForSend } from "../../browser/browserViewContext";
 import {
@@ -1148,14 +1147,11 @@ export function useComposerSend(input: ComposerSendInput) {
     // canvas state, creating a board target or uploading any attachments.
     const listingWorkspace = panel === "chat" && proposalMessage ? proposalWorkspace : undefined;
     const modDiscovery =
-      readLauncherPreview() &&
-      (findingMods(draftPrompt) ||
-        composerAppViewContexts.some(
-          (record) =>
-            !!record.payload &&
-            typeof record.payload === "object" &&
-            "modMention" in record.payload,
-        ));
+      findingMods(draftPrompt) ||
+      composerAppViewContexts.some(
+        (record) =>
+          !!record.payload && typeof record.payload === "object" && "modMention" in record.payload,
+      );
     const canUseLocalEditorSource =
       hasSource &&
       !appRequest &&
@@ -1186,7 +1182,6 @@ export function useComposerSend(input: ComposerSendInput) {
       canUseLocalEditorSource &&
       !modDiscovery &&
       runtimeMode === "auto" &&
-      readLauncherPreview() &&
       composerHoldsOnlyText &&
       !composerAppViewContexts.length &&
       !draftHasNonPromptContent(composerDraftTarget) &&

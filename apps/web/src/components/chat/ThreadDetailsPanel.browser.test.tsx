@@ -206,7 +206,11 @@ function setup(input: {
   pullRequests?: ThreadPullRequestLink[];
   configLoaded?: boolean;
   hasServerThread?: boolean;
-  repo?: { currentBranch: string; refs: readonly VcsRef[] };
+  repo?: {
+    currentBranch: string;
+    refs: readonly VcsRef[];
+    branchChanges?: { baseRef: string; insertions: number; deletions: number };
+  };
   draftId?: DraftId;
 }) {
   state.configLoaded = input.configLoaded ?? true;
@@ -221,6 +225,7 @@ function setup(input: {
           hasPrimaryRemote: true,
           isDefaultRef: false,
           refName: input.repo.currentBranch,
+          branchChanges: input.repo.branchChanges,
           hasWorkingTreeChanges: false,
           workingTree: { rootPath: input.workspaceRoot, files: [], insertions: 0, deletions: 0 },
           hasUpstream: false,
@@ -273,6 +278,7 @@ function Panel({
   forceNewWorktree = false,
   onMachines = false,
   withScripts = false,
+  onOpenChanges,
 }: {
   fixture: ReturnType<typeof setup>;
   draftId?: DraftId;
@@ -284,6 +290,7 @@ function Panel({
   forceNewWorktree?: boolean;
   onMachines?: boolean;
   withScripts?: boolean;
+  onOpenChanges?: () => void;
 }) {
   const noop = () => {};
   const scriptResult = async () => ({ ok: true }) as never;
@@ -327,6 +334,7 @@ function Panel({
         gitCwd={state.folder}
         workspaceMutationId={null}
         isGitRepo={isGitRepo}
+        {...(onOpenChanges ? { onOpenChanges } : {})}
         offersWorkspaceModes={offersWorkspaceModes}
         forceNewWorktree={forceNewWorktree}
         envLocked={draftEnvMode === undefined}
@@ -422,6 +430,37 @@ it("lists the t3.json actions on disk when the actions menu opens again after th
 
   await chooser.click();
   await expect.element(page.getByRole("menuitem", { name: /Dev 4200/ })).toBeVisible();
+});
+
+it("opens the branch totals shown on a draft's Changes row", async () => {
+  const draftId = DraftId.make("branch-changes");
+  const worktreePath = "/work/repo/.t3/worktrees/feature";
+  using fixture = setup({
+    workspaceRoot: "/work/repo",
+    folder: worktreePath,
+    hasServerThread: false,
+    repo: {
+      currentBranch: "feature",
+      refs: [{ name: "feature", current: true, isDefault: false, worktreePath }],
+      branchChanges: { baseRef: "main", insertions: 150, deletions: 97 },
+    },
+    draftId,
+  });
+  const onOpenChanges = vi.fn();
+  await using _screen = await render(
+    <Panel
+      fixture={fixture}
+      draftId={draftId}
+      draftEnvMode="worktree"
+      worktreePath={worktreePath}
+      isGitRepo
+      onOpenChanges={onOpenChanges}
+    />,
+  );
+  const changesRow = page.getByRole("button", { name: /^Changes\s*vs main\s*\+150/ });
+  await expect.element(changesRow).toBeEnabled();
+  await changesRow.click();
+  expect(onOpenChanges).toHaveBeenCalledOnce();
 });
 
 it("updates the draft base branch instead of checking out a previous worktree when forceNewWorktree is set", async () => {

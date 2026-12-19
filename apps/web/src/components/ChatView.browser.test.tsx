@@ -310,13 +310,11 @@ it("opens a linked Linear issue from an inactive thread's sidebar badge", async 
   await vi.waitFor(() => expect(issueScroller().scrollTop).toBe(issueScrollTop));
   await act(() => useRightPanelStore.getState().close(scopeThreadRef(ENVIRONMENT_ID, linked.id)));
   await expect
-    .element(
-      page.getByRole("region", { name: "Thread details" }).getByRole("link", {
-        name: issueName,
-        exact: true,
-      }),
-    )
-    .toBeVisible();
+    .element(page.getByRole("region", { name: "Thread details" }))
+    .not.toBeInTheDocument();
+  await userEvent.click(badge);
+  await expect.element(issueRow).toBeVisible();
+  await expect.element(issueRow).toHaveAttribute("href", issue.url);
 });
 
 it("a machine chip stashed in one thread restores with its machine in another", async () => {
@@ -1274,9 +1272,13 @@ it("a shortcut conditioned on rightPanelOpen sees the thread's open right panel"
   });
   const composer = page.getByTestId("composer-editor");
   const toggle = page.getByRole("button", { name: "Toggle right panel", exact: true });
-  await expect.element(toggle).toHaveAttribute("aria-pressed", "false");
-  await toggle.click();
-  await page.getByRole("button", { name: /^Files/ }).click();
+  const openApp = page.getByRole("button", { name: "Open app pane", exact: true });
+  await expect.element(openApp).toBeVisible();
+  await expect.element(toggle).not.toBeInTheDocument();
+  await act(() =>
+    useRightPanelStore.getState().open(scopeThreadRef(ENVIRONMENT_ID, thread.id), "files"),
+  );
+  await expect.element(page.getByRole("button", { name: "Files", exact: true })).toBeVisible();
   await composer.click();
   await userEvent.keyboard("{Meta>}t{/Meta}");
   await expect.element(page.getByRole("menuitem", { name: /Files/ })).toBeVisible();
@@ -1630,11 +1632,7 @@ it("keeps the app and drafts when switching, closing and reopening chat tabs", a
     source: "",
     url: "about:blank",
   };
-  const key = "agent-native:launcher-preview";
-  const previous = localStorage.getItem(key);
-  const { enableLauncherPreview } = await import("~/lib/appLauncher");
   const { acquire, setEditor, closeEditor, setAppPaneHidden } = await import("./launcher/library");
-  enableLauncherPreview();
   try {
     const router = getRouter(
       createMemoryHistory({ initialEntries: [`/${ENVIRONMENT_ID}/${thread.id}`] }),
@@ -1711,8 +1709,6 @@ it("keeps the app and drafts when switching, closing and reopening chat tabs", a
   } finally {
     setAppPaneHidden(false);
     closeEditor(app.id);
-    if (previous === null) localStorage.removeItem(key);
-    else localStorage.setItem(key, previous);
   }
 });
 
@@ -1727,18 +1723,12 @@ it("keeps empty chat tabs routable through the app picker and restores a hidden 
     ...DEFAULT_CLIENT_SETTINGS,
     onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
   });
-  const { enableLauncherPreview } = await import("~/lib/appLauncher");
   const { setPickerOpen, setWorkspaceInstalled } = await import("./launcher/library");
   const { hideWorkspaceApp, workspaceAppEntries } = await import("@agent-native/shell");
-  const key = "agent-native:launcher-preview";
-  const previous = localStorage.getItem(key);
-  enableLauncherPreview();
   using cleanup = new DisposableStack();
   cleanup.defer(() => {
     setPickerOpen(false);
     hideWorkspaceApp();
-    if (previous === null) localStorage.removeItem(key);
-    else localStorage.setItem(key, previous);
   });
   const draftId = DraftId.make("empty-launcher");
   useComposerDraftStore
@@ -1814,7 +1804,8 @@ it("keeps empty chat tabs routable through the app picker and restores a hidden 
   expect(router.state.location.pathname).toBe(original);
 });
 
-it("a new thread on a branch with changes opens them from thread details", async () => {
+it("a new thread on a branch with changes opens them from the diff shortcut", async () => {
+  using _platform = vi.spyOn(navigator, "platform", "get").mockReturnValue("MacIntel");
   using _environment = installFakeEnvironment([]);
   using _status = answerRpc(WS_METHODS.subscribeVcsStatus, () =>
     Stream.concat(
@@ -1853,11 +1844,8 @@ it("a new thread on a branch with changes opens them from thread details", async
     // AppRoot brings its own router.
     router: false,
   });
-  const changesRow = page.getByRole("button", { name: /^Changes\s*vs main\s*\+150/ });
-  // The row already shows the branch's totals, so it has to open them.
-  await expect.element(changesRow).toBeEnabled();
-
-  await changesRow.click();
+  await page.getByTestId("composer-editor").click();
+  await userEvent.keyboard("{Meta>}d{/Meta}");
   // The panel reads the draft's checkout; without one it asks for a thread instead.
   await expect.element(page.getByText("Loading changes...")).toBeVisible();
 });

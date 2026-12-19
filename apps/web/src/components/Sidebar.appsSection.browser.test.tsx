@@ -8,8 +8,7 @@ import { artcraftIcons } from "./launcher/icons";
 import { EnvironmentId, ProjectId, RunId, ThreadId } from "@t3tools/contracts";
 import { describe, expect, it, vi } from "vite-plus/test";
 
-import { enableLauncherPreview } from "../lib/appLauncher";
-import { selectLauncherPage, setWorkspaceInstalled } from "./launcher/library";
+import { selectLauncherPage } from "./launcher/library";
 import { act, render } from "../../test/render";
 import { useHandleNewThread } from "../hooks/useHandleNewThread";
 import { useThreadRouteTarget } from "../hooks/useThreadRouteTarget";
@@ -30,18 +29,11 @@ import { SidebarProvider } from "./ui/sidebar";
 
 import "~/index.css";
 
-// The desktop shell adds the native Browser row.
-vi.mock(import("../env"), async (original) => ({ ...(await original()), isElectron: true }));
 vi.mock("../state/entities", { spy: true });
 vi.mock("../state/use-orchestration-command", { spy: true });
 vi.mock("../state/session", { spy: true });
 vi.mock("../hooks/useHandleNewThread", { spy: true });
 vi.mock("../hooks/useThreadRouteTarget", { spy: true });
-vi.mock("./sidebar/SidebarChrome", () => ({
-  SidebarChromeHeader: () => null,
-  SidebarChromeFooter: () => null,
-}));
-
 const project: Project = {
   id: ProjectId.make("active"),
   environmentId: EnvironmentId.make("local"),
@@ -53,17 +45,6 @@ const project: Project = {
   updatedAt: "2026-01-01T00:00:00.000Z",
   scripts: [],
 };
-
-function enableLauncher(stack: DisposableStack) {
-  const key = "agent-native:launcher-preview";
-  const previous = localStorage.getItem(key);
-  enableLauncherPreview();
-  stack.defer(() => {
-    selectLauncherPage("home");
-    if (previous === null) localStorage.removeItem(key);
-    else localStorage.setItem(key, previous);
-  });
-}
 
 function mockServerConfig() {
   vi.mocked(useServerConfigs).mockReturnValue(
@@ -81,14 +62,8 @@ function renderSidebar(
   threads?: ReturnType<typeof makeThreadFixture>[],
   selected?: ThreadId,
 ) {
-  Object.defineProperty(window, "desktopBridge", {
-    configurable: true,
-    value: { preview: {} },
-  });
-  stack.defer(() => Reflect.deleteProperty(window, "desktopBridge"));
-  stack.defer(() => useUiStateStore.getState().setAppsSectionCollapsed(false));
+  stack.defer(() => selectLauncherPage("home"));
   stack.defer(() => useUiStateStore.getState().setChatsSectionCollapsed(false));
-  useUiStateStore.getState().setAppsSectionCollapsed(false);
   useUiStateStore.getState().setChatsSectionCollapsed(false);
   vi.mocked(useProjects).mockReturnValue([{ ...project, title }]);
   vi.mocked(useQuietThreadShells).mockReturnValue(
@@ -130,16 +105,35 @@ function sidebarTree() {
   );
 }
 
-describe("sidebar apps section", () => {
-  it("stays pinned in view below a long chat list, and its collapse persists", async () => {
+describe("sidebar navigation and Recent", () => {
+  it("keeps the launcher and account menu on an empty profile with a legacy opt-out", async () => {
     using stack = new DisposableStack();
-    for (const entry of workspaceAppEntries()) {
-      if (entry.catalogId !== "content-2" && entry.catalogId !== "design") continue;
-      setWorkspaceInstalled(entry, true);
-      stack.defer(() => setWorkspaceInstalled(entry, false));
+    const key = "agent-native:launcher-preview";
+    const previous = localStorage.getItem(key);
+    localStorage.setItem(key, "0");
+    stack.defer(() => {
+      if (previous === null) localStorage.removeItem(key);
+      else localStorage.setItem(key, previous);
+    });
+    await using screen = await renderSidebar(stack, 0, false);
+    for (const name of ["New chat", "My Apps", "Store", "Recent"]) {
+      await expect.element(screen.getByRole("button", { name, exact: true })).toBeVisible();
     }
+    await expect.element(screen.getByText("Dev", { exact: true })).not.toBeInTheDocument();
+    await expect
+      .element(screen.getByRole("button", { name: "Chats", exact: true }))
+      .not.toBeInTheDocument();
+    await screen.getByRole("button", { name: "Agent-Native", exact: true }).click();
+    for (const name of ["Settings", "Usage"]) {
+      await expect.element(page.getByRole("menuitem", { name, exact: true })).toBeVisible();
+    }
+    await userEvent.keyboard("{Escape}");
+  });
+
+  it("keeps navigation above a long, collapsible list of recent chats", async () => {
+    using stack = new DisposableStack();
     await using screen = await renderSidebar(stack, 60, false);
-    const chatsHeading = screen.getByRole("button", { name: "Chats", exact: true });
+    const chatsHeading = screen.getByRole("button", { name: "Recent", exact: true });
     await expect.element(chatsHeading).toHaveAttribute("aria-expanded", "true");
     const firstThread = screen.container.querySelector<HTMLElement>("[data-thread-item]")!;
     const chatsHeadingElement = screen.container.querySelector<HTMLElement>(
@@ -157,33 +151,19 @@ describe("sidebar apps section", () => {
     await expect.element(chatsHeading).toHaveAttribute("aria-expanded", "true");
     await expect.element(firstThread).toBeVisible();
 
-    const header = screen.getByRole("button", { name: "Apps", exact: true });
-    await expect.element(header).toHaveAttribute("aria-expanded", "true");
-    const docsApp = screen.getByRole("button", { name: "Agent-Native Docs", exact: true });
-    const designApp = screen.getByRole("button", { name: "Agent-Native Design", exact: true });
-    const catalog = screen.container.querySelector<HTMLElement>('[data-slot="app-catalog"]')!;
     const chatViewport = screen.container.querySelector<HTMLElement>(
       '[data-slot="scroll-area-viewport"]',
     )!;
-    await expect.element(docsApp).toBeVisible();
-    await expect.element(designApp).toBeInTheDocument();
-    // The chat list overflows on its own, while the apps sit outside it and inside the window.
     expect(chatViewport.scrollHeight).toBeGreaterThan(chatViewport.clientHeight);
-    expect(chatViewport.contains(catalog)).toBe(false);
-    expect(catalog.getBoundingClientRect().bottom).toBeLessThanOrEqual(window.innerHeight);
-    const expandedHeight = catalog.getBoundingClientRect().height;
-
-    await header.click();
-    await expect.element(header).toHaveAttribute("aria-expanded", "false");
-    await expect.element(docsApp).not.toBeInTheDocument();
-    expect(catalog.getBoundingClientRect().height).toBeLessThan(expandedHeight);
-    expect(useUiStateStore.getState().appsSectionCollapsed).toBe(true);
-
-    await header.click();
-    await expect.element(header).toHaveAttribute("aria-expanded", "true");
-    await expect.element(docsApp).toBeVisible();
-    await expect.element(designApp).toBeInTheDocument();
-    expect(useUiStateStore.getState().appsSectionCollapsed).toBe(false);
+    chatViewport.scrollTop = chatViewport.scrollHeight;
+    for (const name of ["New chat", "My Apps", "Store"]) {
+      const button = screen.getByRole("button", { name, exact: true });
+      await expect.element(button).toBeVisible();
+      expect(chatViewport.contains(button.element())).toBe(false);
+    }
+    await expect
+      .element(screen.getByRole("button", { name: "Apps", exact: true }))
+      .not.toBeInTheDocument();
   });
 
   it("mixes app launches with threads, preserves manual order and reserves draft styling for chats", async () => {
@@ -191,7 +171,6 @@ describe("sidebar apps section", () => {
       .spyOn(useComposerDraftStore.persist.getOptions().storage!, "setItem")
       .mockImplementation(() => {});
     using stack = new DisposableStack();
-    enableLauncher(stack);
     const store = useComposerDraftStore.getState();
     const tabs = useLauncherThreads.getState();
     stack.defer(() => useComposerDraftStore.setState(store, true));
@@ -290,7 +269,6 @@ describe("sidebar apps section", () => {
 
   it("shows the Settled shelf only while there are settled chats", async () => {
     using stack = new DisposableStack();
-    enableLauncher(stack);
     mockServerConfig();
     const thread = makeThreadFixture({
       environmentId: project.environmentId,
@@ -315,7 +293,6 @@ describe("sidebar apps section", () => {
 
   it("keeps Working and Done in the chat name while showing only the status icon", async () => {
     using stack = new DisposableStack();
-    enableLauncher(stack);
     const thread = makeThreadFixture({
       environmentId: project.environmentId,
       projectId: project.id,
@@ -365,7 +342,6 @@ describe("sidebar apps section", () => {
 
   it("pins beside Settle and unpins from the keyboard without settling the chat", async () => {
     using stack = new DisposableStack();
-    enableLauncher(stack);
     const { environmentId } = project;
     vi.mocked(useEnvironmentScope).mockReturnValue(true);
     vi.mocked(readEnvironmentScope).mockReturnValue(true);
@@ -431,7 +407,6 @@ describe("sidebar apps section", () => {
 
   it("keeps pinned and recent conversations accessible while switching store pages", async () => {
     using stack = new DisposableStack();
-    enableLauncher(stack);
     await using screen = await renderSidebar(stack, 2, true);
     await expect
       .element(screen.getByRole("button", { name: "New chat", exact: true }))

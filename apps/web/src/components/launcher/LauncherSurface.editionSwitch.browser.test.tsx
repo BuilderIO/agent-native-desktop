@@ -36,7 +36,6 @@ vi.mock("~/hooks/useTheme", async (original) => ({
 vi.mock("~/lib/appLauncher", async (original) => ({
   ...(await original<typeof import("~/lib/appLauncher")>()),
   isLauncherIndex: () => true,
-  useLauncherPreview: () => true,
   LauncherSideChatContext: ({ children }: { children: React.ReactNode }) => children,
 }));
 vi.mock("../ui/toast", async (original) => ({

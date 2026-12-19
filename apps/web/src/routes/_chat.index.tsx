@@ -6,12 +6,7 @@ import { createFileRoute, useRouter } from "@tanstack/react-router";
 import { T, useGT } from "gt-react";
 import { lazy, Suspense, use, useEffect, useEffectEvent, useRef, useState } from "react";
 
-import {
-  isLauncherHome,
-  isLauncherIndex,
-  LauncherSideChatContext,
-  useLauncherPreview,
-} from "../lib/appLauncher";
+import { isLauncherIndex, LauncherSideChatContext } from "../lib/appLauncher";
 import { isElectron } from "../env";
 import { NoProjectsHero } from "../components/NoProjectsHero";
 import { sortScopedProjectsForSidebar } from "../components/Sidebar.logic";
@@ -37,7 +32,6 @@ const LauncherLanding = lazy(async () => ({
 function ChatIndexRouteView() {
   const { authGateState } = Route.useRouteContext();
   const search = Route.useSearch();
-  const launcherPreview = useLauncherPreview();
   // Beside an editor this column is only ever a chat, never the launcher home or My Apps.
   const besideEditor = use(LauncherSideChatContext);
   const { environments, isReady } = useEnvironments();
@@ -47,7 +41,7 @@ function ChatIndexRouteView() {
     if (environments.length === 0) return <HostedEmptyState />;
   }
 
-  return launcherPreview && !besideEditor && isLauncherIndex({ pathname: "/", search }) ? (
+  return !besideEditor && isLauncherIndex({ pathname: "/", search }) ? (
     <Suspense fallback={null}>
       <LauncherLanding />
     </Suspense>
@@ -66,7 +60,7 @@ function IndexDraftLanding({ besideEditor }: { readonly besideEditor: boolean })
   const isStillOnIndex = useEffectEvent(
     () =>
       router.state.location.pathname === "/" &&
-      (besideEditor || !isLauncherHome(router.state.location)),
+      (besideEditor || !isLauncherIndex(router.state.location)),
   );
   const startedAttemptRef = useRef<number | null>(null);
   const [startState, setStartState] = useState({ failed: false, retryRequest: 0 });

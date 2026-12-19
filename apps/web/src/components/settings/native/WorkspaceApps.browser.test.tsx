@@ -8,11 +8,7 @@ import {
   WorkspaceAppHost,
   WorkspaceAppSurface,
   WorkspaceAppLayout,
-  SidebarApps,
-  groupWorkspaceApps,
-  type SidebarAppsLabels,
   shellAppKey,
-  useWorkspaceApp,
   currentWorkspaceAppMode,
   currentAppSelection,
   peekWorkspaceAppView,
@@ -370,56 +366,6 @@ it("keeps an existing guest wrapper in place when a warm switch reorders the ret
   );
   expect(closeWorkspaceApps).not.toHaveBeenCalled();
   expect(closeWorkspaceApp).not.toHaveBeenCalled();
-});
-
-const SIDEBAR_APPS_LABELS: SidebarAppsLabels = {
-  apps: "Apps",
-  pinned: "Pinned",
-  pinnedHint: "Apps you pinned, from any workspace",
-  pin: (entry) => `Pin ${entry.displayName}`,
-  unpin: (entry) => `Unpin ${entry.displayName}`,
-  pinTooltip: "Pin",
-  unpinTooltip: "Unpin",
-  manage: (workspace) => `Manage ${workspace}`,
-  manageTooltip: "Manage workspace",
-  noApps: "No apps in this workspace yet",
-};
-
-function SelectedCatalog() {
-  const selected = useWorkspaceApp();
-  return (
-    <SidebarApps
-      groups={groupWorkspaceApps(entries, [], [])}
-      labels={SIDEBAR_APPS_LABELS}
-      isPinned={() => false}
-      onTogglePin={() => undefined}
-      onManageWorkspace={() => undefined}
-      renderTooltip={(_label, control) => control}
-      onOpen={(entry) => void openWorkspaceApp(entry, "fullPage")}
-      selectedKey={selected ? shellAppKey(selected) : null}
-    />
-  );
-}
-
-it("opens sidebar apps full-page and highlights clicks and host selection changes", async () => {
-  installBridge();
-  await openWorkspaceApp(entries[0]!, "panel");
-  await using screen = await render(<SelectedCatalog />, { router: false });
-  const mail = screen.getByRole("button", { name: "Agent-Native Mail", exact: true });
-  await mail.click();
-  expect(currentWorkspaceAppMode()).toBe("fullPage");
-  await expect.element(mail).toHaveAttribute("aria-current", "page");
-  await expect.element(mail).toHaveClass("bg-sidebar-row-active");
-  const calendar = screen.getByRole("button", { name: "Agent-Native Calendar", exact: true });
-  await calendar.click();
-  expect(currentWorkspaceAppMode()).toBe("fullPage");
-  await expect.element(calendar).toHaveAttribute("aria-current", "page");
-  await expect.element(mail).not.toHaveAttribute("aria-current");
-  await act(async () => {
-    await openWorkspaceApp(entries[0]!);
-  });
-  await expect.element(mail).toHaveAttribute("aria-current", "page");
-  await expect.element(calendar).not.toHaveAttribute("aria-current");
 });
 
 it("renders an app with an older bridge without per-guest cache support", async () => {

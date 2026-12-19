@@ -63,7 +63,6 @@ import {
   type ScopedProjectRef,
 } from "@t3tools/contracts";
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
-import { useLauncherPreview } from "../lib/appLauncher";
 import { useNavigateToLauncher } from "../hooks/useNavigateToLauncher";
 import { useLocation, useNavigate, useRouter } from "@tanstack/react-router";
 import {
@@ -403,8 +402,6 @@ function CommandPaletteDialog(props: {
 }) {
   const gt = useGT();
   const composerHandleRef = useComposerHandleContext();
-  const launcherPreview = useLauncherPreview();
-  const launcher = IS_AGENT_NATIVE && launcherPreview;
   const commands = (
     <OpenCommandPaletteDialog
       key={props.session}
@@ -434,7 +431,7 @@ function CommandPaletteDialog(props: {
         if (returnFocus === false) return false;
         const composer = composerHandleRef?.current;
         // Behind the Settings modal the composer is inert and cannot take focus.
-        if (launcher && returnFocus instanceof HTMLElement && returnFocus !== document.body)
+        if (IS_AGENT_NATIVE && returnFocus instanceof HTMLElement && returnFocus !== document.body)
           return returnFocus;
         if (!composer || document.querySelector("[data-app-modal]")) return returnFocus;
         composer.focusAtEnd();
@@ -448,7 +445,7 @@ function CommandPaletteDialog(props: {
         <ProjectFilePicker setOpen={props.setOpen} />
       ) : props.mode === "content" ? (
         <ProjectContentSearchDialog onOpenChange={props.setOpen} />
-      ) : launcher ? (
+      ) : IS_AGENT_NATIVE ? (
         <LauncherPaletteCatalog>{commands}</LauncherPaletteCatalog>
       ) : (
         commands
@@ -470,7 +467,6 @@ function OpenCommandPaletteDialog(props: {
   const messages = useMessages();
   const router = useRouter();
   const navigate = useNavigate();
-  const launcherPreview = useLauncherPreview();
   const navigateToLauncher = useNavigateToLauncher();
   const pathname = useLocation({ select: (location) => location.pathname });
   const { openChildSearch, setOpen } = props;
@@ -1808,7 +1804,7 @@ function OpenCommandPaletteDialog(props: {
     });
   }
 
-  if (launcherPreview) {
+  if (IS_AGENT_NATIVE) {
     actionItems.push({
       kind: "action",
       value: "action:launcher",

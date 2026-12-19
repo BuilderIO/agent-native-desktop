@@ -29,18 +29,6 @@ export {
   type DispatchStarterSetupOverrides,
 } from "./workspaceAppStarterSetup";
 
-export {
-  RAIL_BUTTON_CLASS,
-  WorkspaceAppRail,
-  type RailChatsDot,
-  type WorkspaceAppRailLabels,
-} from "./AppRail";
-export {
-  MenuItemText,
-  SidebarApps,
-  type SidebarAppsLabels,
-  type SidebarAppsProps,
-} from "./SidebarApps";
 export { SIDEBAR_SECTION_ADD_TRIGGER_CLASS, SidebarSectionTitle } from "./SidebarSectionTitle";
 export * from "./workspaceAppGroups";
 export {
