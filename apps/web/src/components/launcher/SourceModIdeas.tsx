@@ -92,6 +92,15 @@ const ideas = new Map(
         instructions: sourcePackages["figcraft-export-presets"].manifest.metadata.intent,
       },
       {
+        name: msg("PDF page order"),
+        patchSha256: sourcePackages["figcraft-pdf-page-order"].patchId,
+        patchSummary: msg(
+          "Choose frames and set their order in one PDF without moving them on the canvas.",
+        ),
+        icon: Rows3Icon,
+        instructions: sourcePackages["figcraft-pdf-page-order"].manifest.metadata.intent,
+      },
+      {
         name: msg("Merge shades"),
         patchSha256: sourcePackages["figcraft-merge-shades"].patchId,
         patchSummary: msg(
@@ -676,6 +685,15 @@ const ideas = new Map(
         ),
         icon: PaletteIcon,
         instructions: sourcePackages["openpencil-merge-shades"].manifest.metadata.intent,
+      },
+      {
+        name: msg("Copy all text"),
+        patchSha256: sourcePackages["openpencil-copy-all-text"].patchId,
+        patchSummary: msg(
+          "Copy text from a frame or several layers in reading order, ready to paste anywhere.",
+        ),
+        icon: CopyIcon,
+        instructions: sourcePackages["openpencil-copy-all-text"].manifest.metadata.intent,
       },
     ],
     opendesign: [

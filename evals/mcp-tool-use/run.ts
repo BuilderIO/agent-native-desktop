@@ -59,6 +59,7 @@ import { withInlineContext } from "../../apps/server/src/orchestration-v2/Contex
 import { withModAuthoringSkill } from "../../apps/server/src/agentNativeApps/modAuthoringSkill.ts";
 import { buildAppGuideContext } from "../../apps/server/src/agentNativeApps/appGuides.ts";
 import { appDateContext } from "../../apps/server/src/agentNativeApps/appDateContext.ts";
+import { gradeOutcome, OutcomeExpect } from "./outcome-grading.ts";
 import { workspaceApps, workspaceAppResult, providerGmailTool } from "./apps.ts";
 import { appApprovalScenarios, appToolResult, isAppApprovalScenario } from "./apps.ts";
 import { appActionApprovalMessage } from "../../packages/client-runtime/src/appActionApproval.ts";
@@ -288,6 +289,8 @@ const McpToolUseExpect = Schema.Struct({
    * files request_secret returned were read. See `SecretExpect` in secret-grading.ts.
    */
   secret: Schema.optional(SecretExpect),
+  /** Completion checks on observed results and the final answer. See `OutcomeExpect`. */
+  outcome: Schema.optional(OutcomeExpect),
   /** File pills in the final answer resolve against the thread cwd to `world.files` entries. */
   fileLinks: Schema.optional(FileLinksExpect),
 });
@@ -2914,6 +2917,7 @@ export const gradeSample = (
     ),
   );
   checks.push(...gradeSecret(expect.secret, run, pasted));
+  checks.push(...gradeOutcome(expect.outcome, run, matches));
   return checks;
 };
 

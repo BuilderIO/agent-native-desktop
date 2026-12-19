@@ -936,7 +936,7 @@ it.each(["installed", "unverified", "reload", "review"] as const)(
     const instructions = (index: number) =>
       sendTurn.mock.calls[index]![2].records[0].payload.instructions;
     expect(instructions(0)).toContain("More selections are queued");
-    expect(instructions(0)).not.toContain("Suggest two concrete ideas");
+    expect(instructions(0)).not.toContain("say what you installed by name");
     expect(claimInstallMod(thread, "plannotator", "check-anchors")).toBe(true);
     end(thread.threadId);
     await start;
@@ -944,7 +944,9 @@ it.each(["installed", "unverified", "reload", "review"] as const)(
     const finish = last.run();
     await vi.waitFor(() => expect(sendTurn).toHaveBeenCalledTimes(2));
     if (outcome === "installed") {
-      expect(instructions(1)).toContain("one real task");
+      expect(instructions(1)).toContain("one concrete thing to try");
+      expect(instructions(1)).toContain("how the new feature works");
+      expect(instructions(1)).toContain("ask what they’d like to change");
       expect(instructions(1)).toContain("Never offer source edits");
       expect(instructions(1)).toContain("Settings → Display → Text size");
       expect(instructions(1)).toContain("app_set_setting");
@@ -953,7 +955,7 @@ it.each(["installed", "unverified", "reload", "review"] as const)(
       expect(instructions(1)).not.toContain("Optional changes");
     } else {
       expect(instructions(1)).toContain("Report the mixed results");
-      expect(instructions(1)).not.toContain("Suggest two concrete ideas");
+      expect(instructions(1)).not.toContain("say what you installed by name");
     }
     expect(claimInstallMod(thread, "plannotator", "check-overlaps")).toBe(true);
     end(thread.threadId);
@@ -1001,8 +1003,9 @@ it("offers image work and a specific app change for an editable Squoosh install 
   await vi.waitFor(() => expect(sendTurn).toHaveBeenCalledOnce());
   const instructions = sendTurn.mock.calls[0]![2].records[0].payload.instructions;
   expect(instructions).toContain("Compress images and compare quality side by side");
-  expect(instructions).toContain("one real task");
-  expect(instructions).toContain("modifying the app itself");
+  expect(instructions).toContain("one concrete thing to try");
+  expect(instructions).toContain("make the change for them");
+  expect(instructions).toContain("how the app works");
   expect(instructions).toContain("adding a control");
   expect(instructions).not.toContain("Never offer source edits");
   expect(await acquireFromChat(thread, "squoosh", "get", () => false)).toMatchObject({
@@ -1030,7 +1033,7 @@ it("reports a failed tool separately from verified and cancelled siblings, witho
   const instructions = sendTurn.mock.calls[0]![2].records[0].payload.instructions;
   expect(instructions).toContain("Briefly tell the user");
   expect(instructions).toContain("More selections are queued");
-  expect(instructions).not.toContain("Suggest two concrete ideas");
+  expect(instructions).not.toContain("say what you installed by name");
   expect((await acquireFromChat(thread, "opendaw", "get", () => false)).status).toBe("failed");
   end(thread.threadId);
   await result;
@@ -1143,6 +1146,9 @@ it("freezes adjacent same-app Gets at dispatch and claims their exact targets on
   try {
     await vi.waitFor(() => expect(sendTurn).toHaveBeenCalledOnce());
     const targets = ["crop", "background", "size"];
+    const instructions = sendTurn.mock.calls[0]![2].records[0].payload.instructions;
+    expect(instructions).toContain("one invitation for the whole group");
+    expect(instructions).toContain("only if all selections are verified");
     expect(sendTurn.mock.calls[0]![2].records[0].payload.instructions).toContain(
       JSON.stringify({ app: "squoosh", mods: targets }),
     );
@@ -1654,10 +1660,12 @@ it.each(["app", "mod", "missed twice", "declined", "stopped"])(
     const payload = sendTurn.mock.calls[0]![2].records[0].payload;
     expect(payload.installTool).toBe(tool);
     expect(payload.instructions).toContain("After verified success");
-    expect(payload.instructions).toContain("Suggest two concrete ideas");
-    expect(payload.instructions).toContain("modifying the app itself");
+    expect(payload.instructions).toContain("say what you installed by name");
+    expect(payload.instructions).toContain(mod ? "how the new feature works" : "how the app works");
+    expect(payload.instructions).toContain("ask what they’d like to change");
+    expect(payload.instructions).toContain("make the change for them");
     expect(payload.instructions).toContain("adding a control");
-    expect(payload.instructions).toContain("one real task");
+    expect(payload.instructions).toContain("one concrete thing to try");
     expect(payload.instructions).toContain("never ask what’s next");
     const stopped = scenario === "stopped";
     end(

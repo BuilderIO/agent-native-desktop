@@ -15,6 +15,7 @@ import openpencilPreviewBreakpoints from "../mods/openpencil/openpencil-preview-
 import openpencilSimulateColorblindness from "../mods/openpencil/openpencil-simulate-colorblindness/mod.json" with { type: "json" };
 import openpencilExportSets from "../mods/openpencil/openpencil-export-sets/mod.json" with { type: "json" };
 import openpencilMergeShades from "../mods/openpencil/openpencil-merge-shades/mod.json" with { type: "json" };
+import openpencilCopyAllText from "../mods/openpencil/openpencil-copy-all-text/mod.json" with { type: "json" };
 import openslideAgentMentions from "../mods/openslide/openslide-agent-mentions/mod.json" with { type: "json" };
 import openslideSkipSlides from "../mods/openslide/openslide-skip-slides/mod.json" with { type: "json" };
 import openslideSpeakerNotes from "../mods/openslide/openslide-speaker-notes/mod.json" with { type: "json" };
@@ -36,6 +37,7 @@ import agentInbox from "../mods/t3/agent-inbox/mod.json" with { type: "json" };
 import figcraftClassic from "../mods/figcraft/figcraft-classic/mod.json" with { type: "json" };
 import figcraftSwatchPinning from "../mods/figcraft/figcraft-swatch-pinning/mod.json" with { type: "json" };
 import figcraftExportPresets from "../mods/figcraft/figcraft-export-presets/mod.json" with { type: "json" };
+import figcraftPdfPageOrder from "../mods/figcraft/figcraft-pdf-page-order/mod.json" with { type: "json" };
 import figcraftMergeShades from "../mods/figcraft/figcraft-merge-shades/mod.json" with { type: "json" };
 import figcraftCompareGaps from "../mods/figcraft/figcraft-compare-gaps/mod.json" with { type: "json" };
 import figcraftStressTestText from "../mods/figcraft/figcraft-stress-test-text/mod.json" with { type: "json" };
@@ -182,6 +184,10 @@ export const sourcePackages = {
     manifest: openpencilMergeShades,
     patchId: "e887a7ec447170201511411b2eaa72264e1341f562459f5938b7287dcb651149",
   },
+  "openpencil-copy-all-text": {
+    manifest: openpencilCopyAllText,
+    patchId: "ecba6ccebccfedf70ed1946152e846a12fe8fe76e8becb01838f6177094b1b9f",
+  },
   "openslide-agent-mentions": {
     manifest: openslideAgentMentions,
     patchId: "684201770ea46979f1f409b66e67f73b7ca5b9bada1cbb2e42cad5e2b6f94cbf",
@@ -281,6 +287,10 @@ export const sourcePackages = {
     manifest: figcraftExportPresets,
     patchId: "a446f1223163035ff6acd6970cb93e8473a899ca8d8637dffb5234fbce1a80d6",
     previousPatchIds: ["686f52b2c3646d99ad0992a943d0d0aa92c121ee67009c9415972f5d3c385d98"],
+  },
+  "figcraft-pdf-page-order": {
+    manifest: figcraftPdfPageOrder,
+    patchId: "ec8f0689b34dd70cbaa0157d7cd5b5ce481a394214efd8fc1662b307d3d70a8f",
   },
   "figcraft-merge-shades": {
     manifest: figcraftMergeShades,

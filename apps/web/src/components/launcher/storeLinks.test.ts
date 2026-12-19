@@ -161,6 +161,7 @@ it("round-trips public mod aliases and nested details", () => {
     "pireel-import-captions",
     "pireel-correct-all",
     "photocraft-darkroom",
+    "figcraft-pdf-page-order",
     "figcraft-simulate-colorblindness",
     "deckcraft-estimate-pacing",
     "deckcraft-flag-overflow",
