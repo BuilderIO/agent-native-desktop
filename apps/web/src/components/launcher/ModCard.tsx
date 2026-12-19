@@ -52,6 +52,7 @@ type ModCardProps = {
   promoId?: string | undefined;
   palette?: StorePalette | undefined;
   detailOnly?: boolean;
+  detailNotice?: ReactNode;
   error?: string | undefined;
   feedback?: ReactNode;
   children?: ReactNode;
@@ -271,6 +272,7 @@ export function ModCard(props: ModCardProps) {
             </ModDetailOpen>
           </div>
         </div>
+        {props.detailNotice}
         {message}
         {images.length > 0 && (
           <ScreenshotGallery
