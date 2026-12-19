@@ -65,6 +65,20 @@ describe("taskOutcome", () => {
     expect(call("app_remove_mod", { mods: ["m"] }, { status: "ok" })?.taskResult).toBe("unknown");
   });
 
+  it("does not infer a mod change from an absent, unhealthy or unrelated state", () => {
+    const args = { app: "a", mods: ["m"] };
+    for (const state of [
+      { appId: "a", activeJobs: [] },
+      { appId: "b", activeJobs: [], installedMods: [] },
+      { appId: "a", activeJobs: [], installedMods: [], health: "down" },
+      { appId: "a", activeJobs: [], installedMods: [], lastError: "could not read" },
+    ]) {
+      for (const tool of ["app_remove_mod", "app_install_mod"]) {
+        expect(call(tool, args, { status: "ok", state })?.taskResult).toBe("unknown");
+      }
+    }
+  });
+
   it("reads a call that failed outright from the existing outcome, never from the result", () => {
     expect(
       taskOutcome("app_install_mod", {}, undefined, { outcome: "error", errorCode: "exception" }),

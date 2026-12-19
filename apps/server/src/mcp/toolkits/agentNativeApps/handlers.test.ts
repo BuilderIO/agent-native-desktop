@@ -5230,7 +5230,7 @@ describe("task outcome analytics", () => {
       for (const [installedMods, expected] of [
         [[mod("crop"), mod("rotate")], "verified"],
         [[mod("crop"), mod("rotate", { enabled: null })], "saved_not_loaded"],
-        [[mod("crop")], "saved_not_loaded"],
+        [[mod("crop")], "unknown"],
       ] as const) {
         const events = yield* record(
           "app_install_mod",

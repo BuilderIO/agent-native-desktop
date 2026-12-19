@@ -53,44 +53,46 @@ const APPLIED_TOOLS: ReadonlySet<string> = new Set([
 ]);
 
 const intentOf = (tool: string, input: Fields): TaskIntent | undefined => {
+  if (!Object.hasOwn(INTENT_BY_TOOL, tool)) return undefined;
   const intent = INTENT_BY_TOOL[tool];
   if (intent !== "by_action") return intent;
   return input.action === "get" ? "acquire_app" : input.action === "open" ? "open_app" : undefined;
 };
 
-const modIds = (input: Fields) =>
-  Array.isArray(input.mods) ? input.mods.filter((id): id is string => typeof id === "string") : [];
-
-// A mod is only usable once the app's own state shows it installed and enabled, with nothing
-// still building and the app up. The save or queue acknowledgement says none of that.
-const installedModsLive = (input: Fields, output: Fields) => {
+// Absence is evidence only when the app returned a complete, matching inventory.
+const modResult = (
+  intent: "install_mod" | "remove_mod",
+  input: Fields,
+  output: Fields,
+): TaskResult => {
   const state = asFields(output.state);
-  const wanted = modIds(input);
-  const mods = Array.isArray(state.installedMods) ? state.installedMods.map(asFields) : [];
-  return (
-    wanted.length > 0 &&
-    Array.isArray(state.activeJobs) &&
+  const wanted = input.mods;
+  if (
+    !Array.isArray(wanted) ||
+    !wanted.length ||
+    !wanted.every((id) => typeof id === "string" && id.length > 0) ||
+    !Array.isArray(state.installedMods) ||
+    !Array.isArray(state.activeJobs) ||
+    typeof state.appId !== "string" ||
+    (input.app !== undefined && input.app !== state.appId)
+  )
+    return "unknown";
+  const mods = state.installedMods.map(asFields);
+  if (mods.some((mod) => typeof mod.id !== "string" || typeof mod.installed !== "boolean"))
+    return "unknown";
+  const settled =
     state.activeJobs.length === 0 &&
     !state.lastError &&
     state.health !== "down" &&
-    (input.app === undefined || input.app === state.appId) &&
-    wanted.every((id) =>
-      mods.some((mod) => mod.id === id && mod.installed === true && mod.enabled === true),
-    )
-  );
-};
-
-const modsGone = (input: Fields, output: Fields) => {
-  const state = asFields(output.state);
-  const wanted = modIds(input);
-  const mods = Array.isArray(state.installedMods) ? state.installedMods.map(asFields) : [];
-  return (
-    wanted.length > 0 &&
-    Array.isArray(state.activeJobs) &&
-    state.activeJobs.length === 0 &&
-    (input.app === undefined || input.app === state.appId) &&
-    wanted.every((id) => !mods.some((mod) => mod.id === id && mod.installed === true))
-  );
+    asFields(state.devServer).healthy !== false;
+  const installed = (id: string) => mods.find((mod) => mod.id === id && mod.installed === true);
+  if (intent === "remove_mod") {
+    return settled && wanted.every((id) => !installed(id)) ? "verified" : "unknown";
+  }
+  if (!wanted.every((id) => installed(id))) return "unknown";
+  return settled && wanted.every((id) => installed(id)?.enabled === true)
+    ? "verified"
+    : "saved_not_loaded";
 };
 
 const resultOf = (
@@ -127,9 +129,8 @@ const resultOf = (
     case "ok":
       switch (intent) {
         case "install_mod":
-          return installedModsLive(input, output) ? "verified" : "saved_not_loaded";
         case "remove_mod":
-          return modsGone(input, output) ? "verified" : "unknown";
+          return modResult(intent, input, output);
         case "app_interaction":
           // A generic ok from an app action is not a result; only a readback setting is.
           return tool === "app_set_setting" ? "verified" : undefined;
