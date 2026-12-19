@@ -22,6 +22,7 @@ import * as ElectronTheme from "../electron/ElectronTheme.ts";
 import * as ElectronWindow from "../electron/ElectronWindow.ts";
 import * as DesktopState from "./DesktopState.ts";
 import * as DesktopWindow from "../window/DesktopWindow.ts";
+import { confirmUnsavedEditorsQuit } from "../window/UnsavedEditors.ts";
 import { closeWorkspaceGuests, hasWorkspaceGuests } from "../window/WorkspaceAppClose.ts";
 import { confirmQuit, holdQuit, prepareForcedQuit } from "./QuitConfirmation.ts";
 
@@ -277,6 +278,8 @@ export const make = DesktopLifecycle.of({
     yield* logLifecycleInfo("desktop relaunch requested", { reason });
     yield* Effect.gen(function* () {
       yield* Effect.yieldNow;
+      const confirmation = confirmUnsavedEditorsQuit("restart");
+      if (confirmation && !(yield* Effect.promise(() => confirmation))) return;
       if (!(yield* Effect.promise(() => closeWorkspaceGuests()))) return;
       yield* Ref.set(state.quitting, true);
       yield* requestDesktopShutdownAndWait();

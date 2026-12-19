@@ -1438,7 +1438,15 @@ export const make = Effect.gen(function* () {
       return;
     }
 
-    if (Option.isNone(activeAction)) {
+    // Squirrel can reject an already downloaded ZIP. The download promise can
+    // report the same error again after the retry has become available.
+    if (ElectronUpdater.isMacStagingError(cause)) {
+      if ((yield* Ref.get(updateStateRef)).downloadedVersion !== null) {
+        yield* updateState((current) =>
+          reduceDesktopUpdateStateOnDownloadFailure(current, error.message),
+        );
+      }
+    } else if (Option.isNone(activeAction)) {
       const checkedAt = yield* currentIsoTimestamp;
       yield* updateState(({ trackMismatch: _trackMismatch, ...current }) => ({
         ...current,

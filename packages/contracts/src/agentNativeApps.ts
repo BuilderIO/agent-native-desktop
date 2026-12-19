@@ -774,6 +774,8 @@ export const LiveAppState = Schema.Struct({
   appId: Schema.String,
   displayName: Schema.String,
   kind: Schema.Literals(["stock-prebuilt", "local-source-dev", "native-external"]),
+  /** Catalog support only. A turn still needs the attached editor and permission to use it. */
+  supportsSourceEditing: Schema.optionalKey(Schema.Boolean),
   running: Schema.Boolean,
   mode: Schema.Literals(["stock", "dev"]),
   devServer: Schema.NullOr(

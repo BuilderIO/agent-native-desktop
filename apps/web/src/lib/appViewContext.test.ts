@@ -320,6 +320,7 @@ it.each(["stackedit", "drawdb"])(
       appId: id,
       displayName: id,
       kind: "stock-prebuilt" as const,
+      supportsSourceEditing: false,
       running: true,
       mode: "stock" as const,
       devServer: null,
@@ -350,6 +351,7 @@ it.each(["stackedit", "drawdb"])(
       expect(text).toContain("visible beside this chat");
       expect(text).toContain("If unavailable");
     }
+    expect(project(id)).not.toContain("you can edit its local source");
     expect(project("figcraft")).not.toContain("agent_native_screenshot");
   },
 );
@@ -374,11 +376,13 @@ it("separates feature requests from live drawing tools in the provider message",
   expect(canvas).toContain("local source");
   expect(canvas).toContain("agent_native_create_content");
   expect(canvas).toContain("board-1");
+  expect(canvas).toContain("fontSize (S 16, M 20, L 28, XL 36)");
+  expect(canvas).toContain("verticalAlign (bound labels only)");
   expect(canvas).not.toContain("Do not edit source,");
   const feature = project(true);
   expect(feature).toContain("local source");
   expect(feature).toContain(".agent-native-mod-guide.md");
-  expect(feature).not.toMatch(/board-1|createTarget|preview before Keep/);
+  expect(feature).not.toMatch(/board-1|createTarget|fontSize|preview before Keep/);
 });
 
 it.each([
@@ -504,6 +508,11 @@ it("carries the app's live state on every send and follows it from stock into de
   expect(switched.liveAppState).toContain('"mode":"dev"');
   expect(switched.liveAppState).toContain('"workspace":"/managed/figcraft"');
   expect(switched.liveAppState).toContain("instead of reporting it closed");
+  for (const guidance of [send(stock).liveAppState, switched.liveAppState]) {
+    expect(guidance).toContain("app_install_mod");
+    expect(guidance).toContain("verify the result");
+    expect(guidance).toContain("instructions only");
+  }
 
   // An app chat with no pane or editor record still carries the state, and nothing else.
   const alone = send(dev, false);
@@ -511,6 +520,19 @@ it("carries the app's live state on every send and follows it from stock into de
     app: "FigCraft",
     appId: "figcraft",
     liveAppState: expect.stringContaining('"activeJobs":[{"kind":"build"'),
+  });
+  const unsupported = {
+    ...stock,
+    appId: "plannotator",
+    displayName: "Plannotator",
+    supportsSourceEditing: false,
+  };
+  const unsupportedView = appViewContextForSend("Rename Edit", null, "state-thread", new Set(), {
+    appState: unsupported,
+  })!;
+  expect(unsupportedView.record.payload).toMatchObject({
+    appId: "plannotator",
+    sourceEditor: "unsupported",
   });
   // Another app's pane beside the chat never takes this app's state.
   expect(

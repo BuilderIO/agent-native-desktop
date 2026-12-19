@@ -236,7 +236,7 @@ const plannotator: ArtcraftApp = {
   id: "plannotator",
   name: "Plannotator",
   // oxlint-disable-next-line t3code/no-untranslated-copy -- Capability fact for the model, never displayed as UI.
-  customizationHint: "Settings → Appearance → Text size adjusts the document text for review.",
+  customizationHint: "Settings → Display → Text size changes document text only.",
   get summary() {
     return m(msg("Review a local Markdown plan and copy your notes."));
   },
@@ -2867,7 +2867,10 @@ export async function removeEditor(app: ArtcraftApp, verify?: () => Promise<bool
   const sourceEditor = canOpenSourceEdition(app) && !opensWebsite(app);
   if (!sourceEditor) closeEditor(app.id);
   try {
-    if (app.id === studioApp.id) await source({ action: "studioRemove" });
+    if (app.id === t3App.id) {
+      await closingT3;
+      await source({ action: "t3Remove" });
+    } else if (app.id === studioApp.id) await source({ action: "studioRemove" });
     else if (app.id === plannotator.id) await source({ action: "reviewRemove" });
     else if (app.id === opencodeApp.id) await source({ action: "opencodeRemove" });
     else if (usesLocalWeb(app.id)) await source({ action: "localWebRemove", id: app.id });
