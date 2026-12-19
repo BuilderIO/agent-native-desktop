@@ -5544,15 +5544,22 @@ it("removes what a quit mid-update left behind at the next launch, keeping every
     signal: new AbortController().signal,
   });
   await addBundledPatch(tmp.path, "crates/ui-egui/src/defaults.rs");
+  using rename = vi.spyOn(NodeFSP, "rename");
   await mgr.upgrade(id, false);
   const appDir = NodePath.join(tmp.path, "store", id);
-  const state = JSON.parse(await NodeFSP.readFile(NodePath.join(appDir, "editions.json"), "utf8"));
+  const stateFile = NodePath.join(appDir, "editions.json");
+  const state = JSON.parse(await NodeFSP.readFile(stateFile, "utf8"));
   // An updated app runs from a new checkout and keeps the one before it to roll back to.
   expect(state.active.id).toMatch(/^workspace-/);
   expect(state.prior?.id).toBe("workspace");
   expect(state.previous).toBeDefined();
+  await NodeFSP.writeFile(NodePath.join(appDir, NodeCrypto.randomUUID()), "personal file");
   const published = (await NodeFSP.readdir(appDir)).sort();
   const dist = await mgr.activeDist(id);
+  // Recreate the temporary state file a quit just before the atomic rename leaves behind.
+  const staged = rename.mock.calls.find(([, to]) => to === stateFile)?.[0];
+  if (typeof staged !== "string") throw new Error("Missing staged edition state");
+  await NodeFSP.copyFile(stateFile, staged, NodeFSP.constants.COPYFILE_EXCL);
   const left = [
     "edition-zzzzzz",
     "workspace-zzzzzz",
