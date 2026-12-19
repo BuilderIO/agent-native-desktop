@@ -11,6 +11,7 @@ import type {
 import { formatComposerContextReference } from "@t3tools/shared/composerContextReferences";
 import { msg } from "gt-react";
 import { m } from "~/i18n/messages";
+import { toastManager } from "~/components/ui/toast";
 import {
   readThreadLayout,
   rememberAppLaunch,
@@ -97,6 +98,7 @@ type Session = {
   controller: AbortController;
   thread: Promise<ScopedThreadRef | null>;
   ref?: ScopedThreadRef;
+  router?: AnyRouter | undefined;
   returnedTo?: AnyRouter["state"]["location"];
   items: Item[];
   snapshot?: { appId: string; name: string; items: Item[]; imported?: Session["imported"] };
@@ -445,7 +447,34 @@ async function prompt(session: Session, signal: AbortSignal) {
     timeoutMs: 30_000,
     predicate: () => !!selection(provider),
   });
-  if (signal.aborted || !selection(provider)) return;
+  if (signal.aborted || environmentId !== readPrimaryEnvironmentId()) return;
+  if (!selection(provider)) {
+    const { router } = session;
+    const connected = appAtomRegistry
+      .get(environmentServerConfigsAtom)
+      .get(environmentId)
+      ?.providers.some(
+        (entry) =>
+          entry.instanceId === provider && entry.enabled && entry.auth.status === "authenticated",
+      );
+    toastManager.add({
+      type: "error",
+      title: connected
+        ? m(msg("No models are available for this provider."))
+        : m(msg("Provider setup failed. Try again.")),
+      ...(router && {
+        actionProps: {
+          children: m(msg("Provider settings")),
+          onClick: () =>
+            void router.navigate({
+              to: "/settings/providers",
+              search: { environmentId, instanceId: provider },
+            }),
+        },
+      }),
+    });
+    return;
+  }
   setExploringWithoutAI(false);
   return provider;
 }
@@ -953,6 +982,7 @@ export function startAppInstall(appId: string, current: () => boolean, options: 
       },
       appId,
       repository: options.repository,
+      router: options.router,
       name,
       items: [],
       controller: new AbortController(),
