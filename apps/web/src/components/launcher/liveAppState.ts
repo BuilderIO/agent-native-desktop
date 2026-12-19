@@ -30,7 +30,7 @@ import {
 } from "./library";
 import { changeHostMod, changeRuntimeMod } from "./hostMods";
 import { hasLocalWebMods } from "./LocalWebMods";
-import { localWebMods, type LocalWebModState } from "./localWebClient";
+import { localWebHealth, localWebMods, type LocalWebModState } from "./localWebClient";
 import { manageApp } from "./manageApp";
 import { modFailureMessage, modJobStore } from "./modJobs";
 import {
@@ -184,12 +184,16 @@ async function snapshot(appId: string, threadId?: string): Promise<Snapshot | nu
   if (!app && !editor) return null;
   const native = nativeId(appId);
   const isNative = !!native || !!(app && isNativeApp(app));
-  const [catalog, status, process, reload, localWeb] = await Promise.all([
+  const [catalog, status, process, reload, localWeb, hostHealth] = await Promise.all([
     hasSource ? reviewedModsForAgent.read().catch(() => null) : null,
     readEditorStatus(appId),
     isNative ? readNativeProcess(appId, native).catch(() => null) : null,
     isNative && appId !== "mailspring" ? nativeReloadStatus(appId).catch(() => null) : null,
     hasSource && hasLocalWebMods(appId) ? localWebMods(appId).catch(() => null) : null,
+    // The desktop asks the server it launched for this tab. The tab address proves nothing.
+    hasSource && hasLocalWebMods(appId) && liveTab(appId)
+      ? localWebHealth(appId).catch(() => "unknown" as const)
+      : "unknown",
   ]);
   const nativeStatus = process && "mods" in process ? process : null;
   const managed = !!process && "source" in process && managedNativeApp(process);
@@ -262,13 +266,14 @@ async function snapshot(appId: string, threadId?: string): Promise<Snapshot | nu
   ];
   const failed = reviewed.find((row) => row.phase === "failed" && !isPending(row));
   const lastBuildFailed = status?.lastBuild?.outcome === "failed";
+  const stopped = hostHealth === "down" && !isNative;
   const lastError =
     status?.setupError ??
     status?.updateError ??
     (lastBuildFailed ? (status?.lastBuild?.message ?? "The last build failed.") : undefined) ??
     (failed ? modFailureMessage(failed.failure?.kind, failed.error) : undefined) ??
     reviewed.find((row) => row.undoError)?.undoError ??
-    null;
+    (stopped ? `${name} stopped answering. Reopen it to continue.` : null);
   const prepared = status?.prepared === true;
   const dev = isNative ? nativeStatus?.canRollbackEdit === true : prepared;
   const workspace = isNative
@@ -288,14 +293,16 @@ async function snapshot(appId: string, threadId?: string): Promise<Snapshot | nu
           port: local ? Number(local.port) || null : null,
           healthy: blocked
             ? false
-            : local ||
-                !tab ||
-                tab.url !== edition ||
-                tab.pendingMods?.size ||
-                tab.loadingMods?.size ||
-                !framePainted(appId, tab.url)
-              ? null
-              : true,
+            : local && hostHealth !== "unknown"
+              ? hostHealth === "up"
+              : local ||
+                  !tab ||
+                  tab.url !== edition ||
+                  tab.pendingMods?.size ||
+                  tab.loadingMods?.size ||
+                  !framePainted(appId, tab.url)
+                ? null
+                : true,
           ...(status?.lastBuild && { lastBuild: status.lastBuild.outcome }),
         }
       : null;

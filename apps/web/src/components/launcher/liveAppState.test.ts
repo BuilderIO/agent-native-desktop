@@ -13,6 +13,7 @@ const host = vi.hoisted(() => ({
   prepareEdit: vi.fn(),
   tabs: new Map<string, { url: string; loadingMods?: Set<string> }>(),
   painted: new Set<string>(),
+  health: "unknown" as "up" | "down" | "unknown" | "throws",
   flags: [] as string[],
   toggle: vi.fn(),
   showListing: vi.fn(),
@@ -83,6 +84,8 @@ vi.mock("./LocalWebMods", () => ({
 vi.mock("./localWebClient", () => ({
   setLocalWebMod: host.changeLocalWeb,
   localWebMods: () => Promise.resolve(host.localWeb),
+  localWebHealth: () =>
+    host.health === "throws" ? Promise.reject(new Error("ipc")) : Promise.resolve(host.health),
 }));
 vi.mock("./modJobs", () => ({
   modJobStore: { list: () => [] },
@@ -140,6 +143,7 @@ const context = {
 
 beforeEach(() => {
   host.painted.clear();
+  host.health = "unknown";
   vi.setSystemTime(NOW);
   vi.clearAllMocks();
   host.reviewed = { items: [] };
@@ -928,4 +932,29 @@ it("prepares a saved app only in its active chat and stops at sign-in", async ()
   } finally {
     threadSelection.current = null;
   }
+});
+
+it("reads a loopback app's health from the host's own session, never from the tab address", async () => {
+  host.tabs.set("plannotator", { url: "http://127.0.0.1:41181/" });
+  // Nothing vouches for it yet, and an unreadable answer is not an outage either.
+  for (const health of ["unknown", "throws"] as const) {
+    host.health = health;
+    expect(await readLiveAppState("plannotator")).toMatchObject({
+      running: true,
+      lastError: null,
+      devServer: { port: 41181, healthy: null },
+    });
+  }
+  host.health = "up";
+  expect(await readLiveAppState("plannotator")).toMatchObject({
+    lastError: null,
+    devServer: { healthy: true },
+  });
+  // The page is still open, but its own server stopped answering.
+  host.health = "down";
+  expect(await readLiveAppState("plannotator")).toMatchObject({
+    running: true,
+    lastError: "Plannotator stopped answering. Reopen it to continue.",
+    devServer: { healthy: false },
+  });
 });

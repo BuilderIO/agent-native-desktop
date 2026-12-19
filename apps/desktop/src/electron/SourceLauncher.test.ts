@@ -4530,6 +4530,10 @@ ${original}`,
       expect(mods).toHaveProperty("localWebMods");
       const editStatus = await app.handle({ action: "localWebEditStatus", id: "memos" });
       expect(editStatus).toHaveProperty("localWebEdit");
+      // Nothing is open here, so there is no launched server to ask: unknown, never a probe.
+      expect(await app.handle({ action: "localWebHealth", id: "memos" })).toEqual({
+        localWebHealth: "unknown",
+      });
     } finally {
       await dispose();
     }
