@@ -43,19 +43,29 @@ export function framePaintScript(origin: string): string {
 }
 
 /**
- * Calls `painted` once the guest in `frame` reports its first contentful paint. A guest that
- * never answers carries no reporter, so it counts as painted two frames after load.
+ * Calls `painted(true)` once the guest in `frame` reports its first contentful paint. A guest
+ * that never answers carries no reporter, so it settles as `painted(false)` two frames after
+ * load: enough to clear a visual wait, never evidence that the guest is up. Returns a cancel
+ * function; a cancelled check never calls back.
  */
 export function onFramePainted(
   frame: HTMLIFrameElement,
   origin: string,
-  painted: () => void,
+  painted: (verified: boolean) => void,
   { silentMs = 2000, timeoutMs = 15_000 } = {},
-) {
+): (() => void) | undefined {
   const guest = frame.contentWindow;
   if (!guest) return;
-  if (!origin || origin === "null")
-    return void requestAnimationFrame(() => requestAnimationFrame(painted));
+  let cancelled = false;
+  const settle = (verified: boolean) => {
+    if (!cancelled) painted(verified);
+  };
+  if (!origin || origin === "null") {
+    requestAnimationFrame(() => requestAnimationFrame(() => settle(false)));
+    return () => {
+      cancelled = true;
+    };
+  }
   // @effect-diagnostics-next-line cryptoRandomUUID:off -- The frame handshake runs synchronously in the browser, outside any Effect.
   const id = crypto.randomUUID();
   const done = () => {
@@ -65,7 +75,7 @@ export function onFramePainted(
   };
   const silent = window.setTimeout(() => {
     done();
-    requestAnimationFrame(() => requestAnimationFrame(painted));
+    requestAnimationFrame(() => requestAnimationFrame(() => settle(false)));
   }, silentMs);
   const expiry = window.setTimeout(done, timeoutMs);
   function receive(event: MessageEvent) {
@@ -77,8 +87,12 @@ export function onFramePainted(
     if (reply.action === "pending") window.clearTimeout(silent);
     if (reply.action !== "painted") return;
     done();
-    painted();
+    settle(true);
   }
   window.addEventListener("message", receive);
   guest.postMessage({ channel, action: "hello", id }, origin);
+  return () => {
+    cancelled = true;
+    done();
+  };
 }

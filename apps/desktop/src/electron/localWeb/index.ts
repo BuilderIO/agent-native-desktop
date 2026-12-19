@@ -49,7 +49,11 @@ const editActions = new Set([
   "editorRollback",
 ]);
 
-export type LocalWebAction = "localWebMods" | "localWebSetMod" | "localWebRemove";
+export type LocalWebAction =
+  | "localWebMods"
+  | "localWebSetMod"
+  | "localWebRemove"
+  | "localWebHealth";
 
 export const isLocalWebEditAction = (id: string | undefined, action: string) =>
   isLocalWebId(id) && id !== "immich" && !isStaticEditor(id) && editActions.has(action);
@@ -146,6 +150,7 @@ export function createLocalWebApps(
         await entry.tab.remove();
         return {};
       }
+      if (action === "localWebHealth") return { localWebHealth: await entry.tab.health() };
       if (action === "localWebSetMod") {
         if (!modId) throw new Error("Choose a mod.");
         await entry.setMod(modId, enabled === true);

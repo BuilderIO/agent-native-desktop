@@ -487,6 +487,7 @@ export const sourceRequest = Schema.Struct({
     "opencodeRemove",
     "developerToolRemove",
     "localWebMods",
+    "localWebHealth",
     "localWebSetMod",
     "setAppSetting",
     "localWebRemove",
@@ -1772,6 +1773,7 @@ export function createSourceLauncher(
       case "bounds":
       case "catalog":
       case "localWebMods":
+      case "localWebHealth":
       case "codeServerStatus":
       case "sourceDraft":
       case "editorStatus":
@@ -2763,7 +2765,12 @@ export function createSourceLauncher(
             "Prepare Store assets for this app locally. Keep the description to one sentence. Refine these files in place when the user requests changes. Write listing.json last each time. Do not push, deploy or change the app. Write listing.json with name (80 characters max) and description (500 max), app.yaml with the build and verification steps (16 KiB max), icon.png, tile-1.png and tile-2.png (each under 512 KiB). Create an original icon and two distinct, accurate screenshots of the saved app using only synthetic data in an isolated local session. Never use personal data or existing browser profiles. If you cannot verify the images, stop and ask. Do not sign in, submit or upload anything. Call app_open_publish_app again to verify all files and open the listing for review.",
         };
     }
-    if (action === "localWebMods" || action === "localWebSetMod" || action === "localWebRemove") {
+    if (
+      action === "localWebMods" ||
+      action === "localWebHealth" ||
+      action === "localWebSetMod" ||
+      action === "localWebRemove"
+    ) {
       if (macToolsSupported && id === "plannotator") {
         if (action === "localWebMods") return { localWebMods: await reviewApp.mods() };
         if (action === "localWebSetMod") {
@@ -2772,6 +2779,8 @@ export function createSourceLauncher(
           await reviewApp.setMod(modId, enabled);
           return { localWebMods: await reviewApp.mods() };
         }
+        if (action === "localWebHealth") return { localWebHealth: await review.health() };
+        if (action !== "localWebRemove") throw new Error("Unsupported request.");
         await review.close();
         await review.remove();
         return {};
@@ -2783,6 +2792,9 @@ export function createSourceLauncher(
             throw new Error("Choose a mod and an enabled state.");
           return { localWebMods: await developerTools.setMod(id, modId, enabled) };
         }
+        // Reads never reach the removal below.
+        if (action === "localWebHealth") return { localWebHealth: "unknown" as const };
+        if (action !== "localWebRemove") throw new Error("Unsupported request.");
         const tool = developerTools.tabs.get(id)!;
         await tool.close();
         await tool.remove();

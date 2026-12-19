@@ -24,6 +24,8 @@ interface LocalServer {
   onLoaded?: (contents: Electron.WebContents) => Promise<void>;
   reviewReply?: (id: string, answer: string) => boolean;
   exited: Promise<void | string>;
+  /** Asks the server this launch started, and only it, whether it still answers. */
+  health?: () => Promise<"up" | "down">;
   stop(): Promise<void>;
 }
 
@@ -250,6 +252,13 @@ export function createAppTab(app: TabApp) {
       if (!window || !current.tab?.isVisible(window)) return undefined;
       const contents = current.tab.view.webContents;
       return contents.isDestroyed() ? undefined : contents;
+    },
+    /** "unknown" unless this tab has a loaded guest whose own server can be asked. */
+    async health(): Promise<"up" | "down" | "unknown"> {
+      const session = current;
+      if (!session?.loaded || !session.server?.health) return "unknown";
+      const answer = await session.server.health();
+      return current === session ? answer : "unknown";
     },
     close,
     remove() {

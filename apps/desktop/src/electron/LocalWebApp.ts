@@ -605,6 +605,11 @@ export function createLocalWebApp(
             url: gateway.url.slice(0, -1) + (manifest.run.startPath?.(context) ?? "/"),
             version: manifest.version,
             exited: serverProcess.exited,
+            health: async () =>
+              !serverProcess.hasExited() &&
+              (await ping(target, manifest.run.ready, readyHeaders, AbortSignal.timeout(3000)))
+                ? "up"
+                : "down",
             onLoaded: store.live.open(signal, gateway.origin, active),
             guest: {
               storage,

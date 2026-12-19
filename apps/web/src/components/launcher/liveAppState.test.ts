@@ -12,6 +12,8 @@ const host = vi.hoisted(() => ({
   setMod: vi.fn(),
   prepareEdit: vi.fn(),
   tabs: new Map<string, { url: string; loadingMods?: Set<string> }>(),
+  painted: new Set<string>(),
+  health: "unknown" as "up" | "down" | "unknown" | "throws",
   flags: [] as string[],
   toggle: vi.fn(),
   showListing: vi.fn(),
@@ -62,6 +64,7 @@ vi.mock("./library", () => ({
   isNativeApp: (app: { id: string }) =>
     ["zed", "ghostty", "dbeaver", "appflowy", "mailspring"].includes(app.id),
   liveTab: (id: string) => host.tabs.get(id),
+  framePainted: (id: string, url: string) => host.painted.has(id + " " + url),
   noteModChanges: host.pending,
   settleTabMods: vi.fn(),
   appModFlags: () => host.flags,
@@ -81,6 +84,8 @@ vi.mock("./LocalWebMods", () => ({
 vi.mock("./localWebClient", () => ({
   setLocalWebMod: host.changeLocalWeb,
   localWebMods: () => Promise.resolve(host.localWeb),
+  localWebHealth: () =>
+    host.health === "throws" ? Promise.reject(new Error("ipc")) : Promise.resolve(host.health),
 }));
 vi.mock("./modJobs", () => ({
   modJobStore: { list: () => [] },
@@ -137,6 +142,8 @@ const context = {
 };
 
 beforeEach(() => {
+  host.painted.clear();
+  host.health = "unknown";
   vi.setSystemTime(NOW);
   vi.clearAllMocks();
   host.reviewed = { items: [] };
@@ -210,11 +217,26 @@ it("follows a stock app into dev mode and reports a rebuild as work in progress,
   await restart;
   host.tabs.set("figcraft", { url: "https://figcraft.artcraft.invalid/" });
   editorStatus({ prepared: true, editionUrl: "https://figcraft.artcraft.invalid/" });
+  // The tab URL matches, but no frame has painted it yet: that is unknown, not healthy.
   expect(await readLiveAppState("figcraft", "chat")).toMatchObject({
     mode: "dev",
     running: true,
     activeJobs: [],
+    devServer: { healthy: null },
+  });
+  // A paint from some other guest (an earlier address) proves nothing about this one.
+  host.painted.add("figcraft https://old.artcraft.invalid/");
+  expect(await readLiveAppState("figcraft", "chat")).toMatchObject({
+    devServer: { healthy: null },
+  });
+  host.painted.add("figcraft https://figcraft.artcraft.invalid/");
+  expect(await readLiveAppState("figcraft", "chat")).toMatchObject({
     devServer: { healthy: true },
+  });
+  // A reload forgets the receipt, so the next read is unknown again until the new frame paints.
+  host.painted.clear();
+  expect(await readLiveAppState("figcraft", "chat")).toMatchObject({
+    devServer: { healthy: null },
   });
 });
 
@@ -909,5 +931,57 @@ it("prepares a saved app only in its active chat and stops at sign-in", async ()
     ]);
   } finally {
     threadSelection.current = null;
+  }
+});
+
+it("reads a loopback app's health from the host's own session, never from the tab address", async () => {
+  host.tabs.set("plannotator", { url: "http://127.0.0.1:41181/" });
+  // Nothing vouches for it yet, and an unreadable answer is not an outage either.
+  for (const health of ["unknown", "throws"] as const) {
+    host.health = health;
+    expect(await readLiveAppState("plannotator")).toMatchObject({
+      running: true,
+      lastError: null,
+      devServer: { port: 41181, healthy: null },
+    });
+  }
+  host.health = "up";
+  expect(await readLiveAppState("plannotator")).toMatchObject({
+    lastError: null,
+    devServer: { healthy: true },
+  });
+  // The page is still open, but its own server stopped answering.
+  host.health = "down";
+  expect(await readLiveAppState("plannotator")).toMatchObject({
+    running: true,
+    lastError: "Plannotator stopped answering. Reopen it to continue.",
+    devServer: { healthy: false },
+  });
+});
+
+it("reports host health for a loaded guest tab that has no address, without inventing a server URL", async () => {
+  // Production guest tabs are installed with url "": the desktop owns the address.
+  host.tabs.set("plannotator", { url: "" });
+  host.health = "up";
+  expect(await readLiveAppState("plannotator")).toMatchObject({
+    running: true,
+    health: "up",
+    lastError: null,
+    devServer: null,
+  });
+  host.health = "down";
+  const down = await readLiveAppState("plannotator");
+  expect(down).toMatchObject({
+    health: "down",
+    lastError: "Plannotator stopped answering. Reopen it to continue.",
+    devServer: null,
+  });
+  expect(JSON.stringify(down)).not.toMatch(/artcraft\.invalid|127\.0\.0\.1|socket/);
+  // Unknown and unreadable answers add nothing, so they cannot read as healthy or as an outage.
+  for (const health of ["unknown", "throws"] as const) {
+    host.health = health;
+    const state = await readLiveAppState("plannotator");
+    expect(state).not.toHaveProperty("health");
+    expect(state).toMatchObject({ lastError: null, devServer: null });
   }
 });
