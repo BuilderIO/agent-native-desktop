@@ -220,6 +220,9 @@ export function WorkspaceAppAutomation({
             if (
               allowed &&
               ((input.operation === "acquireApp" && !isInstallThread(installThread)) ||
+                // Setup starts only with its chat and editor on screen; leaving within the first
+                // seconds must defer it to the return, not fail it.
+                input.operation === "prepareSource" ||
                 CANVAS_OPERATIONS.has(input.operation))
             ) {
               const held = holdForShownChat({
