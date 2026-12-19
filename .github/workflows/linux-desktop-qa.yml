@@ -6,13 +6,14 @@
 #
 #   gh workflow run linux-desktop-qa.yml --ref main
 #   gh workflow run linux-desktop-qa.yml --ref main -f app=figcraft
+#   gh workflow run linux-desktop-qa.yml --ref main -f app=all   # every free signed-out Get card rendered on Linux
 name: Linux Desktop QA
 
 on:
   workflow_dispatch:
     inputs:
       app:
-        description: "Store app target for verify-store-journey-headless.ts (default: figcraft)."
+        description: 'Store app target for verify-store-journey-headless.ts (default: figcraft; "all" requests every free signed-out Get card the Store renders on Linux).'
         type: string
         default: "figcraft"
       skip_smoke:
@@ -124,6 +125,9 @@ jobs:
               echo "| --- | --- |"
               jq -r '.checks[] | "| `\(.name)` | \(if .ok then "PASS" else "FAIL" end) |"' "$summary"
               jq -r '.skipped[]? | "| `\(.name)` | SKIPPED: \(.reason) |"' "$summary"
+              jq -r '.targets? | select(.) | "\n- **Targets:** \(.discovered) found, \(.requested) requested, \(.unavailable | length) unavailable, \(.paid | length) paid"' "$summary"
+              jq -r '.targets.unavailable[]? | "- UNAVAILABLE `\(.name)`: \(.reason)"' "$summary"
+              jq -r '.targets.paid[]? | "- PAID (not requested) `\(.name)`: \(.reason)"' "$summary"
             } >> "$GITHUB_STEP_SUMMARY"
           fi
 
