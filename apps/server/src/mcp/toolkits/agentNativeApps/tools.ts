@@ -642,7 +642,7 @@ const AppListModsTool = appTool(
 const AppInstallModTool = appTool(
   "app_install_mod",
   "Install app mods",
-  "Install and stack mods exactly like Get in the Store. Installs run in the background; follow them with app_get_state.",
+  "Install and stack mods in the background. For a bare yes to multiple offers, ask which. Follow up with app_get_state.",
   { app: LauncherApp, mods: ModIds },
   false,
 );

@@ -1470,6 +1470,27 @@ export type DesktopAppViewCaptureReply =
       readonly message: string;
     };
 
+/** A closed pair; never a raw reason, exit code, name, path or id. */
+export const DesktopCrashReason = Schema.Literals([
+  "crashed",
+  "oom",
+  "killed",
+  "abnormal-exit",
+  "launch-failed",
+  "integrity-failure",
+]);
+export const DesktopProcessExit = Schema.Union([
+  Schema.Struct({
+    source: Schema.Literals(["renderer_process_gone", "gpu_process_gone", "utility_process_gone"]),
+    errorCategory: DesktopCrashReason,
+  }),
+  Schema.Struct({
+    source: Schema.Literal("backend_exited"),
+    errorCategory: Schema.Literals(["nonzero_exit", "no_exit_code"]),
+  }),
+]);
+export type DesktopProcessExit = typeof DesktopProcessExit.Type;
+
 export interface DesktopBridge {
   captureAppView?: (request: DesktopAppViewCaptureRequest) => Promise<DesktopAppViewCaptureReply>;
   smokeAppUrlOverrides?: Readonly<Record<string, string>>;
@@ -1559,6 +1580,8 @@ export interface DesktopBridge {
   restartAudioService?: () => Promise<boolean>;
   /** Asks where to save, writes a scrubbed diagnostics .zip, and reveals it. False when cancelled or failed. */
   exportDiagnostics?: () => Promise<boolean>;
+  /** Unexpected Electron and backend process exits, as closed source/category pairs. */
+  onProcessExits?: (listener: (exits: ReadonlyArray<DesktopProcessExit>) => void) => () => void;
   setNotificationBadge: (badge: { count: number; image: string | null }) => Promise<void>;
   onNotificationBadgeClear: (listener: () => void) => () => void;
   onTrackpadScrollBegin: (listener: () => void) => () => void;

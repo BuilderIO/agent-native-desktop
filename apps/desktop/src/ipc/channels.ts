@@ -217,3 +217,5 @@ export const LAUNCHER_LOCAL_WEB_SELECTION_CHANNEL = "desktop:launcher-local-web-
 export const LAUNCHER_T3_UPDATE_CHANNEL = "desktop:launcher-t3-update";
 export const LAUNCHER_GET_STAGE_CHANNEL = "desktop:launcher-get-stage";
 export const LAUNCHER_T3_WINDOW_CHANNEL = "desktop:launcher-t3-window";
+export const DRAIN_PROCESS_EXITS_CHANNEL = "desktop:drain-process-exits";
+export const PROCESS_EXITS_RECORDED_CHANNEL = "desktop:process-exits-recorded";

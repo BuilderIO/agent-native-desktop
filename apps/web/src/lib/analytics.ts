@@ -1,3 +1,4 @@
+import { isChunkLoadError, isChunkLoadMessage } from "./chunkReloadGuard";
 import { DESKTOP_NATIVE_WORKSPACES, isBuilderOnlyLabsApp } from "@agent-native/shell/appProfile";
 import { isSourceEditableEditor } from "@agent-native/shell/editorSources";
 import { Schema } from "effect";
@@ -6,6 +7,7 @@ import {
   PublishIntentEntry,
   ReviewedFailure,
   ClientTelemetryProperties,
+  type DesktopProcessExit,
   type EnvironmentId,
   type TelemetryTrackInput,
 } from "@t3tools/contracts";
@@ -242,14 +244,18 @@ export function trackDesktopEvent(
   }
 }
 
-export function trackDesktopError(
+/** A closed `{ source, errorCategory }` pair from the Desktop main process; nothing to classify. */
+export function trackDesktopProcessExit(exit: DesktopProcessExit): void {
+  trackDesktopEvent("desktop.error", { source: exit.source, errorCategory: exit.errorCategory });
+}
+
+function reportDesktopError(
   source: string,
-  error: unknown,
+  errorCategory: string,
+  errorName: string,
   extra?: Omit<ClientTelemetryProperties, "source" | "errorCategory" | "errorName">,
   explicitEnvironmentId?: EnvironmentId | null,
 ): void {
-  const errorCategory = classifyErrorCategory(error);
-  const errorName = safeErrorName(error);
   const dedupeKey = `${source}:${errorCategory}:${errorName}:${extra?.appId ?? ""}:${extra?.modId ?? ""}`;
   const now = Date.now();
   const previous = recentErrors.get(dedupeKey);
@@ -268,6 +274,107 @@ export function trackDesktopError(
       errorCategory,
       errorName,
     },
+    explicitEnvironmentId,
+  );
+}
+
+export function trackDesktopError(
+  source: string,
+  error: unknown,
+  extra?: Omit<ClientTelemetryProperties, "source" | "errorCategory" | "errorName">,
+  explicitEnvironmentId?: EnvironmentId | null,
+): void {
+  reportDesktopError(
+    source,
+    windowErrorCategory(
+      error instanceof Error && typeof error.message === "string"
+        ? error.message
+        : typeof error === "string"
+          ? error
+          : "",
+      error,
+    ),
+    safeErrorName(error),
+    extra,
+    explicitEnvironmentId,
+  );
+}
+
+function windowErrorCategory(message: string, error: unknown): string {
+  const text = message.toLowerCase();
+  if (error === null || error === undefined) {
+    // Browsers hide the details of errors from other origins behind this exact message.
+    if (text.trim() === "script error." || text.trim() === "script error") {
+      return "cross_origin_script";
+    }
+  }
+  if (text.includes("resizeobserver loop")) return "resize_observer";
+  if (isChunkLoadError(error) || isChunkLoadMessage(message)) return "chunk_load";
+  if (error instanceof Error && error.name === "QuotaExceededError") return "storage_quota";
+  return classifyErrorCategory(error ?? message);
+}
+
+type LoadFailureTarget = { tagName?: unknown; src?: unknown; href?: unknown; rel?: unknown };
+
+/** Only the app's own scripts and stylesheets; the URL is checked and dropped, never reported. */
+function appAssetLoadFailure(target: unknown, origin: string | undefined): string | null {
+  if (typeof target !== "object" || target === null || origin === undefined) return null;
+  const { tagName, src, href, rel } = target as LoadFailureTarget;
+  const tag = typeof tagName === "string" ? tagName.toUpperCase() : "";
+  let kind: string | null = null;
+  let url: unknown = null;
+  if (tag === "SCRIPT") {
+    kind = "script_load_error";
+    url = src;
+  } else if (
+    tag === "LINK" &&
+    typeof rel === "string" &&
+    rel.toLowerCase().split(/\s+/).includes("stylesheet")
+  ) {
+    kind = "stylesheet_load_error";
+    url = href;
+  }
+  if (kind === null || typeof url !== "string") return null;
+  try {
+    // Custom schemes have an opaque `origin`, so compare scheme and host directly.
+    const base = new URL(origin);
+    const resolved = new URL(url, base);
+    return resolved.protocol === base.protocol && resolved.host === base.host ? kind : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Reports a window `error` event (listen in the capture phase to also see asset load failures).
+ * Only closed category and error-name values leave this function.
+ */
+export function trackWindowError(
+  event: ErrorEvent,
+  origin: string | undefined = globalThis.location?.href,
+  explicitEnvironmentId?: EnvironmentId | null,
+): void {
+  const assetFailure = appAssetLoadFailure(event.target, origin);
+  if (assetFailure !== null) {
+    reportDesktopError(
+      "window_error",
+      "asset_load",
+      assetFailure,
+      undefined,
+      explicitEnvironmentId,
+    );
+    return;
+  }
+  // A load failure of anything else (images, other origins) carries no ErrorEvent payload.
+  if (typeof event.target === "object" && event.target !== null && "tagName" in event.target) {
+    return;
+  }
+  const message = typeof event.message === "string" ? event.message : "";
+  reportDesktopError(
+    "window_error",
+    windowErrorCategory(message, event.error),
+    event.error instanceof Error ? safeErrorName(event.error) : "error_event",
+    undefined,
     explicitEnvironmentId,
   );
 }
