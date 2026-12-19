@@ -503,6 +503,37 @@ export function useComposerSend(input: ComposerSendInput) {
     respondingRequestIdsRef.current = respondingRequestIds;
   }, [pendingApprovals, respondingRequestIds]);
 
+  const reportDraftChangedBeforeSend = () => {
+    if (currentRouteThreadKeyRef.current !== routeThreadKey || !activeThread) return;
+    setThreadError(
+      activeThread.id,
+      m(msg("Draft changed while preparing this message. Review it and send again.")),
+    );
+  };
+  const waitBeforeSend = async <T>(pending: Promise<T>) => {
+    const finishWatching = watchComposerSendEdits(composerDraftTarget);
+    const fanoutSelectionsAtom = draftFanoutSelectionsAtom(routeThreadKey);
+    const fanoutSelections = appAtomRegistry.get(fanoutSelectionsAtom);
+    sendInFlightRef.current = true;
+    const result = await pending
+      .catch((error: unknown) => {
+        finishWatching();
+        return Promise.reject(error);
+      })
+      .finally(() => {
+        sendInFlightRef.current = false;
+      });
+    const watchedStatus = finishWatching();
+    const draftStatus =
+      watchedStatus === "ready" &&
+      !Equal.equals(fanoutSelections, appAtomRegistry.get(fanoutSelectionsAtom))
+        ? "edited"
+        : watchedStatus;
+    const sameRoute = currentRouteThreadKeyRef.current === routeThreadKey;
+    if (draftStatus === "edited") reportDraftChangedBeforeSend();
+    return { result, draftReady: draftStatus === "ready", sameRoute };
+  };
+
   const onSend = async (
     e?: { preventDefault: () => void },
     dispatchMode: ComposerDispatchMode = "auto",
@@ -1320,8 +1351,7 @@ export function useComposerSend(input: ComposerSendInput) {
             canPrepareSource: runtimeMode === "auto" || runtimeMode === "full-access",
           }
         : editor;
-    // Read beside the routing below; a slow desktop answer never holds the send.
-    const appState =
+    const pendingAppState =
       appRequest || detachedOverride
         ? null
         : launcherAppStateForSend(routeThreadKey, threadIdForSend, viewEditor?.id);
@@ -1363,9 +1393,12 @@ export function useComposerSend(input: ComposerSendInput) {
     const routedView = routing?.view ?? null;
     const openingAnotherApp =
       native && requestedApp && ("profileId" in requestedApp || requestedApp.appId !== native);
+    const appState =
+      pendingAppState && !openingAnotherApp ? await waitBeforeSend(pendingAppState) : null;
+    if (appState && !appState.draftReady) return;
     const appView = openingAnotherApp
       ? null
-      : await appViewContextForSend(
+      : appViewContextForSend(
           promptForSend,
           routedView,
           routeThreadKey,
@@ -1379,7 +1412,7 @@ export function useComposerSend(input: ComposerSendInput) {
             selectedItem: sendingSelection,
             editor: viewEditor,
             native: native ? nativeExternalListing(native) : null,
-            appState: await appState,
+            appState: appState?.result ?? null,
           },
         );
     const browserSettings = readAiBrowserSettings();
@@ -1959,7 +1992,7 @@ export function useComposerSend(input: ComposerSendInput) {
       : null;
     // Keep new-thread flows from reusing this draft while attachments and worktree setup settle.
     if (sentDraftThreadRef) markPromotedDraftThreadByRef(sentDraftThreadRef);
-    clearComposerDraftContent(composerDraftTarget);
+    clearComposerDraftContent(composerDraftTarget, { keepSavedUntil: turnAttachmentsPromise });
     // The prompt ref and cursor belong to the thread on screen, which may no longer be this one.
     if (currentRouteThreadKeyRef.current === routeThreadKey) {
       promptRef.current = "";
@@ -2370,36 +2403,6 @@ export function useComposerSend(input: ComposerSendInput) {
   };
 
   const onSendLatest = useStableCallback(onSend);
-  const reportDraftChangedBeforeSend = () => {
-    if (currentRouteThreadKeyRef.current !== routeThreadKey || !activeThread) return;
-    setThreadError(
-      activeThread.id,
-      m(msg("Draft changed while preparing this message. Review it and send again.")),
-    );
-  };
-  const waitBeforeSend = async <T>(pending: Promise<T>) => {
-    const finishWatching = watchComposerSendEdits(composerDraftTarget);
-    const fanoutSelectionsAtom = draftFanoutSelectionsAtom(routeThreadKey);
-    const fanoutSelections = appAtomRegistry.get(fanoutSelectionsAtom);
-    sendInFlightRef.current = true;
-    const result = await pending
-      .catch((error: unknown) => {
-        finishWatching();
-        return Promise.reject(error);
-      })
-      .finally(() => {
-        sendInFlightRef.current = false;
-      });
-    const watchedStatus = finishWatching();
-    const draftStatus =
-      watchedStatus === "ready" &&
-      !Equal.equals(fanoutSelections, appAtomRegistry.get(fanoutSelectionsAtom))
-        ? "edited"
-        : watchedStatus;
-    const sameRoute = currentRouteThreadKeyRef.current === routeThreadKey;
-    if (draftStatus === "edited") reportDraftChangedBeforeSend();
-    return { result, draftReady: draftStatus === "ready", sameRoute };
-  };
   const sendWithEnvironmentRefresh = async (...args: Parameters<typeof onSend>) => {
     const refresh =
       args[3] || sendInFlightRef.current || readPendingEnvironmentChange() !== null

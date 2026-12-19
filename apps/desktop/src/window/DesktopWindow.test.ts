@@ -97,6 +97,7 @@ import {
 } from "../preview/GuestProtocol.ts";
 import * as PreviewManager from "../preview/Manager.ts";
 import * as PreviewPasskeys from "../preview/Passkeys.ts";
+import { setUnsavedEditorsDeps } from "./UnsavedEditors.ts";
 import { registerAppSession } from "@agent-native/shell/authPolicy";
 
 const environmentInput = {
@@ -168,7 +169,9 @@ function makeFakeBrowserWindow() {
       },
     },
     copyImageAt: vi.fn(),
-    executeJavaScript: vi.fn(() => Promise.resolve()),
+    executeJavaScript: vi.fn<() => Promise<unknown>>(() =>
+      Promise.resolve({ synced: true, frames: [] }),
+    ),
     focus: vi.fn(),
     isDestroyed: vi.fn(() => false),
     getURL: vi.fn(() => "t3code-dev://app/"),
@@ -1036,7 +1039,7 @@ describe("DesktopWindow", () => {
     }),
   );
 
-  it.effect("routes menu commands to the main window even when a popup has focus", () =>
+  it.effect("protects main-window editors on reload even when a popup has focus", () =>
     Effect.gen(function* () {
       const fakeWindow = makeFakeBrowserWindow();
       const popup = makeFakeBrowserWindow();
@@ -1053,9 +1056,32 @@ describe("DesktopWindow", () => {
         const desktopWindow = yield* DesktopWindow.DesktopWindow;
         yield* desktopWindow.handleBackendReady(new URL("http://127.0.0.1:3773"));
 
-        yield* desktopWindow.runMainContentsCommand("reload");
-        yield* desktopWindow.runMainContentsCommand("forceReload");
-        yield* desktopWindow.runMainContentsCommand("toggleDevTools");
+        const dirty = {
+          synced: true,
+          frames: [
+            { id: "gridcraft", title: "GridCraft", unsaved: "true" },
+            { id: "wordcraft", title: "WordCraft", unsaved: null },
+          ],
+        };
+        const showMessageBox = vi.fn(async () => ({ response: 0, checkboxChecked: false }));
+        setUnsavedEditorsDeps({ showMessageBox });
+        try {
+          fakeWindow.executeJavaScript.mockResolvedValueOnce(dirty);
+          yield* desktopWindow.runMainContentsCommand("forceReload");
+          assert.equal(fakeWindow.reloadIgnoringCache.mock.calls.length, 0);
+          fakeWindow.executeJavaScript.mockResolvedValueOnce(dirty);
+          yield* desktopWindow.runMainContentsCommand("reload");
+          assert.equal(fakeWindow.reload.mock.calls.length, 0);
+          yield* desktopWindow.runMainContentsCommand("toggleDevTools");
+          yield* desktopWindow.runMainContentsCommand("reload");
+          assert.equal(showMessageBox.mock.calls.length, 2);
+          showMessageBox.mockResolvedValueOnce({ response: 1, checkboxChecked: false });
+          fakeWindow.executeJavaScript.mockResolvedValueOnce(dirty);
+          yield* desktopWindow.runMainContentsCommand("forceReload");
+          assert.equal(showMessageBox.mock.calls.length, 3);
+        } finally {
+          setUnsavedEditorsDeps(undefined);
+        }
         yield* desktopWindow.dispatchMenuAction("open-settings");
 
         assert.deepEqual(fakeWindow.send.mock.calls, [["desktop:menu-action", "open-settings"]]);

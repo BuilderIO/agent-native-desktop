@@ -1073,11 +1073,7 @@ const appTurn = Effect.fn("AgentNativeApps.appTurn")(function* (
   const view = views.length === 1 ? views[0] : undefined;
   const appId = explicit ?? view?.appId;
   if (typeof appId !== "string" || !appId) return;
-  if (
-    kind !== "control" &&
-    view?.sourceEditor !== "attached" &&
-    !(kind === "apply" && view?.sourceEditor === "prepared")
-  )
+  if (kind === "apply" && view?.sourceEditor !== "attached" && view?.sourceEditor !== "prepared")
     return;
   if (
     !explicit &&
@@ -1094,8 +1090,17 @@ const appTurn = Effect.fn("AgentNativeApps.appTurn")(function* (
       )
   )
     return;
-  return { appId, projectId: caller.projectId, runId, messageId: latest.id };
+  return {
+    target: { appId, projectId: caller.projectId, runId, messageId: latest.id },
+    sourceEditor: view?.sourceEditor,
+  };
 });
+
+const unsupportedSource = {
+  prepared: false,
+  message:
+    "This app does not support source editing in Desktop. Changing permissions cannot enable it. Leave files and settings unchanged. Only suggest a matching built-in setting or available mod if verified.",
+};
 
 // A provider session can span several apps. Resolve the active user turn each
 // time, never a previously observed pane or a target supplied by the model.
@@ -1118,14 +1123,24 @@ const prepareSource = Effect.fn("AgentNativeApps.prepareSource")(function* (
     caller.worktreePath ||
     caller.linkOrigin ||
     caller.delegatedFrom ||
-    scope.thread.subagent ||
+    scope.thread.subagent
+  )
+    return unavailable;
+  if (
     limits.interactionMode !== "default" ||
     isRuntimeModeAbove("auto", limits.runtimeMode) ||
     isRuntimeModeAbove("auto", scope.runtimeModeCeiling)
   )
-    return unavailable;
-  const target = yield* appTurn({ caller, threads }, scope, "prepare");
+    return {
+      prepared: false,
+      message:
+        "This turn's mode does not allow source setup. Stop without changing files or requesting more access.",
+    };
+  const turn = yield* appTurn({ caller, threads }, scope, "prepare");
+  const target = turn?.target;
   if (!target || (expectedApp !== undefined && expectedApp !== target.appId)) return unavailable;
+  if (turn.sourceEditor === "unsupported") return unsupportedSource;
+  if (turn.sourceEditor !== "attached") return unavailable;
   const { runId } = target;
   const broker = yield* PreviewAutomationBroker.PreviewAutomationBroker;
   const result = asRecord(
@@ -1220,7 +1235,7 @@ const applySource = Effect.fn("AgentNativeApps.applySource")(function* () {
       message:
         "Not applied: this chat's permissions need the user's approval below this reply before the app changes.",
     };
-  const target = yield* appTurn({ caller, threads }, scope, "apply");
+  const target = (yield* appTurn({ caller, threads }, scope, "apply"))?.target;
   if (!target || scope.thread.subagent || caller?.linkOrigin || caller?.delegatedFrom)
     return { applied: false, message: "No matching editor for this turn. Leave the edits intact." };
   const broker = yield* PreviewAutomationBroker.PreviewAutomationBroker;
@@ -1237,7 +1252,9 @@ const applySource = Effect.fn("AgentNativeApps.applySource")(function* () {
   );
   if (result?.applied === true) {
     const current =
-      result.loaded === true ? yield* appTurn({ caller, threads }, scope, "apply") : undefined;
+      result.loaded === true
+        ? (yield* appTurn({ caller, threads }, scope, "apply"))?.target
+        : undefined;
     if (current?.messageId !== target.messageId || current.appId !== target.appId)
       return {
         applied: true,
@@ -1619,7 +1636,7 @@ const appControl = Effect.fn("AgentNativeApps.appControl")(function* ({
         message: "Changing apps is unavailable in plan mode.",
       });
     if (action === "removeMod" || action === "rebuild") {
-      const target = yield* appTurn({ caller, threads }, scope, "control", app);
+      const target = (yield* appTurn({ caller, threads }, scope, "control", app))?.target;
       if (!target)
         return {
           status: "unavailable" as const,
@@ -1702,6 +1719,8 @@ const switchToDevMode = Effect.fn("AgentNativeApps.switchToDevMode")(function* (
       ...(native.state === undefined ? {} : { state: native.state }),
     };
   }
+  if (before.state?.supportsSourceEditing === false)
+    return { ...unsupportedSource, state: before.state };
   const prepared = yield* prepareSource(before.state?.appId ?? input.app);
   const after = yield* appControl({ ...app, action: "state" }).pipe(
     Effect.orElseSucceed(() => before),

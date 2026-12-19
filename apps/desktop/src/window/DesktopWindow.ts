@@ -1735,9 +1735,16 @@ export const make = Effect.gen(function* () {
       const window = yield* electronWindow.main;
       if (Option.isNone(window) || window.value.isDestroyed()) return;
       const webContents = window.value.webContents;
+      if (command === "toggleDevTools") {
+        webContents.toggleDevTools();
+        return;
+      }
+      const approved = yield* Effect.promise(() =>
+        confirmDiscardUnsavedEditors([window.value], "reload"),
+      );
+      if (!approved || window.value.isDestroyed() || webContents.isDestroyed()) return;
       if (command === "reload") webContents.reload();
-      else if (command === "forceReload") webContents.reloadIgnoringCache();
-      else webContents.toggleDevTools();
+      else webContents.reloadIgnoringCache();
     }),
     syncAppearance: Effect.gen(function* () {
       const shouldUseDarkColors = yield* electronTheme.shouldUseDarkColors;

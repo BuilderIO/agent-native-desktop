@@ -243,6 +243,7 @@ async function snapshot(appId: string, threadId?: string): Promise<Snapshot | nu
         : prepared || status?.saved
           ? "local-source-dev"
           : "stock-prebuilt",
+      ...(!isNative && { supportsSourceEditing: !!editor }),
       running: isNative ? nativeStatus?.running === true : !!tab || restarting,
       mode: dev ? "dev" : "stock",
       devServer,
@@ -295,7 +296,7 @@ export function externalChatApp(threadKey: string) {
 /** The state of the launcher app this chat belongs to: its attached editor, else its active app tab. */
 export function launcherAppStateForSend(threadKey: string, threadId: string, editorId?: string) {
   const appId = editorId ?? chatApp(threadKey);
-  return appId ? liveAppStateForSend(appId, threadId) : Promise.resolve(null);
+  return appId ? liveAppStateForSend(appId, threadId) : null;
 }
 
 const result = (

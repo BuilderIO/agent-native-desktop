@@ -172,6 +172,7 @@ export function reduceDesktopUpdateStateOnDownloadFailure(
   return {
     ...withoutTrackMismatch(state),
     status: nextStatusAfterDownloadFailure(state),
+    downloadedVersion: null,
     message,
     downloadPercent: null,
     errorContext: "download",

@@ -18,6 +18,8 @@ import {
   type ProviderInstanceConfigMap,
   type ResolvedProviderInstanceEnvironment,
   ProviderInstanceId,
+  ProviderSessionId,
+  ThreadId,
   SecretProviderId,
   SettingsSecretValue,
   type SecretReference,
@@ -309,8 +311,8 @@ describe("ProviderInstanceRegistry — multi-instance codex slice", () => {
       }).pipe(Effect.provide(layerTest)),
   );
 
-  it.effect.each(["replacement", "removal"] as const)(
-    "hides retired instances during reconcile (%s)",
+  it.effect.each(["replacement", "removal", "catalog"] as const)(
+    "keeps only usable instances visible during reconcile (%s)",
     (scenario) =>
       Effect.gen(function* () {
         let closed = 0;
@@ -331,7 +333,7 @@ describe("ProviderInstanceRegistry — multi-instance codex slice", () => {
         };
         const retiredId = ProviderInstanceId.make("retired");
         const siblingId = ProviderInstanceId.make("sibling");
-        const nextId = scenario === "replacement" ? retiredId : ProviderInstanceId.make("new");
+        const nextId = scenario === "removal" ? ProviderInstanceId.make("new") : retiredId;
         const entry = {
           driver: CodexDriver.driverKind,
           enabled: false,
@@ -342,20 +344,26 @@ describe("ProviderInstanceRegistry — multi-instance codex slice", () => {
           configMap: { [retiredId]: entry, [siblingId]: entry },
         });
         const sibling = yield* registry.getInstance(siblingId);
+        const current = yield* registry.getInstance(retiredId);
         const reconcile = yield* mutator
           .reconcile({
             [siblingId]: entry,
             [nextId]: {
               ...entry,
               displayName: "Second",
-              config: makeCodexConfig({ customModels: ["replacement-model"] }),
+              config: makeCodexConfig(
+                scenario === "catalog"
+                  ? { customModels: ["replacement-model"] }
+                  : { homePath: "new-home" },
+              ),
             },
           })
           .pipe(Effect.forkChild({ startImmediately: true }));
         yield* Deferred.await(replacementStarted);
-        expect(closed).toBe(1);
-        expect(yield* registry.getInstance(retiredId)).toBeUndefined();
-        expect(yield* registry.listInstances).toEqual([sibling]);
+        const catalog = scenario === "catalog";
+        expect(closed).toBe(catalog ? 0 : 1);
+        expect(yield* registry.getInstance(retiredId)).toBe(catalog ? current : undefined);
+        expect(yield* registry.listInstances).toEqual(catalog ? [current, sibling] : [sibling]);
         yield* Deferred.succeed(releaseReplacement, undefined);
         yield* Fiber.join(reconcile);
         expect((yield* registry.getInstance(nextId))?.displayName).toBe("Second");
@@ -399,6 +407,106 @@ describe("ProviderInstanceRegistry — multi-instance codex slice", () => {
       }).pipe(Effect.provide(layerTest)),
   );
 
+  const drainCases = [
+    "last session",
+    "removal",
+    "home change",
+    "disable",
+    "failed swap",
+    "access change",
+    "rotated secret",
+  ];
+  it.effect.each(drainCases)("drains old catalogs on %s", (reason) =>
+    Effect.gen(function* () {
+      const instanceId = ProviderInstanceId.make("account-a");
+      let failCreate = false;
+      const driver: typeof CodexDriver = {
+        ...CodexDriver,
+        create: (input) => {
+          if (failCreate) {
+            return Effect.fail(
+              new ProviderDriverError({
+                driver: CodexDriver.driverKind,
+                instanceId,
+                detail: "failed swap",
+              }),
+            );
+          }
+          return CodexDriver.create(input).pipe(
+            Effect.map((instance) => ({
+              ...instance,
+              orchestrationAdapter: {
+                ...instance.orchestrationAdapter,
+                openSession: () => Effect.never,
+              },
+            })),
+          );
+        },
+      };
+      const rotate = reason === "rotated secret";
+      const secret = { provider: SecretProviderId.make("personal"), reference: "key" };
+      const entry = {
+        driver: driver.driverKind,
+        enabled: rotate || reason === "disable",
+        ...(rotate && { environment: [{ name: "KEY", value: secret, sensitive: true }] }),
+        ...(reason !== "last session" && { config: { customModels: ["old"] } }),
+      };
+      const { registry, mutator } = yield* makeProviderInstanceRegistry({
+        drivers: [driver],
+        configMap: {},
+      }).pipe(
+        Effect.provideService(SecretResolver.SecretResolver, {
+          label: (provider) => Effect.succeed(provider),
+          read: () => Effect.succeed([rotate && failCreate ? "new-key" : "old-key"]),
+          invalidate: () => Effect.void,
+        }),
+      );
+      yield* mutator.reconcile({ [instanceId]: entry });
+      const first = (yield* registry.getInstance(instanceId))!.orchestrationAdapter;
+      const ended = yield* first.retired!.pipe(Effect.forkChild({ startImmediately: true }));
+      const open = (id: string) =>
+        first
+          .openSession({
+            threadId: ThreadId.make(id),
+            providerSessionId: ProviderSessionId.make(id),
+            modelSelection: { instanceId, model: "old" },
+            runtimePolicy: { runtimeMode: "full-access", interactionMode: "default", cwd: null },
+          })
+          .pipe(Effect.scoped);
+      const a = yield* open("a").pipe(Effect.forkChild({ startImmediately: true }));
+      const b = yield* open("b").pipe(Effect.forkChild({ startImmediately: true }));
+      const next = { ...entry, config: { customModels: ["new"] } };
+      if (reason === "failed swap" || rotate) {
+        failCreate = true;
+        yield* mutator.reconcile({ [instanceId]: next });
+        expect(yield* registry.getInstance(instanceId)).toBeUndefined();
+        if (rotate) return yield* Fiber.join(ended);
+        failCreate = false;
+      }
+      yield* mutator.reconcile({ [instanceId]: next });
+      expect((yield* registry.getInstance(instanceId))!.orchestrationAdapter).not.toBe(first);
+      expect(ended.pollUnsafe()).toBeUndefined();
+      yield* first.superseded!;
+      yield* Fiber.interrupt(a);
+      expect(ended.pollUnsafe()).toBeUndefined();
+      expect(yield* Effect.flip(open("stale"))).toMatchObject({
+        _tag: "ProviderAdapterOpenSessionError",
+        providerSessionId: "stale",
+      });
+      if (reason === "removal") yield* mutator.reconcile({});
+      else if (reason === "home change")
+        yield* mutator.reconcile({
+          [instanceId]: { ...next, config: { homePath: "another-home" } },
+        });
+      else if (reason === "disable")
+        yield* mutator.reconcile({ [instanceId]: { ...next, enabled: false } });
+      else if (reason === "access change") {
+        yield* mutator.reconcile({ [instanceId]: { ...next, usageAccess: "allowed" } });
+      } else yield* Fiber.interrupt(b);
+      yield* Fiber.join(ended);
+    }).pipe(Effect.provide(layerTest)),
+  );
+
   it.effect("retires the adapter only when a runtime setting changes", () =>
     Effect.gen(function* () {
       const instanceId = ProviderInstanceId.make("account-a");
@@ -419,7 +527,7 @@ describe("ProviderInstanceRegistry — multi-instance codex slice", () => {
       expect(retiredFiber.pollUnsafe()).toBeUndefined();
 
       yield* mutator.reconcile({
-        [instanceId]: { ...entry, config: makeCodexConfig({ customModels: ["next"] }) },
+        [instanceId]: { ...entry, config: makeCodexConfig({ homePath: "next-home" }) },
       });
       yield* Fiber.join(retiredFiber);
     }).pipe(Effect.provide(layerTest)),

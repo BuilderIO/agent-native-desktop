@@ -806,8 +806,9 @@ it.each(["installed", "unverified", "reload", "review"] as const)(
     if (outcome === "installed") {
       expect(instructions(1)).toContain("one real task");
       expect(instructions(1)).toContain("Never offer source edits");
-      expect(instructions(1)).toContain("Settings → Appearance → Text size");
-      expect(instructions(1)).toContain("guide the user through settings");
+      expect(instructions(1)).toContain("Settings → Display → Text size");
+      expect(instructions(1)).not.toContain("Appearance");
+      expect(instructions(1)).not.toContain("guide the user through settings");
       expect(instructions(1)).not.toContain("Optional changes");
     } else {
       expect(instructions(1)).toContain("Report the mixed results");
@@ -836,6 +837,9 @@ it.each([
   expect(summary).toBeTruthy();
   expect(instructions).toContain("App purpose: " + JSON.stringify(summary));
   expect(instructions).toContain(mod);
+  expect(instructions).toContain("offer to install");
+  expect(instructions).toContain("without a request");
+  expect(instructions).not.toContain("or claim direct control");
   expect(instructions).toContain("Never offer source edits");
   expect(instructions).not.toContain("adding a control");
   end(thread.threadId, "interrupted");

@@ -35,7 +35,7 @@ const LOCAL_SCREEN_NOTE =
 
 // Sent on every turn, so the agent never mistakes a restart or rebuild for a closed app.
 const LIVE_APP_STATE_NOTE =
-  "The app's live state when this message was sent. activeJobs means it is installing, building or restarting: wait and check app_get_state instead of reporting it closed or failed. Read or change mods, dev mode, builds and publishing with the app_* tools.";
+  "The app's live state when this message was sent. activeJobs means it is installing, building or restarting: wait and check app_get_state instead of reporting it closed or failed. For a requested action, use the available app tools and verify the result in the target app. For instructions only, explain without changing anything. Use app_list_mods for exact IDs and app_install_mod for requested installs. If supportsSourceEditing is false, use supported settings or mods. Do not suggest more permissions or dev mode to enable source editing in that app.";
 
 function liveAppStateField(state: LiveAppState) {
   const compact = { ...state, installedMods: state.installedMods.slice(0, 20) };
@@ -117,7 +117,7 @@ function appViewNote(
     editor && createTarget
       ? "For a request to create or draw content, call agent_native_create_content once with target from createTarget and all editable objects. " +
         (editor.id === "excalidraw"
-          ? 'For placement relative to a single existing shape, include placement (e.g. {"anchor":"arrow","side":"below"}). The board centers the batch on that side using current geometry. Never guess coordinates from earlier turns or claim relative placement without this field. For flowcharts, add each step to the visible board as a rectangle or ellipse with a text element inside it, and run each arrow from the edge of one shape to the edge of the next. Never send a frame. Do not substitute a scene file or the clipboard. To change existing elements (text, colors, a Code window\x27s customData) or the canvas background, call agent_native_read_elements for ids, then agent_native_update_elements or agent_native_set_canvas_background, never Computer Use. '
+          ? 'For placement relative to a single existing shape, include placement (e.g. {"anchor":"arrow","side":"below"}). The board centers the batch on that side using current geometry. Never guess coordinates from earlier turns or claim relative placement without this field. For flowcharts, add each step to the visible board as a rectangle or ellipse with a text element inside it, and run each arrow from the edge of one shape to the edge of the next. Never send a frame. Do not substitute a scene file or the clipboard. To change existing elements (text, colors, a Code window\x27s customData) or the canvas background, call agent_native_read_elements for ids, then agent_native_update_elements or agent_native_set_canvas_background, never Computer Use. For text, update the text id with fontSize (S 16, M 20, L 28, XL 36), textAlign or verticalAlign (bound labels only). Read the board before describing its current state or layout. Prior edits may have been undone. '
           : editor.id === "figcraft"
             ? "For screens in this open canvas, send a single flat list starting with a named frame for each screen followed by its editable layers (optional name, local x and y inside that frame). Use distinct frame positions. Without frames this opens a new document. " +
               (item?.metadata.imageRefs
@@ -266,7 +266,12 @@ export function appViewContextForSend(
     readonly appState?: LiveAppState | null;
   } = {},
 ): AppViewContext | null {
-  const editor = options.editor;
+  const editor =
+    options.editor &&
+    options.appState?.appId === options.editor.id &&
+    options.appState.supportsSourceEditing === false
+      ? { ...options.editor, canPrepareSource: false }
+      : options.editor;
   const native = editor ? null : options.native;
   const selected = options.selectedItem;
   const item = native
@@ -363,7 +368,9 @@ export function appViewContextForSend(
         appId: view.appId,
         ...(editor && editor.id === view.appId && (editor.canPrepareSource || editor.source)
           ? { sourceEditor: editor.source ? "prepared" : "attached" }
-          : {}),
+          : appState?.supportsSourceEditing === false
+            ? { sourceEditor: "unsupported" }
+            : {}),
         url: view.url,
         title: view.title,
         selection: view.selection,
@@ -400,6 +407,7 @@ function liveAppStateContext(state: LiveAppState): AppViewContext {
       payload: {
         app: state.displayName,
         appId: state.appId,
+        ...(state.supportsSourceEditing === false ? { sourceEditor: "unsupported" } : {}),
         ...(isLocalWebId(state.appId) ? { note: LOCAL_SCREEN_NOTE } : {}),
         liveAppState: liveAppStateField(state),
       },

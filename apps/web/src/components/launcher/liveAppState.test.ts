@@ -162,6 +162,7 @@ it("follows a stock app into dev mode and reports a rebuild as work in progress,
     appId: "figcraft",
     displayName: "FigCraft",
     kind: "stock-prebuilt",
+    supportsSourceEditing: true,
     running: true,
     mode: "stock",
     devServer: null,
@@ -307,6 +308,7 @@ it("lists Plannotator's enabled mods from the host, the same source as Installed
     { id: "check-overlaps", name: "Check overlaps", description: "", enabled: true },
   ];
   expect(await readLiveAppState("plannotator")).toMatchObject({
+    supportsSourceEditing: false,
     installedMods: [
       { id: "check-anchors", installed: true, enabled: true },
       { id: "check-overlaps", installed: true, enabled: true },

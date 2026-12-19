@@ -81,7 +81,7 @@ async function editorsToConfirm(window: BrowserWindow): Promise<EditorProtection
 /** Resolves true when it is fine to go on: nothing to protect, or the person chose to discard it. */
 export async function confirmDiscardUnsavedEditors(
   windows: readonly BrowserWindow[],
-  action: "quit" | "close",
+  action: "quit" | "close" | "restart" | "reload",
 ): Promise<boolean> {
   let host: BrowserWindow | undefined;
   const editors: EditorProtection[] = [];
@@ -97,7 +97,7 @@ export async function confirmDiscardUnsavedEditors(
   const unknown = [...new Set(editors.filter((editor) => !editor.known).map(label))].filter(
     (name) => !known.includes(name),
   );
-  const verb = action === "quit" ? "Quit" : "Close";
+  const verb = { quit: "Quit", close: "Close", restart: "Restart", reload: "Reload" }[action];
   const detail = [
     known.length
       ? `${known.join(", ")} ${known.length === 1 ? "has" : "have"} changes that are not saved.`
@@ -128,9 +128,11 @@ export function hasWatchedEditorWindows(): boolean {
 }
 
 /** Null when no window is watched, so a quit with nothing open never waits. */
-export function confirmUnsavedEditorsQuit(): Promise<boolean> | null {
+export function confirmUnsavedEditorsQuit(
+  action: "quit" | "restart" = "quit",
+): Promise<boolean> | null {
   const windows = [...watched].filter((window) => !window.isDestroyed());
-  return windows.length ? confirmDiscardUnsavedEditors(windows, "quit") : null;
+  return windows.length ? confirmDiscardUnsavedEditors(windows, action) : null;
 }
 
 /**
