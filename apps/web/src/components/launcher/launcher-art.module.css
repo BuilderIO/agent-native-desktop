@@ -260,6 +260,10 @@
   --contrast-foreground: var(--secondary);
   --background: var(--contrast-secondary-foreground);
 }
+.modActions [data-store-action="open"] {
+  background: var(--secondary);
+  color: var(--contrast-secondary-foreground);
+}
 .featureFrame {
   position: absolute;
   top: 50%;

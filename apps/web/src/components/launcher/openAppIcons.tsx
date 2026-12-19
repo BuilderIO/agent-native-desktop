@@ -8,6 +8,7 @@ import drawdb from "./icons/hosted/drawdb.png";
 import excalidraw from "./icons/hosted/excalidraw.png";
 import brave from "./icons/hosted/brave.png";
 import codeedit from "./icons/hosted/codeedit.svg";
+import drawio from "./icons/hosted/drawio.svg";
 import compositor from "./icons/hosted/compositor.svg";
 import lapce from "./icons/hosted/lapce.svg";
 import rustyfiles from "./icons/hosted/rustyfiles.svg";
@@ -76,6 +77,7 @@ const artwork = new Map([
   ["ghostty", ghostty],
   ["lapce", lapce],
   ["codeedit", codeedit],
+  ["drawio", drawio],
   ["compositor", compositor],
   ["rustyfiles", rustyfiles],
   ["musescore", musescore],

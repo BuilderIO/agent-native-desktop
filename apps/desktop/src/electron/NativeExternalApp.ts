@@ -77,6 +77,7 @@ export type NativeExternalAppId =
   | "brave"
   | "lapce"
   | "codeedit"
+  | "drawio"
   | "compositor"
   | "rustyfiles"
   | "musescore"
@@ -2346,6 +2347,50 @@ export const NATIVE_EXTERNAL_APP_MANIFESTS: Readonly<
       },
     }),
   },
+  drawio: {
+    id: "drawio",
+    name: "draw.io Desktop",
+    version: "32.8.8",
+    minCompatibleVersion: "32.8.8",
+    minDarwinMajor: 22,
+    sha256: "a805769fcf5bf8a219dc2b042b960f12c7beef1f5c0f8ff9ed28c67d28698260",
+    bytes: 155_607_509,
+    maxDownloadBytes: 155_607_509,
+    urls: [
+      "https://github.com/jgraph/drawio-desktop/releases/download/v32.8.8/draw.io-arm64-32.8.8.dmg",
+    ],
+    bundleName: "draw.io.app",
+    executableName: "draw.io",
+    bundleId: "com.jgraph.drawio.desktop",
+    teamId: "UZEUFB4N53",
+    license: "GPL-3.0-only",
+    sourceUrl: "https://github.com/jgraph/drawio-desktop",
+    systemAppNames: [],
+    guardWhileRunning: true,
+    verifyGatekeeper: true,
+    stripCopyMetadataPreserveQuarantine: true,
+    editableRelativeDir: "data",
+    editableFiles: [],
+    mods: [
+      {
+        id: "loose-connectors",
+        name: "Check loose connectors",
+        summary: "Find loose ends near shapes in a saved diagram.",
+        menuBar: true,
+      },
+      {
+        id: "compare-revisions",
+        name: "Compare revisions",
+        summary: "Review changes to labels and connections across two saved diagrams.",
+        menuBar: true,
+      },
+    ],
+    syncProfile: async (_, __, state) => state,
+    buildLaunch: (profile, env) => ({
+      args: ["--user-data-dir=" + NodePath.join(profile, "data"), "--disable-update"],
+      env,
+    }),
+  },
   compositor: COMPOSITOR_NATIVE_MANIFEST,
   rustyfiles: RUSTYFILES_NATIVE_MANIFEST,
   ...NATIVE_CODE_EDITOR_MANIFESTS,
@@ -2570,8 +2615,13 @@ function createSingleNativeExternalApp(
   const launchedFilePath = NodePath.join(runtimeDir, "launched.json");
   const ghosttyTabs = manifest.id === "ghostty" ? runner.ghosttyTabs : undefined;
   const ghosttyHud = manifest.id === "ghostty" ? runner.ghosttyHud : undefined;
-  const menuMod = manifest.mods.find((mod) => mod.menuBar);
-  const menuTool = menuMod ? runner.createStoreTool?.(manifest.bundleId, profileDir) : undefined;
+  const menuTools = new Map(
+    manifest.mods
+      .filter((mod) => mod.menuBar)
+      .map(
+        (mod) => [mod.id, runner.createStoreTool?.(manifest.bundleId, profileDir, mod.id)] as const,
+      ),
+  );
   const validModIds = new Set(manifest.mods.map((mod) => mod.id));
   const systemSearchPaths = manifest.systemAppNames.length
     ? (runner.systemSearchPaths?.[manifest.id] ?? defaultSystemSearchPaths(manifest))
@@ -2938,7 +2988,8 @@ function createSingleNativeExternalApp(
     mods: readonly string[],
     changedMod?: string,
   ) {
-    if (menuMod && mods.includes(menuMod.id)) {
+    for (const [id, menuTool] of menuTools) {
+      if (!mods.includes(id)) continue;
       if (!menuTool) throw new Error("Menu bar tools require Agent Native Desktop.");
       await menuTool.start(pid, appPath);
     }
@@ -2971,7 +3022,8 @@ function createSingleNativeExternalApp(
       const nextMods = enabled
         ? [...new Set([...state.enabledMods, modId])]
         : state.enabledMods.filter((id) => id !== modId);
-      if (menuMod?.id === modId) {
+      if (menuTools.has(modId)) {
+        const menuTool = menuTools.get(modId);
         if (!menuTool) throw new Error("Menu bar tools require Agent Native Desktop.");
         if (enabled) {
           const installed = await detectInstall();
@@ -3590,7 +3642,7 @@ function createSingleNativeExternalApp(
     readRunningLaunch,
     /** Changes when a mod or an editable profile file changes, which a running instance has not loaded. */
     reloadFingerprint: async () => {
-      const parts = (await readState()).enabledMods.filter((id) => id !== menuMod?.id).sort();
+      const parts = (await readState()).enabledMods.filter((id) => !menuTools.has(id)).sort();
       for (const file of manifest.editableFiles) {
         const content = await NodeFSP.readFile(NodePath.join(editableWorkspace, file)).catch(
           () => undefined,
