@@ -105,6 +105,7 @@ const nativeReloadIds = new Set([
   "helio",
   "audacity",
   "mixxx",
+  "drawio",
   "compositor",
   "rustyfiles",
 ]);

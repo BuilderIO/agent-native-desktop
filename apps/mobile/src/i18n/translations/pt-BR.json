@@ -6643,5 +6643,9 @@
   "f8cfb0a4af931a49": "Favoritos",
   "47d674b1232b75b5": "{count, plural, =1 {Pull requests buscados} other {Pull requests buscados {count} vezes}}",
   "bd9130b2a7ca2500": "{count, plural, =1 {Tentou buscar pull requests} other {Tentou buscar pull requests {count} vezes}}",
-  "f0dd2a6ab5be5bf0": "{status, select, inProgress {Buscando pull requests} completed {Pull requests buscados} failed {Falha ao buscar pull requests} declined {Busca de pull requests recusada} stopped {Busca de pull requests interrompida} other {Buscando pull requests}}"
+  "f0dd2a6ab5be5bf0": "{status, select, inProgress {Buscando pull requests} completed {Pull requests buscados} failed {Falha ao buscar pull requests} declined {Busca de pull requests recusada} stopped {Busca de pull requests interrompida} other {Buscando pull requests}}",
+  "2d66835613da4064": "Comparar versões",
+  "af88994e6b735aa6": "Na barra de menus, confira mudanças de rótulos e conexões entre dois diagramas salvos.",
+  "dedc70b3816cb5c5": "Na barra de menus, encontre pontas soltas perto de formas em um diagrama salvo.",
+  "ff995d2829550c95": "Verificar conectores soltos"
 }

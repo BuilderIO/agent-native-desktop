@@ -6643,5 +6643,9 @@
   "f8cfb0a4af931a49": "Favoritos",
   "47d674b1232b75b5": "{count, plural, =1 {Se buscaron pull requests} other {Se buscaron pull requests {count} veces}}",
   "bd9130b2a7ca2500": "{count, plural, =1 {Se intentó buscar pull requests} other {Se intentó buscar pull requests {count} veces}}",
-  "f0dd2a6ab5be5bf0": "{status, select, inProgress {Buscando pull requests} completed {Se buscaron pull requests} failed {No se pudieron buscar pull requests} declined {Se rechazó la búsqueda de pull requests} stopped {Se detuvo la búsqueda de pull requests} other {Buscando pull requests}}"
+  "f0dd2a6ab5be5bf0": "{status, select, inProgress {Buscando pull requests} completed {Se buscaron pull requests} failed {No se pudieron buscar pull requests} declined {Se rechazó la búsqueda de pull requests} stopped {Se detuvo la búsqueda de pull requests} other {Buscando pull requests}}",
+  "2d66835613da4064": "Comparar versiones",
+  "af88994e6b735aa6": "Revisa los cambios de etiquetas y conexiones entre dos diagramas guardados desde la barra de menús.",
+  "dedc70b3816cb5c5": "Busca extremos sueltos cerca de formas en un diagrama guardado desde la barra de menús.",
+  "ff995d2829550c95": "Revisar conectores sueltos"
 }

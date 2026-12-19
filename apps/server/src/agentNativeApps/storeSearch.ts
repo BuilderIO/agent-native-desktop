@@ -139,6 +139,12 @@ const curatedExtraApps: readonly BaseStoreApp[] = toBaseApps([
     "Edit projects in a native Swift editor with an isolated profile.",
   ],
   [
+    "drawio",
+    "draw.io Desktop",
+    "Design",
+    "Draw flowcharts and diagrams offline. Open Visio VSDX files on an Apple silicon Mac.",
+  ],
+  [
     "compositor",
     "Compositor",
     "Design",

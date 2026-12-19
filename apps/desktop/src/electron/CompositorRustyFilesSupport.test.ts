@@ -37,7 +37,7 @@ const cases = [
   },
 ] as const;
 
-function fixture(root: string, id: (typeof cases)[number]["id"], minDarwinMajor = 0) {
+function fixture(root: string, id: (typeof cases)[number]["id"] | "drawio", minDarwinMajor = 0) {
   const manifest = NATIVE_EXTERNAL_APP_MANIFESTS[id];
   const body = `synthetic ${id} image`;
   const launches: { file: string; args: readonly string[]; env: NodeJS.ProcessEnv }[] = [];
@@ -46,9 +46,10 @@ function fixture(root: string, id: (typeof cases)[number]["id"], minDarwinMajor 
     start: vi.fn(async (_pid: number, _path: string) => {}),
     stop: vi.fn(),
   };
+  const comparison = { ...helper, start: vi.fn(async () => {}), stop: vi.fn() };
   let live = false;
   const runner: NativeExternalRunner = {
-    createStoreTool: () => helper,
+    createStoreTool: (_, __, mod) => (mod === "compare-revisions" ? comparison : helper),
     fetchImpl: async () => new Response(body),
     execFile: async (file, args) => {
       if (file === "/bin/ps" && live) {
@@ -89,6 +90,7 @@ function fixture(root: string, id: (typeof cases)[number]["id"], minDarwinMajor 
     launches,
     manifest,
     helper,
+    comparison,
     run: () => {
       live = true;
     },
@@ -219,3 +221,31 @@ describe.each(cases)("$id", (entry) => {
     expect(await NodeFSP.readFile(external, "utf8")).toBe("{}");
   });
 });
+
+it.each([true, false])(
+  "keeps draw.io menu tools independent, comparison first %s",
+  async (compareFirst) => {
+    await using tmp = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "drawio-"));
+    const { apps, helper, comparison, launches, run } = fixture(tmp.path, "drawio");
+    const installed = await apps.install("drawio");
+    const order = ["compare-revisions", "loose-connectors"];
+    if (!compareFirst) order.reverse();
+    await apps.setMod("drawio", order[0]!, true);
+    run();
+    await apps.launch("drawio");
+    expect(launches[0]?.args).toEqual([
+      "--user-data-dir=" + NodePath.join(installed.profileDir, "data"),
+      "--disable-update",
+    ]);
+    await apps.setMod("drawio", order[1]!, true);
+    for (const tool of [helper, comparison])
+      expect(tool.start).toHaveBeenCalledWith(process.pid, installed.appPath);
+    expect((await apps.setMod("drawio", "loose-connectors", false)).enabledMods).toEqual([
+      "compare-revisions",
+    ]);
+    expect(helper.stop).toHaveBeenCalledOnce();
+    expect(comparison.stop).not.toHaveBeenCalled();
+    await apps.setMod("drawio", "compare-revisions", false);
+    expect(comparison.stop).toHaveBeenCalledOnce();
+  },
+);
