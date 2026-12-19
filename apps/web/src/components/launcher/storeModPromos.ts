@@ -63,6 +63,12 @@ const picks = [
     search: "find blanks",
   },
   {
+    id: "pdfcraft-find-duplicates",
+    appId: "pdfcraft",
+    name: msg("Find duplicate pages"),
+    search: "find duplicate pages remove repeated PDF pages",
+  },
+  {
     id: "pdfcraft-interleave-scans",
     appId: "pdfcraft",
     name: msg("Interleave scans"),

@@ -2215,6 +2215,10 @@ agent-native/mods/pdfcraft/pdfcraft-find-blanks/assets/preview-1.webp
 agent-native/mods/pdfcraft/pdfcraft-find-blanks/assets/preview-2.webp
   Local PDFCraft build with Find blanks enabled on a synthetic duplex scan of purchasing records.
 
+agent-native/mods/pdfcraft/pdfcraft-find-duplicates/assets/preview-1.webp
+agent-native/mods/pdfcraft/pdfcraft-find-duplicates/assets/preview-2.webp
+  Local PDFCraft build with Find duplicate pages enabled on a synthetic packet of Harbor Press invoices.
+
 agent-native/mods/pdfcraft/pdfcraft-interleave-scans/assets/preview-1.webp
 agent-native/mods/pdfcraft/pdfcraft-interleave-scans/assets/preview-2.webp
   Local PDFCraft build with Interleave scans enabled on synthetic front and reversed back scan stacks.

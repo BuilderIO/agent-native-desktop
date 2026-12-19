@@ -1,4 +1,7 @@
 {
+  "3c81baea9a5acc65": "选中重复页面以供检查，保留每页首次出现的版本。",
+  "9794c2f010c6e4c5": "查找重复页面",
+  "b705f7eddbbd2d52": "找出合并后 PDF 中的重复页面。",
   "cb3005a3a9e110c7": "{count, plural, other {撤回 {count} 条回复}}",
   "9971672ad8eb54b3": "{count, plural, other {发送 {count} 条回复}}",
   "5eab71314aec4467": "发送至",
