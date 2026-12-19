@@ -306,7 +306,7 @@ it("opens Claude sign-in once only after a fresh check says it is needed", async
   await expect.element(screen.getByRole("heading", { name: "Sign in with Claude" })).toBeVisible();
   expect(mocks.start).toHaveBeenCalledExactlyOnceWith({
     environmentId,
-    input: { instanceId: f.instanceId },
+    input: { instanceId: f.instanceId, callbackMode: "client" },
   });
   await act(() => f.show(f.other, f.ready));
   await vi.waitFor(() => expect(f.onDone).toHaveBeenCalledOnce(), { timeout: 3500 });
@@ -689,6 +689,49 @@ it("keeps the ChatGPT paste box open after a rejected paste, then retires the li
 
   await act(() => bridge.callback.resolve(callbackUrl));
   expect(mocks.complete).toHaveBeenCalledTimes(2);
+});
+
+it("opens Claude in the client and retries a failed browser launch without starting another login", async () => {
+  const bridge = setup();
+  const openExternal = vi.fn().mockResolvedValueOnce(false).mockResolvedValue(true);
+  using _bridge = stubGlobal("desktopBridge", { ...bridge, openExternal });
+  const url = "https://claude.ai/oauth/authorize";
+  mocks.start.mockResolvedValueOnce({
+    _tag: "Success",
+    value: {
+      instanceId: claudeId,
+      flowId: "claude-local",
+      phase: "waiting",
+      authorizationUrl: url,
+      interaction: {
+        type: "browser",
+        id: "claude-local",
+        url,
+        requiresConsent: false,
+        callbackKind: "code",
+        acceptsCallback: false,
+      },
+      expiresAt: null,
+      message: null,
+      credentialOwner: "provider",
+    } satisfies ProviderAuthState,
+  });
+  await using screen = await render(
+    <AppAtomRegistryProvider>
+      <SimpleOnboardingPage environmentId={environmentId} onDone={vi.fn()} />
+    </AppAtomRegistryProvider>,
+  );
+  await screen.getByRole("button", { name: /Claude/ }).click();
+  await expect.element(screen.getByRole("alert")).toBeVisible();
+  expect(openExternal).toHaveBeenCalledExactlyOnceWith(url);
+  await expect
+    .element(screen.getByRole("button", { name: "Have a sign-in code?" }))
+    .not.toBeInTheDocument();
+  await screen.getByRole("button", { name: "Open sign-in page" }).click();
+  await expect.element(screen.getByRole("alert")).not.toBeInTheDocument();
+  expect(openExternal).toHaveBeenCalledTimes(2);
+  expect(mocks.start).toHaveBeenCalledOnce();
+  expect(bridge.receiveProviderAuthCallback).not.toHaveBeenCalled();
 });
 
 it("keeps the Claude code box open after a partial code and accepts the full one", async () => {

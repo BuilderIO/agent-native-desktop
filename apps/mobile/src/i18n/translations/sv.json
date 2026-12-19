@@ -1977,6 +1977,7 @@
   "4e430d5ea01c249b": "Kunde inte skicka svaret",
   "4e466d60e2f7736b": "Klistra in hela pull request-URL:en; den här tråden har inget repo att slå upp numret i.",
   "4e4998d7da22f352": "Kunde inte ta bort uppgiften",
+  "4e4999370a6d272a": "Klistra in inloggningskod",
   "4e554b7a57549e72": "T3 Connect är inte aktiverat för {host}",
   "4e5d0ea051f2f8bf": "Collect requests directed to you in a Slack follow-ups list, with links back to each message.",
   "4e787fc8a1cf1cef": "{count, plural, one {Läste {count} köat meddelande} other {Läste {count} köade meddelanden}}",

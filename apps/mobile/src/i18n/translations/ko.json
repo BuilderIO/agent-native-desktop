@@ -1962,6 +1962,7 @@
   "4e430d5ea01c249b": "답변을 보낼 수 없습니다",
   "4e466d60e2f7736b": "전체 풀 리퀘스트 URL을 붙여 넣으세요. 이 스레드에는 번호를 확인할 저장소가 없습니다.",
   "4e4998d7da22f352": "작업을 삭제할 수 없습니다",
+  "4e4999370a6d272a": "로그인 코드 붙여넣기",
   "4e554b7a57549e72": "{host}에서 T3 Connect가 켜져 있지 않습니다",
   "4e5d0ea051f2f8bf": "Collect requests directed to you in a Slack follow-ups list, with links back to each message.",
   "4e787fc8a1cf1cef": "{count, plural, other {대기 중인 메시지 {count}개를 읽음}}",

@@ -1964,6 +1964,7 @@
   "4e430d5ea01c249b": "无法发送回答",
   "4e466d60e2f7736b": "请粘贴完整的 pull request URL；此会话没有可用于解析编号的仓库。",
   "4e4998d7da22f352": "无法删除任务",
+  "4e4999370a6d272a": "粘贴登录验证码",
   "4e554b7a57549e72": "{host} 尚未开启 T3 Connect",
   "4e5d0ea051f2f8bf": "Collect requests directed to you in a Slack follow-ups list, with links back to each message.",
   "4e787fc8a1cf1cef": "{count, plural, other {已读取 {count} 条排队消息}}",

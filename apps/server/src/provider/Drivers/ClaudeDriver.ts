@@ -66,6 +66,7 @@ import {
 import {
   makeClaudeCapabilitiesCacheKey,
   makeClaudeContinuationGroupKey,
+  makeClaudeEnvironment,
   mergeClaudeProcessEnvironment,
   resolveClaudeHomePath,
 } from "./ClaudeHome.ts";
@@ -548,13 +549,15 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Path.
       ),
     );
 
-    const claudeAuth = yield* ClaudeAuth.makeClaudeAuthController({
+    const claudeAuth = yield* ClaudeAuth.makeClaudeAuth({
       instanceId,
+      credentialKey: continuationGroupKey,
       resolveBinaryPath: resolveEffectiveBinaryPath,
-      environment: processEnv,
-      onAuthChanged: Ref.set(lastGoodCapabilities, undefined).pipe(
+      environment: yield* makeClaudeEnvironment(effectiveConfig, processEnv),
+      onChanged: Ref.set(lastGoodCapabilities, undefined).pipe(
         Effect.andThen(Cache.invalidateAll(capabilitiesProbeCache)),
         Effect.andThen(snapshot.refresh),
+        Effect.ignore,
       ),
     });
 

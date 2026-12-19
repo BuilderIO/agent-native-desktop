@@ -1130,9 +1130,14 @@ it.each([
   await screen.getByRole("button", { name: "Unlock" }).click();
   if (kind === "docx") await expect.element(screen.getByText(content)).toBeVisible();
   else {
-    await vi.waitFor(() => {
-      const frame = screen.container.querySelector("iframe");
-      expect(frame?.getAttribute("srcdoc")).toContain(content);
-    });
+    // Wait for the preparation worker and lazy viewer, as for the page count above.
+    await vi.waitFor(
+      () => {
+        const frame = screen.container.querySelector("iframe");
+        expect(frame).not.toBeNull();
+        expect(frame?.getAttribute("srcdoc")).toContain(content);
+      },
+      { timeout: 10_000 },
+    );
   }
 });
