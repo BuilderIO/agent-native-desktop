@@ -1299,7 +1299,7 @@ function appKindFor(id: string): string {
 }
 
 /** Call once, after the host confirmed the removal. Failed and cancelled removals send nothing. */
-export function trackAppRemoved(id: string | undefined, kind = appKindFor(id ?? "")) {
+function trackAppRemoved(id: string | undefined, kind = appKindFor(id ?? "")) {
   trackDesktopEvent("desktop.app.removed", {
     ...(id ? { appId: id } : {}),
     appKind: kind,
