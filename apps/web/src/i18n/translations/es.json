@@ -15976,5 +15976,16 @@
   "38785e57e9d383b9": "Añadir proyecto y mover",
   "47d674b1232b75b5": "{count, plural, =1 {Se buscaron pull requests} other {Se buscaron pull requests {count} veces}}",
   "bd9130b2a7ca2500": "{count, plural, =1 {Se intentó buscar pull requests} other {Se intentó buscar pull requests {count} veces}}",
-  "f0dd2a6ab5be5bf0": "{status, select, inProgress {Buscando pull requests} completed {Se buscaron pull requests} failed {No se pudieron buscar pull requests} declined {Se rechazó la búsqueda de pull requests} stopped {Se detuvo la búsqueda de pull requests} other {Buscando pull requests}}"
+  "f0dd2a6ab5be5bf0": "{status, select, inProgress {Buscando pull requests} completed {Se buscaron pull requests} failed {No se pudieron buscar pull requests} declined {Se rechazó la búsqueda de pull requests} stopped {Se detuvo la búsqueda de pull requests} other {Buscando pull requests}}",
+  "300478a04a92be56": "Edita archivos .fig y .sketch en tu equipo.",
+  "32408285134d99f7": "Enlaza pantallas para crear un prototipo interactivo.",
+  "4b786dc9988b4bd9": "Crea un prototipo con un agente de programación.",
+  "4f479a33f1d1d290": "Retoca un PSD por capas con máscaras.",
+  "77fc245d6aa235d8": "Organiza imágenes en un lienzo infinito.",
+  "8faac2d022943806": "Clasifica una sesión y edita fotos RAW por lotes.",
+  "9a2a5122c31a9417": "Dibuja logotipos con curvas precisas y degradados.",
+  "a529ede33fdb4ee1": "Edita los trazados de un SVG existente.",
+  "b8e752cce53c3c73": "Dibuja un diagrama de flujo a mano.",
+  "ceba873d180d7b1c": "Convierte texto en un diagrama de flujo.",
+  "d86c60636dfd0e0c": "Apps relacionadas"
 }

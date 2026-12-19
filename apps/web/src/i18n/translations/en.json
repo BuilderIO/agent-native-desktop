@@ -15987,5 +15987,16 @@
   "38785e57e9d383b9": "Add project and move",
   "47d674b1232b75b5": "{count, plural, =1 {Searched pull requests} other {Searched pull requests {count} times}}",
   "bd9130b2a7ca2500": "{count, plural, =1 {Tried to search pull requests} other {Tried to search pull requests {count} times}}",
-  "f0dd2a6ab5be5bf0": "{status, select, inProgress {Searching pull requests} completed {Searched pull requests} failed {Failed to search pull requests} declined {Declined to search pull requests} stopped {Stopped searching pull requests} other {Searching pull requests}}"
+  "f0dd2a6ab5be5bf0": "{status, select, inProgress {Searching pull requests} completed {Searched pull requests} failed {Failed to search pull requests} declined {Declined to search pull requests} stopped {Stopped searching pull requests} other {Searching pull requests}}",
+  "300478a04a92be56": "Arrange images on an infinite canvas.",
+  "32408285134d99f7": "Edit .fig and .sketch files locally.",
+  "4b786dc9988b4bd9": "Link screens into a clickable prototype.",
+  "4f479a33f1d1d290": "Edit the paths in an existing SVG.",
+  "77fc245d6aa235d8": "Turn text into a flowchart.",
+  "8faac2d022943806": "Sort a shoot and batch edit RAW photos.",
+  "9a2a5122c31a9417": "Retouch a layered PSD with masks.",
+  "a529ede33fdb4ee1": "Related apps",
+  "b8e752cce53c3c73": "Build a prototype with a coding agent.",
+  "ceba873d180d7b1c": "Sketch a flowchart by hand.",
+  "d86c60636dfd0e0c": "Draw logos with precise curves and gradients."
 }

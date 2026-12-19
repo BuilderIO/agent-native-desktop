@@ -15987,5 +15987,16 @@
   "38785e57e9d383b9": "Dodaj projekt i przenieś",
   "47d674b1232b75b5": "{count, plural, =1 {Wyszukano pull requesty} other {Wyszukano pull requesty {count} razy}}",
   "bd9130b2a7ca2500": "{count, plural, =1 {Podjęto próbę wyszukania pull requestów} few {Podjęto {count} próby wyszukania pull requestów} other {Podjęto {count} prób wyszukania pull requestów}}",
-  "f0dd2a6ab5be5bf0": "{status, select, inProgress {Wyszukiwanie pull requestów} completed {Wyszukano pull requesty} failed {Nie udało się wyszukać pull requestów} declined {Odrzucono wyszukiwanie pull requestów} stopped {Przerwano wyszukiwanie pull requestów} other {Wyszukiwanie pull requestów}}"
+  "f0dd2a6ab5be5bf0": "{status, select, inProgress {Wyszukiwanie pull requestów} completed {Wyszukano pull requesty} failed {Nie udało się wyszukać pull requestów} declined {Odrzucono wyszukiwanie pull requestów} stopped {Przerwano wyszukiwanie pull requestów} other {Wyszukiwanie pull requestów}}",
+  "300478a04a92be56": "Edytuj lokalnie pliki .fig i .sketch.",
+  "32408285134d99f7": "Połącz ekrany w klikalny prototyp.",
+  "4b786dc9988b4bd9": "Stwórz prototyp z agentem programistycznym.",
+  "4f479a33f1d1d290": "Retuszuj warstwy pliku PSD za pomocą masek.",
+  "77fc245d6aa235d8": "Rozmieść obrazy na nieskończonym płótnie.",
+  "8faac2d022943806": "Sortuj zdjęcia z sesji i edytuj pliki RAW seriami.",
+  "9a2a5122c31a9417": "Rysuj logo z precyzyjnymi krzywymi i gradientami.",
+  "a529ede33fdb4ee1": "Edytuj ścieżki w istniejącym pliku SVG.",
+  "b8e752cce53c3c73": "Naszkicuj schemat blokowy odręcznie.",
+  "ceba873d180d7b1c": "Zamień tekst w schemat blokowy.",
+  "d86c60636dfd0e0c": "Podobne aplikacje"
 }
