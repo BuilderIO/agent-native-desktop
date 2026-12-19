@@ -896,6 +896,18 @@ export function BuiltInMods({
           .entries(),
       ].sort(([a], [b]) => (a === "other" ? 1 : b === "other" ? -1 : 0))
     : [];
+  const workspaceNotice = mods.error ? (
+    <div role="status" className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
+      {mods.error === "sign-in-required" ? (
+        <T>Sign in to the app to manage its mods.</T>
+      ) : (
+        <T>Could not check workspace mods.</T>
+      )}
+      <Button size="sm" variant="outline" disabled={mods.checking} onClick={mods.refresh}>
+        <T>Retry</T>
+      </Button>
+    </div>
+  ) : null;
   const modCard = (mod: (typeof catalog)[number], batchRow = false) => {
     const status = modStatus(mods.state, mod.id);
     const name = m(mod.title);
@@ -919,6 +931,7 @@ export function BuiltInMods({
             <InstalledMod />
           )
         }
+        detailNotice={workspaceNotice}
         action={<WorkspaceModAction mod={mod} mods={mods} onRemove={() => void uninstall(mod)} />}
       >
         <ModInformation mod={mod} />
@@ -950,21 +963,7 @@ export function BuiltInMods({
           )}
         </p>
       ) : null}
-      {mods.error ? (
-        <div
-          role="status"
-          className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground"
-        >
-          {mods.error === "sign-in-required" ? (
-            <T>Sign in to the app to manage its mods.</T>
-          ) : (
-            <T>Could not check workspace mods.</T>
-          )}
-          <Button size="sm" variant="outline" disabled={mods.checking} onClick={mods.refresh}>
-            <T>Retry</T>
-          </Button>
-        </div>
-      ) : null}
+      {workspaceNotice}
       {grouped ? (
         groups.map(([id, mods]) => (
           <div key={id} className="space-y-1">

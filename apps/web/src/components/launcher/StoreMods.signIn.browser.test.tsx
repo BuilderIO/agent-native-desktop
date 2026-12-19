@@ -36,6 +36,13 @@ it("explains why starter Get is blocked when the workspace session needs a sign-
     "Sign in to the app to manage its mods.",
   );
   await expect.element(screen.getByRole("button", { name: "Get Priority Inbox" })).toBeDisabled();
-  await screen.getByRole("button", { name: "Retry", exact: true }).click();
+  await screen.getByRole("button", { name: "Priority Inbox", exact: true }).click();
+  const detail = screen.getByRole("article", { name: "Priority Inbox" });
+  await expect.element(detail.getByRole("status")).toBeVisible();
+  await expect.element(detail.getByRole("button", { name: "Get Priority Inbox" })).toBeDisabled();
+  await detail.getByRole("button", { name: "Retry", exact: true }).click();
   expect(refresh).toHaveBeenCalledOnce();
+  await detail.getByRole("button", { name: "Back to mods" }).click();
+  await screen.getByRole("button", { name: "Retry", exact: true }).click();
+  expect(refresh).toHaveBeenCalledTimes(2);
 });
