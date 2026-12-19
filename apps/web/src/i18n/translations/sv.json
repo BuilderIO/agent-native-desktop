@@ -1,4 +1,7 @@
 {
+  "3c81baea9a5acc65": "Markera upprepade sidor för granskning och behåll det första exemplaret av varje sida.",
+  "9794c2f010c6e4c5": "Hitta dubblettsidor",
+  "b705f7eddbbd2d52": "Hitta dubbletter i en sammanfogad PDF.",
   "cb3005a3a9e110c7": "{count, plural, other {Ångra sändning av {count} svar}}",
   "9971672ad8eb54b3": "{count, plural, other {Skicka {count} svar}}",
   "5eab71314aec4467": "Till",

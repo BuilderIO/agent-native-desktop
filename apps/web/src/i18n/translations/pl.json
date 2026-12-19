@@ -1,4 +1,7 @@
 {
+  "3c81baea9a5acc65": "Zaznacz powtórzone strony do sprawdzenia i zachowaj pierwsze wystąpienie każdej z nich.",
+  "9794c2f010c6e4c5": "Znajdź powtarzające się strony",
+  "b705f7eddbbd2d52": "Znajdź powtarzające się strony w połączonym pliku PDF.",
   "cb3005a3a9e110c7": "{count, plural, one {Undo sending {count} reply} other {Undo sending {count} replies}}",
   "9971672ad8eb54b3": "{count, plural, one {Send {count} reply} other {Send {count} replies}}",
   "5eab71314aec4467": "To",
