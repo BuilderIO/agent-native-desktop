@@ -47,6 +47,23 @@ const gateway = (over: Partial<ModJobGateway> = {}): ModJobGateway => ({
   ...over,
 });
 
+describe("mod jobs across windows", () => {
+  it("reuses the chat another window already bound instead of creating a second one", async () => {
+    const storage = memory();
+    const first = createModJobStore(storage);
+    const row = item({ id: "t3:shared" });
+    const job = first.begin([row.id], [row])!;
+    const second = createModJobStore(storage);
+    const gate = gateway();
+    await attachModJobChat(first, job.id, gate, "user");
+    await attachModJobChat(second, job.id, gate, "user");
+    await askModJobAgent(second, job.id, "why?", gate);
+    expect(gate.createThread).toHaveBeenCalledTimes(1);
+    expect(second.get(job.id)?.thread).toEqual(first.get(job.id)?.thread);
+    expect(gate.sendTurn).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe("mod jobs", () => {
   it("reattaches to the same attempt after reload and keeps the chat across a retry", () => {
     const storage = memory();

@@ -66,6 +66,8 @@ export function attachModJobChat(
   gateway: ModJobGateway,
   trigger: "background" | "user" | "get" = "background",
 ): Promise<ModJobThread | null> {
+  // Another window may have bound this job's chat since this one last read it.
+  store.patch(jobId, (current) => current);
   const job = store.get(jobId);
   if (!job) return Promise.resolve(null);
   if (job.thread) return Promise.resolve(job.thread);
