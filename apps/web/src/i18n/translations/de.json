@@ -15982,5 +15982,16 @@
   "38785e57e9d383b9": "Projekt hinzufügen und verschieben",
   "47d674b1232b75b5": "{count, plural, =1 {Pull Requests gesucht} other {{count}-mal nach Pull Requests gesucht}}",
   "bd9130b2a7ca2500": "{count, plural, =1 {Versucht, nach Pull Requests zu suchen} other {{count}-mal versucht, nach Pull Requests zu suchen}}",
-  "f0dd2a6ab5be5bf0": "{status, select, inProgress {Pull Requests werden gesucht} completed {Pull Requests gesucht} failed {Suche nach Pull Requests fehlgeschlagen} declined {Suche nach Pull Requests abgelehnt} stopped {Suche nach Pull Requests beendet} other {Pull Requests werden gesucht}}"
+  "f0dd2a6ab5be5bf0": "{status, select, inProgress {Pull Requests werden gesucht} completed {Pull Requests gesucht} failed {Suche nach Pull Requests fehlgeschlagen} declined {Suche nach Pull Requests abgelehnt} stopped {Suche nach Pull Requests beendet} other {Pull Requests werden gesucht}}",
+  "300478a04a92be56": "Dateien im .fig- und .sketch-Format lokal bearbeiten.",
+  "32408285134d99f7": "Bildschirme zu einem klickbaren Prototyp verbinden.",
+  "4b786dc9988b4bd9": "Mit einem Coding-Agenten einen Prototyp erstellen.",
+  "4f479a33f1d1d290": "PSD-Ebenen mit Masken retuschieren.",
+  "77fc245d6aa235d8": "Bilder auf einer unendlichen Leinwand anordnen.",
+  "8faac2d022943806": "Fotos einer Serie sortieren und RAW-Dateien im Stapel bearbeiten.",
+  "9a2a5122c31a9417": "Logos mit präzisen Kurven und Farbverläufen zeichnen.",
+  "a529ede33fdb4ee1": "Pfade einer vorhandenen SVG-Datei bearbeiten.",
+  "b8e752cce53c3c73": "Ein Flussdiagramm von Hand skizzieren.",
+  "ceba873d180d7b1c": "Aus Text ein Flussdiagramm erstellen.",
+  "d86c60636dfd0e0c": "Ähnliche Apps"
 }
