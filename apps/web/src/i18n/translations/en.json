@@ -1,6 +1,9 @@
 {
   "33bb34629e33cf8f": "Replace a phrase across selected layer names without changing the text on your canvas.",
   "681c48929abccd06": "Rename selected layers while keeping the rest of each name.",
+  "3c81baea9a5acc65": "Select repeated pages for review and keep the first copy of each.",
+  "9794c2f010c6e4c5": "Find duplicate pages",
+  "b705f7eddbbd2d52": "Spot repeats in a merged PDF.",
   "cb3005a3a9e110c7": "{count, plural, one {Undo sending {count} reply} other {Undo sending {count} replies}}",
   "9971672ad8eb54b3": "{count, plural, one {Send {count} reply} other {Send {count} replies}}",
   "5eab71314aec4467": "To",

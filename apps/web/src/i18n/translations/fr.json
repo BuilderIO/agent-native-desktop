@@ -1,6 +1,9 @@
 {
   "33bb34629e33cf8f": "Remplacez une expression dans les noms des calques sélectionnés sans modifier le texte de la zone de travail.",
   "681c48929abccd06": "Renommez les calques sélectionnés en conservant le reste de chaque nom.",
+  "3c81baea9a5acc65": "Sélectionnez les pages en double pour les vérifier et conservez la première occurrence de chacune.",
+  "9794c2f010c6e4c5": "Repérer les pages en double",
+  "b705f7eddbbd2d52": "Repérez les doublons dans un PDF fusionné.",
   "cb3005a3a9e110c7": "{count, plural, one {Annuler l’envoi de {count} réponse} other {Annuler l’envoi de {count} réponses}}",
   "9971672ad8eb54b3": "{count, plural, one {Envoyer {count} réponse} other {Envoyer {count} réponses}}",
   "5eab71314aec4467": "À",

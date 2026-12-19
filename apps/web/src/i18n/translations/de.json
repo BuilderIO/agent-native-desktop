@@ -1,6 +1,9 @@
 {
   "33bb34629e33cf8f": "Ersetze einen Ausdruck in ausgewählten Ebenennamen, ohne den Text auf der Leinwand zu ändern.",
   "681c48929abccd06": "Benenne ausgewählte Ebenen um und behalte den Rest jedes Namens bei.",
+  "3c81baea9a5acc65": "Wähle wiederholte Seiten zur Prüfung aus und behalte jeweils die erste Kopie.",
+  "9794c2f010c6e4c5": "Doppelte Seiten finden",
+  "b705f7eddbbd2d52": "Finde doppelte Seiten in einer zusammengeführten PDF.",
   "cb3005a3a9e110c7": "{count, plural, one {Senden von {count} Antwort rückgängig machen} other {Senden von {count} Antworten rückgängig machen}}",
   "9971672ad8eb54b3": "{count, plural, one {{count} Antwort senden} other {{count} Antworten senden}}",
   "5eab71314aec4467": "An",
