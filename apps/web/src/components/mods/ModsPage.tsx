@@ -35,7 +35,7 @@ import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import { AppFilterPicker } from "../launcher/AppFilterPicker";
 import { WorkspacePageHeader } from "../WorkspacePageHeader";
-import { discoverMods, modStatus, type ModState } from "./modState";
+import { discoverMods, isGuestStarter, modStatus, type ModState } from "./modState";
 import { useStarterModInstaller } from "./useStarterModInstaller";
 
 type Status = ReturnType<typeof modStatus>;
@@ -133,7 +133,8 @@ function useInstalledModsState() {
     catalog: STARTER_MODS.filter(
       (mod) => !mod.requiresCatalog || available?.some((id) => id === mod.id),
     ),
-    readOnly: !ready || !resolved || saving || checking || !!error,
+    readOnly: !ready || saving,
+    workspaceBlocked: !resolved || checking || !!error,
     checking: ready && (checking || (!resolved && !error)),
     change: (id: string, status: Status) => void change(id, status),
     signInRequired: error === "sign-in-required",
@@ -147,6 +148,7 @@ type InstalledModsProps = {
   readonly activity?: StarterActivity | undefined;
   readonly cancelQueued?: (id: string) => void;
   readonly readOnly?: boolean;
+  readonly workspaceBlocked?: boolean;
   readonly catalog?: readonly StarterModOption[];
   readonly checking?: boolean;
   readonly change: (id: string, status: Status) => void;
@@ -186,6 +188,7 @@ function InstalledModsList({
   activity,
   cancelQueued,
   readOnly = false,
+  workspaceBlocked = false,
   catalog = STARTER_MODS,
   checking = false,
   change,
@@ -279,7 +282,7 @@ function InstalledModsList({
                 <ModManageMenu
                   installed={!paused && !unverified.has(mod.id)}
                   name={m(mod.title)}
-                  disabled={readOnly}
+                  disabled={readOnly || (workspaceBlocked && !isGuestStarter(mod.id))}
                   items={[
                     {
                       label: paused ? gt("Resume") : gt("Pause"),

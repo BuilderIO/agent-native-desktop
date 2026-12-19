@@ -46,6 +46,13 @@ describe("desktop client analytics", () => {
     });
   });
 
+  it("only allows known onboarding sources", () => {
+    const sent: TelemetryTrackInput[] = [];
+    setDesktopEventTransportForTest((_, input) => sent.push(input));
+    trackDesktopEvent("onboarding.started", { source: "private document" }, ENV_ID);
+    expect(sent).toEqual([{ event: "onboarding.started" }]);
+  });
+
   it("sanitizes properties by trimming strings and dropping empty/invalid values", () => {
     const sent: Array<TelemetryTrackInput> = [];
     setDesktopEventTransportForTest((_environmentId, input) => {
@@ -133,6 +140,19 @@ describe("desktop client analytics", () => {
       "calendar",
     ]);
     expect(JSON.stringify(sent)).not.toContain("private-project");
+  });
+
+  it.each([
+    "blocked-preview",
+    "operation-unavailable",
+    "stale-revision",
+    "deletion-prevented",
+    "no-change",
+  ])("retains the approved mod failure category %s", (errorCategory) => {
+    const sent: TelemetryTrackInput[] = [];
+    setDesktopEventTransportForTest((_, input) => sent.push(input));
+    trackDesktopEvent("desktop.mod.install_finished", { outcome: "failed", errorCategory }, ENV_ID);
+    expect(sent[0]?.properties?.errorCategory).toBe(errorCategory);
   });
 
   it("keeps reviewed install metadata but drops untrusted job fields", () => {

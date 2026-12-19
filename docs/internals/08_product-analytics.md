@@ -38,8 +38,9 @@ visiting hosted web without an authenticated connection does not count as produc
   [`FeedbackService`](../../apps/server/src/feedback/FeedbackService.ts) scrubs of paths, private
   values, and secret-shaped strings, and only attaches bounded conversation traces when the user
   explicitly previews and sends them. Each report is sent under its own id without `installId` or
-  host properties, in a request of its own to each destination with a fresh event ID, so it links
-  to no install or other report; reports sent without a preview carry only their categories and the
+  host properties, in its own request. The analytics service routes `agent.feedback` to Agent-Native Analytics
+  alone and skips delivery if that sink or telemetry is unavailable. Reports sent without a
+  preview carry only their categories and the
   closed code of the tool failure they follow. With no install to count, the machine dedupes
   instead: it sends one such report per subject and code a day and keeps repeats local, so a day's
   reports of a problem count machines.
@@ -47,7 +48,7 @@ visiting hosted web without an authenticated connection does not count as produc
   the handler fails, so [`ToolFailures.ts`](../../apps/server/src/mcp/ToolFailures.ts) carries it
   to `mcp.tool.invoked` and to feedback; reading it from the result reports `unknown`.
 - Delivery ([`AnalyticsService.ts`](../../apps/server/src/telemetry/AnalyticsService.ts)) fans each
-  event out independently to Agent-Native Analytics (`analytics.agent-native.com/track`) and, when
+  event, except `agent.feedback`, out independently to Agent-Native Analytics (`analytics.agent-native.com/track`) and, when
   configured via env or build-time defines, Builder's production PostHog (`AGENT_NATIVE_POSTHOG_API_KEY`
   / `AGENT_NATIVE_POSTHOG_HOST`) and Amplitude (`AGENT_NATIVE_AMPLITUDE_API_KEY` /
   `AGENT_NATIVE_AMPLITUDE_ENDPOINT`). Each sink retries failed batches independently with backoff and
@@ -88,6 +89,10 @@ visiting hosted web without an authenticated connection does not count as produc
   sent while a workspace app is open. Provider use is `provider.turn.completed` and
   `provider.request.completed`; onboarding provider choice is `onboarding.plan_selected`
   (`plan` is `chatgpt`, `claude`, `builder` or `more_providers`).
+- **Setup.** Filter onboarding events to `source=welcome` for the first-run page. The same
+  picker also opens in Settings (`settings`) and the Connect AI dialog (`connect_ai`).
+  Earlier events without a source are ambiguous. `onboarding.plan_failed` with `stage=finish`
+  means the completion callback rejected. It does not diagnose authentication failure.
 - **Keys.** Release and team-DMG builds read `AGENT_NATIVE_POSTHOG_API_KEY` and
   `AGENT_NATIVE_AMPLITUDE_API_KEY` from repository secrets at build time. Without them that sink
   stays off and the others carry on.

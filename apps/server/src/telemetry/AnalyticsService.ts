@@ -656,13 +656,17 @@ export const make = Effect.gen(function* () {
       const now = yield* DateTime.now;
       const entry: BufferedAnalyticsEvent = {
         uuid: uuid.value,
-        ...(options?.anonymous ? { anonymous: true as const } : {}),
+        ...(event === "agent.feedback" || options?.anonymous ? { anonymous: true as const } : {}),
         event,
         ...(properties ? { properties } : {}),
         capturedAt: DateTime.formatIso(now),
       };
 
-      for (const sink of sinks) {
+      // Feedback can include an approved excerpt. Enforce the route here for every caller.
+      const targets =
+        event === "agent.feedback" ? sinks.filter((sink) => sink.name === "agent-native") : sinks;
+      if (targets.length === 0) return false;
+      for (const sink of targets) {
         const enqueueResult = yield* enqueueToSink(sink, entry);
         if (enqueueResult.dropped) {
           yield* Effect.logDebug("analytics buffer full; dropping oldest event", {

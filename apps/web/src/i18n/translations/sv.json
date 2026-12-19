@@ -15987,5 +15987,16 @@
   "38785e57e9d383b9": "Lägg till projekt och flytta",
   "47d674b1232b75b5": "{count, plural, =1 {Sökte efter pull requests} other {Sökte efter pull requests {count} gånger}}",
   "bd9130b2a7ca2500": "{count, plural, =1 {Försökte söka efter pull requests} other {Försökte söka efter pull requests {count} gånger}}",
-  "f0dd2a6ab5be5bf0": "{status, select, inProgress {Söker efter pull requests} completed {Sökte efter pull requests} failed {Det gick inte att söka efter pull requests} declined {Sökning efter pull requests nekades} stopped {Sökning efter pull requests stoppades} other {Söker efter pull requests}}"
+  "f0dd2a6ab5be5bf0": "{status, select, inProgress {Söker efter pull requests} completed {Sökte efter pull requests} failed {Det gick inte att söka efter pull requests} declined {Sökning efter pull requests nekades} stopped {Sökning efter pull requests stoppades} other {Söker efter pull requests}}",
+  "300478a04a92be56": "Redigera .fig- och .sketch-filer lokalt.",
+  "32408285134d99f7": "Länka ihop skärmar till en klickbar prototyp.",
+  "4b786dc9988b4bd9": "Bygg en prototyp med en kodagent.",
+  "4f479a33f1d1d290": "Retuschera lager i en PSD-fil med masker.",
+  "77fc245d6aa235d8": "Placera bilder på en oändlig arbetsyta.",
+  "8faac2d022943806": "Sortera bilder från en fotografering och redigera RAW-filer i grupp.",
+  "9a2a5122c31a9417": "Rita logotyper med exakta kurvor och övertoningar.",
+  "a529ede33fdb4ee1": "Redigera banorna i en befintlig SVG-fil.",
+  "b8e752cce53c3c73": "Skissa ett flödesschema för hand.",
+  "ceba873d180d7b1c": "Gör om text till ett flödesschema.",
+  "d86c60636dfd0e0c": "Liknande appar"
 }

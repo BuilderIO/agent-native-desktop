@@ -102,7 +102,8 @@ import { storePalettes, type StorePalette } from "./storePalette";
 import { StoreAppPromo, StoreAppRow, AppShowcase } from "./StorePreview";
 import { editorTagline, desktopPromoIds, featuredPitch, featuredStoreApps } from "./storeFeatured";
 import { appLink, collectionLink, storeDestination } from "./storeLinks";
-import { StoreShare, StoreDetailHeader, useStoreCopy } from "./StoreShare";
+import { StoreShare, StoreDetailHeader, useStoreCopy, visibleStoreMod } from "./StoreShare";
+import { RelatedApps } from "./RelatedApps";
 import { AppDetailTabs } from "./AppDetailTabs";
 import { useReviewedMods, type ReviewedMods } from "./useReviewedMods";
 import { AppDetailMods } from "./AppDetailMods";
@@ -168,6 +169,8 @@ type Props = {
 type App = ArtcraftApp | ShellAppEntry;
 type StoreTab = "discover" | "apps" | "mods" | "installed";
 type StoreSort = "category" | "popular" | "name";
+type RelatedOrigin = { id: string; top: number; target: string };
+type ModPromo = { appId: string; listingId: string };
 type StorePosition = {
   returnTo:
     | { appId: string }
@@ -176,7 +179,10 @@ type StorePosition = {
         page: import("./library").LauncherPage;
         href: string;
         detailId: string | undefined;
+        modId: string | undefined;
+        promo: ModPromo | undefined;
         listingTop: number | undefined;
+        related: RelatedOrigin[];
         mods: ModListPosition | undefined;
       };
   seed: number | undefined;
@@ -546,11 +552,13 @@ function InstalledApps({
 }
 function Detail({
   app,
+  related,
   back,
   reviewed,
   category,
 }: {
   readonly category: string | undefined;
+  readonly related: ReactNode;
   readonly app: ArtcraftApp;
   readonly back: () => void;
   readonly reviewed: ReviewedMods;
@@ -695,6 +703,7 @@ function Detail({
             <T>Uninstall</T>
           </Button>
         ) : null}
+        {related}
       </AppDetailTabs>
     </div>
   );
@@ -812,8 +821,6 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
   const workspaceListings = owned.filter(storeListed);
   const [get] = useState(() => storeGetForVisit(requestedDetail));
   const [destination] = useState(() => storeDestination(requestedDetail));
-  const [mod, setMod] = useState(destination.modId);
-  const [promo, setPromo] = useState<ReturnType<typeof featuredMods>[number]>();
   const [manageApp, setManageApp] = useState<string>();
   const [discoverReturn, setDiscoverReturn] = useState<{ top: number; left: number; id: string }>();
   const appsAnchor = useRef<HTMLElement>(null);
@@ -833,6 +840,8 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
       return storeReturn;
   });
   const modalReturn = back && "visit" in back.returnTo ? back.returnTo : undefined;
+  const [mod, setMod] = useState(destination.modId ?? modalReturn?.modId);
+  const [promo, setPromo] = useState(modalReturn?.promo);
   const [tab, setTab] = useState<StoreTab>(
     destination.tab ??
       back?.tab ??
@@ -878,7 +887,23 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
       };
     }
   }
+  const related = useRef<RelatedOrigin[]>(modalReturn?.related ?? []);
+  const returning = useRef<RelatedOrigin | undefined>(undefined);
+  function showRelated(from: ArtcraftApp, to: ArtcraftApp) {
+    related.current.push({ id: from.id, target: to.id, top: scroller.current?.scrollTop ?? 0 });
+    setMod(undefined);
+    setSelection(to);
+  }
+  function backFromApp() {
+    const previous = related.current.pop();
+    const app = previous && editors.find((item) => item.id === previous.id);
+    if (!app) return setDetail(null);
+    returning.current = previous;
+    setMod(undefined);
+    setSelection(app);
+  }
   function setDetail(app: App | null, trigger?: HTMLElement) {
+    related.current = [];
     if (app) rememberOrigin(trigger);
     setMod(undefined);
     setPromo(undefined);
@@ -890,22 +915,33 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
           (entry) => entry.profileId === selection.profileId && hasWorkspaceDetail(entry),
         )
       : selection;
-  const showingDetail = !!detail || !!promo;
+  const activeDetail = detail
+    ? "appId" in detail
+      ? detail.profileId
+      : detail.id
+    : promo?.listingId;
+  const showingDetail = !!activeDetail;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Restore DOM focus and scroll before the browser paints the destination.
   useLayoutEffect(() => {
     const main = scroller.current;
     const saved = origin.current;
-    if (!main || !saved) return;
-    if (showingDetail) {
-      main.scrollTop = 0;
-      main.focus({ preventScroll: true });
-    } else {
+    if (!main) return;
+    if (activeDetail) {
+      if (!saved && !returning.current && !related.current.length) return;
+      const previous = returning.current;
+      returning.current = undefined;
+      main.scrollTop = previous?.top ?? 0;
+      const trigger =
+        previous &&
+        main.querySelector<HTMLElement>(`[data-related-app="${previous.target}"] button`);
+      (trigger ?? main).focus({ preventScroll: true });
+    } else if (saved) {
       main.scrollTop = saved.top;
       const trigger = saved.trigger;
       (trigger && main.contains(trigger) ? trigger : main).focus({ preventScroll: true });
       origin.current = null;
     }
-  }, [showingDetail, origin, scroller]);
+  }, [activeDetail, returning, related, origin, scroller]);
   const reviewed = useReviewedMods(
     hasSource && (page === "store" || page === "mods" || (!!detail && !("appId" in detail))),
   );
@@ -975,14 +1011,20 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
           page,
           href: fromLocation.href,
           detailId,
+          modId:
+            !promo && scroller.current
+              ? visibleStoreMod(scroller.current)?.dataset.storeMod
+              : undefined,
+          promo,
           listingTop: origin.current?.top,
+          related: [...related.current],
           mods: mods?.dataset.storeFilter
             ? { filter: mods.dataset.storeFilter, height: mods.getBoundingClientRect().height }
             : undefined,
         },
       };
     });
-  }, [router, page, visit, detailId, listing, origin, scroller]);
+  }, [router, page, visit, detailId, promo, listing, origin, scroller, related]);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Read scroll before the loader hides the page, commit it only if the app opens.
   useLayoutEffect(() => {
     if (page !== "store") return;
@@ -1495,7 +1537,7 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
           )));
     if (available) {
       rememberOrigin(trigger);
-      setPromo(pick);
+      setPromo({ appId: pick.appId, listingId: pick.listingId });
       return;
     }
     setSearch(pick.search);
@@ -1753,10 +1795,20 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
             />
           ) : detail ? (
             <Detail
+              key={detail.id}
               app={detail}
+              related={
+                inStore && (
+                  <RelatedApps
+                    app={detail}
+                    available={available}
+                    onSelect={(other) => showRelated(detail, other)}
+                  />
+                )
+              }
               category={category}
               reviewed={reviewed}
-              back={() => setDetail(null)}
+              back={backFromApp}
             />
           ) : null}
           {promo && !inlinePromo && (

@@ -179,15 +179,17 @@ export function SimpleOnboardingPage({
       defaultModelSelection: settings.defaultModelSelection,
     }),
   );
+  // The plan picker is shared. Opening Connect AI or revisiting Settings is not a new first run.
+  const source = embedded ? "connect_ai" : onExit ? "settings" : "welcome";
   const trackedStartRef = useRef<EnvironmentId | null>(null);
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- reports onboarding funnel progression to external analytics
   useEffect(() => {
     if (trackedStartRef.current === environmentId) return;
     trackedStartRef.current = environmentId;
-    trackDesktopEvent("onboarding.started", { stage: "plan" }, environmentId);
-    trackDesktopEvent("onboarding.stage_viewed", { stage: "plan" }, environmentId);
-  }, [environmentId]);
+    trackDesktopEvent("onboarding.started", { source, stage: "plan" }, environmentId);
+    trackDesktopEvent("onboarding.stage_viewed", { source, stage: "plan" }, environmentId);
+  }, [environmentId, source]);
   // Keep callback listeners and auth subscriptions mounted when the user leaves a plan.
   const [startedCliPlans, setStartedCliPlans] = useState<
     ReadonlyMap<OnboardingPlanId, ProviderInstanceId>
@@ -238,6 +240,15 @@ export function SimpleOnboardingPage({
       finishingRef.current = false;
       inFlightRef.current = false;
       setInFlight(false);
+      trackDesktopEvent(
+        "onboarding.plan_failed",
+        {
+          source,
+          stage: "finish",
+          ...(summary && { plan: summary.id }),
+        },
+        environmentId,
+      );
       setFinishStatus("failed");
       return;
     }
@@ -245,9 +256,9 @@ export function SimpleOnboardingPage({
     setInFlight(false);
     if (summary) {
       if (embedded) setExploringWithoutAI(false);
-      trackDesktopEvent("onboarding.plan_connected", { plan: summary.id }, environmentId);
+      trackDesktopEvent("onboarding.plan_connected", { source, plan: summary.id }, environmentId);
     } else {
-      trackDesktopEvent("onboarding.skipped", { stage: "plan" }, environmentId);
+      trackDesktopEvent("onboarding.skipped", { source, stage: "plan" }, environmentId);
     }
   };
 
@@ -255,6 +266,7 @@ export function SimpleOnboardingPage({
     trackDesktopEvent(
       "onboarding.plan_selected",
       {
+        source,
         plan: summary.id,
         alreadyConnected: summary.status === "connected",
       },
@@ -336,7 +348,7 @@ export function SimpleOnboardingPage({
                   onClick={() => {
                     trackDesktopEvent(
                       "onboarding.plan_selected",
-                      { plan: "more_providers", alreadyConnected: false },
+                      { source, plan: "more_providers", alreadyConnected: false },
                       environmentId,
                     );
                     if (onMoreProviders) return onMoreProviders(router);
