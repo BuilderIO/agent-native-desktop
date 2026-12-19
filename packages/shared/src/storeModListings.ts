@@ -52,6 +52,20 @@ export const nativeToolListings = [
     summary: msg("Step through code changes from the menu bar and mark what you’ve checked."),
   },
   {
+    appId: "drawio",
+    id: "loose-connectors",
+    name: msg("Check loose connectors"),
+    summary: msg("Find loose ends near shapes in a saved diagram from the menu bar."),
+  },
+  {
+    appId: "drawio",
+    id: "compare-revisions",
+    name: msg("Compare revisions"),
+    summary: msg(
+      "Review label and connection changes between two saved diagrams from the menu bar.",
+    ),
+  },
+  {
     appId: "compositor",
     id: "compare-edits",
     name: msg("Compare edits"),

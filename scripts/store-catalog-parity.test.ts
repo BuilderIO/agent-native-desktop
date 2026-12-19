@@ -129,6 +129,8 @@ it.layer(NodeServices.layer)("Desktop Store catalog", (it) => {
       );
       for (const id of [
         "codeedit-review-changes",
+        "drawio-loose-connectors",
+        "drawio-compare-revisions",
         "compositor-compare-edits",
         "helio-arpeggio-patterns",
         "lapce-review-changes",

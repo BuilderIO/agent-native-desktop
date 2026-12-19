@@ -433,6 +433,9 @@ const descriptions: Readonly<Record<string, string>> = {
   graphviz: msg(
     "Graphviz Online is an open-source graph visualizer that turns DOT text descriptions into structured diagrams for dependencies, networks and org charts. Write node relationships beside a live preview while the layout engine positions every shape automatically.",
   ),
+  drawio: msg(
+    "Draw flowcharts and network diagrams offline on an Apple silicon Mac. Save diagrams locally and share them as images or PDFs.",
+  ),
   excalidraw: msg(
     "Excalidraw is an open-source virtual whiteboard and an alternative to Miro and FigJam for sketching wireframes, architecture diagrams and workshop ideas. Its hand-drawn look keeps early plans loose, so teammates focus on the idea while it is still easy to change.",
   ),
@@ -951,6 +954,13 @@ const bullets: Readonly<Record<string, readonly string[]>> = {
     msg("Layered titles and graphic overlays timed above video footage"),
     msg("Audio tracks for lining up background music and voice narration"),
     msg("Full-sequence playback preview and direct video file export"),
+  ],
+  drawio: [
+    msg("Shape libraries for flowcharts and networks"),
+    msg("Connectors that follow shapes as you move them"),
+    msg("Multiple pages in one diagram"),
+    msg("Import from Visio (.vsdx)"),
+    msg("Export to PNG, SVG and PDF"),
   ],
   excalidraw: [
     msg("Infinite hand-drawn canvas for freehand sketches, shapes, text and images"),

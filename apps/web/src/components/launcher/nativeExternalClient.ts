@@ -11,6 +11,7 @@ export type NativeExternalAppId =
   | "brave"
   | "lapce"
   | "codeedit"
+  | "drawio"
   | "compositor"
   | "bruno"
   | "rustyfiles"
@@ -431,6 +432,17 @@ const nativeExternalListings: readonly NativeExternalListing[] = [
         summary: msg("Use Option as Meta in the terminal and keep autosave on."),
       },
     ],
+  },
+  {
+    id: "drawio",
+    name: "draw.io Desktop",
+    version: "32.8.8",
+    source: "https://github.com/jgraph/drawio-desktop",
+    website: "https://www.drawio.com/",
+    summary: msg("Draw flowcharts offline and import Visio (.vsdx) files on an Apple silicon Mac."),
+    category: msg("Design"),
+    storeEnabled: true,
+    mods: nativeToolListings.filter((mod) => mod.appId === "drawio"),
   },
   {
     id: "compositor",

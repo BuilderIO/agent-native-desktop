@@ -78,6 +78,7 @@ export type NativeExternalAppId =
   | "brave"
   | "lapce"
   | "codeedit"
+  | "drawio"
   | "compositor"
   | "bruno"
   | "rustyfiles"
@@ -2348,6 +2349,50 @@ export const NATIVE_EXTERNAL_APP_MANIFESTS: Readonly<
       },
     }),
   },
+  drawio: {
+    id: "drawio",
+    name: "draw.io Desktop",
+    version: "32.8.8",
+    minCompatibleVersion: "32.8.8",
+    minDarwinMajor: 22,
+    sha256: "a805769fcf5bf8a219dc2b042b960f12c7beef1f5c0f8ff9ed28c67d28698260",
+    bytes: 155_607_509,
+    maxDownloadBytes: 155_607_509,
+    urls: [
+      "https://github.com/jgraph/drawio-desktop/releases/download/v32.8.8/draw.io-arm64-32.8.8.dmg",
+    ],
+    bundleName: "draw.io.app",
+    executableName: "draw.io",
+    bundleId: "com.jgraph.drawio.desktop",
+    teamId: "UZEUFB4N53",
+    license: "GPL-3.0-only",
+    sourceUrl: "https://github.com/jgraph/drawio-desktop",
+    systemAppNames: [],
+    guardWhileRunning: true,
+    verifyGatekeeper: true,
+    stripCopyMetadataPreserveQuarantine: true,
+    editableRelativeDir: "data",
+    editableFiles: [],
+    mods: [
+      {
+        id: "loose-connectors",
+        name: "Check loose connectors",
+        summary: "Find loose ends near shapes in a saved diagram.",
+        menuBar: true,
+      },
+      {
+        id: "compare-revisions",
+        name: "Compare revisions",
+        summary: "Review changes to labels and connections across two saved diagrams.",
+        menuBar: true,
+      },
+    ],
+    syncProfile: async (_, __, state) => state,
+    buildLaunch: (profile, env) => ({
+      args: ["--user-data-dir=" + NodePath.join(profile, "data"), "--disable-update"],
+      env,
+    }),
+  },
   compositor: COMPOSITOR_NATIVE_MANIFEST,
   bruno: BRUNO_NATIVE_MANIFEST,
   rustyfiles: RUSTYFILES_NATIVE_MANIFEST,
@@ -2576,7 +2621,9 @@ function createSingleNativeExternalApp(
   const menuTools = new Map(
     manifest.mods
       .filter((mod) => mod.menuBar)
-      .map(({ id }) => [id, runner.createStoreTool?.(manifest.bundleId, profileDir, id)] as const),
+      .map(
+        (mod) => [mod.id, runner.createStoreTool?.(manifest.bundleId, profileDir, mod.id)] as const,
+      ),
   );
   const validModIds = new Set(manifest.mods.map((mod) => mod.id));
   const systemSearchPaths = manifest.systemAppNames.length

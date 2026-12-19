@@ -17,6 +17,11 @@ final class StoreTool: NSObject, NSApplicationDelegate {
               host.bundleIdentifier == args[3], !host.isTerminated else { return nil }
         self.host = host
         switch args[3] {
+        case "com.jgraph.drawio.desktop":
+            guard let mode = DiagramReview.Mode(rawValue: args[5]) else { return nil }
+            title = mode.title
+            symbol = mode == .loose ? "link" : "rectangle.on.rectangle"
+            openTool = DiagramReview(mode).show
         case "com.wonderassembly.compositor":
             title = "Compare edits"
             symbol = "rectangle.lefthalf.filled"
