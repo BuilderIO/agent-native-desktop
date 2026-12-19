@@ -171,7 +171,11 @@ async function reserveFreeLoopbackPort(): Promise<number> {
   });
 }
 
-async function inspectMainProcess(inspectorPort: number): Promise<MainProcessInspection | null> {
+function inspectMainProcess(inspectorPort: number) {
+  return readProof<MainProcessInspection>(inspectorPort, "inspect()");
+}
+
+async function readProof<T>(inspectorPort: number, request: string): Promise<T | null> {
   try {
     const response = await fetch(`http://127.0.0.1:${inspectorPort}/json`);
     if (!response.ok) return null;
@@ -179,7 +183,7 @@ async function inspectMainProcess(inspectorPort: number): Promise<MainProcessIns
     const wsUrl = targets[0]?.webSocketDebuggerUrl;
     if (!wsUrl) return null;
 
-    return await new Promise<MainProcessInspection | null>((resolve) => {
+    return await new Promise<T | null>((resolve) => {
       const ws = new WebSocket(wsUrl);
       const timer = setTimeout(() => {
         ws.close();
@@ -191,7 +195,8 @@ async function inspectMainProcess(inspectorPort: number): Promise<MainProcessIns
             id: 1,
             method: "Runtime.evaluate",
             params: {
-              expression: "JSON.stringify(globalThis.__agentNativeProof?.inspect?.() ?? null)",
+              expression: `(async () => JSON.stringify(await globalThis.__agentNativeProof?.${request} ?? null))()`,
+              awaitPromise: true,
               returnByValue: true,
             },
           }),
@@ -207,7 +212,7 @@ async function inspectMainProcess(inspectorPort: number): Promise<MainProcessIns
           clearTimeout(timer);
           ws.close();
           const raw = payload.result?.result?.value;
-          resolve(raw ? (JSON.parse(raw) as MainProcessInspection) : null);
+          resolve(raw ? (JSON.parse(raw) as T) : null);
         } catch {
           clearTimeout(timer);
           ws.close();
@@ -414,9 +419,22 @@ function welcomeAction(page: Page) {
 async function captureScreenshot(page: Page, name: string): Promise<void> {
   if (!artifactsDir) return;
   const target = NodePath.join(artifactsDir, `${name}.png`);
-  // A hidden Linux window can withhold frames for the entire Playwright timeout.
+  // Playwright waits for a compositor frame that a hidden Linux window may never send.
+  if (hostPlatform === "linux" && activeSession?.page === page) {
+    // A route can change during the first capture. Re-resolve the exact window once.
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const png = await readProof<string>(
+        activeSession.inspectorPort,
+        `captureHiddenPage(${JSON.stringify(page.url())})`,
+      );
+      if (png) {
+        NodeFS.writeFileSync(target, png, "base64");
+        return;
+      }
+    }
+  }
   await page.screenshot({ path: target, timeout: 2_500 }).catch(() => {
-    console.warn(`No screenshot available for ${name}`);
+    skip(`screenshot:${name}`, "The hidden window did not return a frame.");
   });
 }
 
@@ -564,7 +582,7 @@ try {
   activeSession.setStep("onboarding");
   try {
     const browse = welcomeAction(activeSession.page);
-    await browse.waitFor({ state: "visible", timeout: 15_000 });
+    await browse.click({ trial: true, timeout: 15_000 });
     await captureScreenshot(activeSession.page, "01-welcome");
     await browse.click();
     await activeSession.page
@@ -647,18 +665,25 @@ try {
   let openInAppCtaVisible = false;
   if (await priorityRow.isVisible().catch(() => false)) {
     await priorityRow.click();
-    await NodeTimersPromises.setTimeout(1_000);
+    const backToMods = activeSession.page.getByRole("button", { name: /Back to mods/i }).first();
+    await backToMods.click({ trial: true, timeout: 10_000 });
+    await activeSession.page
+      .waitForFunction(
+        () =>
+          Array.from(document.querySelectorAll<HTMLImageElement>("main img")).every(
+            (image) => image.complete || image.getBoundingClientRect().top >= innerHeight,
+          ),
+        undefined,
+        { timeout: 3_000 },
+      )
+      .catch(() => skip("mods:detail-images", "Mod artwork was still loading during capture."));
     await captureScreenshot(activeSession.page, "04-store-mod-detail");
     const detailText = await activeSession.page.evaluate(() => document.body.innerText);
     modDetailChecked = detailText.includes("Priority Inbox");
     modDetailRawIpcLeak = RAW_IPC_ERROR_PATTERN.test(detailText);
     requestedPermissionsVisible = /Requested permissions/i.test(detailText);
     openInAppCtaVisible = /Open in /i.test(detailText);
-    const backToMods = activeSession.page.getByRole("button", { name: /Back to mods/i }).first();
-    if (await backToMods.isVisible().catch(() => false)) {
-      await backToMods.click();
-      await NodeTimersPromises.setTimeout(600);
-    }
+    await backToMods.click();
   }
   const strictModDetailOk = !values["strict-mods-detail"] || !requestedPermissionsVisible;
   record("mods:store-detail", modDetailChecked && !modDetailRawIpcLeak && strictModDetailOk, {
@@ -728,6 +753,18 @@ try {
     activeSession.setStep("disconnected-get-consent");
     await getBtn.click();
     await connectDialog.waitFor({ state: "visible", timeout: 15_000 });
+    // The dialog enters the accessibility tree while it is still transparent.
+    await activeSession.page.waitForFunction(
+      () =>
+        Array.from(document.querySelectorAll('[role="dialog"]')).some(
+          (dialog) =>
+            !dialog.hasAttribute("data-starting-style") &&
+            getComputedStyle(dialog).opacity === "1" &&
+            dialog.getClientRects().length > 0,
+        ),
+      undefined,
+      { timeout: 5_000 },
+    );
     const consentText = (await connectDialog.innerText()).trim();
     await captureScreenshot(activeSession.page, "06-connect-ai-consent");
     const duringConsent = await installSnapshot(activeSession.page);
@@ -926,13 +963,17 @@ try {
     const myApps = activeSession.page.getByRole("button", { name: "My Apps", exact: true }).first();
     await welcome.or(myApps).first().waitFor({ state: "visible" });
     const welcomeReappeared = await welcome.isVisible();
+    // Observe for replay from the first usable frame, before taking the landing screenshot.
+    const replayOnBoot =
+      welcomeReappeared || authenticatedInstall
+        ? null
+        : await watchForReplay(activeSession.page, 4_000);
     await captureScreenshot(activeSession.page, "09-cold-reopen-landing");
     if (welcomeReappeared) {
       throw new Error("Onboarding reappeared on cold reopen");
     }
     if (!authenticatedInstall) {
       activeSession.setStep("cold-reopen-no-replay");
-      const replayOnBoot = await watchForReplay(activeSession.page, 4_000);
       await activeSession.page.getByRole("button", { name: "Store", exact: true }).first().click();
       await NodeTimersPromises.setTimeout(800);
       await activeSession.page.getByRole("tab", { name: "Installed", exact: true }).first().click();
