@@ -1,9 +1,19 @@
+import { readConnectAi } from "~/lib/connectAi";
 import { newThreadId } from "~/lib/utils";
 import { Atom } from "effect/reactivity";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { environmentThreadDetails } from "~/state/threads";
 import { restoreThreadTab } from "./ThreadTabs";
-import { useLocation } from "@tanstack/react-router";
+import {
+  createRootRoute,
+  createRoute,
+  createRouter,
+  createMemoryHistory,
+  redirect,
+  RouterProvider,
+  useLocation,
+} from "@tanstack/react-router";
+import { startMainAppLocationTracking, useCloseAppModal } from "../sidebar/mainAppLocation";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { showThreadTab, threadSelection, useLauncherThreads } from "~/launcherThreadTabs";
 import { claimModTool } from "./modInstall";
@@ -63,11 +73,13 @@ vi.mock("~/state/environments", async (load) => ({
 }));
 vi.mock("~/state/server", async (load) => ({
   ...(await load<typeof import("~/state/server")>()),
-  environmentServerConfigsAtom: Atom.make(new Map([["local", { settings: {} }]])),
+  environmentServerConfigsAtom: Atom.make(new Map([["local", { settings: {}, providers: [] }]])),
 }));
+const connection = vi.hoisted(() => ({ ready: true }));
 vi.mock("./sourceAgent", async (load) => ({
   ...(await load<typeof import("./sourceAgent")>()),
-  preferredAppChoice: () => ({ selection: { instanceId: "codex", model: "test" } }),
+  preferredAppChoice: () =>
+    connection.ready ? { selection: { instanceId: "codex", model: "test" } } : undefined,
 }));
 vi.mock("~/state/waitForAtomValue", () => ({ waitForAtomValue: async () => true }));
 vi.mock("./modAppChat", async (load) => ({
@@ -122,8 +134,10 @@ vi.mock("./modJobGateway", () => ({
   },
 }));
 
-function Shopping() {
+function Shopping({ mountBehindSettings = false } = {}) {
   const path = useLocation({ select: (location) => location.pathname });
+  // Desktop can mount the hash-less home behind Settings during the route transition.
+  if (path.startsWith("/settings/")) return mountBehindSettings ? <LauncherLanding /> : null;
   const ref = path === "/" ? null : { ...thread, threadId: ThreadId.make(path.slice(7)) };
   return (
     <LauncherSurface thread={ref}>
@@ -333,17 +347,147 @@ it.each([
   },
 );
 
+it.each(["general", "providers", "new visit"])(
+  "only restores the same Store visit after a Settings menu redirect (%s)",
+  async (route) => {
+    await page.viewport(1024, 520);
+    source.mockResolvedValue({
+      apps: [],
+      listings: [],
+      mods: [],
+      reviewedStatus: { items: [], busy: false, canRetry: false },
+    });
+    selectLauncherPage("home");
+    const opening = Promise.withResolvers<void>();
+    function Shell() {
+      const path = useLocation({ select: (location) => location.pathname });
+      const close = useCloseAppModal();
+      return (
+        <>
+          <div className="h-screen">
+            <LauncherLanding />
+          </div>
+          {path.startsWith("/settings") && (
+            <button className="fixed top-0" onClick={close}>
+              Close Settings
+            </button>
+          )}
+        </>
+      );
+    }
+    const root = createRootRoute({ component: Shell });
+    const router = createRouter({
+      routeTree: root.addChildren([
+        createRoute({ getParentRoute: () => root, path: "/" }),
+        createRoute({
+          getParentRoute: () => root,
+          path: "/settings",
+          beforeLoad: async () => {
+            // Hold the real redirect until the hash-less My Apps has mounted behind Settings.
+            await opening.promise;
+            throw redirect({ to: "/settings/general", replace: true });
+          },
+        }),
+        createRoute({ getParentRoute: () => root, path: "/settings/general" }),
+        createRoute({ getParentRoute: () => root, path: "/settings/providers" }),
+      ]),
+      history: createMemoryHistory({ initialEntries: ["/#store"] }),
+    });
+    await using screen = await render(
+      <GTProvider translations={{ en: {} }} locale="en">
+        <TooltipProvider>
+          <RouterProvider router={router} />
+        </TooltipProvider>
+      </GTProvider>,
+      { router: false },
+    );
+    using _tracking = { [Symbol.dispose]: startMainAppLocationTracking(router) };
+    const apps = screen.getByRole("tab", { name: "Apps", exact: true });
+    await apps.click();
+    const row = screen.getByRole("button", { name: /^Plannotator / }).last();
+    await expect.element(row).toBeVisible();
+    row.element().scrollIntoView({ block: "center", behavior: "instant" });
+    const main = screen.getByRole("main");
+    const top = main.element().scrollTop;
+    expect(top).toBeGreaterThan(0);
+    const pending = router.navigate({ to: "/settings" });
+    try {
+      await expect.element(apps).not.toBeInTheDocument();
+    } finally {
+      opening.resolve();
+    }
+    await pending;
+    await vi.waitFor(() =>
+      expect(router.state.resolvedLocation?.pathname).toBe("/settings/general"),
+    );
+    if (route === "providers") await router.navigate({ to: "/settings/providers" });
+    if (route === "new visit") selectLauncherPage("store");
+    await screen.getByRole("button", { name: "Close Settings" }).click();
+    await expect.element(apps).toBeVisible();
+    expect.soft(apps.element()).toHaveAttribute("aria-selected", String(route !== "new visit"));
+    expect(main.element().scrollTop).toBe(route === "new visit" ? 0 : top);
+    expect(await resolveAppInstallThread("plannotator")).toBeNull();
+  },
+);
+
+it("restores the search and app detail only when returning to the same visit", async () => {
+  await page.viewport(1024, 520);
+  source.mockResolvedValue({
+    apps: [],
+    listings: [],
+    mods: [],
+    reviewedStatus: { items: [], busy: false, canRetry: false },
+  });
+  selectLauncherPage("store");
+  await using screen = await render(
+    <GTProvider translations={{ en: {} }} locale="en">
+      <TooltipProvider>
+        <div className="h-screen">
+          <Shopping />
+        </div>
+      </TooltipProvider>
+    </GTProvider>,
+  );
+  const router = screen.router!;
+  const apps = screen.getByRole("tab", { name: "Apps", exact: true });
+  const search = screen.getByRole("searchbox", { name: "Search" });
+  await apps.click();
+  await search.fill("plannotator");
+  await screen
+    .getByRole("button", { name: /^Plannotator / })
+    .first()
+    .click();
+  const back = screen.getByRole("button", { name: "Back", exact: true });
+  await expect.element(back).toBeVisible();
+  await router.navigate({ to: "/settings/providers" });
+  await expect.element(back).not.toBeInTheDocument();
+  await router.navigate({ href: "/", replace: true });
+  await back.click();
+  await expect.element(apps).toHaveAttribute("aria-selected", "true");
+  await expect.element(search).toHaveValue("plannotator");
+  await router.navigate({ to: "/settings/providers" });
+  await expect.element(search).not.toBeInTheDocument();
+  selectLauncherPage("store");
+  await router.navigate({ href: "/", replace: true });
+  await expect.element(search).toHaveValue("");
+  await expect.element(apps).toHaveAttribute("aria-selected", "false");
+});
+
 it.each([
-  ["Discover", "opencode", "OpenCode", false],
-  ["Discover", "plannotator", "Plannotator", false],
-  ["Apps", "hyperframes", "HyperFrames", false],
-  ["Apps", "opencode", "OpenCode", false],
-  ["Apps", "plannotator", "Plannotator", false],
-  ["Apps", "super-productivity", "Super Productivity", true],
-  ["Apps", "excalidraw", "Excalidraw", true],
+  ["Discover", "opencode", "OpenCode", false, "ready"],
+  ["Discover", "plannotator", "Plannotator", false, "ready"],
+  ["Apps", "hyperframes", "HyperFrames", false, "ready"],
+  ["Apps", "opencode", "OpenCode", false, "ready"],
+  ["Apps", "plannotator", "Plannotator", false, "ready"],
+  ["Apps", "plannotator", "Plannotator", false, "dismiss"],
+  ["Apps", "plannotator", "Plannotator", false, "dismiss-hash"],
+  ["Apps", "opencode", "OpenCode", false, "connect-hash"],
+  ["Apps", "opencode", "OpenCode", false, "connect"],
+  ["Apps", "super-productivity", "Super Productivity", true, "ready"],
+  ["Apps", "excalidraw", "Excalidraw", true, "ready"],
 ] as const)(
-  "keeps %s at the same scroll position through a background Get of %s",
-  async (storeTab, appId, name, offersMods) => {
+  "keeps %s at the same scroll position through a background Get of %s ($4)",
+  async (storeTab, appId, name, offersMods, settings) => {
     await page.viewport(1024, 520);
     const app = editors.find((entry) => entry.id === appId)!;
     const hold =
@@ -385,16 +529,18 @@ it.each([
       };
     });
     expect(await removeEditor(app)).toBe(true);
-    selectLauncherPage("store");
+    const hashEntry = settings.endsWith("-hash");
+    selectLauncherPage(hashEntry ? "home" : "store");
     try {
       await using screen = await render(
         <GTProvider translations={{ en: {} }} locale="en">
           <TooltipProvider>
             <div className="h-screen">
-              <Shopping />
+              <Shopping mountBehindSettings={hashEntry} />
             </div>
           </TooltipProvider>
         </GTProvider>,
+        { router: hashEntry ? "/#store" : "/" },
       );
       const tab = screen.getByRole("tab", { name: storeTab, exact: true });
       await tab.click();
@@ -405,7 +551,24 @@ it.each([
       const top = main.element().scrollTop;
       expect(top).toBeGreaterThan(0);
       const slot = get.element().getBoundingClientRect();
+      connection.ready = settings === "ready";
       await get.click();
+      if (settings !== "ready") {
+        const router = screen.router!;
+        const href = router.state.location.href;
+        readConnectAi()!.onMoreProviders!(router);
+        await expect.element(tab).not.toBeInTheDocument();
+        connection.ready = settings.startsWith("connect");
+        await router.navigate({ href, replace: true });
+        await expect.element(tab).toBeVisible();
+        expect.soft(tab.element()).toHaveAttribute("aria-selected", "true");
+        expect.soft(main.element().scrollTop).toBe(top);
+        if (settings.startsWith("dismiss")) {
+          await expect.element(get).toBeEnabled();
+          expect(await resolveAppInstallThread(appId)).toBeNull();
+          return;
+        }
+      }
       if (hold) {
         try {
           await expect
@@ -430,6 +593,8 @@ it.each([
       await expect.element(tab).toHaveAttribute("aria-selected", "true");
       expect(main.element().scrollTop).toBe(top);
     } finally {
+      connection.ready = true;
+      hold?.resolve();
       closeEditor(appId);
       expect(await removeEditor(app)).toBe(true);
     }

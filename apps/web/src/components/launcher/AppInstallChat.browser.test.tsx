@@ -464,7 +464,27 @@ it("releases a stopped install chat without authorizing a later background Get",
   expect(source).not.toHaveBeenCalled();
 });
 
-it("cancels skipped setup permanently and reconnects a failed turn without losing notes", async () => {
+it.each(["failed turn", "rejected send"])(
+  "releases Get without reconnecting a signed-in account after a %s",
+  async (failure) => {
+    using _agent = setupAgent();
+    const thread = nextThread();
+    createThread.mockResolvedValueOnce(thread);
+    if (failure === "rejected send") sendTurn.mockRejectedValueOnce(new Error("offline"));
+    await using screen = await render(<View id="pireel" />);
+    const get = screen.getByRole("button", { name: "Get Pireel" });
+    await get.click();
+    await vi.waitFor(() => expect(sendTurn).toHaveBeenCalledOnce());
+    if (failure === "failed turn") end(thread.threadId, "failed");
+    await expect.element(get).toBeEnabled();
+    expect(readConnectAi()).toBeFalsy();
+    expect(await resolveAppInstallThread("pireel")).toBeNull();
+    expect(source).not.toHaveBeenCalled();
+    expect(sendTurn).toHaveBeenCalledOnce();
+  },
+);
+
+it("cancels skipped setup permanently and reconnects a signed-out turn without losing notes", async () => {
   using _agent = setupAgent();
   const thread = nextThread();
   createThread.mockResolvedValue(thread);
@@ -485,9 +505,11 @@ it("cancels skipped setup permanently and reconnects a failed turn without losin
   drafts.setPrompt(thread, "Keep my notes");
   await screen.rerender(<Timeline thread={thread} />);
   expect(screen.container.querySelector("[role=status]")).toBeNull();
+  connected = false;
   end(thread.threadId, "failed");
   await screen.getByRole("button", { name: "Connect AI" }).click();
   await vi.waitFor(() => expect(readConnectAi()).toBeTruthy());
+  connected = true;
   completeConnectAi("chatgpt", model);
   await vi.waitFor(() => expect(sendTurn).toHaveBeenCalledTimes(2));
   appAtomRegistry.set(controls.get(thread.threadId)!, {
