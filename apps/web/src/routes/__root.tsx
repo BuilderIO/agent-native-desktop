@@ -74,7 +74,12 @@ import {
 import { readProject } from "../state/entities";
 
 import { getDesktopSnapShotBridge } from "../lib/desktopSnapShot";
-import { configureDesktopAnalytics, trackDesktopError, trackScreenView } from "../lib/analytics";
+import {
+  configureDesktopAnalytics,
+  trackDesktopError,
+  trackDesktopProcessExit,
+  trackScreenView,
+} from "../lib/analytics";
 import { startSessionRecordingSync } from "../lib/sessionRecording";
 import { isChunkLoadError } from "../lib/chunkReloadGuard";
 import { shouldResumeSnapShotSetupOnStartup } from "../lib/snapShotSetupResume";
@@ -206,6 +211,10 @@ function RootRouteBranch() {
     const onUnhandledRejection = (event: PromiseRejectionEvent) => {
       trackDesktopError("unhandled_rejection", event.reason);
     };
+    // Main-process crash ledger; the server applies the telemetry opt-outs when it records these.
+    const stopProcessExits = window.desktopBridge?.onProcessExits?.((exits) => {
+      for (const exit of exits) trackDesktopProcessExit(exit);
+    });
     window.addEventListener("error", onError);
     window.addEventListener("unhandledrejection", onUnhandledRejection);
     // Session recording is desktop only and opt-in; the server also checks every opt-out.
@@ -234,6 +243,7 @@ function RootRouteBranch() {
         })
       : undefined;
     return () => {
+      stopProcessExits?.();
       stopOptInWatch?.();
       sessionRecordingSync?.stop();
       window.removeEventListener("error", onError);

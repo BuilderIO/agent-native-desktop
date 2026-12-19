@@ -9,6 +9,7 @@ import {
   setDesktopEventTransportForTest,
   trackDesktopError,
   trackDesktopEvent,
+  trackDesktopProcessExit,
   trackScreenView,
 } from "./analytics";
 
@@ -279,6 +280,17 @@ describe("desktop client analytics", () => {
         { event: "onboarding.started" },
         { event: "onboarding.skipped", replaySession: pair },
       ]);
+    });
+  });
+
+  it("reports a main-process exit as the closed pair only", () => {
+    const sent: Array<TelemetryTrackInput> = [];
+    setDesktopEventTransportForTest((_environmentId, input) => sent.push(input));
+    trackDesktopProcessExit({ source: "backend_exited", errorCategory: "nonzero_exit" });
+    trackDesktopEvent("pageview", undefined, ENV_ID);
+    expect(sent[0]).toEqual({
+      event: "desktop.error",
+      properties: { source: "backend_exited", errorCategory: "nonzero_exit" },
     });
   });
 });

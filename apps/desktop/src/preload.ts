@@ -427,6 +427,16 @@ contextBridge.exposeInMainWorld("desktopBridge", {
   getClientPlatform: () => clientPlatform,
   restartAudioService: () => ipcRenderer.invoke(IpcChannels.RESTART_AUDIO_SERVICE_CHANNEL),
   exportDiagnostics: () => ipcRenderer.invoke(IpcChannels.EXPORT_DIAGNOSTICS_CHANNEL),
+  onProcessExits: (listener) => {
+    const drain = () =>
+      void ipcRenderer
+        .invoke(IpcChannels.DRAIN_PROCESS_EXITS_CHANNEL)
+        .then((exits) => (Array.isArray(exits) && exits.length > 0 ? listener(exits) : undefined))
+        .catch(() => undefined);
+    ipcRenderer.on(IpcChannels.PROCESS_EXITS_RECORDED_CHANNEL, drain);
+    drain();
+    return () => ipcRenderer.removeListener(IpcChannels.PROCESS_EXITS_RECORDED_CHANNEL, drain);
+  },
   setNotificationBadge: (badge) =>
     ipcRenderer.invoke(IpcChannels.SET_NOTIFICATION_BADGE_CHANNEL, badge),
   onNotificationBadgeClear: (listener) => {

@@ -6,6 +6,7 @@ import {
   PublishIntentEntry,
   ReviewedFailure,
   ClientTelemetryProperties,
+  type DesktopProcessExit,
   type EnvironmentId,
   type TelemetryTrackInput,
 } from "@t3tools/contracts";
@@ -240,6 +241,11 @@ export function trackDesktopEvent(
   } catch {
     // Analytics is best-effort and must never throw into callers.
   }
+}
+
+/** A closed `{ source, errorCategory }` pair from the Desktop main process; nothing to classify. */
+export function trackDesktopProcessExit(exit: DesktopProcessExit): void {
+  trackDesktopEvent("desktop.error", { source: exit.source, errorCategory: exit.errorCategory });
 }
 
 export function trackDesktopError(
