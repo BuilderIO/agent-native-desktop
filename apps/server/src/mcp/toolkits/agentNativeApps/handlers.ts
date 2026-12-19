@@ -998,7 +998,8 @@ const editCanvas = Effect.fn("AgentNativeApps.editCanvas")(function* (
           isRuntimeModeAbove("auto", limits.runtimeMode) ||
           isRuntimeModeAbove("auto", scope.runtimeModeCeiling),
       },
-      timeoutMs: 65000,
+      // The desktop may first wait up to 4 minutes for the person to return to this chat.
+      timeoutMs: 65_000 + 4 * 60_000,
       updateCurrentTab: false,
     })
     .pipe(Effect.mapError(openFailure({ name: "Editor", url: "side chat" })));
