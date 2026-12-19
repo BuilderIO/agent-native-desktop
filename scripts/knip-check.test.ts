@@ -68,8 +68,7 @@ it("agrees with an uncached run after a new file takes over an import or an impo
     expect(takenOver.output).not.toContain("shape.ts");
     expect(takenOver).toEqual(uncached());
 
-    // Only a file that entry.ts imports changes.
-    run();
+    // Only a file that entry.ts imports changes. The cold run above left the caches warm.
     write(
       "apps/web/shape.ts",
       `import * as S from "effect/Schema"; export type Shape = typeof S.Number;`,
