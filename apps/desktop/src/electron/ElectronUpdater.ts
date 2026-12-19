@@ -61,6 +61,12 @@ function pendingMacInstall(platform: NodeJS.Platform) {
   });
 }
 
+// MacUpdater forwards the same native error object through its general error channel.
+const stagingErrors = new WeakSet<Error>();
+export function isMacStagingError(cause: unknown) {
+  return cause instanceof Error && stagingErrors.has(cause);
+}
+
 // MacUpdater never clears squirrelDownloadedUpdate after the first download, so a later download
 // looks staged while Squirrel.Mac still replaces the old bundle and an install relaunches the old
 // version. Clear it when the file is handed to Squirrel; Squirrel's own event sets it again.
@@ -69,6 +75,7 @@ const trackSquirrelRestaging = Effect.acquireRelease(
   Effect.sync(() => {
     const mac = autoUpdater as unknown as {
       squirrelDownloadedUpdate?: boolean;
+      readonly nativeUpdater?: Electron.AutoUpdater;
       prependListener: (eventName: string, listener: () => void) => void;
       removeListener: (eventName: string, listener: () => void) => void;
     };
@@ -76,8 +83,15 @@ const trackSquirrelRestaging = Effect.acquireRelease(
     const restage = () => {
       mac.squirrelDownloadedUpdate = false;
     };
+    const failed = (error: Error) => {
+      if (!mac.squirrelDownloadedUpdate) stagingErrors.add(error);
+    };
+    mac.nativeUpdater?.prependListener("error", failed);
     mac.prependListener("update-downloaded", restage);
-    return () => mac.removeListener("update-downloaded", restage);
+    return () => {
+      mac.nativeUpdater?.removeListener("error", failed);
+      mac.removeListener("update-downloaded", restage);
+    };
   }),
   (release) => Effect.sync(() => release?.()),
 );

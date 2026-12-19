@@ -164,6 +164,47 @@ it("repairs a damaged install on retry without replacing it on failed download o
   }
 });
 
+it("removes only the embedded runtime on uninstall and can install again", async () => {
+  await using test = await fixture();
+  const { spec, tarball } = await makeRuntimeTarball(test.root, "0.1.33");
+  const host = createT3Host(test.root, spec);
+  const runtime = NodePath.join(test.root, "runtime");
+  const draft = NodePath.join(test.root, "Workspace", "draft.txt");
+  const data = NodePath.join(test.root, "profile", "history");
+  test.download.mockResolvedValueOnce(new Response(new Uint8Array(tarball)));
+  try {
+    await host.open();
+    await expect(host.removeRuntime()).rejects.toThrow("still running");
+  } finally {
+    await host.stop();
+  }
+  await NodeFSP.writeFile(draft, "unsent");
+  await NodeFSP.writeFile(data, "chats");
+  const neighbor = NodePath.join(runtime, "unrelated");
+  await NodeFSP.mkdir(neighbor);
+  await NodeFSP.writeFile(NodePath.join(neighbor, "note"), "kept");
+  expect(await NodeFSP.readdir(runtime)).toContain(spec.version);
+  await host.removeRuntime();
+  await host.removeRuntime();
+  await expect(NodeFSP.stat(NodePath.join(runtime, spec.version))).rejects.toMatchObject({
+    code: "ENOENT",
+  });
+  await expect(NodeFSP.stat(NodePath.join(runtime, "installed.json"))).rejects.toMatchObject({
+    code: "ENOENT",
+  });
+  expect(await NodeFSP.readFile(draft, "utf8")).toBe("unsent");
+  expect(await NodeFSP.readFile(data, "utf8")).toBe("chats");
+  expect(await NodeFSP.readFile(NodePath.join(neighbor, "note"), "utf8")).toBe("kept");
+  test.download.mockResolvedValueOnce(new Response(new Uint8Array(tarball)));
+  expect(await host.install(new AbortController().signal, () => {})).toBe(spec.version);
+  expect(test.download).toHaveBeenCalledTimes(2);
+  const moved = NodePath.join(test.root, "moved");
+  await NodeFSP.rename(runtime, moved);
+  await NodeFSP.symlink(moved, runtime, "dir");
+  await expect(host.removeRuntime()).rejects.toThrow();
+  expect((await NodeFSP.stat(NodePath.join(moved, spec.version, "t3"))).isFile()).toBe(true);
+});
+
 it("reclaims only interrupted staging directories whose owner has exited before retry", async () => {
   await using test = await fixture();
   const base = NodePath.join(test.root, "runtime");
