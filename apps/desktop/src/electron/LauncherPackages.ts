@@ -1118,7 +1118,12 @@ export function createLauncherPackages(
       );
       if (!name) return new Response(null, { status: 400 });
       const headers = {
-        "Content-Type": Option.getOrElse(Mime.getType(name), () => "application/octet-stream"),
+        // Both stock and built indexes pass through injectIndex as UTF-8 strings.
+        // Some guests omit a charset declaration, so Chromium would guess Windows-1252.
+        "Content-Type":
+          name === "index.html"
+            ? "text/html; charset=utf-8"
+            : Option.getOrElse(Mime.getType(name), () => "application/octet-stream"),
         "Content-Security-Policy": policyFor(id),
         "X-Content-Type-Options": "nosniff",
         "Cache-Control": "no-store",

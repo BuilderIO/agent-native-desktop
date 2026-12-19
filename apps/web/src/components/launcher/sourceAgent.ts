@@ -4,6 +4,8 @@ import {
   DESKTOP_APP_ACTIVATION_PROTOCOL_VERSION,
   type DesktopAppActivationPlatform,
   type ScopedThreadRef,
+  type ScopedProjectRef,
+  type ThreadId,
   type ProjectId,
   type ProviderInstanceId,
   type ModelSelection,
@@ -111,11 +113,39 @@ export function preferredAppChoice(
   return capable ? { ...choice, purpose } : undefined;
 }
 
+async function openSourceProject(
+  host: ReturnType<typeof useAdaptationHost>,
+  platform: DesktopAppActivationPlatform,
+  workspace: string | null,
+  begin: (project: ScopedProjectRef) => Promise<{ threadId: ThreadId }>,
+) {
+  // A reviewed edit copy disappears after apply. Keep its chat in the same
+  // durable scratch project as other Store jobs, including after a restart.
+  if (workspace === null) {
+    if (!host.localId) throw new Error("The local environment is unavailable.");
+    const opened = await host.openScratch({ environmentId: host.localId, input: {} });
+    if (opened._tag === "Failure") throw squashAtomCommandFailure(opened);
+    await begin({ environmentId: opened.value.environmentId, projectId: opened.value.id });
+    return;
+  }
+  const result = await host.local.open(
+    {
+      version: DESKTOP_APP_ACTIVATION_PROTOCOL_VERSION,
+      requestId: randomUUID(),
+      type: "open-workspace",
+      workspaceRoot: workspace,
+      platform,
+    },
+    begin,
+  );
+  if (!result.ok) throw new Error(result.message);
+}
+
 export async function startSourceAgent(
   host: ReturnType<typeof useAdaptationHost>,
   platform: DesktopAppActivationPlatform,
   { selection, name, auth, purpose }: ReturnType<typeof choices>[number],
-  workspace: string,
+  workspace: string | null,
   prompt: string,
   title: string,
   onStart: (ref: ScopedThreadRef, runtimeMode: RuntimeMode) => void,
@@ -126,77 +156,66 @@ export async function startSourceAgent(
   },
   signal?: AbortSignal,
 ) {
-  const { local, localId, currentConfig, start } = host;
+  const { localId, currentConfig, start } = host;
   let ref: ScopedThreadRef | undefined;
-  const result = await local.open(
-    {
-      version: DESKTOP_APP_ACTIVATION_PROTOCOL_VERSION,
-      requestId: randomUUID(),
-      type: "open-workspace",
-      workspaceRoot: workspace,
-      platform,
-    },
-    async ({ environmentId, projectId }) => {
-      signal?.throwIfAborted();
-      const now = currentConfig();
-      const actual = preferredAppChoice(now, {
-        instanceId: selection.instanceId,
-        projectId,
-        purpose,
-      });
-      if (
-        environmentId !== localId ||
-        !actual ||
-        actual.name !== name ||
-        actual.auth.endpoint !== auth.endpoint ||
-        actual.auth.email !== auth.email ||
-        actual.auth.label !== auth.label ||
-        actual.auth.profileId !== auth.profileId ||
-        actual.auth.workspaceId !== auth.workspaceId ||
-        actual.selection.model !== selection.model
-      )
-        throw new Error("The connected model changed. Choose the account again.");
-      const threadId = newThreadId();
-      const createdAt = new Date().toISOString();
+  await openSourceProject(host, platform, workspace, async ({ environmentId, projectId }) => {
+    signal?.throwIfAborted();
+    const now = currentConfig();
+    const actual = preferredAppChoice(now, {
+      instanceId: selection.instanceId,
+      projectId,
+      purpose,
+    });
+    if (
+      environmentId !== localId ||
+      !actual ||
+      actual.name !== name ||
+      actual.auth.endpoint !== auth.endpoint ||
+      actual.auth.email !== auth.email ||
+      actual.auth.label !== auth.label ||
+      actual.auth.profileId !== auth.profileId ||
+      actual.auth.workspaceId !== auth.workspaceId ||
+      actual.selection.model !== selection.model
+    )
+      throw new Error("The connected model changed. Choose the account again.");
+    const threadId = newThreadId();
+    const createdAt = new Date().toISOString();
 
-      const shared = {
-        modelSelection: selection,
-        runtimeMode:
-          now?.settings.projectSettingsOverrides?.[projectId]?.defaultRuntimeMode ??
-          now?.settings.defaultRuntimeMode ??
-          "auto",
-        interactionMode: "default" as const,
-        createdAt,
-      };
-      if (prepared?.claim && !(await prepared.claim(scopeThreadRef(environmentId, threadId))))
-        throw new Error("The update changed.");
-      signal?.throwIfAborted();
-      const response = await start({
-        environmentId,
-        input: {
-          ...shared,
-          threadId,
-          titleSeed: title,
-          message: {
-            messageId: prepared?.messageId ?? newMessageId(),
-            role: "user",
-            text: prompt,
-            attachments: [],
-            ...(prepared && { context: prepared.context }),
-          },
-          bootstrap: {
-            createThread: { ...shared, projectId, title, branch: null, worktreePath: null },
-          },
+    const shared = {
+      modelSelection: selection,
+      runtimeMode:
+        now?.settings.projectSettingsOverrides?.[projectId]?.defaultRuntimeMode ??
+        now?.settings.defaultRuntimeMode ??
+        "auto",
+      interactionMode: "default" as const,
+      createdAt,
+    };
+    if (prepared?.claim && !(await prepared.claim(scopeThreadRef(environmentId, threadId))))
+      throw new Error("The update changed.");
+    signal?.throwIfAborted();
+    const response = await start({
+      environmentId,
+      input: {
+        ...shared,
+        threadId,
+        titleSeed: title,
+        message: {
+          messageId: prepared?.messageId ?? newMessageId(),
+          role: "user",
+          text: prompt,
+          attachments: [],
+          ...(prepared && { context: prepared.context }),
         },
-      });
-      if (response._tag === "Failure") throw squashAtomCommandFailure(response);
-      ref = scopeThreadRef(environmentId, threadId);
-      onStart(ref, shared.runtimeMode);
-      return { threadId };
-    },
-  );
-  if (!result.ok) throw new Error(result.message);
-
+        bootstrap: {
+          createThread: { ...shared, projectId, title, branch: null, worktreePath: null },
+        },
+      },
+    });
+    if (response._tag === "Failure") throw squashAtomCommandFailure(response);
+    ref = scopeThreadRef(environmentId, threadId);
+    onStart(ref, shared.runtimeMode);
+    return { threadId };
+  });
   if (!ref) throw new Error("The agent could not start.");
   return ref;
 }

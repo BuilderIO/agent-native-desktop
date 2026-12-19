@@ -6,7 +6,7 @@
   "description": "Find acronyms used before you spell them out.",
   "summary": "Find acronyms used before you spell them out.",
   "base": "261c6192c03d90fe6de6ca2ccd4beae37f865159",
-  "version": 1,
+  "version": 2,
   "defaultOn": false,
   "icon": "assets/icon.svg",
   "promoTile": "assets/preview-1.webp",

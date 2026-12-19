@@ -335,7 +335,26 @@ function tokenizeJsTs(source: string): SyntaxToken[] {
     }
     normalized.push(tok);
   }
-  return normalized;
+  return dropArrowParens(normalized);
+}
+
+// Prettier adds or removes the parentheses around a lone arrow parameter: x => y and (x) => y match.
+function dropArrowParens(tokens: SyntaxToken[]): SyntaxToken[] {
+  return tokens.filter((tok, idx) => {
+    if (tok.raw === "(") {
+      return !(
+        tokens[idx + 1]?.kind === "ident" &&
+        tokens[idx + 2]?.raw === ")" &&
+        tokens[idx + 3]?.raw === "=>"
+      );
+    }
+    return !(
+      tok.raw === ")" &&
+      tokens[idx - 2]?.raw === "(" &&
+      tokens[idx - 1]?.kind === "ident" &&
+      tokens[idx + 1]?.raw === "=>"
+    );
+  });
 }
 
 function tokenizeJson(source: string): SyntaxToken[] {
@@ -1053,7 +1072,16 @@ function tokenizeJsTs(source) {
     if (tok.kind === "punct" && tok.raw === ";" && parenDepth === 0) continue;
     normalized.push(tok);
   }
-  return normalized;
+  return dropArrowParens(normalized);
+}
+
+function dropArrowParens(tokens) {
+  return tokens.filter((tok, idx) => {
+    if (tok.raw === "(") {
+      return !(tokens[idx + 1]?.kind === "ident" && tokens[idx + 2]?.raw === ")" && tokens[idx + 3]?.raw === "=>");
+    }
+    return !(tok.raw === ")" && tokens[idx - 2]?.raw === "(" && tokens[idx - 1]?.kind === "ident" && tokens[idx + 1]?.raw === "=>");
+  });
 }
 
 function tokenizeCss(source) {

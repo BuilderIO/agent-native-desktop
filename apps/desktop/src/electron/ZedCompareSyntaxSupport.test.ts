@@ -130,6 +130,21 @@ describe("ZedCompareSyntaxSupport", () => {
     expect(report).toContain("formatting lines ignored");
   });
 
+  it("treats parentheses around a lone arrow parameter as formatting", () => {
+    const result = compareSyntaxSources(
+      "const f = items.map(i => i.price);\n",
+      "const f = items\n  .map((i) => i.price);\n",
+      "src/pricing.ts",
+    );
+    expect(result.changes).toHaveLength(0);
+    const real = compareSyntaxSources(
+      "const f = x => x + 1;\n",
+      "const f = (x) => x + 2;\n",
+      "a.ts",
+    );
+    expect(real.changes).toHaveLength(1);
+  });
+
   it("isolates the single changed expression inside a heavily reformatted TypeScript file", () => {
     const result = compareSyntaxSources(
       SAMPLE_TS_BEFORE,

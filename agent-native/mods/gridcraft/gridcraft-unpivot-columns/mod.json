@@ -6,7 +6,7 @@
   "description": "Turn columns into rows on a new sheet. Keep the original intact.",
   "summary": "Turn columns into rows on a new sheet. Keep the original intact.",
   "base": "fc9fd456b70041e7beced6d295085b83349c3ea3",
-  "version": 1,
+  "version": 2,
   "defaultOn": false,
   "icon": "assets/icon.svg",
   "promoTile": "assets/preview-1.webp",

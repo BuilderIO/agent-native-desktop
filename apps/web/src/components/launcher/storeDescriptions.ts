@@ -693,7 +693,7 @@ const descriptions: Readonly<Record<string, string>> = {
     "Select unlocked visible shapes with the same solid fill or stroke without touching gradients or inherited styles.",
   ),
   "svgedit-merge-shades": msg(
-    "Preview near-identical solid fills from the palette and consolidate them in one undo step.",
+    "Preview similar fills on the canvas, then merge them in one undoable step.",
   ),
   "graphviz-trace-branch": msg(
     "Right-click any rendered node to dim unreachable nodes without rewriting your DOT source. Press Escape to clear.",

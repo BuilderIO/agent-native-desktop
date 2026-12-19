@@ -681,10 +681,10 @@ index 3e83f0f..bddd510 100644
        // The slideshow panel only opens once the composition loads and turns out to be one.
 diff --git a/packages/studio/src/utils/linkedNarration.test.ts b/packages/studio/src/utils/linkedNarration.test.ts
 new file mode 100644
-index 0000000..fd684c7
+index 0000000..cbd5a06
 --- /dev/null
 +++ b/packages/studio/src/utils/linkedNarration.test.ts
-@@ -0,0 +1,236 @@
+@@ -0,0 +1,245 @@
 +import { describe, expect, it } from "vitest";
 +import {
 +  NarrationAssetConflictError,
@@ -920,13 +920,22 @@ index 0000000..fd684c7
 +    expect(updated.cues[1].wordTimingMethod).toBe("proportional-estimate");
 +    expect(updated.cues[1].words).toHaveLength(4);
 +  });
++
++  it("measures streamed WAVs whose declared data size exceeds the file", () => {
++    const wav = makeMinimalPcmWav(2);
++    const copy = new Uint8Array(wav.byteLength);
++    copy.set(wav);
++    new DataView(copy.buffer).setUint32(40, 0xffffffff, true);
++    expect(parseWavDurationSeconds(copy.buffer)).toBeCloseTo(2, 2);
++    expect(parseWavDurationSeconds(copy.buffer.slice(0, 44 + 22050 * 2))).toBeCloseTo(1, 2);
++  });
 +});
 diff --git a/packages/studio/src/utils/linkedNarration.ts b/packages/studio/src/utils/linkedNarration.ts
 new file mode 100644
-index 0000000..37718e4
+index 0000000..664b91d
 --- /dev/null
 +++ b/packages/studio/src/utils/linkedNarration.ts
-@@ -0,0 +1,500 @@
+@@ -0,0 +1,501 @@
 +export interface LinkedNarrationWord {
 +  word: string;
 +  start: number;
@@ -1407,7 +1416,8 @@ index 0000000..37718e4
 +    if (chunkId === "fmt " && dataStart + 12 <= buffer.byteLength) {
 +      byteRate = view.getUint32(dataStart + 8, true);
 +    } else if (chunkId === "data") {
-+      dataSize = chunkSize;
++      // Streamed or truncated WAVs declare a data size (often 0xFFFFFFFF) larger than the file.
++      dataSize = Math.min(chunkSize, buffer.byteLength - dataStart);
 +      break;
 +    }
 +    offset = dataStart + chunkSize + (chunkSize % 2);

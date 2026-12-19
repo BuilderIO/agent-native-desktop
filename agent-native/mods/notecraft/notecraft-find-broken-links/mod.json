@@ -6,7 +6,7 @@
   "description": "Scan your notebooks from search and list unresolved local link targets without creating new pages.",
   "summary": "Scan your notebooks from search and list unresolved local link targets without creating new pages.",
   "base": "f3b267d4c2e13ea82058001ad140839b9d851b0e",
-  "version": 1,
+  "version": 2,
   "defaultOn": false,
   "icon": "assets/icon.svg",
   "promoTile": "assets/preview-1.webp",

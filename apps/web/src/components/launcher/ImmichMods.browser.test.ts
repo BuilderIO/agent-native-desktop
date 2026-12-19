@@ -57,6 +57,30 @@ it("ranks a hard edge before a flat preview without changing Keep or exposing bl
   expect([...cards].map((card) => card.style.order)).toEqual(["", ""]);
 });
 
+it("ranks the readable photos and puts one that will not load last", async () => {
+  const canvas = document.createElement("canvas");
+  const context = canvas.getContext("2d")!;
+  context.fillRect(0, 0, 300, 150);
+  const sharp = canvas.toDataURL();
+  const { doc } = guest(
+    "/utilities/duplicates",
+    `<div><button>Keep all</button></div>
+    <div class="overflow-x-auto"><div class="flex-nowrap">
+    <div><button aria-pressed="true"><img src="data:image/png;base64,broken"></button></div>
+    <div><button aria-pressed="false"><img src="${sharp}"></button></div>
+    </div></div>`,
+    rank,
+  );
+  const trigger = doc.querySelector<HTMLButtonElement>("[data-sharpness]")!;
+  trigger.click();
+  doc.querySelector<HTMLButtonElement>("[popover] button")!.click();
+  await expect.poll(() => trigger.disabled).toBe(false);
+  const cards = doc.querySelectorAll<HTMLElement>(".flex-nowrap > div");
+  expect([...cards].map((card) => card.style.order)).toEqual(["1", "0"]);
+  expect(trigger.textContent).toBe("Sharpness ▾");
+  expect(cards[0]!.querySelector("[data-rank]")?.textContent).toBe("2");
+});
+
 it("shares viewer zoom, routes Favorite to the active photo and leaves the pair selected on close", async () => {
   const { doc, route, navigation } = guest(
     "/photos",

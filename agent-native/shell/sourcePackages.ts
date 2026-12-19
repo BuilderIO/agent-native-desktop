@@ -135,7 +135,8 @@ export const sourcePackages = {
   },
   "pireel-correct-all": {
     manifest: pireelCorrect,
-    patchId: "fa10695af48abc68d11d0ff29781b49f2a6357fe3ca86a8aa74e8d4df891150f",
+    patchId: "284e63a9ffc82170af28dcce3ba4ce3053ae2200f889523e6d14e4bdfe2f5180",
+    previousPatchIds: ["fa10695af48abc68d11d0ff29781b49f2a6357fe3ca86a8aa74e8d4df891150f"],
   },
   "opendaw-strip-silence": {
     manifest: opendawStripSilence,
@@ -208,7 +209,8 @@ export const sourcePackages = {
   },
   "openslide-speaker-teleprompter": {
     manifest: openslideSpeakerTeleprompter,
-    patchId: "456607b88d56aed3cfa399808354701f02d0dbd1834fa7857d4f2b16501e0161",
+    patchId: "23908aa19fcfcde8ab6759e4e2703464e46039e8e4e12d6e6c45e8aecf2bd4bd",
+    previousPatchIds: ["456607b88d56aed3cfa399808354701f02d0dbd1834fa7857d4f2b16501e0161"],
   },
   "univer-agent-mentions": {
     manifest: univerAgentMentions,
@@ -241,7 +243,8 @@ export const sourcePackages = {
   },
   "univer-keep-latest": {
     manifest: univerKeepLatest,
-    patchId: "7839b15e9b1a879e4cced06d7d9a77f1b7dff5f8d9073cad570b740e961aa8d6",
+    patchId: "e72f01582dbdbbae6272a46dabf12a64a8ad1462bf5ab1658b81757e617d1223",
+    previousPatchIds: ["7839b15e9b1a879e4cced06d7d9a77f1b7dff5f8d9073cad570b740e961aa8d6"],
   },
   "univer-highlight-duplicates": {
     manifest: univerHighlightDuplicates,
@@ -329,7 +332,8 @@ export const sourcePackages = {
   },
   "pdfcraft-interleave-scans": {
     manifest: pdfcraftInterleaveScans,
-    patchId: "77643005ce18a945e57d225b17ae3f7eacfdb01dd9ca85b11100395957c27aef",
+    patchId: "7d28e5e5d1cb2b2540d1705eb526c5dd2c300e9d5d7d0b7b08e5d6256dc97c3c",
+    previousPatchIds: ["77643005ce18a945e57d225b17ae3f7eacfdb01dd9ca85b11100395957c27aef"],
   },
   "pdfcraft-split-spreads": {
     manifest: pdfcraftSplitSpreads,
@@ -341,7 +345,8 @@ export const sourcePackages = {
   },
   "deckcraft-flag-overflow": {
     manifest: deckcraftFlagOverflow,
-    patchId: "63d67c8695d795852c5bf18d4126d97754ef50949718e94c1c61cbd9c93aca7e",
+    patchId: "5c85486392f847df6c3780c4f1b66d4a04ab8c438622813b5f6f27227b589ea9",
+    previousPatchIds: ["63d67c8695d795852c5bf18d4126d97754ef50949718e94c1c61cbd9c93aca7e"],
   },
   "wordcraft-find-repeats": {
     manifest: wordcraftFindRepeats,
@@ -349,7 +354,8 @@ export const sourcePackages = {
   },
   "wordcraft-check-acronyms": {
     manifest: wordcraftCheckAcronyms,
-    patchId: "eac5472482ed122311eb922aeeced90d728a798d1d5748dc648bdcd9fd0a16f1",
+    patchId: "af0797a1e9d238c9b8a0be964374947b03662250640b31747ac933cc4fec5e8b",
+    previousPatchIds: ["eac5472482ed122311eb922aeeced90d728a798d1d5748dc648bdcd9fd0a16f1"],
   },
   "designcraft-size-cover": {
     manifest: designcraftSizeCover,
@@ -401,7 +407,8 @@ export const sourcePackages = {
   },
   "gridcraft-unpivot-columns": {
     manifest: gridcraftUnpivotColumns,
-    patchId: "26836960c1b3d22deda351f6b32181a716a0d8592a1ae565b5ff9c40a72a76bc",
+    patchId: "9dd953a70ffe4289a58223213e9c9bccc1f178289a458e8053c13a39546af3f0",
+    previousPatchIds: ["26836960c1b3d22deda351f6b32181a716a0d8592a1ae565b5ff9c40a72a76bc"],
   },
   "gridcraft-compare-sheets": {
     manifest: gridcraftCompareSheets,
@@ -413,7 +420,8 @@ export const sourcePackages = {
   },
   "notecraft-find-broken-links": {
     manifest: notecraftFindBrokenLinks,
-    patchId: "4916df6043c5dc2fc48c6898e540caabbedd4cb9d950f838310078ba67d0cf75",
+    patchId: "da18e42578d9ef948815b5ff86c71341b59e4f6dfc9e06644e74543f2d7b4f96",
+    previousPatchIds: ["4916df6043c5dc2fc48c6898e540caabbedd4cb9d950f838310078ba67d0cf75"],
   },
   "mailcraft-split-inbox": {
     manifest: mailcraftSplitInbox,
@@ -421,7 +429,8 @@ export const sourcePackages = {
   },
   "mailcraft-check-audience": {
     manifest: mailcraftCheckAudience,
-    patchId: "332f89dcd75643c08f70398079746a92cd14ae80710f41bf676f0c0214faf0c7",
+    patchId: "e1c3137c1c6e12a772cdc74b81493ae27135c3f8d1125f52f9d034e2664df67b",
+    previousPatchIds: ["332f89dcd75643c08f70398079746a92cd14ae80710f41bf676f0c0214faf0c7"],
   },
   "vectorcraft-compare-gaps": {
     manifest: vectorcraftCompareGaps,
@@ -465,8 +474,11 @@ export const sourcePackages = {
   },
   "hyperframes-narration": {
     manifest: hyperframesNarration,
-    patchId: "fb20aeb3dfda71af2a721c204f0de796150bf7b26ed7e0ed1d1b05b61384858a",
-    previousPatchIds: ["ea197b67574c85b6dd9564946b6cf2d0cee63e241ba0b30409cc005d075b109f"],
+    patchId: "f9d0de1900ea02a9dad656ec0458f8b6209f2577f6272e9c093698640b582264",
+    previousPatchIds: [
+      "fb20aeb3dfda71af2a721c204f0de796150bf7b26ed7e0ed1d1b05b61384858a",
+      "ea197b67574c85b6dd9564946b6cf2d0cee63e241ba0b30409cc005d075b109f",
+    ],
   },
   "squoosh-batch": {
     manifest: squooshBatch,

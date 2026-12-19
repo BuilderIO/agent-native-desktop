@@ -414,41 +414,43 @@ const MERGE_SHADES_SCRIPT = String.raw`(() => {
     return clusters;
   }
 
-  function applyClusters(canvas, selectedClusters) {
+  // Originals are captured while the modal is open (editing is blocked), so preview and cancel restore exactly.
+  function snapshot(el) {
+    return { el, fill: el.getAttribute("fill"), style: el.getAttribute("style") };
+  }
+  function restore(snap) {
+    if (snap.fill === null) snap.el.removeAttribute("fill"); else snap.el.setAttribute("fill", snap.fill);
+    if (snap.style === null) snap.el.removeAttribute("style"); else snap.el.setAttribute("style", snap.style);
+  }
+  function paint(el, hex) {
+    if (el.style && el.style.getPropertyValue("fill")) el.style.setProperty("fill", hex);
+    else el.setAttribute("fill", hex);
+  }
+
+  function commit(canvas, snaps, picked) {
     const history = canvas.history || {};
     const BatchCommand = history.BatchCommand;
     const ChangeElementCommand = history.ChangeElementCommand;
     const batch = BatchCommand ? new BatchCommand("Merge shades") : null;
     const changed = [];
-    for (const cluster of selectedClusters) {
+    for (const cluster of picked) {
       for (const shade of cluster.shades) {
         if (shade.hex === cluster.targetHex) continue;
         for (const el of shade.elements) {
-          const hadInline = !!(el.style && el.style.getPropertyValue("fill"));
-          const oldFill = el.getAttribute("fill");
-          const oldStyle = el.getAttribute("style");
-          if (hadInline) {
-            el.style.setProperty("fill", cluster.targetHex);
-            if (batch && ChangeElementCommand) {
-              batch.addSubCommand(new ChangeElementCommand(el, { style: oldStyle }, "Merge shades"));
-            }
-          } else {
-            el.setAttribute("fill", cluster.targetHex);
-            if (batch && ChangeElementCommand) {
-              batch.addSubCommand(new ChangeElementCommand(el, { fill: oldFill }, "Merge shades"));
-            }
+          const snap = snaps.get(el);
+          paint(el, cluster.targetHex);
+          if (batch && ChangeElementCommand) {
+            const old = snap.style !== null && el.style.getPropertyValue("fill") ? { style: snap.style } : { fill: snap.fill };
+            batch.addSubCommand(new ChangeElementCommand(el, old, "Merge shades"));
           }
           changed.push(el);
         }
       }
     }
-    if (changed.length && batch && canvas.undoMgr) {
-      canvas.undoMgr.addCommandToHistory(batch);
-    }
-    if (changed.length && canvas.call) {
-      canvas.call("changed", changed);
-    }
-    showToast("Merged " + changed.length + " " + (changed.length === 1 ? "shape" : "shapes") + " in 1 undo step.");
+    if (changed.length && batch && canvas.undoMgr) canvas.undoMgr.addCommandToHistory(batch);
+    if (changed.length && canvas.call) canvas.call("changed", changed);
+    const total = picked.reduce((n, c) => n + c.totalShapes, 0);
+    showToast("Merged " + total + " " + (total === 1 ? "shape" : "shapes"));
   }
 
   function openMergeShadesDialog() {
@@ -456,116 +458,120 @@ const MERGE_SHADES_SCRIPT = String.raw`(() => {
     const canvas = ed && ed.svgCanvas;
     if (!canvas) return;
     const existing = document.getElementById("an-svgedit-merge-dialog");
-    if (existing) existing.remove();
+    if (existing) return;
     const clusters = findClusters(canvas);
+    if (!clusters.length) {
+      showToast("No similar fills to merge");
+      return;
+    }
+    const snaps = new Map();
+    for (const c of clusters) for (const s of c.shades) for (const el of s.elements) snaps.set(el, snapshot(el));
+
+    if (!document.getElementById("an-svgedit-merge-style")) {
+      const st = document.createElement("style");
+      st.id = "an-svgedit-merge-style";
+      st.textContent = "#an-svgedit-merge-dialog::backdrop{background:transparent}#an-svgedit-merge-dialog button:focus-visible,#an-svgedit-merge-dialog input:focus-visible{outline:2px solid #fbb800;outline-offset:2px}";
+      document.head.append(st);
+    }
     const dialog = document.createElement("dialog");
     dialog.id = "an-svgedit-merge-dialog";
     dialog.setAttribute("aria-label", "Merge shades");
-    dialog.style.cssText = "padding:18px 20px;border-radius:10px;border:1px solid rgba(255,255,255,.16);background:#1f2329;color:#f3f4f6;font:13px/1.45 system-ui,-apple-system,sans-serif;width:min(440px,92vw);box-shadow:0 18px 48px rgba(0,0,0,.45);";
-    const hdr = document.createElement("div");
-    hdr.style.cssText = "display:flex;align-items:center;justify-content:space-between;margin-bottom:10px;";
-    const h = document.createElement("strong");
+    dialog.style.cssText = "position:fixed;inset:auto 16px 64px auto;margin:0;padding:12px 14px;border-radius:6px;border:1px solid rgba(255,255,255,.22);background:#5b6669;color:#fff;font:13px/1.4 system-ui,-apple-system,sans-serif;width:260px;box-shadow:0 8px 24px rgba(0,0,0,.35);";
+    const h = document.createElement("div");
     h.textContent = "Merge shades";
-    h.style.fontSize = "14px";
-    const closeBtn = document.createElement("button");
-    closeBtn.type = "button";
-    closeBtn.textContent = "×";
-    closeBtn.setAttribute("aria-label", "Close");
-    closeBtn.style.cssText = "background:none;border:none;color:#9ca3af;font-size:18px;cursor:pointer;padding:0 4px;";
-    closeBtn.onclick = () => dialog.close();
-    hdr.append(h, closeBtn);
-    dialog.append(hdr);
+    h.style.cssText = "font-weight:600;margin-bottom:8px;";
+    dialog.append(h);
 
-    if (!clusters.length) {
-      const empty = document.createElement("p");
-      empty.textContent = "No near-identical solid fills found on unlocked visible shapes.";
-      empty.style.cssText = "color:#9ca3af;margin:8px 0 14px;";
-      dialog.append(empty);
-    } else {
-      const desc = document.createElement("p");
-      desc.textContent = "Consolidate near-identical solid fills into one swatch in a single undo step. Gradients and inherited styles stay untouched.";
-      desc.style.cssText = "color:#9ca3af;font-size:12px;margin:0 0 12px;";
-      dialog.append(desc);
-      const list = document.createElement("div");
-      list.style.cssText = "display:flex;flex-direction:column;gap:8px;max-height:260px;overflow:auto;margin-bottom:14px;";
-      const checks = [];
-      for (const cluster of clusters) {
-        const row = document.createElement("label");
-        row.style.cssText = "display:flex;align-items:center;gap:10px;padding:8px 10px;border-radius:8px;background:#2b313a;border:1px solid rgba(255,255,255,.1);cursor:pointer;";
-        const cb = document.createElement("input");
-        cb.type = "checkbox";
-        cb.checked = true;
-        checks.push({ cb, cluster });
-        const swatches = document.createElement("div");
-        swatches.style.cssText = "display:flex;align-items:center;gap:4px;";
-        for (const s of cluster.shades) {
-          const dot = document.createElement("span");
-          dot.title = s.hex + " (" + s.count + ")";
-          dot.style.cssText = "width:16px;height:16px;border-radius:4px;border:1px solid rgba(255,255,255,.28);background:" + s.hex;
-          swatches.append(dot);
-        }
-        const arrow = document.createElement("span");
-        arrow.textContent = "->";
-        arrow.style.cssText = "color:#9ca3af;font-size:11px;margin:0 2px;";
-        const targetDot = document.createElement("span");
-        targetDot.style.cssText = "width:18px;height:18px;border-radius:4px;border:2px solid #f3f4f6;background:" + cluster.targetHex;
-        const info = document.createElement("span");
-        info.style.cssText = "flex:1;font-size:12px;";
-        info.textContent = cluster.shades.length + " shades -> " + cluster.targetHex + " (" + cluster.totalShapes + " shapes)";
-        row.append(cb, swatches, arrow, targetDot, info);
-        list.append(row);
+    const list = document.createElement("div");
+    list.style.cssText = "display:flex;flex-direction:column;gap:4px;max-height:220px;overflow:auto;margin-bottom:10px;";
+    const checks = [];
+    const render = () => {
+      for (const snap of snaps.values()) restore(snap);
+      for (const { cb, cluster } of checks) {
+        if (!cb.checked) continue;
+        for (const shade of cluster.shades) for (const el of shade.elements) paint(el, cluster.targetHex);
       }
-      dialog.append(list);
-
-      const footer = document.createElement("div");
-      footer.style.cssText = "display:flex;justify-content:flex-end;gap:8px;";
-      const cancelBtn = document.createElement("button");
-      cancelBtn.type = "button";
-      cancelBtn.textContent = "Cancel";
-      cancelBtn.style.cssText = "padding:6px 12px;border-radius:6px;border:1px solid rgba(255,255,255,.16);background:transparent;color:#d1d5db;cursor:pointer;font:12px system-ui,sans-serif;";
-      cancelBtn.onclick = () => dialog.close();
-      const applyBtn = document.createElement("button");
-      applyBtn.type = "button";
-      applyBtn.id = "an-svgedit-merge-apply";
-      applyBtn.textContent = "Merge selected";
-      applyBtn.style.cssText = "padding:6px 14px;border-radius:6px;border:none;background:#2563eb;color:#fff;font:600 12px system-ui,sans-serif;cursor:pointer;";
-      applyBtn.onclick = () => {
-        const picked = checks.filter((x) => x.cb.checked).map((x) => x.cluster);
-        dialog.close();
-        if (picked.length) applyClusters(canvas, picked);
-      };
-      footer.append(cancelBtn, applyBtn);
-      dialog.append(footer);
+      const n = checks.filter((x) => x.cb.checked).length;
+      applyBtn.disabled = n === 0;
+      applyBtn.style.opacity = n ? "1" : ".5";
+    };
+    for (const cluster of clusters) {
+      const row = document.createElement("label");
+      row.style.cssText = "display:flex;align-items:center;gap:8px;padding:4px 2px;cursor:pointer;";
+      const cb = document.createElement("input");
+      cb.type = "checkbox";
+      cb.checked = true;
+      cb.setAttribute("aria-label", cluster.shades.length + " shades to " + cluster.targetHex);
+      cb.onchange = render;
+      checks.push({ cb, cluster });
+      const dots = document.createElement("span");
+      dots.style.cssText = "display:flex;gap:3px;";
+      for (const s of cluster.shades) {
+        const dot = document.createElement("span");
+        dot.title = s.hex;
+        dot.style.cssText = "width:14px;height:14px;border-radius:3px;border:1px solid rgba(255,255,255,.55);background:" + s.hex;
+        dots.append(dot);
+      }
+      const arrow = document.createElement("span");
+      arrow.textContent = "→";
+      arrow.setAttribute("aria-hidden", "true");
+      const target = document.createElement("span");
+      target.style.cssText = "width:18px;height:18px;border-radius:3px;border:2px solid #fff;background:" + cluster.targetHex;
+      target.title = cluster.targetHex;
+      const info = document.createElement("span");
+      info.style.cssText = "margin-left:auto;opacity:.85;font-size:12px;";
+      info.textContent = cluster.totalShapes + (cluster.totalShapes === 1 ? " shape" : " shapes");
+      row.append(cb, dots, arrow, target, info);
+      list.append(row);
     }
+    dialog.append(list);
 
-    dialog.onclose = () => dialog.remove();
+    const footer = document.createElement("div");
+    footer.style.cssText = "display:flex;justify-content:flex-end;gap:8px;";
+    const cancelBtn = document.createElement("button");
+    cancelBtn.type = "button";
+    cancelBtn.textContent = "Cancel";
+    cancelBtn.style.cssText = "padding:5px 12px;border-radius:4px;border:1px solid rgba(255,255,255,.4);background:transparent;color:#fff;cursor:pointer;font:inherit;";
+    cancelBtn.onclick = () => dialog.close("cancel");
+    const applyBtn = document.createElement("button");
+    applyBtn.type = "button";
+    applyBtn.id = "an-svgedit-merge-apply";
+    applyBtn.textContent = "Merge";
+    applyBtn.style.cssText = "padding:5px 14px;border-radius:4px;border:none;background:#fbb800;color:#1f2933;font:600 13px system-ui,sans-serif;cursor:pointer;";
+    applyBtn.onclick = () => dialog.close("merge");
+    footer.append(cancelBtn, applyBtn);
+    dialog.append(footer);
+
+    dialog.onclose = () => {
+      const picked = dialog.returnValue === "merge" ? checks.filter((x) => x.cb.checked).map((x) => x.cluster) : [];
+      for (const snap of snaps.values()) restore(snap);
+      dialog.remove();
+      if (picked.length) commit(canvas, snaps, picked);
+    };
     document.body.append(dialog);
+    render();
     dialog.showModal();
+    applyBtn.focus();
   }
 
   window.__anMergeShades = openMergeShadesDialog;
 
   function mount() {
-    const palette = document.querySelector("se-palette");
-    if (palette && palette.shadowRoot) {
-      const popup = palette.shadowRoot.getElementById("palette_popup");
-      if (popup && !popup.querySelector("#an-palette-merge-shades")) {
-        const bar = document.createElement("div");
-        bar.id = "an-palette-merge-shades";
-        bar.style.cssText = "width:100%;margin-top:6px;padding-top:6px;border-top:1px solid #e5e7eb;display:flex;justify-content:flex-end;";
-        const btn = document.createElement("button");
-        btn.type = "button";
-        btn.textContent = "Merge shades";
-        btn.style.cssText = "padding:4px 10px;border-radius:4px;border:1px solid #cbd5e1;background:#f8fafc;color:#0f172a;font:500 11px/1.3 system-ui,sans-serif;cursor:pointer;";
-        btn.onclick = (e) => {
-          e.preventDefault();
-          e.stopPropagation();
-          popup.style.display = "none";
-          openMergeShadesDialog();
-        };
-        bar.append(btn);
-        popup.append(bar);
-      }
+    const mainMenu = document.getElementById("main_button");
+    if (mainMenu && !document.getElementById("an_tool_merge_shades")) {
+      // The editor wrapper reads its nested item's shadow root during construction.
+      // Dynamic mounts use the underlying Elix item directly so its label survives upgrade.
+      const item = document.createElement("elix-menu-item");
+      item.id = "an_tool_merge_shades";
+      const label = document.createElement("span");
+      label.style.marginLeft = "7px";
+      label.textContent = "Merge shades";
+      item.append(label);
+      item.addEventListener("click", async () => {
+        await mainMenu.shadowRoot?.querySelector("elix-menu-button")?.close();
+        openMergeShadesDialog();
+      });
+      mainMenu.append(item);
     }
   }
 
@@ -585,8 +591,7 @@ export const svgeditMods: readonly LocalWebMod[] = [
   {
     id: "merge-shades",
     name: "Merge shades",
-    description:
-      "Preview near-identical solid fills from the palette and consolidate them in one undo step.",
+    description: "Preview similar fills on the canvas, then merge them in one undoable step.",
     script: MERGE_SHADES_SCRIPT,
   },
 ];

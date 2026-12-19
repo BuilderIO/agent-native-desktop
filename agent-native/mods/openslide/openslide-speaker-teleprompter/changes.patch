@@ -3,7 +3,7 @@ new file mode 100644
 index 0000000..ce034f9
 --- /dev/null
 +++ b/packages/core/src/app/components/speaker-teleprompter.tsx
-@@ -0,0 +1,213 @@
+@@ -0,0 +1,215 @@
 +import { ChevronLeft, ChevronRight, Minus, Pause, Play, Plus, Timer, X } from "lucide-react";
 +import { useEffect, useRef, useState } from "react";
 +import { cachedNotes } from "../lib/inspector/use-notes";
@@ -46,7 +46,9 @@ index 0000000..ce034f9
 +const speeds = [1, 1.5, 2, 0.5];
 +
 +export function SpeakerTeleprompter({ slideId, slide, pages, start, onExit }: Props) {
-+  const visible = pages.flatMap((page, i) => ("skipped" in page && page.skipped ? [] : [i]));
++  const shown = pages.flatMap((page, i) => ("skipped" in page && page.skipped ? [] : [i]));
++  // A deck whose pages are all skipped still has to open on something.
++  const visible = shown.length ? shown : pages.map((_, i) => i);
 +  const [position, setPosition] = useState(() => {
 +    const first = visible.findIndex((i) => i >= start);
 +    return first < 0 ? visible.length - 1 : first;

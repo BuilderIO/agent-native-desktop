@@ -3093,8 +3093,12 @@ esac\n`,
     const review = await editions.stageReviewed("squoosh");
     expect(review).toBe(await editions.diff("squoosh"));
     await editions.preview("squoosh", review);
-    expect(await (await serve("/editor?test=1")).text()).toContain("batch");
-    expect((await serve("/editor", "HEAD")).status).toBe(200);
+    const editor = await serve("/editor?test=1");
+    expect(editor.headers.get("Content-Type")).toBe("text/html; charset=utf-8");
+    expect(await editor.text()).toContain("batch");
+    const head = await serve("/editor", "HEAD");
+    expect(head.status).toBe(200);
+    expect(head.headers.get("Content-Type")).toBe(editor.headers.get("Content-Type"));
     expect((await serve("/editor/x")).status).toBe(404);
     expect((await serve("/editor", "POST")).status).toBe(405);
     expect((await serve("/")).headers.get("Content-Security-Policy")).not.toContain(

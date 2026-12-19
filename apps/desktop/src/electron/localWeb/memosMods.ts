@@ -3,6 +3,7 @@ import type { LocalWebMod } from "../LocalWebManifest.ts";
 export function memoParts(markdown: string, carry: boolean) {
   const tasks: string[] = [];
   const sections: string[][] = [];
+  const open: number[] = [];
   let fence = "";
   for (const line of markdown.split(/\r?\n/)) {
     const marker = /^\s*(`{3,}|~{3,})(.*)$/.exec(line);
@@ -12,7 +13,13 @@ export function memoParts(markdown: string, carry: boolean) {
       fence = marker[1]!;
     } else {
       if (!carry && /^ {0,3}#{1,6}(?:\s|$)/.test(line)) sections.push([]);
-      if (carry && /^\s*(?:[-*+]|\d+[.)])\s+\[ \]\s+\S/.test(line)) tasks.push(line.trimStart());
+      if (carry && /^\s*(?:[-*+]|\d+[.)])\s+\[ \]\s+\S/.test(line)) {
+        // Nest under the nearest carried parent only, so a subtask of a finished item moves up.
+        const indent = line.length - line.trimStart().length;
+        while (open.length && open.at(-1)! >= indent) open.pop();
+        tasks.push("    ".repeat(open.length) + line.trimStart());
+        open.push(indent);
+      }
     }
     sections.at(-1)?.push(line);
   }
