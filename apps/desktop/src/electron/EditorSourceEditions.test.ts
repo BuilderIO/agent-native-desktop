@@ -5213,10 +5213,9 @@ it("hands the failed step and cause from a real setup tool through the installer
     apply: async () => {},
   });
   try {
-    const [{ id }] = (await installer.handle("reviewedList")).reviewedStatus.items as [
-      { id: string },
-    ];
-    await installer.handle("reviewedInstall", [id]);
+    const [item] = (await installer.handle("reviewedList")).reviewedStatus.items;
+    if (!item) throw new Error("Expected the FigCraft mod in the installer catalog");
+    await installer.handle("reviewedInstall", [item.id]);
     await installer.idle("figcraft");
     const [row] = (await installer.handle("reviewedList")).reviewedStatus.items;
     expect(row).toMatchObject({
