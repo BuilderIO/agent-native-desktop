@@ -1222,6 +1222,11 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
         description: sourcePackages["openpencil-merge-shades"].manifest.description,
         sha256: sourcePackages["openpencil-merge-shades"].patchId,
       },
+      {
+        name: "Copy all text",
+        description: sourcePackages["openpencil-copy-all-text"].manifest.description,
+        sha256: sourcePackages["openpencil-copy-all-text"].patchId,
+      },
     ],
     webDir: ".",
     nodeMajor: 22,

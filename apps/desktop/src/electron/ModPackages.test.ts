@@ -194,6 +194,7 @@ it("validates additional source patches against their editor path policies", () 
     "pireel-correct-all",
     "openpencil-spacing-guides",
     "openpencil-remap-fonts",
+    "openpencil-copy-all-text",
     "openslide-speaker-notes",
     "jspaint-mirror-brush",
     "jspaint-tile-preview",
