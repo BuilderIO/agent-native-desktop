@@ -1,4 +1,9 @@
-import type { AppVerifyImportResult, ReviewedCommand, ScopedThreadRef } from "@t3tools/contracts";
+import type {
+  AppSetting,
+  AppVerifyImportResult,
+  ReviewedCommand,
+  ScopedThreadRef,
+} from "@t3tools/contracts";
 import { editorSourceById } from "@agent-native/shell/editorSources";
 import type { LocalWebId } from "@t3tools/shared/localWebApps";
 import type { ModListing } from "./submitListing";
@@ -256,6 +261,7 @@ type Request = {
     | "developerToolRemove"
     | "localWebMods"
     | "localWebSetMod"
+    | "setAppSetting"
     | "localWebRemove"
     | "localWebEditWorkspace"
     | "localWebEditStatus"
@@ -322,6 +328,7 @@ type Request = {
     | "nativeExternalRollbackEdit"
     | "nativeExternalRemove"
     | "captureView";
+  change?: AppSetting;
   captureKind?: AppViewCaptureKind;
   guestWebContentsId?: number;
   frequency?: "daily" | "manual" | "weekly" | "now";

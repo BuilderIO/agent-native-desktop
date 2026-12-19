@@ -533,6 +533,9 @@ it("carries the app's live state on every send and follows it from stock into de
   expect(unsupportedView.record.payload).toMatchObject({
     appId: "plannotator",
     sourceEditor: "unsupported",
+    liveAppState: expect.stringContaining(
+      "Options → Settings → Display → Text size changes document text only. Use app_set_setting",
+    ),
   });
   // Another app's pane beside the chat never takes this app's state.
   expect(

@@ -36,7 +36,7 @@ import { captureVisibleApp } from "./captureVisibleApp";
 import { applyVisibleSource } from "./applyVisibleSource";
 import { ChatGitHubImport } from "../launcher/CommunityApps";
 import { reopenRecentApp } from "../launcher/reopenRecent";
-import { prepareAttachedSource } from "../launcher/prepareAttachedSource";
+import { prepareAttachedSource, setVisibleAppSetting } from "../launcher/prepareAttachedSource";
 import { acquireAppForMessage } from "../chat/composerApps";
 import { environmentThreadDetails } from "~/state/threads";
 import {
@@ -67,6 +67,7 @@ import {
 import {
   AppAcquireRequest,
   AppControlRequest,
+  AppSettingRequest,
   AppRecentRequest,
   ChatTabsRequest,
   AppImportRequest,
@@ -99,6 +100,7 @@ const decodeInput = Schema.decodeUnknownSync(
   Schema.Union([
     AppAcquireRequest,
     AppControlRequest,
+    AppSettingRequest,
     AppRecentRequest,
     ChatTabsRequest,
     AppImportRequest,
@@ -220,6 +222,14 @@ export function WorkspaceAppAutomation({
                 environmentId,
                 () => !disposed && isVisible(request.threadId),
               );
+            } else if (input.operation === "setAppSetting") {
+              response = {
+                applied: await setVisibleAppSetting(
+                  installThread,
+                  input,
+                  () => !disposed && isVisible(request.threadId),
+                ),
+              };
             } else if (input.operation === "prepareSource") {
               response = await prepareAttachedSource(
                 { environmentId, threadId: ThreadId.make(request.threadId) },

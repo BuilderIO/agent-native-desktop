@@ -1,3 +1,4 @@
+import { ManagedProjectFolders } from "../project/ManagedProjectFolders.ts";
 import * as AppActionApprovalState from "./AppActionApprovalState.ts";
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as ActionReceipts from "./ActionReceipts.ts";
@@ -402,6 +403,7 @@ const callThroughHandler = (
       Effect.provide(
         McpHttpServer.toolkitRegistration(AgentNativeAppsToolkit, handlersLayer).pipe(
           Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
+          Layer.provide(Layer.mock(ManagedProjectFolders)({ namedProjectsRoot: "/projects" })),
           Layer.provide(
             Layer.mock(ThreadManagement.ThreadManagementService)({
               getThreadShell: (threadId) =>

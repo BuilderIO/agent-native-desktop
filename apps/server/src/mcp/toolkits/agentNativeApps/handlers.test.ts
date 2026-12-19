@@ -28,6 +28,7 @@ import * as TurnGrants from "../../../agentNativeApps/TurnGrants.ts";
 import * as AgentNativeApps from "../../../agentNativeApps/AgentNativeApps.ts";
 import * as ThreadManagement from "../../../orchestration-v2/ThreadManagementService.ts";
 import { AgentNativeAppError } from "../../../agentNativeApps/AgentNativeAppClient.ts";
+import { ManagedProjectFolders } from "../../../project/ManagedProjectFolders.ts";
 import * as ServerConfig from "../../../config.ts";
 import * as McpHttpServer from "../../McpHttpServer.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
@@ -113,6 +114,8 @@ const run = <A, E>(
     readonly runtimeMode?: "approval-required" | "auto-accept-edits" | "auto" | "full-access";
     readonly editorTurn?: {
       appId: string;
+      worktreePath?: string;
+      scratch?: boolean;
       sourceEditor?: "unsupported";
       prompt: string;
       runId: RunId;
@@ -394,11 +397,19 @@ const run = <A, E>(
                       ),
                     }
                   : {}),
+                worktreePath: appsOverrides.editorTurn?.worktreePath ?? null,
                 latestUserAuthoredMessageAt: appsOverrides.latestUserAuthoredMessageAt?.() ?? null,
               })),
           }),
         ),
         Layer.provide(layerApps),
+        Layer.provide(
+          Layer.mock(ManagedProjectFolders)({
+            namedProjectsRoot: "/projects",
+            isScratchProject: () => Effect.succeed(appsOverrides.editorTurn?.scratch === true),
+            scratchRoot: Effect.succeedSome("/scratch"),
+          }),
+        ),
         Layer.provide(Layer.succeed(TurnGrants.TurnGrants, { prepare: () => Effect.undefined })),
         Layer.provide(
           Layer.mock(ActionReceipts.ActionReceipts)({
@@ -1645,6 +1656,48 @@ describe("agent_native_app_open", () => {
               },
       },
     ),
+  );
+
+  it.effect("only changes an allowed setting on the current user turn's app", () =>
+    Effect.gen(function* () {
+      const runId = RunId.make("run:display");
+      const turn = { appId: "plannotator", prompt: "Set the text size to 19", runId };
+      const change = { app: "plannotator", setting: "textSize", value: 19 };
+      for (const [editorTurn, ceiling, allowed] of [
+        [turn, "auto", true],
+        [{ ...turn, worktreePath: "/scratch/plan", scratch: true }, "auto", true],
+        [{ ...turn, worktreePath: "/work/plan", scratch: true }, "auto", false],
+        [{ ...turn, worktreePath: "/scratch/plan" }, "auto", false],
+        [turn, "approval-required", false],
+        [{ ...turn, appId: "figcraft" }, "auto", false],
+        [
+          { ...turn, steers: [{ prompt: "Use another app", view: { appId: "drawdb" } }] },
+          "auto",
+          false,
+        ],
+      ] as const) {
+        yield* run(
+          ["preview"],
+          (call, invocations) =>
+            Effect.gen(function* () {
+              const result = yield* call("app_set_setting", change);
+              expect(result.structuredContent, text(result)).toMatchObject({
+                status: allowed ? "ok" : "unavailable",
+              });
+              expect(invocations).toHaveLength(allowed ? 1 : 0);
+              if (allowed) {
+                expect(invocations[0]).toMatchObject({
+                  operation: "workspaceApp",
+                  input: { operation: "setAppSetting", runId, change },
+                });
+              }
+            }),
+          [],
+          { ...invocation(["preview"]), runtimeModeCeiling: ceiling },
+          { editorTurn, paneResponse: () => ({ applied: true }) },
+        );
+      }
+    }),
   );
 
   it.effect(
