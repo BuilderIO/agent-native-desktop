@@ -1,4 +1,6 @@
 {
+  "33bb34629e33cf8f": "Ersätt en fras i de markerade lagrens namn utan att ändra texten på arbetsytan.",
+  "681c48929abccd06": "Byt namn på markerade lager och behåll resten av varje namn.",
   "3c81baea9a5acc65": "Markera upprepade sidor för granskning och behåll det första exemplaret av varje sida.",
   "9794c2f010c6e4c5": "Hitta dubblettsidor",
   "b705f7eddbbd2d52": "Hitta dubbletter i en sammanfogad PDF.",
@@ -15,6 +17,7 @@
   "422ced5cda40580e": "Hämta basgren",
   "47e6147265a28164": "Checka ut filer",
   "4735345a111c1581": "Initiera submoduler",
+  "fcb6bc839a758de4": "Sök och ersätt i lagernamn",
   "fd07736396b009c5": "Kör konfigurationsskript",
   "cbbdd0430fbe5fea": "Starta agent",
   "07e44eb170a90112": "Stoppad av användaren",

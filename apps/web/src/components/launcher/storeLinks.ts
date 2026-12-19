@@ -187,6 +187,7 @@ const mods = new Map([
     "texturecraft-budget-maps",
     "photocraft-darkroom",
     "photocraft-separate-texture",
+    "photocraft-layer-names",
     "photocraft-check-fringes",
     "posthog-rotate-dashboards",
     "opencode-review",

@@ -1,4 +1,6 @@
 {
+  "33bb34629e33cf8f": "Substitua uma frase nos nomes das camadas selecionadas sem alterar o texto na tela.",
+  "681c48929abccd06": "Renomeie as camadas selecionadas mantendo o restante de cada nome.",
   "3c81baea9a5acc65": "Selecione as páginas repetidas para revisar e mantenha a primeira cópia de cada uma.",
   "9794c2f010c6e4c5": "Encontrar páginas duplicadas",
   "b705f7eddbbd2d52": "Encontre páginas repetidas em um PDF combinado.",
@@ -15,6 +17,7 @@
   "422ced5cda40580e": "Buscar o branch base",
   "47e6147265a28164": "Fazer checkout dos arquivos",
   "4735345a111c1581": "Inicializar submódulos",
+  "fcb6bc839a758de4": "Localizar e substituir em nomes de camadas",
   "fd07736396b009c5": "Executar script de setup",
   "cbbdd0430fbe5fea": "Iniciar agente",
   "07e44eb170a90112": "Parado pelo usuário",

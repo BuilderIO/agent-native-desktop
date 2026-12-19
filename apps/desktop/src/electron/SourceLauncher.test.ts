@@ -3758,7 +3758,11 @@ it("reserves the filtered Excalidraw setup cost for either stock mod without cha
   expect(new Set(costs("excalidraw"))).toEqual(new Set([4]));
   expect(new Set(costs("squoosh"))).toEqual(new Set([5]));
   // The 10 GiB cold Rust build start, in the decimal GB the reservation uses.
-  expect(costs("photocraft")).toEqual([11, 11, 11, 11]);
+  const photo = editorSourceById("photocraft");
+  if (!photo?.reviewedPatchSha256) throw new Error("Missing primary PhotoCraft mod");
+  const photoCosts = costs("photocraft");
+  expect(photoCosts).toHaveLength(1 + (photo.additionalReviewedPatches?.length ?? 0));
+  expect(new Set(photoCosts)).toEqual(new Set([11]));
   expect(11 * 1_000_000_000).toBeGreaterThanOrEqual(10 * 1024 ** 3);
 });
 

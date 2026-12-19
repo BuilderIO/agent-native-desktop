@@ -1,4 +1,6 @@
 {
+  "33bb34629e33cf8f": "Reemplaza una frase en los nombres de las capas seleccionadas sin cambiar el texto del lienzo.",
+  "681c48929abccd06": "Renombra las capas seleccionadas y conserva el resto de cada nombre.",
   "3c81baea9a5acc65": "Selecciona las páginas repetidas para revisarlas y conserva la primera copia de cada una.",
   "9794c2f010c6e4c5": "Buscar páginas duplicadas",
   "b705f7eddbbd2d52": "Detecta páginas repetidas en un PDF combinado.",
@@ -15,6 +17,7 @@
   "422ced5cda40580e": "Obtener la rama base",
   "47e6147265a28164": "Hacer checkout de archivos",
   "4735345a111c1581": "Inicializar submódulos",
+  "fcb6bc839a758de4": "Buscar y reemplazar en nombres de capas",
   "fd07736396b009c5": "Ejecutar script de configuración",
   "cbbdd0430fbe5fea": "Iniciar agente",
   "07e44eb170a90112": "Detenido por el usuario",
