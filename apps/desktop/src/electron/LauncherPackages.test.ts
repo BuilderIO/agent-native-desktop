@@ -716,7 +716,10 @@ it("serves verified built source editions with matching MIME types and never fal
   await NodeFSP.writeFile(NodePath.join(editionDir, "figcraft-web.js"), "export const v = 1;");
   await NodeFSP.writeFile(NodePath.join(editionDir, "figcraft-web_bg.wasm"), "wasm-bytes");
 
-  let active: { dir: string; id: string } | undefined = { dir: editionDir, id: "edition-123456" };
+  let active: { dir: string; id: string; verifyAsset?: () => boolean } | undefined = {
+    dir: editionDir,
+    id: "edition-123456",
+  };
   const packages = createLauncherPackages(cache.path, origin, [app], Date.now, {
     resolveEdition: async (id) => (id === "figcraft" ? active : undefined),
   });
@@ -738,6 +741,9 @@ it("serves verified built source editions with matching MIME types and never fal
     const wasm = await packages.serve(new Request(url + "figcraft-web_bg.wasm"));
     expect(wasm.headers.get("Content-Type")).toBe("application/wasm");
     expect(await wasm.text()).toBe("wasm-bytes");
+    active.verifyAsset = () => false;
+    expect((await packages.serve(new Request(url + "figcraft-web_bg.wasm"))).status).toBe(404);
+    delete active.verifyAsset;
 
     expect((await packages.serve(new Request(url + "stock.wasm"))).status).toBe(404);
     expect((await packages.serve(new Request(url + "../installed.json"))).status).toBe(404);
@@ -746,6 +752,45 @@ it("serves verified built source editions with matching MIME types and never fal
     const stockHtml = await packages.serve(new Request(url));
     expect(stockHtml.headers.get("Content-Type")).toBe("text/html; charset=utf-8");
     expect(await stockHtml.text()).toContain("stock ↓69%");
+  } finally {
+    packages.close();
+  }
+});
+
+it("streams a local VectorCraft module larger than the download limit and keeps other files bounded", async () => {
+  await using cache = await tempCache();
+  const name = "vectorcraft-web_bg.wasm";
+  const path = NodePath.join(cache.path, name);
+  const magic = Buffer.from([0, 97, 115, 109]);
+  await NodeFSP.writeFile(path, magic);
+  const size = 359_600_000;
+  await NodeFSP.truncate(path, size);
+  const packages = createLauncherPackages(cache.path, origin, [], Date.now, {
+    resolveEdition: async () => ({ dir: cache.path, id: "local" }),
+  });
+  const serve = (file: string, method = "GET") =>
+    packages.serve(new Request(`t3code-dev://vectorcraft.artcraft.invalid/${file}`, { method }));
+  try {
+    const head = await serve(name, "HEAD");
+    expect(head.status).toBe(200);
+    expect(head.body).toBeNull();
+    expect(head.headers.get("Content-Length")).toBe(String(size));
+    const wasm = await serve(name);
+    expect(wasm.status).toBe(200);
+    expect(wasm.headers.get("Content-Type")).toBe("application/wasm");
+    const reader = wasm.body!.getReader();
+    try {
+      const { value } = await reader.read();
+      expect(value?.subarray(0, magic.length)).toEqual(new Uint8Array(magic));
+      expect(value?.length).toBeLessThan(size);
+    } finally {
+      await reader.cancel();
+    }
+    await NodeFSP.rename(path, path + ".js");
+    expect((await serve(name + ".js")).status).toBe(404);
+    await NodeFSP.rename(path + ".js", path);
+    await NodeFSP.truncate(path, 512 * 1024 * 1024 + 1);
+    expect((await serve(name, "HEAD")).status).toBe(404);
   } finally {
     packages.close();
   }
