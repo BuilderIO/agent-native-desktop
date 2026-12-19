@@ -119,6 +119,13 @@ visiting hosted web without an authenticated connection does not count as produc
 - **Identity.** The SDK is bootstrapped with the server's install `distinct_id` and registers
   `product` and `app_name` as `agent-native-desktop`, `app_surface: desktop`, so recordings join the
   same person as the server's events and filter apart from the public apps.
+- **Joining a recording to events.** Desktop reads the current replay session from the
+  [recorder](../../apps/web/src/lib/sessionRecording.ts) while recording is active, sampled in
+  and opted in. It sends the pair only to the environment that supplied the recording config.
+  Queued events and sessions retired at stop receive no attribution.
+  The [server](../../apps/server/src/telemetry/AnalyticsService.ts) checks the Desktop surface,
+  install identity and SDK session format. Only PostHog receives the replay session ID.
+  Other events keep their server session. Anonymous feedback stays first-party and unlinked.
 - **Masking.** `maskAllInputs: true`, `maskTextSelector: "*"` (all text), and iframes, webviews,
   images, video, canvas and `[data-ph-no-capture]` are blocked. Recordings show layout and clicks
   only, never prompts, responses, code, file names or paths.
