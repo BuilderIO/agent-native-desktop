@@ -34,6 +34,7 @@ import {
 import { waitForHttpReady as waitForHttpReadyShared } from "@t3tools/shared/httpReadiness";
 
 import * as DesktopObservability from "../app/DesktopObservability.ts";
+import * as DesktopProcessExits from "../telemetry/DesktopProcessExits.ts";
 import * as DesktopTelemetryPublisher from "../telemetry/DesktopTelemetryPublisher.ts";
 import * as DesktopNativeChannel from "../native/DesktopNativeChannel.ts";
 import * as DesktopBrowserHost from "../preview/DesktopBrowserHost.ts";
@@ -459,6 +460,12 @@ function drainBackendOutput(
 }
 
 const encodeBootstrapJson = Schema.encodeEffect(Schema.fromJsonString(DesktopBackendBootstrap));
+// A held home lock and a policy refusal are answers, not crashes.
+const EXPECTED_BACKEND_EXIT_CODES: ReadonlySet<number> = new Set([
+  SERVER_EXIT_CODE_MANAGED_POLICY,
+  SERVER_EXIT_CODE_STATE_DIR_OWNED,
+]);
+
 const decodeDesktopTelemetryControlLine = Schema.decodeUnknownEffect(
   Schema.fromJsonString(DesktopTelemetryControlMessage),
 );
@@ -1032,6 +1039,9 @@ export const makeBackendInstance = Effect.fn("makeBackendInstance")(function* (
                 }
                 // A run that never became ready is a startup failure: after the cap it must stop
                 // retrying instead of spinning on the same unusable endpoint forever.
+                if (!stopRequested) {
+                  DesktopProcessExits.recordBackendExit(exitCode, EXPECTED_BACKEND_EXIT_CODES);
+                }
                 yield* scheduleRestart(reason, exitCode, { neverReady: !wasReady });
               }
             }),
