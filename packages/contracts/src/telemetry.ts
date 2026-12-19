@@ -37,6 +37,8 @@ export const ClientTelemetryEventName = Schema.Literals([
   "desktop.mod.waitlist_submitted",
   "desktop.publish_app.clicked",
   "desktop.publish_mod.clicked",
+  "desktop.publish_app.completed",
+  "desktop.publish_mod.completed",
   "desktop.error",
 ]);
 export type ClientTelemetryEventName = typeof ClientTelemetryEventName.Type;
