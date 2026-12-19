@@ -7,7 +7,8 @@ import {
 import "~/index.css";
 import { GTProvider } from "gt-react";
 import { expect, it, vi } from "vite-plus/test";
-import { EnvironmentId, ThreadId } from "@t3tools/contracts";
+import { configureDesktopAnalytics, setDesktopEventTransportForTest } from "~/lib/analytics";
+import { EnvironmentId, ThreadId, type TelemetryTrackInput } from "@t3tools/contracts";
 import { Atom } from "effect/reactivity";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { environmentThreadDetails, environmentThreadShells } from "~/state/threads";
@@ -44,7 +45,7 @@ import {
   resolveAppInstallThread,
   subscribeInstalls,
 } from "./installSession";
-import { render } from "../../../test/render";
+import { fakeTimers, render } from "../../../test/render";
 import { TooltipProvider } from "../ui/tooltip";
 import { AppGet } from "./AppGet";
 import { NativeExternalDetailMods } from "./NativeExternalMods";
@@ -52,6 +53,8 @@ import { claimModTool, runModInstall } from "./modInstall";
 import { resolveModInstallThread } from "./modInstallProgress";
 import {
   editors,
+  acquire,
+  acquireWorkspace,
   acquireById,
   closeEditor,
   activeEditor,
@@ -185,6 +188,143 @@ function setupAgent() {
     },
   };
 }
+
+function captureInstalls() {
+  const events: TelemetryTrackInput[] = [];
+  setDesktopEventTransportForTest(null);
+  configureDesktopAnalytics({
+    getPrimaryEnvironmentId: () => local,
+    send: (_, input) => {
+      if (input.event.startsWith("desktop.app.install")) events.push(input);
+    },
+  });
+  return { events, [Symbol.dispose]: () => setDesktopEventTransportForTest(null) };
+}
+
+it.each([
+  "dismiss",
+  "stop",
+  "creation failure",
+  "failed turn",
+  "rejected send",
+  "repair",
+  "success",
+])("measures one catalog Get from accepted selection through %s", async (scenario) => {
+  using _agent = setupAgent();
+  using capture = captureInstalls();
+  const app = editors.find((entry) => entry.id === "opendaw")!;
+  const thread = nextThread();
+  const clock = vi.spyOn(Date, "now").mockReturnValue(1_000);
+  connected = false;
+  if (scenario === "creation failure")
+    createThread.mockRejectedValueOnce(new Error("/Users/private"));
+  else createThread.mockResolvedValue(thread);
+  if (scenario === "rejected send")
+    sendTurn.mockRejectedValueOnce(new Error("Offline /Users/private"));
+  const install = startAppInstall(app.id, () => false);
+  const request = acquire(app, { current: () => false, install });
+  const atSetup = capture.events.map((event) => event.event);
+  const duplicate = startAppInstall(app.id, () => false);
+  await acquire(app, { current: () => false, install: duplicate });
+  clock.mockReturnValue(3_000);
+  if (scenario === "dismiss") closeConnectAi();
+  else {
+    connected = true;
+    completeConnectAi("chatgpt", model);
+    if (scenario !== "creation failure") {
+      await vi.waitFor(() => expect(sendTurn).toHaveBeenCalledOnce());
+      if (scenario === "stop") end(thread.threadId, "interrupted");
+      if (scenario === "failed turn") end(thread.threadId, "failed");
+      if (scenario === "repair" || scenario === "success") {
+        if (scenario === "repair") {
+          source.mockResolvedValueOnce({
+            setupIssue: "failed",
+            setupError: "Rust nightly missing in /Users/private",
+          });
+          expect(await acquireFromChat(thread, app.id, "get", () => false)).toMatchObject({
+            status: "failed",
+          });
+          end(thread.threadId);
+          await vi.waitFor(() => expect(sendTurn).toHaveBeenCalledTimes(2));
+        }
+        source.mockResolvedValueOnce({ saved: true });
+        expect(await acquireFromChat(thread, app.id, "get", () => false)).toMatchObject({
+          installed: true,
+        });
+        clock.mockReturnValue(7_000);
+        end(thread.threadId);
+      }
+    }
+  }
+  await request;
+  const outcome =
+    scenario === "dismiss" || scenario === "stop"
+      ? "install_cancelled"
+      : scenario === "repair" || scenario === "success"
+        ? "installed"
+        : "install_failed";
+  expect(capture.events.map((event) => event.event)).toEqual([
+    "desktop.app.install_started",
+    "desktop.app." + outcome,
+  ]);
+  expect(atSetup).toEqual(["desktop.app.install_started"]);
+  expect(capture.events[1]?.properties).toMatchObject({
+    appId: app.id,
+    source: "store",
+    durationMs: outcome === "installed" ? 6_000 : 2_000,
+  });
+  expect(JSON.stringify(capture.events)).not.toContain("private");
+});
+
+it("counts an agent timeout as a failed Get even when the timeout cancels the pending work", async () => {
+  using _agent = setupAgent();
+  using capture = captureInstalls();
+  const app = editors.find((entry) => entry.id === "opendaw")!;
+  using _timers = fakeTimers();
+  const install = startAppInstall(app.id, () => false);
+  const request = acquire(app, { current: () => false, install });
+  await vi.advanceTimersByTimeAsync(0);
+  expect(sendTurn).toHaveBeenCalledOnce();
+  await vi.advanceTimersByTimeAsync(30 * 60_000);
+  await request;
+  expect(capture.events.map((input) => input.event)).toEqual([
+    "desktop.app.install_started",
+    "desktop.app.install_failed",
+  ]);
+  expect(capture.events[1]?.properties).toMatchObject({
+    durationMs: 30 * 60_000,
+    errorCategory: "timeout",
+  });
+});
+
+it("measures one catalog Get for a built-in workspace using only its public id", async () => {
+  using _agent = setupAgent();
+  using capture = captureInstalls();
+  const workspace = resolveWorkspaceApps(DESKTOP_WORKSPACES, DESKTOP_ORIGIN_ALLOWLIST).entries.find(
+    (entry) => entry.catalogId === "calendar-2",
+  )!;
+  const thread = nextThread();
+  createThread.mockResolvedValueOnce(thread);
+  const install = startAppInstall("calendar-2", () => false, { workspace, fromEditor: false });
+  const request = acquireWorkspace(workspace, install, vi.fn());
+  await vi.waitFor(() => expect(sendTurn).toHaveBeenCalledOnce());
+  expect(await acquireFromChat(thread, "calendar-2", "get", () => false)).toMatchObject({
+    installed: true,
+  });
+  end(thread.threadId);
+  expect(await request).toBe(true);
+  expect(capture.events.map((input) => input.event)).toEqual([
+    "desktop.app.install_started",
+    "desktop.app.installed",
+  ]);
+  for (const input of capture.events)
+    expect(input.properties).toMatchObject({
+      appId: "calendar-2",
+      appKind: "workspace",
+      source: "store",
+    });
+  expect(JSON.stringify(capture.events)).not.toContain(workspace.profileId);
+});
 
 // The turns the dispatcher sent, shown as the timeline shows them: each outcome in its own turn.
 function Timeline({ thread }: { thread: { environmentId: EnvironmentId; threadId: ThreadId } }) {

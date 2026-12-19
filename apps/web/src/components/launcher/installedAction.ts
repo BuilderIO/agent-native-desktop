@@ -1,4 +1,5 @@
 import { isSourceEditableEditor } from "@agent-native/shell/editorSources";
+import { m } from "~/i18n/messages";
 import { source, hasSource } from "./sourceClient";
 import type { AppManageRequest, AppManageResult, ScopedThreadRef } from "@t3tools/contracts";
 import {
@@ -20,10 +21,21 @@ export async function installedAction(
   action: typeof AppManageRequest.Type.action,
   signal: AbortSignal,
   thread: ScopedThreadRef,
+  current: () => boolean,
 ): Promise<typeof AppManageResult.Type> {
   const app = editors.find((item) => item.id === id);
   const unavailable = { status: "unavailable", message: messages.unavailable } as const;
   if (!app || !isAppInstalled(id)) return unavailable;
+  if (action === "uninstall") {
+    const [{ canUninstall, uninstallApp }, { removalResult }] = await Promise.all([
+      import("./uninstall"),
+      import("./removalRecovery"),
+    ]);
+    const currentChat = () => !signal.aborted && current();
+    if (!currentChat() || !canUninstall(app, isAppInstalled(id))) return unavailable;
+    const status = await uninstallApp(app, m, currentChat);
+    return { ...removalResult(status), ...(status === "ok" ? { installed: false } : {}) };
+  }
   if (action === "update") {
     if (id === "t3")
       return (await import("./manageApp")).manageApp({ target: "t3", action, thread });
