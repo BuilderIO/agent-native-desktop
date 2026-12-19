@@ -68,6 +68,7 @@ import {
 } from "../../../agentNativeApps/AgentNativeAppClient.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import { currentUserMessages } from "../../appTurn.ts";
+import { recordModIdeaGap } from "../../../feedback/modIdea.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
 import * as PreviewAutomationBroker from "../../PreviewAutomationBroker.ts";
 import { type Caller, loadCaller } from "../../threadAccess.ts";
@@ -1155,7 +1156,10 @@ const prepareSource = Effect.fn("AgentNativeApps.prepareSource")(function* (
         "This request started in another app. Leave both unchanged. If the intended app is unclear, ask which one. Otherwise use agent_native_tabs to list and activate the exact requested tab if needed. Summarize the pending change and ask the person to confirm it here. Only prepare files on a new turn attached to that app.",
     };
   if (!target) return unavailable;
-  if (turn.sourceEditor === "unsupported") return unsupportedSource;
+  if (turn.sourceEditor === "unsupported") {
+    recordModIdeaGap(target.runId, caller.id, target.appId);
+    return unsupportedSource;
+  }
   if (turn.sourceEditor !== "attached") return unavailable;
   const { runId } = target;
   const broker = yield* PreviewAutomationBroker.PreviewAutomationBroker;
@@ -1873,7 +1877,7 @@ const setAppSetting = Effect.fn("AgentNativeApps.setAppSetting")(function* (chan
 const switchToDevMode = Effect.fn("AgentNativeApps.switchToDevMode")(function* (input: {
   readonly app?: string | undefined;
 }) {
-  const { limits } = yield* loadCaller();
+  const { caller, limits } = yield* loadCaller();
   if (limits.interactionMode !== "default")
     return yield* new OrchestratorMcpFailure({
       code: "capability_denied",
@@ -1891,8 +1895,12 @@ const switchToDevMode = Effect.fn("AgentNativeApps.switchToDevMode")(function* (
       ...(native.state === undefined ? {} : { state: native.state }),
     };
   }
-  if (before.state?.supportsSourceEditing === false)
+  if (before.state?.supportsSourceEditing === false) {
+    if (caller?.activeRunId && !caller.delegatedFrom && !caller.linkOrigin) {
+      recordModIdeaGap(caller.activeRunId, caller.id, before.state.appId);
+    }
     return { ...unsupportedSource, state: before.state };
+  }
   const prepared = yield* prepareSource(before.state?.appId ?? input.app);
   const after = yield* appControl({ ...app, action: "state" }).pipe(
     Effect.orElseSucceed(() => before),

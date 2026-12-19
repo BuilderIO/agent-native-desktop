@@ -1,4 +1,7 @@
 import * as ActionReceipts from "../../../agentNativeApps/ActionReceipts.ts";
+import * as ModIdea from "../../../feedback/modIdea.ts";
+import * as ConfigProvider from "effect/ConfigProvider";
+import * as ServerSettings from "../../../serverSettings.ts";
 import { describe, expect, it } from "@effect/vitest";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import {
@@ -1896,6 +1899,19 @@ describe("agent_native_app_open", () => {
             },
           );
         }
+        // The refusal itself is what lets the pilot offer a mod idea for that run.
+        const offer = yield* ModIdea.modIdeaOffer({
+          threadId,
+          runId: RunId.make("run:edit-plan"),
+        }).pipe(
+          Effect.provide(
+            Layer.merge(
+              ServerSettings.layerTest({ agentFeedback: { mode: "on-request" } }),
+              ConfigProvider.layer(ConfigProvider.fromUnknown({ T3CODE_MOD_IDEA_PILOT: "true" })),
+            ),
+          ),
+        );
+        expect(offer).toEqual({ appId: "plannotator", appName: expect.any(String) });
       }),
   );
 

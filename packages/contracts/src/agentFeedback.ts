@@ -1,6 +1,6 @@
 import * as Schema from "effect/Schema";
 
-import { ThreadId, TurnItemId } from "./baseSchemas.ts";
+import { RunId, ThreadId, TurnItemId } from "./baseSchemas.ts";
 
 export const AgentFeedbackKind = Schema.Literals([
   "bug",
@@ -42,6 +42,33 @@ export const AgentFeedbackPreview = Schema.Struct({
 });
 export type AgentFeedbackPreview = typeof AgentFeedbackPreview.Type;
 
+/** The scrubber and the report schema both cap a field at 300 code points. */
+const MOD_IDEA_MAX_CODE_POINTS = 300;
+
+const modIdeaPrefix = (appName: string) => `${appName}: `;
+
+/** How much the person may write: the report field holds the app's name before the idea. */
+export function modIdeaBudget(appName: string): number {
+  return Math.max(0, MOD_IDEA_MAX_CODE_POINTS - [...modIdeaPrefix(appName)].length);
+}
+
+/**
+ * The whole report for a mod idea the person wrote: no trace, no chat text. The client previews
+ * it and the server rebuilds it from the same inputs, so what is shown is what is sent.
+ */
+export function modIdeaPreview(appName: string, idea: string): AgentFeedbackPreview | null {
+  const text = idea.trim();
+  if (text === "" || [...text].length > modIdeaBudget(appName)) return null;
+  return {
+    kind: "missing_capability",
+    subject: "general",
+    expected: `${modIdeaPrefix(appName)}${text}`,
+    actual: "",
+    workaround: "",
+    trace: null,
+  };
+}
+
 export const AgentFeedbackRequestStatus = Schema.Literals([
   "pending",
   "sent",
@@ -80,5 +107,50 @@ export class AgentFeedbackRequestError extends Schema.TaggedError<AgentFeedbackR
 ) {
   override get message(): string {
     return AGENT_FEEDBACK_REQUEST_FAILURE_MESSAGES[this.reason];
+  }
+}
+
+export const AgentFeedbackModIdeaOfferInput = Schema.Struct({ threadId: ThreadId, runId: RunId });
+export type AgentFeedbackModIdeaOfferInput = typeof AgentFeedbackModIdeaOfferInput.Type;
+
+export const AgentFeedbackModIdeaOffer = Schema.Struct({
+  appId: Schema.String,
+  appName: Schema.String,
+});
+export type AgentFeedbackModIdeaOffer = typeof AgentFeedbackModIdeaOffer.Type;
+
+/** No app id: the server takes it from its own record of the refusal. */
+export const AgentFeedbackModIdeaSendInput = Schema.Struct({
+  ...AgentFeedbackModIdeaOfferInput.fields,
+  requestId: Schema.String.check(Schema.isMaxLength(64)),
+  idea: Schema.String.check(Schema.isMaxLength(MOD_IDEA_MAX_CODE_POINTS * 2)),
+});
+export type AgentFeedbackModIdeaSendInput = typeof AgentFeedbackModIdeaSendInput.Type;
+
+export const AgentFeedbackModIdeaSendResult = Schema.Struct({
+  sent: Schema.Boolean,
+  duplicate: Schema.Boolean,
+});
+
+const MOD_IDEA_REFUSAL_MESSAGES = {
+  unavailable: "Mod requests are not available here.",
+  unknown_app: "Mod ideas can only be sent for apps in the public Store.",
+  invalid_idea: "Write one short idea to send.",
+  private_details: "The idea holds private details. Remove them and try again.",
+  changed_draft: "This idea was changed after it was first sent. Open the form again.",
+  failed: "Could not send the idea.",
+} as const;
+
+/** A mod idea the server will not send: nothing new was stored or sent. */
+export class FeedbackIdeaRefusedError extends Schema.TaggedError<FeedbackIdeaRefusedError>()(
+  "FeedbackIdeaRefusedError",
+  {
+    reason: Schema.Literals(
+      Object.keys(MOD_IDEA_REFUSAL_MESSAGES) as Array<keyof typeof MOD_IDEA_REFUSAL_MESSAGES>,
+    ),
+  },
+) {
+  override get message() {
+    return MOD_IDEA_REFUSAL_MESSAGES[this.reason];
   }
 }

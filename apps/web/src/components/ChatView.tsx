@@ -14,6 +14,7 @@ import {
 } from "@agent-native/shell";
 import { markChatTabClosed, useAppLaunch, useThreadReopenApp } from "../appChatStore";
 import { resolveOriginAppLabel } from "../lib/originAppLabel";
+import { ModIdeaPilot } from "./chat/ModIdeaPilot";
 import { PendingAppApprovals } from "./chat/PendingAppApprovals";
 import { APP_BASE_NAME } from "~/branding";
 import { m } from "../i18n/messages";
@@ -4507,6 +4508,17 @@ export default function ChatView(props: ChatViewProps) {
                                 messages={timelineMessages}
                                 running={phase === "running" || phase === "connecting"}
                                 onSend={sendAppMessageStable}
+                              />
+                            ) : null}
+                            {composerMounted &&
+                            !embedded &&
+                            isServerThread &&
+                            environmentId === primaryEnvironment?.environmentId ? (
+                              <ModIdeaPilot
+                                environmentId={environmentId}
+                                threadId={threadId}
+                                runId={latestRunSettled ? (activeLatestRun?.runId ?? null) : null}
+                                feedbackMode={settings.agentFeedback.mode}
                               />
                             ) : null}
                             {!composerMounted ? null : (
