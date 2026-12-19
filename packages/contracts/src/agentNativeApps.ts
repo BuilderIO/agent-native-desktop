@@ -652,6 +652,10 @@ export const EditorSceneUpdate = Schema.Struct({
   /** Documents: the exact passage inside the block to replace with text. */
   find: Schema.optionalKey(Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(1_000))),
   text: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(10_000))),
+  /** Excalidraw text only. Font size is in scene pixels. */
+  fontSize: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 512 }))),
+  textAlign: Schema.optionalKey(Schema.Literals(["left", "center", "right"])),
+  verticalAlign: Schema.optionalKey(Schema.Literals(["top", "middle", "bottom"])),
   strokeColor: Schema.optionalKey(SceneColor),
   backgroundColor: Schema.optionalKey(SceneColor),
   /** Merged into the element's customData, e.g. a Code window's snippet. */
