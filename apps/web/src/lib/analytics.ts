@@ -1,5 +1,6 @@
 import { isChunkLoadError, isChunkLoadMessage } from "./chunkReloadGuard";
 import { DESKTOP_NATIVE_WORKSPACES, isBuilderOnlyLabsApp } from "@agent-native/shell/appProfile";
+import { artcraftCatalog } from "@agent-native/shell/artcraftCatalog";
 import { isSourceEditableEditor } from "@agent-native/shell/editorSources";
 import { Schema } from "effect";
 import {
@@ -152,6 +153,16 @@ function isReviewedApp(id: string) {
 function isReportableApp(event: ClientTelemetryEventName, id: string, reviewed: boolean) {
   if (id.startsWith("local:") || id.startsWith("anapp-")) return false;
   if (reviewed) return isReviewedApp(id);
+  // A removal names an app the user chose, so only a catalog ID may ride along.
+  if (event === "desktop.app.removed") {
+    return (
+      isReviewedApp(id) ||
+      id === "dispatch" ||
+      workspaceAppIds.has(id) ||
+      isBuilderOnlyLabsApp(id) ||
+      artcraftCatalog.some((app) => app.id === id)
+    );
+  }
   if (event === "pageview" || event === "desktop.app.chat_sent") {
     return (
       id === "dispatch" ||
