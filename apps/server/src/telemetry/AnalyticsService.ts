@@ -191,11 +191,15 @@ export const wslDistroFamily = (distroName: string): string | undefined => {
 export class AnalyticsService extends Context.Service<
   AnalyticsService,
   {
-    /** Whether the event was queued to send; false when telemetry is off. */
+    /**
+     * Whether the event was queued to send; false when telemetry is off. `firstPartyOnly` queues it
+     * for Agent-Native Analytics alone, never PostHog or Amplitude, and is refused if that sink is
+     * unavailable.
+     */
     readonly record: (
       event: string,
       properties?: Readonly<Record<string, unknown>>,
-      options?: { readonly anonymous?: boolean },
+      options?: { readonly anonymous?: boolean; readonly firstPartyOnly?: boolean },
     ) => Effect.Effect<boolean>;
 
     readonly flush: Effect.Effect<void>;
@@ -660,7 +664,11 @@ export const make = Effect.gen(function* () {
         capturedAt: DateTime.formatIso(now),
       };
 
-      for (const sink of sinks) {
+      const targets = options?.firstPartyOnly
+        ? sinks.filter((sink) => sink.name === "agent-native")
+        : sinks;
+      if (targets.length === 0) return false;
+      for (const sink of targets) {
         const enqueueResult = yield* enqueueToSink(sink, entry);
         if (enqueueResult.dropped) {
           yield* Effect.logDebug("analytics buffer full; dropping oldest event", {

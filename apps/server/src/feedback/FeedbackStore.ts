@@ -228,6 +228,7 @@ const make = Effect.gen(function* () {
     errorCode?: string,
   ) {
     const { kind, subject, expected, actual, workaround, trace, userRequested, source } = report;
+    // Report text goes to Agent-Native Analytics only, never the PostHog or Amplitude sinks.
     // A report links to no install. One that left without the user seeing it carries only its
     // categories and the failed call's code; the agent's text stays in the local copy.
     const sent = yield* analytics.record(
@@ -242,7 +243,7 @@ const make = Effect.gen(function* () {
         source,
         ...dimensions,
       },
-      { anonymous: true },
+      { anonymous: true, firstPartyOnly: true },
     );
     if (!sent) {
       // A failed clear leaves the report reading as sent, on purpose: uncertain reads as sent.

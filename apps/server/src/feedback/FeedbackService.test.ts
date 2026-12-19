@@ -287,7 +287,8 @@ const harness = Effect.gen(function* () {
         }),
         Layer.mock(Analytics.AnalyticsService)({
           record: (event, properties, options) => {
-            expect(options?.anonymous).toBe(true);
+            // Report text may reach Builder's first-party Analytics only, never PostHog or Amplitude.
+            expect(options).toEqual({ anonymous: true, firstPartyOnly: true });
             return Ref.get(telemetry).pipe(
               Effect.tap((on) =>
                 on
