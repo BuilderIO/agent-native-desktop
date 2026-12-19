@@ -203,6 +203,32 @@ it("refreshes a pending shared tooltip if its label changes during the open dela
   expect(page.getByText("Copied").query()).toBeNull();
 });
 
+it("keeps a badge clickable when returning from its adjacent preview", async () => {
+  const onClick = vi.fn();
+  await using screen = await render(
+    <div className="p-40">
+      <SharedTooltipProvider>
+        <SharedTooltipTrigger
+          side="right"
+          sideOffset={0}
+          label={<button type="button">Issue details</button>}
+          render={<button type="button" onClick={onClick} />}
+        >
+          123
+        </SharedTooltipTrigger>
+      </SharedTooltipProvider>
+    </div>,
+  );
+  const badge = screen.getByRole("button", { name: "123" });
+  await userEvent.hover(badge);
+  const details = page.getByText("Issue details");
+  await userEvent.hover(details);
+  const positioner = details.element().closest<HTMLElement>('[data-slot="tooltip-positioner"]')!;
+  expect(getComputedStyle(positioner).transitionProperty).not.toMatch(/transform|left|top|all/);
+  await userEvent.click(badge);
+  expect(onClick).toHaveBeenCalledOnce();
+});
+
 it("opens a shared tooltip in place the first time", async () => {
   await using _screen = await render(
     // Away from the corner the unpositioned popup sits in, so a slide from there is a real move.
