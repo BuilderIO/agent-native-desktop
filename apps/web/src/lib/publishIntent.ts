@@ -20,6 +20,16 @@ export function trackPublishIntent(kind: "app" | "mod", entry: PublishIntentEntr
   trackDesktopEvent(`desktop.publish_${kind}.clicked`, { source: entry });
 }
 
+/**
+ * Call only after the Store confirmed a publication: a mod that is on GitHub with its listing
+ * revision, or an app whose repository the Store accepted for review. Never for a click, an
+ * approval, a cancellation, a failure or a private review. It has no properties, so no name, id,
+ * path, account, repository or listing text can ride along.
+ */
+export function trackPublishCompleted(kind: "app" | "mod"): void {
+  trackDesktopEvent(`desktop.publish_${kind}.completed`);
+}
+
 export function resetPublishIntentForTest(): void {
   lastClick.clear();
 }

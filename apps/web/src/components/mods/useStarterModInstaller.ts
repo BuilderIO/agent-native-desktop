@@ -26,7 +26,14 @@ import { useAtomCommand } from "../../state/use-atom-command";
 import { STARTER_MODS } from "../onboarding/starterCatalog";
 import { trackDesktopEvent } from "../../lib/analytics";
 import { toastManager } from "../ui/toast";
-import { changeModStatus, allowsRemoteActivation, modStatus, type ModState } from "./modState";
+import {
+  changeModStatus,
+  allowsRemoteActivation,
+  isGuestStarter,
+  modStatus,
+  starterAvailable,
+  type ModState,
+} from "./modState";
 
 type Status = ReturnType<typeof modStatus>;
 type ModChange = { readonly id: string; readonly status: Status };
@@ -53,8 +60,8 @@ type RemoteState = {
   readonly overrides: DispatchStarterSetupOverrides;
   readonly available?: readonly DispatchStarterSetupId[] | undefined;
   readonly resolved: boolean;
-  readonly checking: boolean;
-  readonly saving: boolean;
+  readonly check: symbol | null;
+  readonly saving: { readonly guest: boolean } | null;
   readonly activity: readonly Activity[];
   readonly generation: number;
   readonly error?: RemoteError | undefined;
@@ -63,8 +70,8 @@ type RemoteState = {
 const EMPTY_REMOTE_STATE: RemoteState = {
   overrides: {},
   resolved: false,
-  checking: false,
-  saving: false,
+  check: null,
+  saving: null,
   available: undefined,
   activity: [],
   generation: 0,
@@ -90,23 +97,35 @@ function setRemoteState(environmentId: EnvironmentId, patch: Partial<RemoteState
   return next;
 }
 
+// Desktop guest preferences survive Dispatch account changes.
+function resetWorkspace(current: RemoteState): RemoteState {
+  return {
+    ...EMPTY_REMOTE_STATE,
+    generation: current.generation + 1,
+    activity: current.activity.filter((entry) => isGuestStarter(entry.id)),
+    saving: current.saving?.guest ? current.saving : null,
+  };
+}
+
 async function refreshRemoteState(
   environmentId: EnvironmentId,
   reason: "focus" | "session" | "refresh" = "refresh",
 ) {
   const current = getRemoteState(environmentId);
   const switched = reason === "session";
-  if (!switched && (current.saving || current.checking)) return;
-  const pending = setRemoteState(environmentId, {
-    ...(switched ? { ...EMPTY_REMOTE_STATE, generation: current.generation + 1 } : {}),
-    checking: true,
+  if (!switched && (current.saving || current.check)) return;
+  const check = Symbol();
+  setRemoteState(environmentId, {
+    ...(switched ? resetWorkspace(current) : {}),
+    check,
     // A background recheck must not collapse the notice above the restored Store rows.
     error: switched ? undefined : current.error,
   });
   const result = await readWorkspaceStarterSetups(environmentId).catch(() => ({
     status: "unavailable" as const,
   }));
-  if (getRemoteState(environmentId) !== pending) return;
+  const pending = getRemoteState(environmentId);
+  if (pending.check !== check) return;
   if (readPrimaryEnvironmentId() !== environmentId) {
     setRemoteState(environmentId, {
       ...EMPTY_REMOTE_STATE,
@@ -120,24 +139,24 @@ async function refreshRemoteState(
       activity: pending.activity.filter(
         (entry) =>
           entry.phase === "queued" ||
+          (isGuestStarter(entry.id) && entry.phase !== "confirmed") ||
           (entry.phase === "settings-pending" &&
-            (!isDispatchStarterSetupId(entry.id) ||
-              result.overrides[entry.id] === (entry.status === "installed"))),
+            isDispatchStarterSetupId(entry.id) &&
+            result.overrides[entry.id] === (entry.status === "installed")),
       ),
       overrides: result.overrides,
       available: result.available,
       resolved: true,
-      checking: false,
+      check: null,
       error: undefined,
     });
   } else if (result.status === "sign-in-required") {
     setRemoteState(environmentId, {
-      ...EMPTY_REMOTE_STATE,
-      generation: pending.generation + 1,
+      ...resetWorkspace(pending),
       error: result.status,
     });
   } else {
-    setRemoteState(environmentId, { checking: false, error: "unavailable" });
+    setRemoteState(environmentId, { check: null, error: "unavailable" });
   }
 }
 
@@ -213,14 +232,16 @@ export function useStarterModInstaller({ observe = false } = {}) {
       return failure();
     const current = getRemoteState(environmentId);
     if (current.saving) return false;
-    if (current.checking && !current.resolved) return failure();
-    const generation = current.generation;
+    const guest = updates.every(({ id }) => isGuestStarter(id));
+    if (!guest && current.check && !current.resolved) return failure();
+    const saving = { guest };
     const stillCurrent = () => {
-      if (getRemoteState(environmentId).generation !== generation) return false;
+      const active = getRemoteState(environmentId);
+      if (active.saving !== saving) return false;
       if (readPrimaryEnvironmentId() === environmentId) return true;
       setRemoteState(environmentId, {
         ...EMPTY_REMOTE_STATE,
-        generation: generation + 1,
+        generation: active.generation + 1,
         error: undefined,
       });
       return false;
@@ -247,10 +268,10 @@ export function useStarterModInstaller({ observe = false } = {}) {
       }
       return { ...update, phase: "remote-applied" };
     });
-    // A write supersedes any background read of this session's previous settings.
+    // Only hosted changes supersede a pending workspace read.
     setRemoteState(environmentId, {
-      saving: true,
-      checking: false,
+      saving,
+      check: guest ? current.check : null,
       activity: [
         ...current.activity.filter((entry) => !batch.some((update) => update.id === entry.id)),
         ...batch,
@@ -262,8 +283,7 @@ export function useStarterModInstaller({ observe = false } = {}) {
     if (!stillCurrent()) return false;
     if (results.some((result) => result.status === "sign-in-required")) {
       setRemoteState(environmentId, {
-        ...EMPTY_REMOTE_STATE,
-        generation: generation + 1,
+        ...resetWorkspace(getRemoteState(environmentId)),
         error: "sign-in-required",
       });
       return failure("sign-in-required");
@@ -283,7 +303,7 @@ export function useStarterModInstaller({ observe = false } = {}) {
         : { ...entry, phase: "rejected", reason: "unavailable" };
     });
     setRemoteState(environmentId, {
-      overrides: { ...current.overrides, ...applied },
+      overrides: { ...getRemoteState(environmentId).overrides, ...applied },
       activity: reconciled,
     });
     const pending = reconciled.filter((entry) => entry.phase === "remote-applied");
@@ -307,7 +327,7 @@ export function useStarterModInstaller({ observe = false } = {}) {
         ? { ...entry, phase: confirmed.has(entry.id) ? "confirmed" : "settings-pending" }
         : entry,
     );
-    setRemoteState(environmentId, { saving: false, activity });
+    setRemoteState(environmentId, { saving: null, activity });
     let error: RemoteError | "persist_failed" | undefined;
     for (const { id, status } of updates) {
       const item = activity.find((entry) => entry.id === id);
@@ -348,9 +368,7 @@ export function useStarterModInstaller({ observe = false } = {}) {
     const current = getRemoteState(environmentId);
     const prior = current.activity.find((entry) => entry.id === id);
     if (
-      !current.resolved ||
-      current.checking ||
-      current.error ||
+      !starterAvailable(id, { ...current, checking: !!current.check }) ||
       prior?.phase === "queued" ||
       prior?.phase === "applying" ||
       prior?.phase === "remote-applied"
@@ -392,7 +410,7 @@ export function useStarterModInstaller({ observe = false } = {}) {
         if (
           !pending() ||
           signal.aborted ||
-          current.generation !== getRemoteState(environmentId).generation
+          (!isGuestStarter(id) && current.generation !== getRemoteState(environmentId).generation)
         )
           return false;
         if (prior?.phase === "settings-pending") release();
@@ -418,11 +436,11 @@ export function useStarterModInstaller({ observe = false } = {}) {
     ready,
     available: remote.resolved ? remote.available : undefined,
     resolved: remote.resolved,
-    saving: remote.saving,
+    saving: !!remote.saving,
     activity: remote.activity.map(displayActivity),
     queueInstall,
     cancelQueued,
-    checking: remote.checking,
+    checking: !!remote.check,
     error: remote.error,
     refresh: () => {
       if (ready) void refreshRemoteState(environmentId);

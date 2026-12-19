@@ -13,23 +13,29 @@ import { ModCard } from "./ModCard";
 import { galleryImages, ScreenshotGallery } from "./StoreGallery";
 import "~/index.css";
 
-it("shows distinct, readable Pireel artwork for the editor and each caption mod", async () => {
-  const studio = galleryImages("pireel") ?? [];
-  const imported = modImages("pireel-import-captions");
-  const corrected = modImages("pireel-correct-all");
-  expect(modImages("pireel")).toEqual(imported);
-  expect(studio).toHaveLength(3);
-  expect(imported).toHaveLength(2);
-  expect(corrected).toHaveLength(2);
-  const images = new Set([...studio, ...imported, ...corrected]);
-  expect(images.size).toBe(7);
-  for (const url of images) {
-    const image = new Image();
-    image.src = url;
-    await image.decode();
-    expect(image.naturalWidth).toBeGreaterThanOrEqual(640);
-  }
-});
+it.each([
+  ["pireel", "pireel-import-captions", "pireel-correct-all", 3],
+  ["actual-budget", "actual-budget-check-balances", "actual-budget-find-repeats", 2],
+] as const)(
+  "shows distinct, readable artwork for %s and its mods",
+  async (id, first, second, count) => {
+    const studio = galleryImages(id) ?? [];
+    const imported = modImages(first);
+    const corrected = modImages(second);
+    expect(modImages(id)).toEqual(imported);
+    expect(studio).toHaveLength(count);
+    expect(imported).toHaveLength(2);
+    expect(corrected).toHaveLength(2);
+    const images = new Set([...studio, ...imported, ...corrected]);
+    expect(images.size).toBe(count + 4);
+    for (const url of images) {
+      const image = new Image();
+      image.src = url;
+      await image.decode();
+      expect(image.naturalWidth).toBeGreaterThanOrEqual(640);
+    }
+  },
+);
 
 it("keeps Get, cancellation and removal separate from opening a mod", async () => {
   const get = vi.fn();
@@ -273,7 +279,7 @@ it.each([320, 980])(
   async (width) => {
     await page.viewport(width + 40, 900);
     const theme = width === 320 ? "dark" : "light";
-    applyThemeColorPreview(getDefaultThemeColors(theme), theme);
+    applyThemeColorPreview(getDefaultThemeColors(theme), theme, undefined);
     onTestFinished(() => refreshTheme());
     const id = "browser-element-picker";
     const name = "Browser Element Picker";
@@ -334,7 +340,10 @@ it.each([320, 980])(
     for (const frame of frames) {
       const rect = frame.getBoundingClientRect();
       const img = frame.querySelector("img")!;
-      expect(frame.querySelector<HTMLImageElement>("[aria-hidden] img")?.src).toBe(badge.src);
+      // oracle-change: The app badge identifies the gallery once on its lead image.
+      expect(frame.querySelector<HTMLImageElement>("[aria-hidden] img")?.src).toBe(
+        frame === frames[0] ? badge.src : undefined,
+      );
       await img.decode();
       expect(rect.top).toBeCloseTo(frames[0]!.getBoundingClientRect().top);
       expect(rect.width / rect.height).toBeCloseTo(img.naturalWidth / img.naturalHeight, 2);
@@ -380,7 +389,7 @@ it("stacks sidebar screenshots and reveals the remaining frame without changing 
 });
 
 it("keeps installed mods compact and puts sidebar actions below the title", async () => {
-  applyThemeColorPreview(getDefaultThemeColors("dark"), "dark");
+  applyThemeColorPreview(getDefaultThemeColors("dark"), "dark", undefined);
   onTestFinished(() => refreshTheme());
   const name = "Split Reading Pane";
   const view = (width: number) => (
@@ -470,4 +479,32 @@ it("retains illustrated mods in the native app tab after installation", async ()
   await screen.rerender(renderCard(true));
   expect(screen.container.querySelector('[data-mod-card="zed:cursor-mode"]')).toBe(card);
   await expect.element(screen.getByRole("button", { name: "Manage Cursor mode" })).toBeEnabled();
+});
+
+it("introduces Check tap zones once and keeps both screenshots accessible", async () => {
+  await page.viewport(1120, 760);
+  const summary = "Highlight small or overlapping touch targets.";
+  await using screen = await render(
+    <GTProvider translations={{ en: {} }} locale="en">
+      <ModCard
+        detailOnly
+        name="Check tap zones"
+        appName="Design"
+        appId="design"
+        promoId="design-check-tap-zones"
+        summary={summary}
+        installed={false}
+        onGet={vi.fn()}
+      />
+    </GTProvider>,
+  );
+  const group = screen.getByRole("group", { name: "Screenshots" });
+  expect(group.getByRole("button", { name: /Enlarge/ }).elements()).toHaveLength(2);
+  expect(group.element().textContent).not.toContain("Screenshots");
+  expect(screen.getByText(summary, { exact: true }).elements()).toHaveLength(1);
+  await Promise.all(Array.from(group.element().querySelectorAll("img"), (img) => img.decode()));
+  await page.screenshot({
+    element: screen.getByRole("article").element(),
+    path: "test-results/design-gallery.png",
+  });
 });

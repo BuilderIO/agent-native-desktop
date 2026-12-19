@@ -54,6 +54,13 @@ export function StoreDetailHeader({
   );
 }
 
+// A detail renders in a portal while its listing stays mounted.
+export function visibleStoreMod(main: HTMLElement) {
+  return [...main.querySelectorAll<HTMLElement>("[data-store-mod]")].find((item) =>
+    item.checkVisibility(),
+  );
+}
+
 export function useStoreCopy(
   scroller: RefObject<HTMLElement | null>,
   tab: string | null,
@@ -93,10 +100,7 @@ export function useStoreCopy(
       )
         return;
       event.preventDefault();
-      // Mod details render in a portal and leave their previous listing mounted.
-      const mod = [...main.querySelectorAll<HTMLElement>("[data-store-mod]")].find((item) =>
-        item.checkVisibility(),
-      );
+      const mod = visibleStoreMod(main);
       const filter = main.querySelector<HTMLElement>("[data-store-filter]")?.dataset.storeFilter;
       const link = mod
         ? (modLink(mod.dataset.storeMod) ?? app ?? collectionLink("mods", "", null))

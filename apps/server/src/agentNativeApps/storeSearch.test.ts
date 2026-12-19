@@ -6,13 +6,31 @@ import {
 import { GUEST_STARTER_APPS } from "@agent-native/shell/appProfile";
 import { describe, expect, it } from "vite-plus/test";
 
-import { searchGitHubApps, searchStoreApps, storeSearchCatalog } from "./storeSearch.ts";
+import {
+  searchGitHubApps,
+  searchStoreApps,
+  storeSearchCatalog,
+  suggestStoreMods,
+} from "./storeSearch.ts";
 
 const names = (query: string) => searchStoreApps(query, undefined).map((app) => app.name);
 const ids = (query?: string) => searchStoreApps(query, undefined).map((app) => app.id);
 
 describe("store search", () => {
+  it("keeps the suggested mod on its own host and respects category filters", () => {
+    const results = suggestStoreMods("mic pop finder", undefined);
+    expect(results).toHaveLength(1);
+    expect(results[0]?.id).toBe("audacity");
+    expect(results[0]?.mods).toEqual([expect.stringMatching(/^Detect plosives:/)]);
+    expect(suggestStoreMods("mic pop finder", "Drawing")).toEqual([]);
+    expect(suggestStoreMods("export my timeline captions as an SRT file", undefined)).toEqual([]);
+    expect(suggestStoreMods("snooze a T3 chat until tomorrow morning", undefined)).toEqual([]);
+  });
   it.each([
+    ["pivot table", "univer"],
+    ["latex", "excalidraw"],
+    ["double sided scans", "pdfcraft"],
+    ["acronym checker", "wordcraft"],
     ["t3", "t3"],
     ["t3 cod", "t3"],
     ["T3 Code", "t3"],
@@ -163,6 +181,39 @@ describe("store search", () => {
     expect(names("edit excel spreadsheet")[0]).toBe("GridCraft");
   });
 
+  it.each([
+    ["Cursor mode", "zed"],
+    ["Compare syntax", "zed"],
+    ["Compare results", "dbeaver"],
+    ["Copy Mermaid", "dbeaver"],
+    ["Export Markdown", "appflowy"],
+    ["AppFlowy Agent mentions", "appflowy"],
+  ])("offers the Store mod %s on its own app", (query, id) => {
+    expect(ids(query)[0]).toBe(id);
+  });
+
+  it.each([
+    ["Fig Craft", "figcraft"],
+    ["Photo Craft", "photocraft"],
+    ["Open Pencil", "openpencil"],
+    ["Open Web UI", "open-webui"],
+    ["Zen Browser", "zen"],
+    ["Mermaid Live Editor", "mermaid"],
+    ["Super Productivity", "super-productivity"],
+    ["excaldiraw", "excalidraw"],
+  ])("finds %s despite spacing or a slip of the fingers", (query, id) => {
+    expect(ids(query)[0]).toBe(id);
+  });
+
+  it("finds every Store app when its name is written with its spaces removed or added", () => {
+    const strip = (name: string) => name.replace(/[\s-]+/g, "");
+    const split = (name: string) => name.replace(/([a-z])([A-Z])/g, "$1 $2");
+    for (const { id, name } of storeSearchCatalog) {
+      for (const variant of [strip(name), split(name)])
+        expect(ids(variant), `${name} written as "${variant}"`).toContain(id);
+    }
+  });
+
   it("returns reviewed mods and honors the category filter", () => {
     const [excalidraw] = searchStoreApps("excalidraw", undefined);
     expect(excalidraw?.mods.join()).toContain("Fixed Dark Mode");
@@ -233,6 +284,9 @@ describe("store search", () => {
     expect(ids("de-esser")[0]).toBe("audacity");
     expect(ids("label microphone thumps")[0]).toBe("audacity");
     expect(searchStoreApps("opendaw", undefined)[0]?.mods.join()).toContain("Strip silence");
+    expect(ids("ynab")[0]).toBe("actual-budget");
+    expect(searchStoreApps("actual budget", undefined)[0]?.mods.join()).toContain("Check balances");
+    expect(ids("find possible duplicates")[0]).toBe("actual-budget");
     expect(ids("pireel")[0]).toBe("pireel");
     expect(ids("import srt")[0]).toBe("pireel");
     expect(searchStoreApps("pireel", undefined)[0]?.mods.join()).toContain("Import captions");
@@ -353,5 +407,11 @@ describe("store search", () => {
         importHint: "Import from GitHub in the Store: acme/notes",
       },
     ]);
+  });
+
+  it("rejects when GitHub is unreachable so no match is never confused with a failed search", async () => {
+    const down = (async () =>
+      new Response("rate limited", { status: 403 })) as unknown as typeof fetch;
+    await expect(searchGitHubApps("notes", down, 1_765_000_000_000)).rejects.toThrow("403");
   });
 });

@@ -554,7 +554,15 @@ import {
   ScheduledTaskMutationResult,
 } from "./scheduledTask.ts";
 import { SecretRequestAnswerInput, SecretRequestError } from "./secretRequest.ts";
-import { AgentFeedbackAnswerInput, AgentFeedbackRequestError } from "./agentFeedback.ts";
+import {
+  AgentFeedbackAnswerInput,
+  AgentFeedbackModIdeaOffer,
+  AgentFeedbackModIdeaOfferInput,
+  AgentFeedbackModIdeaSendInput,
+  AgentFeedbackModIdeaSendResult,
+  AgentFeedbackRequestError,
+  FeedbackIdeaRefusedError,
+} from "./agentFeedback.ts";
 import {
   ProjectCloneActionInput,
   ProjectCloneActionResult,
@@ -801,6 +809,8 @@ export const WS_METHODS = {
   scheduledTasksRotateWebhookToken: "scheduledTasks.rotateWebhookToken",
   secretsAnswerRequest: "secrets.answerRequest",
   agentFeedbackAnswerRequest: "agentFeedback.answerRequest",
+  agentFeedbackModIdeaOffer: "agentFeedback.modIdeaOffer",
+  agentFeedbackSendModIdea: "agentFeedback.sendModIdea",
   guestShareCreate: "guestShare.create",
   scheduledTasksListWebhookDeliveries: "scheduledTasks.listWebhookDeliveries",
   scheduledTasksGetWebhookDelivery: "scheduledTasks.getWebhookDelivery",
@@ -2909,6 +2919,18 @@ const WsSecretsAnswerRequestRpc = Rpc.make(WS_METHODS.secretsAnswerRequest, {
   error: Schema.Union([SecretRequestError, EnvironmentAuthorizationError]),
 });
 
+const WsAgentFeedbackModIdeaOfferRpc = Rpc.make(WS_METHODS.agentFeedbackModIdeaOffer, {
+  payload: AgentFeedbackModIdeaOfferInput,
+  success: Schema.NullOr(AgentFeedbackModIdeaOffer),
+  error: EnvironmentAuthorizationError,
+});
+
+const WsAgentFeedbackSendModIdeaRpc = Rpc.make(WS_METHODS.agentFeedbackSendModIdea, {
+  payload: AgentFeedbackModIdeaSendInput,
+  success: AgentFeedbackModIdeaSendResult,
+  error: Schema.Union([FeedbackIdeaRefusedError, EnvironmentAuthorizationError]),
+});
+
 const WsAgentFeedbackAnswerRequestRpc = Rpc.make(WS_METHODS.agentFeedbackAnswerRequest, {
   payload: AgentFeedbackAnswerInput,
   error: Schema.Union([AgentFeedbackRequestError, EnvironmentAuthorizationError]),
@@ -3086,6 +3108,8 @@ export const WsRpcGroup = RpcGroup.make(
   WsScheduledTasksRotateWebhookTokenRpc,
   WsSecretsAnswerRequestRpc,
   WsAgentFeedbackAnswerRequestRpc,
+  WsAgentFeedbackModIdeaOfferRpc,
+  WsAgentFeedbackSendModIdeaRpc,
   WsScheduledTasksListWebhookDeliveriesRpc,
   WsScheduledTasksGetWebhookDeliveryRpc,
   WsServerReportClientActivityRpc,

@@ -8,8 +8,10 @@ import drawdb from "./icons/hosted/drawdb.png";
 import excalidraw from "./icons/hosted/excalidraw.png";
 import brave from "./icons/hosted/brave.png";
 import codeedit from "./icons/hosted/codeedit.svg";
+import drawio from "./icons/hosted/drawio.svg";
 import compositor from "./icons/hosted/compositor.svg";
 import lapce from "./icons/hosted/lapce.svg";
+import bruno from "./icons/hosted/bruno.png";
 import rustyfiles from "./icons/hosted/rustyfiles.svg";
 import zen from "./icons/hosted/zen.png";
 import ghostty from "./icons/hosted/ghostty.png";
@@ -37,6 +39,7 @@ import opendesign from "./icons/hosted/opendesign.png";
 import opendaw from "./icons/hosted/opendaw.svg";
 import openpencil from "./icons/hosted/openpencil.svg";
 import openslide from "./icons/hosted/openslide.svg";
+import actualBudget from "./icons/hosted/actual-budget.png";
 import pireel from "./icons/hosted/pireel.svg";
 import pixelorama from "./icons/hosted/pixelorama.png";
 import posthog from "./icons/hosted/posthog.svg";
@@ -75,7 +78,9 @@ const artwork = new Map([
   ["ghostty", ghostty],
   ["lapce", lapce],
   ["codeedit", codeedit],
+  ["drawio", drawio],
   ["compositor", compositor],
+  ["bruno", bruno],
   ["rustyfiles", rustyfiles],
   ["musescore", musescore],
   ["helio", helio],
@@ -102,6 +107,7 @@ const artwork = new Map([
   ["opendaw", opendaw],
   ["openpencil", openpencil],
   ["openslide", openslide],
+  ["actual-budget", actualBudget],
   ["pireel", pireel],
   ["plannotator", plannotator],
   ["posthog", posthog],

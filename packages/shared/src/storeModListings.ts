@@ -26,6 +26,20 @@ interface LocalWebModListing {
 
 export const nativeToolListings = [
   {
+    appId: "bruno",
+    id: "check-import",
+    name: msg("Check Postman import"),
+    summary: msg("Compare folders, methods and query names in Postman and Bruno JSON exports."),
+  },
+  {
+    appId: "bruno",
+    id: "compare-environments",
+    name: msg("Compare environments"),
+    summary: msg(
+      "Find missing variables and changes to enabled or secret flags in two Bruno JSON exports. Values stay hidden.",
+    ),
+  },
+  {
     appId: "lapce",
     id: "review-changes",
     name: msg("Review changes"),
@@ -36,6 +50,20 @@ export const nativeToolListings = [
     id: "review-changes",
     name: msg("Review changes"),
     summary: msg("Step through code changes from the menu bar and mark what you’ve checked."),
+  },
+  {
+    appId: "drawio",
+    id: "loose-connectors",
+    name: msg("Check loose connectors"),
+    summary: msg("Find loose ends near shapes in a saved diagram from the menu bar."),
+  },
+  {
+    appId: "drawio",
+    id: "compare-revisions",
+    name: msg("Compare revisions"),
+    summary: msg(
+      "Review label and connection changes between two saved diagrams from the menu bar.",
+    ),
   },
   {
     appId: "compositor",

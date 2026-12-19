@@ -134,6 +134,7 @@ it.each([
 );
 
 it.each([
+  { id: "drawio", name: "draw.io Desktop", kind: "native", version: "32.8.8" },
   { id: "zed", name: "Zed", kind: "native", version: "1.33.0" },
   { id: "ghostty", name: "Ghostty", kind: "native", version: "1.4.0" },
   { id: "univer", name: "Univer Sheets", kind: "localBuild", version: "1.6.3" },

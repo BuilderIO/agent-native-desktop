@@ -1769,3 +1769,130 @@ it.each(["install", "remove"] as const)(
     }
   },
 );
+
+const finished = (...ids: string[]) =>
+  trackDesktopEvent.mock.calls
+    .filter(([event, data]) => event === "desktop.mod.install_finished" && ids.includes(data.modId))
+    .map(([, data]) => data);
+
+it("reports the host's failed step and cause, only for the item that failed, and not again on retry", async () => {
+  const [installed, failed, cancelled, waiting] = ["ok", "boom", "stopped", "queued"].map((name) =>
+    row("excalidraw", "tracked-" + name),
+  ) as [ReviewedMod, ReviewedMod, ReviewedMod, ReviewedMod];
+  const rows = [installed, failed, cancelled, waiting];
+  const ids = rows.map((mod) => mod.id);
+  modJobStore.begin(ids, rows);
+  const failure = { kind: "unknown", stage: "dependencies", cause: "timeout" } as const;
+  source.mockReset().mockImplementation(async ({ action }: { action: string }) => {
+    if (action === "reviewedRetry") throw new Error("ipc closed");
+    return {
+      reviewedStatus: {
+        busy: false,
+        canRetry: false,
+        items: [
+          { ...installed, installed: true, phase: "installed" },
+          { ...failed, phase: "failed", failure, error: "private /Users/someone" },
+          { ...cancelled, phase: "cancelled" },
+          { ...waiting, phase: "cancelled" },
+        ],
+      },
+    };
+  });
+  vi.stubGlobal("window", new EventTarget());
+  try {
+    const { useReviewedMods: snapshot } = await import("./useReviewedMods");
+    await snapshot().refresh();
+    expect(finished(...ids).map((data) => [data.modId, data.outcome, data.errorCategory])).toEqual([
+      [installed.id, "succeeded", undefined],
+      [failed.id, "failed", "unknown"],
+      [cancelled.id, "cancelled", undefined],
+      [waiting.id, "cancelled", undefined],
+    ]);
+    expect(finished(failed.id)[0]).toMatchObject({ stage: "dependencies", errorName: "timeout" });
+    for (const data of finished(installed.id, cancelled.id, waiting.id)) {
+      expect(data).not.toHaveProperty("stage");
+      expect(data).not.toHaveProperty("errorName");
+    }
+    expect(JSON.stringify(finished(...ids))).not.toContain("someone");
+
+    // A rejected retry has no host reason, so it must not inherit the first attempt's step.
+    await snapshot().retry();
+    const [first, second] = finished(failed.id);
+    expect(first).toMatchObject({ errorCategory: "unknown", stage: "dependencies" });
+    expect(second).toMatchObject({ outcome: "failed", errorCategory: "unknown" });
+    expect(second).not.toHaveProperty("stage");
+    expect(second).not.toHaveProperty("errorName");
+    // Finished siblings are not counted again when another item is retried.
+    expect(finished(installed.id, cancelled.id, waiting.id)).toHaveLength(3);
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
+it("does not copy a finished sibling's reason to an item that never settled", async () => {
+  const [ok, offline, queued] = ["ok", "offline", "queued"].map((name) =>
+    row("excalidraw", "mixed-" + name),
+  ) as [ReviewedMod, ReviewedMod, ReviewedMod];
+  const ids = [ok.id, offline.id, queued.id];
+  modJobStore.begin(ids, [ok, offline, queued]);
+  source.mockReset().mockImplementation(async () => ({
+    reviewedStatus: {
+      busy: false,
+      canRetry: false,
+      // The host no longer lists the queued mod, so only the other two settle.
+      items: [
+        { ...ok, installed: true, phase: "installed" },
+        { ...offline, phase: "failed", failure: { kind: "network", stage: "download" } },
+      ],
+    },
+  }));
+  vi.stubGlobal("window", new EventTarget());
+  try {
+    const { useReviewedMods: snapshot } = await import("./useReviewedMods");
+    await snapshot().refresh();
+    expect(
+      finished(...ids).map((data) => [
+        data.modId,
+        data.outcome,
+        data.errorCategory,
+        data.stage,
+        data.errorName,
+      ]),
+    ).toEqual([
+      [ok.id, "succeeded", undefined, undefined, undefined],
+      [offline.id, "failed", "network", "download", undefined],
+      [queued.id, "failed", undefined, undefined, undefined],
+    ]);
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
+it("reports a rejected single-mod request as unknown once the host gave no reason", async () => {
+  const mod = row("excalidraw", "ipc-alone");
+  modJobStore.begin([mod.id], [mod]);
+  source.mockReset().mockImplementation(async ({ action }: { action: string }) => {
+    if (action === "reviewedRetry") throw new Error("ipc closed");
+    return {
+      reviewedStatus: {
+        busy: false,
+        canRetry: false,
+        items: [{ ...mod, phase: "failed", failure: { kind: "unknown" } }],
+      },
+    };
+  });
+  vi.stubGlobal("window", new EventTarget());
+  try {
+    const { useReviewedMods: snapshot } = await import("./useReviewedMods");
+    await snapshot().refresh();
+    await snapshot().retry();
+    await snapshot().retry();
+    expect(finished(mod.id).map((data) => [data.outcome, data.errorCategory, data.stage])).toEqual([
+      ["failed", "unknown", undefined],
+      ["failed", "unknown", undefined],
+      ["failed", "unknown", undefined],
+    ]);
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});

@@ -90,7 +90,7 @@ function WelcomeEnvironmentView({ environmentId }: { readonly environmentId: Env
     if (saved) {
       trackDesktopEvent(
         "onboarding.completed",
-        choice ? { plan: choice.plan, exploredWithoutAi: false } : { exploredWithoutAi: true },
+        { source: "welcome", ...(choice && { plan: choice.plan }), exploredWithoutAi: !choice },
         environmentId,
       );
     }

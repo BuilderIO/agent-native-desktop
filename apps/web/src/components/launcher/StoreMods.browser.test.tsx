@@ -162,6 +162,43 @@ it("opens a filtered-out mod from one batch and undoes only the app’s last cha
   await expect.element(undo).not.toBeInTheDocument();
 });
 
+it("finds a mod from a natural request in the existing Store without starting a Get", async () => {
+  source.mockReset().mockImplementation(async ({ action }) => {
+    if (action === "catalog")
+      return { base: "0".repeat(40), mods: [], editorPatches: ["excalidraw"] };
+    if (action === "reviewedList")
+      return {
+        reviewedStatus: {
+          items: [
+            {
+              id: "excalidraw:" + sourcePackages["excalidraw-dark"].patchId,
+              appId: "excalidraw",
+              name: "Fixed Dark Mode",
+              description: "Keep ink and photo colors true.",
+              installed: false,
+              submitting: false,
+              reopenRequired: false,
+              canUndo: false,
+              phase: "idle",
+            },
+          ],
+          busy: false,
+          canRetry: false,
+        },
+      };
+    throw new Error("Unexpected catalog request");
+  });
+  await using screen = await render(
+    <GTProvider translations={{ en: {} }} locale="en">
+      <StoreMods query="make the canvas easier on my eyes at night" onManage={vi.fn()} />
+    </GTProvider>,
+  );
+  await expect.element(screen.getByText("Fixed Dark Mode", { exact: true })).toBeVisible();
+  expect(
+    source.mock.calls.every(([r]) => r.action === "catalog" || r.action === "reviewedList"),
+  ).toBe(true);
+});
+
 it("keeps refresh available when a search misses a newly reviewed mod", async () => {
   const sync = vi
     .fn()

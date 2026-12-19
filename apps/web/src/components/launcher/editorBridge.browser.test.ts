@@ -1,5 +1,5 @@
 import { createElement } from "react";
-import { act, render } from "../../../test/render";
+import { act, fakeTimers, render } from "../../../test/render";
 import {
   EditorChartReadRequest,
   EditorChartReadResult,
@@ -24,6 +24,7 @@ import {
   attachEditorBridge,
   editVisibleSelection,
   editorForSend,
+  editorScene,
   createVisibleContent as createVisibleContentResult,
   readVisibleScene,
   setVisibleBackground,
@@ -137,19 +138,37 @@ it.each(["figcraft", "photocraft", "photo-copy-1"])(
       setEditor(id, true);
       await select("a", target);
       if (app === "photocraft")
-        expect(await editVisibleSelection({ ...edit, fill: "#800080" }, visible)).toBe(false);
-      expect(await editVisibleSelection(edit, () => false)).toBe(false);
+        expect(await editVisibleSelection({ ...edit, fill: "#800080" }, visible)).toEqual({
+          applied: false,
+          reason: "input-refused",
+        });
+      expect(await editVisibleSelection(edit, () => false)).toEqual({
+        applied: false,
+        reason: "frame-hidden",
+      });
       toggleEditorChat();
-      expect(await editVisibleSelection(edit, visible)).toBe(false);
+      expect(await editVisibleSelection(edit, visible)).toEqual({
+        applied: false,
+        reason: "frame-hidden",
+      });
       setEditor("other", true);
-      expect(await editVisibleSelection(edit, visible)).toBe(false);
+      expect(await editVisibleSelection(edit, visible)).toEqual({
+        applied: false,
+        reason: "frame-hidden",
+      });
       setEditor(id, true);
       const confirm = vi.mocked(requestConfirmDialog).mockClear();
       const supervised = { ...edit, confirm: true };
       setAppPaneHidden(true);
       hideFrame();
-      expect(await editVisibleSelection(edit, visible)).toBe(false);
-      expect(await editVisibleSelection(supervised, visible)).toBe(false);
+      expect(await editVisibleSelection(edit, visible)).toEqual({
+        applied: false,
+        reason: "frame-hidden",
+      });
+      expect(await editVisibleSelection(supervised, visible)).toEqual({
+        applied: false,
+        reason: "frame-hidden",
+      });
       expect(confirm).not.toHaveBeenCalled();
       setAppPaneHidden(false);
       hideFrame = showFrame();
@@ -158,12 +177,18 @@ it.each(["figcraft", "photocraft", "photo-copy-1"])(
         hideFrame = showFrame();
         return true;
       });
-      expect(await editVisibleSelection(supervised, visible)).toBe(false);
+      expect(await editVisibleSelection(supervised, visible)).toEqual({
+        applied: false,
+        reason: "capture-changed",
+      });
       confirm.mockImplementationOnce(async () => {
         frame.hidden = true;
         return true;
       });
-      expect(await editVisibleSelection(supervised, visible)).toBe(false);
+      expect(await editVisibleSelection(supervised, visible)).toEqual({
+        applied: false,
+        reason: "frame-hidden",
+      });
       frame.hidden = false;
       expect(delivered).toEqual([]);
       confirm.mockClear();
@@ -173,25 +198,60 @@ it.each(["figcraft", "photocraft", "photo-copy-1"])(
       const duplicate = editVisibleSelection(supervised, visible);
       const concurrent = editVisibleSelection(edit, visible);
       decision.resolve(false);
-      expect(await Promise.all([pending, duplicate, concurrent])).toEqual([false, false, false]);
+      expect(await Promise.all([pending, duplicate, concurrent])).toEqual([
+        { applied: false, reason: "dialog-declined" },
+        { applied: false, reason: "dialog-busy" },
+        { applied: false, reason: "dialog-busy" },
+      ]);
       expect(confirm).toHaveBeenCalledOnce();
       expect(delivered).toEqual([]);
       vi.mocked(requestConfirmDialog).mockImplementationOnce(async () => {
         await select("b", "12345678-abcd-4000-8012-123456789013");
         return true;
       });
-      expect(await editVisibleSelection({ ...edit, confirm: true }, visible)).toBe(false);
-      expect(await editVisibleSelection(edit, visible)).toBe(false);
+      expect(await editVisibleSelection({ ...edit, confirm: true }, visible)).toEqual({
+        applied: false,
+        reason: "capture-changed",
+      });
+      expect(await editVisibleSelection(edit, visible)).toEqual({
+        applied: false,
+        reason: "guest-stale-target",
+      });
       expect(delivered).toEqual([]);
       const fresh = currentAppSelection("editor:" + id)!.metadata.editTarget as string;
-      confirm.mockClear().mockResolvedValueOnce(true);
       const retry = { ...supervised, target: fresh };
+      {
+        using _clock = fakeTimers({ now: 0 });
+        confirm.mockReset().mockImplementationOnce(async () => {
+          vi.setSystemTime(51_000);
+          return true;
+        });
+        expect(await editVisibleSelection(retry, visible)).toEqual({
+          applied: false,
+          reason: "grant-expired",
+        });
+        expect(delivered).toEqual([]);
+      }
+      confirm.mockClear().mockResolvedValueOnce(true);
       const approved = editVisibleSelection(retry, visible);
       const repeated = editVisibleSelection(retry, visible);
-      expect(await Promise.all([approved, repeated])).toEqual([true, false]);
+      expect(await Promise.all([approved, repeated])).toEqual([
+        { applied: true },
+        { applied: false, reason: "dialog-busy" },
+      ]);
       expect(confirm).toHaveBeenCalledOnce();
+      port.onmessage = null;
+      {
+        using _clock = fakeTimers();
+        const unanswered = editVisibleSelection({ ...edit, target: fresh }, visible);
+        await vi.advanceTimersByTimeAsync(5000);
+        expect(await unanswered).toEqual({ applied: false, reason: "post-timeout" });
+      }
       unbind?.();
-      expect(await editVisibleSelection({ ...edit, target: fresh }, visible)).toBe(false);
+      expect(await editVisibleSelection({ ...edit, target: fresh }, visible)).toEqual({
+        applied: false,
+        reason: "guest-stale-target",
+      });
       expect(delivered).toEqual([
         expect.objectContaining({ name: "Hero", opacity: 0.4, target: fresh }),
       ]);
@@ -203,7 +263,10 @@ it.each(["figcraft", "photocraft", "photo-copy-1"])(
             expect(currentAppDocument(key)).toBe(documentId === "bad" ? undefined : documentId),
           );
           expect(currentAppSelection(key)).toBeNull();
-          expect(await editVisibleSelection({ ...edit, target: fresh }, visible)).toBe(false);
+          expect(await editVisibleSelection({ ...edit, target: fresh }, visible)).toEqual({
+            applied: false,
+            reason: "guest-stale-target",
+          });
         }
       }
     } finally {
@@ -886,7 +949,7 @@ it.each(["excalidraw", "figcraft", "photocraft", "photo-copy-1"])(
             { operation: "setBackground", color: "#ffffff", confirm: false },
             visible,
           ),
-        ).toBe(false);
+        ).toEqual({ applied: false, reason: "input-refused" });
       }
       const initial = payload();
       expect(initial).toMatchObject({
@@ -1289,9 +1352,9 @@ it("names each create refusal with one bounded reason for the local trace", asyn
   const circle = { type: "ellipse", x: 10, y: 10, width: 120, height: 120, color: "#ff8800" };
   // Messages on one port arrive in order, so a selection after a canvas proves the canvas landed.
   let revision = 0;
-  const publish = async (canvas: string | null) => {
+  const publish = async (canvas: string | null, fingerprint?: string) => {
     const id = String(++revision);
-    port.postMessage({ type: "canvas", target: canvas }, []);
+    port.postMessage({ type: "canvas", target: canvas, fingerprint }, []);
     port.postMessage({
       type: "selection",
       item: { id, documentId: "board", kind: "rectangle", title: "Box", metadata: {} },
@@ -1325,7 +1388,14 @@ it("names each create refusal with one bounded reason for the local trace", asyn
     window.dispatchEvent(
       new MessageEvent("message", { origin, source: guest, data: { channel: "excalidraw:ready" } }),
     );
-    await publish(target);
+    await publish(target, "2:ab");
+    const scene = editorScene();
+    expect(scene).toBeDefined();
+    await publish(null);
+    await publish("12345678-abcd-4000-8012-123456789013", "2:ab");
+    expect(editorScene()).toBe(scene);
+    await publish(target, "3:cd");
+    expect(editorScene()).not.toBe(scene);
     expect(await create(token())).toEqual({ applied: true });
     // Each refusal carries one category and nothing else: no content, no element IDs.
     const outcomes: Record<string, unknown>[] = [];
@@ -1412,11 +1482,19 @@ it("names each create refusal with one bounded reason for the local trace", asyn
     expect(await update(false, () => false)).toBe(false);
     expect(updates).toHaveLength(1);
     mocked.mockResolvedValueOnce(false);
-    expect(await update(true)).toBe(false);
+    expect(await updateResult(true)).toEqual({ applied: false, reason: "dialog-declined" });
     expect(mocked).toHaveBeenCalledTimes(1);
     expect(updates).toHaveLength(1);
     mocked.mockResolvedValueOnce(true);
     expect(await update(true)).toBe(true);
+    expect(updates).toHaveLength(2);
+    mocked.mockResolvedValueOnce(false);
+    expect(
+      await setVisibleBackground(
+        { operation: "setBackground", color: "#ffffff", confirm: true },
+        visible,
+      ),
+    ).toEqual({ applied: false, reason: "dialog-declined" });
     expect(updates).toHaveLength(2);
     // The guest's refusal reason reaches the server, which tells the model to wait for the person.
     updateReply = { ok: false, reason: "guest-label-editing" };

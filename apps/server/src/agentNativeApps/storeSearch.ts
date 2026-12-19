@@ -3,7 +3,7 @@ import {
   guestModListings,
   nativeToolListings,
 } from "@t3tools/shared/storeModListings";
-import { rankStore } from "@t3tools/shared/storeSearch";
+import { rankStore, relatedStoreMods } from "@t3tools/shared/storeSearch";
 import * as DateTime from "effect/DateTime";
 import { firstPartyAppName, T3_APP_ID, T3_APP_NAME } from "@agent-native/shell/appNames";
 import { DESKTOP_WORKSPACES, GUEST_STARTER_APPS } from "@agent-native/shell/appProfile";
@@ -37,10 +37,16 @@ const workspaceMeta: Readonly<Record<string, readonly [category: string, tagline
 };
 
 const workspaceMods: Readonly<Record<string, readonly string[]>> = {
-  appflowy: ["Ask an assistant about selected text: Ask about a selection on a page."],
+  appflowy: [
+    "Ask an assistant about selected text: Ask about a selection on a page.",
+    "Agent mentions: Get answers beside your notes.",
+    "Export Markdown: Keep headings, checklists, tables and code.",
+  ],
   dbeaver: [
     "Ask an assistant about SQL: Ask about selected SQL in the editor.",
     "Query studio: See more of your SQL and results with fewer toolbar buttons and compact, striped rows.",
+    "Compare results: Find added, removed and changed cells across two open SQL results.",
+    "Copy Mermaid: Paste an editable database relationship diagram straight into a README.",
   ],
   "mail-2": [
     "Priority Inbox: See the conversations that need your attention first.",
@@ -54,6 +60,8 @@ const workspaceMods: Readonly<Record<string, readonly string[]>> = {
     "Conflict Preview: See overlapping events and preview a new time before you save.",
   ],
   zed: [
+    "Cursor mode: Style Zed in matte Cursor Dark Midnight and Light with VS Code and Cursor keybindings.",
+    "Compare syntax: See the one expression that changed inside a file full of formatting edits.",
     "Open workspace: Open a VS Code workspace file in Zed.",
     "Ask from Zed: Save selected code with its file name and line number from Zed’s task runner.",
   ],
@@ -131,10 +139,22 @@ const curatedExtraApps: readonly BaseStoreApp[] = toBaseApps([
     "Edit projects in a native Swift editor with an isolated profile.",
   ],
   [
+    "drawio",
+    "draw.io Desktop",
+    "Design",
+    "Draw flowcharts and diagrams offline. Import Visio (.vsdx) files on an Apple silicon Mac.",
+  ],
+  [
     "compositor",
     "Compositor",
     "Design",
     "Edit images on a zoomable canvas. Needs macOS 26 or later.",
+  ],
+  [
+    "bruno",
+    "Bruno",
+    "Developer tools",
+    "Test APIs and keep collections in local files alongside your code.",
   ],
   [
     "rustyfiles",
@@ -195,6 +215,12 @@ const curatedExtraApps: readonly BaseStoreApp[] = toBaseApps([
     "HyperFrames",
     "Video",
     "Edit video on a timeline and play it back on your device.",
+  ],
+  [
+    "actual-budget",
+    "Actual Budget",
+    "Finance",
+    "Plan a monthly budget and track spending in local envelopes.",
   ],
   [
     "pireel",
@@ -418,6 +444,26 @@ export function searchStoreApps(query: string | undefined, category: string | un
   return rankStore(pool, query ?? "", (row) => row).map((row) => row.listing);
 }
 
+// Only fall back after an empty search. Keep the mod and its actual host together,
+// and show only the matching capability to the agent.
+export function suggestStoreMods(query: string, category: string | undefined): StoreApp[] {
+  const wanted = category?.trim().toLowerCase();
+  const candidates = storeSearchCatalog.flatMap((app) =>
+    wanted && app.category.toLowerCase() !== wanted ? [] : app.mods.map((mod) => ({ app, mod })),
+  );
+  const matches = relatedStoreMods(candidates, query, ({ app, mod }) => ({
+    name: mod.title,
+    modFor: app.id,
+    text: app.name + " " + mod.summary,
+  }));
+  const hosts = new Map<string, StoreApp>();
+  for (const { app, mod } of matches) {
+    const prior = hosts.get(app.id);
+    hosts.set(app.id, { ...app, mods: [...(prior?.mods ?? []), mod.title + ": " + mod.summary] });
+  }
+  return [...hosts.values()];
+}
+
 interface GitHubSearchResponse {
   readonly items?: ReadonlyArray<{
     readonly full_name: string;
@@ -430,7 +476,11 @@ interface GitHubSearchResponse {
   }>;
 }
 
-/** Active, well-starred open-source repos for the request, newest push first among equals. */
+/**
+ * Active, well-starred open-source repos for the request, newest push first among equals. Sends
+ * `query` to GitHub: call it only with terms the person approved. Rejects when GitHub is unreachable
+ * so "nothing found" is never confused with "could not search".
+ */
 export async function searchGitHubApps(
   query: string,
   fetchImpl: typeof fetch,
@@ -443,7 +493,7 @@ export async function searchGitHubApps(
     headers: { Accept: "application/vnd.github+json", "User-Agent": "agent-native-desktop" },
     signal: AbortSignal.timeout(8000),
   });
-  if (!response.ok) return [];
+  if (!response.ok) throw new Error(`GitHub search failed (${response.status})`);
   const body = (await response.json()) as GitHubSearchResponse;
   return (body.items ?? [])
     .filter(

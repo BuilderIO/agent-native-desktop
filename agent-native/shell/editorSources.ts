@@ -92,6 +92,14 @@ export interface NodeViteEditorSourceSpec {
   readonly editableRoots: readonly string[];
 }
 
+interface YarnWorkspaceEditorSourceSpec extends Omit<
+  NodeViteEditorSourceSpec,
+  "id" | "kind" | "yarnVersion"
+> {
+  readonly kind: "yarn-workspace";
+  readonly id: "actual-budget";
+}
+
 export interface NodeRollupEditorSourceSpec extends Omit<
   NodeViteEditorSourceSpec,
   "kind" | "id" | "yarnVersion"
@@ -248,6 +256,7 @@ export type EditorSourceSpec = (
   | StandaloneNextSourceSpec
   | RustTrunkEditorSourceSpec
   | NodeViteEditorSourceSpec
+  | YarnWorkspaceEditorSourceSpec
   | NodeRollupEditorSourceSpec
   | NodeAngularEditorSourceSpec
   | BunViteEditorSourceSpec
@@ -384,6 +393,27 @@ export const univerEditorSpec: PnpmViteEditorSourceSpec & EditorSourceSpec = {
 export const editorSourceSpecs: readonly EditorSourceSpec[] = [
   {
     ...localEdition,
+    kind: "yarn-workspace",
+    id: "actual-budget",
+    name: "Actual Budget",
+    source: "https://github.com/actualbudget/actual",
+    version: "26.12.0",
+    revision: "50f3cd0c43cf728ea6d3902bc0b71db97b7cd237",
+    reviewedPatchSha256: sourcePackages["actual-budget-check-balances"].patchId,
+    additionalReviewedPatches: [
+      {
+        name: sourcePackages["actual-budget-find-repeats"].manifest.title,
+        description: sourcePackages["actual-budget-find-repeats"].manifest.description,
+        sha256: sourcePackages["actual-budget-find-repeats"].patchId,
+      },
+    ],
+    webDir: "packages/desktop-client",
+    nodeMajor: 22,
+    entryMarker: 'id="root"',
+    editableRoots: ["packages/desktop-client/src/"],
+  },
+  {
+    ...localEdition,
     kind: "npm-wasm",
     id: "opendaw",
     name: "openDAW",
@@ -426,6 +456,11 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
         description: sourcePackages["figcraft-export-presets"].manifest.description,
         sha256: sourcePackages["figcraft-export-presets"].patchId,
         previousPatchIds: sourcePackages["figcraft-export-presets"].previousPatchIds,
+      },
+      {
+        name: "PDF page order",
+        description: sourcePackages["figcraft-pdf-page-order"].manifest.description,
+        sha256: sourcePackages["figcraft-pdf-page-order"].patchId,
       },
       {
         name: "Merge shades",
@@ -670,6 +705,7 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
     fontsSource: "https://github.com/storytold/craft-fonts",
     fontsRevision: "b076417b5880bd4154bd22f00695b1d28c6bea83",
     canvasId: "filmcraft_canvas",
+    baseOnlyPaths: ["Cargo.toml", "crates/codecs/Cargo.toml"],
     editableRoots: ["apps/filmcraft-web/", "crates/"],
   },
   {
@@ -1039,7 +1075,11 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
     webDir: ".",
     nodeMajor: 22,
     entryMarker: "squoosh",
-    editableRoots: ["src/client/", "src/shared/prerendered-app/Intro/"],
+    editableRoots: [
+      "src/client/",
+      "src/shared/prerendered-app/Intro/",
+      "src/features/encoders/webP/client/index.tsx",
+    ],
   },
   {
     kind: "node-angular",
@@ -1222,6 +1262,11 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
         description: sourcePackages["openpencil-merge-shades"].manifest.description,
         sha256: sourcePackages["openpencil-merge-shades"].patchId,
       },
+      {
+        name: "Copy all text",
+        description: sourcePackages["openpencil-copy-all-text"].manifest.description,
+        sha256: sourcePackages["openpencil-copy-all-text"].patchId,
+      },
     ],
     webDir: ".",
     nodeMajor: 22,
@@ -1394,7 +1439,11 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
 ];
 
 // These curated editors run in dedicated cross-origin-isolated WebContentsView tabs.
-export const isolatedSourceTabs: ReadonlySet<string> = new Set(["opendaw", "pireel"]);
+export const isolatedSourceTabs: ReadonlySet<string> = new Set([
+  "actual-budget",
+  "opendaw",
+  "pireel",
+]);
 
 export function editorSourceById(id: string): EditorSourceSpec | undefined {
   return editorSourceSpecs.find((spec) => spec.id === id);
@@ -1407,6 +1456,7 @@ export function isSourceEditableEditor(id: string): id is EditorSourceSpec["id"]
 // Shared by the editable idea and the matching pinned patch when adapting it.
 export const editorPatchIntents = {
   posthog: sourcePackages["posthog-pin-baseline"].manifest.metadata.intent,
+  "actual-budget": sourcePackages["actual-budget-check-balances"].manifest.metadata.intent,
   pireel: sourcePackages["pireel-import-captions"].manifest.metadata.intent,
   opendaw: sourcePackages["opendaw-strip-silence"].manifest.metadata.intent,
   figcraft: sourcePackages["figcraft-classic"].manifest.metadata.intent,

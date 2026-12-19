@@ -1,4 +1,8 @@
-import { DISPATCH_STARTER_SETUP_APPS, isDispatchStarterSetupId } from "@agent-native/shell";
+import {
+  DISPATCH_STARTER_SETUP_APPS,
+  GUEST_STARTER_APPS,
+  isDispatchStarterSetupId,
+} from "@agent-native/shell";
 import { firstPartyStoreApps } from "@t3tools/shared/storeLink";
 import {
   ASSISTANT_MENTIONS_MOD,
@@ -31,6 +35,21 @@ export function changeModStatus(
 // A team setting cannot enable delivery to a local assistant on this device by itself.
 export function allowsRemoteActivation(state: ModState, id: string) {
   return id !== ASSISTANT_MENTIONS_MOD || modStatus(state, id) === "installed";
+}
+
+export function isGuestStarter(id: string) {
+  return Object.hasOwn(GUEST_STARTER_APPS, id);
+}
+
+export function starterAvailable(
+  id: string,
+  workspace: {
+    readonly resolved: boolean;
+    readonly checking: boolean;
+    readonly error?: string | undefined;
+  },
+) {
+  return isGuestStarter(id) || (workspace.resolved && !workspace.checking && !workspace.error);
 }
 
 function targets(mod: StarterModOption): readonly string[] {

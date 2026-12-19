@@ -46,7 +46,7 @@ type TabApp =
       remove: () => Promise<void>;
     }
   | {
-      id: "opendaw" | "pireel";
+      id: "actual-budget" | "opendaw" | "pireel";
       version?: string;
       remove?: () => Promise<void>;
       name: string;

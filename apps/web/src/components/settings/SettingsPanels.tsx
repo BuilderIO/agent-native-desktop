@@ -84,6 +84,7 @@ import {
   usePrimaryEnvironmentId,
 } from "../../state/environments";
 import { EMPTY_SERVER_PROVIDERS } from "../../state/server";
+import { usePrimarySettings, useUpdatePrimarySettings } from "../../hooks/useSettings";
 import { Button } from "../ui/button";
 import { DraftInput } from "../ui/draft-input";
 import { Input } from "../ui/input";
@@ -1870,6 +1871,7 @@ export function ThreadsSettingsPanel() {
   const textGenerationModelSelection = resolveAppModelSelectionState(
     settings,
     textGenerationProviders,
+    textGenerationTargets.entries,
   );
   const textGenInstanceId = textGenerationModelSelection.instanceId;
   const textGenModel = textGenerationModelSelection.model;
@@ -2186,6 +2188,7 @@ export function ThreadsSettingsPanel() {
                           ),
                         },
                         textGenerationProviders,
+                        textGenerationTargets.entries,
                       ),
                     });
                   }}
@@ -2211,6 +2214,7 @@ export function ThreadsSettingsPanel() {
                             ),
                           },
                           textGenerationProviders,
+                          textGenerationTargets.entries,
                         ),
                       });
                     }}
@@ -2429,6 +2433,34 @@ export function MaintenanceSettingsPanel() {
   );
 }
 
+function SessionReplaySettingsRow({ telemetryOff }: { telemetryOff: string | undefined }) {
+  const setting = useSearchableSetting();
+  const gt = useGT();
+  const optedIn = usePrimarySettings((settings) => settings.sessionReplayOptIn);
+  const updateSettings = useUpdatePrimarySettings();
+  const blocked = telemetryOff !== undefined;
+  return (
+    <SettingsRow
+      {...setting("session-replay")}
+      description={
+        blocked
+          ? gt("Session replay is off. {telemetryOff}", { telemetryOff })
+          : gt(
+              "Off by default. When on, the Agent-Native window sends a replay of layout, clicks, and scrolling to PostHog (US) with an anonymous install ID, to help us fix bugs. All text (including chats and code), inputs, images, and labels are masked, embedded apps are blocked, page addresses keep only the screen name, and no network data or console logs are recorded. Turning it off stops recording at once.",
+            )
+      }
+      control={
+        <Switch
+          checked={optedIn && !blocked}
+          disabled={blocked}
+          onCheckedChange={(checked) => updateSettings({ sessionReplayOptIn: Boolean(checked) })}
+          aria-label={gt("Share masked session replays")}
+        />
+      }
+    />
+  );
+}
+
 export function AboutSettingsPanel() {
   const setting = useSearchableSetting();
   const gt = useGT();
@@ -2503,6 +2535,7 @@ export function AboutSettingsPanel() {
             </Button>
           }
         />
+        {isElectron ? <SessionReplaySettingsRow telemetryOff={telemetryOff} /> : null}
         <SettingsRow
           {...setting("open-source-licenses")}
           description={gt(
