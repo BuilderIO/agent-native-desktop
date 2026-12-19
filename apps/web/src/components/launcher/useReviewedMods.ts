@@ -888,8 +888,9 @@ async function explainUpdate(
 
 // A successful IPC reply can be only a queue acknowledgement. Observe this
 // mod until its host operation settles, even if the original card unmounts.
-async function removeReviewed(id: string, fromChat = false) {
+async function removeReviewed(id: string, fromChat = false, expectedApp?: string) {
   const selected = state.items.find((item) => item.id === id);
+  if (expectedApp && selected?.appId !== expectedApp) return false;
   if (!selected?.installed || isPending(selected)) return false;
   const { appId } = selected;
   const read = () => state.items.find((item) => item.id === id && item.appId === appId);
@@ -1033,8 +1034,9 @@ export const reviewedModsForAgent = {
   install(ids: readonly string[], context: Omit<GetContext, "appId">) {
     void installMods(ids, state.items, { ...context, background: true });
   },
-  async remove(id: string) {
-    if (!(await removeReviewed(id, true))) throw new Error("Mod removal could not be verified.");
+  async remove(id: string, appId?: string) {
+    if (!(await removeReviewed(id, true, appId)))
+      throw new Error("Mod removal could not be verified.");
   },
 };
 const skip = () => () => {};

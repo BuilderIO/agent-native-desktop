@@ -7,7 +7,7 @@ import { isExternalNativeApp } from "./nativeExternalClient";
 import type { LauncherControl } from "@agent-native/shell/launcherControl";
 import { readPrimaryEnvironmentId } from "~/state/environments";
 import { ReviewMod } from "./CommunityMods";
-import { registerAppCaptureTarget } from "@agent-native/shell";
+import { currentAppCaptureTarget, registerAppCaptureTarget } from "@agent-native/shell";
 import { ModNotifications } from "./ModActivity";
 import {
   useLayoutEffect,
@@ -47,6 +47,7 @@ import {
   setPickerOpen,
   isChatShown,
   liveTab,
+  tabGeneration,
   setTabEdition,
   toggleDrawer,
   useLibrary,
@@ -62,9 +63,16 @@ import { EditorModStore } from "./EditorModStore";
 import { editorSourceById, isSourceEditableEditor } from "@agent-native/shell/editorSources";
 import { EditorSourceMod, type EditionSwitchPending } from "./EditorSourceMod";
 import { EditorStyles } from "./EditorStyles";
-import { useLocalTab } from "./useLocalTab";
+import { localTabPlaced, useLocalTab } from "./useLocalTab";
 import { LocalWebAskDialog } from "./LocalWebAskDialog";
-import { handleAppReloads, trackAppRestart } from "./appRestarts";
+import { confirmEditorReopen } from "./reopenEditor";
+import {
+  handleAppReloads,
+  reportReloadPaint,
+  trackAppRestart,
+  waitForReloadPaint,
+  type ReloadOutcome,
+} from "./appRestarts";
 import { hasSource, source, subscribeToTabStop } from "./sourceClient";
 import { LocalAppEditor } from "./LocalAppEditor";
 import { CodeServerActions } from "./CodeServerActions";
@@ -249,7 +257,7 @@ function AppTab({
         unsupportedReason: closedReason,
       });
     }
-    return registerAppCaptureTarget({
+    const unregister = registerAppCaptureTarget({
       key: "editor:" + id,
       appId: id,
       appName: name,
@@ -257,6 +265,12 @@ function AppTab({
       routeKind: hosted ? "hosted" : "local",
       token: `${id}:open`,
     });
+    const placed = localTabPlaced(id);
+    if (placed)
+      void placed.then((ok) => {
+        if (ok && localTabPlaced(id) === placed) reportReloadPaint(id);
+      });
+    return unregister;
   }, [visible, id, name, feedback, closedReason, hosted]);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- A failed native process must also close a hidden tab.
   useEffect(
@@ -329,32 +343,69 @@ export function LauncherSurface({
   const [pendingSwitches, setPendingSwitches] = useState<
     Record<string, EditionSwitchPending & { readonly urlAtDecision: string }>
   >({});
-  const refreshPhoto = () => {
-    const tab = liveTab("photocraft");
-    return refreshPhotoCraft(
-      () => !!tab && liveTab("photocraft") === tab && !hasPendingGets("photocraft"),
-    );
-  };
-  const reloadEditionNow = async (id: string, automatic?: ReadonlySet<string>) => {
+  const reloadEditionNow = async (
+    id: string,
+    automatic?: ReadonlySet<string>,
+    agent?: () => boolean,
+  ): Promise<ReloadOutcome> => {
+    const currentTab = liveTab(id);
+    const generation = tabGeneration(id);
+    const target = () => currentAppCaptureTarget("editor:" + id);
+    const original = agent && target();
+    const current = () =>
+      liveTab(id) === currentTab &&
+      tabGeneration(id) === generation &&
+      (!agent || (agent() && !!original && target() === original && !hasPendingGets(id)));
+    if (!currentTab || !current()) return "blocked";
+    const verify = () => {
+      if (!agent) return "unverified";
+      const edition = liveTab(id);
+      return waitForReloadPaint(id, (frame) => {
+        const next = target();
+        return (
+          agent() &&
+          tabGeneration(id) === generation &&
+          !!next &&
+          next !== original &&
+          next.appId === id &&
+          liveTab(id)?.url === edition?.url &&
+          liveTab(id)?.version === edition?.version &&
+          (frame ? !!next.getElement?.()?.contains(frame) : next.kind === "app-tab")
+        );
+      });
+    };
+    const confirm = async () => {
+      if (id !== "figcraft" && !isAppTab(id) && (await editorSaved(id))) return current();
+      return current() && confirmEditorReopen(id, currentTab.app.name, current);
+    };
     // Background activation may only remount the exact saved build the user
     // left open. Never close a native tab, prompt to switch origins or replace
     // an editor that became dirty while the status request was in flight.
-    if (automatic && isAppTab(id)) return;
-    if (id.startsWith("photo-copy-")) return;
+    if ((automatic && isAppTab(id)) || id.startsWith("photo-copy-")) return "blocked";
     if (id === "photocraft") {
-      await refreshPhoto();
-      return;
+      return (await refreshPhotoCraft(() => current() && !hasPendingGets(id)))
+        ? verify()
+        : "blocked";
     }
     if (
       isAppTab(id) &&
       !["worldmonitor", "plannotator"].includes(id) &&
       (id !== "drawdb" || usesLocalWeb(id))
     ) {
+      if (agent && !(await confirm())) return current() ? "declined" : "blocked";
+      if (!current()) return "blocked";
+      let closed = false;
       try {
         await source({ action: "close", id });
+        closed = true;
+        if (!current()) return "blocked";
         const reply = await source({ action: "open", id });
+        if (!current()) return "blocked";
+        if (agent && (reply.cancelled || reply.setupIssue === "cancelled")) return "declined";
+        if (agent && (!reply.version || reply.setupIssue)) return "failed";
         if (reply.version) setTabEdition(id, "", reply.version);
       } catch {
+        if (!current() || (agent && !closed)) return "failed";
         closeEditor(
           id,
           id === "opencode"
@@ -365,19 +416,17 @@ export function LauncherSurface({
                 })
               : gt("HyperFrames stopped. Reopen it to continue editing."),
         );
-        return;
+        return "failed";
       }
       setEditions((prev) => ({ ...prev, [id]: (prev[id] ?? 0) + 1 }));
-      return;
+      return verify();
     }
-    // Read the live tab. A reload queued behind another runs after the first one changed the tab,
-    // and the render-time list would still show the old address.
-    const currentTab = liveTab(id);
-    if (currentTab && !currentTab.app.web && hasSource && isSourceEditableEditor(id)) {
+    if (!currentTab.app.web && hasSource && isSourceEditableEditor(id)) {
       let reply: Awaited<ReturnType<typeof source>>;
       try {
         reply = await source({ action: "editorStatus", id });
       } catch {
+        if (!current()) return "failed";
         setPendingSwitches((prev) => ({
           ...prev,
           [id]: {
@@ -387,8 +436,11 @@ export function LauncherSurface({
             urlAtDecision: currentTab.url,
           },
         }));
-        return;
+        return "failed";
       }
+      if (!current()) return "blocked";
+      if (agent && (reply.cancelled || reply.setupIssue === "cancelled")) return "declined";
+      if (agent && (reply.setupIssue || reply.setupError || reply.building)) return "blocked";
       const nextUrl = reply.editionUrl ?? currentTab.app.url;
       const nextVersion = reply.editionUrl
         ? (reply.activeVersion ?? reply.version ?? currentTab.version)
@@ -408,7 +460,7 @@ export function LauncherSurface({
           liveTab(id)?.pendingMods !== automatic ||
           hasPendingGets(id))
       )
-        return;
+        return "blocked";
       if (originChanging) {
         const toLocal = Boolean(reply.editionUrl);
         const host = new URL(toLocal ? currentTab.url : nextUrl).host;
@@ -437,6 +489,7 @@ export function LauncherSurface({
         } catch {
           approved = false;
         }
+        if (!current()) return "blocked";
         if (!approved) {
           setPendingSwitches((prev) => ({
             ...prev,
@@ -447,9 +500,10 @@ export function LauncherSurface({
               urlAtDecision: currentTab.url,
             },
           }));
-          return;
+          return "declined";
         }
-      }
+      } else if (agent && !(await confirm())) return current() ? "declined" : "blocked";
+      if (!current()) return "blocked";
       setPendingSwitches((prev) => {
         if (!(id in prev)) return prev;
         const next = { ...prev };
@@ -457,28 +511,38 @@ export function LauncherSurface({
         return next;
       });
       setTabEdition(id, nextUrl, nextVersion);
-    } else if (automatic) return;
-    else if (currentTab?.pendingMods?.size) {
-      setTabEdition(id, currentTab.url);
+    } else {
+      if (automatic) return "blocked";
+      if (agent && !(await confirm())) return current() ? "declined" : "blocked";
+      if (!current()) return "blocked";
+      if (currentTab.pendingMods?.size) setTabEdition(id, currentTab.url);
     }
     setEditions((prev) => ({ ...prev, [id]: (prev[id] ?? 0) + 1 }));
+    return verify();
   };
   // A second reload that closes the app while the first is still starting aborts that start, and
   // the failed start would close the whole pane. Reload one at a time per app, and let a reload
   // queued behind a running one serve every later request, because it reads the latest folder.
   const reloadSlots = useRef(
-    new Map<string, { running?: Promise<void> | undefined; queued?: Promise<void> | undefined }>(),
+    new Map<
+      string,
+      { running?: Promise<ReloadOutcome> | undefined; queued?: Promise<ReloadOutcome> | undefined }
+    >(),
   );
   const reloadEdition = (id: string, automatic?: ReadonlySet<string>): Promise<void> =>
-    trackAppRestart(id, () => queueReload(id, automatic));
-  const queueReload = (id: string, automatic?: ReadonlySet<string>): Promise<void> => {
+    trackAppRestart(id, () => queueReload(id, automatic)).then(() => undefined);
+  const queueReload = (
+    id: string,
+    automatic?: ReadonlySet<string>,
+    agent?: () => boolean,
+  ): Promise<ReloadOutcome> => {
     const slot = reloadSlots.current.get(id) ?? {};
     reloadSlots.current.set(id, slot);
     if (slot.queued) return slot.queued;
     if (automatic && slot.running) return slot.running;
     const start = () => {
-      const run = reloadEditionNow(id, automatic)
-        .catch(() => {})
+      const run = reloadEditionNow(id, automatic, agent)
+        .catch(() => "failed" as const)
         .finally(() => {
           if (slot.running === run) slot.running = undefined;
         });
@@ -595,12 +659,9 @@ export function LauncherSurface({
     () => subscribeLauncherControl(allowControl, activeWorkspaceNotes),
     [allowControl],
   );
-  const reloadForAgent = useStableCallback(async (id: string) => {
-    if (id.startsWith("photo-copy-")) return false;
-    if (id === "photocraft") return trackAppRestart(id, refreshPhoto);
-    await reloadEdition(id);
-    return true;
-  });
+  const reloadForAgent = useStableCallback((id: string, current: () => boolean) =>
+    trackAppRestart(id, () => queueReload(id, undefined, current)),
+  );
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Only the mounted launcher can reload the apps it shows.
   useEffect(() => handleAppReloads(reloadForAgent), [reloadForAgent]);
   return (

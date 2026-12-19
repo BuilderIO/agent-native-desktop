@@ -7,6 +7,7 @@ import {
   setTabEdition,
   trackFramePaint,
 } from "./library";
+import { reportReloadPaint } from "./appRestarts";
 import { onFramePainted } from "@t3tools/shared/framePaint";
 import { flushSync } from "react-dom";
 import { hasPendingGets, subscribeToGets } from "./reviewedGetQueue";
@@ -531,6 +532,7 @@ export function EditorFrame({
             onFramePainted(loaded, originOf(url), () => {
               if (!loaded.isConnected || frame.current !== loaded) return;
               noteFramePainted(editorId, url);
+              reportReloadPaint(editorId, loaded);
               if (requested?.size) settleTabMods(editorId, requested);
             });
           }}

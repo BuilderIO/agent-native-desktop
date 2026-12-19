@@ -32,7 +32,12 @@ const cases = [
   { app: "memos", mod: "carry-unfinished", name: "Carry unfinished" },
   { app: "ghostty", mod: "macos-comfort", name: "macOS comfort & quick terminal" },
 ] as const;
-const context = { threadId: "request", threadKey: "local:request", installReviewed: vi.fn() };
+const context = {
+  threadId: "request",
+  threadKey: "local:request",
+  current: () => true,
+  installReviewed: vi.fn(),
+};
 
 function host({ app, mod, name }: { app: string; mod: string; name: string }) {
   let installed = false;

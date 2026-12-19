@@ -64,7 +64,7 @@ import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import { currentUserMessages } from "../../appTurn.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
 import * as PreviewAutomationBroker from "../../PreviewAutomationBroker.ts";
-import { loadCaller } from "../../threadAccess.ts";
+import { type Caller, loadCaller } from "../../threadAccess.ts";
 import { isPosthogDiscussionThreadId } from "@t3tools/shared/alwaysOnPolicy";
 import { readImageDimensions } from "@t3tools/shared/imageDimensions";
 import {
@@ -936,8 +936,12 @@ const captureVisibleApp = Effect.fn("AgentNativeApps.captureVisibleApp")(functio
       updateCurrentTab: false,
     })
     .pipe(Effect.option);
-  if (Option.isNone(result) || !isAppScreenshot(result.value)) return Option.none();
-  const { data, width, height } = result.value;
+  return Option.flatMap(result, checkedScreenshot);
+});
+
+function checkedScreenshot(value: unknown) {
+  if (!isAppScreenshot(value)) return Option.none();
+  const { data, width, height } = value;
   const png = Buffer.from(data, "base64");
   const dimensions = readImageDimensions(png);
   return png.length <= maxScreenshotBytes &&
@@ -948,7 +952,7 @@ const captureVisibleApp = Effect.fn("AgentNativeApps.captureVisibleApp")(functio
     dimensions.height === height
     ? Option.some({ mimeType: "image/png" as const, data, width, height })
     : Option.none();
-});
+}
 
 const editCanvas = Effect.fn("AgentNativeApps.editCanvas")(function* (
   input:
@@ -1027,6 +1031,71 @@ const EDITOR_BUSY = "The editor is busy right now. Wait a moment, then try again
 // Preparation can queue behind a cold install before the editor starts its own build.
 const SOURCE_BUILD_TIMEOUT_MS = 60 * 60 * 1000;
 
+const appTurn = Effect.fn("AgentNativeApps.appTurn")(function* (
+  { caller, threads }: Pick<Caller, "caller" | "threads">,
+  scope: McpInvocationContext.McpThreadInvocationScope,
+  kind: "prepare" | "apply" | "control",
+  explicit?: string,
+) {
+  if (
+    !caller?.activeRunId ||
+    (scope.thread.originatingRunId && scope.thread.originatingRunId !== caller.activeRunId)
+  )
+    return;
+  const runId = caller.activeRunId;
+  const messages = yield* currentUserMessages(threads, caller).pipe(Effect.orElseSucceed(() => []));
+  // A steer joins the running turn as another user message. The turn keeps the editor its first
+  // message attached; a steer may name no other app, and the latest message keys a fresh source
+  // baseline in the pane, as a new turn would.
+  const ordered = messages.toSorted(
+    (a, b) => DateTime.toEpochMillis(a.createdAt) - DateTime.toEpochMillis(b.createdAt),
+  );
+  const [message] = ordered;
+  const latest = ordered.at(-1);
+  if (
+    !message ||
+    !latest ||
+    ordered.some(
+      (each) =>
+        each.createdBy !== "user" ||
+        (kind !== "control" && each.creationSource !== "web") ||
+        each.context?.guest,
+    )
+  )
+    return;
+  const appViews = (each: (typeof ordered)[number]) =>
+    (each.context?.records ?? []).flatMap((record) =>
+      record.kind === "app-view"
+        ? [asRecord("payload" in record ? record.payload : undefined)]
+        : [],
+    );
+  const views = appViews(message);
+  const view = views.length === 1 ? views[0] : undefined;
+  const appId = explicit ?? view?.appId;
+  if (typeof appId !== "string" || !appId) return;
+  if (kind === "apply" && view?.sourceEditor !== "attached" && view?.sourceEditor !== "prepared")
+    return;
+  if (
+    !explicit &&
+    ordered
+      .slice(1)
+      .some((steer) =>
+        appViews(steer).some(
+          (other) =>
+            other?.appId !== appId ||
+            (kind !== "control" &&
+              other.sourceEditor !== undefined &&
+              other.sourceEditor !== view?.sourceEditor),
+        ),
+      )
+  )
+    return;
+  return {
+    target: { appId, projectId: caller.projectId, runId, messageId: latest.id },
+    sourceEditor: view?.sourceEditor,
+  };
+});
+
 const unsupportedSource = {
   prepared: false,
   message:
@@ -1067,49 +1136,12 @@ const prepareSource = Effect.fn("AgentNativeApps.prepareSource")(function* (
       message:
         "This turn's mode does not allow source setup. Stop without changing files or requesting more access.",
     };
-  const runId = caller.activeRunId;
-  const messages = yield* currentUserMessages(threads, caller).pipe(Effect.orElseSucceed(() => []));
-  // A steer joins the running turn as another user message. The turn keeps the editor its first
-  // message attached; a steer may name no other app, and the latest message keys a fresh source
-  // baseline in the pane, as a new turn would.
-  const ordered = messages.toSorted(
-    (a, b) => DateTime.toEpochMillis(a.createdAt) - DateTime.toEpochMillis(b.createdAt),
-  );
-  const [message] = ordered;
-  const latest = ordered.at(-1);
-  if (
-    !message ||
-    !latest ||
-    ordered.some(
-      (each) => each.createdBy !== "user" || each.creationSource !== "web" || each.context?.guest,
-    )
-  )
-    return unavailable;
-  const appViews = (each: (typeof ordered)[number]) =>
-    (each.context?.records ?? []).flatMap((record) =>
-      record.kind === "app-view"
-        ? [asRecord("payload" in record ? record.payload : undefined)]
-        : [],
-    );
-  const views = appViews(message);
-  const payload = views.length === 1 ? views[0] : undefined;
-  if (typeof payload?.appId !== "string") return unavailable;
-  const editorId = payload.appId;
-  if (expectedApp !== undefined && expectedApp !== editorId) return unavailable;
-  if (payload.sourceEditor === "unsupported") return unsupportedSource;
-  if (payload.sourceEditor !== "attached") return unavailable;
-  if (
-    ordered
-      .slice(1)
-      .some((steer) =>
-        appViews(steer).some(
-          (view) =>
-            view?.appId !== editorId ||
-            (view.sourceEditor !== undefined && view.sourceEditor !== "attached"),
-        ),
-      )
-  )
-    return unavailable;
+  const turn = yield* appTurn({ caller, threads }, scope, "prepare");
+  const target = turn?.target;
+  if (!target || (expectedApp !== undefined && expectedApp !== target.appId)) return unavailable;
+  if (turn.sourceEditor === "unsupported") return unsupportedSource;
+  if (turn.sourceEditor !== "attached") return unavailable;
+  const { runId } = target;
   const broker = yield* PreviewAutomationBroker.PreviewAutomationBroker;
   const result = asRecord(
     yield* broker
@@ -1118,10 +1150,7 @@ const prepareSource = Effect.fn("AgentNativeApps.prepareSource")(function* (
         operation: "workspaceApp",
         input: {
           operation: "prepareSource",
-          appId: editorId,
-          projectId: caller.projectId,
-          runId,
-          messageId: latest.id,
+          ...target,
         },
         timeoutMs: SOURCE_BUILD_TIMEOUT_MS,
         updateCurrentTab: false,
@@ -1190,7 +1219,7 @@ const applySource = Effect.fn("AgentNativeApps.applySource")(function* () {
   const scope = yield* McpInvocationContext.requireThreadMcpCapability("preview").pipe(
     Effect.mapError(openFailure({ name: "Editor", url: "side chat" })),
   );
-  const { limits } = yield* loadCaller();
+  const { caller, threads, limits } = yield* loadCaller();
   if (limits.interactionMode !== "default")
     return yield* new OrchestratorMcpFailure({
       code: "capability_denied",
@@ -1206,21 +1235,33 @@ const applySource = Effect.fn("AgentNativeApps.applySource")(function* () {
       message:
         "Not applied: this chat's permissions need the user's approval below this reply before the app changes.",
     };
+  const target = (yield* appTurn({ caller, threads }, scope, "apply"))?.target;
+  if (!target || scope.thread.subagent || caller?.linkOrigin || caller?.delegatedFrom)
+    return { applied: false, message: "No matching editor for this turn. Leave the edits intact." };
   const broker = yield* PreviewAutomationBroker.PreviewAutomationBroker;
   const result = asRecord(
     yield* broker
       .invoke<unknown>({
         scope,
         operation: "workspaceApp",
-        input: { operation: "applySource" },
+        input: { operation: "applySource", ...target },
         timeoutMs: SOURCE_BUILD_TIMEOUT_MS,
         updateCurrentTab: false,
       })
       .pipe(Effect.mapError(openFailure({ name: "Editor", url: "side chat" }))),
   );
-  if (result?.applied === true && result.loaded === true) {
-    // The agent sees the reloaded app before it replies, so it can fix a miss in this chat.
-    const screenshot = yield* captureVisibleApp(scope);
+  if (result?.applied === true) {
+    const current =
+      result.loaded === true
+        ? (yield* appTurn({ caller, threads }, scope, "apply"))?.target
+        : undefined;
+    if (current?.messageId !== target.messageId || current.appId !== target.appId)
+      return {
+        applied: true,
+        loaded: false,
+        message: `Saved in ${target.appId}. I couldn't verify the new build in its original pane. Tell the user it is saved, not done. Reopen loads it once their work is saved. Do not repeat the build or capture another pane.`,
+      };
+    const screenshot = checkedScreenshot(result.screenshot);
     if (Option.isSome(screenshot))
       return {
         applied: true,
@@ -1229,21 +1270,18 @@ const applySource = Effect.fn("AgentNativeApps.applySource")(function* () {
         message:
           "Saved, and the open app reloaded the new build. The attached image is the app now: check the requested change in it and fix anything wrong in this chat before telling the user it is done.",
       };
+    return {
+      applied: true,
+      loaded: true,
+      message: `Saved in ${target.appId}. The app reported loading the build, but its appearance is unverified. Do not capture another pane or repeat the build.`,
+    };
   }
-  if (result?.applied === true)
-    return result.loaded === true
-      ? {
-          applied: true,
-          loaded: true,
-          message:
-            "Saved, and the open app reloaded the new build. Check the requested change with agent_native_screenshot before telling the user it is done.",
-        }
-      : {
-          applied: true,
-          loaded: false,
-          message:
-            "Saved, but the app has not shown the new build yet. Check with agent_native_screenshot; until the change is visible, tell the user it is saved, not done, and that Reopen, in this chat and on the app, loads it once their work is saved. Never call this tool again for the same edits.",
-        };
+  if (result?.reason === "stale" || result?.reason === "baseline")
+    return {
+      applied: false,
+      message:
+        "The original editor or a clean starting point could not be confirmed. Preserve the edits for review. Do not retry automatically.",
+    };
   const detail = buildFailureDetail(result?.detail);
   return {
     applied: false,
@@ -1589,7 +1627,7 @@ const appControl = Effect.fn("AgentNativeApps.appControl")(function* ({
     Effect.mapError(failure),
   );
   if (input.action !== "state" && input.action !== "listMods") {
-    const { caller, limits } = yield* loadCaller();
+    const { caller, threads, limits } = yield* loadCaller();
     const installRunId = scope.thread.originatingRunId ?? caller?.activeRunId;
     if (input.action === "installMod" && installRunId) input = { ...input, installRunId };
     if (limits.interactionMode !== "default")
@@ -1597,6 +1635,16 @@ const appControl = Effect.fn("AgentNativeApps.appControl")(function* ({
         code: "capability_denied",
         message: "Changing apps is unavailable in plan mode.",
       });
+    if (action === "removeMod" || action === "rebuild") {
+      const target = (yield* appTurn({ caller, threads }, scope, "control", app))?.target;
+      if (!target)
+        return {
+          status: "unavailable" as const,
+          message:
+            "No unambiguous app in the current request. Confirm the intended app before continuing.",
+        };
+      input = { ...input, app: target.appId, runId: target.runId, messageId: target.messageId };
+    }
   }
   const broker = yield* PreviewAutomationBroker.PreviewAutomationBroker;
   const ask = (request: AppControlRequest) =>
@@ -1619,7 +1667,11 @@ const appControl = Effect.fn("AgentNativeApps.appControl")(function* ({
   // A change the desktop accepted keeps running past this deadline or a desktop restart, so its
   // outcome is read from the app's state rather than reported as a failure.
   const unsettled = (cause: string) =>
-    ask({ operation: "appControl", action: "state", ...(app === undefined ? {} : { app }) }).pipe(
+    ask({
+      operation: "appControl",
+      action: "state",
+      ...(input.app === undefined ? {} : { app: input.app }),
+    }).pipe(
       Effect.map((now): AppControlResult => ({
         status: "busy",
         message: `${cause} The change may still be running: check activeJobs and installedMods with app_get_state before you retry.`,
