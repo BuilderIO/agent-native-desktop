@@ -26,14 +26,19 @@ on:
     branches:
       - team-dmg
 
-# Coalesce pending work per editor and architecture without cancelling running builds.
-# A slow Intel build must not hold up this or the next Apple silicon release.
+# One whole run per ref at a time, never cancelling the running one. GitHub keeps only the
+# newest queued run and cancels older queued runs, so every platform of a build comes from the
+# same commit and a merge cannot cancel a release in progress. The publish jobs keep their own
+# groups below, and a build older than the published feed still never replaces it.
+concurrency:
+  group: desktop-team-dmg-run-${{ github.ref }}
+  cancel-in-progress: false
+
 permissions:
   contents: read
 
 jobs:
   editors:
-    concurrency: desktop-editor-${{ github.ref }}-${{ matrix.app }}
     runs-on: ubuntu-24.04
     timeout-minutes: 65
     permissions:
@@ -84,7 +89,6 @@ jobs:
   arm64:
     name: dmg (arm64)
     needs: editors
-    concurrency: desktop-arm64-${{ github.ref }}
     permissions: &build-permissions
       contents: read
       pull-requests: read
@@ -385,7 +389,6 @@ jobs:
     name: dmg (x64)
     if: ${{ !inputs.background_proof }}
     needs: editors
-    concurrency: desktop-x64-${{ github.ref }}
     permissions: *build-permissions
     outputs: *build-outputs
     runs-on: macos-26-intel
@@ -589,7 +592,6 @@ jobs:
     name: AppImage (${{ matrix.arch }})
     if: ${{ !inputs.background_proof }}
     needs: editors
-    concurrency: desktop-linux-${{ matrix.arch }}-${{ github.ref }}
     permissions:
       contents: read
     strategy:

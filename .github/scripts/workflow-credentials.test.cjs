@@ -93,6 +93,28 @@ test("jobs that push run this workflow's own actions", () => {
   }
 });
 
+test("the team DMG queues whole runs: one runs, only the newest waits, none is cancelled", () => {
+  const file = read("workflows/desktop-team-dmg.yml");
+  const top = file.split(/^jobs:\n/m)[0];
+  assert.match(
+    top,
+    /^concurrency:\n {2}group: desktop-team-dmg-run-\$\{\{ github\.ref \}\}\n {2}cancel-in-progress: false\n/m,
+  );
+  assert.doesNotMatch(file, /cancel-in-progress: true/);
+  const all = jobs("workflows/desktop-team-dmg.yml");
+  // Builds queue with their run, so one commit never ships Apple silicon while Intel is replaced.
+  for (const name of ["arm64", "intel", "linux", "editors"]) {
+    assert.doesNotMatch(all[name], /concurrency:/, name);
+  }
+  // A publish group must differ from the run group, or its job would wait on its own run.
+  for (const name of ["publish", "attach-intel", "publish-linux"]) {
+    const group = /concurrency: (\S+)/.exec(all[name])[1];
+    assert.notEqual(group, "desktop-team-dmg-run-${{ github.ref }}", name);
+  }
+  // An older run that finishes late still cannot replace a newer published build.
+  assert.match(file, /published_build > current_build/);
+});
+
 test("desktop checkout retries an interrupted pack once, always for the pinned commit", () => {
   const checkout = steps(jobs("workflows/desktop-team-dmg.yml").arm64)
     .find((step) => step.includes("name: Checkout"))
