@@ -9,7 +9,7 @@ import { AppRoot } from "~/AppRoot";
 import "~/components/ChatView";
 import { useComposerDraftStore } from "~/composerDraftStore";
 import { __setClientSettingsForTests } from "~/hooks/useSettings";
-import { enableLauncherPreview, LauncherSideChatContext } from "~/lib/appLauncher";
+import { LauncherSideChatContext } from "~/lib/appLauncher";
 import { showThreadTab } from "~/launcherThreadTabs";
 import { getRouter } from "~/router";
 import { readThreadShell } from "~/state/entities";
@@ -97,8 +97,6 @@ async function renderChat(app: "photocraft" | "excalidraw") {
   resources.defer(() => {
     vi.mocked(readThreadShell).mockRestore();
   });
-  const previousLauncherChoice = localStorage.getItem("agent-native:launcher-preview");
-  enableLauncherPreview();
   __setClientSettingsForTests({
     ...DEFAULT_CLIENT_SETTINGS,
     onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
@@ -132,8 +130,6 @@ async function renderChat(app: "photocraft" | "excalidraw") {
     setEditor(null);
     drafts.setPrompt(ref, "");
     drafts.setRuntimeMode(ref, null);
-    if (previousLauncherChoice === null) localStorage.removeItem("agent-native:launcher-preview");
-    else localStorage.setItem("agent-native:launcher-preview", previousLauncherChoice);
   });
   const router = getRouter(
     createMemoryHistory({ initialEntries: [`/${ENVIRONMENT_ID}/${thread.id}`] }),

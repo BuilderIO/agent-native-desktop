@@ -37,6 +37,7 @@ async function openLink(threadId: ThreadId) {
     ...DEFAULT_CLIENT_SETTINGS,
     onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
   });
+  await page.viewport(1360, 850);
   const path = `/${ENVIRONMENT_ID}/${threadId}`;
   const router = getRouter(createMemoryHistory({ initialEntries: [path] }));
   await router.load();
@@ -67,7 +68,14 @@ it("leaves a missing link even on a cold start with no other threads or drafts",
   const { router, path } = await openLink(ThreadId.make("absent"));
   // AppRoot owns the router.
   await using screen = await render(<AppRoot router={router} />, { router: false });
-  await expect.element(screen.getByTestId("composer-editor"), { timeout: 3000 }).toBeVisible();
+  await expect
+    .element(screen.getByRole("heading", { name: "My Apps", exact: true }), { timeout: 3000 })
+    .toBeVisible();
+  await screen.getByRole("button", { name: "Store", exact: true }).click();
+  await expect
+    .element(screen.getByRole("button", { name: "Store", exact: true }))
+    .toHaveAttribute("aria-current", "page");
+  await expect.element(screen.getByRole("searchbox")).toBeVisible();
   expect(router.state.location.pathname).not.toBe(path);
 });
 
@@ -102,6 +110,8 @@ it("shows an older thread's failure through a pending retry, then opens the reco
     router: false,
   });
   await retry.promise;
+  await expect.element(screen.getByRole("button", { name: "My Apps", exact: true })).toBeVisible();
+  await expect.element(screen.getByRole("button", { name: "Store", exact: true })).toBeVisible();
   const failure = screen.getByText("Could not load this thread");
   await expect.element(failure, { timeout: 3000 }).toBeVisible();
   await expect.element(screen.getByText("Connection interrupted")).toBeVisible();

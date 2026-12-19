@@ -11,7 +11,7 @@ import * as Effect from "effect/Effect";
 import { expect, it, vi } from "vite-plus/test";
 import { cdp, page, userEvent } from "vite-plus/test/browser";
 
-import { enableLauncherPreview, setExploringWithoutAI } from "~/lib/appLauncher";
+import { setExploringWithoutAI } from "~/lib/appLauncher";
 import {
   acquire,
   closeEditor,
@@ -137,11 +137,9 @@ async function docsLauncher(providers: readonly (typeof CODEX_PROVIDER)[]) {
       },
     ),
   );
-  enableLauncherPreview();
   stack.defer(() => {
     hideWorkspaceApp();
     applyDispatchCatalog(null);
-    localStorage.removeItem("agent-native:launcher-preview");
     useLauncherThreads.setState(new Map(), true);
     // Unmounting AppRoot leaves the fake environment's thread shells alive for the next test.
     appAtomRegistry.reset();
@@ -492,7 +490,6 @@ it("joins concurrent editor opens and restores an older app draft instead of cre
     onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
   });
   const sent = () => dispatchedCommands().filter((command) => command.type === "message.dispatch");
-  enableLauncherPreview();
   try {
     applyDispatchCatalog({
       builder: true,
@@ -543,7 +540,6 @@ it("joins concurrent editor opens and restores an older app draft instead of cre
   } finally {
     hideWorkspaceApp();
     applyDispatchCatalog(null);
-    localStorage.removeItem("agent-native:launcher-preview");
     useLauncherThreads.setState(new Map(), true);
   }
 });
@@ -557,7 +553,6 @@ it("keeps Connect AI and the unsent draft after closing the last editor tab", as
     ...DEFAULT_CLIENT_SETTINGS,
     onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
   });
-  enableLauncherPreview();
   setExploringWithoutAI(true);
   const board = editors.find((app) => app.id === "excalidraw")!;
   try {
@@ -600,7 +595,6 @@ it("keeps Connect AI and the unsent draft after closing the last editor tab", as
   } finally {
     closeEditor(board.id);
     setExploringWithoutAI(false);
-    localStorage.removeItem("agent-native:launcher-preview");
     useLauncherThreads.setState(new Map(), true);
   }
 });
@@ -614,7 +608,6 @@ it("keeps the app tab distinct and delivers a late title only to its own chat", 
     ...DEFAULT_CLIENT_SETTINGS,
     onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
   });
-  enableLauncherPreview();
   const board = editors.find((app) => app.id === "excalidraw")!;
   const other = editors.find((app) => app.id === "figcraft")!;
   try {
@@ -664,7 +657,6 @@ it("keeps the app tab distinct and delivers a late title only to its own chat", 
   } finally {
     closeEditor(board.id);
     closeEditor(other.id);
-    localStorage.removeItem("agent-native:launcher-preview");
     useLauncherThreads.setState(new Map(), true);
   }
 });
@@ -689,7 +681,6 @@ it.each(["Docs", "closed"])(
         exists: false,
       }),
     );
-    enableLauncherPreview();
     try {
       applyDispatchCatalog({
         builder: true,
@@ -750,7 +741,6 @@ it.each(["Docs", "closed"])(
     } finally {
       hideWorkspaceApp();
       applyDispatchCatalog(null);
-      localStorage.removeItem("agent-native:launcher-preview");
       useLauncherThreads.setState(new Map(), true);
     }
   },
@@ -762,7 +752,6 @@ it("shows the optional installs in the first editor chat without creating anothe
     ...DEFAULT_CLIENT_SETTINGS,
     onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
   });
-  enableLauncherPreview();
   // Other cases already launched Excalidraw and FigCraft. Use an editor
   // with no existing Recent so the one creation below is the real app chat.
   const photo = editors.find((app) => app.id === "photocraft")!;
@@ -798,7 +787,6 @@ it("shows the optional installs in the first editor chat without creating anothe
     expect(dispatchedCommands().some((command) => command.type === "message.dispatch")).toBe(false);
   } finally {
     closeEditor(photo.id);
-    localStorage.removeItem("agent-native:launcher-preview");
     useLauncherThreads.setState(new Map(), true);
   }
 });
@@ -811,7 +799,6 @@ it("opens the same chat on every Home visit for a PhotoCraft copy", async () => 
     ...DEFAULT_CLIENT_SETTINGS,
     onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
   });
-  enableLauncherPreview();
   try {
     const router = getRouter(createMemoryHistory({ initialEntries: ["/"] }));
     await router.load();
@@ -822,7 +809,6 @@ it("opens the same chat on every Home visit for a PhotoCraft copy", async () => 
       expect(await appThread(scratch, "editor:photo-copy-9", "Selection.png", null)).toEqual(copy);
     expect(await appThread(scratch, "editor:photocraft", "PhotoCraft", null)).toEqual(copy);
   } finally {
-    localStorage.removeItem("agent-native:launcher-preview");
     useLauncherThreads.setState(new Map(), true);
   }
 });

@@ -6,21 +6,13 @@ import {
   SidebarSectionTitle,
   shellAppKey,
   useWorkspaceApp,
-  useWorkspaceAppEntries,
-  type ShellAppEntry,
 } from "@agent-native/shell";
-import { openAppWithChat } from "../appChatStore";
 import { dispatchMenuAction, registerMenuAction } from "../shortcuts/dispatcher";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { msg, T, useGT, useMessages } from "gt-react";
 import { m } from "../i18n/messages";
 import { attachSidebarTree } from "../lib/sidebarTree";
-import { BrowserSidebarRow } from "../browser/BrowserSidebarRow";
-import { isBrowserOrigin } from "../browser/browserOrigin";
-import { useLauncherPreview } from "../lib/appLauncher";
 import { LauncherNavigation } from "./launcher/LauncherNavigation";
-import { ModsNavigation } from "./mods/ModsNavigation";
-import { WorkspaceSidebarApps } from "./WorkspaceSidebarApps";
 import { type EnvironmentId, type ScopedProjectRef } from "@t3tools/contracts";
 import type { EnvironmentServerConfig } from "@t3tools/client-runtime/connection";
 import {
@@ -276,10 +268,8 @@ import { useCreateAssistant } from "./alwaysOn/useCreateAssistant";
 import { useAlwaysOn } from "../state/alwaysOn";
 import { ALWAYS_ON_DEFAULT_THREAD_ID } from "@t3tools/shared/alwaysOnPolicy";
 import { SidebarContent, SidebarGroup, useSidebarMobile } from "./ui/sidebar";
-import { ensureLocalApi } from "../localApi";
-import { isPreviewSupportedInRuntime } from "../previewStateStore";
 import { SidebarChromeFooter, SidebarChromeHeader } from "./sidebar/SidebarChrome";
-import { SidebarHeaderIconButton, SidebarThreadHeader } from "./sidebar/SidebarThreadHeader";
+import { SidebarHeaderIconButton } from "./sidebar/SidebarHeaderIconButton";
 import { TooltipScrollDismissArea } from "./ui/tooltip";
 import {
   composerDraftHasUserContent,
@@ -288,7 +278,6 @@ import {
   usePromotingDraftThreadKeys,
 } from "../composerDraftStore";
 import { useShownThreadRouteTarget } from "../hooks/useShownThreadRouteTarget";
-import { revealWorkspaceAppChat } from "@agent-native/shell";
 import {
   SortableThreadRow,
   type SidebarProviderEntry,
@@ -918,7 +907,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const delegatedUnderParent = useDelegatedUnderParent();
   const router = useRouter();
   const { isMobile, setOpenMobile } = useSidebarMobile();
-  const launcherPreview = useLauncherPreview();
   const keybindings = useAtomValue(primaryServerKeybindingsAtom);
   const confirmThreadDelete = useClientSettings((s) => s.confirmThreadDelete);
   const confirmThreadArchive = useClientSettings((s) => s.confirmThreadArchive);
@@ -1006,8 +994,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   );
   const environmentMachineById = useEnvironmentMachines();
   const projectGroupsRef = useRef(projectGroups);
-  const appsSectionCollapsed = useUiStateStore((store) => store.appsSectionCollapsed);
-  const setAppsSectionCollapsed = useUiStateStore((store) => store.setAppsSectionCollapsed);
   const chatsSectionCollapsed = useUiStateStore((store) => store.chatsSectionCollapsed);
   const setChatsSectionCollapsed = useUiStateStore((store) => store.setChatsSectionCollapsed);
   const persistedProjectScopeKeys = useUiStateStore((store) => store.sidebarProjectScopeKeys);
@@ -1074,17 +1060,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     routeDraftRedirect,
   );
   const routeThreadKey = routeThreadRef ? scopedThreadKey(routeThreadRef) : null;
-  const workspaceAppEntries = useWorkspaceAppEntries();
   const selectedWorkspaceApp = useWorkspaceApp();
   // The app whose pane is open, used to tie a new thread to it (per-app chats).
   const openWorkspaceAppKey = selectedWorkspaceApp ? shellAppKey(selectedWorkspaceApp) : null;
-  const browserActive =
-    selectedWorkspaceApp === null &&
-    isBrowserOrigin(
-      routeDraftThread?.originApp ??
-        (routeThreadRef ? readThreadShell(routeThreadRef)?.originApp : null),
-    );
-  const shellAppEntries = !isElectron || isPreviewSupportedInRuntime() ? workspaceAppEntries : [];
 
   // A selection made under one scope can hold threads the next scope hides.
   // The viewport outlives the scope and does not anchor, so a new list starts at the top.
@@ -1417,8 +1395,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     if (useThreadSelectionStore.getState().selectedThreadKeys.size > 0) {
       clearSelection();
     }
-    // The launcher restores the destination layout when navigation commits.
-    if (!launcherPreview && !isMobile) revealWorkspaceAppChat();
     if (isMobile) {
       setOpenMobile(false);
     }
@@ -1452,7 +1428,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
 
   const navigateToDraft = (draftId: DraftId) => {
     clearSelection();
-    if (!launcherPreview && !isMobile) revealWorkspaceAppChat();
     if (isMobile) {
       setOpenMobile(false);
     }
@@ -1844,10 +1819,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   };
 
   // Reuse the launcher heading. Extra drag labels would cover the first slim row.
-  const launcherHeading = IS_AGENT_NATIVE && launcherPreview;
-  const recentOnly = launcherHeading && pinnedThreads.length === 0;
+  const recentOnly = IS_AGENT_NATIVE && pinnedThreads.length === 0;
   const showDivider = !recentOnly || dragTargetSection === "pinned";
-  const pinnedHeaderHeight = launcherHeading ? 0 : SIDEBAR_DRAG_LABEL_HEIGHT;
+  const pinnedHeaderHeight = IS_AGENT_NATIVE ? 0 : SIDEBAR_DRAG_LABEL_HEIGHT;
   const handleThreadDragStart = (event: DragStartEvent) => {
     const activeKey = String(event.active.id);
     contextDragKeyRef.current = activeKey;
@@ -2964,50 +2938,24 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     openCommandPalette({ open: "new-thread-in" });
   };
 
-  const openAppWithItsChat = (entry: ShellAppEntry) => {
-    if (!isElectron) {
-      void ensureLocalApi().shell.openExternal(entry.url);
-      return;
-    }
-    void openAppWithChat({
-      entry,
-      router,
-      projectRef: resolveThreadActionProjectRef({
-        ...newThreadContext,
-        activeThread: newThreadContext.activeThread ?? undefined,
-      }),
-      handleNewThread,
-    });
-  };
-
-  const newThreadInProjectShortcutLabel = shortcutLabelForCommand(keybindings, "chat.newLocal");
-  const newThreadShortcutLabel =
-    shortcutLabelForCommand(keybindings, "chat.new") ??
-    (shouldCreateNewThreadInCurrentProject(false, scopeGroups.length, projectGroups.length)
-      ? shortcutLabelForCommand(keybindings, "chat.newLocal")
-      : undefined);
   return (
     <SidebarFolderDrop
       enabled={!IS_AGENT_NATIVE}
       onClickCapture={(event) => {
         const target = event.target instanceof Element ? event.target : null;
-        // A repeated click, a modifier click or a row action may never change routes.
-        if (launcherPreview && target?.closest("[data-thread-item], [data-sidebar-row]")) return;
-        if (!shouldDismissWorkspaceAppForSidebarClick(target)) return;
-        hideWorkspaceApp();
+        if (shouldDismissWorkspaceAppForSidebarClick(target)) hideWorkspaceApp();
       }}
     >
-      <SidebarChromeHeader isElectron={isElectron} launcherPreview={launcherPreview} />
-      {launcherPreview ? <LauncherNavigation onNew={handleNewThreadClick} /> : null}
+      <SidebarChromeHeader isElectron={isElectron} />
+      <LauncherNavigation onNew={handleNewThreadClick} />
       <SidebarContent
         ref={sidebarContentRef}
         className="min-h-full"
         fill={!chatsSectionCollapsed}
         fixedHeader={
           <SidebarGroup className="z-[1] -mt-1.5 mb-0.5">
-            <SidebarThreadHeader
-              hasProjects={!IS_AGENT_NATIVE && projectGroups.length > 0}
-              projectScope={
+            {!IS_AGENT_NATIVE && projectGroups.length > 0 ? (
+              <div className="flex items-center justify-end gap-1">
                 <Combobox
                   items={projectScopeItems}
                   filteredItems={filteredProjectScopeItems}
@@ -3247,36 +3195,17 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                     </ComboboxList>
                   </ComboboxPopup>
                 </Combobox>
-              }
-              hideNewThread={launcherPreview}
-              onNewThread={handleNewThreadClick}
-              newThreadDisabled={
-                !IS_AGENT_NATIVE &&
-                projects.length === 0 &&
-                (isMobile || openWorkspaceAppKey === null)
-              }
-              newThreadShortcutLabel={newThreadShortcutLabel}
-              newThreadInProjectShortcutLabel={newThreadInProjectShortcutLabel}
-              showNewThreadInProjectHint={
-                !IS_AGENT_NATIVE &&
-                !shouldCreateNewThreadInCurrentProject(
-                  false,
-                  scopeGroups.length,
-                  projectGroups.length,
-                )
-              }
-            />
+              </div>
+            ) : null}
           </SidebarGroup>
         }
       >
         <AlwaysOnSidebarSection onNewAssistant={IS_AGENT_NATIVE ? createAssistant : null} />
         <SidebarSectionTitle
           label={
-            launcherPreview
-              ? pinnedThreads.length || dragTargetSection === "pinned"
-                ? gt("Pinned", { $context: "sidebar section" })
-                : gt("Recent")
-              : gt("Chats")
+            pinnedThreads.length || dragTargetSection === "pinned"
+              ? gt("Pinned", { $context: "sidebar section" })
+              : gt("Recent")
           }
           action={
             IS_AGENT_NATIVE && createAssistant ? (
@@ -3586,7 +3515,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                             key="pinned-header"
                             marker="pinned-header"
                             label={gt("Pinned", { $context: "sidebar section" })}
-                            visible={!launcherHeading && from !== null}
+                            visible={!IS_AGENT_NATIVE && from !== null}
                             isDropTarget={dragTargetSection === "pinned"}
                           />,
                         );
@@ -3596,16 +3525,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                           <SidebarDragBoundary
                             key="pinned-divider"
                             marker="pinned-divider"
-                            label={
-                              launcherPreview
-                                ? gt("Recent")
-                                : gt("Active", { $context: "sidebar section" })
-                            }
-                            permanent={
-                              launcherPreview &&
-                              pinnedThreads.length > 0 &&
-                              activeThreads.length > 0
-                            }
+                            label={gt("Recent")}
+                            permanent={pinnedThreads.length > 0 && activeThreads.length > 0}
                             visible={showDivider && from !== null}
                             isDropTarget={dragTargetSection === "active"}
                           />,
@@ -3616,11 +3537,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                           <SidebarSectionPlaceholder
                             key="active-placeholder"
                             marker="active-placeholder"
-                            label={
-                              launcherPreview
-                                ? gt("Recent")
-                                : gt("Active", { $context: "sidebar section" })
-                            }
+                            label={gt("Recent")}
                             showHint={
                               from !== null &&
                               (activeThreads.length === 0 ||
@@ -3721,30 +3638,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           </DndContext>
         </SidebarGroup>
       </SidebarContent>
-      {/* Pinned below the scrolling chat list so a long list never pushes the apps out of reach. */}
-      {!launcherPreview ? (
-        <WorkspaceSidebarApps
-          className="shrink-0"
-          trailingRow={
-            isElectron && isPreviewSupportedInRuntime() ? (
-              <BrowserSidebarRow active={browserActive} />
-            ) : null
-          }
-          entries={shellAppEntries}
-          onOpen={openAppWithItsChat}
-          selectedKey={
-            selectedWorkspaceApp
-              ? shellAppKey(selectedWorkspaceApp)
-              : browserActive
-                ? "__browser__"
-                : null
-          }
-          collapsed={appsSectionCollapsed}
-          onCollapsedChange={setAppsSectionCollapsed}
-        />
-      ) : null}
       {chatsSectionCollapsed ? <div aria-hidden="true" className="flex-1" /> : null}
-      {isElectron && !launcherPreview ? <ModsNavigation /> : null}
       <SidebarChromeFooter />
     </SidebarFolderDrop>
   );

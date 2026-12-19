@@ -19,7 +19,6 @@ const state = vi.hoisted(() => ({
   params: {} as Record<string, string>,
   workspaceAvailable: true,
   appSelected: false,
-  launcher: false,
   editorActive: false,
   navigate: vi.fn(),
   openPreview: vi.fn(),
@@ -27,10 +26,6 @@ const state = vi.hoisted(() => ({
   toast: vi.fn(),
 }));
 
-vi.mock("../lib/appLauncher", async (original) => ({
-  ...(await original<typeof import("../lib/appLauncher")>()),
-  useLauncherPreview: () => state.launcher,
-}));
 vi.mock("./launcher/library", async (original) => ({
   ...(await original<typeof import("./launcher/library")>()),
   useLibrary: () => ({ active: state.editorActive ? { id: "figcraft" } : null }),
@@ -502,12 +497,7 @@ describe("root reopen shortcut", () => {
   });
 });
 
-it.each([
-  [false, true],
-  [true, true],
-  [true, false],
-] as const)("forwards app shortcuts for selected=%s, launcher=%s", async (selected, launcher) => {
-  state.launcher = launcher;
+it.each([true, false])("forwards app shortcuts for selected=%s", async (selected) => {
   setup();
   state.appSelected = selected;
   await using _screen = await renderShortcut();
@@ -517,14 +507,11 @@ it.each([
     }>;
     expect(shortcuts.some(({ command }) => command === "workspaceApp.toggleChat")).toBe(selected);
     expect(shortcuts.some(({ command }) => command === "workspaceApp.reload")).toBe(selected);
-    expect(shortcuts.some(({ command }) => command === "workspaceApp.newTab")).toBe(
-      selected && launcher,
-    );
+    expect(shortcuts.some(({ command }) => command === "workspaceApp.newTab")).toBe(selected);
   });
 });
 
 it("forwards reload and tab shortcuts while a launcher editor is open without a workspace app", async () => {
-  state.launcher = true;
   setup();
   state.editorActive = true;
   state.appSelected = false;

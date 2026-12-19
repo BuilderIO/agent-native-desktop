@@ -200,9 +200,6 @@ describe("openCommandPalette", () => {
 
 it("opens launcher shortcuts ahead of a focused editor without consuming composition or modified keys", async () => {
   setup();
-  using _runtime = vi
-    .spyOn(window.localStorage, "getItem")
-    .mockImplementation((key) => (key === "agent-native:launcher-preview" ? "1" : null));
   await using screen = await render(
     <>
       <MountedPalette />

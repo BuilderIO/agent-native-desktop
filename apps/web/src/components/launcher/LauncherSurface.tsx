@@ -31,7 +31,7 @@ import { useStableCallback } from "~/hooks/useStableCallback";
 import { observeResize } from "~/lib/observeResize";
 import { RightPanelResizeHandle } from "../preview/RightPanelResizeHandle";
 import { useRenderedAppearance } from "~/hooks/useTheme";
-import { isLauncherIndex, LauncherSideChatContext, useLauncherPreview } from "~/lib/appLauncher";
+import { isLauncherIndex, LauncherSideChatContext } from "~/lib/appLauncher";
 import { cn } from "~/lib/utils";
 import {
   closeEditor,
@@ -310,7 +310,6 @@ export function LauncherSurface({
   } = useLibrary();
   const workspaceApp = useWorkspaceApp();
   const drawer = panel === "mods";
-  const enabled = useLauncherPreview();
   const appearance = useRenderedAppearance();
   const home = useLocation({ select: isLauncherIndex });
   const gt = useGT();
@@ -563,10 +562,9 @@ export function LauncherSurface({
   // A hidden app pane keeps its tabs mounted and gives the chat the whole window.
   // A saved app that is still starting already owns the saved split, so the chat never fills the window.
   const show =
-    enabled &&
-    ((!!tab && !appPaneHidden && !(sideChat && tab.buildDraft) && (home || sideChat)) || !!opening);
+    (!!tab && !appPaneHidden && !(sideChat && tab.buildDraft) && (home || sideChat)) || !!opening;
   const session = useSyncExternalStore(subscribeInstalls, () =>
-    enabled && thread ? sessionForThread(thread)?.snapshot : undefined,
+    thread ? sessionForThread(thread)?.snapshot : undefined,
   );
   const request = session?.items.findLast((item) => !item.modId);
   const app = session && editors.find((editor) => editor.id === session.appId);
@@ -644,7 +642,6 @@ export function LauncherSurface({
   const chatHidden = opening ? !opening.chat : !isChatShown({ panel, modsBesideChat });
   const allowControl = useStableCallback(
     (command: LauncherControl) =>
-      enabled &&
       !listing &&
       document.visibilityState === "visible" &&
       readPrimaryEnvironmentId() === command.environmentId &&
@@ -669,14 +666,14 @@ export function LauncherSurface({
       data-launcher-surface=""
       className="relative flex size-full min-h-0 min-w-0 overflow-hidden has-[[data-code-agents]]:[&>[data-app-split-chat]]:hidden [--launcher-pane:clamp(300px,25vw,360px)]"
     >
-      {enabled && <ModNotifications />}
-      {enabled && <LocalWebAskDialog />}
+      <ModNotifications />
+      <LocalWebAskDialog />
       <LauncherChatPane
         right={modern}
         split={!!installing || (show && split)}
         hidden={show && chatHidden}
       >
-        <LauncherSideChatContext value={!!installing || (enabled && (!!tab || !!opening) && split)}>
+        <LauncherSideChatContext value={!!installing || ((!!tab || !!opening) && split)}>
           {children}
         </LauncherSideChatContext>
       </LauncherChatPane>
@@ -810,7 +807,7 @@ export function LauncherSurface({
                         visible={show && !listing && !pickerOpen && active === app.id}
                         drawer={drawer}
                         appearance={
-                          enabled && !library.installed.t3?.mods.includes("independent-theme")
+                          !library.installed.t3?.mods.includes("independent-theme")
                             ? appearance
                             : null
                         }
@@ -831,8 +828,7 @@ export function LauncherSurface({
                           }
                           appearance={
                             canMatchTheme({ app, url, version })
-                              ? enabled &&
-                                !library.installed[app.id]?.mods.includes("independent-theme")
+                              ? !library.installed[app.id]?.mods.includes("independent-theme")
                                 ? appearance
                                 : null
                               : undefined

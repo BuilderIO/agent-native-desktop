@@ -3,7 +3,7 @@ import { use } from "react";
 import { expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 import { act, render } from "../../../test/render";
-import { enableLauncherPreview, LauncherSideChatContext } from "~/lib/appLauncher";
+import { LauncherSideChatContext } from "~/lib/appLauncher";
 import { toastManager } from "../ui/toast";
 import { TooltipProvider } from "../ui/tooltip";
 import { LauncherHome } from "./LauncherHome";
@@ -105,9 +105,6 @@ function setup() {
   vi.clearAllMocks();
   mocks.scratch = false;
   mocks.recover.mockResolvedValue({ status: "unavailable", message: "" });
-  const key = "agent-native:launcher-preview";
-  const previous = localStorage.getItem(key);
-  enableLauncherPreview();
   const state = { ready: false, saved: 0, changed: false, broken: false, same: false };
   mocks.source.mockImplementation(async ({ action, id }) => {
     if (action === "create") return { workspace: "/projects/reading", id: "reading" };
@@ -164,8 +161,6 @@ function setup() {
       mocks.route = null;
       closeEditor("local:reading");
       closeEditor("local:other");
-      if (previous === null) localStorage.removeItem(key);
-      else localStorage.setItem(key, previous);
     },
   };
 }
