@@ -421,6 +421,33 @@ async function captureScreenshot(page: Page, name: string): Promise<void> {
   const target = NodePath.join(artifactsDir, `${name}.png`);
   // Playwright waits for a compositor frame that a hidden Linux window may never send.
   if (hostPlatform === "linux" && activeSession?.page === page) {
+    // Visibility can precede paint. Wait for the next compositor turn after finite transitions.
+    await page
+      .waitForFunction(
+        () =>
+          !document
+            .getAnimations()
+            .some(
+              (animation) =>
+                animation.playState === "running" &&
+                animation.effect?.getComputedTiming().iterations !== Infinity,
+            ),
+        undefined,
+        { timeout: 2_500 },
+      )
+      .catch(() => undefined);
+    await page.evaluate(
+      () =>
+        new Promise<void>((resolve) => {
+          const timeout = setTimeout(resolve, 1_000);
+          requestAnimationFrame(() =>
+            requestAnimationFrame(() => {
+              clearTimeout(timeout);
+              resolve();
+            }),
+          );
+        }),
+    );
     const png = await readProof<string>(
       activeSession.inspectorPort,
       `captureHiddenPage(${JSON.stringify(page.url())})`,
@@ -662,18 +689,15 @@ try {
   let openInAppCtaVisible = false;
   if (await priorityRow.isVisible().catch(() => false)) {
     await priorityRow.click();
-    await NodeTimersPromises.setTimeout(1_000);
+    const backToMods = activeSession.page.getByRole("button", { name: /Back to mods/i }).first();
+    await backToMods.waitFor({ state: "visible", timeout: 10_000 });
     await captureScreenshot(activeSession.page, "04-store-mod-detail");
     const detailText = await activeSession.page.evaluate(() => document.body.innerText);
     modDetailChecked = detailText.includes("Priority Inbox");
     modDetailRawIpcLeak = RAW_IPC_ERROR_PATTERN.test(detailText);
     requestedPermissionsVisible = /Requested permissions/i.test(detailText);
     openInAppCtaVisible = /Open in /i.test(detailText);
-    const backToMods = activeSession.page.getByRole("button", { name: /Back to mods/i }).first();
-    if (await backToMods.isVisible().catch(() => false)) {
-      await backToMods.click();
-      await NodeTimersPromises.setTimeout(600);
-    }
+    await backToMods.click();
   }
   const strictModDetailOk = !values["strict-mods-detail"] || !requestedPermissionsVisible;
   record("mods:store-detail", modDetailChecked && !modDetailRawIpcLeak && strictModDetailOk, {
