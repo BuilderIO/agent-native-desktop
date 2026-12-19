@@ -190,23 +190,34 @@ function subscribe(notify: () => void) {
     }
   };
 }
-const trackedFinishedJobs = new Set<string>();
+// One finished event per item per attempt. A retry reopens only the items it retries, so siblings
+// that already finished are not counted a second time.
+const trackedFinishedItems = new Set<string>();
+const finishedKey = (jobId: string, itemId: string) => `${jobId}\n${itemId}`;
 
 function trackFinishedModJobs(before: readonly ModJob[], after: readonly ModJob[]) {
   const wasRunning = new Set(before.filter((job) => job.status === "running").map((job) => job.id));
   for (const job of after) {
-    if (job.status === "running" || !wasRunning.has(job.id) || trackedFinishedJobs.has(job.id)) {
-      continue;
-    }
-    trackedFinishedJobs.add(job.id);
+    if (job.status === "running" || !wasRunning.has(job.id)) continue;
     const durationMs = Math.max(0, job.updatedAt - job.createdAt);
+    // A job-level reason is the only reason when no item carries its own. Otherwise it is one
+    // sibling's, and copying it to the rest would blame them for it.
+    const jobOwnsReason = job.status === "failed" && !job.items.some((item) => item.failure);
     for (const item of job.items) {
+      const key = finishedKey(job.id, item.id);
+      if (trackedFinishedItems.has(key)) continue;
+      trackedFinishedItems.add(key);
       const outcome =
         item.phase === "installed"
           ? "succeeded"
           : item.phase === "failed" || item.phase === "cancelled"
             ? item.phase
             : job.status;
+      const category =
+        item.failure ??
+        (jobOwnsReason && item.phase !== "installed" && item.phase !== "cancelled"
+          ? job.failure
+          : undefined);
       trackDesktopEvent("desktop.mod.install_finished", {
         modId: item.id,
         appId: item.appId,
@@ -214,7 +225,14 @@ function trackFinishedModJobs(before: readonly ModJob[], after: readonly ModJob[
         jobKind: job.kind,
         modCount: job.items.length,
         outcome,
-        ...(item.failure ? { errorCategory: item.failure } : {}),
+        ...(category ? { errorCategory: category } : {}),
+        // The step and cause are closed values; `errorName` carries the cause on this event.
+        ...(item.failure && item.failureEvidence?.stage
+          ? { stage: item.failureEvidence.stage }
+          : {}),
+        ...(item.failure && item.failureEvidence?.cause
+          ? { errorName: item.failureEvidence.cause }
+          : {}),
         durationMs,
       });
     }
@@ -260,7 +278,12 @@ async function request(
   if (job) {
     // A retry reuses the failed job ID, but its new attempt has its own outcome.
     const retry = action === "reviewedRetry" || queuedJob?.retry;
-    if (retry) trackedFinishedJobs.delete(job.id);
+    if (retry) {
+      const retried = ids.length
+        ? ids
+        : job.items.filter((item) => item.phase === "waiting").map((item) => item.id);
+      for (const id of retried) trackedFinishedItems.delete(finishedKey(job.id, id));
+    }
     if (!queuedJob) void attachModJobChat(modJobStore, job.id, modJobGateway);
     for (const item of job.items) {
       trackDesktopEvent("desktop.mod.install_started", {

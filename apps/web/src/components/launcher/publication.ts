@@ -1,6 +1,7 @@
 import type { AppControlResult } from "@t3tools/contracts";
 import { msg } from "gt-react";
 import { m } from "~/i18n/messages";
+import { trackPublishCompleted } from "~/lib/publishIntent";
 import { publicationTurn } from "./publicationChat";
 import { source, type ReviewReceipt } from "./sourceClient";
 
@@ -80,6 +81,7 @@ export async function submitPublication(request: Submission, trigger: HTMLElemen
           result.submission.status === "pending"
         ) {
           receipt = { id: result.submission.repo, status: "pending", repo: result.submission.repo };
+          trackPublishCompleted("app");
           return {
             status: "ok",
             message: "Submitted for Store review. Repository: https://github.com/" + receipt.repo,
@@ -102,6 +104,7 @@ export async function submitPublication(request: Submission, trigger: HTMLElemen
             "Publication could not be confirmed. Check the listing before any further action.",
           );
         receipt = verified;
+        if (publishing) trackPublishCompleted("mod");
         return {
           status: "ok",
           message:
