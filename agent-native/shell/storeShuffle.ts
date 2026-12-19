@@ -18,3 +18,13 @@ export function shuffled<T>(items: readonly T[], seed: number): T[] {
   }
   return result;
 }
+
+// One key per item gives a weighted order without replacement. Equal weights
+// preserve equal odds, and every item can still lead a visit.
+export function weightedShuffle<T>(items: readonly T[], seed: number, weight: (item: T) => number) {
+  const next = mulberry32(seed);
+  return items
+    .map((item) => ({ item, score: next() ** (1 / weight(item)) }))
+    .sort((a, b) => b.score - a.score)
+    .map(({ item }) => item);
+}

@@ -1,4 +1,4 @@
-import { shuffled } from "@agent-native/shell/storeShuffle";
+import { shuffled, weightedShuffle } from "@agent-native/shell/storeShuffle";
 import { storePalettes } from "./storePalette";
 import { loadStoreFont } from "./storeTestFont";
 import "~/index.css";
@@ -121,14 +121,28 @@ it("fits the longest word in a promo as the title, font and card width change", 
   }
 });
 
+it("gives creative and developer tools a modest lead without locking out other apps", () => {
+  const picks = ["creative", "development", "other"];
+  const leads = picks.map(() => 0);
+  for (let seed = 1; seed <= 3000; seed++) {
+    const first = weightedShuffle(picks, seed, (item) => (item === "other" ? 1 : 1.4))[0]!;
+    const index = picks.indexOf(first);
+    leads[index] = leads[index]! + 1;
+  }
+  for (const count of leads.slice(0, 2)) {
+    expect(count / leads[2]!).toBeGreaterThan(1.2);
+    expect(count / leads[2]!).toBeLessThan(1.6);
+  }
+});
+
 it("rotates featured membership across visits without moving tiles during a visit", () => {
-  const choose = (seed: number) => featuredStoreApps(editors, (items) => shuffled(items, seed));
+  const choose = (seed: number) => featuredStoreApps(editors, seed);
   const seen = new Set<string>();
   const pairs = new Set<string>();
   for (let seed = 1; seed <= 24; seed++) {
     const { hero, recommendations } = choose(seed);
     expect(choose(seed)).toEqual({ hero, recommendations });
-    expect(hero).toHaveLength(4);
+    expect(hero).toHaveLength(8);
     expect(hero.every((app) => !!featureImage(app.id))).toBe(true);
     expect(recommendations.slice(0, 2)).toEqual(hero.slice(0, 2));
     expect(new Set(recommendations.map((app) => app.id)).size).toBe(recommendations.length);
@@ -143,7 +157,7 @@ it("rotates featured membership across visits without moving tiles during a visi
         .join(","),
     );
   }
-  expect(seen.size).toBeGreaterThan(4);
+  expect(seen.size).toBeGreaterThan(8);
   expect(pairs.size).toBeGreaterThan(1);
 });
 
@@ -280,7 +294,7 @@ it("keeps distinct Store palettes when moving between Discover, Apps and Mods", 
   expect(screen.container.querySelector('article [data-art="zed"]')).toBeTruthy();
   expect(screen.container.querySelector('article [data-art="storybook"]')).toBeNull();
   expect(creative).toHaveLength(2);
-  expect(new Set([...colors(hero), ...creative]).size).toBe(6);
+  expect(new Set([...colors(hero), ...creative]).size).toBe(10);
   await screen.getByRole("button", { name: "Next featured app" }).click();
   expect(colors(category())).toEqual(creative);
   await screen.getByRole("tab", { name: "Apps", exact: true }).click();

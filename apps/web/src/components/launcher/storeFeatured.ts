@@ -1,3 +1,5 @@
+import { weightedShuffle } from "@agent-native/shell/storeShuffle";
+import { featuredWeight } from "./storeCollections";
 import type { ArtcraftApp } from "@agent-native/shell/artcraftCatalog";
 import type { MessageResolver } from "~/i18n/messages";
 import { featureImage } from "./StoreArt";
@@ -7,6 +9,7 @@ import { canGet, canImportEditor, canLaunch, editors } from "./library";
 
 import { canHighlight, mixCraft } from "./storeMix";
 
+export const featuredCount = 8;
 const starterIds = ["excalidraw", "photocraft", "hyperframes", "figcraft", "code-server"];
 
 const desktopPitches = {
@@ -57,23 +60,23 @@ export const featuredPitch = (id: string) => pitches[id];
 
 // Shuffle the whole eligible pool before picking a shelf. Reusing the visit's seed
 // preserves the cards and their order when the user returns from a detail page.
-export function featuredStoreApps(
-  available: readonly ArtcraftApp[] = editors,
-  shuffle: <T>(items: readonly T[]) => readonly T[] = (items) => items,
-) {
+export function featuredStoreApps(available: readonly ArtcraftApp[] = editors, seed?: number) {
   const eligible = available.filter(
     (app) => canHighlight(app.id) && (canGet(app) || canImportEditor(app)) && canLaunch(app),
   );
   const byId = new Map(eligible.map((app) => [app.id, app]));
   const starters = starterIds.flatMap((id) => byId.get(id) ?? []);
-  const ranked = shuffle([...starters, ...eligible.filter((app) => !starterIds.includes(app.id))]);
+  const ranked =
+    seed === undefined
+      ? [...starters, ...eligible.filter((app) => !starterIds.includes(app.id))]
+      : weightedShuffle(eligible, seed, featuredWeight);
   const illustrated = mixCraft(
     ranked.filter((app) => featureImage(app.id)),
     (app) => app.id,
   );
-  const promos = illustrated.slice(0, 2);
+  const hero = illustrated.slice(0, featuredCount);
   return {
-    hero: illustrated.slice(0, 4),
-    recommendations: [...promos, ...ranked.filter((app) => !promos.includes(app))],
+    hero,
+    recommendations: [...hero, ...ranked.filter((app) => !hero.includes(app))],
   };
 }

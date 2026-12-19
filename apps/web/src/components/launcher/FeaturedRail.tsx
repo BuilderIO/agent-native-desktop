@@ -1,7 +1,7 @@
 import { shuffled } from "@agent-native/shell/storeShuffle";
 import { storePalettes, type StorePalette } from "./storePalette";
 import { StoreTitle } from "./StoreTitle";
-import { useGT, T } from "gt-react";
+import { useGT } from "gt-react";
 import { ChevronLeftIcon, ChevronRightIcon } from "lucide-react";
 import {
   Children,
@@ -101,13 +101,20 @@ function usePaging(count: number, label?: string) {
 export function FeaturedRail({
   children,
   interval = ROTATE_MS,
+  title,
+  onSeeAll,
+  rows,
 }: {
   readonly children: ReactNode;
   readonly interval?: number;
+  readonly title?: string;
+  readonly onSeeAll?: () => void;
+  readonly rows?: ReactNode;
 }) {
   const gt = useGT();
   const count = Children.count(children);
   const { rail, previous, next, onScroll } = usePaging(count);
+  const heading = title ?? gt("Featured");
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Rotate only while Featured is visible and idle.
   useEffect(() => {
     const track = rail.current;
@@ -128,12 +135,15 @@ export function FeaturedRail({
     return () => window.clearInterval(timer);
   }, [count, interval, rail]);
   return (
-    <section aria-label={gt("Featured")} className="space-y-3">
-      <div className="flex min-h-8 items-center justify-between gap-2 sm:min-h-7">
-        <h2 className="text-lg font-semibold tracking-tight">
-          <T>Featured</T>
-        </h2>
-        <div className="flex gap-1">
+    <section aria-label={heading} className="min-w-0">
+      <div className="mb-3 flex min-h-8 flex-wrap items-center justify-between gap-2 sm:min-h-7">
+        <h2 className="text-lg font-semibold tracking-tight">{heading}</h2>
+        <div className="flex shrink-0 items-center gap-1">
+          {onSeeAll && (
+            <Button size="sm" variant="ghost-muted" onClick={onSeeAll}>
+              {gt("See all")}
+            </Button>
+          )}
           {previous}
           {next}
         </div>
@@ -142,12 +152,13 @@ export function FeaturedRail({
         ref={rail}
         onScroll={onScroll}
         className={cn(
-          styles.hero,
+          onSeeAll ? "auto-cols-[100%] @2xl:auto-cols-[calc((100%-1rem)/2)]" : styles.hero,
           "grid grid-flow-col snap-x snap-mandatory gap-4 overflow-x-auto motion-safe:scroll-smooth [scrollbar-width:none]",
         )}
       >
         {children}
       </div>
+      {rows}
     </section>
   );
 }

@@ -1020,10 +1020,10 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
       if (installing(app) && !mainApps.includes(app)) mainApps.push(app);
     }
   }
-  const { hero: picks, recommendations } = featuredStoreApps(available, shuffle);
+  const { hero: picks, recommendations } = featuredStoreApps(available, seed);
   const recommended =
     page === "home" && !query
-      ? recommendations.filter((app) => !library.installed[app.id] && !installing(app)).slice(0, 8)
+      ? recommendations.filter((app) => !library.installed[app.id] && !installing(app))
       : [];
   const storeTabs: readonly (readonly [StoreTab, string])[] = [
     ["discover", gt("Discover")],
