@@ -6568,5 +6568,18 @@
   "fff9316cf5e449b4": "Ouvrir un ticket",
   "fff9b7f838279ee3": "Plus aucun crédit de réinitialisation.",
   "fffd51054a4240ab": "{status, select, inProgress {Lecture d’un guide de revue} completed {Guide de revue lu} failed {Impossible de lire un guide de revue} declined {Refus de lire un guide de revue} stopped {Arrêt de la lecture d’un guide de revue} other {Lecture d’un guide de revue}}",
-  "fffe4b4a5ee40c3a": "Tous les états"
+  "fffe4b4a5ee40c3a": "Tous les états",
+  "e5b4b973aa685130": "Transmettre les commentaires",
+  "838acc37232a10fa": "Transformez une remarque de révision avec // @Claude ou // @ChatGPT en une modification ciblée à vérifier avant de l’appliquer.",
+  "75428aba425d35d2": "Interroger l’assistant sur le code sélectionné",
+  "4af5bf7e5518365f": "Copiez le code sélectionné et le nom du fichier pour la discussion depuis le menu contextuel ou la palette de commandes.",
+  "551ca94de0638fa2": "Interface moderne",
+  "edf09c9c49ea51b6": "Placez la barre d’outils au-dessus de la barre latérale et appuyez sur Cmd+K sur le code sélectionné pour interroger un agent.",
+  "269b6955dc7a9828": "Onglets verticaux",
+  "858e02b76057c1c4": "Recherchez les fichiers ouverts par groupe d’éditeurs dans une barre latérale que vous pouvez afficher ou masquer avec Option+Shift+V.",
+  "a83de1d7f8d9fdfe": "Parcourir les modifications de code pas à pas depuis la barre de menus et marquer ce que vous avez vérifié.",
+  "b17cc28f3fd09a26": "Trouver les fichiers manquants et modifiés dans deux dossiers depuis la barre de menus.",
+  "b8f75bceb43e3fae": "Comparer les modifications",
+  "bdd8116bb572dcdf": "Comparer les dossiers",
+  "db465940f1b202af": "Glisser un séparateur sur deux projets ou images enregistrés depuis la barre de menus."
 }

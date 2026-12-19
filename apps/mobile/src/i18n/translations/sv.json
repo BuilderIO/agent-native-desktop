@@ -6574,5 +6574,18 @@
   "fff9316cf5e449b4": "Skapa ett ärende",
   "fff9b7f838279ee3": "Ingen återställningskredit kvar.",
   "fffd51054a4240ab": "{status, select, inProgress {Läser en granskningsguide} completed {Läste en granskningsguide} failed {Kunde inte läsa en granskningsguide} declined {Avböjde att läsa en granskningsguide} stopped {Slutade läsa en granskningsguide} other {Läser en granskningsguide}}",
-  "fffe4b4a5ee40c3a": "Alla tillstånd"
+  "fffe4b4a5ee40c3a": "Alla tillstånd",
+  "e5b4b973aa685130": "Skicka kommentarer",
+  "838acc37232a10fa": "Gör en granskningskommentar med // @Claude eller // @ChatGPT till en riktad ändring som du kan granska innan du tillämpar den.",
+  "75428aba425d35d2": "Fråga om markerad kod",
+  "4af5bf7e5518365f": "Kopiera markerad kod och filnamnet till chatten via snabbmenyn eller kommandopaletten.",
+  "551ca94de0638fa2": "Modern arbetsyta",
+  "edf09c9c49ea51b6": "Flytta verktygsfältet ovanför sidofältet och tryck på Cmd+K med markerad kod för att fråga en agent.",
+  "269b6955dc7a9828": "Vertikala flikar",
+  "858e02b76057c1c4": "Sök bland öppna filer per redigeringsgrupp i ett sidofält som du visar och döljer med Option+Shift+V.",
+  "a83de1d7f8d9fdfe": "Stega igenom kodändringar från menyraden och markera det du har kontrollerat.",
+  "b17cc28f3fd09a26": "Hitta saknade och ändrade filer i två mappar från menyraden.",
+  "b8f75bceb43e3fae": "Jämför redigeringar",
+  "bdd8116bb572dcdf": "Jämför mappar",
+  "db465940f1b202af": "Dra en avdelare över två sparade projekt eller bilder från menyraden."
 }

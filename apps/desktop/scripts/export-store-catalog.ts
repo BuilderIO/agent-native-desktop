@@ -48,6 +48,7 @@ interface StoreRegistries {
   nativeExternalListing: (
     id: string,
   ) => { version: string; website: string; mods: readonly ModCopy[] } | undefined;
+  localWebModListings: readonly (ModCopy & { appId: string; promoId: string })[];
   starterMods: readonly {
     id: string;
     title: string;
@@ -98,6 +99,7 @@ const readStoreRegistries = Effect.fn("StoreCatalog.readRegistries")(function* (
               if (id === entry) {
                 return `
                   import { canGet, canImportEditor, canLaunch, opensWebsite } from "~/components/launcher/library.ts";
+                  export { localWebModListings } from "~/components/launcher/developerToolsCatalog.ts";
                   export { editors } from "~/components/launcher/library.ts";
                   export { picks } from "~/components/launcher/storeModPromos.ts";
                   export { nativeExternalListing, nativeExternalDiscoveryMods } from "~/components/launcher/nativeExternalClient.ts";
@@ -262,6 +264,11 @@ const makeStoreCatalog = Effect.fn("StoreCatalog.make")(function* () {
     for (const mod of data.nativeExternalDiscoveryMods(app.id)) {
       const id = `${app.id}-${mod.id}`;
       modCopy.set(id, { ...mod, id, appId: app.id });
+    }
+  }
+  for (const { promoId: id, appId, name, summary } of data.localWebModListings) {
+    if (apps.some((app) => app.id === appId && app.storeListed)) {
+      modCopy.set(id, { id, appId, name, summary });
     }
   }
   for (const mod of data.starterMods) {

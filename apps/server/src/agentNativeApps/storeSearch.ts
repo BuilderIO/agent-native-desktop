@@ -1,4 +1,8 @@
-import { localWebModListings, guestModListings } from "@t3tools/shared/storeModListings";
+import {
+  localWebModListings,
+  guestModListings,
+  nativeToolListings,
+} from "@t3tools/shared/storeModListings";
 import { rankStore } from "@t3tools/shared/storeSearch";
 import * as DateTime from "effect/DateTime";
 import { firstPartyAppName, T3_APP_ID, T3_APP_NAME } from "@agent-native/shell/appNames";
@@ -49,39 +53,15 @@ const workspaceMods: Readonly<Record<string, readonly string[]>> = {
     "Pre-Meeting Briefs: Generate a private prep brief directly from a calendar event.",
     "Conflict Preview: See overlapping events and preview a new time before you save.",
   ],
-  "code-server": [
-    "Ask about selected code: Copy selected code and its file name for chat from the context menu or Command Palette.",
-  ],
   zed: [
     "Open workspace: Open a VS Code workspace file in Zed.",
     "Ask from Zed: Save selected code with its file name and line number from Zed’s task runner.",
-    "Focused editor defaults: Turns off telemetry, hides the minimap and enables autosave, format on save and Git tab status in Zed's isolated profile.",
-    "Minimal focus workspace: Hide tabs, breadcrumbs and extra panels for focused editing.",
   ],
   ghostty: [
     "Suggest commands: natural-language-terminal opens AI chat for shell commands with ⌘I. ⌘K still clears the terminal.",
     "Fix errors: fix-this-error opens help for a selected error with ⇧⌘I.",
     "Toggle tabs: toggle-tabs switches between the two most recent tabs with ⌘B.",
     "Assistant scrollback & screen handoff: assistant-handoff binds Cmd+Shift+A and Cmd+Option+A to export terminal output for an assistant with an isolated handoff helper.",
-    "macOS comfort & quick terminal: macos-comfort sets Option as Alt, copy-on-select, balanced padding, subtle opacity and the Ctrl+` drop-down terminal in Ghostty's isolated config.",
-  ],
-  lapce: [
-    "Focused editor defaults: Enables autosave, format on save, colored bracket pairs and whitespace guides in Lapce's isolated profile.",
-    "Vim controls: Switches between normal and insert modes with Vim keybindings.",
-    "Quiet workspace: Hides breadcrumbs, sticky headers and the open editors list.",
-  ],
-  codeedit: [
-    "Focused editor defaults: Hides the minimap, dims inactive splits and shows an 80-column guide.",
-    "Quiet workspace: Hides the jump bar and uses compact navigation with monochrome icons.",
-    "Option as Meta: Uses Option as Meta in the terminal and keeps autosave on.",
-  ],
-  compositor: [
-    "Match Mac appearance: Switches the editor between light and dark with macOS.",
-    "Show Navigator: Shows a map of the canvas at 300% zoom or higher.",
-  ],
-  rustyfiles: [
-    "Solid windows: Uses an opaque window background for better contrast.",
-    "Media folders as tiles: Switches to tiles in folders that mostly contain photos or videos.",
   ],
   zen: [
     "Agent Split View: Open Zen beside your full Agent Native chat window with one click.",
@@ -91,17 +71,8 @@ const workspaceMods: Readonly<Record<string, readonly string[]>> = {
     "Find a past visit: Search a site within a date range from your keyboard.",
     "Snooze tabs: Send a research tab away until tomorrow morning and have it reopen in its workspace.",
     "Link scrolling: Scroll two versions of a document together in split view.",
-    "Compact sidebar: Hide the sidebar until you hover over it. Keep the address bar visible.",
-    "Right-hand tabs: Move the tab sidebar to the right edge of the window.",
-    "Separate address bar: Give the full address its own toolbar above the page.",
-    "Arc-style command bar: Float the address bar and hide the sidebar until needed.",
   ],
-  brave: [
-    "Compare selected tabs: Check the sources and wording before sharing a question.",
-    "Vertical tabs: Move tabs to the left and show a button to switch layouts.",
-    "Quiet toolbar and new tab: Hide promotional cards and the Rewards, Wallet, VPN and Leo shortcuts. Keep Shields visible.",
-    "Compact tabs and bookmarks: Use smaller horizontal tabs and keep bookmarks in view.",
-  ],
+  brave: ["Compare selected tabs: Check the sources and wording before sharing a question."],
   univer: [
     "Ask about selection: Ask your agent about the cells you selected. You see exactly what is shared before it is sent.",
   ],
@@ -393,6 +364,9 @@ function modsFor(id: string) {
   for (const mod of workspaceMods[id] ?? []) {
     const [title = mod, ...rest] = mod.split(": ");
     add(title, rest.join(": "));
+  }
+  for (const mod of nativeToolListings) {
+    if (mod.appId === id) add(mod.name, mod.summary, mod.id);
   }
   for (const mod of localWebModListings) {
     if (mod.appId === id) add(mod.name, mod.summary, mod.id);

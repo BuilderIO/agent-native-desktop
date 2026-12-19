@@ -116,14 +116,6 @@ export function useHostModCards(appId: string, enabled: boolean) {
   const requiresApp = installed ? undefined : editors.find((app) => app.id === appId)?.name;
   // Copy for the starter mods is translated here. Anything else shows the host's own text.
   const copy: Record<string, readonly [string, string]> = {
-    "modern-workbench": [
-      gt("Modern Workbench"),
-      gt("Move the toolbar above the sidebar and press Cmd+K on selected code to ask an agent."),
-    ],
-    "vertical-tabs": [
-      gt("Vertical Tabs"),
-      gt("Search open files by editor group in a sidebar you can toggle with Option+Shift+V."),
-    ],
     "library-shortcuts": [
       gt("Library shortcuts"),
       gt("Press Alt + Shift + 1, 2 or 3 to open Photos, Albums or Favorites."),
@@ -135,16 +127,6 @@ export function useHostModCards(appId: string, enabled: boolean) {
     "thumbnail-privacy": [
       gt("Blur thumbnails"),
       gt("Blur photos until you point at a thumbnail or focus it with the keyboard."),
-    ],
-    "route-comments": [
-      gt("Route comments"),
-      gt(
-        "Turn a // @Claude or // @ChatGPT review note into a targeted edit you can inspect before applying.",
-      ),
-    ],
-    "ask-selection": [
-      gt("Ask about selected code"),
-      gt("Copy selected code and its file name for chat from the context menu or Command Palette."),
     ],
     "compare-answers": [
       gt("Compare answers"),

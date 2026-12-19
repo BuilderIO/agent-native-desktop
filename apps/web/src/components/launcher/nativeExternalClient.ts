@@ -1,3 +1,4 @@
+import { nativeToolListings } from "@t3tools/shared/storeModListings";
 import type { ArtcraftApp } from "@agent-native/shell/artcraftCatalog";
 import { msg } from "gt-react";
 import { m } from "~/i18n/messages";
@@ -380,11 +381,7 @@ const nativeExternalListings: readonly NativeExternalListing[] = [
     category: msg("Developer tools"),
     storeEnabled: true,
     mods: [
-      {
-        id: "review-changes",
-        name: msg("Review changes"),
-        summary: msg("Step through code changes from the menu bar and mark what you’ve checked."),
-      },
+      ...nativeToolListings.filter((mod) => mod.appId === "lapce"),
       {
         id: "focused-defaults",
         name: msg("Focused editor defaults"),
@@ -416,11 +413,7 @@ const nativeExternalListings: readonly NativeExternalListing[] = [
     category: msg("Developer tools"),
     storeEnabled: true,
     mods: [
-      {
-        id: "review-changes",
-        name: msg("Review changes"),
-        summary: msg("Step through code changes from the menu bar and mark what you’ve checked."),
-      },
+      ...nativeToolListings.filter((mod) => mod.appId === "codeedit"),
       {
         id: "focused-defaults",
         name: msg("Focused editor defaults"),
@@ -450,11 +443,7 @@ const nativeExternalListings: readonly NativeExternalListing[] = [
     category: msg("Design"),
     storeEnabled: true,
     mods: [
-      {
-        id: "compare-edits",
-        name: msg("Compare edits"),
-        summary: msg("Drag a divider across two saved projects or images from the menu bar."),
-      },
+      ...nativeToolListings.filter((mod) => mod.appId === "compositor"),
       {
         id: "follow-system",
         name: msg("Match Mac appearance"),
@@ -479,11 +468,7 @@ const nativeExternalListings: readonly NativeExternalListing[] = [
     category: msg("Productivity"),
     storeEnabled: true,
     mods: [
-      {
-        id: "compare-folders",
-        name: msg("Compare folders"),
-        summary: msg("Find missing and changed files in two folders from the menu bar."),
-      },
+      ...nativeToolListings.filter((mod) => mod.appId === "rustyfiles"),
       {
         id: "solid-surface",
         name: msg("Solid windows"),

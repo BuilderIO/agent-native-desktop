@@ -6576,5 +6576,18 @@
   "fff9316cf5e449b4": "Utwórz zgłoszenie",
   "fff9b7f838279ee3": "Brak kredytów resetu.",
   "fffd51054a4240ab": "{status, select, inProgress {Czytanie przewodnika przeglądu} completed {Przeczytano przewodnik przeglądu} failed {Nie udało się przeczytać przewodnika przeglądu} declined {Odmówiono przeczytania przewodnika przeglądu} stopped {Zatrzymano czytanie przewodnika przeglądu} other {Czytanie przewodnika przeglądu}}",
-  "fffe4b4a5ee40c3a": "Wszystkie stany"
+  "fffe4b4a5ee40c3a": "Wszystkie stany",
+  "e5b4b973aa685130": "Route comments",
+  "838acc37232a10fa": "Turn a // @Claude or // @ChatGPT review note into a targeted edit you can inspect before applying.",
+  "75428aba425d35d2": "Ask about selected code",
+  "4af5bf7e5518365f": "Copy selected code and its file name for chat from the context menu or Command Palette.",
+  "551ca94de0638fa2": "Modern Workbench",
+  "edf09c9c49ea51b6": "Move the toolbar above the sidebar and press Cmd+K on selected code to ask an agent.",
+  "269b6955dc7a9828": "Vertical Tabs",
+  "858e02b76057c1c4": "Search open files by editor group in a sidebar you can toggle with Option+Shift+V.",
+  "a83de1d7f8d9fdfe": "Przeglądaj zmiany kodu krok po kroku z paska menu i oznaczaj to, co już sprawdziłeś.",
+  "b17cc28f3fd09a26": "Znajdź brakujące i zmienione pliki w dwóch folderach z paska menu.",
+  "b8f75bceb43e3fae": "Porównaj edycje",
+  "bdd8116bb572dcdf": "Porównaj foldery",
+  "db465940f1b202af": "Przeciągnij rozdzielacz na dwóch zapisanych projektach lub obrazach z paska menu."
 }

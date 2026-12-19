@@ -3,6 +3,7 @@ import { msg } from "gt-i18n";
 interface LocalWebModListing {
   readonly id: string;
   readonly appId:
+    | "code-server"
     | "chrome-devtools"
     | "storybook"
     | "drawdb"
@@ -20,6 +21,33 @@ interface LocalWebModListing {
   readonly name: string;
   readonly summary: string;
 }
+
+export const nativeToolListings = [
+  {
+    appId: "lapce",
+    id: "review-changes",
+    name: msg("Review changes"),
+    summary: msg("Step through code changes from the menu bar and mark what you’ve checked."),
+  },
+  {
+    appId: "codeedit",
+    id: "review-changes",
+    name: msg("Review changes"),
+    summary: msg("Step through code changes from the menu bar and mark what you’ve checked."),
+  },
+  {
+    appId: "compositor",
+    id: "compare-edits",
+    name: msg("Compare edits"),
+    summary: msg("Drag a divider across two saved projects or images from the menu bar."),
+  },
+  {
+    appId: "rustyfiles",
+    id: "compare-folders",
+    name: msg("Compare folders"),
+    summary: msg("Find missing and changed files in two folders from the menu bar."),
+  },
+] as const;
 
 export const immichModListings = [
   {
@@ -94,6 +122,42 @@ export const staticEditorListings = [
 export const localWebModListings: readonly LocalWebModListing[] = [
   ...immichModListings,
   ...staticEditorListings,
+  {
+    id: "route-comments",
+    appId: "code-server",
+    promoId: "code-server-route-comments",
+    name: msg("Route comments"),
+    summary: msg(
+      "Turn a // @Claude or // @ChatGPT review note into a targeted edit you can inspect before applying.",
+    ),
+  },
+  {
+    id: "ask-selection",
+    appId: "code-server",
+    promoId: "code-server-ask-selection",
+    name: msg("Ask about selected code"),
+    summary: msg(
+      "Copy selected code and its file name for chat from the context menu or Command Palette.",
+    ),
+  },
+  {
+    id: "modern-workbench",
+    appId: "code-server",
+    promoId: "code-server-modern-workbench",
+    name: msg("Modern Workbench"),
+    summary: msg(
+      "Move the toolbar above the sidebar and press Cmd+K on selected code to ask an agent.",
+    ),
+  },
+  {
+    id: "vertical-tabs",
+    appId: "code-server",
+    promoId: "code-server-vertical-tabs",
+    name: msg("Vertical Tabs"),
+    summary: msg(
+      "Search open files by editor group in a sidebar you can toggle with Option+Shift+V.",
+    ),
+  },
   {
     id: "check-overlaps",
     appId: "plannotator",

@@ -6568,5 +6568,18 @@
   "fff9316cf5e449b4": "Abrir uma issue",
   "fff9b7f838279ee3": "Nenhum crédito de redefinição restante.",
   "fffd51054a4240ab": "{status, select, inProgress {Lendo um guia de revisão} completed {Leu um guia de revisão} failed {Falha ao ler um guia de revisão} declined {Recusou-se a ler um guia de revisão} stopped {Parou de ler um guia de revisão} other {Lendo um guia de revisão}}",
-  "fffe4b4a5ee40c3a": "Todos os estados"
+  "fffe4b4a5ee40c3a": "Todos os estados",
+  "e5b4b973aa685130": "Encaminhar comentários",
+  "838acc37232a10fa": "Transforme um comentário de revisão com // @Claude ou // @ChatGPT em uma alteração específica que você pode revisar antes de aplicar.",
+  "75428aba425d35d2": "Perguntar sobre o código selecionado",
+  "4af5bf7e5518365f": "Copie o código selecionado e o nome do arquivo para o chat pelo menu de contexto ou pela paleta de comandos.",
+  "551ca94de0638fa2": "Interface moderna",
+  "edf09c9c49ea51b6": "Mova a barra de ferramentas para cima da barra lateral e pressione Cmd+K com o código selecionado para perguntar a um agente.",
+  "269b6955dc7a9828": "Abas verticais",
+  "858e02b76057c1c4": "Busque arquivos abertos por grupo de editores na barra lateral que você pode exibir ou ocultar com Option+Shift+V.",
+  "a83de1d7f8d9fdfe": "Percorra as mudanças de código passo a passo a partir da barra de menu e marque o que você já revisou.",
+  "b17cc28f3fd09a26": "Encontre arquivos ausentes e alterados em duas pastas a partir da barra de menu.",
+  "b8f75bceb43e3fae": "Comparar edições",
+  "bdd8116bb572dcdf": "Comparar pastas",
+  "db465940f1b202af": "Arraste um divisor sobre dois projetos ou imagens salvos a partir da barra de menu."
 }

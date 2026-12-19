@@ -6575,5 +6575,18 @@
   "fff9316cf5e449b4": "Ein Issue erstellen",
   "fff9b7f838279ee3": "Kein Reset-Guthaben mehr.",
   "fffd51054a4240ab": "{status, select, inProgress {Review-Leitfaden wird gelesen} completed {Review-Leitfaden gelesen} failed {Review-Leitfaden konnte nicht gelesen werden} declined {Lesen eines Review-Leitfadens abgelehnt} stopped {Lesen eines Review-Leitfadens abgebrochen} other {Review-Leitfaden wird gelesen}}",
-  "fffe4b4a5ee40c3a": "Alle Status"
+  "fffe4b4a5ee40c3a": "Alle Status",
+  "e5b4b973aa685130": "Kommentare weiterleiten",
+  "838acc37232a10fa": "Verwandle einen Prüfhinweis mit // @Claude oder // @ChatGPT in eine gezielte Änderung, die du vor dem Anwenden prüfen kannst.",
+  "75428aba425d35d2": "Zum ausgewählten Code fragen",
+  "4af5bf7e5518365f": "Kopiere den ausgewählten Code samt Dateinamen über das Kontextmenü oder die Befehlspalette in die Zwischenablage für den Chat.",
+  "551ca94de0638fa2": "Moderne Oberfläche",
+  "edf09c9c49ea51b6": "Verschiebe die Symbolleiste über die Seitenleiste und drücke bei markiertem Code Cmd+K, um einen Agenten zu fragen.",
+  "269b6955dc7a9828": "Vertikale Tabs",
+  "858e02b76057c1c4": "Durchsuche offene Dateien nach Editorgruppe in einer Seitenleiste, die du mit Option+Shift+V ein- und ausblendest.",
+  "a83de1d7f8d9fdfe": "Gehe Codeänderungen über die Menüleiste Schritt für Schritt durch und markiere, was du geprüft hast.",
+  "b17cc28f3fd09a26": "Finde fehlende und geänderte Dateien in zwei Ordnern, direkt aus der Menüleiste.",
+  "b8f75bceb43e3fae": "Bearbeitungen vergleichen",
+  "bdd8116bb572dcdf": "Ordner vergleichen",
+  "db465940f1b202af": "Ziehe eine Trennlinie über zwei gespeicherte Projekte oder Bilder, direkt aus der Menüleiste."
 }

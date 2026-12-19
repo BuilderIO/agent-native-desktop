@@ -6576,5 +6576,18 @@
   "fff9316cf5e449b4": "File an issue",
   "fff9b7f838279ee3": "No reset credit left.",
   "fffd51054a4240ab": "{status, select, inProgress {Reading a review guide} completed {Read a review guide} failed {Failed to read a review guide} declined {Declined to read a review guide} stopped {Stopped reading a review guide} other {Reading a review guide}}",
-  "fffe4b4a5ee40c3a": "All states"
+  "fffe4b4a5ee40c3a": "All states",
+  "e5b4b973aa685130": "Route comments",
+  "838acc37232a10fa": "Turn a // @Claude or // @ChatGPT review note into a targeted edit you can inspect before applying.",
+  "75428aba425d35d2": "Ask about selected code",
+  "4af5bf7e5518365f": "Copy selected code and its file name for chat from the context menu or Command Palette.",
+  "551ca94de0638fa2": "Modern Workbench",
+  "edf09c9c49ea51b6": "Move the toolbar above the sidebar and press Cmd+K on selected code to ask an agent.",
+  "269b6955dc7a9828": "Vertical Tabs",
+  "858e02b76057c1c4": "Search open files by editor group in a sidebar you can toggle with Option+Shift+V.",
+  "a83de1d7f8d9fdfe": "Step through code changes from the menu bar and mark what you’ve checked.",
+  "b17cc28f3fd09a26": "Find missing and changed files in two folders from the menu bar.",
+  "b8f75bceb43e3fae": "Compare edits",
+  "bdd8116bb572dcdf": "Compare folders",
+  "db465940f1b202af": "Drag a divider across two saved projects or images from the menu bar."
 }

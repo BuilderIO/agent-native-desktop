@@ -6568,5 +6568,18 @@
   "fff9316cf5e449b4": "Abrir una issue",
   "fff9b7f838279ee3": "No quedan créditos de restablecimiento.",
   "fffd51054a4240ab": "{status, select, inProgress {Leyendo una guía de revisión} completed {Leyó una guía de revisión} failed {No se pudo leer una guía de revisión} declined {Se rechazó leer una guía de revisión} stopped {Se dejó de leer una guía de revisión} other {Leyendo una guía de revisión}}",
-  "fffe4b4a5ee40c3a": "Todos los estados"
+  "fffe4b4a5ee40c3a": "Todos los estados",
+  "e5b4b973aa685130": "Dirigir comentarios",
+  "838acc37232a10fa": "Convierte un comentario de revisión con // @Claude o // @ChatGPT en un cambio concreto que puedes revisar antes de aplicarlo.",
+  "75428aba425d35d2": "Preguntar por el código seleccionado",
+  "4af5bf7e5518365f": "Copia el código seleccionado y el nombre del archivo para el chat desde el menú contextual o la paleta de comandos.",
+  "551ca94de0638fa2": "Interfaz moderna",
+  "edf09c9c49ea51b6": "Mueve la barra de herramientas sobre la barra lateral y pulsa Cmd+K con código seleccionado para preguntar a un agente.",
+  "269b6955dc7a9828": "Pestañas verticales",
+  "858e02b76057c1c4": "Busca archivos abiertos por grupo de editores en una barra lateral que puedes mostrar u ocultar con Option+Shift+V.",
+  "a83de1d7f8d9fdfe": "Revisa los cambios de código paso a paso desde la barra de menú y marca lo que ya has comprobado.",
+  "b17cc28f3fd09a26": "Encuentra archivos faltantes y modificados en dos carpetas desde la barra de menú.",
+  "b8f75bceb43e3fae": "Comparar ediciones",
+  "bdd8116bb572dcdf": "Comparar carpetas",
+  "db465940f1b202af": "Arrastra un divisor sobre dos proyectos o imágenes guardados desde la barra de menú."
 }

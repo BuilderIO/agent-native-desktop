@@ -123,6 +123,8 @@ it.layer(NodeServices.layer)("Desktop Store catalog", (it) => {
           "lapce-review-changes",
           "chrome-devtools-responsive-bar",
           "storybook-viewport-bar",
+          "code-server-route-comments",
+          "syncthing-test-ignores",
         ]),
       );
       for (const retired of [

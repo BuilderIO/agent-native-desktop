@@ -324,6 +324,17 @@ it("shares semantic matches across Apps and Mods", async () => {
     .toBeVisible();
 });
 
+it("finds Route comments by name and Claude mention in the Mods tab", async () => {
+  await setup();
+  await using screen = await render(launcher("store"));
+  await screen.getByRole("tab", { name: "Mods" }).click();
+  const search = screen.getByRole("searchbox", { name: "Search" });
+  for (const query of ["Route comments", "@Claude"]) {
+    await search.fill(query);
+    await expect.element(screen.getByRole("article", { name: "Route comments" })).toBeVisible();
+  }
+});
+
 it("points a search to matches on the other Store tab", async () => {
   await setup();
   await using screen = await render(launcher("store"));
