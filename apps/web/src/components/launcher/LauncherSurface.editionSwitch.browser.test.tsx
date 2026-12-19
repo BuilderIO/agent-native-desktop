@@ -58,6 +58,15 @@ vi.mock("./EditorModStore", async (original) => ({
     <aside data-style-controls={tab.app.id} />
   ),
 }));
+// The test frames are about:blank and cannot run the guest paint reporter. Let them answer it,
+// as a real guest does; a silent guest settles unverified (see framePaint.test.ts).
+vi.mock("@t3tools/shared/framePaint", async (original) => ({
+  ...(await original<typeof import("@t3tools/shared/framePaint")>()),
+  onFramePainted: (_frame: HTMLIFrameElement, _origin: string, painted: (ok: boolean) => void) => {
+    const timer = setTimeout(() => painted(true), 0);
+    return () => clearTimeout(timer);
+  },
+}));
 vi.mock("./FigcraftTabs", async (original) => {
   const actual = await original<typeof import("./FigcraftTabs")>();
   return {
@@ -93,6 +102,9 @@ import {
   acquire,
   closeEditor,
   editors,
+  framePainted,
+  liveTab,
+  noteGuestVerified,
   restoreEditorTab,
   toggleDrawer,
   setEditor,
@@ -234,6 +246,9 @@ it("keeps a drawing on failed status, declined reopen and a late answer for a re
     const frame = screen.container.querySelector<HTMLIFrameElement>(
       'iframe[data-editor-id="excalidraw"]',
     )!;
+    // The guest that is on screen answered that it painted.
+    const shown = liveTab(app.id)!.url;
+    noteGuestVerified(app.id, shown);
     frame.dataset.unsavedChanges = "true";
     mocks.confirm.mockResolvedValue(false);
     expect(await reload()).toBe("declined");
@@ -241,6 +256,8 @@ it("keeps a drawing on failed status, declined reopen and a late answer for a re
     expect(await reload()).toBe("declined");
     local = true;
     expect(await reload()).toBe("declined");
+    // A reload that was declined or blocked left that same guest running, still verified.
+    expect(framePainted(app.id, shown)).toBe(true);
     await expect.element(board).toHaveValue("unsaved sketch");
     const answer = Promise.withResolvers<boolean>();
     mocks.confirm.mockReturnValueOnce(answer.promise);

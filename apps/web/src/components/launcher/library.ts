@@ -2586,16 +2586,20 @@ export function framePainted(appId: string, url: string) {
   return !!receipt && receipt.generation === tabGeneration(appId) && receipt.url === url;
 }
 
-/** A reload or edition switch replaces the frame, so an earlier paint no longer vouches for it. */
+/** A new document is loading in the frame, so an earlier paint no longer vouches for it. */
 export function forgetFramePaint(appId: string) {
   paintReceipts.delete(appId);
 }
 
-/** The frame showing `url` painted, so the changes it reloaded for are on screen. */
-export function noteFramePainted(appId: string, url: string) {
-  // A late paint from a guest the tab has already left must not vouch for the one it shows now.
+/** The guest answered that it painted. Only this, never a timeout, vouches for it. */
+export function noteGuestVerified(appId: string, url: string) {
+  // A late answer from a guest the tab has already left must not vouch for the one it shows now.
   if (session.tabs.some((tab) => tab.app.id === appId && tab.url === url))
     paintReceipts.set(appId, { generation: tabGeneration(appId), url });
+}
+
+/** The frame showing `url` is done loading, so the changes it reloaded for are on screen. */
+export function noteFramePainted(appId: string, url: string) {
   const tabs = session.tabs.map((tab) =>
     tab.app.id === appId && tab.url === url && tab.loadingMods?.size
       ? { ...tab, loadingMods: new Set<string>() }

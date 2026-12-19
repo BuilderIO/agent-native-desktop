@@ -2,7 +2,9 @@ import { focusGuestFrame, registerAppCaptureTarget } from "@agent-native/shell";
 import {
   activeEditor,
   closeEditor,
+  forgetFramePaint,
   noteFramePainted,
+  noteGuestVerified,
   settleTabMods,
   setTabEdition,
   trackFramePaint,
@@ -321,6 +323,7 @@ export function EditorFrame({
     () => !!pending?.size && hasPendingGets(editorId),
   );
   const reloading = useRef<ReadonlySet<string> | undefined>(undefined);
+  const cancelPaint = useRef<(() => void) | undefined>(undefined);
   const ready = load > 0;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- keyboard reload and Reopen must acknowledge only the edition they requested.
   useLayoutEffect(() => {
@@ -529,10 +532,17 @@ export function EditorFrame({
             const loaded = event.currentTarget;
             const requested = reloading.current;
             reloading.current = undefined;
-            onFramePainted(loaded, originOf(url), () => {
+            // A new document replaces the one a paint vouched for, and a check still waiting on
+            // the old one must never certify it.
+            cancelPaint.current?.();
+            forgetFramePaint(editorId);
+            cancelPaint.current = onFramePainted(loaded, originOf(url), (verified) => {
               if (!loaded.isConnected || frame.current !== loaded) return;
               noteFramePainted(editorId, url);
-              reportReloadPaint(editorId, loaded);
+              if (verified) {
+                noteGuestVerified(editorId, url);
+                reportReloadPaint(editorId, loaded);
+              }
               if (requested?.size) settleTabMods(editorId, requested);
             });
           }}
