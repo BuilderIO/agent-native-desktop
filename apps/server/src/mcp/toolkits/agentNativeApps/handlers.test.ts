@@ -15,6 +15,7 @@ import {
   ProviderInstanceId,
   ThreadId,
 } from "@t3tools/contracts";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as DateTime from "effect/DateTime";
 import * as Fiber from "effect/Fiber";
@@ -148,6 +149,10 @@ const run = <A, E>(
       AgentNativeAppError
     >;
     readonly isConnected?: (entry: typeof calendar) => Effect.Effect<boolean>;
+    /** Whether the connection a call started on is still the signed-in one when it lands. */
+    readonly isConnectionCurrent?: () => boolean;
+    /** Each receipt the handler asked to record, with the object that write created. */
+    readonly onRecord?: (label: string, created: unknown) => void;
     readonly list?: () => ReadonlyArray<typeof calendar>;
     readonly onMarkRead?: (app: string, tool: string) => void;
     readonly schemaDelivered?: () => boolean;
@@ -174,7 +179,7 @@ const run = <A, E>(
   const threadPanes = new Map<string, ReturnType<typeof AgentNativeApps.observeThreadPane>>();
   const layerApps = Layer.mock(AgentNativeApps.AgentNativeApps)({
     credentialEpoch: () => Effect.succeed(0),
-    isConnectionCurrent: () => Effect.succeed(true),
+    isConnectionCurrent: () => Effect.sync(() => appsOverrides.isConnectionCurrent?.() ?? true),
     lastTools: () => undefined,
     manifest: () => Effect.undefined,
     rememberThreadPane: (id, pane, userMessageAt) =>
@@ -422,8 +427,11 @@ const run = <A, E>(
         Layer.provide(Layer.succeed(TurnGrants.TurnGrants, { prepare: () => Effect.undefined })),
         Layer.provide(
           Layer.mock(ActionReceipts.ActionReceipts)({
-            record: (entry, { label }) =>
-              Effect.succeed({ appId: entry.app, label, undo: { id: "recorded" } }),
+            record: (entry, { label }, created) =>
+              Effect.sync(() => {
+                appsOverrides.onRecord?.(label, created);
+                return { appId: entry.app, label, undo: { id: "recorded" } };
+              }),
           }),
         ),
         Layer.provide(layerBroker),
@@ -4913,4 +4921,175 @@ describe("deriving AppUpdateSuggestion from app action results", () => {
       expect(yield* receiptFrom({ isError: false, text }, "list-events")).toBeUndefined();
     }),
   );
+});
+
+describe("writes held open while the account or the reply order changes", () => {
+  const moved = (id: string) => ({
+    id,
+    receipt: {
+      appId: "calendar",
+      label: `Moved ${id}`,
+      undo: { action: "undo-move", args: { id } },
+    },
+  });
+  const tools = {
+    describe: () =>
+      Effect.succeed({
+        instructions: "Calendar",
+        tools: [{ name: "move-event", description: "Move" }],
+      }),
+  };
+  const move = (
+    call: (
+      name: string,
+      args: Record<string, unknown>,
+    ) => Effect.Effect<
+      McpSchema.CallToolResult,
+      McpSchema.InternalError | McpSchema.InvalidParams | McpSchema.McpErrorBase,
+      McpServer.McpServer
+    >,
+    id: string,
+  ) => call("agent_native_app_call", { app: "calendar", tool: "move-event", arguments: { id } });
+
+  it.effect("reports a changed account instead of success, and records no Undo for it", () => {
+    let current = true;
+    let held: { enter: Deferred.Deferred<void>; release: Deferred.Deferred<void> } | undefined;
+    const records: Array<string> = [];
+    const sent: Array<unknown> = [];
+    return run(
+      [],
+      (call, invocations) =>
+        Effect.gen(function* () {
+          const gate = {
+            enter: yield* Deferred.make<void>(),
+            release: yield* Deferred.make<void>(),
+          };
+          held = gate;
+          const first = yield* Effect.forkChild(move(call, "a"));
+          yield* Deferred.await(gate.enter);
+          current = false;
+          yield* Deferred.succeed(gate.release, undefined);
+          const result = yield* Fiber.join(first);
+          expect(result.isError).toBe(true);
+          expect(text(result)).toContain("connection changed");
+          expect(text(result)).not.toContain('"status":"ok"');
+          expect(records).toEqual([]);
+          expect(invocations).toEqual([]);
+          current = true;
+          expect(callResult(yield* move(call, "b")).status).toBe("ok");
+          expect(sent).toEqual([{ id: "a" }, { id: "b" }]);
+          expect(records).toEqual(["Moved b"]);
+        }),
+      [],
+      undefined,
+      {
+        ...tools,
+        isConnectionCurrent: () => current,
+        onRecord: (label) => records.push(label),
+        call: (_tool, args) =>
+          Effect.gen(function* () {
+            sent.push(args);
+            const mine = held;
+            held = undefined;
+            if (mine) {
+              yield* Deferred.succeed(mine.enter, undefined);
+              yield* Deferred.await(mine.release);
+            }
+            return {
+              isError: false,
+              text: "moved",
+              structured: moved((args as { id: string }).id),
+            };
+          }),
+      },
+    );
+  });
+
+  it.effect.each(["first reply first", "second reply first"] as const)(
+    "gives each look-alike write its own receipt when %s",
+    (order) => observe(order, false).pipe(Effect.map(expectOwn)),
+  );
+
+  it.effect("rejects a run whose replies were crossed between the two writes", () =>
+    observe("second reply first", true).pipe(
+      Effect.map((observed) => expect(() => expectOwn(observed)).toThrow()),
+    ),
+  );
+
+  type Observed = {
+    readonly labels: Readonly<Record<string, string | undefined>>;
+    readonly created: ReadonlyArray<{
+      readonly label: string;
+      readonly id: unknown;
+      readonly args: unknown;
+    }>;
+    readonly sent: ReadonlyArray<unknown>;
+  };
+  const expectOwn = (observed: Observed) => {
+    expect(observed.sent).toEqual([{ id: "a" }, { id: "b" }]);
+    expect(observed.labels).toEqual({ a: "Moved a", b: "Moved b" });
+    expect([...observed.created].sort((x, y) => x.label.localeCompare(y.label))).toEqual([
+      { label: "Moved a", id: "a", args: { id: "a" } },
+      { label: "Moved b", id: "b", args: { id: "b" } },
+    ]);
+  };
+
+  /** Two identical-looking writes in flight at once; `cross` makes the app answer each with the other's result. */
+  function observe(order: "first reply first" | "second reply first", cross: boolean) {
+    const pending: Array<{
+      id: string;
+      enter: Deferred.Deferred<void>;
+      release: Deferred.Deferred<void>;
+    }> = [];
+    const created: Array<{ label: string; id: unknown; args: unknown }> = [];
+    const sent: Array<unknown> = [];
+    return run(
+      [],
+      (call) =>
+        Effect.gen(function* () {
+          const make = Effect.gen(function* () {
+            return { enter: yield* Deferred.make<void>(), release: yield* Deferred.make<void>() };
+          });
+          const gateA = yield* make;
+          const gateB = yield* make;
+          pending.push({ id: "a", ...gateA }, { id: "b", ...gateB });
+          const a = yield* Effect.forkChild(move(call, "a"));
+          yield* Deferred.await(gateA.enter);
+          const b = yield* Effect.forkChild(move(call, "b"));
+          yield* Deferred.await(gateB.enter);
+          const releases = order === "first reply first" ? [gateA, gateB] : [gateB, gateA];
+          for (const gate of releases) yield* Deferred.succeed(gate.release, undefined);
+          const [ra, rb] = [yield* Fiber.join(a), yield* Fiber.join(b)];
+          return {
+            labels: {
+              a: (callResult(ra).receipt as { label?: string } | undefined)?.label,
+              b: (callResult(rb).receipt as { label?: string } | undefined)?.label,
+            },
+            created,
+            sent,
+          } satisfies Observed;
+        }),
+      [],
+      undefined,
+      {
+        ...tools,
+        onRecord: (label, info) =>
+          created.push({
+            label,
+            id: (info as { id: unknown }).id,
+            args: (info as { callArgs: unknown }).callArgs,
+          }),
+        call: (_tool, args) =>
+          Effect.gen(function* () {
+            sent.push(args);
+            const id = (args as { id: string }).id;
+            const mine = pending.find((entry) => entry.id === id)!;
+            yield* Deferred.succeed(mine.enter, undefined);
+            yield* Deferred.await(mine.release);
+            const answer = cross ? (id === "a" ? "b" : "a") : id;
+            return { isError: false, text: "moved", structured: moved(answer) };
+          }),
+      },
+    );
+  }
 });
