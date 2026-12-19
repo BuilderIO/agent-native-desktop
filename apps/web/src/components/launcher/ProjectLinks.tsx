@@ -70,6 +70,7 @@ const websites = new Map([
   ["lapce", "https://lap.dev/"],
   ["codeedit", "https://www.codeedit.app/"],
   ["compositor", "https://github.com/robbietilton/Compositor"],
+  ["bruno", "https://github.com/usebruno/bruno"],
   ["rustyfiles", "https://github.com/gelenmedya/rustyfiles"],
   ["musescore", "https://musescore.org/"],
   ["helio", "https://helio.fm/"],

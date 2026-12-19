@@ -11,7 +11,7 @@ final class StoreTool: NSObject, NSApplicationDelegate {
     private var exitSources: [DispatchSourceProcess] = []
 
     init?(_ args: [String]) {
-        guard args.count == 5, let pid = pid_t(args[1]), pid > 0,
+        guard args.count == 6, let pid = pid_t(args[1]), pid > 0,
               let host = NSRunningApplication(processIdentifier: pid),
               host.bundleURL?.resolvingSymlinksInPath().path == URL(fileURLWithPath: args[2]).resolvingSymlinksInPath().path,
               host.bundleIdentifier == args[3], !host.isTerminated else { return nil }
@@ -21,6 +21,11 @@ final class StoreTool: NSObject, NSApplicationDelegate {
             title = "Compare edits"
             symbol = "rectangle.lefthalf.filled"
             openTool = CompareEdits().show
+        case "com.usebruno.app":
+            guard let check = BrunoCheck(rawValue: args[5]) else { return nil }
+            title = check.title
+            symbol = check.symbol
+            openTool = BrunoPanel(check).show
         case "com.rustyfiles.mac":
             title = "Compare folders"
             symbol = "folder.badge.questionmark"

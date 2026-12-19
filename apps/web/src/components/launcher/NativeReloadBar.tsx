@@ -106,6 +106,7 @@ const nativeReloadIds = new Set([
   "audacity",
   "mixxx",
   "compositor",
+  "bruno",
   "rustyfiles",
 ]);
 
