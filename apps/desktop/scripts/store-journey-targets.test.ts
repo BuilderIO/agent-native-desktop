@@ -42,9 +42,9 @@ describe("store journey targets", () => {
 
   it("names the wrong target on a cross-target mistake", () => {
     const all = ["FigCraft", "Squoosh"];
-    expect(
-      dialogNamedOtherTarget("Connect AI to finish installing Squoosh", "FigCraft", all),
-    ).toBe("Squoosh");
+    expect(dialogNamedOtherTarget("Connect AI to finish installing Squoosh", "FigCraft", all)).toBe(
+      "Squoosh",
+    );
     expect(
       dialogNamedOtherTarget("Connect AI to finish installing FigCraft", "FigCraft", all),
     ).toBeNull();

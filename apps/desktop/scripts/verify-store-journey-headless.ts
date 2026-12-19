@@ -101,7 +101,9 @@ const authenticatedInstall = values["authenticated-install"] === true;
 const appIdArg = (values.app ?? "figcraft").trim().toLowerCase();
 const allMode = appIdArg === "all";
 if (allMode && authenticatedInstall) {
-  throw new Error("--app all only covers the signed-out Get journey; drop --authenticated-install.");
+  throw new Error(
+    "--app all only covers the signed-out Get journey; drop --authenticated-install.",
+  );
 }
 const allBudgetMs = Number.parseFloat(values["all-budget-seconds"] ?? "360") * 1_000;
 if (!Number.isFinite(allBudgetMs) || allBudgetMs <= 0) {
@@ -544,7 +546,13 @@ async function enumerateGetCards(page: Page): Promise<readonly RenderedGetCard[]
         };
       });
       let scroller: HTMLElement | null = buttons[0]?.parentElement ?? null;
-      while (scroller && !(scroller.scrollHeight > scroller.clientHeight + 4 && /auto|scroll/.test(getComputedStyle(scroller).overflowY))) {
+      while (
+        scroller &&
+        !(
+          scroller.scrollHeight > scroller.clientHeight + 4 &&
+          /auto|scroll/.test(getComputedStyle(scroller).overflowY)
+        )
+      ) {
         scroller = scroller.parentElement;
       }
       const target = scroller ?? (document.scrollingElement as HTMLElement | null);
@@ -1175,7 +1183,8 @@ try {
 
       // Wait for progress and real local edition iframe!
       let sawProgress = false;
-      let openedFrame: { readonly src: string; readonly w: number; readonly h: number } | null = null;
+      let openedFrame: { readonly src: string; readonly w: number; readonly h: number } | null =
+        null;
       // Excalidraw installs dependencies and builds from source on a fresh profile.
       const downloadDeadline = Date.now() + (appTarget.id === "excalidraw" ? 300_000 : 120_000);
       while (Date.now() < downloadDeadline) {
@@ -1217,7 +1226,10 @@ try {
 
       // Verify persistence in My Apps and Store -> Installed before restart
       activeSession.setStep("verify-installed-before-reopen");
-      await activeSession.page.getByRole("button", { name: "My Apps", exact: true }).first().click();
+      await activeSession.page
+        .getByRole("button", { name: "My Apps", exact: true })
+        .first()
+        .click();
       await NodeTimersPromises.setTimeout(1_000);
       const myAppsAfterGet = await activeSession.page.evaluate(
         () => document.querySelector("main")?.innerText ?? "",

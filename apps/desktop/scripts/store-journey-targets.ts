@@ -69,7 +69,11 @@ export function classifyGetDialog(
   dialogText: string,
   name: string,
   all: readonly string[],
-): { readonly kind: GetDialogKind; readonly namesTarget: boolean; readonly wrongTarget: string | null } {
+): {
+  readonly kind: GetDialogKind;
+  readonly namesTarget: boolean;
+  readonly wrongTarget: string | null;
+} {
   const lines = dialogText.split("\n").map((line) => line.trim());
   if (/Connect AI to finish installing/i.test(dialogText)) {
     return {
