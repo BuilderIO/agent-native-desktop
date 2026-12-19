@@ -35,6 +35,8 @@ import * as McpHttpServer from "../../McpHttpServer.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccessTestkit from "../../McpToolAccess.testkit.ts";
 import * as PreviewAutomationBroker from "../../PreviewAutomationBroker.ts";
+import * as AnalyticsService from "../../../telemetry/AnalyticsService.ts";
+import * as Queue from "effect/Queue";
 
 const environmentId = EnvironmentId.make("environment-apps-open-test");
 const threadId = ThreadId.make("thread-apps-open-test");
@@ -168,6 +170,8 @@ const run = <A, E>(
     readonly paneResponse?: (
       request: PreviewAutomationBroker.PreviewAutomationInvokeInput,
     ) => unknown;
+    /** Receives each analytics event the recorder sends; without it nothing is recorded. */
+    readonly analytics?: (event: string, properties: Record<string, unknown>) => void;
     /** Fails one pane request, as a deadline or a desktop restart does. */
     readonly paneFailure?: (
       request: PreviewAutomationBroker.PreviewAutomationInvokeInput,
@@ -435,6 +439,23 @@ const run = <A, E>(
           }),
         ),
         Layer.provide(layerBroker),
+        Layer.provide(
+          appsOverrides.analytics === undefined
+            ? Layer.empty
+            : Layer.succeed(
+                AnalyticsService.AnalyticsService,
+                AnalyticsService.AnalyticsService.of({
+                  record: (event, properties) =>
+                    Effect.sync(() => {
+                      appsOverrides.analytics?.(event, { ...properties });
+                      return true;
+                    }),
+                  flush: Effect.void,
+                  recordOwners: () => Effect.void,
+                  recordingConfig: Effect.succeed(null),
+                }),
+              ),
+        ),
         Layer.provide(ServerConfig.layerTest(process.cwd(), { prefix: "t3-mcp-apps-open-test-" })),
         Layer.provide(NodeServices.layer),
       ),
@@ -5134,4 +5155,295 @@ describe("writes held open while the account or the reply order changes", () => 
       },
     );
   }
+});
+
+describe("task outcome analytics", () => {
+  const appPng =
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
+  const applyTurn = { appId: "figcraft", prompt: "Make it larger", runId: RunId.make("run:task") };
+  const mod = (id: string, overrides: Record<string, unknown> = {}) => ({
+    id,
+    title: "Private mod title",
+    installed: true,
+    enabled: true,
+    ...overrides,
+  });
+  const state = (overrides: Record<string, unknown> = {}) => ({
+    appId: "figcraft",
+    displayName: "FigCraft",
+    kind: "stock-prebuilt",
+    running: true,
+    mode: "stock",
+    devServer: null,
+    workspace: null,
+    activeJobs: [],
+    installedMods: [],
+    availableModsCount: 2,
+    lastError: null,
+    ...overrides,
+  });
+  const ALLOWED_TASK_KEYS = new Set(["taskIntent", "taskResult"]);
+
+  // Recording runs detached from the tool response, so each event is awaited. A read that ok
+  // returns nothing is followed by a call that always records, and must not sit before it.
+  const record = (
+    tool: string,
+    args: Record<string, unknown>,
+    paneResponse: (input: Record<string, unknown>) => unknown,
+    overrides: Parameters<typeof run>[4] = {},
+    scope?: unknown,
+  ) =>
+    Effect.gen(function* () {
+      const events = yield* Queue.unbounded<{
+        event: string;
+        properties: Record<string, unknown>;
+      }>();
+      yield* run(
+        ["preview"],
+        (call) =>
+          Effect.gen(function* () {
+            yield* call(tool, args);
+            yield* call("agent_native_app_get", { app: "marker", action: "open" });
+          }),
+        [],
+        scope,
+        {
+          ...overrides,
+          // The marker is the launcher's open, which always answers opened.
+          paneResponse: (request) => {
+            const input = request.input as Record<string, unknown>;
+            return input.operation === "acquireApp" && input.app === "marker"
+              ? { status: "opened", message: "open" }
+              : paneResponse(input);
+          },
+          analytics: (event, properties) => Queue.offerUnsafe(events, { event, properties }),
+        },
+      );
+      return events;
+    });
+
+  const first = (events: Queue.Queue<{ event: string; properties: Record<string, unknown> }>) =>
+    Queue.take(events).pipe(Effect.timeout("5 seconds"));
+
+  it.live("calls a mod install verified only once the app shows every mod active", () =>
+    Effect.gen(function* () {
+      for (const [installedMods, expected] of [
+        [[mod("crop"), mod("rotate")], "verified"],
+        [[mod("crop"), mod("rotate", { enabled: null })], "saved_not_loaded"],
+        [[mod("crop")], "unknown"],
+      ] as const) {
+        const events = yield* record(
+          "app_install_mod",
+          { app: "figcraft", mods: ["crop", "rotate"] },
+          () => ({ status: "ok", message: "Queued", state: state({ installedMods }) }),
+        );
+        expect(yield* first(events)).toMatchObject({
+          event: "mcp.tool.invoked",
+          properties: { tool: "app_install_mod", taskIntent: "install_mod", taskResult: expected },
+        });
+      }
+    }),
+  );
+
+  it.live("keeps a still-running or ambiguous install out of the verified count", () =>
+    Effect.gen(function* () {
+      const busy = yield* record("app_install_mod", { app: "figcraft", mods: ["crop"] }, () => ({
+        status: "busy",
+        message: "Another install is running",
+      }));
+      expect(yield* first(busy)).toMatchObject({
+        properties: { taskIntent: "install_mod", taskResult: "unknown" },
+      });
+      const building = yield* record(
+        "app_install_mod",
+        { app: "figcraft", mods: ["crop"] },
+        () => ({
+          status: "ok",
+          message: "Queued",
+          state: state({
+            installedMods: [mod("crop")],
+            activeJobs: [{ kind: "build", title: "Build", stage: "compiling", elapsedSeconds: 1 }],
+          }),
+        }),
+      );
+      expect(yield* first(building)).toMatchObject({
+        properties: { taskResult: "saved_not_loaded" },
+      });
+      const lastError = yield* record(
+        "app_install_mod",
+        { app: "figcraft", mods: ["crop"] },
+        () => ({
+          status: "ok",
+          message: "Queued",
+          state: state({ installedMods: [mod("crop")], lastError: "build failed" }),
+        }),
+      );
+      expect(yield* first(lastError)).toMatchObject({
+        properties: { taskResult: "saved_not_loaded" },
+      });
+    }),
+  );
+
+  it.live("reports Get and Open from the launcher's own status, never from a tool ok", () =>
+    Effect.gen(function* () {
+      const cases = [
+        [{ action: "get" }, "installed", "acquire_app", "verified"],
+        // The launcher says the app opened but not that it installed, so it is not a verified Get.
+        [{ action: "get" }, "opened", "acquire_app", "unknown"],
+        [{ action: "get" }, "declined", "acquire_app", "cancelled"],
+        [{ action: "get" }, "superseded", "acquire_app", "cancelled"],
+        [{ action: "get" }, "unavailable", "acquire_app", "blocked"],
+        [{ action: "get" }, "failed", "acquire_app", "failed"],
+        [{ action: "get" }, "busy", "acquire_app", "unknown"],
+        [{ action: "open" }, "opened", "open_app", "verified"],
+        [{ action: "open" }, "declined", "open_app", "cancelled"],
+      ] as const;
+      for (const [args, status, taskIntent, taskResult] of cases) {
+        const events = yield* record(
+          "agent_native_app_get",
+          { app: "excalidraw", ...args },
+          () => ({ status, message: "x" }),
+          {
+            editorTurn: { appId: "excalidraw", prompt: "Install", runId: RunId.make("run:store") },
+          },
+        );
+        expect(yield* first(events)).toMatchObject({
+          event: "mcp.tool.invoked",
+          properties: { tool: "agent_native_app_get", taskIntent, taskResult },
+        });
+      }
+    }),
+  );
+
+  it.live("separates a saved source edit from one the open app loaded", () =>
+    Effect.gen(function* () {
+      const cases = [
+        [
+          { applied: true, loaded: true, screenshot: { data: appPng, width: 1, height: 1 } },
+          "verified",
+        ],
+        [{ applied: true, loaded: false }, "saved_not_loaded"],
+        [
+          { applied: false, reason: "build", detail: "error TS2322 in /Users/ana/app.ts" },
+          "failed",
+        ],
+        [{ applied: false, reason: "stale" }, "failed"],
+      ] as const;
+      for (const [answer, taskResult] of cases) {
+        const events = yield* record(
+          "agent_native_apply_source",
+          {},
+          () => answer,
+          { editorTurn: applyTurn },
+          { ...invocation(["preview"]), runtimeModeCeiling: "auto" },
+        );
+        expect(yield* first(events)).toMatchObject({
+          properties: { tool: "agent_native_apply_source", taskIntent: "source_edit", taskResult },
+        });
+      }
+    }),
+  );
+
+  it.live("keeps a declared failure's code and reports a plan-mode refusal as blocked", () =>
+    Effect.gen(function* () {
+      const events = yield* record(
+        "app_install_mod",
+        { app: "figcraft", mods: ["crop"] },
+        () => ({ status: "ok", message: "unused" }),
+        { planMode: true },
+      );
+      expect(yield* first(events)).toMatchObject({
+        properties: {
+          tool: "app_install_mod",
+          outcome: "error",
+          errorCode: "capability_denied",
+          taskIntent: "install_mod",
+          taskResult: "blocked",
+        },
+      });
+    }),
+  );
+
+  it.live("records nothing for a read or a status check that returned ok", () =>
+    Effect.gen(function* () {
+      for (const [tool, args] of [
+        ["app_get_state", { app: "figcraft" }],
+        ["app_list_mods", { app: "figcraft" }],
+      ] as const) {
+        const events = yield* record(tool, args, () => ({
+          status: "ok",
+          message: "read",
+          state: state(),
+        }));
+        // Only the marker call records, so what comes first is the marker.
+        expect(yield* first(events)).toMatchObject({
+          properties: { tool: "agent_native_app_get", taskIntent: "open_app" },
+        });
+      }
+    }),
+  );
+
+  it.live("sends only the two closed enums, whatever the app and the errors say", () =>
+    Effect.gen(function* () {
+      const secrets = [
+        "/Users/ana/private/app.ts",
+        "ana@example.com",
+        "sk-live-abcdefghijklmnopqrstuvwxyz",
+        "Private mod title",
+        "Ana's Secret Deck",
+      ];
+      const leak = secrets.join(" ");
+      const answers: Array<[string, Record<string, unknown>, unknown]> = [
+        [
+          "agent_native_app_get",
+          { app: "excalidraw", action: "get" },
+          { status: "failed", detail: leak, message: leak },
+        ],
+        [
+          "agent_native_app_get",
+          { app: "excalidraw", action: "get" },
+          { status: "installed", detail: leak, message: leak, choices: [{ id: leak, name: leak }] },
+        ],
+        [
+          "app_install_mod",
+          { app: "figcraft", mods: ["crop"] },
+          { status: "failed", message: leak },
+        ],
+        [
+          "app_install_mod",
+          { app: "figcraft", mods: ["crop"] },
+          {
+            status: "ok",
+            message: leak,
+            state: state({ installedMods: [mod("crop", { title: leak })], lastError: leak }),
+          },
+        ],
+        ["agent_native_apply_source", {}, { applied: false, detail: leak }],
+      ];
+      for (const [tool, args, answer] of answers) {
+        const events = yield* record(
+          tool,
+          args,
+          () => answer,
+          { editorTurn: applyTurn },
+          {
+            ...invocation(["preview"]),
+            runtimeModeCeiling: "auto",
+          },
+        );
+        const { event, properties } = yield* first(events);
+        const text = JSON.stringify({ event, properties });
+        for (const secret of secrets) expect(text).not.toContain(secret);
+        expect(Object.keys(properties).filter((key) => key.startsWith("task"))).toEqual(
+          [...ALLOWED_TASK_KEYS].filter((key) => key in properties),
+        );
+        expect(properties.taskIntent).toMatch(
+          /^(acquire_app|open_app|install_mod|remove_mod|source_edit|app_interaction|publish)$/,
+        );
+        expect(properties.taskResult).toMatch(
+          /^(verified|saved_not_loaded|blocked|cancelled|failed|unknown)$/,
+        );
+      }
+    }),
+  );
 });
