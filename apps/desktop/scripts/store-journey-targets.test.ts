@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 import {
+  classifyGetDialog,
   classifyTarget,
   dedupeTargets,
   dialogNamedOtherTarget,
@@ -47,6 +48,21 @@ describe("store journey targets", () => {
     expect(
       dialogNamedOtherTarget("Connect AI to finish installing FigCraft", "FigCraft", all),
     ).toBeNull();
+  });
+
+  it("recognises the GitHub import dialog and rejects another app's", () => {
+    const all = ["SVG-Edit", "StackEdit"];
+    expect(classifyGetDialog("Get SVG-Edit\nConnect AI to continue", "SVG-Edit", all)).toEqual({
+      kind: "github-import",
+      namesTarget: true,
+      wrongTarget: null,
+    });
+    expect(classifyGetDialog("Get StackEdit\nConnect AI to continue", "SVG-Edit", all)).toEqual({
+      kind: "github-import",
+      namesTarget: false,
+      wrongTarget: "StackEdit",
+    });
+    expect(classifyGetDialog("Something else", "SVG-Edit", all).kind).toBe("other");
   });
 
   it("reports requestable targets that never got an outcome", () => {

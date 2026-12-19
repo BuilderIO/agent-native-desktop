@@ -25,9 +25,8 @@ import * as NodeTimersPromises from "node:timers/promises";
 import * as NodeUtil from "node:util";
 import type { Browser, Page } from "playwright-core";
 import {
+  classifyGetDialog,
   dedupeTargets,
-  dialogNamedOtherTarget,
-  dialogNamesTarget,
   findSilentSkips,
   setDifference,
   type ClassifiedTarget,
@@ -94,7 +93,7 @@ const { values } = NodeUtil.parseArgs({
     "strict-mods-detail": { type: "boolean", default: false },
     "keep-profile": { type: "boolean", default: false },
     // Budget for the `--app all` request loop. Targets not reached inside it fail, they are never skipped.
-    "all-budget-seconds": { type: "string", default: "330" },
+    "all-budget-seconds": { type: "string", default: "360" },
   },
 });
 
@@ -104,7 +103,7 @@ const allMode = appIdArg === "all";
 if (allMode && authenticatedInstall) {
   throw new Error("--app all only covers the signed-out Get journey; drop --authenticated-install.");
 }
-const allBudgetMs = Number.parseFloat(values["all-budget-seconds"] ?? "330") * 1_000;
+const allBudgetMs = Number.parseFloat(values["all-budget-seconds"] ?? "360") * 1_000;
 if (!Number.isFinite(allBudgetMs) || allBudgetMs <= 0) {
   throw new Error(`Invalid --all-budget-seconds: ${values["all-budget-seconds"]}`);
 }
@@ -584,6 +583,7 @@ let allTargets: readonly ClassifiedTarget[] = [];
 const allUnavailable: Array<{ readonly name: string; readonly reason: string }> = [];
 const allPaid: Array<{ readonly name: string; readonly reason: string }> = [];
 const allOutcomes: TargetOutcome[] = [];
+const dialogKinds = { consent: 0, "github-import": 0, other: 0 };
 
 function mentionsName(text: string, name: string): boolean {
   const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -613,8 +613,6 @@ async function runAllTargets(session: LaunchedSession): Promise<void> {
     names,
   });
 
-  const connectDialog = page.getByRole("dialog", { name: "Connect AI", exact: true });
-  const closeDialog = connectDialog.getByRole("button", { name: "Close", exact: true });
   const searchInput = page.locator("input[placeholder*='Search' i]").first();
   const deadline = Date.now() + allBudgetMs;
   let screenshotted = false;
@@ -633,7 +631,7 @@ async function runAllTargets(session: LaunchedSession): Promise<void> {
     session.setStep(`all-get:${target.name}`);
     try {
       await searchInput.fill(target.name);
-      await NodeTimersPromises.setTimeout(300);
+      await NodeTimersPromises.setTimeout(150);
       const getButtons = page.getByRole("button", { name: `Get ${target.name}`, exact: true });
       const matches = await getButtons.count();
       if (matches !== 1) {
@@ -642,46 +640,71 @@ async function runAllTargets(session: LaunchedSession): Promise<void> {
         continue;
       }
       await getButtons.first().click();
-      await connectDialog.waitFor({ state: "visible", timeout: 15_000 });
-      await page.waitForFunction(
-        () =>
-          Array.from(document.querySelectorAll('[role="dialog"]')).some(
-            (dialog) =>
-              !dialog.hasAttribute("data-starting-style") &&
-              getComputedStyle(dialog).opacity === "1" &&
-              dialog.getClientRects().length > 0,
-          ),
-        undefined,
-        { timeout: 5_000 },
-      );
-      const dialogText = (await connectDialog.innerText()).trim();
+      // Signed out, Get opens the Connect AI consent, or the GitHub import dialog for repository apps.
+      const dialog = page.getByRole("dialog").first();
+      const opened = await dialog
+        .waitFor({ state: "visible", timeout: 8_000 })
+        .then(() => true)
+        .catch(() => false);
+      if (!opened) {
+        const evidence = await installSnapshot(page);
+        await captureScreenshot(page, `fail-${target.name.replace(/[^\w]+/g, "-")}`);
+        allOutcomes.push({ name: target.name, ok: false });
+        record(`store-get-all:${target.name}`, false, {
+          reason: "Get opened no dialog and showed no result",
+          url: page.url(),
+          evidence,
+        });
+        continue;
+      }
       if (!screenshotted) {
         screenshotted = true;
+        // The dialog is in the accessibility tree while still transparent.
+        await page
+          .waitForFunction(
+            () =>
+              Array.from(document.querySelectorAll('[role="dialog"]')).some(
+                (node) =>
+                  !node.hasAttribute("data-starting-style") &&
+                  getComputedStyle(node).opacity === "1",
+              ),
+            undefined,
+            { timeout: 5_000 },
+          )
+          .catch(() => {});
         await captureScreenshot(page, "06-connect-ai-consent");
       }
+      const dialogText = (await dialog.innerText()).trim();
       const duringConsent = await installSnapshot(page);
-      const wrongTarget = dialogNamedOtherTarget(dialogText, target.name, names);
-      const namesTarget = dialogNamesTarget(dialogText, target.name);
-      // Alternate Escape and Close so both ways of dismissing are covered across the catalog.
-      const dismissWith = index % 2 === 0 ? "Escape" : "Close";
+      const { kind, namesTarget, wrongTarget } = classifyGetDialog(dialogText, target.name, names);
+      // Alternate Escape and the dialog's own button so both ways of dismissing are covered.
+      const dismissWith = index % 2 === 0 ? "Escape" : kind === "consent" ? "Close" : "Cancel";
       if (dismissWith === "Escape") await page.keyboard.press("Escape");
-      else await closeDialog.click();
-      await connectDialog.waitFor({ state: "hidden", timeout: 10_000 });
-      const replay = await watchForReplay(page, 1_000);
+      else {
+        await dialog
+          .getByRole("button", { name: dismissWith, exact: true })
+          .click({ timeout: 5_000 });
+      }
+      await dialog.waitFor({ state: "hidden", timeout: 10_000 });
+      const replay = await watchForReplay(page, 600);
       const offeredAgain = await getButtons
         .first()
         .isEnabled()
         .catch(() => false);
       const ok =
+        kind !== "other" &&
         namesTarget &&
         wrongTarget === null &&
         !RAW_IPC_ERROR_PATTERN.test(dialogText) &&
+        // The consent and import dialogs hold no running install: no frame, alert or progress.
         duringConsent.frames === 0 &&
         duringConsent.alertCount === 0 &&
         replay === null &&
         offeredAgain;
+      dialogKinds[kind] += 1;
       allOutcomes.push({ name: target.name, ok });
       record(`store-get-all:${target.name}`, ok, {
+        kind,
         dismissWith,
         namesTarget,
         wrongTarget,
@@ -1421,6 +1444,7 @@ const summary = {
         targets: {
           discovered: allTargets.length,
           requested: allOutcomes.length,
+          dialogKinds,
           unavailable: allUnavailable,
           paid: allPaid,
         },

@@ -59,6 +59,33 @@ export function dialogNamesTarget(dialogText: string, name: string): boolean {
   ).test(dialogText);
 }
 
+export type GetDialogKind = "consent" | "github-import" | "other";
+
+/**
+ * Get opens one of two dialogs while signed out: the Connect AI consent, or the GitHub import dialog
+ * titled `Get <name>` for apps built from a repository. Anything else is a failure.
+ */
+export function classifyGetDialog(
+  dialogText: string,
+  name: string,
+  all: readonly string[],
+): { readonly kind: GetDialogKind; readonly namesTarget: boolean; readonly wrongTarget: string | null } {
+  const lines = dialogText.split("\n").map((line) => line.trim());
+  if (/Connect AI to finish installing/i.test(dialogText)) {
+    return {
+      kind: "consent",
+      namesTarget: dialogNamesTarget(dialogText, name),
+      wrongTarget: dialogNamedOtherTarget(dialogText, name, all),
+    };
+  }
+  const heading = lines.find((line) => /^Get\s+\S/.test(line)) ?? "";
+  if (heading) {
+    const wrongTarget = all.find((other) => other !== name && heading === `Get ${other}`) ?? null;
+    return { kind: "github-import", namesTarget: heading === `Get ${name}`, wrongTarget };
+  }
+  return { kind: "other", namesTarget: false, wrongTarget: null };
+}
+
 export function dialogNamedOtherTarget(
   dialogText: string,
   name: string,
