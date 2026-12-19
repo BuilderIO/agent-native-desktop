@@ -3,6 +3,8 @@ import { ManagedProjectFolders } from "../../../project/ManagedProjectFolders.ts
 import * as NodePath from "node:path";
 import {
   type AppAcquireRequest,
+  AppGithubSearchAnswer,
+  GITHUB_SEARCH_TERMS_MAX,
   type AppImportRequest,
   type AppManageRequest,
   AppManageResult,
@@ -1008,25 +1010,26 @@ const editCanvas = Effect.fn("AgentNativeApps.editCanvas")(function* (
 
 const isCreateReason = Schema.is(CanvasCreateReason);
 
-// The model only learns whether content was created. Why it was not stays on this span, in the
-// local trace, as one bounded category.
+const createReason = (result: Record<string, unknown> | undefined): CanvasCreateReason =>
+  result?.reason === undefined
+    ? "legacy"
+    : isCreateReason(result.reason)
+      ? result.reason
+      : "unknown";
+
+// The model learns whether content was applied and, when not, the closed reason. The same reason
+// stays on this span, in the local trace.
 const createContent = Effect.fn("AgentNativeApps.createContent")(function* (
   input: Omit<typeof EditorContentRequest.Type, "confirm">,
 ) {
   const result = yield* editCanvas(input);
   const applied = result?.applied === true;
+  const reason = applied ? undefined : createReason(result);
   yield* Effect.annotateCurrentSpan({
     "canvas.create.applied": applied,
-    ...(!applied && {
-      "canvas.create.reason":
-        result?.reason === undefined
-          ? "legacy"
-          : isCreateReason(result.reason)
-            ? result.reason
-            : "unknown",
-    }),
+    ...(reason !== undefined && { "canvas.create.reason": reason }),
   });
-  return { applied, busy: !applied && result?.reason === "post-busy" };
+  return { applied, reason, busy: reason === "post-busy" };
 });
 
 // The editor was mid-request, so nothing was shown and nobody declined: tell the model to wait
@@ -1245,12 +1248,17 @@ const applySource = Effect.fn("AgentNativeApps.applySource")(function* () {
   )
     return {
       applied: false,
+      reason: "needs-approval" as const,
       message:
         "Not applied: this chat's permissions need the user's approval below this reply before the app changes.",
     };
   const target = (yield* appTurn({ caller, threads }, scope, "apply"))?.target;
   if (!target || scope.thread.subagent || caller?.linkOrigin || caller?.delegatedFrom)
-    return { applied: false, message: "No matching editor for this turn. Leave the edits intact." };
+    return {
+      applied: false,
+      reason: "no-editor" as const,
+      message: "No matching editor for this turn. Leave the edits intact.",
+    };
   const broker = yield* PreviewAutomationBroker.PreviewAutomationBroker;
   const result = asRecord(
     yield* broker
@@ -1292,12 +1300,20 @@ const applySource = Effect.fn("AgentNativeApps.applySource")(function* () {
   if (result?.reason === "stale" || result?.reason === "baseline")
     return {
       applied: false,
+      reason: result.reason,
       message:
         "The original editor or a clean starting point could not be confirmed. Preserve the edits for review. Do not retry automatically.",
+    } as const;
+  const reason = result?.reason;
+  if (reason !== "clean" && reason !== "changed" && reason !== "rejected" && reason !== "failed")
+    return {
+      applied: false,
+      message: "Could not confirm the build result. Check the original app before trying again.",
     };
   const detail = buildFailureDetail(result?.detail);
   return {
     applied: false,
+    reason: reason === "failed" ? "build-failed" : reason,
     message:
       result?.reason === "clean"
         ? "No source changes found in this app's checkout."
@@ -1308,7 +1324,7 @@ const applySource = Effect.fn("AgentNativeApps.applySource")(function* () {
             : detail !== undefined
               ? `The build failed, so the app still runs its previous version. Fix these errors, then call this tool again:\n${detail}`
               : "The build failed or no app source chat is visible. Fix the errors, then call this tool again.",
-  };
+  } as const;
 });
 
 export const layerImages = McpToolAccess.toLayer(AppImageToolkit, {
@@ -1509,6 +1525,72 @@ const acquireApp = (input: Omit<typeof AppAcquireRequest.Type, "operation">) =>
   launcherRequest({ ...input, operation: "acquireApp" });
 const importGithubApp = (input: Omit<typeof AppImportRequest.Type, "operation">) =>
   launcherRequest({ ...input, operation: "importGithubApp" });
+
+const decodeGithubSearchAnswer = Schema.decodeUnknownOption(AppGithubSearchAnswer);
+
+/**
+ * Searches GitHub only with terms the person approved in the visible chat. The model's terms are
+ * a suggestion shown in an editable field; nothing is sent unless the launcher answers `approved`.
+ */
+const searchGithubForApps = Effect.fn("AgentNativeApps.searchGithubForApps")(function* (
+  suggested: string,
+) {
+  const scope = yield* McpInvocationContext.requireThreadMcpCapability("preview").pipe(
+    Effect.mapError(openFailure({ name: "Launcher", url: "side chat" })),
+  );
+  const answer = yield* PreviewAutomationBroker.PreviewAutomationBroker.pipe(
+    Effect.flatMap((broker) =>
+      broker.invoke<unknown>({
+        scope,
+        operation: "workspaceApp",
+        input: {
+          operation: "searchGithubApps",
+          terms: suggested.trim().slice(0, GITHUB_SEARCH_TERMS_MAX),
+        },
+        // The person may take a while to decide.
+        timeoutMs: 10 * 60 * 1000,
+        updateCurrentTab: false,
+      }),
+    ),
+    Effect.map((raw) => decodeGithubSearchAnswer(raw)),
+    // A dialog that could not be shown or answered is never consent.
+    Effect.orElseSucceed(() => Option.none<typeof AppGithubSearchAnswer.Type>()),
+  );
+  const decision = Option.getOrUndefined(answer);
+  if (decision?.status === "declined")
+    return {
+      status: "declined" as const,
+      message: "The user chose not to search GitHub. Do not search another way or ask again.",
+    };
+  const terms = decision?.status === "approved" ? decision.terms.trim() : "";
+  if (decision?.status !== "approved" || terms === "")
+    return {
+      status: "unavailable" as const,
+      message:
+        "The search prompt could not be shown or answered, so nothing was sent. Tell the user it did not run.",
+    };
+  const nowMs = yield* Clock.currentTimeMillis;
+  const found = yield* Effect.tryPromise({
+    try: () => searchGitHubApps(terms, fetch, nowMs),
+    catch: () => "unreachable" as const,
+  }).pipe(Effect.option);
+  if (Option.isNone(found))
+    return {
+      status: "unreachable" as const,
+      terms,
+      message:
+        "GitHub could not be reached, so this is not a no-match result. Tell the user the search did not complete.",
+    };
+  return {
+    status: "searched" as const,
+    terms,
+    github: found.value,
+    message:
+      found.value.length === 0
+        ? "GitHub returned no active, licensed open-source matches for those terms."
+        : "Offer up to three candidates. Importing one is a separate step the user must ask for.",
+  };
+});
 
 const openRecentApp = (input: {
   readonly query?: string | undefined;
@@ -1854,9 +1936,13 @@ export const layer = McpToolAccess.toLayer(AgentNativeAppsToolkit, {
   agent_native_dbeaver_script: McpToolAccess.actsAsCaller(writeDBeaverScript),
   agent_native_create_content: McpToolAccess.actsAsCaller((input) =>
     Effect.gen(function* () {
-      const { applied, busy } = yield* createContent({ ...input, operation: "createContent" });
+      const { applied, reason, busy } = yield* createContent({
+        ...input,
+        operation: "createContent",
+      });
       return {
         applied,
+        ...(reason !== undefined && { reason }),
         message: applied
           ? "Created editable content. Use Undo in the editor to revert."
           : busy
@@ -1867,10 +1953,11 @@ export const layer = McpToolAccess.toLayer(AgentNativeAppsToolkit, {
   ),
   agent_native_edit_selection: McpToolAccess.actsAsCaller((input) =>
     Effect.gen(function* () {
-      const applied =
-        (yield* editCanvas({ ...input, operation: "editSelection" }))?.applied === true;
+      const result = yield* editCanvas({ ...input, operation: "editSelection" });
+      const applied = result?.applied === true;
       return {
         applied,
+        ...(!applied && { reason: createReason(result) }),
         message: applied
           ? "Edited the selection. Use Undo in the editor to revert."
           : "Edit not confirmed. Check the visible selection and approval before trying again.",
@@ -1884,6 +1971,7 @@ export const layer = McpToolAccess.toLayer(AgentNativeAppsToolkit, {
       const applied = result?.applied === true;
       return {
         applied,
+        ...(!applied && { reason: createReason(result) }),
         message: applied
           ? "Updated the elements. Use Undo in the editor to revert."
           : result?.reason === "post-busy"
@@ -1898,10 +1986,11 @@ export const layer = McpToolAccess.toLayer(AgentNativeAppsToolkit, {
   ),
   agent_native_set_canvas_background: McpToolAccess.actsAsCaller((input) =>
     Effect.gen(function* () {
-      const applied =
-        (yield* editCanvas({ ...input, operation: "setBackground" }))?.applied === true;
+      const result = yield* editCanvas({ ...input, operation: "setBackground" });
+      const applied = result?.applied === true;
       return {
         applied,
+        ...(!applied && { reason: createReason(result) }),
         message: applied
           ? "Changed the canvas background. Use Undo in the editor to revert."
           : "Background change not confirmed. Check the visible board and approval before trying again.",
@@ -2015,20 +2104,22 @@ export const layer = McpToolAccess.toLayer(AgentNativeAppsToolkit, {
     ),
   ),
   store_find_apps: McpToolAccess.reads(({ query, category }) =>
-    Effect.gen(function* () {
+    Effect.sync(() => {
       const matches = searchStoreApps(query, category);
       // A ranked search keeps its best few. Browsing one category lists all of it: no query ranks
       // them, so a cut would drop apps in catalog order and nothing would tell the model.
       const browsing = !query?.trim() && !!category?.trim();
       const apps = browsing ? matches : matches.slice(0, 8);
-      if (apps.length > 0 || !query?.trim()) return { apps };
-      const nowMs = yield* Clock.currentTimeMillis;
-      const github = yield* Effect.promise(() =>
-        searchGitHubApps(query, fetch, nowMs).catch(() => []),
-      );
-      return { apps, github };
+      // Local only: nothing leaves this computer. An outside search needs the person's approval.
+      return apps.length > 0 || !query?.trim()
+        ? { apps }
+        : {
+            apps,
+            note: "No Store app or mod matches. This searched only the local Store catalog. If the user wants more options, offer to search GitHub with store_search_github: they review and approve the terms first.",
+          };
     }),
   ),
+  store_search_github: McpToolAccess.actsAsCaller(({ terms }) => searchGithubForApps(terms)),
   agent_native_tool_search: McpToolAccess.actsAsCaller(({ query }) =>
     Effect.gen(function* () {
       const apps = yield* AgentNativeApps.AgentNativeApps;

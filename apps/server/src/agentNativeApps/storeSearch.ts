@@ -450,7 +450,11 @@ interface GitHubSearchResponse {
   }>;
 }
 
-/** Active, well-starred open-source repos for the request, newest push first among equals. */
+/**
+ * Active, well-starred open-source repos for the request, newest push first among equals. Sends
+ * `query` to GitHub: call it only with terms the person approved. Rejects when GitHub is unreachable
+ * so "nothing found" is never confused with "could not search".
+ */
 export async function searchGitHubApps(
   query: string,
   fetchImpl: typeof fetch,
@@ -463,7 +467,7 @@ export async function searchGitHubApps(
     headers: { Accept: "application/vnd.github+json", "User-Agent": "agent-native-desktop" },
     signal: AbortSignal.timeout(8000),
   });
-  if (!response.ok) return [];
+  if (!response.ok) throw new Error(`GitHub search failed (${response.status})`);
   const body = (await response.json()) as GitHubSearchResponse;
   return (body.items ?? [])
     .filter(

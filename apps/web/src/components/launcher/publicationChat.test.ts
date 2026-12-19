@@ -1,5 +1,6 @@
-import { ProviderInstanceId } from "@t3tools/contracts";
+import { EnvironmentId, ProviderInstanceId, type TelemetryTrackInput } from "@t3tools/contracts";
 import { expect, it, vi } from "vite-plus/test";
+import { configureDesktopAnalytics, setDesktopEventTransportForTest } from "~/lib/analytics";
 import { closeConnectAi, completeConnectAi, readConnectAi } from "~/lib/connectAi";
 import { confirmPublication, submitPublication } from "./publication";
 import { publicationTurn } from "./publicationChat";
@@ -8,6 +9,7 @@ const fixture = vi.hoisted(() => ({
   start: vi.fn(),
   create: vi.fn(),
   stopped: false,
+  editor: "figcraft",
   source: vi.fn(),
   remember: vi.fn(),
   connected: false,
@@ -102,11 +104,12 @@ vi.mock("./sourceClient", () => ({ source: fixture.source }));
 vi.mock("./sourceTurn", () => ({ rememberSourceDraft: fixture.remember }));
 vi.mock("./library", () => ({
   editors: [{ id: "figcraft", name: "FigCraft" }],
-  activeEditor: () => "figcraft",
+  activeEditor: () => fixture.editor,
+  liveTab: () => ({ app: { name: "Notes" } }),
   revealEditorChat: () => {
     fixture.visible = true;
   },
-  visibleChatEditor: () => (fixture.visible ? "figcraft" : null),
+  visibleChatEditor: () => (fixture.visible ? fixture.editor : null),
 }));
 
 it("dismisses or resumes the selected change once and consumes consent only in its active turn", async () => {
@@ -337,4 +340,104 @@ it("lets one approved click reach the sink once, for its own app, chat and messa
   await expect(claim).rejects.toThrow("sink down");
   expect(outcomes.afterFailure).toBe("unavailable");
   expect(fixture.source).toHaveBeenCalledTimes(1);
+});
+
+it("sends a confirmed publish event only after the Store accepted it, never for click, approval, cancel, failure or a private review", async () => {
+  fixture.selection.current = "local:chat";
+  fixture.visible = true;
+  fixture.connected = true;
+  fixture.stopped = false;
+  fixture.auth.profileId = "one";
+  const button = { isConnected: true } as HTMLElement;
+  const sent: TelemetryTrackInput[] = [];
+  configureDesktopAnalytics({
+    send: (_env, input) => void sent.push(input),
+    getPrimaryEnvironmentId: () => EnvironmentId.make("env-publish-completed"),
+  });
+  const approved = { id: "one", status: "approved", repo: "acme/focus", revision: "a".repeat(40) };
+  const mod = {
+    id: "figcraft",
+    action: "modPublish" as const,
+    workspace: "/fixture",
+    reviewedDigest: "selected",
+    account: "b".repeat(64),
+    repo: approved.repo,
+    receiptId: approved.id,
+  };
+  const app = {
+    id: "notes",
+    action: "communityPublish" as const,
+    reviewedDigest: "selected",
+    account: "b".repeat(64),
+    repo: "acme/notes",
+    receiptId: "one",
+  };
+  // `claims` approvals are replayed; `run` decides how the chat run ends.
+  const attempt = async (
+    request: typeof mod | typeof app | (Omit<typeof mod, "action"> & { action: "modSubmit" }),
+    sink: unknown,
+    end: "completed" | "cancelled",
+    claims: number,
+  ) => {
+    sent.length = 0;
+    fixture.source.mockReset();
+    if (sink instanceof Error) fixture.source.mockRejectedValue(sink);
+    else fixture.source.mockResolvedValue(sink);
+    const chat = request.action === "communityPublish" ? "local:" + request.id : request.id;
+    fixture.selection.current = "local:chat";
+    fixture.editor = chat;
+    fixture.start.mockReset().mockImplementationOnce(async (_, __, { input }) => {
+      const id = input.message.messageId;
+      fixture.runs.push({ userMessageId: id, status: "running" });
+      expect(sent).toEqual([]); // the click and the chat turn alone send nothing
+      for (let i = 0; i < claims; i++)
+        await confirmPublication("local:chat", chat, id).catch(() => undefined);
+      fixture.runs.at(-1)!.status = end;
+      return { _tag: "Success" };
+    });
+    await submitPublication(request, button).catch(() => undefined);
+    return sent.map((entry) => entry);
+  };
+
+  // Confirmed: one event per kind, replayed approval still one, and nothing else rides along.
+  expect(await attempt(mod, { receipt: approved }, "completed", 2)).toEqual([
+    { event: "desktop.publish_mod.completed" },
+  ]);
+  expect(
+    await attempt(app, { submission: { repo: "acme/notes", status: "pending" } }, "completed", 2),
+  ).toEqual([{ event: "desktop.publish_app.completed" }]);
+
+  // Not confirmed: cancelled before approval, a failed sink, and receipts that do not prove it.
+  expect(await attempt(mod, { receipt: approved }, "cancelled", 0)).toEqual([]);
+  expect(await attempt(mod, new Error("sink down"), "completed", 1)).toEqual([]);
+  expect(
+    await attempt(mod, { receipt: { ...approved, revision: undefined } }, "completed", 1),
+  ).toEqual([]);
+  expect(
+    await attempt(mod, { receipt: { ...approved, repo: "acme/other" } }, "completed", 1),
+  ).toEqual([]);
+  expect(
+    await attempt(app, { submission: { repo: "acme/other", status: "pending" } }, "completed", 1),
+  ).toEqual([]);
+  expect(await attempt(app, new Error("sink down"), "completed", 1)).toEqual([]);
+
+  // Private review is a separate step and never counts as a publication.
+  expect(
+    await attempt(
+      { ...mod, action: "modSubmit" },
+      { receipt: { id: "one", status: "approved" } },
+      "completed",
+      1,
+    ),
+  ).toEqual([]);
+  expect(
+    await attempt(
+      { ...app, action: "communityDraft" as never, receiptId: undefined as never },
+      { receipt: { id: "one", status: "pending" } },
+      "completed",
+      1,
+    ),
+  ).toEqual([]);
+  fixture.editor = "figcraft";
+  setDesktopEventTransportForTest(null);
 });

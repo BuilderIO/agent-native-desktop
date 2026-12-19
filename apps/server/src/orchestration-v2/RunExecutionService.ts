@@ -1245,6 +1245,7 @@ export const layer: Layer.Layer<
         let firstRootProviderTurnId: ProviderTurnId | undefined;
         const analyticsContext = {
           runId: input.run.id,
+          threadId: input.run.threadId,
           modelSelection: input.modelSelection,
           runtimeMode: input.runtimePolicy.runtimeMode,
           interactionMode: input.runtimePolicy.interactionMode,
