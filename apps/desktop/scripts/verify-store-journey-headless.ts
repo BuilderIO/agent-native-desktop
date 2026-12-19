@@ -421,33 +421,23 @@ async function captureScreenshot(page: Page, name: string): Promise<void> {
   const target = NodePath.join(artifactsDir, `${name}.png`);
   // Playwright waits for a compositor frame that a hidden Linux window may never send.
   if (hostPlatform === "linux" && activeSession?.page === page) {
-    // Visibility can precede paint. Wait for the next compositor turn after finite transitions.
+    // A dialog can be in the accessibility tree before its entrance transition starts.
     await page
       .waitForFunction(
-        () =>
-          !document
+        () => {
+          const moving = document
             .getAnimations()
             .some(
               (animation) =>
                 animation.playState === "running" &&
                 animation.effect?.getComputedTiming().iterations !== Infinity,
-            ),
+            );
+          return !moving;
+        },
         undefined,
-        { timeout: 2_500 },
+        { polling: 100, timeout: 2_500 },
       )
       .catch(() => undefined);
-    await page.evaluate(
-      () =>
-        new Promise<void>((resolve) => {
-          const timeout = setTimeout(resolve, 1_000);
-          requestAnimationFrame(() =>
-            requestAnimationFrame(() => {
-              clearTimeout(timeout);
-              resolve();
-            }),
-          );
-        }),
-    );
     const png = await readProof<string>(
       activeSession.inspectorPort,
       `captureHiddenPage(${JSON.stringify(page.url())})`,
@@ -965,6 +955,12 @@ try {
     const myApps = activeSession.page.getByRole("button", { name: "My Apps", exact: true }).first();
     await welcome.or(myApps).first().waitFor({ state: "visible" });
     const welcomeReappeared = await welcome.isVisible();
+    if (!welcomeReappeared) {
+      await activeSession.page
+        .getByRole("button", { name: "New chat", exact: true })
+        .first()
+        .waitFor({ state: "visible" });
+    }
     await captureScreenshot(activeSession.page, "09-cold-reopen-landing");
     if (welcomeReappeared) {
       throw new Error("Onboarding reappeared on cold reopen");
