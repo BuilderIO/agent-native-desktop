@@ -547,6 +547,7 @@ async function loadBasePatches(spec: EditorSourceSpec, dir?: string) {
 }
 
 function workspaceGuide(spec: EditorSourceSpec) {
+  const allowedPaths = `- Allowed paths: ${spec.editableRoots.map((r) => `\`${r}${r.endsWith("/") ? "**" : ""}\``).join(" and ")}.`;
   const proposal = modProposalGuide({
     app: spec.id,
     name: spec.name,
@@ -561,7 +562,7 @@ function workspaceGuide(spec: EditorSourceSpec) {
       `Pinned upstream: ${spec.source} (${spec.version} @ ${spec.revision.slice(0, 12)})`,
       "",
       "You are editing plain static HTML, CSS, and JavaScript source for this app.",
-      `- Allowed paths: ${spec.editableRoots.map((r) => `\`${r}**\``).join(" and ")}.`,
+      allowedPaths,
       "- Do NOT edit files outside those paths.",
       modEditingGuide(".js, .mjs, .css, .html, .json, .svg, .txt or .md"),
       "",
@@ -597,7 +598,7 @@ function workspaceGuide(spec: EditorSourceSpec) {
             "- Skyline is an unofficial client. Never add the Telegram logo or any other Telegram mark.",
           ]
         : []),
-      `- Allowed paths: ${spec.editableRoots.map((r) => `\`${r}**\``).join(" and ")}.`,
+      allowedPaths,
       `- Do NOT edit \`package.json\`, ${lockfile}, build or TypeScript configs, or files outside those paths.`,
       modEditingGuide(
         (spec.extraExtensions?.map((extension) => extension + ", ").join("") ?? "") +
@@ -1036,7 +1037,10 @@ export function createEditorSourceEditions(
       next: State,
       opts: { readonly deferCleanup?: boolean } = {},
     ) {
-      const stage = NodePath.join(paths.appDir, NodeCrypto.randomUUID());
+      const stage = NodePath.join(
+        paths.appDir,
+        `.editions-${NodeCrypto.randomBytes(16).toString("hex")}.tmp`,
+      );
       await NodeFSP.writeFile(stage, JSON.stringify(next), { flag: "wx", flush: true });
       try {
         await unchanged(old);
@@ -4000,14 +4004,17 @@ export function createEditorSourceEditions(
       if (!(await exists(root))?.isDirectory() || !(await exists(paths.appDir))?.isDirectory())
         return;
       const state = await read();
-      if (!state?.active) return;
       const kept = new Set(
-        [state.active, state.prior, state.stock, state.saved, state.previous, state.preview]
+        [state?.active, state?.prior, state?.stock, state?.saved, state?.previous, state?.preview]
           .filter((item) => item !== undefined)
           .map((item) => item.id),
       );
-      for (const name of await NodeFSP.readdir(paths.appDir)) {
-        if (
+      for (const entry of await NodeFSP.readdir(paths.appDir, { withFileTypes: true })) {
+        const { name } = entry;
+        if (entry.isFile() && /^\.editions-[a-f0-9]{32}\.tmp$/.test(name)) {
+          await NodeFSP.rm(NodePath.join(paths.appDir, name), { force: true });
+        } else if (
+          state?.active &&
           /^(?:edition|workspace|original|fetch|reviewed)-[a-zA-Z0-9]{6}$/.test(name) &&
           !kept.has(name)
         )

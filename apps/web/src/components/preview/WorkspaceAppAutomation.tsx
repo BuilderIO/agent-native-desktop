@@ -60,6 +60,7 @@ import { manageApp } from "../launcher/manageApp";
 import {
   createVisibleContent,
   editVisibleSelection,
+  editorScene,
   readSelectedChart,
   readVisibleScene,
   setVisibleBackground,
@@ -210,7 +211,12 @@ export function WorkspaceAppAutomation({
             const installThread = scopeThreadRef(environmentId, ThreadId.make(request.threadId));
             const allowed = permitsBackgroundTool(installThread, input);
             let gaveUp = false;
-            const onScreen = () => !gaveUp && !disposed && isVisible(request.threadId);
+            let scene: symbol | undefined;
+            const onScreen = () =>
+              !gaveUp &&
+              !disposed &&
+              isVisible(request.threadId) &&
+              (scene === undefined || scene === editorScene());
             if (
               allowed &&
               ((input.operation === "acquireApp" && !isInstallThread(installThread)) ||
@@ -227,7 +233,12 @@ export function WorkspaceAppAutomation({
                 signal: closed.signal,
               });
               // A request that gave up is refused below as hidden, even if the chat is back.
-              if (held) gaveUp = !(await held);
+              if (held) {
+                const editing =
+                  input.operation === "updateElements" || input.operation === "setBackground";
+                if (editing) scene = chats.whenLeft(installThread)?.scene;
+                gaveUp = !(await held) || (editing && !scene);
+              }
               if (disposed) return;
             }
             const visibleThread = allowed && onScreen();

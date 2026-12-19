@@ -350,14 +350,16 @@ export async function seedStarterFiles(profile: string, files: Readonly<Record<s
 }
 
 export async function privateSocketDirectory() {
-  const folder = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "anw-"));
-  await NodeFSP.chmod(folder, 0o700);
-  const socket = NodePath.join(folder, "s");
-  if (Buffer.byteLength(socket) > SOCKET_PATH_LIMIT) {
+  // A profile-relative TMPDIR (QA proof roots, deep user folders) can leave no room for a socket
+  // name. The socket folder is private (0700) and short-lived, so a short system folder is safe.
+  for (const base of [NodeOS.tmpdir(), "/tmp"]) {
+    const folder = await NodeFSP.mkdtemp(NodePath.join(base, "anw-"));
+    await NodeFSP.chmod(folder, 0o700);
+    const socket = NodePath.join(folder, "s");
+    if (Buffer.byteLength(socket) <= SOCKET_PATH_LIMIT) return { folder, socket };
     await NodeFSP.rm(folder, { recursive: true, force: true });
-    throw new Error("The temporary folder path is too long for a private socket.");
   }
-  return { folder, socket };
+  throw new Error("The temporary folder path is too long for a private socket.");
 }
 
 type UpstreamTarget = { readonly socket: string } | { readonly port: number };

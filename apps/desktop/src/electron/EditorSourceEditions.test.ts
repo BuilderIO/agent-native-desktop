@@ -3003,11 +3003,13 @@ it("builds Squoosh from the reviewed tree, serves only /editor, and falls back t
   );
   const source = NodePath.join(tmp.path, "remote");
   const file = "src/client/initial-app/App/index.tsx";
+  const webp = "src/features/encoders/webP/client/index.tsx";
   const stock = editorSourceById("squoosh")!;
   const revision = await makeFixtureRepo(source, {
     "rollup.config.js": "export default {};\n",
     ".gitignore": ".tmp/\nnode_modules/\n",
     [file]: "stock\n",
+    [webp]: "quality 80\n",
     "src/shared/prerendered-app/Intro/index.tsx": "intro\n",
   });
   const patch = [
@@ -3024,6 +3026,10 @@ it("builds Squoosh from the reviewed tree, serves only /editor, and falls back t
     "rollup.config.js",
     "src/client/package-lock.json",
     "src/static-build/index.ts",
+    "src/features/encoders/webP/client/extra.tsx",
+    "src/features/encoders/webP/client/index.tsx.bak",
+    "src/features/encoders/webP/worker/index.ts",
+    "src/features/encoders/webP/client/package.json",
     "src/client/.npmrc",
     "src/client/build/index.js",
     "src/client/node_modules/index.js",
@@ -3060,7 +3066,8 @@ node_modules/rollup/dist/bin/rollup)
   test -e installed
   test "$(cat ${file})" = batch
   mkdir -p .tmp/build/static/c
-  echo '<title>Squoosh</title>batch' > .tmp/build/static/index.html ;;
+  echo '<title>Squoosh</title>batch' > .tmp/build/static/index.html
+  cat ${webp} >> .tmp/build/static/index.html ;;
 *) exit 1 ;;
 esac\n`,
     { mode: 0o755 },
@@ -3104,10 +3111,34 @@ esac\n`,
     editions = make();
     expect((await editions.status("squoosh")).saved).toBe(true);
     expect((await serve("/editor")).status).toBe(200);
+    // A WebP preset is a follow-up edit to an already saved app.
+    const guide = await NodeFSP.readFile(NodePath.join(ws, ".agent-native-mod-guide.md"), "utf8");
+    expect(guide).toContain("`" + webp + "`");
+    const control = NodePath.join(ws, webp);
+    await NodeFSP.writeFile(control, "quality 75\n");
+    const followUp = await editions.diff("squoosh", ws);
+    expect(followUp).toContain("+quality 75");
+    await editions.preview("squoosh", followUp);
+    await editions.save("squoosh");
+    editions = make();
+    expect(await editions.diff("squoosh", ws)).toBe("");
+    expect(await (await serve("/editor")).text()).toContain("quality 75");
+    await editions.rollback("squoosh");
+    expect(await NodeFSP.readFile(control, "utf8")).toBe("quality 80\n");
+    expect(await (await serve("/editor")).text()).toContain("quality 80");
     await editions.rollback("squoosh");
     expect((await serve("/editor")).status).toBe(404);
     expect(await NodeFSP.readFile(NodePath.join(ws, file), "utf8")).toBe("stock\n");
     expect(await NodeFSP.readFile(NodePath.join(ws, ".tmp/unreviewed"), "utf8")).toBe("local");
+
+    // Checking a follow-up must never undo an unrelated edit or discard a new file.
+    const config = NodePath.join(ws, "rollup.config.js");
+    const notes = NodePath.join(ws, "notes.txt");
+    await NodeFSP.writeFile(config, "// local change");
+    await NodeFSP.writeFile(notes, "keep me");
+    await expect(editions.diff("squoosh", ws)).rejects.toThrow("rollup.config.js");
+    expect(await NodeFSP.readFile(config, "utf8")).toBe("// local change");
+    expect(await NodeFSP.readFile(notes, "utf8")).toBe("keep me");
   } finally {
     packages.close();
   }
@@ -5513,15 +5544,22 @@ it("removes what a quit mid-update left behind at the next launch, keeping every
     signal: new AbortController().signal,
   });
   await addBundledPatch(tmp.path, "crates/ui-egui/src/defaults.rs");
+  using rename = vi.spyOn(NodeFSP, "rename");
   await mgr.upgrade(id, false);
   const appDir = NodePath.join(tmp.path, "store", id);
-  const state = JSON.parse(await NodeFSP.readFile(NodePath.join(appDir, "editions.json"), "utf8"));
+  const stateFile = NodePath.join(appDir, "editions.json");
+  const state = JSON.parse(await NodeFSP.readFile(stateFile, "utf8"));
   // An updated app runs from a new checkout and keeps the one before it to roll back to.
   expect(state.active.id).toMatch(/^workspace-/);
   expect(state.prior?.id).toBe("workspace");
   expect(state.previous).toBeDefined();
+  await NodeFSP.writeFile(NodePath.join(appDir, NodeCrypto.randomUUID()), "personal file");
   const published = (await NodeFSP.readdir(appDir)).sort();
   const dist = await mgr.activeDist(id);
+  // Recreate the temporary state file a quit just before the atomic rename leaves behind.
+  const staged = rename.mock.calls.find(([, to]) => to === stateFile)?.[0];
+  if (typeof staged !== "string") throw new Error("Missing staged edition state");
+  await NodeFSP.copyFile(stateFile, staged, NodeFSP.constants.COPYFILE_EXCL);
   const left = [
     "edition-zzzzzz",
     "workspace-zzzzzz",

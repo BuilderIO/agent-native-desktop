@@ -10,6 +10,7 @@ const host = await vi.hoisted(async () => {
   const { Atom } = await import("effect/reactivity");
   return {
     requests: undefined as unknown,
+    scene: Symbol(),
     configs: Atom.keepAlive(
       Atom.make(
         new Map([
@@ -60,6 +61,7 @@ vi.mock("../chat/composerApps", async (original) => ({
 }));
 vi.mock("../launcher/editorBridge", async (original) => ({
   ...(await original<typeof import("../launcher/editorBridge")>()),
+  editorScene: () => host.scene,
   updateVisibleScene: async (input: { operation: string }, visible: () => boolean) => {
     if (!visible()) return { applied: false, reason: "not-visible" };
     host.acted("origin", input.operation);
@@ -225,3 +227,30 @@ it.each([
   expect(await chat.answer()).toMatchObject({ result: { applied: false } });
   expect(host.acted).not.toHaveBeenCalled();
 });
+
+it("refuses a late edit if the same message is now running again", async () => {
+  await using chat = await chatMidTurn();
+  await chat.open("another-chat");
+  chat.change((shell) => ({ ...shell, runtime: { ...shell.runtime, activeRunId: "retry" } }));
+  chat.ask(canvasEdit);
+  await chat.open("origin");
+  expect(await chat.answer()).toMatchObject({ result: { applied: false } });
+  expect(host.acted).not.toHaveBeenCalled();
+});
+
+it.each(["before", "after"])(
+  "does not apply a waiting edit to a board replaced %s the tool request",
+  async (order) => {
+    await using chat = await chatMidTurn();
+    await chat.open("another-chat");
+    if (order === "before") host.scene = Symbol();
+    chat.ask(canvasEdit);
+    if (order === "after") host.scene = Symbol();
+    await chat.open("origin");
+    expect(await chat.answer()).toMatchObject({ result: { applied: false } });
+    await chat.open("another-chat");
+    await chat.open("origin");
+    expect(host.acted).not.toHaveBeenCalled();
+    expect(chat.answers()).toHaveLength(1);
+  },
+);
