@@ -259,7 +259,7 @@ it("updates only the selected Claude and continues once without another sign-in"
     [640, "light"],
   ] as const) {
     await page.viewport(width, 600);
-    applyThemeColorPreview(getDefaultThemeColors(theme), theme);
+    applyThemeColorPreview(getDefaultThemeColors(theme), theme, undefined);
     const button = update.element();
     expect(button.getBoundingClientRect().right).toBeLessThanOrEqual(width);
     expect(button.scrollWidth).toBeLessThanOrEqual(button.clientWidth);

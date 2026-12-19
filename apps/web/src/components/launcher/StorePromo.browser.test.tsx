@@ -373,7 +373,7 @@ it("shows one full-width Discover hero with top-aligned artwork and working arro
   await page.viewport(1160, 510);
   pending();
   onTestFinished(() => refreshTheme());
-  applyThemeColorPreview(getDefaultThemeColors("dark"), "dark");
+  applyThemeColorPreview(getDefaultThemeColors("dark"), "dark", undefined);
   await using screen = await render(store("store"));
   await loadStoreFont();
   const rail = screen.getByRole("region", { name: "Featured", exact: true });
@@ -395,7 +395,7 @@ it("shows one full-width Discover hero with top-aligned artwork and working arro
     [360, "dark"],
   ] as const) {
     await page.viewport(width, width === 360 ? 540 : 510);
-    applyThemeColorPreview(getDefaultThemeColors(theme), theme);
+    applyThemeColorPreview(getDefaultThemeColors(theme), theme, undefined);
     await expect.poll(left).toBeLessThan(1);
     await page.screenshot({ element: main, path: `test-results/discover-${width}-${theme}.png` });
     const art = image.getBoundingClientRect();

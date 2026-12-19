@@ -200,7 +200,7 @@ it("installs a workspace app from search, uninstalls from the tile and Installed
   const open = button("Open Agent-Native Mail");
   async function capture(view: string) {
     for (const theme of ["light", "dark"] as const) {
-      applyThemeColorPreview(getDefaultThemeColors(theme), theme);
+      applyThemeColorPreview(getDefaultThemeColors(theme), theme, undefined);
       await page.screenshot({
         element: screen.getByRole("main").element(),
         path: "test-results/workspace-" + view + "-" + theme + ".png",
