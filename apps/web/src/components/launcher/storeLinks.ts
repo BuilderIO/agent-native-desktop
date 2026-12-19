@@ -150,6 +150,7 @@ const mods = new Map([
     "hyperframes-zoom-clicks",
     "hyperframes-copy-chapters",
     "pdfcraft-find-blanks",
+    "pdfcraft-find-duplicates",
     "pdfcraft-interleave-scans",
     "pdfcraft-split-spreads",
     "jspaint-mirror-brush",
