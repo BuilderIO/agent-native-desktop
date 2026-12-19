@@ -129,6 +129,7 @@ const mods = new Map([
     "openpencil-simulate-colorblindness",
     "openpencil-export-sets",
     "openpencil-merge-shades",
+    "openpencil-copy-all-text",
     "univer-agent-mentions",
     "univer-compare-sheets",
     "univer-split-rows",

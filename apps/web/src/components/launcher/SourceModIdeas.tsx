@@ -677,6 +677,15 @@ const ideas = new Map(
         icon: PaletteIcon,
         instructions: sourcePackages["openpencil-merge-shades"].manifest.metadata.intent,
       },
+      {
+        name: msg("Copy all text"),
+        patchSha256: sourcePackages["openpencil-copy-all-text"].patchId,
+        patchSummary: msg(
+          "Copy text from a frame or several layers in reading order, ready to paste anywhere.",
+        ),
+        icon: CopyIcon,
+        instructions: sourcePackages["openpencil-copy-all-text"].manifest.metadata.intent,
+      },
     ],
     opendesign: [
       {

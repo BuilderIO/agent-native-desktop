@@ -15,6 +15,7 @@ import openpencilPreviewBreakpoints from "../mods/openpencil/openpencil-preview-
 import openpencilSimulateColorblindness from "../mods/openpencil/openpencil-simulate-colorblindness/mod.json" with { type: "json" };
 import openpencilExportSets from "../mods/openpencil/openpencil-export-sets/mod.json" with { type: "json" };
 import openpencilMergeShades from "../mods/openpencil/openpencil-merge-shades/mod.json" with { type: "json" };
+import openpencilCopyAllText from "../mods/openpencil/openpencil-copy-all-text/mod.json" with { type: "json" };
 import openslideAgentMentions from "../mods/openslide/openslide-agent-mentions/mod.json" with { type: "json" };
 import openslideSkipSlides from "../mods/openslide/openslide-skip-slides/mod.json" with { type: "json" };
 import openslideSpeakerNotes from "../mods/openslide/openslide-speaker-notes/mod.json" with { type: "json" };
@@ -181,6 +182,10 @@ export const sourcePackages = {
   "openpencil-merge-shades": {
     manifest: openpencilMergeShades,
     patchId: "e887a7ec447170201511411b2eaa72264e1341f562459f5938b7287dcb651149",
+  },
+  "openpencil-copy-all-text": {
+    manifest: openpencilCopyAllText,
+    patchId: "ecba6ccebccfedf70ed1946152e846a12fe8fe76e8becb01838f6177094b1b9f",
   },
   "openslide-agent-mentions": {
     manifest: openslideAgentMentions,
