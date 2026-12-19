@@ -24,7 +24,7 @@ async function resolveTool() {
     "native/StoreTools",
   );
   await NodeUtil.promisify(NodeChildProcess.execFile)("/usr/bin/swiftc", [
-    ...["main", "CompareEdits", "CompareFolders", "ReviewChanges"].map((file) =>
+    ...["main", "Bruno", "CompareEdits", "CompareFolders", "ReviewChanges"].map((file) =>
       NodePath.join(root, file + ".swift"),
     ),
     "-o",
@@ -35,7 +35,7 @@ async function resolveTool() {
 
 let tool: Promise<string> | undefined;
 
-export function createStoreTool(bundleId: string, profileDir: string) {
+export function createStoreTool(bundleId: string, profileDir: string, modId: string) {
   function prepare() {
     tool ??= resolveTool().catch((cause: unknown) => {
       tool = undefined;
@@ -48,7 +48,7 @@ export function createStoreTool(bundleId: string, profileDir: string) {
     ...createNativeModHelper(
       async (pid, appPath) => ({
         file: await prepare(),
-        args: [String(pid), appPath, bundleId, profileDir],
+        args: [String(pid), appPath, bundleId, profileDir, modId],
       }),
       "Could not open the menu bar tool. Reopen the app to try again.",
     ),

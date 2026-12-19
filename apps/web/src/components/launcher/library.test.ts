@@ -1691,6 +1691,7 @@ it.each([
   ["lapce", "0.4.6"],
   ["codeedit", "0.3.6"],
   ["compositor", "1.9.5"],
+  ["bruno", "4.4.0"],
   ["rustyfiles", "1.3.0"],
   ["musescore", "4.7.8"],
   ["helio", "3.18"],
