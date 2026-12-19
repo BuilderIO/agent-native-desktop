@@ -2212,6 +2212,19 @@ export function createServerEnvironmentAtoms<R, E>(
           JSON.stringify([environmentId, input.threadId, input.turnItemId]),
       },
     }),
+    modIdeaOffer: createEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "environment-data:server:agent-feedback:mod-idea-offer",
+      tag: WS_METHODS.agentFeedbackModIdeaOffer,
+      staleTimeMs: 0,
+    }),
+    sendModIdea: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:agent-feedback:send-mod-idea",
+      tag: WS_METHODS.agentFeedbackSendModIdea,
+      concurrency: {
+        mode: "singleFlight",
+        key: ({ environmentId, input }) => JSON.stringify([environmentId, input]),
+      },
+    }),
     answerFeedbackRequest: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:server:agent-feedback:answer-request",
       tag: WS_METHODS.agentFeedbackAnswerRequest,
