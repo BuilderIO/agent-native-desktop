@@ -559,9 +559,14 @@ const MERGE_SHADES_SCRIPT = String.raw`(() => {
   function mount() {
     const mainMenu = document.getElementById("main_button");
     if (mainMenu && !document.getElementById("an_tool_merge_shades")) {
-      const item = document.createElement("se-menu-item");
+      // The editor wrapper reads its nested item's shadow root during construction.
+      // Dynamic mounts use the underlying Elix item directly so its label survives upgrade.
+      const item = document.createElement("elix-menu-item");
       item.id = "an_tool_merge_shades";
-      item.setAttribute("label", "Merge shades");
+      const label = document.createElement("span");
+      label.style.marginLeft = "7px";
+      label.textContent = "Merge shades";
+      item.append(label);
       item.addEventListener("click", async () => {
         await mainMenu.shadowRoot?.querySelector("elix-menu-button")?.close();
         openMergeShadesDialog();
