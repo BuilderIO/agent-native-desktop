@@ -1,6 +1,18 @@
 import * as Schema from "effect/Schema";
 
 // Stable across host versions and locales. Diagnostic text is never a recovery instruction.
+// `stage` and `cause` are optional so a host or client that predates them ignores both. They
+// describe which tool step stopped and how, never its output, and they leave `kind` untouched.
+export const ReviewedFailureStage = Schema.Literals(["download", "patch", "dependencies", "build"]);
+export type ReviewedFailureStage = typeof ReviewedFailureStage.Type;
+export const ReviewedFailureCause = Schema.Literals([
+  "timeout",
+  "exit",
+  "output-limit",
+  "tool-missing",
+]);
+export type ReviewedFailureCause = typeof ReviewedFailureCause.Type;
+
 export const ReviewedFailure = Schema.Struct({
   kind: Schema.Literals([
     "blocked-preview",
@@ -17,6 +29,8 @@ export const ReviewedFailure = Schema.Struct({
     "network",
     "unknown",
   ]),
+  stage: Schema.optionalKey(ReviewedFailureStage),
+  cause: Schema.optionalKey(ReviewedFailureCause),
 });
 export type ReviewedFailure = typeof ReviewedFailure.Type;
 
