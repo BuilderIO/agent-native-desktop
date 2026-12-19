@@ -231,6 +231,11 @@ it("adds an editor, opens it without a chat bridge, and applies guides across vi
     expect(labels.some((label) => /^(Get|Open) (FigCraft|SolidCraft)/.test(label ?? ""))).toBe(
       false,
     );
+    for (const query of ["figma", "interactive prototypes"]) {
+      await section("store", query);
+      expect(container.textContent, query).toContain("FigCraft");
+      expect(container.textContent, query).not.toContain("SolidCraft");
+    }
     await section("store", "no such app");
     expect(container.textContent).toContain("No matching apps");
     for (const alias of ["vs code", "vscode", "visual studio code", "code oss"]) {

@@ -99,13 +99,8 @@ import { mixCraft, splitHighlights } from "./storeMix";
 import { storeCollections, storeId } from "./storeCollections";
 import { compactAppName } from "@agent-native/shell/appNames";
 import { storePalettes, type StorePalette } from "./storePalette";
-import { StoreAppPromo } from "./StorePreview";
-import {
-  desktopPromoIds,
-  emptyDiscoverIds,
-  featuredPitch,
-  featuredStoreApps,
-} from "./storeFeatured";
+import { StoreAppPromo, StoreAppRow, AppShowcase, recommendedApps } from "./StorePreview";
+import { editorTagline, desktopPromoIds, featuredPitch, featuredStoreApps } from "./storeFeatured";
 import { appLink, collectionLink, storeDestination } from "./storeLinks";
 import { StoreShare, StoreDetailHeader, useStoreCopy } from "./StoreShare";
 import { AppDetailTabs } from "./AppDetailTabs";
@@ -198,7 +193,6 @@ function storeCatalog(environment: string | null, entries: Props["entries"]) {
   ]);
 }
 const stars = (app: App) => starCount("appId" in app ? undefined : app) ?? -1;
-const promoted: ReadonlySet<string> = new Set(emptyDiscoverIds);
 
 function Title({
   children,
@@ -585,7 +579,7 @@ function Detail({
               <StoreTitle>{app.name}</StoreTitle>
             </h1>
             <p className="text-sm text-muted-foreground">
-              {tagline ? resolveMessage(tagline) : app.summary}
+              {tagline ? resolveMessage(tagline) : editorTagline(app, resolveMessage)}
             </p>
           </div>
           {hasAction(app, !!installed, reviewed) ? (
@@ -1028,13 +1022,7 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
   }
   const recommended =
     page === "home" && !query
-      ? available
-          .filter((app) => !library.installed[app.id] && !installing(app))
-          .sort(
-            (a, b) =>
-              Number(promoted.has(b.id)) - Number(promoted.has(a.id)) || stars(b) - stars(a),
-          )
-          .slice(0, 6)
+      ? recommendedApps(available.filter((app) => !library.installed[app.id] && !installing(app)))
       : [];
   const storeTabs: readonly (readonly [StoreTab, string])[] = [
     ["discover", gt("Discover")],
@@ -1176,54 +1164,44 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
     );
   }
   const describe = (app: App) =>
-    "appId" in app ? subtitle(app) : isLocalApp(app) ? app.category : app.summary;
+    "appId" in app
+      ? subtitle(app)
+      : isLocalApp(app)
+        ? app.category
+        : editorTagline(app, resolveMessage);
   function row(app: App) {
     const workspace = "appId" in app && isWorkspaceApp(app);
     const workspaceDetails =
       "appId" in app && (inStore || !inMyApps(app)) && hasWorkspaceDetail(app);
     return (
-      <div
+      <StoreAppRow
         key={key(app)}
-        className={cn(
-          styles.appRow,
-          "relative flex min-w-0 items-center gap-2 border-b border-border/65 py-3",
-        )}
+        app={app}
+        name={label(app)}
+        badge={
+          "appId" in app ? (
+            !workspace && app.description ? (
+              <span className="truncate text-xs text-muted-foreground">{app.workspaceName}</span>
+            ) : null
+          ) : isLocalApp(app) ? null : (
+            <GitHubStars app={app} />
+          )
+        }
+        summary={
+          "appId" in app
+            ? subtitle(app, !!query)
+            : isLocalApp(app)
+              ? app.category
+              : editorTagline(app, resolveMessage)
+        }
+        onSelect={(trigger) => {
+          if ("appId" in app) {
+            if (workspaceDetails) setDetail(app, trigger);
+            else if (inMyApps(app)) open(app);
+          } else if (isLocalApp(app)) open(app);
+          else setDetail(app, trigger);
+        }}
       >
-        <button
-          onClick={(event) => {
-            if ("appId" in app) {
-              if (workspaceDetails) setDetail(app, event.currentTarget);
-              else if (inMyApps(app)) open(app);
-            } else if (isLocalApp(app)) open(app);
-            else setDetail(app, event.currentTarget);
-          }}
-          className="group flex min-w-0 flex-1 items-center gap-3 text-left"
-        >
-          <AppTile app={app} />
-          <span className="min-w-0 flex-1">
-            <span className="flex flex-wrap items-center gap-x-2">
-              <StoreTitle className="max-w-full text-balance font-semibold tracking-tight">
-                {label(app)}
-              </StoreTitle>
-              {"appId" in app ? (
-                !workspace && app.description ? (
-                  <span className="truncate text-xs text-muted-foreground">
-                    {app.workspaceName}
-                  </span>
-                ) : null
-              ) : isLocalApp(app) ? null : (
-                <GitHubStars app={app} />
-              )}
-            </span>
-            <span data-app-summary="" className="block truncate text-xs text-muted-foreground">
-              {"appId" in app
-                ? subtitle(app, !!query)
-                : isLocalApp(app)
-                  ? app.category
-                  : app.summary}
-            </span>
-          </span>
-        </button>
         {"appId" in app ? (
           workspaceAction(app)
         ) : isLocalApp(app) ? (
@@ -1250,7 +1228,7 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
         ) : (
           <AppAction app={app} reviewed={reviewed} />
         )}
-      </div>
+      </StoreAppRow>
     );
   }
   function list(items: readonly App[]) {
@@ -1919,26 +1897,14 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
                   </div>
                 )}
                 {recommended.length > 0 && (projects !== null || mainApps.length > 0) && (
-                  <section
-                    aria-label={gt("Recommended apps")}
+                  <AppShowcase
                     className="mt-2 border-t border-border/65 pt-6"
-                  >
-                    <Title
-                      action={
-                        <Button
-                          variant="ghost-muted"
-                          size="sm"
-                          onClick={() => requestStoreDetail({ tab: "discover" })}
-                        >
-                          {gt("View all")}
-                          <ChevronRightIcon />
-                        </Button>
-                      }
-                    >
-                      {gt("Recommended apps")}
-                    </Title>
-                    {list(recommended)}
-                  </section>
+                    title={gt("Recommended apps")}
+                    apps={recommended}
+                    onSeeAll={() => requestStoreDetail({ tab: "discover" })}
+                    renderPromo={appPromo}
+                    renderRow={row}
+                  />
                 )}
               </>
             ) : tab === "discover" ? (

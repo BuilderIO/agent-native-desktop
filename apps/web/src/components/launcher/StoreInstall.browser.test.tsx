@@ -659,7 +659,7 @@ it.each([
   [
     "Discover",
     /^PhotoCraft View app/,
-    /^Retouch photos/,
+    /^Open source Adobe Photoshop alternative/,
     /Mods run in a local copy of the web app/,
   ],
   [
@@ -1133,7 +1133,7 @@ it("only counts stars for apps with a repository", () => {
   expect(starCount()).toBeUndefined();
 });
 
-it("features real workspace previews and drills into the chosen app category", async () => {
+it("keeps first-party apps searchable and out of category highlights", async () => {
   const { entries } = resolveWorkspaceApps(DESKTOP_WORKSPACES, DESKTOP_ORIGIN_ALLOWLIST);
   await using screen = await renderStore("store", entries);
   const featured = () => [...screen.container.querySelectorAll("article [data-art]")].slice(0, 2);
@@ -1158,11 +1158,15 @@ it("features real workspace previews and drills into the chosen app category", a
   await screen.getByRole("button", { name: "Back", exact: true }).click();
   await expect.element(mail).toBeVisible();
   await screen.getByRole("searchbox").fill("");
-  expect(featured().map((card) => card.getAttribute("data-art"))).toEqual(["design", "openpencil"]);
+  expect(featured().map((card) => card.getAttribute("data-art"))).toEqual([
+    "openpencil",
+    "opendesign",
+  ]);
+  for (const id of ["mail-2", "calendar-2", "design", "clips"]) {
+    expect(screen.container.querySelector(`[data-art="${id}"]`)).toBeNull();
+  }
   await expect
-    .element(
-      screen.getByText("Fully customizable calendar that syncs with Google Calendar.").first(),
-    )
+    .element(screen.getByRole("button", { name: "Get Agent-Native Calendar" }))
     .toBeVisible();
   for (const name of [
     "Productivity",

@@ -37,13 +37,18 @@ export function LauncherCatalog(props: {
     [app.name, app.category].some((value) => value.toLowerCase().includes(props.query)),
   );
   const installed = matches.filter((app) => apps[app.id]);
-  const desktopMatches = desktopOnlyApps.filter(
-    (app) =>
-      app.id !== "t3" &&
-      [app.name, app.category, ...("aliases" in app && app.aliases ? app.aliases : [])].some(
-        (value) => value.toLowerCase().includes(props.query),
-      ),
-  );
+  const desktopMatches = desktopOnlyApps.flatMap((app) => {
+    if (app.id === "t3") return [];
+    const tagline =
+      "alternative" in app && app.alternative
+        ? gt("Open source {product} alternative", { product: app.alternative })
+        : undefined;
+    const terms = [app.name, app.category, ...("aliases" in app && app.aliases ? app.aliases : [])];
+    if (tagline) terms.push(tagline, app.summary);
+    return terms.some((value) => value.toLowerCase().includes(props.query))
+      ? [{ ...app, tagline }]
+      : [];
+  });
   const error = failed ? (
     <Text className="text-sm text-danger">
       <T>Could not save your changes.</T>
@@ -239,6 +244,11 @@ export function LauncherCatalog(props: {
                       >
                         {app.name}
                       </Text>
+                      {app.tagline ? (
+                        <Text className="text-center text-2xs text-foreground-muted">
+                          {app.tagline}
+                        </Text>
+                      ) : null}
                     </Pressable>
                   </View>
                   {selected &&
@@ -246,6 +256,9 @@ export function LauncherCatalog(props: {
                     <View className="w-full px-1.5 py-2">
                       <View className="gap-2 rounded-2xl bg-card p-3">
                         <Text className="font-t3-bold text-foreground">{selected.name}</Text>
+                        {selected.tagline ? (
+                          <Text className="text-sm text-foreground">{selected.tagline}</Text>
+                        ) : null}
                         <Text className="text-sm text-foreground-muted">{selected.summary}</Text>
                         <View className="flex-row flex-wrap items-center gap-2">
                           <MacHandoffAppAction appId={selected.id} appName={selected.name} />

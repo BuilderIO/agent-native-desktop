@@ -65,8 +65,24 @@ it("shows the Store's featured apps, opens an app's page and opens Discover with
   await composer.click();
   await expect.element(screen.getByRole("heading", { name: "Featured apps" })).toBeVisible();
   const rail = screen.getByRole("region", { name: "Featured apps" });
-  await expect.element(rail.getByRole("button", { name: "Next featured app" })).toBeVisible();
-  expect(rail.element().querySelectorAll("[data-art]")).toHaveLength(4);
+  const tiles = rail.element().querySelectorAll("[data-art]");
+  expect(tiles).toHaveLength(2);
+  await page.screenshot({ element: rail.element(), path: "test-results/featured-pair.png" });
+  const [left, right] = Array.from(tiles, (el) => el.getBoundingClientRect());
+  expect(left!.y).toEqual(right!.y);
+  expect(left!.right).toBeLessThan(right!.left);
+  const rows = rail.element().querySelectorAll("[data-app-summary]");
+  expect(Array.from(rows, (row) => row.textContent)).toContain("Open source Figma alternative");
+  expect(tiles[1]!.textContent).toContain("Open source Adobe Photoshop alternative");
+  expect(rows[0]!.getBoundingClientRect().y).toBeGreaterThan(left!.bottom);
+  expect(
+    new Set(
+      rail
+        .getByRole("button")
+        .elements()
+        .map((el) => el.textContent),
+    ).size,
+  ).toBe(rail.getByRole("button").elements().length);
   expect(rail.element().textContent).not.toContain("Agent-Native");
   const featured = screen.getByRole("button", { name: /View app$/ });
   await expect.element(featured.first()).toBeVisible();
@@ -74,7 +90,7 @@ it("shows the Store's featured apps, opens an app's page and opens Discover with
   await expect.element(composer).toHaveFocus();
   await expect.element(composer).toHaveTextContent("draft text");
 
-  await screen.getByRole("button", { name: "Discover" }).click();
+  await screen.getByRole("button", { name: "See all" }).click();
   await expect.element(screen.getByTestId("probe")).toHaveTextContent("store:none");
   expect(screen.router?.state.location.pathname).toBe("/");
 

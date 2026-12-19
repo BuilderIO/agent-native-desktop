@@ -1,6 +1,6 @@
 import { storePalettes, type StorePalette } from "./storePalette";
 import { StoreTitle } from "./StoreTitle";
-import { useGT } from "gt-react";
+import { useGT, T } from "gt-react";
 import { ChevronLeftIcon, ChevronRightIcon } from "lucide-react";
 import {
   Children,
@@ -121,13 +121,9 @@ function usePaging(count: number, label?: string) {
 export function FeaturedRail({
   children,
   interval = ROTATE_MS,
-  title,
-  action,
 }: {
   readonly children: ReactNode;
   readonly interval?: number;
-  readonly title?: string;
-  readonly action?: ReactNode;
 }) {
   const gt = useGT();
   const count = Children.count(children);
@@ -152,11 +148,12 @@ export function FeaturedRail({
     return () => window.clearInterval(timer);
   }, [count, interval, rail]);
   return (
-    <section aria-label={title ?? gt("Featured")} className="space-y-3">
+    <section aria-label={gt("Featured")} className="space-y-3">
       <div className="flex min-h-8 items-center justify-between gap-2 sm:min-h-7">
-        <h2 className="text-lg font-semibold tracking-tight">{title ?? gt("Featured")}</h2>
-        <div className="flex items-center gap-1">
-          {action}
+        <h2 className="text-lg font-semibold tracking-tight">
+          <T>Featured</T>
+        </h2>
+        <div className="flex gap-1">
           {previous}
           {next}
         </div>
@@ -176,7 +173,7 @@ export function FeaturedRail({
 }
 
 export function HighlightGrid({ children }: { children: ReactNode }) {
-  return <div className="grid min-w-0 gap-4 empty:hidden @3xl:grid-cols-2">{children}</div>;
+  return <div className="grid min-w-0 gap-4 empty:hidden @2xl:grid-cols-2">{children}</div>;
 }
 
 export function DiscoverGrid({ children, label }: { children: ReactNode; label: string }) {
