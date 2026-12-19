@@ -36,6 +36,16 @@ if (!TELEMETRY_CHANNELS.includes(telemetryChannel)) {
   );
 }
 
+// Closed analytics provenance, separate from the policy-bearing telemetry channel. Only the
+// team-dmg workflow sets team-dmg (or proof for an isolated proof build); everything else is local.
+const BUILD_ORIGINS = ["team-dmg", "proof", "local"];
+const buildOrigin = process.env.AGENT_NATIVE_BUILD_ORIGIN?.trim() || "local";
+if (!BUILD_ORIGINS.includes(buildOrigin)) {
+  throw new Error(
+    `AGENT_NATIVE_BUILD_ORIGIN must be one of ${BUILD_ORIGINS.join(", ")}, got "${buildOrigin}".`,
+  );
+}
+
 // tsdown SEA needs one chunk (sourcemaps count) and Node >=25.7, so package separately.
 // "bundle" emits the embedded CLI. "1" builds dist-exe/t3 from the bootstrap.
 // TEMPORARY one-time Node fix. Remove when fixed: https://github.com/nodejs/node/issues/67048
@@ -160,6 +170,7 @@ export default mergeConfig(
         ),
         __T3CODE_BUILD_CHANNEL__: JSON.stringify(cliBuildChannel),
         __T3CODE_TELEMETRY_CHANNEL__: JSON.stringify(telemetryChannel),
+        __AGENT_NATIVE_BUILD_ORIGIN__: JSON.stringify(buildOrigin),
         __T3CODE_BUILD_RELAY_URL__: JSON.stringify(repoEnv.T3CODE_RELAY_URL?.trim() ?? ""),
         __T3CODE_BUILD_CLERK_PUBLISHABLE_KEY__: JSON.stringify(
           repoEnv.T3CODE_CLERK_PUBLISHABLE_KEY?.trim() ?? "",

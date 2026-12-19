@@ -384,6 +384,8 @@ export const make = Effect.gen(function* () {
     app_name: APP_NAME,
     appVersion: packageJson.version,
     telemetryChannel: ServerConfig.telemetryChannel,
+    // Closed provenance; unlike telemetryChannel it never affects policy.
+    buildOrigin: ServerConfig.buildOrigin,
     ...(event.anonymous
       ? {}
       : {

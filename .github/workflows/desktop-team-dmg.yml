@@ -277,6 +277,9 @@ jobs:
           # LSUIElement) when this is true, so the screen-recording permission flow can be proven from
           # a clean TCC state without ever resetting Steve's com.agentnative.app entry.
           AGENT_NATIVE_BACKGROUND_PROOF: ${{ github.event_name == 'workflow_dispatch' && inputs.background_proof && 'true' || 'false' }}
+          # Closed analytics provenance; telemetryChannel stays as is and keeps controlling policy.
+          # team-dmg: a non-PR run on the team-dmg branch; proof: a background-proof dispatch; local: anything else.
+          AGENT_NATIVE_BUILD_ORIGIN: ${{ github.repository == 'BuilderIO/agent-native-desktop' && (github.event_name == 'workflow_dispatch' && inputs.background_proof && 'proof' || github.ref == 'refs/heads/team-dmg' && github.event_name != 'pull_request' && 'team-dmg') || 'local' }}
           # Public project ingest keys, embedded in the server bundle at build time; empty leaves the sink off.
           AGENT_NATIVE_POSTHOG_API_KEY: ${{ secrets.AGENT_NATIVE_POSTHOG_API_KEY }}
           AGENT_NATIVE_AMPLITUDE_API_KEY: ${{ secrets.AGENT_NATIVE_AMPLITUDE_API_KEY }}
@@ -649,6 +652,9 @@ jobs:
       - name: Build AppImage
         shell: bash
         env:
+          # Closed analytics provenance; telemetryChannel stays as is and keeps controlling policy.
+          # team-dmg: a non-PR run on the team-dmg branch; proof: a background-proof dispatch; local: anything else.
+          AGENT_NATIVE_BUILD_ORIGIN: ${{ github.repository == 'BuilderIO/agent-native-desktop' && (github.event_name == 'workflow_dispatch' && inputs.background_proof && 'proof' || github.ref == 'refs/heads/team-dmg' && github.event_name != 'pull_request' && 'team-dmg') || 'local' }}
           AGENT_NATIVE_POSTHOG_API_KEY: ${{ secrets.AGENT_NATIVE_POSTHOG_API_KEY }}
           AGENT_NATIVE_AMPLITUDE_API_KEY: ${{ secrets.AGENT_NATIVE_AMPLITUDE_API_KEY }}
         run: |
