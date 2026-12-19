@@ -36,11 +36,11 @@ export function ModIdeaPilot(props: {
   if (!ask || !offer) return null;
   return (
     <ModIdeaRequest
-      key={runId}
+      key={JSON.stringify([environmentId, threadId, runId, offer.appId, offer.appName])}
       offer={offer}
       onOptOut={() => setOptedOut(true)}
       onSubmit={async (request) => {
-        const result = await send({ environmentId, input: { threadId, runId, ...request } });
+        const result = await send({ environmentId, input: { threadId, runId, offer, ...request } });
         if (result._tag === "Success") return result.value;
         if (isAtomCommandInterrupted(result)) throw new Error("interrupted");
         throw squashAtomCommandFailure(result);

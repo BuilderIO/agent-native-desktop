@@ -1219,6 +1219,7 @@ const gapInput = (runId: string, threadId = "thread-gap") => ({
 });
 const send = (runId: string, overrides: Partial<{ requestId: string; idea: string }> = {}) => ({
   ...gapInput(runId),
+  offer: { appId: publicApp.id, appName: publicApp.name },
   requestId: "form-1",
   idea: `Let me ${IDEA_MARKER}`,
   ...overrides,
@@ -1277,5 +1278,23 @@ it.effect("offers and sends only for the thread, run and public app this server 
       );
     }).pipe(Effect.provide(Layer.merge(layer, pilot(true))));
     expect(yield* Ref.get(events)).toHaveLength(1);
+  }),
+);
+
+it.effect("refuses an idea if the app changed after the preview in the same run", () =>
+  Effect.gen(function* () {
+    const { events, layer } = yield* harness;
+    const input = send("run-changed-target");
+    const other = storeSearchCatalog.find((app) => app.id !== publicApp.id)!;
+    yield* Effect.gen(function* () {
+      ModIdea.recordModIdeaGap(input.runId, input.threadId, publicApp.id);
+      expect(yield* ModIdea.modIdeaOffer(input)).toEqual(input.offer);
+      ModIdea.recordModIdeaGap(input.runId, input.threadId, other.id);
+      expect(yield* refusal(ModIdea.sendModIdea(input))).toBe("unavailable");
+      const renamed = { ...input, offer: { appId: other.id, appName: publicApp.name } };
+      expect(yield* refusal(ModIdea.sendModIdea(renamed))).toBe("unavailable");
+      expect(yield* listFeedbackReports).toEqual([]);
+    }).pipe(Effect.provide(Layer.merge(layer, pilot(true))));
+    expect(yield* Ref.get(events)).toEqual([]);
   }),
 );

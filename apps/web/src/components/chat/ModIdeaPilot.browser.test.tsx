@@ -88,6 +88,7 @@ it("sends only on Send, bound to the server's thread and run", async () => {
       input: {
         threadId,
         runId,
+        offer: { appId: "photocraft", appName: "PhotoCraft" },
         requestId: expect.any(String),
         idea: "Set a layer's opacity from chat",
       },

@@ -96,7 +96,9 @@ export const sendModIdea = Effect.fn("ModIdea.send")(function* (
   input: AgentFeedbackModIdeaSendInput,
 ) {
   const app = yield* gapFor(input);
-  if (app === undefined) return yield* new FeedbackIdeaRefusedError({ reason: "unavailable" });
+  if (app === undefined || app.id !== input.offer.appId || app.name !== input.offer.appName) {
+    return yield* new FeedbackIdeaRefusedError({ reason: "unavailable" });
+  }
   return yield* submitModIdea({ requestId: input.requestId, appId: app.id, idea: input.idea }).pipe(
     Effect.catchTags({
       FeedbackOffError: () => new FeedbackIdeaRefusedError({ reason: "unavailable" }),

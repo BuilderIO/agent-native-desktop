@@ -3469,7 +3469,13 @@ it.effect("only this computer's desktop app session can be offered or send a mod
   Effect.gen(function* () {
     const stored: Array<string> = [];
     const gap = { threadId: ThreadId.make("thread-ws"), runId: RunId.make("run-ws") };
-    const input = { ...gap, requestId: "form-1", idea: "Add a layers panel" };
+    const app = storeSearchCatalog[0]!;
+    const input = {
+      ...gap,
+      offer: { appId: app.id, appName: app.name },
+      requestId: "form-1",
+      idea: "Add a layers panel",
+    };
     ModIdea.recordModIdeaGap(gap.runId, gap.threadId, storeSearchCatalog[0]!.id);
     const operate = [AuthOrchestrationReadScope, AuthOrchestrationOperateScope];
 

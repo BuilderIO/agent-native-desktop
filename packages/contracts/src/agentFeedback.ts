@@ -119,9 +119,10 @@ export const AgentFeedbackModIdeaOffer = Schema.Struct({
 });
 export type AgentFeedbackModIdeaOffer = typeof AgentFeedbackModIdeaOffer.Type;
 
-/** No app id: the server takes it from its own record of the refusal. */
+/** The preview must still match the server’s own record of the refusal when the person sends. */
 export const AgentFeedbackModIdeaSendInput = Schema.Struct({
   ...AgentFeedbackModIdeaOfferInput.fields,
+  offer: AgentFeedbackModIdeaOffer,
   requestId: Schema.String.check(Schema.isMaxLength(64)),
   idea: Schema.String.check(Schema.isMaxLength(MOD_IDEA_MAX_CODE_POINTS * 2)),
 });
