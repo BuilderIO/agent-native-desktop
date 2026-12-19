@@ -549,6 +549,7 @@ async function loadBasePatches(spec: EditorSourceSpec, dir?: string) {
 }
 
 function workspaceGuide(spec: EditorSourceSpec) {
+  const allowedPaths = `- Allowed paths: ${spec.editableRoots.map((r) => `\`${r}${r.endsWith("/") ? "**" : ""}\``).join(" and ")}.`;
   const proposal = modProposalGuide({
     app: spec.id,
     name: spec.name,
@@ -563,7 +564,7 @@ function workspaceGuide(spec: EditorSourceSpec) {
       `Pinned upstream: ${spec.source} (${spec.version} @ ${spec.revision.slice(0, 12)})`,
       "",
       "You are editing plain static HTML, CSS, and JavaScript source for this app.",
-      `- Allowed paths: ${spec.editableRoots.map((r) => `\`${r}**\``).join(" and ")}.`,
+      allowedPaths,
       "- Do NOT edit files outside those paths.",
       modEditingGuide(".js, .mjs, .css, .html, .json, .svg, .txt or .md"),
       "",
@@ -599,7 +600,7 @@ function workspaceGuide(spec: EditorSourceSpec) {
             "- Skyline is an unofficial client. Never add the Telegram logo or any other Telegram mark.",
           ]
         : []),
-      `- Allowed paths: ${spec.editableRoots.map((r) => `\`${r}**\``).join(" and ")}.`,
+      allowedPaths,
       `- Do NOT edit \`package.json\`, ${lockfile}, build or TypeScript configs, or files outside those paths.`,
       modEditingGuide(
         (spec.extraExtensions?.map((extension) => extension + ", ").join("") ?? "") +
@@ -1387,31 +1388,6 @@ export function createEditorSourceEditions(
         }
       }
 
-      // An edit outside the editable roots can never be reviewed, saved or discarded,
-      // so it would strand every later turn. Put those files back at the pinned revision.
-      async function dropDisallowed() {
-        const list = async (args: string[]) => (await git(args)).split("\0").filter(Boolean);
-        const changed = await list(["diff", "--no-ext-diff", "--name-only", "-z", ref.revision]);
-        const untracked = await list(["ls-files", "--others", "--exclude-standard", "-z"]);
-        const dropped: string[] = [];
-        for (const file of [...changed, ...untracked]) {
-          if (sourcePathAllowed(spec, file, "base")) continue;
-          const target = NodePath.resolve(workspace, file);
-          if (!target.startsWith(`${workspace}${NodePath.sep}`)) continue;
-          const pinned = await git(["cat-file", "-e", `${ref.revision}:${file}`]).then(
-            () => true,
-            () => false,
-          );
-          if (pinned) await git(["checkout", ref.revision, "--", file]);
-          else {
-            await git(["rm", "-r", "-f", "-q", "--cached", "--ignore-unmatch", "--", file]);
-            await NodeFSP.rm(target, { recursive: true, force: true });
-          }
-          dropped.push(file);
-        }
-        return dropped;
-      }
-
       async function tree() {
         return (await indexed(["write-tree"])).trim();
       }
@@ -2193,7 +2169,6 @@ export function createEditorSourceEditions(
         saveBasePatchesCopy,
         readBasePatchesCopy,
         checkWorkspace,
-        dropDisallowed,
         baseTree,
         snapshot,
         patch,
@@ -3102,7 +3077,7 @@ export function createEditorSourceEditions(
       return repo.stageReviewedPatch(state, text, await repo.assertClean(state.saved));
     }
 
-    async function diff(expectedWorkspace?: string, dropDisallowed = false) {
+    async function diff(expectedWorkspace?: string) {
       const existing = await read();
       const active = existing && checkout(existing.active);
       if (
@@ -3115,7 +3090,6 @@ export function createEditorSourceEditions(
         return "";
       }
       const state = await recoverPending(existing);
-      if (dropDisallowed) await active.dropDisallowed();
       const draft = await active.snapshot();
       return active.patch(await active.savedTree(state.saved), draft);
     }
@@ -4495,8 +4469,8 @@ export function createEditorSourceEditions(
       return ids.filter((id) => id !== undefined);
     },
     stageReviewed: (id: string) => serial(id, () => appManager(id).stageReviewed()),
-    diff: (id: string, expectedWorkspace?: string, dropDisallowed?: boolean) =>
-      serial(id, () => appManager(id).diff(expectedWorkspace, dropDisallowed)),
+    diff: (id: string, expectedWorkspace?: string) =>
+      serial(id, () => appManager(id).diff(expectedWorkspace)),
     base: (id: string) => appManager(id).baseInfo(),
     shareDiff: (id: string) => serial(id, () => appManager(id).shareDiff()),
     stageImported: (id: string, text: string, base: string, team?: TeamUpdate) =>

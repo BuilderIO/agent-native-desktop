@@ -3033,7 +3033,7 @@ export function createSourceLauncher(
       const patch =
         id === "t3"
           ? await editions.diff(expectedWorkspace)
-          : await editorEditions.diff(id, expectedWorkspace, true);
+          : await editorEditions.diff(id, expectedWorkspace);
       const folder = NodePath.join(expectedWorkspace, modProposalFolder);
       const stamp = await proposalStamp(
         folder,

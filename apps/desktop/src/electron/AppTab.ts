@@ -222,8 +222,7 @@ export function createAppTab(app: TabApp) {
       owner.once("did-navigate", ownerGone);
       try {
         return await session.ready;
-      } catch (error) {
-        console.error(`[app-tab] ${app.id} failed to start`, error);
+      } catch {
         if (current === session) await close();
         throw new Error(
           "name" in app
