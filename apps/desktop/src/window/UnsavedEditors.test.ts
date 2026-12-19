@@ -19,7 +19,12 @@ afterEach(() => {
 });
 
 type Frame = { id: string; title: string; unsaved: string | null };
-type Reply = Frame[] | { synced: boolean; frames: Frame[] } | "reject" | "hang" | "malformed";
+type Reply =
+  | Frame[]
+  | { synced: boolean; frames: Frame[]; unsavedChatImages?: boolean }
+  | "reject"
+  | "hang"
+  | "malformed";
 const figcraft = (unsaved: string | null = "false"): Frame => ({
   id: "figcraft",
   title: "FigCraft",
@@ -66,6 +71,31 @@ const choose = (response: number) => {
   return showMessageBox;
 };
 const asked = (box: ReturnType<typeof choose>) => box.mock.calls[0]![1];
+
+it.each(["reload", "close", "restart", "quit"] as const)(
+  "keeps unsaved chat images on cancel and checks again before %s",
+  async (action) => {
+    const pending = { synced: true, frames: [], unsavedChatImages: true };
+    const window = host(pending, pending, [], { ...pending, frames: [figcraft("true")] });
+    const confirm = () =>
+      confirmDiscardUnsavedEditors([window as unknown as BrowserWindow], action);
+    const cancel = choose(0);
+    expect(await flushWatchedEditors()).toBe(false);
+    expect(cancel).not.toHaveBeenCalled();
+    expect(await confirm()).toBe(false);
+    expect(asked(cancel)).toMatchObject({
+      defaultId: 0,
+      cancelId: 0,
+      detail: expect.stringMatching(/chat images/i),
+    });
+    expect(await confirm()).toBe(true);
+    expect(cancel).toHaveBeenCalledOnce();
+    const discard = choose(1);
+    expect(await confirm()).toBe(true);
+    expect(asked(discard).detail).toContain("FigCraft");
+    expect(asked(discard).detail).toMatch(/chat images/i);
+  },
+);
 
 describe("quit with unsaved editors", () => {
   it("quits at once with no dialog when FigCraft reports clean and no PhotoCraft tab is open", async () => {
