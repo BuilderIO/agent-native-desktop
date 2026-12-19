@@ -44,6 +44,12 @@ visiting hosted web without an authenticated connection does not count as produc
   closed code of the tool failure they follow. With no install to count, the machine dedupes
   instead: it sends one such report per subject and code a day and keeps repeats local, so a day's
   reports of a problem count machines.
+- Task outcomes ride on `mcp.tool.invoked` as `taskIntent` and `taskResult`, two closed enums
+  chosen by [`TaskOutcome.ts`](../../apps/server/src/telemetry/TaskOutcome.ts) from a tool's own
+  structured status (and the app state a mod install returns), never from message text. A tool
+  `ok` is not completion: a mod is verified only once the app shows it active, a source edit that
+  was saved but not loaded is `saved_not_loaded`, and a generic app action `ok` or a read records
+  nothing. The existing `outcome` and `errorCode` are unchanged.
 - A declared tool failure reaches the MCP result as its message alone. Its code is only known where
   the handler fails, so [`ToolFailures.ts`](../../apps/server/src/mcp/ToolFailures.ts) carries it
   to `mcp.tool.invoked` and to feedback; reading it from the result reports `unknown`.
