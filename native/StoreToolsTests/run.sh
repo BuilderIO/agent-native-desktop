@@ -3,7 +3,7 @@ set -eu
 cd "$(dirname "$0")"
 out="$(mktemp -d)"
 trap 'rm -rf "$out"' EXIT
-for tool in CompareEdits CompareFolders ReviewChanges; do
+for tool in Bruno CompareEdits CompareFolders ReviewChanges; do
   swiftc "../StoreTools/$tool.swift" "$tool/main.swift" -o "$out/$tool"
   "$out/$tool"
 done

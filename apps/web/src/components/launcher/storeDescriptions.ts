@@ -533,7 +533,7 @@ const descriptions: Readonly<Record<string, string>> = {
     "Compositor is a native macOS image editor with an infinite, zoomable canvas, an alternative to Photoshop and Pixelmator for layering and arranging images. It runs the verified official release in an isolated profile, so your personal Compositor files and settings stay untouched.",
   ),
   bruno: msg(
-    "Build and test API requests in Bruno. Keep collections on disk, track changes in Git and import Postman collections. Optional menu bar tools compare JSON exports locally.",
+    "Build and test API requests in Bruno and keep collections in Git. Optional menu bar tools compare JSON exports locally.",
   ),
   rustyfiles: msg(
     "RustyFiles is a native macOS file manager, an alternative to Finder with tiles, a path bar and fast folder browsing. This beta runs the verified official release in an isolated profile, with nearby sharing and automatic organization left off.",
@@ -1159,7 +1159,12 @@ const bullets: Readonly<Record<string, readonly string[]>> = {
     msg("Isolated profile separate from your personal Compositor setup"),
     msg("Reversible starter mods for appearance and navigation"),
   ],
-  bruno: [msg("Local collections and environments"), msg("Postman and OpenAPI imports")],
+  bruno: [
+    msg("Local collections and environments"),
+    msg("Postman and OpenAPI imports"),
+    msg("HTTP and GraphQL requests"),
+    msg("Optional comparisons from the Mac menu bar"),
+  ],
   rustyfiles: [
     msg("Fast folder browsing with list and tile layouts"),
     msg("Native macOS app for Apple silicon on macOS 26 or later"),
