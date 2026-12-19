@@ -38,6 +38,9 @@ export function useStorePreview(enabled: boolean) {
   return {
     installedApps,
     showStorePreview:
-      enabled && loaded && installedApps.length === 0 && featuredStoreApps().length > 0,
+      enabled &&
+      loaded &&
+      installedApps.length === 0 &&
+      featuredStoreApps().recommendations.length > 0,
   };
 }

@@ -100,7 +100,7 @@ it("keeps the bundled catalog out of empty My Apps and separates Store search re
       await expect.element(button("Create new app")).toBeEnabled();
       await expect.element(button("Import")).toBeEnabled();
       await expect.element(button("Browse Store")).toBeEnabled();
-      expect(main.querySelectorAll("[data-art]")).toHaveLength(2);
+      expect(main.querySelectorAll("[data-art]")).toHaveLength(8);
       // Store apps appear only in the separate Recommended apps section below the empty state.
       const recommended = screen.getByRole("region", { name: "Recommended apps" });
       await expect.element(recommended).toBeVisible();

@@ -37,6 +37,8 @@ const themes = {
   coral: palette("coral", "#ffe7cf", "#ff9886", "#561b22"),
   indigo: dark("purple", "#28224c", "#5255a9"),
   ice: palette("blue", "#d4f5ff", "#7ac5fb", "#103354"),
+  lime: palette("lime", "#f5faba", "#cfdf64", "#263000"),
+  copper: dark("copper", "#532613", "#a04419", 135),
   honey: palette("gold", "#ffe9be", "#ffb15d", "#46250f"),
   sand: palette("coral", "#faf3dc", "#ffb299", "#55261e"),
   grape: dark("purple", "#302253", "#623998"),
@@ -164,6 +166,8 @@ const alternatives = [
   themes.charcoal,
   themes.coral,
   themes.lagoon,
+  themes.lime,
+  themes.copper,
 ];
 
 // Reserve every authored color first so an unthemed card never takes its sibling's color.
