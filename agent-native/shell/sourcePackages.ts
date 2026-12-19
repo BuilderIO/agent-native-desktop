@@ -351,7 +351,8 @@ export const sourcePackages = {
   },
   "wordcraft-check-acronyms": {
     manifest: wordcraftCheckAcronyms,
-    patchId: "eac5472482ed122311eb922aeeced90d728a798d1d5748dc648bdcd9fd0a16f1",
+    patchId: "af0797a1e9d238c9b8a0be964374947b03662250640b31747ac933cc4fec5e8b",
+    previousPatchIds: ["eac5472482ed122311eb922aeeced90d728a798d1d5748dc648bdcd9fd0a16f1"],
   },
   "designcraft-size-cover": {
     manifest: designcraftSizeCover,

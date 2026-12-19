@@ -581,6 +581,7 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
         name: sourcePackages["wordcraft-check-acronyms"].manifest.title,
         description: sourcePackages["wordcraft-check-acronyms"].manifest.description,
         sha256: sourcePackages["wordcraft-check-acronyms"].patchId,
+        previousPatchIds: sourcePackages["wordcraft-check-acronyms"].previousPatchIds,
       },
     ],
     webDir: "apps/wordcraft-web",

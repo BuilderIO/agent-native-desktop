@@ -1,9 +1,9 @@
 diff --git a/crates/ui-egui/src/acronyms.rs b/crates/ui-egui/src/acronyms.rs
 new file mode 100644
-index 0000000..d0fe5c7
+index 0000000..7dc8225
 --- /dev/null
 +++ b/crates/ui-egui/src/acronyms.rs
-@@ -0,0 +1,275 @@
+@@ -0,0 +1,296 @@
 +use egui::{RichText, Ui};
 +use std::sync::Arc;
 +
@@ -222,6 +222,17 @@ index 0000000..d0fe5c7
 +    false
 +}
 +
++/// Text of `a..b` without tracked-deleted runs, so a deleted definition does not count.
++fn visible(text: &str, deleted: &[std::ops::Range<usize>], a: usize, b: usize) -> String {
++    text[a..b].char_indices().filter(|(i, _)| !deleted.iter().any(|r| r.contains(&(a + i)))).map(|(_, c)| c).collect()
++}
++
++/// An all-caps line of two or more words is a heading or a shout, not a run of acronyms.
++fn all_caps(text: &str) -> bool {
++    let words = text.split(|c: char| !c.is_alphanumeric()).filter(|w| w.chars().any(char::is_alphabetic)).count();
++    words >= 2 && !text.chars().any(char::is_lowercase)
++}
++
 +fn scan(doc: &Document) -> Vec<Row> {
 +    let mut seen = std::collections::HashSet::new();
 +    let mut rows = Vec::new();
@@ -229,6 +240,9 @@ index 0000000..d0fe5c7
 +        let Some(p) = doc.para(StoryRef::Body, &path) else { continue };
 +        let text = p.text.as_str();
 +        let deleted = p.deleted_ranges();
++        if all_caps(&p.text_without(&deleted)) {
++            continue;
++        }
 +        let mut begin = 0;
 +        for (end, ch) in text.char_indices().chain(std::iter::once((text.len(), ' '))) {
 +            if ch.is_alphanumeric() || ch == '_' {
@@ -244,7 +258,7 @@ index 0000000..d0fe5c7
 +                || token.bytes().filter(u8::is_ascii_uppercase).count() < 2
 +                || deleted.iter().any(|r| r.contains(&start))
 +                || !seen.insert(token.to_owned())
-+                || defined(&text[..start], token, &text[end..])
++                || defined(&visible(text, &deleted, 0, start), token, &visible(text, &deleted, end, text.len()))
 +            {
 +                continue;
 +            }
@@ -277,6 +291,13 @@ index 0000000..d0fe5c7
 +        assert_eq!(rows[0].target.anchor, Pos::body(0, "Café ".len()));
 +        assert_eq!(rows[0].target.focus.off, "Café APIs".len());
 +        assert!(rows[1].title.starts_with("UX"));
++    }
++
++    #[test]
++    fn ignores_all_caps_headings() {
++        let rows = scan(&Document::from_text("EXECUTIVE SUMMARY\nThe KPI improved.\nRISKS AND MITIGATIONS"));
++        assert_eq!(rows.len(), 1);
++        assert!(rows[0].title.starts_with("KPI"));
 +    }
 +}
 diff --git a/crates/ui-egui/src/keys/canvas.rs b/crates/ui-egui/src/keys/canvas.rs
