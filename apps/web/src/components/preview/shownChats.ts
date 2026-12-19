@@ -4,6 +4,7 @@ import { AsyncResult, type Atom, type AtomRegistry } from "effect/reactivity";
 import { readThreadShell } from "~/state/entities";
 import { environmentServerConfigsAtom } from "~/state/server";
 import { environmentThreadShells } from "~/state/threads";
+import { editorScene } from "../launcher/editorBridge";
 
 const HOLD_LIMIT_MS = 10 * 60_000;
 /** Time left for the action itself; a request with no more than this is never held. */
@@ -14,16 +15,26 @@ const PATIENT_DRIVERS = new Set<string>(["codex", "claudeAgent"]);
 /** Which chat is on screen, and how far each chat had got when the person left it. */
 export function createShownChats() {
   let shown: ScopedThreadRef | null = null;
-  const left = new Map<string, string | null>();
+  const left = new Map<
+    string,
+    { asked: string | null; runId: string | null; scene: symbol | undefined }
+  >();
   const listeners = new Set<() => void>();
   return {
     show(next: ScopedThreadRef | null) {
-      if (shown)
-        left.set(scopedThreadKey(shown), readThreadShell(shown)?.latestUserMessageAt ?? null);
+      if (shown) {
+        const key = scopedThreadKey(shown);
+        const shell = readThreadShell(shown);
+        left.set(key, {
+          asked: shell?.latestUserMessageAt ?? null,
+          runId: shell?.runtime?.activeRunId ?? null,
+          scene: editorScene(key),
+        });
+      }
       shown = next;
       for (const listener of listeners) listener();
     },
-    askedWhenLeft: (thread: ScopedThreadRef) => left.get(scopedThreadKey(thread)),
+    whenLeft: (thread: ScopedThreadRef) => left.get(scopedThreadKey(thread)),
     subscribe(listener: () => void) {
       listeners.add(listener);
       return () => void listeners.delete(listener);
@@ -52,7 +63,8 @@ export function holdForShownChat(options: {
   if (isShown() || budget <= 0 || !start || !runId) return null;
   const asked = start.latestUserMessageAt;
   // Only a chat the person was on for this request; background and child chats answer at once.
-  if (chats.askedWhenLeft(thread) !== asked) return null;
+  const left = chats.whenLeft(thread);
+  if (!left || left.asked !== asked || (left.runId && left.runId !== runId)) return null;
   const driver = registry
     .get(environmentServerConfigsAtom)
     .get(thread.environmentId)

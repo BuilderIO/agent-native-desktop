@@ -24,6 +24,7 @@ import {
   attachEditorBridge,
   editVisibleSelection,
   editorForSend,
+  editorScene,
   createVisibleContent as createVisibleContentResult,
   readVisibleScene,
   setVisibleBackground,
@@ -1289,9 +1290,9 @@ it("names each create refusal with one bounded reason for the local trace", asyn
   const circle = { type: "ellipse", x: 10, y: 10, width: 120, height: 120, color: "#ff8800" };
   // Messages on one port arrive in order, so a selection after a canvas proves the canvas landed.
   let revision = 0;
-  const publish = async (canvas: string | null) => {
+  const publish = async (canvas: string | null, fingerprint?: string) => {
     const id = String(++revision);
-    port.postMessage({ type: "canvas", target: canvas }, []);
+    port.postMessage({ type: "canvas", target: canvas, fingerprint }, []);
     port.postMessage({
       type: "selection",
       item: { id, documentId: "board", kind: "rectangle", title: "Box", metadata: {} },
@@ -1325,7 +1326,14 @@ it("names each create refusal with one bounded reason for the local trace", asyn
     window.dispatchEvent(
       new MessageEvent("message", { origin, source: guest, data: { channel: "excalidraw:ready" } }),
     );
-    await publish(target);
+    await publish(target, "2:ab");
+    const scene = editorScene();
+    expect(scene).toBeDefined();
+    await publish(null);
+    await publish("12345678-abcd-4000-8012-123456789013", "2:ab");
+    expect(editorScene()).toBe(scene);
+    await publish(target, "3:cd");
+    expect(editorScene()).not.toBe(scene);
     expect(await create(token())).toEqual({ applied: true });
     // Each refusal carries one category and nothing else: no content, no element IDs.
     const outcomes: Record<string, unknown>[] = [];
