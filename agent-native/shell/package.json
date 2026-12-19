@@ -13,6 +13,7 @@
     "./nativeBridge": "./nativeBridge.ts",
     "./appProfile": "./appProfile.ts",
     "./artcraftCatalog": "./artcraftCatalog.ts",
+    "./storeShuffle": "./storeShuffle.ts",
     "./skylineSource": "./skylineSource.ts",
     "./jspaintSource": "./jspaintSource.ts",
     "./launcherControl": "./launcherControl.ts",

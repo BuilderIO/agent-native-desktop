@@ -127,6 +127,14 @@ const collections = [
   },
 ];
 
+const preferred = new Set(
+  collections
+    .filter(({ id }) => id === "creative" || id === "development")
+    .flatMap(({ apps }) => apps),
+);
+
+export const featuredWeight = (app: ArtcraftApp) => (preferred.has(app.id) ? 1.4 : 1);
+
 /** Every app a category lists, in display order. */
 export const categorizedAppIds: readonly string[] = collections.flatMap(({ apps }) => apps);
 

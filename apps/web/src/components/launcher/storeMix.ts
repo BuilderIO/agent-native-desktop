@@ -4,7 +4,7 @@ const isCraft = (id: string) => /craft(?:-|$)/.test(id);
 
 const ordinaryOnly = new Set(["musescore", "syncthing", "helio", "storybook"]);
 
-const canHighlight = (id: string) => !firstPartyStoreApps.has(id) && !ordinaryOnly.has(id);
+export const canHighlight = (id: string) => !firstPartyStoreApps.has(id) && !ordinaryOnly.has(id);
 
 export function splitHighlights<T>(
   items: readonly T[],

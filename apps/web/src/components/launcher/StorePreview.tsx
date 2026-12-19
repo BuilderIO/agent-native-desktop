@@ -1,19 +1,16 @@
 import { useGT, useMessages } from "gt-react";
-import { ChevronRightIcon } from "lucide-react";
 import type { ReactNode } from "react";
 import type { ArtcraftApp } from "@agent-native/shell/artcraftCatalog";
 import { useNavigateToLauncher } from "~/hooks/useNavigateToLauncher";
 import { cn } from "~/lib/utils";
-import { Button } from "../ui/button";
 import type { ShellAppEntry } from "@agent-native/shell";
 import { StoreTitle } from "./StoreTitle";
-import { GitHubStars, starCount } from "./ProjectLinks";
-import { splitHighlights } from "./storeMix";
+import { GitHubStars } from "./ProjectLinks";
 import styles from "./launcher-art.module.css";
-import { requestStoreDetail, editors, canGet, canImportEditor, canLaunch } from "./library";
+import { requestStoreDetail, editors } from "./library";
 import { AppTile, featureImage } from "./StoreArt";
-import { featuredPitch, emptyDiscoverIds, editorTagline } from "./storeFeatured";
-import { HighlightGrid, PromoCard } from "./FeaturedRail";
+import { featuredCount, featuredPitch, featuredStoreApps, editorTagline } from "./storeFeatured";
+import { FeaturedRail, PromoCard, usePromoShuffle } from "./FeaturedRail";
 import { storePalettes, type StorePalette } from "./storePalette";
 
 export function StoreAppPromo({
@@ -43,18 +40,6 @@ export function StoreAppPromo({
       action={action}
     />
   );
-}
-
-const promoted = new Map<string, number>(emptyDiscoverIds.map((id, i) => [id, i]));
-
-export function recommendedApps(available: readonly ArtcraftApp[]) {
-  return available
-    .toSorted(
-      (a, b) =>
-        (promoted.get(a.id) ?? promoted.size) - (promoted.get(b.id) ?? promoted.size) ||
-        (starCount(b) ?? -1) - (starCount(a) ?? -1),
-    )
-    .slice(0, 8);
 }
 
 export function StoreAppRow({
@@ -117,26 +102,23 @@ export function AppShowcase({
   readonly onSeeAll: () => void;
   readonly className?: string | undefined;
 }) {
-  const gt = useGT();
-  const { highlights, rows } = splitHighlights(
-    apps,
-    (app) => app.id,
-    (app) => !!featureImage(app.id),
-  );
+  const highlights = apps.filter((app) => featureImage(app.id)).slice(0, featuredCount);
+  const rows = apps.filter((app) => !highlights.includes(app)).slice(0, 6);
   const colors = storePalettes(highlights.map((app) => app.id));
   return (
-    <section className={cn("@container min-w-0 w-full", className)} aria-label={title}>
-      <div className="mb-3 flex items-center justify-between gap-2">
-        <h2 className="text-lg font-semibold tracking-tight">{title}</h2>
-        <Button size="sm" variant="ghost-muted" onClick={onSeeAll}>
-          {gt("See all")} <ChevronRightIcon />
-        </Button>
-      </div>
-      <HighlightGrid>{highlights.map((app, i) => renderPromo(app, colors[i]))}</HighlightGrid>
-      <div className="mt-1 grid min-w-0 gap-x-7 @2xl:grid-cols-2 @5xl:grid-cols-3">
-        {rows.map(renderRow)}
-      </div>
-    </section>
+    <div className={cn("@container min-w-0 w-full", className)}>
+      <FeaturedRail
+        title={title}
+        onSeeAll={onSeeAll}
+        rows={
+          <div className="mt-1 grid min-w-0 gap-x-7 @2xl:grid-cols-2 @5xl:grid-cols-3">
+            {rows.map(renderRow)}
+          </div>
+        }
+      >
+        {highlights.map((app, i) => renderPromo(app, colors[i]))}
+      </FeaturedRail>
+    </div>
   );
 }
 
@@ -144,9 +126,8 @@ export default function StorePreview({ className }: { readonly className?: strin
   const gt = useGT();
   const resolve = useMessages();
   const store = useNavigateToLauncher();
-  const apps = recommendedApps(
-    editors.filter((app) => (canGet(app) || canImportEditor(app)) && canLaunch(app)),
-  );
+  const { seed } = usePromoShuffle();
+  const apps = featuredStoreApps(editors, seed).recommendations;
   if (!apps.length) return null;
   function open(id: string | null) {
     requestStoreDetail(id);
