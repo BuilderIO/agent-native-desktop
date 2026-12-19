@@ -10,6 +10,7 @@ on:
     paths:
       - .github/workflows/desktop-team-dmg.yml
       - .github/scripts/*team-dmg*
+      - scripts/retry-apple-step*.sh
   workflow_dispatch:
     inputs:
       synced_main_sha:
@@ -299,6 +300,9 @@ jobs:
       - name: Verify preload bundle output
         run: node apps/desktop/scripts/verify-preload-bundle.mjs
 
+      - name: Test Apple service retries with simulated failures
+        run: bash scripts/retry-apple-step.test.sh
+
       # The app inside is notarized, but an unsigned DMG fails Gatekeeper on a
       # downloaded copy before the app is ever reached.
       - name: Sign, notarize and staple the DMG
@@ -310,8 +314,6 @@ jobs:
         run: |
           set -euo pipefail
           dmg="release/Agent-Native-0.2.$GITHUB_RUN_NUMBER-$ARCH.dmg"
-          # Apple's timestamp, notarization and ticket services drop out for seconds at a time. Retry only those
-          # temporary failures; an invalid or rejected submission, bad credentials or an unknown error fails at once.
           source scripts/retry-apple-step.sh
           apple_retry "DMG codesign" codesign --force --timestamp --keychain build.keychain --sign "Developer ID Application" "$dmg"
           apple_notarize "$dmg"

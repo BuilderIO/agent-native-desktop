@@ -15,13 +15,13 @@
 # stay out of this helper's own output.
 
 _apple_permanent_re='Invalid|Rejected|Unauthorized|[Ss]tatus code: 40[0-3]|[Ii]nvalid credentials|no identity found|item could not be found|[Aa]uthentication'
-_apple_transient_re='timestamp service is not available|A timestamp was expected but was not found|The timestamp was not trusted|[Tt]imed? ?out|network connection was lost|NSURLErrorDomain|Could not connect|[Cc]onnection (was )?(reset|refused|lost)|[Tt]emporarily unavailable|[Ss]ervice [Uu]navailable|[Ss]tatus code: 5[0-9][0-9]|Internal Server Error|Bad Gateway|Gateway Time-?out|Could not find base64 encoded ticket'
+_apple_transient_re='timestamp service is not available|A timestamp was expected but was not found|The timestamp was not trusted|[Tt]imed? ?out|network connection was lost|Could not connect|[Cc]onnection (was )?(reset|refused|lost)|[Tt]emporarily unavailable|[Ss]ervice [Uu]navailable|[Ss]tatus code: 5[0-9][0-9]|Internal Server Error|Bad Gateway|Gateway Time-?out|Could not find base64 encoded ticket'
 
 # apple_should_retry <output-file> <attempt> <attempts-allowed>
 _apple_should_retry() {
   [ "$2" -lt "$3" ] || return 1
-  if grep -Eq "$_apple_permanent_re" "$1"; then return 1; fi
-  grep -Eq "$_apple_transient_re" "$1"
+  if grep -Eiq "$_apple_permanent_re" "$1"; then return 1; fi
+  grep -Eiq "$_apple_transient_re" "$1"
 }
 
 # apple_backoff <label> <attempt-that-just-failed> <attempts-allowed>
@@ -65,9 +65,15 @@ apple_notarize() {
       if xcrun notarytool wait "$id" --apple-id "$APPLE_ID" --password "$APPLE_APP_SPECIFIC_PASSWORD" --team-id "$APPLE_TEAM_ID" >"$out" 2>&1; then rc=0; else rc=$?; fi
     fi
     cat "$out"
+    # Treat a negative notarization verdict as terminal even if the command exits successfully.
+    if grep -Eiq 'status:[[:space:]]*(Invalid|Rejected)' "$out"; then
+      rm -f "$out"
+      if [ "$rc" -eq 0 ]; then return 1; fi
+      return "$rc"
+    fi
     if [ "$rc" -eq 0 ]; then rm -f "$out"; return 0; fi
     if [ -z "$id" ]; then
-      id=$(grep -Eo 'id: [0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}' "$out" | head -n 1 | cut -d' ' -f2 || true)
+      id=$(grep -Eo 'id:[[:space:]]+[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}' "$out" | awk 'NR == 1 { print $2 }' || true)
     fi
     if _apple_should_retry "$out" "$attempt" "$attempts"; then
       rm -f "$out"

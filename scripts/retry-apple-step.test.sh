@@ -57,6 +57,7 @@ unset APPLE_RETRY_ATTEMPTS
 ID=1a2b3c4d-1111-2222-3333-444455556666
 nscript=(); ncalls=0; subcommands=""
 xcrun() {
+  if [ "$2" = wait ] && [ "$3" != "$ID" ]; then echo "wrong ID"; return 3; fi
   subcommands="$subcommands $2"
   local entry=${nscript[$ncalls]:-0|Accepted}
   ncalls=$((ncalls + 1))
@@ -82,6 +83,20 @@ Error: The request timed out." "1|  id: $ID
   status: Invalid"; check "invalid status found while waiting stops" "$subcommands/$rc" " submit wait/1"
 notarize "1|Error: Unauthorized"; check "bad credentials stop at once" "$subcommands/$rc" " submit/1"
 notarize "1|timed out" "1|timed out" "1|timed out"; check "notarize gives up after three attempts" "$subcommands/$rc" " submit submit submit/1"
+
+notarize "0|status: Invalid"; check "invalid status fails even on exit zero" "$subcommands/$rc" " submit/1"
+notarize "0|status: Rejected"; check "rejected status fails even on exit zero" "$subcommands/$rc" " submit/1"
+notarize "1|  id: $ID
+Error: timed out." "0|status: Invalid"
+check "invalid wait response fails even on exit zero" "$subcommands/$rc" " submit wait/1"
+notarize "1|HTTP status code: 403. Connection reset"
+check "forbidden fails immediately" "$subcommands/$rc" " submit/1"
+notarize "1|NSURLErrorDomain Code=-1202 certificate not trusted"
+check "unknown network domain code stops" "$subcommands/$rc" " submit/1"
+notarize "1|Error: rejected submission. Service unavailable"
+check "rejection wins over service error" "$subcommands/$rc" " submit/1"
+notarize "1|  id: $ID
+Error: timed out" "0|status: Accepted"
 
 # The helper must not print credentials, and warnings must not echo commands.
 case "$output" in *sentinel-secret-value*) check "no credential in helper output" leaked clean ;; *) check "no credential in helper output" clean clean ;; esac
