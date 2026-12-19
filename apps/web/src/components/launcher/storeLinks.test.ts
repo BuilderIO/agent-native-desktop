@@ -158,6 +158,8 @@ it("round-trips public mod aliases and nested details", () => {
     "opendesign-check-tap-targets",
     "presenton-comments",
     "presenton-flag-overflow",
+    "actual-budget-check-balances",
+    "actual-budget-find-repeats",
     "pireel-import-captions",
     "pireel-correct-all",
     "photocraft-darkroom",

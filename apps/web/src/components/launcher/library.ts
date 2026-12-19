@@ -118,6 +118,18 @@ const opendawApp: ArtcraftApp = {
   url: "",
   source: "https://github.com/andremichelle/openDAW",
 };
+const actualBudgetApp: ArtcraftApp = {
+  id: "actual-budget",
+  name: "Actual Budget",
+  get summary() {
+    return m(msg("Plan a monthly budget and track spending in local envelopes."));
+  },
+  get category() {
+    return m(msg("Finance"));
+  },
+  url: "",
+  source: "https://github.com/actualbudget/actual",
+};
 const pireelApp: ArtcraftApp = {
   id: "pireel",
   name: "Pireel",
@@ -405,6 +417,7 @@ export const editors = [
   dbeaverApp,
   studioApp,
   opendawApp,
+  actualBudgetApp,
   pireelApp,
   plannotator,
   posthogApp,
