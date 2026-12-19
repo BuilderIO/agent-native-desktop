@@ -22,6 +22,12 @@ export type ModJobPhase =
   | "failed"
   | "cancelled";
 export type ModJobFailureKind = ReviewedFailure["kind"];
+/** Which tool step stopped and how. Closed values only, never installer text. */
+export type ModJobFailureEvidence = Pick<ReviewedFailure, "stage" | "cause">;
+export function failureEvidence(failure: ReviewedFailure | undefined) {
+  const { stage, cause } = failure ?? {};
+  return stage || cause ? { ...(stage && { stage }), ...(cause && { cause }) } : undefined;
+}
 export type ModJobChatState = "pending" | "ready" | "unavailable" | "on-demand";
 
 export type HostAttempt =
@@ -81,6 +87,8 @@ export type ModJobItem = {
   attemptId?: string | undefined;
   previousAttemptId?: string | undefined;
   failure?: ModJobFailureKind | undefined;
+  /** Belongs to this item's own failure; a retry or a later success clears it with the failure. */
+  failureEvidence?: ModJobFailureEvidence | undefined;
   detail?: string | undefined;
 };
 export type ModJobThread = { environmentId: string; threadId: string };
@@ -326,13 +334,20 @@ export function observe(job: ModJob, status: InstallerStatus, now = Date.now()):
         ...item,
         phase: "failed",
         failure: live.failure?.kind ?? classifyFailure(live.error),
+        failureEvidence: failureEvidence(live.failure),
         detail: errorDetail(live.error),
       };
     }
     if (live.phase === "idle") {
       return live.installed ? { ...item, phase: "installed" } : item;
     }
-    return { ...item, phase: live.phase, failure: undefined, detail: undefined };
+    return {
+      ...item,
+      phase: live.phase,
+      failure: undefined,
+      failureEvidence: undefined,
+      detail: undefined,
+    };
   });
   const failed = items.find((item) => item.phase === "failed");
   // Busy covers every app. Only this job's results matter. A cancelled build can
@@ -669,6 +684,7 @@ export function createModJobStore(
                   name: displayName(item),
                   phase: "waiting",
                   failure: undefined,
+                  failureEvidence: undefined,
                   previousAttemptId: item.attemptId,
                   attemptId: undefined,
                 }

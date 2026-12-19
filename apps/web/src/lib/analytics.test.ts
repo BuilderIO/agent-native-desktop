@@ -156,6 +156,26 @@ describe("desktop client analytics", () => {
     expect(sent[0]?.properties?.errorCategory).toBe(errorCategory);
   });
 
+  it("retains only the closed failed step and cause on a finished mod", () => {
+    const sent: TelemetryTrackInput[] = [];
+    setDesktopEventTransportForTest((_, input) => sent.push(input));
+    const finished = { outcome: "failed", errorCategory: "unknown" };
+    trackDesktopEvent(
+      "desktop.mod.install_finished",
+      { ...finished, stage: "dependencies", errorName: "timeout" },
+      ENV_ID,
+    );
+    trackDesktopEvent(
+      "desktop.mod.install_finished",
+      { ...finished, stage: "pnpm failed at /Users/someone", errorName: "ENOTFOUND github.com" },
+      ENV_ID,
+    );
+    expect(sent.map((input) => input.properties)).toEqual([
+      { ...finished, stage: "dependencies", errorName: "timeout" },
+      finished,
+    ]);
+  });
+
   it("keeps reviewed install metadata but drops untrusted job fields", () => {
     const sent: TelemetryTrackInput[] = [];
     setDesktopEventTransportForTest((_, input) => sent.push(input));

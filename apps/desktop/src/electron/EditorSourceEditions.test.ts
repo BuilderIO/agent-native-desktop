@@ -24,6 +24,7 @@ import {
 } from "./EditorSourceEditions.ts";
 import * as ReviewedTransaction from "./ReviewedTransaction.ts";
 import { createReviewedInstaller } from "./ReviewedInstaller.ts";
+import { reviewedFailure } from "./ReviewedFailure.ts";
 import { createLauncherPackages } from "./LauncherPackages.ts";
 import { localModWorkActive } from "./LocalModActivity.ts";
 import { shouldAutoApplyUpdate } from "../updates/autoApply.ts";
@@ -5156,6 +5157,58 @@ it("stops a tool that ignores SIGTERM and floods its output, along with everythi
   const writer = await fetch.writer();
   await vi.waitFor(() => expect(isGone(writer)).toBe(true));
   expect((await mgr.status("figcraft")).prepared).toBeFalsy();
+});
+
+it("reports which step stopped and how, from what the runner saw", async () => {
+  const outcomes: unknown[] = [];
+  for (const [name, then] of [
+    ["exits", "exit 3"],
+    ["floods", "trap '' TERM; /usr/bin/head -c 30000000 /dev/zero; wait"],
+  ] as const) {
+    await using tmp = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "stage-"));
+    const harness = await createTestHarness(tmp.path);
+    const fetch = await fetchWithWriter(tmp.path, then);
+    const mgr = harness.makeManager(harness.buildCommand, undefined, undefined, undefined, {
+      freeBytes: async () => 64 * 1024 ** 3,
+      diskPollMs: 10,
+    });
+    await mgr.ensureTools("figcraft", async () => true);
+    const error = await mgr.prepare("figcraft").catch((cause: unknown) => cause);
+    outcomes.push([name, reviewedFailure(error)]);
+    const writer = await fetch.writer();
+    // A tool that exits on its own leaves its background child; the runner only stops one it killed.
+    if (name === "exits") process.kill(writer, "SIGKILL");
+    await vi.waitFor(() => expect(isGone(writer)).toBe(true));
+  }
+  expect(outcomes).toEqual([
+    ["exits", { kind: "unknown", stage: "download", cause: "exit" }],
+    ["floods", { kind: "unknown", stage: "download", cause: "output-limit" }],
+  ]);
+});
+
+it("reports a stalled setup tool as a timeout, not a network failure", async () => {
+  await using tmp = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "stall-"));
+  const harness = await createTestHarness(tmp.path);
+  const fetch = await fetchWithWriter(tmp.path);
+  const mgr = harness.makeManager(harness.buildCommand, undefined, undefined, undefined, {
+    freeBytes: async () => 64 * 1024 ** 3,
+    diskPollMs: 60 * 60_000,
+  });
+  await mgr.ensureTools("figcraft", async () => true);
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  try {
+    const preparing = mgr.prepare("figcraft").catch((cause: unknown) => cause);
+    await vi.waitFor(async () => expect(await fetch.fetching()).toBe(true));
+    vi.advanceTimersByTime(600_001);
+    expect(reviewedFailure(await preparing)).toEqual({
+      kind: "unknown",
+      stage: "download",
+      cause: "timeout",
+    });
+  } finally {
+    vi.useRealTimers();
+  }
+  await vi.waitFor(async () => expect(isGone(await fetch.writer())).toBe(true));
 });
 
 it.each(["clean", "dirty"])(

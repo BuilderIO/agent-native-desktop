@@ -5,6 +5,8 @@ import {
   type ClientTelemetryEventName,
   PublishIntentEntry,
   ReviewedFailure,
+  ReviewedFailureCause,
+  ReviewedFailureStage,
   ClientTelemetryProperties,
   type EnvironmentId,
   type TelemetryTrackInput,
@@ -142,6 +144,8 @@ const isPublishIntentEntry = Schema.is(PublishIntentEntry);
 const onboardingSources = new Set(["welcome", "settings", "connect_ai"]);
 const onboardingPlans = new Set(["chatgpt", "claude", "builder", "more_providers"]);
 const isModFailure = Schema.is(ReviewedFailure.fields.kind);
+const isModFailureStage = Schema.is(ReviewedFailureStage);
+const isModFailureCause = Schema.is(ReviewedFailureCause);
 
 function isReviewedApp(id: string) {
   return id === "t3" || isSourceEditableEditor(id);
@@ -186,6 +190,13 @@ function sanitizeProperties(
         key === "errorCategory" &&
         event === "desktop.mod.install_finished" &&
         !isModFailure(trimmed)
+      )
+        continue;
+      // On this event `stage` is the failed tool step and `errorName` its cause. Both are closed.
+      if (
+        event === "desktop.mod.install_finished" &&
+        ((key === "stage" && !isModFailureStage(trimmed)) ||
+          (key === "errorName" && !isModFailureCause(trimmed)))
       )
         continue;
       if (key === "modId" && reviewed) {

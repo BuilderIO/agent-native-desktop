@@ -25,6 +25,7 @@ import {
 import {
   MOD_JOB_FAILURE_TEXT,
   classifyFailure,
+  failureEvidence,
   errorDetail,
   modJobStore,
   repairFailure,
@@ -448,6 +449,8 @@ function fail(entry: Entry) {
       ? (entry.hostFailure?.kind ?? classifyFailure(entry.failure))
       : undefined;
   const detail = phase === "failed" ? errorDetail(repair?.message ?? entry.failure) : undefined;
+  // A repair failure has its own reason; the host's step belongs only to the host's failure.
+  const evidence = !repair && phase === "failed" ? failureEvidence(entry.hostFailure) : undefined;
   modJobStore.patch(entry.jobId, (j) => ({
     ...j,
     status: phase,
@@ -463,6 +466,7 @@ function fail(entry: Entry) {
       ...row,
       phase,
       ...(failure ? { failure } : {}),
+      ...(evidence ? { failureEvidence: evidence } : {}),
       ...(detail ? { detail } : {}),
     })),
   }));
@@ -755,7 +759,12 @@ export function enqueueGet(input: GetInput) {
       items: value.items.map((row) => ({
         ...row,
         attemptId: previousAttempt,
-        ...(input.update && { phase: "preparing" as const, failure: undefined, detail: undefined }),
+        ...(input.update && {
+          phase: "preparing" as const,
+          failure: undefined,
+          failureEvidence: undefined,
+          detail: undefined,
+        }),
       })),
     }),
   }));
