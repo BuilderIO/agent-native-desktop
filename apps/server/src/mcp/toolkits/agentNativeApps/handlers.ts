@@ -998,7 +998,8 @@ const editCanvas = Effect.fn("AgentNativeApps.editCanvas")(function* (
           isRuntimeModeAbove("auto", limits.runtimeMode) ||
           isRuntimeModeAbove("auto", scope.runtimeModeCeiling),
       },
-      timeoutMs: 65000,
+      // The desktop may first wait up to 4 minutes for the person to return to this chat.
+      timeoutMs: 65_000 + 4 * 60_000,
       updateCurrentTab: false,
     })
     .pipe(Effect.mapError(openFailure({ name: "Editor", url: "side chat" })));
@@ -2015,7 +2016,10 @@ export const layer = McpToolAccess.toLayer(AgentNativeAppsToolkit, {
   store_find_apps: McpToolAccess.reads(({ query, category }) =>
     Effect.gen(function* () {
       const matches = searchStoreApps(query, category);
-      const apps = matches.slice(0, 8);
+      // A ranked search keeps its best few. Browsing one category lists all of it: no query ranks
+      // them, so a cut would drop apps in catalog order and nothing would tell the model.
+      const browsing = !query?.trim() && !!category?.trim();
+      const apps = browsing ? matches : matches.slice(0, 8);
       if (apps.length > 0 || !query?.trim()) return { apps };
       const nowMs = yield* Clock.currentTimeMillis;
       const github = yield* Effect.promise(() =>

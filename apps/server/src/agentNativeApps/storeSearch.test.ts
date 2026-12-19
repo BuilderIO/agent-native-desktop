@@ -163,6 +163,39 @@ describe("store search", () => {
     expect(names("edit excel spreadsheet")[0]).toBe("GridCraft");
   });
 
+  it.each([
+    ["Cursor mode", "zed"],
+    ["Compare syntax", "zed"],
+    ["Compare results", "dbeaver"],
+    ["Copy Mermaid", "dbeaver"],
+    ["Export Markdown", "appflowy"],
+    ["AppFlowy Agent mentions", "appflowy"],
+  ])("offers the Store mod %s on its own app", (query, id) => {
+    expect(ids(query)[0]).toBe(id);
+  });
+
+  it.each([
+    ["Fig Craft", "figcraft"],
+    ["Photo Craft", "photocraft"],
+    ["Open Pencil", "openpencil"],
+    ["Open Web UI", "open-webui"],
+    ["Zen Browser", "zen"],
+    ["Mermaid Live Editor", "mermaid"],
+    ["Super Productivity", "super-productivity"],
+    ["excaldiraw", "excalidraw"],
+  ])("finds %s despite spacing or a slip of the fingers", (query, id) => {
+    expect(ids(query)[0]).toBe(id);
+  });
+
+  it("finds every Store app when its name is written with its spaces removed or added", () => {
+    const strip = (name: string) => name.replace(/[\s-]+/g, "");
+    const split = (name: string) => name.replace(/([a-z])([A-Z])/g, "$1 $2");
+    for (const { id, name } of storeSearchCatalog) {
+      for (const variant of [strip(name), split(name)])
+        expect(ids(variant), `${name} written as "${variant}"`).toContain(id);
+    }
+  });
+
   it("returns reviewed mods and honors the category filter", () => {
     const [excalidraw] = searchStoreApps("excalidraw", undefined);
     expect(excalidraw?.mods.join()).toContain("Fixed Dark Mode");
