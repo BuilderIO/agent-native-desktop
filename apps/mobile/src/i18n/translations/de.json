@@ -1976,6 +1976,7 @@
   "4e430d5ea01c249b": "Die Antwort konnte nicht gesendet werden",
   "4e466d60e2f7736b": "Füge die vollständige Pull-Request-URL ein. Dieser Thread hat kein Repository, in dem die Nummer aufgelöst werden kann.",
   "4e4998d7da22f352": "Aufgabe konnte nicht gelöscht werden",
+  "4e4999370a6d272a": "Anmeldecode einfügen",
   "4e554b7a57549e72": "T3 Connect ist für {host} nicht aktiviert",
   "4e5d0ea051f2f8bf": "Collect requests directed to you in a Slack follow-ups list, with links back to each message.",
   "4e787fc8a1cf1cef": "{count, plural, one {{count} eingereihte Nachricht gelesen} other {{count} eingereihte Nachrichten gelesen}}",

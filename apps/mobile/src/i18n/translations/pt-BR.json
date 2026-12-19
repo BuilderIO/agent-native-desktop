@@ -1973,6 +1973,7 @@
   "4e430d5ea01c249b": "Não foi possível enviar a resposta",
   "4e466d60e2f7736b": "Cole a URL completa do pull request; esta thread não tem repositório para resolver o número.",
   "4e4998d7da22f352": "Não foi possível excluir a tarefa",
+  "4e4999370a6d272a": "Colar código de login",
   "4e554b7a57549e72": "O T3 Connect não está ativado em {host}",
   "4e5d0ea051f2f8bf": "Collect requests directed to you in a Slack follow-ups list, with links back to each message.",
   "4e787fc8a1cf1cef": "{count, plural, one {Leu {count} mensagem na fila} other {Leu {count} mensagens na fila}}",

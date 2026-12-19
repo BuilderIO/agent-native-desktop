@@ -1977,6 +1977,7 @@
   "4e430d5ea01c249b": "Nie udało się wysłać odpowiedzi",
   "4e466d60e2f7736b": "Wklej pełny URL pull requesta; ten wątek nie ma repozytorium, względem którego rozwiązać numer.",
   "4e4998d7da22f352": "Nie udało się usunąć zadania",
+  "4e4999370a6d272a": "Paste sign-in code",
   "4e554b7a57549e72": "T3 Connect nie jest włączony dla {host}",
   "4e5d0ea051f2f8bf": "Collect requests directed to you in a Slack follow-ups list, with links back to each message.",
   "4e787fc8a1cf1cef": "{count, plural, one {Przeczytano {count} wiadomość w kolejce} few {Przeczytano {count} wiadomości w kolejce} many {Przeczytano {count} wiadomości w kolejce} other {Przeczytano {count} wiadomości w kolejce}}",

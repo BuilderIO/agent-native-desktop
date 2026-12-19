@@ -1974,6 +1974,7 @@
   "4e430d5ea01c249b": "No se pudo enviar la respuesta",
   "4e466d60e2f7736b": "Pega la URL completa de la pull request; este hilo no tiene ningún repositorio con el que resolver el número.",
   "4e4998d7da22f352": "No se pudo eliminar la tarea",
+  "4e4999370a6d272a": "Pegar código de inicio de sesión",
   "4e554b7a57549e72": "T3 Connect no está activado en {host}",
   "4e5d0ea051f2f8bf": "Collect requests directed to you in a Slack follow-ups list, with links back to each message.",
   "4e787fc8a1cf1cef": "{count, plural, one {Leyó {count} mensaje en cola} other {Leyó {count} mensajes en cola}}",

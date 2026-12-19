@@ -1959,6 +1959,7 @@
   "4e430d5ea01c249b": "回答を送信できませんでした",
   "4e466d60e2f7736b": "プルリクエストの完全な URL を貼り付けてください。このスレッドには番号を解決するためのリポジトリがありません。",
   "4e4998d7da22f352": "タスクを削除できませんでした",
+  "4e4999370a6d272a": "サインインコードを貼り付け",
   "4e554b7a57549e72": "{host} で T3 Connect が有効になっていません",
   "4e5d0ea051f2f8bf": "Collect requests directed to you in a Slack follow-ups list, with links back to each message.",
   "4e787fc8a1cf1cef": "{count, plural, other {キュー内のメッセージを {count} 件読み取りました}}",

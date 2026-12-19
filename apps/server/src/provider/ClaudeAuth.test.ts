@@ -149,26 +149,28 @@ it.effect.each(["shutdown", "timeout"] as const)(
 
 // The fixtures are /bin/sh scripts.
 describe.skipIf(HostProcess.Platform.defaultValue() === "win32")("Claude Code sign-in", () => {
-  it.live("passes the pasted code to the CLI and checks auth status", () =>
-    Effect.gen(function* () {
-      const { fs, dir, controller, waiting, finished, changes } = yield* makeHarness();
-      yield* controller.start(owner, Effect.void, "claudeai", undefined, "client");
-      const prompt = yield* waiting;
-      assert.deepInclude(prompt.interaction, {
-        type: "browser",
-        url: PRINTED_URL,
-        acceptsCallback: true,
-        callbackKind: "code",
-      });
-      yield* controller.complete(owner, {
-        flowId: prompt.flowId!,
-        callbackUrl: " good-code#state ",
-      });
-      assert.strictEqual((yield* finished).phase, "succeeded");
-      assert.strictEqual(yield* fs.readFileString(`${dir}/received`), "good-code#state");
-      assert.strictEqual((yield* fs.readFileString(`${dir}/method`)).trim(), "--claudeai");
-      assert.strictEqual(changes(), 1);
-    }).pipe(Effect.scoped, Effect.provide(testLayer)),
+  it.live.each([undefined, "client"] as const)(
+    "accepts pasted codes with callbackMode %s and checks auth status",
+    (mode) =>
+      Effect.gen(function* () {
+        const { fs, dir, controller, waiting, finished, changes } = yield* makeHarness();
+        yield* controller.start(owner, Effect.void, "claudeai", undefined, mode);
+        const prompt = yield* waiting;
+        assert.deepInclude(prompt.interaction, {
+          type: "browser",
+          url: PRINTED_URL,
+          acceptsCallback: true,
+          callbackKind: "code",
+        });
+        yield* controller.complete(owner, {
+          flowId: prompt.flowId!,
+          callbackUrl: " good-code#state ",
+        });
+        assert.strictEqual((yield* finished).phase, "succeeded");
+        assert.strictEqual(yield* fs.readFileString(`${dir}/received`), "good-code#state");
+        assert.strictEqual((yield* fs.readFileString(`${dir}/method`)).trim(), "--claudeai");
+        assert.strictEqual(changes(), 1);
+      }).pipe(Effect.scoped, Effect.provide(testLayer)),
   );
 
   it.live("finishes through the localhost callback when the browser runs on this machine", () =>
