@@ -1814,6 +1814,15 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
   if (variant !== "card") {
     const multiline = variant === "folder-multiline";
     const inFolder = variant === "folder" || multiline;
+    // Size the slot to the wider of the status and its hover controls. Otherwise Pin
+    // moves under the pointer as it approaches an issue badge from the preview.
+    const reserveActions =
+      !multiline &&
+      issueBadge !== null &&
+      shows("issues") &&
+      variantAction === "settle" &&
+      !isWoke &&
+      (pinBesideSettle || showSnoozeButton);
     return (
       <li
         data-thread-item={threadKey}
@@ -1886,6 +1895,8 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
               <span
                 className={cn(
                   "group/sidebar-status-slot relative ml-auto flex h-6 min-w-8 shrink-0 items-center justify-end",
+                  reserveActions &&
+                    "grid justify-items-end [&>span]:col-start-1 [&>span]:row-start-1",
                   props.sweepAction !== null && "hidden",
                   jumpHintLabel && JUMP_HINT_SLOT_CLASS_NAME,
                 )}
@@ -1894,14 +1905,19 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                   className={cn(
                     "inline-flex justify-end tabular-nums text-secondary-label transition-opacity",
                     !isWoke && "group-any-hover/sidebar-row:opacity-0",
+                    (pinBesideSettle || reserveActions) &&
+                      !isWoke &&
+                      "pointer-events-none group-has-[:focus-visible]/sidebar-status-slot:opacity-0",
                     pinBesideSettle &&
                       !isWoke &&
-                      "pointer-events-none group-has-[:focus-visible]/sidebar-status-slot:opacity-0 group-has-[:focus-visible]/sidebar-status-slot:absolute group-any-hover/sidebar-row:absolute",
+                      !reserveActions &&
+                      "group-has-[:focus-visible]/sidebar-status-slot:absolute group-any-hover/sidebar-row:absolute",
                     // Snooze and Settle are wider than the time, so they take its place instead of
                     // covering the title. Hidden, it must not take their clicks.
                     variantAction === "settle" &&
                       showSnoozeButton &&
                       !isWoke &&
+                      !reserveActions &&
                       "group-any-hover/sidebar-row:pointer-events-none group-any-hover/sidebar-row:absolute group-any-hover/sidebar-row:right-0",
                     snoozeMenuOpen && "pointer-events-none absolute right-0 opacity-0",
                   )}
@@ -2016,6 +2032,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                     className={cn(
                       "pointer-events-none absolute inset-y-0 right-0 -mr-2 flex opacity-0 transition-opacity has-[:focus-visible]:pointer-events-auto has-[:focus-visible]:opacity-100 group-any-hover/sidebar-row:pointer-events-auto group-any-hover/sidebar-row:opacity-100",
                       pinBesideSettle ? "items-center" : "items-stretch self-stretch",
+                      reserveActions && "static",
                       (isWoke || showSnoozeButton || pinBesideSettle) &&
                         "group-any-hover/sidebar-row:static",
                       (showSnoozeButton || pinBesideSettle) && "has-[:focus-visible]:static",

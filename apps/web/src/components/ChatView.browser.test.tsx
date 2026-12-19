@@ -294,7 +294,10 @@ it("opens a linked Linear issue from an inactive thread's sidebar badge", async 
   await vi.waitFor(() =>
     expect(groupedBadge.element().querySelector("span")).toHaveClass(/text-emerald-600/),
   );
+  // Entering the row reveals actions next to the badge. The pointer must still hit it.
+  const badgeOffset = (badge.element() as HTMLButtonElement).offsetLeft;
   await userEvent.hover(badge);
+  expect((badge.element() as HTMLButtonElement).offsetLeft).toBe(badgeOffset);
   const issueName = `Issue ${issue.displayKey}: ${liveTitle}`;
   const previewLink = page.getByRole("link", { name: issueName });
   await userEvent.hover(previewLink.getByText("sam", { exact: true }));
