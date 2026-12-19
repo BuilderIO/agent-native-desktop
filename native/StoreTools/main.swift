@@ -8,7 +8,7 @@ final class StoreTool: NSObject, NSApplicationDelegate {
     let symbol: String
     let openTool: () -> Void
     private var item: NSStatusItem?
-    private var ownerExit: DispatchSourceProcess?
+    private var exitSources: [DispatchSourceProcess] = []
 
     init?(_ args: [String]) {
         guard args.count == 5, let pid = pid_t(args[1]), pid > 0,
@@ -38,14 +38,16 @@ final class StoreTool: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         let center = NSWorkspace.shared.notificationCenter
         center.addObserver(self, selector: #selector(update), name: NSWorkspace.didActivateApplicationNotification, object: nil)
-        center.addObserver(self, selector: #selector(update), name: NSWorkspace.didTerminateApplicationNotification, object: nil)
         let owner = getppid()
         guard owner > 1, !host.isTerminated else { exit(1) }
-        let source = DispatchSource.makeProcessSource(identifier: owner, eventMask: .exit, queue: .main)
-        source.setEventHandler { exit(0) }
-        source.resume()
-        ownerExit = source
-        guard getppid() == owner else { exit(0) }
+        // Accessory apps and command-line exits may not post workspace notifications.
+        for pid in [owner, host.processIdentifier] {
+            let source = DispatchSource.makeProcessSource(identifier: pid, eventMask: .exit, queue: .main)
+            source.setEventHandler { exit(0) }
+            source.resume()
+            exitSources.append(source)
+        }
+        guard getppid() == owner, !host.isTerminated else { exit(0) }
         update()
         FileHandle.standardOutput.write(Data("ready\n".utf8))
     }

@@ -324,14 +324,24 @@ it("shares semantic matches across Apps and Mods", async () => {
     .toBeVisible();
 });
 
-it("finds Route comments by name and Claude mention in the Mods tab", async () => {
+it("finds local web mods by title or Claude mention in the Mods tab", async () => {
   await setup();
   await using screen = await render(launcher("store"));
   await screen.getByRole("tab", { name: "Mods" }).click();
   const search = screen.getByRole("searchbox", { name: "Search" });
-  for (const query of ["Route comments", "@Claude"]) {
+  for (const query of [
+    "Route comments",
+    "@Claude",
+    "Compare answers",
+    "Collect code",
+    "Copy a handoff",
+    "Check before sending",
+  ]) {
+    const name = query === "@Claude" ? "Route comments" : query;
     await search.fill(query);
-    await expect.element(screen.getByRole("article", { name: "Route comments" })).toBeVisible();
+    const card = screen.getByRole("article", { name });
+    await expect.element(card).toBeVisible();
+    await expect.element(card.getByRole("button", { name: "Get " + name })).toBeVisible();
   }
 });
 

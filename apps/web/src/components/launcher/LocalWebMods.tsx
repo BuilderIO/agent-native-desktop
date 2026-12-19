@@ -128,22 +128,6 @@ export function useHostModCards(appId: string, enabled: boolean) {
       gt("Blur thumbnails"),
       gt("Blur photos until you point at a thumbnail or focus it with the keyboard."),
     ],
-    "compare-answers": [
-      gt("Compare answers"),
-      gt("See which words or lines changed between two replies to the same prompt."),
-    ],
-    "collect-code": [
-      gt("Collect code"),
-      gt("Download every code block in a reply as one Markdown file, in order."),
-    ],
-    "prompt-preflight": [
-      gt("Check before sending"),
-      gt("Spot a risky action in your prompt before it runs."),
-    ],
-    "session-brief-export": [
-      gt("Copy a handoff"),
-      gt("Take a clean summary of this session into another workspace."),
-    ],
     custom: [gt("Your changes"), gt("The changes you asked an assistant to make.")],
   };
   for (const listing of localWebModListings) {

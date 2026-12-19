@@ -6581,5 +6581,13 @@
   "b17cc28f3fd09a26": "Trouver les fichiers manquants et modifiés dans deux dossiers depuis la barre de menus.",
   "b8f75bceb43e3fae": "Comparer les modifications",
   "bdd8116bb572dcdf": "Comparer les dossiers",
-  "db465940f1b202af": "Glisser un séparateur sur deux projets ou images enregistrés depuis la barre de menus."
+  "db465940f1b202af": "Glisser un séparateur sur deux projets ou images enregistrés depuis la barre de menus.",
+  "0d685d00421731c9": "Comparer les réponses",
+  "ed18eed0f10f4365": "Repérez les mots ou les lignes qui diffèrent entre deux réponses à la même question.",
+  "020a59b94e3e9a35": "Regrouper le code",
+  "8187dfa2a12735af": "Téléchargez tous les blocs de code d’une réponse dans l’ordre dans un seul fichier Markdown.",
+  "0875af5f1a48aa7d": "Vérifier avant l’envoi",
+  "27572907170f35af": "Repérez les actions risquées dans votre demande avant leur exécution.",
+  "6f0fdc65e5dde6ab": "Copier le résumé de session",
+  "f6436a51797a6926": "Emportez un résumé clair de cette session dans un autre espace de travail."
 }

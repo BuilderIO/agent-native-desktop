@@ -3,6 +3,8 @@ import { msg } from "gt-i18n";
 interface LocalWebModListing {
   readonly id: string;
   readonly appId:
+    | "open-webui"
+    | "openclaw"
     | "code-server"
     | "chrome-devtools"
     | "storybook"
@@ -122,6 +124,34 @@ export const staticEditorListings = [
 export const localWebModListings: readonly LocalWebModListing[] = [
   ...immichModListings,
   ...staticEditorListings,
+  {
+    id: "compare-answers",
+    appId: "open-webui",
+    promoId: "open-webui-compare-answers",
+    name: msg("Compare answers"),
+    summary: msg("See which words or lines changed between two replies to the same prompt."),
+  },
+  {
+    id: "collect-code",
+    appId: "open-webui",
+    promoId: "open-webui-collect-code",
+    name: msg("Collect code"),
+    summary: msg("Download every code block in a reply as one Markdown file, in order."),
+  },
+  {
+    id: "prompt-preflight",
+    appId: "openclaw",
+    promoId: "openclaw-prompt-preflight",
+    name: msg("Check before sending"),
+    summary: msg("Spot a risky action in your prompt before it runs."),
+  },
+  {
+    id: "session-brief-export",
+    appId: "openclaw",
+    promoId: "openclaw-session-brief-export",
+    name: msg("Copy a handoff"),
+    summary: msg("Take a clean summary of this session into another workspace."),
+  },
   {
     id: "route-comments",
     appId: "code-server",

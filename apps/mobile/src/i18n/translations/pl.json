@@ -6589,5 +6589,13 @@
   "b17cc28f3fd09a26": "Znajdź brakujące i zmienione pliki w dwóch folderach z paska menu.",
   "b8f75bceb43e3fae": "Porównaj edycje",
   "bdd8116bb572dcdf": "Porównaj foldery",
-  "db465940f1b202af": "Przeciągnij rozdzielacz na dwóch zapisanych projektach lub obrazach z paska menu."
+  "db465940f1b202af": "Przeciągnij rozdzielacz na dwóch zapisanych projektach lub obrazach z paska menu.",
+  "0d685d00421731c9": "Compare answers",
+  "ed18eed0f10f4365": "See which words or lines changed between two replies to the same prompt.",
+  "020a59b94e3e9a35": "Collect code",
+  "8187dfa2a12735af": "Download every code block in a reply as one Markdown file, in order.",
+  "0875af5f1a48aa7d": "Check before sending",
+  "27572907170f35af": "Spot a risky action in your prompt before it runs.",
+  "6f0fdc65e5dde6ab": "Copy a handoff",
+  "f6436a51797a6926": "Take a clean summary of this session into another workspace."
 }

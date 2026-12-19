@@ -76,10 +76,6 @@ const workspaceMods: Readonly<Record<string, readonly string[]>> = {
   univer: [
     "Ask about selection: Ask your agent about the cells you selected. You see exactly what is shared before it is sent.",
   ],
-  openclaw: [
-    "Check before sending: Spot a risky action in your prompt before it runs.",
-    "Copy a handoff: Take a clean summary of this session into another workspace.",
-  ],
   immich: [
     "Library shortcuts: Open Photos, Albums or Favorites with Alt + Shift + 1, 2 or 3.",
     "Selection focus: Dim unselected thumbnails while choosing photos.",

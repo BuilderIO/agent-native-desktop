@@ -6589,5 +6589,13 @@
   "b17cc28f3fd09a26": "Find missing and changed files in two folders from the menu bar.",
   "b8f75bceb43e3fae": "Compare edits",
   "bdd8116bb572dcdf": "Compare folders",
-  "db465940f1b202af": "Drag a divider across two saved projects or images from the menu bar."
+  "db465940f1b202af": "Drag a divider across two saved projects or images from the menu bar.",
+  "0d685d00421731c9": "Compare answers",
+  "ed18eed0f10f4365": "See which words or lines changed between two replies to the same prompt.",
+  "020a59b94e3e9a35": "Collect code",
+  "8187dfa2a12735af": "Download every code block in a reply as one Markdown file, in order.",
+  "0875af5f1a48aa7d": "Check before sending",
+  "27572907170f35af": "Spot a risky action in your prompt before it runs.",
+  "6f0fdc65e5dde6ab": "Copy a handoff",
+  "f6436a51797a6926": "Take a clean summary of this session into another workspace."
 }

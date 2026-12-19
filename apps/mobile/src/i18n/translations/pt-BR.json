@@ -6581,5 +6581,13 @@
   "b17cc28f3fd09a26": "Encontre arquivos ausentes e alterados em duas pastas a partir da barra de menu.",
   "b8f75bceb43e3fae": "Comparar edições",
   "bdd8116bb572dcdf": "Comparar pastas",
-  "db465940f1b202af": "Arraste um divisor sobre dois projetos ou imagens salvos a partir da barra de menu."
+  "db465940f1b202af": "Arraste um divisor sobre dois projetos ou imagens salvos a partir da barra de menu.",
+  "0d685d00421731c9": "Comparar respostas",
+  "ed18eed0f10f4365": "Veja quais palavras ou linhas mudaram entre duas respostas à mesma pergunta.",
+  "020a59b94e3e9a35": "Reunir código",
+  "8187dfa2a12735af": "Baixe todos os blocos de código de uma resposta em ordem em um único arquivo Markdown.",
+  "0875af5f1a48aa7d": "Verificar antes de enviar",
+  "27572907170f35af": "Identifique ações de risco no seu pedido antes da execução.",
+  "6f0fdc65e5dde6ab": "Copiar resumo da sessão",
+  "f6436a51797a6926": "Leve um resumo claro desta sessão para outro espaço de trabalho."
 }

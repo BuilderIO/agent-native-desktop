@@ -840,3 +840,28 @@ it.each(["opendesign-check-tap-targets", "presenton-flag-overflow"] as const)(
     expect(images.some((image) => image.naturalWidth >= 640)).toBe(true);
   },
 );
+
+it.each([
+  ["AppFlowy", "Agent mentions", "appflowyStatus", "appflowy"],
+  ["DBeaver", "Compare results", "dbeaverStatus", "dbeaver"],
+])("finds %s mods by host name and reuses the native card", async (app, name, status, id) => {
+  source.mockReset().mockImplementation(async ({ action }) => {
+    if (action === status) return { [id]: { supported: true, installed: false } };
+    if (action === "catalog") return { base: "0".repeat(40), mods: [], editorPatches: [] };
+    return { items: [] };
+  });
+  await using screen = await render(
+    <GTProvider translations={{ en: {} }} locale="en">
+      <StoreMods query={app} onManage={vi.fn()} />
+    </GTProvider>,
+  );
+  await expect
+    .element(screen.getByRole("button", { name: "Get " + name, exact: true }))
+    .toBeEnabled();
+  expect(source.mock.calls.filter(([req]) => req.action === status)).toHaveLength(0);
+  expect(
+    source.mock.calls.some(
+      ([req]) => req.action === "dbeaverInstall" || req.action === "appflowyInstall",
+    ),
+  ).toBe(false);
+});

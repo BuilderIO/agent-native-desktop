@@ -448,12 +448,14 @@ final class ReviewChanges: NSObject, NSTableViewDataSource, NSTableViewDelegate,
   func show() {
     if window == nil { buildWindow() }
     guard let window else { return }
+    NSApp.activate()
+    window.makeKeyAndOrderFront(nil)
+    guard window.attachedSheet == nil else { return }
     if git == nil {
       chooseProject()
     } else {
       refresh()
     }
-    window.makeKeyAndOrderFront(nil)
   }
 
   // MARK: Actions
@@ -484,18 +486,28 @@ final class ReviewChanges: NSObject, NSTableViewDataSource, NSTableViewDelegate,
       setMessage("Git is not installed. Install the Xcode command line tools, then try again.")
       return
     }
+    refreshID += 1
+    let request = refreshID
+    // A new project must never inherit the previous project's selected path or actions.
+    git = nil
+    files = []
+    projectLabel.stringValue = ""
+    window?.title = "Review changes"
+    reload()
+    hunkTable.reloadData()
     setMessage("Reading changes…")
     Task { [weak self] in
       do {
         let root = try await Task.detached { try ReviewGit.topLevel(of: folder) }.value
-        guard let self else { return }
+        guard let self, request == self.refreshID else { return }
         self.git = ReviewGit(root: root)
         self.marks = ReviewMarks(keys: self.store.load(project: root.path))
         self.projectLabel.attributedStringValue = Self.renderProject(root)
         self.window?.title = "Review changes · " + root.lastPathComponent
         self.refresh()
       } catch {
-        self?.setMessage(error.localizedDescription)
+        guard let self, request == self.refreshID else { return }
+        self.setMessage(error.localizedDescription)
       }
     }
   }

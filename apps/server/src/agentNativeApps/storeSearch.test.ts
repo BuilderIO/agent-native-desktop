@@ -49,6 +49,8 @@ describe("store search", () => {
     ["smart history", "zen"],
     ["compare selected tabs", "brave"],
     ["Route comments", "code-server"],
+    ["Compare answers", "open-webui"],
+    ["Collect code", "open-webui"],
     ["prompt preflight", "openclaw"],
     ["redacted summary", "openclaw"],
     ["edit .xlsx", "gridcraft"],
