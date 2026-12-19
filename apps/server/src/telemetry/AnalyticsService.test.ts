@@ -774,10 +774,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("AnalyticsService
           sinkEnv,
           Effect.gen(function* () {
             const analytics = yield* AnalyticsService.AnalyticsService;
-            const queued = yield* analytics.record("agent.feedback", report, {
-              anonymous: true,
-              firstPartyOnly: true,
-            });
+            const queued = yield* analytics.record("agent.feedback", report);
             assert.isTrue(queued);
             yield* analytics.record("test.ordinary", { index: 1 });
           }),
@@ -787,6 +784,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("AnalyticsService
           carrying.map((request) => request.url),
           [FIRST_PARTY],
         );
+        assert.isFalse(carrying[0]!.body.includes("installId"));
         for (const marker of Object.values(markers)) {
           const urls = requests
             .filter((request) => request.body.includes(marker))
@@ -808,7 +806,6 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("AnalyticsService
             const analytics = yield* AnalyticsService.AnalyticsService;
             yield* analytics.record("agent.feedback", report, {
               anonymous: true,
-              firstPartyOnly: true,
             });
           }),
           (url) => {
@@ -835,7 +832,6 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("AnalyticsService
             const analytics = yield* AnalyticsService.AnalyticsService;
             const queued = yield* analytics.record("agent.feedback", report, {
               anonymous: true,
-              firstPartyOnly: true,
             });
             assert.isFalse(queued);
           }),

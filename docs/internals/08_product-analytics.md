@@ -38,10 +38,9 @@ visiting hosted web without an authenticated connection does not count as produc
   [`FeedbackService`](../../apps/server/src/feedback/FeedbackService.ts) scrubs of paths, private
   values, and secret-shaped strings, and only attaches bounded conversation traces when the user
   explicitly previews and sends them. Each report is sent under its own id without `installId` or
-  host properties, in a request of its own to each destination with a fresh event ID, so it links
-  to no install or other report; the event goes to Agent-Native Analytics alone (`record` with
-  `firstPartyOnly`), never to PostHog or Amplitude, and stays unsent if that sink or telemetry is
-  unavailable; reports sent without a preview carry only their categories and the
+  host properties, in its own request. The analytics service routes `agent.feedback` to Agent-Native Analytics
+  alone and skips delivery if that sink or telemetry is unavailable. Reports sent without a
+  preview carry only their categories and the
   closed code of the tool failure they follow. With no install to count, the machine dedupes
   instead: it sends one such report per subject and code a day and keeps repeats local, so a day's
   reports of a problem count machines.
@@ -49,7 +48,7 @@ visiting hosted web without an authenticated connection does not count as produc
   the handler fails, so [`ToolFailures.ts`](../../apps/server/src/mcp/ToolFailures.ts) carries it
   to `mcp.tool.invoked` and to feedback; reading it from the result reports `unknown`.
 - Delivery ([`AnalyticsService.ts`](../../apps/server/src/telemetry/AnalyticsService.ts)) fans each
-  event, except `firstPartyOnly` ones such as `agent.feedback`, out independently to Agent-Native Analytics (`analytics.agent-native.com/track`) and, when
+  event, except `agent.feedback`, out independently to Agent-Native Analytics (`analytics.agent-native.com/track`) and, when
   configured via env or build-time defines, Builder's production PostHog (`AGENT_NATIVE_POSTHOG_API_KEY`
   / `AGENT_NATIVE_POSTHOG_HOST`) and Amplitude (`AGENT_NATIVE_AMPLITUDE_API_KEY` /
   `AGENT_NATIVE_AMPLITUDE_ENDPOINT`). Each sink retries failed batches independently with backoff and

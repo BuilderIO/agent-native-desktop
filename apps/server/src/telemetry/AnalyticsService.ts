@@ -191,15 +191,11 @@ export const wslDistroFamily = (distroName: string): string | undefined => {
 export class AnalyticsService extends Context.Service<
   AnalyticsService,
   {
-    /**
-     * Whether the event was queued to send; false when telemetry is off. `firstPartyOnly` queues it
-     * for Agent-Native Analytics alone, never PostHog or Amplitude, and is refused if that sink is
-     * unavailable.
-     */
+    /** Whether the event was queued to send; false when telemetry is off. */
     readonly record: (
       event: string,
       properties?: Readonly<Record<string, unknown>>,
-      options?: { readonly anonymous?: boolean; readonly firstPartyOnly?: boolean },
+      options?: { readonly anonymous?: boolean },
     ) => Effect.Effect<boolean>;
 
     readonly flush: Effect.Effect<void>;
@@ -658,15 +654,15 @@ export const make = Effect.gen(function* () {
       const now = yield* DateTime.now;
       const entry: BufferedAnalyticsEvent = {
         uuid: uuid.value,
-        ...(options?.anonymous ? { anonymous: true as const } : {}),
+        ...(event === "agent.feedback" || options?.anonymous ? { anonymous: true as const } : {}),
         event,
         ...(properties ? { properties } : {}),
         capturedAt: DateTime.formatIso(now),
       };
 
-      const targets = options?.firstPartyOnly
-        ? sinks.filter((sink) => sink.name === "agent-native")
-        : sinks;
+      // Feedback can include an approved excerpt. Enforce the route here for every caller.
+      const targets =
+        event === "agent.feedback" ? sinks.filter((sink) => sink.name === "agent-native") : sinks;
       if (targets.length === 0) return false;
       for (const sink of targets) {
         const enqueueResult = yield* enqueueToSink(sink, entry);
