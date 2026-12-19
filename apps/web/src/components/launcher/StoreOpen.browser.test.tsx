@@ -426,6 +426,85 @@ it.each(["general", "providers", "new visit"])(
   },
 );
 
+it.each(["All apps", "Excalidraw"])(
+  "restores a filtered Mods row for %s after provider Settings while the catalog reloads",
+  async (app) => {
+    await page.viewport(1024, 520);
+    const items = Array.from({ length: 20 }, (_, i) => ({
+      id: "excalidraw:drawing-" + i,
+      appId: "excalidraw",
+      name: "Drawing " + i,
+      description: "Draw a diagram",
+      installed: false,
+      canUndo: false,
+      phase: "idle",
+    }));
+    const catalog = Promise.withResolvers<void>();
+    let returning = false;
+    source.mockImplementation(async ({ action }) => {
+      if (returning && action === "catalog") await catalog.promise;
+      return {
+        base: "example",
+        apps: [],
+        listings: [],
+        mods: [],
+        reviewedStatus: { items, busy: false, canRetry: false },
+      };
+    });
+    selectLauncherPage("store");
+    await using screen = await render(
+      <GTProvider translations={{ en: {} }} locale="en">
+        <TooltipProvider>
+          <div className="h-screen">
+            <Shopping />
+          </div>
+        </TooltipProvider>
+      </GTProvider>,
+    );
+    const router = screen.router!;
+    const tab = screen.getByRole("tab", { name: "Mods", exact: true });
+    await tab.click();
+    const search = screen.getByRole("searchbox");
+    await search.fill("drawing");
+    const filter = screen.getByRole("combobox", { name: "Filter by app" });
+    if (app !== "All apps") {
+      await filter.click();
+      await page.getByRole("option", { name: app, exact: true }).click();
+    }
+    const get = screen.getByRole("button", { name: "Get Drawing 17", exact: true });
+    await expect.element(get).toBeEnabled();
+    get.element().scrollIntoView({ block: "center", behavior: "instant" });
+    const main = screen.getByRole("main");
+    const top = main.element().scrollTop;
+    const y = get.element().getBoundingClientRect().top;
+    expect(top).toBeGreaterThan(0);
+    connection.ready = false;
+    try {
+      await get.click();
+      readConnectAi()!.onMoreProviders!(router);
+      await expect.element(tab).not.toBeInTheDocument();
+      returning = true;
+      await router.navigate({ href: "/", replace: true });
+      await expect.element(tab).toHaveAttribute("aria-selected", "true");
+      await expect.element(search).toHaveValue("drawing");
+      // The pending row disappears on cancellation before the catalog has answered.
+      await expect
+        .element(screen.getByRole("article", { name: "Drawing 17" }))
+        .not.toBeInTheDocument();
+      expect.soft(main.element().scrollTop).toBe(top);
+      await act(async () => catalog.resolve());
+      await expect.element(get).toBeEnabled();
+      expect.soft(filter.element().textContent).toContain(app);
+      expect.soft(main.element().scrollTop).toBe(top);
+      expect(get.element().getBoundingClientRect().top).toBe(y);
+      expect(await resolveAppInstallThread("excalidraw")).toBeNull();
+    } finally {
+      catalog.resolve();
+      connection.ready = true;
+    }
+  },
+);
+
 it("restores the search and app detail only when returning to the same visit", async () => {
   await page.viewport(1024, 520);
   source.mockResolvedValue({
