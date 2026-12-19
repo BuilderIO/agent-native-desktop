@@ -4,8 +4,6 @@ import { supportsStoreMods } from "./library";
 import { modImages, modSummary } from "./ModArtwork";
 import { sidebarListing } from "./SidebarModCard";
 import { isPending, type ReviewedMod } from "./useReviewedMods";
-import type { useStarterModInstaller } from "../mods/useStarterModInstaller";
-import { modStatus, storeStarterMods } from "../mods/modState";
 import type { MessageResolver } from "~/i18n/messages";
 
 export const inlineModIds = [
@@ -707,41 +705,12 @@ const picks = [
     name: msg("Check fringes", { $context: "PhotoCraft Select and Mask View Mode command" }),
     search: "check fringes",
   },
-  {
-    id: "mail-priority-inbox",
-    appId: "mail-2",
-    name: msg("Priority Inbox"),
-    search: "priority inbox",
-    starter: true,
-  },
-  {
-    id: "calendar-conflict-preview",
-    appId: "calendar-2",
-    name: msg("Conflict Preview"),
-    search: "conflict",
-    starter: true,
-  },
 ] as const;
-
-type StarterState = Pick<
-  ReturnType<typeof useStarterModInstaller>,
-  "state" | "activity" | "resolved"
->;
-
-function starterInUse(workspace: StarterState, id: string) {
-  return (
-    modStatus(workspace.state, id) !== "available" ||
-    !!workspace.activity?.some(
-      (item) => item.id === id && (item.phase === "queued" || item.phase === "saving"),
-    )
-  );
-}
 
 // Mods that can run on this device and have a real screenshot to show.
 export function featuredMods(
   resolve: MessageResolver,
   items: readonly ReviewedMod[],
-  workspace: StarterState,
   shuffle: <T>(items: readonly T[]) => readonly T[],
   listings: ReadonlySet<string>,
 ) {
@@ -750,20 +719,11 @@ export function featuredMods(
       .filter((item) => !item.installed && !item.reopenRequired && !isPending(item))
       .map((item) => sidebarListing(item).promoId),
   );
-  const starter = new Set(
-    storeStarterMods.filter((mod) => !mod.requiresCatalog).map((mod) => mod.id),
-  );
   return shuffle(picks).flatMap((pick) => {
     if (pick.appId === "t3") return [];
-    if (
-      "listingId" in pick
-        ? !listings.has(pick.listingId)
-        : !("starter" in pick) && !eligible.has(pick.id)
-    )
-      return [];
-    if ("starter" in pick && (!workspace.resolved || starterInUse(workspace, pick.id))) return [];
+    if ("listingId" in pick ? !listings.has(pick.listingId) : !eligible.has(pick.id)) return [];
     const image = modImages(pick.id)[0];
-    const runnable = "starter" in pick ? starter.has(pick.id) : supportsStoreMods(pick.appId);
+    const runnable = supportsStoreMods(pick.appId);
     return image && runnable
       ? [
           {

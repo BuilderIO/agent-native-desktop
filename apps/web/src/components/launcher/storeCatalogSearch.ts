@@ -11,7 +11,7 @@ import {
   type NativeExternalAppId,
 } from "./nativeExternalClient";
 import { repo } from "./ProjectLinks";
-import { featuredPitch } from "./storeFeatured";
+import { editorTagline, featuredPitch } from "./storeFeatured";
 
 export function useWorkspaceSubtitle() {
   const resolve = useMessages();
@@ -64,6 +64,7 @@ export function useDescribeApp() {
       mods,
       text: [
         app.summary,
+        app.alternative ? editorTagline(app, resolveMessage) : "",
         app.category,
         repo(app),
         artcraftCatalog.includes(app) ? "ArtCraft" : "",

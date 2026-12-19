@@ -176,7 +176,8 @@ it("keeps My Apps personal and recommends only Store apps below it", async () =>
   await expect
     .element(recommended.getByRole("heading", { name: "Recommended apps" }))
     .toBeVisible();
-  await expect.element(recommended.getByText("Agent-Native Mail", { exact: true })).toBeVisible();
+  await expect.element(recommended.getByRole("button", { name: "Get Excalidraw" })).toBeVisible();
+  expect(recommended.element().textContent).not.toContain("Agent-Native");
   for (const hidden of [
     "Agent-Native Docs",
     "Agent-Native Forms",
@@ -190,7 +191,7 @@ it("keeps My Apps personal and recommends only Store apps below it", async () =>
   );
 });
 
-it("installs from recommendations, uninstalls from the tile and Installed, and gets again from search", async () => {
+it("installs a workspace app from search, uninstalls from the tile and Installed, and gets again from search", async () => {
   await setup();
   await using screen = await render(launcher("home"));
   const button = (name: string) => screen.getByRole("button", { name, exact: true });
@@ -208,13 +209,16 @@ it("installs from recommendations, uninstalls from the tile and Installed, and g
   }
   const confirm = () =>
     page.getByRole("alertdialog").getByRole("button", { name: "Uninstall" }).click();
-  await expect.element(get).toBeVisible();
+  await expect.element(screen.getByRole("heading", { name: "Recommended apps" })).toBeVisible();
+  expect(get.query()).toBeNull();
   await capture("empty");
+  const search = screen.getByRole("searchbox");
+  await search.fill("mail");
   await get.click();
+  await search.fill("");
   await expect.element(tile.getByText("Mail", { exact: true })).toBeVisible();
   expect(get.query()).toBeNull();
   await capture("installed");
-  const search = screen.getByRole("searchbox");
   await search.fill("mail");
   await expect.element(open).toBeVisible();
   await search.fill("");
@@ -224,7 +228,7 @@ it("installs from recommendations, uninstalls from the tile and Installed, and g
   await confirm();
   await expect.element(tile).not.toBeInTheDocument();
   await act(() => recordLaunch(mail));
-  await expect.element(get).toBeVisible();
+  expect(get.query()).toBeNull();
   await search.fill("mail");
   await expect.element(screen.getByText("No matches in My Apps")).toBeVisible();
   await get.click();
