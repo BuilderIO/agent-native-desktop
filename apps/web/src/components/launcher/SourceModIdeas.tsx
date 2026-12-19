@@ -92,6 +92,15 @@ const ideas = new Map(
         instructions: sourcePackages["figcraft-export-presets"].manifest.metadata.intent,
       },
       {
+        name: msg("PDF page order"),
+        patchSha256: sourcePackages["figcraft-pdf-page-order"].patchId,
+        patchSummary: msg(
+          "Choose frames and set their order in one PDF without moving them on the canvas.",
+        ),
+        icon: Rows3Icon,
+        instructions: sourcePackages["figcraft-pdf-page-order"].manifest.metadata.intent,
+      },
+      {
         name: msg("Merge shades"),
         patchSha256: sourcePackages["figcraft-merge-shades"].patchId,
         patchSummary: msg(
@@ -598,6 +607,23 @@ const ideas = new Map(
         instructions: sourcePackages["opendaw-select-alternates"].manifest.metadata.intent,
       },
     ],
+    "actual-budget": [
+      {
+        name: msg("Check balances"),
+        patchSummary: msg(
+          "Compare YNAB account balances with transaction totals before importing a file.",
+        ),
+        icon: FileSearchIcon,
+        instructions: editorPatchIntents["actual-budget"],
+      },
+      {
+        name: msg("Find possible duplicates"),
+        patchSummary: msg("Review transactions with the same account, payee, date and amount."),
+        icon: FileSearchIcon,
+        instructions: sourcePackages["actual-budget-find-repeats"].manifest.metadata.intent,
+        patchSha256: sourcePackages["actual-budget-find-repeats"].patchId,
+      },
+    ],
     pireel: [
       {
         name: msg("Import captions"),
@@ -685,6 +711,15 @@ const ideas = new Map(
         ),
         icon: PaletteIcon,
         instructions: sourcePackages["openpencil-merge-shades"].manifest.metadata.intent,
+      },
+      {
+        name: msg("Copy all text"),
+        patchSha256: sourcePackages["openpencil-copy-all-text"].patchId,
+        patchSummary: msg(
+          "Copy text from a frame or several layers in reading order, ready to paste anywhere.",
+        ),
+        icon: CopyIcon,
+        instructions: sourcePackages["openpencil-copy-all-text"].manifest.metadata.intent,
       },
     ],
     opendesign: [

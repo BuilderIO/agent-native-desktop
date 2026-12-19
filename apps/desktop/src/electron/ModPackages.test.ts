@@ -157,6 +157,7 @@ it("allows hash-named earlier patches without changing the package digest and re
 it("validates additional source patches against their editor path policies", () => {
   for (const id of [
     "excalidraw-agent-mentions",
+    "figcraft-pdf-page-order",
     "figcraft-merge-shades",
     "deckcraft-estimate-pacing",
     "deckcraft-flag-overflow",
@@ -189,10 +190,13 @@ it("validates additional source patches against their editor path policies", () 
     "texturecraft-check-seams",
     "texturecraft-budget-maps",
     "opendaw-select-alternates",
+    "actual-budget-check-balances",
+    "actual-budget-find-repeats",
     "pireel-import-captions",
     "pireel-correct-all",
     "openpencil-spacing-guides",
     "openpencil-remap-fonts",
+    "openpencil-copy-all-text",
     "openslide-speaker-notes",
     "jspaint-mirror-brush",
     "jspaint-tile-preview",

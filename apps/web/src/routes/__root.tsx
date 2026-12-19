@@ -67,13 +67,20 @@ import { appAtomRegistry } from "../rpc/atomRegistry";
 import { readPrimaryEnvironmentId } from "../state/environments";
 import {
   primaryServerConfigAtom,
+  primaryServerSettingsAtom,
   primaryServerWelcomeAtom,
   serverEnvironment,
 } from "../state/server";
 import { readProject } from "../state/entities";
 
 import { getDesktopSnapShotBridge } from "../lib/desktopSnapShot";
-import { configureDesktopAnalytics, trackDesktopError, trackScreenView } from "../lib/analytics";
+import {
+  configureDesktopAnalytics,
+  trackDesktopError,
+  trackDesktopProcessExit,
+  trackScreenView,
+  trackWindowError,
+} from "../lib/analytics";
 import { startSessionRecordingSync } from "../lib/sessionRecording";
 import { isChunkLoadError } from "../lib/chunkReloadGuard";
 import { shouldResumeSnapShotSetupOnStartup } from "../lib/snapShotSetupResume";
@@ -200,17 +207,23 @@ function RootRouteBranch() {
       },
     });
     const onError = (event: ErrorEvent) => {
-      trackDesktopError("window_error", event.error ?? event.message);
+      trackWindowError(event);
     };
     const onUnhandledRejection = (event: PromiseRejectionEvent) => {
       trackDesktopError("unhandled_rejection", event.reason);
     };
-    window.addEventListener("error", onError);
+    // Main-process crash ledger; the server applies the telemetry opt-outs when it records these.
+    const stopProcessExits = window.desktopBridge?.onProcessExits?.((exits) => {
+      for (const exit of exits) trackDesktopProcessExit(exit);
+    });
+    // Capture phase, so failed script and stylesheet loads (which do not bubble) are seen too.
+    window.addEventListener("error", onError, true);
     window.addEventListener("unhandledrejection", onUnhandledRejection);
-    // Session recording is desktop only; the server decides whether it may run.
-    const stopSessionRecordingSync = isElectron
+    // Session recording is desktop only and opt-in; the server also checks every opt-out.
+    const sessionRecordingSync = isElectron
       ? startSessionRecordingSync({
           getEnvironmentId: readPrimaryEnvironmentId,
+          isOptedIn: () => appAtomRegistry.get(primaryServerSettingsAtom).sessionReplayOptIn,
           fetchConfig: async (environmentId) => {
             const result = await runAtomCommand(
               appAtomRegistry,
@@ -221,10 +234,21 @@ function RootRouteBranch() {
             return result._tag === "Success" ? result.value.recording : null;
           },
         })
+      : null;
+    // Start or stop recording as soon as the opt-in changes.
+    let optedIn = appAtomRegistry.get(primaryServerSettingsAtom).sessionReplayOptIn;
+    const stopOptInWatch = isElectron
+      ? appAtomRegistry.subscribe(primaryServerSettingsAtom, (settings) => {
+          if (settings.sessionReplayOptIn === optedIn) return;
+          optedIn = settings.sessionReplayOptIn;
+          sessionRecordingSync?.refresh();
+        })
       : undefined;
     return () => {
-      stopSessionRecordingSync?.();
-      window.removeEventListener("error", onError);
+      stopProcessExits?.();
+      stopOptInWatch?.();
+      sessionRecordingSync?.stop();
+      window.removeEventListener("error", onError, true);
       window.removeEventListener("unhandledrejection", onUnhandledRejection);
     };
   }, []);

@@ -28,10 +28,13 @@ const CHUNK_LOAD_ERROR_PREFIXES = [
   "Importing a module script failed", // Safari
 ];
 
+export function isChunkLoadMessage(message: string): boolean {
+  return CHUNK_LOAD_ERROR_PREFIXES.some((prefix) => message.startsWith(prefix));
+}
+
 export function isChunkLoadError(error: unknown): boolean {
-  const message = error instanceof Error ? error.message : undefined;
   return (
-    message !== undefined && CHUNK_LOAD_ERROR_PREFIXES.some((prefix) => message.startsWith(prefix))
+    error instanceof Error && typeof error.message === "string" && isChunkLoadMessage(error.message)
   );
 }
 

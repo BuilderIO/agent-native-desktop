@@ -6,6 +6,7 @@ import { createReviewedJobStore } from "./ReviewedJobStore.ts";
 import { expect, it, vi } from "vite-plus/test";
 import { createReviewedInstaller, type ReviewedItem } from "./ReviewedInstaller.ts";
 import { ReviewedConflict, type ReviewedChange } from "./ReviewedTransaction.ts";
+import { withFailureEvidence } from "./ReviewedFailure.ts";
 
 function fixture(jobs?: ReturnType<typeof createReviewedJobStore>) {
   const items: ReviewedItem[] = ["t3:a", "t3:b", "editor:c"].map((id) => ({
@@ -1027,6 +1028,56 @@ it("persists the OS failure category without diagnostics, then clears it on canc
   await next.idle("t3");
   expect(await jobs.read()).toEqual([]);
   await next.close();
+});
+
+it("persists the failed step and cause with the reason, and drops them when the retry fails differently", async () => {
+  await using temp = await NodeFSP.mkdtempDisposable(
+    NodePath.join(NodeOS.tmpdir(), "reviewed-job-"),
+  );
+  const jobs = createReviewedJobStore(temp.path);
+  const job = fixture(jobs);
+  job.apply.mockRejectedValueOnce(
+    new Error("private diagnostic /Users/someone", {
+      cause: withFailureEvidence(new Error("pnpm failed."), {
+        stage: "dependencies",
+        cause: "timeout",
+      }),
+    }),
+  );
+  await job.handle("reviewedInstall", ["t3:a"]);
+  await job.idle("t3");
+  const failure = { kind: "unknown", stage: "dependencies", cause: "timeout" };
+  expect(await jobs.read()).toEqual([
+    { id: "t3:a", attemptId: expect.any(String), phase: "failed", failure },
+  ]);
+  expect(JSON.stringify(await jobs.read())).not.toContain("someone");
+  await job.close();
+  // A restarted host reports the same evidence to the client.
+  const next = fixture(jobs);
+  expect((await next.handle("reviewedList")).reviewedStatus.items[0]?.failure).toEqual(failure);
+  next.apply.mockRejectedValueOnce(new Error("plain failure"));
+  await next.handle("reviewedRetry", ["t3:a"]);
+  await next.idle("t3");
+  expect((await next.handle("reviewedList")).reviewedStatus.items[0]?.failure).toEqual({
+    kind: "unknown",
+  });
+  await next.close();
+});
+
+it("keeps a typed review reason over the step that was running", async () => {
+  const job = fixture();
+  job.apply.mockRejectedValueOnce(
+    withFailureEvidence(
+      new ReviewedConflict({ message: "Conflicts with the other changes.", cause: new Error("x") }),
+      { stage: "patch", cause: "exit" },
+    ),
+  );
+  await job.handle("reviewedInstall", ["t3:a"]);
+  await job.idle("t3");
+  expect((await job.handle("reviewedList")).reviewedStatus.items[0]?.failure).toEqual({
+    kind: "conflict",
+  });
+  await job.close();
 });
 
 it("retains an update only while the exact replacement is still offered", async () => {

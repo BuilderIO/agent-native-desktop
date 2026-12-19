@@ -43,6 +43,7 @@ function scope(app: Listing) {
   if (app.id === t3App.id) return "reviewed";
   if (app.id === "hyperframes") return "studio";
   if (app.id === "opendaw") return "opendaw";
+  if (app.id === "actual-budget") return "actual-budget";
   if (app.id === "pireel") return "pireel";
   if (app.url && !localPackage(app)) {
     if (canOpenSourceEdition(app) && (app.id === "excalidraw" || app.id === "squoosh"))
@@ -166,6 +167,10 @@ export function StoreCapability({ app, importing }: { app: Listing; importing?: 
       case "opendaw":
         return gt(
           "Runs locally in a cross-origin-isolated studio tab with private project storage. The first build needs Node.js 23+ with npm 11 and Rust nightly (rust-src and wasm32-unknown-unknown).",
+        );
+      case "actual-budget":
+        return gt(
+          "Budgets stay in this tab’s local storage. Bank connections and server sync are unavailable.",
         );
       case "pireel":
         return gt(

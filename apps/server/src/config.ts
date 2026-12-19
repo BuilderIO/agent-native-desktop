@@ -27,6 +27,18 @@ declare const __T3CODE_TELEMETRY_CHANNEL__: ReleaseChannel | undefined;
 export const telemetryChannel: ReleaseChannel =
   typeof __T3CODE_TELEMETRY_CHANNEL__ === "undefined" ? "dev" : __T3CODE_TELEMETRY_CHANNEL__;
 
+// Where this build came from, for analytics only; it never changes policy (telemetryChannel does).
+// "team-dmg" is the public team-dmg release pipeline, "proof" an isolated proof build, and
+// anything else, including an unset or unknown value, is "local".
+export const BUILD_ORIGINS = ["team-dmg", "proof", "local"] as const;
+export type BuildOrigin = (typeof BUILD_ORIGINS)[number];
+export const parseBuildOrigin = (value: unknown): BuildOrigin =>
+  BUILD_ORIGINS.find((origin) => origin === value) ?? "local";
+declare const __AGENT_NATIVE_BUILD_ORIGIN__: string | undefined;
+export const buildOrigin: BuildOrigin = parseBuildOrigin(
+  typeof __AGENT_NATIVE_BUILD_ORIGIN__ === "undefined" ? undefined : __AGENT_NATIVE_BUILD_ORIGIN__,
+);
+
 export const DEFAULT_PORT = 3773;
 
 export const RuntimeMode = Schema.Literals(["web", "desktop"]);

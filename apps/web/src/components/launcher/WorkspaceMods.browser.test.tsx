@@ -55,6 +55,13 @@ function store(apps = entries, initialPage: "store" | "home" = "store") {
 }
 
 it("lists workspace apps without a badge and opens them directly from the Store", async () => {
+  installer.mockReturnValue({
+    state: { enabledStarterMods: [], pausedStarterMods: [] },
+    ready: true,
+    resolved: false,
+    error: "sign-in-required",
+    change: vi.fn(),
+  });
   await using screen = await render(store());
   await screen.getByRole("tab", { name: "Apps" }).click();
   await screen.getByRole("combobox", { name: "Sort by" }).click();
@@ -80,6 +87,9 @@ it("lists workspace apps without a badge and opens them directly from the Store"
     .element(screen.getByRole("heading", { name: "About Agent-Native Clips" }))
     .toBeVisible();
   await expect.element(screen.getByText(/Clips is a screen recorder/)).toBeVisible();
+  await screen.getByRole("tab", { name: "Mods" }).click();
+  await expect.element(screen.getByRole("button", { name: "Get Loop selection" })).toBeEnabled();
+  await expect.element(screen.getByText(/Sign in to the app/)).not.toBeInTheDocument();
   expect(open).not.toHaveBeenCalled();
 });
 

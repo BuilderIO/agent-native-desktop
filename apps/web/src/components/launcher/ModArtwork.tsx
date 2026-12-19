@@ -115,6 +115,10 @@ const summaries = new Map([
   ],
   ["figcraft-export-presets", msg("Three PNG sizes in one step")],
   [
+    "figcraft-pdf-page-order",
+    msg("Choose frames and set their order in one PDF without moving them on the canvas."),
+  ],
+  [
     "figcraft-merge-shades",
     msg("Turn six nearly identical grays into one consistent fill across the selection."),
   ],
@@ -298,6 +302,14 @@ const summaries = new Map([
     msg("Find small buttons and links at the current preview size."),
   ],
   ["presenton-flag-overflow", msg("Jump to slides with clipped text.")],
+  [
+    "actual-budget-check-balances",
+    msg("Compare YNAB account balances with transaction totals before importing a file."),
+  ],
+  [
+    "actual-budget-find-repeats",
+    msg("Review transactions with the same account, payee, date and amount."),
+  ],
   ["pireel-import-captions", msg("Bring an SRT file onto the timeline as editable captions.")],
   [
     "pireel-correct-all",
@@ -525,6 +537,10 @@ const summaries = new Map([
     "openpencil-merge-shades",
     msg("Turn six nearly identical grays into one consistent fill across the selection."),
   ],
+  [
+    "openpencil-copy-all-text",
+    msg("Copy text from a frame or several layers in reading order, ready to paste anywhere."),
+  ],
   ["zen-agent-split-view", msg("Tile Zen beside your full Agent Native chat window.")],
   ["zen-ask-my-tabs", msg("Choose pages and edit exactly what goes to your assistant.")],
   ["zen-website-redesign", msg("Save a type size and contrast setting for one site.")],
@@ -637,6 +653,7 @@ const nativeKeys = new Map([
   ["presenton", "presenton-comments"],
   ["opendesign", "opendesign-comments"],
   ["openslide", "openslide-agent-mentions"],
+  ["actual-budget", "actual-budget-check-balances"],
   ["pireel", "pireel-import-captions"],
   ["openpencil", "openpencil-agent-mentions"],
   ["opendaw", "opendaw-strip-silence"],

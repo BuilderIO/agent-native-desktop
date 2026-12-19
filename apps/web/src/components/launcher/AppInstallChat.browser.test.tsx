@@ -936,7 +936,7 @@ it.each(["installed", "unverified", "reload", "review"] as const)(
     const instructions = (index: number) =>
       sendTurn.mock.calls[index]![2].records[0].payload.instructions;
     expect(instructions(0)).toContain("More selections are queued");
-    expect(instructions(0)).not.toContain("Suggest two concrete ideas");
+    expect(instructions(0)).not.toContain("say what you installed by name");
     expect(claimInstallMod(thread, "plannotator", "check-anchors")).toBe(true);
     end(thread.threadId);
     await start;
@@ -944,16 +944,18 @@ it.each(["installed", "unverified", "reload", "review"] as const)(
     const finish = last.run();
     await vi.waitFor(() => expect(sendTurn).toHaveBeenCalledTimes(2));
     if (outcome === "installed") {
-      expect(instructions(1)).toContain("one real task");
+      expect(instructions(1)).toContain("one concrete thing to try");
+      expect(instructions(1)).toContain("how the new feature works");
+      expect(instructions(1)).toContain("ask what they’d like to change");
       expect(instructions(1)).toContain("Never offer source edits");
       expect(instructions(1)).toContain("Settings → Display → Text size");
       expect(instructions(1)).toContain("app_set_setting");
       expect(instructions(1)).not.toContain("Appearance");
       expect(instructions(1)).not.toContain("guide the user through settings");
-      expect(instructions(1)).not.toContain("Optional changes");
+      expect(instructions(1)).not.toContain("Optional change");
     } else {
       expect(instructions(1)).toContain("Report the mixed results");
-      expect(instructions(1)).not.toContain("Suggest two concrete ideas");
+      expect(instructions(1)).not.toContain("say what you installed by name");
     }
     expect(claimInstallMod(thread, "plannotator", "check-overlaps")).toBe(true);
     end(thread.threadId);
@@ -964,7 +966,7 @@ it.each(["installed", "unverified", "reload", "review"] as const)(
 );
 
 it.each([
-  ["plannotator", "Jump from a link that goes nowhere"],
+  ["plannotator", "Jump between edits that touch the same words"],
   ["ghostty", "Select an error"],
 ] as const)("grounds %s suggestions in its actual workflow and available mods", async (id, mod) => {
   using _agent = setupAgent();
@@ -988,6 +990,34 @@ it.each([
   expect(sendTurn).toHaveBeenCalledOnce();
 });
 
+it.each([
+  ["code-server", "Route comments", "Turn a // @Claude", "Ask about selected code"],
+  ["stackedit", "Paste table", "Paste a range of spreadsheet cells", "Check anchors"],
+] as const)(
+  "offers one named listed mod, never a choice or new feature, after a %s install",
+  async (id, name, mod, second) => {
+    using _agent = setupAgent();
+    const thread = nextThread();
+    createThread.mockResolvedValueOnce(thread);
+    const app = startAppInstall(id, () => true);
+    const result = app.run();
+    await vi.waitFor(() => expect(sendTurn).toHaveBeenCalledOnce());
+    const instructions = sendTurn.mock.calls[0]![2].records[0].payload.instructions;
+    expect(instructions).toContain("one concrete thing to try");
+    expect(instructions).toContain("offer to install exactly one, by its exact name");
+    expect(instructions).toContain("never offer a choice between mods");
+    expect(instructions).toContain("Never promise a new feature, control or command");
+    expect(instructions).toContain("Never offer source edits");
+    expect(instructions).toContain(JSON.stringify(name));
+    expect(instructions).toContain(mod);
+    expect(instructions).not.toContain(second);
+    expect(instructions).not.toContain("make the change for them");
+    expect(instructions).not.toContain("adding a control");
+    end(thread.threadId, "interrupted");
+    expect(await result).toBe(false);
+  },
+);
+
 it("offers image work and a specific app change for an editable Squoosh install in one turn", async () => {
   using _agent = setupAgent();
   const thread = nextThread();
@@ -1001,8 +1031,9 @@ it("offers image work and a specific app change for an editable Squoosh install 
   await vi.waitFor(() => expect(sendTurn).toHaveBeenCalledOnce());
   const instructions = sendTurn.mock.calls[0]![2].records[0].payload.instructions;
   expect(instructions).toContain("Compress images and compare quality side by side");
-  expect(instructions).toContain("one real task");
-  expect(instructions).toContain("modifying the app itself");
+  expect(instructions).toContain("one concrete thing to try");
+  expect(instructions).toContain("make the change for them");
+  expect(instructions).toContain("how the app works");
   expect(instructions).toContain("adding a control");
   expect(instructions).not.toContain("Never offer source edits");
   expect(await acquireFromChat(thread, "squoosh", "get", () => false)).toMatchObject({
@@ -1030,7 +1061,7 @@ it("reports a failed tool separately from verified and cancelled siblings, witho
   const instructions = sendTurn.mock.calls[0]![2].records[0].payload.instructions;
   expect(instructions).toContain("Briefly tell the user");
   expect(instructions).toContain("More selections are queued");
-  expect(instructions).not.toContain("Suggest two concrete ideas");
+  expect(instructions).not.toContain("say what you installed by name");
   expect((await acquireFromChat(thread, "opendaw", "get", () => false)).status).toBe("failed");
   end(thread.threadId);
   await result;
@@ -1143,6 +1174,9 @@ it("freezes adjacent same-app Gets at dispatch and claims their exact targets on
   try {
     await vi.waitFor(() => expect(sendTurn).toHaveBeenCalledOnce());
     const targets = ["crop", "background", "size"];
+    const instructions = sendTurn.mock.calls[0]![2].records[0].payload.instructions;
+    expect(instructions).toContain("one invitation for the whole group");
+    expect(instructions).toContain("only if all selections are verified");
     expect(sendTurn.mock.calls[0]![2].records[0].payload.instructions).toContain(
       JSON.stringify({ app: "squoosh", mods: targets }),
     );
@@ -1654,10 +1688,12 @@ it.each(["app", "mod", "missed twice", "declined", "stopped"])(
     const payload = sendTurn.mock.calls[0]![2].records[0].payload;
     expect(payload.installTool).toBe(tool);
     expect(payload.instructions).toContain("After verified success");
-    expect(payload.instructions).toContain("Suggest two concrete ideas");
-    expect(payload.instructions).toContain("modifying the app itself");
+    expect(payload.instructions).toContain("say what you installed by name");
+    expect(payload.instructions).toContain(mod ? "how the new feature works" : "how the app works");
+    expect(payload.instructions).toContain("ask what they’d like to change");
+    expect(payload.instructions).toContain("make the change for them");
     expect(payload.instructions).toContain("adding a control");
-    expect(payload.instructions).toContain("one real task");
+    expect(payload.instructions).toContain("one concrete thing to try");
     expect(payload.instructions).toContain("never ask what’s next");
     const stopped = scenario === "stopped";
     end(
@@ -1911,5 +1947,98 @@ it("routes VS Code (OSS) Get from the Command Palette through the connected agen
   } finally {
     closeEditor("code-server");
     await removeEditor(codeServer);
+  }
+});
+
+it("resumes one Get for the chosen app after Explore without AI, a chat switch, dismissal and reconnect", async () => {
+  using _agent = setupAgent();
+  connected = false;
+  const target = editors.find((entry) => entry.id === "opendaw")!;
+  const lookalike = { ...target, id: "opendaw-lookalike" };
+  const previous = exploringWithoutAI();
+  setExploringWithoutAI(true);
+  const first = nextThread();
+  const second = nextThread();
+  createThread.mockResolvedValueOnce(first).mockResolvedValueOnce(second);
+  const other = "local:other-chat";
+  await using screen = await render(
+    <GTProvider translations={{ en: {} }} locale="en">
+      <TooltipProvider>
+        <input aria-label="Store search" defaultValue="openDAW" />
+        <AppGet app={lookalike} actionLabel="Get" installed={false} busyAppId={null} />
+        <AppGet app={target} actionLabel="Get" installed={false} busyAppId={null} />
+      </TooltipProvider>
+    </GTProvider>,
+  );
+  const router = screen.router!;
+  const buttons = screen.getByRole("button", { name: "Get openDAW", exact: true });
+  const search = screen.getByRole("textbox", { name: "Store search" });
+  try {
+    await buttons.nth(1).click();
+    const picker = readConnectAi()!;
+    expect(picker.context).toBe("Connect AI to finish installing openDAW");
+    expect(createThread).not.toHaveBeenCalled();
+    expect(exploringWithoutAI()).toBe(true);
+
+    await router.navigate({ href: "/local/other-chat" });
+    threadSelection.current = other;
+    (search.element() as HTMLElement).focus();
+    expect(readConnectAi()).toBe(picker);
+    connected = true;
+    completeConnectAi("chatgpt", model, picker);
+    await vi.waitFor(() => expect(sendTurn).toHaveBeenCalledOnce());
+    expect(createThread).toHaveBeenCalledOnce();
+    expect(sendTurn.mock.calls[0]![2].records[0].payload.instructions).toContain(
+      "agent_native_app_get " + JSON.stringify({ app: "opendaw", action: "get" }),
+    );
+    expect(exploringWithoutAI()).toBe(false);
+    expect(await acquireFromChat(first, "opendaw-lookalike", "get", () => false)).toEqual({
+      status: "unavailable",
+    });
+    source.mockResolvedValueOnce({ saved: true });
+    expect(await acquireFromChat(first, "opendaw", "get", () => false)).toMatchObject({
+      installed: true,
+    });
+    expect(await acquireFromChat(first, "opendaw", "get", () => false)).toEqual({
+      status: "unavailable",
+    });
+    end(first.threadId);
+    await expect.element(search).toHaveFocus();
+    expect(threadSelection.current).toBe(other);
+    expect(router.state.location.pathname).toBe("/local/other-chat");
+    expect(openModChat).not.toHaveBeenCalled();
+    expect(createThread).toHaveBeenCalledOnce();
+    expect(sendTurn).toHaveBeenCalledOnce();
+    expect(source).toHaveBeenCalledOnce();
+    expect(source.mock.calls.some(([request]) => request.id === "opendaw-lookalike")).toBe(false);
+    await expect.element(buttons.first()).toBeEnabled();
+
+    source.mockResolvedValue({ apps: [] });
+    await removeEditor(target);
+    connected = false;
+    await buttons.nth(1).click();
+    const retry = readConnectAi()!;
+    expect(retry).toBeTruthy();
+    expect(retry.id).not.toBe(picker.id);
+    closeConnectAi();
+    connected = true;
+    completeConnectAi("chatgpt", model, retry);
+    completeConnectAi("chatgpt", model, picker);
+    expect(createThread).toHaveBeenCalledOnce();
+    await expect.element(buttons.nth(1)).toBeEnabled();
+    connected = false;
+    await buttons.nth(1).click();
+    const fresh = readConnectAi()!;
+    expect(fresh.id).not.toBe(retry.id);
+    connected = true;
+    completeConnectAi("chatgpt", model, fresh);
+    await vi.waitFor(() => expect(sendTurn).toHaveBeenCalledTimes(2));
+    expect(createThread).toHaveBeenCalledTimes(2);
+    expect(sendTurn.mock.calls[1]![0]).toEqual(second);
+    expect(threadSelection.current).toBe(other);
+    expect(openModChat).not.toHaveBeenCalled();
+    end(second.threadId, "interrupted");
+  } finally {
+    setExploringWithoutAI(previous);
   }
 });

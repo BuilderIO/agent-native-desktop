@@ -93,6 +93,77 @@ test("jobs that push run this workflow's own actions", () => {
   }
 });
 
+test("the team DMG queues whole runs: one runs, only the newest waits, none is cancelled", () => {
+  const file = read("workflows/desktop-team-dmg.yml");
+  const top = file.split(/^jobs:\n/m)[0];
+  assert.match(
+    top,
+    /^concurrency:\n {2}group: desktop-team-dmg-run-\$\{\{ github\.ref \}\}\n {2}cancel-in-progress: false\n/m,
+  );
+  assert.doesNotMatch(file, /cancel-in-progress: true/);
+  const all = jobs("workflows/desktop-team-dmg.yml");
+  // Builds queue with their run, so one commit never ships Apple silicon while Intel is replaced.
+  for (const name of ["arm64", "intel", "linux", "editors"]) {
+    assert.doesNotMatch(all[name], /concurrency:/, name);
+  }
+  // A publish group must differ from the run group, or its job would wait on its own run.
+  for (const name of ["publish", "attach-intel", "publish-linux"]) {
+    const group = /concurrency: (\S+)/.exec(all[name])[1];
+    assert.notEqual(group, "desktop-team-dmg-run-${{ github.ref }}", name);
+  }
+  // An older run that finishes late still cannot replace a newer published build.
+  assert.match(file, /published_build > current_build/);
+});
+
+test("desktop checkout retries an interrupted pack once, always for the pinned commit", () => {
+  const checkout = steps(jobs("workflows/desktop-team-dmg.yml").arm64)
+    .find((step) => step.includes("name: Checkout"))
+    .split("        run: |\n")[1];
+  const sha = "a".repeat(40);
+  const attempt = (failure, recover) => {
+    const { status, stdout } = spawnSync(
+      "bash",
+      [
+        "-c",
+        `
+      exec 3>&1
+      recovered=no
+      sleep() { recovered=$RECOVER; echo delay >&3; }
+      git() {
+        case " $* " in
+          *" fetch "*)
+            echo "fetch \${!#}" >&3
+            if [[ "$recovered" == yes ]]; then return 0; fi
+            echo "$FAILURE" >&2
+            return 128 ;;
+          *" checkout "*) echo checkout >&3 ;;
+        esac
+      }
+      ${checkout}`,
+      ],
+      {
+        encoding: "utf8",
+        env: {
+          PATH: process.env.PATH,
+          GITHUB_SERVER_URL: "file:///unused",
+          GITHUB_REPOSITORY: "fixture",
+          GITHUB_SHA: sha,
+          TOKEN: "",
+          FAILURE: failure,
+          RECOVER: recover ? "yes" : "no",
+        },
+      },
+    );
+    return [status === 0, stdout.trim().split("\n")];
+  };
+  const timeout =
+    "error: RPC failed; curl 56 Recv failure: Operation timed out\nfatal: protocol error: bad pack header";
+  const retry = [`fetch ${sha}`, "delay", `fetch ${sha}`];
+  assert.deepEqual(attempt(timeout, true), [true, [...retry, "checkout"]]);
+  assert.deepEqual(attempt(timeout, false), [false, retry]);
+  assert.deepEqual(attempt("fatal: remote error: not our ref", false), [false, [`fetch ${sha}`]]);
+});
+
 const recordScript = read("actions/record-build-tag/action.yml")
   .split(/^ {6}run: \|\n/m)[1]
   .replace(/^ {8}/gm, "")

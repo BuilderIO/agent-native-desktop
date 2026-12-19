@@ -1,3 +1,4 @@
+import { sourcePackages } from "@agent-native/shell/sourcePackages";
 import "../../../test/storeAgent";
 import "~/index.css";
 import {
@@ -52,13 +53,26 @@ const squooshItem = {
   phase: "idle",
 };
 
-function serve({ installerDown = false } = {}) {
+function serve({ installerDown = false, editorMods = false } = {}) {
   source.mockReset().mockImplementation(async ({ action }: { action: string }) => {
     if (action === "localList") return { apps: [] };
     if (action === "catalog") return { base, mods: [t3Mod], editorPatches: ["squoosh"] };
     if (action === "reviewedList") {
       if (installerDown) throw new Error("Installer offline");
-      return { reviewedStatus: { items: [squooshItem], busy: false, canRetry: false } };
+      const items = [squooshItem];
+      if (editorMods) {
+        for (const id of ["openpencil-remap-fonts", "openpencil-spacing-guides"] as const) {
+          const { patchId, manifest } = sourcePackages[id];
+          items.push({
+            ...squooshItem,
+            appId: "openpencil",
+            id: "openpencil:" + patchId,
+            name: manifest.title,
+            description: manifest.summary,
+          });
+        }
+      }
+      return { reviewedStatus: { items, busy: false, canRetry: false } };
     }
     if (action === "modDirectory") return { publicMods: [] };
     return {};
@@ -83,7 +97,7 @@ function launcher(page: "home" | "store") {
   );
 }
 
-async function setup(options?: { installerDown?: boolean }) {
+async function setup(options?: { installerDown?: boolean; editorMods?: boolean }) {
   serve(options);
   await page.viewport(1100, 760);
   onTestFinished(() => {
@@ -200,7 +214,7 @@ it("installs a workspace app from search, uninstalls from the tile and Installed
   const open = button("Open Agent-Native Mail");
   async function capture(view: string) {
     for (const theme of ["light", "dark"] as const) {
-      applyThemeColorPreview(getDefaultThemeColors(theme), theme);
+      applyThemeColorPreview(getDefaultThemeColors(theme), theme, undefined);
       await page.screenshot({
         element: screen.getByRole("main").element(),
         path: "test-results/workspace-" + view + "-" + theme + ".png",
@@ -389,3 +403,57 @@ it("lists a featured app once per Discover category", async () => {
     for (const name of featured) expect(rows).not.toContain(name);
   }
 });
+
+it.each([
+  ["OpenPencil", "FigCraft", 1080, "light"],
+  ["PhotoCraft", "LightCraft", 450, "dark"],
+] as const)(
+  "opens a related editor from %s and returns to the same row and search",
+  async (name, other, width, theme) => {
+    await setup({ editorMods: true });
+    applyThemeColorPreview(getDefaultThemeColors(theme), theme, undefined);
+    await page.viewport(width, 760);
+    await using screen = await render(launcher("store"));
+    await screen.getByRole("tab", { name: "Apps" }).click();
+    const search = screen.getByRole("searchbox");
+    await search.fill(name);
+    const original = screen.getByRole("button", { name: new RegExp("^" + name + " ") }).first();
+    await original.click();
+    const main = screen.getByRole("main").element();
+    const region = screen.getByRole("region", { name, exact: true });
+    const links = region.getByRole("region", { name: "Related apps" });
+    const target = links.getByRole("button", { name: new RegExp("^" + other + " ") });
+    const section = links.element();
+    if (name === "OpenPencil")
+      await expect.element(region.getByText("Remap fonts", { exact: true }).first()).toBeVisible();
+    section.scrollIntoView({ block: "center" });
+    await expect
+      .element(region.getByRole("tab", { name: "Overview" }))
+      .toHaveAttribute("aria-selected", "true");
+    await page.screenshot({
+      element: main,
+      path: "test-results/related-" + name + "-after.png",
+    });
+    await expect.element(target).toBeVisible();
+    expect(links.getByRole("button", { name: /^Get / }).query()).toBeNull();
+    expect(links.getByRole("button", { name: new RegExp("^" + name + " ") }).query()).toBeNull();
+    const top = main.scrollTop;
+    await target.click();
+    const next = screen.getByRole("region", { name: other, exact: true });
+    await expect.element(next).toBeVisible();
+    expect(main.scrollTop).toBe(0);
+    await next.getByRole("button", { name: "Back", exact: true }).click();
+    await expect.element(target).toHaveFocus();
+    expect(main.scrollTop).toBeCloseTo(top, 0);
+    await region.getByRole("button", { name: "Back", exact: true }).click();
+    await expect.element(search).toHaveValue(name);
+    await expect.element(original).toHaveFocus();
+    await search.fill(other);
+    await screen
+      .getByRole("button", { name: new RegExp("^" + other + " ") })
+      .first()
+      .click();
+    await next.getByRole("button", { name: "Back", exact: true }).click();
+    await expect.element(search).toHaveValue(other);
+  },
+);

@@ -688,6 +688,42 @@ it.each(["confirmed", "superseded", "cancelled", "disk", "ambiguous", "committed
   },
 );
 
+it.each([
+  [{ kind: "unknown", stage: "build", cause: "timeout" } as const],
+  [{ kind: "disk-space", stage: "dependencies", cause: "exit" } as const],
+  [{ kind: "unknown" } as const],
+])("keeps the host's failed step with its reason on the job item (%j)", async (failure) => {
+  const { enqueueGet, observeGets, markGetSubmitted } = await import("./reviewedGetQueue");
+  const { rows, options } = burst(
+    "evidence-" + (failure.kind + ("stage" in failure ? failure.stage : "")),
+  );
+  const item = rows[0]!;
+  const attempt = {
+    id: "attempt",
+    requestedId: item.id,
+    operation: "install" as const,
+    phase: "failed" as const,
+  };
+  const failed: ReviewedMod = { ...item, attempt, phase: "failed", failure, canAdapt: false };
+  const install = vi.fn(async () => {
+    markGetSubmitted(item.id, attempt.id);
+    rows[0] = failed;
+    observeGets({ busy: false, canRetry: true, items: [failed] });
+  });
+  const refresh = vi.fn(async () => {
+    rows[0] = failed;
+  });
+  await enqueueGet({ ...options(item), install, refresh });
+  const job = modJobStore.list().find((j) => j.items[0]?.id === item.id);
+  expect(job?.status).toBe("failed");
+  expect(job?.items[0]).toMatchObject({
+    failure: failure.kind,
+    ...("stage" in failure && { failureEvidence: { stage: failure.stage, cause: failure.cause } }),
+  });
+  if (!("stage" in failure))
+    expect(job?.items[0]).not.toHaveProperty("failureEvidence", expect.anything());
+});
+
 it("tracks per-app batch progress and outcomes while keeping item-level cancellation", async () => {
   const { cancelGet, clearModBatch, enqueueGet, getModBatch, markGetSubmitted, observeGets } =
     await import("./reviewedGetQueue");

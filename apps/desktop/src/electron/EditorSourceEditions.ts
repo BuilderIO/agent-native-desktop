@@ -62,7 +62,12 @@ import { extractPatchFiles, sourceModKey, type SourceModAppId } from "./SourceMo
 import { createTeamRevisions, type TeamUpdate } from "./TeamRevisions.ts";
 import * as Schema from "effect/Schema";
 
-import { reviewedBlock, ReviewedError } from "./ReviewedFailure.ts";
+import {
+  reviewedBlock,
+  ReviewedError,
+  withFailureEvidence,
+  type FailureEvidence,
+} from "./ReviewedFailure.ts";
 const isReviewedDraftChanged = Schema.is(ReviewedDraftChanged);
 
 export type { EditorSetupPlan } from "./EditorBuildTools.ts";
@@ -87,6 +92,14 @@ export function buildStartBytes(spec: EditorSourceSpec, cold: boolean) {
   if (cold && spec.id === "presenton") return BUILD_DISK_FLOOR + 6 * GiB;
   const rust = spec.kind === "rust-trunk" || spec.kind === "npm-wasm";
   return BUILD_DISK_FLOOR + (rust && cold ? 8 : 1) * GiB;
+}
+
+// The step a tool run belongs to. Anything this cannot place, such as a git command that only
+// inspects the checkout, stays unnamed rather than guessed.
+function failureStage(program: string, args: readonly string[]): FailureEvidence["stage"] {
+  if (program === "git")
+    return args[0] === "fetch" ? "download" : args[0] === "apply" ? "patch" : undefined;
+  return args[0] === "install" || args[0] === "ci" ? "dependencies" : "build";
 }
 
 // A cold build can run for a long time. Stop stalled tools, while keeping a hard cap on Git.
@@ -289,7 +302,7 @@ export function validEditorPatch(
 
 // Source maps are about two thirds of the output and only help debugging. Keep the bundle and
 // move it out of the shared workspace so the next build starts clean.
-async function finalizePnpmDist(
+async function finalizeWorkspaceDist(
   spec: Pick<EditorSourceSpec, "id" | "name">,
   built: string,
   outDir: string,
@@ -323,6 +336,8 @@ async function checkDirectory(path: string) {
 }
 
 function nodeBuildFailure(
+  spec: EditorSourceSpec,
+  cwd: string,
   message: string,
   stderr: string,
   source?: { workspace: string; delta: string },
@@ -332,17 +347,13 @@ function nodeBuildFailure(
   if (source) {
     const match = /^([^:\r\n]+\.[jt]sx?):(\d{1,7}):(\d{1,5}): ERROR: (.+)$/m.exec(stderr);
     if (match) {
-      const file = NodePath.relative(source.workspace, match[1]!);
+      const file = NodePath.relative(source.workspace, NodePath.resolve(cwd, match[1]!));
       const reason = /has already been declared|Multiple exports/.test(match[4]!)
         ? "duplicate declaration or export"
         : /^(?:Expected|Unexpected|Unterminated)\b/.test(match[4]!)
           ? "syntax error"
           : undefined;
-      if (
-        reason &&
-        file.length <= 200 &&
-        extractPatchFiles("excalidraw", source.delta)?.includes(file)
-      )
+      if (reason && file.length <= 200 && extractPatchFiles(spec.id, source.delta)?.includes(file))
         return new ReviewedConflict({
           message: `Fix the ${reason} at ${file}:${match[2]}:${match[3]}.`,
           sourceBuild: true,
@@ -549,6 +560,7 @@ async function loadBasePatches(spec: EditorSourceSpec, dir?: string) {
 }
 
 function workspaceGuide(spec: EditorSourceSpec) {
+  const allowedPaths = `- Allowed paths: ${spec.editableRoots.map((r) => `\`${r}${r.endsWith("/") ? "**" : ""}\``).join(" and ")}.`;
   const proposal = modProposalGuide({
     app: spec.id,
     name: spec.name,
@@ -563,7 +575,7 @@ function workspaceGuide(spec: EditorSourceSpec) {
       `Pinned upstream: ${spec.source} (${spec.version} @ ${spec.revision.slice(0, 12)})`,
       "",
       "You are editing plain static HTML, CSS, and JavaScript source for this app.",
-      `- Allowed paths: ${spec.editableRoots.map((r) => `\`${r}**\``).join(" and ")}.`,
+      allowedPaths,
       "- Do NOT edit files outside those paths.",
       modEditingGuide(".js, .mjs, .css, .html, .json, .svg, .txt or .md"),
       "",
@@ -599,7 +611,7 @@ function workspaceGuide(spec: EditorSourceSpec) {
             "- Skyline is an unofficial client. Never add the Telegram logo or any other Telegram mark.",
           ]
         : []),
-      `- Allowed paths: ${spec.editableRoots.map((r) => `\`${r}**\``).join(" and ")}.`,
+      allowedPaths,
       `- Do NOT edit \`package.json\`, ${lockfile}, build or TypeScript configs, or files outside those paths.`,
       modEditingGuide(
         (spec.extraExtensions?.map((extension) => extension + ", ").join("") ?? "") +
@@ -731,7 +743,9 @@ export function createEditorSourceEditions(
         ? args[0] === "fetch"
           ? "downloading"
           : undefined
-        : args[0] === "install" || args[0] === "ci"
+        : args[0] === "install" ||
+            args[0] === "ci" ||
+            (args[1] === "workspaces" && args[2] === "focus")
           ? "installing"
           : "building";
     if (!stage || job.stage === stage) return;
@@ -795,6 +809,7 @@ export function createEditorSourceEditions(
       let bytes = 0;
       let failure: Error | undefined;
       let stopped: Error | undefined;
+      let stoppedBecause: "timeout" | "output-limit" | undefined;
       const stop = () => {
         try {
           if (child.pid) return void process.kill(-child.pid, "SIGKILL");
@@ -808,12 +823,21 @@ export function createEditorSourceEditions(
         failure = stopped = error;
         stop();
       };
-      const deadline = editorCommandDeadline(program, fail, opts.timeout);
+      const deadline = editorCommandDeadline(
+        program,
+        (error) => {
+          if (!failure) stoppedBecause = "timeout";
+          fail(error);
+        },
+        opts.timeout,
+      );
       const collect = (stream: "stdout" | "stderr") => (chunk: Buffer) => {
         if (failure) return;
         bytes += chunk.length;
-        if (bytes > 24 * 1024 * 1024)
+        if (bytes > 24 * 1024 * 1024) {
+          if (!failure) stoppedBecause = "output-limit";
           return fail(new Error(`${program} printed more output than it may.`));
+        }
         deadline.output();
         output[stream].push(chunk);
       };
@@ -835,6 +859,18 @@ export function createEditorSourceEditions(
         if (signal?.aborted) {
           reject(signal.reason);
         } else if (error) {
+          // Only what the runner itself saw: its deadline, its output cap, a missing binary or a
+          // numeric exit. A signal or an unexplained error names a step but no cause.
+          const cause =
+            stoppedBecause ??
+            ((error as NodeJS.ErrnoException).code === "ENOENT"
+              ? "tool-missing"
+              : !failure && typeof code === "number"
+                ? "exit"
+                : undefined);
+          const stage = failureStage(program, args);
+          const found: FailureEvidence = { ...(stage && { stage }), ...(cause && { cause }) };
+          const settle = (error: Error) => reject(withFailureEvidence(error, found));
           const message =
             (error as NodeJS.ErrnoException).code === "ENOENT"
               ? `Finish setting up ${spec.name} build tools and try again.`
@@ -857,7 +893,7 @@ export function createEditorSourceEditions(
                     NodePath.relative(opts.source!.workspace, NodePath.resolve(cwd, match[1]!)),
               );
               if (path)
-                return reject(
+                return settle(
                   new ReviewedConflict({
                     message: `Fix the Rust compiler error at ${path}:${match[2]}:${match[3]}.`,
                     sourceBuild: true,
@@ -866,9 +902,18 @@ export function createEditorSourceEditions(
                 );
             }
           }
-          reject(
-            spec.kind === "node-vite" && program === "node"
-              ? nodeBuildFailure(detail, stderr, !failure && code === 1 ? opts.source : undefined)
+          settle(
+            (spec.kind === "node-vite" ||
+              spec.kind === "bun-vite" ||
+              spec.kind === "pnpm-esbuild") &&
+              (program === "node" || program === "bun")
+              ? nodeBuildFailure(
+                  spec,
+                  cwd,
+                  detail,
+                  stderr,
+                  !failure && code === 1 ? opts.source : undefined,
+                )
               : new Error(detail),
           );
         } else {
@@ -1029,7 +1074,10 @@ export function createEditorSourceEditions(
       next: State,
       opts: { readonly deferCleanup?: boolean } = {},
     ) {
-      const stage = NodePath.join(paths.appDir, NodeCrypto.randomUUID());
+      const stage = NodePath.join(
+        paths.appDir,
+        `.editions-${NodeCrypto.randomBytes(16).toString("hex")}.tmp`,
+      );
       await NodeFSP.writeFile(stage, JSON.stringify(next), { flag: "wx", flush: true });
       try {
         await unchanged(old);
@@ -1968,6 +2016,25 @@ export function createEditorSourceEditions(
             await NodeFSP.rm(outDir, { recursive: true, force: true });
             await NodeFSP.rename(sourceOut, outDir);
             await NodeFSP.rm(ngOut, { recursive: true, force: true });
+          } else if (spec.kind === "yarn-workspace") {
+            const yarn = ".yarn/releases/yarn-4.17.1.cjs";
+            const env = { YARN_ENABLE_IMMUTABLE_INSTALLS: "1" };
+            await run(spec, workspace, "node", [yarn, "workspaces", "focus", "@actual-app/web"], {
+              env,
+              timeout: 900_000,
+            });
+            await run(spec, workspace, "node", [yarn, "workspace", "plugins-service", "build"], {
+              env,
+              timeout: 300_000,
+            });
+            await run(
+              spec,
+              workspace,
+              "node",
+              [yarn, "workspace", "@actual-app/web", "build:browser"],
+              { env, timeout: 600_000, ...(latest && { source: { workspace, delta: latest } }) },
+            );
+            await finalizeWorkspaceDist(spec, NodePath.join(webDir, "build"), outDir);
           } else if (spec.kind === "node-vite") {
             warm =
               (await ensureNodeDeps(before, buildSignals.get(id) ?? recovery?.signal)) !==
@@ -1992,7 +2059,7 @@ export function createEditorSourceEditions(
               {
                 env: buildEnv,
                 timeout: 300_000,
-                ...(spec.id === "excalidraw" && latest && { source: { workspace, delta: latest } }),
+                ...(latest && { source: { workspace, delta: latest } }),
               },
             );
           } else if (isPnpmEditorSource(spec)) {
@@ -2006,8 +2073,9 @@ export function createEditorSourceEditions(
             await run(spec, webDir, spec.build.program, [...spec.build.args], {
               env: buildEnv,
               timeout: 900_000,
+              ...(latest && { source: { workspace, delta: latest } }),
             });
-            await finalizePnpmDist(spec, built, outDir);
+            await finalizeWorkspaceDist(spec, built, outDir);
           } else if (spec.kind === "bun-vite") {
             await ensureBunDepsAndPrereqs(workspace);
             const viteCandidates = [
@@ -2043,6 +2111,7 @@ export function createEditorSourceEditions(
               {
                 env: buildEnv,
                 timeout: 300_000,
+                ...(latest && { source: { workspace, delta: latest } }),
               },
             );
             if (inPlace) {
@@ -3924,6 +3993,7 @@ export function createEditorSourceEditions(
         id !== "openpencil" &&
         id !== "openslide" &&
         id !== "opendaw" &&
+        id !== "actual-budget" &&
         id !== "pireel"
       ) {
         if (!fallback) {
@@ -3991,14 +4061,17 @@ export function createEditorSourceEditions(
       if (!(await exists(root))?.isDirectory() || !(await exists(paths.appDir))?.isDirectory())
         return;
       const state = await read();
-      if (!state?.active) return;
       const kept = new Set(
-        [state.active, state.prior, state.stock, state.saved, state.previous, state.preview]
+        [state?.active, state?.prior, state?.stock, state?.saved, state?.previous, state?.preview]
           .filter((item) => item !== undefined)
           .map((item) => item.id),
       );
-      for (const name of await NodeFSP.readdir(paths.appDir)) {
-        if (
+      for (const entry of await NodeFSP.readdir(paths.appDir, { withFileTypes: true })) {
+        const { name } = entry;
+        if (entry.isFile() && /^\.editions-[a-f0-9]{32}\.tmp$/.test(name)) {
+          await NodeFSP.rm(NodePath.join(paths.appDir, name), { force: true });
+        } else if (
+          state?.active &&
           /^(?:edition|workspace|original|fetch|reviewed)-[a-zA-Z0-9]{6}$/.test(name) &&
           !kept.has(name)
         )

@@ -37,18 +37,30 @@ const cases = [
   },
 ] as const;
 
-function fixture(root: string, id: (typeof cases)[number]["id"], minDarwinMajor = 0) {
+function fixture(
+  root: string,
+  id: (typeof cases)[number]["id"] | "bruno" | "drawio",
+  minDarwinMajor = 0,
+) {
   const manifest = NATIVE_EXTERNAL_APP_MANIFESTS[id];
   const body = `synthetic ${id} image`;
   const launches: { file: string; args: readonly string[]; env: NodeJS.ProcessEnv }[] = [];
-  const helper = {
+  const makeHelper = () => ({
     prepare: vi.fn(async () => "test-helper"),
     start: vi.fn(async (_pid: number, _path: string) => {}),
     stop: vi.fn(),
-  };
+  });
+  const helper = makeHelper();
+  const comparison = makeHelper();
+  const helpers = new Map<string, typeof helper>();
   let live = false;
   const runner: NativeExternalRunner = {
-    createStoreTool: () => helper,
+    createStoreTool: (_bundle, _profile, key) => {
+      const tool =
+        id === "bruno" ? makeHelper() : key === "compare-revisions" ? comparison : helper;
+      helpers.set(key, tool);
+      return tool;
+    },
     fetchImpl: async () => new Response(body),
     execFile: async (file, args) => {
       if (file === "/bin/ps" && live) {
@@ -89,6 +101,9 @@ function fixture(root: string, id: (typeof cases)[number]["id"], minDarwinMajor 
     launches,
     manifest,
     helper,
+    helpers,
+
+    comparison,
     run: () => {
       live = true;
     },
@@ -219,3 +234,58 @@ describe.each(cases)("$id", (entry) => {
     expect(await NodeFSP.readFile(external, "utf8")).toBe("{}");
   });
 });
+
+it.each([
+  ["check-import", "compare-environments"],
+  ["compare-environments", "check-import"],
+] as const)("runs Bruno tools independently with %s first", async (first, second) => {
+  await using tmp = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "bruno-"));
+  const { apps, helpers, run, launches, manifest } = fixture(tmp.path, "bruno");
+  const installed = await apps.install("bruno");
+  expect(manifest.systemAppNames).toEqual([]);
+  expect(manifest.normalizeVersion?.("9.9.9")).toBeNull();
+  await apps.setMod("bruno", first, true);
+  run();
+  await apps.launch("bruno");
+  expect(launches[0]?.args).toEqual([
+    "--user-data-dir=" + NodePath.join(installed.profileDir, "data"),
+  ]);
+  expect(launches[0]?.env.HOME).toBe(NodePath.join(installed.profileDir, "home"));
+  expect(helpers.get(first)?.start).toHaveBeenCalledWith(process.pid, installed.appPath);
+  expect(helpers.get(second)?.start).not.toHaveBeenCalled();
+  await apps.setMod("bruno", second, true);
+  expect(helpers.get(second)?.start).toHaveBeenCalledWith(process.pid, installed.appPath);
+  expect((await apps.setMod("bruno", first, false)).enabledMods).toEqual([second]);
+  expect(helpers.get(first)?.stop).toHaveBeenCalledOnce();
+  expect(helpers.get(second)?.stop).not.toHaveBeenCalled();
+  expect((await apps.setMod("bruno", second, false)).enabledMods).toEqual([]);
+  await expect(apps.remove("bruno")).rejects.toThrow(/Quit/);
+});
+
+it.each([true, false])(
+  "keeps draw.io menu tools independent, comparison first %s",
+  async (compareFirst) => {
+    await using tmp = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "drawio-"));
+    const { apps, helper, comparison, launches, run } = fixture(tmp.path, "drawio");
+    const installed = await apps.install("drawio");
+    const order = ["compare-revisions", "loose-connectors"];
+    if (!compareFirst) order.reverse();
+    await apps.setMod("drawio", order[0]!, true);
+    run();
+    await apps.launch("drawio");
+    expect(launches[0]?.args).toEqual([
+      "--user-data-dir=" + NodePath.join(installed.profileDir, "data"),
+      "--disable-update",
+    ]);
+    await apps.setMod("drawio", order[1]!, true);
+    for (const tool of [helper, comparison])
+      expect(tool.start).toHaveBeenCalledWith(process.pid, installed.appPath);
+    expect((await apps.setMod("drawio", "loose-connectors", false)).enabledMods).toEqual([
+      "compare-revisions",
+    ]);
+    expect(helper.stop).toHaveBeenCalledOnce();
+    expect(comparison.stop).not.toHaveBeenCalled();
+    await apps.setMod("drawio", "compare-revisions", false);
+    expect(comparison.stop).toHaveBeenCalledOnce();
+  },
+);

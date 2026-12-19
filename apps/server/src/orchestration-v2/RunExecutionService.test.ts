@@ -1866,6 +1866,7 @@ it.effect("ingests new member threads of an owned child after the root turn term
             runStarted: (input) =>
               Ref.update(requests, (current) => [...current, `started:${input.runId}`]),
             turnCompleted: () => Effect.void,
+            turnItemObserved: () => Effect.void,
             runSettled: (input) =>
               Ref.update(requests, (current) => [
                 ...current,

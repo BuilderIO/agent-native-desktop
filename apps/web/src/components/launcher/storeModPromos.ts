@@ -385,6 +385,18 @@ const picks = [
     search: "flag overflow presenton",
   },
   {
+    id: "actual-budget-check-balances",
+    appId: "actual-budget",
+    name: msg("Check balances"),
+    search: "ynab json import verify account balances",
+  },
+  {
+    id: "actual-budget-find-repeats",
+    appId: "actual-budget",
+    name: msg("Find possible duplicates"),
+    search: "find duplicate payments transactions",
+  },
+  {
     id: "pireel-import-captions",
     appId: "pireel",
     name: msg("Import captions"),
@@ -463,6 +475,12 @@ const picks = [
     appId: "openpencil",
     name: msg("Merge shades"),
     search: "merge shades",
+  },
+  {
+    id: "openpencil-copy-all-text",
+    appId: "openpencil",
+    name: msg("Copy all text"),
+    search: "copy all text",
   },
   {
     id: "univer-agent-mentions",
@@ -682,6 +700,12 @@ const picks = [
     appId: "figcraft",
     name: msg("Stress test text", { $context: "FigCraft Text menu command" }),
     search: "stress test text",
+  },
+  {
+    id: "figcraft-pdf-page-order",
+    appId: "figcraft",
+    name: msg("PDF page order"),
+    search: "pdf page order export selected frames",
   },
   {
     id: "figcraft-check-tap-zones",

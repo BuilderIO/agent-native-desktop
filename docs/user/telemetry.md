@@ -4,7 +4,7 @@ This fork sends no telemetry to upstream T3 or Axiom. It sends usage analytics t
 
 ## Product usage events
 
-Events carry a random per-install ID and a per-run session ID (except for agent feedback) and contain metadata only: route name (never a thread or project ID), app name, provider, catalog model name (non-catalog models report as custom), reasoning effort, permission mode, turn/request outcome, duration, release channel, app version, platform, sanitized WSL distribution family (never custom distro names), and token counts (child-agent token counts reported separately). When a T3 Connect account or device is linked, an `install.owner_observed` event carries a one-way hash of that account or device ID. Provider (OpenAI or Claude) account IDs are never sent.
+Events carry a random per-install ID and a per-run session ID (except for agent feedback) and contain metadata only: route name (never a thread or project ID), app name, provider, catalog model name (non-catalog models report as custom), reasoning effort, permission mode, turn/request outcome, whether a request used any tool (none, some, or unknown, with a rough count; never which tool or what it touched), duration, release channel, app version, platform, sanitized WSL distribution family (never custom distro names), and token counts (child-agent token counts reported separately). When a T3 Connect account or device is linked, an `install.owner_observed` event carries a one-way hash of that account or device ID. Provider (OpenAI or Claude) account IDs are never sent.
 
 When PostHog is configured, the desktop app also records anonymous session replays of layout, clicks, and scrolling with all text, inputs, images, video, canvas, frames, and webviews masked before leaving the machine (no console output or network requests). Replays stop within a minute of turning product usage data off.
 
@@ -28,7 +28,7 @@ Optional tool for agents to report Agent-Native bugs or missing capabilities to 
 - **When I ask**: Agents submit a report only when you ask, shown as an interactive approval card before anything leaves your machine.
 - **Automatic**: Also sends minimal automated reports (problem kind + tool/command name only - no text or conversation) when an agent hits a T3 tool failure; enables `t3 feedback` CLI reporting (up to 10/hour).
 
-Approval cards show exact payloads (expected/actual/workaround, turn outline with no text, and optional **Include the conversation** up to 16 KB). File paths, usernames, hostnames, git remotes, and secret-like strings are scrubbed before saving, and reports use one-off random IDs. Inspect local reports with `t3 feedback list [--json]`.
+Approval cards show exact payloads (expected/actual/workaround, turn outline with no text, and optional **Include the conversation** up to 16 KB). File paths, usernames, hostnames, git remotes, and secret-like strings are scrubbed before saving, and reports use one-off random IDs. Reports go only to Agent-Native Analytics, never to PostHog or Amplitude, and nothing is sent while telemetry is off. Inspect local reports with `t3 feedback list [--json]`.
 
 ## Agent activity for mobile notifications
 
