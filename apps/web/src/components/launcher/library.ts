@@ -1899,16 +1899,30 @@ function measureGet(
   startedAt = Date.now(),
 ) {
   trackDesktopEvent("desktop.app.install_started", app);
-  return (outcome: "installed" | "cancelled" | "unverified", errorCategory = "unknown") => {
-    const result = { ...app, durationMs: Math.max(0, Date.now() - startedAt) };
+  return (
+    outcome: "installed" | "cancelled" | "unverified",
+    errorCategory?: string,
+    stage?: "agent_timeout",
+  ) => {
+    const result = {
+      ...app,
+      durationMs: Math.max(0, Date.now() - startedAt),
+      ...(stage ? { stage } : {}),
+    };
     if (outcome === "installed") {
       const version =
         app.appKind === "workspace" ? undefined : session.library.installed[app.appId]?.version;
       trackDesktopEvent("desktop.app.installed", { ...result, ...(version ? { version } : {}) });
     } else if (outcome === "cancelled") {
       trackDesktopEvent("desktop.app.install_cancelled", result);
+    } else if (stage === "agent_timeout" && errorCategory === undefined) {
+      trackDesktopEvent("desktop.app.install_unverified", { ...result, action: "get" });
     } else {
-      trackDesktopEvent("desktop.app.install_failed", { ...result, action: "get", errorCategory });
+      trackDesktopEvent("desktop.app.install_failed", {
+        ...result,
+        action: "get",
+        errorCategory: errorCategory ?? "unknown",
+      });
     }
   };
 }
@@ -2003,10 +2017,15 @@ async function runStoreInstall(
       : declined || install.signal.aborted
         ? "cancelled"
         : "unverified";
-    finishGet(
-      install.failureCategory ? "unverified" : outcome,
-      install.failureCategory ?? errorCategory,
-    );
+    // The agent deadline cancels the turn even when its installer already returned a receipt.
+    if (install.failureCategory === "timeout") {
+      finishGet(receipt && verified() ? "installed" : "unverified", errorCategory, "agent_timeout");
+    } else {
+      finishGet(
+        install.failureCategory ? "unverified" : outcome,
+        install.failureCategory ?? errorCategory,
+      );
+    }
     install.finish(outcome);
   }
 }

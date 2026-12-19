@@ -92,6 +92,11 @@ visiting hosted web without an authenticated connection does not count as produc
 - **Active users.** `distinct_id` is the stable per-install id, and PostHog person profiles stay
   off, so daily, weekly and monthly active installs and retention count distinct installs from
   `app_entered`, `pageview` or `server.boot.heartbeat`. Users stay anonymous until an account exists.
+- **Store Get.** `stage=agent_timeout` means the client stopped waiting for a terminal agent turn.
+  Count the install separately. A receipt still verified at the deadline gives `desktop.app.installed`,
+  a reported installer failure keeps `desktop.app.install_failed` and its category, and missing evidence
+  gives `desktop.app.install_unverified`. Keep that last group separate in failure rates. Older
+  `install_failed` events with `errorCategory=timeout` can include all three outcomes.
 - **Publish intent.** `desktop.publish_app.clicked` and `desktop.publish_mod.clicked` record a human
   click on Publish app or Publish mod through `trackPublishIntent`
   ([`publishIntent.ts`](../../apps/web/src/lib/publishIntent.ts)). The only property is `source`, a
