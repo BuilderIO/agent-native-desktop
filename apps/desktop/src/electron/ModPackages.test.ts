@@ -190,6 +190,8 @@ it("validates additional source patches against their editor path policies", () 
     "texturecraft-check-seams",
     "texturecraft-budget-maps",
     "opendaw-select-alternates",
+    "actual-budget-check-balances",
+    "actual-budget-find-repeats",
     "pireel-import-captions",
     "pireel-correct-all",
     "openpencil-spacing-guides",
