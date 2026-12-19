@@ -878,7 +878,6 @@ describe("composerDraftStore context persistence", () => {
           bytes.resolve(replacement.dataUrl);
           expect(await saving).toBe(true);
         }
-        await vi.advanceTimersByTimeAsync(300);
         const attachments = action === "remove" ? [] : [replacement];
         expect(savedDraft().attachments).toEqual(attachments);
         editor.setPrompt(threadRef, "edited draft");
@@ -913,6 +912,22 @@ describe("composerDraftStore context persistence", () => {
         expect(uploader.getComposerDraft(threadRef)?.persistedAttachments).toEqual(expected);
       },
     );
+
+    it("keeps a saved image usable when removal cannot be written, then allows retry", async () => {
+      const uploader = (await openStore()).getState();
+      await saveFirstImage(uploader);
+      const original = uploader.getComposerDraft(threadRef);
+      vi.spyOn(sharedStorage, "setItem").mockImplementationOnce(() => {
+        throw new DOMException("Storage full", "QuotaExceededError");
+      });
+
+      uploader.removeImage(threadRef, image.id);
+      expect(uploader.getComposerDraft(threadRef)).toBe(original);
+      expect(savedDraft().attachments).toEqual([image]);
+
+      uploader.removeImage(threadRef, image.id);
+      expect(savedDraft()).toMatchObject({ prompt: "uploader draft", attachments: [] });
+    });
 
     it("honors an explicit local removal even when another tab edited the prompt", async () => {
       const uploader = (await openStore()).getState();
