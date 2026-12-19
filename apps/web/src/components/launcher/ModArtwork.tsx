@@ -115,6 +115,10 @@ const summaries = new Map([
   ],
   ["figcraft-export-presets", msg("Three PNG sizes in one step")],
   [
+    "figcraft-pdf-page-order",
+    msg("Choose frames and set their order in one PDF without moving them on the canvas."),
+  ],
+  [
     "figcraft-merge-shades",
     msg("Turn six nearly identical grays into one consistent fill across the selection."),
   ],

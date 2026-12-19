@@ -221,6 +221,9 @@ const descriptions: Readonly<Record<string, string>> = {
   "super-productivity-quick-capture": msg(
     "Type a task, date, #project and duration in one line. Press Enter to save.",
   ),
+  "figcraft-pdf-page-order": msg(
+    "Choose frames and set their order in one PDF without moving them on the canvas.",
+  ),
   "figcraft-merge-shades": msg(
     "Turn six nearly identical grays into one consistent fill across the selection.",
   ),

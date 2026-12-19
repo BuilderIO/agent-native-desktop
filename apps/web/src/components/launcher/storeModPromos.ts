@@ -684,6 +684,12 @@ const picks = [
     search: "stress test text",
   },
   {
+    id: "figcraft-pdf-page-order",
+    appId: "figcraft",
+    name: msg("PDF page order"),
+    search: "pdf page order export selected frames",
+  },
+  {
     id: "figcraft-check-tap-zones",
     appId: "figcraft",
     name: msg("Check tap zones", { $context: "FigCraft Dev Mode Measurements command" }),
