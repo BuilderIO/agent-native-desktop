@@ -1,4 +1,6 @@
 {
+  "33bb34629e33cf8f": "Zamień frazę w nazwach zaznaczonych warstw bez zmiany tekstu na płótnie.",
+  "681c48929abccd06": "Zmień nazwy zaznaczonych warstw, zachowując resztę każdej nazwy.",
   "3c81baea9a5acc65": "Zaznacz powtórzone strony do sprawdzenia i zachowaj pierwsze wystąpienie każdej z nich.",
   "9794c2f010c6e4c5": "Znajdź powtarzające się strony",
   "b705f7eddbbd2d52": "Znajdź powtarzające się strony w połączonym pliku PDF.",
@@ -15,6 +17,7 @@
   "422ced5cda40580e": "Pobieranie gałęzi bazowej",
   "47e6147265a28164": "Checkout plików",
   "4735345a111c1581": "Inicjowanie submodułów",
+  "fcb6bc839a758de4": "Znajdź i zamień w nazwach warstw",
   "fd07736396b009c5": "Uruchamianie skryptu konfiguracji",
   "cbbdd0430fbe5fea": "Uruchamianie agenta",
   "07e44eb170a90112": "Zatrzymane przez użytkownika",

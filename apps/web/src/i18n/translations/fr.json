@@ -1,4 +1,6 @@
 {
+  "33bb34629e33cf8f": "Remplacez une expression dans les noms des calques sélectionnés sans modifier le texte de la zone de travail.",
+  "681c48929abccd06": "Renommez les calques sélectionnés en conservant le reste de chaque nom.",
   "3c81baea9a5acc65": "Sélectionnez les pages en double pour les vérifier et conservez la première occurrence de chacune.",
   "9794c2f010c6e4c5": "Repérer les pages en double",
   "b705f7eddbbd2d52": "Repérez les doublons dans un PDF fusionné.",
@@ -15,6 +17,7 @@
   "422ced5cda40580e": "Récupérer la branche de base",
   "47e6147265a28164": "Extraire les fichiers",
   "4735345a111c1581": "Initialiser les sous-modules",
+  "fcb6bc839a758de4": "Rechercher et remplacer dans les noms de calques",
   "fd07736396b009c5": "Exécuter le script de configuration",
   "cbbdd0430fbe5fea": "Démarrer l’agent",
   "07e44eb170a90112": "Arrêté par l'utilisateur",

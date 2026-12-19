@@ -1,4 +1,6 @@
 {
+  "33bb34629e33cf8f": "Replace a phrase across selected layer names without changing the text on your canvas.",
+  "681c48929abccd06": "Rename selected layers while keeping the rest of each name.",
   "3c81baea9a5acc65": "Select repeated pages for review and keep the first copy of each.",
   "9794c2f010c6e4c5": "Find duplicate pages",
   "b705f7eddbbd2d52": "Spot repeats in a merged PDF.",
@@ -15,6 +17,7 @@
   "422ced5cda40580e": "Fetch base branch",
   "47e6147265a28164": "Check out files",
   "4735345a111c1581": "Init submodules",
+  "fcb6bc839a758de4": "Find and replace layer names",
   "fd07736396b009c5": "Run setup script",
   "cbbdd0430fbe5fea": "Start agent",
   "07e44eb170a90112": "Stopped by user",

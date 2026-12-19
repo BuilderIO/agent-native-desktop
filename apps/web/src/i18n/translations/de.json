@@ -1,4 +1,6 @@
 {
+  "33bb34629e33cf8f": "Ersetze einen Ausdruck in ausgewählten Ebenennamen, ohne den Text auf der Leinwand zu ändern.",
+  "681c48929abccd06": "Benenne ausgewählte Ebenen um und behalte den Rest jedes Namens bei.",
   "3c81baea9a5acc65": "Wähle wiederholte Seiten zur Prüfung aus und behalte jeweils die erste Kopie.",
   "9794c2f010c6e4c5": "Doppelte Seiten finden",
   "b705f7eddbbd2d52": "Finde doppelte Seiten in einer zusammengeführten PDF.",
@@ -15,6 +17,7 @@
   "422ced5cda40580e": "Basis-Branch fetchen",
   "47e6147265a28164": "Dateien auschecken",
   "4735345a111c1581": "Submodule initialisieren",
+  "fcb6bc839a758de4": "Ebenennamen durchsuchen und ersetzen",
   "fd07736396b009c5": "Setup-Skript ausführen",
   "cbbdd0430fbe5fea": "Agent starten",
   "07e44eb170a90112": "Vom Benutzer gestoppt",
