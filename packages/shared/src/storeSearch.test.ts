@@ -67,3 +67,36 @@ describe("store search typos", () => {
     expect(ids("slide")).toEqual([]);
   });
 });
+
+describe("finding a mod by the problem it solves", () => {
+  const mods = [
+    { modFor: "audacity", name: "Detect plosives", text: "Label pops in a recording" },
+    { modFor: "audacity", name: "Tame sibilance", text: "Soften harsh sounds" },
+    { modFor: "pireel", name: "Find and replace", text: "Correct a name across captions" },
+    { modFor: "excalidraw", name: "Fixed Dark Mode", text: "Keep ink and photo colors true" },
+    { modFor: "univer", name: "Unpivot columns", text: "Month columns into rows" },
+    { modFor: "pireel", name: "Import captions", text: "Import subtitles" },
+  ];
+  const find = createStoreSearch(mods, (row) => row);
+  it.each([
+    ["mic pop finder", "Detect plosives"],
+    ["fix my subtitle typos", "Find and replace"],
+    ["make the canvas easier on my eyes at night", "Fixed Dark Mode"],
+  ])("returns the existing listing for %s", (query, title) => {
+    expect(find(query).map((m) => m.name)).toEqual([title]);
+  });
+  it.each([
+    "translate my subtitles to German",
+    "export captions as SRT",
+    "create a pivot table",
+    "remove background noise",
+    "quantum chemistry lab",
+  ])("leaves %s empty", (query) => {
+    expect(find(query)).toEqual([]);
+  });
+  it("never adds an unavailable mod or replaces an exact match", () => {
+    const direct = { modFor: "another", name: "Mic pop finder", text: "" };
+    expect(createStoreSearch([...mods, direct], (row) => row)("mic pop finder")).toEqual([direct]);
+    expect(createStoreSearch(mods.slice(1), (row) => row)("mic pop finder")).toEqual([]);
+  });
+});

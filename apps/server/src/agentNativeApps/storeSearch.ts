@@ -3,7 +3,7 @@ import {
   guestModListings,
   nativeToolListings,
 } from "@t3tools/shared/storeModListings";
-import { rankStore } from "@t3tools/shared/storeSearch";
+import { rankStore, relatedStoreMods } from "@t3tools/shared/storeSearch";
 import * as DateTime from "effect/DateTime";
 import { firstPartyAppName, T3_APP_ID, T3_APP_NAME } from "@agent-native/shell/appNames";
 import { DESKTOP_WORKSPACES, GUEST_STARTER_APPS } from "@agent-native/shell/appProfile";
@@ -436,6 +436,26 @@ export function searchStoreApps(query: string | undefined, category: string | un
     ? listings.filter(({ listing }) => listing.category.toLowerCase() === wanted)
     : listings;
   return rankStore(pool, query ?? "", (row) => row).map((row) => row.listing);
+}
+
+// Only fall back after an empty search. Keep the mod and its actual host together,
+// and show only the matching capability to the agent.
+export function suggestStoreMods(query: string, category: string | undefined): StoreApp[] {
+  const wanted = category?.trim().toLowerCase();
+  const candidates = storeSearchCatalog.flatMap((app) =>
+    wanted && app.category.toLowerCase() !== wanted ? [] : app.mods.map((mod) => ({ app, mod })),
+  );
+  const matches = relatedStoreMods(candidates, query, ({ app, mod }) => ({
+    name: mod.title,
+    modFor: app.id,
+    text: app.name + " " + mod.summary,
+  }));
+  const hosts = new Map<string, StoreApp>();
+  for (const { app, mod } of matches) {
+    const prior = hosts.get(app.id);
+    hosts.set(app.id, { ...app, mods: [...(prior?.mods ?? []), mod.title + ": " + mod.summary] });
+  }
+  return [...hosts.values()];
 }
 
 interface GitHubSearchResponse {

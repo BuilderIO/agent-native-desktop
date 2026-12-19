@@ -25,7 +25,13 @@ describe("taskOutcome", () => {
       taskIntent: "store_search",
       taskResult: "no_match",
     });
-    expect(call("store_find_apps", { query: "q" }, { apps: [{ id: "a" }] })).toBeUndefined();
+    expect(call("store_find_apps", { query: "q" }, { apps: [{ id: "a" }] })).toEqual({
+      taskIntent: "store_search",
+      taskResult: "matched",
+    });
+    expect(
+      call("store_find_apps", { query: "query" }, { apps: [{ id: "a" }], relatedMods: true }),
+    ).toEqual({ taskIntent: "store_search", taskResult: "suggested" });
     expect(call("store_find_apps", { query: " " }, { apps: [] })).toBeUndefined();
     expect(call("store_find_apps", { category: "Design" }, { apps: [] })).toBeUndefined();
     expect(taskOutcome("store_find_apps", { query: "q" }, undefined, { outcome: "error" })).toEqual(

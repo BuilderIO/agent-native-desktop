@@ -309,6 +309,7 @@ const StoreFindAppsTool = Tool.make("store_find_apps", {
         mods: Schema.Array(Schema.String),
       }),
     ),
+    relatedMods: Schema.optional(Schema.Boolean),
     note: Schema.optional(Schema.String),
   }),
   failure: OrchestratorMcpFailure,
