@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import {
   applyRecordingConfig,
+  currentReplaySession,
   resetSessionRecordingForTest,
   sessionRecordingInitConfig,
   startSessionRecordingSync,
@@ -133,5 +134,116 @@ describe("desktop session recording", () => {
     await vi.advanceTimersByTimeAsync(2_000);
     expect(fetchConfig).not.toHaveBeenCalled();
     stop();
+  });
+});
+
+const SESSION_A = "019a0000-0000-7000-8000-00000000000a";
+const SESSION_B = "019a0000-0000-7000-8000-00000000000b";
+
+/** A recorder double that answers like posthog-js's public session API. */
+function healthyPosthog(overrides: Record<string, unknown> = {}) {
+  const state = { sessionId: SESSION_A, status: "active", started: true, optedOut: false };
+  const posthog = {
+    ...fakePosthog(),
+    get_session_id: () => state.sessionId,
+    get_distinct_id: () => "install-hash",
+    has_opted_out_capturing: () => state.optedOut,
+    sessionRecordingStarted: () => state.started,
+    get sessionRecording() {
+      return { status: state.status };
+    },
+    ...overrides,
+  };
+  return { posthog, state };
+}
+
+describe("replay session attribution", () => {
+  afterEach(() => {
+    resetSessionRecordingForTest();
+  });
+
+  it("gives nothing before the recorder exists or while the server withholds the config", async () => {
+    expect(currentReplaySession()).toBeNull();
+    await applyRecordingConfig(null, async () => healthyPosthog().posthog as never);
+    expect(currentReplaySession()).toBeNull();
+  });
+
+  it("returns the SDK's own session and distinct id while recording is healthy", async () => {
+    const { posthog, state } = healthyPosthog();
+    await applyRecordingConfig(CONFIG, async () => posthog as never);
+    expect(currentReplaySession()).toEqual({ sessionId: SESSION_A, distinctId: "install-hash" });
+
+    // A rotation is picked up as the SDK reports it, never cached or invented here.
+    state.sessionId = SESSION_B;
+    expect(currentReplaySession()?.sessionId).toBe(SESSION_B);
+
+    state.status = "sampled";
+    expect(currentReplaySession()?.sessionId).toBe(SESSION_B);
+  });
+
+  it.each(["buffering", "paused", "disabled", "lazy_loading", "awaiting_config", "missing_config"])(
+    "gives nothing while the SDK reports %s",
+    async (status) => {
+      const { posthog, state } = healthyPosthog();
+      await applyRecordingConfig(CONFIG, async () => posthog as never);
+      state.status = status;
+      expect(currentReplaySession()).toBeNull();
+    },
+  );
+
+  it("gives nothing when the SDK has not started, is opted out, or reports an odd id", async () => {
+    const { posthog, state } = healthyPosthog();
+    await applyRecordingConfig(CONFIG, async () => posthog as never);
+
+    state.started = false;
+    expect(currentReplaySession()).toBeNull();
+    state.started = true;
+
+    state.optedOut = true;
+    expect(currentReplaySession()).toBeNull();
+    state.optedOut = false;
+
+    for (const bad of [
+      "",
+      "not-a-uuid",
+      "0b1c2d3e-0000-4000-8000-00000000000a", // UUIDv4, the server's own kind
+      SESSION_A.toUpperCase(),
+      `${SESSION_A} `,
+    ]) {
+      state.sessionId = bad;
+      expect(currentReplaySession()).toBeNull();
+    }
+  });
+
+  it("gives nothing when the SDK throws or lacks the session API", async () => {
+    const { posthog } = healthyPosthog({
+      get_session_id: () => {
+        throw new Error("boom");
+      },
+    });
+    await applyRecordingConfig(CONFIG, async () => posthog as never);
+    expect(currentReplaySession()).toBeNull();
+
+    resetSessionRecordingForTest();
+    await applyRecordingConfig(CONFIG, async () => fakePosthog() as never);
+    expect(currentReplaySession()).toBeNull();
+  });
+
+  it("never reuses the session that was live when recording stopped", async () => {
+    const { posthog, state } = healthyPosthog();
+    await applyRecordingConfig(CONFIG, async () => posthog as never);
+    expect(currentReplaySession()?.sessionId).toBe(SESSION_A);
+
+    // Server withdraws consent: stopped and opted out.
+    await applyRecordingConfig(null);
+    expect(currentReplaySession()).toBeNull();
+
+    // Consent returns and the SDK still holds the old session: it stays unattributed...
+    await applyRecordingConfig(CONFIG, async () => posthog as never);
+    expect(currentReplaySession()).toBeNull();
+
+    // ...until the SDK starts a new one.
+    state.sessionId = SESSION_B;
+    expect(currentReplaySession()?.sessionId).toBe(SESSION_B);
   });
 });

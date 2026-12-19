@@ -108,6 +108,21 @@ visiting hosted web without an authenticated connection does not count as produc
 - **Identity.** The SDK is bootstrapped with the server's install `distinct_id` and registers
   `product` and `app_name` as `agent-native-desktop`, `app_surface: desktop`, so recordings join the
   same person as the server's events and filter apart from the public apps.
+- **Joining a recording to events.** The server stamps its own events with a per-boot `uuidV4`
+  `$session_id`; the recorder's session is a separate PostHog-generated UUIDv7 that rotates on idle
+  time and max length. They never match, so Desktop renderer events carry the recorder's own session
+  in `telemetry.track` as `replaySession: { sessionId, distinctId }`
+  ([`currentReplaySession`](../../apps/web/src/lib/sessionRecording.ts)): exactly what
+  `posthog.get_session_id()` and `get_distinct_id()` return, read when the event happens, and only
+  while the recorder is started, sampled in (`active` or `sampled`), opted in and not the session
+  that was live when recording last stopped. Otherwise the field is absent and the event keeps the
+  server session; nothing is guessed or backfilled. The server uses it only as PostHog's
+  `$session_id` ([`AnalyticsService.record`](../../apps/server/src/telemetry/AnalyticsService.ts)),
+  and only when the client connected as `desktop`, the event is not anonymous, a PostHog key is
+  configured, the id is a lowercase UUIDv7 and `distinctId` is this install's. Agent-Native
+  Analytics and Amplitude, event properties, anonymous feedback and other windows' or
+  environments' events never receive it, and the server keeps no "current" replay session, so
+  concurrent windows each report their own.
 - **Masking.** `maskAllInputs: true`, `maskTextSelector: "*"` (all text), and iframes, webviews,
   images, video, canvas and `[data-ph-no-capture]` are blocked. Recordings show layout and clicks
   only, never prompts, responses, code, file names or paths.

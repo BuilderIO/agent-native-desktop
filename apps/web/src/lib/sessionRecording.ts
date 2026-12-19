@@ -1,4 +1,9 @@
-import type { EnvironmentId, TelemetryRecordingConfig } from "@t3tools/contracts";
+import {
+  REPLAY_SESSION_ID_PATTERN,
+  type EnvironmentId,
+  type TelemetryRecordingConfig,
+  type TelemetryReplaySession,
+} from "@t3tools/contracts";
 import type { PostHog, PostHogConfig } from "posthog-js";
 
 /**
@@ -34,6 +39,60 @@ function sessionRecordingMasking(): NonNullable<PostHogConfig["session_recording
     recordHeaders: false,
     recordBody: false,
   };
+}
+
+/** The statuses posthog-js reports while it is capturing: `sampled` means sampled in. */
+const CAPTURING_STATUSES: ReadonlySet<string> = new Set(["active", "sampled"]);
+// The session that was live when recording last stopped; it is never attributed again.
+let retiredSessionId: string | null = null;
+
+type ReplaySessionReader = Partial<
+  Pick<
+    PostHog,
+    | "get_session_id"
+    | "get_distinct_id"
+    | "has_opted_out_capturing"
+    | "sessionRecordingStarted"
+    | "sessionRecording"
+  >
+>;
+
+/**
+ * The recorder's own session exactly as posthog-js reports it (a UUIDv7 that rotates), for Desktop
+ * events to join their replay. `null` unless it is started, sampled in, opted in and not the
+ * session that was live when recording last stopped. Nothing is generated or cached here.
+ */
+export function currentReplaySession(): TelemetryReplaySession | null {
+  if (client === null || activeKey === null) return null;
+  try {
+    const sdk = client as ReplaySessionReader;
+    if (sdk.sessionRecordingStarted?.() !== true) return null;
+    if (!CAPTURING_STATUSES.has(sdk.sessionRecording?.status ?? "")) return null;
+    if (sdk.has_opted_out_capturing?.() !== false) return null;
+    const sessionId = sdk.get_session_id?.();
+    const distinctId = sdk.get_distinct_id?.();
+    if (
+      typeof sessionId !== "string" ||
+      !REPLAY_SESSION_ID_PATTERN.test(sessionId) ||
+      sessionId === retiredSessionId ||
+      typeof distinctId !== "string" ||
+      distinctId === ""
+    ) {
+      return null;
+    }
+    return { sessionId, distinctId };
+  } catch {
+    return null;
+  }
+}
+
+function retireReplaySession(): void {
+  try {
+    const sessionId = (client as ReplaySessionReader | null)?.get_session_id?.();
+    if (typeof sessionId === "string" && sessionId !== "") retiredSessionId = sessionId;
+  } catch {
+    // Best-effort, like stopping.
+  }
 }
 
 export function sessionRecordingInitConfig(
@@ -123,9 +182,11 @@ function stopSessionRecording(): void {
   } catch {
     // Best-effort, like starting.
   }
+  retireReplaySession();
 }
 
 export function resetSessionRecordingForTest(): void {
+  retiredSessionId = null;
   client = null;
   activeKey = null;
   starting = null;
