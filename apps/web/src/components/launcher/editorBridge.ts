@@ -501,6 +501,16 @@ export async function updateVisibleScene(
   visible: () => boolean,
 ) {
   const { confirm, ...request } = input;
+  if (
+    activeEditorChat() !== "excalidraw" &&
+    request.elements.some(
+      (item) =>
+        item.fontSize !== undefined ||
+        item.textAlign !== undefined ||
+        item.verticalAlign !== undefined,
+    )
+  )
+    return { applied: false };
   const count = request.elements.length;
   const sent = await sceneRequest(
     request,

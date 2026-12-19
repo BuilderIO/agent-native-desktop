@@ -65,6 +65,7 @@ function drawingGuest(
     querySelector: (selector: string) => (selector === ".excalidraw" ? root : ui.modal ? {} : null),
   };
   NodeVM.runInNewContext(excalidrawGuestScript(origin, href)!, {
+    structuredClone,
     window: Object.assign(win, { parent }),
     location: { href },
     document: page,
@@ -1137,6 +1138,81 @@ describe("bound code windows", () => {
     ).toMatchObject({ ok: true });
     expect(s.get()[1]).toMatchObject({ text: long, strokeColor: "#ff0000" });
   });
+});
+
+it("runs the native text controls on the requested label and commits one undoable edit", () => {
+  const label = {
+    id: "label",
+    type: "text",
+    text: "North",
+    fontSize: 20,
+    version: 1,
+    containerId: "box",
+  };
+  const box = { id: "box", type: "rectangle", height: 35, version: 1 };
+  const decoy = { ...label, id: "other", containerId: null };
+  const elements = [box, label, decoy];
+  const updateScene = vi.fn();
+  const control = (key: string) => ({
+    perform: vi.fn((items: typeof elements, state, value, app) => {
+      expect(state.selectedElementIds).toEqual({ label: true });
+      expect(state.editingTextElement).toBeNull();
+      if (key === "fontSize") {
+        const shape = app.scene.getContainerElement(label);
+        shape.height = 55;
+        shape.version++;
+      }
+      return {
+        elements: items.map((item) => (item.id === label.id ? { ...item, [key]: value } : item)),
+      };
+    }),
+  });
+  const actions = {
+    changeFontSize: control("fontSize"),
+    changeTextAlign: control("textAlign"),
+    changeVerticalAlign: control("verticalAlign"),
+  };
+  const { port, target, outcome, editor, change } = drawingGuest(
+    { getNonDeletedElements: () => elements },
+    undefined,
+    url,
+    { updateScene, actionManager: { actions } },
+  );
+  editor.state.selectedElementIds = { label: true };
+  change();
+  expect(port.postMessage.mock.calls.at(-1)?.[0].item.metadata).toMatchObject({
+    elementIds: "label",
+    fontSize: 20,
+  });
+  editor.state.selectedElementIds = { other: true };
+  change();
+  const ask = (edits: object[], board = target()) => {
+    port.onmessage({
+      data: {
+        id: "request",
+        type: "updateElements",
+        target: board,
+        expires: Number.MAX_SAFE_INTEGER,
+        elements: edits,
+      },
+    });
+    return outcome().ok;
+  };
+  const edit = { id: "label", fontSize: 36, textAlign: "right", verticalAlign: "bottom" };
+  expect(ask([edit], "old-board")).toBe(false);
+  expect(ask([edit, { id: "box", fontSize: 36 }])).toBe(false);
+  expect(ask([{ id: "other", verticalAlign: "top" }])).toBe(false);
+  expect(ask([{ id: "missing", fontSize: 28 }])).toBe(false);
+  expect(updateScene).not.toHaveBeenCalled();
+  expect(ask([edit])).toBe(true);
+  expect(updateScene).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({
+      captureUpdate: "IMMEDIATELY",
+      elements: [expect.objectContaining({ height: 55 }), expect.objectContaining(edit), decoy],
+    }),
+  );
+  expect(box.height).toBe(35);
+  expect(label.fontSize).toBe(20);
 });
 
 it("lays out rewritten text the way a native edit does", () => {
