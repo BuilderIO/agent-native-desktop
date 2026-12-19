@@ -108,6 +108,7 @@ it("maps each additional editor patch to its own distinct card", () => {
     ["openpencil", "openpencil-simulate-colorblindness", "Simulate colorblindness"],
     ["openpencil", "openpencil-export-sets", "Export sets"],
     ["openpencil", "openpencil-merge-shades", "Merge shades"],
+    ["openpencil", "openpencil-copy-all-text", "Copy all text"],
     ["univer", "univer-agent-mentions", "Agent mentions"],
     ["univer", "univer-formula-auditor", "Audit formulas"],
     ["openslide", "openslide-skip-slides", "Skip slides"],

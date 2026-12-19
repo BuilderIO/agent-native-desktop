@@ -465,6 +465,12 @@ const picks = [
     search: "merge shades",
   },
   {
+    id: "openpencil-copy-all-text",
+    appId: "openpencil",
+    name: msg("Copy all text"),
+    search: "copy all text",
+  },
+  {
     id: "univer-agent-mentions",
     appId: "univer",
     name: msg("Agent mentions"),
