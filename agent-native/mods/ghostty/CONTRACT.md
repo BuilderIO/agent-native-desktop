@@ -11,4 +11,4 @@ The **Suggest commands** (⌘I) and **Fix errors** (⇧⌘I) mods run a per-PID 
 ## Safe insertion
 
 - Pressing Return (`Insert`) strips any newline characters before pasting into Ghostty via transient pasteboard (`org.nspasteboard.TransientType`) and restores the previous clipboard immediately afterward. Commands are never executed automatically.
-- If Accessibility paste is unavailable, the overlay degrades gracefully to `Copy` so the user can paste manually with ⌘V.
+- Accessibility is required to turn the shortcuts on: the helper cannot see ⌘I in Ghostty without it, so enabling a mod without access shows an error and leaves the mod off. If access is revoked while a shortcut is running, the overlay still opens and degrades to `Copy` so the user can paste manually with ⌘V. The clipboard is written only when the user chooses `Copy`.
