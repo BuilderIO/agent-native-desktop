@@ -841,6 +841,15 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("AnalyticsService
     );
   }
 
+  it("accepts only the closed build origins and treats anything else as local", () => {
+    assert.deepEqual([...ServerConfig.BUILD_ORIGINS], ["team-dmg", "proof", "local"]);
+    assert.equal(ServerConfig.parseBuildOrigin("team-dmg"), "team-dmg");
+    assert.equal(ServerConfig.parseBuildOrigin("proof"), "proof");
+    for (const value of [undefined, "", "TEAM-DMG", "tester", "dev", "alice@example.com", 7]) {
+      assert.equal(ServerConfig.parseBuildOrigin(value), "local");
+    }
+  });
+
   it.effect("tags every sink's events with the Desktop filter properties", () =>
     Effect.gen(function* () {
       const requests = yield* captureWith(
@@ -880,6 +889,9 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("AnalyticsService
         ...ph.map((body) => body.properties),
         ...amp.flatMap((body) => body.events.map((event) => event.event_properties)),
       ]) {
+        // Source and test runs are never a release build; policy keeps reading telemetryChannel.
+        assert.equal(properties.buildOrigin, "local");
+        assert.equal(properties.telemetryChannel, "dev");
         assert.equal(properties.product, "agent-native-desktop");
         assert.equal(properties.app_name, "agent-native-desktop");
       }
