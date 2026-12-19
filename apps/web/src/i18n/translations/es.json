@@ -15992,5 +15992,16 @@
   "a529ede33fdb4ee1": "Edita los trazados de un SVG existente.",
   "b8e752cce53c3c73": "Dibuja un diagrama de flujo a mano.",
   "ceba873d180d7b1c": "Convierte texto en un diagrama de flujo.",
-  "d86c60636dfd0e0c": "Apps relacionadas"
+  "d86c60636dfd0e0c": "Apps relacionadas",
+  "32e9ecd0f1880f34": "Exporta una copia de seguridad antes de eliminar la aplicación.",
+  "45774e9667b1a19f": "Buscar posibles duplicados",
+  "5610145652e71d24": "Comprobar saldos",
+  "78b2f3023534bd66": "Asigna un importe mensual a cada categoría y consulta el saldo que pasa al mes siguiente. Importa un presupuesto de YNAB o prueba la demo.",
+  "9e222c38e6fd7b93": "Versión local no oficial de Actual Budget. Sin conexión bancaria ni sincronización con el servidor. Exporta una copia de seguridad antes de eliminar la aplicación.",
+  "da581cd11230459e": "Planifica un presupuesto mensual y controla tus gastos por sobres en tu dispositivo.",
+  "dc83f028e94e77b2": "Los presupuestos se guardan localmente en esta pestaña. No hay conexión bancaria ni sincronización con el servidor.",
+  "e9eb69880216ce55": "Compara los saldos de YNAB con los totales de las transacciones antes de importar el archivo.",
+  "f10ddd7a3f19cc00": "Revisa transacciones con la misma cuenta, destinatario, fecha e importe.",
+  "f879b14001421a68": "Finanzas",
+  "ffa286ce5f233ba0": "Divide transacciones entre categorías y controla las transferencias entre cuentas."
 }

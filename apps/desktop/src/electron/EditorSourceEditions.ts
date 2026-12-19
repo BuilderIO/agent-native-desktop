@@ -289,7 +289,7 @@ export function validEditorPatch(
 
 // Source maps are about two thirds of the output and only help debugging. Keep the bundle and
 // move it out of the shared workspace so the next build starts clean.
-async function finalizePnpmDist(
+async function finalizeWorkspaceDist(
   spec: Pick<EditorSourceSpec, "id" | "name">,
   built: string,
   outDir: string,
@@ -730,7 +730,9 @@ export function createEditorSourceEditions(
         ? args[0] === "fetch"
           ? "downloading"
           : undefined
-        : args[0] === "install" || args[0] === "ci"
+        : args[0] === "install" ||
+            args[0] === "ci" ||
+            (args[1] === "workspaces" && args[2] === "focus")
           ? "installing"
           : "building";
     if (!stage || job.stage === stage) return;
@@ -1979,6 +1981,25 @@ export function createEditorSourceEditions(
             await NodeFSP.rm(outDir, { recursive: true, force: true });
             await NodeFSP.rename(sourceOut, outDir);
             await NodeFSP.rm(ngOut, { recursive: true, force: true });
+          } else if (spec.kind === "yarn-workspace") {
+            const yarn = ".yarn/releases/yarn-4.17.1.cjs";
+            const env = { YARN_ENABLE_IMMUTABLE_INSTALLS: "1" };
+            await run(spec, workspace, "node", [yarn, "workspaces", "focus", "@actual-app/web"], {
+              env,
+              timeout: 900_000,
+            });
+            await run(spec, workspace, "node", [yarn, "workspace", "plugins-service", "build"], {
+              env,
+              timeout: 300_000,
+            });
+            await run(
+              spec,
+              workspace,
+              "node",
+              [yarn, "workspace", "@actual-app/web", "build:browser"],
+              { env, timeout: 600_000, ...(latest && { source: { workspace, delta: latest } }) },
+            );
+            await finalizeWorkspaceDist(spec, NodePath.join(webDir, "build"), outDir);
           } else if (spec.kind === "node-vite") {
             warm =
               (await ensureNodeDeps(before, buildSignals.get(id) ?? recovery?.signal)) !==
@@ -2019,7 +2040,7 @@ export function createEditorSourceEditions(
               timeout: 900_000,
               ...(latest && { source: { workspace, delta: latest } }),
             });
-            await finalizePnpmDist(spec, built, outDir);
+            await finalizeWorkspaceDist(spec, built, outDir);
           } else if (spec.kind === "bun-vite") {
             await ensureBunDepsAndPrereqs(workspace);
             const viteCandidates = [
@@ -3937,6 +3958,7 @@ export function createEditorSourceEditions(
         id !== "openpencil" &&
         id !== "openslide" &&
         id !== "opendaw" &&
+        id !== "actual-budget" &&
         id !== "pireel"
       ) {
         if (!fallback) {

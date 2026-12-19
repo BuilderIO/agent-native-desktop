@@ -2409,3 +2409,7 @@ agent-native/mods/texturecraft/texturecraft-budget-maps/assets/preview-2.webp
 Captured locally from the compiled TextureCraft 0.7.3 WebAssembly build running the bundled
 Material Ball sample project with each source mod applied. Icon SVGs are original artwork under the
 MIT license of this repository.
+
+Actual Budget v26.12.0, https://github.com/actualbudget/actual (MIT)
+The icon is the pinned web client's android-chrome-512x512.png. See agent-native/mods/actual-budget/LICENSE.
+The screenshots show the local web client with a fictional household based on Actual's YNAB demo fixture.

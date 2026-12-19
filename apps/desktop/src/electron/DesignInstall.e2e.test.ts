@@ -83,7 +83,7 @@ it.skipIf(!id || !source)(
     await editions.applyReviewed(id, { operation: "install", patches, signal });
     expect((await editions.activeDist(id))?.id).not.toBe(first!.id);
     expect((await editions.batchPatch(id, spec.reviewedPatchSha256))?.installed).toBe(true);
-    const paired = ["pireel", "opendesign", "presenton"].includes(id);
+    const paired = ["actual-budget", "pireel", "opendesign", "presenton"].includes(id);
     const companion = paired ? spec.additionalReviewedPatches?.[0] : undefined;
     const secondary = companion && (await editions.batchPatch(id, companion.sha256));
     const second = companion &&

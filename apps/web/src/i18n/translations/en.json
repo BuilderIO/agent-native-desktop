@@ -16003,5 +16003,16 @@
   "a529ede33fdb4ee1": "Related apps",
   "b8e752cce53c3c73": "Build a prototype with a coding agent.",
   "ceba873d180d7b1c": "Sketch a flowchart by hand.",
-  "d86c60636dfd0e0c": "Draw logos with precise curves and gradients."
+  "d86c60636dfd0e0c": "Draw logos with precise curves and gradients.",
+  "32e9ecd0f1880f34": "Export a backup before removing the app.",
+  "45774e9667b1a19f": "Find possible duplicates",
+  "5610145652e71d24": "Check balances",
+  "78b2f3023534bd66": "Give each category a monthly amount and see what rolls over. Import a YNAB budget or start with the built-in demo.",
+  "9e222c38e6fd7b93": "Unofficial local build of Actual Budget. Bank connections and server sync are unavailable. Export a backup before removing the app.",
+  "da581cd11230459e": "Plan a monthly budget and track spending in local envelopes.",
+  "dc83f028e94e77b2": "Budgets stay in this tab’s local storage. Bank connections and server sync are unavailable.",
+  "e9eb69880216ce55": "Compare YNAB account balances with transaction totals before importing a file.",
+  "f10ddd7a3f19cc00": "Review transactions with the same account, payee, date and amount.",
+  "f879b14001421a68": "Finance",
+  "ffa286ce5f233ba0": "Split transactions across categories and track transfers between accounts."
 }
