@@ -991,11 +991,11 @@ it.each([
 });
 
 it.each([
-  ["code-server", "Copy selected code and its file name for chat"],
-  ["stackedit", "Paste a range of spreadsheet cells"],
+  ["code-server", "Ask about selected code", "Copy selected code and its file name for chat"],
+  ["stackedit", "Paste table", "Paste a range of spreadsheet cells"],
 ] as const)(
   "offers only a listed mod, never a new feature, after a %s install",
-  async (id, mod) => {
+  async (id, name, mod) => {
     using _agent = setupAgent();
     const thread = nextThread();
     createThread.mockResolvedValueOnce(thread);
@@ -1004,13 +1004,10 @@ it.each([
     await vi.waitFor(() => expect(sendTurn).toHaveBeenCalledOnce());
     const instructions = sendTurn.mock.calls[0]![2].records[0].payload.instructions;
     expect(instructions).toContain("one concrete thing to try");
-    expect(instructions).toContain(
-      "ask what they’d like to change and offer only a supported change",
-    );
-    expect(instructions).toContain(
-      "never offer to add, change or build a feature, control or command",
-    );
+    expect(instructions).toContain("offer to install it by its exact name");
+    expect(instructions).toContain("Never promise a new feature, control or command");
     expect(instructions).toContain("Never offer source edits");
+    expect(instructions).toContain(JSON.stringify(name));
     expect(instructions).toContain(mod);
     expect(instructions).not.toContain("make the change for them");
     expect(instructions).not.toContain("adding a control");

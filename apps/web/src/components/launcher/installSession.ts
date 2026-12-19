@@ -656,13 +656,16 @@ function nextSteps(session: Session, item: Item) {
     editable
       ? "End with one short question: ask what they’d like to change and offer to make the change for them. Make it specific to their workflow, like adding a control that saves a step."
       : mods.length || app?.customizationHint
-        ? "End with one short question: ask what they’d like to change and offer only a supported change: offer to install an optional change below by name, or a setting you can change here. This app’s own features cannot be edited, so never offer to add, change or build a feature, control or command. Never offer source edits."
-        : "No supported change is available for this app, so end with one short question asking what they’d like to do with it. Never offer to add, change or build a feature, control or command. Never offer source edits.",
+        ? "End with one short question: ask what they’d like to change within the supported options. For a listed mod, offer to install it by its exact name and say what it does. Otherwise suggest only a setting you can change here. Never promise a new feature, control or command. Never offer source edits."
+        : "End with one short question asking what they’d like to do with this app. Never promise a new feature, control or command. Never offer source edits.",
     "Do not make a change without a request or suggest an already installed mod.",
     app?.summary ? "App purpose: " + JSON.stringify(app.summary) : "",
     app?.customizationHint ?? "",
     mods.length
-      ? "Optional changes: " + JSON.stringify(mods.slice(0, 2).map((mod) => m(mod.summary)))
+      ? "Optional changes: " +
+        JSON.stringify(
+          mods.slice(0, 2).map((mod) => ({ name: m(mod.name), summary: m(mod.summary) })),
+        )
       : "",
   ]
     .filter(Boolean)
