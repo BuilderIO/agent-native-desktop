@@ -1476,6 +1476,17 @@ it("skips a reload for an unchanged edition and reports a denied setup", async (
   expect(desktop.stop).not.toHaveBeenCalled();
 });
 
+it("checks a Squoosh follow-up through the read-only editor diff and returns only its digest", async () => {
+  const diff = vi.fn(async () => "private WebP change");
+  editorHooks.wrap = (editions) => ({ ...editions, diff });
+  await using app = await fixture();
+  const request = { action: "sourceDraft", id: "squoosh", workspace: app.root } as const;
+  await expect(app.handle(request)).resolves.toEqual({
+    draftDigest: expect.stringMatching(/^[a-f0-9]{64}$/),
+  });
+  expect(diff).toHaveBeenCalledExactlyOnceWith("squoosh", app.root);
+});
+
 it("checks source drafts without setup, approval, or preview and never returns file contents", async () => {
   await using app = await fixture();
   const request = { action: "sourceDraft", id: "t3", workspace: "managed" } as const;

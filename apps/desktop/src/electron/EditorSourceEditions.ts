@@ -547,6 +547,7 @@ async function loadBasePatches(spec: EditorSourceSpec, dir?: string) {
 }
 
 function workspaceGuide(spec: EditorSourceSpec) {
+  const allowedPaths = `- Allowed paths: ${spec.editableRoots.map((r) => `\`${r}${r.endsWith("/") ? "**" : ""}\``).join(" and ")}.`;
   const proposal = modProposalGuide({
     app: spec.id,
     name: spec.name,
@@ -561,7 +562,7 @@ function workspaceGuide(spec: EditorSourceSpec) {
       `Pinned upstream: ${spec.source} (${spec.version} @ ${spec.revision.slice(0, 12)})`,
       "",
       "You are editing plain static HTML, CSS, and JavaScript source for this app.",
-      `- Allowed paths: ${spec.editableRoots.map((r) => `\`${r}**\``).join(" and ")}.`,
+      allowedPaths,
       "- Do NOT edit files outside those paths.",
       modEditingGuide(".js, .mjs, .css, .html, .json, .svg, .txt or .md"),
       "",
@@ -597,7 +598,7 @@ function workspaceGuide(spec: EditorSourceSpec) {
             "- Skyline is an unofficial client. Never add the Telegram logo or any other Telegram mark.",
           ]
         : []),
-      `- Allowed paths: ${spec.editableRoots.map((r) => `\`${r}**\``).join(" and ")}.`,
+      allowedPaths,
       `- Do NOT edit \`package.json\`, ${lockfile}, build or TypeScript configs, or files outside those paths.`,
       modEditingGuide(
         (spec.extraExtensions?.map((extension) => extension + ", ").join("") ?? "") +
