@@ -600,9 +600,7 @@ const summaries = new Map([
   ],
   [
     "svgedit-merge-shades",
-    msg(
-      "Preview near-identical solid fills from the palette and consolidate them in one undo step.",
-    ),
+    msg("Preview similar fills on the canvas, then merge them in one undoable step."),
   ],
   [
     "graphviz-trace-branch",

@@ -555,6 +555,7 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
         name: sourcePackages["deckcraft-flag-overflow"].manifest.title,
         description: sourcePackages["deckcraft-flag-overflow"].manifest.description,
         sha256: sourcePackages["deckcraft-flag-overflow"].patchId,
+        previousPatchIds: sourcePackages["deckcraft-flag-overflow"].previousPatchIds,
       },
     ],
     webDir: "apps/deckcraft-web",
@@ -750,6 +751,7 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
     version: "0.20.0",
     revision: "fc9fd456b70041e7beced6d295085b83349c3ea3",
     reviewedPatchSha256: sourcePackages["gridcraft-unpivot-columns"].patchId,
+    previousReviewedPatchSha256: sourcePackages["gridcraft-unpivot-columns"].previousPatchIds,
     additionalReviewedPatches: [
       {
         name: sourcePackages["gridcraft-compare-sheets"].manifest.title,
@@ -1350,6 +1352,7 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
         name: sourcePackages["pireel-correct-all"].manifest.title,
         description: sourcePackages["pireel-correct-all"].manifest.description,
         sha256: sourcePackages["pireel-correct-all"].patchId,
+        previousPatchIds: sourcePackages["pireel-correct-all"].previousPatchIds,
       },
     ],
     webDir: "apps/studio-oss",

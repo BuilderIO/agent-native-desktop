@@ -135,7 +135,8 @@ export const sourcePackages = {
   },
   "pireel-correct-all": {
     manifest: pireelCorrect,
-    patchId: "fa10695af48abc68d11d0ff29781b49f2a6357fe3ca86a8aa74e8d4df891150f",
+    patchId: "284e63a9ffc82170af28dcce3ba4ce3053ae2200f889523e6d14e4bdfe2f5180",
+    previousPatchIds: ["fa10695af48abc68d11d0ff29781b49f2a6357fe3ca86a8aa74e8d4df891150f"],
   },
   "opendaw-strip-silence": {
     manifest: opendawStripSilence,
@@ -341,7 +342,8 @@ export const sourcePackages = {
   },
   "deckcraft-flag-overflow": {
     manifest: deckcraftFlagOverflow,
-    patchId: "63d67c8695d795852c5bf18d4126d97754ef50949718e94c1c61cbd9c93aca7e",
+    patchId: "5c85486392f847df6c3780c4f1b66d4a04ab8c438622813b5f6f27227b589ea9",
+    previousPatchIds: ["63d67c8695d795852c5bf18d4126d97754ef50949718e94c1c61cbd9c93aca7e"],
   },
   "wordcraft-find-repeats": {
     manifest: wordcraftFindRepeats,
@@ -401,7 +403,8 @@ export const sourcePackages = {
   },
   "gridcraft-unpivot-columns": {
     manifest: gridcraftUnpivotColumns,
-    patchId: "26836960c1b3d22deda351f6b32181a716a0d8592a1ae565b5ff9c40a72a76bc",
+    patchId: "9dd953a70ffe4289a58223213e9c9bccc1f178289a458e8053c13a39546af3f0",
+    previousPatchIds: ["26836960c1b3d22deda351f6b32181a716a0d8592a1ae565b5ff9c40a72a76bc"],
   },
   "gridcraft-compare-sheets": {
     manifest: gridcraftCompareSheets,
@@ -465,8 +468,11 @@ export const sourcePackages = {
   },
   "hyperframes-narration": {
     manifest: hyperframesNarration,
-    patchId: "fb20aeb3dfda71af2a721c204f0de796150bf7b26ed7e0ed1d1b05b61384858a",
-    previousPatchIds: ["ea197b67574c85b6dd9564946b6cf2d0cee63e241ba0b30409cc005d075b109f"],
+    patchId: "f9d0de1900ea02a9dad656ec0458f8b6209f2577f6272e9c093698640b582264",
+    previousPatchIds: [
+      "fb20aeb3dfda71af2a721c204f0de796150bf7b26ed7e0ed1d1b05b61384858a",
+      "ea197b67574c85b6dd9564946b6cf2d0cee63e241ba0b30409cc005d075b109f",
+    ],
   },
   "squoosh-batch": {
     manifest: squooshBatch,

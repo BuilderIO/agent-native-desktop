@@ -296,9 +296,7 @@ export const localWebModListings: readonly LocalWebModListing[] = [
     appId: "svgedit",
     promoId: "svgedit-merge-shades",
     name: msg("Merge shades"),
-    summary: msg(
-      "Preview near-identical solid fills from the palette and consolidate them in one undo step.",
-    ),
+    summary: msg("Preview similar fills on the canvas, then merge them in one undoable step."),
   },
   {
     id: "trace-branch",
