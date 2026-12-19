@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { askModJobAgent, attachModJobChat, type ModJobGateway } from "./modJobChat";
 import { createModJobStore, type InstallerItem, type ModJob, type ModJobStore } from "./modJobs";
@@ -497,7 +497,6 @@ const SCHEDULES = Number(process.env.QUEUE_MODEL_SCHEDULES ?? 300);
 const LENGTH = 40;
 
 describe("mod install queue model", () => {
-  beforeEach(() => void 0);
   afterEach(() => vi.restoreAllMocks());
 
   it(`holds across ${SCHEDULES} seeded schedules of ${LENGTH} events`, async () => {

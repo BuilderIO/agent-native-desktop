@@ -48,6 +48,34 @@ const gateway = (over: Partial<ModJobGateway> = {}): ModJobGateway => ({
 });
 
 describe("mod jobs across windows", () => {
+  it("creates just one chat when independent windows start the same job together", async () => {
+    // Each renderer has its own in-flight map. Hold the first creation before it can save.
+    vi.resetModules();
+    const other = await import("./modJobChat");
+    expect(other.attachModJobChat).not.toBe(attachModJobChat);
+    const storage = memory();
+    const first = createModJobStore(storage);
+    const job = first.begin(["t3:shared"], [item({ id: "t3:shared" })])!;
+    const second = createModJobStore(storage);
+    const started = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    const gate = gateway();
+    vi.mocked(gate.createThread).mockImplementationOnce(async () => {
+      started.resolve();
+      await release.promise;
+      return { environmentId: "env", threadId: "original" };
+    });
+    const a = attachModJobChat(first, job.id, gate, "user");
+    await started.promise;
+    const b = other.attachModJobChat(second, job.id, gate, "user");
+    release.resolve();
+    const results = await Promise.all([a, b]);
+    expect(gate.createThread).toHaveBeenCalledTimes(1);
+    expect(results[0]?.threadId).toBe("original");
+    expect(results[1]).toEqual(results[0]);
+    expect(createModJobStore(storage).get(job.id)?.thread).toEqual(results[0]);
+  });
+
   it("reuses the chat another window already bound instead of creating a second one", async () => {
     const storage = memory();
     const first = createModJobStore(storage);
