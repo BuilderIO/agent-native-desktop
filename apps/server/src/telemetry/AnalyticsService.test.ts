@@ -733,6 +733,114 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("AnalyticsService
     }),
   );
 
+  {
+    const sinkEnv = {
+      AGENT_NATIVE_ANALYTICS_ENDPOINT: "https://analytics.example.test/track",
+      AGENT_NATIVE_POSTHOG_API_KEY: "phc_test_key_value",
+      AGENT_NATIVE_POSTHOG_HOST: "https://posthog.example.test",
+      AGENT_NATIVE_AMPLITUDE_API_KEY: "amp_test_key_value",
+      AGENT_NATIVE_AMPLITUDE_ENDPOINT: "https://amplitude.example.test/2/httpapi",
+    };
+    const FIRST_PARTY = "https://analytics.example.test/track";
+    const markers = {
+      expected: "SYNTH-EXPECTED-7f3a",
+      actual: "SYNTH-ACTUAL-7f3a",
+      workaround: "SYNTH-WORKAROUND-7f3a",
+      summary: "SYNTH-SUMMARY-7f3a",
+      freeText: "SYNTH-FREETEXT-7f3a",
+      excerpt: "SYNTH-EXCERPT-7f3a",
+    };
+    const report = {
+      kind: "bug",
+      subject: "general",
+      expected: markers.expected,
+      actual: markers.actual,
+      workaround: markers.workaround,
+      summary: markers.summary,
+      freeText: markers.freeText,
+      userRequested: true,
+      source: "mcp",
+      trace: {
+        turns: 1,
+        textTurns: 1,
+        truncated: false,
+        entries: [{ turn: 1, type: "user", length: 20, text: markers.excerpt }],
+      },
+    };
+
+    it.effect("sends report text to Agent-Native Analytics only, never PostHog or Amplitude", () =>
+      Effect.gen(function* () {
+        const requests = yield* captureWith(
+          sinkEnv,
+          Effect.gen(function* () {
+            const analytics = yield* AnalyticsService.AnalyticsService;
+            const queued = yield* analytics.record("agent.feedback", report);
+            assert.isTrue(queued);
+            yield* analytics.record("test.ordinary", { index: 1 });
+          }),
+        );
+        const carrying = requests.filter((request) => request.body.includes("agent.feedback"));
+        assert.deepEqual(
+          carrying.map((request) => request.url),
+          [FIRST_PARTY],
+        );
+        assert.isFalse(carrying[0]!.body.includes("installId"));
+        for (const marker of Object.values(markers)) {
+          const urls = requests
+            .filter((request) => request.body.includes(marker))
+            .map((request) => request.url);
+          assert.deepEqual(urls, [FIRST_PARTY], marker);
+        }
+        // Other events still reach every sink.
+        const ordinary = requests.filter((request) => request.body.includes("test.ordinary"));
+        assert.equal(new Set(ordinary.map((request) => request.url)).size, 3);
+      }),
+    );
+
+    it.effect("keeps report text off other sinks when the first-party send is retried", () =>
+      Effect.gen(function* () {
+        let failedOnce = false;
+        const requests = yield* captureWith(
+          sinkEnv,
+          Effect.gen(function* () {
+            const analytics = yield* AnalyticsService.AnalyticsService;
+            yield* analytics.record("agent.feedback", report, {
+              anonymous: true,
+            });
+          }),
+          (url) => {
+            if (!failedOnce && url === FIRST_PARTY) {
+              failedOnce = true;
+              return 503;
+            }
+            return 204;
+          },
+        );
+        const hosts = requests
+          .filter((request) => request.body.includes(markers.expected))
+          .map((request) => request.url);
+        assert.isAbove(hosts.length, 0);
+        assert.deepEqual(new Set(hosts), new Set([FIRST_PARTY]));
+      }),
+    );
+
+    it.effect("is refused, not sent anywhere, when telemetry is off", () =>
+      Effect.gen(function* () {
+        const requests = yield* captureWith(
+          { ...sinkEnv, AGENT_NATIVE_TELEMETRY: "0" },
+          Effect.gen(function* () {
+            const analytics = yield* AnalyticsService.AnalyticsService;
+            const queued = yield* analytics.record("agent.feedback", report, {
+              anonymous: true,
+            });
+            assert.isFalse(queued);
+          }),
+        );
+        assert.deepEqual(requests, []);
+      }),
+    );
+  }
+
   it.effect("tags every sink's events with the Desktop filter properties", () =>
     Effect.gen(function* () {
       const requests = yield* captureWith(

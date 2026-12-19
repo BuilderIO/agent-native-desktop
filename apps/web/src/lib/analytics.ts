@@ -4,6 +4,7 @@ import { Schema } from "effect";
 import {
   type ClientTelemetryEventName,
   PublishIntentEntry,
+  ReviewedFailure,
   ClientTelemetryProperties,
   type EnvironmentId,
   type TelemetryTrackInput,
@@ -139,16 +140,7 @@ const workspaceAppIds = new Set(
 const isPublishIntentEntry = Schema.is(PublishIntentEntry);
 const onboardingSources = new Set(["welcome", "settings", "connect_ai"]);
 const onboardingPlans = new Set(["chatgpt", "claude", "builder", "more_providers"]);
-const modFailures = new Set([
-  "conflict",
-  "irreversible",
-  "draft-changed",
-  "unsaved-edits",
-  "edits-conflict",
-  "disk-space",
-  "network",
-  "unknown",
-]);
+const isModFailure = Schema.is(ReviewedFailure.fields.kind);
 
 function isReviewedApp(id: string) {
   return id === "t3" || isSourceEditableEditor(id);
@@ -192,7 +184,7 @@ function sanitizeProperties(
       if (
         key === "errorCategory" &&
         event === "desktop.mod.install_finished" &&
-        !modFailures.has(trimmed)
+        !isModFailure(trimmed)
       )
         continue;
       if (key === "modId" && reviewed) {

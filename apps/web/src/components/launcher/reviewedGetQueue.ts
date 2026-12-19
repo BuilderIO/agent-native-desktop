@@ -90,6 +90,8 @@ const entries = new Map<string, Entry>();
 // A cancelled turn can still be finishing in its private copy. Serialize
 // subsequent work until the writer has settled, even if the user retries.
 const active = new Set<Entry>();
+// The newest raw host status, so completion can record an Undo that landed while this queue was busy.
+let lastHostStatus: ReviewedStatus | undefined;
 const batches = new Map<string, ModBatch>();
 const listeners = new Set<() => void>();
 // Render from a snapshot, not the mutable queue. A failure or cancellation
@@ -354,9 +356,31 @@ export function observeGetCancel(id: string, status: ReviewedStatus) {
   }
 }
 
+function undoneSinceSuccess(except: string) {
+  const rows = lastHostStatus?.items ?? [];
+  return modJobStore
+    .list()
+    .some(
+      (job) =>
+        job.id !== except &&
+        job.status === "succeeded" &&
+        !job.superseded &&
+        job.items.some((item) =>
+          rows.some(
+            (row) =>
+              row.appId === item.appId &&
+              row.id === item.id &&
+              row.phase === "idle" &&
+              row.installed === false,
+          ),
+        ),
+    );
+}
+
 // The installer reports conflicts asynchronously. Continue only an explicit
 // click from this renderer, never a historical failure or a card mounting.
 export function observeGets(status: ReviewedStatus) {
+  lastHostStatus = status;
   for (const entry of entries.values()) {
     const attempt = accepted(entry);
     if (status.snapshot && !attempt) continue;
@@ -1082,6 +1106,9 @@ export function enqueueGet(input: GetInput) {
       );
       active.delete(entry);
       notify();
+      // Busy is global, so an Undo that landed during this add was deferred. Observe the host once the queue is idle.
+      if (![...entries.values()].some(pending) && undoneSinceSuccess(entry.jobId))
+        void Promise.resolve(input.refresh()).catch(() => {});
     });
   return entry.done;
 }
