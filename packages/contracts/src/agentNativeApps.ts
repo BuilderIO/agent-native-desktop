@@ -603,9 +603,10 @@ export const EditorContentRequest = Schema.Struct({
 }).check(noCodeWindowPlacement);
 
 /**
- * Why a create or element update was not applied: renderer or `guest-*` frame reasons, `unknown`
- * for anything unlisted, `legacy` for none. Only `post-busy`, `guest-label-editing` and `guest-moving` change what
- * the model is told; the rest stay in the local trace.
+ * Why a create, selection edit or element update was not applied: renderer or `guest-*` frame
+ * reasons, `unknown` for anything unlisted, `legacy` for none. Only `post-busy`,
+ * `guest-label-editing` and `guest-moving` change what the model is told. Every tool that applies
+ * an edit also returns the closed reason, and `NotAppliedOutcome` is what it counts as.
  */
 export const CanvasCreateReason = Schema.Literals([
   "dialog-declined",
@@ -630,6 +631,60 @@ export const CanvasCreateReason = Schema.Literals([
   "legacy",
 ]);
 export type CanvasCreateReason = typeof CanvasCreateReason.Type;
+
+/** Why building and saving app source did not apply. */
+export const ApplySourceReason = Schema.Literals([
+  "needs-approval",
+  "no-editor",
+  "stale",
+  "baseline",
+  "clean",
+  "changed",
+  "rejected",
+  "build-failed",
+]);
+export type ApplySourceReason = typeof ApplySourceReason.Type;
+
+export const NotAppliedReason = Schema.Union([CanvasCreateReason, ApplySourceReason]);
+export type NotAppliedReason = typeof NotAppliedReason.Type;
+
+/** What a change that was not applied counts as, by its closed reason. */
+export type NotAppliedOutcome = "cancelled" | "blocked" | "failed" | "unknown";
+
+export const NOT_APPLIED_OUTCOME: Readonly<Record<NotAppliedReason, NotAppliedOutcome>> = {
+  // The person said no.
+  "dialog-declined": "cancelled",
+  // The target, frame, grant or editor was unavailable, busy, changed or refused the input.
+  "dialog-busy": "blocked",
+  "grant-revoked": "blocked",
+  "grant-expired": "blocked",
+  "capture-changed": "blocked",
+  "frame-hidden": "blocked",
+  "input-refused": "blocked",
+  "post-busy": "blocked",
+  "guest-stale-target": "blocked",
+  "guest-unavailable": "blocked",
+  "guest-pending": "blocked",
+  "guest-label-editing": "blocked",
+  "guest-moving": "blocked",
+  "guest-no-anchor": "blocked",
+  "guest-no-aim-modal": "blocked",
+  "guest-no-aim-not-canvas": "blocked",
+  "needs-approval": "blocked",
+  "no-editor": "blocked",
+  stale: "blocked",
+  baseline: "blocked",
+  changed: "blocked",
+  rejected: "blocked",
+  // The app tried and could not.
+  "guest-paste-unhandled": "failed",
+  "build-failed": "failed",
+  // No edit to attribute, or the result could not be confirmed.
+  clean: "unknown",
+  "post-timeout": "unknown",
+  unknown: "unknown",
+  legacy: "unknown",
+};
 
 // Only the server selects the originating user turn and editor.
 const editorTurn = {

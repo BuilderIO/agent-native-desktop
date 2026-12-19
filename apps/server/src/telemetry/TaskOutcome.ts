@@ -1,3 +1,6 @@
+import { NOT_APPLIED_OUTCOME, NotAppliedReason } from "@t3tools/contracts";
+import * as Schema from "effect/Schema";
+
 // What a tool call tried to do, and what the app observed afterwards. Only closed enums leave
 // here: no message, id, path or detail is read, so none can be reported.
 type Fields = Readonly<Record<string, unknown>>;
@@ -60,6 +63,12 @@ const APPLIED_TOOLS: ReadonlySet<string> = new Set([
   "agent_native_update_elements",
   "agent_native_set_canvas_background",
 ]);
+
+const isNotAppliedReason = Schema.is(NotAppliedReason);
+
+// Older clients and incomplete replies cannot distinguish a refusal from a failed edit.
+const notApplied = (output: Fields): TaskResult =>
+  isNotAppliedReason(output.reason) ? NOT_APPLIED_OUTCOME[output.reason] : "unknown";
 
 const intentOf = (tool: string, input: Fields): TaskIntent | undefined => {
   if (!Object.hasOwn(INTENT_BY_TOOL, tool)) return undefined;
@@ -125,10 +134,10 @@ const resultOf = (
       : undefined;
   }
   if (tool === "agent_native_apply_source") {
-    if (output.applied !== true) return "failed";
+    if (output.applied !== true) return notApplied(output);
     return output.loaded === true ? "verified" : "saved_not_loaded";
   }
-  if (APPLIED_TOOLS.has(tool)) return output.applied === true ? "verified" : "failed";
+  if (APPLIED_TOOLS.has(tool)) return output.applied === true ? "verified" : notApplied(output);
 
   const outcome = status(output);
   switch (outcome) {
