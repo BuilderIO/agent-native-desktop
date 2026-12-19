@@ -5,7 +5,7 @@ import { showThreadTab, useLauncherThreads } from "~/launcherThreadTabs";
 import { appViewContextForSend } from "~/lib/appViewContext";
 import { projectUserMessageForProvider } from "@t3tools/shared/composerContextReferences";
 import { editorFeatureTarget } from "./editorFeatureRequest";
-import { prepareAttachedSource } from "./prepareAttachedSource";
+import { prepareAttachedSource, setVisibleAppSetting } from "./prepareAttachedSource";
 import { latestSourceTurn, preparedSourceWorkspace, sourceBaseline } from "./sourceTurn";
 
 const state = vi.hoisted(() => ({ app: "", source: vi.fn(), shell: vi.fn(), local: vi.fn() }));
@@ -19,12 +19,13 @@ vi.mock("./library", () => ({
 vi.mock("~/composerDraftStore", () => ({}));
 vi.mock("~/state/entities", () => ({
   readThreadShell: state.shell,
-  readProject: () => ({ workspaceRoot: "/chat" }),
+  readProject: () => ({ workspaceRoot: "/chat", isScratch: true }),
 }));
 vi.mock("~/rpc/atomRegistry", () => ({ appAtomRegistry: { get: state.local } }));
 vi.mock("~/state/primaryEnvironment", () => ({ localEnvironmentIdAtom: {} }));
 vi.mock("~/state/session", () => ({ readEnvironmentScope: () => true }));
 vi.mock("@agent-native/shell", () => ({
+  currentAppCaptureTarget: () => null,
   effectiveWorkspaceAppMode: () => "panel",
   peekWorkspaceAppView: () => null,
 }));
@@ -243,4 +244,39 @@ it("finishes a long setup after the person looks at another window or chat", asy
   expect(await prepareAttachedSource(board, request("excalidraw", "hidden"), () => false)).toEqual({
     reason: "stale",
   });
+});
+
+it("only changes a setting for this run's visible local app tab", async () => {
+  const input = {
+    operation: "setAppSetting",
+    runId,
+    change: { app: "plannotator", setting: "textSize", value: 19 },
+  } as const;
+  const set = (shown = true) => setVisibleAppSetting(ref, input, () => shown);
+  open("plannotator");
+  state.source.mockResolvedValue({ applied: true });
+  state.shell.mockReturnValueOnce({ ...shell, worktreePath: "/work/plan" });
+  expect(await set()).toBe(false);
+  state.shell.mockReturnValue({ ...shell, worktreePath: "/chat/plan" });
+  expect(await set(false)).toBe(false);
+  state.local.mockReturnValueOnce("remote");
+  expect(await set()).toBe(false);
+  state.shell.mockReturnValueOnce({ ...shell, runtime: { activeRunId: "new-run" } });
+  expect(await set()).toBe(false);
+  state.shell.mockReturnValueOnce({ ...shell, runtimeMode: "approval-required" });
+  expect(await set()).toBe(false);
+  state.app = "figcraft";
+  expect(await set()).toBe(false);
+  open("figcraft");
+  state.app = "plannotator";
+  expect(await set()).toBe(false);
+  expect(state.source).not.toHaveBeenCalled();
+  open("plannotator");
+  expect(await set()).toBe(true);
+  expect(state.source).toHaveBeenCalledExactlyOnceWith({
+    action: "setAppSetting",
+    change: input.change,
+  });
+  state.source.mockResolvedValueOnce({ applied: false });
+  expect(await set()).toBe(false);
 });

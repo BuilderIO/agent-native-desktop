@@ -28,6 +28,7 @@ import * as TurnGrants from "../../../agentNativeApps/TurnGrants.ts";
 import * as AgentNativeApps from "../../../agentNativeApps/AgentNativeApps.ts";
 import * as ThreadManagement from "../../../orchestration-v2/ThreadManagementService.ts";
 import { AgentNativeAppError } from "../../../agentNativeApps/AgentNativeAppClient.ts";
+import { ManagedProjectFolders } from "../../../project/ManagedProjectFolders.ts";
 import * as ServerConfig from "../../../config.ts";
 import * as McpHttpServer from "../../McpHttpServer.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
@@ -113,9 +114,12 @@ const run = <A, E>(
     readonly runtimeMode?: "approval-required" | "auto-accept-edits" | "auto" | "full-access";
     readonly editorTurn?: {
       appId: string;
+      worktreePath?: string;
+      scratch?: boolean;
       sourceEditor?: "unsupported";
       prompt: string;
       runId: RunId;
+      replacementRunId?: RunId;
       provider?: string;
       /** Messages steered into the running turn, in order, after the one that started it. */
       steers?: ReadonlyArray<{
@@ -380,7 +384,9 @@ const run = <A, E>(
                   ...(appsOverrides.editorTurn
                     ? {
                         runtimeMode: appsOverrides.runtimeMode ?? "auto",
-                        activeRunId: appsOverrides.editorTurn.runId,
+                        activeRunId:
+                          appsOverrides.editorTurn.replacementRunId ??
+                          appsOverrides.editorTurn.runId,
                       }
                     : {}),
                 }),
@@ -391,11 +397,19 @@ const run = <A, E>(
                       ),
                     }
                   : {}),
+                worktreePath: appsOverrides.editorTurn?.worktreePath ?? null,
                 latestUserAuthoredMessageAt: appsOverrides.latestUserAuthoredMessageAt?.() ?? null,
               })),
           }),
         ),
         Layer.provide(layerApps),
+        Layer.provide(
+          Layer.mock(ManagedProjectFolders)({
+            namedProjectsRoot: "/projects",
+            isScratchProject: () => Effect.succeed(appsOverrides.editorTurn?.scratch === true),
+            scratchRoot: Effect.succeedSome("/scratch"),
+          }),
+        ),
         Layer.provide(Layer.succeed(TurnGrants.TurnGrants, { prepare: () => Effect.undefined })),
         Layer.provide(
           Layer.mock(ActionReceipts.ActionReceipts)({
@@ -1391,8 +1405,16 @@ describe("agent_native_app_open", () => {
                 { mods: ["figcraft:aaa", "figcraft:bbb"] },
                 { action: "installMod", mods: ["figcraft:aaa", "figcraft:bbb"] },
               ],
-              ["app_remove_mod", { mods: ["figcraft:aaa"] }, { action: "removeMod" }],
-              ["app_rebuild_and_reload", {}, { action: "rebuild" }],
+              [
+                "app_remove_mod",
+                { mods: ["figcraft:aaa"] },
+                { action: "removeMod", app: "figcraft", runId: "run:edit" },
+              ],
+              [
+                "app_rebuild_and_reload",
+                {},
+                { action: "rebuild", app: "figcraft", runId: "run:edit" },
+              ],
               ["app_open_publish_mod", {}, { action: "publish" }],
               ["app_open_publish_app", {}, { action: "publishApp" }],
               [
@@ -1428,6 +1450,7 @@ describe("agent_native_app_open", () => {
         [],
         undefined,
         {
+          editorTurn: { appId: "figcraft", prompt: "Edit my app", runId: RunId.make("run:edit") },
           paneResponse: (request) => ({
             status: "ok",
             message: `did ${appControlInput(request).action}`,
@@ -1502,7 +1525,7 @@ describe("agent_native_app_open", () => {
       } as const;
       const stall = (input: PreviewAutomationBroker.PreviewAutomationInvokeInput) => {
         const { action } = appControlInput(input);
-        if (action === "installMod")
+        if (action === "installMod" || action === "removeMod")
           return new PreviewAutomationTimeoutError({
             ...request,
             operation: "workspaceApp",
@@ -1533,6 +1556,11 @@ describe("agent_native_app_open", () => {
                 activeJobs: [{ kind: "install", title: "Check anchors" }],
               },
             });
+            yield* call("app_remove_mod", { mods: ["check-anchors"] });
+            expect(invocations.slice(-2).map(appControlInput)).toMatchObject([
+              { action: "removeMod", app: "plannotator", runId: "run:remove" },
+              { action: "state", app: "plannotator" },
+            ]);
             const rebuilding = yield* call("app_rebuild_and_reload", { app: "plannotator" });
             expect(rebuilding.structuredContent).toMatchObject({
               status: "busy",
@@ -1541,6 +1569,8 @@ describe("agent_native_app_open", () => {
             expect(invocations.map((input) => appControlInput(input).action)).toEqual([
               "installMod",
               "state",
+              "removeMod",
+              "state",
               "rebuild",
               "state",
             ]);
@@ -1548,6 +1578,11 @@ describe("agent_native_app_open", () => {
         [],
         undefined,
         {
+          editorTurn: {
+            appId: "plannotator",
+            prompt: "Remove this mod",
+            runId: RunId.make("run:remove"),
+          },
           paneFailure: stall,
           paneResponse: () => ({
             status: "ok",
@@ -1621,6 +1656,48 @@ describe("agent_native_app_open", () => {
               },
       },
     ),
+  );
+
+  it.effect("only changes an allowed setting on the current user turn's app", () =>
+    Effect.gen(function* () {
+      const runId = RunId.make("run:display");
+      const turn = { appId: "plannotator", prompt: "Set the text size to 19", runId };
+      const change = { app: "plannotator", setting: "textSize", value: 19 };
+      for (const [editorTurn, ceiling, allowed] of [
+        [turn, "auto", true],
+        [{ ...turn, worktreePath: "/scratch/plan", scratch: true }, "auto", true],
+        [{ ...turn, worktreePath: "/work/plan", scratch: true }, "auto", false],
+        [{ ...turn, worktreePath: "/scratch/plan" }, "auto", false],
+        [turn, "approval-required", false],
+        [{ ...turn, appId: "figcraft" }, "auto", false],
+        [
+          { ...turn, steers: [{ prompt: "Use another app", view: { appId: "drawdb" } }] },
+          "auto",
+          false,
+        ],
+      ] as const) {
+        yield* run(
+          ["preview"],
+          (call, invocations) =>
+            Effect.gen(function* () {
+              const result = yield* call("app_set_setting", change);
+              expect(result.structuredContent, text(result)).toMatchObject({
+                status: allowed ? "ok" : "unavailable",
+              });
+              expect(invocations).toHaveLength(allowed ? 1 : 0);
+              if (allowed) {
+                expect(invocations[0]).toMatchObject({
+                  operation: "workspaceApp",
+                  input: { operation: "setAppSetting", runId, change },
+                });
+              }
+            }),
+          [],
+          { ...invocation(["preview"]), runtimeModeCeiling: ceiling },
+          { editorTurn, paneResponse: () => ({ applied: true }) },
+        );
+      }
+    }),
   );
 
   it.effect(
@@ -2131,6 +2208,42 @@ describe("agent_native_app_open", () => {
       }),
   );
 
+  const applyTurn = {
+    appId: "figcraft",
+    prompt: "Make the button larger",
+    runId: RunId.make("run:apply"),
+  };
+
+  it.effect("refuses stale runs and ambiguous app attachments before dispatch", () =>
+    Effect.gen(function* () {
+      const scope = invocation(["preview"]);
+      for (const stale of [true, false]) {
+        yield* run(
+          ["preview"],
+          (call, requests) =>
+            Effect.gen(function* () {
+              for (const [name, args] of [
+                ["agent_native_apply_source", {}],
+                ["app_remove_mod", { mods: ["ask-my-tabs"], ...(stale ? { app: "zen" } : {}) }],
+              ] as const) {
+                yield* call(name, args);
+                expect(requests).toHaveLength(0);
+              }
+            }),
+          [],
+          stale
+            ? { ...scope, thread: { ...scope.thread, originatingRunId: RunId.make("old") } }
+            : scope,
+          {
+            editorTurn: stale
+              ? applyTurn
+              : { ...applyTurn, steers: [{ prompt: "Wait", view: { appId: "brave" } }] },
+          },
+        );
+      }
+    }),
+  );
+
   it.effect("returns the reloaded app's screenshot so the agent checks it before replying", () =>
     run(
       ["preview"],
@@ -2142,22 +2255,59 @@ describe("agent_native_app_open", () => {
           expect(text(result)).toContain("fix anything wrong in this chat");
           expect(text(result)).not.toContain(appPng);
           expect(invocations.map((item) => item.input)).toEqual([
-            { operation: "applySource" },
-            { operation: "captureVisibleApp" },
+            {
+              operation: "applySource",
+              appId: "figcraft",
+              runId: "run:apply",
+              projectId: "project:mcp-test",
+              messageId: "message:run:apply",
+            },
           ]);
           expect(invocations[0]).toMatchObject({ operation: "workspaceApp", timeoutMs: 3_600_000 });
         }),
       [],
       { ...invocation(["preview"]), runtimeModeCeiling: "auto" },
       {
-        paneResponse: (request) =>
-          (request.input as { operation?: string }).operation === "captureVisibleApp"
-            ? { data: appPng, width: 1, height: 1 }
-            : { applied: true, loaded: true },
+        editorTurn: applyTurn,
+        paneResponse: () => ({
+          applied: true,
+          loaded: true,
+          screenshot: { data: appPng, width: 1, height: 1 },
+        }),
       },
     ),
   );
-  it.effect("still asks for an on-screen check when the reloaded app cannot be captured", () =>
+  it.effect(
+    "drops a captured image if the originating run ended before the response arrived",
+    () => {
+      const editorTurn: typeof applyTurn & { replacementRunId?: RunId } = { ...applyTurn };
+      return run(
+        ["preview"],
+        (call, invocations) =>
+          Effect.gen(function* () {
+            const result = yield* call("agent_native_apply_source", {});
+            expect(result.structuredContent).toMatchObject({ applied: true, loaded: false });
+            expect(result.content.map((item) => item.type)).toEqual(["text"]);
+            expect(invocations).toHaveLength(1);
+          }),
+        [],
+        undefined,
+        {
+          editorTurn,
+          paneResponse: () => {
+            editorTurn.replacementRunId = RunId.make("replacement");
+            return {
+              applied: true,
+              loaded: true,
+              screenshot: { data: appPng, width: 1, height: 1 },
+            };
+          },
+        },
+      );
+    },
+  );
+
+  it.effect("never recaptures an unrelated pane when the build returned no proof", () =>
     run(
       ["preview"],
       (call, invocations) =>
@@ -2165,12 +2315,12 @@ describe("agent_native_app_open", () => {
           const result = yield* call("agent_native_apply_source", {});
           expect(result.structuredContent).toMatchObject({ applied: true, loaded: true });
           expect(result.content.map((entry) => entry.type)).toEqual(["text"]);
-          expect(text(result)).toContain("agent_native_screenshot");
-          expect(invocations).toHaveLength(2);
+          expect(text(result)).not.toContain("agent_native_screenshot");
+          expect(invocations).toHaveLength(1);
         }),
       [],
       undefined,
-      { paneResponse: () => ({ applied: true, loaded: true }) },
+      { editorTurn: applyTurn, paneResponse: () => ({ applied: true, loaded: true }) },
     ),
   );
   it.effect("reports saved, never reloaded, when the app has not shown the new build", () =>
@@ -2193,7 +2343,7 @@ describe("agent_native_app_open", () => {
             }),
           [],
           undefined,
-          { paneResponse },
+          { editorTurn: applyTurn, paneResponse },
         );
     }),
   );
@@ -2208,7 +2358,7 @@ describe("agent_native_app_open", () => {
         }),
       [],
       undefined,
-      { paneResponse: () => ({ applied: false, reason: "clean" }) },
+      { editorTurn: applyTurn, paneResponse: () => ({ applied: false, reason: "clean" }) },
     ),
   );
   it.effect("tells the agent a rejected save kept the newer change, apart from a no-op", () =>
@@ -2224,7 +2374,7 @@ describe("agent_native_app_open", () => {
         }),
       [],
       undefined,
-      { paneResponse: () => ({ applied: false, reason: "rejected" }) },
+      { editorTurn: applyTurn, paneResponse: () => ({ applied: false, reason: "rejected" }) },
     ),
   );
   it.effect("hands the agent the build errors without the IPC wrapper", () =>
@@ -2241,6 +2391,7 @@ describe("agent_native_app_open", () => {
       [],
       undefined,
       {
+        editorTurn: applyTurn,
         paneResponse: () => ({
           applied: false,
           reason: "failed",

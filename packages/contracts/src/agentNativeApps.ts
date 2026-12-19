@@ -631,16 +631,21 @@ export const CanvasCreateReason = Schema.Literals([
 ]);
 export type CanvasCreateReason = typeof CanvasCreateReason.Type;
 
-/** Asks the visible side chat to build its edited source checkout and reload the running app. */
-export const EditorApplySourceRequest = Schema.Struct({ operation: Schema.Literal("applySource") });
-
-// The server resolves these identifiers from the current user turn. The tool accepts no target.
-export const EditorPrepareSourceRequest = Schema.Struct({
-  operation: Schema.Literal("prepareSource"),
+// Only the server selects the originating user turn and editor.
+const editorTurn = {
   appId: TrimmedNonEmptyString,
   projectId: ProjectId,
   runId: RunId,
   messageId: MessageId,
+};
+export const EditorApplySourceRequest = Schema.Struct({
+  operation: Schema.Literal("applySource"),
+  ...editorTurn,
+});
+export type EditorApplySourceRequest = typeof EditorApplySourceRequest.Type;
+export const EditorPrepareSourceRequest = Schema.Struct({
+  operation: Schema.Literal("prepareSource"),
+  ...editorTurn,
 });
 export type EditorPrepareSourceRequest = typeof EditorPrepareSourceRequest.Type;
 const SceneColor = Schema.String.check(Schema.isPattern(/^(#[0-9a-fA-F]{6}|transparent)$/));
@@ -800,7 +805,9 @@ export const AppControlRequest = Schema.Struct({
   operation: Schema.Literal("appControl"),
   /** Supplied by the server from the caller, never a model argument. */
   installRunId: Schema.optionalKey(RunId),
-  /** Omitted: the app whose tab is active in the calling chat. */
+  /** Removal and reload require a resolved app and the server's current user turn. */
+  runId: Schema.optionalKey(RunId),
+  messageId: Schema.optionalKey(MessageId),
   app: Schema.optionalKey(Schema.String.check(Schema.isPattern(/^[a-zA-Z0-9._-]{1,80}$/))),
   action: Schema.Literals([
     "state",
@@ -824,6 +831,20 @@ export const AppControlResult = Schema.Struct({
   workspace: Schema.optionalKey(Schema.String),
 });
 export type AppControlResult = typeof AppControlResult.Type;
+
+/** Only app-owned controls with a readback. No arbitrary preference paths or values. */
+export const AppSetting = Schema.Struct({
+  app: Schema.Literal("plannotator"),
+  setting: Schema.Literal("textSize"),
+  value: Schema.Literals([13, 15, 17, 19, 21]),
+});
+export type AppSetting = typeof AppSetting.Type;
+export const AppSettingRequest = Schema.Struct({
+  operation: Schema.Literal("setAppSetting"),
+  runId: RunId,
+  change: AppSetting,
+});
+export type AppSettingRequest = typeof AppSettingRequest.Type;
 /** Writes a SQL script into the managed DBeaver workspace and opens it there. Never runs SQL. */
 export const DBeaverScriptRequest = Schema.Struct({
   operation: Schema.Literal("dbeaverScript"),

@@ -245,7 +245,12 @@ it("opens a saved Desktop project from its shortcut ID only after it is saved", 
   closeEditor("local:" + id);
 });
 
-const context = { threadId: "fixture", threadKey: "local:fixture", installReviewed: vi.fn() };
+const context = {
+  threadId: "fixture",
+  threadKey: "local:fixture",
+  current: () => true,
+  installReviewed: vi.fn(),
+};
 
 it("opens CLI copies by registry ID and refreshes their installed mods on focus", async () => {
   const id = "cli-" + "a".repeat(64);

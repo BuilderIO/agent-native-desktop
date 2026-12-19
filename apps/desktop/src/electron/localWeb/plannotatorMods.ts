@@ -1,4 +1,4 @@
-// @effect-diagnostics globalTimers:off -- These functions run in the browser page, outside any Effect runtime.
+// @effect-diagnostics globalTimers:off globalDate:off -- These functions run in the browser page, outside any Effect runtime.
 import type { LocalWebMod } from "../LocalWebManifest.ts";
 
 // Both mods read Plannotator's own page and API. They run only when the page is the pinned 0.29.29
@@ -522,4 +522,80 @@ export function updatePlannotatorMods(enabled: readonly LocalWebMod[]) {
     } else if (!mounted.has("check-overlaps")) style?.remove();
     return [...mounted.keys()];
   })()`;
+}
+
+// Run in the guest's isolated world. Only the pinned app's own controls persist the preference.
+async function setTextSize(doc: Document, bundle: string, value: number) {
+  const trigger = doc.querySelector<HTMLButtonElement>(
+    'header[data-app-header] button[aria-label="Options"][aria-expanded="false"]',
+  );
+  const dialogSelector = '[role="dialog"][aria-labelledby="plannotator-settings-title"]';
+  const existing = doc.querySelector<HTMLElement>(dialogSelector);
+  if (
+    !trigger ||
+    !doc.querySelector(`script[src="${bundle}"]`) ||
+    !doc.querySelector("[data-doc-text-root]") ||
+    doc.querySelector(
+      '[role="dialog"]:not([aria-labelledby="plannotator-settings-title"]),[data-pn-dismissable-popover]',
+    ) ||
+    doc.activeElement?.matches("input,textarea,[contenteditable=true]") ||
+    doc.getSelection()?.isCollapsed === false
+  )
+    return false;
+  let interrupted = false;
+  const stop = () => {
+    interrupted = true;
+  };
+  const deadline = Date.now() + 1500;
+  const ready = () => !interrupted && !doc.hidden && trigger.isConnected && Date.now() < deadline;
+  const click = async (button?: HTMLButtonElement | null) => {
+    if (!button || button.disabled || !ready()) return false;
+    button.click();
+    await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+    return ready();
+  };
+  const named = (parent: Element | null | undefined, selector: string, name: string) =>
+    Array.from(parent?.querySelectorAll<HTMLButtonElement>(selector) ?? []).find(
+      (b) => b.textContent?.trim() === name && b.checkVisibility(),
+    );
+  let dialog = existing;
+  doc.addEventListener("pointerdown", stop, true);
+  doc.addEventListener("keydown", stop, true);
+  try {
+    if (!dialog) {
+      if (!(await click(trigger))) return false;
+      const menu = trigger.parentElement?.querySelector("[data-pn-dismissable-popover]");
+      if (!(await click(named(menu, "button", "Settings")))) return false;
+      dialog = doc.querySelector(dialogSelector);
+      if (!dialog || !(await click(named(dialog, "nav button", "Display")))) return false;
+    }
+    const group = dialog.querySelector(
+      '[data-document-text-size-setting] [role="group"][aria-labelledby="document-text-size-label"]',
+    );
+    const button = named(group, "button[aria-pressed]", String(value));
+    if (!button || (button.getAttribute("aria-pressed") !== "true" && !(await click(button))))
+      return false;
+    const root = doc.documentElement;
+    const scale = root.style.getPropertyValue("--doc-text-scale");
+    return (
+      ready() &&
+      button.isConnected &&
+      button.getAttribute("aria-pressed") === "true" &&
+      (value === 15
+        ? !root.hasAttribute("data-doc-text-size") && !scale
+        : root.dataset.docTextSize === String(value) && Number(scale) === value / 15)
+    );
+  } finally {
+    doc.removeEventListener("pointerdown", stop, true);
+    doc.removeEventListener("keydown", stop, true);
+    if (!interrupted && !existing) {
+      if (dialog?.isConnected)
+        dialog.querySelector<HTMLButtonElement>('button[aria-label="Close settings"]')?.click();
+      else if (trigger.getAttribute("aria-expanded") === "true") trigger.click();
+    }
+  }
+}
+
+export function plannotatorTextSizeScript(value: number) {
+  return `(${setTextSize})(document,${JSON.stringify(plannotatorBundle)},${JSON.stringify(value)})`;
 }

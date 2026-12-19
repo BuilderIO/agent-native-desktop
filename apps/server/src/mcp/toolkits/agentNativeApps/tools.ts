@@ -1,6 +1,8 @@
+import { ManagedProjectFolders } from "../../../project/ManagedProjectFolders.ts";
 import {
   AppAcquireRequest,
   AppControlResult,
+  AppSetting,
   LiveAppModIds,
   LiveAppState,
   DBeaverScriptRequest,
@@ -600,6 +602,10 @@ const appTool = <const Name extends string, Parameters extends Schema.Struct.Fie
 ) =>
   Tool.make(name, {
     ...shared,
+    dependencies:
+      name === "app_set_setting"
+        ? [...shared.dependencies, ManagedProjectFolders]
+        : shared.dependencies,
     description,
     parameters: Schema.Struct(parameters),
     success: AppControlResult,
@@ -618,6 +624,13 @@ const AppGetStateTool = appTool(
   "Check live Store app state before assuming failure: running, mode, dev server health, installs, builds, restarts, mods and last error. If supportsSourceEditing is false, permissions cannot enable source edits or dev mode.",
   { app: LauncherApp },
   true,
+);
+const AppSettingTool = appTool(
+  "app_set_setting",
+  "Change app setting",
+  "Change a setting only when asked in the visible app’s chat. Plannotator textSize sets document body px (default 15). For instructions only, explain Options → Settings → Display → Text size without calling. Only ok confirms a change.",
+  AppSetting.fields,
+  false,
 );
 const AppListModsTool = appTool(
   "app_list_mods",
@@ -683,6 +696,7 @@ const AppDevModeTool = Tool.make("app_switch_to_dev_mode", {
 
 export const AgentNativeAppsToolkit = Toolkit.make(
   AppGetStateTool,
+  AppSettingTool,
   AppDevModeTool,
   AppListModsTool,
   AppInstallModTool,

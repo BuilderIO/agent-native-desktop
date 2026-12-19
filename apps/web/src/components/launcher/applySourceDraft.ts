@@ -91,7 +91,7 @@ export async function readReview(id: string, workspace: string, digest: string) 
 export type SourceBuild =
   // owner is the turn whose build saved. A caller that joined another turn's build is not it.
   | { applied: true; changeId: string; owner: string | undefined }
-  | { applied: false; reason: "clean" | "changed" | "rejected" }
+  | { applied: false; reason: "clean" | "changed" | "rejected" | "stale" }
   // detail is the build's error, for the agent to fix.
   | { applied: false; reason: "failed"; detail?: string };
 
@@ -110,6 +110,7 @@ export async function buildSourceEdits(
   workspace: string,
   expected?: string,
   owner?: string,
+  stillCurrent: () => boolean = () => true,
 ): Promise<SourceBuild> {
   const key = JSON.stringify([id, workspace]);
   for (let running = building.get(key); running; running = building.get(key)) {
@@ -120,11 +121,13 @@ export async function buildSourceEdits(
   const digest = readSourceDigest(id, workspace).then((result) => result?.digest);
   const run = (async (): Promise<SourceBuild> => {
     const current = await digest;
+    if (!stillCurrent()) return { applied: false, reason: "stale" };
     if (current === "") return { applied: false, reason: "clean" };
     if (!current) return { applied: false, reason: "failed" };
     if (expected !== undefined && current !== expected)
       return { applied: false, reason: "changed" };
     const patch = await readReview(id, workspace, current).catch(() => undefined);
+    if (!stillCurrent()) return { applied: false, reason: "stale" };
     if (!patch) return { applied: false, reason: "changed" };
     const saved = await saveSourceDraft(id, workspace, patch, current, owner);
     if ("changeId" in saved) return { applied: true, changeId: saved.changeId, owner };

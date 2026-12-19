@@ -33,10 +33,10 @@ import {
   setWorkspaceAppEnvironment,
 } from "@agent-native/shell";
 import { captureVisibleApp } from "./captureVisibleApp";
-import { buildSourceEdits } from "../launcher/applySourceDraft";
+import { applyVisibleSource } from "./applyVisibleSource";
 import { ChatGitHubImport } from "../launcher/CommunityApps";
 import { reopenRecentApp } from "../launcher/reopenRecent";
-import { prepareAttachedSource } from "../launcher/prepareAttachedSource";
+import { prepareAttachedSource, setVisibleAppSetting } from "../launcher/prepareAttachedSource";
 import { acquireAppForMessage } from "../chat/composerApps";
 import { environmentThreadDetails } from "~/state/threads";
 import {
@@ -46,19 +46,9 @@ import {
   matchesInstallRun,
   hasQueuedInstall,
 } from "../launcher/installSession";
-import {
-  stageVerifiedLocalPreview,
-  visibleChatEditor,
-  visibleSourceWorkspace,
-  waitForModLoaded,
-} from "../launcher/library";
+import { stageVerifiedLocalPreview } from "../launcher/library";
 import { hasSource, source } from "../launcher/sourceClient";
 import { readProject, readThreadShell } from "~/state/entities";
-import {
-  latestSourceTurn,
-  preparedSourceCheckout,
-  settledSourceTurns,
-} from "../launcher/sourceTurn";
 import { writeDBeaverScript } from "../launcher/dbeaverClient";
 import { claimModTool } from "../launcher/modInstall";
 import { appControl } from "../launcher/liveAppState";
@@ -77,6 +67,7 @@ import {
 import {
   AppAcquireRequest,
   AppControlRequest,
+  AppSettingRequest,
   AppRecentRequest,
   ChatTabsRequest,
   AppImportRequest,
@@ -109,6 +100,7 @@ const decodeInput = Schema.decodeUnknownSync(
   Schema.Union([
     AppAcquireRequest,
     AppControlRequest,
+    AppSettingRequest,
     AppRecentRequest,
     ChatTabsRequest,
     AppImportRequest,
@@ -230,6 +222,14 @@ export function WorkspaceAppAutomation({
                 environmentId,
                 () => !disposed && isVisible(request.threadId),
               );
+            } else if (input.operation === "setAppSetting") {
+              response = {
+                applied: await setVisibleAppSetting(
+                  installThread,
+                  input,
+                  () => !disposed && isVisible(request.threadId),
+                ),
+              };
             } else if (input.operation === "prepareSource") {
               response = await prepareAttachedSource(
                 { environmentId, threadId: ThreadId.make(request.threadId) },
@@ -237,44 +237,17 @@ export function WorkspaceAppAutomation({
                 () => !disposed && isVisible(request.threadId),
               );
             } else if (input.operation === "applySource") {
-              // Builds the visible side chat's checkout only when this chat's latest turn started
-              // clean; earlier unsaved edits fall back to Review. The owner is read again after
-              // waiting, so a closed or switched chat never builds, and a build another turn
-              // started reports no changes of its own.
-              const owner = () => {
-                const app = !disposed && isVisible(request.threadId) ? visibleChatEditor() : null;
-                const checkout =
-                  app &&
-                  (visibleSourceWorkspace() ?? preparedSourceCheckout(app, request.threadId));
-                return app && checkout ? { app, checkout } : null;
-              };
-              const before = visibleThread ? owner() : null;
-              if (before) await settledSourceTurns(before.app, before.checkout, request.threadId);
-              const after = before && owner();
-              const id = after?.app === before?.app ? (after?.app ?? null) : null;
-              const workspace =
-                after?.checkout === before?.checkout ? (after?.checkout ?? null) : null;
-              const turn =
-                id && workspace ? latestSourceTurn(id, workspace, request.threadId) : null;
-              const built =
-                id && workspace && turn?.digest === ""
-                  ? await buildSourceEdits(id, workspace, undefined, turn.messageId)
-                  : null;
-              response =
-                !id || !workspace
-                  ? { applied: false, reason: "failed" }
-                  : !built
-                    ? { applied: false, reason: "changed" }
-                    : built.applied
-                      ? built.owner === turn?.messageId
-                        ? {
-                            applied: true,
-                            // Saved is not loaded: report whether the open app reloaded the new
-                            // build, so the agent checks the screen before claiming success.
-                            loaded: await waitForModLoaded(built.changeId, 15_000),
-                          }
-                        : { applied: false, reason: "clean" }
-                      : built;
+              response = await applyVisibleSource(
+                installThread,
+                input,
+                () =>
+                  !disposed &&
+                  isVisible(request.threadId) &&
+                  registry
+                    .get(environmentThreadDetails.quietThreadAtom(installThread))
+                    ?.projection.messages.findLast((message) => message.role === "user")?.id ===
+                    input.messageId,
+              );
             } else if (input.operation === "readSelection") {
               response = readSelectedChart(request.threadId);
             } else if (input.operation === "editSelection") {
@@ -317,6 +290,12 @@ export function WorkspaceAppAutomation({
                 appControl(input, {
                   threadId: request.threadId,
                   threadKey: scopedThreadKey(installThread),
+                  current: () =>
+                    !disposed &&
+                    !!input.runId &&
+                    !!input.messageId &&
+                    readThreadShell(installThread)?.runtime?.activeRunId === input.runId &&
+                    lastUser()?.id === input.messageId,
                   installReviewed,
                 }));
               if (

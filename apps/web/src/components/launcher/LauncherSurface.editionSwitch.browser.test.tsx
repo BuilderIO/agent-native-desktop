@@ -99,6 +99,7 @@ import {
   setEditor,
   t3App,
 } from "./library";
+import { reloadApp } from "./appRestarts";
 import { LauncherSurface } from "./LauncherSurface";
 
 const samplePatch = [
@@ -199,6 +200,104 @@ it("retires a pending drawing when New tab covers the board and accepts a fresh 
     decision.resolve(false);
     detach();
     port?.close();
+    closeEditor(app.id);
+  }
+});
+
+it("keeps a drawing on failed status, declined reopen and a late answer for a replaced tab", async () => {
+  vi.clearAllMocks();
+  mocks.source.mockResolvedValue({});
+  const app = editors.find((entry) => entry.id === "excalidraw")!;
+  await acquire(app, "open");
+  setEditor(app.id, true);
+  await using screen = await render(
+    <GTProvider translations={{ en: {} }} locale="en">
+      <div className="h-screen">
+        <LauncherSurface>
+          <div>home</div>
+        </LauncherSurface>
+      </div>
+    </GTProvider>,
+  );
+  const board = screen.getByLabelText("excalidraw unsaved board");
+  const reload = () => reloadApp(app.id, () => true);
+  try {
+    await board.fill("unsaved sketch");
+    let fail = true;
+    let local = false;
+    mocks.source.mockImplementation(async ({ action }) => {
+      if (action !== "editorStatus") return {};
+      if (fail) throw new Error("offline");
+      return local ? { editionUrl: "t3code://excalidraw.artcraft.invalid/" } : {};
+    });
+    expect(await reload()).toBe("failed");
+    fail = false;
+    const frame = screen.container.querySelector<HTMLIFrameElement>(
+      'iframe[data-editor-id="excalidraw"]',
+    )!;
+    frame.dataset.unsavedChanges = "true";
+    mocks.confirm.mockResolvedValue(false);
+    expect(await reload()).toBe("declined");
+    frame.removeAttribute("data-unsaved-changes");
+    expect(await reload()).toBe("declined");
+    local = true;
+    expect(await reload()).toBe("declined");
+    await expect.element(board).toHaveValue("unsaved sketch");
+    const answer = Promise.withResolvers<boolean>();
+    mocks.confirm.mockReturnValueOnce(answer.promise);
+    const request = reload();
+    await vi.waitFor(() => expect(mocks.confirm).toHaveBeenCalledTimes(4));
+    closeEditor(app.id);
+    mocks.source.mockResolvedValue({});
+    await acquire(app, "open");
+    setEditor(app.id, true);
+    await board.fill("replacement drawing");
+    answer.resolve(true);
+    expect(await request).toBe("blocked");
+    await expect.element(board).toHaveValue("replacement drawing");
+    mocks.confirm.mockResolvedValueOnce(true);
+    mocks.source.mockImplementation(async ({ action }) =>
+      action === "editorStatus" ? { editionUrl: "t3code://excalidraw.artcraft.invalid/" } : {},
+    );
+    const approved = reload();
+    await expect.element(board).toHaveValue("");
+    // The test frame uses about:blank. Deliver its load explicitly after the edition switch.
+    const next = screen.container.querySelector('[data-testid="frame-excalidraw"] iframe')!;
+    expect(next).not.toBe(frame);
+    next.dispatchEvent(new Event("load"));
+    expect(await approved).toBe("reopened");
+  } finally {
+    mocks.confirm.mockResolvedValue(true);
+    closeEditor(app.id);
+  }
+});
+
+it("reports a placed app tab and propagates a failed host open", async () => {
+  vi.clearAllMocks();
+  const app = editors.find((entry) => entry.id === "hyperframes")!;
+  let fail = "";
+  mocks.source.mockImplementation(async ({ action }) => {
+    if (action === fail) throw new Error("host failure");
+    if (action !== "open") return {};
+    return { version: "1" };
+  });
+  await acquire(app, "open");
+  await using _screen = await render(
+    <GTProvider translations={{ en: {} }} locale="en">
+      <div className="h-screen">
+        <LauncherSurface>
+          <div>home</div>
+        </LauncherSurface>
+      </div>
+    </GTProvider>,
+  );
+  try {
+    expect(await reloadApp(app.id, () => true)).toBe("reopened");
+    fail = "close";
+    expect(await reloadApp(app.id, () => true)).toBe("failed");
+    fail = "open";
+    expect(await reloadApp(app.id, () => true)).toBe("failed");
+  } finally {
     closeEditor(app.id);
   }
 });

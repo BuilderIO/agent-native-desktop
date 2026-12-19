@@ -32,6 +32,21 @@ import {
   tabGeneration,
 } from "./library";
 
+export async function confirmEditorReopen(
+  id: string,
+  name: string,
+  current: () => boolean = () => true,
+) {
+  if (id === "figcraft" && (await figcraftSaved())) return current();
+  return (
+    current() &&
+    requestConfirmDialog(
+      m(msg("Reopen {name}? Save your work first. Unsaved changes may be lost."), { name }),
+      { variant: "destructive" },
+    )
+  );
+}
+
 /**
  * Reopen an editor to apply its mods and return to its chat; a photo copy never reopens.
  * Ask first unless the editor reports every document saved.
@@ -67,14 +82,7 @@ export async function reopenEditor(
     }
     return;
   }
-  if (
-    !(id === "figcraft" && (await figcraftSaved())) &&
-    !(await requestConfirmDialog(
-      m(msg("Reopen {name}? Save your work first. Unsaved changes may be lost."), { name }),
-      { variant: "destructive" },
-    ))
-  )
-    return;
+  if (!(await confirmEditorReopen(id, name))) return;
   // While the dialog was open the change may have been undone or changed, or the tab closed or
   // reopened: what was confirmed no longer applies.
   const current = liveTab(id);

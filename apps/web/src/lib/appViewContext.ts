@@ -1,3 +1,4 @@
+import { plannotatorHint } from "~/lib/plannotatorHint";
 import {
   LABS_WORKSPACE_ID,
   effectiveWorkspaceAppMode,
@@ -39,7 +40,8 @@ const LIVE_APP_STATE_NOTE =
 
 function liveAppStateField(state: LiveAppState) {
   const compact = { ...state, installedMods: state.installedMods.slice(0, 20) };
-  return `${LIVE_APP_STATE_NOTE} (${new Date().toISOString()}):\n${JSON.stringify(compact)}`;
+  const hint = state.appId === "plannotator" ? " " + plannotatorHint : "";
+  return `${LIVE_APP_STATE_NOTE}${hint} (${new Date().toISOString()}):\n${JSON.stringify(compact)}`;
 }
 
 export const DROPPED_APP_VIEW_NOTE =
