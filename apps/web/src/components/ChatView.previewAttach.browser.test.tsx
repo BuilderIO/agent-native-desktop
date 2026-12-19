@@ -1,5 +1,6 @@
 import { createMemoryHistory } from "@tanstack/react-router";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
+import { PROVIDER_SEND_TURN_MAX_ATTACHMENTS } from "@t3tools/contracts";
 import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
 import type * as Context from "effect/Context";
 import { expect, it, vi } from "vite-plus/test";
@@ -314,10 +315,27 @@ it("a saved recording that restores an interrupted attachment counts as attached
   });
   await expect.element(page.getByText("Unable to add to chat")).not.toBeInTheDocument();
 
-  // The same recording again duplicates the restored file, which the draft drops.
+  // Distinct same-name attachments are kept, so the same recording attaches as a second file.
+  await userEvent.click(page.getByRole("button", { name: "Attach to chat" }));
+  await vi.waitFor(() => expect(draftOf(threads[0]!.id)?.files).toHaveLength(2));
+
+  // A full draft drops the attachment and says so.
+  const threadRef = scopeThreadRef(ENVIRONMENT_ID, threads[0]!.id);
+  useComposerDraftStore.getState().addFiles(
+    threadRef,
+    Array.from({ length: PROVIDER_SEND_TURN_MAX_ATTACHMENTS - 2 }, (_, index) => ({
+      type: "file" as const,
+      id: `filler-${index}`,
+      name: `filler-${index}.txt`,
+      mimeType: "text/plain",
+      sizeBytes: 1,
+      file: null,
+    })),
+  );
+  expect(draftOf(threads[0]!.id)?.files).toHaveLength(PROVIDER_SEND_TURN_MAX_ATTACHMENTS);
   await userEvent.click(page.getByRole("button", { name: "Attach to chat" }));
   await expect
     .element(page.getByText("The chat isn't ready to accept input right now."))
     .toBeVisible();
-  expect(draftOf(threads[0]!.id)?.files).toHaveLength(1);
+  expect(draftOf(threads[0]!.id)?.files).toHaveLength(PROVIDER_SEND_TURN_MAX_ATTACHMENTS);
 });
