@@ -338,12 +338,7 @@ import {
 } from "../composerDraftStore";
 import { type TerminalContextDraft } from "../lib/terminalContext";
 import { collectInlineContextIds } from "../lib/composerContextReferences";
-import {
-  openWorkspaceApp,
-  toggleWorkspaceAppChat,
-  useWorkspaceAppEntries,
-} from "@agent-native/shell";
-import { WorkspaceAppsLauncher } from "./WorkspaceAppsLauncher";
+import { toggleWorkspaceAppChat, useWorkspaceAppEntries } from "@agent-native/shell";
 import { AppPanePicker } from "./launcher/AppPanePicker";
 import { useStorePreview } from "./launcher/useStorePreview";
 
@@ -3153,7 +3148,6 @@ export default function ChatView(props: ChatViewProps) {
       ),
     ];
   })() as ComposerBannerStackItem[];
-  // Beside the bundled apps only: an installed app, a local app or a real workspace catalog keeps the page theirs.
   const { installedApps, showStorePreview } = useStorePreview(
     launcherHeader && !launcherChat && isDraftHeroState && composerBannerItems.length === 0,
   );
@@ -4796,15 +4790,6 @@ export default function ChatView(props: ChatViewProps) {
                       <Suspense fallback={null}>
                         <StorePreview className="pointer-events-auto mt-6" />
                       </Suspense>
-                    ) : null}
-                    {isDraftHeroState &&
-                    installedApps.length === 0 &&
-                    shellAppEntries.length > 0 ? (
-                      <WorkspaceAppsLauncher
-                        className="pointer-events-auto mt-3"
-                        entries={shellAppEntries}
-                        onOpen={openWorkspaceApp}
-                      />
                     ) : null}
                     <div
                       aria-hidden

@@ -1,4 +1,4 @@
-import { useBundledWorkspaceAppsOnly, useWorkspaceAppEntries } from "@agent-native/shell";
+import { useWorkspaceAppEntries } from "@agent-native/shell";
 import { useEffect, useState } from "react";
 
 import { featuredStoreApps } from "./storeFeatured";
@@ -33,21 +33,11 @@ export function useInstalledApps(enabled: boolean) {
   return { installedApps, loaded: localApps !== null };
 }
 
-/**
- * Whether the New chat page should offer the Store: nothing installed, no custom local app, and only
- * the apps that ship with Desktop to show. It stays false until every one of those is known, so the
- * page never shows the Store and then gives way to the user's apps.
- */
 export function useStorePreview(enabled: boolean) {
-  const bundledOnly = useBundledWorkspaceAppsOnly();
   const { installedApps, loaded } = useInstalledApps(enabled);
   return {
     installedApps,
     showStorePreview:
-      enabled &&
-      bundledOnly &&
-      loaded &&
-      installedApps.length === 0 &&
-      featuredStoreApps().length > 0,
+      enabled && loaded && installedApps.length === 0 && featuredStoreApps().length > 0,
   };
 }

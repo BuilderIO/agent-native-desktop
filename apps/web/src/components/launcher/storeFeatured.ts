@@ -1,3 +1,4 @@
+import { featureImage } from "./StoreArt";
 import { msg } from "gt-react";
 
 import { canGet, canImportEditor, canLaunch, editors } from "./library";
@@ -49,9 +50,9 @@ export const featuredPitch = (id: string) => pitches[id];
 const PREVIEW_COUNT = 4;
 
 // The Store's own picks, limited to what Get can install on this device.
-export function featuredStoreApps() {
-  return emptyDiscoverIds
-    .flatMap((id) => editors.find((app) => app.id === id) ?? [])
+export function featuredStoreApps(available: readonly (typeof editors)[number][] = editors) {
+  return [...emptyDiscoverIds, "code-server"]
+    .flatMap((id) => available.find((app) => app.id === id && featureImage(id)) ?? [])
     .filter((app) => (canGet(app) || canImportEditor(app)) && canLaunch(app))
     .slice(0, PREVIEW_COUNT);
 }
