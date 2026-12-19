@@ -156,6 +156,12 @@ const descriptions: Readonly<Record<string, string>> = {
   "presenton-flag-overflow": msg(
     "See which lines run past the edge of a slide or text box. Press Escape to return to your starting slide.",
   ),
+  "actual-budget-check-balances": msg(
+    "Compare YNAB account balances with transaction totals before importing a file.",
+  ),
+  "actual-budget-find-repeats": msg(
+    "Review transactions with the same account, payee, date and amount.",
+  ),
   "pireel-import-captions": msg("Bring an SRT file onto the timeline as editable captions."),
   "pireel-correct-all": msg(
     "Correct a name or phrase across captions without changing their timing.",
@@ -221,6 +227,9 @@ const descriptions: Readonly<Record<string, string>> = {
   "super-productivity-quick-capture": msg(
     "Type a task, date, #project and duration in one line. Press Enter to save.",
   ),
+  "figcraft-pdf-page-order": msg(
+    "Choose frames and set their order in one PDF without moving them on the canvas.",
+  ),
   "figcraft-merge-shades": msg(
     "Turn six nearly identical grays into one consistent fill across the selection.",
   ),
@@ -274,6 +283,9 @@ const descriptions: Readonly<Record<string, string>> = {
   ),
   "openpencil-merge-shades": msg(
     "Turn six nearly identical grays into one consistent fill across the selection.",
+  ),
+  "openpencil-copy-all-text": msg(
+    "Copy text from a frame or several layers in reading order, ready to paste anywhere.",
   ),
   "openslide-agent-mentions": msg(
     "Tag @Claude or @ChatGPT in a slide comment for suggestions about the selected text or region.",
@@ -427,6 +439,9 @@ const descriptions: Readonly<Record<string, string>> = {
   graphviz: msg(
     "Graphviz Online is an open-source graph visualizer that turns DOT text descriptions into structured diagrams for dependencies, networks and org charts. Write node relationships beside a live preview while the layout engine positions every shape automatically.",
   ),
+  drawio: msg(
+    "Draw flowcharts and network diagrams offline on an Apple silicon Mac. Save diagrams locally and share them as images or PDFs.",
+  ),
   excalidraw: msg(
     "Excalidraw is an open-source virtual whiteboard and an alternative to Miro and FigJam for sketching wireframes, architecture diagrams and workshop ideas. Its hand-drawn look keeps early plans loose, so teammates focus on the idea while it is still easy to change.",
   ),
@@ -526,6 +541,9 @@ const descriptions: Readonly<Record<string, string>> = {
   compositor: msg(
     "Compositor is a native macOS image editor with an infinite, zoomable canvas, an alternative to Photoshop and Pixelmator for layering and arranging images. It runs the verified official release in an isolated profile, so your personal Compositor files and settings stay untouched.",
   ),
+  bruno: msg(
+    "Build and test API requests in Bruno and keep collections in Git. Optional menu bar tools compare JSON exports locally.",
+  ),
   rustyfiles: msg(
     "RustyFiles is a native macOS file manager, an alternative to Finder with tiles, a path bar and fast folder browsing. This beta runs the verified official release in an isolated profile, with nearby sharing and automatic organization left off.",
   ),
@@ -540,6 +558,9 @@ const descriptions: Readonly<Record<string, string>> = {
   ),
   opendaw: msg(
     "openDAW is a free, open-source desktop digital audio workstation built as an alternative to Ableton Live, Logic Pro and GarageBand. Arrange multitrack clips, edit melodies in the piano roll, and mix built-in synthesizers, samplers and mastering effects with a 48 kHz WebAssembly AudioWorklet engine.",
+  ),
+  "actual-budget": msg(
+    "Give each category a monthly amount and see what rolls over. Import a YNAB budget or start with the built-in demo.",
   ),
   pireel: msg(
     "Pireel is an open-source video editor with a canvas, timeline, captions and asset library. Import clips, trim and arrange them, style captions, and export an MP4 or a timeline for Premiere and DaVinci Resolve, all on this Mac.",
@@ -943,6 +964,13 @@ const bullets: Readonly<Record<string, readonly string[]>> = {
     msg("Audio tracks for lining up background music and voice narration"),
     msg("Full-sequence playback preview and direct video file export"),
   ],
+  drawio: [
+    msg("Shape libraries for flowcharts and networks"),
+    msg("Connectors that follow shapes as you move them"),
+    msg("Multiple pages in one diagram"),
+    msg("Import from Visio (.vsdx)"),
+    msg("Export to PNG, SVG and PDF"),
+  ],
   excalidraw: [
     msg("Infinite hand-drawn canvas for freehand sketches, shapes, text and images"),
     msg("Smart flowchart arrows that stay attached as boxes move"),
@@ -1150,6 +1178,12 @@ const bullets: Readonly<Record<string, readonly string[]>> = {
     msg("Isolated profile separate from your personal Compositor setup"),
     msg("Reversible starter mods for appearance and navigation"),
   ],
+  bruno: [
+    msg("Local collections and environments"),
+    msg("Postman and OpenAPI imports"),
+    msg("HTTP and GraphQL requests"),
+    msg("Optional comparisons from the Mac menu bar"),
+  ],
   rustyfiles: [
     msg("Fast folder browsing with list and tile layouts"),
     msg("Native macOS app for Apple silicon on macOS 26 or later"),
@@ -1285,6 +1319,12 @@ const bullets: Readonly<Record<string, readonly string[]>> = {
     msg("Built locally from pinned AGPL-3.0-or-later source with zero telemetry"),
     msg("Optional Strip silence mod and direct agent edits"),
   ],
+  "actual-budget": [
+    msg("Monthly envelopes with balances that carry forward"),
+    msg("Split purchases across categories and track transfers between accounts"),
+    msg("Compare spending over time in reports"),
+    msg("Import budgets from YNAB and export local backups"),
+  ],
   pireel: [
     msg("Multi-track timeline with trimming, layering and a live preview canvas"),
     msg("Editable captions you can restyle and time against your footage"),
@@ -1362,6 +1402,9 @@ const notes: Readonly<Record<string, string>> = {
   pireel: msg(
     "Unofficial local build from Pireel’s pinned AGPL-3.0-only source, not made or endorsed by Pireel’s authors. AI chat, transcription and generation are not included. Uploads are limited to 100 MiB each. Only a small set of Google Fonts loads offline, and sound effects, background removal and strong noise reduction are unavailable.",
   ),
+  "actual-budget": msg(
+    "Unofficial local build of Actual Budget. Bank connections and server sync are unavailable. Export a backup before removing the app.",
+  ),
   opencut: msg("This listing covers the OpenCut Classic editor."),
   openslide: msg(
     "Unofficial local build from Open Slide’s MIT-licensed source, not made or endorsed by Open Slide’s authors.",
@@ -1408,6 +1451,9 @@ const notes: Readonly<Record<string, string>> = {
   ),
   compositor: msg(
     "Runs the verified official release with no modified binary. Requires macOS 26 or later. Not endorsed by the Compositor author.",
+  ),
+  bruno: msg(
+    "Requires an Apple silicon Mac. The official app may register itself to open bruno:// links.",
   ),
   rustyfiles: msg(
     "Runs the verified official beta release with no modified binary. Requires macOS 26 or later. Not endorsed by the RustyFiles author.",

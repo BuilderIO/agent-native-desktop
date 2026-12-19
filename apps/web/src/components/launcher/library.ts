@@ -118,6 +118,18 @@ const opendawApp: ArtcraftApp = {
   url: "",
   source: "https://github.com/andremichelle/openDAW",
 };
+const actualBudgetApp: ArtcraftApp = {
+  id: "actual-budget",
+  name: "Actual Budget",
+  get summary() {
+    return m(msg("Plan a monthly budget and track spending in local envelopes."));
+  },
+  get category() {
+    return m(msg("Finance"));
+  },
+  url: "",
+  source: "https://github.com/actualbudget/actual",
+};
 const pireelApp: ArtcraftApp = {
   id: "pireel",
   name: "Pireel",
@@ -405,6 +417,7 @@ export const editors = [
   dbeaverApp,
   studioApp,
   opendawApp,
+  actualBudgetApp,
   pireelApp,
   plannotator,
   posthogApp,
@@ -1298,6 +1311,15 @@ function appKindFor(id: string): string {
   return "other";
 }
 
+/** Call once, after the host confirmed the removal. Failed and cancelled removals send nothing. */
+function trackAppRemoved(id: string | undefined, kind = appKindFor(id ?? "")) {
+  trackDesktopEvent("desktop.app.removed", {
+    ...(id ? { appId: id } : {}),
+    appKind: kind,
+    outcome: "succeeded",
+  });
+}
+
 export function recordLaunch(
   app: string | { readonly profileId: string },
   sourceKind = "launcher",
@@ -1357,9 +1379,10 @@ export function isWorkspaceInstalled(app: { readonly profileId: string }) {
   return session.library.installedProfiles.includes(app.profileId);
 }
 export function setWorkspaceInstalled(
-  { profileId }: { readonly profileId: string },
+  app: { readonly profileId: string } | ShellAppEntry,
   installed: boolean,
 ) {
+  const { profileId } = app;
   const library = session.library;
   if (isWorkspaceInstalled({ profileId }) === installed) return true;
   const withoutApp = (ids: string[]) => ids.filter((id) => id !== profileId);
@@ -1372,7 +1395,15 @@ export function setWorkspaceInstalled(
         recent: withoutApp(library.recent),
       };
   patch({ library: next, error: "" }, { requireSave: true });
-  return session.library === next;
+  if (session.library !== next) return false;
+  // Only the bundled catalog ID is sent; a connected app's own name or path never is.
+  if (!installed) {
+    trackAppRemoved(
+      "catalogId" in app && isWorkspaceApp(app) ? app.catalogId : undefined,
+      "workspace",
+    );
+  }
+  return true;
 }
 export function preferences(id: string, change: Partial<Pick<Install, "mods" | "schedule">>) {
   const library = session.library,
@@ -1844,19 +1875,19 @@ const installHints = {
   download: "The download failed. Check connectivity and the managed download before retrying.",
   unknown: "The automatic install did not finish. Check the app’s current state first.",
 };
-function installIssue(detail: string) {
+function installIssue(detail: string): keyof typeof installHints {
   // Package managers and toolchains can wrap the host's disk guard.
   if (/not enough (?:free )?space|disk is (?:almost )?full|no space left|ENOSPC/i.test(detail))
-    return installHints.space;
+    return "space";
   if (
     /missing .*dependencies|dependency install|yarn failed|pnpm failed|npm failed|node_modules/i.test(
       detail,
     )
   )
-    return installHints.dependencies;
-  if (/rust nightly|rustup|rust-src|wasm32-unknown-unknown/i.test(detail)) return installHints.rust;
-  if (/download|fetch failed|network|offline/i.test(detail)) return installHints.download;
-  return installHints.unknown;
+    return "dependencies";
+  if (/rust nightly|rustup|rust-src|wasm32-unknown-unknown/i.test(detail)) return "rust";
+  if (/download|fetch failed|network|offline/i.test(detail)) return "download";
+  return "unknown";
 }
 
 export type ContinueInstall = (visible: () => boolean) => ReturnType<typeof acquireCatalogApp>;
@@ -1931,6 +1962,11 @@ async function runStoreInstall(
       const result = await running;
       running = undefined;
       errorCategory = result.status === "failed" ? classifyErrorCategory(result.detail) : undefined;
+      if (errorCategory === "unknown" && result.status === "failed" && result.detail) {
+        // The agent receives a bounded hint instead of the original host diagnostic.
+        errorCategory =
+          Object.entries(installHints).find(([, hint]) => hint === result.detail)?.[0] ?? "unknown";
+      }
       declined = result.status === "declined" || install.signal.aborted;
       receipt =
         !declined && (result.status === "opened" || result.status === "superseded") && verified();
@@ -2131,9 +2167,9 @@ export async function acquire(
   // itself, so it cannot recursively open another conversation.
   // Only messages authored by the launcher may be rendered when chat is unavailable.
   let installSummary: string | undefined;
-  function installFailure(summary: string) {
+  function installFailure(summary: string, cause?: unknown) {
     installSummary = summary;
-    return new Error(summary);
+    return new Error(summary, { cause });
   }
   try {
     if (app.id === t3App.id && closingT3) await closingT3;
@@ -2300,8 +2336,8 @@ export async function acquire(
         (action === "open" && (!app.url || (!old && releaseStockApps.has(app.id)))))
         ? // Fetches the pinned release build when there is one. A failed download stops
           // here with Retry: it never falls back to the website or to source setup.
-          await source({ action: "editorStock", id: app.id }).catch(() => {
-            throw installFailure(m(msg("Could not download {name}"), { name: app.name }));
+          await source({ action: "editorStock", id: app.id }).catch((cause: unknown) => {
+            throw installFailure(m(msg("Could not download {name}"), { name: app.name }), cause);
           })
         : null;
     signal?.throwIfAborted();
@@ -2320,6 +2356,7 @@ export async function acquire(
         if (chatRequest) throw cause;
         throw installFailure(
           m(msg("Could not prepare {name} source. Try again."), { name: app.name }),
+          cause,
         );
       });
       if (installed.setupIssue === "cancelled") {
@@ -2470,7 +2507,10 @@ export async function acquire(
       }
     }
   } catch (error) {
+    // The user-facing summary hides why it failed; the wrapped cause names the real category.
     errorCategory = classifyErrorCategory(error);
+    if (errorCategory === "unknown" && error instanceof Error && error.cause)
+      errorCategory = classifyErrorCategory(error.cause);
     getOutcome = signal?.aborted ? "cancelled" : "unverified";
     if (action !== "get") {
       trackDesktopEvent("desktop.app.open_failed", {
@@ -2490,7 +2530,9 @@ export async function acquire(
     if (action === "get") {
       // Only known categories are safe for the model. Build logs may contain private paths.
       const detail = formatLauncherError(error, "");
-      let issue = installIssue(detail);
+      const category = installIssue(detail);
+      if (errorCategory === "unknown") errorCategory = category;
+      let issue = installHints[category];
       if (
         app.id === appflowyApp.id &&
         /^(?:AppFlowy needs full Xcode with the macOS SDK\.|Open Xcode and finish its setup before getting AppFlowy\.)/.test(
@@ -2962,6 +3004,7 @@ export async function removeEditor(app: ArtcraftApp, verify?: () => Promise<bool
     if (isAppInstalled(app.id)) return false;
     window.dispatchEvent(new Event("launcher-mods-changed"));
     if (sourceEditor) closeEditor(app.id);
+    if (receipt) trackAppRemoved(app.id);
     return true;
   } catch (error) {
     patch({

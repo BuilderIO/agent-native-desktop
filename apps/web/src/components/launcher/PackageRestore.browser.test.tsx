@@ -160,7 +160,7 @@ it("restores a closed editor only after confirmation and keeps its mods and upda
     await page.viewport(1050, 720);
     await loadStoreFont();
     await expect.element(restore).toBeVisible();
-    applyThemeColorPreview(getDefaultThemeColors("light"), "light");
+    applyThemeColorPreview(getDefaultThemeColors("light"), "light", undefined);
     const element = screen.getByRole("main").element();
     await page.screenshot({ element, path: "test-results/package-before.png" });
     await restore.click();
@@ -176,7 +176,7 @@ it("restores a closed editor only after confirmation and keeps its mods and upda
     );
     expect(navigate).not.toHaveBeenCalled();
     for (const theme of ["light", "dark"] as const) {
-      applyThemeColorPreview(getDefaultThemeColors(theme), theme);
+      applyThemeColorPreview(getDefaultThemeColors(theme), theme, undefined);
       await page.screenshot({ element, path: "test-results/package-after-" + theme + ".png" });
     }
     await page.viewport(390, 760);

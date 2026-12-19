@@ -15,6 +15,7 @@ import {
 } from "./methods/appleSpeech.ts";
 import * as DesktopIpc from "./DesktopIpc.ts";
 import { installNotificationBadge } from "./methods/notificationBadge.ts";
+import { installProcessExits } from "./methods/processExits.ts";
 import { getClientSettings, setClientSettings } from "./methods/clientSettings.ts";
 import { getConnectionCatalog, setConnectionCatalog } from "./methods/connectionCatalog.ts";
 import {
@@ -106,6 +107,7 @@ export const installDesktopIpcHandlers = Effect.fn("desktop.ipc.installHandlers"
   const ipc = yield* DesktopIpc.DesktopIpc;
   yield* ipc.handle(prepareDisplayCaptureIntentMethod);
   yield* installNotificationBadge();
+  yield* installProcessExits();
   const agentNative = yield* installAgentNativeRuntime();
   let activateRecorder: (() => Promise<void>) | undefined;
   yield* installAppShortcuts(agentNative.workspaces, async () => {

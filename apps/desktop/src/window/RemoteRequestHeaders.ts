@@ -86,8 +86,20 @@ function hasExactDesktopOriginHeader(
   return matched;
 }
 
+// PostHog Cloud answers CORS only when it sees the page Origin. Without it the replay
+// config read fails and posthog-js never records. Exact HTTPS hosts only.
+const POSTHOG_CLOUD_HOSTNAMES: ReadonlySet<string> = new Set([
+  "us.i.posthog.com",
+  "us-assets.i.posthog.com",
+  "eu.i.posthog.com",
+  "eu-assets.i.posthog.com",
+]);
+
 function shouldPreserveOriginHeader(policy: MainWindowRequestHeaderPolicy, url: URL): boolean {
   const hostname = normalizeHostname(url.hostname);
+  if (url.protocol === "https:" && url.port === "" && POSTHOG_CLOUD_HOSTNAMES.has(hostname)) {
+    return true;
+  }
   if (
     policy.clerkFrontendApiHostname !== undefined &&
     hostname === normalizeHostname(policy.clerkFrontendApiHostname)

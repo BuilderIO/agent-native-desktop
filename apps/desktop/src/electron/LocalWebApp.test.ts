@@ -351,20 +351,24 @@ it("removes only the installed release, never the notes", async () => {
   expect(await NodeFSP.readFile(NodePath.join(profile, "notes.db"), "utf8")).toBe("notes");
 });
 
-it("refuses a socket path too long for the platform", async () => {
+it("falls back to a short private folder when the temporary folder is too long for a socket", async () => {
   const long = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "l-"));
   const deep = NodePath.join(long, "x".repeat(60), "y".repeat(60));
   await NodeFSP.mkdir(deep, { recursive: true });
   const saved = process.env.TMPDIR;
   process.env.TMPDIR = deep;
+  let folder: string | undefined;
   try {
-    await expect(privateSocketDirectory()).rejects.toThrow(
-      "The temporary folder path is too long for a private socket.",
-    );
+    const result = await privateSocketDirectory();
+    folder = result.folder;
+    expect(result.socket.startsWith("/tmp/anw-")).toBe(true);
+    expect(Buffer.byteLength(result.socket)).toBeLessThanOrEqual(90);
+    expect((await NodeFSP.stat(folder)).mode & 0o777).toBe(0o700);
     expect(await NodeFSP.readdir(deep)).toEqual([]);
   } finally {
     if (saved === undefined) delete process.env.TMPDIR;
     else process.env.TMPDIR = saved;
+    if (folder) await NodeFSP.rm(folder, { recursive: true, force: true });
     await NodeFSP.rm(long, { recursive: true, force: true });
   }
 });

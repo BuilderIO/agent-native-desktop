@@ -95,7 +95,7 @@ it("keeps the bundled catalog out of empty My Apps and separates Store search re
   for (const width of [360, 1160]) {
     await page.viewport(width, 760);
     for (const theme of ["light", "dark"] as const) {
-      applyThemeColorPreview(getDefaultThemeColors(theme), theme);
+      applyThemeColorPreview(getDefaultThemeColors(theme), theme, undefined);
       await expect.element(empty).toBeVisible();
       await expect.element(button("Create new app")).toBeEnabled();
       await expect.element(button("Import")).toBeEnabled();
@@ -121,7 +121,7 @@ it("keeps the bundled catalog out of empty My Apps and separates Store search re
   for (const width of [360, 1160]) {
     await page.viewport(width, 760);
     for (const theme of ["light", "dark"] as const) {
-      applyThemeColorPreview(getDefaultThemeColors(theme), theme);
+      applyThemeColorPreview(getDefaultThemeColors(theme), theme, undefined);
       await search.fill("t3 cod");
       await expect
         .element(suggestions.getByRole("button", { name: "Get T3 Code", exact: true }))
@@ -155,7 +155,7 @@ it("returns from Get with just the acquired app in My Apps and Installed", async
   selectLauncherPage("home");
   await page.viewport(1160, 760);
   onTestFinished(() => refreshTheme());
-  applyThemeColorPreview(getDefaultThemeColors("dark"), "dark");
+  applyThemeColorPreview(getDefaultThemeColors("dark"), "dark", undefined);
   await using screen = await render(view());
   await loadStoreFont();
   const button = (name: string) => screen.getByRole("button", { name, exact: true });
@@ -266,7 +266,7 @@ it("opens CLI copies by registry ID and refreshes their installed mods on focus"
     for (const width of [360, 1160]) {
       await page.viewport(width, 760);
       for (const theme of ["light", "dark"] as const) {
-        applyThemeColorPreview(getDefaultThemeColors(theme), theme);
+        applyThemeColorPreview(getDefaultThemeColors(theme), theme, undefined);
         const main = screen.getByRole("main").element();
         expect(main.scrollWidth).toBeLessThanOrEqual(main.clientWidth + 1);
         await page.screenshot({

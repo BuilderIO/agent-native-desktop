@@ -3,6 +3,8 @@ import opendesignCheckTapTargets from "../mods/opendesign/opendesign-check-tap-t
 import presentonComments from "../mods/presenton/presenton-comments/mod.json" with { type: "json" };
 import opendesignComments from "../mods/opendesign/opendesign-comments/mod.json" with { type: "json" };
 import posthogPinBaseline from "../mods/posthog/posthog-pin-baseline/mod.json" with { type: "json" };
+import actualBalances from "../mods/actual-budget/actual-budget-check-balances/mod.json" with { type: "json" };
+import actualRepeats from "../mods/actual-budget/actual-budget-find-repeats/mod.json" with { type: "json" };
 import pireelImport from "../mods/pireel/pireel-import-captions/mod.json" with { type: "json" };
 import pireelCorrect from "../mods/pireel/pireel-correct-all/mod.json" with { type: "json" };
 import opendawSelectAlternates from "../mods/opendaw/opendaw-select-alternates/mod.json" with { type: "json" };
@@ -15,6 +17,7 @@ import openpencilPreviewBreakpoints from "../mods/openpencil/openpencil-preview-
 import openpencilSimulateColorblindness from "../mods/openpencil/openpencil-simulate-colorblindness/mod.json" with { type: "json" };
 import openpencilExportSets from "../mods/openpencil/openpencil-export-sets/mod.json" with { type: "json" };
 import openpencilMergeShades from "../mods/openpencil/openpencil-merge-shades/mod.json" with { type: "json" };
+import openpencilCopyAllText from "../mods/openpencil/openpencil-copy-all-text/mod.json" with { type: "json" };
 import openslideAgentMentions from "../mods/openslide/openslide-agent-mentions/mod.json" with { type: "json" };
 import openslideSkipSlides from "../mods/openslide/openslide-skip-slides/mod.json" with { type: "json" };
 import openslideSpeakerNotes from "../mods/openslide/openslide-speaker-notes/mod.json" with { type: "json" };
@@ -36,6 +39,7 @@ import agentInbox from "../mods/t3/agent-inbox/mod.json" with { type: "json" };
 import figcraftClassic from "../mods/figcraft/figcraft-classic/mod.json" with { type: "json" };
 import figcraftSwatchPinning from "../mods/figcraft/figcraft-swatch-pinning/mod.json" with { type: "json" };
 import figcraftExportPresets from "../mods/figcraft/figcraft-export-presets/mod.json" with { type: "json" };
+import figcraftPdfPageOrder from "../mods/figcraft/figcraft-pdf-page-order/mod.json" with { type: "json" };
 import figcraftMergeShades from "../mods/figcraft/figcraft-merge-shades/mod.json" with { type: "json" };
 import figcraftCompareGaps from "../mods/figcraft/figcraft-compare-gaps/mod.json" with { type: "json" };
 import figcraftStressTestText from "../mods/figcraft/figcraft-stress-test-text/mod.json" with { type: "json" };
@@ -129,6 +133,14 @@ export const sourcePackages = {
     manifest: posthogPinBaseline,
     patchId: "c0bf3b2cc66cce6614f5a8297dba2c780c9254a6375b98bd25bcb0cc32ec30bf",
   },
+  "actual-budget-check-balances": {
+    manifest: actualBalances,
+    patchId: "c42a80178c1620773e8999547eb90455bbbfa1d30ea64eb1c543aaf62f4ee528",
+  },
+  "actual-budget-find-repeats": {
+    manifest: actualRepeats,
+    patchId: "5cd5d1f24c7e41a5e26d9ac0f2ebc981f10f4576ab6d547863b1d616d5d47ca0",
+  },
   "pireel-import-captions": {
     manifest: pireelImport,
     patchId: "d237e1231f639e3680516460d8402644ce26d44dc35a292b390a81bcc8cb03b3",
@@ -182,6 +194,10 @@ export const sourcePackages = {
   "openpencil-merge-shades": {
     manifest: openpencilMergeShades,
     patchId: "e887a7ec447170201511411b2eaa72264e1341f562459f5938b7287dcb651149",
+  },
+  "openpencil-copy-all-text": {
+    manifest: openpencilCopyAllText,
+    patchId: "ecba6ccebccfedf70ed1946152e846a12fe8fe76e8becb01838f6177094b1b9f",
   },
   "openslide-agent-mentions": {
     manifest: openslideAgentMentions,
@@ -284,6 +300,10 @@ export const sourcePackages = {
     manifest: figcraftExportPresets,
     patchId: "a446f1223163035ff6acd6970cb93e8473a899ca8d8637dffb5234fbce1a80d6",
     previousPatchIds: ["686f52b2c3646d99ad0992a943d0d0aa92c121ee67009c9415972f5d3c385d98"],
+  },
+  "figcraft-pdf-page-order": {
+    manifest: figcraftPdfPageOrder,
+    patchId: "ec8f0689b34dd70cbaa0157d7cd5b5ce481a394214efd8fc1662b307d3d70a8f",
   },
   "figcraft-merge-shades": {
     manifest: figcraftMergeShades,

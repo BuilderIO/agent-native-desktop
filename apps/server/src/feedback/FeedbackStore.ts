@@ -12,6 +12,7 @@ import {
   type RunId,
   type ThreadId,
   TurnItemId,
+  FeedbackIdeaRefusedError,
 } from "@t3tools/contracts";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
@@ -71,6 +72,17 @@ export class FeedbackStore extends Context.Service<
     ) => Effect.Effect<
       FeedbackReport,
       FeedbackLimitError | FeedbackOffError | FeedbackNotRequestedError | FeedbackStorageError
+    >;
+    /**
+     * Stores and sends an idea the person wrote and chose to send, with no thread or run. The id
+     * is the caller's one per form, so a repeat answers the first outcome and sends nothing.
+     */
+    readonly storeIdea: (idea: {
+      readonly id: string;
+      readonly preview: AgentFeedbackPreview;
+    }) => Effect.Effect<
+      { readonly sent: boolean; readonly duplicate: boolean },
+      FeedbackOffError | FeedbackStorageError | FeedbackIdeaRefusedError
     >;
     /** Shows a requested report's card. Nothing is stored or sent until the user answers it. */
     readonly showCard: (
@@ -274,6 +286,48 @@ const make = Effect.gen(function* () {
     return { ...report, sent: send && (yield* deliver(report, dimensions, errorCode)) };
   });
 
+  const storeIdea = Effect.fn("FeedbackStore.storeIdea")(function* ({
+    id,
+    preview,
+  }: {
+    readonly id: string;
+    readonly preview: AgentFeedbackPreview;
+  }) {
+    // Under `answering`, so a second click cannot read "no row yet" while the first is delivering.
+    return yield* answering
+      .withPermit(
+        Effect.gen(function* () {
+          const [existing] = yield* sql<{ readonly sent: number; readonly expected: string }>`
+            SELECT sent, expected FROM agent_feedback WHERE id = ${id}`.pipe(
+            Effect.mapError(storageError),
+          );
+          if (existing !== undefined) {
+            if (existing.expected !== preview.expected) {
+              return yield* new FeedbackIdeaRefusedError({ reason: "changed_draft" });
+            }
+            return { sent: existing.sent === 1, duplicate: true };
+          }
+          const report = {
+            ...preview,
+            userRequested: true,
+            source: "user" as const,
+            id,
+            threadId: null,
+            createdAt: DateTime.formatIso(yield* DateTime.now),
+          };
+          yield* insert(report, null);
+          return { sent: yield* deliver(report, {}), duplicate: false };
+        }),
+      )
+      .pipe(
+        Effect.catchTags({
+          // The person asked for it: neither a limit nor When I ask applies.
+          FeedbackLimitError: Effect.die,
+          FeedbackNotRequestedError: Effect.die,
+        }),
+      );
+  });
+
   const showCard = Effect.fn("FeedbackStore.showCard")(function* (card: FeedbackCard) {
     yield* lock.withPermit(
       Effect.gen(function* () {
@@ -396,7 +450,7 @@ const make = Effect.gen(function* () {
       );
   });
 
-  return FeedbackStore.of({ store, showCard, answer });
+  return FeedbackStore.of({ store, storeIdea, showCard, answer });
 });
 
 export const layer = Layer.effect(FeedbackStore, make);

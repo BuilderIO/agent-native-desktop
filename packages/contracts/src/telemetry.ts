@@ -37,6 +37,8 @@ export const ClientTelemetryEventName = Schema.Literals([
   "desktop.mod.waitlist_submitted",
   "desktop.publish_app.clicked",
   "desktop.publish_mod.clicked",
+  "desktop.publish_app.completed",
+  "desktop.publish_mod.completed",
   "desktop.error",
 ]);
 export type ClientTelemetryEventName = typeof ClientTelemetryEventName.Type;
@@ -76,9 +78,26 @@ export const ClientTelemetryProperties = Schema.Struct({
 });
 export type ClientTelemetryProperties = typeof ClientTelemetryProperties.Type;
 
+/** The shape of an SDK-generated PostHog session id (UUIDv7, lowercase). */
+export const REPLAY_SESSION_ID_PATTERN =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+
+/**
+ * The PostHog recorder's own session, sent only while the recorder is capturing. `sessionId` is
+ * exactly what `posthog.get_session_id()` returned and `distinctId` what the SDK reports, so the
+ * server can drop a pair that belongs to another install or environment. Only the PostHog sink
+ * ever receives `sessionId`, never another sink or a property.
+ */
+export const TelemetryReplaySession = Schema.Struct({
+  sessionId: Schema.String.check(Schema.isPattern(REPLAY_SESSION_ID_PATTERN)),
+  distinctId: bounded(128),
+});
+export type TelemetryReplaySession = typeof TelemetryReplaySession.Type;
+
 export const TelemetryTrackInput = Schema.Struct({
   event: ClientTelemetryEventName,
   properties: Schema.optionalKey(ClientTelemetryProperties),
+  replaySession: Schema.optionalKey(TelemetryReplaySession),
 });
 export type TelemetryTrackInput = typeof TelemetryTrackInput.Type;
 

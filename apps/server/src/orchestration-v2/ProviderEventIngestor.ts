@@ -924,6 +924,21 @@ export const layer: Layer.Layer<
                   });
                 }),
               ),
+              // Only an item the store accepted counts; a stale run's rejected write leaves no trace.
+              Effect.tap((storedEvents) =>
+                storedEvents.length === 0 || input.event.type !== "turn_item.updated"
+                  ? Effect.void
+                  : analytics.turnItemObserved({
+                      threadId: input.threadId,
+                      deliveredRunId: input.runId,
+                      item: {
+                        id: input.event.turnItem.id,
+                        type: input.event.turnItem.type,
+                        runId: input.event.turnItem.runId,
+                        threadId: input.event.turnItem.threadId,
+                      },
+                    }),
+              ),
               (effect) =>
                 input.event.type === "app_thread.created"
                   ? threadCommands.withLock(input.event.appThread.id, effect)

@@ -117,6 +117,7 @@ import {
   PersistChatAttachmentsError,
   RpcClientId,
   EnvironmentAuthorizationError,
+  FeedbackIdeaRefusedError,
   ThreadId,
   type TerminalMetadataStreamEvent,
   type PullRequestRef,
@@ -153,6 +154,7 @@ import * as SecretRequests from "./secrets/SecretRequests.ts";
 import * as AlwaysOn from "./alwaysOn/AlwaysOnService.ts";
 import { readAlwaysOnConnections } from "./alwaysOn/connections.ts";
 import * as FeedbackStore from "./feedback/FeedbackStore.ts";
+import * as ModIdea from "./feedback/modIdea.ts";
 import * as GuestShareService from "./guest/GuestShareService.ts";
 import {
   bufferShellLiveStream,
@@ -284,6 +286,7 @@ import * as ResourceTelemetry from "./resourceTelemetry/ResourceTelemetry.ts";
 import * as HostResources from "./resourceTelemetry/HostResources.ts";
 import * as AnalyticsService from "./telemetry/AnalyticsService.ts";
 import { commandFeatureUsage, featureUsage } from "./telemetry/FeatureUsage.ts";
+import { replaySessionOptions } from "./telemetry/replaySessionOptions.ts";
 import type { TelemetryOwner } from "./telemetry/Identify.ts";
 import * as UsageService from "./usage/UsageService.ts";
 import * as TraceDiagnostics from "./diagnostics/TraceDiagnostics.ts";
@@ -2389,6 +2392,16 @@ export const layerWsRpc = (
                         workspaceStrategy,
                       }),
                     ),
+                    Effect.mapError(
+                      (cause) =>
+                        new OrchestrationV2ThreadLaunchError({
+                          commandId: input.commandId,
+                          projectId: input.projectId,
+                          message: cause.message,
+                          bootstrapThreadDisposition: "not-created",
+                          cause,
+                        }),
+                    ),
                     Effect.flatMap((workspaceStrategy) =>
                       ThreadMessageIntake.launchThread({
                         commandId: input.commandId,
@@ -2473,41 +2486,6 @@ export const layerWsRpc = (
                         cause,
                       }),
                     ThreadManagementProviderInstanceDisabledError: (cause) =>
-                      new OrchestrationV2ThreadLaunchError({
-                        commandId: input.commandId,
-                        projectId: input.projectId,
-                        message: cause.message,
-                        cause,
-                      }),
-                    ThreadLaunchBaseRefError: (cause) =>
-                      new OrchestrationV2ThreadLaunchError({
-                        commandId: input.commandId,
-                        projectId: input.projectId,
-                        message: cause.message,
-                        cause,
-                      }),
-                    ThreadLaunchBranchExistsError: (cause) =>
-                      new OrchestrationV2ThreadLaunchError({
-                        commandId: input.commandId,
-                        projectId: input.projectId,
-                        message: cause.message,
-                        cause,
-                      }),
-                    ThreadLaunchBranchConflictError: (cause) =>
-                      new OrchestrationV2ThreadLaunchError({
-                        commandId: input.commandId,
-                        projectId: input.projectId,
-                        message: cause.message,
-                        cause,
-                      }),
-                    ThreadLaunchNotRepositoryError: (cause) =>
-                      new OrchestrationV2ThreadLaunchError({
-                        commandId: input.commandId,
-                        projectId: input.projectId,
-                        message: cause.message,
-                        cause,
-                      }),
-                    TaskFolderError: (cause) =>
                       new OrchestrationV2ThreadLaunchError({
                         commandId: input.commandId,
                         projectId: input.projectId,
@@ -2623,6 +2601,20 @@ export const layerWsRpc = (
             Effect.andThen(secretRequests.answer(input)),
           ),
         [WS_METHODS.agentFeedbackAnswerRequest]: (input) => feedbackStore.answer(input),
+        // Mod ideas are the person's own words: only this computer's desktop app may ask or send.
+        [WS_METHODS.agentFeedbackModIdeaOffer]: (input) =>
+          currentSession.subject === "desktop-bootstrap"
+            ? ModIdea.modIdeaOffer(input).pipe(
+                Effect.provideService(ServerSettings.ServerSettingsService, serverSettings),
+              )
+            : Effect.succeed(null),
+        [WS_METHODS.agentFeedbackSendModIdea]: (input) =>
+          currentSession.subject === "desktop-bootstrap"
+            ? ModIdea.sendModIdea(input).pipe(
+                Effect.provideService(ServerSettings.ServerSettingsService, serverSettings),
+                Effect.provideService(FeedbackStore.FeedbackStore, feedbackStore),
+              )
+            : Effect.fail(new FeedbackIdeaRefusedError({ reason: "unavailable" })),
         [WS_METHODS.scheduledTasksListWebhookDeliveries]: (input) =>
           Effect.annotateCurrentSpan({ "scheduled_task.id": input.id }).pipe(
             Effect.andThen(scheduledTasks.listWebhookDeliveries(input)),
@@ -2873,13 +2865,25 @@ export const layerWsRpc = (
         [WS_METHODS.providerMcpSignInComplete]: (input) => mcpSignIn.complete(input),
         [WS_METHODS.telemetryTrack]: (input) =>
           analytics
-            .record(input.event, {
-              ...originProps,
-              ...input.properties,
-            })
+            .record(
+              input.event,
+              {
+                ...originProps,
+                ...input.properties,
+              },
+              replaySessionOptions(originProps.surface, input),
+            )
             .pipe(Effect.map((recorded) => ({ recorded }))),
         [WS_METHODS.telemetryGetRecordingConfig]: () =>
-          analytics.recordingConfig.pipe(Effect.map((recording) => ({ recording }))),
+          // Replay is opt-in per install, on top of every telemetry and policy opt-out.
+          serverSettings.getSettings.pipe(
+            Effect.map((settings) => settings.sessionReplayOptIn === true),
+            Effect.orElseSucceed(() => false),
+            Effect.flatMap((optedIn) =>
+              optedIn ? analytics.recordingConfig : Effect.succeed(null),
+            ),
+            Effect.map((recording) => ({ recording })),
+          ),
         [WS_METHODS.providerUploadFeedback]:
           /* Request instrumentation already owns the span; keep this helper in that context. */
           Effect.fnUntraced(

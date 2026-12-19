@@ -1,5 +1,5 @@
 import { StoreTitle } from "./StoreTitle";
-import { DISPATCH_STARTER_SETUP_APPS, type ShellAppEntry } from "@agent-native/shell";
+import type { ShellAppEntry } from "@agent-native/shell";
 import { Dialog } from "@base-ui/react/dialog";
 import { T, useGT } from "gt-react";
 import { PuzzleIcon } from "lucide-react";
@@ -18,13 +18,11 @@ import { StoreDetailHeader } from "./StoreShare";
 import { AppDetailTabs } from "./AppDetailTabs";
 import { workspaceAppName } from "@agent-native/shell/appNames";
 import { useWorkspaceSubtitle } from "./storeCatalogSearch";
+import { discoverMods } from "../mods/modState";
 import { BuiltInMods } from "./StoreMods";
 
 function hasWorkspaceMods(app: ShellAppEntry) {
-  return (
-    isWorkspaceApp(app) &&
-    Object.values(DISPATCH_STARTER_SETUP_APPS).some((ids) => ids.some((id) => id === app.catalogId))
-  );
+  return isWorkspaceApp(app) && !!app.catalogId && discoverMods(app.catalogId).length > 0;
 }
 
 export function WorkspaceModsButton({ app }: { readonly app: ShellAppEntry }) {

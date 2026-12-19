@@ -648,6 +648,8 @@ export interface DesktopPreviewTabState {
   controller: "human" | "agent" | "none";
   /** A screenshot or stream of the guest is pending, so the client keeps it painting while hidden. */
   capturing: boolean;
+  /** A streamed viewer's panel size, which a fill tab takes while no desktop window shows it. */
+  viewerSize: { readonly width: number; readonly height: number } | null;
   favicon?: DesktopPreviewFavicon;
   updatedAt: string;
 }
@@ -1127,6 +1129,11 @@ export const DesktopPreviewArtifactInputSchema = Schema.Struct({
   path: Schema.String.check(Schema.isTrimmed()).check(Schema.isNonEmpty()),
 });
 
+export const DesktopPreviewReadArtifactInputSchema = Schema.Struct({
+  artifactId: Schema.String.check(Schema.isTrimmed()).check(Schema.isNonEmpty()),
+  maxBytes: Schema.Int.check(Schema.isGreaterThan(0)),
+});
+
 export const DesktopPreviewRecordingSaveInputSchema = Schema.Struct({
   tabId: DesktopPreviewTabIdSchema,
   mimeType: Schema.String.check(Schema.isTrimmed()).check(Schema.isNonEmpty()),
@@ -1470,6 +1477,27 @@ export type DesktopAppViewCaptureReply =
       readonly message: string;
     };
 
+/** A closed pair; never a raw reason, exit code, name, path or id. */
+export const DesktopCrashReason = Schema.Literals([
+  "crashed",
+  "oom",
+  "killed",
+  "abnormal-exit",
+  "launch-failed",
+  "integrity-failure",
+]);
+export const DesktopProcessExit = Schema.Union([
+  Schema.Struct({
+    source: Schema.Literals(["renderer_process_gone", "gpu_process_gone", "utility_process_gone"]),
+    errorCategory: DesktopCrashReason,
+  }),
+  Schema.Struct({
+    source: Schema.Literal("backend_exited"),
+    errorCategory: Schema.Literals(["nonzero_exit", "no_exit_code"]),
+  }),
+]);
+export type DesktopProcessExit = typeof DesktopProcessExit.Type;
+
 export interface DesktopBridge {
   captureAppView?: (request: DesktopAppViewCaptureRequest) => Promise<DesktopAppViewCaptureReply>;
   smokeAppUrlOverrides?: Readonly<Record<string, string>>;
@@ -1559,6 +1587,8 @@ export interface DesktopBridge {
   restartAudioService?: () => Promise<boolean>;
   /** Asks where to save, writes a scrubbed diagnostics .zip, and reveals it. False when cancelled or failed. */
   exportDiagnostics?: () => Promise<boolean>;
+  /** Unexpected Electron and backend process exits, as closed source/category pairs. */
+  onProcessExits?: (listener: (exits: ReadonlyArray<DesktopProcessExit>) => void) => () => void;
   setNotificationBadge: (badge: { count: number; image: string | null }) => Promise<void>;
   onNotificationBadgeClear: (listener: () => void) => () => void;
   onTrackpadScrollBegin: (listener: () => void) => () => void;
@@ -1863,6 +1893,8 @@ export interface DesktopPreviewBridge {
   ) => Promise<DesktopPreviewScreenshotArtifact | PreviewCaptureFailureEncoded>;
   revealArtifact: (path: string) => Promise<void>;
   copyArtifactToClipboard: (path: string) => Promise<void>;
+  /** Reads a capture this app saved, by its artifact id; rejects files over `maxBytes`. */
+  readArtifact: (artifactId: string, maxBytes: number) => Promise<Uint8Array>;
   pictureInPicture: {
     open: (tabId: string) => Promise<void>;
     close: (tabId: string) => Promise<void>;

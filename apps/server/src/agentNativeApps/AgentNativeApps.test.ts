@@ -120,6 +120,35 @@ describe("Labs app catalog", () => {
     );
   });
 
+  it.effect("finds a first-party app by the Store id that store_find_apps returned", () =>
+    Effect.gen(function* () {
+      const apps = yield* AgentNativeApps.AgentNativeApps;
+      // The Store lists these as mail-2 and calendar-2; the chat tools know them as mail and calendar.
+      for (const [storeId, app] of [
+        ["mail-2", "mail"],
+        ["calendar-2", "calendar"],
+        ["Mail-2", "mail"],
+        ["clips", "clips"],
+        ["design", "design"],
+      ] as const) {
+        expect(apps.find(storeId)?.app, storeId).toBe(app);
+        expect(apps.findPane(storeId)?.app, storeId).toBe(app);
+      }
+      // Apps the Store does not offer keep their own names, and a mismatch stays a mismatch.
+      expect(apps.find("tasks-2")).toBeUndefined();
+      expect(apps.find("content-2")).toBeUndefined();
+      expect(apps.find("slack-2")).toBeUndefined();
+      expect(apps.find("dispatch")).toBeUndefined();
+      expect(apps.find("other:mail-2")).toBeUndefined();
+    }).pipe(
+      Effect.provide(
+        testLayer.pipe(
+          Layer.provide(ServerSettings.ServerSettingsService.layerTest({ showLabsApps: true })),
+        ),
+      ),
+    ),
+  );
+
   it.effect(
     "ignores non-loopback, credentialed, and non-http overrides outside desktop smoke",
     () => {

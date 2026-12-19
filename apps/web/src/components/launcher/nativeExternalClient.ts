@@ -11,7 +11,9 @@ export type NativeExternalAppId =
   | "brave"
   | "lapce"
   | "codeedit"
+  | "drawio"
   | "compositor"
+  | "bruno"
   | "rustyfiles"
   | "musescore"
   | "helio"
@@ -432,6 +434,17 @@ const nativeExternalListings: readonly NativeExternalListing[] = [
     ],
   },
   {
+    id: "drawio",
+    name: "draw.io Desktop",
+    version: "32.8.8",
+    source: "https://github.com/jgraph/drawio-desktop",
+    website: "https://www.drawio.com/",
+    summary: msg("Draw flowcharts offline and import Visio (.vsdx) files on an Apple silicon Mac."),
+    category: msg("Design"),
+    storeEnabled: true,
+    mods: nativeToolListings.filter((mod) => mod.appId === "drawio"),
+  },
+  {
     id: "compositor",
     name: "Compositor",
     version: "1.9.5",
@@ -455,6 +468,17 @@ const nativeExternalListings: readonly NativeExternalListing[] = [
         summary: msg("Show a map of the canvas at 300% zoom or higher."),
       },
     ],
+  },
+  {
+    id: "bruno",
+    name: "Bruno",
+    version: "4.4.0",
+    source: "https://github.com/usebruno/bruno",
+    website: "https://www.usebruno.com/",
+    summary: msg("Test APIs and keep collections in local files alongside your code."),
+    category: msg("Developer tools"),
+    storeEnabled: true,
+    mods: nativeToolListings.filter((mod) => mod.appId === "bruno"),
   },
   {
     id: "rustyfiles",
