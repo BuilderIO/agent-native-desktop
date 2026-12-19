@@ -653,15 +653,19 @@ function nextSteps(session: Session, item: Item) {
     item.modId
       ? "Invite them to test how the new feature works with one concrete thing to try in the app."
       : "Show how the app works with one concrete thing to try right away.",
-    "End with one short question: ask what they’d like to change and offer to make the change for them.",
     editable
-      ? "Make it specific to their workflow, like adding a control that saves a step."
-      : "Only offer a supported change. If a relevant mod is available, offer to install it. Suggest a setting only if you can change it here. Never offer source edits.",
+      ? "End with one short question: ask what they’d like to change and offer to make the change for them. Make it specific to their workflow, like adding a control that saves a step."
+      : mods.length || app?.customizationHint
+        ? "End with one short question: ask what they’d like to change within the supported options. For a listed mod, offer to install it by its exact name and say what it does. Otherwise suggest only a setting you can change here. Never promise a new feature, control or command. Never offer source edits."
+        : "End with one short question asking what they’d like to do with this app. Never promise a new feature, control or command. Never offer source edits.",
     "Do not make a change without a request or suggest an already installed mod.",
     app?.summary ? "App purpose: " + JSON.stringify(app.summary) : "",
     app?.customizationHint ?? "",
     mods.length
-      ? "Optional changes: " + JSON.stringify(mods.slice(0, 2).map((mod) => m(mod.summary)))
+      ? "Optional changes: " +
+        JSON.stringify(
+          mods.slice(0, 2).map((mod) => ({ name: m(mod.name), summary: m(mod.summary) })),
+        )
       : "",
   ]
     .filter(Boolean)

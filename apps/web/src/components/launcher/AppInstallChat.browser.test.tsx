@@ -990,6 +990,32 @@ it.each([
   expect(sendTurn).toHaveBeenCalledOnce();
 });
 
+it.each([
+  ["code-server", "Ask about selected code", "Copy selected code and its file name for chat"],
+  ["stackedit", "Paste table", "Paste a range of spreadsheet cells"],
+] as const)(
+  "offers only a listed mod, never a new feature, after a %s install",
+  async (id, name, mod) => {
+    using _agent = setupAgent();
+    const thread = nextThread();
+    createThread.mockResolvedValueOnce(thread);
+    const app = startAppInstall(id, () => true);
+    const result = app.run();
+    await vi.waitFor(() => expect(sendTurn).toHaveBeenCalledOnce());
+    const instructions = sendTurn.mock.calls[0]![2].records[0].payload.instructions;
+    expect(instructions).toContain("one concrete thing to try");
+    expect(instructions).toContain("offer to install it by its exact name");
+    expect(instructions).toContain("Never promise a new feature, control or command");
+    expect(instructions).toContain("Never offer source edits");
+    expect(instructions).toContain(JSON.stringify(name));
+    expect(instructions).toContain(mod);
+    expect(instructions).not.toContain("make the change for them");
+    expect(instructions).not.toContain("adding a control");
+    end(thread.threadId, "interrupted");
+    expect(await result).toBe(false);
+  },
+);
+
 it("offers image work and a specific app change for an editable Squoosh install in one turn", async () => {
   using _agent = setupAgent();
   const thread = nextThread();
