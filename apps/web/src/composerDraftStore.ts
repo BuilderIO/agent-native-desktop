@@ -192,19 +192,10 @@ function mergeAttachmentsById<T extends { readonly id: string }>(
   previous: ReadonlyArray<T>,
   saved: ReadonlyArray<T>,
 ): ReadonlyArray<T> {
-  const same = (a: T | undefined, b: T | undefined) =>
-    a === b ||
-    (a !== undefined &&
-      b !== undefined &&
-      Object.keys({ ...a, ...b }).every(
-        (key) => (a as Record<string, unknown>)[key] === (b as Record<string, unknown>)[key],
-      ));
-  if (local.length === previous.length && local.every((item, i) => same(item, previous[i]))) {
-    return saved;
-  }
+  if (Equal.equals(local, previous)) return saved;
   const before = new Map(previous.map((item) => [item.id, item]));
   const present = new Set(local.map((item) => item.id));
-  const touched = local.filter((item) => !same(before.get(item.id), item));
+  const touched = local.filter((item) => !Equal.equals(before.get(item.id), item));
   const touchedIds = new Set(touched.map((item) => item.id));
   const kept = saved.filter((item) =>
     present.has(item.id) ? !touchedIds.has(item.id) : !before.has(item.id),
@@ -227,16 +218,25 @@ function mergeDraftAttachments(
     ...attachments.map(({ id }) => toKindScopedComposerContextId("image", id)),
     ...files.map(({ id }) => toKindScopedComposerContextId("file", id)),
   ]);
-  let prompt = draft.prompt;
+  const removed: string[] = [];
   for (const [kind, items] of [
     ["image", previous.attachments],
     ["file", previous.files ?? []],
   ] as const) {
     for (const { id } of items) {
       const contextId = toKindScopedComposerContextId(kind, id);
-      if (!kept.has(contextId)) prompt = removeInlineContextReference(prompt, contextId).prompt;
+      if (!kept.has(contextId)) removed.push(contextId);
     }
   }
+  const withoutRemoved = (text: string) =>
+    removed.reduce((value, id) => removeInlineContextReference(value, id).prompt, text);
+  // Removing a reference is not a rewrite of the surrounding text. Keep newer typing
+  // from another window unless this window edited the text itself.
+  const localPrompt = withoutRemoved(draft.prompt);
+  const prompt =
+    saved && localPrompt === withoutRemoved(previous.prompt)
+      ? withoutRemoved(saved.prompt)
+      : localPrompt;
   const { files: _staleFiles, ...rest } = draft;
   return { ...rest, prompt, attachments, ...(files.length > 0 ? { files } : {}) };
 }

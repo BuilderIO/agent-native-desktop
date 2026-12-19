@@ -142,7 +142,18 @@ describe.each(KINDS)("a saved thread with a $label open in two windows", (kind) 
     await settle();
     expect(kind.saved(saved())).toEqual([]);
     expect(saved().prompt).not.toContain(REFERENCE);
-    await expectColdWindowKeeps("ok");
+    await expectColdWindowKeeps("word");
+  });
+
+  it("keeps an explicit local rewrite when removing an attachment", async () => {
+    const { a, b } = await openWindows();
+    append(b, "word");
+    await settle();
+    remove(a);
+    a.setPrompt(threadRef, "use this instead");
+    await settle();
+    expect(saved().prompt).toBe("use this instead");
+    await expectColdWindowKeeps("use this instead");
   });
 
   it("keeps a different file the other window attaches after the removal", async () => {
