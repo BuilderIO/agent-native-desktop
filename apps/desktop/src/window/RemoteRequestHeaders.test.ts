@@ -93,6 +93,32 @@ describe("RemoteRequestHeaders", () => {
     }
   });
 
+  it("keeps Origin only for exact HTTPS PostHog Cloud hosts, so replay config passes CORS", () => {
+    const send = (url: string) =>
+      mainWindowRequestHeaders(packagedPolicy, {
+        url,
+        webContentsId: 42,
+        frame: { parent: null },
+        requestHeaders: { Origin: "t3code://app", "Sec-Fetch-Mode": "cors" },
+      });
+    for (const url of [
+      "https://us-assets.i.posthog.com/array/phc_test/config",
+      "https://us.i.posthog.com/s/?ver=1",
+      "https://EU.i.posthog.com./flags/",
+    ]) {
+      assert.isUndefined(send(url), url);
+    }
+    for (const url of [
+      "http://us.i.posthog.com/s/",
+      "https://us.i.posthog.com:8443/s/",
+      "https://evil.us.i.posthog.com/s/",
+      "https://us.i.posthog.com.evil.test/s/",
+      "https://app.posthog.com/s/",
+    ]) {
+      assert.deepEqual(send(url), {}, url);
+    }
+  });
+
   it("preserves headers for dev loopback and exact devServerOrigin, while stripping other ports and remote hosts", () => {
     for (const url of [
       "http://localhost:3773/api/health",

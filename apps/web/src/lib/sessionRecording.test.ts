@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import {
   applyRecordingConfig,
   currentReplaySession,
+  maskReplayUrl,
   resetSessionRecordingForTest,
   sessionRecordingInitConfig,
   startSessionRecordingSync,
@@ -114,12 +115,31 @@ describe("desktop session recording", () => {
     expect(sessionRecordingInitConfig(CONFIG).session_recording?.maskAllInputs).toBe(true);
   });
 
+  it("reduces page addresses to the screen they show", () => {
+    const app = "agent-native-desktop://app/";
+    expect(maskReplayUrl(`${app}?q=secret#/threads/env-1/thread-9?tab=secret`)).toBe(
+      `${app}#/threads`,
+    );
+    expect(maskReplayUrl(`${app}#/settings/about?x=secret`)).toBe(`${app}#/settings/about`);
+    expect(maskReplayUrl(`${app}#/secret-env/thread-9`)).toBe(`${app}#/threads`);
+    expect(maskReplayUrl(`${app}#/settings/secret-panel`)).toBe(`${app}#/settings`);
+    for (const url of [
+      "https://secret.test/private/path?token=secret#frag",
+      "file:///Users/secret/file.txt",
+      "data:text/plain,secret",
+      "blob:https://secret.test/private-id",
+    ])
+      expect(maskReplayUrl(url)).toBe("");
+    expect(maskReplayUrl("not a url")).toBe("");
+  });
+
   it("polls the server and stops recording when it turns the answer to null", async () => {
     vi.useFakeTimers();
     const posthog = fakePosthog();
     const environmentId = EnvironmentId.make("env-recording");
     const answers: Array<TelemetryRecordingConfig | null> = [CONFIG, null];
-    const stop = startSessionRecordingSync({
+    const sync = startSessionRecordingSync({
+      isOptedIn: () => true,
       getEnvironmentId: () => environmentId,
       fetchConfig: async () => answers.shift() ?? null,
       loader: async () => posthog as never,
@@ -129,20 +149,21 @@ describe("desktop session recording", () => {
     expect(posthog.startSessionRecording).toHaveBeenCalledTimes(1);
     await vi.advanceTimersByTimeAsync(1_000);
     expect(posthog.opt_out_capturing).toHaveBeenCalledTimes(1);
-    stop();
+    sync.stop();
   });
 
   it("asks nothing until an environment is connected", async () => {
     vi.useFakeTimers();
     const fetchConfig = vi.fn(async () => null);
-    const stop = startSessionRecordingSync({
+    const sync = startSessionRecordingSync({
+      isOptedIn: () => true,
       getEnvironmentId: () => null,
       fetchConfig,
       retryMs: 500,
     });
     await vi.advanceTimersByTimeAsync(2_000);
     expect(fetchConfig).not.toHaveBeenCalled();
-    stop();
+    sync.stop();
   });
 
   it("starts nothing when stopped while the SDK is still loading", async () => {
@@ -159,14 +180,15 @@ describe("desktop session recording", () => {
   it("never stops the recorder only to start it again when stop races a slow load", async () => {
     const posthog = fakePosthog();
     const gate = deferred<typeof posthog>();
-    const stop = startSessionRecordingSync({
+    const sync = startSessionRecordingSync({
+      isOptedIn: () => true,
       getEnvironmentId: () => EnvironmentId.make("env-recording"),
       fetchConfig: async () => CONFIG,
       loader: () => gate.promise as never,
       intervalMs: 60_000,
     });
     await Promise.resolve();
-    stop();
+    sync.stop();
     gate.resolve(posthog);
     await gate.promise;
     expect(posthog.init).not.toHaveBeenCalled();
@@ -230,7 +252,8 @@ describe("desktop session recording", () => {
     vi.useFakeTimers();
     const posthog = fakePosthog();
     let environmentId: EnvironmentId | null = EnvironmentId.make("env-recording");
-    const stop = startSessionRecordingSync({
+    const sync = startSessionRecordingSync({
+      isOptedIn: () => true,
       getEnvironmentId: () => environmentId,
       fetchConfig: async () => CONFIG,
       loader: async () => posthog as never,
@@ -242,7 +265,7 @@ describe("desktop session recording", () => {
     environmentId = null;
     await vi.advanceTimersByTimeAsync(1_000);
     expect(posthog.opt_out_capturing).toHaveBeenCalledTimes(1);
-    stop();
+    sync.stop();
   });
 
   it("drops a config fetched for an environment that is no longer current", async () => {
@@ -250,7 +273,8 @@ describe("desktop session recording", () => {
     const posthog = fakePosthog();
     const gate = deferred<TelemetryRecordingConfig | null>();
     let environmentId: EnvironmentId | null = EnvironmentId.make("env-old");
-    const stop = startSessionRecordingSync({
+    const sync = startSessionRecordingSync({
+      isOptedIn: () => true,
       getEnvironmentId: () => environmentId,
       fetchConfig: () => gate.promise,
       loader: async () => posthog as never,
@@ -260,7 +284,7 @@ describe("desktop session recording", () => {
     gate.resolve(CONFIG);
     await vi.advanceTimersByTimeAsync(0);
     expect(posthog.startSessionRecording).not.toHaveBeenCalled();
-    stop();
+    sync.stop();
   });
 
   it("rejects a late SDK load after the current environment changes", async () => {
@@ -269,7 +293,8 @@ describe("desktop session recording", () => {
     const gate = deferred<typeof posthog>();
     let environmentId = EnvironmentId.make("env-old");
     const loader = vi.fn(() => gate.promise as never);
-    const stop = startSessionRecordingSync({
+    const sync = startSessionRecordingSync({
+      isOptedIn: () => true,
       getEnvironmentId: () => environmentId,
       fetchConfig: async () => CONFIG,
       loader,
@@ -280,7 +305,70 @@ describe("desktop session recording", () => {
     gate.resolve(posthog);
     await vi.advanceTimersByTimeAsync(0);
     expect(posthog.init).not.toHaveBeenCalled();
-    stop();
+    sync.stop();
+  });
+  it("fetches no config and loads no SDK until the user opts in", async () => {
+    vi.useFakeTimers();
+    const fetchConfig = vi.fn(async () => CONFIG);
+    const loader = vi.fn();
+    const sync = startSessionRecordingSync({
+      isOptedIn: () => false,
+      getEnvironmentId: () => EnvironmentId.make("env-recording"),
+      fetchConfig,
+      loader,
+      intervalMs: 1_000,
+    });
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(fetchConfig).not.toHaveBeenCalled();
+    expect(loader).not.toHaveBeenCalled();
+    sync.stop();
+  });
+
+  it("starts on opt-in and stops at once on revoke, without waiting for the next poll", async () => {
+    vi.useFakeTimers();
+    const posthog = fakePosthog();
+    let optedIn = false;
+    const sync = startSessionRecordingSync({
+      isOptedIn: () => optedIn,
+      getEnvironmentId: () => EnvironmentId.make("env-recording"),
+      fetchConfig: async () => CONFIG,
+      loader: async () => posthog as never,
+      intervalMs: 60_000,
+    });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(posthog.init).not.toHaveBeenCalled();
+
+    optedIn = true;
+    sync.refresh();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(posthog.startSessionRecording).toHaveBeenCalledTimes(1);
+
+    optedIn = false;
+    sync.refresh();
+    expect(posthog.stopSessionRecording).toHaveBeenCalledTimes(1);
+    expect(posthog.opt_out_capturing).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(120_000);
+    expect(posthog.startSessionRecording).toHaveBeenCalledTimes(1);
+    sync.stop();
+  });
+
+  it("ignores a config that arrives after the user revoked consent", async () => {
+    vi.useFakeTimers();
+    const posthog = fakePosthog();
+    const gate = deferred<TelemetryRecordingConfig | null>();
+    let optedIn = true;
+    const sync = startSessionRecordingSync({
+      isOptedIn: () => optedIn,
+      getEnvironmentId: () => EnvironmentId.make("env-recording"),
+      fetchConfig: () => gate.promise,
+      loader: async () => posthog as never,
+    });
+    await vi.advanceTimersByTimeAsync(0);
+    optedIn = false;
+    gate.resolve(CONFIG);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(posthog.init).not.toHaveBeenCalled();
+    sync.stop();
   });
 });
 
@@ -320,7 +408,9 @@ describe("replay session attribution", () => {
     const owner = EnvironmentId.make("local-environment");
     const other = EnvironmentId.make("linked-environment");
     vi.useFakeTimers();
-    const stop = startSessionRecordingSync({
+    let optedIn = true;
+    const sync = startSessionRecordingSync({
+      isOptedIn: () => optedIn,
       getEnvironmentId: () => owner,
       fetchConfig: async () => CONFIG,
       loader: async () => posthog,
@@ -329,8 +419,11 @@ describe("replay session attribution", () => {
       await vi.advanceTimersByTimeAsync(0);
       expect(currentReplaySession(owner)?.sessionId).toBe(SESSION_A);
       expect(currentReplaySession(other)).toBeNull();
+      optedIn = false;
+      sync.refresh();
+      expect(currentReplaySession(owner)).toBeNull();
     } finally {
-      stop();
+      sync.stop();
       vi.useRealTimers();
     }
   });

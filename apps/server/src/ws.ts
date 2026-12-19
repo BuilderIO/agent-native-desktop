@@ -2859,7 +2859,15 @@ export const layerWsRpc = (
             )
             .pipe(Effect.map((recorded) => ({ recorded }))),
         [WS_METHODS.telemetryGetRecordingConfig]: () =>
-          analytics.recordingConfig.pipe(Effect.map((recording) => ({ recording }))),
+          // Replay is opt-in per install, on top of every telemetry and policy opt-out.
+          serverSettings.getSettings.pipe(
+            Effect.map((settings) => settings.sessionReplayOptIn === true),
+            Effect.orElseSucceed(() => false),
+            Effect.flatMap((optedIn) =>
+              optedIn ? analytics.recordingConfig : Effect.succeed(null),
+            ),
+            Effect.map((recording) => ({ recording })),
+          ),
         [WS_METHODS.providerUploadFeedback]:
           /* Request instrumentation already owns the span; keep this helper in that context. */
           Effect.fnUntraced(

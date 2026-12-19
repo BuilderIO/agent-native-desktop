@@ -1624,6 +1624,8 @@ export const ServerSettings = Schema.Struct({
       }),
     ),
   ),
+  /** Masked Desktop session replay, sent to PostHog. Off until the user turns it on here. */
+  sessionReplayOptIn: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   /** The built-in browser app: a full-window browser with the agent beside it. Off hides every entry point. */
   aiBrowserEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   /** Lets the browser thread's agent open, read and drive tabs. Off leaves the browser to the user. */
@@ -2091,6 +2093,7 @@ export const ServerSettingsPatch = Schema.Struct({
   alwaysOnProactiveEnabled: Schema.optionalKey(Schema.Boolean),
   alwaysOnAppCardsEnabled: Schema.optionalKey(Schema.Boolean),
   alwaysOn: Schema.optionalKey(AlwaysOnSettingsPatch),
+  sessionReplayOptIn: Schema.optionalKey(Schema.Boolean),
   aiBrowserEnabled: Schema.optionalKey(Schema.Boolean),
   aiBrowserAgentControl: Schema.optionalKey(Schema.Boolean),
   aiBrowserMemoryEnabled: Schema.optionalKey(Schema.Boolean),
