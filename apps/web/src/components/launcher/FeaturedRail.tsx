@@ -1,7 +1,7 @@
 import { shuffled } from "@agent-native/shell/storeShuffle";
 import { storePalettes, type StorePalette } from "./storePalette";
 import { StoreTitle } from "./StoreTitle";
-import { useGT } from "gt-react";
+import { useGT, T } from "gt-react";
 import { ChevronLeftIcon, ChevronRightIcon } from "lucide-react";
 import {
   Children,
@@ -114,7 +114,6 @@ export function FeaturedRail({
   const gt = useGT();
   const count = Children.count(children);
   const { rail, previous, next, onScroll } = usePaging(count);
-  const heading = title ?? gt("Featured");
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Rotate only while Featured is visible and idle.
   useEffect(() => {
     const track = rail.current;
@@ -135,9 +134,9 @@ export function FeaturedRail({
     return () => window.clearInterval(timer);
   }, [count, interval, rail]);
   return (
-    <section aria-label={heading} className="min-w-0">
+    <section aria-label={title ?? gt("Featured")} className="min-w-0">
       <div className="mb-3 flex min-h-8 flex-wrap items-center justify-between gap-2 sm:min-h-7">
-        <h2 className="text-lg font-semibold tracking-tight">{heading}</h2>
+        <h2 className="text-lg font-semibold tracking-tight">{title ?? <T>Featured</T>}</h2>
         <div className="flex shrink-0 items-center gap-1">
           {onSeeAll && (
             <Button size="sm" variant="ghost-muted" onClick={onSeeAll}>
