@@ -603,9 +603,10 @@ export const EditorContentRequest = Schema.Struct({
 }).check(noCodeWindowPlacement);
 
 /**
- * Why a create or element update was not applied: renderer or `guest-*` frame reasons, `unknown`
- * for anything unlisted, `legacy` for none. Only `post-busy`, `guest-label-editing` and `guest-moving` change what
- * the model is told; the rest stay in the local trace.
+ * Why a create, selection edit or element update was not applied: renderer or `guest-*` frame
+ * reasons, `unknown` for anything unlisted, `legacy` for none. Only `post-busy`,
+ * `guest-label-editing` and `guest-moving` change what the model is told. Every tool that applies
+ * an edit also returns the closed reason, and `NotAppliedOutcome` is what it counts as.
  */
 export const CanvasCreateReason = Schema.Literals([
   "dialog-declined",
@@ -630,6 +631,60 @@ export const CanvasCreateReason = Schema.Literals([
   "legacy",
 ]);
 export type CanvasCreateReason = typeof CanvasCreateReason.Type;
+
+/** Why building and saving app source did not apply. */
+export const ApplySourceReason = Schema.Literals([
+  "needs-approval",
+  "no-editor",
+  "stale",
+  "baseline",
+  "clean",
+  "changed",
+  "rejected",
+  "build-failed",
+]);
+export type ApplySourceReason = typeof ApplySourceReason.Type;
+
+export const NotAppliedReason = Schema.Union([CanvasCreateReason, ApplySourceReason]);
+export type NotAppliedReason = typeof NotAppliedReason.Type;
+
+/** What a change that was not applied counts as, by its closed reason. */
+export type NotAppliedOutcome = "cancelled" | "blocked" | "failed" | "unknown";
+
+export const NOT_APPLIED_OUTCOME: Readonly<Record<NotAppliedReason, NotAppliedOutcome>> = {
+  // The person said no.
+  "dialog-declined": "cancelled",
+  // The target, frame, grant or editor was unavailable, busy, changed or refused the input.
+  "dialog-busy": "blocked",
+  "grant-revoked": "blocked",
+  "grant-expired": "blocked",
+  "capture-changed": "blocked",
+  "frame-hidden": "blocked",
+  "input-refused": "blocked",
+  "post-busy": "blocked",
+  "guest-stale-target": "blocked",
+  "guest-unavailable": "blocked",
+  "guest-pending": "blocked",
+  "guest-label-editing": "blocked",
+  "guest-moving": "blocked",
+  "guest-no-anchor": "blocked",
+  "guest-no-aim-modal": "blocked",
+  "guest-no-aim-not-canvas": "blocked",
+  "needs-approval": "blocked",
+  "no-editor": "blocked",
+  stale: "blocked",
+  baseline: "blocked",
+  changed: "blocked",
+  rejected: "blocked",
+  // The app tried and could not.
+  "guest-paste-unhandled": "failed",
+  "build-failed": "failed",
+  // No edit to attribute, or the result could not be confirmed.
+  clean: "unknown",
+  "post-timeout": "unknown",
+  unknown: "unknown",
+  legacy: "unknown",
+};
 
 // Only the server selects the originating user turn and editor.
 const editorTurn = {
@@ -699,6 +754,23 @@ export const AppImportRequest = Schema.Struct({
   installRunId: Schema.optionalKey(RunId),
   repo: Schema.String.check(Schema.isPattern(/^[a-z\d][a-z\d-]{0,38}\/[\w.-]{1,100}$/i)),
 });
+/** Longest search the person can approve to send to GitHub. */
+export const GITHUB_SEARCH_TERMS_MAX = 120;
+/**
+ * Asks the person, in the visible chat, whether to search GitHub for open-source apps. `terms` is
+ * only the suggestion shown in an editable field; what may be sent is the `terms` in the answer.
+ */
+export const AppGithubSearchRequest = Schema.Struct({
+  operation: Schema.Literal("searchGithubApps"),
+  terms: Schema.String.check(Schema.isMaxLength(GITHUB_SEARCH_TERMS_MAX)),
+});
+export const AppGithubSearchAnswer = Schema.Union([
+  Schema.Struct({
+    status: Schema.Literal("approved"),
+    terms: Schema.String.check(Schema.isMaxLength(GITHUB_SEARCH_TERMS_MAX)),
+  }),
+  Schema.Struct({ status: Schema.Literals(["declined", "unavailable"]) }),
+]);
 /** Snapshots and verifies the thread's imported local app workspace in a disposable Electron view. */
 export const AppVerifyImportRequest = Schema.Struct({
   operation: Schema.Literal("verifyImport"),

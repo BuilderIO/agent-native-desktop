@@ -700,6 +700,7 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
     fontsSource: "https://github.com/storytold/craft-fonts",
     fontsRevision: "b076417b5880bd4154bd22f00695b1d28c6bea83",
     canvasId: "filmcraft_canvas",
+    baseOnlyPaths: ["Cargo.toml", "crates/codecs/Cargo.toml"],
     editableRoots: ["apps/filmcraft-web/", "crates/"],
   },
   {

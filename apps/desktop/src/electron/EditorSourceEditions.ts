@@ -62,7 +62,12 @@ import { extractPatchFiles, sourceModKey, type SourceModAppId } from "./SourceMo
 import { createTeamRevisions, type TeamUpdate } from "./TeamRevisions.ts";
 import * as Schema from "effect/Schema";
 
-import { reviewedBlock, ReviewedError } from "./ReviewedFailure.ts";
+import {
+  reviewedBlock,
+  ReviewedError,
+  withFailureEvidence,
+  type FailureEvidence,
+} from "./ReviewedFailure.ts";
 const isReviewedDraftChanged = Schema.is(ReviewedDraftChanged);
 
 export type { EditorSetupPlan } from "./EditorBuildTools.ts";
@@ -87,6 +92,14 @@ export function buildStartBytes(spec: EditorSourceSpec, cold: boolean) {
   if (cold && spec.id === "presenton") return BUILD_DISK_FLOOR + 6 * GiB;
   const rust = spec.kind === "rust-trunk" || spec.kind === "npm-wasm";
   return BUILD_DISK_FLOOR + (rust && cold ? 8 : 1) * GiB;
+}
+
+// The step a tool run belongs to. Anything this cannot place, such as a git command that only
+// inspects the checkout, stays unnamed rather than guessed.
+function failureStage(program: string, args: readonly string[]): FailureEvidence["stage"] {
+  if (program === "git")
+    return args[0] === "fetch" ? "download" : args[0] === "apply" ? "patch" : undefined;
+  return args[0] === "install" || args[0] === "ci" ? "dependencies" : "build";
 }
 
 // A cold build can run for a long time. Stop stalled tools, while keeping a hard cap on Git.
@@ -796,6 +809,7 @@ export function createEditorSourceEditions(
       let bytes = 0;
       let failure: Error | undefined;
       let stopped: Error | undefined;
+      let stoppedBecause: "timeout" | "output-limit" | undefined;
       const stop = () => {
         try {
           if (child.pid) return void process.kill(-child.pid, "SIGKILL");
@@ -809,12 +823,21 @@ export function createEditorSourceEditions(
         failure = stopped = error;
         stop();
       };
-      const deadline = editorCommandDeadline(program, fail, opts.timeout);
+      const deadline = editorCommandDeadline(
+        program,
+        (error) => {
+          if (!failure) stoppedBecause = "timeout";
+          fail(error);
+        },
+        opts.timeout,
+      );
       const collect = (stream: "stdout" | "stderr") => (chunk: Buffer) => {
         if (failure) return;
         bytes += chunk.length;
-        if (bytes > 24 * 1024 * 1024)
+        if (bytes > 24 * 1024 * 1024) {
+          if (!failure) stoppedBecause = "output-limit";
           return fail(new Error(`${program} printed more output than it may.`));
+        }
         deadline.output();
         output[stream].push(chunk);
       };
@@ -836,6 +859,18 @@ export function createEditorSourceEditions(
         if (signal?.aborted) {
           reject(signal.reason);
         } else if (error) {
+          // Only what the runner itself saw: its deadline, its output cap, a missing binary or a
+          // numeric exit. A signal or an unexplained error names a step but no cause.
+          const cause =
+            stoppedBecause ??
+            ((error as NodeJS.ErrnoException).code === "ENOENT"
+              ? "tool-missing"
+              : !failure && typeof code === "number"
+                ? "exit"
+                : undefined);
+          const stage = failureStage(program, args);
+          const found: FailureEvidence = { ...(stage && { stage }), ...(cause && { cause }) };
+          const settle = (error: Error) => reject(withFailureEvidence(error, found));
           const message =
             (error as NodeJS.ErrnoException).code === "ENOENT"
               ? `Finish setting up ${spec.name} build tools and try again.`
@@ -858,7 +893,7 @@ export function createEditorSourceEditions(
                     NodePath.relative(opts.source!.workspace, NodePath.resolve(cwd, match[1]!)),
               );
               if (path)
-                return reject(
+                return settle(
                   new ReviewedConflict({
                     message: `Fix the Rust compiler error at ${path}:${match[2]}:${match[3]}.`,
                     sourceBuild: true,
@@ -867,7 +902,7 @@ export function createEditorSourceEditions(
                 );
             }
           }
-          reject(
+          settle(
             (spec.kind === "node-vite" ||
               spec.kind === "bun-vite" ||
               spec.kind === "pnpm-esbuild") &&

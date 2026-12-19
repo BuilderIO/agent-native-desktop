@@ -1,3 +1,6 @@
+import { NOT_APPLIED_OUTCOME, NotAppliedReason } from "@t3tools/contracts";
+import * as Schema from "effect/Schema";
+
 // What a tool call tried to do, and what the app observed afterwards. Only closed enums leave
 // here: no message, id, path or detail is read, so none can be reported.
 type Fields = Readonly<Record<string, unknown>>;
@@ -8,6 +11,7 @@ export type TaskIntent =
   | "install_mod"
   | "remove_mod"
   | "source_edit"
+  | "store_search"
   | "app_interaction"
   | "publish";
 
@@ -17,6 +21,11 @@ export type TaskResult =
   | "blocked"
   | "cancelled"
   | "failed"
+  // The app cannot do it at all (a source edit on an app without an editor), not an error.
+  | "unsupported"
+  // A Store search that found nothing. It says the search came back empty, never that anyone
+  // wanted something missing.
+  | "no_match"
   | "unknown";
 
 const asFields = (value: unknown): Fields =>
@@ -33,6 +42,9 @@ const INTENT_BY_TOOL: Readonly<Record<string, TaskIntent | "by_action">> = {
   app_install_mod: "install_mod",
   app_remove_mod: "remove_mod",
   agent_native_apply_source: "source_edit",
+  agent_native_prepare_source: "source_edit",
+  app_switch_to_dev_mode: "source_edit",
+  store_find_apps: "store_search",
   app_open_publish_mod: "publish",
   app_open_publish_app: "publish",
   app_set_setting: "app_interaction",
@@ -51,6 +63,12 @@ const APPLIED_TOOLS: ReadonlySet<string> = new Set([
   "agent_native_update_elements",
   "agent_native_set_canvas_background",
 ]);
+
+const isNotAppliedReason = Schema.is(NotAppliedReason);
+
+// Older clients and incomplete replies cannot distinguish a refusal from a failed edit.
+const notApplied = (output: Fields): TaskResult =>
+  isNotAppliedReason(output.reason) ? NOT_APPLIED_OUTCOME[output.reason] : "unknown";
 
 const intentOf = (tool: string, input: Fields): TaskIntent | undefined => {
   if (!Object.hasOwn(INTENT_BY_TOOL, tool)) return undefined;
@@ -101,11 +119,25 @@ const resultOf = (
   input: Fields,
   output: Fields,
 ): TaskResult | undefined => {
+  if (tool === "agent_native_prepare_source" || tool === "app_switch_to_dev_mode") {
+    // A prepared editor is the start of an edit, not its result. Other refusals are not counted
+    // here: only the tool's own closed `unsupported` reason is.
+    return output.prepared === false && output.reason === "unsupported" ? "unsupported" : undefined;
+  }
+  if (tool === "store_find_apps") {
+    // Browsing a category or listing everything is not a search that can miss.
+    return typeof input.query === "string" &&
+      input.query.trim() !== "" &&
+      Array.isArray(output.apps) &&
+      output.apps.length === 0
+      ? "no_match"
+      : undefined;
+  }
   if (tool === "agent_native_apply_source") {
-    if (output.applied !== true) return "failed";
+    if (output.applied !== true) return notApplied(output);
     return output.loaded === true ? "verified" : "saved_not_loaded";
   }
-  if (APPLIED_TOOLS.has(tool)) return output.applied === true ? "verified" : "failed";
+  if (APPLIED_TOOLS.has(tool)) return output.applied === true ? "verified" : notApplied(output);
 
   const outcome = status(output);
   switch (outcome) {

@@ -352,6 +352,108 @@ it.effect("takes a hub's reset for an unreset usage_limit, then refreshes the sn
   }),
 );
 
+it.effect("reports a stored turn item to analytics under the item's own run and thread", () => {
+  const observed: Array<ProviderUsageAnalytics.TurnItemObservation> = [];
+  const layerAnalytics = Layer.succeed(ProviderUsageAnalytics.ProviderTurnAnalytics, {
+    runStarted: () => Effect.void,
+    turnCompleted: () => Effect.void,
+    turnItemObserved: (observation) =>
+      Effect.sync(() => {
+        observed.push(observation);
+      }),
+    runSettled: () => Effect.void,
+  });
+  return Effect.gen(function* () {
+    const now = yield* DateTime.now;
+    const eventSink = yield* EventSink.EventSinkV2;
+    const ingestor = yield* ProviderEventIngestor.ProviderEventIngestorV2;
+    const idAllocator = yield* IdAllocator.IdAllocatorV2;
+    const threadEvent = yield* threadCreatedEvent(now);
+    yield* eventSink.write({ events: [threadEvent] });
+    const providerSessionId = yield* idAllocator.allocate.providerSession({
+      providerInstanceId: modelSelection.instanceId,
+      threadId: threadEvent.threadId,
+    });
+    const turnItem: OrchestrationV2TurnItem = {
+      id: TurnItemId.make("turn-item:private-tool"),
+      threadId: threadEvent.threadId,
+      runId: RunId.make("run-that-owns-the-item"),
+      nodeId: null,
+      providerThreadId: null,
+      providerTurnId: null,
+      nativeItemRef: null,
+      parentItemId: null,
+      ordinal: 1,
+      status: "completed",
+      title: "private title",
+      startedAt: now,
+      completedAt: now,
+      updatedAt: now,
+      type: "dynamic_tool",
+      toolName: "private-tool-name",
+      input: { path: "/Users/someone/private.txt" },
+      output: "private output",
+    };
+    const input = {
+      providerSessionId,
+      providerInstanceId: modelSelection.instanceId,
+      threadId: threadEvent.threadId,
+      runId: RunId.make("run-whose-stream-delivered-it"),
+      event: { type: "turn_item.updated" as const, driver: CODEX_DRIVER, turnItem },
+    };
+    // A write the store rejects because the run is no longer current leaves nothing to count.
+    const rejected = yield* ingestor.ingestNormalized({
+      ...input,
+      writeIfRunCurrent: {
+        runId: RunId.make("missing-run"),
+        activeAttemptId: RunAttemptId.make("stale-attempt"),
+        expectedStatus: "running",
+      },
+    });
+    assert.isEmpty(rejected);
+    assert.isEmpty(observed);
+
+    // A non-item event stores without reporting an item.
+    yield* ingestor.ingestNormalized({
+      ...input,
+      event: {
+        type: "message.updated" as const,
+        driver: CODEX_DRIVER,
+        message: {
+          createdBy: "agent",
+          creationSource: "provider",
+          id: MessageId.make("message:no-item"),
+          threadId: threadEvent.threadId,
+          runId: null,
+          nodeId: null,
+          role: "assistant",
+          text: "private reply",
+          attachments: [],
+          streaming: false,
+          createdAt: now,
+          updatedAt: now,
+        },
+      },
+    });
+    assert.isEmpty(observed);
+
+    yield* ingestor.ingestNormalized(input);
+    // Only the closed shape reaches analytics: no title, tool name, input, or output.
+    assert.deepEqual(observed, [
+      {
+        threadId: threadEvent.threadId,
+        deliveredRunId: RunId.make("run-whose-stream-delivered-it"),
+        item: {
+          id: turnItem.id,
+          type: "dynamic_tool",
+          runId: RunId.make("run-that-owns-the-item"),
+          threadId: threadEvent.threadId,
+        },
+      },
+    ]);
+  }).pipe(Effect.provide(layerTest.pipe(Layer.provide(layerAnalytics))));
+});
+
 it.effect("records accepted billed turn usage once without billing the context window", () => {
   const recorded: Array<ProviderUsageAnalytics.ProviderTurnReport> = [];
   const layerAnalytics = Layer.succeed(ProviderUsageAnalytics.ProviderTurnAnalytics, {
@@ -360,6 +462,7 @@ it.effect("records accepted billed turn usage once without billing the context w
       Effect.sync(() => {
         recorded.push(report);
       }),
+    turnItemObserved: () => Effect.void,
     runSettled: () => Effect.void,
   });
   return Effect.gen(function* () {

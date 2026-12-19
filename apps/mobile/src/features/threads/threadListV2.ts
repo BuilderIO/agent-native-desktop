@@ -301,6 +301,7 @@ export function resolveThreadListV2Status(
     | "blockedOnThreadWait"
     | "connectionPhase"
     | "pendingBackgroundTasks"
+    | "remoteWorking"
   >,
 ): ThreadListV2Status {
   if (thread.hasPendingApprovals || thread.pendingSubagentRequest === "approval") {
@@ -327,6 +328,7 @@ export function resolveThreadListV2Status(
   if (thread.runtime?.status === "idle") {
     return "waiting";
   }
+  if (thread.remoteWorking) return "working";
   if (thread.runtime?.status === "failed") {
     return thread.runtime.lastErrorClass === "usage_limit" ? "limited" : "failed";
   }

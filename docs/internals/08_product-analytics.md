@@ -50,6 +50,11 @@ visiting hosted web without an authenticated connection does not count as produc
   `ok` is not completion: a mod is verified only once the app shows it active, a source edit that
   was saved but not loaded is `saved_not_loaded`, and a generic app action `ok` or a read records
   nothing. The existing `outcome` and `errorCode` are unchanged.
+- Two results mark an empty hand, not a failure. `unsupported` is a source edit on an app that has
+  no editor (`agent_native_prepare_source`, `app_switch_to_dev_mode`, from the tool's closed
+  `reason`). `no_match` is a `store_find_apps` search with words that returned no Store app
+  (`taskIntent: store_search`). A thrown handler is still `failed`. `no_match` is never demand: the
+  search words are not read, a rewording may match, and browsing records nothing.
 - A declared tool failure reaches the MCP result as its message alone. Its code is only known where
   the handler fails, so [`ToolFailures.ts`](../../apps/server/src/mcp/ToolFailures.ts) carries it
   to `mcp.tool.invoked` and to feedback; reading it from the result reports `unknown`.
@@ -89,12 +94,23 @@ visiting hosted web without an authenticated connection does not count as produc
   click on Publish app or Publish mod through `trackPublishIntent`
   ([`publishIntent.ts`](../../apps/web/src/lib/publishIntent.ts)). The only property is `source`, a
   closed `PublishIntentEntry`; names, ids, paths, accounts and listing content never ride along. It
-  is interest, not a review or publication, which are separate server-side events. The mod sharing
+  is interest, not a review or publication.
+  `desktop.publish_app.completed` and `desktop.publish_mod.completed` (no properties) are sent only after
+  the Store confirmed the publication in `publication.ts`: a mod on GitHub with its listing revision, or
+  an app repository the Store accepted for review. Clicks, approvals, cancellations, failures and
+  private reviews never send them, so clicked versus completed is the publish funnel. The mod sharing
   waitlist event carries only `outcome`; signup emails go to the waitlist endpoint, never analytics.
 - **Chats with apps.** `desktop.app.chat_sent` (`appId` only, never the prompt) counts a message
   sent while a workspace app is open. Provider use is `provider.turn.completed` and
   `provider.request.completed`; onboarding provider choice is `onboarding.plan_selected`
   (`plan` is `chatgpt`, `claude`, `builder` or `more_providers`).
+- **Tool activity of a request.** `provider.request.completed` reports `toolActivity` as
+  `observed`, `none` or `unknown` from stored turn item types only, never text, names or ids.
+  `none` is positive evidence of zero, so it needs a request seen from its start, `completed`, and a
+  driver in `TOOL_ITEM_COVERED_DRIVERS` (Claude); Codex stays `unknown` until its adapter shows every
+  tool call as an item. Items bind by their own run and thread, so a child's or inherited item never
+  reaches another request. `none` is not a miss or failure (how-to answers use no tools), and
+  `unknown` is not zero. Filter `requestKind=user` for people.
 - **Setup.** Filter onboarding events to `source=welcome` for the first-run page. The same
   picker also opens in Settings (`settings`) and the Connect AI dialog (`connect_ai`).
   Earlier events without a source are ambiguous. `onboarding.plan_failed` with `stage=finish`

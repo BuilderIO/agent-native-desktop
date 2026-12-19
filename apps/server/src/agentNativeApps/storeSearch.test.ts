@@ -390,4 +390,10 @@ describe("store search", () => {
       },
     ]);
   });
+
+  it("rejects when GitHub is unreachable so no match is never confused with a failed search", async () => {
+    const down = (async () =>
+      new Response("rate limited", { status: 403 })) as unknown as typeof fetch;
+    await expect(searchGitHubApps("notes", down, 1_765_000_000_000)).rejects.toThrow("403");
+  });
 });

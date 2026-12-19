@@ -7,6 +7,32 @@ const call = (tool: string, args: unknown, structuredContent: unknown) =>
   taskOutcome(tool, args, { structuredContent }, ok);
 
 describe("taskOutcome", () => {
+  it("separates an unsupported edit and an empty search from a failure", () => {
+    for (const tool of ["agent_native_prepare_source", "app_switch_to_dev_mode"]) {
+      expect(call(tool, {}, { prepared: false, reason: "unsupported", message: "x" })).toEqual({
+        taskIntent: "source_edit",
+        taskResult: "unsupported",
+      });
+      // Other refusals and a prepared editor are not results of their own.
+      expect(call(tool, {}, { prepared: false, message: "x" })).toBeUndefined();
+      expect(call(tool, {}, { prepared: true, message: "x" })).toBeUndefined();
+      expect(taskOutcome(tool, {}, undefined, { outcome: "error", errorCode: "x" })).toEqual({
+        taskIntent: "source_edit",
+        taskResult: "failed",
+      });
+    }
+    expect(call("store_find_apps", { query: "q" }, { apps: [] })).toEqual({
+      taskIntent: "store_search",
+      taskResult: "no_match",
+    });
+    expect(call("store_find_apps", { query: "q" }, { apps: [{ id: "a" }] })).toBeUndefined();
+    expect(call("store_find_apps", { query: " " }, { apps: [] })).toBeUndefined();
+    expect(call("store_find_apps", { category: "Design" }, { apps: [] })).toBeUndefined();
+    expect(taskOutcome("store_find_apps", { query: "q" }, undefined, { outcome: "error" })).toEqual(
+      { taskIntent: "store_search", taskResult: "failed" },
+    );
+  });
+
   it("never counts a generic ok from an app action or a pane read as a result", () => {
     expect(call("agent_native_app_call", {}, { status: "ok", text: "done" })).toBeUndefined();
     expect(call("agent_native_app_open", {}, { app: "mail", screen: "x" })).toBeUndefined();
@@ -36,7 +62,9 @@ describe("taskOutcome", () => {
 
   it("calls content edits verified only on applied", () => {
     expect(call("agent_native_create_content", {}, { applied: true })?.taskResult).toBe("verified");
-    expect(call("agent_native_update_elements", {}, { applied: false })?.taskResult).toBe("failed");
+    for (const output of [undefined, { applied: false }, { applied: false, reason: "future" }]) {
+      expect(call("agent_native_update_elements", {}, output)?.taskResult).toBe("unknown");
+    }
   });
 
   it("does not call an opened publish dialog a publication", () => {

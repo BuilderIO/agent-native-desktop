@@ -280,3 +280,39 @@ it("only changes a setting for this run's visible local app tab", async () => {
   state.source.mockResolvedValueOnce({ applied: false });
   expect(await set()).toBe(false);
 });
+
+it("refuses a setup deferred past the person's return when the editor on screen changed", async () => {
+  open("deckcraft");
+  // Back on the chat, but the pane now shows another editor: nothing is prepared or changed.
+  state.app = "squoosh";
+  expect(await prepareAttachedSource(ref, request("deckcraft", "m-1"), visible)).toEqual({
+    reason: "stale",
+  });
+  expect(state.source).not.toHaveBeenCalled();
+});
+
+it("refuses a setup deferred past the person's return when the chat left the editor tab", async () => {
+  open("deckcraft");
+  showThreadTab(scopedThreadKey(ref), "editor:squoosh", true);
+  expect(await prepareAttachedSource(ref, request("deckcraft", "m-1"), visible)).toEqual({
+    reason: "stale",
+  });
+  expect(state.source).not.toHaveBeenCalled();
+});
+
+it("prepares the original editor once the person is back, without touching any other app", async () => {
+  open("deckcraft");
+  state.source
+    .mockResolvedValueOnce({ workspace: "/managed/deckcraft" })
+    .mockResolvedValue({ draftDigest: "", proposalStamp: "saved" });
+  let onScreen = false;
+  const hidden = await prepareAttachedSource(ref, request("deckcraft", "m-2"), () => onScreen);
+  expect(hidden).toEqual({ reason: "stale" });
+  expect(state.source).not.toHaveBeenCalled();
+  onScreen = true;
+  expect(
+    await prepareAttachedSource(ref, request("deckcraft", "m-2"), () => onScreen),
+  ).toMatchObject({ workspace: expect.any(String) });
+  for (const call of state.source.mock.calls)
+    expect(JSON.stringify(call)).not.toMatch(/squoosh|openslide/);
+});

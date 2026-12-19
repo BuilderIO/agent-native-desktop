@@ -268,7 +268,7 @@ it.each([320, 980])(
   async (width) => {
     await page.viewport(width + 40, 900);
     const theme = width === 320 ? "dark" : "light";
-    applyThemeColorPreview(getDefaultThemeColors(theme), theme);
+    applyThemeColorPreview(getDefaultThemeColors(theme), theme, undefined);
     onTestFinished(() => refreshTheme());
     const id = "browser-element-picker";
     const name = "Browser Element Picker";
@@ -378,7 +378,7 @@ it("stacks sidebar screenshots and reveals the remaining frame without changing 
 });
 
 it("keeps installed mods compact and puts sidebar actions below the title", async () => {
-  applyThemeColorPreview(getDefaultThemeColors("dark"), "dark");
+  applyThemeColorPreview(getDefaultThemeColors("dark"), "dark", undefined);
   onTestFinished(() => refreshTheme());
   const name = "Split Reading Pane";
   const view = (width: number) => (

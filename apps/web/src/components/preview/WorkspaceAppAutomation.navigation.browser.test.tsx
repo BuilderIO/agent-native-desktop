@@ -59,6 +59,19 @@ vi.mock("../chat/composerApps", async (original) => ({
     return { status: "installed" };
   },
 }));
+// The real setup refuses to start unless its chat is on screen, which this stands in for.
+vi.mock("../launcher/prepareAttachedSource", async (original) => ({
+  ...(await original<typeof import("../launcher/prepareAttachedSource")>()),
+  prepareAttachedSource: async (
+    ref: { threadId: string },
+    input: { appId: string },
+    visible: () => boolean,
+  ) => {
+    if (!visible()) return { reason: "stale" };
+    host.acted(ref.threadId, "prepare:" + input.appId);
+    return { workspace: "/managed/" + input.appId };
+  },
+}));
 vi.mock("../launcher/editorBridge", async (original) => ({
   ...(await original<typeof import("../launcher/editorBridge")>()),
   editorScene: () => host.scene,
@@ -75,6 +88,13 @@ const acquire = {
   action: "get",
   app: "plannotator",
   installRunId: "run",
+};
+const prepareSource = {
+  operation: "prepareSource",
+  appId: "deckcraft",
+  projectId: "project",
+  runId: "run",
+  messageId: "m",
 };
 const canvasEdit = {
   operation: "updateElements",
@@ -166,6 +186,11 @@ async function chatMidTurn(provider = "codex-1") {
 it.each([
   { input: acquire, result: { status: "installed" }, acted: "plannotator" },
   { input: canvasEdit, result: { applied: true }, acted: "updateElements" },
+  {
+    input: prepareSource,
+    result: { workspace: "/managed/deckcraft" },
+    acted: "prepare:deckcraft",
+  },
 ])(
   "waits for the person to return before $input.operation acts, then acts once",
   async ({ input, result, acted }) => {
@@ -254,3 +279,52 @@ it.each(["before", "after"])(
     expect(chat.answers()).toHaveLength(1);
   },
 );
+
+it.each([
+  [
+    "the run ended",
+    (shell: Shell) => ({ ...shell, runtime: { ...shell.runtime, activeRunId: null } }),
+  ],
+  [
+    "the person stopped the run",
+    (shell: Shell) => ({ ...shell, source: { latestRunStopRequested: true } }),
+  ],
+  [
+    "the person sent another message",
+    (shell: Shell) => ({ ...shell, latestUserMessageAt: "2026-01-01T00:01:00.000Z" }),
+  ],
+])("never starts a deferred source setup once %s", async (_why, change) => {
+  await using chat = await chatMidTurn();
+  await chat.open("another-chat");
+  chat.ask(prepareSource);
+  chat.change(change);
+  expect(await chat.answer()).toMatchObject({ result: { reason: "stale" } });
+  await chat.open("origin");
+  expect(host.acted).not.toHaveBeenCalled();
+  expect(chat.answers()).toHaveLength(1);
+});
+
+it("never starts a deferred source setup for a connection that was replaced", async () => {
+  await using chat = await chatMidTurn();
+  await chat.open("another-chat");
+  chat.ask(prepareSource);
+  chat.reconnect();
+  expect(await chat.answer()).toMatchObject({ result: { reason: "stale" } });
+  await chat.open("origin");
+  expect(host.acted).not.toHaveBeenCalled();
+});
+
+it("does not hold a source setup for a chat that was never on screen", async () => {
+  await using chat = await chatMidTurn();
+  await chat.open("another-chat");
+  chat.ask(prepareSource, { threadId: "background-chat" });
+  expect(await chat.answer()).toMatchObject({ result: { reason: "stale" } });
+  expect(host.acted).not.toHaveBeenCalled();
+});
+
+it("starts source setup at once while its chat stays on screen", async () => {
+  await using chat = await chatMidTurn();
+  chat.ask(prepareSource);
+  expect(await chat.answer()).toMatchObject({ result: { workspace: "/managed/deckcraft" } });
+  expect(host.acted.mock.calls).toEqual([["origin", "prepare:deckcraft"]]);
+});

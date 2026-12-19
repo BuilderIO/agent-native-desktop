@@ -952,7 +952,7 @@ it.each(["installed", "unverified", "reload", "review"] as const)(
       expect(instructions(1)).toContain("app_set_setting");
       expect(instructions(1)).not.toContain("Appearance");
       expect(instructions(1)).not.toContain("guide the user through settings");
-      expect(instructions(1)).not.toContain("Optional changes");
+      expect(instructions(1)).not.toContain("Optional change");
     } else {
       expect(instructions(1)).toContain("Report the mixed results");
       expect(instructions(1)).not.toContain("say what you installed by name");
@@ -966,7 +966,7 @@ it.each(["installed", "unverified", "reload", "review"] as const)(
 );
 
 it.each([
-  ["plannotator", "Jump from a link that goes nowhere"],
+  ["plannotator", "Jump between edits that touch the same words"],
   ["ghostty", "Select an error"],
 ] as const)("grounds %s suggestions in its actual workflow and available mods", async (id, mod) => {
   using _agent = setupAgent();
@@ -991,11 +991,11 @@ it.each([
 });
 
 it.each([
-  ["code-server", "Ask about selected code", "Copy selected code and its file name for chat"],
-  ["stackedit", "Paste table", "Paste a range of spreadsheet cells"],
+  ["code-server", "Route comments", "Turn a // @Claude", "Ask about selected code"],
+  ["stackedit", "Paste table", "Paste a range of spreadsheet cells", "Check anchors"],
 ] as const)(
-  "offers only a listed mod, never a new feature, after a %s install",
-  async (id, name, mod) => {
+  "offers one named listed mod, never a choice or new feature, after a %s install",
+  async (id, name, mod, second) => {
     using _agent = setupAgent();
     const thread = nextThread();
     createThread.mockResolvedValueOnce(thread);
@@ -1004,11 +1004,13 @@ it.each([
     await vi.waitFor(() => expect(sendTurn).toHaveBeenCalledOnce());
     const instructions = sendTurn.mock.calls[0]![2].records[0].payload.instructions;
     expect(instructions).toContain("one concrete thing to try");
-    expect(instructions).toContain("offer to install it by its exact name");
+    expect(instructions).toContain("offer to install exactly one, by its exact name");
+    expect(instructions).toContain("never offer a choice between mods");
     expect(instructions).toContain("Never promise a new feature, control or command");
     expect(instructions).toContain("Never offer source edits");
     expect(instructions).toContain(JSON.stringify(name));
     expect(instructions).toContain(mod);
+    expect(instructions).not.toContain(second);
     expect(instructions).not.toContain("make the change for them");
     expect(instructions).not.toContain("adding a control");
     end(thread.threadId, "interrupted");

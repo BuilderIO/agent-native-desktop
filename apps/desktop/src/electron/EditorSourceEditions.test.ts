@@ -24,6 +24,7 @@ import {
 } from "./EditorSourceEditions.ts";
 import * as ReviewedTransaction from "./ReviewedTransaction.ts";
 import { createReviewedInstaller } from "./ReviewedInstaller.ts";
+import { reviewedFailure } from "./ReviewedFailure.ts";
 import { createLauncherPackages } from "./LauncherPackages.ts";
 import { localModWorkActive } from "./LocalModActivity.ts";
 import { shouldAutoApplyUpdate } from "../updates/autoApply.ts";
@@ -5158,6 +5159,101 @@ it("stops a tool that ignores SIGTERM and floods its output, along with everythi
   expect((await mgr.status("figcraft")).prepared).toBeFalsy();
 });
 
+it("reports which step stopped and how, from what the runner saw", async () => {
+  const outcomes: unknown[] = [];
+  for (const [name, then] of [
+    ["exits", "exit 3"],
+    ["floods", "trap '' TERM; /usr/bin/head -c 30000000 /dev/zero; wait"],
+  ] as const) {
+    await using tmp = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "stage-"));
+    const harness = await createTestHarness(tmp.path);
+    const fetch = await fetchWithWriter(tmp.path, then);
+    const mgr = harness.makeManager(harness.buildCommand, undefined, undefined, undefined, {
+      freeBytes: async () => 64 * 1024 ** 3,
+      diskPollMs: 10,
+    });
+    await mgr.ensureTools("figcraft", async () => true);
+    const error = await mgr.prepare("figcraft").catch((cause: unknown) => cause);
+    outcomes.push([name, reviewedFailure(error)]);
+    const writer = await fetch.writer();
+    // A tool that exits on its own leaves its background child; the runner only stops one it killed.
+    if (name === "exits") process.kill(writer, "SIGKILL");
+    await vi.waitFor(() => expect(isGone(writer)).toBe(true));
+  }
+  expect(outcomes).toEqual([
+    ["exits", { kind: "unknown", stage: "download", cause: "exit" }],
+    ["floods", { kind: "unknown", stage: "download", cause: "output-limit" }],
+  ]);
+});
+
+it("hands the failed step and cause from a real setup tool through the installer to the client", async () => {
+  await using tmp = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "stage-wire-"));
+  const harness = await createTestHarness(tmp.path);
+  const fetch = await fetchWithWriter(tmp.path, "exit 3");
+  const mgr = harness.makeManager(harness.buildCommand, undefined, undefined, undefined, {
+    freeBytes: async () => 64 * 1024 ** 3,
+    diskPollMs: 60 * 60_000,
+  });
+  await mgr.ensureTools("figcraft", async () => true);
+  const patch = "private-patch";
+  const installer = createReviewedInstaller({
+    catalog: async () => [
+      {
+        appId: "figcraft",
+        id: "figcraft:" + NodeCrypto.hash("sha256", patch),
+        patch,
+        name: "Stage",
+        description: "",
+        installed: false,
+        canUndo: false,
+      },
+    ],
+    freeBytes: async () => 64e9,
+    prepare: async (id, signal) => void (await mgr.prepare(id, signal)),
+    apply: async () => {},
+  });
+  try {
+    const [item] = (await installer.handle("reviewedList")).reviewedStatus.items;
+    if (!item) throw new Error("Expected the FigCraft mod in the installer catalog");
+    await installer.handle("reviewedInstall", [item.id]);
+    await installer.idle("figcraft");
+    const [row] = (await installer.handle("reviewedList")).reviewedStatus.items;
+    expect(row).toMatchObject({
+      phase: "failed",
+      failure: { kind: "unknown", stage: "download", cause: "exit" },
+    });
+    expect(JSON.stringify(row?.failure)).not.toContain(tmp.path);
+  } finally {
+    await installer.close();
+    process.kill(await fetch.writer(), "SIGKILL");
+  }
+});
+
+it("reports a stalled setup tool as a timeout, not a network failure", async () => {
+  await using tmp = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "stall-"));
+  const harness = await createTestHarness(tmp.path);
+  const fetch = await fetchWithWriter(tmp.path);
+  const mgr = harness.makeManager(harness.buildCommand, undefined, undefined, undefined, {
+    freeBytes: async () => 64 * 1024 ** 3,
+    diskPollMs: 60 * 60_000,
+  });
+  await mgr.ensureTools("figcraft", async () => true);
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  try {
+    const preparing = mgr.prepare("figcraft").catch((cause: unknown) => cause);
+    await vi.waitFor(async () => expect(await fetch.fetching()).toBe(true));
+    vi.advanceTimersByTime(600_001);
+    expect(reviewedFailure(await preparing)).toEqual({
+      kind: "unknown",
+      stage: "download",
+      cause: "timeout",
+    });
+  } finally {
+    vi.useRealTimers();
+  }
+  await vi.waitFor(async () => expect(isGone(await fetch.writer())).toBe(true));
+});
+
 it.each(["clean", "dirty"])(
   "cancels a reviewed install mid-build with a %s draft",
   async (draft) => {
@@ -6029,6 +6125,21 @@ it.each([
     });
   },
 );
+
+it("allows FilmCraft's encoder manifests only in the bundled base patch", async () => {
+  const spec = editorSourceById("filmcraft")!;
+  const bundled = await NodeFSP.readFile(
+    new URL("../../../../agent-native/mods/filmcraft/001-wasm-h264.patch", import.meta.url),
+    "utf8",
+  );
+  expect(validEditorPatch(spec, bundled, "base")).toBe(true);
+  for (const patch of bundled.split(/(?=^diff --git )/m)) {
+    expect(validEditorPatch(spec, patch)).toBe(false);
+  }
+  expect(
+    validEditorPatch(spec, bundled.replaceAll("crates/codecs/", "crates/export/"), "base"),
+  ).toBe(false);
+});
 
 it("builds the FilmCraft library with its own loader and audio worklet", async () => {
   const { buildFilmCraft } = await import("./FilmCraftBuild.ts");

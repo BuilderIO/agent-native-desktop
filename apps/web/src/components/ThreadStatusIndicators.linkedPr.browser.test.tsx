@@ -71,6 +71,8 @@ it("presents pending PR numbers with the same compact styling as linked issues",
     <ThreadPullRequestBadgeControl
       render={<InlineButton />}
       badge={null}
+      environmentId={environmentId}
+      projectId={null}
       pullRequests={[]}
       number={124}
       url="https://github.com/example/repo/pull/124"

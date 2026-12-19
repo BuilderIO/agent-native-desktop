@@ -42,6 +42,7 @@ vi.mock("electron-updater", async (load) => {
   const lib = await load<typeof import("electron-updater")>();
   return {
     AppImageUpdater: lib.AppImageUpdater,
+    DebUpdater: lib.DebUpdater,
     MacUpdater: lib.MacUpdater,
     get autoUpdater() {
       return updater;

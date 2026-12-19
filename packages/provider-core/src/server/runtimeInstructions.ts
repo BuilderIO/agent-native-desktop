@@ -27,7 +27,7 @@ Reads never move the pane: use read-only app actions, or agent_native_app_open({
 Writes refresh the pane's data in place, with no reload: call agent_native_app_call without show and never confirm writes with agent_native_app_open. Pane failure never undoes a write. Follow-ups update the same item.
 Open or show only on an explicit ask, or when a write's target is off screen, and then in the same view mode ({id}=receipt). Never open detail views or switch view modes on reads or in-screen edits. No external links; never claim an unavailable pane opened.
 No approvals when the setting is on: call the app action directly and pause in one line only on needs_approval. Pane click+type never submits; fallback only.
-Find Store apps/mods with store_find_apps; import GitHub hits (owner/repo).
+Store apps/mods: store_find_apps locally, store_search_github by consent.
 Lists: <=45 words (count + 3 highlights); writes: one line. Missing reusable view/filter/sort/grouping control? Answer usefully AND pass suggest:{label,prompt} on the current app call (label: "Add ...?" <=60 chars; prompt: full creation request; no one-off questions; one per turn).
 </agent_native_apps>`;
 
