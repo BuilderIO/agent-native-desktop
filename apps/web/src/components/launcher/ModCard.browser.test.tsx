@@ -323,7 +323,10 @@ it.each([320, 980])(
     for (const frame of frames) {
       const rect = frame.getBoundingClientRect();
       const img = frame.querySelector("img")!;
-      expect(frame.querySelector<HTMLImageElement>("[aria-hidden] img")?.src).toBe(badge.src);
+      // oracle-change: The app badge identifies the gallery once on its lead image.
+      expect(frame.querySelector<HTMLImageElement>("[aria-hidden] img")?.src).toBe(
+        frame === frames[0] ? badge.src : undefined,
+      );
       await img.decode();
       expect(rect.top).toBeCloseTo(frames[0]!.getBoundingClientRect().top);
       expect(rect.width / rect.height).toBeCloseTo(img.naturalWidth / img.naturalHeight, 2);
@@ -459,4 +462,32 @@ it("retains illustrated mods in the native app tab after installation", async ()
   await screen.rerender(renderCard(true));
   expect(screen.container.querySelector('[data-mod-card="zed:cursor-mode"]')).toBe(card);
   await expect.element(screen.getByRole("button", { name: "Manage Cursor mode" })).toBeEnabled();
+});
+
+it("introduces Check tap zones once and keeps both screenshots accessible", async () => {
+  await page.viewport(1120, 760);
+  const summary = "Highlight small or overlapping touch targets.";
+  await using screen = await render(
+    <GTProvider translations={{ en: {} }} locale="en">
+      <ModCard
+        detailOnly
+        name="Check tap zones"
+        appName="Design"
+        appId="design"
+        promoId="design-check-tap-zones"
+        summary={summary}
+        installed={false}
+        onGet={vi.fn()}
+      />
+    </GTProvider>,
+  );
+  const group = screen.getByRole("group", { name: "Screenshots" });
+  expect(group.getByRole("button", { name: /Enlarge/ }).elements()).toHaveLength(2);
+  expect(group.element().textContent).not.toContain("Screenshots");
+  expect(screen.getByText(summary, { exact: true }).elements()).toHaveLength(1);
+  await Promise.all(Array.from(group.element().querySelectorAll("img"), (img) => img.decode()));
+  await page.screenshot({
+    element: screen.getByRole("article").element(),
+    path: "test-results/design-gallery.png",
+  });
 });
