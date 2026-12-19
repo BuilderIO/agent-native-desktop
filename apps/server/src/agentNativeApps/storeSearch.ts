@@ -151,6 +151,12 @@ const curatedExtraApps: readonly BaseStoreApp[] = toBaseApps([
     "Edit images on a zoomable canvas. Needs macOS 26 or later.",
   ],
   [
+    "bruno",
+    "Bruno",
+    "Developer tools",
+    "Test APIs and keep collections in local files alongside your code.",
+  ],
+  [
     "rustyfiles",
     "RustyFiles",
     "Productivity",
