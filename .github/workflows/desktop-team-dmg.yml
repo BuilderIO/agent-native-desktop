@@ -109,7 +109,8 @@ jobs:
 
       # The vendored .repos tree holds orphaned gitlinks that actions/checkout's
       # credential cleanup fails on, so this fetches with a one-shot header.
-      - name: Checkout
+      - &release-checkout-source
+        name: Checkout
         shell: bash
         env:
           TOKEN: ${{ github.token }}
@@ -118,8 +119,18 @@ jobs:
           set -euo pipefail
           git init .
           git remote add origin "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git"
-          header="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$TOKEN" | base64)"
-          git -c "http.extraheader=$header" fetch --no-tags --depth=2 origin "$GITHUB_SHA"
+          # GNU base64 wraps at 76 columns and a newline breaks the header; macOS never wraps.
+          header="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$TOKEN" | base64 | tr -d '\n')"
+          fetch_commit() {
+            AUTH_HEADER="$header" git --config-env=http.extraheader=AUTH_HEADER fetch --no-tags --depth=2 origin "$GITHUB_SHA"
+          }
+          if ! failure=$(fetch_commit 2>&1); then
+            printf '%s\n' "$failure" >&2
+            # Retry interrupted transfers once. A bad ref or denied access must fail immediately.
+            grep -Eq 'RPC failed; curl (18|28|52|55|56|92) ' <<< "$failure" || exit 1
+            sleep 5
+            fetch_commit
+          fi
           git sparse-checkout set --no-cone '/*' '!/.repos/'
           git -c checkout.workers=0 checkout --detach FETCH_HEAD
 
@@ -594,21 +605,7 @@ jobs:
     env:
       ARCH: ${{ matrix.arch }}
     steps:
-      # Same one-shot fetch as the Mac jobs: the vendored .repos tree breaks actions/checkout's cleanup.
-      - name: Checkout
-        shell: bash
-        env:
-          TOKEN: ${{ github.token }}
-          GIT_TERMINAL_PROMPT: "0"
-        run: |
-          set -euo pipefail
-          git init .
-          git remote add origin "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git"
-          # GNU base64 wraps at 76 columns and a newline breaks the header; macOS never wraps.
-          header="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$TOKEN" | base64 | tr -d '\n')"
-          git -c "http.extraheader=$header" fetch --no-tags --depth=2 origin "$GITHUB_SHA"
-          git sparse-checkout set --no-cone '/*' '!/.repos/'
-          git -c checkout.workers=0 checkout --detach FETCH_HEAD
+      - *release-checkout-source
 
       - uses: ./.github/actions/setup-apt-mirrors
 
