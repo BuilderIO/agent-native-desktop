@@ -10,9 +10,11 @@ import type {
   OrchestrationV2CreationSource,
   OrchestrationV2ProviderTurn,
   OrchestrationV2RunAttempt,
+  OrchestrationV2TurnItem,
   ProviderInteractionMode,
   RunId,
   RuntimeMode,
+  ThreadId,
   TurnTokenUsage,
 } from "@t3tools/contracts";
 import * as Context from "effect/Context";
@@ -51,6 +53,8 @@ export type ProviderTurnSegment =
 
 export interface ProviderTurnAnalyticsContext {
   readonly runId?: RunId;
+  /** Binds items to the run's own thread; never reported. */
+  readonly threadId?: ThreadId;
   readonly modelSelection: ModelSelection;
   readonly runtimeMode?: RuntimeMode;
   readonly interactionMode?: ProviderInteractionMode;
@@ -73,6 +77,20 @@ export interface RunSettledReport {
   readonly childrenRunning: boolean;
 }
 
+/** One stored turn item, reduced to what binding and classifying it needs. Never reported. */
+export interface TurnItemObservation {
+  /** The thread whose provider stream carried the item. */
+  readonly threadId: ThreadId;
+  /** The run whose provider stream carried the item. */
+  readonly deliveredRunId: RunId | undefined;
+  readonly item: {
+    readonly id: string;
+    readonly type: string;
+    readonly runId: RunId | null;
+    readonly threadId: ThreadId;
+  };
+}
+
 type Properties = Readonly<Record<string, unknown>>;
 /** Maps a driver's native model id to the name analytics reports. */
 export type ModelLabeler = (driver: string, model: string) => string;
@@ -83,6 +101,59 @@ const TERMINAL_STATUSES: ReadonlySet<OrchestrationV2ProviderTurn["status"]> = ne
   "interrupted",
   "cancelled",
 ]);
+
+/**
+ * Whether an item shows tool activity. Exhaustive, so a new item type fails the build until
+ * classified. Ambiguous items may come from a tool call, so they keep a request unknown.
+ */
+const ITEM_TOOL_EVIDENCE: Record<
+  OrchestrationV2TurnItem["type"],
+  "tool" | "passive" | "ambiguous"
+> = {
+  dynamic_tool: "tool",
+  command_execution: "tool",
+  file_change: "tool",
+  file_search: "tool",
+  web_search: "tool",
+  subagent: "tool",
+  approval_request: "tool",
+  user_message: "passive",
+  assistant_message: "passive",
+  reasoning: "passive",
+  checkpoint: "passive",
+  compaction: "passive",
+  system_notice: "passive",
+  error: "passive",
+  run_interrupt_request: "passive",
+  run_interrupt_result: "passive",
+  user_input_request: "ambiguous",
+  proposed_plan: "ambiguous",
+  todo_list: "ambiguous",
+  notification: "ambiguous",
+  handoff: "ambiguous",
+  fork: "ambiguous",
+  thread_created: "ambiguous",
+  handoff_request: "ambiguous",
+  feedback_request: "ambiguous",
+  secret_request: "ambiguous",
+  link_request: "ambiguous",
+};
+
+function itemToolEvidence(type: string): "tool" | "passive" | "ambiguous" {
+  return Object.hasOwn(ITEM_TOOL_EVIDENCE, type)
+    ? ITEM_TOOL_EVIDENCE[type as OrchestrationV2TurnItem["type"]]
+    : "ambiguous";
+}
+
+/**
+ * Drivers whose adapter turns every tool call into a tool-type item, so a quiet request really
+ * called none. Claude qualifies, unknown tool names included. Codex does not: it drops collab
+ * calls other than spawn. Add a driver only with a test showing each tool call as an item.
+ */
+const TOOL_ITEM_COVERED_DRIVERS: ReadonlySet<string> = new Set(["claudeAgent"]);
+
+/** Enough distinct tool items to reach the top bucket; more would only cost memory. */
+const TOOL_ITEM_CAP = 6;
 
 const REPORTED_EFFORTS: ReadonlySet<string> = new Set([
   "none",
@@ -254,6 +325,27 @@ interface RequestEntry {
   context: ProviderTurnAnalyticsContext | undefined;
   readonly lifecycleObserved: boolean;
   readonly turns: Map<string, RequestTurn>;
+  /** Tool item ids seen for this run only, capped; discarded at settle. */
+  readonly toolItemIds: Set<string>;
+  /** An item of this run could not be classified or bound, so a quiet run proves nothing. */
+  observationGap: boolean;
+}
+
+type ToolActivity = "none" | "observed" | "unknown";
+
+function newEntry(
+  driver: string | undefined,
+  context: ProviderTurnAnalyticsContext | undefined,
+  lifecycleObserved: boolean,
+): RequestEntry {
+  return {
+    driver,
+    context,
+    lifecycleObserved,
+    turns: new Map(),
+    toolItemIds: new Set(),
+    observationGap: false,
+  };
 }
 
 const MAX_TRACKED_RUNS = 2048;
@@ -266,13 +358,51 @@ const MAX_TRACKED_RUNS = 2048;
 export class RequestUsageLedger {
   private readonly open = new Map<RunId, RequestEntry>();
   private readonly settled = new Set<RunId>();
+  // Runs whose items arrived with no open entry: inherited work, or a start this process missed.
+  private readonly itemsBeforeStart = new Set<RunId>();
 
   start(runId: RunId, driver: string, context: ProviderTurnAnalyticsContext): void {
     if (this.settled.has(runId) || this.open.has(runId)) return;
     // A restart continuation carries on a run whose earlier turns this process never saw.
-    const lifecycleObserved = context.restartContinuation !== true;
-    this.open.set(runId, { driver, context, lifecycleObserved, turns: new Map() });
+    const lifecycleObserved =
+      context.restartContinuation !== true && !this.itemsBeforeStart.delete(runId);
+    this.open.set(runId, newEntry(driver, context, lifecycleObserved));
     evictOldest(this.open);
+  }
+
+  /**
+   * Notes one stored turn item against the run that owns it. Binding is by the item's own run and
+   * thread, never by the stream it arrived on, so an inherited background item or a native
+   * child's item cannot reach another request.
+   */
+  observeItem(observation: TurnItemObservation): void {
+    const { item } = observation;
+    if (item.threadId !== observation.threadId) return;
+    if (item.runId === null) {
+      const delivered =
+        observation.deliveredRunId === undefined
+          ? undefined
+          : this.open.get(observation.deliveredRunId);
+      if (delivered !== undefined) delivered.observationGap = true;
+      return;
+    }
+    if (this.settled.has(item.runId)) return;
+    const entry = this.open.get(item.runId);
+    if (entry === undefined) {
+      this.itemsBeforeStart.add(item.runId);
+      evictOldest(this.itemsBeforeStart);
+      return;
+    }
+    const boundThread = entry.context?.threadId;
+    if (boundThread !== undefined && boundThread !== item.threadId) {
+      entry.observationGap = true;
+      return;
+    }
+    const evidence = itemToolEvidence(item.type);
+    if (evidence === "ambiguous") entry.observationGap = true;
+    if (evidence === "tool" && entry.toolItemIds.size < TOOL_ITEM_CAP) {
+      entry.toolItemIds.add(item.id);
+    }
   }
 
   add(report: ProviderTurnReport): void {
@@ -281,7 +411,7 @@ export class RequestUsageLedger {
     if (!TERMINAL_STATUSES.has(report.providerTurn.status)) return;
     let entry = this.open.get(runId);
     if (entry === undefined) {
-      entry = { driver: undefined, context: undefined, lifecycleObserved: false, turns: new Map() };
+      entry = newEntry(undefined, undefined, false);
       this.open.set(runId, entry);
       evictOldest(this.open);
     }
@@ -303,6 +433,7 @@ export class RequestUsageLedger {
     evictOldest(this.settled);
     const entry = this.open.get(report.runId);
     this.open.delete(report.runId);
+    this.itemsBeforeStart.delete(report.runId);
     if (entry === undefined) return undefined;
     const provider = entry.driver ?? "unknown";
     const label = (model: string) => labeler(provider, model);
@@ -362,6 +493,15 @@ export class RequestUsageLedger {
       childInputTokens: sumOf(measuredChildren, "inputTokens", false),
       childOutputTokens: sumOf(measuredChildren, "outputTokens", false),
       childrenRunning: report.childrenRunning ? true : undefined,
+      ...toolActivityProperties(entry, {
+        provider,
+        status: report.status,
+        childrenRunning: report.childrenRunning,
+        completedRootTurns: root.filter((turn) => turn.providerTurn.status === "completed").length,
+        childTurns: children.length,
+        delegated: anyRootSubagents,
+        localCommand: measuredRoot.some((usage) => usage.localCommand === true),
+      }),
       ...modelObservation(
         [...rootUsage, ...childUsage].map((usage) => usage?.models),
         label,
@@ -372,6 +512,40 @@ export class RequestUsageLedger {
           : Math.max(0, DateTime.toEpochMillis(report.completedAt) - Math.min(...startedAt)),
     });
   }
+}
+
+/**
+ * Tool activity from structured turn items alone. `none` is positive evidence of zero: seen from
+ * the start, completed, covered driver, every item classified. Anything unprovable is `unknown`.
+ */
+function toolActivityProperties(
+  entry: RequestEntry,
+  run: {
+    readonly provider: string;
+    readonly status: OrchestrationV2ProviderTurn["status"];
+    readonly childrenRunning: boolean;
+    readonly completedRootTurns: number;
+    readonly childTurns: number;
+    readonly delegated: boolean;
+    readonly localCommand: boolean;
+  },
+): Properties {
+  const seen = entry.toolItemIds.size;
+  if (seen > 0) {
+    const toolItems = seen === 1 ? "one" : seen < TOOL_ITEM_CAP ? "few" : "many";
+    return { toolActivity: "observed" satisfies ToolActivity, toolItems };
+  }
+  const provable =
+    entry.lifecycleObserved &&
+    !entry.observationGap &&
+    TOOL_ITEM_COVERED_DRIVERS.has(run.provider) &&
+    run.status === "completed" &&
+    run.completedRootTurns > 0 &&
+    !run.childrenRunning &&
+    run.childTurns === 0 &&
+    !run.delegated &&
+    !run.localCommand;
+  return { toolActivity: (provable ? "none" : "unknown") satisfies ToolActivity };
 }
 
 function evictOldest(collection: Map<RunId, unknown> | Set<RunId>) {
@@ -387,11 +561,13 @@ export class ProviderTurnAnalytics extends Context.Reference<{
     readonly context: ProviderTurnAnalyticsContext;
   }) => Effect.Effect<void>;
   readonly turnCompleted: (report: ProviderTurnReport) => Effect.Effect<void>;
+  readonly turnItemObserved: (observation: TurnItemObservation) => Effect.Effect<void>;
   readonly runSettled: (report: RunSettledReport) => Effect.Effect<void>;
 }>("t3/telemetry/ProviderTurnAnalytics", {
   defaultValue: () => ({
     runStarted: () => Effect.void,
     turnCompleted: () => Effect.void,
+    turnItemObserved: () => Effect.void,
     runSettled: () => Effect.void,
   }),
 }) {}
@@ -419,6 +595,9 @@ export const layer = Layer.effect(
           providerTurnProperties(report, yield* labeler),
         );
       }),
+      turnItemObserved: Effect.fn("ProviderTurnAnalytics.turnItemObserved")((observation) =>
+        Effect.sync(() => ledger.observeItem(observation)),
+      ),
       runSettled: Effect.fn("ProviderTurnAnalytics.runSettled")(function* (report) {
         const properties = ledger.settle(report, yield* labeler);
         if (properties !== undefined) {

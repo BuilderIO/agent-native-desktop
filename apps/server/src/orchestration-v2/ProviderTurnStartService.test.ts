@@ -1451,6 +1451,7 @@ function makeLocalCommandHarness(input: {
         Layer.succeed(ProviderUsageAnalytics.ProviderTurnAnalytics, {
           runStarted: () => Effect.void,
           turnCompleted: () => Effect.void,
+          turnItemObserved: () => Effect.void,
           runSettled: (report) => Effect.sync(() => void settledRuns.push(report.status)),
         }),
         Layer.mock(RuntimePolicy.RuntimePolicyV2)({

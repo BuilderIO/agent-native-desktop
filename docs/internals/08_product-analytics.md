@@ -95,6 +95,13 @@ visiting hosted web without an authenticated connection does not count as produc
   sent while a workspace app is open. Provider use is `provider.turn.completed` and
   `provider.request.completed`; onboarding provider choice is `onboarding.plan_selected`
   (`plan` is `chatgpt`, `claude`, `builder` or `more_providers`).
+- **Tool activity of a request.** `provider.request.completed` reports `toolActivity` as
+  `observed`, `none` or `unknown` from stored turn item types only, never text, names or ids.
+  `none` is positive evidence of zero, so it needs a request seen from its start, `completed`, and a
+  driver in `TOOL_ITEM_COVERED_DRIVERS` (Claude); Codex stays `unknown` until its adapter shows every
+  tool call as an item. Items bind by their own run and thread, so a child's or inherited item never
+  reaches another request. `none` is not a miss or failure (how-to answers use no tools), and
+  `unknown` is not zero. Filter `requestKind=user` for people.
 - **Setup.** Filter onboarding events to `source=welcome` for the first-run page. The same
   picker also opens in Settings (`settings`) and the Connect AI dialog (`connect_ai`).
   Earlier events without a source are ambiguous. `onboarding.plan_failed` with `stage=finish`
