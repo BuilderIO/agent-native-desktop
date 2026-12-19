@@ -23,6 +23,7 @@ export const ClientTelemetryEventName = Schema.Literals([
   "desktop.app.installed",
   "desktop.app.install_cancelled",
   "desktop.app.install_failed",
+  "desktop.app.install_unverified",
   "desktop.app.opened",
   "desktop.app.open_failed",
   "desktop.app.pinned",

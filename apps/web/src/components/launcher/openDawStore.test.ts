@@ -128,11 +128,11 @@ it("keeps Pireel closed if its setup is cancelled", async () => {
   expect(library.activeEditor()).not.toBe("pireel");
 });
 
-function session() {
+function session(failureCategory?: "timeout") {
   const abort = new AbortController();
   const install = {
     signal: abort.signal,
-    failureCategory: undefined,
+    failureCategory,
     cancel: () => abort.abort(),
     finish: vi.fn(),
     current: () => true,
@@ -223,21 +223,25 @@ it.each([
   },
 );
 
-it("keeps the category when an agent reports a failed Store Get", async () => {
-  const { library, failures } = await studio({
-    saved: false,
-    setupIssue: "failed",
-    setupError: "Missing Rust nightly at /private/fixture",
-  });
-  const request = session();
-  request.install.run.mockImplementation(async (resume) => {
-    expect((await resume!(request.current)).status).toBe("failed");
-    return false;
-  });
-  await library.acquire(
-    library.editors.find((item) => item.id === "opendaw")!,
-    request,
-  );
-  expect(failures.map((f) => f.errorCategory)).toEqual(["rust"]);
-  expect(JSON.stringify(failures)).not.toContain("/private");
-});
+it.each([undefined, "timeout"] as const)(
+  "keeps the host failure when Store Get ends with %s",
+  async (failureCategory) => {
+    const { library, failures } = await studio({
+      saved: false,
+      setupIssue: "failed",
+      setupError: "Missing Rust nightly at /private/fixture",
+    });
+    const request = session(failureCategory);
+    request.install.run.mockImplementation(async (resume) => {
+      expect((await resume!(request.current)).status).toBe("failed");
+      return false;
+    });
+    await library.acquire(
+      library.editors.find((item) => item.id === "opendaw")!,
+      request,
+    );
+    expect(failures.map((f) => f.errorCategory)).toEqual(["rust"]);
+    expect(failures[0]?.stage).toBe(failureCategory ? "agent_timeout" : undefined);
+    expect(JSON.stringify(failures)).not.toContain("/private");
+  },
+);

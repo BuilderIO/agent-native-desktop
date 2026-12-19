@@ -187,6 +187,16 @@ function sanitizeProperties(
   const cleaned: Record<string, string | number | boolean> = {};
   for (const [key, value] of Object.entries(properties)) {
     if (value === undefined || !Object.hasOwn(ClientTelemetryProperties.fields, key)) continue;
+    if (key === "stage" && event.startsWith("desktop.app.")) {
+      if (
+        value === "agent_timeout" &&
+        (event === "desktop.app.installed" ||
+          event === "desktop.app.install_failed" ||
+          event === "desktop.app.install_unverified")
+      )
+        cleaned.stage = value;
+      continue;
+    }
     if (typeof value === "string") {
       const trimmed = value.trim();
       if (key === "source" && event.startsWith("onboarding.") && !onboardingSources.has(trimmed))

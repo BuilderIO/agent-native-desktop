@@ -59,6 +59,7 @@ import {
   closeEditor,
   activeEditor,
   isAppInstalled,
+  setWorkspaceInstalled,
   removeEditor,
   setEditor,
   useLibrary,
@@ -276,26 +277,52 @@ it.each([
   expect(JSON.stringify(capture.events)).not.toContain("private");
 });
 
-it("counts an agent timeout as a failed Get even when the timeout cancels the pending work", async () => {
-  using _agent = setupAgent();
-  using capture = captureInstalls();
-  const app = editors.find((entry) => entry.id === "opendaw")!;
-  using _timers = fakeTimers();
-  const install = startAppInstall(app.id, () => false);
-  const request = acquire(app, { current: () => false, install });
-  await vi.advanceTimersByTimeAsync(0);
-  expect(sendTurn).toHaveBeenCalledOnce();
-  await vi.advanceTimersByTimeAsync(30 * 60_000);
-  await request;
-  expect(capture.events.map((input) => input.event)).toEqual([
-    "desktop.app.install_started",
-    "desktop.app.install_failed",
-  ]);
-  expect(capture.events[1]?.properties).toMatchObject({
-    durationMs: 30 * 60_000,
-    errorCategory: "timeout",
-  });
-});
+it.each(["no receipt", "verified", "removed", "stopped"])(
+  "measures the Store receipt independently of a stalled agent (%s)",
+  async (scenario) => {
+    using _agent = setupAgent();
+    using capture = captureInstalls();
+    using _timers = fakeTimers();
+    const workspace = resolveWorkspaceApps(
+      DESKTOP_WORKSPACES,
+      DESKTOP_ORIGIN_ALLOWLIST,
+    ).entries.find((entry) => entry.catalogId === "calendar-2")!;
+    const thread = nextThread();
+    createThread.mockResolvedValueOnce(thread);
+    const install = startAppInstall("calendar-2", () => false, { workspace, fromEditor: false });
+    const request = acquireWorkspace(workspace, install, vi.fn());
+    await vi.advanceTimersByTimeAsync(0);
+    expect(sendTurn).toHaveBeenCalledOnce();
+    if (scenario === "no receipt") {
+      // Registration alone cannot establish which request installed the app.
+      setWorkspaceInstalled(workspace, true);
+    } else {
+      expect(await acquireFromChat(thread, "calendar-2", "get", () => false)).toMatchObject({
+        installed: true,
+      });
+      if (scenario === "removed") setWorkspaceInstalled(workspace, false);
+      if (scenario === "stopped") install.cancel();
+    }
+    await vi.advanceTimersByTimeAsync(30 * 60_000);
+    expect(await request).toBe(false);
+    expect(install.signal.aborted).toBe(true);
+    expect(capture.events.map((input) => input.event)).toEqual([
+      "desktop.app.install_started",
+      scenario === "stopped"
+        ? "desktop.app.install_cancelled"
+        : scenario === "verified"
+          ? "desktop.app.installed"
+          : "desktop.app.install_unverified",
+    ]);
+    if (scenario === "stopped") expect(capture.events[1]?.properties?.stage).toBeUndefined();
+    else
+      expect(capture.events[1]?.properties).toMatchObject({
+        durationMs: 30 * 60_000,
+        stage: "agent_timeout",
+      });
+    setWorkspaceInstalled(workspace, false);
+  },
+);
 
 it("measures one catalog Get for a built-in workspace using only its public id", async () => {
   using _agent = setupAgent();

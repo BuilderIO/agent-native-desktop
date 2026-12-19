@@ -84,6 +84,18 @@ describe("desktop client analytics", () => {
     ]);
   });
 
+  it("limits Store timeout stages to terminal install events and a closed value", () => {
+    const sent: TelemetryTrackInput[] = [];
+    setDesktopEventTransportForTest((_, input) => sent.push(input));
+    trackDesktopEvent("desktop.app.install_started", { stage: "agent_timeout" }, ENV_ID);
+    trackDesktopEvent("desktop.app.install_cancelled", { stage: "agent_timeout" }, ENV_ID);
+    trackDesktopEvent("desktop.app.installed", { stage: "private detail" }, ENV_ID);
+    trackDesktopEvent("desktop.app.install_failed", { stage: "private detail" }, ENV_ID);
+    trackDesktopEvent("desktop.app.install_unverified", { stage: "private detail" }, ENV_ID);
+    trackDesktopEvent("desktop.app.opened", { stage: "agent_timeout" }, ENV_ID);
+    expect(sent.every((input) => input.properties === undefined)).toBe(true);
+  });
+
   it("classifies errors into safe categories and deduplicates bursts", () => {
     const sent: Array<TelemetryTrackInput> = [];
     setDesktopEventTransportForTest((_environmentId, input) => {
