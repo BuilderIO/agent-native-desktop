@@ -4,7 +4,13 @@ import { expect, it, vi } from "vite-plus/test";
 import { createAppTab } from "./AppTab.ts";
 import { createLocalTab } from "./LocalTab.ts";
 
-vi.mock("electron", () => ({ BrowserWindow: { fromWebContents: () => ({}) } }));
+vi.mock("electron", () => ({
+  BrowserWindow: {
+    fromWebContents: () => ({
+      getContentBounds: () => ({ x: 30, y: 80, width: 1200, height: 800 }),
+    }),
+  },
+}));
 vi.mock("./LocalTab.ts", () => ({
   createLocalTab: vi.fn(),
   createWorldMonitorTab: vi.fn(),
@@ -32,7 +38,7 @@ function fixture(guest?: { storage: string; headers: Record<string, string> }) {
     close: vi.fn(),
   });
   const tab = {
-    view: { webContents: contents },
+    view: { webContents: contents, setBounds: vi.fn() },
     detach: vi.fn(),
     place: vi.fn(),
     ready: ready.promise,
@@ -173,7 +179,7 @@ it("never retries a cancelled navigation or asks a provider to override it", asy
   expect(propose).not.toHaveBeenCalled();
 });
 
-it("retains the last tab bounds without exposing a partial document", async () => {
+it("sizes the detached guest before navigation and places it at the latest bounds only after mount", async () => {
   const { app, owner, contents, ready, tab } = fixture();
   const bounds = { x: 1, y: 2, width: 400, height: 300 };
   const checking = Promise.withResolvers<void>();
@@ -185,13 +191,15 @@ it("retains the last tab bounds without exposing a partial document", async () =
   ready.resolve();
   const result = app.open(owner);
   await checking.promise;
+  expect(tab.view.setBounds).toHaveBeenCalledWith({ x: 0, y: 0, width: 1200, height: 800 });
+  expect(tab.view.setBounds).toHaveBeenCalledBefore(contents.loadURL);
   app.bounds(owner, bounds);
   app.bounds(owner, null);
   app.bounds(owner, { ...bounds, x: 10 });
   expect(tab.place).not.toHaveBeenCalled();
   mounted.resolve(true);
   await result;
-  expect(tab.place).toHaveBeenCalledExactlyOnceWith({}, { ...bounds, x: 10 });
+  expect(tab.place).toHaveBeenCalledExactlyOnceWith(expect.anything(), { ...bounds, x: 10 });
   await app.close();
 });
 

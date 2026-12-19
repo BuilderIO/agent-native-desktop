@@ -185,6 +185,10 @@ export function createAppTab(app: TabApp) {
     await tab.ready;
     signal.throwIfAborted();
     if (server) {
+      // Chromium can stall a startup view transition for four seconds in a zero-size view.
+      // Give the detached guest a viewport while it loads. Only layout() may attach it.
+      const window = Electron.BrowserWindow.fromWebContents(session.owner);
+      if (window) tab.view.setBounds({ ...window.getContentBounds(), x: 0, y: 0 });
       await loadLocalGuest(contents, server.url, { signal, ...(recovery && { recovery }) });
       await server.onLoaded?.(contents);
     } else {
