@@ -1921,3 +1921,96 @@ it("routes VS Code (OSS) Get from the Command Palette through the connected agen
     await removeEditor(codeServer);
   }
 });
+
+it("resumes one Get for the chosen app after Explore without AI, a chat switch, dismissal and reconnect", async () => {
+  using _agent = setupAgent();
+  connected = false;
+  const target = editors.find((entry) => entry.id === "opendaw")!;
+  const lookalike = { ...target, id: "opendaw-lookalike" };
+  const previous = exploringWithoutAI();
+  setExploringWithoutAI(true);
+  const first = nextThread();
+  const second = nextThread();
+  createThread.mockResolvedValueOnce(first).mockResolvedValueOnce(second);
+  const other = "local:other-chat";
+  await using screen = await render(
+    <GTProvider translations={{ en: {} }} locale="en">
+      <TooltipProvider>
+        <input aria-label="Store search" defaultValue="openDAW" />
+        <AppGet app={lookalike} actionLabel="Get" installed={false} busyAppId={null} />
+        <AppGet app={target} actionLabel="Get" installed={false} busyAppId={null} />
+      </TooltipProvider>
+    </GTProvider>,
+  );
+  const router = screen.router!;
+  const buttons = screen.getByRole("button", { name: "Get openDAW", exact: true });
+  const search = screen.getByRole("textbox", { name: "Store search" });
+  try {
+    await buttons.nth(1).click();
+    const picker = readConnectAi()!;
+    expect(picker.context).toBe("Connect AI to finish installing openDAW");
+    expect(createThread).not.toHaveBeenCalled();
+    expect(exploringWithoutAI()).toBe(true);
+
+    await router.navigate({ href: "/local/other-chat" });
+    threadSelection.current = other;
+    (search.element() as HTMLElement).focus();
+    expect(readConnectAi()).toBe(picker);
+    connected = true;
+    completeConnectAi("chatgpt", model, picker);
+    await vi.waitFor(() => expect(sendTurn).toHaveBeenCalledOnce());
+    expect(createThread).toHaveBeenCalledOnce();
+    expect(sendTurn.mock.calls[0]![2].records[0].payload.instructions).toContain(
+      "agent_native_app_get " + JSON.stringify({ app: "opendaw", action: "get" }),
+    );
+    expect(exploringWithoutAI()).toBe(false);
+    expect(await acquireFromChat(first, "opendaw-lookalike", "get", () => false)).toEqual({
+      status: "unavailable",
+    });
+    source.mockResolvedValueOnce({ saved: true });
+    expect(await acquireFromChat(first, "opendaw", "get", () => false)).toMatchObject({
+      installed: true,
+    });
+    expect(await acquireFromChat(first, "opendaw", "get", () => false)).toEqual({
+      status: "unavailable",
+    });
+    end(first.threadId);
+    await expect.element(search).toHaveFocus();
+    expect(threadSelection.current).toBe(other);
+    expect(router.state.location.pathname).toBe("/local/other-chat");
+    expect(openModChat).not.toHaveBeenCalled();
+    expect(createThread).toHaveBeenCalledOnce();
+    expect(sendTurn).toHaveBeenCalledOnce();
+    expect(source).toHaveBeenCalledOnce();
+    expect(source.mock.calls.some(([request]) => request.id === "opendaw-lookalike")).toBe(false);
+    await expect.element(buttons.first()).toBeEnabled();
+
+    source.mockResolvedValue({ apps: [] });
+    await removeEditor(target);
+    connected = false;
+    await buttons.nth(1).click();
+    const retry = readConnectAi()!;
+    expect(retry).toBeTruthy();
+    expect(retry.id).not.toBe(picker.id);
+    closeConnectAi();
+    connected = true;
+    completeConnectAi("chatgpt", model, retry);
+    completeConnectAi("chatgpt", model, picker);
+    expect(createThread).toHaveBeenCalledOnce();
+    await expect.element(buttons.nth(1)).toBeEnabled();
+    connected = false;
+    await buttons.nth(1).click();
+    const fresh = readConnectAi()!;
+    expect(fresh.id).not.toBe(retry.id);
+    connected = true;
+    completeConnectAi("chatgpt", model, fresh);
+    await vi.waitFor(() => expect(sendTurn).toHaveBeenCalledTimes(2));
+    expect(createThread).toHaveBeenCalledTimes(2);
+    expect(sendTurn.mock.calls[1]![0]).toEqual(second);
+    expect(threadSelection.current).toBe(other);
+    expect(openModChat).not.toHaveBeenCalled();
+    end(second.threadId, "interrupted");
+  } finally {
+    setExploringWithoutAI(previous);
+  }
+});

@@ -1,6 +1,7 @@
 import { EnvironmentId, type TelemetryTrackInput } from "@t3tools/contracts";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
+import * as sessionRecording from "./sessionRecording";
 import {
   classifyErrorCategory,
   routeTemplate,
@@ -44,6 +45,13 @@ describe("desktop client analytics", () => {
         properties: { plan: "claude" },
       },
     });
+  });
+
+  it("only allows known onboarding sources", () => {
+    const sent: TelemetryTrackInput[] = [];
+    setDesktopEventTransportForTest((_, input) => sent.push(input));
+    trackDesktopEvent("onboarding.started", { source: "private document" }, ENV_ID);
+    expect(sent).toEqual([{ event: "onboarding.started" }]);
   });
 
   it("sanitizes properties by trimming strings and dropping empty/invalid values", () => {
@@ -135,6 +143,19 @@ describe("desktop client analytics", () => {
     expect(JSON.stringify(sent)).not.toContain("private-project");
   });
 
+  it.each([
+    "blocked-preview",
+    "operation-unavailable",
+    "stale-revision",
+    "deletion-prevented",
+    "no-change",
+  ])("retains the approved mod failure category %s", (errorCategory) => {
+    const sent: TelemetryTrackInput[] = [];
+    setDesktopEventTransportForTest((_, input) => sent.push(input));
+    trackDesktopEvent("desktop.mod.install_finished", { outcome: "failed", errorCategory }, ENV_ID);
+    expect(sent[0]?.properties?.errorCategory).toBe(errorCategory);
+  });
+
   it("keeps reviewed install metadata but drops untrusted job fields", () => {
     const sent: TelemetryTrackInput[] = [];
     setDesktopEventTransportForTest((_, input) => sent.push(input));
@@ -199,5 +220,65 @@ describe("desktop client analytics", () => {
     ]);
     expect(sent[0]!.properties).toEqual({ route: "/settings/providers" });
     expect(sent[2]!.properties).toEqual({ route: "/", appId: "excalidraw" });
+  });
+
+  describe("replay session", () => {
+    const pair = {
+      sessionId: "019a0000-0000-7000-8000-00000000000a",
+      distinctId: "install-hash",
+    };
+
+    it("attaches the recorder's session as its own field, never as a property", () => {
+      vi.spyOn(sessionRecording, "currentReplaySession").mockReturnValue(pair);
+      const sent: Array<TelemetryTrackInput> = [];
+      setDesktopEventTransportForTest((_environmentId, input) => sent.push(input));
+
+      trackDesktopEvent("desktop.app.opened", { appId: "dispatch" }, ENV_ID);
+      trackDesktopEvent("onboarding.started", undefined, ENV_ID);
+
+      expect(sent).toEqual([
+        {
+          event: "desktop.app.opened",
+          properties: { appId: "dispatch" },
+          replaySession: pair,
+        },
+        { event: "onboarding.started", replaySession: pair },
+      ]);
+      expect(JSON.stringify(sent[0]!.properties)).not.toContain(pair.sessionId);
+    });
+
+    it("sends no session while the recorder is not capturing", () => {
+      vi.spyOn(sessionRecording, "currentReplaySession").mockReturnValue(null);
+      const sent: Array<TelemetryTrackInput> = [];
+      setDesktopEventTransportForTest((_environmentId, input) => sent.push(input));
+
+      trackDesktopEvent("onboarding.started", { stage: "plan" }, ENV_ID);
+
+      expect(sent).toEqual([{ event: "onboarding.started", properties: { stage: "plan" } }]);
+    });
+
+    it("drops replay metadata while no environment is available", () => {
+      vi.spyOn(sessionRecording, "currentReplaySession").mockReturnValue(pair);
+      const sent: Array<TelemetryTrackInput> = [];
+      setDesktopEventTransportForTest((_, input) => sent.push(input));
+      trackDesktopEvent("onboarding.started");
+      trackDesktopEvent("onboarding.skipped", undefined, ENV_ID);
+      expect(sent[0]).toEqual({ event: "onboarding.started" });
+    });
+
+    it("a queued event keeps the session it had when it happened, not a later one", () => {
+      const reader = vi.spyOn(sessionRecording, "currentReplaySession").mockReturnValue(null);
+      const sent: Array<TelemetryTrackInput> = [];
+      setDesktopEventTransportForTest((_environmentId, input) => sent.push(input));
+
+      trackDesktopEvent("onboarding.started", undefined, null);
+      reader.mockReturnValue(pair);
+      trackDesktopEvent("onboarding.skipped", undefined, ENV_ID);
+
+      expect(sent).toEqual([
+        { event: "onboarding.started" },
+        { event: "onboarding.skipped", replaySession: pair },
+      ]);
+    });
   });
 });

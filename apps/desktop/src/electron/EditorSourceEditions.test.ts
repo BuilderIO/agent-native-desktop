@@ -6224,3 +6224,103 @@ it("stages static JS Paint runtime files, applies both reviewed mods independent
     packages.close();
   }
 });
+
+it.each([
+  ["opencode", "packages/gui-plugins/src/review/panel.tsx"],
+  ["posthog", "frontend/src/scenes/dashboard/Dashboard.tsx"],
+] as const)(
+  "sends a %s compile error in a reviewed change back to the agent without compiler output",
+  async (id, file) => {
+    await using tmp = await NodeFSP.mkdtempDisposable(
+      NodePath.join(await NodeFSP.realpath(NodeOS.tmpdir()), "src-build-"),
+    );
+    const real = editorSourceById(id);
+    if (real?.kind !== "bun-vite" && real?.kind !== "pnpm-esbuild")
+      throw new Error("Expected a Bun or pnpm editor.");
+    const bin = NodePath.join(tmp.path, "bin");
+    const errorFile = NodePath.join(tmp.path, "build-error.txt");
+    await NodeFSP.mkdir(bin);
+    await writeFixtureGit(bin);
+    const exe = (name: string, script: string) =>
+      NodeFSP.writeFile(NodePath.join(bin, name), `#!/bin/sh\n${script}\n`, { mode: 0o755 });
+    // Stands in for Vite and the PostHog esbuild script. Both run through the real build runner.
+    await exe(
+      "node",
+      `if [ "$1" = "-v" ]; then echo v${real.nodeMajor}.24.0; exit 0; fi
+if [ -f "${errorFile}" ]; then root="\${PWD%/${real.webDir}}"; /usr/bin/sed "s#@ROOT@#$root#g" "${errorFile}" >&2; exit 1; fi
+case "$1" in *vite.js|build.mjs) ;; *) exit 0 ;; esac
+/bin/mkdir -p dist
+/usr/bin/printf '<!doctype html><title>${real.entryMarker}</title><div id="${real.entryMarker}"></div>\\n' > dist/index.html`,
+    );
+    await exe(
+      "bun",
+      `if [ "$1" = "--version" ]; then echo 1.4.5; exit 0; fi
+if [ "$1" = "install" ]; then /bin/mkdir -p node_modules/vite/bin; : > node_modules/vite/bin/vite.js; fi`,
+    );
+    await exe("pnpm", `if [ "$1" = "--version" ]; then echo 11.28.5; fi`);
+
+    const upstream = NodePath.join(tmp.path, "upstream");
+    const files: Record<string, string> = {
+      [NodePath.join(real.webDir, real.kind === "pnpm-esbuild" ? "src/index.html" : "index.html")]:
+        `<!doctype html><title>${real.entryMarker}</title>\n`,
+      [file]: "export const title = 'Stock';\n",
+    };
+    for (const root of real.editableRoots)
+      if (root.endsWith("/") && !file.startsWith(root)) files[root + "keep.ts"] = "// keep\n";
+      else if (!root.endsWith("/")) files[root] = "// keep\n";
+    if (real.kind === "pnpm-esbuild")
+      for (const prereq of real.workspacePrereqs)
+        if (prereq.dir) files[NodePath.join(prereq.dir, "package.json")] = "{}\n";
+    const revision = await makeFixtureRepo(upstream, files);
+    const patch = [
+      `diff --git a/${file} b/${file}`,
+      `--- a/${file}`,
+      `+++ b/${file}`,
+      "@@ -1 +1 @@",
+      "-export const title = 'Stock';",
+      "+export const title = 'Reviewed';",
+      "",
+    ].join("\n");
+    const digest = NodeCrypto.hash("sha256", patch);
+    await NodeFSP.mkdir(NodePath.join(tmp.path, "reviewed"));
+    await NodeFSP.writeFile(NodePath.join(tmp.path, "reviewed", revision + ".patch"), patch);
+    const editions = createEditorSourceEditions(NodePath.join(tmp.path, "store"), {
+      resolveSpec: () => ({ ...real, source: upstream, revision, reviewedPatchSha256: digest }),
+      env: { PATH: bin },
+      basePatchesDir: () => tmp.path,
+      freeBytes: async () => 10_000_000_000,
+      diskPollMs: 600_000,
+    });
+    const get = () =>
+      editions.applyReviewed(id, {
+        operation: "install",
+        signal: new AbortController().signal,
+        patches: [{ id: id + ":" + digest, name: "Test", patch }],
+      });
+    await editions.ensureTools(id, async () => true);
+    await editions.prepare(id);
+    const prior = await editions.activeDist(id);
+
+    const raw = "/private/secret/path";
+    await NodeFSP.writeFile(
+      errorFile,
+      `[vite:esbuild] Transform failed with 1 error:\n@ROOT@/${file}:12:4: ERROR: The symbol "${raw}" has already been declared\n`,
+    );
+    const error = await get().then(
+      () => undefined,
+      (failure: unknown) => failure,
+    );
+    expect(error).toMatchObject({
+      _tag: "ReviewedConflict",
+      sourceBuild: true,
+      message: `Fix the duplicate declaration or export at ${file}:12:4.`,
+    });
+    expect(String((error as Error).message)).not.toContain(raw);
+    expect(await editions.activeDist(id)).toEqual(prior);
+    expect((await editions.batchPatch(id, digest))?.installed).toBe(false);
+
+    await NodeFSP.rm(errorFile);
+    await get();
+    expect((await editions.batchPatch(id, digest))?.installed).toBe(true);
+  },
+);

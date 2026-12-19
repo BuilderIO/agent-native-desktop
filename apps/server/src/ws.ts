@@ -284,6 +284,7 @@ import * as ResourceTelemetry from "./resourceTelemetry/ResourceTelemetry.ts";
 import * as HostResources from "./resourceTelemetry/HostResources.ts";
 import * as AnalyticsService from "./telemetry/AnalyticsService.ts";
 import { commandFeatureUsage, featureUsage } from "./telemetry/FeatureUsage.ts";
+import { replaySessionOptions } from "./telemetry/replaySessionOptions.ts";
 import type { TelemetryOwner } from "./telemetry/Identify.ts";
 import * as UsageService from "./usage/UsageService.ts";
 import * as TraceDiagnostics from "./diagnostics/TraceDiagnostics.ts";
@@ -2848,10 +2849,14 @@ export const layerWsRpc = (
         [WS_METHODS.providerMcpSignInComplete]: (input) => mcpSignIn.complete(input),
         [WS_METHODS.telemetryTrack]: (input) =>
           analytics
-            .record(input.event, {
-              ...originProps,
-              ...input.properties,
-            })
+            .record(
+              input.event,
+              {
+                ...originProps,
+                ...input.properties,
+              },
+              replaySessionOptions(originProps.surface, input),
+            )
             .pipe(Effect.map((recorded) => ({ recorded }))),
         [WS_METHODS.telemetryGetRecordingConfig]: () =>
           // Replay is opt-in per install, on top of every telemetry and policy opt-out.

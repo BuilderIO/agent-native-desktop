@@ -186,3 +186,55 @@ it("does not start setup when connection is dismissed or a cancelled turn calls 
   expect(actions()).toEqual([]);
   expect(request.install.finish).toHaveBeenCalledWith("cancelled");
 });
+
+it.each([
+  ["Rust nightly missing rust-src", "rust"],
+  ["pnpm failed resolving missing dependencies", "dependencies"],
+  ["ENOSPC: disk is full", "space"],
+  ["unexpected detail", "unknown"],
+])(
+  "keeps the Get failure category for %s without sharing diagnostics",
+  async (message, category) => {
+    const build = {
+      saved: false,
+      setupIssue: "failed" as string | undefined,
+      setupError: message + " at /private/fixture",
+    };
+    const { library, failures, events } = await studio(build);
+    for (let attempt = 0; attempt < 2; attempt++) {
+      expect((await library.acquireById("opendaw", "get")).status).toBe("failed");
+    }
+    expect(failures.map((f) => f.errorCategory)).toEqual([category, category]);
+    expect(JSON.stringify(failures)).not.toContain("/private");
+    build.saved = true;
+    build.setupIssue = undefined;
+    expect((await library.acquireById("opendaw", "get")).status).toBe("opened");
+    expect(events).toEqual([
+      "desktop.app.install_started",
+      "desktop.app.install_failed",
+      "desktop.app.install_started",
+      "desktop.app.install_failed",
+      "desktop.app.install_started",
+      "desktop.app.installed",
+    ]);
+  },
+);
+
+it("keeps the category when an agent reports a failed Store Get", async () => {
+  const { library, failures } = await studio({
+    saved: false,
+    setupIssue: "failed",
+    setupError: "Missing Rust nightly at /private/fixture",
+  });
+  const request = session();
+  request.install.run.mockImplementation(async (resume) => {
+    expect((await resume!(request.current)).status).toBe("failed");
+    return false;
+  });
+  await library.acquire(
+    library.editors.find((item) => item.id === "opendaw")!,
+    request,
+  );
+  expect(failures.map((f) => f.errorCategory)).toEqual(["rust"]);
+  expect(JSON.stringify(failures)).not.toContain("/private");
+});
