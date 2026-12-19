@@ -413,6 +413,7 @@ const PrepareSourceTool = Tool.make("agent_native_prepare_source", {
   parameters: Tool.EmptyParams,
   success: Schema.Struct({
     prepared: Schema.Boolean,
+    reason: Schema.optional(Schema.Literal("unsupported")),
     workspace: Schema.optional(Schema.String),
     message: Schema.String,
   }),
@@ -642,7 +643,7 @@ const AppListModsTool = appTool(
 const AppInstallModTool = appTool(
   "app_install_mod",
   "Install app mods",
-  "Install and stack mods exactly like Get in the Store. Installs run in the background; follow them with app_get_state.",
+  "Install and stack mods in the background. For a bare yes to multiple offers, ask which. Follow up with app_get_state.",
   { app: LauncherApp, mods: ModIds },
   false,
 );
@@ -684,6 +685,7 @@ const AppDevModeTool = Tool.make("app_switch_to_dev_mode", {
   parameters: Schema.Struct({ app: LauncherApp }),
   success: Schema.Struct({
     prepared: Schema.Boolean,
+    reason: Schema.optional(Schema.Literal("unsupported")),
     workspace: Schema.optional(Schema.String),
     message: Schema.String,
     state: Schema.optional(LiveAppState),
