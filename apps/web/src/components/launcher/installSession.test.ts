@@ -11,11 +11,13 @@ import { sessionForThread, subscribeInstalls } from "./installSession";
 
 const api = vi.hoisted(() => ({
   connected: false,
+  notice: vi.fn(),
   profileId: "original",
   createThread: vi.fn(),
   sendTurn: vi.fn(),
   acquireById: vi.fn(),
 }));
+vi.mock("~/components/ui/toast", () => ({ toastManager: { add: api.notice } }));
 vi.mock("~/appChatStore", () => ({ rememberAppLaunch: vi.fn() }));
 vi.mock("./modJobGateway", () => ({ modJobGateway: api }));
 vi.mock("./modAppChat", () => ({ openModChat: vi.fn() }));
@@ -33,7 +35,19 @@ vi.mock("~/lib/appLauncher", () => ({
 vi.mock("~/launcherThreadTabs", () => ({ threadSelection: { current: null } }));
 vi.mock("~/state/environments", () => ({ readPrimaryEnvironmentId: () => "local" }));
 vi.mock("~/rpc/atomRegistry", () => ({
-  appAtomRegistry: { subscribe: () => () => {}, get: () => new Map([["local", { settings: {} }]]) },
+  appAtomRegistry: {
+    subscribe: () => () => {},
+    get: () =>
+      new Map([
+        [
+          "local",
+          {
+            settings: {},
+            providers: [{ instanceId: "codex", enabled: true, auth: { status: "authenticated" } }],
+          },
+        ],
+      ]),
+  },
 }));
 vi.mock("~/state/server", () => ({ environmentServerConfigsAtom: "accounts" }));
 vi.mock("~/state/threads", () => ({
@@ -52,6 +66,7 @@ const here = () => true;
 
 it("withdraws the entire pending selection on dismiss before any tool or thread starts", async () => {
   api.connected = false;
+  api.notice.mockClear();
   const resume = vi.fn();
   const first = startAppInstall("art", here);
   const sibling = startAppInstall("art", here, { modId: "color" });
@@ -61,7 +76,28 @@ it("withdraws the entire pending selection on dismiss before any tool or thread 
   expect(await running).toBe(false);
   expect(sibling.signal.aborted).toBe(true);
   expect(resume).not.toHaveBeenCalled();
+  expect(api.notice).not.toHaveBeenCalled();
   expect(api.createThread).not.toHaveBeenCalled();
+});
+
+it("reports a missing model once for a shared sign-in without dispatching or replaying Get", async () => {
+  api.connected = false;
+  api.notice.mockClear();
+  const before = api.createThread.mock.calls.length;
+  const app = startAppInstall("whiteboard", here);
+  const mod = startAppInstall("video", here, { modId: "grid" });
+  const resume = vi.fn();
+  const turns = [app.run(resume), mod.run()];
+  completeConnectAi("chatgpt", null, readConnectAi(), ProviderInstanceId.make("codex"));
+  expect(await Promise.all(turns)).toEqual([false, false]);
+  api.connected = true;
+  expect(api.notice).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({ type: "error", title: "No models are available for this provider." }),
+  );
+  expect(api.createThread.mock.calls.length).toBe(before);
+  expect(resume).not.toHaveBeenCalled();
+  expect(app.signal.aborted && mod.signal.aborted).toBe(true);
+  expect(readConnectAi()).toBeNull();
 });
 
 it("resumes once after connection, serializes exact claims and never transfers an old finish", async () => {
