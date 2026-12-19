@@ -413,6 +413,7 @@ const PrepareSourceTool = Tool.make("agent_native_prepare_source", {
   parameters: Tool.EmptyParams,
   success: Schema.Struct({
     prepared: Schema.Boolean,
+    reason: Schema.optional(Schema.Literal("unsupported")),
     workspace: Schema.optional(Schema.String),
     message: Schema.String,
   }),
@@ -684,6 +685,7 @@ const AppDevModeTool = Tool.make("app_switch_to_dev_mode", {
   parameters: Schema.Struct({ app: LauncherApp }),
   success: Schema.Struct({
     prepared: Schema.Boolean,
+    reason: Schema.optional(Schema.Literal("unsupported")),
     workspace: Schema.optional(Schema.String),
     message: Schema.String,
     state: Schema.optional(LiveAppState),
