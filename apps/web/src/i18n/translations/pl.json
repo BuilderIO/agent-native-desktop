@@ -16004,7 +16004,6 @@
   "b8e752cce53c3c73": "Naszkicuj schemat blokowy odręcznie.",
   "ceba873d180d7b1c": "Zamień tekst w schemat blokowy.",
   "d86c60636dfd0e0c": "Podobne aplikacje",
-  "32e9ecd0f1880f34": "Przed usunięciem aplikacji wyeksportuj kopię zapasową.",
   "45774e9667b1a19f": "Znajdź możliwe duplikaty",
   "5610145652e71d24": "Sprawdź salda",
   "78b2f3023534bd66": "Przydziel każdej kategorii kwotę na miesiąc i sprawdź, ile przechodzi na kolejny. Zaimportuj budżet YNAB lub wypróbuj demo.",
@@ -16014,5 +16013,8 @@
   "e9eb69880216ce55": "Przed importem pliku porównaj salda kont YNAB z sumami transakcji.",
   "f10ddd7a3f19cc00": "Sprawdź transakcje z tym samym kontem, odbiorcą, datą i kwotą.",
   "f879b14001421a68": "Finanse",
-  "ffa286ce5f233ba0": "Dziel transakcje między kategorie i śledź przelewy między kontami."
+  "40da38fce54819d2": "Miesięczne koperty z saldem przenoszonym na następny miesiąc",
+  "12720be43b55ae1e": "Dziel zakupy między kategorie i śledź przelewy między kontami",
+  "259eee82089144c2": "Porównuj wydatki w czasie w raportach",
+  "8aeccb70817b8e8c": "Importuj budżety YNAB i eksportuj lokalne kopie zapasowe"
 }

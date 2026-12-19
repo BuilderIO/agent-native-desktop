@@ -15993,7 +15993,6 @@
   "b8e752cce53c3c73": "Dibuja un diagrama de flujo a mano.",
   "ceba873d180d7b1c": "Convierte texto en un diagrama de flujo.",
   "d86c60636dfd0e0c": "Apps relacionadas",
-  "32e9ecd0f1880f34": "Exporta una copia de seguridad antes de eliminar la aplicación.",
   "45774e9667b1a19f": "Buscar posibles duplicados",
   "5610145652e71d24": "Comprobar saldos",
   "78b2f3023534bd66": "Asigna un importe mensual a cada categoría y consulta el saldo que pasa al mes siguiente. Importa un presupuesto de YNAB o prueba la demo.",
@@ -16003,5 +16002,8 @@
   "e9eb69880216ce55": "Compara los saldos de YNAB con los totales de las transacciones antes de importar el archivo.",
   "f10ddd7a3f19cc00": "Revisa transacciones con la misma cuenta, destinatario, fecha e importe.",
   "f879b14001421a68": "Finanzas",
-  "ffa286ce5f233ba0": "Divide transacciones entre categorías y controla las transferencias entre cuentas."
+  "40da38fce54819d2": "Sobres mensuales con saldos que pasan al mes siguiente",
+  "12720be43b55ae1e": "Divide compras entre categorías y controla transferencias entre cuentas",
+  "259eee82089144c2": "Compara los gastos a lo largo del tiempo en informes",
+  "8aeccb70817b8e8c": "Importa presupuestos de YNAB y exporta copias locales"
 }

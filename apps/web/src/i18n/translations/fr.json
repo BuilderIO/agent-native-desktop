@@ -15997,7 +15997,6 @@
   "b8e752cce53c3c73": "Esquissez un organigramme à la main.",
   "ceba873d180d7b1c": "Transformez du texte en organigramme.",
   "d86c60636dfd0e0c": "Applications similaires",
-  "32e9ecd0f1880f34": "Exportez une sauvegarde avant de supprimer l’application.",
   "45774e9667b1a19f": "Repérer les doublons possibles",
   "5610145652e71d24": "Vérifier les soldes",
   "78b2f3023534bd66": "Attribuez un montant mensuel à chaque catégorie et vérifiez le report. Importez un budget YNAB ou essayez la démo intégrée.",
@@ -16007,5 +16006,8 @@
   "e9eb69880216ce55": "Comparez les soldes YNAB aux totaux des opérations avant d’importer un fichier.",
   "f10ddd7a3f19cc00": "Vérifiez les opérations ayant le même compte, bénéficiaire, date et montant.",
   "f879b14001421a68": "Finances",
-  "ffa286ce5f233ba0": "Répartissez les opérations entre catégories et suivez les virements entre comptes."
+  "40da38fce54819d2": "Enveloppes mensuelles avec report des soldes",
+  "12720be43b55ae1e": "Répartissez les achats par catégorie et suivez les virements entre comptes",
+  "259eee82089144c2": "Comparez les dépenses dans le temps grâce aux rapports",
+  "8aeccb70817b8e8c": "Importez des budgets YNAB et exportez des sauvegardes locales"
 }

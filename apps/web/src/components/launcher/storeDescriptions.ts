@@ -1301,8 +1301,10 @@ const bullets: Readonly<Record<string, readonly string[]>> = {
     msg("Optional Strip silence mod and direct agent edits"),
   ],
   "actual-budget": [
-    msg("Split transactions across categories and track transfers between accounts."),
-    msg("Export a backup before removing the app."),
+    msg("Monthly envelopes with balances that carry forward"),
+    msg("Split purchases across categories and track transfers between accounts"),
+    msg("Compare spending over time in reports"),
+    msg("Import budgets from YNAB and export local backups"),
   ],
   pireel: [
     msg("Multi-track timeline with trimming, layering and a live preview canvas"),
