@@ -379,7 +379,14 @@ it("supports base patches, reviewed edits, preview, keep, cold restart, discard 
 
   await NodeFSP.writeFile(NodePath.join(workspace, "Cargo.toml"), "[workspace]\n# bad\n");
   await expect(mgr.diff("figcraft")).rejects.toThrow("Cargo.toml");
-  await NodeFSP.writeFile(NodePath.join(workspace, "Cargo.toml"), "[workspace]\n");
+  // The follow-up check puts a rejected file back instead of stranding the chat.
+  const stray = NodePath.join(workspace, "stray.txt");
+  await NodeFSP.writeFile(stray, "x");
+  expect(await mgr.diff("figcraft", workspace, true)).toBe("");
+  expect(await NodeFSP.readFile(NodePath.join(workspace, "Cargo.toml"), "utf8")).toBe(
+    "[workspace]\n",
+  );
+  await expect(NodeFSP.stat(stray)).rejects.toThrow();
 
   expect((await mgr.status("figcraft")).hasReviewedPatch).toBe(true);
   const diff1 = await mgr.stageReviewed("figcraft");
