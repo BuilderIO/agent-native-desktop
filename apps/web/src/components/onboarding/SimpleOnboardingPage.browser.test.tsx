@@ -499,6 +499,63 @@ it("cancels only the selected provider when Cancel is clicked", async () => {
   await expect.element(screen.getByRole("button", { name: /ChatGPT Connected/ })).toBeVisible();
 });
 
+it("cancels a sign-in whose start acknowledgement arrives after dismissal", async () => {
+  const bridge = setup();
+  const reply = Promise.withResolvers<unknown>();
+  mocks.start.mockReturnValueOnce(reply.promise);
+  using _bridge = stubGlobal("desktopBridge", bridge);
+  await using screen = await render(
+    <AppAtomRegistryProvider>
+      <SimpleOnboardingPage environmentId={environmentId} onDone={vi.fn()} embedded />
+    </AppAtomRegistryProvider>,
+  );
+  await screen.getByRole("button", { name: /Claude/ }).click();
+  await vi.waitFor(() => expect(mocks.start).toHaveBeenCalledOnce());
+  await screen.unmount();
+  expect(mocks.cancel).not.toHaveBeenCalled();
+  await act(async () => {
+    reply.resolve({
+      _tag: "Success",
+      value: {
+        instanceId: claudeId,
+        flowId: "late-flow",
+        phase: "waiting",
+        authorizationUrl: null,
+        expiresAt: null,
+        message: null,
+        interaction: null,
+        credentialOwner: "provider",
+      } satisfies ProviderAuthState,
+    });
+    await reply.promise;
+  });
+  expect(mocks.cancel).toHaveBeenCalledExactlyOnceWith({
+    environmentId,
+    input: { instanceId: claudeId, flowId: "late-flow" },
+  });
+});
+
+it("cancels a pending Claude sign-in when the Connect AI modal is dismissed without Cancel", async () => {
+  const bridge = setup();
+  using _bridge = stubGlobal("desktopBridge", bridge);
+  await using screen = await render(
+    <AppAtomRegistryProvider>
+      <SimpleOnboardingPage environmentId={environmentId} onDone={vi.fn()} embedded />
+    </AppAtomRegistryProvider>,
+  );
+
+  await screen.getByRole("button", { name: /Claude/ }).click();
+  await expect.element(screen.getByRole("button", { name: "Cancel" })).toBeVisible();
+  expect(mocks.cancel).not.toHaveBeenCalled();
+
+  await screen.unmount();
+
+  expect(mocks.cancel).toHaveBeenCalledExactlyOnceWith({
+    environmentId,
+    input: { instanceId: claudeId, flowId: claudeId },
+  });
+});
+
 it("reopens a failed ChatGPT handoff and ignores a late callback after cancellation", async () => {
   const bridge = setup();
   bridge.receiveProviderAuthCallback.mockRejectedValueOnce(new Error("browser unavailable"));
