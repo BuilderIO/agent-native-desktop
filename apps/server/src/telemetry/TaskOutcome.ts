@@ -26,6 +26,8 @@ export type TaskResult =
   // A Store search that found nothing. It says the search came back empty, never that anyone
   // wanted something missing.
   | "no_match"
+  | "matched"
+  | "suggested"
   | "unknown";
 
 const asFields = (value: unknown): Fields =>
@@ -126,12 +128,10 @@ const resultOf = (
   }
   if (tool === "store_find_apps") {
     // Browsing a category or listing everything is not a search that can miss.
-    return typeof input.query === "string" &&
-      input.query.trim() !== "" &&
-      Array.isArray(output.apps) &&
-      output.apps.length === 0
-      ? "no_match"
-      : undefined;
+    if (typeof input.query !== "string" || !input.query.trim() || !Array.isArray(output.apps))
+      return undefined;
+    if (!output.apps.length) return "no_match";
+    return output.relatedMods === true ? "suggested" : "matched";
   }
   if (tool === "agent_native_apply_source") {
     if (output.applied !== true) return notApplied(output);

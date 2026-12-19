@@ -43,7 +43,11 @@ import * as Equal from "effect/Equal";
 import * as Schema from "effect/Schema";
 import * as Option from "effect/Option";
 
-import { searchGitHubApps, searchStoreApps } from "../../../agentNativeApps/storeSearch.ts";
+import {
+  searchGitHubApps,
+  searchStoreApps,
+  suggestStoreMods,
+} from "../../../agentNativeApps/storeSearch.ts";
 import * as ActionReceipts from "../../../agentNativeApps/ActionReceipts.ts";
 import * as AgentNativeApps from "../../../agentNativeApps/AgentNativeApps.ts";
 import * as TurnGrants from "../../../agentNativeApps/TurnGrants.ts";
@@ -2118,6 +2122,15 @@ export const layer = McpToolAccess.toLayer(AgentNativeAppsToolkit, {
       // them, so a cut would drop apps in catalog order and nothing would tell the model.
       const browsing = !query?.trim() && !!category?.trim();
       const apps = browsing ? matches : matches.slice(0, 8);
+      if (!apps.length && query?.trim()) {
+        const related = suggestStoreMods(query, category);
+        if (related.length)
+          return {
+            apps: related,
+            relatedMods: true,
+            note: "Possible matches only. Check the app and capability. Offer one fitting mod by name and ask before installing. If none fits, say so.",
+          };
+      }
       // Local only: nothing leaves this computer. An outside search needs the person's approval.
       return apps.length > 0 || !query?.trim()
         ? { apps }
