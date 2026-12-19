@@ -22,7 +22,7 @@ export function createActualBudget(
       return (
         !!url &&
         url.protocol === "https:" &&
-        url.pathname === "/" &&
+        !url.pathname.includes(".") &&
         actualBudgetRequest(url, "GET")
       );
     },

@@ -41,6 +41,15 @@ it("only serves verified bytes and supports the isolated database worker", async
   expect(res.headers.get("cross-origin-embedder-policy")).toBe("require-corp");
   expect(res.headers.get("content-security-policy")).toContain("connect-src 'self' blob: data:");
   expect(await res.text()).toBe("Actual");
+  const account = origin + "/accounts/example";
+  for (const headers of [
+    new Headers({ "sec-fetch-dest": "document" }),
+    new Headers({ accept: "text/html" }),
+  ]) {
+    const reload = await serveActualBudget(new Request(account, { headers }), edition);
+    expect(await reload.text()).toBe("Actual");
+  }
+  expect((await serveActualBudget(new Request(account), edition)).status).toBe(404);
   await NodeFSP.writeFile(file, "changed");
   expect((await serveActualBudget(request, edition)).status).toBe(404);
   expect((await serveActualBudget(new Request(origin + "/%ZZ"), edition)).status).toBe(400);

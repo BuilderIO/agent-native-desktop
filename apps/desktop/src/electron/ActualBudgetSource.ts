@@ -33,5 +33,10 @@ export async function serveActualBudget(request: Request, edition: EditorActiveD
   } catch {
     return new Response(null, { status: 400 });
   }
-  return serveStudioFile(request, edition, path || "index.html");
+  // Actual uses browser history. Reloading an account must boot the verified client
+  // without turning missing workers or local API requests into HTML responses.
+  const document =
+    request.headers.get("sec-fetch-dest") === "document" ||
+    request.headers.get("accept")?.includes("text/html");
+  return serveStudioFile(request, edition, !path || document ? "index.html" : path);
 }
