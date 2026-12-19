@@ -236,7 +236,7 @@ const plannotator: ArtcraftApp = {
   id: "plannotator",
   name: "Plannotator",
   // oxlint-disable-next-line t3code/no-untranslated-copy -- Capability fact for the model, never displayed as UI.
-  customizationHint: "Settings → Appearance → Text size adjusts the document text for review.",
+  customizationHint: "Settings → Display → Text size changes document text only.",
   get summary() {
     return m(msg("Review a local Markdown plan and copy your notes."));
   },

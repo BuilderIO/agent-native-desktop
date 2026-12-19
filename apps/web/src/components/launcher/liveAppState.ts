@@ -240,6 +240,7 @@ async function snapshot(appId: string, threadId?: string): Promise<Snapshot | nu
         : prepared || status?.saved
           ? "local-source-dev"
           : "stock-prebuilt",
+      ...(!isNative && { supportsSourceEditing: !!editor }),
       running: isNative ? nativeStatus?.running === true : !!tab || restarting,
       mode: dev ? "dev" : "stock",
       devServer,
