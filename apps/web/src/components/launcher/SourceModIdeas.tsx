@@ -165,6 +165,15 @@ const ideas = new Map(
         instructions: sourcePackages["photocraft-separate-texture"].manifest.metadata.intent,
       },
       {
+        name: msg("Find and replace layer names"),
+        patchSha256: sourcePackages["photocraft-layer-names"].patchId,
+        patchSummary: msg(
+          "Replace a phrase across selected layer names without changing the text on your canvas.",
+        ),
+        icon: FileSearchIcon,
+        instructions: sourcePackages["photocraft-layer-names"].manifest.metadata.intent,
+      },
+      {
         name: msg("Check fringes", { $context: "PhotoCraft Select and Mask View Mode command" }),
         patchSha256: sourcePackages["photocraft-check-fringes"].patchId,
         patchSummary: msg(

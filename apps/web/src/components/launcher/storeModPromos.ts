@@ -700,6 +700,12 @@ const picks = [
   },
   { id: "photocraft-history", appId: "photocraft", name: msg("History wipe"), search: "history" },
   {
+    id: "photocraft-layer-names",
+    appId: "photocraft",
+    name: msg("Find and replace layer names"),
+    search: "find and replace layer names",
+  },
+  {
     id: "photocraft-check-fringes",
     appId: "photocraft",
     name: msg("Check fringes", { $context: "PhotoCraft Select and Mask View Mode command" }),

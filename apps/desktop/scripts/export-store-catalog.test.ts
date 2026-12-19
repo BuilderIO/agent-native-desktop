@@ -83,6 +83,13 @@ it.layer(NodeServices.layer)("Desktop Store catalog", (it) => {
           promo: "agent-native/mods/photocraft/photocraft-history/assets/promo.png",
         }),
       );
+      expect(catalog.mods).toContainEqual(
+        expect.objectContaining({
+          id: "photocraft-layer-names",
+          appId: "photocraft",
+          promo: "agent-native/mods/photocraft/photocraft-layer-names/assets/preview-1.webp",
+        }),
+      );
       expect(catalog.mods.map(({ id }) => id)).toContain("photocraft-separate-texture");
       expect(catalog.apps).toContainEqual(
         expect.objectContaining({ id: "audacity", storeListed: true }),

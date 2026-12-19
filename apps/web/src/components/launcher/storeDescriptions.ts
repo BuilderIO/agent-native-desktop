@@ -250,6 +250,9 @@ const descriptions: Readonly<Record<string, string>> = {
   "photocraft-separate-texture": msg(
     "Move the radius slider until skin texture separates from skin tone, then retouch either layer independently.",
   ),
+  "photocraft-layer-names": msg(
+    "Replace a phrase across selected layer names without changing the text on your canvas.",
+  ),
   "photocraft-check-fringes": msg(
     "Inspect translucent mask edges on dark and light matte previews to spot halo fringes.",
   ),

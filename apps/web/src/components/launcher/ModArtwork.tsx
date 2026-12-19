@@ -127,6 +127,7 @@ const summaries = new Map([
   ["figcraft-check-tap-zones", msg("Audit tap target sizes and hit-area overlaps in Dev Mode.")],
   ["photocraft-history", msg("Slide across your canvas to compare edits.")],
   ["photocraft-separate-texture", msg("Retouch skin texture and tone separately.")],
+  ["photocraft-layer-names", msg("Rename selected layers while keeping the rest of each name.")],
   ["photocraft-check-fringes", msg("Spot white and dark matte halo fringes in Select and Mask.")],
   ["photocraft-darkroom", msg("Edit edge to edge in PhotoCraft.")],
   ["pdfcraft-agent-mentions", msg("Get a second opinion on a clause in the same comment thread.")],

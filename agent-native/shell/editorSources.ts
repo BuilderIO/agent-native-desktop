@@ -493,6 +493,11 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
         sha256: sourcePackages["photocraft-separate-texture"].patchId,
       },
       {
+        name: sourcePackages["photocraft-layer-names"].manifest.title,
+        description: sourcePackages["photocraft-layer-names"].manifest.description,
+        sha256: sourcePackages["photocraft-layer-names"].patchId,
+      },
+      {
         name: sourcePackages["photocraft-check-fringes"].manifest.title,
         description: sourcePackages["photocraft-check-fringes"].manifest.description,
         sha256: sourcePackages["photocraft-check-fringes"].patchId,

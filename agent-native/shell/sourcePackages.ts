@@ -43,6 +43,7 @@ import figcraftSimulateColorblindness from "../mods/figcraft/figcraft-simulate-c
 import figcraftCheckTapZones from "../mods/figcraft/figcraft-check-tap-zones/mod.json" with { type: "json" };
 import photocraftHistory from "../mods/photocraft/photocraft-history/mod.json" with { type: "json" };
 import photocraftSeparateTexture from "../mods/photocraft/photocraft-separate-texture/mod.json" with { type: "json" };
+import photocraftLayerNames from "../mods/photocraft/photocraft-layer-names/mod.json" with { type: "json" };
 import photocraftCheckFringes from "../mods/photocraft/photocraft-check-fringes/mod.json" with { type: "json" };
 import pdfcraftAgentMentions from "../mods/pdfcraft/pdfcraft-agent-mentions/mod.json" with { type: "json" };
 import pdfcraftOcr from "../mods/pdfcraft/pdfcraft-ocr/mod.json" with { type: "json" };
@@ -309,6 +310,10 @@ export const sourcePackages = {
   "photocraft-separate-texture": {
     manifest: photocraftSeparateTexture,
     patchId: "601ffe157937547391341216ca31bb63cd2f030733b9a31478d9a0fd33e413c3",
+  },
+  "photocraft-layer-names": {
+    manifest: photocraftLayerNames,
+    patchId: "a400059e129f494705f5e23dd4b7750c6ddd2ec0a3c3af276e37e747166d386e",
   },
   "photocraft-check-fringes": {
     manifest: photocraftCheckFringes,
