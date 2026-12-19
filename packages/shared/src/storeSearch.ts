@@ -20,12 +20,34 @@ function similarity(word: string, token: string) {
   if (word === token) return 1;
   if (word.length >= 3 && token.startsWith(word)) return 0.75;
   if (word.length < 5 || Math.abs(word.length - token.length) > 1) return 0;
+  // One slip of the fingers: a swapped pair, a missing or extra letter, or a wrong one in a longer word.
+  if (oneTypo(word, token)) return 0.8;
   let shared = 0;
   for (let i = 0; i < word.length - 2; i++) {
     if (token.includes(word.slice(i, i + 3))) shared++;
   }
   const overlap = shared / (Math.max(word.length, token.length) - 2);
   return overlap >= 0.55 ? overlap * 0.7 : 0;
+}
+
+/** Whether `word` is `token` with one swapped pair, one missing or extra letter, or (7+ letters) one wrong letter. */
+function oneTypo(word: string, token: string) {
+  let i = 0;
+  while (i < word.length && i < token.length && word[i] === token[i]) i++;
+  if (i === word.length && i === token.length) return false;
+  const rest = (a: string, b: string) => a.slice(i + 1) === b.slice(i + 1);
+  if (word.length === token.length) {
+    if (
+      word[i] === token[i + 1] &&
+      word[i + 1] === token[i] &&
+      word.slice(i + 2) === token.slice(i + 2)
+    )
+      return true;
+    return word.length >= 7 && rest(word, token);
+  }
+  return word.length > token.length
+    ? word.slice(i + 1) === token.slice(i)
+    : token.slice(i + 1) === word.slice(i);
 }
 
 // Zen renamed these mods without changing their native IDs. Chat catalogs only carry titles.
@@ -59,6 +81,8 @@ export function createStoreSearch<T>(items: readonly T[], describe: (item: T) =>
   const docs = items.map((item) => {
     const { id, name, text, modFor, mods } = describe(item);
     const title = normalize(name);
+    const compact = title.replaceAll(" ", "");
+    const modCompacts = (mods ?? []).map((mod) => normalize(mod).replaceAll(" ", ""));
     const fields = normalize(text);
     const aliases = profiles.get(modFor ? storeModProfileKey(modFor, name) : (id ?? "")) ?? [];
     const vector = new Map<string, number>();
@@ -73,7 +97,7 @@ export function createStoreSearch<T>(items: readonly T[], describe: (item: T) =>
     add(aliases.join(" "), 2);
     add(title, 3);
     for (const token of vector.keys()) frequency.set(token, (frequency.get(token) ?? 0) + 1);
-    return { item, title, fields, aliases, vector, mods };
+    return { item, title, compact, modCompacts, fields, aliases, vector, mods };
   });
   const idf = new Map(
     [...frequency].map(([token, count]) => [token, 1 + Math.log((1 + items.length) / (1 + count))]),
@@ -96,8 +120,25 @@ export function createStoreSearch<T>(items: readonly T[], describe: (item: T) =>
         return (name + " " + text).includes(query.trim());
       });
     const words = [...new Set(tokens(phrase))];
+    // "Fig Craft" and "FigCraft" name one app: compare names with the spaces taken out, both for
+    // the whole request and for any run of up to three of its words.
+    const spoken = phrase.split(" ");
+    const runs = new Set([spoken.join("")]);
+    for (let size = 2; size <= 3; size++)
+      for (let start = 0; start + size <= spoken.length; start++)
+        runs.add(spoken.slice(start, start + size).join(""));
     const hits = [];
-    for (const { item, title, fields, aliases, terms, mods, norm } of indexed) {
+    for (const {
+      item,
+      title,
+      compact,
+      modCompacts,
+      fields,
+      aliases,
+      terms,
+      mods,
+      norm,
+    } of indexed) {
       const boost =
         title === phrase
           ? 10
@@ -112,6 +153,16 @@ export function createStoreSearch<T>(items: readonly T[], describe: (item: T) =>
                   : fields.includes(phrase)
                     ? 1
                     : 0;
+      const joined =
+        compact.length < 4
+          ? 0
+          : compact === spoken.join("")
+            ? 10
+            : runs.has(compact)
+              ? 8
+              : modCompacts.some((mod) => mod.length >= 4 && runs.has(mod))
+                ? 6
+                : 0;
       // Sparse TF-IDF cosine. A prefix or misspelling contributes a fraction of its closest term.
       let dot = 0;
       for (const word of words) {
@@ -126,7 +177,7 @@ export function createStoreSearch<T>(items: readonly T[], describe: (item: T) =>
         }
         dot += best;
       }
-      const score = boost + (dot ? dot / Math.sqrt(norm * words.length) : 0);
+      const score = Math.max(boost, joined) + (dot ? dot / Math.sqrt(norm * words.length) : 0);
       if (score) hits.push({ item, score });
     }
     return hits.sort((a, b) => b.score - a.score).map((hit) => hit.item);

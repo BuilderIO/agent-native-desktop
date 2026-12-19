@@ -219,6 +219,8 @@ export function ModCard(props: ModCardProps) {
     </>
   );
   if (detail || props.detailOnly) {
+    const description = (promoId && modDescription(promoId)) || summary;
+    const showDescription = !images.length || description !== pitch;
     const body = (
       <article
         aria-label={name}
@@ -283,22 +285,26 @@ export function ModCard(props: ModCardProps) {
           />
         )}
         {!images.length && props.fallbackGallery}
-        <div className="grid">
-          <p
-            aria-hidden={!!setupNote}
-            className={`col-start-1 row-start-1 max-w-prose text-base leading-relaxed wrap-anywhere whitespace-pre-line text-foreground/85 ${setupNote ? "invisible" : ""}`}
-          >
-            {(promoId && modDescription(promoId)) || summary}
-          </p>
-          {setupNote && (
-            <p
-              role="status"
-              className="col-start-1 row-start-1 max-w-prose text-base leading-relaxed text-muted-foreground"
-            >
-              {setupNote}
-            </p>
-          )}
-        </div>
+        {(showDescription || setupNote) && (
+          <div className="grid">
+            {showDescription && (
+              <p
+                aria-hidden={!!setupNote}
+                className={`col-start-1 row-start-1 max-w-prose text-base leading-relaxed wrap-anywhere whitespace-pre-line text-foreground/85 ${setupNote ? "invisible" : ""}`}
+              >
+                {description}
+              </p>
+            )}
+            {setupNote && (
+              <p
+                role="status"
+                className="col-start-1 row-start-1 max-w-prose text-base leading-relaxed text-muted-foreground"
+              >
+                {setupNote}
+              </p>
+            )}
+          </div>
+        )}
         {children}
       </article>
     );

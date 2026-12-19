@@ -428,6 +428,11 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
         previousPatchIds: sourcePackages["figcraft-export-presets"].previousPatchIds,
       },
       {
+        name: "PDF page order",
+        description: sourcePackages["figcraft-pdf-page-order"].manifest.description,
+        sha256: sourcePackages["figcraft-pdf-page-order"].patchId,
+      },
+      {
         name: "Merge shades",
         description: sourcePackages["figcraft-merge-shades"].manifest.description,
         sha256: sourcePackages["figcraft-merge-shades"].patchId,
@@ -1216,6 +1221,11 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
         name: "Merge shades",
         description: sourcePackages["openpencil-merge-shades"].manifest.description,
         sha256: sourcePackages["openpencil-merge-shades"].patchId,
+      },
+      {
+        name: "Copy all text",
+        description: sourcePackages["openpencil-copy-all-text"].manifest.description,
+        sha256: sourcePackages["openpencil-copy-all-text"].patchId,
       },
     ],
     webDir: ".",

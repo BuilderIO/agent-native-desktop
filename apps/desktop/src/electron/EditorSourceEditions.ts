@@ -323,6 +323,8 @@ async function checkDirectory(path: string) {
 }
 
 function nodeBuildFailure(
+  spec: EditorSourceSpec,
+  cwd: string,
   message: string,
   stderr: string,
   source?: { workspace: string; delta: string },
@@ -332,17 +334,13 @@ function nodeBuildFailure(
   if (source) {
     const match = /^([^:\r\n]+\.[jt]sx?):(\d{1,7}):(\d{1,5}): ERROR: (.+)$/m.exec(stderr);
     if (match) {
-      const file = NodePath.relative(source.workspace, match[1]!);
+      const file = NodePath.relative(source.workspace, NodePath.resolve(cwd, match[1]!));
       const reason = /has already been declared|Multiple exports/.test(match[4]!)
         ? "duplicate declaration or export"
         : /^(?:Expected|Unexpected|Unterminated)\b/.test(match[4]!)
           ? "syntax error"
           : undefined;
-      if (
-        reason &&
-        file.length <= 200 &&
-        extractPatchFiles("excalidraw", source.delta)?.includes(file)
-      )
+      if (reason && file.length <= 200 && extractPatchFiles(spec.id, source.delta)?.includes(file))
         return new ReviewedConflict({
           message: `Fix the ${reason} at ${file}:${match[2]}:${match[3]}.`,
           sourceBuild: true,
@@ -867,8 +865,17 @@ export function createEditorSourceEditions(
             }
           }
           reject(
-            spec.kind === "node-vite" && program === "node"
-              ? nodeBuildFailure(detail, stderr, !failure && code === 1 ? opts.source : undefined)
+            (spec.kind === "node-vite" ||
+              spec.kind === "bun-vite" ||
+              spec.kind === "pnpm-esbuild") &&
+              (program === "node" || program === "bun")
+              ? nodeBuildFailure(
+                  spec,
+                  cwd,
+                  detail,
+                  stderr,
+                  !failure && code === 1 ? opts.source : undefined,
+                )
               : new Error(detail),
           );
         } else {
@@ -1992,7 +1999,7 @@ export function createEditorSourceEditions(
               {
                 env: buildEnv,
                 timeout: 300_000,
-                ...(spec.id === "excalidraw" && latest && { source: { workspace, delta: latest } }),
+                ...(latest && { source: { workspace, delta: latest } }),
               },
             );
           } else if (isPnpmEditorSource(spec)) {
@@ -2006,6 +2013,7 @@ export function createEditorSourceEditions(
             await run(spec, webDir, spec.build.program, [...spec.build.args], {
               env: buildEnv,
               timeout: 900_000,
+              ...(latest && { source: { workspace, delta: latest } }),
             });
             await finalizePnpmDist(spec, built, outDir);
           } else if (spec.kind === "bun-vite") {
@@ -2043,6 +2051,7 @@ export function createEditorSourceEditions(
               {
                 env: buildEnv,
                 timeout: 300_000,
+                ...(latest && { source: { workspace, delta: latest } }),
               },
             );
             if (inPlace) {

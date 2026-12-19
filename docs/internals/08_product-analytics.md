@@ -38,16 +38,23 @@ visiting hosted web without an authenticated connection does not count as produc
   [`FeedbackService`](../../apps/server/src/feedback/FeedbackService.ts) scrubs of paths, private
   values, and secret-shaped strings, and only attaches bounded conversation traces when the user
   explicitly previews and sends them. Each report is sent under its own id without `installId` or
-  host properties, in a request of its own to each destination with a fresh event ID, so it links
-  to no install or other report; reports sent without a preview carry only their categories and the
+  host properties, in its own request. The analytics service routes `agent.feedback` to Agent-Native Analytics
+  alone and skips delivery if that sink or telemetry is unavailable. Reports sent without a
+  preview carry only their categories and the
   closed code of the tool failure they follow. With no install to count, the machine dedupes
   instead: it sends one such report per subject and code a day and keeps repeats local, so a day's
   reports of a problem count machines.
+- Task outcomes ride on `mcp.tool.invoked` as `taskIntent` and `taskResult`, two closed enums
+  chosen by [`TaskOutcome.ts`](../../apps/server/src/telemetry/TaskOutcome.ts) from a tool's own
+  structured status (and the app state a mod install returns), never from message text. A tool
+  `ok` is not completion: a mod is verified only once the app shows it active, a source edit that
+  was saved but not loaded is `saved_not_loaded`, and a generic app action `ok` or a read records
+  nothing. The existing `outcome` and `errorCode` are unchanged.
 - A declared tool failure reaches the MCP result as its message alone. Its code is only known where
   the handler fails, so [`ToolFailures.ts`](../../apps/server/src/mcp/ToolFailures.ts) carries it
   to `mcp.tool.invoked` and to feedback; reading it from the result reports `unknown`.
 - Delivery ([`AnalyticsService.ts`](../../apps/server/src/telemetry/AnalyticsService.ts)) fans each
-  event out independently to Agent-Native Analytics (`analytics.agent-native.com/track`) and, when
+  event, except `agent.feedback`, out independently to Agent-Native Analytics (`analytics.agent-native.com/track`) and, when
   configured via env or build-time defines, Builder's production PostHog (`AGENT_NATIVE_POSTHOG_API_KEY`
   / `AGENT_NATIVE_POSTHOG_HOST`) and Amplitude (`AGENT_NATIVE_AMPLITUDE_API_KEY` /
   `AGENT_NATIVE_AMPLITUDE_ENDPOINT`). Each sink retries failed batches independently with backoff and
@@ -88,15 +95,23 @@ visiting hosted web without an authenticated connection does not count as produc
   sent while a workspace app is open. Provider use is `provider.turn.completed` and
   `provider.request.completed`; onboarding provider choice is `onboarding.plan_selected`
   (`plan` is `chatgpt`, `claude`, `builder` or `more_providers`).
+- **Setup.** Filter onboarding events to `source=welcome` for the first-run page. The same
+  picker also opens in Settings (`settings`) and the Connect AI dialog (`connect_ai`).
+  Earlier events without a source are ambiguous. `onboarding.plan_failed` with `stage=finish`
+  means the completion callback rejected. It does not diagnose authentication failure.
 - **Keys.** Release and team-DMG builds read `AGENT_NATIVE_POSTHOG_API_KEY` and
   `AGENT_NATIVE_AMPLITUDE_API_KEY` from repository secrets at build time. Without them that sink
   stays off and the others carry on.
 
 ## Session recording (Desktop renderer only)
 
-- **Server decides.** The renderer asks the server for `telemetry.getRecordingConfig`
+- **Opt-in, off by default.** Nothing records until the user turns on **Session replay** in
+  Settings > About (`sessionReplayOptIn`, a local setting that is never synced). Until then the
+  renderer makes no call and loads no SDK. Turning it off stops the recorder at once, without
+  waiting for the next poll, and a config that arrives after that is dropped.
+- **Server decides.** Once opted in, the renderer asks the server for `telemetry.getRecordingConfig`
   (`AnalyticsService.recordingConfig`) at launch and every minute. The answer is `null` unless
-  telemetry is on (same env, managed-policy and shell-consent checks as every event) and a PostHog
+  the user opted in, telemetry is on (same env, managed-policy and shell-consent checks as every event) and a PostHog
   key is configured, so the renderer holds no key or opt-out logic of its own. A `null` answer stops
   recording and opts the SDK out within a minute; with no key no `posthog-js` code is loaded and no
   request is made.
@@ -108,6 +123,23 @@ visiting hosted web without an authenticated connection does not count as produc
 - **Identity.** The SDK is bootstrapped with the server's install `distinct_id` and registers
   `product` and `app_name` as `agent-native-desktop`, `app_surface: desktop`, so recordings join the
   same person as the server's events and filter apart from the public apps.
+- **Joining a recording to events.** Desktop reads the current replay session from the
+  [recorder](../../apps/web/src/lib/sessionRecording.ts) while recording is active, sampled in
+  and opted in. It sends the pair only to the environment that supplied the recording config.
+  Queued events and sessions retired at stop receive no attribution.
+  The [server](../../apps/server/src/telemetry/AnalyticsService.ts) checks the Desktop surface,
+  install identity and SDK session format. Only PostHog receives the replay session ID.
+  Other events keep their server session. Anonymous feedback stays first-party and unlinked.
 - **Masking.** `maskAllInputs: true`, `maskTextSelector: "*"` (all text), and iframes, webviews,
-  images, video, canvas and `[data-ph-no-capture]` are blocked. Recordings show layout and clicks
-  only, never prompts, responses, code, file names or paths.
+  images, video, canvas and `[data-ph-no-capture]` are blocked. `maskAttributeFn` empties every
+  attribute outside a layout allowlist (`class`, `role`, widget state), so titles,
+  labels, inline styles, placeholders and links are cleared. `maskReplayUrl` reduces page
+  addresses to the screen name (`#/threads`, `#/settings`, `#/settings/about`). Recordings show layout and
+  clicks only, never prompts, responses, code, file names, paths or thread ids.
+  [`sessionRecording.privacy.browser.test.ts`](../../apps/web/src/lib/sessionRecording.privacy.browser.test.ts)
+  runs the real SDK against synthetic secrets and fails if any reaches a replay event.
+- **Origin.** The SDK only starts after a CORS read of its remote config, so
+  [`RemoteRequestHeaders.ts`](../../apps/desktop/src/window/RemoteRequestHeaders.ts) keeps the
+  `Origin` header for the exact PostHog Cloud hosts (`us.i`, `us-assets.i`, `eu.i`,
+  `eu-assets.i` on HTTPS) and strips it everywhere else. A self-hosted PostHog host would need
+  adding there.

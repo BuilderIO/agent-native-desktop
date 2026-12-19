@@ -1,7 +1,7 @@
 import * as NodeHttpServer from "@effect/platform-node/NodeHttpServer";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import { assert, it } from "@effect/vitest";
+import { assert, describe, it } from "@effect/vitest";
 import * as Clock from "effect/Clock";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as Effect from "effect/Effect";
@@ -733,6 +733,123 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("AnalyticsService
     }),
   );
 
+  {
+    const sinkEnv = {
+      AGENT_NATIVE_ANALYTICS_ENDPOINT: "https://analytics.example.test/track",
+      AGENT_NATIVE_POSTHOG_API_KEY: "phc_test_key_value",
+      AGENT_NATIVE_POSTHOG_HOST: "https://posthog.example.test",
+      AGENT_NATIVE_AMPLITUDE_API_KEY: "amp_test_key_value",
+      AGENT_NATIVE_AMPLITUDE_ENDPOINT: "https://amplitude.example.test/2/httpapi",
+    };
+    const FIRST_PARTY = "https://analytics.example.test/track";
+    const markers = {
+      expected: "SYNTH-EXPECTED-7f3a",
+      actual: "SYNTH-ACTUAL-7f3a",
+      workaround: "SYNTH-WORKAROUND-7f3a",
+      summary: "SYNTH-SUMMARY-7f3a",
+      freeText: "SYNTH-FREETEXT-7f3a",
+      excerpt: "SYNTH-EXCERPT-7f3a",
+    };
+    const report = {
+      kind: "bug",
+      subject: "general",
+      expected: markers.expected,
+      actual: markers.actual,
+      workaround: markers.workaround,
+      summary: markers.summary,
+      freeText: markers.freeText,
+      userRequested: true,
+      source: "mcp",
+      trace: {
+        turns: 1,
+        textTurns: 1,
+        truncated: false,
+        entries: [{ turn: 1, type: "user", length: 20, text: markers.excerpt }],
+      },
+    };
+
+    it.effect("sends report text to Agent-Native Analytics only, never PostHog or Amplitude", () =>
+      Effect.gen(function* () {
+        const requests = yield* captureWith(
+          sinkEnv,
+          Effect.gen(function* () {
+            const analytics = yield* AnalyticsService.AnalyticsService;
+            const queued = yield* analytics.record("agent.feedback", report);
+            assert.isTrue(queued);
+            yield* analytics.record("test.ordinary", { index: 1 });
+          }),
+        );
+        const carrying = requests.filter((request) => request.body.includes("agent.feedback"));
+        assert.deepEqual(
+          carrying.map((request) => request.url),
+          [FIRST_PARTY],
+        );
+        assert.isFalse(carrying[0]!.body.includes("installId"));
+        for (const marker of Object.values(markers)) {
+          const urls = requests
+            .filter((request) => request.body.includes(marker))
+            .map((request) => request.url);
+          assert.deepEqual(urls, [FIRST_PARTY], marker);
+        }
+        // Other events still reach every sink.
+        const ordinary = requests.filter((request) => request.body.includes("test.ordinary"));
+        assert.equal(new Set(ordinary.map((request) => request.url)).size, 3);
+      }),
+    );
+
+    it.effect("keeps report text off other sinks when the first-party send is retried", () =>
+      Effect.gen(function* () {
+        let failedOnce = false;
+        const requests = yield* captureWith(
+          sinkEnv,
+          Effect.gen(function* () {
+            const analytics = yield* AnalyticsService.AnalyticsService;
+            yield* analytics.record("agent.feedback", report, {
+              anonymous: true,
+            });
+          }),
+          (url) => {
+            if (!failedOnce && url === FIRST_PARTY) {
+              failedOnce = true;
+              return 503;
+            }
+            return 204;
+          },
+        );
+        const hosts = requests
+          .filter((request) => request.body.includes(markers.expected))
+          .map((request) => request.url);
+        assert.isAbove(hosts.length, 0);
+        assert.deepEqual(new Set(hosts), new Set([FIRST_PARTY]));
+      }),
+    );
+
+    it.effect("is refused, not sent anywhere, when telemetry is off", () =>
+      Effect.gen(function* () {
+        const requests = yield* captureWith(
+          { ...sinkEnv, AGENT_NATIVE_TELEMETRY: "0" },
+          Effect.gen(function* () {
+            const analytics = yield* AnalyticsService.AnalyticsService;
+            const queued = yield* analytics.record("agent.feedback", report, {
+              anonymous: true,
+            });
+            assert.isFalse(queued);
+          }),
+        );
+        assert.deepEqual(requests, []);
+      }),
+    );
+  }
+
+  it("accepts only the closed build origins and treats anything else as local", () => {
+    assert.deepEqual([...ServerConfig.BUILD_ORIGINS], ["team-dmg", "proof", "local"]);
+    assert.equal(ServerConfig.parseBuildOrigin("team-dmg"), "team-dmg");
+    assert.equal(ServerConfig.parseBuildOrigin("proof"), "proof");
+    for (const value of [undefined, "", "TEAM-DMG", "tester", "dev", "alice@example.com", 7]) {
+      assert.equal(ServerConfig.parseBuildOrigin(value), "local");
+    }
+  });
+
   it.effect("tags every sink's events with the Desktop filter properties", () =>
     Effect.gen(function* () {
       const requests = yield* captureWith(
@@ -772,6 +889,9 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("AnalyticsService
         ...ph.map((body) => body.properties),
         ...amp.flatMap((body) => body.events.map((event) => event.event_properties)),
       ]) {
+        // Source and test runs are never a release build; policy keeps reading telemetryChannel.
+        assert.equal(properties.buildOrigin, "local");
+        assert.equal(properties.telemetryChannel, "dev");
         assert.equal(properties.product, "agent-native-desktop");
         assert.equal(properties.app_name, "agent-native-desktop");
       }
@@ -851,6 +971,205 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("AnalyticsService
       assert.deepEqual(requests, []);
     }),
   );
+
+  describe("Desktop replay session attribution", () => {
+    const REPLAY = "019a0000-0000-7000-8000-00000000000a";
+    const sinkEnv = {
+      AGENT_NATIVE_ANALYTICS_ENDPOINT: "https://analytics.example.test/track",
+      AGENT_NATIVE_POSTHOG_API_KEY: "phc_test_key_value",
+      AGENT_NATIVE_POSTHOG_HOST: "https://posthog.example.test/",
+      AGENT_NATIVE_AMPLITUDE_API_KEY: "amp_test_key_value",
+      AGENT_NATIVE_AMPLITUDE_ENDPOINT: "https://amplitude.example.test/2/httpapi",
+    };
+
+    /** Records one event per case through the real service; returns what each sink received. */
+    const record = (
+      env: Readonly<Record<string, unknown>>,
+      cases: (distinctId: string) => ReadonlyArray<{
+        readonly name: string;
+        readonly options?: Parameters<AnalyticsService.AnalyticsService["Service"]["record"]>[2];
+      }>,
+    ) =>
+      Effect.gen(function* () {
+        const requests = yield* captureWith(
+          env,
+          Effect.gen(function* () {
+            const analytics = yield* AnalyticsService.AnalyticsService;
+            const config = yield* analytics.recordingConfig;
+            const distinctId = config?.distinctId ?? "no-recording-config";
+            for (const { name, options } of cases(distinctId)) {
+              yield* analytics.record(name, { route: "/settings" }, options);
+            }
+          }),
+        );
+        const forEvent = (name: string) => {
+          const hit = (host: string) =>
+            requests.filter((r) => r.url.startsWith(host) && r.body.includes(name));
+          return {
+            agentNative: hit("https://analytics.example.test"),
+            posthog: hit("https://posthog.example.test"),
+            amplitude: hit("https://amplitude.example.test"),
+          };
+        };
+        return { requests, forEvent };
+      });
+
+    const posthogSession = (body: string) =>
+      (JSON.parse(body) as { properties: { $session_id?: string } }).properties.$session_id;
+
+    it.effect("uses the recorder's session as PostHog's $session_id and nowhere else", () =>
+      Effect.gen(function* () {
+        const { requests, forEvent } = yield* record(sinkEnv, (distinctId) => [
+          {
+            name: "test.replay",
+            options: { replaySession: { sessionId: REPLAY, distinctId } },
+          },
+          { name: "test.server-only" },
+        ]);
+
+        const joined = forEvent("test.replay");
+        assert.equal(joined.posthog.length, 1);
+        assert.equal(posthogSession(joined.posthog[0]!.body), REPLAY);
+
+        // The other sinks keep the server's own session and never see the replay id.
+        const serverSession = (JSON.parse(joined.agentNative[0]!.body) as { sessionId: string })
+          .sessionId;
+        assert.notEqual(serverSession, REPLAY);
+        assert.equal(posthogSession(forEvent("test.server-only").posthog[0]!.body), serverSession);
+        for (const request of requests.filter((r) => !r.url.startsWith("https://posthog."))) {
+          assert.notInclude(request.body, REPLAY);
+        }
+        // And it is not a property on the PostHog event either, only `$session_id`.
+        assert.equal(joined.posthog[0]!.body.split(REPLAY).length - 1, 1);
+      }),
+    );
+
+    it.effect("keeps the server's session for a pair that is not this install's or malformed", () =>
+      Effect.gen(function* () {
+        const { forEvent } = yield* record(sinkEnv, (distinctId) => [
+          {
+            name: "test.other-install",
+            options: { replaySession: { sessionId: REPLAY, distinctId: `${distinctId}-other` } },
+          },
+          {
+            name: "test.uuid-v4",
+            options: {
+              replaySession: {
+                sessionId: "0b1c2d3e-0000-4000-8000-00000000000a",
+                distinctId,
+              },
+            },
+          },
+          {
+            name: "test.uppercase",
+            options: { replaySession: { sessionId: REPLAY.toUpperCase(), distinctId } },
+          },
+          {
+            name: "test.garbage",
+            options: { replaySession: { sessionId: "../x", distinctId } },
+          },
+        ]);
+        const baseline = (
+          JSON.parse(forEvent("test.garbage").agentNative[0]!.body) as { sessionId: string }
+        ).sessionId;
+        for (const name of [
+          "test.other-install",
+          "test.uuid-v4",
+          "test.uppercase",
+          "test.garbage",
+        ]) {
+          const event = forEvent(name);
+          assert.equal(event.posthog.length, 1, name);
+          assert.equal(posthogSession(event.posthog[0]!.body), baseline, name);
+        }
+      }),
+    );
+
+    it.effect("keeps feedback anonymous and first-party even with a valid replay pair", () =>
+      Effect.gen(function* () {
+        const { forEvent } = yield* record(sinkEnv, (distinctId) => [
+          {
+            name: "agent.feedback",
+            options: { replaySession: { sessionId: REPLAY, distinctId } },
+          },
+        ]);
+        const event = forEvent("agent.feedback");
+        assert.equal(event.agentNative.length, 1);
+        assert.notInclude(event.agentNative[0]!.body, REPLAY);
+        assert.notInclude(event.agentNative[0]!.body, "installId");
+        assert.deepEqual(event.posthog, []);
+        assert.deepEqual(event.amplitude, []);
+      }),
+    );
+
+    it.effect("never links an anonymous event to a replay", () =>
+      Effect.gen(function* () {
+        const { forEvent } = yield* record(sinkEnv, (distinctId) => [
+          {
+            name: "test.anonymous",
+            options: { anonymous: true, replaySession: { sessionId: REPLAY, distinctId } },
+          },
+        ]);
+        const event = forEvent("test.anonymous");
+        assert.equal(event.posthog.length, 1);
+        const body = JSON.parse(event.posthog[0]!.body) as {
+          distinct_id: string;
+          properties: { $session_id?: string; $insert_id: string };
+        };
+        assert.isUndefined(body.properties.$session_id);
+        assert.equal(body.distinct_id, body.properties.$insert_id);
+        assert.notInclude(event.posthog[0]!.body, REPLAY);
+      }),
+    );
+
+    it.effect("sends the replay id to no sink while PostHog is not configured", () =>
+      Effect.gen(function* () {
+        const { requests } = yield* record(
+          { AGENT_NATIVE_ANALYTICS_ENDPOINT: "https://analytics.example.test/track" },
+          () => [
+            {
+              name: "test.no-posthog",
+              options: { replaySession: { sessionId: REPLAY, distinctId: "any" } },
+            },
+          ],
+        );
+        assert.isAbove(requests.length, 0);
+        for (const request of requests) assert.notInclude(request.body, REPLAY);
+      }),
+    );
+
+    it.effect("keeps one retried event on the same replay session", () =>
+      Effect.gen(function* () {
+        let failures = 1;
+        const requests: Array<string> = [];
+        const client = HttpClient.make((request) => {
+          const body =
+            request.body._tag === "Uint8Array" ? new TextDecoder().decode(request.body.body) : "";
+          if (request.url.startsWith("https://posthog.") && body.includes("test.retry-replay")) {
+            requests.push(body);
+            if (failures-- > 0) return respondWithStatus(503)(request);
+          }
+          return respondWithStatus(204)(request);
+        });
+        yield* Effect.gen(function* () {
+          const analytics = yield* AnalyticsService.AnalyticsService;
+          const config = yield* analytics.recordingConfig;
+          yield* analytics.record("test.retry-replay", undefined, {
+            replaySession: { sessionId: REPLAY, distinctId: config!.distinctId },
+          });
+          yield* analytics.flush;
+          yield* TestClock.adjust("10 minutes");
+        }).pipe(
+          Effect.provide(
+            analyticsLayerWith(client, undefined, { ...configuredTelemetryEnv, ...sinkEnv }),
+          ),
+          Effect.provideService(HostProcess.Environment, {}),
+        );
+        assert.isAtLeast(requests.length, 2);
+        for (const body of requests) assert.equal(posthogSession(body), REPLAY);
+      }),
+    );
+  });
 });
 
 it("reports a WSL distro by its family, never by a name its user chose", () => {

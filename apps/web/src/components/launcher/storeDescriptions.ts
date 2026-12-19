@@ -221,6 +221,9 @@ const descriptions: Readonly<Record<string, string>> = {
   "super-productivity-quick-capture": msg(
     "Type a task, date, #project and duration in one line. Press Enter to save.",
   ),
+  "figcraft-pdf-page-order": msg(
+    "Choose frames and set their order in one PDF without moving them on the canvas.",
+  ),
   "figcraft-merge-shades": msg(
     "Turn six nearly identical grays into one consistent fill across the selection.",
   ),
@@ -274,6 +277,9 @@ const descriptions: Readonly<Record<string, string>> = {
   ),
   "openpencil-merge-shades": msg(
     "Turn six nearly identical grays into one consistent fill across the selection.",
+  ),
+  "openpencil-copy-all-text": msg(
+    "Copy text from a frame or several layers in reading order, ready to paste anywhere.",
   ),
   "openslide-agent-mentions": msg(
     "Tag @Claude or @ChatGPT in a slide comment for suggestions about the selected text or region.",

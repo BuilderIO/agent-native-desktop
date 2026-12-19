@@ -4700,6 +4700,7 @@ export class OrchestrationV2ThreadLaunchError extends Schema.TaggedError<Orchest
     commandId: CommandId,
     projectId: ProjectId,
     message: Schema.String,
+    bootstrapThreadDisposition: Schema.optional(Schema.Literal("not-created")),
     cause: Schema.optional(Schema.Defect()),
   },
 ) {}

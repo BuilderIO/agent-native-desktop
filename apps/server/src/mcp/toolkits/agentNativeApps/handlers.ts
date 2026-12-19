@@ -998,7 +998,8 @@ const editCanvas = Effect.fn("AgentNativeApps.editCanvas")(function* (
           isRuntimeModeAbove("auto", limits.runtimeMode) ||
           isRuntimeModeAbove("auto", scope.runtimeModeCeiling),
       },
-      timeoutMs: 65000,
+      // The desktop may first wait up to 4 minutes for the person to return to this chat.
+      timeoutMs: 65_000 + 4 * 60_000,
       updateCurrentTab: false,
     })
     .pipe(Effect.mapError(openFailure({ name: "Editor", url: "side chat" })));
@@ -1142,7 +1143,14 @@ const prepareSource = Effect.fn("AgentNativeApps.prepareSource")(function* (
     };
   const turn = yield* appTurn({ caller, threads }, scope, "prepare");
   const target = turn?.target;
-  if (!target || (expectedApp !== undefined && expectedApp !== target.appId)) return unavailable;
+  // Focusing a tab cannot transfer the current turn's permission to edit another app.
+  if (target && expectedApp !== undefined && expectedApp !== target.appId)
+    return {
+      prepared: false,
+      message:
+        "This request started in another app. Leave both unchanged. If the intended app is unclear, ask which one. Otherwise use agent_native_tabs to list and activate the exact requested tab if needed. Summarize the pending change and ask the person to confirm it here. Only prepare files on a new turn attached to that app.",
+    };
+  if (!target) return unavailable;
   if (turn.sourceEditor === "unsupported") return unsupportedSource;
   if (turn.sourceEditor !== "attached") return unavailable;
   const { runId } = target;
@@ -1326,6 +1334,11 @@ export const layerImages = McpToolAccess.toLayer(AppImageToolkit, {
   agent_native_apply_source: McpToolAccess.actsAsCaller(() => applySource()),
 });
 
+// A direct chat install has no Store prompt. Keep this guidance on verified results
+// so ordinary chats and read-only tools do not pay for it.
+const installFollowUp =
+  " If this completes the whole request, name what you installed, give one thing to try and ask what they’d like you to change. Offer to make a supported change for them. Wait for their reply before making any.";
+
 const launcherRequest = Effect.fn("AgentNativeApps.launcherRequest")(function* (
   input:
     | typeof AppAcquireRequest.Type
@@ -1375,7 +1388,7 @@ const launcherRequest = Effect.fn("AgentNativeApps.launcherRequest")(function* (
     const next =
       record?.morePending === true
         ? " More selections are queued. Give a brief update without asking what’s next."
-        : "";
+        : installFollowUp;
     if (status === "superseded") {
       return record?.installed === true
         ? {
@@ -1687,7 +1700,7 @@ const appControl = Effect.fn("AgentNativeApps.appControl")(function* ({
       })),
     );
   const reads = action === "state" || action === "listMods";
-  return yield* ask(input).pipe(
+  const result = yield* ask(input).pipe(
     Effect.catchTags({
       PreviewAutomationTimeoutError: (error) =>
         reads
@@ -1700,6 +1713,23 @@ const appControl = Effect.fn("AgentNativeApps.appControl")(function* ({
     }),
     Effect.mapError(failure),
   );
+  // A mod can be saved or queued with an ok status before it is usable.
+  const state = result.state;
+  if (
+    action === "installMod" &&
+    result.status === "ok" &&
+    state &&
+    (!app || app === state.appId) &&
+    !state.lastError &&
+    state.health !== "down" &&
+    state.activeJobs.length === 0 &&
+    mods?.length &&
+    mods.every((id) =>
+      state.installedMods.some((mod) => mod.id === id && mod.installed && mod.enabled === true),
+    )
+  )
+    return { ...result, message: result.message + installFollowUp };
+  return result;
 });
 
 const setAppSetting = Effect.fn("AgentNativeApps.setAppSetting")(function* (change: AppSetting) {
@@ -1986,7 +2016,10 @@ export const layer = McpToolAccess.toLayer(AgentNativeAppsToolkit, {
   store_find_apps: McpToolAccess.reads(({ query, category }) =>
     Effect.gen(function* () {
       const matches = searchStoreApps(query, category);
-      const apps = matches.slice(0, 8);
+      // A ranked search keeps its best few. Browsing one category lists all of it: no query ranks
+      // them, so a cut would drop apps in catalog order and nothing would tell the model.
+      const browsing = !query?.trim() && !!category?.trim();
+      const apps = browsing ? matches : matches.slice(0, 8);
       if (apps.length > 0 || !query?.trim()) return { apps };
       const nowMs = yield* Clock.currentTimeMillis;
       const github = yield* Effect.promise(() =>

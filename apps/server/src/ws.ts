@@ -284,6 +284,7 @@ import * as ResourceTelemetry from "./resourceTelemetry/ResourceTelemetry.ts";
 import * as HostResources from "./resourceTelemetry/HostResources.ts";
 import * as AnalyticsService from "./telemetry/AnalyticsService.ts";
 import { commandFeatureUsage, featureUsage } from "./telemetry/FeatureUsage.ts";
+import { replaySessionOptions } from "./telemetry/replaySessionOptions.ts";
 import type { TelemetryOwner } from "./telemetry/Identify.ts";
 import * as UsageService from "./usage/UsageService.ts";
 import * as TraceDiagnostics from "./diagnostics/TraceDiagnostics.ts";
@@ -2389,6 +2390,16 @@ export const layerWsRpc = (
                         workspaceStrategy,
                       }),
                     ),
+                    Effect.mapError(
+                      (cause) =>
+                        new OrchestrationV2ThreadLaunchError({
+                          commandId: input.commandId,
+                          projectId: input.projectId,
+                          message: cause.message,
+                          bootstrapThreadDisposition: "not-created",
+                          cause,
+                        }),
+                    ),
                     Effect.flatMap((workspaceStrategy) =>
                       ThreadMessageIntake.launchThread({
                         commandId: input.commandId,
@@ -2473,41 +2484,6 @@ export const layerWsRpc = (
                         cause,
                       }),
                     ThreadManagementProviderInstanceDisabledError: (cause) =>
-                      new OrchestrationV2ThreadLaunchError({
-                        commandId: input.commandId,
-                        projectId: input.projectId,
-                        message: cause.message,
-                        cause,
-                      }),
-                    ThreadLaunchBaseRefError: (cause) =>
-                      new OrchestrationV2ThreadLaunchError({
-                        commandId: input.commandId,
-                        projectId: input.projectId,
-                        message: cause.message,
-                        cause,
-                      }),
-                    ThreadLaunchBranchExistsError: (cause) =>
-                      new OrchestrationV2ThreadLaunchError({
-                        commandId: input.commandId,
-                        projectId: input.projectId,
-                        message: cause.message,
-                        cause,
-                      }),
-                    ThreadLaunchBranchConflictError: (cause) =>
-                      new OrchestrationV2ThreadLaunchError({
-                        commandId: input.commandId,
-                        projectId: input.projectId,
-                        message: cause.message,
-                        cause,
-                      }),
-                    ThreadLaunchNotRepositoryError: (cause) =>
-                      new OrchestrationV2ThreadLaunchError({
-                        commandId: input.commandId,
-                        projectId: input.projectId,
-                        message: cause.message,
-                        cause,
-                      }),
-                    TaskFolderError: (cause) =>
                       new OrchestrationV2ThreadLaunchError({
                         commandId: input.commandId,
                         projectId: input.projectId,
@@ -2873,13 +2849,25 @@ export const layerWsRpc = (
         [WS_METHODS.providerMcpSignInComplete]: (input) => mcpSignIn.complete(input),
         [WS_METHODS.telemetryTrack]: (input) =>
           analytics
-            .record(input.event, {
-              ...originProps,
-              ...input.properties,
-            })
+            .record(
+              input.event,
+              {
+                ...originProps,
+                ...input.properties,
+              },
+              replaySessionOptions(originProps.surface, input),
+            )
             .pipe(Effect.map((recorded) => ({ recorded }))),
         [WS_METHODS.telemetryGetRecordingConfig]: () =>
-          analytics.recordingConfig.pipe(Effect.map((recording) => ({ recording }))),
+          // Replay is opt-in per install, on top of every telemetry and policy opt-out.
+          serverSettings.getSettings.pipe(
+            Effect.map((settings) => settings.sessionReplayOptIn === true),
+            Effect.orElseSucceed(() => false),
+            Effect.flatMap((optedIn) =>
+              optedIn ? analytics.recordingConfig : Effect.succeed(null),
+            ),
+            Effect.map((recording) => ({ recording })),
+          ),
         [WS_METHODS.providerUploadFeedback]:
           /* Request instrumentation already owns the span; keep this helper in that context. */
           Effect.fnUntraced(

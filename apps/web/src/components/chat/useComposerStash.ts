@@ -13,10 +13,10 @@ import {
   type ComposerThreadDraftState,
   type PersistedComposerFileAttachment,
   type PersistedComposerImageAttachment,
-  composerFileDedupKey,
   composerFileMatchesReattachMarker,
   composerFileNeedsReattach,
   composerTargetKey,
+  flushComposerDrafts,
   hydrateImagesFromPersisted,
   useComposerDraftStore,
 } from "../../composerDraftStore";
@@ -25,6 +25,7 @@ import {
   MAX_STASH_ENTRIES,
   type PromptStashEntry,
   partitionStashAttachments,
+  readPromptStashEntry,
   usePromptStashStore,
 } from "../../promptStashStore";
 import type { PendingUserInputProgress } from "../../pendingUserInput";
@@ -258,20 +259,8 @@ export function useComposerStash(input: {
       return;
     }
 
-    const { entry, durable } = takeStashEntry(menuEntry.id);
+    const entry = readPromptStashEntry(menuEntry.id);
     if (!entry) return;
-    if (!durable) {
-      toastManager.add({
-        type: "warning",
-        title: m(msg("Restored prompt may reappear in the stash")),
-        description: m(
-          msg(
-            "Browser storage rejected the update, so this entry could still be there after a reload.",
-          ),
-        ),
-        data: { hideCopyButton: true },
-      });
-    }
 
     const rewrittenContextIds = entry.records
       ? importContextRecords(entry.records, null, composerDraftTarget)
@@ -316,6 +305,7 @@ export function useComposerStash(input: {
     let unrestoredFileNames: string[] = [];
     const expiredFileNames: string[] = [];
     const stashedFiles = entry.files ?? [];
+    const uploadsToRelease: { id: string; attachmentId: string }[] = [];
     if (stashedFiles.length > 0) {
       // The composer's attachment refs lag a render behind the store, so an
       // overlapping restore would plan against files the store already holds.
@@ -327,16 +317,13 @@ export function useComposerStash(input: {
           file.uploadedAttachmentId ? [file.uploadedAttachmentId] : [],
         ),
       );
-      const existingFileKeys = new Set(composerFilesNow.map(composerFileDedupKey));
       const reattachMarkers = composerFilesNow.filter(composerFileNeedsReattach);
       const restoredMarkerIds = new Set<string>();
-      const duplicateFiles: PersistedComposerFileAttachment[] = [];
       const markerReplacements: ComposerFileAttachment[] = [];
       const appendedFiles: ComposerFileAttachment[] = [];
       const unrestoredFileIds: string[] = [];
       for (const file of stashedFiles) {
         const expired = expiredAttachmentIds.has(file.attachmentId);
-        const key = composerFileDedupKey(file);
         const restored: ComposerFileAttachment = {
           type: "file",
           id: file.id,
@@ -349,10 +336,9 @@ export function useComposerStash(input: {
             ? {}
             : { uploadedAttachmentId: file.attachmentId, uploadEnvironmentId: environmentId }),
         };
+        if (retainedUploadIds.has(file.attachmentId)) continue;
         if (existingFileIds.has(file.id)) {
-          if (!expired && !retainedUploadIds.has(file.attachmentId)) {
-            duplicateFiles.push(file);
-          }
+          if (!expired) uploadsToRelease.push(file);
           continue;
         }
         const reattachMarker = reattachMarkers.find(
@@ -361,7 +347,7 @@ export function useComposerStash(input: {
         );
         if (reattachMarker) {
           restoredMarkerIds.add(reattachMarker.id);
-          existingFileKeys.add(key);
+          existingFileIds.add(file.id);
           if (expired) {
             expiredFileNames.push(file.name);
             unrestoredFileIds.push(file.id);
@@ -372,15 +358,7 @@ export function useComposerStash(input: {
           }
           continue;
         }
-        if (existingFileKeys.has(key)) {
-          if (!expired && !retainedUploadIds.has(file.attachmentId)) {
-            duplicateFiles.push(file);
-          }
-          unrestoredFileIds.push(file.id);
-          continue;
-        }
         existingFileIds.add(file.id);
-        existingFileKeys.add(key);
         if (expired) {
           expiredFileNames.push(file.name);
         } else {
@@ -411,24 +389,9 @@ export function useComposerStash(input: {
         setComposerCursor(collapseExpandedComposerCursor(chipFreePrompt, chipFreePrompt.length));
         promptChanged = true;
       }
-      // A non-durable take can resurrect the stash entry after a reload;
-      // deleting these uploads would leave it pointing at nothing.
-      if (durable) {
-        for (const file of duplicateFiles) {
-          releasePersistedAttachmentUpload({
-            id: file.id,
-            environmentId,
-            attachmentId: file.attachmentId,
-          });
-        }
-        for (const file of skippedFiles) {
-          if (file.uploadedAttachmentId) {
-            releasePersistedAttachmentUpload({
-              id: file.id,
-              environmentId,
-              attachmentId: file.uploadedAttachmentId,
-            });
-          }
+      for (const file of skippedFiles) {
+        if (file.uploadedAttachmentId) {
+          uploadsToRelease.push({ id: file.id, attachmentId: file.uploadedAttachmentId });
         }
       }
       const restoredFiles = [...markerReplacements, ...filesToAppend];
@@ -492,6 +455,25 @@ export function useComposerStash(input: {
         setComposerDraftPrompt(composerDraftTarget, chipFreePrompt);
         setComposerCursor(collapseExpandedComposerCursor(chipFreePrompt, chipFreePrompt.length));
         promptChanged = true;
+      }
+    }
+
+    // Keep the stash recoverable until the restored draft is past its normal write debounce.
+    const durable = flushComposerDrafts() && takeStashEntry(entry.id).durable;
+    if (!durable) {
+      toastManager.add({
+        type: "warning",
+        title: m(msg("Restored prompt may reappear in the stash")),
+        description: m(
+          msg(
+            "Browser storage rejected the update, so this entry could still be there after a reload.",
+          ),
+        ),
+        data: { hideCopyButton: true },
+      });
+    } else {
+      for (const file of uploadsToRelease) {
+        releasePersistedAttachmentUpload({ ...file, environmentId });
       }
     }
 

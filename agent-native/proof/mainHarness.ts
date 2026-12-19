@@ -126,6 +126,26 @@ export function installMainHarness(): void {
     writable: false,
     value: Object.freeze({
       inspect,
+      async captureHiddenPage(url: string) {
+        const matches = BrowserWindow.getAllWindows().filter(
+          (win) =>
+            !win.isDestroyed() &&
+            !win.webContents.isDestroyed() &&
+            win.webContents.getURL() === url,
+        );
+        const [win] = matches;
+        if (matches.length !== 1 || !win || win.isVisible() || win.isFocused()) return null;
+        // Request a fresh surface. The first copy can still be the previous route.
+        const contents = win.webContents;
+        contents.invalidate();
+        await contents.capturePage();
+        await contents.executeJavaScript(
+          "new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))))",
+        );
+        const image = await contents.capturePage();
+        if (image.isEmpty() || win.isDestroyed() || win.webContents.getURL() !== url) return null;
+        return image.toPNG().toString("base64");
+      },
       previewRelay: relayProof.previewRelay,
       ...(updateProof && { updates: updateProof.updates }),
       toggleOwnedWindow: (id: number) => toggle("direct", id),

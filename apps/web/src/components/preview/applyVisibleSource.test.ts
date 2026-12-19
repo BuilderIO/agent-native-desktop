@@ -77,6 +77,7 @@ beforeEach(() => {
     generation: 0,
     workspace: "/figcraft",
     target: { appId: "figcraft" },
+    tab: { url: "app" },
   });
   host.baseline.mockReturnValue({ document: new WeakRef(host.target) });
   host.source.mockImplementation(async ({ action }) =>
@@ -165,4 +166,38 @@ it("captures the document that painted this turn's change once", async () => {
   const [change] = host.note.mock.calls[0]![0];
   expect(host.painted).toHaveBeenCalledWith(change.id, 15_000);
   expect(host.capture).toHaveBeenCalledExactlyOnceWith(host.target);
+});
+
+it.each([
+  [
+    "never reports the new build as loaded",
+    () => host.painted.mockImplementationOnce(async () => false),
+  ],
+  [
+    "is still loading a mod",
+    () => {
+      host.tab = { url: "app", loadingMods: new Set(["mod"]) } as typeof host.tab;
+    },
+  ],
+  [
+    "painted a similarly named app instead",
+    () =>
+      host.painted.mockImplementationOnce(async () => {
+        host.target = { appId: "figcraft-2" };
+        return true;
+      }),
+  ],
+  [
+    "painted at another address",
+    () =>
+      host.painted.mockImplementationOnce(async () => {
+        host.target = { appId: host.app, url: "other" } as typeof host.target;
+        return true;
+      }),
+  ],
+])("keeps the save and claims no reload when the pane %s", async (_name, arrange) => {
+  arrange();
+  expect(await apply()).toEqual({ applied: true, loaded: false });
+  expect(host.source).toHaveBeenCalledTimes(2);
+  expect(host.capture).not.toHaveBeenCalled();
 });

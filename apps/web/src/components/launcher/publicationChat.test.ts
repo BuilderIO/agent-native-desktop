@@ -249,3 +249,92 @@ it.each([true, false])(
     expect(fixture.start).toHaveBeenCalledOnce();
   },
 );
+
+it("lets one approved click reach the sink once, for its own app, chat and message only", async () => {
+  fixture.selection.current = "local:chat";
+  fixture.visible = true;
+  fixture.connected = true;
+  fixture.stopped = false;
+  fixture.auth.profileId = "one";
+  const button = { isConnected: true } as HTMLElement;
+  const approved = { id: "one", status: "approved", repo: "acme/focus", revision: "a".repeat(40) };
+  const publication = {
+    id: "figcraft",
+    action: "modPublish" as const,
+    workspace: "/fixture",
+    reviewedDigest: "selected",
+    account: "b".repeat(64),
+    repo: approved.repo,
+    receiptId: approved.id,
+  };
+  const outcomes: Record<string, unknown> = {};
+  fixture.source.mockReset().mockResolvedValue({ receipt: approved });
+
+  // Approve: wrong app (similar name), wrong chat, a guessed message and a replay never reach
+  // the sink; the matching claim does, exactly once with the reviewed payload.
+  fixture.start.mockReset().mockImplementationOnce(async (_, __, { input }) => {
+    const id = input.message.messageId;
+    fixture.runs.push({ userMessageId: id, status: "running" });
+    outcomes.wrongApp = (await confirmPublication("local:chat", "figcraft-2", id)).status;
+    outcomes.wrongChat = (await confirmPublication("local:other", "figcraft", id)).status;
+    outcomes.guessed = (await confirmPublication("local:chat", "figcraft", id + "-x")).status;
+    outcomes.beforeApproval = fixture.source.mock.calls.length;
+    outcomes.approved = (await confirmPublication("local:chat", "figcraft", id)).status;
+    outcomes.replay = (await confirmPublication("local:chat", "figcraft", id)).status;
+    fixture.runs.at(-1)!.status = "completed";
+    return { _tag: "Success" };
+  });
+  expect(await submitPublication(publication, button)).toEqual(approved);
+  expect(outcomes).toEqual({
+    wrongApp: "unavailable",
+    wrongChat: "unavailable",
+    guessed: "unavailable",
+    beforeApproval: 0,
+    approved: "ok",
+    replay: "unavailable",
+  });
+  expect(fixture.source).toHaveBeenCalledExactlyOnceWith(publication);
+
+  // Reject: the chat run ends without a claim, so nothing is sent and that click cannot be
+  // claimed later; a fresh click after the denial needs its own message and sends once.
+  fixture.source.mockClear();
+  let stale = "";
+  fixture.start.mockReset().mockImplementationOnce(async (_, __, { input }) => {
+    stale = input.message.messageId;
+    fixture.runs.push({ userMessageId: stale, status: "cancelled" });
+    return { _tag: "Success" };
+  });
+  expect(await submitPublication(publication, button)).toBeUndefined();
+  expect(fixture.source).not.toHaveBeenCalled();
+  expect((await confirmPublication("local:chat", "figcraft", stale)).status).toBe("unavailable");
+  fixture.start.mockReset().mockImplementationOnce(async (_, __, { input }) => {
+    expect(input.message.messageId).not.toBe(stale);
+    fixture.runs.push({ userMessageId: input.message.messageId, status: "running" });
+    expect((await confirmPublication("local:chat", "figcraft", stale)).status).toBe("unavailable");
+    expect(
+      (await confirmPublication("local:chat", "figcraft", input.message.messageId)).status,
+    ).toBe("ok");
+    fixture.runs.at(-1)!.status = "completed";
+    return { _tag: "Success" };
+  });
+  expect(await submitPublication(publication, button)).toEqual(approved);
+  expect(fixture.source).toHaveBeenCalledTimes(1);
+
+  // A sink that fails: the click is spent (no silent resend) and the person gets a failure.
+  fixture.source.mockReset().mockRejectedValue(new Error("sink down"));
+  let claim: Promise<unknown> | undefined;
+  fixture.start.mockReset().mockImplementationOnce(async (_, __, { input }) => {
+    fixture.runs.push({ userMessageId: input.message.messageId, status: "running" });
+    claim = confirmPublication("local:chat", "figcraft", input.message.messageId);
+    await claim.catch(() => undefined);
+    outcomes.afterFailure = (
+      await confirmPublication("local:chat", "figcraft", input.message.messageId)
+    ).status;
+    fixture.runs.at(-1)!.status = "failed";
+    return { _tag: "Success" };
+  });
+  await expect(submitPublication(publication, button)).rejects.toThrow();
+  await expect(claim).rejects.toThrow("sink down");
+  expect(outcomes.afterFailure).toBe("unavailable");
+  expect(fixture.source).toHaveBeenCalledTimes(1);
+});

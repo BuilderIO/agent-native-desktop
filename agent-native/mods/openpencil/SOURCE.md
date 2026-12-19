@@ -25,6 +25,8 @@ The base patch and reviewed mods in this folder are licensed under the MIT Licen
     View > Color vision to simulate four types of color vision deficiency on the canvas only.
   - `Export sets` (`openpencil-export-sets/changes.patch`) toggles three PNG scales and SVG in the Export inspector.
   - `Preview breakpoints` (`openpencil-preview-breakpoints/changes.patch`) shows a selected auto-layout frame at three widths in Preview.
+  - `Copy all text` (`openpencil-copy-all-text/changes.patch`) copies nested text layers
+    from selected frames as plain text through the canvas and layer context menus.
   - `Merge shades` (`openpencil-merge-shades/changes.patch`) groups similar solid fills and
     strokes in the selection from the Edit menu. One undo restores every changed color.
 

@@ -15,6 +15,7 @@ import {
   ProviderInstanceId,
   ThreadId,
 } from "@t3tools/contracts";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as DateTime from "effect/DateTime";
 import * as Fiber from "effect/Fiber";
@@ -34,6 +35,8 @@ import * as McpHttpServer from "../../McpHttpServer.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccessTestkit from "../../McpToolAccess.testkit.ts";
 import * as PreviewAutomationBroker from "../../PreviewAutomationBroker.ts";
+import * as AnalyticsService from "../../../telemetry/AnalyticsService.ts";
+import * as Queue from "effect/Queue";
 
 const environmentId = EnvironmentId.make("environment-apps-open-test");
 const threadId = ThreadId.make("thread-apps-open-test");
@@ -148,6 +151,10 @@ const run = <A, E>(
       AgentNativeAppError
     >;
     readonly isConnected?: (entry: typeof calendar) => Effect.Effect<boolean>;
+    /** Whether the connection a call started on is still the signed-in one when it lands. */
+    readonly isConnectionCurrent?: () => boolean;
+    /** Each receipt the handler asked to record, with the object that write created. */
+    readonly onRecord?: (label: string, created: unknown) => void;
     readonly list?: () => ReadonlyArray<typeof calendar>;
     readonly onMarkRead?: (app: string, tool: string) => void;
     readonly schemaDelivered?: () => boolean;
@@ -163,6 +170,8 @@ const run = <A, E>(
     readonly paneResponse?: (
       request: PreviewAutomationBroker.PreviewAutomationInvokeInput,
     ) => unknown;
+    /** Receives each analytics event the recorder sends; without it nothing is recorded. */
+    readonly analytics?: (event: string, properties: Record<string, unknown>) => void;
     /** Fails one pane request, as a deadline or a desktop restart does. */
     readonly paneFailure?: (
       request: PreviewAutomationBroker.PreviewAutomationInvokeInput,
@@ -174,7 +183,7 @@ const run = <A, E>(
   const threadPanes = new Map<string, ReturnType<typeof AgentNativeApps.observeThreadPane>>();
   const layerApps = Layer.mock(AgentNativeApps.AgentNativeApps)({
     credentialEpoch: () => Effect.succeed(0),
-    isConnectionCurrent: () => Effect.succeed(true),
+    isConnectionCurrent: () => Effect.sync(() => appsOverrides.isConnectionCurrent?.() ?? true),
     lastTools: () => undefined,
     manifest: () => Effect.undefined,
     rememberThreadPane: (id, pane, userMessageAt) =>
@@ -422,11 +431,31 @@ const run = <A, E>(
         Layer.provide(Layer.succeed(TurnGrants.TurnGrants, { prepare: () => Effect.undefined })),
         Layer.provide(
           Layer.mock(ActionReceipts.ActionReceipts)({
-            record: (entry, { label }) =>
-              Effect.succeed({ appId: entry.app, label, undo: { id: "recorded" } }),
+            record: (entry, { label }, created) =>
+              Effect.sync(() => {
+                appsOverrides.onRecord?.(label, created);
+                return { appId: entry.app, label, undo: { id: "recorded" } };
+              }),
           }),
         ),
         Layer.provide(layerBroker),
+        Layer.provide(
+          appsOverrides.analytics === undefined
+            ? Layer.empty
+            : Layer.succeed(
+                AnalyticsService.AnalyticsService,
+                AnalyticsService.AnalyticsService.of({
+                  record: (event, properties) =>
+                    Effect.sync(() => {
+                      appsOverrides.analytics?.(event, { ...properties });
+                      return true;
+                    }),
+                  flush: Effect.void,
+                  recordOwners: () => Effect.void,
+                  recordingConfig: Effect.succeed(null),
+                }),
+              ),
+        ),
         Layer.provide(ServerConfig.layerTest(process.cwd(), { prefix: "t3-mcp-apps-open-test-" })),
         Layer.provide(NodeServices.layer),
       ),
@@ -1173,14 +1202,17 @@ describe("agent_native_app_open", () => {
             expect(background.structuredContent).toMatchObject({ status: "installed" });
             expect(text(background)).toContain("Installation verified in the background");
             expect(text(background)).toContain("More selections are queued");
+            expect(text(background)).not.toContain("one thing to try");
             expect(text(background)).not.toMatch(/not confirmed|interrupted|superseded/);
             const installed = yield* get();
             expect(installed.structuredContent).toMatchObject({ status: "installed" });
             expect(text(installed)).toContain("Opening the app was not confirmed");
+            expect(text(installed)).toContain("one thing to try");
             expect(text(installed)).not.toMatch(/switched|interrupted|superseded/);
             const unknown = yield* get();
             expect(unknown.structuredContent).toMatchObject({ status: "superseded" });
             expect(text(unknown)).toContain("Installation was not confirmed");
+            expect(text(unknown)).not.toContain("one thing to try");
             expect(text(yield* get())).toContain("verified and the app opened");
             expect(text(yield* get())).toContain("insufficient storage");
           }),
@@ -1398,6 +1430,41 @@ describe("agent_native_app_open", () => {
   });
   const appControlInput = (request: PreviewAutomationBroker.PreviewAutomationInvokeInput) =>
     request.input as { operation?: string; action?: string; app?: string; mods?: string[] };
+
+  it.effect(
+    "invites customization only when every requested mod is active in the right app",
+    () => {
+      const first = { id: "crop", title: "Crop", installed: true, enabled: true };
+      const last = { ...first, id: "rotate", title: "Rotate" };
+      const states = [
+        liveState({ installedMods: [first] }),
+        liveState({ installedMods: [first, { ...last, enabled: null }] }),
+        liveState({ installedMods: [first, { ...last, enabled: false }] }),
+        liveState({ installedMods: [first, last], appId: "another" }),
+        liveState({ installedMods: [first, last], health: "down" }),
+        liveState({ installedMods: [first, last], lastError: "Failed" }),
+        liveState({
+          installedMods: [first, last],
+          activeJobs: [{ kind: "restart", title: "Reload", stage: "waiting", elapsedSeconds: 1 }],
+        }),
+        liveState({ installedMods: [first, last] }),
+      ];
+      return run(
+        ["preview"],
+        (call) =>
+          Effect.gen(function* () {
+            const install = () =>
+              call("app_install_mod", { app: "figcraft", mods: ["crop", "rotate"] });
+            for (let remaining = states.length - 1; remaining > 0; remaining--)
+              expect(text(yield* install())).not.toContain("one thing to try");
+            expect(text(yield* install())).toContain("one thing to try");
+          }),
+        [],
+        undefined,
+        { paneResponse: () => ({ status: "ok", message: "Mod status", state: states.shift() }) },
+      );
+    },
+  );
 
   it.effect(
     "runs every Store app tool through one appControl request and returns its structured state",
@@ -1844,12 +1911,16 @@ describe("agent_native_app_open", () => {
           (call, invocations) =>
             Effect.gen(function* () {
               const result = yield* call("app_switch_to_dev_mode", { app: "excalidraw" });
-              expect(result.structuredContent).toMatchObject({ prepared: false });
-              expect(
-                invocations.some(
-                  (request) => appControlInput(request).operation === "prepareSource",
-                ),
-              ).toBe(false);
+              expect(result.structuredContent).toMatchObject({
+                prepared: false,
+                message: expect.stringContaining("agent_native_tabs"),
+                state: { appId: "excalidraw" },
+              });
+              expect(text(result)).toContain("confirm");
+              expect(invocations.map((request) => appControlInput(request).action)).toEqual([
+                "state",
+                "state",
+              ]);
             }),
           [],
           scope,
@@ -1948,6 +2019,35 @@ describe("agent_native_app_open", () => {
           expect(allIds).not.toContain("t3");
         }),
       ),
+  );
+
+  it.effect("lists every app in a category instead of its first eight", () =>
+    run([], (call) =>
+      Effect.gen(function* () {
+        const browse = yield* call("store_find_apps", { category: "Developer tools" });
+        const listed = (browse.structuredContent as { apps: ReadonlyArray<{ id: string }> }).apps;
+        // Five of these used to be unreachable by browsing: nothing said the list was cut.
+        for (const id of ["code-server", "drawdb", "openclaw", "opencode", "storybook"])
+          expect(listed.map((app) => app.id)).toContain(id);
+        expect(listed.length).toBeGreaterThan(8);
+
+        const design = yield* call("store_find_apps", { category: "Design" });
+        expect(
+          (design.structuredContent as { apps: ReadonlyArray<{ id: string }> }).apps.map(
+            (app) => app.id,
+          ),
+        ).toContain("design");
+
+        // A ranked search keeps its short list.
+        const ranked = yield* call("store_find_apps", {
+          query: "editor",
+          category: "Developer tools",
+        });
+        expect(
+          (ranked.structuredContent as { apps: ReadonlyArray<unknown> }).apps.length,
+        ).toBeLessThanOrEqual(8);
+      }),
+    ),
   );
 
   it.effect("reopens a Recent item by description through the launcher and relays choices", () =>
@@ -4911,6 +5011,468 @@ describe("deriving AppUpdateSuggestion from app action results", () => {
       ).toBeUndefined();
       // What a read returns can be text someone else wrote.
       expect(yield* receiptFrom({ isError: false, text }, "list-events")).toBeUndefined();
+    }),
+  );
+});
+
+describe("writes held open while the account or the reply order changes", () => {
+  const moved = (id: string) => ({
+    id,
+    receipt: {
+      appId: "calendar",
+      label: `Moved ${id}`,
+      undo: { action: "undo-move", args: { id } },
+    },
+  });
+  const tools = {
+    describe: () =>
+      Effect.succeed({
+        instructions: "Calendar",
+        tools: [{ name: "move-event", description: "Move" }],
+      }),
+  };
+  const move = (
+    call: (
+      name: string,
+      args: Record<string, unknown>,
+    ) => Effect.Effect<
+      McpSchema.CallToolResult,
+      McpSchema.InternalError | McpSchema.InvalidParams | McpSchema.McpErrorBase,
+      McpServer.McpServer
+    >,
+    id: string,
+  ) => call("agent_native_app_call", { app: "calendar", tool: "move-event", arguments: { id } });
+
+  it.effect("reports a changed account instead of success, and records no Undo for it", () => {
+    let current = true;
+    let held: { enter: Deferred.Deferred<void>; release: Deferred.Deferred<void> } | undefined;
+    const records: Array<string> = [];
+    const sent: Array<unknown> = [];
+    return run(
+      [],
+      (call, invocations) =>
+        Effect.gen(function* () {
+          const gate = {
+            enter: yield* Deferred.make<void>(),
+            release: yield* Deferred.make<void>(),
+          };
+          held = gate;
+          const first = yield* Effect.forkChild(move(call, "a"));
+          yield* Deferred.await(gate.enter);
+          current = false;
+          yield* Deferred.succeed(gate.release, undefined);
+          const result = yield* Fiber.join(first);
+          expect(result.isError).toBe(true);
+          expect(text(result)).toContain("connection changed");
+          expect(text(result)).not.toContain('"status":"ok"');
+          expect(records).toEqual([]);
+          expect(invocations).toEqual([]);
+          current = true;
+          expect(callResult(yield* move(call, "b")).status).toBe("ok");
+          expect(sent).toEqual([{ id: "a" }, { id: "b" }]);
+          expect(records).toEqual(["Moved b"]);
+        }),
+      [],
+      undefined,
+      {
+        ...tools,
+        isConnectionCurrent: () => current,
+        onRecord: (label) => records.push(label),
+        call: (_tool, args) =>
+          Effect.gen(function* () {
+            sent.push(args);
+            const mine = held;
+            held = undefined;
+            if (mine) {
+              yield* Deferred.succeed(mine.enter, undefined);
+              yield* Deferred.await(mine.release);
+            }
+            return {
+              isError: false,
+              text: "moved",
+              structured: moved((args as { id: string }).id),
+            };
+          }),
+      },
+    );
+  });
+
+  it.effect.each(["first reply first", "second reply first"] as const)(
+    "gives each look-alike write its own receipt when %s",
+    (order) => observe(order, false).pipe(Effect.map(expectOwn)),
+  );
+
+  it.effect("rejects a run whose replies were crossed between the two writes", () =>
+    observe("second reply first", true).pipe(
+      Effect.map((observed) => expect(() => expectOwn(observed)).toThrow()),
+    ),
+  );
+
+  type Observed = {
+    readonly labels: Readonly<Record<string, string | undefined>>;
+    readonly created: ReadonlyArray<{
+      readonly label: string;
+      readonly id: unknown;
+      readonly args: unknown;
+    }>;
+    readonly sent: ReadonlyArray<unknown>;
+  };
+  const expectOwn = (observed: Observed) => {
+    expect(observed.sent).toEqual([{ id: "a" }, { id: "b" }]);
+    expect(observed.labels).toEqual({ a: "Moved a", b: "Moved b" });
+    expect([...observed.created].sort((x, y) => x.label.localeCompare(y.label))).toEqual([
+      { label: "Moved a", id: "a", args: { id: "a" } },
+      { label: "Moved b", id: "b", args: { id: "b" } },
+    ]);
+  };
+
+  /** Two identical-looking writes in flight at once; `cross` makes the app answer each with the other's result. */
+  function observe(order: "first reply first" | "second reply first", cross: boolean) {
+    const pending: Array<{
+      id: string;
+      enter: Deferred.Deferred<void>;
+      release: Deferred.Deferred<void>;
+    }> = [];
+    const created: Array<{ label: string; id: unknown; args: unknown }> = [];
+    const sent: Array<unknown> = [];
+    return run(
+      [],
+      (call) =>
+        Effect.gen(function* () {
+          const make = Effect.gen(function* () {
+            return { enter: yield* Deferred.make<void>(), release: yield* Deferred.make<void>() };
+          });
+          const gateA = yield* make;
+          const gateB = yield* make;
+          pending.push({ id: "a", ...gateA }, { id: "b", ...gateB });
+          const a = yield* Effect.forkChild(move(call, "a"));
+          yield* Deferred.await(gateA.enter);
+          const b = yield* Effect.forkChild(move(call, "b"));
+          yield* Deferred.await(gateB.enter);
+          const releases = order === "first reply first" ? [gateA, gateB] : [gateB, gateA];
+          for (const gate of releases) yield* Deferred.succeed(gate.release, undefined);
+          const [ra, rb] = [yield* Fiber.join(a), yield* Fiber.join(b)];
+          return {
+            labels: {
+              a: (callResult(ra).receipt as { label?: string } | undefined)?.label,
+              b: (callResult(rb).receipt as { label?: string } | undefined)?.label,
+            },
+            created,
+            sent,
+          } satisfies Observed;
+        }),
+      [],
+      undefined,
+      {
+        ...tools,
+        onRecord: (label, info) =>
+          created.push({
+            label,
+            id: (info as { id: unknown }).id,
+            args: (info as { callArgs: unknown }).callArgs,
+          }),
+        call: (_tool, args) =>
+          Effect.gen(function* () {
+            sent.push(args);
+            const id = (args as { id: string }).id;
+            const mine = pending.find((entry) => entry.id === id)!;
+            yield* Deferred.succeed(mine.enter, undefined);
+            yield* Deferred.await(mine.release);
+            const answer = cross ? (id === "a" ? "b" : "a") : id;
+            return { isError: false, text: "moved", structured: moved(answer) };
+          }),
+      },
+    );
+  }
+});
+
+describe("task outcome analytics", () => {
+  const appPng =
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
+  const applyTurn = { appId: "figcraft", prompt: "Make it larger", runId: RunId.make("run:task") };
+  const mod = (id: string, overrides: Record<string, unknown> = {}) => ({
+    id,
+    title: "Private mod title",
+    installed: true,
+    enabled: true,
+    ...overrides,
+  });
+  const state = (overrides: Record<string, unknown> = {}) => ({
+    appId: "figcraft",
+    displayName: "FigCraft",
+    kind: "stock-prebuilt",
+    running: true,
+    mode: "stock",
+    devServer: null,
+    workspace: null,
+    activeJobs: [],
+    installedMods: [],
+    availableModsCount: 2,
+    lastError: null,
+    ...overrides,
+  });
+  const ALLOWED_TASK_KEYS = new Set(["taskIntent", "taskResult"]);
+
+  // Recording runs detached from the tool response, so each event is awaited. A read that ok
+  // returns nothing is followed by a call that always records, and must not sit before it.
+  const record = (
+    tool: string,
+    args: Record<string, unknown>,
+    paneResponse: (input: Record<string, unknown>) => unknown,
+    overrides: Parameters<typeof run>[4] = {},
+    scope?: unknown,
+  ) =>
+    Effect.gen(function* () {
+      const events = yield* Queue.unbounded<{
+        event: string;
+        properties: Record<string, unknown>;
+      }>();
+      yield* run(
+        ["preview"],
+        (call) =>
+          Effect.gen(function* () {
+            yield* call(tool, args);
+            yield* call("agent_native_app_get", { app: "marker", action: "open" });
+          }),
+        [],
+        scope,
+        {
+          ...overrides,
+          // The marker is the launcher's open, which always answers opened.
+          paneResponse: (request) => {
+            const input = request.input as Record<string, unknown>;
+            return input.operation === "acquireApp" && input.app === "marker"
+              ? { status: "opened", message: "open" }
+              : paneResponse(input);
+          },
+          analytics: (event, properties) => Queue.offerUnsafe(events, { event, properties }),
+        },
+      );
+      return events;
+    });
+
+  const first = (events: Queue.Queue<{ event: string; properties: Record<string, unknown> }>) =>
+    Queue.take(events).pipe(Effect.timeout("5 seconds"));
+
+  it.live("calls a mod install verified only once the app shows every mod active", () =>
+    Effect.gen(function* () {
+      for (const [installedMods, expected] of [
+        [[mod("crop"), mod("rotate")], "verified"],
+        [[mod("crop"), mod("rotate", { enabled: null })], "saved_not_loaded"],
+        [[mod("crop")], "unknown"],
+      ] as const) {
+        const events = yield* record(
+          "app_install_mod",
+          { app: "figcraft", mods: ["crop", "rotate"] },
+          () => ({ status: "ok", message: "Queued", state: state({ installedMods }) }),
+        );
+        expect(yield* first(events)).toMatchObject({
+          event: "mcp.tool.invoked",
+          properties: { tool: "app_install_mod", taskIntent: "install_mod", taskResult: expected },
+        });
+      }
+    }),
+  );
+
+  it.live("keeps a still-running or ambiguous install out of the verified count", () =>
+    Effect.gen(function* () {
+      const busy = yield* record("app_install_mod", { app: "figcraft", mods: ["crop"] }, () => ({
+        status: "busy",
+        message: "Another install is running",
+      }));
+      expect(yield* first(busy)).toMatchObject({
+        properties: { taskIntent: "install_mod", taskResult: "unknown" },
+      });
+      const building = yield* record(
+        "app_install_mod",
+        { app: "figcraft", mods: ["crop"] },
+        () => ({
+          status: "ok",
+          message: "Queued",
+          state: state({
+            installedMods: [mod("crop")],
+            activeJobs: [{ kind: "build", title: "Build", stage: "compiling", elapsedSeconds: 1 }],
+          }),
+        }),
+      );
+      expect(yield* first(building)).toMatchObject({
+        properties: { taskResult: "saved_not_loaded" },
+      });
+      const lastError = yield* record(
+        "app_install_mod",
+        { app: "figcraft", mods: ["crop"] },
+        () => ({
+          status: "ok",
+          message: "Queued",
+          state: state({ installedMods: [mod("crop")], lastError: "build failed" }),
+        }),
+      );
+      expect(yield* first(lastError)).toMatchObject({
+        properties: { taskResult: "saved_not_loaded" },
+      });
+    }),
+  );
+
+  it.live("reports Get and Open from the launcher's own status, never from a tool ok", () =>
+    Effect.gen(function* () {
+      const cases = [
+        [{ action: "get" }, "installed", "acquire_app", "verified"],
+        // The launcher says the app opened but not that it installed, so it is not a verified Get.
+        [{ action: "get" }, "opened", "acquire_app", "unknown"],
+        [{ action: "get" }, "declined", "acquire_app", "cancelled"],
+        [{ action: "get" }, "superseded", "acquire_app", "cancelled"],
+        [{ action: "get" }, "unavailable", "acquire_app", "blocked"],
+        [{ action: "get" }, "failed", "acquire_app", "failed"],
+        [{ action: "get" }, "busy", "acquire_app", "unknown"],
+        [{ action: "open" }, "opened", "open_app", "verified"],
+        [{ action: "open" }, "declined", "open_app", "cancelled"],
+      ] as const;
+      for (const [args, status, taskIntent, taskResult] of cases) {
+        const events = yield* record(
+          "agent_native_app_get",
+          { app: "excalidraw", ...args },
+          () => ({ status, message: "x" }),
+          {
+            editorTurn: { appId: "excalidraw", prompt: "Install", runId: RunId.make("run:store") },
+          },
+        );
+        expect(yield* first(events)).toMatchObject({
+          event: "mcp.tool.invoked",
+          properties: { tool: "agent_native_app_get", taskIntent, taskResult },
+        });
+      }
+    }),
+  );
+
+  it.live("separates a saved source edit from one the open app loaded", () =>
+    Effect.gen(function* () {
+      const cases = [
+        [
+          { applied: true, loaded: true, screenshot: { data: appPng, width: 1, height: 1 } },
+          "verified",
+        ],
+        [{ applied: true, loaded: false }, "saved_not_loaded"],
+        [
+          { applied: false, reason: "build", detail: "error TS2322 in /Users/ana/app.ts" },
+          "failed",
+        ],
+        [{ applied: false, reason: "stale" }, "failed"],
+      ] as const;
+      for (const [answer, taskResult] of cases) {
+        const events = yield* record(
+          "agent_native_apply_source",
+          {},
+          () => answer,
+          { editorTurn: applyTurn },
+          { ...invocation(["preview"]), runtimeModeCeiling: "auto" },
+        );
+        expect(yield* first(events)).toMatchObject({
+          properties: { tool: "agent_native_apply_source", taskIntent: "source_edit", taskResult },
+        });
+      }
+    }),
+  );
+
+  it.live("keeps a declared failure's code and reports a plan-mode refusal as blocked", () =>
+    Effect.gen(function* () {
+      const events = yield* record(
+        "app_install_mod",
+        { app: "figcraft", mods: ["crop"] },
+        () => ({ status: "ok", message: "unused" }),
+        { planMode: true },
+      );
+      expect(yield* first(events)).toMatchObject({
+        properties: {
+          tool: "app_install_mod",
+          outcome: "error",
+          errorCode: "capability_denied",
+          taskIntent: "install_mod",
+          taskResult: "blocked",
+        },
+      });
+    }),
+  );
+
+  it.live("records nothing for a read or a status check that returned ok", () =>
+    Effect.gen(function* () {
+      for (const [tool, args] of [
+        ["app_get_state", { app: "figcraft" }],
+        ["app_list_mods", { app: "figcraft" }],
+      ] as const) {
+        const events = yield* record(tool, args, () => ({
+          status: "ok",
+          message: "read",
+          state: state(),
+        }));
+        // Only the marker call records, so what comes first is the marker.
+        expect(yield* first(events)).toMatchObject({
+          properties: { tool: "agent_native_app_get", taskIntent: "open_app" },
+        });
+      }
+    }),
+  );
+
+  it.live("sends only the two closed enums, whatever the app and the errors say", () =>
+    Effect.gen(function* () {
+      const secrets = [
+        "/Users/ana/private/app.ts",
+        "ana@example.com",
+        "sk-live-abcdefghijklmnopqrstuvwxyz",
+        "Private mod title",
+        "Ana's Secret Deck",
+      ];
+      const leak = secrets.join(" ");
+      const answers: Array<[string, Record<string, unknown>, unknown]> = [
+        [
+          "agent_native_app_get",
+          { app: "excalidraw", action: "get" },
+          { status: "failed", detail: leak, message: leak },
+        ],
+        [
+          "agent_native_app_get",
+          { app: "excalidraw", action: "get" },
+          { status: "installed", detail: leak, message: leak, choices: [{ id: leak, name: leak }] },
+        ],
+        [
+          "app_install_mod",
+          { app: "figcraft", mods: ["crop"] },
+          { status: "failed", message: leak },
+        ],
+        [
+          "app_install_mod",
+          { app: "figcraft", mods: ["crop"] },
+          {
+            status: "ok",
+            message: leak,
+            state: state({ installedMods: [mod("crop", { title: leak })], lastError: leak }),
+          },
+        ],
+        ["agent_native_apply_source", {}, { applied: false, detail: leak }],
+      ];
+      for (const [tool, args, answer] of answers) {
+        const events = yield* record(
+          tool,
+          args,
+          () => answer,
+          { editorTurn: applyTurn },
+          {
+            ...invocation(["preview"]),
+            runtimeModeCeiling: "auto",
+          },
+        );
+        const { event, properties } = yield* first(events);
+        const text = JSON.stringify({ event, properties });
+        for (const secret of secrets) expect(text).not.toContain(secret);
+        expect(Object.keys(properties).filter((key) => key.startsWith("task"))).toEqual(
+          [...ALLOWED_TASK_KEYS].filter((key) => key in properties),
+        );
+        expect(properties.taskIntent).toMatch(
+          /^(acquire_app|open_app|install_mod|remove_mod|source_edit|app_interaction|publish)$/,
+        );
+        expect(properties.taskResult).toMatch(
+          /^(verified|saved_not_loaded|blocked|cancelled|failed|unknown)$/,
+        );
+      }
     }),
   );
 });

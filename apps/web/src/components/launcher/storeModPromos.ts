@@ -465,6 +465,12 @@ const picks = [
     search: "merge shades",
   },
   {
+    id: "openpencil-copy-all-text",
+    appId: "openpencil",
+    name: msg("Copy all text"),
+    search: "copy all text",
+  },
+  {
     id: "univer-agent-mentions",
     appId: "univer",
     name: msg("Agent mentions"),
@@ -682,6 +688,12 @@ const picks = [
     appId: "figcraft",
     name: msg("Stress test text", { $context: "FigCraft Text menu command" }),
     search: "stress test text",
+  },
+  {
+    id: "figcraft-pdf-page-order",
+    appId: "figcraft",
+    name: msg("PDF page order"),
+    search: "pdf page order export selected frames",
   },
   {
     id: "figcraft-check-tap-zones",

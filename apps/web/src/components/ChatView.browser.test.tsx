@@ -68,22 +68,31 @@ const PNG = Uint8Array.from(
 );
 
 /** Accepts every attachment upload without sending its bytes, until disposed. */
-function acceptAttachmentUploads(): Disposable {
-  const mint = answerRpc(WS_METHODS.attachmentsCreateUploadUrl, () =>
-    Effect.succeed({ attachmentId: "upload-1", relativeUrl: "/upload", expiresAt: 0 }),
-  );
+function acceptAttachmentUploads() {
+  const bytes = new Map<string, Blob>();
+  let index = 0;
+  const mint = answerRpc(WS_METHODS.attachmentsCreateUploadUrl, () => {
+    const attachmentId = `upload-${++index}`;
+    return Effect.succeed({ attachmentId, relativeUrl: `/${attachmentId}`, expiresAt: 0 });
+  });
   // Sending verifies each ready upload still exists on the server.
   const verify = answerRpc(WS_METHODS.assetsCreateUrl, () =>
     Effect.succeed({ relativeUrl: "/upload-1", expiresAt: 0 }),
   );
   const status = vi.spyOn(XMLHttpRequest.prototype, "status", "get").mockReturnValue(200);
+  const open = vi.spyOn(XMLHttpRequest.prototype, "open");
   const send = vi.spyOn(XMLHttpRequest.prototype, "send").mockImplementation(function (
     this: XMLHttpRequest,
+    body,
   ) {
+    const url = open.mock.calls[open.mock.contexts.indexOf(this)]?.[1];
+    if (body instanceof Blob && url) bytes.set(new URL(url).pathname.slice(1), body);
     queueMicrotask(() => this.dispatchEvent(new ProgressEvent("load")));
   });
   return {
+    bytes,
     [Symbol.dispose]: () => {
+      open.mockRestore();
       send.mockRestore();
       status.mockRestore();
       mint[Symbol.dispose]();
@@ -982,6 +991,67 @@ it("retains each thread's diff selection when returning from another thread or S
     kind: "turn",
     turnId: a.runs[0]!.id,
   });
+});
+
+it.each(["picker", "stash"])("delivers both same-name files from the %s", async (route) => {
+  const thread = threadWithHistory("same-name-" + route, 1);
+  using _environment = installFakeEnvironment([thread], { acceptCommands: true });
+  __setClientSettingsForTests({
+    ...DEFAULT_CLIENT_SETTINGS,
+    onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
+  });
+  const router = getRouter(
+    createMemoryHistory({ initialEntries: [`/${ENVIRONMENT_ID}/${thread.id}`] }),
+  );
+  await router.load();
+  await using _app = await render(<AppRoot router={router} />, {
+    // AppRoot brings its own router.
+    router: false,
+  });
+  using uploads = acceptAttachmentUploads();
+  const editor = page.getByTestId("composer-editor");
+  await expect.element(editor).toBeVisible();
+  await waitForProject(scopeProjectRef(ENVIRONMENT_ID, PROJECT_ID));
+  await userEvent.click(editor);
+  const pick = (text: string) => {
+    const input = document.querySelector<HTMLInputElement>(
+      'form[data-chat-composer-form] input[type="file"]',
+    )!;
+    const transfer = new DataTransfer();
+    transfer.items.add(new File([text], "report.csv", { type: "text/csv" }));
+    input.files = transfer.files;
+    input.dispatchEvent(new Event("change", { bubbles: true }));
+  };
+  const first = "qty\n101\n";
+  const second = "qty\n202\n";
+  const files = () =>
+    useComposerDraftStore.getState().getComposerDraft(scopeThreadRef(ENVIRONMENT_ID, thread.id))
+      ?.files;
+  pick(first);
+  await vi.waitFor(() => expect(files()?.[0]?.uploadedAttachmentId).toBe("upload-1"));
+  if (route === "stash") {
+    await userEvent.keyboard("{ControlOrMeta>}s{/ControlOrMeta}");
+    await expect.element(page.getByRole("button", { name: /^Stashed prompts/ })).toBeVisible();
+  }
+  pick(second);
+  if (route === "stash") {
+    await vi.waitFor(() => expect(files()?.[0]?.uploadedAttachmentId).toBe("upload-2"));
+    await userEvent.click(page.getByRole("button", { name: /^Stashed prompts/ }));
+    await userEvent.click(page.getByRole("button", { name: /^Restore stashed prompt/ }));
+    await vi.waitFor(() => expect(usePromptStashStore.getState().entries).toEqual([]));
+  }
+  editor.element().focus();
+  await userEvent.keyboard("{End}Compare{Enter}");
+  const sent = () => dispatchedCommands().find((cmd) => cmd.type === "message.dispatch");
+  await vi.waitFor(() => expect(sent()).toBeDefined());
+  const attachments = sent()?.attachments ?? [];
+  expect(sent()?.context?.records).toEqual(
+    attachments.map(({ id }) => expect.objectContaining({ kind: "file", attachmentId: id })),
+  );
+  const delivered = await Promise.all(
+    attachments.map((file) => uploads.bytes.get(file.id)?.text()),
+  );
+  expect(delivered).toEqual(route === "stash" ? [second, first] : [first, second]);
 });
 
 it("a stashed prompt ending in a file chip restores with the chip", async () => {
