@@ -135,6 +135,19 @@ describe("desktop client analytics", () => {
     expect(JSON.stringify(sent)).not.toContain("private-project");
   });
 
+  it.each([
+    "blocked-preview",
+    "operation-unavailable",
+    "stale-revision",
+    "deletion-prevented",
+    "no-change",
+  ])("retains the approved mod failure category %s", (errorCategory) => {
+    const sent: TelemetryTrackInput[] = [];
+    setDesktopEventTransportForTest((_, input) => sent.push(input));
+    trackDesktopEvent("desktop.mod.install_finished", { outcome: "failed", errorCategory }, ENV_ID);
+    expect(sent[0]?.properties?.errorCategory).toBe(errorCategory);
+  });
+
   it("keeps reviewed install metadata but drops untrusted job fields", () => {
     const sent: TelemetryTrackInput[] = [];
     setDesktopEventTransportForTest((_, input) => sent.push(input));
