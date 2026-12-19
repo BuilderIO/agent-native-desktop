@@ -625,9 +625,10 @@ describe("DesktopLifecycle", () => {
       }),
   );
 
-  it.effect("relaunches without the app link that launched it", () =>
+  it.effect("asks before discarding unsaved edits on restart and omits the startup link", () =>
     Effect.gen(function* () {
       const relaunched = yield* Deferred.make<Electron.RelaunchOptions>();
+      const first = Promise.withResolvers<string>();
       const layerEnvironment = Layer.succeed(DesktopEnvironment.DesktopEnvironment, {
         platform: "linux",
         isDevelopment: false,
@@ -638,7 +639,10 @@ describe("DesktopLifecycle", () => {
             new Map(),
             Effect.void,
             () => Effect.void,
-            (options) => Deferred.succeed(relaunched, options).pipe(Effect.asVoid),
+            (options) => {
+              first.resolve("restarted");
+              return Deferred.succeed(relaunched, options).pipe(Effect.asVoid);
+            },
           ),
         ),
         Layer.provideMerge(layerElectronTheme),
@@ -652,8 +656,37 @@ describe("DesktopLifecycle", () => {
       const options = yield* Effect.gen(function* () {
         const lifecycle = yield* DesktopLifecycle.DesktopLifecycle;
         yield* (yield* DesktopShutdown.DesktopShutdown).markComplete;
-        yield* lifecycle.relaunch("network access changed");
-        return yield* Deferred.await(relaunched);
+        const host = Object.assign(new NodeEvents.EventEmitter(), {
+          isDestroyed: () => false,
+          webContents: {
+            executeJavaScript: async () => ({
+              synced: true,
+              frames: [{ id: "wordcraft", title: "WordCraft", unsaved: "true" }],
+            }),
+          },
+        });
+        const stop = watchUnsavedEditors(host as unknown as Electron.BrowserWindow);
+        let prompts = 0;
+        setUnsavedEditorsDeps({
+          showMessageBox: async () => {
+            first.resolve("asked");
+            return { response: prompts++, checkboxChecked: false };
+          },
+        });
+        try {
+          yield* lifecycle.relaunch("network access changed");
+          assert.equal(yield* Effect.promise(() => first.promise), "asked");
+          yield* Effect.yieldNow;
+          assert.isFalse(yield* Ref.get((yield* DesktopState.DesktopState).quitting));
+          assert.isFalse(yield* Deferred.isDone(relaunched));
+          yield* lifecycle.relaunch("network access changed");
+          const result = yield* Deferred.await(relaunched);
+          assert.equal(prompts, 2);
+          return result;
+        } finally {
+          stop();
+          setUnsavedEditorsDeps(undefined);
+        }
       }).pipe(
         Effect.provide(layer),
         Effect.provideService(HostProcess.ExecutablePath, "/opt/T3 Code/t3code"),
