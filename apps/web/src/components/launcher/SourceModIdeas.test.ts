@@ -50,6 +50,7 @@ it("gives each FigCraft, PDFCraft, Squoosh and openDAW mod its own card", () => 
         "Classic UI",
         "Pinned Swatches",
         "Export sets",
+        "PDF page order",
         "Merge shades",
         "Compare gaps",
         "Stress test text",

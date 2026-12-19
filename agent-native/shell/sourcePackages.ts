@@ -36,6 +36,7 @@ import agentInbox from "../mods/t3/agent-inbox/mod.json" with { type: "json" };
 import figcraftClassic from "../mods/figcraft/figcraft-classic/mod.json" with { type: "json" };
 import figcraftSwatchPinning from "../mods/figcraft/figcraft-swatch-pinning/mod.json" with { type: "json" };
 import figcraftExportPresets from "../mods/figcraft/figcraft-export-presets/mod.json" with { type: "json" };
+import figcraftPdfPageOrder from "../mods/figcraft/figcraft-pdf-page-order/mod.json" with { type: "json" };
 import figcraftMergeShades from "../mods/figcraft/figcraft-merge-shades/mod.json" with { type: "json" };
 import figcraftCompareGaps from "../mods/figcraft/figcraft-compare-gaps/mod.json" with { type: "json" };
 import figcraftStressTestText from "../mods/figcraft/figcraft-stress-test-text/mod.json" with { type: "json" };
@@ -281,6 +282,10 @@ export const sourcePackages = {
     manifest: figcraftExportPresets,
     patchId: "a446f1223163035ff6acd6970cb93e8473a899ca8d8637dffb5234fbce1a80d6",
     previousPatchIds: ["686f52b2c3646d99ad0992a943d0d0aa92c121ee67009c9415972f5d3c385d98"],
+  },
+  "figcraft-pdf-page-order": {
+    manifest: figcraftPdfPageOrder,
+    patchId: "ec8f0689b34dd70cbaa0157d7cd5b5ce481a394214efd8fc1662b307d3d70a8f",
   },
   "figcraft-merge-shades": {
     manifest: figcraftMergeShades,

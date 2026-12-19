@@ -157,6 +157,7 @@ it("allows hash-named earlier patches without changing the package digest and re
 it("validates additional source patches against their editor path policies", () => {
   for (const id of [
     "excalidraw-agent-mentions",
+    "figcraft-pdf-page-order",
     "figcraft-merge-shades",
     "deckcraft-estimate-pacing",
     "deckcraft-flag-overflow",

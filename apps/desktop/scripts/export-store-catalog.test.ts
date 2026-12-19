@@ -68,6 +68,17 @@ it.layer(NodeServices.layer)("Desktop Store catalog", (it) => {
           screenshots: expect.arrayContaining([expect.stringMatching(/\/figcraft-\d\.webp$/)]),
         }),
       );
+      const pdfOrder = "agent-native/mods/figcraft/figcraft-pdf-page-order/assets";
+      expect(catalog.mods).toContainEqual(
+        expect.objectContaining({
+          id: "figcraft-pdf-page-order",
+          appId: "figcraft",
+          name: "PDF page order",
+          icon: `${pdfOrder}/icon.svg`,
+          screenshots: [`${pdfOrder}/preview-1.webp`, `${pdfOrder}/preview-2.webp`],
+          promo: `${pdfOrder}/preview-1.webp`,
+        }),
+      );
       expect(catalog.apps).toContainEqual(
         expect.objectContaining({
           id: "zen",

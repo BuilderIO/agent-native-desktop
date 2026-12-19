@@ -106,6 +106,7 @@ const mods = new Map([
     "excalidraw-insert-equation",
     "figcraft-swatch-pinning",
     "figcraft-export-presets",
+    "figcraft-pdf-page-order",
     "figcraft-merge-shades",
     "figcraft-compare-gaps",
     "figcraft-stress-test-text",
