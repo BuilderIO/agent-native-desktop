@@ -107,6 +107,7 @@ const nativeReloadIds = new Set([
   "mixxx",
   "drawio",
   "compositor",
+  "bruno",
   "rustyfiles",
 ]);
 

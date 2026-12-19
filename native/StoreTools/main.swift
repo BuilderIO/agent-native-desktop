@@ -26,6 +26,11 @@ final class StoreTool: NSObject, NSApplicationDelegate {
             title = "Compare edits"
             symbol = "rectangle.lefthalf.filled"
             openTool = CompareEdits().show
+        case "com.usebruno.app":
+            guard let check = BrunoCheck(rawValue: args[5]) else { return nil }
+            title = check.title
+            symbol = check.symbol
+            openTool = BrunoPanel(check).show
         case "com.rustyfiles.mac":
             title = "Compare folders"
             symbol = "folder.badge.questionmark"

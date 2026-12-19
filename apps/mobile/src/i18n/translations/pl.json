@@ -6661,5 +6661,9 @@
   "2d66835613da4064": "Porównaj wersje",
   "af88994e6b735aa6": "Z paska menu sprawdź zmiany etykiet i połączeń między dwoma zapisanymi diagramami.",
   "dedc70b3816cb5c5": "Z paska menu znajdź wolne końce linii przy kształtach w zapisanym diagramie.",
-  "ff995d2829550c95": "Sprawdź luźne łączniki"
+  "ff995d2829550c95": "Sprawdź luźne łączniki",
+  "07062e58af01d0f0": "Znajdź brakujące zmienne oraz zmiany flag aktywności i tajności w dwóch eksportach JSON z Bruno. Wartości pozostają ukryte.",
+  "35ac59a1bca3b482": "Porównaj foldery, metody i nazwy parametrów zapytań w eksportach JSON z Postman i Bruno.",
+  "38e2ca6d8dc48a12": "Porównaj środowiska",
+  "ae330bdef09d048f": "Sprawdź import z Postman"
 }

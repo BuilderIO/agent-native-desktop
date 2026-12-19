@@ -6659,5 +6659,9 @@
   "2d66835613da4064": "Jämför versioner",
   "af88994e6b735aa6": "Granska ändringar av etiketter och kopplingar mellan två sparade diagram via menyraden.",
   "dedc70b3816cb5c5": "Hitta lösa ändar nära former i ett sparat diagram via menyraden.",
-  "ff995d2829550c95": "Kontrollera lösa kopplingar"
+  "ff995d2829550c95": "Kontrollera lösa kopplingar",
+  "07062e58af01d0f0": "Hitta saknade variabler och ändringar av flaggorna för aktivering och sekretess i två JSON-exporter från Bruno. Värdena visas inte.",
+  "35ac59a1bca3b482": "Jämför mappar, metoder och namn på frågeparametrar i JSON-exporter från Postman och Bruno.",
+  "38e2ca6d8dc48a12": "Jämför miljöer",
+  "ae330bdef09d048f": "Kontrollera Postman-import"
 }
