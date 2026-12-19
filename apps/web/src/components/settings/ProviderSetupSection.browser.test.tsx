@@ -16,6 +16,7 @@ const setup = vi.hoisted(() => ({
   installation: null as ProviderInstallState | null,
   authState: vi.fn(() => "auth"),
   installState: vi.fn(() => "installation"),
+  readPreparedConnection: vi.fn(),
   startAuth: vi.fn(),
   completeAuth: vi.fn(),
   respondAuth: vi.fn(),
@@ -28,6 +29,10 @@ const setup = vi.hoisted(() => ({
   openExternal: vi.fn(),
 }));
 
+vi.mock(import("../../state/session"), async (original) => ({
+  ...(await original()),
+  readPreparedConnection: setup.readPreparedConnection,
+}));
 vi.mock(import("../../state/server"), async (original) => {
   const actual = await original();
   return {
@@ -157,6 +162,7 @@ async function renderSetup(options: SectionOptions = {}) {
 
 function resetSetup() {
   vi.clearAllMocks();
+  setup.readPreparedConnection.mockReset().mockReturnValue(null);
   setup.auth = authState();
   setup.installation = {
     driver: ProviderDriverKind.make("antigravity"),
@@ -359,6 +365,53 @@ describe("Claude sign-in", () => {
     );
   }
 
+  it.each([
+    ["PrimaryConnectionTarget", "http://127.0.0.1:4000", "server"],
+    ["SshConnectionTarget", "http://127.0.0.1:4000", "client"],
+    ["BearerConnectionTarget", "https://remote.invalid", "client"],
+  ])("selects the callback at sign-in for %s", async (tag, httpBaseUrl, callbackMode) => {
+    resetSetup();
+    setup.auth = authState({
+      instanceId: claudeId,
+      phase: "idle",
+      flowId: null,
+      authorizationUrl: null,
+    });
+    await using screen = await renderClaude();
+    setup.readPreparedConnection.mockReturnValue({ httpBaseUrl, target: { _tag: tag } });
+    await screen.getByRole("button", { name: "Sign in" }).click();
+    expect(setup.readPreparedConnection).toHaveBeenCalledWith(environmentId);
+    expect(setup.startAuth).toHaveBeenCalledExactlyOnceWith({
+      environmentId,
+      input: { instanceId: claudeId, callbackMode },
+    });
+  });
+
+  it("honors the advertised callback type and hides the field for automatic redirects", async () => {
+    resetSetup();
+    const interaction = {
+      type: "browser" as const,
+      id: "browser",
+      url,
+      requiresConsent: false,
+      acceptsCallback: true,
+    };
+    setup.auth = authState({ interaction: { ...interaction, callbackKind: "code" } });
+    await using screen = await renderSetup();
+    expect(screen.callbackInput().type).toBe("password");
+    expect(screen.occurrences("Paste sign-in code")).toBe(1);
+    setup.auth = authState({ interaction: { ...interaction, callbackKind: "url" } });
+    await publish();
+    expect(screen.callbackInput().type).toBe("url");
+    setup.auth = authState({
+      interaction: { ...interaction, callbackKind: "code", acceptsCallback: false },
+    });
+    await publish();
+    expect(screen.callbackInput()).toBeNull();
+    await screen.click("Open browser");
+    expect(setup.openExternal).toHaveBeenCalledExactlyOnceWith(url);
+  });
+
   it("submits a pasted code once and stops offering it during verification", async () => {
     resetSetup();
     setup.auth = waiting("flow-1");
@@ -387,7 +440,10 @@ describe("Claude sign-in", () => {
       expect(screen.getByRole("button", { name }).query()).toBeNull();
     }
     await screen.getByRole("button", { name: "Retry sign-in" }).click();
-    expect(setup.startAuth).toHaveBeenCalledTimes(1);
+    expect(setup.startAuth).toHaveBeenCalledExactlyOnceWith({
+      environmentId,
+      input: { instanceId: claudeId, callbackMode: "client" },
+    });
     setup.auth = waiting("flow-2");
     await publish();
     await screen.getByLabelText("Paste sign-in code").fill("retry-code");

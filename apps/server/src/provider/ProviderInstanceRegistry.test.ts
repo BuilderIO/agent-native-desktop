@@ -599,7 +599,7 @@ describe("ProviderInstanceRegistry — multi-instance codex slice", () => {
     }).pipe(Effect.provide(layerTest)),
   );
 
-  it.live("runs Codex and Claude readiness probes from configured tilde paths", () =>
+  it.live("resolves tilde paths for Codex and Claude probes and Claude sign-out", () =>
     Effect.gen(function* () {
       if (yield* HostProcess.isWindows) return;
 
@@ -650,6 +650,7 @@ describe("ProviderInstanceRegistry — multi-instance codex slice", () => {
         installed: true,
         version: "2.1.219",
       });
+      expect((yield* claude!.auth!.logout(Effect.void)).phase).toBe("idle");
     }).pipe(Effect.provide(layerTest)),
   );
 

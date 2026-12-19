@@ -17,7 +17,7 @@ import {
   ProviderSetupError,
   type ServerProvider,
 } from "@t3tools/contracts";
-import { isLoopbackHost } from "@t3tools/shared/preview";
+import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { T, useGT, useMessages } from "gt-react";
 import {
@@ -51,7 +51,6 @@ import {
   type OnboardingPlanSummary,
 } from "../../onboarding/simpleOnboarding.logic";
 import { appAtomRegistry } from "../../rpc/atomRegistry";
-import { useEnvironmentHttpBaseUrl } from "../../state/environments";
 import { useEnvironmentQuery } from "../../state/query";
 import {
   EMPTY_SERVER_PROVIDERS,
@@ -60,7 +59,7 @@ import {
 } from "../../state/server";
 import {
   readEnvironmentScope,
-  readPreparedConnection,
+  usePreparedConnection,
   useEnvironmentScope,
 } from "../../state/session";
 import { useAtomCommand } from "../../state/use-atom-command";
@@ -80,15 +79,16 @@ import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import { SidebarInset } from "../ui/sidebar";
 import { Spinner } from "../ui/spinner";
+import {
+  isLocalConnection,
+  prefersClientCallback,
+  readProviderAuthCallbackMode,
+} from "../settings/providerSignInRouting";
 import { WorkspacePageHeader } from "../WorkspacePageHeader";
 
 const CODEX_DRIVER = ProviderDriverKind.make("codex");
 const PROVIDER_CHECK_TIMEOUT_MS = 30_000;
 const isProviderSetupError = Schema.is(ProviderSetupError);
-
-const isLoopbackUrl = (url: string | null) => url !== null && isLoopbackHost(new URL(url).hostname);
-
-const prefersClientCallback = (local: boolean) => !local || window.desktopBridge !== undefined;
 
 function PlanIcon({
   plan,
@@ -617,8 +617,7 @@ function CliPlanConnectStep({
   const target = { environmentId, input: { instanceId } };
 
   const persistInstance = usePersistEnvironmentProviderInstanceMutation(environmentId);
-  const httpBaseUrl = useEnvironmentHttpBaseUrl(environmentId);
-  const local = isLoopbackUrl(httpBaseUrl);
+  const local = isLocalConnection(Option.getOrNull(usePreparedConnection(environmentId)));
   const clientCallback = plan === "chatgpt" && prefersClientCallback(local);
   const remoteWeb = clientCallback && !window.desktopBridge;
 
@@ -746,8 +745,9 @@ function CliPlanConnectStep({
     setStep("signing-in");
     const returnUrl = new URL(window.location.href);
     returnUrl.hash = `agents:${environmentId}`;
-    const isLocal = isLoopbackUrl(readPreparedConnection(environmentId)?.httpBaseUrl ?? null);
-    const useClientCallback = plan === "chatgpt" && prefersClientCallback(isLocal);
+    const callbackMode = readProviderAuthCallbackMode(environmentId);
+    const useClientCallback =
+      plan === "chatgpt" && prefersClientCallback(callbackMode === "server");
 
     const started = await runCommand(
       () =>
@@ -761,28 +761,34 @@ function CliPlanConnectStep({
                   returnUrl: returnUrl.toString(),
                   callbackMode: useClientCallback ? "client" : "server",
                 }
-              : { instanceId },
+              : { instanceId, callbackMode },
         }),
       gt("Could not start sign-in. Please try again."),
     );
     if (!started || signal.aborted) return;
     setStartedAuth(started);
 
-    // For Claude, `claude auth login` opens the system browser directly with its localhost callback.
-    // For ChatGPT, the client opens the browser URL returned by the auth flow.
-    if (
-      plan === "chatgpt" &&
-      started.flowId !== null &&
-      !(useClientCallback && !window.desktopBridge)
-    ) {
-      const immediateUrl = settleAuthorizationPage(started, started.flowId);
+    if (started.flowId !== null && !(useClientCallback && !window.desktopBridge)) {
+      const settlePage = (state: ProviderAuthState | null) => {
+        const page = settleAuthorizationPage(state, started.flowId);
+        // Older servers let Claude open its own browser, then print a separate fallback link.
+        if (
+          plan === "claude" &&
+          state?.phase === "waiting" &&
+          state.flowId === started.flowId &&
+          (state.interaction?.type !== "browser" || state.interaction.callbackKind !== "code")
+        )
+          return null;
+        return page;
+      };
+      const immediateUrl = settlePage(started);
       const page =
         immediateUrl !== undefined
           ? immediateUrl
           : await waitForQuerySettled({
               registry: appAtomRegistry,
               atom: serverEnvironment.providerAuthState(target),
-              settle: (state) => settleAuthorizationPage(state, started.flowId),
+              settle: settlePage,
               signal,
             });
       if (page && !signal.aborted) {
@@ -1228,7 +1234,9 @@ function CliPlanConnectStep({
 
           {auth?.flowId &&
           auth.phase === "waiting" &&
-          (plan === "claude" || authUrl || remoteWeb) ? (
+          (plan === "claude"
+            ? auth.interaction?.type !== "browser" || auth.interaction.acceptsCallback
+            : authUrl || remoteWeb) ? (
             <div className="mt-4 w-full border-t border-border/50 pt-3 text-left">
               <button
                 type="button"
