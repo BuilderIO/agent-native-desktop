@@ -72,6 +72,7 @@ type Item = {
   messageId?: MessageId;
   proceed?: (() => void) | undefined;
   needsSpace?: boolean;
+  failureCategory?: "unknown" | "timeout";
   repair?: boolean;
   redirected?: boolean;
   interrupt?: (() => void) | undefined;
@@ -802,6 +803,7 @@ async function dispatch(
       },
     });
     if (stopped || !terminal) {
+      if (!terminal && !signal.aborted) item.failureCategory = "timeout";
       item.cancel();
       return false;
     }
@@ -962,7 +964,13 @@ export function startAppInstall(appId: string, current: () => boolean, options: 
     session.thread = create(created, options)
       .catch(() => null)
       .then((ref) => {
-        if (!ref) for (const item of created.items) item.cancel();
+        if (!ref) {
+          // Dismissing setup already withdrew its selection. A pending one failed to get a thread.
+          for (const item of created.items) {
+            if (pending(item)) item.failureCategory = "unknown";
+            item.cancel();
+          }
+        }
         return ref;
       });
   }
@@ -1068,6 +1076,9 @@ export function startAppInstall(appId: string, current: () => boolean, options: 
   let result: Promise<boolean> | undefined;
   return {
     thread: owner.thread,
+    get failureCategory() {
+      return item.failureCategory;
+    },
     signal,
     finish,
     cancel,

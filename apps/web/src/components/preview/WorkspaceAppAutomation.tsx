@@ -341,7 +341,7 @@ export function WorkspaceAppAutomation({
                   ? await manageInstalledApp(
                       scopeThreadRef(environmentId, ThreadId.make(request.threadId)),
                       input,
-                      !disposed && isVisible(request.threadId),
+                      () => !disposed && isVisible(request.threadId),
                     )
                   : isVisible(request.threadId)
                     ? await manageApp({

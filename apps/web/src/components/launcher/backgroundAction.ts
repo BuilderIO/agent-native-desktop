@@ -183,11 +183,34 @@ export function permitsBackgroundTool(
     (input.action === "state" || input.action === "listMods")
   );
 }
+
+function latestRun(thread: ScopedThreadRef) {
+  return appAtomRegistry
+    .get(environmentThreadDetails.quietThreadAtom(thread))
+    ?.projection.runs.at(-1);
+}
+
+function liveActionRun(thread: ScopedThreadRef) {
+  const shell = readThreadShell(thread);
+  const run = latestRun(thread);
+  if (
+    !run ||
+    !["running", "waiting"].includes(run.status) ||
+    !isLiveAppChat(shell) ||
+    shell.source.latestRunStopRequested ||
+    globalThis.navigator?.onLine === false ||
+    exploringWithoutAI() ||
+    readPrimaryEnvironmentId() !== thread.environmentId
+  )
+    return;
+  return run;
+}
+
 const pending = new Map<string, Promise<Result>>();
 export async function manageInstalledApp(
   thread: ScopedThreadRef,
   input: typeof AppManageRequest.Type,
-  visible: boolean,
+  visible: () => boolean,
 ): Promise<Result> {
   if (
     !input.app ||
@@ -205,13 +228,11 @@ export async function manageInstalledApp(
       return unavailable;
     return item.claim();
   }
-  if (!visible) return unavailable;
+  if (!visible()) return unavailable;
   if (input.action === "uninstall" || input.action === "restore" || input.action === "update") {
     const prior = saved({ action: input.action, appId: input.app, modId: input.modId });
     if (prior?.threadId === thread.threadId) {
-      const latest = appAtomRegistry
-        .get(environmentThreadDetails.quietThreadAtom(thread))
-        ?.projection.runs.at(-1);
+      const latest = latestRun(thread);
       if (!latest || !prior.messageId || latest.userMessageId === prior.messageId)
         return unavailable;
     }
@@ -221,8 +242,10 @@ export async function manageInstalledApp(
     return input.action === "update" && updateMod
       ? updateMod(input.app, input.modId, thread, signal)
       : unavailable;
+  const runId = input.action === "uninstall" ? liveActionRun(thread)?.id : undefined;
+  const currentChat = () => !!runId && visible() && liveActionRun(thread)?.id === runId;
   const { installedAction } = await import("./installedAction");
-  return installedAction(input.app, input.action, signal, thread);
+  return installedAction(input.app, input.action, signal, thread, currentChat);
 }
 
 async function dispatch(
@@ -301,20 +324,7 @@ async function dispatch(
   let attempts = 0;
   function claim(): Promise<Result> {
     if (!thread) return Promise.resolve(unavailable);
-    const shell = readThreadShell(thread);
-    const latest = appAtomRegistry
-      .get(environmentThreadDetails.quietThreadAtom(thread))
-      ?.projection.runs.at(-1);
-    if (
-      signal.aborted ||
-      !isLiveAppChat(shell) ||
-      shell.source.latestRunStopRequested ||
-      latest?.userMessageId !== messageId ||
-      !["running", "waiting"].includes(latest.status) ||
-      globalThis.navigator?.onLine === false ||
-      exploringWithoutAI() ||
-      readPrimaryEnvironmentId() !== environmentId
-    )
+    if (signal.aborted || liveActionRun(thread)?.userMessageId !== messageId)
       return Promise.resolve(unavailable);
     if (running) return running;
     if (receipt && (receipt.status !== "failed" || request.retryable === false || attempts >= 2))

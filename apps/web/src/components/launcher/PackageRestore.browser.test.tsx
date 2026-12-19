@@ -84,7 +84,7 @@ vi.mock("./modJobGateway", () => ({
           app: "figcraft",
           action: prompt.includes("restore") ? "restore" : "update",
         },
-        false,
+        () => false,
       );
       agent.receipts(result);
       run.status = "completed";

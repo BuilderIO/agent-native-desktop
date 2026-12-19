@@ -12,14 +12,14 @@ import {
   t3App,
 } from "./library";
 import type { MouseEvent as ReactMouseEvent } from "react";
-import { FLUSH_EDITORS_EVENT } from "@agent-native/shell/unsavedEditors";
+import { FLUSH_EDITORS_EVENT, protectedEditors } from "@agent-native/shell/unsavedEditors";
 import { isSourceEditableEditor } from "@agent-native/shell/editorSources";
 import type { useGT } from "gt-react";
 import { confirmDesktopAction } from "../desktopUpdate.toast";
 import { hasLocalWebMods } from "./LocalWebMods";
 import { isExternalNativeApp, nativeExternalStatus } from "./nativeExternalClient";
 import { source } from "./sourceClient";
-import { removeWithRecovery } from "./removalRecovery";
+import { removeWithRecovery, type RemovalStatus } from "./removalRecovery";
 import { forgetAppGets, hasPendingGets } from "./reviewedGetQueue";
 import { contextMenuSourceOf } from "~/contextMenuSource";
 import { readLocalApi } from "~/localApi";
@@ -37,8 +37,18 @@ async function unsavedEditor(id: string) {
   if (!frames.length) return false;
   const pending: Promise<boolean>[] = [];
   window.dispatchEvent(new CustomEvent(FLUSH_EDITORS_EVENT, { detail: { pending } }));
-  await Promise.allSettled(pending);
-  return frames.some((frame) => frame.dataset.unsavedChanges === "true");
+  const replies = await Promise.allSettled(pending);
+  const synced = replies.every((reply) => reply.status === "fulfilled" && reply.value);
+  if (frames.some((frame) => !frame.isConnected)) return true;
+  return (
+    protectedEditors({
+      synced,
+      frames: frames.map((frame) => ({
+        id: frame.dataset.editorId,
+        unsaved: frame.dataset.unsavedChanges ?? null,
+      })),
+    })?.length !== 0
+  );
 }
 
 type Details = {
@@ -133,12 +143,34 @@ async function uninstallDetails(
   };
 }
 
-export async function uninstallApp(app: ArtcraftApp | ShellAppEntry, gt: ReturnType<typeof useGT>) {
+const uninstalling = new Set<string>();
+
+export async function uninstallApp(
+  app: ArtcraftApp | ShellAppEntry,
+  gt: ReturnType<typeof useGT>,
+  currentChat?: () => boolean,
+): Promise<RemovalStatus> {
+  if (currentChat && "appId" in app) return "unavailable";
+  const key = "appId" in app ? `workspace:${shellAppKey(app)}` : app.id;
+  if (uninstalling.has(key)) return "busy";
+  uninstalling.add(key);
+  try {
+    return await confirmUninstall(app, gt, currentChat);
+  } finally {
+    uninstalling.delete(key);
+  }
+}
+
+async function confirmUninstall(
+  app: ArtcraftApp | ShellAppEntry,
+  gt: ReturnType<typeof useGT>,
+  currentChat?: () => boolean,
+): Promise<RemovalStatus> {
   const receipt = "appId" in app ? undefined : removalReceipt(app.id);
   async function uninstallEditor(target: ArtcraftApp, approved?: Details) {
     const appId = target.id;
     const attached = approved?.ids ?? approved?.names;
-    await removeWithRecovery({ appId }, async (signal) => {
+    const remove = async (signal?: AbortSignal): Promise<RemovalStatus> => {
       if (!receipt || removalReceipt(appId) !== receipt || signal?.aborted) return "declined";
       if (hasPendingGets(appId)) return "busy";
       const current = await uninstallDetails(target, gt);
@@ -146,7 +178,12 @@ export async function uninstallApp(app: ArtcraftApp | ShellAppEntry, gt: ReturnT
       const mods = current?.ids ?? current?.names;
       if (mods?.some((id) => !attached?.includes(id)) || (attached?.length && !mods))
         return "declined";
-      if (signal?.aborted || removalReceipt(appId) !== receipt || hasPendingGets(appId))
+      if (
+        signal?.aborted ||
+        (currentChat && !currentChat()) ||
+        removalReceipt(appId) !== receipt ||
+        hasPendingGets(appId)
+      )
         return "declined";
       const verify = attached?.length
         ? async () => (await uninstallDetails(target, gt))?.names?.length === 0
@@ -154,7 +191,11 @@ export async function uninstallApp(app: ArtcraftApp | ShellAppEntry, gt: ReturnT
       if (!(await removeEditor(target, verify)) || removalReceipt(appId)) return "failed";
       forgetAppGets(appId);
       return "ok";
-    });
+    };
+    // A chat request already has an agent. Only a failed menu action needs a recovery chat.
+    return currentChat
+      ? remove().catch(() => "failed" as const)
+      : removeWithRecovery({ appId }, remove);
   }
 
   if ("appId" in app || opensWebsite(app) || app.id === t3App.id) {
@@ -163,18 +204,19 @@ export async function uninstallApp(app: ArtcraftApp | ShellAppEntry, gt: ReturnT
       description: gt("This removes the app from this device. Your data and chats are kept."),
       confirm: gt("Uninstall"),
     });
-    if (!confirmed) return;
+    if (!confirmed) return "declined";
     if (!("appId" in app)) return uninstallEditor(app);
-    if (!(await closeWorkspaceAppTab(app)) || !setWorkspaceInstalled(app, false)) return;
+    if (!(await closeWorkspaceAppTab(app)) || !setWorkspaceInstalled(app, false)) return "failed";
     for (const owner of useLauncherThreads.getState().keys()) {
       forgetThreadTab(owner, `workspace:${shellAppKey(app)}`);
     }
-    return;
+    return "ok";
   }
   const [details, dirty] = await Promise.all([
     uninstallDetails(app, gt).catch(() => undefined),
     unsavedEditor(app.id),
   ]);
+  if (currentChat && !currentChat()) return "declined";
   const unsaved = dirty || details?.unsaved || (isLocalApp(app) && !app.saved);
   const names = details?.names?.every((name) => name?.trim()) ? details.names : undefined;
   const confirmed = await confirmDesktopAction({
@@ -195,7 +237,7 @@ export async function uninstallApp(app: ArtcraftApp | ShellAppEntry, gt: ReturnT
     items: names,
     confirm: gt("Uninstall"),
   });
-  if (confirmed && !unsaved) await uninstallEditor(app, details);
+  return confirmed && !unsaved ? uninstallEditor(app, details) : "declined";
 }
 
 export async function showAppMenu(
@@ -205,7 +247,7 @@ export async function showAppMenu(
     open: () => void;
     publish?: (() => void) | undefined;
     copyLink?: (() => void) | undefined;
-    uninstall?: (() => Promise<void>) | undefined;
+    uninstall?: (() => Promise<RemovalStatus>) | undefined;
   },
 ) {
   const api = readLocalApi();

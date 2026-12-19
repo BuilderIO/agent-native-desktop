@@ -9,12 +9,15 @@ import {
   ProviderInstanceId,
   ThreadId,
   type ScopedThreadRef,
+  type TelemetryTrackInput,
 } from "@t3tools/contracts";
 import { beforeEach, expect, it, vi } from "vite-plus/test";
+import { configureDesktopAnalytics, setDesktopEventTransportForTest } from "~/lib/analytics";
 import { closeConnectAi, completeConnectAi, readConnectAi } from "~/lib/connectAi";
 import { acquireFromChat, startAppInstall } from "./installChat";
 import {
   acquire,
+  acquireById,
   acquireWorkspace,
   editors,
   isAppInstalled,
@@ -39,9 +42,15 @@ const transport = vi.hoisted(() => {
     rememberThreadLayout: vi.fn(),
     createThread: vi.fn(),
     sendTurn: vi.fn(),
+    openWorkspaceApp: vi.fn(),
     store,
   };
 });
+vi.mock(import("@agent-native/shell"), async (original) => ({
+  ...(await original()),
+  workspaceAppEntries: () => [app],
+  openWorkspaceApp: transport.openWorkspaceApp,
+}));
 vi.mock("~/shortcuts/dispatcher", () => ({ dispatchMenuAction: vi.fn() }));
 vi.mock("~/appChatStore", () => ({
   rememberAppLaunch: vi.fn(),
@@ -114,6 +123,37 @@ function reconnect() {
       request,
     );
 }
+
+it.each(["opened", "superseded", "failed"])(
+  "counts a direct workspace Get once when %s",
+  async (outcome) => {
+    const events: TelemetryTrackInput[] = [];
+    setDesktopEventTransportForTest(null);
+    configureDesktopAnalytics({
+      getPrimaryEnvironmentId: () => EnvironmentId.make("local"),
+      send: (_, input) => {
+        if (input.event.startsWith("desktop.app.install")) events.push(input);
+      },
+    });
+    try {
+      transport.openWorkspaceApp.mockResolvedValue(outcome !== "failed");
+      expect((await acquireById("calendar", "get", () => outcome !== "superseded")).status).toBe(
+        outcome,
+      );
+      await acquireById("calendar", "open");
+      expect(events.map((input) => input.event)).toEqual([
+        "desktop.app.install_started",
+        outcome === "failed" ? "desktop.app.install_failed" : "desktop.app.installed",
+      ]);
+      for (const input of events)
+        expect(input.properties).toMatchObject({ appId: "calendar-2", appKind: "workspace" });
+      expect(events.some((input) => input.properties?.source === "store")).toBe(false);
+      expect(JSON.stringify(events)).not.toContain(app.profileId);
+    } finally {
+      setDesktopEventTransportForTest(null);
+    }
+  },
+);
 
 it.each(["dismiss", "no tool", "claimed"])(
   "does not register a skipped workspace selection without a matching tool (%s)",

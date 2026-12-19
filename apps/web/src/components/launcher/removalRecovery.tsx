@@ -28,6 +28,22 @@ function RemovalChat({
   );
 }
 
+export function removalResult(status: RemovalStatus) {
+  return {
+    status,
+    message:
+      status === "ok"
+        ? m(msg("Removal verified."))
+        : status === "declined"
+          ? m(msg("Removal stopped. Keep the current files and changes."))
+          : m(
+              msg(
+                "Removal could not be verified. Keep all other apps, mods and user files unchanged.",
+              ),
+            ),
+  };
+}
+
 const active = new Map<string, Promise<RemovalStatus>>();
 
 // A click authorizes exactly one target. Only a failed host operation can
@@ -71,19 +87,7 @@ export function removeWithRecovery(
           const status = signal.aborted
             ? "declined"
             : await remove(signal).catch(() => "failed" as const);
-          return {
-            status,
-            message:
-              status === "ok"
-                ? m(msg("Removal verified."))
-                : status === "declined"
-                  ? m(msg("Removal stopped. Keep the current files and changes."))
-                  : m(
-                      msg(
-                        "Removal could not be verified. Keep all other apps, mods and user files unchanged.",
-                      ),
-                    ),
-          };
+          return removalResult(status);
         },
       });
       return result.status;

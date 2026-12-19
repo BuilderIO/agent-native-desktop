@@ -2924,6 +2924,31 @@ function createSingleNativeExternalApp(
     });
   }
 
+  // prepare() can prompt for macOS Accessibility. Only ask when attaching to a managed
+  // process, never while saving a preference for a closed Ghostty.
+  async function attachGhosttyShortcuts(
+    pid: number,
+    appPath: string,
+    mods: readonly string[],
+    changedMod?: string,
+  ) {
+    if (
+      ghosttyTabs &&
+      (changedMod === undefined || changedMod === "toggle-tabs") &&
+      mods.includes("toggle-tabs")
+    ) {
+      await ghosttyTabs.prepare();
+      await ghosttyTabs.start(pid, appPath);
+    }
+    if (ghosttyHud && changedMod !== "toggle-tabs") {
+      const modes = enabledGhosttyAgentModes(mods);
+      if (modes.length > 0) {
+        await ghosttyHud.prepare();
+        await ghosttyHud.sync(pid, appPath, modes, profileDir);
+      }
+    }
+  }
+
   async function setMod(modId: string, enabled: boolean): Promise<NativeExternalAppStatus> {
     if (!supported) {
       throw new Error(`${manifest.name} mods require an Apple silicon Mac.`);
@@ -2941,28 +2966,21 @@ function createSingleNativeExternalApp(
       const nextMods = enabled
         ? [...new Set([...state.enabledMods, modId])]
         : state.enabledMods.filter((id) => id !== modId);
+      const isGhosttyHudMod = GHOSTTY_AGENT_MOD_SPECS.some((mod) => mod.id === modId);
+      const activateShortcut =
+        manifest.id === "ghostty" && enabled && (modId === "toggle-tabs" || isGhosttyHudMod);
+      const installed = activateShortcut ? await detectInstall() : null;
+      if (activateShortcut && !installed) {
+        throw new Error("Install Ghostty before enabling shortcuts.");
+      }
       const synced = await manifest.syncProfile(profileDir, new Set(nextMods), {
         ...state,
         enabledMods: nextMods,
       });
-      const isGhosttyHudMod = modId === "natural-language-terminal" || modId === "fix-this-error";
-      if (modId === "toggle-tabs" && enabled && ghosttyTabs) {
-        await ghosttyTabs.prepare();
+      if (installed) {
         const running = await readRunningLaunch();
-        if (running && running.appPath === (await detectInstall())?.appPath) {
-          await ghosttyTabs.start(running.pid, running.appPath);
-        }
-      }
-      if (isGhosttyHudMod && enabled && ghosttyHud) {
-        await ghosttyHud.prepare();
-        const running = await readRunningLaunch();
-        if (running && running.appPath === (await detectInstall())?.appPath) {
-          await ghosttyHud.sync(
-            running.pid,
-            running.appPath,
-            enabledGhosttyAgentModes(nextMods),
-            profileDir,
-          );
+        if (running && running.appPath === installed.appPath) {
+          await attachGhosttyShortcuts(running.pid, running.appPath, nextMods, modId);
         }
       }
       try {
@@ -3386,13 +3404,7 @@ function createSingleNativeExternalApp(
         running.appPath === detected.appPath
       ) {
         const currentState = await readState();
-        if (ghosttyTabs && currentState.enabledMods.includes("toggle-tabs")) {
-          await ghosttyTabs.start(running.pid, running.appPath);
-        }
-        const hudModes = enabledGhosttyAgentModes(currentState.enabledMods);
-        if (ghosttyHud && hudModes.length > 0) {
-          await ghosttyHud.sync(running.pid, running.appPath, hudModes, profileDir);
-        }
+        await attachGhosttyShortcuts(running.pid, running.appPath, currentState.enabledMods);
         // A bare Launch Services retry can race process exit and reopen the personal profile.
         if (isolatedProfile) {
           await runner.execFile("/usr/bin/osascript", [
@@ -3467,13 +3479,7 @@ function createSingleNativeExternalApp(
             appPath: detected.appPath,
           }),
         );
-        if (synced.enabledMods.includes("toggle-tabs")) {
-          await ghosttyTabs?.start(child.pid, detected.appPath);
-        }
-        const hudModes = enabledGhosttyAgentModes(synced.enabledMods);
-        if (hudModes.length > 0) {
-          await ghosttyHud?.sync(child.pid, detected.appPath, hudModes, profileDir);
-        }
+        await attachGhosttyShortcuts(child.pid, detected.appPath, synced.enabledMods);
       }
       return statusImpl();
     });
