@@ -14,6 +14,7 @@
   const windowReloadBtn = document.getElementById("window-reload-btn");
   const windowDisconnectBtn = document.getElementById("window-disconnect-btn");
   const viewportGroup = document.getElementById("viewport-group");
+  const viewportCheckBtn = document.getElementById("viewport-check-btn");
   const viewportButtons = Array.from(document.querySelectorAll("[data-viewport]"));
   const quickPortsRow = document.getElementById("quick-ports-row");
   const presetButtons = Array.from(document.querySelectorAll("[data-preset-url]"));
@@ -48,6 +49,7 @@
     windowReloadBtn.disabled = nextBusy;
     windowDisconnectBtn.disabled = nextBusy;
     for (const btn of viewportButtons) btn.disabled = nextBusy;
+    viewportCheckBtn.disabled = nextBusy;
     connectBtn.textContent = nextBusy ? "Opening..." : "Open DevTools";
   }
 
@@ -75,6 +77,8 @@
     connectShell.hidden = showBar;
 
     if (showBar) {
+      toolbarUrl.title = "";
+      toolbarUrl.classList.remove("has-issue");
       toolbarUrl.textContent = state.activeUrl || "";
       barDockBtn.textContent = state.dockMode === "right" ? "Dock bottom" : "Dock right";
       const showViewport = hasMod(state, "responsive-bar");
@@ -144,6 +148,49 @@
       render(currentState);
     });
   }
+
+  viewportCheckBtn.addEventListener("click", async () => {
+    if (busy) return;
+    showError("");
+    setBusy(true);
+    try {
+      const result = await api("/api/viewport-check", {});
+      render(result);
+      const check = result.check || [];
+      const bad = check.filter((entry) => entry.checked && entry.overflowPx > 0);
+      const skipped = check.filter((entry) => !entry.checked);
+      const widths = [...new Set(check.map((entry) => entry.width))];
+      toolbarUrl.title = "";
+      toolbarUrl.classList.remove("has-issue");
+      if (bad.length > 0) {
+        toolbarUrl.textContent = bad
+          .map((entry) => "Overflows " + entry.overflowPx + "px at " + entry.width + "px")
+          .join(", ");
+        toolbarUrl.title = bad
+          .flatMap((entry) =>
+            entry.offenders.map(
+              (o) => entry.width + "px: " + o.selector + " +" + o.overflowPx + "px",
+            ),
+          )
+          .join("\n");
+        toolbarUrl.classList.add("has-issue");
+      } else if (skipped.length > 0) {
+        toolbarUrl.textContent = "Couldn't check: " + skipped[0].reason;
+        toolbarUrl.title = skipped.map((entry) => entry.width + "px: " + entry.reason).join("\n");
+      } else {
+        toolbarUrl.textContent =
+          "Fits at " +
+          widths.slice(0, -1).join(", ") +
+          (widths.length > 1 ? " and " : "") +
+          widths[widths.length - 1] +
+          "px";
+      }
+    } catch (error) {
+      showError(error instanceof Error ? error.message : "Could not check layout.");
+    } finally {
+      setBusy(false);
+    }
+  });
 
   for (const btn of viewportButtons) {
     btn.addEventListener("click", async () => {

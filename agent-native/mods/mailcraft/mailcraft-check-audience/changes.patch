@@ -1,9 +1,9 @@
 diff --git a/crates/ui-egui/src/compose/audience.rs b/crates/ui-egui/src/compose/audience.rs
 new file mode 100644
-index 0000000..e9f4ec6
+index 0000000..3df14a4
 --- /dev/null
 +++ b/crates/ui-egui/src/compose/audience.rs
-@@ -0,0 +1,526 @@
+@@ -0,0 +1,578 @@
 +// SPDX-FileCopyrightText: MailCraft contributors
 +// SPDX-License-Identifier: MIT OR Apache-2.0
 +//! Check audience (Reply All): highlights recipients added since the previous reply in the
@@ -11,7 +11,7 @@ index 0000000..e9f4ec6
 +
 +use std::collections::HashSet;
 +
-+use egui::{Key, Modifiers, Rect, Sense, Stroke, Ui, pos2, vec2};
++use egui::{Rect, Sense, Stroke, Ui, pos2, vec2};
 +use mailcraft_engine::{Compose, ComposeMode, Session};
 +use mailcraft_model::send_warnings::{self, is_outsider, lookalike, seen_on};
 +use mailcraft_model::sender_warnings::{Facts, FactsBuilder, address_key};
@@ -96,7 +96,7 @@ index 0000000..e9f4ec6
 +
 +    pub(crate) fn summary(&self) -> String {
 +        let added = self.added_count();
-+        let external = self.flagged.iter().filter(|r| r.external).count();
++        let external = self.flagged.iter().filter(|r| r.external && r.lookalike.is_none()).count();
 +        let lookalike = self.flagged.iter().filter(|r| r.lookalike.is_some()).count();
 +
 +        if self.flagged.is_empty() {
@@ -130,7 +130,8 @@ index 0000000..e9f4ec6
 +#[derive(Clone, Debug, Default)]
 +struct PanelState {
 +    open: bool,
-+    undo_lines: Option<(String, String, String)>,
++    undo: Option<(Field, String, String)>,
++    report: Option<(u64, std::sync::Arc<Report>)>,
 +}
 +
 +fn state_id(compose_id: u64) -> egui::Id {
@@ -141,11 +142,31 @@ index 0000000..e9f4ec6
 +    ctx.data(|d| d.get_temp::<PanelState>(state_id(compose_id))).is_some_and(|s| s.open)
 +}
 +
-+pub(crate) fn toggle(ctx: &egui::Context, compose_id: u64) {
++pub(super) fn button(app: &mut MailApp, ui: &mut Ui, compose_id: u64, labeled: bool) {
++    let label = "Check audience";
++    let button = if labeled {
++        crate::widgets::icon_text_button(ui, "checkNames", label, true)
++    } else {
++        crate::widgets::icon_button(ui, "checkNames", label, 16.0, true)
++    };
++    button.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, label));
++    app.hit.add("checkAudience", 0, button.rect);
++    if button.clicked() {
++        toggle(ui.ctx(), compose_id);
++    }
++}
++
++pub(crate) fn escape(ctx: &egui::Context, layer: egui::LayerId, compose_id: u64) {
++    if is_open(ctx, compose_id) && crate::keys::take_escape_any(ctx, layer) {
++        set_state(ctx, compose_id, PanelState::default());
++    }
++}
++
++fn toggle(ctx: &egui::Context, compose_id: u64) {
 +    let mut s = ctx.data(|d| d.get_temp::<PanelState>(state_id(compose_id))).unwrap_or_default();
 +    s.open = !s.open;
 +    if !s.open {
-+        s.undo_lines = None;
++        s = PanelState::default();
 +    }
 +    ctx.data_mut(|d| d.insert_temp(state_id(compose_id), s));
 +}
@@ -301,19 +322,30 @@ index 0000000..e9f4ec6
 +        return;
 +    }
 +
-+    if app.dialog.is_none()
-+        && ui.ctx().input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape))
-+    {
-+        set_state(ui.ctx(), compose_id, PanelState::default());
-+        return;
-+    }
-+
 +    let Some(compose) = app.session.compose.as_ref() else {
 +        return;
 +    };
-+    let current_lines = (compose.to.clone(), compose.cc.clone(), compose.bcc.clone());
-+    let report = analyze(&app.session, compose);
-+    let panel_state = ui.ctx().data(|d| d.get_temp::<PanelState>(state_id(compose_id))).unwrap_or_default();
++    let line = |field: Field| match field {
++        Field::To => &compose.to,
++        Field::Cc => &compose.cc,
++        Field::Bcc => &compose.bcc,
++    };
++    let mut panel_state = ui.ctx().data(|d| d.get_temp::<PanelState>(state_id(compose_id))).unwrap_or_default();
++    if panel_state.undo.as_ref().is_some_and(|(field, _, after)| line(*field) != after) {
++        panel_state.undo = None;
++        set_state(ui.ctx(), compose_id, panel_state.clone());
++    }
++    // Avoid scanning thread history and Sent Items again on every repaint.
++    let rev = app.session.rev();
++    let report = match &panel_state.report {
++        Some((at, report)) if *at == rev => report.clone(),
++        _ => {
++            let report = std::sync::Arc::new(analyze(&app.session, compose));
++            panel_state.report = Some((rev, report.clone()));
++            set_state(ui.ctx(), compose_id, panel_state.clone());
++            report
++        }
++    };
 +    let t = Tokens::get(ui.ctx());
 +
 +    let mut close = false;
@@ -326,7 +358,7 @@ index 0000000..e9f4ec6
 +        .inner_margin(egui::Margin { left: 16, right: 12, top: 8, bottom: 8 })
 +        .show(ui, |ui| {
 +            ui.set_width((ui.available_width()).max(0.0));
-+            ui.horizontal(|ui| {
++            ui.horizontal_wrapped(|ui| {
 +                let (icon_slot, _) = ui.allocate_exact_size(vec2(16.0, 16.0), Sense::hover());
 +                let has_attention = !report.flagged.is_empty();
 +                icons::paint(
@@ -345,7 +377,7 @@ index 0000000..e9f4ec6
 +                    if ui.small_button("Close").clicked() {
 +                        close = true;
 +                    }
-+                    if panel_state.undo_lines.is_some() && ui.small_button("Undo remove").clicked() {
++                    if panel_state.undo.is_some() && ui.small_button("Undo remove").clicked() {
 +                        undo = true;
 +                    }
 +                });
@@ -371,20 +403,17 @@ index 0000000..e9f4ec6
 +        set_state(ui.ctx(), compose_id, PanelState::default());
 +        return;
 +    }
-+    if undo && let Some((to, cc, bcc)) = panel_state.undo_lines {
-+        let _ = app.execute("compose.set", json!({ "to": to, "cc": cc, "bcc": bcc }));
-+        set_state(ui.ctx(), compose_id, PanelState { open: true, undo_lines: None });
++    if undo && let Some((field, before, _)) = panel_state.undo {
++        let _ = app.execute("compose.set", json!({ field.key(): before }));
++        set_state(ui.ctx(), compose_id, PanelState { open: true, ..Default::default() });
 +        return;
 +    }
 +    if let Some((field, target_key)) = remove_target {
-+        let line = match field {
-+            Field::To => &current_lines.0,
-+            Field::Cc => &current_lines.1,
-+            Field::Bcc => &current_lines.2,
-+        };
-+        let next_line = remove_recipient_from_line(line, &target_key);
-+        let _ = app.execute("compose.set", json!({ field.key(): next_line }));
-+        set_state(ui.ctx(), compose_id, PanelState { open: true, undo_lines: Some(current_lines) });
++        let before = line(field).clone();
++        let after = remove_recipient_from_line(&before, &target_key);
++        if app.execute("compose.set", json!({ field.key(): after })).is_ok() {
++            set_state(ui.ctx(), compose_id, PanelState { open: true, undo: Some((field, before, after)), report: None });
++        }
 +    }
 +}
 +
@@ -505,6 +534,7 @@ index 0000000..e9f4ec6
 +        let typo = report.flagged.iter().find(|r| r.email == "maya@lumem.example").expect("lookalike flagged");
 +        assert!(typo.added_in_draft);
 +        assert!(typo.lookalike.is_some());
++        assert_eq!(report.summary(), "3 recipients added since previous reply, 1 lookalike, 1 external");
 +    }
 +
 +    #[test]
@@ -523,6 +553,28 @@ index 0000000..e9f4ec6
 +    }
 +
 +    #[test]
++    fn check_audience_opens_and_escape_preserves_reply() {
++        use crate::compose::tests::{key, window};
++
++        let (session, latest) = test_session_with_thread();
++        let mut app = MailApp::new(session, crate::Services::default());
++        app.execute("mail.replyAll", json!({"id": latest})).unwrap();
++        let id = app.session.compose_id().unwrap();
++        let mut h = window(app);
++        let at = h.state().hit.rect("checkAudience", 0).unwrap().center();
++        h.event(egui::Event::PointerMoved(at));
++        h.step();
++        for pressed in [true, false] {
++            h.event(egui::Event::PointerButton { pos: at, button: egui::PointerButton::Primary, pressed, modifiers: egui::Modifiers::NONE });
++            h.step();
++        }
++        assert!(is_open(&h.ctx, id));
++        key(&mut h, egui::Key::Escape);
++        assert!(!is_open(&h.ctx, id));
++        assert_eq!(h.state().session.compose_id(), Some(id));
++    }
++
++    #[test]
 +    fn removes_flagged_recipient_cleanly_from_line() {
 +        let line = "Priya Nair <priya@lumen.example>; Alex Stone <alex@partner.example>";
 +        let updated = remove_recipient_from_line(line, "alex@partner.example");
@@ -530,3 +582,88 @@ index 0000000..e9f4ec6
 +        assert!(!updated.contains("alex@partner.example"));
 +    }
 +}
+diff --git a/crates/ui-egui/src/compose.rs b/crates/ui-egui/src/compose.rs
+index d80ffd7..070cfaa 100644
+--- a/crates/ui-egui/src/compose.rs
++++ b/crates/ui-egui/src/compose.rs
+@@ -13,6 +13,7 @@ use crate::{MailApp, icons};
+ mod align_tests;
+ #[cfg(test)]
+ mod attachment_tests;
++pub(crate) mod audience;
+ pub(crate) mod editor;
+ #[cfg(test)]
+ mod font_tests;
+@@ -300,13 +301,19 @@ pub(crate) fn show_in(app: &mut MailApp, ui: &mut Ui, window: Option<u64>, keybo
+
+     if window.is_some() {
+         ui.horizontal_top(|ui| {
+-            send_beside(app, ui);
++            ui.vertical(|ui| {
++                send_beside(app, ui);
++                if c.mode == ComposeMode::ReplyAll {
++                    audience::button(app, ui, c.id, false);
++                }
++            });
+             ui.vertical(|ui| header(app, ui, &c, focus_to));
+         });
+     } else {
+         header(app, ui, &c, focus_to);
+     }
+
++    audience::show(app, ui, c.id, c.mode);
+     signing_line(app, ui, &c);
+     encryption_line(app, ui);
+
+@@ -558,9 +565,11 @@ fn action_bar(app: &mut MailApp, ui: &mut Ui, c: &Shown, window: Option<u64>) {
+         let status_width = ui.painter().layout_no_wrap(status.clone(), regular(11.5), t.text_dim).size().x;
+         let right_width = status_width + GAP + if window.is_none() { 2.0 * (WINDOW_ICON + 8.0 + GAP) } else { 0.0 };
+         let recent_width = if app.services.recent_attachments.is_some() { crate::recent_attachments::ARROW + 8.0 + GAP } else { 0.0 };
+-        let labeled_width = tools.iter().map(|(_, label, _, _)| icon_text_width(ui, label) + GAP).sum::<f32>() + recent_width;
++        let check = c.mode == ComposeMode::ReplyAll;
++        let check_width = if check { icon_text_width(ui, "Check audience") + GAP } else { 0.0 };
++        let labeled_width = check_width + tools.iter().map(|(_, label, _, _)| icon_text_width(ui, label) + GAP).sum::<f32>() + recent_width;
+         let labeled = send_width + labeled_width + right_width <= room;
+-        let stacked = send_width + tools.len() as f32 * (ACTION_ICON + 8.0 + GAP) + recent_width + right_width > room;
++        let stacked = send_width + (tools.len() + usize::from(check)) as f32 * (ACTION_ICON + 8.0 + GAP) + recent_width + right_width > room;
+
+         let actions = |app: &mut MailApp, ui: &mut Ui| {
+             let shortcut = crate::widgets::shortcut_text(app, "compose.send");
+@@ -568,6 +577,9 @@ fn action_bar(app: &mut MailApp, ui: &mut Ui, c: &Shown, window: Option<u64>) {
+                 let _ = app.run("compose.send", json!({}));
+             }
+             crate::send_later::arrow(ui, app);
++            if check {
++                audience::button(app, ui, c.id, labeled);
++            }
+             for (icon, label, command, enabled) in tools {
+                 let button = if labeled { icon_text_button(ui, icon, label, enabled) } else { icon_button(ui, icon, label, ACTION_ICON, enabled) };
+                 button.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, enabled, label));
+diff --git a/crates/ui-egui/src/keys.rs b/crates/ui-egui/src/keys.rs
+index 3403710..fea10a0 100644
+--- a/crates/ui-egui/src/keys.rs
++++ b/crates/ui-egui/src/keys.rs
+@@ -763,6 +763,9 @@ pub fn global_shortcuts(app: &mut MailApp, ctx: &egui::Context) {
+         app.search_text.clear();
+         let _ = app.run("view.clearSearch", json!({}));
+     }
++    if let Some(id) = crate::windows::compose_window::pane_compose(app) {
++        crate::compose::audience::escape(ctx, main_layer(), id);
++    }
+     // Otherwise it is the registry's: it closes a message being written, from one of its fields
+     // too (#365).
+     if (!typing || crate::windows::compose_window::pane_compose(app).is_some())
+diff --git a/crates/ui-egui/src/windows.rs b/crates/ui-egui/src/windows.rs
+index 3646125..9bf3fe8 100644
+--- a/crates/ui-egui/src/windows.rs
++++ b/crates/ui-egui/src/windows.rs
+@@ -911,6 +911,9 @@ struct Keys {
+ fn keys_of(ctx: &egui::Context, window: &Open, layer: egui::LayerId) -> Keys {
+     let engaged = window.asking || window.what.form().is_some_and(Form::engaged);
+     let form = window.what.form().is_some();
++    if !engaged && let Some(id) = window.what.compose() {
++        crate::compose::audience::escape(ctx, layer, id);
++    }
+     let escape = crate::keys::take_escape(ctx, layer);
+     ctx.input_mut(|i| {
+         let mut keys = Keys { close: take_key(i, Modifiers::COMMAND, Key::W) | escape, ask: None, mine: true };

@@ -49,6 +49,7 @@ interface FakeWebContents extends NodeEvents.EventEmitter {
   readonly getURL: () => string;
   readonly getZoomFactor: () => number;
   readonly setZoomFactor: ReturnType<typeof vi.fn>;
+  readonly executeJavaScriptInIsolatedWorld: ReturnType<typeof vi.fn>;
   readonly setWindowOpenHandler: ReturnType<typeof vi.fn>;
 }
 
@@ -129,6 +130,11 @@ function makeFakeWebContents(): FakeWebContents {
     setZoomFactor: vi.fn((z: number) => {
       wc.zoomFactor = z;
     }),
+    executeJavaScriptInIsolatedWorld: vi.fn(async () => ({
+      width: 1000,
+      overflowPx: 0,
+      offenders: [],
+    })),
     setWindowOpenHandler: vi.fn((fn: (details: { url: string }) => { action: string }) => {
       wc.windowOpenHandler = fn;
     }),
@@ -400,6 +406,9 @@ describe("createDeveloperToolsApps", () => {
       viewport: "mobile",
     });
     expect(disabledVp.status).toBe(400);
+    expect((await postController(ctrlView, ctrlSession, "/api/viewport-check", {})).status).toBe(
+      400,
+    );
 
     // Enable responsive-bar mod and verify reversible viewport constraints.
     const afterEnable = await apps.setMod("chrome-devtools", "responsive-bar", true);
@@ -409,6 +418,69 @@ describe("createDeveloperToolsApps", () => {
     });
     expect(mobileRes.status).toBe(200);
     expect(mobileRes.json.viewport).toBe("mobile");
+    expect(targetView.bounds).toEqual({ x: 80, y: 40, width: 390, height: 660 });
+
+    // Layout check measures at each preset's real width and restores the original viewport.
+    targetView.webContents.executeJavaScriptInIsolatedWorld.mockImplementation(async () => {
+      const width = targetView.bounds.width;
+      return width < 500
+        ? {
+            width,
+            overflowPx: 500 - width,
+            offenders: [{ selector: "div.wide", overflowPx: 500 - width }],
+            checked: true,
+          }
+        : { width, overflowPx: 0, offenders: [], checked: true };
+    });
+    const checked = await postController(ctrlView, ctrlSession, "/api/viewport-check", {});
+    expect(checked.status).toBe(200);
+    expect(
+      (checked.json.check as Array<{ viewport: string; width: number; overflowPx: number }>).map(
+        (c) => [c.viewport, c.width, c.overflowPx],
+      ),
+    ).toEqual([
+      ["mobile", 390, 110],
+      // Tablet is clamped to the 550px DevTools split pane; the check reports the real laid-out width.
+      ["tablet", 550, 0],
+      ["desktop", 550, 0],
+    ]);
+    expect(checked.json.viewport).toBe("mobile");
+    expect(targetView.bounds).toEqual({ x: 80, y: 40, width: 390, height: 660 });
+
+    // Each measurement is told the width the page must reach, and the script keeps its regex escaped.
+    const codes = targetView.webContents.executeJavaScriptInIsolatedWorld.mock.calls
+      .slice(-3)
+      .map((call) => (call[1] as Array<{ code: string }>)[0]!.code);
+    expect(codes.map((code) => /const expected = (\d+);/.exec(code)?.[1])).toEqual([
+      "390",
+      "550",
+      "550",
+    ]);
+    expect(codes[0]).toContain("split(/\\s+/)");
+
+    // Unreadable content is passed through as not checked, never as a fit.
+    targetView.webContents.executeJavaScriptInIsolatedWorld.mockResolvedValue({
+      width: 390,
+      overflowPx: 0,
+      offenders: [],
+      checked: false,
+      reason: "The main frame is not readable from here",
+    });
+    const unreadable = await postController(ctrlView, ctrlSession, "/api/viewport-check", {});
+    expect(unreadable.status).toBe(200);
+    expect(
+      (unreadable.json.check as Array<{ checked: boolean; reason?: string }>).every(
+        (entry) => !entry.checked && entry.reason,
+      ),
+    ).toBe(true);
+    expect(targetView.bounds).toEqual({ x: 80, y: 40, width: 390, height: 660 });
+
+    // A failed measurement still restores the viewport the user had.
+    targetView.webContents.executeJavaScriptInIsolatedWorld.mockRejectedValueOnce(
+      new Error("page crashed"),
+    );
+    const failedCheck = await postController(ctrlView, ctrlSession, "/api/viewport-check", {});
+    expect(failedCheck.status).toBe(400);
     expect(targetView.bounds).toEqual({ x: 80, y: 40, width: 390, height: 660 });
 
     // Undo responsive-bar mod restores stock full-split bounds immediately.

@@ -1,12 +1,22 @@
+import { nativeDetailListings } from "./nativeDetailListings";
 import { rankStore } from "@t3tools/shared/storeSearch";
 import type { ShellAppEntry } from "@agent-native/shell";
 import { workspaceAppName } from "@agent-native/shell/appNames";
 import { artcraftCatalog, type ArtcraftApp } from "@agent-native/shell/artcraftCatalog";
 import { useGT, useMessages } from "gt-react";
 import { hasLocalWebListings, localWebModListings } from "./developerToolsCatalog";
-import { canGet, canImportEditor, canLaunch, editors, isLocalApp, isWorkspaceApp } from "./library";
+import {
+  canGet,
+  canImportEditor,
+  canLaunch,
+  supportsStoreMods,
+  editors,
+  isLocalApp,
+  isWorkspaceApp,
+} from "./library";
 import {
   nativeExternalCatalog,
+  nativeExternalDiscoveryMods,
   nativeExternalListing,
   type NativeExternalAppId,
 } from "./nativeExternalClient";
@@ -56,8 +66,13 @@ export function useDescribeApp() {
     const mods = (
       id && !canImportEditor(app) && hasLocalWebListings(id)
         ? localWebModListings.filter((mod) => mod.appId === id)
-        : (id && nativeExternalListing(id)?.mods) || []
+        : (id && nativeExternalDiscoveryMods(id)) || []
     ).map((mod) => resolveMessage(mod.name));
+    if (id && supportsStoreMods(id) && canGet(app) && canLaunch(app)) {
+      for (const mod of nativeDetailListings) {
+        if (mod.appId === id) mods.push(resolveMessage(mod.name));
+      }
+    }
     return {
       id,
       name,
@@ -76,7 +91,7 @@ export function useDescribeApp() {
 export const STORE_NATIVE_MOD_APPS: readonly NativeExternalAppId[] = nativeExternalCatalog.flatMap(
   ({ id }) => {
     const listing = nativeExternalListing(id);
-    return listing?.storeEnabled && listing.mods.length ? [listing.id] : [];
+    return listing?.storeEnabled && nativeExternalDiscoveryMods(id).length ? [listing.id] : [];
   },
 );
 
@@ -86,17 +101,17 @@ export function rankListingMods(query: string, m: ReturnType<typeof useMessages>
     const listing = nativeExternalListing(appId);
     const app = editors.find((entry) => entry.id === appId);
     if (!listing || !app || !canGet(app) || !canLaunch(app)) return [];
-    return listing.mods.map((mod) => ({
+    return nativeExternalDiscoveryMods(appId).map((mod) => ({
       app,
       modId: mod.id,
       name: m(mod.name),
       summary: m(mod.summary),
     }));
   });
-  for (const mod of localWebModListings) {
+  for (const mod of [...localWebModListings, ...nativeDetailListings]) {
     if (active !== "all" && active !== mod.appId) continue;
     const app = editors.find((entry) => entry.id === mod.appId);
-    if (!app || !canGet(app) || !canLaunch(app)) continue;
+    if (!app || !supportsStoreMods(app.id) || !canGet(app) || !canLaunch(app)) continue;
     candidates.push({ app, modId: mod.id, name: m(mod.name), summary: m(mod.summary) });
   }
   return rankStore(candidates, query, ({ app, name, summary }) => ({

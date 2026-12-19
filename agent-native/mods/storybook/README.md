@@ -12,7 +12,7 @@ Connects to a user's running local Storybook server inside an isolated unprivile
 ## Independent Reversible Mods
 
 - `story-jump` - Adds a Quick Story Jump selector to the connected Storybook top bar populated from the verified local `/index.json` or `/stories.json` index.
-- `viewport-bar` - Adds 390px mobile, 768px tablet, and full-width viewport controls to the connected Storybook toolbar by constraining the isolated target view bounds.
+- `viewport-bar` - Adds 390px mobile, 768px tablet, and full-width viewport controls to the connected Storybook toolbar by constraining the isolated target view bounds, and a Check fit button that reports horizontal overflow at each width, then restores the original width.
 
 ## Files
 

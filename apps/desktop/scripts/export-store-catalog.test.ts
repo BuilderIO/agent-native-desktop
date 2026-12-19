@@ -117,9 +117,25 @@ it.layer(NodeServices.layer)("Desktop Store catalog", (it) => {
           "zen-link-scrolling",
           "zen-smart-history",
           "brave-ask-my-tabs",
+          "compositor-compare-edits",
+          "rustyfiles-compare-folders",
+          "codeedit-review-changes",
+          "lapce-review-changes",
+          "chrome-devtools-responsive-bar",
+          "storybook-viewport-bar",
+          "code-server-route-comments",
+          "syncthing-test-ignores",
         ]),
       );
-      for (const retired of ["zen-little-browser", "zen-command-center", "brave-command-center"]) {
+      for (const retired of [
+        "zen-little-browser",
+        "zen-command-center",
+        "brave-command-center",
+        "compositor-follow-system",
+        "rustyfiles-adaptive-layout",
+        "lapce-focused-defaults",
+        "codeedit-focused-defaults",
+      ]) {
         expect(modIds).not.toContain(retired);
       }
       expect(catalog.mods).toContainEqual(

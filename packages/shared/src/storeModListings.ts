@@ -3,6 +3,9 @@ import { msg } from "gt-i18n";
 interface LocalWebModListing {
   readonly id: string;
   readonly appId:
+    | "open-webui"
+    | "openclaw"
+    | "code-server"
     | "chrome-devtools"
     | "storybook"
     | "drawdb"
@@ -20,6 +23,33 @@ interface LocalWebModListing {
   readonly name: string;
   readonly summary: string;
 }
+
+export const nativeToolListings = [
+  {
+    appId: "lapce",
+    id: "review-changes",
+    name: msg("Review changes"),
+    summary: msg("Step through code changes from the menu bar and mark what you’ve checked."),
+  },
+  {
+    appId: "codeedit",
+    id: "review-changes",
+    name: msg("Review changes"),
+    summary: msg("Step through code changes from the menu bar and mark what you’ve checked."),
+  },
+  {
+    appId: "compositor",
+    id: "compare-edits",
+    name: msg("Compare edits"),
+    summary: msg("Drag a divider across two saved projects or images from the menu bar."),
+  },
+  {
+    appId: "rustyfiles",
+    id: "compare-folders",
+    name: msg("Compare folders"),
+    summary: msg("Find missing and changed files in two folders from the menu bar."),
+  },
+] as const;
 
 export const immichModListings = [
   {
@@ -95,6 +125,70 @@ export const localWebModListings: readonly LocalWebModListing[] = [
   ...immichModListings,
   ...staticEditorListings,
   {
+    id: "compare-answers",
+    appId: "open-webui",
+    promoId: "open-webui-compare-answers",
+    name: msg("Compare answers"),
+    summary: msg("See which words or lines changed between two replies to the same prompt."),
+  },
+  {
+    id: "collect-code",
+    appId: "open-webui",
+    promoId: "open-webui-collect-code",
+    name: msg("Collect code"),
+    summary: msg("Download every code block in a reply as one Markdown file, in order."),
+  },
+  {
+    id: "prompt-preflight",
+    appId: "openclaw",
+    promoId: "openclaw-prompt-preflight",
+    name: msg("Check before sending"),
+    summary: msg("Spot a risky action in your prompt before it runs."),
+  },
+  {
+    id: "session-brief-export",
+    appId: "openclaw",
+    promoId: "openclaw-session-brief-export",
+    name: msg("Copy a handoff"),
+    summary: msg("Take a clean summary of this session into another workspace."),
+  },
+  {
+    id: "route-comments",
+    appId: "code-server",
+    promoId: "code-server-route-comments",
+    name: msg("Route comments"),
+    summary: msg(
+      "Turn a // @Claude or // @ChatGPT review note into a targeted edit you can inspect before applying.",
+    ),
+  },
+  {
+    id: "ask-selection",
+    appId: "code-server",
+    promoId: "code-server-ask-selection",
+    name: msg("Ask about selected code"),
+    summary: msg(
+      "Copy selected code and its file name for chat from the context menu or Command Palette.",
+    ),
+  },
+  {
+    id: "modern-workbench",
+    appId: "code-server",
+    promoId: "code-server-modern-workbench",
+    name: msg("Modern Workbench"),
+    summary: msg(
+      "Move the toolbar above the sidebar and press Cmd+K on selected code to ask an agent.",
+    ),
+  },
+  {
+    id: "vertical-tabs",
+    appId: "code-server",
+    promoId: "code-server-vertical-tabs",
+    name: msg("Vertical Tabs"),
+    summary: msg(
+      "Search open files by editor group in a sidebar you can toggle with Option+Shift+V.",
+    ),
+  },
+  {
     id: "check-overlaps",
     appId: "plannotator",
     promoId: "plannotator-check-overlaps",
@@ -161,9 +255,7 @@ export const localWebModListings: readonly LocalWebModListing[] = [
     appId: "chrome-devtools",
     promoId: "chrome-devtools-responsive-bar",
     name: msg("Responsive Viewport Bar"),
-    summary: msg(
-      "Switch the inspected page between 390px mobile, 768px tablet and full width in one click.",
-    ),
+    summary: msg("Find elements that push a local page past the edge of the viewport."),
   },
   {
     id: "quick-ports",
@@ -188,9 +280,7 @@ export const localWebModListings: readonly LocalWebModListing[] = [
     appId: "storybook",
     promoId: "storybook-viewport-bar",
     name: msg("Responsive Viewport Bar"),
-    summary: msg(
-      "Preview stories at 390px mobile, 768px tablet or full width right from the Storybook toolbar.",
-    ),
+    summary: msg("Check whether a story spills past the selected width."),
   },
   {
     id: "select-matching-paint",

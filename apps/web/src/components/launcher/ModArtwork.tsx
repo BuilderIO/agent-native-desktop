@@ -566,9 +566,7 @@ const summaries = new Map([
   ["brave-ask-my-tabs", msg("Check the sources and wording before sharing a question.")],
   [
     "chrome-devtools-responsive-bar",
-    msg(
-      "Switch the inspected page between 390px mobile, 768px tablet and full width in one click.",
-    ),
+    msg("Find elements that push a local page past the edge of the viewport."),
   ],
   [
     "chrome-devtools-quick-ports",
@@ -580,12 +578,7 @@ const summaries = new Map([
     "storybook-story-jump",
     msg("Jump straight to any story from your local Storybook index directly from the top bar."),
   ],
-  [
-    "storybook-viewport-bar",
-    msg(
-      "Preview stories at 390px mobile, 768px tablet or full width right from the Storybook toolbar.",
-    ),
-  ],
+  ["storybook-viewport-bar", msg("Check whether a story spills past the selected width.")],
   [
     "musescore-find-parallels",
     msg("Step through parallel 5ths and octaves between two parts using native selection."),

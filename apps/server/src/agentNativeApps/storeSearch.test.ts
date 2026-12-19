@@ -1,4 +1,8 @@
-import { localWebModListings, guestModListings } from "@t3tools/shared/storeModListings";
+import {
+  localWebModListings,
+  guestModListings,
+  nativeToolListings,
+} from "@t3tools/shared/storeModListings";
 import { GUEST_STARTER_APPS } from "@agent-native/shell/appProfile";
 import { describe, expect, it } from "vite-plus/test";
 
@@ -44,6 +48,9 @@ describe("store search", () => {
     ["link scrolling", "zen"],
     ["smart history", "zen"],
     ["compare selected tabs", "brave"],
+    ["Route comments", "code-server"],
+    ["Compare answers", "open-webui"],
+    ["Collect code", "open-webui"],
     ["prompt preflight", "openclaw"],
     ["redacted summary", "openclaw"],
     ["edit .xlsx", "gridcraft"],
@@ -73,6 +80,7 @@ describe("store search", () => {
   it("finds each local and guest mod once on its own host by ID", () => {
     const rows = [
       ...localWebModListings,
+      ...nativeToolListings,
       ...Object.entries(GUEST_STARTER_APPS).map(([id, appId]) => ({
         appId,
         id,
@@ -231,14 +239,20 @@ describe("store search", () => {
     expect(searchStoreApps("pireel", undefined)[0]?.mods.join()).toContain("Find and replace");
     expect(names("vertical tabs browser")).toContain("Zen Browser");
     expect(names("block trackers browser")).toContain("Brave Browser");
-    expect(searchStoreApps("zen", undefined)[0]?.mods.join()).toContain("Compact sidebar");
-    expect(searchStoreApps("brave", undefined)[0]?.mods.join()).toContain("Vertical tabs");
-    expect(searchStoreApps("zed", undefined)[0]?.mods.join()).toContain("Focused editor defaults");
-    expect(searchStoreApps("ghostty", undefined)[0]?.mods.join()).toContain("macOS comfort");
-    expect(searchStoreApps("lapce", undefined)[0]?.mods.join()).toContain("Vim controls");
-    expect(searchStoreApps("codeedit", undefined)[0]?.mods.join()).toContain("Option as Meta");
-    expect(searchStoreApps("compositor", undefined)[0]?.mods.join()).toContain("Show Navigator");
-    expect(searchStoreApps("rustyfiles", undefined)[0]?.mods.join()).toContain("Solid windows");
+    for (const [id, active, retired] of [
+      ["zen", "Snooze tabs", "Compact sidebar"],
+      ["brave", "Compare selected tabs", "Vertical tabs"],
+      ["zed", "Ask from Zed", "Focused editor defaults"],
+      ["ghostty", "Toggle tabs", "macOS comfort"],
+      ["lapce", "Review changes", "Vim controls"],
+      ["codeedit", "Review changes", "Option as Meta"],
+      ["compositor", "Compare edits", "Match Mac appearance"],
+      ["rustyfiles", "Compare folders", "Solid windows"],
+    ] as const) {
+      const offers = searchStoreApps(id, undefined)[0]?.mods.join();
+      expect(offers, id).toContain(active);
+      expect(offers, id).not.toContain(retired);
+    }
     expect(searchStoreApps("univer", undefined)[0]?.mods.join()).toContain("Formula Helper");
     expect(searchStoreApps("Google Photos", "Photography")[0]).toMatchObject({
       id: "immich",

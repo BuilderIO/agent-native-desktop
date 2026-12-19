@@ -10,3 +10,7 @@ The Store downloads the official [Compositor 1.9.5 release](https://github.com/r
 Quit and reopen the Store copy to apply changes. An explicit setting in `layout.json` takes precedence over the corresponding mod. Remove that setting to return to the mod or the app's own preference. Undo restores the saved layout.
 
 The launcher uses a private home and temporary directory, suppresses window restoration and automatic Sparkle checks, and denies [MCP control](https://github.com/robbietilton/Compositor/blob/v1.9.5/Compositor/IO/EditorAutomation.swift) for that process. It supplies no project or file to open. Mods use the process-local Cocoa argument domain. macOS can still share other app preferences such as recent files by bundle ID. The launcher never edits the system preferences database. Removal preserves the profile, layout, projects and any independently installed copy.
+
+## Compare edits
+
+With the mod enabled, open Compare edits from the menu bar while the Store copy is active. Choose, drop or paste two images and drag the divider to compare them. Saved .comp projects use their Quick Look preview. Images are scaled to at most 2048 pixels on the long edge.

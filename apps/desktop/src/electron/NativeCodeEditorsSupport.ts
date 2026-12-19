@@ -145,6 +145,12 @@ export const CODEEDIT_LAYOUT_ALLOWLIST: Readonly<
 
 const LAPCE_MOD_SPECS: readonly NativeExternalModSpec[] = [
   {
+    id: "review-changes",
+    name: "Review changes",
+    summary: "Step through code changes from the menu bar and mark what you’ve checked.",
+    menuBar: true,
+  },
+  {
     id: "focused-defaults",
     name: "Focused editor defaults",
     summary:
@@ -200,6 +206,12 @@ const LAPCE_LAYOUT_TO_TOML: Readonly<
 };
 
 const CODEEDIT_MOD_SPECS: readonly NativeExternalModSpec[] = [
+  {
+    id: "review-changes",
+    name: "Review changes",
+    summary: "Step through code changes from the menu bar and mark what you’ve checked.",
+    menuBar: true,
+  },
   {
     id: "focused-defaults",
     name: "Focused editor defaults",

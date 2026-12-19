@@ -30,7 +30,11 @@ vi.unstubAllGlobals();
 
 const cases = [
   { app: "memos", mod: "carry-unfinished", name: "Carry unfinished" },
-  { app: "ghostty", mod: "macos-comfort", name: "macOS comfort & quick terminal" },
+  {
+    app: "ghostty",
+    mod: "assistant-handoff",
+    name: "Assistant scrollback & screen handoff",
+  },
 ] as const;
 const context = {
   threadId: "request",
