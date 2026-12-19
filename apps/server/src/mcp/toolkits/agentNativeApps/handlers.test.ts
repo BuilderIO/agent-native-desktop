@@ -1890,12 +1890,16 @@ describe("agent_native_app_open", () => {
           (call, invocations) =>
             Effect.gen(function* () {
               const result = yield* call("app_switch_to_dev_mode", { app: "excalidraw" });
-              expect(result.structuredContent).toMatchObject({ prepared: false });
-              expect(
-                invocations.some(
-                  (request) => appControlInput(request).operation === "prepareSource",
-                ),
-              ).toBe(false);
+              expect(result.structuredContent).toMatchObject({
+                prepared: false,
+                message: expect.stringContaining("agent_native_tabs"),
+                state: { appId: "excalidraw" },
+              });
+              expect(text(result)).toContain("confirm");
+              expect(invocations.map((request) => appControlInput(request).action)).toEqual([
+                "state",
+                "state",
+              ]);
             }),
           [],
           scope,
