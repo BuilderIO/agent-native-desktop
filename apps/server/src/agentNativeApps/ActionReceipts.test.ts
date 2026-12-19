@@ -13,10 +13,13 @@ import {
 } from "@t3tools/contracts";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import * as DateTime from "effect/DateTime";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
+import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
+import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import * as EventSink from "../orchestration-v2/EventSink.ts";
@@ -25,6 +28,9 @@ import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ActionReceipts from "./ActionReceipts.ts";
 import * as AgentNativeApps from "./AgentNativeApps.ts";
+import { AgentNativeAppError } from "./AgentNativeAppClient.ts";
+
+const isAppError = Schema.is(AgentNativeAppError);
 
 const environmentId = EnvironmentId.make("environment");
 const target = { threadId: ThreadId.make("thread"), itemId: TurnItemId.make("call") };
@@ -44,8 +50,13 @@ function harness(filename?: string) {
   const state = {
     entry: calendar,
     revision: "first",
+    connectionCurrent: true,
     switchDuringCall: false,
     result: ok,
+    /** One entry per app call, taken in order before falling back to `result`. */
+    replies: [] as Array<AgentNativeApps.GatedAppToolCallResult | AgentNativeAppError>,
+    /** Each app call waits on the next gate, so a test decides when and in what order replies land. */
+    gates: [] as Array<{ entered: Deferred.Deferred<void>; release: Deferred.Deferred<void> }>,
     calls: [] as Array<{ app: string; tool: string; args: unknown }>,
     callers: [] as Array<unknown>,
   };
@@ -60,6 +71,7 @@ function harness(filename?: string) {
           markRead: () => false,
           trackHeld: () => false,
           find: (app) => (app === state.entry.app ? state.entry : undefined),
+          isConnectionCurrent: () => Effect.sync(() => state.connectionCurrent),
           storedConnection: () => Effect.succeedSome({} as never),
           currentConnectionRevision: (entry) =>
             Effect.succeedSome({ app: entry.app, revision: state.revision }),
@@ -72,11 +84,17 @@ function harness(filename?: string) {
                 )
               : Effect.succeedNone,
           call: (entry, _connection, tool, args, caller) =>
-            Effect.sync(() => {
+            Effect.gen(function* () {
               state.calls.push({ app: entry.app, tool, args });
               state.callers.push(caller);
+              const gate = state.gates.shift();
+              if (gate) {
+                yield* Deferred.succeed(gate.entered, undefined);
+                yield* Deferred.await(gate.release);
+              }
               if (state.switchDuringCall) state.revision = "second";
-              return state.result;
+              const reply = state.replies.shift() ?? state.result;
+              return isAppError(reply) ? yield* reply : reply;
             }),
         }),
       ),
@@ -98,14 +116,14 @@ function harness(filename?: string) {
 }
 
 let showCount = 0;
-const show = Effect.fn("show")(function* (receipt: ActionReceipt) {
+const show = Effect.fn("show")(function* (receipt: ActionReceipt, itemId = target.itemId) {
   const sink = yield* EventSink.EventSinkV2;
   const now = yield* DateTime.now;
   showCount += 1;
   const { threadId } = target;
   const providerInstanceId = ProviderInstanceId.make("codex");
   const item: OrchestrationV2TurnItem = {
-    id: target.itemId,
+    id: itemId,
     threadId,
     runId: null,
     nodeId: null,
@@ -113,7 +131,7 @@ const show = Effect.fn("show")(function* (receipt: ActionReceipt) {
     providerTurnId: null,
     nativeItemRef: null,
     parentItemId: null,
-    ordinal: 0,
+    ordinal: showCount,
     status: "completed",
     title: null,
     startedAt: null,
@@ -124,39 +142,48 @@ const show = Effect.fn("show")(function* (receipt: ActionReceipt) {
     input: {},
     output: { structuredContent: { status: "ok", receipt } },
   };
+  if (itemId === target.itemId)
+    yield* sink.write({
+      events: [
+        {
+          id: EventId.make(`thread-created-${showCount}`),
+          type: "thread.created",
+          threadId,
+          occurredAt: now,
+          payload: {
+            id: threadId,
+            projectId: ProjectId.make("project"),
+            title: "Calendar",
+            createdBy: "user",
+            creationSource: "web",
+            providerInstanceId,
+            modelSelection: { instanceId: providerInstanceId, model: "gpt-5" },
+            runtimeMode: "full-access",
+            interactionMode: "default",
+            branch: null,
+            worktreePath: null,
+            activeProviderThreadId: null,
+            lineage: {
+              rootThreadId: threadId,
+              parentThreadId: null,
+              relationshipToParent: null,
+            },
+            forkedFrom: null,
+            createdAt: now,
+            updatedAt: now,
+            archivedAt: null,
+            deletedAt: null,
+            settledOverride: null,
+            settledAt: null,
+            snoozedUntil: null,
+            snoozedAt: null,
+            lastVisitedAt: null,
+          },
+        },
+      ],
+    });
   yield* sink.write({
     events: [
-      {
-        id: EventId.make(`thread-created-${showCount}`),
-        type: "thread.created",
-        threadId,
-        occurredAt: now,
-        payload: {
-          id: threadId,
-          projectId: ProjectId.make("project"),
-          title: "Calendar",
-          createdBy: "user",
-          creationSource: "web",
-          providerInstanceId,
-          modelSelection: { instanceId: providerInstanceId, model: "gpt-5" },
-          runtimeMode: "full-access",
-          interactionMode: "default",
-          branch: null,
-          worktreePath: null,
-          activeProviderThreadId: null,
-          lineage: { rootThreadId: threadId, parentThreadId: null, relationshipToParent: null },
-          forkedFrom: null,
-          createdAt: now,
-          updatedAt: now,
-          archivedAt: null,
-          deletedAt: null,
-          settledOverride: null,
-          settledAt: null,
-          snoozedUntil: null,
-          snoozedAt: null,
-          lastVisitedAt: null,
-        },
-      },
       {
         id: EventId.make(`item-${showCount}`),
         type: "turn-item.updated",
@@ -176,6 +203,43 @@ const undoneAfterReload = Effect.gen(function* () {
     (item) => item.type === "dynamic_tool" && item.receiptUndone === true,
   );
 });
+
+const other = { threadId: target.threadId, itemId: TurnItemId.make("call-2") };
+/** Which items a freshly opened client shows as Undone, by item id. */
+const undoneById = Effect.gen(function* () {
+  const store = yield* ProjectionStore.ProjectionStoreV2;
+  const { projection } = yield* store.getThreadSnapshotWindow(target.threadId, { rowLimit: 10 });
+  return Object.fromEntries(
+    projection.turnItems.map((item) => [
+      item.id,
+      item.type === "dynamic_tool" && item.receiptUndone === true,
+    ]),
+  );
+});
+
+/** Hold the next app call open until the test releases it, so replies land in a chosen order. */
+const hold = Effect.fn("hold")(function* (state: ReturnType<typeof harness>["state"]) {
+  const gate = {
+    entered: yield* Deferred.make<void>(),
+    release: yield* Deferred.make<void>(),
+  };
+  state.gates.push(gate);
+  return gate;
+});
+
+const sent = (state: ReturnType<typeof harness>["state"]) =>
+  state.calls.map(({ tool, args }) => ({ tool, args }));
+
+/** The invariant every schedule must keep: the recorded inverse ran exactly as many times as expected. */
+const assertSent = (
+  state: ReturnType<typeof harness>["state"],
+  expected: ReadonlyArray<{ tool: string; args: unknown }>,
+) => assert.deepEqual(sent(state), expected);
+
+const harnessStateWith = (calls: ReadonlyArray<{ tool: string; args: unknown }>) =>
+  ({ calls: calls.map((call) => ({ app: "calendar", ...call })) }) as ReturnType<
+    typeof harness
+  >["state"];
 
 const undoFailure = (receipts: ActionReceipts.ActionReceipts["Service"]) =>
   receipts.undo(target, environmentId).pipe(
@@ -368,5 +432,260 @@ describe("ActionReceipts", () => {
         prompt: "Undo this change in Calendar: Drafted a reply",
       });
     }).pipe(Effect.provide(layer));
+  });
+
+  it.effect("a second tap while the first Undo is in flight never reaches the app", () => {
+    const { state, layer } = harness();
+    return Effect.gen(function* () {
+      const receipts = yield* ActionReceipts.ActionReceipts;
+      yield* show(yield* receipts.record(calendar, moveBack));
+      const gate = yield* hold(state);
+      const first = yield* Effect.forkChild(receipts.undo(target, environmentId));
+      yield* Deferred.await(gate.entered);
+      assert.include(yield* undoFailure(receipts), "may have already completed");
+      assert.deepEqual(yield* undoneAfterReload, [false]);
+      yield* Deferred.succeed(gate.release, undefined);
+      yield* Fiber.join(first);
+      assertSent(state, [{ tool: "update-events", args: { start: "09:00" } }]);
+      assert.deepEqual(yield* undoneAfterReload, [true]);
+    }).pipe(Effect.provide(layer));
+  });
+
+  it.effect("two taps landing together run the inverse once", () => {
+    const { state, layer } = harness();
+    return Effect.gen(function* () {
+      const receipts = yield* ActionReceipts.ActionReceipts;
+      yield* show(yield* receipts.record(calendar, moveBack));
+      const gate = yield* hold(state);
+      const taps = yield* Effect.forEach([0, 1], () =>
+        Effect.forkChild(Effect.exit(receipts.undo(target, environmentId))),
+      );
+      yield* Deferred.await(gate.entered);
+      yield* Deferred.succeed(gate.release, undefined);
+      const exits = yield* Effect.forEach(taps, Fiber.join);
+      assert.isTrue(exits.some((exit) => exit._tag === "Success"));
+      assertSent(state, [{ tool: "update-events", args: { start: "09:00" } }]);
+      assert.deepEqual(yield* undoneAfterReload, [true]);
+    }).pipe(Effect.provide(layer));
+  });
+
+  it.effect.each([
+    ["A then B", ["a", "b"]],
+    ["B then A", ["b", "a"]],
+  ] as const)(
+    "two look-alike changes undo only their own document when replies land %s",
+    ([, order]) => {
+      const { state, layer } = harness();
+      const edit = (doc: string) => ({
+        label: "Edited 1 document",
+        undo: { action: "update-doc", args: { id: doc, title: "Notes" } },
+      });
+      return Effect.gen(function* () {
+        const receipts = yield* ActionReceipts.ActionReceipts;
+        yield* show(yield* receipts.record(calendar, edit("doc-a")));
+        yield* show(yield* receipts.record(calendar, edit("doc-b")), other.itemId);
+        const gates = { a: yield* hold(state), b: yield* hold(state) };
+        const a = yield* Effect.forkChild(receipts.undo(target, environmentId));
+        yield* Deferred.await(gates.a.entered);
+        const b = yield* Effect.forkChild(receipts.undo(other, environmentId));
+        yield* Deferred.await(gates.b.entered);
+        for (const doc of order) yield* Deferred.succeed(gates[doc].release, undefined);
+        yield* Fiber.join(a);
+        yield* Fiber.join(b);
+        assertSent(state, [
+          { tool: "update-doc", args: { id: "doc-a", title: "Notes" } },
+          { tool: "update-doc", args: { id: "doc-b", title: "Notes" } },
+        ]);
+        assert.deepEqual(yield* undoneById, { call: true, "call-2": true });
+      }).pipe(Effect.provide(layer));
+    },
+  );
+
+  it.effect("leaves the other look-alike change untouched when one Undo is refused", () => {
+    const { state, layer } = harness();
+    const edit = (doc: string) => ({
+      label: "Edited 1 document",
+      undo: { action: "update-doc", args: { id: doc } },
+    });
+    return Effect.gen(function* () {
+      const receipts = yield* ActionReceipts.ActionReceipts;
+      yield* show(yield* receipts.record(calendar, edit("doc-a")));
+      yield* show(yield* receipts.record(calendar, edit("doc-b")), other.itemId);
+      state.replies.push({ isError: true, text: "Document A is gone." });
+      assert.equal(yield* undoFailure(receipts), "Document A is gone.");
+      yield* receipts.undo(other, environmentId);
+      assertSent(state, [
+        { tool: "update-doc", args: { id: "doc-a" } },
+        { tool: "update-doc", args: { id: "doc-b" } },
+      ]);
+      assert.deepEqual(yield* undoneById, { call: false, "call-2": true });
+    }).pipe(Effect.provide(layer));
+  });
+
+  it.effect(
+    "an account switch while Undo is in flight never repeats it or reaches the new account",
+    () => {
+      const { state, layer } = harness();
+      return Effect.gen(function* () {
+        const receipts = yield* ActionReceipts.ActionReceipts;
+        yield* show(yield* receipts.record(calendar, moveBack));
+        const gate = yield* hold(state);
+        const first = yield* Effect.forkChild(Effect.flip(receipts.undo(target, environmentId)));
+        yield* Deferred.await(gate.entered);
+        state.revision = "second";
+        yield* Deferred.succeed(gate.release, undefined);
+        assert.include((yield* Fiber.join(first)).message, "may have already completed");
+        state.revision = "first";
+        assert.include(yield* undoFailure(receipts), "may have already completed");
+        assertSent(state, [{ tool: "update-events", args: { start: "09:00" } }]);
+        assert.deepEqual(yield* undoneAfterReload, [false]);
+      }).pipe(Effect.provide(layer));
+    },
+  );
+
+  it.effect(
+    "offers no Undo when the account changed after the write and before its receipt",
+    () => {
+      const { state, layer } = harness();
+      return Effect.gen(function* () {
+        const receipts = yield* ActionReceipts.ActionReceipts;
+        const created = {
+          id: undefined,
+          callArgs: {},
+          connection: { mcpUrl: calendar.url, headers: {} },
+        };
+        assert.isDefined((yield* receipts.record(calendar, moveBack, created)).undo);
+        state.connectionCurrent = false;
+        const stale = yield* receipts.record(calendar, moveBack, created);
+        assert.deepEqual(stale, { appId: "calendar", label: "Updated 3 events" });
+        assert.lengthOf(state.calls, 0);
+      }).pipe(Effect.provide(layer));
+    },
+  );
+
+  it.effect(
+    "a reply lost after the effect is never repeated, but a refused send can be retried",
+    () => {
+      const { state, layer } = harness();
+      return Effect.gen(function* () {
+        const receipts = yield* ActionReceipts.ActionReceipts;
+        yield* show(yield* receipts.record(calendar, moveBack));
+        state.replies.push(
+          new AgentNativeAppError({
+            kind: "unavailable",
+            message: "Timed out.",
+            outcomeUnknown: true,
+          }),
+        );
+        assert.include(yield* undoFailure(receipts), "may have already completed");
+        assert.include(yield* undoFailure(receipts), "may have already completed");
+        assertSent(state, [{ tool: "update-events", args: { start: "09:00" } }]);
+        assert.deepEqual(yield* undoneAfterReload, [false]);
+      }).pipe(Effect.provide(layer));
+    },
+  );
+
+  it.effect("a send the app never received can be retried and runs once more", () => {
+    const { state, layer } = harness();
+    return Effect.gen(function* () {
+      const receipts = yield* ActionReceipts.ActionReceipts;
+      yield* show(yield* receipts.record(calendar, moveBack));
+      state.replies.push(new AgentNativeAppError({ kind: "unavailable", message: "Offline." }));
+      assert.equal(yield* undoFailure(receipts), "Offline.");
+      assert.deepEqual(yield* undoneAfterReload, [false]);
+      yield* receipts.undo(target, environmentId);
+      yield* receipts.undo(target, environmentId);
+      assert.lengthOf(state.calls, 2);
+      assert.deepEqual(yield* undoneAfterReload, [true]);
+    }).pipe(Effect.provide(layer));
+  });
+
+  it.effect(
+    "cancelling the chat while the app call is in flight still finishes and saves Undone once",
+    () => {
+      const { state, layer } = harness();
+      return Effect.gen(function* () {
+        const receipts = yield* ActionReceipts.ActionReceipts;
+        yield* show(yield* receipts.record(calendar, moveBack));
+        const gate = yield* hold(state);
+        const first = yield* Effect.forkChild(receipts.undo(target, environmentId));
+        yield* Deferred.await(gate.entered);
+        first.interruptUnsafe();
+        yield* Deferred.succeed(gate.release, undefined);
+        yield* Fiber.await(first);
+        assert.deepEqual(yield* undoneAfterReload, [true]);
+        yield* receipts.undo(target, environmentId);
+        assert.lengthOf(state.calls, 1);
+      }).pipe(Effect.provide(layer));
+    },
+  );
+
+  it.effect(
+    "an edit to the chat item during Undo is not overwritten, and the retry does not repeat the app call",
+    () => {
+      const { state, layer } = harness();
+      return Effect.gen(function* () {
+        const receipts = yield* ActionReceipts.ActionReceipts;
+        const sink = yield* EventSink.EventSinkV2;
+        const store = yield* ProjectionStore.ProjectionStoreV2;
+        yield* show(yield* receipts.record(calendar, moveBack));
+        const gate = yield* hold(state);
+        const first = yield* Effect.forkChild(Effect.flip(receipts.undo(target, environmentId)));
+        yield* Deferred.await(gate.entered);
+        const item = yield* store.getTurnItem(target);
+        const now = yield* DateTime.now;
+        yield* sink.write({
+          events: [
+            {
+              id: EventId.make("intervening-edit"),
+              type: "turn-item.updated",
+              threadId: target.threadId,
+              occurredAt: now,
+              payload: { ...item!, title: "Edited while undoing", updatedAt: now },
+            },
+          ],
+        });
+        yield* Deferred.succeed(gate.release, undefined);
+        assert.include((yield* Fiber.join(first)).message, "Choose Undo again");
+        assert.deepEqual(yield* undoneAfterReload, [false]);
+        yield* receipts.undo(target, environmentId);
+        assertSent(state, [{ tool: "update-events", args: { start: "09:00" } }]);
+        const after = yield* store.getTurnItem(target);
+        assert.equal(after?.title, "Edited while undoing");
+        assert.deepEqual(yield* undoneAfterReload, [true]);
+      }).pipe(Effect.provide(layer));
+    },
+  );
+
+  it.effect(
+    "an app review that never clears is not reported as Undone and can be tried again",
+    () => {
+      const { state, layer } = harness();
+      return Effect.gen(function* () {
+        const receipts = yield* ActionReceipts.ActionReceipts;
+        yield* show(yield* receipts.record(calendar, moveBack));
+        state.result = {
+          isError: false,
+          text: "",
+          approval: { actionName: "update-events" },
+        } as AgentNativeApps.GatedAppToolCallResult;
+        assert.include(yield* undoFailure(receipts), "needs your approval");
+        assert.lengthOf(state.calls, 1);
+        assert.deepEqual(yield* undoneAfterReload, [false]);
+        state.result = ok;
+        yield* receipts.undo(target, environmentId);
+        assert.lengthOf(state.calls, 2);
+        assert.deepEqual(yield* undoneAfterReload, [true]);
+      }).pipe(Effect.provide(layer));
+    },
+  );
+
+  it("the call-log invariant rejects a perturbed run", () => {
+    const expected = [{ tool: "update-doc", args: { id: "doc-b" } }];
+    const doubled = harnessStateWith([...expected, ...expected]);
+    const wrongDoc = harnessStateWith([{ tool: "update-doc", args: { id: "doc-a" } }]);
+    assert.throws(() => assertSent(doubled, expected));
+    assert.throws(() => assertSent(wrongDoc, expected));
+    assertSent(harnessStateWith(expected), expected);
   });
 });
