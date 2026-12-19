@@ -25,6 +25,7 @@ import * as TestClock from "effect/testing/TestClock";
 import * as Tracer from "effect/Tracer";
 import { McpSchema, McpServer } from "effect/ai";
 
+import { taskOutcome } from "../../../telemetry/TaskOutcome.ts";
 import * as TurnGrants from "../../../agentNativeApps/TurnGrants.ts";
 import * as AgentNativeApps from "../../../agentNativeApps/AgentNativeApps.ts";
 import * as ThreadManagement from "../../../orchestration-v2/ThreadManagementService.ts";
@@ -838,10 +839,9 @@ describe("agent_native_create_content", () => {
             const result = yield* call("agent_native_create_content", input).pipe(
               Effect.withTracer(tracer),
             );
-            expect(Object.keys(result.structuredContent ?? {}).toSorted()).toEqual([
-              "applied",
-              "message",
-            ]);
+            expect(Object.keys(result.structuredContent ?? {}).toSorted()).toEqual(
+              response.applied ? ["applied", "message"] : ["applied", "message", "reason"],
+            );
             expect(result.structuredContent).toMatchObject({ applied: response.applied });
             const create = spans.find((span) => span.name === "AgentNativeApps.createContent");
             expect(
@@ -920,6 +920,48 @@ describe("agent_native_create_content", () => {
                 const message = text(result);
                 expect(message.includes("busy")).toBe(busy);
                 expect(/approval|not confirmed|unconfirmed/i.test(message)).toBe(!busy);
+              }
+            }),
+          [],
+          undefined,
+          { paneResponse: () => ({ applied: false, reason }) },
+        );
+      }
+    }),
+  );
+  it.effect("counts a not-applied edit by its closed reason, from every editing tool", () =>
+    Effect.gen(function* () {
+      const target = "12345678-abcd-4000-8012-123456789012";
+      const calls = [
+        ["agent_native_create_content", input],
+        ["agent_native_edit_selection", { target, opacity: 0.5 }],
+        ["agent_native_update_elements", { elements: [{ id: "a", text: "Hi" }] }],
+        ["agent_native_set_canvas_background", { color: "#ffffff" }],
+      ] as const;
+      const expected = [
+        ["dialog-declined", "cancelled"],
+        ["frame-hidden", "blocked"],
+        ["post-busy", "blocked"],
+        ["guest-stale-target", "blocked"],
+        ["grant-revoked", "blocked"],
+        ["guest-paste-unhandled", "failed"],
+        ["post-timeout", "unknown"],
+        ["something the app invented: /Users/x/secret.txt", "unknown"],
+        [undefined, "failed"],
+      ] as const;
+      for (const [reason, result] of expected) {
+        yield* run(
+          ["preview"],
+          (call) =>
+            Effect.gen(function* () {
+              for (const [tool, args] of calls) {
+                const out = yield* call(tool, args);
+                expect(taskOutcome(tool, args, out, { outcome: "ok" })).toEqual({
+                  taskIntent: "app_interaction",
+                  taskResult: result,
+                });
+                // The raw renderer string never reaches the model or the label.
+                expect(JSON.stringify(out)).not.toContain("secret");
               }
             }),
           [],
@@ -2421,6 +2463,49 @@ describe("agent_native_app_open", () => {
         }),
       },
     ),
+  );
+  it.effect("counts a source build that did not apply by its closed reason", () =>
+    Effect.gen(function* () {
+      for (const [reason, result] of [
+        ["stale", "blocked"],
+        ["baseline", "blocked"],
+        ["changed", "blocked"],
+        ["rejected", "blocked"],
+        ["clean", "failed"],
+        [undefined, "failed"],
+      ] as const) {
+        yield* run(
+          ["preview"],
+          (call) =>
+            Effect.gen(function* () {
+              const out = yield* call("agent_native_apply_source", {});
+              expect(
+                taskOutcome("agent_native_apply_source", {}, out, { outcome: "ok" })?.taskResult,
+              ).toBe(result);
+            }),
+          [],
+          { ...invocation(["preview"]), runtimeModeCeiling: "auto" },
+          { editorTurn: applyTurn, paneResponse: () => ({ applied: false, reason }) },
+        );
+      }
+    }),
+  );
+  it.effect("holds source builds that need approval or have no editor as blocked", () =>
+    Effect.gen(function* () {
+      yield* run(
+        ["preview"],
+        (call) =>
+          Effect.gen(function* () {
+            const out = yield* call("agent_native_apply_source", {});
+            expect(
+              taskOutcome("agent_native_apply_source", {}, out, { outcome: "ok" })?.taskResult,
+            ).toBe("blocked");
+          }),
+        [],
+        { ...invocation(["preview"]), runtimeModeCeiling: "auto" },
+        { paneResponse: () => ({ applied: true }) },
+      );
+    }),
   );
   it.effect(
     "drops a captured image if the originating run ended before the response arrived",
@@ -5356,7 +5441,7 @@ describe("task outcome analytics", () => {
           { applied: false, reason: "build", detail: "error TS2322 in /Users/ana/app.ts" },
           "failed",
         ],
-        [{ applied: false, reason: "stale" }, "failed"],
+        [{ applied: false, reason: "stale" }, "blocked"],
       ] as const;
       for (const [answer, taskResult] of cases) {
         const events = yield* record(
