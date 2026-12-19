@@ -69,6 +69,7 @@ const websites = new Map([
   ["ghostty", "https://ghostty.org/"],
   ["lapce", "https://lap.dev/"],
   ["codeedit", "https://www.codeedit.app/"],
+  ["drawio", "https://github.com/jgraph/drawio-desktop"],
   ["compositor", "https://github.com/robbietilton/Compositor"],
   ["rustyfiles", "https://github.com/gelenmedya/rustyfiles"],
   ["musescore", "https://musescore.org/"],

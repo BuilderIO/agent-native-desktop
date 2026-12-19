@@ -1690,6 +1690,7 @@ it.each([
   ["ghostty", "1.4.0"],
   ["lapce", "0.4.6"],
   ["codeedit", "0.3.6"],
+  ["drawio", "32.8.8"],
   ["compositor", "1.9.5"],
   ["rustyfiles", "1.3.0"],
   ["musescore", "4.7.8"],

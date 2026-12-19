@@ -65,6 +65,7 @@ interface AppTarget {
 }
 
 const KNOWN_APP_TARGETS: Readonly<Record<string, AppTarget>> = {
+  drawio: { id: "drawio", name: "draw.io Desktop", supportsPackageFaultInjection: false },
   figcraft: { id: "figcraft", name: "FigCraft", supportsPackageFaultInjection: true },
   vectorcraft: { id: "vectorcraft", name: "VectorCraft", supportsPackageFaultInjection: true },
   photocraft: { id: "photocraft", name: "PhotoCraft", supportsPackageFaultInjection: true },
