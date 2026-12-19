@@ -16023,5 +16023,16 @@
   "e4e43f00e247842f": "Exportación a PNG, SVG y PDF",
   "af88994e6b735aa6": "Revisa los cambios de etiquetas y conexiones entre dos diagramas guardados desde la barra de menús.",
   "dedc70b3816cb5c5": "Busca extremos sueltos cerca de formas en un diagrama guardado desde la barra de menús.",
-  "ff995d2829550c95": "Revisar conectores sueltos"
+  "ff995d2829550c95": "Revisar conectores sueltos",
+  "07062e58af01d0f0": "Detecta variables ausentes y cambios en las marcas de activación o secreto en dos exportaciones JSON de Bruno. Los valores permanecen ocultos.",
+  "35ac59a1bca3b482": "Compara carpetas, métodos y nombres de parámetros de consulta en archivos JSON de Postman y Bruno.",
+  "38e2ca6d8dc48a12": "Comparar entornos",
+  "3e4726e9265c03d0": "Comparaciones opcionales desde la barra de menús del Mac",
+  "3e7aa1967b97ddfa": "Prueba API y guarda las colecciones en archivos locales junto al código.",
+  "7a922e0a3ba211ef": "Solicitudes HTTP y GraphQL",
+  "9e3d87abde546149": "Crea y prueba solicitudes de API en Bruno y guarda las colecciones en Git. Las herramientas opcionales de la barra de menús comparan archivos JSON localmente.",
+  "a03c5def4da65bdc": "Requiere un Mac con chip de Apple. La app oficial puede registrarse para abrir enlaces bruno://.",
+  "ae330bdef09d048f": "Verificar importación de Postman",
+  "c412be598e883dd5": "Colecciones y entornos locales",
+  "edb53dfc65cc5126": "Importación de Postman y OpenAPI"
 }

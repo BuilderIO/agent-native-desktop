@@ -1,6 +1,7 @@
 // @effect-diagnostics nodeBuiltinImport:off -- Native desktop app verification and isolated launch run inside Electron main.
 // @effect-diagnostics globalDate:off -- Imperative Electron install and launch record timestamps.
 // @effect-diagnostics globalTimers:off -- Launch startup liveness check uses a short bounded grace timer.
+import { BRUNO_NATIVE_MANIFEST } from "./BrunoSupport.ts";
 import { createStoreTool } from "./StoreTool.ts";
 import * as NodeChildProcess from "node:child_process";
 import * as NodeCrypto from "node:crypto";
@@ -79,6 +80,7 @@ export type NativeExternalAppId =
   | "codeedit"
   | "drawio"
   | "compositor"
+  | "bruno"
   | "rustyfiles"
   | "musescore"
   | "helio"
@@ -2392,6 +2394,7 @@ export const NATIVE_EXTERNAL_APP_MANIFESTS: Readonly<
     }),
   },
   compositor: COMPOSITOR_NATIVE_MANIFEST,
+  bruno: BRUNO_NATIVE_MANIFEST,
   rustyfiles: RUSTYFILES_NATIVE_MANIFEST,
   ...NATIVE_CODE_EDITOR_MANIFESTS,
   audacity: AUDACITY_NATIVE_MANIFEST,
@@ -3479,7 +3482,7 @@ function createSingleNativeExternalApp(
           `Quit the running isolated ${manifest.name} instance before launching with opt-in local WebExtensions.`,
         );
       }
-      const isolatedProfile = ["ghostty", "zed", "zen", "brave"].includes(manifest.id);
+      const isolatedProfile = ["ghostty", "zed", "zen", "brave", "bruno"].includes(manifest.id);
       if (
         running &&
         (running.source === "managed" || isolatedProfile) &&
@@ -3575,6 +3578,7 @@ function createSingleNativeExternalApp(
       const state = await readState();
       ghosttyTabs?.stop();
       ghosttyHud?.stop();
+      for (const tool of menuTools.values()) tool?.stop();
       let cleanupErrors: readonly string[] = [];
       let remainingState: StoredState = { enabledMods: [] };
       if (

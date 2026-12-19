@@ -134,6 +134,8 @@ it.layer(NodeServices.layer)("Desktop Store catalog", (it) => {
         "compositor-compare-edits",
         "helio-arpeggio-patterns",
         "lapce-review-changes",
+        "bruno-check-import",
+        "bruno-compare-environments",
         "rustyfiles-compare-folders",
       ]) {
         expect(catalog.mods).toContainEqual(

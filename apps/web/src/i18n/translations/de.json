@@ -16029,5 +16029,16 @@
   "e4e43f00e247842f": "Export als PNG, SVG und PDF",
   "af88994e6b735aa6": "Über die Menüleiste Änderungen an Beschriftungen und Verbindungen in zwei gespeicherten Diagrammen prüfen.",
   "dedc70b3816cb5c5": "Über die Menüleiste lose Enden nahe Formen in einem gespeicherten Diagramm finden.",
-  "ff995d2829550c95": "Lose Verbinder prüfen"
+  "ff995d2829550c95": "Lose Verbinder prüfen",
+  "07062e58af01d0f0": "Fehlende Variablen und Änderungen an den Optionen „Aktiviert“ und „Geheim“ in zwei Bruno-JSON-Exporten finden. Werte bleiben verborgen.",
+  "35ac59a1bca3b482": "Ordner, Methoden und Abfrageparameter in JSON-Exporten von Postman und Bruno vergleichen.",
+  "38e2ca6d8dc48a12": "Umgebungen vergleichen",
+  "3e4726e9265c03d0": "Optionale Vergleiche über die Mac-Menüleiste",
+  "3e7aa1967b97ddfa": "APIs testen und Sammlungen lokal neben dem Code speichern.",
+  "7a922e0a3ba211ef": "HTTP- und GraphQL-Anfragen",
+  "9e3d87abde546149": "API-Anfragen in Bruno erstellen und testen und Sammlungen in Git verwalten. Optionale Werkzeuge in der Menüleiste vergleichen JSON-Exporte lokal.",
+  "a03c5def4da65bdc": "Erfordert einen Mac mit Apple-Chip. Die offizielle App kann sich zum Öffnen von bruno://-Links registrieren.",
+  "ae330bdef09d048f": "Postman-Import prüfen",
+  "c412be598e883dd5": "Lokale Sammlungen und Umgebungen",
+  "edb53dfc65cc5126": "Import aus Postman und OpenAPI"
 }

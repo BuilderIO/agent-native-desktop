@@ -16034,5 +16034,16 @@
   "e4e43f00e247842f": "Export to PNG, SVG and PDF",
   "af88994e6b735aa6": "Review label and connection changes between two saved diagrams from the menu bar.",
   "dedc70b3816cb5c5": "Find loose ends near shapes in a saved diagram from the menu bar.",
-  "ff995d2829550c95": "Check loose connectors"
+  "ff995d2829550c95": "Check loose connectors",
+  "07062e58af01d0f0": "Find missing variables and changes to enabled or secret flags in two Bruno JSON exports. Values stay hidden.",
+  "35ac59a1bca3b482": "Compare folders, methods and query names in Postman and Bruno JSON exports.",
+  "38e2ca6d8dc48a12": "Compare environments",
+  "3e4726e9265c03d0": "Optional comparisons from the Mac menu bar",
+  "3e7aa1967b97ddfa": "Test APIs and keep collections in local files alongside your code.",
+  "7a922e0a3ba211ef": "HTTP and GraphQL requests",
+  "9e3d87abde546149": "Build and test API requests in Bruno and keep collections in Git. Optional menu bar tools compare JSON exports locally.",
+  "a03c5def4da65bdc": "Requires an Apple silicon Mac. The official app may register itself to open bruno:// links.",
+  "ae330bdef09d048f": "Check Postman import",
+  "c412be598e883dd5": "Local collections and environments",
+  "edb53dfc65cc5126": "Postman and OpenAPI imports"
 }

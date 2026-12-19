@@ -26,6 +26,20 @@ interface LocalWebModListing {
 
 export const nativeToolListings = [
   {
+    appId: "bruno",
+    id: "check-import",
+    name: msg("Check Postman import"),
+    summary: msg("Compare folders, methods and query names in Postman and Bruno JSON exports."),
+  },
+  {
+    appId: "bruno",
+    id: "compare-environments",
+    name: msg("Compare environments"),
+    summary: msg(
+      "Find missing variables and changes to enabled or secret flags in two Bruno JSON exports. Values stay hidden.",
+    ),
+  },
+  {
     appId: "lapce",
     id: "review-changes",
     name: msg("Review changes"),

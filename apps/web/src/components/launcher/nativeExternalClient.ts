@@ -13,6 +13,7 @@ export type NativeExternalAppId =
   | "codeedit"
   | "drawio"
   | "compositor"
+  | "bruno"
   | "rustyfiles"
   | "musescore"
   | "helio"
@@ -467,6 +468,17 @@ const nativeExternalListings: readonly NativeExternalListing[] = [
         summary: msg("Show a map of the canvas at 300% zoom or higher."),
       },
     ],
+  },
+  {
+    id: "bruno",
+    name: "Bruno",
+    version: "4.4.0",
+    source: "https://github.com/usebruno/bruno",
+    website: "https://www.usebruno.com/",
+    summary: msg("Test APIs and keep collections in local files alongside your code."),
+    category: msg("Developer tools"),
+    storeEnabled: true,
+    mods: nativeToolListings.filter((mod) => mod.appId === "bruno"),
   },
   {
     id: "rustyfiles",

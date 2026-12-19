@@ -6653,5 +6653,9 @@
   "2d66835613da4064": "Comparer les versions",
   "af88994e6b735aa6": "Depuis la barre des menus, comparez les libellés et les connexions de deux diagrammes enregistrés.",
   "dedc70b3816cb5c5": "Repérez les extrémités libres près des formes d’un diagramme enregistré depuis la barre des menus.",
-  "ff995d2829550c95": "Vérifier les connecteurs libres"
+  "ff995d2829550c95": "Vérifier les connecteurs libres",
+  "07062e58af01d0f0": "Repérez les variables manquantes et les changements d’activation ou de confidentialité dans deux exports JSON Bruno. Les valeurs restent masquées.",
+  "35ac59a1bca3b482": "Comparez les dossiers, les méthodes et les noms des paramètres de requête des exports JSON Postman et Bruno.",
+  "38e2ca6d8dc48a12": "Comparer les environnements",
+  "ae330bdef09d048f": "Vérifier l’import Postman"
 }

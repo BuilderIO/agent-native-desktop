@@ -2413,3 +2413,8 @@ MIT license of this repository.
 draw.io Desktop 32.8.8, https://github.com/jgraph/drawio-desktop/releases/tag/v32.8.8
 Local captures of the bundled editor in Chromium with our synthetic Northstar diagrams.
 Store and mod icons are original. No affiliation or endorsement is implied.
+
+Bruno gallery and app icon, MIT, © 2022 Anoop M D, Anusree P S and Contributors.
+https://github.com/usebruno/bruno/blob/v4.4.0/assets/images/landing-2-light.png
+https://github.com/usebruno/bruno/blob/v4.4.0/packages/bruno-electron/resources/icons/png/256x256.png
+See agent-native/mods/bruno/LICENSE.md.

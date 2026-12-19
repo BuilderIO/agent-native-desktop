@@ -6653,5 +6653,9 @@
   "2d66835613da4064": "Comparar versões",
   "af88994e6b735aa6": "Na barra de menus, confira mudanças de rótulos e conexões entre dois diagramas salvos.",
   "dedc70b3816cb5c5": "Na barra de menus, encontre pontas soltas perto de formas em um diagrama salvo.",
-  "ff995d2829550c95": "Verificar conectores soltos"
+  "ff995d2829550c95": "Verificar conectores soltos",
+  "07062e58af01d0f0": "Identifique variáveis ausentes e alterações nas marcações de ativação ou sigilo em duas exportações JSON do Bruno. Os valores ficam ocultos.",
+  "35ac59a1bca3b482": "Compare pastas, métodos e nomes de parâmetros de consulta nos arquivos JSON do Postman e do Bruno.",
+  "38e2ca6d8dc48a12": "Comparar ambientes",
+  "ae330bdef09d048f": "Verificar importação do Postman"
 }

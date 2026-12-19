@@ -46,6 +46,7 @@ const collections = [
       "code-server",
       "chrome-devtools",
       "storybook",
+      "bruno",
       "zed",
       "lapce",
       "codeedit",

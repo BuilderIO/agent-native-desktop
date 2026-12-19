@@ -6661,5 +6661,9 @@
   "2d66835613da4064": "Compare revisions",
   "af88994e6b735aa6": "Review label and connection changes between two saved diagrams from the menu bar.",
   "dedc70b3816cb5c5": "Find loose ends near shapes in a saved diagram from the menu bar.",
-  "ff995d2829550c95": "Check loose connectors"
+  "ff995d2829550c95": "Check loose connectors",
+  "07062e58af01d0f0": "Find missing variables and changes to enabled or secret flags in two Bruno JSON exports. Values stay hidden.",
+  "35ac59a1bca3b482": "Compare folders, methods and query names in Postman and Bruno JSON exports.",
+  "38e2ca6d8dc48a12": "Compare environments",
+  "ae330bdef09d048f": "Check Postman import"
 }

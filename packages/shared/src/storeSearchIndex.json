@@ -1,4 +1,7 @@
 {
+  "bruno": "api client | http rest graphql | postman alternative | offline requests",
+  "bruno:Check Postman import": "migration diff | compare collections | query parameters",
+  "bruno:Compare environments": "variable drift | missing variables | secret flags",
   "code-server:Route comments": "tag Claude | tag ChatGPT | comments to code | inline review notes",
   "lapce:Review changes": "git diff | review hunks | unreviewed changes",
   "codeedit:Review changes": "git diff | review hunks | unreviewed changes",
