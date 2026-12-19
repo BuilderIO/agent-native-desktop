@@ -745,7 +745,11 @@ interface ComposerDraftStoreState {
   ) => string[];
   removeImage: (threadRef: ComposerThreadTarget, imageId: string) => void;
   /** Swaps an image's bytes in place, keeping its id so references and position hold. */
-  replaceImageFile: (threadRef: ComposerThreadTarget, imageId: string, file: File) => boolean;
+  replaceImageFile: (
+    threadRef: ComposerThreadTarget,
+    imageId: string,
+    file: File,
+  ) => Promise<boolean>;
   /** Returns the ids of files appended; a re-pick that replaces a marker is not listed. */
   addFiles: (
     threadRef: ComposerThreadTarget,
@@ -3869,38 +3873,47 @@ const composerDraftStore = create<ComposerDraftStoreState>()(
             return { draftsByThreadKey: nextDraftsByThreadKey };
           });
         },
-        replaceImageFile: (threadRef, imageId, file) => {
-          const threadKey = resolveComposerDraftKey(get(), threadRef) ?? "";
-          const existing = get().draftsByThreadKey[threadKey];
-          const previous = existing?.images.find((image) => image.id === imageId);
-          if (!existing || !previous) return false;
+        replaceImageFile: async (threadRef, imageId, file) => {
+          const threadKey = resolveComposerDraftKey(get(), threadRef);
+          if (!threadKey) return false;
+          const previous = get().draftsByThreadKey[threadKey]?.images.find(
+            (image) => image.id === imageId,
+          );
+          if (!previous) return false;
           const replacement: ComposerImageAttachment = {
             ...previous,
             name: file.name,
             mimeType: file.type,
             sizeBytes: file.size,
-            previewUrl: URL.createObjectURL(file),
             file,
           };
-          set((state) => {
-            const current = state.draftsByThreadKey[threadKey];
-            if (!current) return state;
-            return {
-              draftsByThreadKey: {
-                ...state.draftsByThreadKey,
-                [threadKey]: {
-                  ...current,
-                  images: current.images.map((image) =>
-                    image.id === imageId ? replacement : image,
-                  ),
-                  // Persistence reuses a stored data URL by id, so drop the stale bytes.
-                  persistedAttachments: current.persistedAttachments.filter(
-                    (attachment) => attachment.id !== imageId,
-                  ),
-                },
+          // A flush during the read must still save the original. Never reuse its bytes by id.
+          const [record] = await serializeComposerImages([replacement], []);
+          const current = get().draftsByThreadKey[threadKey];
+          if (!record || !current?.images.includes(previous)) return false;
+
+          replacement.previewUrl = URL.createObjectURL(file);
+          const images = current.images.map((image) => (image === previous ? replacement : image));
+          const records = new Map(current.persistedAttachments.map((item) => [item.id, item]));
+          records.set(imageId, record);
+          set({
+            draftsByThreadKey: {
+              ...get().draftsByThreadKey,
+              [threadKey]: {
+                ...current,
+                images,
+                persistedAttachments: images.flatMap(({ id }) => records.get(id) ?? []),
+                nonPersistedImageIds: current.nonPersistedImageIds.filter((id) => id !== imageId),
               },
-            };
+            },
           });
+          try {
+            composerDebouncedStorage.flush();
+          } catch {
+            set({ draftsByThreadKey: { ...get().draftsByThreadKey, [threadKey]: current } });
+            revokeObjectPreviewUrl(replacement.previewUrl);
+            return false;
+          }
           revokeObjectPreviewUrl(previous.previewUrl);
           return true;
         },
