@@ -41,10 +41,10 @@ index 0000000..ec10567
 +);
 diff --git a/examples/src/mods/keep-latest/__tests__/records.spec.ts b/examples/src/mods/keep-latest/__tests__/records.spec.ts
 new file mode 100644
-index 0000000..10e6c86
+index 0000000..709e5b4
 --- /dev/null
 +++ b/examples/src/mods/keep-latest/__tests__/records.spec.ts
-@@ -0,0 +1,36 @@
+@@ -0,0 +1,38 @@
 +import { expect, it } from 'vitest';
 +import { partition } from '../records';
 +
@@ -71,22 +71,24 @@ index 0000000..10e6c86
 +        ['A', '2024-12-31T19:00:00-05:00'],
 +        ['B', '2025-02-30'],
 +        ['', '2025-01-01'],
++        [' ', '2025-01-01'],
++        [' ', '2025-01-02'],
 +        ['C', '2025-01-01'],
 +        ['C', '2025-01-01'],
 +        ['C', '2025-01-02'],
 +    ];
 +    expect(partition(rows, 0, 1)).toEqual({
-+        retained: rows.slice(7),
-+        review: rows.slice(0, 5),
-+        excluded: rows.slice(5, 7),
++        retained: rows.slice(9),
++        review: rows.slice(0, 7),
++        excluded: rows.slice(7, 9),
 +    });
 +});
 diff --git a/examples/src/mods/keep-latest/records.ts b/examples/src/mods/keep-latest/records.ts
 new file mode 100644
-index 0000000..b078a5e
+index 0000000..4487922
 --- /dev/null
 +++ b/examples/src/mods/keep-latest/records.ts
-@@ -0,0 +1,47 @@
+@@ -0,0 +1,49 @@
 +type Value = string | number | boolean | null | undefined;
 +
 +export function timestamp(value: Value) {
@@ -102,6 +104,8 @@ index 0000000..b078a5e
 +    if (Number.isFinite(time)) return time;
 +}
 +
++const recordId = (id: Value) => typeof id === 'string' && !id.trim() ? undefined : id;
++
 +export function partition<T extends readonly Value[]>(rows: readonly T[], idColumn: number, dateColumn: number) {
 +    const groups = new Map<string | number | boolean, {
 +        latest: number;
@@ -110,8 +114,8 @@ index 0000000..b078a5e
 +        invalid: boolean;
 +    }>();
 +    rows.forEach((row, index) => {
-+        const id = row[idColumn];
-+        if (id == null || id === '') return;
++        const id = recordId(row[idColumn]);
++        if (id == null) return;
 +        const group = groups.get(id) ?? { latest: -Infinity, winner: -1, tied: false, invalid: false };
 +        const time = timestamp(row[dateColumn]);
 +        if (time === undefined) group.invalid = true;
@@ -126,7 +130,7 @@ index 0000000..b078a5e
 +    const review: T[] = [];
 +    const excluded: T[] = [];
 +    rows.forEach((row, index) => {
-+        const id = row[idColumn];
++        const id = recordId(row[idColumn]);
 +        const group = id == null ? undefined : groups.get(id);
 +        if (!group || group.invalid || group.tied) review.push(row);
 +        else if (group.winner === index) retained.push(row);

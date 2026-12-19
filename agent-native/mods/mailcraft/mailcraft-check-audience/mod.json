@@ -6,7 +6,7 @@
   "description": "Highlight recipients added since the previous reply alongside external and lookalike checks on Reply All.",
   "summary": "Highlight recipients added since the previous reply alongside external and lookalike checks on Reply All.",
   "base": "6fb3439400eccf50ff2627dd4f4383fc1e433c46",
-  "version": 1,
+  "version": 2,
   "defaultOn": false,
   "icon": "assets/icon.svg",
   "promoTile": "assets/preview-1.webp",
