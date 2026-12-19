@@ -16,6 +16,7 @@ import {
   type ComposerFileAttachment,
   type ComposerImageAttachment,
   type DraftId,
+  type ComposerThreadTarget,
   composerFileMatchesReattachMarker,
   composerFileNeedsReattach,
   composerTargetKey,
@@ -52,7 +53,6 @@ import {
 import { requestConfirmDialog } from "~/confirmDialog";
 import { toastManager } from "../ui/toast";
 import { type RefObject, useRef } from "react";
-import { serializeComposerImages } from "./composerImagePersistence";
 import {
   addPreparingComposerImages,
   getPreparingComposerImages,
@@ -75,7 +75,7 @@ export function useComposerAttachmentIntake(input: {
   readonly isLiteralPendingAnswer: boolean;
   readonly projectSelectionRequired: boolean;
   readonly questionAttachmentTarget: DraftId | null;
-  readonly attachmentTargetKey: string;
+  readonly attachmentDraftTarget: ComposerThreadTarget;
   readonly fileStagingLimit: number | null;
   readonly promptRef: ChatComposerProps["promptRef"];
   readonly composerImagesRef: ChatComposerProps["composerImagesRef"];
@@ -103,7 +103,7 @@ export function useComposerAttachmentIntake(input: {
     isLiteralPendingAnswer,
     projectSelectionRequired,
     questionAttachmentTarget,
-    attachmentTargetKey,
+    attachmentDraftTarget,
     fileStagingLimit,
     promptRef,
     composerImagesRef,
@@ -118,6 +118,7 @@ export function useComposerAttachmentIntake(input: {
     removeComposerImageFromDraft,
     insertAttachmentReferences,
   } = input;
+  const attachmentTargetKey = composerTargetKey(attachmentDraftTarget);
   const pastedTextFileNamesRef = useRef<{ targetKey: string; names: Set<string> }>({
     targetKey: "",
     names: new Set(),
@@ -398,9 +399,12 @@ export function useComposerAttachmentIntake(input: {
     if (completionErrors.length > 0) {
       setThreadError(threadId, completionErrors.join("\n"));
     }
-    if (movedThread && storedImages.length > 0) {
-      const serialized = await serializeComposerImages(storedImages, []);
-      await draftStore.appendPersistedAttachments(movedThread, storedImages, serialized);
+    if (storedImages.length > 0) {
+      const saving = draftStore.appendPersistedAttachments(
+        movedThread ?? attachmentDraftTarget,
+        storedImages,
+      );
+      if (movedThread) await saving;
     }
     return insertedAny;
   };

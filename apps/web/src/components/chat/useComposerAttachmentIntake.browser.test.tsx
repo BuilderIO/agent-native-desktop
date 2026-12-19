@@ -26,6 +26,7 @@ import { readComposerImageBytes } from "./composerAttachmentFiles";
 import {
   getPreparingComposerImages,
   useSubmitAfterPreparingImages,
+  holdComposerSend,
 } from "./preparingComposerImages";
 import { useComposerAttachmentIntake } from "./useComposerAttachmentIntake";
 
@@ -143,7 +144,7 @@ it.each(["available", "full", "duplicate"] as const)(
             isLiteralPendingAnswer: true,
             projectSelectionRequired: false,
             questionAttachmentTarget: question,
-            attachmentTargetKey: question,
+            attachmentDraftTarget: question,
             fileStagingLimit: null,
             promptRef: { current: "" },
             composerImagesRef: { current: [] },
@@ -237,6 +238,52 @@ it("saves recovered image records alongside existing records and drops stale res
   expect(store.getComposerDraft(target)?.persistedAttachments).toEqual([saved, recovered]);
 });
 
+it("shares pending reads across return, keeps image order, and retries failed reads", async () => {
+  const store = useComposerDraftStore.getState();
+  const target = DraftId.make("intake-overlap");
+  using _draft = { [Symbol.dispose]: () => store.clearComposerContent(target) };
+  const images = hydrateImagesFromPersisted(
+    ["first", "second", "third"].map((id, i) => ({
+      id,
+      name: id + ".png",
+      mimeType: "image/png",
+      sizeBytes: 1,
+      dataUrl: "data:image/png;base64," + btoa(String(i)),
+    })),
+  );
+  const read = FileReader.prototype.readAsDataURL;
+  let finish!: () => void;
+  using reads = vi
+    .spyOn(FileReader.prototype, "readAsDataURL")
+    .mockImplementationOnce(function (this: FileReader, file) {
+      finish = () => read.call(this, file);
+    })
+    .mockImplementationOnce(function (this: FileReader) {
+      this.dispatchEvent(new Event("error"));
+    });
+  store.addImages(target, images.slice(0, 2));
+  const first = store.appendPersistedAttachments(target, images.slice(0, 2));
+  store.addImages(target, images.slice(2));
+  await store.appendPersistedAttachments(target, images.slice(2));
+  const returning = store.appendPersistedAttachments(target, images);
+  expect(reads).toHaveBeenCalledTimes(3);
+  finish();
+  await Promise.all([first, returning]);
+  expect(store.getComposerDraft(target)?.persistedAttachments.map(({ id }) => id)).toEqual([
+    "first",
+    "third",
+  ]);
+  expect(store.getComposerDraft(target)?.nonPersistedImageIds).toEqual(["second"]);
+  await store.appendPersistedAttachments(target, images);
+  expect(reads).toHaveBeenCalledTimes(4);
+  expect(store.getComposerDraft(target)?.persistedAttachments.map(({ id }) => id)).toEqual([
+    "first",
+    "second",
+    "third",
+  ]);
+  expect(store.getComposerDraft(target)?.nonPersistedImageIds).toEqual([]);
+});
+
 it("prepares a repeated paste without a tile, and still keeps a different image", async () => {
   const target = DraftId.make("intake-repeat-paste");
   const store = useComposerDraftStore.getState();
@@ -265,7 +312,7 @@ it("prepares a repeated paste without a tile, and still keeps a different image"
     isLiteralPendingAnswer: false,
     projectSelectionRequired: false,
     questionAttachmentTarget: null,
-    attachmentTargetKey: target,
+    attachmentDraftTarget: target,
     fileStagingLimit: null,
     promptRef: { current: "" },
     composerImagesRef,
@@ -313,9 +360,16 @@ it("prepares a repeated paste without a tile, and still keeps a different image"
 
 // The thread row's discard runs after the composer left that thread; a draft session's discard
 // unmounts its composer afterwards.
-it.each(["thread", "session"] as const)(
-  "a %s draft discarded while an image compresses stays discarded and can be restored",
-  async (kind) => {
+const switches = [
+  ["thread", "discard"],
+  ["session", "discard"],
+  ["thread", "leave"],
+  ["thread", "send"],
+  ["session", "leave"],
+] as const;
+it.each(switches)(
+  "handles a %s draft when we %s during image preparation after leaving the composer",
+  async (kind, action) => {
     const store = useComposerDraftStore.getState();
     const environmentId = EnvironmentId.make(`intake-discard-${kind}`);
     const threadId = ThreadId.make("thread");
@@ -350,7 +404,7 @@ it.each(["thread", "session"] as const)(
       isLiteralPendingAnswer: false,
       projectSelectionRequired: false,
       questionAttachmentTarget: null,
-      attachmentTargetKey: targetKey,
+      attachmentDraftTarget: target,
       fileStagingLimit: null,
       promptRef: { current: "half-written prompt" },
       composerImagesRef: { current: [] },
@@ -376,6 +430,33 @@ it.each(["thread", "session"] as const)(
     );
     const attaching = intake.addComposerAttachments([pastedImage()]);
     await compressing.promise;
+
+    if (action !== "discard") {
+      const held = action === "send" ? holdComposerSend(target) : null;
+      await screen.unmount();
+      resumeCompression.resolve();
+      await attaching;
+      expect(getPreparingComposerImages(targetKey)).toHaveLength(0);
+      if (action === "send") {
+        expect(await held).toEqual({ status: "ready" });
+        const images = store.getComposerDraft(target)!.images;
+        expect(images).toHaveLength(1);
+        const saving = store.appendPersistedAttachments(target, images);
+        store.clearComposerContent(target);
+        await saving;
+        expect(store.getComposerDraft(target)).toBeNull();
+        return;
+      }
+      await vi.waitFor(() =>
+        expect(store.getComposerDraft(target)?.persistedAttachments).toEqual([
+          expect.objectContaining({
+            name: "image.png",
+            dataUrl: expect.stringMatching(/^data:image/),
+          }),
+        ]),
+      );
+      return;
+    }
 
     if (kind === "session") {
       discardComposerDraft(target);

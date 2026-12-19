@@ -210,7 +210,7 @@ function returnUnsentAnswersToThreadDraft(
   store.addFiles(target, files);
   const moved = useComposerDraftStore.getState().getComposerDraft(target);
   const movedIds = new Set([...(moved?.images ?? []), ...(moved?.files ?? [])].map(({ id }) => id));
-  // Only a mounted composer re-serializes images, so carry their saved copies for a reload.
+  // Carry saved copies and finish any reads that started before the question closed.
   void store.appendPersistedAttachments(
     target,
     images,
