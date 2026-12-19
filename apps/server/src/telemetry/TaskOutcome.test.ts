@@ -1,0 +1,90 @@
+import { describe, expect, it } from "@effect/vitest";
+
+import { taskOutcome } from "./TaskOutcome.ts";
+
+const ok = { outcome: "ok" } as const;
+const call = (tool: string, args: unknown, structuredContent: unknown) =>
+  taskOutcome(tool, args, { structuredContent }, ok);
+
+describe("taskOutcome", () => {
+  it("never counts a generic ok from an app action or a pane read as a result", () => {
+    expect(call("agent_native_app_call", {}, { status: "ok", text: "done" })).toBeUndefined();
+    expect(call("agent_native_app_open", {}, { app: "mail", screen: "x" })).toBeUndefined();
+    expect(
+      call("agent_native_app_open", { navigate: { id: 1 } }, { app: "mail", screen: "x" }),
+    ).toBeUndefined();
+    expect(call("app_get_state", {}, { status: "ok" })).toBeUndefined();
+    expect(call("t3_thread_list", {}, { status: "ok" })).toBeUndefined();
+  });
+
+  it("tells a held action and a failed one apart from reading a write schema", () => {
+    expect(call("agent_native_app_call", {}, { status: "needs_approval" })).toEqual({
+      taskIntent: "app_interaction",
+      taskResult: "blocked",
+    });
+    expect(call("agent_native_app_call", {}, { status: "error", text: "x" })).toEqual({
+      taskIntent: "app_interaction",
+      taskResult: "failed",
+    });
+    expect(
+      call("agent_native_app_call", {}, { status: "error", structured: { inputSchema: {} } }),
+    ).toBeUndefined();
+    expect(
+      call("agent_native_app_open", { click: "Save" }, { status: "error", code: "x" }),
+    ).toEqual({ taskIntent: "app_interaction", taskResult: "failed" });
+  });
+
+  it("calls content edits verified only on applied", () => {
+    expect(call("agent_native_create_content", {}, { applied: true })?.taskResult).toBe("verified");
+    expect(call("agent_native_update_elements", {}, { applied: false })?.taskResult).toBe("failed");
+  });
+
+  it("does not call an opened publish dialog a publication", () => {
+    expect(call("app_open_publish_mod", {}, { status: "ok" })).toEqual({
+      taskIntent: "publish",
+      taskResult: "unknown",
+    });
+    expect(call("app_open_publish_app", {}, { status: "needs_listing" })?.taskResult).toBe(
+      "blocked",
+    );
+  });
+
+  it("counts a readback setting as verified and a removal only once the mods are gone", () => {
+    expect(call("app_set_setting", {}, { status: "ok" })?.taskResult).toBe("verified");
+    const state = (installedMods: unknown[]) => ({ appId: "a", activeJobs: [], installedMods });
+    expect(
+      call("app_remove_mod", { app: "a", mods: ["m"] }, { status: "ok", state: state([]) }),
+    ).toEqual({ taskIntent: "remove_mod", taskResult: "verified" });
+    expect(
+      call(
+        "app_remove_mod",
+        { app: "a", mods: ["m"] },
+        { status: "ok", state: state([{ id: "m", installed: true }]) },
+      )?.taskResult,
+    ).toBe("unknown");
+    expect(call("app_remove_mod", { mods: ["m"] }, { status: "ok" })?.taskResult).toBe("unknown");
+  });
+
+  it("reads a call that failed outright from the existing outcome, never from the result", () => {
+    expect(
+      taskOutcome("app_install_mod", {}, undefined, { outcome: "error", errorCode: "exception" }),
+    ).toEqual({ taskIntent: "install_mod", taskResult: "failed" });
+    expect(
+      taskOutcome("app_install_mod", {}, undefined, {
+        outcome: "error",
+        errorCode: "capability_denied",
+      })?.taskResult,
+    ).toBe("blocked");
+    expect(
+      taskOutcome("app_get_state", {}, undefined, { outcome: "error", errorCode: "x" }),
+    ).toBeUndefined();
+  });
+
+  it("ignores unknown statuses and Get without an action", () => {
+    expect(
+      call("agent_native_app_get", { action: "get" }, { status: "whatever" })?.taskResult,
+    ).toBe("unknown");
+    expect(call("agent_native_app_get", { action: "pin" }, { status: "opened" })).toBeUndefined();
+    expect(call("agent_native_app_get", { action: "get" }, "text")).toBeUndefined();
+  });
+});
