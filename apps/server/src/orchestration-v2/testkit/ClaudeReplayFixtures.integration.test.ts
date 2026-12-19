@@ -18,6 +18,7 @@ import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import * as Orchestrator from "../Orchestrator.ts";
 import { userFacingDispatchErrorMessage } from "../UserFacingErrors.ts";
 import * as UsageLimitSources from "../../usage/UsageLimitSources.ts";
+import * as ProviderUsageAnalytics from "../../telemetry/ProviderUsageAnalytics.ts";
 import { claudeUsageLimitFailure } from "./fixtures/usage_limit/claude_output.ts";
 import { provideDeterministicTestRuntime } from "./DeterministicRuntime.ts";
 import { subagentInput } from "./fixtures/subagent/input.ts";
@@ -51,6 +52,64 @@ function runClaudeReplayFixture(input: ReplayFixtureCase) {
 
 describe("Claude Agent SDK replay fixtures", () => {
   itRunsReplayFixtures("claudeAgent", runClaudeReplayFixture);
+
+  // The real Claude adapter, run routing and ingestor feed the real ledger: items must carry their
+  // run, arrive between start and settle, and report as observed or provably none.
+  it.effect.each([
+    ["simple", "none", undefined],
+    ["tool_call_read_only", "observed", "few"],
+  ] as const)(
+    "reports %s as %s tool activity from replayed Claude items",
+    ([name, activity, bucket]) =>
+      Effect.gen(function* () {
+        const fixture = findReplayFixture(name)!;
+        const driver = fixture.providers.find((provider) => provider.driver === "claudeAgent")!;
+        const ledger = new ProviderUsageAnalytics.RequestUsageLedger();
+        const trace: Array<string> = [];
+        const requests: Array<Readonly<Record<string, unknown>>> = [];
+        const unbound: Array<string> = [];
+        yield* runClaudeReplayFixture({
+          fixtureName: fixture.name,
+          buildInput: fixture.buildInput,
+          driver,
+        }).pipe(
+          Effect.provideService(ProviderUsageAnalytics.ProviderTurnAnalytics, {
+            runStarted: (input) =>
+              Effect.sync(() => {
+                trace.push("started");
+                ledger.start(input.runId, input.driver, input.context);
+              }),
+            turnCompleted: (report) => Effect.sync(() => ledger.add(report)),
+            turnItemObserved: (observation) =>
+              Effect.sync(() => {
+                trace.push(`item:${observation.item.type}`);
+                if (observation.item.runId === null) unbound.push(observation.item.type);
+                ledger.observeItem(observation);
+              }),
+            runSettled: (report) =>
+              Effect.sync(() => {
+                trace.push("settled");
+                const request = ledger.settle(report, (_driver, model) => model);
+                if (request !== undefined) requests.push(request);
+              }),
+          }),
+        );
+        assert.deepEqual(unbound, []);
+        assert.equal(trace[0], "started");
+        assert.equal(trace.at(-1), "settled");
+        assert.lengthOf(requests, 1);
+        assert.include(requests[0], {
+          provider: "claudeAgent",
+          lifecycleObserved: true,
+          toolActivity: activity,
+          ...(bucket === undefined ? {} : { toolItems: bucket }),
+        });
+        assert.equal(
+          trace.some((entry) => entry === "item:dynamic_tool"),
+          activity === "observed",
+        );
+      }),
+  );
 
   it.effect("refuses messages to a native subagent thread without touching it", () =>
     Effect.gen(function* () {
