@@ -15980,5 +15980,16 @@
   "38785e57e9d383b9": "Ajouter le projet et déplacer",
   "47d674b1232b75b5": "{count, plural, =1 {Pull requests recherchées} other {Recherche de pull requests effectuée {count} fois}}",
   "bd9130b2a7ca2500": "{count, plural, =1 {Tentative de recherche de pull requests} other {{count} tentatives de recherche de pull requests}}",
-  "f0dd2a6ab5be5bf0": "{status, select, inProgress {Recherche de pull requests} completed {Pull requests recherchées} failed {Échec de la recherche de pull requests} declined {Recherche de pull requests refusée} stopped {Recherche de pull requests arrêtée} other {Recherche de pull requests}}"
+  "f0dd2a6ab5be5bf0": "{status, select, inProgress {Recherche de pull requests} completed {Pull requests recherchées} failed {Échec de la recherche de pull requests} declined {Recherche de pull requests refusée} stopped {Recherche de pull requests arrêtée} other {Recherche de pull requests}}",
+  "300478a04a92be56": "Modifiez des fichiers .fig et .sketch en local.",
+  "32408285134d99f7": "Reliez des écrans pour créer un prototype cliquable.",
+  "4b786dc9988b4bd9": "Créez un prototype avec un agent de programmation.",
+  "4f479a33f1d1d290": "Retouchez les calques d’un PSD avec des masques.",
+  "77fc245d6aa235d8": "Disposez des images sur une toile infinie.",
+  "8faac2d022943806": "Triez vos prises de vue et traitez les photos RAW par lots.",
+  "9a2a5122c31a9417": "Dessinez des logos avec des courbes précises et des dégradés.",
+  "a529ede33fdb4ee1": "Modifiez les tracés d’un SVG existant.",
+  "b8e752cce53c3c73": "Esquissez un organigramme à la main.",
+  "ceba873d180d7b1c": "Transformez du texte en organigramme.",
+  "d86c60636dfd0e0c": "Applications similaires"
 }

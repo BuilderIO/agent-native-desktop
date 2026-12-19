@@ -15980,5 +15980,16 @@
   "38785e57e9d383b9": "Adicionar projeto e mover",
   "47d674b1232b75b5": "{count, plural, =1 {Pull requests buscados} other {Pull requests buscados {count} vezes}}",
   "bd9130b2a7ca2500": "{count, plural, =1 {Tentou buscar pull requests} other {Tentou buscar pull requests {count} vezes}}",
-  "f0dd2a6ab5be5bf0": "{status, select, inProgress {Buscando pull requests} completed {Pull requests buscados} failed {Falha ao buscar pull requests} declined {Busca de pull requests recusada} stopped {Busca de pull requests interrompida} other {Buscando pull requests}}"
+  "f0dd2a6ab5be5bf0": "{status, select, inProgress {Buscando pull requests} completed {Pull requests buscados} failed {Falha ao buscar pull requests} declined {Busca de pull requests recusada} stopped {Busca de pull requests interrompida} other {Buscando pull requests}}",
+  "300478a04a92be56": "Edite arquivos .fig e .sketch localmente.",
+  "32408285134d99f7": "Conecte telas em um protótipo clicável.",
+  "4b786dc9988b4bd9": "Crie um protótipo com um agente de programação.",
+  "4f479a33f1d1d290": "Retoque as camadas de um PSD com máscaras.",
+  "77fc245d6aa235d8": "Organize imagens em uma tela infinita.",
+  "8faac2d022943806": "Organize uma sessão e edite fotos RAW em lote.",
+  "9a2a5122c31a9417": "Desenhe logotipos com curvas precisas e degradês.",
+  "a529ede33fdb4ee1": "Edite os caminhos de um SVG existente.",
+  "b8e752cce53c3c73": "Desenhe um fluxograma à mão.",
+  "ceba873d180d7b1c": "Transforme texto em um fluxograma.",
+  "d86c60636dfd0e0c": "Apps relacionados"
 }

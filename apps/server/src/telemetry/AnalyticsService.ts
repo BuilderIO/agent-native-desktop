@@ -667,10 +667,12 @@ export const make = Effect.gen(function* () {
       if (Exit.isFailure(uuid)) return false;
 
       const now = yield* DateTime.now;
+      const feedback = event === "agent.feedback";
+      const anonymous = feedback || options?.anonymous;
       const entry: BufferedAnalyticsEvent = {
         uuid: uuid.value,
-        ...(options?.anonymous ? { anonymous: true as const } : {}),
-        ...(!options?.anonymous &&
+        ...(anonymous ? { anonymous: true as const } : {}),
+        ...(!anonymous &&
         posthogApiKey !== undefined &&
         options?.replaySession?.distinctId === distinctId &&
         REPLAY_SESSION_ID_PATTERN.test(options.replaySession.sessionId)
@@ -681,7 +683,10 @@ export const make = Effect.gen(function* () {
         capturedAt: DateTime.formatIso(now),
       };
 
-      for (const sink of sinks) {
+      // Feedback can include an approved excerpt. Enforce the route here for every caller.
+      const targets = feedback ? sinks.filter((sink) => sink.name === "agent-native") : sinks;
+      if (targets.length === 0) return false;
+      for (const sink of targets) {
         const enqueueResult = yield* enqueueToSink(sink, entry);
         if (enqueueResult.dropped) {
           yield* Effect.logDebug("analytics buffer full; dropping oldest event", {

@@ -1844,19 +1844,19 @@ const installHints = {
   download: "The download failed. Check connectivity and the managed download before retrying.",
   unknown: "The automatic install did not finish. Check the app’s current state first.",
 };
-function installIssue(detail: string) {
+function installIssue(detail: string): keyof typeof installHints {
   // Package managers and toolchains can wrap the host's disk guard.
   if (/not enough (?:free )?space|disk is (?:almost )?full|no space left|ENOSPC/i.test(detail))
-    return installHints.space;
+    return "space";
   if (
     /missing .*dependencies|dependency install|yarn failed|pnpm failed|npm failed|node_modules/i.test(
       detail,
     )
   )
-    return installHints.dependencies;
-  if (/rust nightly|rustup|rust-src|wasm32-unknown-unknown/i.test(detail)) return installHints.rust;
-  if (/download|fetch failed|network|offline/i.test(detail)) return installHints.download;
-  return installHints.unknown;
+    return "dependencies";
+  if (/rust nightly|rustup|rust-src|wasm32-unknown-unknown/i.test(detail)) return "rust";
+  if (/download|fetch failed|network|offline/i.test(detail)) return "download";
+  return "unknown";
 }
 
 export type ContinueInstall = (visible: () => boolean) => ReturnType<typeof acquireCatalogApp>;
@@ -1931,6 +1931,11 @@ async function runStoreInstall(
       const result = await running;
       running = undefined;
       errorCategory = result.status === "failed" ? classifyErrorCategory(result.detail) : undefined;
+      if (errorCategory === "unknown" && result.status === "failed" && result.detail) {
+        // The agent receives a bounded hint instead of the original host diagnostic.
+        errorCategory =
+          Object.entries(installHints).find(([, hint]) => hint === result.detail)?.[0] ?? "unknown";
+      }
       declined = result.status === "declined" || install.signal.aborted;
       receipt =
         !declined && (result.status === "opened" || result.status === "superseded") && verified();
@@ -2131,9 +2136,9 @@ export async function acquire(
   // itself, so it cannot recursively open another conversation.
   // Only messages authored by the launcher may be rendered when chat is unavailable.
   let installSummary: string | undefined;
-  function installFailure(summary: string) {
+  function installFailure(summary: string, cause?: unknown) {
     installSummary = summary;
-    return new Error(summary);
+    return new Error(summary, { cause });
   }
   try {
     if (app.id === t3App.id && closingT3) await closingT3;
@@ -2300,8 +2305,8 @@ export async function acquire(
         (action === "open" && (!app.url || (!old && releaseStockApps.has(app.id)))))
         ? // Fetches the pinned release build when there is one. A failed download stops
           // here with Retry: it never falls back to the website or to source setup.
-          await source({ action: "editorStock", id: app.id }).catch(() => {
-            throw installFailure(m(msg("Could not download {name}"), { name: app.name }));
+          await source({ action: "editorStock", id: app.id }).catch((cause: unknown) => {
+            throw installFailure(m(msg("Could not download {name}"), { name: app.name }), cause);
           })
         : null;
     signal?.throwIfAborted();
@@ -2320,6 +2325,7 @@ export async function acquire(
         if (chatRequest) throw cause;
         throw installFailure(
           m(msg("Could not prepare {name} source. Try again."), { name: app.name }),
+          cause,
         );
       });
       if (installed.setupIssue === "cancelled") {
@@ -2470,7 +2476,10 @@ export async function acquire(
       }
     }
   } catch (error) {
+    // The user-facing summary hides why it failed; the wrapped cause names the real category.
     errorCategory = classifyErrorCategory(error);
+    if (errorCategory === "unknown" && error instanceof Error && error.cause)
+      errorCategory = classifyErrorCategory(error.cause);
     getOutcome = signal?.aborted ? "cancelled" : "unverified";
     if (action !== "get") {
       trackDesktopEvent("desktop.app.open_failed", {
@@ -2490,7 +2499,9 @@ export async function acquire(
     if (action === "get") {
       // Only known categories are safe for the model. Build logs may contain private paths.
       const detail = formatLauncherError(error, "");
-      let issue = installIssue(detail);
+      const category = installIssue(detail);
+      if (errorCategory === "unknown") errorCategory = category;
+      let issue = installHints[category];
       if (
         app.id === appflowyApp.id &&
         /^(?:AppFlowy needs full Xcode with the macOS SDK\.|Open Xcode and finish its setup before getting AppFlowy\.)/.test(

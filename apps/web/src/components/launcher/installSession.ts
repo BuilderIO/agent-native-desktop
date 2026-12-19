@@ -1,3 +1,5 @@
+import { firstPartyAppName } from "@agent-native/shell/appNames";
+import { firstPartyStoreApps } from "@t3tools/shared/storeLink";
 import { shellAppKey, type ShellAppEntry } from "@agent-native/shell";
 import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
 import type { AnyRouter } from "@tanstack/react-router";
@@ -981,7 +983,11 @@ export function startAppInstall(appId: string, current: () => boolean, options: 
   if (!session) {
     const name =
       editors.find((app) => app.id === appId)?.name ??
-      (options.modId ? appId : (options.name ?? appId));
+      (options.modId && firstPartyStoreApps.has(appId)
+        ? firstPartyAppName(appId, appId)
+        : options.modId
+          ? appId
+          : (options.name ?? appId));
     session = {
       connection: 0,
       get active() {
