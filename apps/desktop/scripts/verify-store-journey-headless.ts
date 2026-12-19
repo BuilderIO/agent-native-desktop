@@ -75,11 +75,15 @@ const { values } = NodeUtil.parseArgs({
     "idle-guard-seconds": { type: "string", default: "0" },
     "skip-fault-injection": { type: "boolean", default: false },
     "skip-cold-reopen": { type: "boolean", default: false },
+    // The default journey is the disconnected one: Get asks for an AI connection and the user dismisses it.
+    // This opts into the connected-account install (fault, retry, cold reopen) and needs a profile that already has one.
+    "authenticated-install": { type: "boolean", default: false },
     "strict-mods-detail": { type: "boolean", default: false },
     "keep-profile": { type: "boolean", default: false },
   },
 });
 
+const authenticatedInstall = values["authenticated-install"] === true;
 const appIdArg = (values.app ?? "figcraft").trim().toLowerCase();
 const appTarget: AppTarget = KNOWN_APP_TARGETS[appIdArg] ?? {
   id: appIdArg,
@@ -424,7 +428,60 @@ async function countBrokenImages(page: Page): Promise<readonly string[]> {
   );
 }
 
+type InstallSnapshot = {
+  readonly dialogOpen: boolean;
+  readonly alertCount: number;
+  readonly inProgress: boolean;
+  readonly frames: number;
+  readonly dialogText: string;
+};
+
+async function installSnapshot(page: Page): Promise<InstallSnapshot> {
+  return page.evaluate(() => {
+    const dialog = document.querySelector(
+      '[role="dialog"][aria-label="Connect AI"], [role="dialog"]',
+    );
+    return {
+      dialogOpen: dialog !== null,
+      alertCount: document.querySelectorAll('[role="alert"]').length,
+      inProgress: /Downloading|Preparing|Installing|Waiting for approval/i.test(
+        document.body.innerText,
+      ),
+      frames: Array.from(document.querySelectorAll("iframe")).filter((frame) => {
+        const rect = frame.getBoundingClientRect();
+        return (
+          (frame.getAttribute("src") ?? "").length > 0 && rect.width > 200 && rect.height > 200
+        );
+      }).length,
+      dialogText: dialog instanceof HTMLElement ? dialog.innerText : "",
+    };
+  });
+}
+
+// Nothing may start or reopen after a dismissed request, however long we watch.
+async function watchForReplay(page: Page, durationMs: number): Promise<InstallSnapshot | null> {
+  const deadline = Date.now() + durationMs;
+  while (Date.now() < deadline) {
+    const snapshot = await installSnapshot(page);
+    if (
+      snapshot.dialogOpen ||
+      snapshot.alertCount > 0 ||
+      snapshot.inProgress ||
+      snapshot.frames > 0
+    ) {
+      return snapshot;
+    }
+    await NodeTimersPromises.setTimeout(400);
+  }
+  return null;
+}
+
 const checks: CheckResult[] = [];
+const skipped: Array<{ readonly name: string; readonly reason: string }> = [];
+function skip(name: string, reason: string): void {
+  skipped.push({ name, reason });
+  console.log(`SKIP ${name} ${reason}`);
+}
 function record(name: string, ok: boolean, detail: Record<string, unknown> = {}): void {
   checks.push({ name, ok, detail });
   console.log(
@@ -655,110 +712,188 @@ try {
     throw new Error(`Get button not found for app "${appTarget.name}"`);
   }
 
-  const packagesDir = NodePath.join(
-    proofRoot,
-    ".agent-native-desktop-proof",
-    profile,
-    ".t3-proof",
-    "userdata",
-    "launcher-packages",
-  );
-  const blockingFile = NodePath.join(packagesDir, appTarget.id);
-  const runFaultInjection =
-    !values["skip-fault-injection"] && appTarget.supportsPackageFaultInjection;
-
-  if (runFaultInjection) {
-    activeSession.setStep("forced-failure");
-    await NodeFSP.mkdir(packagesDir, { recursive: true, mode: 0o700 });
-    await NodeFSP.writeFile(blockingFile, "fault-injection-blocker");
-    await getBtn.click();
-
-    const alertLocator = activeSession.page.locator('[role="alert"]').first();
-    const retryBtn = activeSession.page.getByRole("button", { name: "Retry", exact: true }).first();
-    await alertLocator.waitFor({ state: "visible", timeout: 20_000 });
-    const alertText = (await alertLocator.innerText()).trim();
-    const retryVisible = await retryBtn.isVisible().catch(() => false);
-    const cleanAlert = !RAW_IPC_ERROR_PATTERN.test(alertText) && alertText.length > 0;
-    await captureScreenshot(activeSession.page, "06-forced-failure");
-    record("store-get:forced-failure-surfaces-clean-retry", cleanAlert && retryVisible, {
-      alertText,
-      retryVisible,
+  if (!authenticatedInstall) {
+    const connectDialog = activeSession.page.getByRole("dialog", {
+      name: "Connect AI",
+      exact: true,
     });
+    const closeDialog = connectDialog.getByRole("button", { name: "Close", exact: true });
+    const getStillOffered = () =>
+      activeSession!.page
+        .getByRole("button", { name: `Get ${appTarget.name}`, exact: true })
+        .first()
+        .isEnabled()
+        .catch(() => false);
 
-    // Clear the injected fault and click the REAL Retry button!
-    activeSession.setStep("retry-after-failure");
-    await NodeFSP.rm(blockingFile, { force: true });
-    await retryBtn.click();
-  } else {
-    activeSession.setStep("direct-get");
+    activeSession.setStep("disconnected-get-consent");
     await getBtn.click();
-  }
-
-  // Wait for progress and real local edition iframe!
-  let sawProgress = false;
-  let openedFrame: { readonly src: string; readonly w: number; readonly h: number } | null = null;
-  // Excalidraw installs dependencies and builds from source on a fresh profile.
-  const downloadDeadline = Date.now() + (appTarget.id === "excalidraw" ? 300_000 : 120_000);
-  while (Date.now() < downloadDeadline) {
-    const snapshot = await activeSession.page.evaluate(() => {
-      const text = document.body.innerText;
-      const inProgress = /Downloading|Preparing|Installing/i.test(text);
-      const frames = Array.from(document.querySelectorAll("iframe")).map((frame) => {
-        const rect = frame.getBoundingClientRect();
-        return {
-          src: frame.getAttribute("src") ?? "",
-          w: Math.round(rect.width),
-          h: Math.round(rect.height),
-        };
-      });
-      return { inProgress, frames };
-    });
-    if (snapshot.inProgress) sawProgress = true;
-    const candidate = snapshot.frames.find(
-      (frame) => frame.src.length > 0 && frame.w > 200 && frame.h > 200,
+    await connectDialog.waitFor({ state: "visible", timeout: 15_000 });
+    const consentText = (await connectDialog.innerText()).trim();
+    await captureScreenshot(activeSession.page, "06-connect-ai-consent");
+    const duringConsent = await installSnapshot(activeSession.page);
+    record(
+      "store-get:disconnected-asks-to-connect-ai",
+      consentText.includes(`Connect AI to finish installing ${appTarget.name}`) &&
+        !RAW_IPC_ERROR_PATTERN.test(consentText) &&
+        duringConsent.frames === 0 &&
+        duringConsent.alertCount === 0,
+      { consentText, frames: duringConsent.frames, alerts: duringConsent.alertCount },
     );
-    if (candidate) {
-      openedFrame = candidate;
-      break;
+
+    activeSession.setStep("disconnected-get-dismiss");
+    await closeDialog.click();
+    await connectDialog.waitFor({ state: "hidden", timeout: 10_000 });
+    const replay = await watchForReplay(activeSession.page, 5_000);
+    await captureScreenshot(activeSession.page, "07-consent-dismissed");
+    record(
+      "store-get:dismiss-cancels-without-replay",
+      replay === null && (await getStillOffered()),
+      {
+        replay,
+      },
+    );
+
+    // A dismissed request is gone for good. Only a fresh click asks again, and Escape dismisses it too.
+    activeSession.setStep("disconnected-get-reask");
+    await getBtn.click();
+    await connectDialog.waitFor({ state: "visible", timeout: 15_000 });
+    await activeSession.page.keyboard.press("Escape");
+    await connectDialog.waitFor({ state: "hidden", timeout: 10_000 });
+    const replayAfterEscape = await watchForReplay(activeSession.page, 3_000);
+    record(
+      "store-get:fresh-click-asks-again-and-escape-cancels",
+      replayAfterEscape === null && (await getStillOffered()),
+      { replay: replayAfterEscape },
+    );
+
+    activeSession.setStep("verify-not-installed");
+    await activeSession.page.getByRole("button", { name: "Store", exact: true }).first().click();
+    await NodeTimersPromises.setTimeout(800);
+    await activeSession.page.getByRole("tab", { name: "Installed", exact: true }).first().click();
+    await NodeTimersPromises.setTimeout(1_000);
+    await captureScreenshot(activeSession.page, "08-installed-after-dismiss");
+    const installedText = await activeSession.page.evaluate(
+      () => document.querySelector("main")?.innerText ?? "",
+    );
+    record("store-get:dismissed-app-not-installed", !installedText.includes(appTarget.name), {
+      installedTabMentionsApp: installedText.includes(appTarget.name),
+    });
+
+    skip(
+      "store-get:authenticated-install",
+      "Needs a connected ChatGPT or Claude account; CI has none and must not fake one. Run locally with --authenticated-install on a connected profile.",
+    );
+    if (appTarget.supportsPackageFaultInjection) {
+      skip("store-get:forced-failure-and-retry", "Part of the authenticated install.");
     }
-    await NodeTimersPromises.setTimeout(350);
+  } else {
+    const packagesDir = NodePath.join(
+      proofRoot,
+      ".agent-native-desktop-proof",
+      profile,
+      ".t3-proof",
+      "userdata",
+      "launcher-packages",
+    );
+    const blockingFile = NodePath.join(packagesDir, appTarget.id);
+    const runFaultInjection =
+      !values["skip-fault-injection"] && appTarget.supportsPackageFaultInjection;
+
+    if (runFaultInjection) {
+      activeSession.setStep("forced-failure");
+      await NodeFSP.mkdir(packagesDir, { recursive: true, mode: 0o700 });
+      await NodeFSP.writeFile(blockingFile, "fault-injection-blocker");
+      await getBtn.click();
+
+      const alertLocator = activeSession.page.locator('[role="alert"]').first();
+      const retryBtn = activeSession.page
+        .getByRole("button", { name: "Retry", exact: true })
+        .first();
+      await alertLocator.waitFor({ state: "visible", timeout: 20_000 });
+      const alertText = (await alertLocator.innerText()).trim();
+      const retryVisible = await retryBtn.isVisible().catch(() => false);
+      const cleanAlert = !RAW_IPC_ERROR_PATTERN.test(alertText) && alertText.length > 0;
+      await captureScreenshot(activeSession.page, "06-forced-failure");
+      record("store-get:forced-failure-surfaces-clean-retry", cleanAlert && retryVisible, {
+        alertText,
+        retryVisible,
+      });
+
+      // Clear the injected fault and click the REAL Retry button!
+      activeSession.setStep("retry-after-failure");
+      await NodeFSP.rm(blockingFile, { force: true });
+      await retryBtn.click();
+    } else {
+      activeSession.setStep("direct-get");
+      await getBtn.click();
+    }
+
+    // Wait for progress and real local edition iframe!
+    let sawProgress = false;
+    let openedFrame: { readonly src: string; readonly w: number; readonly h: number } | null = null;
+    // Excalidraw installs dependencies and builds from source on a fresh profile.
+    const downloadDeadline = Date.now() + (appTarget.id === "excalidraw" ? 300_000 : 120_000);
+    while (Date.now() < downloadDeadline) {
+      const snapshot = await activeSession.page.evaluate(() => {
+        const text = document.body.innerText;
+        const inProgress = /Downloading|Preparing|Installing/i.test(text);
+        const frames = Array.from(document.querySelectorAll("iframe")).map((frame) => {
+          const rect = frame.getBoundingClientRect();
+          return {
+            src: frame.getAttribute("src") ?? "",
+            w: Math.round(rect.width),
+            h: Math.round(rect.height),
+          };
+        });
+        return { inProgress, frames };
+      });
+      if (snapshot.inProgress) sawProgress = true;
+      const candidate = snapshot.frames.find(
+        (frame) => frame.src.length > 0 && frame.w > 200 && frame.h > 200,
+      );
+      if (candidate) {
+        openedFrame = candidate;
+        break;
+      }
+      await NodeTimersPromises.setTimeout(350);
+    }
+    await NodeTimersPromises.setTimeout(2_000);
+    await captureScreenshot(activeSession.page, "07-app-opened");
+
+    const localEditionOpened =
+      openedFrame !== null && isLocalEditionUrl(openedFrame.src, appTarget.id);
+    record("store-get:opens-real-local-edition", localEditionOpened, {
+      appId: appTarget.id,
+      sawProgress,
+      openedFrame,
+      websiteFallbackDetected:
+        openedFrame !== null && /^https?:\/\//i.test(openedFrame.src) && !localEditionOpened,
+    });
+
+    // Verify persistence in My Apps and Store -> Installed before restart
+    activeSession.setStep("verify-installed-before-reopen");
+    await activeSession.page.getByRole("button", { name: "My Apps", exact: true }).first().click();
+    await NodeTimersPromises.setTimeout(1_000);
+    const myAppsAfterGet = await activeSession.page.evaluate(
+      () => document.querySelector("main")?.innerText ?? "",
+    );
+    const inMyAppsBeforeReopen = myAppsAfterGet.includes(appTarget.name);
+
+    await activeSession.page.getByRole("button", { name: "Store", exact: true }).first().click();
+    await NodeTimersPromises.setTimeout(800);
+    await activeSession.page.getByRole("tab", { name: "Installed", exact: true }).first().click();
+    await NodeTimersPromises.setTimeout(1_000);
+    await captureScreenshot(activeSession.page, "08-installed-before-reopen");
+    const installedBeforeReopenText = await activeSession.page.evaluate(
+      () => document.querySelector("main")?.innerText ?? "",
+    );
+    const inInstalledBeforeReopen = installedBeforeReopenText.includes(appTarget.name);
+    record(
+      "store-get:recorded-in-my-apps-and-installed",
+      inMyAppsBeforeReopen && inInstalledBeforeReopen,
+      { inMyAppsBeforeReopen, inInstalledBeforeReopen },
+    );
   }
-  await NodeTimersPromises.setTimeout(2_000);
-  await captureScreenshot(activeSession.page, "07-app-opened");
-
-  const localEditionOpened =
-    openedFrame !== null && isLocalEditionUrl(openedFrame.src, appTarget.id);
-  record("store-get:opens-real-local-edition", localEditionOpened, {
-    appId: appTarget.id,
-    sawProgress,
-    openedFrame,
-    websiteFallbackDetected:
-      openedFrame !== null && /^https?:\/\//i.test(openedFrame.src) && !localEditionOpened,
-  });
-
-  // Verify persistence in My Apps and Store -> Installed before restart
-  activeSession.setStep("verify-installed-before-reopen");
-  await activeSession.page.getByRole("button", { name: "My Apps", exact: true }).first().click();
-  await NodeTimersPromises.setTimeout(1_000);
-  const myAppsAfterGet = await activeSession.page.evaluate(
-    () => document.querySelector("main")?.innerText ?? "",
-  );
-  const inMyAppsBeforeReopen = myAppsAfterGet.includes(appTarget.name);
-
-  await activeSession.page.getByRole("button", { name: "Store", exact: true }).first().click();
-  await NodeTimersPromises.setTimeout(800);
-  await activeSession.page.getByRole("tab", { name: "Installed", exact: true }).first().click();
-  await NodeTimersPromises.setTimeout(1_000);
-  await captureScreenshot(activeSession.page, "08-installed-before-reopen");
-  const installedBeforeReopenText = await activeSession.page.evaluate(
-    () => document.querySelector("main")?.innerText ?? "",
-  );
-  const inInstalledBeforeReopen = installedBeforeReopenText.includes(appTarget.name);
-  record(
-    "store-get:recorded-in-my-apps-and-installed",
-    inMyAppsBeforeReopen && inInstalledBeforeReopen,
-    { inMyAppsBeforeReopen, inInstalledBeforeReopen },
-  );
 
   verifyNoFocusSteal(activeSession.pid, "fresh-end");
   for (const error of activeSession.consoleErrors) {
@@ -795,70 +930,118 @@ try {
     if (welcomeReappeared) {
       throw new Error("Onboarding reappeared on cold reopen");
     }
-    await myApps.click();
-    await NodeTimersPromises.setTimeout(1_000);
-    const myAppsAfterReopen = await activeSession.page.evaluate(
-      () => document.querySelector("main")?.innerText ?? "",
-    );
-    const inMyAppsAfterReopen = myAppsAfterReopen.includes(appTarget.name);
+    if (!authenticatedInstall) {
+      activeSession.setStep("cold-reopen-no-replay");
+      const replayOnBoot = await watchForReplay(activeSession.page, 4_000);
+      await activeSession.page.getByRole("button", { name: "Store", exact: true }).first().click();
+      await NodeTimersPromises.setTimeout(800);
+      await activeSession.page.getByRole("tab", { name: "Installed", exact: true }).first().click();
+      await NodeTimersPromises.setTimeout(1_000);
+      const installedText = await activeSession.page.evaluate(
+        () => document.querySelector("main")?.innerText ?? "",
+      );
+      await activeSession.page.getByRole("tab", { name: "Apps", exact: true }).first().click();
+      await NodeTimersPromises.setTimeout(600);
+      await activeSession.page
+        .locator("input[placeholder*='Search' i]")
+        .first()
+        .fill(appTarget.name);
+      await NodeTimersPromises.setTimeout(500);
+      const getOffered = await activeSession.page
+        .getByRole("button", { name: `Get ${appTarget.name}`, exact: true })
+        .first()
+        .isVisible()
+        .catch(() => false);
+      const openOffered = await activeSession.page
+        .getByRole("button", { name: `Open ${appTarget.name}`, exact: true })
+        .first()
+        .isVisible()
+        .catch(() => false);
+      await captureScreenshot(activeSession.page, "10-reopen-still-not-installed");
+      record(
+        "cold-reopen:dismissed-get-stays-dismissed",
+        !welcomeReappeared &&
+          replayOnBoot === null &&
+          !installedText.includes(appTarget.name) &&
+          getOffered &&
+          !openOffered,
+        {
+          welcomeReappeared,
+          replayOnBoot,
+          installedTabMentionsApp: installedText.includes(appTarget.name),
+          getOffered,
+          openOffered,
+        },
+      );
+    } else {
+      await myApps.click();
+      await NodeTimersPromises.setTimeout(1_000);
+      const myAppsAfterReopen = await activeSession.page.evaluate(
+        () => document.querySelector("main")?.innerText ?? "",
+      );
+      const inMyAppsAfterReopen = myAppsAfterReopen.includes(appTarget.name);
 
-    await activeSession.page.getByRole("button", { name: "Store", exact: true }).first().click();
-    await NodeTimersPromises.setTimeout(800);
-    await activeSession.page.getByRole("tab", { name: "Installed", exact: true }).first().click();
-    await NodeTimersPromises.setTimeout(1_000);
-    await captureScreenshot(activeSession.page, "10-installed-after-reopen");
-    const installedAfterReopenText = await activeSession.page.evaluate(
-      () => document.querySelector("main")?.innerText ?? "",
-    );
-    const inInstalledAfterReopen = installedAfterReopenText.includes(appTarget.name);
-    record(
-      "cold-reopen:persists-onboarding-and-installed-app",
-      !welcomeReappeared && inMyAppsAfterReopen && inInstalledAfterReopen,
-      { welcomeReappeared, inMyAppsAfterReopen, inInstalledAfterReopen },
-    );
+      await activeSession.page.getByRole("button", { name: "Store", exact: true }).first().click();
+      await NodeTimersPromises.setTimeout(800);
+      await activeSession.page.getByRole("tab", { name: "Installed", exact: true }).first().click();
+      await NodeTimersPromises.setTimeout(1_000);
+      await captureScreenshot(activeSession.page, "10-installed-after-reopen");
+      const installedAfterReopenText = await activeSession.page.evaluate(
+        () => document.querySelector("main")?.innerText ?? "",
+      );
+      const inInstalledAfterReopen = installedAfterReopenText.includes(appTarget.name);
+      record(
+        "cold-reopen:persists-onboarding-and-installed-app",
+        !welcomeReappeared && inMyAppsAfterReopen && inInstalledAfterReopen,
+        { welcomeReappeared, inMyAppsAfterReopen, inInstalledAfterReopen },
+      );
 
-    // Reopen installed app from Store -> Apps -> Open <App> and verify local edition still opens!
-    activeSession.setStep("cold-reopen-launch-app");
-    await activeSession.page.getByRole("tab", { name: "Apps", exact: true }).first().click();
-    await NodeTimersPromises.setTimeout(600);
-    await activeSession.page.locator("input[placeholder*='Search' i]").first().fill(appTarget.name);
-    await NodeTimersPromises.setTimeout(500);
-    const openBtn = activeSession.page
-      .getByRole("button", { name: `Open ${appTarget.name}`, exact: true })
-      .first();
-    const openVisible = await openBtn.isVisible().catch(() => false);
-    let reopenedFrame: { readonly src: string; readonly w: number; readonly h: number } | null =
-      null;
-    if (openVisible) {
-      await openBtn.click();
-      const openDeadline = Date.now() + STEP_TIMEOUT_MS;
-      while (Date.now() < openDeadline) {
-        const frames = await activeSession.page.evaluate(() =>
-          Array.from(document.querySelectorAll("iframe")).map((frame) => {
-            const rect = frame.getBoundingClientRect();
-            return {
-              src: frame.getAttribute("src") ?? "",
-              w: Math.round(rect.width),
-              h: Math.round(rect.height),
-            };
-          }),
-        );
-        const candidate = frames.find(
-          (frame) => frame.src.length > 0 && frame.w > 200 && frame.h > 200,
-        );
-        if (candidate) {
-          reopenedFrame = candidate;
-          break;
+      // Reopen installed app from Store -> Apps -> Open <App> and verify local edition still opens!
+      activeSession.setStep("cold-reopen-launch-app");
+      await activeSession.page.getByRole("tab", { name: "Apps", exact: true }).first().click();
+      await NodeTimersPromises.setTimeout(600);
+      await activeSession.page
+        .locator("input[placeholder*='Search' i]")
+        .first()
+        .fill(appTarget.name);
+      await NodeTimersPromises.setTimeout(500);
+      const openBtn = activeSession.page
+        .getByRole("button", { name: `Open ${appTarget.name}`, exact: true })
+        .first();
+      const openVisible = await openBtn.isVisible().catch(() => false);
+      let reopenedFrame: { readonly src: string; readonly w: number; readonly h: number } | null =
+        null;
+      if (openVisible) {
+        await openBtn.click();
+        const openDeadline = Date.now() + STEP_TIMEOUT_MS;
+        while (Date.now() < openDeadline) {
+          const frames = await activeSession.page.evaluate(() =>
+            Array.from(document.querySelectorAll("iframe")).map((frame) => {
+              const rect = frame.getBoundingClientRect();
+              return {
+                src: frame.getAttribute("src") ?? "",
+                w: Math.round(rect.width),
+                h: Math.round(rect.height),
+              };
+            }),
+          );
+          const candidate = frames.find(
+            (frame) => frame.src.length > 0 && frame.w > 200 && frame.h > 200,
+          );
+          if (candidate) {
+            reopenedFrame = candidate;
+            break;
+          }
+          await NodeTimersPromises.setTimeout(350);
         }
-        await NodeTimersPromises.setTimeout(350);
       }
+      await captureScreenshot(activeSession.page, "11-reopened-local-edition");
+      record(
+        "cold-reopen:reopens-local-edition",
+        openVisible && reopenedFrame !== null && isLocalEditionUrl(reopenedFrame.src, appTarget.id),
+        { openVisible, reopenedFrame },
+      );
     }
-    await captureScreenshot(activeSession.page, "11-reopened-local-edition");
-    record(
-      "cold-reopen:reopens-local-edition",
-      openVisible && reopenedFrame !== null && isLocalEditionUrl(reopenedFrame.src, appTarget.id),
-      { openVisible, reopenedFrame },
-    );
 
     verifyNoFocusSteal(activeSession.pid, "reopen-end");
     for (const error of activeSession.consoleErrors) {
@@ -901,6 +1084,7 @@ const summary = {
   passed: checks.length - failedChecks.length,
   failed: failedChecks.length,
   checks,
+  skipped,
   pageErrors: allPageErrors,
   consoleErrors: allConsoleErrors,
 };
