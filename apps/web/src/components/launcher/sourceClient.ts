@@ -260,6 +260,7 @@ type Request = {
     | "opencodeRemove"
     | "developerToolRemove"
     | "localWebMods"
+    | "localWebHealth"
     | "localWebSetMod"
     | "setAppSetting"
     | "localWebRemove"
@@ -509,6 +510,8 @@ type Reply = Partial<SourceStatus> & {
   share?: { patch: string; base: string } | null;
   blender?: BlenderStatus;
   localWebMods?: readonly LocalWebModState[];
+  /** The guest's own server answered ("up"), did not ("down"), or cannot be asked ("unknown"). */
+  localWebHealth?: "up" | "down" | "unknown";
   localWebEdit?: LocalWebEditState;
   mailspring?: MailspringStatus;
   blenderResult?: Record<string, unknown>;

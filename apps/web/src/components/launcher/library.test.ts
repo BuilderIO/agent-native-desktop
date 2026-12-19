@@ -2100,3 +2100,27 @@ it("requires an installed Store app and explicit pin, and checks T3 separately",
     detail: "T3 Code",
   });
 });
+
+it("counts a frame paint only for the exact guest the tab shows now", async () => {
+  setup();
+  const library = await import("./library");
+  const fig = library.editors.find((app) => app.id === "figcraft")!;
+  await library.acquire(fig, "open");
+  const url = library.liveTab("figcraft")!.url;
+  expect(library.framePainted("figcraft", url)).toBe(false);
+  // A late paint from a guest the tab never showed is ignored.
+  library.noteGuestVerified("figcraft", "t3code://old.artcraft.invalid/");
+  expect(library.framePainted("figcraft", url)).toBe(false);
+  library.noteFramePainted("figcraft", url);
+  expect(library.framePainted("figcraft", url)).toBe(false);
+  library.noteGuestVerified("figcraft", url);
+  expect(library.framePainted("figcraft", url)).toBe(true);
+  // A reload replaces the frame, so the old paint stops vouching for it.
+  library.forgetFramePaint("figcraft");
+  expect(library.framePainted("figcraft", url)).toBe(false);
+  // Closing and reopening at the same address is a new guest as well.
+  library.noteGuestVerified("figcraft", url);
+  library.closeEditor("figcraft");
+  await library.acquire(fig, "open");
+  expect(library.framePainted("figcraft", url)).toBe(false);
+});

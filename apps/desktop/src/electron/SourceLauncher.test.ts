@@ -239,6 +239,33 @@ function windowOwner() {
   }) as unknown as Electron.WebContents;
 }
 
+it.each([
+  ["plannotator", "plannotator"],
+  ["chrome-devtools", "developer-tools/chrome-devtools"],
+  ["storybook", "developer-tools/storybook"],
+  ["memos", "memos"],
+])("reading %s health never closes or removes its runtime", async (id, folder) => {
+  await using app = await fixture();
+  const marker = NodePath.join(app.root, folder, "runtime", "keep");
+  await NodeFSP.mkdir(NodePath.dirname(marker), { recursive: true });
+  await NodeFSP.writeFile(marker, "installed");
+  for (const action of ["localWebHealth", "localWebMods"] as const)
+    await app.handle({ action, id });
+  expect(await app.handle({ action: "localWebHealth", id })).toEqual({
+    localWebHealth: "unknown",
+  });
+  expect(await NodeFSP.readFile(marker, "utf8")).toBe("installed");
+});
+
+it("removes a developer tool's runtime only for an explicit removal request", async () => {
+  await using app = await fixture();
+  const marker = NodePath.join(app.root, "plannotator", "runtime", "keep");
+  await NodeFSP.mkdir(NodePath.dirname(marker), { recursive: true });
+  await NodeFSP.writeFile(marker, "installed");
+  await app.handle({ action: "localWebRemove", id: "plannotator" });
+  await expect(NodeFSP.stat(marker)).rejects.toThrow();
+});
+
 it("keeps a standalone T3 runtime and refuses to uninstall a reopened guest", async () => {
   await using app = await fixture();
   const remove = Schema.decodeSync(sourceRequest)({ action: "t3Remove" });
@@ -4530,6 +4557,10 @@ ${original}`,
       expect(mods).toHaveProperty("localWebMods");
       const editStatus = await app.handle({ action: "localWebEditStatus", id: "memos" });
       expect(editStatus).toHaveProperty("localWebEdit");
+      // Nothing is open here, so there is no launched server to ask: unknown, never a probe.
+      expect(await app.handle({ action: "localWebHealth", id: "memos" })).toEqual({
+        localWebHealth: "unknown",
+      });
     } finally {
       await dispose();
     }

@@ -56,3 +56,64 @@ it("answers at once when the guest painted before the hello", () => {
   frame.hello("a");
   expect(frame.reply.mock.calls).toEqual([[{ channel, action: "painted", id: "a" }, origin]]);
 });
+
+function browser() {
+  vi.useFakeTimers();
+  const listeners = new Set<(event: object) => void>();
+  vi.stubGlobal("window", {
+    addEventListener: (_: string, fn: (event: object) => void) => listeners.add(fn),
+    removeEventListener: (_: string, fn: (event: object) => void) => listeners.delete(fn),
+    setTimeout: globalThis.setTimeout,
+    clearTimeout: globalThis.clearTimeout,
+  });
+  // @effect-diagnostics-next-line globalTimers:off -- The browser stub schedules a frame with a fake timer.
+  vi.stubGlobal("requestAnimationFrame", (fn: () => void) => globalThis.setTimeout(fn, 0));
+  vi.stubGlobal("crypto", { randomUUID: () => "id-1" });
+  const guest = { postMessage: vi.fn() };
+  const frame = { contentWindow: guest } as unknown as HTMLIFrameElement;
+  const answer = (action: string) =>
+    [...listeners].forEach((fn) =>
+      fn({ source: guest, origin, data: { channel, action, id: "id-1" } }),
+    );
+  return { frame, answer, listeners };
+}
+
+it("never reports a silent guest or a null origin as verified", async () => {
+  const { onFramePainted } = await import("./framePaint.ts");
+  const { frame } = browser();
+  try {
+    const silent = vi.fn();
+    onFramePainted(frame, origin, silent);
+    vi.advanceTimersByTime(2100);
+    expect(silent).toHaveBeenCalledExactlyOnceWith(false);
+    const opaque = vi.fn();
+    onFramePainted(frame, "null", opaque);
+    vi.advanceTimersByTime(10);
+    expect(opaque).toHaveBeenCalledExactlyOnceWith(false);
+  } finally {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  }
+});
+
+it("reports verified only from the guest's own painted answer, and stops when cancelled", async () => {
+  const { onFramePainted } = await import("./framePaint.ts");
+  const { frame, answer, listeners } = browser();
+  try {
+    const painted = vi.fn();
+    onFramePainted(frame, origin, painted);
+    answer("painted");
+    expect(painted).toHaveBeenCalledExactlyOnceWith(true);
+
+    const superseded = vi.fn();
+    const cancel = onFramePainted(frame, origin, superseded)!;
+    cancel();
+    answer("painted");
+    vi.advanceTimersByTime(20_000);
+    expect(superseded).not.toHaveBeenCalled();
+    expect(listeners.size).toBe(0);
+  } finally {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  }
+});

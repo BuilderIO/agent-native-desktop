@@ -32,7 +32,9 @@ const http = require("node:http");
 const at = process.argv.indexOf("--unix-sock");
 if (process.argv.includes("--helper")) require("node:fs").writeFileSync("helper.pid", String(require("node:child_process").spawn(process.execPath, ["-e", "process.on('SIGTERM', () => {}); setInterval(() => {}, 1000);"], { stdio: "ignore" }).pid));
 http.createServer((req, res) => {
-  if (req.url === "/healthz") return res.end("ok");
+  if (req.url === "/healthz") { if (globalThis.sick) { res.writeHead(502); return res.end("bad gateway"); } return res.end("ok"); }
+  if (req.url === "/sick") { globalThis.sick = true; return res.end("sick"); }
+  if (req.url === "/well") { globalThis.sick = false; return res.end("well"); }
   if (req.url === "/exit") process.exit(1);
   res.writeHead(200, { "content-type": "text/html" });
   res.end("<html><head></head><body>" + JSON.stringify({ cookie: req.headers.cookie ?? "", home: process.env.HOME, args: process.argv.slice(2), env: Object.keys(process.env).sort() }) + "</body></html>");
@@ -99,6 +101,7 @@ const start = (app = createLocalWebApp(base, manifest)) =>
           allowedReadOrigins?: readonly string[];
         };
         exited: Promise<void>;
+        health: () => Promise<"up" | "down">;
         stop(): Promise<void>;
       }>;
     }
@@ -209,6 +212,20 @@ it("starts on a private socket behind the token gateway and cleans up on stop", 
   await expect(NodeFSP.stat(NodePath.dirname(socket))).rejects.toThrow();
   await expect(fetch(server.url, { headers: server.guest.headers })).rejects.toThrow();
   delete process.env.MEMOS_PORT;
+});
+
+it("reports the health of the server it launched: down on a 502 while alive, up on recovery, down after exit", async () => {
+  const server = await start();
+  const ask = (path: string) => fetch(server.origin + path, { headers: server.guest.headers });
+  expect(await server.health()).toBe("up");
+  await ask("/sick");
+  expect(await server.health()).toBe("down");
+  await ask("/well");
+  expect(await server.health()).toBe("up");
+  await ask("/exit").catch(() => undefined);
+  await server.exited;
+  expect(await server.health()).toBe("down");
+  await server.stop();
 });
 
 it("force-stops an app that ignores the stop signal and still removes its private socket", async () => {
