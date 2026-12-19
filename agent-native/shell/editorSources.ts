@@ -1039,7 +1039,11 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
     webDir: ".",
     nodeMajor: 22,
     entryMarker: "squoosh",
-    editableRoots: ["src/client/", "src/shared/prerendered-app/Intro/"],
+    editableRoots: [
+      "src/client/",
+      "src/shared/prerendered-app/Intro/",
+      "src/features/encoders/webP/client/index.tsx",
+    ],
   },
   {
     kind: "node-angular",
