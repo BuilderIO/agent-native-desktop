@@ -522,6 +522,11 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
         sha256: sourcePackages["pdfcraft-find-blanks"].patchId,
       },
       {
+        name: sourcePackages["pdfcraft-find-duplicates"].manifest.title,
+        description: sourcePackages["pdfcraft-find-duplicates"].manifest.description,
+        sha256: sourcePackages["pdfcraft-find-duplicates"].patchId,
+      },
+      {
         name: sourcePackages["pdfcraft-interleave-scans"].manifest.title,
         description: sourcePackages["pdfcraft-interleave-scans"].manifest.description,
         sha256: sourcePackages["pdfcraft-interleave-scans"].patchId,

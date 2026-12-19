@@ -6,7 +6,9 @@ import { render } from "../../../test/render";
 import { page, userEvent } from "vite-plus/test/browser";
 import { applyThemeColorPreview, getDefaultThemeColors } from "~/themePalette";
 import { refreshTheme } from "~/hooks/useTheme";
-import { modImages } from "./ModArtwork";
+import { sourcePackages } from "@agent-native/shell/sourcePackages";
+import pdfcraftIcon from "./icons/pdfcraft.png";
+import { modIcon, modImages } from "./ModArtwork";
 import { ModCard } from "./ModCard";
 import { galleryImages, ScreenshotGallery } from "./StoreGallery";
 import "~/index.css";
@@ -75,6 +77,11 @@ it("keeps Get, cancellation and removal separate from opening a mod", async () =
 });
 
 it("keeps local drafts in their own galleries and omits unrelated setup views", () => {
+  const installed = "pdfcraft:" + sourcePackages["pdfcraft-find-duplicates"].patchId;
+  expect(modIcon(installed)).toBeTruthy();
+  expect(modIcon(installed)).toBe(modIcon("pdfcraft-find-duplicates"));
+  expect(modIcon(installed)).not.toBe(modIcon("pdfcraft-find-blanks"));
+  expect(modImages(installed)).toEqual(galleryImages("pdfcraft-find-duplicates"));
   const images = new Set<string>();
   for (const id of [
     "photocraft:agent-mentions",
@@ -94,6 +101,7 @@ it("keeps local drafts in their own galleries and omits unrelated setup views", 
     "univer-match-names",
     "openpencil-remap-fonts",
     "pdfcraft-find-blanks",
+    "pdfcraft-find-duplicates",
     "deckcraft-estimate-pacing",
     "deckcraft-flag-overflow",
     "wordcraft-find-repeats",
@@ -217,6 +225,7 @@ it("keeps local drafts in their own galleries and omits unrelated setup views", 
 });
 
 it.each([
+  ["pdfcraft-find-duplicates", "Find duplicate pages", "Spot repeats in a merged PDF.", "pdfcraft"],
   ["calendar-focus-blocks", "Focus Blocks", "Block focus time", "calendar-2"],
   ["mail-split-pane", "Split Reading Pane", "Read mail beside your inbox.", "mail-2"],
 ])(
@@ -244,7 +253,9 @@ it.each([
     await expect.element(screen.getByText(pitch)).toBeVisible();
     await page.screenshot({ element: card, path: `test-results/tile-${id}.png` });
     const appIcon = card.querySelector<HTMLImageElement>("[aria-hidden] img");
-    expect(appIcon?.getAttribute("src")).toBe(workspaceAppArtwork(appId));
+    expect(appIcon?.getAttribute("src")).toBe(
+      appId === "pdfcraft" ? pdfcraftIcon : workspaceAppArtwork(appId),
+    );
     await screen.getByRole("button", { name, exact: true }).click();
     const group = screen.getByRole("group", { name: "Screenshots" }).element();
     const frames = group.querySelectorAll<HTMLImageElement>('img:not([alt=""])');

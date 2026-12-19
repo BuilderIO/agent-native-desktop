@@ -63,6 +63,7 @@ it("gives each FigCraft, PDFCraft, Squoosh and openDAW mod its own card", () => 
         "Compare scanned text",
         "Agent mentions",
         "Find blanks",
+        "Find duplicate pages",
         "Interleave scans",
         "Split spreads",
       ],
