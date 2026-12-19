@@ -787,7 +787,10 @@ function ModSearchResults({ children }: { children: ReactNode }) {
   );
 }
 
+export type ModListPosition = { filter: string; height: number };
+
 export function BuiltInMods({
+  restore,
   discover,
   header,
   empty,
@@ -800,6 +803,7 @@ export function BuiltInMods({
   catalogId,
   store = false,
 }: {
+  readonly restore?: ModListPosition | undefined;
   readonly spotlights?: Spotlights | undefined;
   readonly highlighted?: readonly string[];
   readonly children?: ((active: string) => ReactNode) | undefined;
@@ -817,7 +821,7 @@ export function BuiltInMods({
   const mods = useStarterModInstaller({ observe: !store || !catalogId });
   const uninstall = useModUninstall(mods.change);
   const sharing = useContext(StoreShare);
-  const [filter, setFilter] = useState(sharing?.filter ?? "all");
+  const [filter, setFilter] = useState(restore?.filter ?? sharing?.filter ?? "all");
   const available = (sidebar ? STARTER_MODS : storeStarterMods).filter(
     (item) =>
       !item.requiresCatalog || (mods.resolved && mods.available?.some((id) => id === item.id)),
@@ -1012,8 +1016,17 @@ export function BuiltInMods({
       </>
     );
   }
+  // Cancelling Get can remove pending rows before the local catalog returns.
+  // Keep the scroll range until the live rows replace them.
+  const minHeight =
+    hasSource && sourceState.loading && restore?.filter === filter ? restore.height : undefined;
   return (
-    <div className="space-y-6" data-store-filter={active}>
+    <div
+      className="space-y-6 data-restoring:[overflow-anchor:none]"
+      data-store-filter={active}
+      data-restoring={minHeight ? "" : undefined}
+      style={{ minHeight }}
+    >
       {!catalogId && (
         <div className="flex flex-wrap items-center justify-between gap-2 group-has-[[data-store-mod]]/store-mods:hidden">
           <AppFilterPicker
@@ -1045,6 +1058,7 @@ export function BuiltInMods({
   );
 }
 export function StoreMods(props: {
+  readonly restore?: ModListPosition | undefined;
   readonly spotlights?: Spotlights | undefined;
   readonly highlighted?: readonly string[];
   readonly header?: ReactNode;
