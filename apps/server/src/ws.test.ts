@@ -154,6 +154,9 @@ import * as Workflows from "./workflows/Workflows.ts";
 import * as WorkflowRuntime from "./workflows/WorkflowRuntime.ts";
 import * as SecretRequests from "./secrets/SecretRequests.ts";
 import * as FeedbackStore from "./feedback/FeedbackStore.ts";
+import * as ConfigProvider from "effect/ConfigProvider";
+import { storeSearchCatalog } from "./agentNativeApps/storeSearch.ts";
+import * as ModIdea from "./feedback/modIdea.ts";
 import * as GuestShareService from "./guest/GuestShareService.ts";
 import * as ServerEnvironment from "./environment/ServerEnvironment.ts";
 import * as ServerLifecycleEvents from "./serverLifecycleEvents.ts";
@@ -3408,4 +3411,104 @@ it.effect("a session that can only read sees a workflow run but cannot steer it"
     );
     assert.deepEqual(calls, []);
   }).pipe(Effect.provide(layerWorkflowRpcTest), Effect.scoped),
+);
+
+const modIdeaTags = ["agentFeedback.modIdeaOffer", "agentFeedback.sendModIdea"] as const;
+const modIdeaRpcs = WsRpcGroup.omit(
+  ...[...WsRpcGroup.requests.keys()].filter(
+    (
+      tag,
+    ): tag is Exclude<
+      keyof typeof RpcAuthorization.RPC_REQUIRED_SCOPES,
+      (typeof modIdeaTags)[number]
+    > => !(modIdeaTags as ReadonlyArray<string>).includes(tag),
+  ),
+);
+
+const makeModIdeaClient = Effect.fn("test.makeModIdeaClient")(function* (
+  subject: string,
+  scopes: ReadonlyArray<AuthEnvironmentScope>,
+  stored: Array<string>,
+) {
+  const services = Layer.mergeAll(
+    layerUnusedConfigRpcServices,
+    Layer.mock(ExternalLauncher.ExternalLauncher)({}),
+    Layer.mock(ProviderRegistry.ProviderRegistry)({}),
+    Layer.mock(UsageLimitSources.UsageLimitSources)({}),
+    Layer.mock(RemoteOpenTargets.RemoteOpenTargets)({}),
+    Layer.mock(DirectEndpoints.DirectEndpoints)({}),
+    Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({ namedProjectsRoot: "/unused" }),
+    Layer.mock(ScratchThreadPromotion.ScratchThreadPromotion)({}),
+    Layer.mock(ServerEnvironment.ServerEnvironment)({}),
+    Layer.mock(EnvironmentAuth.EnvironmentAuth)({}),
+    ServerSettings.layerTest({ agentFeedback: { mode: "on-request" } }),
+    Layer.mock(FeedbackStore.FeedbackStore)({
+      storeIdea: ({ id }) =>
+        Effect.sync(() => stored.push(id)).pipe(Effect.as({ sent: true, duplicate: false })),
+    }),
+  );
+  return yield* RpcTest.makeClient(modIdeaRpcs).pipe(
+    Effect.provide(
+      layerWsRpc(
+        {
+          sessionId: AuthSessionId.make("mod-idea-test"),
+          subject,
+          method: "browser-session-cookie",
+          scopes: [...scopes],
+        },
+        {},
+        yield* ServerBrowser.ServerBrowser,
+        () => Effect.void,
+        { secretReferences: true },
+      ).pipe(Layer.provide(services), Layer.merge(RpcAuthorization.layer(scopes))),
+    ),
+  );
+});
+
+it.effect("only this computer's desktop app session can be offered or send a mod idea", () =>
+  Effect.gen(function* () {
+    const stored: Array<string> = [];
+    const gap = { threadId: ThreadId.make("thread-ws"), runId: RunId.make("run-ws") };
+    const app = storeSearchCatalog[0]!;
+    const input = {
+      ...gap,
+      offer: { appId: app.id, appName: app.name },
+      requestId: "form-1",
+      idea: "Add a layers panel",
+    };
+    ModIdea.recordModIdeaGap(gap.runId, gap.threadId, storeSearchCatalog[0]!.id);
+    const operate = [AuthOrchestrationReadScope, AuthOrchestrationOperateScope];
+
+    for (const subject of ["paired-phone", "guest", "workflow-test"]) {
+      const other = yield* makeModIdeaClient(subject, operate, stored);
+      assert.isNull(yield* other["agentFeedback.modIdeaOffer"](gap));
+      const refused = yield* other["agentFeedback.sendModIdea"](input).pipe(Effect.flip);
+      assert.strictEqual(refused._tag, "FeedbackIdeaRefusedError");
+    }
+    const readOnly = yield* makeModIdeaClient(
+      "desktop-bootstrap",
+      [AuthOrchestrationReadScope],
+      stored,
+    );
+    yield* readOnly["agentFeedback.sendModIdea"](input).pipe(Effect.flip);
+    assert.deepEqual(stored, []);
+
+    const desktop = yield* makeModIdeaClient("desktop-bootstrap", operate, stored);
+    assert.strictEqual(
+      (yield* desktop["agentFeedback.modIdeaOffer"](gap))?.appId,
+      storeSearchCatalog[0]!.id,
+    );
+    assert.deepEqual(yield* desktop["agentFeedback.sendModIdea"](input), {
+      sent: true,
+      duplicate: false,
+    });
+    assert.deepEqual(stored, ["idea:form-1"]);
+  }).pipe(
+    Effect.provide(
+      Layer.merge(
+        layerWorkflowRpcTest,
+        ConfigProvider.layer(ConfigProvider.fromUnknown({ T3CODE_MOD_IDEA_PILOT: "true" })),
+      ),
+    ),
+  ),
 );

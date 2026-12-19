@@ -117,6 +117,7 @@ import {
   PersistChatAttachmentsError,
   RpcClientId,
   EnvironmentAuthorizationError,
+  FeedbackIdeaRefusedError,
   ThreadId,
   type TerminalMetadataStreamEvent,
   type PullRequestRef,
@@ -153,6 +154,7 @@ import * as SecretRequests from "./secrets/SecretRequests.ts";
 import * as AlwaysOn from "./alwaysOn/AlwaysOnService.ts";
 import { readAlwaysOnConnections } from "./alwaysOn/connections.ts";
 import * as FeedbackStore from "./feedback/FeedbackStore.ts";
+import * as ModIdea from "./feedback/modIdea.ts";
 import * as GuestShareService from "./guest/GuestShareService.ts";
 import {
   bufferShellLiveStream,
@@ -2599,6 +2601,20 @@ export const layerWsRpc = (
             Effect.andThen(secretRequests.answer(input)),
           ),
         [WS_METHODS.agentFeedbackAnswerRequest]: (input) => feedbackStore.answer(input),
+        // Mod ideas are the person's own words: only this computer's desktop app may ask or send.
+        [WS_METHODS.agentFeedbackModIdeaOffer]: (input) =>
+          currentSession.subject === "desktop-bootstrap"
+            ? ModIdea.modIdeaOffer(input).pipe(
+                Effect.provideService(ServerSettings.ServerSettingsService, serverSettings),
+              )
+            : Effect.succeed(null),
+        [WS_METHODS.agentFeedbackSendModIdea]: (input) =>
+          currentSession.subject === "desktop-bootstrap"
+            ? ModIdea.sendModIdea(input).pipe(
+                Effect.provideService(ServerSettings.ServerSettingsService, serverSettings),
+                Effect.provideService(FeedbackStore.FeedbackStore, feedbackStore),
+              )
+            : Effect.fail(new FeedbackIdeaRefusedError({ reason: "unavailable" })),
         [WS_METHODS.scheduledTasksListWebhookDeliveries]: (input) =>
           Effect.annotateCurrentSpan({ "scheduled_task.id": input.id }).pipe(
             Effect.andThen(scheduledTasks.listWebhookDeliveries(input)),

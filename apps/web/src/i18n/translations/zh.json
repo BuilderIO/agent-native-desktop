@@ -16056,5 +16056,17 @@
   "010fb9ce3502f3c3": "Search GitHub",
   "50b39925a29112ca": "Search terms",
   "5d45b100a1f2cc60": "Nothing in the Store matched. These words will be sent to GitHub, a service outside this computer. Edit them first, or cancel.",
-  "8e64e0a762206700": "Search GitHub for apps?"
+  "8e64e0a762206700": "Search GitHub for apps?",
+  "1bb0a9bb9ea5852b": "谢谢。你的想法已发送。",
+  "403476ba76c72ca3": "你的想法已保存在本设备上，未发送。",
+  "3fe72dcc04aac9b4": "想要 {app} 的模组？告诉我们。",
+  "b7d95dc7d21b4d35": "不再询问",
+  "1ee6030b1074e46c": "想法中包含私密信息。请删除后重试。",
+  "b7611b4161c7962a": "无法发送想法。请重试。",
+  "f8d4ec7724c2f8e6": "请求模组",
+  "313fb074a2212473": "请求 {app} 的模组",
+  "7b6eea48e801bc51": "按下“发送”之前不会发送任何内容。你会先检查报告。",
+  "50eee2988b10b760": "用一句话描述你的想法",
+  "1c42ca8d09ad29b2": "将发送的内容",
+  "0c1ee94383c707e0": "不发送"
 }

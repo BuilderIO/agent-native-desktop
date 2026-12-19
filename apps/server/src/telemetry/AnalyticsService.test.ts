@@ -797,6 +797,29 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("AnalyticsService
       }),
     );
 
+    it.effect("sends a person's own mod idea to Agent-Native Analytics only", () =>
+      Effect.gen(function* () {
+        const marker = "SYNTH-IDEA-7f3a";
+        const requests = yield* captureWith(
+          sinkEnv,
+          Effect.gen(function* () {
+            const analytics = yield* AnalyticsService.AnalyticsService;
+            const queued = yield* analytics.record(
+              "agent.feedback",
+              { ...report, source: "user", expected: marker, trace: null },
+              { anonymous: true },
+            );
+            assert.isTrue(queued);
+          }),
+        );
+        const urls = requests
+          .filter((request) => request.body.includes(marker))
+          .map((request) => request.url);
+        assert.isAbove(urls.length, 0);
+        assert.deepEqual(new Set(urls), new Set([FIRST_PARTY]));
+      }),
+    );
+
     it.effect("keeps report text off other sinks when the first-party send is retried", () =>
       Effect.gen(function* () {
         let failedOnce = false;

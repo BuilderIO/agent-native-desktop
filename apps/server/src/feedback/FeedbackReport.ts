@@ -38,7 +38,7 @@ const storedFields = {
   id: Schema.String,
   threadId: Schema.NullOr(Schema.String),
   createdAt: Schema.String,
-  source: Schema.Literals(["mcp", "cli"]),
+  source: Schema.Literals(["mcp", "cli", "user"]),
   sent: Schema.Boolean,
 };
 
@@ -77,7 +77,8 @@ export class FeedbackOffError extends Schema.TaggedError<FeedbackOffError>()(
   }
 }
 
-export type FeedbackSource = "mcp" | "cli";
+/** `user` is an idea the person wrote and sent themselves; no agent asked for it. */
+export type FeedbackSource = "mcp" | "cli" | "user";
 
 // Requested reports count when their card is shown, unprompted ones when stored.
 export const MAX_REPORTS_PER_TURN = 3;
@@ -106,7 +107,7 @@ export class FeedbackLimitError extends Schema.TaggedError<FeedbackLimitError>()
 
 export class FeedbackNotRequestedError extends Schema.TaggedError<FeedbackNotRequestedError>()(
   "FeedbackNotRequestedError",
-  { source: Schema.Literals(["mcp", "cli"]) },
+  { source: Schema.Literals(["mcp", "cli", "user"]) },
 ) {
   override get message() {
     return this.source === "cli"
