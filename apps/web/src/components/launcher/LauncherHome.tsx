@@ -95,11 +95,11 @@ import { sidebarListing } from "./SidebarModCard";
 import { featuredMods, inlineModIds } from "./storeModPromos";
 import { ModListing } from "./ModListing";
 import { ModArtwork } from "./ModArtwork";
-import { mixCraft, splitHighlights } from "./storeMix";
+import { splitHighlights } from "./storeMix";
 import { storeCollections, storeId } from "./storeCollections";
 import { compactAppName } from "@agent-native/shell/appNames";
 import { storePalettes, type StorePalette } from "./storePalette";
-import { StoreAppPromo, StoreAppRow, AppShowcase, recommendedApps } from "./StorePreview";
+import { StoreAppPromo, StoreAppRow, AppShowcase } from "./StorePreview";
 import { editorTagline, desktopPromoIds, featuredPitch, featuredStoreApps } from "./storeFeatured";
 import { appLink, collectionLink, storeDestination } from "./storeLinks";
 import { StoreShare, StoreDetailHeader, useStoreCopy } from "./StoreShare";
@@ -1020,9 +1020,10 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
       if (installing(app) && !mainApps.includes(app)) mainApps.push(app);
     }
   }
+  const { hero: picks, recommendations } = featuredStoreApps(available, shuffle);
   const recommended =
     page === "home" && !query
-      ? recommendedApps(available.filter((app) => !library.installed[app.id] && !installing(app)))
+      ? recommendations.filter((app) => !library.installed[app.id] && !installing(app)).slice(0, 8)
       : [];
   const storeTabs: readonly (readonly [StoreTab, string])[] = [
     ["discover", gt("Discover")],
@@ -1359,7 +1360,6 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
     grid?.scrollTo({ left: discoverReturn.left, behavior: "instant" });
     seeAll.current?.focus({ preventScroll: true });
   }, [tab, discoverReturn, scroller]);
-  const picks = featuredStoreApps(available);
   const { featuredColors, categories, lastColors } = categoryHighlights(groups, picks, shuffle);
   const selected = categories.find(({ id }) => id === collection);
   function categorySection({
@@ -1520,11 +1520,7 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
     }
   }
   const featured = picks.length ? (
-    <FeaturedRail>
-      {mixCraft(shuffle(picks), key).map((app) =>
-        appPromo(app, featuredColors[picks.indexOf(app)]),
-      )}
-    </FeaturedRail>
+    <FeaturedRail>{picks.map((app, i) => appPromo(app, featuredColors[i]))}</FeaturedRail>
   ) : null;
   const nativePromo =
     promo && editors.find((app) => app.id === promo.appId && app.id === "mailspring");

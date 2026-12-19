@@ -7,13 +7,13 @@ import { cn } from "~/lib/utils";
 import { Button } from "../ui/button";
 import type { ShellAppEntry } from "@agent-native/shell";
 import { StoreTitle } from "./StoreTitle";
-import { GitHubStars, starCount } from "./ProjectLinks";
+import { GitHubStars } from "./ProjectLinks";
 import { splitHighlights } from "./storeMix";
 import styles from "./launcher-art.module.css";
-import { requestStoreDetail, editors, canGet, canImportEditor, canLaunch } from "./library";
+import { requestStoreDetail, editors } from "./library";
 import { AppTile, featureImage } from "./StoreArt";
-import { featuredPitch, emptyDiscoverIds, editorTagline } from "./storeFeatured";
-import { HighlightGrid, PromoCard } from "./FeaturedRail";
+import { featuredPitch, featuredStoreApps, editorTagline } from "./storeFeatured";
+import { HighlightGrid, PromoCard, usePromoShuffle } from "./FeaturedRail";
 import { storePalettes, type StorePalette } from "./storePalette";
 
 export function StoreAppPromo({
@@ -43,18 +43,6 @@ export function StoreAppPromo({
       action={action}
     />
   );
-}
-
-const promoted = new Map<string, number>(emptyDiscoverIds.map((id, i) => [id, i]));
-
-export function recommendedApps(available: readonly ArtcraftApp[]) {
-  return available
-    .toSorted(
-      (a, b) =>
-        (promoted.get(a.id) ?? promoted.size) - (promoted.get(b.id) ?? promoted.size) ||
-        (starCount(b) ?? -1) - (starCount(a) ?? -1),
-    )
-    .slice(0, 8);
 }
 
 export function StoreAppRow({
@@ -144,9 +132,8 @@ export default function StorePreview({ className }: { readonly className?: strin
   const gt = useGT();
   const resolve = useMessages();
   const store = useNavigateToLauncher();
-  const apps = recommendedApps(
-    editors.filter((app) => (canGet(app) || canImportEditor(app)) && canLaunch(app)),
-  );
+  const { shuffle } = usePromoShuffle();
+  const apps = featuredStoreApps(editors, shuffle).recommendations.slice(0, 8);
   if (!apps.length) return null;
   function open(id: string | null) {
     requestStoreDetail(id);

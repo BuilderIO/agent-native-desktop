@@ -1,3 +1,4 @@
+import { shuffled } from "@agent-native/shell/storeShuffle";
 import { Image } from "expo-image";
 import { useGT } from "gt-react-native";
 import { useState } from "react";
@@ -21,6 +22,12 @@ export function FeaturedApps({
   readonly onChoose: (id: string) => void;
 }) {
   const gt = useGT();
+  const [picks] = useState(() =>
+    shuffled(
+      [...editors, t3Web].filter((app) => artwork[app.id]),
+      Math.floor(Math.random() * 2 ** 32),
+    ),
+  );
   const [width, setWidth] = useState(0);
   const cardWidth = Math.min(440, Math.round(width * 0.9));
   return (
@@ -33,7 +40,7 @@ export function FeaturedApps({
         contentContainerClassName="gap-3"
         keyboardShouldPersistTaps="handled"
       >
-        {[...editors, t3Web].map((app) => {
+        {picks.map((app) => {
           const source = artwork[app.id];
           if (!source) return null;
           const open = app.id === t3Web.id || !!installed[app.id];

@@ -5,7 +5,9 @@ import { msg } from "gt-react";
 
 import { canGet, canImportEditor, canLaunch, editors } from "./library";
 
-export const emptyDiscoverIds = ["excalidraw", "photocraft", "hyperframes", "figcraft"] as const;
+import { canHighlight, mixCraft } from "./storeMix";
+
+const starterIds = ["excalidraw", "photocraft", "hyperframes", "figcraft", "code-server"];
 
 const desktopPitches = {
   memos: msg("Capture an idea now. Find it later by tag."),
@@ -53,12 +55,25 @@ export function editorTagline(app: ArtcraftApp, resolve: MessageResolver) {
 // Resolve with `useMessages()` so the copy follows the UI language.
 export const featuredPitch = (id: string) => pitches[id];
 
-const PREVIEW_COUNT = 4;
-
-// The Store's own picks, limited to what Get can install on this device.
-export function featuredStoreApps(available: readonly (typeof editors)[number][] = editors) {
-  return [...emptyDiscoverIds, "code-server"]
-    .flatMap((id) => available.find((app) => app.id === id && featureImage(id)) ?? [])
-    .filter((app) => (canGet(app) || canImportEditor(app)) && canLaunch(app))
-    .slice(0, PREVIEW_COUNT);
+// Shuffle the whole eligible pool before picking a shelf. Reusing the visit's seed
+// preserves the cards and their order when the user returns from a detail page.
+export function featuredStoreApps(
+  available: readonly ArtcraftApp[] = editors,
+  shuffle: <T>(items: readonly T[]) => readonly T[] = (items) => items,
+) {
+  const eligible = available.filter(
+    (app) => canHighlight(app.id) && (canGet(app) || canImportEditor(app)) && canLaunch(app),
+  );
+  const byId = new Map(eligible.map((app) => [app.id, app]));
+  const starters = starterIds.flatMap((id) => byId.get(id) ?? []);
+  const ranked = shuffle([...starters, ...eligible.filter((app) => !starterIds.includes(app.id))]);
+  const illustrated = mixCraft(
+    ranked.filter((app) => featureImage(app.id)),
+    (app) => app.id,
+  );
+  const promos = illustrated.slice(0, 2);
+  return {
+    hero: illustrated.slice(0, 4),
+    recommendations: [...promos, ...ranked.filter((app) => !promos.includes(app))],
+  };
 }
