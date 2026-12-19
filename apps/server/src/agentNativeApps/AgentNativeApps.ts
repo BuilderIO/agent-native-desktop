@@ -12,6 +12,8 @@ import {
   type AppConnectResult,
   type WorkspaceAppPaneContext,
   type ProviderInteractionMode,
+  type OrchestrationV2ConversationMessage,
+  type ProviderDriverKind,
   type RuntimeMode,
 } from "@t3tools/contracts";
 import {
@@ -61,6 +63,9 @@ import { appActionApprovalHeadline } from "@t3tools/shared/appActionApproval";
 import * as AppActionApprovalState from "./AppActionApprovalState.ts";
 
 import { appGuideToolReadonly, buildAppGuideContext, WORKSPACE_OWN_CALENDAR } from "./appGuides.ts";
+import type { ProviderAdapterV2RuntimePolicy } from "@t3tools/provider-core/server/ProviderAdapter";
+import { withReplicaSkill } from "./replicaSkill.ts";
+import { withModAuthoringSkill } from "./modAuthoringSkill.ts";
 import { appDateContext } from "./appDateContext.ts";
 
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
@@ -374,6 +379,34 @@ export class AgentNativeApps extends Context.Service<
     ) => boolean;
   }
 >()("t3/agentNativeApps/AgentNativeApps") {}
+
+type TurnMessage = Pick<OrchestrationV2ConversationMessage, "text" | "context" | "createdBy">;
+
+export const makeTurnContext = Effect.gen(function* () {
+  const apps = yield* Effect.serviceOption(AgentNativeApps);
+  return Effect.fnUntraced(function* (input: {
+    readonly threadId: ThreadId;
+    readonly driver: ProviderDriverKind;
+    readonly runtimePolicy: ProviderAdapterV2RuntimePolicy;
+    readonly message: TurnMessage;
+    readonly originalMessage: TurnMessage | undefined;
+  }) {
+    const guide = Option.isSome(apps)
+      ? yield* apps.value.runtimeContext(
+          input.threadId,
+          input.driver === "pi" ? "mcp__t3-code__" : "",
+          input.runtimePolicy,
+        )
+      : "";
+    // Match mod requests before sender notes and app context are added to the message.
+    return withModAuthoringSkill(
+      input.message.createdBy === "user"
+        ? withReplicaSkill(guide, input.message.text, input.runtimePolicy.cwd)
+        : guide,
+      input.originalMessage ?? input.message,
+    );
+  });
+});
 
 const isAgentNativeAppError = Schema.is(AgentNativeAppError);
 

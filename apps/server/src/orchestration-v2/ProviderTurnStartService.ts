@@ -48,9 +48,7 @@ import * as ProjectService from "../project/ProjectService.ts";
 import * as ProjectSetupScriptRunner from "../project/ProjectSetupScriptRunner.ts";
 import * as ProviderAuthService from "../provider/ProviderAuthService.ts";
 import * as ServerSettings from "../serverSettings.ts";
-import { ALWAYS_ON_DEFAULT_THREAD_ID } from "@t3tools/shared/alwaysOnPolicy";
-import { WORKFLOW_DISCOVERY_PROMPT } from "@t3tools/shared/workflowDiscovery";
-import { assistantMemoryContext } from "../alwaysOn/assistantHome.ts";
+import { makeAssistantTurnContext } from "../alwaysOn/assistantHome.ts";
 import {
   makeRestoreMissingWorktree,
   ThreadWorktreeRestore,
@@ -421,7 +419,7 @@ export const layer: Layer.Layer<
     const idAllocator = yield* IdAllocator.IdAllocatorV2;
     const fileSystem = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
-    const serverConfig = yield* ServerConfig.ServerConfig;
+    const assistantTurnContext = yield* makeAssistantTurnContext;
     const projects = yield* ProjectService.ProjectService;
     const setupScripts = yield* ProjectSetupScriptRunner.ProjectSetupScriptRunner;
     const providerAuth = yield* ProviderAuthService.ProviderAuthService;
@@ -2488,40 +2486,11 @@ export const layer: Layer.Layer<
             ),
             ...(sideChatContext === "" || sideChatHandoff === undefined ? [] : [sideChatHandoff]),
           ];
-          const assistantId = /^always-on-(.+)$/.exec(projection.thread.id)?.[1];
-          const assistantMemory =
-            assistantId === undefined
-              ? ""
-              : yield* Effect.gen(function* () {
-                  const memoryRoot = path.join(serverConfig.stateDir, "always-on", "memories");
-                  const documents = yield* Effect.forEach(["USER.md", "MEMORY.md"], (name) =>
-                    Effect.gen(function* () {
-                      const file = path.join(memoryRoot, assistantId, name);
-                      if (yield* fileSystem.exists(file))
-                        return yield* fileSystem.readFileString(file);
-                      if (assistantId !== "assistant") return "";
-                      const legacy = path.join(memoryRoot, name);
-                      return (yield* fileSystem.exists(legacy))
-                        ? yield* fileSystem.readFileString(legacy)
-                        : "";
-                    }),
-                  );
-                  return assistantMemoryContext([
-                    { target: "user", text: documents[0] ?? "" },
-                    { target: "memory", text: documents[1] ?? "" },
-                  ]);
-                });
-          const workflowDiscovery =
-            projection.thread.id === ALWAYS_ON_DEFAULT_THREAD_ID && !compact && !slashCommand
-              ? "Follow this discovery procedure only when the person asks for workflow suggestions or a discovery wake assigns it. Use mode requested, offer at most three suggestions, and briefly say if none qualify. For a scheduled discovery pass use the mode and limit specified by the wake.\n" +
-                WORKFLOW_DISCOVERY_PROMPT
-              : "";
           const context = [
             delivery.context,
             sideChatContext,
             restartNote,
-            assistantMemory,
-            workflowDiscovery,
+            yield* assistantTurnContext(projection.thread.id, compact || slashCommand),
           ]
             .filter((part) => part !== "")
             .join("\n\n");
