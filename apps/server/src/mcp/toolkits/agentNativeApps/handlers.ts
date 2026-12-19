@@ -1326,6 +1326,11 @@ export const layerImages = McpToolAccess.toLayer(AppImageToolkit, {
   agent_native_apply_source: McpToolAccess.actsAsCaller(() => applySource()),
 });
 
+// A direct chat install has no Store prompt. Keep this guidance on verified results
+// so ordinary chats and read-only tools do not pay for it.
+const installFollowUp =
+  " If this completes the whole request, name what you installed, give one thing to try and ask what they’d like you to change. Offer to make a supported change for them. Wait for their reply before making any.";
+
 const launcherRequest = Effect.fn("AgentNativeApps.launcherRequest")(function* (
   input:
     | typeof AppAcquireRequest.Type
@@ -1375,7 +1380,7 @@ const launcherRequest = Effect.fn("AgentNativeApps.launcherRequest")(function* (
     const next =
       record?.morePending === true
         ? " More selections are queued. Give a brief update without asking what’s next."
-        : "";
+        : installFollowUp;
     if (status === "superseded") {
       return record?.installed === true
         ? {
@@ -1687,7 +1692,7 @@ const appControl = Effect.fn("AgentNativeApps.appControl")(function* ({
       })),
     );
   const reads = action === "state" || action === "listMods";
-  return yield* ask(input).pipe(
+  const result = yield* ask(input).pipe(
     Effect.catchTags({
       PreviewAutomationTimeoutError: (error) =>
         reads
@@ -1700,6 +1705,23 @@ const appControl = Effect.fn("AgentNativeApps.appControl")(function* ({
     }),
     Effect.mapError(failure),
   );
+  // A mod can be saved or queued with an ok status before it is usable.
+  const state = result.state;
+  if (
+    action === "installMod" &&
+    result.status === "ok" &&
+    state &&
+    (!app || app === state.appId) &&
+    !state.lastError &&
+    state.health !== "down" &&
+    state.activeJobs.length === 0 &&
+    mods?.length &&
+    mods.every((id) =>
+      state.installedMods.some((mod) => mod.id === id && mod.installed && mod.enabled === true),
+    )
+  )
+    return { ...result, message: result.message + installFollowUp };
+  return result;
 });
 
 const setAppSetting = Effect.fn("AgentNativeApps.setAppSetting")(function* (change: AppSetting) {

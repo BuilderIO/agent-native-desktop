@@ -644,11 +644,18 @@ function nextSteps(session: Session, item: Item) {
         ).filter((mod) => !items.some((entry) => entry.modId === mod.id))
       : [];
   return [
-    "After verified success for the final selection only, end your reply with one short, natural question. Suggest two concrete ideas as alternatives: one real task you can help with in this app, using the new feature if relevant,",
+    "After verified success for the final selection only, say what you installed by name. Keep it conversational and brief.",
+    item.members
+      ? "Give one invitation for the whole group, only if all selections are verified."
+      : "",
+    item.modId
+      ? "Invite them to test how the new feature works with one concrete thing to try in the app."
+      : "Show how the app works with one concrete thing to try right away.",
+    "End with one short question: ask what they’d like to change and offer to make the change for them.",
     editable
-      ? "and one specific way of modifying the app itself, such as adding a control that improves that workflow. Name the change and its benefit."
-      : "and one supported change. Prefer an available mod and offer to install it. Suggest a setting only if you can change it here. Never offer source edits. If neither is possible, offer another real task.",
-    "Ground both in actual capabilities. Do not perform either suggestion without a request or suggest an already installed mod.",
+      ? "Make it specific to their workflow, like adding a control that saves a step."
+      : "Only offer a supported change. If a relevant mod is available, offer to install it. Suggest a setting only if you can change it here. Never offer source edits.",
+    "Do not make a change without a request or suggest an already installed mod.",
     app?.summary ? "App purpose: " + JSON.stringify(app.summary) : "",
     app?.customizationHint ?? "",
     mods.length
@@ -738,7 +745,7 @@ async function dispatch(
       ...(session.repository
         ? []
         : [
-            "For queued, staged, pending reload, cancelled, failed or unverified results, never ask what’s next or claim completion. Report partial outcomes accurately.",
+            "For queued, staged, pending reload, cancelled, failed or unverified results, never ask what’s next or claim completion. Report partial outcomes accurately. Wait to invite them to try it until it’s active.",
             nextSteps(session, item),
           ]),
       ...(item.resume
