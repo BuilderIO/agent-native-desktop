@@ -5186,6 +5186,50 @@ it("reports which step stopped and how, from what the runner saw", async () => {
   ]);
 });
 
+it("hands the failed step and cause from a real setup tool through the installer to the client", async () => {
+  await using tmp = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "stage-wire-"));
+  const harness = await createTestHarness(tmp.path);
+  const fetch = await fetchWithWriter(tmp.path, "exit 3");
+  const mgr = harness.makeManager(harness.buildCommand, undefined, undefined, undefined, {
+    freeBytes: async () => 64 * 1024 ** 3,
+    diskPollMs: 60 * 60_000,
+  });
+  await mgr.ensureTools("figcraft", async () => true);
+  const patch = "private-patch";
+  const installer = createReviewedInstaller({
+    catalog: async () => [
+      {
+        appId: "figcraft",
+        id: "figcraft:" + NodeCrypto.hash("sha256", patch),
+        patch,
+        name: "Stage",
+        description: "",
+        installed: false,
+        canUndo: false,
+      },
+    ],
+    freeBytes: async () => 64e9,
+    prepare: async (id, signal) => void (await mgr.prepare(id, signal)),
+    apply: async () => {},
+  });
+  try {
+    const [{ id }] = (await installer.handle("reviewedList")).reviewedStatus.items as [
+      { id: string },
+    ];
+    await installer.handle("reviewedInstall", [id]);
+    await installer.idle("figcraft");
+    const [row] = (await installer.handle("reviewedList")).reviewedStatus.items;
+    expect(row).toMatchObject({
+      phase: "failed",
+      failure: { kind: "unknown", stage: "download", cause: "exit" },
+    });
+    expect(JSON.stringify(row?.failure)).not.toContain(tmp.path);
+  } finally {
+    await installer.close();
+    process.kill(await fetch.writer(), "SIGKILL");
+  }
+});
+
 it("reports a stalled setup tool as a timeout, not a network failure", async () => {
   await using tmp = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "stall-"));
   const harness = await createTestHarness(tmp.path);
