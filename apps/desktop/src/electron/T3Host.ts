@@ -825,6 +825,27 @@ export function createT3Host(
         return active.url;
       });
     },
+    removeRuntime() {
+      return serial(async () => {
+        const directory = await checkDirectory(runtimeBase).catch(
+          (error: NodeJS.ErrnoException) => {
+            if (error.code !== "ENOENT") throw error;
+          },
+        );
+        if (!directory) return;
+        if (current || (await detachedOwner(base))) throw new Error("T3 is still running.");
+        const installed = await readInstalledRuntimes(directory);
+        const pins = [spec, ...legacyPins, installed?.active, installed?.previous];
+        for (const pin of pins) {
+          if (pin)
+            await NodeFSP.rm(NodePath.join(directory, pin.version), {
+              recursive: true,
+              force: true,
+            });
+        }
+        await NodeFSP.rm(NodePath.join(directory, "installed.json"), { force: true });
+      });
+    },
     stop(): Promise<void> {
       lifetime.abort();
       lifetime = new AbortController();

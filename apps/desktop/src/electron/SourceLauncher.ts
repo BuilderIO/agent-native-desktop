@@ -481,6 +481,7 @@ export const sourceRequest = Schema.Struct({
     "catalog",
     "bounds",
     "studioRemove",
+    "t3Remove",
     "reviewRemove",
     "opencodeRemove",
     "developerToolRemove",
@@ -1726,6 +1727,8 @@ export function createSourceLauncher(
       const { id, requestId } = request;
       if (disposed || !request.background || !requestId || !owner)
         return Promise.reject(new Error("Invalid background Get request."));
+      if (id === undefined && busy === "t3Remove")
+        return Promise.reject(new Error("Another T3 operation is in progress."));
       if (id === undefined && t3Supported)
         return withLocalModWork(() => gets.start("t3", requestId, owner, host.install));
       if (id && editorSourceById(id)?.kind === "rust-trunk" && ensurePackage) {
@@ -3514,6 +3517,16 @@ export function createSourceLauncher(
           });
           void checkOnOpen();
           return { version: host.activeVersion?.() ?? version };
+        case "t3Remove":
+          if (loaded || view || gets.has("t3") || installer.active("t3"))
+            throw new Error("Another T3 operation is in progress.");
+          // Older standalone shells start their server directly from the embedded runtime.
+          if (
+            !standaloneRoot ||
+            !(await isT3Standalone(standaloneAppPath(), undefined, "include-legacy"))
+          )
+            await host.removeRuntime();
+          return {};
         case "close":
           await close();
           return {};

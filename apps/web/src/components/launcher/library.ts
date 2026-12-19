@@ -2867,7 +2867,10 @@ export async function removeEditor(app: ArtcraftApp, verify?: () => Promise<bool
   const sourceEditor = canOpenSourceEdition(app) && !opensWebsite(app);
   if (!sourceEditor) closeEditor(app.id);
   try {
-    if (app.id === studioApp.id) await source({ action: "studioRemove" });
+    if (app.id === t3App.id) {
+      await closingT3;
+      await source({ action: "t3Remove" });
+    } else if (app.id === studioApp.id) await source({ action: "studioRemove" });
     else if (app.id === plannotator.id) await source({ action: "reviewRemove" });
     else if (app.id === opencodeApp.id) await source({ action: "opencodeRemove" });
     else if (usesLocalWeb(app.id)) await source({ action: "localWebRemove", id: app.id });

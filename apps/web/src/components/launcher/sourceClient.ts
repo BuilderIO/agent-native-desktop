@@ -250,6 +250,7 @@ type Request = {
     | "catalog"
     | "bounds"
     | "studioRemove"
+    | "t3Remove"
     | "reviewRemove"
     | "opencodeRemove"
     | "developerToolRemove"
