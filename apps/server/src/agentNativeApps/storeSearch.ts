@@ -37,10 +37,16 @@ const workspaceMeta: Readonly<Record<string, readonly [category: string, tagline
 };
 
 const workspaceMods: Readonly<Record<string, readonly string[]>> = {
-  appflowy: ["Ask an assistant about selected text: Ask about a selection on a page."],
+  appflowy: [
+    "Ask an assistant about selected text: Ask about a selection on a page.",
+    "Agent mentions: Get answers beside your notes.",
+    "Export Markdown: Keep headings, checklists, tables and code.",
+  ],
   dbeaver: [
     "Ask an assistant about SQL: Ask about selected SQL in the editor.",
     "Query studio: See more of your SQL and results with fewer toolbar buttons and compact, striped rows.",
+    "Compare results: Find added, removed and changed cells across two open SQL results.",
+    "Copy Mermaid: Paste an editable database relationship diagram straight into a README.",
   ],
   "mail-2": [
     "Priority Inbox: See the conversations that need your attention first.",
@@ -54,6 +60,8 @@ const workspaceMods: Readonly<Record<string, readonly string[]>> = {
     "Conflict Preview: See overlapping events and preview a new time before you save.",
   ],
   zed: [
+    "Cursor mode: Style Zed in matte Cursor Dark Midnight and Light with VS Code and Cursor keybindings.",
+    "Compare syntax: See the one expression that changed inside a file full of formatting edits.",
     "Open workspace: Open a VS Code workspace file in Zed.",
     "Ask from Zed: Save selected code with its file name and line number from Zed’s task runner.",
   ],
