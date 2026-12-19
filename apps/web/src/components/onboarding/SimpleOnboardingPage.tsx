@@ -761,28 +761,34 @@ function CliPlanConnectStep({
                   returnUrl: returnUrl.toString(),
                   callbackMode: useClientCallback ? "client" : "server",
                 }
-              : { instanceId },
+              : { instanceId, callbackMode: isLocal ? "server" : "client" },
         }),
       gt("Could not start sign-in. Please try again."),
     );
     if (!started || signal.aborted) return;
     setStartedAuth(started);
 
-    // For Claude, `claude auth login` opens the system browser directly with its localhost callback.
-    // For ChatGPT, the client opens the browser URL returned by the auth flow.
-    if (
-      plan === "chatgpt" &&
-      started.flowId !== null &&
-      !(useClientCallback && !window.desktopBridge)
-    ) {
-      const immediateUrl = settleAuthorizationPage(started, started.flowId);
+    if (started.flowId !== null && !(useClientCallback && !window.desktopBridge)) {
+      const settlePage = (state: ProviderAuthState | null) => {
+        const page = settleAuthorizationPage(state, started.flowId);
+        // Older servers let Claude open its own browser, then print a separate fallback link.
+        if (
+          plan === "claude" &&
+          state?.phase === "waiting" &&
+          state.flowId === started.flowId &&
+          (state.interaction?.type !== "browser" || state.interaction.callbackKind !== "code")
+        )
+          return null;
+        return page;
+      };
+      const immediateUrl = settlePage(started);
       const page =
         immediateUrl !== undefined
           ? immediateUrl
           : await waitForQuerySettled({
               registry: appAtomRegistry,
               atom: serverEnvironment.providerAuthState(target),
-              settle: (state) => settleAuthorizationPage(state, started.flowId),
+              settle: settlePage,
               signal,
             });
       if (page && !signal.aborted) {
@@ -1228,7 +1234,9 @@ function CliPlanConnectStep({
 
           {auth?.flowId &&
           auth.phase === "waiting" &&
-          (plan === "claude" || authUrl || remoteWeb) ? (
+          (plan === "claude"
+            ? auth.interaction?.type !== "browser" || auth.interaction.acceptsCallback
+            : authUrl || remoteWeb) ? (
             <div className="mt-4 w-full border-t border-border/50 pt-3 text-left">
               <button
                 type="button"
