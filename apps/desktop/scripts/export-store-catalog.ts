@@ -44,9 +44,11 @@ interface StoreRegistries {
     apps: readonly ArtcraftApp[],
     workspace: readonly WorkspaceApp[],
   ) => { id: string; title: string; items: CatalogApp[] }[];
+  nativeExternalDiscoveryMods: (id: string) => readonly ModCopy[];
   nativeExternalListing: (
     id: string,
   ) => { version: string; website: string; mods: readonly ModCopy[] } | undefined;
+  localWebModListings: readonly (ModCopy & { appId: string; promoId: string })[];
   starterMods: readonly {
     id: string;
     title: string;
@@ -97,9 +99,10 @@ const readStoreRegistries = Effect.fn("StoreCatalog.readRegistries")(function* (
               if (id === entry) {
                 return `
                   import { canGet, canImportEditor, canLaunch, opensWebsite } from "~/components/launcher/library.ts";
+                  export { localWebModListings } from "~/components/launcher/developerToolsCatalog.ts";
                   export { editors } from "~/components/launcher/library.ts";
                   export { picks } from "~/components/launcher/storeModPromos.ts";
-                  export { nativeExternalListing } from "~/components/launcher/nativeExternalClient.ts";
+                  export { nativeExternalListing, nativeExternalDiscoveryMods } from "~/components/launcher/nativeExternalClient.ts";
                   export { descriptionFor } from "~/components/launcher/storeDescriptions.ts";
                   export { firstPartyStoreApps } from "@t3tools/shared/storeLink";
                   export { storeCollections } from "~/components/launcher/storeCollections.ts";
@@ -258,9 +261,14 @@ const makeStoreCatalog = Effect.fn("StoreCatalog.make")(function* () {
     modCopy.set(id, { id, appId: mod.app, name: mod.title, summary: mod.summary });
   }
   for (const app of apps) {
-    for (const mod of data.nativeExternalListing(app.id)?.mods ?? []) {
+    for (const mod of data.nativeExternalDiscoveryMods(app.id)) {
       const id = `${app.id}-${mod.id}`;
       modCopy.set(id, { ...mod, id, appId: app.id });
+    }
+  }
+  for (const { promoId: id, appId, name, summary } of data.localWebModListings) {
+    if (apps.some((app) => app.id === appId && app.storeListed)) {
+      modCopy.set(id, { id, appId, name, summary });
     }
   }
   for (const mod of data.starterMods) {

@@ -1,3 +1,6 @@
+import { useAppFlowyDetailMods } from "./AppFlowySurface";
+import { useDBeaverDetailMods } from "./DBeaverSurface";
+import { nativeDetailListings } from "./nativeDetailListings";
 import { useStoreGet } from "./storeGet";
 import { rankListingMods, STORE_NATIVE_MOD_APPS } from "./storeCatalogSearch";
 import { useRouter } from "@tanstack/react-router";
@@ -56,7 +59,7 @@ import { AppFilterPicker } from "./AppFilterPicker";
 import { AppTile } from "./StoreArt";
 import { appInstalledByMod } from "./InstallsAppNote";
 import { MakeModButton } from "./MakeModButton";
-import { nativeExternalListing, type NativeExternalAppId } from "./nativeExternalClient";
+import { nativeExternalDiscoveryMods, type NativeExternalAppId } from "./nativeExternalClient";
 type LocalCatalog = Awaited<ReturnType<typeof source>>;
 // Window-local artwork and copy only. Never replay cached actions or installation state.
 let lastMods: LocalCatalog["mods"];
@@ -361,7 +364,8 @@ function SourceList({
     item: ReviewedMod | undefined;
     fallbackId?: string;
   }>((app) => {
-    if (!supportsStoreMods(app.id)) return [];
+    if (!supportsStoreMods(app.id) || nativeDetailListings.some((mod) => mod.appId === app.id))
+      return [];
     // Some hosts expose the installable T3 mods before they have a local patch catalog.
     if (app.id === t3App.id && (!discover || catalog?.mods?.length)) return [];
     if (active !== "all" && active !== app.id) return [];
@@ -500,6 +504,13 @@ function SourceList({
     (row) => !highlighted.includes(listingId(row)),
   );
   const selected = useContext(StoreShare)?.mod;
+  const readNative = (id: string) =>
+    listingMods.some(
+      ({ app, modId }) =>
+        app.id === id && (!!library.installed[id] || selected === id + ":" + modId),
+    );
+  const appflowy = useAppFlowyDetailMods(readNative("appflowy"));
+  const dbeaver = useDBeaverDetailMods(readNative("dbeaver"));
   function withArt<T>(items: readonly T[], id: (row: T) => string, render: (row: T) => ReactNode) {
     if (!spotlights?.size || items.length < 6) return items.map(render);
     const available = new Set(items.map(id));
@@ -531,18 +542,40 @@ function SourceList({
     if (!items.length) return null;
     return (
       <div className="grid min-w-0 gap-x-6 gap-y-4 @2xl:grid-cols-2">
-        {withArt(items, listingId, ({ app, modId, name, summary }) => (
-          <div key={`${app.id}:${modId}`} className="min-w-0">
-            <ListingModCard
-              app={app}
-              modId={modId}
-              name={name}
-              summary={summary}
-              compact={active === "all"}
-              requiresApp={appInstalledByMod(app.id, library.installed)?.name}
-            />
-          </div>
-        ))}
+        {withArt(items, listingId, ({ app, modId, name, summary }) => {
+          const detail =
+            app.id === "appflowy" ? appflowy : app.id === "dbeaver" ? dbeaver : undefined;
+          if (detail) {
+            const mod = detail.mods.find((item) => item.id === modId);
+            if (!mod)
+              return detail.error ? (
+                <p role="alert" key={app.id + ":" + modId}>
+                  {detail.error}
+                </p>
+              ) : null;
+            return (
+              <NativeModCard
+                key={app.id + ":" + modId}
+                appId={app.id}
+                appName={app.name}
+                compact={active === "all"}
+                mod={mod}
+              />
+            );
+          }
+          return (
+            <div key={`${app.id}:${modId}`} className="min-w-0">
+              <ListingModCard
+                app={app}
+                modId={modId}
+                name={name}
+                summary={summary}
+                compact={active === "all"}
+                requiresApp={appInstalledByMod(app.id, library.installed)?.name}
+              />
+            </div>
+          );
+        })}
       </div>
     );
   }
@@ -811,11 +844,15 @@ export function BuiltInMods({
       } else if (
         STORE_NATIVE_MOD_APPS.includes(app.id as NativeExternalAppId) &&
         canLaunch(app) &&
-        nativeExternalListing(app.id)?.mods.length
+        nativeExternalDiscoveryMods(app.id).length
       ) {
         apps.set(app.id, app.name);
         sourceApps.set(app.id, app);
-      } else if (hasLocalWebListings(app.id) && canLaunch(app)) {
+      } else if (
+        (hasLocalWebListings(app.id) || nativeDetailListings.some((mod) => mod.appId === app.id)) &&
+        canGet(app) &&
+        canLaunch(app)
+      ) {
         apps.set(app.id, app.name);
         sourceApps.set(app.id, app);
       }

@@ -1,6 +1,7 @@
+import { nativeDetailListing } from "./nativeDetailListings";
 import { nativeRemoval } from "./removalRecovery";
 import { registerAppCaptureTarget } from "@agent-native/shell";
-import { T, useGT } from "gt-react";
+import { T, useGT, useMessages } from "gt-react";
 import {
   DatabaseIcon,
   ExternalLinkIcon,
@@ -202,15 +203,21 @@ function SourceSection({
   );
 }
 
-export function DBeaverDetailMods() {
+export function useDBeaverDetailMods(enabled: boolean) {
   const gt = useGT();
   const [state, setState] = useState<DBeaverStatus | null>(null);
   const [error, setError] = useState("");
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Read native desktop DBeaver installation state on mount.
   useEffect(() => {
+    if (!enabled) return;
     let live = true;
     void dbeaverStatus().then(
-      (next) => live && setState(next),
+      (next) => {
+        if (live) {
+          setState(next);
+          setError("");
+        }
+      },
       (cause: unknown) =>
         live &&
         setError(cause instanceof Error ? cause.message : gt("Could not read DBeaver status.")),
@@ -218,26 +225,30 @@ export function DBeaverDetailMods() {
     return () => {
       live = false;
     };
-  }, [gt]);
-  return (
-    <>
-      {" "}
-      {error && <p role="alert">{error}</p>} <DBeaverCards state={state} setState={setState} />
-    </>
-  );
+  }, [gt, enabled]);
+  return {
+    mods: useDBeaverMods({ state: enabled ? state : null, setState, browse: !enabled }),
+    error: enabled ? error : "",
+  };
 }
 
-function DBeaverCards({
+export function DBeaverDetailMods() {
+  const { mods, error } = useDBeaverDetailMods(true);
+  return <NativeMods appId="dbeaver" mods={mods} error={error} />;
+}
+
+function useDBeaverMods({
   state,
   setState,
-  busy,
+  browse = false,
   assistants,
 }: {
   state: DBeaverStatus | null;
   setState: (next: DBeaverStatus) => void;
-  busy?: boolean;
+  browse?: boolean;
   assistants?: readonly { readonly name: string }[];
 }) {
+  const m = useMessages();
   const gt = useGT();
   async function set(toggle: typeof dbeaverSetAssistant, enabled: boolean, signal?: AbortSignal) {
     let current = state;
@@ -264,62 +275,55 @@ function DBeaverCards({
   }
   const note = assistantNote(gt, "DBeaver", state, assistants);
   const remove = nativeRemoval("dbeaver", setState);
-  const mods: NativeMod[] = state
-    ? [
-        {
-          id: "assistant",
-          name: gt("Ask an assistant about SQL"),
-          summary: gt(
-            "Select SQL in a DBeaver editor, right-click and choose Ask assistant about selection. Only that selection and your question are sent. Connections, credentials, results and schema stay in DBeaver, and nothing runs for you.",
-          ),
-          installed: state.assistantEnabled,
-          requiresApp: !state.installed ? "DBeaver" : undefined,
-          abortable: true,
-          get: (signal) => set(dbeaverSetAssistant, true, signal),
-          remove: remove("assistant", "assistantEnabled", () => dbeaverSetAssistant(false)),
-          detail: note ? <p className="text-sm text-muted-foreground">{note}</p> : null,
-        },
-        {
-          id: "copy-mermaid",
-          name: gt("Copy Mermaid"),
-          summary: gt("Paste an editable database relationship diagram straight into a README."),
-          installed: state.mermaidEnabled,
-          requiresApp: !state.installed ? "DBeaver" : undefined,
-          status: state.mermaidEnabled
-            ? gt("Select tables, then right-click and choose Copy Mermaid.")
-            : undefined,
-          abortable: true,
-          get: (signal) => set(dbeaverSetMermaid, true, signal),
-          remove: remove("copy-mermaid", "mermaidEnabled", () => dbeaverSetMermaid(false)),
-        },
-        {
-          id: "compare-results",
-          name: gt("Compare results"),
-          summary: gt("Find added, removed and changed cells across two open SQL results."),
-          installed: state.compareEnabled,
-          requiresApp: !state.installed ? "DBeaver" : undefined,
-          status: state.compareEnabled
-            ? gt("Right-click a results grid and choose Compare results.")
-            : undefined,
-          abortable: true,
-          get: (signal) => set(dbeaverSetCompare, true, signal),
-          remove: remove("compare-results", "compareEnabled", () => dbeaverSetCompare(false)),
-        },
-        {
-          id: "query-studio",
-          name: gt("Query studio"),
-          summary: gt(
-            "See more of your SQL and results with fewer toolbar buttons and compact, striped rows.",
-          ),
-          installed: state.studioEnabled,
-          requiresApp: !state.installed ? "DBeaver" : undefined,
-          abortable: true,
-          get: (signal) => set(dbeaverSetStudio, true, signal),
-          remove: remove("query-studio", "studioEnabled", () => dbeaverSetStudio(false)),
-        },
-      ]
-    : [];
-  return <NativeMods appId="dbeaver" mods={mods} busy={busy} />;
+  const mods: NativeMod[] =
+    state || browse
+      ? [
+          {
+            ...nativeDetailListing("dbeaver", "assistant", m),
+            installed: !!state?.assistantEnabled,
+            requiresApp: !state?.installed ? "DBeaver" : undefined,
+            abortable: true,
+            get: (signal) => set(dbeaverSetAssistant, true, signal),
+            remove: remove("assistant", "assistantEnabled", () => dbeaverSetAssistant(false)),
+            detail: note ? <p className="text-sm text-muted-foreground">{note}</p> : null,
+          },
+          {
+            ...nativeDetailListing("dbeaver", "copy-mermaid", m),
+            installed: !!state?.mermaidEnabled,
+            requiresApp: !state?.installed ? "DBeaver" : undefined,
+            status: state?.mermaidEnabled
+              ? gt("Select tables, then right-click and choose Copy Mermaid.")
+              : undefined,
+            abortable: true,
+            get: (signal) => set(dbeaverSetMermaid, true, signal),
+            remove: remove("copy-mermaid", "mermaidEnabled", () => dbeaverSetMermaid(false)),
+          },
+          {
+            ...nativeDetailListing("dbeaver", "compare-results", m),
+            installed: !!state?.compareEnabled,
+            requiresApp: !state?.installed ? "DBeaver" : undefined,
+            status: state?.compareEnabled
+              ? gt("Right-click a results grid and choose Compare results.")
+              : undefined,
+            abortable: true,
+            get: (signal) => set(dbeaverSetCompare, true, signal),
+            remove: remove("compare-results", "compareEnabled", () => dbeaverSetCompare(false)),
+          },
+          {
+            id: "query-studio",
+            name: gt("Query studio"),
+            summary: gt(
+              "See more of your SQL and results with fewer toolbar buttons and compact, striped rows.",
+            ),
+            installed: !!state?.studioEnabled,
+            requiresApp: !state?.installed ? "DBeaver" : undefined,
+            abortable: true,
+            get: (signal) => set(dbeaverSetStudio, true, signal),
+            remove: remove("query-studio", "studioEnabled", () => dbeaverSetStudio(false)),
+          },
+        ]
+      : [];
+  return mods;
 }
 
 export function DBeaverSurface({ visible = true }: { readonly visible?: boolean } = {}) {
@@ -344,6 +348,7 @@ export function DBeaverSurface({ visible = true }: { readonly visible?: boolean 
   const [error, setError] = useState("");
   useDBeaverSurfaceClaim();
   const { assistants } = useDBeaverBridge(state, setState);
+  const mods = useDBeaverMods({ state, setState, assistants });
 
   async function refresh() {
     const [next, nextSource] = await Promise.all([
@@ -477,7 +482,7 @@ export function DBeaverSurface({ visible = true }: { readonly visible?: boolean 
           </p>
         ) : null}
 
-        <DBeaverCards state={state} setState={setState} busy={!!busy} assistants={assistants} />
+        <NativeMods appId="dbeaver" mods={mods} busy={!!busy} />
         {state?.supported !== false ? (
           <SourceSection
             state={source}

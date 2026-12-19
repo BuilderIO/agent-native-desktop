@@ -1,6 +1,7 @@
 // @effect-diagnostics nodeBuiltinImport:off -- Native desktop app verification and isolated launch run inside Electron main.
 // @effect-diagnostics globalDate:off -- Imperative Electron install and launch record timestamps.
 // @effect-diagnostics globalTimers:off -- Launch startup liveness check uses a short bounded grace timer.
+import { createStoreTool } from "./StoreTool.ts";
 import * as NodeChildProcess from "node:child_process";
 import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";
@@ -89,6 +90,7 @@ export interface NativeExternalLaunchOptions {
 }
 
 export interface NativeExternalModSpec {
+  readonly menuBar?: boolean;
   readonly id: string;
   readonly name: string;
   readonly summary: string;
@@ -224,6 +226,7 @@ export interface NativeExternalSpawnedProcess {
 }
 
 export interface NativeExternalRunner {
+  readonly createStoreTool?: typeof createStoreTool;
   readonly ghosttyTabs?: ReturnType<typeof createGhosttyToggleTabs>;
   readonly ghosttyHud?: GhosttyHudController;
   readonly execFile: (
@@ -282,6 +285,7 @@ export function defaultNativeExternalRunner(
   return {
     ...defaultRunner,
     onStage,
+    createStoreTool,
     ghosttyTabs: createGhosttyToggleTabs(),
     ghosttyHud: createGhosttyHud(ghosttyHudBackend),
   };
@@ -2566,6 +2570,8 @@ function createSingleNativeExternalApp(
   const launchedFilePath = NodePath.join(runtimeDir, "launched.json");
   const ghosttyTabs = manifest.id === "ghostty" ? runner.ghosttyTabs : undefined;
   const ghosttyHud = manifest.id === "ghostty" ? runner.ghosttyHud : undefined;
+  const menuMod = manifest.mods.find((mod) => mod.menuBar);
+  const menuTool = menuMod ? runner.createStoreTool?.(manifest.bundleId, profileDir) : undefined;
   const validModIds = new Set(manifest.mods.map((mod) => mod.id));
   const systemSearchPaths = manifest.systemAppNames.length
     ? (runner.systemSearchPaths?.[manifest.id] ?? defaultSystemSearchPaths(manifest))
@@ -2926,12 +2932,16 @@ function createSingleNativeExternalApp(
 
   // prepare() can prompt for macOS Accessibility. Only ask when attaching to a managed
   // process, never while saving a preference for a closed Ghostty.
-  async function attachGhosttyShortcuts(
+  async function attachLaunchTools(
     pid: number,
     appPath: string,
     mods: readonly string[],
     changedMod?: string,
   ) {
+    if (menuMod && mods.includes(menuMod.id)) {
+      if (!menuTool) throw new Error("Menu bar tools require Agent Native Desktop.");
+      await menuTool.start(pid, appPath);
+    }
     if (
       ghosttyTabs &&
       (changedMod === undefined || changedMod === "toggle-tabs") &&
@@ -2957,15 +2967,35 @@ function createSingleNativeExternalApp(
       throw new Error(`Unknown ${manifest.name} mod.`);
     }
     return serialize(async () => {
+      const state = await readState();
+      const nextMods = enabled
+        ? [...new Set([...state.enabledMods, modId])]
+        : state.enabledMods.filter((id) => id !== modId);
+      if (menuMod?.id === modId) {
+        if (!menuTool) throw new Error("Menu bar tools require Agent Native Desktop.");
+        if (enabled) {
+          const installed = await detectInstall();
+          if (!installed) throw new Error(`Install ${manifest.name} before enabling this tool.`);
+          await menuTool.prepare();
+          const running = await readRunningLaunch();
+          if (running && running.appPath === installed.appPath) {
+            await menuTool.start(running.pid, running.appPath);
+          }
+        }
+        try {
+          await writeState({ ...state, enabledMods: nextMods });
+        } catch (cause) {
+          if (!state.enabledMods.includes(modId)) menuTool.stop();
+          throw cause;
+        }
+        if (!enabled) menuTool.stop();
+        return statusImpl();
+      }
       if (manifest.guardWhileRunning && (await readRunningLaunch())) {
         throw new Error(
           `Quit the running isolated ${manifest.name} instance before changing layout settings.`,
         );
       }
-      const state = await readState();
-      const nextMods = enabled
-        ? [...new Set([...state.enabledMods, modId])]
-        : state.enabledMods.filter((id) => id !== modId);
       const isGhosttyHudMod = GHOSTTY_AGENT_MOD_SPECS.some((mod) => mod.id === modId);
       const activateShortcut =
         manifest.id === "ghostty" && enabled && (modId === "toggle-tabs" || isGhosttyHudMod);
@@ -2980,7 +3010,7 @@ function createSingleNativeExternalApp(
       if (installed) {
         const running = await readRunningLaunch();
         if (running && running.appPath === installed.appPath) {
-          await attachGhosttyShortcuts(running.pid, running.appPath, nextMods, modId);
+          await attachLaunchTools(running.pid, running.appPath, nextMods, modId);
         }
       }
       try {
@@ -3404,7 +3434,7 @@ function createSingleNativeExternalApp(
         running.appPath === detected.appPath
       ) {
         const currentState = await readState();
-        await attachGhosttyShortcuts(running.pid, running.appPath, currentState.enabledMods);
+        await attachLaunchTools(running.pid, running.appPath, currentState.enabledMods);
         // A bare Launch Services retry can race process exit and reopen the personal profile.
         if (isolatedProfile) {
           await runner.execFile("/usr/bin/osascript", [
@@ -3479,7 +3509,7 @@ function createSingleNativeExternalApp(
             appPath: detected.appPath,
           }),
         );
-        await attachGhosttyShortcuts(child.pid, detected.appPath, synced.enabledMods);
+        await attachLaunchTools(child.pid, detected.appPath, synced.enabledMods);
       }
       return statusImpl();
     });
@@ -3560,7 +3590,7 @@ function createSingleNativeExternalApp(
     readRunningLaunch,
     /** Changes when a mod or an editable profile file changes, which a running instance has not loaded. */
     reloadFingerprint: async () => {
-      const parts = [...(await readState()).enabledMods].sort();
+      const parts = (await readState()).enabledMods.filter((id) => id !== menuMod?.id).sort();
       for (const file of manifest.editableFiles) {
         const content = await NodeFSP.readFile(NodePath.join(editableWorkspace, file)).catch(
           () => undefined,

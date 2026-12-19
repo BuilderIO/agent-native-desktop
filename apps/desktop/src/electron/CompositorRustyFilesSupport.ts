@@ -101,7 +101,7 @@ export function cocoaManifest(app: CocoaApp): NativeExternalManifest {
     verifyGatekeeper: true,
     guardWhileRunning: true,
     preserveLiveManagedStateOnRollback: true,
-    mods: mods.map(({ id, name, summary }) => ({ id, name, summary })),
+    mods: mods.map(({ defaults: _defaults, ...spec }) => spec),
     editableRelativeDir: "../layout",
     editableFiles: ["layout.json"],
     validateEditableFile: (_file, content) => {

@@ -64,12 +64,6 @@ function makeStatus(
               "Save selected code with its file name and line number from Zed’s task runner.",
             enabled: enabled.has("agent-tasks"),
           },
-          {
-            id: "quiet-defaults",
-            name: "Focused editor defaults",
-            summary: "Turns off telemetry and hides minimap.",
-            enabled: enabled.has("quiet-defaults"),
-          },
         ]
       : [
           {
@@ -151,14 +145,12 @@ it("installs Zed on first mod Get, toggles starter mods and runs reversible prom
     </GTProvider>,
   );
 
-  const getMod = screen.getByRole("button", { name: "Get Focused editor defaults" });
+  const getMod = screen.getByRole("button", { name: "Get Ask from Zed" });
   await getMod.click();
-  await expect
-    .element(screen.getByRole("button", { name: "Manage Focused editor defaults" }))
-    .toBeEnabled();
+  await expect.element(screen.getByRole("button", { name: "Manage Ask from Zed" })).toBeEnabled();
   expect(isAppInstalled("zed")).toBe(true);
 
-  await screen.getByRole("button", { name: "Manage Focused editor defaults" }).click();
+  await screen.getByRole("button", { name: "Manage Ask from Zed" }).click();
   await page.getByRole("menuitem", { name: "Uninstall mod", exact: true }).click();
   await expect.element(getMod).toBeEnabled();
 
@@ -244,13 +236,13 @@ it.each([
   ["zen", "Zen Browser", "compact-sidebar", "Compact sidebar"],
   ["brave", "Brave Browser", "vertical-tabs", "Vertical tabs"],
 ] as const)(
-  "installs %s, applies a layout and opens the separate layout workspace",
+  "keeps an installed retired %s layout manageable with prompt edits and undo",
   async (id, name, slug, label) => {
     source.mockReset();
     openPromptChat.mockReset();
     confirm.mockReset().mockResolvedValue(true);
-    let installed = false;
-    let enabled = false;
+    let installed = true;
+    let enabled = true;
     let canRollbackEdit = false;
     const workspace = "/isolated/" + id + "/layout";
     source.mockImplementation(
@@ -283,7 +275,6 @@ it.each([
         <NativeExternalDetailMods appId={id} appName={name} />
       </GTProvider>,
     );
-    await screen.getByRole("button", { name: "Get " + label }).click();
     await expect.element(screen.getByRole("button", { name: "Manage " + label })).toBeEnabled();
     await screen.getByRole("button", { name: "Customize with a prompt" }).click();
     await expect.poll(() => openPromptChat.mock.calls).toEqual([[workspace, "Customize layout"]]);
@@ -292,6 +283,36 @@ it.each([
       .element(screen.getByRole("button", { name: "Undo prompt edits" }))
       .not.toBeInTheDocument();
     await expect.element(screen.getByRole("button", { name: "Manage " + label })).toBeEnabled();
+  },
+);
+
+it.each([
+  ["zen", "Zen Browser", "compact-sidebar", "Compact sidebar", "Ask across tabs"],
+  ["brave", "Brave Browser", "vertical-tabs", "Vertical tabs", "Compare selected tabs"],
+] as const)(
+  "does not offer the retired %s layout to someone who has not turned it on",
+  async (id, name, slug, label, kept) => {
+    source.mockReset();
+    source.mockResolvedValue({
+      nativeExternal: {
+        id,
+        installed: true,
+        supported: true,
+        editableWorkspace: "/isolated/" + id,
+        canRollbackEdit: false,
+        mods: [
+          { id: slug, enabled: false },
+          { id: "ask-my-tabs", enabled: false },
+        ],
+      },
+    });
+    await using screen = await render(
+      <GTProvider translations={{ en: {} }} locale="en">
+        <NativeExternalDetailMods appId={id} appName={name} />
+      </GTProvider>,
+    );
+    await expect.element(screen.getByRole("button", { name: "Get " + kept })).toBeVisible();
+    expect(screen.getByRole("button", { name: "Get " + label }).query()).toBeNull();
   },
 );
 
@@ -555,7 +576,7 @@ it("reconciles a lost rollback reply only with the same persisted edit and uncha
         ...makeStatus("zed", {
           installed: true,
           canRollbackEdit: !committed,
-          enabledMods: ["quiet-defaults"],
+          enabledMods: ["agent-tasks"],
         }),
         ...(committed ? { restoredEditId: "edit-1" } : { profileEditId: "edit-1" }),
       },

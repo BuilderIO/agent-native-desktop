@@ -720,7 +720,7 @@ const descriptions: Readonly<Record<string, string>> = {
     "Storybook connects directly to your running local Storybook server inside an isolated workspace tab, keeping your component stories, interactive controls and starter CSF3 examples right beside your coding agents. It verifies only the exact localhost URL you enter and never scans ports or executes project scripts automatically.",
   ),
   "chrome-devtools-responsive-bar": msg(
-    "Add 390px mobile, 768px tablet and full-width viewport controls right to the Chrome DevTools top bar. Resize the inspected localhost page cleanly inside the split pane without injecting scripts into your app, and turn the mod off anytime to return to stock full-split bounds.",
+    "Switch between phone, tablet and full width. Check the local page for sideways overflow and see which elements extend past the edge.",
   ),
   "chrome-devtools-quick-ports": msg(
     "Speed up local web debugging with one-click localhost port presets for Vite (:5173), Next.js (:3000), Astro (:4321) and Storybook (:6006) right on the Chrome DevTools Connect screen. Clicking a chip fills the URL field without scanning ports or probing background servers.",
@@ -738,7 +738,7 @@ const descriptions: Readonly<Record<string, string>> = {
     "Add a Quick Story Jump selector directly to the connected Storybook top bar, populated from your local Storybook's /index.json or /stories.json manifest. Switch between component stories in one click while keeping all navigation strictly locked to your localhost origin.",
   ),
   "storybook-viewport-bar": msg(
-    "Check how components behave across phone, tablet and desktop widths right inside the Storybook tab. Toggle 390px, 768px and Full viewport frames from the top bar without injecting scripts into your stories, and disable the mod anytime to restore stock full-width framing.",
+    "Choose a phone, tablet or full-width view and check the story for sideways overflow.",
   ),
   "musescore-find-parallels": msg(
     "Analyze two selected monophonic parts at shared note attacks to spot parallel 5ths, parallel octaves and parallel unisons without writing colors or text into your score. Open Plugins > Find parallels to step through each suspect pair with Previous and Next using MuseScore's native note selection. Turn it off anytime to remove the QML plugin cleanly.",

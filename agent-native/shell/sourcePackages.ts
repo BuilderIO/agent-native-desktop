@@ -421,7 +421,7 @@ export const sourcePackages = {
   },
   "mailcraft-check-audience": {
     manifest: mailcraftCheckAudience,
-    patchId: "be4b805c0934307f5affab6c80afb87e9755dc55b4d0102690f990f473171e24",
+    patchId: "332f89dcd75643c08f70398079746a92cd14ae80710f41bf676f0c0214faf0c7",
   },
   "vectorcraft-compare-gaps": {
     manifest: vectorcraftCompareGaps,

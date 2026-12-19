@@ -8,6 +8,7 @@
   const toolbarStories = document.getElementById("toolbar-stories");
   const storySelect = document.getElementById("story-jump-select");
   const viewportGroup = document.getElementById("viewport-group");
+  const viewportCheckBtn = document.getElementById("viewport-check-btn");
   const viewportButtons = Array.from(document.querySelectorAll("[data-viewport]"));
   const connectShell = document.getElementById("connect-shell");
   const barReloadBtn = document.getElementById("bar-reload-btn");
@@ -38,6 +39,7 @@
     barDisconnectBtn.disabled = nextBusy;
     storySelect.disabled = nextBusy;
     for (const btn of viewportButtons) btn.disabled = nextBusy;
+    viewportCheckBtn.disabled = nextBusy;
     connectBtn.textContent = nextBusy ? "Connecting..." : "Connect";
   }
 
@@ -74,6 +76,8 @@
     toolbar.hidden = !connected;
     connectShell.hidden = connected;
     if (connected) {
+      toolbarUrl.title = "";
+      toolbarUrl.classList.remove("has-issue");
       toolbarUrl.textContent = state.activeUrl;
       if (typeof state.storyCount === "number" && state.storyCount > 0) {
         toolbarStories.textContent = `${state.storyCount} ${state.storyCount === 1 ? "story" : "stories"}`;
@@ -170,6 +174,49 @@
       renderState(state);
     } catch (error) {
       showError(error instanceof Error ? error.message : "Could not jump to story.");
+    } finally {
+      setBusy(false);
+    }
+  });
+
+  viewportCheckBtn.addEventListener("click", async () => {
+    if (busy) return;
+    showError("");
+    setBusy(true);
+    try {
+      const result = await api("/api/viewport-check", {});
+      renderState(result);
+      const check = result.check || [];
+      const bad = check.filter((entry) => entry.checked && entry.overflowPx > 0);
+      const skipped = check.filter((entry) => !entry.checked);
+      const widths = [...new Set(check.map((entry) => entry.width))];
+      toolbarUrl.title = "";
+      toolbarUrl.classList.remove("has-issue");
+      if (bad.length > 0) {
+        toolbarUrl.textContent = bad
+          .map((entry) => "Overflows " + entry.overflowPx + "px at " + entry.width + "px")
+          .join(", ");
+        toolbarUrl.title = bad
+          .flatMap((entry) =>
+            entry.offenders.map(
+              (o) => entry.width + "px: " + o.selector + " +" + o.overflowPx + "px",
+            ),
+          )
+          .join("\n");
+        toolbarUrl.classList.add("has-issue");
+      } else if (skipped.length > 0) {
+        toolbarUrl.textContent = "Couldn't check: " + skipped[0].reason;
+        toolbarUrl.title = skipped.map((entry) => entry.width + "px: " + entry.reason).join("\n");
+      } else {
+        toolbarUrl.textContent =
+          "Fits at " +
+          widths.slice(0, -1).join(", ") +
+          (widths.length > 1 ? " and " : "") +
+          widths[widths.length - 1] +
+          "px";
+      }
+    } catch (error) {
+      showError(error instanceof Error ? error.message : "Could not check layout.");
     } finally {
       setBusy(false);
     }

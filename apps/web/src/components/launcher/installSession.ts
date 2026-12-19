@@ -39,7 +39,7 @@ import {
 import { waitForAtomValue } from "~/state/waitForAtomValue";
 import { canMakeMod, editors, isAppInstalled, type ContinueInstall } from "./library";
 import { localWebModListings } from "./developerToolsCatalog";
-import { nativeExternalListing } from "./nativeExternalClient";
+import { nativeExternalDiscoveryMods, nativeExternalListing } from "./nativeExternalClient";
 import { openModChat } from "./modAppChat";
 import { modJobGateway } from "./modJobGateway";
 import { preferredAppChoice } from "./sourceAgent";
@@ -610,7 +610,7 @@ function nextSteps(session: Session, item: Item) {
   const mods =
     app && !editable
       ? (
-          nativeExternalListing(appId)?.mods ??
+          (nativeExternalListing(appId) ? nativeExternalDiscoveryMods(appId) : undefined) ??
           localWebModListings.filter((mod) => mod.appId === appId)
         ).filter((mod) => !items.some((entry) => entry.modId === mod.id))
       : [];

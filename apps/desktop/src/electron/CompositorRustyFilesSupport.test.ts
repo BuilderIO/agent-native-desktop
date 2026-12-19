@@ -3,7 +3,7 @@ import * as NodeCrypto from "node:crypto";
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 import {
   NATIVE_EXTERNAL_APP_MANIFESTS,
   createNativeExternalApps,
@@ -41,9 +41,19 @@ function fixture(root: string, id: (typeof cases)[number]["id"], minDarwinMajor 
   const manifest = NATIVE_EXTERNAL_APP_MANIFESTS[id];
   const body = `synthetic ${id} image`;
   const launches: { file: string; args: readonly string[]; env: NodeJS.ProcessEnv }[] = [];
+  const helper = {
+    prepare: vi.fn(async () => "test-helper"),
+    start: vi.fn(async (_pid: number, _path: string) => {}),
+    stop: vi.fn(),
+  };
+  let live = false;
   const runner: NativeExternalRunner = {
+    createStoreTool: () => helper,
     fetchImpl: async () => new Response(body),
     execFile: async (file, args) => {
+      if (file === "/bin/ps" && live) {
+        return { stdout: "S " + launches.at(-1)?.args.join(" "), stderr: "" };
+      }
       if (file === "/usr/bin/ditto") {
         const contents = NodePath.join(args.at(-1)!, "Contents");
         await NodeFSP.mkdir(NodePath.join(contents, "MacOS"), { recursive: true });
@@ -62,7 +72,7 @@ function fixture(root: string, id: (typeof cases)[number]["id"], minDarwinMajor 
     },
     spawn: (file, args, env) => {
       launches.push({ file, args, env });
-      return { exitCode: 0 };
+      return live ? { pid: process.pid } : { exitCode: 0 };
     },
   };
   const apps = createNativeExternalApps(root, true, runner, {
@@ -74,11 +84,41 @@ function fixture(root: string, id: (typeof cases)[number]["id"], minDarwinMajor 
       sha256: NodeCrypto.createHash("sha256").update(body).digest("hex"),
     },
   });
-  return { apps, launches, manifest };
+  return {
+    apps,
+    launches,
+    manifest,
+    helper,
+    run: () => {
+      live = true;
+    },
+  };
 }
 
 describe.each(cases)("$id", (entry) => {
   const { id, preset, key, value, override } = entry;
+  it("attaches the tool only to the launched copy and removes it without changing preferences", async () => {
+    await using tmp = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "menu-"));
+    const { apps, helper, run, manifest } = fixture(tmp.path, id);
+    const tool = manifest.mods.find((mod) => mod.menuBar)!.id;
+    await expect(apps.setMod(id, tool, true)).rejects.toThrow(/Install/);
+    const installed = await apps.install(id);
+    await apps.setMod(id, preset, true);
+    await apps.setMod(id, tool, true);
+    expect(helper.start).not.toHaveBeenCalled();
+    run();
+    await apps.launch(id);
+    expect(helper.start).toHaveBeenCalledWith(process.pid, installed.appPath);
+    const disabled = await apps.setMod(id, tool, false);
+    expect(helper.stop).toHaveBeenCalledOnce();
+    expect(disabled.enabledMods).toEqual([preset]);
+    helper.start.mockRejectedValueOnce(new Error("Tool unavailable"));
+    await expect(apps.setMod(id, tool, true)).rejects.toThrow("Tool unavailable");
+    expect((await apps.status(id)).enabledMods).toEqual([preset]);
+    expect((await apps.setMod(id, tool, true)).enabledMods).toContain(tool);
+    await expect(apps.setMod(id, preset, false)).rejects.toThrow(/Quit/);
+  });
+
   it("blocks install and launch when macOS is below the app's minimum", async () => {
     await using tmp = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "cocoa-"));
     const { apps, launches } = fixture(tmp.path, id, Number.MAX_SAFE_INTEGER);

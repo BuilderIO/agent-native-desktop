@@ -28,6 +28,13 @@ export const COMPOSITOR_NATIVE_MANIFEST = cocoaManifest({
   },
   mods: [
     {
+      id: "compare-edits",
+      name: "Compare edits",
+      summary: "Drag a divider across two saved projects or images from the menu bar.",
+      menuBar: true,
+      defaults: {},
+    },
+    {
       id: "follow-system",
       name: "Match Mac appearance",
       summary: "Switch the editor between light and dark with macOS.",

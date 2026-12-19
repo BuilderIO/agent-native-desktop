@@ -1,3 +1,4 @@
+import { nativeToolListings } from "@t3tools/shared/storeModListings";
 import type { ArtcraftApp } from "@agent-native/shell/artcraftCatalog";
 import { msg } from "gt-react";
 import { m } from "~/i18n/messages";
@@ -380,6 +381,7 @@ const nativeExternalListings: readonly NativeExternalListing[] = [
     category: msg("Developer tools"),
     storeEnabled: true,
     mods: [
+      ...nativeToolListings.filter((mod) => mod.appId === "lapce"),
       {
         id: "focused-defaults",
         name: msg("Focused editor defaults"),
@@ -411,6 +413,7 @@ const nativeExternalListings: readonly NativeExternalListing[] = [
     category: msg("Developer tools"),
     storeEnabled: true,
     mods: [
+      ...nativeToolListings.filter((mod) => mod.appId === "codeedit"),
       {
         id: "focused-defaults",
         name: msg("Focused editor defaults"),
@@ -440,6 +443,7 @@ const nativeExternalListings: readonly NativeExternalListing[] = [
     category: msg("Design"),
     storeEnabled: true,
     mods: [
+      ...nativeToolListings.filter((mod) => mod.appId === "compositor"),
       {
         id: "follow-system",
         name: msg("Match Mac appearance"),
@@ -464,6 +468,7 @@ const nativeExternalListings: readonly NativeExternalListing[] = [
     category: msg("Productivity"),
     storeEnabled: true,
     mods: [
+      ...nativeToolListings.filter((mod) => mod.appId === "rustyfiles"),
       {
         id: "solid-surface",
         name: msg("Solid windows"),
@@ -553,4 +558,27 @@ export async function nativeExternalPrepareEdit(id: NativeExternalAppId): Promis
     workspace: reply.workspace,
     prompt: reply.prompt,
   };
+}
+
+/** Settings-only offers no longer shown to new users. Installed users keep management, undo and support. */
+const retiredNativeMods: ReadonlyMap<NativeExternalAppId, ReadonlySet<string>> = new Map([
+  ["brave", new Set(["clean-toolbar", "compact-chrome", "vertical-tabs"])],
+  ["codeedit", new Set(["focused-defaults", "minimal-chrome", "terminal-comfort"])],
+  ["compositor", new Set(["follow-system", "navigator"])],
+  ["ghostty", new Set(["macos-comfort"])],
+  ["lapce", new Set(["focused-defaults", "minimal-chrome", "modal-editing"])],
+  ["rustyfiles", new Set(["adaptive-layout", "solid-surface"])],
+  ["zed", new Set(["minimal-focus", "quiet-defaults"])],
+  ["zen", new Set(["arc-command-chrome", "compact-sidebar", "dual-toolbar", "right-sidebar"])],
+]);
+
+export function isRetiredNativeMod(appId: string, modId: string): boolean {
+  return (
+    (retiredNativeMods as ReadonlyMap<string, ReadonlySet<string>>).get(appId)?.has(modId) === true
+  );
+}
+
+/** Mods a new user can find and Get. Use `nativeExternalListing` to manage what is installed. */
+export function nativeExternalDiscoveryMods(id: string): readonly NativeExternalModCopy[] {
+  return (listingById.get(id)?.mods ?? []).filter((mod) => !isRetiredNativeMod(id, mod.id));
 }
