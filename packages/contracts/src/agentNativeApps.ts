@@ -801,6 +801,8 @@ export const LiveAppState = Schema.Struct({
       lastBuild: Schema.optionalKey(Schema.Literals(["succeeded", "failed", "cancelled"])),
     }),
   ),
+  /** The desktop's answer from the server it launched for this app, when it could be asked. No address. */
+  health: Schema.optionalKey(Schema.Literals(["up", "down"])),
   workspace: Schema.NullOr(Schema.String),
   activeJobs: Schema.Array(LiveAppJob),
   installedMods: Schema.Array(LiveAppMod),

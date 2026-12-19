@@ -958,3 +958,30 @@ it("reads a loopback app's health from the host's own session, never from the ta
     devServer: { healthy: false },
   });
 });
+
+it("reports host health for a loaded guest tab that has no address, without inventing a server URL", async () => {
+  // Production guest tabs are installed with url "": the desktop owns the address.
+  host.tabs.set("plannotator", { url: "" });
+  host.health = "up";
+  expect(await readLiveAppState("plannotator")).toMatchObject({
+    running: true,
+    health: "up",
+    lastError: null,
+    devServer: null,
+  });
+  host.health = "down";
+  const down = await readLiveAppState("plannotator");
+  expect(down).toMatchObject({
+    health: "down",
+    lastError: "Plannotator stopped answering. Reopen it to continue.",
+    devServer: null,
+  });
+  expect(JSON.stringify(down)).not.toMatch(/artcraft\.invalid|127\.0\.0\.1|socket/);
+  // Unknown and unreadable answers add nothing, so they cannot read as healthy or as an outage.
+  for (const health of ["unknown", "throws"] as const) {
+    host.health = health;
+    const state = await readLiveAppState("plannotator");
+    expect(state).not.toHaveProperty("health");
+    expect(state).toMatchObject({ lastError: null, devServer: null });
+  }
+});

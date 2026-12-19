@@ -330,6 +330,7 @@ async function snapshot(appId: string, threadId?: string): Promise<Snapshot | nu
       }),
       mode: dev ? "dev" : "stock",
       devServer,
+      ...(!isNative && (hostHealth === "up" || hostHealth === "down") && { health: hostHealth }),
       workspace,
       activeJobs: jobs,
       installedMods: mods.filter((mod) => mod.installed),
