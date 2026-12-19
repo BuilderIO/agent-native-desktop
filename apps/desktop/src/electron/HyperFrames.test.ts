@@ -9,7 +9,13 @@ import { startStudio } from "./HyperFramesRuntime.ts";
 import { createAppTab } from "./AppTab.ts";
 import { createLocalTab, createWorldMonitorTab } from "./LocalTab.ts";
 
-vi.mock("electron", () => ({ BrowserWindow: { fromWebContents: () => ({}) } }));
+vi.mock("electron", () => ({
+  BrowserWindow: {
+    fromWebContents: () => ({
+      getContentBounds: () => ({ x: 30, y: 80, width: 1200, height: 800 }),
+    }),
+  },
+}));
 vi.mock("./LocalTab.ts", () => ({
   createLocalTab: vi.fn(),
   createWorldMonitorTab: vi.fn(),
@@ -39,7 +45,7 @@ function fixture() {
     close: vi.fn(),
   });
   const tab = {
-    view: { webContents: contents, setVisible: vi.fn() },
+    view: { webContents: contents, setBounds: vi.fn(), setVisible: vi.fn() },
     place: vi.fn(),
     detach: vi.fn(),
     focused: () => false,
