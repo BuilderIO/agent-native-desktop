@@ -1,3 +1,6 @@
+import type { ArtcraftApp } from "@agent-native/shell/artcraftCatalog";
+import type { MessageResolver } from "~/i18n/messages";
+import { featureImage } from "./StoreArt";
 import { msg } from "gt-react";
 
 import { canGet, canImportEditor, canLaunch, editors } from "./library";
@@ -38,10 +41,14 @@ const pitches: Readonly<Record<string, string | undefined>> = {
   design: msg("Build apps on an infinite canvas."),
   excalidraw: msg("Sketch diagrams on a whiteboard with a hand-drawn look."),
   t3: msg("Run coding agents side by side in one workspace."),
-  photocraft: msg("Retouch photos and edit layered PSD files."),
   hyperframes: msg("Preview motion graphics built with HTML."),
-  figcraft: msg("Design screens with reusable components."),
 };
+
+export function editorTagline(app: ArtcraftApp, resolve: MessageResolver) {
+  return app.alternative
+    ? resolve(msg("Open source {product} alternative"), { product: app.alternative })
+    : app.summary;
+}
 
 // Resolve with `useMessages()` so the copy follows the UI language.
 export const featuredPitch = (id: string) => pitches[id];
@@ -49,9 +56,9 @@ export const featuredPitch = (id: string) => pitches[id];
 const PREVIEW_COUNT = 4;
 
 // The Store's own picks, limited to what Get can install on this device.
-export function featuredStoreApps() {
-  return emptyDiscoverIds
-    .flatMap((id) => editors.find((app) => app.id === id) ?? [])
+export function featuredStoreApps(available: readonly (typeof editors)[number][] = editors) {
+  return [...emptyDiscoverIds, "code-server"]
+    .flatMap((id) => available.find((app) => app.id === id && featureImage(id)) ?? [])
     .filter((app) => (canGet(app) || canImportEditor(app)) && canLaunch(app))
     .slice(0, PREVIEW_COUNT);
 }

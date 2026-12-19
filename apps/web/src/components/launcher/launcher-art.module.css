@@ -152,8 +152,10 @@
   height: 100%;
   object-fit: contain;
 }
+/* Cards with inline actions need extra room for Get and progress.
+   A detail link fits beside artwork even in the narrower chat column. */
 @container (width < 390px) {
-  .feature {
+  :where(.cover:not([data-art]:has(.previewLink))) .feature {
     padding: 16px 16px 0;
     min-height: 0;
   }
@@ -163,8 +165,7 @@
     /* Reserve the action's height and its 3px offset before the pitch. */
     min-height: 33px;
   }
-  .screen,
-  [data-mod] .screen {
+  :where(.cover:not([data-art]:has(.previewLink))) .screen {
     position: relative;
     inset: auto;
     transform: none;
@@ -191,7 +192,7 @@
     inset-inline: auto 12px;
     bottom: auto;
   }
-  .previewLink {
+  [data-mod] .previewLink {
     position: static;
     align-self: flex-start;
     margin-top: 12px;

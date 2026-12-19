@@ -100,7 +100,7 @@ it("keeps the bundled catalog out of empty My Apps and separates Store search re
       await expect.element(button("Create new app")).toBeEnabled();
       await expect.element(button("Import")).toBeEnabled();
       await expect.element(button("Browse Store")).toBeEnabled();
-      expect(main.querySelectorAll("[data-art], button[aria-busy], article")).toHaveLength(0);
+      expect(main.querySelectorAll("[data-art]")).toHaveLength(2);
       // Store apps appear only in the separate Recommended apps section below the empty state.
       const recommended = screen.getByRole("region", { name: "Recommended apps" });
       await expect.element(recommended).toBeVisible();
@@ -482,7 +482,7 @@ it("opens Discover from Recommended apps without restoring a previous Store sear
   await using screen = await render(view());
   const viewAll = screen
     .getByRole("region", { name: "Recommended apps" })
-    .getByRole("button", { name: "View all" });
+    .getByRole("button", { name: "See all" });
   const discover = screen.getByRole("tab", { name: "Discover" });
   await viewAll.click();
   await expect.element(discover).toHaveAttribute("aria-selected", "true");

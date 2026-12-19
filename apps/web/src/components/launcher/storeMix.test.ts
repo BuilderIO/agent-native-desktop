@@ -57,3 +57,17 @@ it("limits highlights without dropping surplus Craft picks or ordinary listings"
   expect(split(input.slice(0, 5)).highlights).toEqual([]);
   expect(split(input.toReversed()).highlights).toEqual(["cadcraft", "photocraft"]);
 });
+
+it("keeps first-party apps in the catalog without promoting them", () => {
+  const ids = ["mail-2", "calendar-2", "clips", "design", "mailcraft", "designcraft"];
+  expect(
+    splitHighlights(
+      ids,
+      (id) => id,
+      () => true,
+    ),
+  ).toEqual({
+    highlights: ["mailcraft", "designcraft"],
+    rows: ids.slice(0, 4),
+  });
+});

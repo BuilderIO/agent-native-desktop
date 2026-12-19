@@ -39,7 +39,6 @@ import { useWorkspaceApp, useWorkspaceAppMode } from "@agent-native/shell";
 type App = ArtcraftApp | ShellAppEntry;
 
 const INITIAL_COUNT = 8;
-const FIRST_APPS = ["clips", "design", "mail", "calendar"];
 const tile =
   "flex min-w-0 cursor-pointer flex-col items-center gap-2 rounded-(--control-radius) px-2 py-3 text-center text-sm text-foreground outline-none transition-colors hover:bg-accent focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring";
 
@@ -98,8 +97,7 @@ export function AppPanePicker({
     if (pin >= 0) return pin;
     const recent = library.recent.indexOf(keyOf(app));
     if (recent >= 0) return 1000 + recent;
-    const first = "appId" in app ? FIRST_APPS.indexOf(app.appId) : -1;
-    return 2000 + (first < 0 ? FIRST_APPS.length : first);
+    return 2000;
   };
   const apps: App[] = (installedApps ?? paneApps).toSorted((a, b) => rank(a) - rank(b));
   const filter = query.trim().toLocaleLowerCase();

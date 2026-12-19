@@ -173,7 +173,7 @@ export function FeaturedRail({
 }
 
 export function HighlightGrid({ children }: { children: ReactNode }) {
-  return <div className="grid min-w-0 gap-4 empty:hidden @3xl:grid-cols-2">{children}</div>;
+  return <div className="grid min-w-0 gap-4 empty:hidden @2xl:grid-cols-2">{children}</div>;
 }
 
 export function DiscoverGrid({ children, label }: { children: ReactNode; label: string }) {
