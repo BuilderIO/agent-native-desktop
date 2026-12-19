@@ -69,6 +69,8 @@ struct Diagram {
         let root = try Self.root(data)
         let diagrams = root.name == "mxGraphModel" ? [root] : root.elements(forName: "diagram")
         guard !diagrams.isEmpty else { throw Failure.invalid }
+        guard diagrams.count <= 512 else { throw Failure.tooLarge }
+        var buffer = [UInt8]()
         var budget = limit
         var ids = Set<String>()
         for diagram in diagrams {
@@ -81,14 +83,14 @@ struct Diagram {
                 guard let text = diagram.stringValue,
                       let bytes = Data(base64Encoded: text.trimmingCharacters(in: .whitespacesAndNewlines)),
                       !bytes.isEmpty else { throw Failure.invalid }
-                var output = [UInt8](repeating: 0, count: budget + 1)
+                if buffer.isEmpty { buffer = [UInt8](repeating: 0, count: limit + 1) }
                 let count = bytes.withUnsafeBytes { raw in
-                    compression_decode_buffer(&output, budget + 1, raw.bindMemory(to: UInt8.self).baseAddress!,
+                    compression_decode_buffer(&buffer, budget + 1, raw.bindMemory(to: UInt8.self).baseAddress!,
                                               bytes.count, nil, COMPRESSION_ZLIB)
                 }
                 guard count <= budget else { throw Failure.tooLarge }
                 budget -= count
-                guard let xml = String(bytes: output.prefix(count), encoding: .utf8)?.removingPercentEncoding
+                guard let xml = String(bytes: buffer.prefix(count), encoding: .utf8)?.removingPercentEncoding
                 else { throw Failure.invalid }
                 model = try Self.root(Data(xml.utf8))
             }
@@ -106,7 +108,9 @@ struct Diagram {
                 func endpoint(_ key: String) -> CGPoint? {
                     geometry?.elements(forName: "mxPoint").first { $0.attr("as") == key }?.point
                 }
-                let label = (item.attr("label") ?? cell.attr("value") ?? "")
+                let rawLabel = item.attr("label") ?? cell.attr("value") ?? ""
+                guard rawLabel.utf8.count <= 65536, page.cells.count < 50000 else { throw Failure.tooLarge }
+                let label = rawLabel
                     .replacingOccurrences(of: "<[^>]*>", with: " ", options: .regularExpression)
                     .replacingOccurrences(of: "&nbsp;", with: " ")
                     .trimmingCharacters(in: .whitespacesAndNewlines)
