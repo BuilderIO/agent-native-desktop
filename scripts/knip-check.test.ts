@@ -5,9 +5,7 @@ import * as NodePath from "node:path";
 import * as NodeProcess from "node:process";
 import { expect, it } from "vite-plus/test";
 
-// Six real Knip runs share this one test. They take about 1 s each on an idle laptop but have
-// exceeded the global 60 s on loaded CI runners, so this test alone gets a larger budget. Each run
-// is bounded below, so a hang still fails with a diagnostic well before this limit.
+// Six real CLI runs can exceed the suite default on a busy CI runner.
 const RUN_TIMEOUT_MS = 45_000;
 const TEST_TIMEOUT_MS = 300_000;
 
@@ -25,7 +23,8 @@ it(
       const result = NodeChildProcess.spawnSync(
         NodeProcess.execPath,
         [NodePath.join(import.meta.dirname, "knip-check.ts"), "--cwd", cwd],
-        { encoding: "utf8", timeout: RUN_TIMEOUT_MS, killSignal: "SIGKILL" },
+        // Default SIGTERM lets the Effect runtime stop the Knip process it spawned.
+        { encoding: "utf8", timeout: RUN_TIMEOUT_MS },
       );
       runs += 1;
       if (result.error) {
