@@ -310,9 +310,12 @@ jobs:
         run: |
           set -euo pipefail
           dmg="release/Agent-Native-0.2.$GITHUB_RUN_NUMBER-$ARCH.dmg"
-          codesign --force --timestamp --keychain build.keychain --sign "Developer ID Application" "$dmg"
-          xcrun notarytool submit "$dmg" --apple-id "$APPLE_ID" --password "$APPLE_APP_SPECIFIC_PASSWORD" --team-id "$APPLE_TEAM_ID" --wait
-          xcrun stapler staple "$dmg"
+          # Apple's timestamp, notarization and ticket services drop out for seconds at a time. Retry only those
+          # temporary failures; an invalid or rejected submission, bad credentials or an unknown error fails at once.
+          source scripts/retry-apple-step.sh
+          apple_retry "DMG codesign" codesign --force --timestamp --keychain build.keychain --sign "Developer ID Application" "$dmg"
+          apple_notarize "$dmg"
+          apple_retry "stapler" xcrun stapler staple "$dmg"
 
       - name: Verify what a teammate receives
         if: steps.signing.outputs.signed == 'true'
