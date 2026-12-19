@@ -75,6 +75,16 @@ NodeTest.test(
         "apps/desktop/dist-electron/main.cjs",
         NodePath.join(dir, "apps/desktop/dist-electron/main.cjs"),
       );
+      // Check the real CLI and server chunks after the same transform as the signed package.
+      const server = NodePath.join(dir, "apps/server/dist");
+      await NodeFSP.mkdir(server, { recursive: true });
+      for (const name of await NodeFSP.readdir("apps/server/dist")) {
+        if (name.endsWith(".mjs"))
+          await NodeFSP.copyFile(
+            NodePath.join("apps/server/dist", name),
+            NodePath.join(server, name),
+          );
+      }
       const license = "Copyright (c) 2026 T3 Tools Inc.\nT3 Code\n";
       await NodeFSP.writeFile(NodePath.join(dir, "LICENSE"), license);
       await NodeFSP.writeFile(NodePath.join(dir, "third-party-licenses.txt"), license);
@@ -96,6 +106,7 @@ NodeTest.test(
       const before = await scan(dir);
       NodeAssert.ok(before.some((f) => f.rule.includes("product copy")));
       const changes = await transformStage(dir);
+      NodeChildProcess.execFileSync(process.execPath, ["scripts/brand-url-guard.mjs", server]);
       const surface = await NodeFSP.readFile(NodePath.join(dir, "surface.js"), "utf8");
       NodeAssert.match(surface, /menu="Agent-Native"/);
       NodeAssert.match(surface, /title="Agent-Native"/);
@@ -312,7 +323,9 @@ NodeTest.test(
   },
 );
 
-NodeTest.test("preserves a verified embedded ad-hoc companion seal", async () => {
+NodeTest.test("preserves a verified embedded ad-hoc companion seal", async (t) => {
+  // oxlint-disable-next-line t3code/no-global-process-runtime -- This node:test invokes actual macOS signing tools on the build host.
+  if (NodeOS.platform() !== "darwin") return t.skip("Requires the macOS signing tools");
   const dir = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "brand-companion-"));
   try {
     const child = NodePath.join(dir, "apps/desktop/prod-resources/companion/Clips.app");
