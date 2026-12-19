@@ -10,6 +10,7 @@ import {
   wasBootstrapThreadDeleted,
   wasBootstrapThreadNotCreated,
 } from "@t3tools/client-runtime/errors";
+import { parseScopedThreadKey } from "@t3tools/client-runtime/environment";
 import { Atom } from "effect/reactivity";
 import { msg } from "gt-react";
 import {
@@ -52,10 +53,17 @@ import { recallComposerMessage } from "./composerPromptHistory";
 import { fileContextReference, imageContextReference } from "../../lib/composerContextRecords";
 import { formatInlineContextReference } from "../../lib/composerContextReferences";
 
+function restoredFanout(routeKey: string) {
+  const ref = parseScopedThreadKey(routeKey);
+  return ref ? useComposerDraftStore.getState().getComposerDraft(ref)?.fanoutRecovery : null;
+}
+
 // Kept per route so a send in flight, and the multiple-model selections, survive
 // ChatView remounting while the user navigates.
-export const draftFanoutSelectionsAtom = Atom.family((_routeKey: string) =>
-  Atom.make<ReadonlyArray<ModelSelection> | null>(null).pipe(Atom.keepAlive),
+export const draftFanoutSelectionsAtom = Atom.family((routeKey: string) =>
+  Atom.make<ReadonlyArray<ModelSelection> | null>(
+    restoredFanout(routeKey)?.selections ?? null,
+  ).pipe(Atom.keepAlive),
 );
 const draftSendStateByRouteKey = new Map<
   string,
@@ -67,7 +75,10 @@ const draftSendStateByRouteKey = new Map<
 export function draftSendState(routeKey: string) {
   let state = draftSendStateByRouteKey.get(routeKey);
   if (!state) {
-    state = { sendInFlight: { current: false }, uncertainSubmissions: { current: new Map() } };
+    state = {
+      sendInFlight: { current: false },
+      uncertainSubmissions: { current: new Map(restoredFanout(routeKey)?.uncertain) },
+    };
     draftSendStateByRouteKey.set(routeKey, state);
   }
   return state;
@@ -80,6 +91,7 @@ export function draftSendState(routeKey: string) {
  * to open that thread or to allow the retry.
  */
 export async function startFanoutThread(input: {
+  readonly draftTarget: ComposerThreadTarget;
   readonly retryKey: string;
   readonly model: string;
   readonly uncertainSubmissions: Map<string, ThreadId>;
@@ -142,6 +154,18 @@ export async function startFanoutThread(input: {
                             uncertainSubmissions.get(retryKey) === retainedThreadId
                           ) {
                             uncertainSubmissions.delete(retryKey);
+                            const store = useComposerDraftStore.getState();
+                            const recovery = store.getComposerDraft(
+                              input.draftTarget,
+                            )?.fanoutRecovery;
+                            if (recovery?.uncertain.some(([, id]) => id === retainedThreadId)) {
+                              store.setFanoutRecovery(input.draftTarget, {
+                                ...recovery,
+                                uncertain: recovery.uncertain.filter(
+                                  ([, id]) => id !== retainedThreadId,
+                                ),
+                              });
+                            }
                             toastManager.close(failureToastId);
                           }
                         },
