@@ -1611,6 +1611,45 @@ describe("agent_native_app_open", () => {
     ),
   );
 
+  it.effect("only changes an allowed setting on the current user turn's app", () =>
+    Effect.gen(function* () {
+      const runId = RunId.make("run:display");
+      const turn = { appId: "plannotator", prompt: "Set the text size to 19", runId };
+      const change = { app: "plannotator", setting: "textSize", value: 19 };
+      for (const [editorTurn, ceiling, allowed] of [
+        [turn, "auto", true],
+        [turn, "approval-required", false],
+        [{ ...turn, appId: "figcraft" }, "auto", false],
+        [
+          { ...turn, steers: [{ prompt: "Use another app", view: { appId: "drawdb" } }] },
+          "auto",
+          false,
+        ],
+      ] as const) {
+        yield* run(
+          ["preview"],
+          (call, invocations) =>
+            Effect.gen(function* () {
+              const result = yield* call("app_set_setting", change);
+              expect(result.structuredContent, text(result)).toMatchObject({
+                status: allowed ? "ok" : "unavailable",
+              });
+              expect(invocations).toHaveLength(allowed ? 1 : 0);
+              if (allowed) {
+                expect(invocations[0]).toMatchObject({
+                  operation: "workspaceApp",
+                  input: { operation: "setAppSetting", runId, change },
+                });
+              }
+            }),
+          [],
+          { ...invocation(["preview"]), runtimeModeCeiling: ceiling },
+          { editorTurn, paneResponse: () => ({ applied: true }) },
+        );
+      }
+    }),
+  );
+
   it.effect(
     "switches the attached editor to dev mode through prepare source, and only that editor",
     () =>

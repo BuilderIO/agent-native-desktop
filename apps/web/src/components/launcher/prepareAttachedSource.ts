@@ -2,6 +2,7 @@ import { parseScopedThreadKey, scopedThreadKey } from "@t3tools/client-runtime/e
 import {
   AuthOrchestrationOperateScope,
   type EditorPrepareSourceRequest,
+  type AppSettingRequest,
   type ScopedThreadRef,
 } from "@t3tools/contracts";
 import { isAbsolutePath } from "@t3tools/shared/path";
@@ -12,7 +13,7 @@ import { localEnvironmentIdAtom } from "~/state/primaryEnvironment";
 import { readEnvironmentScope } from "~/state/session";
 import { prepareEditorSource, sourceEditor } from "./editorFeatureRequest";
 import { activeEditorChat } from "./library";
-import { hasSource } from "./sourceClient";
+import { hasSource, source } from "./sourceClient";
 import { preparedSourceCheckout, preparedSourceWorkspace, rememberSourceDraft } from "./sourceTurn";
 
 // An app has one managed checkout. Changing the foreground tab doesn't stop
@@ -56,38 +57,59 @@ const decisions = new Map<
   }
 >();
 
+function attachedAppTurn(ref: ScopedThreadRef, appId: string, runId: AppSettingRequest["runId"]) {
+  const key = scopedThreadKey(ref);
+  const tab = useLauncherThreads.getState().get(key);
+  return () => {
+    const chat = readThreadShell(ref);
+    if (
+      !hasSource ||
+      tab?.active !== "editor:" + appId ||
+      useLauncherThreads.getState().get(key) !== tab ||
+      appAtomRegistry.get(localEnvironmentIdAtom) !== ref.environmentId ||
+      !readEnvironmentScope(ref.environmentId, AuthOrchestrationOperateScope) ||
+      chat?.runtime?.activeRunId !== runId ||
+      chat.linkOrigin ||
+      chat.delegatedFrom ||
+      chat.worktreePath ||
+      chat.interactionMode !== "default" ||
+      (chat.runtimeMode !== "auto" && chat.runtimeMode !== "full-access")
+    )
+      return null;
+    return chat;
+  };
+}
+
+export async function setVisibleAppSetting(
+  ref: ScopedThreadRef,
+  input: AppSettingRequest,
+  visible: () => boolean,
+) {
+  const { change, runId } = input;
+  const attached = attachedAppTurn(ref, change.app, runId);
+  const current = () => visible() && activeEditorChat() === change.app && !!attached();
+  if (!current()) return false;
+  const result = await source({ action: "setAppSetting", change });
+  return result.applied === true && current();
+}
+
 export async function prepareAttachedSource(
   ref: ScopedThreadRef,
   input: EditorPrepareSourceRequest,
   visible: () => boolean,
 ) {
   const { appId, projectId, runId, messageId } = input;
+  const attached = attachedAppTurn(ref, appId, runId);
   const key = scopedThreadKey(ref);
-  const tab = useLauncherThreads.getState().get(key);
   const project = { environmentId: ref.environmentId, projectId };
   const root = readProject(project)?.workspaceRoot;
   // Setup can take minutes. Looking at another window or chat meanwhile is not a reason to drop
   // it: only the start needs this chat on screen, and later checks keep the turn's ownership.
-  const current = () => {
-    const chat = readThreadShell(ref);
-    return (
-      hasSource &&
-      !!sourceEditor(appId) &&
-      tab?.active === "editor:" + appId &&
-      useLauncherThreads.getState().get(key) === tab &&
-      appAtomRegistry.get(localEnvironmentIdAtom) === ref.environmentId &&
-      readEnvironmentScope(ref.environmentId, AuthOrchestrationOperateScope) &&
-      !!root &&
-      readProject(project)?.workspaceRoot === root &&
-      chat?.projectId === projectId &&
-      chat.runtime?.activeRunId === runId &&
-      !chat.linkOrigin &&
-      !chat.delegatedFrom &&
-      !chat.worktreePath &&
-      chat.interactionMode === "default" &&
-      (chat.runtimeMode === "auto" || chat.runtimeMode === "full-access")
-    );
-  };
+  const current = () =>
+    !!sourceEditor(appId) &&
+    !!root &&
+    readProject(project)?.workspaceRoot === root &&
+    attached()?.projectId === projectId;
   if (!visible() || activeEditorChat() !== appId || !current()) return { reason: "stale" };
   if (editorSourceBusy(appId, ref)) return { reason: "busy" };
   const previous = decisions.get(appId);

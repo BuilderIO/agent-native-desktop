@@ -818,6 +818,20 @@ export const AppControlResult = Schema.Struct({
   workspace: Schema.optionalKey(Schema.String),
 });
 export type AppControlResult = typeof AppControlResult.Type;
+
+/** Only app-owned controls with a readback. No arbitrary preference paths or values. */
+export const AppSetting = Schema.Struct({
+  app: Schema.Literal("plannotator"),
+  setting: Schema.Literal("textSize"),
+  value: Schema.Literals([13, 15, 17, 19, 21]),
+});
+export type AppSetting = typeof AppSetting.Type;
+export const AppSettingRequest = Schema.Struct({
+  operation: Schema.Literal("setAppSetting"),
+  runId: RunId,
+  change: AppSetting,
+});
+export type AppSettingRequest = typeof AppSettingRequest.Type;
 /** Writes a SQL script into the managed DBeaver workspace and opens it there. Never runs SQL. */
 export const DBeaverScriptRequest = Schema.Struct({
   operation: Schema.Literal("dbeaverScript"),

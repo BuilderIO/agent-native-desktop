@@ -7,6 +7,7 @@ import {
   localLinks,
   markdownLinks,
   plannotatorBundle,
+  plannotatorTextSizeScript,
   plannotatorMods,
   updatePlannotatorMods,
 } from "./plannotatorMods.ts";
@@ -350,4 +351,92 @@ it("marks only the shared words in nested annotations restored from a draft", as
   expect(Array.from(doc.querySelectorAll("mark[data-anw-overlap]"))).toEqual([target]);
   dispose();
   expect(doc.querySelector("[data-anw-overlap]")).toBeNull();
+});
+
+it("uses the pinned Settings controls and verifies both the button and document", async () => {
+  const page = document.implementation.createHTMLDocument();
+  Object.defineProperty(page, "hidden", { value: false });
+  Object.defineProperty(page, "getSelection", { value: () => null });
+  page.addEventListener("click", () => {
+    for (const button of page.querySelectorAll("button")) button.checkVisibility = () => true;
+  });
+  page.body.innerHTML = `<script src="${plannotatorBundle}"></script><header data-app-header="true"><div><button aria-label="Options" aria-expanded="false">Options</button></div></header><p data-doc-text-root>Plan</p>`;
+  const trigger = page.querySelector("button")!;
+  let clicks = 0;
+  let applies = true;
+  trigger.onclick = () => {
+    const menu = page.createElement("div");
+    menu.setAttribute("data-pn-dismissable-popover", "true");
+    menu.innerHTML = "<button>Settings</button>";
+    trigger.after(menu);
+    menu.querySelector("button")!.onclick = () => {
+      menu.remove();
+      const dialog = page.createElement("div");
+      dialog.setAttribute("role", "dialog");
+      dialog.setAttribute("aria-labelledby", "plannotator-settings-title");
+      dialog.innerHTML =
+        '<button aria-label="Close settings"></button><nav><button>Display</button></nav>';
+      page.body.append(dialog);
+      dialog.querySelector("button")!.onclick = () => dialog.remove();
+      dialog.querySelector("nav button")!.addEventListener("click", () => {
+        const current = page.documentElement.dataset.docTextSize ?? "15";
+        const group = page.createElement("div");
+        group.setAttribute("data-document-text-size-setting", "");
+        group.innerHTML =
+          '<div role="group" aria-labelledby="document-text-size-label">' +
+          [13, 15, 17, 19, 21]
+            .map((value) => `<button aria-pressed="${current === String(value)}">${value}</button>`)
+            .join("") +
+          "</div>";
+        dialog.append(group);
+        for (const button of group.querySelectorAll("button")) {
+          button.onclick = () => {
+            clicks++;
+            group.querySelector('[aria-pressed="true"]')?.setAttribute("aria-pressed", "false");
+            button.setAttribute("aria-pressed", "true");
+            if (!applies) return;
+            const size = Number(button.textContent);
+            if (size === 15) {
+              delete page.documentElement.dataset.docTextSize;
+              page.documentElement.style.removeProperty("--doc-text-scale");
+            } else {
+              page.documentElement.dataset.docTextSize = String(size);
+              page.documentElement.style.setProperty("--doc-text-scale", String(size / 15));
+            }
+          };
+        }
+      });
+    };
+  };
+  const apply = (value: number) =>
+    NodeVM.runInNewContext(plannotatorTextSizeScript(value), {
+      document: page,
+      requestAnimationFrame: (fn: () => void) => fn(),
+    }) as Promise<boolean>;
+  expect(await apply(19)).toBe(true);
+  expect(page.documentElement.dataset.docTextSize).toBe("19");
+  expect(await apply(19)).toBe(true);
+  expect(clicks).toBe(1);
+  expect(await apply(15)).toBe(true);
+  expect(page.documentElement.dataset.docTextSize).toBeUndefined();
+  applies = false;
+  expect(await apply(21)).toBe(false);
+  expect(page.querySelector('[role="dialog"]')).toBeNull();
+  trigger.click();
+  page.querySelector<HTMLButtonElement>("[data-pn-dismissable-popover] button")!.click();
+  const own = page.querySelector('[role="dialog"]');
+  expect(await apply(17)).toBe(false);
+  expect(page.querySelector('[role="dialog"]')).toBe(own);
+  expect(clicks).toBe(3);
+  applies = true;
+  page.querySelector<HTMLButtonElement>("nav button")!.click();
+  expect(await apply(17)).toBe(true);
+  expect(page.documentElement.dataset.docTextSize).toBe("17");
+  expect(await apply(15)).toBe(true);
+  expect(page.querySelector('[role="dialog"]')).toBe(own);
+  expect(page.querySelector("[data-doc-text-root]")!.textContent).toBe("Plan");
+  expect(await apply(18)).toBe(false);
+  page.querySelector("script")!.remove();
+  expect(await apply(19)).toBe(false);
+  expect(clicks).toBe(5);
 });

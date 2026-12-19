@@ -1,6 +1,7 @@
 import {
   AppAcquireRequest,
   AppControlResult,
+  AppSetting,
   LiveAppModIds,
   LiveAppState,
   DBeaverScriptRequest,
@@ -619,6 +620,13 @@ const AppGetStateTool = appTool(
   { app: LauncherApp },
   true,
 );
+const AppSettingTool = appTool(
+  "app_set_setting",
+  "Change app setting",
+  "Change a setting only when asked in the visible app’s chat. Plannotator textSize sets document body px (default 15). For instructions only, explain Options → Settings → Display → Text size without calling. Only ok confirms a change.",
+  AppSetting.fields,
+  false,
+);
 const AppListModsTool = appTool(
   "app_list_mods",
   "List app mods",
@@ -683,6 +691,7 @@ const AppDevModeTool = Tool.make("app_switch_to_dev_mode", {
 
 export const AgentNativeAppsToolkit = Toolkit.make(
   AppGetStateTool,
+  AppSettingTool,
   AppDevModeTool,
   AppListModsTool,
   AppInstallModTool,

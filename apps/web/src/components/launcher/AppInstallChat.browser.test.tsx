@@ -784,7 +784,8 @@ it.each(["installed", "unverified", "reload", "review"] as const)(
     if (outcome === "installed") {
       expect(instructions(1)).toContain("one real task");
       expect(instructions(1)).toContain("Never offer source edits");
-      expect(instructions(1)).toContain("Settings → Appearance → Text size");
+      expect(instructions(1)).toContain("Settings → Display → Text size");
+      expect(instructions(1)).toContain("app_set_setting");
       expect(instructions(1)).toContain("guide the user through settings");
       expect(instructions(1)).not.toContain("Optional changes");
     } else {

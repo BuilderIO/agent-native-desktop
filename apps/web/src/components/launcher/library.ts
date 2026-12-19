@@ -237,8 +237,9 @@ const skylineApp: ArtcraftApp = {
 const plannotator: ArtcraftApp = {
   id: "plannotator",
   name: "Plannotator",
-  // oxlint-disable-next-line t3code/no-untranslated-copy -- Capability fact for the model, never displayed as UI.
-  customizationHint: "Settings → Appearance → Text size adjusts the document text for review.",
+  customizationHint:
+    // oxlint-disable-next-line t3code/no-untranslated-copy -- Capability fact for the model, never displayed as UI.
+    "Settings → Display → Text size changes document text only. For requested changes use app_set_setting with app plannotator, setting textSize and value 13, 15 (default), 17, 19 or 21.",
   get summary() {
     return m(msg("Review a local Markdown plan and copy your notes."));
   },

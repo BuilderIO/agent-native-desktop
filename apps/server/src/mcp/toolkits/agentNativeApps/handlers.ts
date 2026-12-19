@@ -5,6 +5,7 @@ import {
   AppManageResult,
   type AppRecentRequest,
   type AppControlRequest,
+  type AppSetting,
   AppControlResult,
   type DBeaverScriptRequest,
   type AppAcquireResult,
@@ -1631,6 +1632,65 @@ const appControl = Effect.fn("AgentNativeApps.appControl")(function* ({
   );
 });
 
+const setAppSetting = Effect.fn("AgentNativeApps.setAppSetting")(function* (change: AppSetting) {
+  const failure = openFailure({ name: "App settings", url: "side chat" });
+  const scope = yield* McpInvocationContext.requireThreadMcpCapability("preview").pipe(
+    Effect.mapError(failure),
+  );
+  const { caller, limits, threads } = yield* loadCaller();
+  const unavailable = {
+    status: "unavailable" as const,
+    message: "This setting is unavailable in this turn. Leave files and permissions unchanged.",
+  };
+  if (
+    !caller?.activeRunId ||
+    caller.linkOrigin ||
+    caller.delegatedFrom ||
+    caller.worktreePath ||
+    scope.thread.subagent ||
+    (scope.thread.originatingRunId && scope.thread.originatingRunId !== caller.activeRunId) ||
+    limits.interactionMode !== "default" ||
+    isRuntimeModeAbove("auto", limits.runtimeMode) ||
+    isRuntimeModeAbove("auto", scope.runtimeModeCeiling)
+  )
+    return unavailable;
+  const messages = yield* currentUserMessages(threads, caller).pipe(Effect.orElseSucceed(() => []));
+  const views = messages.flatMap((message) =>
+    (message.context?.records ?? []).filter((record) => record.kind === "app-view"),
+  );
+  if (
+    !views.length ||
+    messages.some(
+      (message) =>
+        message.createdBy !== "user" || message.creationSource !== "web" || message.context?.guest,
+    ) ||
+    views.some(
+      (record) => asRecord("payload" in record ? record.payload : undefined)?.appId !== change.app,
+    )
+  )
+    return unavailable;
+  const broker = yield* PreviewAutomationBroker.PreviewAutomationBroker;
+  const answer = yield* broker
+    .invoke<unknown>({
+      scope,
+      operation: "workspaceApp",
+      input: { operation: "setAppSetting", runId: caller.activeRunId, change },
+      timeoutMs: 15000,
+      updateCurrentTab: false,
+    })
+    .pipe(Effect.mapError(failure));
+  return asRecord(answer)?.applied === true
+    ? {
+        status: "ok" as const,
+        message: `Verified ${change.app} ${change.setting} at ${change.value}.`,
+      }
+    : {
+        status: "unavailable" as const,
+        message:
+          "Could not verify the setting in the visible app. Do not claim success or change files or permissions.",
+      };
+});
+
 const switchToDevMode = Effect.fn("AgentNativeApps.switchToDevMode")(function* (input: {
   readonly app?: string | undefined;
 }) {
@@ -1682,6 +1742,7 @@ export const layer = McpToolAccess.toLayer(AgentNativeAppsToolkit, {
     appControl({ ...input, action: "publishApp" }),
   ),
   app_switch_to_dev_mode: McpToolAccess.actsAsCaller(switchToDevMode),
+  app_set_setting: McpToolAccess.actsAsCaller(setAppSetting),
   agent_native_app_get: McpToolAccess.actsAsCaller(acquireApp),
   agent_native_app_pin_to_dock: McpToolAccess.actsAsCaller(({ app }) =>
     acquireApp({ app, action: "pin_to_dock" }),

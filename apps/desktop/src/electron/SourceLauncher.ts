@@ -139,7 +139,8 @@ import {
   setT3ShortcutPreference,
 } from "./T3Shortcut.ts";
 import * as Schema from "effect/Schema";
-import { reviewedCommands } from "@t3tools/contracts";
+import { AppSetting, reviewedCommands } from "@t3tools/contracts";
+import { plannotatorTextSizeScript } from "./localWeb/plannotatorMods.ts";
 import { msg } from "gt-i18n";
 import { CheckpointConflictError } from "./Checkpoints.ts";
 
@@ -486,6 +487,7 @@ export const sourceRequest = Schema.Struct({
     "developerToolRemove",
     "localWebMods",
     "localWebSetMod",
+    "setAppSetting",
     "localWebRemove",
     "localWebEditWorkspace",
     "localWebEditStatus",
@@ -553,6 +555,7 @@ export const sourceRequest = Schema.Struct({
     "nativeReloadAuto",
     "captureView",
   ]),
+  change: Schema.optional(AppSetting),
   captureKind: Schema.optional(
     Schema.Literals(["editor-frame", "app-tab", "t3-view", "workspace-webview"]),
   ),
@@ -1873,6 +1876,7 @@ export function createSourceLauncher(
   async function dispatch(
     {
       action,
+      change,
       authorized,
       background,
       requestId,
@@ -3315,6 +3319,15 @@ export function createSourceLauncher(
     if (action === "codeServerClearProject") {
       await codeServerProjects.clear();
       return {};
+    }
+    if (action === "setAppSetting") {
+      if (!owner || change?.app !== "plannotator" || change.setting !== "textSize")
+        return { applied: false };
+      const contents = review.capture(owner);
+      if (!contents) return { applied: false };
+      const code = plannotatorTextSizeScript(change.value);
+      const applied: unknown = await contents.executeJavaScriptInIsolatedWorld(1005, [{ code }]);
+      return { applied: applied === true && review.capture(owner) === contents };
     }
     const tab = id && tabs.get(id);
     if (tab) {
