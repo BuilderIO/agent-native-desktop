@@ -36,7 +36,9 @@ describe("taskOutcome", () => {
 
   it("calls content edits verified only on applied", () => {
     expect(call("agent_native_create_content", {}, { applied: true })?.taskResult).toBe("verified");
-    expect(call("agent_native_update_elements", {}, { applied: false })?.taskResult).toBe("failed");
+    for (const output of [undefined, { applied: false }, { applied: false, reason: "future" }]) {
+      expect(call("agent_native_update_elements", {}, output)?.taskResult).toBe("unknown");
+    }
   });
 
   it("does not call an opened publish dialog a publication", () => {

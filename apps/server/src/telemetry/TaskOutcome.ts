@@ -57,10 +57,9 @@ const APPLIED_TOOLS: ReadonlySet<string> = new Set([
 
 const isNotAppliedReason = Schema.is(NotAppliedReason);
 
-// A change that was not applied counts as what its closed reason says; no reason, or one outside
-// the list, is a failure that says nothing more.
+// Older clients and incomplete replies cannot distinguish a refusal from a failed edit.
 const notApplied = (output: Fields): TaskResult =>
-  isNotAppliedReason(output.reason) ? NOT_APPLIED_OUTCOME[output.reason] : "failed";
+  isNotAppliedReason(output.reason) ? NOT_APPLIED_OUTCOME[output.reason] : "unknown";
 
 const intentOf = (tool: string, input: Fields): TaskIntent | undefined => {
   if (!Object.hasOwn(INTENT_BY_TOOL, tool)) return undefined;

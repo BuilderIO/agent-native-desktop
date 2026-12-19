@@ -678,13 +678,12 @@ export const NOT_APPLIED_OUTCOME: Readonly<Record<NotAppliedReason, NotAppliedOu
   rejected: "blocked",
   // The app tried and could not.
   "guest-paste-unhandled": "failed",
-  clean: "failed",
   "build-failed": "failed",
-  // The change may or may not have landed.
+  // No edit to attribute, or the result could not be confirmed.
+  clean: "unknown",
   "post-timeout": "unknown",
   unknown: "unknown",
-  // No reason given: nothing says it was anything but a failure.
-  legacy: "failed",
+  legacy: "unknown",
 };
 
 // Only the server selects the originating user turn and editor.

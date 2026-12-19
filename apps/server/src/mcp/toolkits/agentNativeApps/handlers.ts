@@ -1300,14 +1300,17 @@ const applySource = Effect.fn("AgentNativeApps.applySource")(function* () {
       reason: result.reason,
       message:
         "The original editor or a clean starting point could not be confirmed. Preserve the edits for review. Do not retry automatically.",
+    } as const;
+  const reason = result?.reason;
+  if (reason !== "clean" && reason !== "changed" && reason !== "rejected" && reason !== "failed")
+    return {
+      applied: false,
+      message: "Could not confirm the build result. Check the original app before trying again.",
     };
   const detail = buildFailureDetail(result?.detail);
   return {
     applied: false,
-    reason:
-      result?.reason === "clean" || result?.reason === "changed" || result?.reason === "rejected"
-        ? result.reason
-        : ("build-failed" as const),
+    reason: reason === "failed" ? "build-failed" : reason,
     message:
       result?.reason === "clean"
         ? "No source changes found in this app's checkout."
@@ -1318,7 +1321,7 @@ const applySource = Effect.fn("AgentNativeApps.applySource")(function* () {
             : detail !== undefined
               ? `The build failed, so the app still runs its previous version. Fix these errors, then call this tool again:\n${detail}`
               : "The build failed or no app source chat is visible. Fix the errors, then call this tool again.",
-  };
+  } as const;
 });
 
 export const layerImages = McpToolAccess.toLayer(AppImageToolkit, {

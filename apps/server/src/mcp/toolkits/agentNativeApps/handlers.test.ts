@@ -947,7 +947,7 @@ describe("agent_native_create_content", () => {
         ["guest-paste-unhandled", "failed"],
         ["post-timeout", "unknown"],
         ["something the app invented: /Users/x/secret.txt", "unknown"],
-        [undefined, "failed"],
+        [undefined, "unknown"],
       ] as const;
       for (const [reason, result] of expected) {
         yield* run(
@@ -2471,14 +2471,17 @@ describe("agent_native_app_open", () => {
         ["baseline", "blocked"],
         ["changed", "blocked"],
         ["rejected", "blocked"],
-        ["clean", "failed"],
-        [undefined, "failed"],
+        ["clean", "unknown"],
+        ["failed", "failed"],
+        ["unrecognized /Users/x/secret.txt", "unknown"],
+        [undefined, "unknown"],
       ] as const) {
         yield* run(
           ["preview"],
           (call) =>
             Effect.gen(function* () {
               const out = yield* call("agent_native_apply_source", {});
+              expect(JSON.stringify(out)).not.toContain("secret.txt");
               expect(
                 taskOutcome("agent_native_apply_source", {}, out, { outcome: "ok" })?.taskResult,
               ).toBe(result);
@@ -2491,21 +2494,19 @@ describe("agent_native_app_open", () => {
     }),
   );
   it.effect("holds source builds that need approval or have no editor as blocked", () =>
-    Effect.gen(function* () {
-      yield* run(
-        ["preview"],
-        (call) =>
-          Effect.gen(function* () {
-            const out = yield* call("agent_native_apply_source", {});
-            expect(
-              taskOutcome("agent_native_apply_source", {}, out, { outcome: "ok" })?.taskResult,
-            ).toBe("blocked");
-          }),
-        [],
-        { ...invocation(["preview"]), runtimeModeCeiling: "auto" },
-        { paneResponse: () => ({ applied: true }) },
-      );
-    }),
+    run(
+      ["preview"],
+      (call) =>
+        Effect.gen(function* () {
+          const out = yield* call("agent_native_apply_source", {});
+          expect(
+            taskOutcome("agent_native_apply_source", {}, out, { outcome: "ok" })?.taskResult,
+          ).toBe("blocked");
+        }),
+      [],
+      { ...invocation(["preview"]), runtimeModeCeiling: "auto" },
+      { paneResponse: () => ({ applied: true }) },
+    ),
   );
   it.effect(
     "drops a captured image if the originating run ended before the response arrived",
@@ -5438,9 +5439,11 @@ describe("task outcome analytics", () => {
         ],
         [{ applied: true, loaded: false }, "saved_not_loaded"],
         [
-          { applied: false, reason: "build", detail: "error TS2322 in /Users/ana/app.ts" },
+          { applied: false, reason: "failed", detail: "error TS2322 in /Users/ana/app.ts" },
           "failed",
         ],
+        [{ applied: false, reason: "build" }, "unknown"],
+        [{ applied: false }, "unknown"],
         [{ applied: false, reason: "stale" }, "blocked"],
       ] as const;
       for (const [answer, taskResult] of cases) {
