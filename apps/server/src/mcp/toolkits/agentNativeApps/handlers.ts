@@ -1038,7 +1038,7 @@ const SOURCE_BUILD_TIMEOUT_MS = 60 * 60 * 1000;
 const appTurn = Effect.fn("AgentNativeApps.appTurn")(function* (
   { caller, threads }: Pick<Caller, "caller" | "threads">,
   scope: McpInvocationContext.McpThreadInvocationScope,
-  kind: "prepare" | "apply" | "control",
+  kind: "prepare" | "apply" | "control" | "setting",
   explicit?: string,
 ) {
   if (
@@ -1717,7 +1717,6 @@ const setAppSetting = Effect.fn("AgentNativeApps.setAppSetting")(function* (chan
     caller.linkOrigin ||
     caller.delegatedFrom ||
     scope.thread.subagent ||
-    (scope.thread.originatingRunId && scope.thread.originatingRunId !== caller.activeRunId) ||
     limits.interactionMode !== "default" ||
     isRuntimeModeAbove("auto", limits.runtimeMode) ||
     isRuntimeModeAbove("auto", scope.runtimeModeCeiling)
@@ -1734,27 +1733,14 @@ const setAppSetting = Effect.fn("AgentNativeApps.setAppSetting")(function* (chan
     )
       return unavailable;
   }
-  const messages = yield* currentUserMessages(threads, caller).pipe(Effect.orElseSucceed(() => []));
-  const views = messages.flatMap((message) =>
-    (message.context?.records ?? []).filter((record) => record.kind === "app-view"),
-  );
-  if (
-    !views.length ||
-    messages.some(
-      (message) =>
-        message.createdBy !== "user" || message.creationSource !== "web" || message.context?.guest,
-    ) ||
-    views.some(
-      (record) => asRecord("payload" in record ? record.payload : undefined)?.appId !== change.app,
-    )
-  )
-    return unavailable;
+  const turn = yield* appTurn({ caller, threads }, scope, "setting");
+  if (turn?.target.appId !== change.app) return unavailable;
   const broker = yield* PreviewAutomationBroker.PreviewAutomationBroker;
   const answer = yield* broker
     .invoke<unknown>({
       scope,
       operation: "workspaceApp",
-      input: { operation: "setAppSetting", runId: caller.activeRunId, change },
+      input: { operation: "setAppSetting", runId: turn.target.runId, change },
       timeoutMs: 15000,
       updateCurrentTab: false,
     })
@@ -1784,7 +1770,7 @@ const switchToDevMode = Effect.fn("AgentNativeApps.switchToDevMode")(function* (
   const before = yield* appControl({ ...app, action: "state" });
   // A separate-window native app edits its profile workspace, with no source build of its own.
   if (before.state?.kind === "native-external") {
-    const native = yield* appControl({ ...app, action: "dev" });
+    const native = yield* appControl({ app: before.state.appId, action: "dev" });
     return {
       prepared: native.status === "ok" && native.workspace !== undefined,
       message: native.message,

@@ -153,7 +153,13 @@ describe.each(cases)("$app", (item) => {
     expect(fixture.writes).toEqual([prepare, prepare]);
     expect(await get()).toMatchObject({
       status: "ok",
-      state: { installedMods: [{ id: mod, enabled: true }] },
+      state: {
+        installedMods: [
+          app === "ghostty"
+            ? { id: mod, configured: true, enabled: null }
+            : { id: mod, enabled: true },
+        ],
+      },
     });
     expect(fixture.writes).toEqual([prepare, prepare, prepare, write]);
     expect(isAppInstalled(app)).toBe(true);

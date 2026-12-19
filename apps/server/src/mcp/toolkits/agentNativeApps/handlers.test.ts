@@ -117,6 +117,7 @@ const run = <A, E>(
       worktreePath?: string;
       scratch?: boolean;
       sourceEditor?: "unsupported";
+      noInitialView?: boolean;
       prompt: string;
       runId: RunId;
       replacementRunId?: RunId;
@@ -368,10 +369,18 @@ const run = <A, E>(
                   messages: turn
                     ? [
                         ...steers.toReversed(),
-                        userMessage("", turn.prompt, 0, "web", {
-                          appId: turn.appId,
-                          sourceEditor: turn.sourceEditor ?? "attached",
-                        }),
+                        userMessage(
+                          "",
+                          turn.prompt,
+                          0,
+                          "web",
+                          turn.noInitialView
+                            ? undefined
+                            : {
+                                appId: turn.appId,
+                                sourceEditor: turn.sourceEditor ?? "attached",
+                              },
+                        ),
                       ]
                     : [],
                 };
@@ -1627,14 +1636,19 @@ describe("agent_native_app_open", () => {
       ["preview"],
       (call, invocations) =>
         Effect.gen(function* () {
-          const result = yield* call("app_switch_to_dev_mode", { app: "ghostty" });
+          const result = yield* call("app_switch_to_dev_mode", {});
           expect(result.structuredContent).toMatchObject({
             prepared: true,
             workspace: "/profiles/ghostty",
-            state: { appId: "ghostty", mode: "dev" },
+            state: {
+              appId: "ghostty",
+              mode: "dev",
+              native: { applyMode: "manual", autoReload: false },
+              installedMods: [{ configured: true, enabled: null }],
+            },
           });
           expect(invocations.map((request) => appControlInput(request))).toEqual([
-            { operation: "appControl", action: "state", app: "ghostty" },
+            { operation: "appControl", action: "state" },
             { operation: "appControl", action: "dev", app: "ghostty" },
           ]);
         }),
@@ -1647,7 +1661,27 @@ describe("agent_native_app_open", () => {
                 status: "ok",
                 message: "Edit only files in the workspace.",
                 workspace: "/profiles/ghostty",
-                state: liveState({ appId: "ghostty", kind: "native-external", mode: "dev" }),
+                state: liveState({
+                  appId: "ghostty",
+                  kind: "native-external",
+                  mode: "dev",
+                  native: {
+                    applyMode: "manual",
+                    autoReload: false,
+                    changesPending: true,
+                    canRollbackEdit: true,
+                    nextStep: "Apply manually.",
+                  },
+                  installedMods: [
+                    {
+                      id: "agent-split",
+                      title: "Agent split",
+                      installed: true,
+                      configured: true,
+                      enabled: null,
+                    },
+                  ],
+                }),
               }
             : {
                 status: "ok",
@@ -1665,6 +1699,17 @@ describe("agent_native_app_open", () => {
       const change = { app: "plannotator", setting: "textSize", value: 19 };
       for (const [editorTurn, ceiling, allowed] of [
         [turn, "auto", true],
+        [{ ...turn, sourceEditor: "unsupported" }, "auto", true],
+        [{ ...turn, steers: [{ prompt: "Actually use 19" }] }, "auto", true],
+        [
+          {
+            ...turn,
+            noInitialView: true,
+            steers: [{ prompt: "Wait", view: { appId: "plannotator" } }],
+          },
+          "auto",
+          false,
+        ],
         [{ ...turn, worktreePath: "/scratch/plan", scratch: true }, "auto", true],
         [{ ...turn, worktreePath: "/work/plan", scratch: true }, "auto", false],
         [{ ...turn, worktreePath: "/scratch/plan" }, "auto", false],

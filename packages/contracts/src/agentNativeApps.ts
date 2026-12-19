@@ -771,7 +771,8 @@ export const LiveAppMod = Schema.Struct({
   id: Schema.String,
   title: Schema.String,
   installed: Schema.Boolean,
-  enabled: Schema.Boolean,
+  configured: Schema.optionalKey(Schema.Boolean),
+  enabled: Schema.NullOr(Schema.Boolean),
 });
 export type LiveAppMod = typeof LiveAppMod.Type;
 /** The desktop's live view of one Store or launcher app, read fresh for each turn and tool call. */
@@ -781,13 +782,23 @@ export const LiveAppState = Schema.Struct({
   kind: Schema.Literals(["stock-prebuilt", "local-source-dev", "native-external"]),
   /** Catalog support only. A turn still needs the attached editor and permission to use it. */
   supportsSourceEditing: Schema.optionalKey(Schema.Boolean),
-  running: Schema.Boolean,
+  running: Schema.NullOr(Schema.Boolean),
+  native: Schema.optionalKey(
+    Schema.Struct({
+      changesPending: Schema.NullOr(Schema.Boolean),
+      applyMode: Schema.NullOr(Schema.Literals(["restart", "in-place", "manual"])),
+      autoReload: Schema.NullOr(Schema.Boolean),
+      canRollbackEdit: Schema.NullOr(Schema.Boolean),
+      nextStep: Schema.String,
+    }),
+  ),
   mode: Schema.Literals(["stock", "dev"]),
   devServer: Schema.NullOr(
     Schema.Struct({
       url: Schema.String,
       port: Schema.NullOr(Schema.Number),
-      healthy: Schema.Boolean,
+      healthy: Schema.NullOr(Schema.Boolean),
+      lastBuild: Schema.optionalKey(Schema.Literals(["succeeded", "failed", "cancelled"])),
     }),
   ),
   workspace: Schema.NullOr(Schema.String),
