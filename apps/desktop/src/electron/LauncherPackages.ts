@@ -125,6 +125,8 @@ const day = 86_400_000;
 const intervals = { manual: Infinity, daily: day, weekly: 7 * day, now: 0 };
 const archiveBufferSize = 512 * 1024;
 const maxDownload = 256 * 1024 * 1024;
+// Local Rust builds can produce a larger module than the entire compressed release.
+const maxEditionWasm = 512 * 1024 * 1024;
 const digest = /^[a-f0-9]{64}$/;
 
 function parsePinRef(value: unknown): PinnedRef | undefined {
@@ -610,10 +612,7 @@ function isSafePdfcraftModelPath(name: string): boolean {
   return parts.length >= 2 && !parts.some((part) => !part || part === "." || part === "..");
 }
 
-export async function readEditionFile(
-  root: string,
-  name: string,
-): Promise<Uint8Array<ArrayBuffer> | undefined> {
+async function editionFile(root: string, name: string, limit: number) {
   if (name.includes("\0") || name.includes("\\")) return undefined;
   const parts = name.split("/");
   if (parts.some((part) => !part || part === "." || part === "..")) return undefined;
@@ -627,11 +626,23 @@ export async function readEditionFile(
     if (i < parts.length - 1) {
       if (!info.isDirectory()) return undefined;
     } else {
-      if (!info.isFile() || info.nlink !== 1 || info.size > maxDownload) return undefined;
-      return Uint8Array.from(await NodeFSP.readFile(current));
+      if (!info.isFile() || info.nlink !== 1 || info.size > limit) return undefined;
+      return {
+        path: current,
+        size: info.size,
+        bytes: async () => Uint8Array.from(await NodeFSP.readFile(current)),
+      };
     }
   }
   return undefined;
+}
+
+export async function readEditionFile(
+  root: string,
+  name: string,
+): Promise<Uint8Array<ArrayBuffer> | undefined> {
+  const file = await editionFile(root, name, maxDownload);
+  return file?.bytes();
 }
 
 export function createLauncherPackages(
@@ -1226,11 +1237,22 @@ export function createLauncherPackages(
       }
       if (edition) {
         let asset = name;
-        let data = await readEditionFile(edition.dir, asset);
-        if (!data && id === "photocraft" && name.startsWith("app/snippets/")) {
+        const wasm = name.endsWith(".wasm");
+        const limit = wasm ? maxEditionWasm : maxDownload;
+        let file = await editionFile(edition.dir, asset, limit);
+        if (!file && id === "photocraft" && name.startsWith("app/snippets/")) {
           asset = name.slice(4);
-          data = await readEditionFile(edition.dir, asset);
+          file = await editionFile(edition.dir, asset, limit);
         }
+        // Editions with per-file integrity checks must verify the exact bytes before serving.
+        if (file && wasm && !edition.verifyAsset) {
+          const body = request.method === "HEAD" ? null : await NodeFS.openAsBlob(file.path);
+          if (body && body.size !== file.size) return new Response(null, { status: 404 });
+          return new Response(body, {
+            headers: { ...headers, "Content-Length": String(file.size) },
+          });
+        }
+        let data = await file?.bytes();
         if (data && edition.verifyAsset && !edition.verifyAsset(asset, data))
           return new Response(null, { status: 404 });
         if (!data && id === "photocraft" && edition.bundledFonts && name.startsWith("fonts/")) {
