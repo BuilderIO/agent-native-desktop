@@ -16034,5 +16034,9 @@
   "e4e43f00e247842f": "Export to PNG, SVG and PDF",
   "af88994e6b735aa6": "Review label and connection changes between two saved diagrams from the menu bar.",
   "dedc70b3816cb5c5": "Find loose ends near shapes in a saved diagram from the menu bar.",
-  "ff995d2829550c95": "Check loose connectors"
+  "ff995d2829550c95": "Check loose connectors",
+  "010fb9ce3502f3c3": "Search GitHub",
+  "50b39925a29112ca": "Search terms",
+  "5d45b100a1f2cc60": "Nothing in the Store matched. These words will be sent to GitHub, a service outside this computer. Edit them first, or cancel.",
+  "8e64e0a762206700": "Search GitHub for apps?"
 }
