@@ -302,6 +302,9 @@ it("opens a linked Linear issue from an inactive thread's sidebar badge", async 
   const contextMenu = new MouseEvent("contextmenu", { bubbles: true, cancelable: true });
   await act(() => previewLink.element().dispatchEvent(contextMenu));
   expect(contextMenu.defaultPrevented).toBe(false);
+  // The hoverable preview can intercept the click while the pointer travels back to the badge.
+  await userEvent.unhover(previewLink);
+  await expect.element(previewLink).not.toBeInTheDocument();
   await userEvent.click(badge);
   const issueRow = page
     .getByRole("region", { name: "Linked issues" })
