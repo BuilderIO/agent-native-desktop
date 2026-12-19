@@ -92,6 +92,15 @@ const ideas = new Map(
         instructions: sourcePackages["figcraft-export-presets"].manifest.metadata.intent,
       },
       {
+        name: msg("PDF page order"),
+        patchSha256: sourcePackages["figcraft-pdf-page-order"].patchId,
+        patchSummary: msg(
+          "Choose frames and set their order in one PDF without moving them on the canvas.",
+        ),
+        icon: Rows3Icon,
+        instructions: sourcePackages["figcraft-pdf-page-order"].manifest.metadata.intent,
+      },
+      {
         name: msg("Merge shades"),
         patchSha256: sourcePackages["figcraft-merge-shades"].patchId,
         patchSummary: msg(
