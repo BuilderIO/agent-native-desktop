@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import * as sessionRecording from "./sessionRecording";
 import {
   classifyErrorCategory,
+  trackWindowError,
   routeTemplate,
   safeErrorName,
   setDesktopEventTransportForTest,
@@ -106,6 +107,116 @@ describe("desktop client analytics", () => {
         errorCategory: "unknown",
         errorName: "TypeError",
       },
+    });
+  });
+
+  describe("window errors", () => {
+    const ORIGIN = "app://desktop";
+    const report = (event: Record<string, unknown>) => {
+      const sent: TelemetryTrackInput[] = [];
+      setDesktopEventTransportForTest((_, input) => sent.push(input));
+      trackWindowError(event as unknown as ErrorEvent, ORIGIN, ENV_ID);
+      return sent.map((input) => input.properties);
+    };
+    const target = (tagName: string, url: string, rel?: string) => ({
+      tagName,
+      ...(tagName === "SCRIPT" ? { src: url } : { href: url }),
+      ...(rel ? { rel } : {}),
+    });
+
+    it("names the opaque cross-origin script error and an event with no error object", () => {
+      expect(report({ message: "Script error.", error: null })).toEqual([
+        { source: "window_error", errorCategory: "cross_origin_script", errorName: "error_event" },
+      ]);
+      expect(report({ message: "Something private happened for jane@x.com", error: null })).toEqual(
+        [{ source: "window_error", errorCategory: "unknown", errorName: "error_event" }],
+      );
+    });
+
+    it("recognises resize observer, chunk load and storage quota errors", () => {
+      expect(
+        report({
+          message: "ResizeObserver loop completed with undelivered notifications.",
+          error: null,
+        })?.[0]?.errorCategory,
+      ).toBe("resize_observer");
+      expect(
+        report({
+          message: "Uncaught TypeError: Failed to fetch dynamically imported module: app://x/a.js",
+          error: new TypeError("Failed to fetch dynamically imported module: app://x/a.js"),
+        })?.[0],
+      ).toEqual({ source: "window_error", errorCategory: "chunk_load", errorName: "TypeError" });
+      const quota = Object.assign(new Error("The quota has been exceeded."), {
+        name: "QuotaExceededError",
+      });
+      expect(report({ message: "x", error: quota })?.[0]).toEqual({
+        source: "window_error",
+        errorCategory: "storage_quota",
+        errorName: "Error",
+      });
+    });
+
+    it("still uses the generic classifier for ordinary Error objects", () => {
+      expect(report({ message: "x", error: new Error("Request timed out") })?.[0]).toEqual({
+        source: "window_error",
+        errorCategory: "timeout",
+        errorName: "Error",
+      });
+      expect(report({ message: "x", error: new Error("weird") })?.[0]?.errorCategory).toBe(
+        "unknown",
+      );
+    });
+
+    it("reports only same-origin script and stylesheet load failures, never the URL", () => {
+      expect(
+        report({ target: target("SCRIPT", "app://desktop/assets/index-abc123.js?token=s3cret") }),
+      ).toEqual([
+        { source: "window_error", errorCategory: "asset_load", errorName: "script_load_error" },
+      ]);
+      expect(
+        report({ target: target("LINK", "app://desktop/assets/a.css", "stylesheet") })?.[0],
+      ).toEqual({
+        source: "window_error",
+        errorCategory: "asset_load",
+        errorName: "stylesheet_load_error",
+      });
+      expect(report({ target: target("SCRIPT", "https://cdn.evil.example/a.js") })).toEqual([]);
+      expect(report({ target: target("IMG", "app://desktop/a.png") })).toEqual([]);
+      expect(report({ target: target("LINK", "app://desktop/icon.png", "icon") })).toEqual([]);
+      expect(report({ target: { tagName: "SCRIPT" } })).toEqual([]);
+    });
+
+    it("keeps messages, urls, stacks and ids out of every window error event", () => {
+      const sent: TelemetryTrackInput[] = [];
+      setDesktopEventTransportForTest((_, input) => sent.push(input));
+      const error = new Error("secret-thread-1234 /Users/jane/app.ts");
+      error.stack = "at /Users/jane/app.ts:1:1";
+      trackWindowError(
+        { message: "secret-msg", error, filename: "app://desktop/x.js" } as never,
+        ORIGIN,
+        ENV_ID,
+      );
+      trackWindowError(
+        { message: "ResizeObserver loop limit exceeded secret", error: null } as never,
+        ORIGIN,
+        ENV_ID,
+      );
+      trackWindowError(
+        { target: target("SCRIPT", "app://desktop/assets/secret.js") } as never,
+        ORIGIN,
+        ENV_ID,
+      );
+      expect(sent).toHaveLength(3);
+      expect(JSON.stringify(sent)).not.toMatch(/secret|jane|Users|app:\/\/|\.js/);
+    });
+
+    it("dedupes repeated window errors like other errors", () => {
+      const sent: TelemetryTrackInput[] = [];
+      setDesktopEventTransportForTest((_, input) => sent.push(input));
+      for (let i = 0; i < 3; i++) {
+        trackWindowError({ message: "Script error.", error: null } as never, ORIGIN, ENV_ID);
+      }
+      expect(sent).toHaveLength(1);
     });
   });
 
