@@ -499,6 +499,27 @@ it("cancels only the selected provider when Cancel is clicked", async () => {
   await expect.element(screen.getByRole("button", { name: /ChatGPT Connected/ })).toBeVisible();
 });
 
+it("cancels a pending Claude sign-in when the Connect AI modal is dismissed without Cancel", async () => {
+  const bridge = setup();
+  using _bridge = stubGlobal("desktopBridge", bridge);
+  await using screen = await render(
+    <AppAtomRegistryProvider>
+      <SimpleOnboardingPage environmentId={environmentId} onDone={vi.fn()} embedded />
+    </AppAtomRegistryProvider>,
+  );
+
+  await screen.getByRole("button", { name: /Claude/ }).click();
+  await expect.element(screen.getByRole("button", { name: "Cancel" })).toBeVisible();
+  expect(mocks.cancel).not.toHaveBeenCalled();
+
+  await screen.unmount();
+
+  expect(mocks.cancel).toHaveBeenCalledExactlyOnceWith({
+    environmentId,
+    input: { instanceId: claudeId, flowId: claudeId },
+  });
+});
+
 it("reopens a failed ChatGPT handoff and ignores a late callback after cancellation", async () => {
   const bridge = setup();
   bridge.receiveProviderAuthCallback.mockRejectedValueOnce(new Error("browser unavailable"));

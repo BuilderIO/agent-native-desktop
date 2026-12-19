@@ -1016,23 +1016,31 @@ function CliPlanConnectStep({
     };
   }, [clientCallback, authUrl]);
 
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- cancels active desktop bridge callbacks and local abort controllers on unmount
+  const cancelledFlowRef = useRef<string | null>(null);
+  const cancelLiveAuth = useEffectEvent(() => {
+    if (
+      auth?.flowId &&
+      cancelledFlowRef.current !== auth.flowId &&
+      (auth.phase === "starting" || auth.phase === "waiting" || auth.phase === "verifying")
+    ) {
+      cancelledFlowRef.current = auth.flowId;
+      void cancelAuth({ environmentId, input: { instanceId, flowId: auth.flowId } });
+    }
+  });
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- cancels active desktop bridge callbacks, local abort controllers and the server sign-in process on unmount, so dismissing the modal never leaves a login running
   useEffect(() => {
     return () => {
       operationRef.current?.abort();
       receivingCallbackRef.current?.cancel();
+      cancelLiveAuth();
     };
   }, []);
 
   const handleCancel = () => {
     operationRef.current?.abort();
     receivingCallbackRef.current?.cancel();
-    if (
-      auth?.flowId &&
-      (auth.phase === "starting" || auth.phase === "waiting" || auth.phase === "verifying")
-    ) {
-      void cancelAuth({ environmentId, input: { instanceId, flowId: auth.flowId } });
-    }
+    cancelLiveAuth();
     onCancel();
   };
 
