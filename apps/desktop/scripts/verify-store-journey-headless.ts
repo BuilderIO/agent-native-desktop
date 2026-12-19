@@ -421,30 +421,16 @@ async function captureScreenshot(page: Page, name: string): Promise<void> {
   const target = NodePath.join(artifactsDir, `${name}.png`);
   // Playwright waits for a compositor frame that a hidden Linux window may never send.
   if (hostPlatform === "linux" && activeSession?.page === page) {
-    // A dialog can be in the accessibility tree before its entrance transition starts.
-    await page
-      .waitForFunction(
-        () => {
-          const moving = document
-            .getAnimations()
-            .some(
-              (animation) =>
-                animation.playState === "running" &&
-                animation.effect?.getComputedTiming().iterations !== Infinity,
-            );
-          return !moving;
-        },
-        undefined,
-        { polling: 100, timeout: 2_500 },
-      )
-      .catch(() => undefined);
-    const png = await readProof<string>(
-      activeSession.inspectorPort,
-      `captureHiddenPage(${JSON.stringify(page.url())})`,
-    );
-    if (png) {
-      NodeFS.writeFileSync(target, png, "base64");
-      return;
+    // A route can change during the first capture. Re-resolve the exact window once.
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const png = await readProof<string>(
+        activeSession.inspectorPort,
+        `captureHiddenPage(${JSON.stringify(page.url())})`,
+      );
+      if (png) {
+        NodeFS.writeFileSync(target, png, "base64");
+        return;
+      }
     }
   }
   await page.screenshot({ path: target, timeout: 2_500 }).catch(() => {
@@ -596,7 +582,7 @@ try {
   activeSession.setStep("onboarding");
   try {
     const browse = welcomeAction(activeSession.page);
-    await browse.waitFor({ state: "visible", timeout: 15_000 });
+    await browse.click({ trial: true, timeout: 15_000 });
     await captureScreenshot(activeSession.page, "01-welcome");
     await browse.click();
     await activeSession.page
@@ -757,6 +743,18 @@ try {
     activeSession.setStep("disconnected-get-consent");
     await getBtn.click();
     await connectDialog.waitFor({ state: "visible", timeout: 15_000 });
+    // The dialog enters the accessibility tree while it is still transparent.
+    await activeSession.page.waitForFunction(
+      () =>
+        Array.from(document.querySelectorAll('[role="dialog"]')).some(
+          (dialog) =>
+            !dialog.hasAttribute("data-starting-style") &&
+            getComputedStyle(dialog).opacity === "1" &&
+            dialog.getClientRects().length > 0,
+        ),
+      undefined,
+      { timeout: 5_000 },
+    );
     const consentText = (await connectDialog.innerText()).trim();
     await captureScreenshot(activeSession.page, "06-connect-ai-consent");
     const duringConsent = await installSnapshot(activeSession.page);
