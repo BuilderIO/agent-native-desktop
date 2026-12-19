@@ -107,6 +107,33 @@ it.layer(NodeServices.layer)("Desktop Store catalog", (it) => {
           },
         }),
       );
+      expect(catalog.apps).toContainEqual(
+        expect.objectContaining({ id: "immich", storeListed: true }),
+      );
+      expect(catalog.mods).toContainEqual(
+        expect.objectContaining({
+          id: "figcraft-classic",
+          publicSlug: "figcraft-classic-tools",
+          directLink: true,
+        }),
+      );
+      for (const id of [
+        "codeedit-review-changes",
+        "compositor-compare-edits",
+        "helio-arpeggio-patterns",
+        "lapce-review-changes",
+        "rustyfiles-compare-folders",
+      ]) {
+        expect(catalog.mods).toContainEqual(
+          expect.objectContaining({
+            id,
+            publicSlug: id,
+            directLink: false,
+            screenshots: expect.arrayContaining([expect.stringMatching(/\.webp$/)]),
+          }),
+        );
+      }
+      expect(catalog.mods.some((mod) => mod.appId === "mixxx")).toBe(false);
       const modIds = catalog.mods.map(({ id }) => id);
       expect(modIds).toEqual(
         expect.arrayContaining([
@@ -142,6 +169,7 @@ it.layer(NodeServices.layer)("Desktop Store catalog", (it) => {
         expect.objectContaining({
           id: "mail-priority-inbox",
           appId: "mail-2",
+          publicAppSlug: "mail",
         }),
       );
     }),
