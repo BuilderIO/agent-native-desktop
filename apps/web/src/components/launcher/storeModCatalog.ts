@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { agentMentionsListing } from "./AgentMentionsMod";
 import { reviewTarget } from "./CommunityMods";
 import { firstPartyAppName } from "@agent-native/shell/appNames";
-import { modStatus, storeStarterMods } from "../mods/modState";
+import { modStatus, starterAvailable, storeStarterMods } from "../mods/modState";
 import { useStarterModInstaller } from "../mods/useStarterModInstaller";
 import {
   isPending,
@@ -38,9 +38,7 @@ export function useAvailableMods() {
   return storeMods(m, reviewed, community.data?.publicMods ?? [], {
     starter: (mod) =>
       starter.ready &&
-      starter.resolved &&
-      !starter.error &&
-      !starter.checking &&
+      starterAvailable(mod.id, starter) &&
       (!mod.requiresCatalog || !!starter.available?.some((id) => id === mod.id)) &&
       modStatus(starter.state, mod.id) === "available",
     host: (app, id) =>
