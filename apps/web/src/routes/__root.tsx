@@ -67,6 +67,7 @@ import { appAtomRegistry } from "../rpc/atomRegistry";
 import { readPrimaryEnvironmentId } from "../state/environments";
 import {
   primaryServerConfigAtom,
+  primaryServerSettingsAtom,
   primaryServerWelcomeAtom,
   serverEnvironment,
 } from "../state/server";
@@ -207,10 +208,11 @@ function RootRouteBranch() {
     };
     window.addEventListener("error", onError);
     window.addEventListener("unhandledrejection", onUnhandledRejection);
-    // Session recording is desktop only; the server decides whether it may run.
-    const stopSessionRecordingSync = isElectron
+    // Session recording is desktop only and opt-in; the server also checks every opt-out.
+    const sessionRecordingSync = isElectron
       ? startSessionRecordingSync({
           getEnvironmentId: readPrimaryEnvironmentId,
+          isOptedIn: () => appAtomRegistry.get(primaryServerSettingsAtom).sessionReplayOptIn,
           fetchConfig: async (environmentId) => {
             const result = await runAtomCommand(
               appAtomRegistry,
@@ -221,9 +223,19 @@ function RootRouteBranch() {
             return result._tag === "Success" ? result.value.recording : null;
           },
         })
+      : null;
+    // Start or stop recording as soon as the opt-in changes.
+    let optedIn = appAtomRegistry.get(primaryServerSettingsAtom).sessionReplayOptIn;
+    const stopOptInWatch = isElectron
+      ? appAtomRegistry.subscribe(primaryServerSettingsAtom, (settings) => {
+          if (settings.sessionReplayOptIn === optedIn) return;
+          optedIn = settings.sessionReplayOptIn;
+          sessionRecordingSync?.refresh();
+        })
       : undefined;
     return () => {
-      stopSessionRecordingSync?.();
+      stopOptInWatch?.();
+      sessionRecordingSync?.stop();
       window.removeEventListener("error", onError);
       window.removeEventListener("unhandledrejection", onUnhandledRejection);
     };

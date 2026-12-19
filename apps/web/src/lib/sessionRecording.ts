@@ -2,10 +2,9 @@ import type { EnvironmentId, TelemetryRecordingConfig } from "@t3tools/contracts
 import type { PostHog, PostHogConfig } from "posthog-js";
 
 /**
- * PostHog session recording for the desktop renderer. The server owns the project key, the
- * telemetry opt-out and the install id, and answers `null` while either is missing, so this
- * module records only while the server says it may. Events keep flowing through the server;
- * `posthog-js` here is replay only (no autocapture, pageviews, persistence or profiles).
+ * Desktop PostHog session replay, off until the user turns on `sessionReplayOptIn`. The server
+ * answers `null` unless that setting and every telemetry and policy opt-out allow it.
+ * `posthog-js` here is replay only: no autocapture, pageviews, persistence or profiles.
  */
 
 const PRODUCT = "agent-native-desktop";
@@ -27,15 +26,83 @@ const loadPosthog: PosthogLoader = async () =>
   (await import("posthog-js/full/no-external")).default;
 
 /**
- * Everything on screen except layout and clicks is masked: all text and input values, and
- * frames, images, video and canvas are replaced by placeholders. Prompts, responses, code,
- * file names and paths are DOM text, so they are never recorded.
+ * Attributes that only carry layout or widget state. Every other attribute (titles, labels,
+ * placeholders, links, data-*, ids) can hold user content, so it is recorded empty.
+ */
+const KEPT_ATTRIBUTES = new Set([
+  "class",
+  "style",
+  "role",
+  "type",
+  "dir",
+  "width",
+  "height",
+  "hidden",
+  "disabled",
+  "colspan",
+  "rowspan",
+  "tabindex",
+  "rel",
+  "viewbox",
+  "d",
+  "fill",
+  "stroke",
+  "stroke-width",
+  "transform",
+  "aria-hidden",
+  "aria-expanded",
+  "aria-selected",
+  "aria-checked",
+  "aria-pressed",
+  "aria-disabled",
+  "data-state",
+  "data-side",
+  "data-orientation",
+]);
+
+function maskReplayAttribute(name: string, value: string, element?: Element): string {
+  const key = name.toLowerCase();
+  if (KEPT_ATTRIBUTES.has(key)) return value;
+  // Stylesheet links are app assets; keep them so the replay is styled, without any query.
+  if (key === "href" && element?.tagName === "LINK") return maskReplayUrl(value);
+  return "";
+}
+
+/**
+ * Reduces a page address to the screen it shows: the origin and path, plus the first segment of
+ * a hash route (`#/threads`, or `#/settings/<panel>`). Ids, queries and search text are dropped.
+ */
+export function maskReplayUrl(url: string): string {
+  let parsed: URL;
+  try {
+    parsed = new URL(url);
+  } catch {
+    return "";
+  }
+  // Custom schemes have an origin of "null" in browsers, so build it from its parts.
+  const base = `${parsed.protocol}//${parsed.host}${parsed.pathname}`;
+  if (!parsed.hash.startsWith("#/")) return base;
+  const [first, second] = (parsed.hash.slice(1).split(/[?#]/)[0] ?? "").split("/").filter(Boolean);
+  if (!first) return `${base}#/`;
+  return first === "settings" && second ? `${base}#/settings/${second}` : `${base}#/${first}`;
+}
+
+/**
+ * Only layout and clicks are recorded. All text (chats, code, file names, paths), input values and
+ * content-bearing attributes are masked; frames, embedded apps, images, video and canvas are
+ * replaced by placeholders; page addresses are reduced by `maskReplayUrl`; no network or console
+ * data is recorded.
  */
 function sessionRecordingMasking(): NonNullable<PostHogConfig["session_recording"]> {
   return {
     maskAllInputs: true,
     maskTextSelector: "*",
     blockSelector: "iframe, webview, canvas, img, video, object, embed, [data-ph-no-capture]",
+    maskAttributeFn: maskReplayAttribute,
+    maskCapturedNetworkRequestFn: (request) => ({
+      ...request,
+      name: maskReplayUrl(request.name ?? ""),
+    }),
     recordHeaders: false,
     recordBody: false,
   };
@@ -143,42 +210,63 @@ export function resetSessionRecordingForTest(): void {
   generation = 0;
 }
 
+export interface SessionRecordingSync {
+  /** Re-checks now, for example when the opt-in changes. Turning it off stops before returning. */
+  readonly refresh: () => void;
+  readonly stop: () => void;
+}
+
 /**
  * Asks the server for the recording config now and on a timer, since the opt-out can change
- * after launch (the desktop shell's consent arrives late). Returns a function that stops it.
+ * after launch (the desktop shell's consent arrives late). Until `isOptedIn` holds, nothing is
+ * fetched or loaded, and a refresh after it stops holding stops recording synchronously.
  */
 export function startSessionRecordingSync(options: {
   readonly getEnvironmentId: () => EnvironmentId | null;
+  readonly isOptedIn: () => boolean;
   readonly fetchConfig: (environmentId: EnvironmentId) => Promise<TelemetryRecordingConfig | null>;
   readonly loader?: PosthogLoader;
   readonly retryMs?: number;
   readonly intervalMs?: number;
-}): () => void {
+}): SessionRecordingSync {
   let stopped = false;
+  let run = 0;
   let timer: ReturnType<typeof setTimeout> | undefined;
   const tick = async () => {
+    const mine = ++run;
+    if (timer !== undefined) clearTimeout(timer);
     const environmentId = options.getEnvironmentId();
     let next = options.retryMs ?? 2_000;
-    if (environmentId === null) {
+    const current = () =>
+      !stopped &&
+      mine === run &&
+      options.isOptedIn() &&
+      environmentId !== null &&
+      options.getEnvironmentId() === environmentId;
+    if (environmentId === null || !options.isOptedIn()) {
       // Without an environment nothing vouches for consent, so stop what an earlier one started.
       await applyRecordingConfig(null);
     } else {
       next = options.intervalMs ?? 60_000;
       try {
         const config = await options.fetchConfig(environmentId);
-        const current = () => !stopped && options.getEnvironmentId() === environmentId;
-        if (!stopped)
-          await applyRecordingConfig(current() ? config : null, options.loader, current);
+        if (mine !== run || stopped) return;
+        await applyRecordingConfig(current() ? config : null, options.loader, current);
       } catch {
-        if (!stopped) await applyRecordingConfig(null);
+        if (mine === run && !stopped) await applyRecordingConfig(null);
       }
     }
-    if (!stopped) timer = setTimeout(() => void tick(), next);
+    if (!stopped && mine === run) timer = setTimeout(() => void tick(), next);
   };
   void tick();
-  return () => {
-    stopped = true;
-    if (timer !== undefined) clearTimeout(timer);
-    void applyRecordingConfig(null);
+  return {
+    refresh: () => {
+      if (!stopped) void tick();
+    },
+    stop: () => {
+      stopped = true;
+      if (timer !== undefined) clearTimeout(timer);
+      void applyRecordingConfig(null);
+    },
   };
 }

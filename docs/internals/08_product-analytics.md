@@ -94,9 +94,13 @@ visiting hosted web without an authenticated connection does not count as produc
 
 ## Session recording (Desktop renderer only)
 
-- **Server decides.** The renderer asks the server for `telemetry.getRecordingConfig`
+- **Opt-in, off by default.** Nothing records until the user turns on **Session replay** in
+  Settings > About (`sessionReplayOptIn`, a local setting that is never synced). Until then the
+  renderer makes no call and loads no SDK. Turning it off stops the recorder at once, without
+  waiting for the next poll, and a config that arrives after that is dropped.
+- **Server decides.** Once opted in, the renderer asks the server for `telemetry.getRecordingConfig`
   (`AnalyticsService.recordingConfig`) at launch and every minute. The answer is `null` unless
-  telemetry is on (same env, managed-policy and shell-consent checks as every event) and a PostHog
+  the user opted in, telemetry is on (same env, managed-policy and shell-consent checks as every event) and a PostHog
   key is configured, so the renderer holds no key or opt-out logic of its own. A `null` answer stops
   recording and opts the SDK out within a minute; with no key no `posthog-js` code is loaded and no
   request is made.
@@ -109,5 +113,15 @@ visiting hosted web without an authenticated connection does not count as produc
   `product` and `app_name` as `agent-native-desktop`, `app_surface: desktop`, so recordings join the
   same person as the server's events and filter apart from the public apps.
 - **Masking.** `maskAllInputs: true`, `maskTextSelector: "*"` (all text), and iframes, webviews,
-  images, video, canvas and `[data-ph-no-capture]` are blocked. Recordings show layout and clicks
-  only, never prompts, responses, code, file names or paths.
+  images, video, canvas and `[data-ph-no-capture]` are blocked. `maskAttributeFn` empties every
+  attribute outside a layout allowlist (`class`, `style`, `role`, widget state), so titles,
+  labels, placeholders, links and `data-*` are never sent, and `maskReplayUrl` reduces page
+  addresses to the screen name (`#/threads`, `#/settings/<panel>`). Recordings show layout and
+  clicks only, never prompts, responses, code, file names, paths or thread ids.
+  [`sessionRecording.privacy.browser.test.ts`](../../apps/web/src/lib/sessionRecording.privacy.browser.test.ts)
+  runs the real SDK against synthetic secrets and fails if any reaches a replay event.
+- **Origin.** The SDK only starts after a CORS read of its remote config, so
+  [`RemoteRequestHeaders.ts`](../../apps/desktop/src/window/RemoteRequestHeaders.ts) keeps the
+  `Origin` header for the exact PostHog Cloud hosts (`us.i`, `us-assets.i`, `eu.i`,
+  `eu-assets.i` on HTTPS) and strips it everywhere else. A self-hosted PostHog host would need
+  adding there.
