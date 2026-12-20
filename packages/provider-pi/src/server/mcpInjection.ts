@@ -1,3 +1,4 @@
+import { trimUnescapedCliArgEdges } from "@t3tools/contracts";
 import { workspaceRelativeFilePath } from "@t3tools/shared/path";
 import { tokenizeCliArgs } from "@t3tools/shared/cliArgs";
 import * as Effect from "effect/Effect";
@@ -69,6 +70,7 @@ const PI_ARGUMENTS_WITHOUT_VALUES = new Set([
   "-nc",
   "--no-extensions",
   "-ne",
+  "--no-mcp",
   "--no-prompt-templates",
   "-np",
   "--no-skills",
@@ -110,7 +112,9 @@ function normalizePiBuiltInEqualsArguments(args: ReadonlyArray<string>): Readonl
 
 export function resolvePiLaunchArgs(launchArgs: string): PiLaunchArgsResolution {
   // Pi treats equals-form tokens as extension flags; split only known built-ins.
-  const args = normalizePiBuiltInEqualsArguments(tokenizeCliArgs(launchArgs));
+  const args = normalizePiBuiltInEqualsArguments(
+    tokenizeCliArgs(trimUnescapedCliArgEdges(launchArgs)),
+  );
   let hasProvider = false;
   let hasModel = false;
   for (let index = 0; index < args.length; index += 1) {

@@ -1414,11 +1414,12 @@ export const subscribeOrchestrationV2Shell = Effect.fn("ws.orchestrationV2.subsc
             ]),
           );
           const snapshotSequence = yield* applicationEvents.latestApplicationSequence;
-          const changedProjects = (yield* projects.listShells()).flatMap((project) =>
-            identities.has(project.workspaceRoot)
-              ? [{ ...project, repositoryIdentity: identities.get(project.workspaceRoot) ?? null }]
-              : [],
-          );
+          const changedProjects = (yield* projects.listShells({
+            workspaceRoots: [...identities.keys()],
+          })).map((project) => ({
+            ...project,
+            repositoryIdentity: identities.get(project.workspaceRoot) ?? null,
+          }));
           return shellStreamItemFromEnrichmentRefresh({
             snapshot: {
               schemaVersion: ORCHESTRATION_V2_PROJECTION_SCHEMA_VERSION,
@@ -2149,12 +2150,14 @@ export const layerWsRpc = (
       // Rows the shell can omit, read with the same snapshot sequence the shell uses.
       const readOmittableShellRows = Effect.fn("ws.orchestrationV2.readOmittableShellRows")(
         function* (
-          options: { readonly familyOf: ThreadId } | { readonly worktreePath: string },
+          options:
+            | { readonly location: "active"; readonly familyOf: ThreadId }
+            | { readonly worktreePath: string },
           message: string,
         ) {
           const { threads, snapshotSequence } = yield* loadShellSnapshotParts({
             sql,
-            readThreads: threadManagement.readShellSnapshot({ location: "active", ...options }),
+            readThreads: threadManagement.readShellSnapshot(options),
             listProjects: Effect.succeed([]),
             latestSequence: applicationEvents.latestApplicationSequence,
           }).pipe(
@@ -2162,7 +2165,7 @@ export const layerWsRpc = (
               (cause) => new OrchestrationV2GetShellSnapshotError({ message, cause }),
             ),
           );
-          return { snapshotSequence, threads: threads.threads };
+          return { snapshotSequence, threads: [...threads.threads, ...threads.archivedThreads] };
         },
       );
 
@@ -2307,7 +2310,10 @@ export const layerWsRpc = (
         [ORCHESTRATION_V2_WS_METHODS.getArchivedShellSnapshot]: (_input) =>
           getOrchestrationV2ArchivedShellSnapshot,
         [ORCHESTRATION_V2_WS_METHODS.getThreadFamily]: (input) =>
-          readOmittableShellRows({ familyOf: input.threadId }, "Failed to load the thread family"),
+          readOmittableShellRows(
+            { location: "active", familyOf: input.threadId },
+            "Failed to load the thread family",
+          ),
         [ORCHESTRATION_V2_WS_METHODS.getThreadLinkMetadata]: (input) =>
           threadManagement.getThreadLinkMetadata(input.threadIds).pipe(
             Effect.mapError(
@@ -2345,6 +2351,7 @@ export const layerWsRpc = (
             ),
           ),
         [ORCHESTRATION_V2_WS_METHODS.getWorktreeThreadIds]: (input) =>
+          // Archived threads still own their checkout, so they keep the worktree too.
           readOmittableShellRows(
             { worktreePath: input.worktreePath },
             "Failed to load the worktree's threads",
@@ -4059,12 +4066,10 @@ export const layerWsRpc = (
                 initialConfig,
                 liveUpdates,
                 {
-                  resolveAvailableEditors: () =>
-                    Fiber.join(editorResult).pipe(Effect.map((value) => value.availableEditors)),
+                  // The snapshot may hold stale editors from an expired cache; deliver its refresh.
+                  resolveAvailableEditors: () => externalLauncher.resolveSettledAvailableEditors(),
                   resolveFileManagerRevealKind: () =>
-                    Fiber.join(editorResult).pipe(
-                      Effect.map((value) => value.shellRevealInFileManagerKind),
-                    ),
+                    externalLauncher.resolveSettledFileManagerRevealKind(),
                 },
                 {
                   resolveTargets: () => Fiber.join(remoteTargets),
@@ -4279,69 +4284,64 @@ export const layer = Layer.unwrap(
               serverBrowser,
               reportProfiles,
               readSettingsClient(url.value),
-            )
-              .pipe(
-                Layer.provideMerge(RpcSerialization.layerJson),
-                // Handler-context reporters see only request defects, not server-wide defects.
-                Layer.provide(DefectReporter.layer),
-                Layer.provide(AcpRegistrySessions.layer),
-                Layer.provide(Layer.succeed(SqlClient.SqlClient, sql)),
-                // Installs outlive the connection that started them and lock across clients.
-                Layer.provide(
-                  Layer.succeed(
-                    ProviderMaintenanceRunner.ProviderMaintenanceRunner,
-                    providerMaintenanceRunner,
-                  ),
+            ).pipe(
+              Layer.provideMerge(RpcSerialization.layerJson),
+              // Handler-context reporters see only request defects, not server-wide defects.
+              Layer.provide(DefectReporter.layer),
+              Layer.provide(AcpRegistrySessions.layer),
+              Layer.provide(Layer.succeed(SqlClient.SqlClient, sql)),
+              // Installs outlive the connection that started them and lock across clients.
+              Layer.provide(
+                Layer.succeed(
+                  ProviderMaintenanceRunner.ProviderMaintenanceRunner,
+                  providerMaintenanceRunner,
                 ),
-                Layer.provide(Layer.succeed(NpmRelease.NpmRelease, npmRelease)),
-                Layer.provide(Layer.succeed(ServerSelfUpdate.ServerSelfUpdate, serverSelfUpdate)),
-                // Share server-lifetime PR caches so WS mutations invalidate every client's HTTP diffs.
-                Layer.provide(Layer.succeed(PullRequestService.PullRequestService, pullRequests)),
-                Layer.provide(Layer.succeed(IssueService.IssueService, issues)),
-                Layer.provide(Layer.succeed(ThreadIssueService.ThreadIssueService, threadIssues)),
-                Layer.provide(
-                  Layer.succeed(IssueTrackerConnections.IssueTrackerConnections, issueTrackers),
+              ),
+              Layer.provide(Layer.succeed(NpmRelease.NpmRelease, npmRelease)),
+              Layer.provide(Layer.succeed(ServerSelfUpdate.ServerSelfUpdate, serverSelfUpdate)),
+              // Share server-lifetime PR caches so WS mutations invalidate every client's HTTP diffs.
+              Layer.provide(Layer.succeed(PullRequestService.PullRequestService, pullRequests)),
+              Layer.provide(Layer.succeed(IssueService.IssueService, issues)),
+              Layer.provide(Layer.succeed(ThreadIssueService.ThreadIssueService, threadIssues)),
+              Layer.provide(
+                Layer.succeed(IssueTrackerConnections.IssueTrackerConnections, issueTrackers),
+              ),
+              Layer.provide(OtlpEndpointCheck.layer),
+              Layer.provide(
+                Layer.succeed(
+                  PullRequestReviewGuideService.PullRequestReviewGuideService,
+                  reviewGuides,
                 ),
-                Layer.provide(OtlpEndpointCheck.layer),
-                Layer.provide(
-                  Layer.succeed(
-                    PullRequestReviewGuideService.PullRequestReviewGuideService,
-                    reviewGuides,
-                  ),
-                ),
-              )
-              .pipe(
-                Layer.provide(Layer.succeed(PeerLinks.PeerLinks, peerLinks)),
-                Layer.provide(Layer.succeed(FleetBoardBridge.FleetBoardBridge, fleetBoardBridge)),
-                Layer.provide(Layer.succeed(PeerLinkRequests.PeerLinkRequests, peerLinkRequests)),
-                Layer.provide(Layer.succeed(AgentNativeApps.AgentNativeApps, agentNativeApps)),
-                Layer.provide(Layer.succeed(ActionReceipts.ActionReceipts, actionReceipts)),
-                Layer.provide(Layer.succeed(CustomApps.CustomApps, customApps)),
-                Layer.provide(
+              ),
+              Layer.provide(
+                Layer.mergeAll(
+                  Layer.succeed(PeerLinks.PeerLinks, peerLinks),
+                  Layer.succeed(FleetBoardBridge.FleetBoardBridge, fleetBoardBridge),
+                  Layer.succeed(PeerLinkRequests.PeerLinkRequests, peerLinkRequests),
+                  Layer.succeed(AgentNativeApps.AgentNativeApps, agentNativeApps),
+                  Layer.succeed(ActionReceipts.ActionReceipts, actionReceipts),
+                  Layer.succeed(CustomApps.CustomApps, customApps),
                   Layer.succeed(DesktopHandoffService.DesktopHandoffService, desktopHandoff),
-                ),
-                Layer.provide(
                   Layer.succeed(PreviewAutomationBroker.PreviewAutomationBroker, previewBroker),
-                ),
-                Layer.provide(Layer.succeed(PeerThreadRelay.PeerThreadRelay, peerThreadRelay)),
-                Layer.provide(
+                  Layer.succeed(PeerThreadRelay.PeerThreadRelay, peerThreadRelay),
                   Layer.succeed(PeerClientPairing.PeerClientPairing, peerClientPairing),
+                  Layer.succeed(ThreadHandoff.ThreadHandoff, threadHandoff),
                 ),
-                Layer.provide(Layer.succeed(ThreadHandoff.ThreadHandoff, threadHandoff)),
-                Layer.provide(
-                  SourceControlDiscovery.layer.pipe(
-                    Layer.provide(
-                      SourceControlProviderRegistry.layer.pipe(
-                        Layer.provide(SourceControlBuiltInDrivers.layer),
-                        Layer.provideMerge(GitVcsDriver.layer),
-                        Layer.provide(
-                          VcsDriverRegistry.layer.pipe(Layer.provide(VcsProjectConfig.layer)),
-                        ),
+              ),
+              Layer.provide(
+                SourceControlDiscovery.layer.pipe(
+                  Layer.provide(
+                    SourceControlProviderRegistry.layer.pipe(
+                      Layer.provide(SourceControlBuiltInDrivers.layer),
+                      Layer.provideMerge(GitVcsDriver.layer),
+                      Layer.provide(
+                        VcsDriverRegistry.layer.pipe(Layer.provide(VcsProjectConfig.layer)),
                       ),
                     ),
                   ),
                 ),
               ),
+            ),
           ),
         );
         const splitFrames = url.value.searchParams.has(SOCKET_FRAME_PARTS_QUERY_PARAM);
