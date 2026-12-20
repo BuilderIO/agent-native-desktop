@@ -2,7 +2,14 @@ import { plannotatorHint } from "~/lib/plannotatorHint";
 import type { AppManageResult } from "@t3tools/contracts";
 import type { AnyRouter } from "@tanstack/react-router";
 import type { AppInstall } from "./installChat";
-import { defaultMods, runtimeModEnabled, runtimeMods } from "./runtimeMods";
+import {
+  defaultMods,
+  editorTheme,
+  type EditorTheme,
+  runtimeModEnabled,
+  runtimeMods,
+  withEditorTheme,
+} from "./runtimeMods";
 import { LABS_ORIGIN, LABS_WORKSPACE_ID, type ShellAppEntry } from "@agent-native/shell/appProfile";
 import { firstPartyStoreApps, isDesktopHostId } from "@t3tools/shared/storeLink";
 import type { StoreRequest } from "./storeLinks";
@@ -515,6 +522,7 @@ export function opensWebsite(app: ArtcraftApp) {
 }
 type Install = { version: string; checkedAt: number; schedule: Schedule; mods: string[] };
 type Library = {
+  matchEditorTheme?: boolean;
   installed: Record<string, Install>;
   recent: string[];
   pins: string[];
@@ -662,6 +670,7 @@ function loadLibrary(): Library {
     }
     return {
       ...empty,
+      ...(data.matchEditorTheme === false && { matchEditorTheme: false }),
       pins: strings(data.pins),
       recent: strings(data.recent),
       // Legacy workspaceProfiles included every launch. Only Get writes installedProfiles.
@@ -747,7 +756,7 @@ export function subscribeActiveEditor(listener: (id: string | null) => void) {
 export function subscribeEditorMod(id: string, mod: string, listener: (enabled: boolean) => void) {
   let previous: boolean | undefined;
   function update() {
-    const enabled = (session.library.installed[id]?.mods ?? defaultMods(id)).includes(mod);
+    const enabled = appModFlags(id).includes(mod);
     if (previous === enabled) return;
     previous = enabled;
     listener(enabled);
@@ -1418,7 +1427,29 @@ export function preferences(id: string, change: Partial<Pick<Install, "mods" | "
 }
 /** The app's runtime mod flags, as subscribeEditorMod reads them. */
 export function appModFlags(id: string): readonly string[] {
-  return session.library.installed[id]?.mods ?? defaultMods(id);
+  const flags = session.library.installed[id]?.mods ?? defaultMods(id);
+  if (
+    id !== "t3" &&
+    runtimeMods.theme.supports(id) &&
+    session.library.matchEditorTheme === false &&
+    editorTheme(flags) === "default"
+  )
+    return [...flags, runtimeMods.theme.id];
+  return flags;
+}
+
+export function setEditorThemeDefault(matchEditorTheme: boolean) {
+  patch({ library: { ...session.library, matchEditorTheme } }, { requireSave: true });
+}
+
+export function setEditorTheme(id: string, theme: EditorTheme) {
+  const installed = session.library.installed[id];
+  if (installed && id !== "t3" && runtimeMods.theme.supports(id))
+    preferences(id, { mods: withEditorTheme(installed.mods, theme) });
+}
+
+export function editorMatchesTheme(id: string) {
+  return runtimeModEnabled(runtimeMods.theme, appModFlags(id));
 }
 export function isAppInstalled(id: string) {
   return !!session.library.installed[id];
@@ -1431,6 +1462,13 @@ export function toggleMod(id: string, mod: string, enabled: boolean) {
     modKind: "app_mod",
     action: enabled ? "enable" : "disable",
   });
+  if (mod === runtimeMods.theme.id && id !== "t3") {
+    setEditorTheme(
+      id,
+      enabled ? "own" : session.library.matchEditorTheme === false ? "match" : "default",
+    );
+    return;
+  }
   preferences(id, { mods: enabled ? [...new Set([...mods, mod])] : mods.filter((v) => v !== mod) });
 }
 function withInstall(id: string, version: string, checkedAt: number) {
@@ -1492,7 +1530,8 @@ export function subscribeLauncherControl(
         editionId: string;
         generation: number;
         environmentId: string;
-        undo: boolean | undefined;
+        undo: string[] | undefined;
+        themeDefault: boolean | undefined;
       }
     | undefined;
   return runtime?.onControl?.((command) => {
@@ -1540,20 +1579,22 @@ export function subscribeLauncherControl(
     if (
       previous?.tab !== tab ||
       previous.install !== install ||
+      previous.themeDefault !== session.library.matchEditorTheme ||
       previous.selection !== selection ||
       previous.editionId !== editionId ||
       previous.generation !== generation ||
       previous.environmentId !== environmentId
     )
       previous = undefined;
-    const matches = runtimeModEnabled(runtimeMods.theme, install.mods);
+    const matches = editorMatchesTheme(appId);
     if (action !== "inspect") {
       if (!previous || command.target !== previous.target) return { status: "stale_target" };
-      const next = action === "undo" ? previous.undo : command.enabled;
+      const next = action === "undo" ? previous.undo && !matches : command.enabled;
       if (typeof next !== "boolean" || next === matches) return { status: "stale_target" };
-      toggleMod(appId, "independent-theme", !next);
+      if (action === "undo" && previous.undo) preferences(appId, { mods: previous.undo });
+      else toggleMod(appId, "independent-theme", !next);
       const saved = session.library.installed[appId];
-      if (!saved || saved.mods.includes("independent-theme") === next) {
+      if (!saved || editorMatchesTheme(appId) !== next) {
         previous = { ...previous, target: randomUUID() };
         return { status: "save_failed" };
       }
@@ -1565,7 +1606,8 @@ export function subscribeLauncherControl(
         editionId,
         generation,
         environmentId,
-        undo: action === "undo" ? undefined : matches,
+        themeDefault: session.library.matchEditorTheme,
+        undo: action === "undo" ? undefined : install.mods,
       };
     }
     previous ??= {
@@ -1576,13 +1618,14 @@ export function subscribeLauncherControl(
       editionId,
       generation,
       environmentId,
+      themeDefault: session.library.matchEditorTheme,
       undo: undefined,
     };
     return {
       status: "ok",
       target: previous.target,
       canUndo: previous.undo !== undefined,
-      matchTheme: runtimeModEnabled(runtimeMods.theme, previous.install.mods),
+      matchTheme: editorMatchesTheme(appId),
     };
   });
 }

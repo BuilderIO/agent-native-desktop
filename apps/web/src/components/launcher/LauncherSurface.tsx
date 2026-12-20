@@ -2,7 +2,7 @@ import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import type { ScopedThreadRef } from "@t3tools/contracts";
 import { showThreadTab, threadSelection, useLauncherThreads } from "~/launcherThreadTabs";
 import { sessionForThread, subscribeInstalls } from "./installSession";
-import { hasLocalWebMods } from "./LocalWebMods";
+import { canOpenTabMods, hasLocalWebMods } from "./LocalWebMods";
 import { isExternalNativeApp } from "./nativeExternalClient";
 import type { LauncherControl } from "@agent-native/shell/launcherControl";
 import { readPrimaryEnvironmentId } from "~/state/environments";
@@ -40,6 +40,7 @@ import {
   showModsDrawer,
   subscribeLauncherControl,
   canMatchTheme,
+  editorMatchesTheme,
   isAppTab,
   usesLocalWeb,
   isLocalApp,
@@ -588,18 +589,6 @@ export function LauncherSurface({
   const installing = preparing;
   const native =
     show && tab && isExternalNativeApp(tab.app) && !pickerOpen && !listing ? tab : null;
-  const canOpenTabMods = (candidate: (typeof tabs)[number]) =>
-    !candidate.photo &&
-    !isLocalApp(candidate.app) &&
-    !isNativeApp(candidate.app) &&
-    (candidate.app.id === "t3" ||
-      canMatchTheme(candidate) ||
-      (hasSource &&
-        (isSourceEditableEditor(candidate.app.id) || hasLocalWebMods(candidate.app.id))) ||
-      (candidate.app.web &&
-        (hasSource || candidate.app.id === "figcraft") &&
-        candidate.url ===
-          window.location.protocol + "//" + candidate.app.id + ".artcraft.invalid/"));
   const embeddedMods =
     drawer &&
     show &&
@@ -821,7 +810,7 @@ export function LauncherSurface({
                           }
                           appearance={
                             canMatchTheme({ app, url, version })
-                              ? !library.installed[app.id]?.mods.includes("independent-theme")
+                              ? editorMatchesTheme(app.id)
                                 ? appearance
                                 : null
                               : undefined
@@ -874,7 +863,7 @@ export function LauncherSurface({
               <AppPanePicker
                 onDismiss={() => setPickerOpen(false)}
                 modsAction={
-                  tab && canOpenTabMods(tab)
+                  tab && !isNativeApp(tab.app) && canOpenTabMods(tab)
                     ? { name: tab.app.name, open: showModsDrawer }
                     : undefined
                 }

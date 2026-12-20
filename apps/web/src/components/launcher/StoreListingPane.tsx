@@ -1,3 +1,4 @@
+import { SharedModArtwork } from "./ModArtwork";
 import { ScreenshotGallery } from "./StoreGallery";
 import { useGT } from "gt-react";
 import { useEffect, useState } from "react";
@@ -332,7 +333,12 @@ function Listing({ id, workspace, close, preparing }: Props) {
                   name={listing.title}
                   appName={editors.find((entry) => entry.id === id)?.name}
                   summary={listing.summary}
-                  icon={listing.extras.icon}
+                  icon={
+                    <SharedModArtwork
+                      id={"community:" + draft?.digest}
+                      glyph={listing.extras.icon}
+                    />
+                  }
                   fallbackGallery={
                     <ScreenshotGallery name={listing.title} images={listing.screenshots} />
                   }

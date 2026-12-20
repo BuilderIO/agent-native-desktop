@@ -21,7 +21,8 @@ import { immichModListings } from "./developerToolsCatalog";
 import { msg } from "gt-react";
 import { m, type MessageResolver } from "~/i18n/messages";
 import { galleryImages } from "./StoreGallery";
-import custom from "./icons/mods/custom.svg";
+import { univerEditorSpec, univerFormulaHelperSha256 } from "@agent-native/shell/editorSources";
+import { sha256 } from "@noble/hashes/sha2";
 
 const artwork = import.meta.glob<string>("./mod-promo/*.{svg,webp}", {
   eager: true,
@@ -368,7 +369,8 @@ const summaries = new Map([
   ["local-assistant-mentions", msg("Mention an assistant in a Docs comment.")],
   ["original-tabs", msg("Open each file in its own launcher tab.")],
   ["independent-theme", msg("Match the launcher’s light or dark theme.")],
-  ["agent-mentions", msg("Tag your local agents, like Claude or Codex, in a comment.")],
+  ["agent-mentions", msg("Tag an agent in a canvas comment.")],
+  ["photocraft-agent-mentions", msg("Ask an agent about a selected layer.")],
   ["merge-review-draft-tray", msg("Find unsent review comments by file.")],
   [appFlowyMentions.id, msg("Get answers beside your notes.")],
   [appFlowyMarkdown.id, msg("Keep headings, checklists, tables and code.")],
@@ -648,6 +650,9 @@ const summaries = new Map([
 const nativeKeys = new Map([
   ...staticEditorListings.map((m) => [m.appId + ":" + m.id, m.promoId] as const),
   ...immichModListings.map((mod) => ["immich:" + mod.id, mod.promoId] as const),
+  ["univer", "univer-ask-selection"],
+  ["univer:" + univerEditorSpec.reviewedPatchSha256, "univer-ask-selection"],
+  ["univer:" + univerFormulaHelperSha256, "univer-formula-helper"],
   ["opencode", "opencode-review"],
   ["presenton", "presenton-comments"],
   ["opendesign", "opendesign-comments"],
@@ -759,12 +764,34 @@ export function modImages(id: string): readonly string[] {
   }
 }
 
-export function modIcon(id: string) {
+// Imports and personal mods can arrive without artwork. Derive a repeatable
+// geometric tile locally, using only numbers from the digest in the SVG.
+function generatedModIcon(id: string) {
+  const bytes = sha256(new TextEncoder().encode(id));
+  const hue = Math.round((bytes[0]! * 360) / 256);
+  const tiles = Array.from({ length: 9 }, (_, i) => {
+    const bits = bytes[i + 1]!;
+    const x = 18 + (i % 3) * 14;
+    const y = 18 + Math.floor(i / 3) * 14;
+    const fill = bits & 4 ? "white" : `hsl(${hue + 45} 92% 76%)`;
+    const shape = bits & 8 ? "M-6 -6H6A12 12 0 0 1-6 6Z" : "M-6 6V0a6 6 0 0 1 12 0v6Z";
+    return `<path transform="translate(${x} ${y}) rotate(${90 * (bits & 3)})" fill="${fill}" d="${shape}"/>`;
+  });
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><defs><linearGradient id="g" x2=".5" y2="1"><stop stop-color="hsl(${hue} 78% 51%)"/><stop offset="1" stop-color="hsl(${hue + 34} 73% 29%)"/></linearGradient></defs><rect width="64" height="64" rx="15" fill="url(#g)"/>${tiles.join("")}</svg>`;
+  return "data:image/svg+xml," + encodeURIComponent(svg);
+}
+
+export function catalogModIcon(id: string) {
   const key = keyFor(id);
   const manifest = key && packaged.get(key);
-  return manifest
+  const icon = manifest
     ? asset(manifest, manifest.icon)
     : key && artwork["./mod-promo/" + key.replace(":", "-") + ".svg"];
+  return icon || undefined;
+}
+
+export function modIcon(id: string) {
+  return catalogModIcon(id) ?? generatedModIcon(id);
 }
 
 export function ModArtwork({
@@ -786,7 +813,22 @@ export function ModArtwork({
             ? "size-11 shrink-0 rounded-xl"
             : "size-16 shrink-0 rounded-2xl"
       }
-      src={modIcon(id) || custom}
+      src={modIcon(id)}
     />
+  );
+}
+
+// A publisher's emoji alone can be identical across listings. Keep it as a
+// badge on the mod's own tile. Render publisher text only through React.
+export function SharedModArtwork({ id, glyph }: { id: string; glyph?: string | undefined }) {
+  const tile = <ModArtwork id={id} small />;
+  if (!glyph || /^🖌️?$/.test(glyph.trim())) return tile;
+  return (
+    <span className="relative shrink-0" aria-hidden="true">
+      {tile}
+      <span className="absolute -right-1 -bottom-1 grid size-6 place-items-center overflow-hidden rounded-full bg-background text-base leading-none shadow-sm">
+        {glyph}
+      </span>
+    </span>
   );
 }

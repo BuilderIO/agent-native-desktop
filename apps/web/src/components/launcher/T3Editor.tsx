@@ -465,7 +465,7 @@ export function T3Editor({
                     {requestedMod ? (
                       <>
                         <div className="flex items-center gap-3">
-                          <T3ModArtwork kind={art} />
+                          <T3ModArtwork kind={art} mod={requestedMod} />
                           <h3 className="text-base font-semibold tracking-tight wrap-anywhere">
                             {requestedMod.name}
                           </h3>
@@ -560,7 +560,7 @@ export function T3Editor({
                                     key={mod.name + mod.patch}
                                     name={mod.name}
                                     summary={mod.intent ?? mod.instructions}
-                                    icon={<T3ModArtwork kind={kind} />}
+                                    icon={<T3ModArtwork kind={kind} mod={mod} />}
                                     action={
                                       catalog.installedPatches?.includes(mod.patch) ? (
                                         savedBadge

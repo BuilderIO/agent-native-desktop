@@ -1,3 +1,4 @@
+import "../../test/storeAgent";
 import { EnvironmentId, ProjectId } from "@t3tools/contracts";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import {
@@ -36,6 +37,7 @@ import "~/index.css";
 import {
   acquire,
   activeEditor,
+  editors,
   closeEditor,
   isAppInstalled,
   rememberNativeInstall,
@@ -134,7 +136,7 @@ it("keeps the sidebar through a split chat, returns to Apps, and opens Providers
   );
 });
 
-it("keeps unsaved guest content and built-in mods alive across Chat, Apps and reopen", async () => {
+it("keeps unsaved guest content and optional mods alive across Chat, Apps and reopen", async () => {
   const app = {
     id: "test-sketch",
     name: "Sketch fixture",
@@ -143,20 +145,7 @@ it("keeps unsaved guest content and built-in mods alive across Chat, Apps and re
     source: "",
     url: "about:blank",
   };
-  const themed = {
-    id: "theme-fixture",
-    name: "Theme fixture",
-    category: "Drawing",
-    summary: "",
-    source: "",
-    url: `${window.location.protocol}//theme-fixture.artcraft.invalid/`,
-    web: {
-      version: "web",
-      url: "https://example.invalid/theme-fixture.zip",
-      sha256: "0".repeat(64),
-      matchTheme: true as const,
-    },
-  };
+  const photo = editors.find((editor) => editor.id === "photocraft")!;
   await page.viewport(1280, 800);
   await using screen = await render(
     <GTProvider locale="en" translations={{ en: {} }}>
@@ -170,9 +159,6 @@ it("keeps unsaved guest content and built-in mods alive across Chat, Apps and re
             </button>
             <button type="button" onClick={() => void acquire(app, "open")}>
               Open sketch
-            </button>
-            <button type="button" onClick={() => void acquire(themed, "open")}>
-              Open themed
             </button>
           </LauncherSurface>
         </AppSidebarLayout>
@@ -235,9 +221,9 @@ it("keeps unsaved guest content and built-in mods alive across Chat, Apps and re
 
     await act(async () => {
       // The Store menu and persistent mod preferences belong to an installed editor.
-      rememberNativeInstall(themed.id, themed.web.version);
-      await acquire(themed, "open");
-      setEditor(themed.id, true);
+      rememberNativeInstall(photo.id, photo.web!.version);
+      await acquire(photo, "open");
+      setEditor(photo.id, true);
     });
     const modsButton = screen.getByRole("button", { name: "Mods", exact: true });
     const options = bar.getByRole("button", { name: "App options", exact: true });
@@ -251,26 +237,31 @@ it("keeps unsaved guest content and built-in mods alive across Chat, Apps and re
     await userEvent.keyboard("{Escape}");
     await expect.element(options).toHaveFocus();
     await modsButton.click();
-    const mods = screen.getByRole("complementary", { name: "Theme fixture mods" });
+    const mods = screen.getByRole("complementary", { name: "PhotoCraft mods" });
     await expect.element(mods).toBeVisible();
     // A wide window keeps the chat open beside the drawer.
     await expect.element(controls).toBeVisible();
-    const themeCard = mods.getByRole("button", { name: "Match launcher theme", exact: true });
-    const manageTheme = screen.getByRole("button", { name: "Manage Match launcher theme" });
-    const getTheme = screen.getByRole("button", { name: "Get Match launcher theme" });
-    const installedTheme = mods
-      .getByRole("article", { name: "Match launcher theme" })
-      .getByText("Installed", { exact: true });
+    const mentionsCard = mods.getByRole("button", {
+      name: "Agent mentions for PhotoCraft",
+      exact: true,
+    });
+    const manageMentions = screen.getByRole("button", {
+      name: "Manage Agent mentions for PhotoCraft",
+    });
+    const getMentions = screen.getByRole("button", { name: "Get Agent mentions for PhotoCraft" });
     const back = mods.getByRole("button", { name: "Back to mods" });
-    await expect.element(installedTheme).toBeVisible();
-    await themeCard.click();
-    await manageTheme.click();
+    await expect.element(mods.getByText("Match launcher theme")).not.toBeInTheDocument();
+    await expect.element(getMentions).toBeEnabled();
+    await getMentions.click();
+    await expect.element(manageMentions).toBeVisible();
+    await mentionsCard.click();
+    await manageMentions.click();
     await page.getByRole("menuitem", { name: "Uninstall mod", exact: true }).click();
-    await expect.element(getTheme).toBeEnabled();
+    await expect.element(getMentions).toBeEnabled();
     await back.click();
-    await expect.element(installedTheme).not.toBeInTheDocument();
-    await getTheme.click();
-    await expect.element(installedTheme).toBeVisible();
+    await expect.element(manageMentions).not.toBeInTheDocument();
+    await getMentions.click();
+    await expect.element(manageMentions).toBeVisible();
     await modsButton.click();
     await expect.element(mods).not.toBeInTheDocument();
     await expect.element(controls).toBeVisible();
@@ -287,7 +278,7 @@ it("keeps unsaved guest content and built-in mods alive across Chat, Apps and re
           respondToConfirmDialog(confirm);
           completeConfirmDialogClose();
         });
-        const other = screen.getByRole("button", { name: "Theme fixture", exact: true });
+        const other = screen.getByRole("button", { name: "PhotoCraft", exact: true });
         if (!confirm) await expect.element(other).toBeVisible();
         else await expect.element(other).not.toBeInTheDocument();
       }
@@ -302,10 +293,10 @@ it("keeps unsaved guest content and built-in mods alive across Chat, Apps and re
   } finally {
     unregister();
     await act(async () => {
-      closeEditor(themed.id);
-      expect(await removeEditor(themed)).toBe(true);
-      expect(remove).toHaveBeenCalledWith(themed.id);
-      expect(isAppInstalled(themed.id)).toBe(false);
+      closeEditor(photo.id);
+      expect(await removeEditor(photo)).toBe(true);
+      expect(remove).toHaveBeenCalledWith(photo.id);
+      expect(isAppInstalled(photo.id)).toBe(false);
       closeEditor(app.id);
       await removeEditor(app);
     });
@@ -316,20 +307,7 @@ it("keeps unsaved guest content and built-in mods alive across Chat, Apps and re
 it.each([{ width: 1280 }, { width: 900 }])(
   "opening Mods at $width px keeps the chat open",
   async ({ width }) => {
-    const app = {
-      id: "test-sketch",
-      name: "Sketch fixture",
-      category: "Drawing",
-      summary: "",
-      source: "",
-      url: `${window.location.protocol}//test-sketch.artcraft.invalid/`,
-      web: {
-        version: "web",
-        url: "https://example.invalid/test-sketch.zip",
-        sha256: "0".repeat(64),
-        matchTheme: true as const,
-      },
-    };
+    const app = editors.find((editor) => editor.id === "figcraft")!;
     await page.viewport(width, 800);
     await using screen = await render(
       <GTProvider locale="en" translations={{ en: {} }}>

@@ -119,6 +119,8 @@ it("round-trips public mod aliases and nested details", () => {
     ["appflowy:export-markdown", "appflowy-export-markdown"],
     ["appflowy:assistant", "appflowy-assistant"],
     ["figcraft:agent-mentions", "figcraft-agent-mentions"],
+    ["figcraft:photo-copy", "figcraft-photo-copy"],
+    ["figcraft:color-variants", "figcraft-color-variants"],
     ["photocraft:agent-mentions", "photocraft-agent-mentions"],
   ] as const;
   const direct = [

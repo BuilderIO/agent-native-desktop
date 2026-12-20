@@ -29,9 +29,11 @@ import {
   workspaceAppAssistantMentions,
 } from "@agent-native/shell";
 import { isEditorMentionApp, isPosthogDiscussionThreadId } from "@t3tools/shared/alwaysOnPolicy";
+import { runtimeMods } from "./runtimeMods";
 import { plainTextReply } from "./editorReply";
 import { readPrimaryEnvironmentId } from "~/state/environments";
 import {
+  appModFlags,
   activeCraftChat,
   activeEditor,
   activeEditorChat,
@@ -878,6 +880,7 @@ export function attachEditorBridge(guest: Window, id: string, name: string, url:
     if (
       data?.type === "photo" &&
       id === "figcraft" &&
+      appModFlags(id).includes(runtimeMods.photoCopy.id) &&
       activeEditor() === id &&
       data.file instanceof File &&
       data.file.type === "image/png" &&
@@ -913,7 +916,7 @@ export function attachEditorBridge(guest: Window, id: string, name: string, url:
   const origin = url.slice(0, -1);
   const connect = () =>
     guest.postMessage({ channel: "agent-native:editor" }, origin, [channel.port2]);
-  let stopMod: (() => void) | undefined;
+  const stopMods: (() => void)[] = [];
   if (drawing) {
     if (origin === window.location.protocol + "//excalidraw.artcraft.invalid") {
       window.addEventListener(
@@ -949,17 +952,39 @@ export function attachEditorBridge(guest: Window, id: string, name: string, url:
   } else {
     connect();
     if (app === "figcraft" || app === "photocraft") {
-      stopMod = subscribeEditorMod(app, "agent-mentions", (enabled) => {
-        mentionsEnabled = enabled;
-        sync();
-      });
+      if (app === "figcraft") {
+        // Send an atomic snapshot on connection and after either preference changes.
+        let previous: { photoCopy: boolean; colorVariants: boolean } | undefined;
+        const syncFeatures = () => {
+          const flags = appModFlags(app);
+          const next = {
+            photoCopy: flags.includes(runtimeMods.photoCopy.id),
+            colorVariants: flags.includes(runtimeMods.colorVariants.id),
+          };
+          if (
+            previous?.photoCopy === next.photoCopy &&
+            previous.colorVariants === next.colorVariants
+          )
+            return;
+          previous = next;
+          port.postMessage({ type: "figcraftMods", ...next }, []);
+        };
+        for (const feature of [runtimeMods.photoCopy, runtimeMods.colorVariants])
+          stopMods.push(subscribeEditorMod(app, feature.id, syncFeatures));
+      }
+      stopMods.push(
+        subscribeEditorMod(app, runtimeMods.mentions.id, (enabled) => {
+          mentionsEnabled = enabled;
+          sync();
+        }),
+      );
     } else {
       sync();
     }
   }
   return () => {
     lifetime.abort();
-    stopMod?.();
+    for (const unsubscribe of stopMods) unsubscribe();
     stop?.();
     port.close();
     inFlight?.finish(false, undefined, "frame-hidden");

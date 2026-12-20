@@ -47,15 +47,14 @@ import {
 } from "./library";
 import { requestConfirmDialog } from "~/confirmDialog";
 
-vi.hoisted(() => {
-  vi.stubGlobal("launcherPackages", {
-    ensure: async (id: string) => ({
-      url: location.protocol + "//" + id + ".artcraft.invalid/",
-      version: "1",
-      checkedAt: 1,
-    }),
-    remove: async () => {},
-  });
+const ensure = vi.hoisted(() => {
+  const ensure = vi.fn(async (id: string, _mode: string) => ({
+    url: location.protocol + "//" + id + ".artcraft.invalid/",
+    version: "1",
+    checkedAt: 1,
+  }));
+  vi.stubGlobal("launcherPackages", { ensure, remove: async () => {} });
+  return ensure;
 });
 
 vi.mock("~/confirmDialog", () => ({ requestConfirmDialog: vi.fn() }));
@@ -283,8 +282,68 @@ it.each(["figcraft", "photocraft", "photo-copy-1"])(
   },
 );
 
+it("sends independent FigCraft menu choices and refuses a stale photo command after removal", async () => {
+  const app = editors.find((entry) => entry.id === "figcraft")!;
+  await acquire(app, "get");
+  const received: unknown[] = [];
+  let port!: MessagePort;
+  const guest = {
+    postMessage(_msg: unknown, _origin: string, ports: MessagePort[]) {
+      port = ports[0]!;
+      port.onmessage = ({ data }) => received.push(data);
+    },
+  } as unknown as Window;
+  const attach = () =>
+    attachEditorBridge(
+      guest,
+      app.id,
+      app.name,
+      location.protocol + "//figcraft.artcraft.invalid/",
+    )!;
+  let detach = attach();
+  const check = (photoCopy: boolean, colorVariants: boolean) =>
+    vi.waitFor(() =>
+      expect(received).toContainEqual({ type: "figcraftMods", photoCopy, colorVariants }),
+    );
+  try {
+    setEditor(app.id);
+    await check(false, false);
+    toggleMod(app.id, "color-variants", true);
+    await check(false, true);
+    toggleMod(app.id, "photo-copy", true);
+    await check(true, true);
+    detach();
+    port.close();
+    received.length = 0;
+    detach = attach();
+    await check(true, true);
+    toggleMod(app.id, "photo-copy", false);
+    await check(false, true);
+    ensure.mockClear();
+    const sendPhoto = () =>
+      port.postMessage({
+        type: "photo",
+        file: new File(["png"], "copy.png", { type: "image/png" }),
+      });
+    sendPhoto();
+    // A subsequent rejected mention is a barrier on the same MessagePort.
+    port.postMessage({ type: "mention", mention: {}, id: 42 });
+    await vi.waitFor(() => expect(received).toContainEqual({ type: "result", id: 42, ok: false }));
+    expect(ensure).not.toHaveBeenCalled();
+    toggleMod(app.id, "photo-copy", true);
+    sendPhoto();
+    await vi.waitFor(() => expect(ensure).toHaveBeenCalledExactlyOnceWith("photocraft", "manual"));
+  } finally {
+    detach();
+    port.close();
+    setEditor(null);
+    closeEditor(app.id);
+    await removeEditor(app);
+  }
+});
+
 it.each(["figcraft", "photocraft", "photo-copy-1"])(
-  "offers local agents in %s with no setup and gates them on its own installed mod",
+  "gates local agents in %s on explicit installation",
   async (id) => {
     const app = id.startsWith("photo-copy-") ? "photocraft" : id;
     const editor = editors.find((entry) => entry.id === app)!;
@@ -323,9 +382,8 @@ it.each(["figcraft", "photocraft", "photo-copy-1"])(
       setEditor(id);
       const empty = { type: "assistants", assistants: [] };
       const roster = { type: "assistants", assistants: [{ name: "Local", handle: "editor-pi" }] };
-      await vi.waitFor(() => expect(received).toContainEqual(roster));
-      expect(received).not.toContainEqual(empty);
-      toggleMod(app, "agent-mentions", false);
+      await vi.waitFor(() => expect(received).toContainEqual(empty));
+      expect(received).not.toContainEqual(roster);
       await vi.waitFor(() => expect(received.at(-1)).toEqual(empty));
       port.postMessage({ type: "mention", mention: { ...mention, deliveryId: "off" }, id: 0 });
       await vi.waitFor(() => expect(received).toContainEqual({ type: "result", id: 0, ok: false }));
@@ -384,7 +442,7 @@ it.each(["figcraft", "photocraft", "photo-copy-1"])(
   },
 );
 
-it("offers local agents in a PhotoCraft copy opened from FigCraft before PhotoCraft is installed", async () => {
+it("blocks local agents in a PhotoCraft copy opened from FigCraft before PhotoCraft is installed", async () => {
   const fig = editors.find((entry) => entry.id === "figcraft")!;
   await acquire(fig, "get");
   const deliver = vi.fn(async () => true);
@@ -417,7 +475,7 @@ it("offers local agents in a PhotoCraft copy opened from FigCraft before PhotoCr
     await vi.waitFor(() =>
       expect(received).toContainEqual({
         type: "assistants",
-        assistants: [{ name: "Local", handle: "editor-pi" }],
+        assistants: [],
       }),
     );
     port.postMessage({
@@ -432,12 +490,8 @@ it("offers local agents in a PhotoCraft copy opened from FigCraft before PhotoCr
       deliveryId: "copy",
     };
     port.postMessage({ type: "mention", mention, id: 1 });
-    await vi.waitFor(() => expect(received).toContainEqual({ type: "result", id: 1, ok: true }));
-    expect(deliver).toHaveBeenCalledExactlyOnceWith(
-      "photocraft",
-      "editor:" + id,
-      expect.objectContaining({ editorProvider: "pi", prompt: "Hi" }),
-    );
+    await vi.waitFor(() => expect(received).toContainEqual({ type: "result", id: 1, ok: false }));
+    expect(deliver).not.toHaveBeenCalled();
   } finally {
     detach();
     stop();
@@ -845,7 +899,8 @@ it.each(["excalidraw", "figcraft", "photocraft", "photo-copy-1"])(
       if (!(ports?.[0] instanceof MessagePort)) return;
       port = ports[0];
       port.onmessage = ({ data }) => {
-        if (data.type === "assistants" && app !== "excalidraw") return;
+        if (data.type === "figcraftMods" || (data.type === "assistants" && app !== "excalidraw"))
+          return;
         if (data.type === "readElements") {
           port?.postMessage(
             {
