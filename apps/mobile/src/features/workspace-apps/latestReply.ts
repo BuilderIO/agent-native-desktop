@@ -1,4 +1,4 @@
-import type { ThreadFeedEntry } from "../../lib/threadActivity";
+import type { ThreadFeedEntry } from "@t3tools/client-runtime/work-log/thread-feed";
 
 /** The newest assistant message as plain text for the app panel's chat bubble, or null. */
 export function latestAssistantReply(feed: ReadonlyArray<ThreadFeedEntry>): string | null {

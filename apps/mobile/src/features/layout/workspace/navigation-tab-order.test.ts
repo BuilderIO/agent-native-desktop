@@ -6,6 +6,7 @@ import {
   overflowNavigationTabs,
   enabledNavigationTabs,
   sharedSlotAbsentee,
+  effectiveHiddenNavigationTabs,
   toggleNavigationTabVisibility,
   resolveSelectedNavigationTab,
   resolveNavigationTabOrder,
@@ -46,6 +47,38 @@ describe("navigation tab order", () => {
         );
       }
     }
+  });
+
+  it("keeps the other shared entry available when its remembered holder is hidden", () => {
+    const hidden = effectiveHiddenNavigationTabs(
+      ["usage", "pullRequests"],
+      "threads",
+      "pullRequests",
+    );
+    expect(visibleNavigationTabs(undefined, hidden, 6)).toEqual([
+      "builder",
+      "threads",
+      "apps",
+      "issues",
+    ]);
+    const activeHidden = effectiveHiddenNavigationTabs(["issues"], "issues", "issues");
+    expect(visibleNavigationTabs(undefined, activeHidden, 6)).toEqual([
+      "builder",
+      "threads",
+      "apps",
+      "pullRequests",
+      "usage",
+    ]);
+    expect(
+      visibleNavigationTabs(
+        undefined,
+        effectiveHiddenNavigationTabs(["issues", "pullRequests"], "threads", "issues"),
+        6,
+      ),
+    ).toEqual(["builder", "threads", "apps", "usage"]);
+    expect(
+      visibleNavigationTabs(undefined, effectiveHiddenNavigationTabs([], "threads", "issues"), 6),
+    ).toEqual(["builder", "threads", "apps", "issues", "usage"]);
   });
 
   it("shows every real section without overflow and keeps Settings selected during editing", () => {

@@ -1,7 +1,14 @@
+import type { OrchestrationV2ProjectedTurnItem, OrchestrationV2TurnItem } from "@t3tools/contracts";
+import { MessageId, RunId, ThreadId, TurnItemId } from "@t3tools/contracts";
 import { ALWAYS_ON_WAKE_MARKER } from "@t3tools/shared/alwaysOnPolicy";
+import * as DateTime from "effect/DateTime";
 import { describe, expect, it } from "vite-plus/test";
 
-import type { ThreadFeedEntry } from "../../lib/threadActivity";
+import {
+  buildThreadFeed,
+  deriveThreadFeedPresentation,
+  type ThreadFeedEntry,
+} from "@t3tools/client-runtime/work-log/thread-feed";
 import { hideAlwaysOnWakeNoise } from "./hideWakeNoise";
 
 let counter = 0;
@@ -104,5 +111,84 @@ describe("hideAlwaysOnWakeNoise", () => {
     expect(
       hideAlwaysOnWakeNoise([wake(), message("assistant", "[SILENT]"), question, answer]),
     ).toEqual([question, answer]);
+  });
+
+  it("keeps a card's lead sentence in view once its run settles", () => {
+    const at = DateTime.makeUnsafe("2026-12-07T08:00:00.000Z");
+    const threadId = ThreadId.make("thread-1");
+    const runId = RunId.make("run-1");
+    const base = (id: string, ordinal: number) => ({
+      id: TurnItemId.make(id),
+      threadId,
+      runId,
+      ordinal,
+      status: "completed" as const,
+      createdAt: at,
+      updatedAt: at,
+    });
+    const projected = (
+      item: OrchestrationV2TurnItem,
+      position: number,
+    ): OrchestrationV2ProjectedTurnItem => ({
+      position,
+      visibility: "local",
+      sourceThreadId: threadId,
+      sourceItemId: item.id,
+      item,
+    });
+    const userMessage = (): OrchestrationV2TurnItem =>
+      ({
+        ...base("user", 0),
+        type: "user_message",
+        messageId: MessageId.make("user"),
+        text: `${ALWAYS_ON_WAKE_MARKER} Morning brief.`,
+        attachments: [],
+      }) as unknown as OrchestrationV2TurnItem;
+    const reply = (text: string, ordinal: number) =>
+      projected(
+        {
+          ...base(text, ordinal),
+          type: "assistant_message",
+          messageId: MessageId.make(text),
+          text,
+          streaming: false,
+        } as unknown as OrchestrationV2TurnItem,
+        ordinal,
+      );
+    const shared = {
+      ...base("shared", 3),
+      type: "dynamic_tool",
+      toolName: "t3_share_with_user",
+      input: { kind: "calendar_glance", title: "Overlap", summary: "", urgency: "normal" },
+      output: { shareStatus: "delivered", shareItemId: "card-shared" },
+    } as unknown as OrchestrationV2TurnItem;
+    const feed = hideAlwaysOnWakeNoise(
+      buildThreadFeed([
+        projected(userMessage(), 0),
+        reply("progress", 1),
+        reply("lead", 2),
+        projected(shared, 3),
+        reply("after", 4),
+      ]),
+    );
+    for (const toolCallVisibility of ["showAll", "zen"] as const) {
+      const shown = deriveThreadFeedPresentation(
+        feed,
+        null,
+        new Set(),
+        new Set(),
+        null,
+        false,
+        undefined,
+        { toolCallVisibility, revealedMessageId: null },
+      ).flatMap((entry) =>
+        entry.type === "message" && entry.message.role === "assistant"
+          ? [entry.message.text]
+          : entry.type === "proactive-card"
+            ? ["card"]
+            : [],
+      );
+      expect(shown).toEqual(["lead", "card", "after"]);
+    }
   });
 });

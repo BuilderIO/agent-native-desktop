@@ -4,10 +4,8 @@ import { AsyncResult } from "effect/reactivity";
 import { Platform } from "react-native";
 import {
   NAVIGATION_TAB_LABELS,
-  navigationCustomizationAvailable,
-  resolveHiddenNavigationTabs,
+  effectiveHiddenNavigationTabs,
   enabledNavigationTabs,
-  sharedSlotAbsentee,
   type NavigationTab,
 } from "./navigation-tab-order";
 import type { AppSymbolName } from "../../../components/ui/AppSymbol";
@@ -58,10 +56,8 @@ export function useHiddenNavigationTabs() {
   const hidden =
     saved?.hiddenNavigationTabs === undefined || saved.hiddenNavigationTabs.length === 0
       ? DEFAULT_HIDDEN_NAVIGATION_TABS
-      : navigationCustomizationAvailable()
-        ? resolveHiddenNavigationTabs(saved.hiddenNavigationTabs)
-        : [];
-  return [...hidden, sharedSlotAbsentee(selected, saved?.sharedSlotTab)];
+      : saved.hiddenNavigationTabs;
+  return effectiveHiddenNavigationTabs(hidden, selected, saved?.sharedSlotTab);
 }
 
 export function useEnabledNavigationTabs() {
