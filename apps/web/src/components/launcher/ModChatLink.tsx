@@ -18,7 +18,7 @@ export function ModChatLink({
     return (
       <button
         type="button"
-        className="inline-flex h-7 min-w-0 cursor-pointer items-center rounded-md px-1 text-xs font-medium hover:underline focus-visible:inset-ring-2 focus-visible:inset-ring-current"
+        className="inline-flex h-7 min-w-0 cursor-pointer items-center rounded-md px-1 text-xs font-medium focus-visible:inset-ring-2 focus-visible:inset-ring-current"
         onClick={onClick}
       >
         <span className="truncate">{label}</span>

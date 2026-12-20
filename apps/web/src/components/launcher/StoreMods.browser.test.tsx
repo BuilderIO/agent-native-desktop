@@ -136,9 +136,16 @@ it("opens a filtered-out mod from one batch and undoes only the app’s last cha
   const toggle = screen.getByRole("button", { name: "Show mods" });
   await expect.element(toggle).toBeVisible();
   await screen.rerender(view("present frames"));
+  await toggle.hover();
+  expect(getComputedStyle(toggle.element()).cursor).toBe("pointer");
+  expect(getComputedStyle(toggle.element()).textDecorationLine).toBe("none");
   await toggle.click();
   const batch = screen.getByRole("list", { name: "Mods in this batch" });
   const code = batch.getByRole("button", { name: "Code window" });
+  const title = code.getByText("Code window");
+  await title.hover();
+  expect(getComputedStyle(code.element()).cursor).toBe("pointer");
+  expect(getComputedStyle(title.element()).textDecorationLine).toBe("none");
   const scroller = screen.container.firstElementChild!;
   scroller.scrollTop = 100;
   (code.element() as HTMLElement).focus({ preventScroll: true });

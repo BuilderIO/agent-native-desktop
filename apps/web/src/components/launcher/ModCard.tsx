@@ -317,12 +317,10 @@ export function ModCard(props: ModCardProps) {
           type="button"
           ref={restoreTrigger}
           onClick={showDetails}
-          className="group/mod flex min-w-0 items-center gap-2 rounded-md py-1 text-start focus-visible:outline-2 focus-visible:outline-ring"
+          className="flex min-w-0 cursor-pointer items-center gap-2 rounded-md py-1 text-start focus-visible:outline-2 focus-visible:outline-ring"
         >
           {promoId && <ModArtwork id={promoId} small="mini" />}
-          <span className="min-w-0 wrap-anywhere font-medium group-hover/mod:underline">
-            {name}
-          </span>
+          <span className="min-w-0 wrap-anywhere font-medium">{name}</span>
         </button>
         <div className="max-w-1/2 shrink-0 empty:hidden">{action}</div>
       </>
