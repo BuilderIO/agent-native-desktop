@@ -3,20 +3,17 @@ import { T3_APP_NAME } from "@agent-native/shell/appNames";
 import { t3Artwork } from "@agent-native/shell/sourcePackages";
 import { ReviewedProgress } from "./ReviewedProgress";
 import { useGT } from "gt-react";
-import { CheckIcon, ChevronRightIcon, PuzzleIcon } from "lucide-react";
+import { CheckIcon, ChevronRightIcon } from "lucide-react";
 import { sha256 } from "@noble/hashes/sha2";
 import { bytesToHex } from "@noble/hashes/utils";
 
 import { guestCrops } from "./StoreModArt";
 import { ModArtwork } from "./ModArtwork";
-import corners from "./icons/mods/corners.svg";
-import scrollbar from "./icons/mods/scrollbar.svg";
 import { summaryFor } from "./storeDescriptions";
 import { ModScreenshot } from "./ModScreenshot";
 import { ModPatchReview, ModPatchSummary } from "./ModPatchReview";
 import { StoreActionButton } from "./StoreActionButton";
 import { ModCard } from "./ModCard";
-import { ModIcon } from "./ModListing";
 import type { ReviewedMods } from "./useReviewedMods";
 import { ReviewedAction, useReviewedAction } from "./ReviewedAction";
 import type { SourceMod } from "./sourceClient";
@@ -92,81 +89,15 @@ export function T3ModComparison({ name }: { name: string }) {
   );
 }
 
-const icons = {
-  corners,
-  scrollbar,
-};
-
-export function T3ModArtwork({ kind }: { kind: Artwork }) {
-  if (
-    kind === "browser-element-picker" ||
-    kind === "simple-sidebar" ||
-    kind === "agent-inbox" ||
-    kind === "last-project"
-  ) {
-    return <ModArtwork id={kind} small />;
-  }
-  if (kind === "corners" || kind === "scrollbar") {
-    return <img alt="" className="size-11 shrink-0 rounded-xl shadow-xs" src={icons[kind]} />;
-  }
-  if (kind === "stay") return <ModIcon id="stay" />;
-  if (kind === "custom" || kind === "inbox" || kind === "sidebar") {
-    return (
-      <span
-        aria-hidden
-        className="grid size-11 shrink-0 place-items-center rounded-xl bg-linear-to-br from-success to-info text-background shadow-xs"
-      >
-        <PuzzleIcon className="size-6" />
-      </span>
-    );
-  }
-  const rows = kind === "rows";
-  return (
-    <svg
-      aria-hidden
-      viewBox="0 0 48 48"
-      className={`size-11 shrink-0 rounded-xl bg-linear-to-br shadow-xs ${rows ? "from-info to-info-foreground" : "from-warning to-destructive"}`}
-    >
-      <rect x="7" y="9" width="38" height="34" rx="5" fill="var(--foreground)" opacity=".09" />
-      <rect x="6" y="7" width="38" height="34" rx="5" fill="var(--background)" />
-      {rows
-        ? [14, 21, 28, 35].map((y) => (
-            <g key={y}>
-              {y === 21 ? (
-                <rect x="8" y={y - 3} width="34" height="6" rx="2" fill="var(--accent)" />
-              ) : null}
-              <circle
-                cx="12"
-                cy={y}
-                r="1.4"
-                fill={y === 21 ? "var(--info)" : "var(--muted-foreground)"}
-              />
-              <rect
-                x="16"
-                y={y - 1}
-                width={y === 28 ? 9 : 14}
-                height="2"
-                rx="1"
-                fill="var(--foreground)"
-              />
-              <rect x="35" y={y - 1} width="5" height="2" rx="1" fill="var(--border)" />
-            </g>
-          ))
-        : [13, 27].map((y) => (
-            <g key={y}>
-              <rect x="11" y={y} width="22" height="2.5" rx="1.25" fill="var(--foreground)" />
-              <rect
-                x="11"
-                y={y + 5}
-                width={y === 13 ? 15 : 21}
-                height="5"
-                rx="2.5"
-                fill={y === 13 ? "var(--destructive)" : "var(--warning)"}
-              />
-            </g>
-          ))}
-    </svg>
-  );
+export function T3ModArtwork({ kind, mod }: { kind: Artwork; mod: SourceMod }) {
+  // Avoid hashing a large patch just to render its card.
+  const id =
+    kind !== "custom"
+      ? kind
+      : mod.patch.length > 128 * 1024
+        ? JSON.stringify(["t3", mod.base, mod.name, mod.patch.length, mod.patch.slice(-256)])
+        : reviewedT3Id(mod);
+  return <ModArtwork id={id} small />;
 }
 
 export function InstalledMod() {
@@ -244,7 +175,7 @@ export function T3ModCard({
     <ModCard
       name={mod.name}
       summary={summary}
-      icon={<T3ModArtwork kind={kind} />}
+      icon={<T3ModArtwork kind={kind} mod={mod} />}
       onDetail={onDetail}
       appId="t3"
       palette={palette}

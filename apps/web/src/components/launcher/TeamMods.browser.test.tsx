@@ -67,7 +67,10 @@ it("shows a teammate's saved listing as written, with no withdraw for non-author
   await expect.element(screen.getByText("layout")).toBeVisible();
   await expect.element(screen.getByText("density")).toBeVisible();
   await expect.element(screen.getByText("Preview")).not.toBeInTheDocument();
-  expect(screen.container.querySelector("img")?.getAttribute("src")).toBe(png);
+  await expect.element(screen.getByText("🪄")).toBeVisible();
+  await expect
+    .element(screen.getByRole("img", { name: "Compact rows" }))
+    .toHaveAttribute("src", png);
   expect(screen.container.textContent).toContain("Avery A");
   expect(screen.container.textContent).toContain("2");
   expect(screen.getByRole("button", { name: "Withdraw" }).elements()).toHaveLength(0);
@@ -299,4 +302,17 @@ it("makes no team request when the share control mounts, only when the author cl
   await screen.getByRole("button", { name: "Share with team" }).click();
   await expect.element(screen.getByText(/local team preview/)).toBeVisible();
   expect(mocks.source).toHaveBeenCalledExactlyOnceWith({ action: "teamList", id: "t3" });
+});
+
+it("distinguishes team mods even when their authors choose the same emoji", async () => {
+  using _source = freshSource();
+  await using screen = await render(view([entry(), entry({ key: "k2", id: "id2" })]));
+  await teamToggle(screen).click();
+  await expect.element(screen.getByText("🪄").last()).toBeVisible();
+  const icons = Array.from(
+    screen.container.querySelectorAll<HTMLImageElement>('[data-team-key] img[alt=""]'),
+    (img) => img.src,
+  );
+  expect(icons).toHaveLength(2);
+  expect(icons[0]).not.toBe(icons[1]);
 });

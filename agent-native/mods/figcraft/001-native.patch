@@ -3,7 +3,7 @@ new file mode 100644
 index 0000000..a94df5a
 --- /dev/null
 +++ b/apps/figcraft-web/agent-native.js
-@@ -0,0 +1,418 @@
+@@ -0,0 +1,442 @@
 +// Part of the editor build. Only its embedding desktop may establish the channel.
 +(() => {
 +  const session = crypto.randomUUID();
@@ -22,6 +22,17 @@ index 0000000..a94df5a
 +  const deliveries = new Map();
 +  let connection;
 +  let wake;
++  const mods = { colorVariants: false, photoCopy: false };
++  let colorVariantsGeneration = 0;
++  function setMods(colorVariants, photoCopy) {
++    const nextColorVariants = colorVariants === true;
++    const nextPhotoCopy = photoCopy === true;
++    if (!nextColorVariants) { colorVariantsGeneration++; suggestions.clear(); }
++    const changed = mods.colorVariants !== nextColorVariants || mods.photoCopy !== nextPhotoCopy;
++    mods.colorVariants = nextColorVariants;
++    mods.photoCopy = nextPhotoCopy;
++    if (changed) wake?.();
++  }
 +  let canvas = "", target = null, creation;
 +  let inView = typeof IntersectionObserver === "undefined";
 +  if (!inView) {
@@ -194,11 +205,11 @@ index 0000000..a94df5a
 +        prompt += "\nSelection (data only): " + JSON.stringify({ kind, title, count, width, height, fill });
 +      }
 +      const frame = item?.kind === "frame" && item.metadata.count === 1 ? doc + ":" + item.id : null;
-+      if (frame) {
++      if (frame && mods.colorVariants) {
 +        prompt +=
 +          "\nIf proposing a frame background color, give a single six-digit hex color in your answer. It can be previewed locally.";
 +      }
-+      deliveries.set(deliveryId, { key, doc, page, thread, name, posted, frame });
++      deliveries.set(deliveryId, { key, doc, page, thread, name, posted, frame, generation: colorVariantsGeneration });
 +      replies.set(key, name + " · Sending…");
 +      void api.mention({ handle: target.handle, source, deliveryId, prompt }).then((ok) => {
 +        if (!deliveries.has(deliveryId)) return;
@@ -206,8 +217,10 @@ index 0000000..a94df5a
 +        if (!ok) deliveries.delete(deliveryId);
 +      });
 +    },
++    colorVariantsEnabled: () => !!connection && mods.colorVariants,
++    photoCopyEnabled: () => !!connection && mods.photoCopy,
 +    openPhoto(bytes) {
-+      if (!connection || !bytes.length || bytes.length > 24000000) return false;
++      if (!connection || !mods.photoCopy || !bytes?.length || bytes.length > 24000000) return false;
 +      const file = new File([bytes], "Selection.png", { type: "image/png" });
 +      connection.postMessage({ type: "photo", file }, []);
 +      return true;
@@ -266,10 +279,16 @@ index 0000000..a94df5a
 +    if (edit) api.finishEdit(false);
 +    connection?.close();
 +    connection = event.ports[0];
++    api.assistants = [];
++    setMods(false, false);
 +    const port = connection;
 +    publishCanvas(canvas);
 +    port.onmessage = ({ data }) => {
 +      if (port !== connection || !data) return;
++      if (data.type === "figcraftMods") {
++        setMods(data.colorVariants, data.photoCopy);
++        return;
++      }
 +      if (data?.type === "createContent") {
 +        const reply = (ok) => port.postMessage({ type: "editResult", id: data.id, ok });
 +        const { elements } = data;
@@ -349,7 +368,7 @@ index 0000000..a94df5a
 +            author: name + " (assistant)",
 +            text: data.text,
 +          });
-+          const colors = data.text.match(/#[0-9a-f]{6}\b/gi);
++          const colors = mods.colorVariants && delivery.generation === colorVariantsGeneration && data.text.match(/#[0-9a-f]{6}\b/gi);
 +          if (frame && colors?.length === 1) suggestions.set(frame, colors[0]);
 +        }).then(() => replies.delete(key), () => replies.set(key, name + " · " + data.text));
 +      }
@@ -360,10 +379,7 @@ index 0000000..a94df5a
 +    };
 +    api.selection(selected);
 +  });
-+})();
-+// A proposal is an ordinary editable frame. Never delete a copy changed after creation.
-+(() => {
-+  const api = window.agentNative;
++  // A proposal is an ordinary editable frame. Never delete a copy changed after creation.
 +  const copies = new Map();
 +  const editor = (document) => ({
 +    get: (id) => window.figcraft.request("node.get", { document, id, depth: 32 }),
@@ -389,11 +405,18 @@ index 0000000..a94df5a
 +    });
 +  };
 +  api.preview = (doc, key) => {
++    const activePort = connection;
++    const activeGen = colorVariantsGeneration;
++    if (!activePort || !mods.colorVariants) return false;
++    const previewActive = () =>
++      connection === activePort && colorVariantsGeneration === activeGen && mods.colorVariants;
 +    queueMicrotask(async () => {
++      if (!previewActive()) return;
 +      const document = Number(doc),
 +        id = Number(key);
 +      const { get, run } = editor(document);
 +      const source = await get(id);
++      if (!previewActive()) return;
 +      if (source.locked || source.type.toLowerCase() !== "frame") return;
 +      const fill = api.suggestedColor(doc, key) ?? "#A0CEEC";
 +      const result = await run("command.batch", {
@@ -420,6 +443,7 @@ index 0000000..a94df5a
 +      await run("select.set", { ids: [id, copy] });
 +      await run("view.zoomSelection", {});
 +    });
++    return true;
 +  };
 +})();
 diff --git a/apps/figcraft-web/index.html b/apps/figcraft-web/index.html
@@ -439,7 +463,7 @@ diff --git a/apps/figcraft-web/src/web.rs b/apps/figcraft-web/src/web.rs
 index b741a54..3329aa7 100644
 --- a/apps/figcraft-web/src/web.rs
 +++ b/apps/figcraft-web/src/web.rs
-@@ -5,6 +5,247 @@ use figcraft_engine::cmd::file::FileSnapshot;
+@@ -5,6 +5,251 @@ use figcraft_engine::cmd::file::FileSnapshot;
  use figcraft_ui_egui::{ContentsFuture, Delivery, FigApp, Services, TextFuture};
  use wasm_bindgen::JsCast as _;
 
@@ -467,6 +491,10 @@ index b741a54..3329aa7 100644
 +    fn report_selection(data: &str);
 +    #[wasm_bindgen(js_namespace = agentNative, js_name = response)]
 +    fn response(doc: &str, thread: &str, page: &str) -> String;
++    #[wasm_bindgen(js_namespace = agentNative, js_name = colorVariantsEnabled)]
++    fn color_variants_enabled() -> bool;
++    #[wasm_bindgen(js_namespace = agentNative, js_name = photoCopyEnabled)]
++    fn photo_copy_enabled() -> bool;
 +    #[wasm_bindgen(js_namespace = agentNative, js_name = preview)]
 +    fn preview_layout(doc: &str, id: &str);
 +    #[wasm_bindgen(js_namespace = agentNative, js_name = proposals)]
@@ -687,7 +715,7 @@ index b741a54..3329aa7 100644
  const CANVAS_ID: &str = "figcraft_canvas";
  const LOADING_ID: &str = "figcraft_loading";
  /// What the page shows once it stopped on an internal error (styled in `index.html`).
-@@ -69,6 +310,9 @@ pub fn start() {
+@@ -69,6 +314,9 @@ pub fn start() {
                  options,
                  Box::new(move |cc| {
                      // The UI runtime FigCraft's egui UI is hosted by; the page owns the canvas, so it has no window system.
@@ -697,7 +725,7 @@ index b741a54..3329aa7 100644
                      figcraft_ui_egui::framework::install_headless(&cc.egui_ctx);
                      if let Some(rs) = &cc.wgpu_render_state {
                          log::info!("figcraft-web: wgpu backend {:?}", rs.adapter.get_info().backend);
-@@ -275,6 +519,7 @@ impl eframe::App for WebShell {
+@@ -275,6 +523,7 @@ impl eframe::App for WebShell {
      /// so hidden tabs still advance autosave, live and control deadlines without painting, and
      /// report unsaved changes to the host. `FigApp::ui` does not repeat it.
      fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
@@ -705,7 +733,7 @@ index b741a54..3329aa7 100644
          // Every frame, hidden or not, starts here: what the last one left is what a panic keeps.
          UNSAVED.with(|u| u.try_borrow_mut().map(|mut u| u.follow(&self.fig.session))).ok();
          // Files the host sent join the app's own open queue (a dropped file's), and its answers to
-@@ -317,6 +562,9 @@ impl eframe::App for WebShell {
+@@ -317,6 +566,9 @@ impl eframe::App for WebShell {
      fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
          self.fig.control_queue.extend(crate::api::take_requests());
          self.fig.ui(ui);
@@ -715,7 +743,7 @@ index b741a54..3329aa7 100644
          // The fonts on this computer that text asked for this frame are read; once one is in,
          // auto-sizing text measured in a fallback fits it.
          crate::local_fonts::load_wanted(ui.ctx());
-@@ -380,11 +628,36 @@ impl Services for WebServices {
+@@ -380,11 +632,41 @@ impl Services for WebServices {
          if let Some(bridge) = &self.host {
              return bridge.post_document(name, bytes, file, now_ms(), &self.ctx);
          }
@@ -735,7 +763,11 @@ index b741a54..3329aa7 100644
 +    fn mention_assistant(&self, name: &str, doc: u64, thread: u64, text: &str, page: u64) {
 +        notify_assistant(name, &doc.to_string(), &thread.to_string(), text, &page.to_string());
 +    }
-+    fn preview_layout(&self, doc: u64, id: u64) { preview_layout(&doc.to_string(), &id.to_string()); }
++    fn color_variants_enabled(&self) -> bool { color_variants_enabled() }
++    fn photo_copy_enabled(&self) -> bool { photo_copy_enabled() }
++    fn preview_layout(&self, doc: u64, id: u64) {
++        if color_variants_enabled() { preview_layout(&doc.to_string(), &id.to_string()); }
++    }
 +    fn request_system_paste(&mut self) -> bool {
 +        let Some(window) = web_sys::window() else { return false };
 +        let Ok(api) = js_sys::Reflect::get(&window, &"agentNative".into()) else { return false };
@@ -743,6 +775,7 @@ index b741a54..3329aa7 100644
 +        method.dyn_ref::<js_sys::Function>().and_then(|ask| ask.call0(&api).ok()).and_then(|ok| ok.as_bool()).unwrap_or(false)
 +    }
 +    fn edit_photo(&mut self, png: &[u8]) {
++        if !photo_copy_enabled() { return; }
 +        let Some(window) = web_sys::window() else { return };
 +        let Ok(api) = js_sys::Reflect::get(&window, &"agentNative".into()) else { return };
 +        let Ok(method) = js_sys::Reflect::get(&api, &"openPhoto".into()) else { return };
@@ -855,12 +888,13 @@ index bdd11ae..782d86c 100644
          "edit.paste" => paste(app, None, None),
          "edit.pasteReplace" => clipboard::paste_replace(app),
          "file.close" if app.session.ds().is_ok_and(|d| d.is_dirty() && d.branch_of.is_none()) => {
-@@ -634,6 +637,30 @@ pub fn popups(app: &mut FigApp, ctx: &egui::Context) {
+@@ -634,6 +637,32 @@ pub fn popups(app: &mut FigApp, ctx: &egui::Context) {
                          separator(ui);
                          continue;
                      }
 +                    #[cfg(target_arch = "wasm32")]
-+                    if *id == COPY_AS && let Ok(ds) = app.session.ds()
++                    if *id == COPY_AS && app.services.color_variants_enabled()
++                        && let Ok(ds) = app.session.ds()
 +                        && let [node] = ds.selection.as_slice()
 +                        && ds.doc.node(*node).is_some_and(|n| matches!(n.kind,figcraft_doc::NodeKind::Frame) && !n.locked)
 +                        && item(ui, "Preview color variant", "", true, false, &t) {
@@ -868,7 +902,8 @@ index bdd11ae..782d86c 100644
 +                        close = true;
 +                    }
 +                    #[cfg(target_arch = "wasm32")]
-+                    if *id == COPY_AS && item(ui, "Edit copy in PhotoCraft", "", has_sel, false, &t) {
++                    if *id == COPY_AS && app.services.photo_copy_enabled()
++                        && item(ui, "Edit copy in PhotoCraft", "", has_sel, false, &t) {
 +                        if !app.control_synthetic {
 +                            let ids = app.session.selection();
 +                            let image = app.session.doc().ok().and_then(|d| {
@@ -890,13 +925,15 @@ diff --git a/crates/ui-egui/src/services.rs b/crates/ui-egui/src/services.rs
 index f0defc5..4a53d0d 100644
 --- a/crates/ui-egui/src/services.rs
 +++ b/crates/ui-egui/src/services.rs
-@@ -47,6 +47,14 @@ pub trait Services {
+@@ -47,6 +47,16 @@ pub trait Services {
      fn pick_folder(&mut self, _title: &str) -> DialogFuture {
          Box::pin(std::future::ready(None))
      }
 +    fn assistant_response(&self, _doc: u64, _thread: u64, _page: u64) -> String { String::new() }
 +    fn assistant_names(&self) -> Vec<String> { Vec::new() }
 +    fn mention_assistant(&self, _name: &str, _doc: u64, _thread: u64, _text: &str, _page: u64) {}
++    fn color_variants_enabled(&self) -> bool { false }
++    fn photo_copy_enabled(&self) -> bool { false }
 +    fn preview_layout(&self, _doc: u64, _id: u64) {}
 +    fn edit_photo(&mut self, _png: &[u8]) {}
 +    /// Ask the embedding desktop to run a native paste for this user click, so the browser's own
@@ -989,7 +1026,7 @@ index 2861109..1685886 100644
      let width = main_width(groups, board);
      let rect = pill(ui, &mut app.ui.nav, canvas, width, t);
      let cy = rect.center().y;
-+    let ordered = comment_up_front(groups, width > rect.width());
++    let ordered = comment_up_front(groups, width > rect.width() && !app.services.assistant_names().is_empty());
 +    let groups = &ordered[..];
      let scroll = pill_scroll(ui, rect, width);
      let outer_clip = ui.clip_rect();

@@ -30,9 +30,11 @@ function editor(id: string) {
     parent,
     crypto,
     Blob,
+    File,
     Event,
     setTimeout,
     clearTimeout,
+    queueMicrotask,
     performance: { now: () => now },
     URL: { createObjectURL: () => "blob:" + clicked.length, revokeObjectURL },
     document: Object.assign(visibility, {
@@ -49,6 +51,14 @@ function editor(id: string) {
   const api = (
     win as EventTarget & {
       agentNative: {
+        setWake: (callback: () => void) => void;
+        colorVariantsEnabled: () => boolean;
+        photoCopyEnabled: () => boolean;
+        openPhoto: (bytes: Uint8Array) => boolean;
+        preview: (doc: string, id: string) => boolean;
+        proposals: (doc: string) => string;
+        decide: (doc: string, id: string, keep: boolean) => void;
+
         comment: (name: string, doc: string, thread: string, text: string, page?: string) => void;
         response: (doc: string, thread: string, page?: string) => string;
         suggestedColor: (doc: string, id: string) => string | undefined;
@@ -65,6 +75,8 @@ function editor(id: string) {
     }
   ).agentNative;
   return {
+    api,
+    request,
     connect() {
       const postMessage = vi.fn();
       const port = {
@@ -96,6 +108,7 @@ function editor(id: string) {
           },
         });
       return {
+        close: port.close,
         visibility,
         select,
         send,
@@ -361,6 +374,7 @@ it.each(["unchanged", "edited", "deleted", "reused on another page"])(
     const { receive, api, postMessage, request } = editor("figcraft").connect();
     receive({ type: "assistants", assistants: [{ name: "Local", handle: "editor-pi" }] });
     api.selection({ documentId: "7", id: "2", kind: "frame", metadata: { count: 1 } });
+    receive({ type: "figcraftMods", colorVariants: true, photoCopy: false });
     const text = "@Local Suggest a color";
     api.comment("Local", "7", "1", text, "10");
     const message = postMessage.mock.calls.at(-1)![0];
@@ -719,4 +733,182 @@ it("accepts a PhotoCraft layer snapshot only for the active document and canvas"
       stale ? { ok: false } : { ok: true, data: snapshot },
     );
   }
+});
+
+function loadFigCraftGuest() {
+  const guest = editor("figcraft");
+  const wake = vi.fn();
+  guest.api.setWake(wake);
+  return { ...guest, wake };
+}
+
+function mockPreviewRequests(request: ReturnType<typeof vi.fn>, copyId: number) {
+  const copyNode = { id: copyId, type: "FRAME", name: "Card · #A0CEEC", width: 200, locked: false };
+  request.mockImplementation(async (command, input) => {
+    if (command === "node.get") {
+      const { id } = input as { id: number };
+      return id === copyId
+        ? copyNode
+        : { id, type: "FRAME", name: "Card", width: 200, locked: false };
+    }
+    if (command === "engine.execute") {
+      const { command: exec } = input as { command: string };
+      if (exec === "command.batch") return [{ ids: [copyId] }];
+      return {};
+    }
+    return {};
+  });
+}
+
+it("keeps color variants and photo copy hidden and inactive by default and toggles them independently", async () => {
+  const { api, wake, request, connect } = loadFigCraftGuest();
+  const png = new Uint8Array([137, 80, 78, 71]);
+
+  expect(api.colorVariantsEnabled()).toBe(false);
+  expect(api.photoCopyEnabled()).toBe(false);
+  expect(api.preview("7", "2")).toBe(false);
+  expect(api.openPhoto(png)).toBe(false);
+  expect(request).not.toHaveBeenCalled();
+
+  const port = connect();
+  expect(api.colorVariantsEnabled()).toBe(false);
+  expect(api.photoCopyEnabled()).toBe(false);
+  expect(api.preview("7", "2")).toBe(false);
+  expect(api.openPhoto(png)).toBe(false);
+
+  port.receive({ type: "figcraftMods", colorVariants: "yes", photoCopy: 1 });
+  expect(api.colorVariantsEnabled()).toBe(false);
+  expect(api.photoCopyEnabled()).toBe(false);
+
+  wake.mockClear();
+  port.receive({ type: "figcraftMods", colorVariants: false, photoCopy: true });
+  expect(api.colorVariantsEnabled()).toBe(false);
+  expect(api.photoCopyEnabled()).toBe(true);
+  expect(wake).toHaveBeenCalledTimes(1);
+  expect(api.preview("7", "2")).toBe(false);
+  expect(request).not.toHaveBeenCalled();
+
+  port.postMessage.mockClear();
+  expect(api.openPhoto(png)).toBe(true);
+  expect(port.postMessage).toHaveBeenCalledWith({ type: "photo", file: expect.any(File) }, []);
+
+  wake.mockClear();
+  port.receive({ type: "figcraftMods", colorVariants: true, photoCopy: false });
+  expect(api.colorVariantsEnabled()).toBe(true);
+  expect(api.photoCopyEnabled()).toBe(false);
+  expect(wake).toHaveBeenCalledTimes(1);
+
+  port.postMessage.mockClear();
+  expect(api.openPhoto(png)).toBe(false);
+  expect(port.postMessage).not.toHaveBeenCalled();
+
+  mockPreviewRequests(request, 99);
+  expect(api.preview("7", "2")).toBe(true);
+  await vi.waitFor(() => expect(JSON.parse(api.proposals("7"))).toEqual([99]));
+  expect(request).toHaveBeenCalledWith(
+    "engine.execute",
+    expect.objectContaining({ document: 7, command: "command.batch" }),
+  );
+});
+
+it("resets both flags on reconnect, ignores stale ports, aborts in-flight previews before mutation, and allows settling prior previews", async () => {
+  const { api, wake, request, connect } = loadFigCraftGuest();
+  const png = new Uint8Array([1, 2, 3, 4]);
+
+  const port1 = connect();
+  port1.receive({ type: "figcraftMods", colorVariants: true, photoCopy: true });
+  mockPreviewRequests(request, 55);
+  expect(api.preview("7", "2")).toBe(true);
+  await vi.waitFor(() => expect(JSON.parse(api.proposals("7"))).toEqual([55]));
+
+  // Start a second preview that pauses on node.get so we can revoke before command.batch runs.
+  let resolveSource!: (value: unknown) => void;
+  const sourcePromise = new Promise((resolve) => {
+    resolveSource = resolve;
+  });
+  request.mockReset();
+  request.mockImplementationOnce(() => sourcePromise);
+  expect(api.preview("7", "3")).toBe(true);
+  await vi.waitFor(() => expect(request).toHaveBeenCalledTimes(1));
+
+  wake.mockClear();
+  const port2 = connect();
+  expect(port1.close).toHaveBeenCalledTimes(1);
+  expect(api.colorVariantsEnabled()).toBe(false);
+  expect(api.photoCopyEnabled()).toBe(false);
+  expect(wake).toHaveBeenCalled();
+  expect(api.openPhoto(png)).toBe(false);
+  expect(api.preview("7", "2")).toBe(false);
+
+  // Even if port2 enables colorVariants before port1's node.get resolves, port1's preview must not mutate.
+  port2.receive({ type: "figcraftMods", colorVariants: true, photoCopy: false });
+  resolveSource({ id: 3, type: "FRAME", name: "Hero", width: 300, locked: false });
+  await Promise.resolve();
+  await Promise.resolve();
+  expect(request).toHaveBeenCalledTimes(1);
+
+  // Disabling via port2 keeps flags off, and stale port1 messages are ignored.
+  port2.receive({ type: "figcraftMods", colorVariants: false, photoCopy: false });
+  port1.receive({ type: "figcraftMods", colorVariants: true, photoCopy: true });
+  expect(api.colorVariantsEnabled()).toBe(false);
+  expect(api.photoCopyEnabled()).toBe(false);
+  expect(api.openPhoto(png)).toBe(false);
+  expect(api.preview("7", "2")).toBe(false);
+
+  // Prior previews created before disable/reconnect remain settleable (both Keep and Discard).
+  port2.receive({ type: "figcraftMods", colorVariants: true, photoCopy: false });
+  request.mockReset();
+  mockPreviewRequests(request, 66);
+  expect(api.preview("7", "4")).toBe(true);
+  await vi.waitFor(() => expect(JSON.parse(api.proposals("7"))).toEqual([55, 66]));
+
+  // Turning colorVariants off while another preview is awaiting node.get aborts before command.batch.
+  let resolveDisabledSource!: (value: unknown) => void;
+  const disabledSourcePromise = new Promise((resolve) => {
+    resolveDisabledSource = resolve;
+  });
+  request.mockReset();
+  request.mockImplementationOnce(() => disabledSourcePromise);
+  expect(api.preview("7", "5")).toBe(true);
+  await vi.waitFor(() => expect(request).toHaveBeenCalledTimes(1));
+  port2.receive({ type: "figcraftMods", colorVariants: false, photoCopy: false });
+  resolveDisabledSource({ id: 5, type: "FRAME", name: "Banner", width: 320, locked: false });
+  await Promise.resolve();
+  await Promise.resolve();
+  expect(request).toHaveBeenCalledTimes(1);
+
+  // Settle both prior previews while colorVariants is off: Keep drops tracking without deleting; Discard deletes.
+  api.decide("7", "66", true);
+  expect(JSON.parse(api.proposals("7"))).toEqual([55]);
+  request.mockReset();
+  mockPreviewRequests(request, 55);
+  api.decide("7", "55", false);
+  await vi.waitFor(() =>
+    expect(request).toHaveBeenCalledWith("engine.execute", {
+      document: 7,
+      command: "edit.delete",
+      params: { ids: [55] },
+    }),
+  );
+  expect(JSON.parse(api.proposals("7"))).toEqual([]);
+});
+
+it("gates the comment color-preview hint on colorVariants without breaking comment mentions", () => {
+  const { api, connect } = loadFigCraftGuest();
+  const port = connect();
+  port.receive({ type: "assistants", assistants: [{ name: "Local", handle: "editor-pi" }] });
+  api.selection({ documentId: "7", id: "2", kind: "frame", metadata: { count: 1 } });
+
+  port.postMessage.mockClear();
+  api.comment("Local", "7", "1", "@Local Suggest a color", "10");
+  expect(port.postMessage.mock.calls.at(-1)?.[0].mention.prompt).not.toContain(
+    "It can be previewed locally.",
+  );
+
+  port.receive({ type: "figcraftMods", colorVariants: true, photoCopy: false });
+  port.postMessage.mockClear();
+  api.comment("Local", "7", "2", "@Local Suggest a color", "10");
+  expect(port.postMessage.mock.calls.at(-1)?.[0].mention.prompt).toContain(
+    "It can be previewed locally.",
+  );
 });

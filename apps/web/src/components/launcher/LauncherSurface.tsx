@@ -40,6 +40,7 @@ import {
   showModsDrawer,
   subscribeLauncherControl,
   canMatchTheme,
+  editorMatchesTheme,
   isAppTab,
   usesLocalWeb,
   isLocalApp,
@@ -821,7 +822,7 @@ export function LauncherSurface({
                           }
                           appearance={
                             canMatchTheme({ app, url, version })
-                              ? !library.installed[app.id]?.mods.includes("independent-theme")
+                              ? editorMatchesTheme(app.id)
                                 ? appearance
                                 : null
                               : undefined

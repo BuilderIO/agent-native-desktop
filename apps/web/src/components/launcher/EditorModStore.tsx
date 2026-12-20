@@ -3,7 +3,8 @@ import { NativePaneAction } from "./NativeReloadBar";
 import { NativeRollback } from "./NativeRollback";
 import { hasLocalWebMods, useHostModCards } from "./LocalWebMods";
 import { NativeModCard } from "./NativeMods";
-import { AgentMentionsMod, matchesAgentMentions } from "./AgentMentionsMod";
+import { EditorRecommendation, editorRecommendations } from "./EditorRecommendations";
+import { runtimeModEnabled } from "./runtimeMods";
 import { useStableCallback } from "~/hooks/useStableCallback";
 import { cn } from "~/lib/utils";
 import { isSourceEditableEditor } from "@agent-native/shell/editorSources";
@@ -62,19 +63,7 @@ export function EditorModStore(props: Props & { fullPane?: boolean }) {
     : (preparing ?? tab?.app ?? t3App);
   const [selected, select] = useState<string | null>(null);
   const theme = useAppearanceMod();
-  const mods = [
-    ...(app.id === "figcraft" && app.web && tab?.url.endsWith("//figcraft.artcraft.invalid/")
-      ? [
-          {
-            id: "original-tabs" as const,
-            name: gt`Use Agent-Native tabs`,
-            summary: gt`Open each file in a tab at the top of the launcher.`,
-            inverted: true,
-          },
-        ]
-      : []),
-    ...(t3 || (tab && !tab.photo && canMatchTheme(tab)) ? [theme] : []),
-  ];
+  const mods = t3 ? [theme] : [];
   const external = isExternalNativeApp(app);
   const fullPane = external || props.fullPane;
   const dismiss = "preparing" in props ? props.onDismiss : external ? undefined : toggleDrawer;
@@ -110,7 +99,7 @@ export function EditorModStore(props: Props & { fullPane?: boolean }) {
     listings.length +
     mods.length +
     (local ? host.mods.length : 0) +
-    Number(matchesAgentMentions(app.id, ""));
+    editorRecommendations(app.id, "", m).length;
   const searchable = count >= 8;
   if (!searchable && query) setQuery("");
   const search = searchable ? query.toLocaleLowerCase().trim() : "";
@@ -119,7 +108,7 @@ export function EditorModStore(props: Props & { fullPane?: boolean }) {
     [name, summary, modSummary(promoId, m)].some((text) =>
       text?.toLocaleLowerCase().includes(search),
     );
-  const agentMentions = matchesAgentMentions(app.id, search);
+  const recommendations = editorRecommendations(app.id, search, m);
   const results = listings.filter(({ item, summary, promoId }) =>
     matches(item.name, summary, promoId),
   );
@@ -146,9 +135,10 @@ export function EditorModStore(props: Props & { fullPane?: boolean }) {
       group(mod.installed).push(<NativeModCard key={mod.id} sidebar appId={app.id} mod={mod} />);
     }
   }
-  if (agentMentions) {
-    group(!!library.installed[app.id]?.mods.includes("agent-mentions")).push(
-      <AgentMentionsMod key="agent-mentions" sidebar appId={app.id} />,
+  for (const choice of recommendations) {
+    const install = library.installed[app.id];
+    group(!!install && runtimeModEnabled(choice.mod, install.mods)).push(
+      <EditorRecommendation key={choice.mod.id} sidebar appId={app.id} choice={choice} />,
     );
   }
   if (installedCards.length && cardsInOrder.length) {
@@ -301,7 +291,7 @@ export function EditorModStore(props: Props & { fullPane?: boolean }) {
             !hostResults.length &&
             !results.length &&
             !options.length &&
-            !agentMentions &&
+            !recommendations.length &&
             !(available && reviewed.error) && (
               <p role="status" className="py-4 text-muted-foreground">
                 {search ? gt`No results found.` : gt`No mods yet.`}

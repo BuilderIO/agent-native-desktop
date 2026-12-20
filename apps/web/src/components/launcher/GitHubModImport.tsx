@@ -1,3 +1,4 @@
+import { ModArtwork } from "./ModArtwork";
 import { IconBrandGithub } from "@tabler/icons-react";
 import { useGT, plural, part } from "gt-react";
 import { ArrowUpRightIcon, ChevronRightIcon } from "lucide-react";
@@ -20,7 +21,7 @@ import { formatLauncherError } from "./launcherError";
 import { useRouter } from "@tanstack/react-router";
 import { installImportedMod } from "./ModInstallReview";
 import { editors } from "./library";
-import { ModAppLabel, ModIcon } from "./ModListing";
+import { ModAppLabel } from "./ModListing";
 import { Spinner } from "../ui/spinner";
 import { StoreTitle } from "./StoreTitle";
 import { source, type GitHubModPreview } from "./sourceClient";
@@ -46,7 +47,7 @@ function Preview({ preview }: { preview: GitHubModPreview }) {
         {preview.icon ? (
           <img alt="" src={preview.icon} className="size-12 shrink-0 rounded-xl shadow-xs" />
         ) : (
-          <ModIcon id="custom" />
+          <ModArtwork small id={"community:" + preview.digest} />
         )}
         <div className="min-w-0 flex-1">
           <StoreTitle className="text-base leading-tight font-semibold tracking-tight">

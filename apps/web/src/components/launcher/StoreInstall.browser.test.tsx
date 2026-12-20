@@ -110,19 +110,26 @@ it("retries the same editor after a failed first download without installing ext
     ]);
     expect(
       JSON.parse(localStorage.getItem("agent-native:launcher-library:v1")!).installed.figcraft.mods,
-    ).toEqual(["original-tabs", "agent-mentions"]);
+    ).toEqual(["original-tabs"]);
     await expect
       .element(screen.getByText("Could not install FigCraft. Try again."))
       .not.toBeInTheDocument();
     await act(() => closeEditor(app.id));
     await screen.getByRole("button", { name: /FigCraft View app/ }).click();
-    await expect
-      .element(screen.getByText("Agent-Native adds document tabs to FigCraft."))
-      .toBeVisible();
+    await expect.element(screen.getByText("Source and Desktop changes")).toBeVisible();
     await screen.getByRole("tab", { name: "Mods" }).click();
     const getTabs = screen.getByRole("button", { name: "Get Use Agent-Native tabs" });
     const manageTabs = screen.getByRole("button", { name: "Manage Use Agent-Native tabs" });
     await expect.element(getTabs).toBeEnabled();
+    for (const name of [
+      "Agent mentions for FigCraft",
+      "Edit copy in PhotoCraft",
+      "Preview color variant",
+    ]) {
+      await expect
+        .element(screen.getByRole("button", { name: "Get " + name, exact: true }))
+        .toBeEnabled();
+    }
     await getTabs.click();
     await screen.getByRole("button", { name: "Back", exact: true }).click();
     await screen.getByRole("button", { name: /FigCraft View app/ }).click();
@@ -131,6 +138,7 @@ it("retries the same editor after a failed first download without installing ext
     await manageTabs.click();
     await page.getByRole("menuitem", { name: "Uninstall mod", exact: true }).click();
     await expect.element(getTabs).toBeEnabled();
+
     await expect.element(screen.getByText("Agent mentions for FigCraft")).toBeVisible();
     expect(ensure).toHaveBeenCalledTimes(2);
   } finally {

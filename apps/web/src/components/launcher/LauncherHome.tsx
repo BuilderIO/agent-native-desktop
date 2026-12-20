@@ -20,7 +20,7 @@ import { isAppModalPage } from "../sidebar/mainAppLocation";
 import { usePendingAppInstall, viewAppInstall } from "./AppGetProgress";
 import { AppGet } from "./AppGet";
 import { useStoreDirectory } from "./StoreDirectory";
-import { matchesAgentMentions } from "./AgentMentionsMod";
+import { editorRecommendations } from "./EditorRecommendations";
 import { CommunityMods } from "./CommunityMods";
 import { GitHubGet, GitHubImport, CommunityApps } from "./CommunityApps";
 import { GitHubModImport } from "./GitHubModImport";
@@ -106,6 +106,7 @@ import { StoreShare, StoreDetailHeader, useStoreCopy, visibleStoreMod } from "./
 import { RelatedApps } from "./RelatedApps";
 import { AppDetailTabs } from "./AppDetailTabs";
 import { useReviewedMods, type ReviewedMods } from "./useReviewedMods";
+import { EditorPackageDetails } from "./EditorPackageDetails";
 import { AppDetailMods } from "./AppDetailMods";
 import { SourceUpdate } from "./SourceUpdate";
 import {
@@ -657,15 +658,7 @@ function Detail({
                                     : gt`Source only`}
           </span>
         </div>
-        {localPackage(app) && app.id === "figcraft" ? (
-          <p className="text-xs text-muted-foreground">
-            <T>Agent-Native adds document tabs to FigCraft.</T>
-          </p>
-        ) : localPackage(app) && app.id === "photocraft" ? (
-          <p className="text-xs text-muted-foreground">
-            <T>Agent-Native adds image import to PhotoCraft.</T>
-          </p>
-        ) : null}
+        {localPackage(app) && <EditorPackageDetails app={app} reviewed={reviewed} />}
         <AppPreview app={app} />
         <ProjectLinks app={app} />
         {canUninstall(app, !!installed) ? (
@@ -1088,7 +1081,9 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
         resolveMessage,
       ).length +
       rankListingMods(query, resolveMessage).length +
-      editors.filter((app) => canLaunch(app) && matchesAgentMentions(app.id, query)).length +
+      editors.flatMap((app) =>
+        canLaunch(app) ? editorRecommendations(app.id, query, resolveMessage) : [],
+      ).length +
       rankStore(
         reviewed.items.filter((item) => available.some((app) => app.id === item.appId)),
         query,

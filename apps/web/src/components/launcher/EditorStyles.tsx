@@ -1,3 +1,4 @@
+import { ModArtwork } from "./ModArtwork";
 import { useGT } from "gt-react";
 import { CheckIcon, MessageSquareIcon, PlusIcon } from "lucide-react";
 import { useEffect, useState, useSyncExternalStore } from "react";
@@ -5,7 +6,7 @@ import { createPortal } from "react-dom";
 import { requestConfirmDialog } from "~/confirmDialog";
 import { randomUUID } from "~/lib/utils";
 import { Button } from "../ui/button";
-import { ModAction, ModIcon } from "./ModListing";
+import { ModAction } from "./ModListing";
 import { setEditor } from "./library";
 import { source } from "./sourceClient";
 import { useSourceChat } from "./useSourceChat";
@@ -214,7 +215,7 @@ function StyleSession({ appId, version, visible }: Props) {
     >
       {working ? (
         <div className="flex items-center gap-3 pb-1">
-          <ModIcon id="custom" />
+          <ModArtwork small id={appId + ":styles"} />
           <h3 className="min-w-0 flex-1 font-semibold tracking-tight">{gt`Custom styles`}</h3>
           {styles?.saved && !styles.needsReview && preview === undefined ? (
             <ModAction

@@ -7,7 +7,8 @@ import {
   BlendIcon,
   BookmarkIcon,
   BracesIcon,
-  BrushIcon,
+  ContrastIcon,
+  FlipHorizontal2Icon,
   CalendarArrowUpIcon,
   Columns2Icon,
   CopyIcon,
@@ -204,7 +205,7 @@ const ideas = new Map(
       },
       {
         name: msg("Masked adjustment"),
-        icon: BrushIcon,
+        icon: ContrastIcon,
         instructions:
           "Add a mask preview and edge brush to Layers so I can cool just the selected sky on a separate adjustment layer. Let me refine the mask before accepting, toggle the result, and undo the whole adjustment in one step. Preserve pixels outside the mask. Use local selection tools only, without uploading the image.",
       },
@@ -1100,7 +1101,7 @@ const ideas = new Map(
         patchSummary: msg(
           "Paint symmetrical shapes in one stroke with horizontal or vertical brush mirroring.",
         ),
-        icon: BrushIcon,
+        icon: FlipHorizontal2Icon,
         instructions: editorPatchIntents.jspaint,
       },
       {

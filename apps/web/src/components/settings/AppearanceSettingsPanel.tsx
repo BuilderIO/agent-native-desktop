@@ -26,6 +26,7 @@ import { useTheme } from "../../hooks/useTheme";
 import { useScopedSettings, useUpdateScopedSettings } from "./useScopedSettings";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { Switch } from "../ui/switch";
+import { setEditorThemeDefault, useLibrary } from "../launcher/library";
 import { ThemeLibrary } from "./ThemeSettings";
 import {
   SettingResetButton,
@@ -92,6 +93,25 @@ const EFFORT_DISPLAY_LABELS: Record<EffortDisplay, string | Msg> = {
   label: msg({ context: "show effort as a word" })`Word`,
   bars: msg({ context: "show effort as bars" })`Bars`,
 };
+
+function EditorThemePreference() {
+  const gt = useGT();
+  const { library } = useLibrary();
+  return (
+    <SettingsRow
+      devicePreference
+      title={gt`Match editor themes`}
+      description={gt`Supported editors follow the light or dark appearance of Agent-Native unless you choose otherwise for an app.`}
+      control={
+        <Switch
+          aria-label={gt`Match editor themes`}
+          checked={library.matchEditorTheme !== false}
+          onCheckedChange={setEditorThemeDefault}
+        />
+      }
+    />
+  );
+}
 
 export function AppearanceSettingsPanel() {
   const searchableSetting = useSearchableSetting();
@@ -176,6 +196,7 @@ export function AppearanceSettingsPanel() {
       </SettingsSection>
 
       <SettingsSection id="appearance-interface" title={gt`Interface`}>
+        {"launcherPackages" in globalThis && <EditorThemePreference />}
         <SettingsRow
           {...searchableSetting("setting-appearance-contrast")}
           description={gt`Adjust the contrast of colors and borders across the interface.`}

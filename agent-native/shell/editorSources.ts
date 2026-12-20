@@ -7,7 +7,7 @@ export const dbeaverComparePatchSha256 =
 export const dbeaverMermaidPatchSha256 =
   "daa1a2b489f76565591b611173532d0bc7dfb4d6afa5c781057f36d60b6dbda1";
 export const photoCraftCommentsSha256 =
-  "3f1fba2bfe68d77c2d25791408edd5d2a6a8e60f342f7dbbfdaace22afc62c26";
+  "64e01cd51f9f613d721dfb510579ecc3c4d603fc51298f657cb5f4aad07cdafa";
 export const splitInboxPatchSha256 =
   "3bfd6cf6e3517aeef7b46b70eb4a12705fbaa97726d8d3c6fa05d96a210198d8";
 export const checkRecipientsPatchSha256 =
@@ -301,6 +301,9 @@ export const skylineEditorSpec: NpmViteEditorSourceSpec = {
   ],
 };
 
+export const univerFormulaHelperSha256 =
+  "bcce61c65082b90a82d7eea6c2844767278bd030ef92e71f87acb27e55992086";
+
 export const univerEditorSpec: PnpmViteEditorSourceSpec & EditorSourceSpec = {
   kind: "pnpm-vite",
   id: "univer",
@@ -339,7 +342,7 @@ export const univerEditorSpec: PnpmViteEditorSourceSpec & EditorSourceSpec = {
       name: "Formula Helper",
       description:
         "Search everyday formulas and add one below your selected cells, filled in for you. It never reads what is in your cells.",
-      sha256: "bcce61c65082b90a82d7eea6c2844767278bd030ef92e71f87acb27e55992086",
+      sha256: univerFormulaHelperSha256,
     },
     {
       name: sourcePackages["univer-formula-auditor"].manifest.title,

@@ -1,3 +1,4 @@
+import { SharedModArtwork } from "./ModArtwork";
 import { useStoreGet, useRequestedStoreGet } from "./storeGet";
 import { useRouter } from "@tanstack/react-router";
 import { installImportedMod } from "./ModInstallReview";
@@ -78,7 +79,9 @@ export function CommunityMods({ query, active = "all" }: { query: string; active
               fallbackGallery={
                 <ScreenshotGallery name={m.listing.title} images={m.listing.screenshots} />
               }
-              icon={m.listing.extras?.icon}
+              icon={
+                <SharedModArtwork id={"community:" + m.digest} glyph={m.listing.extras?.icon} />
+              }
               feedback={
                 feedback?.digest === m.digest && (
                   <p role="status" className="text-sm">
