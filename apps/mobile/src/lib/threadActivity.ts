@@ -1452,11 +1452,12 @@ function deriveThreadFeedRunFolds(
               lastEntryEnd,
             ) ?? lastEntryEnd,
           );
-    const interrupted =
-      interruptedRunIds.has(runId) ||
-      (latestRunMatches &&
-        (latestRun.status === "interrupted" || latestRun.status === "cancelled"));
-    const label = formatSettledRunWork(elapsedMs, interrupted ? "interrupted" : undefined, resolve);
+    const status = interruptedRunIds.has(runId)
+      ? "interrupted"
+      : latestRunMatches
+        ? latestRun.status
+        : undefined;
+    const label = formatSettledRunWork(elapsedMs, status, resolve);
     // The top row keeps the whole turn's time. Work after a steer folds under
     // its own row below that steer, keyed apart so each segment opens alone.
     const segments = [

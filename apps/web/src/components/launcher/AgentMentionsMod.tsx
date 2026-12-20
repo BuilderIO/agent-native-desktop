@@ -38,7 +38,7 @@ export function AgentMentionsMod({
   if (!app || !matchesAgentMentions(appId, "")) return null;
   const install = library.installed[appId];
   const installed = !!install?.mods.includes("agent-mentions");
-  const name = message(title, { app: app.name });
+  const name = message(title(app.name));
   return (
     <NativeModCard
       appId={appId}
