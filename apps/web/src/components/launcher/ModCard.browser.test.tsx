@@ -82,6 +82,33 @@ it("keeps Get, cancellation and removal separate from opening a mod", async () =
   expect(remove).toHaveBeenCalledTimes(1);
 });
 
+it.each(["View progress", "View chat"])(
+  "keeps %s clickable without underlining the label",
+  async (label) => {
+    const open = vi.fn(() => Promise.resolve());
+    const pending = label === "View progress";
+    await using screen = await render(
+      <GTProvider translations={{ en: {} }} locale="en">
+        <ModCard
+          name="Compact rows"
+          summary="Show more rows."
+          installed={!pending}
+          pending={pending}
+          onGet={vi.fn()}
+          viewProgress={open}
+        />
+      </GTProvider>,
+    );
+    await screen.getByRole("button", { name: "Compact rows", exact: true }).click();
+    const link = screen.getByRole("button", { name: label });
+    await link.hover();
+    expect(getComputedStyle(link.element()).cursor).toBe("pointer");
+    expect(getComputedStyle(link.element()).textDecorationLine).toBe("none");
+    await link.click();
+    expect(open).toHaveBeenCalledOnce();
+  },
+);
+
 it("keeps local drafts in their own galleries and omits unrelated setup views", () => {
   const installed = "pdfcraft:" + sourcePackages["pdfcraft-find-duplicates"].patchId;
   expect(modIcon(installed)).toBeTruthy();
