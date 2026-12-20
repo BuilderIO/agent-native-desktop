@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vite-plus/test";
-import { clusterNearShades, parseSolidColor, shadeDeltaE, svgeditMods } from "./svgeditMods.ts";
+import {
+  clusterNearShades,
+  parseSolidColor,
+  shadeDeltaE,
+  svgeditMods,
+} from "../../../../../agent-native/upstream/packages/mods/desktop/localWeb/svgeditMods.ts";
 
 describe("SVG-Edit mods", () => {
   it("parses explicit solid colors and excludes gradients, none, transparent, and inherit", () => {

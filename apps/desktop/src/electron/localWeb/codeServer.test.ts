@@ -404,7 +404,8 @@ describe("codeServerProject store", () => {
 
 describe("Route comments", () => {
   it("registers only explicit Quick Fix actions for supported comment tags", async () => {
-    const { reviewScript } = await import("./codeServerRouteComments.ts");
+    const { reviewScript } =
+      await import("../../../../../agent-native/upstream/packages/mods/desktop/localWeb/codeServerRouteComments.ts");
     const provide = vi.fn();
     const command = vi.fn();
     const api = {

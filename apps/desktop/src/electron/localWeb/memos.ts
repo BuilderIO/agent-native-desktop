@@ -1,7 +1,7 @@
 // @effect-diagnostics nodeBuiltinImport:off -- Builds paths inside the app's private profile folder.
+import { memosMods } from "../../../../../agent-native/upstream/packages/mods/desktop/localWeb/memosMods.ts";
 import * as NodePath from "node:path";
 import type { LocalWebManifest } from "../LocalWebManifest.ts";
-import { memoAction } from "./memosMods.ts";
 
 const version = "26.11.3";
 const base = `https://github.com/usememos/memos/releases/download/${version}`;
@@ -52,18 +52,7 @@ export const memos: LocalWebManifest = {
     folders: ["data", "config"],
     ready: "/healthz",
   },
-  mods: [
-    memoAction(
-      "carry-unfinished",
-      "Carry unfinished",
-      "Copy unchecked tasks into a new memo linked to the original.",
-    ),
-    memoAction(
-      "split-headings",
-      "Split headings",
-      "Review and create a linked memo for each Markdown heading.",
-    ),
-  ],
+  mods: memosMods,
   assistant: {
     actions: [
       { id: "summarize", label: "Summarize with assistant" },

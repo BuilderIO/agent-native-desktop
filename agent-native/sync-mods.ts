@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Build-time import of the two public source directories.
+// @effect-diagnostics nodeBuiltinImport:off -- Build-time import of the public Agent-Native source snapshot.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
@@ -8,11 +8,20 @@ const revision = NodeFS.readFileSync(NodePath.join(root, "mods/revision"), "utf8
 if (!/^[0-9a-f]{40}$/.test(revision)) throw new Error("Expected a full Agent Native commit");
 const target = NodePath.join(root, "upstream");
 const marker = NodePath.join(target, ".revision");
+const hasSources = (dir: string) =>
+  [
+    "mods/source-lock.json",
+    "packages/mods/desktop/transaction.ts",
+    "packages/mods/desktop/store/storeSearchIndex.json",
+    "packages/mods/desktop/localWeb/types.ts",
+    "packages/core/src/app-config/native-capabilities.ts",
+    "packages/core/src/manifest/routing.ts",
+    "packages/browser-control-extension-core/src/lease-bound-control.ts",
+  ].every((file) => NodeFS.existsSync(NodePath.join(dir, file)));
 if (
   !NodeFS.existsSync(marker) ||
   NodeFS.readFileSync(marker, "utf8") !== revision ||
-  !NodeFS.existsSync(NodePath.join(target, "mods/source-lock.json")) ||
-  !NodeFS.existsSync(NodePath.join(target, "packages/mods/desktop/transaction.ts"))
+  !hasSources(target)
 ) {
   const stage = NodeFS.mkdtempSync(NodePath.join(root, ".mods-"));
   const git = (...args: string[]) =>
@@ -30,15 +39,15 @@ if (
       "/mods/",
       "/packages/mods/desktop/",
       "/packages/mods/tsconfig.json",
+      "/packages/core/src/app-config/native-capabilities.ts",
+      "/packages/core/src/manifest/routing.ts",
+      "/packages/browser-control-extension-core/src/",
+      "!/packages/browser-control-extension-core/src/*.test.ts",
     );
     git("fetch", "--quiet", "--filter=blob:none", "--no-tags", "--depth=1", "origin", revision);
     git("checkout", "--quiet", "--detach", revision);
     NodeFS.rmSync(NodePath.join(stage, ".git"), { recursive: true });
-    if (
-      !NodeFS.existsSync(NodePath.join(stage, "mods/source-lock.json")) ||
-      !NodeFS.existsSync(NodePath.join(stage, "packages/mods/desktop/transaction.ts"))
-    )
-      throw new Error("Incomplete Agent Native mod snapshot");
+    if (!hasSources(stage)) throw new Error("Incomplete Agent Native mod snapshot");
     NodeFS.writeFileSync(NodePath.join(stage, ".revision"), revision);
     if (NodeFS.existsSync(target)) {
       if (!NodeFS.existsSync(marker))

@@ -1,9 +1,12 @@
 // @effect-diagnostics nodeBuiltinImport:off -- Run the actual mod scripts with isolated editor state.
 import * as NodeVM from "node:vm";
 import { expect, it, vi } from "vite-plus/test";
-import { mods as drawdb, updateDrawMods } from "./drawdbMods.ts";
-import { mods as mermaid } from "./mermaidMods.ts";
-import { mods as stackedit } from "./stackeditMods.ts";
+import {
+  mods as drawdb,
+  updateDrawMods,
+} from "../../../../../agent-native/upstream/packages/mods/desktop/localWeb/drawdbMods.ts";
+import { mods as mermaid } from "../../../../../agent-native/upstream/packages/mods/desktop/localWeb/mermaidMods.ts";
+import { mods as stackedit } from "../../../../../agent-native/upstream/packages/mods/desktop/localWeb/stackeditMods.ts";
 
 function page() {
   const doc = document.implementation.createHTMLDocument();

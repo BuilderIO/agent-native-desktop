@@ -2,7 +2,7 @@
 import * as NodePath from "node:path";
 import { PYTHON_SOURCE_FOLDER, pythonRuntimeEnv } from "../LocalWebPython.ts";
 import type { LocalWebManifest } from "../LocalWebManifest.ts";
-import { comfyuiMods } from "./comfyuiMods.ts";
+import { comfyuiMods } from "../../../../../agent-native/upstream/packages/mods/desktop/localWeb/comfyuiMods.ts";
 import { requirementsLock, socketPatch } from "./comfyuiPins.ts";
 import { openWebui } from "./openWebui.ts";
 

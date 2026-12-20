@@ -1,6 +1,6 @@
 // @effect-diagnostics nodeBuiltinImport:off -- The manifest joins paths inside the app's private profile.
 import * as NodePath from "node:path";
-import { answerMods } from "./openWebuiMods.ts";
+import { answerMods } from "../../../../../agent-native/upstream/packages/mods/desktop/localWeb/openWebuiMods.ts";
 import { pythonRuntimeEnv } from "../LocalWebPython.ts";
 import type { LocalWebManifest } from "../LocalWebManifest.ts";
 

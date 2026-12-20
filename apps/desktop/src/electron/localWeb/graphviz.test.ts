@@ -5,7 +5,7 @@ import {
   graphvizMods,
   parseGraphvizEdgeTitle,
   type ParsedEdge,
-} from "./graphvizMods.ts";
+} from "../../../../../agent-native/upstream/packages/mods/desktop/localWeb/graphvizMods.ts";
 
 const sampleEdges: readonly ParsedEdge[] = [
   "start->a0",

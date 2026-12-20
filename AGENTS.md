@@ -117,7 +117,7 @@ Most code changes do not need an internal documentation change. Agents can read 
 
 ## Where code lives
 
-Author mods, the CLI, skills and shared apply logic in [BuilderIO/agent-native](https://github.com/BuilderIO/agent-native/tree/main/mods). See [the import instructions](agent-native/mods/README.md) to update the Desktop pin. The upstream directory is generated.
+Author mods, the CLI, skills, shared apply logic, Store search and metadata, manifest parsers and the browser control engine in [BuilderIO/agent-native](https://github.com/BuilderIO/agent-native/tree/main/mods). See [the import instructions](agent-native/mods/README.md) to update the Desktop pin. The upstream directory is generated.
 
 - `apps/server` - WebSocket, event-sourced orchestration (`Orchestrator` → `EventSink` → `EffectWorker`), providers, checkpointing. Read [02_effect-services.md](docs/internals/02_effect-services.md) and `.repos/effect/LLMS.md`.
 - `apps/web` - React/Vite UI. `apps/desktop` wraps it; `apps/mobile` is React Native; `apps/marketing` is the site.
