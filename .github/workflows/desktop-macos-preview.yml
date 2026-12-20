@@ -56,6 +56,9 @@ jobs:
           cache: true
           run-install: false
 
+      - name: Fetch the public mod catalog
+        run: node agent-native/sync-mods.ts
+
       - name: Install bundle dependencies
         run: vp install --filter=t3... --filter=@t3tools/web... --filter=@t3tools/desktop... --filter=@t3tools/scripts...
 

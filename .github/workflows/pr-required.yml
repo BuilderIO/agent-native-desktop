@@ -59,6 +59,11 @@ jobs:
         env:
           ELECTRON_SKIP_BINARY_DOWNLOAD: "1"
 
+      # The install above skips the root prepare hook that restores the pinned catalog.
+      - name: Fetch the public mod catalog
+        working-directory: src
+        run: node agent-native/sync-mods.ts
+
       - name: Typecheck the server
         working-directory: src
         run: pnpm exec vp run --filter t3 typecheck
