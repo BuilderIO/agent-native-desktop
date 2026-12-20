@@ -129,8 +129,22 @@ export async function unpackPinnedTool(
 ) {
   const archive = NodePath.join(stage, "archive");
   await downloadPinned(spec, archive, signal);
-  await execFile("/usr/bin/tar", ["-xf", archive, "-C", stage, ...entries], {
-    env: { PATH: "/usr/bin:/bin" },
+  await extractPinnedArchive(archive, stage, entries, signal);
+}
+
+export async function extractPinnedArchive(
+  archive: string,
+  stage: string,
+  entries: readonly string[],
+  signal: AbortSignal,
+) {
+  const windows = HostProcess.Platform.defaultValue() === "win32";
+  const systemRoot = process.env.SystemRoot;
+  if (windows && !systemRoot) throw new Error("Missing Windows system directory.");
+  const tar = windows ? NodePath.join(systemRoot!, "System32", "tar.exe") : "/usr/bin/tar";
+  await execFile(tar, ["-xf", archive, "-C", stage, ...entries], {
+    env: windows ? { SystemRoot: systemRoot } : { PATH: "/usr/bin:/bin" },
+    windowsHide: true,
     timeout: 60_000,
     signal,
   });

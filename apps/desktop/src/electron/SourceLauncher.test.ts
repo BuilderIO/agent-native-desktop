@@ -1145,6 +1145,47 @@ it("allows projects on other desktop platforms but blocks T3 before starting a C
   }
 });
 
+it("keeps portable Windows tabs and mod choices available across restart", async () => {
+  await using root = await NodeFSP.mkdtempDisposable(
+    NodePath.join(NodeOS.tmpdir(), "windows tabs "),
+  );
+  using _platform = vi.spyOn(HostProcess.Platform, "defaultValue").mockReturnValue("win32");
+  const start = () => createSourceLauncher(root.path, "t3code://app", () => undefined, false);
+  const first = start();
+  const id = "graphviz";
+  const modId = "trace-branch";
+  try {
+    for (const app of [
+      id,
+      "svgedit",
+      "mermaid",
+      "stackedit",
+      "drawdb",
+      "chrome-devtools",
+      "storybook",
+    ])
+      await expect(first.handle({ action: "close", id: app })).resolves.toEqual({});
+    await expect(first.handle({ action: "close", id: "openclaw" })).rejects.toThrow();
+    await first.handle({ action: "localWebSetMod", id, modId, enabled: true });
+  } finally {
+    await first.dispose();
+  }
+  const second = start();
+  try {
+    expect(await second.handle({ action: "localWebMods", id })).toMatchObject({
+      localWebMods: expect.arrayContaining([expect.objectContaining({ id: modId, enabled: true })]),
+    });
+    await second.handle({ action: "localWebRemove", id });
+    expect(await second.handle({ action: "localWebMods", id })).toMatchObject({
+      localWebMods: expect.arrayContaining([
+        expect.objectContaining({ id: modId, enabled: false }),
+      ]),
+    });
+  } finally {
+    await second.dispose();
+  }
+});
+
 it("allows Intel tab teardown without opening the unsupported T3 guest", async () => {
   await using root = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "intel-tabs-"));
   using _platform = vi.spyOn(HostProcess.Platform, "defaultValue").mockReturnValue("darwin");

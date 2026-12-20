@@ -7,6 +7,7 @@ import * as NodeHttp from "node:http";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import * as NodeUtil from "node:util";
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import { bindAppGateway } from "./AppGateway.ts";
 import { createLiveMods, trackedAssets } from "./localWeb/liveMods.ts";
 import { startCodeReviews } from "./localWeb/codeServerReviews.ts";
@@ -354,6 +355,8 @@ export async function privateSocketDirectory() {
   // name. The socket folder is private (0700) and short-lived, so a short system folder is safe.
   for (const base of [NodeOS.tmpdir(), "/tmp"]) {
     const folder = await NodeFSP.mkdtemp(NodePath.join(base, "anw-"));
+    if (HostProcess.Platform.defaultValue() === "win32")
+      return { folder, socket: "\\\\.\\pipe\\agent-native-" + NodeCrypto.randomUUID() };
     await NodeFSP.chmod(folder, 0o700);
     const socket = NodePath.join(folder, "s");
     if (Buffer.byteLength(socket) <= SOCKET_PATH_LIMIT) return { folder, socket };
