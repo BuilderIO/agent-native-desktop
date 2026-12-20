@@ -1,9 +1,9 @@
 diff --git a/packages/excalidraw/actions/actionCodeWindow.tsx b/packages/excalidraw/actions/actionCodeWindow.tsx
 new file mode 100644
-index 0000000..e94d509
+index 0000000..0c8de97
 --- /dev/null
 +++ b/packages/excalidraw/actions/actionCodeWindow.tsx
-@@ -0,0 +1,508 @@
+@@ -0,0 +1,524 @@
 +import React from "react";
 +import { register } from "./register";
 +import { CaptureUpdateAction } from "../store";
@@ -18,6 +18,7 @@ index 0000000..e94d509
 +  findClearCodeWindowPosition,
 +  findSelectedCodeWindow,
 +  getCodeWindowMeta,
++  getCodeWindowPadding,
 +  updateCodeWindowElements,
 +  type CodeLanguage,
 +} from "../element/codeWindow";
@@ -26,6 +27,7 @@ index 0000000..e94d509
 +  getFontString,
 +  viewportCoordsToSceneCoords,
 +} from "../utils";
++import { getBoundTextElementId } from "../element/textElement";
 +import { measureText } from "../element/textMeasurements";
 +import { newElementWith } from "../element/mutateElement";
 +import { Fonts } from "../fonts";
@@ -282,7 +284,13 @@ index 0000000..e94d509
 +      continue;
 +    }
 +    const container = map.get(element.containerId);
-+    if (!container || container.isDeleted || !getCodeWindowMeta(container)) {
++    const meta = getCodeWindowMeta(container);
++    if (
++      !container ||
++      container.type !== "rectangle" ||
++      !meta ||
++      getBoundTextElementId(container) !== element.id
++    ) {
 +      continue;
 +    }
 +    const fitted = measureText(
@@ -290,14 +298,22 @@ index 0000000..e94d509
 +      getFontString(element),
 +      element.lineHeight,
 +    );
-+    if (fitted.width > element.width + 0.5) ids.set(container.id, element.id);
++    // Editing with the mod removed can move a correctly measured label into the title bar.
++    const pad = getCodeWindowPadding(meta);
++    if (
++      fitted.width > element.width + 0.5 ||
++      element.y < container.y + pad.top - 0.5 ||
++      element.x < container.x + pad.left - 0.5
++    ) {
++      ids.set(container.id, element.id);
++    }
 +  }
 +  return ids;
 +};
 +
 +/**
 + * A window saved before the code font loaded can hold a text width narrower than the code needs.
-+ * Measure those again once the font is ready. A window whose text already fits is left alone, and
++ * Reflow clipped or misplaced labels once the font is ready. Leave valid windows alone, and
 + * the change stays out of Undo.
 + */
 +export const remeasureClippedCodeWindows = async (app: AppClassProperties) => {
@@ -2489,14 +2505,15 @@ index b14faf7..35628e3 100644
          const g = maybeWrapNodesInFrameClipPath(
 diff --git a/packages/excalidraw/tests/codeWindow.test.tsx b/packages/excalidraw/tests/codeWindow.test.tsx
 new file mode 100644
-index 0000000..b37dec0
+index 0000000..03d0806
 --- /dev/null
 +++ b/packages/excalidraw/tests/codeWindow.test.tsx
-@@ -0,0 +1,997 @@
+@@ -0,0 +1,1042 @@
 +import React from "react";
 +import { vi } from "vitest";
 +import { Excalidraw } from "../index";
 +import { KEYS } from "../keys";
++import { BOUND_TEXT_PADDING } from "../constants";
 +import { CaptureUpdateAction } from "../store";
 +import { actionInsertCodeWindow } from "../actions/actionCodeWindow";
 +import {
@@ -2775,6 +2792,50 @@ index 0000000..b37dec0
 +        ),
 +      };
 +    };
++
++    it("clears the title bar after a plain text edit with the mod removed", async () => {
++      unmountComponent();
++      const code = 'const launchDay = "Thursday";';
++      const { elements, textId, containerId } = createCodeWindowElements({
++        x: 50,
++        y: 80,
++        code: 'const launchDay = "Wednesday";',
++      });
++      const label = elements.find((el) => el.id === textId) as ExcalidrawTextElement;
++      const panel = elements.find((el) => el.id === containerId)!;
++      // Stock Excalidraw saves the bound text with ordinary rectangle padding.
++      const edited = {
++        ...label,
++        text: code,
++        originalText: code,
++        ...measureText(code, getFontString(label), label.lineHeight),
++        strokeColor: "#fedcba",
++        x: panel.x + BOUND_TEXT_PADDING,
++        y: panel.y + BOUND_TEXT_PADDING,
++      };
++      const saved = elements.map((el) => (el.id === textId ? edited : el));
++      await render(<Excalidraw initialData={{ elements: saved }} />);
++      const reopened = () =>
++        h.elements.find((el) => el.id === textId) as ExcalidrawTextElement;
++      await waitFor(() => expect(reopened().y).toBe(label.y));
++      expect(reopened().x).toBe(label.x);
++      expect(reopened().originalText).toBe(code);
++      expect(reopened().containerId).toBe(containerId);
++      expect(reopened().strokeColor).toBe("#fedcba");
++      const repaired = h.elements;
++      const box = repaired.find((el) => el.id === containerId)!;
++      expect(box.boundElements).toContainEqual({ type: "text", id: textId });
++      expect(h.history.isUndoStackEmpty).toBe(true);
++      const version = reopened().version;
++      unmountComponent();
++      await render(<Excalidraw initialData={{ elements: repaired }} />);
++      await waitFor(() => expect(reopened()?.y).toBe(label.y));
++      await act(async () => {
++        await Fonts.loadElementsFonts(h.elements);
++      });
++      expect(reopened().version).toBe(version);
++      expect(h.history.isUndoStackEmpty).toBe(true);
++    });
 +
 +    it("measures a window saved clipped by the fallback font again on reopen", async () => {
 +      unmountComponent();
