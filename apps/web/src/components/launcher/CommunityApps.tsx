@@ -14,6 +14,7 @@ import * as Schema from "effect/Schema";
 import { T, useGT } from "gt-react";
 import { IconBrandGithub } from "@tabler/icons-react";
 import { StarIcon, ArrowUpRightIcon, UploadIcon } from "lucide-react";
+import { StoreSectionTitle } from "./StoreTitle";
 import { useEffect, useEffectEvent, useId, useRef, useState, type ReactNode } from "react";
 import { buildThreadRouteParams } from "~/threadRoutes";
 import { Button } from "../ui/button";
@@ -513,17 +514,14 @@ export function CommunityApps({
   if (query && rows?.length === 0) return empty ?? null;
   return (
     <section className="space-y-3" aria-label={gt("Community apps")}>
-      <h2 className="text-lg font-semibold tracking-tight">{gt("Community apps")}</h2>
+      <StoreSectionTitle action={!query && actions}>{gt("Community apps")}</StoreSectionTitle>
       {failure ??
         (!apps ? (
           <CommunitySkeleton />
         ) : !rows?.length ? (
-          <div className="space-y-3">
-            <p className="text-sm text-muted-foreground">
-              {gt("Import a GitHub repo or create an app, then submit it for review from My Apps.")}
-            </p>
-            {actions}
-          </div>
+          <p className="text-sm text-muted-foreground">
+            {gt("Import a GitHub repo or create an app, then submit it for review from My Apps.")}
+          </p>
         ) : (
           <div className="grid gap-5 @3xl:grid-cols-2">
             {rows.map((app) => (

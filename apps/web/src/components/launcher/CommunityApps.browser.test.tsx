@@ -643,6 +643,39 @@ it("keeps an upstream update in its background conversation while staging the ex
     closeEditor("local:studio");
   }
 });
+it.each(["empty", "populated"])(
+  "offers import and creation when Community is %s",
+  async (state) => {
+    setup();
+    source.mockImplementation(async ({ action }) => {
+      if (action === "communityList") return { listings: state === "empty" ? [] : [listing] };
+      if (action === "create") return { id: "new-app", workspace: "/local/new-app" };
+      return { apps: [] };
+    });
+    await page.viewport(state === "empty" ? 960 : 360, 760);
+    await using screen = await render(<Store />);
+    const section = screen.getByRole("region", { name: "Community apps" });
+    await expect
+      .element(
+        state === "empty"
+          ? section.getByText(/Import a GitHub repo/)
+          : section.getByRole("button", { name: "Get Studio" }),
+      )
+      .toBeVisible();
+
+    expect(section.element().scrollWidth).toBeLessThanOrEqual(section.element().clientWidth);
+    await section.getByRole("button", { name: "Import repo" }).click();
+    const dialog = page.getByRole("dialog", { name: "Import from GitHub" });
+    await dialog.getByRole("button", { name: "Cancel" }).click();
+    expect(source).not.toHaveBeenCalledWith(expect.objectContaining({ action: "githubImport" }));
+    try {
+      await section.getByRole("button", { name: "Create app" }).click();
+      await vi.waitFor(() => expect(activeEditor()).toBe("local:new-app"));
+    } finally {
+      closeEditor("local:new-app");
+    }
+  },
+);
 it("installs the reviewed revision from Community", async () => {
   setup();
   await using screen = await render(<Store />);
@@ -1291,6 +1324,8 @@ it("keeps failed Community search retryable and shows the empty state only for n
     .toBeVisible();
   await expect.element(empty).not.toBeInTheDocument();
   await expect.element(search).toHaveValue("example/studio");
+  expect(region.getByRole("button", { name: "Import repo" }).query()).toBeNull();
+  expect(region.getByRole("button", { name: "Create app" }).query()).toBeNull();
   await search.fill("compact labels");
   await expect.element(screen.getByText("Loading mods…")).toBeVisible();
   await expect.element(empty).not.toBeVisible();

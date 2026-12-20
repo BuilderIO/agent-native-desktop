@@ -196,7 +196,14 @@ it("returns from Get with just the acquired app in My Apps and Installed", async
     await search.fill("");
     await act(() => selectLauncherPage("store"));
     await screen.getByRole("tab", { name: "Installed" }).click();
-    await expect.element(button("Open FigCraft")).toBeVisible();
+    expect(screen.getByRole("heading", { name: "Apps", exact: true }).query()).toBeNull();
+    await expect
+      .element(
+        screen
+          .getByRole("region", { name: "Apps", exact: true })
+          .getByRole("button", { name: "Open FigCraft" }),
+      )
+      .toBeVisible();
     expect(button("Open PhotoCraft").query()).toBeNull();
     await act(() => selectLauncherPage("home"));
   } finally {

@@ -7,7 +7,7 @@ import {
   rankListingMods,
 } from "./storeCatalogSearch";
 import { rankStore } from "@t3tools/shared/storeSearch";
-import { StoreTitle } from "./StoreTitle";
+import { StoreSectionTitle, StoreTitle } from "./StoreTitle";
 import { useAppFlowyInstall, cancelAppFlowyInstall } from "./appflowyClient";
 import { GetProgressText, useGetStage } from "./getProgress";
 import { usePrimaryEnvironmentId } from "../../state/environments";
@@ -207,20 +207,6 @@ function storeCatalog(environment: string | null, entries: Props["entries"]) {
 }
 const stars = (app: App) => starCount("appId" in app ? undefined : app) ?? -1;
 
-function Title({
-  children,
-  action,
-}: {
-  readonly children: ReactNode;
-  readonly action?: ReactNode;
-}) {
-  return (
-    <div className="flex flex-wrap items-center justify-between gap-2">
-      <h2 className="text-lg font-semibold tracking-tight">{children}</h2>
-      {action}
-    </div>
-  );
-}
 // Notices float over the page. In the flow they push the listing down and scroll anchoring then moves the viewport.
 // Store notices stay below the extension sheet, which shows its own progress and Open action.
 const noticePosition = "fixed right-4 bottom-4 z-40 text-sm shadow-lg/5";
@@ -520,8 +506,7 @@ function InstalledApps({
     );
   }
   return (
-    <section className="space-y-4">
-      <h2 className="text-lg font-semibold tracking-tight">{gt("Apps")}</h2>
+    <section className="space-y-4" aria-label={gt("Apps")}>
       {failed ? (
         <Alert variant="error">
           <AlertDescription>{gt("Could not load local apps.")}</AlertDescription>
@@ -1459,7 +1444,7 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
         tabIndex={anchored ? -1 : undefined}
         className="min-w-0 scroll-mt-6 space-y-3"
       >
-        <Title
+        <StoreSectionTitle
           action={
             anchored ? (
               <Button variant="ghost-muted" size="sm" onClick={() => setTab("discover")}>
@@ -1472,7 +1457,7 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
           }
         >
           {category}
-        </Title>
+        </StoreSectionTitle>
         <HighlightGrid>{highlights.map((app, i) => appPromo(app, colors[i]))}</HighlightGrid>
         {rows.length ? (
           browsing ? (
@@ -1871,7 +1856,7 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
                 {appResults}
                 {suggestions.length > 0 && (
                   <section aria-label={gt("In the Store")}>
-                    <Title>{gt("In the Store")}</Title>
+                    <StoreSectionTitle>{gt("In the Store")}</StoreSectionTitle>
                     {list(suggestions)}
                   </section>
                 )}
@@ -1977,7 +1962,7 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
                 <StoreListings shuffle={shuffle} adjacent={[...lastColors, ...modColors]}>
                   {modPromos.length ? (
                     <section aria-label={gt("Popular mods")} className="min-w-0 space-y-3">
-                      <Title
+                      <StoreSectionTitle
                         action={
                           <Button variant="ghost-muted" size="sm" onClick={() => setTab("mods")}>
                             {gt("View all mods")}
@@ -1986,7 +1971,7 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
                         }
                       >
                         {gt("Popular mods")}
-                      </Title>
+                      </StoreSectionTitle>
                       {modHighlights}
                       {modRows.length ? (
                         <DiscoverGrid label={gt("Popular mods")}>
@@ -2041,7 +2026,7 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
                   <>
                     {available.length || workspace.length ? (
                       <section>
-                        <Title
+                        <StoreSectionTitle
                           action={
                             <Select
                               value={sort}
@@ -2070,7 +2055,7 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
                           }
                         >
                           {gt("All apps")}
-                        </Title>
+                        </StoreSectionTitle>
                         {sort !== "category" &&
                           list([...available, ...workspace].sort(compareApps))}
                       </section>
@@ -2081,9 +2066,9 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
                     ) : null}
                     {otherWorkspace.length ? (
                       <section>
-                        <Title>
+                        <StoreSectionTitle>
                           <T>In your workspace</T>
-                        </Title>
+                        </StoreSectionTitle>
                         {list(otherWorkspace)}
                       </section>
                     ) : null}
