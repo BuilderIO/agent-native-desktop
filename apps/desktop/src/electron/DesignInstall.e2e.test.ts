@@ -25,7 +25,7 @@ it.skipIf(!id || !source)(
       },
       resolveSpec: (app) => (app === id ? { ...spec, source } : undefined),
       basePatchesDir: () =>
-        NodePath.resolve(import.meta.dirname, "../../../../agent-native/mods", id),
+        NodePath.resolve(import.meta.dirname, "../../../../agent-native/upstream/mods", id),
     });
     expect(await editions.reviewedIds()).toContain(id);
     await editions.ensureTools(id, async () => true);

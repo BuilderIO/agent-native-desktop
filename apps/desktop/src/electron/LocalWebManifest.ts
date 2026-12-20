@@ -1,3 +1,5 @@
+import type { LocalWebMod } from "../../../../agent-native/upstream/packages/mods/desktop/localWeb/types.ts";
+export type { LocalWebMod } from "../../../../agent-native/upstream/packages/mods/desktop/localWeb/types.ts";
 // A local web app is data: where to get it, how to start it, and what to add. The runner in
 // LocalWebApp.ts owns download, verification, the private profile, the private socket, the
 // token gateway and the isolated tab, so a new app adds one manifest and no new plumbing.
@@ -31,17 +33,6 @@ export interface LocalWebLaunchContext {
   readonly secret: string;
   // The folder the person picked, for apps that work on a project. Undefined when none applies.
   readonly project?: string;
-}
-
-export interface LocalWebMod {
-  readonly id: string;
-  readonly name: string;
-  readonly description: string;
-  readonly prepare?: (profile: string, enabled: boolean) => Promise<void>;
-  // Served from the gateway and added to the app's HTML pages while the mod is on.
-  readonly style?: string;
-  readonly script?: string;
-  readonly downloadFilename?: string;
 }
 
 export interface LocalWebAssistantAction {

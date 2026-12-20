@@ -13,7 +13,10 @@ import {
   readPosthogClientIds,
 } from "./PosthogShell.ts";
 
-const mods = NodePath.resolve(import.meta.dirname, "../../../../agent-native/mods/posthog");
+const mods = NodePath.resolve(
+  import.meta.dirname,
+  "../../../../agent-native/upstream/mods/posthog",
+);
 const spec = editorSourceById("posthog")!;
 const read = (...parts: string[]) => NodeFS.readFileSync(NodePath.join(mods, ...parts), "utf8");
 

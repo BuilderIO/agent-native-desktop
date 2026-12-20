@@ -2,7 +2,10 @@
 import * as NodeVM from "node:vm";
 import { expect, it, vi } from "vite-plus/test";
 import { createLiveMods, trackedAssets, modRevision } from "./liveMods.ts";
-import { mods as draw, updateDrawMods } from "./drawdbMods.ts";
+import {
+  mods as draw,
+  updateDrawMods,
+} from "../../../../../agent-native/upstream/packages/mods/desktop/localWeb/drawdbMods.ts";
 
 const origin = "http://127.0.0.1:32418";
 

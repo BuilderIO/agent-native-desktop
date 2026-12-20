@@ -1,5 +1,5 @@
 import type { LocalWebManifest } from "../LocalWebManifest.ts";
-import { graphvizMods } from "./graphvizMods.ts";
+import { graphvizMods } from "../../../../../agent-native/upstream/packages/mods/desktop/localWeb/graphvizMods.ts";
 
 const commit = "ecaf161aade6111e60f49abf03a5442a6f6beec5";
 const folder = `GraphvizOnline-${commit}`;

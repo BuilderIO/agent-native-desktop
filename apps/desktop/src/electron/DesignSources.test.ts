@@ -23,7 +23,11 @@ it.each(["openpencil", "opendesign", "openslide", "presenton"])(
     const spec = editorSourceById(id)!;
     expect(spec.reviewedPatchSha256).toMatch(/^[a-f0-9]{64}$/);
     expect(spec.revision).toMatch(/^[a-f0-9]{40}$/);
-    const root = NodePath.resolve(import.meta.dirname, "../../../../agent-native/mods", id);
+    const root = NodePath.resolve(
+      import.meta.dirname,
+      "../../../../agent-native/upstream/mods",
+      id,
+    );
     const read = (file: string) => NodeFS.readFileSync(NodePath.join(root, file), "utf8");
     const mod = packageForPatch(id, spec.reviewedPatchSha256!);
     expect(mod?.manifest.defaultOn).toBe(false);
@@ -70,7 +74,7 @@ it.each([
   expect(mod.manifest.base).toBe(spec.revision);
   const path = NodePath.resolve(
     import.meta.dirname,
-    "../../../../agent-native/mods",
+    "../../../../agent-native/upstream/mods",
     id,
     modId,
     "changes.patch",

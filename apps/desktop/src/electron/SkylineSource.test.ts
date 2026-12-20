@@ -7,7 +7,7 @@ import { describe, expect, it } from "vite-plus/test";
 import { artcraftCatalog } from "@agent-native/shell/artcraftCatalog";
 import { skylineProtectedPaths, skylineSource } from "@agent-native/shell/skylineSource";
 
-const mods = NodePath.join(import.meta.dirname, "../../../../agent-native/mods/telegram");
+const mods = NodePath.join(import.meta.dirname, "../../../../agent-native/upstream/mods/telegram");
 const read = (name: string) => NodeFS.readFileSync(NodePath.join(mods, name), "utf8");
 const patches = skylineSource.patches.map((patch) => ({ ...patch, text: read(patch.name) }));
 const touched = patches.flatMap(({ text }) =>

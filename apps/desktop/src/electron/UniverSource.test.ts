@@ -12,7 +12,7 @@ import * as NodePath from "node:path";
 import { describe, expect, it } from "vite-plus/test";
 import { validEditorPatch } from "./EditorSourceEditions.ts";
 
-const root = NodePath.resolve(import.meta.dirname, "../../../../agent-native/mods/univer");
+const root = NodePath.resolve(import.meta.dirname, "../../../../agent-native/upstream/mods/univer");
 const read = (...parts: string[]) => NodeFS.readFileSync(NodePath.join(root, ...parts), "utf8");
 function additionalPatch(sha256: string) {
   const packaged = packageForPatch(univerEditorSpec.id, sha256);

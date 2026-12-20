@@ -67,7 +67,7 @@ it.layer(NodeServices.layer)("Desktop Store catalog", (it) => {
           screenshots: expect.arrayContaining([expect.stringMatching(/\/figcraft-\d\.webp$/)]),
         }),
       );
-      const pdfOrder = "agent-native/mods/figcraft/figcraft-pdf-page-order/assets";
+      const pdfOrder = "agent-native/upstream/mods/figcraft/figcraft-pdf-page-order/assets";
       expect(catalog.mods).toContainEqual(
         expect.objectContaining({
           id: "figcraft-pdf-page-order",
@@ -90,7 +90,7 @@ it.layer(NodeServices.layer)("Desktop Store catalog", (it) => {
         expect.objectContaining({
           id: "photocraft-history",
           appId: "photocraft",
-          promo: "agent-native/mods/photocraft/photocraft-history/assets/promo.png",
+          promo: "agent-native/upstream/mods/photocraft/photocraft-history/assets/promo.png",
         }),
       );
       expect(catalog.mods.map(({ id }) => id)).toContain("photocraft-separate-texture");

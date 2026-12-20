@@ -1,21 +1,21 @@
 import { staticEditorListings } from "./developerToolsCatalog";
-import compareResults from "../../../../../agent-native/mods/dbeaver/dbeaver-compare-results/mod.json";
+import compareResults from "../../../../../agent-native/upstream/mods/dbeaver/dbeaver-compare-results/mod.json";
 import { packageForPatch, sourcePackages } from "@agent-native/shell/sourcePackages";
-import keyboard from "../../../../../agent-native/mods/mailspring/keyboard-triage/mod.json";
-import smartFollowups from "../../../../../agent-native/mods/mailspring/mailspring-smart-followups/mod.json";
-import copyMermaid from "../../../../../agent-native/mods/dbeaver/dbeaver-copy-mermaid/mod.json";
-import splitInbox from "../../../../../agent-native/mods/mailspring/mailspring-split-inbox/mod.json";
-import checkRecipients from "../../../../../agent-native/mods/mailspring/mailspring-check-recipients/mod.json";
-import appFlowyMentions from "../../../../../agent-native/mods/appflowy/appflowy-agent-mentions/mod.json";
-import appFlowyMarkdown from "../../../../../agent-native/mods/appflowy/appflowy-export-markdown/mod.json";
-import dbeaver from "../../../../../agent-native/mods/dbeaver/dbeaver-assistant/mod.json";
-import zedCursorMode from "../../../../../agent-native/mods/zed/zed-cursor-mode/mod.json" with { type: "json" };
-import zedCompareSyntax from "../../../../../agent-native/mods/zed/zed-compare-syntax/mod.json" with { type: "json" };
-import zedOpenWorkspace from "../../../../../agent-native/mods/zed/zed-open-workspace/mod.json" with { type: "json" };
-import musescoreFindParallels from "../../../../../agent-native/mods/musescore/musescore-find-parallels/mod.json" with { type: "json" };
-import musescoreCheckPageTurns from "../../../../../agent-native/mods/musescore/musescore-check-page-turns/mod.json" with { type: "json" };
-import audacityDetectPlosives from "../../../../../agent-native/mods/audacity/audacity-detect-plosives/mod.json" with { type: "json" };
-import audacityTameSibilance from "../../../../../agent-native/mods/audacity/audacity-tame-sibilance/mod.json" with { type: "json" };
+import keyboard from "../../../../../agent-native/upstream/mods/mailspring/keyboard-triage/mod.json";
+import smartFollowups from "../../../../../agent-native/upstream/mods/mailspring/mailspring-smart-followups/mod.json";
+import copyMermaid from "../../../../../agent-native/upstream/mods/dbeaver/dbeaver-copy-mermaid/mod.json";
+import splitInbox from "../../../../../agent-native/upstream/mods/mailspring/mailspring-split-inbox/mod.json";
+import checkRecipients from "../../../../../agent-native/upstream/mods/mailspring/mailspring-check-recipients/mod.json";
+import appFlowyMentions from "../../../../../agent-native/upstream/mods/appflowy/appflowy-agent-mentions/mod.json";
+import appFlowyMarkdown from "../../../../../agent-native/upstream/mods/appflowy/appflowy-export-markdown/mod.json";
+import dbeaver from "../../../../../agent-native/upstream/mods/dbeaver/dbeaver-assistant/mod.json";
+import zedCursorMode from "../../../../../agent-native/upstream/mods/zed/zed-cursor-mode/mod.json" with { type: "json" };
+import zedCompareSyntax from "../../../../../agent-native/upstream/mods/zed/zed-compare-syntax/mod.json" with { type: "json" };
+import zedOpenWorkspace from "../../../../../agent-native/upstream/mods/zed/zed-open-workspace/mod.json" with { type: "json" };
+import musescoreFindParallels from "../../../../../agent-native/upstream/mods/musescore/musescore-find-parallels/mod.json" with { type: "json" };
+import musescoreCheckPageTurns from "../../../../../agent-native/upstream/mods/musescore/musescore-check-page-turns/mod.json" with { type: "json" };
+import audacityDetectPlosives from "../../../../../agent-native/upstream/mods/audacity/audacity-detect-plosives/mod.json" with { type: "json" };
+import audacityTameSibilance from "../../../../../agent-native/upstream/mods/audacity/audacity-tame-sibilance/mod.json" with { type: "json" };
 import { descriptionFor } from "./storeDescriptions";
 import { immichModListings } from "./developerToolsCatalog";
 import { msg } from "gt-react";
@@ -31,7 +31,7 @@ const artwork = import.meta.glob<string>("./mod-promo/*.{svg,webp}", {
 });
 
 const packageMedia = import.meta.glob<string>(
-  "../../../../../agent-native/mods/*/*/assets/*.{svg,webp,png,jpg,jpeg}",
+  "../../../../../agent-native/upstream/mods/*/*/assets/*.{svg,webp,png,jpg,jpeg}",
   {
     eager: true,
     query: "?url",
@@ -69,7 +69,7 @@ packaged.set(audacityTameSibilance.id, audacityTameSibilance);
 
 function asset(manifest: { app: string; id: string }, path: string) {
   return packageMedia[
-    "../../../../../agent-native/mods/" + manifest.app + "/" + manifest.id + "/" + path
+    "../../../../../agent-native/upstream/mods/" + manifest.app + "/" + manifest.id + "/" + path
   ];
 }
 

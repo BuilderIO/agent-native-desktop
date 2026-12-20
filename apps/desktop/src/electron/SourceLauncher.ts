@@ -39,8 +39,8 @@ import { createAppFlowyApp, defaultAppFlowyRunner } from "./AppFlowyApp.ts";
 import { appFlowyTools } from "./AppFlowyTools.ts";
 import { createAppFlowySource } from "./AppFlowySource.ts";
 import { createMailspringApp, defaultMailspringRunner } from "./MailspringApp.ts";
-import { readModPackage } from "../../../../agent-native/modPackage.ts";
-import sourcePins from "../../../../agent-native/mods/source-lock.json" with { type: "json" };
+import { readModPackage } from "../../../../agent-native/upstream/packages/mods/desktop/modPackage.ts";
+import sourcePins from "../../../../agent-native/upstream/mods/source-lock.json" with { type: "json" };
 import { packageForPatch } from "@agent-native/shell/sourcePackages";
 import { createDBeaverApp, defaultDBeaverRunner } from "./DBeaverApp.ts";
 import { createDBeaverSource } from "./DBeaverSource.ts";
@@ -141,7 +141,7 @@ import {
 } from "./T3Shortcut.ts";
 import * as Schema from "effect/Schema";
 import { AppSetting, reviewedCommands } from "@t3tools/contracts";
-import { plannotatorTextSizeScript } from "./localWeb/plannotatorMods.ts";
+import { plannotatorTextSizeScript } from "../../../../agent-native/upstream/packages/mods/desktop/localWeb/plannotatorMods.ts";
 import { msg } from "gt-i18n";
 import { CheckpointConflictError } from "./Checkpoints.ts";
 
@@ -318,7 +318,7 @@ export function resolveBundledEditorDir(
   const candidates = [
     ...(resources ? [NodePath.join(resources, kind, id)] : []),
     kind === "editor-mods"
-      ? NodePath.resolve(desktopDir, "../../agent-native/mods", id)
+      ? NodePath.resolve(desktopDir, "../../agent-native/upstream/mods", id)
       : NodePath.join(desktopDir, "prod-resources", kind, id),
   ];
   return candidates.find((dir) => {

@@ -1,7 +1,7 @@
 import { expect, it, onTestFinished } from "vite-plus/test";
-import rank from "../../../../../agent-native/mods/immich/rank-sharpness/mod.js?raw";
-import compare from "../../../../../agent-native/mods/immich/compare-details/mod.js?raw";
-import privacy from "../../../../../agent-native/mods/immich/thumbnail-privacy/mod.css?raw";
+import rank from "../../../../../agent-native/upstream/mods/immich/rank-sharpness/mod.js?raw";
+import compare from "../../../../../agent-native/upstream/mods/immich/compare-details/mod.js?raw";
+import privacy from "../../../../../agent-native/upstream/mods/immich/thumbnail-privacy/mod.css?raw";
 
 function guest(pathname: string, markup: string, script: string) {
   const frame = document.createElement("iframe");

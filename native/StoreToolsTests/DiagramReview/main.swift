@@ -1,7 +1,7 @@
 import Foundation
 
 let fixtures = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
-    .appendingPathComponent("../../../agent-native/mods/drawio")
+    .appendingPathComponent("../../../agent-native/upstream/mods/drawio")
 func load(_ name: String) throws -> Diagram {
     try Diagram(Data(contentsOf: fixtures.appendingPathComponent(name + ".drawio")))
 }

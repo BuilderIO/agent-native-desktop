@@ -168,7 +168,10 @@ describe("AppFlowySource pin", () => {
   it("pins the upstream commit and the reviewed patch set bundled with the app", async () => {
     expect(APPFLOWY_SOURCE.commit).toMatch(/^[a-f0-9]{40}$/);
     expect(APPFLOWY_SOURCE.url).toBe("https://github.com/AppFlowy-IO/AppFlowy.git");
-    const dir = NodePath.resolve(import.meta.dirname, "../../../../agent-native/mods/appflowy");
+    const dir = NodePath.resolve(
+      import.meta.dirname,
+      "../../../../agent-native/upstream/mods/appflowy",
+    );
     const patches = await readReviewedPatches(dir);
     expect(patches.map((patch) => patch.name)).toEqual([
       "001-agent-bridge.patch",
@@ -178,7 +181,10 @@ describe("AppFlowySource pin", () => {
   });
 
   it("ships the license and corresponding-source notes beside the patch", async () => {
-    const dir = NodePath.resolve(import.meta.dirname, "../../../../agent-native/mods/appflowy");
+    const dir = NodePath.resolve(
+      import.meta.dirname,
+      "../../../../agent-native/upstream/mods/appflowy",
+    );
     expect(await NodeFSP.readFile(NodePath.join(dir, "LICENSE"), "utf8")).toContain(
       "GNU AFFERO GENERAL PUBLIC LICENSE",
     );

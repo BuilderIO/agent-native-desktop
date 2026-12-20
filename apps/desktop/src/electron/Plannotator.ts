@@ -9,7 +9,10 @@ import { bindAppGateway } from "./AppGateway.ts";
 import { createAppTab } from "./AppTab.ts";
 import { createLocalWebModStore } from "./LocalWebApp.ts";
 import { LOCAL_WEB_TOKEN_HEADER, startLocalWebGateway } from "./LocalWebGateway.ts";
-import { plannotatorMods, updatePlannotatorMods } from "./localWeb/plannotatorMods.ts";
+import {
+  plannotatorMods,
+  updatePlannotatorMods,
+} from "../../../../agent-native/upstream/packages/mods/desktop/localWeb/plannotatorMods.ts";
 import { intelMac } from "./MacToolReleases.ts";
 import { unpackPinnedTool, verifyTool } from "./T3BuildTools.ts";
 

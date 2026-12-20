@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import * as NodeRuntime from "@effect/platform-node/NodeRuntime";
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import { storeModProfileKey } from "@t3tools/shared/storeSearch";
+import { storeProfileInputs } from "@t3tools/shared/storeSearch";
 import * as Config from "effect/Config";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -13,25 +13,7 @@ import { FetchHttpClient, HttpClient, HttpClientRequest, HttpClientResponse } fr
 import { storeSearchCatalog } from "../src/agentNativeApps/storeSearch.ts";
 
 // Only bundled public copy goes to the model. Never include installed, private or community rows.
-const listings = Object.fromEntries(
-  storeSearchCatalog.flatMap((app) => [
-    [app.id, app.name + ": " + app.tagline],
-    ...app.mods.map(({ title, summary }) => [
-      storeModProfileKey(app.id, title),
-      title + ": " + summary,
-    ]),
-  ]),
-);
-// These listings live in the desktop Mods tab without a corresponding chat listing.
-const catalog = {
-  ...listings,
-  "figcraft:Agent mentions for FigCraft": "Tag an agent in a canvas comment.",
-  "photocraft:Agent mentions for PhotoCraft": "Tag an agent in a layer comment.",
-  "t3:Simple Sidebar": "Single-line chats in the sidebar.",
-  "t3:Browser Element Picker": "Select an element on a web page.",
-  "t3:Inbox": "See pending agent requests.",
-  "t3:New Chat in Last Project": "Remember your previous project for new chats.",
-};
+const catalog = storeProfileInputs(storeSearchCatalog);
 const Response = Schema.Struct({
   status: Schema.Literal("completed"),
   output: Schema.Array(
@@ -78,8 +60,14 @@ export const generateStoreSearchIndex = Effect.fn("StoreSearch.generateStoreSear
     const path = yield* Path.Path;
     const target = path.resolve(
       import.meta.dirname,
-      "../../../packages/shared/src/storeSearchIndex.json",
+      "../../../agent-native/upstream/packages/mods/desktop/store/storeSearchIndex.json",
     );
+    const destination = check
+      ? target
+      : path.resolve(
+          yield* Config.String("AGENT_NATIVE_REPO"),
+          "packages/mods/desktop/store/storeSearchIndex.json",
+        );
     const json = check ? yield* fs.readFileString(target) : yield* requestProfiles();
     const profiles = yield* decodeProfiles(json).pipe(Effect.mapError(() => new InvalidIndex()));
     const keys = Object.keys(catalog);
@@ -93,8 +81,8 @@ export const generateStoreSearchIndex = Effect.fn("StoreSearch.generateStoreSear
       return yield* new InvalidIndex();
     if (!check) {
       const ordered = Object.fromEntries(keys.map((key) => [key, profiles[key]!]));
-      yield* fs.writeFileString(target + ".tmp", (yield* encodeProfiles(ordered)) + "\n");
-      yield* fs.rename(target + ".tmp", target);
+      yield* fs.writeFileString(destination + ".tmp", (yield* encodeProfiles(ordered)) + "\n");
+      yield* fs.rename(destination + ".tmp", destination);
     }
     yield* Effect.logInfo(`Validated ${keys.length} Store search profiles.`);
   },

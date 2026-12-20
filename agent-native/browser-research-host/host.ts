@@ -2,7 +2,7 @@ import {
   CHROMIUM_ALLOWED_ORIGIN,
   FIREFOX_EXTENSION_ID,
   MAX_NATIVE_TEXT_CHARS,
-} from "../mods/browser-research/src/shared/identity.ts";
+} from "../upstream/mods/browser-research/src/shared/identity.ts";
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";

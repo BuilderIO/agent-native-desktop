@@ -9,6 +9,8 @@
       // Keep vendored reference repositories outside the root project.
       "project": ["*.{js,mjs,cjs,ts,mts,cts}", ".github/**/*.cjs"],
       "entry": [
+        // GT scans this pinned module directly from the web and mobile configs.
+        "agent-native/upstream/packages/mods/desktop/store/storeModListings.ts",
         // CodeRabbit loads its configuration by filename.
         ".coderabbit.config.ts",
         ".github/scripts/thread-transfer-report.cjs",

@@ -49,4 +49,4 @@ Once the source is on this Mac you can edit the Dart files under `frontend/appfl
 
 ## Source
 
-AppFlowy is licensed AGPL-3.0. The pinned upstream revision and the changes are in `agent-native/mods/appflowy` of this repository. Editions are built on your Mac and are not redistributed.
+AppFlowy is licensed AGPL-3.0. The pinned upstream revision and the changes are in [the Agent-Native repository](https://github.com/BuilderIO/agent-native/tree/main/mods/appflowy). Editions are built on your Mac and are not redistributed.

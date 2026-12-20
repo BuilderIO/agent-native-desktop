@@ -2,7 +2,7 @@ import {
   CHROMIUM_ALLOWED_ORIGIN,
   FIREFOX_EXTENSION_ID,
   NATIVE_HOST_NAME,
-} from "../mods/browser-research/src/shared/identity.ts";
+} from "../upstream/mods/browser-research/src/shared/identity.ts";
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
 import * as NodeURL from "node:url";

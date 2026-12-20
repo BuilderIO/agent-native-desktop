@@ -2,7 +2,7 @@
 import * as NodeVM from "node:vm";
 import { expect, it } from "vite-plus/test";
 import { comfyui, earlyResultScript, STARTER_WORKFLOW_FILE, starterWorkflow } from "./comfyui.ts";
-import { workflowComparison } from "./comfyuiMods.ts";
+import { workflowComparison } from "../../../../../agent-native/upstream/packages/mods/desktop/localWeb/comfyuiMods.ts";
 import { socketPatch } from "./comfyuiPins.ts";
 
 const context = { socket: "/tmp/anw-x/s", profile: "/profile", runtime: "/runtime", secret: "s" };

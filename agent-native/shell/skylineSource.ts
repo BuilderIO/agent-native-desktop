@@ -1,5 +1,5 @@
 // Skyline is an unofficial Telegram client built from Telegram Web A (GPL-3.0). The pinned revision,
-// patches and build recipe live in agent-native/mods/telegram.
+// patches and build recipe live in agent-native/upstream/mods/telegram.
 export const skylineSource = {
   id: "skyline",
   name: "Skyline",

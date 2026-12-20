@@ -1,6 +1,6 @@
 import { expect, it } from "vite-plus/test";
 import { isLocalWebEditable, isLocalWebId } from "@t3tools/shared/localWebApps";
-import { memoParts } from "./memosMods.ts";
+import { memoParts } from "../../../../../agent-native/upstream/packages/mods/desktop/localWeb/memosMods.ts";
 import { memos } from "./memos.ts";
 
 const context = {

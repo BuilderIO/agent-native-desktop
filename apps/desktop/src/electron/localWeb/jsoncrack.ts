@@ -1,5 +1,5 @@
 import type { LocalWebManifest } from "../LocalWebManifest.ts";
-import { jsoncrackMods } from "./jsoncrackMods.ts";
+import { jsoncrackMods } from "../../../../../agent-native/upstream/packages/mods/desktop/localWeb/jsoncrackMods.ts";
 
 const commit = "bf642ceb1a49fdf87a800c1c86c181b61f1d6499";
 const sourceFolder = `jsoncrack.com-${commit}`;

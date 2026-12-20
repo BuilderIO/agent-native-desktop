@@ -63,7 +63,7 @@ it("decodes distinct artwork for every Store mod, including editor recommendatio
 // Also cover packaged assets for platforms and offers absent on this host.
 it("does not reuse artwork across bundled mod assets", async () => {
   const sources = import.meta.glob<string>(
-    ["./mod-promo/*.svg", "../../../../../agent-native/mods/*/*/assets/icon.svg"],
+    ["./mod-promo/*.svg", "../../../../../agent-native/upstream/mods/*/*/assets/icon.svg"],
     { eager: true, query: "?url", import: "default" },
   );
 

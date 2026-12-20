@@ -16,12 +16,12 @@ import {
 import { DBEAVER_COMPARE, readDBeaverPackage } from "./DBeaverApp.ts";
 import { APPFLOWY_SOURCE } from "./AppFlowySource.ts";
 import { validEditorPatch } from "./EditorSourceEditions.ts";
-import { readModPackage } from "../../../../agent-native/modPackage.ts";
+import { readModPackage } from "../../../../agent-native/upstream/packages/mods/desktop/modPackage.ts";
 import { createEditorModFile, createSourceModStore } from "./SourceModStore.ts";
 import { reviewedRevision, reviewedRevisions, reviewedT3Mods } from "./ReviewedT3Mods.ts";
 import { sourceModKey, formatModPackageMarkdown } from "./SourceModPackage.ts";
 
-const root = NodePath.resolve(import.meta.dirname, "../../../../agent-native/mods");
+const root = NodePath.resolve(import.meta.dirname, "../../../../agent-native/upstream/mods");
 const pins: Record<string, string> = JSON.parse(
   NodeFS.readFileSync(NodePath.join(root, "source-lock.json"), "utf8"),
 );
@@ -98,9 +98,12 @@ it("offers Zoom clicks and Copy chapters as independent HyperFrames mods", () =>
 
 it("recognizes all previous revisions without offering them as current", () => {
   const old = reviewedRevisions.flatMap((row) => row.previous);
-  const saved = NodeFS.readdirSync(NodePath.join(import.meta.dirname, "reviewed-t3")).filter(
-    (file) => file.endsWith(".json"),
-  );
+  const saved = NodeFS.readdirSync(
+    NodePath.join(
+      import.meta.dirname,
+      "../../../../agent-native/upstream/packages/mods/desktop/reviewed-t3",
+    ),
+  ).filter((file) => file.endsWith(".json"));
   expect(old).toHaveLength(saved.length);
   for (const { id, payload } of old) {
     expect(NodeCrypto.hash("sha256", payload.base + payload.patch)).toBe(id);

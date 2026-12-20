@@ -10,7 +10,9 @@
     "src",
     "vite.config.ts",
     "../../scripts/lib",
-    "../../agent-native/modPackage.ts",
-    "../../agent-native/mods/source-lock.json"
+    "../../agent-native/upstream/packages/mods/desktop/**/*.ts",
+    "../../agent-native/upstream/packages/mods/desktop/**/*.json",
+    "../../agent-native/upstream/mods/**/*.json",
+    "../../agent-native/upstream/mods/source-lock.json"
   ]
 }

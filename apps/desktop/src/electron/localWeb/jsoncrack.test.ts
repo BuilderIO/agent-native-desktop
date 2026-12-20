@@ -4,7 +4,7 @@ import {
   createJsonPatch,
   findArrayOutliers,
   jsoncrackMods,
-} from "./jsoncrackMods.ts";
+} from "../../../../../agent-native/upstream/packages/mods/desktop/localWeb/jsoncrackMods.ts";
 
 describe("JSON Crack mods", () => {
   it("generates RFC 6902 patches that round-trip cleanly across nested objects, arrays, and escaped keys", () => {

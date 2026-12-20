@@ -1,5 +1,5 @@
 import type { LocalWebManifest } from "../LocalWebManifest.ts";
-import { svgeditMods } from "./svgeditMods.ts";
+import { svgeditMods } from "../../../../../agent-native/upstream/packages/mods/desktop/localWeb/svgeditMods.ts";
 
 const version = "7.5.0";
 
