@@ -1,5 +1,6 @@
 import { describe, expect, it } from "@effect/vitest";
 
+import { toolOutcome } from "./ProviderDimensions.ts";
 import { taskOutcome } from "./TaskOutcome.ts";
 
 const ok = { outcome: "ok" } as const;
@@ -111,6 +112,15 @@ describe("taskOutcome", () => {
         expect(call(tool, args, { status: "ok", state })?.taskResult).toBe("unknown");
       }
     }
+  });
+
+  it("keeps an interrupted mod install separate from a failed install", () => {
+    const interrupted = toolOutcome(undefined, "cancelled");
+    expect(taskOutcome("app_install_mod", {}, undefined, interrupted)).toEqual({
+      taskIntent: "install_mod",
+      taskResult: "cancelled",
+    });
+    expect(taskOutcome("app_get_state", {}, undefined, interrupted)).toBeUndefined();
   });
 
   it("reads a call that failed outright from the existing outcome, never from the result", () => {
