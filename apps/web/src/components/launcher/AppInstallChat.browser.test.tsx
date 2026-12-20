@@ -277,7 +277,7 @@ it.each([
   expect(JSON.stringify(capture.events)).not.toContain("private");
 });
 
-it.each(["no receipt", "verified", "removed", "stopped"])(
+it.each(["no receipt", "verified", "removed", "stopped", "completed"])(
   "measures the Store receipt independently of a stalled agent (%s)",
   async (scenario) => {
     using _agent = setupAgent();
@@ -291,8 +291,13 @@ it.each(["no receipt", "verified", "removed", "stopped"])(
     createThread.mockResolvedValueOnce(thread);
     const install = startAppInstall("calendar-2", () => false, { workspace, fromEditor: false });
     const request = acquireWorkspace(workspace, install, vi.fn());
+    const mod = startAppInstall("calendar-2", () => false, { modId: "week-view" });
+    const queued = mod.run();
     await vi.advanceTimersByTimeAsync(0);
     expect(sendTurn).toHaveBeenCalledOnce();
+    expect(await acquireFromChat(thread, "mail-2", "get", () => false)).toEqual({
+      status: "unavailable",
+    });
     if (scenario === "no receipt") {
       // Registration alone cannot establish which request installed the app.
       setWorkspaceInstalled(workspace, true);
@@ -302,19 +307,37 @@ it.each(["no receipt", "verified", "removed", "stopped"])(
       });
       if (scenario === "removed") setWorkspaceInstalled(workspace, false);
       if (scenario === "stopped") install.cancel();
+      if (scenario === "completed") end(thread.threadId);
     }
-    await vi.advanceTimersByTimeAsync(30 * 60_000);
-    expect(await request).toBe(false);
-    expect(install.signal.aborted).toBe(true);
+    await vi.advanceTimersByTimeAsync(scenario === "completed" ? 0 : 30 * 60_000);
+    const installed = scenario === "verified" || scenario === "completed";
+    const key = scopedThreadKey(thread);
+    if (installed)
+      expect(readAppLaunch(key)).toMatchObject({ workspace: { catalogId: "calendar-2" } });
+    else expect(readAppLaunch(key)).toBeUndefined();
+    expect(readThreadLayout(key)?.active).toBe(
+      installed ? "workspace:" + shellAppKey(workspace) : undefined,
+    );
+    expect(await request).toBe(installed);
+    expect(install.signal.aborted).toBe(!installed);
+    expect(sendTurn).toHaveBeenCalledTimes(installed ? 2 : 1);
+    if (installed) {
+      expect(claimInstallMod(thread, "mail-2", "week-view")).toBe(false);
+      expect(claimInstallMod(thread, "calendar-2", "week-view")).toBe(true);
+      end(thread.threadId);
+    }
+    expect(await queued).toBe(installed);
+    if (installed) mod.finish("installed");
     expect(capture.events.map((input) => input.event)).toEqual([
       "desktop.app.install_started",
       scenario === "stopped"
         ? "desktop.app.install_cancelled"
-        : scenario === "verified"
+        : installed
           ? "desktop.app.installed"
           : "desktop.app.install_unverified",
     ]);
-    if (scenario === "stopped") expect(capture.events[1]?.properties?.stage).toBeUndefined();
+    if (scenario === "stopped" || scenario === "completed")
+      expect(capture.events[1]?.properties?.stage).toBeUndefined();
     else
       expect(capture.events[1]?.properties).toMatchObject({
         durationMs: 30 * 60_000,
