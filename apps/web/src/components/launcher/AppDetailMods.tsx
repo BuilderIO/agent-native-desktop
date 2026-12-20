@@ -1,11 +1,11 @@
 import { T3_APP_NAME } from "@agent-native/shell/appNames";
-import { AgentMentionsMod } from "./AgentMentionsMod";
+import { EditorRecommendations } from "./EditorRecommendations";
 import { runtimeModActions } from "./hostMods";
 import { NativeModCard } from "./NativeMods";
 import { ModReopenNotice } from "./ModReopenNotice";
 import type { ArtcraftApp } from "@agent-native/shell/artcraftCatalog";
 import { useGT } from "gt-react";
-import { useState, type ReactNode } from "react";
+import { useState } from "react";
 import { Button } from "../ui/button";
 import { isPromoTile, ModCollection, ModGrid } from "./ModCard";
 import { AppFlowyDetailMods } from "./AppFlowySurface";
@@ -20,15 +20,7 @@ import { artworkForDigest, artworkRank } from "./T3ModCard";
 import type { ReviewedMods } from "./useReviewedMods";
 import { SourceMods, T3CatalogStatus } from "./StoreMods";
 import { ReviewedGroupUndo, ReviewedPreviewNotice } from "./ReviewedAction";
-import {
-  canLaunch,
-  usesLocalWeb,
-  canMatchTheme,
-  isNativeApp,
-  localPackage,
-  t3App,
-  useLibrary,
-} from "./library";
+import { canLaunch, usesLocalWeb, isNativeApp, localPackage, t3App, useLibrary } from "./library";
 
 function FullCatalog() {
   const gt = useGT();
@@ -62,11 +54,11 @@ function reviewedCardsForApp(mods: ReviewedMods, app: ArtcraftApp) {
 function ReviewedCards({
   mods,
   app,
-  children,
+  hasRecommendations,
 }: {
   mods: ReviewedMods;
   app: ArtcraftApp;
-  children: ReactNode;
+  hasRecommendations: boolean;
 }) {
   const gt = useGT();
   const items = reviewedCardsForApp(mods, app);
@@ -87,18 +79,15 @@ function ReviewedCards({
           </Button>
         </div>
       )}
-      {!children && !items.length && !mods.error && !mods.loading && (
+      {!hasRecommendations && !items.length && !mods.error && !mods.loading && (
         <p className="text-sm text-muted-foreground">{gt`No mods yet.`}</p>
       )}
       <ModGrid
-        items={[
-          ...items.map((item) => ({
-            key: item.id,
-            promo: isPromoTile(reviewedCardProps(item)),
-            node: <ReviewedCard item={item} mods={mods} />,
-          })),
-          ...(children ? [{ key: "included", promo: false, node: children }] : []),
-        ]}
+        items={items.map((item) => ({
+          key: item.id,
+          promo: isPromoTile(reviewedCardProps(item)),
+          node: <ReviewedCard item={item} mods={mods} />,
+        }))}
       />
     </>
   );
@@ -116,35 +105,10 @@ export function AppDetailMods(props: { app: ArtcraftApp; reviewed: ReviewedMods 
 
 function AppModList({ app, reviewed }: { app: ArtcraftApp; reviewed: ReviewedMods | undefined }) {
   const gt = useGT();
-  const { library, tabs } = useLibrary();
+  const { library } = useLibrary();
   const installed = library.installed[app.id];
-  const current = tabs.find((tab) => tab.app.id === app.id);
-  const packaged = localPackage(app);
-  const fig = packaged && app.id === "figcraft";
-  const photo = packaged && app.id === "photocraft";
   const t3 = app.id === t3App.id && canLaunch(app);
-  const theme =
-    t3 ||
-    (packaged &&
-      !!app.web?.matchTheme &&
-      (current ? canMatchTheme(current) : !installed || installed.version === app.web.version));
-
-  function preference(id: "original-tabs" | "independent-theme", name: string, summary: string) {
-    return (
-      <NativeModCard
-        appId={app.id}
-        mod={{
-          id,
-          name,
-          summary,
-          installed: !!installed && !installed.mods.includes(id),
-          requiresApp: installed ? undefined : app.name,
-          ...runtimeModActions(app.id, id),
-        }}
-      />
-    );
-  }
-
+  const recommended = localPackage(app) && (app.id === "figcraft" || app.id === "photocraft");
   if (
     (usesLocalWeb(app.id) || isDeveloperToolApp(app.id) || app.id === "plannotator") &&
     canLaunch(app)
@@ -156,40 +120,31 @@ function AppModList({ app, reviewed }: { app: ArtcraftApp; reviewed: ReviewedMod
     if (app.id === "mailspring") return <MailspringDetailMods />;
     return app.id === "appflowy" ? <AppFlowyDetailMods /> : <DBeaverDetailMods />;
   }
-  const included =
-    fig || photo ? (
-      <>
-        <AgentMentionsMod appId={app.id} />
-        {fig &&
-          preference(
-            "original-tabs",
-            gt`Use Agent-Native tabs`,
-            gt`Open each file in a tab at the top of the launcher.`,
-          )}
-      </>
-    ) : null;
-  if (!reviewed && !included && !theme)
+  if (!reviewed && !recommended && !t3)
     return <p className="text-sm text-muted-foreground">{gt`No mods yet.`}</p>;
   return (
     <>
-      {reviewed ? (
-        <ReviewedCards mods={reviewed} app={app}>
-          {included}
-        </ReviewedCards>
-      ) : (
-        included
-      )}
-      {theme && (
+      {recommended && (
         <section>
-          <h2 className="text-lg font-semibold tracking-tight">{gt`On by default`}</h2>
+          <h2 className="text-sm font-medium text-muted-foreground">{gt`Recommended`}</h2>
           <div className="mt-3 grid gap-4 @2xl:grid-cols-2">
-            {preference(
-              "independent-theme",
-              gt`Match launcher theme`,
-              gt`Follow the launcher’s light or dark appearance.`,
-            )}
+            <EditorRecommendations appId={app.id} />
           </div>
         </section>
+      )}
+      {reviewed && <ReviewedCards mods={reviewed} app={app} hasRecommendations={recommended} />}
+      {t3 && (
+        <NativeModCard
+          appId={app.id}
+          mod={{
+            id: "independent-theme",
+            name: gt`Match launcher theme`,
+            summary: gt`Follow the launcher’s light or dark appearance.`,
+            installed: !!installed && !installed.mods.includes("independent-theme"),
+            requiresApp: installed ? undefined : app.name,
+            ...runtimeModActions(app.id, "independent-theme"),
+          }}
+        />
       )}
       {t3 && <FullCatalog />}
     </>

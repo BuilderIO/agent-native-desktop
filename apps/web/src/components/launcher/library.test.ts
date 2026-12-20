@@ -238,17 +238,35 @@ it("offers theme matching only for the compatible local editor and remembers opt
   await library.acquire(fig, "get");
   await library.acquire(grid, "get");
   library.toggleMod(fig.id, "independent-theme", true);
-  expect(saved().installed.figcraft.mods).toEqual([
-    "original-tabs",
-    "agent-mentions",
-    "independent-theme",
-  ]);
+  expect(saved().installed.figcraft.mods).toEqual(["original-tabs", "independent-theme"]);
   expect(saved().installed.gridcraft.mods).toEqual([]);
   library.toggleMod(fig.id, "independent-theme", false);
-  expect(saved().installed.figcraft.mods).toEqual(["original-tabs", "agent-mentions"]);
+  expect(saved().installed.figcraft.mods).toEqual(["original-tabs"]);
 });
 
-it("starts fresh FigCraft and PhotoCraft with local agent mentions and seeds nothing elsewhere", async () => {
+it("inherits the Desktop theme preference while preserving explicit exceptions after restart", async () => {
+  setup();
+  const library = await import("./library");
+  const fig = library.editors.find((app) => app.id === "figcraft")!;
+  const grid = library.editors.find((app) => app.id === "gridcraft")!;
+  await library.acquire(fig, "get");
+  library.toggleMod(fig.id, "independent-theme", true);
+  library.setEditorThemeDefault(false);
+  await library.acquire(grid, "get");
+  expect(library.editorMatchesTheme(grid.id)).toBe(false);
+  library.setEditorThemeDefault(true);
+  expect(library.editorMatchesTheme(fig.id)).toBe(false);
+  expect(library.editorMatchesTheme(grid.id)).toBe(true);
+  library.setEditorThemeDefault(false);
+  library.toggleMod(fig.id, "independent-theme", false);
+  vi.resetModules();
+  const restarted = await import("./library");
+  expect(restarted.editorMatchesTheme(fig.id)).toBe(true);
+  expect(restarted.editorMatchesTheme(grid.id)).toBe(false);
+  expect(restarted.editorMatchesTheme("t3")).toBe(true);
+});
+
+it("enables mentions only when explicitly requested during installation", async () => {
   const { saved } = setup();
   const library = await import("./library");
   const fig = library.editors.find((app) => app.id === "figcraft")!;
@@ -258,7 +276,7 @@ it("starts fresh FigCraft and PhotoCraft with local agent mentions and seeds not
   await library.acquire(photo, "get");
   await library.acquire(grid, "get");
   expect(saved().installed.figcraft.mods).toEqual(["original-tabs", "agent-mentions"]);
-  expect(saved().installed.photocraft.mods).toEqual(["agent-mentions"]);
+  expect(saved().installed.photocraft.mods).toEqual([]);
   expect(saved().installed.gridcraft.mods).toEqual([]);
 });
 
@@ -286,7 +304,7 @@ it("keeps a removed agent mentions choice off across checks, restarts and copies
   expect(after).toEqual([false]);
 });
 
-it("offers agent mentions in a PhotoCraft copy before PhotoCraft has its own install", async () => {
+it("keeps agent mentions off in a PhotoCraft copy before PhotoCraft has its own install", async () => {
   setup();
   const library = await import("./library");
   const fig = library.editors.find((app) => app.id === "figcraft")!;
@@ -294,7 +312,7 @@ it("offers agent mentions in a PhotoCraft copy before PhotoCraft has its own ins
   const seen: boolean[] = [];
   library.subscribeEditorMod("photocraft", "agent-mentions", (on) => seen.push(on))();
   library.subscribeEditorMod("gridcraft", "agent-mentions", (on) => seen.push(on))();
-  expect(seen).toEqual([true, false]);
+  expect(seen).toEqual([false, false]);
 });
 
 it.each([
@@ -321,7 +339,7 @@ it("lets FigCraft tabs be turned on and off again, and treats a removed copy as 
   const library = await import("./library");
   const fig = library.editors.find((app) => app.id === "figcraft")!;
   await library.acquire(fig, "get");
-  expect(saved().installed.figcraft.mods).toEqual(["original-tabs", "agent-mentions"]);
+  expect(saved().installed.figcraft.mods).toEqual(["original-tabs"]);
   library.toggleMod(fig.id, "original-tabs", false);
   library.toggleMod(fig.id, "agent-mentions", false);
   expect(saved().installed.figcraft.mods).toEqual([]);
@@ -332,7 +350,7 @@ it("lets FigCraft tabs be turned on and off again, and treats a removed copy as 
   await library.removeEditor(fig);
   expect(saved().installed.figcraft).toBeUndefined();
   await library.acquire(fig, "get");
-  expect(saved().installed.figcraft.mods).toEqual(["original-tabs", "agent-mentions"]);
+  expect(saved().installed.figcraft.mods).toEqual(["original-tabs"]);
 });
 
 it("restores an installed editor after restart and skips uninstalled editors", async () => {
@@ -436,7 +454,7 @@ it("opens a downloaded editor immediately, including when its first mod triggere
   library.setEditor(null);
   await library.acquire(photo, "get", "alignment-grid");
   expect(library.activeEditor()).toBe("photocraft");
-  expect(saved().installed.photocraft.mods).toEqual(["agent-mentions", "alignment-grid"]);
+  expect(saved().installed.photocraft.mods).toEqual(["alignment-grid"]);
   expect(ensure).toHaveBeenCalledTimes(2);
 });
 
@@ -613,11 +631,7 @@ it("keeps open documents on one release until close, including manual checks and
   await library.acquire(editor, "open");
   expect(library.activeEditor()).toBe(editor.id);
   expect(ensure).toHaveBeenCalledTimes(1);
-  expect(saved().installed.figcraft.mods).toEqual([
-    "original-tabs",
-    "agent-mentions",
-    "alignment-grid",
-  ]);
+  expect(saved().installed.figcraft.mods).toEqual(["original-tabs", "alignment-grid"]);
   library.closeEditor(editor.id);
   await library.acquire(editor, "check");
   expect(ensure).toHaveBeenLastCalledWith("figcraft", "now");
@@ -625,11 +639,7 @@ it("keeps open documents on one release until close, including manual checks and
   await library.acquire(editor, "open");
   expect(ensure).toHaveBeenLastCalledWith("figcraft", "manual");
   expect(appOpened).toHaveBeenCalledTimes(3);
-  expect(saved().installed.figcraft.mods).toEqual([
-    "original-tabs",
-    "agent-mentions",
-    "alignment-grid",
-  ]);
+  expect(saved().installed.figcraft.mods).toEqual(["original-tabs", "alignment-grid"]);
   library.closeEditor(editor.id);
   await library.removeEditor(editor);
   expect(remove).toHaveBeenCalledExactlyOnceWith("figcraft");
@@ -1254,18 +1264,14 @@ it("binds an external theme edit and its undo to the exact visible launcher tab 
   expect(receive(edit).status).toBe("stale_target");
   expect(inspect()).toMatchObject({ matchTheme: true, canUndo: false });
   library.togglePin(app.id);
-  expect(saved().installed.figcraft.mods).toEqual(["original-tabs", "agent-mentions"]);
+  expect(saved().installed.figcraft.mods).toEqual(["original-tabs"]);
   edit.target = inspect().target;
   store.mockImplementationOnce(() => {});
   expect(receive(edit)).toEqual({ status: "save_failed" });
   expect(inspect().matchTheme).toBe(true);
   edit.target = inspect().target;
   expect(receive(edit)).toMatchObject({ status: "ok", matchTheme: false, canUndo: true });
-  expect(saved().installed.figcraft.mods).toEqual([
-    "original-tabs",
-    "agent-mentions",
-    "independent-theme",
-  ]);
+  expect(saved().installed.figcraft.mods).toEqual(["original-tabs", "independent-theme"]);
   expect(receive(edit).status).toBe("stale_target");
   const after = inspect();
   expect(after.matchTheme).toBe(false);
@@ -1274,14 +1280,10 @@ it("binds an external theme edit and its undo to the exact visible launcher tab 
   expect(receive(undo)).toEqual({ status: "save_failed" });
   expect(receive(undo).status).toBe("stale_target");
   expect(inspect()).toMatchObject({ matchTheme: false, canUndo: true });
-  expect(saved().installed.figcraft.mods).toEqual([
-    "original-tabs",
-    "agent-mentions",
-    "independent-theme",
-  ]);
+  expect(saved().installed.figcraft.mods).toEqual(["original-tabs", "independent-theme"]);
   undo.target = inspect().target;
   expect(receive(undo)).toMatchObject({ matchTheme: true, canUndo: false });
-  expect(saved().installed.figcraft.mods).toEqual(["original-tabs", "agent-mentions"]);
+  expect(saved().installed.figcraft.mods).toEqual(["original-tabs"]);
   expect(receive(undo).status).toBe("stale_target");
   for (const change of [
     { generation: 2 },
@@ -1293,7 +1295,7 @@ it("binds an external theme edit and its undo to the exact visible launcher tab 
   library.setEditor(null);
   library.setEditor("figcraft");
   expect(receive({ ...edit, target: old }).status).toBe("stale_target");
-  expect(saved().installed.figcraft.mods).toEqual(["original-tabs", "agent-mentions"]);
+  expect(saved().installed.figcraft.mods).toEqual(["original-tabs"]);
 });
 
 it("blocks new Mailspring installs but keeps existing copies openable and removable", async () => {

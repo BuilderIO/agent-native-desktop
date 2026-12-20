@@ -1,3 +1,4 @@
+import { ModArtwork } from "./ModArtwork";
 import { BackgroundChat } from "./BackgroundChat";
 import { runBackgroundAction } from "./backgroundAction";
 import { applyEditorUpdate } from "./installedAction";
@@ -17,7 +18,6 @@ import { toastManager } from "../ui/toast";
 import { recordPositiveMoment } from "../GitHubStarPrompt";
 import { readPrimaryEnvironmentId } from "~/state/environments";
 import { ReviewedProgress } from "./ReviewedProgress";
-import { ModIcon } from "./ModListing";
 import { ModIntent, type IntentDetails } from "../customApps/ModTransfer";
 import { ModCode } from "./T3ModCard";
 import { TeamSourceLine } from "./TeamMods";
@@ -558,7 +558,7 @@ function SourceSession({
             )}
           {working ? (
             <div className="flex items-center gap-3 pb-1">
-              <ModIcon id="custom" />
+              <ModArtwork small id={appId + ":custom-source"} />
               <div className="min-w-0 flex-1">
                 <h3 className="font-semibold tracking-tight">{gt`Custom source mod`}</h3>
                 {status?.saved && !status.previewing && !isRunningBuild && !needsReopen ? (

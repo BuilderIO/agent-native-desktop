@@ -140,6 +140,7 @@ it("restores a closed editor only after confirmation and keeps its mods and upda
     return previous;
   });
   await acquire(app, "get", "alignment-grid");
+  toggleMod(app.id, "agent-mentions", true);
   preferences(app.id, { schedule: "manual" });
   try {
     await using screen = await renderLauncher();
@@ -203,7 +204,7 @@ it("restores a closed editor only after confirmation and keeps its mods and upda
       JSON.parse(localStorage.getItem("agent-native:launcher-library:v1")!).installed.figcraft,
     ).toMatchObject({
       version: previous.version,
-      mods: ["original-tabs", "agent-mentions", "alignment-grid"],
+      mods: ["original-tabs", "alignment-grid", "agent-mentions"],
       schedule: "manual",
     });
   } finally {
@@ -263,7 +264,7 @@ it("explains a mismatched saved build even without a previous ZIP and clears the
     expect(runtime.rollback).toHaveBeenCalledTimes(rollbacks);
     expect(
       JSON.parse(localStorage.getItem("agent-native:launcher-library:v1")!).installed.figcraft,
-    ).toMatchObject({ version: sourceVersion, mods: ["agent-mentions", "alignment-grid"] });
+    ).toMatchObject({ version: sourceVersion, mods: ["alignment-grid"] });
   } finally {
     await removeEditor(app);
   }

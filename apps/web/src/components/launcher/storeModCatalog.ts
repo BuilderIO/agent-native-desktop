@@ -1,5 +1,6 @@
+import { runtimeModEnabled } from "./runtimeMods";
 import { useEffect, useState } from "react";
-import { agentMentionsListing } from "./AgentMentionsMod";
+import { editorRecommendations } from "./EditorRecommendations";
 import { reviewTarget } from "./CommunityMods";
 import { firstPartyAppName } from "@agent-native/shell/appNames";
 import { modStatus, starterAvailable, storeStarterMods } from "../mods/modState";
@@ -44,7 +45,8 @@ export function useAvailableMods() {
     host: (app, id) =>
       !library.installed[app] ||
       (!host.loading && !host.mods.some((mod) => mod.appId === app && mod.id === id)),
-    mentions: (app) => !library.installed[app]?.mods.includes("agent-mentions"),
+    recommendation: (app, mod) =>
+      !library.installed[app] || !runtimeModEnabled(mod, library.installed[app].mods),
   });
 }
 
@@ -55,7 +57,10 @@ function storeMods(
   include?: {
     starter: (mod: StarterModOption) => boolean;
     host: (app: string, id: string) => boolean;
-    mentions: (app: string) => boolean;
+    recommendation: (
+      app: string,
+      mod: ReturnType<typeof editorRecommendations>[number]["mod"],
+    ) => boolean;
   },
 ) {
   const mods: StoreMod[] = [];
@@ -106,17 +111,15 @@ function storeMods(
     });
   }
   for (const app of editors) {
-    const listing = agentMentionsListing(app.id, m);
-    if (
-      listing &&
-      canLaunch(app) &&
-      supportsStoreMods(app.id) &&
-      (!include || include.mentions(app.id))
-    ) {
+    if (!canLaunch(app) || !supportsStoreMods(app.id)) continue;
+    for (const { mod, name, text } of editorRecommendations(app.id, "", m)) {
+      if (include && !include.recommendation(app.id, mod)) continue;
       mods.push({
-        ...listing,
-        modId: "agent-mentions",
-        id: app.id + ":agent-mentions",
+        name,
+        text,
+        modFor: app.id,
+        modId: mod.id,
+        id: app.id + ":" + mod.id,
         appName: app.name,
       });
     }

@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <defs><linearGradient id="plum" x2=".4" y2="1"><stop stop-color="#9b73fb"/><stop offset="1" stop-color="#48279d"/></linearGradient></defs>
+  <rect width="64" height="64" rx="15" fill="url(#plum)"/>
+  <g stroke="white" stroke-width="3.5">
+    <rect x="12" y="10" width="15" height="43" rx="5" fill="#62ebdb" transform="rotate(82 20 46)"/>
+    <rect x="12" y="10" width="15" height="43" rx="5" fill="#ffd35d" transform="rotate(43 20 46)"/>
+    <rect x="12" y="10" width="15" height="43" rx="5" fill="#ff688a"/>
+  </g>
+  <path d="M13 25h13v12H13z" fill="#ffadbd"/>
+  <circle cx="19.5" cy="45" r="3.5" fill="white"/>
+</svg>

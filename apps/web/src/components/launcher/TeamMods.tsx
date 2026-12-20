@@ -1,6 +1,7 @@
+import { SharedModArtwork } from "./ModArtwork";
 import { ScreenshotGallery } from "./StoreGallery";
 import { useGT, type GT } from "gt-react";
-import { ChevronRightIcon, RefreshCwIcon, UsersIcon } from "lucide-react";
+import { ChevronRightIcon, RefreshCwIcon } from "lucide-react";
 import { useEffect, useState } from "react";
 import { usePrimaryEnvironmentId } from "../../state/environments";
 import { Badge } from "../ui/badge";
@@ -72,12 +73,7 @@ function TeamCard({
   return (
     <li className="space-y-2 rounded-xl border bg-card p-3" data-team-key={entry.key}>
       <div className="flex items-start gap-3">
-        <div
-          aria-hidden
-          className="flex size-11 shrink-0 items-center justify-center rounded-xl bg-muted text-xl shadow-xs"
-        >
-          {icon || <UsersIcon className="size-5 text-muted-foreground" />}
-        </div>
+        <SharedModArtwork id={"team:" + entry.key} glyph={icon} />
         <div className="min-w-0 flex-1 space-y-0.5">
           <p className="truncate text-sm font-medium">{listing.title}</p>
           <p className="text-muted-foreground text-xs">

@@ -18,7 +18,7 @@ import { ModInformation, starterBatchEntries, useModUninstall } from "../mods/Mo
 import { DiscoverGrid, HighlightGrid } from "./FeaturedRail";
 import { StoreShare } from "./StoreShare";
 import { ModCard, ModCollection } from "./ModCard";
-import { AgentMentionsMod, matchesAgentMentions } from "./AgentMentionsMod";
+import { EditorRecommendation, editorRecommendations } from "./EditorRecommendations";
 import { sidebarListing } from "./SidebarModCard";
 import { ModScreenshot } from "./ModScreenshot";
 import { RefreshCwIcon } from "lucide-react";
@@ -495,12 +495,10 @@ function SourceList({
         ) : null}
       </section>
     ) : null;
-  const mentions = editors.filter(
-    (app) =>
-      (active === "all" || active === app.id) &&
-      canLaunch(app) &&
-      supportsStoreMods(app.id) &&
-      matchesAgentMentions(app.id, query),
+  const recommendations = editors.flatMap((app) =>
+    (active === "all" || active === app.id) && canLaunch(app) && supportsStoreMods(app.id)
+      ? editorRecommendations(app.id, query, m).map((choice) => ({ app, choice }))
+      : [],
   );
   const listingId = ({ app, modId }: { app: { id: string }; modId: string }) =>
     app.id + ":" + modId;
@@ -583,7 +581,7 @@ function SourceList({
       </div>
     );
   }
-  function editorRows(items: typeof patches, extras: typeof mentions) {
+  function editorRows(items: typeof patches, extras: typeof recommendations) {
     if (!items.length && !extras.length) return null;
     const noticeFor = new Map<string, (typeof items)[number]>();
     for (const row of items) {
@@ -658,29 +656,34 @@ function SourceList({
               </div>
             );
           })}
-          {extras.map((app) => (
-            <AgentMentionsMod compact={active === "all"} key={app.id} appId={app.id} />
+          {extras.map(({ app, choice }) => (
+            <EditorRecommendation
+              choice={choice}
+              compact={active === "all"}
+              key={app.id + ":" + choice.mod.id}
+              appId={app.id}
+            />
           ))}
         </div>
       </>
     );
   }
   if (!grouped) {
-    if (!t3 && !patches.length && !mentions.length && !listingMods.length && !workspace) {
+    if (!t3 && !patches.length && !recommendations.length && !listingMods.length && !workspace) {
       return discover ? null : <div className="hidden only:block">{empty ?? <NoModResults />}</div>;
     }
     const rows = (
       <>
         {workspace}
         {t3}
-        {editorRows(patches, mentions)}
+        {editorRows(patches, recommendations)}
         {listingRows(listingMods)}
       </>
     );
     return discover ? <ModSearchResults>{rows}</ModSearchResults> : rows;
   }
-  const installedMentions = mentions.filter((app) => library.installed[app.id]);
-  const moreMentions = mentions.filter((app) => !library.installed[app.id]);
+  const installedRecommendations = recommendations.filter(({ app }) => library.installed[app.id]);
+  const moreRecommendations = recommendations.filter(({ app }) => !library.installed[app.id]);
   const installed = patches.filter(({ app }) => library.installed[app.id]);
   const more = patches.filter(({ app }) => !library.installed[app.id]);
   const installedListings = listingMods.filter(({ app }) => library.installed[app.id]);
@@ -689,22 +692,25 @@ function SourceList({
     <>
       {workspace ||
       installed.length ||
-      installedMentions.length ||
+      installedRecommendations.length ||
       installedListings.length ||
       t3Installed ? (
         <section className="space-y-4">
           <h2 className="text-lg font-semibold tracking-tight">{gt`For your apps`}</h2>
           {t3Installed ? t3 : null}
-          {editorRows(installed, installedMentions)}
+          {editorRows(installed, installedRecommendations)}
           {listingRows(installedListings)}
           {workspace}
         </section>
       ) : null}
-      {more.length || moreMentions.length || moreListings.length || (hasT3 && !t3Installed) ? (
+      {more.length ||
+      moreRecommendations.length ||
+      moreListings.length ||
+      (hasT3 && !t3Installed) ? (
         <section className="space-y-4">
           <h2 className="text-lg font-semibold tracking-tight">{gt`Discover more mods`}</h2>
           {!t3Installed ? t3 : null}
-          {editorRows(more, moreMentions)}
+          {editorRows(more, moreRecommendations)}
           {listingRows(moreListings)}
         </section>
       ) : null}
@@ -842,7 +848,7 @@ export function BuiltInMods({
     for (const app of editors) {
       if (app.id === t3App.id || !supportsStoreMods(app.id)) continue;
       if (
-        (matchesAgentMentions(app.id, "") ||
+        (editorRecommendations(app.id).length ||
           catalog?.editorPatches?.includes(app.id) ||
           sourceState.reviewed.items.some((i) => i.appId === app.id)) &&
         canLaunch(app) &&

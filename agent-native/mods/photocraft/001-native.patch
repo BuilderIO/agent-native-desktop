@@ -721,7 +721,7 @@ index 0000000..b9129ec
 +    egui::ScrollArea::vertical().id_salt(draft_key).stick_to_bottom(true).max_height(height).auto_shrink([false, false]).show(ui, |ui| {
 +        if messages.is_empty() && text.is_empty() {
 +            ui.add_space(8.0);
-+            ui.label(if names.is_empty() { "Connect an assistant in Settings to use @mentions." } else { "Type @ to ask an assistant." });
++            ui.label(if names.is_empty() { "Add Agent mentions in Mods and connect an assistant to use @mentions." } else { "Type @ to ask an assistant." });
 +        }
 +        for message in messages {
 +            let author = message["author"].as_str().unwrap_or_default();
