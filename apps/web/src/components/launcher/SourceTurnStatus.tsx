@@ -1,5 +1,5 @@
 import { createPortal } from "react-dom";
-import { scopeThreadRef } from "@t3tools/client-runtime/environment";
+import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import type { ScopedThreadRef } from "@t3tools/contracts";
 import { SavedDraft, SourceDraftReview, FixRequest, modAppName } from "./SourceDraftReview";
 import { buildSourceEdits, runningSourceBuild, type SourceBuild } from "./applySourceDraft";
@@ -317,7 +317,11 @@ function AutoBuild({
     let current = true;
     let build = builds.get(baseline);
     if (!build) {
-      build = buildSourceEdits(id, workspace, digest, owner);
+      const chatSave =
+        thread && id !== "t3" && baseline.digest === ""
+          ? { thread: scopedThreadKey(thread) }
+          : undefined;
+      build = buildSourceEdits(id, workspace, digest, owner, chatSave);
       builds.set(baseline, build);
     }
     void build.then((next) => {
@@ -326,7 +330,7 @@ function AutoBuild({
     return () => {
       current = false;
     };
-  }, [id, workspace, digest, baseline, owner]);
+  }, [id, workspace, digest, baseline, owner, thread]);
   if (!result) return <span>{gt("Applying to {name}…", { name: modAppName(id) })}</span>;
   // A turn that joined another turn's build saved nothing of its own.
   if (result.applied && result.owner === owner)

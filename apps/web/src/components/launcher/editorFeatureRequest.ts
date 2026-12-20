@@ -241,6 +241,7 @@ export async function prepareEditorSource(
   activeWorkspace?: string,
   onPreparing?: () => void,
   authorized?: boolean,
+  thread?: string,
 ) {
   if (!current()) return "stale";
   let workspace = activeWorkspace;
@@ -258,9 +259,22 @@ export async function prepareEditorSource(
   }
 
   // Check against the saved edition without copying its diff into chat.
-  const { draftDigest, proposalStamp } = await source({ action: "sourceDraft", id, workspace });
+  const chatSave = thread && id !== t3App.id ? { thread } : undefined;
+  const { draftDigest, proposalStamp, interruptedSave } = await source({
+    action: "sourceDraft",
+    id,
+    workspace,
+    ...(chatSave && { chatSave }),
+  });
   if (!current()) return "stale";
   if (draftDigest === undefined) return "failed";
-  if (draftDigest) return "dirty";
-  return { workspace, baseline: { digest: draftDigest, stamp: proposalStamp } };
+  if (draftDigest && !(chatSave && interruptedSave)) return "dirty";
+  return {
+    workspace,
+    baseline: {
+      digest: draftDigest,
+      stamp: proposalStamp,
+      ...(draftDigest && { interruptedSave: true }),
+    },
+  };
 }

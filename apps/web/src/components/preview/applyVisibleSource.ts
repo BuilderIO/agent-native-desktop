@@ -66,9 +66,27 @@ export async function applyVisibleSource(
   if (!beforeBuild()) return stale;
   await settledSourceTurns(appId, workspace, ref.threadId);
   if (!beforeBuild()) return stale;
-  if (turn()?.digest !== "") return { applied: false, reason: "baseline" };
-  const built = await buildSourceEdits(appId, workspace, undefined, owner, beforeBuild);
-  if (!built.applied) return built;
+  // A resumed save must match both the prepared patch and Desktop's receipt under the
+  // checkout lock. Never treat an interrupted draft as a clean starting point for edits.
+  const digest = turn()?.digest;
+  const resume =
+    appId !== "t3" &&
+    !!digest &&
+    baseline.interruptedSave === true &&
+    baseline.thread === ref.threadId &&
+    baseline.digest === digest;
+  if (digest !== "" && !resume) return { applied: false, reason: "baseline" };
+  const built = await buildSourceEdits(
+    appId,
+    workspace,
+    digest || undefined,
+    owner,
+    appId === "t3" ? undefined : { thread: key, ...(resume && { resume: true }) },
+    beforeBuild,
+  );
+  // The ordinary build failure instructions allow rewriting and retrying. A recovery
+  // attempt never authorizes either operation on top of an existing draft.
+  if (!built.applied) return resume ? { applied: false, reason: "baseline" } : built;
   if (built.owner !== owner) return { applied: false, reason: "clean" };
 
   // A successful build can outlive its pane. Only the new document that painted this

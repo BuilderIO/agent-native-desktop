@@ -290,7 +290,9 @@ export function CheckpointHistoryHost({
                   <span className="block truncate text-sm">{entry.title}</span>
                   <span className="block text-xs text-muted-foreground">
                     {entry.current
-                      ? gt("Current")
+                      ? list.dirty
+                        ? gt("Unsaved changes")
+                        : gt("Current")
                       : entry.at
                         ? formatRelativeTimeLabel(new Date(entry.at * 1000).toISOString())
                         : gt("Where you started")}

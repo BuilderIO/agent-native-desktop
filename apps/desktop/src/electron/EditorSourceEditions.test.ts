@@ -3297,6 +3297,52 @@ it.each(["Default", "Old footer"])(
   },
 );
 
+it("recovers only the interrupted chat's exact save after a restart", async () => {
+  await using tmp = await NodeFSP.mkdtempDisposable(
+    NodePath.join(NodeOS.tmpdir(), "draft-resume-"),
+  );
+  const fixture = await createTestHarness(tmp.path);
+  const id = "figcraft";
+  const marker = NodePath.join(tmp.path, "store", id, "interrupted-save");
+  let persisted = "";
+  const writer = fixture.makeManager(async () => {
+    // Capture the state a hard exit leaves on disk, before normal error cleanup.
+    persisted = await NodeFSP.readFile(marker, "utf8");
+    throw new Error("interrupted");
+  });
+  await writer.ensureTools(id, async () => true);
+  const workspace = await writer.prepare(id);
+  const file = NodePath.join(workspace, "crates/ui-egui/src/menus.rs");
+  await NodeFSP.appendFile(file, "// one button\n");
+  const patch = await writer.diff(id);
+  const chat = "local:chat";
+  const retry = { thread: chat, resume: true };
+  await expect(writer.applyDraft(id, workspace, patch, { thread: chat })).rejects.toThrow(
+    "interrupted",
+  );
+  expect(persisted).toMatch(/^[a-f0-9]{64}$/);
+  const cold = fixture.makeManager();
+  const canResume = async (thread = chat) =>
+    (await cold.draft(id, workspace, thread)).interruptedSave;
+  expect(await canResume()).toBe(false);
+  await NodeFSP.writeFile(marker, persisted);
+  expect(await canResume()).toBe(true);
+  expect(await canResume("other:chat")).toBe(false);
+  await expect(
+    cold.applyDraft(id, workspace, patch, { ...retry, thread: "other:chat" }),
+  ).rejects.toThrow("interrupted save");
+  const original = await NodeFSP.readFile(file);
+  await NodeFSP.appendFile(file, "// unrelated edit\n");
+  expect(await canResume()).toBe(false);
+  await expect(cold.applyDraft(id, workspace, await cold.diff(id), retry)).rejects.toThrow(
+    "interrupted save",
+  );
+  await NodeFSP.writeFile(file, original);
+  await cold.applyDraft(id, workspace, patch, retry);
+  expect(await cold.diff(id)).toBe("");
+  await expect(NodeFSP.stat(marker)).rejects.toMatchObject({ code: "ENOENT" });
+});
+
 it("keeps the running edition usable until the exact agent draft builds, then permits rollback", async () => {
   await using tmp = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "draft-apply-"));
   const fixture = await createTestHarness(tmp.path);

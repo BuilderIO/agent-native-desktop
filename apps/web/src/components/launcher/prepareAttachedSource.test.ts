@@ -98,8 +98,18 @@ it.each([
     }
     expect(state.source.mock.calls.map(([input]) => input)).toEqual([
       id === "t3" ? { action: "prepare" } : { action: "editorPrepare", id, authorized: true },
-      { action: "sourceDraft", id, workspace },
-      { action: "sourceDraft", id, workspace },
+      {
+        action: "sourceDraft",
+        id,
+        workspace,
+        ...(id !== "t3" && { chatSave: { thread: scopedThreadKey(ref) } }),
+      },
+      {
+        action: "sourceDraft",
+        id,
+        workspace,
+        ...(id !== "t3" && { chatSave: { thread: scopedThreadKey(ref) } }),
+      },
     ]);
   },
 );
@@ -119,6 +129,23 @@ it("retains content tools and does not acquire source just by attaching a board"
     note: expect.stringContaining("agent_native_create_content"),
   });
   expect(state.source).not.toHaveBeenCalled();
+});
+
+it("keeps the exact interrupted digest for a same-chat save retry", async () => {
+  open("squoosh");
+  const workspace = "/managed/squoosh";
+  state.source
+    .mockResolvedValueOnce({ workspace })
+    .mockResolvedValueOnce({ draftDigest: "original", interruptedSave: true });
+  const input = request(state.app, "finish");
+  expect(await prepareAttachedSource(ref, input, visible)).toEqual({
+    workspace,
+    interruptedSave: true,
+  });
+  expect(sourceBaseline(input.messageId, state.app, workspace)).toMatchObject({
+    digest: "original",
+    interruptedSave: true,
+  });
 });
 
 it("keeps cancellation final for the message and leaves existing work alone on retry", async () => {
@@ -202,7 +229,12 @@ it("waits through a mod install with a second idle board chat open, then prepare
   expect(await pending).toEqual({ workspace: "/managed/excalidraw" });
   expect(state.source.mock.calls.map(([input]) => input)).toEqual([
     { action: "editorPrepare", id: "excalidraw", authorized: true },
-    { action: "sourceDraft", id: "excalidraw", workspace: "/managed/excalidraw" },
+    {
+      action: "sourceDraft",
+      id: "excalidraw",
+      workspace: "/managed/excalidraw",
+      chatSave: { thread: scopedThreadKey(board) },
+    },
   ]);
 });
 

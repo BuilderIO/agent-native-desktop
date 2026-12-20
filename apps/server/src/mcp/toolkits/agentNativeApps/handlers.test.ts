@@ -2409,6 +2409,28 @@ describe("agent_native_app_open", () => {
       }),
   );
 
+  it.effect("guides a matching interrupted save to apply without repeating the edit", () =>
+    run(
+      ["preview"],
+      (call) =>
+        Effect.gen(function* () {
+          const result = yield* call("agent_native_prepare_source", {});
+          expect(result.structuredContent).toMatchObject({
+            prepared: true,
+            workspace: "/managed/squoosh",
+          });
+          expect(text(result)).toContain("Do not edit the files");
+          expect(text(result)).toContain("agent_native_apply_source");
+        }),
+      [],
+      { ...invocation(["preview"]), runtimeModeCeiling: "auto" },
+      {
+        editorTurn: { appId: "squoosh", prompt: "finish saving", runId: RunId.make("run:resume") },
+        paneResponse: () => ({ workspace: "/managed/squoosh", interruptedSave: true }),
+      },
+    ),
+  );
+
   it.effect(
     "tells a failed or abandoned setup apart from a missing editor and never calls either empty",
     () =>
@@ -2418,6 +2440,7 @@ describe("agent_native_app_open", () => {
           [{ reason: "blocked" }, "could not be set up"],
           [{ reason: "stale" }, "moved away from the attached editor"],
           [{ reason: "busy" }, "Another conversation is using this app"],
+          [{ reason: "dirty" }, "without a matching interrupted save"],
           [
             { status: "error", code: "invalid_request" },
             "No eligible editor is attached to this turn",
