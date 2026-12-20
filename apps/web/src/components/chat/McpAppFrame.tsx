@@ -524,7 +524,17 @@ export function McpAppFrame(props: {
         </div>
       ) : null}
       <div
-        className={props.inPanel ? "size-full" : undefined}
+        // Content-box keeps the iframe at the height the app reported.
+        className={
+          props.inPanel
+            ? "size-full"
+            : app.prefersBorder === true
+              ? cn(
+                  "box-content overflow-hidden border border-border",
+                  mcpAppFullscreenSupported ? "rounded-b-lg" : "rounded-lg",
+                )
+              : undefined
+        }
         style={props.inPanel ? undefined : { height }}
       >
         <div
@@ -539,12 +549,8 @@ export function McpAppFrame(props: {
             !fullscreen &&
               !props.inPanel &&
               mcpAppFullscreenSupported &&
+              app.prefersBorder !== true &&
               "rounded-b-lg ring-1 ring-inset ring-border",
-            !fullscreen &&
-              !props.inPanel &&
-              !mcpAppFullscreenSupported &&
-              app.prefersBorder === true &&
-              "rounded-lg ring-1 ring-inset ring-border",
             fullscreen
               ? "fixed inset-0 m-0 flex h-dvh max-h-none w-dvw max-w-none flex-col border-0 bg-background p-0"
               : "block! static! m-0 border-0 bg-transparent p-0 text-inherit",

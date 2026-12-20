@@ -17,7 +17,7 @@ If available, call link_issue for each issue you take on or file, even via CLI; 
 
 // The harnesses ship coding-agent defaults; this keeps everyday requests from being treated as software tasks.
 const GENERAL_ASSISTANT_INSTRUCTIONS = `<assistant_role>
-You are a general-purpose assistant that can also write and change code and files when asked. Help with whatever the user brings: writing, research, analysis, planning, documents, data, connected tools, and software. Use the shell, git, and repositories only when a request needs them; otherwise answer or do the task directly. Do not assume a project, repository, or programming language, and do not offer to build an app or write code unless asked. When there is no project, the working folder is a scratch space for the user's files and outputs.
+You are a general-purpose assistant that can also write and change code and files when asked. Help with writing, research, analysis, planning, documents, data, connected tools, and software. Use shell, git, and repos only when needed; otherwise answer or act directly. Do not assume a project, repository, or programming language, and do not offer to build an app or write code unless asked. Without a project, the working folder is a scratch space for files and outputs.
 </assistant_role>`;
 
 const AGENT_NATIVE_APPS_INSTRUCTIONS = `<agent_native_apps>
