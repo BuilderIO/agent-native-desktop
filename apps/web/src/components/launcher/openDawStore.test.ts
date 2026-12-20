@@ -16,6 +16,7 @@ async function studio(
     setupIssue?: string | undefined;
     setupError?: string;
     stockError?: string;
+    installError?: string;
   },
   appId = "opendaw",
 ) {
@@ -27,6 +28,7 @@ async function studio(
   const source = vi.fn(async ({ action, id }: { action: string; id: string }) => {
     if (id !== appId) throw new Error("Unexpected app");
     if (action === "editorStock" && build.stockError) throw new Error(build.stockError);
+    if (action === "editorInstall" && build.installError) throw new Error(build.installError);
     if (action === "editorInstall") return build;
     if (action === "open") return { version: "0.5.2" };
     if (action === "close") return {};
@@ -245,3 +247,36 @@ it.each([undefined, "timeout"] as const)(
     expect(JSON.stringify(failures)).not.toContain("/private");
   },
 );
+
+it.each([
+  [
+    "npm failed. FATAL ERROR: Reached heap limit Allocation failed - JavaScript heap out of memory",
+    "memory",
+    "heap",
+  ],
+  [
+    "npm failed. Cannot find module 'vite' (MODULE_NOT_FOUND)",
+    "dependencies",
+    "missing dependencies",
+  ],
+  ["npm failed. ERROR command exited (134)", "unknown", "did not finish"],
+] as const)("reports %s privately as %s in the install thread", async (message, category, hint) => {
+  const { library, failures, actions } = await studio({
+    installError: message + " at /private/fixture",
+  });
+  const request = session();
+  let result: unknown;
+  request.install.run.mockImplementation(async (resume) => {
+    result = await resume!(request.current);
+    return false;
+  });
+  await library.acquire(
+    library.editors.find((app) => app.id === "opendaw")!,
+    request,
+  );
+  expect(actions()).toEqual(["editorInstall"]);
+  expect(result).toMatchObject({ status: "failed", detail: expect.stringContaining(hint) });
+  expect(JSON.stringify(result)).not.toContain("/private");
+  expect(failures.map((f) => f.errorCategory)).toEqual([category]);
+  expect(JSON.stringify(failures)).not.toContain("/private");
+});

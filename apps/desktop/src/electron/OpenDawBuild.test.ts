@@ -63,3 +63,38 @@ it("requires Studio's worklet, the Rust engine, all device modules and separate 
   expect(published.some((path) => /\.htaccess$|\.(br|map)$/.test(path))).toBe(false);
   expect(await NodeFSP.readFile(NodePath.join(outDir, "LICENSE"), "utf8")).toBe("AGPL");
 });
+
+it.each([
+  [{}, "--max-old-space-size=4096"],
+  [{ NODE_OPTIONS: "--enable-source-maps" }, "--enable-source-maps --max-old-space-size=4096"],
+  [{ NPM_CONFIG_NODE_OPTIONS: "--no-warnings" }, "--no-warnings --max-old-space-size=4096"],
+  [{ NODE_OPTIONS: "--max_old_space_size=6144" }, "--max_old_space_size=6144"],
+  [{ npm_config_node_options: "--max-old-space-size=3072" }, "--max-old-space-size=3072"],
+  [
+    { NPM_CONFIG_NODE_OPTIONS: "--max-old-space-size-percentage=60" },
+    "--max-old-space-size-percentage=60",
+  ],
+] as const)(
+  "limits the heap override to the Studio build and respects %j",
+  async (baseEnv, expected) => {
+    const run = vi
+      .fn<OpenDawBuild["run"]>()
+      .mockResolvedValueOnce("")
+      .mockRejectedValueOnce(new Error("stop"));
+    await expect(
+      buildOpenDaw({
+        run,
+        baseEnv,
+        spec: editorSourceById("opendaw")!,
+        workspace: "root",
+        webDir: "web",
+        outDir: "out",
+      }),
+    ).rejects.toThrow("stop");
+    const [ci, build] = run.mock.calls;
+    expect(ci![4].env).not.toHaveProperty("npm_config_node_options");
+    const merged: NodeJS.ProcessEnv = { ...baseEnv, ...build![4].env };
+    expect(merged.NPM_CONFIG_NODE_OPTIONS).toBeUndefined();
+    expect(merged.npm_config_node_options).toBe(expected);
+  },
+);

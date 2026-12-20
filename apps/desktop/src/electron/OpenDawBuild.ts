@@ -5,6 +5,7 @@ import * as NodePath from "node:path";
 
 export interface OpenDawBuild {
   readonly workspace: string;
+  readonly baseEnv?: NodeJS.ProcessEnv;
   readonly webDir: string;
   readonly outDir: string;
   readonly spec: EditorSourceSpec;
@@ -17,19 +18,42 @@ export interface OpenDawBuild {
   ) => Promise<string>;
 }
 
-export async function buildOpenDaw({ run, spec, workspace, webDir, outDir }: OpenDawBuild) {
+export async function buildOpenDaw({
+  run,
+  spec,
+  workspace,
+  webDir,
+  outDir,
+  baseEnv = {},
+}: OpenDawBuild) {
   const env = { CI: undefined, TURBO_TELEMETRY_DISABLED: "1", DO_NOT_TRACK: "1" };
   await run(spec, workspace, "npm", ["ci", "--ignore-scripts", "--no-audit", "--no-fund"], {
     env,
     timeout: 600_000,
   });
+  // Vite exceeds the default 2 GiB heap on small Macs. npm passes node-options to
+  // its scripts, including the nested Studio build. Keep explicit heap settings.
+  const options = [
+    baseEnv.NODE_OPTIONS,
+    baseEnv.npm_config_node_options ?? baseEnv.NPM_CONFIG_NODE_OPTIONS,
+  ]
+    .filter(Boolean)
+    .join(" ");
+  const nodeOptions = /(?:^|\s)--max[-_]old[-_]space[-_]size(?:[-_]percentage)?(?:=|\s|$)/.test(
+    options,
+  )
+    ? options
+    : `${options} --max-old-space-size=4096`.trim();
   // Turbo's strict environment drops the host's private Cargo and rustup paths.
   await run(
     spec,
     workspace,
     "npm",
     ["run", "build", "--", "--filter=@opendaw/app-studio", "--env-mode=loose"],
-    { env, timeout: 1_800_000 },
+    {
+      env: { ...env, NPM_CONFIG_NODE_OPTIONS: undefined, npm_config_node_options: nodeOptions },
+      timeout: 1_800_000,
+    },
   );
 
   const dist = NodePath.join(webDir, "dist");
