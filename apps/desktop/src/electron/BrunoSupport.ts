@@ -1,7 +1,7 @@
 // @effect-diagnostics nodeBuiltinImport:off -- Electron owns the managed guest profile.
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
-import source from "../../../../agent-native/mods/bruno/source.json" with { type: "json" };
+import source from "../../../../agent-native/upstream/mods/bruno/source.json" with { type: "json" };
 import { nativeToolListings } from "@t3tools/shared/storeModListings";
 import type { NativeExternalManifest } from "./NativeExternalApp.ts";
 

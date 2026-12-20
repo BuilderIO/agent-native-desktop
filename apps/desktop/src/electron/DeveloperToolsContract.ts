@@ -89,7 +89,7 @@ export interface DeveloperToolTabHandle {
 export interface CreateDeveloperToolsAppsOptions {
   /** Host shell, T3 server, or launcher loopback origins that developer tools may never target. */
   readonly blockedOrigins?: readonly string[] | (() => readonly string[]) | undefined;
-  /** Override path to `agent-native/mods` (defaults to bundled or repo path). */
+  /** Override path to `agent-native/upstream/mods` (defaults to bundled or repo path). */
   readonly modsRoot?: string | undefined;
   /** Optional fetch implementation for explicit user-initiated Storybook verification. */
   readonly fetchImpl?: typeof fetch | undefined;

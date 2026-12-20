@@ -70,7 +70,7 @@ async function verifyVersion(origin: string, headers: Record<string, string>, si
 export function createImmichApp(base: string, options: { modsRoot?: string | undefined } = {}) {
   const assets =
     options.modsRoot ??
-    NodePath.resolve(import.meta.dirname, "../../../../agent-native/mods/immich");
+    NodePath.resolve(import.meta.dirname, "../../../../agent-native/upstream/mods/immich");
   const live = createLiveMods();
   const file = NodePath.join(base, "mods.json");
   async function mods() {

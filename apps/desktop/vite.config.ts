@@ -1,6 +1,6 @@
 // @effect-diagnostics nodeBuiltinImport:off -- Desktop bundling verifies pinned files on disk.
 import "vite-plus/test/config";
-import { readModPackage } from "../../agent-native/modPackage.ts";
+import { readModPackage } from "../../agent-native/upstream/packages/mods/desktop/modPackage.ts";
 import * as NodePath from "node:path";
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
@@ -115,7 +115,7 @@ export default defineConfig({
         {
           name: "desktop:packaged-patch",
           buildStart() {
-            const root = NodePath.resolve(import.meta.dirname, "../../agent-native/mods");
+            const root = NodePath.resolve(import.meta.dirname, "../../agent-native/upstream/mods");
             const lock = NodePath.join(root, "source-lock.json");
             this.addWatchFile(lock);
             const pins: Record<string, string> = JSON.parse(NodeFS.readFileSync(lock, "utf8"));

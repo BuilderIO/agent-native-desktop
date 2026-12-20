@@ -29,7 +29,7 @@ const out = NodePath.resolve(outArg);
 const work = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), `stock-${id}-`));
 try {
   const editions = createEditorSourceEditions(NodePath.join(work, "profile"), {
-    basePatchesDir: (app) => NodePath.join(repo, "agent-native/mods", editorModsName(app)),
+    basePatchesDir: (app) => NodePath.join(repo, "agent-native/upstream/mods", editorModsName(app)),
   });
   await editions.ensureTools(id, async () => true);
   await editions.installBase(id);

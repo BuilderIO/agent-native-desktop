@@ -18,11 +18,11 @@ import {
 
 const REVIEWED_PACKAGE = NodePath.join(
   import.meta.dirname,
-  "../../../../agent-native/mods/dbeaver/dbeaver-assistant",
+  "../../../../agent-native/upstream/mods/dbeaver/dbeaver-assistant",
 );
 const REVIEWED_JAR = NodePath.join(
   import.meta.dirname,
-  "../../../../agent-native/mods/dbeaver/assistant.jar",
+  "../../../../agent-native/upstream/mods/dbeaver/assistant.jar",
 );
 function sha256(data: Buffer | string) {
   return NodeCrypto.createHash("sha256").update(data).digest("hex");

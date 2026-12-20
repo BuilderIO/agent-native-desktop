@@ -13,7 +13,10 @@ import {
   dbeaverComparePatchSha256,
   dbeaverMermaidPatchSha256,
 } from "@agent-native/shell/editorSources";
-import { readModPackage, type ModPackage } from "../../../../agent-native/modPackage.ts";
+import {
+  readModPackage,
+  type ModPackage,
+} from "../../../../agent-native/upstream/packages/mods/desktop/modPackage.ts";
 
 const execFileAsync = NodeUtil.promisify(NodeChildProcess.execFile);
 
@@ -29,7 +32,7 @@ export const DBEAVER_RELEASE = {
   ],
 } as const;
 
-/** The reviewed Agent Native bundle built from agent-native/mods/dbeaver/dbeaver-assistant (`native/dbeaver-assistant/build.ts --check` proves it). */
+/** The reviewed Agent Native bundle built from agent-native/upstream/mods/dbeaver/dbeaver-assistant (`native/dbeaver-assistant/build.ts --check` proves it). */
 export const DBEAVER_ASSISTANT = {
   jarName: "assistant",
   id: "com.agentnative.dbeaver.assistant",

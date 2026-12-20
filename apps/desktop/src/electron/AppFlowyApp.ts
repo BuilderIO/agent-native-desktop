@@ -22,7 +22,7 @@ export const APPFLOWY_RELEASE = {
 /** A source edition is re-identified so its preferences never mix with the official app's. */
 export const APPFLOWY_EDITION_BUNDLE_ID = "com.agentnative.appflowy.edition";
 
-/** The bridge the reviewed patch (agent-native/mods/appflowy) adds to a source edition. The signed release has none. */
+/** The bridge the reviewed patch (agent-native/upstream/mods/appflowy) adds to a source edition. The signed release has none. */
 export const APPFLOWY_BRIDGE = { version: "1.0.0" } as const;
 
 /** The only actions the desktop forwards to the bridge. */

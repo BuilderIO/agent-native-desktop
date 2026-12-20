@@ -5,7 +5,7 @@ import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import { expect, it } from "vite-plus/test";
 
-const root = NodePath.resolve(import.meta.dirname, "../../../../agent-native/mods");
+const root = NodePath.resolve(import.meta.dirname, "../../../../agent-native/upstream/mods");
 
 // Reconstruct only the old lines each patch actually depends on. Unique filler
 // keeps unrelated hunks apart without downloading any upstream checkouts.

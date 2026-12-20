@@ -53,17 +53,18 @@ jobs:
         with:
           persist-credentials: false
           sparse-checkout: agent-native/mods
+      - run: node agent-native/sync-mods.ts
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
         id: dist
         with:
           path: apps/desktop/prod-resources/editor-defaults/${{ matrix.app }}
-          key: editor-v1-${{ matrix.app }}-${{ hashFiles('agent-native/mods/build.sh', format('agent-native/mods/{0}/*.patch', matrix.app)) }}
+          key: editor-v1-${{ matrix.app }}-${{ hashFiles('agent-native/upstream/mods/build.sh', format('agent-native/upstream/mods/{0}/*.patch', matrix.app)) }}
       - if: steps.dist.outputs.cache-hit != 'true'
         run: rustup toolchain install 1.100.0 --profile minimal --target wasm32-unknown-unknown
       - if: steps.dist.outputs.cache-hit != 'true'
         env:
           RUSTUP_TOOLCHAIN: "1.100.0"
-        run: bash agent-native/mods/build.sh "${{ matrix.app }}"
+        run: bash agent-native/upstream/mods/build.sh "${{ matrix.app }}"
       - name: Archive the patched editor for on-demand installation
         working-directory: apps/desktop/prod-resources/editor-defaults/${{ matrix.app }}
         run: |
@@ -347,12 +348,12 @@ jobs:
           for editor in figcraft photocraft filmcraft; do
             mods="$resources/editor-mods/$editor"
             if [[ "$editor" != filmcraft ]]; then test -s "$mods/001-native.patch"; fi
-            diff -rq "agent-native/mods/$editor" "$mods"
+            diff -rq "agent-native/upstream/mods/$editor" "$mods"
           done
           test -s "$resources/editor-mods/mailspring/001-standalone.patch"
           test -s "$resources/editor-mods/mailspring/keyboard-triage/mod.json"
           test -s "$resources/editor-mods/mailspring/keyboard-triage/changes.patch"
-          diff -rq agent-native/mods/mailspring "$resources/editor-mods/mailspring"
+          diff -rq agent-native/upstream/mods/mailspring "$resources/editor-mods/mailspring"
           node --test agent-native/brand/desktopOnboarding.test.ts
           node agent-native/brand/verifyDesktopOnboardingPlist.ts "$app/Contents/Info.plist" --deployed
           codesign -dvv "$app" 2>&1 | grep -q "TeamIdentifier=$APPLE_TEAM_ID"

@@ -81,7 +81,7 @@
   },
   "type": "module",
   "scripts": {
-    "prepare": "vp config --no-agent",
+    "prepare": "node agent-native/sync-mods.ts && vp config --no-agent",
     "dev": "node scripts/dev-runner.ts dev",
     "profile:startup": "node scripts/profile-startup.mjs",
     "dev:share": "node scripts/dev-runner.ts dev --share",

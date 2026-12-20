@@ -7,5 +7,12 @@
     "jsx": "react-jsx",
     "lib": ["ES2023", "DOM", "DOM.Iterable"]
   },
-  "include": ["../mods/*/*/mod.json", "*.ts", "*.tsx", "settings/**/*.ts", "settings/**/*.tsx"]
+  "include": [
+    "../upstream/mods/*/*/mod.json",
+    "../upstream/packages/mods/desktop/sourcePackages.ts",
+    "*.ts",
+    "*.tsx",
+    "settings/**/*.ts",
+    "settings/**/*.tsx"
+  ]
 }

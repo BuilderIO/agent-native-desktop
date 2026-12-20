@@ -6,7 +6,7 @@ import { expect, it } from "vite-plus/test";
 
 const patch = NodeFS.readFileSync(
   new URL(
-    "../../../../agent-native/mods/squoosh/squoosh-limit-size/changes.patch",
+    "../../../../agent-native/upstream/mods/squoosh/squoosh-limit-size/changes.patch",
     import.meta.url,
   ),
   "utf8",

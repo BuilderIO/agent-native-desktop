@@ -117,9 +117,9 @@ The unmodified application icon identifies Zed and is crates/zed/resources/app-i
 https://github.com/zed-industries/zed/blob/v1.33.0/crates/zed/resources/app-icon.png
 Pinned official Apple silicon release: v1.33.0 (Zed-aarch64.dmg, SHA-256 5d80497d046a802b9b9f418a35a3ff6ff31ccb691bcbba4328a8f0168e626938, Apple Developer Team ID MQ55VZLNZQ).
 Zed is downloaded directly from upstream when the user asks for it and is not redistributed here. No endorsement is implied.
-Open workspace mod assets (agent-native/mods/zed/zed-open-workspace/assets/icon.svg, preview-1.webp, preview-2.webp) are original icon art and synthetic multi-folder workspace captures taken on verified official Zed v1.33.0 in an isolated profile under this repository's MIT license.
-Compare syntax mod assets (agent-native/mods/zed/zed-compare-syntax/assets/icon.svg, preview-1.webp, preview-2.webp) are original icon art and synthetic syntax diff captures taken on verified official Zed v1.33.0 in an isolated profile under this repository's MIT license.
-Cursor mode mod assets (agent-native/mods/zed/zed-cursor-mode/assets/icon.svg, preview-1.webp, preview-2.webp) are original icon art and synthetic Cursor Dark Midnight and Cursor Light captures taken on verified official Zed v1.33.0 in an isolated profile under this repository's MIT license.
+Open workspace mod assets (agent-native/upstream/mods/zed/zed-open-workspace/assets/icon.svg, preview-1.webp, preview-2.webp) are original icon art and synthetic multi-folder workspace captures taken on verified official Zed v1.33.0 in an isolated profile under this repository's MIT license.
+Compare syntax mod assets (agent-native/upstream/mods/zed/zed-compare-syntax/assets/icon.svg, preview-1.webp, preview-2.webp) are original icon art and synthetic syntax diff captures taken on verified official Zed v1.33.0 in an isolated profile under this repository's MIT license.
+Cursor mode mod assets (agent-native/upstream/mods/zed/zed-cursor-mode/assets/icon.svg, preview-1.webp, preview-2.webp) are original icon art and synthetic Cursor Dark Midnight and Cursor Light captures taken on verified official Zed v1.33.0 in an isolated profile under this repository's MIT license.
 
 Ghostty (MIT), copyright Mitchell Hashimoto and Ghostty contributors. Ghostty is a trademark of its respective owners.
 The unmodified application icon identifies Ghostty and is images/icons/icon_256.png at v1.4.0.
@@ -1297,7 +1297,7 @@ SOFTWARE.
 Skyline
 The Skyline icon is original artwork made for this project, released under the MIT license of this
 repository. It does not use Telegram's logo or any Telegram artwork. Skyline is a modified copy of
-Telegram Web A (https://github.com/Ajaxy/telegram-tt), licensed GPL-3.0; see agent-native/mods/telegram.
+Telegram Web A (https://github.com/Ajaxy/telegram-tt), licensed GPL-3.0; see agent-native/upstream/mods/telegram.
 Telegram is a trademark of its owner, and Skyline is not made or endorsed by Telegram.
 
 AppFlowy (AGPL-3.0) is a trademark of AppFlowy.IO. Its unmodified application icon, taken from the signed 0.15.3 release, identifies the app. https://github.com/AppFlowy-IO/AppFlowy
@@ -1307,7 +1307,7 @@ Mailspring
 The Mailspring tile icon is original artwork made for this project, released under the MIT license of this
 repository. It does not use Mailspring's logo. The listing is an unofficial build of Mailspring
 (https://github.com/Foundry376/Mailspring) and its sync engine (https://github.com/Foundry376/Mailspring-Sync),
-both licensed GPL-3.0 (the engine vendors libraries under their own licenses); see agent-native/mods/mailspring.
+both licensed GPL-3.0 (the engine vendors libraries under their own licenses); see agent-native/upstream/mods/mailspring.
 This build is unofficial and is not made or endorsed by Mailspring's authors.
 
 Mailspring screenshots (converted to WebP)
@@ -2182,77 +2182,77 @@ ComfyUI (workflow tutorials)
 https://mintcdn.com/dripart/Y1vvksJIVhyGxEpl/images/tutorial/gettingstarted/result.png
 https://mintcdn.com/dripart/OltlUSVBSNcJsDMs/images/tutorial/basic/text-image-workflow.jpg
 
-agent-native/mods/openpencil/openpencil-agent-mentions/assets/preview-1.webp
-agent-native/mods/openpencil/openpencil-agent-mentions/assets/preview-2.webp
+agent-native/upstream/mods/openpencil/openpencil-agent-mentions/assets/preview-1.webp
+agent-native/upstream/mods/openpencil/openpencil-agent-mentions/assets/preview-2.webp
   Captured in local OpenPencil with a synthetic design and assistant response.
   Sample design and simulated assistant response, no account data.
 
-agent-native/mods/openslide/openslide-agent-mentions/assets/preview-1.webp
-agent-native/mods/openslide/openslide-agent-mentions/assets/preview-2.webp
+agent-native/upstream/mods/openslide/openslide-agent-mentions/assets/preview-1.webp
+agent-native/upstream/mods/openslide/openslide-agent-mentions/assets/preview-2.webp
   Local Open Slide build with Agent mentions enabled and a simulated reply.
 
-agent-native/mods/openpencil/openpencil-spacing-guides/assets/preview-1.webp
-agent-native/mods/openpencil/openpencil-spacing-guides/assets/preview-2.webp
+agent-native/upstream/mods/openpencil/openpencil-spacing-guides/assets/preview-1.webp
+agent-native/upstream/mods/openpencil/openpencil-spacing-guides/assets/preview-2.webp
   Captured from the local OpenPencil build with Compare gaps enabled.
 
-agent-native/mods/univer/univer-agent-mentions/assets/preview-1.webp
-agent-native/mods/univer/univer-agent-mentions/assets/preview-2.webp
+agent-native/upstream/mods/univer/univer-agent-mentions/assets/preview-1.webp
+agent-native/upstream/mods/univer/univer-agent-mentions/assets/preview-2.webp
   Local Univer Sheets forecast with and without Agent mentions, with a sample reply.
 
-agent-native/mods/univer/univer-formula-auditor/assets/preview-1.webp
-agent-native/mods/univer/univer-formula-auditor/assets/preview-2.webp
+agent-native/upstream/mods/univer/univer-formula-auditor/assets/preview-1.webp
+agent-native/upstream/mods/univer/univer-formula-auditor/assets/preview-2.webp
   Local Univer Sheets build with Audit formulas enabled on a sample sales forecast and project budget.
 
-agent-native/mods/univer/univer-unpivot-columns/assets/preview-1.webp
-agent-native/mods/univer/univer-unpivot-columns/assets/preview-2.webp
+agent-native/upstream/mods/univer/univer-unpivot-columns/assets/preview-1.webp
+agent-native/upstream/mods/univer/univer-unpivot-columns/assets/preview-2.webp
   Local Univer Sheets build with Unpivot columns enabled on a synthetic monthly customer sales table.
 
-agent-native/mods/openpencil/openpencil-remap-fonts/assets/preview-1.webp
-agent-native/mods/openpencil/openpencil-remap-fonts/assets/preview-2.webp
+agent-native/upstream/mods/openpencil/openpencil-remap-fonts/assets/preview-1.webp
+agent-native/upstream/mods/openpencil/openpencil-remap-fonts/assets/preview-2.webp
   Local OpenPencil build with Remap fonts enabled on a synthetic design festival poster series.
 
-agent-native/mods/pdfcraft/pdfcraft-find-blanks/assets/preview-1.webp
-agent-native/mods/pdfcraft/pdfcraft-find-blanks/assets/preview-2.webp
+agent-native/upstream/mods/pdfcraft/pdfcraft-find-blanks/assets/preview-1.webp
+agent-native/upstream/mods/pdfcraft/pdfcraft-find-blanks/assets/preview-2.webp
   Local PDFCraft build with Find blanks enabled on a synthetic duplex scan of purchasing records.
 
-agent-native/mods/pdfcraft/pdfcraft-find-duplicates/assets/preview-1.webp
-agent-native/mods/pdfcraft/pdfcraft-find-duplicates/assets/preview-2.webp
+agent-native/upstream/mods/pdfcraft/pdfcraft-find-duplicates/assets/preview-1.webp
+agent-native/upstream/mods/pdfcraft/pdfcraft-find-duplicates/assets/preview-2.webp
   Local PDFCraft build with Find duplicate pages enabled on a synthetic packet of Harbor Press invoices.
 
-agent-native/mods/pdfcraft/pdfcraft-interleave-scans/assets/preview-1.webp
-agent-native/mods/pdfcraft/pdfcraft-interleave-scans/assets/preview-2.webp
+agent-native/upstream/mods/pdfcraft/pdfcraft-interleave-scans/assets/preview-1.webp
+agent-native/upstream/mods/pdfcraft/pdfcraft-interleave-scans/assets/preview-2.webp
   Local PDFCraft build with Interleave scans enabled on synthetic front and reversed back scan stacks.
 
-agent-native/mods/pdfcraft/pdfcraft-split-spreads/assets/preview-1.webp
-agent-native/mods/pdfcraft/pdfcraft-split-spreads/assets/preview-2.webp
+agent-native/upstream/mods/pdfcraft/pdfcraft-split-spreads/assets/preview-1.webp
+agent-native/upstream/mods/pdfcraft/pdfcraft-split-spreads/assets/preview-2.webp
   Local PDFCraft build with Split spreads enabled on a synthetic two-page book spread scan.
 
-agent-native/mods/univer/univer-match-names/assets/preview-1.webp
-agent-native/mods/univer/univer-match-names/assets/preview-2.webp
+agent-native/upstream/mods/univer/univer-match-names/assets/preview-1.webp
+agent-native/upstream/mods/univer/univer-match-names/assets/preview-2.webp
   Local Univer Sheets build with Match names enabled on synthetic company name lists.
 
-agent-native/mods/openslide/openslide-speaker-notes/assets/preview-1.webp
-agent-native/mods/openslide/openslide-speaker-notes/assets/preview-2.webp
+agent-native/upstream/mods/openslide/openslide-speaker-notes/assets/preview-1.webp
+agent-native/upstream/mods/openslide/openslide-speaker-notes/assets/preview-2.webp
   Captured from the local Open Slide build with Rehearse slide timing enabled using a synthetic board deck.
 
-agent-native/mods/openslide/openslide-print-handouts/assets/preview-1.webp
-agent-native/mods/openslide/openslide-print-handouts/assets/preview-2.webp
+agent-native/upstream/mods/openslide/openslide-print-handouts/assets/preview-1.webp
+agent-native/upstream/mods/openslide/openslide-print-handouts/assets/preview-2.webp
   Product Launch Brief in a local Open Slide build with Print handouts enabled.
 
-agent-native/mods/openslide/openslide-loop-slides/assets/preview-1.webp
-agent-native/mods/openslide/openslide-loop-slides/assets/preview-2.webp
+agent-native/upstream/mods/openslide/openslide-loop-slides/assets/preview-1.webp
+agent-native/upstream/mods/openslide/openslide-loop-slides/assets/preview-2.webp
   Product Launch Brief in a local Open Slide build with Loop slides enabled.
 
-agent-native/mods/opencode/opencode-diff-bookmarks/assets/preview-1.webp
-agent-native/mods/opencode/opencode-diff-bookmarks/assets/preview-2.webp
+agent-native/upstream/mods/opencode/opencode-diff-bookmarks/assets/preview-1.webp
+agent-native/upstream/mods/opencode/opencode-diff-bookmarks/assets/preview-2.webp
   Captured from OpenCode with Diff bookmarks enabled using synthetic diff fixtures.
 
-agent-native/mods/mailspring/mailspring-smart-followups/assets/preview-1.webp
-agent-native/mods/mailspring/mailspring-smart-followups/assets/preview-2.webp
+agent-native/upstream/mods/mailspring/mailspring-smart-followups/assets/preview-1.webp
+agent-native/upstream/mods/mailspring/mailspring-smart-followups/assets/preview-2.webp
   Captured from Mailspring with Follow-up nudges enabled using purely synthetic local fixtures.
 
-agent-native/mods/mailspring/mailspring-check-recipients/assets/preview-1.webp
-agent-native/mods/mailspring/mailspring-check-recipients/assets/preview-2.webp
+agent-native/upstream/mods/mailspring/mailspring-check-recipients/assets/preview-1.webp
+agent-native/upstream/mods/mailspring/mailspring-check-recipients/assets/preview-2.webp
   Captured in Mailspring with Check recipients and fictional mail.
 
 Zen Browser, https://zen-browser.app/
@@ -2280,14 +2280,14 @@ musescore-2.webp: Captured from MuseScore 4.app rendering a synthetic MusicXML/M
   piano etude fixture inside an isolated Store profile.
 MuseScore Studio icon extracted at 256px from Contents/Resources/AppIcon.icns of
   MuseScore-Studio-4.7.8.261202124.dmg.
-agent-native/mods/musescore/musescore-find-parallels/assets/{icon.svg,preview-1.webp,preview-2.webp}
-agent-native/mods/musescore/musescore-check-page-turns/assets/{icon.svg,preview-1.webp,preview-2.webp}
+agent-native/upstream/mods/musescore/musescore-find-parallels/assets/{icon.svg,preview-1.webp,preview-2.webp}
+agent-native/upstream/mods/musescore/musescore-check-page-turns/assets/{icon.svg,preview-1.webp,preview-2.webp}
   Original geometric SVG icon artwork under this repository's MIT license and real captures
   from verified official Apple silicon MuseScore 4.app (4.7.8) running synthetic MusicXML
   fixtures inside an isolated Store profile.
 
-agent-native/mods/audacity/audacity-detect-plosives/assets/{icon.svg,preview-1.webp,preview-2.webp}
-agent-native/mods/audacity/audacity-tame-sibilance/assets/{icon.svg,preview-1.webp,preview-2.webp}
+agent-native/upstream/mods/audacity/audacity-detect-plosives/assets/{icon.svg,preview-1.webp,preview-2.webp}
+agent-native/upstream/mods/audacity/audacity-tame-sibilance/assets/{icon.svg,preview-1.webp,preview-2.webp}
   Original geometric SVG icon artwork under this repository's MIT license and real window
   captures from verified official Apple silicon Audacity 4.0.2 running a synthetic generated
   voice fixture (150 Hz harmonics, 60 Hz thumps, noise bursts) inside an isolated Store profile.
@@ -2323,28 +2323,28 @@ with this repository's real controller UIs and synthetic fixture pages. No perso
 profile, account, or private project data was used.
 
 GridCraft 0.20.0, https://github.com/storytold/gridcraft (MIT OR Apache-2.0)
-agent-native/mods/gridcraft/gridcraft-unpivot-columns/assets/preview-1.webp
-agent-native/mods/gridcraft/gridcraft-unpivot-columns/assets/preview-2.webp
-agent-native/mods/gridcraft/gridcraft-compare-sheets/assets/preview-1.webp
-agent-native/mods/gridcraft/gridcraft-compare-sheets/assets/preview-2.webp
+agent-native/upstream/mods/gridcraft/gridcraft-unpivot-columns/assets/preview-1.webp
+agent-native/upstream/mods/gridcraft/gridcraft-unpivot-columns/assets/preview-2.webp
+agent-native/upstream/mods/gridcraft/gridcraft-compare-sheets/assets/preview-1.webp
+agent-native/upstream/mods/gridcraft/gridcraft-compare-sheets/assets/preview-2.webp
 Captured locally from the compiled GridCraft 0.20.0 WebAssembly build running synthetic sales
 and quote workbooks with each source mod applied. Icon SVGs are original artwork under the MIT
 license of this repository.
 
 VectorCraft 0.25.3, https://github.com/storytold/vectorcraft (MIT OR Apache-2.0)
-agent-native/mods/vectorcraft/vectorcraft-compare-gaps/assets/preview-1.webp
-agent-native/mods/vectorcraft/vectorcraft-compare-gaps/assets/preview-2.webp
-agent-native/mods/vectorcraft/vectorcraft-flag-fractional-edges/assets/preview-1.webp
-agent-native/mods/vectorcraft/vectorcraft-flag-fractional-edges/assets/preview-2.webp
+agent-native/upstream/mods/vectorcraft/vectorcraft-compare-gaps/assets/preview-1.webp
+agent-native/upstream/mods/vectorcraft/vectorcraft-compare-gaps/assets/preview-2.webp
+agent-native/upstream/mods/vectorcraft/vectorcraft-flag-fractional-edges/assets/preview-1.webp
+agent-native/upstream/mods/vectorcraft/vectorcraft-flag-fractional-edges/assets/preview-2.webp
 Captured locally from the compiled VectorCraft 0.25.3 WebAssembly build running synthetic vector
 documents with each source mod applied. Icon SVGs are original artwork under the MIT license of
 this repository.
 
 LightCraft 0.22.0, https://github.com/storytold/lightcraft (MIT OR Apache-2.0)
-agent-native/mods/lightcraft/lightcraft-focus-peaking/assets/preview-1.webp
-agent-native/mods/lightcraft/lightcraft-focus-peaking/assets/preview-2.webp
-agent-native/mods/lightcraft/lightcraft-blink-compare/assets/preview-1.webp
-agent-native/mods/lightcraft/lightcraft-blink-compare/assets/preview-2.webp
+agent-native/upstream/mods/lightcraft/lightcraft-focus-peaking/assets/preview-1.webp
+agent-native/upstream/mods/lightcraft/lightcraft-focus-peaking/assets/preview-2.webp
+agent-native/upstream/mods/lightcraft/lightcraft-blink-compare/assets/preview-1.webp
+agent-native/upstream/mods/lightcraft/lightcraft-blink-compare/assets/preview-2.webp
 Captured locally in LightCraft 0.22.0 with each source mod applied. Focus peaking shows
 Ansel Adams, The Tetons and the Snake River (1942), U.S. National Archives, public domain.
 The photo was cropped from LightCraft's docs/images/hero-tetons.jpg and imported into the Loupe.
@@ -2353,63 +2353,63 @@ of this repository.
 
 DeckCraft 0.20.0, https://github.com/storytold/deckcraft (MIT OR Apache-2.0)
 WordCraft 0.21.0, https://github.com/storytold/wordcraft (MIT OR Apache-2.0)
-agent-native/mods/deckcraft/deckcraft-estimate-pacing/assets/preview-{1,2}.webp
-agent-native/mods/deckcraft/deckcraft-flag-overflow/assets/preview-{1,2}.webp
-agent-native/mods/wordcraft/wordcraft-find-repeats/assets/preview-{1,2}.webp
-agent-native/mods/wordcraft/wordcraft-check-acronyms/assets/preview-{1,2}.webp
+agent-native/upstream/mods/deckcraft/deckcraft-estimate-pacing/assets/preview-{1,2}.webp
+agent-native/upstream/mods/deckcraft/deckcraft-flag-overflow/assets/preview-{1,2}.webp
+agent-native/upstream/mods/wordcraft/wordcraft-find-repeats/assets/preview-{1,2}.webp
+agent-native/upstream/mods/wordcraft/wordcraft-check-acronyms/assets/preview-{1,2}.webp
 Captured from locally compiled WebAssembly builds with the review commands enabled, using
 DeckCraft's Northern Lights sample with edited timings, notes and shapes, and a synthetic
 WordCraft launch brief. The four original icons are licensed under this repository's MIT license.
 
 NoteCraft 0.0.34, https://github.com/AlienTechSoftware/notecraft (MIT OR Apache-2.0)
-agent-native/mods/notecraft/notecraft-show-backlinks/assets/preview-1.webp
-agent-native/mods/notecraft/notecraft-show-backlinks/assets/preview-2.webp
-agent-native/mods/notecraft/notecraft-find-broken-links/assets/preview-1.webp
-agent-native/mods/notecraft/notecraft-find-broken-links/assets/preview-2.webp
+agent-native/upstream/mods/notecraft/notecraft-show-backlinks/assets/preview-1.webp
+agent-native/upstream/mods/notecraft/notecraft-show-backlinks/assets/preview-2.webp
+agent-native/upstream/mods/notecraft/notecraft-find-broken-links/assets/preview-1.webp
+agent-native/upstream/mods/notecraft/notecraft-find-broken-links/assets/preview-2.webp
 Captured locally from the compiled NoteCraft 0.0.34 WebAssembly build running synthetic project
 notebooks with each source mod applied. Icon SVGs are original artwork under the MIT license of
 this repository.
 
 MailCraft 0.17.1, https://github.com/UCSLabs/mailcraft (MIT OR Apache-2.0)
-agent-native/mods/mailcraft/mailcraft-split-inbox/assets/preview-1.webp
-agent-native/mods/mailcraft/mailcraft-split-inbox/assets/preview-2.webp
-agent-native/mods/mailcraft/mailcraft-check-audience/assets/preview-1.webp
-agent-native/mods/mailcraft/mailcraft-check-audience/assets/preview-2.webp
+agent-native/upstream/mods/mailcraft/mailcraft-split-inbox/assets/preview-1.webp
+agent-native/upstream/mods/mailcraft/mailcraft-split-inbox/assets/preview-2.webp
+agent-native/upstream/mods/mailcraft/mailcraft-check-audience/assets/preview-1.webp
+agent-native/upstream/mods/mailcraft/mailcraft-check-audience/assets/preview-2.webp
 Captured locally from the compiled MailCraft 0.17.1 WebAssembly build running the built-in sample
 mailbox with each source mod applied. Icon SVGs are original artwork under the MIT license of
 this repository.
 
 FilmCraft 0.21.1, https://github.com/storytold/filmcraft (MIT OR Apache-2.0)
 SoundCraft 0.21.0, https://github.com/storytold/soundcraft (MIT OR Apache-2.0)
-agent-native/mods/filmcraft/filmcraft-copy-chapters/assets/preview-{1,2}.webp
-agent-native/mods/filmcraft/filmcraft-zoom-clicks/assets/preview-{1,2}.webp
-agent-native/mods/soundcraft/soundcraft-select-alternates/assets/preview-{1,2}.webp
-agent-native/mods/soundcraft/soundcraft-strum-chords/assets/preview-{1,2}.webp
+agent-native/upstream/mods/filmcraft/filmcraft-copy-chapters/assets/preview-{1,2}.webp
+agent-native/upstream/mods/filmcraft/filmcraft-zoom-clicks/assets/preview-{1,2}.webp
+agent-native/upstream/mods/soundcraft/soundcraft-select-alternates/assets/preview-{1,2}.webp
+agent-native/upstream/mods/soundcraft/soundcraft-strum-chords/assets/preview-{1,2}.webp
 Captured from local stock and modified WebAssembly builds using the FilmCraft demo with
 custom timeline markers and recorded clicks, and SoundCraft's Midnight Groove demo.
 The four original icons are licensed under this repository's MIT license.
 
 JS Paint 1.1.0, https://github.com/1j01/jspaint (MIT)
-agent-native/mods/jspaint/jspaint-mirror-brush/assets/preview-{1,2}.webp
-agent-native/mods/jspaint/jspaint-tile-preview/assets/preview-{1,2}.webp
+agent-native/upstream/mods/jspaint/jspaint-mirror-brush/assets/preview-{1,2}.webp
+agent-native/upstream/mods/jspaint/jspaint-tile-preview/assets/preview-{1,2}.webp
 Captured locally from the pinned JS Paint 1.1.0 static checkout (bd7ae78e33405b1b0632a9c6e6aeb5afc96575fa)
 in Classic theme with original synthetic butterfly, 4-way mandala, and seamless tile art.
 The two original mod icons are licensed under this repository's MIT license.
 
 SolidCraft 0.62.0, https://github.com/tangency-labs/solidcraft (MIT OR Apache-2.0)
-agent-native/mods/solidcraft/solidcraft-check-bed-fit/assets/preview-1.webp
-agent-native/mods/solidcraft/solidcraft-check-bed-fit/assets/preview-2.webp
-agent-native/mods/solidcraft/solidcraft-compare-blanks/assets/preview-1.webp
-agent-native/mods/solidcraft/solidcraft-compare-blanks/assets/preview-2.webp
+agent-native/upstream/mods/solidcraft/solidcraft-check-bed-fit/assets/preview-1.webp
+agent-native/upstream/mods/solidcraft/solidcraft-check-bed-fit/assets/preview-2.webp
+agent-native/upstream/mods/solidcraft/solidcraft-compare-blanks/assets/preview-1.webp
+agent-native/upstream/mods/solidcraft/solidcraft-compare-blanks/assets/preview-2.webp
 Captured locally from the compiled SolidCraft 0.62.0 WebAssembly build running its built-in
 parametric sample part with each source mod applied. Icon SVGs are original artwork under the MIT
 license of this repository.
 
 TextureCraft 0.7.3, https://github.com/storytold/texturecraft (MIT OR Apache-2.0)
-agent-native/mods/texturecraft/texturecraft-check-seams/assets/preview-1.webp
-agent-native/mods/texturecraft/texturecraft-check-seams/assets/preview-2.webp
-agent-native/mods/texturecraft/texturecraft-budget-maps/assets/preview-1.webp
-agent-native/mods/texturecraft/texturecraft-budget-maps/assets/preview-2.webp
+agent-native/upstream/mods/texturecraft/texturecraft-check-seams/assets/preview-1.webp
+agent-native/upstream/mods/texturecraft/texturecraft-check-seams/assets/preview-2.webp
+agent-native/upstream/mods/texturecraft/texturecraft-budget-maps/assets/preview-1.webp
+agent-native/upstream/mods/texturecraft/texturecraft-budget-maps/assets/preview-2.webp
 Captured locally from the compiled TextureCraft 0.7.3 WebAssembly build running the bundled
 Material Ball sample project with each source mod applied. Icon SVGs are original artwork under the
 MIT license of this repository.
@@ -2417,12 +2417,12 @@ MIT license of this repository.
 Bruno gallery and app icon, MIT, © 2022 Anoop M D, Anusree P S and Contributors.
 https://github.com/usebruno/bruno/blob/v4.4.0/assets/images/landing-2-light.png
 https://github.com/usebruno/bruno/blob/v4.4.0/packages/bruno-electron/resources/icons/png/256x256.png
-See agent-native/mods/bruno/LICENSE.md.
+See agent-native/upstream/mods/bruno/LICENSE.md.
 
 draw.io Desktop 32.8.8, https://github.com/jgraph/drawio-desktop/releases/tag/v32.8.8
 Local captures of the bundled editor in Chromium with our synthetic Northstar diagrams.
 Store and mod icons are original. No affiliation or endorsement is implied.
 
 Actual Budget v26.12.0, https://github.com/actualbudget/actual (MIT)
-The icon is the pinned web client's android-chrome-512x512.png. See agent-native/mods/actual-budget/LICENSE.
+The icon is the pinned web client's android-chrome-512x512.png. See agent-native/upstream/mods/actual-budget/LICENSE.
 The screenshots show the local web client with a fictional household based on Actual's YNAB demo fixture.

@@ -4,7 +4,7 @@ import * as NodePath from "node:path";
 import { describe, expect, it } from "vite-plus/test";
 import { parseModUrl, previewGitHubMod } from "./ModGitHubSource.ts";
 
-const mods = NodePath.resolve(import.meta.dirname, "../../../../agent-native/mods");
+const mods = NodePath.resolve(import.meta.dirname, "../../../../agent-native/upstream/mods");
 const packageDir = "cadcraft/cadcraft-group-circles";
 
 function serve(files: Record<string, Buffer | string>) {

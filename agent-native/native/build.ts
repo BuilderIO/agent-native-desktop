@@ -44,7 +44,7 @@ NodeChildProcess.execFileSync(
 NodeChildProcess.execFileSync(
   "/usr/bin/swiftc",
   [
-    NodePath.join(root, "agent-native/mods/ghostty/mods/toggle-tabs/ToggleTabs.swift"),
+    NodePath.join(root, "agent-native/upstream/mods/ghostty/mods/toggle-tabs/ToggleTabs.swift"),
     "-O",
     "-o",
     NodePath.join(output, "agent-native-ghostty-tabs"),
@@ -54,7 +54,10 @@ NodeChildProcess.execFileSync(
 NodeChildProcess.execFileSync(
   "/usr/bin/swiftc",
   [
-    NodePath.join(root, "agent-native/mods/ghostty/mods/floating-hud/GhosttyHudHelper.swift"),
+    NodePath.join(
+      root,
+      "agent-native/upstream/mods/ghostty/mods/floating-hud/GhosttyHudHelper.swift",
+    ),
     "-O",
     "-o",
     NodePath.join(output, "agent-native-ghostty-hud"),

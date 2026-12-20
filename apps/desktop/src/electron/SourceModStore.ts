@@ -1,5 +1,5 @@
 // @effect-diagnostics nodeBuiltinImport:off -- Catalog files require exclusive creation and bounded, no-follow reads.
-import { readModPackage } from "../../../../agent-native/modPackage.ts";
+import { readModPackage } from "../../../../agent-native/upstream/packages/mods/desktop/modPackage.ts";
 import { directory } from "./ModDirectory.ts";
 import { lastProject } from "./PackagedT3.ts";
 import * as NodeCrypto from "node:crypto";

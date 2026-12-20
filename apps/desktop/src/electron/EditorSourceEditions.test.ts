@@ -2377,7 +2377,10 @@ it("distinguishes Excalidraw source errors from missing native dependencies acro
 it("loads Excalidraw's keyboard history fixture only in the bundled base patch", async () => {
   const spec = editorSourceById("excalidraw")!;
   const bundled = await NodeFSP.readFile(
-    new URL("../../../../agent-native/mods/excalidraw/001-keyboard-undo.patch", import.meta.url),
+    new URL(
+      "../../../../agent-native/upstream/mods/excalidraw/001-keyboard-undo.patch",
+      import.meta.url,
+    ),
     "utf8",
   );
   expect(validEditorPatch(spec, bundled, "base")).toBe(true);
@@ -2674,7 +2677,7 @@ it("registers managed NoteCraft 0.0.34 and MailCraft 0.17.1 rust-trunk specs and
   const notecraftBasePatch = await NodeFSP.readFile(
     NodePath.resolve(
       import.meta.dirname,
-      "../../../../agent-native/mods/notecraft/001-web-build.patch",
+      "../../../../agent-native/upstream/mods/notecraft/001-web-build.patch",
     ),
     "utf8",
   );
@@ -2947,7 +2950,10 @@ it("enforces HyperFrames Studio allowlist and supports prepare, preview, keep, c
   expect(validEditorPatch(spec, validStudioDiff)).toBe(true);
 
   const bundledTimelinePatch = await NodeFSP.readFile(
-    new URL("../../../../agent-native/mods/hyperframes/001-timeline.patch", import.meta.url),
+    new URL(
+      "../../../../agent-native/upstream/mods/hyperframes/001-timeline.patch",
+      import.meta.url,
+    ),
     "utf8",
   );
   expect(validEditorPatch(spec, bundledTimelinePatch)).toBe(true);
@@ -4529,7 +4535,7 @@ it("verifies bundled Super Productivity base and reviewed patches match pinned S
 
   const modsDir = NodePath.resolve(
     import.meta.dirname,
-    "../../../../agent-native/mods/super-productivity",
+    "../../../../agent-native/upstream/mods/super-productivity",
   );
   const basePatch = await NodeFSP.readFile(NodePath.join(modsDir, "001-local.patch"), "utf8");
   expect(validEditorPatch(spec!, basePatch, "base")).toBe(true);
@@ -6214,7 +6220,10 @@ it.each([
 it("allows FilmCraft's encoder manifests only in the bundled base patch", async () => {
   const spec = editorSourceById("filmcraft")!;
   const bundled = await NodeFSP.readFile(
-    new URL("../../../../agent-native/mods/filmcraft/001-wasm-h264.patch", import.meta.url),
+    new URL(
+      "../../../../agent-native/upstream/mods/filmcraft/001-wasm-h264.patch",
+      import.meta.url,
+    ),
     "utf8",
   );
   expect(validEditorPatch(spec, bundled, "base")).toBe(true);

@@ -12,7 +12,10 @@ import { expect, it } from "vite-plus/test";
 import { createEditorSourceEditions } from "./EditorSourceEditions.ts";
 
 const enabled = process.env.UNIVER_E2E === "1";
-const modsDir = NodePath.resolve(import.meta.dirname, "../../../../agent-native/mods/univer");
+const modsDir = NodePath.resolve(
+  import.meta.dirname,
+  "../../../../agent-native/upstream/mods/univer",
+);
 const evidenceRoot =
   process.env.UNIVER_E2E_EVIDENCE ?? NodePath.join(NodeOS.tmpdir(), "univer-e2e");
 

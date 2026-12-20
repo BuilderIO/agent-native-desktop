@@ -163,7 +163,7 @@ async function resolveDefaultHelper(prompt: boolean): Promise<GhosttyHudHelperSp
   );
   const source = NodePath.join(
     root,
-    "agent-native/mods/ghostty/mods/floating-hud/GhosttyHudHelper.swift",
+    "agent-native/upstream/mods/ghostty/mods/floating-hud/GhosttyHudHelper.swift",
   );
   await NodeFSP.access(source);
   return { file: "/usr/bin/swift", args: [source] };

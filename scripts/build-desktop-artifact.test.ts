@@ -658,7 +658,7 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
         yield* fs.copy(source, `${root}/${skill}`);
         for (const id of ["figcraft", "photocraft"]) {
           for (const [folder, name] of [
-            ["agent-native/mods", "001-native.patch"],
+            ["agent-native/upstream/mods", "001-native.patch"],
             [defaults, "editor.wasm"],
           ] as const) {
             yield* fs.makeDirectory(`${root}/${folder}/${id}`, { recursive: true });
@@ -680,7 +680,7 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
           resources,
         );
         assert.deepInclude(config.extraResources, {
-          from: "agent-native/mods",
+          from: "agent-native/upstream/mods",
           to: "editor-mods",
         });
         assert.notDeepInclude(config.extraResources, { from: defaults, to: "editor-defaults" });
@@ -701,7 +701,7 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
         assert.equal(loadModAuthoringSkill(`${packaged}/node_modules/t3/dist`), "");
         for (const id of ["figcraft", "photocraft"]) {
           assert.equal(
-            yield* fs.readFileString(`${stage}/agent-native/mods/${id}/001-native.patch`),
+            yield* fs.readFileString(`${stage}/agent-native/upstream/mods/${id}/001-native.patch`),
             id,
           );
         }
@@ -2076,7 +2076,7 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
         const { stageDistDir } = yield* makePackagedAppFixture({});
         const error = yield* validateMacPackagedPayload({
           stageDistDir,
-          stagedEditors: [{ from: "agent-native/mods", to: "editor-mods" }],
+          stagedEditors: [{ from: "agent-native/upstream/mods", to: "editor-mods" }],
         }).pipe(Effect.flip);
         assert.instanceOf(error, BuildCommandFailedError);
         assert.include(error.message, "editor-mods");

@@ -28,4 +28,4 @@ The assistant cannot search the inbox, send, move or delete mail. Turn off the m
 
 ## Source and license
 
-Mailspring and its sync engine are licensed GPL-3.0. The pinned revisions, the patch and the keyboard mod are in `agent-native/mods/mailspring` of this repository, with the license text. This build removes crash reporting and the in-app update feed. It never sends a test email when you add an account, and it does not add itself to your login items.
+Mailspring and its sync engine are licensed GPL-3.0. The pinned revisions, the patch and the keyboard mod are in [the Agent-Native repository](https://github.com/BuilderIO/agent-native/tree/main/mods/mailspring), with the license text. This build removes crash reporting and the in-app update feed. It never sends a test email when you add an account, and it does not add itself to your login items.

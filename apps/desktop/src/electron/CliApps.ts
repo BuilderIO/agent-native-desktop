@@ -62,9 +62,9 @@ async function readApp(home: string, key: string) {
   const [runner, run, script] = launch;
   const runnable =
     launch.length === 3 &&
-    ["npm", "yarn", "pnpm"].includes(runner) &&
+    ["npm", "yarn", "pnpm", "bun"].includes(runner) &&
     run === "run" &&
-    ["start", "dev", "serve"].includes(script) &&
+    ["start", "dev", "dev:desktop", "serve"].includes(script) &&
     JSON.stringify(setup) ===
       JSON.stringify([
         runner,
