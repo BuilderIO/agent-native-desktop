@@ -12,7 +12,7 @@ export default async function sign(options: SignOptions): Promise<void> {
       if (
         !(error instanceof Error) ||
         !error.message.startsWith("Command failed: codesign ") ||
-        !/: (?:A timestamp was expected but was not found|The timestamp was not trusted)\.$/m.test(
+        !/: (?:A timestamp was expected but was not found|The timestamp was not trusted|The timestamp service is not available)\.$/m.test(
           error.message,
         )
       ) {
