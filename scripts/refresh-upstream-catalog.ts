@@ -259,7 +259,7 @@ export function checkPinConsistency(
 
   const editorSourcesSrc = readIfExists("agent-native/shell/editorSources.ts");
   if (editorSourcesSrc) {
-    for (const editorId of ["figcraft", "photocraft"] as const) {
+    for (const editorId of ["figcraft", "photocraft", "filmcraft"] as const) {
       const pin = artcraftPins.find((p) => p.id === editorId);
       if (!pin) continue;
       const sourceVer = editorSourceVersion(editorSourcesSrc, editorId);

@@ -127,7 +127,7 @@ test("team feed selects the verified app for each Mac and preserves the arm64 fa
   assert.throws(() => assemble(join(root, "stale")), /0\.2\.1072/);
 });
 
-test("each Desktop version pins both standalone editor archives without following latest", async (t) => {
+test("each Desktop version pins the standalone editor archives without following latest", async (t) => {
   const dir = mkdtempSync(join(tmpdir(), "desktop-downloads-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   mkdirSync(join(dir, "agent-native/shell"), { recursive: true });
@@ -138,7 +138,7 @@ test("each Desktop version pins both standalone editor archives without followin
     });
     return JSON.parse(readFileSync(pins, "utf8").split(" = ")[1].split(";")[0]);
   };
-  const apps = ["figcraft", "photocraft"];
+  const apps = ["figcraft", "photocraft", "filmcraft"];
   for (const app of apps) writeFileSync(join(dir, app + ".zip"), app);
   const first = pin("0.2.100");
   writeFileSync(join(dir, "photocraft.zip"), "new edition");
