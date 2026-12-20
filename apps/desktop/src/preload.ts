@@ -78,6 +78,8 @@ if (process.isMainFrame && process.argv.includes(`--launcher-url=${location.orig
     // oxlint-disable-next-line t3code/no-global-process-runtime -- Electron exposes client architecture only in the sandboxed preload.
     t3Supported: process.platform === "darwin" && process.arch === "arm64",
     // oxlint-disable-next-line t3code/no-global-process-runtime -- The sandboxed renderer needs the launcher's native tool capability.
+    windowsSupported: process.platform === "win32",
+    // oxlint-disable-next-line t3code/no-global-process-runtime -- The sandboxed renderer needs the launcher's native tool capability.
     macToolsSupported: process.platform === "darwin" && ["arm64", "x64"].includes(process.arch),
     // oxlint-disable-next-line t3code/no-global-process-runtime -- The sandboxed renderer needs the Immich platform capability.
     immichSupported: supportsImmich(process.platform, process.arch),

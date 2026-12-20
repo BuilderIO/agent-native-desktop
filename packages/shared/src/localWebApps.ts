@@ -5,6 +5,11 @@ export function isStaticEditor(id: string) {
   return STATIC_EDITOR_IDS.some((editor) => editor === id);
 }
 
+// These apps ship static web assets and need no macOS binary or on-device build.
+export function isPortableWebEditor(id: string) {
+  return isStaticEditor(id) || id === "svgedit" || id === "graphviz";
+}
+
 export const LOCAL_WEB_IDS = [
   ...STATIC_EDITOR_IDS,
   "memos",

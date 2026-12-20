@@ -395,7 +395,10 @@ if (isolated) {
   fs.mkdirSync(home, { recursive: true, mode: 0o700 });
   if (fs.realpathSync(home) !== home)
     throw new Error("Proof home must be the dedicated non-symlink path");
+  const windows = os.platform() === "win32";
   const allowed = ["PATH", "HOME", "LANG", "LC_ALL", "TZ"];
+  // Chromium's network service needs SystemRoot to load the Windows socket providers.
+  if (windows) allowed.push("SYSTEMROOT", "WINDIR", "COMSPEC", "PATHEXT");
   if (desktopSmoke || qaLauncher) allowed.push("DISPLAY", "XAUTHORITY");
   if (desktopSmoke) allowed.push("AGENT_NATIVE_MOD_CATALOG_GIT_DIR");
   // Two proof profiles may share synthetic listings only inside their dedicated proof root.
@@ -415,7 +418,21 @@ if (isolated) {
     allowed.push("AGENT_NATIVE_TEAM_MODS_DIR", "AGENT_NATIVE_TEAM_MODS_AS");
   }
   for (const key of Object.keys(process.env)) {
-    if (!allowed.includes(key)) delete process.env[key];
+    if (!allowed.includes(windows ? key.toUpperCase() : key)) delete process.env[key];
+  }
+  if (windows) {
+    const roaming = path.join(home, "AppData", "Roaming");
+    const local = path.join(home, "AppData", "Local");
+    fs.mkdirSync(roaming, { recursive: true });
+    fs.mkdirSync(local, { recursive: true });
+    Object.assign(process.env, {
+      USERPROFILE: home,
+      HOME: home,
+      APPDATA: roaming,
+      LOCALAPPDATA: local,
+      TEMP: tempDir,
+      TMP: tempDir,
+    });
   }
   Object.assign(process.env, {
     AGENT_NATIVE_ISOLATED: "1",

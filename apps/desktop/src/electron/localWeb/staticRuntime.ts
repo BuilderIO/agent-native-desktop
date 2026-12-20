@@ -1,9 +1,7 @@
 // @effect-diagnostics nodeBuiltinImport:off -- The static editor shares Desktop's verified downloads, private app profiles and loopback gateway.
-import * as NodeChildProcess from "node:child_process";
 import * as NodeCrypto from "node:crypto";
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
-import * as NodeUtil from "node:util";
 import * as Mime from "effect/http/Mime";
 import * as Option from "effect/Option";
 import { bindAppGateway } from "../AppGateway.ts";
@@ -12,7 +10,7 @@ import { loadLocalGuest } from "../GuestRecovery.ts";
 import { readEditionFile } from "../LauncherPackages.ts";
 import { createLocalWebModStore, directory } from "../LocalWebApp.ts";
 import { LOCAL_WEB_TOKEN_HEADER, startLocalWebGateway } from "../LocalWebGateway.ts";
-import { downloadPinned, verifyTool } from "../T3BuildTools.ts";
+import { downloadPinned, extractPinnedArchive, verifyTool } from "../T3BuildTools.ts";
 import { trackedAssets } from "./liveMods.ts";
 import { importDrawDB } from "./drawdbStorage.ts";
 import {
@@ -24,7 +22,6 @@ import { mods as stackedit } from "../../../../../agent-native/upstream/packages
 import { connectEditor, type StaticEditor } from "./staticEditors.ts";
 
 const catalogs = { drawdb, stackedit, mermaid };
-const exec = NodeUtil.promisify(NodeChildProcess.execFile);
 const version = (editor: StaticEditor) => editor.sha256.slice(0, 12);
 
 // Only the upstream image's static build layer is needed. Never pull an image tag, run a
@@ -123,10 +120,11 @@ export function createStaticEditor(editor: StaticEditor, base: string) {
         await NodeFSP.rm(stage, { recursive: true, force: true });
       }
       try {
-        await exec(
-          "/usr/bin/tar",
-          ["-xf", NodePath.join(runtime, editor.sha256), "-C", stage, editor.root],
-          { env: { PATH: "/usr/bin:/bin" }, signal, timeout: 60_000 },
+        await extractPinnedArchive(
+          NodePath.join(runtime, editor.sha256),
+          stage,
+          [editor.root],
+          signal,
         );
         const folder = NodePath.join(stage, editor.root);
         const gateway = await bindAppGateway(root, (port) =>

@@ -797,3 +797,97 @@ jobs:
             ' <<<"$release" >/dev/null || { echo "::error::Could not verify ${file##*/} on $tag."; exit 1; }
             echo "Published https://github.com/$repo/releases/download/$tag/${file##*/}"
           done
+
+  windows:
+    name: Windows installer (x64)
+    if: ${{ !inputs.background_proof }}
+    needs: editors
+    runs-on: windows-2025
+    timeout-minutes: 70
+    steps:
+      - name: Preserve patch bytes and allow deep package paths
+        run: |
+          git config --global core.autocrlf false
+          git config --global core.longpaths true
+      - *release-checkout-source
+      - uses: voidzero-dev/setup-vp@250f29ce396baf5e8f24498e17c0dfdebabc26eb
+        with:
+          node-version-file: package.json
+          cache: false
+          run-install: false
+      - run: node agent-native/sync-mods.ts
+      - run: vp install --frozen-lockfile --filter=@t3tools/desktop... --filter=t3... --filter=@t3tools/scripts...
+      - *editor-downloads
+      - name: Pin the patched editors to this public Desktop release
+        if: github.ref == 'refs/heads/team-dmg' && github.event_name != 'pull_request'
+        shell: bash
+        run: *pin-editors
+      - name: Exercise an installed Store app, its mods and rollback
+        working-directory: apps/desktop
+        env:
+          LOCALWEB_E2E_APP: graphviz
+          LOCALWEB_E2E_EVIDENCE: ${{ runner.temp }}/store
+          LOCALWEB_E2E_BROWSER: 'C:\Program Files\Google\Chrome\Application\chrome.exe'
+        run: vp test run --maxWorkers=1 --testTimeout=120000 src/electron/LocalWebE2E.test.ts
+      - name: Build the Windows resource monitor
+        run: cargo build --locked --release --manifest-path native/resource-monitor/Cargo.toml --target x86_64-pc-windows-msvc
+      - name: Build and verify the Windows installer
+        env:
+          T3CODE_DESKTOP_REUSE_RESOURCE_MONITOR: "true"
+          AGENT_NATIVE_BUILD_ORIGIN: ${{ github.ref == 'refs/heads/team-dmg' && github.event_name != 'pull_request' && 'team-dmg' || 'local' }}
+        run: vp run dist:desktop:artifact --platform win --target nsis --arch x64 --build-version "0.2.$env:GITHUB_RUN_NUMBER"
+      - name: Install and open the packaged app
+        run: |
+          $file = Get-Item "release/Agent-Native-0.2.$env:GITHUB_RUN_NUMBER-x64.exe"
+          $target = Join-Path $env:RUNNER_TEMP 'Agent Native'
+          $installer = Start-Process -FilePath $file.FullName -ArgumentList "/S /D=$target" -Wait -PassThru
+          if ($installer.ExitCode -ne 0) { throw "Installer failed with exit code $($installer.ExitCode)" }
+          $null = Get-Item "$target/resources/editor-mods/source-lock.json"
+          node scripts/smoke-desktop-app.ts --executable "$target/Agent-Native.exe" --artifacts-dir "$env:RUNNER_TEMP/launch"
+      - name: Save Windows screenshots
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: windows-screenshots
+          path: |
+            ${{ runner.temp }}/launch/*.png
+            ${{ runner.temp }}/store/*.png
+          retention-days: 3
+      - name: Stage the tested installer
+        if: github.ref == 'refs/heads/team-dmg' && github.event_name != 'pull_request'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: windows-x64
+          path: release/Agent-Native-0.2.${{ github.run_number }}-x64.exe
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 1
+
+  publish-windows:
+    needs: [publish, windows]
+    if: needs.publish.outputs.current == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: windows-x64
+      - id: releases-token
+        uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510
+        with: *release-token
+      - name: Attach the verified installer to its matching public release
+        env:
+          GH_TOKEN: ${{ steps.releases-token.outputs.token }}
+          GH_REPO: BuilderIO/agent-native-desktop-releases
+        run: |
+          set -euo pipefail
+          version="0.2.$GITHUB_RUN_NUMBER"
+          file="Agent-Native-$version-x64.exe"
+          digest="sha256:$(sha256sum "$file" | cut -d' ' -f1)"
+          release=$(gh release view "v$version" --json isDraft,assets)
+          jq -e '.isDraft == false' <<<"$release" >/dev/null
+          if ! jq -e --arg file "$file" 'any(.assets[]; .name == $file)' <<<"$release" >/dev/null; then
+            gh release upload "v$version" "$file"
+          fi
+          gh release view "v$version" --json assets | jq -e --arg file "$file" --arg digest "$digest" \
+            'any(.assets[]; .name == $file and .state == "uploaded" and .digest == $digest)'

@@ -3312,7 +3312,7 @@ export const stageWindowsServerSidecar = Effect.fn("stageWindowsServerSidecar")(
 
   const serverStageDir = path.join(input.stageRoot, "server");
   yield* fs.makeDirectory(path.join(serverStageDir, "apps/server"), { recursive: true });
-  yield* fs.copy(input.serverDistDir, path.join(serverStageDir, "apps/server/dist"));
+  yield* fs.rename(input.serverDistDir, path.join(serverStageDir, "apps/server/dist"));
 
   const sidecarDependencies = {
     ...input.runtimeExternalDependencies,
@@ -3537,7 +3537,6 @@ export const validateWindowsPackagedPayload = Effect.fn(
 }) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
-  const fileLimit = input.fileLimit ?? WINDOWS_PACKAGED_PAYLOAD_FILE_LIMIT;
   const isFile = (filePath: string) =>
     fs.stat(filePath).pipe(
       Effect.map((stat) => stat.type === "File"),
@@ -3724,6 +3723,14 @@ export const validateWindowsPackagedPayload = Effect.fn(
     }
   }
 
+  // Native afterPack runs emit one bytecode file per loaded server module. Cross builds skip it.
+  const cacheDir = path.join(resourcesDir, "server-compile-cache");
+  const cacheFiles = (yield* isFile(path.join(cacheDir, "manifest.json")))
+    ? (yield* fs.readDirectory(cacheDir)).filter(
+        (name) => name === "manifest.json" || /^[a-f0-9]{8}$/.test(name),
+      ).length
+    : 0;
+  const fileLimit = (input.fileLimit ?? WINDOWS_PACKAGED_PAYLOAD_FILE_LIMIT) + cacheFiles;
   const fileCount = yield* countPayloadFiles(packagedAppDir);
   if (fileCount > fileLimit) {
     return yield* new WindowsPackagedPayloadValidationError({
@@ -4002,9 +4009,7 @@ const buildDesktopArtifactUnlocked = Effect.fn("buildDesktopArtifactUnlocked")(f
   yield* validateBundledClientAssets(path.dirname(bundledClientEntry));
 
   yield* fs.makeDirectory(path.join(stageAppDir, "apps/desktop"), { recursive: true });
-  if (options.platform !== "win") {
-    yield* fs.makeDirectory(path.join(stageAppDir, "apps/server"), { recursive: true });
-  }
+  yield* fs.makeDirectory(path.join(stageAppDir, "apps/server"), { recursive: true });
 
   yield* Effect.log("[desktop-artifact] Staging release app...");
   yield* fs.copy(distDirs.desktopDist, path.join(stageAppDir, "apps/desktop/dist-electron"));
@@ -4026,9 +4031,7 @@ const buildDesktopArtifactUnlocked = Effect.fn("buildDesktopArtifactUnlocked")(f
       options.verbose,
     );
   }
-  if (options.platform !== "win") {
-    yield* fs.copy(distDirs.serverDist, path.join(stageAppDir, "apps/server/dist"));
-  }
+  yield* fs.copy(distDirs.serverDist, path.join(stageAppDir, "apps/server/dist"));
   yield* stageResourceMonitor({
     repoRoot,
     stageResourcesDir,
@@ -4272,11 +4275,21 @@ const buildDesktopArtifactUnlocked = Effect.fn("buildDesktopArtifactUnlocked")(f
   yield* stageClerkPasskeyNativeBinaries(stageAppDir, options.platform, options.arch);
   yield* stageKeyringNativeBinaries(stageAppDir, options.platform, options.arch);
 
+  // Brand the renderer and server beside the host before moving them into server.asar.
+  yield* runCommand(
+    ChildProcess.make(
+      process.execPath,
+      [path.join(repoRoot, "agent-native/brand/transform.ts"), stageAppDir],
+      { cwd: repoRoot },
+    ),
+    { label: "brand staged payload", verbose: options.verbose },
+  );
+
   if (options.platform === "win" && windowsServerAsarPath) {
     yield* stageWindowsServerSidecar({
       stageRoot,
       repoRoot,
-      serverDistDir: distDirs.serverDist,
+      serverDistDir: path.join(stageAppDir, "apps/server/dist"),
       arch: options.arch,
       appVersion,
       runtimeExternalDependencies: resolvedServerRuntimeExternalDependencies,
@@ -4347,20 +4360,6 @@ const buildDesktopArtifactUnlocked = Effect.fn("buildDesktopArtifactUnlocked")(f
     buildEnv.DEBUG = [buildEnv.DEBUG, ...debugNamespaces].filter(Boolean).join(",");
   }
 
-  if (options.platform === "win") {
-    return yield* Effect.die(
-      new Error("Agent-Native branding is not integrated with the Windows server sidecar"),
-    );
-  }
-  yield* runCommand(
-    ChildProcess.make(
-      process.execPath,
-      [path.join(repoRoot, "agent-native/brand/transform.ts"), stageAppDir],
-      { cwd: repoRoot },
-    ),
-    { label: "brand staged payload", verbose: options.verbose },
-  );
-
   yield* Effect.log(
     `[desktop-artifact] Building ${options.platform}/${options.target} (arch=${options.arch}, version=${appVersion})...`,
   );
@@ -4400,6 +4399,22 @@ const buildDesktopArtifactUnlocked = Effect.fn("buildDesktopArtifactUnlocked")(f
     });
   }
 
+  if (options.platform === "win") {
+    // The upstream loose-file budget excludes our separately shipped Store content.
+    let fileLimit = WINDOWS_PACKAGED_PAYLOAD_FILE_LIMIT;
+    for (const resource of stagedEditors) {
+      fileLimit += yield* countPayloadFiles(path.join(stageAppDir, resource.from));
+    }
+    yield* validateWindowsPackagedPayload({
+      stageDistDir,
+      appExecutableName: "Agent-Native.exe",
+      targetArch: options.arch,
+      appVersion,
+      expectWslRuntime: options.wslRuntime !== undefined,
+      fileLimit,
+      verbose: options.verbose,
+    });
+  }
   // The probe runs on the host Node, so a cross-arch build skips it.
   if (
     options.platform === "linux" &&

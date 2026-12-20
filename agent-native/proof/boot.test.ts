@@ -132,7 +132,7 @@ async function boot(
             return options?.inspectorUrl;
           },
         };
-      if (id === "node:path") return NodePath;
+      if (id === "node:path") return options?.platform === "win32" ? NodePath.win32 : NodePath;
       if (id === "node:os")
         return {
           userInfo: () => ({ homedir: "/private/test-user" }),
@@ -327,6 +327,45 @@ NodeTest.test(
     NodeAssert.equal(env.AGENT_NATIVE_DISABLE_AUTO_UPDATE, "1");
   },
 );
+
+NodeTest.test("Windows smoke retains system paths and isolates profile and temp data", async () => {
+  const temp = "C:\\Temp";
+  const root = NodePath.win32.join(temp, "t3-desktop-launch-test");
+  const { env, switches } = await boot(
+    [
+      "--agent-native-desktop-smoke",
+      "--agent-native-proof-no-shortcut",
+      "--agent-native-proof-root=" + root,
+      "--agent-native-proof-profile=desktop-smoke",
+      "--remote-debugging-port=0",
+    ],
+    undefined,
+    {
+      platform: "win32",
+      tmpdir: () => temp,
+      env: {
+        AGENT_NATIVE_APP_URL_OVERRIDES: "mail=http://127.0.0.1:4885",
+        SystemRoot: "C:\\Windows",
+        windir: "C:\\Windows",
+        Path: "C:\\Windows\\System32",
+        APPDATA: "C:\\Users\\regular\\AppData\\Roaming",
+        USERPROFILE: "C:\\Users\\regular",
+        TEMP: temp,
+      },
+    },
+  );
+  NodeAssert.equal(env.SystemRoot, "C:\\Windows");
+  NodeAssert.equal(env.windir, "C:\\Windows");
+  NodeAssert.equal(env.Path, "C:\\Windows\\System32");
+  NodeAssert.equal(env.PRIVATE_TEST_VALUE, undefined);
+  const profile = NodePath.win32.join(root, ".agent-native-desktop-proof", "desktop-smoke");
+  NodeAssert.equal(env.USERPROFILE, profile);
+  NodeAssert.equal(env.APPDATA, NodePath.win32.join(profile, "AppData", "Roaming"));
+  NodeAssert.equal(env.LOCALAPPDATA, NodePath.win32.join(profile, "AppData", "Local"));
+  NodeAssert.equal(env.TEMP, NodePath.win32.join(root, "tmp"));
+  NodeAssert.equal(env.TMP, env.TEMP);
+  NodeAssert.equal(switches.get("proxy-server"), "http://127.0.0.1:9");
+});
 
 NodeTest.test(
   "desktop smoke allows CDP-only launches with the Node inspector fuse off and rejects non-loopback inspectors",
