@@ -75,13 +75,13 @@ function EnvironmentPillMenu() {
       actions={[
         {
           id: "agent-native",
-          title: gt("Agent Native"),
+          title: gt`Agent Native`,
           state: "on",
           image: "cloud",
         },
         {
           id: "servers",
-          title: gt("Your servers"),
+          title: gt`Your servers`,
           image: "server.rack",
         },
       ]}
@@ -92,11 +92,7 @@ function EnvironmentPillMenu() {
         }
       }}
     >
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel={gt("Switch backend")}
-        onPress={noop}
-      >
+      <Pressable accessibilityRole="button" accessibilityLabel={gt`Switch backend`} onPress={noop}>
         <GlassSurface
           chrome="none"
           className="border border-composer-border"
@@ -156,7 +152,7 @@ function ChatTopBar(props: {
       >
         <View>
           <FloatingIconButton
-            label={props.threadsOpen ? gt("Hide chats") : gt("Show chats")}
+            label={props.threadsOpen ? gt`Hide chats` : gt`Show chats`}
             symbol={split ? "line.3.horizontal" : "sidebar.left"}
             expanded={props.threadsOpen}
             onPress={props.onToggleThreads}
@@ -174,19 +170,19 @@ function ChatTopBar(props: {
         </View>
         {split ? null : props.onAssistantSettings ? (
           <FloatingIconButton
-            label={gt("Assistant options")}
+            label={gt`Assistant options`}
             symbol="gearshape"
             onPress={props.onAssistantSettings}
           />
         ) : props.bottomRow ? (
           <FloatingIconButton
-            label={gt("Settings")}
+            label={gt`Settings`}
             symbol="gearshape"
             onPress={props.onOpenSettings}
           />
         ) : (
           <FloatingIconButton
-            label={gt("New chat")}
+            label={gt`New chat`}
             symbol="square.and.pencil"
             onPress={props.onNewChat}
           />
@@ -195,7 +191,7 @@ function ChatTopBar(props: {
       {props.onConnectAi ? (
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel={gt("Connect Builder.io")}
+          accessibilityLabel={gt`Connect Builder.io`}
           onPress={props.onConnectAi}
           className="absolute right-3 z-20 h-9 flex-row items-center rounded-full bg-primary px-3.5 active:opacity-70"
           style={{ top: props.top + 52 }}
@@ -369,7 +365,7 @@ export function AgentNativeChatScreen() {
           ) : null}
           <View className="pt-2">
             <Button
-              label={chat.signingIn ? gt("Signing in…") : gt("Sign in with Google")}
+              label={chat.signingIn ? gt`Signing in…` : gt`Sign in with Google`}
               tone="primary"
               loading={chat.signingIn}
               disabled={chat.auth === "checking"}

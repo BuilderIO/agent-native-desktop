@@ -31,6 +31,7 @@ import {
   restoreAttachmentOnlyBootstrapPrompt,
   stripAttachmentOnlyBootstrapPrompt,
 } from "@t3tools/shared/composerContextReferences";
+import { restoreTrailingTokenSpace } from "@t3tools/shared/composerInlineTokens";
 import { Atom } from "effect/reactivity";
 import type { RefObject } from "react";
 import { useAssetUrls } from "../../assets/assetUrls";
@@ -50,6 +51,7 @@ import {
   startAttachmentUpload,
 } from "../../lib/attachmentUploadQueue";
 import * as Schema from "effect/Schema";
+import { collectComposerPromptInlineTokens } from "../../composer-editor-mentions";
 import { appViewContextForSend, isDroppedAppView } from "../../lib/appViewContext";
 import {
   APP_VIEW_CONTEXT_KIND,
@@ -335,13 +337,14 @@ export function useQueuedRunEdit(input: {
     // The automatic pane snapshot described the pane at send time; an edit drops it and saving
     // takes a fresh one. Items the user dragged in stay with the message.
     const appViews: UnknownContextRecord[] = [];
-    let text = reply ? removeInlineContextReference(sentText, reply.contextId).prompt : sentText;
+    let rawText = reply ? removeInlineContextReference(sentText, reply.contextId).prompt : sentText;
     for (const record of records) {
       const candidate: unknown = record;
       if (!isUnknownContextRecord(candidate) || candidate.kind !== APP_VIEW_CONTEXT_KIND) continue;
       if (isDroppedAppView(candidate)) appViews.push(candidate);
-      else text = removeInlineContextReference(text, candidate.contextId).prompt;
+      else rawText = removeInlineContextReference(rawText, candidate.contextId).prompt;
     }
+    const text = restoreTrailingTokenSpace(rawText, collectComposerPromptInlineTokens);
     const store = useComposerDraftStore.getState();
     store.clearComposerContent(target);
     store.clearDraftThread(target);
@@ -423,8 +426,8 @@ export function useQueuedRunEdit(input: {
                     ? m(msg("Your unsaved edit was kept in the composer."))
                     : m(msg("Your unsaved edit was discarded."))
                   : recovery === "kept"
-                    ? m(msg("Your unsaved edit in “{title}” was kept in the composer.", { title }))
-                    : m(msg("Your unsaved edit in “{title}” was discarded.", { title })),
+                    ? m(msg`Your unsaved edit in “${{ title }}” was kept in the composer.`)
+                    : m(msg`Your unsaved edit in “${{ title }}” was discarded.`),
             }),
           );
         },
@@ -558,9 +561,7 @@ export function useQueuedRunEdit(input: {
       setThreadError(
         editing.threadId,
         m(
-          msg("A message can have at most {max} attachments.", {
-            max: PROVIDER_SEND_TURN_MAX_ATTACHMENTS,
-          }),
+          msg`A message can have at most ${{ max: PROVIDER_SEND_TURN_MAX_ATTACHMENTS }} attachments.`,
         ),
       );
       return;

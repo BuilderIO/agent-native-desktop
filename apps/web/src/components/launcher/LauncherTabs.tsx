@@ -164,7 +164,7 @@ export function LauncherTabs({
   const chatVisible = selected
     ? appMode === "panel"
     : !!preparing || emptyPane || isChatShown({ panel, modsBesideChat });
-  const chatLabel = chatVisible ? gt("Hide chat") : gt("Chat");
+  const chatLabel = chatVisible ? gt`Hide chat` : gt`Chat`;
   const supportsChat = current !== undefined && !isLocalApp(current);
   const canHidePane = !!preparing || emptyPane || !!selected || sideChat || supportsChat;
   const supportsMods =
@@ -196,7 +196,7 @@ export function LauncherTabs({
     if ("appId" in app) {
       setEditor(null);
       void openWorkspaceApp(app, follow ? "panel" : "fullPage", { persist: false }).catch(() =>
-        reportWorkspaceAppError(gt("Could not open {name}.", { name: workspaceAppName(app) })),
+        reportWorkspaceAppError(gt`Could not open ${{ name: workspaceAppName(app) }}.`),
       );
     } else {
       hideWorkspaceApp();
@@ -217,9 +217,7 @@ export function LauncherTabs({
         !confirmed &&
         !("appId" in app) &&
         !(await requestConfirmDialog(
-          gt("Close {name}? Save your work first. Unsaved changes may be lost.", {
-            name: app.name,
-          }),
+          gt`Close ${{ name: app.name }}? Save your work first. Unsaved changes may be lost.`,
         ))
       )
         return;
@@ -242,7 +240,7 @@ export function LauncherTabs({
     }
     if (
       !(await requestConfirmDialog(
-        gt("Close {name}? Save your work first. Unsaved changes may be lost.", { name: app.name }),
+        gt`Close ${{ name: app.name }}? Save your work first. Unsaved changes may be lost.`,
       ))
     )
       return;
@@ -262,17 +260,17 @@ export function LauncherTabs({
     event.preventDefault();
     event.stopPropagation();
     const right = ordered.slice(ordered.indexOf(target) + 1);
-    const items: ContextMenuItem<Action>[] = [{ id: "new-tab", label: gt("New tab") }];
+    const items: ContextMenuItem<Action>[] = [{ id: "new-tab", label: gt`New tab` }];
     if (target.doc)
       items.push(
-        { id: "new-file", label: gt("New file") },
-        { id: "duplicate", label: gt("Duplicate") },
+        { id: "new-file", label: gt`New file` },
+        { id: "duplicate", label: gt`Duplicate` },
       );
     items.push(
-      { id: "close", label: gt("Close tab") },
-      { id: "others", label: gt("Close others"), disabled: ordered.length === 1 },
-      { id: "right", label: gt("Close to the right"), disabled: !right.length },
-      { id: "all", label: gt("Close all") },
+      { id: "close", label: gt`Close tab` },
+      { id: "others", label: gt`Close others`, disabled: ordered.length === 1 },
+      { id: "right", label: gt`Close to the right`, disabled: !right.length },
+      { id: "all", label: gt`Close all` },
     );
     const action = await api.contextMenu.show(
       items,
@@ -302,7 +300,7 @@ export function LauncherTabs({
     if (
       closing.some(({ app, doc }) => !doc && !("appId" in app)) &&
       !(await requestConfirmDialog(
-        gt("Close these tabs? Save your work first. Unsaved changes may be lost."),
+        gt`Close these tabs? Save your work first. Unsaved changes may be lost.`,
       ))
     )
       return;
@@ -352,7 +350,7 @@ export function LauncherTabs({
         <span className="max-w-52 truncate">{name}</span>
         {doc?.dirty && (
           <span
-            aria-label={gt("Unsaved changes")}
+            aria-label={gt`Unsaved changes`}
             role="img"
             className="size-1.5 rounded-full bg-current"
           />
@@ -375,7 +373,7 @@ export function LauncherTabs({
   return (
     <nav
       ref={bindShortcuts}
-      aria-label={gt("Open apps")}
+      aria-label={gt`Open apps`}
       className={cn(
         "drag-region @container flex bg-sidebar h-(--workspace-topbar-height) min-w-0 shrink-0 items-center gap-1 border-b border-border px-2 wco:pr-(--workspace-native-controls-inset)",
         // With the chat hidden this header is the first visible column, so it clears the sidebar toggle.
@@ -412,7 +410,7 @@ export function LauncherTabs({
               <Button
                 variant={pickerOpen ? "secondary" : "ghost"}
                 size="icon-sm"
-                aria-label={gt("New tab")}
+                aria-label={gt`New tab`}
                 aria-expanded={pickerOpen}
                 onClick={newTab}
               />
@@ -421,7 +419,7 @@ export function LauncherTabs({
             <PlusIcon />
           </TooltipTrigger>
           <TooltipPopup>
-            {gt("New tab")}
+            {gt`New tab`}
             {tabShortcut ? ` · ${tabShortcut}` : null}
           </TooltipPopup>
         </Tooltip>
@@ -446,7 +444,7 @@ export function LauncherTabs({
                     <Button
                       size="icon-sm"
                       variant={drawer && !pickerOpen ? "secondary" : "ghost"}
-                      aria-label={gt("Mods")}
+                      aria-label={gt`Mods`}
                       aria-expanded={drawer && !pickerOpen}
                       onClick={() => {
                         if (pickerOpen) showModsDrawer();
@@ -457,7 +455,7 @@ export function LauncherTabs({
                 >
                   <PuzzleIcon className="size-4" />
                 </TooltipTrigger>
-                <TooltipPopup>{gt("Mods")}</TooltipPopup>
+                <TooltipPopup>{gt`Mods`}</TooltipPopup>
               </Tooltip>
             )}
             {current &&
@@ -510,7 +508,7 @@ export function LauncherTabs({
               <Button
                 size="icon-sm"
                 variant="ghost"
-                aria-label={gt("Hide app pane")}
+                aria-label={gt`Hide app pane`}
                 onClick={hidePane}
               />
             }
@@ -518,7 +516,7 @@ export function LauncherTabs({
             <PanelRightCloseIcon />
           </TooltipTrigger>
           <TooltipPopup>
-            {gt("Hide app pane")}
+            {gt`Hide app pane`}
             {hideShortcut ? ` · ${hideShortcut}` : null}
           </TooltipPopup>
         </Tooltip>
@@ -538,21 +536,21 @@ function StoreAppActions({
   const link = appLink("appId" in app ? app.catalogId : app.id);
   const t3 = "id" in app && app.id === "t3";
   const { copyToClipboard } = useCopyToClipboard({
-    onCopy: () => toastManager.add({ type: "success", title: gt("URL copied") }),
-    onError: () => toastManager.add({ type: "error", title: gt("Could not copy") }),
+    onCopy: () => toastManager.add({ type: "success", title: gt`URL copied` }),
+    onError: () => toastManager.add({ type: "error", title: gt`Could not copy` }),
   });
   return (
     <>
       {supportsMods && !t3 && (
         <MenuItem onClick={showModsDrawer}>
           <PuzzleIcon />
-          {gt("Mods")}
+          {gt`Mods`}
         </MenuItem>
       )}
       {link && (
         <MenuItem onClick={() => copyToClipboard(link, undefined)}>
           {t3 ? <LinkIcon /> : <ShareIcon />}
-          {t3 ? gt("Copy link") : gt("Share")}
+          {t3 ? gt`Copy link` : gt`Share`}
         </MenuItem>
       )}
       {("appId" in app || canUninstall(app, true)) && (
@@ -560,7 +558,7 @@ function StoreAppActions({
           {(supportsMods || link) && <MenuSeparator />}
           <MenuItem variant="destructive" onClick={() => void uninstallApp(app, gt)}>
             <Trash2Icon />
-            {gt("Uninstall…")}
+            {gt`Uninstall…`}
           </MenuItem>
         </>
       )}

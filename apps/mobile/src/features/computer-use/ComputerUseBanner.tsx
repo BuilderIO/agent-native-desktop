@@ -78,25 +78,25 @@ function ApprovalCard(props: {
     }).then((result) => {
       if (result._tag === "Success") return;
       setAnswered(null);
-      Dialog.alert(gt("Could not send your answer"), gt("The agent is still waiting. Try again."));
+      Dialog.alert(gt`Could not send your answer`, gt`The agent is still waiting. Try again.`);
     });
   };
   const isArm = pending.kind === "arm";
   return (
     <View className="gap-3 rounded-2xl border border-border bg-card p-4">
       <Text className="text-base font-t3-medium text-foreground" accessibilityLiveRegion="polite">
-        {isArm ? gt("Allow computer use on {host}?", { host: props.hostLabel }) : pending.summary}
+        {isArm ? gt`Allow computer use on ${{ host: props.hostLabel }}?` : pending.summary}
       </Text>
       <View className="flex-row gap-2">
         <Button
-          label={isArm ? gt("Allow") : gt("Allow once")}
+          label={isArm ? gt`Allow` : gt`Allow once`}
           tone="primary"
           size="compact"
           disabled={!props.canOperate}
           onPress={() => answer("allow")}
         />
         <Button
-          label={gt("Deny")}
+          label={gt`Deny`}
           tone="secondary"
           size="compact"
           disabled={!props.canOperate}
@@ -134,7 +134,7 @@ function ControllingCard(props: {
     <View className="flex-row items-center gap-3 rounded-2xl border border-border bg-card p-3">
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel={gt("Open live view of {host}", { host: props.hostLabel })}
+        accessibilityLabel={gt`Open live view of ${{ host: props.hostLabel }}`}
         onPress={props.onOpen}
         className="overflow-hidden rounded-lg border border-border active:opacity-70"
         style={{ width: THUMBNAIL_WIDTH, height: THUMBNAIL_HEIGHT }}
@@ -152,7 +152,7 @@ function ControllingCard(props: {
       </Pressable>
       <View className="min-w-0 flex-1 gap-0.5">
         <Text className="text-sm font-t3-medium text-foreground" numberOfLines={1}>
-          {gt("Agent is controlling {host}", { host: props.hostLabel })}
+          {gt`Agent is controlling ${{ host: props.hostLabel }}`}
         </Text>
         {session.lastAction !== null ? (
           <Text className="text-xs text-foreground-muted" numberOfLines={1}>
@@ -161,7 +161,7 @@ function ControllingCard(props: {
         ) : null}
       </View>
       <Button
-        label={gt("Stop")}
+        label={gt`Stop`}
         icon="stop.fill"
         tone="danger"
         size="compact"

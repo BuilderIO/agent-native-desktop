@@ -45,7 +45,7 @@ export function PaneTab({
           <Button
             variant="ghost"
             size="icon-xs"
-            aria-label={gt("Close {name}", { name })}
+            aria-label={gt`Close ${{ name }}`}
             className="size-5"
             onClick={onClose}
           >

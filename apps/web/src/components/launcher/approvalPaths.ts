@@ -18,7 +18,7 @@ export function modCommandSummary(
   const command = /^\s*\{\s*"command"\s*:\s*"([^"\\]+)"\s*\}\s*$/.exec(detail)?.[1] ?? detail;
   if (!/^(?:ls(?: -la)?(?:; | && )cat mod\.css|ls(?: -la)?|cat mod\.css)$/.test(command.trim()))
     return;
-  return resolve(msg("Inspect mod files for {name}"), { name: app.name });
+  return resolve(msg`Inspect mod files for ${{ name: app.name }}`);
 }
 
 // Shorten only unambiguous edits inside this app. Mixed or unrecognized

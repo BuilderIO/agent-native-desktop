@@ -138,20 +138,16 @@ export function useMacHandoff(destination: PairedMacDestination | null): MacHand
     }
     if (!destination.online) {
       setCommandError(
-        m(msg("{mac} is offline. Reconnect your Mac and try again.", { mac: destination.name })),
+        m(msg`${{ mac: destination.name }} is offline. Reconnect your Mac and try again.`),
       );
       return null;
     }
     if (!destination.supportsHandoff) {
-      setCommandError(
-        m(msg("{mac} does not support mobile handoff yet.", { mac: destination.name })),
-      );
+      setCommandError(m(msg`${{ mac: destination.name }} does not support mobile handoff yet.`));
       return null;
     }
     if (!destination.canOperate) {
-      setCommandError(
-        m(msg("This device has read-only access on {mac}.", { mac: destination.name })),
-      );
+      setCommandError(m(msg`This device has read-only access on ${{ mac: destination.name }}.`));
       return null;
     }
     setSubmitting(true);
@@ -168,7 +164,7 @@ export function useMacHandoff(destination: PairedMacDestination | null): MacHand
     setCommandError(
       failure instanceof Error && failure.message.trim().length > 0
         ? failure.message
-        : m(msg("Could not send request to {mac}.", { mac: destination.name })),
+        : m(msg`Could not send request to ${{ mac: destination.name }}.`),
     );
     return null;
   };
@@ -185,7 +181,7 @@ export function useMacHandoff(destination: PairedMacDestination | null): MacHand
     setCommandError(
       failure instanceof Error && failure.message.trim().length > 0
         ? failure.message
-        : m(msg("Could not cancel request on {mac}.", { mac: destination.name })),
+        : m(msg`Could not cancel request on ${{ mac: destination.name }}.`),
     );
     return false;
   };
@@ -195,12 +191,12 @@ export function useMacHandoff(destination: PairedMacDestination | null): MacHand
       return { review: null, error: m(msg("No paired Mac is selected.")) };
     }
     if (!destination.online || !destination.supportsHandoff) {
-      return { review: null, error: m(msg("{mac} is offline.", { mac: destination.name })) };
+      return { review: null, error: m(msg`${{ mac: destination.name }} is offline.`) };
     }
     if (!destination.canOperate) {
       return {
         review: null,
-        error: m(msg("This device has read-only access on {mac}.", { mac: destination.name })),
+        error: m(msg`This device has read-only access on ${{ mac: destination.name }}.`),
       };
     }
     const result = await runReview({
@@ -216,7 +212,7 @@ export function useMacHandoff(destination: PairedMacDestination | null): MacHand
       error:
         failure instanceof Error && failure.message.trim().length > 0
           ? failure.message
-          : m(msg("Could not load changes from {mac}.", { mac: destination.name })),
+          : m(msg`Could not load changes from ${{ mac: destination.name }}.`),
     };
   };
 

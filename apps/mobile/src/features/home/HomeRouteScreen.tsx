@@ -191,7 +191,7 @@ export function HomeRouteScreen({ standalone = false }: { readonly standalone?: 
               headerSearchBarOptions: {
                 autoCapitalize: "none",
                 hideWhenScrolling: false,
-                placeholder: gt("Search", { $context: "search field placeholder" }),
+                placeholder: gt({ context: "search field placeholder" })`Search`,
                 onCancelButtonPress: () => setSearchQuery(""),
                 onChangeText: (event) => setSearchQuery(event.nativeEvent.text),
               },
@@ -200,7 +200,7 @@ export function HomeRouteScreen({ standalone = false }: { readonly standalone?: 
                   ? [
                       {
                         type: "button",
-                        label: gt("New chat"),
+                        label: gt`New chat`,
                         icon: { type: "sfSymbol", name: "square.and.pencil" },
                         onPress: startNewTask,
                       },
@@ -210,13 +210,13 @@ export function HomeRouteScreen({ standalone = false }: { readonly standalone?: 
           />
         ) : null}
         <WorkspaceListHeader
-          accessibilityLabel={gt("T3 Code, Threads")}
+          accessibilityLabel={gt`T3 Code, Threads`}
           onOpenEnvironments={() => openSettings(navigation, "SettingsEnvironments")}
           search={{
             value: searchQuery,
             onChangeText: setSearchQuery,
-            placeholder: gt("Search", { $context: "search field placeholder" }),
-            accessibilityLabel: gt("Search threads"),
+            placeholder: gt({ context: "search field placeholder" })`Search`,
+            accessibilityLabel: gt`Search threads`,
           }}
           filter={{
             customized: selectedEnvironmentId !== null || selectedProjectKey !== null,

@@ -62,11 +62,11 @@ function StyleForm({ appKey, entry }: { appKey: string; entry: ShellAppEntry }) 
   const changed = value.trim() !== saved.css;
   const activePreset = Object.entries(PRESET_CSS).find(([, css]) => css === saved.css)?.[0];
   const presetLabels = {
-    larger: gt("Larger"),
-    largest: gt("Largest"),
-    smaller: gt("Smaller"),
-    contrast: gt("More contrast"),
-    calm: gt("No motion"),
+    larger: gt`Larger`,
+    largest: gt`Largest`,
+    smaller: gt`Smaller`,
+    contrast: gt`More contrast`,
+    calm: gt`No motion`,
   };
   return (
     <>
@@ -75,10 +75,7 @@ function StyleForm({ appKey, entry }: { appKey: string; entry: ShellAppEntry }) 
           <T>Customize appearance</T>
         </DialogTitle>
         <DialogDescription>
-          {gt(
-            "Change how {appName} looks on this device, with a quick change or your own CSS. Your account, data and permissions are not changed, and Reset brings back the original.",
-            { appName: entry.displayName },
-          )}
+          {gt`Change how ${{ appName: entry.displayName }} looks on this device, with a quick change or your own CSS. Your account, data and permissions are not changed, and Reset brings back the original.`}
         </DialogDescription>
       </DialogHeader>
       <DialogPanel>
@@ -106,15 +103,17 @@ function StyleForm({ appKey, entry }: { appKey: string; entry: ShellAppEntry }) 
           rows={10}
           spellCheck={false}
           value={value}
-          placeholder={gt("body {\n  font-size: 15px;\n}")}
+          placeholder={gt`body {
+  font-size: 15px;
+}`}
           aria-invalid={check !== "ok"}
           onChange={(event) => setValue(event.target.value)}
         />
         {check === "ok" ? null : (
           <p role="alert" className="mt-2 text-sm text-destructive-foreground">
             {check === "too-large"
-              ? gt("Keep styles under {limit} KB.", { limit: APP_USER_STYLE_MAX_BYTES / 1024 })
-              : gt("Styles cannot load other files or run scripts. Remove @import and url().")}
+              ? gt`Keep styles under ${{ limit: APP_USER_STYLE_MAX_BYTES / 1024 }} KB.`
+              : gt`Styles cannot load other files or run scripts. Remove @import and url().`}
           </p>
         )}
       </DialogPanel>

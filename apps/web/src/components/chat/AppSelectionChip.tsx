@@ -55,7 +55,7 @@ export function AppSelectionChip({
     return native && key ? <NativeChatTarget key={key} scope={scope} id={native} /> : null;
   const highlighted = visible.kind === "text" && visible.id === "highlight";
   const excerpt = native && highlighted ? String(visible.metadata.text) : null;
-  const label = highlighted ? gt("Selected text") : visible.title;
+  const label = highlighted ? gt`Selected text` : visible.title;
   return (
     <div className="mb-2 flex min-w-0" data-app-selection="">
       <div className="inline-flex min-w-0 max-w-full items-center gap-1.5 rounded-lg border border-border/70 bg-muted/50 py-0.5 pr-0.5 pl-2 text-xs">
@@ -80,7 +80,7 @@ export function AppSelectionChip({
         <Button
           variant="ghost"
           size="icon-xs"
-          aria-label={gt("Remove {name} from context", { name: label })}
+          aria-label={gt`Remove ${{ name: label }} from context`}
           onClick={() =>
             native
               ? publishHighlightedText(visible.key, native, visible.appName, "")
@@ -128,26 +128,26 @@ function NativeChatTarget({ scope, id }: { scope: string; id: string }) {
         <Button
           variant="ghost"
           size="xs"
-          aria-label={gt("Attach Ghostty selection")}
+          aria-label={gt`Attach Ghostty selection`}
           disabled={state === "reading"}
           onClick={() => void attach()}
         >
           <TextCursorIcon aria-hidden="true" className="size-3.5" />
-          {gt("Attach selection")}
+          {gt`Attach selection`}
         </Button>
       )}
-      {state === "empty" && <span role="status">{gt("No selected text available")}</span>}
+      {state === "empty" && <span role="status">{gt`No selected text available`}</span>}
       {state === "denied" && (
         <>
           <span role="status">
-            {gt("Paste the text or allow Accessibility to read the selection.")}
+            {gt`Paste the text or allow Accessibility to read the selection.`}
           </span>
           <Button
             variant="outline"
             size="xs"
             onClick={() => void nativeAccessibility.request().catch(() => setState("denied"))}
           >
-            {gt("Allow Accessibility")}
+            {gt`Allow Accessibility`}
           </Button>
         </>
       )}

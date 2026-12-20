@@ -40,11 +40,11 @@ export function ModAction({
     return (
       <StoreActionButton
         installed={false}
-        aria-label={gt("Get {name}", { name })}
+        aria-label={gt`Get ${{ name }}`}
         disabled={disabled}
         onClick={() => onChange(true)}
       >
-        {gt("Get")}
+        {gt`Get`}
       </StoreActionButton>
     );
   const remove = pause ? onRemove : () => onChange(false);
@@ -57,11 +57,11 @@ export function ModAction({
         ...(pause
           ? [
               installed
-                ? { label: gt("Pause"), onSelect: () => onChange(false) }
-                : { label: gt("Resume"), onSelect: () => onChange(true) },
+                ? { label: gt`Pause`, onSelect: () => onChange(false) }
+                : { label: gt`Resume`, onSelect: () => onChange(true) },
             ]
           : []),
-        ...(remove ? [{ label: gt("Uninstall mod"), onSelect: remove }] : []),
+        ...(remove ? [{ label: gt`Uninstall mod`, onSelect: remove }] : []),
       ]}
     />
   );
@@ -69,7 +69,7 @@ export function ModAction({
 
 export function ModAppLabel({ app }: { app: string }) {
   const gt = useGT();
-  return <span className="font-medium text-foreground/70">{gt("for {app}", { app })}</span>;
+  return <span className="font-medium text-foreground/70">{gt`for ${{ app }}`}</span>;
 }
 
 export function ModListing({

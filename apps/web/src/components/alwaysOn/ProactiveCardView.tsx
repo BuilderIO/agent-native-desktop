@@ -119,17 +119,17 @@ export function ProactiveCardView({
               <Tooltip>
                 <TooltipTrigger
                   render={<Button size="icon-sm" variant="ghost-muted" />}
-                  aria-label={gt("Why this was surfaced")}
+                  aria-label={gt`Why this was surfaced`}
                   className="-mt-1 -mr-1"
                 >
                   <IconInfoCircle aria-hidden="true" className="size-4" />
                 </TooltipTrigger>
-                <TooltipPopup>{gt("Surfaced because: {reason}", { reason })}</TooltipPopup>
+                <TooltipPopup>{gt`Surfaced because: ${{ reason }}`}</TooltipPopup>
               </Tooltip>
             ) : null}
             {card.urgency === "time_sensitive" ? (
               <Badge variant="warning" size="sm" className="shrink-0">
-                {gt("Time-sensitive")}
+                {gt`Time-sensitive`}
               </Badge>
             ) : card.kind !== "note" ? (
               <Glyph aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
@@ -168,11 +168,11 @@ export function ProactiveCardView({
                   {connected ? (
                     <span className="inline-flex items-center gap-1.5 text-foreground">
                       <IconCircleCheck aria-hidden="true" className="size-4 text-success" />
-                      {gt("Connected")}
+                      {gt`Connected`}
                     </span>
                   ) : card.kind === "slack_watch" &&
                     detail.label.toLowerCase() === "draft reply" ? (
-                    <Textarea aria-label={gt("Draft")} defaultValue={detail.value} rows={3} />
+                    <Textarea aria-label={gt`Draft`} defaultValue={detail.value} rows={3} />
                   ) : (
                     <span className="wrap-anywhere">{detail.value}</span>
                   )}
@@ -181,9 +181,9 @@ export function ProactiveCardView({
                       size="xs"
                       variant="outline"
                       onClick={connect}
-                      aria-label={gt("Connect {app}", { app: detail.label })}
+                      aria-label={gt`Connect ${{ app: detail.label }}`}
                     >
-                      {gt("Connect")}
+                      {gt`Connect`}
                     </Button>
                   )}
                 </dd>
@@ -202,7 +202,7 @@ export function ProactiveCardView({
               onClick={onOpenApp}
               className="max-w-full"
             >
-              {gt("Open {app}", { app: appName })}
+              {gt`Open ${{ app: appName }}`}
               <IconArrowUpRight aria-hidden="true" />
             </Button>
           ) : null}
@@ -218,8 +218,8 @@ export function ProactiveCardView({
               <span className={chromeless ? "truncate" : "wrap-anywhere"}>
                 {workflow
                   ? action.label === "Create Filter"
-                    ? gt("Create Filter")
-                    : gt("Turn into Routine")
+                    ? gt`Create Filter`
+                    : gt`Turn into Routine`
                   : action.label}
               </span>
             </Button>
@@ -230,9 +230,9 @@ export function ProactiveCardView({
               variant="ghost-muted"
               disabled={actionPending}
               onClick={onDismiss}
-              aria-label={gt("Dismiss card")}
+              aria-label={gt`Dismiss card`}
             >
-              {workflow ? gt("Dismiss card") : gt("Dismiss")}
+              {workflow ? gt`Dismiss card` : gt`Dismiss`}
             </Button>
           ) : null}
           {actions.length > 2 ? (
@@ -241,7 +241,7 @@ export function ProactiveCardView({
                 render={
                   <Button size={chromeless ? "icon-sm-pill" : "icon-sm"} variant="ghost-muted" />
                 }
-                aria-label={gt("More actions")}
+                aria-label={gt`More actions`}
                 className="ml-auto shrink-0"
                 disabled={actionPending}
               >

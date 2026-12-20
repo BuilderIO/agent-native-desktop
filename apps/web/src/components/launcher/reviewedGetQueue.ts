@@ -600,7 +600,7 @@ function connectForGet(input: GetInput, entry: Entry, diagnosisAttempt: string |
     const current = ++generation;
     requestConnectAi({
       ...(host.localId && { environmentId: host.localId }),
-      context: m(msg("Connect AI to finish installing {name}"), { name: item.name }),
+      context: m(msg`Connect AI to finish installing ${{ name: item.name }}`),
       onConnected: (plan, selection, instanceIdWithoutModel?: ProviderInstanceId) => {
         const config = host.currentConfig();
         if (!config) return;

@@ -113,14 +113,14 @@ export function SourceTurnStatus(props: Props) {
   if (props.pending)
     return place(
       <div role="status" className="mb-2 text-xs text-muted-foreground">
-        {gt("Waiting for approval")}
+        {gt`Waiting for approval`}
       </div>,
     );
   if (!props.settled) {
     if (!sourceBaseline(messageId, active, workspace)?.listingRequested) return null;
     return place(
       <div role="status" className="mb-2 text-xs text-muted-foreground">
-        {gt("Checking changes to {name}…", { name: modAppName(active) })}
+        {gt`Checking changes to ${{ name: modAppName(active) }}…`}
       </div>,
     );
   }
@@ -222,19 +222,19 @@ function SourceResult({
   const name = modAppName(id);
   const label =
     after === undefined
-      ? gt("Checking changes to {name}…", { name })
+      ? gt`Checking changes to ${{ name }}…`
       : after === null
         ? (unsupportedSourceChange(check?.detail ?? "", gt) ??
-          gt("Couldn’t check changes to {name}.", { name }))
+          gt`Couldn’t check changes to ${{ name }}.`)
         : after
           ? before === after
-            ? gt("Earlier edits are still here.")
-            : gt("Changes to {name} are ready.", { name })
+            ? gt`Earlier edits are still here.`
+            : gt`Changes to ${{ name }} are ready.`
           : sourceOutcome(messageId) === "rejected"
-            ? gt("Your newer changes were kept.")
+            ? gt`Your newer changes were kept.`
             : before
-              ? gt("Earlier edits were cleared.")
-              : gt("No changes found.");
+              ? gt`Earlier edits were cleared.`
+              : gt`No changes found.`;
   return (
     <div
       role="status"
@@ -282,7 +282,7 @@ function SourceResult({
           variant="outline"
           onClick={() => showModListing(workspace, messageId, baseline?.prepared ? id : undefined)}
         >
-          {gt("Review mod listing")}
+          {gt`Review mod listing`}
         </Button>
       )}
     </div>
@@ -331,13 +331,13 @@ function AutoBuild({
       current = false;
     };
   }, [id, workspace, digest, baseline, owner, thread]);
-  if (!result) return <span>{gt("Applying to {name}…", { name: modAppName(id) })}</span>;
+  if (!result) return <span>{gt`Applying to ${{ name: modAppName(id) }}…`}</span>;
   // A turn that joined another turn's build saved nothing of its own.
   if (result.applied && result.owner === owner)
     return <SavedDraft id={id} workspace={workspace} digest={digest} changeId={result.changeId} />;
   if (!result.applied && result.reason === "rejected")
-    return <span>{gt("Your newer changes were kept.")}</span>;
-  if (result.applied || result.reason === "clean") return <span>{gt("No changes found.")}</span>;
+    return <span>{gt`Your newer changes were kept.`}</span>;
+  if (result.applied || result.reason === "clean") return <span>{gt`No changes found.`}</span>;
   if (result.reason === "failed")
     return (
       <FixRequest id={id} thread={thread} failure={{ workspace, digest, detail: result.detail }} />

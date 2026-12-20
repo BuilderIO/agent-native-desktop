@@ -76,7 +76,7 @@ export function LocalBrowserTabGrid(props: {
             const active = tab.id === activeId;
             const thumb = props.thumbnails[tab.id];
             const hasUrl = tab.url.length > 0;
-            const title = hasUrl ? siteLabel(tab.url, tab.title) : gt("Start Page");
+            const title = hasUrl ? siteLabel(tab.url, tab.title) : gt`Start Page`;
             const host = hasUrl ? displayHost(tab.url) : "";
             const accent = hasUrl ? siteAccent(tab.url, isDark) : null;
 
@@ -89,7 +89,7 @@ export function LocalBrowserTabGrid(props: {
                       ? [
                           {
                             id: "bookmark",
-                            title: gt("Bookmark this page"),
+                            title: gt`Bookmark this page`,
                             image: "star",
                           },
                         ]
@@ -98,14 +98,14 @@ export function LocalBrowserTabGrid(props: {
                       ? [
                           {
                             id: "close-others",
-                            title: gt("Close other tabs"),
+                            title: gt`Close other tabs`,
                             image: "xmark.circle",
                           },
                         ]
                       : []),
                     {
                       id: "close",
-                      title: gt("Close tab"),
+                      title: gt`Close tab`,
                       image: "xmark",
                       attributes: { destructive: true as const },
                     },
@@ -119,7 +119,7 @@ export function LocalBrowserTabGrid(props: {
                 >
                   <Pressable
                     accessibilityRole="button"
-                    accessibilityLabel={gt("Switch to tab {title}", { title })}
+                    accessibilityLabel={gt`Switch to tab ${{ title }}`}
                     accessibilityState={{ selected: active }}
                     onPress={() => {
                       void Haptics.selectionAsync().catch(() => {});
@@ -157,7 +157,7 @@ export function LocalBrowserTabGrid(props: {
                       </AppText>
                       <Pressable
                         accessibilityRole="button"
-                        accessibilityLabel={gt("Close tab")}
+                        accessibilityLabel={gt`Close tab`}
                         hitSlop={8}
                         onPress={(event) => {
                           event.stopPropagation();
@@ -251,7 +251,7 @@ export function LocalBrowserTabGrid(props: {
       >
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel={gt("New tab")}
+          accessibilityLabel={gt`New tab`}
           hitSlop={6}
           onPress={() => {
             void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
@@ -277,7 +277,7 @@ export function LocalBrowserTabGrid(props: {
             actions={[
               {
                 id: "close-others",
-                title: gt("Close other tabs"),
+                title: gt`Close other tabs`,
                 image: "xmark.circle",
                 attributes: { destructive: true as const },
               },
@@ -291,7 +291,7 @@ export function LocalBrowserTabGrid(props: {
           >
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel={gt("Tab options")}
+              accessibilityLabel={gt`Tab options`}
               onPress={() => {}}
               className="active:opacity-75"
             >
@@ -321,7 +321,7 @@ export function LocalBrowserTabGrid(props: {
 
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel={gt("Done")}
+          accessibilityLabel={gt`Done`}
           hitSlop={6}
           onPress={() => {
             void Haptics.selectionAsync().catch(() => {});

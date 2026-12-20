@@ -85,7 +85,7 @@ export function TimelineProactiveCard(props: TimelineProactiveCardProps) {
         <View className="flex-row flex-wrap gap-2">
           {destination && liveApp ? (
             <Button
-              label={gt("Open {app}", { app: appCard.app })}
+              label={gt`Open ${{ app: appCard.app }}`}
               size="compact"
               onPress={() => openAlwaysOnApp(destination, props.threadRef)}
             />
@@ -109,11 +109,11 @@ export function TimelineProactiveCard(props: TimelineProactiveCardProps) {
       <View className="flex-row flex-wrap items-center gap-2 rounded-2xl border border-border bg-card px-4 py-3">
         <View className="min-w-36 flex-1 gap-1">
           <Text className="font-t3-medium text-sm text-foreground">{card.title}</Text>
-          <Text className="text-xs text-foreground-muted">{gt("Auto-handled")}</Text>
+          <Text className="text-xs text-foreground-muted">{gt`Auto-handled`}</Text>
         </View>
         {props.canRevokeAutoHandle && patternKey !== undefined && onFeedAction !== undefined ? (
           <Button
-            label={gt("Ask me next time")}
+            label={gt`Ask me next time`}
             tone="text"
             size="compact"
             disabled={busy}
@@ -159,7 +159,7 @@ export function TimelineProactiveCard(props: TimelineProactiveCardProps) {
       trailingAction={
         canAccept && itemId !== undefined && (card.actions?.length ?? 0) > 0 ? (
           <Button
-            label={gt("Dismiss")}
+            label={gt`Dismiss`}
             tone="text"
             size="compact"
             disabled={busy}
@@ -175,14 +175,14 @@ export function TimelineProactiveCard(props: TimelineProactiveCardProps) {
             )}
             <View className="flex-row flex-wrap gap-2">
               <Button
-                label={gt("Auto-handle similar")}
+                label={gt`Auto-handle similar`}
                 tone="secondary"
                 size="compact"
                 disabled={busy}
                 onPress={() => void runFeedAction({ action: "graduate", itemId })}
               />
               <Button
-                label={gt("Not now")}
+                label={gt`Not now`}
                 tone="text"
                 size="compact"
                 disabled={busy}

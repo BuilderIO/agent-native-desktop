@@ -698,13 +698,13 @@ const picks = [
   {
     id: "figcraft-compare-gaps",
     appId: "figcraft",
-    name: msg("Compare gaps", { $context: "FigCraft View menu command" }),
+    name: msg({ context: "FigCraft View menu command" })`Compare gaps`,
     search: "compare gaps",
   },
   {
     id: "figcraft-stress-test-text",
     appId: "figcraft",
-    name: msg("Stress test text", { $context: "FigCraft Text menu command" }),
+    name: msg({ context: "FigCraft Text menu command" })`Stress test text`,
     search: "stress test text",
   },
   {
@@ -716,7 +716,7 @@ const picks = [
   {
     id: "figcraft-check-tap-zones",
     appId: "figcraft",
-    name: msg("Check tap zones", { $context: "FigCraft Dev Mode Measurements command" }),
+    name: msg({ context: "FigCraft Dev Mode Measurements command" })`Check tap zones`,
     search: "check tap zones",
   },
   { id: "excalidraw-dark", appId: "excalidraw", name: msg("Fixed Dark Mode"), search: "dark mode" },
@@ -738,7 +738,7 @@ const picks = [
   {
     id: "photocraft-check-fringes",
     appId: "photocraft",
-    name: msg("Check fringes", { $context: "PhotoCraft Select and Mask View Mode command" }),
+    name: msg({ context: "PhotoCraft Select and Mask View Mode command" })`Check fringes`,
     search: "check fringes",
   },
 ] as const;

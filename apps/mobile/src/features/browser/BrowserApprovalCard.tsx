@@ -76,14 +76,14 @@ function BrowserApprovalPrompt({
       <ApprovalCard.Detail>{approval.summary}</ApprovalCard.Detail>
       <ApprovalCard.Actions>
         <Button
-          label={gt("Allow once")}
+          label={gt`Allow once`}
           tone="primary"
           disabled={!canOperate || responding}
           onPress={() => void respond("allow")}
           fullWidth
         />
         <Button
-          label={gt("Decline", { $context: "verb, rejects the approval request" })}
+          label={gt({ context: "verb, rejects the approval request" })`Decline`}
           tone="danger"
           disabled={!canOperate || responding}
           onPress={() => void respond("deny")}

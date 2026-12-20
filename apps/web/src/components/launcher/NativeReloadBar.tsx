@@ -37,7 +37,7 @@ export function NativePaneAction({
         <AppTile app={app} small />
         <h2 className="min-w-0 flex-1 truncate font-medium">
           {app.name}
-          {managed && <span className="text-muted-foreground"> · {gt("Custom")}</span>}
+          {managed && <span className="text-muted-foreground"> · {gt`Custom`}</span>}
         </h2>
         {preparing ? (
           <span
@@ -57,24 +57,24 @@ export function NativePaneAction({
             onClick={() => (reopen ? void reload() : void acquireById(app.id, "open"))}
           >
             {busy
-              ? gt("Reloading…")
+              ? gt`Reloading…`
               : reopen
-                ? gt("Reopen")
+                ? gt`Reopen`
                 : running
-                  ? gt("Show {name}", { name: app.name })
-                  : gt("Open {name}", { name: app.name })}
+                  ? gt`Show ${{ name: app.name }}`
+                  : gt`Open ${{ name: app.name }}`}
           </Button>
         )}
       </div>
       {preparing ? null : blocked || error ? (
         <p role="alert" className="text-xs text-muted-foreground">
-          {blocked ? gt("Still open with the old version. Save your work, then reload.") : error}
+          {blocked ? gt`Still open with the old version. Save your work, then reload.` : error}
         </p>
       ) : pending ? (
         <p role="status" className="text-xs text-muted-foreground">
           {terminal
-            ? gt("Press ⌘⇧, in your Ghostty window to reload the saved settings.")
-            : gt("Changes saved. Reopen {appName} to apply them.", { appName: app.name })}
+            ? gt`Press ⌘⇧, in your Ghostty window to reload the saved settings.`
+            : gt`Changes saved. Reopen ${{ appName: app.name }} to apply them.`}
         </p>
       ) : null}
     </div>
@@ -134,7 +134,7 @@ export function NativeReloadBar({
   return (
     <div
       role="group"
-      aria-label={gt("Reload {name}", { name })}
+      aria-label={gt`Reload ${{ name }}`}
       className={cn(
         "flex flex-wrap items-center justify-center gap-x-4 gap-y-2 text-sm",
         className,
@@ -142,7 +142,7 @@ export function NativeReloadBar({
     >
       <Button variant="ghost-muted" size="sm" disabled={busy} onClick={() => void reload()}>
         <RotateCwIcon aria-hidden className={busy ? "motion-safe:animate-spin" : undefined} />
-        {busy ? gt("Reloading…") : gt("Reload {name}", { name })}
+        {busy ? gt`Reloading…` : gt`Reload ${{ name }}`}
         {pending && !busy ? (
           <span
             aria-hidden
@@ -153,7 +153,7 @@ export function NativeReloadBar({
       </Button>
       {pending ? (
         <span role="status" className="sr-only">
-          {gt("Changes ready")}
+          {gt`Changes ready`}
         </span>
       ) : null}
       <span className="flex items-center gap-2 text-muted-foreground">
@@ -163,11 +163,11 @@ export function NativeReloadBar({
           checked={status.autoReload}
           onCheckedChange={(checked) => void setAutoReload(checked)}
         />
-        <span id={labelId}>{gt("Auto-reload")}</span>
+        <span id={labelId}>{gt`Auto-reload`}</span>
       </span>
       {blocked ? (
         <p role="alert" className="basis-full text-xs text-muted-foreground">
-          {gt("Still open with the old version. Save your work, then reload.")}
+          {gt`Still open with the old version. Save your work, then reload.`}
         </p>
       ) : null}
     </div>

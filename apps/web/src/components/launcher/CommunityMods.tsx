@@ -66,7 +66,7 @@ export function CommunityMods({ query, active = "all" }: { query: string; active
   if (!matches.length && !failure) return query && !data ? <ModRowsSkeleton /> : null;
   return (
     <section className="space-y-3">
-      <h2 className="text-lg font-semibold">{gt("Community mods")}</h2>
+      <h2 className="text-lg font-semibold">{gt`Community mods`}</h2>
       {failure}
       <div className="grid gap-4 @3xl:grid-cols-2">
         {matches.map((m) => (
@@ -88,15 +88,15 @@ export function CommunityMods({ query, active = "all" }: { query: string; active
               }
               action={
                 preparing.has(m.digest) ? (
-                  <ReviewedProgress label={gt("Preparing…")} name={m.listing.title} />
+                  <ReviewedProgress label={gt`Preparing…`} name={m.listing.title} />
                 ) : (
                   reviewTarget(m) && (
                     <StoreActionButton
                       installed={false}
-                      aria-label={gt("Get {name}", { name: m.listing.title })}
+                      aria-label={gt`Get ${{ name: m.listing.title }}`}
                       onClick={() => start(m)}
                     >
-                      {gt("Get")}
+                      {gt`Get`}
                     </StoreActionButton>
                   )
                 )
@@ -108,7 +108,7 @@ export function CommunityMods({ query, active = "all" }: { query: string; active
                 target="_blank"
                 rel="noreferrer"
               >
-                {gt("View source on GitHub")} · {m.repo}
+                {gt`View source on GitHub`} · {m.repo}
               </a>
               <div className="flex flex-wrap gap-2">
                 <Button
@@ -126,18 +126,18 @@ export function CommunityMods({ query, active = "all" }: { query: string; active
                       if (trigger.isConnected && result.downloaded)
                         setFeedback({
                           digest: m.digest,
-                          text: gt("Open the app and choose Import mod to preview your download."),
+                          text: gt`Open the app and choose Import mod to preview your download.`,
                         });
                     } catch {
                       if (trigger.isConnected)
                         setFeedback({
                           digest: m.digest,
-                          text: gt("Could not download this mod. Reopen the Store and try again."),
+                          text: gt`Could not download this mod. Reopen the Store and try again.`,
                         });
                     }
                   }}
                 >
-                  {gt("Download mod")}
+                  {gt`Download mod`}
                 </Button>
               </div>
             </ModCard>

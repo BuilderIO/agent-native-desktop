@@ -1,7 +1,7 @@
 import type { AppActionApprovalSummary } from "@t3tools/contracts";
 import { describeAppActionApproval as describeApproval } from "@t3tools/shared/appActionApproval";
-import { mFallback, msg } from "gt-i18n";
-import type { MFunctionType } from "gt-i18n/types";
+import { mFallback, msg, part, plural } from "gt-i18n";
+import type { M } from "gt-i18n";
 
 export {
   describeAppTool,
@@ -18,22 +18,31 @@ export {
 
 export function describeAppActionApproval(
   request: Parameters<typeof describeApproval>[0],
-  resolve: MFunctionType = mFallback,
+  resolve: M = mFallback,
 ) {
   return describeApproval(request, (count, undo) => ({
     headline: undo
       ? resolve(
-          msg(
-            "{count, plural, one {Undo sending {count} reply} other {Undo sending {count} replies}}",
+          msg`${plural(
             { count },
-          ),
+            {
+              one: part`Undo sending ${{ count }} reply`,
+              other: part`Undo sending ${{ count }} replies`,
+            },
+          )}`,
         )
       : resolve(
-          msg("{count, plural, one {Send {count} reply} other {Send {count} replies}}", { count }),
+          msg`${plural(
+            { count },
+            {
+              one: part`Send ${{ count }} reply`,
+              other: part`Send ${{ count }} replies`,
+            },
+          )}`,
         ),
-    to: resolve(msg("To", { $context: "destination of a chat reply" })),
-    answering: resolve(msg("Answering", { $context: "message being replied to" })),
-    message: resolve(msg("Message", { $context: "body of a chat reply" })),
+    to: resolve(msg({ context: "destination of a chat reply" })`To`),
+    answering: resolve(msg({ context: "message being replied to" })`Answering`),
+    message: resolve(msg({ context: "body of a chat reply" })`Message`),
   }));
 }
 

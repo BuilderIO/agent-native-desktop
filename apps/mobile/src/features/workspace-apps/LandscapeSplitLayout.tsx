@@ -158,7 +158,7 @@ export function LandscapeSplitLayout(props: {
                 <NewChatButton companionKey={key} size={40} />
                 <Pressable
                   accessibilityRole="button"
-                  accessibilityLabel={gt("Collapse chat sidebar")}
+                  accessibilityLabel={gt`Collapse chat sidebar`}
                   accessibilityState={{ expanded: true }}
                   hitSlop={4}
                   onPress={toggleCollapsed}
@@ -183,8 +183,8 @@ export function LandscapeSplitLayout(props: {
           <View
             accessible
             accessibilityRole="adjustable"
-            accessibilityLabel={gt("Chat width")}
-            accessibilityHint={gt("Drag to resize the chat and app panes")}
+            accessibilityLabel={gt`Chat width`}
+            accessibilityHint={gt`Drag to resize the chat and app panes`}
             accessibilityValue={{
               min: COMPANION_CHAT_MIN_WIDTH,
               max: Math.max(COMPANION_CHAT_MIN_WIDTH, split.totalWidth - 332),
@@ -291,7 +291,7 @@ export function LandscapeSplitLayout(props: {
               >
                 <Pressable
                   accessibilityRole="button"
-                  accessibilityLabel={gt("Expand chat sidebar")}
+                  accessibilityLabel={gt`Expand chat sidebar`}
                   accessibilityState={{ expanded: false }}
                   hitSlop={4}
                   onPress={toggleCollapsed}
@@ -310,7 +310,7 @@ export function LandscapeSplitLayout(props: {
                 <View className="h-5 w-px bg-border" />
                 <Pressable
                   accessibilityRole="button"
-                  accessibilityLabel={appsPopoverOpen ? gt("Hide all apps") : gt("Show all apps")}
+                  accessibilityLabel={appsPopoverOpen ? gt`Hide all apps` : gt`Show all apps`}
                   accessibilityState={{
                     expanded: appsPopoverOpen,
                     selected: appsPopoverOpen,

@@ -71,7 +71,7 @@ export function useHostMods(appId: string, readSaved: boolean | "preparing" = tr
           appId,
           installed,
           status: null,
-          error: gt("Could not read the mods for this app."),
+          error: gt`Could not read the mods for this app.`,
         }),
     );
     return () => {
@@ -121,7 +121,7 @@ export async function changeHostMod(
     const ready = await acquireForMod(app, signal, { authorized: true });
     if (signal.aborted) return "cancelled";
     if (!ready || !isAppInstalled(appId))
-      throw new Error(m(msg("Could not install {name}. Try again."), { name: app.name }));
+      throw new Error(m(msg`Could not install ${{ name: app.name }}. Try again.`));
   }
   // The preference write cannot be cancelled once sent to the host.
   saving?.();

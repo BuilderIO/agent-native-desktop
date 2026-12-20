@@ -121,30 +121,30 @@ function usePlanCopy(plan: OnboardingPlanId) {
   const gt = useGT();
   if (plan === "chatgpt") {
     return {
-      buttonTitle: gt("ChatGPT"),
+      buttonTitle: gt`ChatGPT`,
       shortName: "ChatGPT",
-      subtitle: gt("Use your ChatGPT Plus, Pro, or Team subscription"),
-      settingUp: gt("Setting up ChatGPT..."),
-      signInHeading: gt("Sign in with ChatGPT"),
-      connectedText: gt("ChatGPT is ready to use."),
+      subtitle: gt`Use your ChatGPT Plus, Pro, or Team subscription`,
+      settingUp: gt`Setting up ChatGPT...`,
+      signInHeading: gt`Sign in with ChatGPT`,
+      connectedText: gt`ChatGPT is ready to use.`,
     };
   }
   if (plan === "claude") {
     return {
-      buttonTitle: gt("Claude"),
+      buttonTitle: gt`Claude`,
       shortName: "Claude",
-      subtitle: gt("Use your Claude Pro, Max, or Team subscription"),
-      settingUp: gt("Setting up Claude..."),
-      signInHeading: gt("Sign in with Claude"),
-      connectedText: gt("Claude is ready to use."),
+      subtitle: gt`Use your Claude Pro, Max, or Team subscription`,
+      settingUp: gt`Setting up Claude...`,
+      signInHeading: gt`Sign in with Claude`,
+      connectedText: gt`Claude is ready to use.`,
     };
   }
   return {
     shortName: "Builder",
-    subtitle: gt("Sign in with your Builder.io account"),
-    settingUp: gt("Setting up Builder..."),
-    signInHeading: gt("Sign in with Builder"),
-    connectedText: gt("Builder is ready to use."),
+    subtitle: gt`Sign in with your Builder.io account`,
+    settingUp: gt`Setting up Builder...`,
+    signInHeading: gt`Sign in with Builder`,
+    connectedText: gt`Builder is ready to use.`,
   };
 }
 
@@ -169,7 +169,7 @@ export function SimpleOnboardingPage({
 }: SimpleOnboardingPageProps) {
   const gt = useGT();
   const router = useRouter();
-  const contentArea = workspaceAreaProps("welcome", 1, gt("Get started"));
+  const contentArea = workspaceAreaProps("welcome", 1, gt`Get started`);
   const providers =
     useAtomValue(providersIgnoringCheckedAtAtom(environmentId)) ?? EMPTY_SERVER_PROVIDERS;
   const { providerInstances, defaultModelSelection } = useEnvironmentSettings(
@@ -298,7 +298,7 @@ export function SimpleOnboardingPage({
           {onExit ? (
             <Button size="sm" variant="ghost-muted" onClick={onExit}>
               <ArrowLeftIcon className="size-3.5" />
-              {gt("Settings")}
+              {gt`Settings`}
             </Button>
           ) : null}
         </WorkspacePageHeader>
@@ -396,7 +396,7 @@ export function SimpleOnboardingPage({
           })}
           {finishStatus === "failed" ? (
             <p role="alert" className="mt-3 text-center text-sm text-destructive">
-              {gt("Setup did not finish. Please try again.")}
+              {gt`Setup did not finish. Please try again.`}
             </p>
           ) : null}
           {!embedded &&
@@ -462,10 +462,10 @@ function PlanChoiceButton({
         <span className={cn("mt-0.5 block text-xs text-muted-foreground", connected && "truncate")}>
           {connected
             ? summary.email
-              ? gt("Connected as {email}", { email: summary.email })
-              : gt("Connected")
+              ? gt`Connected as ${{ email: summary.email }}`
+              : gt`Connected`
             : summary.status === "update"
-              ? gt("Claude Code needs an update")
+              ? gt`Claude Code needs an update`
               : copy.subtitle}
         </span>
       </span>
@@ -499,7 +499,7 @@ function StepCardFrame({
         {showBack ? (
           <Button size="xs" variant="ghost-muted" onClick={onBack}>
             <ArrowLeftIcon className="size-3.5" />
-            {gt("Back")}
+            {gt`Back`}
           </Button>
         ) : null}
       </div>
@@ -555,7 +555,7 @@ function ConnectedConfirmation({
         <T>You're all set</T>
       </h2>
       <p className="mt-1 text-sm text-muted-foreground">
-        {email ? gt("Signed in as {email}.", { email }) : copy.connectedText}
+        {email ? gt`Signed in as ${{ email }}.` : copy.connectedText}
       </p>
       <div className="mt-6 flex w-full flex-col gap-2">
         <Button
@@ -718,7 +718,7 @@ function CliPlanConnectStep({
       } catch {
         if (signal?.aborted) return;
         if (receivingCallbackRef.current === previous) {
-          setError(gt("Could not open the sign-in page. Please try opening it again."));
+          setError(gt`Could not open the sign-in page. Please try opening it again.`);
         }
       }
       return;
@@ -738,7 +738,7 @@ function CliPlanConnectStep({
       receivingCallbackRef.current = null;
       const completed = await runCommand(
         () => completeAuth({ environmentId, input: { instanceId, flowId, callbackUrl } }),
-        gt("Sign-in did not finish. Please try again."),
+        gt`Sign-in did not finish. Please try again.`,
       );
       if (completed) setStep("finishing");
     } catch (callbackError) {
@@ -747,7 +747,7 @@ function CliPlanConnectStep({
       setError(
         formatDesktopCallbackError(
           callbackError,
-          gt("Could not open the sign-in page. Please try opening it again."),
+          gt`Could not open the sign-in page. Please try opening it again.`,
         ),
       );
     }
@@ -787,7 +787,7 @@ function CliPlanConnectStep({
           : { instanceId, callbackMode },
     });
     if (result._tag !== "Success") {
-      if (!signal.aborted) setupFailed(gt("Could not start sign-in. Please try again."));
+      if (!signal.aborted) setupFailed(gt`Could not start sign-in. Please try again.`);
       return;
     }
     const started = result.value;
@@ -832,7 +832,7 @@ function CliPlanConnectStep({
     setStep("installing");
     const started = await runCommand(
       () => startInstall(target),
-      gt("Could not start the download. Please try again."),
+      gt`Could not start the download. Please try again.`,
     );
     if (!started || signal.aborted) return false;
     const ready =
@@ -844,7 +844,7 @@ function CliPlanConnectStep({
         signal,
       }));
     if (signal.aborted) return false;
-    if (!ready) setupFailed(gt("Could not finish downloading. Please try again."));
+    if (!ready) setupFailed(gt`Could not finish downloading. Please try again.`);
     return ready;
   };
 
@@ -860,8 +860,8 @@ function CliPlanConnectStep({
     (managed
       ? provider.setup?.canInstall
       : isProviderSettingsUpdateCandidate(provider) && claudeUpdateCanRunModel(provider));
-  const checkingFailed = gt("Could not check Claude Code. Check your connection and try again.");
-  const updateFailed = gt("Claude Code still needs an update. Please try again.");
+  const checkingFailed = gt`Could not check Claude Code. Check your connection and try again.`;
+  const updateFailed = gt`Claude Code still needs an update. Please try again.`;
   const claudePending = useRef(false);
 
   // Only an explicit click can update an installed copy. The config stream can report
@@ -889,7 +889,7 @@ function CliPlanConnectStep({
           (action === "install" &&
             (!provider.setup?.canInstall || installation?.source === "local"))
         ) {
-          return setupFailed(gt("This account cannot be connected here right now."));
+          return setupFailed(gt`This account cannot be connected here right now.`);
         }
         if (action === "install" || managed) {
           if (!(await install(signal))) return;
@@ -976,13 +976,13 @@ function CliPlanConnectStep({
               },
             },
           }),
-        gt("Could not prepare ChatGPT. Please try again."),
+        gt`Could not prepare ChatGPT. Please try again.`,
       );
       return;
     }
 
     if (!currentProvider?.enabled || !currentProvider.setup?.canAuthenticate) {
-      setError(gt("This account cannot be connected here right now."));
+      setError(gt`This account cannot be connected here right now.`);
       setStep("error");
       return;
     }
@@ -1084,7 +1084,7 @@ function CliPlanConnectStep({
       setError(failure.detail);
       return;
     }
-    setError(gt("Sign-in did not finish. Please try again."));
+    setError(gt`Sign-in did not finish. Please try again.`);
     setStep("error");
   };
 
@@ -1092,7 +1092,7 @@ function CliPlanConnectStep({
     return (
       <StepCardFrame plan={plan} onBack={handleCancel}>
         <h2 role="status" className="mt-4 text-lg font-semibold text-foreground">
-          {step === "updating" ? gt("Updating...") : gt("Checking...")}
+          {step === "updating" ? gt`Updating...` : gt`Checking...`}
         </h2>
         <Spinner className="mt-4" />
         <Button className="mt-4" size="sm" variant="ghost-muted" onClick={handleCancel}>
@@ -1107,12 +1107,12 @@ function CliPlanConnectStep({
     return (
       <StepCardFrame plan={plan} onBack={handleCancel}>
         <h2 className="mt-4 text-lg font-semibold text-foreground">
-          {gt("Claude Code needs an update")}
+          {gt`Claude Code needs an update`}
         </h2>
         <p className="mt-1.5 text-sm text-muted-foreground">
           {canUpdate || pending
-            ? gt("This version can’t run the current Claude models.")
-            : gt("Update Claude Code where you installed it, then check again.")}
+            ? gt`This version can’t run the current Claude models.`
+            : gt`Update Claude Code where you installed it, then check again.`}
         </p>
         {error ? (
           <p role="alert" className="mt-2 text-sm text-destructive">
@@ -1125,7 +1125,7 @@ function CliPlanConnectStep({
           disabled={pending}
           onClick={() => void prepareClaude(canUpdate ? "update" : "check")}
         >
-          {pending ? gt("Checking...") : canUpdate ? gt("Update and continue") : gt("Check again")}
+          {pending ? gt`Checking...` : canUpdate ? gt`Update and continue` : gt`Check again`}
         </Button>
       </StepCardFrame>
     );
@@ -1164,10 +1164,10 @@ function CliPlanConnectStep({
   const installPercent = formatInstallProgressPercent(installation);
   const installLabel =
     installation?.phase === "verifying"
-      ? gt("Almost ready...")
+      ? gt`Almost ready...`
       : installPercent !== null
-        ? gt("Downloading... {percent}%", { percent: installPercent })
-        : gt("Downloading...");
+        ? gt`Downloading... ${{ percent: installPercent }}%`
+        : gt`Downloading...`;
 
   return (
     <StepCardFrame plan={plan} onBack={claudeBusy ? handleCancel : onBack}>
@@ -1175,7 +1175,7 @@ function CliPlanConnectStep({
         <>
           <h2 className="mt-4 text-lg font-semibold text-foreground">{copy.settingUp}</h2>
           <p className="mt-1 text-sm text-muted-foreground">
-            {effectiveStep === "installing" ? installLabel : gt("Getting everything ready...")}
+            {effectiveStep === "installing" ? installLabel : gt`Getting everything ready...`}
           </p>
           <ProgressBar percent={effectiveStep === "installing" ? installPercent : null} />
           {plan !== "claude" ? (
@@ -1200,10 +1200,10 @@ function CliPlanConnectStep({
       ) : effectiveStep === "error" ? (
         <>
           <h2 className="mt-4 text-lg font-semibold text-foreground">
-            {gt("Could not connect {name}", { name: copy.shortName })}
+            {gt`Could not connect ${{ name: copy.shortName }}`}
           </h2>
           <p className="mt-1.5 text-sm text-muted-foreground">
-            {error ?? gt("Setup did not finish. Please try again.")}
+            {error ?? gt`Setup did not finish. Please try again.`}
           </p>
           <div className="mt-6 flex w-full flex-col gap-2">
             <Button
@@ -1274,7 +1274,7 @@ function CliPlanConnectStep({
                 ) : (
                   <ChevronRightIcon className="size-3.5" />
                 )}
-                {plan === "claude" ? gt("Have a sign-in code?") : gt("Having trouble signing in?")}
+                {plan === "claude" ? gt`Have a sign-in code?` : gt`Having trouble signing in?`}
               </button>
               {fallbackOpen ? (
                 <form
@@ -1287,10 +1287,8 @@ function CliPlanConnectStep({
                 >
                   <p className="text-xs text-muted-foreground">
                     {plan === "claude"
-                      ? gt("If your browser gave you a code, paste it here.")
-                      : gt(
-                          "If your browser did not return automatically, paste the final page URL here.",
-                        )}
+                      ? gt`If your browser gave you a code, paste it here.`
+                      : gt`If your browser did not return automatically, paste the final page URL here.`}
                   </p>
                   <div className="flex gap-2">
                     <Input
@@ -1299,9 +1297,7 @@ function CliPlanConnectStep({
                       value={manualInput}
                       disabled={submittingManual}
                       placeholder={
-                        plan === "claude"
-                          ? gt("Paste sign-in code")
-                          : gt("Paste the browser address")
+                        plan === "claude" ? gt`Paste sign-in code` : gt`Paste the browser address`
                       }
                       onChange={(event) => setManualInput(event.target.value)}
                     />

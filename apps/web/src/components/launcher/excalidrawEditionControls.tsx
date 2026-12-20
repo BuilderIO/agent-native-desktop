@@ -51,7 +51,7 @@ export function ExcalidrawEditionMenu({
     () => null,
   );
   if (!current && !history && !children) return null;
-  const label = gt("Drawing options");
+  const label = gt`Drawing options`;
   return (
     <AppOptionsMenu
       label={label}
@@ -71,14 +71,14 @@ export function ExcalidrawEditionMenu({
             <MenuRadioItem value="website" closeOnClick>
               <span className="flex items-center gap-2">
                 <GlobeIcon className="text-muted-foreground" />
-                <span className="flex-1">{gt("Website drawing")}</span>
+                <span className="flex-1">{gt`Website drawing`}</span>
                 <MenuRadioItemIndicator />
               </span>
             </MenuRadioItem>
             <MenuRadioItem value="local" closeOnClick>
               <span className="flex items-center gap-2">
                 <HardDriveIcon className="text-muted-foreground" />
-                <span className="flex-1">{gt("Local edition")}</span>
+                <span className="flex-1">{gt`Local edition`}</span>
                 <MenuRadioItemIndicator />
               </span>
             </MenuRadioItem>
@@ -88,7 +88,7 @@ export function ExcalidrawEditionMenu({
               <MenuSeparator />
               <MenuItem disabled={current.copying} onClick={current.copy}>
                 <CopyIcon />
-                {gt("Copy website drawing")}
+                {gt`Copy website drawing`}
               </MenuItem>
             </>
           )}

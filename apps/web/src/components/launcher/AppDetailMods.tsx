@@ -36,7 +36,7 @@ function FullCatalog() {
   return (
     <details onToggle={(e) => setExpanded(e.currentTarget.open)} className="border-t pt-4">
       <summary className="cursor-pointer text-sm font-medium">
-        {gt("Browse all {appName} patches", { appName: T3_APP_NAME })}
+        {gt`Browse all ${{ appName: T3_APP_NAME }} patches`}
       </summary>
       {expanded && (
         <div className="pt-4">
@@ -81,14 +81,14 @@ function ReviewedCards({
       <ReviewedPreviewNotice items={items} />
       {mods.error && (
         <div role="alert" className="flex flex-wrap items-center gap-2 text-sm text-destructive">
-          <span className="min-w-0 wrap-anywhere">{gt("Could not load mods.")}</span>
+          <span className="min-w-0 wrap-anywhere">{gt`Could not load mods.`}</span>
           <Button size="sm" variant="outline" onClick={() => void mods.refresh()}>
-            {gt("Refresh")}
+            {gt`Refresh`}
           </Button>
         </div>
       )}
       {!children && !items.length && !mods.error && !mods.loading && (
-        <p className="text-sm text-muted-foreground">{gt("No mods yet.")}</p>
+        <p className="text-sm text-muted-foreground">{gt`No mods yet.`}</p>
       )}
       <ModGrid
         items={[
@@ -163,13 +163,13 @@ function AppModList({ app, reviewed }: { app: ArtcraftApp; reviewed: ReviewedMod
         {fig &&
           preference(
             "original-tabs",
-            gt("Use Agent-Native tabs"),
-            gt("Open each file in a tab at the top of the launcher."),
+            gt`Use Agent-Native tabs`,
+            gt`Open each file in a tab at the top of the launcher.`,
           )}
       </>
     ) : null;
   if (!reviewed && !included && !theme)
-    return <p className="text-sm text-muted-foreground">{gt("No mods yet.")}</p>;
+    return <p className="text-sm text-muted-foreground">{gt`No mods yet.`}</p>;
   return (
     <>
       {reviewed ? (
@@ -181,12 +181,12 @@ function AppModList({ app, reviewed }: { app: ArtcraftApp; reviewed: ReviewedMod
       )}
       {theme && (
         <section>
-          <h2 className="text-lg font-semibold tracking-tight">{gt("On by default")}</h2>
+          <h2 className="text-lg font-semibold tracking-tight">{gt`On by default`}</h2>
           <div className="mt-3 grid gap-4 @2xl:grid-cols-2">
             {preference(
               "independent-theme",
-              gt("Match launcher theme"),
-              gt("Follow the launcher’s light or dark appearance."),
+              gt`Match launcher theme`,
+              gt`Follow the launcher’s light or dark appearance.`,
             )}
           </div>
         </section>

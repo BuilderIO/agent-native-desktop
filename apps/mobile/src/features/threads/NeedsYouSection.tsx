@@ -1,7 +1,7 @@
 import type { NeedsYouRow } from "@t3tools/client-runtime/state/needs-you";
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
 import type { ScopedThreadRef } from "@t3tools/contracts";
-import { useGT } from "gt-react-native";
+import { useGT, plural, part } from "gt-react-native";
 import { memo } from "react";
 import { View, useWindowDimensions } from "react-native";
 
@@ -40,16 +40,14 @@ const NeedsYouListRow = memo(function NeedsYouListRow(props: {
   const status = STATUS_LABEL_BY_STATUS[row.kind === "approval" ? "approval" : "input"]!;
   const actionLabel =
     row.kind === "approval"
-      ? gt("Review", { $context: "verb, opens a chat waiting for approval" })
-      : gt("Answer", { $context: "verb, opens a chat waiting for an answer" });
+      ? gt({ context: "verb, opens a chat waiting for approval" })`Review`
+      : gt({ context: "verb, opens a chat waiting for an answer" })`Answer`;
   const waitingLabel =
-    row.kind === "approval" ? gt("Waiting for your approval") : gt("Waiting for your answer");
+    row.kind === "approval" ? gt`Waiting for your approval` : gt`Waiting for your answer`;
   const summary = row.summary ?? waitingLabel;
   const moreLabel =
     row.count > 1
-      ? gt("{count, plural, one {{count} request waiting} other {{count} requests waiting}}", {
-          count: row.count,
-        })
+      ? gt`${plural({ count: row.count }, { one: part`${{ count: row.count }} request waiting`, other: part`${{ count: row.count }} requests waiting` })}`
       : null;
   const foreground = props.selected
     ? selectedThreadRowColors.foregroundClassName
@@ -114,11 +112,7 @@ const NeedsYouListRow = memo(function NeedsYouListRow(props: {
 
   return (
     <RowPressable
-      accessibilityLabel={gt("{action}: {title}. {summary}", {
-        action: actionLabel,
-        title: row.title,
-        summary,
-      })}
+      accessibilityLabel={gt`${{ action: actionLabel }}: ${{ title: row.title }}. ${{ summary }}`}
       accessibilityRole="button"
       accessibilityState={{ selected: props.selected }}
       className={sidebarPane ? (props.selected ? "bg-thread-selected" : "bg-drawer") : "bg-screen"}
@@ -159,7 +153,7 @@ export const NeedsYouSection = memo(function NeedsYouSection(props: {
   const labelEnvironments = Object.keys(props.savedConnectionsById).length > 1;
   return (
     <View>
-      <ThreadListV2Section label={gt("Needs you")} pane={pane} />
+      <ThreadListV2Section label={gt`Needs you`} pane={pane} />
       {props.rows.map((row, index) => (
         <NeedsYouListRow
           key={row.key}

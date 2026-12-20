@@ -24,9 +24,9 @@ export function assistantNote(
   const assistants = active?.length ? active : (status.bridge?.assistants ?? []);
   return status.running
     ? assistants.length > 0
-      ? gt("Connected: {names}", { names: assistants.map((a) => `@${a.name}`).join(", ") })
-      : gt("Open Agent-Native and connect Claude or another assistant.")
-    : gt("Launch {app} from here to connect.", { app });
+      ? gt`Connected: ${{ names: assistants.map((a) => `@${a.name}`).join(", ") }}`
+      : gt`Open Agent-Native and connect Claude or another assistant.`
+    : gt`Launch ${{ app }} from here to connect.`;
 }
 
 /** One reviewed mod of a native app, in the terms the shared card needs. */
@@ -156,8 +156,7 @@ export function NativeModCard({
           ...latest,
           errors: {
             ...latest.errors,
-            [mod.id]:
-              cause instanceof Error ? cause.message : gt("Something went wrong. Try again."),
+            [mod.id]: cause instanceof Error ? cause.message : gt`Something went wrong. Try again.`,
           },
         });
       }

@@ -267,7 +267,7 @@ export function LocalBrowserChrome(props: LocalBrowserChromeProps) {
           {!editing && !props.embedded && props.onClose ? (
             <ChromeIconButton
               icon="xmark"
-              label={gt("Close browser")}
+              label={gt`Close browser`}
               inkColor={iconColor}
               onPress={props.onClose}
             />
@@ -278,7 +278,7 @@ export function LocalBrowserChrome(props: LocalBrowserChromeProps) {
               {showBack ? (
                 <ChromeIconButton
                   icon="chevron.left"
-                  label={gt("Back", { $context: "browser history" })}
+                  label={gt({ context: "browser history" })`Back`}
                   disabled={!props.canGoBack}
                   inkColor={iconColor}
                   onPress={props.onBack}
@@ -287,7 +287,7 @@ export function LocalBrowserChrome(props: LocalBrowserChromeProps) {
               {showForward ? (
                 <ChromeIconButton
                   icon="chevron.right"
-                  label={gt("Forward", { $context: "browser history" })}
+                  label={gt({ context: "browser history" })`Forward`}
                   disabled={!props.canGoForward}
                   inkColor={iconColor}
                   onPress={props.onForward}
@@ -333,7 +333,7 @@ export function LocalBrowserChrome(props: LocalBrowserChromeProps) {
 
                   <TextInput
                     ref={inputRef}
-                    accessibilityLabel={gt("Address", { $context: "browser address bar" })}
+                    accessibilityLabel={gt({ context: "browser address bar" })`Address`}
                     value={draft ?? hostLabel}
                     onFocus={() => updateDraft(props.url)}
                     onChangeText={updateDraft}
@@ -343,7 +343,7 @@ export function LocalBrowserChrome(props: LocalBrowserChromeProps) {
                       updateDraft(null);
                       if (submitted.length > 0) props.onSubmit(submitted);
                     }}
-                    placeholder={gt("Search or enter website")}
+                    placeholder={gt`Search or enter website`}
                     placeholderTextColor={mutedInkColor}
                     selectionColor={palette.accent}
                     autoCapitalize="none"
@@ -362,7 +362,7 @@ export function LocalBrowserChrome(props: LocalBrowserChromeProps) {
                     draft.length > 0 ? (
                       <Pressable
                         accessibilityRole="button"
-                        accessibilityLabel={gt("Clear address")}
+                        accessibilityLabel={gt`Clear address`}
                         hitSlop={6}
                         onPress={() => updateDraft("")}
                         className="size-8 items-center justify-center rounded-full active:opacity-65"
@@ -378,7 +378,7 @@ export function LocalBrowserChrome(props: LocalBrowserChromeProps) {
                   ) : props.url !== "" ? (
                     <Pressable
                       accessibilityRole="button"
-                      accessibilityLabel={props.loading ? gt("Stop loading") : gt("Reload page")}
+                      accessibilityLabel={props.loading ? gt`Stop loading` : gt`Reload page`}
                       hitSlop={4}
                       onPress={() => {
                         void Haptics.selectionAsync().catch(() => {});
@@ -403,7 +403,7 @@ export function LocalBrowserChrome(props: LocalBrowserChromeProps) {
           {editing ? (
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel={gt("Cancel")}
+              accessibilityLabel={gt`Cancel`}
               hitSlop={6}
               onPress={() => {
                 inputRef.current?.blur();
@@ -411,14 +411,14 @@ export function LocalBrowserChrome(props: LocalBrowserChromeProps) {
               }}
               className="h-10 items-center justify-center px-2 active:opacity-65"
             >
-              <AppText className="text-sm font-t3-medium text-primary">{gt("Cancel")}</AppText>
+              <AppText className="text-sm font-t3-medium text-primary">{gt`Cancel`}</AppText>
             </Pressable>
           ) : (
             <View className="flex-row items-center">
               {/* Iconic Safari Tab Switcher button with live tab count badge */}
               <Pressable
                 accessibilityRole="button"
-                accessibilityLabel={gt("Show all tabs")}
+                accessibilityLabel={gt`Show all tabs`}
                 hitSlop={4}
                 onPress={() => {
                   void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
@@ -461,7 +461,7 @@ export function LocalBrowserChrome(props: LocalBrowserChromeProps) {
               >
                 <Pressable
                   accessibilityRole="button"
-                  accessibilityLabel={gt("Browser options")}
+                  accessibilityLabel={gt`Browser options`}
                   hitSlop={4}
                   onPress={() => {}}
                   className="size-10 items-center justify-center rounded-full active:opacity-65"
@@ -492,7 +492,7 @@ export function LocalBrowserChrome(props: LocalBrowserChromeProps) {
       >
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel={gt("Show address bar")}
+          accessibilityLabel={gt`Show address bar`}
           onPress={() => {
             void Haptics.selectionAsync().catch(() => {});
             props.onExpand();

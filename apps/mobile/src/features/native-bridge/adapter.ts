@@ -38,11 +38,7 @@ export function createMobileBridgeAdapter(
     const accepted = await new Promise<boolean>((resolve) =>
       Alert.alert(
         m(msg("Allow app notifications?")),
-        m(
-          msg("{path} wants to send local notifications.", {
-            path: new URL(baseUrl).pathname,
-          }),
-        ),
+        m(msg`${{ path: new URL(baseUrl).pathname }} wants to send local notifications.`),
         [
           { text: m(msg("Cancel")), style: "cancel", onPress: () => resolve(false) },
           { text: m(msg("Allow")), onPress: () => resolve(true) },

@@ -1,5 +1,5 @@
 import { T3_APP_NAME } from "@agent-native/shell/appNames";
-import { msg, useMessages } from "gt-react";
+import { msg, useMessages, type Msg } from "gt-react";
 import { bulletsFor, noteFor } from "./storeDescriptions";
 import {
   CalendarPlusIcon,
@@ -14,7 +14,7 @@ import {
 } from "lucide-react";
 
 type Workflow = { readonly icon: LucideIcon; readonly ask: string; readonly done: string };
-const modFeatures: Readonly<Record<string, readonly string[]>> = {
+const modFeatures: Readonly<Record<string, readonly (string | Msg)[]>> = {
   inbox: [
     msg("The badge counts questions and approvals across all your projects."),
     msg("Dismiss hides a request. The chat keeps waiting for your answer."),
@@ -82,11 +82,11 @@ const modFeatures: Readonly<Record<string, readonly string[]>> = {
   ],
   corners: [
     msg("Compare the shape of buttons and inputs in the preview."),
-    msg("The change applies wherever {appName} uses its shared control radius."),
+    msg`The change applies wherever ${{ appName: T3_APP_NAME }} uses its shared control radius.`,
   ],
   scrollbar: [
     msg("Try dragging the handle in a long conversation."),
-    msg("The width applies across views that use {appName}’s shared scrollbar style."),
+    msg`The width applies across views that use ${{ appName: T3_APP_NAME }}’s shared scrollbar style.`,
   ],
   "openpencil-agent-mentions": [
     msg(
@@ -189,7 +189,7 @@ export function StoreHighlights({ id }: { id: string }) {
   const m = useMessages();
   const points = modFeatures[id];
   if (points && Object.hasOwn(modFeatures, id)) {
-    return <CheckList points={points.map((point) => m(point, { appName: T3_APP_NAME }))} />;
+    return <CheckList points={points.map((point) => m(point))} />;
   }
   const features = bulletsFor(id);
   const note = noteFor(id);

@@ -4,7 +4,7 @@ import {
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
 import type { EnvironmentId } from "@t3tools/contracts";
-import { msg, T, useGT } from "gt-react";
+import { msg, T, useGT, plural, part } from "gt-react";
 import { Atom } from "effect/reactivity";
 import { useEffect, useId, useRef, useState } from "react";
 
@@ -81,7 +81,7 @@ export function SaveAsModItem({
     <MenuItem
       disabled={disabled || !canSave}
       title={
-        canSave ? undefined : gt("This connection does not have permission to change custom apps")
+        canSave ? undefined : gt`This connection does not have permission to change custom apps`
       }
       onClick={() => void start({ environmentId, appId, appName })}
     >
@@ -236,7 +236,7 @@ function ReviewForm({
               {empty ? (
                 <T>There are no changes in your running app to save yet.</T>
               ) : (
-                gt("Save these changes to {appName} on this computer only.", { appName })
+                gt`Save these changes to ${{ appName }} on this computer only.`
               )}
             </DialogDescription>
           </DialogHeader>
@@ -254,7 +254,7 @@ function ReviewForm({
                       value={value}
                       maxLength={SAVE_MOD_NAME_MAX_LENGTH}
                       disabled={saving}
-                      placeholder={gt("Name this mod")}
+                      placeholder={gt`Name this mod`}
                       aria-invalid={tooLong}
                       aria-describedby={failure ? errorId : undefined}
                       onChange={(event) => setValue(event.target.value.replace(/[\r\n]/g, " "))}
@@ -262,12 +262,10 @@ function ReviewForm({
                   </div>
                   <div className="flex flex-col gap-2">
                     <p className="font-medium text-sm">
-                      {gt("{count, plural, one {# changed file} other {# changed files}}", {
-                        count: files.length,
-                      })}
+                      {gt`${plural({ count: files.length }, { one: part`${{ count: files.length }} changed file`, other: part`${{ count: files.length }} changed files` })}`}
                     </p>
                     <ul
-                      aria-label={gt("Changed files")}
+                      aria-label={gt`Changed files`}
                       className="max-h-48 overflow-y-auto rounded-md border bg-muted/40 px-3 py-2 font-mono text-xs"
                     >
                       {files.map((path) => (
@@ -282,9 +280,7 @@ function ReviewForm({
               {failure ? (
                 <p id={errorId} role="alert" className="text-sm text-destructive-foreground">
                   {failure.stale
-                    ? gt(
-                        "Your app changed after this review. Review the changes again before saving.",
-                      )
+                    ? gt`Your app changed after this review. Review the changes again before saving.`
                     : failure.message}
                 </p>
               ) : null}

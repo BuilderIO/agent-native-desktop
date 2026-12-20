@@ -24,7 +24,7 @@ function Probe({ environmentId }: { environmentId: EnvironmentId }) {
     activityRun: null,
     localPreparing: false,
     sendQueuesBehindSetup: false,
-    followUpSent: false,
+    userMessages: [],
   });
   useLayoutEffect(() => {
     preparing = value.isPreparingWorktree;

@@ -29,9 +29,9 @@ export function PreviewOmniboxSuggestions({
 }) {
   const gt = useGT();
   const kindLabel = {
-    tab: gt("Switch to tab"),
-    bookmark: gt("Bookmark"),
-    history: gt("History"),
+    tab: gt`Switch to tab`,
+    bookmark: gt`Bookmark`,
+    history: gt`History`,
   } as const;
   return (
     <Popover open={suggestions.length > 0}>
@@ -43,7 +43,7 @@ export function PreviewOmniboxSuggestions({
         finalFocus={false}
         className="w-(--anchor-width) min-w-72"
       >
-        <ul role="listbox" aria-label={gt("Suggestions")} className="flex w-full flex-col p-1">
+        <ul role="listbox" aria-label={gt`Suggestions`} className="flex w-full flex-col p-1">
           {suggestions.map((suggestion, index) => {
             const Icon = kindIcon[suggestion.kind];
             return (

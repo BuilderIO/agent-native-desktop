@@ -15,9 +15,7 @@ export function useSourceUpdate() {
     if (
       busy ||
       !(await requestConfirmDialog(
-        gt("Update {appName} and replay your mods? This restarts the open app.", {
-          appName: T3_APP_NAME,
-        }),
+        gt`Update ${{ appName: T3_APP_NAME }} and replay your mods? This restarts the open app.`,
       ))
     )
       return;
@@ -82,7 +80,7 @@ export function SourceUpdateStatus({
     return (
       <div className="flex w-full flex-wrap items-center gap-2">
         <p className="flex-1 text-xs text-muted-foreground" role="status">
-          {gt("Replaying your mods…")}
+          {gt`Replaying your mods…`}
         </p>
         <BackgroundChat appId="t3" action="update" />
       </div>
@@ -91,13 +89,13 @@ export function SourceUpdateStatus({
     <div className="flex w-full flex-wrap items-center gap-2">
       <p className="min-w-40 flex-1 text-xs text-muted-foreground" role="status">
         {issue || status.updateError
-          ? gt("Couldn’t update {name}", { name: T3_APP_NAME })
-          : gt("Update available")}
+          ? gt`Couldn’t update ${{ name: T3_APP_NAME }}`
+          : gt`Update available`}
       </p>
       <BackgroundChat appId="t3" action="update" />
       {update && (
         <Button size="sm" variant="outline" onClick={() => void update()}>
-          {gt("Update with mods")}
+          {gt`Update with mods`}
         </Button>
       )}
     </div>

@@ -117,18 +117,18 @@ export function useHostModCards(appId: string, enabled: boolean) {
   // Copy for the starter mods is translated here. Anything else shows the host's own text.
   const copy: Record<string, readonly [string, string]> = {
     "library-shortcuts": [
-      gt("Library shortcuts"),
-      gt("Press Alt + Shift + 1, 2 or 3 to open Photos, Albums or Favorites."),
+      gt`Library shortcuts`,
+      gt`Press Alt + Shift + 1, 2 or 3 to open Photos, Albums or Favorites.`,
     ],
     "selection-focus": [
-      gt("Selection focus"),
-      gt("Dim unselected thumbnails while you choose photos."),
+      gt`Selection focus`,
+      gt`Dim unselected thumbnails while you choose photos.`,
     ],
     "thumbnail-privacy": [
-      gt("Blur thumbnails"),
-      gt("Blur photos until you point at a thumbnail or focus it with the keyboard."),
+      gt`Blur thumbnails`,
+      gt`Blur photos until you point at a thumbnail or focus it with the keyboard.`,
     ],
-    custom: [gt("Your changes"), gt("The changes you asked an assistant to make.")],
+    custom: [gt`Your changes`, gt`The changes you asked an assistant to make.`],
   };
   for (const listing of localWebModListings) {
     if (listing.appId === appId) copy[listing.id] = [m(listing.name), m(listing.summary)];

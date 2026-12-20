@@ -56,31 +56,31 @@ export function SeparateWindowCard({
       <AppTile app={app} />
       <div className="space-y-1">
         <h2 className="text-base font-semibold tracking-tight">
-          {gt("{name} is open in a separate window", { name: app.name })}
+          {gt`${{ name: app.name }} is open in a separate window`}
         </h2>
-        <p className="text-sm text-muted-foreground">{gt("You can still chat with it here.")}</p>
+        <p className="text-sm text-muted-foreground">{gt`You can still chat with it here.`}</p>
       </div>
       <div className="flex flex-wrap items-center justify-center gap-2">
         {pending ? (
           <Button disabled={busy} onClick={() => void reload()}>
             <RotateCwIcon aria-hidden className={busy ? "motion-safe:animate-spin" : undefined} />
-            {busy ? gt("Reloading…") : gt("Reload {name}", { name: app.name })}
+            {busy ? gt`Reloading…` : gt`Reload ${{ name: app.name }}`}
           </Button>
         ) : null}
         <Button variant={pending ? "outline" : "default"} onClick={shrink}>
-          {gt("Shrink to chat")}
+          {gt`Shrink to chat`}
         </Button>
-        <AppOptionsMenu label={gt("App options")}>
-          <MenuItem onClick={() => attempt(onBringToFront)}>{gt("Bring to front")}</MenuItem>
+        <AppOptionsMenu label={gt`App options`}>
+          <MenuItem onClick={() => attempt(onBringToFront)}>{gt`Bring to front`}</MenuItem>
           {onOpenHere ? (
-            <MenuItem onClick={() => attempt(onOpenHere)}>{gt("Open here")}</MenuItem>
+            <MenuItem onClick={() => attempt(onOpenHere)}>{gt`Open here`}</MenuItem>
           ) : null}
           {running ? (
             <>
               <MenuSeparator />
               {!pending ? (
                 <MenuItem disabled={busy} onClick={() => void reload()}>
-                  {gt("Reload {name}", { name: app.name })}
+                  {gt`Reload ${{ name: app.name }}`}
                 </MenuItem>
               ) : null}
               <MenuCheckboxItem
@@ -88,7 +88,7 @@ export function SeparateWindowCard({
                 checked={!!status?.autoReload}
                 onCheckedChange={(checked) => void setAutoReload(checked)}
               >
-                {gt("Auto-reload")}
+                {gt`Auto-reload`}
               </MenuCheckboxItem>
             </>
           ) : null}
@@ -96,12 +96,12 @@ export function SeparateWindowCard({
       </div>
       {blocked ? (
         <p role="alert" className="text-xs text-muted-foreground">
-          {gt("Still open with the old version. Save your work, then reload.")}
+          {gt`Still open with the old version. Save your work, then reload.`}
         </p>
       ) : null}
       {failed ? (
         <p role="alert" className="text-sm text-destructive">
-          {gt("Could not change the window.")}
+          {gt`Could not change the window.`}
         </p>
       ) : null}
     </div>

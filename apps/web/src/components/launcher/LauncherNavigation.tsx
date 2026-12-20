@@ -19,8 +19,8 @@ export function LauncherNavigation({ onNew }: { readonly onNew: (event: MouseEve
   const index = useLocation({ select: isLauncherIndex });
   const { isMobile, setOpenMobile } = useSidebar();
   const destinations = [
-    ["home", gt("My Apps"), LayoutGridIcon],
-    ["store", gt("Store"), StoreIcon],
+    ["home", gt`My Apps`, LayoutGridIcon],
+    ["store", gt`Store`, StoreIcon],
   ] as const;
   return (
     <div className="shrink-0 px-2 pt-1.5 pb-3">
@@ -28,7 +28,7 @@ export function LauncherNavigation({ onNew }: { readonly onNew: (event: MouseEve
         <SidebarMenuItem>
           <SidebarMenuButton onClick={onNew} data-opens-chat="">
             <SquarePenIcon />
-            <span>{gt("New chat")}</span>
+            <span>{gt`New chat`}</span>
           </SidebarMenuButton>
         </SidebarMenuItem>
         {destinations.map(([id, label, Icon]) => {

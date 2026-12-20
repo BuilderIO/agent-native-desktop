@@ -230,15 +230,13 @@ export function StoreListings({
     <section className="space-y-3">
       <h2 className="flex items-center gap-2 text-lg font-semibold tracking-tight">
         <AppTile app={t3App} small />
-        {gt("Mods for {name}", { name: t3App.name })}
+        {gt`Mods for ${{ name: t3App.name }}`}
       </h2>
       <ModCollection>
         <ModReopenNotice appId={t3App.id} controller={reviewed} />
         <HighlightGrid>{cards.slice(0, 2)}</HighlightGrid>
         {cards.length > 2 && (
-          <DiscoverGrid label={gt("Mods for {name}", { name: t3App.name })}>
-            {cards.slice(2)}
-          </DiscoverGrid>
+          <DiscoverGrid label={gt`Mods for ${{ name: t3App.name }}`}>{cards.slice(2)}</DiscoverGrid>
         )}
       </ModCollection>
     </section>
@@ -276,7 +274,7 @@ export function T3CatalogStatus({ loading }: { loading: boolean }) {
   if (online) return null;
   return (
     <p role="status" className="text-sm text-muted-foreground">
-      {gt("You appear to be offline.")}
+      {gt`You appear to be offline.`}
     </p>
   );
 }
@@ -285,7 +283,7 @@ function NoModResults() {
   const gt = useGT();
   return (
     <p role="status" className="text-sm text-muted-foreground">
-      {gt("No results found.")}
+      {gt`No results found.`}
     </p>
   );
 }
@@ -355,7 +353,7 @@ function SourceList({
   const m = useMessages();
   const stages = useGetStages();
 
-  const title = gt("Source patches for {name}", { name: t3App.name });
+  const title = gt`Source patches for ${{ name: t3App.name }}`;
   const ordered = rankStore(orderedT3Mods(catalog?.mods ?? []), query, ({ mod }) => ({
     modFor: "t3",
     name: mod.name,
@@ -423,12 +421,12 @@ function SourceList({
               size="sm"
               variant="ghost-muted"
               disabled={loading || syncing || !!busy}
-              aria-label={gt("Refresh {appName} mods", { appName: T3_APP_NAME })}
+              aria-label={gt`Refresh ${{ appName: T3_APP_NAME }} mods`}
               onClick={() => refresh()}
             >
               <RefreshCwIcon className={loading || syncing ? "animate-spin" : ""} />
               <span className="hidden @lg:inline">
-                {gt("Refresh {appName} mods", { appName: T3_APP_NAME })}
+                {gt`Refresh ${{ appName: T3_APP_NAME }} mods`}
               </span>
             </Button>
           </div>
@@ -440,12 +438,12 @@ function SourceList({
         {!embedded && <ModReopenNotice appId={t3App.id} controller={reviewed} />}
         {offline ? (
           <p role="status" className="text-sm text-muted-foreground">
-            {gt("Could not refresh team mods. Check your connection and try again.")}
+            {gt`Could not refresh team mods. Check your connection and try again.`}
           </p>
         ) : null}
         {failed && (
           <p role="status" className="text-sm text-muted-foreground">
-            {gt("Could not load {appName} mods. Refresh to try again.", { appName: T3_APP_NAME })}
+            {gt`Could not load ${{ appName: T3_APP_NAME }} mods. Refresh to try again.`}
           </p>
         )}
         {catalog && (
@@ -483,7 +481,7 @@ function SourceList({
               disabled={!catalog.previousPage || syncing || !!busy}
               onClick={() => refresh("previous")}
             >
-              {gt("Previous page")}
+              {gt`Previous page`}
             </Button>
             <Button
               size="sm"
@@ -491,7 +489,7 @@ function SourceList({
               disabled={!catalog.nextPage || syncing || !!busy}
               onClick={() => refresh("next")}
             >
-              {gt("Next page")}
+              {gt`Next page`}
             </Button>
           </div>
         ) : null}
@@ -630,10 +628,10 @@ function SourceList({
                         size="sm-pill"
                         variant="secondary"
                         disabled={!!busy}
-                        aria-label={gt("Open {app} for {patch}", { app: app.name, patch: name })}
+                        aria-label={gt`Open ${{ app: app.name }} for ${{ patch: name }}`}
                         onClick={() => void openEditorMods(app, undefined, router)}
                       >
-                        {gt("Open")}
+                        {gt`Open`}
                       </Button>
                     )
                   }
@@ -695,7 +693,7 @@ function SourceList({
       installedListings.length ||
       t3Installed ? (
         <section className="space-y-4">
-          <h2 className="text-lg font-semibold tracking-tight">{gt("For your apps")}</h2>
+          <h2 className="text-lg font-semibold tracking-tight">{gt`For your apps`}</h2>
           {t3Installed ? t3 : null}
           {editorRows(installed, installedMentions)}
           {listingRows(installedListings)}
@@ -704,7 +702,7 @@ function SourceList({
       ) : null}
       {more.length || moreMentions.length || moreListings.length || (hasT3 && !t3Installed) ? (
         <section className="space-y-4">
-          <h2 className="text-lg font-semibold tracking-tight">{gt("Discover more mods")}</h2>
+          <h2 className="text-lg font-semibold tracking-tight">{gt`Discover more mods`}</h2>
           {!t3Installed ? t3 : null}
           {editorRows(more, moreMentions)}
           {listingRows(moreListings)}
@@ -734,10 +732,10 @@ function WorkspaceModAction({
     !blocked && !activity && status === "available" ? () => mods.queueInstall(mod.id) : undefined,
   );
   return activity?.phase === "queued" ? (
-    <ReviewedProgress label={gt("Queued")} name={name} onCancel={() => mods.cancelQueued(mod.id)} />
+    <ReviewedProgress label={gt`Queued`} name={name} onCancel={() => mods.cancelQueued(mod.id)} />
   ) : activity?.phase === "saving" ? (
     <ReviewedProgress
-      label={activity.status === "installed" ? gt("Installing…") : gt("Updating…")}
+      label={activity.status === "installed" ? gt`Installing…` : gt`Updating…`}
       name={name}
     />
   ) : activity?.phase === "failed" &&
@@ -745,15 +743,15 @@ function WorkspaceModAction({
     (!mods.error || isGuestStarter(mod.id)) ? (
     <div className="flex flex-wrap items-center justify-end gap-2">
       <span role="status" className="text-xs text-destructive">
-        {gt("Could not save")}
+        {gt`Could not save`}
       </span>
       <StoreActionButton
         installed={false}
-        aria-label={gt("Retry {name}", { name })}
+        aria-label={gt`Retry ${{ name }}`}
         disabled={disabled}
         onClick={() => void mods.change(mod.id, activity.status)}
       >
-        {gt("Retry")}
+        {gt`Retry`}
       </StoreActionButton>
     </div>
   ) : (
@@ -789,7 +787,7 @@ function ModSearchResults({ children }: { children: ReactNode }) {
   const gt = useGT();
   return (
     <section>
-      <h2 className="text-lg font-semibold tracking-tight">{gt("Mods")}</h2>
+      <h2 className="text-lg font-semibold tracking-tight">{gt`Mods`}</h2>
       {children}
     </section>
   );
@@ -950,9 +948,9 @@ export function BuiltInMods({
       {!catalog.length && !mods.error ? (
         <p role="status" className="text-sm text-muted-foreground">
           {!mods.ready ? (
-            gt("Read-only")
+            gt`Read-only`
           ) : mods.checking || !mods.resolved ? (
-            gt("Checking…")
+            gt`Checking…`
           ) : (
             <T>No mods yet.</T>
           )}
@@ -978,7 +976,7 @@ export function BuiltInMods({
           <div key={id} className="space-y-1">
             <h3 className="flex items-center gap-2 text-sm font-semibold tracking-tight">
               {id === "other" ? null : appIcon(id, "size-5 rounded-md")}
-              {id === "other" ? gt("Other apps") : apps.get(id)}
+              {id === "other" ? gt`Other apps` : apps.get(id)}
             </h3>
             <div className="grid min-w-0 gap-x-6 gap-y-4 @2xl:grid-cols-2">
               {mods.map((mod) => modCard(mod))}

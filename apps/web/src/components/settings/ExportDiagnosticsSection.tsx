@@ -19,21 +19,19 @@ export function ExportDiagnosticsSection() {
       .catch(() => false)
       .then((saved) => {
         setIsExporting(false);
-        if (saved) toastManager.add({ type: "success", title: gt("Diagnostics saved") });
+        if (saved) toastManager.add({ type: "success", title: gt`Diagnostics saved` });
       });
   };
 
   return (
-    <SettingsSection title={gt("Share diagnostics")}>
+    <SettingsSection title={gt`Share diagnostics`}>
       <SettingsRow
-        title={gt("Export diagnostics")}
-        description={gt(
-          "Save one .zip with app and system details and recent logs, with tokens and emails removed, to send to the team. Chats, files and sign-in data are never included.",
-        )}
+        title={gt`Export diagnostics`}
+        description={gt`Save one .zip with app and system details and recent logs, with tokens and emails removed, to send to the team. Chats, files and sign-in data are never included.`}
         control={
           <Button size="sm" variant="outline" disabled={isExporting} onClick={run}>
             <DownloadIcon />
-            {gt("Export…")}
+            {gt`Export…`}
           </Button>
         }
       />

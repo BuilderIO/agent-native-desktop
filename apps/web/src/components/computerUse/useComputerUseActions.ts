@@ -33,7 +33,7 @@ export function useComputerUseActions(environmentId: EnvironmentId) {
   return {
     arm: async (threadId: ThreadId) => {
       return settle(
-        gt("Could not allow computer use"),
+        gt`Could not allow computer use`,
         await armCommand({ environmentId, input: { threadId } }),
       );
     },
@@ -43,7 +43,7 @@ export function useComputerUseActions(environmentId: EnvironmentId) {
       decision: "allow" | "deny",
     ) => {
       return settle(
-        gt("Could not send your answer"),
+        gt`Could not send your answer`,
         await respondCommand({ environmentId, input: { threadId, requestId, decision } }),
       );
     },

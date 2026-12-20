@@ -43,7 +43,7 @@ export function RelatedApps({
     return other && id !== app.id ? [{ other, summary }] : [];
   });
   if (!items.length) return null;
-  const title = gt("Related apps");
+  const title = gt`Related apps`;
   return (
     <section aria-label={title} className="space-y-1">
       <h2 className="text-lg font-semibold tracking-tight">

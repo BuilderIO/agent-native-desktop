@@ -14,7 +14,7 @@ export function useSourceRecovery(appId: string, modId: "local-edit" | "build") 
   const available = useBackgroundAction(target);
   async function open() {
     if (!(await openBackgroundAction(target, router).catch(() => false)))
-      toastManager.add({ type: "error", title: gt("Could not open the chat.") });
+      toastManager.add({ type: "error", title: gt`Could not open the chat.` });
   }
   return {
     open: available ? open : undefined,

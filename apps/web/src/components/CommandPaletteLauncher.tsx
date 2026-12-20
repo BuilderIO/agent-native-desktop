@@ -83,7 +83,7 @@ export function LauncherPaletteCatalog({ children }: { children: ReactNode }) {
           <span className="max-w-[35%] truncate text-xs text-muted-foreground">{detail}</span>
         )}
         <span className="min-w-10 text-right text-xs font-medium text-muted-foreground">
-          {open ? gt("Open") : gt("Get")}
+          {open ? gt`Open` : gt`Get`}
         </span>
       </>
     ),
@@ -157,9 +157,9 @@ export function LauncherPaletteCatalog({ children }: { children: ReactNode }) {
         ),
       );
     return [
-      { value: "my-apps", label: gt("My Apps"), items: mine },
-      { value: "store-apps", label: gt("Store"), items: store },
-      { value: "store-mods", label: gt("Mods"), items: matches },
+      { value: "my-apps", label: gt`My Apps`, items: mine },
+      { value: "store-apps", label: gt`Store`, items: store },
+      { value: "store-mods", label: gt`Mods`, items: matches },
     ].filter((group) => group.items.length);
   }
   return <LauncherSearch value={search}>{children}</LauncherSearch>;

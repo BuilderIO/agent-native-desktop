@@ -83,7 +83,7 @@ function PairMobileQrDialogBody({
       toastManager.add(
         stackedThreadToast({
           type: "error",
-          title: gt("Could not copy pairing link"),
+          title: gt`Could not copy pairing link`,
           description: error.message,
         }),
       );
@@ -97,14 +97,14 @@ function PairMobileQrDialogBody({
       void (async () => {
         if (environmentId === null) {
           if (!cancelled) {
-            setCreateError(gt("No active desktop environment found."));
+            setCreateError(gt`No active desktop environment found.`);
             setIsCreating(false);
           }
           return;
         }
         if (!readEnvironmentScope(environmentId, AuthAccessWriteScope)) {
           if (!cancelled) {
-            setCreateError(gt("This session does not have permission to create pairing codes."));
+            setCreateError(gt`This session does not have permission to create pairing codes.`);
             setIsCreating(false);
           }
           return;
@@ -114,7 +114,7 @@ function PairMobileQrDialogBody({
         );
         if (scopes.length === 0) {
           if (!cancelled) {
-            setCreateError(gt("No delegatable permissions available for pairing."));
+            setCreateError(gt`No delegatable permissions available for pairing.`);
             setIsCreating(false);
           }
           return;
@@ -122,7 +122,7 @@ function PairMobileQrDialogBody({
 
         const result = await createPairingCredential({
           environmentId,
-          input: { label: gt("Mobile"), scopes },
+          input: { label: gt`Mobile`, scopes },
         });
         if (cancelled) return;
         if (result._tag === "Success") {
@@ -133,7 +133,7 @@ function PairMobileQrDialogBody({
           setCreateError(
             error instanceof Error
               ? (thrownErrorMessage(error, resolveMessage) ?? error.message)
-              : gt("Failed to create pairing QR code."),
+              : gt`Failed to create pairing QR code.`,
           );
         }
         setIsCreating(false);
@@ -192,7 +192,7 @@ function PairMobileQrDialogBody({
       toastManager.add(
         stackedThreadToast({
           type: "error",
-          title: gt("Could not turn on network access"),
+          title: gt`Could not turn on network access`,
           description: error instanceof Error ? error.message : String(error),
         }),
       );
@@ -238,7 +238,7 @@ function PairMobileQrDialogBody({
                   size={200}
                   level="M"
                   marginSize={1}
-                  title={gt("Pair mobile QR code")}
+                  title={gt`Pair mobile QR code`}
                 />
               </div>
               {selectedEndpoint ? (
@@ -255,7 +255,7 @@ function PairMobileQrDialogBody({
                     toastManager.add(
                       stackedThreadToast({
                         type: "success",
-                        title: gt("Copied pairing link"),
+                        title: gt`Copied pairing link`,
                       }),
                     );
                   }}
@@ -286,7 +286,7 @@ function PairMobileQrDialogBody({
                   onClick={() => void handleEnableLocalNetwork()}
                 >
                   <WifiIcon className="size-3.5" />
-                  {isEnablingNetwork ? gt("Turning on…") : gt("Turn on network access")}
+                  {isEnablingNetwork ? gt`Turning on…` : gt`Turn on network access`}
                 </Button>
               ) : null}
               {credential ? (
@@ -298,7 +298,7 @@ function PairMobileQrDialogBody({
                     toastManager.add(
                       stackedThreadToast({
                         type: "success",
-                        title: gt("Copied pairing code"),
+                        title: gt`Copied pairing code`,
                       }),
                     );
                   }}

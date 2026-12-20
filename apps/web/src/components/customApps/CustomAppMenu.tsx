@@ -98,9 +98,9 @@ export function useCustomAppAgentChat(environmentId: EnvironmentId) {
   const workspace = useOpenLocalWorkspace();
   const newThread = useNewThreadHandler();
   const reason = !canPrepare
-    ? gt("This connection does not have permission to change custom apps")
+    ? gt`This connection does not have permission to change custom apps`
     : !workspace.ready
-      ? gt("This computer's server is not connected yet")
+      ? gt`This computer's server is not connected yet`
       : null;
   const open = async (appId: string, appName: string, request = "") => {
     const platform = window.desktopBridge?.getClientPlatform();
@@ -171,9 +171,7 @@ function ResolveConflictsItem({
   return (
     <MenuItem
       disabled={disabled || !projectRef}
-      title={
-        !projectRef ? gt("Open a project in this environment to resolve conflicts") : undefined
-      }
+      title={!projectRef ? gt`Open a project in this environment to resolve conflicts` : undefined}
       onClick={() => {
         if (projectRef) {
           void handleNewThread(projectRef, {
@@ -282,7 +280,7 @@ function CustomAppVersionSubmenu({
     }
   };
   const unavailable = busy || !state.isSuccess;
-  const permissionReason = gt("This connection does not have permission to change custom apps");
+  const permissionReason = gt`This connection does not have permission to change custom apps`;
   const selectReason = !canSelect ? permissionReason : menu.customDisabledReason;
   const resyncReason = !canResync ? permissionReason : menu.changesDisabledReason;
   const revertReason = !canRevert ? permissionReason : menu.changesDisabledReason;
@@ -304,18 +302,15 @@ function CustomAppVersionSubmenu({
     if (result._tag === "Success" && result.value.conflicts.length > 0) {
       toastManager.add({
         type: "error",
-        title: gt("Sync needs conflict resolution"),
-        description: gt(
-          "Conflicting files: {files}. Ask the AI to resolve them, then publish again.",
-          { files: result.value.conflicts.join(", ") },
-        ),
+        title: gt`Sync needs conflict resolution`,
+        description: gt`Conflicting files: ${{ files: result.value.conflicts.join(", ") }}. Ask the AI to resolve them, then publish again.`,
       });
     }
   };
   const reset = async () => {
     if (unavailable || revertReason) return;
     const confirmed = await requestConfirmDialog(
-      gt("Revert {appName} to prod? Deletes your custom changes", { appName }),
+      gt`Revert ${{ appName }} to prod? Deletes your custom changes`,
       { variant: "destructive" },
     );
     if (!confirmed) return;
@@ -338,7 +333,7 @@ function CustomAppVersionSubmenu({
   const removeMod = async (label: string, commitSha: string) => {
     if (unavailable || !canRevertMod) return;
     const confirmed = await requestConfirmDialog(
-      gt("Remove plugin {modId} from {appName}?", { modId: label, appName }),
+      gt`Remove plugin ${{ modId: label }} from ${{ appName }}?`,
       { variant: "destructive" },
     );
     if (!confirmed) return;
@@ -352,11 +347,8 @@ function CustomAppVersionSubmenu({
     if (result._tag === "Success" && result.value.conflicts.length > 0) {
       toastManager.add({
         type: "error",
-        title: gt("Removing plugin needs conflict resolution"),
-        description: gt(
-          "Conflicting files: {files}. Ask the AI to resolve them, then publish again.",
-          { files: result.value.conflicts.join(", ") },
-        ),
+        title: gt`Removing plugin needs conflict resolution`,
+        description: gt`Conflicting files: ${{ files: result.value.conflicts.join(", ") }}. Ask the AI to resolve them, then publish again.`,
       });
     }
   };
@@ -379,9 +371,9 @@ function CustomAppVersionSubmenu({
         <MenuGroup>
           <MenuGroupLabel>
             {state.error
-              ? gt("Custom version unavailable")
+              ? gt`Custom version unavailable`
               : !state.isSuccess
-                ? gt("Loading custom version…")
+                ? gt`Loading custom version…`
                 : menu.status}
           </MenuGroupLabel>
           <MenuRadioGroup
@@ -465,7 +457,7 @@ function CustomAppVersionSubmenu({
         ) : null}
         {accessUnreadable ? (
           <MenuGroup>
-            <MenuGroupLabel>{gt("Could not verify app repository access")}</MenuGroupLabel>
+            <MenuGroupLabel>{gt`Could not verify app repository access`}</MenuGroupLabel>
           </MenuGroup>
         ) : null}
         {hasAccess && !record && state.isSuccess ? (
@@ -483,7 +475,7 @@ function CustomAppVersionSubmenu({
             disabled={unavailable || (record?.localPreview ? !canStop : !canPrepare)}
             onClick={() => void localEditing()}
           >
-            {record?.localPreview ? gt("Stop local editing") : gt("Prepare local editing")}
+            {record?.localPreview ? gt`Stop local editing` : gt`Prepare local editing`}
           </MenuItem>
         ) : null}
         {editWithAgentAvailable(appId, record, hasAccess) ? (

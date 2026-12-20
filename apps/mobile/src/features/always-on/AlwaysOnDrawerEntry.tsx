@@ -42,12 +42,12 @@ export function AlwaysOnDrawerEntry(props: {
         {bot === null ? null : (
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel={gt("{name} options", {
+            accessibilityLabel={gt`${{
               name: alwaysOnBotDisplayName(bot, state?.bots.length ?? 1, {
-                assistant: gt("Assistant"),
-                mainAssistant: gt("Main assistant"),
+                assistant: gt`Assistant`,
+                mainAssistant: gt`Main assistant`,
               }),
-            })}
+            }} options`}
             accessibilityState={{ expanded: showActions }}
             onPress={() => setExpanded(!showActions)}
             className="mr-2 size-11 items-center justify-center rounded-lg active:bg-subtle"
@@ -64,7 +64,7 @@ export function AlwaysOnDrawerEntry(props: {
         <View className="ml-7 mr-2">
           <DrawerAction
             icon="archivebox"
-            label={gt("Updates")}
+            label={gt`Updates`}
             unread={(state?.unreadCount ?? 0) > 0}
             onPress={() => {
               props.onDismissDrawer?.();

@@ -25,14 +25,12 @@ export function useNativeExternalCards(appId: string, state: NativeExternalAppSt
     const ghosttySuggest = appId === "ghostty" && mod.id === "natural-language-terminal";
     const ghosttyFix = appId === "ghostty" && mod.id === "fix-this-error";
     const activeStatus = toggleTabs
-      ? gt("Press ⌘B in Ghostty to switch between your last two tabs.")
+      ? gt`Press ⌘B in Ghostty to switch between your last two tabs.`
       : ghosttySuggest
-        ? gt("Press ⌘I in Ghostty to open the floating command overlay.")
+        ? gt`Press ⌘I in Ghostty to open the floating command overlay.`
         : ghosttyFix
-          ? gt("Select an error and press ⇧⌘I in Ghostty to open the floating fix overlay.")
-          : gt("Active in your isolated {name} profile.", {
-              name: appName,
-            });
+          ? gt`Select an error and press ⇧⌘I in Ghostty to open the floating fix overlay.`
+          : gt`Active in your isolated ${{ name: appName }} profile.`;
     return {
       id: mod.id,
       name,
@@ -41,7 +39,7 @@ export function useNativeExternalCards(appId: string, state: NativeExternalAppSt
       requiresApp: !state?.installed ? appName : undefined,
       status: !mod.enabled || !state?.running ? undefined : activeStatus,
       unavailable: !state?.supported
-        ? gt("Requires Agent-Native on an Apple silicon Mac.")
+        ? gt`Requires Agent-Native on an Apple silicon Mac.`
         : undefined,
       ...hostModActions(appId, mod.id),
     };

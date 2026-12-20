@@ -92,10 +92,10 @@ export function BrowserApprovalPrompt({
           {icon}
           <AlertTitle>
             {kind === "action"
-              ? gt("Approve this step?")
+              ? gt`Approve this step?`
               : kind === "site"
-                ? gt("Let the agent use {site}?", { site })
-                : gt("Fill your saved login for {site}?", { site })}
+                ? gt`Let the agent use ${{ site }}?`
+                : gt`Fill your saved login for ${{ site }}?`}
           </AlertTitle>
           <AlertDescription>
             {kind === "action" ? (
@@ -111,7 +111,7 @@ export function BrowserApprovalPrompt({
                 {approval.detail ? (
                   <span className="truncate font-medium text-foreground">{approval.detail}</span>
                 ) : null}
-                <span>{gt("The agent never sees your password.")}</span>
+                <span>{gt`The agent never sees your password.`}</span>
               </div>
             ) : null}
             <div className="flex flex-wrap items-center justify-end gap-1.5">

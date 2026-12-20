@@ -1,5 +1,5 @@
 import { ScreenshotGallery } from "./StoreGallery";
-import { useGT } from "gt-react";
+import { useGT, type GT } from "gt-react";
 import { ChevronRightIcon, RefreshCwIcon, UsersIcon } from "lucide-react";
 import { useEffect, useState } from "react";
 import { usePrimaryEnvironmentId } from "../../state/environments";
@@ -7,22 +7,22 @@ import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import { formatLauncherError } from "./launcherError";
 import { source, type TeamEntry } from "./sourceClient";
-function knownTeamError(code: string, gt: (text: string) => string) {
+function knownTeamError(code: string, gt: GT) {
   switch (code) {
     case "unauthorized":
-      return gt("Sign in to your Builder account to use team mods.");
+      return gt`Sign in to your Builder account to use team mods.`;
     case "not-employee":
-      return gt("Team mods are only for verified Builder employees.");
+      return gt`Team mods are only for verified Builder employees.`;
     case "not-author":
-      return gt("Only the author can change this mod.");
+      return gt`Only the author can change this mod.`;
     case "duplicate-key":
-      return gt("A team mod with these exact changes already exists.");
+      return gt`A team mod with these exact changes already exists.`;
     case "too-large":
-      return gt("This mod or its screenshots are too large to share.");
+      return gt`This mod or its screenshots are too large to share.`;
     case "unavailable":
-      return gt("The team service is not reachable right now.");
+      return gt`The team service is not reachable right now.`;
     case "not-found":
-      return gt("That team mod is no longer available.");
+      return gt`That team mod is no longer available.`;
     default:
       return undefined;
   }
@@ -34,15 +34,12 @@ export function TeamSourceLine({ by, revision }: { by: string; revision: number 
   const gt = useGT();
   return (
     <p role="status" className="text-xs text-muted-foreground">
-      {gt("Shared by {name}, version {revision}. Not reviewed for the public Mod Store.", {
-        name: by,
-        revision,
-      })}
+      {gt`Shared by ${{ name: by }}, version ${{ revision }}. Not reviewed for the public Mod Store.`}
     </p>
   );
 }
 
-function teamErrorMessage(error: unknown, fallback: string, gt: (text: string) => string) {
+function teamErrorMessage(error: unknown, fallback: string, gt: GT) {
   const text = formatLauncherError(error, fallback);
   const code = text.split(":")[0]?.trim() ?? "";
   const known = knownTeamError(code, gt);
@@ -84,10 +81,7 @@ function TeamCard({
         <div className="min-w-0 flex-1 space-y-0.5">
           <p className="truncate text-sm font-medium">{listing.title}</p>
           <p className="text-muted-foreground text-xs">
-            {gt("{name} - version {revision}", {
-              name: entry.author.name || entry.author.email,
-              revision: entry.revision,
-            })}
+            {gt`${{ name: entry.author.name || entry.author.email }} - version ${{ revision: entry.revision }}`}
           </p>
         </div>
         <div className="flex shrink-0 gap-1.5">
@@ -98,24 +92,24 @@ function TeamCard({
               disabled={disabled || busy}
               onClick={() => onWithdraw(entry)}
             >
-              {gt("Withdraw")}
+              {gt`Withdraw`}
             </Button>
           ) : null}
           <Button
             size="sm-pill"
             variant="secondary"
-            aria-label={gt("Open {name}", { name: listing.title })}
+            aria-label={gt`Open ${{ name: listing.title }}`}
             disabled={disabled || busy}
             onClick={() => onInstall(entry)}
           >
-            {gt("Open")}
+            {gt`Open`}
           </Button>
         </div>
       </div>
       <p className="text-sm">{listing.summary}</p>
       {whatsChanged ? <p className="text-muted-foreground text-xs">{whatsChanged}</p> : null}
       {howToTry ? (
-        <p className="text-muted-foreground text-xs">{gt("Try it: {text}", { text: howToTry })}</p>
+        <p className="text-muted-foreground text-xs">{gt`Try it: ${{ text: howToTry }}`}</p>
       ) : null}
       {images?.length ? (
         <ScreenshotGallery name={listing.title} images={images} variant="mod" />
@@ -224,7 +218,7 @@ export function TeamBrowse({
       (failure: unknown) => {
         if (!current) return;
         setList((previous) => (previous?.scope === scope ? previous : null));
-        setError(teamErrorMessage(failure, gt("Could not load team mods."), gt));
+        setError(teamErrorMessage(failure, gt`Could not load team mods.`, gt));
         setLoadedKey(key);
       },
     );
@@ -239,7 +233,7 @@ export function TeamBrowse({
     setError("");
     return onInstall(entry)
       .catch((failure: unknown) => {
-        setError(teamErrorMessage(failure, gt("Could not get this team mod."), gt));
+        setError(teamErrorMessage(failure, gt`Could not get this team mod.`, gt));
       })
       .then(() => setBusyKey(""));
   };
@@ -254,13 +248,13 @@ export function TeamBrowse({
     })
       .then(() => setReload((count) => count + 1))
       .catch((failure: unknown) => {
-        setError(teamErrorMessage(failure, gt("Could not withdraw this mod."), gt));
+        setError(teamErrorMessage(failure, gt`Could not withdraw this mod.`, gt));
       })
       .then(() => setBusyKey(""));
   };
 
   return (
-    <section className="space-y-2" aria-label={gt("Team mods")}>
+    <section className="space-y-2" aria-label={gt`Team mods`}>
       <div className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-2">
           <h3 className="font-medium text-sm">
@@ -271,7 +265,7 @@ export function TeamBrowse({
               onClick={() => setExpanded((value) => !value)}
             >
               <ChevronRightIcon className={expanded ? "size-4 rotate-90" : "size-4"} />
-              {gt("Team mods")}
+              {gt`Team mods`}
             </button>
           </h3>
         </div>
@@ -279,7 +273,7 @@ export function TeamBrowse({
           <Button
             size="icon-sm"
             variant="ghost"
-            aria-label={gt("Refresh team mods")}
+            aria-label={gt`Refresh team mods`}
             disabled={loading}
             onClick={() => setReload((count) => count + 1)}
           >
@@ -294,12 +288,12 @@ export function TeamBrowse({
       ) : null}
       {expanded && loading && !view ? (
         <p role="status" className="text-muted-foreground text-xs">
-          {gt("Loading team mods…")}
+          {gt`Loading team mods…`}
         </p>
       ) : null}
       {expanded && !loading && view && !view.available ? (
         <p className="text-muted-foreground text-xs">
-          {gt("Team mods are not available right now.")}
+          {gt`Team mods are not available right now.`}
         </p>
       ) : null}
       {expanded && view?.available && view.items && view.items.length > 0 ? (
@@ -317,7 +311,7 @@ export function TeamBrowse({
         </ul>
       ) : expanded && view?.available && view.items ? (
         <p className="text-muted-foreground text-xs">
-          {gt("Nothing shared with the team yet. Share a mod you made to see it here.")}
+          {gt`Nothing shared with the team yet. Share a mod you made to see it here.`}
         </p>
       ) : null}
     </section>
@@ -346,7 +340,7 @@ export function TeamShare({
   if (sent)
     return (
       <p role="status">
-        {target?.preview ? gt("Saved to the team preview.") : gt("Shared with the team")}
+        {target?.preview ? gt`Saved to the team preview.` : gt`Shared with the team`}
       </p>
     );
   async function open() {
@@ -362,10 +356,10 @@ export function TeamShare({
         setTarget({ scope, preview: team.preview });
         setConfirm(true);
       } else {
-        setError(gt("The team service is not reachable right now."));
+        setError(gt`The team service is not reachable right now.`);
       }
     } catch (failure) {
-      setError(teamErrorMessage(failure, gt("Could not load team mods."), gt));
+      setError(teamErrorMessage(failure, gt`Could not load team mods.`, gt));
     }
     setBusy(false);
   }
@@ -384,10 +378,10 @@ export function TeamShare({
         setSent(true);
         window.dispatchEvent(new Event("team-mod-shared"));
       } else {
-        setError(gt("The team service is not reachable right now."));
+        setError(gt`The team service is not reachable right now.`);
       }
     } catch (failure) {
-      setError(teamErrorMessage(failure, gt("Could not share this mod. Try again."), gt));
+      setError(teamErrorMessage(failure, gt`Could not share this mod. Try again.`, gt));
     }
     setBusy(false);
   }
@@ -396,7 +390,7 @@ export function TeamShare({
       <div className="space-y-2 text-sm">
         {error && <p role="alert">{error}</p>}
         <Button variant="outline" disabled={busy} onClick={() => void open()}>
-          {gt("Share with team")}
+          {gt`Share with team`}
         </Button>
       </div>
     );
@@ -404,17 +398,15 @@ export function TeamShare({
     <div className="space-y-2 text-sm">
       <p>
         {ready.preview
-          ? gt("Only the local team preview will receive this mod.")
-          : gt(
-              "Your Builder teammates will immediately see this patch and listing without public Store review.",
-            )}
+          ? gt`Only the local team preview will receive this mod.`
+          : gt`Your Builder teammates will immediately see this patch and listing without public Store review.`}
       </p>
       {error && <p role="alert">{error}</p>}
       <Button disabled={busy} onClick={() => void share()}>
-        {gt("Confirm team sharing")}
+        {gt`Confirm team sharing`}
       </Button>
       <Button variant="ghost" disabled={busy} onClick={() => setConfirm(false)}>
-        {gt("Cancel")}
+        {gt`Cancel`}
       </Button>
     </div>
   );

@@ -139,10 +139,7 @@ export const promptForLegacyApps = Effect.fn("DesktopLegacyAppPrompt.promptForLe
         type: "question",
         message: m(msg("Older version of Agent-Native found")),
         detail: m(
-          msg(
-            "An older Agent-Native app is still installed at {path} and can conflict with sign-in and links. Move it to Trash?",
-          ),
-          { path: appPath },
+          msg`An older Agent-Native app is still installed at ${{ path: appPath }} and can conflict with sign-in and links. Move it to Trash?`,
         ),
         buttons: [m(msg("Move to Trash")), m(msg("Keep Both"))],
         defaultId: 0,
@@ -163,7 +160,7 @@ export const promptForLegacyApps = Effect.fn("DesktopLegacyAppPrompt.promptForLe
         .showMessageBox({
           type: "warning",
           message: m(msg("Couldn't move the older Agent-Native to Trash")),
-          detail: m(msg("Drag {path} to the Trash in Finder instead."), { path: appPath }),
+          detail: m(msg`Drag ${{ path: appPath }} to the Trash in Finder instead.`),
           buttons: [m(msg("OK"))],
         })
         .pipe(Effect.ignore);

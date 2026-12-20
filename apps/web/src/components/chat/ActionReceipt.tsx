@@ -68,7 +68,7 @@ export function ActionReceiptRow(props: ReceiptRow) {
         await onSendAppMessage(message.text, threadRef ?? undefined, message.context);
         setAsked(true);
       } catch (cause) {
-        setPromptError((cause instanceof Error && cause.message) || gt("Could not undo"));
+        setPromptError((cause instanceof Error && cause.message) || gt`Could not undo`);
       }
       setRunning(false);
       return;
@@ -87,7 +87,7 @@ export function ActionReceiptRow(props: ReceiptRow) {
           void readWorkspaceAppPane({ app, baseUrl: appUrl, toolDone: action });
         return null;
       },
-      gt("Could not undo"),
+      gt`Could not undo`,
     );
     setUndone((saved) => [...saved, ...result.undone]);
     setFailures(result.failures);
@@ -99,11 +99,11 @@ export function ActionReceiptRow(props: ReceiptRow) {
   const undoLabel =
     prompt === undefined
       ? done
-        ? gt("Undone", { $context: "a change was reversed" })
-        : ((additionalReceipts === undefined ? undo?.label : undefined) ?? gt("Undo"))
+        ? gt({ context: "a change was reversed" })`Undone`
+        : ((additionalReceipts === undefined ? undo?.label : undefined) ?? gt`Undo`)
       : done
-        ? gt("Asked to undo")
-        : gt("Ask to undo");
+        ? gt`Asked to undo`
+        : gt`Ask to undo`;
   const icon = entry ? (
     <AppIcon entry={entry} size={15} className="shrink-0" />
   ) : (
@@ -180,17 +180,12 @@ export function ActionReceiptRow(props: ReceiptRow) {
         <div role="alert" className="basis-full space-y-1 text-sm text-muted-foreground">
           {sources.length > 1 && (
             <p>
-              {gt("Could not undo {failed} of {total} changes", {
-                failed: errors.length,
-                total: sources.length,
-              })}
+              {gt`Could not undo ${{ failed: errors.length }} of ${{ total: sources.length }} changes`}
             </p>
           )}
           {errors.map(({ source, error }) => (
             <p key={source.target.itemId}>
-              {sources.length > 1
-                ? gt("{change}: {error}", { change: source.receipt.label, error })
-                : error}
+              {sources.length > 1 ? gt`${{ change: source.receipt.label }}: ${{ error }}` : error}
             </p>
           ))}
         </div>

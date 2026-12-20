@@ -34,11 +34,8 @@ export function MacHandoffAppAction(props: { readonly appId: string; readonly ap
       <Button
         size="compact"
         tone="secondary"
-        label={gt("Mac offline")}
-        accessibilityLabel={gt("{mac} is offline for {name}", {
-          mac: selectedDestination.name,
-          name: props.appName,
-        })}
+        label={gt`Mac offline`}
+        accessibilityLabel={gt`${{ mac: selectedDestination.name }} is offline for ${{ name: props.appName }}`}
         disabled
         onPress={() => {}}
       />
@@ -50,11 +47,8 @@ export function MacHandoffAppAction(props: { readonly appId: string; readonly ap
       <Button
         size="compact"
         tone="secondary"
-        label={gt("Read-only")}
-        accessibilityLabel={gt("Read-only access on {mac} for {name}", {
-          mac: selectedDestination.name,
-          name: props.appName,
-        })}
+        label={gt`Read-only`}
+        accessibilityLabel={gt`Read-only access on ${{ mac: selectedDestination.name }} for ${{ name: props.appName }}`}
         disabled
         onPress={() => {}}
       />
@@ -70,23 +64,18 @@ export function MacHandoffAppAction(props: { readonly appId: string; readonly ap
         <Button
           size="compact"
           tone="secondary"
-          label={
-            activeForApp.stage === "awaiting_approval" ? gt("Approve on Mac") : gt("Installing…")
-          }
-          accessibilityLabel={gt("{name} status on {mac}", {
-            name: props.appName,
-            mac: selectedDestination.name,
-          })}
+          label={activeForApp.stage === "awaiting_approval" ? gt`Approve on Mac` : gt`Installing…`}
+          accessibilityLabel={gt`${{ name: props.appName }} status on ${{ mac: selectedDestination.name }}`}
           onPress={() => setConfirmOpen(true)}
         />
       ) : installedVersion ? (
         <Menu
-          accessibilityLabel={gt("Mac options for {name}", { name: props.appName })}
+          accessibilityLabel={gt`Mac options for ${{ name: props.appName }}`}
           shouldOpenOnLongPress={false}
           actions={[
             {
               id: "install",
-              title: gt("Update on {mac}", { mac: selectedDestination.name }),
+              title: gt`Update on ${{ mac: selectedDestination.name }}`,
               image: "arrow.down.circle",
               attributes: { disabled: anyActive || handoff.submitting },
             },
@@ -95,8 +84,8 @@ export function MacHandoffAppAction(props: { readonly appId: string; readonly ap
                   {
                     id: "rollback",
                     title: pkg.previousVersion
-                      ? gt("Roll back to v{version}", { version: pkg.previousVersion })
-                      : gt("Roll back on {mac}", { mac: selectedDestination.name }),
+                      ? gt`Roll back to v${{ version: pkg.previousVersion }}`
+                      : gt`Roll back on ${{ mac: selectedDestination.name }}`,
                     image: "arrow.uturn.backward",
                     attributes: { disabled: anyActive || handoff.submitting },
                   },
@@ -127,11 +116,8 @@ export function MacHandoffAppAction(props: { readonly appId: string; readonly ap
         <Button
           size="compact"
           tone="secondary"
-          label={gt("Install on Mac")}
-          accessibilityLabel={gt("Install {name} on {mac}", {
-            name: props.appName,
-            mac: selectedDestination.name,
-          })}
+          label={gt`Install on Mac`}
+          accessibilityLabel={gt`Install ${{ name: props.appName }} on ${{ mac: selectedDestination.name }}`}
           disabled={anyActive || handoff.submitting}
           onPress={() => setConfirmOpen(true)}
         />
@@ -139,7 +125,7 @@ export function MacHandoffAppAction(props: { readonly appId: string; readonly ap
 
       {confirmOpen ? (
         <Sheet
-          title={gt("Install {name} on Mac", { name: props.appName })}
+          title={gt`Install ${{ name: props.appName }} on Mac`}
           dismissDisabled={handoff.submitting}
           onClose={() => setConfirmOpen(false)}
         >
@@ -182,7 +168,7 @@ export function MacHandoffAppAction(props: { readonly appId: string; readonly ap
                 <AppActivityIndicator size="small" />
                 <Text className="min-w-0 flex-1 text-sm text-foreground">
                   {activeForApp.message ??
-                    gt("Waiting for approval on {mac}…", { mac: selectedDestination.name })}
+                    gt`Waiting for approval on ${{ mac: selectedDestination.name }}…`}
                 </Text>
               </View>
             ) : null}
@@ -199,7 +185,7 @@ export function MacHandoffAppAction(props: { readonly appId: string; readonly ap
             <View className="flex-row justify-end gap-2 pt-1">
               {activeForApp?.stage === "awaiting_approval" ? (
                 <Button
-                  label={gt("Cancel request")}
+                  label={gt`Cancel request`}
                   tone="secondary"
                   onPress={() => {
                     void handoff
@@ -210,13 +196,13 @@ export function MacHandoffAppAction(props: { readonly appId: string; readonly ap
               ) : (
                 <>
                   <Button
-                    label={gt("Cancel")}
+                    label={gt`Cancel`}
                     tone="secondary"
                     disabled={handoff.submitting}
                     onPress={() => setConfirmOpen(false)}
                   />
                   <Button
-                    label={handoff.submitting ? gt("Sending…") : gt("Request install")}
+                    label={handoff.submitting ? gt`Sending…` : gt`Request install`}
                     tone="primary"
                     disabled={handoff.submitting || anyActive}
                     onPress={() => {

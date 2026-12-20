@@ -144,30 +144,28 @@ export function AlwaysOnSettingsSection() {
         const write = (patch: Parameters<typeof updateSettings>[0]["input"]["patch"]) =>
           void updateSettings({ environmentId: environment.environmentId, input: { patch } });
         const frequencies: ReadonlyArray<readonly [AlwaysOnFrequency, string]> = [
-          ["more", gt("More")],
-          ["balanced", gt("Normal")],
-          ["fewer", gt("Fewer")],
-          ["none", gt("None")],
+          ["more", gt`More`],
+          ["balanced", gt`Normal`],
+          ["fewer", gt`Fewer`],
+          ["none", gt`None`],
         ];
         return (
           <View key={environment.environmentId} className="gap-6">
             <SettingsSection
               title={
                 supported.length === 1
-                  ? gt("Always-on assistant")
-                  : gt("Always-on assistant · {label}", { label: environment.label })
+                  ? gt`Always-on assistant`
+                  : gt`Always-on assistant · ${{ label: environment.label }}`
               }
               {...(managed
                 ? {
-                    footer: gt("Managed by {organization}.", {
-                      organization: policy?.organization,
-                    }),
+                    footer: gt`Managed by ${{ organization: policy?.organization }}.`,
                   }
                 : {})}
             >
               <SettingsSwitchRow
                 icon="robot"
-                label={gt("Agent")}
+                label={gt`Agent`}
                 value={settings.alwaysOnAgentEnabled}
                 disabled={disabled}
                 onValueChange={(value) => write({ alwaysOnAgentEnabled: value })}
@@ -176,28 +174,28 @@ export function AlwaysOnSettingsSection() {
                 <>
                   <SettingsSwitchRow
                     icon="bolt.circle"
-                    label={gt("Proactive updates")}
+                    label={gt`Proactive updates`}
                     value={settings.alwaysOnProactiveEnabled}
                     disabled={disabled}
                     onValueChange={(value) => write({ alwaysOnProactiveEnabled: value })}
                   />
                   <SettingsSwitchRow
                     icon="square.grid.2x2"
-                    label={gt("App cards")}
+                    label={gt`App cards`}
                     value={settings.alwaysOnAppCardsEnabled}
                     disabled={disabled}
                     onValueChange={(value) => write({ alwaysOnAppCardsEnabled: value })}
                   />
                   <SettingsSwitchRow
                     icon="sun.max"
-                    label={gt("Stay awake on power")}
+                    label={gt`Stay awake on power`}
                     value={stayAwake}
                     disabled={disabled}
                     onValueChange={(value) => write({ alwaysOn: { stayAwake: value } })}
                   />
                   <SettingsSwitchRow
                     icon="moon"
-                    label={gt("Quiet hours")}
+                    label={gt`Quiet hours`}
                     value={quietHours.enabled}
                     disabled={disabled}
                     onValueChange={(value) =>
@@ -207,20 +205,20 @@ export function AlwaysOnSettingsSection() {
                   {quietHours.enabled ? (
                     <>
                       <QuietHoursTimeRow
-                        label={gt("From")}
+                        label={gt`From`}
                         value={quietHours.start}
                         disabled={disabled}
                         onChange={(start) => write({ alwaysOn: { quietHours: { start } } })}
                       />
                       <QuietHoursTimeRow
-                        label={gt("Until")}
+                        label={gt`Until`}
                         value={quietHours.end}
                         disabled={disabled}
                         onChange={(end) => write({ alwaysOn: { quietHours: { end } } })}
                       />
                       <SettingsSwitchRow
                         icon="alarm"
-                        label={gt("Allow time-sensitive cards")}
+                        label={gt`Allow time-sensitive cards`}
                         value={breakThrough}
                         disabled={disabled}
                         onValueChange={(value) => write({ alwaysOn: { breakThrough: value } })}
@@ -231,7 +229,7 @@ export function AlwaysOnSettingsSection() {
               ) : null}
             </SettingsSection>
             {settings.alwaysOnAgentEnabled ? (
-              <SettingsSection title={gt("Check-ins")}>
+              <SettingsSection title={gt`Check-ins`}>
                 {frequencies.map(([value, label]) => (
                   <FrequencyRow
                     key={value}
@@ -259,7 +257,7 @@ function AutonomousPatternsSection({ environmentId }: { readonly environmentId: 
   const rules = data?.autoHandlePatterns;
   if (rules === undefined || rules.length === 0) return null;
   return (
-    <SettingsSection title={gt("Auto-handled patterns")}>
+    <SettingsSection title={gt`Auto-handled patterns`}>
       {rules.map((rule) => (
         <AutonomousPatternRow key={rule.key} rule={rule} environmentId={environmentId} />
       ))}
@@ -293,8 +291,8 @@ function AutonomousPatternRow({
       accessory={
         canRevoke ? (
           <Button
-            label={gt("Ask first")}
-            accessibilityLabel={gt("Ask first for {pattern}", { pattern: rule.label })}
+            label={gt`Ask first`}
+            accessibilityLabel={gt`Ask first for ${{ pattern: rule.label }}`}
             tone="text"
             size="compact"
             loading={pending}

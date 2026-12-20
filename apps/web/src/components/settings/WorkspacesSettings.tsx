@@ -10,7 +10,7 @@ import {
   useWorkspaceSummaries,
   type WorkspaceSummary,
 } from "@agent-native/shell";
-import { useGT } from "gt-react";
+import { part, plural, useGT } from "gt-react";
 import { useState } from "react";
 
 import { ConnectWorkspaceDialog } from "../ConnectWorkspaceDialog";
@@ -21,7 +21,7 @@ const UNDO_TOAST_MS = 4000;
 /** Settings › Connections › Workspaces (ENG-14728, ref/10). Desktop only: workspaces need the bridge. */
 export function WorkspacesSettings() {
   const gt = useGT();
-  const workspaces = useWorkspaceSummaries(gt("Apps"));
+  const workspaces = useWorkspaceSummaries(gt`Apps`);
   const openApp = useWorkspaceApp();
   const [busy, setBusy] = useState<string | null>(null);
   const [connectOpen, setConnectOpen] = useState(false);
@@ -33,12 +33,12 @@ export function WorkspacesSettings() {
       else await syncHostedWorkspaces();
       toastManager.add({
         type: "success",
-        title: gt("Reconnected {workspace}", { workspace: workspace.name }),
+        title: gt`Reconnected ${{ workspace: workspace.name }}`,
       });
     } catch {
       toastManager.add({
         type: "error",
-        title: gt("Could not reach {workspace}. Try again.", { workspace: workspace.name }),
+        title: gt`Could not reach ${{ workspace: workspace.name }}. Try again.`,
       });
     }
     setBusy(null);
@@ -57,10 +57,10 @@ export function WorkspacesSettings() {
       if (openApp?.workspaceId === workspace.workspaceId) void closeWorkspaceApp();
       const toastId = toastManager.add({
         type: "info",
-        title: gt("Disconnected {workspace}", { workspace: workspace.name }),
+        title: gt`Disconnected ${{ workspace: workspace.name }}`,
         timeout: UNDO_TOAST_MS,
         actionProps: {
-          children: gt("Undo"),
+          children: gt`Undo`,
           onClick: () => {
             toastManager.close(toastId);
             try {
@@ -72,7 +72,7 @@ export function WorkspacesSettings() {
             void syncHostedWorkspaces().catch(() =>
               toastManager.add({
                 type: "error",
-                title: gt("Could not update workspace connections. Try again."),
+                title: gt`Could not update workspace connections. Try again.`,
               }),
             );
           },
@@ -81,7 +81,7 @@ export function WorkspacesSettings() {
     } catch {
       toastManager.add({
         type: "error",
-        title: gt("Could not update workspace connections. Try again."),
+        title: gt`Could not update workspace connections. Try again.`,
       });
     }
     setBusy(null);
@@ -96,16 +96,19 @@ export function WorkspacesSettings() {
         onDisconnect={(workspace) => void disconnect(workspace)}
         onConnect={() => setConnectOpen(true)}
         labels={{
-          title: gt("Workspaces"),
-          description: gt("Workspaces serve the apps in your sidebar."),
+          title: gt`Workspaces`,
+          description: gt`Workspaces serve the apps in your sidebar.`,
           detail: (workspace) =>
-            gt("{address} · {count, plural, one {{count} app} other {{count} apps}}", {
-              address: workspace.address,
-              count: workspace.appCount,
-            }),
-          reconnect: gt("Reconnect"),
-          disconnect: gt("Disconnect"),
-          connect: gt("Connect a workspace"),
+            gt`${{ address: workspace.address }} · ${plural(
+              { count: workspace.appCount },
+              {
+                one: part`${{ count: workspace.appCount }} app`,
+                other: part`${{ count: workspace.appCount }} apps`,
+              },
+            )}`,
+          reconnect: gt`Reconnect`,
+          disconnect: gt`Disconnect`,
+          connect: gt`Connect a workspace`,
         }}
       />
       <ConnectWorkspaceDialog open={connectOpen} onOpenChange={setConnectOpen} />

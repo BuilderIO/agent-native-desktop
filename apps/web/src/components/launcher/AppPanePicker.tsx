@@ -119,7 +119,7 @@ export function AppPanePicker({
       const result = await openWorkspaceApp(app, follow && !collapsed ? "panel" : "fullPage", {
         persist: false,
       }).catch(() => {
-        reportWorkspaceAppError(gt("Could not open {name}.", { name: workspaceAppName(app) }));
+        reportWorkspaceAppError(gt`Could not open ${{ name: workspaceAppName(app) }}.`);
         return null;
       });
       setOpening(null);
@@ -161,20 +161,20 @@ export function AppPanePicker({
   }
 
   const sideToolLabels: Record<SideToolId, string> = {
-    browser: gt("Browser"),
-    terminal: gt("Terminal"),
-    device: gt("Device"),
+    browser: gt`Browser`,
+    terminal: gt`Terminal`,
+    device: gt`Device`,
   };
 
   const tools =
     installedApps || appsOnly ? [] : sideTools.filter((tool) => matches(sideToolLabels[tool]));
-  const modsLabel = modsAction ? gt("{name} mods", { name: modsAction.name }) : "";
+  const modsLabel = modsAction ? gt`${{ name: modsAction.name }} mods` : "";
   const showModsAction = !installedApps && !appsOnly && !!modsAction && matches(modsLabel);
   const hasResults = shown.length + tools.length + Number(showModsAction) > 0;
 
   return (
     <section
-      aria-label={installedApps ? gt("My Apps") : gt("Open an app")}
+      aria-label={installedApps ? gt`My Apps` : gt`Open an app`}
       aria-keyshortcuts={installedApps ? undefined : "Escape"}
       data-testid={installedApps ? undefined : "app-pane-picker"}
       className={cn(
@@ -224,7 +224,7 @@ export function AppPanePicker({
         className={installedApps ? "flex flex-col gap-2" : "flex w-full max-w-xl flex-col gap-6"}
       >
         {installedApps ? (
-          <h2 className="ps-2 text-lg font-semibold tracking-tight">{gt("My Apps")}</h2>
+          <h2 className="ps-2 text-lg font-semibold tracking-tight">{gt`My Apps`}</h2>
         ) : (
           <div className="text-center text-lg font-medium text-foreground [&_input]:text-center [&_input]:placeholder:text-foreground">
             <Input
@@ -234,8 +234,8 @@ export function AppPanePicker({
                 search.current = node;
                 if (shown.length + tools.length === 0) focusFirst(node);
               }}
-              aria-label={appsOnly ? gt("Search apps") : gt("Search apps and tools")}
-              placeholder={gt("Open an app")}
+              aria-label={appsOnly ? gt`Search apps` : gt`Search apps and tools`}
+              placeholder={gt`Open an app`}
               autoComplete="off"
               spellCheck={false}
               value={query}
@@ -245,7 +245,7 @@ export function AppPanePicker({
         )}
         {filter && !hasResults ? (
           <p role="status" className="text-center text-sm text-muted-foreground">
-            {gt("No results found.")}
+            {gt`No results found.`}
           </p>
         ) : null}
         {opening && error && !busy ? (
@@ -255,7 +255,7 @@ export function AppPanePicker({
           >
             {splitLauncherError(error).summary}
             <Button size="sm" variant="outline" onClick={() => void launch(opening, true)}>
-              {gt("Retry")}
+              {gt`Retry`}
             </Button>
           </div>
         ) : null}
@@ -264,7 +264,7 @@ export function AppPanePicker({
             <ul
               role="list"
               className="grid grid-cols-[repeat(auto-fill,minmax(7rem,1fr))] gap-1"
-              aria-label={gt("Apps")}
+              aria-label={gt`Apps`}
             >
               {shown.map((app, position) => (
                 <li key={keyOf(app)} className="min-w-0">
@@ -296,7 +296,7 @@ export function AppPanePicker({
                 className="cursor-pointer self-center rounded-(--control-radius) px-3 py-1.5 text-sm text-muted-foreground outline-none transition-colors hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
                 onClick={() => setShowAll(!showAll)}
               >
-                {showAll ? gt("Show less") : gt("Show all ({count})", { count: apps.length })}
+                {showAll ? gt`Show less` : gt`Show all (${{ count: apps.length }})`}
               </button>
             ) : null}
           </div>
@@ -304,7 +304,7 @@ export function AppPanePicker({
         {showModsAction || tools.length > 0 ? (
           <ul
             role="list"
-            aria-label={gt("Tools")}
+            aria-label={gt`Tools`}
             className="divide-y overflow-hidden rounded-(--control-radius) border"
           >
             {showModsAction && modsAction ? (

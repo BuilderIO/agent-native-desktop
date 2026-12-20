@@ -72,7 +72,7 @@ export const openApps: readonly ArtcraftApp[] = [
       return m(msg("Model 3D parts for web and printing, then export .glb, .stl or .step."));
     },
     get category() {
-      return m(msg("3D", { $context: "application category" }));
+      return m(msg({ context: "application category" })`3D`);
     },
     url: "https://sculta.org/",
     source: "https://github.com/wrong-nebula/sculta",
@@ -84,7 +84,7 @@ export const openApps: readonly ArtcraftApp[] = [
       return m(msg("Turn Markdown outlines into interactive mind maps."));
     },
     get category() {
-      return m(msg("Diagrams", { $context: "application category" }));
+      return m(msg({ context: "application category" })`Diagrams`);
     },
     url: "https://markmap.js.org/editor",
     source: "https://github.com/markmap/markmap",
@@ -96,7 +96,7 @@ export const openApps: readonly ArtcraftApp[] = [
       return m(msg("Trim clips and arrange video, audio and titles on a timeline."));
     },
     get category() {
-      return m(msg("Video", { $context: "application category" }));
+      return m(msg({ context: "application category" })`Video`);
     },
     url: "https://opencut.app/projects",
     source: "https://github.com/OpenCut-app/opencut-classic",
@@ -108,7 +108,7 @@ export const openApps: readonly ArtcraftApp[] = [
       return m(msg("Turn text into flowcharts and sequence diagrams."));
     },
     get category() {
-      return m(msg("Diagrams", { $context: "application category" }));
+      return m(msg({ context: "application category" })`Diagrams`);
     },
     url: "https://mermaid.live/edit",
     source: "https://github.com/mermaid-js/mermaid-live-editor",
@@ -120,7 +120,7 @@ export const openApps: readonly ArtcraftApp[] = [
       return m(msg("Compress images and compare quality side by side."));
     },
     get category() {
-      return m(msg("Photography", { $context: "application category" }));
+      return m(msg({ context: "application category" })`Photography`);
     },
     url: "https://squoosh.app/",
     source: "https://github.com/GoogleChromeLabs/squoosh",
@@ -132,7 +132,7 @@ export const openApps: readonly ArtcraftApp[] = [
       return m(msg("Explore the public news dashboard. Settings reset on close."));
     },
     get category() {
-      return m(msg("Data", { $context: "application category" }));
+      return m(msg({ context: "application category" })`Data`);
     },
     url: "https://www.worldmonitor.app/dashboard",
     source: "https://github.com/koala73/worldmonitor",
@@ -144,7 +144,7 @@ export const openApps: readonly ArtcraftApp[] = [
       return m(msg("Explore JSON as an interactive graph."));
     },
     get category() {
-      return m(msg("Data", { $context: "application category" }));
+      return m(msg({ context: "application category" })`Data`);
     },
     url: "https://jsoncrack.com/editor",
     source: "https://github.com/AykutSarac/jsoncrack.com",
@@ -156,7 +156,7 @@ export const openApps: readonly ArtcraftApp[] = [
       return m(msg("Write Markdown with a live preview."));
     },
     get category() {
-      return m(msg("Writing", { $context: "application category" }));
+      return m(msg({ context: "application category" })`Writing`);
     },
     url: "https://stackedit.io/app#",
     source: "https://github.com/benweet/stackedit",
@@ -168,7 +168,7 @@ export const openApps: readonly ArtcraftApp[] = [
       return m(msg("Draw vector icons and edit SVG files."));
     },
     get category() {
-      return m(msg("Drawing", { $context: "application category" }));
+      return m(msg({ context: "application category" })`Drawing`);
     },
     url: "https://svgedit.netlify.app/",
     source: "https://github.com/SVG-Edit/svgedit",
@@ -180,7 +180,7 @@ export const openApps: readonly ArtcraftApp[] = [
       return m(msg("Paint with pixel brushes and a classic toolbox."));
     },
     get category() {
-      return m(msg("Drawing", { $context: "application category" }));
+      return m(msg({ context: "application category" })`Drawing`);
     },
     url: hasSource && !jspaintRelease ? "" : "https://jspaint.app/",
     source: "https://github.com/1j01/jspaint",
@@ -193,7 +193,7 @@ export const openApps: readonly ArtcraftApp[] = [
       return m(msg("Render DOT graphs and export diagrams."));
     },
     get category() {
-      return m(msg("Diagrams", { $context: "application category" }));
+      return m(msg({ context: "application category" })`Diagrams`);
     },
     url: "https://dreampuf.github.io/GraphvizOnline/",
     source: "https://github.com/dreampuf/GraphvizOnline",

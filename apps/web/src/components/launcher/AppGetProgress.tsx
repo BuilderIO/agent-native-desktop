@@ -27,7 +27,7 @@ export function AppGetProgress({
   const gt = useGT();
   const router = useRouter();
   const item = usePendingAppInstall(appId);
-  const label = gt("View progress");
+  const label = gt`View progress`;
   return (
     <span
       data-get-progress=""

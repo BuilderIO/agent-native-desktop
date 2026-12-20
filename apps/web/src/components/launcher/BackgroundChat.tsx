@@ -16,18 +16,18 @@ export function BackgroundChat({
   if (!prior) return null;
   async function open() {
     if (!(await openBackgroundAction(target, router).catch(() => false)))
-      toastManager.add({ type: "error", title: gt("Couldn’t open this chat.") });
+      toastManager.add({ type: "error", title: gt`Couldn’t open this chat.` });
   }
   if (menu)
     return (
       <MenuItem onClick={() => void open()}>
         <MessageSquareIcon />
-        {gt("Open chat")}
+        {gt`Open chat`}
       </MenuItem>
     );
   return (
     <Button variant="outline" size="sm" onClick={() => void open()}>
-      {target.action === "restore" ? gt("View restore chat") : gt("Open chat")}
+      {target.action === "restore" ? gt`View restore chat` : gt`Open chat`}
     </Button>
   );
 }

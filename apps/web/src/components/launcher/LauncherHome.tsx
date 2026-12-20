@@ -33,7 +33,7 @@ import {
 import type { ArtcraftApp } from "@agent-native/shell/artcraftCatalog";
 import { isSourceEditableEditor } from "@agent-native/shell/editorSources";
 import { isDeveloperToolApp } from "./developerToolsCatalog";
-import { T, useGT, useMessages } from "gt-react";
+import { T, useGT, useMessages, plural, part } from "gt-react";
 import {
   ChevronLeftIcon,
   ChevronRightIcon,
@@ -239,7 +239,7 @@ function AppAction({
   const open = !!library.installed[app.id] || (!canGet(app) && hasInstalledMod(app, reviewed));
   if (!hasAction(app, open, reviewed)) return null;
   if (!open && canImportEditor(app)) return <GitHubGet repo={repo(app)} name={app.name} />;
-  const action = open ? gt("Open") : gt("Get");
+  const action = open ? gt`Open` : gt`Get`;
   return (
     <AppGet
       app={app}
@@ -274,7 +274,7 @@ function PackageRestore({ app }: { app: ArtcraftApp }) {
   if (history === null)
     return (
       <Button size="sm" variant="outline" disabled={!!busy} onClick={() => setHistory(undefined)}>
-        {gt("Retry version history")}
+        {gt`Retry version history`}
       </Button>
     );
   if (history?.mismatch || history?.rollbackBlockedReason) {
@@ -285,14 +285,8 @@ function PackageRestore({ app }: { app: ArtcraftApp }) {
           {history.mismatch && history.sourceVersion ? (
             <p>
               {!running && history.sourceVersion === app.web?.version
-                ? gt(
-                    "Package {version} and custom build {sourceVersion} differ. Use Check now to reactivate your custom build or review your edits in Mods.",
-                    { version: history.version, sourceVersion: history.sourceVersion },
-                  )
-                : gt(
-                    "Package {version} and custom build {sourceVersion} differ. Your custom build is inactive. Open Mods to review your edits.",
-                    { version: history.version, sourceVersion: history.sourceVersion },
-                  )}
+                ? gt`Package ${{ version: history.version }} and custom build ${{ sourceVersion: history.sourceVersion }} differ. Use Check now to reactivate your custom build or review your edits in Mods.`
+                : gt`Package ${{ version: history.version }} and custom build ${{ sourceVersion: history.sourceVersion }} differ. Your custom build is inactive. Open Mods to review your edits.`}
             </p>
           ) : null}
           {history.rollbackBlockedReason ? <p>{history.rollbackBlockedReason}</p> : null}
@@ -305,7 +299,7 @@ function PackageRestore({ app }: { app: ArtcraftApp }) {
   if (running)
     return (
       <span className="text-xs text-muted-foreground">
-        {gt("Close {name} to restore {version}.", { name: app.name, version: previous })}
+        {gt`Close ${{ name: app.name }} to restore ${{ version: previous }}.`}
       </span>
     );
   async function confirm(version: string) {
@@ -316,7 +310,7 @@ function PackageRestore({ app }: { app: ArtcraftApp }) {
   }
   return (
     <Button size="sm" variant="outline" disabled={!!busy} onClick={() => void confirm(previous)}>
-      {gt("Restore {version}", { version: previous })}
+      {gt`Restore ${{ version: previous }}`}
     </Button>
   );
 }
@@ -385,14 +379,14 @@ function InstalledApps({
       : isT3 && issue
         ? issue
         : isT3 && upstream.available
-          ? gt("Upstream {version} awaits review.", { version: upstream.available })
+          ? gt`Upstream ${{ version: upstream.available }} awaits review.`
           : busy === pkg?.id || (isT3 && checking)
-            ? gt("Checking…")
+            ? gt`Checking…`
             : !checkedAt
-              ? gt("No check yet")
+              ? gt`No check yet`
               : running && running.version !== saved?.version
-                ? gt("Reopen to finish updating")
-                : gt("Last checked {time}", { time: new Date(checkedAt).toLocaleString() });
+                ? gt`Reopen to finish updating`
+                : gt`Last checked ${{ time: new Date(checkedAt).toLocaleString() }}`;
     const removable =
       workspaceEntry ?? (pkg && !isLocalApp(pkg) && canUninstall(pkg, !!saved) ? pkg : undefined);
     const menu = (
@@ -404,13 +398,11 @@ function InstalledApps({
               onClick={() => (isT3 ? void check("now") : void requestPackageChange(updatable))}
             >
               <RefreshCwIcon />
-              {running && !isT3
-                ? gt("Close the app before checking for updates.")
-                : gt("Check now")}
+              {running && !isT3 ? gt`Close the app before checking for updates.` : gt`Check now`}
             </MenuItem>
             <MenuSeparator />
             <MenuGroup>
-              <MenuGroupLabel>{gt("Check for {name} updates", { name })}</MenuGroupLabel>
+              <MenuGroupLabel>{gt`Check for ${{ name }} updates`}</MenuGroupLabel>
               <MenuRadioGroup
                 value={schedule}
                 onValueChange={(value: string) => {
@@ -420,13 +412,13 @@ function InstalledApps({
                 }}
               >
                 <MenuRadioItem value="weekly" disabled={isT3 && checking}>
-                  {gt("Weekly")}
+                  {gt`Weekly`}
                 </MenuRadioItem>
                 <MenuRadioItem value="daily" disabled={isT3 && checking}>
-                  {gt("Daily")}
+                  {gt`Daily`}
                 </MenuRadioItem>
                 <MenuRadioItem value="manual" disabled={isT3 && checking}>
-                  {gt("Manually")}
+                  {gt`Manually`}
                 </MenuRadioItem>
               </MenuRadioGroup>
             </MenuGroup>
@@ -441,7 +433,7 @@ function InstalledApps({
               onClick={() => void uninstallApp(removable, gt)}
             >
               <Trash2Icon />
-              {gt("Uninstall")}
+              {gt`Uninstall`}
             </MenuItem>
           </>
         ) : null}
@@ -473,11 +465,11 @@ function InstalledApps({
                       size="store-pill"
                       variant="store-open"
                       data-store-action="open"
-                      aria-label={gt("Manage {name}", { name })}
+                      aria-label={gt`Manage ${{ name }}`}
                     />
                   }
                 >
-                  {gt("Manage")}
+                  {gt`Manage`}
                 </MenuTrigger>
                 <MenuPopup align="end" width="content">
                   {menu}
@@ -488,7 +480,7 @@ function InstalledApps({
               installed
               disabled={!workspaceEntry && !!busy}
               onClick={() => open(app)}
-              aria-label={gt("Open {name}", { name })}
+              aria-label={gt`Open ${{ name }}`}
             >
               <T>Open</T>
             </StoreActionButton>
@@ -506,10 +498,10 @@ function InstalledApps({
     );
   }
   return (
-    <section className="space-y-4" aria-label={gt("Apps")}>
+    <section className="space-y-4" aria-label={gt`Apps`}>
       {failed ? (
         <Alert variant="error">
-          <AlertDescription>{gt("Could not load local apps.")}</AlertDescription>
+          <AlertDescription>{gt`Could not load local apps.`}</AlertDescription>
           <AlertAction>
             <Button size="sm" variant="outline" onClick={retry}>
               <T>Retry</T>
@@ -522,14 +514,14 @@ function InstalledApps({
       ) : failed ? null : loading ? (
         <p
           role="status"
-          aria-label={gt("Loading apps…")}
+          aria-label={gt`Loading apps…`}
           className="rounded-xl border p-6 text-sm text-muted-foreground"
         >
-          {gt("Loading apps…")}
+          {gt`Loading apps…`}
         </p>
       ) : (
         <p className="rounded-xl border p-6 text-sm text-muted-foreground">
-          {gt("Apps you add or create will appear here.")}
+          {gt`Apps you add or create will appear here.`}
         </p>
       )}
     </section>
@@ -560,12 +552,12 @@ function Detail({
   const edition = hostedEdition(app, tabs);
   const editionLabel =
     !installed && canImportEditor(app)
-      ? gt("Import from GitHub")
+      ? gt`Import from GitHub`
       : edition === "local"
-        ? gt("Local app")
+        ? gt`Local app`
         : edition === "unknown"
-          ? gt("Website or local app")
-          : gt("Hosted app");
+          ? gt`Website or local app`
+          : gt`Hosted app`;
   return (
     <div role="region" aria-label={app.name} className="@container space-y-5">
       <StoreDetailHeader back={back} link={appLink(app.id)} />
@@ -615,35 +607,35 @@ function Detail({
           <span>
             {sourceApp
               ? canLaunch(app)
-                ? gt("Local app")
-                : gt("Requires Agent-Native on an Apple silicon Mac")
+                ? gt`Local app`
+                : gt`Requires Agent-Native on an Apple silicon Mac`
               : app.id === "plannotator"
                 ? canLaunch(app)
-                  ? gt("50 MB download")
-                  : gt("Requires Agent-Native on an Apple silicon Mac")
+                  ? gt`50 MB download`
+                  : gt`Requires Agent-Native on an Apple silicon Mac`
                 : app.id === "opencode"
                   ? canLaunch(app)
-                    ? gt("118 MB download")
-                    : gt("Requires Agent-Native on an Apple silicon Mac")
+                    ? gt`118 MB download`
+                    : gt`Requires Agent-Native on an Apple silicon Mac`
                   : app.id === "code-server"
                     ? canLaunch(app)
-                      ? gt("213 MB download")
-                      : gt("Requires Agent-Native on an Apple silicon Mac")
+                      ? gt`213 MB download`
+                      : gt`Requires Agent-Native on an Apple silicon Mac`
                     : usesLocalWeb(app.id) || isDeveloperToolApp(app.id)
                       ? canLaunch(app)
-                        ? gt("Local app")
-                        : gt("Requires Agent-Native on an Apple silicon Mac")
+                        ? gt`Local app`
+                        : gt`Requires Agent-Native on an Apple silicon Mac`
                       : app.id === "hyperframes"
                         ? canLaunch(app)
-                          ? gt("One local project · No thumbnails")
-                          : gt("Requires Agent-Native on an Apple silicon Mac")
+                          ? gt`One local project · No thumbnails`
+                          : gt`Requires Agent-Native on an Apple silicon Mac`
                         : app.id === "appflowy"
                           ? canLaunch(app)
-                            ? gt("Built on this device · {version}", { version: "0.15.3" })
-                            : gt("Requires Agent-Native on an Apple silicon Mac")
+                            ? gt`Built on this device · ${{ version: "0.15.3" }}`
+                            : gt`Requires Agent-Native on an Apple silicon Mac`
                           : nativeApp
                             ? canLaunch(app)
-                              ? gt("Native desktop app · {version}", {
+                              ? gt`Native desktop app · ${{
                                   version:
                                     installed?.version ??
                                     nativeExternalListing(app.id)?.version ??
@@ -652,19 +644,17 @@ function Detail({
                                       : app.id === "dbeaver"
                                         ? "26.3.0"
                                         : "5.3.1"),
-                                })
-                              : gt("Requires Agent-Native on an Apple silicon Mac")
+                                }}`
+                              : gt`Requires Agent-Native on an Apple silicon Mac`
                             : localPackage(app)
-                              ? gt("Desktop download · {version}", {
-                                  version: installed?.version ?? app.web!.version,
-                                })
+                              ? gt`Desktop download · ${{ version: installed?.version ?? app.web!.version }}`
                               : isLocalBuild(app) || (!app.url && canOpenSourceEdition(app))
-                                ? gt("Built on this device")
+                                ? gt`Built on this device`
                                 : app.url
                                   ? editionLabel
                                   : app.web
-                                    ? gt("Requires Agent-Native desktop")
-                                    : gt("Source only")}
+                                    ? gt`Requires Agent-Native desktop`
+                                    : gt`Source only`}
           </span>
         </div>
         {localPackage(app) && app.id === "figcraft" ? (
@@ -770,23 +760,17 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
   const createButton = (label: string) => (
     <Button variant="outline" disabled={creating || !!busy} onClick={() => void createNewApp(chat)}>
       {retryChat ? null : <PlusIcon />}
-      {retryChat
-        ? gt("Retry")
-        : openingChat
-          ? gt("Opening chat…")
-          : creating
-            ? gt("Creating…")
-            : label}
+      {retryChat ? gt`Retry` : openingChat ? gt`Opening chat…` : creating ? gt`Creating…` : label}
     </Button>
   );
   const communityActions = hasSource ? (
     <div className="flex flex-wrap gap-2">
       <GitHubImport
-        label={gt("Import repo")}
+        label={gt`Import repo`}
         showInstaller={setDetail}
         disabled={creating || !!busy}
       />
-      {createButton(gt("Create app"))}
+      {createButton(gt`Create app`)}
     </div>
   ) : null;
   const preparing = [...editors, ...localApps].find((app) => app.id === working);
@@ -950,7 +934,7 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
       )
         await openLocalApp(app, true);
     } catch {
-      toastManager.add({ type: "error", title: gt("Could not open the app workspace.") });
+      toastManager.add({ type: "error", title: gt`Could not open the app workspace.` });
     }
     connecting.current = false;
   }
@@ -1067,10 +1051,10 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
       ? recommendations.filter((app) => !library.installed[app.id] && !installing(app))
       : [];
   const storeTabs: readonly (readonly [StoreTab, string])[] = [
-    ["discover", gt("Discover")],
-    ["apps", gt("Apps")],
-    ["mods", gt("Mods")],
-    ["installed", gt("Installed")],
+    ["discover", gt`Discover`],
+    ["apps", gt`Apps`],
+    ["mods", gt`Mods`],
+    ["installed", gt`Installed`],
   ];
   const discoverSearch = inStore && tab === "discover" && !!query;
   const filteredSearch = inStore && (tab === "apps" || tab === "mods") && !!query;
@@ -1160,14 +1144,8 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
     <div className="flex justify-center py-16">
       <Button onClick={switchResults}>
         {elsewhere === "mods"
-          ? gt(
-              "{count, plural, one {View {count} matching mod} other {View {count} matching mods}}",
-              { count: matchCount },
-            )
-          : gt(
-              "{count, plural, one {View {count} matching app} other {View {count} matching apps}}",
-              { count: matchCount },
-            )}
+          ? gt`${plural({ count: matchCount }, { one: part`View ${{ count: matchCount }} matching mod`, other: part`View ${{ count: matchCount }} matching mods` })}`
+          : gt`${plural({ count: matchCount }, { one: part`View ${{ count: matchCount }} matching app`, other: part`View ${{ count: matchCount }} matching apps` })}`}
       </Button>
     </div>
   );
@@ -1255,14 +1233,14 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
                 disabled={!!busy}
                 onClick={() => void publishApp(app, "my_apps_detail")}
               >
-                {gt("Publish app")}
+                {gt`Publish app`}
               </Button>
             )}
             <StoreActionButton
               installed
               disabled={!!busy}
               onClick={() => open(app)}
-              aria-label={gt("Open {name}", { name: label(app) })}
+              aria-label={gt`Open ${{ name: label(app) }}`}
             >
               <T>Open</T>
             </StoreActionButton>
@@ -1296,11 +1274,11 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
           </div>
           <h2 className="text-lg font-semibold tracking-tight">
             {!inStore ? (
-              gt("No matches in My Apps")
+              gt`No matches in My Apps`
             ) : discoverSearch ? (
-              gt("No results found.")
+              gt`No results found.`
             ) : tab === "mods" ? (
-              gt("No mods found matching your search")
+              gt`No mods found matching your search`
             ) : (
               <T>No apps found matching your search</T>
             )}
@@ -1308,25 +1286,25 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
           {inStore && hasSource && (
             <p className="mt-1 text-sm text-muted-foreground">
               {tab === "mods"
-                ? gt("You can add a mod using its GitHub URL.")
-                : gt("You can add an app using its GitHub URL.")}
+                ? gt`You can add a mod using its GitHub URL.`
+                : gt`You can add an app using its GitHub URL.`}
             </p>
           )}
           <div className="mt-5 flex flex-wrap justify-center gap-2">
             <Button variant="outline" onClick={() => changeSearch("")}>
-              {gt("Clear search")}
+              {gt`Clear search`}
             </Button>
             {inStore &&
               hasSource &&
               (tab === "mods" ? (
                 <GitHubModImport
-                  label={gt("Import mod from GitHub")}
+                  label={gt`Import mod from GitHub`}
                   search={search}
                   disabled={creating || !!busy}
                 />
               ) : (
                 <GitHubImport
-                  label={gt("Import from GitHub")}
+                  label={gt`Import from GitHub`}
                   search={search}
                   showInstaller={setDetail}
                   disabled={creating || !!busy}
@@ -1348,7 +1326,7 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
       {searchApps.length > 0 &&
         (discoverSearch ? (
           <section>
-            <h2 className="text-lg font-semibold tracking-tight">{gt("Apps")}</h2>
+            <h2 className="text-lg font-semibold tracking-tight">{gt`Apps`}</h2>
             {list(searchApps)}
           </section>
         ) : (
@@ -1378,7 +1356,7 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
         disabled={bundled ? opening.includes(target.profileId) : !!busy}
         onClick={() => (bundled ? open(target) : void acquire(target, "storeOpen"))}
       >
-        {gt("Open in {app}", { app: bundled ? target.displayName : target.name })}
+        {gt`Open in ${{ app: bundled ? target.displayName : target.name }}`}
       </StoreActionButton>
     );
   }
@@ -1417,7 +1395,7 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
         variant="ghost-muted"
         size="sm"
         ref={discoverReturn?.id === id ? seeAll : undefined}
-        aria-label={gt("View all {category} apps", { category })}
+        aria-label={gt`View all ${{ category }} apps`}
         onClick={(event) => {
           const grid = event.currentTarget
             .closest("section")
@@ -1432,7 +1410,7 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
           setTab("apps");
         }}
       >
-        {gt("See all")}
+        {gt`See all`}
         <ChevronRightIcon />
       </Button>
     );
@@ -1449,7 +1427,7 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
             anchored ? (
               <Button variant="ghost-muted" size="sm" onClick={() => setTab("discover")}>
                 <ChevronLeftIcon />
-                {gt("Back")}
+                {gt`Back`}
               </Button>
             ) : (
               viewAll
@@ -1580,11 +1558,9 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
         <div className="group/store mx-auto flex min-h-full max-w-[1160px] flex-col gap-6 px-4 pt-5 pb-12 @xl:px-8 @3xl:px-10 @3xl:pt-7">
           {detail ? null : (
             <div className="flex flex-wrap items-center justify-between gap-3">
-              <h1 className={cn("font-bold", styles.title)}>
-                {inStore ? gt("Store") : gt("My Apps")}
-              </h1>
+              <h1 className={cn("font-bold", styles.title)}>{inStore ? gt`Store` : gt`My Apps`}</h1>
               <div className="flex min-w-0 max-w-full flex-wrap items-center gap-3">
-                {hasSource && page === "home" ? createButton(gt("Create new app")) : null}
+                {hasSource && page === "home" ? createButton(gt`Create new app`) : null}
                 {hasSource && inStore && tab === "mods" && !query ? (
                   <GitHubModImport disabled={creating || !!busy} />
                 ) : hasSource && (!inStore || (tab !== "installed" && !query)) ? (
@@ -1598,12 +1574,12 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
                       onChange={(e) => changeSearch(e.currentTarget.value)}
                       placeholder={
                         inStore && tab === "discover"
-                          ? gt("Search apps and mods")
+                          ? gt`Search apps and mods`
                           : inStore && tab === "mods"
-                            ? gt("Search mods")
-                            : gt("Search apps")
+                            ? gt`Search mods`
+                            : gt`Search apps`
                       }
-                      aria-label={gt("Search")}
+                      aria-label={gt`Search`}
                     />
                   </div>
                 ) : null}
@@ -1611,7 +1587,7 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
             </div>
           )}
           {inStore && !detail ? (
-            <div role="tablist" aria-label={gt("Store")} className="-mt-3 flex flex-wrap gap-1">
+            <div role="tablist" aria-label={gt`Store`} className="-mt-3 flex flex-wrap gap-1">
               {storeTabs.map(([id, name]) => (
                 <Button
                   key={id}
@@ -1644,33 +1620,21 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
               )}
             >
               {elsewhere === "mods"
-                ? gt(
-                    "{count, plural, one {{count} mod also matches.} other {{count} mods also match.}}",
-                    {
-                      count: modCount,
-                    },
-                  )
-                : gt(
-                    "{count, plural, one {{count} app also matches.} other {{count} apps also match.}}",
-                    {
-                      count: searchApps.length,
-                    },
-                  )}
+                ? gt`${plural({ count: modCount }, { one: part`${{ count: modCount }} mod also matches.`, other: part`${{ count: modCount }} mods also match.` })}`
+                : gt`${plural({ count: searchApps.length }, { one: part`${{ count: searchApps.length }} app also matches.`, other: part`${{ count: searchApps.length }} apps also match.` })}`}
               <InlineButton onClick={switchResults}>
-                {elsewhere === "mods" ? gt("View mods") : gt("View apps")}
+                {elsewhere === "mods" ? gt`View mods` : gt`View apps`}
               </InlineButton>
             </p>
           ) : null}
           {retryChat || newApp?.tag === "CreateFailed" ? (
             <p role="alert" className="text-sm text-destructive">
-              {retryChat
-                ? gt("Could not open the chat.")
-                : gt("Could not start a new app. Try again.")}
+              {retryChat ? gt`Could not open the chat.` : gt`Could not start a new app. Try again.`}
             </p>
           ) : null}
           {localIssue && page === "home" ? (
             <p role="alert" className="text-sm text-destructive">
-              {gt("Could not load local apps.")}
+              {gt`Could not load local apps.`}
             </p>
           ) : null}
           {error ? (
@@ -1683,13 +1647,13 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
                 <span className="flex-1 break-words">{errorText.summary}</span>
                 {retry ? (
                   <Button variant="outline" size="sm" disabled={!!busy} onClick={retry}>
-                    {gt("Retry")}
+                    {gt`Retry`}
                   </Button>
                 ) : null}
                 <Button
                   size="icon-sm"
                   variant="ghost"
-                  aria-label={gt("Dismiss")}
+                  aria-label={gt`Dismiss`}
                   onClick={clearError}
                 >
                   <XIcon />
@@ -1725,9 +1689,7 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
                   <GetProgressText app={preparing.id} name={preparing.name} />
                 </summary>
                 <p className="mt-2 text-xs text-muted-foreground">
-                  {gt(
-                    "Agent-Native checks the download against the pinned release before opening it.",
-                  )}
+                  {gt`Agent-Native checks the download against the pinned release before opening it.`}
                 </p>
                 <a
                   href={preparing.source}
@@ -1765,7 +1727,7 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
                   <StoreTitle>{label(detail.unavailable)}</StoreTitle>
                 </h1>
                 <p className="text-sm text-muted-foreground">
-                  {gt("This app isn’t available on this device.")}
+                  {gt`This app isn’t available on this device.`}
                 </p>
               </div>
             </>
@@ -1837,7 +1799,7 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
                 query={query}
                 header={
                   !query && modPicks.length ? (
-                    <section aria-label={gt("Featured")}>{modHighlights}</section>
+                    <section aria-label={gt`Featured`}>{modHighlights}</section>
                   ) : null
                 }
               >
@@ -1855,8 +1817,8 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
               <>
                 {appResults}
                 {suggestions.length > 0 && (
-                  <section aria-label={gt("In the Store")}>
-                    <StoreSectionTitle>{gt("In the Store")}</StoreSectionTitle>
+                  <section aria-label={gt`In the Store`}>
+                    <StoreSectionTitle>{gt`In the Store`}</StoreSectionTitle>
                     {list(suggestions)}
                   </section>
                 )}
@@ -1896,7 +1858,7 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
                             aria-label={label(app)}
                             aria-busy={pending}
                             aria-disabled={!progress && ("appId" in app ? pending : !!busy)}
-                            aria-description={progress ? gt("View progress") : undefined}
+                            aria-description={progress ? gt`View progress` : undefined}
                             className="flex w-full min-w-0 flex-col items-center gap-3 rounded-xl py-2 -outline-offset-2 focus-visible:outline-2 focus-visible:outline-ring"
                             onClick={() => open(app)}
                             onContextMenu={menu}
@@ -1919,7 +1881,7 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
                   <div
                     className="grid flex-1 place-items-center"
                     role="status"
-                    aria-label={gt("Loading apps…")}
+                    aria-label={gt`Loading apps…`}
                   >
                     <Spinner size="md" aria-hidden />
                   </div>
@@ -1934,20 +1896,18 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
                       <LayoutGridIcon className="size-6" aria-hidden />
                     </div>
                     <h2 className="text-xl font-semibold tracking-tight">
-                      {gt("Add your first app to My Apps")}
+                      {gt`Add your first app to My Apps`}
                     </h2>
                     <p className="mt-1 mb-5 text-sm text-muted-foreground">
-                      {gt("Apps you add or create will appear here.")}
+                      {gt`Apps you add or create will appear here.`}
                     </p>
-                    <Button onClick={() => selectLauncherPage("store")}>
-                      {gt("Browse Store")}
-                    </Button>
+                    <Button onClick={() => selectLauncherPage("store")}>{gt`Browse Store`}</Button>
                   </div>
                 )}
                 {recommended.length > 0 && (projects !== null || mainApps.length > 0) && (
                   <AppShowcase
                     className="mt-2 border-t border-border/65 pt-6"
-                    title={gt("Recommended apps")}
+                    title={gt`Recommended apps`}
                     apps={recommended}
                     onSeeAll={() => requestStoreDetail({ tab: "discover" })}
                     renderPromo={appPromo}
@@ -1961,20 +1921,20 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
                 <div className="space-y-8">{categories.map(categorySection)}</div>
                 <StoreListings shuffle={shuffle} adjacent={[...lastColors, ...modColors]}>
                   {modPromos.length ? (
-                    <section aria-label={gt("Popular mods")} className="min-w-0 space-y-3">
+                    <section aria-label={gt`Popular mods`} className="min-w-0 space-y-3">
                       <StoreSectionTitle
                         action={
                           <Button variant="ghost-muted" size="sm" onClick={() => setTab("mods")}>
-                            {gt("View all mods")}
+                            {gt`View all mods`}
                             <ChevronRightIcon />
                           </Button>
                         }
                       >
-                        {gt("Popular mods")}
+                        {gt`Popular mods`}
                       </StoreSectionTitle>
                       {modHighlights}
                       {modRows.length ? (
-                        <DiscoverGrid label={gt("Popular mods")}>
+                        <DiscoverGrid label={gt`Popular mods`}>
                           {modRows.map((mod) => (
                             <div key={mod.key} className="min-w-0 border-b border-border/65">
                               <ModListing
@@ -1988,10 +1948,10 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
                                     size="sm-pill"
                                     variant="secondary"
                                     className="min-w-14 shrink-0"
-                                    aria-label={gt("View {name}", { name: mod.name })}
+                                    aria-label={gt`View ${{ name: mod.name }}`}
                                     onClick={() => viewMod(mod)}
                                   >
-                                    {gt("View")}
+                                    {gt`View`}
                                   </Button>
                                 }
                               />
@@ -2018,7 +1978,7 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
                       }}
                     >
                       <ChevronLeftIcon />
-                      {gt("All apps")}
+                      {gt`All apps`}
                     </Button>
                     {categorySection(selected)}
                   </section>
@@ -2035,18 +1995,18 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
                                   setSort(value);
                               }}
                             >
-                              <SelectTrigger variant="ghost" size="sm" aria-label={gt("Sort by")}>
+                              <SelectTrigger variant="ghost" size="sm" aria-label={gt`Sort by`}>
                                 <SelectValue>
                                   {sort === "category"
-                                    ? gt("Category")
+                                    ? gt`Category`
                                     : sort === "popular"
-                                      ? gt("GitHub stars")
-                                      : gt("Name")}
+                                      ? gt`GitHub stars`
+                                      : gt`Name`}
                                 </SelectValue>
                               </SelectTrigger>
                               <SelectPopup>
-                                <SelectItem value="category">{gt("Category")}</SelectItem>
-                                <SelectItem value="popular">{gt("GitHub stars")}</SelectItem>
+                                <SelectItem value="category">{gt`Category`}</SelectItem>
+                                <SelectItem value="popular">{gt`GitHub stars`}</SelectItem>
                                 <SelectItem value="name">
                                   <T>Name</T>
                                 </SelectItem>
@@ -2054,7 +2014,7 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
                             </Select>
                           }
                         >
-                          {gt("All apps")}
+                          {gt`All apps`}
                         </StoreSectionTitle>
                         {sort !== "category" &&
                           list([...available, ...workspace].sort(compareApps))}

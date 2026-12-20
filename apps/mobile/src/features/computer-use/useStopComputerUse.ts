@@ -37,8 +37,8 @@ export function useStopComputerUse(input: {
       if (result._tag === "Success") return;
       setRequested(false);
       Dialog.alert(
-        gt("Could not stop computer use"),
-        gt("The agent may still be controlling the computer. Try Stop again."),
+        gt`Could not stop computer use`,
+        gt`The agent may still be controlling the computer. Try Stop again.`,
       );
     });
   };

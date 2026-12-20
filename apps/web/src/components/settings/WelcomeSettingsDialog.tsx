@@ -43,7 +43,7 @@ export function WelcomeSettingsDialog({ environmentId }: { environmentId: Enviro
       </Dialog.Trigger>
       <Dialog.Portal>
         <Dialog.Popup
-          aria-label={gt("Welcome page")}
+          aria-label={gt`Welcome page`}
           className="fixed inset-0 z-50 flex overflow-hidden bg-background text-foreground outline-none [-webkit-app-region:no-drag]"
         >
           <SimpleOnboardingPage environmentId={environmentId} onDone={handleDone} onExit={close} />

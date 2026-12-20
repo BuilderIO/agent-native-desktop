@@ -14,7 +14,7 @@ import {
 import type { MouseEvent as ReactMouseEvent } from "react";
 import { FLUSH_EDITORS_EVENT, protectedEditors } from "@agent-native/shell/unsavedEditors";
 import { isSourceEditableEditor } from "@agent-native/shell/editorSources";
-import type { useGT } from "gt-react";
+import { part, plural, type GT, type useGT } from "gt-react";
 import { confirmDesktopAction } from "../desktopUpdate.toast";
 import { hasLocalWebMods } from "./LocalWebMods";
 import { isExternalNativeApp, nativeExternalStatus } from "./nativeExternalClient";
@@ -87,20 +87,18 @@ async function uninstallDetails(
     ]);
     const enabled = (status?.appflowy ?? status?.dbeaver)?.assistantEnabled;
     const name =
-      id === "appflowy"
-        ? gt("Ask an assistant about selected text")
-        : gt("Ask an assistant about SQL");
+      id === "appflowy" ? gt`Ask an assistant about selected text` : gt`Ask an assistant about SQL`;
     return {
       names:
         enabled === undefined
           ? undefined
           : [
               ...(enabled ? [name] : []),
-              ...(status?.appflowy?.mentionsEnabled ? [gt("Agent mentions")] : []),
-              ...(status?.appflowy?.markdownEnabled ? [gt("Export Markdown")] : []),
-              ...(status?.dbeaver?.mermaidEnabled ? [gt("Copy Mermaid")] : []),
-              ...(status?.dbeaver?.compareEnabled ? [gt("Compare results")] : []),
-              ...(status?.dbeaver?.studioEnabled ? [gt("Query studio")] : []),
+              ...(status?.appflowy?.mentionsEnabled ? [gt`Agent mentions`] : []),
+              ...(status?.appflowy?.markdownEnabled ? [gt`Export Markdown`] : []),
+              ...(status?.dbeaver?.mermaidEnabled ? [gt`Copy Mermaid`] : []),
+              ...(status?.dbeaver?.compareEnabled ? [gt`Compare results`] : []),
+              ...(status?.dbeaver?.studioEnabled ? [gt`Query studio`] : []),
             ],
       unsaved: (edits?.appflowySource ?? edits?.dbeaverSource)?.changed,
     };
@@ -113,11 +111,11 @@ async function uninstallDetails(
         typeof mailspring.modEnabled === "boolean" &&
         typeof mailspring.smartFollowupsEnabled === "boolean"
           ? [
-              ...(mailspring.modEnabled ? [gt("Keyboard palette")] : []),
-              ...(mailspring.smartFollowupsEnabled ? [gt("Follow-up nudges")] : []),
-              ...(mailspring.splitInboxEnabled ? [gt("Split inbox")] : []),
-              ...(mailspring.checkRecipientsEnabled ? [gt("Check recipients")] : []),
-              ...(mailspring.agentsEnabled ? [gt("Read-only mail assistant")] : []),
+              ...(mailspring.modEnabled ? [gt`Keyboard palette`] : []),
+              ...(mailspring.smartFollowupsEnabled ? [gt`Follow-up nudges`] : []),
+              ...(mailspring.splitInboxEnabled ? [gt`Split inbox`] : []),
+              ...(mailspring.checkRecipientsEnabled ? [gt`Check recipients`] : []),
+              ...(mailspring.agentsEnabled ? [gt`Read-only mail assistant`] : []),
             ]
           : undefined,
       unsaved: mailspring?.sourceChanged,
@@ -200,9 +198,9 @@ async function confirmUninstall(
 
   if ("appId" in app || opensWebsite(app) || app.id === t3App.id) {
     const confirmed = await confirmDesktopAction({
-      title: gt("Uninstall {name}?", { name: "appId" in app ? workspaceAppName(app) : app.name }),
-      description: gt("This removes the app from this device. Your data and chats are kept."),
-      confirm: gt("Uninstall"),
+      title: gt`Uninstall ${{ name: "appId" in app ? workspaceAppName(app) : app.name }}?`,
+      description: gt`This removes the app from this device. Your data and chats are kept.`,
+      confirm: gt`Uninstall`,
     });
     if (!confirmed) return "declined";
     if (!("appId" in app)) return uninstallEditor(app);
@@ -220,29 +218,25 @@ async function confirmUninstall(
   const unsaved = dirty || details?.unsaved || (isLocalApp(app) && !app.saved);
   const names = details?.names?.every((name) => name?.trim()) ? details.names : undefined;
   const confirmed = await confirmDesktopAction({
-    title: gt("Uninstall {name}?", { name: app.name }),
-    description: gt(
-      "This removes the app, its local files and installed mods. Your chats stay in Recent. Projects and documents stay where you saved them.",
-    ),
+    title: gt`Uninstall ${{ name: app.name }}?`,
+    description: gt`This removes the app, its local files and installed mods. Your chats stay in Recent. Projects and documents stay where you saved them.`,
     warning: unsaved
-      ? gt("You have unsaved changes in {name}. Save them before uninstalling.", { name: app.name })
+      ? gt`You have unsaved changes in ${{ name: app.name }}. Save them before uninstalling.`
       : liveTab(app.id)
-        ? gt("Save any unsaved changes before uninstalling.")
+        ? gt`Save any unsaved changes before uninstalling.`
         : undefined,
     summary: names
-      ? gt("{count, plural, one {{count} installed mod} other {{count} installed mods}}", {
-          count: names.length,
-        })
-      : gt("Could not check your installed mods."),
+      ? gt`${plural({ count: names.length }, { one: part`${{ count: names.length }} installed mod`, other: part`${{ count: names.length }} installed mods` })}`
+      : gt`Could not check your installed mods.`,
     items: names,
-    confirm: gt("Uninstall"),
+    confirm: gt`Uninstall`,
   });
   return confirmed && !unsaved ? uninstallEditor(app, details) : "declined";
 }
 
 export async function showAppMenu(
   event: Pick<ReactMouseEvent, "clientX" | "clientY" | "type" | "button" | "detail">,
-  gt: (message: string, options?: { name: string }) => string,
+  gt: GT,
   actions: {
     open: () => void;
     publish?: (() => void) | undefined;
@@ -254,11 +248,11 @@ export async function showAppMenu(
   if (!api) return;
   const choice = await api.contextMenu.show(
     [
-      { id: "open", label: gt("Open") },
-      ...(actions.publish ? [{ id: "publish", label: gt("Publish app") }] : []),
-      ...(actions.copyLink ? [{ id: "copy", label: gt("Copy Store link") }] : []),
+      { id: "open", label: gt`Open` },
+      ...(actions.publish ? [{ id: "publish", label: gt`Publish app` }] : []),
+      ...(actions.copyLink ? [{ id: "copy", label: gt`Copy Store link` }] : []),
       ...(actions.uninstall
-        ? [{ id: "uninstall", label: gt("Uninstall..."), destructive: true, separatorBefore: true }]
+        ? [{ id: "uninstall", label: gt`Uninstall...`, destructive: true, separatorBefore: true }]
         : []),
     ],
     { x: event.clientX, y: event.clientY },

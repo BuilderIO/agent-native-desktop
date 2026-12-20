@@ -19,7 +19,7 @@ export function NewChatButton(props: { readonly companionKey: string; readonly s
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={gt("New chat")}
+      accessibilityLabel={gt`New chat`}
       hitSlop={8}
       onPress={() => startNewChatFromCompanion(props.companionKey)}
       className="items-center justify-center rounded-full border border-border-subtle bg-card/90 active:opacity-75"

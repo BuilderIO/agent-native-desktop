@@ -32,12 +32,12 @@ function NativeModeMenu() {
   const gt = useGT();
   const [mode, setMode] = useNativeWindowMode();
   const modes: readonly (readonly [NativeWindowMode, string, LucideIcon])[] = [
-    ["side-by-side", gt("Side by side"), Columns2Icon],
-    ["off", gt("Open separately"), ExternalLinkIcon],
+    ["side-by-side", gt`Side by side`, Columns2Icon],
+    ["off", gt`Open separately`, ExternalLinkIcon],
   ];
   return (
     <ModeMenu
-      label={gt("Window layout")}
+      label={gt`Window layout`}
       value={mode}
       onChange={(next) => setMode(next as NativeWindowMode)}
       options={modes.map(([id, label, icon]) => ({ id, label, icon }))}
@@ -53,7 +53,7 @@ function EmbeddedModeMenu() {
   const mode = separate ? "separate" : "embedded";
   return (
     <ModeMenu
-      label={gt("Window layout")}
+      label={gt`Window layout`}
       value={mode}
       onChange={(next) => {
         if (next === mode) return;
@@ -65,15 +65,15 @@ function EmbeddedModeMenu() {
               type: "error",
               title:
                 action === "pop"
-                  ? gt("Could not open a separate window")
-                  : gt("Could not change the window."),
+                  ? gt`Could not open a separate window`
+                  : gt`Could not change the window.`,
               description: formatLauncherError(cause, ""),
             }),
           );
       }}
       options={[
-        { id: "embedded", label: gt("Embedded"), icon: AppWindowIcon },
-        { id: "separate", label: gt("Separate window"), icon: ExternalLinkIcon },
+        { id: "embedded", label: gt`Embedded`, icon: AppWindowIcon },
+        { id: "separate", label: gt`Separate window`, icon: ExternalLinkIcon },
       ]}
     />
   );

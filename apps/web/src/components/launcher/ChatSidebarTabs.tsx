@@ -23,7 +23,7 @@ function ChatSidebarTab(props: {
   const { threadKey, active, closable, onSelect, onClose } = props;
   const shell = useQuietThreadShell(parseScopedThreadKey(threadKey));
   const title = shell?.title.trim();
-  const name = !title || title === "New thread" ? gt("New chat") : title;
+  const name = !title || title === "New thread" ? gt`New chat` : title;
   return (
     <PaneTab
       ref={active ? revealActiveTab : undefined}
@@ -60,7 +60,7 @@ export function ChatSidebarTabs(props: {
   const gt = useGT();
   return (
     <nav
-      aria-label={gt("Chats")}
+      aria-label={gt`Chats`}
       className="flex min-w-0 grow items-center gap-1 overflow-x-auto px-0.5 py-1 [scrollbar-width:none] [-webkit-app-region:no-drag]"
     >
       {props.tabs.map((key) => (

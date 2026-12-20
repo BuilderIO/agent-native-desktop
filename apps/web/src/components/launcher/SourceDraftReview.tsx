@@ -121,7 +121,7 @@ function SavedAction({ id, changeId }: { id: string; changeId?: string | undefin
   const gt = useGT();
   const { tabs, appPaneHidden } = useLibrary();
   const tab = tabs.find((tab) => tab.app.id === id);
-  if (!tab) return <span>{changeId ? gt("Installed") : gt("Saved")}</span>;
+  if (!tab) return <span>{changeId ? gt`Installed` : gt`Saved`}</span>;
   if (changeId ? tab.pendingMods?.has(changeId) : tab.pendingMods?.size)
     return <ModReopenNotice appId={id} fromChat />;
   return (
@@ -130,7 +130,7 @@ function SavedAction({ id, changeId }: { id: string; changeId?: string | undefin
       variant="outline"
       onClick={() => (appPaneHidden ? setAppPaneHidden(false) : toggleEditorChat())}
     >
-      {gt("Open {name}", { name: tab.app.name })}
+      {gt`Open ${{ name: tab.app.name }}`}
     </Button>
   );
 }
@@ -145,7 +145,7 @@ export function FixRequest({ id, thread, failure }: FixProps) {
   const gt = useGT();
   const name = modAppName(id);
   async function review(ref: ScopedThreadRef) {
-    const prompt = gt("Fix the last change to {name} and check that it works.", { name });
+    const prompt = gt`Fix the last change to ${{ name }} and check that it works.`;
     if (!failure) return reviewModFix(id, ref, prompt);
     const { workspace, digest, detail } = failure;
     const now = await source({ action: "sourceDraft", id, workspace }).catch(() => null);
@@ -162,17 +162,15 @@ export function FixRequest({ id, thread, failure }: FixProps) {
   }
   return (
     <>
-      <span className={thread ? "sr-only" : undefined}>
-        {gt("Couldn’t update {name}", { name })}
-      </span>
+      <span className={thread ? "sr-only" : undefined}>{gt`Couldn’t update ${{ name }}`}</span>
       {thread && (
         <Button
           size="sm"
           variant="outline"
-          title={gt("Couldn’t update {name}", { name })}
+          title={gt`Couldn’t update ${{ name }}`}
           onClick={() => void review(thread)}
         >
-          {gt("Review fix request")}
+          {gt`Review fix request`}
         </Button>
       )}
     </>
@@ -218,7 +216,7 @@ export function SourceDraftReview({
     setError("");
     try {
       const checked = await readReview(id, workspace, digest);
-      if (!checked) setError(gt("Your edits changed. Review them again before applying."));
+      if (!checked) setError(gt`Your edits changed. Review them again before applying.`);
       else {
         setShowCode(false);
         setPatch(checked);
@@ -226,7 +224,7 @@ export function SourceDraftReview({
     } catch (error) {
       setError(
         unsupportedSourceChange(formatLauncherError(error, ""), gt) ??
-          gt("Couldn’t check changes to {name}.", { name: appName }),
+          gt`Couldn’t check changes to ${{ name: appName }}.`,
       );
     }
     setBusy(undefined);
@@ -250,8 +248,8 @@ export function SourceDraftReview({
         setFullReview(true);
         setError(
           fresh
-            ? gt("Your edits changed. Review them again before applying.")
-            : gt("Couldn’t check changes to {name}.", { name: appName }),
+            ? gt`Your edits changed. Review them again before applying.`
+            : gt`Couldn’t check changes to ${{ name: appName }}.`,
         );
         setBusy(undefined);
         return;
@@ -282,8 +280,7 @@ export function SourceDraftReview({
         failure={failure}
       />
     );
-  if (busy === "apply" && !requested)
-    return <span>{gt("Applying to {name}…", { name: appName })}</span>;
+  if (busy === "apply" && !requested) return <span>{gt`Applying to ${{ name: appName }}…`}</span>;
   if (changeId)
     return <SavedDraft id={id} workspace={workspace} digest={digest} changeId={changeId} />;
   return (
@@ -291,7 +288,7 @@ export function SourceDraftReview({
       {requested && !error ? (
         <div key={record?.edit.id} ref={controls} className="flex flex-wrap items-center gap-2">
           <Button size="sm" disabled={!!busy} onClick={() => void apply()}>
-            {busy ? gt("Working…") : gt("Apply")}
+            {busy ? gt`Working…` : gt`Apply`}
           </Button>
           <Button
             size="sm"
@@ -302,13 +299,13 @@ export function SourceDraftReview({
               setPatch(requested);
             }}
           >
-            {gt("View code")}
+            {gt`View code`}
           </Button>
           <ModPatchSummary patch={requested} />
         </div>
       ) : (
         <Button size="sm" variant="outline" disabled={!!busy} onClick={() => void review()}>
-          {busy ? gt("Working…") : gt("Review changes")}
+          {busy ? gt`Working…` : gt`Review changes`}
         </Button>
       )}
       {error && <span role="alert">{error}</span>}
@@ -323,27 +320,25 @@ export function SourceDraftReview({
       >
         <DialogPopup>
           <DialogHeader>
-            <DialogTitle>{gt("Apply changes to {name}?", { name: appName })}</DialogTitle>
+            <DialogTitle>{gt`Apply changes to ${{ name: appName }}?`}</DialogTitle>
             <DialogDescription>
               {request || summary
-                ? gt("Proposed behavior is described as requested and not independently verified.")
-                : gt("Review the requested change before applying it to {name}.", {
-                    name: appName,
-                  })}
+                ? gt`Proposed behavior is described as requested and not independently verified.`
+                : gt`Review the requested change before applying it to ${{ name: appName }}.`}
             </DialogDescription>
           </DialogHeader>
           <DialogPanel>
             <div className="space-y-3">
               {request && (
                 <div className="rounded-lg bg-muted/50 px-3.5 py-2.5 text-sm text-foreground">
-                  <span className="font-medium text-muted-foreground">{gt("Requested:")} </span>
+                  <span className="font-medium text-muted-foreground">{gt`Requested:`} </span>
                   {request}
                 </div>
               )}
               {summary && (
                 <p className="text-sm leading-relaxed text-foreground">
                   <span className="font-medium text-muted-foreground">
-                    {gt("Proposed change (as requested):")}{" "}
+                    {gt`Proposed change (as requested):`}{" "}
                   </span>
                   {summary}
                 </p>
@@ -373,10 +368,10 @@ export function SourceDraftReview({
                 setShowCode(false);
               }}
             >
-              {gt("Cancel")}
+              {gt`Cancel`}
             </Button>
             <Button disabled={!!busy || !patch} onClick={() => void apply()}>
-              {gt("Apply")}
+              {gt`Apply`}
             </Button>
           </DialogFooter>
         </DialogPopup>

@@ -57,7 +57,7 @@ export function EditorSuggestions({
     return (
       <Button size="sm-pill" className="mb-3" variant="outline" onClick={toggleDrawer}>
         <PuzzleIcon />
-        {gt("Review in Mods")}
+        {gt`Review in Mods`}
       </Button>
     );
   }
@@ -68,29 +68,27 @@ export function EditorSuggestions({
         {
           Icon: ContrastIcon,
           label:
-            app.id === "filmcraft"
-              ? gt("Boost contrast in FilmCraft")
-              : gt("Increase canvas contrast"),
+            app.id === "filmcraft" ? gt`Boost contrast in FilmCraft` : gt`Increase canvas contrast`,
         },
-        { Icon: PaletteIcon, label: gt("Show {name} in grayscale", { name: app.name }) },
-        { Icon: SquareIcon, label: gt("Add a blue outline to the canvas") },
+        { Icon: PaletteIcon, label: gt`Show ${{ name: app.name }} in grayscale` },
+        { Icon: SquareIcon, label: gt`Add a blue outline to the canvas` },
       ]
     : editing
       ? [
-          { Icon: PaletteIcon, label: gt("Add a dark theme") },
-          { Icon: Rows3Icon, label: gt("Make the layout more compact") },
-          { Icon: LightbulbIcon, label: gt("Improve keyboard navigation") },
+          { Icon: PaletteIcon, label: gt`Add a dark theme` },
+          { Icon: Rows3Icon, label: gt`Make the layout more compact` },
+          { Icon: LightbulbIcon, label: gt`Improve keyboard navigation` },
         ]
       : isT3
         ? [
-            { Icon: Rows3Icon, label: gt("Make thread rows slimmer") },
-            { Icon: PinIcon, label: gt("Pin favorite projects") },
-            { Icon: MailOpenIcon, label: gt("Highlight unread chats") },
+            { Icon: Rows3Icon, label: gt`Make thread rows slimmer` },
+            { Icon: PinIcon, label: gt`Pin favorite projects` },
+            { Icon: MailOpenIcon, label: gt`Highlight unread chats` },
           ]
         : [
-            { Icon: BookOpenIcon, label: gt("Build a reading list") },
-            { Icon: CalendarDaysIcon, label: gt("Create a weekly planner") },
-            { Icon: ListChecksIcon, label: gt("Make a habit tracker") },
+            { Icon: BookOpenIcon, label: gt`Build a reading list` },
+            { Icon: CalendarDaysIcon, label: gt`Create a weekly planner` },
+            { Icon: ListChecksIcon, label: gt`Make a habit tracker` },
           ];
   return (
     <div
@@ -101,17 +99,17 @@ export function EditorSuggestions({
       }
       data-editor-suggestions=""
       role="group"
-      aria-label={gt("Suggested prompts")}
+      aria-label={gt`Suggested prompts`}
     >
       {!buildIdeas && (
         <p className="mb-1 text-sm font-medium">
           {styling
-            ? gt("Make a mod for {name}", { name: app.name })
+            ? gt`Make a mod for ${{ name: app.name }}`
             : editing
-              ? gt("What would you change in {name}?", { name: app.name })
+              ? gt`What would you change in ${{ name: app.name }}?`
               : isT3
-                ? gt("What would you change in {appName}?", { appName: T3_APP_NAME })
-                : gt("What would you like to build?")}
+                ? gt`What would you change in ${{ appName: T3_APP_NAME }}?`
+                : gt`What would you like to build?`}
         </p>
       )}
       {prompts.map(({ Icon, label }) => (

@@ -75,7 +75,7 @@ function SourceSection({
             void run("prepare", async () => {
               const reply = await dbeaverSourcePrepare();
               if (reply.setupIssue === "failed")
-                throw new Error(gt("Could not set up source editing. Try again."));
+                throw new Error(gt`Could not set up source editing. Try again.`);
               await refresh();
             })
           }
@@ -85,9 +85,7 @@ function SourceSection({
       ) : (
         <div className="space-y-3">
           <p className="break-all text-xs text-muted-foreground">
-            {gt("Source folder: {path}. Ask your assistant to change files under plugins/ there.", {
-              path: state.workspace,
-            })}
+            {gt`Source folder: ${{ path: state.workspace }}. Ask your assistant to change files under plugins/ there.`}
           </p>
           <div className="flex flex-wrap items-center gap-2">
             <Button
@@ -109,7 +107,7 @@ function SourceSection({
                 void run("preview", async () => {
                   await dbeaverSourcePreview(patch);
                   await refresh();
-                  setNotice(gt("Built a preview. Try it, then keep or discard it."));
+                  setNotice(gt`Built a preview. Try it, then keep or discard it.`);
                 })
               }
             >
@@ -126,7 +124,7 @@ function SourceSection({
               onClick={() =>
                 void run("try", async () => {
                   await dbeaverLaunchPreview();
-                  setNotice(gt("Launched the preview."));
+                  setNotice(gt`Launched the preview.`);
                 })
               }
             >
@@ -142,7 +140,7 @@ function SourceSection({
                   await dbeaverSourceSave();
                   setPatch("");
                   await refresh();
-                  setNotice(gt("Kept. Launch now opens your edition."));
+                  setNotice(gt`Kept. Launch now opens your edition.`);
                 })
               }
             >
@@ -156,7 +154,7 @@ function SourceSection({
                 void run("discard", async () => {
                   if (
                     !(await requestConfirmDialog(
-                      gt("Discard all unsaved source changes to {name}?", { name: "DBeaver" }),
+                      gt`Discard all unsaved source changes to ${{ name: "DBeaver" }}?`,
                       { variant: "destructive" },
                     ))
                   )
@@ -177,14 +175,14 @@ function SourceSection({
                 void run("rollback", async () => {
                   if (
                     !(await requestConfirmDialog(
-                      gt("Restore the previous version of {name}?", { name: "DBeaver" }),
+                      gt`Restore the previous version of ${{ name: "DBeaver" }}?`,
                     ))
                   )
                     return;
                   await dbeaverSourceRollback();
                   setPatch("");
                   await refresh();
-                  setNotice(gt("Rolled back."));
+                  setNotice(gt`Rolled back.`);
                 })
               }
             >
@@ -220,7 +218,7 @@ export function useDBeaverDetailMods(enabled: boolean) {
       },
       (cause: unknown) =>
         live &&
-        setError(cause instanceof Error ? cause.message : gt("Could not read DBeaver status.")),
+        setError(cause instanceof Error ? cause.message : gt`Could not read DBeaver status.`),
     );
     return () => {
       live = false;
@@ -256,7 +254,7 @@ function useDBeaverMods({
       current = await dbeaverInstall();
       signal?.throwIfAborted();
       setState(current);
-      if (!current.installed) throw new Error(gt("Could not install DBeaver. Try again."));
+      if (!current.installed) throw new Error(gt`Could not install DBeaver. Try again.`);
       rememberNativeInstall("dbeaver", current.version ?? DBEAVER_VERSION);
     }
     signal?.throwIfAborted();
@@ -271,7 +269,7 @@ function useDBeaverMods({
             ? next.compareEnabled
             : next.studioEnabled;
     if (enabled && (!next.installed || !saved))
-      throw new Error(gt("Something went wrong. Try again."));
+      throw new Error(gt`Something went wrong. Try again.`);
   }
   const note = assistantNote(gt, "DBeaver", state, assistants);
   const remove = nativeRemoval("dbeaver", setState);
@@ -292,7 +290,7 @@ function useDBeaverMods({
             installed: !!state?.mermaidEnabled,
             requiresApp: !state?.installed ? "DBeaver" : undefined,
             status: state?.mermaidEnabled
-              ? gt("Select tables, then right-click and choose Copy Mermaid.")
+              ? gt`Select tables, then right-click and choose Copy Mermaid.`
               : undefined,
             abortable: true,
             get: (signal) => set(dbeaverSetMermaid, true, signal),
@@ -303,7 +301,7 @@ function useDBeaverMods({
             installed: !!state?.compareEnabled,
             requiresApp: !state?.installed ? "DBeaver" : undefined,
             status: state?.compareEnabled
-              ? gt("Right-click a results grid and choose Compare results.")
+              ? gt`Right-click a results grid and choose Compare results.`
               : undefined,
             abortable: true,
             get: (signal) => set(dbeaverSetCompare, true, signal),
@@ -311,10 +309,8 @@ function useDBeaverMods({
           },
           {
             id: "query-studio",
-            name: gt("Query studio"),
-            summary: gt(
-              "See more of your SQL and results with fewer toolbar buttons and compact, striped rows.",
-            ),
+            name: gt`Query studio`,
+            summary: gt`See more of your SQL and results with fewer toolbar buttons and compact, striped rows.`,
             installed: !!state?.studioEnabled,
             requiresApp: !state?.installed ? "DBeaver" : undefined,
             abortable: true,
@@ -328,7 +324,7 @@ function useDBeaverMods({
 
 export function DBeaverSurface({ visible = true }: { readonly visible?: boolean } = {}) {
   const gt = useGT();
-  const externalCaptureReason = gt("DBeaver runs in its own window and cannot be captured here.");
+  const externalCaptureReason = gt`DBeaver runs in its own window and cannot be captured here.`;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- report truthfully that the native DBeaver window is not captured via Electron.
   useLayoutEffect(() => {
     if (!visible) return;
@@ -370,7 +366,7 @@ export function DBeaverSurface({ visible = true }: { readonly visible?: boolean 
       },
       (cause: unknown) => {
         if (live)
-          setError(cause instanceof Error ? cause.message : gt("Could not check DBeaver status."));
+          setError(cause instanceof Error ? cause.message : gt`Could not check DBeaver status.`);
       },
     );
     return () => {
@@ -384,7 +380,7 @@ export function DBeaverSurface({ visible = true }: { readonly visible?: boolean 
     try {
       await work();
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : gt("DBeaver action failed."));
+      setError(cause instanceof Error ? cause.message : gt`DBeaver action failed.`);
     }
     setBusy(null);
   }
@@ -401,9 +397,7 @@ export function DBeaverSurface({ visible = true }: { readonly visible?: boolean 
               {state?.verified ? (
                 <Badge variant="outline">
                   <ShieldCheckIcon className="size-3" />
-                  {gt("Official {version} · Verified", {
-                    version: state.version ?? DBEAVER_VERSION,
-                  })}
+                  {gt`Official ${{ version: state.version ?? DBEAVER_VERSION }} · Verified`}
                 </Badge>
               ) : state?.source === "edition" ? (
                 <Badge variant="outline">
@@ -436,7 +430,7 @@ export function DBeaverSurface({ visible = true }: { readonly visible?: boolean 
                 onClick={() =>
                   void run("install", async () => {
                     setState(await dbeaverInstall());
-                    setNotice(gt("Installed and verified official DBeaver 26.3.0."));
+                    setNotice(gt`Installed and verified official DBeaver 26.3.0.`);
                   })
                 }
               >
@@ -452,8 +446,8 @@ export function DBeaverSurface({ visible = true }: { readonly visible?: boolean 
                     setState(next);
                     setNotice(
                       next.assistantEnabled
-                        ? gt("Launched DBeaver with the assistant command.")
-                        : gt("Launched DBeaver."),
+                        ? gt`Launched DBeaver with the assistant command.`
+                        : gt`Launched DBeaver.`,
                     );
                   })
                 }

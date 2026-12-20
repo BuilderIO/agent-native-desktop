@@ -93,7 +93,7 @@ export function AppScrubberPill(props: {
         {props.canCycle ? (
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel={gt("Previous app")}
+            accessibilityLabel={gt`Previous app`}
             hitSlop={4}
             onPress={() => {
               void Haptics.selectionAsync().catch(() => {});
@@ -112,7 +112,7 @@ export function AppScrubberPill(props: {
 
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel={gt("Open app switcher")}
+          accessibilityLabel={gt`Open app switcher`}
           onPress={() => {
             void Haptics.selectionAsync().catch(() => {});
             props.onOpenSwitcher();
@@ -134,7 +134,7 @@ export function AppScrubberPill(props: {
         {props.canCycle ? (
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel={gt("Next app")}
+            accessibilityLabel={gt`Next app`}
             hitSlop={4}
             onPress={() => {
               void Haptics.selectionAsync().catch(() => {});
@@ -224,7 +224,7 @@ export function WideAppsDock(props: {
       </ScrollView>
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel={props.expanded ? gt("Hide all apps") : gt("Show all apps")}
+        accessibilityLabel={props.expanded ? gt`Hide all apps` : gt`Show all apps`}
         accessibilityState={{ expanded: props.expanded, selected: props.expanded }}
         hitSlop={4}
         onPress={() => {
@@ -269,7 +269,7 @@ export function AppsPopoverBackdrop(props: { readonly onDismiss: () => void }) {
     >
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel={gt("Dismiss apps")}
+        accessibilityLabel={gt`Dismiss apps`}
         onPress={props.onDismiss}
         style={StyleSheet.absoluteFill}
       />
@@ -307,7 +307,7 @@ export function WideAppsPopover(props: {
   const showGroupHeaders = groups.length > 1;
   const appSections = [
     ...(pinnedApps.length > 0
-      ? [{ key: "pinned", title: gt("Pinned"), showTitle: true, apps: pinnedApps }]
+      ? [{ key: "pinned", title: gt`Pinned`, showTitle: true, apps: pinnedApps }]
       : []),
     ...unpinnedGroups.map((group) => ({
       key: group.workspaceId,
@@ -355,7 +355,7 @@ export function WideAppsPopover(props: {
             {props.onConnectWorkspace ? (
               <Pressable
                 accessibilityRole="button"
-                accessibilityLabel={gt("Connect workspace")}
+                accessibilityLabel={gt`Connect workspace`}
                 hitSlop={6}
                 onPress={() => {
                   void Haptics.selectionAsync().catch(() => {});
@@ -373,7 +373,7 @@ export function WideAppsPopover(props: {
             ) : null}
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel={gt("Close apps")}
+              accessibilityLabel={gt`Close apps`}
               hitSlop={6}
               onPress={() => {
                 void Haptics.selectionAsync().catch(() => {});
@@ -416,17 +416,17 @@ export function WideAppsPopover(props: {
                       <Menu
                         shouldOpenOnLongPress
                         actions={[
-                          { id: "open", title: gt("Open"), image: "arrow.up.right" },
+                          { id: "open", title: gt`Open`, image: "arrow.up.right" },
                           {
                             id: "pin",
-                            title: pinned ? gt("Unpin from dock") : gt("Pin to dock"),
+                            title: pinned ? gt`Unpin from dock` : gt`Pin to dock`,
                             image: pinned ? "pin.slash" : "pin",
                           },
                           ...(isOpen
                             ? [
                                 {
                                   id: "close",
-                                  title: gt("Close app"),
+                                  title: gt`Close app`,
                                   image: "xmark.circle",
                                   attributes: { destructive: true as const },
                                 },
@@ -444,7 +444,7 @@ export function WideAppsPopover(props: {
                       >
                         <Pressable
                           accessibilityRole="button"
-                          accessibilityLabel={gt("Open {name}", { name: app.name })}
+                          accessibilityLabel={gt`Open ${{ name: app.name }}`}
                           accessibilityState={{ selected: active }}
                           onPress={() => {
                             void Haptics.selectionAsync().catch(() => {});
@@ -485,7 +485,7 @@ export function WideAppsPopover(props: {
                           >
                             {app.name}
                           </Text>
-                          {app.preview ? <Chip size="small" label={gt("Preview")} /> : null}
+                          {app.preview ? <Chip size="small" label={gt`Preview`} /> : null}
                         </Pressable>
                       </Menu>
                     </View>
@@ -497,7 +497,7 @@ export function WideAppsPopover(props: {
         </ScrollView>
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel={gt("Settings")}
+          accessibilityLabel={gt`Settings`}
           onPress={props.onOpenSettings}
           className="mt-2 min-h-11 flex-row items-center gap-2 rounded-xl bg-subtle px-3 active:opacity-70"
         >
@@ -595,7 +595,7 @@ export function PhonePinnedAppsTray(props: {
           })}
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel={gt("All apps")}
+            accessibilityLabel={gt`All apps`}
             onPress={() => {
               void Haptics.selectionAsync().catch(() => {});
               props.onOpenAllApps();
@@ -631,7 +631,7 @@ export function ExpandAppsArrow(props: {
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={props.expanded ? gt("Hide pinned apps") : gt("Show pinned apps")}
+      accessibilityLabel={props.expanded ? gt`Hide pinned apps` : gt`Show pinned apps`}
       accessibilityState={{ expanded: props.expanded }}
       hitSlop={4}
       onPress={() => {

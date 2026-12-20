@@ -70,7 +70,7 @@ export function AddAssistantDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogPopup className="max-w-md">
         <DialogHeader>
-          <DialogTitle>{gt("Add assistant")}</DialogTitle>
+          <DialogTitle>{gt`Add assistant`}</DialogTitle>
         </DialogHeader>
         <DialogPanel>
           <div className="space-y-3">
@@ -87,14 +87,14 @@ export function AddAssistantDialog({
                   <PlusIcon aria-hidden className="size-4" />
                 </span>
                 <div className="min-w-0">
-                  <div className="truncate text-sm font-medium">{gt("New assistant")}</div>
+                  <div className="truncate text-sm font-medium">{gt`New assistant`}</div>
                   <div className="truncate text-xs text-muted-foreground">
-                    {gt("Local Agent-Native assistant")}
+                    {gt`Local Agent-Native assistant`}
                   </div>
                 </div>
               </div>
               <Badge size="sm" variant="secondary">
-                {gt("Local")}
+                {gt`Local`}
               </Badge>
             </button>
 
@@ -127,7 +127,7 @@ export function AddAssistantDialog({
                             <span className="truncate text-sm font-medium">{spec.label}</span>
                             {detected ? (
                               <Badge size="sm" variant="secondary">
-                                {gt("Detected")}
+                                {gt`Detected`}
                               </Badge>
                             ) : null}
                           </div>
@@ -143,14 +143,14 @@ export function AddAssistantDialog({
                         onClick={() => void connect(spec)}
                       >
                         {isBusy ? (
-                          gt("Adding…")
+                          gt`Adding…`
                         ) : alreadyAdded ? (
-                          gt("Add another")
+                          gt`Add another`
                         ) : spec.kind === "harness" ? (
-                          gt("Add")
+                          gt`Add`
                         ) : (
                           <>
-                            {gt("Connect")}
+                            {gt`Connect`}
                             <ArrowUpRightIcon aria-hidden className="size-3.5" />
                           </>
                         )}

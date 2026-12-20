@@ -6,7 +6,7 @@ import { m } from "~/i18n/messages";
 import { editors, useLibrary } from "./library";
 import { NativeModCard } from "./NativeMods";
 
-const title = msg("Agent mentions for {app}");
+const title = (app: string) => msg`Agent mentions for ${{ app }}`;
 const layer = msg("Select a layer, open Comments beside Layers and type @ to choose an assistant.");
 const pin = msg(
   "Tag your local agents, like Claude or Codex, in a canvas comment. No need to use built-in agents.",
@@ -14,7 +14,7 @@ const pin = msg(
 
 export function agentMentionsListing(appId: string, resolve: typeof m) {
   if (!runtimeMods.mentions.supports(appId)) return;
-  const name = resolve(title, { app: appId === "figcraft" ? "FigCraft" : "PhotoCraft" });
+  const name = resolve(title(appId === "figcraft" ? "FigCraft" : "PhotoCraft"));
   return { modFor: appId, name, text: resolve(appId === "figcraft" ? pin : layer) };
 }
 

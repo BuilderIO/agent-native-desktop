@@ -29,22 +29,18 @@ export function ClipsNativeSettings() {
     <>
       {companionWarnings.data?.includes("files-retained") && (
         <SettingsRow
-          title={gt(
-            "Recording files were retained because capture cleanup could not be confirmed.",
-          )}
+          title={gt`Recording files were retained because capture cleanup could not be confirmed.`}
           role="alert"
         />
       )}
       {companionWarnings.data?.includes("remote-cleanup-unconfirmed") && (
         <SettingsRow
-          title={gt(
-            "An interrupted recording may need cleanup in Clips. Check your private recordings.",
-          )}
+          title={gt`An interrupted recording may need cleanup in Clips. Check your private recordings.`}
           role="alert"
         />
       )}
       <SettingsRow
-        title={gt("Clips recorder")}
+        title={gt`Clips recorder`}
         control={
           <Button
             size="xs"
@@ -53,10 +49,10 @@ export function ClipsNativeSettings() {
             onClick={() => {
               void api
                 ?.openClips()
-                .catch(() => setError(gt("Could not open the recorder. Try again.")));
+                .catch(() => setError(gt`Could not open the recorder. Try again.`));
             }}
           >
-            {gt("Open recorder")}
+            {gt`Open recorder`}
           </Button>
         }
       />

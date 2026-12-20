@@ -61,11 +61,11 @@ export function AlwaysOnMemoryPanel(props: {
     try {
       await action();
     } catch (cause: unknown) {
-      setActionError(cause instanceof Error ? cause.message : gt("Could not update memory"));
+      setActionError(cause instanceof Error ? cause.message : gt`Could not update memory`);
     }
     setBusy(false);
   };
-  const back = <Button label={gt("Back")} disabled={busy} onPress={props.onBack} />;
+  const back = <Button label={gt`Back`} disabled={busy} onPress={props.onBack} />;
   const issue =
     actionError === null ? null : (
       <Text accessibilityLiveRegion="polite" className="text-sm text-danger-foreground">
@@ -76,13 +76,13 @@ export function AlwaysOnMemoryPanel(props: {
   if (memory?.status === "unavailable" || error !== null) {
     return (
       <View className="gap-3">
-        <Text className="font-t3-medium text-base text-foreground">{gt("Memory unavailable")}</Text>
+        <Text className="font-t3-medium text-base text-foreground">{gt`Memory unavailable`}</Text>
         <Text className="text-sm text-foreground-secondary">
           {error ?? (memory?.status === "unavailable" ? memory.message : null)}
         </Text>
         <View className="flex-row gap-2">
           {back}
-          {error === null ? null : <Button label={gt("Try again")} onPress={props.refresh} />}
+          {error === null ? null : <Button label={gt`Try again`} onPress={props.refresh} />}
         </View>
       </View>
     );
@@ -120,7 +120,7 @@ export function AlwaysOnMemoryPanel(props: {
         {issue}
         <View className="flex-row flex-wrap gap-2">
           <Button
-            label={gt("Back")}
+            label={gt`Back`}
             disabled={busy}
             onPress={() => {
               setEditor(null);
@@ -130,19 +130,19 @@ export function AlwaysOnMemoryPanel(props: {
           {writable ? (
             <>
               <Button
-                label={target.kind === "memory" ? gt("Clear") : gt("Delete")}
+                label={target.kind === "memory" ? gt`Clear` : gt`Delete`}
                 tone="danger"
                 disabled={busy}
                 onPress={() =>
                   Dialog.alert(
                     target.kind === "memory"
-                      ? gt("Clear {file}?", { file: label })
-                      : gt('Delete "{name}"?', { name: label }),
+                      ? gt`Clear ${{ file: label }}?`
+                      : gt`Delete "${{ name: label }}"?`,
                     undefined,
                     [
-                      { text: gt("Cancel"), style: "cancel" },
+                      { text: gt`Cancel`, style: "cancel" },
                       {
-                        text: target.kind === "memory" ? gt("Clear") : gt("Delete"),
+                        text: target.kind === "memory" ? gt`Clear` : gt`Delete`,
                         style: "destructive",
                         onPress: () =>
                           void perform(async () => {
@@ -155,7 +155,7 @@ export function AlwaysOnMemoryPanel(props: {
                 }
               />
               <Button
-                label={gt("Save")}
+                label={gt`Save`}
                 tone="primary"
                 disabled={busy || (target.kind === "skill" && editor.text.trim().length === 0)}
                 onPress={() =>
@@ -180,21 +180,19 @@ export function AlwaysOnMemoryPanel(props: {
           <ListRow
             key={document.target}
             label={memoryFile[document.target]}
-            description={document.text.trim().split("\n")[0] || gt("Nothing remembered yet")}
+            description={document.text.trim().split("\n")[0] || gt`Nothing remembered yet`}
             disabled={busy}
             onPress={() => setEditor({ target: { kind: "memory", document }, text: document.text })}
           />
         ))}
       </SettingsSection>
-      <SettingsSection title={gt("Learned skills")}>
+      <SettingsSection title={gt`Learned skills`}>
         {memory.skillsError !== undefined ? (
           <Text className="p-3 text-sm text-foreground-secondary">{memory.skillsError}</Text>
         ) : memory.skillsLoading ? (
           <View className="h-11 rounded-xl bg-subtle" />
         ) : learnedSkills.length === 0 ? (
-          <Text className="p-3 text-sm text-foreground-secondary">
-            {gt("No learned skills yet")}
-          </Text>
+          <Text className="p-3 text-sm text-foreground-secondary">{gt`No learned skills yet`}</Text>
         ) : (
           learnedSkills.map((skill) => (
             <ListRow

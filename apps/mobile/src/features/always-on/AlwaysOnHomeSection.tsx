@@ -89,30 +89,27 @@ export function AlwaysOnHomeSection(props: {
   const defaultBot = state === null ? null : defaultAlwaysOnBot(state);
   const title =
     defaultBot === null
-      ? gt("Assistant")
+      ? gt`Assistant`
       : alwaysOnBotDisplayName(defaultBot, state?.bots.length ?? 1, {
-          assistant: gt("Assistant"),
-          mainAssistant: gt("Main assistant"),
+          assistant: gt`Assistant`,
+          mainAssistant: gt`Main assistant`,
         });
 
   if (status.kind === "none") {
     return props.onConnect === undefined ? null : (
-      <AgentRow title={title} note={gt("Connect an environment")} onPress={props.onConnect} />
+      <AgentRow title={title} note={gt`Connect an environment`} onPress={props.onConnect} />
     );
   }
   if (status.kind === "unsupported") {
     return (
       <AgentRow
         title={title}
-        note={gt("Update {label} to use it.", { label: status.label })}
-        actionLabel={gt("Update")}
+        note={gt`Update ${{ label: status.label }} to use it.`}
+        actionLabel={gt`Update`}
         onPress={() =>
           Dialog.alert(
-            gt("Update {label}", { label: status.label }),
-            gt(
-              "{label} runs an older Agent-Native that cannot run the Agent. Update Agent-Native on that computer, then reopen this screen.",
-              { label: status.label },
-            ),
+            gt`Update ${{ label: status.label }}`,
+            gt`${{ label: status.label }} runs an older Agent-Native that cannot run the Agent. Update Agent-Native on that computer, then reopen this screen.`,
           )
         }
       />
@@ -125,10 +122,10 @@ export function AlwaysOnHomeSection(props: {
         title={title}
         note={
           canTurnOn
-            ? gt("Off on {label}", { label: status.label })
-            : gt("Off on {label}. Turn it on in Settings, General.", { label: status.label })
+            ? gt`Off on ${{ label: status.label }}`
+            : gt`Off on ${{ label: status.label }}. Turn it on in Settings, General.`
         }
-        actionLabel={canTurnOn ? gt("Turn on") : undefined}
+        actionLabel={canTurnOn ? gt`Turn on` : undefined}
         onPress={() =>
           canTurnOn
             ? void updateSettings({
@@ -136,8 +133,8 @@ export function AlwaysOnHomeSection(props: {
                 input: { patch: { alwaysOnAgentEnabled: true } },
               })
             : Dialog.alert(
-                gt("Agent is off"),
-                gt("Turn it on in Settings, General, on {label}.", { label: status.label }),
+                gt`Agent is off`,
+                gt`Turn it on in Settings, General, on ${{ label: status.label }}.`,
               )
         }
       />
@@ -147,7 +144,7 @@ export function AlwaysOnHomeSection(props: {
     return (
       <AgentRow
         title={title}
-        note={gt("Could not load. Tap to try again.")}
+        note={gt`Could not load. Tap to try again.`}
         onPress={alwaysOn.refresh}
       />
     );

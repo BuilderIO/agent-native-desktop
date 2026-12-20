@@ -30,7 +30,7 @@ function PendingTitle({
   const gt = useGT();
   const pending = useComputerUseSession(environmentId, threadId)?.pending;
   if (!pending) return null;
-  return pending.kind === "arm" ? gt("Allow computer use in this thread") : pending.summary;
+  return pending.kind === "arm" ? gt`Allow computer use in this thread` : pending.summary;
 }
 
 function PendingDescription({
@@ -67,10 +67,10 @@ function PendingActions({
   return (
     <>
       <Button size="xs" variant="outline" disabled={answering} onClick={() => void answer("deny")}>
-        {gt("Deny")}
+        {gt`Deny`}
       </Button>
       <Button size="xs" disabled={answering} onClick={() => void answer("allow")}>
-        {pending.kind === "arm" ? gt("Allow") : gt("Allow once")}
+        {pending.kind === "arm" ? gt`Allow` : gt`Allow once`}
       </Button>
     </>
   );
@@ -141,8 +141,8 @@ export function useComputerUseBanners(input: {
             id: "computer-use-allow",
             variant: "info",
             icon: <MonitorCogIcon />,
-            title: gt("Allow this thread to use your computer"),
-            dismissLabel: gt("Not now"),
+            title: gt`Allow this thread to use your computer`,
+            dismissLabel: gt`Not now`,
             onDismiss: dismiss,
             actions: (
               <Button
@@ -153,7 +153,7 @@ export function useComputerUseBanners(input: {
                   })
                 }
               >
-                {gt("Allow")}
+                {gt`Allow`}
               </Button>
             ),
           }
@@ -161,13 +161,13 @@ export function useComputerUseBanners(input: {
             id: "computer-use-setup",
             variant: "info",
             icon: <MonitorCogIcon />,
-            title: gt("Agents can use your computer"),
-            description: gt("Allow Accessibility and Screen Recording to start."),
-            dismissLabel: gt("Not now"),
+            title: gt`Agents can use your computer`,
+            description: gt`Allow Accessibility and Screen Recording to start.`,
+            dismissLabel: gt`Not now`,
             onDismiss: dismiss,
             actions: (
               <Button size="xs" onClick={() => setSetupOpen(true)}>
-                {gt("Set up computer use")}
+                {gt`Set up computer use`}
               </Button>
             ),
           },

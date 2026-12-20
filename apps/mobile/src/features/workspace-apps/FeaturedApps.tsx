@@ -50,8 +50,8 @@ export function FeaturedApps({
               accessibilityRole="button"
               accessibilityLabel={
                 open
-                  ? gt("Open featured {name}", { name: app.name })
-                  : gt("Get featured {name}", { name: app.name })
+                  ? gt`Open featured ${{ name: app.name }}`
+                  : gt`Get featured ${{ name: app.name }}`
               }
               disabled={!open && disabled}
               onPress={() => onChoose(app.id)}
@@ -71,12 +71,12 @@ export function FeaturedApps({
                     {app.id === "t3"
                       ? "app.t3.codes"
                       : app.id === "excalidraw"
-                        ? gt("Sketch a diagram")
-                        : gt("Paint with pixels")}
+                        ? gt`Sketch a diagram`
+                        : gt`Paint with pixels`}
                   </Text>
                 </View>
                 <Text className="text-sm font-t3-bold text-primary">
-                  {open ? gt("Open") : gt("Get")}
+                  {open ? gt`Open` : gt`Get`}
                 </Text>
               </View>
             </Pressable>

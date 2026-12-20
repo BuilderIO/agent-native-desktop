@@ -57,7 +57,7 @@ function ComputerUseScreen(props: {
   const { environments } = useEnvironments();
   const hostLabel =
     environments.find((environment) => environment.environmentId === environmentId)?.label ??
-    gt("your computer");
+    gt`your computer`;
   const { session } = useThreadComputerUse(environmentId, threadId, true);
   const interruptTurn = useAtomCommand(threadEnvironment.interruptTurn, {
     reportFailure: false,
@@ -94,7 +94,7 @@ function ComputerUseScreen(props: {
         style={{ paddingTop: Math.max(insets.top, 12) }}
       >
         <GlassSurface className="flex-row items-center gap-1 p-1">
-          <SheetCloseButton accessibilityLabel={gt("Close live view")} onClose={onClose} />
+          <SheetCloseButton accessibilityLabel={gt`Close live view`} onClose={onClose} />
           <AppText
             numberOfLines={1}
             className="min-w-0 flex-1 text-center font-t3-medium text-base"
@@ -117,7 +117,7 @@ function ComputerUseScreen(props: {
           </GlassSurface>
         ) : null}
         <Button
-          label={gt("Stop")}
+          label={gt`Stop`}
           icon="stop.fill"
           tone="danger"
           fullWidth

@@ -41,7 +41,7 @@ export async function confirmEditorReopen(
   return (
     current() &&
     requestConfirmDialog(
-      m(msg("Reopen {name}? Save your work first. Unsaved changes may be lost."), { name }),
+      m(msg`Reopen ${{ name }}? Save your work first. Unsaved changes may be lost.`),
       { variant: "destructive" },
     )
   );

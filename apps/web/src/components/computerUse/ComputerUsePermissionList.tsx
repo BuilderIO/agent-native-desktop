@@ -18,16 +18,16 @@ export function ComputerUsePermissionList({
           {
             id: "accessibility",
             icon: <MacAccessibilityIcon className="size-8 shrink-0 drop-shadow-sm" />,
-            title: gt("Accessibility"),
-            description: gt("Click, type, and read controls in other apps."),
+            title: gt`Accessibility`,
+            description: gt`Click, type, and read controls in other apps.`,
             granted: permissions.status.accessibility,
             onAllow: () => void permissions.request("accessibility"),
           },
           {
             id: "screenRecording",
             icon: <MacScreenRecordingIcon className="size-8 shrink-0 drop-shadow-sm" />,
-            title: gt("Screen Recording"),
-            description: gt("See what's on your screen."),
+            title: gt`Screen Recording`,
+            description: gt`See what's on your screen.`,
             granted: permissions.status.screenRecording,
             onAllow: () => void permissions.request("screenRecording"),
           },
@@ -35,7 +35,7 @@ export function ComputerUsePermissionList({
       />
       {!permissions.local ? (
         <p role="status" className="text-xs text-muted-foreground">
-          {gt("Allow these on the computer that runs Agent-Native.")}
+          {gt`Allow these on the computer that runs Agent-Native.`}
         </p>
       ) : null}
       {permissions.error ? (

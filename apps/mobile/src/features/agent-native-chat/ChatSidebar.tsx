@@ -158,7 +158,7 @@ export function ChatSidebar(props: {
             <Pressable
               style={StyleSheet.absoluteFill}
               accessibilityRole="button"
-              accessibilityLabel={gt("Hide chats")}
+              accessibilityLabel={gt`Hide chats`}
               onPress={close}
             />
           </Animated.View>
@@ -169,11 +169,7 @@ export function ChatSidebar(props: {
               style={[{ width, paddingTop: insets.top, paddingLeft: insets.left }, panelStyle]}
             >
               <View className="min-h-12 flex-row items-center justify-end px-3">
-                <FloatingIconButton
-                  label={gt("Hide chats")}
-                  symbol="sidebar.left"
-                  onPress={close}
-                />
+                <FloatingIconButton label={gt`Hide chats`} symbol="sidebar.left" onPress={close} />
               </View>
               <NavigationContext value={navigation}>
                 <AdaptiveWorkspaceContext value={workspace}>

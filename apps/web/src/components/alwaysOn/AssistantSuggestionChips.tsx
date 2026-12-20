@@ -69,7 +69,7 @@ export function AssistantSuggestionChips({
   return (
     <div
       role="group"
-      aria-label={gt("Suggested prompts")}
+      aria-label={gt`Suggested prompts`}
       data-testid="assistant-suggestion-chips"
       className="mb-2 flex flex-wrap items-center gap-1.5 px-1"
     >
@@ -87,7 +87,7 @@ export function AssistantSuggestionChips({
                     .catch((cause: unknown) =>
                       toastManager.add({
                         type: "error",
-                        title: gt("Could not send"),
+                        title: gt`Could not send`,
                         description: cause instanceof Error ? cause.message : undefined,
                       }),
                     )
@@ -104,7 +104,7 @@ export function AssistantSuggestionChips({
       <Button
         size="icon-xs"
         variant="ghost-muted"
-        aria-label={gt("Dismiss suggestions")}
+        aria-label={gt`Dismiss suggestions`}
         onClick={dismiss}
       >
         <IconX aria-hidden="true" />
