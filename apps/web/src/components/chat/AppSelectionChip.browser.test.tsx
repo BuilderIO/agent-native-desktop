@@ -19,7 +19,7 @@ import { SidebarProvider } from "../ui/sidebar";
 import { registerMenuAction } from "~/shortcuts/dispatcher";
 import { ComposerBanner } from "./ComposerBanner";
 import { ComposerBannerStack } from "./ComposerBannerStack";
-import { ComposerSurface } from "./ComposerSurface";
+import { composerMainSurfaceClassName, ComposerSurface } from "./ComposerSurface";
 import { AppSelectionChip } from "./AppSelectionChip";
 
 vi.mock("../launcher/sourceClient", () => ({
@@ -215,7 +215,10 @@ it("stays inside the composer surface below attached permission banners without 
                       />
                     </ComposerBanner.Column>
                   </ComposerBanner.Dock>
-                  <ComposerSurface.Main>
+                  <div
+                    data-chat-composer-main-surface="true"
+                    className={composerMainSurfaceClassName()}
+                  >
                     <div data-chat-composer-surface="true" className="rounded-2xl">
                       <div data-chat-composer-body="true" className="relative px-4 pt-4 pb-2">
                         <AppSelectionChip
@@ -226,7 +229,7 @@ it("stays inside the composer surface below attached permission banners without 
                         <div data-testid="composer-prompt">Prompt</div>
                       </div>
                     </div>
-                  </ComposerSurface.Main>
+                  </div>
                 </div>
               </ComposerSurface.Host>
             </ComposerSurface.Shell>

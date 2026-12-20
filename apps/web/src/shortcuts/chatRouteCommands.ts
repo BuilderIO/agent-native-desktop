@@ -19,7 +19,7 @@ import { useComposerDraftStore } from "../composerDraftStore";
 import { dispatchPreviewAction, type PreviewAction } from "../components/preview/previewActionBus";
 import { isAppModalPage } from "../components/sidebar/mainAppLocation";
 import { createBrowserController, readAiBrowserSettings } from "../browser/browserController";
-import { isBrowserSurfaceFocused } from "../lib/previewFocus";
+import { isBrowserSurfaceFocused, isPanelFindAvailable } from "../lib/previewFocus";
 import {
   createNewThreadHandler,
   readLastUsedProjectKey,
@@ -36,7 +36,7 @@ import {
   revealPlainChat,
   toggleChatBesideApp,
 } from "../lib/revealChatPane";
-import { selectActiveRightPanel, useRightPanelStore } from "../rightPanelStore";
+import { isRightPanelOpen, selectActiveRightPanel, useRightPanelStore } from "../rightPanelStore";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { getClientSettings } from "../hooks/useSettings";
 import { selectProjectGroupingSettings } from "@t3tools/client-runtime/state/project-grouping";
@@ -286,8 +286,8 @@ export function installChatRouteCommands(router: AnyRouter): () => void {
       "preview.zoomIn": zoomCommand("zoom-in"),
       "preview.zoomOut": zoomCommand("zoom-out"),
       "preview.resetZoom": zoomCommand("reset-zoom"),
-      // Unclaimed, the browser's own find runs when no thread handles panel find.
       "preview.find": (event) => {
+        if (!isPanelFindAvailable()) return false;
         const environmentId = readRouteEnvironmentId();
         if (!environmentId || !canOperatePreview(environmentId)) return false;
         claim(event);
@@ -305,6 +305,7 @@ export function installChatRouteCommands(router: AnyRouter): () => void {
                 threadRef,
               ).terminalOpen
             : false,
+          rightPanelOpen: isRightPanelOpen(threadRef),
           previewOpen: readPreviewOpen(),
         };
       },

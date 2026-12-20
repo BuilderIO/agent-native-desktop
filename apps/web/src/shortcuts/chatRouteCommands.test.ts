@@ -6,7 +6,7 @@ import {
   shellAppKey,
   workspaceAppEntries,
 } from "@agent-native/shell";
-import { scopedThreadKey } from "@t3tools/client-runtime/environment";
+import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { showThreadTab, useLauncherThreads } from "../launcherThreadTabs";
 import { DEFAULT_CLIENT_SETTINGS, EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts";
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
@@ -26,6 +26,8 @@ import { provideEditableAppProject } from "../lib/editableAppProject";
 import * as storage from "../hooks/useLocalStorage";
 import * as threadActions from "../lib/chatThreadActions";
 import { NEW_CHAT_BESIDE_APP_ACTION } from "../lib/chatThreadActions";
+import * as previewFocus from "../lib/previewFocus";
+import { useRightPanelStore } from "../rightPanelStore";
 import * as entities from "../state/entities";
 import * as projectsState from "../state/projects";
 import * as session from "../state/session";
@@ -270,6 +272,26 @@ describe.each(["panel", "fullPage"] as const)("chat.new with an app open (%s)", 
 });
 
 describe("preview commands", () => {
+  it("reads the active thread's right panel visibility at shortcut time", () => {
+    const threadRef = scopeThreadRef(EnvironmentId.make("local"), ThreadId.make("panel-thread"));
+    const router = {
+      state: { matches: [{ params: threadRef }] },
+    } as unknown as AnyRouter;
+    using register = vi.spyOn(dispatcher, "registerCommands").mockReturnValue(() => {});
+    using stack = new DisposableStack();
+    const panels = useRightPanelStore.getState();
+    stack.defer(() => useRightPanelStore.setState(panels, true));
+    stack.defer(installChatRouteCommands(router));
+    const readContext = register.mock.calls.find((call) => call[1]?.context !== undefined)![1]!
+      .context!;
+
+    panels.toggle(threadRef, "diff");
+    expect(readContext()).toMatchObject({ rightPanelOpen: true, previewOpen: false });
+
+    panels.close(threadRef);
+    expect(readContext()).toMatchObject({ rightPanelOpen: false, previewOpen: false });
+  });
+
   it.each([
     { command: "preview.find", action: "find" },
     { command: "preview.refresh", action: "refresh" },
@@ -284,6 +306,7 @@ describe("preview commands", () => {
       );
     using stack = new DisposableStack();
     stack.defer(() => useComposerDraftStore.getState().clearDraftThread(draftId));
+    using _focus = vi.spyOn(previewFocus, "isPanelFindAvailable").mockReturnValue(true);
     using _scope = vi.spyOn(session, "readEnvironmentScope").mockReturnValue(true);
     using dispatch = vi.spyOn(previewActions, "dispatchPreviewAction").mockImplementation(() => {});
     using register = vi.spyOn(dispatcher, "registerCommands").mockReturnValue(() => {});
@@ -299,6 +322,7 @@ describe("preview commands", () => {
   });
 
   it("preview.find leaves the key unclaimed on non-thread chat routes", () => {
+    using _focus = vi.spyOn(previewFocus, "isPanelFindAvailable").mockReturnValue(true);
     using dispatch = vi.spyOn(previewActions, "dispatchPreviewAction").mockImplementation(() => {});
     using register = vi.spyOn(dispatcher, "registerCommands").mockReturnValue(() => {});
     const router = {

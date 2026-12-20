@@ -89,11 +89,11 @@ export function useWorktreeSetup(input: {
         })
       : null,
   );
-  const latestSnapshot = snapshotQuery.data;
+  const latestSnapshot = snapshotQuery.isSuccess ? snapshotQuery.data : undefined;
   const [heldFor, setHeldFor] = useState<{
     readonly routeThreadRef: ScopedThreadRef;
     readonly latestSnapshot: WorktreeSetupSnapshot | null | undefined;
-  }>({ routeThreadRef, latestSnapshot: null });
+  }>({ routeThreadRef, latestSnapshot: undefined });
   const routeChanged =
     heldFor.routeThreadRef.environmentId !== routeThreadRef.environmentId ||
     heldFor.routeThreadRef.threadId !== routeThreadRef.threadId;

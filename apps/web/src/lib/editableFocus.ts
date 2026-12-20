@@ -9,8 +9,10 @@ const EDITABLE_SELECTOR = [
 ].join(",");
 
 /** Includes focused descendants of open shadow roots, whose key events target the host. */
-export function isEditableFocused(target: EventTarget | null = document.activeElement): boolean {
-  let element = target instanceof Element ? target : null;
+export function isEditableFocused(
+  target: EventTarget | null = typeof document === "undefined" ? null : document.activeElement,
+): boolean {
+  let element = typeof Element !== "undefined" && target instanceof Element ? target : null;
   while (element?.shadowRoot?.activeElement) element = element.shadowRoot.activeElement;
   return element !== null && element.closest(EDITABLE_SELECTOR) !== null;
 }

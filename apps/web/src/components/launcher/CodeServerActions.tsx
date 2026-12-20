@@ -25,7 +25,7 @@ import { createPortal } from "react-dom";
 import { cn, randomUUID } from "~/lib/utils";
 import { primaryServerProvidersAtom } from "~/state/server";
 import { ProviderInstanceIcon } from "../chat/ProviderInstanceIcon";
-import { ComposerSurface } from "../chat/ComposerSurface";
+import { composerMainSurfaceClassName, ComposerSurface } from "../chat/ComposerSurface";
 import { ComposerSelectControl } from "../chat/ComposerControl";
 import { ComposerSubmitButton, ComposerSubmitIcon } from "../chat/ComposerSubmitButton";
 import { sidebarAppearance } from "./sidebarAppearance";
@@ -529,7 +529,10 @@ export function CodeServerActions({
                             submitQuestion();
                           }}
                         >
-                          <ComposerSurface.Main>
+                          <div
+                            data-chat-composer-main-surface="true"
+                            className={composerMainSurfaceClassName()}
+                          >
                             <div
                               data-chat-composer-body="true"
                               className="relative px-4 pb-2 pt-3.5 sm:pt-4"
@@ -627,7 +630,7 @@ export function CodeServerActions({
                                 <ComposerSubmitIcon />
                               </ComposerSubmitButton>
                             </div>
-                          </ComposerSurface.Main>
+                          </div>
                         </form>
                       </ComposerSurface.Host>
                     </ComposerSurface.Shell>
