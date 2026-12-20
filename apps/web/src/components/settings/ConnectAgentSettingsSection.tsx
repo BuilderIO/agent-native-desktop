@@ -73,15 +73,15 @@ export function ConnectAgentSettingsSection() {
     onCopy: () => {
       toastManager.add({
         type: "success",
-        title: gt("Prompt copied"),
-        description: gt("Paste it into Claude or ChatGPT to connect Agent-Native."),
+        title: gt`Prompt copied`,
+        description: gt`Paste it into Claude or ChatGPT to connect Agent-Native.`,
       });
     },
     onError: (error) => {
       toastManager.add(
         stackedThreadToast({
           type: "error",
-          title: gt("Could not copy setup prompt"),
+          title: gt`Could not copy setup prompt`,
           description: error.message,
         }),
       );
@@ -94,7 +94,7 @@ export function ConnectAgentSettingsSection() {
     onCopy: () => {
       toastManager.add({
         type: "success",
-        title: gt("MCP URL copied"),
+        title: gt`MCP URL copied`,
         description: mcpUrl,
       });
     },
@@ -102,7 +102,7 @@ export function ConnectAgentSettingsSection() {
       toastManager.add(
         stackedThreadToast({
           type: "error",
-          title: gt("Could not copy MCP URL"),
+          title: gt`Could not copy MCP URL`,
           description: error.message,
         }),
       );
@@ -110,13 +110,11 @@ export function ConnectAgentSettingsSection() {
   });
 
   return (
-    <SettingsSection id="connect-to-your-agent-section" title={gt("Connect to your agent")}>
+    <SettingsSection id="connect-to-your-agent-section" title={gt`Connect to your agent`}>
       <SettingsRow
         id={setting("connect-to-your-agent").id}
-        title={gt("Claude & ChatGPT (MCP)")}
-        description={gt(
-          "Copy the setup prompt into Claude or ChatGPT to connect your Agent-Native workspace and open apps inline.",
-        )}
+        title={gt`Claude & ChatGPT (MCP)`}
+        description={gt`Copy the setup prompt into Claude or ChatGPT to connect your Agent-Native workspace and open apps inline.`}
         control={
           <div className="flex flex-wrap items-center justify-end gap-2">
             <Button size="sm" variant="default" onClick={() => copyPrompt(setupPrompt, undefined)}>
@@ -125,17 +123,17 @@ export function ConnectAgentSettingsSection() {
               ) : (
                 <CopyIcon className="size-3.5" />
               )}
-              {isPromptCopied ? gt("Prompt copied") : gt("Copy setup prompt for Claude / ChatGPT")}
+              {isPromptCopied ? gt`Prompt copied` : gt`Copy setup prompt for Claude / ChatGPT`}
             </Button>
             <Button size="sm" variant="outline" onClick={() => copyMcpUrl(mcpUrl, undefined)}>
               {isUrlCopied ? <CheckIcon className="size-3.5" /> : <CopyIcon className="size-3.5" />}
-              {isUrlCopied ? gt("URL copied") : gt("Copy MCP URL")}
+              {isUrlCopied ? gt`URL copied` : gt`Copy MCP URL`}
             </Button>
           </div>
         }
       >
         <div className="mt-2.5 mb-2 flex min-w-0 items-center gap-2 rounded-lg border border-border bg-muted/50 px-3 py-2">
-          <span className="shrink-0 text-xs text-muted-foreground">{gt("MCP URL")}</span>
+          <span className="shrink-0 text-xs text-muted-foreground">{gt`MCP URL`}</span>
           <span className="min-w-0 flex-1 truncate font-mono text-xs text-foreground">
             {mcpUrl}
           </span>

@@ -23,16 +23,12 @@ export function LauncherErrorDetails({
     },
   });
   if (!detail) return null;
-  const draft = [
-    gt("{app} did not start.", { app: subject }),
-    summary,
-    "",
-    gt("Details:"),
-    detail,
-  ].join("\n");
+  const draft = [gt`${{ app: subject }} did not start.`, summary, "", gt`Details:`, detail].join(
+    "\n",
+  );
   return (
     <details className="text-xs">
-      <summary className="cursor-pointer font-medium">{gt("Show details")}</summary>
+      <summary className="cursor-pointer font-medium">{gt`Show details`}</summary>
       <pre className="mt-2 max-h-40 overflow-auto rounded-md bg-muted p-2 font-mono break-words whitespace-pre-wrap text-muted-foreground select-text">
         {detail}
       </pre>
@@ -43,7 +39,7 @@ export function LauncherErrorDetails({
         onClick={() => copyToClipboard(draft, undefined)}
       >
         {isCopied ? <CheckIcon /> : <CopyIcon />}
-        {isCopied ? gt("Copied") : gt("Copy help draft")}
+        {isCopied ? gt`Copied` : gt`Copy help draft`}
       </Button>
     </details>
   );

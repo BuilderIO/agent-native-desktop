@@ -166,7 +166,7 @@ export function TimelineProactiveCard({
                 return () => {
                   if (window.desktopBridge) {
                     const reportFailure = () => {
-                      toastManager.add({ type: "error", title: gt("Could not open the link") });
+                      toastManager.add({ type: "error", title: gt`Could not open the link` });
                     };
                     void showWorkspaceAppBesideChat(
                       app,
@@ -202,7 +202,7 @@ export function TimelineProactiveCard({
                 send(action.prompt, timeline.threadRef ?? undefined).catch((cause: unknown) =>
                   toastManager.add({
                     type: "error",
-                    title: gt("Could not send"),
+                    title: gt`Could not send`,
                     description: cause instanceof Error ? cause.message : undefined,
                   }),
                 );

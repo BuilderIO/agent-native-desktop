@@ -122,10 +122,8 @@ export function AssistantsSettings() {
       copyMcpUrl(mcpUrl);
       toastManager.add({
         type: "success",
-        title: gt("{name} added", { name: spec.label }),
-        description: gt("MCP link copied. Paste it into {name} connectors to reply in threads.", {
-          name: spec.label,
-        }),
+        title: gt`${{ name: spec.label }} added`,
+        description: gt`MCP link copied. Paste it into ${{ name: spec.label }} connectors to reply in threads.`,
       });
       if (spec.connectorsUrl) {
         openExternalUrl(spec.connectorsUrl);
@@ -133,11 +131,8 @@ export function AssistantsSettings() {
     } else {
       toastManager.add({
         type: "success",
-        title: gt("{name} added", { name: spec.label }),
-        description: gt("Tag @{handle} in any workspace app.", {
-          handle:
-            input.name !== undefined ? (input.handle ?? spec.defaultHandle) : spec.defaultHandle,
-        }),
+        title: gt`${{ name: spec.label }} added`,
+        description: gt`Tag @${{ handle: input.name !== undefined ? (input.handle ?? spec.defaultHandle) : spec.defaultHandle }} in any workspace app.`,
       });
     }
     return true;
@@ -147,25 +142,25 @@ export function AssistantsSettings() {
     <SettingsPageContainer searchTargetFallbacks={{ "local-assistants": "assistants" }}>
       <SettingsSection
         id="assistants"
-        title={gt("Assistants")}
+        title={gt`Assistants`}
         hideTitle
         headerAction={
           state && canSave ? (
             <Button size="sm" variant="outline" onClick={() => setPickerOpen(true)}>
               <PlusIcon aria-hidden />
-              {gt("Add assistant")}
+              {gt`Add assistant`}
             </Button>
           ) : null
         }
       >
         {environmentId === null ? (
-          <SettingsRow title={gt("Connect to an environment to manage assistants.")} />
+          <SettingsRow title={gt`Connect to an environment to manage assistants.`} />
         ) : state === null ? (
-          <SettingsRow title={error ?? gt("Loading assistants…")}>
+          <SettingsRow title={error ?? gt`Loading assistants…`}>
             {error === null ? <Spinner aria-hidden /> : null}
           </SettingsRow>
         ) : bots.length === 0 ? (
-          <SettingsRow title={gt("No assistants yet")} />
+          <SettingsRow title={gt`No assistants yet`} />
         ) : (
           bots.map((bot) => (
             <AssistantRow
@@ -271,7 +266,7 @@ function AssistantRow({
     onCopy: () => {
       toastManager.add({
         type: "success",
-        title: gt("MCP link copied"),
+        title: gt`MCP link copied`,
         description: mcpUrl,
       });
     },
@@ -286,8 +281,8 @@ function AssistantRow({
 
   const remove = async () => {
     const prompt = consumerExternal
-      ? gt('Disconnect "{name}"?', { name: bot.name })
-      : `${gt('Delete "{name}"?', { name: bot.name })}\n${gt("Its chat stays in your threads; its wake times stop.")}`;
+      ? gt`Disconnect "${{ name: bot.name }}"?`
+      : `${gt`Delete "${{ name: bot.name }}"?`}\n${gt`Its chat stays in your threads; its wake times stop.`}`;
     if (await requestConfirmDialog(prompt, { variant: "destructive" })) {
       await deleteBot({ environmentId, input: { id: bot.id } });
     }
@@ -324,19 +319,17 @@ function AssistantRow({
                 <Button
                   size="sm"
                   variant="ghost-muted"
-                  aria-label={gt("Continue in {name}", { name: providerSpec.defaultName })}
+                  aria-label={gt`Continue in ${{ name: providerSpec.defaultName }}`}
                   onClick={() => openExternalUrl(providerSpec.launchUrl!)}
                 />
               }
             >
               <ArrowUpRightIcon aria-hidden />
               <span className="hidden sm:inline">
-                {gt("Continue in {name}", { name: providerSpec.defaultName })}
+                {gt`Continue in ${{ name: providerSpec.defaultName }}`}
               </span>
             </TooltipTrigger>
-            <TooltipPopup>
-              {gt("Continue in {name}", { name: providerSpec.defaultName })}
-            </TooltipPopup>
+            <TooltipPopup>{gt`Continue in ${{ name: providerSpec.defaultName }}`}</TooltipPopup>
           </Tooltip>
         ) : canOpen || bot.threadId !== null ? (
           <Tooltip>
@@ -345,20 +338,20 @@ function AssistantRow({
                 <Button
                   size="sm"
                   variant="ghost-muted"
-                  aria-label={gt("Open thread")}
+                  aria-label={gt`Open thread`}
                   onClick={() => void openBot(bot)}
                 />
               }
             >
               <ArrowUpRightIcon aria-hidden />
-              <span className="hidden sm:inline">{gt("Open thread")}</span>
+              <span className="hidden sm:inline">{gt`Open thread`}</span>
             </TooltipTrigger>
-            <TooltipPopup>{gt("Open thread")}</TooltipPopup>
+            <TooltipPopup>{gt`Open thread`}</TooltipPopup>
           </Tooltip>
         ) : null}
         <CollapsibleTrigger
           className="group"
-          aria-label={gt("{name} options", { name: bot.name })}
+          aria-label={gt`${{ name: bot.name }} options`}
           render={<Button size="icon-sm" variant="ghost-muted" />}
         >
           <ChevronDownIcon
@@ -377,7 +370,7 @@ function AssistantRow({
                 ) : (
                   <CopyIcon aria-hidden className="size-3.5" />
                 )}
-                {isCopied ? gt("Copied MCP link") : gt("Copy MCP link")}
+                {isCopied ? gt`Copied MCP link` : gt`Copy MCP link`}
               </Button>
               {providerSpec?.connectorsUrl ? (
                 <Button
@@ -385,7 +378,7 @@ function AssistantRow({
                   variant="ghost-muted"
                   onClick={() => openExternalUrl(providerSpec.connectorsUrl!)}
                 >
-                  {gt("Connectors")}
+                  {gt`Connectors`}
                   <ArrowUpRightIcon aria-hidden className="size-3.5" />
                 </Button>
               ) : null}
@@ -419,12 +412,12 @@ function AssistantRow({
             <div className="flex items-center gap-2">
               {onEdit !== undefined ? (
                 <Button size="sm" variant="outline" onClick={onEdit}>
-                  {gt("Edit")}
+                  {gt`Edit`}
                 </Button>
               ) : null}
               {canDelete && !bot.isDefault ? (
                 <Button size="sm" variant="ghost-destructive" onClick={() => void remove()}>
-                  {consumerExternal ? gt("Disconnect") : gt("Delete")}
+                  {consumerExternal ? gt`Disconnect` : gt`Delete`}
                 </Button>
               ) : null}
             </div>

@@ -66,7 +66,7 @@ export function LocalWebAskDialog() {
     if (!pending || !chosen || !prompt.trim() || sending) return;
     setSending(true);
     setError("");
-    const failed = gt("Could not send this to the assistant. Try again.");
+    const failed = gt`Could not send this to the assistant. Try again.`;
     void deliverLocalWebMention({ id: pending.id, name: pending.app }, chosen, prompt)
       .then(
         (ok) => (ok ? setPending(null) : setError(failed)),
@@ -82,8 +82,8 @@ export function LocalWebAskDialog() {
           <DialogTitle>{pending?.title}</DialogTitle>
           <DialogDescription>
             {assistants.length > 0
-              ? gt("Review what will be sent. Nothing is sent until you press Send.")
-              : gt("Turn on a local assistant to send this.")}
+              ? gt`Review what will be sent. Nothing is sent until you press Send.`
+              : gt`Turn on a local assistant to send this.`}
           </DialogDescription>
         </DialogHeader>
         <DialogPanel>
@@ -95,7 +95,7 @@ export function LocalWebAskDialog() {
                   if (value) setHandle(value);
                 }}
               >
-                <SelectTrigger size="sm" aria-label={gt("Assistant")}>
+                <SelectTrigger size="sm" aria-label={gt`Assistant`}>
                   <SelectValue>{`@${chosen.name}`}</SelectValue>
                 </SelectTrigger>
                 <SelectPopup>
@@ -110,7 +110,7 @@ export function LocalWebAskDialog() {
             <Textarea
               rows={8}
               value={prompt}
-              aria-label={gt("Message to the assistant")}
+              aria-label={gt`Message to the assistant`}
               onChange={(event) => setPrompt(event.target.value)}
             />
             {error ? (
@@ -122,10 +122,10 @@ export function LocalWebAskDialog() {
         </DialogPanel>
         <DialogFooter>
           <Button variant="outline" size="sm" onClick={() => setPending(null)}>
-            {gt("Cancel")}
+            {gt`Cancel`}
           </Button>
           <Button size="sm" disabled={sending || !prompt.trim() || !chosen} onClick={send}>
-            {sending ? gt("Sending…") : gt("Send")}
+            {sending ? gt`Sending…` : gt`Send`}
           </Button>
         </DialogFooter>
       </DialogPopup>

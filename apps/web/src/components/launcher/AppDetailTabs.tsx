@@ -103,17 +103,17 @@ export function AppDetailTabs({
           className="flex w-fit max-w-full rounded-xl bg-muted p-1"
         >
           <Tabs.Tab value="overview" className={tabStyle}>
-            {gt("Overview")}
+            {gt`Overview`}
           </Tabs.Tab>
           <Tabs.Tab value="mods" className={tabStyle}>
-            {gt("Mods")}
+            {gt`Mods`}
           </Tabs.Tab>
         </Tabs.List>
       </div>
       <div className={`space-y-5 ${whileModOpen}`}>{children}</div>
       <section id="mods" ref={section} className="scroll-mt-16 space-y-5">
         <h2 className={`border-t pt-6 text-lg font-semibold tracking-tight ${whileModOpen}`}>
-          <StoreTitle>{gt("Mods")}</StoreTitle>
+          <StoreTitle>{gt`Mods`}</StoreTitle>
         </h2>
         {mods}
       </section>

@@ -88,9 +88,7 @@ export function T3Editor({
     catalog.installedPatches?.includes(requestedMod.patch);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Subscribe before the native view reports its initial dock state.
   useLayoutEffect(() => (visible ? subscribeToT3Window(setSeparate) : undefined), [visible]);
-  const separateCaptureReason = gt("Move {appName} back to this tab to capture its screen.", {
-    appName: T3_APP_NAME,
-  });
+  const separateCaptureReason = gt`Move ${{ appName: T3_APP_NAME }} back to this tab to capture its screen.`;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- register embedded T3 WebContentsView for explicit active-app capture.
   useLayoutEffect(() => {
     if (!visible) return;
@@ -115,7 +113,7 @@ export function T3Editor({
   }, [visible, separate, status.activeVersion, status.previewing, separateCaptureReason]);
   const slot = useLocalTab(
     visible && !drawer,
-    () => setError(gt("Could not display {appName}.", { appName: T3_APP_NAME })),
+    () => setError(gt`Could not display ${{ appName: T3_APP_NAME }}.`),
     appearance,
   );
   const refresh = useStableCallback((mod: SourceMod | null = selected) => {
@@ -190,7 +188,7 @@ export function T3Editor({
         setError(summary);
         setStartFailure({ summary, detail });
       } else {
-        setError(failure ?? gt("Couldn’t finish this step. Try again or review your changes."));
+        setError(failure ?? gt`Couldn’t finish this step. Try again or review your changes.`);
       }
       refresh();
     }
@@ -202,19 +200,17 @@ export function T3Editor({
     setReview(patch ? { patch } : null);
     setNote(
       !patch
-        ? gt("No changes found.")
+        ? gt`No changes found.`
         : expected
-          ? gt("Your edits changed. Review them again before continuing.")
-          : gt("You have unsaved changes. Review them before trying another mod."),
+          ? gt`Your edits changed. Review them again before continuing.`
+          : gt`You have unsaved changes. Review them before trying another mod.`,
     );
     return false;
   }
   function setupInterrupted(reply: Partial<SourceStatus>) {
     if (reply.setupIssue === "failed")
       setError(
-        gt("Could not set up {appName}. Check your connection and free space, then try again.", {
-          appName: T3_APP_NAME,
-        }),
+        gt`Could not set up ${{ appName: T3_APP_NAME }}. Check your connection and free space, then try again.`,
       );
     return !!reply.setupIssue;
   }
@@ -225,14 +221,14 @@ export function T3Editor({
   // Publishing never diverts to an unsaved draft: the agent is told to leave unsaved edits out.
   function edit(mod?: Pick<SourceMod, "instructions">, publish = false) {
     return run(
-      gt("Preparing {appName}…", { appName: T3_APP_NAME }),
+      gt`Preparing ${{ appName: T3_APP_NAME }}…`,
       async () => {
         if (mod && !publish && !(await checkDraft())) return;
         const reply = await source({ action: "prepare" });
         if (setupInterrupted(reply)) return;
         const { workspace } = reply;
         if (!workspace) {
-          setError(gt("Could not prepare {appName}. Try again.", { appName: T3_APP_NAME }));
+          setError(gt`Could not prepare ${{ appName: T3_APP_NAME }}. Try again.`);
           return;
         }
         await chat(workspace, mod?.instructions ?? "");
@@ -240,33 +236,33 @@ export function T3Editor({
         setStatus((prev) => ({ ...prev, prepared: true }));
         setEditor("t3", true, { source: workspace });
       },
-      gt("Could not open the mod chat. Check your local server and try again."),
+      gt`Could not open the mod chat. Check your local server and try again.`,
     );
   }
   useModRequest(t3App.id, edit);
   function inspect() {
     return run(
-      gt("Reading changes…"),
+      gt`Reading changes…`,
       async () => {
         const reply = await source({ action: "review" });
         if (setupInterrupted(reply)) return;
         const { patch } = reply;
         if (selected) selectSourceMod(null);
         setReview(patch ? { patch } : null);
-        if (!patch) setNote(gt("No changes found."));
+        if (!patch) setNote(gt`No changes found.`);
       },
-      gt("Could not read changes. Check that your edits are limited to apps/web/src."),
+      gt`Could not read changes. Check that your edits are limited to apps/web/src.`,
     );
   }
   function change(action: "save" | "discard" | "rollback") {
     return run(
-      gt("Updating {appName}…", { appName: T3_APP_NAME }),
+      gt`Updating ${{ appName: T3_APP_NAME }}…`,
       async () => {
         let reviewedPatch = review?.patch ?? previewPatch;
         if (action === "discard") {
           if (
             !(await requestConfirmDialog(
-              gt("Discard all unsaved changes to {appName}?", { appName: T3_APP_NAME }),
+              gt`Discard all unsaved changes to ${{ appName: T3_APP_NAME }}?`,
               {
                 variant: "destructive",
               },
@@ -283,7 +279,7 @@ export function T3Editor({
           if (!(await checkDraft())) return;
           if (
             !(await requestConfirmDialog(
-              gt("Restore the previous version of {appName}?", { appName: T3_APP_NAME }),
+              gt`Restore the previous version of ${{ appName: T3_APP_NAME }}?`,
             ))
           )
             return;
@@ -301,12 +297,12 @@ export function T3Editor({
         setPreviewPatch("");
         if (action === "save") {
           markStoreStep("customization-kept");
-          setNote(gt("Saved version"));
+          setNote(gt`Saved version`);
         }
         window.dispatchEvent(new Event("launcher-mods-changed"));
       },
       action === "save"
-        ? gt("Could not keep this preview. Review changes and build again.")
+        ? gt`Could not keep this preview. Review changes and build again.`
         : undefined,
     );
   }
@@ -319,7 +315,7 @@ export function T3Editor({
   function build(mod?: SourceMod) {
     if (mod && (incompatible || installed || status.updatePending)) return;
     return run(
-      mod ? gt("Applying mod…") : gt("Building preview…"),
+      mod ? gt`Applying mod…` : gt`Building preview…`,
       async () => {
         let patch = review?.patch;
         if (mod) {
@@ -340,15 +336,15 @@ export function T3Editor({
           patch = applied.patch;
           setReview(patch ? { patch } : null);
           if (patch && !applied.matchesMod) {
-            setNote(gt("The changes differ from this mod. Review them before building."));
+            setNote(gt`The changes differ from this mod. Review them before building.`);
             return;
           }
         } else if (!(await checkDraft(patch))) return;
         if (!patch) {
-          setNote(gt("No changes found."));
+          setNote(gt`No changes found.`);
           return;
         }
-        setBusy(gt("Building preview…"));
+        setBusy(gt`Building preview…`);
         const result = await source({ action: "preview", reviewedPatch: patch });
         if (setupInterrupted(result)) return;
         setStatus(result);
@@ -356,8 +352,8 @@ export function T3Editor({
         setReview(null);
       },
       mod
-        ? gt("Could not preview this mod. Review your changes or try editing with your agent.")
-        : gt("Could not build this preview. Check your changes with your agent and try again."),
+        ? gt`Could not preview this mod. Review your changes or try editing with your agent.`
+        : gt`Could not build this preview. Check your changes with your agent and try again.`,
     );
   }
   const reviewChanges = useStableCallback(() => {
@@ -381,13 +377,13 @@ export function T3Editor({
     ]);
   }, [visible, canUpdate, canReview, canRestore, updating, latest, reviewChanges, restorePrevious]);
   const savedBadge = status.reopenRequired ? (
-    <span className="text-sm text-muted-foreground">{gt("Saved version")}</span>
+    <span className="text-sm text-muted-foreground">{gt`Saved version`}</span>
   ) : (
     <InstalledMod />
   );
   const warning = (
     <p className="text-xs leading-relaxed text-muted-foreground">
-      {gt("Preview runs this code locally. Only build changes you trust.")}
+      {gt`Preview runs this code locally. Only build changes you trust.`}
     </p>
   );
   return (
@@ -449,12 +445,10 @@ export function T3Editor({
                 {catalog === "error" ? (
                   <div role="alert" className="space-y-2 text-xs text-muted-foreground">
                     <p>
-                      {gt("Could not load {appName} mods. Refresh to try again.", {
-                        appName: T3_APP_NAME,
-                      })}
+                      {gt`Could not load ${{ appName: T3_APP_NAME }} mods. Refresh to try again.`}
                     </p>
                     <Button variant="outline" size="sm" onClick={() => refresh()}>
-                      {gt("Retry")}
+                      {gt`Retry`}
                     </Button>
                   </div>
                 ) : !catalog ? (
@@ -490,9 +484,7 @@ export function T3Editor({
                         <ModCode patch={requestedMod.patch} />
                         {incompatible ? (
                           <p role="status" className="text-xs text-muted-foreground">
-                            {gt("This mod was made for another version of {appName}.", {
-                              appName: T3_APP_NAME,
-                            })}
+                            {gt`This mod was made for another version of ${{ appName: T3_APP_NAME }}.`}
                           </p>
                         ) : installed ? (
                           savedBadge
@@ -510,7 +502,7 @@ export function T3Editor({
                                 void build(requestedMod);
                               }}
                             >
-                              {gt("Build preview")}
+                              {gt`Build preview`}
                             </Button>
                           ) : null}
                           <Button
@@ -519,7 +511,7 @@ export function T3Editor({
                             onClick={() => void edit(requestedMod)}
                           >
                             <MessageSquareIcon />
-                            {gt("Adapt with agent")}
+                            {gt`Adapt with agent`}
                           </Button>
                         </div>
                         <StoreHighlights id={art} />
@@ -530,10 +522,10 @@ export function T3Editor({
                         {warning}
                         <div className="flex flex-wrap gap-2">
                           <Button className="flex-1" onClick={() => void build()}>
-                            {gt("Build preview")}
+                            {gt`Build preview`}
                           </Button>
                           <Button variant="outline" onClick={() => void change("discard")}>
-                            {gt("Discard")}
+                            {gt`Discard`}
                           </Button>
                         </div>
                       </>
@@ -542,19 +534,19 @@ export function T3Editor({
                         {status.previewing ? (
                           <div className="space-y-3 rounded-xl border bg-muted/40 p-3">
                             <div className="flex flex-wrap items-center justify-between gap-1">
-                              <p className="font-medium">{gt("Preview")}</p>
+                              <p className="font-medium">{gt`Preview`}</p>
                             </div>
                             <div className="flex flex-wrap gap-2">
                               <Button className="flex-1" onClick={() => void change("save")}>
                                 <CheckIcon />
-                                {gt("Keep")}
+                                {gt`Keep`}
                               </Button>
                               <Button
                                 className="flex-1"
                                 variant="outline"
                                 onClick={() => void change("discard")}
                               >
-                                {gt("Discard")}
+                                {gt`Discard`}
                               </Button>
                             </div>
                           </div>
@@ -582,7 +574,7 @@ export function T3Editor({
                             </div>
                             {!catalog.mods?.length && (
                               <p role="status" className="py-2 text-sm text-muted-foreground">
-                                {gt("No custom mods yet.")}
+                                {gt`No custom mods yet.`}
                               </p>
                             )}
                             <Button
@@ -591,7 +583,7 @@ export function T3Editor({
                               onClick={() => void edit()}
                             >
                               <PlusIcon />
-                              {gt("Create a mod")}
+                              {gt`Create a mod`}
                             </Button>
                           </>
                         )}

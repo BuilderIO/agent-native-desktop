@@ -72,7 +72,7 @@ export function McpSignInAction({
   };
   const done = () => {
     close();
-    toastManager.add({ type: "success", title: gt("Signed in to {server}", { server: name }) });
+    toastManager.add({ type: "success", title: gt`Signed in to ${{ server: name }}` });
   };
   const begin = async () => {
     const current = ++attempt.current;
@@ -113,7 +113,7 @@ export function McpSignInAction({
         </span>
       ) : (
         <InlineButton
-          aria-label={gt("Sign in to {server}", { server: name })}
+          aria-label={gt`Sign in to ${{ server: name }}`}
           onClick={(event) => {
             event.stopPropagation();
             void begin();
@@ -131,7 +131,7 @@ export function McpSignInAction({
       >
         <DialogPopup className="max-w-lg">
           <DialogHeader>
-            <DialogTitle>{gt("Sign in to {server}", { server: name })}</DialogTitle>
+            <DialogTitle>{gt`Sign in to ${{ server: name }}`}</DialogTitle>
             <DialogDescription>
               <T>
                 Approve access in your browser. It then opens a page that may not load: copy that

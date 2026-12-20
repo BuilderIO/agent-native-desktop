@@ -41,11 +41,11 @@ export function LocalBrowserFindBar(props: {
         />
         <TextInput
           autoFocus
-          accessibilityLabel={gt("Find on page")}
+          accessibilityLabel={gt`Find on page`}
           value={props.query}
           onChangeText={props.onChangeQuery}
           onSubmitEditing={props.onNext}
-          placeholder={gt("Find on page")}
+          placeholder={gt`Find on page`}
           placeholderTextColor={themeVariables["--color-foreground-muted"]}
           returnKeyType="search"
           autoCapitalize="none"
@@ -59,7 +59,7 @@ export function LocalBrowserFindBar(props: {
 
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel={gt("Previous match")}
+        accessibilityLabel={gt`Previous match`}
         disabled={props.totalMatches === 0}
         hitSlop={4}
         onPress={() => {
@@ -79,7 +79,7 @@ export function LocalBrowserFindBar(props: {
 
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel={gt("Next match")}
+        accessibilityLabel={gt`Next match`}
         disabled={props.totalMatches === 0}
         hitSlop={4}
         onPress={() => {
@@ -99,7 +99,7 @@ export function LocalBrowserFindBar(props: {
 
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel={gt("Done")}
+        accessibilityLabel={gt`Done`}
         hitSlop={4}
         onPress={() => {
           void Haptics.selectionAsync().catch(() => {});
@@ -107,7 +107,7 @@ export function LocalBrowserFindBar(props: {
         }}
         className="h-9 items-center justify-center px-2 active:opacity-70"
       >
-        <AppText className="text-sm font-t3-bold text-primary">{gt("Done")}</AppText>
+        <AppText className="text-sm font-t3-bold text-primary">{gt`Done`}</AppText>
       </Pressable>
     </Animated.View>
   );

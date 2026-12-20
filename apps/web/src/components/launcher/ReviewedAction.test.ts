@@ -1,6 +1,9 @@
 import { expect, it } from "vite-plus/test";
+import { getGT } from "gt-react/testing";
 import { firstSetupNote, previewLocked } from "./ReviewedAction";
 import type { ReviewedMod } from "./useReviewedMods";
+
+const testGt = await getGT();
 
 it("matches both editor and T3 preview lock messages", () => {
   expect(previewLocked({ disabledReason: "Keep or discard your preview first." })).toBe(true);
@@ -10,7 +13,7 @@ it("matches both editor and T3 preview lock messages", () => {
 });
 
 it("shows the first-setup note for a first Get but never for an update", () => {
-  const gt = ((text: string) => text) as Parameters<typeof firstSetupNote>[1];
+  const gt = testGt;
   const item: ReviewedMod = {
     id: "excalidraw:a",
     appId: "excalidraw",
@@ -28,7 +31,7 @@ it("shows the first-setup note for a first Get but never for an update", () => {
 });
 
 it("follows the host's stage instead of staying on the download note", () => {
-  const gt = ((text: string) => text) as Parameters<typeof firstSetupNote>[1];
+  const gt = testGt;
   const item: ReviewedMod = {
     id: "excalidraw:a",
     appId: "excalidraw",
@@ -55,11 +58,11 @@ it("follows the host's stage instead of staying on the download note", () => {
       cold: false,
       lastMs: 240_000,
     }),
-  ).toBe("Last build took {duration}.");
+  ).toBe("Last build took 4 minutes.");
 });
 
 it("makes no first-time claim in any phase", () => {
-  const gt = ((text: string) => text) as Parameters<typeof firstSetupNote>[1];
+  const gt = testGt;
   const item: ReviewedMod = {
     id: "figcraft:a",
     appId: "figcraft",

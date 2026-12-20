@@ -46,17 +46,17 @@ export function useMailShortcutMenu(entry: ShellAppEntry) {
         >
           {shortcut?.saved ? <MailIcon /> : <BookmarkIcon />}
           {shortcut === undefined
-            ? gt("Checking mailbox…")
+            ? gt`Checking mailbox…`
             : shortcut === null
-              ? gt("Unread shortcut unavailable")
+              ? gt`Unread shortcut unavailable`
               : shortcut?.saved
-                ? gt("Open unread mail")
-                : gt("Save unread mail shortcut")}
+                ? gt`Open unread mail`
+                : gt`Save unread mail shortcut`}
         </MenuItem>
         {shortcut?.saved ? (
           <MenuItem disabled={busy} closeOnClick={false} onClick={() => void run("remove")}>
             <BookmarkMinusIcon />
-            {gt("Remove unread mail shortcut")}
+            {gt`Remove unread mail shortcut`}
           </MenuItem>
         ) : null}
       </>

@@ -284,7 +284,7 @@ function CompanionPanel(props: {
           >
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel={gt("Show {name}", { name: companion.name })}
+              accessibilityLabel={gt`Show ${{ name: companion.name }}`}
               onPress={() => setCompanionMode(key, "app")}
               className="max-w-[60%] active:opacity-80"
             >
@@ -381,7 +381,7 @@ function AppPicker(props: { readonly companionKey: string; readonly top: number 
     >
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel={gt("Apps")}
+        accessibilityLabel={gt`Apps`}
         onPress={() => setOpen((value) => !value)}
         className="size-11 items-center justify-center rounded-full bg-subtle"
       >
@@ -398,7 +398,7 @@ function AppPicker(props: { readonly companionKey: string; readonly top: number 
             <Pressable
               key={app.app}
               accessibilityRole="button"
-              accessibilityLabel={gt("Show {name}", { name: app.name })}
+              accessibilityLabel={gt`Show ${{ name: app.name }}`}
               onPress={() => {
                 setOpen(false);
                 showCompanion(props.companionKey, { ...app, url: app.baseUrl });

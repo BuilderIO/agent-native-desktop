@@ -115,10 +115,10 @@ export function BuilderProviderCard(props: BuilderProviderCardProps) {
   const busy = connection.state === "preparing";
   const actionLabel =
     connection.state === "needs-attention"
-      ? gt("Reconnect")
+      ? gt`Reconnect`
       : connection.state === "waiting" || connection.state === "expired"
-        ? gt("Try again")
-        : gt("Connect");
+        ? gt`Try again`
+        : gt`Connect`;
 
   if (props.mode === "list") {
     return (
@@ -135,7 +135,7 @@ export function BuilderProviderCard(props: BuilderProviderCardProps) {
             type="button"
             className="absolute inset-0 cursor-pointer rounded-md outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
             onClick={props.onSelect}
-            aria-label={gt("Select {name}", { name: BUILDER_PROVIDER_DISPLAY_NAME })}
+            aria-label={gt`Select ${{ name: BUILDER_PROVIDER_DISPLAY_NAME }}`}
             aria-pressed={props.selected}
           />
           <BuilderIcon />
@@ -167,7 +167,7 @@ export function BuilderProviderCard(props: BuilderProviderCardProps) {
   return (
     <SettingsSection title={BUILDER_PROVIDER_DISPLAY_NAME} icon={<BuilderIcon />}>
       <SettingsRow
-        title={gt("Status")}
+        title={gt`Status`}
         description={connection.description}
         control={
           props.readOnly ? null : (

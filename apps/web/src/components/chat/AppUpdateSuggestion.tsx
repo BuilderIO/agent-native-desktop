@@ -53,7 +53,7 @@ function SuggestionChip({
           setError(null);
           await onSend(suggestion.prompt).catch(() => {
             setSent(false);
-            setError(gt("Could not send. Try again."));
+            setError(gt`Could not send. Try again.`);
           });
         }}
       >

@@ -66,9 +66,7 @@ export function VoiceNativeSettings() {
       }
     } catch (failure) {
       if (generation === setupGeneration.current)
-        setVoiceError(
-          failure instanceof Error ? failure.message : gt("Voice setup could not open."),
-        );
+        setVoiceError(failure instanceof Error ? failure.message : gt`Voice setup could not open.`);
     }
     if (generation === setupGeneration.current) {
       setupOpening.current = false;
@@ -84,7 +82,7 @@ export function VoiceNativeSettings() {
     setSetupAppBundlePath(undefined);
     void setupClient
       ?.close()
-      .catch(() => setVoiceError(gt("Voice setup cleanup could not be confirmed.")));
+      .catch(() => setVoiceError(gt`Voice setup cleanup could not be confirmed.`));
   };
   const setVoiceEnabled = useStableCallback(async (enabled: boolean) => {
     if (!api?.setVoiceEnabled || voiceMutationPending.current) return;
@@ -95,14 +93,14 @@ export function VoiceNativeSettings() {
     try {
       const result = await api.setVoiceEnabled(enabled);
       if (result.status !== "ok") {
-        setVoiceError(gt("Voice dictation is unavailable. Check your workspace sign-in."));
+        setVoiceError(gt`Voice dictation is unavailable. Check your workspace sign-in.`);
       } else {
         setVoice(result);
         if (result.setupRequired) await openVoiceSetup();
         else if (result.error) setVoiceError(result.error);
       }
     } catch {
-      setVoiceError(gt("Could not update voice dictation. Try again."));
+      setVoiceError(gt`Could not update voice dictation. Try again.`);
     }
     voiceReadGeneration.current++;
     voiceMutationPending.current = false;
@@ -125,9 +123,9 @@ export function VoiceNativeSettings() {
     try {
       const result = await api.setLaunchAtLogin(enabled);
       if (result.status === "ok") setVoice(result);
-      else setVoiceError(gt("Could not change launch at login. Try again."));
+      else setVoiceError(gt`Could not change launch at login. Try again.`);
     } catch {
-      setVoiceError(gt("Could not change launch at login. Try again."));
+      setVoiceError(gt`Could not change launch at login. Try again.`);
     }
     voiceReadGeneration.current++;
     voiceMutationPending.current = false;
@@ -191,7 +189,7 @@ export function VoiceNativeSettings() {
     <>
       {voice?.status === "ok" && (
         <SettingsRow
-          title={gt("Voice dictation")}
+          title={gt`Voice dictation`}
           control={
             <Button
               size="xs"
@@ -205,10 +203,10 @@ export function VoiceNativeSettings() {
               onClick={() => void setVoiceEnabled(!voice.enabled)}
             >
               {voiceTogglePending
-                ? gt("Updating voice dictation")
+                ? gt`Updating voice dictation`
                 : voice.enabled
-                  ? gt("Disable voice dictation")
-                  : gt("Enable voice dictation")}
+                  ? gt`Disable voice dictation`
+                  : gt`Enable voice dictation`}
             </Button>
           }
         />
@@ -223,7 +221,7 @@ export function VoiceNativeSettings() {
               void openVoiceSetup();
             }}
           >
-            {setupPending ? gt("Opening voice setup…") : gt("Run guided voice setup")}
+            {setupPending ? gt`Opening voice setup…` : gt`Run guided voice setup`}
           </Button>
         </div>
       )}
@@ -282,10 +280,10 @@ export function VoiceNativeSettings() {
                   if (result.status === "ok") setVoice(result);
                   else
                     setVoiceError(
-                      gt("Voice settings are unavailable. Check your workspace sign-in."),
+                      gt`Voice settings are unavailable. Check your workspace sign-in.`,
                     );
                 })
-                .catch(() => setVoiceError(gt("Could not update voice settings.")))
+                .catch(() => setVoiceError(gt`Could not update voice settings.`))
                 .finally(() => setVoiceUpdating(false));
             }}
           />
@@ -296,8 +294,8 @@ export function VoiceNativeSettings() {
       ) : (
         <p className="px-3 py-3 text-xs text-muted-foreground sm:px-4">
           {voice == null && api?.voicePreferences
-            ? gt("Loading voice settings…")
-            : gt("Sign in to a Voice workspace to change settings.")}
+            ? gt`Loading voice settings…`
+            : gt`Sign in to a Voice workspace to change settings.`}
         </p>
       )}
       {voiceError && (

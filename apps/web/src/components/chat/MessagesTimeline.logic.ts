@@ -1,7 +1,10 @@
 import type { ReceiptRow } from "@t3tools/client-runtime/work-log/action-receipt";
 import * as DateTime from "effect/DateTime";
-import { msg } from "gt-react";
-import { worktreeSetupAgentStarted } from "@t3tools/client-runtime/worktree-setup";
+import { msg, plural, part } from "gt-react";
+import {
+  worktreeSetupAgentStarted,
+  worktreeSetupSettledTurn,
+} from "@t3tools/client-runtime/worktree-setup";
 import { resolveUserMessagePresentation } from "@t3tools/client-runtime/user-message";
 import {
   isLiveSubagentTurnItem,
@@ -209,10 +212,13 @@ export function workEntryDisplayLabel(
     return entry.changedFiles!.length === 1
       ? path
       : resolve(
-          msg("{count, plural, one {{path} +{count} more} other {{path} +{count} more}}", {
-            path,
-            count: entry.changedFiles!.length - 1,
-          }),
+          msg`${plural(
+            { count: entry.changedFiles!.length - 1 },
+            {
+              one: part`${{ path }} +${{ count: entry.changedFiles!.length - 1 }} more`,
+              other: part`${{ path }} +${{ count: entry.changedFiles!.length - 1 }} more`,
+            },
+          )}`,
         );
   }
   if (action === "read" && !entry.viewedImagePath) {
@@ -278,14 +284,14 @@ export function liveWorkEntryLabel(
     }
     return resolve(
       status === "inProgress"
-        ? msg("Running {program}", { program })
+        ? msg`Running ${{ program }}`
         : status === "failed"
-          ? msg("Failed {program}", { program })
+          ? msg`Failed ${{ program }}`
           : status === "declined"
-            ? msg("Declined {program}", { program })
+            ? msg`Declined ${{ program }}`
             : status === "stopped"
-              ? msg("Stopped {program}", { program })
-              : msg("Ran {program}", { program }),
+              ? msg`Stopped ${{ program }}`
+              : msg`Ran ${{ program }}`,
     );
   }
   return (
@@ -1350,9 +1356,7 @@ function deriveTurnFolds(input: {
         entryIds: new Set(entries.map((entry) => entry.id)),
         label:
           segmentMs !== null
-            ? resolve(
-                msg("Continued for {duration}", { duration: formatDuration(segmentMs, resolve) }),
-              )
+            ? resolve(msg`Continued for ${{ duration: formatDuration(segmentMs, resolve) }}`)
             : resolve(msg("Continued")),
       });
     }
@@ -1904,7 +1908,7 @@ export function deriveMessagesTimelineRows(
     const reason = compactionRuns.get(runId);
     if (reason !== undefined) return resolve(IDLE_COMPACTION_TITLES[reason]);
     const age = resumeCompactionAgeByEntryId.get(entryId);
-    return age ? resolve(msg("Context compacted after {age} idle", { age })) : undefined;
+    return age ? resolve(msg`Context compacted after ${{ age }} idle`) : undefined;
   };
   const activeCompactionEntry = timelineEntries.find(
     (entry): entry is Extract<TimelineEntry, { kind: "work" }> =>
@@ -1948,9 +1952,12 @@ export function deriveMessagesTimelineRows(
     endedRunId !== null &&
     timelineEntries.findLastIndex((entry) => timelineEntryRunId(entry) === endedRunId) >=
       activeTurnHeaderIndex;
+  const workingRowSuppressed =
+    compactionOnlyRunFinished ||
+    zenAnswerLanded ||
+    (runningCompactionRunId !== null && activeCompactionRunId === null);
   const appendWorkingRow = () => {
-    if (compactionOnlyRunFinished || zenAnswerLanded) return;
-    if (runningCompactionRunId !== null && activeCompactionRunId === null) return;
+    if (workingRowSuppressed) return;
     nextRows.push({
       kind: "working",
       id: "working-indicator-row",
@@ -2448,7 +2455,14 @@ export function deriveMessagesTimelineRows(
   const setupOwnsWorkingSlot =
     !setupHandedOff &&
     (input.worktreeSetup?.phase === "running" || input.worktreeSetup?.phase === "done");
-  if (input.worktreeSetup && (!setupHandedOff || input.worktreeSetup.phase !== "running")) {
+  // A working row carries running background setup as a chip, so the card shows only without one.
+  const workingRowCarriesSetup =
+    nextRows.some((row) => row.kind === "working") ||
+    (input.isWorking && !workingRowSuppressed && activeTurnHeaderIndex === timelineEntries.length);
+  if (
+    input.worktreeSetup &&
+    (!setupHandedOff || input.worktreeSetup.phase !== "running" || !workingRowCarriesSetup)
+  ) {
     const setupRow = {
       kind: "worktree-setup",
       id: WORKTREE_SETUP_ROW_ID,
@@ -2456,13 +2470,25 @@ export function deriveMessagesTimelineRows(
       snapshot: input.worktreeSetup,
       embedded: setupHandedOff,
     } as const;
-    const firstUserRowIndex = nextRows.findIndex(
-      (row) => row.kind === "message" && row.message.role === "user",
+    const userRows = nextRows.flatMap((row, index) =>
+      row.kind === "message" && row.message.role === "user"
+        ? [{ index, sentAt: row.createdAt }]
+        : [],
     );
+    const firstUserRowIndex = userRows[0]?.index ?? -1;
     const workingRowIndex = setupOwnsWorkingSlot
       ? nextRows.findIndex((row) => row.kind === "working")
       : -1;
-    if (workingRowIndex >= 0) {
+    // A background setup that settles after a follow-up belongs at the end of that turn.
+    const lateTurn = setupHandedOff
+      ? worktreeSetupSettledTurn(
+          input.worktreeSetup,
+          userRows.map((row) => row.sentAt),
+        )
+      : -1;
+    if (lateTurn > 0) {
+      nextRows.splice(userRows[lateTurn + 1]?.index ?? nextRows.length, 0, setupRow);
+    } else if (workingRowIndex >= 0) {
       nextRows.splice(workingRowIndex + 1, 0, setupRow);
     } else {
       const insertAt = firstUserRowIndex >= 0 ? firstUserRowIndex + 1 : nextRows.length;

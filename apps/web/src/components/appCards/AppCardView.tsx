@@ -73,7 +73,7 @@ export function AppCardView({
   const doneLabel = completed ? (
     <div className="flex items-center gap-2 text-sm text-muted-foreground">
       <IconCheck aria-hidden="true" className="size-4" />
-      {card.status === "done" ? gt("Done") : gt("Applied")}
+      {card.status === "done" ? gt`Done` : gt`Applied`}
     </div>
   ) : null;
   if (liveApp) {
@@ -87,7 +87,7 @@ export function AppCardView({
           <div className="flex flex-wrap gap-1.5">
             {onExpand === undefined ? null : (
               <Button size="sm-pill" variant="secondary" onClick={onExpand}>
-                {gt("Open {app}", { app: card.app })}
+                {gt`Open ${{ app: card.app }}`}
                 <IconArrowUpRight aria-hidden="true" />
               </Button>
             )}
@@ -121,7 +121,7 @@ export function AppCardView({
             <span>{card.app}</span>
             {card.status === "snoozed" ? (
               <span className="rounded-full bg-secondary px-2 py-0.5 text-secondary-foreground">
-                {gt("Snoozed")}
+                {gt`Snoozed`}
               </span>
             ) : null}
           </div>
@@ -141,7 +141,7 @@ export function AppCardView({
           </p>
           {(editable || card.cardKind === "slack_reply") && !completed ? (
             <Textarea
-              aria-label={gt("Draft")}
+              aria-label={gt`Draft`}
               value={draft}
               onChange={(event) => updateDraft(event.target.value)}
               rows={4}
@@ -175,7 +175,7 @@ export function AppCardView({
           )}
           {onExpand === undefined ? null : (
             <Button size="sm" variant="ghost" onClick={onExpand}>
-              {gt("Expand")}
+              {gt`Expand`}
               <IconArrowUpRight aria-hidden="true" />
             </Button>
           )}

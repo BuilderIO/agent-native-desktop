@@ -83,7 +83,7 @@ export function LocalBrowserNewTab(props: {
             {props.onFocusAddress ? (
               <Pressable
                 accessibilityRole="button"
-                accessibilityLabel={gt("Search or enter website")}
+                accessibilityLabel={gt`Search or enter website`}
                 onPress={() => {
                   void Haptics.selectionAsync().catch(() => {});
                   props.onFocusAddress?.();
@@ -129,13 +129,13 @@ export function LocalBrowserNewTab(props: {
                   shouldOpenOnLongPress
                   actions={[
                     ...(props.onOpenInNewTab
-                      ? [{ id: "new-tab", title: gt("Open in new tab"), image: "plus" }]
+                      ? [{ id: "new-tab", title: gt`Open in new tab`, image: "plus" }]
                       : []),
                     ...(item.bookmarkId && props.onRemoveBookmark
                       ? [
                           {
                             id: "remove",
-                            title: gt("Remove bookmark"),
+                            title: gt`Remove bookmark`,
                             image: "trash",
                             attributes: { destructive: true as const },
                           },
@@ -183,7 +183,7 @@ export function LocalBrowserNewTab(props: {
           <View className="flex-row items-center gap-2.5">
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel={gt("Bookmarks")}
+              accessibilityLabel={gt`Bookmarks`}
               onPress={() => {
                 void Haptics.selectionAsync().catch(() => {});
                 props.onOpenLibrary?.("bookmarks");
@@ -210,7 +210,7 @@ export function LocalBrowserNewTab(props: {
 
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel={gt("History")}
+              accessibilityLabel={gt`History`}
               onPress={() => {
                 void Haptics.selectionAsync().catch(() => {});
                 props.onOpenLibrary?.("history");

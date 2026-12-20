@@ -39,7 +39,7 @@ export function useBrowserApprovalActions(environmentId: EnvironmentId) {
       if (!isAtomCommandInterrupted(result)) {
         toastManager.add({
           type: "error",
-          title: gt("Could not send your answer"),
+          title: gt`Could not send your answer`,
           description: thrownErrorMessage(squashAtomCommandFailure(result), m) ?? undefined,
         });
       }

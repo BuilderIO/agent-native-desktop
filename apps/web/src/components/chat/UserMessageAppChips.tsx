@@ -58,7 +58,7 @@ export function UserMessageAppChips(props: { text: string; runId: string | null 
   return (
     <MessageAppChips
       entries={chips}
-      openLabel={(entry) => gt("Open {name}", { name: entry.displayName })}
+      openLabel={(entry) => gt`Open ${{ name: entry.displayName }}`}
       onOpen={(entry) => {
         const key = threadRef && scopedThreadKey(threadRef);
         void openTaggedApp(entry, threadRef, () => !key || key === threadSelection.current)
@@ -70,9 +70,7 @@ export function UserMessageAppChips(props: { text: string; runId: string | null 
               );
             }
           })
-          .catch(() =>
-            reportWorkspaceAppError(gt("Could not open {name}.", { name: entry.displayName })),
-          );
+          .catch(() => reportWorkspaceAppError(gt`Could not open ${{ name: entry.displayName }}.`));
       }}
     />
   );

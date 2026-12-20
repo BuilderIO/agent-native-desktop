@@ -53,9 +53,7 @@ export function LocalBrowserSuggestions(props: {
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={
-            directUrl
-              ? gt("Go to {address}", { address: trimmed })
-              : gt("Search for {query}", { query: trimmed })
+            directUrl ? gt`Go to ${{ address: trimmed }}` : gt`Search for ${{ query: trimmed }}`
           }
           onPress={() => {
             void Haptics.selectionAsync().catch(() => {});
@@ -108,9 +106,7 @@ export function LocalBrowserSuggestions(props: {
                 <Pressable
                   key={`tab:${suggestion.url}`}
                   accessibilityRole="button"
-                  accessibilityLabel={gt("Switch to tab {title}", {
-                    title: suggestion.title || suggestion.url,
-                  })}
+                  accessibilityLabel={gt`Switch to tab ${{ title: suggestion.title || suggestion.url }}`}
                   onPress={() => {
                     void Haptics.selectionAsync().catch(() => {});
                     props.onPick(suggestion);

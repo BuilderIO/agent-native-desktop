@@ -36,14 +36,12 @@ export function MacHandoffDestinationBar() {
 
   const statusLine =
     selectedDestination.availability === "ready"
-      ? gt("Connected · Requests require approval on {name}", { name: selectedDestination.name })
+      ? gt`Connected · Requests require approval on ${{ name: selectedDestination.name }}`
       : selectedDestination.availability === "offline"
-        ? gt("Offline · Reconnect {name} to send requests", { name: selectedDestination.name })
+        ? gt`Offline · Reconnect ${{ name: selectedDestination.name }} to send requests`
         : selectedDestination.availability === "read_only"
-          ? gt("Read-only access · Grant maintain permission to send requests")
-          : gt("Connect to the latest Agent-Native desktop app on {name} for Mac mods.", {
-              name: selectedDestination.name,
-            });
+          ? gt`Read-only access · Grant maintain permission to send requests`
+          : gt`Connect to the latest Agent-Native desktop app on ${{ name: selectedDestination.name }} for Mac mods.`;
 
   const openReviewForRequest = async () => {
     if (!visibleRequest || visibleRequest.targetKind === "app") return;
@@ -78,19 +76,19 @@ export function MacHandoffDestinationBar() {
         </View>
         {destinations.length > 1 ? (
           <Menu
-            accessibilityLabel={gt("Choose paired Mac destination")}
+            accessibilityLabel={gt`Choose paired Mac destination`}
             shouldOpenOnLongPress={false}
             actions={destinations.map((destination) => ({
               id: destination.environmentId,
               title: destination.name,
               subtitle:
                 destination.availability === "ready"
-                  ? gt("Connected")
+                  ? gt`Connected`
                   : destination.availability === "offline"
-                    ? gt("Offline")
+                    ? gt`Offline`
                     : destination.availability === "read_only"
-                      ? gt("Read-only")
-                      : gt("Update required"),
+                      ? gt`Read-only`
+                      : gt`Update required`,
               state:
                 destination.environmentId === selectedDestination.environmentId ? "on" : undefined,
             }))}
@@ -101,7 +99,7 @@ export function MacHandoffDestinationBar() {
               if (target) selectDestination(target.environmentId);
             }}
           >
-            <Chip label={gt("Switch")} trailingIcon="chevron.down" size="small" />
+            <Chip label={gt`Switch`} trailingIcon="chevron.down" size="small" />
           </Menu>
         ) : null}
       </View>
@@ -109,7 +107,7 @@ export function MacHandoffDestinationBar() {
       {handoff.error ? (
         <View className="gap-2">
           <Notice tone="danger" icon="exclamationmark.triangle" message={handoff.error} />
-          <Button size="compact" tone="secondary" label={gt("Retry")} onPress={handoff.refresh} />
+          <Button size="compact" tone="secondary" label={gt`Retry`} onPress={handoff.refresh} />
         </View>
       ) : null}
 
@@ -145,21 +143,18 @@ export function MacHandoffDestinationBar() {
             <View className="min-w-0 flex-1">
               <Text className="text-xs font-t3-bold text-foreground" numberOfLines={1}>
                 {visibleRequest.stage === "awaiting_approval"
-                  ? gt("Waiting for approval on {mac}", { mac: selectedDestination.name })
+                  ? gt`Waiting for approval on ${{ mac: selectedDestination.name }}`
                   : visibleRequest.stage === "running"
-                    ? gt("Running on {mac}", { mac: selectedDestination.name })
+                    ? gt`Running on ${{ mac: selectedDestination.name }}`
                     : visibleRequest.stage === "ready_for_review"
-                      ? gt("{name} ready for review", { name: visibleRequest.targetName })
+                      ? gt`${{ name: visibleRequest.targetName }} ready for review`
                       : visibleRequest.stage === "completed"
-                        ? gt("{name} updated on {mac}", {
-                            name: visibleRequest.targetName,
-                            mac: selectedDestination.name,
-                          })
+                        ? gt`${{ name: visibleRequest.targetName }} updated on ${{ mac: selectedDestination.name }}`
                         : visibleRequest.stage === "declined"
-                          ? gt("Declined on {mac}", { mac: selectedDestination.name })
+                          ? gt`Declined on ${{ mac: selectedDestination.name }}`
                           : visibleRequest.stage === "cancelled"
-                            ? gt("Request cancelled")
-                            : gt("{name} request failed", { name: visibleRequest.targetName })}
+                            ? gt`Request cancelled`
+                            : gt`${{ name: visibleRequest.targetName }} request failed`}
               </Text>
               {visibleRequest.message ? (
                 <Text className="text-xs text-foreground-muted" numberOfLines={2}>
@@ -174,10 +169,8 @@ export function MacHandoffDestinationBar() {
               <Button
                 size="compact"
                 tone="secondary"
-                label={gt("Cancel")}
-                accessibilityLabel={gt("Cancel {name} request", {
-                  name: visibleRequest.targetName,
-                })}
+                label={gt`Cancel`}
+                accessibilityLabel={gt`Cancel ${{ name: visibleRequest.targetName }} request`}
                 onPress={() => void handoff.cancelRequest(visibleRequest.requestId)}
               />
             ) : null}
@@ -189,13 +182,13 @@ export function MacHandoffDestinationBar() {
                 <Button
                   size="compact"
                   tone="primary"
-                  label={gt("Review changes")}
+                  label={gt`Review changes`}
                   onPress={() => void openReviewForRequest()}
                 />
                 <Button
                   size="compact"
                   tone="secondary"
-                  label={gt("Discard")}
+                  label={gt`Discard`}
                   disabled={handoff.submitting}
                   onPress={() => {
                     if (visibleRequest.targetKind !== "app") {
@@ -213,7 +206,7 @@ export function MacHandoffDestinationBar() {
               <Button
                 size="compact"
                 tone="text"
-                label={gt("Dismiss")}
+                label={gt`Dismiss`}
                 onPress={() => setDismissedRequestId(visibleRequest.requestId)}
               />
             ) : null}

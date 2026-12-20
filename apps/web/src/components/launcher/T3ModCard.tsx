@@ -86,7 +86,7 @@ export function T3ModComparison({ name }: { name: string }) {
     <div className="space-y-2">
       <ModScreenshot name={name} id="rows" />
       <p className="text-xs text-muted-foreground">
-        {gt("The single-line layout hides project and computer names.")}
+        {gt`The single-line layout hides project and computer names.`}
       </p>
     </div>
   );
@@ -174,7 +174,7 @@ export function InstalledMod() {
   return (
     <span className="flex items-center gap-1 text-xs font-medium text-muted-foreground">
       <CheckIcon className="size-3.5" />
-      {gt("Installed")}
+      {gt`Installed`}
     </span>
   );
 }
@@ -237,7 +237,7 @@ export function T3ModCard({
   const action = useReviewedAction(item, reviewed);
   const opening =
     pending && !action?.pending && !action?.adapt ? (
-      <ReviewedProgress label={gt("Preparing…")} name={mod.name} onCancel={onCancel} />
+      <ReviewedProgress label={gt`Preparing…`} name={mod.name} onCancel={onCancel} />
     ) : null;
   const reopen = action?.reopen || (!item && current?.reopenRequired);
   return (
@@ -259,17 +259,17 @@ export function T3ModCard({
           <ReviewedAction item={item} controller={reviewed} />
         ) : reopen ? (
           <span role="status" className="text-xs text-muted-foreground">
-            {gt("Reopen to finish updating")}
+            {gt`Reopen to finish updating`}
           </span>
         ) : installed ? (
           <InstalledMod />
         ) : (
           <StoreActionButton
             installed={false}
-            aria-label={gt("Get {name}", { name: mod.name })}
+            aria-label={gt`Get ${{ name: mod.name }}`}
             onClick={onSelect}
           >
-            {gt("Get")}
+            {gt`Get`}
           </StoreActionButton>
         ))
       }
@@ -286,7 +286,7 @@ export function ModCode({ patch }: { readonly patch: string }) {
       <summary className="flex cursor-pointer list-none flex-wrap items-center gap-x-2 text-xs font-medium text-muted-foreground hover:text-foreground">
         <span className="flex items-center gap-1">
           <ChevronRightIcon className="size-3.5 group-open/code:rotate-90" />
-          {gt("View code")}
+          {gt`View code`}
         </span>
         <ModPatchSummary patch={patch} />
       </summary>

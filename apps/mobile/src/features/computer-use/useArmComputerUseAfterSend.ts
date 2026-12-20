@@ -49,8 +49,8 @@ export function useArmComputerUseAfterSend() {
         await wait(delay);
       }
       Dialog.alert(
-        gt("Could not turn on computer use"),
-        gt("The agent will ask before it uses your computer."),
+        gt`Could not turn on computer use`,
+        gt`The agent will ask before it uses your computer.`,
       );
     };
   };

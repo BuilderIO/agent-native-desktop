@@ -56,8 +56,8 @@ export function LocalWebEditMenu({
     return run(async () => {
       const question =
         kind === "Discard"
-          ? gt("Discard changes and restore the saved app?")
-          : gt("Restore the previous version of {name}?", { name });
+          ? gt`Discard changes and restore the saved app?`
+          : gt`Restore the previous version of ${{ name }}?`;
       if (!(await requestConfirmDialog(question, { variant: "destructive" }))) return;
       setState(await localWebEdit(appId, kind));
       // A restored version changes what the app shows. Discarded edits were never shown.
@@ -83,9 +83,9 @@ export function LocalWebEditMenu({
           },
           items: (
             <>
-              <MenuItem onClick={() => void run(edit, gt("Could not open the app workspace."))}>
+              <MenuItem onClick={() => void run(edit, gt`Could not open the app workspace.`)}>
                 <PanelLeftIcon />
-                {attached ? gt("Hide chat") : gt("Edit with agent")}
+                {attached ? gt`Hide chat` : gt`Edit with agent`}
               </MenuItem>
               <MenuSeparator />
               <MenuItem
@@ -93,24 +93,24 @@ export function LocalWebEditMenu({
                 onClick={() =>
                   void step(
                     "Discard",
-                    gt("Couldn’t finish this step. Try again or review your changes."),
+                    gt`Couldn’t finish this step. Try again or review your changes.`,
                   )
                 }
               >
                 <RotateCcwIcon />
-                {gt("Discard changes")}
+                {gt`Discard changes`}
               </MenuItem>
               <MenuItem
                 disabled={!state?.canUndo || state.changed}
                 onClick={() =>
                   void step(
                     "Rollback",
-                    gt("Save or discard your changes before restoring the previous version."),
+                    gt`Save or discard your changes before restoring the previous version.`,
                   )
                 }
               >
                 <RotateCcwIcon />
-                {gt("Undo last save")}
+                {gt`Undo last save`}
               </MenuItem>
             </>
           ),

@@ -101,7 +101,7 @@ export function usePreparedSourceChat() {
     } catch {
       toastManager.add({
         type: "error",
-        title: gt("Could not open the editing chat"),
+        title: gt`Could not open the editing chat`,
       });
     }
     return ref;

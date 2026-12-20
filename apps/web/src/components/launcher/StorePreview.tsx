@@ -34,7 +34,7 @@ export function StoreAppPromo({
       palette={palette}
       image={featureImage(app.id)}
       pitch={pitch ? resolve(pitch) : editorTagline(app, resolve)}
-      cta={gt("View app")}
+      cta={gt`View app`}
       ctaVisible={!action}
       onSelect={onSelect}
       action={action}
@@ -136,7 +136,7 @@ export default function StorePreview({ className }: { readonly className?: strin
   return (
     <AppShowcase
       className={className}
-      title={gt("Featured apps")}
+      title={gt`Featured apps`}
       apps={apps}
       onSeeAll={() => open(null)}
       renderPromo={(app, palette) => (

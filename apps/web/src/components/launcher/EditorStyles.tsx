@@ -161,43 +161,49 @@ function StyleSession({ appId, version, visible }: Props) {
   }
 
   function change(action: "styleSave" | "styleDiscard" | "styleEnable", enabled?: boolean) {
-    return run(async () => {
-      if (action === "styleEnable") {
-        if (enabled === undefined) return;
-        setStyles(readStyles(await source({ ...scope, action, enabled })));
-        return;
-      }
-      if (preview === undefined) {
-        if (action !== "styleDiscard") return;
-        const { draftDigest } = await source({ ...scope, action: "styleDraftDigest" });
-        if (!draftDigest) throw new Error("Missing style draft");
-        if (!(await requestConfirmDialog(gt("Discard unsaved style changes?")))) return;
-        setStyles(readStyles(await source({ ...scope, action, reviewedDigest: draftDigest })));
+    return run(
+      async () => {
+        if (action === "styleEnable") {
+          if (enabled === undefined) return;
+          setStyles(readStyles(await source({ ...scope, action, enabled })));
+          return;
+        }
+        if (preview === undefined) {
+          if (action !== "styleDiscard") return;
+          const { draftDigest } = await source({ ...scope, action: "styleDraftDigest" });
+          if (!draftDigest) throw new Error("Missing style draft");
+          if (!(await requestConfirmDialog(gt`Discard unsaved style changes?`))) return;
+          setStyles(readStyles(await source({ ...scope, action, reviewedDigest: draftDigest })));
+          setEditing(false);
+          return;
+        }
+        if (action === "styleSave" && !applied) return;
+        if (
+          action === "styleDiscard" &&
+          !(await requestConfirmDialog(gt`Discard unsaved style changes?`))
+        )
+          return;
+        setStyles(readStyles(await source({ ...scope, action, reviewedCss: preview })));
         setEditing(false);
-        return;
-      }
-      if (action === "styleSave" && !applied) return;
-      if (
-        action === "styleDiscard" &&
-        !(await requestConfirmDialog(gt("Discard unsaved style changes?")))
-      )
-        return;
-      setStyles(readStyles(await source({ ...scope, action, reviewedCss: preview })));
-      setEditing(false);
-    }, gt("Couldn’t finish this step. Try again or review your changes."));
+      },
+      gt`Couldn’t finish this step. Try again or review your changes.`,
+    );
   }
   function tryPreview() {
     if (!styles) return;
-    void run(async () => {
-      const reply = await source({ action: "stylePreview", ...scope }).catch(() => null);
-      if (typeof reply?.css !== "string") {
-        // The agent replaced the last preview. Restore the saved appearance and
-        // require a fresh draft fingerprint before Discard can change the file.
-        setStyles({ ...styles, preview: undefined, rejectedDraft: true });
-        throw new Error("Invalid style preview");
-      }
-      setStyles({ ...styles, preview: reply.css, rejectedDraft: false });
-    }, gt("Ask your agent to fix the styles or discard these changes."));
+    void run(
+      async () => {
+        const reply = await source({ action: "stylePreview", ...scope }).catch(() => null);
+        if (typeof reply?.css !== "string") {
+          // The agent replaced the last preview. Restore the saved appearance and
+          // require a fresh draft fingerprint before Discard can change the file.
+          setStyles({ ...styles, preview: undefined, rejectedDraft: true });
+          throw new Error("Invalid style preview");
+        }
+        setStyles({ ...styles, preview: reply.css, rejectedDraft: false });
+      },
+      gt`Ask your agent to fix the styles or discard these changes.`,
+    );
   }
 
   return createPortal(
@@ -209,10 +215,10 @@ function StyleSession({ appId, version, visible }: Props) {
       {working ? (
         <div className="flex items-center gap-3 pb-1">
           <ModIcon id="custom" />
-          <h3 className="min-w-0 flex-1 font-semibold tracking-tight">{gt("Custom styles")}</h3>
+          <h3 className="min-w-0 flex-1 font-semibold tracking-tight">{gt`Custom styles`}</h3>
           {styles?.saved && !styles.needsReview && preview === undefined ? (
             <ModAction
-              name={gt("Custom styles")}
+              name={gt`Custom styles`}
               installed={styles.enabled}
               disabled={busy}
               onChange={(enable) => void change("styleEnable", enable)}
@@ -223,12 +229,12 @@ function StyleSession({ appId, version, visible }: Props) {
       ) : null}
       {styles?.needsReview && preview === undefined ? (
         <p className="text-xs text-muted-foreground">
-          {gt("This app was updated. Preview your styles again before keeping them.")}
+          {gt`This app was updated. Preview your styles again before keeping them.`}
         </p>
       ) : null}
       {failed || error ? (
         <p role="alert" className="text-xs text-destructive">
-          {error || gt("Could not apply styles. Try again.")}
+          {error || gt`Could not apply styles. Try again.`}
         </p>
       ) : null}
       <div className="flex flex-wrap items-center gap-1.5">
@@ -245,7 +251,7 @@ function StyleSession({ appId, version, visible }: Props) {
               }
             }}
           >
-            {gt("Retry")}
+            {gt`Retry`}
           </Button>
         ) : null}
         {styles && (preview === undefined || error || failed) ? (
@@ -260,7 +266,7 @@ function StyleSession({ appId, version, visible }: Props) {
         ) : null}
         {styles && working && !failed ? (
           <Button size="compact" variant="outline" disabled={busy} onClick={tryPreview}>
-            {gt("Preview")}
+            {gt`Preview`}
           </Button>
         ) : null}
         {preview !== undefined || styles?.rejectedDraft ? (
@@ -268,7 +274,7 @@ function StyleSession({ appId, version, visible }: Props) {
             {preview !== undefined && applied && !error ? (
               <Button size="compact" disabled={busy} onClick={() => void change("styleSave")}>
                 <CheckIcon />
-                {gt("Keep")}
+                {gt`Keep`}
               </Button>
             ) : null}
             <Button
@@ -277,7 +283,7 @@ function StyleSession({ appId, version, visible }: Props) {
               disabled={busy}
               onClick={() => void change("styleDiscard")}
             >
-              {gt("Discard")}
+              {gt`Discard`}
             </Button>
           </>
         ) : null}
@@ -305,25 +311,28 @@ function StyleChat({
   const gt = useGT();
   const chat = useSourceChat();
   function edit() {
-    void run(async () => {
-      const { workspace } = await source({ action: "styleWorkspace", id: appId, version });
-      if (!workspace) throw new Error("Missing style workspace");
-      await chat(workspace, "");
-      onEdit();
-      setEditor(appId, true, workspace);
-    }, gt("Could not open the style workspace."));
+    void run(
+      async () => {
+        const { workspace } = await source({ action: "styleWorkspace", id: appId, version });
+        if (!workspace) throw new Error("Missing style workspace");
+        await chat(workspace, "");
+        onEdit();
+        setEditor(appId, true, workspace);
+      },
+      gt`Could not open the style workspace.`,
+    );
   }
   if (!editing)
     return (
       <Button className="w-full" variant="outline" disabled={busy} onClick={edit}>
         <PlusIcon />
-        {gt("Make your own mod")}
+        {gt`Make your own mod`}
       </Button>
     );
   return (
     <Button size="compact" variant="outline" disabled={busy} onClick={edit}>
       <MessageSquareIcon />
-      {gt("Edit with agent")}
+      {gt`Edit with agent`}
     </Button>
   );
 }

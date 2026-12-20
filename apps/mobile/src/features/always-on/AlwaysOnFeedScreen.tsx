@@ -33,7 +33,7 @@ export function AlwaysOnFeedScreen() {
     <ProactiveFeedShell>
       {state === null ? (
         <Text className="px-4 py-5 text-sm text-foreground-muted">
-          {error ?? gt("Waiting for the Assistant feed…")}
+          {error ?? gt`Waiting for the Assistant feed…`}
         </Text>
       ) : (
         <LiveProactiveFeed
@@ -52,7 +52,7 @@ function ProactiveFeedShell({ children }: { readonly children: ReactNode }) {
   return (
     <View className="flex-1 bg-screen">
       <AppBar
-        title={gt("Proactive feed")}
+        title={gt`Proactive feed`}
         guardBack
         onBack={() => {
           if (navigation.canGoBack()) navigation.goBack();
@@ -155,7 +155,7 @@ function DemoProactiveFeed() {
               <T>Good afternoon</T>
             </Text>
             <Text className="text-sm text-foreground-muted">
-              {gt("{count} items need your attention", { count: pending })}
+              {gt`${{ count: pending }} items need your attention`}
             </Text>
           </View>
           <ProactiveFeedPager
@@ -175,7 +175,7 @@ function DemoProactiveFeed() {
             <View className="flex-row items-center justify-center gap-2 rounded-xl bg-subtle p-3">
               <IconCheck size={16} color="currentColor" />
               <Text className="text-sm text-foreground-secondary">
-                {card.status === "done" ? gt("Done") : gt("Applied")}
+                {card.status === "done" ? gt`Done` : gt`Applied`}
               </Text>
             </View>
           ) : (
@@ -198,10 +198,10 @@ function DemoProactiveFeed() {
                   key={label}
                   label={
                     label === "Later today"
-                      ? gt("Later today")
+                      ? gt`Later today`
                       : label === "Tomorrow"
-                        ? gt("Tomorrow")
-                        : gt("Next week")
+                        ? gt`Tomorrow`
+                        : gt`Next week`
                   }
                   tone="secondary"
                   fullWidth
@@ -236,13 +236,13 @@ function ProactiveFeedPager({
     <View className="flex-row items-center justify-between gap-2">
       <Text className="min-w-0 flex-1 text-xs text-foreground-muted">
         {app === undefined
-          ? gt("{index} of {count}", { index: index + 1, count })
-          : gt("{app} · {index} of {count}", { app, index: index + 1, count })}
+          ? gt`${{ index: index + 1 }} of ${{ count }}`
+          : gt`${{ app }} · ${{ index: index + 1 }} of ${{ count }}`}
       </Text>
       <View className="flex-row gap-2">
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel={gt("Previous card")}
+          accessibilityLabel={gt`Previous card`}
           disabled={index === 0}
           onPress={() => onSelect(index - 1)}
           className="size-11 items-center justify-center rounded-full bg-subtle disabled:opacity-40"
@@ -251,7 +251,7 @@ function ProactiveFeedPager({
         </Pressable>
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel={gt("Next card")}
+          accessibilityLabel={gt`Next card`}
           disabled={index >= count - 1}
           onPress={() => onSelect(index + 1)}
           className="size-11 items-center justify-center rounded-full bg-subtle disabled:opacity-40"

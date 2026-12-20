@@ -62,7 +62,7 @@ export function ActionReceiptRow(props: ActionReceiptProps) {
   );
   const run = async () => {
     setRunning(true);
-    const fallbackError = gt("Could not undo");
+    const fallbackError = gt`Could not undo`;
     if (prompt !== undefined && onSendPrompt !== undefined) {
       setPromptError(null);
       let failure: string | null = null;
@@ -95,11 +95,11 @@ export function ActionReceiptRow(props: ActionReceiptProps) {
   const undoLabel =
     prompt === undefined
       ? done
-        ? gt("Undone", { $context: "a change was reversed" })
-        : ((additionalReceipts === undefined ? undo?.label : undefined) ?? gt("Undo"))
+        ? gt({ context: "a change was reversed" })`Undone`
+        : ((additionalReceipts === undefined ? undo?.label : undefined) ?? gt`Undo`)
       : done
-        ? gt("Asked to undo")
-        : gt("Ask to undo");
+        ? gt`Asked to undo`
+        : gt`Ask to undo`;
 
   return (
     <View className="mb-2 flex-row flex-wrap items-center gap-2 px-1">
@@ -160,10 +160,7 @@ export function ActionReceiptRow(props: ActionReceiptProps) {
         <View className="basis-full gap-1">
           {sources.length > 1 && (
             <Text accessibilityRole="alert" className="text-sm text-foreground-secondary">
-              {gt("Could not undo {failed} of {total} changes", {
-                failed: errors.length,
-                total: sources.length,
-              })}
+              {gt`Could not undo ${{ failed: errors.length }} of ${{ total: sources.length }} changes`}
             </Text>
           )}
           {errors.map(({ source, error }) => (
@@ -172,9 +169,7 @@ export function ActionReceiptRow(props: ActionReceiptProps) {
               className="text-sm text-foreground-secondary"
               key={source.target.itemId}
             >
-              {sources.length > 1
-                ? gt("{change}: {error}", { change: source.receipt.label, error })
-                : error}
+              {sources.length > 1 ? gt`${{ change: source.receipt.label }}: ${{ error }}` : error}
             </Text>
           ))}
         </View>

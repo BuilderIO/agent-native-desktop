@@ -249,10 +249,9 @@ async function confirmSetup(plan: T3SetupPlan, owner?: Electron.WebContents, sig
   const { m } = await import("../i18n/messages.ts");
   if (owner?.isDestroyed()) return false;
   const tools = plan.tools.length
-    ? m(msg("Download {tools} ({size} MB) for this app only."), {
-        tools: plan.tools.join(", "),
-        size: String(Math.ceil(plan.downloadBytes / 1_000_000)),
-      })
+    ? m(
+        msg`Download ${{ tools: plan.tools.join(", ") }} (${{ size: String(Math.ceil(plan.downloadBytes / 1_000_000)) }} MB) for this app only.`,
+      )
     : "";
   const options: Electron.MessageBoxOptions = {
     type: "question",
@@ -281,24 +280,18 @@ async function confirmEditorSetup(
   const { m } = await import("../i18n/messages.ts");
   if (owner?.isDestroyed()) return false;
   const tools = plan.tools.length
-    ? m(msg("Download {tools} ({size} MB) for this app only."), {
-        tools: plan.tools.join(", "),
-        size: String(Math.ceil(plan.downloadBytes / 1_000_000)),
-      })
+    ? m(
+        msg`Download ${{ tools: plan.tools.join(", ") }} (${{ size: String(Math.ceil(plan.downloadBytes / 1_000_000)) }} MB) for this app only.`,
+      )
     : "";
   const options: Electron.MessageBoxOptions = {
     type: "question",
-    message: m(msg("Set up {name} for source editing?"), { name: plan.appName }),
+    message: m(msg`Set up ${{ name: plan.appName }} for source editing?`),
     detail: [
       tools,
       plan.checkout
         ? m(
-            msg(
-              "The source checkout and build cache need about {size} GB of free space during setup.",
-            ),
-            {
-              size: String(setupFreeGB(editorSourceById(plan.appId)!)),
-            },
+            msg`The source checkout and build cache need about ${{ size: String(setupFreeGB(editorSourceById(plan.appId)!)) }} GB of free space during setup.`,
           )
         : "",
       m(msg("Your installed editor stays available if setup fails.")),
@@ -850,7 +843,7 @@ export function createSourceLauncher(
         return dialog.showMessageBox(parent, {
           signal: warnings.signal,
           type: "warning",
-          message: m(msg("Could not load the selected build of {name}."), { name }),
+          message: m(msg`Could not load the selected build of ${{ name }}.`),
           detail: m(
             msg(
               "The launcher will try an earlier build or the original app. Check your changes in Mods before continuing.",
@@ -2857,11 +2850,8 @@ export function createSourceLauncher(
           {
             type: "question",
             message: remove
-              ? m(msg("Remove {mods} from {name} with an-mod?"), {
-                  mods: ids?.join(", ") ?? "",
-                  name,
-                })
-              : m(msg("Open {name} with an-mod?"), { name }),
+              ? m(msg`Remove ${{ mods: ids?.join(", ") ?? "" }} from ${{ name }} with an-mod?`)
+              : m(msg`Open ${{ name }} with an-mod?`),
             detail: detail + "\n\n" + folder,
             buttons: [remove ? m(msg("Remove")) : m(msg("Open")), m(msg("Cancel"))],
             defaultId: 1,

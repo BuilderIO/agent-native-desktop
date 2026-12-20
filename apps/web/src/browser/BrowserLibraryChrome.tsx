@@ -16,7 +16,7 @@ export function BrowserBookmarkButton({ url, title }: { url: string; title: stri
   const bookmarked = useBrowserLibraryStore((state) => isBookmarked(state.bookmarks, url));
   const toggle = useBrowserLibraryStore((state) => state.toggleBookmark);
   if (libraryUrl(url) === null) return null;
-  const label = bookmarked ? gt("Remove bookmark") : gt("Bookmark this page");
+  const label = bookmarked ? gt`Remove bookmark` : gt`Bookmark this page`;
   return (
     <Tooltip>
       <TooltipTrigger
@@ -54,7 +54,7 @@ export function BrowserBookmarksBar({
   if (bookmarks.length === 0) return null;
   return (
     <nav
-      aria-label={gt("Bookmarks")}
+      aria-label={gt`Bookmarks`}
       className="flex h-8 min-h-8 shrink-0 items-center gap-0.5 overflow-x-auto border-b border-border/60 px-2 [scrollbar-width:none]"
     >
       {bookmarks.map((bookmark) => (
@@ -85,7 +85,7 @@ export function BrowserBookmarksBar({
           </Tooltip>
           <button
             type="button"
-            aria-label={gt("Remove bookmark")}
+            aria-label={gt`Remove bookmark`}
             onClick={() => remove(bookmark.id)}
             className="absolute -right-0.5 hidden size-4 items-center justify-center rounded-full bg-background text-muted-foreground shadow-xs hover:text-foreground focus-visible:flex focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring group-hover/bookmark:flex"
           >

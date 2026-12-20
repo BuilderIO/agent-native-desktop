@@ -26,28 +26,17 @@ async function switchable(appId: string, enabled: boolean): Promise<Scope | null
 
 function warning(scope: Scope, name: string) {
   if (scope.views === 1 && scope.elsewhere === 0)
-    return m(msg("Switch {name} versions? Save your work first. Unsaved changes may be lost."), {
-      name,
-    });
+    return m(msg`Switch ${{ name }} versions? Save your work first. Unsaved changes may be lost.`);
   if (scope.views === 1)
     return m(
-      msg(
-        "Switch {name} versions? Its open view in another window will reload. Save your work first. Unsaved changes may be lost.",
-      ),
-      { name },
+      msg`Switch ${{ name }} versions? Its open view in another window will reload. Save your work first. Unsaved changes may be lost.`,
     );
   if (scope.elsewhere === 0)
     return m(
-      msg(
-        "Switch {name} versions? All {count} open views in this window will reload, including copies. Save your work first. Unsaved changes may be lost.",
-      ),
-      { name, count: scope.views },
+      msg`Switch ${{ name }} versions? All ${{ count: scope.views }} open views in this window will reload, including copies. Save your work first. Unsaved changes may be lost.`,
     );
   return m(
-    msg(
-      "Switch {name} versions? All {count} open views will reload, including copies and views in other windows. Save your work first. Unsaved changes may be lost.",
-    ),
-    { name, count: scope.views },
+    msg`Switch ${{ name }} versions? All ${{ count: scope.views }} open views will reload, including copies and views in other windows. Save your work first. Unsaved changes may be lost.`,
   );
 }
 

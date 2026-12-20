@@ -1,5 +1,5 @@
 import { IconBrandGithub } from "@tabler/icons-react";
-import { useGT } from "gt-react";
+import { useGT, plural, part } from "gt-react";
 import { ArrowUpRightIcon, ChevronRightIcon } from "lucide-react";
 import { useId, useState } from "react";
 import { Button } from "../ui/button";
@@ -31,10 +31,8 @@ const looksLikeModLink = (text: string) => modLink.test(text.trim());
 function unsupportedNote(preview: GitHubModPreview, gt: ReturnType<typeof useGT>) {
   const app = editors.find((entry) => entry.id === preview.mod.app);
   return app
-    ? gt("This mod was made for a different version of {app}, so it can’t be installed yet.", {
-        app: app.name,
-      })
-    : gt("This mod is for an app that isn’t available on this computer.");
+    ? gt`This mod was made for a different version of ${{ app: app.name }}, so it can’t be installed yet.`
+    : gt`This mod is for an app that isn’t available on this computer.`;
 }
 
 function Preview({ preview }: { preview: GitHubModPreview }) {
@@ -56,9 +54,7 @@ function Preview({ preview }: { preview: GitHubModPreview }) {
           </StoreTitle>
           <div className="mt-1 text-xs leading-4 text-muted-foreground">
             {app && <ModAppLabel app={app.name} />}
-            {preview.author
-              ? (app ? " · " : "") + gt("by {author}", { author: preview.author })
-              : null}
+            {preview.author ? (app ? " · " : "") + gt`by ${{ author: preview.author }}` : null}
           </div>
         </div>
       </div>
@@ -82,16 +78,14 @@ function Preview({ preview }: { preview: GitHubModPreview }) {
             <ArrowUpRightIcon className="size-3 shrink-0" />
           </a>
           <CollapsibleTrigger className="group/details -me-2 inline-flex shrink-0 items-center gap-1 rounded-md px-2 py-1 hover:bg-muted/60 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/70">
-            {gt("Details")}
+            {gt`Details`}
             <ChevronRightIcon className="size-3.5 group-data-panel-open/details:rotate-90" />
           </CollapsibleTrigger>
         </div>
         <CollapsiblePanel animate={false}>
           <div className="mt-2 space-y-1.5 rounded-lg border border-border/60 bg-muted/20 p-3 text-xs text-muted-foreground">
             <p>
-              {gt("{count, plural, one {Changes {count} file} other {Changes {count} files}}", {
-                count: preview.files.length,
-              })}
+              {gt`${plural({ count: preview.files.length }, { one: part`Changes ${{ count: preview.files.length }} file`, other: part`Changes ${{ count: preview.files.length }} files` })}`}
             </p>
             <ul className="space-y-0.5 font-mono text-2xs text-foreground/80">
               {preview.files.map((file) => (
@@ -124,9 +118,9 @@ function ImportDialog({ initialUrl, close }: { initialUrl: string; close: () => 
     try {
       const { modUrl } = await source({ action: "modUrlPreview", modUrl: link });
       if (modUrl) setFound({ link, preview: modUrl });
-      else setError(gt("Could not read this mod."));
+      else setError(gt`Could not read this mod.`);
     } catch (e) {
-      setError(formatLauncherError(e, gt("Could not read this mod.")));
+      setError(formatLauncherError(e, gt`Could not read this mod.`));
     }
     setBusy(undefined);
   }
@@ -147,7 +141,7 @@ function ImportDialog({ initialUrl, close }: { initialUrl: string; close: () => 
     >
       <DialogPopup showCloseButton={!busy}>
         <DialogHeader>
-          <DialogTitle>{gt("Import mod from GitHub")}</DialogTitle>
+          <DialogTitle>{gt`Import mod from GitHub`}</DialogTitle>
           {found && !reviewTarget(found.preview) ? (
             <p role="alert" className="text-sm text-destructive">
               {unsupportedNote(found.preview, gt)}
@@ -155,8 +149,8 @@ function ImportDialog({ initialUrl, close }: { initialUrl: string; close: () => 
           ) : (
             <DialogDescription>
               {found
-                ? gt("Not listed in the Store. Only install mods from people you trust.")
-                : gt("Paste a link to a mod’s repository, folder or mod.json.")}
+                ? gt`Not listed in the Store. Only install mods from people you trust.`
+                : gt`Paste a link to a mod’s repository, folder or mod.json.`}
             </DialogDescription>
           )}
         </DialogHeader>
@@ -167,7 +161,7 @@ function ImportDialog({ initialUrl, close }: { initialUrl: string; close: () => 
             ) : (
               <div className="space-y-2">
                 <Input
-                  aria-label={gt("GitHub mod URL")}
+                  aria-label={gt`GitHub mod URL`}
                   aria-describedby={hint}
                   placeholder="https://github.com/owner/repo"
                   value={url}
@@ -182,7 +176,7 @@ function ImportDialog({ initialUrl, close }: { initialUrl: string; close: () => 
                   }}
                 />
                 <p id={hint} className="text-xs text-muted-foreground">
-                  {gt("Public repositories only. Branch and folder links work too.")}
+                  {gt`Public repositories only. Branch and folder links work too.`}
                 </p>
               </div>
             )}
@@ -197,22 +191,22 @@ function ImportDialog({ initialUrl, close }: { initialUrl: string; close: () => 
           {found ? (
             <>
               <Button variant="ghost" disabled={!!busy} onClick={() => setFound(undefined)}>
-                {gt("Back")}
+                {gt`Back`}
               </Button>
               <Button
                 disabled={!!busy || !reviewTarget(found.preview)}
                 onClick={() => void install()}
               >
-                {busy === "install" ? gt("Installing…") : gt("Install")}
+                {busy === "install" ? gt`Installing…` : gt`Install`}
               </Button>
             </>
           ) : (
             <>
               <Button variant="ghost" disabled={!!busy} onClick={close}>
-                {gt("Cancel")}
+                {gt`Cancel`}
               </Button>
               <Button disabled={!url.trim() || !!busy} onClick={() => void resolve()}>
-                {busy === "preview" ? gt("Checking…") : gt("Preview")}
+                {busy === "preview" ? gt`Checking…` : gt`Preview`}
               </Button>
             </>
           )}
@@ -242,7 +236,7 @@ export function GitHubModImport({
         onClick={() => setOpen(true)}
       >
         <IconBrandGithub aria-hidden="true" />
-        {label ?? gt("Import mod")}
+        {label ?? gt`Import mod`}
       </Button>
       {open && (
         <ImportDialog

@@ -7,7 +7,7 @@ import type {
 } from "@t3tools/contracts";
 import { compactDynamicToolOutput } from "@t3tools/shared/toolOutput";
 import { mFallback, msg } from "gt-i18n";
-import type { MFunctionType } from "gt-i18n/types";
+import type { M } from "gt-i18n";
 
 const APP_CALL_TOOL = /(?:^|[.\s_])agent_native_app_call$/;
 
@@ -30,7 +30,7 @@ function isCalendarReceipt(receipt: ActionReceipt): boolean {
 export function actionReceiptUndoMessage(
   receipt: ActionReceipt,
   prompt: string,
-  resolve: MFunctionType = mFallback,
+  resolve: M = mFallback,
 ): { readonly text: string; readonly context: OrchestrationMessageContext } {
   const calendarLabel = isCalendarReceipt(receipt)
     ? /^(?:Added|Created|Declined|Moved|Updated) ["“](.+)["”](?: \((.+)\))?$/.exec(receipt.label)
@@ -39,7 +39,7 @@ export function actionReceiptUndoMessage(
     ? [calendarLabel[1], calendarLabel[2]].filter(Boolean).join(", ")
     : receipt.label;
   return {
-    text: resolve(msg("Undo: {label}"), { label: label.replace(/\s+/g, " ") }),
+    text: resolve(msg`Undo: ${{ label: label.replace(/\s+/g, " ") }}`),
     context: { version: 1, records: [], actionReceiptUndoPrompt: prompt },
   };
 }
@@ -47,14 +47,14 @@ export function actionReceiptUndoMessage(
 export function actionReceiptGroupCopy(
   sources: ReadonlyArray<ReceiptSource>,
   app: string | undefined,
-  resolve: MFunctionType = mFallback,
+  resolve: M = mFallback,
 ) {
   const count = sources.length;
   if (!sources.every(({ receipt }) => isCalendarReceipt(receipt))) {
     return {
       label: app
-        ? resolve(msg("{count} {app} changes"), { count, app })
-        : resolve(msg("{count} app changes"), { count }),
+        ? resolve(msg`${{ count }} ${{ app }} changes`)
+        : resolve(msg`${{ count }} app changes`),
     };
   }
 
@@ -71,8 +71,8 @@ export function actionReceiptGroupCopy(
   ) {
     return {
       label: labels.every((label) => /\bfocus[- ](?:block|time)\b/i.test(label))
-        ? resolve(msg("Added {count} focus blocks"), { count })
-        : resolve(msg("Added {count} events"), { count }),
+        ? resolve(msg`Added ${{ count }} focus blocks`)
+        : resolve(msg`Added ${{ count }} events`),
     };
   }
 
@@ -85,11 +85,11 @@ export function actionReceiptGroupCopy(
     new Set(labels).size === labels.length &&
     labels.every((label) => label.startsWith('Moved "') && label.endsWith('"'))
   ) {
-    return { label: resolve(msg("Moved {count} meetings"), { count }) };
+    return { label: resolve(msg`Moved ${{ count }} meetings`) };
   }
 
   return {
-    label: resolve(msg("Updated {count} events"), { count }),
+    label: resolve(msg`Updated ${{ count }} events`),
     ...(hasDecline
       ? {
           undoNotice: resolve(

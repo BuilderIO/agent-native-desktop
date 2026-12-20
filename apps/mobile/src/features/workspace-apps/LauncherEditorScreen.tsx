@@ -68,24 +68,24 @@ export function LauncherEditorScreen({
   return (
     <View className="flex-1 bg-screen">
       <AppBar
-        title={editor?.name ?? gt("App")}
+        title={editor?.name ?? gt`App`}
         onClose={() => navigation.goBack()}
-        closeAccessibilityLabel={gt("Back to Apps")}
+        closeAccessibilityLabel={gt`Back to Apps`}
         actions={
           editor && mode && !isT3
             ? [
                 {
                   accessibilityLabel: showReference
-                    ? gt("Hide reference photo")
-                    : gt("Show reference photo"),
+                    ? gt`Hide reference photo`
+                    : gt`Show reference photo`,
                   icon: "photo",
                   selected: showReference,
                   onPress: () => setShowReference(!showReference),
                 },
                 {
                   accessibilityLabel: guides
-                    ? gt("Hide composition guides")
-                    : gt("Show composition guides"),
+                    ? gt`Hide composition guides`
+                    : gt`Show composition guides`,
                   icon: "square.grid.2x2",
                   selected: guides,
                   disabled,
@@ -108,12 +108,10 @@ export function LauncherEditorScreen({
         ) : unavailable ? (
           <View className="flex-1 items-center justify-center gap-3 px-5">
             <AppText className="text-center text-sm text-foreground-muted">
-              {gt("Could not load {name}. Check your connection and try again.", {
-                name: editor.name,
-              })}
+              {gt`Could not load ${{ name: editor.name }}. Check your connection and try again.`}
             </AppText>
             <View>
-              <Button label={gt("Try again")} onPress={() => setUnavailable(false)} />
+              <Button label={gt`Try again`} onPress={() => setUnavailable(false)} />
             </View>
           </View>
         ) : (
@@ -125,7 +123,7 @@ export function LauncherEditorScreen({
                     source={{ uri: photo }}
                     contentFit="contain"
                     style={{ height: 138 }}
-                    accessibilityLabel={gt("Reference photo")}
+                    accessibilityLabel={gt`Reference photo`}
                   />
                 ) : null}
                 {photoError ? (
@@ -141,14 +139,14 @@ export function LauncherEditorScreen({
                     size="compact"
                     tone="secondary"
                     disabled={picking}
-                    label={photo ? gt("Replace") : gt("Choose photo")}
+                    label={photo ? gt`Replace` : gt`Choose photo`}
                     onPress={() => void pickPhoto()}
                   />
                   {photo ? (
                     <Button
                       size="compact"
                       tone="text"
-                      label={gt("Remove")}
+                      label={gt`Remove`}
                       onPress={() => setPhoto(null)}
                     />
                   ) : null}

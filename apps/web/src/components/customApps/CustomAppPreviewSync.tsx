@@ -45,7 +45,7 @@ function AppPreviewSync({ app, appId, ...props }: Props & { app: ShellAppEntry; 
     void props.navigate(url).catch((error: unknown) => {
       toastManager.add({
         type: "error",
-        title: gt("Could not load app version"),
+        title: gt`Could not load app version`,
         description: error instanceof Error ? error.message : String(error),
       });
     });

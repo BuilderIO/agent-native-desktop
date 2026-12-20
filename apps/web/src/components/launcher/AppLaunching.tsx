@@ -18,7 +18,7 @@ export function AppLaunching({ id, name }: { readonly id: string; readonly name:
       )}
       <div className="flex items-center gap-2 text-sm">
         <Spinner size="sm" tone="muted" />
-        <span>{gt("Launching {name}…", { name })}</span>
+        <span>{gt`Launching ${{ name }}…`}</span>
       </div>
     </div>
   );

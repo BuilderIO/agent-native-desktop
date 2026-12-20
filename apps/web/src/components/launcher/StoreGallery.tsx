@@ -193,7 +193,7 @@ export function StoreGallery({ id, name }: { readonly id: string; readonly name:
       {description ? (
         <section className={images ? "space-y-2 pt-2" : "space-y-2"}>
           <h2 className="text-lg font-semibold tracking-tight">
-            <StoreTitle>{gt("About {name}", { name })}</StoreTitle>
+            <StoreTitle>{gt`About ${{ name }}`}</StoreTitle>
           </h2>
           <p className="max-w-prose wrap-anywhere text-base leading-relaxed text-foreground/85">
             {description}
@@ -232,7 +232,7 @@ export function ScreenshotGallery({
   const label = (i: number) =>
     mod && !multiple
       ? name
-      : gt("{name} screenshot {number} of {count}", { name, number: i + 1, count: images.length });
+      : gt`${{ name }} screenshot ${{ number: i + 1 }} of ${{ count: images.length }}`;
   function keys(event: React.KeyboardEvent) {
     if (!multiple || event.altKey || event.metaKey || event.ctrlKey) return;
     if (event.key === "ArrowRight" || event.key === "ArrowLeft") {
@@ -246,7 +246,7 @@ export function ScreenshotGallery({
       <Button
         size="icon-sm"
         variant="ghost"
-        aria-label={gt("Previous screenshot")}
+        aria-label={gt`Previous screenshot`}
         onClick={() => move(-1)}
       >
         <ChevronLeftIcon />
@@ -257,7 +257,7 @@ export function ScreenshotGallery({
       <Button
         size="icon-sm"
         variant="ghost"
-        aria-label={gt("Next screenshot")}
+        aria-label={gt`Next screenshot`}
         onClick={() => move(1)}
       >
         <ChevronRightIcon />
@@ -268,14 +268,14 @@ export function ScreenshotGallery({
     <div
       className="@container min-w-0 max-w-full space-y-2"
       role="group"
-      aria-label={gt("Screenshots")}
+      aria-label={gt`Screenshots`}
     >
       {(!mod || heading) && (
         <h2 className="flex flex-wrap items-baseline gap-x-2 gap-y-1 text-lg font-semibold tracking-tight text-balance">
-          <StoreTitle>{heading ?? gt("Screenshots")}</StoreTitle>
+          <StoreTitle>{heading ?? gt`Screenshots`}</StoreTitle>
           {!mod && (
             <span className="text-sm font-normal whitespace-nowrap text-muted-foreground tabular-nums">
-              {heading && gt("Screenshots")} ({images.length})
+              {heading && gt`Screenshots`} ({images.length})
             </span>
           )}
         </h2>
@@ -300,7 +300,7 @@ export function ScreenshotGallery({
                   )}
                 />
               }
-              aria-label={gt("Enlarge {name}", { name: label(i) })}
+              aria-label={gt`Enlarge ${{ name: label(i) }}`}
               onKeyDown={(event) => {
                 if (event.altKey || event.metaKey || event.ctrlKey) return;
                 const next =
@@ -333,7 +333,7 @@ export function ScreenshotGallery({
         </div>
         {collapsed && (
           <Button variant="outline" size="sm" onClick={() => setExpanded(true)}>
-            {gt("Show more")}
+            {gt`Show more`}
           </Button>
         )}
         <DialogPopup className="w-fit max-w-[95vw]" onKeyDown={keys}>

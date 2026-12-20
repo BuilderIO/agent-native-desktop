@@ -25,8 +25,8 @@ export function ConnectAiDialogHost() {
         if (!open) closeConnectAi();
       }}
     >
-      <DialogPopup showCloseButton aria-label={gt("Connect AI")} className="max-w-md">
-        <DialogTitle className="sr-only">{gt("Connect AI")}</DialogTitle>
+      <DialogPopup showCloseButton aria-label={gt`Connect AI`} className="max-w-md">
+        <DialogTitle className="sr-only">{gt`Connect AI`}</DialogTitle>
         {request && environmentId ? (
           <SimpleOnboardingPage
             key={request.id + ":" + environmentId}

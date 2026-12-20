@@ -74,15 +74,14 @@ const runMainContentsCommand = Effect.fn("desktop.menu.runMainContentsCommand")(
 
 /** @public */
 export const formatUpToDateMessage = (displayName: string, currentVersion: string): string =>
-  m(msg("{appName} {version} is currently the newest version available."), {
-    appName: displayName,
-    version: currentVersion,
-  });
+  m(
+    msg`${{ appName: displayName }} ${{ version: currentVersion }} is currently the newest version available.`,
+  );
 
 const trackLabel = (channel: DesktopUpdateChannel) =>
   channel === "nightly"
-    ? m(msg("Nightly", { $context: "release track" }))
-    : m(msg("Stable", { $context: "release track" }));
+    ? m(msg({ context: "release track" })`Nightly`)
+    : m(msg({ context: "release track" })`Stable`);
 
 const checkForUpdatesFromMenu = Effect.gen(function* () {
   const updates = yield* DesktopUpdates.DesktopUpdates;
@@ -124,21 +123,14 @@ const checkForUpdatesFromMenu = Effect.gen(function* () {
       title: m(msg("Update available")),
       message:
         updateState.availableVersion === null
-          ? m(msg("A new version of {appName} is available."), {
-              appName: environment.displayName,
-            })
-          : m(msg("{appName} {version} is available."), {
-              appName: environment.displayName,
-              version: updateState.availableVersion,
-            }),
-      detail: m(msg("You're running {appName} {version}."), {
-        appName: environment.displayName,
-        version: updateState.currentVersion,
-      }),
-      buttons: [
-        m(msg("Download", { $context: "button, downloads an app update" })),
-        m(msg("Later")),
-      ],
+          ? m(msg`A new version of ${{ appName: environment.displayName }} is available.`)
+          : m(
+              msg`${{ appName: environment.displayName }} ${{ version: updateState.availableVersion }} is available.`,
+            ),
+      detail: m(
+        msg`You're running ${{ appName: environment.displayName }} ${{ version: updateState.currentVersion }}.`,
+      ),
+      buttons: [m(msg({ context: "button, downloads an app update" })`Download`), m(msg("Later"))],
       defaultId: 0,
       cancelId: 1,
     });
@@ -165,13 +157,10 @@ const checkForUpdatesFromMenu = Effect.gen(function* () {
       title: m(msg("Update downloading")),
       message:
         updateState.availableVersion === null
-          ? m(msg("A new version of {appName} is already downloading."), {
-              appName: environment.displayName,
-            })
-          : m(msg("{appName} {version} is already downloading."), {
-              appName: environment.displayName,
-              version: updateState.availableVersion,
-            }),
+          ? m(msg`A new version of ${{ appName: environment.displayName }} is already downloading.`)
+          : m(
+              msg`${{ appName: environment.displayName }} ${{ version: updateState.availableVersion }} is already downloading.`,
+            ),
       buttons: [m(msg("OK"))],
     });
   } else if (updateState.status === "downloaded") {
@@ -181,18 +170,12 @@ const checkForUpdatesFromMenu = Effect.gen(function* () {
       title: m(msg("Update ready")),
       message:
         version === null
-          ? m(msg("A new version of {appName} is ready to install."), {
-              appName: environment.displayName,
-            })
-          : m(msg("{appName} {version} is ready to install."), {
-              appName: environment.displayName,
-              version,
-            }),
+          ? m(msg`A new version of ${{ appName: environment.displayName }} is ready to install.`)
+          : m(msg`${{ appName: environment.displayName }} ${{ version }} is ready to install.`),
       detail: m(
-        msg("{appName} will restart to install it. Any running tasks will be interrupted."),
-        { appName: environment.displayName },
+        msg`${{ appName: environment.displayName }} will restart to install it. Any running tasks will be interrupted.`,
       ),
-      buttons: [m(msg("Restart", { $context: "button, restarts the app" })), m(msg("Later"))],
+      buttons: [m(msg({ context: "button, restarts the app" })`Restart`), m(msg("Later"))],
       defaultId: 0,
       cancelId: 1,
     });
@@ -207,13 +190,7 @@ const checkForUpdatesFromMenu = Effect.gen(function* () {
       detail:
         updateState.trackMismatch !== undefined
           ? m(
-              msg(
-                "This {build} build can't update from the {saved} track on its own. Switch the update track back to {build}, or use Review beside Update track to retry the switch to {saved}.",
-              ),
-              {
-                build: trackLabel(updateState.trackMismatch.buildChannel),
-                saved: trackLabel(updateState.channel),
-              },
+              msg`This ${{ build: trackLabel(updateState.trackMismatch.buildChannel) }} build can't update from the ${{ saved: trackLabel(updateState.channel) }} track on its own. Switch the update track back to ${{ build: trackLabel(updateState.trackMismatch.buildChannel) }}, or use Review beside Update track to retry the switch to ${{ saved: trackLabel(updateState.channel) }}.`,
             )
           : (updateState.message ?? m(msg("An unknown error occurred. Please try again later."))),
       buttons: canRetry ? [m(msg("Try again")), m(msg("Cancel"))] : [m(msg("OK"))],
@@ -319,7 +296,7 @@ export const make = Effect.gen(function* () {
       template.push({
         label: environment.displayName,
         submenu: [
-          { role: "about", label: m(msg("About {appName}"), { appName: environment.displayName }) },
+          { role: "about", label: m(msg`About ${{ appName: environment.displayName }}`) },
           {
             label: m(msg("Check for Updates...")),
             click: checkForUpdatesClick,
@@ -331,23 +308,23 @@ export const make = Effect.gen(function* () {
             click: settingsClick,
           },
           { type: "separator" },
-          { role: "services", label: m(msg("Services", { $context: "macOS app menu item" })) },
+          { role: "services", label: m(msg({ context: "macOS app menu item" })`Services`) },
           { type: "separator" },
-          { role: "hide", label: m(msg("Hide {appName}"), { appName: environment.displayName }) },
+          { role: "hide", label: m(msg`Hide ${{ appName: environment.displayName }}`) },
           { role: "hideOthers", label: m(msg("Hide Others")) },
           {
             role: "unhide",
-            label: m(msg("Show All", { $context: "macOS app menu item, shows hidden apps" })),
+            label: m(msg({ context: "macOS app menu item, shows hidden apps" })`Show All`),
           },
           { type: "separator" },
-          { role: "quit", label: m(msg("Quit {appName}"), { appName: environment.displayName }) },
+          { role: "quit", label: m(msg`Quit ${{ appName: environment.displayName }}`) },
         ],
       });
     }
 
     template.push(
       {
-        label: m(msg("File", { $context: "menu bar title" })),
+        label: m(msg({ context: "menu bar title" })`File`),
         submenu: [
           {
             label: "New Chat",
@@ -382,30 +359,30 @@ export const make = Effect.gen(function* () {
                 role: "quit",
                 label:
                   environment.platform === "win32"
-                    ? m(msg("Exit", { $context: "File menu item, quits the app" }))
+                    ? m(msg({ context: "File menu item, quits the app" })`Exit`)
                     : m(msg("Quit")),
               },
         ],
       },
       {
-        label: m(msg("Edit", { $context: "menu bar title" })),
+        label: m(msg({ context: "menu bar title" })`Edit`),
         submenu: [
-          { role: "undo", label: m(msg("Undo", { $context: "Edit menu item" })) },
-          { role: "redo", label: m(msg("Redo", { $context: "Edit menu item" })) },
+          { role: "undo", label: m(msg({ context: "Edit menu item" })`Undo`) },
+          { role: "redo", label: m(msg({ context: "Edit menu item" })`Redo`) },
           { type: "separator" },
           // Roles act where Chromium has focus, which can be an app page the person clicked away from.
           {
-            label: m(msg("Cut", { $context: "Edit menu item" })),
+            label: m(msg({ context: "Edit menu item" })`Cut`),
             accelerator: "CmdOrCtrl+X",
             click: editClick("cut"),
           },
           {
-            label: m(msg("Copy", { $context: "Edit menu item" })),
+            label: m(msg({ context: "Edit menu item" })`Copy`),
             accelerator: "CmdOrCtrl+C",
             click: editClick("copy"),
           },
           {
-            label: m(msg("Paste", { $context: "Edit menu item" })),
+            label: m(msg({ context: "Edit menu item" })`Paste`),
             accelerator: "CmdOrCtrl+V",
             click: editClick("paste"),
           },
@@ -414,10 +391,10 @@ export const make = Effect.gen(function* () {
             accelerator: "CmdOrCtrl+Shift+V",
             click: pasteAsTextClick,
           },
-          { role: "delete", label: m(msg("Delete", { $context: "Edit menu item" })) },
+          { role: "delete", label: m(msg({ context: "Edit menu item" })`Delete`) },
           { type: "separator" },
           {
-            label: m(msg("Select All", { $context: "Edit menu item" })),
+            label: m(msg({ context: "Edit menu item" })`Select All`),
             accelerator: "CmdOrCtrl+A",
             click: editClick("selectAll"),
           },
@@ -425,7 +402,7 @@ export const make = Effect.gen(function* () {
             ? [
                 { type: "separator" as const },
                 {
-                  label: m(msg("Speech", { $context: "menu, text-to-speech" })),
+                  label: m(msg({ context: "menu, text-to-speech" })`Speech`),
                   submenu: [
                     { role: "startSpeaking" as const, label: m(msg("Start Speaking")) },
                     { role: "stopSpeaking" as const, label: m(msg("Stop Speaking")) },
@@ -436,7 +413,7 @@ export const make = Effect.gen(function* () {
         ],
       },
       {
-        label: m(msg("View", { $context: "menu bar title" })),
+        label: m(msg({ context: "menu bar title" })`View`),
         submenu: [
           /* Native reload/DevTools/zoom roles target focused guests; these commands must target the app.
              Cmd+R is the rebindable workspaceApp.reload keybinding, so this item carries no accelerator. */
@@ -500,12 +477,12 @@ export const make = Effect.gen(function* () {
       {
         // Electron's default Window submenu adds a Ctrl+W close role off macOS.
         role: "windowMenu",
-        label: m(msg("Window", { $context: "menu bar title" })),
+        label: m(msg({ context: "menu bar title" })`Window`),
         submenu: [
-          { role: "minimize", label: m(msg("Minimize", { $context: "Window menu item" })) },
+          { role: "minimize", label: m(msg({ context: "Window menu item" })`Minimize`) },
           {
             role: "zoom",
-            label: m(msg("Zoom", { $context: "Window menu item, resizes the window" })),
+            label: m(msg({ context: "Window menu item, resizes the window" })`Zoom`),
           },
           ...(environment.platform === "darwin"
             ? [
@@ -517,7 +494,7 @@ export const make = Effect.gen(function* () {
       },
       {
         role: "help",
-        label: m(msg("Help", { $context: "menu bar title" })),
+        label: m(msg({ context: "menu bar title" })`Help`),
         submenu: [
           {
             label: m(msg("Check for Updates...")),

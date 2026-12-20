@@ -18,7 +18,7 @@ export function DiscoverSkeleton({ appsFirst }: { appsFirst: boolean }) {
   const gt = useGT();
   return (
     <div role="status">
-      <span className="sr-only">{gt("Loading mods…")}</span>
+      <span className="sr-only">{gt`Loading mods…`}</span>
       <div
         aria-hidden
         className={
@@ -48,7 +48,7 @@ export function CommunitySkeleton() {
   const gt = useGT();
   return (
     <div role="status">
-      <span className="sr-only">{gt("Loading apps…")}</span>
+      <span className="sr-only">{gt`Loading apps…`}</span>
       <div aria-hidden className="grid gap-5 @3xl:grid-cols-2">
         {["first", "second"].map((slot) => (
           <div key={slot} className="space-y-3 rounded-xl border p-4">
@@ -76,7 +76,7 @@ export function ModRowsSkeleton() {
   const gt = useGT();
   return (
     <div role="status">
-      <span className="sr-only">{gt("Loading mods…")}</span>
+      <span className="sr-only">{gt`Loading mods…`}</span>
       <div aria-hidden className="grid gap-x-9 @2xl:grid-cols-2">
         {["first", "second", "third", "fourth"].map((slot) => (
           <Row key={slot} />

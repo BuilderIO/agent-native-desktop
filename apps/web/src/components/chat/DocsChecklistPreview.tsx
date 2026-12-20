@@ -98,7 +98,7 @@ export function DocsChecklistPreview({
   const gt = useGT();
   const tasks = appendedTasks(request, review);
   if (!tasks) return null;
-  const heading = gt("Proposed checklist");
+  const heading = gt`Proposed checklist`;
   return (
     <div className="space-y-1.5 pb-3">
       <div className="text-muted-foreground">{heading}</div>
@@ -112,7 +112,7 @@ export function DocsChecklistPreview({
               <Icon
                 className="mt-0.5 size-4 shrink-0 text-muted-foreground"
                 role="img"
-                aria-label={checked ? gt("Completed") : gt("Not completed")}
+                aria-label={checked ? gt`Completed` : gt`Not completed`}
               />
               <span dir="auto" className="min-w-0 whitespace-pre-wrap wrap-anywhere">
                 {label}

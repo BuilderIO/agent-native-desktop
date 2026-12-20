@@ -74,10 +74,10 @@ function WorkspaceRootTitle(props: {
   const maxWidth = Math.max(0, props.columnWidth - (use(HeaderItemsWidthContext) ?? 160));
   const enabled = useEnabledNavigationTabs();
   const tabTitle = settingsOpen
-    ? gt("Settings")
+    ? gt`Settings`
     : enabled.length
       ? m(TAB_TITLES[state.selectedTab])
-      : gt("Navigation", { $context: "screen title when every navigation tab is hidden" });
+      : gt({ context: "screen title when every navigation tab is hidden" })`Navigation`;
   return (
     <View style={{ width: maxWidth, minHeight: 32, justifyContent: "center" }}>
       <WorkspaceConnectionTitle
@@ -86,10 +86,7 @@ function WorkspaceRootTitle(props: {
             <SharedSlotTitle tab={state.selectedTab} />
           ) : (
             <CompactBrandTitle
-              accessibilityLabel={gt("{product}, {title}", {
-                product: "Agent-Native",
-                title: tabTitle,
-              })}
+              accessibilityLabel={gt`${{ product: "Agent-Native" }}, ${{ title: tabTitle }}`}
               fit
             />
           )
@@ -185,12 +182,10 @@ function WorkspaceRootContent() {
           ]}
           options={{
             title: settingsOpen
-              ? gt("Settings")
+              ? gt`Settings`
               : enabled.length
                 ? m(TAB_TITLES[state.selectedTab])
-                : gt("Navigation", {
-                    $context: "screen title when every navigation tab is hidden",
-                  }),
+                : gt({ context: "screen title when every navigation tab is hidden" })`Navigation`,
             headerShown: !bottomRow || bottomRowSubView,
             headerTransparent: NATIVE_LIQUID_GLASS_SUPPORTED,
             headerStyle: NATIVE_LIQUID_GLASS_SUPPORTED
@@ -209,9 +204,9 @@ function WorkspaceRootContent() {
                 ? [
                     {
                       type: "button" as const,
-                      label: gt("Chats"),
+                      label: gt`Chats`,
                       accessibilityLabel:
-                        !launcherEnabled || settingsOpen ? gt("Back to chats") : gt("Chats"),
+                        !launcherEnabled || settingsOpen ? gt`Back to chats` : gt`Chats`,
                       icon: {
                         type: "sfSymbol" as const,
                         name: !launcherEnabled || settingsOpen ? "chevron.left" : "text.bubble",

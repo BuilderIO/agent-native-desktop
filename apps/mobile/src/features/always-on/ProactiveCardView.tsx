@@ -57,7 +57,7 @@ export function ProactiveCardView(props: {
             {card.urgency === "time_sensitive" ? (
               <View className="rounded-md bg-warning px-2 py-0.5">
                 <Text className="font-t3-medium text-2xs text-warning-foreground">
-                  {gt("Time-sensitive")}
+                  {gt`Time-sensitive`}
                 </Text>
               </View>
             ) : card.kind !== "note" ? (
@@ -89,7 +89,7 @@ export function ProactiveCardView(props: {
                   <Text className="font-t3-medium text-sm text-foreground">{detail.label}</Text>
                   {isSlackDraft ? (
                     <TextInput
-                      accessibilityLabel={gt("Draft")}
+                      accessibilityLabel={gt`Draft`}
                       defaultValue={detail.value}
                       multiline
                       textAlignVertical="top"
@@ -103,8 +103,8 @@ export function ProactiveCardView(props: {
                   <Button
                     tone="secondary"
                     size="compact"
-                    label={gt("Connect")}
-                    accessibilityLabel={gt("Connect {app}", { app: detail.label })}
+                    label={gt`Connect`}
+                    accessibilityLabel={gt`Connect ${{ app: detail.label }}`}
                     onPress={connect}
                   />
                 )}
@@ -120,7 +120,7 @@ export function ProactiveCardView(props: {
             <Button
               tone="secondary"
               size="compact"
-              label={gt("Open {app}", { app: props.appName })}
+              label={gt`Open ${{ app: props.appName }}`}
               onPress={props.onOpenApp}
             />
           ) : null}
@@ -132,8 +132,8 @@ export function ProactiveCardView(props: {
               label={
                 workflow
                   ? action.label === "Create Filter"
-                    ? gt("Create Filter")
-                    : gt("Turn into Routine")
+                    ? gt`Create Filter`
+                    : gt`Turn into Routine`
                   : action.label
               }
               disabled={props.actionsDisabled}
@@ -144,7 +144,7 @@ export function ProactiveCardView(props: {
           {overflow.length > 0 ? (
             <View style={{ marginLeft: "auto" }}>
               <Menu
-                title={gt("More actions")}
+                title={gt`More actions`}
                 actions={overflow.map((action, index) => ({
                   id: String(index),
                   title: action.label,
@@ -158,7 +158,7 @@ export function ProactiveCardView(props: {
               >
                 <Pressable
                   accessibilityRole="button"
-                  accessibilityLabel={gt("More actions")}
+                  accessibilityLabel={gt`More actions`}
                   className="size-11 items-center justify-center rounded-full active:bg-subtle"
                 >
                   <SymbolView name="ellipsis" size={18} tintColorClassName="accent-icon-muted" />

@@ -454,28 +454,28 @@ function LocalBrowserWorkspace(props: {
       ? [
           {
             id: "bookmark",
-            title: bookmarked ? gt("Remove bookmark") : gt("Bookmark this page"),
+            title: bookmarked ? gt`Remove bookmark` : gt`Bookmark this page`,
             image: bookmarked ? "star.fill" : "star",
           },
-          { id: "share", title: gt("Share"), image: "square.and.arrow.up" },
-          { id: "copy-link", title: gt("Copy link"), image: "doc.on.doc" },
-          { id: "find", title: gt("Find on page"), image: "magnifyingglass" },
+          { id: "share", title: gt`Share`, image: "square.and.arrow.up" },
+          { id: "copy-link", title: gt`Copy link`, image: "doc.on.doc" },
+          { id: "find", title: gt`Find on page`, image: "magnifyingglass" },
           {
             id: "desktop-mode",
-            title: desktopMode ? gt("Request mobile site") : gt("Request desktop site"),
+            title: desktopMode ? gt`Request mobile site` : gt`Request desktop site`,
             image: desktopMode ? "iphone" : "desktopcomputer",
           },
         ]
       : []),
     ...(!embedded && flags.pageContext && askAboutPage?.available && currentUrl !== ""
-      ? [{ id: "ask-about-page", title: gt("Ask about this page"), image: "text.bubble" }]
+      ? [{ id: "ask-about-page", title: gt`Ask about this page`, image: "text.bubble" }]
       : []),
-    { id: "bookmarks", title: gt("Bookmarks"), image: "book" },
-    { id: "history", title: gt("History"), image: "clock" },
-    { id: "new-tab", title: gt("New tab"), image: "plus" },
+    { id: "bookmarks", title: gt`Bookmarks`, image: "book" },
+    { id: "history", title: gt`History`, image: "clock" },
+    { id: "new-tab", title: gt`New tab`, image: "plus" },
     {
       id: "close-tab",
-      title: gt("Close tab"),
+      title: gt`Close tab`,
       image: "xmark",
       attributes: { destructive: true as const },
     },
@@ -693,9 +693,9 @@ function LocalBrowserWorkspace(props: {
           <View className="absolute inset-0 justify-center bg-screen px-6">
             <EmptyState
               variant="plain"
-              title={gt("Page could not be loaded")}
-              detail={gt("Check the address or connection, then try again.")}
-              actionLabel={gt("Try again")}
+              title={gt`Page could not be loaded`}
+              detail={gt`Check the address or connection, then try again.`}
+              actionLabel={gt`Try again`}
               onAction={() => {
                 setFailed(false);
                 webViewRef.current?.reload();

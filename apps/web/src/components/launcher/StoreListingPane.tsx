@@ -103,7 +103,7 @@ function Listing({ id, workspace, close, preparing }: Props) {
         setOperation(undefined);
         setUnconfirmed(true);
         setReceipt(undefined);
-        const message = formatLauncherError(e, gt("Could not load the listing."));
+        const message = formatLauncherError(e, gt`Could not load the listing.`);
         if (!workspace && message === "Add listing.json (at most 16 KiB).") {
           setDraft(null);
           setError("");
@@ -149,9 +149,9 @@ function Listing({ id, workspace, close, preparing }: Props) {
         setError(result.receiptError ?? "");
         setUnconfirmed(!!result.receiptError);
         setEditing(false);
-      } else setError(gt("Could not save the listing."));
+      } else setError(gt`Could not save the listing.`);
     } catch (e) {
-      setError(formatLauncherError(e, gt("Could not save the listing.")));
+      setError(formatLauncherError(e, gt`Could not save the listing.`));
     }
     setOperation(undefined);
   }
@@ -161,10 +161,8 @@ function Listing({ id, workspace, close, preparing }: Props) {
     try {
       const confirmed = await requestConfirmDialog(
         receipt.repo
-          ? gt(
-              "Withdraw this mod from the Store? Your GitHub repository will stay public. Installed copies will keep working.",
-            )
-          : gt("Withdraw this mod from review? You can submit it again later."),
+          ? gt`Withdraw this mod from the Store? Your GitHub repository will stay public. Installed copies will keep working.`
+          : gt`Withdraw this mod from review? You can submit it again later.`,
         { variant: "destructive" },
       );
       if (confirmed && button.isConnected) {
@@ -175,10 +173,10 @@ function Listing({ id, workspace, close, preparing }: Props) {
           receiptId: receipt.id,
         });
         if (result.receipt?.status === "withdrawn" && result.receipt.id === receipt.id) load();
-        else setError(gt("Could not confirm withdrawal. Try again."));
+        else setError(gt`Could not confirm withdrawal. Try again.`);
       }
     } catch (e) {
-      setError(formatLauncherError(e, gt("Could not withdraw this mod.")));
+      setError(formatLauncherError(e, gt`Could not withdraw this mod.`));
     }
     setOperation(undefined);
   }
@@ -215,7 +213,7 @@ function Listing({ id, workspace, close, preparing }: Props) {
       if (next?.status === "approved" && !next.repo) load();
       else if (next) setReceipt(next);
     } catch (e) {
-      setError(formatLauncherError(e, gt("Submission failed. Try again.")));
+      setError(formatLauncherError(e, gt`Submission failed. Try again.`));
     }
     setOperation(undefined);
   }
@@ -228,33 +226,29 @@ function Listing({ id, workspace, close, preparing }: Props) {
   const repo = receipt?.repo;
   const showRefresh =
     !editing && (checkLocal || (isMod && state) || draft === null || (error && !createRepo));
-  const refreshLabel = checkLocal ? gt("Check review status") : gt("Refresh");
+  const refreshLabel = checkLocal ? gt`Check review status` : gt`Refresh`;
   const NoticeIcon = publishing || app?.repo ? GlobeIcon : LockKeyholeIcon;
   const notice = listing
     ? publishMod
-      ? gt("Your mod, listing and screenshots go public on GitHub and in the Store.")
-      : gt("Only reviewers receive your mod, listing and screenshots.")
+      ? gt`Your mod, listing and screenshots go public on GitHub and in the Store.`
+      : gt`Only reviewers receive your mod, listing and screenshots.`
     : createRepo
-      ? gt(
-          "Your app files and listing go public on GitHub before Store review. They stay public if you withdraw.",
-        )
+      ? gt`Your app files and listing go public on GitHub before Store review. They stay public if you withdraw.`
       : app?.repo
-        ? gt("Only your listing and public GitHub link go to Store reviewers.")
-        : gt(
-            "Only reviewers receive your app files, listing and screenshots. Publishing makes them public on GitHub.",
-          );
+        ? gt`Only your listing and public GitHub link go to Store reviewers.`
+        : gt`Only reviewers receive your app files, listing and screenshots. Publishing makes them public on GitHub.`;
   return (
     <section
-      aria-label={gt("Store listing")}
+      aria-label={gt`Store listing`}
       className="flex min-h-0 min-w-0 flex-1 flex-col bg-background"
     >
       <header className="flex items-center justify-between gap-2 border-b px-4 py-2">
-        <h2 className="me-auto text-sm font-medium">{gt("Store listing")}</h2>
+        <h2 className="me-auto text-sm font-medium">{gt`Store listing`}</h2>
         {draft && !editing && (
           <Dialog>
             <DialogTrigger render={<Button variant="ghost-muted" size="xs" />}>
               <CodeXmlIcon />
-              {gt("View files")}
+              {gt`View files`}
             </DialogTrigger>
             <DialogPopup className="max-w-2xl">
               <ListingFiles draft={draft} receipt={receipt} />
@@ -265,7 +259,7 @@ function Listing({ id, workspace, close, preparing }: Props) {
           size="icon-sm"
           variant="ghost"
           disabled={busy}
-          aria-label={gt("Close listing")}
+          aria-label={gt`Close listing`}
           onClick={close}
         >
           <XIcon />
@@ -285,7 +279,7 @@ function Listing({ id, workspace, close, preparing }: Props) {
                 >
                   <div className="flex gap-3">
                     <label className="grid w-20 gap-1">
-                      {gt("Icon")}
+                      {gt`Icon`}
                       <Input
                         name="icon"
                         required
@@ -295,7 +289,7 @@ function Listing({ id, workspace, close, preparing }: Props) {
                       />
                     </label>
                     <label className="grid min-w-0 flex-1 gap-1">
-                      {gt("Name")}
+                      {gt`Name`}
                       <Input
                         name="title"
                         required
@@ -306,7 +300,7 @@ function Listing({ id, workspace, close, preparing }: Props) {
                     </label>
                   </div>
                   <label className="grid gap-1">
-                    {gt("Description")}
+                    {gt`Description`}
                     <Input
                       name="summary"
                       required
@@ -325,10 +319,10 @@ function Listing({ id, workspace, close, preparing }: Props) {
                         setError("");
                       }}
                     >
-                      {gt("Cancel")}
+                      {gt`Cancel`}
                     </Button>
                     <Button type="submit" disabled={busy}>
-                      {gt("Save details")}
+                      {gt`Save details`}
                     </Button>
                   </div>
                 </form>
@@ -350,7 +344,7 @@ function Listing({ id, workspace, close, preparing }: Props) {
                         disabled={busy}
                         onClick={() => setEditing(true)}
                       >
-                        {gt("Edit details")}
+                        {gt`Edit details`}
                       </Button>
                     )
                   }
@@ -376,15 +370,15 @@ function Listing({ id, workspace, close, preparing }: Props) {
               )}
               {editing && (
                 <p className="text-sm text-muted-foreground">
-                  {gt("Use this chat to refine the name, icon or screenshots.")}
+                  {gt`Use this chat to refine the name, icon or screenshots.`}
                 </p>
               )}
             </>
           ) : !error ? (
             <p role="status">
               {draft === null
-                ? gt("Ask your agent to prepare a Store listing.")
-                : gt("Loading listing…")}
+                ? gt`Ask your agent to prepare a Store listing.`
+                : gt`Loading listing…`}
             </p>
           ) : null}
         </div>
@@ -399,16 +393,16 @@ function Listing({ id, workspace, close, preparing }: Props) {
                     {state === "pending" && <ClockIcon className="size-4" />}
                     {state === "approved" && <CircleCheckIcon className="size-4" />}
                     {state === "pending"
-                      ? gt("Submitted for review")
+                      ? gt`Submitted for review`
                       : state === "approved"
                         ? repo
-                          ? gt("Published")
-                          : gt("Approved")
+                          ? gt`Published`
+                          : gt`Approved`
                         : state === "withdrawn"
-                          ? gt("Withdrawn")
+                          ? gt`Withdrawn`
                           : state === "blocked"
-                            ? gt("Blocked by scan")
-                            : gt("Rejected")}
+                            ? gt`Blocked by scan`
+                            : gt`Rejected`}
                   </span>
                 )}
                 {error && (
@@ -451,7 +445,7 @@ function Listing({ id, workspace, close, preparing }: Props) {
                     disabled={busy}
                     onClick={(event) => void withdraw(event.currentTarget)}
                   >
-                    {gt("Withdraw")}
+                    {gt`Withdraw`}
                   </Button>
                 )}
               </div>
@@ -470,7 +464,7 @@ function Listing({ id, workspace, close, preparing }: Props) {
                       <span>{notice}</span>
                       {destination && (
                         <span className="mt-1 block select-text font-medium text-foreground">
-                          {gt("Store")} · {destination.name} #{destination.account.slice(0, 8)}
+                          {gt`Store`} · {destination.name} #{destination.account.slice(0, 8)}
                           {destination.repo && (
                             <span className="block">github.com/{destination.repo}</span>
                           )}
@@ -489,7 +483,7 @@ function Listing({ id, workspace, close, preparing }: Props) {
                       ) : publishing ? (
                         <IconBrandGithub />
                       ) : null}
-                      {publishing ? gt("Publish on GitHub") : gt("Submit for review")}
+                      {publishing ? gt`Publish on GitHub` : gt`Submit for review`}
                     </Button>
                   )}
                 </div>
@@ -513,7 +507,7 @@ function PublishedLink({
 }) {
   const gt = useGT();
   const { copyToClipboard, isCopied } = useCopyToClipboard({
-    onError: () => toastManager.add({ type: "error", title: gt("Could not copy") }),
+    onError: () => toastManager.add({ type: "error", title: gt`Could not copy` }),
   });
   const url = "https://github.com/" + repo;
   return (
@@ -521,7 +515,7 @@ function PublishedLink({
       <div className="min-w-0 flex-[1_1_12rem] space-y-1 text-xs text-muted-foreground">
         <a
           className="flex w-fit max-w-full items-center gap-1.5 text-foreground hover:underline"
-          aria-label={gt("View source on GitHub") + " · " + repo}
+          aria-label={gt`View source on GitHub` + " · " + repo}
           href={revision ? url + "/tree/" + revision : url}
           target="_blank"
           rel="noreferrer"
@@ -531,19 +525,19 @@ function PublishedLink({
         </a>
         <p>
           {isMod
-            ? gt("Install now with Store → Import mod.")
-            : gt("Public on GitHub. Awaiting Store approval.")}
+            ? gt`Install now with Store → Import mod.`
+            : gt`Public on GitHub. Awaiting Store approval.`}
         </p>
       </div>
       <Button
         className="ms-auto"
         variant="outline"
         size="sm-multiline"
-        aria-label={isCopied ? gt("Copied") : gt("Copy GitHub link")}
+        aria-label={isCopied ? gt`Copied` : gt`Copy GitHub link`}
         onClick={() => copyToClipboard(url, undefined)}
       >
         {isCopied ? <CheckIcon /> : <CopyIcon />}
-        {gt("Copy GitHub link")}
+        {gt`Copy GitHub link`}
       </Button>
     </div>
   );
@@ -563,7 +557,7 @@ function ListingFiles({ draft, receipt }: { draft: Draft; receipt: ReviewReceipt
           <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
             <ModPatchSummary patch={entry.mod.patch} />
             <Button size="xs" variant="outline" onClick={() => setRaw(!raw)}>
-              {raw ? gt("Changes") : gt("Patch and metadata")}
+              {raw ? gt`Changes` : gt`Patch and metadata`}
             </Button>
           </div>
         )}
@@ -587,7 +581,7 @@ function ListingFiles({ draft, receipt }: { draft: Draft; receipt: ReviewReceipt
         {draft.kind === "app" ? (
           <>
             <p className="text-sm wrap-anywhere select-text">
-              {draft.app.repo ?? gt("Saved app.json and public files")} {draft.app.revision}
+              {draft.app.repo ?? gt`Saved app.json and public files`} {draft.app.revision}
             </p>
             <FileContents name="app.yaml" text={draft.app.recipe} />
           </>
@@ -595,7 +589,7 @@ function ListingFiles({ draft, receipt }: { draft: Draft; receipt: ReviewReceipt
           <>
             <FileContents name="change.patch" text={draft.entry.mod.patch} />
             <FileContents
-              name={gt("Metadata")}
+              name={gt`Metadata`}
               text={JSON.stringify(
                 {
                   ...draft.entry.mod,
@@ -612,7 +606,7 @@ function ListingFiles({ draft, receipt }: { draft: Draft; receipt: ReviewReceipt
         )}
         {entry && receipt && (
           <p className="text-xs text-muted-foreground wrap-anywhere select-text">
-            {gt("Review ID {id}", { id: receipt.id })}
+            {gt`Review ID ${{ id: receipt.id }}`}
           </p>
         )}
       </DialogPanel>

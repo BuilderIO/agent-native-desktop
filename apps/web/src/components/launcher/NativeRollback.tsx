@@ -44,9 +44,7 @@ export function NativeRollback({
     try {
       const confirmed = await Promise.resolve(
         requestConfirmDialog(
-          gt("Restore your previous isolated {name} profile files? Starter mods stay as toggled.", {
-            name,
-          }),
+          gt`Restore your previous isolated ${{ name }} profile files? Starter mods stay as toggled.`,
         ),
       ).catch(() => false);
       if (confirmed !== true) return done();
@@ -71,7 +69,7 @@ export function NativeRollback({
           : reply?.id === appId && reply.canRollbackEdit === false);
       let current = reply && (await read().catch(() => undefined));
       if (!current || !verified(current)) {
-        const recovered = await recover(gt("Check a profile restore"), read, (value) => {
+        const recovered = await recover(gt`Check a profile restore`, read, (value) => {
           if (verified(value))
             return restoreReport(
               "ok",
@@ -90,9 +88,9 @@ export function NativeRollback({
       }
       if (current) onStatus(current);
       if (current && verified(current)) onRestored();
-      else setError(gt("Could not verify the restored profile."));
+      else setError(gt`Could not verify the restored profile.`);
     } catch {
-      setError(gt("Could not verify the restored profile."));
+      setError(gt`Could not verify the restored profile.`);
     }
     done();
   }
@@ -107,7 +105,7 @@ export function NativeRollback({
           onClick={() => void restore()}
         >
           <RotateCcwIcon className="size-3.5" />
-          {busy ? gt("Restoring…") : gt("Undo prompt edits")}
+          {busy ? gt`Restoring…` : gt`Undo prompt edits`}
         </Button>
       )}
       {error && (

@@ -41,7 +41,7 @@ export function LauncherCatalog(props: {
     if (app.id === "t3") return [];
     const tagline =
       "alternative" in app && app.alternative
-        ? gt("Open source {product} alternative", { product: app.alternative })
+        ? gt`Open source ${{ product: app.alternative }} alternative`
         : undefined;
     const terms = [app.name, app.category, ...("aliases" in app && app.aliases ? app.aliases : [])];
     if (tagline) terms.push(tagline, app.summary);
@@ -129,10 +129,10 @@ export function LauncherCatalog(props: {
             </Text>
           </View>
           <Button
-            label={gt("Open")}
+            label={gt`Open`}
             tone="secondary"
             size="compact"
-            accessibilityLabel={gt("Open T3 Code")}
+            accessibilityLabel={gt`Open T3 Code`}
             onPress={() => open("t3")}
           />
         </View>
@@ -167,12 +167,12 @@ export function LauncherCatalog(props: {
               </View>
               {apps[editor.id] ? (
                 <Menu
-                  accessibilityLabel={gt("Options for {name}", { name: editor.name })}
+                  accessibilityLabel={gt`Options for ${{ name: editor.name }}`}
                   shouldOpenOnLongPress={false}
                   actions={[
                     {
                       id: "remove",
-                      title: gt("Remove from My Apps"),
+                      title: gt`Remove from My Apps`,
                       image: "trash",
                       attributes: { destructive: true, disabled },
                     },
@@ -194,11 +194,11 @@ export function LauncherCatalog(props: {
               <Button
                 size="compact"
                 tone={apps[editor.id] ? "secondary" : "primary"}
-                label={apps[editor.id] ? gt("Open") : gt("Get")}
+                label={apps[editor.id] ? gt`Open` : gt`Get`}
                 accessibilityLabel={
                   apps[editor.id]
-                    ? gt("Open {name}", { name: editor.name })
-                    : gt("Get {name}", { name: editor.name })
+                    ? gt`Open ${{ name: editor.name }}`
+                    : gt`Get ${{ name: editor.name }}`
                 }
                 disabled={disabled}
                 onPress={() =>
@@ -232,7 +232,7 @@ export function LauncherCatalog(props: {
                   <View style={{ width: props.tileWidth }} className="py-2">
                     <Pressable
                       accessibilityRole="button"
-                      accessibilityLabel={gt("About {name}", { name: app.name })}
+                      accessibilityLabel={gt`About ${{ name: app.name }}`}
                       accessibilityState={{ expanded: app.id === expanded }}
                       className="items-center gap-1.5 active:opacity-75"
                       onPress={() => setExpanded(expanded === app.id ? null : app.id)}
@@ -265,8 +265,8 @@ export function LauncherCatalog(props: {
                           <Button
                             size="compact"
                             tone="text"
-                            label={gt("Source")}
-                            accessibilityLabel={gt("View {name} source", { name: selected.name })}
+                            label={gt`Source`}
+                            accessibilityLabel={gt`View ${{ name: selected.name }} source`}
                             onPress={() => void Linking.openURL(selected.source).catch(() => {})}
                           />
                         </View>

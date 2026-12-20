@@ -306,10 +306,10 @@ function SidebarUpdateControl() {
               : state,
             messages,
           )
-        : gt("Update available")
+        : gt`Update available`
       : showCheckIcon
-        ? gt("Checking for updates…")
-        : (idleTooltip?.title ?? gt("Check for updates"));
+        ? gt`Checking for updates…`
+        : (idleTooltip?.title ?? gt`Check for updates`);
   const disabled = showCheckIcon
     ? true
     : runsEverything
@@ -394,8 +394,8 @@ function SidebarUpdateControl() {
       toastManager.add(
         stackedThreadToast({
           type: "error",
-          title: gt("Could not update everything"),
-          description: thrownErrorMessage(error, m) ?? gt("An unexpected error occurred."),
+          title: gt`Could not update everything`,
+          description: thrownErrorMessage(error, m) ?? gt`An unexpected error occurred.`,
         }),
       );
     }
@@ -462,9 +462,7 @@ function SidebarUpdateControl() {
     <button
       type="button"
       aria-label={
-        idleTooltip?.detail
-          ? gt("{tooltip}: {detail}", { tooltip, detail: idleTooltip.detail })
-          : tooltip
+        idleTooltip?.detail ? gt`${{ tooltip }}: ${{ detail: idleTooltip.detail }}` : tooltip
       }
       aria-disabled={isInteractionDisabled || undefined}
       className={cn(
@@ -564,7 +562,7 @@ function SidebarUpdateControl() {
         {showReleaseNotesPopover && state ? (
           <PopoverPopup
             align="center"
-            aria-label={gt("Update release notes")}
+            aria-label={gt`Update release notes`}
             initialFocus={false}
             onKeyDownCapture={(event) => {
               if (

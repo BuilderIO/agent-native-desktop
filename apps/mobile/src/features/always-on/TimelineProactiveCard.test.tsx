@@ -31,10 +31,11 @@ vi.mock("react-native", () => ({
     accessibilityLabel: string;
   }) => <button aria-label={accessibilityLabel}>{children}</button>,
 }));
-vi.mock("gt-react-native", () => ({
-  useGT: () => (text: string, values?: { app?: string }) =>
-    text.replace("{app}", values?.app ?? ""),
-}));
+vi.mock("gt-react-native", async (importOriginal) => {
+  const gt = await importOriginal<typeof import("gt-react-native")>();
+  const sourceGT = await gt.getGT();
+  return { ...gt, useGT: () => sourceGT, useMessages: () => gt.mFallback };
+});
 vi.mock("expo-image", () => ({
   Image: ({ source }: { source: { uri: string } }) => <img alt="" src={source.uri} />,
 }));

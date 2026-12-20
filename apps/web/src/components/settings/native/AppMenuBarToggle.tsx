@@ -60,9 +60,9 @@ export function AppMenuBarToggle({ appKey }: { appKey: MenuBarAppKey }) {
         title={
           api?.menuBarPreferences
             ? loaded
-              ? gt("Menu bar settings are available on macOS.")
-              : gt("Loading menu bar settings…")
-            : gt("Available in the desktop app")
+              ? gt`Menu bar settings are available on macOS.`
+              : gt`Loading menu bar settings…`
+            : gt`Available in the desktop app`
         }
       />
     );
@@ -74,7 +74,7 @@ export function AppMenuBarToggle({ appKey }: { appKey: MenuBarAppKey }) {
         description={resolve(label.description)}
         control={
           <Switch
-            aria-label={gt("{title} menu bar item", { title: resolve(label.title) })}
+            aria-label={gt`${{ title: resolve(label.title) }} menu bar item`}
             checked={preferences[appKey]}
             disabled={pending}
             onCheckedChange={(checked) => {
@@ -87,7 +87,7 @@ export function AppMenuBarToggle({ appKey }: { appKey: MenuBarAppKey }) {
                   if (!value) throw new Error("Menu bar unavailable");
                   setPreferences(value);
                 })
-                .catch(() => setError(gt("Could not save menu bar settings. Try again.")))
+                .catch(() => setError(gt`Could not save menu bar settings. Try again.`))
                 .finally(() => setPending(false));
             }}
           />

@@ -82,14 +82,14 @@ export function LauncherLanding() {
       await ensureLocalApi().shell.openExternal(entry.url);
       return true;
     } catch {
-      reportWorkspaceAppError(gt("Could not open {name}.", { name: workspaceAppName(entry) }));
+      reportWorkspaceAppError(gt`Could not open ${{ name: workspaceAppName(entry) }}.`);
       return false;
     }
   };
 
   return (
     <div
-      {...workspaceAreaProps("home", 1, gt("Apps"))}
+      {...workspaceAreaProps("home", 1, gt`Apps`)}
       className="flex h-full min-h-0 min-w-0 flex-col overflow-hidden bg-background"
     >
       <div className="min-h-0 min-w-0 flex-1">
@@ -194,7 +194,7 @@ function AppRecent({
             <T>Couldn’t start a new thread</T>
           </span>
           <Button size="sm" onClick={() => setFailed(false)}>
-            {gt("Try again")}
+            {gt`Try again`}
           </Button>
         </>
       ) : (

@@ -65,9 +65,9 @@ export function LocalBrowserLibrarySheet(props: {
   const [now] = useState(() => Date.now());
   const historyGroups = groupHistoryByDay(filteredHistory, now);
   const groupTitle = (key: HistoryGroupKey) => {
-    if (key === "today") return gt("Today");
-    if (key === "yesterday") return gt("Yesterday");
-    return gt("Earlier");
+    if (key === "today") return gt`Today`;
+    if (key === "yesterday") return gt`Yesterday`;
+    return gt`Earlier`;
   };
 
   return (
@@ -108,7 +108,7 @@ export function LocalBrowserLibrarySheet(props: {
                     active ? "text-foreground" : "text-foreground-muted",
                   )}
                 >
-                  {tab === "bookmarks" ? gt("Bookmarks") : gt("History")}
+                  {tab === "bookmarks" ? gt`Bookmarks` : gt`History`}
                 </AppText>
               </Pressable>
             );
@@ -117,7 +117,7 @@ export function LocalBrowserLibrarySheet(props: {
 
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel={gt("Done")}
+          accessibilityLabel={gt`Done`}
           hitSlop={8}
           onPress={() => {
             void Haptics.selectionAsync().catch(() => {});
@@ -137,11 +137,9 @@ export function LocalBrowserLibrarySheet(props: {
           <SearchField
             autoFocus={false}
             inputRef={searchRef}
-            accessibilityLabel={
-              section === "bookmarks" ? gt("Search bookmarks") : gt("Search history")
-            }
-            clearAccessibilityLabel={gt("Clear search")}
-            placeholder={section === "bookmarks" ? gt("Search bookmarks") : gt("Search history")}
+            accessibilityLabel={section === "bookmarks" ? gt`Search bookmarks` : gt`Search history`}
+            clearAccessibilityLabel={gt`Clear search`}
+            placeholder={section === "bookmarks" ? gt`Search bookmarks` : gt`Search history`}
             value={query}
             onChangeText={setQuery}
           />
@@ -150,11 +148,11 @@ export function LocalBrowserLibrarySheet(props: {
           <Menu
             shouldOpenOnLongPress={false}
             actions={[
-              { id: "hour", title: gt("Clear last hour"), image: "clock" },
-              { id: "today", title: gt("Clear today"), image: "clock" },
+              { id: "hour", title: gt`Clear last hour`, image: "clock" },
+              { id: "today", title: gt`Clear today`, image: "clock" },
               {
                 id: "all",
-                title: gt("Clear all history"),
+                title: gt`Clear all history`,
                 image: "trash",
                 attributes: { destructive: true as const },
               },
@@ -172,7 +170,7 @@ export function LocalBrowserLibrarySheet(props: {
           >
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel={gt("Clear history")}
+              accessibilityLabel={gt`Clear history`}
               onPress={() => {}}
               className="h-9 items-center justify-center rounded-full border border-border bg-card px-3.5 active:opacity-70"
             >
@@ -219,10 +217,10 @@ export function LocalBrowserLibrarySheet(props: {
                     key={bookmark.id}
                     shouldOpenOnLongPress
                     actions={[
-                      { id: "new-tab", title: gt("Open in new tab"), image: "plus" },
+                      { id: "new-tab", title: gt`Open in new tab`, image: "plus" },
                       {
                         id: "remove",
-                        title: gt("Remove bookmark"),
+                        title: gt`Remove bookmark`,
                         image: "trash",
                         attributes: { destructive: true as const },
                       },
@@ -307,7 +305,7 @@ export function LocalBrowserLibrarySheet(props: {
                     <Menu
                       key={entry.url}
                       shouldOpenOnLongPress
-                      actions={[{ id: "new-tab", title: gt("Open in new tab"), image: "plus" }]}
+                      actions={[{ id: "new-tab", title: gt`Open in new tab`, image: "plus" }]}
                       onPressAction={({ nativeEvent }) => {
                         if (nativeEvent.event === "new-tab") {
                           void Haptics.selectionAsync().catch(() => {});

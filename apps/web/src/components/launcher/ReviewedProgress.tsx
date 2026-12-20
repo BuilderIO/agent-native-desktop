@@ -16,11 +16,11 @@ export function useRepairPhase(
 ) {
   const gt = useGT();
   const shell = useQuietThreadShell(stopping ? null : (chat ?? null));
-  if (stopping) return gt("Stopping…");
+  if (stopping) return gt`Stopping…`;
   if (!chat) return;
-  if (shell?.hasPendingApprovals) return gt("Waiting for approval");
-  if (shell?.hasPendingUserInput) return gt("Waiting for your answer");
-  return applying ? gt("Applying the fix") : gt("Resolving conflict with agent");
+  if (shell?.hasPendingApprovals) return gt`Waiting for approval`;
+  if (shell?.hasPendingUserInput) return gt`Waiting for your answer`;
+  return applying ? gt`Applying the fix` : gt`Resolving conflict with agent`;
 }
 
 export function ReviewedProgress({
@@ -38,8 +38,8 @@ export function ReviewedProgress({
 }) {
   const gt = useGT();
   const batch = useContext(ModBatchRow);
-  const status = gt("{action} {name}", { action: label, name });
-  const cancel = gt("Cancel {name}", { name });
+  const status = gt`${{ action: label }} ${{ name }}`;
+  const cancel = gt`Cancel ${{ name }}`;
   return (
     <Tooltip>
       <TooltipTrigger
@@ -53,7 +53,7 @@ export function ReviewedProgress({
           variant="store-get"
           className="invisible col-start-1 row-start-1"
         >
-          {actionLabel ?? gt("Get")}
+          {actionLabel ?? gt`Get`}
         </Button>
         <span
           role="progressbar"

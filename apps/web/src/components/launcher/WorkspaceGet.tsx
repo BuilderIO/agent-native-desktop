@@ -25,7 +25,7 @@ export function WorkspaceGet({
   const { getting, cancelEditorGet } = useLibrary();
   const id = app.catalogId ?? app.appId;
   const pending = getting.includes(id);
-  const action = installed ? gt("Open") : gt("Get");
+  const action = installed ? gt`Open` : gt`Get`;
   function start() {
     if (pending) return;
     if (installed) return open();
@@ -45,7 +45,7 @@ export function WorkspaceGet({
         appId={id}
         prominent={prominent}
         actionLabel={action}
-        label={gt("Preparing…")}
+        label={gt`Preparing…`}
         name={name}
         onCancel={cancelEditorGet.get(id)}
       />
@@ -54,7 +54,7 @@ export function WorkspaceGet({
     <StoreActionButton
       installed={installed}
       prominent={prominent}
-      aria-label={gt("{action} {name}", { action, name })}
+      aria-label={gt`${{ action }} ${{ name }}`}
       onClick={start}
     >
       {action}

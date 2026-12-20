@@ -141,7 +141,7 @@ export function ModCard(props: ModCardProps) {
   const setupNote =
     props.setupNote ??
     ("pending" in props && props.pending && !props.installed && props.requiresApp
-      ? gt("Installing {name}", { name: props.requiresApp })
+      ? gt`Installing ${{ name: props.requiresApp }}`
       : undefined);
   const images = promoId ? modImages(promoId) : [];
   const badge = images.length && props.appId ? modAppBadge(props.appId) : null;
@@ -179,11 +179,11 @@ export function ModCard(props: ModCardProps) {
     ) : props.pending ? (
       <ReviewedProgress
         name={name}
-        label={props.installed ? gt("Removing…") : gt("Installing…")}
+        label={props.installed ? gt`Removing…` : gt`Installing…`}
         onCancel={props.onCancel}
       />
     ) : props.installed && !props.onRemove ? (
-      <span className="text-xs font-medium text-muted-foreground">{gt("Installed")}</span>
+      <span className="text-xs font-medium text-muted-foreground">{gt`Installed`}</span>
     ) : (
       <ModAction
         name={name}

@@ -104,13 +104,13 @@ function useOriginalEdition(appId: string, appName: string, enabled: boolean) {
       });
     } catch {
       setView((current) => ({ ...current, busy: false }));
-      toastManager.add({ type: "error", title: gt("Could not switch versions.") });
+      toastManager.add({ type: "error", title: gt`Could not switch versions.` });
     }
   }
   const item = view.available ? (
     <MenuItem disabled={view.busy} onClick={() => void toggle()}>
       {view.viewing ? <Undo2Icon /> : <EyeIcon />}
-      {view.viewing ? gt("Back to my version") : gt("View original")}
+      {view.viewing ? gt`Back to my version` : gt`View original`}
     </MenuItem>
   ) : null;
   return { item, viewing: view.available && view.viewing, refresh: () => void read() };
@@ -175,24 +175,21 @@ export function CheckpointHistoryHost({
       const conflict = receipt === "conflict";
       const message =
         conflict && entry
-          ? gt("{title} no longer fits the current version of {appName}.", {
-              title: entry.title,
-              appName,
-            })
+          ? gt`${{ title: entry.title }} no longer fits the current version of ${{ appName }}.`
           : action === "read"
-            ? gt("Could not refresh history.")
+            ? gt`Could not refresh history.`
             : action === "save"
-              ? gt("Could not verify the checkpoint.")
-              : gt("Could not verify the restored version.");
+              ? gt`Could not verify the checkpoint.`
+              : gt`Could not verify the restored version.`;
       setFailure(message);
       const recovered = reopening
         ? undefined
         : await recover(
             conflict
-              ? gt("Check a version conflict")
+              ? gt`Check a version conflict`
               : entry
-                ? gt("Check a version restore")
-                : gt("Check checkpoint history"),
+                ? gt`Check a version restore`
+                : gt`Check checkpoint history`,
             history.load,
             (value) => {
               if (verified(value))
@@ -226,7 +223,7 @@ export function CheckpointHistoryHost({
   async function ask(request: string) {
     setBusy("ask");
     await history.ask(request).catch(() => {
-      toastManager.add({ type: "error", title: gt("Could not open the chat.") });
+      toastManager.add({ type: "error", title: gt`Could not open the chat.` });
     });
     setBusy(null);
   }
@@ -237,7 +234,7 @@ export function CheckpointHistoryHost({
   const item = (
     <MenuItem onClick={show}>
       <HistoryIcon />
-      {gt("History")}
+      {gt`History`}
     </MenuItem>
   );
   return (
@@ -249,10 +246,10 @@ export function CheckpointHistoryHost({
           align="end"
           anchor={trigger}
           width="lg"
-          aria-label={gt("History")}
+          aria-label={gt`History`}
         >
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-3 py-2">
-            <span className="text-sm font-semibold">{gt("History")}</span>
+            <span className="text-sm font-semibold">{gt`History`}</span>
             {chat}
             <Button
               size="xs"
@@ -261,7 +258,7 @@ export function CheckpointHistoryHost({
               onClick={() => void refresh("save")}
             >
               <PlusIcon />
-              {gt("Save checkpoint")}
+              {gt`Save checkpoint`}
             </Button>
           </div>
           {failure && (
@@ -291,11 +288,11 @@ export function CheckpointHistoryHost({
                   <span className="block text-xs text-muted-foreground">
                     {entry.current
                       ? list.dirty
-                        ? gt("Unsaved changes")
-                        : gt("Current")
+                        ? gt`Unsaved changes`
+                        : gt`Current`
                       : entry.at
                         ? formatRelativeTimeLabel(new Date(entry.at * 1000).toISOString())
-                        : gt("Where you started")}
+                        : gt`Where you started`}
                   </span>
                 </span>
                 {!disabled && entry.current && entry.id !== "original" && list.publication && (
@@ -318,7 +315,7 @@ export function CheckpointHistoryHost({
                           )
                         }
                       >
-                        {gt("Ask agent to undo")}
+                        {gt`Ask agent to undo`}
                       </Button>
                     )}
                     <Button
@@ -327,7 +324,7 @@ export function CheckpointHistoryHost({
                       disabled={disabled}
                       onClick={() => void refresh(entry)}
                     >
-                      {busy === entry.id ? gt("Restoring…") : gt("Restore")}
+                      {busy === entry.id ? gt`Restoring…` : gt`Restore`}
                     </Button>
                   </span>
                 )}

@@ -34,7 +34,7 @@ export function PublishMod({
         id,
         workspace,
         button,
-        gt("Publish mod"),
+        gt`Publish mod`,
         () =>
           [
             "First use app_open_publish_mod with " +
@@ -53,7 +53,7 @@ export function PublishMod({
     } catch (error) {
       toastManager.add({
         type: "error",
-        title: formatLauncherError(error, gt("Could not load the listing.")),
+        title: formatLauncherError(error, gt`Could not load the listing.`),
       });
     }
     setBusy(false);
@@ -66,7 +66,7 @@ export function PublishMod({
       onClick={(event) => void prepare(event.currentTarget)}
     >
       {busy && <Spinner />}
-      {gt("Publish mod")}
+      {gt`Publish mod`}
     </Button>
   );
 }

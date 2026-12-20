@@ -21,7 +21,7 @@ export function ThreadVisualOpenButton(props: {
       <TooltipTrigger
         render={
           <Button
-            aria-label={gt("Open in right panel")}
+            aria-label={gt`Open in right panel`}
             size={props.size}
             variant={props.variant}
             disabled={props.disabled}

@@ -25,7 +25,7 @@ import {
   type WorkspaceAppReviewRead,
   type ShellAppEntry,
 } from "@agent-native/shell";
-import { msg, T, useGT, useMessages, Var } from "gt-react";
+import { msg, T, useGT, useMessages, Var, type Msg } from "gt-react";
 import { ShieldIcon } from "lucide-react";
 import { memo, type ReactNode, use, useEffect, useState } from "react";
 
@@ -52,22 +52,22 @@ const OUTCOME_TEXT = {
 } satisfies Record<WorkspaceAppApprovalOutcome, string>;
 
 const MAIL_LABELS = {
-  From: msg("From", { $context: "email sender" }),
-  To: msg("To", { $context: "email recipients" }),
+  From: msg({ context: "email sender" })`From`,
+  To: msg({ context: "email recipients" })`To`,
   Cc: msg("Cc"),
   Bcc: msg("Bcc"),
-  Subject: msg("Subject", { $context: "email subject" }),
+  Subject: msg({ context: "email subject" })`Subject`,
   Attachments: msg("Attachments"),
-  Message: msg("Message", { $context: "email body" }),
-} satisfies Record<MailNotice["headers"][number]["name"] | "Message", string>;
+  Message: msg({ context: "email body" })`Message`,
+} satisfies Record<MailNotice["headers"][number]["name"] | "Message", string | Msg>;
 
 /** Labels `describeAppActionApproval` gives in English, which the server shares. */
-const DETAIL_LABELS: Readonly<Record<string, string>> = {
+const DETAIL_LABELS: Readonly<Record<string, string | Msg>> = {
   ...MAIL_LABELS,
-  Guests: msg("Guests", { $context: "people invited to an event" }),
-  Channel: msg("Channel", { $context: "chat channel" }),
-  Title: msg("Title", { $context: "title of an event or item" }),
-  When: msg("When", { $context: "event start and end" }),
+  Guests: msg({ context: "people invited to an event" })`Guests`,
+  Channel: msg({ context: "chat channel" })`Channel`,
+  Title: msg({ context: "title of an event or item" })`Title`,
+  When: msg({ context: "event start and end" })`When`,
   "Notify guests": msg("Notify guests"),
   "Item (id)": msg("Item (id)"),
 };
@@ -189,7 +189,7 @@ export const TimelineAppApprovalCard = memo(function TimelineAppApprovalCard({
             ...(review.recipients.length > 0
               ? [
                   {
-                    label: gt("Reaches", { $context: "label before the people a request reaches" }),
+                    label: gt({ context: "label before the people a request reaches" })`Reaches`,
                     value: visibleText(review.recipients.join(", ")),
                   },
                 ]
@@ -207,8 +207,8 @@ export const TimelineAppApprovalCard = memo(function TimelineAppApprovalCard({
   const headline = !mailSend
     ? described.headline
     : schedule
-      ? gt("Schedule this email")
-      : gt("Send this email");
+      ? gt`Schedule this email`
+      : gt`Send this email`;
   let blocked: keyof typeof BLOCKED_TEXT | null = null;
   if (review || request.kind === "desktop_action") {
     if (mailSend) {
@@ -273,7 +273,7 @@ export const TimelineAppApprovalCard = memo(function TimelineAppApprovalCard({
         {email ? (
           <MailPreview email={email} schedule={schedule} />
         ) : notice ? (
-          <NoticeText label={gt("Review")}>{visibleText(notice)}</NoticeText>
+          <NoticeText label={gt`Review`}>{visibleText(notice)}</NoticeText>
         ) : null}
         {unlisted ? (
           <span className="text-warning">
@@ -328,7 +328,7 @@ function DetailRows({
             <dt className="text-muted-foreground">{label}</dt>
             <dd dir="auto" className="min-w-0 whitespace-pre-wrap text-foreground wrap-anywhere">
               {value === null ? (
-                <span className="text-warning">{gt("Not provided by Mail")}</span>
+                <span className="text-warning">{gt`Not provided by Mail`}</span>
               ) : value.length > 200 || value.includes("\n") ? (
                 <div className="rounded-md border border-border/70">
                   <LongText label={label}>{value}</LongText>
@@ -379,7 +379,7 @@ function MailPreview({
   const rows = [
     ...email.headers.map(({ name, value }) => ({ label: m(MAIL_LABELS[name]), value })),
     ...email.missing.map((name) => ({ label: m(MAIL_LABELS[name]), value: null })),
-    ...(schedule ? [{ label: gt("Sends at"), value: schedule.at || null }] : []),
+    ...(schedule ? [{ label: gt`Sends at`, value: schedule.at || null }] : []),
   ];
   return (
     <>
@@ -457,7 +457,7 @@ function ActionDecision({
     });
     if (result._tag === "Failure") {
       const failure = squashAtomCommandFailure(result);
-      setError(failure instanceof Error ? failure.message : gt("Could not decide this request."));
+      setError(failure instanceof Error ? failure.message : gt`Could not decide this request.`);
       setState(null);
       onRefresh();
       return;
@@ -467,8 +467,8 @@ function ActionDecision({
     if (!appTold)
       toastManager.add({
         type: "warning",
-        title: gt("Denied here, but {app} could not be told", { app: appName }),
-        description: gt("Its review page can still approve this until it expires."),
+        title: gt`Denied here, but ${{ app: appName }} could not be told`,
+        description: gt`Its review page can still approve this until it expires.`,
       });
     onRefresh();
     if (
@@ -478,7 +478,7 @@ function ActionDecision({
       void send?.(appActionApprovalMessage(decision, request), target).catch(() => {
         toastManager.add({
           type: "error",
-          title: gt("Could not tell the agent. Send it a message to continue."),
+          title: gt`Could not tell the agent. Send it a message to continue.`,
           timeout: 0,
           data: { threadRef: target },
         });
@@ -527,7 +527,7 @@ function ActionDecision({
       if (decision === "deny" && outcome === "unavailable") await report("denied", decision, false);
       else await report(outcome, decision);
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : gt("Could not decide this request."));
+      setError(cause instanceof Error ? cause.message : gt`Could not decide this request.`);
       setState(null);
     }
   };

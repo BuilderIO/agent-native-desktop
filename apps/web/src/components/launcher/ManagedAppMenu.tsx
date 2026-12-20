@@ -94,7 +94,7 @@ export function ManagedAppMenu({
   if (!showMacActions && !builds && !history && !storeActions && !editing && !shortcut) return null;
   return (
     <AppOptionsMenu
-      label={gt("App options")}
+      label={gt`App options`}
       busy={busy || !!editing?.busy}
       history={history}
       onOpenChange={(next) => {
@@ -152,18 +152,18 @@ function BuildActions({
         type: "success",
         title:
           command === "rebuild"
-            ? gt("Rebuild complete")
+            ? gt`Rebuild complete`
             : result.paused
-              ? gt("Automatic rebuilds paused")
-              : gt("Automatic rebuilds resumed"),
+              ? gt`Automatic rebuilds paused`
+              : gt`Automatic rebuilds resumed`,
       });
     } catch {
       toastManager.add({
         type: "error",
         title:
           command === "rebuild"
-            ? gt("Could not rebuild. Finish setup and save your changes, then try again.")
-            : gt("Could not change automatic rebuilds"),
+            ? gt`Could not rebuild. Finish setup and save your changes, then try again.`
+            : gt`Could not change automatic rebuilds`,
       });
     }
   }
@@ -171,25 +171,25 @@ function BuildActions({
     return (
       <MenuItem disabled>
         <HammerIcon />
-        {status === null ? gt("Build options unavailable") : gt("Loading…")}
+        {status === null ? gt`Build options unavailable` : gt`Loading…`}
       </MenuItem>
     );
   return (
     <>
       <MenuItem disabled={status.building} onClick={() => void run("rebuild")}>
         <HammerIcon />
-        {status.building ? gt("Rebuilding…") : gt("Rebuild")}
+        {status.building ? gt`Rebuilding…` : gt`Rebuild`}
       </MenuItem>
       <MenuItem onClick={() => void run(status.paused ? "resume" : "pause")}>
         {status.paused ? (
           <>
             <PlayIcon />
-            {gt("Resume automatic rebuilds")}
+            {gt`Resume automatic rebuilds`}
           </>
         ) : (
           <>
             <PauseIcon />
-            {gt("Pause automatic rebuilds")}
+            {gt`Pause automatic rebuilds`}
           </>
         )}
       </MenuItem>
@@ -228,28 +228,28 @@ function T3Actions({
       if (action === "update") {
         const result = await requestT3Update("mac");
         if (result.status === "busy")
-          toastManager.add({ type: "info", title: gt("Mac app will update when idle") });
+          toastManager.add({ type: "info", title: gt`Mac app will update when idle` });
         else if (result.status !== "ok" && result.status !== "declined")
-          toastManager.add({ type: "error", title: gt("Could not update the Mac app") });
+          toastManager.add({ type: "error", title: gt`Could not update the Mac app` });
       } else if (action === "remove") await source({ action: "desktopShortcut", enabled: false });
       else {
         const result = await source({
           action: action === "install" ? "standaloneInstall" : "standaloneOpen",
         });
         if (result.reopenBlocked)
-          toastManager.add({ type: "info", title: gt("Mac app will update when idle") });
+          toastManager.add({ type: "info", title: gt`Mac app will update when idle` });
       }
       if (action === "install")
         toastManager.add({
           type: "success",
-          title: gt("T3 (Custom) is in Applications. Sign in separately on first launch."),
+          title: gt`T3 (Custom) is in Applications. Sign in separately on first launch.`,
         });
     } catch (cause) {
       const failures = {
-        install: gt("Could not install the Mac app"),
-        update: gt("Could not update the Mac app"),
-        open: gt("Could not open {name}", { name: macName }),
-        remove: gt("Could not remove the desktop shortcut"),
+        install: gt`Could not install the Mac app`,
+        update: gt`Could not update the Mac app`,
+        open: gt`Could not open ${{ name: macName }}`,
+        remove: gt`Could not remove the desktop shortcut`,
       };
       const message = formatLauncherError(cause, "");
       toastManager.add({
@@ -267,25 +267,25 @@ function T3Actions({
   const pending = !!latest || (installed && (app.updatePending !== false || deferred));
   const name = installed ? macName : t3App.name;
   const title = latest?.updating
-    ? gt("Updating {name}…", { name })
+    ? gt`Updating ${{ name }}…`
     : pending
-      ? gt("Update {name}", { name })
-      : gt("Open {name}", { name });
+      ? gt`Update ${{ name }}`
+      : gt`Open ${{ name }}`;
   const subtitle = latest?.updating
-    ? gt("Replaying your mods…")
+    ? gt`Replaying your mods…`
     : latest
-      ? gt("Get the latest version with your mods")
+      ? gt`Get the latest version with your mods`
       : deferred
-        ? gt("Mac app will update when idle")
+        ? gt`Mac app will update when idle`
         : pending
-          ? gt("Sync your saved changes to the Mac app")
-          : gt("Up to date");
+          ? gt`Sync your saved changes to the Mac app`
+          : gt`Up to date`;
   return (
     <>
       {mac && app === undefined ? (
         <MenuItem disabled>
           <AppWindowIcon />
-          {gt("Loading…")}
+          {gt`Loading…`}
         </MenuItem>
       ) : pending || installed ? (
         <MenuItem
@@ -312,13 +312,13 @@ function T3Actions({
       {mac && app === null && (
         <MenuItem disabled>
           <CircleAlertIcon />
-          {gt("Mac app status unavailable")}
+          {gt`Mac app status unavailable`}
         </MenuItem>
       )}
       {app && !installed && (
         <MenuItem onClick={() => void run("install")}>
           <DownloadIcon />
-          {gt("Install {name}", { name: macName })}
+          {gt`Install ${{ name: macName }}`}
         </MenuItem>
       )}
       {mac && <BackgroundChat menu appId="t3" action="update" modId="mac" />}
@@ -328,7 +328,7 @@ function T3Actions({
         {onDesktop && (
           <MenuItem onClick={() => void run("remove")}>
             <UnlinkIcon />
-            {gt("Remove desktop shortcut")}
+            {gt`Remove desktop shortcut`}
           </MenuItem>
         )}
       </AdvancedMenuItems>

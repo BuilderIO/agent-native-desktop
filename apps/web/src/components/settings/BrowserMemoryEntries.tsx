@@ -42,7 +42,7 @@ export function BrowserMemoryEntries({ environmentId }: { readonly environmentId
   };
   const forgetAll = async () => {
     if (busy) return;
-    const message = `${gt("Forget every page the browser kept?")}\n${gt("This cannot be undone.")}`;
+    const message = `${gt`Forget every page the browser kept?`}\n${gt`This cannot be undone.`}`;
     const confirmed =
       (await requestConfirmDialog(message, { variant: "destructive" })) ?? window.confirm(message);
     if (!confirmed) return;
@@ -73,7 +73,7 @@ export function BrowserMemoryEntries({ environmentId }: { readonly environmentId
     <div data-browser-memory-entries>
       <SettingsRow
         className="px-0 py-2 sm:px-0"
-        title={gt("{count} pages kept", { count: total })}
+        title={gt`${{ count: total }} pages kept`}
         control={
           <Button size="xs" variant="ghost-muted" disabled={busy} onClick={() => void forgetAll()}>
             <Trash2Icon className="size-3" />
@@ -96,7 +96,7 @@ export function BrowserMemoryEntries({ environmentId }: { readonly environmentId
               size="icon-xs"
               variant="ghost-muted"
               disabled={busy}
-              aria-label={gt("Forget {title}", { title: entry.title || entry.site })}
+              aria-label={gt`Forget ${{ title: entry.title || entry.site }}`}
               onClick={() => void forget(entry)}
             >
               <Trash2Icon className="size-3.5" />
@@ -106,7 +106,7 @@ export function BrowserMemoryEntries({ environmentId }: { readonly environmentId
       ))}
       {total > entries.length ? (
         <p className="py-1 text-2xs text-muted-foreground">
-          {gt("Showing the latest {count}.", { count: entries.length })}
+          {gt`Showing the latest ${{ count: entries.length }}.`}
         </p>
       ) : null}
     </div>

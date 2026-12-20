@@ -30,8 +30,8 @@ function useAppearanceMod() {
   const gt = useGT();
   return {
     id: "independent-theme" as const,
-    name: gt("Match launcher theme"),
-    summary: gt("Follow the launcher’s light or dark appearance."),
+    name: gt`Match launcher theme`,
+    summary: gt`Follow the launcher’s light or dark appearance.`,
     inverted: true,
   };
 }
@@ -67,8 +67,8 @@ export function EditorModStore(props: Props & { fullPane?: boolean }) {
       ? [
           {
             id: "original-tabs" as const,
-            name: gt("Use Agent-Native tabs"),
-            summary: gt("Open each file in a tab at the top of the launcher."),
+            name: gt`Use Agent-Native tabs`,
+            summary: gt`Open each file in a tab at the top of the launcher.`,
             inverted: true,
           },
         ]
@@ -157,7 +157,7 @@ export function EditorModStore(props: Props & { fullPane?: boolean }) {
         key="installed"
         className="col-span-full border-t pt-4 text-xs font-medium text-muted-foreground"
       >
-        {gt("Installed")}
+        {gt`Installed`}
       </h3>,
     );
   }
@@ -175,7 +175,7 @@ export function EditorModStore(props: Props & { fullPane?: boolean }) {
     !!(t3?.requested && !requested && (!reviewed.loading || t3.privateMod));
   const detail = mods.find((mod) => mod.id === selected);
   const browsing = !custom && !listing && !detail;
-  const title = gt("{name} mods", { name: app.name });
+  const title = gt`${{ name: app.name }} mods`;
   function optionActions({ id, name, inverted }: (typeof mods)[number]) {
     const installed = !!library.installed[app.id]?.mods.includes(id) !== inverted;
     return {
@@ -229,17 +229,17 @@ export function EditorModStore(props: Props & { fullPane?: boolean }) {
               size="icon-xs"
               disabled={custom && t3?.busy}
               ref={focusBack}
-              aria-label={gt("Back to mods")}
+              aria-label={gt`Back to mods`}
               onClick={back}
             >
               <ChevronLeftIcon />
             </Button>
           )}
           <h2 className="min-w-0 flex-1 truncate font-semibold tracking-tight">
-            {custom ? gt("Custom mods") : fullPane ? gt("Mods") : title}
+            {custom ? gt`Custom mods` : fullPane ? gt`Mods` : title}
           </h2>
           {dismiss && (
-            <Button variant="ghost" size="icon-xs" aria-label={gt("Close mods")} onClick={dismiss}>
+            <Button variant="ghost" size="icon-xs" aria-label={gt`Close mods`} onClick={dismiss}>
               <XIcon />
             </Button>
           )}
@@ -251,8 +251,8 @@ export function EditorModStore(props: Props & { fullPane?: boolean }) {
             </InputGroupAddon>
             <InputGroupInput
               type="search"
-              placeholder={gt("Search mods")}
-              aria-label={gt("Search mods")}
+              placeholder={gt`Search mods`}
+              aria-label={gt`Search mods`}
               value={query}
               onChange={(event) => setQuery(event.currentTarget.value)}
             />
@@ -261,7 +261,7 @@ export function EditorModStore(props: Props & { fullPane?: boolean }) {
                 <Button
                   size="icon-xs"
                   variant="ghost"
-                  aria-label={gt("Clear search")}
+                  aria-label={gt`Clear search`}
                   onClick={() => setQuery("")}
                 >
                   <XIcon />
@@ -283,9 +283,9 @@ export function EditorModStore(props: Props & { fullPane?: boolean }) {
           role="alert"
           className="flex flex-wrap items-center justify-between gap-2 px-4 pt-3 text-xs text-destructive"
         >
-          {gt("Could not load mods.")}
+          {gt`Could not load mods.`}
           <Button size="sm" variant="outline" onClick={() => void reviewed.refresh()}>
-            {gt("Refresh")}
+            {gt`Refresh`}
           </Button>
         </div>
       )}
@@ -304,7 +304,7 @@ export function EditorModStore(props: Props & { fullPane?: boolean }) {
             !agentMentions &&
             !(available && reviewed.error) && (
               <p role="status" className="py-4 text-muted-foreground">
-                {search ? gt("No results found.") : gt("No mods yet.")}
+                {search ? gt`No results found.` : gt`No mods yet.`}
               </p>
             )
           )}
@@ -349,7 +349,7 @@ export function EditorModStore(props: Props & { fullPane?: boolean }) {
                     onRestored={() => {
                       toastManager.add({
                         type: "success",
-                        title: gt("Restored previous {name} profile files.", { name: app.name }),
+                        title: gt`Restored previous ${{ name: app.name }} profile files.`,
                       });
                     }}
                   />
@@ -361,9 +361,7 @@ export function EditorModStore(props: Props & { fullPane?: boolean }) {
           </div>
           {options.length > 0 && (
             <section className="border-t pt-4 first:border-0">
-              <h3 className="text-xs font-medium text-muted-foreground">
-                {gt("Built-in options")}
-              </h3>
+              <h3 className="text-xs font-medium text-muted-foreground">{gt`Built-in options`}</h3>
               <div className="grid gap-4 pt-3">
                 {options.map((mod) => (
                   <ModCard
@@ -421,7 +419,7 @@ export function EditorModStore(props: Props & { fullPane?: boolean }) {
               />
               <Button className="w-full" variant="outline" onClick={() => select("tools")}>
                 <PencilIcon />
-                {gt("Custom mods")}
+                {gt`Custom mods`}
                 <ChevronRightIcon className="ms-auto" />
               </Button>
             </>
@@ -432,7 +430,7 @@ export function EditorModStore(props: Props & { fullPane?: boolean }) {
               variant={showReopen ? "outline" : "default"}
               onClick={onGoToApp}
             >
-              {gt("Go to app")}
+              {gt`Go to app`}
               <ChevronRightIcon />
             </Button>
           )}

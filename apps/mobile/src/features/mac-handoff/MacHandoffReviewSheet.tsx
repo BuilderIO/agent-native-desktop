@@ -28,7 +28,7 @@ export function MacHandoffReviewSheet(props: {
 
   return (
     <Sheet
-      title={gt("Review {name}", { name: props.targetName })}
+      title={gt`Review ${{ name: props.targetName }}`}
       dismissDisabled={props.busy}
       onClose={props.onClose}
     >
@@ -65,7 +65,7 @@ export function MacHandoffReviewSheet(props: {
           <View className="gap-2">
             <Notice tone="danger" icon="exclamationmark.triangle" message={props.error} />
             {props.onRetry ? (
-              <Button size="compact" tone="secondary" label={gt("Retry")} onPress={props.onRetry} />
+              <Button size="compact" tone="secondary" label={gt`Retry`} onPress={props.onRetry} />
             ) : null}
           </View>
         ) : null}
@@ -125,7 +125,7 @@ export function MacHandoffReviewSheet(props: {
               size="compact"
               tone="secondary"
               icon="arrow.uturn.backward"
-              label={gt("Roll back")}
+              label={gt`Roll back`}
               disabled={props.busy}
               onPress={props.onRollback}
             />
@@ -134,7 +134,7 @@ export function MacHandoffReviewSheet(props: {
             <Button
               size="compact"
               tone="secondary"
-              label={gt("Discard")}
+              label={gt`Discard`}
               disabled={props.busy}
               onPress={props.onDiscard}
             />
@@ -144,7 +144,7 @@ export function MacHandoffReviewSheet(props: {
               size="compact"
               tone="primary"
               icon="checkmark"
-              label={gt("Keep on Mac")}
+              label={gt`Keep on Mac`}
               disabled={props.busy}
               onPress={props.onKeep}
             />

@@ -105,11 +105,11 @@ function TurnLines({
                 stageVerifiedLocalPreview({ id: ready.id, ...ready.preview });
               }}
             >
-              {gt("Review")}
+              {gt`Review`}
             </Button>
           }
         >
-          {gt("Ready to review")}
+          {gt`Ready to review`}
         </Line>
       );
     }
@@ -117,20 +117,18 @@ function TurnLines({
       return (
         <Line
           key={item.modId ?? item.name}
-          detail={gt("Changes saved. Reopen {appName} to apply them.", {
-            appName: app?.name ?? item.name,
-          })}
+          detail={gt`Changes saved. Reopen ${{ appName: app?.name ?? item.name }} to apply them.`}
           actions={
             <Button
               size="sm"
               variant="outline"
               onClick={() => void acquireFromChat(thread, appId, "open", visible)}
             >
-              {gt("Use app")}
+              {gt`Use app`}
             </Button>
           }
         >
-          {gt("Saved version") + " · " + item.name}
+          {gt`Saved version` + " · " + item.name}
         </Line>
       );
     return null;
@@ -164,20 +162,20 @@ export function PendingInstalls({ thread }: { thread: ScopedThreadRef }) {
         >
           <span className="min-w-0 flex-1 truncate">
             {item.state === "connecting"
-              ? gt("Connect AI to finish installing {name}", { name: item.name })
+              ? gt`Connect AI to finish installing ${{ name: item.name }}`
               : item.state === "storage"
-                ? gt("Local storage is unavailable or full.") + " · " + item.name
-                : gt("Queued") + " · " + item.name}
+                ? gt`Local storage is unavailable or full.` + " · " + item.name
+                : gt`Queued` + " · " + item.name}
           </span>
           {item.proceed && (
             <Button size="xs" variant="outline" onClick={item.proceed}>
-              {item.state === "storage" ? gt("Continue") : gt("Connect AI")}
+              {item.state === "storage" ? gt`Continue` : gt`Connect AI`}
             </Button>
           )}
           <Button
             size="icon-xs"
             variant="ghost"
-            aria-label={gt("Cancel {name}", { name: item.name })}
+            aria-label={gt`Cancel ${{ name: item.name }}`}
             onClick={item.cancel}
           >
             <XIcon />

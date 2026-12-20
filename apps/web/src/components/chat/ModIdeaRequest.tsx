@@ -49,8 +49,8 @@ export function ModIdeaRequest(props: {
     return (
       <p role="status" className="mb-2 text-xs text-muted-foreground">
         {outcome === "sent"
-          ? gt("Thanks. Your idea was sent.")
-          : gt("Your idea was kept on this device and not sent.")}
+          ? gt`Thanks. Your idea was sent.`
+          : gt`Your idea was kept on this device and not sent.`}
       </p>
     );
   }
@@ -59,10 +59,10 @@ export function ModIdeaRequest(props: {
     return (
       <div className="mb-2 flex items-center gap-2 text-xs text-muted-foreground">
         <Button type="button" size="sm" variant="ghost-muted" onClick={() => setOpen(true)}>
-          {gt("Want a mod for {app}? Tell us.", { app: offer.appName })}
+          {gt`Want a mod for ${{ app: offer.appName }}? Tell us.`}
         </Button>
         <Button type="button" size="sm" variant="ghost-muted" onClick={props.onOptOut}>
-          {gt("Don't ask again")}
+          {gt`Don't ask again`}
         </Button>
       </div>
     );
@@ -81,8 +81,8 @@ export function ModIdeaRequest(props: {
         (cause: unknown) =>
           setError(
             (cause as { reason?: unknown } | null)?.reason === "private_details"
-              ? gt("The idea holds private details. Remove them and try again.")
-              : gt("Could not send the idea. Try again."),
+              ? gt`The idea holds private details. Remove them and try again.`
+              : gt`Could not send the idea. Try again.`,
           ),
       )
       .finally(() => {
@@ -94,7 +94,7 @@ export function ModIdeaRequest(props: {
   return (
     <section
       data-ph-no-capture=""
-      aria-label={gt("Request a mod")}
+      aria-label={gt`Request a mod`}
       className="mb-2 flex max-w-full min-w-0 flex-col gap-3 rounded-xl border border-border/60 bg-card p-4"
       onKeyDown={(event) => {
         if (event.key === "Escape") close();
@@ -102,14 +102,14 @@ export function ModIdeaRequest(props: {
     >
       <div className="flex flex-col gap-1">
         <h3 className="text-sm font-medium text-foreground">
-          {gt("Request a mod for {app}", { app: offer.appName })}
+          {gt`Request a mod for ${{ app: offer.appName }}`}
         </h3>
         <p className="text-xs text-muted-foreground">
-          {gt("Nothing is sent until you press Send. You'll review the report first.")}
+          {gt`Nothing is sent until you press Send. You'll review the report first.`}
         </p>
       </div>
       <label className="flex flex-col gap-1 text-sm text-foreground" htmlFor={`${id}-idea`}>
-        {gt("Your idea, in a sentence")}
+        {gt`Your idea, in a sentence`}
         <textarea
           id={`${id}-idea`}
           value={idea}
@@ -122,7 +122,7 @@ export function ModIdeaRequest(props: {
       </label>
       {preview ? (
         <dl
-          aria-label={gt("What would be sent")}
+          aria-label={gt`What would be sent`}
           className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-sm"
         >
           {feedbackPreviewFields(preview).map((field) => (
@@ -140,7 +140,7 @@ export function ModIdeaRequest(props: {
       ) : null}
       <div className="flex items-center justify-end gap-2">
         <Button type="button" size="sm" variant="ghost-muted" disabled={submitting} onClick={close}>
-          {gt("Don't send")}
+          {gt`Don't send`}
         </Button>
         <Button
           type="button"
@@ -148,7 +148,7 @@ export function ModIdeaRequest(props: {
           disabled={!preview || submitting}
           onClick={() => void send()}
         >
-          {gt("Send")}
+          {gt`Send`}
         </Button>
       </div>
     </section>

@@ -14,7 +14,7 @@ import { WorkspacePageHeader } from "./WorkspacePageHeader";
 
 export function NoProjectsHero() {
   const gt = useGT();
-  const contentArea = workspaceAreaProps("home", 1, gt("Home"));
+  const contentArea = workspaceAreaProps("home", 1, gt`Home`);
   const primaryEnvironmentId = usePrimaryEnvironmentId();
   const { scratchEnvironmentId, startScratchThread } = useScratchProject();
   const scratchTargetEnvironmentId = scratchEnvironmentId(primaryEnvironmentId);
@@ -37,8 +37,8 @@ export function NoProjectsHero() {
               {!IS_AGENT_NATIVE ? (
                 <EmptyDescription>
                   {scratchTargetEnvironmentId === null
-                    ? gt("Add a project to start your first thread.")
-                    : gt("Start a chat, or add a project to work in.")}
+                    ? gt`Add a project to start your first thread.`
+                    : gt`Start a chat, or add a project to work in.`}
                 </EmptyDescription>
               ) : null}
               <div className="mt-6 flex justify-center gap-2">

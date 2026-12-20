@@ -41,7 +41,7 @@ export function SettingsLabsRouteScreen() {
   const insets = useSafeAreaInsets();
 
   return (
-    <SettingsScreen title={gt("Labs")}>
+    <SettingsScreen title={gt`Labs`}>
       <ScrollView
         contentInsetAdjustmentBehavior="automatic"
         showsVerticalScrollIndicator={false}
@@ -50,31 +50,25 @@ export function SettingsLabsRouteScreen() {
         contentContainerStyle={{ paddingBottom: Math.max(insets.bottom, 18) + 18 }}
       >
         <MachineBetaSection
-          title={gt("Linked environments")}
+          title={gt`Linked environments`}
           icon="link"
           capability="peerLinks"
           setting="linkedEnvironmentsEnabled"
-          description={gt(
-            "Let agents on a machine work on your other machines, and theirs on it. Turn it on for each machine. While off, nothing new starts over a link; running tasks finish.",
-          )}
+          description={gt`Let agents on a machine work on your other machines, and theirs on it. Turn it on for each machine. While off, nothing new starts over a link; running tasks finish.`}
         />
         <MachineBetaSection
-          title={gt("Fast worktree checkout")}
+          title={gt`Fast worktree checkout`}
           icon="bolt.circle"
           capability="fastWorktreeCheckout"
           setting="fastWorktreeCheckout"
-          description={gt(
-            "On a Mac, clone new worktrees from a checkout cached in the T3 home folder instead of writing every file. Uses Git’s normal checkout when it can’t. Turning it off deletes the cache.",
-          )}
+          description={gt`On a Mac, clone new worktrees from a checkout cached in the T3 home folder instead of writing every file. Uses Git’s normal checkout when it can’t. Turning it off deletes the cache.`}
         />
         <MachineBetaSection
-          title={gt("Computer use")}
+          title={gt`Computer use`}
           icon="desktopcomputer"
           capability="computerUse"
           setting="enableComputerUse"
-          description={gt(
-            "On by default. Lets agents on a Mac see and control its screen, asking you first in each thread and before risky actions. Grant the Mac’s Accessibility and Screen Recording permissions on the Mac itself, in the desktop app’s setup.",
-          )}
+          description={gt`On by default. Lets agents on a Mac see and control its screen, asking you first in each thread and before risky actions. Grant the Mac’s Accessibility and Screen Recording permissions on the Mac itself, in the desktop app’s setup.`}
         />
         <BrowserFlagsSection />
         <AgentFeedbackSection />
@@ -148,40 +142,36 @@ export function AutoSettleSettingsRows(props: {
   return (
     <View className="gap-6">
       {!projectSelected ? (
-        <SettingsSection title={gt("Usage limits")}>
+        <SettingsSection title={gt`Usage limits`}>
           <SettingsSwitchRow
             icon="clock"
-            label={gt("Resume after usage limits")}
-            subtitle={gt(
-              "Automatically resume threads when their usage limits reset. You can cancel auto-resume in each thread.",
-            )}
+            label={gt`Resume after usage limits`}
+            subtitle={gt`Automatically resume threads when their usage limits reset. You can cancel auto-resume in each thread.`}
             value={uniformMobileSetting(displayTargets, "autoResumeLimitedThreads")}
             disabled={disabledFor("autoResumeLimitedThreads")}
             onValueChange={(value) => writeToAll({ autoResumeLimitedThreads: value })}
           />
           <SettingsSwitchRow
             icon="clock"
-            label={gt("Snooze until limits reset")}
-            subtitle={gt(
-              "Snooze threads until their usage limits reset. Enable auto-resume to continue the agent after the reset.",
-            )}
+            label={gt`Snooze until limits reset`}
+            subtitle={gt`Snooze threads until their usage limits reset. Enable auto-resume to continue the agent after the reset.`}
             value={uniformMobileSetting(displayTargets, "snoozeLimitedThreads")}
             disabled={disabledFor("snoozeLimitedThreads")}
             onValueChange={(value) => writeToAll({ snoozeLimitedThreads: value })}
           />
         </SettingsSection>
       ) : null}
-      <SettingsSection title={gt("Auto-settle")}>
+      <SettingsSection title={gt`Auto-settle`}>
         <SettingsSwitchRow
           icon="arrow.triangle.branch"
-          label={gt("Auto-settle merged threads")}
+          label={gt`Auto-settle merged threads`}
           value={referenceSettings.sidebarAutoSettleOnMerge}
           disabled={disabledFor("sidebarAutoSettleOnMerge")}
           onValueChange={(value) => writeToAll({ sidebarAutoSettleOnMerge: value })}
         />
         <SettingsSwitchRow
           icon="clock"
-          label={gt("Auto-settle inactive threads")}
+          label={gt`Auto-settle inactive threads`}
           value={afterDays !== null}
           disabled={disabledFor("sidebarAutoSettleAfterDays")}
           onValueChange={(value) =>
@@ -203,7 +193,7 @@ export function AutoSettleSettingsRows(props: {
         ) : null}
       </SettingsSection>
       {!props.pending && mismatches.length > 0 ? (
-        <SettingsSection title={gt("Across environments")}>
+        <SettingsSection title={gt`Across environments`}>
           <View className="gap-3 p-4">
             <Text className="text-base text-foreground">
               <T>Auto-settle defaults differ</T>
@@ -212,7 +202,7 @@ export function AutoSettleSettingsRows(props: {
               {mismatches.map((mismatch) => mismatch.label).join(", ")}
             </Text>
             <Button
-              label={gt("Apply auto-settle defaults")}
+              label={gt`Apply auto-settle defaults`}
               tone="secondary"
               disabled={disabledFor("sidebarAutoSettleOnMerge", "sidebarAutoSettleAfterDays")}
               onPress={() => writeToAll(autoSettlePatch)}
@@ -232,11 +222,11 @@ export function NewThreadSettingsSection() {
     AsyncResult.isSuccess(preferences) && preferences.value.useLastProjectForNewThreads !== false;
 
   return (
-    <SettingsSection title={gt("New threads")}>
+    <SettingsSection title={gt`New threads`}>
       <SettingsSwitchRow
         icon="square.and.pencil"
-        label={gt("Use last project")}
-        subtitle={gt("Start new threads in the last project you used on this device.")}
+        label={gt`Use last project`}
+        subtitle={gt`Start new threads in the last project you used on this device.`}
         value={useLastProject}
         onValueChange={(value) => {
           void savePreferences({ useLastProjectForNewThreads: value });
@@ -300,11 +290,11 @@ function AgentFeedbackSection() {
             key={environment.environmentId}
             title={
               supported.length === 1
-                ? gt("Beta: Agent feedback")
-                : gt("Beta: Agent feedback · {label}", { label: environment.label })
+                ? gt`Beta: Agent feedback`
+                : gt`Beta: Agent feedback · ${{ label: environment.label }}`
             }
             {...(managed
-              ? { footer: gt("Managed by {organization}.", { organization: policy?.organization }) }
+              ? { footer: gt`Managed by ${{ organization: policy?.organization }}.` }
               : {})}
           >
             {AGENT_FEEDBACK_CHOICES.map((choice, index) => (
@@ -341,17 +331,17 @@ const BROWSER_FLAGS = [
   {
     setting: "aiBrowserEnabled",
     icon: "globe",
-    label: msg("Browser", { $context: "Labs switch, the built-in browser app" }),
+    label: msg({ context: "Labs switch, the built-in browser app" })`Browser`,
   },
   {
     setting: "aiBrowserAgentControl",
     icon: "bolt.circle",
-    label: msg("Agent can use tabs", { $context: "Labs switch, matches the desktop app" }),
+    label: msg({ context: "Labs switch, matches the desktop app" })`Agent can use tabs`,
   },
   {
     setting: "aiBrowserPageContext",
     icon: "text.bubble",
-    label: msg("Chat sees my pages", { $context: "Labs switch, matches the desktop app" }),
+    label: msg({ context: "Labs switch, matches the desktop app" })`Chat sees my pages`,
   },
 ] as const;
 
@@ -377,8 +367,8 @@ function BrowserFlagsSection() {
   if (connected.length === 0) {
     return (
       <SettingsSection
-        title={gt("Browser")}
-        footer={gt("Connect a machine to configure machine-specific Labs features.")}
+        title={gt`Browser`}
+        footer={gt`Connect a machine to configure machine-specific Labs features.`}
       >
         <SettingsSwitchRow
           icon="globe"
@@ -405,9 +395,7 @@ function BrowserFlagsSection() {
         <SettingsSection
           key={environment.environmentId}
           title={
-            connected.length > 1
-              ? gt("Browser on {machine}", { machine: environment.label })
-              : gt("Browser")
+            connected.length > 1 ? gt`Browser on ${{ machine: environment.label }}` : gt`Browser`
           }
         >
           {BROWSER_FLAGS.map((flag) => (
@@ -465,7 +453,7 @@ function MachineBetaSection({
   if (supported.length === 0) return null;
   return (
     <View className="gap-3">
-      <SettingsSection title={gt("Beta: {feature}", { feature: title })}>
+      <SettingsSection title={gt`Beta: ${{ feature: title }}`}>
         {supported.map((environment) => {
           const policy = environment.serverConfig?.managedPolicy;
           const managed = isManagedSettingPath(policy, setting);
@@ -476,9 +464,7 @@ function MachineBetaSection({
                 label={environment.label}
                 {...(managed
                   ? {
-                      subtitle: gt("Managed by {organization}.", {
-                        organization: policy?.organization,
-                      }),
+                      subtitle: gt`Managed by ${{ organization: policy?.organization }}.`,
                     }
                   : {})}
                 value={environment.serverConfig?.settings[setting] === true}

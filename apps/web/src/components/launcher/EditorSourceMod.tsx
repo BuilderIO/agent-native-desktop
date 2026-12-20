@@ -169,7 +169,7 @@ function SourceSession({
       } catch {
         if (!active || readSession(appId) !== session) return;
         updateSession(appId, {
-          error: gt("Could not read source status. Try again."),
+          error: gt`Could not read source status. Try again.`,
         });
       }
     }
@@ -207,15 +207,12 @@ function SourceSession({
       updateSession(appId, {
         error:
           reply.setupError ??
-          gt(
-            "Could not set up {name} source. Check your connection and free space, then try again.",
-            { name },
-          ),
+          gt`Could not set up ${{ name }} source. Check your connection and free space, then try again.`,
       });
     }
     if (reply.blocked === "identity") {
       updateSession(appId, {
-        error: gt("Skyline cannot be edited yet. It needs its own Telegram API identity first."),
+        error: gt`Skyline cannot be edited yet. It needs its own Telegram API identity first.`,
       });
     }
     return !!reply.setupIssue;
@@ -254,12 +251,12 @@ function SourceSession({
         unsupportedSourceChange(detail, gt) ||
         actionableDetail ||
         failure ||
-        gt("Couldn’t finish this step. Try again or review your changes.");
+        gt`Couldn’t finish this step. Try again or review your changes.`;
       updateSession(appId, { error: message });
       if (kind === "upgrade") {
         toastManager.add({
           type: "error",
-          title: gt("{name} update stopped", { name }),
+          title: gt`${{ name }} update stopped`,
           description: message,
         });
       }
@@ -271,7 +268,7 @@ function SourceSession({
 
   function edit() {
     return run(
-      gt("Preparing {name}…", { name }),
+      gt`Preparing ${{ name }}…`,
       "prepare",
       async () => {
         const reply = await source({ action: "editorPrepare", id: appId }, () => {
@@ -286,13 +283,13 @@ function SourceSession({
         });
         setEditor(appId, true, { source: reply.workspace });
       },
-      gt("Could not open the mod chat. Check your local server and try again."),
+      gt`Could not open the mod chat. Check your local server and try again.`,
     );
   }
 
   function inspect() {
     void run(
-      gt("Reading changes…"),
+      gt`Reading changes…`,
       "other",
       async () => {
         const reply = await source({ action: "editorReview", id: appId });
@@ -300,14 +297,12 @@ function SourceSession({
         const patch = reply.patch ?? "";
         updateSession(appId, {
           reviewPatch: patch || null,
-          note: patch ? "" : gt("No source changes found."),
+          note: patch ? "" : gt`No source changes found.`,
         });
       },
       editorSourceById(appId)?.kind !== "rust-trunk"
-        ? gt("Could not read changes. Keep edits inside the allowed {name} source folders.", {
-            name,
-          })
-        : gt("Could not read changes. Keep edits inside the editor web and crate source folders."),
+        ? gt`Could not read changes. Keep edits inside the allowed ${{ name }} source folders.`
+        : gt`Could not read changes. Keep edits inside the editor web and crate source folders.`,
     );
   }
 
@@ -327,7 +322,7 @@ function SourceSession({
 
   function build() {
     void run(
-      gt("Building {name} preview…", { name }),
+      gt`Building ${{ name }} preview…`,
       "build",
       async () => {
         const before = readSession(appId);
@@ -337,8 +332,8 @@ function SourceSession({
           updateSession(appId, {
             reviewPatch: patch || null,
             note: patch
-              ? gt("Your edits changed. Review them again before building.")
-              : gt("No source changes found."),
+              ? gt`Your edits changed. Review them again before building.`
+              : gt`No source changes found.`,
           });
         };
         const review = await source({ action: "editorReview", id: appId }).catch(() => null);
@@ -386,15 +381,15 @@ function SourceSession({
           },
         );
         if (result.status !== "ok" && readSession(appId) === before)
-          updateSession(appId, { error: gt("Build failed") });
+          updateSession(appId, { error: gt`Build failed` });
       },
-      gt("Build failed"),
+      gt`Build failed`,
     );
   }
 
   function change(action: "editorSave" | "editorDiscard" | "editorRollback" | "editorUpgrade") {
     void run(
-      gt("Updating {name}…", { name }),
+      gt`Updating ${{ name }}…`,
       action === "editorUpgrade" ? "upgrade" : "other",
       async () => {
         const snapshot = readSession(appId);
@@ -403,13 +398,13 @@ function SourceSession({
             appId,
             modId: "source-edition",
             action: "update",
-            title: gt("Update {name}", { name }),
+            title: gt`Update ${{ name }}`,
             execute: (signal) => applyEditorUpdate(appId, signal),
           });
           if (result.status === "declined") return;
           if (result.status !== "ok") {
             if (result.status === "unavailable")
-              updateSession(appId, { error: gt("Connect AI to continue.") });
+              updateSession(appId, { error: gt`Connect AI to continue.` });
             else throw new Error(result.message);
             return;
           }
@@ -434,12 +429,9 @@ function SourceSession({
         let reviewedPatch = snapshot.reviewPatch ?? snapshot.previewPatch;
         if (action === "editorDiscard") {
           if (
-            !(await requestConfirmDialog(
-              gt("Discard all unsaved source changes to {name}?", { name }),
-              {
-                variant: "destructive",
-              },
-            ))
+            !(await requestConfirmDialog(gt`Discard all unsaved source changes to ${{ name }}?`, {
+              variant: "destructive",
+            }))
           ) {
             return;
           }
@@ -450,7 +442,7 @@ function SourceSession({
           if (patch !== reviewedPatch) {
             updateSession(appId, {
               reviewPatch: patch || null,
-              note: gt("Your edits changed. Review them again before discarding."),
+              note: gt`Your edits changed. Review them again before discarding.`,
             });
             return;
           }
@@ -461,13 +453,11 @@ function SourceSession({
           if (current.patch) {
             updateSession(appId, {
               reviewPatch: current.patch,
-              note: gt("Discard or keep your unsaved edits before rolling back."),
+              note: gt`Discard or keep your unsaved edits before rolling back.`,
             });
             return;
           }
-          if (
-            !(await requestConfirmDialog(gt("Restore the previous version of {name}?", { name })))
-          ) {
+          if (!(await requestConfirmDialog(gt`Restore the previous version of ${{ name }}?`))) {
             return;
           }
         }
@@ -491,18 +481,15 @@ function SourceSession({
           importReview: null,
           teamSource: null,
           previewPatch: "",
-          note: action === "editorSave" ? gt("Saved version") : "",
+          note: action === "editorSave" ? gt`Saved version` : "",
         });
         editionCallbacks.get(appId)?.();
         window.dispatchEvent(new Event("launcher-mods-changed"));
       },
       action === "editorSave"
-        ? gt("Could not keep this preview. Review changes and build again.")
+        ? gt`Could not keep this preview. Review changes and build again.`
         : action === "editorUpgrade"
-          ? gt(
-              "Could not update {name} with your saved edits. Your current edition is still active; update or roll back your edits in Mods, then try again.",
-              { name },
-            )
+          ? gt`Could not update ${{ name }} with your saved edits. Your current edition is still active; update or roll back your edits in Mods, then try again.`
           : undefined,
     );
   }
@@ -550,20 +537,20 @@ function SourceSession({
                 <div className="min-w-0 flex-1 text-sm">
                   <span className="font-medium">{name}</span>
                   <p role="status" className="text-xs text-muted-foreground">
-                    {updating ? gt("Updating…") : gt("Update available")}
+                    {updating ? gt`Updating…` : gt`Update available`}
                   </p>
                 </div>
                 {updating ? (
-                  <ReviewedProgress label={gt("Updating…")} name={name} />
+                  <ReviewedProgress label={gt`Updating…`} name={name} />
                 ) : (
                   <Button
                     size="sm-pill"
                     variant="secondary"
                     disabled={isRunningBuild}
-                    aria-label={gt("Update {name}", { name })}
+                    aria-label={gt`Update ${{ name }}`}
                     onClick={() => change("editorUpgrade")}
                   >
-                    {gt("Update")}
+                    {gt`Update`}
                   </Button>
                 )}
               </div>,
@@ -573,24 +560,16 @@ function SourceSession({
             <div className="flex items-center gap-3 pb-1">
               <ModIcon id="custom" />
               <div className="min-w-0 flex-1">
-                <h3 className="font-semibold tracking-tight">{gt("Custom source mod")}</h3>
+                <h3 className="font-semibold tracking-tight">{gt`Custom source mod`}</h3>
                 {status?.saved && !status.previewing && !isRunningBuild && !needsReopen ? (
                   status.activeVersion && version && status.activeVersion !== version ? (
                     <p role="status" className="text-xs text-muted-foreground">
                       {status.canRollback
-                        ? gt(
-                            "Saved build is for {savedVersion}, while {installedVersion} is installed. Roll back here or update in Updates.",
-                            { savedVersion: status.activeVersion, installedVersion: version },
-                          )
-                        : gt(
-                            "Saved build is for {savedVersion}, while {installedVersion} is installed. Update in Updates to use your saved build.",
-                            { savedVersion: status.activeVersion, installedVersion: version },
-                          )}
+                        ? gt`Saved build is for ${{ savedVersion: status.activeVersion }}, while ${{ installedVersion: version }} is installed. Roll back here or update in Updates.`
+                        : gt`Saved build is for ${{ savedVersion: status.activeVersion }}, while ${{ installedVersion: version }} is installed. Update in Updates to use your saved build.`}
                     </p>
                   ) : (
-                    <p className="text-xs text-muted-foreground">
-                      {gt("Running your saved build")}
-                    </p>
+                    <p className="text-xs text-muted-foreground">{gt`Running your saved build`}</p>
                   )
                 ) : null}
               </div>
@@ -604,8 +583,8 @@ function SourceSession({
                 <span className="min-w-0 flex-1">
                   {busy ||
                     (status?.buildAction === "upgrade"
-                      ? gt("Updating {name}…", { name })
-                      : gt("Building {name} preview…", { name }))}
+                      ? gt`Updating ${{ name }}…`
+                      : gt`Building ${{ name }} preview…`)}
                 </span>
                 {elapsed ? (
                   <span className="tabular-nums text-muted-foreground">{elapsed}</span>
@@ -614,12 +593,8 @@ function SourceSession({
               {busyKind === "build" || busyKind === "upgrade" || status?.building ? (
                 <p className="leading-relaxed text-muted-foreground">
                   {coldBuild
-                    ? gt(
-                        "The first build compiles the app from source. You can keep working and return here anytime.",
-                      )
-                    : gt(
-                        "Rebuilding from your local cache. You can keep working and return here anytime.",
-                      )}
+                    ? gt`The first build compiles the app from source. You can keep working and return here anytime.`
+                    : gt`Rebuilding from your local cache. You can keep working and return here anytime.`}
                 </p>
               ) : null}
             </div>
@@ -632,28 +607,17 @@ function SourceSession({
             >
               <p className="leading-relaxed text-muted-foreground">
                 {pendingSwitch.kind === "failed"
-                  ? gt(
-                      "Could not check the {name} edition status. Your live board was kept open.",
-                      {
-                        name,
-                      },
-                    )
+                  ? gt`Could not check the ${{ name }} edition status. Your live board was kept open.`
                   : pendingSwitch.toLocal
-                    ? gt(
-                        "Your local {name} build is ready. Export any unsaved work on {host}, then switch when ready.",
-                        { name, host: pendingSwitch.host },
-                      )
-                    : gt(
-                        "{name} was reset to the website. Export any unsaved local work, then switch back to {host} when ready.",
-                        { name, host: pendingSwitch.host },
-                      )}
+                    ? gt`Your local ${{ name }} build is ready. Export any unsaved work on ${{ host: pendingSwitch.host }}, then switch when ready.`
+                    : gt`${{ name }} was reset to the website. Export any unsaved local work, then switch back to ${{ host: pendingSwitch.host }} when ready.`}
               </p>
               <Button size="compact" variant="outline" onClick={onEditionChange}>
                 {pendingSwitch.kind === "failed"
-                  ? gt("Retry switch")
+                  ? gt`Retry switch`
                   : pendingSwitch.toLocal
-                    ? gt("Switch to local edition")
-                    : gt("Switch to website")}
+                    ? gt`Switch to local edition`
+                    : gt`Switch to website`}
               </Button>
             </div>
           ) : null}
@@ -667,7 +631,7 @@ function SourceSession({
 
           {recovery.open ? (
             <Button size="compact" variant="outline" onClick={recovery.open}>
-              {gt("Open repair chat")}
+              {gt`Open repair chat`}
             </Button>
           ) : null}
 
@@ -681,12 +645,10 @@ function SourceSession({
             {canUpdate ? (
               <div className="space-y-2 rounded-lg border bg-muted/30 p-3">
                 <p className="text-xs text-muted-foreground">
-                  {gt("A newer {name} release is available. Replay your source edits onto it.", {
-                    name,
-                  })}
+                  {gt`A newer ${{ name }} release is available. Replay your source edits onto it.`}
                 </p>
                 <Button size="compact" variant="outline" onClick={() => change("editorUpgrade")}>
-                  {gt("Update and replay")}
+                  {gt`Update and replay`}
                 </Button>
               </div>
             ) : null}
@@ -704,26 +666,26 @@ function SourceSession({
                 ) : null}
                 {isRunningBuild ? null : <ModCode patch={reviewPatch} />}
                 <p className="text-xs leading-relaxed text-muted-foreground">
-                  {gt("Preview builds and runs this code locally. Only build changes you trust.")}
+                  {gt`Preview builds and runs this code locally. Only build changes you trust.`}
                 </p>
                 <div className="flex flex-wrap gap-2">
                   <Button size="compact" className="flex-1" onClick={build}>
-                    {gt("Build preview")}
+                    {gt`Build preview`}
                   </Button>
                   <Button size="compact" variant="outline" onClick={() => change("editorDiscard")}>
-                    {gt("Discard")}
+                    {gt`Discard`}
                   </Button>
                 </div>
               </>
             ) : status?.previewing ? (
               <div className="space-y-3 rounded-xl border bg-muted/40 p-3">
                 <div className="flex flex-wrap items-center justify-between gap-1">
-                  <p className="font-medium">{gt("Preview")}</p>
+                  <p className="font-medium">{gt`Preview`}</p>
                 </div>
                 <div className="flex flex-wrap gap-2">
                   <Button size="compact" className="flex-1" onClick={() => change("editorSave")}>
                     <CheckIcon />
-                    {gt("Keep")}
+                    {gt`Keep`}
                   </Button>
                   <Button
                     size="compact"
@@ -731,7 +693,7 @@ function SourceSession({
                     variant="outline"
                     onClick={() => change("editorDiscard")}
                   >
-                    {gt("Discard")}
+                    {gt`Discard`}
                   </Button>
                 </div>
               </div>
@@ -739,12 +701,12 @@ function SourceSession({
               <div className="space-y-2">
                 {!working && (
                   <p role="status" className="py-2 text-sm text-muted-foreground">
-                    {gt("No custom mods yet.")}
+                    {gt`No custom mods yet.`}
                   </p>
                 )}
                 <Button className="w-full" variant="outline" onClick={() => edit()}>
                   <PlusIcon />
-                  {gt("Create a mod")}
+                  {gt`Create a mod`}
                 </Button>
               </div>
             )}

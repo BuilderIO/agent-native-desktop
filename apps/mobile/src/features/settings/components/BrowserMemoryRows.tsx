@@ -34,8 +34,8 @@ export function BrowserMemoryRows({
     <>
       <SettingsSwitchRow
         icon="clock"
-        label={gt("Remember pages I visit")}
-        subtitle={gt("Lets the agent find pages you have seen. Never the page itself.")}
+        label={gt`Remember pages I visit`}
+        subtitle={gt`Lets the agent find pages you have seen. Never the page itself.`}
         value={enabled}
         disabled={!writable}
         onValueChange={(value) =>
@@ -48,14 +48,14 @@ export function BrowserMemoryRows({
       {total > 0 ? (
         <SettingsRow
           icon="trash"
-          label={gt("Forget browsing memory")}
-          value={gt("{count} pages", { count: total })}
+          label={gt`Forget browsing memory`}
+          value={gt`${{ count: total }} pages`}
           disabled={!writable}
           onPress={() =>
-            Alert.alert(gt("Forget every page the browser kept?"), undefined, [
-              { text: gt("Cancel"), style: "cancel" },
+            Alert.alert(gt`Forget every page the browser kept?`, undefined, [
+              { text: gt`Cancel`, style: "cancel" },
               {
-                text: gt("Forget all"),
+                text: gt`Forget all`,
                 style: "destructive",
                 onPress: () => {
                   void clearMemory({ environmentId, input: {} }).then(() => memory.refresh());

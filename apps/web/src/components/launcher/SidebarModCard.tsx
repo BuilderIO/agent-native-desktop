@@ -124,7 +124,7 @@ function InstallAction({
               size="sm-pill"
               variant="outline"
               disabled={disabled}
-              aria-label={gt("Remove {name}", { name: item.name })}
+              aria-label={gt`Remove ${{ name: item.name }}`}
               onClick={action.remove.onSelect}
             >
               {action.remove.label}

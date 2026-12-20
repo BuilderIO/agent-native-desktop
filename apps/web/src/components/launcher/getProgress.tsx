@@ -1,4 +1,4 @@
-import { useGT } from "gt-react";
+import { useGT, plural, part } from "gt-react";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { source } from "./sourceClient";
 
@@ -94,16 +94,16 @@ export function getStageLabel(
   name: string,
   stage: GetStage | undefined,
 ) {
-  if (stage === "approval") return `${name} · ${gt("Waiting for approval")}`;
+  if (stage === "approval") return `${name} · ${gt`Waiting for approval`}`;
   return stage === "downloading"
-    ? gt("Downloading {app}…", { app: name })
+    ? gt`Downloading ${{ app: name }}…`
     : stage === "installing"
-      ? gt("Installing dependencies for {app}…", { app: name })
+      ? gt`Installing dependencies for ${{ app: name }}…`
       : stage === "building"
-        ? gt("Building {app}…", { app: name })
+        ? gt`Building ${{ app: name }}…`
         : stage === "opening"
-          ? gt("Opening {app}…", { app: name })
-          : gt("Preparing {app}…", { app: name });
+          ? gt`Opening ${{ app: name }}…`
+          : gt`Preparing ${{ app: name }}…`;
 }
 
 /** The one place a Store Get says what it is doing: a stage in plain words, then the time once it runs long. */
@@ -159,13 +159,10 @@ export function useBuildTiming(app: string, running: boolean) {
 }
 
 /** A duration in the words a person would use: "45 seconds", "4 minutes". */
-export function roughDuration(
-  gt: (message: string, values?: Record<string, unknown>) => string,
-  ms: number,
-) {
+export function roughDuration(gt: ReturnType<typeof useGT>, ms: number) {
   const seconds = Math.max(1, Math.round(ms / 1000));
   if (seconds < 90)
-    return gt("{count, plural, one {{count} second} other {{count} seconds}}", { count: seconds });
+    return gt`${plural({ count: seconds }, { one: part`${{ count: seconds }} second`, other: part`${{ count: seconds }} seconds` })}`;
   const minutes = Math.round(seconds / 60);
-  return gt("{count, plural, one {{count} minute} other {{count} minutes}}", { count: minutes });
+  return gt`${plural({ count: minutes }, { one: part`${{ count: minutes }} minute`, other: part`${{ count: minutes }} minutes` })}`;
 }

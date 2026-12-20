@@ -43,6 +43,17 @@ vi.mock("react-native", () => ({
   ),
 }));
 
+vi.mock("react-native-worklets", () => ({
+  scheduleOnRN: (
+    fn: (...args: ReadonlyArray<unknown>) => unknown,
+    ...args: ReadonlyArray<unknown>
+  ) => fn(...args),
+  scheduleOnUI: (
+    fn: (...args: ReadonlyArray<unknown>) => unknown,
+    ...args: ReadonlyArray<unknown>
+  ) => fn(...args),
+}));
+
 vi.mock("react-native-gesture-handler", () => ({
   GestureDetector: (props: { readonly children?: ReactNode }) => <>{props.children}</>,
   usePanGesture: () => ({}),

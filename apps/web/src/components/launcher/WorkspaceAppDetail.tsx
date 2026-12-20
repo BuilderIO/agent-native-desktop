@@ -34,17 +34,17 @@ export function WorkspaceModsButton({ app }: { readonly app: ShellAppEntry }) {
         <TooltipTrigger
           render={
             <Dialog.Trigger
-              render={<Button variant="ghost" size="icon-sm" aria-label={gt("Mods")} />}
+              render={<Button variant="ghost" size="icon-sm" aria-label={gt`Mods`} />}
             />
           }
         >
           <PuzzleIcon className="size-4" />
         </TooltipTrigger>
-        <TooltipPopup>{gt("Mods")}</TooltipPopup>
+        <TooltipPopup>{gt`Mods`}</TooltipPopup>
       </Tooltip>
       <SheetPopup>
         <SheetHeader>
-          <SheetTitle>{gt("{name} mods", { name: workspaceAppName(app) })}</SheetTitle>
+          <SheetTitle>{gt`${{ name: workspaceAppName(app) }} mods`}</SheetTitle>
         </SheetHeader>
         <div className="min-h-0 flex-1 overflow-y-auto px-6 pb-6">
           <BuiltInMods sidebar query="" catalogId={app.catalogId} />
@@ -77,7 +77,6 @@ export function WorkspaceAppDetail({
   readonly installed: boolean;
   readonly onOpenMods: () => void;
 }) {
-  const gt = useGT();
   const name = workspaceAppName(detail);
   const subtitle = useWorkspaceSubtitle();
   return (
@@ -114,11 +113,7 @@ export function WorkspaceAppDetail({
         {detail.catalogId ? <StoreGallery id={detail.catalogId} name={name} /> : null}
         <ProjectLinks />
         {installed && (
-          <Button
-            variant="destructive-outline"
-            size="sm"
-            onClick={() => void uninstallApp(detail, gt)}
-          >
+          <Button variant="destructive-outline" size="sm" onClick={() => void uninstallApp(detail)}>
             <T>Uninstall</T>
           </Button>
         )}

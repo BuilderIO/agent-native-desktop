@@ -32,7 +32,7 @@ export function useAskAboutPage() {
   const { environments } = useEnvironments();
   const openScratch = useAtomCommand(projectEnvironment.openScratch, { reportFailure: false });
 
-  const fail = (message: string) => Dialog.alert(gt("Could not ask about this page"), message);
+  const fail = (message: string) => Dialog.alert(gt`Could not ask about this page`, message);
   const target = environments.find(
     (environment) =>
       environment.connection.phase === "connected" &&
@@ -43,9 +43,9 @@ export function useAskAboutPage() {
     available: navigation !== undefined && target !== undefined,
     ask: async (page: { readonly url: string; readonly title: string }) => {
       if (target === undefined || navigation === undefined)
-        return fail(gt("Connect a machine, then try again."));
-      const text = pageQuestionDraft(page, gt("About this page:"));
-      if (text === null) return fail(gt("Only web pages can be asked about."));
+        return fail(gt`Connect a machine, then try again.`);
+      const text = pageQuestionDraft(page, gt`About this page:`);
+      if (text === null) return fail(gt`Only web pages can be asked about.`);
       const startRoute = navigation.getState()?.routes.at(-1);
       const scratch = await openScratch({ environmentId: target.environmentId, input: {} });
       if (scratch._tag === "Failure") {
@@ -55,7 +55,7 @@ export function useAskAboutPage() {
             (failure) =>
               failure instanceof Error
                 ? (errorDisplayMessage(failure, m) ?? failure.message)
-                : gt("This machine cannot start chats without a project."),
+                : gt`This machine cannot start chats without a project.`,
             fail,
           );
         }
@@ -64,7 +64,7 @@ export function useAskAboutPage() {
       try {
         await waitForComposerDraftsLoaded();
       } catch {
-        return fail(gt("Drafts could not be loaded."));
+        return fail(gt`Drafts could not be loaded.`);
       }
       // Leaving the browser while this waits keeps the draft closed instead of pulling the user back.
       if (navigation.getState()?.routes.at(-1) !== startRoute) return;

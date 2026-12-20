@@ -114,7 +114,7 @@ export function requestMentionedMod(
     const mod = await lookupStoreMod(app, id);
     if (!mod || !valid()) return unavailable;
     const confirmed = await requestConfirmDialog(
-      m(msg("Install {name}"), { name: mod.name + " · " + mod.appName }),
+      m(msg`Install ${{ name: mod.name + " · " + mod.appName }}`),
       { confirmLabel: m(msg("Get")) },
     );
     if (!confirmed || (input.installRunId && !(await recheckRun?.())) || !valid())

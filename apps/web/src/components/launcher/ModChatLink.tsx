@@ -13,7 +13,7 @@ export function ModChatLink({
   showLabel?: boolean;
 }) {
   const gt = useGT();
-  const label = progress ? gt("View progress") : gt("View chat");
+  const label = progress ? gt`View progress` : gt`View chat`;
   if (showLabel)
     return (
       <button

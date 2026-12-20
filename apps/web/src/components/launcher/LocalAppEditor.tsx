@@ -383,7 +383,7 @@ export function LocalAppEditor({
         if (/Create public\/index\.html/i.test(formatLauncherError(err, ""))) return;
         if (requested.current?.run !== buildRun || requested.current.recovering) return;
         requested.current.recovering = true;
-        void recoverBuild(cleaned || gt("Build failed"), buildRun);
+        void recoverBuild(cleaned || gt`Build failed`, buildRun);
       },
     );
     return () => {
@@ -470,7 +470,7 @@ export function LocalAppEditor({
     } else {
       const { workspace } = await source({ action: "localWorkspace", id });
       if (!workspace) {
-        setError(gt("Could not open the app workspace."));
+        setError(gt`Could not open the app workspace.`);
         return;
       }
       setDraft(await chat(workspace, ""));
@@ -481,7 +481,7 @@ export function LocalAppEditor({
   const publish = useStableCallback((clicked: boolean) => {
     if (!visible || !actionsHost || !canPublishApp(app) || busy || writing || preview) return;
     if (clicked) trackPublishIntent("app", "app_chat");
-    void run(() => prepareAppListing(app.id, actionsHost), gt("Could not load the listing."));
+    void run(() => prepareAppListing(app.id, actionsHost), gt`Could not load the listing.`);
   });
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Consume the My Apps request after the editor joins its chat.
   useEffect(() => {
@@ -491,15 +491,18 @@ export function LocalAppEditor({
   }, [visible, appPublication, actionsHost, app.id, attached, publish]);
 
   function inspect() {
-    return run(async () => {
-      const attempt = ++generation.current;
-      setVerified(null);
-      setCanSave(false);
-      const edition = await localAppEdition("localPreview", id).catch(async (err) => {
-        if (current(attempt)) await recoverBuild(safeLocalError(err, gt("Build failed")));
-      });
-      if (edition && current(attempt)) acceptPreview(edition);
-    }, gt("Build failed"));
+    return run(
+      async () => {
+        const attempt = ++generation.current;
+        setVerified(null);
+        setCanSave(false);
+        const edition = await localAppEdition("localPreview", id).catch(async (err) => {
+          if (current(attempt)) await recoverBuild(safeLocalError(err, gt`Build failed`));
+        });
+        if (edition && current(attempt)) acceptPreview(edition);
+      },
+      gt`Build failed`,
+    );
   }
 
   async function readSaved() {
@@ -541,7 +544,7 @@ export function LocalAppEditor({
           initialOpen.current = true;
           updateLocalApp({ ...app, saved: true }, url);
         }
-        setError(gt("Could not reopen this app. Try again from My Apps."));
+        setError(gt`Could not reopen this app. Try again from My Apps.`);
         return;
       }
     }
@@ -633,7 +636,7 @@ export function LocalAppEditor({
       })
       .catch((err) => {
         if (current(attempt) && maySave(runKey))
-          return recoverBuild(safeLocalError(err, gt("Could not save")), null, true);
+          return recoverBuild(safeLocalError(err, gt`Could not save`), null, true);
       })
       .finally(() => {
         if (pendingSave.current === runKey) pendingSave.current = null;
@@ -661,36 +664,35 @@ export function LocalAppEditor({
     const displayName = rename?.trim();
     if (!displayName || displayName === app.name || writing) return;
     setRename(null);
-    void run(async () => {
-      await source({ action: "localRename", id, displayName });
-      updateLocalApp({ ...app, name: displayName }, url);
-      syncTitle(displayName);
-    }, gt("Could not rename this app."));
+    void run(
+      async () => {
+        await source({ action: "localRename", id, displayName });
+        updateLocalApp({ ...app, name: displayName }, url);
+        syncTitle(displayName);
+      },
+      gt`Could not rename this app.`,
+    );
   }
 
   function confirmChange(action: Exclude<Change, "localSave">) {
     switch (action) {
       case "localRemove":
         return requestConfirmDialog(
-          gt("Remove {name} from My Apps? Its source files will stay on this computer.", {
-            name: app.name,
-          }),
-          { variant: "destructive", confirmLabel: gt("Remove") },
+          gt`Remove ${{ name: app.name }} from My Apps? Its source files will stay on this computer.`,
+          { variant: "destructive", confirmLabel: gt`Remove` },
         );
       case "localDiscard":
         return requestConfirmDialog(
           app.saved
-            ? gt("Discard unsaved edits to {name} and restore the last saved version?", {
-                name: app.name,
-              })
-            : gt("Discard this draft? Its source files will stay on this computer."),
-          { variant: "destructive", confirmLabel: gt("Discard") },
+            ? gt`Discard unsaved edits to ${{ name: app.name }} and restore the last saved version?`
+            : gt`Discard this draft? Its source files will stay on this computer.`,
+          { variant: "destructive", confirmLabel: gt`Discard` },
         );
       case "localRollback":
-        return requestConfirmDialog(
-          gt("Restore the previous version of {name}?", { name: app.name }),
-          { variant: "destructive", confirmLabel: gt("Restore") },
-        );
+        return requestConfirmDialog(gt`Restore the previous version of ${{ name: app.name }}?`, {
+          variant: "destructive",
+          confirmLabel: gt`Restore`,
+        });
     }
   }
 
@@ -706,7 +708,7 @@ export function LocalAppEditor({
           if (!current(attempt)) return;
           if (result?.changed === undefined) {
             await recoverBuild(
-              gt("Could not save this version. Preview your changes again."),
+              gt`Could not save this version. Preview your changes again.`,
               null,
               true,
             );
@@ -725,16 +727,16 @@ export function LocalAppEditor({
         }
         const saved = await reopen();
         if (action === "localSave" && saved) {
-          if (!app.saved) toastManager.add({ type: "success", title: gt("Saved to My Apps") });
+          if (!app.saved) toastManager.add({ type: "success", title: gt`Saved to My Apps` });
           if (changed)
             void recordPositiveMoment(threadRef?.environmentId ?? readPrimaryEnvironmentId());
         }
       },
       action === "localSave"
-        ? gt("Could not save this version. Preview your changes again.")
+        ? gt`Could not save this version. Preview your changes again.`
         : action === "localRollback"
-          ? gt("Save or discard your changes before restoring the previous version.")
-          : gt("Couldn’t finish this step. Try again or review your changes."),
+          ? gt`Save or discard your changes before restoring the previous version.`
+          : gt`Couldn’t finish this step. Try again or review your changes.`,
     );
   }
 
@@ -747,7 +749,7 @@ export function LocalAppEditor({
   const activeDownloads = staged ? staged.downloads : preview ? previewDownloads : downloads;
   const showDraft = !app.saved && !!activeUrl;
   const viewingListing = chatVisible && typeof appPublication === "object";
-  const emptyReason = gt("Preview the app before capturing its screen.");
+  const emptyReason = gt`Preview the app before capturing its screen.`;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- register live local app frame or truthful empty state for active-app capture.
   useLayoutEffect(() => {
     if (!visible || viewingListing) return;
@@ -786,38 +788,38 @@ export function LocalAppEditor({
   function bindChat(node: HTMLDivElement | null) {
     if (!node) return;
     return registerMenuAction(`launcher.localChat.${app.id}`, () => {
-      if (!busy) void run(toggleChat, gt("Could not open the app workspace."));
+      if (!busy) void run(toggleChat, gt`Could not open the app workspace.`);
     });
   }
   function options(publishing?: ReactNode) {
     return (
-      <AppOptionsMenu label={gt("App options")} busy={busy}>
-        <MenuItem onClick={() => void run(toggleChat, gt("Could not open the app workspace."))}>
+      <AppOptionsMenu label={gt`App options`} busy={busy}>
+        <MenuItem onClick={() => void run(toggleChat, gt`Could not open the app workspace.`)}>
           <PanelLeftIcon />
-          {chatVisible ? gt("Hide chat") : gt("Edit with agent")}
+          {chatVisible ? gt`Hide chat` : gt`Edit with agent`}
         </MenuItem>
         {recovery.open && (
           <MenuItem onClick={recovery.open}>
             <PanelLeftIcon />
-            {gt("Open repair chat")}
+            {gt`Open repair chat`}
           </MenuItem>
         )}
         {(!activeUrl || preview || chatVisible) && (
           <MenuItem disabled={writing} onClick={() => void inspect()}>
             <EyeIcon />
-            {activeUrl ? gt("Refresh preview") : gt("Preview")}
+            {activeUrl ? gt`Refresh preview` : gt`Preview`}
           </MenuItem>
         )}
         {app.saved && preview && (
           <MenuItem disabled={writing || !canSave} onClick={() => void change("localSave")}>
             <SaveIcon />
-            {gt("Save changes")}
+            {gt`Save changes`}
           </MenuItem>
         )}
         {app.saved && (
           <MenuItem disabled={writing} onClick={() => setRename(app.name)}>
             <PencilIcon />
-            {gt("Rename…")}
+            {gt`Rename…`}
           </MenuItem>
         )}
         {publishing}
@@ -825,26 +827,29 @@ export function LocalAppEditor({
         {!showDraft && (!app.saved || preview || chatVisible) && (
           <MenuItem disabled={writing} onClick={() => void change("localDiscard")}>
             <RotateCcwIcon />
-            {app.saved ? gt("Discard unsaved edits…") : gt("Discard draft")}
+            {app.saved ? gt`Discard unsaved edits…` : gt`Discard draft`}
           </MenuItem>
         )}
         {app.canRollback && !preview ? (
           <MenuItem disabled={writing} onClick={() => void change("localRollback")}>
             <RotateCcwIcon />
-            {gt("Undo last save")}
+            {gt`Undo last save`}
           </MenuItem>
         ) : null}
         {app.saved ? (
           <MenuItem
             disabled={writing}
             onClick={() =>
-              void run(async () => {
-                await source({ action: "localExport", id });
-              }, gt("Could not export this app. Choose another folder and try again."))
+              void run(
+                async () => {
+                  await source({ action: "localExport", id });
+                },
+                gt`Could not export this app. Choose another folder and try again.`,
+              )
             }
           >
             <FolderOutputIcon />
-            {gt("Export source folder…")}
+            {gt`Export source folder…`}
           </MenuItem>
         ) : null}
         {app.saved ? (
@@ -854,7 +859,7 @@ export function LocalAppEditor({
             onClick={() => void change("localRemove")}
           >
             <Trash2Icon />
-            {gt("Remove from My Apps")}
+            {gt`Remove from My Apps`}
           </MenuItem>
         ) : null}
       </AppOptionsMenu>
@@ -872,11 +877,11 @@ export function LocalAppEditor({
       >
         <DialogPopup>
           <DialogHeader>
-            <DialogTitle>{gt("Rename app")}</DialogTitle>
+            <DialogTitle>{gt`Rename app`}</DialogTitle>
           </DialogHeader>
           <DialogPanel>
             <Input
-              aria-label={gt("App name")}
+              aria-label={gt`App name`}
               maxLength={100}
               value={rename ?? ""}
               onFocus={(event) => event.currentTarget.select()}
@@ -888,13 +893,13 @@ export function LocalAppEditor({
           </DialogPanel>
           <DialogFooter>
             <Button variant="outline" onClick={() => setRename(null)}>
-              {gt("Cancel")}
+              {gt`Cancel`}
             </Button>
             <Button
               disabled={busy || writing || !rename?.trim() || rename.trim() === app.name}
               onClick={renameApp}
             >
-              {gt("Rename")}
+              {gt`Rename`}
             </Button>
           </DialogFooter>
         </DialogPopup>
@@ -928,21 +933,21 @@ export function LocalAppEditor({
               <>
                 {showDraft && (
                   <div className="flex shrink-0 items-center gap-1">
-                    <Badge variant="secondary">{gt("Draft")}</Badge>
+                    <Badge variant="secondary">{gt`Draft`}</Badge>
                     <Button
                       size="compact"
                       variant="ghost-muted"
                       disabled={busy || writing}
                       onClick={() => void change("localDiscard")}
                     >
-                      {gt("Discard")}
+                      {gt`Discard`}
                     </Button>
                     <Button
                       size="compact"
                       disabled={busy || writing || !canSave || !preview}
                       onClick={() => void change("localSave")}
                     >
-                      {gt("Keep")}
+                      {gt`Keep`}
                     </Button>
                   </div>
                 )}
@@ -954,7 +959,7 @@ export function LocalAppEditor({
         {verified && !checking && !writing && (
           <div className="@container flex flex-wrap items-center gap-2 border-b p-2 text-sm">
             <span className="hidden wrap-anywhere @xs:block">
-              {gt("Changes to {name} are ready.", { name: app.name })}
+              {gt`Changes to ${{ name: app.name }} are ready.`}
             </span>
             <Button
               size="sm-multiline"
@@ -962,7 +967,7 @@ export function LocalAppEditor({
               className="max-w-full"
               onClick={() => acceptPreview(verified)}
             >
-              {gt("Review changes")}
+              {gt`Review changes`}
             </Button>
           </div>
         )}
@@ -979,13 +984,13 @@ export function LocalAppEditor({
                 className="max-w-full"
                 onClick={recovery.open}
               >
-                {gt("Open repair chat")}
+                {gt`Open repair chat`}
               </Button>
             )}
           </div>
         ) : error || (app.saved && !activeUrl) ? (
           <p role="alert" className="border-b px-4 py-2 text-sm text-destructive">
-            {error || gt("Could not reopen this app. Try again from My Apps.")}
+            {error || gt`Could not reopen this app. Try again from My Apps.`}
           </p>
         ) : null}
         {activeUrl ? (
@@ -998,7 +1003,7 @@ export function LocalAppEditor({
               onReady={staged ? revealPreview : undefined}
               onFailure={(err) => {
                 recordStarPromptFriction();
-                setError(safeLocalError(err, gt("Could not open this app. Try again.")));
+                setError(safeLocalError(err, gt`Could not open this app. Try again.`));
               }}
             />
           ) : (
@@ -1026,11 +1031,9 @@ export function LocalAppEditor({
                 <EmptyMedia variant="icon">
                   <PanelsTopLeftIcon />
                 </EmptyMedia>
-                <EmptyTitle>{gt("Your app preview")}</EmptyTitle>
+                <EmptyTitle>{gt`Your app preview`}</EmptyTitle>
                 <EmptyDescription>
-                  {gt(
-                    "Describe your app in chat. When the agent finishes, choose Preview to try it here.",
-                  )}
+                  {gt`Describe your app in chat. When the agent finishes, choose Preview to try it here.`}
                 </EmptyDescription>
               </EmptyHeader>
             </Empty>

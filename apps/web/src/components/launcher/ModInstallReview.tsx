@@ -55,14 +55,14 @@ export function ModInstallReview({ thread }: { thread: ScopedThreadRef }) {
     <div className="max-h-64 space-y-2 overflow-auto border-b border-border px-4 py-2 text-sm">
       <ModCode patch={review.patch} />
       {!review.built && (
-        <p>{gt("Preview builds and runs this code locally. Only build changes you trust.")}</p>
+        <p>{gt`Preview builds and runs this code locally. Only build changes you trust.`}</p>
       )}
       <div className="flex gap-2">
         <Button size="sm" onClick={() => review.decide(true)}>
-          {review.built ? gt("Keep") : gt("Build preview")}
+          {review.built ? gt`Keep` : gt`Build preview`}
         </Button>
         <Button size="sm" variant="outline" onClick={() => review.decide(false)}>
-          {gt("Cancel")}
+          {gt`Cancel`}
         </Button>
       </div>
     </div>

@@ -64,7 +64,7 @@ export function NativeExternalDetailMods({
           setError(
             cause instanceof Error
               ? cause.message
-              : gt("Could not start prompt editing for {name}.", { name: appName }),
+              : gt`Could not start prompt editing for ${{ name: appName }}.`,
           );
         },
       )
@@ -90,7 +90,7 @@ export function NativeExternalDetailMods({
             onClick={customizeWithPrompt}
           >
             <MessageSquareIcon className="size-3.5" />
-            {busyEdit === "edit" ? gt("Opening chat…") : gt("Customize with a prompt")}
+            {busyEdit === "edit" ? gt`Opening chat…` : gt`Customize with a prompt`}
           </Button>
           <NativeRollback
             appId={appId}
@@ -105,7 +105,7 @@ export function NativeExternalDetailMods({
             }}
             onStatus={setState}
             onRestored={() => {
-              setNotice(gt("Restored previous {name} profile files.", { name: appName }));
+              setNotice(gt`Restored previous ${{ name: appName }} profile files.`);
             }}
           />
         </div>

@@ -35,9 +35,9 @@ export function AppViewChipButton(props: {
       <ContextChipShell
         icon={<AppWindowIcon />}
         label={props.label}
-        aria-label={gt("App, {label}", { label: props.label })}
+        aria-label={gt`App, ${{ label: props.label }}`}
         data-markdown-copy={props.copyMarkdown}
-        tooltip={gt("The agent was shown what you had open in this app.")}
+        tooltip={gt`The agent was shown what you had open in this app.`}
       />
     );
   }
@@ -51,7 +51,7 @@ export function AppViewChipButton(props: {
       reportWorkspaceAppError(
         cause instanceof Error && cause.message.length > 0
           ? cause.message
-          : gt("Could not open {name}.", { name: entry.displayName }),
+          : gt`Could not open ${{ name: entry.displayName }}.`,
       );
     }
   };
@@ -61,7 +61,7 @@ export function AppViewChipButton(props: {
         render={
           <ContextChip
             render={<button type="button" />}
-            aria-label={gt("Open {name}", { name: entry.displayName })}
+            aria-label={gt`Open ${{ name: entry.displayName }}`}
             data-markdown-copy={props.copyMarkdown}
             onClick={() => void open()}
           >

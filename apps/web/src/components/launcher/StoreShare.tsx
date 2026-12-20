@@ -37,15 +37,10 @@ export function StoreDetailHeader({
     <div className="flex items-center justify-between gap-2">
       <Button size="sm" variant="ghost" onClick={back} ref={modBack}>
         <ChevronLeftIcon />
-        {modBack ? gt("Back to mods") : <T>Back</T>}
+        {modBack ? gt`Back to mods` : <T>Back</T>}
       </Button>
       {link && store && (
-        <Button
-          size="sm"
-          variant="outline"
-          title={gt("Copy link")}
-          onClick={() => store.copy(link)}
-        >
+        <Button size="sm" variant="outline" title={gt`Copy link`} onClick={() => store.copy(link)}>
           <ShareIcon />
           <T>Share</T>
         </Button>
@@ -70,8 +65,8 @@ export function useStoreCopy(
 ) {
   const gt = useGT();
   const { copyToClipboard } = useCopyToClipboard({
-    onCopy: () => toastManager.add({ type: "success", title: gt("URL copied") }),
-    onError: () => toastManager.add({ type: "error", title: gt("Could not copy") }),
+    onCopy: () => toastManager.add({ type: "success", title: gt`URL copied` }),
+    onError: () => toastManager.add({ type: "error", title: gt`Could not copy` }),
   });
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- The keyboard shortcut belongs only to the visible Store.

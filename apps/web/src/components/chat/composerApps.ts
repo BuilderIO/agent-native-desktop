@@ -107,7 +107,7 @@ export async function acquireAppForMessage(
       if (target && !isTagInstalled(target)) {
         if (input.action !== "get" || !current()) return { status: "unavailable" as const };
         const confirmed = await requestConfirmDialog(
-          m(msg("Install {name}"), { name: target.displayName }),
+          m(msg`Install ${{ name: target.displayName }}`),
           {
             confirmLabel: m(msg("Get")),
           },

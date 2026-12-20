@@ -55,14 +55,14 @@ export function useMacAppShortcut(spec: MacAppSpec | null) {
         if (!status?.supported || status.installed !== install) throw new Error();
         if (id === request.current) setInstalled(status.installed);
         if (install)
-          toastManager.add({ type: "success", title: gt("Shortcut added to Applications") });
+          toastManager.add({ type: "success", title: gt`Shortcut added to Applications` });
       })
       .catch((cause) => {
         toastManager.add({
           type: "error",
           title: install
-            ? gt("Could not add the Mac shortcut")
-            : gt("Could not remove the Mac shortcut"),
+            ? gt`Could not add the Mac shortcut`
+            : gt`Could not remove the Mac shortcut`,
           description: formatLauncherError(cause, ""),
         });
       })

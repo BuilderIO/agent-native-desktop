@@ -16,10 +16,7 @@ export function unsupportedSourceChange(detail: string, gt: ReturnType<typeof us
     detail,
   )?.[1];
   return file
-    ? gt(
-        "Preview can’t include {file}. Ask the agent to undo only its changes to this file, then review again.",
-        { file },
-      )
+    ? gt`Preview can’t include ${{ file }}. Ask the agent to undo only its changes to this file, then review again.`
     : undefined;
 }
 

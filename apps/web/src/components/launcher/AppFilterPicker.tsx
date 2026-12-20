@@ -26,7 +26,7 @@ export function AppFilterPicker(props: {
 }) {
   const gt = useGT();
   const [query, setQuery] = useState("");
-  const all: Choice = { id: "all", name: gt("All apps") };
+  const all: Choice = { id: "all", name: gt`All apps` };
   const items = [
     all,
     ...[...props.apps]
@@ -54,7 +54,7 @@ export function AppFilterPicker(props: {
       }}
     >
       <ComboboxTrigger
-        aria-label={gt("Filter by app")}
+        aria-label={gt`Filter by app`}
         render={
           <SelectButton
             size="sm"
@@ -70,8 +70,8 @@ export function AppFilterPicker(props: {
       </ComboboxTrigger>
       <ComboboxPopup align={props.align ?? "start"} className="w-64">
         <ComboboxSearchInput
-          aria-label={gt("Search apps")}
-          placeholder={gt("Search apps")}
+          aria-label={gt`Search apps`}
+          placeholder={gt`Search apps`}
           value={query}
           onChange={(event) => setQuery(event.target.value)}
         />

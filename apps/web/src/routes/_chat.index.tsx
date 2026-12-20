@@ -158,7 +158,7 @@ function IndexDraftLanding({ besideEditor }: { readonly besideEditor: boolean })
 
 function DraftStartError({ onRetry }: { readonly onRetry: () => void }) {
   const gt = useGT();
-  const contentArea = workspaceAreaProps("home", 1, gt("Home", { $context: "the home screen" }));
+  const contentArea = workspaceAreaProps("home", 1, gt({ context: "the home screen" })`Home`);
   return (
     <SidebarInset
       {...contentArea}

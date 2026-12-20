@@ -200,26 +200,26 @@ function drawingSummary(elements: Creation["elements"]) {
       case "ellipse":
         shape =
           element.width === element.height
-            ? m(msg("Circle", { $context: "drawing shape" }))
-            : m(msg("Ellipse", { $context: "drawing shape" }));
+            ? m(msg({ context: "drawing shape" })`Circle`)
+            : m(msg({ context: "drawing shape" })`Ellipse`);
         break;
       case "rectangle":
-        shape = m(msg("Rectangle", { $context: "drawing shape" }));
+        shape = m(msg({ context: "drawing shape" })`Rectangle`);
         break;
       case "arrow":
-        shape = m(msg("Arrow", { $context: "drawing shape" }));
+        shape = m(msg({ context: "drawing shape" })`Arrow`);
         break;
       case "diamond":
-        shape = m(msg("Diamond", { $context: "drawing shape" }));
+        shape = m(msg({ context: "drawing shape" })`Diamond`);
         break;
       case "triangle":
-        shape = m(msg("Triangle", { $context: "drawing shape" }));
+        shape = m(msg({ context: "drawing shape" })`Triangle`);
         break;
       case "codeWindow":
-        shape = m(msg("Code window", { $context: "drawing shape" }));
+        shape = m(msg({ context: "drawing shape" })`Code window`);
         break;
       default:
-        shape = m(msg("Other", { $context: "drawing shape" }));
+        shape = m(msg({ context: "drawing shape" })`Other`);
     }
     counts.set(shape, (counts.get(shape) ?? 0) + 1);
   }
@@ -304,7 +304,7 @@ export async function createVisibleContent(
         ? m(msg("Add editable objects to this Excalidraw board?"))
         : additions.length
           ? m(msg("Add frames to this FigCraft page?"))
-          : m(msg("Create a new document in {app}?", { app: grant.capture.appName }));
+          : m(msg`Create a new document in ${{ app: grant.capture.appName }}?`);
     const labels = (additions.length ? additions.map((group) => group[0]!) : elements)
       .map((e) => e.name ?? e.text)
       .filter(Boolean)

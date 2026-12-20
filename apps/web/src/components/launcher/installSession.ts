@@ -382,7 +382,7 @@ async function prompt(session: Session, signal: AbortSignal) {
   let leaveSettings: (() => void) | undefined;
   requestConnectAi({
     environmentId,
-    context: m(msg("Connect AI to finish installing {name}"), { name: session.name }),
+    context: m(msg`Connect AI to finish installing ${{ name: session.name }}`),
     onMoreProviders(router) {
       if (signal.aborted || readConnectAi() !== request) return;
       const origin = router.state.location.href;
@@ -549,16 +549,12 @@ async function create(session: Session, options: Options) {
     (options.modId &&
       editors.some((app) => app.id === session.appId) &&
       isAppInstalled(session.appId));
-  const ref = (await modJobGateway.createThread(
-    m(msg("Install {name}"), { name: session.name }),
-    origin,
-    {
-      environmentId,
-      ...(editor && { editor: session.appId }),
-      modelSelection: selected,
-      signal: session.controller.signal,
-    },
-  )) as ScopedThreadRef | null;
+  const ref = (await modJobGateway.createThread(m(msg`Install ${{ name: session.name }}`), origin, {
+    environmentId,
+    ...(editor && { editor: session.appId }),
+    modelSelection: selected,
+    signal: session.controller.signal,
+  })) as ScopedThreadRef | null;
   if (
     !ref ||
     ref.environmentId !== environmentId ||
@@ -771,7 +767,7 @@ async function dispatch(
   const text =
     repairing || resumed || item.redirected
       ? m(msg("Continue setup")) + " " + reference
-      : m(msg("Install {name}"), { name: reference });
+      : m(msg`Install ${{ name: reference }}`);
   if (item.nativeMod) (session.nativeTurns ??= new Set()).add(item);
   else session.serial = item;
   notify(session);

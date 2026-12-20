@@ -66,7 +66,7 @@ export function ConnectWorkspaceDialog({
       onOpenChange(false);
       toastManager.add({
         type: "success",
-        title: gt("Connected {workspace}", { workspace: workspace.displayName }),
+        title: gt`Connected ${{ workspace: workspace.displayName }}`,
       });
       onConnected?.(workspace);
       return;
@@ -74,12 +74,12 @@ export function ConnectWorkspaceDialog({
       const code = cause instanceof WorkspaceConnectionError ? cause.code : undefined;
       setError(
         code === "duplicate" || code === "built-in"
-          ? gt("This workspace is already connected.")
+          ? gt`This workspace is already connected.`
           : code === "not-workspace"
-            ? gt("This URL is not an Agent-Native workspace.")
+            ? gt`This URL is not an Agent-Native workspace.`
             : code === "invalid-url" || code === "unreachable"
-              ? gt("Could not reach this workspace. Check the URL and try again.")
-              : gt("Could not connect this workspace. Try again."),
+              ? gt`Could not reach this workspace. Check the URL and try again.`
+              : gt`Could not connect this workspace. Try again.`,
       );
     }
     setBusy(false);
@@ -105,18 +105,16 @@ export function ConnectWorkspaceDialog({
               <Dialog.Title className="dialog-title">
                 <span className="inline-flex items-center gap-2">
                   <ShellIcon icon={IconWorld} className="text-muted-foreground" />
-                  {gt("Connect a workspace")}
+                  {gt`Connect a workspace`}
                 </span>
               </Dialog.Title>
               <Dialog.Description className="dialog-description">
-                {gt(
-                  "Paste the address of an Agent-Native workspace to add its apps to your sidebar.",
-                )}
+                {gt`Paste the address of an Agent-Native workspace to add its apps to your sidebar.`}
               </Dialog.Description>
             </div>
             <div className="flex flex-col gap-1.5">
               <label htmlFor={inputId} className="text-xs text-muted-foreground">
-                {gt("Workspace URL")}
+                {gt`Workspace URL`}
               </label>
               <div className="input" data-size="md" data-variant="surface">
                 <input
@@ -124,7 +122,7 @@ export function ConnectWorkspaceDialog({
                   className="input-control"
                   value={url}
                   onChange={(event) => setUrl(event.target.value)}
-                  placeholder={gt("workspace.example.com")}
+                  placeholder={gt`workspace.example.com`}
                   type="text"
                   inputMode="url"
                   autoCapitalize="none"
@@ -153,7 +151,7 @@ export function ConnectWorkspaceDialog({
                 disabled={busy}
                 onClick={() => close(false)}
               >
-                {gt("Cancel")}
+                {gt`Cancel`}
               </button>
               <button
                 type="submit"
@@ -163,7 +161,7 @@ export function ConnectWorkspaceDialog({
                 data-size="md"
                 disabled={busy || !url.trim()}
               >
-                {busy ? gt("Connecting…") : gt("Connect")}
+                {busy ? gt`Connecting…` : gt`Connect`}
               </button>
             </div>
           </form>

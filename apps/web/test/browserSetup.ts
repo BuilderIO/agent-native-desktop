@@ -28,7 +28,7 @@ beforeEach(async () => {
 });
 
 // The app initializes GT at startup; components using its hooks need the same here.
-initializeI18n(() => {});
+initializeI18n();
 
 // Vitest runs test files in parallel iframes of one origin, so they share localStorage: one file's
 // saved launcher library leaked into another and flipped Get to Open or hid the Featured row. The

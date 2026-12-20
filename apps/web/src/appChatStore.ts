@@ -421,7 +421,7 @@ export async function openAppWithChat(
     reportWorkspaceAppError(
       cause instanceof Error
         ? cause.message
-        : m(msg("Could not open {name}.", { name: input.entry.displayName })),
+        : m(msg`Could not open ${{ name: input.entry.displayName }}.`),
     );
   }
 }

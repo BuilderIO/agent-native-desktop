@@ -32,8 +32,8 @@ export function useStoreDirectory(action: "communityList" | "modDirectory", enab
       <div className="flex flex-wrap items-center gap-3 text-sm text-muted-foreground">
         <span role="status">
           {action === "communityList"
-            ? gt("Could not load Community apps.")
-            : gt("Could not load Community mods.")}
+            ? gt`Could not load Community apps.`
+            : gt`Could not load Community mods.`}
         </span>
         <Button
           variant="outline"
@@ -44,7 +44,7 @@ export function useStoreDirectory(action: "communityList" | "modDirectory", enab
             if (!pending) setAttempt(attempt + 1);
           }}
         >
-          {gt("Retry")}
+          {gt`Retry`}
         </Button>
       </div>
     ) : null;

@@ -38,7 +38,7 @@ export function AppPaneMoreMenu({
   return (
     <>
       <AppOptionsMenu
-        label={gt("More")}
+        label={gt`More`}
         history={history}
         onOpenChange={(open) => {
           mailShortcut?.onOpenChange(open);
@@ -49,22 +49,22 @@ export function AppPaneMoreMenu({
           ["voice", "clips", "meeting-notes", "calendar"].includes(entry.appId) && (
             <MenuItem onClick={() => void openWorkspaceAppSettings(entry, mode)}>
               <SettingsIcon />
-              {gt("App settings")}
+              {gt`App settings`}
             </MenuItem>
           )}
         <MenuItem onClick={() => reloadWorkspaceApp()}>
           <RefreshCwIcon />
-          {gt("Reload {appName}", { appName: entry.displayName })}
+          {gt`Reload ${{ appName: entry.displayName }}`}
         </MenuItem>
         {mode === "panel" && (
           <MenuItem onClick={() => toggleWorkspaceAppChat()}>
             <PanelLeftCloseIcon />
-            {gt("Hide chat")}
+            {gt`Hide chat`}
           </MenuItem>
         )}
         <MenuItem onClick={() => setStyling(true)}>
           <PaintbrushIcon />
-          {gt("Customize appearance")}
+          {gt`Customize appearance`}
         </MenuItem>
         {mailShortcut?.items}
         {macApp?.items}

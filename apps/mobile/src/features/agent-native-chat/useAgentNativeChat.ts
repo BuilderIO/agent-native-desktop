@@ -81,7 +81,7 @@ export function useAgentNativeChat() {
         localFeedEntry(
           "local-problem",
           "assistant",
-          m(msg("Could not send: {problem}", { problem })),
+          m(msg`Could not send: ${{ problem }}`),
           threadId,
         ),
       );

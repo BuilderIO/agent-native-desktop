@@ -34,7 +34,7 @@ export function ComputerUseFrameView(props: {
           cachePolicy="none"
           contentFit={props.contentFit}
           style={StyleSheet.absoluteFill}
-          accessibilityLabel={gt("Live view of the computer")}
+          accessibilityLabel={gt`Live view of the computer`}
           accessibilityIgnoresInvertColors
         />
       ) : null}

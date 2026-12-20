@@ -299,7 +299,7 @@ export function McpAppFrame(props: {
           throw new McpAppHostRefusal({ message: "This app cannot call that tool." });
         if (!info.value.readOnly) {
           const approved = await ask(
-            `${m(msg("Allow {server} to run {tool}?", { server: app.server, tool: info.value.title ?? name }))}\n${JSON.stringify(args, null, 2)}`,
+            `${m(msg`Allow ${{ server: app.server }} to run ${{ tool: info.value.title ?? name }}?`)}\n${JSON.stringify(args, null, 2)}`,
           );
           if (approved !== true) throw new McpAppHostRefusal({ message: "Declined by the user." });
         }
@@ -330,7 +330,7 @@ export function McpAppFrame(props: {
         if (send === undefined)
           throw new McpAppHostRefusal({ message: "Messages are not available here." });
         const approved = await ask(
-          `${m(msg("Send this message from {server}?", { server: app.server }))}\n${text}`,
+          `${m(msg`Send this message from ${{ server: app.server }}?`)}\n${text}`,
         );
         if (approved !== true) throw new McpAppHostRefusal({ message: "Declined by the user." });
         await send(text);
@@ -367,9 +367,7 @@ export function McpAppFrame(props: {
       },
       downloadFile: async (files) => {
         const names = files.map((file) => file.name).join(", ");
-        const approved = await ask(
-          m(msg("Save {names} from {server}?", { names, server: app.server })),
-        );
+        const approved = await ask(m(msg`Save ${{ names }} from ${{ server: app.server }}?`));
         if (approved !== true) throw new McpAppHostRefusal({ message: "Declined by the user." });
         for (const file of files) {
           let bytes: Uint8Array | undefined;
@@ -498,7 +496,7 @@ export function McpAppFrame(props: {
             ) : null}
             {mcpAppFullscreenSupported ? (
               <Button
-                aria-label={gt("Open full screen")}
+                aria-label={gt`Open full screen`}
                 size="icon-sm"
                 variant="ghost"
                 disabled={props.awaitingUser === true || src === null || navigatedAway}
@@ -553,7 +551,7 @@ export function McpAppFrame(props: {
             >
               <span className="truncate">{app.server}</span>
               <Button
-                aria-label={gt("Exit full screen")}
+                aria-label={gt`Exit full screen`}
                 size="icon-sm"
                 variant="ghost"
                 onClick={() => setDisplayMode("inline")}
@@ -572,7 +570,7 @@ export function McpAppFrame(props: {
             <iframe
               ref={attachFrame}
               src={src}
-              title={gt("{server} app", { server: app.server })}
+              title={gt`${{ server: app.server }} app`}
               // Omitting allow-same-origin isolates the app from the session.
               sandbox="allow-scripts allow-forms"
               allow={mcpAppAllowAttribute(app.permissions)}

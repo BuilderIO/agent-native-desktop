@@ -143,12 +143,12 @@ export function CodeServerActions({
   function completeReview(review: CodeReview, answer: string) {
     const replacement = reviewReplacement(answer);
     void replyToReview(review, replacement).catch(() =>
-      toastManager.add({ type: "error", title: gt("This review expired. Run Quick Fix again.") }),
+      toastManager.add({ type: "error", title: gt`This review expired. Run Quick Fix again.` }),
     );
     if (answer && !replacement)
       toastManager.add({
         type: "error",
-        title: gt("No single replacement was returned. Check the conversation."),
+        title: gt`No single replacement was returned. Check the conversation.`,
       });
   }
 
@@ -255,7 +255,7 @@ export function CodeServerActions({
             type: "error",
             title: formatLauncherError(
               cause,
-              gt("Could not switch to that folder. Choose another folder."),
+              gt`Could not switch to that folder. Choose another folder.`,
             ),
           });
         },
@@ -288,7 +288,7 @@ export function CodeServerActions({
       request.abort();
       answers.current.delete(request);
       setTurns((previous) => previous.filter((turn) => turn.id !== id));
-      setError(gt("Could not send this question to the assistant. Try again."));
+      setError(gt`Could not send this question to the assistant. Try again.`);
     }
     void deliverCodeServerMention(chosenAssistant, promptText, {
       deliveryId: id,
@@ -322,10 +322,7 @@ export function CodeServerActions({
   if (!visible) return null;
   const folderLabel = folderBasename(project);
   const picker = (
-    <nav
-      aria-label={gt("Chats")}
-      className={cn("flex gap-1.5", focused ? "flex-col" : "flex-wrap")}
-    >
+    <nav aria-label={gt`Chats`} className={cn("flex gap-1.5", focused ? "flex-col" : "flex-wrap")}>
       {assistants.map((entry) => {
         const kind = driverFor(entry);
         const previous = turns.findLast((turn) => turn.handle === entry.handle);
@@ -354,7 +351,7 @@ export function CodeServerActions({
               {focused && (
                 <span className="block truncate text-xs font-normal text-muted-foreground">
                   {previous?.question ??
-                    (entry === chosenAssistant && context ? context.location : gt("New chat"))}
+                    (entry === chosenAssistant && context ? context.location : gt`New chat`)}
                 </span>
               )}
             </span>
@@ -362,7 +359,7 @@ export function CodeServerActions({
           </Button>
         );
       })}
-      {!hasAssistants && <p className="text-sm text-muted-foreground">{gt("No assistants yet")}</p>}
+      {!hasAssistants && <p className="text-sm text-muted-foreground">{gt`No assistants yet`}</p>}
     </nav>
   );
 
@@ -375,11 +372,11 @@ export function CodeServerActions({
               size="sm"
               variant="ghost"
               disabled={switching}
-              title={project ?? gt("Open a project folder")}
+              title={project ?? gt`Open a project folder`}
               onClick={switchFolder}
             >
               <FolderOpenIcon className="size-4" />
-              {folderLabel ? gt("Folder: {name}", { name: folderLabel }) : gt("Open folder")}
+              {folderLabel ? gt`Folder: ${{ name: folderLabel }}` : gt`Open folder`}
             </Button>
             {assistants.length > 0 ? (
               <Button
@@ -392,7 +389,7 @@ export function CodeServerActions({
                 }}
               >
                 <MessageSquareIcon className="size-4" />
-                {modern ? gt("Agents") : gt("Ask @Agent")}
+                {modern ? gt`Agents` : gt`Ask @Agent`}
               </Button>
             ) : null}
           </>,
@@ -404,7 +401,7 @@ export function CodeServerActions({
             data-code-agents=""
             data-provider={driver}
             style={editorStyle}
-            aria-label={gt("Agents")}
+            aria-label={gt`Agents`}
             data-code-mode={focused ? "agents" : "ide"}
             className={cn(
               "order-last flex h-full shrink-0 flex-col border-l bg-sidebar text-foreground",
@@ -433,13 +430,13 @@ export function CodeServerActions({
                   onClick={() => setFocused(true)}
                 >
                   <MessageSquareIcon />
-                  {gt("Agents")}
+                  {gt`Agents`}
                 </Button>
               </div>
               <span className="min-w-0 grow truncate text-center text-xs text-muted-foreground">
                 {folderLabel}
               </span>
-              <Button size="icon-xs" variant="ghost" aria-label={gt("Close")} onClick={closePanel}>
+              <Button size="icon-xs" variant="ghost" aria-label={gt`Close`} onClick={closePanel}>
                 <XIcon />
               </Button>
             </header>
@@ -448,7 +445,7 @@ export function CodeServerActions({
                 <div className="flex w-1/4 max-w-64 min-w-36 shrink-0 flex-col gap-3 overflow-auto border-r p-3">
                   <h2 className="flex items-center gap-2 px-2 pt-2 text-sm font-medium">
                     <FolderOpenIcon className="size-4 shrink-0 text-muted-foreground" />
-                    <span className="truncate">{folderLabel || gt("Workspace")}</span>
+                    <span className="truncate">{folderLabel || gt`Workspace`}</span>
                   </h2>
                   {picker}
                 </div>
@@ -473,14 +470,14 @@ export function CodeServerActions({
                       )}
                       <h2 className="text-lg font-semibold">{chosenAssistant.name}</h2>
                       <span className="truncate text-sm text-muted-foreground">
-                        {route ? gt("Route comments") : (context?.location ?? folderLabel)}
+                        {route ? gt`Route comments` : (context?.location ?? folderLabel)}
                       </span>
                     </div>
                   )}
                   {!focused && !route && picker}
                   {route && !chosenAssistant && (
                     <p role="alert" className="text-sm">
-                      {gt("{host} is not connected.", { host: route.provider })}
+                      {gt`${{ host: route.provider }} is not connected.`}
                     </p>
                   )}
                   {turns
@@ -510,7 +507,7 @@ export function CodeServerActions({
                           </Suspense>
                         ) : (
                           <p role="status" className="text-muted-foreground">
-                            {gt("Working…")}
+                            {gt`Working…`}
                           </p>
                         )}
                       </div>
@@ -543,8 +540,8 @@ export function CodeServerActions({
                                   rows={1}
                                   value={question}
                                   disabled={sending}
-                                  aria-label={gt("New chat")}
-                                  placeholder={gt("Paste selected code or ask a question…")}
+                                  aria-label={gt`New chat`}
+                                  placeholder={gt`Paste selected code or ask a question…`}
                                   onChange={(event) => setQuestion(event.target.value)}
                                   onKeyDown={(event) => {
                                     if (event.nativeEvent.isComposing) return;
@@ -574,7 +571,7 @@ export function CodeServerActions({
                                     size="icon-micro"
                                     variant="ghost"
                                     disabled={sending}
-                                    aria-label={gt("Remove")}
+                                    aria-label={gt`Remove`}
                                     onClick={removeContext}
                                   >
                                     <XIcon />
@@ -595,7 +592,7 @@ export function CodeServerActions({
                                   }}
                                 >
                                   <ComposerSelectControl
-                                    aria-label={gt("Assistant")}
+                                    aria-label={gt`Assistant`}
                                     className="min-w-0 max-w-[75%]"
                                   >
                                     {driver && (
@@ -619,7 +616,7 @@ export function CodeServerActions({
                                 </Select>
                               )}
                               <ComposerSubmitButton
-                                aria-label={sending ? gt("Sending…") : gt("Send")}
+                                aria-label={sending ? gt`Sending…` : gt`Send`}
                                 disabled={
                                   sending ||
                                   !question.trim() ||
@@ -644,13 +641,11 @@ export function CodeServerActions({
         <Dialog open={askOpen} onOpenChange={setAskOpen}>
           <DialogPopup>
             <DialogHeader>
-              <DialogTitle>{gt("Ask a local assistant")}</DialogTitle>
+              <DialogTitle>{gt`Ask a local assistant`}</DialogTitle>
               <DialogDescription>
                 {folderLabel
-                  ? gt("Send a question about {name} to open a side chat beside the editor.", {
-                      name: folderLabel,
-                    })
-                  : gt("Send a question to open a side chat beside the editor.")}
+                  ? gt`Send a question about ${{ name: folderLabel }} to open a side chat beside the editor.`
+                  : gt`Send a question to open a side chat beside the editor.`}
               </DialogDescription>
             </DialogHeader>
             <DialogPanel>
@@ -662,7 +657,7 @@ export function CodeServerActions({
                       if (value) setSelectedHandle(value);
                     }}
                   >
-                    <SelectTrigger size="sm" aria-label={gt("Assistant")}>
+                    <SelectTrigger size="sm" aria-label={gt`Assistant`}>
                       <SelectValue>{`@${chosenAssistant.name}`}</SelectValue>
                     </SelectTrigger>
                     <SelectPopup>
@@ -677,7 +672,7 @@ export function CodeServerActions({
                 <Textarea
                   rows={5}
                   value={question}
-                  placeholder={gt("Paste selected code or ask a question…")}
+                  placeholder={gt`Paste selected code or ask a question…`}
                   onChange={(event) => setQuestion(event.target.value)}
                 />
                 {error ? (
@@ -689,14 +684,14 @@ export function CodeServerActions({
             </DialogPanel>
             <DialogFooter>
               <Button variant="outline" size="sm" onClick={closePanel}>
-                {gt("Cancel")}
+                {gt`Cancel`}
               </Button>
               <Button
                 size="sm"
                 disabled={sending || !question.trim() || !chosenAssistant}
                 onClick={submitQuestion}
               >
-                {sending ? gt("Sending…") : gt("Ask")}
+                {sending ? gt`Sending…` : gt`Ask`}
               </Button>
             </DialogFooter>
           </DialogPopup>

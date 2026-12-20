@@ -23,7 +23,7 @@ function RemovalChat({
       size="sm"
       onClick={() => void openChat({ ...target, action: "uninstall" }, router)}
     >
-      {gt("Open in chat")}
+      {gt`Open in chat`}
     </Button>
   );
 }
