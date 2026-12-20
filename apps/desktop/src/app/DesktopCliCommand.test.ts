@@ -470,6 +470,20 @@ it.layer(NodeServices.layer)("DesktopCliCommand", (it) => {
     }),
   );
 
+  it.effect("leaves the user's Windows PATH untouched on an isolated first launch", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const home = yield* fs.makeTempDirectoryScoped();
+      const { registry, spawner } = fakePowerShell("C:\\Tools");
+      const command = yield* commandIn(
+        { home, platform: "win32", env: { PATH: "", AGENT_NATIVE_ISOLATED: "1" } },
+        spawner,
+      );
+      yield* command.installOnFirstLaunch;
+      expect(registry).toMatchObject({ path: "C:\\Tools", writes: 0 });
+    }),
+  );
+
   it.effect("does not claim or remove a Windows PATH entry the user added", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;

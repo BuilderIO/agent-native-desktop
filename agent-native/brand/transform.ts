@@ -39,8 +39,8 @@ export async function transformStage(root: string) {
   const dir = await NodeFSP.realpath(root);
   if (
     !NodePath.isAbsolute(root) ||
-    dir === "/" ||
-    dir.startsWith(`${process.cwd()}/`) ||
+    dir === NodePath.parse(dir).root ||
+    dir.startsWith(`${process.cwd()}${NodePath.sep}`) ||
     dir === process.cwd()
   )
     throw new Error("Use an absolute staging directory outside the checkout");

@@ -21,6 +21,8 @@ import { createAppTab } from "./AppTab.ts";
 import { createLocalAppView } from "./LocalTab.ts";
 import { verifyLocalApp } from "./LocalAppVerify.ts";
 import { captureAppView } from "./AppViewCapture.ts";
+import * as HostProcess from "@t3tools/shared/HostProcess";
+import { isPortableWebEditor } from "@t3tools/shared/localWebApps";
 import { isIntelMac } from "./MacToolReleases.ts";
 import { createBackgroundGets, type GetStage } from "./BackgroundGet.ts";
 import { installStudioRuntime } from "./HyperFramesRuntime.ts";
@@ -920,6 +922,10 @@ export function createSourceLauncher(
     ["drawdb", createAppTab({ id: "drawdb", profile: NodePath.join(root, "drawdb") })],
   ]);
   const macToolsSupported = t3Supported || isIntelMac();
+  const windows = HostProcess.Platform.defaultValue() === "win32";
+  const developerToolsSupported = macToolsSupported || windows;
+  const supportsRuntime = (id: string) =>
+    id === "immich" ? immichSupported : macToolsSupported || (windows && isPortableWebEditor(id));
   if (macToolsSupported) {
     tabs.set("hyperframes", studio);
     tabs.set("plannotator", review);
@@ -941,10 +947,12 @@ export function createSourceLauncher(
         activeDist: () => editorEditions.activeDist("opendaw"),
       }),
     );
+  }
+  if (developerToolsSupported) {
     for (const [id, tab] of developerTools.tabs) tabs.set(id, tab);
   }
   for (const [id, tab] of localWeb.tabs) {
-    if (id === "immich" || macToolsSupported) tabs.set(id, tab);
+    if (supportsRuntime(id)) tabs.set(id, tab);
   }
   const updates = createT3Updates(NodePath.join(root, "t3-host"));
   let t3DownloadStartedAt = 0;
@@ -1315,7 +1323,7 @@ export function createSourceLauncher(
     }
     await Promise.all(
       editorSourceSpecs.map(async (spec) => {
-        if (appId !== undefined && appId !== spec.id) return;
+        if (windows || (appId !== undefined && appId !== spec.id)) return;
         if (!macToolsSupported && (spec.id === "hyperframes" || spec.id === "opencode")) return;
         const pinned = spec.reviewedPatchSha256
           ? [{ name: spec.name, description: "", sha256: spec.reviewedPatchSha256 }]
@@ -1764,8 +1772,7 @@ export function createSourceLauncher(
             ),
           ),
         );
-      const install =
-        id && (id === "immich" ? immichSupported : macToolsSupported) && appInstalls.get(id);
+      const install = id && supportsRuntime(id) && appInstalls.get(id);
       if (!id || !install) return Promise.reject(new Error("Unsupported background Get."));
       return withLocalModWork(() =>
         gets.start(id, requestId, owner, (signal, beforePublish) =>
@@ -2792,7 +2799,7 @@ export function createSourceLauncher(
         await review.remove();
         return {};
       }
-      if (macToolsSupported && isDeveloperToolAppId(id)) {
+      if (developerToolsSupported && isDeveloperToolAppId(id)) {
         if (action === "localWebMods") return { localWebMods: await developerTools.mods(id) };
         if (action === "localWebSetMod") {
           if (!modId || typeof enabled !== "boolean")
@@ -2809,7 +2816,7 @@ export function createSourceLauncher(
       }
       return localWeb.handle(action, id, modId, enabled);
     }
-    if (action === "developerToolRemove" && macToolsSupported && isDeveloperToolAppId(id)) {
+    if (action === "developerToolRemove" && developerToolsSupported && isDeveloperToolAppId(id)) {
       const tool = developerTools.tabs.get(id)!;
       await tool.close();
       await tool.remove();

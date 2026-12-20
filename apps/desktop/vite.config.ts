@@ -140,7 +140,8 @@ export default defineConfig({
             }
           },
           load(id) {
-            if (!id.endsWith(".patch?raw") && !id.endsWith("/README.md?raw")) return null;
+            if (!id.endsWith(".patch?raw") && NodePath.win32.basename(id) !== "README.md?raw")
+              return null;
             const file = id.slice(0, -4);
             this.addWatchFile(file);
             return "export default " + JSON.stringify(NodeFS.readFileSync(file, "utf8"));
