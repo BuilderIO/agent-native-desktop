@@ -1272,6 +1272,30 @@ it.effect("does not continue a run the user asked to stop before the restart", (
   }),
 );
 
+it.effect("keeps a cut editor save unconfirmed until the app confirms it", () =>
+  Effect.gen(function* () {
+    const texts = yield* continuationTexts({
+      ...cutMidTurn(),
+      messages: [
+        {
+          id: MessageId.make("message:user"),
+          text: "add a button",
+          attachments: [],
+          context: {
+            version: 1,
+            records: [
+              { kind: "app-view", payload: { appId: "squoosh", sourceEditor: "attached" } },
+            ],
+          },
+        },
+      ],
+    } as unknown as OrchestrationV2ThreadProjection);
+    assert.lengthOf(texts, 1);
+    assert.include(texts[0]!, "report the save as unconfirmed");
+    assert.include(texts[0]!, "Finish saving");
+  }),
+);
+
 it.effect("does not continue a cut /compact or /logout turn", () =>
   Effect.gen(function* () {
     for (const text of ["/compact", " /LOGOUT "]) {

@@ -5,6 +5,7 @@ import { applyVisibleSource } from "./applyVisibleSource";
 
 const host = vi.hoisted(() => ({
   app: "figcraft",
+  digest: "",
   message: "message",
   stopping: false,
   generation: 0,
@@ -39,7 +40,7 @@ vi.mock("../launcher/library", () => ({
 }));
 vi.mock("../launcher/sourceTurn", () => ({
   sourceBaseline: host.baseline,
-  latestSourceTurn: () => ({ messageId: host.message, digest: "" }),
+  latestSourceTurn: () => ({ messageId: host.message, digest: host.digest }),
   settledSourceTurns: host.settle,
   readSourceDigest: async () => ({
     digest: Hex.encode(
@@ -75,6 +76,7 @@ beforeEach(() => {
   vi.stubGlobal("document", { visibilityState: "visible" });
   Object.assign(host, {
     app: "figcraft",
+    digest: "",
     message: "message",
     stopping: false,
     generation: 0,
@@ -93,6 +95,26 @@ beforeEach(() => {
   host.capture.mockResolvedValue(captured);
 });
 afterEach(() => vi.unstubAllGlobals());
+
+it("requires the exact interrupted patch from this chat and rechecks it at save", async () => {
+  host.digest = "changed";
+  host.baseline.mockReturnValue({ digest: host.digest, thread: "chat" });
+  expect(await apply()).toEqual({ applied: false, reason: "baseline" });
+  host.baseline.mockReturnValue({ digest: host.digest, thread: "chat", interruptedSave: true });
+  expect(await apply()).toEqual({ applied: false, reason: "baseline" });
+  expect(host.source).not.toHaveBeenCalled();
+  host.digest = Hex.encode(
+    new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode("patch"))),
+  );
+  host.baseline.mockReturnValue({ digest: host.digest, thread: "chat", interruptedSave: true });
+  expect(await apply()).toMatchObject({ applied: true });
+  expect(host.source).toHaveBeenCalledWith(
+    expect.objectContaining({
+      action: "editorApplyDraft",
+      chatSave: { thread: expect.any(String), resume: true },
+    }),
+  );
+});
 
 it("rejects a replacement document even when it opened before the request reached the renderer", async () => {
   host.target = { appId: host.app };

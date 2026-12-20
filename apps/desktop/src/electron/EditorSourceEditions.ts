@@ -147,6 +147,8 @@ interface Checkout {
   version?: string | undefined;
 }
 
+type ChatSave = { thread: string; resume?: boolean | undefined };
+
 interface State extends ReviewedState {
   // Fully matching reviewed mods owned by a pre-existing draft. Never delete them on Undo.
   draftMods?: readonly string[] | undefined;
@@ -3145,7 +3147,23 @@ export function createEditorSourceEditions(
       return repo.stageReviewedPatch(state, text, await repo.assertClean(state.saved));
     }
 
-    async function diff(expectedWorkspace?: string) {
+    // Lives outside the editable checkout. Only a hard exit between review and publication
+    // leaves this receipt. Never put the patch or the chat identifier on disk here.
+    const saveFile = NodePath.join(paths.appDir, "interrupted-save");
+    function saveFingerprint(state: State, tree: string, thread: string) {
+      const { id, revision, basePatchDigest } = state.active;
+      return NodeCrypto.hash(
+        "sha256",
+        JSON.stringify([thread, id, revision, basePatchDigest, state.saved?.id, tree]),
+      );
+    }
+
+    async function matchesSave(state: State, tree: string, thread: string) {
+      const receipt = await NodeFSP.readFile(saveFile, "utf8").catch(() => undefined);
+      return receipt === saveFingerprint(state, tree, thread);
+    }
+
+    async function draft(expectedWorkspace?: string, thread?: string) {
       const existing = await read();
       const active = existing && checkout(existing.active);
       if (
@@ -3155,11 +3173,18 @@ export function createEditorSourceEditions(
         (expectedWorkspace !== undefined && active.workspace !== expectedWorkspace)
       ) {
         if (expectedWorkspace !== undefined) throw new Error("Source workspace unavailable.");
-        return "";
+        return { patch: "", interruptedSave: false };
       }
       const state = await recoverPending(existing);
-      const draft = await active.snapshot();
-      return active.patch(await active.savedTree(state.saved), draft);
+      const tree = await active.snapshot();
+      const patch = await active.patch(await active.savedTree(state.saved), tree);
+      const interruptedSave =
+        !!thread &&
+        !!patch &&
+        !state.preview &&
+        !state.pendingTree &&
+        (await matchesSave(state, tree, thread));
+      return { patch, interruptedSave };
     }
 
     // Authoritative base revision for team/file mod operations: uses the existing
@@ -3260,7 +3285,7 @@ export function createEditorSourceEditions(
       return revisions.finish(team, next, patch);
     }
 
-    async function preview(reviewedPatch: string, applyWorkspace?: string) {
+    async function preview(reviewedPatch: string, applyWorkspace?: string, chatSave?: ChatSave) {
       await prepare();
       const state = await read();
       if (!state) throw new Error(`Prepare ${spec.name} source before building a preview.`);
@@ -3289,8 +3314,19 @@ export function createEditorSourceEditions(
             saved,
           )
         : [];
-      const candidate = await trackJob("preview", () => active.build(before, latest, adapted));
+      if (chatSave?.resume && !(await matchesSave(state, before, chatSave.thread)))
+        throw new Error("The interrupted save no longer matches these changes.");
+      if (chatSave && !chatSave.resume) {
+        await NodeFSP.rm(saveFile, { force: true });
+        await NodeFSP.writeFile(saveFile, saveFingerprint(state, before, chatSave.thread), {
+          flag: "wx",
+          mode: 0o600,
+          flush: true,
+        });
+      }
+      let candidate: Edition | undefined;
       try {
+        candidate = await trackJob("preview", () => active.build(before, latest, adapted));
         if (applyWorkspace !== undefined) {
           await verify(candidate);
           if (before !== (await active.snapshot()))
@@ -3303,8 +3339,10 @@ export function createEditorSourceEditions(
         }
         return { editionId: candidate.id, distDir: paths.dist(candidate) };
       } catch (error) {
-        await NodeFSP.rm(paths.dir(candidate), { recursive: true, force: true });
+        if (candidate) await NodeFSP.rm(paths.dir(candidate), { recursive: true, force: true });
         throw error;
+      } finally {
+        if (chatSave) await NodeFSP.rm(saveFile, { force: true }).catch(() => undefined);
       }
     }
 
@@ -4374,7 +4412,7 @@ export function createEditorSourceEditions(
       prepare,
       stageReviewed,
       hasReviewedPatch: async () => Boolean(await reviewedPatchFor(await read())),
-      diff,
+      draft,
       baseInfo,
       shareDiff,
       stageImported,
@@ -4542,7 +4580,9 @@ export function createEditorSourceEditions(
     },
     stageReviewed: (id: string) => serial(id, () => appManager(id).stageReviewed()),
     diff: (id: string, expectedWorkspace?: string) =>
-      serial(id, () => appManager(id).diff(expectedWorkspace)),
+      serial(id, async () => (await appManager(id).draft(expectedWorkspace)).patch),
+    draft: (id: string, workspace: string, thread: string) =>
+      serial(id, () => appManager(id).draft(workspace, thread)),
     base: (id: string) => appManager(id).baseInfo(),
     shareDiff: (id: string) => serial(id, () => appManager(id).shareDiff()),
     stageImported: (id: string, text: string, base: string, team?: TeamUpdate) =>
@@ -4556,8 +4596,8 @@ export function createEditorSourceEditions(
       buildsStopped = true;
       for (const guard of buildGuards) guard.abort(new Error("Desktop closed during the build."));
     },
-    applyDraft: (id: string, workspace: string, reviewedPatch: string) =>
-      serial(id, () => appManager(id).preview(reviewedPatch, workspace)),
+    applyDraft: (id: string, workspace: string, reviewedPatch: string, chatSave?: ChatSave) =>
+      serial(id, () => appManager(id).preview(reviewedPatch, workspace, chatSave)),
     rebuild: (id: string) => serial(id, () => appManager(id).rebuild()),
     installBase: (id: string, signal?: AbortSignal, beforePublish?: () => void) =>
       serial(id, () => appManager(id).installBase(signal, beforePublish)),

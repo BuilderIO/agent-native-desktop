@@ -53,7 +53,7 @@ const decisions = new Map<
     message: string;
     run: string;
     thread: string;
-    result: { workspace: string } | { reason: string };
+    result: { workspace: string; interruptedSave?: boolean } | { reason: string };
   }
 >();
 
@@ -142,6 +142,7 @@ export async function prepareAttachedSource(
       checkout ?? undefined,
       undefined,
       true,
+      key,
     ).catch(() => "failed" as const);
     if (typeof prepared === "string") {
       const result = { reason: prepared };
@@ -158,7 +159,10 @@ export async function prepareAttachedSource(
       ref.threadId,
     );
     if (!current()) return { reason: "stale" };
-    const result = { workspace: prepared.workspace };
+    const result = {
+      workspace: prepared.workspace,
+      ...(prepared.baseline.interruptedSave && { interruptedSave: true }),
+    };
     decisions.set(appId, { message: messageId, run: runId, thread: key, result });
     return result;
   } finally {

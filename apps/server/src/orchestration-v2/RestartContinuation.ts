@@ -328,12 +328,22 @@ export const continueRestartedRun = Effect.fn("RestartContinuation.continueResta
       note.work.length === 0
         ? undefined
         : restartCancelledBackgroundWorkNote(note.work, input.cause);
+    const editorTurn = sourceMessage?.context?.records.some((record) => {
+      if (record.kind !== "app-view" || !("payload" in record)) return false;
+      const view = record.payload;
+      return (
+        typeof view === "object" &&
+        view !== null &&
+        "sourceEditor" in view &&
+        (view.sourceEditor === "attached" || view.sourceEditor === "prepared")
+      );
+    });
+    const prompt = editorTurn
+      ? CONTINUE_PROMPT +
+        " For app source changes, files on disk alone do not prove a save. Without a successful agent_native_apply_source result, report the save as unconfirmed and ask the person to say 'Finish saving' in the same app chat. Do not repeat the edit."
+      : CONTINUE_PROMPT;
     const text =
-      noteText === undefined
-        ? CONTINUE_PROMPT
-        : note.settled
-          ? noteText
-          : `${noteText}\n\n${CONTINUE_PROMPT}`;
+      noteText === undefined ? prompt : note.settled ? noteText : `${noteText}\n\n${prompt}`;
     yield* threads
       .dispatch({
         type: "message.dispatch",
