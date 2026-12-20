@@ -152,6 +152,7 @@
     "@effect/tsgo": "0.67.1",
     "@shadcn/lint": "0.1.5",
     "@types/node": "catalog:",
+    "gt-i18n": "2.0.0-samsara.15",
     "knip": "6.34.0",
     "vite-plus": "catalog:"
   },
