@@ -237,7 +237,13 @@ it.each(["t3", "excalidraw"])(
     await expect
       .element(screen.getByText(id === "t3" ? "Applying to T3 Code…" : "Applying to Excalidraw…"))
       .toBeVisible();
-    expect(build).toHaveBeenCalledWith(id, workspace, "edited", "edit");
+    expect(build).toHaveBeenCalledWith(
+      id,
+      workspace,
+      "edited",
+      "edit",
+      id === "t3" ? undefined : { thread: "local:thread" },
+    );
     done.resolve({ applied: true, changeId: "change", owner: "edit" });
     await expect.element(screen.getByText("Installed")).toBeVisible();
     await expect.element(screen.getByRole("button", { name: "Publish mod" })).toBeVisible();

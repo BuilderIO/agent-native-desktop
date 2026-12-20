@@ -5,7 +5,7 @@ import { randomUUID } from "~/lib/utils";
 import { toastManager } from "../ui/toast";
 import { recordStarPromptFriction } from "~/lib/starPromptFriction";
 import { noteModChanges } from "./library";
-import { source } from "./sourceClient";
+import { type ChatSave, source } from "./sourceClient";
 import { noteSourceSuccess } from "./sourceRecovery";
 import { noteSourceOutcome, readSourceDigest } from "./sourceTurn";
 
@@ -28,6 +28,7 @@ export async function applySourceDraft(
     reviewedPatch,
     digest,
     owner,
+    undefined,
     request,
     onFailure,
   );
@@ -40,6 +41,7 @@ async function saveSourceDraft(
   reviewedPatch: string,
   digest: string,
   owner?: string,
+  chatSave?: ChatSave,
   request = source,
   onFailure?: (error: unknown) => void,
 ): Promise<{ changeId: string } | { rejected: boolean; detail: string }> {
@@ -49,6 +51,7 @@ async function saveSourceDraft(
       id,
       workspace,
       reviewedPatch,
+      ...(chatSave && { chatSave }),
     });
     if (!reply.applied) throw new Error("The change was not applied.");
   } catch (error) {
@@ -110,6 +113,7 @@ export async function buildSourceEdits(
   workspace: string,
   expected?: string,
   owner?: string,
+  chatSave?: ChatSave,
   stillCurrent: () => boolean = () => true,
 ): Promise<SourceBuild> {
   const key = JSON.stringify([id, workspace]);
@@ -129,7 +133,7 @@ export async function buildSourceEdits(
     const patch = await readReview(id, workspace, current).catch(() => undefined);
     if (!stillCurrent()) return { applied: false, reason: "stale" };
     if (!patch) return { applied: false, reason: "changed" };
-    const saved = await saveSourceDraft(id, workspace, patch, current, owner);
+    const saved = await saveSourceDraft(id, workspace, patch, current, owner, chatSave);
     if ("changeId" in saved) return { applied: true, changeId: saved.changeId, owner };
     return saved.rejected
       ? { applied: false, reason: "rejected" }

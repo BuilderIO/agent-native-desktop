@@ -1187,7 +1187,8 @@ const prepareSource = Effect.fn("AgentNativeApps.prepareSource")(function* (
     if (result?.reason === "dirty")
       return {
         prepared: false,
-        message: "There are existing changes. Leave them intact and stop here.",
+        message:
+          "There are existing changes without a matching interrupted save from this chat. Leave them intact. Tell the person to review the unsaved changes in History and stop here.",
       };
     if (result?.reason === "busy")
       return {
@@ -1224,7 +1225,9 @@ const prepareSource = Effect.fn("AgentNativeApps.prepareSource")(function* (
     prepared: true,
     workspace: result.workspace,
     message:
-      "Use only absolute paths within this folder. Read .agent-native-mod-guide.md there first. Do not search the host or use computer control. After editing call agent_native_apply_source.",
+      result.interruptedSave === true
+        ? "This chat's last save was interrupted. Do not edit the files or repeat the change. If the person asked to finish saving it, call agent_native_apply_source now. Otherwise explain that there are unsaved changes and stop. Only report the change as saved after the tool confirms it."
+        : "Use only absolute paths within this folder. Read .agent-native-mod-guide.md there first. Do not search the host or use computer control. After editing call agent_native_apply_source.",
   };
 });
 

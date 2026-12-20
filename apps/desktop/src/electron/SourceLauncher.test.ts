@@ -1488,6 +1488,34 @@ it("checks a Squoosh follow-up through the read-only editor diff and returns onl
   expect(diff).toHaveBeenCalledExactlyOnceWith("squoosh", app.root);
 });
 
+it("passes the same chat through a Squoosh recovery check and save without exposing its patch", async () => {
+  const draft = vi.fn(async () => ({ patch: "private change", interruptedSave: true }));
+  const applyDraft = vi.fn(async () => ({ editionId: "edition", distDir: "dist" }));
+  editorHooks.wrap = (editions) => ({
+    ...editions,
+    draft,
+    applyDraft,
+    ensureTools: async () => {},
+  });
+  await using app = await fixture();
+  const input = { id: "squoosh", workspace: app.root, chatSave: { thread: "env:chat" } };
+  await expect(app.handle({ ...input, action: "sourceDraft" })).resolves.toEqual({
+    draftDigest: expect.stringMatching(/^[a-f0-9]{64}$/),
+    interruptedSave: true,
+  });
+  expect(draft).toHaveBeenCalledExactlyOnceWith(input.id, app.root, input.chatSave.thread);
+  const chatSave = { ...input.chatSave, resume: true };
+  await expect(
+    app.handle({ ...input, action: "editorApplyDraft", reviewedPatch: "private change", chatSave }),
+  ).resolves.toEqual({ applied: true });
+  expect(applyDraft).toHaveBeenCalledExactlyOnceWith(
+    input.id,
+    app.root,
+    "private change",
+    chatSave,
+  );
+});
+
 it("checks source drafts without setup, approval, or preview and never returns file contents", async () => {
   await using app = await fixture();
   const request = { action: "sourceDraft", id: "t3", workspace: "managed" } as const;

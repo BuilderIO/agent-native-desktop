@@ -569,6 +569,12 @@ export const sourceRequest = Schema.Struct({
   waitMs: Schema.optional(Schema.Finite),
   retryStartup: Schema.optional(Schema.Boolean),
   reviewedPatch: Schema.optional(text),
+  chatSave: Schema.optional(
+    Schema.Struct({
+      thread: Schema.NonEmptyString.check(Schema.isMaxLength(2048)),
+      resume: Schema.optional(Schema.Boolean),
+    }),
+  ),
   reviewedUrl: Schema.optional(Schema.String.check(Schema.isMaxLength(256))),
   id: Schema.optional(Schema.String.check(Schema.isMaxLength(120))),
   modId: Schema.optional(Schema.String.check(Schema.isMaxLength(64))),
@@ -1909,6 +1915,7 @@ export function createSourceLauncher(
       page,
       retryStartup,
       reviewedPatch,
+      chatSave,
       reviewedUrl,
       displayName,
       frequency,
@@ -3037,10 +3044,16 @@ export function createSourceLauncher(
     if (action === "sourceDraft") {
       if (!expectedWorkspace || !id || !(id === "t3" ? t3Supported : editorEditions.supported(id)))
         throw new Error("Source workspace unavailable.");
-      const patch =
-        id === "t3"
-          ? await editions.diff(expectedWorkspace)
-          : await editorEditions.diff(id, expectedWorkspace);
+      const { patch, interruptedSave } =
+        chatSave && id !== "t3"
+          ? await editorEditions.draft(id, expectedWorkspace, chatSave.thread)
+          : {
+              patch:
+                id === "t3"
+                  ? await editions.diff(expectedWorkspace)
+                  : await editorEditions.diff(id, expectedWorkspace),
+              interruptedSave: false,
+            };
       const folder = NodePath.join(expectedWorkspace, modProposalFolder);
       const stamp = await proposalStamp(
         folder,
@@ -3048,6 +3061,7 @@ export function createSourceLauncher(
         2,
       );
       return {
+        ...(interruptedSave && { interruptedSave }),
         draftDigest: patch ? NodeCrypto.hash("sha256", patch) : "",
         ...(stamp ? { hasProposal: true, proposalStamp: stamp } : {}),
       };
@@ -3191,7 +3205,7 @@ export function createSourceLauncher(
             throw new Error("Review the changes before building.");
           const setupIssue = await setupEditor();
           if (setupIssue) return setupReply(setupIssue);
-          await editorEditions.applyDraft(id, expectedWorkspace, reviewedPatch);
+          await editorEditions.applyDraft(id, expectedWorkspace, reviewedPatch, chatSave);
           return { applied: true };
         }
         case "editorPreview": {

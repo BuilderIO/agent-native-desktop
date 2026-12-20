@@ -1,6 +1,7 @@
 import { registerAppCaptureTarget } from "@agent-native/shell";
 import { environmentThreadDetails, environmentThreadShells } from "~/state/threads";
-import { EnvironmentId } from "@t3tools/contracts";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts";
+import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { DateTime } from "effect";
 import { Atom, AsyncResult } from "effect/reactivity";
 import { GTProvider } from "gt-react";
@@ -214,6 +215,37 @@ async function applySource(
   });
 }
 
+it("saves an interrupted patch once through the original chat without rebuilding it on completion", async () => {
+  const host = await preparedChat();
+  try {
+    host.dirty = earlier;
+    const message = "finish";
+    await rememberSourceDraft(
+      checkout,
+      message,
+      app,
+      { digest: await sha(earlier), stamp: undefined, interruptedSave: true },
+      "chat",
+    );
+    expect(await applySource("chat", "chat", message)).toMatchObject({ applied: true });
+    expect(source).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: "editorApplyDraft",
+        reviewedPatch: earlier,
+        chatSave: {
+          thread: scopedThreadKey({ environmentId, threadId: ThreadId.make("chat") }),
+          resume: true,
+        },
+      }),
+    );
+    await using screen = await render(status(message, "chat"));
+    await expect.element(screen.getByText("Saved")).toBeVisible();
+    expect(host.patches).toEqual([earlier]);
+  } finally {
+    setEditor(null);
+  }
+});
+
 it.each(["tool", "steer", "completion"])(
   "keeps Review when the %s turn started on earlier unsaved edits",
   async (flow) => {
@@ -278,6 +310,12 @@ it("builds a distinct follow-up edit after the running build instead of joining 
     host.dirty = earlier;
     await using screen = await render(status("prepare", "chat"));
     await vi.waitFor(() => expect(host.patches).toEqual([earlier]));
+    expect(source).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: "editorApplyDraft",
+        chatSave: { thread: scopedThreadKey({ environmentId, threadId: ThreadId.make("chat") }) },
+      }),
+    );
     await rememberSourceDraft("/chat", "follow");
     expect(sourceBaseline("follow", app, checkout)?.digest).toBe("");
     host.dirty = added;

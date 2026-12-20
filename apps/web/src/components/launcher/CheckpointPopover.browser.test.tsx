@@ -75,7 +75,7 @@ async function open(history: CheckpointHistory) {
   return stack.move();
 }
 
-it("lists versions newest first with Original last and marks the current one", async () => {
+it("lists versions newest first and distinguishes unsaved changes from the current saved version", async () => {
   const history = fakeHistory();
   await using _ = await open(history);
   const rows = page.getByRole("listitem").elements();
@@ -84,7 +84,8 @@ it("lists versions newest first with Original last and marks the current one", a
     expect.stringContaining("Installed Classic UI"),
     expect.stringContaining("Original"),
   ]);
-  expect(rows[0]?.textContent).toContain("Current");
+  expect(rows[0]?.textContent).toContain("Unsaved changes");
+  expect(rows[0]?.textContent).not.toContain("Current");
   expect(rows[0]?.querySelector("button")).toBeNull();
   // Versions are plain titles: no commit ids or branch names.
   expect(document.body.textContent).not.toMatch(/[a-f0-9]{7,}/);
@@ -104,6 +105,7 @@ it("saves a checkpoint and restores a version in one click", async () => {
   await userEvent.click(restore.first());
   expect(history.restore).toHaveBeenCalledWith("b".repeat(40));
   await expect.element(page.getByRole("listitem").nth(1)).toHaveAttribute("data-current", "true");
+  expect(page.getByRole("listitem").elements()[1]?.textContent).toContain("Current");
   expect(history.restored).toHaveBeenCalledOnce();
   expect(recovery.runBackgroundAction).not.toHaveBeenCalled();
 });

@@ -3,7 +3,11 @@ import { DateTime } from "effect";
 import { activeSourceChat, subscribeActiveEditor, visibleChatEditor } from "./library";
 import { source } from "./sourceClient";
 
-export type SourceDigest = { digest: string | null; stamp: string | undefined };
+export type SourceDigest = {
+  interruptedSave?: boolean;
+  digest: string | null;
+  stamp: string | undefined;
+};
 
 // The outgoing message survives draft promotion. Keep only digests, never patches or replies.
 const baselines = new Map<
@@ -84,6 +88,7 @@ export async function rememberSourceDraft(
       ...(selectedChange ? { selectedChange } : {}),
       digest: digest?.digest ?? null,
       stamp: digest?.stamp,
+      ...(digest?.interruptedSave && { interruptedSave: true }),
       thread,
       at,
     });

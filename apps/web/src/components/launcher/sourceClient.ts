@@ -125,6 +125,8 @@ export type SourceStatus = {
   hostCapabilities?: readonly string[];
 };
 type BuildCommand = "status" | "pause" | "resume" | "rebuild";
+export type ChatSave = { thread: string; resume?: boolean };
+
 type Request = {
   command?: BuildCommand;
   waitForCommit?: boolean;
@@ -338,6 +340,7 @@ type Request = {
   waitMs?: number;
   retryStartup?: boolean;
   reviewedPatch?: string;
+  chatSave?: ChatSave;
   reviewedUrl?: string;
   id?: string;
   modId?: string;
@@ -494,6 +497,7 @@ type Reply = Partial<SourceStatus> & {
   editionUrl?: string;
   css?: string;
   draftDigest?: string;
+  interruptedSave?: boolean;
   styleDraft?: boolean;
   enabled?: boolean;
   reopened?: boolean;
