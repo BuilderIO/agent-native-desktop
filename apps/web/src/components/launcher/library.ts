@@ -2010,7 +2010,7 @@ async function runStoreInstall(
   let complete = false;
   let running: ReturnType<ContinueInstall> | undefined;
   try {
-    const claimed = await install.run(async (visible) => {
+    const resume: ContinueInstall = async (visible) => {
       if (
         running ||
         install.signal.aborted ||
@@ -2046,8 +2046,10 @@ async function runStoreInstall(
       if (result.status === "opened")
         return { status: "failed" as const, detail: installHints.unknown };
       return result;
-    });
-    complete = claimed && receipt && !install.signal.aborted && verified();
+    };
+    const hasVerifiedReceipt = () => receipt && verified();
+    const claimed = await install.run(resume, hasVerifiedReceipt);
+    complete = claimed && !install.signal.aborted && hasVerifiedReceipt();
     return complete;
   } catch (cause) {
     errorCategory = classifyErrorCategory(cause);
@@ -2068,9 +2070,8 @@ async function runStoreInstall(
       : declined || install.signal.aborted
         ? "cancelled"
         : "unverified";
-    // The agent deadline cancels the turn even when its installer already returned a receipt.
     if (install.failureCategory === "timeout") {
-      finishGet(receipt && verified() ? "installed" : "unverified", errorCategory, "agent_timeout");
+      finishGet(complete ? "installed" : "unverified", errorCategory, "agent_timeout");
     } else {
       finishGet(
         install.failureCategory ? "unverified" : outcome,
