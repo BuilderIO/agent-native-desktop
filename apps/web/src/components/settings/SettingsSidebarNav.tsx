@@ -43,6 +43,7 @@ import { usePrimarySettings } from "../../hooks/useSettings";
 import { IS_AGENT_NATIVE } from "../../branding";
 import { Button } from "../ui/button";
 import { Kbd } from "../ui/kbd";
+import { PickerRowContent } from "../ui/picker-row-content";
 import {
   SidebarContent,
   SidebarFooter,
@@ -130,14 +131,13 @@ const SETTINGS_DETAIL_PAGE_PARENTS: Readonly<Record<string, SettingsPath>> = {
   "/settings/open-source-licenses": "/settings/about",
 };
 
-// Attached only to the highlighted result, so it runs whenever the highlight lands on a row.
 function scrollResultIntoView(row: HTMLElement | null) {
   row?.scrollIntoView({ block: "nearest" });
 }
 
 function SettingsSectionIcon({ to }: { to: SettingsPath }) {
   const Icon = SETTINGS_SECTION_ICONS[to];
-  return <Icon className="size-4 h-5 shrink-0 text-(--sidebar-icon-color)" />;
+  return <Icon className="size-4 shrink-0 text-(--sidebar-icon-color)" />;
 }
 
 export function SettingsSidebarNav({ pathname }: { pathname: string }) {
@@ -153,6 +153,7 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
   // Below md the nav is an icon rail; searching expands it over the page.
   const [compactSearchOpen, setCompactSearchOpen] = useState(false);
   const [activeResultIndex, setActiveResultIndex] = useState(0);
+  const [scrollActiveResult, setScrollActiveResult] = useState(true);
   const searchableItems = useAvailableSettingsSearchItems();
   const hasSecretProviders = useHasSecretProvidersEnvironment();
   const assistantsEnabled = usePrimarySettings((settings) => settings.alwaysOnAgentEnabled);
@@ -163,6 +164,7 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
   const maxResultIndex = Math.max(results.length - 1, 0);
   // Persist the clamp so a shrink-then-recover of results keeps the clamped highlight.
   if (activeResultIndex > maxResultIndex) {
+    setScrollActiveResult(true);
     setActiveResultIndex(maxResultIndex);
   }
 
@@ -222,6 +224,7 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
 
   const clearSearch = () => {
     setQuery("");
+    setScrollActiveResult(true);
     setActiveResultIndex(0);
   };
   const handleSearchResultClick = (item: SettingsSearchItem) => {
@@ -254,6 +257,7 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
     if (event.key === "ArrowDown") {
       event.preventDefault();
       const next = (activeResultIndex + 1) % results.length;
+      setScrollActiveResult(true);
       setActiveResultIndex(next);
       const result = results[next];
       if (result) preloadSection(result.to);
@@ -262,6 +266,7 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
     if (event.key === "ArrowUp") {
       event.preventDefault();
       const next = (activeResultIndex - 1 + results.length) % results.length;
+      setScrollActiveResult(true);
       setActiveResultIndex(next);
       const result = results[next];
       if (result) preloadSection(result.to);
@@ -302,6 +307,7 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
                 value={query}
                 onChange={(event) => {
                   setQuery(event.currentTarget.value);
+                  setScrollActiveResult(true);
                   setActiveResultIndex(0);
                 }}
                 onKeyDown={handleSearchKeyDown}
@@ -358,7 +364,11 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
                   <SidebarMenuItem
                     key={item.id}
                     role="presentation"
-                    ref={index === activeResultIndex ? scrollResultIntoView : undefined}
+                    ref={
+                      scrollActiveResult && index === activeResultIndex
+                        ? scrollResultIntoView
+                        : undefined
+                    }
                   >
                     <SidebarMenuButton
                       id={`settings-search-result-${item.id}`}
@@ -367,20 +377,27 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
                       tabIndex={-1}
                       size="sm"
                       isActive={index === activeResultIndex}
-                      className="h-auto min-h-10 items-start"
-                      onMouseMove={() => setActiveResultIndex(index)}
+                      className="h-auto min-h-10"
+                      onMouseMove={() => {
+                        setScrollActiveResult(false);
+                        setActiveResultIndex(index);
+                      }}
                       onPointerEnter={() => preloadSection(item.to)}
                       onClick={() => handleSearchResultClick(item)}
                     >
-                      <SettingsSectionIcon to={item.to} />
-                      <span className="min-w-0 flex-1">
-                        <span className="block truncate text-sm font-medium text-sidebar-foreground">
-                          {m(item.title)}
-                        </span>
-                        <span className="block truncate text-2xs text-sidebar-muted-foreground/75">
-                          {m(SETTINGS_SECTION_LABELS[item.to])}
-                        </span>
-                      </span>
+                      <PickerRowContent
+                        icon={<SettingsSectionIcon to={item.to} />}
+                        title={
+                          <span className="truncate text-sm font-medium text-sidebar-foreground">
+                            {m(item.title)}
+                          </span>
+                        }
+                        description={
+                          <span className="truncate text-2xs text-sidebar-muted-foreground/75">
+                            {m(SETTINGS_SECTION_LABELS[item.to])}
+                          </span>
+                        }
+                      />
                     </SidebarMenuButton>
                   </SidebarMenuItem>
                 ))}

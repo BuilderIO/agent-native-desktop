@@ -557,6 +557,7 @@ export const make = Effect.gen(function* () {
       params: Record<string, unknown>,
       sessionId?: string,
       owner?: string,
+      received?: () => void,
     ) => {
       // A viewer can leave while its input waits for an earlier pointer or a focus change.
       let queuedPress = false;
@@ -582,16 +583,21 @@ export const make = Effect.gen(function* () {
         tab.report("queuedPresses");
       }
       if (method === "Page.stopScreencast" && sessionId === undefined) tab.report?.("nativeStops");
-      const result = await sendPageCommand(
-        webContents,
-        debuggee,
-        method,
-        params,
-        sessionId,
-        routeMouse,
-        beforeDispatch,
-        routeKeys,
-      );
+      const result = await (method === "Page.getFrameTree" && received !== undefined
+        ? debuggee.sendCommand(method, params, sessionId).then((result) => {
+            received();
+            return result;
+          })
+        : sendPageCommand(
+            webContents,
+            debuggee,
+            method,
+            params,
+            sessionId,
+            routeMouse,
+            beforeDispatch,
+            routeKeys,
+          ));
       if (method === "Network.clearBrowserCookies") await cookiesCleared?.();
       return result;
     };
@@ -600,7 +606,7 @@ export const make = Effect.gen(function* () {
     const streamingOwners = new Set<string>();
     const relay: CdpRelayConnection = createCdpRelayConnection(
       {
-        send: (method, params, sessionId, owner) => {
+        send: (method, params, sessionId, owner, received) => {
           // A child session's screencast is not the page's, such as a late one on a detached session.
           const stream =
             sessionId === undefined && method === "Page.startScreencast"
@@ -633,7 +639,7 @@ export const make = Effect.gen(function* () {
             const sendUnlessStale = () =>
               stale()
                 ? Promise.reject(new Error("The page this screenshot was for has moved on."))
-                : send(method, params, sessionId, owner);
+                : send(method, params, sessionId, owner, received);
             const run = () =>
               current === undefined || stale()
                 ? sendUnlessStale()

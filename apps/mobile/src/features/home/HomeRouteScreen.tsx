@@ -80,6 +80,7 @@ export function HomeRouteScreen({ standalone = false }: { readonly standalone?: 
   const workspace = useWorkspaceTabControls();
   const threadsTab = useWorkspaceTabsSelector((state) => state.tabs.threads);
   const [localSearchQuery, setLocalSearchQuery] = useState("");
+  const [noticeClearance, setNoticeClearance] = useState(0);
   const searchQuery =
     Platform.OS === "android" ? primarySidebarSearchQuery : (threadsTab?.query ?? localSearchQuery);
   const setSearchQuery = (query: string) => {
@@ -285,8 +286,13 @@ export function HomeRouteScreen({ standalone = false }: { readonly standalone?: 
           selectedProjectKey={selectedProjectKey}
           threads={threads}
           visible={visible}
+          noticeClearance={noticeClearance}
         />
-        <ThreadUndoNotice visible={visible} onOpenThread={selectThreadRoute} />
+        <ThreadUndoNotice
+          visible={visible}
+          onOpenThread={selectThreadRoute}
+          onClearanceChange={setNoticeClearance}
+        />
       </>
     </AndroidHomeFabLayout>
   );

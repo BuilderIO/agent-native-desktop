@@ -338,6 +338,9 @@ function SidebarUpdateControl() {
     if (runsEverything) {
       // Steve 11/4 15:13: the "Update N machines?" dialog is unnecessary - the click starts the
       // update. The run itself waits for running turns before it restarts anything.
+      if (bridge && action === "none" && canCheckForUpdate(state)) {
+        void bridge.checkForUpdate().catch(() => {});
+      }
       void runEverything();
       return;
     }
@@ -576,11 +579,7 @@ function SidebarUpdateControl() {
             side="top"
             tooltipStyle
           >
-            <SidebarUpdateReleaseNotes
-              shell={window.desktopBridge}
-              state={state}
-              tooltip={tooltip}
-            />
+            <SidebarUpdateReleaseNotes shell={window.desktopBridge} state={state} />
           </PopoverPopup>
         ) : null}
       </Popover>

@@ -220,10 +220,7 @@ export function makeState(home: string, env: NodeJS.ProcessEnv = {}) {
       Effect.retry({
         schedule: Schedule.spaced("250 millis"),
         times: 40,
-        while: (error) =>
-          error.message.includes(
-            "is not advertised by provider devReplay. Advertised models: default.",
-          ),
+        while: (error) => error.message.includes("is not advertised by provider devReplay"),
       }),
     );
     const { threadId } = yield* decodeLaunched(started.stdout);

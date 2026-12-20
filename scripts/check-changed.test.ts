@@ -183,14 +183,34 @@ describe("check:changed", () => {
         ],
         nodeTests: [
           ".github/scripts/ci-changes.test.cjs",
-          ".github\\scripts\\thread-transfer-report.test.cjs",
+          ".github/scripts/thread-transfer-report.test.cjs",
           "agent-native/proof/boot.test.ts",
-          "agent-native\\proof\\qaCdp.test.ts",
+          "agent-native/proof/qaCdp.test.ts",
           "agent-native/proof/qaUpdater.test.ts",
           "agent-native/native/local/host.test.ts",
           "agent-native/native/local/socketPath.test.ts",
           "agent-native/native/meetings/meeting.retry.test.ts",
         ],
+      },
+    );
+  });
+
+  it("passes each test once when git and the sibling scan spell it with different separators", () => {
+    const vitestSource = 'import { it } from "vite-plus/test";';
+    const nodeRequireSource = 'const test = require("node:test");';
+    assert.deepStrictEqual(
+      splitTests([
+        { file: "scripts/check-changed.test.ts", source: vitestSource },
+        { file: NodePath.win32.join("scripts", "check-changed.test.ts"), source: vitestSource },
+        { file: ".github/scripts/ci-changes.test.cjs", source: nodeRequireSource },
+        {
+          file: NodePath.win32.join(".github", "scripts", "ci-changes.test.cjs"),
+          source: nodeRequireSource,
+        },
+      ]),
+      {
+        vitestTests: ["scripts/check-changed.test.ts"],
+        nodeTests: [".github/scripts/ci-changes.test.cjs"],
       },
     );
   });
@@ -202,6 +222,10 @@ describe("check:changed", () => {
           ChildProcessSpawner.makeHandle({
             pid: ChildProcessSpawner.ProcessId(1),
             exitCode: Effect.succeed(ChildProcessSpawner.ExitCode(exitCode)),
+            exitStatus: Effect.succeed({
+              _tag: "Exited",
+              code: ChildProcessSpawner.ExitCode(exitCode),
+            }),
             isRunning: Effect.succeed(false),
             kill: () => Effect.void,
             unref: Effect.succeed(Effect.void),

@@ -246,10 +246,14 @@ export const importsNodeTest = (source: string, file = "test.tsx") => {
   return found;
 };
 export const splitTests = (tests: Iterable<{ readonly file: string; readonly source: string }>) => {
+  const seen = new Set<string>();
   const vitestTests: string[] = [];
   const nodeTests: string[] = [];
   for (const { file, source } of tests) {
-    (importsNodeTest(source, file) ? nodeTests : vitestTests).push(file);
+    const normalized = file.replaceAll("\\", "/");
+    if (seen.has(normalized)) continue;
+    seen.add(normalized);
+    (importsNodeTest(source, normalized) ? nodeTests : vitestTests).push(normalized);
   }
   return { vitestTests, nodeTests };
 };
@@ -381,7 +385,9 @@ const checkChanged = Effect.fn("checkChanged")(function* (input: {
     const dir = path.dirname(file);
     const prefix = `${path.basename(file).replace(CODE, "")}.`;
     for (const entry of yield* fs.readDirectory(inRoot(dir))) {
-      if (entry.startsWith(prefix) && TEST.test(entry)) tests.add(path.join(dir, entry));
+      if (entry.startsWith(prefix) && TEST.test(entry)) {
+        tests.add(path.join(dir, entry).replaceAll("\\", "/"));
+      }
     }
   }
   for (const test of docReaderTests(files)) tests.add(test);

@@ -27,6 +27,7 @@ const testState = vi.hoisted(() => {
     readonly threadId: string;
   } | null = null;
   let openDraftRoute: { readonly kind: "draft"; readonly draftId: string } | null = null;
+  let draftHasExplicitModelPick = false;
   const router = {
     state: {
       location: { href: "/" },
@@ -87,6 +88,12 @@ const testState = vi.hoisted(() => {
     disconnect(environmentId: string) {
       connectedEnvironmentIds = connectedEnvironmentIds.filter((id) => id !== environmentId);
     },
+    get draftHasExplicitModelPick() {
+      return draftHasExplicitModelPick;
+    },
+    pickModelInDraft() {
+      draftHasExplicitModelPick = true;
+    },
     get openDraftRoute() {
       return openDraftRoute;
     },
@@ -105,6 +112,7 @@ const testState = vi.hoisted(() => {
     ) {
       storedDraft = nextStoredDraft;
       openDraftRoute = null;
+      draftHasExplicitModelPick = false;
       draftSession = {
         environmentId: "environment-ssh",
         projectId: "project-remote",
@@ -125,6 +133,7 @@ const testState = vi.hoisted(() => {
       draftStore.setDraftThreadContext.mockClear();
       draftStore.setLogicalProjectDraftThreadId.mockClear();
       draftStore.setPrompt.mockClear();
+      draftStore.applyStickyState.mockClear();
       draftStore.setModelSelection.mockClear();
       projectFileRead = new Promise<ProjectFile>((resolve) => {
         completeProjectFileRead = resolve;
@@ -230,6 +239,21 @@ vi.mock("../providerInstances", () => ({
     },
   ],
 }));
+vi.mock("../lib/chatThreadActions", async (importOriginal) => {
+  const original = await importOriginal<typeof import("../lib/chatThreadActions")>();
+  return {
+    ...original,
+    hasExplicitComposerModelSelection: (
+      ...args: Parameters<typeof original.hasExplicitComposerModelSelection>
+    ) => testState.draftHasExplicitModelPick || original.hasExplicitComposerModelSelection(...args),
+    resolveNewThreadModelSelectionOverride: (
+      ...args: Parameters<typeof original.resolveNewThreadModelSelectionOverride>
+    ) =>
+      testState.targetSettings.defaultModelSelection === null
+        ? { instanceId: "codex", model: "project-model" }
+        : original.resolveNewThreadModelSelectionOverride(...args),
+  };
+});
 vi.mock("../lib/t3ProjectFileDefaults", () => ({
   readT3ProjectFile: () => testState.projectFileRead,
   peekT3ProjectFile: () => undefined,
@@ -465,6 +489,40 @@ describe("useNewThreadHandler", () => {
     const opened = await pendingOpen;
     expect(opened).not.toBeNull();
     expect(revealChatPaneForNewThread).toHaveBeenCalledOnce();
+  });
+});
+
+describe("useNewThreadHandler with an empty draft that has a model pick", () => {
+  const storedDraft = {
+    draftId: "draft-existing",
+    environmentId: "environment-ssh",
+    promotedTo: null,
+    threadId: "thread-existing",
+  };
+
+  it.each([
+    ["resets it to the project model when reopened from elsewhere", false, true],
+    ["keeps the pick when the draft is already open", true, false],
+  ])("%s", async (_, alreadyOpen, expectProjectModel) => {
+    testState.reset(storedDraft);
+    testState.pickModelInDraft();
+    if (alreadyOpen) testState.openEmptyDraft(storedDraft.draftId);
+
+    await useNewThreadHandler()({
+      environmentId: "environment-ssh",
+      projectId: "project-remote",
+    } as never);
+
+    if (expectProjectModel) {
+      expect(testState.draftStore.applyStickyState).toHaveBeenCalledWith(storedDraft.draftId);
+      expect(testState.draftStore.setModelSelection).toHaveBeenCalledWith(
+        storedDraft.draftId,
+        { instanceId: "codex", model: "project-model" },
+        { replaceOptions: true },
+      );
+    } else {
+      expect(testState.draftStore.setModelSelection).not.toHaveBeenCalled();
+    }
   });
 });
 

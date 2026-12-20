@@ -1,12 +1,32 @@
-import { type EnvironmentId, SourceControlProviderKind } from "@t3tools/contracts";
+import {
+  AuthSettingsWriteScope,
+  type EnvironmentId,
+  SourceControlProviderKind,
+} from "@t3tools/contracts";
 import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
 import { threadRuntimeIsActive } from "@t3tools/client-runtime/state/shell";
+import * as Equal from "effect/Equal";
+import * as Option from "effect/Option";
+import { AsyncResult, Atom } from "effect/reactivity";
 import * as Schema from "effect/Schema";
 import { msg } from "gt-react";
 import { StarIcon } from "lucide-react";
 
+import { environmentCatalog } from "../connection/catalog";
+import {
+  getLocalStorageItem,
+  setLocalStorageItem,
+  subscribeLocalStorageKey,
+} from "../hooks/useLocalStorage";
+import {
+  ensureClientSettingsHydrated,
+  getClientSettings,
+  isClientSettingsHydrated,
+  persistClientSettingsUpdate,
+  subscribeClientSettings,
+  subscribeClientSettingsHydration,
+} from "../hooks/useSettings";
 import { m } from "../i18n/messages";
-import { getLocalStorageItem, setLocalStorageItem } from "../hooks/useLocalStorage";
 import {
   isStarPromptFrictionCoolingDown,
   onStarPromptFriction,
@@ -15,6 +35,8 @@ import {
 import { readLocalApi } from "../localApi";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { readThreadShells } from "../state/entities";
+import { serverEnvironment } from "../state/server";
+import { environmentSession, sessionHasScope } from "../state/session";
 import { sourceControlEnvironment } from "../state/sourceControl";
 import { toastManager } from "./ui/toast";
 
@@ -27,15 +49,48 @@ const WINS_BEFORE_ASKING = 2;
 export const STAR_PROMPT_SETTLE_MS = 4_000;
 const REPOSITORY = "BuilderIO/agent-native";
 
+interface StarPromptServer {
+  readonly environmentId: EnvironmentId;
+  /** Null while disconnected. */
+  readonly generation: number | null;
+  /** Null until the server's settings load. */
+  readonly dismissed: boolean | null;
+  readonly canWriteSettings: boolean;
+}
+
+const starPromptServersAtom = Atom.make((get): ReadonlyArray<StarPromptServer> =>
+  [...get(environmentCatalog.catalogValueAtom).entries.keys()].map((environmentId) => ({
+    environmentId,
+    generation: Option.match(AsyncResult.value(get(environmentCatalog.stateAtom(environmentId))), {
+      onNone: () => null,
+      onSome: (connection) => (connection.phase === "connected" ? connection.generation : null),
+    }),
+    dismissed:
+      get(serverEnvironment.settingsValueAtom(environmentId))?.githubStarPromptDismissed ?? null,
+    canWriteSettings: sessionHasScope(
+      get(environmentSession.sessionStateAtom(environmentId)),
+      AuthSettingsWriteScope,
+    ),
+  })),
+).pipe(Atom.withEquality(Equal.equals), Atom.withLabel("web-github-star-prompt-servers"));
+
 let shownThisSession = false;
-let checkInFlight = false;
+let promptCheckInFlight = false;
+// Holds the dismissal when no store can save it.
+let dismissedThisSession = false;
+let activeToastId: string | null = null;
+let clientSettingsWriteInFlight = false;
+// One write per connection: a server too old to know the field accepts the patch and drops it.
+const stampedGenerations = new Map<EnvironmentId, number>();
 
 export { recordStarPromptFriction };
 
-function dismiss() {
+function readLocalStorageDismissed(): boolean {
   try {
-    setLocalStorageItem(DISMISSED_KEY, true, Schema.Boolean);
-  } catch {}
+    return getLocalStorageItem(DISMISSED_KEY, Schema.Boolean) === true;
+  } catch {
+    return false;
+  }
 }
 
 function storageWritable(): boolean {
@@ -48,6 +103,83 @@ function storageWritable(): boolean {
     // Storage that cannot be read or written could not keep a dismissal, so never ask.
     return false;
   }
+}
+
+function isDismissedAnywhere(): boolean {
+  return (
+    dismissedThisSession ||
+    readLocalStorageDismissed() ||
+    getClientSettings().githubStarPromptDismissed ||
+    appAtomRegistry.get(starPromptServersAtom).some((server) => server.dismissed === true)
+  );
+}
+
+// Asking before a connected server reports its settings could repeat a prompt it already dismissed.
+function isWaitingForServerSettings(): boolean {
+  return appAtomRegistry
+    .get(starPromptServersAtom)
+    .some((server) => server.generation !== null && server.dismissed === null);
+}
+
+/** Copies a dismissal found in any store to local storage, client settings, and every connected server. */
+function syncDismissal(): void {
+  if (!isDismissedAnywhere()) return;
+  dismissedThisSession = true;
+  if (!readLocalStorageDismissed()) {
+    try {
+      setLocalStorageItem(DISMISSED_KEY, true, Schema.Boolean);
+    } catch {}
+  }
+  // A write before hydration would start it, and a failed hydration notifies this listener again.
+  if (
+    isClientSettingsHydrated() &&
+    !getClientSettings().githubStarPromptDismissed &&
+    !clientSettingsWriteInFlight
+  ) {
+    clientSettingsWriteInFlight = true;
+    void persistClientSettingsUpdate((current) => ({ ...current, githubStarPromptDismissed: true }))
+      .catch(() => undefined)
+      .finally(() => {
+        clientSettingsWriteInFlight = false;
+      });
+  }
+  for (const { environmentId, generation, dismissed, canWriteSettings } of appAtomRegistry.get(
+    starPromptServersAtom,
+  )) {
+    if (generation === null || dismissed !== false || !canWriteSettings) continue;
+    if (stampedGenerations.get(environmentId) === generation) continue;
+    stampedGenerations.set(environmentId, generation);
+    void runAtomCommand(
+      appAtomRegistry,
+      serverEnvironment.updateSettings,
+      { environmentId, input: { patch: { githubStarPromptDismissed: true } } },
+      { label: "dismiss GitHub star prompt", reportFailure: false, reportDefect: false },
+    );
+  }
+  if (activeToastId !== null) {
+    const id = activeToastId;
+    activeToastId = null;
+    toastManager.close(id);
+  }
+}
+
+function dismiss(): void {
+  dismissedThisSession = true;
+  syncDismissal();
+}
+
+/** Keeps a dismissal from any tab, client, or server in sync with the others while the app runs. */
+export function startGitHubStarPromptSync(): () => void {
+  const unsubscribes = [
+    appAtomRegistry.subscribe(starPromptServersAtom, syncDismissal),
+    subscribeClientSettings(syncDismissal),
+    subscribeClientSettingsHydration(syncDismissal),
+    subscribeLocalStorageKey(DISMISSED_KEY, syncDismissal),
+  ];
+  syncDismissal();
+  return () => {
+    for (const unsubscribe of unsubscribes) unsubscribe();
+  };
 }
 
 function hasVisibleBlocker(): boolean {
@@ -88,8 +220,9 @@ function canShowPromptNow(): boolean {
   return true;
 }
 
-// Every close path, including both buttons, runs `onClose`, which saves the dismissal.
+// Every close path (buttons, swipe, Escape, cross-tab sync) runs `onClose`; `dismiss` is idempotent.
 function showStarPrompt(environmentId: EnvironmentId) {
+  let closed = false;
   let withdrawn = false;
   // An error after the request appears pulls it back without recording a dismissal.
   const stopWatching = onStarPromptFriction(() => {
@@ -106,6 +239,8 @@ function showStarPrompt(environmentId: EnvironmentId) {
   const starInPlace = async () => {
     toastManager.update(id, { actionProps: { children: m(msg("Starring…")), disabled: true } });
     if (await starRepository(environmentId)) {
+      if (closed) return;
+      if (activeToastId === id) activeToastId = null;
       // Thank them in place: a closing and opening toast would slide under the confetti.
       dismiss();
       toastManager.update(id, {
@@ -119,6 +254,7 @@ function showStarPrompt(environmentId: EnvironmentId) {
       celebrate();
       return;
     }
+    if (closed) return;
     // Browsers block new tabs once the click's activation expires; desktop opens through its bridge.
     if (window.desktopBridge || navigator.userActivation?.isActive !== false)
       return openInBrowser();
@@ -131,6 +267,8 @@ function showStarPrompt(environmentId: EnvironmentId) {
     description: m(msg("Give us a star on GitHub to let us know!")),
     timeout: 0,
     onClose: () => {
+      closed = true;
+      if (activeToastId === id) activeToastId = null;
       stopWatching();
       if (!withdrawn) dismiss();
     },
@@ -142,6 +280,7 @@ function showStarPrompt(environmentId: EnvironmentId) {
       secondaryActionVariant: "ghost",
     },
   });
+  activeToastId = id ?? null;
 }
 
 // One burst out of the toast. The library loads only here, and its canvas stops when done.
@@ -217,11 +356,17 @@ const settle = () => new Promise<void>((resolve) => setTimeout(resolve, STAR_PRO
 export async function recordPositiveMoment(
   environmentId: EnvironmentId | null | undefined,
 ): Promise<void> {
-  if (!environmentId || shownThisSession || checkInFlight) return;
+  if (!environmentId || shownThisSession || promptCheckInFlight || isDismissedAnywhere()) return;
   if (!canShowPromptNow() || !storageWritable()) return;
   if (!countCleanWin()) return;
-  checkInFlight = true;
+  promptCheckInFlight = true;
   try {
+    const canAsk = () => !isDismissedAnywhere() && !isWaitingForServerSettings();
+    const hydrated = await ensureClientSettingsHydrated().then(
+      () => true,
+      () => false,
+    );
+    if (!hydrated || !canAsk()) return;
     const starred = await alreadyStarred(environmentId);
     if (starred === undefined) return;
     if (starred) {
@@ -231,16 +376,11 @@ export async function recordPositiveMoment(
     }
     // Let follow-up failures from this same save surface before deciding to ask.
     await settle();
-    try {
-      // Another tab can dismiss while the star check runs.
-      if (getLocalStorageItem(DISMISSED_KEY, Schema.Boolean)) return;
-    } catch {
-      return;
-    }
-    if (shownThisSession || !canShowPromptNow()) return;
+    // Another tab or server can dismiss while the check or settle window runs.
+    if (shownThisSession || !canAsk() || !canShowPromptNow()) return;
     shownThisSession = true;
     showStarPrompt(environmentId);
   } finally {
-    checkInFlight = false;
+    promptCheckInFlight = false;
   }
 }
