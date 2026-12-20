@@ -16,7 +16,7 @@ import { MenuItem, MenuSeparator } from "../ui/menu";
 import { toastManager } from "../ui/toast";
 import { appLink } from "./storeLinks";
 import { canUninstall, uninstallApp } from "./uninstall";
-import { hasLocalWebMods } from "./LocalWebMods";
+import { canOpenTabMods } from "./LocalWebMods";
 import { LocalWebEditMenu } from "./LocalWebEditMenu";
 import { ManagedAppMenu } from "./ManagedAppMenu";
 import { WindowModeMenu } from "./WindowModeMenu";
@@ -31,7 +31,6 @@ import {
   type ShellAppEntry,
 } from "@agent-native/shell";
 import type { ArtcraftApp } from "@agent-native/shell/artcraftCatalog";
-import { isSourceEditableEditor } from "@agent-native/shell/editorSources";
 import { contextMenuSourceOf, openContextMenuFromKeyboard } from "~/contextMenuSource";
 import { readLocalApi } from "~/localApi";
 import type { ContextMenuItem } from "@t3tools/contracts";
@@ -59,7 +58,6 @@ import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { tabKey, useLauncherTabOrder, type Tab } from "./useLauncherTabOrder";
 import {
   closeEditor,
-  canMatchTheme,
   isChatShown,
   isLocalApp,
   setAppPaneHidden,
@@ -69,7 +67,6 @@ import {
   toggleDrawer,
   useLibrary,
 } from "./library";
-import { hasSource } from "./sourceClient";
 import { restoreWindowWidth } from "./windowWidth";
 import { useEditorChat } from "./useEditorChat";
 import { PaneTab, paneTabTriggerClass } from "./PaneTab";
@@ -167,16 +164,7 @@ export function LauncherTabs({
   const chatLabel = chatVisible ? gt`Hide chat` : gt`Chat`;
   const supportsChat = current !== undefined && !isLocalApp(current);
   const canHidePane = !!preparing || emptyPane || !!selected || sideChat || supportsChat;
-  const supportsMods =
-    supportsChat &&
-    activeTab &&
-    !activeTab.photo &&
-    (current.id === "t3" ||
-      canMatchTheme(activeTab) ||
-      (hasSource && (isSourceEditableEditor(current.id) || hasLocalWebMods(current.id))) ||
-      (current.web &&
-        (hasSource || current.id === "figcraft") &&
-        activeTab.url === window.location.protocol + "//" + current.id + ".artcraft.invalid/"));
+  const supportsMods = supportsChat && activeTab && canOpenTabMods(activeTab);
   const storeApp =
     current && !isLocalApp(current) && library.installed[current.id] ? current : null;
   const drawer = panel === "mods";

@@ -1,7 +1,7 @@
 import { rankStore } from "@t3tools/shared/storeSearch";
 import { msg, useMessages } from "gt-react";
 import { m } from "~/i18n/messages";
-import { runtimeModEnabled, runtimeMods } from "./runtimeMods";
+import { hasEditorRecommendations, runtimeModEnabled, runtimeMods } from "./runtimeMods";
 import { runtimeModActions } from "./hostMods";
 import { editors, useLibrary } from "./library";
 import { NativeModCard } from "./NativeMods";
@@ -9,7 +9,7 @@ import { NativeModCard } from "./NativeMods";
 const title = (app: string) => msg`Agent mentions for ${{ app }}`;
 
 export function editorRecommendations(appId: string, query = "", resolve: typeof m = m) {
-  if (appId !== "figcraft" && appId !== "photocraft") return [];
+  if (!hasEditorRecommendations(appId)) return [];
   const fig = appId === "figcraft";
   const choices = [
     {

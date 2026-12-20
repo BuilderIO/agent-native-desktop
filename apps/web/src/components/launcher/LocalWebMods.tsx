@@ -1,10 +1,12 @@
+import { isSourceEditableEditor } from "@agent-native/shell/editorSources";
+import { hasEditorRecommendations } from "./runtimeMods";
 import { useNativeExternalCards } from "./useNativeExternalCards";
 import { nativeExternalListing, nativeExternalStatus } from "./nativeExternalClient";
 import { isLocalWebId } from "@t3tools/shared/localWebApps";
 import { useGT, useMessages } from "gt-react";
 import { hasLocalWebListings, localWebModListings } from "./developerToolsCatalog";
 import { useEffect, useState } from "react";
-import { editors, useLibrary } from "./library";
+import { editors, isLocalApp, useLibrary } from "./library";
 import { localWebMods, type LocalWebModState } from "./localWebClient";
 import { NativeMods, type NativeMod } from "./NativeMods";
 import { hostModActions, subscribeHostMods, useHostMods } from "./hostMods";
@@ -14,6 +16,17 @@ import { hasSource } from "./sourceClient";
 /** Apps whose mods the host keeps as on/off choices: local web apps, developer tools and Plannotator. */
 export function hasLocalWebMods(id: string) {
   return isLocalWebId(id) || hasLocalWebListings(id);
+}
+
+export function canOpenTabMods({ app, photo, url }: ReturnType<typeof useLibrary>["tabs"][number]) {
+  if (photo || isLocalApp(app)) return false;
+  return (
+    app.id === "t3" ||
+    (hasSource && (isSourceEditableEditor(app.id) || hasLocalWebMods(app.id))) ||
+    (!!app.web &&
+      (hasSource || hasEditorRecommendations(app.id)) &&
+      url === window.location.protocol + "//" + app.id + ".artcraft.invalid/")
+  );
 }
 
 export type InstalledLocalWebMod = LocalWebModState & { readonly appId: string };

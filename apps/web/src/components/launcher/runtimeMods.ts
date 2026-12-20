@@ -53,6 +53,10 @@ export const runtimeMods = {
   },
 } as const satisfies Record<string, ModDescriptor>;
 
+export function hasEditorRecommendations(appId: string) {
+  return Object.values(runtimeMods).some((mod) => mod !== runtimeMods.theme && mod.supports(appId));
+}
+
 export function defaultMods(appId: string): string[] {
   return Object.values(runtimeMods)
     .filter((mod) => mod.defaultOn !== mod.inverted && mod.supports(appId))

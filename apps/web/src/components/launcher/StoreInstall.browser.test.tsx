@@ -24,6 +24,7 @@ import {
   activeEditor,
   closeEditor,
   editors,
+  editorMatchesTheme,
   removeEditor,
   setWorkspaceInstalled,
   requestStoreDetail,
@@ -116,7 +117,15 @@ it("retries the same editor after a failed first download without installing ext
       .not.toBeInTheDocument();
     await act(() => closeEditor(app.id));
     await screen.getByRole("button", { name: /FigCraft View app/ }).click();
-    await expect.element(screen.getByText("Source and Desktop changes")).toBeVisible();
+    await screen.getByText("Source and Desktop changes").click();
+    const appearance = screen.getByRole("combobox", { name: "Editor appearance" });
+    await expect.element(appearance).toHaveTextContent("Use Desktop setting");
+    await appearance.click();
+    await page.getByRole("option", { name: "Use editor theme" }).click();
+    expect(editorMatchesTheme(app.id)).toBe(false);
+    await appearance.click();
+    await page.getByRole("option", { name: "Use Desktop setting" }).click();
+    expect(editorMatchesTheme(app.id)).toBe(true);
     await screen.getByRole("tab", { name: "Mods" }).click();
     const getTabs = screen.getByRole("button", { name: "Get Use Agent-Native tabs" });
     const manageTabs = screen.getByRole("button", { name: "Manage Use Agent-Native tabs" });
