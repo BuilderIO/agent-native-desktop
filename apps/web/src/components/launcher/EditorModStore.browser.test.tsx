@@ -270,6 +270,10 @@ it("queues another T3 Get while the first is building and retries only the faile
   await expect
     .element(batch.getByRole("button", { name: "Manage Short titles" }))
     .not.toBeInTheDocument();
+  const title = queued.getByText("Short titles");
+  await title.hover();
+  expect(getComputedStyle(queued.element()).cursor).toBe("pointer");
+  expect(getComputedStyle(title.element()).textDecorationLine).toBe("none");
   await queued.click();
   await expect.element(button("Back to mods")).toHaveFocus();
   await expect

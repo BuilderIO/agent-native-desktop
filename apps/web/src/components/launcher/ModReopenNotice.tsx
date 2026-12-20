@@ -229,7 +229,7 @@ export function ModBatchNotice({
           <CollapsibleTrigger
             aria-describedby={summaryId}
             aria-label={open ? gt("Hide mods") : gt("Show mods")}
-            className="group/batch inline-flex min-w-24 flex-1 items-center gap-1 rounded-md px-1 py-1.5 text-start font-medium hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/70"
+            className="group/batch inline-flex min-w-24 flex-1 items-center gap-1 rounded-md px-1 py-1.5 text-start font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/70"
           >
             <ChevronRightIcon className="size-3.5 shrink-0 text-muted-foreground group-data-panel-open/batch:rotate-90" />
             <span id={summaryId} role="status">
