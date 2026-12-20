@@ -7,6 +7,7 @@ vi.mock("@electron/osx-sign", () => ({ sign: vi.fn() }));
 const options = { app: "Desktop.app", hardenedRuntime: true };
 const missingTimestamp = "A timestamp was expected but was not found.";
 const untrustedTimestamp = "The timestamp was not trusted.";
+const unavailableTimestamp = "The timestamp service is not available.";
 
 function signingFailure(reason: string) {
   return new Error(
@@ -19,7 +20,7 @@ afterEach(() => {
   vi.resetAllMocks();
 });
 
-it.each([missingTimestamp, untrustedTimestamp])(
+it.each([missingTimestamp, untrustedTimestamp, unavailableTimestamp])(
   "retries signing with the same options for %s",
   async (reason) => {
     vi.useFakeTimers();
