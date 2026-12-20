@@ -1868,6 +1868,8 @@ async function acquireCatalogApp(
 
 // Private context for install turns. Only the localised summary is rendered.
 const installHints = {
+  memory:
+    "The build ran out of JavaScript heap memory. Check the managed build’s Node memory limit before retrying. Keep any changes local to this build.",
   dependencies:
     "The managed app needs its pinned dependencies. Check the package manager and install the missing dependencies in its managed checkout before retrying.",
   rust: "The managed build needs Rust nightly, rust-src and the wasm32-unknown-unknown target.",
@@ -1880,7 +1882,13 @@ function installIssue(detail: string): keyof typeof installHints {
   if (/not enough (?:free )?space|disk is (?:almost )?full|no space left|ENOSPC/i.test(detail))
     return "space";
   if (
-    /missing .*dependencies|dependency install|yarn failed|pnpm failed|npm failed|node_modules/i.test(
+    /JavaScript heap out of memory|reached heap limit|ineffective mark-compacts near heap limit/i.test(
+      detail,
+    )
+  )
+    return "memory";
+  if (
+    /missing .*dependencies|dependency install|dependencies are incomplete|cannot find (?:module|package)|module_not_found|ERESOLVE|node_modules/i.test(
       detail,
     )
   )
