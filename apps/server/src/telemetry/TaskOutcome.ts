@@ -202,6 +202,7 @@ export function taskOutcome(
   )
     return undefined;
   if (call.outcome === "error") {
+    if (call.errorCode === "cancelled") return { taskIntent: intent, taskResult: "cancelled" };
     return {
       taskIntent: intent,
       taskResult: call.errorCode === "capability_denied" ? "blocked" : "failed",
