@@ -278,14 +278,14 @@ async function request(
   if (job) {
     // A retry reuses the failed job ID, but its new attempt has its own outcome.
     const retry = action === "reviewedRetry" || queuedJob?.retry;
+    const started = retry
+      ? job.items.filter((item) => (ids.length ? ids.includes(item.id) : item.phase === "waiting"))
+      : job.items;
     if (retry) {
-      const retried = ids.length
-        ? ids
-        : job.items.filter((item) => item.phase === "waiting").map((item) => item.id);
-      for (const id of retried) trackedFinishedItems.delete(finishedKey(job.id, id));
+      for (const item of started) trackedFinishedItems.delete(finishedKey(job.id, item.id));
     }
     if (!queuedJob) void attachModJobChat(modJobStore, job.id, modJobGateway);
-    for (const item of job.items) {
+    for (const item of started) {
       trackDesktopEvent("desktop.mod.install_started", {
         modId: item.id,
         appId: item.appId,
