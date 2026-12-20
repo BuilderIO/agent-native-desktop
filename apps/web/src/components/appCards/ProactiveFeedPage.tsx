@@ -68,7 +68,6 @@ function NeedsYouApproval({
       </div>
       <div className="flex flex-wrap gap-2">
         <ComposerPendingApprovalActions
-          presentation="inline"
           requestId={approval.requestId}
           isResponding={busy}
           canRespond={approval.responseCapability === "live"}

@@ -2,7 +2,9 @@
 import * as NodeFSP from "node:fs/promises";
 import * as NodeCrypto from "node:crypto";
 import * as NodeModule from "node:module";
+import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
+import * as NodeURL from "node:url";
 import * as NodeVM from "node:vm";
 import { PI_T3_MCP_EXTENSION_SOURCE } from "./mcpExtensionSource.ts";
 
@@ -60,11 +62,15 @@ function activatesOnRegistration(tool: RegisteredTool) {
 export async function loadMcpBridge(
   options: {
     readonly sourceWorkspace?: string;
+    readonly cwd?: string;
     readonly workspaceAppsFile?: string;
     readonly modern?: boolean;
     readonly result?: unknown;
     readonly toolSearchAvailable?: boolean;
-    readonly localTools?: ReadonlyArray<{ name: string; sourceInfo: { path: string } }>;
+    readonly localTools?: ReadonlyArray<{
+      name: string;
+      sourceInfo: { source?: string; path: string };
+    }>;
     readonly toolSearchDisabled?: boolean;
     // Pi activates direct and model-only tools when they are registered.
     readonly activatesOnRegistration?: boolean;
@@ -115,6 +121,8 @@ export async function loadMcpBridge(
   await NodeVM.runInNewContext(`${source}\nt3McpExtension(pi)`, {
     process: {
       argv: options.argv ?? [],
+      cwd: () => options.cwd ?? process.cwd(),
+      platform: NodePath.sep === "\\" ? "win32" : "posix",
       env: {
         ...(options.withoutMcp
           ? {}
@@ -130,7 +138,9 @@ export async function loadMcpBridge(
     },
     AbortSignal,
     NodeCrypto,
+    NodeOS,
     NodePath,
+    NodeURL,
     NodeFSP,
     Type: { Unsafe: (schema: unknown) => schema },
     fetch: async (

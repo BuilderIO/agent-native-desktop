@@ -4263,6 +4263,7 @@ it.effect("preview_open reports a hidden desktop tab it reveals as visible", () 
       });
       const tabId = PreviewTabId.make(created.tabId!);
       expect(created.visible).toBe(false);
+      expect(created.notVisibleReason).toContain("browser panel");
       // Like the desktop renderer, the docked panel reports the tab shown after the reveal arrives.
       yield* Effect.gen(function* () {
         let event;
@@ -4281,6 +4282,7 @@ it.effect("preview_open reports a hidden desktop tab it reveals as visible", () 
       });
 
       expect(opened.visible).toBe(true);
+      expect(opened.notVisibleReason).toBeUndefined();
       expect(opened.tabs).toEqual([expect.objectContaining({ tabId, visible: true })]);
     }),
   ).pipe(Effect.provide(layer)),

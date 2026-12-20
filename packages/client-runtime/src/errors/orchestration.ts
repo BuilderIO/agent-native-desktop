@@ -5,7 +5,7 @@ import {
 import * as Schema from "effect/Schema";
 
 const isOrchestrationDispatchCommandError = Schema.is(OrchestrationDispatchCommandError);
-const isThreadLaunchError = Schema.is(OrchestrationV2ThreadLaunchError);
+const isOrchestrationV2ThreadLaunchError = Schema.is(OrchestrationV2ThreadLaunchError);
 
 export function wasBootstrapThreadDeleted(error: unknown): boolean {
   return (
@@ -15,7 +15,11 @@ export function wasBootstrapThreadDeleted(error: unknown): boolean {
 
 export function wasBootstrapThreadNotCreated(error: unknown): boolean {
   return (
-    (isOrchestrationDispatchCommandError(error) || isThreadLaunchError(error)) &&
+    (isOrchestrationDispatchCommandError(error) || isOrchestrationV2ThreadLaunchError(error)) &&
     error.bootstrapThreadDisposition === "not-created"
   );
+}
+
+export function wasLaunchThreadIdTaken(error: unknown): boolean {
+  return isOrchestrationV2ThreadLaunchError(error) && error.threadIdTaken === true;
 }

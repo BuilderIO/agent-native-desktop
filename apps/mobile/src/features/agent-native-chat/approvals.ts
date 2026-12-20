@@ -8,7 +8,7 @@ import {
 import { msg } from "gt-react-native";
 
 import { m } from "../../i18n/messages";
-import type { PendingApproval } from "../../lib/threadActivity";
+import type { PendingApproval } from "@t3tools/client-runtime/work-log/thread-feed";
 
 export interface HostedPendingApproval {
   readonly approval: PendingApproval;

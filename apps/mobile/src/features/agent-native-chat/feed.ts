@@ -3,7 +3,7 @@ import type { MessageId, ThreadId } from "@t3tools/contracts";
 
 import { hostedMessageText } from "./hostedAppPane";
 
-import type { ThreadFeedEntry } from "../../lib/threadActivity";
+import type { ThreadFeedEntry } from "@t3tools/client-runtime/work-log/thread-feed";
 import { msg } from "gt-react-native";
 import { m } from "../../i18n/messages";
 

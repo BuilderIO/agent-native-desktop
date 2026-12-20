@@ -10,7 +10,7 @@ import {
   isWorkflowSuggestion,
 } from "@t3tools/shared/workflowDiscovery";
 
-import type { ThreadFeedEntry } from "../../lib/threadActivity";
+import type { ThreadFeedEntry } from "@t3tools/client-runtime/work-log/thread-feed";
 
 const filtered = new WeakMap<ReadonlyArray<ThreadFeedEntry>, ReadonlyArray<ThreadFeedEntry>>();
 
