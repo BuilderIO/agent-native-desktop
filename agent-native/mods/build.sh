@@ -10,6 +10,12 @@ case "$1" in
     export RUSTC_BOOTSTRAP=1
     export CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUSTFLAGS="-Ctarget-feature=+simd128 -Zlocation-detail=none"
     ;;
+  filmcraft)
+    bindgen_version=0.2.129
+    bindgen_sha=82d12bb940e2d4e72e0d5605387fc1b8ca179044e012b620f0ce4e7440e8320e
+    rev=b2853f13f27f3bafdaf96666f9c5f121bf98f7df
+    fonts=b076417b5880bd4154bd22f00695b1d28c6bea83
+    ;;
   photocraft)
     trunk_version=0.21.14
     trunk_sha=f2b4680cd239693a646a2795e4633c625328d7b2a044fbe749fa3a2fe9e7036b
@@ -24,9 +30,16 @@ out=$PWD/apps/desktop/prod-resources/editor-defaults/$app
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 # Pin each toolchain to the version used by its corresponding editor.
-curl -fsSL --retry 3 "https://github.com/trunk-rs/trunk/releases/download/v$trunk_version/trunk-x86_64-unknown-linux-gnu.tar.gz" -o "$work/trunk.tgz"
-echo "$trunk_sha  $work/trunk.tgz" | sha256sum -c -
-tar -xzf "$work/trunk.tgz" -C "$work" trunk
+if [[ "$app" == filmcraft ]]; then
+  cli=wasm-bindgen-$bindgen_version-x86_64-unknown-linux-musl
+  curl -fsSL --retry 3 "https://github.com/wasm-bindgen/wasm-bindgen/releases/download/$bindgen_version/$cli.tar.gz" -o "$work/cli.tgz"
+  echo "$bindgen_sha  $work/cli.tgz" | sha256sum -c -
+  tar -xzf "$work/cli.tgz" -C "$work" "$cli/wasm-bindgen"
+else
+  curl -fsSL --retry 3 "https://github.com/trunk-rs/trunk/releases/download/v$trunk_version/trunk-x86_64-unknown-linux-gnu.tar.gz" -o "$work/trunk.tgz"
+  echo "$trunk_sha  $work/trunk.tgz" | sha256sum -c -
+  tar -xzf "$work/trunk.tgz" -C "$work" trunk
+fi
 checkout() {
   git init -q "$work/$1"
   git -C "$work/$1" fetch -q --depth=1 "https://github.com/storytold/$1.git" "$2"
@@ -37,12 +50,23 @@ checkout craft-fonts "$fonts"
 export CRAFT_FONTS_DIR="$work/craft-fonts" CRAFT_FONTS_REQUIRED=1
 cd "$work/$app"
 git apply "$mods/$app/"*.patch
-(cd "apps/$app-web" && "$work/trunk" build --release)
-test -s dist/web/agent-native.js
-test -s dist/web/index.html
-test -s dist/web/*.wasm
+if [[ "$app" == filmcraft ]]; then
+  # Catch transitive feature changes that would re-enable native threads on WASM.
+  cargo tree --locked --target wasm32-unknown-unknown -p filmcraft-web --prefix none --format '{p} {f}' > "$work/features"
+  grep '^craft-video ' "$work/features" | grep 'h264-encode' > "$work/encoder"
+  if grep -w threads "$work/encoder"; then exit 1; fi
+  # FilmCraft's own web task emits the audio worklet and versioned WASM loader.
+  PATH="$work/$cli:$PATH" CARGO_TARGET_DIR="$work/target" cargo xtask web
+  dist="$work/target/web/dist"
+else
+  (cd "apps/$app-web" && "$work/trunk" build --release)
+  dist=dist/web
+  test -s "$dist/agent-native.js"
+fi
+test -s "$dist/index.html"
+test -s "$dist"/*.wasm
 mkdir -p "$out/font-notices"
-cp -R dist/web/. "$out/"
+cp -R "$dist/." "$out/"
 # PhotoCraft's WASM skips embedded craft fonts. Serve one Japanese fallback on demand
 # without copying the entire font checkout into every Desktop download.
 if [[ "$app" == photocraft ]]; then
