@@ -14,7 +14,8 @@ import {
 import type { MouseEvent as ReactMouseEvent } from "react";
 import { FLUSH_EDITORS_EVENT, protectedEditors } from "@agent-native/shell/unsavedEditors";
 import { isSourceEditableEditor } from "@agent-native/shell/editorSources";
-import { part, plural, type GT, type useGT } from "gt-react";
+import { msg, part, plural, type GT } from "gt-react";
+import { m } from "~/i18n/messages";
 import { confirmDesktopAction } from "../desktopUpdate.toast";
 import { hasLocalWebMods } from "./LocalWebMods";
 import { isExternalNativeApp, nativeExternalStatus } from "./nativeExternalClient";
@@ -57,10 +58,7 @@ type Details = {
   unsaved?: boolean | undefined;
 };
 
-async function uninstallDetails(
-  app: ArtcraftApp,
-  gt: ReturnType<typeof useGT>,
-): Promise<Details | undefined> {
+async function uninstallDetails(app: ArtcraftApp): Promise<Details | undefined> {
   const { id } = app;
   if (hasLocalWebMods(id)) {
     const [mods, edits] = await Promise.all([
@@ -87,18 +85,20 @@ async function uninstallDetails(
     ]);
     const enabled = (status?.appflowy ?? status?.dbeaver)?.assistantEnabled;
     const name =
-      id === "appflowy" ? gt`Ask an assistant about selected text` : gt`Ask an assistant about SQL`;
+      id === "appflowy"
+        ? m(msg("Ask an assistant about selected text"))
+        : m(msg("Ask an assistant about SQL"));
     return {
       names:
         enabled === undefined
           ? undefined
           : [
               ...(enabled ? [name] : []),
-              ...(status?.appflowy?.mentionsEnabled ? [gt`Agent mentions`] : []),
-              ...(status?.appflowy?.markdownEnabled ? [gt`Export Markdown`] : []),
-              ...(status?.dbeaver?.mermaidEnabled ? [gt`Copy Mermaid`] : []),
-              ...(status?.dbeaver?.compareEnabled ? [gt`Compare results`] : []),
-              ...(status?.dbeaver?.studioEnabled ? [gt`Query studio`] : []),
+              ...(status?.appflowy?.mentionsEnabled ? [m(msg("Agent mentions"))] : []),
+              ...(status?.appflowy?.markdownEnabled ? [m(msg("Export Markdown"))] : []),
+              ...(status?.dbeaver?.mermaidEnabled ? [m(msg("Copy Mermaid"))] : []),
+              ...(status?.dbeaver?.compareEnabled ? [m(msg("Compare results"))] : []),
+              ...(status?.dbeaver?.studioEnabled ? [m(msg("Query studio"))] : []),
             ],
       unsaved: (edits?.appflowySource ?? edits?.dbeaverSource)?.changed,
     };
@@ -111,11 +111,11 @@ async function uninstallDetails(
         typeof mailspring.modEnabled === "boolean" &&
         typeof mailspring.smartFollowupsEnabled === "boolean"
           ? [
-              ...(mailspring.modEnabled ? [gt`Keyboard palette`] : []),
-              ...(mailspring.smartFollowupsEnabled ? [gt`Follow-up nudges`] : []),
-              ...(mailspring.splitInboxEnabled ? [gt`Split inbox`] : []),
-              ...(mailspring.checkRecipientsEnabled ? [gt`Check recipients`] : []),
-              ...(mailspring.agentsEnabled ? [gt`Read-only mail assistant`] : []),
+              ...(mailspring.modEnabled ? [m(msg("Keyboard palette"))] : []),
+              ...(mailspring.smartFollowupsEnabled ? [m(msg("Follow-up nudges"))] : []),
+              ...(mailspring.splitInboxEnabled ? [m(msg("Split inbox"))] : []),
+              ...(mailspring.checkRecipientsEnabled ? [m(msg("Check recipients"))] : []),
+              ...(mailspring.agentsEnabled ? [m(msg("Read-only mail assistant"))] : []),
             ]
           : undefined,
       unsaved: mailspring?.sourceChanged,
@@ -145,7 +145,6 @@ const uninstalling = new Set<string>();
 
 export async function uninstallApp(
   app: ArtcraftApp | ShellAppEntry,
-  gt: ReturnType<typeof useGT>,
   currentChat?: () => boolean,
 ): Promise<RemovalStatus> {
   if (currentChat && "appId" in app) return "unavailable";
@@ -153,7 +152,7 @@ export async function uninstallApp(
   if (uninstalling.has(key)) return "busy";
   uninstalling.add(key);
   try {
-    return await confirmUninstall(app, gt, currentChat);
+    return await confirmUninstall(app, currentChat);
   } finally {
     uninstalling.delete(key);
   }
@@ -161,7 +160,6 @@ export async function uninstallApp(
 
 async function confirmUninstall(
   app: ArtcraftApp | ShellAppEntry,
-  gt: ReturnType<typeof useGT>,
   currentChat?: () => boolean,
 ): Promise<RemovalStatus> {
   const receipt = "appId" in app ? undefined : removalReceipt(app.id);
@@ -171,7 +169,7 @@ async function confirmUninstall(
     const remove = async (signal?: AbortSignal): Promise<RemovalStatus> => {
       if (!receipt || removalReceipt(appId) !== receipt || signal?.aborted) return "declined";
       if (hasPendingGets(appId)) return "busy";
-      const current = await uninstallDetails(target, gt);
+      const current = await uninstallDetails(target);
       if (current?.unsaved || (await unsavedEditor(appId))) return "declined";
       const mods = current?.ids ?? current?.names;
       if (mods?.some((id) => !attached?.includes(id)) || (attached?.length && !mods))
@@ -184,7 +182,7 @@ async function confirmUninstall(
       )
         return "declined";
       const verify = attached?.length
-        ? async () => (await uninstallDetails(target, gt))?.names?.length === 0
+        ? async () => (await uninstallDetails(target))?.names?.length === 0
         : undefined;
       if (!(await removeEditor(target, verify)) || removalReceipt(appId)) return "failed";
       forgetAppGets(appId);
@@ -198,9 +196,9 @@ async function confirmUninstall(
 
   if ("appId" in app || opensWebsite(app) || app.id === t3App.id) {
     const confirmed = await confirmDesktopAction({
-      title: gt`Uninstall ${{ name: "appId" in app ? workspaceAppName(app) : app.name }}?`,
-      description: gt`This removes the app from this device. Your data and chats are kept.`,
-      confirm: gt`Uninstall`,
+      title: m(msg`Uninstall ${{ name: "appId" in app ? workspaceAppName(app) : app.name }}?`),
+      description: m(msg("This removes the app from this device. Your data and chats are kept.")),
+      confirm: m(msg("Uninstall")),
     });
     if (!confirmed) return "declined";
     if (!("appId" in app)) return uninstallEditor(app);
@@ -211,25 +209,31 @@ async function confirmUninstall(
     return "ok";
   }
   const [details, dirty] = await Promise.all([
-    uninstallDetails(app, gt).catch(() => undefined),
+    uninstallDetails(app).catch(() => undefined),
     unsavedEditor(app.id),
   ]);
   if (currentChat && !currentChat()) return "declined";
   const unsaved = dirty || details?.unsaved || (isLocalApp(app) && !app.saved);
   const names = details?.names?.every((name) => name?.trim()) ? details.names : undefined;
   const confirmed = await confirmDesktopAction({
-    title: gt`Uninstall ${{ name: app.name }}?`,
-    description: gt`This removes the app, its local files and installed mods. Your chats stay in Recent. Projects and documents stay where you saved them.`,
+    title: m(msg`Uninstall ${{ name: app.name }}?`),
+    description: m(
+      msg(
+        "This removes the app, its local files and installed mods. Your chats stay in Recent. Projects and documents stay where you saved them.",
+      ),
+    ),
     warning: unsaved
-      ? gt`You have unsaved changes in ${{ name: app.name }}. Save them before uninstalling.`
+      ? m(msg`You have unsaved changes in ${{ name: app.name }}. Save them before uninstalling.`)
       : liveTab(app.id)
-        ? gt`Save any unsaved changes before uninstalling.`
+        ? m(msg("Save any unsaved changes before uninstalling."))
         : undefined,
     summary: names
-      ? gt`${plural({ count: names.length }, { one: part`${{ count: names.length }} installed mod`, other: part`${{ count: names.length }} installed mods` })}`
-      : gt`Could not check your installed mods.`,
+      ? m(
+          msg`${plural({ count: names.length }, { one: part`${{ count: names.length }} installed mod`, other: part`${{ count: names.length }} installed mods` })}`,
+        )
+      : m(msg("Could not check your installed mods.")),
     items: names,
-    confirm: gt`Uninstall`,
+    confirm: m(msg("Uninstall")),
   });
   return confirmed && !unsaved ? uninstallEditor(app, details) : "declined";
 }

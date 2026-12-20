@@ -1,6 +1,6 @@
 import "~/index.css";
 import { FLUSH_EDITORS_EVENT } from "@agent-native/shell/unsavedEditors";
-import { GTProvider, useGT } from "gt-react";
+import { GTProvider } from "gt-react";
 import { expect, it, vi } from "vite-plus/test";
 import { EnvironmentId, ThreadId } from "@t3tools/contracts";
 import { ToastProvider } from "../ui/toast";
@@ -67,8 +67,7 @@ vi.unstubAllGlobals();
 const app = editors.find((entry) => entry.id === "figcraft")!;
 
 function Control({ done }: { done: () => void }) {
-  const gt = useGT();
-  return <button onClick={() => void uninstallApp(app, gt).finally(done)}>Remove FigCraft</button>;
+  return <button onClick={() => void uninstallApp(app).finally(done)}>Remove FigCraft</button>;
 }
 
 it.each([

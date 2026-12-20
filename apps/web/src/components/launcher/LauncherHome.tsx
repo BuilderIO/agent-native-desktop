@@ -430,7 +430,7 @@ function InstalledApps({
             <MenuItem
               variant="destructive"
               disabled={!!busy}
-              onClick={() => void uninstallApp(removable, gt)}
+              onClick={() => void uninstallApp(removable)}
             >
               <Trash2Icon />
               {gt`Uninstall`}
@@ -673,7 +673,7 @@ function Detail({
             variant="destructive-outline"
             size="sm"
             disabled={!!busy}
-            onClick={() => void uninstallApp(app, gt)}
+            onClick={() => void uninstallApp(app)}
           >
             <T>Uninstall</T>
           </Button>
@@ -1848,8 +1848,7 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
                               ? () => void publishApp(local, "my_apps_menu")
                               : undefined,
                           copyLink: link ? () => void copy(link) : undefined,
-                          uninstall:
-                            !progress && removable ? () => uninstallApp(app, gt) : undefined,
+                          uninstall: !progress && removable ? () => uninstallApp(app) : undefined,
                         });
                       };
                       return (

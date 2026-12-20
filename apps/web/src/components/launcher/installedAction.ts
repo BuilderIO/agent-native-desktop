@@ -1,5 +1,4 @@
 import { isSourceEditableEditor } from "@agent-native/shell/editorSources";
-import { getGT } from "gt-react";
 import { source, hasSource } from "./sourceClient";
 import type { AppManageRequest, AppManageResult, ScopedThreadRef } from "@t3tools/contracts";
 import {
@@ -33,8 +32,7 @@ export async function installedAction(
     ]);
     const currentChat = () => !signal.aborted && current();
     if (!currentChat() || !canUninstall(app, isAppInstalled(id))) return unavailable;
-    const gt = await getGT();
-    const status = await uninstallApp(app, gt, currentChat);
+    const status = await uninstallApp(app, currentChat);
     return { ...removalResult(status), ...(status === "ok" ? { installed: false } : {}) };
   }
   if (action === "update") {

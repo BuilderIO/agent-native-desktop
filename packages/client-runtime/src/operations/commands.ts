@@ -1192,7 +1192,7 @@ export const forkThreadFromRun = Effect.fn("EnvironmentCommands.forkThreadFromRu
 export const forkSideChat = Effect.fn("EnvironmentCommands.forkSideChat")(function* (
   input: ForkSideChatInput,
 ) {
-  return yield* resendAfterSocketLoss(
+  return yield* sendTurnRequest(
     dispatch({
       type: "thread.fork",
       commandId: yield* allocateCommandId(input),

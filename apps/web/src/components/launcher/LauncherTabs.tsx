@@ -556,7 +556,7 @@ function StoreAppActions({
       {("appId" in app || canUninstall(app, true)) && (
         <>
           {(supportsMods || link) && <MenuSeparator />}
-          <MenuItem variant="destructive" onClick={() => void uninstallApp(app, gt)}>
+          <MenuItem variant="destructive" onClick={() => void uninstallApp(app)}>
             <Trash2Icon />
             {gt`Uninstall…`}
           </MenuItem>

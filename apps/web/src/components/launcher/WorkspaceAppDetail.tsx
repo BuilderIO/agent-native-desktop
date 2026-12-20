@@ -77,7 +77,6 @@ export function WorkspaceAppDetail({
   readonly installed: boolean;
   readonly onOpenMods: () => void;
 }) {
-  const gt = useGT();
   const name = workspaceAppName(detail);
   const subtitle = useWorkspaceSubtitle();
   return (
@@ -114,11 +113,7 @@ export function WorkspaceAppDetail({
         {detail.catalogId ? <StoreGallery id={detail.catalogId} name={name} /> : null}
         <ProjectLinks />
         {installed && (
-          <Button
-            variant="destructive-outline"
-            size="sm"
-            onClick={() => void uninstallApp(detail, gt)}
-          >
+          <Button variant="destructive-outline" size="sm" onClick={() => void uninstallApp(detail)}>
             <T>Uninstall</T>
           </Button>
         )}
