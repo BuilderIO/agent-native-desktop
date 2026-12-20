@@ -480,6 +480,9 @@ importers:
       '@types/node':
         specifier: 24.12.4
         version: 24.12.4
+      gt-i18n:
+        specifier: 2.0.0-samsara.15
+        version: 2.0.0-samsara.15(typescript@6.0.3)
       knip:
         specifier: 6.34.0
         version: 6.34.0(patch_hash=a65e8b6d7acb6001220f6d42bb35a45c21b8725803e676156abbd873a610dc7e)

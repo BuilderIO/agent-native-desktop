@@ -25,49 +25,49 @@
       "bundles": ["desktop", "web"],
       "license": "GPL-3.0",
       "sourceUrl": "https://github.com/Ajaxy/telegram-tt/tree/37a8b9bbb9e62ca712076eb5a40799ebfd5405e9",
-      "noticeFile": "agent-native/mods/telegram/LICENSE"
+      "noticeFile": "agent-native/upstream/mods/telegram/LICENSE"
     },
     {
       "name": "AppFlowy (modified as an edition built on your Mac, Store listing source)",
       "bundles": ["desktop", "web"],
       "license": "AGPL-3.0",
       "sourceUrl": "https://github.com/AppFlowy-IO/AppFlowy/tree/8fcee27d9bd93aad4ee0191d5d8d915d6a9a4e93",
-      "noticeFile": "agent-native/mods/appflowy/LICENSE"
+      "noticeFile": "agent-native/upstream/mods/appflowy/LICENSE"
     },
     {
       "name": "Mailspring and Mailspring-Sync (Store listing source)",
       "bundles": ["desktop", "web"],
       "license": "GPL-3.0",
       "sourceUrl": "https://github.com/Foundry376/Mailspring/tree/4de23b01338843c07615238d12de1931ff54680c",
-      "noticeFile": "agent-native/mods/mailspring/LICENSE"
+      "noticeFile": "agent-native/upstream/mods/mailspring/LICENSE"
     },
     {
       "name": "Super Productivity (Store listing source)",
       "bundles": ["desktop", "web"],
       "license": "MIT",
       "sourceUrl": "https://github.com/super-productivity/super-productivity/tree/6b023e11b87c2e5087950ac203eea941e4d79ade",
-      "noticeFile": "agent-native/mods/super-productivity/LICENSE"
+      "noticeFile": "agent-native/upstream/mods/super-productivity/LICENSE"
     },
     {
       "name": "OpenDesign (modified local edition and Store listing)",
       "bundles": ["desktop", "web"],
       "license": "Apache-2.0",
       "sourceUrl": "https://github.com/nexu-io/open-design/tree/ed27ee546ea8a3a99e8842dbf118c4ecce8073e1",
-      "noticeFile": "agent-native/mods/opendesign/LICENSE"
+      "noticeFile": "agent-native/upstream/mods/opendesign/LICENSE"
     },
     {
       "name": "Presenton (modified local edition and Store listing)",
       "bundles": ["desktop", "web"],
       "license": "Apache-2.0",
       "sourceUrl": "https://github.com/presenton/presenton/tree/604acf2e385e436367ee8179f1a7d47de44394ad",
-      "noticeFile": "agent-native/mods/presenton/LICENSE"
+      "noticeFile": "agent-native/upstream/mods/presenton/LICENSE"
     },
     {
       "name": "Univer (modified as an edition built on your Mac, Store listing source)",
       "bundles": ["desktop", "web"],
       "license": "Apache-2.0",
       "sourceUrl": "https://github.com/dream-num/univer/tree/fbd23961232b6704a14c4ff91ab567f20d89023e",
-      "noticeFile": "agent-native/mods/univer/LICENSE"
+      "noticeFile": "agent-native/upstream/mods/univer/LICENSE"
     },
     {
       "name": "T3 Code",

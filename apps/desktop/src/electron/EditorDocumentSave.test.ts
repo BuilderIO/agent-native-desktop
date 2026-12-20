@@ -5,7 +5,7 @@ import { expect, it, vi } from "vite-plus/test";
 
 function editor(id: string) {
   const patch = NodeFS.readFileSync(
-    new URL(`../../../../agent-native/mods/${id}/001-native.patch`, import.meta.url),
+    new URL(`../../../../agent-native/upstream/mods/${id}/001-native.patch`, import.meta.url),
     "utf8",
   );
   const script = patch

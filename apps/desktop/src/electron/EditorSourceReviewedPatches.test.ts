@@ -12,7 +12,7 @@ import {
   validEditorPatch,
 } from "./EditorSourceEditions.ts";
 
-const mods = NodePath.resolve(import.meta.dirname, "../../../../agent-native/mods");
+const mods = NodePath.resolve(import.meta.dirname, "../../../../agent-native/upstream/mods");
 
 it.each(editorSourceSpecs.filter((entry) => entry.reviewedPatchSha256))(
   "$id: shipped base and reviewed patches pass validation and reviewed digests match",

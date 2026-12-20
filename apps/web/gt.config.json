@@ -4,6 +4,7 @@
   "src": [
     "src/**/*.{ts,tsx}",
     "../../packages/client-runtime/src/**/*.{ts,tsx}",
+    "../../agent-native/upstream/packages/mods/desktop/store/storeModListings.ts",
     "../../packages/shared/src/**/*.{ts,tsx}",
     "!**/*.test.{ts,tsx}"
   ],

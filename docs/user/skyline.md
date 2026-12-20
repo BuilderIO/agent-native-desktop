@@ -23,4 +23,4 @@ Skyline refuses any change to code that mentions sponsored messages, because Tel
 
 ## Source
 
-Skyline is licensed GPL-3.0. The pinned upstream revision, the patches and the build script are in `agent-native/mods/telegram` of this repository, and every download, including your rebuilds, carries a copy.
+Skyline is licensed GPL-3.0. The pinned upstream revision, the patches and the build script are in [the Agent-Native repository](https://github.com/BuilderIO/agent-native/tree/main/mods/telegram), and every download, including your rebuilds, carries a copy.

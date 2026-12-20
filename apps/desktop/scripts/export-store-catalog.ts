@@ -374,7 +374,7 @@ const makeStoreCatalog = Effect.fn("StoreCatalog.make")(function* () {
 });
 
 function packageAssets(mod: PackagedMod) {
-  const path = (filename: string) => `agent-native/mods/${mod.app}/${mod.id}/${filename}`;
+  const path = (filename: string) => `agent-native/upstream/mods/${mod.app}/${mod.id}/${filename}`;
   return {
     icon: path(mod.icon),
     screenshots: mod.screenshots.map(path),

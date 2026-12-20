@@ -1,4 +1,5 @@
-export const T3_GUEST_PREVIEW_CAPABILITY = "guest-preview-picker-v1" as const;
+import { T3_GUEST_PREVIEW_CAPABILITY } from "../../../../agent-native/upstream/packages/mods/desktop/previewCapability.ts";
+export { T3_GUEST_PREVIEW_CAPABILITY };
 
 export const t3GuestPreviewOpen = "launcher:t3:preview:open";
 export const t3GuestPreviewNavigate = "launcher:t3:preview:navigate";

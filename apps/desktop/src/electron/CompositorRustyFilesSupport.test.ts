@@ -146,7 +146,10 @@ describe.each(cases)("$id", (entry) => {
 
   it("matches the recorded release and accepts only the pinned managed copy", async () => {
     const manifest = NATIVE_EXTERNAL_APP_MANIFESTS[id];
-    const file = new URL(`../../../../agent-native/mods/${id}/source.json`, import.meta.url);
+    const file = new URL(
+      `../../../../agent-native/upstream/mods/${id}/source.json`,
+      import.meta.url,
+    );
     const source = JSON.parse(await NodeFSP.readFile(file, "utf8"));
     expect(source.upstream[entry.artifact]).toMatchObject({
       url: manifest.urls[0],

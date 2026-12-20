@@ -13,10 +13,16 @@ import {
   joinRoutes,
   missingIndexes,
   mods as drawdb,
-} from "./drawdbMods.ts";
+} from "../../../../../agent-native/upstream/packages/mods/desktop/localWeb/drawdbMods.ts";
 import { drawDBCopies } from "./drawdbStorage.ts";
-import { indexedEdges, mods as mermaid } from "./mermaidMods.ts";
-import { markdownTable, mods as stackedit } from "./stackeditMods.ts";
+import {
+  indexedEdges,
+  mods as mermaid,
+} from "../../../../../agent-native/upstream/packages/mods/desktop/localWeb/mermaidMods.ts";
+import {
+  markdownTable,
+  mods as stackedit,
+} from "../../../../../agent-native/upstream/packages/mods/desktop/localWeb/stackeditMods.ts";
 
 const tables = ["customers", 'order"s', "items", "regions"].map((name, id) => ({
   id,

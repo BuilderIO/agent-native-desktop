@@ -19,7 +19,10 @@ async function resolveHelper(prompt: boolean) {
     import.meta.dirname,
     NodePath.basename(import.meta.dirname) === "dist-electron" ? "../../.." : "../../../..",
   );
-  const source = NodePath.join(root, "agent-native/mods/ghostty/mods/toggle-tabs/ToggleTabs.swift");
+  const source = NodePath.join(
+    root,
+    "agent-native/upstream/mods/ghostty/mods/toggle-tabs/ToggleTabs.swift",
+  );
   await NodeFSP.access(source);
   return { file: "/usr/bin/swift", args: [source] };
 }

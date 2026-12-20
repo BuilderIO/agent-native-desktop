@@ -1,7 +1,7 @@
 import "../../../test/storeAgent";
 import "~/index.css";
-import sidebarPatch from "../../../../../agent-native/mods/t3/simple-sidebar/changes.patch?raw";
-import pickerPatch from "../../../../../agent-native/mods/t3/browser-element-picker/changes.patch?raw";
+import sidebarPatch from "../../../../../agent-native/upstream/mods/t3/simple-sidebar/changes.patch?raw";
+import pickerPatch from "../../../../../agent-native/upstream/mods/t3/browser-element-picker/changes.patch?raw";
 import { sourcePackages } from "@agent-native/shell/sourcePackages";
 import {
   DESKTOP_WORKSPACES,

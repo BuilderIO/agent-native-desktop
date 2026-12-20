@@ -177,7 +177,7 @@ describe("Audacity Nyquist mods", () => {
   it("ships balanced Nyquist plug-ins that match the Store patches", async () => {
     const modsRoot = NodePath.resolve(
       import.meta.dirname,
-      "../../../../agent-native/mods/audacity",
+      "../../../../agent-native/upstream/mods/audacity",
     );
     for (const [dir, file, text] of [
       ["audacity-detect-plosives", AUDACITY_DETECT_PLOSIVES_FILENAME, buildDetectPlosivesNy()],

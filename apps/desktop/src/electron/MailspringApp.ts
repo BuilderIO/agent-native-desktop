@@ -14,7 +14,10 @@ import {
   resolveMailspringAgentLink,
   type MailspringProbe,
 } from "@t3tools/shared/mailspringLocalAgents";
-import { readModPackage, type ModPackage } from "../../../../agent-native/modPackage.ts";
+import {
+  readModPackage,
+  type ModPackage,
+} from "../../../../agent-native/upstream/packages/mods/desktop/modPackage.ts";
 
 const execFileAsync = NodeUtil.promisify(NodeChildProcess.execFile);
 
@@ -65,7 +68,7 @@ export interface MailspringRelease {
   readonly basePatchSha256: string;
   /** Hashes of the trimmed source diff of earlier reviewed patches. A build that still matches one is moved to the current patch. */
   readonly supersededPatchSha256: readonly string[];
-  /** Canonical digest of the reviewed keyboard-triage unified mod package (`agent-native/modPackage.ts`). */
+  /** Canonical digest of the reviewed keyboard-triage unified mod package (`agent-native/upstream/packages/mods/desktop/modPackage.ts`). */
   readonly modPackageDigest?: string | undefined;
   /** Canonical digest of the reviewed mailspring-smart-followups unified mod package. */
   readonly smartFollowupsPackageDigest?: string | undefined;

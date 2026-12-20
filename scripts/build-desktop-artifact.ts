@@ -1017,7 +1017,7 @@ export const STAGE_INSTALL_ARGS = ["install", "--prod"] as const;
 export const DESKTOP_ELECTRON_LANGUAGES = ["en-US"] as const;
 const editorResources = [
   { from: MOD_AUTHORING_SKILL_DIR, to: MOD_AUTHORING_SKILL_DIR },
-  { from: "agent-native/mods", to: "editor-mods" },
+  { from: "agent-native/upstream/mods", to: "editor-mods" },
 ] as const;
 type EditorResource = (typeof editorResources)[number];
 

@@ -15,9 +15,12 @@ import { LOCAL_WEB_TOKEN_HEADER, startLocalWebGateway } from "../LocalWebGateway
 import { downloadPinned, verifyTool } from "../T3BuildTools.ts";
 import { trackedAssets } from "./liveMods.ts";
 import { importDrawDB } from "./drawdbStorage.ts";
-import { mods as drawdb, updateDrawMods } from "./drawdbMods.ts";
-import { mods as mermaid } from "./mermaidMods.ts";
-import { mods as stackedit } from "./stackeditMods.ts";
+import {
+  mods as drawdb,
+  updateDrawMods,
+} from "../../../../../agent-native/upstream/packages/mods/desktop/localWeb/drawdbMods.ts";
+import { mods as mermaid } from "../../../../../agent-native/upstream/packages/mods/desktop/localWeb/mermaidMods.ts";
+import { mods as stackedit } from "../../../../../agent-native/upstream/packages/mods/desktop/localWeb/stackeditMods.ts";
 import { connectEditor, type StaticEditor } from "./staticEditors.ts";
 
 const catalogs = { drawdb, stackedit, mermaid };

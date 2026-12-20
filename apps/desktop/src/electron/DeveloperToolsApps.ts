@@ -107,8 +107,8 @@ export function defaultDeveloperToolsModsRoot(): string {
   const resourcesPath = (process as NodeJS.Process & { resourcesPath?: string }).resourcesPath;
   const candidates = [
     ...(resourcesPath ? [NodePath.join(resourcesPath, "editor-mods")] : []),
-    NodePath.resolve(here, "../../../../agent-native/mods"),
-    NodePath.resolve(process.cwd(), "agent-native/mods"),
+    NodePath.resolve(here, "../../../../agent-native/upstream/mods"),
+    NodePath.resolve(process.cwd(), "agent-native/upstream/mods"),
   ];
   for (const candidate of candidates) {
     if (NodeFS.existsSync(candidate)) return candidate;

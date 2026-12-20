@@ -7,10 +7,13 @@ import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import * as NodeUtil from "node:util";
-import { readModPackage } from "../../agent-native/modPackage.ts";
+import { readModPackage } from "../../agent-native/upstream/packages/mods/desktop/modPackage.ts";
 
 const here = import.meta.dirname;
-const defaultPackage = NodePath.resolve(here, "../../agent-native/mods/dbeaver/dbeaver-assistant");
+const defaultPackage = NodePath.resolve(
+  here,
+  "../../agent-native/upstream/mods/dbeaver/dbeaver-assistant",
+);
 const { values } = NodeUtil.parseArgs({
   options: {
     jdk: { type: "string" },
@@ -28,7 +31,7 @@ const pkg = readModPackage(packageDir);
 const mermaid = pkg.manifest.id === "dbeaver-copy-mermaid";
 const compare = pkg.manifest.id === "dbeaver-compare-results";
 const plugin = compare ? "compare" : mermaid ? "mermaid" : "assistant";
-const committed = NodePath.resolve(here, `../../agent-native/mods/dbeaver/${plugin}.jar`);
+const committed = NodePath.resolve(here, `../../agent-native/upstream/mods/dbeaver/${plugin}.jar`);
 if (
   pkg.manifest.app !== "dbeaver" ||
   (!compare && !mermaid && pkg.manifest.id !== "dbeaver-assistant") ||

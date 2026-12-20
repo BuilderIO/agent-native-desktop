@@ -7,7 +7,10 @@ import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import { createLocalWebApp, localWebEnv, seedProfileFiles } from "../LocalWebApp.ts";
 import { createLocalWebApps } from "./index.ts";
-import { ignoreMatcher, ignoreScript } from "./syncthingIgnores.ts";
+import {
+  ignoreMatcher,
+  ignoreScript,
+} from "../../../../../agent-native/upstream/packages/mods/desktop/localWeb/syncthingIgnores.ts";
 import { helpScript, privateConfig, syncthing } from "./syncthing.ts";
 
 vi.mock("../AppTab.ts", () => ({ createAppTab: (app: unknown) => app }));

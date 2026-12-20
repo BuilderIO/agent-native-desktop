@@ -7,7 +7,7 @@ import * as NodePath from "node:path";
 import JSZip from "jszip";
 import { expect, it } from "vite-plus/test";
 
-const mods = NodePath.resolve(import.meta.dirname, "../agent-native/mods/dbeaver");
+const mods = NodePath.resolve(import.meta.dirname, "../agent-native/upstream/mods/dbeaver");
 const buildScript = NodePath.resolve(import.meta.dirname, "../native/dbeaver-assistant/build.ts");
 
 async function inspectAssistantJar(bytes: Buffer) {

@@ -23,7 +23,7 @@ import { createLauncherPackages } from "./LauncherPackages.ts";
 import { createSourceLauncher } from "./SourceLauncher.ts";
 
 const execFile = NodeUtil.promisify(NodeChildProcess.execFile);
-const mods = NodePath.join(import.meta.dirname, "../../../../agent-native/mods/telegram");
+const mods = NodePath.join(import.meta.dirname, "../../../../agent-native/upstream/mods/telegram");
 
 const edit = (file: string, from: string, to: string) =>
   [

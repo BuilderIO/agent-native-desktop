@@ -10,7 +10,7 @@ import {
   plannotatorTextSizeScript,
   plannotatorMods,
   updatePlannotatorMods,
-} from "./plannotatorMods.ts";
+} from "../../../../../agent-native/upstream/packages/mods/desktop/localWeb/plannotatorMods.ts";
 
 afterEach(() => vi.useRealTimers());
 

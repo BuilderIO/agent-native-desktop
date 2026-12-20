@@ -21,7 +21,7 @@ import {
   type MailspringRelease,
   type MailspringRunner,
 } from "./MailspringApp.ts";
-import { readModPackage } from "../../../../agent-native/modPackage.ts";
+import { readModPackage } from "../../../../agent-native/upstream/packages/mods/desktop/modPackage.ts";
 
 const execFile = NodeUtil.promisify(NodeChildProcess.execFile);
 const cleanup: string[] = [];
@@ -204,15 +204,15 @@ async function makeRunner(mods: string, overrides: Partial<MailspringRunner> = {
 
 const REVIEWED_PATCH = NodePath.join(
   import.meta.dirname,
-  "../../../../agent-native/mods/mailspring/001-standalone.patch",
+  "../../../../agent-native/upstream/mods/mailspring/001-standalone.patch",
 );
 const REVIEWED_KEYBOARD_MOD = NodePath.join(
   import.meta.dirname,
-  "../../../../agent-native/mods/mailspring/keyboard-triage",
+  "../../../../agent-native/upstream/mods/mailspring/keyboard-triage",
 );
 const REVIEWED_SMART_FOLLOWUPS_MOD = NodePath.join(
   import.meta.dirname,
-  "../../../../agent-native/mods/mailspring/mailspring-smart-followups",
+  "../../../../agent-native/upstream/mods/mailspring/mailspring-smart-followups",
 );
 
 describe("the reviewed Mailspring patch", () => {

@@ -1,11 +1,7 @@
 import { contextBridge, ipcRenderer } from "electron";
 
-export interface GhosttyHudProviderInfo {
-  readonly provider: "claude" | "chatgpt";
-  readonly displayName: string;
-  readonly connected: boolean;
-  readonly model: string | null;
-}
+import type { GhosttyHudProviderInfo } from "../../../agent-native/upstream/packages/mods/desktop/GhosttyStandaloneCli.ts";
+export type { GhosttyHudProviderInfo } from "../../../agent-native/upstream/packages/mods/desktop/GhosttyStandaloneCli.ts";
 
 export interface GhosttyHudStatePayload {
   readonly mode: "natural-language-terminal" | "fix-this-error";

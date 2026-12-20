@@ -1,1 +1,0 @@
-globalThis.browserToolsEnabled = null;

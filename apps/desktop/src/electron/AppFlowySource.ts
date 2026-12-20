@@ -17,7 +17,7 @@ const execFileAsync = NodeUtil.promisify(NodeChildProcess.execFile);
 
 /**
  * The upstream source at the commit that built the pinned release (AGPL-3.0). A built edition is a modified
- * work, so its corresponding source is this commit plus the reviewed patches in agent-native/mods/appflowy.
+ * work, so its corresponding source is this commit plus the reviewed patches in agent-native/upstream/mods/appflowy.
  */
 export const APPFLOWY_SOURCE = {
   kind: "dart",
@@ -127,7 +127,7 @@ export interface AppFlowySourceOptions {
   readonly findGit: () => Promise<AppFlowyGit | undefined>;
   readonly installGit: () => Promise<void>;
   readonly gitDownload: { readonly title: string; readonly bytes: number };
-  /** The bundled folder holding the reviewed patches (agent-native/mods/appflowy). */
+  /** The bundled folder holding the reviewed patches (agent-native/upstream/mods/appflowy). */
   readonly patchesDir: () => string | undefined;
   readonly exec?: AppFlowySourceExec;
   readonly prepareTools?: (

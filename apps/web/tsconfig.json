@@ -29,6 +29,7 @@
     ]
   },
   "include": [
+    "../../agent-native/upstream/packages/mods/desktop/store/runtimeMods.ts",
     "src",
     "vite",
     "vite.config.ts",

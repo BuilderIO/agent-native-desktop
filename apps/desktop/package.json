@@ -9,6 +9,8 @@
     "start": "node scripts/start-electron.mjs",
     "test": "vp test run --passWithNoTests",
     "i18n:generate": "gt generate",
+    "verify:audio": "node scripts/verify-audio.ts",
+    "verify:music": "node --test scripts/verify-music.ts",
     "verify:native-external-e2e": "node scripts/verify-native-external-e2e.ts",
     "verify:store-journey-headless": "node scripts/verify-store-journey-headless.ts"
   },

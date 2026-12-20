@@ -16,7 +16,7 @@ import {
   stopLocalWebRuntime,
 } from "./LocalWebApp.ts";
 import { LOCAL_WEB_TOKEN_HEADER } from "./LocalWebGateway.ts";
-import { answerMods } from "./localWeb/openWebuiMods.ts";
+import { answerMods } from "../../../../agent-native/upstream/packages/mods/desktop/localWeb/openWebuiMods.ts";
 import type { LocalWebManifest } from "./LocalWebManifest.ts";
 import { unpackPinnedTool } from "./T3BuildTools.ts";
 

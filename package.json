@@ -81,7 +81,7 @@
   },
   "type": "module",
   "scripts": {
-    "prepare": "vp config --no-agent",
+    "prepare": "node agent-native/sync-mods.ts && vp config --no-agent",
     "dev": "node scripts/dev-runner.ts dev",
     "profile:startup": "node scripts/profile-startup.mjs",
     "dev:share": "node scripts/dev-runner.ts dev --share",
@@ -152,6 +152,7 @@
     "@effect/tsgo": "0.67.1",
     "@shadcn/lint": "0.1.5",
     "@types/node": "catalog:",
+    "gt-i18n": "2.0.0-samsara.15",
     "knip": "6.34.0",
     "vite-plus": "catalog:"
   },

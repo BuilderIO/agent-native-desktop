@@ -3,7 +3,7 @@ import * as NodeCrypto from "node:crypto";
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
-import { readModPackage } from "../../../../agent-native/modPackage.ts";
+import { readModPackage } from "../../../../agent-native/upstream/packages/mods/desktop/modPackage.ts";
 import { readSourceModFile } from "./SourceModStore.ts";
 import {
   extractPatchFiles,
