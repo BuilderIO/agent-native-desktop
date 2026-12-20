@@ -427,6 +427,9 @@ it("isolates a requested change from an earlier session's unrelated change", asy
   );
   expect(guide.split(skill.trim())).toHaveLength(2);
   expect(guide).toContain("Never publish");
+  expect(guide).toContain("alert(), confirm() and prompt()");
+  expect(guide).toContain("in-app");
+  expect(guide).toContain("visible result");
   expect(guide).toContain("representative screenshots using a synthetic example");
 
   await write(b!.patch, [b!]);

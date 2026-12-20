@@ -2382,6 +2382,7 @@ describe("agent_native_app_open", () => {
                     prepared: true,
                     workspace: "/managed/" + appId,
                   });
+                  expect(text(result)).toContain("in-app");
                   expect(invocations).toHaveLength(index + 1);
                   expect(invocations[index]).toMatchObject({
                     operation: "workspaceApp",
@@ -2664,6 +2665,8 @@ describe("agent_native_app_open", () => {
           expect(result.structuredContent).toMatchObject({ applied: true, loaded: true });
           expect(result.content.map((entry) => entry.type)).toEqual(["text", "image"]);
           expect(text(result)).toContain("fix anything wrong in this chat");
+          expect(text(result)).toContain("visible effect");
+          expect(text(result)).toContain("unverified");
           expect(text(result)).not.toContain(appPng);
           expect(invocations.map((item) => item.input)).toEqual([
             {
@@ -2771,6 +2774,7 @@ describe("agent_native_app_open", () => {
           expect(result.structuredContent).toMatchObject({ applied: true, loaded: true });
           expect(result.content.map((entry) => entry.type)).toEqual(["text"]);
           expect(text(result)).not.toContain("agent_native_screenshot");
+          expect(text(result)).toContain("untested behavior as unverified");
           expect(invocations).toHaveLength(1);
         }),
       [],
