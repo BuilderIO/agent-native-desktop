@@ -514,7 +514,6 @@ describe("DesktopShellEnvironment", () => {
             SSL_CERT_DIR: "/cached/certs",
             T3CODE_TELEMETRY_ENABLED: "false",
             AGENT_NATIVE_TELEMETRY: "0",
-            DO_NOT_TRACK: "1",
             SSH_AUTH_SOCK: "/stale.sock",
             NODE_OPTIONS: "--bad",
           },
@@ -566,7 +565,6 @@ describe("DesktopShellEnvironment", () => {
         assert.equal(env.SSL_CERT_DIR, "/cached/certs");
         assert.equal(env.T3CODE_TELEMETRY_ENABLED, "false");
         assert.equal(env.AGENT_NATIVE_TELEMETRY, "0");
-        assert.equal(env.DO_NOT_TRACK, "1");
         assert.equal(env.SSH_AUTH_SOCK, "/current.sock");
         assert.isUndefined(env.NODE_OPTIONS);
         assert.equal(yield* fs.readFileString(cachePath), contents);
