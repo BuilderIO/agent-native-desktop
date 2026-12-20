@@ -3537,7 +3537,6 @@ export const validateWindowsPackagedPayload = Effect.fn(
 }) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
-  const fileLimit = input.fileLimit ?? WINDOWS_PACKAGED_PAYLOAD_FILE_LIMIT;
   const isFile = (filePath: string) =>
     fs.stat(filePath).pipe(
       Effect.map((stat) => stat.type === "File"),
@@ -3724,6 +3723,14 @@ export const validateWindowsPackagedPayload = Effect.fn(
     }
   }
 
+  // Native afterPack runs emit one bytecode file per loaded server module. Cross builds skip it.
+  const cacheDir = path.join(resourcesDir, "server-compile-cache");
+  const cacheFiles = (yield* isFile(path.join(cacheDir, "manifest.json")))
+    ? (yield* fs.readDirectory(cacheDir)).filter(
+        (name) => name === "manifest.json" || /^[a-f0-9]{8}$/.test(name),
+      ).length
+    : 0;
+  const fileLimit = (input.fileLimit ?? WINDOWS_PACKAGED_PAYLOAD_FILE_LIMIT) + cacheFiles;
   const fileCount = yield* countPayloadFiles(packagedAppDir);
   if (fileCount > fileLimit) {
     return yield* new WindowsPackagedPayloadValidationError({

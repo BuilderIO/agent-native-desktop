@@ -1944,6 +1944,43 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
     ),
   );
 
+  it.effect("budgets prepared Windows server bytecode separately from loose app files", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const fixture = yield* makeWindowsPayloadFixture({ copyUnpackedNatives: true });
+        const options = {
+          stageDistDir: fixture.stageDistDir,
+          appExecutableName: fixture.appExecutableName,
+          targetArch: "x64",
+          appVersion: WINDOWS_PAYLOAD_FIXTURE_VERSION,
+        } as const;
+        const { fileCount: fileLimit } = yield* validateWindowsPackagedPayload(options);
+        const cache = path.join(fixture.packagedAppDir, "resources", "server-compile-cache");
+        yield* fs.makeDirectory(cache);
+        yield* fs.writeFileString(
+          path.join(cache, "manifest.json"),
+          JSON.stringify({
+            format: 1,
+            runtime: "fixture",
+            entries: [{ module: "server.asar/apps/server/dist/bin.mjs", file: "1234abcd" }],
+          }),
+        );
+        yield* fs.writeFileString(path.join(cache, "1234abcd"), "bytecode");
+        const result = yield* validateWindowsPackagedPayload({ ...options, fileLimit });
+        assert.equal(result.fileCount, fileLimit + 2);
+
+        yield* fs.writeFileString(path.join(cache, "unexpected.js"), "extra");
+        const error = yield* validateWindowsPackagedPayload({ ...options, fileLimit }).pipe(
+          Effect.flip,
+        );
+        assert.instanceOf(error, WindowsPackagedPayloadValidationError);
+        assert.equal(error.reason, "file-limit-exceeded");
+      }),
+    ).pipe(Effect.provideService(HostProcess.Platform, "linux")),
+  );
+
   it.effect("rejects a Windows payload that regresses above the file-count budget", () =>
     Effect.scoped(
       Effect.gen(function* () {
