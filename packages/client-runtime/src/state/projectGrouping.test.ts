@@ -743,7 +743,7 @@ describe("resolveProjectDisplayTitle", () => {
         projects: subfolderRenameGroupProjects,
         settings: settings("repository"),
       })[0]?.label,
-    ).toBe("T3 Code");
+    ).toBe("Agent-Native");
     const staleDuplicate = checkout("stale", "/work/t3code", {
       title: "t3code",
       updatedAt: "2025-12-31T00:00:00.000Z",
