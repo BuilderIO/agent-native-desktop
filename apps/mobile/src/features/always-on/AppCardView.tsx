@@ -119,7 +119,7 @@ export function AppCardView(props: {
             <Text className="text-xs text-foreground-muted">{card.app}</Text>
             {card.status === "snoozed" ? (
               <Text className="rounded-full bg-subtle px-2 py-0.5 text-2xs text-foreground-secondary">
-                {gt("Snoozed")}
+                {gt`Snoozed`}
               </Text>
             ) : null}
           </View>
@@ -149,15 +149,15 @@ export function AppCardView(props: {
               </View>
               {question.allowNote ? (
                 <TextInput
-                  accessibilityLabel={gt("Optional note")}
-                  placeholder={gt("Add a note")}
+                  accessibilityLabel={gt`Optional note`}
+                  placeholder={gt`Add a note`}
                   value={answerNote}
                   onChangeText={setAnswerNote}
                   className="min-h-20 rounded-xl border border-border bg-card p-3 text-sm text-foreground"
                 />
               ) : null}
               <Button
-                label={gt("Submit answer")}
+                label={gt`Submit answer`}
                 tone="primary"
                 fullWidth
                 disabled={selectedAnswer === null && answerNote.trim().length === 0}
@@ -173,7 +173,7 @@ export function AppCardView(props: {
           </Text>
           {(props.editable || card.cardKind === "slack_reply") && !completed ? (
             <TextInput
-              accessibilityLabel={gt("Draft")}
+              accessibilityLabel={gt`Draft`}
               multiline
               textAlignVertical="top"
               value={props.onDraftChange ? appCardPayloadText(card, "draft") : draft}
@@ -212,8 +212,8 @@ export function AppCardActions(props: {
         />
       )}
       <View className="flex-row justify-center gap-8">
-        <Button label={gt("Edit")} tone="text" size="compact" onPress={props.onEdit} />
-        <Button label={gt("Snooze")} tone="text" size="compact" onPress={props.onSnooze} />
+        <Button label={gt`Edit`} tone="text" size="compact" onPress={props.onEdit} />
+        <Button label={gt`Snooze`} tone="text" size="compact" onPress={props.onSnooze} />
       </View>
     </View>
   );

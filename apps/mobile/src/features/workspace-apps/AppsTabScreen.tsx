@@ -56,7 +56,7 @@ function RunningAppCard(props: {
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={gt("Switch to {name}", { name: props.app.name })}
+      accessibilityLabel={gt`Switch to ${{ name: props.app.name }}`}
       onPress={() => {
         void Haptics.selectionAsync().catch(() => {});
         props.onOpen(props.app);
@@ -76,7 +76,7 @@ function RunningAppCard(props: {
         )}
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel={gt("Close {name}", { name: props.app.name })}
+          accessibilityLabel={gt`Close ${{ name: props.app.name }}`}
           hitSlop={6}
           onPress={(event) => {
             event.stopPropagation();
@@ -128,7 +128,7 @@ export function AppsTabScreen() {
   const recipeCard = (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={gt("Open Recipes")}
+      accessibilityLabel={gt`Open Recipes`}
       onPress={() => setShowRecipes(true)}
       className="flex-row items-center justify-between rounded-2xl border border-border bg-card px-4 py-3 active:opacity-80"
     >
@@ -201,9 +201,9 @@ export function AppsTabScreen() {
             <SegmentedControl<LauncherTab>
               role="tab"
               options={[
-                { value: "library", label: gt("My Apps") },
-                { value: "store", label: gt("App Store") },
-                { value: "mods", label: gt("Mods") },
+                { value: "library", label: gt`My Apps` },
+                { value: "store", label: gt`App Store` },
+                { value: "mods", label: gt`Mods` },
               ]}
               selected={tab}
               onSelect={(next) => {
@@ -217,9 +217,9 @@ export function AppsTabScreen() {
             <SearchField
               autoFocus={false}
               inputRef={searchRef}
-              accessibilityLabel={tab === "mods" ? gt("Search mods") : gt("Search apps")}
-              clearAccessibilityLabel={gt("Clear search")}
-              placeholder={tab === "mods" ? gt("Search mods") : gt("Search apps")}
+              accessibilityLabel={tab === "mods" ? gt`Search mods` : gt`Search apps`}
+              clearAccessibilityLabel={gt`Clear search`}
+              placeholder={tab === "mods" ? gt`Search mods` : gt`Search apps`}
               value={query}
               onChangeText={setQuery}
             />
@@ -338,7 +338,7 @@ export function AppsTabScreen() {
                               actions={[
                                 {
                                   id: "disconnect",
-                                  title: gt("Disconnect workspace"),
+                                  title: gt`Disconnect workspace`,
                                   image: "trash",
                                   attributes: { destructive: true as const },
                                 },
@@ -354,7 +354,7 @@ export function AppsTabScreen() {
                             >
                               <Pressable
                                 accessibilityRole="button"
-                                accessibilityLabel={gt("Workspace options")}
+                                accessibilityLabel={gt`Workspace options`}
                                 hitSlop={8}
                                 onPress={() => {}}
                                 className="size-7 items-center justify-center rounded-full bg-subtle active:opacity-70"
@@ -393,11 +393,11 @@ export function AppsTabScreen() {
           {tab === "library" ? (
             <View className="flex-row flex-wrap items-center justify-center gap-2 pt-4">
               <Button
-                label={gt("Connect workspace")}
+                label={gt`Connect workspace`}
                 icon="plus"
                 size="compact"
                 tone="text"
-                accessibilityLabel={gt("Connect workspace")}
+                accessibilityLabel={gt`Connect workspace`}
                 onPress={() => {
                   void Haptics.selectionAsync().catch(() => {});
                   setConnectOpen(true);
@@ -407,8 +407,8 @@ export function AppsTabScreen() {
                 <Button
                   size="compact"
                   tone="text"
-                  label={gt("Recipes")}
-                  accessibilityLabel={gt("Open Recipes")}
+                  label={gt`Recipes`}
+                  accessibilityLabel={gt`Open Recipes`}
                   onPress={() => setShowRecipes(true)}
                 />
               ) : null}
@@ -498,7 +498,7 @@ function MobileRecipesScreen(props: { readonly onBack: () => void }) {
     >
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel={gt("Back to Apps")}
+        accessibilityLabel={gt`Back to Apps`}
         onPress={props.onBack}
         className="self-start rounded-full bg-subtle px-3 py-2"
       >
@@ -514,7 +514,7 @@ function MobileRecipesScreen(props: { readonly onBack: () => void }) {
           <T>Connect your apps with ready-to-customize workflows.</T>
         </Text>
       </View>
-      <SettingsSection title={gt("Built-in recipes")}>
+      <SettingsSection title={gt`Built-in recipes`}>
         {MOBILE_RECIPES.map((recipe) => (
           <View
             key={recipe.id}
@@ -535,7 +535,7 @@ function MobileRecipesScreen(props: { readonly onBack: () => void }) {
             />
             <Text className="px-3 text-xs text-foreground-muted">{m(recipe.apps)}</Text>
             <Button
-              label={gt("Ask Advisor")}
+              label={gt`Ask Advisor`}
               icon="robot"
               size="compact"
               tone="secondary"

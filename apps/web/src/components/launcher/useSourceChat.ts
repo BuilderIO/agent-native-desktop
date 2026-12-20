@@ -90,10 +90,10 @@ export function useSourceChat(sourceMod = false) {
     const platform = window.desktopBridge?.getClientPlatform();
     const { workspace: local, newThread: createDraft } = currentHandlers();
     if (!local.ready || !isPlatform(platform)) {
-      throw new Error(gt("This computer's server is not connected yet"));
+      throw new Error(gt`This computer's server is not connected yet`);
     }
     if (!isAbsolutePath(workspacePath)) {
-      throw new Error(gt("Agent-Native could not read the folder's path."));
+      throw new Error(gt`Agent-Native could not read the folder's path.`);
     }
     const response = await local.open(
       {
@@ -140,7 +140,7 @@ export function useSourceChat(sourceMod = false) {
             )
           : sourceMod && prompt
             ? modContext(
-                heading && heading !== prompt && heading.includes(" · ") ? heading : gt("Mods"),
+                heading && heading !== prompt && heading.includes(" · ") ? heading : gt`Mods`,
                 prompt,
               )
             : undefined;

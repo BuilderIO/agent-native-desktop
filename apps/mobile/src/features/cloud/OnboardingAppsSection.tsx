@@ -46,11 +46,11 @@ function OnboardingAppsRows({ environmentId }: { readonly environmentId: Environ
     }),
   );
   const names = {
-    mail: gt("Gmail"),
-    calendar: gt("Google Calendar"),
-    content: gt("Notion"),
-    slack: gt("Slack"),
-    github: gt("GitHub"),
+    mail: gt`Gmail`,
+    calendar: gt`Google Calendar`,
+    content: gt`Notion`,
+    slack: gt`Slack`,
+    github: gt`GitHub`,
   };
 
   // A row needs its app in this workspace's catalog; Merge is absent until Dispatch lists it.
@@ -65,16 +65,16 @@ function OnboardingAppsRows({ environmentId }: { readonly environmentId: Environ
   if (rows.length === 0) return null;
 
   return (
-    <ListSection title={gt("Connect your apps")}>
+    <ListSection title={gt`Connect your apps`}>
       {rows.map(({ key, app, status }, index) => {
         const canRetry = status === "unknown" || status === "reconnect";
         const description =
           status === "reconnect"
-            ? gt("Connection expired")
+            ? gt`Connection expired`
             : status === "unknown"
-              ? gt("Could not check connection")
+              ? gt`Could not check connection`
               : key === "slack"
-                ? gt("Alpha, your Slack admin may need to approve")
+                ? gt`Alpha, your Slack admin may need to approve`
                 : undefined;
         return (
           <View key={key} className={index > 0 ? "border-t border-border-subtle" : undefined}>
@@ -89,7 +89,7 @@ function OnboardingAppsRows({ environmentId }: { readonly environmentId: Environ
                     size={16}
                     tintColorClassName="accent-icon"
                     type="monochrome"
-                    accessibilityLabel={gt("Connected")}
+                    accessibilityLabel={gt`Connected`}
                   />
                 ) : status === "syncing" || status === "checking" ? (
                   <AppActivityIndicator />
@@ -97,14 +97,14 @@ function OnboardingAppsRows({ environmentId }: { readonly environmentId: Environ
                   <View className="flex-row items-center gap-2">
                     {canRetry ? (
                       <Button
-                        label={gt("Retry")}
+                        label={gt`Retry`}
                         tone="secondary"
                         size="compact"
                         onPress={query.refresh}
                       />
                     ) : null}
                     <Button
-                      label={gt("Connect")}
+                      label={gt`Connect`}
                       tone="primary"
                       size="compact"
                       onPress={() => {

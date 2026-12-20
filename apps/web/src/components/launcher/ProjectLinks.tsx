@@ -18,10 +18,7 @@ export function GitHubStars({ app }: { readonly app: ArtcraftApp }) {
   const gt = useGT();
   const count = starCount(app);
   if (count === undefined) return null;
-  const description = gt("{count} GitHub stars on {date}", {
-    count: count.toLocaleString(),
-    date: snapshot.asOf,
-  });
+  const description = gt`${{ count: count.toLocaleString() }} GitHub stars on ${{ date: snapshot.asOf }}`;
   return (
     <Tooltip>
       <TooltipTrigger
@@ -121,7 +118,7 @@ export function ProjectLinks({ app }: { app?: ArtcraftApp }) {
         target="_blank"
       >
         <GlobeIcon aria-hidden="true" className="size-3.5" />
-        {site ? gt("Project website") : gt("Project README")}
+        {site ? gt`Project website` : gt`Project README`}
       </a>
       <a
         className="inline-flex items-center gap-1.5 py-1 transition-colors hover:text-foreground focus-visible:text-foreground"
@@ -130,7 +127,7 @@ export function ProjectLinks({ app }: { app?: ArtcraftApp }) {
         target="_blank"
       >
         <CodeXmlIcon aria-hidden="true" className="size-3.5" />
-        {app ? gt("GitHub repository") : gt("Framework on GitHub")}
+        {app ? gt`GitHub repository` : gt`Framework on GitHub`}
       </a>
     </div>
   );

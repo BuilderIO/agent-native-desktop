@@ -30,12 +30,12 @@ export function useMacShortcutMenu(spec: MacAppSpec | null) {
       <MenuItem disabled={shortcut.disabled} onClick={shortcut.toggle}>
         {shortcut.installed ? <UnlinkIcon /> : <LinkIcon />}
         {shortcut.installed === undefined
-          ? gt("Checking Mac shortcut…")
+          ? gt`Checking Mac shortcut…`
           : shortcut.installed === null
-            ? gt("Mac shortcut unavailable")
+            ? gt`Mac shortcut unavailable`
             : shortcut.installed
-              ? gt("Remove Mac shortcut")
-              : gt("Add Mac shortcut")}
+              ? gt`Remove Mac shortcut`
+              : gt`Add Mac shortcut`}
       </MenuItem>
     ),
   };

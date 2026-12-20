@@ -46,7 +46,7 @@ export function ReviewedPreviewNotice({ items }: { items: readonly ReviewedMod[]
   if (!items.some(previewLocked)) return null;
   return (
     <p role="status" className="text-xs leading-relaxed text-muted-foreground">
-      {gt("Save or discard your unsaved edits in Custom mods first.")}
+      {gt`Save or discard your unsaved edits in Custom mods first.`}
     </p>
   );
 }
@@ -74,7 +74,7 @@ export function useReviewedError(item: ReviewedMod) {
   const m = useMessages();
   const gt = useGT();
   if (item.installChat || savedUpdate(item)) return;
-  if (item.connectAI) return gt("Connect AI to finish installing {name}", { name: item.name });
+  if (item.connectAI) return gt`Connect AI to finish installing ${{ name: item.name }}`;
   if ((item.canAdapt && !item.installed) || item.submitting) return;
   if (item.phase !== "failed") {
     if (item.installed || previewLocked(item)) return;
@@ -110,22 +110,20 @@ export function firstSetupNote(
     return undefined;
   // The host names what it is doing. Without a report, the installer's own phase decides.
   const building = stage === "building" || (!stage && item.phase === "building");
-  if (stage === "installing") return gt("Setting up build tools. Happens once.");
+  if (stage === "installing") return gt`Setting up build tools. Happens once.`;
   if (building) {
     if (timing && !timing.cold && timing.lastMs !== undefined)
-      return gt("Last build took {duration}.", {
-        duration: roughDuration(gt, timing.lastMs),
-      });
-    if (timing?.cold) return gt("Slowest the first time. Then seconds.");
-    return gt("Building the app.");
+      return gt`Last build took ${{ duration: roughDuration(gt, timing.lastMs) }}.`;
+    if (timing?.cold) return gt`Slowest the first time. Then seconds.`;
+    return gt`Building the app.`;
   }
-  return gt("Downloading app files. Happens once.");
+  return gt`Downloading app files. Happens once.`;
 }
 /** While an agent combines this mod with one already installed, say what happens and in what order. */
 function repairNote(item: ReviewedMod, gt: ReturnType<typeof useGT>) {
   const running = item.phase === "preparing" || item.phase === "building";
   if (!item.adaptationChat || !running || item.installed || item.stopping) return undefined;
-  return gt("Overlap found.");
+  return gt`Overlap found.`;
 }
 export function useFirstSetupNote(item: ReviewedMod) {
   const gt = useGT();
@@ -149,20 +147,20 @@ function stepLabel(
 ) {
   switch (stage) {
     case "approval":
-      return gt("Waiting for approval");
+      return gt`Waiting for approval`;
     case "downloading":
-      return gt("Downloading");
+      return gt`Downloading`;
     case "installing":
-      return gt("Setting up tools");
+      return gt`Setting up tools`;
     case "building":
-      return gt("Building app");
+      return gt`Building app`;
     case "opening":
-      return gt("Opening");
+      return gt`Opening`;
     default:
       return phase === "building"
-        ? gt("Building app")
+        ? gt`Building app`
         : phase === "preparing"
-          ? gt("Applying mod")
+          ? gt`Applying mod`
           : fallback;
   }
 }
@@ -221,10 +219,10 @@ function modActionState(
     ...action,
     ...(singleUndo && {
       ...(item.undoError && { undoError: item.undoError }),
-      rollback: { label: gt("Roll back"), onSelect: () => void controller.undo(item.appId) },
+      rollback: { label: gt`Roll back`, onSelect: () => void controller.undo(item.appId) },
     }),
     ...(item.installed && {
-      remove: { label: gt("Remove"), onSelect: () => void controller.remove(item.id) },
+      remove: { label: gt`Remove`, onSelect: () => void controller.remove(item.id) },
     }),
   };
 }
@@ -236,46 +234,46 @@ function primaryAction(
   refreshing: boolean,
 ): ModActionState {
   const { id, phase } = item;
-  if (item.stopping) return { label: gt("Stopping…"), pending: true };
-  if (item.submitting) return { label: gt("Preparing…"), pending: true };
+  if (item.stopping) return { label: gt`Stopping…`, pending: true };
+  if (item.submitting) return { label: gt`Preparing…`, pending: true };
   if (phase === "preparing" || phase === "waiting" || phase === "building") {
     const progress = {
       pending: true,
       cancel: item.applying ? undefined : () => void controller.cancel(id),
       chat: item.adaptationChat,
     };
-    if (phase === "waiting") return { label: gt("Queued"), ...progress };
-    if (item.operation === "update") return { label: gt("Updating…"), ...progress };
-    if (item.operation === "remove") return { label: gt("Removing…"), ...progress };
-    if (item.operation === "undo") return { label: gt("Undoing…"), ...progress };
+    if (phase === "waiting") return { label: gt`Queued`, ...progress };
+    if (item.operation === "update") return { label: gt`Updating…`, ...progress };
+    if (item.operation === "remove") return { label: gt`Removing…`, ...progress };
+    if (item.operation === "undo") return { label: gt`Undoing…`, ...progress };
     return {
-      label: phase === "building" ? gt("Installing…") : gt("Preparing…"),
+      label: phase === "building" ? gt`Installing…` : gt`Preparing…`,
       ...progress,
     };
   }
-  if (controller.error && !controller.busy) return { label: gt("Could not load mods.") };
+  if (controller.error && !controller.busy) return { label: gt`Could not load mods.` };
   if (item.canAdapt && !item.installed && !item.connectAI)
-    return { label: gt("Get"), adapt: true, run: () => void controller.install([id]) };
+    return { label: gt`Get`, adapt: true, run: () => void controller.install([id]) };
   if (undoUnavailable(item)) return { label: "" };
   if (item.installChat && !item.installed)
-    return { label: gt("Get"), run: () => void controller.install([id]) };
+    return { label: gt`Get`, run: () => void controller.install([id]) };
   if (
     phase === "failed" ||
     (phase === "cancelled" && (!item.installed || item.operation !== "remove"))
   )
     return {
-      label: gt("Retry"),
+      label: gt`Retry`,
       retry: true,
       update: item.operation === "update",
       connectAI: item.connectAI,
       run: () => void controller.retry(id),
     };
-  if (item.reopenRequired && refreshing) return { label: gt("Refreshing…"), pending: true };
-  if (item.reopenRequired) return { label: gt("Reopen to finish updating"), reopen: true };
+  if (item.reopenRequired && refreshing) return { label: gt`Refreshing…`, pending: true };
+  if (item.reopenRequired) return { label: gt`Reopen to finish updating`, reopen: true };
   if (item.installed && item.updateAvailable)
-    return { label: gt("Update"), update: true, run: () => void controller.update(id) };
-  if (item.installed) return { label: gt("Installed"), ready: true };
-  return { label: gt("Get"), run: () => void controller.install([id]) };
+    return { label: gt`Update`, update: true, run: () => void controller.update(id) };
+  if (item.installed) return { label: gt`Installed`, ready: true };
+  return { label: gt`Get`, run: () => void controller.install([id]) };
 }
 
 // After reload there is no in-memory queue. A mod ID alone could point at a
@@ -320,7 +318,7 @@ function ViewChat({
   if (primary)
     return (
       <StoreActionButton installed={false} onClick={open}>
-        {gt("Continue in chat")}
+        {gt`Continue in chat`}
       </StoreActionButton>
     );
   return <ModChatLink onClick={open} progress={!!progress} />;
@@ -347,7 +345,7 @@ export function ReviewedButton({ action, item }: { action: ModActionState; item:
         installed={false}
         onClick={() => void openBackgroundAction(target, router)}
       >
-        {gt("Continue in chat")}
+        {gt`Continue in chat`}
       </StoreActionButton>
     );
   if (action.pending) return <PendingAction action={action} item={item} chat={chat} />;
@@ -362,19 +360,19 @@ export function ReviewedButton({ action, item }: { action: ModActionState; item:
           getQueueSnapshot().get(item.id)?.connectAI ??
           (() =>
             requestConnectAi({
-              context: gt("Connect AI to finish installing {name}", { name: item.name }),
+              context: gt`Connect AI to finish installing ${{ name: item.name }}`,
               onConnected: action.run,
             }))
         }
       >
-        {gt("Connect AI")}
+        {gt`Connect AI`}
       </StoreActionButton>
     );
   return (
     <ActionSlot>
       <StoreActionButton
         installed={false}
-        aria-label={gt("{action} {name}", { action: action.label, name: item.name })}
+        aria-label={gt`${{ action: action.label }} ${{ name: item.name }}`}
         disabled={!action.adapt && !!item.disabledReason}
         onClick={action.run}
       >
@@ -464,7 +462,7 @@ export function ReviewedGroupUndo({
             <Button
               size="compact"
               variant="ghost-muted"
-              aria-label={gt("Undo last change")}
+              aria-label={gt`Undo last change`}
               aria-describedby={scope}
               disabled={controller.busy || group.some((item) => !!item.disabledReason)}
               onClick={() => void controller.undo(appId)}
@@ -472,7 +470,7 @@ export function ReviewedGroupUndo({
           }
         >
           <Undo2Icon />
-          {gt("Undo {count} mods", { count: group.length })}
+          {gt`Undo ${{ count: group.length }} mods`}
         </TooltipTrigger>
         <TooltipPopup>
           {appName && <div className="font-medium">{appName}</div>}
@@ -555,9 +553,9 @@ export function ReviewedAction({
       : undefined;
   const remove = action.remove;
   const confirmRemove = async () => {
-    const confirmed = await requestConfirmDialog(gt("Uninstall {name}?", { name: item.name }), {
+    const confirmed = await requestConfirmDialog(gt`Uninstall ${{ name: item.name }}?`, {
       variant: "destructive",
-      confirmLabel: gt("Uninstall mod"),
+      confirmLabel: gt`Uninstall mod`,
     });
     if (confirmed) remove?.onSelect();
   };
@@ -571,11 +569,11 @@ export function ReviewedAction({
   const hasRepairChat = item.phase === "failed" && !!repairChat(item);
   const failure = useReviewedError(item);
   if (activity && !item.installed && !action.pending)
-    return <span className="text-destructive">{gt("Needs attention")}</span>;
+    return <span className="text-destructive">{gt`Needs attention`}</span>;
   const error =
     action.pending || action.adapt
       ? undefined
-      : (failure ?? action.undoError ?? (controller.error && gt("Could not load mods.")));
+      : (failure ?? action.undoError ?? (controller.error && gt`Could not load mods.`));
   return (
     <div
       className={`flex min-w-0 items-center gap-2 text-xs text-muted-foreground empty:hidden ${menuAction && !hasRepairChat ? "" : "flex-wrap"} ${error ? "basis-full" : "justify-end"}`}

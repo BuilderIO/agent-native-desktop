@@ -524,9 +524,7 @@ export async function applyReviewedGet(
       if (patch && !patches.has(patch)) {
         if (chat.runtimeMode === "approval-required") {
           const label = m(
-            item.operation === "update"
-              ? msg("Update {name}", { name })
-              : msg("Install {name}", { name }),
+            item.operation === "update" ? msg`Update ${{ name }}` : msg`Install ${{ name }}`,
           );
           const approved = await host.requestConfirmDialog(
             [label, item.description].filter(Boolean).join("\n"),

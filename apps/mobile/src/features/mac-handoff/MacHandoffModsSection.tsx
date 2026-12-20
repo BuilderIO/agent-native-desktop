@@ -116,7 +116,7 @@ export function MacHandoffModsSection(props: { readonly query: string }) {
       <MacHandoffDestinationBar />
 
       {selectedDestination.availability === "ready" && previewItems.length > 0 ? (
-        <SettingsSection title={gt("Ready for review on {mac}", { mac: selectedDestination.name })}>
+        <SettingsSection title={gt`Ready for review on ${{ mac: selectedDestination.name }}`}>
           {previewItems.map((item) => (
             <View
               key={`${item.targetKind}:${item.targetId}`}
@@ -136,15 +136,15 @@ export function MacHandoffModsSection(props: { readonly query: string }) {
                   size="compact"
                   tone="primary"
                   icon="doc.text"
-                  label={gt("Review & Keep")}
-                  accessibilityLabel={gt("Review {name} changes", { name: item.targetName })}
+                  label={gt`Review & Keep`}
+                  accessibilityLabel={gt`Review ${{ name: item.targetName }} changes`}
                   onPress={() => void openReview(item)}
                 />
                 <Button
                   size="compact"
                   tone="secondary"
-                  label={gt("Discard")}
-                  accessibilityLabel={gt("Discard {name} preview", { name: item.targetName })}
+                  label={gt`Discard`}
+                  accessibilityLabel={gt`Discard ${{ name: item.targetName }} preview`}
                   disabled={anyActive || handoff.submitting}
                   onPress={() => void handoff.requestDiscard(item.targetKind, item.targetId)}
                 />
@@ -155,7 +155,7 @@ export function MacHandoffModsSection(props: { readonly query: string }) {
       ) : null}
 
       {selectedDestination.availability === "ready" && keptItems.length > 0 ? (
-        <SettingsSection title={gt("Kept on {mac}", { mac: selectedDestination.name })}>
+        <SettingsSection title={gt`Kept on ${{ mac: selectedDestination.name }}`}>
           {keptItems.map((item) => (
             <View
               key={`${item.targetKind}:${item.targetId}`}
@@ -165,8 +165,8 @@ export function MacHandoffModsSection(props: { readonly query: string }) {
                 <Text className="text-sm font-t3-medium text-foreground">{item.targetName}</Text>
                 <Text className="text-xs text-foreground-muted">
                   {item.canRollback
-                    ? gt("Custom edition active · Rollback available")
-                    : (item.unavailableReason ?? gt("Custom edition active"))}
+                    ? gt`Custom edition active · Rollback available`
+                    : (item.unavailableReason ?? gt`Custom edition active`)}
                 </Text>
               </View>
               {item.canRollback ? (
@@ -174,11 +174,8 @@ export function MacHandoffModsSection(props: { readonly query: string }) {
                   size="compact"
                   tone="secondary"
                   icon="arrow.uturn.backward"
-                  label={gt("Roll back")}
-                  accessibilityLabel={gt("Roll back {name} on {mac}", {
-                    name: item.targetName,
-                    mac: selectedDestination.name,
-                  })}
+                  label={gt`Roll back`}
+                  accessibilityLabel={gt`Roll back ${{ name: item.targetName }} on ${{ mac: selectedDestination.name }}`}
                   disabled={anyActive || handoff.submitting}
                   onPress={() => void handoff.requestRollback(item.targetKind, item.targetId)}
                 />
@@ -191,7 +188,7 @@ export function MacHandoffModsSection(props: { readonly query: string }) {
       {selectedDestination.availability === "ready" &&
       snapshot?.t3.supported &&
       catalogMods.length > 0 ? (
-        <SettingsSection title={gt("T3 mods on {mac}", { mac: selectedDestination.name })}>
+        <SettingsSection title={gt`T3 mods on ${{ mac: selectedDestination.name }}`}>
           {catalogMods.map((mod) => (
             <View
               key={mod.id}
@@ -212,11 +209,8 @@ export function MacHandoffModsSection(props: { readonly query: string }) {
                 <Button
                   size="compact"
                   tone="secondary"
-                  label={gt("Preview on Mac")}
-                  accessibilityLabel={gt("Preview {name} on {mac}", {
-                    name: mod.name,
-                    mac: selectedDestination.name,
-                  })}
+                  label={gt`Preview on Mac`}
+                  accessibilityLabel={gt`Preview ${{ name: mod.name }} on ${{ mac: selectedDestination.name }}`}
                   disabled={anyActive || handoff.submitting || snapshot.t3.previewing}
                   onPress={() => void handoff.requestT3ModPreview(mod.id)}
                 />

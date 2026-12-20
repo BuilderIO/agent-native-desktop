@@ -43,12 +43,12 @@ export const installDesktopBridge = Effect.fn("desktop.installDesktopBridge")(fu
     runtime,
     async approve(action, name, signal) {
       const prompts = {
-        download: msg("Download {name} on this Mac?"),
-        update: msg("Update to {name} on this Mac?"),
-        open: msg("Open {name} in the launcher?"),
-        enable: msg("Match the launcher theme in {name}?"),
-        disable: msg("Stop matching the launcher theme in {name}?"),
-        undo: msg("Undo the last connector theme change in {name}?"),
+        download: msg`Download ${{ name }} on this Mac?`,
+        update: msg`Update to ${{ name }} on this Mac?`,
+        open: msg`Open ${{ name }} in the launcher?`,
+        enable: msg`Match the launcher theme in ${{ name }}?`,
+        disable: msg`Stop matching the launcher theme in ${{ name }}?`,
+        undo: msg`Undo the last connector theme change in ${{ name }}?`,
       };
       const window = await main();
       if (!window || signal.aborted) return false;
@@ -56,7 +56,7 @@ export const installDesktopBridge = Effect.fn("desktop.installDesktopBridge")(fu
         dialogs.showMessageBox(
           {
             type: "question",
-            message: m(prompts[action], { name }),
+            message: m(prompts[action]),
             buttons: [m(msg("Cancel")), m(msg("Allow once"))],
             defaultId: 0,
             cancelId: 0,

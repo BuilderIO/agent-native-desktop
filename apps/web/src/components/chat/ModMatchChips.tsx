@@ -92,7 +92,7 @@ function ModMatchChip({
     return (
       <div className="flex items-center gap-1 text-xs text-muted-foreground">
         <CheckIcon aria-hidden="true" className="size-3.5" />
-        <span role="status">{gt("Applied {name}", { name: m(mod.title) })}</span>
+        <span role="status">{gt`Applied ${{ name: m(mod.title) }}`}</span>
         <Button variant="ghost" size="xs" disabled={disabled} onClick={pause}>
           <T>Pause</T>
         </Button>
@@ -105,8 +105,8 @@ function ModMatchChip({
       <span className="flex min-w-0 flex-col text-left wrap-break-word">
         <span>
           {status === "paused"
-            ? gt("Resume {name}", { name: m(mod.title) })
-            : gt("Apply existing plugin: {name}", { name: m(mod.title) })}
+            ? gt`Resume ${{ name: m(mod.title) }}`
+            : gt`Apply existing plugin: ${{ name: m(mod.title) }}`}
         </span>
         <span className="text-xs font-normal text-muted-foreground">{m(mod.tagline)}</span>
       </span>

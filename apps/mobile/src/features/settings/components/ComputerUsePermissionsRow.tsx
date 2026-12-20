@@ -19,22 +19,20 @@ export function ComputerUsePermissionsRow(props: { readonly environmentId: Envir
   if (state.data === null) return null;
   const readiness = computerUseHostReadiness(state.data.status);
   const permissionLabel = (permission: ComputerUsePermissionRow) =>
-    permission === "accessibility" ? gt("Accessibility") : gt("Screen Recording");
+    permission === "accessibility" ? gt`Accessibility` : gt`Screen Recording`;
   const detail =
     readiness.kind === "ready"
-      ? gt("Permissions granted")
+      ? gt`Permissions granted`
       : readiness.kind === "needs-permissions"
-        ? gt("Allow {permissions} on the Mac", {
-            permissions: readiness.missing.map(permissionLabel).join(", "),
-          })
+        ? gt`Allow ${{ permissions: readiness.missing.map(permissionLabel).join(", ") }} on the Mac`
         : readiness.kind === "unavailable"
-          ? gt("Computer use isn’t working on this Mac. Reinstall the desktop app.")
-          : gt("This host can’t run computer use");
+          ? gt`Computer use isn’t working on this Mac. Reinstall the desktop app.`
+          : gt`This host can’t run computer use`;
   return (
     <View className="bg-grouped-card" accessible accessibilityLabel={detail}>
       <ListRowLayout
         icon={readiness.kind === "ready" ? "checkmark.circle" : "exclamationmark.shield"}
-        label={gt("Mac permissions")}
+        label={gt`Mac permissions`}
         description={detail}
       />
     </View>

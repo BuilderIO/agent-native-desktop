@@ -214,9 +214,7 @@ export function ModTransferItem({ disabled, ...target }: Target & { disabled: bo
     <MenuItem
       disabled={disabled || !canTransfer}
       title={
-        canTransfer
-          ? undefined
-          : gt("This connection does not have permission to change custom apps")
+        canTransfer ? undefined : gt`This connection does not have permission to change custom apps`
       }
       onClick={() => {
         if (disabled || !canAct(target)) return;
@@ -265,7 +263,7 @@ function ModTransferDialog({ request }: { request: Request }) {
     if (!file.name.endsWith(FILE_EXTENSION) || file.size > CUSTOM_APP_MOD_MAX_BYTES) {
       replace(request, {
         ...request,
-        step: { _tag: "ChooseFile", error: gt("Choose an .anmod.json file up to 1 MiB.") },
+        step: { _tag: "ChooseFile", error: gt`Choose an .anmod.json file up to 1 MiB.` },
       });
       return;
     }
@@ -277,7 +275,7 @@ function ModTransferDialog({ request }: { request: Request }) {
         ...request,
         step: {
           _tag: "ChooseFile",
-          ...(contents === null ? { error: gt("Could not read the mod file.") } : {}),
+          ...(contents === null ? { error: gt`Could not read the mod file.` } : {}),
         },
       });
       return;
@@ -296,9 +294,7 @@ function ModTransferDialog({ request }: { request: Request }) {
         <DialogHeader>
           <DialogTitle>{exporting ? <T>Share mod</T> : <T>Import mod</T>}</DialogTitle>
           <DialogDescription>
-            {exporting
-              ? gt("Share from {appName}", { appName })
-              : gt("Import into {appName}", { appName })}
+            {exporting ? gt`Share from ${{ appName }}` : gt`Import into ${{ appName }}`}
           </DialogDescription>
         </DialogHeader>
         <DialogPanel>
@@ -308,7 +304,7 @@ function ModTransferDialog({ request }: { request: Request }) {
                 nativeInput
                 type="file"
                 accept={FILE_EXTENSION}
-                aria-label={gt("Choose mod file")}
+                aria-label={gt`Choose mod file`}
                 disabled={!usable}
                 onChange={(event) => {
                   const file = event.currentTarget.files?.[0];
@@ -482,7 +478,7 @@ function PrivacyFindings({ privacy }: { privacy: CustomAppModPrivacy }) {
     </ul>
   );
   return (
-    <div className="space-y-2" aria-label={gt("Privacy check")} role="group">
+    <div className="space-y-2" aria-label={gt`Privacy check`} role="group">
       {privacy.blocking.length > 0 && (
         <Alert variant="error">
           <TriangleAlertIcon className="size-4" />
@@ -525,12 +521,12 @@ export function ModIntent({
   const shared = Number.isNaN(sharedTime) ? "" : new Date(sharedTime).toLocaleDateString();
   const adaptation: ReadonlyArray<readonly [string, ReadonlyArray<string>]> = details
     ? [
-        [gt("Goal"), details.goal ? [details.goal] : []],
-        [gt("Examples"), details.examples ?? []],
-        [gt("Behaviors to keep"), details.preservedBehaviors ?? []],
-        [gt("Screens and components it touches"), details.surfaces ?? []],
-        [gt("What it changes"), details.changes ?? []],
-        [gt("How to tell it works"), details.acceptanceChecks ?? []],
+        [gt`Goal`, details.goal ? [details.goal] : []],
+        [gt`Examples`, details.examples ?? []],
+        [gt`Behaviors to keep`, details.preservedBehaviors ?? []],
+        [gt`Screens and components it touches`, details.surfaces ?? []],
+        [gt`What it changes`, details.changes ?? []],
+        [gt`How to tell it works`, details.acceptanceChecks ?? []],
       ]
     : [];
   return (
@@ -566,7 +562,7 @@ export function ModIntent({
                 <li key={url.slice(-48)}>
                   <img
                     src={url}
-                    alt={gt("Screenshot {number}", { number: index + 1 })}
+                    alt={gt`Screenshot ${{ number: index + 1 }}`}
                     className="h-24 rounded-md border object-cover"
                   />
                 </li>
@@ -669,7 +665,7 @@ function ModTransferReview({ review }: { review: ExportPreview | ImportReview })
           <T>Changed files</T>
         </p>
         <ul
-          aria-label={gt("Changed files")}
+          aria-label={gt`Changed files`}
           className="max-h-24 overflow-auto rounded-md border bg-muted/40 px-3 py-2 font-mono text-xs"
         >
           {review.files.map((path) => (
@@ -684,7 +680,7 @@ function ModTransferReview({ review }: { review: ExportPreview | ImportReview })
           <T>Full patch</T>
         </p>
         <pre
-          aria-label={gt("Full patch")}
+          aria-label={gt`Full patch`}
           tabIndex={0}
           className="max-h-56 overflow-auto whitespace-pre-wrap wrap-anywhere rounded-md border bg-muted/40 px-3 py-2 font-mono text-xs"
         >

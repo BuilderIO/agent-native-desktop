@@ -38,7 +38,7 @@ export function useAlwaysOnMemory(environmentId: EnvironmentId) {
   const reasonLabel = (reason: AlwaysOnMemoryUnavailableReason) => {
     switch (reason) {
       case "unreadable":
-        return gt("Could not read Assistant memory.");
+        return gt`Could not read Assistant memory.`;
     }
   };
 

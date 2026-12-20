@@ -569,7 +569,7 @@ function ChatRouteLayout() {
         reportWorkspaceAppError(
           cause instanceof Error && cause.message.length > 0
             ? cause.message
-            : m(msg("Could not open {name}.", { name: entry.displayName })),
+            : m(msg`Could not open ${{ name: entry.displayName }}.`),
         );
       });
     },
@@ -840,7 +840,7 @@ function handleThreadRouteSelection(
       reportWorkspaceAppError(
         cause instanceof Error
           ? cause.message
-          : m(msg("Could not open {name}.", { name: nextApp.displayName })),
+          : m(msg`Could not open ${{ name: nextApp.displayName }}.`),
       );
     });
   }

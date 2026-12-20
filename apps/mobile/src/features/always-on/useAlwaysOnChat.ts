@@ -39,7 +39,7 @@ export function useOpenAlwaysOnChat(
     }
     const result = await commands.ensureBot({ environmentId, input: { id: bot.id } });
     if (result._tag !== "Success" || result.value.bot.threadId === null) {
-      Alert.alert(gt("Could not start the chat"), gt("Check that the assistant is running."));
+      Alert.alert(gt`Could not start the chat`, gt`Check that the assistant is running.`);
       return;
     }
     openThread(result.value.bot.threadId);

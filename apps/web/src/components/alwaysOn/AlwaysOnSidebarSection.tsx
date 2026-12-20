@@ -7,7 +7,7 @@ import { useAtom } from "@effect/atom-react";
 import { alwaysOnBotDisplayName } from "@t3tools/shared/alwaysOnPolicy";
 import { IconCircle, IconDots, IconPlus, IconSettings } from "@tabler/icons-react";
 import { useParams } from "@tanstack/react-router";
-import { useGT } from "gt-react";
+import { useGT, plural, part } from "gt-react";
 import { useEffect } from "react";
 
 import { unreadCountForBot, useAlwaysOn, useAlwaysOnCommands } from "../../state/alwaysOn";
@@ -73,9 +73,9 @@ export function AlwaysOnSidebarSection({
   if (bots.length === 0) return dialog;
 
   return (
-    <section aria-label={gt("Assistants")} data-testid="always-on-sidebar">
+    <section aria-label={gt`Assistants`} data-testid="always-on-sidebar">
       <SidebarSectionTitle
-        label={gt("Assistants")}
+        label={gt`Assistants`}
         action={
           onNewAssistant ? (
             <Tooltip>
@@ -83,7 +83,7 @@ export function AlwaysOnSidebarSection({
                 render={
                   <button
                     type="button"
-                    aria-label={gt("New assistant")}
+                    aria-label={gt`New assistant`}
                     className={SIDEBAR_SECTION_ADD_TRIGGER_CLASS}
                     onClick={onNewAssistant}
                   />
@@ -91,7 +91,7 @@ export function AlwaysOnSidebarSection({
               >
                 <ShellIcon icon={IconPlus} size={14} />
               </TooltipTrigger>
-              <TooltipPopup side="top">{gt("New assistant")}</TooltipPopup>
+              <TooltipPopup side="top">{gt`New assistant`}</TooltipPopup>
             </Tooltip>
           ) : null
         }
@@ -100,8 +100,8 @@ export function AlwaysOnSidebarSection({
         {bots.map((bot) => {
           const unread = unreadCountForBot(state, bot.id);
           const name = alwaysOnBotDisplayName(bot, bots.length, {
-            assistant: gt("Assistant"),
-            mainAssistant: gt("Main assistant"),
+            assistant: gt`Assistant`,
+            mainAssistant: gt`Main assistant`,
           });
           return (
             <div key={bot.id} className="group/row relative">
@@ -120,7 +120,7 @@ export function AlwaysOnSidebarSection({
                 {unread > 0 ? (
                   <span
                     role="img"
-                    aria-label={gt("{count, plural, one {# new} other {# new}}", { count: unread })}
+                    aria-label={gt`${plural({ count: unread }, { one: part`${{ count: unread }} new`, other: part`${{ count: unread }} new` })}`}
                     className="mr-1 size-1.5 shrink-0 rounded-full bg-working pointer-fine:group-hover/row:invisible pointer-fine:group-focus-within/row:invisible"
                   />
                 ) : null}
@@ -132,7 +132,7 @@ export function AlwaysOnSidebarSection({
                       <Button
                         variant="ghost-muted"
                         size="icon-xs"
-                        aria-label={gt("{name} options", { name })}
+                        aria-label={gt`${{ name }} options`}
                       />
                     }
                   >
@@ -141,7 +141,7 @@ export function AlwaysOnSidebarSection({
                   <MenuPopup align="end">
                     <MenuItem onClick={() => setEditor({ environmentId, bot })}>
                       <IconSettings aria-hidden="true" />
-                      {gt("Edit assistant")}
+                      {gt`Edit assistant`}
                     </MenuItem>
                   </MenuPopup>
                 </Menu>

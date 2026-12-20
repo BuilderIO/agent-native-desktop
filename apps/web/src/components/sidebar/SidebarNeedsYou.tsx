@@ -3,7 +3,7 @@ import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
 import type { ScopedThreadRef } from "@t3tools/contracts";
 import { Atom } from "effect/reactivity";
 import * as Schema from "effect/Schema";
-import { T, useGT, useMessages } from "gt-react";
+import { T, useGT, useMessages, plural, part } from "gt-react";
 import { XIcon } from "lucide-react";
 import { memo, useState, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent } from "react";
 
@@ -53,7 +53,7 @@ const NeedsYouRow = memo(function NeedsYouRow(props: {
   const summary = request.projectCommand
     ? (modCommandSummary(request.summary, props.project?.workspaceRoot, m) ?? request.summary)
     : request.summary;
-  const actionLabel = request.kind === "question" ? gt("Answer") : gt("Review");
+  const actionLabel = request.kind === "question" ? gt`Answer` : gt`Review`;
   const handleKeyDown = (event: ReactKeyboardEvent) => {
     if ((event.target as HTMLElement).closest("button")) return;
     if (event.key === "Enter" || event.key === " ") {
@@ -94,7 +94,7 @@ const NeedsYouRow = memo(function NeedsYouRow(props: {
               render={
                 <button
                   type="button"
-                  aria-label={gt("Dismiss reminder")}
+                  aria-label={gt`Dismiss reminder`}
                   onClick={handleDismiss}
                   className="pointer-events-none -me-1 inline-flex cursor-pointer items-center rounded-md bg-transparent px-1 text-muted-foreground opacity-0 transition-opacity hover:text-foreground focus-visible:pointer-events-auto focus-visible:opacity-100 group-hover/sidebar-row:pointer-events-auto group-hover/sidebar-row:opacity-100"
                 >
@@ -177,9 +177,7 @@ export const SidebarNeedsYou = memo(function SidebarNeedsYou(props: {
           )}
         >
           <span className="tabular-nums">
-            {gt("{count, plural, one {{count} hidden} other {{count} hidden}}", {
-              count: hidden.length,
-            })}
+            {gt`${plural({ count: hidden.length }, { one: part`${{ count: hidden.length }} hidden`, other: part`${{ count: hidden.length }} hidden` })}`}
           </span>
           <button
             type="button"

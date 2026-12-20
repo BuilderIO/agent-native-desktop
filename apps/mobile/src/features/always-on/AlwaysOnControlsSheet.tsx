@@ -32,16 +32,16 @@ export function AlwaysOnControlsSheet(props: {
   const bot = state === null ? null : defaultAlwaysOnBot(state);
   const name =
     bot === null
-      ? gt("Assistant")
+      ? gt`Assistant`
       : alwaysOnBotDisplayName(bot, state?.bots.length ?? 1, {
-          assistant: gt("Assistant"),
-          mainAssistant: gt("Main assistant"),
+          assistant: gt`Assistant`,
+          mainAssistant: gt`Main assistant`,
         });
   const [view, setView] = useState<"list" | "memory">(
     props.initialView === "memory" ? "memory" : "list",
   );
   const back = props.initialView === undefined ? () => setView("list") : props.onClose;
-  const title = view === "memory" ? gt("Memory & skills") : name;
+  const title = view === "memory" ? gt`Memory & skills` : name;
   const { openBot } = useOpenAlwaysOnChat(environmentId);
   const create = useAtomCommand(serverEnvironment.upsertAlwaysOnBot, {
     label: "create always-on agent",
@@ -78,7 +78,7 @@ export function AlwaysOnControlsSheet(props: {
             <SettingsSection>
               <ListRow
                 icon="archivebox"
-                label={gt("Updates")}
+                label={gt`Updates`}
                 onPress={() => {
                   props.onClose();
                   navigation.navigate("AlwaysOnFeed");
@@ -86,15 +86,11 @@ export function AlwaysOnControlsSheet(props: {
               />
               <ListRow
                 icon="plus"
-                label={gt("New assistant")}
+                label={gt`New assistant`}
                 disabled={!writable.has(environmentId)}
                 onPress={() => void createAssistant()}
               />
-              <ListRow
-                icon="brain"
-                label={gt("Memory & skills")}
-                onPress={() => setView("memory")}
-              />
+              <ListRow icon="brain" label={gt`Memory & skills`} onPress={() => setView("memory")} />
             </SettingsSection>
             {state?.bots.some((candidate) => candidate.id !== bot?.id) ? (
               <SettingsSection>
@@ -105,8 +101,8 @@ export function AlwaysOnControlsSheet(props: {
                       key={candidate.id}
                       icon={ALWAYS_ON_BOT_SYMBOLS[candidate.icon]}
                       label={alwaysOnBotDisplayName(candidate, state?.bots.length ?? 1, {
-                        assistant: gt("Assistant"),
-                        mainAssistant: gt("Main assistant"),
+                        assistant: gt`Assistant`,
+                        mainAssistant: gt`Main assistant`,
                       })}
                       onPress={() => {
                         props.onClose();

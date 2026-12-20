@@ -75,7 +75,7 @@ function ThreadAppApprovals({
   const send = async (text: string, target: ScopedThreadRef) => {
     setSendError(null);
     await onSendAppMessage(text, target).catch(() =>
-      setSendError(gt("Could not tell the agent. Send it a message to continue.")),
+      setSendError(gt`Could not tell the agent. Send it a message to continue.`),
     );
   };
   const items = data.filter((item) => item.expiresAt > now);
@@ -182,10 +182,10 @@ function AppApprovalCard({
         decision,
       },
     }).catch(() => null);
-    if (result === null) setError(gt("Could not decide this request."));
+    if (result === null) setError(gt`Could not decide this request.`);
     else if (result._tag === "Failure") {
       const failure = squashAtomCommandFailure(result);
-      setError(failure instanceof Error ? failure.message : gt("Could not decide this request."));
+      setError(failure instanceof Error ? failure.message : gt`Could not decide this request.`);
     } else {
       await onSendAppMessage(appActionApprovalMessage(decision, request), threadRef);
     }
@@ -196,7 +196,7 @@ function AppApprovalCard({
   return (
     <ApprovalCard.Root>
       <ApprovalCard.Label>
-        {request.kind === "app_review" ? gt("Review needed") : gt("Approval needed")}
+        {request.kind === "app_review" ? gt`Review needed` : gt`Approval needed`}
       </ApprovalCard.Label>
       <ApprovalCard.Title>{description.headline}</ApprovalCard.Title>
       <ApprovalCard.Detail>
@@ -220,11 +220,11 @@ function AppApprovalCard({
           </ApprovalCard.Detail>
           {request.url?.startsWith("https://") ? (
             <Button
-              label={gt("Open review")}
+              label={gt`Open review`}
               onPress={() => {
                 setError(null);
                 void Linking.openURL(request.url).catch(() =>
-                  setError(gt("Could not open this review.")),
+                  setError(gt`Could not open this review.`),
                 );
               }}
             />
@@ -234,13 +234,13 @@ function AppApprovalCard({
         <>
           <ApprovalCard.Actions>
             <Button
-              label={gt("Approve")}
+              label={gt`Approve`}
               tone="primary"
               disabled={!allowed || pending}
               onPress={() => void submit("approve")}
             />
             <Button
-              label={gt("Deny")}
+              label={gt`Deny`}
               tone="danger"
               disabled={!allowed || pending}
               onPress={() => void submit("deny")}

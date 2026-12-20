@@ -1,9 +1,9 @@
 import { staticEditorListings } from "./developerToolsCatalog";
 import { T3_APP_NAME } from "@agent-native/shell/appNames";
 import { m } from "~/i18n/messages";
-import { msg } from "gt-react";
+import { msg, type Msg } from "gt-react";
 
-const descriptions: Readonly<Record<string, string>> = {
+const descriptions: Readonly<Record<string, string | Msg>> = {
   ...Object.fromEntries(staticEditorListings.map((m) => [m.promoId, m.summary])),
   "forms-2": msg(
     "Forms is a form builder and an alternative to Google Forms and Typeform for creating surveys, signups and intake requests. Arrange your questions, share a link in seconds and review every response together in one organized workspace.",
@@ -23,9 +23,7 @@ const descriptions: Readonly<Record<string, string>> = {
   "brain-2": msg(
     "Keep project knowledge together. Find a note when you need the context behind a decision and revisit related ideas.",
   ),
-  "browser-element-picker": msg(
-    "Open the browser beside a {appName} chat and select an element on the page. Its name appears in the composer so you can describe the change you want before sending.",
-  ),
+  "browser-element-picker": msg`Open the browser beside a ${{ appName: T3_APP_NAME }} chat and select an element on the page. Its name appears in the composer so you can describe the change you want before sending.`,
   "simple-sidebar": msg(
     "Keep pinned chats in place as new messages arrive. Scan the sidebar for replies and open the conversation you want to continue.",
   ),
@@ -451,9 +449,7 @@ const descriptions: Readonly<Record<string, string>> = {
   excalidraw: msg(
     "Excalidraw is an open-source virtual whiteboard and an alternative to Miro and FigJam for sketching wireframes, architecture diagrams and workshop ideas. Its hand-drawn look keeps early plans loose, so teammates focus on the idea while it is still easy to change.",
   ),
-  t3: msg(
-    "{appName} is an open-source workspace that brings AI coding agents, project files and Git together in one window. Run tasks in parallel across isolated Git worktrees, follow edits live and review diffs beside the conversation.",
-  ),
+  t3: msg`${{ appName: T3_APP_NAME }} is an open-source workspace that brings AI coding agents, project files and Git together in one window. Run tasks in parallel across isolated Git worktrees, follow edits live and review diffs beside the conversation.`,
   "appflowy-agent-mentions": msg(
     "Tag @Claude or @ChatGPT in a note or comment on selected text. Press Command + Return to review and send.",
   ),
@@ -667,27 +663,15 @@ const descriptions: Readonly<Record<string, string>> = {
   "tasks-meeting-follow-ups": msg(
     "Review proposed follow-ups from meetings alongside your tasks. Accept or reject each new task or suggested edit before it changes your list.",
   ),
-  inbox: msg(
-    "Open the inbox beside Settings in the {appName} sidebar. Choose Answer to jump to a question in its original chat. After you reply, the approval stays in your inbox until you handle it.",
-  ),
-  sidebar: msg(
-    "Look below Search in the {appName} sidebar for chats waiting on you. Choose a row to jump to the question or approval in its original thread.",
-  ),
-  rows: msg(
-    "Fit the thread title and time on one line in the {appName} sidebar. Pins, status and approvals stay visible. Project and computer names are hidden.",
-  ),
-  titles: msg(
-    "When threads in different projects share a title, {appName} shows the project name beside each matching title in card view. Unique titles stay as they are.",
-  ),
+  inbox: msg`Open the inbox beside Settings in the ${{ appName: T3_APP_NAME }} sidebar. Choose Answer to jump to a question in its original chat. After you reply, the approval stays in your inbox until you handle it.`,
+  sidebar: msg`Look below Search in the ${{ appName: T3_APP_NAME }} sidebar for chats waiting on you. Choose a row to jump to the question or approval in its original thread.`,
+  rows: msg`Fit the thread title and time on one line in the ${{ appName: T3_APP_NAME }} sidebar. Pins, status and approvals stay visible. Project and computer names are hidden.`,
+  titles: msg`When threads in different projects share a title, ${{ appName: T3_APP_NAME }} shows the project name beside each matching title in card view. Unique titles stay as they are.`,
   stay: msg(
     "Keep threads in the main sidebar list while agents work or wait for approval. Check the status on each row without following it into a separate Working section.",
   ),
-  corners: msg(
-    "Give buttons and inputs tighter corners across {appName}. The shared corner radius changes from 0.5 rem to 0.25 rem, including controls in the sidebar and toolbar.",
-  ),
-  scrollbar: msg(
-    "Make the scrollbars in {appName} ten pixels wide. The wider handle gives you more room to grab it with a pointer in long threads and lists.",
-  ),
+  corners: msg`Give buttons and inputs tighter corners across ${{ appName: T3_APP_NAME }}. The shared corner radius changes from 0.5 rem to 0.25 rem, including controls in the sidebar and toolbar.`,
+  scrollbar: msg`Make the scrollbars in ${{ appName: T3_APP_NAME }} ten pixels wide. The wider handle gives you more room to grab it with a pointer in long threads and lists.`,
   "zen-agent-split-view": msg(
     "Keep your full Agent Native chat tiled right beside Zen Browser, an open-source alternative to Arc, Chrome and Aside. Launch your isolated Zen profile and both windows snap side by side on macOS so you can research, ask questions and draft replies without switching spaces or maintaining a separate chat client.",
   ),
@@ -1528,14 +1512,14 @@ export function summaryFor(id: string) {
   return typeof value === "string" ? m(value) : undefined;
 }
 export function descriptionFor(id: string) {
-  const value = descriptions[id];
-  return typeof value === "string" ? m(value, { appName: T3_APP_NAME }) : undefined;
+  const value = Object.hasOwn(descriptions, id) ? descriptions[id] : undefined;
+  return value !== undefined ? m(value) : undefined;
 }
 export function bulletsFor(id: string) {
   const values = Object.hasOwn(bullets, id) ? bullets[id] : undefined;
-  return values?.map((value) => m(value, { appName: T3_APP_NAME }));
+  return values?.map((value) => m(value));
 }
 export function noteFor(id: string) {
   const value = Object.hasOwn(notes, id) ? notes[id] : undefined;
-  return typeof value === "string" ? m(value, { appName: T3_APP_NAME }) : undefined;
+  return value !== undefined ? m(value) : undefined;
 }

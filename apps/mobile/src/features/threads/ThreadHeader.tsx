@@ -61,7 +61,7 @@ export function ThreadHeader(props: {
   const actions: AppBarAction[] = props.hasThreadCwd
     ? [
         {
-          accessibilityLabel: filesVisible ? gt("Close files") : gt("Open files"),
+          accessibilityLabel: filesVisible ? gt`Close files` : gt`Open files`,
           icon: "folder",
           selected: filesVisible,
           disabled: !props.gitControls.canOpenFiles,
@@ -72,7 +72,7 @@ export function ThreadHeader(props: {
     : [];
   if (props.cwd && serverConfig?.availableEditors.includes("devin")) {
     actions.push({
-      accessibilityLabel: gt("Open in {editor}", { editor: "Devin" }),
+      accessibilityLabel: gt`Open in ${{ editor: "Devin" }}`,
       icon: "desktopcomputer",
       subtitle: serverConfig.environment.label,
       overflowOnly: true,
@@ -85,10 +85,7 @@ export function ThreadHeader(props: {
           input: { cwd: props.cwd, editor: "devin" },
         });
         if (AsyncResult.isFailure(result)) {
-          Dialog.alert(
-            gt("Open in {editor}", { editor: "Devin" }),
-            String(Cause.squash(result.cause)),
-          );
+          Dialog.alert(gt`Open in ${{ editor: "Devin" }}`, String(Cause.squash(result.cause)));
         }
       },
     });
@@ -100,7 +97,7 @@ export function ThreadHeader(props: {
   const barActions: AppBarAction[] = appCompanion
     ? [
         {
-          accessibilityLabel: gt("Close app"),
+          accessibilityLabel: gt`Close app`,
           icon: "xmark",
           separateBackground: false,
           onPress: () => closeCompanion(appKey),
@@ -109,7 +106,7 @@ export function ThreadHeader(props: {
     : props.isAlwaysOnAgent
       ? [
           {
-            accessibilityLabel: gt("{name} options", { name: props.title }),
+            accessibilityLabel: gt`${{ name: props.title }} options`,
             icon: "gearshape",
             separateBackground: false,
             onPress: () => setAgentOptionsOpen(true),
@@ -132,7 +129,7 @@ export function ThreadHeader(props: {
         backInSplitView={
           props.onReturnToThread
             ? {
-                accessibilityLabel: gt("Return to chat"),
+                accessibilityLabel: gt`Return to chat`,
                 icon: "chevron.left",
                 onPress: props.onReturnToThread,
               }

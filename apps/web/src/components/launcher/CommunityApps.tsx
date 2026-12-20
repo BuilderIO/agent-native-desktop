@@ -141,9 +141,7 @@ function AgentSetup({
   const repo = app?.repo ?? catalog?.repo ?? githubRepo(url);
   const valid = validRepo(repo);
   const invalidUrl = !!url && !valid;
-  const urlError = gt("Enter a GitHub repository URL like {example}.", {
-    example: "https://github.com/owner/repo",
-  });
+  const urlError = gt`Enter a GitHub repository URL like ${{ example: "https://github.com/owner/repo" }}.`;
   // Only a plain repository import can use a managed installer. Never change a pinned community revision.
   const managed =
     showInstaller && !app && !catalog && valid
@@ -158,7 +156,7 @@ function AgentSetup({
     close();
     showInstaller(managed);
   }
-  const title = catalog ? gt("Get {name}", { name: catalog.name }) : gt("Import from GitHub");
+  const title = catalog ? gt`Get ${{ name: catalog.name }}` : gt`Import from GitHub`;
   function fail(message: string) {
     recordStarPromptFriction();
     setError(message);
@@ -209,7 +207,7 @@ function AgentSetup({
     setError("");
     try {
       if (!isPlatform(host.platform) || !host.local.ready) {
-        fail(gt("This computer's server is not connected yet"));
+        fail(gt`This computer's server is not connected yet`);
         return;
       }
       const result = await source({
@@ -221,11 +219,10 @@ function AgentSetup({
       const { workspace, prompt, name: importedName } = result;
       const id = result.id;
       if (!workspace || !prompt || !id) {
-        fail(gt("Could not prepare the app workspace."));
+        fail(gt`Could not prepare the app workspace.`);
         return;
       }
-      const threadTitle =
-        !catalog && importedName ? gt("Import {name}", { name: importedName }) : title;
+      const threadTitle = !catalog && importedName ? gt`Import ${{ name: importedName }}` : title;
       const ref = await startSourceAgent(
         host,
         host.platform,
@@ -244,13 +241,13 @@ function AgentSetup({
       startLocalApp(id, undefined, importedName);
       close();
     } catch (e) {
-      if (!signal?.aborted) fail(formatLauncherError(e, gt("Could not start the agent.")));
+      if (!signal?.aborted) fail(formatLauncherError(e, gt`Could not start the agent.`));
     }
   }
   const started = useRef<AbortSignal | undefined>(undefined);
   const autoStart = useEffectEvent(() => {
     if (!valid) onSettled?.({ status: "failed", detail: urlError });
-    else if (!selected) onSettled?.({ status: "failed", detail: gt("Connect AI to continue") });
+    else if (!selected) onSettled?.({ status: "failed", detail: gt`Connect AI to continue` });
     else void run();
   });
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- A chat request starts the import once when its dialog mounts, as the Import button would.
@@ -270,9 +267,7 @@ function AgentSetup({
         <DialogHeader>
           <DialogTitle>{title}</DialogTitle>
           <DialogDescription>
-            {gt(
-              "Use the app’s installer when available. Other repositories open as local web builds without desktop integrations or background services.",
-            )}
+            {gt`Use the app’s installer when available. Other repositories open as local web builds without desktop integrations or background services.`}
           </DialogDescription>
         </DialogHeader>
         <DialogPanel>
@@ -283,7 +278,7 @@ function AgentSetup({
           ) : (
             <div className="space-y-2">
               <Input
-                aria-label={gt("GitHub repository URL")}
+                aria-label={gt`GitHub repository URL`}
                 aria-invalid={invalidUrl}
                 aria-describedby={urlHint}
                 placeholder="https://github.com/owner/repo"
@@ -303,22 +298,18 @@ function AgentSetup({
                 </p>
               ) : (
                 <p id={urlHint} className="text-xs text-muted-foreground">
-                  {gt(
-                    "Public repos work without signing in. Private repos use your GitHub connection.",
-                  )}
+                  {gt`Public repos work without signing in. Private repos use your GitHub connection.`}
                 </p>
               )}
             </div>
           )}
           {managed ? (
             <p className="text-sm">
-              {gt("Use the dedicated {name} installer to get its supported runtime and updates.", {
-                name: managed.name,
-              })}
+              {gt`Use the dedicated ${{ name: managed.name }} installer to get its supported runtime and updates.`}
             </p>
           ) : options.length > 0 ? (
             <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
-              {gt("Connected agent")}
+              {gt`Connected agent`}
               <Select
                 value={selected?.selection.instanceId ?? ""}
                 onValueChange={(v) => {
@@ -326,8 +317,8 @@ function AgentSetup({
                 }}
                 disabled={busy}
               >
-                <SelectTrigger size="sm" aria-label={gt("Connected agent")}>
-                  <SelectValue>{selected?.name ?? gt("Choose an agent")}</SelectValue>
+                <SelectTrigger size="sm" aria-label={gt`Connected agent`}>
+                  <SelectValue>{selected?.name ?? gt`Choose an agent`}</SelectValue>
                 </SelectTrigger>
                 <SelectPopup>
                   {options.map((o) => (
@@ -340,9 +331,7 @@ function AgentSetup({
             </div>
           ) : (
             <p className="text-sm" role="status">
-              {plan
-                ? gt("No models are available for this provider.")
-                : gt("Connect AI to continue")}
+              {plan ? gt`No models are available for this provider.` : gt`Connect AI to continue`}
             </p>
           )}
           {error && (
@@ -353,25 +342,25 @@ function AgentSetup({
         </DialogPanel>
         <DialogFooter>
           <Button variant="ghost" disabled={busy} onClick={close}>
-            {gt("Cancel")}
+            {gt`Cancel`}
           </Button>
           {managed ? (
             <Button disabled={busy} onClick={chooseInstaller}>
-              {gt("View {name} in Store", { name: managed.name })}
+              {gt`View ${{ name: managed.name }} in Store`}
             </Button>
           ) : options.length ? (
             <Button disabled={!valid || busy || !selected} onClick={() => void run()}>
-              {busy ? gt("Preparing…") : gt("Import")}
+              {busy ? gt`Preparing…` : gt`Import`}
             </Button>
           ) : task.action === "githubImport" && !signal && valid ? (
             <Button disabled={busy} onClick={() => void run()}>
-              {gt("Connect AI")}
+              {gt`Connect AI`}
             </Button>
           ) : (
             <Button
               onClick={() =>
                 requestConnectAi({
-                  context: gt("Connect AI to continue"),
+                  context: gt`Connect AI to continue`,
                   onConnected: (connected, selection, instanceIdWithoutModel) => {
                     setAccount(selection?.instanceId ?? instanceIdWithoutModel ?? "");
                     setPlan(connected);
@@ -379,7 +368,7 @@ function AgentSetup({
                 })
               }
             >
-              {plan ? <T>Connect another account</T> : gt("Connect AI")}
+              {plan ? <T>Connect another account</T> : gt`Connect AI`}
             </Button>
           )}
         </DialogFooter>
@@ -452,15 +441,15 @@ export function GitHubImport({
   return (
     <>
       {id && name && pending ? (
-        <AppGetProgress appId={id} name={name} label={gt("Preparing…")} onCancel={pending.cancel} />
+        <AppGetProgress appId={id} name={name} label={gt`Preparing…`} onCancel={pending.cancel} />
       ) : name ? (
         <StoreActionButton
           installed={false}
           disabled={disabled}
-          aria-label={gt("Get {name}", { name })}
+          aria-label={gt`Get ${{ name }}`}
           onClick={() => setOpen(true)}
         >
-          {gt("Get")}
+          {gt`Get`}
         </StoreActionButton>
       ) : (
         <Button
@@ -469,7 +458,7 @@ export function GitHubImport({
           onClick={() => setOpen(true)}
         >
           <IconBrandGithub aria-hidden="true" />
-          {label ?? gt("Import")}
+          {label ?? gt`Import`}
         </Button>
       )}
       {open && (
@@ -513,14 +502,14 @@ export function CommunityApps({
     );
   if (query && rows?.length === 0) return empty ?? null;
   return (
-    <section className="space-y-3" aria-label={gt("Community apps")}>
-      <StoreSectionTitle action={!query && actions}>{gt("Community apps")}</StoreSectionTitle>
+    <section className="space-y-3" aria-label={gt`Community apps`}>
+      <StoreSectionTitle action={!query && actions}>{gt`Community apps`}</StoreSectionTitle>
       {failure ??
         (!apps ? (
           <CommunitySkeleton />
         ) : !rows?.length ? (
           <p className="text-sm text-muted-foreground">
-            {gt("Import a GitHub repo or create an app, then submit it for review from My Apps.")}
+            {gt`Import a GitHub repo or create an app, then submit it for review from My Apps.`}
           </p>
         ) : (
           <div className="grid gap-5 @3xl:grid-cols-2">
@@ -589,13 +578,13 @@ export function AppPublishing({
     try {
       const { workspace } = await source({ action: "localWorkspace", id });
       if (!workspace) {
-        toastManager.add({ type: "error", title: gt("Could not prepare the app workspace.") });
+        toastManager.add({ type: "error", title: gt`Could not prepare the app workspace.` });
         setOpen(false);
         return;
       }
       const result = await runBackgroundAction({
         ...target,
-        title: gt("Update from GitHub"),
+        title: gt`Update from GitHub`,
         github: { host, platform: host.platform, workspace },
         async execute(signal) {
           const { github } = await source({ action: "githubStatus", id });
@@ -627,9 +616,9 @@ export function AppPublishing({
         },
       });
       if (result.status === "unavailable")
-        toastManager.add({ type: "error", title: gt("Could not start the agent.") });
+        toastManager.add({ type: "error", title: gt`Could not start the agent.` });
     } catch {
-      toastManager.add({ type: "error", title: gt("Could not prepare the app workspace.") });
+      toastManager.add({ type: "error", title: gt`Could not prepare the app workspace.` });
     }
     setOpen(false);
   }
@@ -640,14 +629,14 @@ export function AppPublishing({
           {(status?.update || status?.pending || status?.retryUpdate) && (
             <MenuItem disabled={disabled || open} onClick={() => void update()}>
               <IconBrandGithub aria-hidden="true" />
-              {open ? gt("Updating…") : gt("Update from GitHub")}
+              {open ? gt`Updating…` : gt`Update from GitHub`}
             </MenuItem>
           )}
           <BackgroundChat menu {...target} />
           {onPublish && !status?.isPrivate && (
             <MenuItem disabled={disabled} onClick={onPublish}>
               <UploadIcon />
-              {gt("Publish app")}
+              {gt`Publish app`}
             </MenuItem>
           )}
         </>,

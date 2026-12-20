@@ -37,29 +37,23 @@ export function ModGallery({
     {
       id: "figcraft",
       app: "FigCraft",
-      title: gt("Classic toolbar"),
-      description: gt("Move tools to the top and fit more layers in the sidebar."),
-      prompt: gt(
-        "In FigCraft, dock the toolbar above the canvas and make layer rows more compact. Keep flyouts, shortcuts and undo working. Show me a preview before keeping the change.",
-      ),
+      title: gt`Classic toolbar`,
+      description: gt`Move tools to the top and fit more layers in the sidebar.`,
+      prompt: gt`In FigCraft, dock the toolbar above the canvas and make layer rows more compact. Keep flyouts, shortcuts and undo working. Show me a preview before keeping the change.`,
     },
     {
       id: "photocraft",
       app: "PhotoCraft",
-      title: gt("Before and after"),
-      description: gt("Drag a divider to compare your edit with a pinned history state."),
-      prompt: gt(
-        "In PhotoCraft, let me pin a history state and drag a divider to compare it with the current image. Keep zoom and pan in sync. Exiting comparison should leave my layers and history untouched.",
-      ),
+      title: gt`Before and after`,
+      description: gt`Drag a divider to compare your edit with a pinned history state.`,
+      prompt: gt`In PhotoCraft, let me pin a history state and drag a divider to compare it with the current image. Keep zoom and pan in sync. Exiting comparison should leave my layers and history untouched.`,
     },
     {
       id: "excalidraw",
       app: "Excalidraw",
-      title: gt("Code window"),
-      description: gt("Edit syntax-highlighted code directly on the canvas."),
-      prompt: gt(
-        "Add a resizable code window to Excalidraw with syntax highlighting and editable file tabs. Preserve my code when saving and reopening. Verify undo and show me the preview.",
-      ),
+      title: gt`Code window`,
+      description: gt`Edit syntax-highlighted code directly on the canvas.`,
+      prompt: gt`Add a resizable code window to Excalidraw with syntax highlighting and editable file tabs. Preserve my code when saving and reopening. Verify undo and show me the preview.`,
     },
   ];
   const [filter, setFilter] = useState("all");
@@ -70,71 +64,71 @@ export function ModGallery({
     setCreating(false);
     navigation.navigate("NewTaskProject", { prompt });
   };
-  const mail = firstPartyAppName("mail-2", gt("Mail"));
+  const mail = firstPartyAppName("mail-2", gt`Mail`);
   const features = [
     {
       key: "priority",
       app: "mail",
       name: mail,
       art: priority,
-      title: gt("Priority Inbox"),
-      summary: gt("See the conversations that need your attention first."),
+      title: gt`Priority Inbox`,
+      summary: gt`See the conversations that need your attention first.`,
     },
     {
       key: "sidebar",
       app: "t3",
       name: T3_APP_NAME,
       art: sidebar,
-      title: gt("Simple Sidebar"),
-      summary: gt("Fit more chats and keep approvals in view."),
+      title: gt`Simple Sidebar`,
+      summary: gt`Fit more chats and keep approvals in view.`,
     },
     {
       key: "feed",
       app: "team-chat",
-      name: firstPartyAppName("slack-2", gt("Team Chat")),
+      name: firstPartyAppName("slack-2", gt`Team Chat`),
       art: feed,
-      title: gt("Priority Feed"),
-      summary: gt("Sort unread team activity by importance."),
+      title: gt`Priority Feed`,
+      summary: gt`Sort unread team activity by importance.`,
     },
     {
       key: "dock",
       app: "mail",
       name: mail,
       art: dock,
-      title: gt("Docked Compose"),
-      summary: gt("Write an email beside your inbox."),
+      title: gt`Docked Compose`,
+      summary: gt`Write an email beside your inbox.`,
     },
     {
       key: "follow",
       app: "tasks",
-      name: firstPartyAppName("tasks-2", gt("Tasks")),
+      name: firstPartyAppName("tasks-2", gt`Tasks`),
       art: follow,
-      title: gt("Meeting Follow-ups"),
-      summary: gt("Turn meeting notes into tasks."),
+      title: gt`Meeting Follow-ups`,
+      summary: gt`Turn meeting notes into tasks.`,
     },
     {
       key: "picker",
       app: "t3",
       name: T3_APP_NAME,
       art: picker,
-      title: gt("Browser Element Picker"),
-      summary: gt("Point to a page element in chat."),
+      title: gt`Browser Element Picker`,
+      summary: gt`Point to a page element in chat.`,
     },
     {
       key: "split",
       app: "mail",
       name: mail,
       art: split,
-      title: gt("Split Reading Pane"),
-      summary: gt("Read a message beside your inbox."),
+      title: gt`Split Reading Pane`,
+      summary: gt`Read a message beside your inbox.`,
     },
     ...editors.map((editor) => ({
       key: editor.id,
       app: editor.id,
       name: editor.name,
       art: photo,
-      title: gt("Reference photo"),
-      summary: gt("Keep a photo beside your canvas."),
+      title: gt`Reference photo`,
+      summary: gt`Keep a photo beside your canvas.`,
     })),
   ];
   const appNames = new Map(features.map((f) => [f.app, f.name]));
@@ -159,7 +153,7 @@ export function ModGallery({
         contentContainerClassName="gap-2"
         keyboardShouldPersistTaps="handled"
       >
-        {Array.from(new Map([["all", gt("All apps")], ...appNames])).map(([id, label]) => (
+        {Array.from(new Map([["all", gt`All apps`], ...appNames])).map(([id, label]) => (
           <Pressable
             key={id}
             accessibilityRole="button"
@@ -196,7 +190,7 @@ export function ModGallery({
               <Pressable
                 className="flex-1 flex-row items-center gap-3 active:opacity-75"
                 accessibilityRole="button"
-                accessibilityLabel={gt("View {name} for {app}", { name: f.title, app: f.name })}
+                accessibilityLabel={gt`View ${{ name: f.title }} for ${{ app: f.name }}`}
                 onPress={() => setOpened(f.key)}
               >
                 <View style={{ width: 60, height: 60 }}>
@@ -216,8 +210,8 @@ export function ModGallery({
                   size="compact"
                   tone="secondary"
                   disabled={disabled}
-                  label={apps[f.app] ? gt("Open") : gt("Get")}
-                  accessibilityLabel={gt("Open reference photos in {name}", { name: f.name })}
+                  label={apps[f.app] ? gt`Open` : gt`Get`}
+                  accessibilityLabel={gt`Open reference photos in ${{ name: f.name }}`}
                   onPress={async () => {
                     if (apps[f.app] || (await add(f.app)))
                       navigation.navigate("LauncherEditor", { id: f.app, reference: true });
@@ -227,8 +221,8 @@ export function ModGallery({
                 <Button
                   size="compact"
                   tone="secondary"
-                  label={gt("View")}
-                  accessibilityLabel={gt("About {name}", { name: f.title })}
+                  label={gt`View`}
+                  accessibilityLabel={gt`About ${{ name: f.title }}`}
                   onPress={() => setOpened(f.key)}
                 />
               )}
@@ -245,7 +239,7 @@ export function ModGallery({
       <Button
         icon="plus"
         tone="secondary"
-        label={gt("Create a mod")}
+        label={gt`Create a mod`}
         onPress={() => setCreating(true)}
       />
       {detail ? (
@@ -254,39 +248,29 @@ export function ModGallery({
             <View className="flex-row items-center gap-2">
               <AppArtwork id={detail.app} size={32} />
               <Text className="font-t3-medium text-foreground">
-                {gt("Requires {app}", { app: detail.name })}
+                {gt`Requires ${{ app: detail.name }}`}
               </Text>
             </View>
             <Text className="text-base text-foreground">{detail.summary}</Text>
             <Text className="text-sm text-foreground-muted">
               {editors.some((e) => e.id === detail.app)
-                ? gt(
-                    "Open the photo panel in {app} to choose a picture. Getting the app adds it to My Apps.",
-                    { app: detail.name },
-                  )
+                ? gt`Open the photo panel in ${{ app: detail.name }} to choose a picture. Getting the app adds it to My Apps.`
                 : detail.app === "t3"
-                  ? gt(
-                      "On your Mac, open T3 Code in Agent-Native and check Mods for this feature. Availability depends on the version installed.",
-                    )
-                  : gt(
-                      "In Agent-Native on your Mac, open Mod Store and choose {app} to review or manage this feature.",
-                      { app: detail.name },
-                    )}
+                  ? gt`On your Mac, open T3 Code in Agent-Native and check Mods for this feature. Availability depends on the version installed.`
+                  : gt`In Agent-Native on your Mac, open Mod Store and choose ${{ app: detail.name }} to review or manage this feature.`}
             </Text>
           </ScrollView>
         </Sheet>
       ) : null}
       {creating ? (
-        <Sheet title={gt("Create a mod")} onClose={() => setCreating(false)}>
+        <Sheet title={gt`Create a mod`} onClose={() => setCreating(false)}>
           <ScrollView contentContainerClassName="gap-4 p-5">
             <Button
               tone="primary"
-              label={gt("Start from scratch")}
+              label={gt`Start from scratch`}
               onPress={() =>
                 draft(
-                  gt(
-                    "Help me make a mod. Ask which app I want to change and what it should do. Show a preview before applying any changes.",
-                  ),
+                  gt`Help me make a mod. Ask which app I want to change and what it should do. Show a preview before applying any changes.`,
                 )
               }
             />
@@ -303,8 +287,8 @@ export function ModGallery({
                 <Button
                   size="compact"
                   tone="secondary"
-                  label={gt("Draft")}
-                  accessibilityLabel={gt("Draft {name}", { name: idea.title })}
+                  label={gt`Draft`}
+                  accessibilityLabel={gt`Draft ${{ name: idea.title }}`}
                   onPress={() => draft(idea.prompt)}
                 />
               </View>

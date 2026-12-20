@@ -110,14 +110,14 @@ const ideas = new Map(
         instructions: sourcePackages["figcraft-merge-shades"].manifest.metadata.intent,
       },
       {
-        name: msg("Compare gaps", { $context: "FigCraft View menu command" }),
+        name: msg({ context: "FigCraft View menu command" })`Compare gaps`,
         patchSha256: sourcePackages["figcraft-compare-gaps"].patchId,
         patchSummary: msg("Spot the one uneven gap in a row of cards."),
         icon: RulerIcon,
         instructions: sourcePackages["figcraft-compare-gaps"].manifest.metadata.intent,
       },
       {
-        name: msg("Stress test text", { $context: "FigCraft Text menu command" }),
+        name: msg({ context: "FigCraft Text menu command" })`Stress test text`,
         patchSha256: sourcePackages["figcraft-stress-test-text"].patchId,
         patchSummary: msg(
           "Stretch labels by 35% to see which buttons break when the design gets translated.",
@@ -135,7 +135,7 @@ const ideas = new Map(
         instructions: sourcePackages["figcraft-simulate-colorblindness"].manifest.metadata.intent,
       },
       {
-        name: msg("Check tap zones", { $context: "FigCraft Dev Mode Measurements command" }),
+        name: msg({ context: "FigCraft Dev Mode Measurements command" })`Check tap zones`,
         patchSha256: sourcePackages["figcraft-check-tap-zones"].patchId,
         patchSummary: msg(
           "Highlight undersized prototype hotspots and overlapping hit areas in Dev Mode.",
@@ -183,7 +183,7 @@ const ideas = new Map(
         instructions: sourcePackages["photocraft-layer-names"].manifest.metadata.intent,
       },
       {
-        name: msg("Check fringes", { $context: "PhotoCraft Select and Mask View Mode command" }),
+        name: msg({ context: "PhotoCraft Select and Mask View Mode command" })`Check fringes`,
         patchSha256: sourcePackages["photocraft-check-fringes"].patchId,
         patchSummary: msg(
           "Inspect translucent mask edges on dark and light matte previews to spot halo fringes.",

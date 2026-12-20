@@ -43,9 +43,7 @@ export function ExcalidrawEditions({
   const staged = !busy && !hasLocal && candidate?.pending === pending ? candidate : null;
   const confirmCopy = useStableCallback(() =>
     requestConfirmDialog(
-      gt(
-        "Copy your website drawing into the empty local board? This mod can read the copy. Your website drawing stays separate.",
-      ),
+      gt`Copy your website drawing into the empty local board? This mod can read the copy. Your website drawing stays separate.`,
     ),
   );
 
@@ -163,8 +161,8 @@ export function ExcalidrawEditions({
         type: "error",
         title:
           result === "occupied"
-            ? gt("The local board already has a drawing. Nothing was replaced.")
-            : gt("Could not confirm the copy. Check both drawings before trying again."),
+            ? gt`The local board already has a drawing. Nothing was replaced.`
+            : gt`Could not confirm the copy. Check both drawings before trying again.`,
       });
     }
   }

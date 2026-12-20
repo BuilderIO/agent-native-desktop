@@ -273,6 +273,7 @@ type TimelineFollow = ReturnType<typeof useTimelineFollow>;
 interface ComposerSendInput {
   readonly launcherChat: boolean;
   readonly appChatName?: string | undefined;
+  readonly workspaceMissing?: boolean;
   readonly environmentId: EnvironmentId;
   readonly routeThreadKey: string;
   readonly currentRouteThreadKeyRef: { readonly current: string | null };
@@ -653,6 +654,9 @@ export function useComposerSend(input: ComposerSendInput) {
     if (
       !readEnvironmentScope(environmentId, AuthOrchestrationOperateScope) ||
       !activeThread ||
+      // Saving a queued edit is fine; steering or restarting with it starts a turn.
+      (input.workspaceMissing &&
+        (!queuedRunEdit.isEditing || dispatchMode === "steer" || dispatchMode === "restart")) ||
       isRevertingCheckpoint ||
       !clientSettingsHydrated ||
       threadDetailLoading ||
@@ -767,16 +771,10 @@ export function useComposerSend(input: ComposerSendInput) {
           description:
             owner === null
               ? m(
-                  msg(
-                    "This machine's agent can't read \"{title}\". Remove it, or switch back to its machine to send.",
-                    { title: strandedThread.title },
-                  ),
+                  msg`This machine's agent can't read "${{ title: strandedThread.title }}". Remove it, or switch back to its machine to send.`,
                 )
               : m(
-                  msg(
-                    "This machine's agent can't read \"{title}\". Remove it, or switch back to {owner} to send.",
-                    { title: strandedThread.title, owner },
-                  ),
+                  msg`This machine's agent can't read "${{ title: strandedThread.title }}". Remove it, or switch back to ${{ owner }} to send.`,
                 ),
         }),
       );
@@ -1287,7 +1285,7 @@ export function useComposerSend(input: ComposerSendInput) {
         progress = toastManager.add({
           type: "loading",
           timeout: 0,
-          title: gt("Preparing {name} source…", { name: feature.name }),
+          title: gt`Preparing ${{ name: feature.name }} source…`,
           data: { threadRef: ref, hideCopyButton: true },
         });
       };
@@ -1327,14 +1325,14 @@ export function useComposerSend(input: ComposerSendInput) {
         setThreadError(
           threadIdForSend,
           reason === "dirty"
-            ? gt("You have unsaved changes. Review them before trying another mod.")
+            ? gt`You have unsaved changes. Review them before trying another mod.`
             : reason === "cancelled"
-              ? gt("Cancelled")
+              ? gt`Cancelled`
               : reason === "blocked"
-                ? gt("Skyline cannot be edited yet. It needs its own Telegram API identity first.")
+                ? gt`Skyline cannot be edited yet. It needs its own Telegram API identity first.`
                 : reason === "failed"
-                  ? gt("Could not prepare {name} source. Try again.", { name: feature.name })
-                  : gt("Could not open the mod chat. Check your local server and try again."),
+                  ? gt`Could not prepare ${{ name: feature.name }} source. Try again.`
+                  : gt`Could not open the mod chat. Check your local server and try again.`,
         );
       }
       return false;
@@ -2212,7 +2210,7 @@ export function useComposerSend(input: ComposerSendInput) {
             if (current())
               setThreadError(
                 threadIdForSend,
-                m(msg("Could not open {name}."), { name: requestedApp.displayName }),
+                m(msg`Could not open ${{ name: requestedApp.displayName }}.`),
               );
           });
         }
@@ -2254,7 +2252,7 @@ export function useComposerSend(input: ComposerSendInput) {
               title: m(msg("Started in background")),
               timeout: 5_000,
               actionProps: {
-                children: m(msg("Open", { $context: "verb, opens the background thread" })),
+                children: m(msg({ context: "verb, opens the background thread" })`Open`),
                 onClick: () => {
                   void navigate({
                     to: "/$environmentId/$threadId",

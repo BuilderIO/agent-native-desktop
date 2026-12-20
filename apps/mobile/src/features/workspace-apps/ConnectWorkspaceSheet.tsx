@@ -39,16 +39,16 @@ export function ConnectWorkspaceSheet(props: {
       const code = cause instanceof MobileWorkspaceConnectionError ? cause.code : undefined;
       setError(
         code === "invalid-url"
-          ? gt("Enter a valid workspace URL.")
+          ? gt`Enter a valid workspace URL.`
           : code === "duplicate"
-            ? gt("This workspace is already connected.")
+            ? gt`This workspace is already connected.`
             : code === "built-in"
-              ? gt("Labs is already connected.")
+              ? gt`Labs is already connected.`
               : code === "not-workspace"
-                ? gt("This URL is not an Agent-Native workspace.")
+                ? gt`This URL is not an Agent-Native workspace.`
                 : code === "unreachable"
-                  ? gt("Could not reach this workspace. Check the URL and try again.")
-                  : gt("Could not connect this workspace. Try again."),
+                  ? gt`Could not reach this workspace. Check the URL and try again.`
+                  : gt`Could not connect this workspace. Try again.`,
       );
     }
     setBusy(false);
@@ -60,7 +60,7 @@ export function ConnectWorkspaceSheet(props: {
   };
 
   return (
-    <Sheet title={gt("Connect workspace")} dismissDisabled={busy} onClose={props.onClose}>
+    <Sheet title={gt`Connect workspace`} dismissDisabled={busy} onClose={props.onClose}>
       <ScrollView
         contentInsetAdjustmentBehavior="automatic"
         keyboardShouldPersistTaps="handled"
@@ -84,8 +84,8 @@ export function ConnectWorkspaceSheet(props: {
               ref={inputRef}
               autoFocus
               editable={!busy}
-              accessibilityLabel={gt("Workspace URL")}
-              placeholder={gt("workspace.example.com")}
+              accessibilityLabel={gt`Workspace URL`}
+              placeholder={gt`workspace.example.com`}
               placeholderTextColorClassName="accent-placeholder"
               selectionColorClassName="accent-focus/32"
               cursorColorClassName="accent-focus"
@@ -114,9 +114,9 @@ export function ConnectWorkspaceSheet(props: {
         </View>
 
         <View className="flex-row justify-end gap-2 pt-1">
-          <Button label={gt("Cancel")} tone="secondary" disabled={busy} onPress={props.onClose} />
+          <Button label={gt`Cancel`} tone="secondary" disabled={busy} onPress={props.onClose} />
           <Button
-            label={busy ? gt("Connecting…") : gt("Connect")}
+            label={busy ? gt`Connecting…` : gt`Connect`}
             tone="primary"
             loading={busy}
             disabled={busy || url.trim().length === 0}

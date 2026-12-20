@@ -140,7 +140,7 @@ export function NewChatScreen(props: {
                   <Pressable
                     key={app.app}
                     accessibilityRole="button"
-                    accessibilityLabel={gt("Open {name}", { name: app.name })}
+                    accessibilityLabel={gt`Open ${{ name: app.name }}`}
                     onPress={() => {
                       void Haptics.selectionAsync().catch(() => {});
                       props.onOpenApp?.(app);
@@ -165,7 +165,7 @@ export function NewChatScreen(props: {
               {props.onOpenAllApps ? (
                 <Pressable
                   accessibilityRole="button"
-                  accessibilityLabel={gt("All apps")}
+                  accessibilityLabel={gt`All apps`}
                   onPress={() => {
                     void Haptics.selectionAsync().catch(() => {});
                     props.onOpenAllApps?.();

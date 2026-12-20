@@ -101,7 +101,7 @@ function AppsGridButton(props: {
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={props.expanded ? gt("Hide all apps") : gt("Show all apps")}
+      accessibilityLabel={props.expanded ? gt`Hide all apps` : gt`Show all apps`}
       accessibilityState={{ expanded: props.expanded, selected: props.expanded }}
       hitSlop={4}
       onPress={() => {
@@ -226,7 +226,7 @@ export function AgentNativeBottomRow() {
   const portraitCollapsed = portraitDrawerActive && !portraitDrawerOpen;
   const voiceInput = useVoiceInputController({
     ownerKey: signedIn ? AGENT_NATIVE_DRAFT_KEY : null,
-    label: activeAppName ? gt("Ask about {name}", { name: activeAppName }) : gt("Ask anything"),
+    label: activeAppName ? gt`Ask about ${{ name: activeAppName }}` : gt`Ask anything`,
     readDraftMessage: () =>
       sendOnCommitRef.current ? "" : getComposerDraftSnapshot(AGENT_NATIVE_DRAFT_KEY).text,
     selection: portraitCollapsed ? ZERO_SELECTION : selection,
@@ -385,19 +385,19 @@ export function AgentNativeBottomRow() {
   };
 
   const placeholder = !signedIn
-    ? gt("Sign in to chat")
+    ? gt`Sign in to chat`
     : activeAppName && (legacyAppSurface || portraitDrawerActive)
-      ? gt("Ask about {name}…", { name: activeAppName })
-      : gt("Ask anything");
+      ? gt`Ask about ${{ name: activeAppName }}…`
+      : gt`Ask anything`;
 
   const composerMenu = (
     <Menu
       shouldOpenOnLongPress={false}
       actions={[
-        { id: "new-chat", title: gt("New chat"), image: "square.and.pencil" },
-        { id: "apps", title: gt("Apps"), image: "square.grid.2x2" },
-        { id: "servers", title: gt("Your servers"), image: "server.rack" },
-        { id: "settings", title: gt("Settings"), image: "gearshape" },
+        { id: "new-chat", title: gt`New chat`, image: "square.and.pencil" },
+        { id: "apps", title: gt`Apps`, image: "square.grid.2x2" },
+        { id: "servers", title: gt`Your servers`, image: "server.rack" },
+        { id: "settings", title: gt`Settings`, image: "gearshape" },
       ]}
       onPressAction={({ nativeEvent }) => {
         void Haptics.selectionAsync().catch(() => {});
@@ -408,7 +408,7 @@ export function AgentNativeBottomRow() {
       }}
     >
       <Pressable
-        accessibilityLabel={gt("More actions")}
+        accessibilityLabel={gt`More actions`}
         accessibilityRole="button"
         onPress={() => {}}
         className="items-center justify-center rounded-full active:opacity-70"
@@ -453,7 +453,7 @@ export function AgentNativeBottomRow() {
             onFocus={() => setFocused(true)}
             onBlur={() => setFocused(false)}
             onSubmit={() => send()}
-            submitTitle={gt("Send")}
+            submitTitle={gt`Send`}
             contentInsetVertical={inset}
             scrollEnabled={contentHeight >= bodyText.lineHeight * MAX_LINES}
             onContentSizeChange={(size) => setContentHeight(size.height)}
@@ -462,7 +462,7 @@ export function AgentNativeBottomRow() {
           />
           {signedIn ? null : (
             <Pressable
-              accessibilityLabel={gt("Sign in to chat")}
+              accessibilityLabel={gt`Sign in to chat`}
               accessibilityRole="button"
               onPress={showChats}
               style={{ position: "absolute", inset: 0 }}
@@ -480,14 +480,14 @@ export function AgentNativeBottomRow() {
         ) : null}
         {chat.running ? (
           <ComposerActionButton
-            accessibilityLabel={gt("Stop agent")}
+            accessibilityLabel={gt`Stop agent`}
             icon="stop.fill"
             variant="danger"
             onPress={chat.stop}
           />
         ) : (
           <ComposerActionButton
-            accessibilityLabel={gt("Send")}
+            accessibilityLabel={gt`Send`}
             icon="arrow.up"
             variant="primary"
             disabled={!hasText || !signedIn || voiceInput.blocksSubmission}
@@ -601,7 +601,7 @@ export function AgentNativeBottomRow() {
                 running={chat.running}
                 stopAction={
                   <ComposerActionButton
-                    accessibilityLabel={gt("Stop agent")}
+                    accessibilityLabel={gt`Stop agent`}
                     icon="stop.fill"
                     variant="danger"
                     onPress={chat.stop}
@@ -674,7 +674,7 @@ export function AgentNativeBottomRow() {
                   >
                     <Pressable
                       accessibilityRole="button"
-                      accessibilityLabel={gt("New chat")}
+                      accessibilityLabel={gt`New chat`}
                       hitSlop={4}
                       onPress={startNewChat}
                     >

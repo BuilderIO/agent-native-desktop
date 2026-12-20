@@ -52,8 +52,8 @@ export function AgentNativeDrawerContent(props: {
           size="compact"
           selected="agent-native"
           options={[
-            { value: "agent-native", label: gt("Agent Native") },
-            { value: "servers", label: gt("Your servers") },
+            { value: "agent-native", label: gt`Agent Native` },
+            { value: "servers", label: gt`Your servers` },
           ]}
           onSelect={(value) => {
             if (value === "servers") {
@@ -69,14 +69,14 @@ export function AgentNativeDrawerContent(props: {
             <SearchField
               autoFocus={false}
               inputRef={searchRef}
-              accessibilityLabel={gt("Search chats")}
-              clearAccessibilityLabel={gt("Clear search")}
-              placeholder={gt("Search chats")}
+              accessibilityLabel={gt`Search chats`}
+              clearAccessibilityLabel={gt`Clear search`}
+              placeholder={gt`Search chats`}
               value={query}
               onChangeText={setQuery}
             />
             <Button
-              label={gt("New")}
+              label={gt`New`}
               icon="square.and.pencil"
               size="compact"
               tone="secondary"
@@ -98,7 +98,7 @@ export function AgentNativeDrawerContent(props: {
         {props.error !== null ? (
           <View className="items-start gap-2 rounded-2xl border border-border bg-card p-4">
             <Text className="text-sm text-foreground">{props.error}</Text>
-            <Button label={gt("Try again")} size="compact" onPress={props.onRefresh} />
+            <Button label={gt`Try again`} size="compact" onPress={props.onRefresh} />
           </View>
         ) : null}
 

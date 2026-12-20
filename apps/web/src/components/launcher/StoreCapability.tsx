@@ -61,7 +61,7 @@ export function RequiresAccount({ app }: { app: Listing }) {
   if ("appId" in app || app.id !== posthogApp.id) return null;
   return (
     <span className="text-xs text-muted-foreground" data-testid="requires-account">
-      {gt("Requires PostHog account")}
+      {gt`Requires PostHog account`}
     </span>
   );
 }
@@ -74,58 +74,36 @@ export function StoreCapability({ app, importing }: { app: Listing; importing?: 
   function explanation() {
     switch (kind) {
       case "github":
-        return gt(
-          "GitHub imports run as local websites. Desktop integrations and background services require a native installer. Review the build before saving.",
-        );
+        return gt`GitHub imports run as local websites. Desktop integrations and background services require a native installer. Review the build before saving.`;
       case "publisher":
-        return gt("Opens the publisher’s site. Installation and mods aren’t available here.");
+        return gt`Opens the publisher’s site. Installation and mods aren’t available here.`;
       case "source":
-        return gt("View the project online. This app can’t run here.");
+        return gt`View the project online. This app can’t run here.`;
       case "hosted":
       case "website":
-        return gt("Opens the website. You can’t edit its source here.");
+        return gt`Opens the website. You can’t edit its source here.`;
       case "switch":
-        return gt(
-          "Mods run in a local copy. Save your file before switching from the website, then reopen it.",
-        );
+        return gt`Mods run in a local copy. Save your file before switching from the website, then reopen it.`;
       case "browser":
-        return gt(
-          "Opens in a separate browser window. Mods change settings in its dedicated profile. They don’t rebuild the browser.",
-        );
+        return gt`Opens in a separate browser window. Mods change settings in its dedicated profile. They don’t rebuild the browser.`;
       case "zed":
-        return gt(
-          "Zed opens in its own native window with an isolated Agent-Native profile. Your personal Zed install and settings are never touched. Check the Mods tab for optional profile tweaks.",
-        );
+        return gt`Zed opens in its own native window with an isolated Agent-Native profile. Your personal Zed install and settings are never touched. Check the Mods tab for optional profile tweaks.`;
       case "ghostty":
-        return gt(
-          "Ghostty opens in its own native window with an isolated Agent-Native config. Your personal Ghostty install and settings are never touched. Check the Mods tab for optional config tweaks.",
-        );
+        return gt`Ghostty opens in its own native window with an isolated Agent-Native config. Your personal Ghostty install and settings are never touched. Check the Mods tab for optional config tweaks.`;
       case "musescore":
-        return gt(
-          "MuseScore Studio opens in its own native window with an isolated Apple silicon profile. Your personal scores and settings stay separate. Check the Mods tab for startup options.",
-        );
+        return gt`MuseScore Studio opens in its own native window with an isolated Apple silicon profile. Your personal scores and settings stay separate. Check the Mods tab for startup options.`;
       case "helio":
-        return gt(
-          "Helio opens in its own native window with an isolated Apple silicon profile. Your personal projects stay separate. Check the Mods tab to add a customizable scale or ready-made arpeggio patterns.",
-        );
+        return gt`Helio opens in its own native window with an isolated Apple silicon profile. Your personal projects stay separate. Check the Mods tab to add a customizable scale or ready-made arpeggio patterns.`;
       case "audacity":
-        return gt(
-          "Audacity opens in its own native window inside a macOS sandbox with external plug-ins and network access off. Work in its isolated profile folder and check the Mods tab for startup and scaling options.",
-        );
+        return gt`Audacity opens in its own native window inside a macOS sandbox with external plug-ins and network access off. Work in its isolated profile folder and check the Mods tab for startup and scaling options.`;
       case "mixxx":
-        return gt(
-          "Mixxx opens in its own native window with a dedicated offline library folder. Check the Mods tab for classic VU meters and interface scaling.",
-        );
+        return gt`Mixxx opens in its own native window with a dedicated offline library folder. Check the Mods tab for classic VU meters and interface scaling.`;
       case "native":
-        return gt("This app opens separately. Check the Mods tab for add-on availability.");
+        return gt`This app opens separately. Check the Mods tab for add-on availability.`;
       case "chrome-devtools":
-        return gt(
-          "Reuses Chromium DevTools in a fresh isolated session for the localhost URL you enter. Never opens a remote debugging port or touches personal browser profiles.",
-        );
+        return gt`Reuses Chromium DevTools in a fresh isolated session for the localhost URL you enter. Never opens a remote debugging port or touches personal browser profiles.`;
       case "storybook":
-        return gt(
-          "Connects only to the running local Storybook URL you enter in an isolated session. Never scans ports or runs project scripts automatically.",
-        );
+        return gt`Connects only to the running local Storybook URL you enter in an isolated session. Never scans ports or runs project scripts automatically.`;
       case "local":
         if (id === "immich")
           return resolve(
@@ -134,62 +112,39 @@ export function StoreCapability({ app, importing }: { app: Listing; importing?: 
             ),
           );
         if ("id" in app && app.id === "code-server")
-          return gt(
-            "Opens only the project folder you choose, with a private profile and Open VSX extensions. No Microsoft account or Marketplace.",
-          );
+          return gt`Opens only the project folder you choose, with a private profile and Open VSX extensions. No Microsoft account or Marketplace.`;
         if ("id" in app && app.id === "openclaw")
-          return gt(
-            "OpenClaw runs a local gateway and web interface in a private folder on this Mac. Channels, cron jobs and discovery stay off until you turn them on.",
-          );
+          return gt`OpenClaw runs a local gateway and web interface in a private folder on this Mac. Channels, cron jobs and discovery stay off until you turn them on.`;
         if (id === "comfyui")
-          return gt(
-            "Runs on Apple silicon Macs with macOS 14 or later, on the CPU. Your workflows and images stay in a private folder on this Mac, and no models are downloaded for you.",
-          );
+          return gt`Runs on Apple silicon Macs with macOS 14 or later, on the CPU. Your workflows and images stay in a private folder on this Mac, and no models are downloaded for you.`;
         if (id === "open-webui")
-          return gt(
-            "Your chats stay in a private folder on this Mac. Open WebUI asks you to create a local account the first time you open it, and connects to nothing until you add a model.",
-          );
+          return gt`Your chats stay in a private folder on this Mac. Open WebUI asks you to create a local account the first time you open it, and connects to nothing until you add a model.`;
         if ("id" in app && app.id === "memos")
-          return gt(
-            "Your notes stay in a private folder on this Mac. Memos asks you to create a local account the first time you open it.",
-          );
-        return gt("Runs locally in a private folder on this Mac.");
+          return gt`Your notes stay in a private folder on this Mac. Memos asks you to create a local account the first time you open it.`;
+        return gt`Runs locally in a private folder on this Mac.`;
       case "documents":
-        return gt(
-          "AppFlowy is built on this Mac, then opens separately with its own local workspace.",
-        );
+        return gt`AppFlowy is built on this Mac, then opens separately with its own local workspace.`;
       case "mailspring":
-        return gt("Mailspring opens separately. Check the Mods tab for the keyboard palette.");
+        return gt`Mailspring opens separately. Check the Mods tab for the keyboard palette.`;
       case "sql":
-        return gt("DBeaver opens separately. Check the Mods tab to ask an assistant about SQL.");
+        return gt`DBeaver opens separately. Check the Mods tab to ask an assistant about SQL.`;
       case "studio":
-        return gt("Edit one local project. Rendering and export aren’t available here.");
+        return gt`Edit one local project. Rendering and export aren’t available here.`;
       case "opendaw":
-        return gt(
-          "Runs locally in a cross-origin-isolated studio tab with private project storage. The first build needs Node.js 23+ with npm 11 and Rust nightly (rust-src and wasm32-unknown-unknown).",
-        );
+        return gt`Runs locally in a cross-origin-isolated studio tab with private project storage. The first build needs Node.js 23+ with npm 11 and Rust nightly (rust-src and wasm32-unknown-unknown).`;
       case "actual-budget":
-        return gt(
-          "Budgets stay in this tab’s local storage. Bank connections and server sync are unavailable.",
-        );
+        return gt`Budgets stay in this tab’s local storage. Bank connections and server sync are unavailable.`;
       case "pireel":
-        return gt(
-          "Runs locally in its own tab with private project storage. Editing and MP4 export work offline. There is no hosted AI or transcription, uploads are limited to 100 MiB each, and some fonts and sound effects are unavailable.",
-        );
+        return gt`Runs locally in its own tab with private project storage. Editing and MP4 export work offline. There is no hosted AI or transcription, uploads are limited to 100 MiB each, and some fonts and sound effects are unavailable.`;
       case "stock":
-        return gt("Use the original app. Source editing isn’t available here.");
+        return gt`Use the original app. Source editing isn’t available here.`;
       case "reviewed":
       case "editor":
         if ("id" in app && app.id === t3App.id)
-          return gt(
-            "The embedded {appName} uses a separate local profile. Choose Window options → Install as Mac app for native T3 Connect sign-in and automatic discovery.",
-            { appName: T3_APP_NAME },
-          );
+          return gt`The embedded ${{ appName: T3_APP_NAME }} uses a separate local profile. Choose Window options → Install as Mac app for native T3 Connect sign-in and automatic discovery.`;
         if ("id" in app && app.id === "opencode")
-          return gt("OpenCode runs a local server and web client with a separate profile.");
-        return gt(
-          "Mods run in a local copy of the web app, so some desktop features may be unavailable.",
-        );
+          return gt`OpenCode runs a local server and web client with a separate profile.`;
+        return gt`Mods run in a local copy of the web app, so some desktop features may be unavailable.`;
       case "workspace":
       case "plan":
         return null;

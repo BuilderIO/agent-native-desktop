@@ -251,8 +251,8 @@ export function PortraitBottomChatBar(props: {
           >
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel={gt("Open chat about {name}", { name: props.appName })}
-              accessibilityHint={gt("Tap or swipe up to open the chat drawer")}
+              accessibilityLabel={gt`Open chat about ${{ name: props.appName }}`}
+              accessibilityHint={gt`Tap or swipe up to open the chat drawer`}
               onPress={() => openDrawer(!props.running)}
               className="mt-1 min-w-0 flex-1 flex-row items-center gap-2.5 self-stretch pl-3.5 pr-1 active:opacity-80"
             >
@@ -278,7 +278,7 @@ export function PortraitBottomChatBar(props: {
                     className="min-w-0 flex-1 text-sm font-t3-medium text-foreground-muted"
                     numberOfLines={1}
                   >
-                    {gt("Ask about {name}…", { name: props.appName })}
+                    {gt`Ask about ${{ name: props.appName }}…`}
                   </Text>
                 </>
               )}
@@ -600,8 +600,8 @@ export function ChatDrawerOverlay(props: {
           {open ? (
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel={gt("Return to {name}", { name: companion.name })}
-              accessibilityHint={gt("Closes the chat drawer to show the live app")}
+              accessibilityLabel={gt`Return to ${{ name: companion.name }}`}
+              accessibilityHint={gt`Closes the chat drawer to show the live app`}
               onPress={collapseDrawer}
               style={{ position: "absolute", top: 0, left: 0, right: 0, height: topPeekHeight }}
             />
@@ -645,10 +645,8 @@ export function ChatDrawerOverlay(props: {
               <View className="mb-2 h-1.5 w-10 rounded-full bg-border" />
               <Pressable
                 accessibilityRole="button"
-                accessibilityLabel={gt("Collapse chat drawer")}
-                accessibilityHint={gt("Swipe down or tap to return to {name}", {
-                  name: companion.name,
-                })}
+                accessibilityLabel={gt`Collapse chat drawer`}
+                accessibilityHint={gt`Swipe down or tap to return to ${{ name: companion.name }}`}
                 hitSlop={8}
                 onPress={collapseDrawer}
                 className="flex-row items-center gap-1.5 rounded-full border border-border-subtle bg-card/90 px-3 py-1 active:opacity-75"
@@ -695,7 +693,7 @@ export function ChatDrawerOverlay(props: {
             />
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel={gt("Apps")}
+              accessibilityLabel={gt`Apps`}
               onPress={() => {
                 void Haptics.selectionAsync().catch(() => {});
                 selectTab("apps");

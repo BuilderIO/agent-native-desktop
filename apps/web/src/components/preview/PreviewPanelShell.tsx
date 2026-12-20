@@ -82,7 +82,7 @@ function PreviewPanelShellFrame(
   props: PreviewPanelShellProps & { inlineSize: PreviewPanelInlineSize },
 ) {
   const gt = useGT();
-  const panelArea = workspaceAreaProps("panel", 4, props.workspaceLabel ?? gt("Workspace panel"));
+  const panelArea = workspaceAreaProps("panel", 4, props.workspaceLabel ?? gt`Workspace panel`);
   const isInline = props.mode === "inline";
   const collapsible = isInline && props.open !== undefined;
   const restoreFocusOnUnmount = props.restoreFocusOnUnmount ?? collapsible;
@@ -217,7 +217,7 @@ function PreviewPanelShellFrame(
       data-preview-panel-maximized={maximized ? "true" : "false"}
     >
       {isInline && !maximized ? (
-        <RightPanelResizeHandle handlers={handlers} label={gt("Resize chat and app panes")} />
+        <RightPanelResizeHandle handlers={handlers} label={gt`Resize chat and app panes`} />
       ) : null}
       {/* Content stays pinned to the right edge, so closing uncovers the chat
           instead of sliding the tab bar under the title bar controls. The width

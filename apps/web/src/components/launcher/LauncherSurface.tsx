@@ -160,7 +160,7 @@ function LauncherChatPane({
       {split ? (
         <RightPanelResizeHandle
           handlers={handlers}
-          label={gt("Resize chat")}
+          label={gt`Resize chat`}
           className={
             right
               ? "left-0 right-auto any-pointer-coarse:left-0 any-pointer-coarse:right-auto"
@@ -205,9 +205,9 @@ function ReviewResult({ text }: { text: string }) {
   return (
     <div className="mx-auto flex h-full max-w-3xl flex-col gap-4 p-5">
       <div className="flex items-center justify-between gap-3">
-        <h2 className="text-sm font-medium">{gt("Local feedback")}</h2>
+        <h2 className="text-sm font-medium">{gt`Local feedback`}</h2>
         <Button size="sm" onClick={() => copyToClipboard(text)}>
-          {isCopied ? gt("Copied") : gt("Copy")}
+          {isCopied ? gt`Copied` : gt`Copy`}
         </Button>
       </div>
       <pre className="min-h-0 flex-1 select-text overflow-y-auto font-sans text-sm whitespace-pre-wrap wrap-anywhere">
@@ -234,20 +234,20 @@ function AppTab({
     closeEditor(
       id,
       id === "hyperframes"
-        ? gt("HyperFrames stopped. Reopen it to continue editing.")
+        ? gt`HyperFrames stopped. Reopen it to continue editing.`
         : id === "opencode"
-          ? gt("OpenCode stopped. Reopen it to continue.")
+          ? gt`OpenCode stopped. Reopen it to continue.`
           : isLocalWebId(id) ||
               id === "actual-budget" ||
               id === "opendaw" ||
               id === "pireel" ||
               isDeveloperToolApp(id)
-            ? gt("{name} stopped. Reopen it to continue.", { name })
-            : gt("Could not open this app. Try again."),
+            ? gt`${{ name }} stopped. Reopen it to continue.`
+            : gt`Could not open this app. Try again.`,
     ),
   );
   const slot = useLocalTab(visible && feedback === undefined, stopped, null, id);
-  const closedReason = gt("{name} has already closed.", { name });
+  const closedReason = gt`${{ name }} has already closed.`;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- expose explicit-only capture target for active WebContentsView app tabs.
   useLayoutEffect(() => {
     if (!visible) return;
@@ -412,12 +412,10 @@ export function LauncherSurface({
         closeEditor(
           id,
           id === "opencode"
-            ? gt("OpenCode stopped. Reopen it to continue.")
+            ? gt`OpenCode stopped. Reopen it to continue.`
             : id !== "hyperframes"
-              ? gt("{name} stopped. Reopen it to continue.", {
-                  name: liveTab(id)?.app.name ?? "",
-                })
-              : gt("HyperFrames stopped. Reopen it to continue editing."),
+              ? gt`${{ name: liveTab(id)?.app.name ?? "" }} stopped. Reopen it to continue.`
+              : gt`HyperFrames stopped. Reopen it to continue editing.`,
         );
         return "failed";
       }
@@ -468,23 +466,14 @@ export function LauncherSurface({
         const toLocal = Boolean(reply.editionUrl);
         const host = new URL(toLocal ? currentTab.url : nextUrl).host;
         const prompt = toLocal
-          ? `${gt("Switch {name} to your local edition?", { name: currentTab.app.name })}\n${
+          ? `${gt`Switch ${{ name: currentTab.app.name }} to your local edition?`}\n${
               id === "squoosh"
-                ? gt("Download any images you want to keep before leaving {host}.", { host })
+                ? gt`Download any images you want to keep before leaving ${{ host }}.`
                 : id === "excalidraw"
-                  ? gt(
-                      "Your drawing stays open on {host}. In the local edition, choose Copy website drawing to bring it into an empty board.",
-                      { host },
-                    )
-                  : gt(
-                      "Your website board stays on {host}. Export any unsaved work there first if you want to open it in your local edition.",
-                      { host },
-                    )
+                  ? gt`Your drawing stays open on ${{ host }}. In the local edition, choose Copy website drawing to bring it into an empty board.`
+                  : gt`Your website board stays on ${{ host }}. Export any unsaved work there first if you want to open it in your local edition.`
             }`
-          : `${gt("Switch {name} back to the website?", { name: currentTab.app.name })}\n${gt(
-              "Export any unsaved local work first before leaving your local edition for {host}.",
-              { host },
-            )}`;
+          : `${gt`Switch ${{ name: currentTab.app.name }} back to the website?`}\n${gt`Export any unsaved local work first before leaving your local edition for ${{ host }}.`}`;
         let approved = false;
         try {
           const dialog = requestConfirmDialog(prompt);
@@ -687,7 +676,7 @@ export function LauncherSurface({
           "relative flex min-h-0 min-w-0 flex-1 flex-col bg-background",
           !show && !preparing && "hidden",
         )}
-        aria-label={gt("Editor")}
+        aria-label={gt`Editor`}
       >
         {(show || installing) && !workspaceApp ? (
           <LauncherTabs

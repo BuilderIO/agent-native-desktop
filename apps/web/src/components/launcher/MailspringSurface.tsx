@@ -39,7 +39,7 @@ function useMailspring() {
       },
       (cause: unknown) => {
         if (!live) return;
-        setError(cause instanceof Error ? cause.message : gt("Could not check Mailspring."));
+        setError(cause instanceof Error ? cause.message : gt`Could not check Mailspring.`);
       },
     );
     return () => {
@@ -57,13 +57,13 @@ function useMailspring() {
     const next = await work()
       .catch((cause: unknown) => {
         if (verify) throw cause;
-        setError(cause instanceof Error ? cause.message : gt("Mailspring action failed."));
+        setError(cause instanceof Error ? cause.message : gt`Mailspring action failed.`);
       })
       .finally(() => setBusy(null));
     if (!next) return;
     setState(next);
     if (verify && (!next.installed || !next[verify]))
-      throw new Error(gt("Something went wrong. Try again."));
+      throw new Error(gt`Something went wrong. Try again.`);
   }
 
   return { state, busy, error, run, setState };
@@ -91,23 +91,21 @@ function MailspringCards({
     ? [
         {
           id: "keyboard-palette",
-          name: gt("Mail commands"),
-          screenshotName: gt("Mailspring's Mail commands palette listing mail actions"),
-          summary: gt("Type an action and apply it to the selected message."),
+          name: gt`Mail commands`,
+          screenshotName: gt`Mailspring's Mail commands palette listing mail actions`,
+          summary: gt`Type an action and apply it to the selected message.`,
           installed: state.modEnabled,
-          unavailable: state.installed ? undefined : gt("Mailspring is not installed."),
+          unavailable: state.installed ? undefined : gt`Mailspring is not installed.`,
           get: () => run("mod", () => mailspringSetMod(true), "modEnabled"),
           remove: remove("keyboard-palette", "modEnabled", () => mailspringSetMod(false)),
         },
         {
           id: "mailspring-smart-followups",
-          name: gt("Follow-up nudges"),
-          screenshotName: gt("Mailspring sent threads with inline follow-up nudges"),
-          summary: gt(
-            "Flag sent threads still awaiting a reply with one-click snooze or follow-up draft.",
-          ),
+          name: gt`Follow-up nudges`,
+          screenshotName: gt`Mailspring sent threads with inline follow-up nudges`,
+          summary: gt`Flag sent threads still awaiting a reply with one-click snooze or follow-up draft.`,
           installed: state.smartFollowupsEnabled === true,
-          unavailable: state.installed ? undefined : gt("Mailspring is not installed."),
+          unavailable: state.installed ? undefined : gt`Mailspring is not installed.`,
           get: () =>
             run(
               "smart-followups",
@@ -120,13 +118,11 @@ function MailspringCards({
         },
         {
           id: "split-inbox",
-          name: gt("Split inbox"),
-          screenshotName: gt("Split inbox"),
-          summary: gt(
-            "Switch from a crowded inbox to conversations with people while newsletters wait in their own view.",
-          ),
+          name: gt`Split inbox`,
+          screenshotName: gt`Split inbox`,
+          summary: gt`Switch from a crowded inbox to conversations with people while newsletters wait in their own view.`,
           installed: state.splitInboxEnabled === true,
-          unavailable: state.installed ? undefined : gt("Mailspring is not installed."),
+          unavailable: state.installed ? undefined : gt`Mailspring is not installed.`,
           get: () =>
             run(
               "split-inbox",
@@ -139,13 +135,11 @@ function MailspringCards({
         },
         {
           id: "check-recipients",
-          name: gt("Check recipients"),
-          screenshotName: gt("Reply recipients in Mailspring"),
-          summary: gt(
-            "Catch a reply headed to the whole group and switch to the sender before sending.",
-          ),
+          name: gt`Check recipients`,
+          screenshotName: gt`Reply recipients in Mailspring`,
+          summary: gt`Catch a reply headed to the whole group and switch to the sender before sending.`,
           installed: state.checkRecipientsEnabled === true,
-          unavailable: state.installed ? undefined : gt("Mailspring is not installed."),
+          unavailable: state.installed ? undefined : gt`Mailspring is not installed.`,
           get: () =>
             run(
               "check-recipients",
@@ -158,22 +152,18 @@ function MailspringCards({
         },
         {
           id: "local-agents",
-          name: gt("Read-only mail assistant"),
+          name: gt`Read-only mail assistant`,
           status: state.agentsConnected
-            ? gt("Connected. Clear the selection and close the thread to stop sharing.")
+            ? gt`Connected. Clear the selection and close the thread to stop sharing.`
             : undefined,
-          summary: gt(
-            "Ask about selected threads only. The assistant can’t search, send, move or delete mail.",
-          ),
+          summary: gt`Ask about selected threads only. The assistant can’t search, send, move or delete mail.`,
           installed: state.agentsEnabled,
           unavailable: !state.installed
-            ? gt("Mailspring is not installed.")
+            ? gt`Mailspring is not installed.`
             : state.running
-              ? gt("Close Mailspring to turn this on, then open it again.")
+              ? gt`Close Mailspring to turn this on, then open it again.`
               : undefined,
-          consent: gt(
-            "Allow assistants to read the open thread or up to 20 selected threads in Mailspring? They can’t search, send, move or delete mail.",
-          ),
+          consent: gt`Allow assistants to read the open thread or up to 20 selected threads in Mailspring? They can’t search, send, move or delete mail.`,
           get: () => run("agents", () => mailspringSetAgents(true), "agentsEnabled"),
           remove: remove("local-agents", "agentsEnabled", () => mailspringSetAgents(false)),
         },
@@ -184,7 +174,7 @@ function MailspringCards({
 
 export function MailspringSurface({ visible = true }: { readonly visible?: boolean } = {}) {
   const gt = useGT();
-  const reason = gt("Mailspring runs in its own window and cannot be captured here.");
+  const reason = gt`Mailspring runs in its own window and cannot be captured here.`;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Report that the native Mailspring window is not captured.
   useLayoutEffect(() => {
     if (!visible) return;
@@ -211,7 +201,7 @@ export function MailspringSurface({ visible = true }: { readonly visible?: boole
               {state?.installed && state.engineVerified ? (
                 <Badge variant="outline">
                   <ShieldCheckIcon className="size-3" />
-                  {gt("Built from {version} · Engine verified", { version: state.version })}
+                  {gt`Built from ${{ version: state.version }} · Engine verified`}
                 </Badge>
               ) : null}
             </div>
@@ -248,7 +238,7 @@ export function MailspringSurface({ visible = true }: { readonly visible?: boole
                 )}
               </Button>
             ) : state ? (
-              <Badge variant="outline">{gt("Not installed")}</Badge>
+              <Badge variant="outline">{gt`Not installed`}</Badge>
             ) : null}
           </div>
         </header>
@@ -280,10 +270,7 @@ export function MailspringSurface({ visible = true }: { readonly visible?: boole
               <T>Source</T>
             </h2>
             <p className="text-sm text-muted-foreground">
-              {gt(
-                "Mailspring {version} is GPL-3.0. Its source is on your disk, so you can edit it and reopen the app.",
-                { version: state.version },
-              )}
+              {gt`Mailspring ${{ version: state.version }} is GPL-3.0. Its source is on your disk, so you can edit it and reopen the app.`}
             </p>
             <div className="flex flex-wrap items-center gap-2">
               <Button

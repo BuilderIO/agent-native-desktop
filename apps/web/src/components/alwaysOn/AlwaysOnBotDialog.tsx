@@ -146,7 +146,7 @@ function AlwaysOnBotForm({
     >
       <DialogHeader>
         <DialogTitle>
-          {bot === null ? gt("New assistant") : gt("Edit {name}", { name: bot.name })}
+          {bot === null ? gt`New assistant` : gt`Edit ${{ name: bot.name }}`}
         </DialogTitle>
       </DialogHeader>
       <DialogPanel>
@@ -156,15 +156,15 @@ function AlwaysOnBotForm({
               id={nameId}
               autoFocus={bot === null}
               maxLength={ALWAYS_ON_BOT_NAME_MAX}
-              placeholder={gt("Name")}
-              aria-label={gt("Assistant name")}
+              placeholder={gt`Name`}
+              aria-label={gt`Assistant name`}
               value={draft.name}
               onChange={(event) => patch({ name: event.target.value })}
             />
             <InputGroup>
               <InputGroupAddon aria-hidden>@</InputGroupAddon>
               <InputGroupInput
-                aria-label={gt("Assistant handle")}
+                aria-label={gt`Assistant handle`}
                 aria-invalid={handleValid ? undefined : true}
                 autoCapitalize="none"
                 autoComplete="off"
@@ -178,7 +178,7 @@ function AlwaysOnBotForm({
           </div>
           {handleValid ? null : (
             <p className="text-sm text-destructive-foreground">
-              {gt("Start with a letter or number. Use lowercase letters, numbers, and hyphens.")}
+              {gt`Start with a letter or number. Use lowercase letters, numbers, and hyphens.`}
             </p>
           )}
           <div className="flex items-center justify-between gap-3">
@@ -200,10 +200,10 @@ function AlwaysOnBotForm({
                 onClick={() => patch({ avatarSeed: randomAvatarSeed() })}
               >
                 <RefreshCwIcon aria-hidden className="size-3.5" />
-                {gt("Shuffle")}
+                {gt`Shuffle`}
               </Button>
             </div>
-            <div role="group" aria-label={gt("Assistant color")} className="flex flex-wrap gap-1">
+            <div role="group" aria-label={gt`Assistant color`} className="flex flex-wrap gap-1">
               {Object.entries(BOT_COLORS).map(([color, className]) => (
                 <Button
                   key={color}
@@ -211,7 +211,7 @@ function AlwaysOnBotForm({
                   size="icon-sm"
                   variant={draft.color === color ? "secondary" : "ghost"}
                   aria-pressed={draft.color === color}
-                  aria-label={gt("{color} swatch", { color })}
+                  aria-label={gt`${{ color }} swatch`}
                   onClick={() => patch({ color: color as AlwaysOnBotColor })}
                 >
                   <span aria-hidden className={cn("size-3.5 rounded-full", className)} />
@@ -224,8 +224,8 @@ function AlwaysOnBotForm({
               id={instructionsId}
               maxLength={ALWAYS_ON_BOT_INSTRUCTIONS_MAX}
               className="max-h-48 overflow-y-auto"
-              placeholder={gt("Instructions (optional)")}
-              aria-label={gt("Instructions")}
+              placeholder={gt`Instructions (optional)`}
+              aria-label={gt`Instructions`}
               value={draft.instructions}
               onChange={(event) => patch({ instructions: event.target.value })}
             />
@@ -234,10 +234,10 @@ function AlwaysOnBotForm({
       </DialogPanel>
       <DialogFooter>
         <Button type="button" variant="ghost" onClick={onCancel}>
-          {gt("Cancel")}
+          {gt`Cancel`}
         </Button>
         <Button type="submit" disabled={!handleValid || saving}>
-          {bot === null ? gt("Create") : gt("Save")}
+          {bot === null ? gt`Create` : gt`Save`}
         </Button>
       </DialogFooter>
     </form>

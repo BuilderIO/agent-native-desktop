@@ -51,7 +51,7 @@ const pitches: Readonly<Record<string, string | undefined>> = {
 
 export function editorTagline(app: ArtcraftApp, resolve: MessageResolver) {
   return app.alternative
-    ? resolve(msg("Open source {product} alternative"), { product: app.alternative })
+    ? resolve(msg`Open source ${{ product: app.alternative }} alternative`)
     : app.summary;
 }
 

@@ -157,7 +157,7 @@ function NeedsYouSection() {
   return (
     <section aria-labelledby="needs-you-heading" className="space-y-3">
       <h2 id="needs-you-heading" className="text-lg font-semibold">
-        {gt("Needs you")}
+        {gt`Needs you`}
       </h2>
       <div className="space-y-2">
         {visible.map(({ kind, entry, item }) => {

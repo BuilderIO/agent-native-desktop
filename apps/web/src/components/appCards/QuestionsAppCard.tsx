@@ -46,8 +46,8 @@ export function QuestionsAppCard({
       </div>
       {allowNote ? (
         <Textarea
-          aria-label={gt("Optional note")}
-          placeholder={gt("Add a note")}
+          aria-label={gt`Optional note`}
+          placeholder={gt`Add a note`}
           value={note}
           onChange={(event) => setNote(event.target.value)}
           rows={2}
@@ -58,7 +58,7 @@ export function QuestionsAppCard({
         disabled={(selected === null && !note.trim()) || disabled || submitting}
         onClick={() => onSubmit(selected ?? "", note)}
       >
-        {gt("Submit answer")}
+        {gt`Submit answer`}
       </Button>
     </fieldset>
   );

@@ -180,45 +180,39 @@ export function ModBatchNotice({
   if (working.length === 0 && installed.length === 0 && attention.length === 0) return null;
 
   const summary = working.some((entry) => entry.state === "removing")
-    ? gt("Removing…")
+    ? gt`Removing…`
     : working.length > 0
-      ? gt("Installing {current} of {total}", {
-          current: Math.min(active.length, active.length - working.length + 1),
-          total: active.length,
-        })
+      ? gt`Installing ${{ current: Math.min(active.length, active.length - working.length + 1) }} of ${{ total: active.length }}`
       : installed.length > 0 && attention.length > 0
         ? attention.length === 1
-          ? gt("{installed} installed · 1 needs attention", { installed: installed.length })
-          : gt("{installed} installed · {attention} need attention", {
-              installed: installed.length,
-              attention: attention.length,
-            })
+          ? gt`${{ installed: installed.length }} installed · 1 needs attention`
+          : gt`${{ installed: installed.length }} installed · ${{ attention: attention.length }} need attention`
         : installed.length > 0
           ? installed.length === 1
-            ? gt("1 installed")
-            : gt("{installed} installed", { installed: installed.length })
+            ? gt`1 installed`
+            : gt`${{ installed: installed.length }} installed`
           : attention.length === 1
-            ? gt("1 needs attention")
-            : gt("{attention} need attention", { attention: attention.length });
+            ? gt`1 needs attention`
+            : gt`${{ attention: attention.length }} need attention`;
 
   const stateLabel = (state: ModBatchEntry["state"]) => {
     switch (state) {
       case "installed":
-        return gt("Installed");
+        return gt`Installed`;
       case "attention":
-        return gt("Needs attention");
+        return gt`Needs attention`;
       case "removing":
-        return gt("Removing…");
+        return gt`Removing…`;
       case "stopping":
-        return gt("Stopping…");
+        return gt`Stopping…`;
       case "installing":
-        return gt("Installing…");
+        return gt`Installing…`;
       case "pending":
-        return gt("Queued");
+        return gt`Queued`;
       case "paused":
-        return gt("Paused");
+        return gt`Paused`;
       case "cancelled":
-        return gt("Cancelled");
+        return gt`Cancelled`;
     }
   };
 
@@ -228,7 +222,7 @@ export function ModBatchNotice({
         <div className="flex flex-wrap items-center gap-2">
           <CollapsibleTrigger
             aria-describedby={summaryId}
-            aria-label={open ? gt("Hide mods") : gt("Show mods")}
+            aria-label={open ? gt`Hide mods` : gt`Show mods`}
             className="group/batch inline-flex min-w-24 flex-1 items-center gap-1 rounded-md px-1 py-1.5 text-start font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/70"
           >
             <ChevronRightIcon className="size-3.5 shrink-0 text-muted-foreground group-data-panel-open/batch:rotate-90" />
@@ -241,7 +235,7 @@ export function ModBatchNotice({
         </div>
         <CollapsiblePanel animate={false}>
           <ul
-            aria-label={gt("Mods in this batch")}
+            aria-label={gt`Mods in this batch`}
             className="mt-1 max-h-64 space-y-1 overflow-y-auto border-t border-border/60 px-1 pt-1.5"
           >
             {active.map((entry) => (
@@ -357,14 +351,12 @@ export function useModReopenNotice({
           )
         }
       >
-        {gt("Reopen")}
+        {gt`Reopen`}
       </Button>
     );
     const note =
       canReopen && stale.photo
-        ? gt("Save your work, then close and reopen {app} to apply mod changes.", {
-            app: "PhotoCraft",
-          })
+        ? gt`Save your work, then close and reopen ${{ app: "PhotoCraft" }} to apply mod changes.`
         : undefined;
     return (
       <ModBatchNotice entries={batchEntries} reopenAction={reopenAction} undo={undo} note={note} />
@@ -391,20 +383,20 @@ export function useModReopenNotice({
         variant="outline"
         onClick={() => void reopenEditor(id, name, router, () => latest.current, true)}
       >
-        {gt("Open {name}", { name })}
+        {gt`Open ${{ name }}`}
       </Button>
     );
   return (
     <div className="flex flex-wrap items-center gap-2 rounded-lg bg-muted px-3 py-2 text-sm text-foreground">
       <p role="status" className="min-w-32 flex-1">
         {stale.photo
-          ? gt("Save your work, then close and reopen {app} to apply mod changes.", { app: name })
-          : gt("Updates applied. Reopen {app} to use them.", { app: name })}
+          ? gt`Save your work, then close and reopen ${{ app: name }} to apply mod changes.`
+          : gt`Updates applied. Reopen ${{ app: name }} to use them.`}
       </p>
       {undo}
       {!stale.photo && (
         <Button size="sm" onClick={() => void reopenEditor(id, name, router, () => latest.current)}>
-          {gt("Reopen")}
+          {gt`Reopen`}
         </Button>
       )}
     </div>
@@ -434,16 +426,16 @@ function ReopenT3Button({ onReopened }: { readonly onReopened?: () => void }) {
     <div className="flex flex-wrap items-center gap-2">
       {state === "busy" && (
         <span className="text-xs text-muted-foreground">
-          {gt("Finish active work in {appName} before reopening.", { appName: T3_APP_NAME })}
+          {gt`Finish active work in ${{ appName: T3_APP_NAME }} before reopening.`}
         </span>
       )}
       {state === "failed" && (
         <span className="text-xs text-destructive">
-          {gt("Could not reopen this app. Try again from My Apps.")}
+          {gt`Could not reopen this app. Try again from My Apps.`}
         </span>
       )}
       <Button size="sm" disabled={state === "opening"} onClick={() => void reopen()}>
-        {state === "opening" ? gt("Reopening...") : gt("Reopen")}
+        {state === "opening" ? gt`Reopening...` : gt`Reopen`}
       </Button>
     </div>
   );
@@ -475,20 +467,20 @@ function ReopenT3({ fromChat }: { fromChat: boolean }) {
         disabled={state === "opening"}
         onClick={() => void reopen()}
       >
-        {gt("Open {name}", { name: T3_APP_NAME })}
+        {gt`Open ${{ name: T3_APP_NAME }}`}
       </Button>
     );
   return (
     <div className="flex flex-wrap items-center gap-2 rounded-lg bg-muted px-3 py-2 text-sm text-foreground">
       <p role="status" className="min-w-32 flex-1">
         {state === "busy"
-          ? gt("Finish active work in {appName} before reopening.", { appName: T3_APP_NAME })
+          ? gt`Finish active work in ${{ appName: T3_APP_NAME }} before reopening.`
           : state === "failed"
-            ? gt("Could not reopen this app. Try again from My Apps.")
-            : gt("Changes saved. Reopen {appName} to apply them.", { appName: T3_APP_NAME })}
+            ? gt`Could not reopen this app. Try again from My Apps.`
+            : gt`Changes saved. Reopen ${{ appName: T3_APP_NAME }} to apply them.`}
       </p>
       <Button size="sm" disabled={state === "opening"} onClick={() => void reopen()}>
-        {state === "opening" ? gt("Reopening...") : gt("Reopen")}
+        {state === "opening" ? gt`Reopening...` : gt`Reopen`}
       </Button>
     </div>
   );

@@ -1,7 +1,7 @@
 import { isLauncherPaletteShortcut } from "@t3tools/shared/keybindings";
 import { IS_AGENT_NATIVE } from "../branding";
 import type { AnyRouter } from "@tanstack/react-router";
-import { msg } from "gt-react";
+import { msg, select } from "gt-react";
 
 import {
   dispatchCommandPalette,
@@ -89,10 +89,14 @@ export function installCommandPaletteCommands(
         toastManager.add({
           id: "appearance-cycle",
           title: m(
-            msg(
-              "{mode, select, system {Appearance: System} light {Appearance: Light} other {Appearance: Dark}}",
-            ),
-            { mode: nextMode },
+            msg`${select(
+              { mode: nextMode },
+              {
+                system: "Appearance: System",
+                light: "Appearance: Light",
+                other: "Appearance: Dark",
+              },
+            )}`,
           ),
           timeout: 1500,
         });

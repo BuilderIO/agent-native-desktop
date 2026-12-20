@@ -36,13 +36,13 @@ export function MakeModButton({ active }: { active: string }) {
         variant="outline"
         size="sm"
         disabled={!!busy}
-        aria-label={gt("Make a mod for {name}", { name: chosen.name })}
+        aria-label={gt`Make a mod for ${{ name: chosen.name }}`}
         onClick={() => void openEditorMods(chosen, "compose", router)}
       >
         <PlusIcon />
-        {gt("Make a mod")}
+        {gt`Make a mod`}
         {!library.installed[chosen.id] && (
-          <span className="text-muted-foreground">{gt("Download required")}</span>
+          <span className="text-muted-foreground">{gt`Download required`}</span>
         )}
       </Button>
     );
@@ -50,12 +50,12 @@ export function MakeModButton({ active }: { active: string }) {
     <Menu>
       <MenuTrigger disabled={!!busy} render={<Button variant="outline" size="sm" />}>
         <PlusIcon />
-        {gt("Make a mod")}
+        {gt`Make a mod`}
         <ChevronDownIcon />
       </MenuTrigger>
       <MenuPopup align="end">
         <MenuGroup>
-          <MenuGroupLabel>{gt("Choose an app")}</MenuGroupLabel>
+          <MenuGroupLabel>{gt`Choose an app`}</MenuGroupLabel>
           {apps.map((app, index) => (
             <Fragment key={app.id}>
               {index > 0 && index === firstDownload && <MenuSeparator />}
@@ -63,7 +63,7 @@ export function MakeModButton({ active }: { active: string }) {
                 <AppTile app={app} small />
                 {app.name}
                 {!library.installed[app.id] && (
-                  <MenuItemDetail>{gt("Download required")}</MenuItemDetail>
+                  <MenuItemDetail>{gt`Download required`}</MenuItemDetail>
                 )}
               </MenuItem>
             </Fragment>

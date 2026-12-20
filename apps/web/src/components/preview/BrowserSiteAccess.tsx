@@ -53,7 +53,7 @@ function SiteAccessControl({
   } | null>(null);
   const shown = pick?.site === site && pick.from === saved ? pick.to : saved;
   const Icon = POLICY_ICON[shown];
-  const label = gt("Site access");
+  const label = gt`Site access`;
 
   const choose = (next: BrowserSitePolicy) => {
     if (next === shown) return;

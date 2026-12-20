@@ -63,15 +63,15 @@ export function AdvancedMenuItems({
   const entries = actions.filter(({ action }) => appId !== "t3" || action !== "latest");
   if (!entries.length && !Children.toArray(children).length) return null;
   const labels: Record<AdvancedAction, string> = {
-    latest: gt("Get latest version"),
-    review: gt("Review changes"),
-    restore: gt("Restore previous version"),
+    latest: gt`Get latest version`,
+    review: gt`Review changes`,
+    restore: gt`Restore previous version`,
   };
   return (
     <MenuSub>
       <MenuSubTrigger>
         <SlidersHorizontalIcon />
-        {gt("Advanced")}
+        {gt`Advanced`}
       </MenuSubTrigger>
       <MenuSubPopup>
         {entries.map(({ action, run }) => {

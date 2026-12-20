@@ -20,9 +20,8 @@ import {
 import symbolsFontUrl from "./fonts/SymbolsNerdFontMono-Regular.woff2?url";
 import { isMonospaceFamily } from "../../appearanceFonts";
 import { observeResize } from "../../lib/observeResize";
-import { msg } from "gt-react";
+import { msg, onCurrentMessagesChange } from "gt-react";
 import { m } from "../../i18n/messages";
-import { subscribeI18n } from "../../i18n/runtime";
 
 const SELECTION_MULTI_CLICK_INTERVAL_MS = 500;
 const DEFAULT_TERMINAL_FONT_SIZE = 12;
@@ -756,7 +755,7 @@ export class GhosttyTerminalSurface {
     if (!context) throw new Error("Canvas 2D is unavailable");
     context.fillStyle = `rgb(${options.theme.background.r}, ${options.theme.background.g}, ${options.theme.background.b})`;
     context.fillRect(0, 0, canvas.width, canvas.height);
-    const stopObservingI18n = subscribeI18n(updateAccessibleNames);
+    const stopObservingI18n = onCurrentMessagesChange(updateAccessibleNames);
     try {
       const fontSize = terminalFontSize(options.font?.size);
       try {

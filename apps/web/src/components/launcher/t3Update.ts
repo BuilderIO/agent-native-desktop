@@ -61,7 +61,7 @@ export async function requestT3Update(mode: Mode) {
     appId: "t3",
     action: "update",
     modId: mac ? "mac" : undefined,
-    title: mac ? m(msg("Update Mac app")) : m(msg("Update {name}"), { name: T3_APP_NAME }),
+    title: mac ? m(msg("Update Mac app")) : m(msg`Update ${{ name: T3_APP_NAME }}`),
     retryable: mode !== "automatic",
     onThread(thread) {
       if (mac) return;

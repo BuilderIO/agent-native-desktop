@@ -266,17 +266,17 @@ function InstalledModsList({
           phase === "queued" || phase === "saving" ? (
             <ReviewedProgress
               name={m(mod.title)}
-              label={phase === "queued" ? gt("Queued") : gt("Installing…")}
+              label={phase === "queued" ? gt`Queued` : gt`Installing…`}
               onCancel={phase === "queued" && cancelQueued ? () => cancelQueued(mod.id) : undefined}
             />
           ) : phase === "failed" ? (
-            <span className="text-xs text-destructive">{gt("Needs attention")}</span>
+            <span className="text-xs text-destructive">{gt`Needs attention`}</span>
           ) : (
             status !== "available" && (
               <div className="flex flex-wrap items-center justify-end gap-2">
                 {unverified.has(mod.id) || paused ? (
                   <span className="text-xs text-muted-foreground">
-                    {unverified.has(mod.id) ? gt("Not verified") : gt("Paused")}
+                    {unverified.has(mod.id) ? gt`Not verified` : gt`Paused`}
                   </span>
                 ) : null}
                 <ModManageMenu
@@ -285,10 +285,10 @@ function InstalledModsList({
                   disabled={readOnly || (workspaceBlocked && !isGuestStarter(mod.id))}
                   items={[
                     {
-                      label: paused ? gt("Resume") : gt("Pause"),
+                      label: paused ? gt`Resume` : gt`Pause`,
                       onSelect: () => change(mod.id, paused ? "installed" : "paused"),
                     },
-                    { label: gt("Uninstall mod"), onSelect: () => void uninstall(mod) },
+                    { label: gt`Uninstall mod`, onSelect: () => void uninstall(mod) },
                   ]}
                 />
               </div>
@@ -323,7 +323,7 @@ function InstalledModsList({
       <ModBatchNotice entries={starterBatch} />
       {loadFailed ? (
         <Alert variant="error">
-          <AlertDescription>{gt("Could not check your installed mods.")}</AlertDescription>
+          <AlertDescription>{gt`Could not check your installed mods.`}</AlertDescription>
           <AlertAction>
             <Button
               size="sm"
@@ -361,14 +361,14 @@ function InstalledModsList({
                           (await removeCliMods(item.cli, [item.id])) ? "ok" : "declined",
                       );
                       if (result !== "ok" && result !== "declined")
-                        throw new Error(gt("Could not remove this mod."));
+                        throw new Error(gt`Could not remove this mod.`);
                     }}
                   />
                 ) : (
                   !reviewed.error && (
                     <div className="ml-auto flex max-w-full flex-wrap items-center justify-end gap-2">
                       {!item.installed && item.phase === "idle" && (
-                        <Badge variant="outline">{gt("Not installed")}</Badge>
+                        <Badge variant="outline">{gt`Not installed`}</Badge>
                       )}
                       <ReviewedAction item={item} controller={reviewed} management />
                     </div>
@@ -439,14 +439,14 @@ function InstalledModMenu({ name, remove }: { name: string; remove: () => Promis
     <>
       {failed && (
         <span role="alert" className="text-sm text-destructive">
-          {gt("Something went wrong. Try again.")}
+          {gt`Something went wrong. Try again.`}
         </span>
       )}
       <ModManageMenu
         installed
         name={name}
         disabled={pending}
-        items={[{ label: gt("Uninstall mod"), onSelect: () => void uninstall() }]}
+        items={[{ label: gt`Uninstall mod`, onSelect: () => void uninstall() }]}
       />
     </>
   );
@@ -457,13 +457,10 @@ export function useModUninstall(change: (id: string, status: Status) => void) {
   const m = useMessages();
   return async (mod: StarterModOption) => {
     const confirmed = await requestConfirmDialog(
-      gt("Uninstall {name} from {app}?", {
-        name: m(mod.title),
-        app: firstPartyAppName(mod.appCatalogId, m(mod.appName)),
-      }) +
+      gt`Uninstall ${{ name: m(mod.title) }} from ${{ app: firstPartyAppName(mod.appCatalogId, m(mod.appName)) }}?` +
         "\n" +
-        gt("This removes the mod from your workspace and stops it from running."),
-      { variant: "destructive", confirmLabel: gt("Uninstall mod") },
+        gt`This removes the mod from your workspace and stops it from running.`,
+      { variant: "destructive", confirmLabel: gt`Uninstall mod` },
     );
     if (confirmed) change(mod.id, "available");
   };

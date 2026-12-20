@@ -256,7 +256,7 @@ export function ComposerControlsBar(props: {
       className="shrink-0"
     >
       <CircleAlertIcon className="size-4" />
-      {gt("Connect AI")}
+      {gt`Connect AI`}
     </ComposerControl>
   ) : (
     <>

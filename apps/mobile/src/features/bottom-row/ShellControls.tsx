@@ -89,19 +89,19 @@ export function WorkspaceRail() {
   return (
     <IconCapsule>
       <ShellIconButton
-        label={gt("Chats")}
+        label={gt`Chats`}
         symbol="text.bubble"
         selected={navigation.selectedTab === "threads"}
         onPress={() => navigation.dispatch({ type: "tab", tab: "chats" })}
       />
       <ShellIconButton
-        label={gt("Apps")}
+        label={gt`Apps`}
         symbol="square.grid.2x2"
         selected={navigation.selectedTab === "apps"}
         onPress={() => navigation.dispatch({ type: "tab", tab: "apps" })}
       />
       <ShellIconButton
-        label={gt("Settings")}
+        label={gt`Settings`}
         symbol="gearshape"
         onPress={() => selectTab("settings")}
       />
@@ -117,9 +117,9 @@ export function AppControls(props: { readonly surface: AppSurface; readonly heig
   const { surface } = props;
   return (
     <IconCapsule height={props.height}>
-      <ShellIconButton label={gt("Back to apps")} symbol="chevron.left" onPress={surface.onBack} />
-      <ShellIconButton label={gt("Reload")} symbol="arrow.clockwise" onPress={surface.onReload} />
-      <ShellIconButton label={gt("Chat")} symbol="bubble.left" onPress={surface.onChat} />
+      <ShellIconButton label={gt`Back to apps`} symbol="chevron.left" onPress={surface.onBack} />
+      <ShellIconButton label={gt`Reload`} symbol="arrow.clockwise" onPress={surface.onReload} />
+      <ShellIconButton label={gt`Chat`} symbol="bubble.left" onPress={surface.onChat} />
     </IconCapsule>
   );
 }

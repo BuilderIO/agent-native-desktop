@@ -73,7 +73,7 @@ const excalidraw: ArtcraftApp = {
     return m(msg("Sketch diagrams and whiteboards."));
   },
   get category() {
-    return m(msg("Drawing", { $context: "application category" }));
+    return m(msg({ context: "application category" })`Drawing`);
   },
   url: "https://excalidraw.com/",
   source: "https://github.com/excalidraw/excalidraw",
@@ -113,7 +113,7 @@ const opendawApp: ArtcraftApp = {
     );
   },
   get category() {
-    return m(msg("Music", { $context: "application category" }));
+    return m(msg({ context: "application category" })`Music`);
   },
   url: "",
   source: "https://github.com/andremichelle/openDAW",
@@ -153,7 +153,7 @@ export const posthogApp: ArtcraftApp = {
     return m(msg("Explore product analytics and dashboards from your PostHog Cloud project."));
   },
   get category() {
-    return m(msg("Analytics", { $context: "application category" }));
+    return m(msg({ context: "application category" })`Analytics`);
   },
   url: "",
   source: "https://github.com/PostHog/posthog",
@@ -167,7 +167,7 @@ export const univerApp: ArtcraftApp = {
     );
   },
   get category() {
-    return m(msg("Spreadsheets", { $context: "application category" }));
+    return m(msg({ context: "application category" })`Spreadsheets`);
   },
   url: "",
   source: "https://github.com/dream-num/univer",
@@ -180,7 +180,7 @@ const designApps: readonly ArtcraftApp[] = [
       return m(msg("Design screens and .fig files on a local canvas."));
     },
     get category() {
-      return m(msg("Design", { $context: "application category" }));
+      return m(msg({ context: "application category" })`Design`);
     },
     url: "",
     source: "https://github.com/open-pencil/open-pencil",
@@ -194,7 +194,7 @@ const designApps: readonly ArtcraftApp[] = [
       );
     },
     get category() {
-      return m(msg("Design", { $context: "application category" }));
+      return m(msg({ context: "application category" })`Design`);
     },
     url: "",
     source: "https://github.com/nexu-io/open-design",
@@ -210,7 +210,7 @@ const designApps: readonly ArtcraftApp[] = [
       );
     },
     get category() {
-      return m(msg("Presentations", { $context: "application category" }));
+      return m(msg({ context: "application category" })`Presentations`);
     },
     url: "",
     source: "https://github.com/open-slide/open-slide",
@@ -222,7 +222,7 @@ const designApps: readonly ArtcraftApp[] = [
       return m(msg("Edit slide content and layouts, then ask for feedback on a specific slide."));
     },
     get category() {
-      return m(msg("Presentations", { $context: "application category" }));
+      return m(msg({ context: "application category" })`Presentations`);
     },
     url: "",
     source: "https://github.com/presenton/presenton",
@@ -369,7 +369,7 @@ const appflowyApp: ArtcraftApp = {
     return m(msg("Write and organize notes and docs on this Mac. No account needed."));
   },
   get category() {
-    return m(msg("Documents", { $context: "application category" }));
+    return m(msg({ context: "application category" })`Documents`);
   },
   url: "",
   source: "https://github.com/AppFlowy-IO/AppFlowy",
@@ -381,7 +381,7 @@ const mailspringApp: ArtcraftApp = {
     return m(msg("Read mail from several accounts in one fast inbox."));
   },
   get category() {
-    return m(msg("Mail", { $context: "application category" }));
+    return m(msg({ context: "application category" })`Mail`);
   },
   url: "",
   source: "https://github.com/Foundry376/Mailspring",
@@ -2202,8 +2202,7 @@ export async function acquire(
       }
       if (!built.saved || built.setupIssue) {
         throw new Error(
-          built.setupError ||
-            m(msg("Could not prepare {name} source. Try again."), { name: app.name }),
+          built.setupError || m(msg`Could not prepare ${{ name: app.name }} source. Try again.`),
         );
       }
     }
@@ -2296,7 +2295,7 @@ export async function acquire(
         const installed = await source({ action: "nativeExternalInstall", id: app.id });
         if (signal?.aborted) return "declined" as const;
         if (!installed.nativeExternal?.installed || installed.nativeExternal.id !== app.id) {
-          throw new Error(m(msg("Could not install {name}. Try again."), { name: app.name }));
+          throw new Error(m(msg`Could not install ${{ name: app.name }}. Try again.`));
         }
         const version =
           installed.nativeExternal.version ??
@@ -2309,7 +2308,7 @@ export async function acquire(
           setGetStage(app.id, "opening");
           const launched = await source({ action: "nativeExternalLaunch", id: app.id });
           if (!launched.nativeExternal?.installed || launched.nativeExternal.id !== app.id) {
-            throw new Error(m(msg("Could not open {name}. Try again."), { name: app.name }));
+            throw new Error(m(msg`Could not open ${{ name: app.name }}. Try again.`));
           }
           signal?.throwIfAborted();
           rememberInstall(app, {
@@ -2328,7 +2327,7 @@ export async function acquire(
       setGetStage(app.id, "opening");
       const launched = await source({ action: "nativeExternalLaunch", id: app.id });
       if (!launched.nativeExternal?.installed || launched.nativeExternal.id !== app.id) {
-        throw new Error(m(msg("Could not open {name}. Try again."), { name: app.name }));
+        throw new Error(m(msg`Could not open ${{ name: app.name }}. Try again.`));
       }
       rememberInstall(app, {
         url: "",
@@ -2356,7 +2355,7 @@ export async function acquire(
         ? // Fetches the pinned release build when there is one. A failed download stops
           // here with Retry: it never falls back to the website or to source setup.
           await source({ action: "editorStock", id: app.id }).catch((cause: unknown) => {
-            throw installFailure(m(msg("Could not download {name}"), { name: app.name }), cause);
+            throw installFailure(m(msg`Could not download ${{ name: app.name }}`), cause);
           })
         : null;
     signal?.throwIfAborted();
@@ -2374,7 +2373,7 @@ export async function acquire(
       const installed = await installEditor(app.id, signal).catch((cause: unknown) => {
         if (chatRequest) throw cause;
         throw installFailure(
-          m(msg("Could not prepare {name} source. Try again."), { name: app.name }),
+          m(msg`Could not prepare ${{ name: app.name }} source. Try again.`),
           cause,
         );
       });
@@ -2386,10 +2385,7 @@ export async function acquire(
       if (!installed.editionUrl)
         throw installFailure(
           m(
-            msg(
-              "Could not set up {name} source. Check your connection and free space, then try again.",
-            ),
-            { name: app.name },
+            msg`Could not set up ${{ name: app.name }} source. Check your connection and free space, then try again.`,
           ),
         );
       installedEdition = installed;
@@ -2569,7 +2565,7 @@ export async function acquire(
       }
       if (!stillHere()) return;
       return patch({
-        error: installSummary ?? m(msg("Could not install {name}. Try again."), { name: app.name }),
+        error: installSummary ?? m(msg`Could not install ${{ name: app.name }}. Try again.`),
         retry: () => void acquire(app, input, modId, true),
       });
     }
@@ -2579,7 +2575,7 @@ export async function acquire(
       error:
         app.id === t3App.id &&
         /^(?:T3 download failed|fetch failed|Failed to fetch)\b/i.test(reason)
-          ? m(msg("Could not download {name}"), { name: app.name })
+          ? m(msg`Could not download ${{ name: app.name }}`)
           : reason,
       retry: () => void acquire(app, input, modId, true),
     });
@@ -2843,20 +2839,13 @@ export async function confirmPackageRestore(
   sourceVersion?: string,
 ) {
   const { requestConfirmDialog } = await import("~/confirmDialog");
-  const values = { name: app.name, version };
   return requestConfirmDialog(
     sourceVersion
       ? m(
-          msg(
-            "Restore {name} and your saved source build to {version}? This switches to the edits saved for that version.",
-          ),
-          values,
+          msg`Restore ${{ name: app.name }} and your saved source build to ${{ version }}? This switches to the edits saved for that version.`,
         )
       : m(
-          msg(
-            "Restore {name} to {version}? Your mod settings will stay in place. Use Check now to install this update again.",
-          ),
-          values,
+          msg`Restore ${{ name: app.name }} to ${{ version }}? Your mod settings will stay in place. Use Check now to install this update again.`,
         ),
     { variant: "default" },
   );
@@ -2875,8 +2864,8 @@ export async function requestPackageChange(
     appId: app.id,
     action: restore ? "restore" : "update",
     title: restore
-      ? m(msg("Restore {version}"), { version: restore.version })
-      : m(msg("Update {name}"), { name: app.name }),
+      ? m(msg`Restore ${{ version: restore.version }}`)
+      : m(msg`Update ${{ name: app.name }}`),
     retryable: !restore,
     execute: (signal) => applyPackageChange(app, signal, restore, automatic, before),
   });
@@ -2953,7 +2942,7 @@ export async function applyPackageChange(
           ? detail
           : restore
             ? m(msg("Could not restore this version."))
-            : m(msg("Couldn’t update {name}"), { name: app.name }),
+            : m(msg`Couldn’t update ${{ name: app.name }}`),
         retry: undefined,
       });
     return {

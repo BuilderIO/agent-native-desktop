@@ -160,11 +160,7 @@ async function replayT3(
   thread?: ScopedThreadRef,
 ): Promise<Result> {
   const outcome = await runT3Update(
-    m(
-      msg("Update {appName} and replay your mods? This restarts the open app.", {
-        appName: T3_APP_NAME,
-      }),
-    ),
+    m(msg`Update ${{ appName: T3_APP_NAME }} and replay your mods? This restarts the open app.`),
     thread,
   );
   if (outcome.declined) return { status: "declined", ...snapshot, message: say.t3Declined };

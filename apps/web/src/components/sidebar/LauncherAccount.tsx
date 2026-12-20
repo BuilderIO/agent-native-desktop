@@ -69,7 +69,7 @@ export function LauncherAccount({
     };
   }, [bridge, id, busy]);
   const user = account.status === "signed-in" ? account : null;
-  const label = user?.name || user?.email || gt("Agent-Native");
+  const label = user?.name || user?.email || gt`Agent-Native`;
   async function logout() {
     if (!id || !bridge?.signOutAgentNativeAccount || !DISPATCH_ENTRY || busy) return;
     setBusy(true);
@@ -118,18 +118,18 @@ export function LauncherAccount({
           ) : null}
           <MenuItem onClick={settings}>
             <SettingsIcon />
-            {gt("Settings")}
+            {gt`Settings`}
           </MenuItem>
           <MenuItem onClick={usage}>
             <ChartNoAxesColumnIcon />
-            {gt("Usage")}
+            {gt`Usage`}
           </MenuItem>
           {user && bridge?.signOutAgentNativeAccount ? (
             <>
               <MenuSeparator />
               <MenuItem onClick={() => void logout()}>
                 <LogOutIcon />
-                {gt("Log out")}
+                {gt`Log out`}
               </MenuItem>
             </>
           ) : null}
@@ -137,7 +137,7 @@ export function LauncherAccount({
       </Menu>
       {failed ? (
         <p role="alert" className="text-xs text-destructive">
-          {gt("Could not log out. Try again.")}
+          {gt`Could not log out. Try again.`}
         </p>
       ) : null}
     </div>

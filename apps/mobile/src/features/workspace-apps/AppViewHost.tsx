@@ -678,7 +678,7 @@ function SurfaceOverlays(props: { readonly surface: AppSurface; readonly hasNoti
           >
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel={gt("Open latest reply in chat")}
+              accessibilityLabel={gt`Open latest reply in chat`}
               onPress={() => {
                 void Haptics.selectionAsync().catch(() => {});
                 surface.onChat();
@@ -702,7 +702,7 @@ function SurfaceOverlays(props: { readonly surface: AppSurface; readonly hasNoti
             </Pressable>
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel={gt("Dismiss reply preview")}
+              accessibilityLabel={gt`Dismiss reply preview`}
               hitSlop={6}
               onPress={() => {
                 void Haptics.selectionAsync().catch(() => {});

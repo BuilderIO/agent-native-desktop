@@ -10,8 +10,8 @@ export function WorkspaceAppNavButtons({ app }: { readonly app: ShellAppEntry })
   const gt = useGT();
   const { canGoBack, canGoForward } = useWorkspaceAppHistory(app);
   const items = [
-    { direction: "back", label: gt("Back"), enabled: canGoBack, Icon: ArrowLeftIcon },
-    { direction: "forward", label: gt("Forward"), enabled: canGoForward, Icon: ArrowRightIcon },
+    { direction: "back", label: gt`Back`, enabled: canGoBack, Icon: ArrowLeftIcon },
+    { direction: "forward", label: gt`Forward`, enabled: canGoForward, Icon: ArrowRightIcon },
   ] as const;
   return (
     <>

@@ -43,7 +43,7 @@ export function AppGet({
       appId={app.id}
       prominent={prominent}
       actionLabel={actionLabel}
-      label={progress?.stage === "approval" ? gt("Waiting for approval") : gt("Preparing…")}
+      label={progress?.stage === "approval" ? gt`Waiting for approval` : gt`Preparing…`}
       name={app.name}
       onCancel={
         progress?.stage === "approval"
@@ -56,7 +56,7 @@ export function AppGet({
       installed={installed}
       prominent={prominent}
       disabled={installed && !!busyAppId}
-      aria-label={gt("{action} {name}", { action: actionLabel, name: app.name })}
+      aria-label={gt`${{ action: actionLabel }} ${{ name: app.name }}`}
       onClick={start}
     >
       {actionLabel}

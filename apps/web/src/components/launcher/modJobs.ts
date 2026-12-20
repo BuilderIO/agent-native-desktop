@@ -394,30 +394,26 @@ export function jobSummary(job: ModJob, resolve: MessageResolver = m): string {
   );
   if (job.kind === "t3-update") {
     if (job.status === "succeeded")
-      return resolve(msg("Updated {appName} and replayed your mods", { appName: T3_APP_NAME }));
+      return resolve(msg`Updated ${{ appName: T3_APP_NAME }} and replayed your mods`);
     if (job.status === "cancelled")
-      return resolve(msg("Cancelled the {appName} update", { appName: T3_APP_NAME }));
+      return resolve(msg`Cancelled the ${{ appName: T3_APP_NAME }} update`);
     if (job.status === "failed")
-      return resolve(msg("Updating {appName} failed. {reason}", { appName: T3_APP_NAME, reason }));
-    return resolve(msg("Updating {appName} and replaying your mods", { appName: T3_APP_NAME }));
+      return resolve(msg`Updating ${{ appName: T3_APP_NAME }} failed. ${{ reason }}`);
+    return resolve(msg`Updating ${{ appName: T3_APP_NAME }} and replaying your mods`);
   }
   const update = job.kind === "update";
   if (job.status === "succeeded") {
     if (job.items.some((item) => item.savedForReopen))
       return resolve(msg("Saved version")) + " · " + names;
-    return update
-      ? resolve(msg("Updated {names}", { names }))
-      : resolve(msg("Installed {names}", { names }));
+    return update ? resolve(msg`Updated ${{ names }}`) : resolve(msg`Installed ${{ names }}`);
   }
-  if (job.status === "cancelled") return resolve(msg("Cancelled {names}", { names }));
+  if (job.status === "cancelled") return resolve(msg`Cancelled ${{ names }}`);
   if (job.status === "failed") {
     return update
-      ? resolve(msg("Updating {names} failed. {reason}", { names, reason }))
-      : resolve(msg("Installing {names} failed. {reason}", { names, reason }));
+      ? resolve(msg`Updating ${{ names }} failed. ${{ reason }}`)
+      : resolve(msg`Installing ${{ names }} failed. ${{ reason }}`);
   }
-  return update
-    ? resolve(msg("Updating {names}", { names }))
-    : resolve(msg("Installing {names}", { names }));
+  return update ? resolve(msg`Updating ${{ names }}`) : resolve(msg`Installing ${{ names }}`);
 }
 
 /** Threads can outlive the local activity list. Never persist a transient status as their title. */

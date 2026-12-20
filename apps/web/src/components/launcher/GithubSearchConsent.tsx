@@ -43,16 +43,14 @@ export function GithubSearchConsent({
     <Dialog open onOpenChange={(open) => !open && onAnswer(githubSearchAnswer("cancel", terms))}>
       <DialogPopup>
         <DialogHeader>
-          <DialogTitle>{gt("Search GitHub for apps?")}</DialogTitle>
+          <DialogTitle>{gt`Search GitHub for apps?`}</DialogTitle>
           <DialogDescription id={hint}>
-            {gt(
-              "Nothing in the Store matched. These words will be sent to GitHub, a service outside this computer. Edit them first, or cancel.",
-            )}
+            {gt`Nothing in the Store matched. These words will be sent to GitHub, a service outside this computer. Edit them first, or cancel.`}
           </DialogDescription>
         </DialogHeader>
         <DialogPanel>
           <Input
-            aria-label={gt("Search terms")}
+            aria-label={gt`Search terms`}
             aria-describedby={hint}
             maxLength={GITHUB_SEARCH_TERMS_MAX}
             value={terms}
@@ -67,10 +65,10 @@ export function GithubSearchConsent({
         </DialogPanel>
         <DialogFooter>
           <Button variant="ghost" onClick={() => onAnswer(githubSearchAnswer("cancel", terms))}>
-            {gt("Cancel")}
+            {gt`Cancel`}
           </Button>
           <Button disabled={empty} onClick={() => onAnswer(githubSearchAnswer("search", terms))}>
-            {gt("Search GitHub")}
+            {gt`Search GitHub`}
           </Button>
         </DialogFooter>
       </DialogPopup>

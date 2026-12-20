@@ -27,7 +27,7 @@ export function ComputerUseSetupDialog({
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <WizardPopup>
-        <WizardHeader title={gt("Set up computer use")} />
+        <WizardHeader title={gt`Set up computer use`} />
         <WizardPanel>
           <div className="space-y-4 text-sm">
             <DialogDescription>
@@ -41,7 +41,7 @@ export function ComputerUseSetupDialog({
         </WizardPanel>
         <WizardFooter>
           <Button variant={permissions.ready ? "default" : "ghost"} onClick={finish}>
-            {permissions.ready ? gt("Done") : gt("Finish later")}
+            {permissions.ready ? gt`Done` : gt`Finish later`}
           </Button>
         </WizardFooter>
       </WizardPopup>

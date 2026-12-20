@@ -28,12 +28,12 @@ export function AppTile(props: {
   const tile = (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={gt("Open {name}", { name: app.name })}
+      accessibilityLabel={gt`Open ${{ name: app.name }}`}
       accessibilityHint={
         props.onTogglePin
           ? props.pinned
-            ? gt("Hold for options or to unpin")
-            : gt("Hold for options or to pin")
+            ? gt`Hold for options or to unpin`
+            : gt`Hold for options or to pin`
           : undefined
       }
       onPress={() => {
@@ -48,7 +48,7 @@ export function AppTile(props: {
       <Text className="text-center text-2xs font-t3-medium text-foreground" numberOfLines={2}>
         {compactAppName(app.name, app.workspaceId)}
       </Text>
-      {app.preview ? <Chip size="small" label={gt("Preview")} /> : null}
+      {app.preview ? <Chip size="small" label={gt`Preview`} /> : null}
     </Pressable>
   );
 
@@ -60,12 +60,12 @@ export function AppTile(props: {
       actions={[
         {
           id: "open",
-          title: gt("Open in new chat"),
+          title: gt`Open in new chat`,
           image: "square.and.pencil",
         },
         {
           id: "pin",
-          title: props.pinned ? gt("Unpin from dock") : gt("Pin to dock"),
+          title: props.pinned ? gt`Unpin from dock` : gt`Pin to dock`,
           image: props.pinned ? "pin.slash" : "pin",
         },
       ]}
@@ -95,7 +95,7 @@ export function AppsHomeSection(props: { readonly onOpenApp: (app: CatalogApp) =
     <View className="gap-3 px-4 pb-3 pt-1">
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel={gt("Chat with Agent Native")}
+        accessibilityLabel={gt`Chat with Agent Native`}
         onPress={() => {
           void Haptics.selectionAsync().catch(() => {});
           if (usesPhoneChatShell()) selectTab("threads");
@@ -115,16 +115,16 @@ export function AppsHomeSection(props: { readonly onOpenApp: (app: CatalogApp) =
       </Pressable>
       <View className="flex-row items-center justify-between">
         <Text className="text-xs font-t3-bold uppercase text-foreground-muted">
-          {showAll ? gt("All apps") : gt("Apps")}
+          {showAll ? gt`All apps` : gt`Apps`}
         </Text>
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel={showAll ? gt("Show pinned apps") : gt("Show all apps")}
+          accessibilityLabel={showAll ? gt`Show pinned apps` : gt`Show all apps`}
           hitSlop={8}
           onPress={() => setShowAll((value) => !value)}
         >
           <Text className="text-xs font-t3-bold text-foreground-muted">
-            {showAll ? gt("Pinned") : gt("All apps")}
+            {showAll ? gt`Pinned` : gt`All apps`}
           </Text>
         </Pressable>
       </View>

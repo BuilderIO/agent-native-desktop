@@ -58,7 +58,7 @@ export function LabsSettingsPanel() {
   const gt = useGT();
   return (
     <SettingsPageContainer>
-      <SettingsSection id="beta" title={gt("Beta")}>
+      <SettingsSection id="beta" title={gt`Beta`}>
         {IS_AGENT_NATIVE ? <LauncherChatStyleRow /> : null}
         <AlwaysOnSettingsRows />
         {isElectron ? <AiBrowserRow /> : null}
@@ -116,7 +116,7 @@ function LauncherChatStyleRow() {
   const gt = useGT();
   const setting = useSearchableSetting()("launcher-chat-style");
   const options = [
-    { id: "auto", label: gt("Automatic") },
+    { id: "auto", label: gt`Automatic` },
     { id: "claude", label: "Claude" },
     { id: "chatgpt", label: "ChatGPT" },
     { id: "native", label: APP_BASE_NAME },
@@ -124,7 +124,7 @@ function LauncherChatStyleRow() {
   return (
     <SettingsRow
       {...setting}
-      description={gt("Automatic follows your provider. Styles only change how chat looks.")}
+      description={gt`Automatic follows your provider. Styles only change how chat looks.`}
     >
       <RadioGroup
         aria-label={setting.title}
@@ -177,15 +177,13 @@ function AiBrowserRow() {
       serverScoped
       {...searchableSetting("ai-browser")}
       settingKeys={["aiBrowserEnabled"]}
-      description={gt(
-        "A full-window browser with the agent beside it. Open it from the sidebar or with its keyboard shortcut, and the agent can see and use the pages you have open.",
-      )}
+      description={gt`A full-window browser with the agent beside it. Open it from the sidebar or with its keyboard shortcut, and the agent can see and use the pages you have open.`}
       control={
         <ScopedSwitch
           settingKeys={["aiBrowserEnabled"]}
           checked={settings.aiBrowserEnabled}
           onCheckedChange={(checked) => updateSettings({ aiBrowserEnabled: Boolean(checked) })}
-          aria-label={gt("Browser")}
+          aria-label={gt`Browser`}
         />
       }
     >
@@ -195,28 +193,22 @@ function AiBrowserRow() {
             searchKey="ai-browser-page-context"
             settingKey="aiBrowserPageContext"
             checked={settings.aiBrowserPageContext}
-            description={gt(
-              "Send the open page and your tab titles with each message, so you can ask about what you are looking at.",
-            )}
-            label={gt("Chat sees my pages")}
+            description={gt`Send the open page and your tab titles with each message, so you can ask about what you are looking at.`}
+            label={gt`Chat sees my pages`}
           />
           <AiBrowserOptionRow
             searchKey="ai-browser-agent-control"
             settingKey="aiBrowserAgentControl"
             checked={settings.aiBrowserAgentControl}
-            description={gt(
-              "Let the agent open tabs and click, type and scroll in them. It stops before it sends, buys or changes an account, and never types passwords or payment details.",
-            )}
-            label={gt("Agent can use tabs")}
+            description={gt`Let the agent open tabs and click, type and scroll in them. It stops before it sends, buys or changes an account, and never types passwords or payment details.`}
+            label={gt`Agent can use tabs`}
           />
           <AiBrowserOptionRow
             searchKey="ai-browser-memory"
             settingKey="aiBrowserMemoryEnabled"
             checked={settings.aiBrowserMemoryEnabled}
-            description={gt(
-              "Keep the title and address of pages you visit so the agent can find them later. Never the page itself, and never in a private tab. Turning it off stops new pages; the ones kept stay below until you forget them.",
-            )}
-            label={gt("Remember pages I visit")}
+            description={gt`Keep the title and address of pages you visit so the agent can find them later. Never the page itself, and never in a private tab. Turning it off stops new pages; the ones kept stay below until you forget them.`}
+            label={gt`Remember pages I visit`}
           />
           <BrowserMemoryList />
           <BrowserSiteRules />
@@ -254,8 +246,8 @@ function BrowserSiteRules() {
         title={site}
         resetAction={
           <SettingResetButton
-            ariaLabel={gt("Remove rule for {site}", { site })}
-            tooltip={gt("Remove rule")}
+            ariaLabel={gt`Remove rule for ${{ site }}`}
+            tooltip={gt`Remove rule`}
             onClick={() =>
               updateSettings({ browserSitePolicies: withoutSitePolicy(policies, site) })
             }
@@ -273,7 +265,7 @@ function BrowserSiteRules() {
             <SelectTrigger
               size="sm"
               className="w-full sm:w-40"
-              aria-label={gt("Site access for {site}", { site })}
+              aria-label={gt`Site access for ${{ site }}`}
             >
               <SelectValue>
                 {(policy: BrowserSitePolicy | null) =>
@@ -351,7 +343,7 @@ function WorkspaceConnectionsRow() {
           onCheckedChange={(checked) =>
             updateSettings({ workspaceConnectionsEnabled: Boolean(checked) })
           }
-          aria-label={gt("Connect workspaces")}
+          aria-label={gt`Connect workspaces`}
         />
       }
     />
@@ -368,7 +360,7 @@ function LocalAppEditingRow() {
       serverScoped
       {...searchableSetting("local-app-editing-beta")}
       settingKeys={["localAppEditingEnabled"]}
-      description={gt("Edit app code on this desktop.")}
+      description={gt`Edit app code on this desktop.`}
       control={
         <ScopedSwitch
           settingKeys={["localAppEditingEnabled"]}
@@ -376,7 +368,7 @@ function LocalAppEditingRow() {
           onCheckedChange={(checked) =>
             updateSettings({ localAppEditingEnabled: Boolean(checked) })
           }
-          aria-label={gt("Local app editing")}
+          aria-label={gt`Local app editing`}
         />
       }
     />
@@ -392,14 +384,12 @@ function BoringSidebarRow() {
     <SettingsRow
       {...searchableSetting("boring-sidebar")}
       devicePreference
-      description={gt(
-        "Group sidebar threads into project folders. Pinned threads stay on top, and Snoozed and Settled stay below the folders.",
-      )}
+      description={gt`Group sidebar threads into project folders. Pinned threads stay on top, and Snoozed and Settled stay below the folders.`}
       control={
         <Switch
           checked={settings.boringSidebarEnabled}
           onCheckedChange={(checked) => updateSettings({ boringSidebarEnabled: Boolean(checked) })}
-          aria-label={gt("Boring sidebar (group by project)")}
+          aria-label={gt`Boring sidebar (group by project)`}
         />
       }
     >
@@ -422,16 +412,14 @@ function BoringSidebarMultilineRow() {
       {...searchableSetting("boring-sidebar-multiline")}
       devicePreference
       className="px-0 py-2 sm:px-0"
-      description={gt(
-        "Show folder threads on two lines: the title, then the items you place on the sidebar thread card in Appearance.",
-      )}
+      description={gt`Show folder threads on two lines: the title, then the items you place on the sidebar thread card in Appearance.`}
       control={
         <Switch
           checked={settings.boringSidebarMultilineRows}
           onCheckedChange={(checked) =>
             updateSettings({ boringSidebarMultilineRows: Boolean(checked) })
           }
-          aria-label={gt("Two-line folder rows")}
+          aria-label={gt`Two-line folder rows`}
         />
       }
     />
@@ -449,9 +437,7 @@ function GuestLinksRowWithSignIn() {
   return (
     <SettingsRow
       {...searchableSetting("guest-links")}
-      description={gt(
-        "Share a thread with a guest who watches it live in a browser and sends messages you approve. Sign in to T3 Connect to use guest links.",
-      )}
+      description={gt`Share a thread with a guest who watches it live in a browser and sends messages you approve. Sign in to T3 Connect to use guest links.`}
       control={
         <Button size="sm" variant="outline" onClick={openAuthPrompt}>
           <T>Sign in</T>
@@ -498,7 +484,7 @@ function GuestLinksRow() {
           settingKeys={["guestSharingEnabled"]}
           checked={settings.guestSharingEnabled}
           onCheckedChange={(checked) => updateSettings({ guestSharingEnabled: Boolean(checked) })}
-          aria-label={gt("Guest links")}
+          aria-label={gt`Guest links`}
         />
       }
     />
@@ -532,7 +518,7 @@ function LinkedEnvironmentsRow() {
           onCheckedChange={(checked) =>
             updateSettings({ linkedEnvironmentsEnabled: Boolean(checked) })
           }
-          aria-label={gt("Linked environments")}
+          aria-label={gt`Linked environments`}
         />
       }
     />
@@ -549,15 +535,13 @@ function WorkflowsRow() {
       serverScoped
       {...searchableSetting("workflows-beta")}
       settingKeys={["workflowsEnabled"]}
-      description={gt(
-        "Run multi-step workflows from files in the workflows folder of this server's T3 home. Open them from the command palette. While off, nothing in that folder runs; runs wait until it is on again.",
-      )}
+      description={gt`Run multi-step workflows from files in the workflows folder of this server's T3 home. Open them from the command palette. While off, nothing in that folder runs; runs wait until it is on again.`}
       control={
         <ScopedSwitch
           settingKeys={["workflowsEnabled"]}
           checked={settings.workflowsEnabled}
           onCheckedChange={(checked) => updateSettings({ workflowsEnabled: Boolean(checked) })}
-          aria-label={gt("Workflows")}
+          aria-label={gt`Workflows`}
         />
       }
     />
@@ -579,13 +563,11 @@ export function WorkflowSkippedRunsRow() {
       serverScoped
       {...searchableSetting("workflow-skipped-runs")}
       settingKeys={["workflowSkippedRunsKept"]}
-      description={gt(
-        "How many skipped runs each workflow keeps in its history. Older skipped runs are deleted; runs that did something are always kept.",
-      )}
+      description={gt`How many skipped runs each workflow keeps in its history. Older skipped runs are deleted; runs that did something are always kept.`}
       resetAction={
         mixed || kept !== DEFAULT_WORKFLOW_SKIPPED_RUNS_KEPT ? (
           <SettingResetButton
-            ariaLabel={gt("Reset skipped runs kept to default")}
+            ariaLabel={gt`Reset skipped runs kept to default`}
             onClick={() =>
               updateSettings({ workflowSkippedRunsKept: DEFAULT_WORKFLOW_SKIPPED_RUNS_KEPT })
             }
@@ -607,8 +589,8 @@ export function WorkflowSkippedRunsRow() {
           >
             <NumberFieldGroup>
               <NumberFieldInput
-                aria-label={gt("Skipped runs kept")}
-                placeholder={mixed ? gt("Mixed") : undefined}
+                aria-label={gt`Skipped runs kept`}
+                placeholder={mixed ? gt`Mixed` : undefined}
                 onKeyDown={commitNumberFieldOnEnter}
               />
             </NumberFieldGroup>
@@ -629,9 +611,7 @@ function PromptSuggestionsRow() {
       serverScoped
       {...searchableSetting("prompt-suggestions-beta")}
       settingKeys={["promptSuggestionsEnabled"]}
-      description={gt(
-        "Show a predicted next message in the empty composer after a Claude or Codex turn. Tab uses it. Each is an extra cached request on your plan. Needs Codex 0.165+. Claude threads update on restart.",
-      )}
+      description={gt`Show a predicted next message in the empty composer after a Claude or Codex turn. Tab uses it. Each is an extra cached request on your plan. Needs Codex 0.165+. Claude threads update on restart.`}
       control={
         <ScopedSwitch
           settingKeys={["promptSuggestionsEnabled"]}
@@ -639,7 +619,7 @@ function PromptSuggestionsRow() {
           onCheckedChange={(checked) =>
             updateSettings({ promptSuggestionsEnabled: Boolean(checked) })
           }
-          aria-label={gt("Suggest next prompt")}
+          aria-label={gt`Suggest next prompt`}
         />
       }
     />
@@ -681,7 +661,7 @@ function SimlockHostsRow() {
           onCheckedChange={(checked) =>
             updateSettings({ simlockDeviceHostsEnabled: Boolean(checked) })
           }
-          aria-label={gt("Simlock device hosts")}
+          aria-label={gt`Simlock device hosts`}
         />
       }
     />
@@ -710,15 +690,13 @@ function FastWorktreeCheckoutRow() {
       serverScoped
       {...searchableSetting("worktree-fast-checkout")}
       settingKeys={["fastWorktreeCheckout"]}
-      description={gt(
-        "On a Mac, clone new worktrees from a checkout cached in the T3 home folder instead of writing every file. Uses Git’s normal checkout when it can’t. Turning it off deletes the cache.",
-      )}
+      description={gt`On a Mac, clone new worktrees from a checkout cached in the T3 home folder instead of writing every file. Uses Git’s normal checkout when it can’t. Turning it off deletes the cache.`}
       control={
         <ScopedSwitch
           settingKeys={["fastWorktreeCheckout"]}
           checked={settings.fastWorktreeCheckout}
           onCheckedChange={(checked) => updateSettings({ fastWorktreeCheckout: Boolean(checked) })}
-          aria-label={gt("Fast worktree checkout")}
+          aria-label={gt`Fast worktree checkout`}
         />
       }
     />
@@ -748,9 +726,7 @@ function ComputerUseRow() {
       serverScoped
       {...searchableSetting("computer-use")}
       settingKeys={["enableComputerUse"]}
-      description={gt(
-        "Let agents see and control apps on this Mac. Each thread asks first, and Stop ends it.",
-      )}
+      description={gt`Let agents see and control apps on this Mac. Each thread asks first, and Stop ends it.`}
       control={
         <div className="flex items-center gap-3">
           {settings.enableComputerUse && connectedEnvironments.length === 1 ? (
@@ -762,7 +738,7 @@ function ComputerUseRow() {
             settingKeys={["enableComputerUse"]}
             checked={settings.enableComputerUse}
             onCheckedChange={(checked) => updateSettings({ enableComputerUse: Boolean(checked) })}
-            aria-label={gt("Computer use")}
+            aria-label={gt`Computer use`}
           />
           {connectedEnvironments.length === 1 ? (
             <ComputerUseSetupDialog
@@ -818,7 +794,7 @@ function AgentFeedbackRow() {
       settingKeys={["agentFeedback"]}
       description={
         mixed
-          ? gt("The selected machines use different agent feedback modes.")
+          ? gt`The selected machines use different agent feedback modes.`
           : m(AGENT_FEEDBACK_MODE_DESCRIPTIONS[settings.agentFeedback.mode])
       }
       control={
@@ -828,10 +804,10 @@ function AgentFeedbackRow() {
             if (mode !== null) updateSettings({ agentFeedback: { mode } });
           }}
         >
-          <SelectTrigger size="sm" className="w-full sm:w-40" aria-label={gt("Agent feedback")}>
+          <SelectTrigger size="sm" className="w-full sm:w-40" aria-label={gt`Agent feedback`}>
             <SelectValue>
               {(mode: AgentFeedbackMode | null) =>
-                mode === null ? gt("Mixed") : m(AGENT_FEEDBACK_MODE_LABELS[mode])
+                mode === null ? gt`Mixed` : m(AGENT_FEEDBACK_MODE_LABELS[mode])
               }
             </SelectValue>
           </SelectTrigger>

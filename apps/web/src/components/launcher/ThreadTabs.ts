@@ -32,7 +32,7 @@ export function restoreThreadTab(
           persist: false,
           canCommit: () => useLauncherThreads.getState().get(key)?.active === tab,
         }).catch(() =>
-          reportWorkspaceAppError(m(msg("Could not open {name}.", { name: entry.displayName }))),
+          reportWorkspaceAppError(m(msg`Could not open ${{ name: entry.displayName }}.`)),
         );
       }
       return;

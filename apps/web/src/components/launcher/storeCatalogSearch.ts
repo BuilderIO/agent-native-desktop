@@ -30,11 +30,11 @@ export function useWorkspaceSubtitle() {
     const id = isWorkspaceApp(app) && app.catalogId;
     // Keep the service people searched for visible in a single line on narrow screens.
     if (searchResult) {
-      if (id === "mail-2") return gt("Email synced with Gmail.");
-      if (id === "calendar-2") return gt("Sync with Google Calendar.");
-      if (id === "slack-2") return gt("Team chat connected to Slack.");
-      if (id === "content-2") return gt("Docs synced with Notion.");
-      if (id === "merge-2") return gt("Review GitHub pull requests.");
+      if (id === "mail-2") return gt`Email synced with Gmail.`;
+      if (id === "calendar-2") return gt`Sync with Google Calendar.`;
+      if (id === "slack-2") return gt`Team chat connected to Slack.`;
+      if (id === "content-2") return gt`Docs synced with Notion.`;
+      if (id === "merge-2") return gt`Review GitHub pull requests.`;
     }
     const pitch = id && featuredPitch(id);
     return pitch ? resolve(pitch) : app.description?.trim() || app.workspaceName;

@@ -83,7 +83,7 @@ export function FeedProactiveCardContent({
             <IconCircleCheck className="size-4 shrink-0 text-success" aria-hidden="true" />
             <div className="min-w-0">
               <h3 className="text-sm font-medium wrap-anywhere">{item.card.title}</h3>
-              <p className="text-xs text-muted-foreground">{gt("Auto-handled")}</p>
+              <p className="text-xs text-muted-foreground">{gt`Auto-handled`}</p>
             </div>
           </div>
           {onFeedAction && canManageRules && ruleActive && pattern ? (
@@ -93,7 +93,7 @@ export function FeedProactiveCardContent({
               disabled={actionPending}
               onClick={() => void run({ action: "revoke", patternKey: pattern.key })}
             >
-              {gt("Ask me next time")}
+              {gt`Ask me next time`}
             </Button>
           ) : null}
         </div>
@@ -130,7 +130,7 @@ export function FeedProactiveCardContent({
                 disabled={actionPending}
                 onClick={() => void run({ action: "graduate", itemId: item.id })}
               >
-                {gt("Auto-handle similar")}
+                {gt`Auto-handle similar`}
               </Button>
               <Button
                 size="sm-multiline"
@@ -138,7 +138,7 @@ export function FeedProactiveCardContent({
                 disabled={actionPending}
                 onClick={() => void run({ action: "decline", itemId: item.id })}
               >
-                {gt("Not now")}
+                {gt`Not now`}
               </Button>
             </div>
           </div>

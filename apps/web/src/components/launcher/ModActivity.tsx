@@ -64,13 +64,13 @@ function useOpenJob() {
     if (!stillCurrent()) return;
     if (!thread) {
       if (!modJobStore.get(job.id)) {
-        toastManager.add({ type: "error", title: gt("This update is no longer listed.") });
+        toastManager.add({ type: "error", title: gt`This update is no longer listed.` });
         return;
       }
       toastManager.add({
         type: "error",
-        title: gt("Couldn’t open this chat."),
-        actionProps: { children: gt("Retry"), onClick: () => void open(job) },
+        title: gt`Couldn’t open this chat.`,
+        actionProps: { children: gt`Retry`, onClick: () => void open(job) },
       });
       return;
     }
@@ -128,11 +128,11 @@ export function ModNotifications() {
           actionProps:
             job.failure === "stale-revision" || job.failure === "operation-unavailable"
               ? {
-                  children: gt("Refresh"),
+                  children: gt`Refresh`,
                   onClick: () => window.dispatchEvent(new Event("launcher-source-updated")),
                 }
               : {
-                  children: job.repairMessageId ? gt("Continue in chat") : gt("Open chat"),
+                  children: job.repairMessageId ? gt`Continue in chat` : gt`Open chat`,
                   onClick: () => void open(job),
                 },
           onRemove: () => {
@@ -147,7 +147,7 @@ export function ModNotifications() {
         void askModJobAgent(
           modJobStore,
           job.id,
-          gt("What went wrong and how can we fix it?"),
+          gt`What went wrong and how can we fix it?`,
           modJobGateway,
         ).then(
           () => {
@@ -210,7 +210,7 @@ function RetryRepair({ job }: { job: ModJob }) {
       disabled={!!row.disabledReason && !row.canAdapt}
       onClick={retry}
     >
-      {connect ? gt("Connect AI") : gt("Retry")}
+      {connect ? gt`Connect AI` : gt`Retry`}
     </Button>
   );
 }
@@ -281,11 +281,11 @@ export function ModChatStatus({
       await askModJobAgent(
         modJobStore,
         job.id,
-        gt("What went wrong and how can we fix it?"),
+        gt`What went wrong and how can we fix it?`,
         modJobGateway,
       );
     } catch {
-      toastManager.add({ type: "error", title: gt("Could not send your question. Try again.") });
+      toastManager.add({ type: "error", title: gt`Could not send your question. Try again.` });
     }
     setSending(false);
   };
@@ -298,7 +298,7 @@ export function ModChatStatus({
       {(repair || job.repair?.phase === "needs-account") && <RetryRepair job={job} />}
       {!repair && !job.asked && !draft && job.repair?.phase !== "needs-account" && (
         <Button size="sm" variant="outline" disabled={sending} onClick={() => void ask()}>
-          {gt("Ask agent for help")}
+          {gt`Ask agent for help`}
         </Button>
       )}
     </div>

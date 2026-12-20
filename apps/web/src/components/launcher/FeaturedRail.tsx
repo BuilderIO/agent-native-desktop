@@ -76,11 +76,11 @@ function usePaging(count: number, label?: string) {
         aria-label={
           previous
             ? label
-              ? gt("Previous in {name}", { name: label })
-              : gt("Previous featured app")
+              ? gt`Previous in ${{ name: label }}`
+              : gt`Previous featured app`
             : label
-              ? gt("Next in {name}", { name: label })
-              : gt("Next featured app")
+              ? gt`Next in ${{ name: label }}`
+              : gt`Next featured app`
         }
         onClick={() => {
           if (!blocked && rail.current) advance(rail.current, previous ? -1 : 1);
@@ -134,13 +134,13 @@ export function FeaturedRail({
     return () => window.clearInterval(timer);
   }, [count, interval, rail]);
   return (
-    <section aria-label={title ?? gt("Featured")} className="min-w-0">
+    <section aria-label={title ?? gt`Featured`} className="min-w-0">
       <div className="mb-3 flex min-h-8 flex-wrap items-center justify-between gap-2 sm:min-h-7">
         <h2 className="text-lg font-semibold tracking-tight">{title ?? <T>Featured</T>}</h2>
         <div className="flex shrink-0 items-center gap-1">
           {onSeeAll && (
             <Button size="sm" variant="ghost-muted" onClick={onSeeAll}>
-              {gt("See all")}
+              {gt`See all`}
             </Button>
           )}
           {previous}

@@ -58,7 +58,7 @@ function BuildSection({
           void run("preview", async () => {
             await appflowySourcePreview(patch);
             await refresh();
-            setNotice(gt("Built AppFlowy. Try it, then keep or discard it."));
+            setNotice(gt`Built AppFlowy. Try it, then keep or discard it.`);
           })
         }
       >
@@ -84,7 +84,7 @@ function BuildSection({
             onClick={() =>
               void run("try", async () => {
                 await appflowyLaunchPreview();
-                setNotice(gt("Opened the new build. Your pages stay in its own private folder."));
+                setNotice(gt`Opened the new build. Your pages stay in its own private folder.`);
               })
             }
           >
@@ -100,7 +100,7 @@ function BuildSection({
                 await appflowySourceSave();
                 setPatch("");
                 await refresh();
-                setNotice(gt("Kept. Launch now opens your AppFlowy."));
+                setNotice(gt`Kept. Launch now opens your AppFlowy.`);
               })
             }
           >
@@ -114,7 +114,7 @@ function BuildSection({
               void run("discard", async () => {
                 if (
                   !(await requestConfirmDialog(
-                    gt("Discard all unsaved source changes to {name}?", { name: "AppFlowy" }),
+                    gt`Discard all unsaved source changes to ${{ name: "AppFlowy" }}?`,
                     { variant: "destructive" },
                   ))
                 )
@@ -218,7 +218,7 @@ export function useAppFlowyDetailMods(enabled: boolean) {
       },
       (cause: unknown) =>
         live &&
-        setError(cause instanceof Error ? cause.message : gt("Could not read AppFlowy status.")),
+        setError(cause instanceof Error ? cause.message : gt`Could not read AppFlowy status.`),
     );
     return () => {
       live = false;
@@ -267,14 +267,13 @@ function useAppFlowyMods({
         : mod
           ? next.markdownEnabled
           : next.assistantEnabled;
-    if (!next.installed || !saved) throw new Error(gt("Something went wrong. Try again."));
+    if (!next.installed || !saved) throw new Error(gt`Something went wrong. Try again.`);
   }
   const note = assistantNote(gt, "AppFlowy", state, assistants);
   const availability = {
     requiresApp:
       !state?.assistantAvailable && (browse || state?.supported) ? "AppFlowy" : undefined,
-    unavailable:
-      browse || state?.supported ? undefined : gt("AppFlowy needs an Apple silicon Mac."),
+    unavailable: browse || state?.supported ? undefined : gt`AppFlowy needs an Apple silicon Mac.`,
   };
   const remove = nativeRemoval("appflowy", setState);
   const mods: NativeMod[] =
@@ -282,10 +281,8 @@ function useAppFlowyMods({
       ? [
           {
             id: "assistant",
-            name: gt("Ask an assistant about selected text"),
-            summary: gt(
-              "Select text in a page and press the assistant button in the toolbar. Only that selection and your question are sent. Other pages and your workspace stay in AppFlowy, and nothing is changed for you.",
-            ),
+            name: gt`Ask an assistant about selected text`,
+            summary: gt`Select text in a page and press the assistant button in the toolbar. Only that selection and your question are sent. Other pages and your workspace stay in AppFlowy, and nothing is changed for you.`,
             installed: !!state?.assistantEnabled,
             ...availability,
             detail: note ? <p className="text-sm text-muted-foreground">{note}</p> : null,
@@ -306,9 +303,7 @@ function useAppFlowyMods({
             ...availability,
             installed: !!state?.markdownEnabled,
             status: state?.markdownEnabled
-              ? gt(
-                  "Choose Export Markdown beside a page or space, or in Manage data for the whole workspace.",
-                )
+              ? gt`Choose Export Markdown beside a page or space, or in Manage data for the whole workspace.`
               : undefined,
             abortable: true,
             get: (signal) => enable(signal, "export-markdown"),
@@ -321,7 +316,7 @@ function useAppFlowyMods({
 
 export function AppFlowySurface({ visible = true }: { readonly visible?: boolean } = {}) {
   const gt = useGT();
-  const externalCaptureReason = gt("AppFlowy runs in its own window and cannot be captured here.");
+  const externalCaptureReason = gt`AppFlowy runs in its own window and cannot be captured here.`;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- report truthfully that the native AppFlowy window is not captured via Electron.
   useLayoutEffect(() => {
     if (!visible) return;
@@ -363,7 +358,7 @@ export function AppFlowySurface({ visible = true }: { readonly visible?: boolean
       },
       (cause: unknown) => {
         if (live)
-          setError(cause instanceof Error ? cause.message : gt("Could not check AppFlowy status."));
+          setError(cause instanceof Error ? cause.message : gt`Could not check AppFlowy status.`);
       },
     );
     return () => {
@@ -377,7 +372,7 @@ export function AppFlowySurface({ visible = true }: { readonly visible?: boolean
     try {
       await work();
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : gt("AppFlowy action failed."));
+      setError(cause instanceof Error ? cause.message : gt`AppFlowy action failed.`);
     }
     setBusy(null);
   }
@@ -414,8 +409,8 @@ export function AppFlowySurface({ visible = true }: { readonly visible?: boolean
                     setState(next);
                     setNotice(
                       next.assistantEnabled
-                        ? gt("Launched AppFlowy with the assistant button.")
-                        : gt("Launched AppFlowy."),
+                        ? gt`Launched AppFlowy with the assistant button.`
+                        : gt`Launched AppFlowy.`,
                     );
                   })
                 }
@@ -466,17 +461,15 @@ export function AppFlowySurface({ visible = true }: { readonly visible?: boolean
               void run("remove", async () => {
                 if (
                   !(await requestConfirmDialog(
-                    gt(
-                      "Remove the official AppFlowy that an earlier version downloaded? Your pages and your own AppFlowy stay.",
-                    ),
+                    gt`Remove the official AppFlowy that an earlier version downloaded? Your pages and your own AppFlowy stay.`,
                     { variant: "destructive" },
                   ))
                 )
                   return;
                 const next = await appflowyRemoveLegacy();
                 setState(next);
-                if (next.legacyManaged) throw new Error(gt("Could not remove the old copy."));
-                setNotice(gt("Removed the old official copy."));
+                if (next.legacyManaged) throw new Error(gt`Could not remove the old copy.`);
+                setNotice(gt`Removed the old official copy.`);
               })
             }
           />
