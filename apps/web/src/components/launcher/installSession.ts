@@ -80,6 +80,7 @@ type Item = {
   redirected?: boolean;
   interrupt?: (() => void) | undefined;
   resume?: ContinueInstall | undefined;
+  hasVerifiedReceipt?: (() => boolean) | undefined;
   /** The user turns this item sent, oldest first. The timeline shows its outcome in the last. */
   messageIds?: string[] | undefined;
 };
@@ -839,7 +840,14 @@ async function dispatch(
       },
     });
     if (stopped || !terminal) {
-      if (!terminal && !signal.aborted) item.failureCategory = "timeout";
+      if (!terminal && !signal.aborted) {
+        item.failureCategory = "timeout";
+        // Stop the stalled turn without cancelling a verified parent and its queued mods.
+        if (item.hasVerifiedReceipt?.()) {
+          item.interrupt?.();
+          return true;
+        }
+      }
       item.cancel();
       return false;
     }
@@ -1055,6 +1063,7 @@ export function startAppInstall(appId: string, current: () => boolean, options: 
       if (!item.proceed) item.interrupt?.();
     }
     item.resume = undefined;
+    item.hasVerifiedReceipt = undefined;
     item.cancel = () => {};
     release();
     notify(owner);
@@ -1127,10 +1136,11 @@ export function startAppInstall(appId: string, current: () => boolean, options: 
       !signal.aborted &&
       (owner.ref ? threadSelection.current === scopedThreadKey(owner.ref) : current()),
     connect: () => connect(owner),
-    run(resume?: ContinueInstall) {
+    run(resume?: ContinueInstall, hasVerifiedReceipt?: () => boolean) {
       if (done) return result ?? Promise.resolve(false);
       if (!result) {
         item.resume = resume;
+        item.hasVerifiedReceipt = hasVerifiedReceipt;
         const previous = owner.batch;
         const boundary = options.batchable ? batchBoundary(owner) : null;
         const adjacent =
