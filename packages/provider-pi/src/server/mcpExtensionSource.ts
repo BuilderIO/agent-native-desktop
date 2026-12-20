@@ -31,7 +31,9 @@ export const PI_T3_MCP_EXTENSION_SOURCE = `\
 import { stripFrontmatter, type ExtensionAPI, type ExtensionContext } from "@earendil-works/pi-coding-agent";
 import * as NodeCrypto from "node:crypto";
 import * as NodeFSP from "node:fs/promises";
+import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
+import * as NodeURL from "node:url";
 import { Type } from "typebox";
 
 const URL_ENV = ${JSON.stringify(T3_MCP_URL_ENV)};
@@ -106,6 +108,69 @@ function runtimeMode(): RuntimeMode {
     value === "full-access"
     ? value
     : "full-access";
+}
+
+function isInside(root: string, target: string): boolean {
+  return target.startsWith(root.endsWith(NodePath.sep) ? root : root + NodePath.sep) &&
+    target !== root;
+}
+
+// Pi's built-in edit/write normalize these forms before resolving against cwd.
+// Leave Windows shell aliases, device paths, and ambiguous names for confirmation.
+function resolveEditPath(input: string, cwd: string): string | undefined {
+  let path = input.replace(/[\\u00A0\\u2000-\\u200A\\u202F\\u205F\\u3000]/g, " ");
+  if (path.startsWith("@")) path = path.slice(1);
+  if (path === "~") path = NodeOS.homedir();
+  else if (path.startsWith("~/") || (process.platform === "win32" && path.startsWith("~\\\\"))) {
+    path = NodePath.join(NodeOS.homedir(), path.slice(2));
+  }
+  if (path.startsWith("file://")) path = NodeURL.fileURLToPath(path);
+  if (path.length === 0 || path.includes("\\0")) return;
+  if (process.platform === "win32") {
+    if (path.startsWith("/") || path.startsWith("\\\\") || /^[a-z]:(?![\\\\/])/i.test(path)) return;
+    const segments = path.replace(/^[a-z]:/i, "").split(/[\\\\/]/);
+    if (segments.some((segment) => segment !== "." && segment !== ".." &&
+      (/[. ]$/.test(segment) || /[:<>"|?*]/.test(segment) ||
+        /^(con|conin\\$|conout\\$|prn|aux|nul|com[1-9¹²³]|lpt[1-9¹²³]) *(?:\\.|$)/i.test(segment)))) return;
+  }
+  return NodePath.resolve(cwd, path);
+}
+
+async function isWorkspaceEdit(toolName: string, input: unknown, cwd: string): Promise<boolean> {
+  if (typeof input !== "object" || input === null || !("path" in input) ||
+    typeof input.path !== "string" || typeof cwd !== "string" || !NodePath.isAbsolute(cwd)) return false;
+  try {
+    const launchCwd = process.cwd();
+    const root = await NodeFSP.realpath(launchCwd);
+    if (cwd !== launchCwd && await NodeFSP.realpath(cwd) !== root) return false;
+    const target = resolveEditPath(input.path, cwd);
+    if (target === undefined || (!isInside(cwd, target) && !isInside(root, target))) return false;
+    let candidate = target;
+    for (;;) {
+      const real = await NodeFSP.realpath(candidate).catch((error: NodeJS.ErrnoException) => {
+        if (toolName === "write" && error.code === "ENOENT") return undefined;
+        throw error;
+      });
+      if (real !== undefined) {
+        if (candidate === target) {
+          if (!isInside(root, real)) return false;
+          const file = await NodeFSP.stat(real);
+          return file.isFile() && file.nlink === 1;
+        }
+        return (real === root || isInside(root, real)) && (await NodeFSP.stat(real)).isDirectory();
+      }
+      // A dangling symlink is an existing entry even though realpath returned ENOENT.
+      const exists = await NodeFSP.lstat(candidate).then(() => true, (error: NodeJS.ErrnoException) => {
+        if (error.code === "ENOENT") return false;
+        throw error;
+      });
+      const parent = NodePath.dirname(candidate);
+      if (exists || parent === candidate) return false;
+      candidate = parent;
+    }
+  } catch {
+    return false;
+  }
 }
 
 // T3 keys "Always allow this session" on this text, so a cut summary ends with the
@@ -572,6 +637,13 @@ export default async function t3McpExtension(pi: ExtensionAPI) {
     return typeof pi.getAllTools === "function" && pi.getAllTools().some((tool) =>
       tool.name === name && (tool.sourceInfo?.path === path || tool.sourceInfo?.path === "<" + path + ">"));
   };
+  const BUILTIN_TOOL_SEARCH_PATHS = new Set(["builtin:tool-search", "<builtin:tool-search>"]);
+  const hasBuiltinToolSearch = () =>
+    typeof pi.getAllTools === "function" &&
+    pi.getAllTools().some((tool) => tool.name === "tool_search" && BUILTIN_TOOL_SEARCH_PATHS.has(tool.sourceInfo?.path ?? ""));
+  const isBuiltinTool = (name: string) =>
+    (pi.getAllTools?.() ?? []).some((tool) => tool.name === name && tool.sourceInfo?.source === "builtin" &&
+      (tool.sourceInfo.path === "builtin:" + name || tool.sourceInfo.path === "<builtin:" + name + ">"));
 
   const withinRoot = (root: string, candidate: string) => {
     const relative = NodePath.relative(root, candidate);
@@ -644,31 +716,37 @@ export default async function t3McpExtension(pi: ExtensionAPI) {
     }
     const mode = runtimeMode();
     if (mode === "full-access") return;
-    if (SOURCE_WORKSPACE && SOURCE_SEARCH_TOOLS.includes(event.toolName)) {
-      if (hasBuiltin(event.toolName) && await inCheckout(ctx.cwd, event.input?.path)) return;
-    } else if ((event.toolName === "tool_search" ? hasBuiltin("tool_search") : READ_ONLY_TOOLS.has(event.toolName)) || isReadOnlyMcpTool(event.toolName)) {
+    const { toolName, input } = event;
+    if (SOURCE_WORKSPACE && SOURCE_SEARCH_TOOLS.includes(toolName)) {
+      if (hasBuiltin(toolName) && await inCheckout(ctx.cwd, input?.path)) return;
+    } else if (toolName === "tool_search" && hasBuiltinToolSearch()) {
+      return;
+    } else if (READ_ONLY_TOOLS.has(toolName) && isBuiltinTool(toolName)) {
+      return;
+    } else if (isReadOnlyMcpTool(toolName)) {
       return;
     }
-    if (mode === "auto-accept-edits" && FILE_CHANGE_TOOLS.has(event.toolName)) {
-      return;
-    }
+    if (
+      mode === "auto-accept-edits" && FILE_CHANGE_TOOLS.has(toolName) &&
+      isBuiltinTool(toolName) && await isWorkspaceEdit(toolName, input, ctx.cwd)
+    ) return;
     // A page read and an edit share the same bridge name. Keep the full call in the
     // confirmation and let Pi ask for the edit independently.
     const workspaceCall =
-      (event.toolName === "mcp__t3-code__agent_native_app_call" ||
-        event.toolName === "mcp__t3_code__agent_native_app_call") &&
-      isBridgeTool(event.toolName);
+      (toolName === "mcp__t3-code__agent_native_app_call" ||
+        toolName === "mcp__t3_code__agent_native_app_call") &&
+      isBridgeTool(toolName);
     // The host checks the specific action against the connected app's current declarations.
     if (mode === "auto" && workspaceCall) return;
     const docsRead =
       workspaceCall &&
-      event.input?.app === "content" &&
-      (event.input.tool === "get-content-page" || event.input.tool === "view-screen");
+      input?.app === "content" &&
+      (input.tool === "get-content-page" || input.tool === "view-screen");
     const prefix = docsRead
       ? "Read only. This step won't edit Docs.\\n\\n"
-      : isBridgeTool(event.toolName)
+      : isBridgeTool(toolName)
         ? (() => {
-            const summary = summarizeAgentNativeApproval(event.toolName, event.input);
+            const summary = summarizeAgentNativeApproval(toolName, input);
             return summary ? summary + "\\n\\n" : "";
           })()
         : "";

@@ -40,6 +40,7 @@ import {
 const Chrome = createChromeRegistration(ChromeDependencies);
 
 import packageJson from "../../package.json" with { type: "json" };
+import * as PendingUploadOwners from "../assets/PendingUploadOwners.ts";
 import * as PreviewCapture from "../preview/PreviewCapture.ts";
 import * as PreviewCaptureBrowser from "../preview/PreviewCaptureBrowser.ts";
 import * as PreviewScreenshotStore from "../preview/PreviewScreenshotStore.ts";
@@ -1692,7 +1693,7 @@ const layerAlwaysOnToolkit = toolkitRegistration(AlwaysOnToolkit, AlwaysOnHandle
 export const layerAttachmentToolkit = toolkitRegistration(
   AttachmentToolkit,
   AttachmentHandlers.layer,
-);
+).pipe(Layer.provide(PendingUploadOwners.layer));
 
 export const layerPullRequestsToolkit = toolkitRegistration(
   PullRequestsToolkit,

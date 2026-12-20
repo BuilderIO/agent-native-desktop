@@ -86,7 +86,7 @@ import {
   ProviderInteractionMode,
   RuntimeMode,
 } from "@t3tools/contracts";
-import { wasBootstrapThreadDeleted } from "@t3tools/client-runtime/errors";
+import { wasBootstrapThreadDeleted, wasLaunchThreadIdTaken } from "@t3tools/client-runtime/errors";
 import {
   declinePendingApprovals,
   sendApprovalFeedback,
@@ -2276,8 +2276,10 @@ export function useComposerSend(input: ComposerSendInput) {
       undoPaneDelivery?.();
       let recoveryThreadId = threadIdForSend;
       if (isLocalDraftThread && draftId && draftThread) {
-        if (wasBootstrapThreadDeleted(squashAtomCommandFailure(failure)))
+        const failureError = squashAtomCommandFailure(failure);
+        if (wasBootstrapThreadDeleted(failureError) || wasLaunchThreadIdTaken(failureError)) {
           recoveryThreadId = newThreadId();
+        }
         restoreFailedDraftThread(draftId, draftThread, recoveryThreadId);
         clearBackgroundDraftSubmissionByRef(scopeThreadRef(environmentId, threadIdForSend));
       }

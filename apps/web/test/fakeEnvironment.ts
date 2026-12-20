@@ -115,6 +115,7 @@ const makeServerConfig = (
   providers: ReadonlyArray<unknown>,
   supportsIssues = false,
   settings: Record<string, unknown> = {},
+  scratchWorkspaceRoot?: string,
 ): ServerConfig => ({
   ...decodeServerConfig({
     environment: {
@@ -123,6 +124,7 @@ const makeServerConfig = (
     },
     auth,
     cwd: "/workspace/render",
+    ...(scratchWorkspaceRoot !== undefined ? { scratchWorkspaceRoot } : {}),
     keybindingsConfigPath: "/workspace/.t3/keybindings.json",
     keybindings: [],
     issues: [],
@@ -454,7 +456,6 @@ let configGate: Deferred.Deferred<void> | null = null;
 const awaitConfig = Effect.suspend(() =>
   configGate === null ? Effect.void : Deferred.await(configGate),
 );
-
 function pushServerConfigSnapshot() {
   const snapshot: ServerConfigStreamEvent = {
     version: 1,
@@ -465,7 +466,6 @@ function pushServerConfigSnapshot() {
     Queue.offerUnsafe(queue, snapshot);
   }
 }
-
 const subscribeConfig = () =>
   Stream.unwrap(
     awaitConfig.pipe(
@@ -689,6 +689,7 @@ export function installFakeEnvironment(
     readonly holdCommand?: (command: OrchestrationV2Command) => boolean;
     readonly providers?: ReadonlyArray<unknown>;
     readonly settings?: Record<string, unknown>;
+    readonly scratchWorkspaceRoot?: string;
     readonly holdConfig?: boolean;
   },
 ): Disposable {
@@ -699,11 +700,14 @@ export function installFakeEnvironment(
       options?.providers ?? [CODEX_PROVIDER],
       fixtures.some((thread) => (thread.issues?.length ?? 0) > 0),
       options?.settings,
+      options?.scratchWorkspaceRoot,
     ),
     keybindings: options?.keybindings ?? DEFAULT_RESOLVED_KEYBINDINGS,
     ...(options?.useScratchProject ? { scratchWorkspaceRoot: project.workspaceRoot } : {}),
   };
-  pushServerConfigSnapshot();
+  if (configGate === null) {
+    pushServerConfigSnapshot();
+  }
   dispatched = [];
   acceptCommands = options?.acceptCommands === true;
   projects = [

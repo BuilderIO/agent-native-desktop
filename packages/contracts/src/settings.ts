@@ -1646,6 +1646,8 @@ export const ServerSettings = Schema.Struct({
   browserSitePolicies: Schema.Record(Schema.String, BrowserSitePolicy).pipe(
     Schema.withDecodingDefault(Effect.succeed({})),
   ),
+  /** Beta: agents reach HTTP MCP servers T3 signed in to through T3, which adds the sign-in. */
+  mcpGatewayEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   sidebarAutoSettleKeepPullRequests: Schema.Boolean.pipe(
     Schema.withDecodingDefault(Effect.succeed(false)),
   ),
@@ -2110,6 +2112,7 @@ export const ServerSettingsPatch = Schema.Struct({
   aiBrowserMemoryEnabled: Schema.optionalKey(Schema.Boolean),
   aiBrowserPageContext: Schema.optionalKey(Schema.Boolean),
   browserSitePolicies: Schema.optionalKey(Schema.Record(Schema.String, BrowserSitePolicy)),
+  mcpGatewayEnabled: Schema.optionalKey(Schema.Boolean),
   backgroundActivity: Schema.optionalKey(
     Schema.Struct({
       schemaVersion: Schema.optionalKey(Schema.Literal(1)),
