@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { observeResize } from "~/lib/observeResize";
 import { cn } from "~/lib/utils";
 
@@ -49,5 +50,20 @@ export function StoreTitle({
     >
       {children}
     </span>
+  );
+}
+
+export function StoreSectionTitle({
+  children,
+  action,
+}: {
+  readonly children: ReactNode;
+  readonly action?: ReactNode;
+}) {
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-2">
+      <h2 className="text-lg font-semibold tracking-tight">{children}</h2>
+      {action}
+    </div>
   );
 }

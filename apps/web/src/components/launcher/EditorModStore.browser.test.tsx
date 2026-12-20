@@ -261,7 +261,13 @@ it("queues another T3 Get while the first is building and retries only the faile
   await expect
     .element(screen.getByRole("progressbar", { name: "Queued Short titles" }))
     .toBeVisible();
-  await button("Show mods").click();
+  for (const label of ["Show mods", "Hide mods"]) {
+    const toggle = button(label);
+    await toggle.hover();
+    expect(getComputedStyle(toggle.element()).cursor).toBe("pointer");
+    expect(getComputedStyle(toggle.element()).textDecorationLine).toBe("none");
+    if (label === "Show mods") await toggle.click();
+  }
   const queued = screen
     .getByRole("list", { name: "Mods in this batch" })
     .getByRole("button", { name: "Short titles" });
