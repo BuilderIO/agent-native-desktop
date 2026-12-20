@@ -27,6 +27,8 @@ Inspect the live screen and capture the baseline before editing. Trace the close
 
 Match keyboard shortcuts, focus order, accessible names, localization and responsive layout. Follow the same hover, focus, disabled, empty, loading, success and error states. Compare with neighboring controls at actual size. Fix anything that looks or behaves as if a different team built it.
 
+In embedded Desktop editors, the sandbox blocks browser dialogs. Avoid alert(), confirm() and prompt(), including their window methods. Use the app’s own status message or snackbar for feedback and an in-app dialog for confirmation or input. Preserve cancellation and leave the sandbox intact.
+
 ## Keep the canvas clear at idle
 
 Integrate directly into native menus, toolbars or canvas renderers. Avoid floating toggle pills, dark HUD readout strips and badge stacks. Add zero pixels to the canvas when the mod is idle or off.
@@ -39,7 +41,7 @@ Use a concise title and a one-sentence description in plain language. Focus on o
 
 ## Prove the change
 
-In a prepared Desktop checkout, call `agent_native_apply_source` once after the last edit when offered. Inspect the result and image. Otherwise leave the build to Desktop.
+In a prepared Desktop checkout, call `agent_native_apply_source` once after the last edit when offered. Inspect the result and image. Otherwise leave the build to Desktop. For a new control, use an authorized interaction tool when safe and check the visible result of activating it. A screenshot of the control alone proves only that it rendered. If you cannot test the action, report it as unverified.
 
 Exercise the real workflow with synthetic data in an isolated profile. Test pointer and keyboard input, reopening, undo and failure recovery. Add focused behavioral tests. Inspect actual light and dark screenshots side by side with matching baselines at normal and narrow widths. Fix regressions and recapture. Enable a sibling mod, then disable, re-enable and remove yours. Verify the original UI and behavior return while the sibling and unrelated edits survive. Report how to undo the change and any checks you could not run. Never claim visual verification without inspecting the images.
 

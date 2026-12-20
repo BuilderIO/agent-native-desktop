@@ -1227,7 +1227,7 @@ const prepareSource = Effect.fn("AgentNativeApps.prepareSource")(function* (
     message:
       result.interruptedSave === true
         ? "This chat's last save was interrupted. Do not edit the files or repeat the change. If the person asked to finish saving it, call agent_native_apply_source now. Otherwise explain that there are unsaved changes and stop. Only report the change as saved after the tool confirms it."
-        : "Use only absolute paths within this folder. Read .agent-native-mod-guide.md there first. Do not search the host or use computer control. After editing call agent_native_apply_source.",
+        : "Use only absolute paths within this folder. Read .agent-native-mod-guide.md there first. In embedded editors, use in-app feedback and dialogs because the sandbox blocks alert(), confirm() and prompt(). Do not search the host or use computer control. After editing call agent_native_apply_source.",
   };
 });
 
@@ -1300,12 +1300,12 @@ const applySource = Effect.fn("AgentNativeApps.applySource")(function* () {
         loaded: true,
         screenshot: screenshot.value,
         message:
-          "Saved, and the open app reloaded the new build. The attached image is the app now: check the requested change in it and fix anything wrong in this chat before telling the user it is done.",
+          "Saved and reloaded. Inspect the attached image and fix anything wrong in this chat. For an interactive change, check its visible effect in this pane using permitted tools when safe. If you only saw the control, report its behavior as unverified.",
       };
     return {
       applied: true,
       loaded: true,
-      message: `Saved in ${target.appId}. The app reported loading the build, but its appearance is unverified. Do not capture another pane or repeat the build.`,
+      message: `Saved in ${target.appId}. The app reported loading the build. Its appearance is unverified. Report any untested behavior as unverified. Do not capture another pane or repeat the build.`,
     };
   }
   if (result?.reason === "stale" || result?.reason === "baseline")
