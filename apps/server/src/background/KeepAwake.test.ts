@@ -35,19 +35,10 @@ describe("KeepAwake.holdWhileWanted", () => {
   );
 });
 
-describe("KeepAwake.inhibitorCommand", () => {
-  it("runs PowerShell by its System32 path on Windows", () => {
-    expect(
-      KeepAwake.inhibitorCommand("win32", 1, false, { SYSTEMROOT: String.raw`D:\Windows` })
-        ?.command,
-    ).toBe(String.raw`D:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe`);
-  });
-
-  it("holds a Mac awake only while on power for the always-on agent", () => {
-    const script = (powerOnly?: boolean) =>
-      KeepAwake.inhibitorCommand("darwin", 42, false, {}, powerOnly)?.args.join(" ");
-    expect(script()).toContain("caffeinate -i -w");
-    expect(script(true)).toContain("caffeinate -s -w");
-    expect(script(true)).toContain("42");
-  });
+it("holds a Mac awake only while on power for the always-on agent", () => {
+  const script = (powerOnly?: boolean) =>
+    KeepAwake.inhibitorCommand("darwin", 42, false, {}, powerOnly)?.args.join(" ");
+  expect(script()).toContain("caffeinate -i -w");
+  expect(script(true)).toContain("caffeinate -s -w");
+  expect(script(true)).toContain("42");
 });

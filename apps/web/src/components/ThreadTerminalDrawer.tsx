@@ -407,7 +407,7 @@ export function terminalThemeFromApp(mountElement?: HTMLElement | null): Ghostty
 }
 
 /** Rows of a selection that hold text, from `rowsText` (one line per row): blank rows dragged over add only newlines. */
-export function terminalSelectionLineRange(
+function terminalSelectionLineRange(
   startRow: number,
   rowsText: string,
 ): {
@@ -475,7 +475,7 @@ function writableSessionGeneration(
     : null;
 }
 
-export function shouldHandleTerminalExit(
+function shouldHandleTerminalExit(
   current: TerminalSessionState["status"],
   synchronized: TerminalSessionState["status"] | null,
   alreadyHandled: boolean,

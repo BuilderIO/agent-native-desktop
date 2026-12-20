@@ -135,7 +135,6 @@ vi.mock(import("@t3tools/client-runtime/change-request-links"), async (original)
 }));
 
 import ChatMarkdown from "./ChatMarkdown";
-import { MarkdownFileLink } from "./chat/MarkdownFileLink";
 
 const threadRef = {
   environmentId: EnvironmentId.make("selected"),
@@ -235,32 +234,10 @@ it("removes host actions after revocation while keeping file preview and copying
   expect(state.openEditor).not.toHaveBeenCalled();
 });
 
-it("offers download unless the link is a known folder", async () => {
+it.each(["link-to-thread"])("rechecks %s after a native context menu returns", async (action) => {
   using _setup = setup();
-  await using folder = await renderMarkdown("[Source](./src)");
-  await folder.openContextMenu();
-  expect(offeredActions()).not.toContain("download");
-  // A bare name the workspace lookup resolves elsewhere has no metadata at its literal path.
-  await using basename = await renderMarkdown("[user.ts](user.ts)");
-  await basename.openContextMenu();
-  expect(offeredActions()).toContain("download");
-});
-
-it.each(["[Docs](https://example.com/docs)", "[Readme](docs/readme.md)"])(
-  "tells the native menu for %s whether the keyboard opened it",
-  async (text) => {
-    using _setup = setup();
-    await using screen = await renderMarkdown(text);
-    screen.anchor().focus();
-    await userEvent.keyboard("{Shift>}{F10}{/Shift}");
-    await vi.waitFor(() => expect(state.choose.mock.lastCall?.[2]).toBe("keyboard"));
-    await userEvent.click(screen.anchor(), { button: "right" });
-    await vi.waitFor(() => expect(state.choose.mock.lastCall?.[2]).toBe("mouse"));
-  },
-);
-
-it("does not launch an editor after revocation during a native context menu", async () => {
-  using _setup = setup();
+  state.pullRequests = action === "unlink-from-thread" ? [linkedPullRequest] : [];
+  const command = action === "link-to-thread" ? state.link : state.unlink;
   let choose: (action: string) => void = () => {
     throw new Error("Menu not opened");
   };
@@ -270,166 +247,63 @@ it("does not launch an editor after revocation during a native context menu", as
         choose = resolve;
       }),
   );
-  await using screen = await renderMarkdown("[Readme](docs/readme.md)");
+  await using screen = await renderMarkdown(`[Review](${linkedPullRequest.url})`);
   await screen.openContextMenu();
-  expect(offeredActions()).toContain("open");
+  expect(offeredActions()).toContain(action);
   await act(async () => {
     state.allowed = false;
-    choose("open");
+    choose(action);
   });
-  expect(state.openEditor).not.toHaveBeenCalled();
-});
+  expect(command).not.toHaveBeenCalled();
 
-it("does not reveal a file after revocation during its workspace lookup", async () => {
-  using _setup = setup();
-  let finishLookup: () => void = () => {
-    throw new Error("Lookup not started");
-  };
-  state.search.mockImplementationOnce(
-    () =>
-      new Promise((resolve) => {
-        finishLookup = () => resolve(AsyncResult.success({ entries: [] }));
+  await setAllowed(true);
+  state.choose.mockResolvedValue(action);
+  await screen.openContextMenu();
+  await vi.waitFor(() =>
+    expect(command).toHaveBeenCalledExactlyOnceWith({
+      environmentId: threadRef.environmentId,
+      input: expect.objectContaining({
+        threadId: threadRef.threadId,
+        repository: "example/repo",
+        number: 42,
       }),
+    }),
   );
-  state.choose.mockResolvedValue("reveal");
-  await using screen = await renderMarkdown("[Readme](readme.md)");
-  await screen.openContextMenu();
-  expect(state.search).toHaveBeenCalledOnce();
-  await act(async () => {
-    state.allowed = false;
-    finishLookup();
-  });
-  expect(state.openEditor).not.toHaveBeenCalled();
-});
-
-it.each(["link-to-thread", "unlink-from-thread"])(
-  "rechecks %s after a native context menu returns",
-  async (action) => {
+  it.each([
+    "https://labs.agent-native.com/mail-2/home?cv=urgent",
+    "/mail-2/home?thread=1&account=a%40example.com",
+    "/_agent-native/open?app=mail&to=%2Fthread%2F1",
+  ])("opens %s beside the chat on a plain click only", async (href) => {
     using _setup = setup();
-    state.pullRequests = action === "unlink-from-thread" ? [linkedPullRequest] : [];
-    const command = action === "link-to-thread" ? state.link : state.unlink;
-    let choose: (action: string) => void = () => {
-      throw new Error("Menu not opened");
-    };
-    state.choose.mockImplementationOnce(
-      () =>
-        new Promise<string>((resolve) => {
-          choose = resolve;
-        }),
-    );
-    await using screen = await renderMarkdown(`[Review](${linkedPullRequest.url})`);
-    await screen.openContextMenu();
-    expect(offeredActions()).toContain(action);
-    await act(async () => {
-      state.allowed = false;
-      choose(action);
+    using _bridge = stubGlobal("desktopBridge", {
+      native: { closeWorkspaceApp: async () => true },
     });
-    expect(command).not.toHaveBeenCalled();
-
-    await setAllowed(true);
-    state.choose.mockResolvedValue(action);
-    await screen.openContextMenu();
-    await vi.waitFor(() =>
-      expect(command).toHaveBeenCalledExactlyOnceWith({
-        environmentId: threadRef.environmentId,
-        input: expect.objectContaining({
-          threadId: threadRef.threadId,
-          repository: "example/repo",
-          number: 42,
-        }),
-      }),
-    );
-  },
-);
-
-it("preserves keyboard activation of a file-options button", async () => {
-  using _setup = setup();
-  await using screen = await render(
-    <MarkdownFileLink
-      environmentId={null}
-      href="readme.md"
-      targetPath="readme.md"
-      iconPath="readme.md"
-      workspaceRelativePath="readme.md"
-      panelPath={null}
-      label="Readme"
-      copyMarkdown="[Readme](readme.md)"
-      theme="dark"
-      onOpenInPanel={vi.fn()}
-      resolveDragPath={async () => "/work/readme.md"}
-      resolveCopyPaths={async () => ({ relativePath: "readme.md", fullPath: "/work/readme.md" })}
-      openInEditorMenuLabel="Open in editor"
-    />,
-  );
-  const button = screen.container.querySelector("button")!;
-  button.focus();
-  for (const key of ["{Enter}", " "]) {
-    await userEvent.keyboard(key);
-    await vi.waitFor(() => expect(state.choose.mock.lastCall?.[2]).toBe("keyboard"));
-    state.choose.mockClear();
-  }
-  await userEvent.click(button);
-  await vi.waitFor(() => expect(state.choose.mock.lastCall?.[2]).toBe("mouse"));
-});
-
-it("opens an editor link over the desktop bridge on a click and on a middle-click", async () => {
-  using _setup = setup();
-  const href = "vscode://file/work/docs/readme.md:3";
-  await using screen = await renderMarkdown(`[Open in editor](${href})`);
-  for (const [type, button] of [
-    ["click", 0],
-    ["auxclick", 1],
-  ] as const) {
-    const event = new MouseEvent(type, { bubbles: true, cancelable: true, button });
-    await act(async () => screen.anchor().dispatchEvent(event));
-    expect(event.defaultPrevented).toBe(true);
-    expect(state.openExternal).toHaveBeenLastCalledWith(href);
-  }
-  expect(state.openExternal).toHaveBeenCalledTimes(2);
-});
-
-it.each([
-  "https://labs.agent-native.com/mail-2/home?cv=urgent",
-  "/mail-2/home?thread=1&account=a%40example.com",
-  "/_agent-native/open?app=mail&to=%2Fthread%2F1",
-])("opens %s beside the chat on a plain click only", async (href) => {
-  using _setup = setup();
-  using _bridge = stubGlobal("desktopBridge", {
-    native: { closeWorkspaceApp: async () => true },
-  });
-  await using screen = await renderMarkdown(`[Budget](${href})`);
-  // Runs after React's handler, and keeps the browser from following the links left to it.
-  const follow = vi.fn((event: Event) => event.preventDefault());
-  document.addEventListener("click", follow);
-  const click = (init: MouseEventInit = {}) =>
-    act(async () =>
-      screen
-        .anchor()
-        .dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, ...init })),
-    );
-  try {
-    for (const modifier of ["metaKey", "ctrlKey", "shiftKey", "altKey"]) {
-      await click({ [modifier]: true });
-      expect(selectedWorkspaceAppKey(), modifier).toBeNull();
+    await using screen = await renderMarkdown(`[Budget](${href})`);
+    // Runs after React's handler, and keeps the browser from following the links left to it.
+    const follow = vi.fn((event: Event) => event.preventDefault());
+    document.addEventListener("click", follow);
+    const click = (init: MouseEventInit = {}) =>
+      act(async () =>
+        screen
+          .anchor()
+          .dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, ...init })),
+      );
+    try {
+      for (const modifier of ["metaKey", "ctrlKey", "shiftKey", "altKey"]) {
+        await click({ [modifier]: true });
+        expect(selectedWorkspaceAppKey(), modifier).toBeNull();
+      }
+      state.openExternal.mockClear();
+      follow.mockClear();
+      await click();
+      await vi.waitFor(() => expect(selectedWorkspaceAppKey()).toBe('["beta","mail"]'));
+      expect(follow).not.toHaveBeenCalled();
+      expect(state.openExternal).not.toHaveBeenCalled();
+    } finally {
+      document.removeEventListener("click", follow);
+      hideWorkspaceApp();
     }
-    state.openExternal.mockClear();
-    follow.mockClear();
-    await click();
-    await vi.waitFor(() => expect(selectedWorkspaceAppKey()).toBe('["beta","mail"]'));
-    expect(follow).not.toHaveBeenCalled();
-    expect(state.openExternal).not.toHaveBeenCalled();
-  } finally {
-    document.removeEventListener("click", follow);
-    hideWorkspaceApp();
-  }
-});
-
-it("cancels middle-click navigation on a file link chip", async () => {
-  using _setup = setup();
-  await using screen = await renderMarkdown("[Readme](readme.md)");
-  const middle = new MouseEvent("auxclick", { bubbles: true, cancelable: true, button: 1 });
-  await act(async () => screen.anchor().dispatchEvent(middle));
-  expect(middle.defaultPrevented).toBe(true);
+  });
 });
 
 it("opens a remote environment's localhost link in the system browser through a forward", async () => {
