@@ -12,7 +12,7 @@ import * as NodePath from "node:path";
 import * as NodeCrypto from "node:crypto";
 import * as NodeUtil from "node:util";
 import * as NodeZlib from "node:zlib";
-import { expect, it, vi } from "vite-plus/test";
+import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import type { GetStage } from "./BackgroundGet.ts";
 import {
   BUILD_DISK_FLOOR,
@@ -1765,16 +1765,18 @@ async function excalidrawWithDeps(root: string) {
   const digest = NodeCrypto.hash("sha256", codeWindow);
   let revision = tools.revision;
   await NodeFSP.writeFile(NodePath.join(patchesDir, "reviewed", revision + ".patch"), codeWindow);
-  const editions = createEditorSourceEditions(NodePath.join(root, "store"), {
-    resolveSpec: () => ({
-      ...editorSourceById("excalidraw")!,
-      source: tools.upstream,
-      revision,
-      reviewedPatchSha256: digest,
-    }),
-    env: { PATH: tools.bin, INSTALL_LOG: tools.log },
-    basePatchesDir: () => patchesDir,
-  });
+  const makeEditions = () =>
+    createEditorSourceEditions(NodePath.join(root, "store"), {
+      resolveSpec: () => ({
+        ...editorSourceById("excalidraw")!,
+        source: tools.upstream,
+        revision,
+        reviewedPatchSha256: digest,
+      }),
+      env: { PATH: tools.bin, INSTALL_LOG: tools.log },
+      basePatchesDir: () => patchesDir,
+    });
+  const editions = makeEditions();
   await editions.ensureTools("excalidraw", async () => true);
   const workspace = await editions.prepare("excalidraw");
   const entry = NodePath.join(workspace, "excalidraw-app/index.html");
@@ -1787,6 +1789,7 @@ async function excalidrawWithDeps(root: string) {
   return {
     ...tools,
     editions,
+    makeEditions,
     workspace,
     entry,
     installs,
@@ -2214,13 +2217,11 @@ it.each(["before", "during", "after", "before batch", "during batch"] as const)(
 it("installs Excalidraw without example apps and rebuilds the reviewed source on repeat previews", async () => {
   await using tmp = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "excal-build-"));
   const { upstream, revision, bin, log } = await excalidrawBuildTools(tmp.path);
-  const makeEditions = () =>
-    createEditorSourceEditions(NodePath.join(tmp.path, "store"), {
-      resolveSpec: () => ({ ...editorSourceById("excalidraw")!, source: upstream, revision }),
-      env: { PATH: bin, INSTALL_LOG: log },
-      basePatchesDir: () => undefined,
-    });
-  const editions = makeEditions();
+  const editions = createEditorSourceEditions(NodePath.join(tmp.path, "store"), {
+    resolveSpec: () => ({ ...editorSourceById("excalidraw")!, source: upstream, revision }),
+    env: { PATH: bin, INSTALL_LOG: log },
+    basePatchesDir: () => undefined,
+  });
   await editions.ensureTools("excalidraw", async () => true);
   const workspace = await editions.prepare("excalidraw");
   const entry = NodePath.join(workspace, "excalidraw-app/index.html");
@@ -2265,11 +2266,23 @@ it("installs Excalidraw without example apps and rebuilds the reviewed source on
   }
   expect(await NodeFSP.readFile(log, "utf8")).toBe("interrupted\ninstalled\n");
   expect((await editions.status("excalidraw")).coldBuild).toBe(false);
+  expect(
+    await NodeFSP.readFile(NodePath.join(workspace, "examples/next/package.json"), "utf8"),
+  ).toBe("{}");
+});
+
+it("repairs Excalidraw's missing or truncated build tools without losing the previous preview", async () => {
+  await using tmp = await NodeFSP.mkdtempDisposable(
+    NodePath.join(NodeOS.tmpdir(), "excal-repair-"),
+  );
+  const { editions, workspace, entry, log, installs } = await excalidrawWithDeps(tmp.path);
+  await NodeFSP.writeFile(entry, "Excalidraw second\n");
+  const reviewed = await editions.diff("excalidraw");
+  await editions.preview("excalidraw", reviewed);
   const launcher = NodePath.join(workspace, "node_modules/vite/bin/vite.js");
   const cli = NodePath.join(workspace, "node_modules/vite/dist/node/cli.js");
   await NodeFSP.unlink(launcher);
   expect((await editions.status("excalidraw")).coldBuild).toBe(true);
-  const reviewed = await editions.diff("excalidraw");
   const previous = await editions.activeDist("excalidraw");
   expect(previous?.preview).toBe(true);
   await NodeFSP.writeFile(log + ".fail", "");
@@ -2301,9 +2314,18 @@ it("installs Excalidraw without example apps and rebuilds the reviewed source on
     expect((await editions.status("excalidraw")).coldBuild).toBe(false);
   }
   await editions.preview("excalidraw", reviewed);
-  const installs = "interrupted\n" + "installed\n".repeat(6);
-  expect(await NodeFSP.readFile(log, "utf8")).toBe(installs);
+  // One initial install, one incomplete repair, and four successful repairs.
+  expect(await installs()).toBe(6);
   await editions.save("excalidraw");
+});
+
+it("distinguishes Excalidraw source errors from missing native dependencies across a restart", async () => {
+  await using tmp = await NodeFSP.mkdtempDisposable(
+    NodePath.join(NodeOS.tmpdir(), "excal-diagnostics-"),
+  );
+  const { editions, makeEditions, workspace, entry, log, installs } = await excalidrawWithDeps(
+    tmp.path,
+  );
   const saved = await editions.activeDist("excalidraw");
   await NodeFSP.writeFile(entry, "Excalidraw staged\n");
   await git(workspace, ["add", "excalidraw-app/index.html"]);
@@ -2336,7 +2358,7 @@ it("installs Excalidraw without example apps and rebuilds the reviewed source on
   );
   await expect(editions.preview("excalidraw", draft)).rejects.toThrow("MODULE_NOT_FOUND");
   expect(await editions.activeDist("excalidraw")).toEqual(saved);
-  expect(await NodeFSP.readFile(log, "utf8")).toBe(installs);
+  expect(await installs()).toBe(1);
   await NodeFSP.unlink(failure);
   const reopened = makeEditions();
   expect((await reopened.status("excalidraw")).coldBuild).toBe(true);
@@ -2344,7 +2366,7 @@ it("installs Excalidraw without example apps and rebuilds the reviewed source on
   expect(await NodeFSP.readFile(binding, "utf8")).toBe("binding\n");
   expect((await reopened.status("excalidraw")).coldBuild).toBe(false);
   await reopened.preview("excalidraw", draft);
-  expect(await NodeFSP.readFile(log, "utf8")).toBe(installs + "installed\n");
+  expect(await installs()).toBe(2);
   expect(await reopened.diff("excalidraw")).toBe(draft);
   expect(await NodeFSP.readFile(index)).toEqual(staged);
   expect(
@@ -5841,122 +5863,79 @@ it("removes private original checkouts left by a quit or crash, keeping every ed
   expect(await relaunched.viewOriginal(fixture.id, true)).toMatchObject({ viewingOriginal: true });
 });
 
-it.each(["batch", "sequential", "context", "update"])(
-  "composes FigCraft changes (%s) and retains both mods after a cold start",
-  async (mode) => {
-    await using tmp = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "fig-stack-"));
-    const fixture = await createTestHarness(tmp.path);
-    const mgr = fixture.makeManager();
+describe.each(["batch", "sequential", "context", "update"])(
+  "composes FigCraft changes (%s)",
+  (mode) => {
     const app = "figcraft";
-    await mgr.ensureReviewed(app, async () => true);
-    const cwd = await mgr.prepare(app);
-    const file = "crates/ui-egui/src/menus.rs";
-    const latest = (await mgr.batchPatch(app))!.text;
-    const first = mode === "update" ? fixture.earlierPatch : latest;
-    const classic = mode === "update" ? "Custom V0" : "Custom V1";
-    const second =
-      mode === "context"
-        ? first
-            .replace(" pub const MENU", "-pub const MENU")
-            .replace("-pub const FOOTER", '+pub const MENU: &str = "Actions";\n pub const FOOTER')
-            .replace(/\+pub const FOOTER.*\n/, "")
-        : first.replace(classic, "Tools");
-    const digest = await fixture.add("Tools", second);
-    const items = [first, second, (await mgr.batchPatch(app, fixture.extra))!.text].map(
-      (patch, i) => ({
-        appId: app,
-        id: app + ":" + NodeCrypto.hash("sha256", patch),
-        patch,
-        name: ["Classic", "Tools", "Title"][i]!,
-        description: "",
-        installed: false,
-        canUndo: false,
-      }),
-    );
-    const installer = createReviewedInstaller({
-      catalog: async () => items,
-      freeBytes: async () => 64e9,
-      prepare: async () => {},
-      apply: async (id, change) => {
-        await mgr.applyReviewed(id, change);
-      },
+    async function prepare(root: string) {
+      const fixture = await createTestHarness(root);
+      const mgr = fixture.makeManager();
+      await mgr.ensureReviewed(app, async () => true);
+      const cwd = await mgr.prepare(app);
+      return { fixture, mgr, cwd };
+    }
+
+    let prepared: Awaited<ReturnType<typeof prepare>>;
+    beforeEach(async ({ onTestFinished }) => {
+      const tmp = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "fig-stack-"));
+      onTestFinished(() => tmp.remove());
+      prepared = await prepare(tmp.path);
     });
-    try {
-      const get = async (ids: string[]) => {
-        await installer.handle("reviewedInstall", ids);
-        await installer.idle(app);
-        expect(installer.busy()).toBe(false);
-      };
-      const [a, b, c] = items as [
-        (typeof items)[number],
-        (typeof items)[number],
-        (typeof items)[number],
-      ];
-      if (mode === "batch") await get([a.id, b.id]);
-      else {
-        await get([a.id]);
-        await get([b.id]);
-      }
-      if (mode !== "context") {
-        const target = items.find((i) => !i.installed)!;
-        const sibling = items.find((i) => i.installed)!;
-        expect(installer.adaptationIds(target.id)).toContain(target.id);
-        const mods = [target, sibling].map((i) => ({
-          version: 1 as const,
-          app: "figcraft" as const,
-          base: fixture.revision(),
-          name: i.name,
-          instructions: i.name,
-          patch: i.patch,
-        }));
-        const { candidate, prompt } = await mgr.adapt(app, { action: "reviewedAdapt", mods });
-        if (!candidate) throw new Error("Missing candidate");
-        try {
-          expect(prompt).toContain("conflicting-files");
-          expect(prompt).toContain(target.id);
-          expect(prompt).toContain(sibling.id);
-          expect(prompt).toContain(file);
-          expect(prompt).toContain("trunk build");
-          if (mode === "batch") await get([c.id]);
-          const copy = NodePath.join(candidate.workspace, file);
-          await NodeFSP.writeFile(
-            copy,
-            (await NodeFSP.readFile(copy, "utf8")).replace(
-              /Custom V[01]|Tools/,
-              classic + " + Tools",
-            ),
-          );
-          const { patch } = await mgr.adapt(app, { action: "reviewedInspect", mods, candidate });
-          await mgr.adapt(app, { action: "reviewedApply", mods, candidate, expected: patch });
-        } finally {
-          await NodeFSP.rm(candidate.workspace, { recursive: true, force: true });
+
+    it("retains both mods after a cold start", async () => {
+      const { fixture, mgr, cwd } = prepared;
+      const file = "crates/ui-egui/src/menus.rs";
+      const latest = (await mgr.batchPatch(app))!.text;
+      const first = mode === "update" ? fixture.earlierPatch : latest;
+      const classic = mode === "update" ? "Custom V0" : "Custom V1";
+      const second =
+        mode === "context"
+          ? first
+              .replace(" pub const MENU", "-pub const MENU")
+              .replace("-pub const FOOTER", '+pub const MENU: &str = "Actions";\n pub const FOOTER')
+              .replace(/\+pub const FOOTER.*\n/, "")
+          : first.replace(classic, "Tools");
+      const digest = await fixture.add("Tools", second);
+      const items = [first, second, (await mgr.batchPatch(app, fixture.extra))!.text].map(
+        (patch, i) => ({
+          appId: app,
+          id: app + ":" + NodeCrypto.hash("sha256", patch),
+          patch,
+          name: ["Classic", "Tools", "Title"][i]!,
+          description: "",
+          installed: false,
+          canUndo: false,
+        }),
+      );
+      const installer = createReviewedInstaller({
+        catalog: async () => items,
+        freeBytes: async () => 64e9,
+        prepare: async () => {},
+        apply: async (id, change) => {
+          await mgr.applyReviewed(id, change);
+        },
+      });
+      try {
+        const get = async (ids: string[]) => {
+          await installer.handle("reviewedInstall", ids);
+          await installer.idle(app);
+          expect(installer.busy()).toBe(false);
+        };
+        const [a, b, c] = items as [
+          (typeof items)[number],
+          (typeof items)[number],
+          (typeof items)[number],
+        ];
+        if (mode === "batch") await get([a.id, b.id]);
+        else {
+          await get([a.id]);
+          await get([b.id]);
         }
-      }
-      if (mode === "update") {
-        const offered = await mgr.batchPatch(app);
-        expect(offered?.replacement?.patch).toBe(latest);
-        const replacement = offered!.replacement!;
-        const row = { ...a, id: replacement.id, replacement };
-        const upgrade = createReviewedInstaller({
-          catalog: async () => [row],
-          freeBytes: async () => 64e9,
-          prepare: async () => {},
-          apply: async (id, change) => {
-            await mgr.applyReviewed(id, change);
-          },
-        });
-        try {
-          await upgrade.handle("reviewedUpdate", [row.id]);
-          await upgrade.idle(app);
-          const status = (await upgrade.handle("reviewedList")).reviewedStatus.items[0]!;
-          expect(status).toMatchObject({
-            canAdapt: true,
-            canDiagnose: true,
-            failure: { kind: "conflict" },
-          });
-          expect(upgrade.canAdaptUpdate(row.id, status.attempt!.id, row)).toBe(true);
-          expect(upgrade.canAdaptUpdate(row.id, "stale", row)).toBe(false);
-          const mods = [{ ...a, patch: latest }, b].map((i) => ({
+        if (mode !== "context") {
+          const target = items.find((i) => !i.installed)!;
+          const sibling = items.find((i) => i.installed)!;
+          expect(installer.adaptationIds(target.id)).toContain(target.id);
+          const mods = [target, sibling].map((i) => ({
             version: 1 as const,
             app: "figcraft" as const,
             base: fixture.revision(),
@@ -5964,63 +5943,119 @@ it.each(["batch", "sequential", "context", "update"])(
             instructions: i.name,
             patch: i.patch,
           }));
-          const request = { mods, previousPatch: first };
-          const { candidate, prompt } = await mgr.adapt(app, {
-            action: "reviewedAdapt",
-            ...request,
-          });
-          if (!candidate) throw new Error("Missing update copy");
+          const { candidate, prompt } = await mgr.adapt(app, { action: "reviewedAdapt", mods });
+          if (!candidate) throw new Error("Missing candidate");
           try {
-            expect(prompt).toContain("Custom V0");
-            expect(prompt).toContain("Custom V1");
+            expect(prompt).toContain("conflicting-files");
+            expect(prompt).toContain(target.id);
+            expect(prompt).toContain(sibling.id);
+            expect(prompt).toContain(file);
+            expect(prompt).toContain("trunk build");
+            if (mode === "batch") await get([c.id]);
             const copy = NodePath.join(candidate.workspace, file);
             await NodeFSP.writeFile(
               copy,
-              (await NodeFSP.readFile(copy, "utf8")).replace("Custom V0", "Custom V1"),
+              (await NodeFSP.readFile(copy, "utf8")).replace(
+                /Custom V[01]|Tools/,
+                classic + " + Tools",
+              ),
             );
-            const { patch } = await mgr.adapt(app, {
-              action: "reviewedInspect",
-              candidate,
-              ...request,
-            });
-            await mgr.adapt(app, {
-              action: "reviewedApply",
-              candidate,
-              expected: patch,
-              ...request,
-            });
-            expect((await mgr.batchPatch(app))?.replacement).toBeUndefined();
-            expect(await NodeFSP.readFile(NodePath.join(cwd, file), "utf8")).toContain(
-              "Custom V1 + Tools",
-            );
+            const { patch } = await mgr.adapt(app, { action: "reviewedInspect", mods, candidate });
+            await mgr.adapt(app, { action: "reviewedApply", mods, candidate, expected: patch });
           } finally {
             await NodeFSP.rm(candidate.workspace, { recursive: true, force: true });
           }
-        } finally {
-          await upgrade.close();
         }
+        if (mode === "update") {
+          const offered = await mgr.batchPatch(app);
+          expect(offered?.replacement?.patch).toBe(latest);
+          const replacement = offered!.replacement!;
+          const row = { ...a, id: replacement.id, replacement };
+          const upgrade = createReviewedInstaller({
+            catalog: async () => [row],
+            freeBytes: async () => 64e9,
+            prepare: async () => {},
+            apply: async (id, change) => {
+              await mgr.applyReviewed(id, change);
+            },
+          });
+          try {
+            await upgrade.handle("reviewedUpdate", [row.id]);
+            await upgrade.idle(app);
+            const status = (await upgrade.handle("reviewedList")).reviewedStatus.items[0]!;
+            expect(status).toMatchObject({
+              canAdapt: true,
+              canDiagnose: true,
+              failure: { kind: "conflict" },
+            });
+            expect(upgrade.canAdaptUpdate(row.id, status.attempt!.id, row)).toBe(true);
+            expect(upgrade.canAdaptUpdate(row.id, "stale", row)).toBe(false);
+            const mods = [{ ...a, patch: latest }, b].map((i) => ({
+              version: 1 as const,
+              app: "figcraft" as const,
+              base: fixture.revision(),
+              name: i.name,
+              instructions: i.name,
+              patch: i.patch,
+            }));
+            const request = { mods, previousPatch: first };
+            const { candidate, prompt } = await mgr.adapt(app, {
+              action: "reviewedAdapt",
+              ...request,
+            });
+            if (!candidate) throw new Error("Missing update copy");
+            try {
+              expect(prompt).toContain("Custom V0");
+              expect(prompt).toContain("Custom V1");
+              const copy = NodePath.join(candidate.workspace, file);
+              await NodeFSP.writeFile(
+                copy,
+                (await NodeFSP.readFile(copy, "utf8")).replace("Custom V0", "Custom V1"),
+              );
+              const { patch } = await mgr.adapt(app, {
+                action: "reviewedInspect",
+                candidate,
+                ...request,
+              });
+              await mgr.adapt(app, {
+                action: "reviewedApply",
+                candidate,
+                expected: patch,
+                ...request,
+              });
+              expect((await mgr.batchPatch(app))?.replacement).toBeUndefined();
+              expect(await NodeFSP.readFile(NodePath.join(cwd, file), "utf8")).toContain(
+                "Custom V1 + Tools",
+              );
+            } finally {
+              await NodeFSP.rm(candidate.workspace, { recursive: true, force: true });
+            }
+          } finally {
+            await upgrade.close();
+          }
+        }
+        if (mode === "sequential") await get([c.id]);
+        const cold = fixture.makeManager();
+        expect((await cold.batchPatch(app))?.installed).toBe(true);
+        expect((await cold.batchPatch(app, digest))?.installed).toBe(true);
+        // Removal uses the same persisted receipts regardless of how the pair was installed.
+        if (mode !== "sequential") return;
+        const remove = async (item: typeof a) =>
+          cold.applyReviewed(app, {
+            operation: "remove",
+            patches: [item],
+            signal: new AbortController().signal,
+          });
+        await remove(a);
+        expect((await cold.batchPatch(app, digest))?.installed).toBe(true);
+        expect(await NodeFSP.readFile(NodePath.join(cwd, file), "utf8")).toContain("Tools");
+        await remove(b);
+        expect(await NodeFSP.readFile(NodePath.join(cwd, file), "utf8")).toContain("Default");
+        expect((await cold.batchPatch(app, fixture.extra))?.installed).toBe(true);
+      } finally {
+        await installer.close();
       }
-      if (mode === "sequential") await get([c.id]);
-      const cold = fixture.makeManager();
-      expect((await cold.batchPatch(app))?.installed).toBe(true);
-      expect((await cold.batchPatch(app, digest))?.installed).toBe(true);
-      // Removal uses the same persisted receipts regardless of how the pair was installed.
-      if (mode !== "sequential") return;
-      const remove = async (item: typeof a) =>
-        cold.applyReviewed(app, {
-          operation: "remove",
-          patches: [item],
-          signal: new AbortController().signal,
-        });
-      await remove(a);
-      expect((await cold.batchPatch(app, digest))?.installed).toBe(true);
-      expect(await NodeFSP.readFile(NodePath.join(cwd, file), "utf8")).toContain("Tools");
-      await remove(b);
-      expect(await NodeFSP.readFile(NodePath.join(cwd, file), "utf8")).toContain("Default");
-      expect((await cold.batchPatch(app, fixture.extra))?.installed).toBe(true);
-    } finally {
-      await installer.close();
-    }
+    });
   },
 );
 
