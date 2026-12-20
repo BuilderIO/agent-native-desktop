@@ -873,12 +873,18 @@ export function createEditorSourceEditions(
           const stage = failureStage(program, args);
           const found: FailureEvidence = { ...(stage && { stage }), ...(cause && { cause }) };
           const settle = (error: Error) => reject(withFailureEvidence(error, found));
+          // Turbo can print V8's fatal error on stdout, then leave only npm's exit
+          // summary on stderr. Keep the diagnosis without forwarding the stack.
+          const heap =
+            /JavaScript heap out of memory|FATAL ERROR: (?:Reached heap limit|Ineffective mark-compacts near heap limit)/i;
           const message =
-            (error as NodeJS.ErrnoException).code === "ENOENT"
-              ? `Finish setting up ${spec.name} build tools and try again.`
-              : (stopped?.message ?? (stderr.trim() || stdout.trim() || error.message)).slice(
-                  -2000,
-                );
+            !failure && program === "npm" && (heap.test(stdout) || heap.test(stderr))
+              ? "JavaScript heap out of memory."
+              : (error as NodeJS.ErrnoException).code === "ENOENT"
+                ? `Finish setting up ${spec.name} build tools and try again.`
+                : (stopped?.message ?? (stderr.trim() || stdout.trim() || error.message)).slice(
+                    -2000,
+                  );
           const detail = `${program} failed. ${message}`;
           if (
             (program === "trunk" || program === "cargo") &&
@@ -1898,7 +1904,7 @@ export function createEditorSourceEditions(
             }
             await NodeFSP.rm(scratch, { recursive: true, force: true });
           } else if (spec.kind === "npm-wasm") {
-            await buildOpenDaw({ workspace, webDir, outDir, spec, run });
+            await buildOpenDaw({ workspace, webDir, outDir, spec, run, baseEnv });
           } else if (spec.kind === "node-rollup") {
             // Rollup generates sources and moves its output. Build only the reviewed Git
             // tree so ignored files cannot influence npm or overwrite the working draft.

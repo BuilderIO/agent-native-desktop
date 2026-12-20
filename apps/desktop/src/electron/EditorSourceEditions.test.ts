@@ -6558,3 +6558,65 @@ if [ "$1" = "install" ]; then /bin/mkdir -p node_modules/vite/bin; : > node_modu
     expect((await editions.batchPatch(id, digest))?.installed).toBe(true);
   },
 );
+
+it.each(["stdout", "stderr"])(
+  "retains openDAW's V8 failure on %s despite a long stack and npm's stderr summary",
+  async (stream) => {
+    await using tmp = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "daw-heap-"));
+    const bin = NodePath.join(tmp.path, "bin");
+    const npm = NodePath.join(tmp.path, "lib/node_modules/npm/bin");
+    await NodeFSP.mkdir(bin);
+    await NodeFSP.mkdir(npm, { recursive: true });
+    await NodeFSP.writeFile(NodePath.join(npm, "npm-cli.js"), "");
+    await writeFixtureGit(bin);
+    const tool = (name: string, script: string) =>
+      NodeFSP.writeFile(NodePath.join(bin, name), "#!/bin/sh\n" + script + "\n", { mode: 0o755 });
+    await NodeFSP.mkdir(NodePath.join(tmp.path, "toolchains/nightly-aarch64-apple-darwin"), {
+      recursive: true,
+    });
+    await tool("rustup", "echo rust-src\necho rust-std-wasm32-unknown-unknown");
+    for (const name of ["cargo", "rustc"]) await tool(name, "echo nightly");
+    for (const name of ["npm", "npx"]) await tool(name, "exit 1");
+    await tool(
+      "node",
+      `
+    if [ "$1" = "-v" ]; then echo v26.14.0; exit 0; fi
+    case "$2" in
+      --version) echo 11.21.3 ;;
+      ci) test -z "$npm_config_node_options" ;;
+      run)
+        test "$npm_config_node_options" = "--enable-source-maps --max-old-space-size=4096" || exit 2
+        {
+          echo '@opendaw/app-studio:build: FATAL ERROR: Reached heap limit Allocation failed - JavaScript heap out of memory'
+          printf '%4096s\\n' 'stack'
+        } >&${stream === "stdout" ? 1 : 2}
+        echo 'ERROR command /private/fixture/npm run build exited (134)' >&2
+        exit 1 ;;
+      *) exit 2 ;;
+    esac`,
+    );
+    const source = NodePath.join(tmp.path, "source");
+    const revision = await makeFixtureRepo(source, {
+      "packages/app/studio/index.html": "openDAW Studio",
+      "packages/app/studio/src/boot.ts": "export {}",
+      "packages/lib/dom/src/css-utils.ts": "export {}",
+    });
+    const spec = { ...editorSourceById("opendaw")!, source, revision };
+    const editions = createEditorSourceEditions(NodePath.join(tmp.path, "profile"), {
+      resolveSpec: () => spec,
+      autoInstall: false,
+      env: {
+        PATH: bin,
+        RUSTUP_HOME: tmp.path,
+        DEVELOPER_DIR: tmp.path,
+        NODE_OPTIONS: "--enable-source-maps",
+      },
+      freeBytes: async () => 64e9,
+    });
+    await editions.ensureTools(spec.id, async () => true);
+    await expect(editions.installBase(spec.id)).rejects.toThrow(
+      /^npm failed\. JavaScript heap out of memory\.$/,
+    );
+    expect(await editions.activeDist(spec.id)).toBeUndefined();
+  },
+);
