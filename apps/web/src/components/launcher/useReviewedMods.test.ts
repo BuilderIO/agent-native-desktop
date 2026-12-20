@@ -1817,6 +1817,10 @@ it("reports the host's failed step and cause, only for the item that failed, and
 
     // A rejected retry has no host reason, so it must not inherit the first attempt's step.
     await snapshot().retry();
+    const retries = trackDesktopEvent.mock.calls
+      .filter(([event, data]) => event === "desktop.mod.install_started" && data.action === "retry")
+      .map(([, data]) => data.modId);
+    expect(retries).toEqual([failed.id]);
     const [first, second] = finished(failed.id);
     expect(first).toMatchObject({ errorCategory: "unknown", stage: "dependencies" });
     expect(second).toMatchObject({ outcome: "failed", errorCategory: "unknown" });
