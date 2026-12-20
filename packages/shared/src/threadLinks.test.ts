@@ -183,11 +183,11 @@ describe("thread links", () => {
   });
 
   it.each([
-    String.raw`[Example](https://app.t3.codes/threads/there/t1 "say \"hi\"")`,
-    String.raw`[https://app.t3.codes/threads/there/t1](https://example.com 'a \'b')`,
-    "[https://app.t3.codes/threads/there/t1](t3-thread://v2/there/t2 (My Title))",
-    "[https://app.t3.codes/threads/there/t1](t3-thread://v2/there/t2 (first\nsecond))",
-    '[Example](https://app.t3.codes/threads/there/t1 "first\r\nsecond")',
+    String.raw`[Example](https://labs.agent-native.com/threads/there/t1 "say \"hi\"")`,
+    String.raw`[https://labs.agent-native.com/threads/there/t1](https://example.com 'a \'b')`,
+    "[https://labs.agent-native.com/threads/there/t1](t3-thread://v2/there/t2 (My Title))",
+    "[https://labs.agent-native.com/threads/there/t1](t3-thread://v2/there/t2 (first\nsecond))",
+    '[Example](https://labs.agent-native.com/threads/there/t1 "first\r\nsecond")',
   ])("keeps titled Markdown intact: %s", (markdown) => {
     expect(replaceThreadLinks(markdown, () => "[There](t3-thread://v2/there/t1)")).toBe(markdown);
   });
@@ -198,7 +198,7 @@ describe("thread links", () => {
     ["'", "'"],
   ])("replaces bare thread URLs after a blank line in a %s...%s title", (open, close) => {
     for (const blankLine of ["\r\r", "\n\n", "\n \t\n", "\r\n\r\n"]) {
-      const markdown = `[x](https://example.com ${open}a${blankLine}https://app.t3.codes/threads/there/t1${close})`;
+      const markdown = `[x](https://example.com ${open}a${blankLine}https://labs.agent-native.com/threads/there/t1${close})`;
       expect(replaceThreadLinks(markdown, () => "[There](t3-thread://v2/there/t1)")).toBe(
         `[x](https://example.com ${open}a${blankLine}[There](t3-thread://v2/there/t1)${close})`,
       );

@@ -692,8 +692,8 @@ describe("threadLinkContextReferences", () => {
 
   it.each([
     [
-      '<span title="https://app.t3.codes/threads/env/id">Reference</span>',
-      "https://app.t3.codes/threads/env/id",
+      '<span title="https://labs.agent-native.com/threads/env/id">Reference</span>',
+      "https://labs.agent-native.com/threads/env/id",
     ],
     ['<span title="<t3-thread://v2/env/id>">Reference</span>', "<t3-thread://v2/env/id>"],
   ])("keeps pasted thread URLs in HTML attributes literal (%s)", (html, url) => {
@@ -709,7 +709,7 @@ describe("threadLinkContextReferences", () => {
   });
 
   it("still converts bare thread URLs immediately adjacent to a masked HTML tag", () => {
-    const url = "https://app.t3.codes/threads/env/id";
+    const url = "https://labs.agent-native.com/threads/env/id";
     const tag = `<span title="${url}">`;
     const chip = reference("env", "id", "Target");
     const pasted = threadLinkContextReferences(`${url}${tag}${url}</span>`, [], () => "Target");

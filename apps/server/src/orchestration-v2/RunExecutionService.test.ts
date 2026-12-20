@@ -5539,8 +5539,9 @@ it.effect(
       yield* settle;
 
       // Predicted held 399 ms after the last delivery; ingestion runs it at 400 ms and stores it.
+      // Rewrites (non-prefix text) stay subject to the 400 ms throttle even when prefix paragraphs stream immediately.
       yield* TestClock.adjust("399 millis");
-      yield* Queue.offerAll(providerEvents, [other("First other"), reply("One.\n\nTwo.\n\nmore")]);
+      yield* Queue.offerAll(providerEvents, [other("First other"), reply("Two.\n\nmore")]);
       yield* Deferred.await(firstOtherStarted);
       assert.isFalse(yield* predicted("Two."));
       yield* TestClock.adjust("1 millis");
@@ -5552,9 +5553,9 @@ it.effect(
       yield* TestClock.adjust("400 millis");
       holdNextCommit = true;
       yield* Queue.offerAll(providerEvents, [
-        reply("One.\n\nTwo.\n\nThree.\n\nmore"),
+        reply("Three.\n\nmore"),
         other("Second other"),
-        reply("One.\n\nTwo.\n\nThree.\n\nFour.\n\nmore"),
+        reply("Four.\n\nmore"),
       ]);
       yield* Deferred.await(commitStarted);
       assert.isTrue(yield* predicted("Three."));
@@ -5565,7 +5566,7 @@ it.effect(
       yield* TestClock.adjust("1 second");
 
       yield* Queue.offerAll(providerEvents, [
-        reply("One.\n\nTwo.\n\nThree.\n\nFour.\n\nDone.", false),
+        reply("Four.\n\nDone.", false),
         rootTerminalEvent(ids, "completed"),
       ]);
       yield* Fiber.join(scenario);
@@ -5573,11 +5574,11 @@ it.effect(
       assert.deepEqual(yield* Ref.get(stored), [
         `"One.\\n\\n" in commit`,
         `"First other" in commit`,
-        `"One.\\n\\nTwo.\\n\\n"`,
-        `"One.\\n\\nTwo.\\n\\nThree.\\n\\n" in commit`,
+        `"Two.\\n\\n"`,
+        `"Three.\\n\\n" in commit`,
         `"Second other" in commit`,
-        `"One.\\n\\nTwo.\\n\\nThree.\\n\\nFour.\\n\\nmore"`,
-        `"One.\\n\\nTwo.\\n\\nThree.\\n\\nFour.\\n\\nDone." in commit`,
+        `"Four.\\n\\nmore"`,
+        `"Four.\\n\\nDone." in commit`,
       ]);
     }),
 );

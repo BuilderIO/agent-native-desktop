@@ -34,10 +34,16 @@ vi.mock(import("~/rpc/requestLatencyState"), async (original) => ({
   trackRpcRequestSent: () => {},
 }));
 
+// Card and boring sidebar folder rows only render outside the Agent-Native build.
+vi.mock(import("~/branding"), async (original) => ({
+  ...(await original()),
+  IS_AGENT_NATIVE: false,
+}));
+
 // Narrow sidebars at the largest interface font: Woke, Snooze and Settle outgrow the row,
 // so the buttons sit wherever the Woke label pushes them.
 it.each([
-  { row: "sidebar-row-card", boringSidebarEnabled: false, sidebarWidth: 208 },
+  { row: "sidebar-row-slim", boringSidebarEnabled: false, sidebarWidth: 208 },
   { row: "sidebar-row-folder", boringSidebarEnabled: true, sidebarWidth: 224 },
 ])(
   "keeps the snooze menu open on a crowded Woke $row",
