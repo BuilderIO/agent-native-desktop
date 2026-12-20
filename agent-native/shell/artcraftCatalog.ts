@@ -23,7 +23,10 @@ export interface ArtcraftApp {
 // Keep the publisher pins literal for refresh-upstream-catalog. Team builds
 // override just the URL and digest, never the editor's compatibility version.
 export const editorDownloads: Partial<
-  Record<"figcraft" | "photocraft", Pick<NonNullable<ArtcraftApp["web"]>, "url" | "sha256">>
+  Record<
+    "figcraft" | "photocraft" | "filmcraft",
+    Pick<NonNullable<ArtcraftApp["web"]>, "url" | "sha256">
+  >
 > = teamPins;
 
 // Release pins are from the app publishers' GitHub release assets, including their SHA-256 digests.
@@ -86,6 +89,7 @@ export const artcraftCatalog: readonly ArtcraftApp[] = [
       version: "0.21.1",
       url: "https://github.com/storytold/filmcraft/releases/download/v0.21.1/filmcraft-web-0.21.1.zip",
       sha256: "76ac2218397c3a1452dd3b9c7f434be1040820e9d4eff0d6c25f272276200854",
+      ...editorDownloads.filmcraft,
       matchTheme: true,
     },
   },
