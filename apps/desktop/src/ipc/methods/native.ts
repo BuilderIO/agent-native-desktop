@@ -578,30 +578,35 @@ export const installNativeIpc = Effect.fn("desktop.ipc.installNative")(function*
       handler: Effect.fn("desktop.ipc.native.list")(function* (_, event) {
         yield* trustedSender(event);
         if (!registry) return { status: "unavailable" as const };
-        return yield* Effect.promise(async () => {
-          try {
-            const apps = await registry.list();
-            const rows = (
-              await Promise.all(
-                apps.map(async (app) =>
-                  Promise.all(
-                    appPermissions(app.manifest.uses, app.manifest.hotkeys).map(
-                      async (permission) => ({
-                        appId: app.id,
-                        appName: app.name,
-                        permission,
-                        state: await platform.state(permission),
-                      }),
-                    ),
-                  ),
-                ),
-              )
-            ).flat();
-            return { status: "ok" as const, rows };
-          } catch {
-            return { status: "unreadable" as const };
-          }
-        });
+        return yield* Effect.tryPromise({
+          try: () => registry.list(),
+          catch: () => "unreadable" as const,
+        }).pipe(
+          Effect.flatMap((apps) =>
+            Effect.forEach(
+              apps.flatMap((app) =>
+                appPermissions(app.manifest.uses, app.manifest.hotkeys).map((permission) => ({
+                  appId: app.id,
+                  appName: app.name,
+                  permission,
+                })),
+              ),
+              ({ appId, appName, permission }) =>
+                Effect.tryPromise({
+                  try: async () => ({
+                    appId,
+                    appName,
+                    permission,
+                    state: await platform.state(permission),
+                  }),
+                  catch: () => "unreadable" as const,
+                }),
+              { concurrency: 8 },
+            ),
+          ),
+          Effect.map((rows) => ({ status: "ok" as const, rows })),
+          Effect.orElseSucceed(() => ({ status: "unreadable" as const })),
+        );
       }),
     }),
   );

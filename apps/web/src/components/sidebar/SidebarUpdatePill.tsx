@@ -20,6 +20,7 @@ import {
   canCheckForUpdate,
   getArm64IntelBuildWarningDescription,
   getDesktopUpdateActionError,
+  getDesktopUpdateDisabledReason,
   getDesktopUpdateDownloadedVersion,
   getDesktopUpdateIdleTooltip,
   installDesktopUpdate,
@@ -425,6 +426,13 @@ function SidebarUpdateControl() {
       status={iconStatus}
     />
   );
+
+  const canShowIdleDesktopUpdate =
+    isElectron &&
+    state !== null &&
+    getDesktopUpdateDisabledReason(state, updatesDenial, messages) === null;
+
+  if (!canShowIdleDesktopUpdate && !showUpdateDetails && !showCheckIcon) return null;
 
   if (run !== null) {
     const local: UpdateRunLocalState =

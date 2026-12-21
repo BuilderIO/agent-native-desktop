@@ -1504,7 +1504,9 @@ export const make = Effect.gen(function* () {
       yield* permissions
         .showHelper(action === "allow-accessibility" ? "accessibility" : "screen-recording", owner)
         .pipe(
-          Effect.mapError(() => new DesktopSnapShotSetupError({ action, reason: "setup-failed" })),
+          Effect.mapError(
+            (cause) => new DesktopSnapShotSetupError({ action, reason: "setup-failed", cause }),
+          ),
         );
     } else if (action !== "retry-shortcut") {
       if (!hasGnomeSetup())

@@ -74,6 +74,7 @@ export const make = Effect.fn("desktopHandoff.make")(function* () {
       );
 
   const nextId = random.uuidV4().pipe(
+    Effect.tapError((cause) => Effect.logDebug("DesktopHandoffService.nextId failed", { cause })),
     Effect.mapError(
       () =>
         new DesktopHandoffError({
@@ -90,6 +91,9 @@ export const make = Effect.fn("desktopHandoff.make")(function* () {
         const queryId = yield* nextId;
         const { changes } = yield* receiver.desktopHandoffStatus;
         yield* receiver.queryDesktopHandoffStatus(queryId).pipe(
+          Effect.tapError((cause) =>
+            Effect.logDebug("DesktopHandoffService.getStatus query failed", { cause }),
+          ),
           Effect.mapError(
             () =>
               new DesktopHandoffError({
@@ -157,6 +161,9 @@ export const make = Effect.fn("desktopHandoff.make")(function* () {
             targetId: input.targetId,
           })
           .pipe(
+            Effect.tapError((cause) =>
+              Effect.logDebug("DesktopHandoffService.getReview query failed", { cause }),
+            ),
             Effect.mapError(
               () =>
                 new DesktopHandoffError({
@@ -214,6 +221,9 @@ export const make = Effect.fn("desktopHandoff.make")(function* () {
               : {}),
           })
           .pipe(
+            Effect.tapError((cause) =>
+              Effect.logDebug("DesktopHandoffService.getReview query failed", { cause }),
+            ),
             Effect.mapError(
               () =>
                 new DesktopHandoffError({
@@ -256,6 +266,7 @@ export const make = Effect.fn("desktopHandoff.make")(function* () {
   )(function* (input) {
     yield* requireAvailable;
     yield* receiver.cancelDesktopHandoff(input.requestId).pipe(
+      Effect.tapError((cause) => Effect.logDebug("DesktopHandoffService.cancel failed", { cause })),
       Effect.mapError(
         () =>
           new DesktopHandoffError({

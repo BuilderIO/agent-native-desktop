@@ -221,19 +221,21 @@ const makeWithOptions = Effect.fn("McpSessionRegistry.make")(function* (
       records: new Map(Array.from(records).filter(([, record]) => !predicate(record))),
     }));
 
-  const publishRevocation = (revocation: McpSessionRevocation) =>
-    Effect.promise(async () => {
-      const snapshot = Object.freeze({ ...revocation });
-      await Promise.allSettled(
-        [...revocationListeners].map(async (listener) => {
+  const publishRevocation = (revocation: McpSessionRevocation) => {
+    const snapshot = Object.freeze({ ...revocation });
+    return Effect.forEach(
+      [...revocationListeners],
+      (listener) =>
+        Effect.promise(async () => {
           try {
             await listener(snapshot);
           } catch {
             // A disconnecting observer must not undo or hide the revocation.
           }
         }),
-      );
-    });
+      { concurrency: 16, discard: true },
+    );
+  };
 
   const subscribeRevocations: NonNullable<McpSessionRegistryShape["subscribeRevocations"]> = (
     listener,
