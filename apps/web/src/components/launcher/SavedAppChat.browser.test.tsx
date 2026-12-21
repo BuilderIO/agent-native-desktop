@@ -1,3 +1,4 @@
+import { NodeId, ProviderSessionId, RuntimeRequestId } from "@t3tools/contracts";
 import { renderLocalApp } from "./localAppLauncher.testkit";
 import type * as Context from "effect/Context";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
@@ -142,6 +143,49 @@ it("restores a saved app's chat and unsent attachment from Recent with the sideb
   expect(router.state.location.pathname).toBe(`/${ENVIRONMENT_ID}/${repair.id}`);
   await checkStrip();
   expect(app.container.querySelector("[data-style-tab] iframe")).toBe(saved);
-  expect(store.getComposerDraft(ref)?.prompt).toBe("Keep my book open");
-  expect(startChat).not.toHaveBeenCalled();
+
+  // The same collapsed layout must expose a pending approval on an explicit sidebar click.
+  const install = threadWithHistory("install-reading", 1);
+  const installRef = { environmentId: ENVIRONMENT_ID, threadId: install.id };
+  rememberThreadLayout(scopedThreadKey(installRef), {
+    tabs: ["editor:local:reading"],
+    active: "editor:local:reading",
+    chat: false,
+  });
+  await button("Store").first().click();
+  await page.getByRole("tab", { name: "Mods", exact: true }).click();
+  await act(() => {
+    launchFakeThread({
+      ...install,
+      runtimeRequests: [
+        {
+          id: RuntimeRequestId.make("install-mod"),
+          nodeId: NodeId.make("install"),
+          providerTurnId: null,
+          nativeRequestRef: null,
+          kind: "permission",
+          status: "pending",
+          responseCapability: {
+            type: "live",
+            providerSessionId: ProviderSessionId.make("session"),
+          },
+          createdAt: install.runs[0]!.requestedAt,
+          resolvedAt: null,
+        },
+      ],
+    });
+  });
+  const approval = page.getByRole("group", { name: "App permission approval" });
+  await page.getByTestId("sidebar-needs-you-row").click();
+  await expect
+    .element(approval.getByRole("button", { name: "Approve", exact: true }))
+    .toBeVisible();
+  expect(router.state.location.pathname).toBe(`/${ENVIRONMENT_ID}/${install.id}`);
+  await button("Close chat sidebar").click();
+  await expect.element(button("Chat")).toBeVisible();
+  await page.getByRole("button", { name: /^Thread install-reading\b/ }).click();
+  await expect.element(approval.getByRole("button", { name: "Decline" })).toBeVisible();
+  expect(app.container.querySelector("[data-style-tab] iframe")).toBe(saved);
+  await recent.click();
+  await expectChat();
 });

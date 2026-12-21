@@ -13,6 +13,7 @@ import { msg, T, useGT, useMessages, plural, part } from "gt-react";
 import { m } from "../i18n/messages";
 import { attachSidebarTree } from "../lib/sidebarTree";
 import { LauncherNavigation } from "./launcher/LauncherNavigation";
+import { openAppApproval } from "./launcher/modAppChat";
 import { type EnvironmentId, type ScopedProjectRef } from "@t3tools/contracts";
 import type { EnvironmentServerConfig } from "@t3tools/client-runtime/connection";
 import {
@@ -1399,6 +1400,10 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     }
     if (isMobile) {
       setOpenMobile(false);
+    }
+    if (!state && threadRef.environmentId === primaryEnvironmentId) {
+      const opening = openAppApproval(router, threadRef);
+      if (opening) return opening;
     }
     return router.navigate({
       to: "/$environmentId/$threadId",
