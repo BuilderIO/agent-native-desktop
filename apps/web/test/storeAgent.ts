@@ -26,6 +26,7 @@ vi.mock("../src/components/launcher/installSession", () => ({
     return {
       signal: controller.signal,
       failureCategory: undefined,
+      firstRecovery: undefined,
       current,
       cancel: () => controller.abort(),
       thread: Promise.resolve(thread),
