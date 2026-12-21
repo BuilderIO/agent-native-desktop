@@ -8,6 +8,7 @@ import type {
   MessageId,
   ModelSelection,
   OrchestrationV2ProviderFailureClass,
+  InstallRecovery,
   ProviderInstanceId,
   ScopedThreadRef,
 } from "@t3tools/contracts";
@@ -76,6 +77,7 @@ type Item = {
   messageId?: MessageId;
   proceed?: (() => void) | undefined;
   needsSpace?: boolean;
+  firstRecovery?: InstallRecovery;
   failureCategory?:
     | OrchestrationV2ProviderFailureClass
     | "timeout"
@@ -901,6 +903,7 @@ async function dispatch(
         !error.verificationUrl &&
         !projection.runtimeRequests?.some((request) => request.nodeId === run.rootNodeId)
       ) {
+        item.firstRecovery ??= "provider_retry";
         return await dispatch(session, item, signal, true);
       }
       item.failureCategory = error && error.class !== "unknown" ? error.class : "provider_turn";
@@ -937,6 +940,7 @@ async function dispatch(
               )),
         )
       ) {
+        item.firstRecovery ??= "tool_redirect";
         item.redirected = true;
         return await dispatch(session, item, signal);
       }
@@ -994,7 +998,9 @@ async function reconnect(session: Session, item: Item, signal: AbortSignal) {
   const next = account(model.instanceId);
   if (!sameAccount(session.account, next)) session.connection++;
   session.account = next;
-  return !signal.aborted && dispatch(session, item, signal, true);
+  if (signal.aborted) return false;
+  item.firstRecovery ??= "reconnect";
+  return dispatch(session, item, signal, true);
 }
 
 function pending(item: Item) {
@@ -1169,6 +1175,9 @@ export function startAppInstall(appId: string, current: () => boolean, options: 
   let result: Promise<boolean> | undefined;
   return {
     thread: owner.thread,
+    get firstRecovery() {
+      return item.firstRecovery;
+    },
     get failureCategory() {
       return item.failureCategory;
     },

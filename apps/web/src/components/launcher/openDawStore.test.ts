@@ -135,6 +135,7 @@ function session(failureCategory?: "timeout") {
   const install = {
     signal: abort.signal,
     failureCategory,
+    firstRecovery: undefined,
     cancel: () => abort.abort(),
     finish: vi.fn(),
     current: () => true,

@@ -97,6 +97,11 @@ visiting hosted web without an authenticated connection does not count as produc
   a reported installer failure keeps `desktop.app.install_failed` and its category, and missing evidence
   gives `desktop.app.install_unverified`. Keep that last group separate in failure rates. Older
   `install_failed` events with `errorCategory=timeout` can include all three outcomes.
+  For `source=store`, a completed turn without a receipt or reported error is also unverified.
+  Terminal events summarize one accepted selection. `installAttempts` counts installer calls,
+  not agent turns. `installRecovery` records a recovery path, not proof it succeeded. An installed
+  event verifies registration, not whether a person used the app or a mod worked after restart.
+  Missing fields on earlier clients are unknown. Do not infer retries by joining nearby events.
 - **Publish intent.** `desktop.publish_app.clicked` and `desktop.publish_mod.clicked` record a human
   click on Publish app or Publish mod through `trackPublishIntent`
   ([`publishIntent.ts`](../../apps/web/src/lib/publishIntent.ts)). The only property is `source`, a
