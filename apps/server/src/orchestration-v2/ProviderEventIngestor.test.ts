@@ -236,6 +236,7 @@ it.effect("reports a stored turn item to analytics under the item's own run and 
         observed.push(observation);
       }),
     runSettled: () => Effect.void,
+    nextHumanTurnStarted: () => Effect.void,
   });
   return Effect.gen(function* () {
     const now = yield* DateTime.now;
@@ -322,6 +323,12 @@ it.effect("reports a stored turn item to analytics under the item's own run and 
           type: "dynamic_tool",
           runId: RunId.make("run-that-owns-the-item"),
           threadId: threadEvent.threadId,
+        },
+        shadow: {
+          status: "completed",
+          hasParentItem: false,
+          nonExecuted: false,
+          knownStructuredTool: false,
         },
       },
     ]);

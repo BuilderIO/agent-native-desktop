@@ -160,12 +160,13 @@ it.live("bounds work and cleans up rapidly on large directories", () =>
     const dir = yield* fs.makeTempDirectoryScoped();
 
     // Seed 600 files so the directory exceeds both largeDirThreshold and maxEntries.
-    yield* Effect.promise(() =>
-      Promise.all(
-        Array.from({ length: 600 }, (_, index) =>
+    yield* Effect.forEach(
+      Array.from({ length: 600 }, (_, index) => index),
+      (index) =>
+        Effect.promise(() =>
           NodeFSP.writeFile(NodePath.join(dir, `entry-${String(index).padStart(4, "0")}.txt`), "x"),
         ),
-      ),
+      { concurrency: 32, discard: true },
     );
 
     const ready = yield* Deferred.make<void>();
