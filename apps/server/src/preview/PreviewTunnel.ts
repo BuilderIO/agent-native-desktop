@@ -16,6 +16,7 @@ import type * as Socket from "effect/socket/Socket";
 
 import { authenticateMediaRequest } from "../auth/http.ts";
 import * as SessionStore from "../auth/SessionStore.ts";
+import { phoneChannel } from "../desktopHandoff/phoneChannel.ts";
 import { requestUrl } from "../requestUrl.ts";
 import { ServerSettingsService } from "../serverSettings.ts";
 
@@ -64,6 +65,7 @@ export class PreviewTunnel extends Context.Service<
     readonly connect: (input: {
       readonly port: number;
       readonly servedPort: number | undefined;
+      readonly appChannel?: string;
     }) => Effect.Effect<
       { readonly reader: Socket.Reader; readonly writer: Socket.Writer },
       PreviewTunnelDisabledError | PreviewTunnelPortRefusedError | PreviewTunnelConnectError,
@@ -98,21 +100,31 @@ const make = Effect.gen(function* () {
     ),
   );
 
-  const dial = Effect.fnUntraced(function* (host: string, port: number) {
-    const socket = yield* NodeSocket.makeNet({ host, port, openTimeout: CONNECT_TIMEOUT });
+  const dial = Effect.fnUntraced(function* (
+    address: { host: string; port: number } | { path: string },
+  ) {
+    const socket = yield* NodeSocket.makeNet({ ...address, openTimeout: CONNECT_TIMEOUT });
     return { reader: yield* socket.reader, writer: yield* socket.writer };
   });
 
   const connect: PreviewTunnel["Service"]["connect"] = Effect.fn("PreviewTunnel.connect")(
-    function* ({ port, servedPort }) {
+    function* ({ port, servedPort, appChannel }) {
       yield* Effect.annotateCurrentSpan({ port });
       if (!(yield* enabled)) return yield* new PreviewTunnelDisabledError();
+      if (appChannel !== undefined) {
+        // Phone apps have no route to other ports, even when a page opens a second socket.
+        if (port !== 8123 || !/^[a-f0-9]{40}$/.test(appChannel))
+          return yield* new PreviewTunnelPortRefusedError({ port });
+        return yield* dial({ path: `/tmp/an-phone-${appChannel}/app` }).pipe(
+          Effect.mapError((cause) => new PreviewTunnelConnectError({ port, cause })),
+        );
+      }
       // Tunnelling to this server would hand the page an unauthenticated loopback client.
       if (port === servedPort) {
         return yield* new PreviewTunnelPortRefusedError({ port });
       }
-      return yield* dial("127.0.0.1", port).pipe(
-        Effect.catch(() => dial("::1", port)),
+      return yield* dial({ host: "127.0.0.1", port }).pipe(
+        Effect.catch(() => dial({ host: "::1", port })),
         Effect.mapError((cause) => new PreviewTunnelConnectError({ port, cause })),
       );
     },
@@ -174,7 +186,12 @@ const handler = Effect.gen(function* () {
   return yield* Effect.gen(function* () {
     const turnedOff = yield* tunnel.watchTurnedOff;
     // Dialled before the upgrade so a dead port fails the handshake instead of an open socket.
-    const upstream = yield* tunnel.connect({ port, servedPort });
+    const launch = Option.getOrUndefined(url)?.searchParams.get("phoneApp");
+    const upstream = yield* tunnel.connect({
+      port,
+      servedPort,
+      ...(launch != null ? { appChannel: phoneChannel(session.sessionId, launch) } : {}),
+    });
     const client = yield* request.upgrade;
     const clientReader = yield* client.reader;
     const clientWriter = yield* client.writer;

@@ -227,6 +227,11 @@ private final class T3SocksConnection {
       onOutcome(.environment)
       return finish(socksReply(replyFailure))
     }
+    // A saved app understands the stand-in host. Never rewrite its scripts or live project data.
+    if components.queryItems?.contains(where: { $0.name == "phoneApp" }) == true {
+      toServer.decide(false)
+      toPage.decide(false)
+    }
     components.queryItems = (components.queryItems ?? []) + [
       URLQueryItem(name: "port", value: String(port))
     ]

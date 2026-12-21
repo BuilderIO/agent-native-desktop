@@ -7,6 +7,7 @@ import {
 } from "@t3tools/client-runtime/state/runtime";
 import {
   AuthEnvironmentMaintainScope,
+  AuthTerminalOperateScope,
   WS_METHODS,
   type DesktopHandoffAction,
   type DesktopHandoffRequestState,
@@ -19,6 +20,7 @@ import {
 import { Atom } from "effect/reactivity";
 import { msg } from "gt-react-native";
 import { useState } from "react";
+import { Platform } from "react-native";
 
 import { connectionAtomRuntime } from "../../connection/runtime";
 import { m } from "../../i18n/messages";
@@ -61,6 +63,7 @@ const selectedPairedMacIdAtom = Atom.make<EnvironmentId | null>(null).pipe(
 export function usePairedMacs() {
   const { environments } = useEnvironments();
   const maintainable = useEnvironmentsWithScope(environments, AuthEnvironmentMaintainScope);
+  const terminal = useEnvironmentsWithScope(environments, AuthTerminalOperateScope);
   const [preferredId, setPreferredId] = useAtom(selectedPairedMacIdAtom);
   const destinations = resolvePairedMacDestinations(environments, maintainable);
   const selectedDestination = selectPairedMac(destinations, preferredId);
@@ -68,6 +71,11 @@ export function usePairedMacs() {
 
   return {
     destinations,
+    canOpenApps:
+      // Android currently shares a proxy override across all WebViews.
+      Platform.OS === "ios" &&
+      !!selectedDestination?.canOperate &&
+      terminal.has(selectedDestination.environmentId),
     selectedDestination,
     selectDestination: (environmentId: EnvironmentId) => setPreferredId(environmentId),
     hasCapableMac,
@@ -242,3 +250,10 @@ export function useMacHandoff(destination: PairedMacDestination | null): MacHand
     fetchReview,
   };
 }
+
+const openPhoneApp = createEnvironmentRpcCommand(connectionAtomRuntime, {
+  label: "environment-data:desktop-handoff:open-app",
+  tag: WS_METHODS.desktopHandoffOpenApp,
+});
+
+export const useOpenPhoneApp = () => useAtomCommand(openPhoneApp, { reportFailure: false });

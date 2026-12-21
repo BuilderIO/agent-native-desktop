@@ -54,7 +54,18 @@ export const PublishIntentEntry = Schema.Literals([
 ]);
 export type PublishIntentEntry = typeof PublishIntentEntry.Type;
 
+export const InstallAttempts = Schema.Literals(["none", "once", "multiple"]);
+export const InstallRecovery = Schema.Literals([
+  "provider_retry",
+  "tool_redirect",
+  "reconnect",
+  "installer_retry",
+]);
+export type InstallRecovery = typeof InstallRecovery.Type;
+
 export const ClientTelemetryProperties = Schema.Struct({
+  installAttempts: Schema.optionalKey(InstallAttempts),
+  installRecovery: Schema.optionalKey(InstallRecovery),
   route: Schema.optionalKey(bounded(160)),
   stage: Schema.optionalKey(bounded(64)),
   plan: Schema.optionalKey(bounded(32)),

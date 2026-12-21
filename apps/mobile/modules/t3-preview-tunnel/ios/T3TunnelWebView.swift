@@ -1,3 +1,4 @@
+import CryptoKit
 import ExpoModulesCore
 import Network
 import WebKit
@@ -203,6 +204,12 @@ final class T3TunnelWebView: ExpoView, WKNavigationDelegate {
     decisionHandler: @escaping @MainActor @Sendable (WKNavigationActionPolicy) -> Void
   ) {
     let url = navigationAction.request.url
+    if environmentId?.hasPrefix("phone-app:") == true {
+      guard let url, url.scheme == "http", url.port == 8123,
+        T3Loopback.standIn(url).host == T3Loopback.standInHost,
+        navigationAction.targetFrame != nil
+      else { return decisionHandler(.cancel) }
+    }
     guard let url, navigationAction.targetFrame?.isMainFrame ?? true,
       T3Loopback.standIn(url) != url
     else { return decisionHandler(.allow) }
@@ -257,6 +264,7 @@ private final class T3EnvironmentProxy {
       for proxy in proxies.values { proxy.ensureListening { _ in } }
     }
     let proxy = T3EnvironmentProxy()
+    proxy.profile = environmentId
     proxies[environmentId] = proxy
     return proxy
   }
@@ -266,10 +274,19 @@ private final class T3EnvironmentProxy {
   private var port: UInt16?
   private var waiting: [(UInt16) -> Void] = []
   private var dataStore: WKWebsiteDataStore?
+  private var profile = ""
 
   func store(proxyPort: UInt16) -> WKWebsiteDataStore {
     if let dataStore { return dataStore }
-    let store = WKWebsiteDataStore.nonPersistent()
+    let store: WKWebsiteDataStore
+    if #available(iOS 17, *), profile.hasPrefix("phone-app:") {
+      // Keep a drawing across restarts without sharing a cookie jar with other apps or dev servers.
+      let digest = SHA256.hash(data: Data(profile.utf8))
+      let id = digest.withUnsafeBytes { UUID(uuid: $0.loadUnaligned(as: uuid_t.self)) }
+      store = WKWebsiteDataStore(forIdentifier: id)
+    } else {
+      store = WKWebsiteDataStore.nonPersistent()
+    }
     var proxy = ProxyConfiguration(
       socksv5Proxy: .hostPort(host: "127.0.0.1", port: NWEndpoint.Port(rawValue: proxyPort)!)
     )

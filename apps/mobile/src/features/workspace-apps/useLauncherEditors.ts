@@ -26,5 +26,17 @@ export function useLauncherEditors() {
     setSaving(false);
     return result._tag === "Success";
   };
-  return { apps, disabled, failed: failed || AsyncResult.isFailure(prefs), change };
+  const choices = AsyncResult.isSuccess(prefs) ? (prefs.value.macAppChoices ?? {}) : {};
+  const remember = (id: string, choice: NonNullable<(typeof choices)[string]>) =>
+    save({
+      transform: (current) => ({ macAppChoices: { ...current.macAppChoices, [id]: choice } }),
+    });
+  return {
+    apps,
+    choices,
+    remember,
+    disabled,
+    failed: failed || AsyncResult.isFailure(prefs),
+    change,
+  };
 }

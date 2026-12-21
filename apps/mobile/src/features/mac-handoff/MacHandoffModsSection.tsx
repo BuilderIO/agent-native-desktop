@@ -1,3 +1,4 @@
+import { useNavigation } from "@react-navigation/native";
 import type {
   DesktopHandoffReviewSummary,
   DesktopHandoffReviewTargetKind,
@@ -25,7 +26,8 @@ interface ReviewSheetTarget {
 
 export function MacHandoffModsSection(props: { readonly query: string }) {
   const gt = useGT();
-  const { selectedDestination } = usePairedMacs();
+  const navigation = useNavigation();
+  const { selectedDestination, canOpenApps } = usePairedMacs();
   const handoff = useMacHandoff(selectedDestination);
   const [reviewTarget, setReviewTarget] = useState<ReviewSheetTarget | null>(null);
   const [reviewData, setReviewData] = useState<DesktopHandoffReviewSummary | null>(null);
@@ -156,32 +158,49 @@ export function MacHandoffModsSection(props: { readonly query: string }) {
 
       {selectedDestination.availability === "ready" && keptItems.length > 0 ? (
         <SettingsSection title={gt`Kept on ${{ mac: selectedDestination.name }}`}>
-          {keptItems.map((item) => (
-            <View
-              key={`${item.targetKind}:${item.targetId}`}
-              className="flex-row items-center gap-3 border-b border-border-subtle px-3.5 py-3 last:border-b-0"
-            >
-              <View className="min-w-0 flex-1 gap-0.5">
-                <Text className="text-sm font-t3-medium text-foreground">{item.targetName}</Text>
-                <Text className="text-xs text-foreground-muted">
-                  {item.canRollback
-                    ? gt`Custom edition active · Rollback available`
-                    : (item.unavailableReason ?? gt`Custom edition active`)}
-                </Text>
+          {keptItems.map((item) => {
+            const macApp =
+              canOpenApps && snapshot?.phoneApps?.find((app) => app.id === item.targetId);
+            return (
+              <View
+                key={`${item.targetKind}:${item.targetId}`}
+                className="flex-row items-center gap-3 border-b border-border-subtle px-3.5 py-3 last:border-b-0"
+              >
+                <View className="min-w-0 flex-1 gap-0.5">
+                  <Text className="text-sm font-t3-medium text-foreground">{item.targetName}</Text>
+                  <Text className="text-xs text-foreground-muted">
+                    {item.canRollback
+                      ? gt`Custom edition active · Rollback available`
+                      : (item.unavailableReason ?? gt`Custom edition active`)}
+                  </Text>
+                </View>
+                {macApp ? (
+                  <Button
+                    size="compact"
+                    label={gt`Open`}
+                    onPress={() =>
+                      navigation.navigate("LauncherEditor", {
+                        id: macApp.id,
+                        macApp,
+                        macId: selectedDestination.environmentId,
+                      })
+                    }
+                  />
+                ) : null}
+                {item.canRollback ? (
+                  <Button
+                    size="compact"
+                    tone="secondary"
+                    icon="arrow.uturn.backward"
+                    label={gt`Roll back`}
+                    accessibilityLabel={gt`Roll back ${{ name: item.targetName }} on ${{ mac: selectedDestination.name }}`}
+                    disabled={anyActive || handoff.submitting}
+                    onPress={() => void handoff.requestRollback(item.targetKind, item.targetId)}
+                  />
+                ) : null}
               </View>
-              {item.canRollback ? (
-                <Button
-                  size="compact"
-                  tone="secondary"
-                  icon="arrow.uturn.backward"
-                  label={gt`Roll back`}
-                  accessibilityLabel={gt`Roll back ${{ name: item.targetName }} on ${{ mac: selectedDestination.name }}`}
-                  disabled={anyActive || handoff.submitting}
-                  onPress={() => void handoff.requestRollback(item.targetKind, item.targetId)}
-                />
-              ) : null}
-            </View>
-          ))}
+            );
+          })}
         </SettingsSection>
       ) : null}
 

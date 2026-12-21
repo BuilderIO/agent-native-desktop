@@ -6,6 +6,8 @@ import { Schema } from "effect";
 import {
   type ClientTelemetryEventName,
   PublishIntentEntry,
+  InstallAttempts,
+  InstallRecovery,
   ReviewedFailure,
   ReviewedFailureCause,
   ReviewedFailureStage,
@@ -143,6 +145,8 @@ const workspaceAppIds = new Set(
   DESKTOP_NATIVE_WORKSPACES.flatMap((workspace) => workspace.apps.map((app) => app.appId)),
 );
 
+const isInstallRecovery = Schema.is(InstallRecovery);
+const isInstallAttempts = Schema.is(InstallAttempts);
 const isPublishIntentEntry = Schema.is(PublishIntentEntry);
 const onboardingSources = new Set(["welcome", "settings", "connect_ai"]);
 const onboardingPlans = new Set(["chatgpt", "claude", "builder", "more_providers"]);
@@ -187,6 +191,19 @@ function sanitizeProperties(
   const cleaned: Record<string, string | number | boolean> = {};
   for (const [key, value] of Object.entries(properties)) {
     if (value === undefined || !Object.hasOwn(ClientTelemetryProperties.fields, key)) continue;
+    if (key === "installAttempts" || key === "installRecovery") {
+      if (
+        properties.source === "store" &&
+        (event === "desktop.app.installed" ||
+          event === "desktop.app.install_cancelled" ||
+          event === "desktop.app.install_failed" ||
+          event === "desktop.app.install_unverified")
+      ) {
+        if (key === "installAttempts" && isInstallAttempts(value)) cleaned.installAttempts = value;
+        if (key === "installRecovery" && isInstallRecovery(value)) cleaned.installRecovery = value;
+      }
+      continue;
+    }
     if (key === "stage" && event.startsWith("desktop.app.")) {
       if (
         value === "agent_timeout" &&

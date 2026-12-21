@@ -1,3 +1,5 @@
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
+import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as NodeHttpServer from "@effect/platform-node/NodeHttpServer";
 import * as NodeWS from "@effect/platform-node/NodeWS";
 import { expect, it } from "@effect/vitest";
@@ -10,6 +12,9 @@ import {
   type ServerSettings,
 } from "@t3tools/contracts";
 import * as NodeNet from "node:net";
+import * as NodeServices from "@effect/platform-node/NodeServices";
+import * as FileSystem from "effect/FileSystem";
+import { phoneChannel } from "../desktopHandoff/phoneChannel.ts";
 import * as Context from "effect/Context";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
@@ -143,6 +148,42 @@ const refusal = (client: NodeWS.WebSocket) =>
       }),
   );
 
+it.effect("dials only the socket for this paired session and launch", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const random = yield* SecureRandom.SecureRandom;
+    const launch = yield* random.uuidV4();
+    const dir = "/tmp/an-phone-" + phoneChannel("tunnel-test", launch);
+    yield* Effect.acquireRelease(fs.makeDirectory(dir, { mode: 0o700 }), () =>
+      fs.remove(dir, { recursive: true, force: true }).pipe(Effect.orDie),
+    );
+    yield* Effect.acquireRelease(
+      Effect.promise(async () => {
+        const server = NodeNet.createServer((socket) => socket.end("saved build"));
+        await new Promise<void>((resolve, reject) => {
+          server.on("error", reject);
+          server.listen(dir + "/app", resolve);
+        });
+        return server;
+      }),
+      (server) =>
+        Effect.promise(() => new Promise<void>((resolve) => server.close(() => resolve()))),
+    );
+    const tunnel = yield* serveTunnel();
+    const client = yield* openTunnel(
+      tunnel.origin + "/api/preview/tunnel?port=8123&phoneApp=" + launch,
+    );
+    const body = yield* Effect.promise(
+      () =>
+        new Promise<string>((resolve, reject) => {
+          client.on("error", reject);
+          client.on("message", (data) => resolve(data.toString()));
+        }),
+    );
+    expect(body).toEqual("saved build");
+  }).pipe(Effect.provide(Layer.merge(NodeServices.layer, NodeCrypto.layer))),
+);
+
 it.effect("pipes bytes both ways between the WebSocket and the loopback port", () =>
   Effect.gen(function* () {
     const upstreamReceived: number[] = [];
@@ -170,6 +211,12 @@ it.effect("pipes bytes both ways between the WebSocket and the loopback port", (
 );
 
 it.effect.each([
+  {
+    case: "a phone app requesting a different loopback port",
+    target: "listed",
+    ticket: "operator&phoneApp=isolated",
+    portRefused: true,
+  },
   { case: "the server's own port", target: "self", ticket: "operator", portRefused: true },
   {
     case: "a session without terminal:operate",
