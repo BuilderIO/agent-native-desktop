@@ -15061,5 +15061,15 @@
   ],
   "1fc0024991bd1012": "Desktop-Einstellungen → Freigabe und Zugriff → Mobilgerät koppeln (QR)",
   "2c5c798252f91fdc": "Hinzufügen",
-  "5ccd713d34a867e7": "Mac verbinden"
+  "5ccd713d34a867e7": "Mac verbinden",
+  "98c96e7221eee97d": [
+    "Finde meine gespeicherte Version von ",
+    ["app"],
+    " in Agent Native auf diesem Mac und hilf mir, sie auf meinem Handy zu öffnen. Halte meine Änderungen privat. Wenn du sie nicht findest, halte an, bevor du etwas installierst oder ersetzt."
+  ],
+  "a88a5f313dac798f": "Gespeichert",
+  "06129d1522933cf8": "Mit Agent Native verbinden",
+  "5b9d88836aabd696": "Keine gespeicherte Version",
+  "b80572d434e56793": "Mac fragen",
+  "7825e9061a305487": ["Wähle den Mac, auf dem du ", ["app"], " in Agent Native gespeichert hast."]
 }

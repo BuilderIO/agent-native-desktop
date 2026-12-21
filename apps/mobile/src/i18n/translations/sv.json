@@ -14866,5 +14866,15 @@
   "c5ec0ef5eb56ed72": ["Visa paneler med PostHog-kontot på ", ["mac"], ". Håll din Mac online."],
   "1fc0024991bd1012": "Datorinställningar → Delning och åtkomst → Parkoppla mobil (QR)",
   "2c5c798252f91fdc": "Lägg till",
-  "5ccd713d34a867e7": "Anslut Mac"
+  "5ccd713d34a867e7": "Anslut Mac",
+  "98c96e7221eee97d": [
+    "Hitta min sparade kopia av ",
+    ["app"],
+    " i Agent Native på den här Macen och hjälp mig att öppna den på telefonen. Håll ändringarna privata. Om du inte hittar kopian, stanna innan du installerar eller ersätter något."
+  ],
+  "a88a5f313dac798f": "Sparad",
+  "06129d1522933cf8": "Anslut till Agent Native",
+  "5b9d88836aabd696": "Ingen sparad kopia",
+  "b80572d434e56793": "Fråga Mac",
+  "7825e9061a305487": ["Välj den Mac där du sparade ", ["app"], " i Agent Native."]
 }

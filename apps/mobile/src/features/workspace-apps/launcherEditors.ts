@@ -69,6 +69,7 @@ export const webApps = [
     id: "posthog",
     name: "PostHog",
     category: "Analytics",
+    preferMac: true,
     icon: "posthog",
     url: "https://us.posthog.com/",
   },

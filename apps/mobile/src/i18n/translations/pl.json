@@ -16119,5 +16119,15 @@
   ],
   "1fc0024991bd1012": "Ustawienia aplikacji → Udostępnianie i dostęp → Sparuj telefon (QR)",
   "2c5c798252f91fdc": "Dodaj",
-  "5ccd713d34a867e7": "Połącz Maca"
+  "5ccd713d34a867e7": "Połącz Maca",
+  "98c96e7221eee97d": [
+    "Znajdź moją zapisaną kopię ",
+    ["app"],
+    " w Agent Native na tym Macu i pomóż mi otworzyć ją na telefonie. Zachowaj moje zmiany jako prywatne. Jeśli nie znajdziesz kopii, zatrzymaj się przed instalacją lub zastąpieniem czegokolwiek."
+  ],
+  "a88a5f313dac798f": "Zapisano",
+  "06129d1522933cf8": "Połącz z Agent Native",
+  "5b9d88836aabd696": "Brak zapisanej kopii",
+  "b80572d434e56793": "Zapytaj Maca",
+  "7825e9061a305487": ["Wybierz Maca, na którym zapisano ", ["app"], " w Agent Native."]
 }

@@ -15,6 +15,8 @@ const { navigate, webView, mockMacHandoff } = vi.hoisted(() => ({
   webView: vi.fn(),
   mockMacHandoff: {
     open: vi.fn(),
+    select: vi.fn(),
+    ask: vi.fn(),
     phoneApps: [] as Array<{ id: string; name: string; version: string }>,
     destinations: [] as Array<{
       readonly environmentId: string;
@@ -37,6 +39,7 @@ const { navigate, webView, mockMacHandoff } = vi.hoisted(() => ({
     requestAppInstall: vi.fn().mockResolvedValue(null),
   },
 }));
+vi.mock("../prompt-links/newTaskPromptLink", () => ({ openMacAppTask: mockMacHandoff.ask }));
 vi.mock("./useOpenEditor", () => ({
   useOpenEditor: () => (target: unknown) => navigate("LauncherEditor", target),
 }));
@@ -64,6 +67,7 @@ vi.mock("@react-navigation/native", () => ({ useNavigation: () => ({ navigate })
 vi.mock("react-native-safe-area-context", () => ({ useSafeAreaInsets: () => ({ bottom: 0 }) }));
 vi.mock("react-native", () => ({
   Platform: { OS: "ios" },
+  Keyboard: { dismiss: vi.fn() },
   ActivityIndicator: () => <span data-spinner="true" />,
   ScrollView: ({ children }: { children?: ReactNode }) => <div>{children}</div>,
   View: ({ children, pointerEvents }: { children?: ReactNode; pointerEvents?: string }) => (
@@ -88,7 +92,10 @@ vi.mock("../../lib/appState", () => ({
   useAppForeground: () => true,
 }));
 vi.mock("../../state/entities", () => ({ useEnvironmentPreviewTunnelOff: () => false }));
-vi.mock("../../state/session", () => ({ useEnvironmentSessionId: () => "paired" }));
+vi.mock("../../state/session", () => ({
+  useEnvironmentScope: () => true,
+  useEnvironmentSessionId: () => "paired",
+}));
 vi.mock("../browser/TunnelWebView", () => ({ TunnelWebView: () => <div data-phone /> }));
 vi.mock("../../components/ui/AppActivityIndicator", () => ({
   AppActivityIndicator: () => <div data-loading />,
@@ -101,14 +108,15 @@ vi.mock("../mac-handoff/macHandoffState", () => ({
     canOpenApps: mockMacHandoff.selectedDestination?.canOperate,
     destinations: mockMacHandoff.destinations,
     selectedDestination: mockMacHandoff.selectedDestination,
-    selectDestination: vi.fn(),
+    selectDestination: mockMacHandoff.select,
     hasCapableMac: mockMacHandoff.destinations.some((d) => d.supportsHandoff),
   }),
   useMacHandoff: (destination: typeof mockMacHandoff.selectedDestination) => ({
     destination,
-    snapshot: mockMacHandoff.phoneApps.length
-      ? { phoneApps: mockMacHandoff.phoneApps, editors: [], packages: [], t3: {} }
-      : null,
+    snapshot:
+      destination?.supportsHandoff && mockMacHandoff.phoneApps.length
+        ? { phoneApps: mockMacHandoff.phoneApps, editors: [], packages: [], t3: {} }
+        : null,
     loading: false,
     error: null,
     submitting: false,
@@ -286,6 +294,12 @@ it("adds an editor, opens it without a chat bridge, and applies guides across vi
     navigate.mockClear();
     await section("store", "post");
     await select("Get PostHog");
+    expect(navigate).not.toHaveBeenCalled();
+    expect(container.textContent).toContain("Connect Mac");
+    await select("Connect Mac");
+    expect(navigate).toHaveBeenLastCalledWith("SettingsEnvironmentNew", { fromApps: true });
+    navigate.mockClear();
+    await select("Use website");
     expect(navigate).toHaveBeenCalledExactlyOnceWith("LauncherEditor", { id: "posthog" });
     await editor("posthog");
     const cloud = webView.mock.lastCall?.[0];
@@ -593,5 +607,69 @@ it("routes a Mac tile to the exact advertised copy and removes it on disconnect"
     });
   } finally {
     await act(async () => root.unmount());
+  }
+});
+
+it("finds a custom app on another paired Mac without adding its website or changing Macs until selected", async () => {
+  const container = document.createElement("div");
+  const root = createRoot(container);
+  const current = {
+    environmentId: "old",
+    name: "Laptop",
+    online: true,
+    connectionPhase: "connected",
+    supportsHandoff: false,
+    canOperate: true,
+    availability: "unsupported" as const,
+  };
+  const studio = {
+    ...current,
+    environmentId: "studio",
+    name: "Studio",
+    supportsHandoff: true,
+    availability: "ready" as const,
+  };
+  const app = { id: "posthog", name: "PostHog", version: "my-edition" };
+  mockMacHandoff.destinations = [current, studio];
+  mockMacHandoff.selectedDestination = current;
+  mockMacHandoff.phoneApps = [app];
+  mockMacHandoff.select.mockClear();
+  navigate.mockClear();
+  const press = async (label: string) => {
+    const button = Array.from(container.querySelectorAll("button")).find(
+      (node) => (node.getAttribute("aria-label") ?? node.textContent) === label,
+    );
+    expect(button?.disabled, label).toBe(false);
+    await act(async () => button?.click());
+  };
+  try {
+    await act(async () =>
+      root.render(
+        <LauncherCatalog tab="store" tileWidth="25%" query="post" hasWorkspaceResults={false} />,
+      ),
+    );
+    await press("Get PostHog");
+    expect(mockMacHandoff.select).not.toHaveBeenCalled();
+    expect(navigate).not.toHaveBeenCalled();
+    await press("Ask Mac");
+    expect(mockMacHandoff.ask).toHaveBeenCalledWith("old", expect.stringContaining("PostHog"));
+    await press("Open from Studio");
+    expect(mockMacHandoff.select).toHaveBeenCalledExactlyOnceWith("studio");
+    expect(navigate).toHaveBeenCalledExactlyOnceWith("LauncherEditor", {
+      id: "posthog",
+      macId: "studio",
+      macApp: app,
+    });
+    await act(async () =>
+      root.render(
+        <LauncherCatalog tab="library" tileWidth="25%" query="post" hasWorkspaceResults={false} />,
+      ),
+    );
+    expect(container.textContent).not.toContain("PostHog");
+  } finally {
+    await act(async () => root.unmount());
+    mockMacHandoff.destinations = [];
+    mockMacHandoff.selectedDestination = null;
+    mockMacHandoff.phoneApps = [];
   }
 });

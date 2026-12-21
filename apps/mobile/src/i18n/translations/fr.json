@@ -15071,5 +15071,19 @@
   ],
   "1fc0024991bd1012": "Paramètres du bureau → Partage et accès → Associer un mobile (QR)",
   "2c5c798252f91fdc": "Ajouter",
-  "5ccd713d34a867e7": "Connecter un Mac"
+  "5ccd713d34a867e7": "Connecter un Mac",
+  "98c96e7221eee97d": [
+    "Retrouve ma copie de ",
+    ["app"],
+    " enregistrée dans Agent Native sur ce Mac et aide-moi à l’ouvrir sur mon téléphone. Garde mes modifications privées. Si tu ne la trouves pas, arrête-toi avant d’installer ou de remplacer quoi que ce soit."
+  ],
+  "a88a5f313dac798f": "Enregistrée",
+  "06129d1522933cf8": "Se connecter à Agent Native",
+  "5b9d88836aabd696": "Aucune copie enregistrée",
+  "b80572d434e56793": "Demander au Mac",
+  "7825e9061a305487": [
+    "Choisissez le Mac sur lequel vous avez enregistré ",
+    ["app"],
+    " dans Agent Native."
+  ]
 }

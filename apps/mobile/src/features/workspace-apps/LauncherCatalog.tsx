@@ -3,11 +3,12 @@ import type { PhoneApp, EnvironmentId } from "@t3tools/contracts";
 
 import { T, useGT } from "gt-react-native";
 import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
-import { Linking, Pressable, View } from "react-native";
+import { Keyboard, Linking, Platform, Pressable, View } from "react-native";
 
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
 import { Button } from "../../components/ui/Button";
+import { MacAppSources } from "./MacAppSources";
 import { FeaturedApps } from "./FeaturedApps";
 import { ModGallery } from "./ModGallery";
 import { Menu } from "../../components/ui/Menu";
@@ -17,6 +18,10 @@ import { AppArtwork } from "./AppArtwork";
 import { AppTile } from "./AppsHomeSection";
 import { desktopOnlyApps, editors, t3Web, webApps } from "./launcherEditors";
 import { useLauncherEditors } from "./useLauncherEditors";
+
+const prefersMac = (id: string) =>
+  Platform.OS === "ios" &&
+  webApps.some((app) => app.id === id && "preferMac" in app && app.preferMac);
 
 export type LauncherTab = "library" | "store" | "mods";
 
@@ -70,14 +75,21 @@ export function LauncherCatalog(props: {
     },
     [],
   );
-  const choose = async (id: string) => {
+  const toggleSources = (id: string) => {
+    Keyboard.dismiss();
+    setExpanded(expanded === id ? null : id);
+  };
+  const choose = async (id: string, website = false) => {
     if (pending.current || disabled) return;
-    if (apps[id]) return open(id);
+    if (!website && macApps.has(id)) return open(id);
+    if (!website && !hosted[id] && prefersMac(id)) return toggleSources(id);
+    setExpanded(null);
+    if (hosted[id]) return openEditor({ id });
     pending.current = id;
     const added = await change(id, "standard");
     if (pending.current !== id) return;
     pending.current = null;
-    if (added) open(id);
+    if (added) openEditor({ id });
   };
   const matches = catalogEditors(savedApps, props.tab === "library" ? hosted : undefined).filter(
     (app) => [app.name, app.category].some((value) => value.toLowerCase().includes(props.query)),
@@ -171,91 +183,117 @@ export function LauncherCatalog(props: {
           {matches.map((editor) => (
             <View
               key={editor.id}
-              className="flex-row items-center gap-3 border-b border-border-subtle py-3 last:border-b-0"
+              className="gap-2 border-b border-border-subtle py-3 last:border-b-0"
             >
-              <AppArtwork id={editor.id} icon={editor.icon} size={46} />
-              <View className="min-w-0 flex-1 gap-0.5">
-                <Text className="font-t3-medium text-foreground">{editor.name}</Text>
-                <Text className="text-xs text-foreground-muted">
-                  {macApps.has(editor.id) ? (
-                    props.macName
-                  ) : editor.id === t3Web.id ? (
-                    <T>
-                      T3 Code’s web app. Connect separately. Agent-Native is independent of T3
-                      Tools.
-                    </T>
-                  ) : (
-                    new URL(editor.url).host
-                  )}
-                </Text>
-              </View>
-              <View className="flex-row items-center gap-2">
-                {hosted[editor.id] && !macApps.has(editor.id) ? (
-                  <Menu
-                    accessibilityLabel={gt`Options for ${{ name: editor.name }}`}
-                    shouldOpenOnLongPress={false}
-                    actions={[
-                      ...(editors.some(({ id }) => id === editor.id)
-                        ? [
-                            {
-                              id: "reference",
-                              title: gt`Show reference photo`,
-                              image: "photo",
-                            },
-                            {
-                              id: "guides",
-                              title:
-                                hosted[editor.id] === "guides"
-                                  ? gt`Hide composition guides`
-                                  : gt`Show composition guides`,
-                              image: "square.grid.2x2",
-                              attributes: { disabled },
-                            },
-                          ]
-                        : []),
-                      {
-                        id: "remove",
-                        title: gt`Remove from My Apps`,
-                        image: "trash",
-                        attributes: { destructive: true, disabled },
-                      },
-                    ]}
-                    onPressAction={({ nativeEvent }) => {
-                      if (nativeEvent.event === "reference")
-                        openEditor({ id: editor.id, reference: true });
-                      if (nativeEvent.event === "guides")
-                        void change(
-                          editor.id,
-                          hosted[editor.id] === "guides" ? "standard" : "guides",
-                        );
-                      if (nativeEvent.event === "remove") void change(editor.id, null);
-                    }}
-                  >
-                    <View className="size-[44px] items-center justify-center rounded-full bg-subtle">
-                      <SymbolView
-                        name="ellipsis"
-                        size={14}
-                        tintColorClassName="accent-icon"
-                        type="monochrome"
-                      />
-                    </View>
-                  </Menu>
-                ) : null}
-                <View>
-                  <Button
-                    loading={saving === editor.id}
-                    tone={apps[editor.id] ? "secondary" : "primary"}
-                    label={apps[editor.id] ? gt`Open` : gt`Get`}
-                    accessibilityLabel={
-                      apps[editor.id]
-                        ? gt`Open ${{ name: editor.name }}`
-                        : gt`Get ${{ name: editor.name }}`
-                    }
-                    disabled={disabled}
-                    onPress={() => void choose(editor.id)}
-                  />
+              <View className="flex-row items-center gap-3">
+                <AppArtwork id={editor.id} icon={editor.icon} size={46} />
+                <View className="min-w-0 flex-1 gap-0.5">
+                  <Text className="font-t3-medium text-foreground">{editor.name}</Text>
+                  <Text className="text-xs text-foreground-muted">
+                    {macApps.has(editor.id) ? (
+                      props.macName
+                    ) : expanded === editor.id || (!hosted[editor.id] && prefersMac(editor.id)) ? (
+                      gt`Use Mac app`
+                    ) : editor.id === t3Web.id ? (
+                      <T>
+                        T3 Code’s web app. Connect separately. Agent-Native is independent of T3
+                        Tools.
+                      </T>
+                    ) : (
+                      new URL(editor.url).host
+                    )}
+                  </Text>
+                </View>
+                <View className="flex-row items-center gap-2">
+                  {hosted[editor.id] && !macApps.has(editor.id) ? (
+                    <Menu
+                      accessibilityLabel={gt`Options for ${{ name: editor.name }}`}
+                      shouldOpenOnLongPress={false}
+                      actions={[
+                        ...(Platform.OS === "ios"
+                          ? [{ id: "mac", title: gt`Use Mac app`, image: "laptopcomputer" }]
+                          : []),
+                        ...(editors.some(({ id }) => id === editor.id)
+                          ? [
+                              {
+                                id: "reference",
+                                title: gt`Show reference photo`,
+                                image: "photo",
+                              },
+                              {
+                                id: "guides",
+                                title:
+                                  hosted[editor.id] === "guides"
+                                    ? gt`Hide composition guides`
+                                    : gt`Show composition guides`,
+                                image: "square.grid.2x2",
+                                attributes: { disabled },
+                              },
+                            ]
+                          : []),
+                        {
+                          id: "remove",
+                          title: gt`Remove from My Apps`,
+                          image: "trash",
+                          attributes: { destructive: true, disabled },
+                        },
+                      ]}
+                      onPressAction={({ nativeEvent }) => {
+                        if (nativeEvent.event === "mac") toggleSources(editor.id);
+                        if (nativeEvent.event === "reference")
+                          openEditor({ id: editor.id, reference: true });
+                        if (nativeEvent.event === "guides")
+                          void change(
+                            editor.id,
+                            hosted[editor.id] === "guides" ? "standard" : "guides",
+                          );
+                        if (nativeEvent.event === "remove") void change(editor.id, null);
+                      }}
+                    >
+                      <View className="size-[44px] items-center justify-center rounded-full bg-subtle">
+                        <SymbolView
+                          name="ellipsis"
+                          size={14}
+                          tintColorClassName="accent-icon"
+                          type="monochrome"
+                        />
+                      </View>
+                    </Menu>
+                  ) : null}
+                  <View>
+                    <Button
+                      loading={saving === editor.id}
+                      tone={apps[editor.id] ? "secondary" : "primary"}
+                      label={
+                        expanded === editor.id ? gt`Cancel` : apps[editor.id] ? gt`Open` : gt`Get`
+                      }
+                      accessibilityLabel={
+                        expanded === editor.id
+                          ? gt`Cancel`
+                          : apps[editor.id]
+                            ? gt`Open ${{ name: editor.name }}`
+                            : gt`Get ${{ name: editor.name }}`
+                      }
+                      disabled={disabled}
+                      onPress={() =>
+                        expanded === editor.id ? setExpanded(null) : void choose(editor.id)
+                      }
+                    />
+                  </View>
                 </View>
               </View>
+              {expanded === editor.id ? (
+                <MacAppSources
+                  id={editor.id}
+                  name={editor.name}
+                  disabled={disabled}
+                  onWebsite={() => void choose(editor.id, true)}
+                  onSelect={(mac, macApp) => {
+                    setExpanded(null);
+                    openEditor({ id: editor.id, macId: mac.environmentId, macApp });
+                  }}
+                />
+              ) : null}
             </View>
           ))}
         </View>
