@@ -395,8 +395,14 @@ export const listen = Effect.fn("DesktopRemoteHandoff.listen")(function* (
       };
     }
 
+    const phoneApps = runtime.source?.phoneApps
+      ? yield* tryAsync(() => runtime.source!.phoneApps!.list()).pipe(
+          Effect.orElseSucceed(() => []),
+        )
+      : undefined;
     return {
       available: true,
+      ...(phoneApps ? { phoneApps } : {}),
       hostName,
       packages,
       editors,
@@ -407,13 +413,14 @@ export const listen = Effect.fn("DesktopRemoteHandoff.listen")(function* (
     } satisfies DesktopHandoffSnapshot;
   });
 
-  const publishCurrentSnapshot = (queryId?: string) =>
+  const publishCurrentSnapshot = (queryId?: string, opened?: boolean) =>
     buildSnapshot().pipe(
       Effect.flatMap((snapshot) =>
         publisher.publishHandoffStatus({
           version: 1,
           type: "desktopHandoffStatus",
           ...(queryId ? { queryId } : {}),
+          ...(opened === undefined ? {} : { opened }),
           snapshot,
         }),
       ),
@@ -971,7 +978,19 @@ export const listen = Effect.fn("DesktopRemoteHandoff.listen")(function* (
   });
 
   yield* Stream.runForEach(publisher.handoffStatusQueries, (query) =>
-    publishCurrentSnapshot(query.queryId).pipe(
+    Effect.gen(function* () {
+      if (!query.open) return yield* publishCurrentSnapshot(query.queryId);
+      const open = query.open;
+      const apps = runtime.source?.phoneApps;
+      const opened =
+        isMacHost &&
+        apps !== undefined &&
+        (yield* tryAsync(() => apps.open(open)).pipe(
+          Effect.as(true),
+          Effect.orElseSucceed(() => false),
+        ));
+      yield* publishCurrentSnapshot(query.queryId, opened);
+    }).pipe(
       Effect.catchCause((cause) =>
         logError("desktop handoff status query failed", {
           queryId: query.queryId,

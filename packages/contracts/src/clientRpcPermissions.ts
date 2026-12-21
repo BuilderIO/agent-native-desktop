@@ -31,6 +31,7 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [WS_METHODS.customAppsRevertMod]: AuthSourceControlWriteScope,
   [WS_METHODS.customAppsRestoreCheckpoint]: AuthSourceControlWriteScope,
   [WS_METHODS.customAppsGithubSignIn]: AuthSourceControlWriteScope,
+  [WS_METHODS.desktopHandoffOpenApp]: AuthEnvironmentMaintainScope,
   [WS_METHODS.desktopHandoffGetReview]: AuthEnvironmentMaintainScope,
   [WS_METHODS.desktopHandoffRequest]: AuthEnvironmentMaintainScope,
   [WS_METHODS.desktopHandoffCancel]: AuthEnvironmentMaintainScope,

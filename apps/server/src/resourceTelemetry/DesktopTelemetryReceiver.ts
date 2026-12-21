@@ -7,6 +7,7 @@ import * as NodeStream from "@effect/platform-node/NodeStream";
 import {
   DesktopHostTelemetryMessage,
   type DesktopHandoffAction,
+  type DesktopTelemetryQueryHandoffStatus,
   type DesktopHandoffReviewDigest,
   type DesktopHandoffReviewReport,
   type DesktopHandoffReviewTargetKind,
@@ -222,6 +223,7 @@ export class DesktopTelemetryReceiver extends Context.Service<
     >;
     readonly queryDesktopHandoffStatus: (
       queryId: string,
+      open?: DesktopTelemetryQueryHandoffStatus["open"],
     ) => Effect.Effect<void, DesktopTelemetryControlError>;
     readonly queryDesktopHandoffReview: (input: {
       readonly queryId: string;
@@ -838,10 +840,11 @@ export const make = Effect.fn("resourceTelemetry.desktopTelemetryReceiver.make")
       };
     }),
     queryDesktopHandoffStatus: Effect.fn("DesktopTelemetryReceiver.queryDesktopHandoffStatus")(
-      function (queryId) {
+      function (queryId, open) {
         return sendControlMessage({
           version: 1,
           type: "queryDesktopHandoffStatus",
+          ...(open ? { open } : {}),
           queryId,
         });
       },

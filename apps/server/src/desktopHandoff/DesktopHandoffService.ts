@@ -1,5 +1,8 @@
 import {
   DesktopHandoffError,
+  type OpenPhoneApp,
+  type PhoneAppLaunch,
+  type DesktopTelemetryQueryHandoffStatus,
   type DesktopHandoffCancelInput,
   type DesktopHandoffCancelResult,
   type DesktopHandoffRequestInput,
@@ -19,6 +22,7 @@ import * as Option from "effect/Option";
 import * as Result from "effect/Result";
 import * as Stream from "effect/Stream";
 
+import { phoneChannel } from "./phoneChannel.ts";
 import * as ServerConfig from "../config.ts";
 import * as DesktopTelemetryReceiver from "../resourceTelemetry/DesktopTelemetryReceiver.ts";
 
@@ -29,6 +33,10 @@ export class DesktopHandoffService extends Context.Service<
   DesktopHandoffService,
   {
     readonly available: boolean;
+    readonly openApp: (
+      input: OpenPhoneApp,
+      sessionId: string,
+    ) => Effect.Effect<PhoneAppLaunch, DesktopHandoffError>;
     readonly getStatus: Effect.Effect<DesktopHandoffSnapshot, DesktopHandoffError>;
     readonly subscribe: Stream.Stream<DesktopHandoffSnapshot, DesktopHandoffError>;
     readonly getReview: (
@@ -83,13 +91,15 @@ export const make = Effect.fn("desktopHandoff.make")(function* () {
     ),
   );
 
-  const getStatus: DesktopHandoffService["Service"]["getStatus"] = Effect.gen(function* () {
+  const queryStatus = Effect.fn("DesktopHandoffService.queryStatus")(function* (
+    open?: DesktopTelemetryQueryHandoffStatus["open"],
+  ) {
     yield* requireAvailable;
     return yield* Effect.scoped(
       Effect.gen(function* () {
         const queryId = yield* nextId;
         const { changes } = yield* receiver.desktopHandoffStatus;
-        yield* receiver.queryDesktopHandoffStatus(queryId).pipe(
+        yield* receiver.queryDesktopHandoffStatus(queryId, open).pipe(
           Effect.mapError(
             () =>
               new DesktopHandoffError({
@@ -108,10 +118,10 @@ export const make = Effect.fn("desktopHandoff.make")(function* () {
             detail: "The Agent Native desktop app stopped reporting handoff status.",
           });
         }
-        return reply.value.snapshot;
+        return reply.value;
       }),
     ).pipe(
-      Effect.timeout(HANDOFF_QUERY_TIMEOUT),
+      Effect.timeout(open ? Duration.seconds(60) : HANDOFF_QUERY_TIMEOUT),
       Effect.catchTags({
         TimeoutError: () =>
           Effect.fail(
@@ -122,7 +132,17 @@ export const make = Effect.fn("desktopHandoff.make")(function* () {
           ),
       }),
     );
-  }).pipe(Effect.withSpan("DesktopHandoffService.getStatus"));
+  });
+  const getStatus = queryStatus().pipe(Effect.map((report) => report.snapshot));
+  const openApp = Effect.fn("DesktopHandoffService.openApp")(function* (
+    input: OpenPhoneApp,
+    sessionId: string,
+  ) {
+    const launchId = yield* nextId;
+    const report = yield* queryStatus({ ...input, channel: phoneChannel(sessionId, launchId) });
+    if (!report.opened) return yield* new DesktopHandoffError({ reason: "unavailable" });
+    return { launchId };
+  });
 
   const subscribe: DesktopHandoffService["Service"]["subscribe"] = Stream.unwrap(
     Effect.gen(function* () {
@@ -269,6 +289,7 @@ export const make = Effect.fn("desktopHandoff.make")(function* () {
 
   return DesktopHandoffService.of({
     available,
+    openApp,
     getStatus,
     subscribe,
     getReview,
@@ -285,6 +306,9 @@ export const layerUnavailable = Layer.succeed(
   DesktopHandoffService,
   DesktopHandoffService.of({
     available: false,
+    openApp: Effect.fn("DesktopHandoffService.openApp")(function* () {
+      return yield* unavailableFailure;
+    }),
     getStatus: unavailableFailure,
     subscribe: Stream.fail(new DesktopHandoffError({ reason: "unavailable" })),
     getReview: Effect.fn("DesktopHandoffService.getReview")(function* () {

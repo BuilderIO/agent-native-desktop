@@ -79,6 +79,7 @@ export interface DesktopLauncherHandoffRuntime {
     ) => Promise<{ readonly url: string; readonly version: string; readonly checkedAt: number }>;
   };
   readonly source?: {
+    readonly phoneApps?: import("../../electron/PhoneApps.ts").PhoneApps;
     readonly editorEdition?: (
       id: string,
       version: string,
@@ -460,6 +461,7 @@ export const installLauncherPackages = Effect.fn("desktop.ipc.launcherPackages")
       handoff: {
         packages,
         source: {
+          phoneApps: launcher.phoneApps,
           editorEdition: launcher.editorEdition,
           handle: (request) =>
             launcher.handle(Schema.decodeUnknownSync(sourceRequest)(request)) as Promise<

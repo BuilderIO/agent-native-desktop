@@ -1,4 +1,6 @@
 import { renderLocalApp } from "./localAppLauncher.testkit";
+import { createNewApp } from "./library";
+import type { AppRouter } from "~/router";
 import type * as Context from "effect/Context";
 import { useRouter } from "@tanstack/react-router";
 import { scopedThreadKey, scopeProjectRef } from "@t3tools/client-runtime/environment";
@@ -66,30 +68,40 @@ vi.mock("./sourceClient", async (original) => ({
   },
 }));
 const draft = DraftId.make("reading-list");
+function openDraft(router: AppRouter) {
+  return async (workspace: string) => {
+    expect(workspace).toBe("/projects/new-app");
+    useComposerDraftStore
+      .getState()
+      .setLogicalProjectDraftThreadId(
+        "reading-app",
+        scopeProjectRef(ENVIRONMENT_ID, PROJECT_ID),
+        draft,
+        { envMode: "local" },
+      );
+    await router.navigate({ to: "/draft/$draftId", params: { draftId: draft } });
+    return draft;
+  };
+}
 vi.mock(import("./useSourceChat"), async (original) => ({
   ...(await original()),
-  useSourceChat: () => {
-    const router = useRouter();
-    return async (workspace: string) => {
-      expect(workspace).toBe("/projects/new-app");
-      useComposerDraftStore
-        .getState()
-        .setLogicalProjectDraftThreadId(
-          "reading-app",
-          scopeProjectRef(ENVIRONMENT_ID, PROJECT_ID),
-          draft,
-          { envMode: "local" },
-        );
-      await router.navigate({ to: "/draft/$draftId", params: { draftId: draft } });
-      return draft;
-    };
-  },
+  useSourceChat: () => openDraft(useRouter()),
 }));
 
-it("starts a new app with just chat, opens the first working preview and respects a closed pane", async () => {
+function setup() {
+  mock.saves = 0;
+  mock.preview.mockReset();
+  return {
+    [Symbol.dispose]() {
+      useComposerDraftStore.getState().clearDraftThread(draft);
+    },
+  };
+}
+
+it("starts a new app in chat and fills the composer from a suggestion", async () => {
+  using _fixture = setup();
   await using launcher = await renderLocalApp();
-  const { preview } = mock;
-  const { app, router, button, editor, close, options, item, checkStrip } = launcher;
+  const { app, button, editor } = launcher;
   await button("Create new app").click();
   await expect.element(editor).toBeVisible();
   await expect.element(button("Build a reading list")).toBeVisible();
@@ -108,13 +120,21 @@ it("starts a new app with just chat, opens the first working preview and respect
   expect(app.container.querySelectorAll("[data-editor-suggestions] button")).toHaveLength(3);
   expect(button("Preview").query()).toBeNull();
   expect(page.getByTestId("launcher-home").query()).toBeNull();
-  expect(preview).not.toHaveBeenCalled();
+  expect(mock.preview).not.toHaveBeenCalled();
   await page.viewport(840, 800);
   await expect.element(heading).toBeVisible();
   await expect.element(button("Make a habit tracker")).toBeVisible();
   await page.viewport(1280, 832);
   await button("Build a reading list").click();
   await expect.element(editor).toHaveTextContent("Build a reading list");
+});
+
+it("opens the first working preview, respects a closed pane and saves the app", async () => {
+  using _fixture = setup();
+  await using launcher = await renderLocalApp();
+  const { preview } = mock;
+  const { app, router, button, editor, close, options, item, checkStrip } = launcher;
+  await act(() => createNewApp(openDraft(router)));
   const store = useComposerDraftStore.getState();
   const ref = { environmentId: ENVIRONMENT_ID, threadId: store.getDraftSession(draft)!.threadId };
   const finish = (n: number) =>
