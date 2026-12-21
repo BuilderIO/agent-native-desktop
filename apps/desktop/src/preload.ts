@@ -417,7 +417,8 @@ contextBridge.exposeInMainWorld("desktopBridge", {
       return () => ipcRenderer.removeListener(IpcChannels.NATIVE_OPEN_APP_CHANNEL, handler);
     },
   },
-  connectConfig: __T3CODE_BUILD_CONNECT_CONFIG__,
+  connectConfig:
+    typeof __T3CODE_BUILD_CONNECT_CONFIG__ === "undefined" ? null : __T3CODE_BUILD_CONNECT_CONFIG__,
   isCustomFrontend: () => ipcRenderer.sendSync(IpcChannels.IS_CUSTOM_FRONTEND_CHANNEL) === true,
   restoreBundledFrontend: () => ipcRenderer.invoke(IpcChannels.RESTORE_BUNDLED_FRONTEND_CHANNEL),
   getDatabaseMigrationProgress: () =>
