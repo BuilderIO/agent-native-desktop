@@ -78,6 +78,7 @@ vi.mock("react-native", () => ({
       {children}
     </button>
   ),
+  ScrollView: ({ children }: Children) => <div>{children}</div>,
   View: ({ children }: Children) => <div>{children}</div>,
 }));
 
