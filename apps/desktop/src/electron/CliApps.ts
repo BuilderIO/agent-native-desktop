@@ -159,14 +159,12 @@ async function run(
           try {
             return await exec("npx", ["--offline", "--yes", pkg, ...args], options);
           } catch (cause) {
-            if (
-              !(
-                cause instanceof Error &&
-                "stderr" in cause &&
-                typeof cause.stderr === "string" &&
-                /^npm (?:error|ERR!) code ENOTCACHED$/m.test(cause.stderr)
-              )
-            )
+            if (!(
+              cause instanceof Error &&
+              "stderr" in cause &&
+              typeof cause.stderr === "string" &&
+              /^npm (?:error|ERR!) code ENOTCACHED$/m.test(cause.stderr)
+            ))
               throw cause;
           }
         }

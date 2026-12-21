@@ -33,6 +33,18 @@ const CLAUDE_AUTH_METHODS: ReadonlyArray<ProviderAuthMethod> = [
     description: "Use a Claude Pro, Max, Team, or Enterprise plan.",
     type: "agent",
   },
+  {
+    id: "console",
+    name: "Anthropic Console",
+    description: "Use API usage billing from an Anthropic Console account.",
+    type: "agent",
+  },
+  {
+    id: "sso",
+    name: "Single sign-on",
+    description: "Use your organization's SSO.",
+    type: "agent",
+  },
 ];
 
 function pastedCodeProblem(pasted: string): string | null {

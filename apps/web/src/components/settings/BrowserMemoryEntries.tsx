@@ -10,7 +10,7 @@ import { useAtomCommand } from "../../state/use-atom-command";
 import { Button } from "../ui/button";
 import { Skeleton } from "../ui/skeleton";
 import { SettingsRow } from "./settingsLayout";
-import { ScheduledRelativeLabel } from "./ScheduledTasksSettings";
+import { ScheduledRelativeLabel } from "./ScheduledRelativeLabel";
 
 const SHOWN_ENTRIES = 25;
 

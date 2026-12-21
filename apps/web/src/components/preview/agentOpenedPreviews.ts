@@ -8,9 +8,10 @@ import type {
   EnvironmentId,
   PreviewSessionSnapshot,
   ScopedThreadRef,
+  ServerConfig,
   ThreadId,
 } from "@t3tools/contracts";
-import { AsyncResult } from "effect/reactivity";
+import { AsyncResult, type Atom, type AtomRegistry } from "effect/reactivity";
 
 import { isElectron } from "../../env";
 import { getClientSettings } from "../../hooks/useSettings";
@@ -30,6 +31,7 @@ import {
   previewNavStatus,
   previewStateAtom,
   previewThreadRefsAtom,
+  setActivePreviewTab,
   type ThreadPreviewState,
 } from "../../previewStateStore";
 import {
@@ -43,6 +45,7 @@ import { deviceEnvironment } from "../../state/device";
 import { primaryServerSettingsAtom } from "../../state/server";
 import { readEnvironmentSupportsServerBrowser } from "../../state/entities";
 import { environmentSummaries } from "../../state/presentation";
+import { environmentServerConfigsAtom } from "../../state/server";
 
 /**
  * Shows browsers an agent or another client revealed for a thread: floating
@@ -105,7 +108,11 @@ export function revealServerTabs(
  * preview sessions. Server-hosted sessions are only complete once the first
  * list has loaded; before that, a missing session is not a closed one.
  */
-export function followPreviewSessions(threadRef: ScopedThreadRef, state: ThreadPreviewState): void {
+export function followPreviewSessions(
+  threadRef: ScopedThreadRef,
+  state: ThreadPreviewState,
+  previous?: ThreadPreviewState,
+): void {
   if (readEnvironmentSupportsServerBrowser(threadRef.environmentId) && !state.listLoaded) return;
   const sessions = Object.values(state.sessions);
   // A preview the agent opened on a workspace app is that app's own tab, not a browser tab. Its
@@ -133,6 +140,17 @@ export function followPreviewSessions(threadRef: ScopedThreadRef, state: ThreadP
   const showBackgroundTabs =
     isElectron && appAtomRegistry.get(primaryServerSettingsAtom)?.aiBrowserEnabled !== false;
   const browserSessions = sessions.filter((session) => !appTabIds.has(session.tabId));
+  // A closed popup returns to the tab that opened it, while that tab is still open.
+  const openerTabIds = new Map<string, string>();
+  for (const closed of Object.values(previous?.sessions ?? {})) {
+    if (closed.openerTabId && !state.sessions[closed.tabId] && state.sessions[closed.openerTabId])
+      openerTabIds.set(closed.tabId, closed.openerTabId);
+  }
+  const panelSurface = selectActiveRightPanelSurface(
+    useRightPanelStore.getState().byThreadKey,
+    threadRef,
+  );
+  const panelTabId = panelSurface?.kind === "preview" ? panelSurface.resourceId : null;
   useRightPanelStore.getState().reconcileBrowserSurfaces(
     threadRef,
     browserSessions.map((session) => session.tabId),
@@ -140,19 +158,26 @@ export function followPreviewSessions(threadRef: ScopedThreadRef, state: ThreadP
       browserSessions
         .filter(
           (session) =>
-            session.runtime === "server" &&
-            session.reveal === false &&
-            !(showBackgroundTabs && session.backgroundAgentTab),
+            (session.runtime === "server" &&
+              session.reveal === false &&
+              !(showBackgroundTabs && session.backgroundAgentTab)) ||
+            state.closingTabIds.has(session.tabId),
         )
         .map((session) => session.tabId),
     ),
+    openerTabIds,
     showBackgroundTabs &&
       browserSessions.some((session) => session.reveal === false && session.backgroundAgentTab),
   );
   useRightPanelStore.getState().reconcileWorkspaceAppSurfaces(threadRef, [...appTabIds]);
+  const panelOpenerTabId = panelTabId ? openerTabIds.get(panelTabId) : undefined;
+  if (panelOpenerTabId) setActivePreviewTab(threadRef, panelOpenerTabId);
   const miniPlayer = usePreviewMiniPlayerStore.getState();
   const source = miniPlayer.byThreadKey[scopedThreadKey(threadRef)]?.source;
-  if (source?.kind === "browser" && !state.sessions[source.tabId]) miniPlayer.close(threadRef);
+  if (source?.kind !== "browser" || state.sessions[source.tabId]) return;
+  const openerTabId = openerTabIds.get(source.tabId);
+  if (openerTabId) miniPlayer.open(threadRef, browserMiniPlayerSource(openerTabId));
+  else miniPlayer.close(threadRef);
 }
 
 /**
@@ -188,8 +213,12 @@ function followThread(threadKey: string, threadRef: ScopedThreadRef): () => void
         autoShowFloatingPreview: getClientSettings().browserAutoShowFloatingPreview,
       });
     }
-    if (before.sessions !== next.sessions || before.listLoaded !== next.listLoaded) {
-      followPreviewSessions(threadRef, next);
+    if (
+      before.sessions !== next.sessions ||
+      before.listLoaded !== next.listLoaded ||
+      before.closingTabIds !== next.closingTabIds
+    ) {
+      followPreviewSessions(threadRef, next, before);
     }
   });
 }
@@ -234,6 +263,14 @@ export function applyDeviceSnapshot(
   const deviceFor = (session: DeviceServiceState["sessions"][number]) =>
     state.devices.find((entry) => entry.hostId === session.hostId && entry.id === session.deviceId);
 
+  const previous = deviceSessionBaselines.get(environmentId);
+  // Record the baseline before closing ended floats: closing the last floating device
+  // synchronously stops watching and deletes this baseline via `usePreviewMiniPlayerStore`.
+  deviceSessionBaselines.set(
+    environmentId,
+    new Set(state.sessions.filter((session) => deviceFor(session) !== undefined).map(sessionKey)),
+  );
+
   const miniPlayer = usePreviewMiniPlayerStore.getState();
   for (const [threadKey, entry] of Object.entries(miniPlayer.byThreadKey)) {
     if (entry.source.kind !== "device") continue;
@@ -242,11 +279,6 @@ export function applyDeviceSnapshot(
       miniPlayer.close(ref);
   }
 
-  const previous = deviceSessionBaselines.get(environmentId);
-  deviceSessionBaselines.set(
-    environmentId,
-    new Set(state.sessions.filter((session) => deviceFor(session) !== undefined).map(sessionKey)),
-  );
   if (!previous || options.sheetLayout) return;
   for (const session of state.sessions) {
     if (previous.has(sessionKey(session))) continue;
@@ -347,6 +379,17 @@ export function resetDeviceSessionBaselinesForTests(): void {
   deviceSessionBaselines.clear();
 }
 
+export function shouldWatchEnvironmentDevices(
+  config: ServerConfig | undefined,
+  hasFloatingDevice: boolean,
+): boolean {
+  return (
+    hasFloatingDevice ||
+    (config?.settings.enableDeviceSupport === true &&
+      config.settings.enableAgentDeviceAccess === true)
+  );
+}
+
 function watchEnvironmentDevices(environmentId: EnvironmentId): () => void {
   return appAtomRegistry.subscribe(
     deviceEnvironment.state({ environmentId, input: {} }),
@@ -362,10 +405,106 @@ function watchEnvironmentDevices(environmentId: EnvironmentId): () => void {
   );
 }
 
+export function startEnvironmentDeviceWatches(deps: {
+  readonly registry: AtomRegistry.AtomRegistry;
+  readonly connectedEnvironmentIdsAtom: Atom.Atom<ReadonlyArray<EnvironmentId>>;
+  readonly serverConfigsAtom: Atom.Atom<ReadonlyMap<EnvironmentId, ServerConfig>>;
+  readonly watchEnvironment: (environmentId: EnvironmentId) => () => void;
+}): () => void {
+  const watchedEnvironments = new Map<EnvironmentId, () => void>();
+  let syncing = false;
+  let needsResync = false;
+  let disposed = false;
+
+  const syncWatchedEnvironments = () => {
+    if (disposed) return;
+    if (syncing) {
+      needsResync = true;
+      return;
+    }
+    syncing = true;
+    try {
+      do {
+        if (disposed) return;
+        needsResync = false;
+        const connectedIds = deps.registry.get(deps.connectedEnvironmentIdsAtom);
+        const serverConfigs = deps.registry.get(deps.serverConfigsAtom);
+        const floatingEnvironments = new Set<EnvironmentId>();
+        for (const [threadKey, entry] of Object.entries(
+          usePreviewMiniPlayerStore.getState().byThreadKey,
+        )) {
+          if (entry.source.kind !== "device") continue;
+          const ref = parseScopedThreadKey(threadKey);
+          if (ref !== null) floatingEnvironments.add(ref.environmentId);
+        }
+        const desired = new Set<EnvironmentId>();
+        for (const environmentId of connectedIds) {
+          if (
+            shouldWatchEnvironmentDevices(
+              serverConfigs.get(environmentId),
+              floatingEnvironments.has(environmentId),
+            )
+          ) {
+            desired.add(environmentId);
+          }
+        }
+        for (const [environmentId, stop] of watchedEnvironments) {
+          if (desired.has(environmentId)) continue;
+          watchedEnvironments.delete(environmentId);
+          stop();
+          if (disposed) return;
+          if (needsResync) break;
+        }
+        if (needsResync) continue;
+        // Keep baselines across transient disconnects while watching stays demanded,
+        // but clear them whenever demand ends so a later restart does not diff stale sessions.
+        for (const environmentId of deviceSessionBaselines.keys()) {
+          if (
+            !shouldWatchEnvironmentDevices(
+              serverConfigs.get(environmentId),
+              floatingEnvironments.has(environmentId),
+            )
+          ) {
+            deviceSessionBaselines.delete(environmentId);
+          }
+        }
+        for (const environmentId of desired) {
+          if (watchedEnvironments.has(environmentId)) continue;
+          const stop = deps.watchEnvironment(environmentId);
+          if (disposed) {
+            stop();
+            return;
+          }
+          watchedEnvironments.set(environmentId, stop);
+          if (needsResync) break;
+        }
+      } while (needsResync);
+    } finally {
+      syncing = false;
+      needsResync = false;
+    }
+  };
+  const stopEnvironments = deps.registry.subscribe(
+    deps.connectedEnvironmentIdsAtom,
+    syncWatchedEnvironments,
+  );
+  const stopConfigs = deps.registry.subscribe(deps.serverConfigsAtom, syncWatchedEnvironments);
+  const stopMiniPlayers = usePreviewMiniPlayerStore.subscribe(syncWatchedEnvironments);
+  syncWatchedEnvironments();
+  return () => {
+    disposed = true;
+    stopEnvironments();
+    stopConfigs();
+    stopMiniPlayers();
+    for (const stop of watchedEnvironments.values()) stop();
+    watchedEnvironments.clear();
+  };
+}
+
 /**
- * Follows every thread's browser previews and every connected environment's
- * device sessions for the life of the page, not just the open thread's: an
- * agent in a background thread can open either.
+ * Follows every thread's browser previews and connected environments whose
+ * agent device access is enabled (or that currently float a device): an agent
+ * in a background thread can open either.
  */
 export function startAgentOpenedPreviews(): () => void {
   const followed = new Map<string, () => void>();
@@ -377,28 +516,15 @@ export function startAgentOpenedPreviews(): () => void {
   const stopIndex = appAtomRegistry.subscribe(previewThreadRefsAtom, followNewThreads, {
     immediate: true,
   });
-  const watchedEnvironments = new Map<EnvironmentId, () => void>();
-  const watchConnectedEnvironments = (environmentIds: ReadonlyArray<EnvironmentId>) => {
-    for (const [environmentId, stop] of watchedEnvironments) {
-      if (environmentIds.includes(environmentId)) continue;
-      stop();
-      watchedEnvironments.delete(environmentId);
-    }
-    for (const environmentId of environmentIds) {
-      if (!watchedEnvironments.has(environmentId)) {
-        watchedEnvironments.set(environmentId, watchEnvironmentDevices(environmentId));
-      }
-    }
-  };
-  const stopEnvironments = appAtomRegistry.subscribe(
-    environmentSummaries.connectedEnvironmentIdsAtom,
-    watchConnectedEnvironments,
-    { immediate: true },
-  );
+  const stopDeviceWatches = startEnvironmentDeviceWatches({
+    registry: appAtomRegistry,
+    connectedEnvironmentIdsAtom: environmentSummaries.connectedEnvironmentIdsAtom,
+    serverConfigsAtom: environmentServerConfigsAtom,
+    watchEnvironment: watchEnvironmentDevices,
+  });
   return () => {
     stopIndex();
-    stopEnvironments();
+    stopDeviceWatches();
     for (const stop of followed.values()) stop();
-    for (const stop of watchedEnvironments.values()) stop();
   };
 }
