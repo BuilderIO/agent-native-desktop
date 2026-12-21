@@ -25,12 +25,12 @@ describe("prefersHttpMcpTransport", () => {
       ),
     ).toBe(true);
   });
-});
+  it("uses HTTP for Hermes, which gives a stdio bridge only five seconds to connect", () => {
+    expect(prefersHttpMcpTransport(local("/Users/me/.local/bin/hermes", ["acp"]))).toBe(true);
+    expect(prefersHttpMcpTransport(local("C:\\tools\\hermes.exe", ["acp"]))).toBe(true);
+    expect(prefersHttpMcpTransport(local("/Users/me/.local/bin/hermes", ["chat"]))).toBe(false);
+  });
 
-it("uses HTTP for Hermes, which gives a stdio bridge only five seconds to connect", () => {
-  expect(prefersHttpMcpTransport(local("/Users/me/.local/bin/hermes", ["acp"]))).toBe(true);
-  expect(prefersHttpMcpTransport(local("C:\\tools\\hermes.exe", ["acp"]))).toBe(true);
-  expect(prefersHttpMcpTransport(local("/Users/me/.local/bin/hermes", ["chat"]))).toBe(false);
   it("keeps the stdio bridge for other local agents", () => {
     expect(
       prefersHttpMcpTransport(
