@@ -96,6 +96,16 @@ function restoreProgressTab(key: string, id: string) {
     restoreEditorTab(id, true);
 }
 
+// A sidebar click normally restores the saved layout, including a hidden chat.
+// For an approval in an app, reveal the conversation even on the current route.
+export function openAppApproval(router: AnyRouter, ref: ScopedThreadRef) {
+  const shell = readThreadShell(ref);
+  if (!shell?.hasPendingApprovals || !isLiveAppChat(shell)) return;
+  const key = scopedThreadKey(ref);
+  const layout = useLauncherThreads.getState().get(key) ?? readThreadLayout(key);
+  if (layout?.active?.startsWith("editor:")) return openModChat(router, ref);
+}
+
 export async function openModChat(
   router: AnyRouter,
   ref: ScopedThreadRef,
