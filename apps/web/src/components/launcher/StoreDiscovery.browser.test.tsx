@@ -237,8 +237,8 @@ it("installs a workspace app from search, uninstalls from the tile and Installed
   await expect.element(open).toBeVisible();
   await search.fill("");
   await tile.click({ button: "right" });
-  expect(screen.getByRole("menuitem", { name: "Hide", exact: true }).query()).toBeNull();
-  await screen.getByRole("menuitem", { name: "Uninstall..." }).click();
+  expect(page.getByRole("menuitem", { name: "Hide", exact: true }).query()).toBeNull();
+  await page.getByRole("menuitem", { name: "Uninstall..." }).click();
   await confirm();
   await expect.element(tile).not.toBeInTheDocument();
   await act(() => recordLaunch(mail));
@@ -250,7 +250,7 @@ it("installs a workspace app from search, uninstalls from the tile and Installed
   expect(get.query()).toBeNull();
   await search.fill("");
   await tile.click({ button: "right" });
-  await screen.getByRole("menuitem", { name: "Uninstall..." }).click();
+  await page.getByRole("menuitem", { name: "Uninstall..." }).click();
   await confirm();
   await expect.element(tile).not.toBeInTheDocument();
   await screen.rerender(launcher("store"));
