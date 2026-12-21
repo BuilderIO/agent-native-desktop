@@ -197,10 +197,15 @@ it("adds an editor, opens it without a chat bridge, and applies guides across vi
   const container = document.createElement("div");
   const root = createRoot(container);
 
-  const section = (tab: LauncherTab, query = "") =>
+  const section = (tab: LauncherTab, query = "", tileWidth: "20%" | "25%" = "25%") =>
     act(async () =>
       root.render(
-        <LauncherCatalog tab={tab} tileWidth="25%" query={query} hasWorkspaceResults={false} />,
+        <LauncherCatalog
+          tab={tab}
+          tileWidth={tileWidth}
+          query={query}
+          hasWorkspaceResults={false}
+        />,
       ),
     );
   const editor = (id = "excalidraw") =>
@@ -213,7 +218,7 @@ it("adds an editor, opens it without a chat bridge, and applies guides across vi
     await act(async () => button?.click());
   };
   try {
-    await section("store");
+    await section("store", "", "20%");
     const featured = container.querySelector<HTMLButtonElement>(
       '[aria-label="Open featured T3 Code"]',
     );
@@ -221,6 +226,8 @@ it("adds an editor, opens it without a chat bridge, and applies guides across vi
     await act(async () => featured!.click());
     expect(navigate).toHaveBeenCalledWith("LauncherEditor", { id: "t3" });
     navigate.mockClear();
+    await section("store");
+    expect(container.querySelector('[aria-label="Open featured T3 Code"]')).toBeNull();
     await select("Open T3 Code");
     expect(navigate).toHaveBeenCalledWith("LauncherEditor", { id: "t3" });
     await editor("t3");

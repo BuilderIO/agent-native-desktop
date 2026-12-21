@@ -157,7 +157,7 @@ export function LauncherCatalog(props: {
   return (
     <>
       {error}
-      {!props.query ? (
+      {!props.query && props.tileWidth === "20%" ? (
         <FeaturedApps
           installed={apps}
           disabled={disabled}
@@ -168,8 +168,8 @@ export function LauncherCatalog(props: {
         <View className="flex-row items-center gap-3 py-2">
           <AppArtwork id="t3" size={46} />
           <View className="flex-1 gap-1">
-            <Text className="text-base font-t3-bold text-foreground">T3 Code</Text>
-            <Text className="text-sm text-foreground-muted">
+            <Text className="font-t3-medium text-foreground">T3 Code</Text>
+            <Text className="text-xs text-foreground-muted">
               {macApps.has("t3") ? (
                 <T>Open the copy you saved on your Mac.</T>
               ) : (
@@ -191,7 +191,7 @@ export function LauncherCatalog(props: {
       {props.onPosthogSetup && "posthog analytics".includes(props.query) ? (
         <View className="flex-row items-center gap-3 py-2">
           <AppArtwork id="posthog" size={46} />
-          <Text className="flex-1 text-base font-t3-bold text-foreground">PostHog</Text>
+          <Text className="flex-1 font-t3-medium text-foreground">PostHog</Text>
           <Button
             size="compact"
             tone="secondary"

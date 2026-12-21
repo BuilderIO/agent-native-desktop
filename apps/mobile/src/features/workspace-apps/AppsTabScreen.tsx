@@ -5,13 +5,6 @@ import { MacPicker, useMacLibrary } from "./MacApps";
 import * as Haptics from "expo-haptics";
 import { useNavigation } from "@react-navigation/native";
 import { useRef, useState } from "react";
-import { useAtomValue } from "@effect/atom-react";
-import { AsyncResult } from "effect/reactivity";
-import { saveMobilePreferences, mobilePreferencesAtom } from "../../state/preferences";
-import { useAtomCommand } from "../../state/use-atom-command";
-import { ListToggleRow } from "../../components/ui/ListToggleRow";
-import { SettingsSection } from "../settings/components/SettingsSection";
-import { ScreenScrollView } from "../../components/ui/ScreenScrollView";
 import {
   Platform,
   Pressable,
@@ -20,7 +13,7 @@ import {
   useWindowDimensions,
   type TextInputInstance,
 } from "react-native";
-import { msg, T, useGT, useMessages } from "gt-react-native";
+import { T, useGT } from "gt-react-native";
 
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
@@ -34,14 +27,8 @@ import { NativeStackScreenOptions } from "../../native/StackHeader";
 import { useAiBrowserFlags } from "../browser/local/useAiBrowserFlags";
 import { AppArtwork } from "./AppArtwork";
 import { AppTile } from "./AppsHomeSection";
-import { ConnectWorkspaceSheet } from "./ConnectWorkspaceSheet";
 import { connectedWorkspacesStore } from "./connectedWorkspacesStore";
-import {
-  getReadyApps,
-  splitPinnedWorkspaceApps,
-  useWorkspaceAppGroups,
-  visibleLauncherApps,
-} from "./mobileApps";
+import { splitPinnedWorkspaceApps, useWorkspaceAppGroups, visibleLauncherApps } from "./mobileApps";
 import { pinnedAppsStore, usePinnedAppIds } from "./pinnedAppsStore";
 import { useOpenWorkspaceApp } from "./useOpenWorkspaceApp";
 
@@ -59,39 +46,12 @@ export function AppsTabScreen({ embedded = false }: { readonly embedded?: boolea
   const tileWidth = wideGrid ? "20%" : "25%";
   const searchRef = useRef<TextInputInstance>(null);
   const [query, setQuery] = useState("");
-  const [connectOpen, setConnectOpen] = useState(false);
   const [showPosthog, setShowPosthog] = useState(false);
   const [tab, setTab] = useState<LauncherTab>("library");
-  const [showRecipes, setShowRecipes] = useState(false);
-
-  if (showRecipes) {
-    return <MobileRecipesScreen onBack={() => setShowRecipes(false)} />;
-  }
-
-  const recipeCard = (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel={gt`Open Recipes`}
-      onPress={() => setShowRecipes(true)}
-      className="flex-row items-center justify-between rounded-2xl border border-border bg-card px-4 py-3 active:opacity-80"
-    >
-      <View className="gap-0.5">
-        <Text className="text-sm font-t3-bold text-foreground">
-          <T>Recipes</T>
-        </Text>
-        <Text className="text-xs text-foreground-muted">
-          <T>Ready-to-customize workflows</T>
-        </Text>
-      </View>
-      <SymbolView
-        name="chevron.right"
-        size={13}
-        tintColorClassName="accent-icon-muted"
-        type="monochrome"
-      />
-    </Pressable>
-  );
-
+  const selectTab = (next: LauncherTab) => {
+    setTab(next);
+    setQuery("");
+  };
   const trimmed = query.trim().toLowerCase();
   // Keep the disconnect menu reachable when all compatible apps are pinned or filtered out.
   const keepConnectedWorkspaces = launcherEnabled && tab === "library" && !trimmed;
@@ -148,47 +108,28 @@ export function AppsTabScreen({ embedded = false }: { readonly embedded?: boolea
   const controls = deriveFullWidthBottomBarInsets(rail);
   const addTile = (
     <View style={{ width: tileWidth }} className="items-center py-2.5">
-      <Menu
-        shouldOpenOnLongPress={false}
+      <Pressable
+        accessibilityRole="button"
         accessibilityLabel={gt`Add`}
-        actions={[
-          ...(launcherEnabled
-            ? [
-                { id: "store", title: gt`App Store`, image: "bag" },
-                { id: "mods", title: gt`Mods`, image: "puzzlepiece.extension" },
-                ...(Platform.OS === "ios"
-                  ? [{ id: "mac", title: gt`Connect Mac`, image: "desktopcomputer" }]
-                  : []),
-              ]
-            : []),
-          { id: "workspace", title: gt`Connect workspace`, image: "plus" },
-          ...(launcherEnabled ? [{ id: "recipes", title: gt`Recipes`, image: "book" }] : []),
-        ]}
-        onPressAction={({ nativeEvent }) => {
-          const id = nativeEvent.event;
-          if (id === "store" || id === "mods") {
-            setTab(id);
-            setQuery("");
-          }
-          if (id === "workspace") setConnectOpen(true);
-          if (id === "mac") connectMac();
-          if (id === "recipes") setShowRecipes(true);
+        accessibilityHint={gt`App Store`}
+        className="w-[72px] items-center gap-1.5 active:opacity-75"
+        onPress={() => {
+          void Haptics.selectionAsync().catch(() => {});
+          selectTab("store");
         }}
       >
-        <View className="w-[72px] items-center gap-1.5">
-          <View className="size-14 items-center justify-center rounded-2xl bg-subtle">
-            <SymbolView
-              name="plus"
-              size={24}
-              tintColorClassName="accent-icon-muted"
-              type="monochrome"
-            />
-          </View>
-          <Text className="text-xs font-t3-medium text-foreground-muted">
-            <T>Add</T>
-          </Text>
+        <View className="size-14 items-center justify-center rounded-2xl bg-subtle">
+          <SymbolView
+            name="plus"
+            size={24}
+            tintColorClassName="accent-icon-muted"
+            type="monochrome"
+          />
         </View>
-      </Menu>
+        <Text className="text-xs font-t3-medium text-foreground-muted">
+          <T>Add</T>
+        </Text>
+      </Pressable>
     </View>
   );
   const workspaceTiles = gridApps.map((app) => (
@@ -202,20 +143,33 @@ export function AppsTabScreen({ embedded = false }: { readonly embedded?: boolea
     </View>
   ));
   const tabs =
-    launcherEnabled && !home ? (
-      <SegmentedControl<LauncherTab>
-        role="tab"
-        options={[
-          { value: "library", label: gt`My Apps` },
-          { value: "store", label: gt`App Store` },
-          { value: "mods", label: gt`Mods` },
-        ]}
-        selected={tab}
-        onSelect={(next) => {
-          setTab(next);
-          setQuery("");
-        }}
-      />
+    launcherEnabled && tab !== "library" ? (
+      <View className="flex-row items-center gap-3">
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={gt`Back to Apps`}
+          className="size-10 items-center justify-center rounded-full bg-subtle active:opacity-70"
+          onPress={() => selectTab("library")}
+        >
+          <SymbolView
+            name="chevron.left"
+            size={16}
+            tintColorClassName="accent-icon"
+            type="monochrome"
+          />
+        </Pressable>
+        <View className="flex-1">
+          <SegmentedControl<"store" | "mods">
+            role="tab"
+            options={[
+              { value: "store", label: gt`App Store` },
+              { value: "mods", label: gt`Mods` },
+            ]}
+            selected={tab}
+            onSelect={selectTab}
+          />
+        </View>
+      </View>
     ) : null;
   return (
     <>
@@ -247,7 +201,6 @@ export function AppsTabScreen({ embedded = false }: { readonly embedded?: boolea
           style={wideGrid ? { width: "100%", maxWidth: 560, alignSelf: "center" } : undefined}
         >
           {!embedded ? tabs : null}
-          {!launcherEnabled ? recipeCard : null}
           {showSearch ? (
             <View className="flex-row items-center gap-2">
               <SearchField
@@ -260,6 +213,30 @@ export function AppsTabScreen({ embedded = false }: { readonly embedded?: boolea
                 onChangeText={setQuery}
               />
             </View>
+          ) : null}
+          {tab === "store" && !trimmed && !library.mac && Platform.OS === "ios" ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={gt`Connect Mac`}
+              onPress={connectMac}
+              className="flex-row items-center gap-3 rounded-2xl bg-subtle px-4 py-3 active:opacity-70"
+            >
+              <SymbolView
+                name="desktopcomputer"
+                size={19}
+                tintColorClassName="accent-icon"
+                type="monochrome"
+              />
+              <Text className="flex-1 text-sm font-t3-medium text-foreground">
+                <T>Connect Mac</T>
+              </Text>
+              <SymbolView
+                name="chevron.right"
+                size={12}
+                tintColorClassName="accent-icon-muted"
+                type="monochrome"
+              />
+            </Pressable>
           ) : null}
           {home ? <MacPicker library={library} /> : null}
           {launcherEnabled ? (
@@ -375,7 +352,6 @@ export function AppsTabScreen({ embedded = false }: { readonly embedded?: boolea
                   ))}
             </>
           )}
-          {!launcherEnabled && !trimmed ? addTile : null}
         </View>
       </ScrollView>
       {showPosthog ? (
@@ -404,140 +380,6 @@ export function AppsTabScreen({ embedded = false }: { readonly embedded?: boolea
           </ScrollView>
         </Sheet>
       ) : null}
-      {connectOpen ? (
-        <ConnectWorkspaceSheet
-          onConnected={(connected) => {
-            const target =
-              getReadyApps().find(
-                (candidate) =>
-                  candidate.workspaceId === connected.workspaceId &&
-                  candidate.baseUrl.endsWith("/dispatch"),
-              ) ??
-              getReadyApps().find((candidate) => candidate.workspaceId === connected.workspaceId);
-            if (target) open(target);
-          }}
-          onClose={() => setConnectOpen(false)}
-        />
-      ) : null}
     </>
-  );
-}
-
-const MOBILE_RECIPES = [
-  {
-    id: "recipe-meeting-notes-to-todos",
-    title: msg("Meeting notes to To-Dos"),
-    apps: msg("Granola or Meeting Notes · Tasks"),
-    description: msg(
-      "After a meeting, suggest prioritized To-Dos from your notes. Review the suggestions before adding them to Tasks.",
-    ),
-    prompt: msg(
-      "Help me customize the Meeting notes to To-Dos recipe. After a meeting in Granola or the built-in meeting recorder, suggest prioritized To-Dos in Advisor. Only add them to Tasks after I click Yes.",
-    ),
-  },
-  {
-    id: "recipe-slack-requests-to-todos",
-    title: msg("Slack requests to To-Dos"),
-    apps: msg("Slack · Tasks"),
-    description: msg(
-      "Collect requests directed to you in a Slack follow-ups list, with links back to each message.",
-    ),
-    prompt: msg(
-      "Help me customize the Slack requests to To-Dos recipe. Add requests directed to me to a Slack follow-ups list in Tasks, include a deep link to each Slack message, and complete an item when I reply that it is done or mark it off.",
-    ),
-  },
-  {
-    id: "recipe-vip-mail-slack-alerts",
-    title: msg("VIP Mail & Slack Alerts"),
-    apps: msg("Mail · Slack · Advisor"),
-    description: msg(
-      "Surface urgent messages from important people and direct mentions in Advisor.",
-    ),
-    prompt: msg(
-      "Help me customize the VIP Mail & Slack Alerts recipe. Monitor incoming Mail and Slack for urgent human messages and direct mentions, and surface high-priority items in Advisor.",
-    ),
-  },
-  {
-    id: "recipe-morning-rollup",
-    title: msg("Morning Rollup"),
-    apps: msg("Slack · Mail · Tasks · Calendar"),
-    description: msg(
-      "Start the day with high-priority Slack messages, prioritized emails, and today’s key tasks and meetings.",
-    ),
-    prompt: msg(
-      "Help me customize the Morning Rollup recipe. Each morning, summarize my high-priority Slack messages, prioritized emails, and today's key tasks and meetings in one concise rollup.",
-    ),
-  },
-] as const;
-
-function MobileRecipesScreen(props: { readonly onBack: () => void }) {
-  const gt = useGT();
-  const m = useMessages();
-  const navigation = useNavigation();
-  const preferences = useAtomValue(mobilePreferencesAtom);
-  const savePreferences = useAtomCommand(saveMobilePreferences);
-  const enabled = AsyncResult.isSuccess(preferences)
-    ? (preferences.value.enabledRecipes ?? [])
-    : [];
-  return (
-    <ScreenScrollView
-      contentInsetAdjustmentBehavior="automatic"
-      contentContainerClassName="gap-4 px-5 pb-32 pt-4"
-    >
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel={gt`Back to Apps`}
-        onPress={props.onBack}
-        className="self-start rounded-full bg-subtle px-3 py-2"
-      >
-        <Text className="text-sm font-t3-medium text-foreground">
-          <T>Back to Apps</T>
-        </Text>
-      </Pressable>
-      <View className="gap-1">
-        <Text className="text-2xl font-t3-bold text-foreground">
-          <T>Recipes</T>
-        </Text>
-        <Text className="text-sm leading-normal text-foreground-muted">
-          <T>Connect your apps with ready-to-customize workflows.</T>
-        </Text>
-      </View>
-      <SettingsSection title={gt`Built-in recipes`}>
-        {MOBILE_RECIPES.map((recipe) => (
-          <View
-            key={recipe.id}
-            className="gap-2 border-b border-border-subtle px-1 py-3 last:border-b-0"
-          >
-            <ListToggleRow
-              label={m(recipe.title)}
-              description={m(recipe.description)}
-              icon="point.3.connected.trianglepath.dotted"
-              value={enabled.includes(recipe.id)}
-              disabled={!AsyncResult.isSuccess(preferences) || preferences.waiting}
-              onValueChange={(value) => {
-                const next = value
-                  ? [...enabled, recipe.id]
-                  : enabled.filter((id) => id !== recipe.id);
-                void savePreferences({ enabledRecipes: next });
-              }}
-            />
-            <Text className="px-3 text-xs text-foreground-muted">{m(recipe.apps)}</Text>
-            <Button
-              label={gt`Ask Advisor`}
-              icon="robot"
-              size="compact"
-              tone="secondary"
-              onPress={() => navigation.navigate("NewTaskProject", { prompt: m(recipe.prompt) })}
-            />
-          </View>
-        ))}
-      </SettingsSection>
-      <Text className="text-xs leading-normal text-foreground-muted">
-        <T>
-          Enabling saves your recipe selection on this device. Automated actions will be available
-          when recipe support ships.
-        </T>
-      </Text>
-    </ScreenScrollView>
   );
 }
