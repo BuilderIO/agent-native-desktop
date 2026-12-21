@@ -311,27 +311,25 @@ export const makeAssistantHome = Effect.fn("assistantHome.make")(function* (assi
     directory: string,
     prefix: ReadonlyArray<string>,
   ): Effect.fn.Return<ReadonlyArray<string>, AlwaysOnError> {
-    return yield* Effect.gen(function* () {
-      const entries = yield* fs
-        .readDirectory(directory)
-        .pipe(Effect.mapError((cause) => unreadable("skills", cause)));
-      const found: string[] = [];
-      for (const entry of entries.toSorted()) {
-        if (entry.startsWith(".") || !SKILL_SEGMENT.test(entry)) continue;
-        const entryPath = path.join(directory, entry);
-        const info = yield* fs.stat(entryPath).pipe(Effect.orElseSucceed(() => null));
-        if (info?.type !== "Directory") continue;
-        const segments = [...prefix, entry];
-        if (
-          yield* fs.exists(path.join(entryPath, SKILL_FILE)).pipe(Effect.orElseSucceed(() => false))
-        ) {
-          found.push(segments.join("/"));
-        } else if (segments.length < SKILL_SEARCH_DEPTH) {
-          found.push(...(yield* findSkillIds(entryPath, segments)));
-        }
+    const entries = yield* fs
+      .readDirectory(directory)
+      .pipe(Effect.mapError((cause) => unreadable("skills", cause)));
+    const found: string[] = [];
+    for (const entry of entries.toSorted()) {
+      if (entry.startsWith(".") || !SKILL_SEGMENT.test(entry)) continue;
+      const entryPath = path.join(directory, entry);
+      const info = yield* fs.stat(entryPath).pipe(Effect.orElseSucceed(() => null));
+      if (info?.type !== "Directory") continue;
+      const segments = [...prefix, entry];
+      if (
+        yield* fs.exists(path.join(entryPath, SKILL_FILE)).pipe(Effect.orElseSucceed(() => false))
+      ) {
+        found.push(segments.join("/"));
+      } else if (segments.length < SKILL_SEARCH_DEPTH) {
+        found.push(...(yield* findSkillIds(entryPath, segments)));
       }
-      return found;
-    });
+    }
+    return found;
   });
 
   const skillList: Effect.Effect<AlwaysOnSkillListResult, AlwaysOnError> = Effect.gen(function* () {

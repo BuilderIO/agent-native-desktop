@@ -1597,11 +1597,6 @@ export const ServerSettings = Schema.Struct({
   hideTaggedThreads: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   /** Beta: guest links for this machine's threads. Off refuses new links and pauses existing ones. */
   guestSharingEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
-  /**
-   * Beta: links to the user's other machines, both ways. Off refuses new links, calls over links
-   * and tasks on another machine; tasks already running there finish.
-   */
-  linkedEnvironmentsEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   localAppEditingEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   /**
    * Beta: thread groups, for this machine's threads on every client and for its agents. Off hides
@@ -1614,8 +1609,8 @@ export const ServerSettings = Schema.Struct({
   workflowSkippedRunsKept: WorkflowSkippedRunsKept.pipe(
     Schema.withDecodingDefault(Effect.succeed(DEFAULT_WORKFLOW_SKIPPED_RUNS_KEPT)),
   ),
-  /** Beta: Claude and Codex predict the next prompt after completed turns. Codex follows a change at once; open Claude threads after they restart. */
-  promptSuggestionsEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
+  /** Claude and Codex predict the next prompt after completed turns. On unless stored false; see `ServerSettingsFullWire`. Codex follows a change at once; open Claude threads after they restart. */
+  promptSuggestionsEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   showLabsApps: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   /** Labs: include the Pick Apps and Starter Mods steps in first-run onboarding. */
   enableAppsAndModsOnboarding: Schema.Boolean.pipe(
@@ -1675,6 +1670,10 @@ export const ServerSettings = Schema.Struct({
   mcpGatewayEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   /** MCP servers whose sign-in notice the user turned off; new threads no longer show it. */
   dismissedMcpSignIns: Schema.Array(Schema.String).pipe(
+    Schema.withDecodingDefault(Effect.succeed([])),
+  ),
+  /** MCP servers from the agents' own configs that T3's agent sessions skip, by name. */
+  disabledAgentMcpServers: Schema.Array(Schema.String).pipe(
     Schema.withDecodingDefault(Effect.succeed([])),
   ),
   sidebarAutoSettleKeepPullRequests: Schema.Boolean.pipe(
@@ -1806,6 +1805,15 @@ export const ServerSettings = Schema.Struct({
 export type ServerSettings = typeof ServerSettings.Type;
 
 export const DEFAULT_SERVER_SETTINGS: ServerSettings = Schema.decodeSync(ServerSettings)({});
+
+/**
+ * Full settings as a server sends them. Servers older than prompt suggestions omit that key and
+ * lack its RPC, so a missing key stays off. Sparse settings keep the `ServerSettings` default.
+ */
+export const ServerSettingsFullWire = ServerSettings.mapFields((fields) => ({
+  ...fields,
+  promptSuggestionsEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
+}));
 
 export const SparseServerSettings = Schema.Record(Schema.String, Schema.Unknown);
 export type SparseServerSettings = typeof SparseServerSettings.Type;
@@ -1951,7 +1959,11 @@ function stripDefaultEncodedServerSettings(
 
 function hydrateSparseEncodedServerSettings(sparse: SparseServerSettings): Record<string, unknown> {
   const derivedLegacy = deriveLegacyProjectOverridesEncoded(sparse.projectSettingsOverrides);
-  const hydrated: Record<string, unknown> = { ...sparse };
+  // Sparse replies decode through `ServerSettingsFullWire`, whose missing key means an old server.
+  const hydrated: Record<string, unknown> = {
+    promptSuggestionsEnabled: DEFAULT_SERVER_SETTINGS.promptSuggestionsEnabled,
+    ...sparse,
+  };
   for (const key of LEGACY_PROJECT_OVERRIDE_KEYS) {
     if (!Object.hasOwn(hydrated, key) && Object.keys(derivedLegacy[key]).length > 0) {
       hydrated[key] = derivedLegacy[key];
@@ -2012,7 +2024,7 @@ const ParsedJsonSettings = Schema.declare((_: unknown): _ is unknown => true, {
   toCodecJson: () => undefined,
 });
 
-const ServerSettingsWireSchema = ServerSettings.mapFields((fields) => ({
+const ServerSettingsWireSchema = ServerSettingsFullWire.mapFields((fields) => ({
   ...fields,
   sparseWire: Schema.optionalKey(Schema.Literal(true)),
 }));
@@ -2363,7 +2375,6 @@ export const ServerSettingsPatch = Schema.Struct({
   hiddenThreadTags: Schema.optionalKey(Schema.Array(Schema.String)),
   hideTaggedThreads: Schema.optionalKey(Schema.Boolean),
   guestSharingEnabled: Schema.optionalKey(Schema.Boolean),
-  linkedEnvironmentsEnabled: Schema.optionalKey(Schema.Boolean),
   localAppEditingEnabled: Schema.optionalKey(Schema.Boolean),
   threadGroupsEnabled: Schema.optionalKey(Schema.Boolean),
   workflowsEnabled: Schema.optionalKey(Schema.Boolean),
@@ -2385,6 +2396,7 @@ export const ServerSettingsPatch = Schema.Struct({
   browserSitePolicies: Schema.optionalKey(Schema.Record(Schema.String, BrowserSitePolicy)),
   mcpGatewayEnabled: Schema.optionalKey(Schema.Boolean),
   dismissedMcpSignIns: Schema.optionalKey(Schema.Array(Schema.String)),
+  disabledAgentMcpServers: Schema.optionalKey(Schema.Array(Schema.String)),
   backgroundActivity: Schema.optionalKey(
     Schema.Struct({
       schemaVersion: Schema.optionalKey(Schema.Literal(1)),

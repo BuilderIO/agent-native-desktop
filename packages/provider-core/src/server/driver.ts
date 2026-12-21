@@ -94,6 +94,8 @@ export interface ProviderInstance {
     readonly userPrompt: string;
     readonly modelSelection: ModelSelection;
   }) => Stream.Stream<string, TextGenerationError>;
+  /** Its text generation can investigate a checkout read-only, which review guides need. */
+  readonly investigatesCheckout?: boolean;
   readonly auth?: ProviderAuthController;
   readonly acpSessionManagement?: {
     readonly listSessions: (input: {

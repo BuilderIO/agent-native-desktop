@@ -675,6 +675,12 @@ const make = Effect.gen(function* () {
     if (unavailableRevisions.has(entry.app)) return Option.none();
     const active = mutations.get(entry.app);
     const bytes = yield* store.get(secretName(entry.app)).pipe(
+      Effect.tapError((cause) =>
+        Effect.logDebug("AgentNativeApps.storedConnection read failed", {
+          app: entry.app,
+          cause,
+        }),
+      ),
       Effect.mapError(
         () =>
           new AgentNativeAppError({
@@ -945,75 +951,77 @@ const make = Effect.gen(function* () {
         : undefined;
     const apps = isAppsListRequest(input.message) ? [] : yield* registrations();
     const deterministic = matchManifestIntent(input.message, apps, input.openApp);
-    const rawResult: AppIntentRouteResult = isAppsListRequest(input.message)
-      ? { status: "ok", app: workspaceDispatch?.app ?? "dispatch", paneChoice: true }
-      : deterministic
-        ? {
-            status: "ok",
-            app: deterministic.app,
-            ...(deterministic.paneChoice ? { paneChoice: true } : {}),
-          }
-        : yield* Effect.gen(function* () {
-            const dispatches = [
-              ...(dispatchEntry ? [dispatchEntry] : []),
-              ...entries.filter((entry) => entry.app.endsWith(":dispatch")),
-            ];
-            const results = yield* Effect.forEach(
-              dispatches,
-              (entry) =>
-                Effect.gen(function* () {
-                  const connection = yield* stored(entry);
-                  if (Option.isNone(connection)) return undefined;
-                  const prefix = entry.app.endsWith(":dispatch") ? entry.app.slice(0, -8) : "";
-                  const openApp = input.openApp;
-                  const scopedOpen =
-                    openApp && (prefix === "" ? !openApp.includes(":") : openApp.startsWith(prefix))
-                      ? openApp.slice(prefix.length)
-                      : undefined;
-                  const inScope = openApp ? scopedOpen !== undefined : prefix === "";
-                  const { openApp: _openApp, previousTurn, ...rest } = input;
-                  const context = inScope && previousTurn !== undefined ? { previousTurn } : {};
-                  const reply = yield* withConnection(entry, connection.value, (signal) =>
-                    callAppTool(
-                      connection.value,
-                      ROUTE_ACTION,
-                      routeActionArgs({
-                        ...rest,
-                        ...context,
-                        ...(scopedOpen ? { openApp: scopedOpen } : {}),
-                      }),
-                      fetch,
-                      AbortSignal.any([signal, AbortSignal.timeout(ROUTE_TIMEOUT_MS)]),
-                    ),
-                  ).pipe(
-                    Effect.map(routeResultFromCall),
-                    Effect.catch((error) => Effect.succeed(routeResultFromError(error))),
-                  );
-                  if (reply.status !== "ok" || reply.app === "none") return reply;
-                  const candidate = apps.find(
-                    (app) =>
-                      app.app === prefix + reply.app ||
-                      (app.app.startsWith(prefix) &&
-                        new URL(app.url).pathname.split("/").at(-1) === reply.app &&
-                        (prefix !== "" || !app.app.includes(":"))),
-                  );
-                  return candidate ? { ...reply, app: candidate.app } : undefined;
+    let rawResult: AppIntentRouteResult;
+    if (isAppsListRequest(input.message)) {
+      rawResult = { status: "ok", app: workspaceDispatch?.app ?? "dispatch", paneChoice: true };
+    } else if (deterministic) {
+      rawResult = {
+        status: "ok",
+        app: deterministic.app,
+        ...(deterministic.paneChoice ? { paneChoice: true } : {}),
+      };
+    } else {
+      const dispatches = [
+        ...(dispatchEntry ? [dispatchEntry] : []),
+        ...entries.filter((entry) => entry.app.endsWith(":dispatch")),
+      ];
+      const results = yield* Effect.forEach(
+        dispatches,
+        (entry) =>
+          Effect.gen(function* () {
+            const connection = yield* stored(entry);
+            if (Option.isNone(connection)) return undefined;
+            const prefix = entry.app.endsWith(":dispatch") ? entry.app.slice(0, -8) : "";
+            const openApp = input.openApp;
+            const scopedOpen =
+              openApp && (prefix === "" ? !openApp.includes(":") : openApp.startsWith(prefix))
+                ? openApp.slice(prefix.length)
+                : undefined;
+            const inScope = openApp ? scopedOpen !== undefined : prefix === "";
+            const { openApp: _openApp, previousTurn, ...rest } = input;
+            const context = inScope && previousTurn !== undefined ? { previousTurn } : {};
+            const reply = yield* withConnection(entry, connection.value, (signal) =>
+              callAppTool(
+                connection.value,
+                ROUTE_ACTION,
+                routeActionArgs({
+                  ...rest,
+                  ...context,
+                  ...(scopedOpen ? { openApp: scopedOpen } : {}),
                 }),
-              { concurrency: 12 },
+                fetch,
+                AbortSignal.any([signal, AbortSignal.timeout(ROUTE_TIMEOUT_MS)]),
+              ),
+            ).pipe(
+              Effect.map(routeResultFromCall),
+              Effect.catch((error) => Effect.succeed(routeResultFromError(error))),
             );
-            const proposals = results.flatMap((reply) =>
-              reply?.status === "ok" && reply.app !== "none" ? [reply] : [],
+            if (reply.status !== "ok" || reply.app === "none") return reply;
+            const candidate = apps.find(
+              (app) =>
+                app.app === prefix + reply.app ||
+                (app.app.startsWith(prefix) &&
+                  new URL(app.url).pathname.split("/").at(-1) === reply.app &&
+                  (prefix !== "" || !app.app.includes(":"))),
             );
-            if (proposals.length === 1) return proposals[0]!;
-            if (proposals.length > 1 || results.some((reply) => reply?.status === "ok"))
-              return { status: "ok" as const, app: "none" };
-            return (
-              results.find((reply) => reply !== undefined) ?? {
-                status: "not_configured" as const,
-                reason: "dispatch_not_connected",
-              }
-            );
-          });
+            return candidate ? { ...reply, app: candidate.app } : undefined;
+          }),
+        { concurrency: 12 },
+      );
+      const proposals = results.flatMap((reply) =>
+        reply?.status === "ok" && reply.app !== "none" ? [reply] : [],
+      );
+      if (proposals.length === 1) {
+        rawResult = proposals[0]!;
+      } else if (proposals.length > 1 || results.some((reply) => reply?.status === "ok")) {
+        rawResult = { status: "ok" as const, app: "none" };
+      } else {
+        rawResult = results.find((reply) => reply !== undefined) ?? {
+          status: "not_configured" as const,
+          reason: "dispatch_not_connected",
+        };
+      }
+    }
     // Drop a route that names an app whose workspace was removed while routing was in flight.
     const result: AppIntentRouteResult =
       rawResult.status === "ok" &&

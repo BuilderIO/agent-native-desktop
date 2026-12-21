@@ -14,10 +14,11 @@ import {
 
 const requireComputerUse = McpInvocationContext.requireThreadMcpCapability("computer-use").pipe(
   Effect.mapError(
-    () =>
+    (cause) =>
       new ComputerUseError({
         reason:
           "Computer use is turned off for this environment. Ask the user to turn it on in Settings > Labs; it applies when the agent session next starts, such as in a new thread.",
+        cause,
       }),
   ),
 );

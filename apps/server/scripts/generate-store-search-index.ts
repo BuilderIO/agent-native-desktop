@@ -30,7 +30,9 @@ const profilesJson = Schema.fromJsonString(Schema.Record(Schema.String, Schema.S
 const decodeProfiles = Schema.decodeUnknownEffect(profilesJson);
 const encodeProfiles = Schema.encodeEffect(profilesJson);
 const decodeResponse = Schema.decodeUnknownEffect(Response);
-class InvalidIndex extends Schema.TaggedError<InvalidIndex>()("InvalidIndex", {}) {}
+class InvalidIndex extends Schema.TaggedError<InvalidIndex>()("InvalidIndex", {
+  cause: Schema.optional(Schema.Defect()),
+}) {}
 
 const requestProfiles = Effect.fn("StoreSearch.requestProfiles")(function* () {
   const key = yield* Config.Redacted("OPENAI_API_KEY");
@@ -49,7 +51,7 @@ const requestProfiles = Effect.fn("StoreSearch.requestProfiles")(function* () {
     Effect.flatMap((response) => response.json),
     Effect.flatMap(decodeResponse),
     Effect.timeout("3 minutes"),
-    Effect.mapError(() => new InvalidIndex()),
+    Effect.mapError((cause) => new InvalidIndex({ cause })),
   );
   return response.output.flatMap((item) => item.content?.map((part) => part.text) ?? []).join("");
 });
@@ -69,7 +71,9 @@ export const generateStoreSearchIndex = Effect.fn("StoreSearch.generateStoreSear
           "packages/mods/desktop/store/storeSearchIndex.json",
         );
     const json = check ? yield* fs.readFileString(target) : yield* requestProfiles();
-    const profiles = yield* decodeProfiles(json).pipe(Effect.mapError(() => new InvalidIndex()));
+    const profiles = yield* decodeProfiles(json).pipe(
+      Effect.mapError((cause) => new InvalidIndex({ cause })),
+    );
     const keys = Object.keys(catalog);
     if (
       Object.keys(profiles).length !== keys.length ||

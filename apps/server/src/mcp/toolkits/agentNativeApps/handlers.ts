@@ -1343,6 +1343,9 @@ export const layerImages = McpToolAccess.toLayer(AppImageToolkit, {
   agent_native_screenshot: McpToolAccess.readsAsCaller(() =>
     Effect.gen(function* () {
       const scope = yield* McpInvocationContext.requireThreadMcpCapability("preview").pipe(
+        Effect.tapError((cause) =>
+          Effect.logDebug("Desktop app pane capability denied", { cause }),
+        ),
         Effect.mapError(
           () =>
             new OrchestratorMcpFailure({
@@ -2970,6 +2973,9 @@ export const layerPosthogChart = McpToolAccess.toLayer(PosthogChartToolkit, {
   agent_native_selected_chart: McpToolAccess.readsAsCaller(() =>
     Effect.gen(function* () {
       const scope = yield* McpInvocationContext.requireThreadMcpCapability("preview").pipe(
+        Effect.tapError((cause) =>
+          Effect.logDebug("Desktop app pane capability denied", { cause }),
+        ),
         Effect.mapError(
           () =>
             new OrchestratorMcpFailure({
