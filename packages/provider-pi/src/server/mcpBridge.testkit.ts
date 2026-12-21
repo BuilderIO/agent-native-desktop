@@ -65,6 +65,7 @@ export async function loadMcpBridge(
     readonly cwd?: string;
     readonly workspaceAppsFile?: string;
     readonly modern?: boolean;
+    readonly browserToolsAvailable?: boolean;
     readonly result?: unknown;
     readonly toolSearchAvailable?: boolean;
     readonly localTools?: ReadonlyArray<{
@@ -124,6 +125,7 @@ export async function loadMcpBridge(
       cwd: () => options.cwd ?? process.cwd(),
       platform: NodePath.sep === "\\" ? "win32" : "posix",
       env: {
+        T3_MCP_BROWSER_TOOLS: options.browserToolsAvailable ? "1" : "0",
         ...(options.withoutMcp
           ? {}
           : {

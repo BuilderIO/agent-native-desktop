@@ -49,6 +49,7 @@ function navigationFixture(origin: string) {
     pickFiles: () => Effect.die("unused"),
     showMessageBox: () => Effect.die("unused"),
     showSaveDialog: () => Effect.succeedNone,
+    showMessageBoxSync: () => Effect.succeed(0),
     showErrorBox: () => Effect.void,
   });
   return Effect.gen(function* () {
