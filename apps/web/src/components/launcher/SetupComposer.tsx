@@ -107,9 +107,11 @@ function SetupComposer({
   });
   const connecting = useRef(false);
   const connect = async () => {
-    if (connecting.current) return false;
+    if (connecting.current) return;
     connecting.current = true;
     const anchor = shell.current?.querySelector<HTMLElement>("[data-chat-provider-unavailable]");
+    // Keyboard submission can leave the anchor clipped, which hides the account picker.
+    anchor?.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "instant" });
     return connectForCustomization(appId, name, anchor ?? undefined).finally(() => {
       connecting.current = false;
     });
@@ -225,14 +227,25 @@ function SetupComposer({
               onCompactContext={noop}
               onSend={async (e) => {
                 e?.preventDefault();
-                const data = composer.current?.getSendContext();
                 const current = useComposerDraftStore.getState().getComposerDraft(id);
-                if (!data || !current || !composerDraftHasUserContent(current) || disabled || busy)
-                  return;
-                // Keep the draft editable while choosing an account. Only resume the
-                // exact submission that opened the picker on this setup page.
-                if (!hasAppProvider() && !(await connect())) return;
                 if (
+                  !current ||
+                  !composerDraftHasUserContent(current) ||
+                  disabled ||
+                  busy ||
+                  connecting.current
+                )
+                  return;
+                // Read the live composer after sign-in. If the picker is still
+                // closing, use the verified account instead of a draft default.
+                const needsConnection = !providers.length || !hasAppProvider();
+                const connected = needsConnection ? await connect() : undefined;
+                if (needsConnection && !connected) return;
+                const visible = composer.current?.getSendContext().selectedModelSelection;
+                const model =
+                  connected && visible?.instanceId !== connected.instanceId ? connected : visible;
+                if (
+                  !model ||
                   !shell.current ||
                   useComposerDraftStore.getState().getComposerDraft(id) !== current
                 )
@@ -240,7 +253,7 @@ function SetupComposer({
                 onContinue({
                   id,
                   draft: current,
-                  model: providers.length ? data.selectedModelSelection : undefined,
+                  model,
                 });
               }}
               onSteerNextQueuedMessage={() => false}

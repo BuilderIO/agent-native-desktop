@@ -36,7 +36,14 @@
     animation-duration: 420ms;
     animation-timing-function: cubic-bezier(0.32, 0, 0.16, 1);
   }
-  ::view-transition-old(store-steps),
+  /* The same cards reflow as the pane narrows. Move a single snapshot
+     with the group so their labels never overlap during the resize. */
+  ::view-transition-old(store-steps):not(:only-child) {
+    display: none;
+  }
+  ::view-transition-new(store-steps):not(:only-child) {
+    animation: none;
+  }
   ::view-transition-new(store-steps) {
     height: 100%;
     object-fit: none;

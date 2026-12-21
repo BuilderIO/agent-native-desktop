@@ -4,7 +4,8 @@ import { layoutStorage } from "@agent-native/shell/layoutPreferences";
 import { appThread, launchTab } from "./appThread";
 import { DraftId, useComposerDraftStore } from "~/composerDraftStore";
 import { scopedThreadKey, scopeProjectRef } from "@t3tools/client-runtime/environment";
-import { ORCHESTRATION_V2_WS_METHODS, WS_METHODS } from "@t3tools/contracts";
+import { type ModelSelection, ORCHESTRATION_V2_WS_METHODS, WS_METHODS } from "@t3tools/contracts";
+import { createModelCapabilities } from "@t3tools/shared/model";
 import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
 import type * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
@@ -132,10 +133,12 @@ async function docsLauncher(providers: readonly (typeof CODEX_PROVIDER)[]) {
   );
   const sent = () => dispatchedCommands().filter((command) => command.type === "message.dispatch");
   const launches: string[] = [];
+  const launchModels: ModelSelection[] = [];
   stack.use(
     answerRpc(
       ORCHESTRATION_V2_WS_METHODS.launchThread,
-      (input: { initialMessage?: { text: string } }) => {
+      (input: { initialMessage?: { text: string }; modelSelection: ModelSelection }) => {
+        launchModels.push(input.modelSelection);
         launches.push(input.initialMessage?.text ?? "");
         return Effect.never;
       },
@@ -175,6 +178,7 @@ async function docsLauncher(providers: readonly (typeof CODEX_PROVIDER)[]) {
     editor,
     sent,
     launches,
+    launchModels,
     created,
     [Symbol.asyncDispose]: () => resources.disposeAsync(),
   };
@@ -311,6 +315,104 @@ it("keeps the mods page full width after Get without AI until a mod is selected"
   }
 });
 
+function desktopLauncherBridge() {
+  return stubGlobal("desktopBridge", {
+    ...window.desktopBridge,
+    getClientPlatform: () => "linux",
+    getLocalEnvironmentEnabled: () => true,
+    getLocalEnvironmentBootstraps: () => [],
+    getWindowZoomFactor: () => 1,
+    onMenuAction: () => () => {},
+    appShortcuts: { onOpen: () => () => {} },
+    native: { onOpenApp: () => () => {} },
+  });
+}
+
+it("keeps the newly connected model on the first Store customization", async () => {
+  const { app, download } = mockGhosttyDownload();
+  const { stickyActiveProvider, stickyModelSelectionByProvider } = useComposerDraftStore.getState();
+  setExploringWithoutAI(true);
+  try {
+    await using launcher = await docsLauncher([]);
+    requestStoreDetail(app.id);
+    await launcher.router.navigate({ to: "/", hash: "store" });
+    await page.getByRole("button", { name: "Get Ghostty", exact: true }).first().click();
+    const prompt = page.getByRole("textbox", { name: "What would you like to change?" });
+    await expect.element(prompt).toBeVisible();
+    download.resolve();
+    await expect
+      .element(page.getByRole("button", { name: "Open Ghostty", exact: true }).first())
+      .toBeVisible();
+    // Enter can submit with the prompt visible but its Connect AI button below the fold.
+    await page.viewport(1240, 630);
+    prompt.element().scrollIntoView({ block: "end", behavior: "instant" });
+    await prompt.click();
+    using _bridge = desktopLauncherBridge();
+    await insertText("Suggest three themes.");
+    await userEvent.keyboard("{Enter}");
+    const popover = page.getByRole("dialog", { name: "Connect AI" });
+    await expect.element(popover).toBeVisible();
+    await act(() =>
+      setFakeProviders([
+        {
+          ...CODEX_PROVIDER,
+          models: [
+            CODEX_PROVIDER.models[0],
+            {
+              ...CODEX_PROVIDER.models[1],
+              isDefault: true,
+              capabilities: createModelCapabilities({
+                optionDescriptors: [
+                  {
+                    id: "reasoningEffort",
+                    label: "Reasoning effort",
+                    type: "select",
+                    options: [
+                      { id: "low", label: "Low" },
+                      { id: "medium", label: "Medium", isDefault: true },
+                    ],
+                    currentValue: "medium",
+                  },
+                ],
+              }),
+            },
+          ],
+        },
+      ]),
+    );
+    expect(launcher.launches).toHaveLength(0);
+    const chatgpt = popover.getByRole("button").filter({ hasText: "ChatGPT" });
+    await expect.element(chatgpt.getByText("Continue", { exact: true })).toBeVisible();
+    await chatgpt.click();
+    await expect.element(popover).not.toBeInTheDocument();
+    await vi.waitFor(
+      () =>
+        expect(launcher.launchModels).toMatchObject([
+          {
+            instanceId: CODEX_PROVIDER.instanceId,
+            model: "gpt-6.3-astra",
+          },
+        ]),
+      { timeout: 5000 },
+    );
+    expect(launcher.launches).toEqual([expect.stringContaining("Suggest three themes.")]);
+    await expect
+      .element(page.getByRole("button", { name: "GPT-6.3 Astra, Medium" }).first())
+      .toBeVisible();
+  } finally {
+    useComposerDraftStore
+      .getState()
+      .clearDraftThread(DraftId.make("store-setup:" + ENVIRONMENT_ID + ":ghostty"));
+    useComposerDraftStore.setState({ stickyActiveProvider, stickyModelSelectionByProvider });
+    requestStoreDetail(null);
+    selectLauncherPage("home");
+    closeEditor(app.id);
+    await removeEditor(app);
+    native.source.mockReset();
+    setExploringWithoutAI(false);
+  }
+});
+
 it("sends the Store customization once from the new app workspace", async () => {
   const { app, download } = mockGhosttyDownload();
   setExploringWithoutAI(true);
@@ -326,16 +428,7 @@ it("sends the Store customization once from the new app workspace", async () => 
     await expect
       .element(page.getByRole("button", { name: "Open Ghostty", exact: true }).first())
       .toBeVisible();
-    using _bridge = stubGlobal("desktopBridge", {
-      ...window.desktopBridge,
-      getClientPlatform: () => "linux",
-      getLocalEnvironmentEnabled: () => true,
-      getLocalEnvironmentBootstraps: () => [],
-      getWindowZoomFactor: () => 1,
-      onMenuAction: () => () => {},
-      appShortcuts: { onOpen: () => () => {} },
-      native: { onOpenApp: () => () => {} },
-    });
+    using _bridge = desktopLauncherBridge();
     await act(() =>
       setFakeProviders([
         {
