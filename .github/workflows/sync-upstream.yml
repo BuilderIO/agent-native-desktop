@@ -1,16 +1,13 @@
 name: Sync upstream
 
-# Merges pingdotgg/t3code main into a dated sync branch, opens one PR, and merges it
-# (merge commit) once its checks are green. A conflict updates one tracking issue and fails
+# Merges pingdotgg/t3code main into a dated sync branch and opens one PR for a person to review
+# and merge. A conflict, or an upstream change under .github/, updates one tracking issue and fails
 # the run, and so does main staying more than 24h behind upstream (an open sync PR that never
-# lands included); nothing is force-merged. Only "upstream is already in main" passes without a
-# PR. See docs/operations/development.md.
+# lands included). Only "upstream is already in main" passes without a PR. See
+# docs/operations/development.md.
 on:
   schedule:
     - cron: "23 * * * *"
-  workflow_run:
-    workflows: [CI]
-    types: [completed]
   workflow_dispatch:
     inputs:
       dry_run:
@@ -37,16 +34,13 @@ jobs:
   sync:
     name: Merge upstream main
     if: >-
-      (github.event_name != 'pull_request' && github.event_name != 'workflow_run')
-      || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)
-      || (github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success'
-          && github.event.workflow_run.head_repository.full_name == github.repository
-          && startsWith(github.event.workflow_run.head_branch, 'sync/upstream-'))
+      github.event_name != 'pull_request'
+      || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
-      # The app token (not GITHUB_TOKEN) lets the sync PR start CI and lets the
-      # push carry upstream workflow-file changes.
+      # The app token (not GITHUB_TOKEN) lets the sync PR start CI. It has no workflows
+      # permission, so GitHub also refuses a push that changes .github/workflows.
       - name: Generate app token
         id: app-token
         uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
@@ -55,6 +49,8 @@ jobs:
           private-key: ${{ secrets.BUILDER_BOT_FOR_LINT_PRIVATE_KEY }}
           owner: BuilderIO
           repositories: agent-native-desktop
+          permission-contents: write
+          permission-pull-requests: write
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

@@ -10,13 +10,14 @@ import {
   decide,
   hoursBehind,
   issueBody,
-  landing,
   mergeBatch,
   parseArgs,
   parseUnmerged,
   prTitle,
   syncDate,
   syncFailure,
+  workflowFiles,
+  workflowIssueBody,
   type Range,
 } from "./sync-upstream.ts";
 
@@ -69,6 +70,15 @@ describe("syncFailure", () => {
     expect(
       syncFailure({ decision: { kind: "conflict", files: ["a.ts", "b.ts"] }, ...fresh }),
     ).toMatch(/conflicts in 2 file\(s\)/);
+  });
+
+  it("fails when upstream changes files under .github/", () => {
+    expect(
+      syncFailure({
+        decision: { kind: "workflows", files: [".github/workflows/ci.yml"] },
+        ...fresh,
+      }),
+    ).toMatch(/upstream changes 1 file\(s\) under \.github\//);
   });
 
   it("fails when base stays behind upstream past the limit, whatever the run did", () => {
@@ -210,34 +220,26 @@ describe("parseArgs", () => {
   });
 });
 
-describe("landing", () => {
-  const ok = { status: "COMPLETED", conclusion: "SUCCESS" };
-  it("lands a mergeable PR whose checks are all green or skipped", () => {
+describe("workflowFiles", () => {
+  it("keeps only paths under .github/, sorted", () => {
     expect(
-      landing({
-        mergeable: "MERGEABLE",
-        isDraft: false,
-        checks: [ok, { status: "COMPLETED", conclusion: "SKIPPED" }, { state: "SUCCESS" }],
-      }),
-    ).toBe("land");
+      workflowFiles([
+        "src/a.ts",
+        ".github/workflows/ci.yml",
+        ".github/actions/setup/action.yml",
+        "docs/.github.md",
+      ]),
+    ).toEqual([".github/actions/setup/action.yml", ".github/workflows/ci.yml"]);
   });
-  it("waits on pending checks, no checks, or unknown mergeability", () => {
-    expect(
-      landing({ mergeable: "MERGEABLE", isDraft: false, checks: [ok, { status: "IN_PROGRESS" }] }),
-    ).toBe("wait");
-    expect(landing({ mergeable: "MERGEABLE", isDraft: false, checks: [] })).toBe("wait");
-    expect(landing({ mergeable: "UNKNOWN", isDraft: false, checks: [ok] })).toBe("wait");
-  });
-  it("blocks on a failed check, a conflict, or a draft", () => {
-    expect(
-      landing({
-        mergeable: "MERGEABLE",
-        isDraft: false,
-        checks: [ok, { status: "COMPLETED", conclusion: "FAILURE" }],
-      }),
-    ).toBe("blocked");
-    expect(landing({ mergeable: "CONFLICTING", isDraft: false, checks: [ok] })).toBe("blocked");
-    expect(landing({ mergeable: "MERGEABLE", isDraft: true, checks: [ok] })).toBe("blocked");
+});
+
+describe("workflowIssueBody", () => {
+  it("lists the changed files and the range", () => {
+    const body = workflowIssueBody(range, [".github/workflows/ci.yml"], "https://run");
+    expect(body).toContain("**1** file(s) under `.github/`");
+    expect(body).toContain("- `.github/workflows/ci.yml`");
+    expect(body).toContain("aaaaaaaaaaaa..bbbbbbbbbbbb");
+    expect(body).toContain("Run: https://run");
   });
 });
 
