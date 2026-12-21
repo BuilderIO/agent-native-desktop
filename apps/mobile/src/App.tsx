@@ -114,7 +114,11 @@ import { pruneNewTaskFlowStates } from "./features/threads/new-task-flow-state";
 import { pruneNewTaskBranchCheckouts } from "./features/threads/NewTaskDraftRouteScreen";
 import { installAppUpdateChecks } from "./features/updates/app-updates";
 import { AppViewHost } from "./features/workspace-apps/AppViewHost";
-import { setAppSurfaceRouteActive } from "./features/workspace-apps/appViewSurface";
+import {
+  hasDarkStatusBackground,
+  setAppSurfaceRouteActive,
+  useActiveAppBackgroundColor,
+} from "./features/workspace-apps/appViewSurface";
 import { perfProbe } from "./features/development/perf-probe-hooks";
 
 import "../global.css";
@@ -322,6 +326,16 @@ export default function App() {
   );
 }
 
+function AppStatusBar() {
+  const { themeAppearance } = useAppearancePreferences();
+  const color = useActiveAppBackgroundColor(themeAppearance);
+  return (
+    <StatusBar
+      barStyle={hasDarkStatusBackground(color, themeAppearance) ? "light-content" : "dark-content"}
+    />
+  );
+}
+
 function AppContent() {
   const { themeAppearance } = useAppearancePreferences();
   const navigationTheme = useMobileNavigationTheme();
@@ -348,7 +362,7 @@ function AppContent() {
       >
         <KeyboardProvider statusBarTranslucent>
           <SafeAreaProvider>
-            <StatusBar barStyle={themeAppearance === "dark" ? "light-content" : "dark-content"} />
+            <AppStatusBar />
             {/* native-stack needs the theme's dark flag to select dark native headers. */}
             <GlobalVoiceInputControl>
               <NativeLayoutMetricsProvider>

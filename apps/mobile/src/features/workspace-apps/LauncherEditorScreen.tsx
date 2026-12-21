@@ -1,5 +1,8 @@
+import { useControlTheme } from "../../components/ui/useControlTheme";
+import { EDITOR_BACKGROUND_SCRIPT } from "./appPageReveal";
+import { setAppBackgroundColor } from "./appViewSurface";
 import { EditorLaunch } from "./EditorLaunch";
-import type { EditorTarget } from "./editorCompanion";
+import { editorApp, type EditorTarget } from "./editorCompanion";
 import type { EnvironmentId } from "@t3tools/contracts";
 import { MacAppView } from "./MacApps";
 import { useNavigation, type StaticScreenProps } from "@react-navigation/native";
@@ -20,7 +23,7 @@ import { useBarOverlap } from "../../components/ui/useBarInset";
 import { allowsAppViewNavigation } from "./appViewNavigation";
 import { CompositionGuides } from "./CompositionGuides";
 import { launcherEnabled } from "./launcherEnabled";
-import { editors, t3Web } from "./launcherEditors";
+import { editors, webApps } from "./launcherEditors";
 import { useLauncherEditors } from "./useLauncherEditors";
 
 async function editOnMac(macId: EnvironmentId, text: string) {
@@ -72,13 +75,11 @@ export function LauncherEditor({
 }) {
   const gt = useGT();
 
-  const { apps, change, failed, disabled, choices, remember } = useLauncherEditors();
-  const isT3 = params.id === t3Web.id;
-  const hosted = !launcherEnabled
-    ? undefined
-    : isT3
-      ? t3Web
-      : editors.find((entry) => entry.id === params.id);
+  const { apps, failed, choices, remember } = useLauncherEditors();
+  const { colorScheme } = useControlTheme();
+  const key = editorApp(params).baseUrl;
+  const hosted = launcherEnabled ? webApps.find((entry) => entry.id === params.id) : undefined;
+  const drawing = editors.some((entry) => entry.id === params.id);
   const { id, macId } = params;
   const macApp = launcherEnabled && macId && params.macApp?.id === id ? params.macApp : undefined;
   const session = useEnvironmentSessionId(macId ?? null);
@@ -100,9 +101,10 @@ export function LauncherEditor({
       });
   };
   const editor = hosted ?? macApp;
-  const mode = isT3 ? "standard" : (apps[id] ?? (macApp ? "standard" : undefined));
-  const guides = mode === "guides";
-  const [showReference, setShowReference] = useState(params.reference ?? false);
+  const mode = macApp || (hosted && !drawing) ? "standard" : apps[id];
+  const guides = drawing && mode === "guides";
+  const [dismissed, setDismissed] = useState<EditorTarget | null>(null);
+  const showReference = drawing && params.reference && dismissed !== params;
   const [photo, setPhoto] = useState<string | null>(null);
   const [photoError, setPhotoError] = useState(false);
   const [picking, setPicking] = useState(false);
@@ -116,24 +118,6 @@ export function LauncherEditor({
     setPicking(false);
   }
 
-  const actions =
-    hosted && mode && !isT3
-      ? [
-          {
-            accessibilityLabel: showReference ? gt`Hide reference photo` : gt`Show reference photo`,
-            icon: "photo" as const,
-            selected: showReference,
-            onPress: () => setShowReference(!showReference),
-          },
-          {
-            accessibilityLabel: guides ? gt`Hide composition guides` : gt`Show composition guides`,
-            icon: "square.grid.2x2" as const,
-            selected: guides,
-            disabled,
-            onPress: () => void change(hosted.id, guides ? "standard" : "guides"),
-          },
-        ]
-      : [];
   return (
     <View className="flex-1 bg-screen">
       {onClose ? (
@@ -172,17 +156,9 @@ export function LauncherEditor({
           }
           onClose={onClose}
           closeAccessibilityLabel={gt`Back to Apps`}
-          actions={actions}
         />
       ) : null}
       <View className="flex-1" style={margin}>
-        {!onClose && actions.length > 0 ? (
-          <View className="flex-row items-center justify-end gap-2 px-3 py-1">
-            {actions.map((action) => (
-              <IconButton key={action.icon} {...action} />
-            ))}
-          </View>
-        ) : null}
         {!onClose && website && macApp ? (
           <Button
             size="compact"
@@ -211,7 +187,7 @@ export function LauncherEditor({
           </View>
         ) : (
           <View className="flex-1">
-            {!isT3 && showReference ? (
+            {showReference ? (
               <View className="gap-2 bg-card px-3 py-2">
                 {photo ? (
                   <Image
@@ -245,6 +221,11 @@ export function LauncherEditor({
                       onPress={() => setPhoto(null)}
                     />
                   ) : null}
+                  <IconButton
+                    icon="xmark"
+                    accessibilityLabel={gt`Hide reference photo`}
+                    onPress={() => setDismissed(params)}
+                  />
                 </View>
               </View>
             ) : null}
@@ -255,6 +236,7 @@ export function LauncherEditor({
                 visible={visible}
                 app={macApp}
                 macId={macId}
+                onPageColor={(color) => setAppBackgroundColor(key, color, colorScheme)}
                 onWebsite={hosted ? () => selectWebsite(true) : undefined}
               />
             ) : hosted ? (
@@ -276,6 +258,15 @@ export function LauncherEditor({
                     allowFileAccess={false}
                     mixedContentMode="never"
                     automaticallyAdjustContentInsets={false}
+                    injectedJavaScript={EDITOR_BACKGROUND_SCRIPT}
+                    onMessage={({ nativeEvent: { data } }) => {
+                      // This is the entire public site's message interface. No commands or replies.
+                      if (
+                        typeof data === "string" &&
+                        /^rgb\(\d{1,3}, \d{1,3}, \d{1,3}\)$/.test(data)
+                      )
+                        setAppBackgroundColor(key, data, colorScheme);
+                    }}
                     onLoad={ready}
                     onError={() => setUnavailable(true)}
                     onHttpError={(event) => {

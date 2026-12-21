@@ -74,11 +74,13 @@ export function MacAppView({
   app,
   macId,
   onWebsite,
+  onPageColor,
   visible,
 }: {
   app: PhoneApp;
   macId: string;
   visible: boolean;
+  onPageColor?: (color: string) => void;
   onWebsite?: (() => void) | undefined;
 }) {
   const gt = useGT();
@@ -227,8 +229,10 @@ export function MacAppView({
               environmentId={environmentId}
               phoneApp={{ id: JSON.stringify([session, app.id]), launchId: launch.launchId }}
               url="http://localhost:8123/"
-              onNavigationChange={({ loading, url }) => {
-                if (!loading && url && url !== "about:blank") reveal();
+              onNavigationChange={({ loading, url, pageColor }) => {
+                if (loading || !url || url === "about:blank") return;
+                if (pageColor) onPageColor?.(pageColor);
+                reveal();
               }}
               onLoadError={() => setFailed(true)}
             />

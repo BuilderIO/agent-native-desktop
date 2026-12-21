@@ -62,7 +62,10 @@ import {
 import { openSettings } from "../../settings/settings-navigation";
 import { useControlTheme } from "../../../components/ui/useControlTheme";
 import { useBottomRowEnabled, useBottomRowHeight } from "../../bottom-row/bottomRow";
-import { useActiveAppBackgroundColor } from "../../workspace-apps/appViewSurface";
+import {
+  hasDarkStatusBackground,
+  useActiveAppBackgroundColor,
+} from "../../workspace-apps/appViewSurface";
 
 const TAB_TITLES = WORKSPACE_TAB_LABELS;
 
@@ -126,6 +129,7 @@ function WorkspaceRootContent() {
   const bottomRow = useBottomRowEnabled();
   const bottomRowHeight = useBottomRowHeight();
   const appBackgroundColor = useActiveAppBackgroundColor(colorScheme);
+  const darkStatusBackground = hasDarkStatusBackground(appBackgroundColor, colorScheme);
   const keyboardHeight = useKeyboardState((keyboard) => keyboard.height);
   const workspace = useWorkspaceTabs()!;
   const controls = useWorkspaceTabControls()!;
@@ -192,8 +196,10 @@ function WorkspaceRootContent() {
             width,
             sidebarNavigation,
             enabled.length,
+            darkStatusBackground,
           ]}
           options={{
+            statusBarStyle: darkStatusBackground ? "light" : "dark",
             title: settingsOpen
               ? gt`Settings`
               : enabled.length

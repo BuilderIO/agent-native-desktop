@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from "react";
 
+import { flattenThemeColor, isDarkThemeColor } from "../../lib/mobileTheme";
 import type { PaneGuest } from "./paneRequest";
 
 /** What the open thread's app panel tells the app view host to show over the screen. */
@@ -143,6 +144,11 @@ export const useActiveAppBackgroundColor = (appearance = "light") =>
     if (!surface.interactive && !surface.drawerMode) return null;
     return getAppBackgroundColor(surface.baseUrl, appearance);
   });
+
+/** Keep the native-stack and React Native status bars in sync over light pages in dark mode. */
+export function hasDarkStatusBackground(color: string | null, appearance: string) {
+  return color ? isDarkThemeColor(flattenThemeColor(color, "#ffffff")) : appearance === "dark";
+}
 
 /** Hooks each hosted page offers to the screens around it. */
 export interface AppViewControls {

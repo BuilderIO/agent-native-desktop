@@ -145,9 +145,12 @@ export function AppsTabScreen({ embedded = false }: { readonly embedded?: boolea
       onChangeText={setQuery}
     />
   );
+  const gridStyle = wideGrid
+    ? ({ width: "100%", maxWidth: 560, alignSelf: "center" } as const)
+    : undefined;
   const tabs =
     launcherEnabled && tab !== "library" ? (
-      <View className="flex-row items-center gap-3">
+      <View className="flex-row items-center gap-3" style={gridStyle}>
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={gt`Back to Apps`}
@@ -199,10 +202,7 @@ export function AppsTabScreen({ embedded = false }: { readonly embedded?: boolea
           compactHome ? "grow justify-center px-5 pb-32 pt-5" : "px-5 pb-32 pt-4"
         }
       >
-        <View
-          className="gap-5"
-          style={wideGrid ? { width: "100%", maxWidth: 560, alignSelf: "center" } : undefined}
-        >
+        <View className="gap-5" style={gridStyle}>
           {!embedded ? tabs : null}
           {showSearch && tab !== "mods" ? (
             <View className="flex-row items-center">{searchField}</View>
