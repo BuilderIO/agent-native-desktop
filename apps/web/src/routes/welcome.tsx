@@ -53,7 +53,9 @@ function WelcomeRouteView() {
     environments.some((environment) => environment.environmentId === resumeEnvironmentId);
   const environmentId = (resumeKnown ? resumeEnvironmentId : undefined) ?? primaryEnvironmentId;
 
-  if (waitingForCatalog) return <FirstRunLoading />;
+  // Switching shells can remount this outlet while the destination is still loading.
+  const isWelcomeRoute = useLocation({ select: ({ pathname }) => /^\/welcome\/?$/.test(pathname) });
+  if (!isWelcomeRoute || waitingForCatalog) return <FirstRunLoading />;
   if (environmentId === null) return <NoProjectsHero />;
   return <WelcomeEnvironmentView key={environmentId} environmentId={environmentId} />;
 }
