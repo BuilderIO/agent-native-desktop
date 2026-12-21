@@ -2,6 +2,7 @@ import * as Schema from "effect/Schema";
 import { NonNegativeInt, TrimmedNonEmptyString } from "./baseSchemas.ts";
 
 export const DESKTOP_HANDOFF_WS_METHODS = {
+  desktopHandoffOpenApp: "desktopHandoff.openApp",
   desktopHandoffGetStatus: "desktopHandoff.getStatus",
   desktopHandoffSubscribe: "desktopHandoff.subscribe",
   desktopHandoffGetReview: "desktopHandoff.getReview",
@@ -114,8 +115,25 @@ export const DesktopHandoffRequestState = Schema.Struct({
 });
 export type DesktopHandoffRequestState = typeof DesktopHandoffRequestState.Type;
 
+export const PhoneApp = Schema.Struct({
+  id: DesktopHandoffTargetId,
+  name: TrimmedNonEmptyString,
+  version: TrimmedNonEmptyString,
+});
+export type PhoneApp = typeof PhoneApp.Type;
+
+export const OpenPhoneApp = Schema.Struct({
+  id: DesktopHandoffTargetId,
+  version: TrimmedNonEmptyString,
+});
+export type OpenPhoneApp = typeof OpenPhoneApp.Type;
+
+export const PhoneAppLaunch = Schema.Struct({ launchId: Schema.String });
+export type PhoneAppLaunch = typeof PhoneAppLaunch.Type;
+
 export const DesktopHandoffSnapshot = Schema.Struct({
   available: Schema.Boolean,
+  phoneApps: Schema.optionalKey(Schema.Array(PhoneApp)),
   hostName: Schema.optionalKey(TrimmedNonEmptyString),
   packages: Schema.Array(DesktopHandoffPackageItem),
   editors: Schema.Array(DesktopHandoffEditorItem),
@@ -200,6 +218,7 @@ export const DesktopHandoffStatusReport = Schema.Struct({
   type: Schema.Literal("desktopHandoffStatus"),
   queryId: Schema.optionalKey(TrimmedNonEmptyString),
   snapshot: DesktopHandoffSnapshot,
+  opened: Schema.optionalKey(Schema.Boolean),
 });
 export type DesktopHandoffStatusReport = typeof DesktopHandoffStatusReport.Type;
 
@@ -216,6 +235,12 @@ export type DesktopHandoffReviewReport = typeof DesktopHandoffReviewReport.Type;
 export const DesktopTelemetryQueryHandoffStatus = Schema.Struct({
   version: Schema.Literal(1),
   type: Schema.Literal("queryDesktopHandoffStatus"),
+  open: Schema.optionalKey(
+    Schema.Struct({
+      ...OpenPhoneApp.fields,
+      channel: Schema.String.check(Schema.isPattern(/^[a-f0-9]{40}$/)),
+    }),
+  ),
   queryId: TrimmedNonEmptyString,
 });
 export type DesktopTelemetryQueryHandoffStatus = typeof DesktopTelemetryQueryHandoffStatus.Type;

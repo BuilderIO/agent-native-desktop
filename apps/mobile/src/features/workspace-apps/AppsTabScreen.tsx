@@ -1,3 +1,5 @@
+import { MacLibrary, useMacLibrary } from "./MacApps";
+import { openSettings } from "../settings/settings-navigation";
 import * as Haptics from "expo-haptics";
 import { Image } from "expo-image";
 import { useNavigation } from "@react-navigation/native";
@@ -105,6 +107,7 @@ function RunningAppCard(props: {
 export function AppsTabScreen() {
   const navigation = useNavigation();
   const gt = useGT();
+  const library = useMacLibrary();
   const open = useOpenWorkspaceApp();
   const pinnedIds = usePinnedAppIds();
   const openIds = useOpenAppIds();
@@ -175,8 +178,16 @@ export function AppsTabScreen() {
     tab === "store" ? [] : pinnedIds,
     keepConnectedWorkspaces,
   );
-  const showT3 = launcherEnabled && tab === "library" && matchesT3(trimmed);
-  const hasWorkspaceResults = showT3 || pinnedApps.length > 0 || unpinnedGroups.length > 0;
+  const showT3 =
+    launcherEnabled &&
+    tab === "library" &&
+    matchesT3(trimmed) &&
+    !library.items.some((app) => app.id === "t3");
+  const hasWorkspaceResults =
+    (tab === "library" && library.items.some((app) => app.name.toLowerCase().includes(trimmed))) ||
+    showT3 ||
+    pinnedApps.length > 0 ||
+    unpinnedGroups.length > 0;
   const hasMultipleWorkspaces = groups.length > 1;
   const singleGrid =
     launcherEnabled && tab === "library" && !hasMultipleWorkspaces && groups[0]?.isLabs;
@@ -224,8 +235,13 @@ export function AppsTabScreen() {
               onChangeText={setQuery}
             />
           </View>
+          {launcherEnabled && tab === "library" ? (
+            <MacLibrary library={library} query={trimmed} tileWidth={tileWidth} />
+          ) : null}
           {launcherEnabled ? (
             <LauncherCatalog
+              macApps={library.items}
+              macId={library.mac?.environmentId}
               tab={tab}
               query={trimmed}
               tileWidth={tileWidth}
@@ -403,6 +419,14 @@ export function AppsTabScreen() {
                   setConnectOpen(true);
                 }}
               />
+              {launcherEnabled && Platform.OS === "ios" && !trimmed && !library.mac ? (
+                <Button
+                  size="compact"
+                  tone="text"
+                  label={gt`Connect Mac`}
+                  onPress={() => openSettings(navigation, "SettingsEnvironmentNew")}
+                />
+              ) : null}
               {launcherEnabled && !trimmed ? (
                 <Button
                   size="compact"

@@ -294,21 +294,30 @@ async function openProjectDraft(project: EnvironmentProject, request: LinkedDraf
   }
 }
 
-async function openScratchDraft(request: LinkedDraftRequest) {
-  const serverConfigs = appAtomRegistry.get(environmentServerConfigsAtom);
-  const environmentId = promptLinkScratchEnvironmentId(
-    latestThreadEnvironmentIds(appAtomRegistry.get(environmentThreadShells.threadShellsAtom)),
-    appAtomRegistry
-      .get(workspaceConnections.environmentsAtom)
-      .filter(
-        (environment) =>
-          availableScratchWorkspaceRoot(
-            environment.connectionState,
-            serverConfigs.get(environment.environmentId),
-          ) !== null,
-      )
-      .map((environment) => environment.environmentId),
+export function openMacAppTask(macId: EnvironmentId, text: string) {
+  return openScratchDraft(
+    { prompt: { text, hiddenCharacters: 0 }, provider: null, model: null, pullRequest: null },
+    macId,
   );
+}
+
+async function openScratchDraft(request: LinkedDraftRequest, macId?: EnvironmentId) {
+  const serverConfigs = appAtomRegistry.get(environmentServerConfigsAtom);
+  const environmentId =
+    macId ??
+    promptLinkScratchEnvironmentId(
+      latestThreadEnvironmentIds(appAtomRegistry.get(environmentThreadShells.threadShellsAtom)),
+      appAtomRegistry
+        .get(workspaceConnections.environmentsAtom)
+        .filter(
+          (environment) =>
+            availableScratchWorkspaceRoot(
+              environment.connectionState,
+              serverConfigs.get(environment.environmentId),
+            ) !== null,
+        )
+        .map((environment) => environment.environmentId),
+    );
   if (environmentId === null) {
     Dialog.alert(
       m(msg("Could not start without a project")),

@@ -212,6 +212,16 @@ function parseCapabilities(value: unknown): LocalAppCapabilities | undefined {
   };
 }
 
+// Only self-contained sites have the same capabilities on the phone as on the Mac.
+function phoneCompatible(capabilities?: LocalAppCapabilities) {
+  return (
+    !capabilities?.connect?.length &&
+    !capabilities?.permissions?.length &&
+    !capabilities?.crossOriginIsolated &&
+    !capabilities?.downloads
+  );
+}
+
 function buildHeaders(origin: string, capabilities?: LocalAppCapabilities) {
   const coi = capabilities?.crossOriginIsolated === true;
   const connectSources = ["'self'", "blob:", "data:", ...(capabilities?.connect ?? [])].join(" ");
@@ -321,7 +331,7 @@ async function checkPreview(dir: string, preview: Edition) {
   }
 }
 
-async function snapshot(source: string, destination?: string) {
+async function snapshot(source: string, destination?: string, files?: Map<string, Buffer>) {
   await directory(source);
   const hash = NodeCrypto.createHash("sha256");
   let remaining = maxTotalBytes;
@@ -330,6 +340,7 @@ async function snapshot(source: string, destination?: string) {
   async function capture(path: string, limit: number) {
     const posix = toPosixPath(path);
     const data = await readFile(join(source, path), Math.min(limit, remaining), posix, limit);
+    if (files && posix.startsWith("public/")) files.set(posix.slice(7), data);
     remaining -= data.length;
     hash.update(path).update("\0").update(NodeCrypto.hash("sha256", data));
     if (destination) await NodeFSP.writeFile(join(destination, path), data, { flag: "wx" });
@@ -698,7 +709,7 @@ export function createLocalApps(root: string, origin = "t3code://app", now = Dat
       return { id, workspace: join(dir, "workspace") };
     },
 
-    async list() {
+    async list(forPhone = false) {
       const apps = [];
       if (!(await stat(base))) return [];
       for (const id of await NodeFSP.readdir(await directory(base))) {
@@ -706,14 +717,16 @@ export function createLocalApps(root: string, origin = "t3code://app", now = Dat
         const item = await project(id).catch(() => undefined);
         if (item?.state.saved) {
           const { saved, updatedAt, previous } = item.state;
+          if (forPhone && !phoneCompatible(saved.capabilities)) continue;
           apps.push({
             id,
+            ...(forPhone ? { version: saved.id } : {}),
             name: item.state.displayName ?? saved.name,
             updatedAt,
             canRollback: !!previous,
             ...(item.state.github?.isPrivate ? { isPrivate: true } : {}),
           });
-        } else if (item) {
+        } else if (item && !forPhone) {
           const name = await draftName(item.dir, item.state).catch(() => undefined);
           if (name)
             apps.push({
@@ -865,6 +878,17 @@ export function createLocalApps(root: string, origin = "t3code://app", now = Dat
       );
       return !unchanged;
     }),
+
+    async phoneAssets(id: string, version: string) {
+      const { dir, state } = await project(id);
+      const saved = state.saved;
+      if (!saved || saved.id !== version) throw new Error("Saved app changed");
+      const files = new Map<string, Buffer>();
+      const captured = await snapshot(join(dir, saved.id), undefined, files);
+      if (captured.digest !== saved.digest || !phoneCompatible(captured.capabilities))
+        throw new Error("Stored app files changed");
+      return { files, headers: buildHeaders("'none'", captured.capabilities) };
+    },
 
     async open(id: string) {
       const { dir, state } = await project(id);

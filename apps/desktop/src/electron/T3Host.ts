@@ -590,6 +590,39 @@ async function launch(
       const url = await ready.promise;
       return {
         url,
+        async phoneSession() {
+          const { stdout } = await execFile(
+            NodePath.join(directory, "t3"),
+            [
+              "auth",
+              "session",
+              "issue",
+              "--ttl",
+              "2h",
+              "--token-only",
+              "--label",
+              "Agent Native phone",
+              "--scope",
+              "orchestration:read",
+              "--scope",
+              "orchestration:operate",
+              "--scope",
+              "filesystem:read",
+              "--scope",
+              "terminal:read",
+              "--scope",
+              "preview:operate",
+            ],
+            {
+              cwd: workspace,
+              env: { HOME: profile, T3CODE_HOME: profile, PATH: process.env.PATH },
+              timeout: 15000,
+            },
+          );
+          const bearer = stdout.trim();
+          if (!bearer || /\s/.test(bearer)) throw new Error("Could not connect to T3");
+          return { port, bearer, ended };
+        },
         clientDir: client,
         shutdown: async () => {
           await shutdown();
@@ -653,6 +686,7 @@ export function guestWorkActive(root: string): boolean {
 }
 
 export type T3OpenOptions = {
+  readonly phone?: boolean;
   readonly retryStartup?: boolean;
   readonly deferMacAgents?: boolean;
 };
@@ -666,6 +700,8 @@ export function createT3Host(
   const base = NodePath.resolve(root);
   const runtimeBase = NodePath.join(base, "runtime");
   let current: (Awaited<ReturnType<typeof launch>> & { runtimeVersion: string }) | undefined;
+  let desktopOpen = false;
+  const phoneViews = new Set<symbol>();
   let lifetime = new AbortController();
   let pending = Promise.resolve();
   function serial<T>(work: () => Promise<T>) {
@@ -724,7 +760,7 @@ export function createT3Host(
     await pruneOldRuntimes(runtimeBase, keep);
   }
   return {
-    workActive: () => !!current?.alive() && guestWorkActive(base),
+    workActive: () => !!current?.alive() && (phoneViews.size > 0 || guestWorkActive(base)),
     activeVersion(): string | undefined {
       return current?.alive() ? current.runtimeVersion : undefined;
     },
@@ -737,7 +773,31 @@ export function createT3Host(
         return spec.version;
       });
     },
-    open(clientDir?: string, { deferMacAgents = false }: T3OpenOptions = {}): Promise<string> {
+    async phoneSession(clientDir: string) {
+      await this.open(clientDir, { phone: true });
+      return serial(async () => {
+        const active = current;
+        if (!active?.alive()) throw new Error("T3 closed");
+        const view = Symbol();
+        const release = () => {
+          if (!phoneViews.delete(view)) return;
+          void serial(async () => {
+            if (!desktopOpen && !phoneViews.size && current === active) await shutdown();
+          });
+        };
+        phoneViews.add(view);
+        try {
+          return { ...(await active.phoneSession()), release };
+        } catch (error) {
+          release();
+          throw error;
+        }
+      });
+    },
+    open(
+      clientDir?: string,
+      { phone = false, deferMacAgents = false }: T3OpenOptions = {},
+    ): Promise<string> {
       const { signal } = lifetime;
       return serial(async () => {
         signal.throwIfAborted();
@@ -754,7 +814,10 @@ export function createT3Host(
             )?.isFile())
         )
           throw new Error("Expected a built T3 web client.");
-        if (current?.alive() && current.clientDir === clientDir) return current.url;
+        if (!phone) desktopOpen = true;
+        if (current?.alive() && (phone || current.clientDir === clientDir)) return current.url;
+        if (current?.alive() && phoneViews.size)
+          throw new Error("Close T3 on your phone before switching versions.");
 
         const existingMeta = await readInstalledRuntimes(runtimeBase);
         const alreadyVerifiedActive = existingMeta?.active.version === spec.version;
@@ -785,7 +848,7 @@ export function createT3Host(
               error.code !== "already-running"
             )
               throw error;
-            if (!(await recoverDetachedOwner(base, signal))) throw error;
+            if (phone || !(await recoverDetachedOwner(base, signal))) throw error;
             return launch(base, runtimePath, clientDir, signal, deferMacAgents);
           }
         };
@@ -847,6 +910,8 @@ export function createT3Host(
       });
     },
     stop(): Promise<void> {
+      desktopOpen = false;
+      if (phoneViews.size) return Promise.resolve();
       lifetime.abort();
       lifetime = new AbortController();
       return serial(shutdown);

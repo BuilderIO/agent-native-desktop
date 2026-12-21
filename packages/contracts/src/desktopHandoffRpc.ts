@@ -11,11 +11,18 @@ import {
   DesktopHandoffReviewInput,
   DesktopHandoffReviewSummary,
   DesktopHandoffSnapshot,
+  PhoneAppLaunch,
+  OpenPhoneApp,
 } from "./desktopHandoff.ts";
 
 const error = Schema.Union([DesktopHandoffError, EnvironmentAuthorizationError]);
 
 export const desktopHandoffRpcs = [
+  Rpc.make(methods.desktopHandoffOpenApp, {
+    payload: OpenPhoneApp,
+    success: PhoneAppLaunch,
+    error,
+  }),
   Rpc.make(methods.desktopHandoffGetStatus, {
     payload: Schema.Struct({}),
     success: DesktopHandoffSnapshot,

@@ -1,3 +1,4 @@
+import type { PhoneApp, EnvironmentId } from "@t3tools/contracts";
 import { useNavigation } from "@react-navigation/native";
 import { T, useGT } from "gt-react-native";
 import { Fragment, useState } from "react";
@@ -23,6 +24,8 @@ export function matchesT3(query: string) {
 }
 
 export function LauncherCatalog(props: {
+  readonly macApps?: readonly PhoneApp[];
+  readonly macId?: EnvironmentId | undefined;
   readonly tab: LauncherTab;
   readonly query: string;
   readonly tileWidth: "20%" | "25%";
@@ -31,12 +34,19 @@ export function LauncherCatalog(props: {
   const gt = useGT();
   const [expanded, setExpanded] = useState<string | null>(null);
   const navigation = useNavigation();
-  const { apps, change, disabled, failed } = useLauncherEditors();
-  const open = (id: string) => navigation.navigate("LauncherEditor", { id });
+  const { apps: hosted, change, disabled, failed } = useLauncherEditors();
+  const macApps = new Map(props.macApps?.map((app) => [app.id, app]));
+  const apps = { ...hosted };
+  for (const id of macApps.keys()) if (!apps[id]) apps[id] = "standard";
+  const open = (id: string) => {
+    const macApp = macApps.get(id);
+    const macId = props.macId;
+    navigation.navigate("LauncherEditor", macApp && macId ? { id, macApp, macId } : { id });
+  };
   const matches = editors.filter((app) =>
     [app.name, app.category].some((value) => value.toLowerCase().includes(props.query)),
   );
-  const installed = matches.filter((app) => apps[app.id]);
+  const installed = matches.filter((app) => hosted[app.id] && !macApps.has(app.id));
   const desktopMatches = desktopOnlyApps.flatMap((app) => {
     if (app.id === "t3") return [];
     const tagline =
@@ -125,7 +135,13 @@ export function LauncherCatalog(props: {
           <View className="flex-1 gap-1">
             <Text className="text-base font-t3-bold text-foreground">T3 Code</Text>
             <Text className="text-sm text-foreground-muted">
-              <T>T3 Code’s web app. Connect separately. Agent-Native is independent of T3 Tools.</T>
+              {macApps.has("t3") ? (
+                <T>Open the copy you saved on your Mac.</T>
+              ) : (
+                <T>
+                  T3 Code’s web app. Connect separately. Agent-Native is independent of T3 Tools.
+                </T>
+              )}
             </Text>
           </View>
           <Button
@@ -165,7 +181,7 @@ export function LauncherCatalog(props: {
                   {new URL(editor.url).host}
                 </Text>
               </View>
-              {apps[editor.id] ? (
+              {hosted[editor.id] ? (
                 <Menu
                   accessibilityLabel={gt`Options for ${{ name: editor.name }}`}
                   shouldOpenOnLongPress={false}

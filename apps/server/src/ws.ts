@@ -50,6 +50,10 @@ import {
   authScopeResponse,
   AuthAccessStreamError,
   type AuthAccessStreamEvent,
+  AuthStandardClientScopes,
+  allowsPreviewTunnel,
+  DesktopHandoffError,
+  type DesktopHandoffSnapshot,
   AuthOrchestrationOperateScope,
   AuthTerminalOperateScope,
   AuthProvidersManageScope,
@@ -2120,6 +2124,14 @@ export const layerWsRpc = (
   Layer.effectContext(
     Effect.gen(function* () {
       const currentSessionId = currentSession.sessionId;
+      const missingAppScope = AuthStandardClientScopes.find(
+        (scope) => !currentSession.scopes.includes(scope),
+      );
+      const visibleHandoff = (snapshot: DesktopHandoffSnapshot) => {
+        if (!missingAppScope) return snapshot;
+        const { phoneApps: _privateApps, ...visible } = snapshot;
+        return visible;
+      };
       const sql = yield* SqlClient.SqlClient;
       const threadManagement = yield* ThreadManagementService.ThreadManagementService;
       const intakeContext = yield* Effect.context<
@@ -3767,8 +3779,24 @@ export const layerWsRpc = (
           customApps.restoreCheckpoint(appId, checkpointId),
         [WS_METHODS.customAppsGithubAuth]: () => customApps.githubAuth,
         [WS_METHODS.customAppsGithubSignIn]: () => customApps.githubSignIn,
-        [WS_METHODS.desktopHandoffGetStatus]: () => desktopHandoff.getStatus,
-        [WS_METHODS.desktopHandoffSubscribe]: () => desktopHandoff.subscribe,
+        [WS_METHODS.desktopHandoffOpenApp]: (input) => {
+          if (missingAppScope) return Effect.fail(rpcAuthorizationError(missingAppScope));
+          return serverSettings.getSettings.pipe(
+            Effect.map((settings) =>
+              allowsPreviewTunnel({ settings, managedPolicy: serverSettings.managedPolicy }),
+            ),
+            Effect.orElseSucceed(() => false),
+            Effect.flatMap((enabled) =>
+              enabled
+                ? desktopHandoff.openApp(input, currentSessionId)
+                : Effect.fail(new DesktopHandoffError({ reason: "unavailable" })),
+            ),
+          );
+        },
+        [WS_METHODS.desktopHandoffGetStatus]: () =>
+          desktopHandoff.getStatus.pipe(Effect.map(visibleHandoff)),
+        [WS_METHODS.desktopHandoffSubscribe]: () =>
+          desktopHandoff.subscribe.pipe(Stream.map(visibleHandoff)),
         [WS_METHODS.desktopHandoffGetReview]: (input) => desktopHandoff.getReview(input),
         [WS_METHODS.desktopHandoffRequest]: (input) => desktopHandoff.request(input),
         [WS_METHODS.desktopHandoffCancel]: (input) => desktopHandoff.cancel(input),

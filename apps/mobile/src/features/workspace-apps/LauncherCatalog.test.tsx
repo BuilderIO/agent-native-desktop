@@ -1,3 +1,4 @@
+import { EnvironmentId } from "@t3tools/contracts";
 import { act, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vite-plus/test";
@@ -11,6 +12,8 @@ const { navigate, webView, mockMacHandoff } = vi.hoisted(() => ({
   navigate: vi.fn(),
   webView: vi.fn(),
   mockMacHandoff: {
+    open: vi.fn(),
+    phoneApps: [] as Array<{ id: string; name: string; version: string }>,
     destinations: [] as Array<{
       readonly environmentId: string;
       readonly name: string;
@@ -72,8 +75,18 @@ vi.mock("react-native", () => ({
     </button>
   ),
 }));
+vi.mock("../../lib/appState", () => ({ subscribeAppActive: vi.fn() }));
+vi.mock("../../state/entities", () => ({ useEnvironmentPreviewTunnelOff: () => false }));
+vi.mock("../../state/session", () => ({ useEnvironmentSessionId: () => "paired" }));
+vi.mock("../browser/TunnelWebView", () => ({ TunnelWebView: () => <div data-phone /> }));
+vi.mock("../../components/ui/AppActivityIndicator", () => ({
+  AppActivityIndicator: () => <div data-loading />,
+}));
 vi.mock("../mac-handoff/macHandoffState", () => ({
+  useOpenPhoneApp: () => mockMacHandoff.open,
+
   usePairedMacs: () => ({
+    canOpenApps: mockMacHandoff.selectedDestination?.canOperate,
     destinations: mockMacHandoff.destinations,
     selectedDestination: mockMacHandoff.selectedDestination,
     selectDestination: vi.fn(),
@@ -81,7 +94,9 @@ vi.mock("../mac-handoff/macHandoffState", () => ({
   }),
   useMacHandoff: (destination: typeof mockMacHandoff.selectedDestination) => ({
     destination,
-    snapshot: null,
+    snapshot: mockMacHandoff.phoneApps.length
+      ? { phoneApps: mockMacHandoff.phoneApps, editors: [], packages: [], t3: {} }
+      : null,
     loading: false,
     error: null,
     submitting: false,
@@ -348,6 +363,74 @@ it("wires paired Mac handoff into desktop Store rows without offering install fo
   } finally {
     mockMacHandoff.destinations = [];
     mockMacHandoff.selectedDestination = null;
+    await act(async () => root.unmount());
+  }
+});
+
+it("opens only a confirmed saved Mac build, follows later saves and never falls back offline", async () => {
+  const macId = EnvironmentId.make("studio");
+  const mac = {
+    environmentId: macId,
+    name: "Studio",
+    online: true,
+    connectionPhase: "connected",
+    supportsHandoff: true,
+    canOperate: true,
+    availability: "ready" as const,
+  };
+  const macApp = { id: "t3", name: "T3 Code", version: "saved-a" };
+  const params = { id: macApp.id, macId, macApp };
+  mockMacHandoff.destinations = [mac];
+  mockMacHandoff.selectedDestination = mac;
+  mockMacHandoff.phoneApps = [macApp];
+  mockMacHandoff.open.mockResolvedValue({ _tag: "Success", value: { launchId: "launch" } });
+  webView.mockClear();
+  const container = document.createElement("div");
+  const root = createRoot(container);
+  const render = () => act(async () => root.render(<LauncherEditorScreen route={{ params }} />));
+  try {
+    await act(async () =>
+      root.render(
+        <LauncherCatalog
+          tab="store"
+          tileWidth="25%"
+          query="t3"
+          hasWorkspaceResults={false}
+          macApps={[macApp]}
+          macId={macId}
+        />,
+      ),
+    );
+    await act(async () => container.querySelector<HTMLButtonElement>("button")?.click());
+    expect(navigate).toHaveBeenCalledWith("LauncherEditor", params);
+    await render();
+    expect(mockMacHandoff.open).not.toHaveBeenCalled();
+    const button = Array.from(container.querySelectorAll("button")).find(
+      (b) => b.textContent === "Open from Studio",
+    );
+    expect(button).toBeTruthy();
+    await act(async () => button?.click());
+    expect(mockMacHandoff.open.mock.calls[0]?.[0]).toEqual({
+      environmentId: macId,
+      input: { id: "t3", version: "saved-a" },
+    });
+    expect(container.querySelector("[data-phone]")).toBeTruthy();
+    mockMacHandoff.phoneApps = [{ ...macApp, version: "saved-b" }];
+    await render();
+    expect(container.textContent).toContain("Reopen with latest changes");
+    expect(mockMacHandoff.open).toHaveBeenCalledTimes(1);
+    await act(async () => root.render(null));
+    await render();
+    expect(mockMacHandoff.open.mock.calls[1]?.[0].input.version).toBe("saved-b");
+    await act(async () => root.render(null));
+    mac.online = false;
+    await render();
+    expect(container.textContent).toContain("Studio is offline");
+    expect(webView).not.toHaveBeenCalled();
+  } finally {
+    mockMacHandoff.destinations = [];
+    mockMacHandoff.selectedDestination = null;
+    mockMacHandoff.phoneApps = [];
     await act(async () => root.unmount());
   }
 });
