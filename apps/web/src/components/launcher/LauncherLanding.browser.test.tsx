@@ -188,6 +188,7 @@ it("keeps the mods page full width after Get without AI until a mod is selected"
     return {
       nativeExternal: {
         id,
+        editableWorkspace: "/profile/ghostty",
         installed,
         supported: true,
         verified: true,
@@ -219,6 +220,13 @@ it("keeps the mods page full width after Get without AI until a mod is selected"
     );
     await chooser.getByRole("button", { name: "Close", exact: true }).click();
     expect(visibleChatEditor()).toBeNull();
+    await page.getByRole("button", { name: "Build your own mod" }).click();
+    await expect.element(chooser.getByText("Customize Ghostty", { exact: true })).toBeVisible();
+    await chooser.getByRole("button", { name: "Close", exact: true }).click();
+    expect(native.source).not.toHaveBeenCalledWith({
+      action: "nativeExternalPrepareEdit",
+      id: app.id,
+    });
     await page.getByRole("button", { name: "Open Ghostty" }).first().click();
     await vi.waitFor(() =>
       expect(native.source).toHaveBeenCalledWith({ action: "nativeExternalLaunch", id: app.id }),

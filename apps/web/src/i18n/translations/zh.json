@@ -13672,6 +13672,7 @@
   "09034e5a681823fc": ["Finish active work in ", ["appName"], " before reopening."],
   "0757781b553d5bb3": "正在重新打开…",
   "ed877ed4adf1eac6": ["Could not start prompt editing for ", ["name"], "."],
+  "989843659ca5c7e3": "创建自己的模组",
   "cff83f587a9f214b": "Customize",
   "1e2d1e0cf04c00b0": "Customize with a prompt",
   "7d8ffe2859155d11": "自定义",
@@ -24632,6 +24633,7 @@
   "8a87fc86137536a5": "工作表",
   "397d7cee615a9376": [["count"], "+ 页"],
   "36e79f10e316305e": "预览仅限 1,000 页。",
+  "c33c84c7376daba5": ["What would you change in ", ["name"], "?"],
   "daff7114fde5d66f": "Review in Mods",
   "1bc7facbf6f36499": "Boost contrast in FilmCraft",
   "a710fe0cf83998af": "Increase canvas contrast",
@@ -24646,7 +24648,6 @@
   "fe4d23b076fbf429": "Build a reading list",
   "efd6995e34639ded": "Create a weekly planner",
   "5e50d9552eb49092": "Make a habit tracker",
-  "c33c84c7376daba5": ["What would you change in ", ["name"], "?"],
   "5856e3dc0c256ee4": ["What would you change in ", ["appName"], "?"],
   "54be3592ceac7c09": [
     [

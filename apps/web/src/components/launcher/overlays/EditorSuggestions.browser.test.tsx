@@ -1,6 +1,7 @@
 import { GTProvider } from "gt-react";
 import { expect, it, vi } from "vite-plus/test";
 import { DraftId, useComposerDraftStore } from "~/composerDraftStore";
+import { modContext } from "~/lib/appViewContext";
 import { act, render } from "../../../../test/render";
 import { editorForSend } from "../editorBridge";
 import { acquire, activeSourceChat, closeEditor, removeEditor, setEditor, t3App } from "../library";
@@ -71,6 +72,15 @@ it("offers T3 prompts in its source checkout and keeps the draft through a canva
     expect(screen.getByRole("group").query()).toBeNull();
     await screen.rerender(surface(root));
     await expect.element(screen.getByText("What would you change in Draw?")).toBeVisible();
+    await act(() => store.setAppViewContexts(target, [modContext("Mods", "Customize this app")]));
+    await expect.element(screen.getByText("What would you change in Draw?")).toBeVisible();
+    expect(screen.getByRole("group").query()).toBeNull();
+    await act(() => store.setPrompt(target, "Keep my text"));
+    expect(screen.getByText("What would you change in Draw?").query()).toBeNull();
+    await act(() => {
+      store.setAppViewContexts(target, []);
+      store.setPrompt(target, "");
+    });
     await screen.getByRole("button", { name: "Make the layout more compact" }).click();
     expect(store.getComposerDraft(target)?.prompt).toBe("Make the layout more compact");
     await act(() => {

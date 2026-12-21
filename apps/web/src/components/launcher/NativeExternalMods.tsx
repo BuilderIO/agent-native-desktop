@@ -1,16 +1,20 @@
 import { createPortal } from "react-dom";
 import { useGT } from "gt-react";
-import { MessageSquareIcon } from "lucide-react";
+import { MessageSquareIcon, PlusIcon } from "lucide-react";
 import { useState } from "react";
 import { NativeRollback } from "./NativeRollback";
 import { Button } from "../ui/button";
 import { useHostMods } from "./hostMods";
 import { useRouter } from "@tanstack/react-router";
-import { acquire, editors, isAppInstalled } from "./library";
+import { acquire, activeEditor, editors, isAppInstalled, setEditor } from "./library";
 import { connectForCustomization } from "./installSession";
 import { startAppInstall } from "./installChat";
 import { NativeMods } from "./NativeMods";
-import { nativeExternalPrepareEdit, type NativeExternalAppId } from "./nativeExternalClient";
+import {
+  nativeExternalPrepareEdit,
+  type NativeExternalAppId,
+  type NativeExternalAppStatus,
+} from "./nativeExternalClient";
 import { useNativeExternalCards } from "./useNativeExternalCards";
 import { useSourceChat } from "./useSourceChat";
 
@@ -24,7 +28,6 @@ export function NativeExternalDetailMods({
   readonly appName: string;
 }) {
   const gt = useGT();
-  const openPromptChat = useSourceChat(true);
   const { status, setStatus: setState, error: readError } = useHostMods(appId);
   const state = status && "installed" in status ? status : null;
   const [busyEdit, setBusyEdit] = useState<"edit" | "rollback" | null>(null);
@@ -32,72 +35,22 @@ export function NativeExternalDetailMods({
   const [error, setError] = useState("");
   const mods = useNativeExternalCards(appId, state);
 
-  const router = useRouter();
-  async function prepareCustomization() {
-    let visible: (() => boolean) | undefined;
-    if (state?.installed) {
-      const location = router.state.location.href;
-      if (
-        !(await connectForCustomization(appId, appName)) ||
-        router.state.location.href !== location
-      )
-        return;
-    } else {
-      const app = editors.find((entry) => entry.id === appId);
-      if (!app) return;
-      const location = router?.state.location;
-      const current = () => router?.state.location === location;
-      const install = startAppInstall(appId, current, { router });
-      if (
-        (await acquire(app, { current, install })) ||
-        !isAppInstalled(appId) ||
-        !install.current()
-      )
-        return;
-      visible = install.current;
-    }
-    const session = await nativeExternalPrepareEdit(appId);
-    if (visible && !visible()) return;
-    setState(session.status);
-    if (visible) await openPromptChat(session.workspace, session.prompt, visible);
-    else await openPromptChat(session.workspace, session.prompt);
-  }
-
-  function customizeWithPrompt() {
-    if (busyEdit) return;
-    setBusyEdit("edit");
-    setError("");
-    setNotice("");
-    void prepareCustomization()
-      .then(
-        () => undefined,
-        (cause: unknown) => {
-          setError(
-            cause instanceof Error
-              ? cause.message
-              : gt`Could not start prompt editing for ${{ name: appName }}.`,
-          );
-        },
-      )
-      .finally(() => {
-        setBusyEdit(null);
-      });
-  }
-
-  const customize = (
-    <Button
-      size="sm"
-      variant="ghost-muted"
-      disabled={!state?.supported || !!busyEdit}
-      onClick={customizeWithPrompt}
-    >
-      <MessageSquareIcon className="size-3.5" />
-      {busyEdit === "edit"
-        ? gt`Opening chat…`
-        : customizeSlot
-          ? gt`Customize`
-          : gt`Customize with a prompt`}
-    </Button>
+  const customize = state?.editableWorkspace && (
+    <NativeCustomizeButton
+      state={state}
+      appName={appName}
+      mode={customizeSlot ? "compact" : "detail"}
+      disabled={!!busyEdit}
+      onBusyChange={(busy) => {
+        setBusyEdit(busy ? "edit" : null);
+        if (busy) {
+          setError("");
+          setNotice("");
+        }
+      }}
+      onStatus={setState}
+      onError={setError}
+    />
   );
   return (
     <div className="space-y-4">
@@ -134,5 +87,99 @@ export function NativeExternalDetailMods({
         </p>
       ) : null}
     </div>
+  );
+}
+
+export function NativeCustomizeButton({
+  state,
+  appName,
+  mode,
+  disabled,
+  onBusyChange,
+  onStatus,
+  onError,
+}: {
+  state: NativeExternalAppStatus;
+  appName: string;
+  mode: "compact" | "detail" | "build";
+  disabled: boolean;
+  onBusyChange: (busy: boolean) => void;
+  onStatus: (status: NativeExternalAppStatus) => void;
+  onError: (message: string) => void;
+}) {
+  const gt = useGT();
+  const appId = state.id;
+  const build = mode === "build";
+  const openPromptChat = useSourceChat(true);
+  const [busy, setBusy] = useState(false);
+  const router = useRouter();
+  async function prepareCustomization() {
+    let visible: (() => boolean) | undefined;
+    if (state.installed) {
+      const location = router.state.location.href;
+      if (
+        !(await connectForCustomization(appId, appName)) ||
+        router.state.location.href !== location
+      )
+        return;
+    } else {
+      const app = editors.find((entry) => entry.id === appId);
+      if (!app) return;
+      const location = router?.state.location;
+      const current = () => router?.state.location === location;
+      const install = startAppInstall(appId, current, { router });
+      if (
+        (await acquire(app, { current, install })) ||
+        !isAppInstalled(appId) ||
+        !install.current()
+      )
+        return;
+      visible = install.current;
+    }
+    const session = await nativeExternalPrepareEdit(appId);
+    if ((visible && !visible()) || (build && activeEditor() !== appId)) return;
+    onStatus(session.status);
+    if (visible) await openPromptChat(session.workspace, session.prompt, visible);
+    else await openPromptChat(session.workspace, session.prompt);
+    if (build && activeEditor() === appId) setEditor(appId, true, { source: session.workspace });
+  }
+
+  function customizeWithPrompt() {
+    if (busy || disabled) return;
+    setBusy(true);
+    onBusyChange(true);
+    void prepareCustomization()
+      .then(
+        () => undefined,
+        (cause: unknown) => {
+          onError(
+            cause instanceof Error
+              ? cause.message
+              : gt`Could not start prompt editing for ${{ name: appName }}.`,
+          );
+        },
+      )
+      .finally(() => {
+        setBusy(false);
+        onBusyChange(false);
+      });
+  }
+
+  return (
+    <Button
+      size="sm"
+      variant="ghost-muted"
+      disabled={!state.supported || disabled || busy}
+      onClick={customizeWithPrompt}
+    >
+      {build ? <PlusIcon /> : <MessageSquareIcon className="size-3.5" />}
+      {busy
+        ? gt`Opening chat…`
+        : build
+          ? gt`Build your own mod`
+          : mode === "compact"
+            ? gt`Customize`
+            : gt`Customize with a prompt`}
+    </Button>
   );
 }

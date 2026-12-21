@@ -1,5 +1,6 @@
 import { isExternalNativeApp } from "./nativeExternalClient";
 import { NativePaneAction } from "./NativeReloadBar";
+import { NativeCustomizeButton } from "./NativeExternalMods";
 import { NativeRollback } from "./NativeRollback";
 import { hasLocalWebMods, useHostModCards } from "./LocalWebMods";
 import { NativeModCard } from "./NativeMods";
@@ -70,6 +71,7 @@ export function EditorModStore(props: Props & { fullPane?: boolean }) {
   const local = hasSource && (external || hasLocalWebMods(app.id));
   const host = useHostModCards(app.id, local);
   const [restoring, setRestoring] = useState(false);
+  const [editing, setEditing] = useState(false);
   const available = hasSource && (!!t3 || isSourceEditableEditor(app.id));
   const reviewed = useReviewedMods(available, app.id);
   const listings = reviewed.items.filter((item) => item.appId === app.id).map(sidebarListing);
@@ -208,7 +210,7 @@ export function EditorModStore(props: Props & { fullPane?: boolean }) {
           app={app}
           state={host.nativeStatus}
           preparing={!!preparing}
-          restoring={restoring}
+          restoring={restoring || editing}
         />
       )}
       <header className={cn("space-y-3 px-4 py-3", !fullPane && "border-b")}>
@@ -234,6 +236,22 @@ export function EditorModStore(props: Props & { fullPane?: boolean }) {
                   ? gt`Mods`
                   : title}
           </h2>
+          {external &&
+            tab &&
+            browsing &&
+            host.nativeStatus?.installed &&
+            host.nativeStatus.editableWorkspace && (
+              <NativeCustomizeButton
+                key={app.id}
+                state={host.nativeStatus}
+                appName={app.name}
+                mode="build"
+                disabled={restoring || pending}
+                onStatus={host.setStatus}
+                onBusyChange={setEditing}
+                onError={(title) => toastManager.add({ type: "error", title })}
+              />
+            )}
           {dismiss && (
             <Button variant="ghost" size="icon-xs" aria-label={gt`Close mods`} onClick={dismiss}>
               <XIcon />
@@ -325,7 +343,14 @@ export function EditorModStore(props: Props & { fullPane?: boolean }) {
                     return {
                       key: mod.id,
                       promo: isPromoTile(card),
-                      node: <NativeModCard sidebar appId={app.id} mod={mod} busy={restoring} />,
+                      node: (
+                        <NativeModCard
+                          sidebar
+                          appId={app.id}
+                          mod={mod}
+                          busy={restoring || editing}
+                        />
+                      ),
                     };
                   })}
                 />
@@ -340,6 +365,7 @@ export function EditorModStore(props: Props & { fullPane?: boolean }) {
                   <NativeRollback
                     appId={host.nativeStatus.id}
                     state={host.nativeStatus}
+                    disabled={editing}
                     onBusyChange={setRestoring}
                     onStatus={host.setStatus}
                     onRestored={() => {
