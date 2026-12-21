@@ -1,7 +1,8 @@
+import { useOpenEditor } from "./useOpenEditor";
 import type { PhoneApp, EnvironmentId } from "@t3tools/contracts";
-import { useNavigation } from "@react-navigation/native";
+
 import { T, useGT } from "gt-react-native";
-import { Fragment, useState } from "react";
+import { Fragment, useState, type ReactNode } from "react";
 import { Linking, Pressable, View } from "react-native";
 
 import { SymbolView } from "../../components/ui/AppSymbol";
@@ -14,41 +15,61 @@ import { Menu } from "../../components/ui/Menu";
 import { MacHandoffAppAction, MacHandoffDestinationBar } from "../mac-handoff";
 import { AppArtwork } from "./AppArtwork";
 import { AppTile } from "./AppsHomeSection";
-import { desktopOnlyApps, editors } from "./launcherEditors";
+import { desktopOnlyApps, editors, t3Web } from "./launcherEditors";
 import { useLauncherEditors } from "./useLauncherEditors";
 
 export type LauncherTab = "library" | "store" | "mods";
 
-export function matchesT3(query: string) {
-  return "t3 code".includes(query);
+const webApps = [t3Web, ...editors];
+
+/** Home shows only saved apps and explicit additions. The Store also offers compatible websites. */
+export function catalogEditors(
+  macApps: readonly PhoneApp[],
+  added?: Readonly<Record<string, unknown>>,
+) {
+  const saved = new Map(macApps.map((app) => [app.id, app]));
+  return [
+    ...Array.from(saved.values(), (app) => ({
+      id: app.id,
+      name: app.name,
+      icon: webApps.find((web) => web.id === app.id)?.icon ?? "square.grid.2x2",
+      url: "",
+      category: "",
+    })),
+    ...webApps.filter((app) => !saved.has(app.id) && (!added || added[app.id])),
+  ];
 }
 
 export function LauncherCatalog(props: {
+  readonly children?: ReactNode;
   readonly macApps?: readonly PhoneApp[];
   readonly macId?: EnvironmentId | undefined;
   readonly tab: LauncherTab;
+  readonly macName?: string | undefined;
   readonly query: string;
   readonly tileWidth: "20%" | "25%";
   readonly hasWorkspaceResults: boolean;
 }) {
   const gt = useGT();
   const [expanded, setExpanded] = useState<string | null>(null);
-  const navigation = useNavigation();
+
+  const openEditor = useOpenEditor();
   const { apps: hosted, change, disabled, failed } = useLauncherEditors();
-  const macApps = new Map(props.macApps?.map((app) => [app.id, app]));
+  const savedApps = props.macId ? (props.macApps ?? []) : [];
+  const macApps = new Map(savedApps.map((app) => [app.id, app]));
   const apps = { ...hosted };
   for (const id of macApps.keys()) if (!apps[id]) apps[id] = "standard";
   const open = (id: string) => {
     const macApp = macApps.get(id);
     const macId = props.macId;
-    navigation.navigate("LauncherEditor", macApp && macId ? { id, macApp, macId } : { id });
+    openEditor(macApp && macId ? { id, macApp, macId } : { id });
   };
-  const matches = editors.filter((app) =>
-    [app.name, app.category].some((value) => value.toLowerCase().includes(props.query)),
+  const matches = catalogEditors(savedApps, props.tab === "library" ? hosted : undefined).filter(
+    (app) => [app.name, app.category].some((value) => value.toLowerCase().includes(props.query)),
   );
-  const installed = matches.filter((app) => hosted[app.id] && !macApps.has(app.id));
+
   const desktopMatches = desktopOnlyApps.flatMap((app) => {
-    if (app.id === "t3") return [];
+    if (macApps.has(app.id) || webApps.some((web) => web.id === app.id)) return [];
     const tagline =
       "alternative" in app && app.alternative
         ? gt`Open source ${{ product: app.alternative }} alternative`
@@ -66,41 +87,40 @@ export function LauncherCatalog(props: {
   ) : null;
 
   if (props.tab === "library") {
-    if (installed.length === 0 && props.hasWorkspaceResults) return error;
+    if (!matches.length && !props.children)
+      return props.hasWorkspaceResults ? (
+        error
+      ) : (
+        <Text className="py-8 text-center text-sm text-foreground-muted">
+          <T>No matching apps</T>
+        </Text>
+      );
     return (
       <>
         {error}
-        {installed.length ? (
-          <View className="gap-2">
-            <Text className="text-xs font-t3-bold uppercase text-foreground-muted">
-              <T>Added from the App Store</T>
-            </Text>
-            <View className="-mx-1.5 flex-row flex-wrap">
-              {installed.map((editor) => (
-                <View
-                  key={editor.id}
-                  style={{ width: props.tileWidth }}
-                  className="items-center py-2.5"
-                >
-                  <AppTile
-                    app={{
-                      app: editor.id,
-                      name: editor.name,
-                      baseUrl: editor.url,
-                      icon: editor.icon,
-                      ready: true,
-                    }}
-                    onOpen={() => open(editor.id)}
-                  />
-                </View>
-              ))}
+        <View className="-mx-1.5 flex-row flex-wrap">
+          {matches.map((editor) => (
+            <View
+              key={editor.id}
+              style={{ width: props.tileWidth }}
+              className="items-center py-2.5"
+            >
+              <AppTile
+                macId={macApps.has(editor.id) ? props.macId : undefined}
+                app={{
+                  app: editor.id,
+                  name: editor.name,
+                  baseUrl: editor.url,
+                  icon: editor.icon,
+                  ready: true,
+                }}
+                onOpen={() => open(editor.id)}
+                macName={macApps.has(editor.id) ? props.macName : undefined}
+              />
             </View>
-          </View>
-        ) : (
-          <Text className="py-8 text-center text-sm text-foreground-muted">
-            <T>No matching apps</T>
-          </Text>
-        )}
+          ))}
+          {props.children}
+        </View>
       </>
     );
   }
@@ -110,6 +130,7 @@ export function LauncherCatalog(props: {
       <>
         {error}
         <ModGallery
+          searchField={props.children}
           query={props.query}
           apps={apps}
           disabled={disabled}
@@ -122,53 +143,20 @@ export function LauncherCatalog(props: {
   return (
     <>
       {error}
-      {!props.query ? (
+      {!props.query && props.tileWidth === "20%" ? (
         <FeaturedApps
           installed={apps}
           disabled={disabled}
-          onChoose={(id) => (id === "t3" || apps[id] ? open(id) : void change(id, "standard"))}
+          onChoose={(id) => (apps[id] ? open(id) : void change(id, "standard"))}
         />
       ) : null}
-      {matchesT3(props.query) ? (
-        <View className="flex-row items-center gap-3 py-2">
-          <AppArtwork id="t3" size={46} />
-          <View className="flex-1 gap-1">
-            <Text className="text-base font-t3-bold text-foreground">T3 Code</Text>
-            <Text className="text-sm text-foreground-muted">
-              {macApps.has("t3") ? (
-                <T>Open the copy you saved on your Mac.</T>
-              ) : (
-                <T>
-                  T3 Code’s web app. Connect separately. Agent-Native is independent of T3 Tools.
-                </T>
-              )}
-            </Text>
-          </View>
-          <Button
-            label={gt`Open`}
-            tone="secondary"
-            size="compact"
-            accessibilityLabel={gt`Open T3 Code`}
-            onPress={() => open("t3")}
-          />
-        </View>
-      ) : null}
-      {!matchesT3(props.query) &&
-      matches.length === 0 &&
-      desktopMatches.length === 0 &&
-      !props.hasWorkspaceResults ? (
+      {matches.length === 0 && desktopMatches.length === 0 && !props.hasWorkspaceResults ? (
         <Text className="py-8 text-center text-sm text-foreground-muted">
           <T>No matching apps</T>
         </Text>
       ) : null}
       {matches.length ? (
         <View>
-          <Text className="text-xl font-t3-bold text-foreground">
-            <T>Creative apps</T>
-          </Text>
-          <Text className="mb-1 mt-1 text-sm text-foreground-muted">
-            <T>Get adds a web app to My Apps. Internet required.</T>
-          </Text>
           {matches.map((editor) => (
             <View
               key={editor.id}
@@ -177,11 +165,20 @@ export function LauncherCatalog(props: {
               <AppArtwork id={editor.id} icon={editor.icon} size={46} />
               <View className="min-w-0 flex-1 gap-0.5">
                 <Text className="font-t3-medium text-foreground">{editor.name}</Text>
-                <Text className="text-xs text-foreground-muted" numberOfLines={1}>
-                  {new URL(editor.url).host}
+                <Text className="text-xs text-foreground-muted">
+                  {macApps.has(editor.id) ? (
+                    props.macName
+                  ) : editor.id === t3Web.id ? (
+                    <T>
+                      T3 Code’s web app. Connect separately. Agent-Native is independent of T3
+                      Tools.
+                    </T>
+                  ) : (
+                    new URL(editor.url).host
+                  )}
                 </Text>
               </View>
-              {hosted[editor.id] ? (
+              {hosted[editor.id] && !macApps.has(editor.id) ? (
                 <Menu
                   accessibilityLabel={gt`Options for ${{ name: editor.name }}`}
                   shouldOpenOnLongPress={false}

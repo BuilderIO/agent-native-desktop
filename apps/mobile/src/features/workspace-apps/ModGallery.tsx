@@ -1,7 +1,11 @@
-import { firstPartyAppName, T3_APP_NAME } from "@agent-native/shell/appNames";
+import { useOpenEditor } from "./useOpenEditor";
+import { Menu } from "../../components/ui/Menu";
+import { SymbolView } from "../../components/ui/AppSymbol";
+import { LABS_WORKSPACE_ID } from "@agent-native/shell/appProfile";
+import { compactAppName, firstPartyAppName, T3_APP_NAME } from "@agent-native/shell/appNames";
 import { useNavigation } from "@react-navigation/native";
 import { T, useGT } from "gt-react-native";
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 import { Image } from "expo-image";
 import { Sheet } from "../../components/ui/Sheet";
 import priority from "../../../assets/mods/priority.png";
@@ -21,11 +25,13 @@ import { AppArtwork } from "./AppArtwork";
 import { editors, type LauncherApps } from "./launcherEditors";
 
 export function ModGallery({
+  searchField,
   query,
   apps,
   disabled,
   add,
 }: {
+  searchField: ReactNode;
   query: string;
   apps: LauncherApps;
   disabled: boolean;
@@ -33,6 +39,7 @@ export function ModGallery({
 }) {
   const gt = useGT();
   const navigation = useNavigation();
+  const openEditor = useOpenEditor();
   const ideas = [
     {
       id: "figcraft",
@@ -131,7 +138,10 @@ export function ModGallery({
       summary: gt`Keep a photo beside your canvas.`,
     })),
   ];
-  const appNames = new Map(features.map((f) => [f.app, f.name]));
+  const appNames = new Map<string, string>([["all", gt`All apps`]]);
+  for (const feature of features)
+    appNames.set(feature.app, compactAppName(feature.name, LABS_WORKSPACE_ID));
+  const selectedName = appNames.get(filter) ?? gt`All apps`;
   const { snapshot } = useMacHandoff(selectedDestination);
   const hasMac =
     selectedDestination?.availability === "ready" &&
@@ -147,38 +157,39 @@ export function ModGallery({
   const showMac = filter === "all" || filter === "t3";
   return (
     <>
-      <ScrollView
-        horizontal
-        showsHorizontalScrollIndicator={false}
-        contentContainerClassName="gap-2"
-        keyboardShouldPersistTaps="handled"
-      >
-        {Array.from(new Map([["all", gt`All apps`], ...appNames])).map(([id, label]) => (
-          <Pressable
-            key={id}
+      <View className="flex-row items-center gap-2">
+        {searchField}
+        <View className="max-w-[45%]">
+          <Menu
             accessibilityRole="button"
-            accessibilityLabel={label}
-            accessibilityState={{ selected: filter === id }}
-            onPress={() => setFilter(id)}
-            className={
-              filter === id
-                ? "flex-row items-center gap-1.5 rounded-full bg-primary px-3.5 py-2"
-                : "flex-row items-center gap-1.5 rounded-full bg-subtle px-3.5 py-2"
-            }
+            accessibilityLabel={selectedName}
+            shouldOpenOnLongPress={false}
+            actions={Array.from(appNames, ([id, title]) => ({
+              id,
+              title,
+              state: id === filter ? "on" : "off",
+            }))}
+            onPressAction={({ nativeEvent }) => {
+              if (appNames.has(nativeEvent.event)) setFilter(nativeEvent.event);
+            }}
           >
-            {id === "all" ? null : <AppArtwork id={id} size={19} />}
-            <Text
-              className={
-                filter === id
-                  ? "text-sm font-t3-medium text-primary-foreground"
-                  : "text-sm font-t3-medium text-foreground"
-              }
-            >
-              {label}
-            </Text>
-          </Pressable>
-        ))}
-      </ScrollView>
+            <View className="min-h-11 flex-row items-center gap-2 rounded-full bg-subtle px-3.5">
+              <Text className="shrink text-sm font-t3-medium text-foreground" numberOfLines={1}>
+                {selectedName}
+              </Text>
+              <SymbolView
+                name="chevron.down"
+                size={11}
+                type="monochrome"
+                tintColorClassName="accent-icon-muted"
+              />
+            </View>
+          </Menu>
+        </View>
+      </View>
+      {showMac && selectedDestination ? (
+        <MacHandoffModsSection query={query} t3Only={filter === "t3"} />
+      ) : null}
       <View>
         {visible.map((f) => {
           const local = editors.some((e) => e.id === f.app);
@@ -200,7 +211,11 @@ export function ModGallery({
                   </View>
                 </View>
                 <View className="min-w-0 flex-1 gap-0.5">
-                  <Text className="text-xs font-t3-medium text-foreground-muted">{f.name}</Text>
+                  {filter === "all" ? (
+                    <Text className="text-xs font-t3-medium text-foreground-muted">
+                      {appNames.get(f.app)}
+                    </Text>
+                  ) : null}
                   <Text className="text-base font-t3-bold text-foreground">{f.title}</Text>
                   <Text className="text-sm text-foreground-muted">{f.summary}</Text>
                 </View>
@@ -214,7 +229,7 @@ export function ModGallery({
                   accessibilityLabel={gt`Open reference photos in ${{ name: f.name }}`}
                   onPress={async () => {
                     if (apps[f.app] || (await add(f.app)))
-                      navigation.navigate("LauncherEditor", { id: f.app, reference: true });
+                      openEditor({ id: f.app, reference: true });
                   }}
                 />
               ) : (
@@ -235,7 +250,6 @@ export function ModGallery({
           </Text>
         ) : null}
       </View>
-      {showMac && selectedDestination ? <MacHandoffModsSection query={query} /> : null}
       <Button
         icon="plus"
         tone="secondary"

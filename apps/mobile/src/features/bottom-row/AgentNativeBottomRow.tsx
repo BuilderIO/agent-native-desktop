@@ -1,3 +1,6 @@
+import { editorApp } from "../workspace-apps/editorCompanion";
+import { phoneEditor, usePhoneEditor } from "../workspace-apps/phoneEditor";
+import * as Dialog from "../../components/ui/Dialog";
 import type { VoiceInputState } from "@t3tools/client-runtime/voice-input";
 import * as Haptics from "expo-haptics";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
@@ -66,12 +69,11 @@ import {
   showCompanion,
   useCompanion,
 } from "../workspace-apps/companionStore";
-import { ConnectWorkspaceSheet } from "../workspace-apps/ConnectWorkspaceSheet";
-import { findCatalogApp, getReadyApps, type CatalogApp } from "../workspace-apps/mobileApps";
+import { findCatalogApp, type CatalogApp } from "../workspace-apps/mobileApps";
 import { openAppsStore, useOpenAppIds } from "../workspace-apps/pinnedAppsStore";
 import { useAppNavigation } from "../workspace-apps/useAppNavigation";
 import { appViewPool } from "../workspace-apps/warmRuntime";
-import { AppScrubberPill, AppsPopoverBackdrop, WideAppsDock, WideAppsPopover } from "./AppsDock";
+import { AppScrubberPill, WideAppsDock } from "./AppsDock";
 import {
   AGENT_NATIVE_DRAFT_KEY,
   BOTTOM_ROW_HEIGHT,
@@ -92,17 +94,12 @@ const IDLE_VOICE_STATE: VoiceInputState = { phase: "idle", error: null, errorAct
 const EMPTY_AUDIO_LEVELS = makeMutable<ReadonlyArray<number>>([]);
 const ZERO_SELECTION: ComposerEditorSelection = { start: 0, end: 0 };
 
-function AppsGridButton(props: {
-  readonly expanded: boolean;
-  readonly size: number;
-  readonly onPress: () => void;
-}) {
+function AppsGridButton(props: { readonly size: number; readonly onPress: () => void }) {
   const gt = useGT();
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={props.expanded ? gt`Hide all apps` : gt`Show all apps`}
-      accessibilityState={{ expanded: props.expanded, selected: props.expanded }}
+      accessibilityLabel={gt`Show all apps`}
       hitSlop={4}
       onPress={() => {
         void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
@@ -127,7 +124,7 @@ function AppsGridButton(props: {
         <SymbolView
           name="square.grid.2x2"
           size={18}
-          tintColorClassName={props.expanded ? "accent-primary" : "accent-icon"}
+          tintColorClassName="accent-icon"
           type="monochrome"
         />
       </GlassSurface>
@@ -144,10 +141,10 @@ export function AgentNativeBottomRow() {
   const workspace = useWorkspaceTabs()!;
   const selectTab = useSelectWorkspaceTab();
   const navigation = useAppNavigation();
-  const { openWorkspaceTab } = useAdaptiveWorkspaceLayout();
+  const { openWorkspaceTab, selectDetail } = useAdaptiveWorkspaceLayout();
   const bodyText = useScaledTextRole("body");
   const foreground = useUniwindTheme()["--color-foreground"];
-  const { text } = useComposerDraft(AGENT_NATIVE_DRAFT_KEY);
+
   const keyboardVisible = useKeyboardState((keyboard) => keyboard.isVisible);
   const [focused, setFocused] = useState(false);
   const [liftsWithKeyboard, setLiftsWithKeyboard] = useState(false);
@@ -155,15 +152,13 @@ export function AgentNativeBottomRow() {
   if (!focused && !keyboardVisible && liftsWithKeyboard) setLiftsWithKeyboard(false);
   const [contentHeight, setContentHeight] = useState(0);
   const [selection, setSelection] = useState<ComposerEditorSelection>({ start: 0, end: 0 });
-  const [appsPopoverOpen, setAppsPopoverOpen] = useState(false);
-  const [connectWorkspaceOpen, setConnectWorkspaceOpen] = useState(false);
   const editorRef = useRef<ComposerEditorHandle>(null);
   const pendingDrawerFocusRef = useRef(false);
   const sendOnCommitRef = useRef(false);
   const sendVoiceMessageRef = useRef<(spoken: string) => void>(() => {});
   const bottomRowHeight = useBottomRowHeight();
 
-  const { width: windowWidth, height: windowHeight } = useWindowDimensions();
+  const { width: windowWidth } = useWindowDimensions();
   const controlInsets = deriveFullWidthBottomBarInsets(useNativeLayoutMetrics());
 
   const surface = useAppSurface();
@@ -198,7 +193,46 @@ export function AgentNativeBottomRow() {
     companion && (companion.mode === "app" || splitRight !== null) ? companion.app : null;
   const activeCatalogApp = legacyAppSurface ? findCatalogApp(legacyAppSurface.baseUrl) : undefined;
 
-  const signedIn = chat.auth === "signed-in";
+  const editorUrl =
+    onChatTab && companion?.editor && surface?.baseUrl === companion.baseUrl
+      ? companion.baseUrl
+      : undefined;
+  const editor = usePhoneEditor(editorUrl);
+  const editTarget = editorUrl && companion?.editor?.macApp?.canEdit ? editorUrl : undefined;
+  const draftKey = editTarget || editor ? "edit:" + editorUrl : AGENT_NATIVE_DRAFT_KEY;
+  const { text } = useComposerDraft(draftKey);
+  const signedIn = editTarget || editor ? !!editor : chat.auth === "signed-in";
+  const running = !editTarget && !editor && chat.running;
+  const [submitting, setSubmitting] = useState(false);
+  const submitEdit = async (prompt: string) => {
+    if (!editor || submitting || phoneEditor(editorUrl) !== editor) return;
+    if (!editor.ready) {
+      setCompanionMode(cKey, "app");
+      return;
+    }
+    if (prompt.length > 8000) {
+      Dialog.alert(gt`Please shorten your request.`);
+      return;
+    }
+    setSubmitting(true);
+    const id = await editor.send(prompt).catch(() => null);
+    setSubmitting(false);
+    if (!id) {
+      Dialog.alert(
+        gt`Couldn’t start editing`,
+        gt`Check that Agent Native is open on ${{ mac: editor.mac }} and set to Auto. Your message is still here.`,
+      );
+      return;
+    }
+    if (getComposerDraftSnapshot(draftKey).text.trim() === prompt)
+      clearComposerDraftContent(draftKey);
+    if (phoneEditor(editorUrl)?.environmentId !== editor.environmentId) return;
+    setCompanionMode(cKey, "app");
+    selectDetail?.({
+      name: "Thread",
+      params: { environmentId: editor.environmentId, threadId: id },
+    });
+  };
   const hasText = text.trim().length > 0;
   const activeAppName = surface?.name ?? companion?.name ?? null;
   const emptyChat = useEmptyChat({
@@ -207,6 +241,7 @@ export function AgentNativeBottomRow() {
     pendingApprovals: chat.pendingApprovals,
   });
   // Hide the portrait New chat button when already viewing an empty new chat.
+  const home = onChatTab && emptyChat;
   const showPortraitNewChat =
     !isWideNoSplit &&
     !isLandscapeSplit &&
@@ -219,18 +254,21 @@ export function AgentNativeBottomRow() {
     sendVoiceMessageRef.current = (spoken: string) => {
       if (!signedIn) return;
       void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
-      void chat.send(spoken);
+      if (editor) {
+        setComposerDraftText(draftKey, spoken);
+        void submitEdit(spoken);
+      } else void chat.send(spoken);
     };
   });
 
   const portraitCollapsed = portraitDrawerActive && !portraitDrawerOpen;
   const voiceInput = useVoiceInputController({
-    ownerKey: signedIn ? AGENT_NATIVE_DRAFT_KEY : null,
+    ownerKey: signedIn ? draftKey : null,
     label: activeAppName ? gt`Ask about ${{ name: activeAppName }}` : gt`Ask anything`,
     readDraftMessage: () =>
-      sendOnCommitRef.current ? "" : getComposerDraftSnapshot(AGENT_NATIVE_DRAFT_KEY).text,
+      sendOnCommitRef.current ? "" : getComposerDraftSnapshot(draftKey).text,
     selection: portraitCollapsed ? ZERO_SELECTION : selection,
-    disabled: !signedIn || chat.running,
+    disabled: !signedIn || running,
     hidden: false,
     onChangeDraftMessage: (value) => {
       if (sendOnCommitRef.current) {
@@ -239,7 +277,7 @@ export function AgentNativeBottomRow() {
         if (spoken.length > 0) sendVoiceMessageRef.current(spoken);
         return;
       }
-      setComposerDraftText(AGENT_NATIVE_DRAFT_KEY, value);
+      setComposerDraftText(draftKey, value);
     },
     onChangeSelection: setSelection,
   });
@@ -263,16 +301,14 @@ export function AgentNativeBottomRow() {
   }, [voiceState.phase]);
 
   const startCollapsedVoice = () => {
-    if (!signedIn || chat.running || !voiceInput.isAvailable) return;
-    setAppsPopoverOpen(false);
+    if (!signedIn || running || !voiceInput.isAvailable) return;
     sendOnCommitRef.current = true;
     void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
     voiceInput.start();
   };
 
   const startComposerVoice = () => {
-    if (!signedIn || chat.running || !voiceInput.isAvailable) return;
-    setAppsPopoverOpen(false);
+    if (!signedIn || running || !voiceInput.isAvailable) return;
     sendOnCommitRef.current = false;
     void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
     voiceInput.start();
@@ -358,7 +394,6 @@ export function AgentNativeBottomRow() {
   };
 
   const openPortraitDrawer = (options?: { readonly focusComposer?: boolean }) => {
-    setAppsPopoverOpen(false);
     pendingDrawerFocusRef.current = options?.focusComposer === true;
     setCompanionMode(cKey, "chat");
   };
@@ -376,24 +411,34 @@ export function AgentNativeBottomRow() {
   }, [portraitDrawerOpen]);
 
   const send = () => {
-    const draft = getComposerDraftSnapshot(AGENT_NATIVE_DRAFT_KEY).text.trim();
+    const draft = getComposerDraftSnapshot(draftKey).text.trim();
     if (draft.length === 0 || !signedIn || voiceInput.blocksSubmission) return;
-    clearComposerDraftContent(AGENT_NATIVE_DRAFT_KEY);
+    if (editor) {
+      void submitEdit(draft);
+      return;
+    }
+    clearComposerDraftContent(draftKey);
     void chat.send(draft);
     if (workspace.settingsOpen || workspace.state.selectedTab !== "threads") showChats();
     else navigation.dispatch({ type: "send" });
   };
 
-  const placeholder = !signedIn
-    ? gt`Sign in to chat`
-    : activeAppName && (legacyAppSurface || portraitDrawerActive)
-      ? gt`Ask about ${{ name: activeAppName }}…`
-      : gt`Ask anything`;
+  const placeholder =
+    editor || editTarget
+      ? gt`Edit ${{ app: activeAppName ?? gt`App` }} on Mac…`
+      : !signedIn
+        ? gt`Sign in to chat`
+        : activeAppName && (legacyAppSurface || portraitDrawerActive)
+          ? gt`Ask about ${{ name: activeAppName }}…`
+          : gt`Ask anything`;
 
   const composerMenu = (
     <Menu
       shouldOpenOnLongPress={false}
       actions={[
+        ...(companion?.editor?.id === "t3" && companion.editor.macId
+          ? [{ id: "website", title: gt`Use website`, image: "globe" }]
+          : []),
         { id: "new-chat", title: gt`New chat`, image: "square.and.pencil" },
         { id: "apps", title: gt`Apps`, image: "square.grid.2x2" },
         { id: "servers", title: gt`Your servers`, image: "server.rack" },
@@ -402,6 +447,7 @@ export function AgentNativeBottomRow() {
       onPressAction={({ nativeEvent }) => {
         void Haptics.selectionAsync().catch(() => {});
         if (nativeEvent.event === "new-chat") startNewChat();
+        else if (nativeEvent.event === "website") selectApp(editorApp({ id: "t3" }));
         else if (nativeEvent.event === "apps") selectTab("apps");
         else if (nativeEvent.event === "servers") openServerChats();
         else if (nativeEvent.event === "settings") selectTab("settings");
@@ -448,7 +494,7 @@ export function AgentNativeBottomRow() {
             value={text}
             readOnly={!signedIn || voiceInput.freezesEditor}
             placeholder={placeholder}
-            onChangeText={(value) => setComposerDraftText(AGENT_NATIVE_DRAFT_KEY, value)}
+            onChangeText={(value) => setComposerDraftText(draftKey, value)}
             onSelectionChange={(next) => setSelection(next)}
             onFocus={() => setFocused(true)}
             onBlur={() => setFocused(false)}
@@ -464,12 +510,14 @@ export function AgentNativeBottomRow() {
             <Pressable
               accessibilityLabel={gt`Sign in to chat`}
               accessibilityRole="button"
-              onPress={showChats}
+              onPress={() => {
+                if (!editTarget && !editor) void chat.signIn();
+              }}
               style={{ position: "absolute", inset: 0 }}
             />
           )}
         </View>
-        {!chat.running ? (
+        {!running ? (
           <ComposerDictationStartAction
             state={voiceState}
             isAvailable={voiceInput.isAvailable}
@@ -478,7 +526,7 @@ export function AgentNativeBottomRow() {
             onCancel={cancelVoice}
           />
         ) : null}
-        {chat.running ? (
+        {running ? (
           <ComposerActionButton
             accessibilityLabel={gt`Stop agent`}
             icon="stop.fill"
@@ -490,7 +538,13 @@ export function AgentNativeBottomRow() {
             accessibilityLabel={gt`Send`}
             icon="arrow.up"
             variant="primary"
-            disabled={!hasText || !signedIn || voiceInput.blocksSubmission}
+            disabled={
+              submitting ||
+              editor?.ready === false ||
+              !hasText ||
+              !signedIn ||
+              voiceInput.blocksSubmission
+            }
             onPress={send}
           />
         )}
@@ -518,7 +572,7 @@ export function AgentNativeBottomRow() {
               state={voiceState}
               presentation={voicePresentation}
               isAvailable={voiceInput.isAvailable}
-              disabled={!signedIn || chat.running}
+              disabled={!signedIn || running}
               onStart={startComposerVoice}
               onConfirm={confirmVoice}
               onCancel={cancelVoice}
@@ -529,38 +583,23 @@ export function AgentNativeBottomRow() {
     </GlassSurface>
   );
 
-  const availableWidth =
-    windowWidth - controlInsets.left - controlInsets.right - BOTTOM_ROW_SIDE_GAP * 2;
-  const showAppsPopover = appsPopoverOpen && !keyboardVisible && !connectWorkspaceOpen;
-
-  const appsPopoverBlocked =
-    keyboardVisible ||
+  if (
+    workspace.state.selectedTab === "apps" ||
     workspace.settingsOpen ||
     isLandscapeCollapsed ||
-    surfaceOverlayOpen ||
-    tucked ||
-    voiceInput.isBusy;
-  if (appsPopoverOpen && appsPopoverBlocked) setAppsPopoverOpen(false);
+    surfaceOverlayOpen
+  )
+    return null;
 
-  if (workspace.settingsOpen || isLandscapeCollapsed || surfaceOverlayOpen) return null;
-
-  const appsControl = isWideNoSplit ? (
+  const appsControl = home ? null : isWideNoSplit ? (
     <WideAppsDock
-      expanded={appsPopoverOpen}
       activeAppId={activeAppId}
       height={rowHeight}
-      onToggleExpand={() => setAppsPopoverOpen((value) => !value)}
-      onSelectApp={(app) => {
-        selectApp(app);
-        setAppsPopoverOpen(false);
-      }}
+      onOpenAllApps={() => selectTab("apps")}
+      onSelectApp={selectApp}
     />
   ) : (
-    <AppsGridButton
-      expanded={appsPopoverOpen}
-      size={rowHeight}
-      onPress={() => setAppsPopoverOpen((value) => !value)}
-    />
+    <AppsGridButton size={rowHeight} onPress={() => selectTab("apps")} />
   );
 
   const dockContent = (
@@ -597,8 +636,9 @@ export function AgentNativeBottomRow() {
               <PortraitBottomChatBar
                 companionKey={cKey}
                 appName={surface.name}
+                editOnMac={!!editor || !!editTarget}
                 height={PORTRAIT_DRAWER_BAR_HEIGHT}
-                running={chat.running}
+                running={running}
                 stopAction={
                   <ComposerActionButton
                     accessibilityLabel={gt`Stop agent`}
@@ -609,7 +649,7 @@ export function AgentNativeBottomRow() {
                 }
                 voice={{
                   isAvailable: voiceInput.isAvailable,
-                  disabled: !signedIn || chat.running,
+                  disabled: !signedIn || running,
                   state: voiceState,
                   audioLevels: voiceAudioLevels,
                   elapsedSeconds: voiceElapsedSeconds,
@@ -630,11 +670,7 @@ export function AgentNativeBottomRow() {
             <View pointerEvents="box-none" className="flex-row items-end gap-2">
               <View className="min-w-0 flex-1">{promptBar}</View>
               {!keyboardVisible ? (
-                <AppsGridButton
-                  expanded={appsPopoverOpen}
-                  size={rowHeight}
-                  onPress={() => setAppsPopoverOpen((value) => !value)}
-                />
+                <AppsGridButton size={rowHeight} onPress={() => selectTab("apps")} />
               ) : null}
             </View>
           ) : isWideNoSplit ? (
@@ -734,68 +770,6 @@ export function AgentNativeBottomRow() {
       ) : (
         dockContent
       )}
-      {showAppsPopover ? (
-        <OverlayPortal>
-          <View
-            pointerEvents="box-none"
-            style={{
-              position: "absolute",
-              top: 0,
-              left: 0,
-              right: 0,
-              bottom: 0,
-              zIndex: 100,
-              elevation: 26,
-            }}
-          >
-            <AppsPopoverBackdrop onDismiss={() => setAppsPopoverOpen(false)} />
-            <View
-              pointerEvents="box-none"
-              style={{
-                position: "absolute",
-                ...(splitRight !== null
-                  ? { left: controlInsets.left + BOTTOM_ROW_SIDE_GAP }
-                  : { right: controlInsets.right + BOTTOM_ROW_SIDE_GAP }),
-                bottom: controlInsets.bottom + bottomRowHeight + 4,
-              }}
-            >
-              <WideAppsPopover
-                activeAppId={activeAppId}
-                maxWidth={availableWidth}
-                maxHeight={Math.min(440, Math.round(windowHeight * 0.56))}
-                onSelectApp={(app) => {
-                  selectApp(app);
-                  setAppsPopoverOpen(false);
-                }}
-                onConnectWorkspace={() => {
-                  setAppsPopoverOpen(false);
-                  setConnectWorkspaceOpen(true);
-                }}
-                onOpenSettings={() => {
-                  setAppsPopoverOpen(false);
-                  selectTab("settings");
-                }}
-                onClose={() => setAppsPopoverOpen(false)}
-              />
-            </View>
-          </View>
-        </OverlayPortal>
-      ) : null}
-      {connectWorkspaceOpen ? (
-        <ConnectWorkspaceSheet
-          onConnected={(connected) => {
-            const first =
-              getReadyApps().find(
-                (candidate) =>
-                  candidate.workspaceId === connected.workspaceId &&
-                  candidate.baseUrl.endsWith("/dispatch"),
-              ) ??
-              getReadyApps().find((candidate) => candidate.workspaceId === connected.workspaceId);
-            if (first) selectApp(first);
-          }}
-          onClose={() => setConnectWorkspaceOpen(false)}
-        />
-      ) : null}
     </>
   );
 }

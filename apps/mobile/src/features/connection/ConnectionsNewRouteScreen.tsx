@@ -44,6 +44,7 @@ type ConnectionsNewRouteParams = {
   readonly mode?: string;
   readonly pairingUrl?: string;
   readonly autoConnect?: string;
+  readonly fromApps?: boolean;
   readonly routeFor?: EnvironmentId;
   /** A linked machine this app chose to pair with; its details come from app state, never the link. */
   readonly linked?: string;
@@ -63,6 +64,7 @@ export function ConnectionsNewRouteScreen({
       key={`${routePairingUrl}:${linked?.environmentId ?? ""}`}
       routePairingUrl={routePairingUrl}
       routeFor={params.routeFor ?? linked?.environmentId}
+      fromApps={params.fromApps === true}
       linked={linked}
     />
   );
@@ -71,8 +73,10 @@ export function ConnectionsNewRouteScreen({
 function PairingForm({
   routePairingUrl,
   routeFor,
+  fromApps,
   linked,
 }: {
+  readonly fromApps: boolean;
   readonly routePairingUrl: string;
   readonly routeFor: EnvironmentId | undefined;
   readonly linked: { readonly label: string; readonly host: string | null } | null;
@@ -210,14 +214,17 @@ function PairingForm({
     await submitPairingUrl(buildPairingUrl(hostInput, codeInput));
   };
 
+  const title = linked
+    ? gt`Connect to ${{ environment: linked.label }}`
+    : fromApps
+      ? gt`Connect Mac`
+      : gt`Add environment`;
   return (
     <SettingsScreen
-      title={linked ? gt`Connect to ${{ environment: linked.label }}` : gt`Add environment`}
+      title={title}
       actions={[
         {
-          accessibilityLabel: connecting
-            ? gt({ context: "connection status" })`Connecting`
-            : gt`Add environment`,
+          accessibilityLabel: connecting ? gt({ context: "connection status" })`Connecting` : title,
           loading: connecting,
           icon: "checkmark",
           tintColor: headerIconColor,
@@ -390,7 +397,7 @@ function PairingScanCard(props: {
           )}
         </View>
         <Text className={cn("px-6 text-center text-sm", light ? "text-black/70" : "text-white/80")}>
-          {gt`On Desktop: Settings → Environments → Pair mobile (QR)`}
+          {gt`Desktop Settings → Sharing & access → Pair mobile (QR)`}
         </Text>
       </View>
     </Pressable>

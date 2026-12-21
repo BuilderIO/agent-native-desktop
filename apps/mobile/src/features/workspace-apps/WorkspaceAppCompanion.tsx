@@ -153,23 +153,26 @@ function CompanionPanel(props: {
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- registers this thread's app with the pane host; the live page itself belongs to the app view host
   useLayoutEffect(
     () =>
-      registerGuest(key, {
-        evaluate: (expression) =>
-          getAppViewControls(baseUrl)?.guest.evaluate(expression) ??
-          Promise.reject(new Error("The app page is not mounted.")),
-      }),
-    [key, baseUrl],
+      companion.editor
+        ? undefined
+        : registerGuest(key, {
+            evaluate: (expression) =>
+              getAppViewControls(baseUrl)?.guest.evaluate(expression) ??
+              Promise.reject(new Error("The app page is not mounted.")),
+          }),
+    [key, baseUrl, companion.editor],
   );
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- asks the app view host for this thread's app page: an already hosted page is reused as it is, and the pane host hears when it is loaded
   useLayoutEffect(() => {
-    openAppsStore.recordOpen(companion.app);
-    workspaceAppSnapshots.touch(baseUrl);
+    openAppsStore.recordOpen(companion.app, companion.editor);
+    if (!companion.editor) workspaceAppSnapshots.touch(baseUrl);
     if (isLocalBrowserAppUrl(baseUrl)) {
       reportLoaded(key, companion.loadId);
       return;
     }
     const ask = () =>
       appViewPool.open(baseUrl, {
+        ...(companion.editor ? { editor: companion.editor } : {}),
         url: companion.url,
         reload: companion.reload,
         requestId: companion.loadId,
@@ -183,7 +186,15 @@ function CompanionPanel(props: {
     };
     report();
     return appViewPool.subscribe(report);
-  }, [key, baseUrl, companion.app, companion.url, companion.reload, companion.loadId]);
+  }, [
+    key,
+    baseUrl,
+    companion.editor,
+    companion.app,
+    companion.url,
+    companion.reload,
+    companion.loadId,
+  ]);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- logs the launch in development
   useEffect(() => {
     if (launchStartedAt(baseUrl) === null) return;

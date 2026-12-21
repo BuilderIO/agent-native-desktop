@@ -2,6 +2,7 @@
 import { artcraftCatalog, type ArtcraftApp } from "@agent-native/shell/artcraftCatalog";
 import { editorSourceById, editorSourceSpecs } from "@agent-native/shell/editorSources";
 import type {
+  PhoneAppChat,
   DesktopHandoffAction,
   DesktopHandoffEditorItem,
   DesktopHandoffErrorReason,
@@ -402,7 +403,15 @@ export const listen = Effect.fn("DesktopRemoteHandoff.listen")(function* (
       : undefined;
     return {
       available: true,
-      ...(phoneApps ? { phoneApps } : {}),
+      ...(phoneApps
+        ? {
+            phoneApps: phoneApps.map((app) =>
+              (app.id === "t3" || app.id === "posthog") && runtime.source?.editApp
+                ? { ...app, canEdit: true }
+                : app,
+            ),
+          }
+        : {}),
       hostName,
       packages,
       editors,
@@ -413,13 +422,14 @@ export const listen = Effect.fn("DesktopRemoteHandoff.listen")(function* (
     } satisfies DesktopHandoffSnapshot;
   });
 
-  const publishCurrentSnapshot = (queryId?: string, opened?: boolean) =>
+  const publishCurrentSnapshot = (queryId?: string, opened?: boolean, chat?: PhoneAppChat) =>
     buildSnapshot().pipe(
       Effect.flatMap((snapshot) =>
         publisher.publishHandoffStatus({
           version: 1,
           type: "desktopHandoffStatus",
           ...(queryId ? { queryId } : {}),
+          ...(chat ? { chat } : {}),
           ...(opened === undefined ? {} : { opened }),
           snapshot,
         }),
@@ -979,6 +989,20 @@ export const listen = Effect.fn("DesktopRemoteHandoff.listen")(function* (
 
   yield* Stream.runForEach(publisher.handoffStatusQueries, (query) =>
     Effect.gen(function* () {
+      if (query.edit) {
+        const edit = query.edit;
+        const source = runtime.source;
+        const submit = source?.editApp;
+        const apps = source?.phoneApps;
+        const chat =
+          isMacHost && runtime.t3Supported && submit && apps
+            ? yield* tryAsync(async () => {
+                const current = (await apps.list()).find((app) => app.id === edit.id);
+                return current?.version === edit.version ? submit(edit) : undefined;
+              }).pipe(Effect.orElseSucceed(() => undefined))
+            : undefined;
+        return yield* publishCurrentSnapshot(query.queryId, undefined, chat);
+      }
       if (!query.open) return yield* publishCurrentSnapshot(query.queryId);
       const open = query.open;
       const apps = runtime.source?.phoneApps;

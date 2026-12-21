@@ -2272,6 +2272,16 @@ export const layerWsRpc = (
       const actionReceipts = yield* ActionReceipts.ActionReceipts;
       const customApps = yield* CustomApps.CustomApps;
       const desktopHandoff = yield* DesktopHandoffService.DesktopHandoffService;
+      const phoneAppAccess = Effect.gen(function* () {
+        if (missingAppScope) return yield* rpcAuthorizationError(missingAppScope);
+        const enabled = yield* serverSettings.getSettings.pipe(
+          Effect.map((settings) =>
+            allowsPreviewTunnel({ settings, managedPolicy: serverSettings.managedPolicy }),
+          ),
+          Effect.orElseSucceed(() => false),
+        );
+        if (!enabled) return yield* new DesktopHandoffError({ reason: "unavailable" });
+      });
       const peerThreadRelay = yield* PeerThreadRelay.PeerThreadRelay;
       const peerClientPairing = yield* PeerClientPairing.PeerClientPairing;
       const threadHandoff = yield* ThreadHandoff.ThreadHandoff;
@@ -3781,20 +3791,10 @@ export const layerWsRpc = (
           customApps.restoreCheckpoint(appId, checkpointId),
         [WS_METHODS.customAppsGithubAuth]: () => customApps.githubAuth,
         [WS_METHODS.customAppsGithubSignIn]: () => customApps.githubSignIn,
-        [WS_METHODS.desktopHandoffOpenApp]: (input) => {
-          if (missingAppScope) return Effect.fail(rpcAuthorizationError(missingAppScope));
-          return serverSettings.getSettings.pipe(
-            Effect.map((settings) =>
-              allowsPreviewTunnel({ settings, managedPolicy: serverSettings.managedPolicy }),
-            ),
-            Effect.orElseSucceed(() => false),
-            Effect.flatMap((enabled) =>
-              enabled
-                ? desktopHandoff.openApp(input, currentSessionId)
-                : Effect.fail(new DesktopHandoffError({ reason: "unavailable" })),
-            ),
-          );
-        },
+        [WS_METHODS.desktopHandoffEditApp]: (input) =>
+          Effect.andThen(phoneAppAccess, () => desktopHandoff.editApp(input)),
+        [WS_METHODS.desktopHandoffOpenApp]: (input) =>
+          Effect.andThen(phoneAppAccess, () => desktopHandoff.openApp(input, currentSessionId)),
         [WS_METHODS.desktopHandoffGetStatus]: () =>
           desktopHandoff.getStatus.pipe(Effect.map(visibleHandoff)),
         [WS_METHODS.desktopHandoffSubscribe]: () =>

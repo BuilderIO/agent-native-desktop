@@ -148,7 +148,7 @@ vi.mock("../../components/ui/GlassSurface", () => ({
 vi.mock("../../lib/reserved-regions", () => ({
   deriveBottomControlInsets: () => ({ left: 0, right: 0, bottom: 0 }),
   deriveFullWidthBottomBarInsets: () => ({ left: 0, right: 0, bottom: 0 }),
-  deriveContentSideInsets: () => ({ left: 0, right: 0 }),
+  deriveContentSideInsets: () => ({ left: 0, right: 84 }),
 }));
 
 vi.mock("../../native/native-layout-metrics", () => ({
@@ -244,6 +244,20 @@ describe("ChatDrawerOverlay gesture math", () => {
     expect(drawerHeightForViewport(951)).toBe(808);
   });
 
+  it("fits below the Duo status bar while spanning the keyboard", () => {
+    expect(
+      drawerHeightForViewport(678, {
+        width: 466,
+        height: 678,
+        hasHinge: true,
+        horizontalSizeClass: "compact",
+        verticalBarEdge: "right",
+        safeArea: { top: 0, right: 84, left: 0, bottom: 34 },
+        reservedRegions: [{ kind: "occlusion", x: 382, y: 0, width: 84, height: 174 }],
+      }),
+    ).toBe(504);
+  });
+
   it("tracks vertical drag progress clamped to [0, 1] for both opening and closing", () => {
     expect(drawerDragProgress(false, 0, 800)).toBe(0);
     expect(drawerDragProgress(false, -400, 800)).toBe(0.5);
@@ -332,6 +346,10 @@ describe("Portrait ChatDrawerOverlay (including Duo unfolded portrait)", () => {
     expect(navLayer?.querySelector('[data-testid="chat-drawer-sheet"]')).toBeNull();
     const sheet = overlayLayer?.querySelector('[data-testid="chat-drawer-sheet"]');
     expect(sheet).not.toBeNull();
+    expect(JSON.parse(sheet?.getAttribute("data-style") ?? "[]")[0]).toMatchObject({
+      left: 0,
+      right: 0,
+    });
     expect(sheet?.getAttribute("data-pointer-events")).toBe("none"); // starts closed on live app
 
     // Context confirms portrait-drawer mode (NOT landscape-split) even though Duo is unfolded!

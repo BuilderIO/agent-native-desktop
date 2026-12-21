@@ -1,3 +1,4 @@
+import type { EditorTarget } from "./editorCompanion";
 import { workspaceAppName } from "@agent-native/shell/appNames";
 import {
   DESKTOP_ORIGIN_ALLOWLIST,
@@ -41,6 +42,7 @@ export interface PhoneApp {
 }
 
 export interface CatalogApp extends PhoneApp {
+  readonly editor?: EditorTarget;
   readonly catalogId?: string;
   readonly preview?: boolean;
   readonly ready: boolean;

@@ -20,7 +20,7 @@ import {
   type CSSProperties,
   type ReactNode,
 } from "react";
-import { useLocation } from "@tanstack/react-router";
+import { useLocation, useRouter } from "@tanstack/react-router";
 import { Button } from "../ui/button";
 import { useCopyToClipboard } from "~/hooks/useCopyToClipboard";
 import { useGT } from "gt-react";
@@ -42,6 +42,7 @@ import {
   restoreEditorTab,
   showModsDrawer,
   subscribeLauncherControl,
+  subscribePhoneEdits,
   canMatchTheme,
   editorMatchesTheme,
   isAppTab,
@@ -646,6 +647,9 @@ export function LauncherSurface({
     return !!request?.pane && !request.anchor && request.appId === paneId;
   });
   const chatHidden = opening ? !opening.chat : !isChatShown({ panel, modsBesideChat });
+  const router = useRouter();
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Only the desktop launcher handles a paired phone's editing request.
+  useLayoutEffect(() => subscribePhoneEdits(router), [router]);
   const allowControl = useStableCallback(
     (command: LauncherControl) =>
       !listing &&

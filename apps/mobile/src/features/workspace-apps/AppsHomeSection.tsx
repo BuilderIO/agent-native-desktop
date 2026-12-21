@@ -6,7 +6,6 @@ import { T, useGT } from "gt-react-native";
 
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
-import { Chip } from "../../components/ui/Chip";
 import { Menu } from "../../components/ui/Menu";
 import { cn } from "../../lib/cn";
 import { setChatBackend, usesPhoneChatShell } from "../agent-native-chat/chatBackend";
@@ -14,17 +13,32 @@ import { useAiBrowserFlags } from "../browser/local/useAiBrowserFlags";
 import { useSelectWorkspaceTab } from "../layout/workspace/useSelectWorkspaceTab";
 import { AppArtwork } from "./AppArtwork";
 import { useReadyApps, visibleLauncherApps, type CatalogApp } from "./mobileApps";
-import { pinnedAppsStore, usePinnedAppIds, usePinnedApps } from "./pinnedAppsStore";
+import {
+  openAppsStore,
+  useOpenAppIds,
+  pinnedAppsStore,
+  usePinnedAppIds,
+  usePinnedApps,
+} from "./pinnedAppsStore";
 
 export function AppTile(props: {
   readonly app: CatalogApp;
   readonly onOpen: (app: CatalogApp) => void;
+  readonly macName?: string | undefined;
+  readonly macId?: string | undefined;
   readonly pinned?: boolean;
   readonly onTogglePin?: (app: CatalogApp) => void;
 }) {
   const { app } = props;
   const gt = useGT();
 
+  const openIds = useOpenAppIds();
+  const runningId = openIds.find((id) => {
+    const editor = openAppsStore.getEditor(id)?.editor;
+    return editor
+      ? editor.id === app.app && editor.macId === props.macId
+      : !props.macId && id === app.app;
+  });
   const tile = (
     <Pressable
       accessibilityRole="button"
@@ -44,15 +58,17 @@ export function AppTile(props: {
     >
       <View className="size-14 items-center justify-center">
         <AppArtwork id={app.app} icon={app.icon} size={54} />
+        {runningId ? (
+          <View className="absolute -bottom-1 size-1.5 rounded-full bg-primary" />
+        ) : null}
       </View>
-      <Text className="text-center text-2xs font-t3-medium text-foreground" numberOfLines={2}>
+      <Text className="text-center text-xs font-t3-medium text-foreground" numberOfLines={2}>
         {compactAppName(app.name, app.workspaceId)}
       </Text>
-      {app.preview ? <Chip size="small" label={gt`Preview`} /> : null}
     </Pressable>
   );
 
-  if (!props.onTogglePin) return tile;
+  if (!props.onTogglePin && !runningId && !props.macName) return tile;
 
   return (
     <Menu
@@ -60,18 +76,26 @@ export function AppTile(props: {
       actions={[
         {
           id: "open",
-          title: gt`Open in new chat`,
+          title: props.macName ? gt`Open from ${{ mac: props.macName }}` : gt`Open in new chat`,
           image: "square.and.pencil",
         },
-        {
-          id: "pin",
-          title: props.pinned ? gt`Unpin from dock` : gt`Pin to dock`,
-          image: props.pinned ? "pin.slash" : "pin",
-        },
+        ...(props.onTogglePin
+          ? [
+              {
+                id: "pin",
+                title: props.pinned ? gt`Unpin from dock` : gt`Pin to dock`,
+                image: props.pinned ? "pin.slash" : "pin",
+              },
+            ]
+          : []),
+        ...(runningId
+          ? [{ id: "close", title: gt`Close ${{ name: app.name }}`, image: "xmark" }]
+          : []),
       ]}
       onPressAction={({ nativeEvent }) => {
         void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
         if (nativeEvent.event === "open") props.onOpen(app);
+        else if (nativeEvent.event === "close" && runningId) openAppsStore.closeOpen(runningId);
         else if (nativeEvent.event === "pin") props.onTogglePin?.(app);
       }}
     >

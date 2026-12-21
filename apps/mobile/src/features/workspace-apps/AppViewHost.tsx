@@ -1,6 +1,7 @@
+import { LauncherEditor } from "./LauncherEditorScreen";
 import { LABS_ORIGIN, workspaceCatalogReadScript } from "@agent-native/shell/appProfile";
 import * as Haptics from "expo-haptics";
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { Platform, Pressable, View, type ViewInstance, useWindowDimensions } from "react-native";
 import Animated, {
   FadeInDown,
@@ -245,14 +246,24 @@ export function AppViewHost() {
           }}
         />
       ) : null}
-      {state.apps.map((app) => (
-        <HostedPage
-          key={app.baseUrl}
-          app={app}
-          layer={layer}
-          surface={surface?.baseUrl === app.baseUrl ? surface : null}
-        />
-      ))}
+      {state.apps.map((app) =>
+        app.editor ? (
+          <NativeSurface
+            key={app.loadId}
+            layer={layer}
+            surface={surface?.baseUrl === app.baseUrl ? surface : null}
+          >
+            <LauncherEditor params={app.editor} visible={surface?.baseUrl === app.baseUrl} />
+          </NativeSurface>
+        ) : (
+          <HostedPage
+            key={app.baseUrl}
+            app={app}
+            layer={layer}
+            surface={surface?.baseUrl === app.baseUrl ? surface : null}
+          />
+        ),
+      )}
       {browserMounted ? (
         <NativeBrowserSurface layer={layer} surface={browserActive ? surface : null} />
       ) : null}
@@ -268,12 +279,47 @@ function NativeBrowserSurface(props: {
 }) {
   const { surface } = props;
   const shown = surface !== null;
-  const interactive = shown && surface.interactive;
-  const stationary = surface?.split === true || surface?.drawerMode === true;
   const shotRef = useRef<ViewInstance>(null);
   const guestRef = useRef<PaneGuest>({ evaluate: async () => null });
   const snap = useAppSnapshotCapture(LOCAL_BROWSER_APP_URL, shotRef, shown);
   const { colorScheme } = useControlTheme();
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- registers the live browser guest so Agent Native chat can read page context and interact
+  useEffect(() => {
+    return registerAppViewControls(LOCAL_BROWSER_APP_URL, {
+      leave: snap.leave,
+      guest: { evaluate: (expression) => guestRef.current.evaluate(expression) },
+    });
+  }, [snap.leave]);
+
+  return (
+    <NativeSurface {...props}>
+      <View ref={shotRef} collapsable={false} className="flex-1">
+        <LocalBrowserScreen
+          embedded
+          onPageColorChange={(color) =>
+            setAppBackgroundColor(LOCAL_BROWSER_APP_URL, color, colorScheme)
+          }
+          onRegisterGuest={(guest) => {
+            guestRef.current = guest;
+          }}
+        />
+      </View>
+      {shown && surface && !surface.drawerMode ? (
+        <PagerEdgeStrips companionKey={surface.key} baseUrl={LOCAL_BROWSER_APP_URL} top={0} />
+      ) : null}
+    </NativeSurface>
+  );
+}
+
+function NativeSurface(props: {
+  readonly layer: SurfaceFrame;
+  readonly surface: AppSurface | null;
+  readonly children: ReactNode;
+}) {
+  const { surface } = props;
+  const shown = surface !== null;
+  const interactive = shown && surface.interactive;
+  const stationary = surface?.split === true || surface?.drawerMode === true;
   const style = useHostedLayerStyle(surface?.key ?? null, stationary);
   const isSplit = surface?.split === true;
   const targetLeft = props.layer.left ?? 0;
@@ -283,14 +329,6 @@ function NativeBrowserSurface(props: {
   const splitLeftStyle = useAnimatedStyle(() => ({
     left: animatedLeft.value,
   }));
-
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- registers the live browser guest so Agent Native chat can read page context and interact
-  useEffect(() => {
-    return registerAppViewControls(LOCAL_BROWSER_APP_URL, {
-      leave: snap.leave,
-      guest: { evaluate: (expression) => guestRef.current.evaluate(expression) },
-    });
-  }, [snap.leave]);
 
   return (
     <Animated.View
@@ -311,20 +349,7 @@ function NativeBrowserSurface(props: {
         style,
       ]}
     >
-      <View ref={shotRef} collapsable={false} className="flex-1">
-        <LocalBrowserScreen
-          embedded
-          onPageColorChange={(color) =>
-            setAppBackgroundColor(LOCAL_BROWSER_APP_URL, color, colorScheme)
-          }
-          onRegisterGuest={(guest) => {
-            guestRef.current = guest;
-          }}
-        />
-      </View>
-      {shown && surface && !surface.drawerMode ? (
-        <PagerEdgeStrips companionKey={surface.key} baseUrl={LOCAL_BROWSER_APP_URL} top={0} />
-      ) : null}
+      {props.children}
     </Animated.View>
   );
 }

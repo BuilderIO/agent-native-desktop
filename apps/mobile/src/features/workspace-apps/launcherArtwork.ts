@@ -1,3 +1,4 @@
+import posthog from "../../../assets/launcher/posthog.png";
 import browser from "../../../assets/launcher/browser.png";
 import artworldmonitor from "../../../assets/launcher/worldmonitor.png";
 import artteamchat from "../../../assets/launcher/team-chat.png";
@@ -139,6 +140,7 @@ export const launcherArtwork: Readonly<Record<string, string | number>> = {
   squoosh: artsquoosh,
   stackedit: artstackedit,
   svgedit: artsvgedit,
+  posthog,
   t3: artt3,
   worldmonitor: artworldmonitor,
   anicraft: anicraft,
@@ -168,6 +170,8 @@ export const launcherArtwork: Readonly<Record<string, string | number>> = {
 };
 
 export const workspaceGlyphArtwork: Readonly<Record<string, string | number>> = {
+  posthog,
+  t3: artt3,
   compass: browser,
   mail: artmail,
   calendar: artcalendar,

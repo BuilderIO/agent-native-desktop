@@ -1,3 +1,4 @@
+import { usePhoneEditor } from "../workspace-apps/phoneEditor";
 import {
   EnvironmentId,
   MessageId,
@@ -5,7 +6,6 @@ import {
   ProviderInstanceId,
   ThreadId,
 } from "@t3tools/contracts";
-import { WORKFLOW_DISCOVERY_WAKE_ID } from "@t3tools/shared/workflowDiscovery";
 import { useFocusEffect, useNavigation } from "@react-navigation/native";
 import * as Haptics from "expo-haptics";
 import { useCallback, useState } from "react";
@@ -28,6 +28,7 @@ import {
 } from "../../state/use-composer-drafts";
 import {
   AGENT_NATIVE_DRAFT_KEY,
+  BOTTOM_ROW_HEIGHT,
   useBottomRowEnabled,
   useBottomRowHeight,
   useBottomRowMetrics,
@@ -42,13 +43,11 @@ import { draftThreadShell } from "../threads/draft-thread-shell";
 import { ThreadDetailScreen } from "../threads/ThreadDetailScreen";
 import { PagerChatOverlay } from "../workspace-apps/appPager";
 import { useCompanionSplit } from "../workspace-apps/CompanionWorkspace";
-import { companionKey, showCompanion, useCompanion } from "../workspace-apps/companionStore";
-import type { CatalogApp } from "../workspace-apps/mobileApps";
-import { appViewPool } from "../workspace-apps/warmRuntime";
+import { companionKey, useCompanion } from "../workspace-apps/companionStore";
 import { WorkspaceAppCompanion } from "../workspace-apps/WorkspaceAppCompanion";
 import { AlwaysOnDrawerEntry } from "../always-on/AlwaysOnDrawerEntry";
 import { AlwaysOnControlsSheet } from "../always-on/AlwaysOnControlsSheet";
-import { defaultAlwaysOnBot, useAlwaysOn, useAlwaysOnCommands } from "../../state/alwaysOn";
+import { defaultAlwaysOnBot, useAlwaysOn } from "../../state/alwaysOn";
 import { AgentNativeDrawerContent } from "./AgentNativeDrawerContent";
 import { ChatSidebar } from "./ChatSidebar";
 import { openServerChats } from "./openServerChats";
@@ -213,27 +212,6 @@ export function AgentNativeChatScreen() {
   const chat = useAgentNativeChat();
   const alwaysOn = useAlwaysOn();
   const alwaysOnBot = alwaysOn.state === null ? null : defaultAlwaysOnBot(alwaysOn.state);
-  const { wakeNow } = useAlwaysOnCommands();
-  const assistantEnvironmentId = alwaysOn.environmentId;
-  const discoverWorkflows =
-    alwaysOnBot?.isDefault === true &&
-    assistantEnvironmentId !== null &&
-    alwaysOnBot.wakes.some(({ id }) => id === WORKFLOW_DISCOVERY_WAKE_ID)
-      ? async () => {
-          const result = await wakeNow({
-            environmentId: assistantEnvironmentId,
-            input: { botId: alwaysOnBot.id, wakeId: WORKFLOW_DISCOVERY_WAKE_ID },
-          });
-          if (result._tag !== "Success") return;
-          const { threadId } = result.value;
-          if (assistantEnvironmentId === ENVIRONMENT_ID) chat.openThread(String(threadId));
-          else
-            selectDetail({
-              name: "Thread",
-              params: { environmentId: String(assistantEnvironmentId), threadId: String(threadId) },
-            });
-        }
-      : undefined;
   const isAlwaysOnThread =
     alwaysOn.environmentId === ENVIRONMENT_ID && alwaysOnBot?.threadId === chat.threadId;
   const [assistantControlsOpen, setAssistantControlsOpen] = useState(false);
@@ -267,12 +245,13 @@ export function AgentNativeChatScreen() {
   const tabClearance = useWorkspaceTabs()?.bottomClearance ?? 0;
   const bottomRow = useBottomRowEnabled();
   const bottomRowHeight = useBottomRowHeight();
-  const { keyboardOffset } = useBottomRowMetrics();
+  const { keyboardOffset, gap } = useBottomRowMetrics();
   const bottomClearance = keyboardVisible ? 0 : bottomRow ? bottomRowHeight : tabClearance;
   const emptyChat = useEmptyChat(chat);
   const newChatScreen = bottomRow && emptyChat;
   const activeCompanionKey = companionKey(ENVIRONMENT_ID, threadId);
   const activeCompanion = useCompanion(activeCompanionKey);
+  const editor = usePhoneEditor(activeCompanion?.baseUrl);
   const split = useCompanionSplit();
   const hasCompanionPill = !split && activeCompanion?.mode === "chat";
   const thread = draftThreadShell({
@@ -286,11 +265,6 @@ export function AgentNativeChatScreen() {
     worktreePath: null,
     createdAt: CREATED_AT,
   });
-
-  const openAppFromStart = (app: CatalogApp) => {
-    appViewPool.prepare(app.baseUrl);
-    showCompanion(activeCompanionKey, { ...app, url: app.baseUrl });
-  };
 
   const sidebar = (
     <ChatSidebar open={threadsOpen} onOpenChange={changeThreadsOpen}>
@@ -330,7 +304,40 @@ export function AgentNativeChatScreen() {
     </ChatSidebar>
   );
 
-  if (chat.auth !== "signed-in") {
+  if (editor && activeCompanion) {
+    const multiline = keyboardVisible && bottomRowHeight > BOTTOM_ROW_HEIGHT + gap + 1;
+    return (
+      <>
+        <NativeStackScreenOptions options={{ headerShown: false }} />
+        <View className="flex-1">
+          {!multiline ? (
+            <View
+              className={
+                keyboardVisible
+                  ? "flex-1 items-center gap-1 px-6 pt-3"
+                  : "flex-1 items-center gap-2 px-6 pt-10"
+              }
+            >
+              <Text className="text-center text-xl font-t3-bold text-foreground">{gt`What would you change?`}</Text>
+              <Text className="text-center text-sm text-foreground-muted">
+                {editor.ready
+                  ? gt`Your agent on ${{ mac: editor.mac }} will edit and save ${{ app: activeCompanion.name }}.`
+                  : gt`Reopen with latest changes`}
+              </Text>
+            </View>
+          ) : null}
+          <WorkspaceAppCompanion
+            environmentId={ENVIRONMENT_ID}
+            threadId={ThreadId.make(chat.threadId)}
+            top={insets.top}
+            bottomReserve={bottomClearance}
+            latestReply={null}
+          />
+        </View>
+      </>
+    );
+  }
+  if (!newChatScreen && chat.auth !== "signed-in") {
     return (
       <>
         <NativeStackScreenOptions options={{ headerShown: false }} />
@@ -409,27 +416,7 @@ export function AgentNativeChatScreen() {
         </PagerChatOverlay>
 
         {newChatScreen ? (
-          <>
-            <NewChatScreen
-              onDiscoverWorkflows={discoverWorkflows}
-              bottomInset={keyboardVisible ? 0 : bottomRowHeight + 24}
-              onSend={(text) => {
-                clearComposerDraftContent(DRAFT_KEY);
-                void chat.send(text);
-              }}
-              onOpenApp={openAppFromStart}
-              onOpenAllApps={() => selectTab("apps")}
-            />
-            {activeCompanion ? (
-              <WorkspaceAppCompanion
-                environmentId={ENVIRONMENT_ID}
-                threadId={ThreadId.make(chat.threadId)}
-                top={insets.top}
-                bottomReserve={bottomClearance}
-                latestReply={null}
-              />
-            ) : null}
-          </>
+          <NewChatScreen top={insets.top + 60} />
         ) : (
           <ThreadDetailScreen
             canOperateThread

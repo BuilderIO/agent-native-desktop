@@ -2,6 +2,7 @@ import * as Schema from "effect/Schema";
 import { NonNegativeInt, TrimmedNonEmptyString } from "./baseSchemas.ts";
 
 export const DESKTOP_HANDOFF_WS_METHODS = {
+  desktopHandoffEditApp: "desktopHandoff.editApp",
   desktopHandoffOpenApp: "desktopHandoff.openApp",
   desktopHandoffGetStatus: "desktopHandoff.getStatus",
   desktopHandoffSubscribe: "desktopHandoff.subscribe",
@@ -116,6 +117,7 @@ export const DesktopHandoffRequestState = Schema.Struct({
 export type DesktopHandoffRequestState = typeof DesktopHandoffRequestState.Type;
 
 export const PhoneApp = Schema.Struct({
+  canEdit: Schema.optionalKey(Schema.Boolean),
   id: DesktopHandoffTargetId,
   name: TrimmedNonEmptyString,
   version: TrimmedNonEmptyString,
@@ -127,6 +129,16 @@ export const OpenPhoneApp = Schema.Struct({
   version: TrimmedNonEmptyString,
 });
 export type OpenPhoneApp = typeof OpenPhoneApp.Type;
+
+// The Mac owns the app, workspace and model. A paired client can only ask for a normal chat turn.
+export const EditPhoneApp = Schema.Struct({
+  id: Schema.Literals(["t3", "posthog"]),
+  version: TrimmedNonEmptyString.check(Schema.isMaxLength(256)),
+  prompt: TrimmedNonEmptyString.check(Schema.isMaxLength(8000)),
+});
+export type EditPhoneApp = typeof EditPhoneApp.Type;
+export const PhoneAppChat = Schema.Struct({ threadId: TrimmedNonEmptyString });
+export type PhoneAppChat = typeof PhoneAppChat.Type;
 
 export const PhoneAppLaunch = Schema.Struct({ launchId: Schema.String });
 export type PhoneAppLaunch = typeof PhoneAppLaunch.Type;
@@ -219,6 +231,7 @@ export const DesktopHandoffStatusReport = Schema.Struct({
   queryId: Schema.optionalKey(TrimmedNonEmptyString),
   snapshot: DesktopHandoffSnapshot,
   opened: Schema.optionalKey(Schema.Boolean),
+  chat: Schema.optionalKey(PhoneAppChat),
 });
 export type DesktopHandoffStatusReport = typeof DesktopHandoffStatusReport.Type;
 
@@ -235,6 +248,7 @@ export type DesktopHandoffReviewReport = typeof DesktopHandoffReviewReport.Type;
 export const DesktopTelemetryQueryHandoffStatus = Schema.Struct({
   version: Schema.Literal(1),
   type: Schema.Literal("queryDesktopHandoffStatus"),
+  edit: Schema.optionalKey(EditPhoneApp),
   open: Schema.optionalKey(
     Schema.Struct({
       ...OpenPhoneApp.fields,

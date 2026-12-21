@@ -700,6 +700,7 @@ export function createSourceLauncher(
   editorEditionsOptions?: EditorSourceEditionsOptions,
   ghosttyHudBackend?: GhosttyHudBackendBridge,
   personalTransport?: (env: string) => TeamTransport | undefined,
+  posthogPhone?: (request: Request) => Promise<Response>,
 ) {
   const builds = createProductionBuilds(root);
   const apps = createLocalApps(NodePath.join(root, "projects"), origin);
@@ -978,7 +979,7 @@ export function createSourceLauncher(
   ]);
   const appearance = createT3AppearanceStore(NodePath.join(root, "t3-host"));
   const editions = createSourceEditions(NodePath.join(root, "t3-source"));
-  const phoneEditors = ["excalidraw", "jspaint"];
+  const phoneEditors = ["excalidraw", "jspaint", ...(posthogPhone ? ["posthog"] : [])];
   const phoneApps = createPhoneApps(
     async () => {
       const local = await apps.list(true);
@@ -1001,6 +1002,8 @@ export function createSourceLauncher(
         const { files, clientDir } = await editions.phoneAssets(version);
         return { files, guest: await host.phoneSession(clientDir) };
       }
+      if (id === "posthog" && posthogPhone)
+        return { files: await editorEditions.phoneAssets(id, version), posthog: posthogPhone };
       if (phoneEditors.includes(id))
         return { files: await editorEditions.phoneAssets(id, version) };
       return apps.phoneAssets(id, version);

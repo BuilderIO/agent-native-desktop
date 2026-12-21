@@ -1,3 +1,4 @@
+import { editorApp, type EditorTarget } from "./editorCompanion";
 import { useSyncExternalStore } from "react";
 import { File, Paths } from "expo-file-system";
 
@@ -159,6 +160,7 @@ export function usePinnedApps(): ReadonlyArray<CatalogApp> {
  */
 export function createOpenAppsStore(options?: { readonly isValidId?: (id: string) => boolean }) {
   const isValidId = options?.isValidId ?? isKnownAppId;
+  const editors = new Map<string, CatalogApp>();
   let openIds: ReadonlyArray<string> = [];
   const listeners = new Set<() => void>();
 
@@ -168,18 +170,21 @@ export function createOpenAppsStore(options?: { readonly isValidId?: (id: string
 
   return {
     getOpenIds: (): ReadonlyArray<string> => openIds,
-    recordOpen(appId: string) {
-      if (!isValidId(appId) || openIds.includes(appId)) return;
+    getEditor: (id: string) => editors.get(id),
+    recordOpen(appId: string, target?: EditorTarget) {
+      if (target) editors.set(appId, editorApp(target));
+      if ((!target && !isValidId(appId)) || openIds.includes(appId)) return;
       openIds = [...openIds, appId];
       emit();
     },
     closeOpen(appId: string) {
       if (!openIds.includes(appId)) return;
+      editors.delete(appId);
       openIds = openIds.filter((id) => id !== appId);
       emit();
     },
     pruneUnknown() {
-      const remaining = openIds.filter((id) => isValidId(id));
+      const remaining = openIds.filter((id) => editors.has(id) || isValidId(id));
       if (remaining.length === openIds.length) return;
       openIds = remaining;
       emit();
@@ -190,7 +195,7 @@ export function createOpenAppsStore(options?: { readonly isValidId?: (id: string
       if (index < 0) return null;
       const nextIndex = (index + delta + openIds.length) % openIds.length;
       const nextId = openIds[nextIndex];
-      return nextId ? (findCatalogAppById(nextId) ?? null) : null;
+      return nextId ? (editors.get(nextId) ?? findCatalogAppById(nextId) ?? null) : null;
     },
     subscribe(listener: () => void) {
       listeners.add(listener);

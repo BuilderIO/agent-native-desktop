@@ -43,7 +43,7 @@ export function FeaturedApps({
         {picks.map((app) => {
           const source = artwork[app.id];
           if (!source) return null;
-          const open = app.id === t3Web.id || !!installed[app.id];
+          const open = !!installed[app.id];
           return (
             <Pressable
               key={app.id}
