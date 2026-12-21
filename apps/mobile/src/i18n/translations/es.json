@@ -15026,5 +15026,15 @@
   ],
   "1fc0024991bd1012": "Ajustes de escritorio → Uso compartido y acceso → Vincular móvil (QR)",
   "2c5c798252f91fdc": "Añadir",
-  "5ccd713d34a867e7": "Conectar Mac"
+  "5ccd713d34a867e7": "Conectar Mac",
+  "98c96e7221eee97d": [
+    "Busca mi copia guardada de ",
+    ["app"],
+    " en Agent Native en este Mac y ayúdame a abrirla en mi teléfono. Mantén mis cambios en privado. Si no la encuentras, detente antes de instalar o sustituir nada."
+  ],
+  "a88a5f313dac798f": "Guardada",
+  "06129d1522933cf8": "Conectar con Agent Native",
+  "5b9d88836aabd696": "Sin copia guardada",
+  "b80572d434e56793": "Preguntar al Mac",
+  "7825e9061a305487": ["Elige el Mac donde guardaste ", ["app"], " en Agent Native."]
 }

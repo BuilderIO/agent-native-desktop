@@ -1,3 +1,4 @@
+import { webApps } from "../workspace-apps/launcherEditors";
 import { editorApp } from "../workspace-apps/editorCompanion";
 import { phoneEditor, usePhoneEditor } from "../workspace-apps/phoneEditor";
 import * as Dialog from "../../components/ui/Dialog";
@@ -432,13 +433,14 @@ export function AgentNativeBottomRow() {
           ? gt`Ask about ${{ name: activeAppName }}…`
           : gt`Ask anything`;
 
+  const website = companion?.editor?.macId
+    ? webApps.find((app) => app.id === companion.editor?.id)
+    : undefined;
   const composerMenu = (
     <Menu
       shouldOpenOnLongPress={false}
       actions={[
-        ...(companion?.editor?.id === "t3" && companion.editor.macId
-          ? [{ id: "website", title: gt`Use website`, image: "globe" }]
-          : []),
+        ...(website ? [{ id: "website", title: gt`Use website`, image: "globe" }] : []),
         { id: "new-chat", title: gt`New chat`, image: "square.and.pencil" },
         { id: "apps", title: gt`Apps`, image: "square.grid.2x2" },
         { id: "servers", title: gt`Your servers`, image: "server.rack" },
@@ -447,7 +449,8 @@ export function AgentNativeBottomRow() {
       onPressAction={({ nativeEvent }) => {
         void Haptics.selectionAsync().catch(() => {});
         if (nativeEvent.event === "new-chat") startNewChat();
-        else if (nativeEvent.event === "website") selectApp(editorApp({ id: "t3" }));
+        else if (nativeEvent.event === "website" && website)
+          selectApp(editorApp({ id: website.id }));
         else if (nativeEvent.event === "apps") selectTab("apps");
         else if (nativeEvent.event === "servers") openServerChats();
         else if (nativeEvent.event === "settings") selectTab("settings");

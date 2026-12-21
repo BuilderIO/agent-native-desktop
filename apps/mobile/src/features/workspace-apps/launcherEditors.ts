@@ -61,6 +61,21 @@ export const editors = [
   .map((app) => ({ ...app, url: editorUrl(app, process.env.EXPO_PUBLIC_LAUNCHER_WEB_BASE) }))
   .filter((app) => app.url);
 
+// Public sites are Store choices. A paired Mac can supply a saved edition with
+// the same id, but a Store entry alone never places an app on Home.
+export const webApps = [
+  t3Web,
+  {
+    id: "posthog",
+    name: "PostHog",
+    category: "Analytics",
+    preferMac: true,
+    icon: "posthog",
+    url: "https://us.posthog.com/",
+  },
+  ...editors,
+];
+
 export function updateEditor(
   apps: LauncherApps | undefined,
   id: string,

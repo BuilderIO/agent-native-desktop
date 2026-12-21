@@ -8,7 +8,7 @@ import paint from "../../../assets/featured/jspaint-1.webp";
 import t3 from "../../../assets/featured/t3-1.webp";
 import { AppText as Text } from "../../components/ui/AppText";
 import { AppArtwork } from "./AppArtwork";
-import { editors, t3Web, type LauncherApps } from "./launcherEditors";
+import { webApps, type LauncherApps } from "./launcherEditors";
 
 const artwork: Readonly<Record<string, number>> = { t3, excalidraw, jspaint: paint };
 
@@ -24,7 +24,7 @@ export function FeaturedApps({
   const gt = useGT();
   const [picks] = useState(() =>
     shuffled(
-      [...editors, t3Web].filter((app) => artwork[app.id]),
+      [...webApps].filter((app) => artwork[app.id]),
       Math.floor(Math.random() * 2 ** 32),
     ),
   );
@@ -53,7 +53,7 @@ export function FeaturedApps({
                   ? gt`Open featured ${{ name: app.name }}`
                   : gt`Get featured ${{ name: app.name }}`
               }
-              disabled={!open && disabled}
+              disabled={disabled}
               onPress={() => onChoose(app.id)}
               style={{ width: cardWidth }}
               className="overflow-hidden rounded-2xl border border-border-subtle bg-card active:opacity-80"

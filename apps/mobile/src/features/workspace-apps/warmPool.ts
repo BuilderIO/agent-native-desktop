@@ -229,6 +229,10 @@ export function createAppViewPool(options: {
           ...state.apps.filter((app) => app !== existing),
           { ...page, editor: request.editor, loadedId: page.loadId },
         ];
+      } else if (first && request.editor && existing) {
+        // Apply new launch options (such as a reference photo) without reloading a drawing.
+        const editor = request.editor;
+        apps = update(baseUrl, (app) => ({ ...app, editor, usedAt: ++tick }));
       } else if (existing === undefined)
         apps = [...state.apps, fresh(baseUrl, resolveUrl(baseUrl, request.url))];
       else if (first && (request.reload || request.url !== baseUrl))
