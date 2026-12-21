@@ -1,3 +1,4 @@
+import { setDesktopEventTransportForTest } from "~/lib/analytics";
 import { createMemoryHistory } from "@tanstack/react-router";
 import { useComposerDraftStore } from "~/composerDraftStore";
 import { scopedThreadKey, scopeProjectRef } from "@t3tools/client-runtime/environment";
@@ -648,4 +649,51 @@ it("opens this chat's permission picker and local editing setting without changi
   await expect.element(editing).toHaveAttribute("aria-checked", "false");
   expect(router.state.location.pathname).toBe("/settings/labs");
   expect(router.state.location.search.machine).toBe(ENVIRONMENT_ID);
+});
+
+it("keeps Welcome closed while provider settings load, then allows a deliberate return", async () => {
+  using _environment = installFakeEnvironment([], { providers: [] });
+  __setClientSettingsForTests({
+    ...DEFAULT_CLIENT_SETTINGS,
+    onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
+  });
+  const router = getRouter(createMemoryHistory({ initialEntries: ["/welcome"] }));
+  const target = router.routesById["/_chat/settings/providers"];
+  const ready = Promise.withResolvers<void>();
+  const entered = Promise.withResolvers<void>();
+  const previous = target.options.loader;
+  target.options.loader = () => {
+    entered.resolve();
+    return ready.promise;
+  };
+  try {
+    await router.load();
+    // AppRoot owns the production router.
+    await using app = await render(<AppRoot router={router} />, { router: false });
+    const more = app.getByRole("button", { name: "More providers" });
+    await expect.element(more).toBeVisible();
+    const events: string[] = [];
+    setDesktopEventTransportForTest((_, input) => {
+      if (input.event.startsWith("onboarding.")) events.push(input.event);
+    });
+    await more.click();
+    await act(() => entered.promise);
+    expect(router.state.location.pathname).toBe("/settings/providers");
+    expect(more.query()).toBeNull();
+    await act(() => ready.resolve());
+    await vi.waitFor(() =>
+      expect(router.state.resolvedLocation?.pathname).toBe("/settings/providers"),
+    );
+    expect(events).toEqual(["onboarding.plan_selected"]);
+
+    await act(() => router.navigate({ to: "/welcome" }));
+    await expect.element(more).toBeVisible();
+    expect(events.filter((event) => event === "onboarding.started")).toHaveLength(1);
+  } finally {
+    ready.resolve();
+    if (previous) target.options.loader = previous;
+    else delete target.options.loader;
+    setDesktopEventTransportForTest(null);
+    appAtomRegistry.reset();
+  }
 });
