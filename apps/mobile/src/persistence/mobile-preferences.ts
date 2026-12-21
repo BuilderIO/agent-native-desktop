@@ -126,10 +126,22 @@ const ThreadProject = Schema.Struct({
 });
 const isThreadProject = Schema.is(ThreadProject);
 
+const MacAppChoices = Schema.Record(
+  Schema.String,
+  Schema.Struct({
+    environmentId: Schema.String,
+    sessionId: Schema.String,
+    name: Schema.String,
+    mac: Schema.String,
+    website: Schema.Boolean,
+  }),
+);
 const LauncherApps = Schema.Record(Schema.String, Schema.Literals(["standard", "guides"]));
+const isMacAppChoices = Schema.is(MacAppChoices);
 const isLauncherApps = Schema.is(LauncherApps);
 
 export interface Preferences {
+  readonly macAppChoices?: typeof MacAppChoices.Type;
   readonly launcherApps?: typeof LauncherApps.Type;
   readonly readAloud?: ReadAloudSettings;
   readonly navigationTabOrder?: readonly string[];
@@ -251,6 +263,7 @@ const isPullRequestMergeMethod = Schema.is(PullRequestMergeMethod);
 
 function sanitizePreferences(parsed: Preferences): Preferences {
   const preferences: {
+    macAppChoices?: Preferences["macAppChoices"];
     launcherApps?: Preferences["launcherApps"];
     enabledRecipes?: readonly string[];
     readAloud?: ReadAloudSettings;
@@ -311,6 +324,7 @@ function sanitizePreferences(parsed: Preferences): Preferences {
     localBrowserPageContext?: boolean;
   } = {};
 
+  if (isMacAppChoices(parsed.macAppChoices)) preferences.macAppChoices = parsed.macAppChoices;
   if (isLauncherApps(parsed.launcherApps)) preferences.launcherApps = parsed.launcherApps;
   if (Array.isArray(parsed.enabledRecipes)) {
     preferences.enabledRecipes = parsed.enabledRecipes.filter(

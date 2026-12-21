@@ -31,6 +31,7 @@ import { sourcePathAllowed } from "./SourcePathPolicy.ts";
 import { skylineProtectedText } from "@agent-native/shell/skylineSource";
 import * as NodeChildProcess from "node:child_process";
 import * as NodeCrypto from "node:crypto";
+import { fingerprint, savedAssets } from "./EditionAssets.ts";
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
@@ -464,28 +465,6 @@ async function finishSkylineDist(distDir: string, mods: string) {
   for (const name of (await NodeFSP.readdir(mods)).filter((item) => item.endsWith(".patch"))) {
     await NodeFSP.copyFile(NodePath.join(mods, name), NodePath.join(patches, name));
   }
-}
-
-async function fingerprint(path: string, manifest?: Map<string, string>) {
-  const hash = NodeCrypto.createHash("sha256");
-  async function visit(dir: string) {
-    const files = await NodeFSP.readdir(dir, { withFileTypes: true });
-    for (const file of files.sort((a, b) => a.name.localeCompare(b.name))) {
-      const name = NodePath.join(dir, file.name);
-      if (file.isDirectory()) await visit(name);
-      else if (file.isFile()) {
-        const relative = NodePath.relative(path, name);
-        const digest = NodeCrypto.hash("sha256", await NodeFSP.readFile(name));
-        manifest?.set(relative, digest);
-        hash.update(relative).update("\0").update(digest);
-      } else {
-        throw new Error("A preview cannot contain links or special files.");
-      }
-    }
-  }
-  await checkDirectory(path);
-  await visit(path);
-  return hash.digest("hex");
 }
 
 export function editorModsName(id: string) {
@@ -4460,6 +4439,14 @@ export function createEditorSourceEditions(
       viewOriginal,
       ensureOriginal,
       activeDist,
+      async phoneVersion() {
+        return (await read())?.saved?.id;
+      },
+      async phoneAssets(version: string) {
+        const saved = (await read())?.saved;
+        if (!saved || saved.id !== version) throw new Error("Saved app changed");
+        return savedAssets(paths.dir(saved), saved.digest);
+      },
     };
   }
 
@@ -4680,6 +4667,8 @@ export function createEditorSourceEditions(
       originalInFlight.set(id, { controller, promise });
       return promise;
     },
+    phoneVersion: (id: string) => appManager(id).phoneVersion(),
+    phoneAssets: (id: string, version: string) => appManager(id).phoneAssets(version),
     activeDist: (id: string, passive = false) => appManager(id).activeDist(passive),
     runtimeContext: (id: string) => appManager(id).runtimeContext(),
   };

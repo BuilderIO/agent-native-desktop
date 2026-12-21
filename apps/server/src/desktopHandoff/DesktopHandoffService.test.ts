@@ -1,3 +1,4 @@
+import { phoneChannel } from "./phoneChannel.ts";
 import { assert, describe, it } from "@effect/vitest";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
@@ -53,6 +54,10 @@ const sampleSnapshot = (
 
 describe("DesktopHandoffService", () => {
   it("gates review, request, and cancel RPCs behind AuthEnvironmentMaintainScope", () => {
+    assert.equal(
+      RPC_REQUIRED_SCOPES[WS_METHODS.desktopHandoffOpenApp],
+      AuthEnvironmentMaintainScope,
+    );
     assert.equal(
       RPC_REQUIRED_SCOPES[WS_METHODS.desktopHandoffGetReview],
       AuthEnvironmentMaintainScope,
@@ -119,6 +124,7 @@ describe("DesktopHandoffService", () => {
         const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-handoff-on-" });
         const statusBus = yield* PubSub.unbounded<DesktopHandoffStatusReport>();
         const reviewBus = yield* PubSub.unbounded<DesktopHandoffReviewReport>();
+        let channel: string | undefined;
         const cancelled: string[] = [];
         const forwardedDigests: Array<string | undefined> = [];
         const digest = "b".repeat(64);
@@ -133,13 +139,16 @@ describe("DesktopHandoffService", () => {
           desktopHandoffReviews: PubSub.subscribe(reviewBus).pipe(
             Effect.map((sub) => Stream.fromSubscription(sub)),
           ),
-          queryDesktopHandoffStatus: (queryId) =>
-            PubSub.publish(statusBus, {
+          queryDesktopHandoffStatus: (queryId, open) => {
+            channel = open?.channel;
+            return PubSub.publish(statusBus, {
+              opened: open?.version === "kept",
               version: 1,
               type: "desktopHandoffStatus",
               queryId,
               snapshot: sampleSnapshot(),
-            }).pipe(Effect.asVoid),
+            }).pipe(Effect.asVoid);
+          },
           requestDesktopHandoff: (input) => {
             forwardedDigests.push(input.expectedReviewDigest);
             return PubSub.publish(statusBus, {
@@ -209,6 +218,14 @@ describe("DesktopHandoffService", () => {
         assert.equal(status.hostName, "Steve's MacBook Pro");
         assert.equal(status.packages[0]?.id, "figcraft");
 
+        const { launchId } = yield* service.openApp({ id: "t3", version: "kept" }, "paired");
+        assert.equal(channel, phoneChannel("paired", launchId));
+        assert.notEqual(channel, phoneChannel("another", launchId));
+        assert.isTrue(
+          Exit.isFailure(
+            yield* Effect.exit(service.openApp({ id: "t3", version: "stale" }, "paired")),
+          ),
+        );
         const review = yield* service.getReview({
           targetKind: "editor_source",
           targetId: "figcraft",

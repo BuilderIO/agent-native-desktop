@@ -30,6 +30,7 @@ const RPC_AGGREGATES = {
   [WS_METHODS.customAppsGithubSignIn]: "customApps",
   [WS_METHODS.desktopHandoffGetStatus]: "desktopHandoff",
   [WS_METHODS.desktopHandoffSubscribe]: "desktopHandoff",
+  [WS_METHODS.desktopHandoffOpenApp]: "desktopHandoff",
   [WS_METHODS.desktopHandoffGetReview]: "desktopHandoff",
   [WS_METHODS.desktopHandoffRequest]: "desktopHandoff",
   [WS_METHODS.desktopHandoffCancel]: "desktopHandoff",

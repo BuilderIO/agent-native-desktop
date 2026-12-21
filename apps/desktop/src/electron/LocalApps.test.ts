@@ -473,3 +473,20 @@ it("validates app.json capabilities and serves COOP/COEP/CORP, CSP, and Permissi
   await apps.save(id, preview);
   expect(await apps.capabilities(id, "saved")).toMatchObject({ crossOriginIsolated: true });
 });
+
+it("only offers saved web apps and pins their public files across a later save", async () => {
+  await using root = await temp();
+  const { apps, id, index } = await setup(root.path);
+  expect(await apps.list(true)).toEqual([]);
+  await apps.save(id, await apps.preview(id));
+  const first = (await apps.list(true))[0]!;
+  if (!("version" in first) || !first.version) throw new Error("missing saved app");
+  await NodeFSP.writeFile(index, "second");
+  const next = await apps.preview(id);
+  const saved = await apps.phoneAssets(id, first.version);
+  expect([...saved.files.keys()]).toContain("index.html");
+  expect(saved.files.has("app.json")).toBe(false);
+  await apps.save(id, next);
+  expect(saved.files.get("index.html")?.toString()).toBe("first");
+  await expect(apps.phoneAssets(id, first.version)).rejects.toThrow("changed");
+});

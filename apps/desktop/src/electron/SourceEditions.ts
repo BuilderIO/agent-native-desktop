@@ -15,6 +15,7 @@ import { commitReviewed, type ReviewedChange, type ReviewedState } from "./Revie
 import { t3Guest } from "@agent-native/shell/t3Guest";
 import * as NodeChildProcess from "node:child_process";
 import * as NodeCrypto from "node:crypto";
+import { fingerprint, savedAssets } from "./EditionAssets.ts";
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
@@ -97,26 +98,6 @@ async function exists(path: string) {
 async function checkDirectory(path: string) {
   if (!(await exists(path))?.isDirectory())
     throw new Error(`Expected a managed directory at ${path}.`);
-}
-
-async function fingerprint(path: string) {
-  const hash = NodeCrypto.createHash("sha256");
-  async function visit(dir: string) {
-    const files = await NodeFSP.readdir(dir, { withFileTypes: true });
-    for (const file of files.sort((a, b) => a.name.localeCompare(b.name))) {
-      const name = NodePath.join(dir, file.name);
-      if (file.isDirectory()) await visit(name);
-      else if (file.isFile()) {
-        hash
-          .update(NodePath.relative(path, name))
-          .update("\0")
-          .update(NodeCrypto.hash("sha256", await NodeFSP.readFile(name)));
-      } else throw new Error("A preview cannot contain links or special files.");
-    }
-  }
-  await checkDirectory(path);
-  await visit(path);
-  return hash.digest("hex");
 }
 
 export function createSourceEditions(root: string, pin: string = t3Guest.revision) {
@@ -1086,6 +1067,12 @@ export function createSourceEditions(root: string, pin: string = t3Guest.revisio
     saveCheckpoint: mutation(saveCheckpoint),
     restoreCheckpoint: mutation(restoreCheckpoint),
     // Published pointers change atomically and replay retains the working edition. Opening it need not wait on a build.
+    phoneVersion: async () => (await read()).saved?.id,
+    async phoneAssets(version: string) {
+      const { saved } = await read();
+      if (!saved || saved.id !== version) throw new Error("Saved app changed");
+      return { files: await savedAssets(dir(saved), saved.digest), clientDir: dist(saved) };
+    },
     current: async () => {
       const { saved, previous } = await read();
       for (const edition of [saved, saved ? previous : undefined]) {

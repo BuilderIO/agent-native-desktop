@@ -65,6 +65,7 @@ export function TunnelWebView({
   onLoadError,
   onScrollDirection,
   onAccess,
+  phoneApp,
   topInset,
   ...props
 }: ViewProps & {
@@ -89,6 +90,7 @@ export function TunnelWebView({
     readonly cause?: TunnelFailureCause;
   }) => void;
   /** Whether the last connection could get into the environment's tunnel at all. */
+  readonly phoneApp?: { readonly id: string; readonly launchId: string };
   readonly onAccess?: (available: boolean) => void;
   /** iOS only: room at the top the page scrolls under, for a bar laid over it. */
   readonly topInset?: number;
@@ -102,13 +104,19 @@ export function TunnelWebView({
       <NativeTunnelWebView
         style={StyleSheet.absoluteFill}
         ref={ref}
-        environmentId={environmentId}
+        environmentId={
+          phoneApp ? "phone-app:" + JSON.stringify([environmentId, phoneApp.id]) : environmentId
+        }
         url={url}
         {...(Platform.OS === "ios" ? { topInset: topInset ?? 0 } : {})}
         onAccessRequest={({ nativeEvent }) => {
           void readPreviewTunnelUrl(environmentId).then((tunnelUrl) => {
             onAccess?.(tunnelUrl !== null);
-            PreviewTunnel.resolveAccess(nativeEvent.requestId, tunnelUrl);
+            if (phoneApp && tunnelUrl) {
+              const target = new URL(tunnelUrl);
+              target.searchParams.set("phoneApp", phoneApp.launchId);
+              PreviewTunnel.resolveAccess(nativeEvent.requestId, target.href);
+            } else PreviewTunnel.resolveAccess(nativeEvent.requestId, tunnelUrl);
           });
         }}
         onNavigationChange={({ nativeEvent }) => onNavigationChange(nativeEvent)}

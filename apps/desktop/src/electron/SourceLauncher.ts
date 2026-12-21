@@ -67,6 +67,7 @@ import { createAppUsage } from "./AppUsage.ts";
 import { checkListing, createGitHubApps } from "./GitHubApps.ts";
 import { createCommunityApps, slugify, type CommunityTransport } from "./CommunityApps.ts";
 import { createProductionBuilds } from "./ProductionBuild.ts";
+import { createPhoneApps } from "./PhoneApps.ts";
 import { createLocalApps } from "./LocalApps.ts";
 import { createEditorStyles } from "./EditorStyles.ts";
 import type { AdaptationRequest } from "./ModAdaptation.ts";
@@ -970,6 +971,34 @@ export function createSourceLauncher(
   ]);
   const appearance = createT3AppearanceStore(NodePath.join(root, "t3-host"));
   const editions = createSourceEditions(NodePath.join(root, "t3-source"));
+  const phoneEditors = ["excalidraw", "jspaint"];
+  const phoneApps = createPhoneApps(
+    async () => {
+      const local = await apps.list(true);
+      const result = local.flatMap((entry) =>
+        "version" in entry && entry.version
+          ? [{ id: entry.id, name: entry.name, version: entry.version }]
+          : [],
+      );
+      for (const id of phoneEditors) {
+        const version = await editorEditions.phoneVersion(id).catch(() => undefined);
+        const spec = editorSourceById(id);
+        if (spec && version) result.unshift({ id, name: spec.name, version });
+      }
+      const version = t3Supported && (await editions.phoneVersion().catch(() => undefined));
+      if (version) result.unshift({ id: "t3", name: "T3 Code", version });
+      return result;
+    },
+    async ({ id, version }) => {
+      if (id === "t3" && t3Supported) {
+        const { files, clientDir } = await editions.phoneAssets(version);
+        return { files, guest: await host.phoneSession(clientDir) };
+      }
+      if (phoneEditors.includes(id))
+        return { files: await editorEditions.phoneAssets(id, version) };
+      return apps.phoneAssets(id, version);
+    },
+  );
   const standaloneRoot = standaloneDataRoot();
   const signalPath = standaloneRoot && NodePath.join(standaloneRoot, "launched");
   let standaloneRetry: NodeJS.Timeout | undefined;
@@ -3879,6 +3908,7 @@ export function createSourceLauncher(
   });
   return {
     handle,
+    phoneApps,
     serve: (request: Request) => apps.serve(request),
     async beforeEditorRemove(id: string) {
       if (!editorEditions.supported(id)) {
@@ -3985,6 +4015,7 @@ export function createSourceLauncher(
     },
     async dispose() {
       disposed = true;
+      phoneApps.dispose();
       for (const localId of localAppViews.keys()) closeLocalAppView(localId);
       warnings.abort();
       for (const pending of approvals.values()) pending.abort();

@@ -13742,6 +13742,7 @@
   "d4fd34a7dc28ad2b": "Search apps",
   "597a4d7105255f3f": "Disconnect workspace",
   "1eefafbffc5e7a98": "Workspace options",
+  "847a9bad1aea0202": "Mac 연결",
   "76eb2c1c71a416a3": "Recipes",
   "f3d098bea18ce46d": "Back to Apps",
   "8faaa1476a0ed0e2": "Built-in recipes",
@@ -13799,11 +13800,21 @@
   "fa3b3d7b0c1d6e33": ["View ", ["name"], " source"],
   "c448440b143b07b4": "변경 사항을 저장할 수 없습니다.",
   "548d148df287416a": "앱 스토어에서 추가한 앱",
+  "6f70cac099d8b5f5": "Mac에 저장한 버전을 엽니다.",
   "635a7e494304c61d": "T3 Code’s web app. Connect separately. Agent-Native is independent of T3 Tools.",
   "0b3a4245d2b963f4": "창작 앱",
   "9b3aebca35cb95d3": "받기를 누르면 내 앱에 웹 앱이 추가됩니다. 인터넷 연결이 필요합니다.",
   "4bbd2b8d9dc7a52e": "On desktop",
   "ef3d9b75bceabd87": "Tap an app for details and available Mac actions.",
+  "b6579076a5d41923": "앱 옵션",
+  "3b7e50ea8796cf82": "Mac 앱 사용",
+  "5b4117f3ac516a48": "웹사이트 사용",
+  "5b9d2f4c639a9e30": "앱 편집",
+  "0ab0dcc4d0c4451a": [
+    "이 Mac에 저장한 Agent Native 앱(",
+    ["id"],
+    ")을 편집해 주세요. 기존 변경 사항을 유지하고 저장 전에 테스트할 수 있게 해 주세요. 원하는 변경 사항은…"
+  ],
   "cedfef2c133c1398": "Hide reference photo",
   "62b19bd79422ad9b": "Show reference photo",
   "ec34d6eab9e1b45f": "Hide composition guides",
@@ -13814,6 +13825,28 @@
   "77d9e951f0a09737": "Choose photo",
   "a03fa3af38e415e1": "Could not open that photo. Try another image.",
   "e020fb9981e77c3f": "Reference photo",
+  "91f8bb895cf3bde4": [["mac"], "에서 가져온 앱"],
+  "8b673caa979158e8": "Mac 선택",
+  "5a5462b96de0e0c0": "최신 변경 사항으로 다시 열기",
+  "6421a8789b798688": "Mac",
+  "892ee24faa946a84": [
+    ["mac"],
+    "이(가) 오프라인입니다. Mac에서 Agent Native를 열어 다시 연결하세요."
+  ],
+  "8fa41173a4d5f590": ["여기서 앱을 열려면 ", ["mac"], "에서 미리보기 터널을 켜세요."],
+  "733fd7cc91984c24": ["이 기기에는 ", ["mac"], "에 대한 전체 접근 권한이 필요합니다."],
+  "c1cac304344a82cc": [["mac"], "에서 ", ["app"], "을(를) 열 수 없습니다."],
+  "77d43003a8091481": [
+    "저장한 모드를 사용하고 Mac의 Agent Native T3 프로젝트에서 작업하세요. ",
+    ["mac"],
+    "을(를) 온라인 상태로 유지하세요."
+  ],
+  "25793746b253452f": [
+    "항상 ",
+    ["mac"],
+    "의 최신 버전을 엽니다. Mac이 온라인 상태여야 합니다. 문서는 이 기기에 남습니다."
+  ],
+  "419de5da15a91b17": [["mac"], "에서 열기"],
   "0717d99a468076ac": "Classic toolbar",
   "66454f7aa5a0bc86": "Move tools to the top and fit more layers in the sidebar.",
   "de6e698b8bd516b3": "In FigCraft, dock the toolbar above the canvas and make layer rows more compact. Keep flyouts, shortcuts and undo working. Show me a preview before keeping the change.",

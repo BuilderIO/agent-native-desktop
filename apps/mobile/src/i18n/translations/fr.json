@@ -14621,6 +14621,7 @@
   "d4fd34a7dc28ad2b": "Search apps",
   "597a4d7105255f3f": "Disconnect workspace",
   "1eefafbffc5e7a98": "Workspace options",
+  "847a9bad1aea0202": "Connecter un Mac",
   "76eb2c1c71a416a3": "Recipes",
   "f3d098bea18ce46d": "Back to Apps",
   "8faaa1476a0ed0e2": "Built-in recipes",
@@ -14678,11 +14679,21 @@
   "fa3b3d7b0c1d6e33": ["View ", ["name"], " source"],
   "c448440b143b07b4": "Impossible d’enregistrer les modifications.",
   "548d148df287416a": "Ajoutées depuis l’App Store",
+  "6f70cac099d8b5f5": "Ouvrez la copie enregistrée sur votre Mac.",
   "635a7e494304c61d": "T3 Code’s web app. Connect separately. Agent-Native is independent of T3 Tools.",
   "0b3a4245d2b963f4": "Apps de création",
   "9b3aebca35cb95d3": "Touchez Obtenir pour ajouter une app web à Mes apps. Connexion Internet requise.",
   "4bbd2b8d9dc7a52e": "On desktop",
   "ef3d9b75bceabd87": "Tap an app for details and available Mac actions.",
+  "b6579076a5d41923": "Options de l’app",
+  "3b7e50ea8796cf82": "Utiliser l’app du Mac",
+  "5b4117f3ac516a48": "Utiliser le site web",
+  "5b9d2f4c639a9e30": "Modifier l’app",
+  "0ab0dcc4d0c4451a": [
+    "Modifie mon app Agent Native (",
+    ["id"],
+    ") enregistrée sur ce Mac. Conserve mes modifications et laisse-moi la tester avant d’enregistrer. Je veux…"
+  ],
   "cedfef2c133c1398": "Hide reference photo",
   "62b19bd79422ad9b": "Show reference photo",
   "ec34d6eab9e1b45f": "Hide composition guides",
@@ -14693,6 +14704,28 @@
   "77d9e951f0a09737": "Choose photo",
   "a03fa3af38e415e1": "Could not open that photo. Try another image.",
   "e020fb9981e77c3f": "Reference photo",
+  "91f8bb895cf3bde4": ["Depuis ", ["mac"]],
+  "8b673caa979158e8": "Choisir un Mac",
+  "5a5462b96de0e0c0": "Rouvrir avec les dernières modifications",
+  "6421a8789b798688": "Mac",
+  "892ee24faa946a84": [
+    ["mac"],
+    " est hors ligne. Ouvrez Agent Native sur votre Mac pour rétablir la connexion."
+  ],
+  "8fa41173a4d5f590": ["Activez le tunnel d’aperçu sur ", ["mac"], " pour ouvrir des apps ici."],
+  "733fd7cc91984c24": ["Cet appareil doit avoir un accès complet à ", ["mac"], "."],
+  "c1cac304344a82cc": ["Impossible d’ouvrir ", ["app"], " sur ", ["mac"], "."],
+  "77d43003a8091481": [
+    "Utilisez vos mods enregistrés et travaillez sur les projets Agent Native T3 de votre Mac. Gardez ",
+    ["mac"],
+    " en ligne."
+  ],
+  "25793746b253452f": [
+    "Ouvrez toujours la dernière version de ",
+    ["mac"],
+    ". Votre Mac doit rester en ligne. Les documents restent sur cet appareil."
+  ],
+  "419de5da15a91b17": ["Ouvrir depuis ", ["mac"]],
   "0717d99a468076ac": "Classic toolbar",
   "66454f7aa5a0bc86": "Move tools to the top and fit more layers in the sidebar.",
   "de6e698b8bd516b3": "In FigCraft, dock the toolbar above the canvas and make layer rows more compact. Keep flyouts, shortcuts and undo working. Show me a preview before keeping the change.",
