@@ -285,23 +285,26 @@ export function EditorModStore(props: Props & { fullPane?: boolean }) {
   cardsInOrder.push(...installedCards);
   const railId = useId();
   const [expanded, expand] = useState(false);
-  const paging = usePaging(steps && !expanded ? cardsInOrder.length : 0, title);
+  const { rail, onScroll, previous, next } = usePaging(
+    steps && !expanded ? cardsInOrder.length : 0,
+    title,
+  );
   async function customize(idea: SetupSubmission) {
     if (preparing || editing) return;
     if (available) return requestModIdea(app.id, idea);
     setEditing(true);
     try {
-      if (!(await connectForCustomization(app.id, app.name))) return;
-      const { workspace, prompt } = await localWebEditWorkspace(app.id);
-      await chat(workspace, prompt, undefined, idea);
+      if (await connectForCustomization(app.id, app.name)) {
+        const { workspace, prompt } = await localWebEditWorkspace(app.id);
+        await chat(workspace, prompt, undefined, idea);
+      }
     } catch {
       toastManager.add({
         type: "error",
         title: gt`Could not open the mod chat. Check your local server and try again.`,
       });
-    } finally {
-      setEditing(false);
     }
+    setEditing(false);
   }
   const resume = "preparing" in props ? props.resume : undefined;
   const header = (
@@ -320,7 +323,7 @@ export function EditorModStore(props: Props & { fullPane?: boolean }) {
                   : gt`Choose the features you’d like to add.`}
               </p>
             </div>
-            {(expanded || paging.next) && (
+            {(expanded || next) && (
               <div className="flex shrink-0 items-center gap-1 self-start">
                 <Button
                   size="sm"
@@ -331,8 +334,8 @@ export function EditorModStore(props: Props & { fullPane?: boolean }) {
                 >
                   {expanded ? gt`Show less` : gt`View all mods`}
                 </Button>
-                {paging.previous}
-                {paging.next}
+                {previous}
+                {next}
               </div>
             )}
           </>
@@ -444,8 +447,8 @@ export function EditorModStore(props: Props & { fullPane?: boolean }) {
                 id={railId}
                 role="region"
                 aria-label={title}
-                ref={paging.rail}
-                onScroll={paging.onScroll}
+                ref={rail}
+                onScroll={onScroll}
                 className={cn(
                   "col-span-full grid min-w-0 gap-4 py-1 [&>*]:min-w-0",
                   expanded

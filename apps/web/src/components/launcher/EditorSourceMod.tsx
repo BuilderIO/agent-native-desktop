@@ -278,7 +278,8 @@ function SourceSession({
         });
         if (setupInterrupted(reply)) return;
         if (!reply.workspace) throw new Error("Missing workspace");
-        await chat(reply.workspace, "", undefined, idea);
+        if (idea) await chat(reply.workspace, "", undefined, idea);
+        else await chat(reply.workspace, "");
         updateSession(appId, {
           reviewPatch: null,
           status: { ...readSession(appId).status, prepared: true },
