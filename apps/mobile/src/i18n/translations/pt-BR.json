@@ -15007,5 +15007,15 @@
   ],
   "1fc0024991bd1012": "Configurações do desktop → Compartilhamento e acesso → Parear celular (QR)",
   "2c5c798252f91fdc": "Adicionar",
-  "5ccd713d34a867e7": "Conectar Mac"
+  "5ccd713d34a867e7": "Conectar Mac",
+  "98c96e7221eee97d": [
+    "Encontre minha cópia salva de ",
+    ["app"],
+    " no Agent Native neste Mac e me ajude a abri-la no celular. Mantenha minhas alterações privadas. Se não a encontrar, pare antes de instalar ou substituir qualquer coisa."
+  ],
+  "a88a5f313dac798f": "Salva",
+  "06129d1522933cf8": "Conectar ao Agent Native",
+  "5b9d88836aabd696": "Nenhuma cópia salva",
+  "b80572d434e56793": "Perguntar ao Mac",
+  "7825e9061a305487": ["Escolha o Mac em que você salvou ", ["app"], " no Agent Native."]
 }

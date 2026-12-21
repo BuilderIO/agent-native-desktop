@@ -9,13 +9,13 @@ import { updateEditor, type EditorMode, type LauncherApps } from "./launcherEdit
 export function useLauncherEditors() {
   const prefs = useAtomValue(mobilePreferencesAtom);
   const save = useAtomCommand(saveMobilePreferences);
-  const [saving, setSaving] = useState(false);
+  const [saving, setSaving] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
   const apps: LauncherApps = AsyncResult.isSuccess(prefs) ? (prefs.value.launcherApps ?? {}) : {};
-  const disabled = saving || !AsyncResult.isSuccess(prefs) || prefs.waiting;
+  const disabled = saving !== null || !AsyncResult.isSuccess(prefs) || prefs.waiting;
   const change = async (id: string, mode: EditorMode | null) => {
     if (disabled) return false;
-    setSaving(true);
+    setSaving(id);
     setFailed(false);
     const result = await save({
       transform: (current) => ({
@@ -23,7 +23,7 @@ export function useLauncherEditors() {
       }),
     });
     setFailed(result._tag === "Failure");
-    setSaving(false);
+    setSaving(null);
     return result._tag === "Success";
   };
   const choices = AsyncResult.isSuccess(prefs) ? (prefs.value.macAppChoices ?? {}) : {};
@@ -36,6 +36,7 @@ export function useLauncherEditors() {
     choices,
     remember,
     disabled,
+    saving,
     failed: failed || AsyncResult.isFailure(prefs),
     change,
   };

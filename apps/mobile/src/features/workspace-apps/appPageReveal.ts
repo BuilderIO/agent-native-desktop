@@ -100,6 +100,28 @@ const SAMPLE_BACKGROUND_SCRIPT = `(async function () {
   return null;
 })()`;
 
+// Public sites get no workspace bridge. Reuse the edge sampler and report only
+// the chrome color, including when a site switches theme without navigating.
+export const EDITOR_BACKGROUND_SCRIPT = `(function () {
+  var timer;
+  var sample = async function () {
+    var color = await ${SAMPLE_BACKGROUND_SCRIPT};
+    if (color) window.ReactNativeWebView.postMessage(color);
+  };
+  var schedule = function () {
+    clearTimeout(timer);
+    timer = setTimeout(sample, 80);
+  };
+  var observer = new MutationObserver(schedule);
+  var options = { attributes: true, attributeFilter: ["class", "style", "data-theme", "data-mode"] };
+  observer.observe(document.documentElement, options);
+  if (document.body) observer.observe(document.body, options);
+  window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", schedule);
+  window.addEventListener("resize", schedule);
+  document.addEventListener("visibilitychange", schedule);
+  sample();
+})();true;`;
+
 export async function readAppBackground(evaluate: WebViewEvaluator["evaluate"]) {
   const value = await evaluate(SAMPLE_BACKGROUND_SCRIPT);
   const color = typeof value === "string" ? value.trim() : "";

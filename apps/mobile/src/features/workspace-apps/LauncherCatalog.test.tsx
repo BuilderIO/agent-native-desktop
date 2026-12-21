@@ -6,13 +6,17 @@ import type { AppBarProps } from "../../components/ui/AppBar.types";
 import type { ButtonProps } from "../../components/ui/Button";
 import type { Preferences } from "../../persistence/mobile-preferences";
 import { catalogEditors, LauncherCatalog, type LauncherTab } from "./LauncherCatalog";
-import { LauncherEditorScreen } from "./LauncherEditorScreen";
+import { editorApp } from "./editorCompanion";
+import { getAppBackgroundColor, hasDarkStatusBackground } from "./appViewSurface";
+import { LauncherEditor, LauncherEditorScreen } from "./LauncherEditorScreen";
 
 const { navigate, webView, mockMacHandoff } = vi.hoisted(() => ({
   navigate: vi.fn(),
   webView: vi.fn(),
   mockMacHandoff: {
     open: vi.fn(),
+    select: vi.fn(),
+    ask: vi.fn(),
     phoneApps: [] as Array<{ id: string; name: string; version: string }>,
     destinations: [] as Array<{
       readonly environmentId: string;
@@ -35,8 +39,12 @@ const { navigate, webView, mockMacHandoff } = vi.hoisted(() => ({
     requestAppInstall: vi.fn().mockResolvedValue(null),
   },
 }));
+vi.mock("../prompt-links/newTaskPromptLink", () => ({ openMacAppTask: mockMacHandoff.ask }));
 vi.mock("./useOpenEditor", () => ({
   useOpenEditor: () => (target: unknown) => navigate("LauncherEditor", target),
+}));
+vi.mock("../../components/ui/useControlTheme", () => ({
+  useControlTheme: () => ({ colorScheme: "dark" }),
 }));
 vi.mock("./launcherEnabled", () => ({ launcherEnabled: true }));
 vi.mock("expo-secure-store", () => ({}));
@@ -59,6 +67,7 @@ vi.mock("@react-navigation/native", () => ({ useNavigation: () => ({ navigate })
 vi.mock("react-native-safe-area-context", () => ({ useSafeAreaInsets: () => ({ bottom: 0 }) }));
 vi.mock("react-native", () => ({
   Platform: { OS: "ios" },
+  Keyboard: { dismiss: vi.fn() },
   ActivityIndicator: () => <span data-spinner="true" />,
   ScrollView: ({ children }: { children?: ReactNode }) => <div>{children}</div>,
   View: ({ children, pointerEvents }: { children?: ReactNode; pointerEvents?: string }) => (
@@ -83,7 +92,10 @@ vi.mock("../../lib/appState", () => ({
   useAppForeground: () => true,
 }));
 vi.mock("../../state/entities", () => ({ useEnvironmentPreviewTunnelOff: () => false }));
-vi.mock("../../state/session", () => ({ useEnvironmentSessionId: () => "paired" }));
+vi.mock("../../state/session", () => ({
+  useEnvironmentScope: () => true,
+  useEnvironmentSessionId: () => "paired",
+}));
 vi.mock("../browser/TunnelWebView", () => ({ TunnelWebView: () => <div data-phone /> }));
 vi.mock("../../components/ui/AppActivityIndicator", () => ({
   AppActivityIndicator: () => <div data-loading />,
@@ -96,14 +108,15 @@ vi.mock("../mac-handoff/macHandoffState", () => ({
     canOpenApps: mockMacHandoff.selectedDestination?.canOperate,
     destinations: mockMacHandoff.destinations,
     selectedDestination: mockMacHandoff.selectedDestination,
-    selectDestination: vi.fn(),
+    selectDestination: mockMacHandoff.select,
     hasCapableMac: mockMacHandoff.destinations.some((d) => d.supportsHandoff),
   }),
   useMacHandoff: (destination: typeof mockMacHandoff.selectedDestination) => ({
     destination,
-    snapshot: mockMacHandoff.phoneApps.length
-      ? { phoneApps: mockMacHandoff.phoneApps, editors: [], packages: [], t3: {} }
-      : null,
+    snapshot:
+      destination?.supportsHandoff && mockMacHandoff.phoneApps.length
+        ? { phoneApps: mockMacHandoff.phoneApps, editors: [], packages: [], t3: {} }
+        : null,
     loading: false,
     error: null,
     submitting: false,
@@ -167,7 +180,7 @@ vi.mock("../../components/ui/Menu", () => ({
     onPressAction: (event: { nativeEvent: { event: string } }) => void;
     accessibilityLabel: string;
   }) =>
-    actions.some((action) => action.id === "all") ? (
+    actions.some((action) => action.id === "all" || action.id === "guides") ? (
       <div aria-label={accessibilityLabel}>
         {actions.map((action) => (
           <button
@@ -248,7 +261,8 @@ it("adds an editor, opens it without a chat bridge, and applies guides across vi
     );
     expect(featured).toBeTruthy();
     await act(async () => featured!.click());
-    expect(navigate).not.toHaveBeenCalled();
+    expect(navigate).toHaveBeenCalledExactlyOnceWith("LauncherEditor", { id: "t3" });
+    navigate.mockClear();
     await section("library");
     expect(container.textContent).toContain("T3 Code");
     await section("store");
@@ -264,7 +278,13 @@ it("adds an editor, opens it without a chat bridge, and applies guides across vi
     expect(container.querySelector("[data-launching]")).toBeTruthy();
     act(() => t3.onLoad());
     expect(container.querySelector("[data-launching]")).toBeNull();
-    expect(t3.onMessage).toBeUndefined();
+    const key = editorApp({ id: "t3" }).baseUrl;
+    t3.onMessage({ nativeEvent: { data: '{"type":"open","url":"https://example.com"}' } });
+    expect(getAppBackgroundColor(key, "dark")).toBeNull();
+    t3.onMessage({ nativeEvent: { data: "rgb(9, 9, 9)" } });
+    expect(getAppBackgroundColor(key, "dark")).toBe("rgb(9, 9, 9)");
+    expect(hasDarkStatusBackground(getAppBackgroundColor(key, "dark"), "dark")).toBe(true);
+    expect(getAppBackgroundColor(key, "light")).toBeNull();
     expect(t3.sharedCookiesEnabled).toBe(false);
     expect(t3.onShouldStartLoadWithRequest({ url: "https://app.t3.codes/pair" })).toBe(true);
     expect(t3.onShouldStartLoadWithRequest({ url: "https://app.t3.codes.example.com/" })).toBe(
@@ -272,6 +292,27 @@ it("adds an editor, opens it without a chat bridge, and applies guides across vi
     );
     expect(container.textContent).not.toContain("Show composition guides");
     navigate.mockClear();
+    await section("store", "post");
+    await select("Get PostHog");
+    expect(navigate).not.toHaveBeenCalled();
+    expect(container.textContent).toContain("Connect Mac");
+    await select("Connect Mac");
+    expect(navigate).toHaveBeenLastCalledWith("SettingsEnvironmentNew", { fromApps: true });
+    navigate.mockClear();
+    await select("Use website");
+    expect(navigate).toHaveBeenCalledExactlyOnceWith("LauncherEditor", { id: "posthog" });
+    await editor("posthog");
+    const cloud = webView.mock.lastCall?.[0];
+    expect(cloud.source).toEqual({ uri: "https://us.posthog.com/" });
+    expect(cloud.onShouldStartLoadWithRequest({ url: "https://us.posthog.com/login" })).toBe(true);
+    expect(cloud.onShouldStartLoadWithRequest({ url: "https://us.posthog.com.other.org/" })).toBe(
+      false,
+    );
+    expect(container.textContent).not.toContain("Show reference photo");
+    navigate.mockClear();
+    await section("store", "post");
+    await select("Options for PostHog");
+    expect(container.textContent).toContain("Get PostHog");
     await section("store", "t3 code");
     expect(container.textContent).toContain("T3 Code");
     expect(container.querySelector('[aria-label="Open featured T3 Code"]')).toBeNull();
@@ -336,6 +377,8 @@ it("adds an editor, opens it without a chat bridge, and applies guides across vi
     expect(container.querySelector("[data-editor]")).toBeNull();
     await section("store");
     await select("Get JS Paint");
+    expect(navigate).toHaveBeenCalledExactlyOnceWith("LauncherEditor", { id: "jspaint" });
+    navigate.mockClear();
     await section("library");
     await select("JS Paint");
     expect(navigate).toHaveBeenCalledWith("LauncherEditor", { id: "jspaint" });
@@ -343,7 +386,7 @@ it("adds an editor, opens it without a chat bridge, and applies guides across vi
     expect(webView.mock.lastCall?.[0].source).toEqual({ uri: "https://jspaint.app/" });
     await section("store");
     await select("Get Excalidraw");
-    await select("Open Excalidraw");
+    expect(navigate).toHaveBeenCalledTimes(2);
     expect(navigate).toHaveBeenCalledWith("LauncherEditor", { id: "excalidraw" });
     await section("mods");
     await select("Open reference photos in Excalidraw");
@@ -354,19 +397,43 @@ it("adds an editor, opens it without a chat bridge, and applies guides across vi
     await editor();
     const web = webView.mock.lastCall?.[0];
     expect(web.source).toEqual({ uri: "https://excalidraw.com/" });
-    expect(web.onMessage).toBeUndefined();
+    web.onMessage({ nativeEvent: { data: "rgb(255, 255, 255)" } });
+    expect(getAppBackgroundColor(editorApp({ id: "excalidraw" }).baseUrl, "dark")).toBe(
+      "rgb(255, 255, 255)",
+    );
     expect(web.onShouldStartLoadWithRequest({ url: "https://labs.agent-native.com/mail" })).toBe(
       false,
     );
-    await select("Show reference photo");
-    expect(container.textContent).toContain("Choose photo");
-    await select("Hide reference photo");
+    expect(
+      hasDarkStatusBackground(
+        getAppBackgroundColor(editorApp({ id: "excalidraw" }).baseUrl, "dark"),
+        "dark",
+      ),
+    ).toBe(false);
+    await section("store", "excalidraw");
     await select("Show composition guides");
+    await select("Show reference photo");
+    expect(navigate).toHaveBeenLastCalledWith("LauncherEditor", {
+      id: "excalidraw",
+      reference: true,
+    });
+    await act(async () =>
+      root.render(<LauncherEditor visible params={{ id: "excalidraw", reference: true }} />),
+    );
+    expect(container.textContent).toContain("Choose photo");
+    await act(async () =>
+      container.querySelector<HTMLButtonElement>('[aria-label="Hide reference photo"]')?.click(),
+    );
+    expect(container.textContent).not.toContain("Choose photo");
     expect(container.querySelector('[data-pointer-events="none"]')).toBeTruthy();
+    await section("store", "excalidraw");
     await select("Hide composition guides");
+    await act(async () => root.render(<LauncherEditor visible params={{ id: "excalidraw" }} />));
     expect(container.querySelector('[data-pointer-events="none"]')).toBeNull();
-    await section("store");
-    await select("Options for Excalidraw");
+    expect(container.querySelector("[data-editor]")).toBeTruthy();
+    expect(container.querySelector("button")).toBeNull();
+    await section("store", "excalidraw");
+    await select("Remove from My Apps");
     await editor();
     expect(container.querySelector("[data-editor]")).toBeNull();
   } finally {
@@ -494,7 +561,10 @@ it("only shows explicit additions and apps advertised by the Mac on Home", () =>
     "t3",
     "posthog",
   ]);
-  expect(catalogEditors([]).some((app) => app.id === "posthog")).toBe(false);
+  expect(catalogEditors([]).some((app) => app.id === "posthog")).toBe(true);
+  expect(catalogEditors([posthog], { posthog: "standard" })).toMatchObject([
+    { id: "posthog", url: "" },
+  ]);
 });
 it("routes a Mac tile to the exact advertised copy and removes it on disconnect", async () => {
   const container = document.createElement("div");
@@ -537,5 +607,69 @@ it("routes a Mac tile to the exact advertised copy and removes it on disconnect"
     });
   } finally {
     await act(async () => root.unmount());
+  }
+});
+
+it("finds a custom app on another paired Mac without adding its website or changing Macs until selected", async () => {
+  const container = document.createElement("div");
+  const root = createRoot(container);
+  const current = {
+    environmentId: "old",
+    name: "Laptop",
+    online: true,
+    connectionPhase: "connected",
+    supportsHandoff: false,
+    canOperate: true,
+    availability: "unsupported" as const,
+  };
+  const studio = {
+    ...current,
+    environmentId: "studio",
+    name: "Studio",
+    supportsHandoff: true,
+    availability: "ready" as const,
+  };
+  const app = { id: "posthog", name: "PostHog", version: "my-edition" };
+  mockMacHandoff.destinations = [current, studio];
+  mockMacHandoff.selectedDestination = current;
+  mockMacHandoff.phoneApps = [app];
+  mockMacHandoff.select.mockClear();
+  navigate.mockClear();
+  const press = async (label: string) => {
+    const button = Array.from(container.querySelectorAll("button")).find(
+      (node) => (node.getAttribute("aria-label") ?? node.textContent) === label,
+    );
+    expect(button?.disabled, label).toBe(false);
+    await act(async () => button?.click());
+  };
+  try {
+    await act(async () =>
+      root.render(
+        <LauncherCatalog tab="store" tileWidth="25%" query="post" hasWorkspaceResults={false} />,
+      ),
+    );
+    await press("Get PostHog");
+    expect(mockMacHandoff.select).not.toHaveBeenCalled();
+    expect(navigate).not.toHaveBeenCalled();
+    await press("Ask Mac");
+    expect(mockMacHandoff.ask).toHaveBeenCalledWith("old", expect.stringContaining("PostHog"));
+    await press("Open from Studio");
+    expect(mockMacHandoff.select).toHaveBeenCalledExactlyOnceWith("studio");
+    expect(navigate).toHaveBeenCalledExactlyOnceWith("LauncherEditor", {
+      id: "posthog",
+      macId: "studio",
+      macApp: app,
+    });
+    await act(async () =>
+      root.render(
+        <LauncherCatalog tab="library" tileWidth="25%" query="post" hasWorkspaceResults={false} />,
+      ),
+    );
+    expect(container.textContent).not.toContain("PostHog");
+  } finally {
+    await act(async () => root.unmount());
+    mockMacHandoff.destinations = [];
+    mockMacHandoff.selectedDestination = null;
+    mockMacHandoff.phoneApps = [];
   }
 });
