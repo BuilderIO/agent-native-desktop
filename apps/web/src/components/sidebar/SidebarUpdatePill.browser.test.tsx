@@ -224,4 +224,26 @@ describe("SidebarUpdatePill update everything", () => {
     await expect.element(page.getByRole("table")).not.toBeInTheDocument();
     await expect.element(page.getByRole("button", { name: "Update", exact: true })).toBeDisabled();
   });
+
+  it("still surfaces the update button for remote or provider updates when desktop updates are disabled", async () => {
+    mocks.run.mockClear();
+    const disabled: DesktopUpdateState = {
+      ...nightlyUpdate([]),
+      enabled: false,
+      status: "disabled",
+      availableVersion: null,
+      message: "Automatic updates on Linux require the AppImage or the .deb package.",
+    };
+    const checkForUpdate = vi.fn(async () => ({ checked: false, state: disabled }));
+    using _bridge = stubGlobal("desktopBridge", { checkForUpdate });
+    setup(disabled, { isElectron: true, hasUpdates: true });
+    await using screen = await render(<SidebarUpdatePill />);
+
+    const button = screen.getByRole("button", { name: "Update everything" });
+    await expect.element(button).toBeVisible();
+    await userEvent.click(button);
+
+    await vi.waitFor(() => expect(mocks.run).toHaveBeenCalledTimes(1));
+    expect(checkForUpdate).not.toHaveBeenCalled();
+  });
 });

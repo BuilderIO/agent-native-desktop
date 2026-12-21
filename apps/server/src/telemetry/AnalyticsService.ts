@@ -19,6 +19,7 @@ import * as Exit from "effect/Exit";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Random from "effect/Random";
+import * as Redacted from "effect/Redacted";
 import * as Ref from "effect/Ref";
 import * as Result from "effect/Result";
 import * as Semaphore from "effect/Semaphore";
@@ -152,12 +153,12 @@ const buildAmplitudeEndpoint =
 const TelemetryEnvConfig = Config.all({
   publicKey: Config.String("AGENT_NATIVE_ANALYTICS_PUBLIC_KEY").pipe(Config.option),
   endpoint: Config.String("AGENT_NATIVE_ANALYTICS_ENDPOINT").pipe(Config.option),
-  posthogApiKey: Config.String("AGENT_NATIVE_POSTHOG_API_KEY").pipe(Config.option),
-  fallbackPosthogApiKey: Config.String("POSTHOG_API_KEY").pipe(Config.option),
+  posthogApiKey: Config.Redacted("AGENT_NATIVE_POSTHOG_API_KEY").pipe(Config.option),
+  fallbackPosthogApiKey: Config.Redacted("POSTHOG_API_KEY").pipe(Config.option),
   posthogHost: Config.String("AGENT_NATIVE_POSTHOG_HOST").pipe(Config.option),
   fallbackPosthogHost: Config.String("POSTHOG_HOST").pipe(Config.option),
-  amplitudeApiKey: Config.String("AGENT_NATIVE_AMPLITUDE_API_KEY").pipe(Config.option),
-  fallbackAmplitudeApiKey: Config.String("AMPLITUDE_API_KEY").pipe(Config.option),
+  amplitudeApiKey: Config.Redacted("AGENT_NATIVE_AMPLITUDE_API_KEY").pipe(Config.option),
+  fallbackAmplitudeApiKey: Config.Redacted("AMPLITUDE_API_KEY").pipe(Config.option),
   amplitudeEndpoint: Config.String("AGENT_NATIVE_AMPLITUDE_ENDPOINT").pipe(Config.option),
   fallbackAmplitudeEndpoint: Config.String("AMPLITUDE_ENDPOINT").pipe(Config.option),
   agentNativeTelemetry: Config.String("AGENT_NATIVE_TELEMETRY").pipe(Config.option),
@@ -339,8 +340,8 @@ export const make = Effect.gen(function* () {
   const endpoint = Option.getOrElse(nonEmpty(telemetryConfig.endpoint), () => DEFAULT_ENDPOINT);
   const posthogApiKey = Option.getOrUndefined(
     Option.orElse(
-      Option.orElse(nonEmpty(telemetryConfig.posthogApiKey), () =>
-        nonEmpty(telemetryConfig.fallbackPosthogApiKey),
+      Option.orElse(nonEmpty(Option.map(telemetryConfig.posthogApiKey, Redacted.value)), () =>
+        nonEmpty(Option.map(telemetryConfig.fallbackPosthogApiKey, Redacted.value)),
       ),
       () => nonEmptyString(buildPosthogApiKey),
     ),
@@ -356,8 +357,8 @@ export const make = Effect.gen(function* () {
   ).replace(/\/+$/, "");
   const amplitudeApiKey = Option.getOrUndefined(
     Option.orElse(
-      Option.orElse(nonEmpty(telemetryConfig.amplitudeApiKey), () =>
-        nonEmpty(telemetryConfig.fallbackAmplitudeApiKey),
+      Option.orElse(nonEmpty(Option.map(telemetryConfig.amplitudeApiKey, Redacted.value)), () =>
+        nonEmpty(Option.map(telemetryConfig.fallbackAmplitudeApiKey, Redacted.value)),
       ),
       () => nonEmptyString(buildAmplitudeApiKey),
     ),

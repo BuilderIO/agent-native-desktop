@@ -75,6 +75,7 @@ vi.mock("react-native-reanimated", () => ({
         {props.children}
       </div>
     ),
+    createAnimatedComponent: <T,>(component: T): T => component,
   },
   Easing: { out: () => () => 0, inOut: () => () => 0, cubic: () => 0, quad: () => 0 },
   Extrapolation: { CLAMP: "clamp" },

@@ -226,3 +226,4 @@ export const DRAIN_PROCESS_EXITS_CHANNEL = "desktop:drain-process-exits";
 export const PROCESS_EXITS_RECORDED_CHANNEL = "desktop:process-exits-recorded";
 export const IS_CUSTOM_FRONTEND_CHANNEL = "desktop:is-custom-frontend";
 export const RESTORE_BUNDLED_FRONTEND_CHANNEL = "desktop:restore-bundled-frontend";
+export const CHOOSE_CUSTOM_FRONTEND_CHANNEL = "desktop:choose-custom-frontend";

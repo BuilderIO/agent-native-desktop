@@ -524,6 +524,7 @@ export const CodexDriver: ProviderDriver<
       orchestrationAdapter,
       textGeneration,
       streamTerminalAssist,
+      investigatesCheckout: true,
     } satisfies ProviderInstance;
   }),
 };
