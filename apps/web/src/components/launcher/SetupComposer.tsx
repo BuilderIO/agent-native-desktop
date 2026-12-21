@@ -104,7 +104,7 @@ function SetupComposer({
       <LauncherSetupContext value="customize">
         <ComposerSurface.Shell
           data-setup-composer=""
-          className="max-w-none [--chat-content-max-width:100%]"
+          className="mx-0 max-w-2xl"
           inert={busy}
           onDragOver={(e) => {
             if (e.dataTransfer.types.includes("Files")) e.preventDefault();
