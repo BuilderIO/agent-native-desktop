@@ -15087,5 +15087,21 @@
   "1ab119761e56e578": "Définit les apparences claire et sombre",
   "24acaf6376f08666": ["Thème ", ["theme"]],
   "fc81bc22e1922b68": ["Apparence ", ["mode"]],
-  "8d545d54c0a9e950": "Masque les commandes, modifications et recherches lancées par les agents. Masquer les réussis garde les échecs. Zen n’affiche que les réponses finales. Les approbations, questions et erreurs s’affichent toujours."
+  "8d545d54c0a9e950": "Masque les commandes, modifications et recherches lancées par les agents. Masquer les réussis garde les échecs. Zen n’affiche que les réponses finales. Les approbations, questions et erreurs s’affichent toujours.",
+  "d30a0aed858db06c": "Que souhaitez-vous modifier ?",
+  "85fd99197d503f90": ["Votre agent sur ", ["mac"], " modifiera et enregistrera ", ["app"], "."],
+  "a365494f59b5145b": "Raccourcissez votre demande.",
+  "3261d3656fff9e89": "Impossible de lancer la modification",
+  "50034782f4035c82": [
+    "Vérifiez qu’Agent Native est ouvert sur ",
+    ["mac"],
+    " et réglé sur Auto. Votre message est toujours là."
+  ],
+  "4b5da9d600ab31d8": ["Modifier ", ["app"], " sur le Mac…"],
+  "67d2a63f7e9cb961": "En cours",
+  "c5ec0ef5eb56ed72": [
+    "Consultez les tableaux de bord avec le compte PostHog connecté sur ",
+    ["mac"],
+    ". Laissez votre Mac en ligne."
+  ]
 }

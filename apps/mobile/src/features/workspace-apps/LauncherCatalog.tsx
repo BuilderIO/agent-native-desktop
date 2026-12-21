@@ -1,5 +1,6 @@
+import { useOpenEditor } from "./useOpenEditor";
 import type { PhoneApp, EnvironmentId } from "@t3tools/contracts";
-import { useNavigation } from "@react-navigation/native";
+
 import { T, useGT } from "gt-react-native";
 import { Fragment, useState } from "react";
 import { Linking, Pressable, View } from "react-native";
@@ -33,7 +34,8 @@ export function LauncherCatalog(props: {
 }) {
   const gt = useGT();
   const [expanded, setExpanded] = useState<string | null>(null);
-  const navigation = useNavigation();
+
+  const openEditor = useOpenEditor();
   const { apps: hosted, change, disabled, failed } = useLauncherEditors();
   const macApps = new Map(props.macApps?.map((app) => [app.id, app]));
   const apps = { ...hosted };
@@ -41,7 +43,7 @@ export function LauncherCatalog(props: {
   const open = (id: string) => {
     const macApp = macApps.get(id);
     const macId = props.macId;
-    navigation.navigate("LauncherEditor", macApp && macId ? { id, macApp, macId } : { id });
+    openEditor(macApp && macId ? { id, macApp, macId } : { id });
   };
   const matches = editors.filter((app) =>
     [app.name, app.category].some((value) => value.toLowerCase().includes(props.query)),

@@ -15027,5 +15027,21 @@
   "1ab119761e56e578": "Define as aparências clara e escura",
   "24acaf6376f08666": ["Tema ", ["theme"]],
   "fc81bc22e1922b68": ["Aparência ", ["mode"]],
-  "8d545d54c0a9e950": "Oculta os comandos, edições e pesquisas que os agentes executam. \"Ocultar bem-sucedidas\" mantém as falhas. Zen mostra só as respostas finais. Aprovações, perguntas e erros sempre aparecem."
+  "8d545d54c0a9e950": "Oculta os comandos, edições e pesquisas que os agentes executam. \"Ocultar bem-sucedidas\" mantém as falhas. Zen mostra só as respostas finais. Aprovações, perguntas e erros sempre aparecem.",
+  "d30a0aed858db06c": "O que você mudaria?",
+  "85fd99197d503f90": ["Seu agente em ", ["mac"], " vai editar e salvar o ", ["app"], "."],
+  "a365494f59b5145b": "Encurte sua solicitação.",
+  "3261d3656fff9e89": "Não foi possível iniciar a edição",
+  "50034782f4035c82": [
+    "Verifique se o Agent Native está aberto em ",
+    ["mac"],
+    " no modo automático. Sua mensagem continua aqui."
+  ],
+  "4b5da9d600ab31d8": ["Editar ", ["app"], " no Mac…"],
+  "67d2a63f7e9cb961": "Em execução",
+  "c5ec0ef5eb56ed72": [
+    "Veja painéis com a conta do PostHog conectada em ",
+    ["mac"],
+    ". Mantenha o Mac online."
+  ]
 }

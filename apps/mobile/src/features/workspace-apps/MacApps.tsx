@@ -1,4 +1,8 @@
-import { useNavigation } from "@react-navigation/native";
+import { useStableCallback } from "../../lib/useStableCallback";
+import { editorApp } from "./editorCompanion";
+import { registerPhoneEditor } from "./phoneEditor";
+import { useOpenEditor } from "./useOpenEditor";
+
 import type { PhoneApp } from "@t3tools/contracts";
 import { useGT } from "gt-react-native";
 import { useEffect, useEffectEvent, useState } from "react";
@@ -9,11 +13,16 @@ import { AppText } from "../../components/ui/AppText";
 import { Button } from "../../components/ui/Button";
 import { Menu } from "../../components/ui/Menu";
 import { Chip } from "../../components/ui/Chip";
-import { subscribeAppActive } from "../../lib/appState";
+import { subscribeAppActive, useAppForeground } from "../../lib/appState";
 import { useEnvironmentPreviewTunnelOff } from "../../state/entities";
 import { useEnvironmentSessionId } from "../../state/session";
 import { TunnelWebView } from "../browser/TunnelWebView";
-import { useMacHandoff, useOpenPhoneApp, usePairedMacs } from "../mac-handoff/macHandoffState";
+import {
+  useMacHandoff,
+  useEditPhoneApp,
+  useOpenPhoneApp,
+  usePairedMacs,
+} from "../mac-handoff/macHandoffState";
 import { AppArtwork } from "./AppArtwork";
 import { AppTile } from "./AppsHomeSection";
 import { useLauncherEditors } from "./useLauncherEditors";
@@ -55,7 +64,8 @@ export function MacLibrary({
   tileWidth: "20%" | "25%";
 }) {
   const gt = useGT();
-  const navigation = useNavigation();
+
+  const openEditor = useOpenEditor();
   const { mac, destinations, selectDestination } = library;
   const items = library.items.filter((app) => app.name.toLowerCase().includes(query));
   if (!mac || (!items.length && (query || destinations.length < 2))) return null;
@@ -95,7 +105,7 @@ export function MacLibrary({
                 icon: app.id === "t3" ? "code" : "square.grid.2x2",
               }}
               onOpen={() =>
-                navigation.navigate("LauncherEditor", {
+                openEditor({
                   id: app.id,
                   macId: mac.environmentId,
                   macApp: app,
@@ -113,9 +123,11 @@ export function MacAppView({
   app,
   macId,
   onWebsite,
+  visible,
 }: {
   app: PhoneApp;
   macId: string;
+  visible: boolean;
   onWebsite?: (() => void) | undefined;
 }) {
   const gt = useGT();
@@ -169,8 +181,73 @@ export function MacAppView({
         website: false,
       });
   };
+  const sendEdit = useEditPhoneApp();
+  const submit = useStableCallback(sendEdit);
+  const editableVersion =
+    trusted &&
+    valid &&
+    visible &&
+    !failed &&
+    (app.id === "t3" || app.id === "posthog") &&
+    launch?.session === session &&
+    launch &&
+    (current?.canEdit || app.canEdit)
+      ? launch.version
+      : null;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Withdraw the paired destination when the app is hidden, disconnected or replaced.
+  useEffect(() => {
+    if (!editableVersion || !environmentId || !mac?.name) return;
+    const id = app.id;
+    if (id !== "t3" && id !== "posthog") return;
+    const { baseUrl } = editorApp({ id, macId: environmentId });
+    return registerPhoneEditor(baseUrl, {
+      environmentId,
+      mac: mac.name,
+      ready: current?.canEdit === true && current.version === editableVersion,
+      async send(prompt) {
+        const result = await submit({
+          environmentId,
+          input: { id, version: editableVersion, prompt },
+        });
+        return result._tag === "Success" ? result.value.threadId : null;
+      },
+    });
+  }, [
+    app.id,
+    editableVersion,
+    environmentId,
+    mac?.name,
+    current?.version,
+    current?.canEdit,
+    submit,
+  ]);
+  const foreground = useAppForeground();
+  const watch = !!(
+    visible &&
+    foreground &&
+    valid &&
+    launch &&
+    !failed &&
+    launch.version === current?.version
+  );
+  const refresh = useEffectEvent(handoff.refresh);
+  // Desktop publishes handoff changes, but saving from an app chat does not trigger a handoff.
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Check for saves only while the paired page is on screen.
+  useEffect(() => {
+    if (!watch) return;
+    refresh();
+    const timer = setInterval(() => refresh(), 15_000);
+    return () => clearInterval(timer);
+  }, [watch]);
   const autoOpen = useEffectEvent(start);
-  const ready = !!(trusted && valid && current && launch?.session !== session && !failed);
+  const ready = !!(
+    visible &&
+    trusted &&
+    valid &&
+    current &&
+    launch?.session !== session &&
+    !failed
+  );
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Open a previously trusted app only after the paired session resolves.
   useEffect(() => {
     if (!ready) return;
@@ -180,7 +257,7 @@ export function MacAppView({
     });
     return () => controller.abort();
   }, [ready]);
-  if (launch && environmentId && launch.session === session && !tunnelOff && !failed)
+  if (launch && valid && environmentId && launch.session === session && !failed)
     return (
       <>
         {current && current.version !== launch.version ? (
@@ -213,9 +290,11 @@ export function MacAppView({
         ? gt`This device needs full access to ${{ mac: name }}.`
         : failed || !current
           ? gt`Couldn't open ${{ app: app.name }} on ${{ mac: name }}.`
-          : app.id === "t3"
-            ? gt`Use your saved mods and work in your Mac’s Agent Native T3 projects. Keep ${{ mac: name }} online.`
-            : gt`Open the latest version from ${{ mac: name }} each time. Your Mac must be online. Documents stay on this device.`;
+          : app.id === "posthog"
+            ? gt`View dashboards using the PostHog account signed in on ${{ mac: name }}. Keep your Mac online.`
+            : app.id === "t3"
+              ? gt`Use your saved mods and work in your Mac’s Agent Native T3 projects. Keep ${{ mac: name }} online.`
+              : gt`Open the latest version from ${{ mac: name }} each time. Your Mac must be online. Documents stay on this device.`;
   return (
     <View className="flex-1 items-center justify-center gap-4 px-8">
       <AppArtwork id={app.id} size={64} />

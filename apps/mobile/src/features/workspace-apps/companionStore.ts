@@ -1,9 +1,11 @@
+import type { EditorTarget } from "./editorCompanion";
 import { useSyncExternalStore } from "react";
 
 /** app: the app fills the screen under its header. chat: the chat shows and the page stays alive, hidden. */
 export type CompanionMode = "app" | "chat";
 
 export interface Companion {
+  readonly editor?: EditorTarget;
   readonly app: string;
   readonly name: string;
   readonly baseUrl: string;
@@ -40,7 +42,7 @@ export const subscribeCompanion = (key: string, listener: () => void) => {
 /** Shows an app for a thread. A page already on `url` is kept; any other address is a new load. */
 export function showCompanion(
   key: string,
-  target: Pick<Companion, "app" | "name" | "baseUrl" | "url">,
+  target: Pick<Companion, "editor" | "app" | "name" | "baseUrl" | "url">,
   options: { readonly reload?: boolean } = {},
 ): Companion {
   const current = companions.get(key);
@@ -80,7 +82,7 @@ export const useCompanion = (key: string): Companion | null =>
 
 const PENDING_APP_TTL_MS = 120_000;
 let pendingApp: {
-  readonly app: Pick<Companion, "app" | "name" | "baseUrl">;
+  readonly app: Pick<Companion, "editor" | "app" | "name" | "baseUrl">;
   readonly at: number;
 } | null = null;
 
@@ -91,7 +93,7 @@ const emitPending = () => {
 
 /** An app picked on the home screen, shown in the next chat that opens. */
 export const setPendingApp = (
-  app: Pick<Companion, "app" | "name" | "baseUrl">,
+  app: Pick<Companion, "editor" | "app" | "name" | "baseUrl">,
   now = Date.now(),
 ) => {
   pendingApp = { app, at: now };

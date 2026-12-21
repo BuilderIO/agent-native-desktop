@@ -1,6 +1,8 @@
 import {
   DesktopHandoffError,
   type OpenPhoneApp,
+  type EditPhoneApp,
+  type PhoneAppChat,
   type PhoneAppLaunch,
   type DesktopTelemetryQueryHandoffStatus,
   type DesktopHandoffCancelInput,
@@ -33,6 +35,7 @@ export class DesktopHandoffService extends Context.Service<
   DesktopHandoffService,
   {
     readonly available: boolean;
+    readonly editApp: (input: EditPhoneApp) => Effect.Effect<PhoneAppChat, DesktopHandoffError>;
     readonly openApp: (
       input: OpenPhoneApp,
       sessionId: string,
@@ -93,13 +96,14 @@ export const make = Effect.fn("desktopHandoff.make")(function* () {
 
   const queryStatus = Effect.fn("DesktopHandoffService.queryStatus")(function* (
     open?: DesktopTelemetryQueryHandoffStatus["open"],
+    edit?: EditPhoneApp,
   ) {
     yield* requireAvailable;
     return yield* Effect.scoped(
       Effect.gen(function* () {
         const queryId = yield* nextId;
         const { changes } = yield* receiver.desktopHandoffStatus;
-        yield* receiver.queryDesktopHandoffStatus(queryId, open).pipe(
+        yield* receiver.queryDesktopHandoffStatus(queryId, open, edit).pipe(
           Effect.mapError(
             () =>
               new DesktopHandoffError({
@@ -121,7 +125,7 @@ export const make = Effect.fn("desktopHandoff.make")(function* () {
         return reply.value;
       }),
     ).pipe(
-      Effect.timeout(open ? Duration.seconds(60) : HANDOFF_QUERY_TIMEOUT),
+      Effect.timeout(open || edit ? Duration.seconds(60) : HANDOFF_QUERY_TIMEOUT),
       Effect.catchTags({
         TimeoutError: () =>
           Effect.fail(
@@ -289,6 +293,11 @@ export const make = Effect.fn("desktopHandoff.make")(function* () {
 
   return DesktopHandoffService.of({
     available,
+    editApp: Effect.fn("DesktopHandoffService.editApp")(function* (input) {
+      const report = yield* queryStatus(undefined, input);
+      if (!report.chat) return yield* new DesktopHandoffError({ reason: "unavailable" });
+      return report.chat;
+    }),
     openApp,
     getStatus,
     subscribe,
@@ -306,6 +315,9 @@ export const layerUnavailable = Layer.succeed(
   DesktopHandoffService,
   DesktopHandoffService.of({
     available: false,
+    editApp: Effect.fn("DesktopHandoffService.editApp")(function* () {
+      return yield* unavailableFailure;
+    }),
     openApp: Effect.fn("DesktopHandoffService.openApp")(function* () {
       return yield* unavailableFailure;
     }),

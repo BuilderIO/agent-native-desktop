@@ -1,3 +1,4 @@
+import type { EditorTarget } from "./editorCompanion";
 /** Apps in the order a person is most likely to open them. The four launch apps lead. */
 export const WARM_ORDER = [
   "mail-2",
@@ -53,6 +54,7 @@ export function warmDepth(input: {
 
 /** One live page kept mounted by the app view host. */
 export interface HostedApp {
+  readonly editor?: EditorTarget;
   readonly baseUrl: string;
   /** The address the page was last asked to load. */
   readonly url: string;
@@ -81,6 +83,7 @@ export const isLoaded = (app: HostedApp) => app.loadedId >= app.loadId;
 const isSettled = (app: HostedApp) => isLoaded(app) || app.failedId >= app.loadId;
 
 export interface OpenRequest {
+  readonly editor?: EditorTarget;
   readonly url: string;
   /** Load the page again even though it is already hosted. */
   readonly reload: boolean;
@@ -215,12 +218,18 @@ export function createAppViewPool(options: {
      * a deeper address.
      */
     open(baseUrl: string, request: OpenRequest): number {
-      if (isNativeSurfaceUrl(baseUrl)) return 0;
+      if (isNativeSurfaceUrl(baseUrl) !== !!request.editor) return 0;
       const existing = find(baseUrl);
       const first = !handled.has(request.requestId);
       handled.add(request.requestId);
       let apps: ReadonlyArray<HostedApp>;
-      if (existing === undefined)
+      if (request.editor && (!existing || (first && request.reload))) {
+        const page = fresh(baseUrl, baseUrl);
+        apps = [
+          ...state.apps.filter((app) => app !== existing),
+          { ...page, editor: request.editor, loadedId: page.loadId },
+        ];
+      } else if (existing === undefined)
         apps = [...state.apps, fresh(baseUrl, resolveUrl(baseUrl, request.url))];
       else if (first && (request.reload || request.url !== baseUrl))
         apps = update(baseUrl, (app) => ({
@@ -262,7 +271,7 @@ export function createAppViewPool(options: {
     },
     /** Loads the page at a new address (a finished sign-in, a promoted session) without a new ask. */
     reload(baseUrl: string, url: string) {
-      if (find(baseUrl) === undefined) return;
+      if (isNativeSurfaceUrl(baseUrl) || find(baseUrl) === undefined) return;
       set({
         ...state,
         apps: update(baseUrl, (app) => ({ ...app, url, loadId: ++loadCounter })),
@@ -270,7 +279,8 @@ export function createAppViewPool(options: {
     },
     /** The app on screen; its page is protected from eviction and counts as just used. */
     setActive(baseUrl: string | null) {
-      const normalized = baseUrl && isNativeSurfaceUrl(baseUrl) ? null : baseUrl;
+      const normalized =
+        baseUrl && isNativeSurfaceUrl(baseUrl) && !find(baseUrl)?.editor ? null : baseUrl;
       if (state.active === normalized) return;
       set({
         ...state,

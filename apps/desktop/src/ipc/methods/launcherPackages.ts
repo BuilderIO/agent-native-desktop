@@ -1,3 +1,5 @@
+import type { EditPhoneApp, PhoneAppChat } from "@t3tools/contracts";
+import { LAUNCHER_PHONE_EDIT_CHANNEL } from "../channels.ts";
 // @effect-diagnostics nodeBuiltinImport:off -- Locates the state directory beside the launcher cache.
 import { jspaintRelease, jspaintSource } from "@agent-native/shell/jspaintSource";
 import * as NodePath from "node:path";
@@ -79,6 +81,7 @@ export interface DesktopLauncherHandoffRuntime {
     ) => Promise<{ readonly url: string; readonly version: string; readonly checkedAt: number }>;
   };
   readonly source?: {
+    readonly editApp?: (input: EditPhoneApp) => Promise<PhoneAppChat | undefined>;
     readonly phoneApps?: import("../../electron/PhoneApps.ts").PhoneApps;
     readonly editorEdition?: (
       id: string,
@@ -175,8 +178,9 @@ export const installLauncherPackages = Effect.fn("desktop.ipc.launcherPackages")
   if (posthogMcpProxy) {
     yield* Effect.addFinalizer(() => Effect.promise(() => posthogMcpProxy.close()));
   }
+  const posthogHost = createPosthogHost(posthogAuth, { gate: posthogRequestGate });
   const packages = createLauncherPackages(directory, origin, catalog, Date.now, {
-    posthogHost: createPosthogHost(posthogAuth, { gate: posthogRequestGate }),
+    posthogHost,
     resolveEdition: (id, packageVersion) =>
       resolveEditorEdition?.(id, packageVersion) ?? Promise.resolve(undefined),
     onBeforeRemove: async (id) => {
@@ -387,6 +391,7 @@ export const installLauncherPackages = Effect.fn("desktop.ipc.launcherPackages")
       undefined,
       ghosttyHudBackend,
       (env) => transportFor?.(env, true),
+      posthogHost.phone,
     );
     resolveEditorEdition = launcher.editorEdition;
     beforeEditorRemove = launcher.beforeEditorRemove;
@@ -462,6 +467,36 @@ export const installLauncherPackages = Effect.fn("desktop.ipc.launcherPackages")
         packages,
         source: {
           phoneApps: launcher.phoneApps,
+          ...(t3Supported && Option.isSome(electronWindow)
+            ? {
+                editApp: async (input: EditPhoneApp) => {
+                  const main = Option.getOrUndefined(await runPromise(electronWindow.value.main));
+                  if (
+                    !main ||
+                    main.isDestroyed() ||
+                    !main.webContents.mainFrame.url.startsWith(origin + "/")
+                  )
+                    return;
+                  const { MessageChannelMain } = await import("electron");
+                  const { port1, port2 } = new MessageChannelMain();
+                  const timeout = AbortSignal.timeout(30_000);
+                  return new Promise<PhoneAppChat | undefined>((resolve) => {
+                    const stop = () => resolve(undefined);
+                    timeout.addEventListener("abort", stop, { once: true });
+                    port1.once("close", stop);
+                    port1.once("message", ({ data }) => {
+                      if (typeof data === "string" && data.length && data.length <= 256)
+                        resolve({ threadId: data });
+                      else stop();
+                    });
+                    port1.start();
+                    main.webContents.mainFrame.postMessage(LAUNCHER_PHONE_EDIT_CHANNEL, input, [
+                      port2,
+                    ]);
+                  }).finally(() => port1.close());
+                },
+              }
+            : {}),
           editorEdition: launcher.editorEdition,
           handle: (request) =>
             launcher.handle(Schema.decodeUnknownSync(sourceRequest)(request)) as Promise<

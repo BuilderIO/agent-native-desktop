@@ -14890,5 +14890,17 @@
   "1ab119761e56e578": "Anger både ljust och mörkt utseende",
   "24acaf6376f08666": ["Temat ", ["theme"]],
   "fc81bc22e1922b68": ["Utseende ", ["mode"]],
-  "8d545d54c0a9e950": "Dölj kommandon, redigeringar och sökningar som agenter kör. Dölj lyckade behåller misslyckanden. Zen visar bara slutliga svar. Godkännanden, frågor och fel visas alltid."
+  "8d545d54c0a9e950": "Dölj kommandon, redigeringar och sökningar som agenter kör. Dölj lyckade behåller misslyckanden. Zen visar bara slutliga svar. Godkännanden, frågor och fel visas alltid.",
+  "d30a0aed858db06c": "Vad vill du ändra?",
+  "85fd99197d503f90": ["Din agent på ", ["mac"], " redigerar och sparar ", ["app"], "."],
+  "a365494f59b5145b": "Korta ner din begäran.",
+  "3261d3656fff9e89": "Det gick inte att börja redigera",
+  "50034782f4035c82": [
+    "Kontrollera att Agent Native är öppet på ",
+    ["mac"],
+    " i läget Auto. Ditt meddelande finns kvar."
+  ],
+  "4b5da9d600ab31d8": ["Redigera ", ["app"], " på Mac…"],
+  "67d2a63f7e9cb961": "Körs nu",
+  "c5ec0ef5eb56ed72": ["Visa paneler med PostHog-kontot på ", ["mac"], ". Håll din Mac online."]
 }

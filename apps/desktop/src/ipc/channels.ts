@@ -209,6 +209,7 @@ export const EXPORT_DIAGNOSTICS_CHANNEL = "desktop:export-diagnostics";
 export const START_FILE_DRAG_CHANNEL = "desktop:start-file-drag";
 export const HOSTED_WORKSPACES_PROBE_CHANNEL = "desktop:hosted-workspaces-probe";
 export const HOSTED_WORKSPACES_SYNC_CHANNEL = "desktop:hosted-workspaces-sync";
+export const LAUNCHER_PHONE_EDIT_CHANNEL = "desktop:launcher-phone-edit";
 export const LAUNCHER_CONTROL_CHANNEL = "desktop:launcher-control";
 export const LAUNCHER_ENSURE_CHANNEL = "desktop:launcher-ensure";
 export const LAUNCHER_STATUS_CHANNEL = "desktop:launcher-status";

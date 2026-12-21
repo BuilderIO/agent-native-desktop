@@ -1,5 +1,6 @@
 // @effect-diagnostics nodeBuiltinImport:off -- The Electron launcher serves a verified web build over a private Unix socket.
 // @effect-diagnostics globalTimers:off -- A lease bounds the lifetime of idle WebViews and their pinned assets.
+import { posthogTarget } from "./PosthogShell.ts";
 import * as NodeHttp from "node:http";
 import * as NodeFSP from "node:fs/promises";
 import type * as NodeNet from "node:net";
@@ -10,7 +11,12 @@ import type { PhoneApp, DesktopTelemetryQueryHandoffStatus } from "@t3tools/cont
 
 type Open = NonNullable<DesktopTelemetryQueryHandoffStatus["open"]>;
 type Guest = { port: number; bearer: string; ended: Promise<unknown>; release: () => void };
-type Site = { files: Map<string, Buffer>; headers?: Record<string, string>; guest?: Guest };
+type Site = {
+  posthog?: (request: Request) => Promise<Response>;
+  files: Map<string, Buffer>;
+  headers?: Record<string, string>;
+  guest?: Guest;
+};
 export interface PhoneApps {
   list(): Promise<readonly PhoneApp[]>;
   open(input: Open): Promise<void>;
@@ -57,11 +63,56 @@ function upstream(guest: Guest, req: NodeHttp.IncomingMessage, upgrade = false) 
   });
 }
 
+async function serveAnalytics(
+  handle: NonNullable<Site["posthog"]>,
+  req: NodeHttp.IncomingMessage,
+  res: NodeHttp.ServerResponse,
+  url: URL,
+) {
+  if (req.method !== "GET" && req.method !== "HEAD" && req.method !== "POST")
+    return res.writeHead(405).end();
+  const chunks: Buffer[] = [];
+  let size = 0;
+  for await (const chunk of req) {
+    size += chunk.length;
+    if (size > 1024 * 1024) return res.writeHead(413).end();
+    chunks.push(chunk);
+  }
+  const response = await handle(
+    new Request(url, {
+      method: req.method,
+      headers: { "Content-Type": req.headers["content-type"] ?? "application/json" },
+      ...(req.method === "POST" ? { body: Buffer.concat(chunks) } : {}),
+    }),
+  );
+  res.writeHead(response.status, {
+    "Content-Type": response.headers.get("Content-Type") ?? "application/json",
+    "Cache-Control": "no-store",
+    "Content-Security-Policy": "default-src 'none'",
+    "X-Content-Type-Options": "nosniff",
+  });
+  res.end(Buffer.from(await response.arrayBuffer()));
+}
+
 function serve(site: Site, req: NodeHttp.IncomingMessage, res: NodeHttp.ServerResponse) {
   const reject = (status: number) => res.writeHead(status).end();
   if (!allowed(req)) return reject(403);
   const url = URL.parse(req.url!, "http://localhost");
-  if (!url) return reject(400);
+  if (!url || url.origin !== "http://localhost") return reject(400);
+  if (site.posthog) {
+    const target = posthogTarget(url.pathname);
+    if (
+      target.kind === "config" ||
+      target.kind === "preflight" ||
+      target.kind === "missing" ||
+      url.pathname.startsWith("/uploaded_media/")
+    ) {
+      void serveAnalytics(site.posthog, req, res, url).catch(() => res.destroy());
+      return;
+    }
+    if (target.kind === "shell") url.pathname = "/index.html";
+    else url.pathname = "/" + target.name;
+  }
   if (
     site.guest &&
     (url.pathname.startsWith("/api/") || url.pathname === "/.well-known/t3/environment")

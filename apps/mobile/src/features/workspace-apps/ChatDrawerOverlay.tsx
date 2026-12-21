@@ -151,6 +151,7 @@ export interface PortraitBottomBarVoiceProps {
 export function PortraitBottomChatBar(props: {
   readonly companionKey: string;
   readonly appName: string;
+  readonly editOnMac?: boolean;
   readonly height?: number;
   readonly running?: boolean;
   readonly stopAction?: ReactNode;
@@ -251,7 +252,11 @@ export function PortraitBottomChatBar(props: {
           >
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel={gt`Open chat about ${{ name: props.appName }}`}
+              accessibilityLabel={
+                props.editOnMac
+                  ? gt`Edit ${{ app: props.appName }} on Mac…`
+                  : gt`Open chat about ${{ name: props.appName }}`
+              }
               accessibilityHint={gt`Tap or swipe up to open the chat drawer`}
               onPress={() => openDrawer(!props.running)}
               className="mt-1 min-w-0 flex-1 flex-row items-center gap-2.5 self-stretch pl-3.5 pr-1 active:opacity-80"
@@ -278,7 +283,9 @@ export function PortraitBottomChatBar(props: {
                     className="min-w-0 flex-1 text-sm font-t3-medium text-foreground-muted"
                     numberOfLines={1}
                   >
-                    {gt`Ask about ${{ name: props.appName }}…`}
+                    {props.editOnMac
+                      ? gt`Edit ${{ app: props.appName }} on Mac…`
+                      : gt`Ask about ${{ name: props.appName }}…`}
                   </Text>
                 </>
               )}
@@ -511,7 +518,7 @@ export function ChatDrawerOverlay(props: {
     ],
   }));
 
-  const appIcon = findCatalogApp(companion.baseUrl)?.icon;
+  const appIcon = companion.editor?.id ?? findCatalogApp(companion.baseUrl)?.icon;
   const drawerInsets = useMemo(
     () => ({
       top: DRAWER_HEADER_TOP_INSET,

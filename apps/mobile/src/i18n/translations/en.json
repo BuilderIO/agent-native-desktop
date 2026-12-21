@@ -14829,5 +14829,21 @@
   "1ab119761e56e578": "Sets both light and dark appearances",
   "24acaf6376f08666": [["theme"], " theme"],
   "fc81bc22e1922b68": [["mode"], " appearance"],
-  "8d545d54c0a9e950": "Hide the commands, edits, and searches agents run. Hide successful keeps failures. Zen shows only final answers. Approvals, questions, and errors always show."
+  "8d545d54c0a9e950": "Hide the commands, edits, and searches agents run. Hide successful keeps failures. Zen shows only final answers. Approvals, questions, and errors always show.",
+  "d30a0aed858db06c": "What would you change?",
+  "85fd99197d503f90": ["Your agent on ", ["mac"], " will edit and save ", ["app"], "."],
+  "a365494f59b5145b": "Please shorten your request.",
+  "3261d3656fff9e89": "Couldn’t start editing",
+  "50034782f4035c82": [
+    "Check that Agent Native is open on ",
+    ["mac"],
+    " and set to Auto. Your message is still here."
+  ],
+  "4b5da9d600ab31d8": ["Edit ", ["app"], " on Mac…"],
+  "67d2a63f7e9cb961": "Running now",
+  "c5ec0ef5eb56ed72": [
+    "View dashboards using the PostHog account signed in on ",
+    ["mac"],
+    ". Keep your Mac online."
+  ]
 }

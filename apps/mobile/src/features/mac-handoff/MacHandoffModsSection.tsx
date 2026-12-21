@@ -1,4 +1,5 @@
-import { useNavigation } from "@react-navigation/native";
+import { useOpenEditor } from "../workspace-apps/useOpenEditor";
+
 import type {
   DesktopHandoffReviewSummary,
   DesktopHandoffReviewTargetKind,
@@ -26,7 +27,8 @@ interface ReviewSheetTarget {
 
 export function MacHandoffModsSection(props: { readonly query: string }) {
   const gt = useGT();
-  const navigation = useNavigation();
+
+  const openEditor = useOpenEditor();
   const { selectedDestination, canOpenApps } = usePairedMacs();
   const handoff = useMacHandoff(selectedDestination);
   const [reviewTarget, setReviewTarget] = useState<ReviewSheetTarget | null>(null);
@@ -179,7 +181,7 @@ export function MacHandoffModsSection(props: { readonly query: string }) {
                     size="compact"
                     label={gt`Open`}
                     onPress={() =>
-                      navigation.navigate("LauncherEditor", {
+                      openEditor({
                         id: macApp.id,
                         macApp,
                         macId: selectedDestination.environmentId,

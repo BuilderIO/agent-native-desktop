@@ -15077,5 +15077,21 @@
   "1ab119761e56e578": "Legt helle und dunkle Darstellung fest",
   "24acaf6376f08666": ["Design ", ["theme"]],
   "fc81bc22e1922b68": ["Darstellung ", ["mode"]],
-  "8d545d54c0a9e950": "Die Befehle, Bearbeitungen und Suchen ausblenden, die Agenten ausführen. „Erfolgreiche ausblenden“ behält Fehler. „Zen“ zeigt nur endgültige Antworten. Genehmigungen, Fragen und Fehler werden immer angezeigt."
+  "8d545d54c0a9e950": "Die Befehle, Bearbeitungen und Suchen ausblenden, die Agenten ausführen. „Erfolgreiche ausblenden“ behält Fehler. „Zen“ zeigt nur endgültige Antworten. Genehmigungen, Fragen und Fehler werden immer angezeigt.",
+  "d30a0aed858db06c": "Was möchtest du ändern?",
+  "85fd99197d503f90": ["Dein Agent auf ", ["mac"], " bearbeitet und speichert ", ["app"], "."],
+  "a365494f59b5145b": "Bitte kürze deine Anfrage.",
+  "3261d3656fff9e89": "Bearbeitung konnte nicht gestartet werden",
+  "50034782f4035c82": [
+    "Prüfe, ob Agent Native auf ",
+    ["mac"],
+    " geöffnet und auf „Auto“ eingestellt ist. Deine Nachricht ist noch da."
+  ],
+  "4b5da9d600ab31d8": [["app"], " auf dem Mac bearbeiten…"],
+  "67d2a63f7e9cb961": "Aktiv",
+  "c5ec0ef5eb56ed72": [
+    "Verwende das auf ",
+    ["mac"],
+    " angemeldete PostHog-Konto für deine Dashboards. Dein Mac muss online bleiben."
+  ]
 }

@@ -1,3 +1,4 @@
+import { useOpenEditor } from "./useOpenEditor";
 import { MacLibrary, useMacLibrary } from "./MacApps";
 import { openSettings } from "../settings/settings-navigation";
 import * as Haptics from "expo-haptics";
@@ -74,7 +75,7 @@ function RunningAppCard(props: {
             style={{ position: "absolute", inset: 0 }}
           />
         ) : (
-          <AppArtwork id={props.app.app} icon={props.app.icon} size={42} />
+          <AppArtwork id={props.app.editor?.id ?? props.app.app} icon={props.app.icon} size={42} />
         )}
         <Pressable
           accessibilityRole="button"
@@ -91,7 +92,7 @@ function RunningAppCard(props: {
         </Pressable>
       </View>
       <View className="flex-row items-center gap-2 px-2.5 py-2">
-        <AppArtwork id={props.app.app} icon={props.app.icon} size={22} />
+        <AppArtwork id={props.app.editor?.id ?? props.app.app} icon={props.app.icon} size={22} />
         <Text className="min-w-0 flex-1 text-xs font-t3-medium text-foreground" numberOfLines={1}>
           {props.app.name}
         </Text>
@@ -106,6 +107,7 @@ function RunningAppCard(props: {
  */
 export function AppsTabScreen() {
   const navigation = useNavigation();
+  const openEditor = useOpenEditor();
   const gt = useGT();
   const library = useMacLibrary();
   const open = useOpenWorkspaceApp();
@@ -153,7 +155,7 @@ export function AppsTabScreen() {
   );
 
   const runningApps = openIds.flatMap((id) => {
-    const match = visibleReadyApps.find((app) => app.app === id);
+    const match = openAppsStore.getEditor(id) ?? visibleReadyApps.find((app) => app.app === id);
     return match ? [match] : [];
   });
   const trimmed = query.trim().toLowerCase();
@@ -306,7 +308,7 @@ export function AppsTabScreen() {
                             icon: "code",
                             ready: true,
                           }}
-                          onOpen={() => navigation.navigate("LauncherEditor", { id: "t3" })}
+                          onOpen={() => openEditor({ id: "t3" })}
                         />
                       </View>
                     ) : null}

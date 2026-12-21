@@ -57,6 +57,7 @@ type Runtime = {
   readonly windowsSupported?: boolean;
   readonly macToolsSupported?: boolean;
   readonly immichSupported?: boolean;
+  onPhoneEdit?(listener: (input: unknown) => Promise<string | undefined>): () => void;
   onControl?(listener: (command: LauncherControl) => LauncherResult): () => void;
   ensure(id: string, frequency: Schedule | "now", closedVersion?: string): Promise<Edition>;
   appOpened?(id: string): Promise<void>;
@@ -1534,6 +1535,9 @@ function openTab(app: ArtcraftApp, result: Edition, openingJobs?: ReadonlySet<st
     sideChat: false,
   });
 }
+
+export const subscribePhoneEdits = (listener: (input: unknown) => Promise<string | undefined>) =>
+  runtime?.onPhoneEdit?.(listener);
 
 export function subscribeLauncherControl(
   visible: (command: LauncherControl) => boolean,

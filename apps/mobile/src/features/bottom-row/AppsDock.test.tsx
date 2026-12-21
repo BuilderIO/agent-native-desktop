@@ -86,7 +86,7 @@ vi.mock("../workspace-apps/mobileApps", () => ({
     apps.filter((app) => app.app !== "browser"),
 }));
 vi.mock("../workspace-apps/pinnedAppsStore", () => ({
-  openAppsStore: { closeOpen: vi.fn() },
+  openAppsStore: { closeOpen: vi.fn(), getEditor: vi.fn() },
   pinnedAppsStore: { togglePin: vi.fn() },
   useOpenAppIds: () => ["mail"],
   usePinnedAppIds: () => [],

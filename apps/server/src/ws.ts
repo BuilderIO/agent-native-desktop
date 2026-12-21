@@ -3779,6 +3779,20 @@ export const layerWsRpc = (
           customApps.restoreCheckpoint(appId, checkpointId),
         [WS_METHODS.customAppsGithubAuth]: () => customApps.githubAuth,
         [WS_METHODS.customAppsGithubSignIn]: () => customApps.githubSignIn,
+        [WS_METHODS.desktopHandoffEditApp]: (input) => {
+          if (missingAppScope) return Effect.fail(rpcAuthorizationError(missingAppScope));
+          return serverSettings.getSettings.pipe(
+            Effect.map((settings) =>
+              allowsPreviewTunnel({ settings, managedPolicy: serverSettings.managedPolicy }),
+            ),
+            Effect.orElseSucceed(() => false),
+            Effect.flatMap((enabled) =>
+              enabled
+                ? desktopHandoff.editApp(input)
+                : Effect.fail(new DesktopHandoffError({ reason: "unavailable" })),
+            ),
+          );
+        },
         [WS_METHODS.desktopHandoffOpenApp]: (input) => {
           if (missingAppScope) return Effect.fail(rpcAuthorizationError(missingAppScope));
           return serverSettings.getSettings.pipe(

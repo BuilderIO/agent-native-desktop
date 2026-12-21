@@ -106,6 +106,21 @@ if (process.isMainFrame && process.argv.includes(`--launcher-url=${location.orig
         ipcRenderer.removeListener(IpcChannels.LAUNCHER_SOURCE_PREPARING_CHANNEL, report);
       }
     },
+    onPhoneEdit: (listener: (input: unknown) => Promise<string | undefined>) => {
+      const handler = (event: Electron.IpcRendererEvent, input: unknown) => {
+        const port = event.ports[0];
+        if (!port) return;
+        void Promise.resolve()
+          .then(() => listener(input))
+          .then(
+            (threadId) => port.postMessage(threadId),
+            () => port.postMessage(undefined),
+          )
+          .finally(() => port.close());
+      };
+      ipcRenderer.on(IpcChannels.LAUNCHER_PHONE_EDIT_CHANNEL, handler);
+      return () => ipcRenderer.removeListener(IpcChannels.LAUNCHER_PHONE_EDIT_CHANNEL, handler);
+    },
     onControl: (listener: (request: unknown) => unknown) => {
       const handler = (event: Electron.IpcRendererEvent, request: unknown) => {
         const port = event.ports[0];

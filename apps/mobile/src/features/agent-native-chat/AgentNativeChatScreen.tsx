@@ -1,3 +1,4 @@
+import { usePhoneEditor } from "../workspace-apps/phoneEditor";
 import {
   EnvironmentId,
   MessageId,
@@ -273,6 +274,7 @@ export function AgentNativeChatScreen() {
   const newChatScreen = bottomRow && emptyChat;
   const activeCompanionKey = companionKey(ENVIRONMENT_ID, threadId);
   const activeCompanion = useCompanion(activeCompanionKey);
+  const editor = usePhoneEditor(activeCompanion?.baseUrl);
   const split = useCompanionSplit();
   const hasCompanionPill = !split && activeCompanion?.mode === "chat";
   const thread = draftThreadShell({
@@ -330,6 +332,30 @@ export function AgentNativeChatScreen() {
     </ChatSidebar>
   );
 
+  if (editor && activeCompanion) {
+    return (
+      <>
+        <NativeStackScreenOptions options={{ headerShown: false }} />
+        <View className="flex-1">
+          <View className="flex-1 items-center gap-2 px-8 pt-10">
+            <Text className="text-xl font-t3-bold text-foreground">{gt`What would you change?`}</Text>
+            <Text className="text-center text-sm text-foreground-muted">
+              {editor.ready
+                ? gt`Your agent on ${{ mac: editor.mac }} will edit and save ${{ app: activeCompanion.name }}.`
+                : gt`Reopen with latest changes`}
+            </Text>
+          </View>
+          <WorkspaceAppCompanion
+            environmentId={ENVIRONMENT_ID}
+            threadId={ThreadId.make(chat.threadId)}
+            top={insets.top}
+            bottomReserve={bottomClearance}
+            latestReply={null}
+          />
+        </View>
+      </>
+    );
+  }
   if (chat.auth !== "signed-in") {
     return (
       <>

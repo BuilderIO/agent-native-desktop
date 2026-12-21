@@ -16139,5 +16139,21 @@
   "1ab119761e56e578": "Ustawia zarówno jasny, jak i ciemny wygląd",
   "24acaf6376f08666": ["Motyw ", ["theme"]],
   "fc81bc22e1922b68": ["Wygląd ", ["mode"]],
-  "8d545d54c0a9e950": "Ukrywa polecenia, edycje i wyszukiwania uruchamiane przez agentów. Ukryj udane zachowuje niepowodzenia. Zen pokazuje tylko końcowe odpowiedzi. Zatwierdzenia, pytania i błędy są zawsze widoczne."
+  "8d545d54c0a9e950": "Ukrywa polecenia, edycje i wyszukiwania uruchamiane przez agentów. Ukryj udane zachowuje niepowodzenia. Zen pokazuje tylko końcowe odpowiedzi. Zatwierdzenia, pytania i błędy są zawsze widoczne.",
+  "d30a0aed858db06c": "Co chcesz zmienić?",
+  "85fd99197d503f90": ["Twój agent na komputerze ", ["mac"], " zmieni i zapisze ", ["app"], "."],
+  "a365494f59b5145b": "Skróć prośbę.",
+  "3261d3656fff9e89": "Nie udało się rozpocząć edycji",
+  "50034782f4035c82": [
+    "Sprawdź, czy na komputerze ",
+    ["mac"],
+    " aplikacja Agent Native jest otwarta w trybie Auto. Twoja wiadomość nadal tu jest."
+  ],
+  "4b5da9d600ab31d8": ["Edytuj ", ["app"], " na Macu…"],
+  "67d2a63f7e9cb961": "Running now",
+  "c5ec0ef5eb56ed72": [
+    "Wyświetlaj pulpity na koncie PostHog zalogowanym na komputerze ",
+    ["mac"],
+    ". Pozostaw Maca online."
+  ]
 }

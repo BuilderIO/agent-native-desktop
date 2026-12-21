@@ -1,3 +1,4 @@
+import { compactAppName } from "@agent-native/shell/appNames";
 import * as Haptics from "expo-haptics";
 import { Pressable, ScrollView, StyleSheet, View } from "react-native";
 import { GestureDetector, usePanGesture } from "react-native-gesture-handler";
@@ -296,6 +297,7 @@ export function WideAppsPopover(props: {
   const pinnedIds = usePinnedAppIds();
   const openIds = useOpenAppIds();
   const rawGroups = useWorkspaceAppGroups();
+  const openedEditors = openIds.flatMap((id) => openAppsStore.getEditor(id) ?? []);
   const { enabled: browserEnabled } = useAiBrowserFlags();
   const groups = rawGroups
     .map((group) => ({
@@ -306,6 +308,9 @@ export function WideAppsPopover(props: {
   const { pinnedApps, groups: unpinnedGroups } = splitPinnedWorkspaceApps(groups, pinnedIds);
   const showGroupHeaders = groups.length > 1;
   const appSections = [
+    ...(openedEditors.length
+      ? [{ key: "editors", title: gt`Running now`, showTitle: true, apps: openedEditors }]
+      : []),
     ...(pinnedApps.length > 0
       ? [{ key: "pinned", title: gt`Pinned`, showTitle: true, apps: pinnedApps }]
       : []),
@@ -417,11 +422,15 @@ export function WideAppsPopover(props: {
                         shouldOpenOnLongPress
                         actions={[
                           { id: "open", title: gt`Open`, image: "arrow.up.right" },
-                          {
-                            id: "pin",
-                            title: pinned ? gt`Unpin from dock` : gt`Pin to dock`,
-                            image: pinned ? "pin.slash" : "pin",
-                          },
+                          ...(app.editor
+                            ? []
+                            : [
+                                {
+                                  id: "pin",
+                                  title: pinned ? gt`Unpin from dock` : gt`Pin to dock`,
+                                  image: pinned ? "pin.slash" : "pin",
+                                },
+                              ]),
                           ...(isOpen
                             ? [
                                 {
@@ -483,7 +492,7 @@ export function WideAppsPopover(props: {
                             )}
                             numberOfLines={1}
                           >
-                            {app.name}
+                            {compactAppName(app.name, app.workspaceId)}
                           </Text>
                           {app.preview ? <Chip size="small" label={gt`Preview`} /> : null}
                         </Pressable>

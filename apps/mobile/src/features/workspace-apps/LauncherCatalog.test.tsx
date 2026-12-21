@@ -35,6 +35,9 @@ const { navigate, webView, mockMacHandoff } = vi.hoisted(() => ({
     requestAppInstall: vi.fn().mockResolvedValue(null),
   },
 }));
+vi.mock("./useOpenEditor", () => ({
+  useOpenEditor: () => (target: unknown) => navigate("LauncherEditor", target),
+}));
 vi.mock("./launcherEnabled", () => ({ launcherEnabled: true }));
 vi.mock("expo-secure-store", () => ({}));
 vi.mock("../../lib/runtime", async () => {
@@ -75,7 +78,10 @@ vi.mock("react-native", () => ({
     </button>
   ),
 }));
-vi.mock("../../lib/appState", () => ({ subscribeAppActive: vi.fn() }));
+vi.mock("../../lib/appState", () => ({
+  subscribeAppActive: vi.fn(),
+  useAppForeground: () => true,
+}));
 vi.mock("../../state/entities", () => ({ useEnvironmentPreviewTunnelOff: () => false }));
 vi.mock("../../state/session", () => ({ useEnvironmentSessionId: () => "paired" }));
 vi.mock("../browser/TunnelWebView", () => ({ TunnelWebView: () => <div data-phone /> }));
@@ -83,6 +89,7 @@ vi.mock("../../components/ui/AppActivityIndicator", () => ({
   AppActivityIndicator: () => <div data-loading />,
 }));
 vi.mock("../mac-handoff/macHandoffState", () => ({
+  useEditPhoneApp: () => vi.fn(),
   useOpenPhoneApp: () => mockMacHandoff.open,
 
   usePairedMacs: () => ({

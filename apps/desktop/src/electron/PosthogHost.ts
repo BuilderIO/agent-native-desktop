@@ -1,6 +1,7 @@
 // What the PostHog page may ask of the shell once it is signed in: start, cancel and end a sign-in,
 // and read the project through a proxy that adds the access token. The page never sees the token.
 // Every route here refuses a request the main process did not stamp as coming from the PostHog frame.
+import { posthogConfigScript, posthogPreflight } from "./PosthogShell.ts";
 import { type PosthogRequestGate } from "./PosthogRequestGate.ts";
 import {
   parsePosthogRegion,
@@ -69,6 +70,8 @@ export interface PosthogHost {
   ): Promise<Response>;
   /** What the page learns about its session, or nothing for a request that is not the PostHog frame's. */
   config(request: Request): Promise<{ signedIn: PosthogAuthStatus["signedIn"] } | null>;
+  /** The paired phone never starts, ends or changes the Mac's sign-in. */
+  phone(request: Request): Promise<Response>;
   signOut(): Promise<void>;
 }
 
@@ -213,6 +216,29 @@ export function createPosthogHost(
     },
     async config(request) {
       return options.gate.authorize(request) ? { signedIn: (await auth.status()).signedIn } : null;
+    },
+    async phone(request) {
+      const path = new URL(request.url).pathname;
+      if (path === "/agent-native-config.js" && request.method === "GET") {
+        return new Response(posthogConfigScript((await auth.status()).signedIn), {
+          headers: { "Content-Type": "text/javascript" },
+        });
+      }
+      if (path.startsWith("/_preflight") && request.method === "GET")
+        return Response.json(posthogPreflight);
+      if (path === "/agent-native/posthog/auth/status" && request.method === "GET")
+        return Response.json(await auth.status());
+      // Viewing analytics requires POST to run a query, never arbitrary writes.
+      if (
+        posthogHostTarget(path)?.kind !== "api" ||
+        (!READ_METHODS.has(request.method) &&
+          !(
+            request.method === "POST" &&
+            /^\/api\/(?:projects|environments)\/[^/]+\/query\/?$/.test(path)
+          ))
+      )
+        return new Response(null, { status: 403 });
+      return apiRoute(request, {});
     },
     signOut: () => auth.logout(),
   };

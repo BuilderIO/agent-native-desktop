@@ -1,4 +1,5 @@
-import type { PhoneApp, EnvironmentId } from "@t3tools/contracts";
+import type { EditorTarget } from "./editorCompanion";
+import type { EnvironmentId } from "@t3tools/contracts";
 import { MacAppView } from "./MacApps";
 import { useNavigation, type StaticScreenProps } from "@react-navigation/native";
 import { T, useGT } from "gt-react-native";
@@ -42,38 +43,52 @@ async function chooseReference() {
   }
 }
 
-export function LauncherEditorScreen({
-  route,
-}: StaticScreenProps<{
-  id: string;
-  reference?: boolean;
-  macApp?: PhoneApp;
-  macId?: EnvironmentId;
-}>) {
+export function LauncherEditorScreen({ route }: StaticScreenProps<EditorTarget>) {
   const navigation = useNavigation();
-  const gt = useGT();
   const top = useBarOverlap();
   const insets = useSafeAreaInsets();
+  return (
+    <LauncherEditor
+      margin={{ marginTop: top, marginBottom: insets.bottom }}
+      params={route.params}
+      visible
+      onClose={() => navigation.goBack()}
+    />
+  );
+}
+
+export function LauncherEditor({
+  params,
+  onClose,
+  visible,
+  margin,
+}: {
+  margin?: { marginTop: number; marginBottom: number };
+  params: EditorTarget;
+  onClose?: () => void;
+  visible: boolean;
+}) {
+  const gt = useGT();
+
   const { apps, change, failed, disabled, choices, remember } = useLauncherEditors();
-  const isT3 = route.params.id === t3Web.id;
+  const isT3 = params.id === t3Web.id;
   const hosted = !launcherEnabled
     ? undefined
     : isT3
       ? t3Web
-      : editors.find((entry) => entry.id === route.params.id);
-  const { id, macId } = route.params;
-  const macApp =
-    launcherEnabled && macId && route.params.macApp?.id === id ? route.params.macApp : undefined;
+      : editors.find((entry) => entry.id === params.id);
+  const { id, macId } = params;
+  const macApp = launcherEnabled && macId && params.macApp?.id === id ? params.macApp : undefined;
   const session = useEnvironmentSessionId(macId ?? null);
   const choice = choices[id];
   const [website, setWebsite] = useState(
-    !!(hosted && choice?.environmentId === macId && choice?.website),
+    !!(onClose && hosted && choice?.environmentId === macId && choice?.website),
   );
   const [unavailable, setUnavailable] = useState(false);
   const selectWebsite = (useWeb: boolean) => {
     setWebsite(useWeb);
     setUnavailable(false);
-    if (useWeb && macApp && macId && session)
+    if (onClose && useWeb && macApp && macId && session)
       void remember(id, {
         environmentId: macId,
         sessionId: session,
@@ -85,7 +100,7 @@ export function LauncherEditorScreen({
   const editor = hosted ?? macApp;
   const mode = isT3 ? "standard" : (apps[id] ?? (macApp ? "standard" : undefined));
   const guides = mode === "guides";
-  const [showReference, setShowReference] = useState(route.params.reference ?? false);
+  const [showReference, setShowReference] = useState(params.reference ?? false);
   const [photo, setPhoto] = useState<string | null>(null);
   const [photoError, setPhotoError] = useState(false);
   const [picking, setPicking] = useState(false);
@@ -101,66 +116,76 @@ export function LauncherEditorScreen({
 
   return (
     <View className="flex-1 bg-screen">
-      <AppBar
-        title={editor?.name ?? gt`App`}
-        menus={
-          macApp && macId
-            ? [
-                {
-                  title: gt`App options`,
-                  icon: "ellipsis",
-                  items: [
-                    ...(hosted
-                      ? [
-                          {
-                            id: "source",
-                            title: website ? gt`Use Mac app` : gt`Use website`,
-                            onPress: () => selectWebsite(!website),
-                          },
-                        ]
-                      : []),
-                    {
-                      id: "edit",
-                      title: gt`Edit app`,
-                      onPress: async () => {
-                        await editOnMac(
-                          macId,
-                          gt`Edit my saved Agent Native app (${{ id }}) on this Mac. Keep my existing changes and let me try it before saving. I want to…`,
-                        );
+      {onClose ? (
+        <AppBar
+          title={editor?.name ?? gt`App`}
+          menus={
+            macApp && macId
+              ? [
+                  {
+                    title: gt`App options`,
+                    icon: "ellipsis",
+                    items: [
+                      ...(hosted
+                        ? [
+                            {
+                              id: "source",
+                              title: website ? gt`Use Mac app` : gt`Use website`,
+                              onPress: () => selectWebsite(!website),
+                            },
+                          ]
+                        : []),
+                      {
+                        id: "edit",
+                        title: gt`Edit app`,
+                        onPress: async () => {
+                          await editOnMac(
+                            macId,
+                            gt`Edit my saved Agent Native app (${{ id }}) on this Mac. Keep my existing changes and let me try it before saving. I want to…`,
+                          );
+                        },
                       },
-                    },
-                  ],
-                },
-              ]
-            : []
-        }
-        onClose={() => navigation.goBack()}
-        closeAccessibilityLabel={gt`Back to Apps`}
-        actions={
-          hosted && mode && !isT3
-            ? [
-                {
-                  accessibilityLabel: showReference
-                    ? gt`Hide reference photo`
-                    : gt`Show reference photo`,
-                  icon: "photo",
-                  selected: showReference,
-                  onPress: () => setShowReference(!showReference),
-                },
-                {
-                  accessibilityLabel: guides
-                    ? gt`Hide composition guides`
-                    : gt`Show composition guides`,
-                  icon: "square.grid.2x2",
-                  selected: guides,
-                  disabled,
-                  onPress: () => void change(hosted.id, guides ? "standard" : "guides"),
-                },
-              ]
-            : []
-        }
-      />
-      <View className="flex-1" style={{ marginTop: top, marginBottom: insets.bottom }}>
+                    ],
+                  },
+                ]
+              : []
+          }
+          onClose={onClose}
+          closeAccessibilityLabel={gt`Back to Apps`}
+          actions={
+            hosted && mode && !isT3
+              ? [
+                  {
+                    accessibilityLabel: showReference
+                      ? gt`Hide reference photo`
+                      : gt`Show reference photo`,
+                    icon: "photo",
+                    selected: showReference,
+                    onPress: () => setShowReference(!showReference),
+                  },
+                  {
+                    accessibilityLabel: guides
+                      ? gt`Hide composition guides`
+                      : gt`Show composition guides`,
+                    icon: "square.grid.2x2",
+                    selected: guides,
+                    disabled,
+                    onPress: () => void change(hosted.id, guides ? "standard" : "guides"),
+                  },
+                ]
+              : []
+          }
+        />
+      ) : null}
+      <View className="flex-1" style={margin}>
+        {!onClose && website && macApp ? (
+          <Button
+            size="compact"
+            tone="text"
+            label={gt`Use Mac app`}
+            onPress={() => selectWebsite(false)}
+          />
+        ) : null}
         {failed ? (
           <AppText className="m-3 text-sm text-danger">
             <T>Could not save your changes.</T>
@@ -222,6 +247,7 @@ export function LauncherEditorScreen({
             {macApp && macId && !website ? (
               <MacAppView
                 key={JSON.stringify([macId, id])}
+                visible={visible}
                 app={macApp}
                 macId={macId}
                 onWebsite={hosted ? () => selectWebsite(true) : undefined}
