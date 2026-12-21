@@ -66,7 +66,7 @@ function modReference(mod: SourceMod): ComposerFileAttachment {
 export type SetupSubmission = {
   id: DraftId;
   draft: ComposerThreadDraftState;
-  model: ModelSelection | undefined;
+  model: ModelSelection;
 };
 
 let latestRequest = 0;
@@ -170,11 +170,10 @@ export function useSourceChat(sourceMod = false) {
               ? {
                   initializeComposer: (id: DraftId) => {
                     store.moveComposerContent(submission.id, id);
-                    if (submission.model)
-                      store.setModelSelection(id, submission.model, {
-                        explicit: true,
-                        replaceOptions: true,
-                      });
+                    store.setModelSelection(id, submission.model, {
+                      explicit: true,
+                      replaceOptions: true,
+                    });
                     if (submission.draft.runtimeMode)
                       store.setRuntimeMode(id, submission.draft.runtimeMode);
                   },

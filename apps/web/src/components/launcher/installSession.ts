@@ -1328,6 +1328,8 @@ export function startCatalogInstall(
 export type CatalogInstall = ReturnType<typeof startCatalogInstall>;
 
 export async function connectForCustomization(appId: string, name: string, anchor?: HTMLElement) {
-  if (hasAppProvider()) return true;
-  return !!(await prompt({ appId, name }, new AbortController().signal, true, anchor));
+  const ready = selection();
+  if (ready) return ready;
+  const connected = await prompt({ appId, name }, new AbortController().signal, true, anchor);
+  return connected ? selection(connected) : undefined;
 }
