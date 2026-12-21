@@ -449,6 +449,7 @@ const run = <A, E>(
             : Layer.succeed(
                 AnalyticsService.AnalyticsService,
                 AnalyticsService.AnalyticsService.of({
+                  isEnabled: Effect.succeed(true),
                   record: (event, properties) =>
                     Effect.sync(() => {
                       appsOverrides.analytics?.(event, { ...properties });

@@ -123,6 +123,16 @@ visiting hosted web without an authenticated connection does not count as produc
   tool call as an item. Items bind by their own run and thread, so a child's or inherited item never
   reaches another request. `none` is not a miss or failure (how-to answers use no tools), and
   `unknown` is not zero. Filter `requestKind=user` for people.
+- **Local follow-up review.** On `team-dmg` Desktop builds,
+  [PrecisionShadowReview](../../apps/server/src/telemetry/PrecisionShadowReview.ts) checks the
+  existing usage analytics setting before reading conversation text, scoring and reporting.
+  It keeps bounded, in-memory run markers without text. On an immediate human follow-up it
+  checks the prior run in the background for a completed file edit. It scores eligible English
+  exchanges locally, retains no transcripts, and never changes chat or raises alerts.
+  `desktop.precision_review.shadow` uses anonymous delivery with a fresh per-event ID and
+  standard build metadata. Its fields are `slice` (`file_change`), `modelVersion` and `outcome`
+  (`abstain`, `persistent_issue` or `value_mismatch`). No stable identifiers, text or scores
+  are included. Keep these estimates separate from confirmed failures.
 - **Setup.** Filter onboarding events to `source=welcome` for the first-run page. The same
   picker also opens in Settings (`settings`) and the Connect AI dialog (`connect_ai`).
   Earlier events without a source are ambiguous. `onboarding.plan_failed` with `stage=finish`

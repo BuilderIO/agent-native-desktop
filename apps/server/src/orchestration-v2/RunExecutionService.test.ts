@@ -1641,6 +1641,7 @@ it.effect("ingests new member threads of an owned child after the root turn term
                 ...current,
                 `settled:${input.runId}:${input.status}:children-running=${input.childrenRunning}`,
               ]),
+            nextHumanTurnStarted: () => Effect.void,
           }),
           McpAppModelContext.layerEmpty,
           PreviewAgentActivity.layer,

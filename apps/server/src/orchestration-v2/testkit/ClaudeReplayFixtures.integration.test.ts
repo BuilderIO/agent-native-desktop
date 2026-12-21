@@ -86,6 +86,7 @@ describe("Claude Agent SDK replay fixtures", () => {
                 const request = ledger.settle(report, (_driver, model) => model);
                 if (request !== undefined) requests.push(request);
               }),
+            nextHumanTurnStarted: () => Effect.void,
           }),
         );
         assert.deepEqual(unbound, []);

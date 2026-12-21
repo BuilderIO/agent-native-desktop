@@ -26,8 +26,16 @@ import {
   getModelSelectionBooleanOptionValue,
   getModelSelectionStringOptionValue,
 } from "@t3tools/shared/model";
+import * as ServerConfig from "../config.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as AnalyticsService from "./AnalyticsService.ts";
+import {
+  PrecisionShadowTracker,
+  evaluateAndRecordPrecisionShadow,
+  isPrecisionShadowBuildEnabled,
+  type NextHumanTurnShadowInput,
+  type ShadowItemMetadata,
+} from "./PrecisionShadowReview.ts";
 import { modelLabel } from "./ProviderDimensions.ts";
 
 // Bump when a field changes meaning, so reports can split old and new rows.
@@ -89,6 +97,8 @@ export interface TurnItemObservation {
     readonly runId: RunId | null;
     readonly threadId: ThreadId;
   };
+  /** Closed non-content status flags for precision shadow eligibility; never reported. */
+  readonly shadow?: ShadowItemMetadata;
 }
 
 type Properties = Readonly<Record<string, unknown>>;
@@ -563,47 +573,98 @@ export class ProviderTurnAnalytics extends Context.Reference<{
   readonly turnCompleted: (report: ProviderTurnReport) => Effect.Effect<void>;
   readonly turnItemObserved: (observation: TurnItemObservation) => Effect.Effect<void>;
   readonly runSettled: (report: RunSettledReport) => Effect.Effect<void>;
+  readonly nextHumanTurnStarted: (
+    prepare: () => NextHumanTurnShadowInput | undefined,
+  ) => Effect.Effect<void>;
 }>("t3/telemetry/ProviderTurnAnalytics", {
   defaultValue: () => ({
     runStarted: () => Effect.void,
     turnCompleted: () => Effect.void,
     turnItemObserved: () => Effect.void,
     runSettled: () => Effect.void,
+    nextHumanTurnStarted: () => Effect.void,
   }),
 }) {}
 
-export const layer = Layer.effect(
-  ProviderTurnAnalytics,
-  Effect.gen(function* () {
-    const analytics = yield* AnalyticsService.AnalyticsService;
-    const registry = yield* ProviderRegistry.ProviderRegistry;
-    const ledger = new RequestUsageLedger();
-    const labeler = Effect.map(
-      registry.getProviders,
-      (providers): ModelLabeler =>
-        (driver, model) =>
-          modelLabel(providers, driver, model),
-    );
-    return {
-      runStarted: Effect.fn("ProviderTurnAnalytics.runStarted")((input) =>
-        Effect.sync(() => ledger.start(input.runId, input.driver, input.context)),
-      ),
-      turnCompleted: Effect.fn("ProviderTurnAnalytics.turnCompleted")(function* (report) {
-        ledger.add(report);
-        yield* analytics.record(
-          "provider.turn.completed",
-          providerTurnProperties(report, yield* labeler),
-        );
-      }),
-      turnItemObserved: Effect.fn("ProviderTurnAnalytics.turnItemObserved")((observation) =>
-        Effect.sync(() => ledger.observeItem(observation)),
-      ),
-      runSettled: Effect.fn("ProviderTurnAnalytics.runSettled")(function* (report) {
-        const properties = ledger.settle(report, yield* labeler);
-        if (properties !== undefined) {
-          yield* analytics.record("provider.request.completed", properties);
+export const make = Effect.fn("ProviderTurnAnalytics.make")(function* (options?: {
+  readonly buildOrigin?: ServerConfig.BuildOrigin;
+}) {
+  const analytics = yield* AnalyticsService.AnalyticsService;
+  const registry = yield* ProviderRegistry.ProviderRegistry;
+  const serverConfig = yield* ServerConfig.ServerConfig;
+  const scope = yield* Effect.scope;
+  const buildOrigin = options?.buildOrigin ?? ServerConfig.buildOrigin;
+  const shadowEnabled = isPrecisionShadowBuildEnabled(serverConfig.mode, buildOrigin);
+  const ledger = new RequestUsageLedger();
+  const shadowTracker = shadowEnabled ? new PrecisionShadowTracker() : null;
+  const labeler = Effect.map(
+    registry.getProviders,
+    (providers): ModelLabeler =>
+      (driver, model) =>
+        modelLabel(providers, driver, model),
+  );
+  return {
+    runStarted: Effect.fn("ProviderTurnAnalytics.runStarted")(function* (input) {
+      ledger.start(input.runId, input.driver, input.context);
+      if (!shadowTracker || !(yield* analytics.isEnabled)) return;
+      const { origin, threadId, restartContinuation } = input.context;
+      shadowTracker.start({
+        runId: input.runId,
+        threadId,
+        humanOrigin:
+          origin?.createdBy === "user" &&
+          !origin.scheduled &&
+          !origin.subagent &&
+          (origin.creationSource === "web" || origin.creationSource === "mobile"),
+        restartContinuation: restartContinuation === true,
+      });
+    }),
+    turnCompleted: Effect.fn("ProviderTurnAnalytics.turnCompleted")(function* (report) {
+      ledger.add(report);
+      if (shadowTracker !== null) {
+        shadowTracker.observeTurn({
+          runId: report.context?.runId,
+          segment: report.context?.segment,
+          providerTurn: report.providerTurn,
+        });
+      }
+      yield* analytics.record(
+        "provider.turn.completed",
+        providerTurnProperties(report, yield* labeler),
+      );
+    }),
+    turnItemObserved: Effect.fn("ProviderTurnAnalytics.turnItemObserved")((observation) =>
+      Effect.sync(() => {
+        ledger.observeItem(observation);
+        if (shadowTracker !== null) {
+          shadowTracker.observeItem(observation);
         }
       }),
-    };
-  }),
-);
+    ),
+    runSettled: Effect.fn("ProviderTurnAnalytics.runSettled")(function* (report) {
+      const properties = ledger.settle(report, yield* labeler);
+      if (shadowTracker !== null) {
+        shadowTracker.settle(report);
+      }
+      if (properties !== undefined) {
+        yield* analytics.record("provider.request.completed", properties);
+      }
+    }),
+    nextHumanTurnStarted: Effect.fn("ProviderTurnAnalytics.nextHumanTurnStarted")(
+      function* (prepare) {
+        if (!shadowTracker?.hasCandidates() || !(yield* analytics.isEnabled)) return;
+        const input = prepare();
+        if (!input || !shadowTracker.takeEligiblePriorRun(input.priorRunId, input.threadId)) return;
+        // Guarded best-effort background read so shadow classification never impacts chat.
+        yield* evaluateAndRecordPrecisionShadow({
+          serverMode: serverConfig.mode,
+          buildOrigin,
+          analytics,
+          candidate: input,
+        }).pipe(Effect.asVoid, Effect.ignoreCause, Effect.forkIn(scope), Effect.asVoid);
+      },
+    ),
+  };
+});
+
+export const layer = Layer.effect(ProviderTurnAnalytics, make());
