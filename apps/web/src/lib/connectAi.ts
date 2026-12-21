@@ -1,3 +1,4 @@
+import { flushSync } from "react-dom";
 import type { AnyRouter } from "@tanstack/react-router";
 import type { EnvironmentId, ModelSelection, ProviderInstanceId } from "@t3tools/contracts";
 import type { OnboardingPlanId } from "../onboarding/simpleOnboarding.logic";
@@ -38,9 +39,34 @@ let nextId = 0;
 let current: PendingConnection | null = null;
 const listeners = new Set<() => void>();
 
+// Reserve the request immediately so another Get cannot take it. Only the two
+// visual consumers wait for the snapshot of the full-width setup page.
+let presented: PendingConnection | null = null;
+export const visibleConnectAi = () => presented;
+
 function set(next: PendingConnection | null) {
   current = next;
-  for (const listener of listeners) listener();
+  function present() {
+    if (current !== next) return;
+    presented = next;
+    for (const listener of listeners) listener();
+  }
+  const pane = next?.pane;
+  if (
+    !pane ||
+    !document.startViewTransition ||
+    document.activeViewTransition ||
+    !CSS.supports("selector(:active-view-transition-type(store-connect))") ||
+    matchMedia("(prefers-reduced-motion: reduce)").matches ||
+    pane.parentElement?.getClientRects().length ||
+    !pane.closest("[data-launcher-surface]")?.querySelector("[data-store-steps]")
+  )
+    return present();
+  const transition = document.startViewTransition({
+    types: ["store-connect"],
+    update: () => flushSync(present),
+  });
+  void transition.ready.catch(() => undefined);
 }
 
 export function requestConnectAi(request: ConnectAiRequest = {}) {

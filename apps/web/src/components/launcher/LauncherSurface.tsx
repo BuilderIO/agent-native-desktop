@@ -1,4 +1,4 @@
-import { readConnectAi, registerConnectAiPane, subscribeConnectAi } from "~/lib/connectAi";
+import { visibleConnectAi, registerConnectAiPane, subscribeConnectAi } from "~/lib/connectAi";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import type { ScopedThreadRef } from "@t3tools/contracts";
 import { showThreadTab, threadSelection, useLauncherThreads } from "~/launcherThreadTabs";
@@ -165,6 +165,7 @@ function LauncherChatPane({
           : undefined
       }
       data-app-split-chat={split ? "true" : undefined}
+      data-chat-edge={split ? (right ? "right" : "left") : undefined}
     >
       {children}
       {split ? (
@@ -641,7 +642,7 @@ export function LauncherSurface({
   const split = opening ? opening.chat !== undefined : sideChat;
   const paneId = installing?.id ?? native?.app.id ?? (show && !appPaneHidden ? active : null);
   const connecting = useSyncExternalStore(subscribeConnectAi, () => {
-    const request = readConnectAi();
+    const request = visibleConnectAi();
     return !!request?.pane && request.appId === paneId;
   });
   const chatHidden = opening ? !opening.chat : !isChatShown({ panel, modsBesideChat });

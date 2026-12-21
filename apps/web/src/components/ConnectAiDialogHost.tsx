@@ -10,6 +10,7 @@ import {
   completeConnectAi,
   readConnectAi,
   subscribeConnectAi,
+  visibleConnectAi,
 } from "../lib/connectAi";
 import { usePrimaryEnvironmentId } from "../state/environments";
 import { SimpleOnboardingPage } from "./onboarding/SimpleOnboardingPage";
@@ -18,7 +19,7 @@ import { Dialog, DialogPopup, DialogTitle } from "./ui/dialog";
 /** The one Connect AI surface: composer, in-app chats, and mod installs all open it. */
 export function ConnectAiDialogHost() {
   const gt = useGT();
-  const request = useSyncExternalStore(subscribeConnectAi, readConnectAi, readConnectAi);
+  const request = useSyncExternalStore(subscribeConnectAi, visibleConnectAi, visibleConnectAi);
   const primaryEnvironmentId = usePrimaryEnvironmentId();
   const environmentId = request?.environmentId ?? primaryEnvironmentId;
   const setup =

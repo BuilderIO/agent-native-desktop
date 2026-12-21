@@ -551,7 +551,7 @@ export function EditorModStore(props: Props & { fullPane?: boolean }) {
       {!steps && header}
       {steps ? (
         <div className="min-h-0 flex-1 overflow-y-auto scrollbar-gutter-both">
-          <div className="mx-auto max-w-5xl px-4 py-5 @lg/native:px-8">
+          <div data-store-steps="" className="mx-auto max-w-5xl px-4 py-5 @lg/native:px-8">
             <SetupNavigation id={app.id} />
             <Step number={1} done={!preparing}>
               <div inert={editing}>
