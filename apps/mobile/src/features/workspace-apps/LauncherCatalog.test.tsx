@@ -151,16 +151,32 @@ vi.mock("../../components/ui/AppText", () => ({ AppText: "span" }));
 vi.mock("../../components/ui/AppSymbol", () => ({ SymbolView: () => null }));
 vi.mock("../../components/ui/Menu", () => ({
   Menu: ({
+    actions,
     onPressAction,
     accessibilityLabel,
   }: {
+    actions: Array<{ id: string; title: string; state?: string }>;
     onPressAction: (event: { nativeEvent: { event: string } }) => void;
     accessibilityLabel: string;
-  }) => (
-    <button onClick={() => onPressAction({ nativeEvent: { event: "remove" } })}>
-      {accessibilityLabel}
-    </button>
-  ),
+  }) =>
+    actions.some((action) => action.id === "all") ? (
+      <div aria-label={accessibilityLabel}>
+        {actions.map((action) => (
+          <button
+            key={action.id}
+            aria-label={action.title}
+            aria-pressed={action.state === "on"}
+            onClick={() => onPressAction({ nativeEvent: { event: action.id } })}
+          >
+            {action.title}
+          </button>
+        ))}
+      </div>
+    ) : (
+      <button onClick={() => onPressAction({ nativeEvent: { event: "remove" } })}>
+        {accessibilityLabel}
+      </button>
+    ),
 }));
 vi.mock("../../components/ui/Button", () => ({
   Button: ({ accessibilityLabel, label, disabled, onPress }: ButtonProps) => (
@@ -276,7 +292,10 @@ it("adds an editor, opens it without a chat bridge, and applies guides across vi
     expect(container.textContent).toContain("Priority Inbox");
     expect(container.textContent).toContain("Meeting Follow-ups");
     await act(async () =>
-      container.querySelector<HTMLButtonElement>('[aria-label="Agent-Native Mail"]')?.click(),
+      container.querySelector<HTMLButtonElement>('[aria-label="Mail"]')?.click(),
+    );
+    expect(container.querySelector('button[aria-label="Mail"]')?.getAttribute("aria-pressed")).toBe(
+      "true",
     );
     expect(container.textContent).toContain("Docked Compose");
     expect(container.textContent).not.toContain("Meeting Follow-ups");

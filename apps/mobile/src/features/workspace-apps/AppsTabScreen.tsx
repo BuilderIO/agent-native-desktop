@@ -142,6 +142,17 @@ export function AppsTabScreen({ embedded = false }: { readonly embedded?: boolea
       />
     </View>
   ));
+  const searchField = (
+    <SearchField
+      autoFocus={false}
+      inputRef={searchRef}
+      accessibilityLabel={tab === "mods" ? gt`Search mods` : gt`Search apps`}
+      clearAccessibilityLabel={gt`Clear search`}
+      placeholder={tab === "mods" ? gt`Search mods` : gt`Search apps`}
+      value={query}
+      onChangeText={setQuery}
+    />
+  );
   const tabs =
     launcherEnabled && tab !== "library" ? (
       <View className="flex-row items-center gap-3">
@@ -201,18 +212,8 @@ export function AppsTabScreen({ embedded = false }: { readonly embedded?: boolea
           style={wideGrid ? { width: "100%", maxWidth: 560, alignSelf: "center" } : undefined}
         >
           {!embedded ? tabs : null}
-          {showSearch ? (
-            <View className="flex-row items-center gap-2">
-              <SearchField
-                autoFocus={false}
-                inputRef={searchRef}
-                accessibilityLabel={tab === "mods" ? gt`Search mods` : gt`Search apps`}
-                clearAccessibilityLabel={gt`Clear search`}
-                placeholder={tab === "mods" ? gt`Search mods` : gt`Search apps`}
-                value={query}
-                onChangeText={setQuery}
-              />
-            </View>
+          {showSearch && tab !== "mods" ? (
+            <View className="flex-row items-center">{searchField}</View>
           ) : null}
           {tab === "store" && !trimmed && !library.mac && Platform.OS === "ios" ? (
             <Pressable
@@ -249,7 +250,9 @@ export function AppsTabScreen({ embedded = false }: { readonly embedded?: boolea
               hasWorkspaceResults={hasWorkspaceResults}
               onPosthogSetup={() => setShowPosthog(true)}
             >
-              {home && (!trimmed || (singleGrid && workspaceTiles.length)) ? (
+              {tab === "mods" ? (
+                searchField
+              ) : home && (!trimmed || (singleGrid && workspaceTiles.length)) ? (
                 <>
                   {singleGrid ? workspaceTiles : null}
                   {!trimmed ? addTile : null}

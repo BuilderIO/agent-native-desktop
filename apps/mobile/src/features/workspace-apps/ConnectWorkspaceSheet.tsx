@@ -44,10 +44,10 @@ export function ConnectWorkspaceSheet(props: { readonly onClose: () => void }) {
                   ? gt`Could not reach this workspace. Check the URL and try again.`
                   : gt`Could not connect this workspace. Try again.`,
       );
-      return;
-    } finally {
       setBusy(false);
+      return;
     }
+    setBusy(false);
     void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
     props.onClose();
   };

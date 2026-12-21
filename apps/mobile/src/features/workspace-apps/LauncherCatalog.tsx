@@ -145,6 +145,7 @@ export function LauncherCatalog(props: {
       <>
         {error}
         <ModGallery
+          searchField={props.children}
           query={props.query}
           apps={apps}
           disabled={disabled}
