@@ -1,6 +1,6 @@
 import type { NeedsYouRow } from "@t3tools/client-runtime/state/needs-you";
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
-import type { ScopedThreadRef } from "@t3tools/contracts";
+import type { EnvironmentId, ScopedThreadRef } from "@t3tools/contracts";
 import { useGT, plural, part } from "gt-react-native";
 import { memo } from "react";
 import { View, useWindowDimensions } from "react-native";
@@ -10,7 +10,6 @@ import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
 import { RowPressable } from "../../components/ui/RowPressable";
 import { cn } from "../../lib/cn";
-import type { SavedRemoteConnection } from "../../lib/connection";
 import { scopedProjectKey, scopedThreadKey } from "../../lib/scopedEntities";
 import { useScaledTextRole } from "../settings/appearance/useScaledTextRole";
 import {
@@ -144,13 +143,13 @@ export const NeedsYouSection = memo(function NeedsYouSection(props: {
   readonly pane?: Pane;
   readonly selectedThreadKey: string | null;
   readonly projectByKey: ReadonlyMap<string, EnvironmentProject>;
-  readonly savedConnectionsById: Readonly<Record<string, SavedRemoteConnection>>;
+  readonly environmentLabelsById: ReadonlyMap<EnvironmentId, string>;
   readonly onOpenThread: (thread: ScopedThreadRef) => void;
 }) {
   const gt = useGT();
   if (props.rows.length === 0) return null;
   const pane = props.pane ?? "screen";
-  const labelEnvironments = Object.keys(props.savedConnectionsById).length > 1;
+  const labelEnvironments = props.environmentLabelsById.size > 1;
   return (
     <View>
       <ThreadListV2Section label={gt`Needs you`} pane={pane} />
@@ -169,7 +168,7 @@ export const NeedsYouSection = memo(function NeedsYouSection(props: {
           }
           environmentLabel={
             labelEnvironments
-              ? (props.savedConnectionsById[row.thread.environmentId]?.environmentLabel ?? null)
+              ? (props.environmentLabelsById.get(row.thread.environmentId) ?? null)
               : null
           }
           showTrailingDivider={index < props.rows.length - 1}

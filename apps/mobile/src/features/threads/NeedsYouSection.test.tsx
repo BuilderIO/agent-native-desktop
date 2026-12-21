@@ -75,7 +75,7 @@ function render(rows: ReadonlyArray<NeedsYouRow>) {
         rows={rows}
         selectedThreadKey={null}
         projectByKey={new Map()}
-        savedConnectionsById={{}}
+        environmentLabelsById={new Map()}
         onOpenThread={(thread) => opened.push(thread)}
       />,
     ),

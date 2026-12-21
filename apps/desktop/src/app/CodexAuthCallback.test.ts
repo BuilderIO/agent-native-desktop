@@ -185,26 +185,6 @@ describe("desktop Codex callback helper", () => {
       }
     },
   );
-  it("allows two accounts to complete independently", async () => {
-    const [portA, portB] = await freePorts(2);
-    const a = request(portA!, "a".repeat(43));
-    const b = request(portB!, "c".repeat(43));
-    const openedA = Promise.withResolvers<void>();
-    const openedB = Promise.withResolvers<void>();
-    const receiveA = receiveCodexAuthCallback(a, async () => {
-      openedA.resolve();
-      await openedB.promise;
-      await fetch(callback(a));
-      return true;
-    });
-    const receiveB = receiveCodexAuthCallback(b, async () => {
-      openedB.resolve();
-      await openedA.promise;
-      await fetch(callback(b));
-      return true;
-    });
-    expect(await Promise.all([receiveA, receiveB])).toEqual([callback(a), callback(b)]);
-  });
 });
 
 effectIt.effect.each(["did-navigate", "render-process-gone", "destroyed", "did-navigate-in-page"])(

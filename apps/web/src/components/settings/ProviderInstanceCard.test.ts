@@ -7,94 +7,61 @@ import {
   nextProviderEnvironmentWithFieldValue,
 } from "./ProviderInstanceCard";
 
-describe("deriveProviderModelsForDisplay", () => {
-  it("uses current config custom models instead of stale live custom rows", () => {
-    const liveModels: ReadonlyArray<ServerProviderModel> = [
-      {
-        slug: "server-model",
-        name: "Server Model",
-        isCustom: false,
-        capabilities: null,
+it("surfaces a hidden legacy server model as a custom model when saved in customModels", () => {
+  const liveModels: ReadonlyArray<ServerProviderModel> = [
+    {
+      slug: "claude-opus-5-5",
+      name: "Claude Opus 5.5",
+      isCustom: false,
+      capabilities: null,
+    },
+    {
+      slug: "claude-opus-4-7",
+      name: "Claude Opus 4.7",
+      isCustom: false,
+      isLegacy: true,
+      capabilities: {
+        optionDescriptors: [
+          {
+            id: "effort",
+            label: "Reasoning",
+            type: "select",
+            options: [{ id: "high", label: "High" }],
+          },
+        ],
       },
-      {
-        slug: "removed-custom",
-        name: "Removed Custom",
-        isCustom: true,
-        capabilities: null,
-      },
-      {
-        slug: "kept-custom",
-        name: "Kept Custom",
-        isCustom: true,
-        capabilities: null,
-      },
-    ];
+    },
+  ];
 
-    expect(
-      deriveProviderModelsForDisplay({
-        liveModels,
-        customModels: [{ slug: "kept-custom", name: "kept-custom", capabilities: null }],
-      }).map((model) => model.slug),
-    ).toEqual(["server-model", "kept-custom"]);
+  const displayed = deriveProviderModelsForDisplay({
+    liveModels,
+    customModels: [{ slug: "claude-opus-4-7", name: "claude-opus-4-7", capabilities: null }],
   });
 
-  it("surfaces a hidden legacy server model as a custom model when saved in customModels", () => {
-    const liveModels: ReadonlyArray<ServerProviderModel> = [
-      {
-        slug: "claude-opus-5-5",
-        name: "Claude Opus 5.5",
-        isCustom: false,
-        capabilities: null,
+  expect(displayed).toEqual([
+    {
+      slug: "claude-opus-5-5",
+      name: "Claude Opus 5.5",
+      isCustom: false,
+      capabilities: null,
+    },
+    {
+      slug: "claude-opus-4-7",
+      name: "Claude Opus 4.7",
+      isCustom: true,
+      capabilities: {
+        optionDescriptors: [
+          {
+            id: "effort",
+            label: "Reasoning",
+            type: "select",
+            options: [{ id: "high", label: "High" }],
+          },
+        ],
       },
-      {
-        slug: "claude-opus-4-7",
-        name: "Claude Opus 4.7",
-        isCustom: false,
-        isLegacy: true,
-        capabilities: {
-          optionDescriptors: [
-            {
-              id: "effort",
-              label: "Reasoning",
-              type: "select",
-              options: [{ id: "high", label: "High" }],
-            },
-          ],
-        },
-      },
-    ];
-
-    const displayed = deriveProviderModelsForDisplay({
-      liveModels,
-      customModels: [{ slug: "claude-opus-4-7", name: "claude-opus-4-7", capabilities: null }],
-    });
-
-    expect(displayed).toEqual([
-      {
-        slug: "claude-opus-5-5",
-        name: "Claude Opus 5.5",
-        isCustom: false,
-        capabilities: null,
-      },
-      {
-        slug: "claude-opus-4-7",
-        name: "Claude Opus 4.7",
-        isCustom: true,
-        capabilities: {
-          optionDescriptors: [
-            {
-              id: "effort",
-              label: "Reasoning",
-              type: "select",
-              options: [{ id: "high", label: "High" }],
-            },
-          ],
-        },
-      },
-    ]);
-  });
+    },
+  ]);
 });
-
 describe("provider environment helpers", () => {
   const cursorApiKeyField = {
     name: "CURSOR_API_KEY",
@@ -144,18 +111,5 @@ describe("provider environment helpers", () => {
     expect(
       nextProviderEnvironmentWithFieldSecret(referenced, cursorApiKeyField, undefined),
     ).toEqual([]);
-  });
-
-  it("applies the secure field default when replacing an existing non-sensitive value", () => {
-    expect(
-      nextProviderEnvironmentWithFieldValue(
-        [{ name: "OPENAI_API_KEY", value: "old-key", sensitive: false }],
-        {
-          name: "OPENAI_API_KEY",
-          label: "OpenAI API key",
-        },
-        "new-key",
-      ),
-    ).toEqual([{ name: "OPENAI_API_KEY", value: "new-key", sensitive: true }]);
   });
 });

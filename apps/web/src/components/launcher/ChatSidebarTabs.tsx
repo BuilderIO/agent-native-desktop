@@ -30,7 +30,7 @@ function ChatSidebarTab(props: {
       active={active}
       name={name}
       overlayClose
-      className="relative min-w-20"
+      className="relative min-w-22"
       onClose={closable ? () => onClose(threadKey) : undefined}
     >
       <button
