@@ -216,31 +216,36 @@ export function CollapsedComposerStopAction({
     canInterrupt,
     canOperateThread,
   });
-  if (!showStop && stopPhase !== "landed") return children;
+  const guardLandedClick: MouseEventHandler = (event) => {
+    // A second tap where Stop was must not send the draft or resume the turn.
+    if (stopPhase === "landed") {
+      event.preventDefault();
+      event.stopPropagation();
+    }
+  };
+  if (!showStop) {
+    return (
+      <span className="contents" onClickCapture={guardLandedClick}>
+        {children}
+      </span>
+    );
+  }
   return (
     <span
       data-chat-composer-transition-actions="true"
       data-chat-composer-collapsed-controls="true"
       className="flex shrink-0 items-center gap-2"
-      onClickCapture={(event) => {
-        // A second tap where Stop was must not send the draft or resume the turn.
-        if (stopPhase === "landed") {
-          event.preventDefault();
-          event.stopPropagation();
-        }
-      }}
+      onClickCapture={guardLandedClick}
     >
-      {!showStop || hasSendableContent || isEditingQueuedMessage ? children : null}
-      {showStop ? (
-        <StopGenerationButton
-          stopPhase={stopPhase}
-          canOperateThread={canOperateThread}
-          insidePendingAction={false}
-          preserveComposerFocusOnPointerDown
-          onStopRequested={() => setStopPhase("pending")}
-          onInterrupt={onInterrupt}
-        />
-      ) : null}
+      {hasSendableContent || isEditingQueuedMessage ? children : null}
+      <StopGenerationButton
+        stopPhase={stopPhase}
+        canOperateThread={canOperateThread}
+        insidePendingAction={false}
+        preserveComposerFocusOnPointerDown
+        onStopRequested={() => setStopPhase("pending")}
+        onInterrupt={onInterrupt}
+      />
     </span>
   );
 }

@@ -62,6 +62,7 @@ function makeHarness(options: {
           return { response, checkboxChecked: false };
         }),
       showSaveDialog: () => Effect.succeedNone,
+      showMessageBoxSync: () => Effect.succeed(0),
       showErrorBox: () => Effect.void,
     });
 

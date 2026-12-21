@@ -1,7 +1,7 @@
 import { AppIcon, appTagsToPlainText, workspaceAppEntries } from "@agent-native/shell";
 import { discardComposerDraft } from "../../lib/discardComposerDraft";
 import { resolveOriginAppLabel, resolveThreadMetaLabel } from "../../lib/originAppLabel";
-import { SCRATCH_PROJECT_TITLE } from "../settings/ProjectSettingsPanel.logic";
+import { SCRATCH_PROJECT_TITLE } from "@t3tools/client-runtime/state/project-grouping";
 import type { ContextMenuSource } from "@t3tools/contracts";
 import { contextMenuSourceOf } from "../../contextMenuSource";
 import { assistantCitationsToPlainText } from "@t3tools/shared/assistantCitations";

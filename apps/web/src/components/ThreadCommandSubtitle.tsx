@@ -1,6 +1,6 @@
 import type { ProviderDriverKind } from "@t3tools/contracts";
 import type { ReactNode } from "react";
-import { SCRATCH_PROJECT_TITLE } from "./settings/ProjectSettingsPanel.logic";
+import { SCRATCH_PROJECT_TITLE } from "@t3tools/client-runtime/state/project-grouping";
 import { T } from "gt-react";
 import { FolderGit2Icon, FolderIcon, GitBranchIcon } from "lucide-react";
 import { ProjectFavicon, type ProjectFaviconProject } from "./ProjectFavicon";

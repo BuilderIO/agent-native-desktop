@@ -68,6 +68,7 @@ export function ComposerControlsBar(props: {
   showProviderUnavailable: boolean;
   onOpenProviderSetup: ChatComposerProps["onOpenProviderSetup"];
   onConnectAi: ChatComposerProps["onConnectAi"];
+  onAddProvider: (() => void) | undefined;
   providerCatalogPending: boolean;
   isSendBusy: boolean;
   multipleModelsEnabled: boolean;
@@ -112,6 +113,7 @@ export function ComposerControlsBar(props: {
     showProviderUnavailable,
     onOpenProviderSetup,
     onConnectAi,
+    onAddProvider,
     providerCatalogPending,
     isSendBusy,
     multipleModelsEnabled,
@@ -246,6 +248,7 @@ export function ComposerControlsBar(props: {
       onOpenChange={onModelPickerOpenChange}
       getModelDisabledReason={getModelDisabledReason}
       onOpenProviderSetup={onOpenProviderSetup}
+      {...(onAddProvider ? { onAddProvider } : {})}
     />
   );
   return showProviderUnavailable ? (
