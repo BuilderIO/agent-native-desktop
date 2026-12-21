@@ -152,6 +152,7 @@ interface ComposerDraftWrite {
 let composerDraftLoadedState: PersistedComposerDraftStoreState | null = null;
 let composerDraftLastWrite: ComposerDraftWrite | null = null;
 let composerDraftPendingWrite: ComposerDraftWrite | null = null;
+let composerDraftLastWriteFailed = false;
 // Drafts sent or cleared here since the last save. What is typed next is a new message,
 // so it must not take over images another tab saved for the old one. A draft restored
 // unchanged (undo, failed send) equals the last save and is skipped like any unedited draft.
@@ -322,6 +323,7 @@ const composerDebouncedStorage = createDeferredStorage<StorageValue<ComposerPers
       }
     },
     setItem: (name, text) => {
+      composerDraftLastWriteFailed = false;
       try {
         composerDraftBaseStorage.setItem(name, text);
         if (composerDraftPendingWrite?.text === text) {
@@ -329,6 +331,7 @@ const composerDebouncedStorage = createDeferredStorage<StorageValue<ComposerPers
           for (const key of composerDraftPendingWrite.cleared) composerDraftClearedKeys.delete(key);
         }
       } catch {
+        composerDraftLastWriteFailed = true;
         // Leave composerDraftLastWrite unchanged so attachment verification detects failed writes.
       }
     },
@@ -348,9 +351,10 @@ const composerDebouncedStorage = createDeferredStorage<StorageValue<ComposerPers
 );
 
 export function flushComposerDrafts(): boolean {
+  composerDraftLastWriteFailed = false;
   try {
     composerDebouncedStorage.flush();
-    return true;
+    return !composerDraftLastWriteFailed;
   } catch {
     return false;
   }
