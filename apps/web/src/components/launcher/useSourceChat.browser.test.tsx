@@ -20,6 +20,7 @@ import { useSourceChat } from "./useSourceChat";
 
 const fixtures = vi.hoisted(() => ({
   connected: true,
+  connectAI: vi.fn(async () => true),
   prepare: undefined as Promise<void> | undefined,
   preparing: vi.fn(),
   pending: undefined as Promise<void> | undefined,
@@ -67,6 +68,12 @@ vi.mock(import("../../state/environments"), async (original) => ({
     }) as never,
 }));
 vi.mock("../../state/use-atom-command", () => ({ useAtomCommand: () => fixtures.create }));
+
+// The local project connection can drop independently of the user's AI connection.
+vi.mock("./installSession", async (load) => ({
+  ...(await load<typeof import("./installSession")>()),
+  connectForCustomization: fixtures.connectAI,
+}));
 
 vi.mock(import("./sourceClient"), async (original) => ({
   ...(await original()),
@@ -119,6 +126,11 @@ it("resumes the unsent mod for the same managed project while ordinary chats sta
   const store = useComposerDraftStore.getState();
   using cleanup = new DisposableStack();
   cleanup.defer(() => setEditor(null));
+  fixtures.connectAI.mockResolvedValueOnce(false);
+  await open.click();
+  expect(fixtures.connectAI).toHaveBeenCalledExactlyOnceWith("figcraft", "FigCraft");
+  expect(fixtures.preparing).not.toHaveBeenCalled();
+  expect(fixtures.create).not.toHaveBeenCalled();
   await open.click();
   await vi.waitFor(() =>
     expect(fixtures.create).toHaveBeenCalledExactlyOnceWith({

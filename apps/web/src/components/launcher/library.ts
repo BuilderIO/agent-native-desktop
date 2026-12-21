@@ -1,7 +1,7 @@
 import { plannotatorHint } from "~/lib/plannotatorHint";
 import type { AppManageResult, ClientTelemetryProperties } from "@t3tools/contracts";
 import type { AnyRouter } from "@tanstack/react-router";
-import type { AppInstall } from "./installChat";
+import type { CatalogInstall } from "./installSession";
 import {
   defaultMods,
   hasEditorRecommendations,
@@ -115,11 +115,7 @@ const opendawApp: ArtcraftApp = {
   id: "opendaw",
   name: "openDAW",
   get summary() {
-    return m(
-      msg(
-        "Compose, sequence and mix music in a multitrack studio. The first build needs Node 23+ and Rust nightly with wasm32.",
-      ),
-    );
+    return m(msg("Compose, sequence and mix music in a multitrack studio."));
   },
   get category() {
     return m(msg({ context: "application category" })`Music`);
@@ -621,6 +617,7 @@ type Session = {
   choosing: string | null;
   error: string;
   retry?: (() => void) | undefined;
+  fixWithAI?: (() => void) | undefined;
   // The draft route stays attached when both panels are closed or Mods is open.
   sideChat: boolean;
   styleWorkspace: string | null;
@@ -826,7 +823,10 @@ function patch(next: Partial<Session>, options?: { requireSave: true }) {
     selection++;
     next.opening = null;
   }
-  if ("error" in next && !next.error) next.retry = undefined;
+  if ("error" in next) {
+    if (!next.error) next.retry = undefined;
+    next.fixWithAI ??= undefined;
+  }
   if ("active" in next) {
     selection++;
     next.styleWorkspace ??= null;
@@ -1063,6 +1063,9 @@ export function setPickerOpen(open: boolean) {
   if (session.pickerOpen === open) return;
   selection++;
   patch({ pickerOpen: open });
+}
+export function showInstallFailure(name: string, retry: () => void, fixWithAI: () => void) {
+  patch({ error: m(msg`Could not install ${{ name }}.`), retry, fixWithAI });
 }
 export function clearError() {
   patch({ error: "" });
@@ -1881,6 +1884,7 @@ async function acquireCatalogApp(
   action: AppAcquireAction,
   visible: () => boolean,
   signal?: AbortSignal,
+  direct = false,
 ) {
   if (!app || !canLaunch(app) || (action === "get" && !canGet(app)))
     return { status: "unavailable" as const };
@@ -1908,6 +1912,7 @@ async function acquireCatalogApp(
     action,
     current: visible,
     signal,
+    direct,
     reportIssue: (message) => {
       issue = message;
     },
@@ -1962,7 +1967,7 @@ export type ContinueInstall = (visible: () => boolean) => ReturnType<typeof acqu
 
 type StoreInstall = {
   current: () => boolean;
-  install: AppInstall;
+  install: CatalogInstall;
   restore?: (signal: AbortSignal) => Promise<boolean>;
 };
 
@@ -2001,11 +2006,10 @@ function measureGet(
   };
 }
 
-// A click reserves progress only. Only the matching agent tool receives the installer.
-// A completed provider turn alone is never evidence that an app was installed.
+// Both a direct Get and an agent tool must produce a verified host receipt.
 async function runStoreInstall(
   id: string,
-  install: AppInstall,
+  install: CatalogInstall,
   run: ContinueInstall,
   verified: () => boolean,
 ): Promise<boolean> {
@@ -2113,7 +2117,7 @@ async function runStoreInstall(
 
 export function acquireWorkspace(
   app: ShellAppEntry,
-  install: AppInstall,
+  install: CatalogInstall,
   open: () => void | Promise<boolean | void>,
 ) {
   if (!isWorkspaceApp(app) || !app.catalogId || !firstPartyStoreApps.has(app.catalogId)) {
@@ -2173,6 +2177,7 @@ export async function acquire(
     | {
         action: "get" | "open";
         reportIssue: (message: string) => void;
+        direct?: boolean;
         current: () => boolean;
         signal?: AbortSignal | undefined;
       },
@@ -2189,7 +2194,7 @@ export async function acquire(
       async (visible) => {
         if (input.restore && !(await input.restore(install.signal)))
           return { status: "declined" as const, detail: app.name };
-        return acquireCatalogApp(app, "get", visible, install.signal);
+        return acquireCatalogApp(app, "get", visible, install.signal, "direct" in install);
       },
       () => isAppInstalled(app.id),
     );
@@ -2362,10 +2367,10 @@ export async function acquire(
         rememberStore?.();
         if (current) {
           recordLaunch(app.id);
-          setEditor(app.id, !!chatRequest);
+          setEditor(app.id, !!chatRequest && !chatRequest.direct);
         } else {
           openTab(app, { url: "", version, checkedAt: Date.now() });
-          if (chatRequest) revealEditorChat();
+          if (chatRequest && !chatRequest.direct) revealEditorChat();
         }
       };
       if (action === "check") {
@@ -2388,6 +2393,14 @@ export async function acquire(
           listing?.version ??
           "";
         readiness?.resolve(true);
+        if (chatRequest?.direct) {
+          // Show the app’s mods without launching its external window or starting a chat.
+          rememberInstall(app, { url: "", version, checkedAt: Date.now() });
+          getOutcome = isAppInstalled(app.id) ? "installed" : "unverified";
+          if (!stillHere()) return "superseded" as const;
+          if (getOutcome === "installed") present(version);
+          return;
+        }
         if (beforeOpen && stillHere()) await beforeOpen();
         if (stillHere()) {
           setGetStage(app.id, "opening");

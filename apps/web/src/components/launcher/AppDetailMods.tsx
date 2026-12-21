@@ -95,7 +95,12 @@ function ReviewedCards({
 
 export { ReviewedCard } from "./SidebarModCard";
 
-export function AppDetailMods(props: { app: ArtcraftApp; reviewed: ReviewedMods | undefined }) {
+type DetailModsProps = {
+  app: ArtcraftApp;
+  reviewed: ReviewedMods | undefined;
+  customizeSlot?: HTMLSpanElement | null;
+};
+export function AppDetailMods(props: DetailModsProps) {
   return (
     <ModCollection>
       <AppModList {...props} />
@@ -103,7 +108,7 @@ export function AppDetailMods(props: { app: ArtcraftApp; reviewed: ReviewedMods 
   );
 }
 
-function AppModList({ app, reviewed }: { app: ArtcraftApp; reviewed: ReviewedMods | undefined }) {
+function AppModList({ app, reviewed, customizeSlot }: DetailModsProps) {
   const gt = useGT();
   const { library } = useLibrary();
   const installed = library.installed[app.id];
@@ -116,7 +121,14 @@ function AppModList({ app, reviewed }: { app: ArtcraftApp; reviewed: ReviewedMod
     return <LocalWebDetailMods appId={app.id} />;
   if (isNativeApp(app) && canLaunch(app)) {
     if (isExternalNativeApp(app))
-      return <NativeExternalDetailMods key={app.id} appId={app.id} appName={app.name} />;
+      return (
+        <NativeExternalDetailMods
+          key={app.id}
+          appId={app.id}
+          appName={app.name}
+          customizeSlot={customizeSlot}
+        />
+      );
     if (app.id === "mailspring") return <MailspringDetailMods />;
     return app.id === "appflowy" ? <AppFlowyDetailMods /> : <DBeaverDetailMods />;
   }

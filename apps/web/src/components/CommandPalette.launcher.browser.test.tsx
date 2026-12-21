@@ -13,6 +13,7 @@ import { CommandPalette } from "./CommandPalette";
 import {
   acquire,
   editors,
+  isWorkspaceInstalled,
   requestStoreDetail,
   setWorkspaceInstalled,
   useLibrary,
@@ -145,7 +146,7 @@ it("hands a workspace Get to the Store once without registering, opening or repl
   expect(acquire).not.toHaveBeenCalled();
 });
 
-it("asks to connect AI for Calendar and leaves it uninstalled after dismissal", async () => {
+it("gets Calendar once without connecting AI and offers Open on the next visit", async () => {
   launcher();
   using cleanup = new DisposableStack();
   const read = appAtomRegistry.get.bind(appAtomRegistry);
@@ -176,21 +177,21 @@ it("asks to connect AI for Calendar and leaves it uninstalled after dismissal", 
     { router: "/" },
   );
   await selectCalendar("Get");
-  await vi.waitFor(() => expect(readConnectAi()?.context).toContain("Calendar"));
+  await vi.waitFor(() => expect(open).toHaveBeenCalledExactlyOnceWith(calendar));
+  expect(isWorkspaceInstalled(calendar)).toBe(true);
+  expect(readConnectAi()).toBeNull();
+  await expect
+    .element(screen.getByRole("button", { name: /Open .*Calendar/ }).first())
+    .toBeVisible();
   openCommandPalette({});
   const input = page.getByRole("combobox");
   await expect.element(input).toHaveFocus();
   await input.fill("calendar");
   await expect
-    .element(page.getByRole("option").filter({ hasText: /Calendar.*Get/ }))
-    .not.toBeInTheDocument();
-  await userEvent.keyboard("{Escape}");
-  closeConnectAi();
-  await expect
-    .element(screen.getByRole("button", { name: /Get .*Calendar/ }).first())
+    .element(page.getByRole("option").filter({ hasText: /Calendar.*Open/ }))
     .toBeVisible();
-  expect(readConnectAi()).toBeNull();
-  expect(open).not.toHaveBeenCalled();
+  await userEvent.keyboard("{Escape}");
+  expect(open).toHaveBeenCalledOnce();
   expect(openWorkspaceApp).not.toHaveBeenCalled();
 });
 

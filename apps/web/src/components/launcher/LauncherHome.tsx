@@ -33,7 +33,7 @@ import {
   type ShellAppEntry,
 } from "@agent-native/shell";
 import type { ArtcraftApp } from "@agent-native/shell/artcraftCatalog";
-import { isSourceEditableEditor } from "@agent-native/shell/editorSources";
+import { isolatedSourceTabs, isSourceEditableEditor } from "@agent-native/shell/editorSources";
 import { isDeveloperToolApp } from "./developerToolsCatalog";
 import { T, useGT, useMessages, plural, part } from "gt-react";
 import {
@@ -548,6 +548,7 @@ function Detail({
   const resolveMessage = useMessages();
   const tagline = desktopPromoIds.includes(app.id) ? featuredPitch(app.id) : undefined;
   const installed = library.installed[app.id];
+  const [customizeSlot, setCustomizeSlot] = useState<HTMLSpanElement | null>(null);
   const pinned = library.pins.includes(app.id);
   const sourceApp = app.id === t3App.id;
   const nativeApp = isNativeApp(app);
@@ -578,8 +579,9 @@ function Detail({
             </p>
           </div>
           {hasAction(app, !!installed, reviewed) ? (
-            <div className="@md:mt-3">
+            <div className="flex flex-wrap items-center gap-2 @md:mt-3">
               <AppAction app={app} reviewed={reviewed} prominent />
+              {installed && nativeExternalListing(app.id) ? <span ref={setCustomizeSlot} /> : null}
             </div>
           ) : null}
         </div>
@@ -600,7 +602,13 @@ function Detail({
       <StoreCapability app={app} importing={!installed && canImportEditor(app)} />
       <AppDetailTabs
         name={app.name}
-        mods={<AppDetailMods app={app} reviewed={eligible ? reviewed : undefined} />}
+        mods={
+          <AppDetailMods
+            app={app}
+            reviewed={eligible ? reviewed : undefined}
+            customizeSlot={customizeSlot}
+          />
+        }
       >
         <div className="flex flex-wrap items-center justify-around gap-3 border-y py-4 text-xs text-muted-foreground">
           <GitHubStars app={app} />
@@ -651,13 +659,15 @@ function Detail({
                               : gt`Requires Agent-Native on an Apple silicon Mac`
                             : localPackage(app)
                               ? gt`Desktop download · ${{ version: installed?.version ?? app.web!.version }}`
-                              : isLocalBuild(app) || (!app.url && canOpenSourceEdition(app))
-                                ? gt`Built on this device`
-                                : app.url
-                                  ? editionLabel
-                                  : app.web
-                                    ? gt`Requires Agent-Native desktop`
-                                    : gt`Source only`}
+                              : isolatedSourceTabs.has(app.id)
+                                ? gt`Local app`
+                                : isLocalBuild(app) || (!app.url && canOpenSourceEdition(app))
+                                  ? gt`Built on this device`
+                                  : app.url
+                                    ? editionLabel
+                                    : app.web
+                                      ? gt`Requires Agent-Native desktop`
+                                      : gt`Source only`}
           </span>
         </div>
         {localPackage(app) && <EditorPackageDetails app={app} reviewed={reviewed} />}
@@ -732,6 +742,7 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
     error,
     active,
     retry,
+    fixWithAI,
     requestedDetail,
     newApp,
   } = useLibrary();
@@ -1658,6 +1669,11 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
               <div className="flex items-center gap-2">
                 <CircleAlertIcon className="size-4 shrink-0" />
                 <span className="flex-1 break-words">{errorText.summary}</span>
+                {fixWithAI ? (
+                  <Button variant="ghost-muted" size="sm" disabled={!!busy} onClick={fixWithAI}>
+                    {gt`Fix with AI`}
+                  </Button>
+                ) : null}
                 {retry ? (
                   <Button variant="outline" size="sm" disabled={!!busy} onClick={retry}>
                     {gt`Retry`}

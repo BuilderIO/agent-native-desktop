@@ -2,7 +2,7 @@ import { useStoreGet } from "./storeGet";
 import type { ShellAppEntry } from "@agent-native/shell/appProfile";
 import { useRouter } from "@tanstack/react-router";
 import { useGT } from "gt-react";
-import { startAppInstall } from "./installChat";
+import { startCatalogInstall } from "./installSession";
 import { acquireWorkspace, useLibrary } from "./library";
 import { AppGetProgress } from "./AppGetProgress";
 import { StoreActionButton } from "./StoreActionButton";
@@ -30,9 +30,8 @@ export function WorkspaceGet({
     if (pending) return;
     if (installed) return open();
     const location = router?.state.location;
-    const install = startAppInstall(id, () => router?.state.location === location, {
+    const install = startCatalogInstall(id, () => router?.state.location === location, {
       router,
-      fromEditor: false,
       workspace: app,
       name,
     });

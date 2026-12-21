@@ -18,6 +18,9 @@ import {
   editors,
   pendingAppSetup,
   rememberNativeInstall,
+  requestStoreDetail,
+  selectLauncherPage,
+  removeEditor,
   setEditor,
   visibleChatEditor,
 } from "./library";
@@ -175,6 +178,70 @@ async function docsLauncher(providers: readonly (typeof CODEX_PROVIDER)[]) {
     [Symbol.asyncDispose]: () => resources.disposeAsync(),
   };
 }
+
+it("keeps the mods page full width after Get without AI until a mod is selected", async () => {
+  const app = editors.find((app) => app.id === "ghostty")!;
+  let installed = false;
+  native.source.mockImplementation(async ({ action, id }) => {
+    if (id !== app.id) return {};
+    if (action === "nativeExternalInstall") installed = true;
+    return {
+      nativeExternal: {
+        id,
+        editableWorkspace: "/profile/ghostty",
+        installed,
+        supported: true,
+        verified: true,
+        source: "managed",
+        running: false,
+        version: "1.4.0",
+        mods: nativeExternalListing(id)!.mods.map((mod) => ({ ...mod, enabled: false })),
+      },
+    };
+  });
+  setExploringWithoutAI(true);
+  try {
+    await using launcher = await docsLauncher([]);
+    requestStoreDetail(app.id);
+    await launcher.router.navigate({ to: "/", hash: "store" });
+    await page.getByRole("button", { name: "Get Ghostty" }).first().click();
+    await vi.waitFor(() => expect(launcher.router.state.location.pathname).not.toBe("/"));
+    await expect
+      .element(page.getByRole("heading", { name: "Customize Ghostty with mods" }))
+      .toBeVisible();
+    expect(visibleChatEditor()).toBeNull();
+    expect(native.source).not.toHaveBeenCalledWith({ action: "nativeExternalLaunch", id: app.id });
+    await page.getByRole("button", { name: "Get Fix errors" }).first().click();
+    const chooser = page.getByRole("region", { name: "Connect AI" });
+    await expect.element(chooser).toBeVisible();
+    expect(chooser.element().closest("[data-app-split-chat]")).toBeTruthy();
+    expect(chooser.element().textContent).toContain(
+      "Choose an account to add “Fix errors” to Ghostty.",
+    );
+    await chooser.getByRole("button", { name: "Close", exact: true }).click();
+    expect(visibleChatEditor()).toBeNull();
+    await page.getByRole("button", { name: "Build your own mod" }).click();
+    await expect.element(chooser.getByText("Customize Ghostty", { exact: true })).toBeVisible();
+    await chooser.getByRole("button", { name: "Close", exact: true }).click();
+    expect(native.source).not.toHaveBeenCalledWith({
+      action: "nativeExternalPrepareEdit",
+      id: app.id,
+    });
+    await page.getByRole("button", { name: "Open Ghostty" }).first().click();
+    await vi.waitFor(() =>
+      expect(native.source).toHaveBeenCalledWith({ action: "nativeExternalLaunch", id: app.id }),
+    );
+    expect(native.source.mock.calls.some(([r]) => r.action === "nativeExternalSetMod")).toBe(false);
+    expect(launcher.sent()).toHaveLength(0);
+  } finally {
+    requestStoreDetail(null);
+    selectLauncherPage("home");
+    closeEditor(app.id);
+    await removeEditor(app);
+    native.source.mockReset();
+    setExploringWithoutAI(false);
+  }
+});
 
 it("opens the managed Ghostty chat once and shares only a requested selection", async () => {
   native.source.mockClear();

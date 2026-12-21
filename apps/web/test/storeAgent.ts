@@ -4,17 +4,22 @@ import type { AppInstall } from "../src/components/launcher/installChat";
 
 // Component suites exercise the native claim as a connected provider. The actual
 // connection, thread authorization and turn lifecycle have their own integration tests.
-vi.mock("../src/components/launcher/installSession", () => ({
-  claimInstallApp: () => undefined,
-  isInstallThread: (thread: ScopedThreadRef) => thread.threadId === "install",
-  claimInstallMod: () => true,
-  importForInstall: vi.fn(),
-  pendingAppInstall: () => undefined,
-  resolveAppInstallThread: async () => null,
-  subscribeInstalls: () => () => {},
-  installVersion: () => 0,
-  sessionForThread: () => undefined,
-  startAppInstall(
+vi.mock("../src/components/launcher/installSession", () => {
+  return {
+    claimInstallApp: () => undefined,
+    isInstallThread: (thread: ScopedThreadRef) => thread.threadId === "install",
+    claimInstallMod: () => true,
+    importForInstall: vi.fn(),
+    pendingAppInstall: () => undefined,
+    resolveAppInstallThread: async () => null,
+    subscribeInstalls: () => () => {},
+    installVersion: () => 0,
+    sessionForThread: () => undefined,
+    connectForCustomization: async () => true,
+    startCatalogInstall: startAppInstall,
+    startAppInstall,
+  };
+  function startAppInstall(
     app: string,
     current: () => boolean,
     { modId }: { modId?: string } = {},
@@ -55,5 +60,5 @@ vi.mock("../src/components/launcher/installSession", () => ({
         return !controller.signal.aborted;
       },
     };
-  },
-}));
+  }
+});
