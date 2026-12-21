@@ -62,7 +62,7 @@ export function ConnectAiDialogHost() {
           side="top"
           sideOffset={8}
           padding="none"
-          width="sm"
+          width="md"
         >
           {setup}
         </PopoverPopup>

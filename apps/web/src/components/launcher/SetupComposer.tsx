@@ -110,6 +110,8 @@ function SetupComposer({
     if (connecting.current) return;
     connecting.current = true;
     const anchor = shell.current?.querySelector<HTMLElement>("[data-chat-provider-unavailable]");
+    // Keyboard submission can leave the anchor clipped, which hides the account picker.
+    anchor?.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "instant" });
     return connectForCustomization(appId, name, anchor ?? undefined).finally(() => {
       connecting.current = false;
     });

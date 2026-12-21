@@ -343,6 +343,9 @@ it("keeps the newly connected model on the first Store customization", async () 
     await expect
       .element(page.getByRole("button", { name: "Open Ghostty", exact: true }).first())
       .toBeVisible();
+    // Enter can submit with the prompt visible but its Connect AI button below the fold.
+    await page.viewport(1240, 630);
+    prompt.element().scrollIntoView({ block: "end", behavior: "instant" });
     await prompt.click();
     using _bridge = desktopLauncherBridge();
     await insertText("Suggest three themes.");
@@ -397,6 +400,9 @@ it("keeps the newly connected model on the first Store customization", async () 
       .element(page.getByRole("button", { name: "GPT-6.3 Astra, Medium" }).first())
       .toBeVisible();
   } finally {
+    useComposerDraftStore
+      .getState()
+      .clearDraftThread(DraftId.make("store-setup:" + ENVIRONMENT_ID + ":ghostty"));
     useComposerDraftStore.setState({ stickyActiveProvider, stickyModelSelectionByProvider });
     requestStoreDetail(null);
     selectLauncherPage("home");
