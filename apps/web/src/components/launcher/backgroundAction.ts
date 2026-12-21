@@ -76,7 +76,14 @@ function saved(target: Target) {
 }
 export function useBackgroundAction(target: Target) {
   const [prior] = useLocalStorage(key(target), null, record);
-  return prior;
+  if (!prior) return null;
+  // A saved chat can outlive both the request and the launcher process.
+  const environmentId = readPrimaryEnvironmentId();
+  const running =
+    prior.status === "started" &&
+    !!environmentId &&
+    active.has(scopedThreadKey({ environmentId, threadId: prior.threadId }));
+  return { ...prior, running };
 }
 export function hasBackgroundAction(target: Target) {
   return !!saved(target);
@@ -307,7 +314,6 @@ async function dispatch(
     )
       return false;
     thread = ref;
-    save("started");
     unsubscribe = appAtomRegistry.subscribe(
       environmentThreadShells.quietThreadShellAtom(ref),
       (shell) => {
@@ -315,8 +321,9 @@ async function dispatch(
           controller.abort();
       },
     );
-    request.onThread?.(ref);
     active.set(scopedThreadKey(ref), { target: request, claim });
+    save("started");
+    request.onThread?.(ref);
     return true;
   }
   let receipt: Result | undefined;

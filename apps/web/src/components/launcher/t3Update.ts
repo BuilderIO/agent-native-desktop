@@ -54,7 +54,7 @@ async function applyT3(automatic: boolean, signal: AbortSignal): Promise<T3Updat
   }
 }
 
-export async function requestT3Update(mode: Mode) {
+export async function requestT3Update(mode: Mode, onMacThread?: () => void) {
   const mac = mode === "mac";
   let bound = false;
   const result = await runBackgroundAction({
@@ -64,7 +64,7 @@ export async function requestT3Update(mode: Mode) {
     title: mac ? m(msg("Update Mac app")) : m(msg`Update ${{ name: T3_APP_NAME }}`),
     retryable: mode !== "automatic",
     onThread(thread) {
-      if (mac) return;
+      if (mac) return onMacThread?.();
       bound = true;
       beginReplay(thread);
     },
