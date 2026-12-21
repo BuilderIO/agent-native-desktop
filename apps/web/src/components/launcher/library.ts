@@ -1536,8 +1536,11 @@ function openTab(app: ArtcraftApp, result: Edition, openingJobs?: ReadonlySet<st
   });
 }
 
-export const subscribePhoneEdits = (listener: (input: unknown) => Promise<string | undefined>) =>
-  runtime?.onPhoneEdit?.(listener);
+export const subscribePhoneEdits = (router: AnyRouter) =>
+  runtime?.onPhoneEdit?.(async (request) => {
+    const { startPhoneEdit } = await import("./phoneEdit");
+    return startPhoneEdit(router, request);
+  });
 
 export function subscribeLauncherControl(
   visible: (command: LauncherControl) => boolean,

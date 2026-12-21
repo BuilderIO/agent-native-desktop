@@ -1,6 +1,6 @@
 // What the PostHog page may ask of the shell once it is signed in: start, cancel and end a sign-in,
 // and read the project through a proxy that adds the access token. The page never sees the token.
-// Every route here refuses a request the main process did not stamp as coming from the PostHog frame.
+// Desktop requests need the PostHog frame stamp. A paired phone has a separate read-only route.
 import { posthogConfigScript, posthogPreflight } from "./PosthogShell.ts";
 import { type PosthogRequestGate } from "./PosthogRequestGate.ts";
 import {
@@ -234,7 +234,7 @@ export function createPosthogHost(
         (!READ_METHODS.has(request.method) &&
           !(
             request.method === "POST" &&
-            /^\/api\/(?:projects|environments)\/[^/]+\/query\/?$/.test(path)
+            /^\/api\/(?:projects|environments)\/(?:[0-9]+|@current)\/query\/?$/.test(path)
           ))
       )
         return new Response(null, { status: 403 });

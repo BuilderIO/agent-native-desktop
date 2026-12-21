@@ -15,15 +15,17 @@ import { modJobGateway } from "./modJobGateway";
 import { editorSourceBusy } from "./prepareAttachedSource";
 import { sourceEditor } from "./editorFeatureRequest";
 
-const isEditPhoneApp = Schema.is(EditPhoneApp);
+const isRequest = Schema.is(Schema.Struct({ input: EditPhoneApp, deadline: Schema.Number }));
 let starting = false;
 
 /** Only the shell receives this IPC. A phone cannot select a project, model, permission or checkout. */
-export async function startPhoneEdit(router: AnyRouter, input: unknown) {
-  if (starting || !isEditPhoneApp(input)) return;
+export async function startPhoneEdit(router: AnyRouter, request: unknown) {
+  if (starting || !isRequest(request)) return;
+  const { input, deadline } = request;
   const environmentId = appAtomRegistry.get(localEnvironmentIdAtom);
   const editor = sourceEditor(input.id);
   const local = () =>
+    Date.now() < deadline &&
     environmentId === readPrimaryEnvironmentId() &&
     environmentId === appAtomRegistry.get(localEnvironmentIdAtom);
   if (!environmentId || !editor || !local()) return;

@@ -637,14 +637,7 @@ export function LauncherSurface({
   const chatHidden = opening ? !opening.chat : !isChatShown({ panel, modsBesideChat });
   const router = useRouter();
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Only the desktop launcher handles a paired phone's editing request.
-  useLayoutEffect(
-    () =>
-      subscribePhoneEdits(async (input) => {
-        const { startPhoneEdit } = await import("./phoneEdit");
-        return startPhoneEdit(router, input);
-      }),
-    [router],
-  );
+  useLayoutEffect(() => subscribePhoneEdits(router), [router]);
   const allowControl = useStableCallback(
     (command: LauncherControl) =>
       !listing &&

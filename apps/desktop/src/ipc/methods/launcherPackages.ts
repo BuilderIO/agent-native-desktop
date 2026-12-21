@@ -18,6 +18,7 @@ import type { CommunityTransport } from "../../electron/CommunityApps.ts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { artcraftCatalog } from "@agent-native/shell/artcraftCatalog";
 import { skylineRelease, skylineSource } from "@agent-native/shell/skylineSource";
+import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -479,6 +480,7 @@ export const installLauncherPackages = Effect.fn("desktop.ipc.launcherPackages")
                     return;
                   const { MessageChannelMain } = await import("electron");
                   const { port1, port2 } = new MessageChannelMain();
+                  const deadline = (await runPromise(Clock.currentTimeMillis)) + 30_000;
                   const timeout = AbortSignal.timeout(30_000);
                   return new Promise<PhoneAppChat | undefined>((resolve) => {
                     const stop = () => resolve(undefined);
@@ -490,9 +492,11 @@ export const installLauncherPackages = Effect.fn("desktop.ipc.launcherPackages")
                       else stop();
                     });
                     port1.start();
-                    main.webContents.mainFrame.postMessage(LAUNCHER_PHONE_EDIT_CHANNEL, input, [
-                      port2,
-                    ]);
+                    main.webContents.mainFrame.postMessage(
+                      LAUNCHER_PHONE_EDIT_CHANNEL,
+                      { input, deadline },
+                      [port2],
+                    );
                   }).finally(() => port1.close());
                 },
               }
