@@ -36,7 +36,7 @@ import { Button } from "../ui/button";
 import { Spinner } from "../ui/spinner";
 import { setEditor, useLibrary } from "./library";
 import { editableAppProject } from "~/lib/editableAppProject";
-import { resolveAppInstallThread } from "./installSession";
+import { hasAppProvider, resolveAppInstallThread } from "./installSession";
 import { isExternalNativeApp } from "./nativeExternalClient";
 import { LauncherHome } from "./LauncherHome";
 
@@ -152,7 +152,7 @@ function AppRecent({
     const saved = readThreadLayout(key);
     if (saved && !useLauncherThreads.getState().has(key)) visitThreadTabs(key, saved);
     const chat =
-      native ||
+      (native && hasAppProvider()) ||
       (openingJobs && bindOpeningModJobs(modJobStore, openingJobs, ref)) ||
       (useLauncherThreads.getState().get(key)?.chat ??
         (!!entry && currentWorkspaceAppMode() === "panel"));

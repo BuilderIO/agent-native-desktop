@@ -50,6 +50,7 @@ import { modJobGateway } from "./modJobGateway";
 import { preferredAppChoice } from "./sourceAgent";
 
 type Options = {
+  repairRequested?: boolean;
   batchable?: boolean | undefined;
   sourceMod?: boolean | undefined;
   nativeMod?: boolean | undefined;
@@ -93,6 +94,8 @@ type Item = {
   messageIds?: string[] | undefined;
 };
 type Session = {
+  modName?: string | undefined;
+  repairRequested?: boolean | undefined;
   batch?: ModBatch | undefined;
   connection: number;
   nativeTurns?: Set<Item>;
@@ -369,7 +372,14 @@ function sameAccount(a: ReturnType<typeof account>, b: ReturnType<typeof account
 
 // A connection belongs to the entire pending selection. Closing the dialog withdraws that
 // selection before a tool can claim it. Do not replace another app's account picker.
-async function prompt(session: Session, signal: AbortSignal) {
+async function prompt(
+  session: Pick<
+    Session,
+    "name" | "returnedTo" | "router" | "repairRequested" | "modName" | "appId"
+  >,
+  signal: AbortSignal,
+  customize = false,
+) {
   const environmentId = readPrimaryEnvironmentId();
   if (!environmentId || signal.aborted) return;
   while (readConnectAi() && !signal.aborted) {
@@ -391,7 +401,27 @@ async function prompt(session: Session, signal: AbortSignal) {
   let leaveSettings: (() => void) | undefined;
   requestConnectAi({
     environmentId,
-    context: m(msg`Connect AI to finish installing ${{ name: session.name }}`),
+    appId: session.appId,
+    context: session.modName
+      ? m(msg("Connect AI"))
+      : customize
+        ? m(msg`Customize ${{ name: session.name }}`)
+        : m(msg`Connect AI to finish installing ${{ name: session.name }}`),
+    description: session.modName
+      ? m(msg`Choose an account to add “${{ mod: session.modName }}” to ${{ app: session.name }}.`)
+      : customize
+        ? m(
+            msg(
+              "Connect AI to describe the changes you want. You can keep using the app without AI.",
+            ),
+          )
+        : session.repairRequested
+          ? m(
+              msg(
+                "The agent can check what went wrong and try the install again. You can also retry without AI.",
+              ),
+            )
+          : undefined,
     onMoreProviders(router) {
       if (signal.aborted || readConnectAi() !== request) return;
       const origin = router.state.location.href;
@@ -1045,6 +1075,8 @@ export function startAppInstall(appId: string, current: () => boolean, options: 
           : (options.name ?? appId));
     session = {
       connection: 0,
+      modName: options.modId ? options.name : undefined,
+      repairRequested: options.repairRequested,
       get active() {
         return activeInstall(this);
       },
@@ -1255,3 +1287,49 @@ export function startAppInstall(appId: string, current: () => boolean, options: 
   };
 }
 export type AppInstall = ReturnType<typeof startAppInstall>;
+
+export function hasAppProvider() {
+  return !!selection();
+}
+
+// Only an explicit catalog Get can run the host installer without an agent.
+// Repository imports, edits, mods and requested repairs still need a scoped turn.
+export function startCatalogInstall(
+  appId: string,
+  current: () => boolean,
+  options: Pick<Options, "router" | "workspace" | "name">,
+  repair = false,
+) {
+  if (repair || hasAppProvider()) {
+    return startAppInstall(appId, current, {
+      ...options,
+      fromEditor: false,
+      repairRequested: repair,
+    });
+  }
+  const controller = new AbortController();
+  const environment = readPrimaryEnvironmentId();
+  return {
+    direct: true as const,
+    signal: controller.signal,
+    current: () => current() && environment === readPrimaryEnvironmentId(),
+    cancel: () => controller.abort(),
+    failureCategory: undefined,
+    firstRecovery: undefined,
+    finish: (outcome: Outcome) => {
+      if (outcome === "cancelled") controller.abort();
+    },
+    run: async (resume: ContinueInstall, verified: () => boolean) => {
+      if (controller.signal.aborted) return false;
+      const result = await resume(() => true);
+      if (result.status === "declined") controller.abort();
+      return !controller.signal.aborted && verified();
+    },
+  };
+}
+export type CatalogInstall = ReturnType<typeof startCatalogInstall>;
+
+export async function connectForCustomization(appId: string, name: string) {
+  if (hasAppProvider()) return true;
+  return !!(await prompt({ appId, name }, new AbortController().signal, true));
+}

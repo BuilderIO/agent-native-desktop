@@ -7,12 +7,13 @@ import { act, render } from "../../../test/render";
 import { TooltipProvider } from "../ui/tooltip";
 import { showThreadTab, useLauncherThreads } from "~/launcherThreadTabs";
 import { LauncherLanding } from "./LauncherLanding";
-import { resolveAppInstallThread } from "./installSession";
+import { hasAppProvider, resolveAppInstallThread } from "./installSession";
 import { appThread } from "./appThread";
 import { closeEditor, rememberNativeInstall, selectLauncherPage } from "./library";
 
 vi.mock("./installSession", async (load) => ({
   ...(await load<typeof import("./installSession")>()),
+  hasAppProvider: vi.fn(),
   resolveAppInstallThread: vi.fn(),
 }));
 vi.mock("./appThread", async (load) => ({
@@ -64,7 +65,7 @@ function Shopping() {
   return path === "/" ? <LauncherLanding /> : <span>{path}</span>;
 }
 
-it.each(["pending", "finished", "left", "another environment"])(
+it.each(["pending", "finished", "without AI", "left", "another environment"])(
   "Open follows the active Zed install only while still on the same page and environment (%s)",
   async (phase) => {
     const ref = {
@@ -72,10 +73,12 @@ it.each(["pending", "finished", "left", "another environment"])(
       threadId: ThreadId.make("zed-" + phase),
     };
     const pending = Promise.withResolvers<typeof ref>();
+    const finished = phase === "finished" || phase === "without AI";
+    vi.mocked(hasAppProvider).mockReturnValue(phase === "finished");
     vi.mocked(appThread).mockClear().mockResolvedValue(ref);
     vi.mocked(resolveAppInstallThread)
       .mockClear()
-      .mockReturnValue(phase === "finished" ? Promise.resolve(null) : pending.promise);
+      .mockReturnValue(finished ? Promise.resolve(null) : pending.promise);
     launch.mockClear();
     if (phase === "pending") showThreadTab(scopedThreadKey(ref), "editor:excalidraw", true);
     rememberNativeInstall("zed", "1");
@@ -115,11 +118,11 @@ it.each(["pending", "finished", "left", "another environment"])(
         );
         expect(useLauncherThreads.getState().get(scopedThreadKey(ref))).toMatchObject({
           active: "editor:zed",
-          chat: true,
+          chat: phase !== "without AI",
           tabs: phase === "pending" ? ["editor:excalidraw", "editor:zed"] : ["editor:zed"],
         });
       }
-      expect(appThread).toHaveBeenCalledTimes(phase === "finished" ? 1 : 0);
+      expect(appThread).toHaveBeenCalledTimes(finished ? 1 : 0);
     } finally {
       pending.resolve(ref);
       closeEditor("zed");

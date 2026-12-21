@@ -489,6 +489,11 @@ function Timeline({ thread }: { thread: { environmentId: EnvironmentId; threadId
   );
 }
 
+function Repair() {
+  const { fixWithAI } = useLibrary();
+  return fixWithAI ? <button onClick={fixWithAI}>Fix with AI</button> : null;
+}
+
 function View({ id }: { id: string }) {
   const { busy, error } = useLibrary();
   return (
@@ -501,6 +506,7 @@ function View({ id }: { id: string }) {
           busyAppId={busy}
         />
         <output>{error}</output>
+        <Repair />
       </TooltipProvider>
     </GTProvider>
   );
@@ -771,7 +777,11 @@ it("cancels skipped setup permanently and reconnects a signed-out turn without l
   connected = false;
   await using screen = await render(<View id="pireel" />);
   const get = screen.getByRole("button", { name: "Get Pireel" });
+  source.mockRejectedValueOnce(new Error("Build failed"));
   await get.click();
+  await screen.getByRole("button", { name: "Fix with AI" }).click();
+  expect(source).toHaveBeenCalledOnce();
+  source.mockClear();
   await vi.waitFor(() => expect(readConnectAi()).toBeTruthy());
   closeConnectAi();
   await expect.element(get).toBeEnabled();
@@ -963,7 +973,11 @@ it("keeps the selected app and draft through provider settings, resuming once on
   const router = screen.router!;
   const origin = router.state.location.href;
   try {
+    ensure.mockRejectedValueOnce(new Error("Download failed"));
     await screen.getByRole("button", { name: "Get VectorCraft" }).click();
+    await screen.getByRole("button", { name: "Fix with AI" }).click();
+    expect(ensure).toHaveBeenCalledOnce();
+    ensure.mockClear();
     const request = readConnectAi()!;
     request.onMoreProviders!(router);
     await vi.waitFor(() => expect(router.state.location.pathname).toBe("/settings/providers"));
@@ -1906,7 +1920,7 @@ it("keeps ordinary and past install turns free of install cards after a cold ret
   expect(screen.container.querySelector("[role=status]")).toBeNull();
 });
 
-it("routes VS Code (OSS) Get from My Apps search through Connect AI when disconnected, stays in place with View progress when connected, and opens directly without a folder picker", async () => {
+it("installs VS Code (OSS) from My Apps without a provider, stays in place with View progress when connected, and opens directly without a folder picker", async () => {
   using _agent = setupAgent();
   const codeServer = editors.find((entry) => entry.id === "code-server")!;
   await removeEditor(codeServer);
@@ -1917,7 +1931,7 @@ it("routes VS Code (OSS) Get from My Apps search through Connect AI when disconn
       : { apps: [] },
   );
   try {
-    // Missing AI: My Apps search -> Get opens Connect AI, starts no install, and dismissal cancels cleanly.
+    // A verified host install needs no account.
     connected = false;
     await using home = await render(
       <GTProvider translations={{ en: {} }} locale="en">
@@ -1930,15 +1944,15 @@ it("routes VS Code (OSS) Get from My Apps search through Connect AI when disconn
     const getButton = home.getByRole("button", { name: "Get VS Code (OSS)", exact: true }).first();
     await expect.element(getButton).toBeVisible();
     await getButton.click();
-    await vi.waitFor(() =>
-      expect(readConnectAi()?.context).toBe("Connect AI to finish installing VS Code (OSS)"),
-    );
-    expect(source).not.toHaveBeenCalledWith(expect.objectContaining({ id: "code-server" }));
-    closeConnectAi();
-    await expect.element(getButton).toBeEnabled();
-    connected = true;
+    await vi.waitFor(() => expect(isAppInstalled("code-server")).toBe(true));
+    expect(readConnectAi()).toBeNull();
+    expect(source).toHaveBeenCalledWith({ action: "open", id: "code-server" });
     expect(createThread).not.toHaveBeenCalled();
-    expect(source).not.toHaveBeenCalledWith(expect.objectContaining({ id: "code-server" }));
+    closeEditor("code-server");
+    await removeEditor(codeServer);
+    source.mockClear();
+    connected = true;
+    await expect.element(getButton).toBeEnabled();
 
     // Connected AI: My Apps search -> Get stays in place, exposes View progress, and waits for agent_native_app_get.
     const thread = nextThread();
@@ -2096,7 +2110,7 @@ it("routes VS Code (OSS) Get from the Command Palette through the connected agen
   }
 });
 
-it("resumes one Get for the chosen app after Explore without AI, a chat switch, dismissal and reconnect", async () => {
+it("resumes one requested AI repair for the chosen app after Explore without AI, a chat switch, dismissal and reconnect", async () => {
   using _agent = setupAgent();
   connected = false;
   const target = editors.find((entry) => entry.id === "opendaw")!;
@@ -2111,6 +2125,7 @@ it("resumes one Get for the chosen app after Explore without AI, a chat switch, 
     <GTProvider translations={{ en: {} }} locale="en">
       <TooltipProvider>
         <input aria-label="Store search" defaultValue="openDAW" />
+        <Repair />
         <AppGet app={lookalike} actionLabel="Get" installed={false} busyAppId={null} />
         <AppGet app={target} actionLabel="Get" installed={false} busyAppId={null} />
       </TooltipProvider>
@@ -2120,7 +2135,13 @@ it("resumes one Get for the chosen app after Explore without AI, a chat switch, 
   const buttons = screen.getByRole("button", { name: "Get openDAW", exact: true });
   const search = screen.getByRole("textbox", { name: "Store search" });
   try {
+    source.mockRejectedValueOnce(new Error("Build failed"));
     await buttons.nth(1).click();
+    await screen.getByRole("button", { name: "Fix with AI" }).click();
+    expect(source).toHaveBeenCalledWith(
+      expect.objectContaining({ action: "editorInstall", id: "opendaw" }),
+    );
+    source.mockClear();
     const picker = readConnectAi()!;
     expect(picker.context).toBe("Connect AI to finish installing openDAW");
     expect(createThread).not.toHaveBeenCalled();
@@ -2162,7 +2183,13 @@ it("resumes one Get for the chosen app after Explore without AI, a chat switch, 
     source.mockResolvedValue({ apps: [] });
     await removeEditor(target);
     connected = false;
+    source.mockRejectedValueOnce(new Error("Build failed"));
     await buttons.nth(1).click();
+    await screen.getByRole("button", { name: "Fix with AI" }).click();
+    expect(source).toHaveBeenCalledWith(
+      expect.objectContaining({ action: "editorInstall", id: "opendaw" }),
+    );
+    source.mockClear();
     const retry = readConnectAi()!;
     expect(retry).toBeTruthy();
     expect(retry.id).not.toBe(picker.id);
@@ -2173,7 +2200,13 @@ it("resumes one Get for the chosen app after Explore without AI, a chat switch, 
     expect(createThread).toHaveBeenCalledOnce();
     await expect.element(buttons.nth(1)).toBeEnabled();
     connected = false;
+    source.mockRejectedValueOnce(new Error("Build failed"));
     await buttons.nth(1).click();
+    await screen.getByRole("button", { name: "Fix with AI" }).click();
+    expect(source).toHaveBeenCalledWith(
+      expect.objectContaining({ action: "editorInstall", id: "opendaw" }),
+    );
+    source.mockClear();
     const fresh = readConnectAi()!;
     expect(fresh.id).not.toBe(retry.id);
     connected = true;

@@ -993,6 +993,29 @@ it.each([
   },
 );
 
+it("offers Continue without AI within reach when the desktop Store is present", async () => {
+  const { onDone, bridge } = renderWithAccount({ status: "signed-out" });
+  using _bridge = bridge;
+  const globals = globalThis as { launcherPackages?: unknown };
+  globals.launcherPackages = { ensure: () => undefined };
+  try {
+    await page.viewport(320, 660);
+    await using screen = await render(
+      <AppAtomRegistryProvider>
+        <SimpleOnboardingPage environmentId={environmentId} onDone={onDone} />
+      </AppAtomRegistryProvider>,
+    );
+    const choice = screen.getByRole("button", { name: "Continue without AI" });
+    await expect.element(choice).toBeVisible();
+    expect(choice.element().hasAttribute("aria-describedby")).toBe(false);
+    expect(choice.element().getBoundingClientRect().bottom).toBeLessThanOrEqual(660);
+    await choice.click();
+    expect(onDone).toHaveBeenCalledExactlyOnceWith(undefined);
+  } finally {
+    delete globals.launcherPackages;
+  }
+});
+
 it("hides Explore without AI in the Connect AI modal but keeps it on the full page", async () => {
   const { onDone, bridge } = renderWithAccount({ status: "signed-out" });
   using _bridge = bridge;

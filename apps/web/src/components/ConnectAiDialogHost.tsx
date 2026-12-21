@@ -1,3 +1,6 @@
+import { createPortal } from "react-dom";
+import { XIcon } from "lucide-react";
+import { Button } from "./ui/button";
 import { rememberModelChoice } from "../modelPreference";
 import { useGT } from "gt-react";
 import { useSyncExternalStore } from "react";
@@ -18,6 +21,55 @@ export function ConnectAiDialogHost() {
   const request = useSyncExternalStore(subscribeConnectAi, readConnectAi, readConnectAi);
   const primaryEnvironmentId = usePrimaryEnvironmentId();
   const environmentId = request?.environmentId ?? primaryEnvironmentId;
+  const setup =
+    request && environmentId ? (
+      <SimpleOnboardingPage
+        key={request.id + ":" + environmentId}
+        embedded
+        environmentId={environmentId}
+        context={request.context}
+        description={request.description}
+        onMoreProviders={request.onMoreProviders}
+        onExit={closeConnectAi}
+        onDone={(choice) => {
+          if (!choice) {
+            closeConnectAi();
+            return;
+          }
+          if (choice.selection) {
+            rememberModelChoice(choice.selection);
+          }
+          completeConnectAi(choice.plan, choice.selection, request, choice.instanceId);
+          if (readConnectAi() === request) closeConnectAi();
+        }}
+      />
+    ) : null;
+  if (request?.pane && setup) {
+    return createPortal(
+      <section
+        aria-label={gt`Connect AI`}
+        className="relative flex min-h-0 flex-1 flex-col"
+        onKeyDown={(e) => {
+          if (e.key === "Escape" && !e.defaultPrevented) {
+            e.stopPropagation();
+            closeConnectAi();
+          }
+        }}
+      >
+        <Button
+          size="icon-sm"
+          variant="ghost-muted"
+          className="absolute right-3 top-3 z-10"
+          aria-label={gt`Close`}
+          onClick={closeConnectAi}
+        >
+          <XIcon />
+        </Button>
+        {setup}
+      </section>,
+      request.pane,
+    );
+  }
   return (
     <Dialog
       open={request !== null && environmentId !== null}
@@ -27,27 +79,7 @@ export function ConnectAiDialogHost() {
     >
       <DialogPopup showCloseButton aria-label={gt`Connect AI`} className="max-w-md">
         <DialogTitle className="sr-only">{gt`Connect AI`}</DialogTitle>
-        {request && environmentId ? (
-          <SimpleOnboardingPage
-            key={request.id + ":" + environmentId}
-            embedded
-            environmentId={environmentId}
-            context={request.context}
-            onMoreProviders={request.onMoreProviders}
-            onExit={closeConnectAi}
-            onDone={(choice) => {
-              if (!choice) {
-                closeConnectAi();
-                return;
-              }
-              if (choice.selection) {
-                rememberModelChoice(choice.selection);
-              }
-              completeConnectAi(choice.plan, choice.selection, request, choice.instanceId);
-              if (readConnectAi() === request) closeConnectAi();
-            }}
-          />
-        ) : null}
+        {setup}
       </DialogPopup>
     </Dialog>
   );

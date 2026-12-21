@@ -3,9 +3,11 @@ import type { EnvironmentId, ModelSelection, ProviderInstanceId } from "@t3tools
 import type { OnboardingPlanId } from "../onboarding/simpleOnboarding.logic";
 
 export interface ConnectAiRequest {
+  readonly appId?: string | undefined;
   readonly environmentId?: EnvironmentId;
   /** One line of context, such as "Connect AI to finish installing Notes". */
   readonly context?: string | undefined;
+  readonly description?: string | undefined;
   /** Hand off a pending action to provider settings instead of dismissing it. */
   readonly onMoreProviders?: ((router: AnyRouter) => void) | undefined;
   /** Runs once, after the user connects an AI account. Skipped when they dismiss. */
@@ -18,7 +20,19 @@ export interface ConnectAiRequest {
     | undefined;
 }
 
-type PendingConnection = ConnectAiRequest & { readonly id: number };
+type PendingConnection = ConnectAiRequest & {
+  readonly id: number;
+  readonly pane?: HTMLDivElement | undefined;
+};
+// A request stays with the app that opened it. Closing the app dismisses its setup.
+const panes = new Map<string, HTMLDivElement>();
+export function registerConnectAiPane(appId: string, node: HTMLDivElement) {
+  panes.set(appId, node);
+  return () => {
+    if (panes.get(appId) === node) panes.delete(appId);
+    if (current?.pane === node) closeConnectAi();
+  };
+}
 let nextId = 0;
 let current: PendingConnection | null = null;
 const listeners = new Set<() => void>();
@@ -29,7 +43,7 @@ function set(next: PendingConnection | null) {
 }
 
 export function requestConnectAi(request: ConnectAiRequest = {}) {
-  set({ ...request, id: ++nextId });
+  set({ ...request, id: ++nextId, pane: request.appId ? panes.get(request.appId) : undefined });
 }
 
 export function closeConnectAi() {

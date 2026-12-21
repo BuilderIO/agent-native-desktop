@@ -3718,6 +3718,7 @@ export default function ChatView(props: ChatViewProps) {
   const connectAi = useStableCallback(() =>
     requestConnectAi({
       environmentId,
+      appId: launcherChat ? (library.active ?? undefined) : undefined,
       onConnected: (_plan, selection) => {
         if (currentRouteThreadKeyRef.current !== routeThreadKey) return;
         setExploringWithoutAI(false);

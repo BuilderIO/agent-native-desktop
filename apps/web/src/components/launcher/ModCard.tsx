@@ -98,7 +98,12 @@ export function ModGrid({
   const split = items.some((item) => item.promo) && items.some((item) => !item.promo);
   const divider = ordered.findIndex((item) => !item.promo);
   return (
-    <div className="grid gap-x-6 gap-y-6 empty:hidden @2xl:grid-cols-2">
+    <div
+      className={cn(
+        "grid gap-x-6 gap-y-6 empty:hidden @2xl:grid-cols-2",
+        (divider === 3 || (divider === -1 && items.length === 3)) && "@5xl/native:grid-cols-3",
+      )}
+    >
       {ordered.map((item, index) => (
         <Fragment key={item.key}>
           {split && index === divider && (

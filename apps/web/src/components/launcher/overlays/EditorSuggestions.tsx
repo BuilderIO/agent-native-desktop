@@ -18,6 +18,8 @@ import {
   useComposerDraftStore,
   type ComposerThreadTarget,
 } from "~/composerDraftStore";
+import { isModContext } from "~/lib/appViewContext";
+import { removeInlineContextReference } from "~/lib/composerContextReferences";
 import { Button } from "~/components/ui/button";
 import type { ChatMessage } from "~/types";
 import { isLocalApp, toggleDrawer, useLibrary } from "../library";
@@ -38,10 +40,29 @@ export function EditorSuggestions({
   const gt = useGT();
   const { active, tabs, styleWorkspace, sourceChat } = useLibrary();
   const app = tabs.find((t) => t.app.id === active)?.app;
-  const hasDraft = useComposerDraftStore((store) =>
-    composerDraftHasUserContent(store.getComposerDraft(target)),
-  );
-  if (hasDraft) return null;
+  const draft = useComposerDraftStore((store) => store.getComposerDraft(target));
+  const context = draft?.appViewContexts[0];
+  // A new mod chat carries the app's instructions before the user types anything.
+  if (
+    app &&
+    sourceChat &&
+    workspaceRoot &&
+    workspaceRoot === styleWorkspace &&
+    !last &&
+    draft?.appViewContexts.length === 1 &&
+    context &&
+    isModContext(context) &&
+    !composerDraftHasUserContent({
+      ...draft,
+      prompt: removeInlineContextReference(draft.prompt, context.contextId).prompt,
+      appViewContexts: [],
+    })
+  ) {
+    return (
+      <p className="mb-3 text-sm font-medium">{gt`What would you change in ${{ name: app.name }}?`}</p>
+    );
+  }
+  if (composerDraftHasUserContent(draft)) return null;
   const isT3 = app?.id === "t3";
   // Source checkouts also populate styleWorkspace. Only a canvas style chat owns these prompts.
   const styling =

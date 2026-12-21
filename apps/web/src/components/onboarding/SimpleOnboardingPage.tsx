@@ -153,6 +153,7 @@ interface SimpleOnboardingPageProps {
   readonly embedded?: boolean;
   /** Names the action that will resume after sign-in. */
   readonly context?: string | undefined;
+  readonly description?: string | undefined;
   readonly environmentId: EnvironmentId;
   readonly onMoreProviders?: ((router: AnyRouter) => void) | undefined;
   readonly onExit?: (() => void | Promise<void>) | undefined;
@@ -166,9 +167,12 @@ export function SimpleOnboardingPage({
   onMoreProviders,
   embedded = false,
   context,
+  description,
 }: SimpleOnboardingPageProps) {
   const gt = useGT();
   const router = useRouter();
+  // Standard Store installs need no AI. Settings and Welcome keep the plain explore wording.
+  const storeFirst = hasDesktopStore() && !onExit;
   const contentArea = workspaceAreaProps("welcome", 1, gt`Get started`);
   const providers =
     useAtomValue(providersIgnoringCheckedAtAtom(environmentId)) ?? EMPTY_SERVER_PROVIDERS;
@@ -314,11 +318,14 @@ export function SimpleOnboardingPage({
             <>
               <div className="flex flex-col items-center text-center">
                 <h1 className="text-2xl font-semibold tracking-tight text-foreground">
-                  {context || <T>Connect your AI</T>}
+                  {context ||
+                    (storeFirst ? <T>Welcome to Agent-Native</T> : <T>Connect your AI</T>)}
                 </h1>
                 <p className="mt-1.5 text-balance text-sm text-muted-foreground">
                   {embedded ? (
-                    <T>Connect an AI provider to customize apps and run agent chats</T>
+                    (description ?? (
+                      <T>Connect an AI provider to customize apps and run agent chats</T>
+                    ))
                   ) : (
                     <>
                       <T>Connect an account to start chatting.</T>
@@ -401,14 +408,19 @@ export function SimpleOnboardingPage({
           ) : null}
           {!embedded &&
           !summaries.some((plan) => plan.id === activePlan && plan.status === "connected") ? (
-            <div className="mt-5 flex justify-center">
+            <div
+              className={cn(
+                "flex justify-center",
+                storeFirst ? "mt-5 border-t border-border/60 pt-4" : "mt-5",
+              )}
+            >
               <Button
-                size="xs"
-                variant="ghost-subtle"
+                size={storeFirst ? "sm" : "xs"}
+                variant={storeFirst ? "ghost-muted" : "ghost-subtle"}
                 disabled={finishing}
                 onClick={() => void advanceAfterPlan()}
               >
-                {hasDesktopStore() && !onExit ? <T>Browse the Store</T> : <T>Explore without AI</T>}
+                {storeFirst ? <T>Continue without AI</T> : <T>Explore without AI</T>}
               </Button>
             </div>
           ) : null}

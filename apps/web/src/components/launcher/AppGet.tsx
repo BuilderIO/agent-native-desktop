@@ -1,12 +1,12 @@
 import { useStoreGet } from "./storeGet";
-import { useRouter } from "@tanstack/react-router";
-import { startAppInstall } from "./installChat";
+import { useRouter, type AnyRouter } from "@tanstack/react-router";
+import { startCatalogInstall } from "./installSession";
 import type { ArtcraftApp } from "@agent-native/shell/artcraftCatalog";
 import { useGT } from "gt-react";
 import { AppGetProgress } from "./AppGetProgress";
 import { useGetStage } from "./getProgress";
 import { StoreActionButton } from "./StoreActionButton";
-import { acquire, useLibrary } from "./library";
+import { acquire, showInstallFailure, useLibrary } from "./library";
 import { source } from "./sourceClient";
 
 export function AppGet({
@@ -32,10 +32,7 @@ export function AppGet({
   function start() {
     if (pending) return;
     if (installed) return void acquire(app, "storeOpen");
-    const location = router?.state.location;
-    const current = () => router?.state.location === location;
-    const install = startAppInstall(app.id, current, { router, fromEditor: false });
-    void acquire(app, { current, install });
+    getCatalogApp(app, router);
   }
   useStoreGet(app.id, !pending && !installed ? start : undefined);
   return pending ? (
@@ -62,4 +59,19 @@ export function AppGet({
       {actionLabel}
     </StoreActionButton>
   );
+}
+
+function getCatalogApp(app: ArtcraftApp, router: AnyRouter, repair = false) {
+  const location = router?.state.location;
+  const current = () => router?.state.location === location;
+  const install = startCatalogInstall(app.id, current, { router }, repair);
+  void acquire(app, { current, install }).then((outcome) => {
+    if (outcome && "direct" in install && !install.signal.aborted && install.current()) {
+      showInstallFailure(
+        app.name,
+        () => getCatalogApp(app, router),
+        () => getCatalogApp(app, router, true),
+      );
+    }
+  });
 }

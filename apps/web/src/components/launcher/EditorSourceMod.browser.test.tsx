@@ -7,6 +7,7 @@ import "~/index.css";
 import { EditorSourceMod } from "./EditorSourceMod";
 
 const mocks = vi.hoisted(() => ({
+  connect: vi.fn(async () => true),
   recover: vi.fn<typeof import("./backgroundAction").runBackgroundAction>(),
   open: vi.fn(async () => true),
   source: vi.fn(
@@ -19,6 +20,10 @@ const mocks = vi.hoisted(() => ({
   toastAdd: vi.fn(),
 }));
 
+vi.mock("./installSession", async (original) => ({
+  ...(await original<typeof import("./installSession")>()),
+  connectForCustomization: mocks.connect,
+}));
 vi.mock("./backgroundAction", async (original) => ({
   ...(await original<typeof import("./backgroundAction")>()),
   runBackgroundAction: (request: Parameters<typeof mocks.recover>[0]) =>

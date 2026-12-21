@@ -89,7 +89,7 @@ export function StoreCapability({ app, importing }: { app: Listing; importing?: 
       case "zed":
         return gt`Zed opens in its own native window with an isolated Agent-Native profile. Your personal Zed install and settings are never touched. Check the Mods tab for optional profile tweaks.`;
       case "ghostty":
-        return gt`Ghostty opens in its own native window with an isolated Agent-Native config. Your personal Ghostty install and settings are never touched. Check the Mods tab for optional config tweaks.`;
+        return gt`Your existing Ghostty settings stay the same.`;
       case "musescore":
         return gt`MuseScore Studio opens in its own native window with an isolated Apple silicon profile. Your personal scores and settings stay separate. Check the Mods tab for startup options.`;
       case "helio":
@@ -131,7 +131,7 @@ export function StoreCapability({ app, importing }: { app: Listing; importing?: 
       case "studio":
         return gt`Edit one local project. Rendering and export aren’t available here.`;
       case "opendaw":
-        return gt`Runs locally in a cross-origin-isolated studio tab with private project storage. The first build needs Node.js 23+ with npm 11 and Rust nightly (rust-src and wasm32-unknown-unknown).`;
+        return gt`Your projects stay on this device. First-time setup may take a few minutes.`;
       case "actual-budget":
         return gt`Budgets stay in this tab’s local storage. Bank connections and server sync are unavailable.`;
       case "pireel":
