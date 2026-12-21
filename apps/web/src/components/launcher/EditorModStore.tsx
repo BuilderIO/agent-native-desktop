@@ -226,7 +226,13 @@ export function EditorModStore(props: Props & { fullPane?: boolean }) {
             </Button>
           )}
           <h2 className="min-w-0 flex-1 truncate font-semibold tracking-tight">
-            {custom ? gt`Custom mods` : fullPane ? gt`Mods` : title}
+            {custom
+              ? gt`Custom mods`
+              : external && !preparing && browsing && host.mods.length > 0
+                ? gt`Customize ${{ name: app.name }} with mods`
+                : fullPane
+                  ? gt`Mods`
+                  : title}
           </h2>
           {dismiss && (
             <Button variant="ghost" size="icon-xs" aria-label={gt`Close mods`} onClick={dismiss}>

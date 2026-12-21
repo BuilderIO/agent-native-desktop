@@ -1,3 +1,4 @@
+import { readConnectAi, registerConnectAiPane, subscribeConnectAi } from "~/lib/connectAi";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import type { ScopedThreadRef } from "@t3tools/contracts";
 import { showThreadTab, threadSelection, useLauncherThreads } from "~/launcherThreadTabs";
@@ -92,6 +93,12 @@ const CHAT_PANE_DEFAULT_WIDTH = 360;
 // The editor beside the chat keeps this much room however wide the chat is dragged.
 const EDITOR_MIN_WIDTH = 320;
 
+function ConnectPane({ appId }: { appId: string }) {
+  const attach = useStableCallback((node: HTMLDivElement | null) =>
+    node ? registerConnectAiPane(appId, node) : undefined,
+  );
+  return <div className="flex size-full flex-col empty:hidden" ref={attach} />;
+}
 /** The chat column beside an editor tab. Drag its right edge to resize; the width is remembered. */
 function LauncherChatPane({
   split,
@@ -621,6 +628,11 @@ export function LauncherSurface({
     restoreEditorTab(app.id, true);
   }, [home, owner, app, arriving, opening, pickerOpen, workspaceApp]);
   const split = opening ? opening.chat !== undefined : sideChat;
+  const paneId = native?.app.id ?? (show && split && !appPaneHidden ? active : null);
+  const connecting = useSyncExternalStore(subscribeConnectAi, () => {
+    const request = readConnectAi();
+    return !!request?.pane && request.appId === paneId;
+  });
   const chatHidden = opening ? !opening.chat : !isChatShown({ panel, modsBesideChat });
   const allowControl = useStableCallback(
     (command: LauncherControl) =>
@@ -652,12 +664,15 @@ export function LauncherSurface({
       <LocalWebAskDialog />
       <LauncherChatPane
         right={modern}
-        split={!!installing || (show && split)}
-        hidden={show && chatHidden}
+        split={connecting || !!installing || (show && split)}
+        hidden={!connecting && show && chatHidden}
       >
-        <LauncherSideChatContext value={!!installing || ((!!tab || !!opening) && split)}>
-          {children}
-        </LauncherSideChatContext>
+        {paneId ? <ConnectPane key={paneId} appId={paneId} /> : null}
+        <div className={connecting ? "hidden" : "contents"}>
+          <LauncherSideChatContext value={!!installing || ((!!tab || !!opening) && split)}>
+            {children}
+          </LauncherSideChatContext>
+        </div>
       </LauncherChatPane>
 
       <section

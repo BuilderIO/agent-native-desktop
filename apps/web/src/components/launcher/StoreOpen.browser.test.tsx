@@ -630,6 +630,7 @@ it.each([
         : sourcePackages["super-productivity-freshstart"];
     source.mockImplementation(async ({ id, action }) => {
       if (id === appId && action === "open") {
+        if (!connection.ready) throw new Error("Setup failed");
         await hold?.promise;
         return { version: "0.10.42" };
       }
@@ -686,6 +687,8 @@ it.each([
       connection.ready = settings === "ready";
       await get.click();
       if (settings !== "ready") {
+        expect(readConnectAi()).toBeNull();
+        await screen.getByRole("button", { name: "Fix with AI" }).click();
         const router = screen.router!;
         const href = router.state.location.href;
         readConnectAi()!.onMoreProviders!(router);
@@ -1306,7 +1309,7 @@ it.each([
         expect(header.isConnected).toBe(true);
         expect(
           screen
-            .getByRole("heading", { name: "Mods", exact: true })
+            .getByRole("heading", { name: "Customize " + app.name + " with mods", exact: true })
             .element()
             .getBoundingClientRect().top,
         ).toBe(modsTop);
@@ -1314,7 +1317,7 @@ it.each([
       }
       if (id === "zed") await expect.element(button("Undo prompt edits")).toBeEnabled();
       else expect(button("Undo prompt edits").query()).toBeNull();
-      if (away) expect(screen.getByText(/· Custom/).query()).toBeNull();
+      if (id !== "zed") expect(screen.getByText(/· Custom/).query()).toBeNull();
       else await expect.element(screen.getByText(/· Custom/)).toBeVisible();
       expect(launches).toBe(initialLaunches);
       await open.click();

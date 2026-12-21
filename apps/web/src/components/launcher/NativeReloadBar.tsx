@@ -37,7 +37,12 @@ export function NativePaneAction({
         <AppTile app={app} small />
         <h2 className="min-w-0 flex-1 truncate font-medium">
           {app.name}
-          {managed && <span className="text-muted-foreground"> · {gt`Custom`}</span>}
+          {managed &&
+            (state?.canRollbackEdit ||
+              state?.profileEditId ||
+              state?.mods.some((mod) => mod.enabled)) && (
+              <span className="text-muted-foreground"> · {gt`Custom`}</span>
+            )}
         </h2>
         {preparing ? (
           <span

@@ -1,3 +1,4 @@
+import { connectForCustomization } from "./installSession";
 import { ModArtwork } from "./ModArtwork";
 import { BackgroundChat } from "./BackgroundChat";
 import { runBackgroundAction } from "./backgroundAction";
@@ -271,6 +272,7 @@ function SourceSession({
       gt`Preparing ${{ name }}…`,
       "prepare",
       async () => {
+        if (!(await connectForCustomization(appId, name))) return;
         const reply = await source({ action: "editorPrepare", id: appId }, () => {
           updateSession(appId, { busyStartedAt: Date.now() });
         });

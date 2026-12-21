@@ -1,3 +1,4 @@
+import { createPortal } from "react-dom";
 import { useGT } from "gt-react";
 import { MessageSquareIcon } from "lucide-react";
 import { useState } from "react";
@@ -6,6 +7,7 @@ import { Button } from "../ui/button";
 import { useHostMods } from "./hostMods";
 import { useRouter } from "@tanstack/react-router";
 import { acquire, editors, isAppInstalled } from "./library";
+import { connectForCustomization } from "./installSession";
 import { startAppInstall } from "./installChat";
 import { NativeMods } from "./NativeMods";
 import { nativeExternalPrepareEdit, type NativeExternalAppId } from "./nativeExternalClient";
@@ -15,7 +17,9 @@ import { useSourceChat } from "./useSourceChat";
 export function NativeExternalDetailMods({
   appId,
   appName,
+  customizeSlot,
 }: {
+  readonly customizeSlot?: HTMLSpanElement | null | undefined;
   readonly appId: NativeExternalAppId;
   readonly appName: string;
 }) {
@@ -31,7 +35,14 @@ export function NativeExternalDetailMods({
   const router = useRouter();
   async function prepareCustomization() {
     let visible: (() => boolean) | undefined;
-    if (!state?.installed) {
+    if (state?.installed) {
+      const location = router.state.location.href;
+      if (
+        !(await connectForCustomization(appId, appName)) ||
+        router.state.location.href !== location
+      )
+        return;
+    } else {
       const app = editors.find((entry) => entry.id === appId);
       if (!app) return;
       const location = router?.state.location;
@@ -73,6 +84,21 @@ export function NativeExternalDetailMods({
       });
   }
 
+  const customize = (
+    <Button
+      size="sm"
+      variant="ghost-muted"
+      disabled={!state?.supported || !!busyEdit}
+      onClick={customizeWithPrompt}
+    >
+      <MessageSquareIcon className="size-3.5" />
+      {busyEdit === "edit"
+        ? gt`Opening chat…`
+        : customizeSlot
+          ? gt`Customize`
+          : gt`Customize with a prompt`}
+    </Button>
+  );
   return (
     <div className="space-y-4">
       <NativeMods
@@ -83,15 +109,7 @@ export function NativeExternalDetailMods({
       />
       {state?.editableWorkspace && (
         <div className="flex flex-wrap items-center gap-2 border-t pt-3">
-          <Button
-            size="sm"
-            variant="ghost-muted"
-            disabled={!state.supported || !!busyEdit}
-            onClick={customizeWithPrompt}
-          >
-            <MessageSquareIcon className="size-3.5" />
-            {busyEdit === "edit" ? gt`Opening chat…` : gt`Customize with a prompt`}
-          </Button>
+          {customizeSlot ? createPortal(customize, customizeSlot) : customize}
           <NativeRollback
             appId={appId}
             state={state}
