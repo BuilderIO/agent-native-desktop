@@ -399,6 +399,7 @@ it("does not publish dependent edits or report installations from a tampered edi
   await NodeFSP.appendFile(NodePath.join(saved, "index.html"), "tampered");
   expect(await engine.installedPatches([patch])).toEqual([]);
   expect(await engine.shareDiff()).toBe("");
+  await expect(engine.personalEdition()).rejects.toThrow("changed");
   const pin = await update("main {}\n");
   await expect(createSourceEditions(root.path, pin).upgrade()).rejects.toThrow("changed");
   expect(await engine.current()).toBe(first);
@@ -428,6 +429,7 @@ it("leaves unprepared profiles alone and updates a clean stock workspace without
   const { update, cwd } = await setup(root.path);
   const pin = await update("main {}\n");
   const next = createSourceEditions(root.path, pin);
+  await expect(next.personalEdition()).rejects.toThrow("Update");
   await next.upgrade();
   expect(await next.prepare()).not.toBe(cwd);
   expect(await next.current()).toBeUndefined();
@@ -792,7 +794,11 @@ it("recovers an interrupted reviewed install before a cold rollback", async () =
 
 it("hides an interrupted install from review and keeps the saved edition", async () => {
   await using root = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "t3-recover-"));
-  const { fresh, css, state } = await interruptedInstall(root.path);
+  const { fresh, css, state, pin, pendingTree } = await interruptedInstall(root.path);
+  await expect(
+    fresh.restorePersonal({ base: pin, patch: "" }, await fresh.latestDiff()),
+  ).rejects.toThrow();
+  expect((await state()).pendingTree).toBe(pendingTree);
   expect(await fresh.diff()).toBe("");
   expect(await NodeFSP.readFile(css, "utf8")).toBe("body { color: red; }\n");
   expect((await state()).pendingTree).toBeUndefined();
@@ -1298,4 +1304,64 @@ it("carries history through an update and replays older versions onto the new ba
     current: true,
   });
   void css;
+});
+
+it("restores only kept personal changes into a second checkout and can undo them", async () => {
+  await using root = await NodeFSP.mkdtempDisposable(
+    NodePath.join(NodeOS.tmpdir(), "t3-personal-"),
+  );
+  const { engine, pin, css } = await setup(root.path);
+  await engine.apply(addition());
+  await engine.preview();
+  await engine.save();
+  await NodeFSP.writeFile(css, "body { color: red; }\n");
+  await engine.preview();
+  await engine.save();
+  await NodeFSP.appendFile(css, "/* unsaved */\n");
+  const saved = await engine.personalEdition();
+  expect(saved.patch).toContain("Example.ts");
+  expect(saved.patch).toContain("color: red");
+  expect(saved.patch).not.toContain("unsaved");
+
+  const second = NodePath.join(root.path, "second");
+  const recipient = createSourceEditions(second, pin);
+  const stock = await recipient.personalEdition();
+  expect(stock).toEqual({ base: pin, patch: "" });
+  await expect(recipient.restorePersonal(saved, "")).rejects.toThrow("Prepare");
+  await recipient.ensureTools(async () => true);
+  const workspace = await recipient.prepare();
+  await expect(recipient.restorePersonal({ ...saved, base: "a".repeat(40) }, "")).rejects.toThrow(
+    "update",
+  );
+  await expect(
+    recipient.restorePersonal({ ...saved, patch: addition("apps/web/vite.config.ts") }, ""),
+  ).rejects.toThrow("invalid");
+  const current = await recipient.restorePersonal(saved, "");
+  expect(await NodeFSP.readFile(NodePath.join(current!, "index.html"), "utf8")).toContain(
+    "color: red",
+  );
+  const cold = createSourceEditions(second, pin);
+  expect(await cold.personalEdition()).toEqual(saved);
+  expect(await cold.shareDiff()).toBe("");
+  const history = await cold.checkpoints();
+  expect(history.savedDigest).toBeUndefined();
+  expect(history.checkpoints[0]?.current).toBe(true);
+  await expect(cold.restorePersonal(stock, "")).rejects.toThrow("changed");
+
+  const live = NodePath.join(workspace, "apps/web/src/index.css");
+  await NodeFSP.appendFile(live, "/* local */\n");
+  await expect(cold.restorePersonal(stock, saved.patch)).rejects.toThrow("draft");
+  expect(await cold.diff()).toContain("local");
+  await cold.discard();
+  NodeChildProcess.execFileSync("git", ["add", file], { cwd: workspace });
+  await expect(cold.restorePersonal(stock, saved.patch)).rejects.toThrow("staged");
+  NodeChildProcess.execFileSync("git", ["restore", "--staged", file], { cwd: workspace });
+  fixture.beforeBuild.mockRejectedValueOnce(new Error("compiler failed"));
+  await expect(cold.restorePersonal(stock, saved.patch)).rejects.toThrow("compiler failed");
+  expect(await cold.current()).toBe(current);
+  expect(await cold.diff()).toBe("");
+  await cold.restorePersonal(stock, saved.patch);
+  expect(await cold.personalEdition()).toEqual(stock);
+  expect(await cold.rollback()).toBe(current);
+  expect(await cold.personalEdition()).toEqual(saved);
 });

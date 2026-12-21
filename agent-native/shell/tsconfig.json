@@ -10,6 +10,7 @@
   "include": [
     "../upstream/mods/*/*/mod.json",
     "../upstream/packages/mods/desktop/sourcePackages.ts",
+    "../upstream/packages/mods/desktop/store/runtimeMods.ts",
     "../upstream/packages/core/src/manifest/routing.ts",
     "*.ts",
     "*.tsx",

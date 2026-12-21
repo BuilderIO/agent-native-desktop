@@ -1402,6 +1402,24 @@ describe("agent_native_app_open", () => {
             const receipt = yield* call("agent_native_manage_app", guest);
             expect(receipt.structuredContent).toMatchObject({ status: "ok" });
             expect(invocations[2]).toMatchObject({ input: { operation: "manageApp", ...guest } });
+            const personal = { target: "personal", app: "t3" };
+            for (const action of ["install", "restore", "uninstall"]) {
+              const input = { ...personal, action };
+              const result = yield* call("agent_native_manage_app", input);
+              expect(result.structuredContent).toMatchObject({ status: "ok" });
+              expect(invocations.at(-1)).toMatchObject({
+                input: { operation: "manageApp", ...input },
+              });
+            }
+            for (const input of [
+              { target: "personal", action: "install" },
+              { ...personal, action: "update" },
+              { ...personal, action: "uninstall", modId: "sidebar" },
+            ]) {
+              const refused = yield* call("agent_native_manage_app", input);
+              expect(refused.structuredContent).toMatchObject({ status: "unavailable" });
+            }
+            expect(invocations).toHaveLength(6);
           }),
         [],
         undefined,
@@ -1430,7 +1448,17 @@ describe("agent_native_app_open", () => {
                   });
                   expect(refused.isError).toBe(true);
                 }
-                expect(invocations).toHaveLength(1);
+                const personal = { target: "personal", app: "t3" };
+                const status = yield* call("agent_native_manage_app", {
+                  ...personal,
+                  action: "status",
+                });
+                expect(status.structuredContent).toMatchObject({ status: "ok" });
+                for (const action of ["install", "restore", "uninstall"]) {
+                  const refused = yield* call("agent_native_manage_app", { ...personal, action });
+                  expect(refused.isError).toBe(true);
+                }
+                expect(invocations).toHaveLength(2);
               }),
             [],
             undefined,

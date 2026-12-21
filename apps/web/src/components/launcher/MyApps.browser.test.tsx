@@ -17,6 +17,9 @@ import { applyThemeColorPreview, getDefaultThemeColors } from "~/themePalette";
 import { refreshTheme } from "~/hooks/useTheme";
 import { TooltipProvider } from "../ui/tooltip";
 import { source } from "./sourceClient";
+import { watchPersonalLibrary } from "./personalLibrary";
+import { confirmDesktopAction } from "../desktopUpdate.toast";
+import * as environments from "~/state/environments";
 import { appControl } from "./liveAppState";
 import { acquireFromChat } from "./installChat";
 import { EnvironmentId, ThreadId } from "@t3tools/contracts";
@@ -63,6 +66,11 @@ vi.mock("./sourceClient", () => ({
     return { reviewedStatus: { items: reviewed(), busy: false, canRetry: false } };
   }),
 }));
+vi.mock("../desktopUpdate.toast", async (original) => ({
+  ...(await original<typeof import("../desktopUpdate.toast")>()),
+  confirmDesktopAction: vi.fn(),
+}));
+vi.mock("~/state/environments", { spy: true });
 vi.mock("./useSourceChat", () => ({ useSourceChat: () => chat }));
 vi.unstubAllGlobals();
 
@@ -148,6 +156,105 @@ it("keeps the bundled catalog out of empty My Apps and separates Store search re
   }
   await search.fill("");
   await expect.element(empty).toBeVisible();
+});
+
+it("restores a private app through Get only after consent and keeps the local tile on sign-out", async () => {
+  const app = editors.find((a) => a.id === "figcraft")!;
+  const item = {
+    app: app.id,
+    digest: "a".repeat(64),
+    revision: "638a2a25-200d-4601-87aa-2283eae80e49",
+    updatedAt: "2026-12-21T12:00:00Z",
+  };
+  let owner = "b".repeat(64);
+  const saved = {
+    ...item,
+    digest: "c".repeat(64),
+    revision: "738a2a25-200d-4601-87aa-2283eae80e49",
+  };
+  let head = item;
+  const original = vi.mocked(source).getMockImplementation()!;
+  const calls: string[] = [];
+  vi.mocked(environments.readPrimaryEnvironmentId).mockReturnValue(EnvironmentId.make("local"));
+  vi.mocked(source).mockImplementation(async (request) => {
+    const op = request.personal;
+    if (!op) return original(request);
+    calls.push(op.operation);
+    if (op.operation === "list")
+      return { personal: { status: "library", library: { owner, items: [head], removed: [] } } };
+    if (op.operation === "inspect")
+      return { personal: { status: "local", digest: "c".repeat(64), customized: false } };
+    if (op.operation === "save") {
+      expect(op).toMatchObject({
+        app: app.id,
+        expected: item.revision,
+        owner,
+        mods: ["agent-mentions"],
+      });
+      head = saved;
+      return { personal: { status: "saved", item: saved } };
+    }
+    expect(op).toMatchObject({ operation: "restore", app: app.id, expected: item.revision, owner });
+    return { personal: { status: "restored", item, mods: ["agent-mentions"] } };
+  });
+  localList.mockResolvedValue({ apps: [] });
+  ensure.mockResolvedValue({
+    url: "t3code://figcraft.artcraft.invalid/",
+    version: app.web!.version,
+    checkedAt: 1000,
+  });
+  selectLauncherPage("home");
+  await page.viewport(1100, 720);
+  const stop = watchPersonalLibrary();
+  onTestFinished(async () => {
+    stop();
+    vi.mocked(source).mockImplementation(original);
+    vi.mocked(environments.readPrimaryEnvironmentId).mockRestore();
+    await closeEditor(app.id);
+    if (activeEditor() !== app.id) await removeEditor(app);
+  });
+  await using screen = await render(view());
+  const restore = screen.getByRole("button", {
+    name: "Restore FigCraft from your account",
+    exact: true,
+  });
+  await expect.element(restore).toBeVisible();
+  await page.screenshot({
+    element: screen.getByRole("main").element(),
+    path: "test-results/personal-app.png",
+  });
+  vi.mocked(confirmDesktopAction).mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+  await restore.click();
+  await expect.poll(() => calls.filter((op) => op === "inspect").length).toBe(1);
+  expect(calls).not.toContain("restore");
+  await restore.click();
+  await expect.poll(activeEditor).toBe(app.id);
+  expect(calls.filter((op) => op === "restore")).toHaveLength(1);
+  // A saved edit follows the restored version. A second writer or a new account breaks that link.
+  window.dispatchEvent(new Event("launcher-source-updated"));
+  await expect.poll(() => calls.filter((op) => op === "save").length, { timeout: 4000 }).toBe(1);
+  for (const change of [
+    () => {
+      head = item;
+    },
+    () => {
+      head = saved;
+      owner = "d".repeat(64);
+    },
+  ]) {
+    change();
+    const start = calls.length;
+    window.dispatchEvent(new Event("online"));
+    await expect.poll(() => calls.length, { timeout: 4000 }).toBeGreaterThan(start);
+    expect(calls.slice(start)).toEqual(["list"]);
+  }
+  await act(() => {
+    stop();
+    closeEditor(app.id);
+    selectLauncherPage("home");
+  });
+  await expect.element(screen.getByRole("button", { name: "FigCraft", exact: true })).toBeVisible();
+  await expect.element(restore).not.toBeInTheDocument();
 });
 
 it("returns from Get with just the acquired app in My Apps and Installed", async () => {

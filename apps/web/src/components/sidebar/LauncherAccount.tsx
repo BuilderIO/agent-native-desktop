@@ -3,14 +3,22 @@ import {
   LABS_ORIGIN,
   desktopWorkspaces,
   reportWorkspaceAccount,
+  subscribeWorkspaceAccountChanges,
   resolveWorkspaceApps,
   withDispatchPane,
   workspaceAccountKey,
 } from "@agent-native/shell";
+import { openSyncAccount, watchPersonalLibrary } from "../launcher/personalLibrary";
 import { markStoreStep } from "~/lib/storeMilestones";
 import type { DesktopPreviewAccount } from "@t3tools/contracts";
 import { useGT } from "gt-react";
-import { CircleUserRoundIcon, LogOutIcon, SettingsIcon, ChartNoAxesColumnIcon } from "lucide-react";
+import {
+  CircleUserRoundIcon,
+  LogInIcon,
+  LogOutIcon,
+  SettingsIcon,
+  ChartNoAxesColumnIcon,
+} from "lucide-react";
 import { useEffect, useState } from "react";
 import { usePrimaryEnvironmentId } from "~/state/environments";
 import { Menu, MenuTrigger, MenuPopup, MenuItem, MenuSeparator } from "../ui/menu";
@@ -32,6 +40,9 @@ export function LauncherAccount({
   const id = usePrimaryEnvironmentId();
   const bridge = window.desktopBridge?.preview;
   const [account, setAccount] = useState<DesktopPreviewAccount>({ status: "unavailable" });
+  const signedIn = account.status === "signed-in" ? account.email : undefined;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Sync only while the matching Dispatch account is signed in.
+  useEffect(() => (signedIn && id ? watchPersonalLibrary() : undefined), [signedIn, id]);
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
   const [broken, setBroken] = useState(false);
@@ -61,9 +72,13 @@ export function LauncherAccount({
         },
       );
     };
+    const unsubscribe = subscribeWorkspaceAccountChanges(({ origin, account: next, changed }) => {
+      if (origin === LABS_ORIGIN && (next || changed)) check();
+    });
     check();
     window.addEventListener("focus", check);
     return () => {
+      unsubscribe();
       version += 1;
       window.removeEventListener("focus", check);
     };
@@ -116,6 +131,12 @@ export function LauncherAccount({
               {user.email}
             </div>
           ) : null}
+          {account.status === "signed-out" && DISPATCH_ENTRY && (
+            <MenuItem onClick={() => void openSyncAccount()}>
+              <LogInIcon />
+              {gt`Sign in`}
+            </MenuItem>
+          )}
           <MenuItem onClick={settings}>
             <SettingsIcon />
             {gt`Settings`}

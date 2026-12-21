@@ -1433,6 +1433,7 @@ export function preferences(id: string, change: Partial<Pick<Install, "mods" | "
       },
       { requireSave: true },
     );
+  if (prev && change.mods) globalThis.window?.dispatchEvent?.(new Event("launcher-mods-changed"));
 }
 /** The app's runtime mod flags, as subscribeEditorMod reads them. */
 export function appModFlags(id: string): readonly string[] {
@@ -1445,6 +1446,13 @@ export function appModFlags(id: string): readonly string[] {
   )
     return [...flags, runtimeMods.theme.id];
   return flags;
+}
+
+export function personalLinkKey(id: string) {
+  return "launcher.personal." + id;
+}
+export function installedModFlags(id: string) {
+  return session.library.installed[id]?.mods ?? defaultMods(id);
 }
 
 export function setEditorThemeDefault(matchEditorTheme: boolean) {
@@ -1952,7 +1960,11 @@ function installIssue(detail: string): keyof typeof installHints {
 
 export type ContinueInstall = (visible: () => boolean) => ReturnType<typeof acquireCatalogApp>;
 
-type StoreInstall = { current: () => boolean; install: AppInstall };
+type StoreInstall = {
+  current: () => boolean;
+  install: AppInstall;
+  restore?: (signal: AbortSignal) => Promise<boolean>;
+};
 
 function measureGet(
   app: { appId: string; appKind: string; modId?: string; source?: "store" },
@@ -2166,7 +2178,11 @@ export async function acquire(
     const done = await runStoreInstall(
       app.id,
       install,
-      (visible) => acquireCatalogApp(app, "get", visible, install.signal),
+      async (visible) => {
+        if (input.restore && !(await input.restore(install.signal)))
+          return { status: "declined" as const, detail: app.name };
+        return acquireCatalogApp(app, "get", visible, install.signal);
+      },
       () => isAppInstalled(app.id),
     );
     return done ? undefined : ("declined" as const);
@@ -3071,6 +3087,8 @@ export async function removeEditor(app: ArtcraftApp, verify?: () => Promise<bool
       { requireSave: true },
     );
     if (isAppInstalled(app.id)) return false;
+    const link = personalLinkKey(app.id);
+    if (localStorage.getItem(link)) localStorage.removeItem(link);
     window.dispatchEvent(new Event("launcher-mods-changed"));
     if (sourceEditor) closeEditor(app.id);
     if (receipt) trackAppRemoved(app.id);

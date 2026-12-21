@@ -816,11 +816,25 @@ export const AppManageRequest = Schema.Struct({
     "t3_upstream",
     "desktop",
     "installed",
+    "personal",
   ]),
   action: Schema.Literals(["status", "check", "install", "update", "open", "uninstall", "restore"]),
   app: Schema.optionalKey(Schema.String.check(Schema.isPattern(/^[\w.:-]{1,120}$/))),
   modId: Schema.optionalKey(Schema.String.check(Schema.isPattern(/^[\w.:@/-]{1,200}$/))),
 });
+type ManageInput = Omit<typeof AppManageRequest.Type, "operation">;
+export function isPersonalAppRequest(input: ManageInput): input is ManageInput & {
+  target: "personal";
+  app: string;
+  action: "status" | "install" | "restore" | "uninstall";
+} {
+  return (
+    input.target === "personal" &&
+    !!input.app &&
+    input.modId === undefined &&
+    ["status", "install", "restore", "uninstall"].includes(input.action)
+  );
+}
 export const AppManageResult = Schema.Struct({
   status: Schema.Literals(["ok", "declined", "busy", "unavailable", "failed"]),
   message: Schema.String,

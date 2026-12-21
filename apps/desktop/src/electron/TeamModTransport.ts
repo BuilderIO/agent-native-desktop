@@ -11,12 +11,15 @@ const WORLD_ID = 1002;
 const TIMEOUT_MS = 20_000;
 
 /** The one expression that runs inside the page. Everything variable is JSON, never concatenated code. */
-export function teamFetchScript(request: {
-  readonly method: string;
-  readonly path: string;
-  readonly headers: Readonly<Record<string, string>>;
-  readonly body?: unknown;
-}): string {
+export function teamFetchScript(
+  request: {
+    readonly method: string;
+    readonly path: string;
+    readonly headers: Readonly<Record<string, string>>;
+    readonly body?: unknown;
+  },
+  personal = false,
+): string {
   const init = {
     method: request.method,
     headers: request.headers,
@@ -25,7 +28,7 @@ export function teamFetchScript(request: {
     cache: "no-store",
     ...(request.body === undefined ? {} : { body: JSON.stringify(request.body) }),
   };
-  return `fetch(${JSON.stringify(`${TEAM_MODS_PATH}${request.path}`)},${JSON.stringify(init)}).then(async r=>({status:r.status,text:(await r.text()).slice(0,4194304)}))`;
+  return `fetch(${JSON.stringify(`${personal ? "/dispatch/_agent-native/personal-apps" : TEAM_MODS_PATH}${request.path}`)},${JSON.stringify(init)}).then(async r=>({status:r.status,text:(await r.text()).slice(0,4194304)}))`;
 }
 
 function parse(text: string): unknown {
@@ -46,6 +49,7 @@ export function createLabsTeamTransport(
   createView: (session: Session) => {
     readonly webContents: Electron.WebContents;
   },
+  personal = false,
 ): TeamTransport {
   return async (request): Promise<TeamHttpResponse> => {
     if (!request.path.startsWith("/") || request.path.includes("..")) throw new Error("Bad path");
@@ -60,12 +64,15 @@ export function createLabsTeamTransport(
         if (webContents.getURL() !== FIRST_PARTY_PAGE) throw new Error("Labs is unavailable.");
         const reply: unknown = await webContents.executeJavaScriptInIsolatedWorld(WORLD_ID, [
           {
-            code: teamFetchScript({
-              method: request.method,
-              path: request.path,
-              headers: request.headers ?? {},
-              ...(request.body === undefined ? {} : { body: request.body }),
-            }),
+            code: teamFetchScript(
+              {
+                method: request.method,
+                path: request.path,
+                headers: request.headers ?? {},
+                ...(request.body === undefined ? {} : { body: request.body }),
+              },
+              personal,
+            ),
           },
         ]);
         const { status, text } = (reply ?? {}) as { status?: unknown; text?: unknown };
