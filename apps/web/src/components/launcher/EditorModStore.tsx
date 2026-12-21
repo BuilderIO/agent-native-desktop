@@ -8,7 +8,9 @@ import { appLink } from "./storeLinks";
 import { ShareIcon, CheckIcon } from "lucide-react";
 import { isExternalNativeApp } from "./nativeExternalClient";
 import { NativePaneAction } from "./NativeReloadBar";
-import { CustomizationPrompt, NativeCustomizeButton } from "./NativeExternalMods";
+import { CustomizationPrompt } from "./SetupComposer";
+import type { SetupSubmission } from "./useSourceChat";
+import { NativeCustomizeButton } from "./NativeExternalMods";
 import { NativeRollback } from "./NativeRollback";
 import { hasLocalWebMods, useHostModCards } from "./LocalWebMods";
 import { NativeModCard } from "./NativeMods";
@@ -25,13 +27,12 @@ import { InstalledMod, artworkRank, currentT3Revision, reviewedT3Id } from "./T3
 import { SidebarModCard, sidebarListing } from "./SidebarModCard";
 import { useGT, useMessages } from "gt-react";
 import { ChevronLeftIcon, ChevronRightIcon, XIcon, SearchIcon, PencilIcon } from "lucide-react";
-import { type ReactNode, useRef, useState } from "react";
+import { type ReactNode, useId, useRef, useState } from "react";
 import { Button } from "../ui/button";
 import { toastManager } from "../ui/toast";
 import {
   requestModIdea,
   selectLauncherPage,
-  setEditor,
   usesLocalWeb,
   t3App,
   editors,
@@ -42,6 +43,7 @@ import {
 } from "./library";
 import { modSummary } from "./ModArtwork";
 import { hasPendingGets } from "./reviewedGetQueue";
+import { usePaging } from "./FeaturedRail";
 import { ModCard, ModCollection, ModGrid, isPromoTile } from "./ModCard";
 import { ModAction } from "./ModListing";
 import { useModReopenNotice } from "./ModReopenNotice";
@@ -166,7 +168,6 @@ export function EditorModStore(props: Props & { fullPane?: boolean }) {
   const showReopen = !pending && !!notice;
   // Keep the row hint when there is no actionable banner (for example, a photo copy).
   const hideReopen = pending || (showReopen && !tab?.photo && !t3);
-  const [expanded, expand] = useState(false);
   const [query, setQuery] = useState("");
   const count =
     listings.length +
@@ -188,43 +189,6 @@ export function EditorModStore(props: Props & { fullPane?: boolean }) {
   const hostResults = local
     ? host.mods.filter((mod) => matches(mod.name, mod.summary, app.id + ":" + mod.id))
     : [];
-  // Keep one keyed list as a card moves from Get to Installed.
-  const cardsInOrder: ReactNode[] = [];
-  const installedCards: ReactNode[] = [];
-  const group = (installed: boolean) => (installed ? installedCards : cardsInOrder);
-  for (const row of results) {
-    group(row.item.installed).push(
-      <SidebarModCard
-        hideReopen={hideReopen}
-        key={row.item.id}
-        listing={row}
-        mods={reviewed}
-        onSelect={() => select(row.item.id)}
-      />,
-    );
-  }
-  if (!external) {
-    for (const mod of hostResults) {
-      group(mod.installed).push(<NativeModCard key={mod.id} sidebar appId={app.id} mod={mod} />);
-    }
-  }
-  for (const choice of recommendations) {
-    const install = library.installed[app.id];
-    group(!!install && runtimeModEnabled(choice.mod, install.mods)).push(
-      <EditorRecommendation key={choice.mod.id} sidebar appId={app.id} choice={choice} />,
-    );
-  }
-  if (installedCards.length && cardsInOrder.length) {
-    cardsInOrder.push(
-      <h3
-        key="installed"
-        className="col-span-full border-t pt-4 text-xs font-medium text-muted-foreground"
-      >
-        {gt`Installed`}
-      </h3>,
-    );
-  }
-  cardsInOrder.push(...installedCards);
   const options = mods.filter((mod) => matches(mod.name, mod.summary, app.id + ":" + mod.id));
   const requested =
     t3?.requested && !t3.privateMod
@@ -274,15 +238,62 @@ export function EditorModStore(props: Props & { fullPane?: boolean }) {
     (external ||
       !!preparing ||
       (!!onGoToApp && !tab?.photo && canCustomize && (!hasChoices || setupDraft?.id === app.id)));
-  async function customize(idea: string) {
+  // Keep one keyed list as a card moves from Get to Installed.
+  const cardsInOrder: ReactNode[] = [];
+  const installedCards: ReactNode[] = [];
+  const group = (installed: boolean) => (installed && !steps ? installedCards : cardsInOrder);
+  for (const row of results) {
+    group(row.item.installed).push(
+      <SidebarModCard
+        hideReopen={hideReopen}
+        key={row.item.id}
+        listing={row}
+        mods={reviewed}
+        onSelect={() => select(row.item.id)}
+      />,
+    );
+  }
+  if (!external || steps) {
+    for (const mod of hostResults) {
+      group(mod.installed).push(
+        <NativeModCard
+          key={mod.id}
+          sidebar
+          appId={app.id}
+          mod={mod}
+          busy={external && (restoring || editing)}
+        />,
+      );
+    }
+  }
+  for (const choice of recommendations) {
+    const install = library.installed[app.id];
+    group(!!install && runtimeModEnabled(choice.mod, install.mods)).push(
+      <EditorRecommendation key={choice.mod.id} sidebar appId={app.id} choice={choice} />,
+    );
+  }
+  if (installedCards.length && cardsInOrder.length) {
+    cardsInOrder.push(
+      <h3
+        key="installed"
+        className="col-span-full border-t pt-4 text-xs font-medium text-muted-foreground"
+      >
+        {gt`Installed`}
+      </h3>,
+    );
+  }
+  cardsInOrder.push(...installedCards);
+  const railId = useId();
+  const [expanded, expand] = useState(false);
+  const paging = usePaging(steps && !expanded ? cardsInOrder.length : 0, title);
+  async function customize(idea: SetupSubmission) {
     if (preparing || editing) return;
-    if (available) return requestModIdea(app.id);
+    if (available) return requestModIdea(app.id, idea);
     setEditing(true);
     try {
       if (!(await connectForCustomization(app.id, app.name))) return;
       const { workspace, prompt } = await localWebEditWorkspace(app.id);
       await chat(workspace, prompt, undefined, idea);
-      setEditor(app.id, true, { source: workspace });
     } catch {
       toastManager.add({
         type: "error",
@@ -295,19 +306,36 @@ export function EditorModStore(props: Props & { fullPane?: boolean }) {
   const resume = "preparing" in props ? props.resume : undefined;
   const header = (
     <header className={cn("space-y-3", !steps && "px-4 py-3", !fullPane && "border-b")}>
-      <div className="flex items-center gap-2">
+      <div className="flex flex-wrap items-center gap-2">
         {steps ? (
-          <div>
-            <div className="flex flex-wrap items-baseline gap-2">
-              <h2 className="text-lg font-semibold tracking-tight">{gt`Let’s add some mods`}</h2>
-              <span className="ms-1 text-xs font-normal tracking-normal text-muted-foreground">{gt`Optional`}</span>
+          <>
+            <div className="min-w-0 flex-[1_1_210px]">
+              <div className="flex flex-wrap items-baseline gap-2">
+                <h2 className="text-lg font-semibold tracking-tight">{gt`Let’s add some mods`}</h2>
+                <span className="ms-1 text-xs font-normal tracking-normal text-muted-foreground">{gt`Optional`}</span>
+              </div>
+              <p className="mt-1 text-sm text-muted-foreground">
+                {preparing
+                  ? gt`Choose now. Your mods will start when ${{ name: app.name }} is ready.`
+                  : gt`Choose the features you’d like to add.`}
+              </p>
             </div>
-            <p className="mt-1 text-sm text-muted-foreground">
-              {preparing
-                ? gt`Choose now. Your mods will start when ${{ name: app.name }} is ready.`
-                : gt`Choose the features you’d like to add.`}
-            </p>
-          </div>
+            {(expanded || paging.next) && (
+              <div className="flex shrink-0 items-center gap-1 self-start">
+                <Button
+                  size="sm"
+                  variant="ghost-muted"
+                  aria-controls={railId}
+                  aria-expanded={expanded}
+                  onClick={() => expand(!expanded)}
+                >
+                  {expanded ? gt`Show less` : gt`View all mods`}
+                </Button>
+                {paging.previous}
+                {paging.next}
+              </div>
+            )}
+          </>
         ) : (
           <>
             {!browsing && (
@@ -411,11 +439,29 @@ export function EditorModStore(props: Props & { fullPane?: boolean }) {
                 : "space-y-4 not-empty:py-4"
             }
           >
-            {cardsInOrder}
-            {external && hostResults.length > 0 && (
+            {steps && cardsInOrder.length > 0 ? (
+              <div
+                id={railId}
+                role="region"
+                aria-label={title}
+                ref={paging.rail}
+                onScroll={paging.onScroll}
+                className={cn(
+                  "col-span-full grid min-w-0 gap-4 py-1 [&>*]:min-w-0",
+                  expanded
+                    ? "grid-cols-1 @[580px]/native:grid-cols-2 @[840px]/native:grid-cols-3"
+                    : "snap-x snap-mandatory auto-cols-[88%] grid-flow-col overflow-x-auto motion-safe:scroll-smooth [scrollbar-width:none] @[580px]/native:auto-cols-[calc((100%-1rem)/2)] @[840px]/native:auto-cols-[calc((100%-2rem)/3)] [&>*]:snap-start",
+                )}
+              >
+                {cardsInOrder}
+              </div>
+            ) : (
+              cardsInOrder
+            )}
+            {!steps && external && hostResults.length > 0 && (
               <div className="col-span-full">
                 <ModGrid
-                  items={(expanded || search ? hostResults : hostResults.slice(0, 3)).map((mod) => {
+                  items={hostResults.map((mod) => {
                     const card = {
                       appId: app.id,
                       sidebar: true,
@@ -436,14 +482,6 @@ export function EditorModStore(props: Props & { fullPane?: boolean }) {
                     };
                   })}
                 />
-                {!expanded && !search && hostResults.length > 3 && (
-                  <div className="mt-3">
-                    <Button size="sm" variant="ghost-muted" onClick={() => expand(true)}>
-                      {gt`View all mods`}
-                      <ChevronRightIcon />
-                    </Button>
-                  </div>
-                )}
               </div>
             )}
             {external &&

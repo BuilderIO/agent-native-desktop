@@ -20,6 +20,30 @@
 
 /* Only the foreground listing and its setup page share these elements. */
 @media (prefers-reduced-motion: no-preference) {
+  :root:active-view-transition-type(store-submit) {
+    [data-setup-composer],
+    [data-source-composer] {
+      view-transition-name: store-composer;
+    }
+  }
+  ::view-transition-image-pair(store-composer) {
+    border-radius: 1rem;
+    overflow: clip;
+    background: var(--card);
+    box-shadow: var(--shadow-composer);
+  }
+  ::view-transition-old(store-composer),
+  ::view-transition-new(store-composer) {
+    height: 100%;
+    object-fit: none;
+    object-position: left bottom;
+  }
+  ::view-transition-old(store-composer) {
+    animation: store-label 130ms ease-in reverse both;
+  }
+  ::view-transition-new(store-composer) {
+    animation: store-label 170ms ease-out 110ms both;
+  }
   :root:active-view-transition-type(store-get) {
     [data-store-morph="icon"] {
       view-transition-name: store-icon;
@@ -34,6 +58,7 @@
       view-transition-name: store-action;
     }
   }
+  ::view-transition-group(store-composer),
   ::view-transition-group(store-icon),
   ::view-transition-group(store-title),
   ::view-transition-group(store-tagline),

@@ -623,7 +623,9 @@ type Session = {
   sideChat: boolean;
   styleWorkspace: string | null;
   sourceChat: boolean;
-  setupDraft?: { id: string; text: string } | undefined;
+  setupDraft?: { id: string } | undefined;
+  setupSubmission?: import("./useSourceChat").SetupSubmission | undefined;
+  submitSetupDraft?: DraftId | undefined;
   composeMod?: "requested" | "preparing" | undefined;
   proposalMessage?: string | undefined;
   proposalWorkspace?: string | undefined;
@@ -835,6 +837,8 @@ function patch(next: Partial<Session>, options?: { requireSave: true }) {
     next.styleWorkspace ??= null;
     next.sourceChat ??= false;
     next.composeMod = undefined;
+    next.setupSubmission = undefined;
+    if (!next.sourceChat) next.submitSetupDraft = undefined;
     if (next.active && next.active !== session.setupDraft?.id) next.setupDraft = undefined;
     if (session.active !== next.active) next.appPublication = undefined;
     next.pickerOpen ??= false;
@@ -881,7 +885,7 @@ export function selectSourceMod(mod: SourceMod | null, reviewedDigest?: string) 
 export function setEditor(
   id: string | null,
   sideChat = false,
-  workspace: string | { source: string } | null = null,
+  workspace: string | { source: string; submit?: DraftId } | null = null,
 ) {
   patch({
     active: id,
@@ -890,6 +894,7 @@ export function setEditor(
     sideChat,
     styleWorkspace: typeof workspace === "string" ? workspace : (workspace?.source ?? null),
     sourceChat: !!workspace && typeof workspace === "object",
+    submitSetupDraft: workspace && typeof workspace === "object" ? workspace.submit : undefined,
     ...(workspace && session.setupDraft?.id === id && { setupDraft: undefined }),
     panel: sideChat ? "chat" : null,
     error: "",
@@ -989,22 +994,30 @@ export async function openEditorMods(app: ArtcraftApp, intent?: "compose", route
   if (session.active !== app.id) return;
   patch(intent === "compose" ? { panel: null, composeMod: "requested" } : { panel: "mods" });
 }
-// Keep unsent text through the transition from the install view to the app tab.
-// Never persist it with the library or start a chat on download completion.
-export function saveSetupDraft(id: string, text: string) {
-  if (text) patch({ setupDraft: { id, text } });
+export function takeSetupSend(id: DraftId) {
+  if (session.submitSetupDraft !== id) return false;
+  patch({ submitSetupDraft: undefined });
+  return true;
+}
+// Content lives in the regular composer store. Only retain the active setup step here.
+export function saveSetupDraft(id: string, hasContent: boolean) {
+  if (hasContent) patch({ setupDraft: { id } });
   else if (session.setupDraft?.id === id) patch({ setupDraft: undefined });
 }
-export function requestModIdea(id: string) {
+export function requestModIdea(
+  id: string,
+  setupSubmission: import("./useSourceChat").SetupSubmission,
+) {
   if (session.active !== id) return;
-  patch({ composeMod: "requested" });
+  patch({ composeMod: "requested", setupSubmission });
 }
 export function takeModRequest(id: string) {
   if (session.active !== id || session.composeMod !== "requested") return;
   const requestedFrom = selection;
   patch({ composeMod: "preparing" });
   return () => {
-    if (selection === requestedFrom) patch({ composeMod: undefined, panel: "mods" });
+    if (selection === requestedFrom)
+      patch({ composeMod: undefined, setupSubmission: undefined, panel: "mods" });
   };
 }
 /** Whether the chat column is showing, alone or beside the Mods drawer. */

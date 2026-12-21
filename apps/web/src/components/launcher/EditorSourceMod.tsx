@@ -267,7 +267,7 @@ function SourceSession({
 
   useModRequest(appId, edit);
 
-  function edit(idea = "") {
+  function edit(idea?: import("./useSourceChat").SetupSubmission) {
     return run(
       gt`Preparing ${{ name }}…`,
       "prepare",
@@ -283,7 +283,7 @@ function SourceSession({
           reviewPatch: null,
           status: { ...readSession(appId).status, prepared: true },
         });
-        setEditor(appId, true, { source: reply.workspace });
+        if (!idea) setEditor(appId, true, { source: reply.workspace });
       },
       gt`Could not open the mod chat. Check your local server and try again.`,
     );

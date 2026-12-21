@@ -1,3 +1,4 @@
+import { acceptAttachmentUploads } from "../../../test/attachmentUploads";
 import { createMemoryHistory } from "@tanstack/react-router";
 import { layoutStorage } from "@agent-native/shell/layoutPreferences";
 import { appThread, launchTab } from "./appThread";
@@ -59,7 +60,7 @@ import {
   launchFakeThread,
   type FakeDriver,
 } from "../../../test/fakeEnvironment";
-import { act, render } from "../../../test/render";
+import { act, render, stubGlobal } from "../../../test/render";
 
 // Exercise the production launcher, routing and composer with a fake socket and controlled scratch creation.
 vi.mock(
@@ -179,7 +180,7 @@ async function docsLauncher(providers: readonly (typeof CODEX_PROVIDER)[]) {
   };
 }
 
-it("keeps the mods page full width after Get without AI until a mod is selected", async () => {
+function mockGhosttyDownload() {
   const app = editors.find((app) => app.id === "ghostty")!;
   let installed = false;
   const download = Promise.withResolvers<void>();
@@ -190,6 +191,12 @@ it("keeps the mods page full width after Get without AI until a mod is selected"
       installed = true;
     }
     return {
+      ...(action === "nativeExternalPrepareEdit"
+        ? {
+            workspace: "/workspace/render",
+            prompt: "Ghostty · Customize settings\n\nEdit this app profile.",
+          }
+        : {}),
       nativeExternal: {
         id,
         editableWorkspace: "/profile/ghostty",
@@ -203,6 +210,11 @@ it("keeps the mods page full width after Get without AI until a mod is selected"
       },
     };
   });
+  return { app, download, installed: () => installed };
+}
+
+it("keeps the mods page full width after Get without AI until a mod is selected", async () => {
+  const { app, download, installed } = mockGhosttyDownload();
   setExploringWithoutAI(true);
   try {
     await using launcher = await docsLauncher([]);
@@ -226,10 +238,20 @@ it("keeps the mods page full width after Get without AI until a mod is selected"
     const prompt = page.getByRole("textbox", { name: "What would you like to change?" });
     await prompt.click();
     await insertText("Give each project its own tab color");
+    const mods = page.getByRole("region", { name: "Ghostty mods", exact: true });
+    const next = page.getByRole("button", { name: "Next in Ghostty mods" });
+    await next.click();
+    await expect.poll(() => Math.abs(mods.element().scrollLeft)).toBeGreaterThan(0);
+    await page.getByRole("button", { name: "View all mods", exact: true }).click();
+    await expect.element(next).not.toBeInTheDocument();
+    expect(mods.element().scrollWidth).toBe(mods.element().clientWidth);
+    await page.getByRole("button", { name: "Show less", exact: true }).click();
+    await expect.element(next).toBeVisible();
+    await expect.element(prompt).toHaveTextContent("Give each project its own tab color");
     await page.getByRole("button", { name: "Get Fix errors" }).first().click();
     const chooser = page.getByRole("region", { name: "Connect AI" });
     await expect.element(chooser).toBeVisible();
-    expect(installed).toBe(false);
+    expect(installed()).toBe(false);
     download.resolve();
     await expect
       .element(page.getByRole("button", { name: "Open Ghostty", exact: true }).first())
@@ -248,7 +270,7 @@ it("keeps the mods page full width after Get without AI until a mod is selected"
     await vi.waitFor(() => expect(launcher.router.state.location.pathname).not.toBe("/"));
     expect(visibleChatEditor()).toBeNull();
     await expect.element(prompt).toHaveTextContent("Give each project its own tab color");
-    await page.getByRole("button", { name: "Continue in chat" }).click();
+    await page.getByRole("button", { name: "Submit message", exact: true }).last().click();
     await expect.element(chooser.getByText("Customize Ghostty", { exact: true })).toBeVisible();
     await chooser.getByRole("button", { name: "Close", exact: true }).click();
     await expect.element(prompt).toHaveTextContent("Give each project its own tab color");
@@ -269,6 +291,91 @@ it("keeps the mods page full width after Get without AI until a mod is selected"
     expect(visibleChatEditor()).toBeNull();
     await launcher.router.navigate({ href: route });
     await expect.element(page.getByRole("button", { name: "Open Ghostty" }).first()).toBeVisible();
+  } finally {
+    useComposerDraftStore
+      .getState()
+      .clearDraftThread(DraftId.make("store-setup:" + ENVIRONMENT_ID + ":ghostty"));
+    requestStoreDetail(null);
+    selectLauncherPage("home");
+    closeEditor(app.id);
+    await removeEditor(app);
+    native.source.mockReset();
+    setExploringWithoutAI(false);
+  }
+});
+
+it("sends the Store customization once from the new app workspace", async () => {
+  const { app, download } = mockGhosttyDownload();
+  setExploringWithoutAI(true);
+  try {
+    await using launcher = await docsLauncher([]);
+    requestStoreDetail(app.id);
+    await launcher.router.navigate({ to: "/", hash: "store" });
+
+    await page.getByRole("button", { name: "Get Ghostty", exact: true }).first().click();
+    const prompt = page.getByRole("textbox", { name: "What would you like to change?" });
+    await expect.element(prompt).toBeVisible();
+    download.resolve();
+    await expect
+      .element(page.getByRole("button", { name: "Open Ghostty", exact: true }).first())
+      .toBeVisible();
+    using _bridge = stubGlobal("desktopBridge", {
+      ...window.desktopBridge,
+      getClientPlatform: () => "linux",
+      getLocalEnvironmentEnabled: () => true,
+      getLocalEnvironmentBootstraps: () => [],
+      getWindowZoomFactor: () => 1,
+      onMenuAction: () => () => {},
+      appShortcuts: { onOpen: () => () => {} },
+      native: { onOpenApp: () => () => {} },
+    });
+    await act(() =>
+      setFakeProviders([
+        {
+          ...CLAUDE_PROVIDER,
+          models: [
+            ...CLAUDE_PROVIDER.models,
+            { ...CLAUDE_PROVIDER.models[0]!, slug: "claude-sonnet-5-5", name: "Claude Sonnet 5.5" },
+          ],
+          skills: [
+            {
+              name: "theme",
+              path: "/skills/theme/SKILL.md",
+              description: "Customize colors and typography",
+              enabled: true,
+            },
+          ],
+        },
+      ]),
+    );
+    setExploringWithoutAI(false);
+    await page.viewport(1400, 998);
+    using uploads = acceptAttachmentUploads();
+    await prompt.click();
+    await insertText("$the");
+    await expect
+      .element(page.getByRole("option").filter({ hasText: "theme" }).first())
+      .toBeVisible();
+    await userEvent.keyboard("{Enter}");
+    await insertText("Give each project its own tab color.");
+    const input = document.querySelector<HTMLInputElement>(
+      '[data-setup-composer] input[type="file"]',
+    )!;
+    const transfer = new DataTransfer();
+    transfer.items.add(
+      new File(["Work   #008883\nPersonal   #8769ec"], "palette.txt", { type: "text/plain" }),
+    );
+    input.files = transfer.files;
+    input.dispatchEvent(new Event("change", { bubbles: true }));
+    await vi.waitFor(() => expect(uploads.bytes.size).toBe(1));
+    await page.getByRole("button", { name: "Submit message", exact: true }).last().click();
+    await vi.waitFor(() =>
+      expect(launcher.launches).toEqual([
+        expect.stringContaining("$theme Give each project its own tab color. [palette.txt]"),
+      ]),
+    );
+    expect(launcher.launches[0]).toContain("[Ghostty · Customize settings]");
+    expect(launcher.sent()).toHaveLength(0);
   } finally {
     requestStoreDetail(null);
     selectLauncherPage("home");

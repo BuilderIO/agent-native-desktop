@@ -103,7 +103,6 @@ export function ModGrid({
 }: {
   items: readonly { key: string; promo: boolean; node: ReactNode }[];
 }) {
-  const setup = useContext(SetupCards);
   const ordered = [...items.filter((item) => item.promo), ...items.filter((item) => !item.promo)];
   const split = items.some((item) => item.promo) && items.some((item) => !item.promo);
   const divider = ordered.findIndex((item) => !item.promo);
@@ -111,10 +110,8 @@ export function ModGrid({
     <div
       className={cn(
         "grid gap-x-6 gap-y-6 empty:hidden",
-        setup && items.length === 3 ? "@[600px]/native:grid-cols-3" : " @2xl:grid-cols-2",
-        !setup &&
-          (divider === 3 || (divider === -1 && items.length === 3)) &&
-          "@2xl/native:grid-cols-3",
+        "@2xl:grid-cols-2",
+        (divider === 3 || (divider === -1 && items.length === 3)) && "@2xl/native:grid-cols-3",
       )}
     >
       {ordered.map((item, index) => (
@@ -345,47 +342,51 @@ export function ModCard(props: ModCardProps) {
       </>
     );
   }
-  if (images[0] && tile) {
-    if (setup)
-      return (
-        <article
-          aria-label={name}
-          data-mod-card={promoId}
-          className="relative flex h-full min-w-0 flex-col gap-2"
-        >
-          <div className="hidden @min-[600px]/native:block aspect-2/1 overflow-hidden rounded-xl bg-muted px-2 pt-3">
+  if (setup && promoId)
+    return (
+      <article
+        aria-label={name}
+        data-mod-card={promoId}
+        className="relative flex h-full min-w-0 flex-col gap-2"
+      >
+        <div className="hidden @min-[600px]/native:flex items-center justify-center aspect-2/1 overflow-hidden rounded-xl bg-muted px-2">
+          {images[0] ? (
             <img
               src={images[0]}
               alt=""
-              className="size-full rounded-t-md object-cover object-top shadow-sm"
+              className="mt-3 h-[calc(100%-0.75rem)] w-full rounded-t-md object-cover object-top shadow-sm"
             />
-          </div>
-          <div className="mt-1 flex items-center gap-2">
-            {icon}
-            <button
-              type="button"
-              ref={restoreTrigger}
-              onClick={showDetails}
-              className="cursor-pointer text-start font-semibold tracking-tight outline-none after:absolute after:inset-0 after:rounded-xl focus-visible:after:ring-2 focus-visible:after:ring-inset focus-visible:after:ring-ring"
-            >
-              <StoreTitle>{name}</StoreTitle>
-            </button>
-          </div>
-          <span data-mod-summary="" className="text-ui leading-5 text-muted-foreground">
-            {pitch || summary}
-          </span>
-          <div className="relative mt-auto flex flex-wrap items-center gap-2 pt-1">
-            {action}
-            {chat}
-            {!chat && setupNote && (
-              <span role="status" className="text-xs text-muted-foreground">
-                {setupNote}
-              </span>
-            )}
-          </div>
-          {message}
-        </article>
-      );
+          ) : (
+            <ModArtwork id={promoId} />
+          )}
+        </div>
+        <div className="mt-1 flex items-center gap-2">
+          {images[0] ? icon : <span className="@min-[600px]/native:hidden">{icon}</span>}
+          <button
+            type="button"
+            ref={restoreTrigger}
+            onClick={showDetails}
+            className="cursor-pointer text-start font-semibold tracking-tight outline-none after:absolute after:inset-0 after:rounded-xl focus-visible:after:ring-2 focus-visible:after:ring-inset focus-visible:after:ring-ring"
+          >
+            <StoreTitle>{name}</StoreTitle>
+          </button>
+        </div>
+        <span data-mod-summary="" className="text-ui leading-5 text-muted-foreground">
+          {pitch || summary}
+        </span>
+        <div className="relative mt-auto flex flex-wrap items-center gap-2 pt-1">
+          {action}
+          {chat}
+          {!chat && setupNote && (
+            <span role="status" className="text-xs text-muted-foreground">
+              {setupNote}
+            </span>
+          )}
+        </div>
+        {message}
+      </article>
+    );
+  if (images[0] && tile) {
     const palette = props.palette ?? storePalettes([promoId!])[0]!;
     return (
       <article

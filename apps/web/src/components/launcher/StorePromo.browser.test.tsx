@@ -276,6 +276,20 @@ it("reserves the whole Featured rail and each neighboring pair without changing 
   }
   expect(storePalettes(["zen:ask-my-tabs"])).toEqual(storePalettes(["zen-ask-my-tabs"]));
   expect(storePalettes([])).toEqual([]);
+  const related = storePalettes([
+    "excalidraw",
+    "hyperframes",
+    "ghostty",
+    "openpencil",
+    "drawio",
+    "memos",
+  ]);
+  for (let i = 1; i < related.length; i++) expect(related[i]?.tone).not.toBe(related[i - 1]?.tone);
+  const following = storePalettes(
+    ["openpencil", "hyperframes"],
+    storePalettes(["ghostty", "excalidraw"]),
+  );
+  expect(following.every(({ tone }) => tone !== "purple" && tone !== "coral")).toBe(true);
 });
 
 it("keeps distinct Store palettes when moving between Discover, Apps and Mods", async () => {
@@ -358,23 +372,26 @@ it.each(["ltr", "rtl"])(
     }
     const tiles = screen.container.querySelectorAll("[data-art]");
     expect(tiles).toHaveLength(cards.length);
-    for (const tile of tiles) {
-      const ends = getComputedStyle(tile).backgroundImage.match(/rgb\([^)]+\)/g)!;
-      expect(ends).toHaveLength(2);
-      const action = getComputedStyle(tile.querySelector("button:last-child")!);
-      const pill = rgb(action.backgroundColor);
-      const alpha = pill[3] ?? 1;
-      for (const end of ends) {
-        const bg = rgb(end);
-        for (const label of tile.querySelectorAll("button:first-child > [id]")) {
-          const style = getComputedStyle(label);
-          expect(style.opacity).toBe("1");
-          expect(contrast(rgb(style.color), bg), label.textContent ?? "").toBeGreaterThanOrEqual(
-            4.5,
-          );
+    for (const dark of [false, true]) {
+      screen.container.classList.toggle("dark", dark);
+      for (const tile of tiles) {
+        const ends = getComputedStyle(tile).backgroundImage.match(/rgb\([^)]+\)/g)!;
+        expect(ends.length).toBeGreaterThanOrEqual(2);
+        const action = getComputedStyle(tile.querySelector("button:last-child")!);
+        const pill = rgb(action.backgroundColor);
+        const alpha = pill[3] ?? 1;
+        for (const end of ends) {
+          const bg = rgb(end);
+          for (const label of tile.querySelectorAll("button:first-child > [id]")) {
+            const style = getComputedStyle(label);
+            expect(style.opacity).toBe("1");
+            expect(contrast(rgb(style.color), bg), label.textContent ?? "").toBeGreaterThanOrEqual(
+              4.5,
+            );
+          }
+          const button = bg.map((value, i) => value * (1 - alpha) + pill[i]! * alpha);
+          expect(contrast(rgb(action.color), button)).toBeGreaterThanOrEqual(4.5);
         }
-        const button = bg.map((value, i) => value * (1 - alpha) + pill[i]! * alpha);
-        expect(contrast(rgb(action.color), button)).toBeGreaterThanOrEqual(4.5);
       }
     }
   },
