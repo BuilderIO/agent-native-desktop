@@ -226,6 +226,9 @@ describe("GitHubRest", () => {
         process: {
           run: (input) => {
             expect(input.command).toBe("gh");
+            if (input.args[0] === "config" && input.args[2] === "user") {
+              return Effect.succeed(TestSourceControlHost.processOutput("bilal\n"));
+            }
             if (input.args[0] === "config") {
               configReads++;
               expect(input.args).toEqual(["config", "get", "http_unix_socket"]);

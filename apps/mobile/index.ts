@@ -6,32 +6,64 @@ import "./src/i18n/intl-polyfills";
 import "./src/features/files/text-decoder-polyfill";
 // Record errors thrown while the rest of the app loads.
 import "./src/features/observability/observe";
+// Pin the splash screen and start storage/connection startup before evaluating App's UI graph.
+import { waitForEarlyStartup } from "./src/startup";
 import { registerRootComponent } from "expo";
-import { isDevice } from "expo-device";
-import "react-native-gesture-handler";
+import { createElement, useEffect, useState, type ComponentType } from "react";
 import { LogBox, Platform } from "react-native";
-import { featureFlags } from "react-native-screens";
-
-import App from "./src/App";
-import { configureSimulatorQaCatalog } from "./src/features/workspace-apps/mobileApps";
-
-// Enables iOS FormSheet sizing for nested native stacks in non-fitToContents sheets.
-featureFlags.experiment.synchronousScreenUpdatesEnabled = true;
 
 if (process.env.EXPO_PUBLIC_SHOWCASE === "1") {
   LogBox.ignoreAllLogs();
 }
 
-if (
-  __DEV__ &&
-  Platform.OS === "ios" &&
-  !isDevice &&
-  (process.env.EXPO_PUBLIC_IOS_QA_MAIL_URL || process.env.EXPO_PUBLIC_IOS_QA_CALENDAR_URL)
-) {
-  configureSimulatorQaCatalog(
-    process.env.EXPO_PUBLIC_IOS_QA_MAIL_URL,
-    process.env.EXPO_PUBLIC_IOS_QA_CALENDAR_URL,
-  );
+let loadedApp: ComponentType | null = null;
+let loadAppPromise: Promise<ComponentType> | null = null;
+
+function loadApp(): ComponentType {
+  if (loadedApp !== null) return loadedApp;
+  require("react-native-gesture-handler");
+  const { featureFlags } = require("react-native-screens") as typeof import("react-native-screens");
+  // Enables iOS FormSheet sizing for nested native stacks in non-fitToContents sheets.
+  featureFlags.experiment.synchronousScreenUpdatesEnabled = true;
+  if (
+    __DEV__ &&
+    Platform.OS === "ios" &&
+    (process.env.EXPO_PUBLIC_IOS_QA_MAIL_URL || process.env.EXPO_PUBLIC_IOS_QA_CALENDAR_URL)
+  ) {
+    const { isDevice } = require("expo-device") as typeof import("expo-device");
+    if (!isDevice) {
+      const { configureSimulatorQaCatalog } =
+        require("./src/features/workspace-apps/mobileApps") as typeof import("./src/features/workspace-apps/mobileApps");
+      configureSimulatorQaCatalog(
+        process.env.EXPO_PUBLIC_IOS_QA_MAIL_URL,
+        process.env.EXPO_PUBLIC_IOS_QA_CALENDAR_URL,
+      );
+    }
+  }
+  loadedApp = (require("./src/App") as typeof import("./src/App")).default;
+  return loadedApp;
 }
 
-registerRootComponent(App);
+function startAppLoad(): Promise<ComponentType> {
+  loadAppPromise ??= waitForEarlyStartup().then(loadApp);
+  return loadAppPromise;
+}
+
+void startAppLoad();
+
+function LaunchRoot() {
+  const [App, setApp] = useState<ComponentType | null>(() => loadedApp);
+  useEffect(() => {
+    if (App !== null) return;
+    let active = true;
+    void startAppLoad().then((resolved) => {
+      if (active) setApp(() => resolved);
+    });
+    return () => {
+      active = false;
+    };
+  }, [App]);
+  return App === null ? null : createElement(App);
+}
+
+registerRootComponent(LaunchRoot);

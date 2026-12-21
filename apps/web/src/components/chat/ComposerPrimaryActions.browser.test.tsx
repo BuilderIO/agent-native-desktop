@@ -164,7 +164,7 @@ it("keeps a pending stop when the run id clears and resets it for a different ru
 
 it("keeps Stop beside a collapsed follow-up and alone without one", async () => {
   const onInterrupt = vi.fn();
-  const send = vi.fn();
+  const onSend = vi.fn();
   const collapsed = (overrides: { canInterrupt?: boolean; hasSendableContent?: boolean } = {}) => (
     <CollapsedComposerStopAction
       canOperateThread
@@ -174,7 +174,7 @@ it("keeps Stop beside a collapsed follow-up and alone without one", async () => 
       isEditingQueuedMessage={false}
       onInterrupt={onInterrupt}
     >
-      <button type="button" onClick={send}>
+      <button type="button" onClick={onSend}>
         Send message
       </button>
     </CollapsedComposerStopAction>
@@ -192,14 +192,15 @@ it("keeps Stop beside a collapsed follow-up and alone without one", async () => 
     ).click(),
   );
   expect(onInterrupt).toHaveBeenCalledTimes(1);
-  await expect
-    .element(screen.getByRole("button", { name: "Stopping", exact: true }))
-    .toBeDisabled();
+  expect(screen.getByRole("button", { name: "Stopping", exact: true }).element()).toBeDisabled();
   await screen.rerender(collapsed({ canInterrupt: false, hasSendableContent: true }));
-  const clickSend = () => (primary.element() as HTMLButtonElement).click();
-  await act(clickSend);
-  expect(send).not.toHaveBeenCalled();
-  await act(() => vi.advanceTimersByTime(500));
-  await act(clickSend);
-  expect(send).toHaveBeenCalledTimes(1);
+  const send = screen.getByRole("button", { name: "Send message" }).element() as HTMLButtonElement;
+  await act(() => send.click());
+  await act(() => vi.advanceTimersByTime(499));
+  await act(() => send.click());
+  expect(onSend).not.toHaveBeenCalled();
+  await act(() => vi.advanceTimersByTime(1));
+  await act(() => send.click());
+  expect(onSend).toHaveBeenCalledTimes(1);
+  expect(screen.getByRole("button", { name: "Send message" }).element()).toBe(send);
 });

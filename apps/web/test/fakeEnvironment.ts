@@ -750,7 +750,6 @@ export function answerRpc(method: string, handler: (input: never) => unknown): D
     },
   };
 }
-
 /** Whether the app holds a live subscription to the thread, so events reach it. */
 export function isThreadSubscribed(threadId: ThreadId): boolean {
   return threadSubscribers.has(threadId);
