@@ -20,29 +20,23 @@ import { useLauncherEditors } from "./useLauncherEditors";
 
 export type LauncherTab = "library" | "store" | "mods";
 
-function matchesT3(query: string) {
-  return "t3 code".includes(query);
-}
+const webApps = [t3Web, ...editors];
 
-/** Use one identity for each tile. A saved copy takes the place of the web app. */
-export function libraryEditors(
+/** Home shows only saved apps and explicit additions. The Store also offers compatible websites. */
+export function catalogEditors(
   macApps: readonly PhoneApp[],
-  hosted: Readonly<Record<string, unknown>>,
-  includePosthog: boolean,
+  added?: Readonly<Record<string, unknown>>,
 ) {
-  const saved = new Set(macApps.map((app) => app.id));
+  const saved = new Map(macApps.map((app) => [app.id, app]));
   return [
-    ...macApps.map((app) => ({
-      ...app,
-      icon: app.id === "t3" ? "code" : "square.grid.2x2",
+    ...Array.from(saved.values(), (app) => ({
+      id: app.id,
+      name: app.name,
+      icon: webApps.find((web) => web.id === app.id)?.icon ?? "square.grid.2x2",
       url: "",
-      category: app.id === "posthog" ? "Analytics" : "",
+      category: "",
     })),
-    ...(!saved.has("t3") ? [t3Web] : []),
-    ...(includePosthog && !saved.has("posthog")
-      ? [{ id: "posthog", name: "PostHog", url: "", icon: "posthog", category: "Analytics" }]
-      : []),
-    ...editors.filter((app) => hosted[app.id] && !saved.has(app.id)),
+    ...webApps.filter((app) => !saved.has(app.id) && (!added || added[app.id])),
   ];
 }
 
@@ -51,7 +45,7 @@ export function LauncherCatalog(props: {
   readonly macApps?: readonly PhoneApp[];
   readonly macId?: EnvironmentId | undefined;
   readonly tab: LauncherTab;
-  readonly onPosthogSetup?: () => void;
+  readonly macName?: string | undefined;
   readonly query: string;
   readonly tileWidth: "20%" | "25%";
   readonly hasWorkspaceResults: boolean;
@@ -61,7 +55,8 @@ export function LauncherCatalog(props: {
 
   const openEditor = useOpenEditor();
   const { apps: hosted, change, disabled, failed } = useLauncherEditors();
-  const macApps = new Map(props.macApps?.map((app) => [app.id, app]));
+  const savedApps = props.macId ? (props.macApps ?? []) : [];
+  const macApps = new Map(savedApps.map((app) => [app.id, app]));
   const apps = { ...hosted };
   for (const id of macApps.keys()) if (!apps[id]) apps[id] = "standard";
   const open = (id: string) => {
@@ -69,12 +64,12 @@ export function LauncherCatalog(props: {
     const macId = props.macId;
     openEditor(macApp && macId ? { id, macApp, macId } : { id });
   };
-  const matches = editors.filter((app) =>
-    [app.name, app.category].some((value) => value.toLowerCase().includes(props.query)),
+  const matches = catalogEditors(savedApps, props.tab === "library" ? hosted : undefined).filter(
+    (app) => [app.name, app.category].some((value) => value.toLowerCase().includes(props.query)),
   );
 
   const desktopMatches = desktopOnlyApps.flatMap((app) => {
-    if (app.id === "t3" || app.id === "posthog") return [];
+    if (macApps.has(app.id) || webApps.some((web) => web.id === app.id)) return [];
     const tagline =
       "alternative" in app && app.alternative
         ? gt`Open source ${{ product: app.alternative }} alternative`
@@ -92,14 +87,7 @@ export function LauncherCatalog(props: {
   ) : null;
 
   if (props.tab === "library") {
-    const phoneApps = libraryEditors(
-      props.macApps ?? [],
-      hosted,
-      Boolean(props.onPosthogSetup),
-    ).filter((app) =>
-      [app.name, app.category].some((value) => value.toLowerCase().includes(props.query)),
-    );
-    if (!phoneApps.length && !props.children)
+    if (!matches.length && !props.children)
       return props.hasWorkspaceResults ? (
         error
       ) : (
@@ -111,7 +99,7 @@ export function LauncherCatalog(props: {
       <>
         {error}
         <View className="-mx-1.5 flex-row flex-wrap">
-          {phoneApps.map((editor) => (
+          {matches.map((editor) => (
             <View
               key={editor.id}
               style={{ width: props.tileWidth }}
@@ -126,11 +114,8 @@ export function LauncherCatalog(props: {
                   icon: editor.icon,
                   ready: true,
                 }}
-                onOpen={() =>
-                  editor.id === "posthog" && !macApps.has(editor.id)
-                    ? props.onPosthogSetup?.()
-                    : open(editor.id)
-                }
+                onOpen={() => open(editor.id)}
+                macName={macApps.has(editor.id) ? props.macName : undefined}
               />
             </View>
           ))}
@@ -162,63 +147,16 @@ export function LauncherCatalog(props: {
         <FeaturedApps
           installed={apps}
           disabled={disabled}
-          onChoose={(id) => (id === "t3" || apps[id] ? open(id) : void change(id, "standard"))}
+          onChoose={(id) => (apps[id] ? open(id) : void change(id, "standard"))}
         />
       ) : null}
-      {matchesT3(props.query) ? (
-        <View className="flex-row items-center gap-3 py-2">
-          <AppArtwork id="t3" size={46} />
-          <View className="flex-1 gap-1">
-            <Text className="font-t3-medium text-foreground">T3 Code</Text>
-            <Text className="text-xs text-foreground-muted">
-              {macApps.has("t3") ? (
-                <T>Open the copy you saved on your Mac.</T>
-              ) : (
-                <T>
-                  T3 Code’s web app. Connect separately. Agent-Native is independent of T3 Tools.
-                </T>
-              )}
-            </Text>
-          </View>
-          <Button
-            label={gt`Open`}
-            tone="secondary"
-            size="compact"
-            accessibilityLabel={gt`Open T3 Code`}
-            onPress={() => open("t3")}
-          />
-        </View>
-      ) : null}
-      {props.onPosthogSetup && "posthog analytics".includes(props.query) ? (
-        <View className="flex-row items-center gap-3 py-2">
-          <AppArtwork id="posthog" size={46} />
-          <Text className="flex-1 font-t3-medium text-foreground">PostHog</Text>
-          <Button
-            size="compact"
-            tone="secondary"
-            label={gt`Open`}
-            accessibilityLabel={gt`Open ${{ name: "PostHog" }}`}
-            onPress={macApps.has("posthog") ? () => open("posthog") : props.onPosthogSetup}
-          />
-        </View>
-      ) : null}
-      {!matchesT3(props.query) &&
-      !(props.onPosthogSetup && "posthog analytics".includes(props.query)) &&
-      matches.length === 0 &&
-      desktopMatches.length === 0 &&
-      !props.hasWorkspaceResults ? (
+      {matches.length === 0 && desktopMatches.length === 0 && !props.hasWorkspaceResults ? (
         <Text className="py-8 text-center text-sm text-foreground-muted">
           <T>No matching apps</T>
         </Text>
       ) : null}
       {matches.length ? (
         <View>
-          <Text className="text-xl font-t3-bold text-foreground">
-            <T>Creative apps</T>
-          </Text>
-          <Text className="mb-1 mt-1 text-sm text-foreground-muted">
-            <T>Get adds a web app to My Apps. Internet required.</T>
-          </Text>
           {matches.map((editor) => (
             <View
               key={editor.id}
@@ -227,11 +165,20 @@ export function LauncherCatalog(props: {
               <AppArtwork id={editor.id} icon={editor.icon} size={46} />
               <View className="min-w-0 flex-1 gap-0.5">
                 <Text className="font-t3-medium text-foreground">{editor.name}</Text>
-                <Text className="text-xs text-foreground-muted" numberOfLines={1}>
-                  {new URL(editor.url).host}
+                <Text className="text-xs text-foreground-muted">
+                  {macApps.has(editor.id) ? (
+                    props.macName
+                  ) : editor.id === t3Web.id ? (
+                    <T>
+                      T3 Code’s web app. Connect separately. Agent-Native is independent of T3
+                      Tools.
+                    </T>
+                  ) : (
+                    new URL(editor.url).host
+                  )}
                 </Text>
               </View>
-              {hosted[editor.id] ? (
+              {hosted[editor.id] && !macApps.has(editor.id) ? (
                 <Menu
                   accessibilityLabel={gt`Options for ${{ name: editor.name }}`}
                   shouldOpenOnLongPress={false}

@@ -1,3 +1,4 @@
+import { EditorLaunch } from "./EditorLaunch";
 import type { EditorTarget } from "./editorCompanion";
 import type { EnvironmentId } from "@t3tools/contracts";
 import { MacAppView } from "./MacApps";
@@ -257,29 +258,34 @@ export function LauncherEditor({
                 onWebsite={hosted ? () => selectWebsite(true) : undefined}
               />
             ) : hosted ? (
-              <WebView<object>
-                key={editor.id}
-                source={{ uri: hosted.url }}
-                // Pass every scheme to our origin check. WebView hands excluded ones to the OS.
-                originWhitelist={["*"]}
-                onShouldStartLoadWithRequest={(request) =>
-                  allowsAppViewNavigation(request.url, hosted.url, request.isTopFrame)
-                }
-                onOpenWindow={() => undefined}
-                sharedCookiesEnabled={false}
-                thirdPartyCookiesEnabled={false}
-                javaScriptCanOpenWindowsAutomatically={false}
-                allowFileAccess={false}
-                mixedContentMode="never"
-                automaticallyAdjustContentInsets={false}
-                startInLoadingState
-                onError={() => setUnavailable(true)}
-                onHttpError={(event) => {
-                  if (event.nativeEvent.url === hosted.url) setUnavailable(true);
-                }}
-                onContentProcessDidTerminate={() => setUnavailable(true)}
-                onRenderProcessGone={() => setUnavailable(true)}
-              />
+              <EditorLaunch key={hosted.url} id={editor.id} onTimeout={() => setUnavailable(true)}>
+                {(ready) => (
+                  <WebView<object>
+                    style={{ flex: 1, backgroundColor: "transparent" }}
+                    containerStyle={{ flex: 1, backgroundColor: "transparent" }}
+                    source={{ uri: hosted.url }}
+                    // Pass every scheme to our origin check. WebView hands excluded ones to the OS.
+                    originWhitelist={["*"]}
+                    onShouldStartLoadWithRequest={(request) =>
+                      allowsAppViewNavigation(request.url, hosted.url, request.isTopFrame)
+                    }
+                    onOpenWindow={() => undefined}
+                    sharedCookiesEnabled={false}
+                    thirdPartyCookiesEnabled={false}
+                    javaScriptCanOpenWindowsAutomatically={false}
+                    allowFileAccess={false}
+                    mixedContentMode="never"
+                    automaticallyAdjustContentInsets={false}
+                    onLoad={ready}
+                    onError={() => setUnavailable(true)}
+                    onHttpError={(event) => {
+                      if (event.nativeEvent.url === hosted.url) setUnavailable(true);
+                    }}
+                    onContentProcessDidTerminate={() => setUnavailable(true)}
+                    onRenderProcessGone={() => setUnavailable(true)}
+                  />
+                )}
+              </EditorLaunch>
             ) : null}
             {guides ? <CompositionGuides /> : null}
           </View>

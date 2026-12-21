@@ -1,6 +1,5 @@
 import { useNativeLayoutMetrics } from "../../native/native-layout-metrics";
 import { deriveFullWidthBottomBarInsets } from "../../lib/reserved-regions";
-import { Sheet } from "../../components/ui/Sheet";
 import { MacPicker, useMacLibrary } from "./MacApps";
 import * as Haptics from "expo-haptics";
 import { useNavigation } from "@react-navigation/native";
@@ -17,15 +16,13 @@ import { T, useGT } from "gt-react-native";
 
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
-import { Button } from "../../components/ui/Button";
 import { Menu } from "../../components/ui/Menu";
 import { SegmentedControl } from "../../components/ui/SegmentedControl";
-import { LauncherCatalog, libraryEditors, type LauncherTab } from "./LauncherCatalog";
+import { LauncherCatalog, catalogEditors, type LauncherTab } from "./LauncherCatalog";
 import { launcherEnabled } from "./launcherEnabled";
 import { SearchField } from "../../components/ui/SearchField";
 import { NativeStackScreenOptions } from "../../native/StackHeader";
 import { useAiBrowserFlags } from "../browser/local/useAiBrowserFlags";
-import { AppArtwork } from "./AppArtwork";
 import { AppTile } from "./AppsHomeSection";
 import { connectedWorkspacesStore } from "./connectedWorkspacesStore";
 import { splitPinnedWorkspaceApps, useWorkspaceAppGroups, visibleLauncherApps } from "./mobileApps";
@@ -46,7 +43,6 @@ export function AppsTabScreen({ embedded = false }: { readonly embedded?: boolea
   const tileWidth = wideGrid ? "20%" : "25%";
   const searchRef = useRef<TextInputInstance>(null);
   const [query, setQuery] = useState("");
-  const [showPosthog, setShowPosthog] = useState(false);
   const [tab, setTab] = useState<LauncherTab>("library");
   const selectTab = (next: LauncherTab) => {
     setTab(next);
@@ -54,7 +50,7 @@ export function AppsTabScreen({ embedded = false }: { readonly embedded?: boolea
   };
   const trimmed = query.trim().toLowerCase();
   // Keep the disconnect menu reachable when all compatible apps are pinned or filtered out.
-  const keepConnectedWorkspaces = launcherEnabled && tab === "library" && !trimmed;
+  const keepConnectedWorkspaces = launcherEnabled && tab === "store" && !trimmed;
   const visibleGroups = groups.map((group) => {
     const enabledApps = visibleLauncherApps(group.apps, { browserEnabled });
     return {
@@ -74,25 +70,20 @@ export function AppsTabScreen({ embedded = false }: { readonly embedded?: boolea
     tab === "store" ? [] : pinnedIds,
     keepConnectedWorkspaces,
   );
-  const hasWorkspaceResults =
-    (tab === "library" && library.items.some((app) => app.name.toLowerCase().includes(trimmed))) ||
-    pinnedApps.length > 0 ||
-    unpinnedGroups.length > 0;
+  const home = launcherEnabled && tab === "library";
   const hasMultipleWorkspaces = groups.length > 1;
-  const singleGrid =
-    launcherEnabled && tab === "library" && !hasMultipleWorkspaces && groups[0]?.isLabs;
-  const gridApps = singleGrid
+  const gridApps = home
     ? [...pinnedApps, ...unpinnedGroups.flatMap((group) => group.apps)]
     : pinnedApps;
-
-  const home = launcherEnabled && tab === "library";
+  const hasWorkspaceResults =
+    gridApps.length > 0 || unpinnedGroups.some((group) => group.apps.length > 0);
   const count =
-    libraryEditors(library.items, library.apps, true).length +
+    catalogEditors(library.items, library.apps).length +
     groups.reduce(
       (total, group) => total + visibleLauncherApps(group.apps, { browserEnabled }).length,
       0,
     );
-  const compact = home && !hasMultipleWorkspaces && count < (wideGrid ? 20 : 12);
+  const compact = home && count <= (wideGrid ? 20 : 16);
   const showSearch = !compact || query.length > 0;
   const metrics = useNativeLayoutMetrics();
   const compactHome = embedded && compact && !showSearch;
@@ -101,6 +92,7 @@ export function AppsTabScreen({ embedded = false }: { readonly embedded?: boolea
     compactHome &&
     metrics &&
     metrics.verticalBarEdge !== "none" &&
+    count < 12 &&
     metrics.height >= 660 &&
     library.destinations.length < 2
       ? metrics
@@ -248,19 +240,19 @@ export function AppsTabScreen({ embedded = false }: { readonly embedded?: boolea
               query={trimmed}
               tileWidth={tileWidth}
               hasWorkspaceResults={hasWorkspaceResults}
-              onPosthogSetup={() => setShowPosthog(true)}
+              macName={library.mac?.name}
             >
               {tab === "mods" ? (
                 searchField
-              ) : home && (!trimmed || (singleGrid && workspaceTiles.length)) ? (
+              ) : home && (!trimmed || workspaceTiles.length) ? (
                 <>
-                  {singleGrid ? workspaceTiles : null}
+                  {workspaceTiles}
                   {!trimmed ? addTile : null}
                 </>
               ) : null}
             </LauncherCatalog>
           ) : null}
-          {tab === "mods" ? null : !hasWorkspaceResults ? (
+          {tab === "mods" || home ? null : !hasWorkspaceResults && !keepConnectedWorkspaces ? (
             !launcherEnabled && (
               <Text className="py-8 text-center text-sm text-foreground-muted">
                 <T>No matching apps</T>
@@ -268,7 +260,7 @@ export function AppsTabScreen({ embedded = false }: { readonly embedded?: boolea
             )
           ) : (
             <>
-              {!singleGrid && gridApps.length > 0 ? (
+              {gridApps.length > 0 ? (
                 <View className="gap-3">
                   <Text className="text-xs font-t3-bold uppercase text-foreground-muted">
                     <T>Pinned</T>
@@ -276,113 +268,85 @@ export function AppsTabScreen({ embedded = false }: { readonly embedded?: boolea
                   <View className="-mx-1.5 flex-row flex-wrap">{workspaceTiles}</View>
                 </View>
               ) : null}
-              {singleGrid
-                ? null
-                : unpinnedGroups.map((group, groupIndex) => (
-                    <View key={group.workspaceId} className="gap-3">
-                      <View className="flex-row items-center justify-between">
-                        <Text
-                          className="min-w-0 flex-1 text-xs font-t3-bold uppercase text-foreground-muted"
-                          numberOfLines={1}
-                        >
-                          {group.isLabs && !hasMultipleWorkspaces ? (
-                            <T>Workspace apps</T>
-                          ) : (
-                            group.workspaceName
-                          )}
+              {unpinnedGroups.map((group, groupIndex) => (
+                <View key={group.workspaceId} className="gap-3">
+                  <View className="flex-row items-center justify-between">
+                    <Text
+                      className="min-w-0 flex-1 text-xs font-t3-bold uppercase text-foreground-muted"
+                      numberOfLines={1}
+                    >
+                      {group.isLabs && !hasMultipleWorkspaces ? (
+                        <T>Workspace apps</T>
+                      ) : (
+                        group.workspaceName
+                      )}
+                    </Text>
+                    <View className="flex-row items-center gap-2">
+                      {groupIndex === 0 && group.apps.length > 0 ? (
+                        <Text className="text-2xs text-foreground-muted">
+                          <T>Hold for options</T>
                         </Text>
-                        <View className="flex-row items-center gap-2">
-                          {groupIndex === 0 && group.apps.length > 0 ? (
-                            <Text className="text-2xs text-foreground-muted">
-                              <T>Hold for options</T>
-                            </Text>
-                          ) : null}
-                          {!group.isLabs && group.origin ? (
-                            <Menu
-                              shouldOpenOnLongPress={false}
-                              actions={[
-                                {
-                                  id: "disconnect",
-                                  title: gt`Disconnect workspace`,
-                                  image: "trash",
-                                  attributes: { destructive: true as const },
-                                },
-                              ]}
-                              onPressAction={({ nativeEvent }) => {
-                                if (nativeEvent.event === "disconnect" && group.origin) {
-                                  void Haptics.impactAsync(
-                                    Haptics.ImpactFeedbackStyle.Medium,
-                                  ).catch(() => {});
-                                  connectedWorkspacesStore.removeWorkspace(group.origin);
-                                }
-                              }}
-                            >
-                              <Pressable
-                                accessibilityRole="button"
-                                accessibilityLabel={gt`Workspace options`}
-                                hitSlop={8}
-                                onPress={() => {}}
-                                className="size-7 items-center justify-center rounded-full bg-subtle active:opacity-70"
-                              >
-                                <SymbolView
-                                  name="ellipsis"
-                                  size={13}
-                                  tintColorClassName="accent-icon"
-                                  type="monochrome"
-                                />
-                              </Pressable>
-                            </Menu>
-                          ) : null}
-                        </View>
-                      </View>
-                      <View className="-mx-1.5 flex-row flex-wrap">
-                        {group.apps.map((app) => (
-                          <View
-                            key={app.app}
-                            style={{ width: tileWidth }}
-                            className="items-center py-2.5"
+                      ) : null}
+                      {!group.isLabs && group.origin ? (
+                        <Menu
+                          shouldOpenOnLongPress={false}
+                          actions={[
+                            {
+                              id: "disconnect",
+                              title: gt`Disconnect workspace`,
+                              image: "trash",
+                              attributes: { destructive: true as const },
+                            },
+                          ]}
+                          onPressAction={({ nativeEvent }) => {
+                            if (nativeEvent.event === "disconnect" && group.origin) {
+                              void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(
+                                () => {},
+                              );
+                              connectedWorkspacesStore.removeWorkspace(group.origin);
+                            }
+                          }}
+                        >
+                          <Pressable
+                            accessibilityRole="button"
+                            accessibilityLabel={gt`Workspace options`}
+                            hitSlop={8}
+                            onPress={() => {}}
+                            className="size-7 items-center justify-center rounded-full bg-subtle active:opacity-70"
                           >
-                            <AppTile
-                              app={app}
-                              pinned={pinnedIds.includes(app.app)}
-                              onTogglePin={(target) => pinnedAppsStore.togglePin(target.app)}
-                              onOpen={open}
+                            <SymbolView
+                              name="ellipsis"
+                              size={13}
+                              tintColorClassName="accent-icon"
+                              type="monochrome"
                             />
-                          </View>
-                        ))}
-                      </View>
+                          </Pressable>
+                        </Menu>
+                      ) : null}
                     </View>
-                  ))}
+                  </View>
+                  <View className="-mx-1.5 flex-row flex-wrap">
+                    {group.apps.map((app) => (
+                      <View
+                        key={app.app}
+                        style={{ width: tileWidth }}
+                        className="items-center py-2.5"
+                      >
+                        <AppTile
+                          app={app}
+                          pinned={pinnedIds.includes(app.app)}
+                          onTogglePin={(target) => pinnedAppsStore.togglePin(target.app)}
+                          onOpen={open}
+                        />
+                      </View>
+                    ))}
+                  </View>
+                </View>
+              ))}
             </>
           )}
         </View>
       </ScrollView>
-      {showPosthog ? (
-        <Sheet title="PostHog" onClose={() => setShowPosthog(false)}>
-          <ScrollView
-            contentInsetAdjustmentBehavior="automatic"
-            contentContainerClassName="items-center gap-5 px-8 pb-8 pt-4"
-          >
-            <AppArtwork id="posthog" size={56} />
-            <Text className="text-center text-sm text-foreground-muted">
-              {library.mac
-                ? gt`Open and save PostHog in Agent Native on ${{ mac: library.mac.name }}. Your dashboards will appear here.`
-                : gt`Connect your Mac to open your saved PostHog dashboards.`}
-            </Text>
-            {!library.mac ? (
-              <Button
-                fullWidth
-                tone="primary"
-                label={gt`Connect Mac`}
-                onPress={() => {
-                  setShowPosthog(false);
-                  connectMac();
-                }}
-              />
-            ) : null}
-          </ScrollView>
-        </Sheet>
-      ) : null}
     </>
   );
 }

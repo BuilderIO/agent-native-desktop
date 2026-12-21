@@ -7,7 +7,7 @@ import { useGT } from "gt-react-native";
 import { useEffect, useEffectEvent, useState } from "react";
 import { View } from "react-native";
 
-import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
+import { EditorLaunch } from "./EditorLaunch";
 import { AppText } from "../../components/ui/AppText";
 import { Button } from "../../components/ui/Button";
 import { Menu } from "../../components/ui/Menu";
@@ -29,21 +29,14 @@ export function useMacLibrary() {
   const paired = usePairedMacs();
   const mac = paired.selectedDestination;
   const handoff = useMacHandoff(paired.canOpenApps ? mac : null);
-  const { choices, apps } = useLauncherEditors();
+  const { apps } = useLauncherEditors();
   const session = useEnvironmentSessionId(mac?.environmentId ?? null);
-
-  const live = paired.canOpenApps && session ? handoff.snapshot?.phoneApps : undefined;
-  const items: PhoneApp[] = [...(live ?? [])];
-  if (mac && !live && (paired.canOpenApps || !mac.online)) {
-    for (const [id, choice] of Object.entries(choices)) {
-      if (
-        choice.environmentId === mac.environmentId &&
-        !choice.website &&
-        (!session || choice.sessionId === session)
-      )
-        items.push({ id, name: choice.name, version: "" });
-    }
-  }
+  const tunnelOff = useEnvironmentPreviewTunnelOff(mac?.environmentId ?? null);
+  // A previous choice records trust, not availability. Only the selected session knows what can open.
+  const items =
+    mac?.online && paired.canOpenApps && session && !tunnelOff
+      ? (handoff.snapshot?.phoneApps ?? [])
+      : [];
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Desktop saves can happen while this client is suspended.
   useEffect(
     () => (mac?.online ? subscribeAppActive(handoff.refresh) : undefined),
@@ -227,18 +220,24 @@ export function MacAppView({
             onPress={() => void start()}
           />
         ) : null}
-        <TunnelWebView
-          key={launch.launchId}
-          className="flex-1"
-          environmentId={environmentId}
-          phoneApp={{ id: JSON.stringify([session, app.id]), launchId: launch.launchId }}
-          url="http://localhost:8123/"
-          onNavigationChange={() => {}}
-          onLoadError={() => setFailed(true)}
-        />
+        <EditorLaunch key={launch.launchId} id={app.id} onTimeout={() => setFailed(true)}>
+          {(reveal) => (
+            <TunnelWebView
+              className="flex-1"
+              environmentId={environmentId}
+              phoneApp={{ id: JSON.stringify([session, app.id]), launchId: launch.launchId }}
+              url="http://localhost:8123/"
+              onNavigationChange={({ loading, url }) => {
+                if (!loading && url && url !== "about:blank") reveal();
+              }}
+              onLoadError={() => setFailed(true)}
+            />
+          )}
+        </EditorLaunch>
       </>
     );
   const pending = busy || ready || (valid && !current && handoff.loading);
+  if (pending) return <EditorLaunch id={app.id} />;
   const name = mac?.name ?? choice?.mac ?? gt`Mac`;
   const message = !mac?.online
     ? gt`${{ mac: name }} is offline. Open Agent Native on your Mac to reconnect.`
@@ -257,25 +256,20 @@ export function MacAppView({
     <View className="flex-1 items-center justify-center gap-4 px-8">
       <AppArtwork id={app.id} size={64} />
       <AppText className="text-xl font-t3-bold text-foreground">{app.name}</AppText>
-      {pending ? (
-        <AppActivityIndicator />
-      ) : (
-        <>
-          <AppText className="text-center text-sm text-foreground-muted">{message}</AppText>
-          <Button
-            tone="primary"
-            fullWidth
-            label={valid && current && !failed ? gt`Open from ${{ mac: name }}` : gt`Try again`}
-            onPress={() => {
-              if (valid && current) void start();
-              else handoff.refresh();
-            }}
-          />
-          {onWebsite ? (
-            <Button fullWidth tone="text" label={gt`Use website`} onPress={onWebsite} />
-          ) : null}
-        </>
-      )}
+
+      <AppText className="text-center text-sm text-foreground-muted">{message}</AppText>
+      <Button
+        tone="primary"
+        fullWidth
+        label={valid && current && !failed ? gt`Open from ${{ mac: name }}` : gt`Try again`}
+        onPress={() => {
+          if (valid && current) void start();
+          else handoff.refresh();
+        }}
+      />
+      {onWebsite ? (
+        <Button fullWidth tone="text" label={gt`Use website`} onPress={onWebsite} />
+      ) : null}
     </View>
   );
 }

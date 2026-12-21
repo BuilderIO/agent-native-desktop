@@ -14642,7 +14642,6 @@
   "eda197c06cd9bd6f": "Expand chat sidebar",
   "c45458479459e3f9": "Chat",
   "b3f09d69a1daacb0": ["Open source ", ["product"], " alternative"],
-  "5cdf57f3804bcdc6": "Open T3 Code",
   "2e2d8880065f5a95": ["Options for ", ["name"]],
   "ebf7007a6653e14c": "Remove from My Apps",
   "5c02c62cb17ed78a": ["Get ", ["name"]],
@@ -14650,10 +14649,7 @@
   "180a160f89d51b43": "Source",
   "fa3b3d7b0c1d6e33": ["View ", ["name"], " source"],
   "c448440b143b07b4": "Impossible d’enregistrer les modifications.",
-  "6f70cac099d8b5f5": "Ouvrez la copie enregistrée sur votre Mac.",
   "635a7e494304c61d": "T3 Code’s web app. Connect separately. Agent-Native is independent of T3 Tools.",
-  "0b3a4245d2b963f4": "Apps de création",
-  "9b3aebca35cb95d3": "Touchez Obtenir pour ajouter une app web à Mes apps. Connexion Internet requise.",
   "4bbd2b8d9dc7a52e": "On desktop",
   "ef3d9b75bceabd87": "Tap an app for details and available Mac actions.",
   "b6579076a5d41923": "Options de l’app",
@@ -15074,12 +15070,6 @@
     ". Laissez votre Mac en ligne."
   ],
   "1fc0024991bd1012": "Paramètres du bureau → Partage et accès → Associer un mobile (QR)",
-  "7f0959ba71c73fc4": [
-    "Ouvrez et enregistrez PostHog dans Agent Native sur ",
-    ["mac"],
-    ". Vos tableaux de bord apparaîtront ici."
-  ],
-  "7fee6256bc8e31ec": "Connectez votre Mac pour ouvrir vos tableaux de bord PostHog enregistrés.",
   "2c5c798252f91fdc": "Ajouter",
   "5ccd713d34a867e7": "Connecter un Mac"
 }

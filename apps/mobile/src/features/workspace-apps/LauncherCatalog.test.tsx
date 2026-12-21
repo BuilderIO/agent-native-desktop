@@ -5,7 +5,7 @@ import { expect, it, vi } from "vite-plus/test";
 import type { AppBarProps } from "../../components/ui/AppBar.types";
 import type { ButtonProps } from "../../components/ui/Button";
 import type { Preferences } from "../../persistence/mobile-preferences";
-import { LauncherCatalog, type LauncherTab } from "./LauncherCatalog";
+import { catalogEditors, LauncherCatalog, type LauncherTab } from "./LauncherCatalog";
 import { LauncherEditorScreen } from "./LauncherEditorScreen";
 
 const { navigate, webView, mockMacHandoff } = vi.hoisted(() => ({
@@ -132,6 +132,14 @@ vi.mock("../../components/ui/Sheet", () => ({
     <div data-sheet={title}>{children}</div>
   ),
 }));
+vi.mock("react-native-reanimated", () => ({
+  default: { View: "div" },
+  FadeOut: { duration: () => undefined },
+}));
+vi.mock("./NavigationLoadingStrip", () => ({
+  NavigationLoadingStrip: ({ loading }: { loading: boolean }) =>
+    loading ? <span data-launching /> : null,
+}));
 vi.mock("react-native-webview", () => ({
   WebView: (props: unknown) => {
     webView(props);
@@ -236,12 +244,13 @@ it("adds an editor, opens it without a chat bridge, and applies guides across vi
   try {
     await section("store", "", "20%");
     const featured = container.querySelector<HTMLButtonElement>(
-      '[aria-label="Open featured T3 Code"]',
+      '[aria-label="Get featured T3 Code"]',
     );
     expect(featured).toBeTruthy();
     await act(async () => featured!.click());
-    expect(navigate).toHaveBeenCalledWith("LauncherEditor", { id: "t3" });
-    navigate.mockClear();
+    expect(navigate).not.toHaveBeenCalled();
+    await section("library");
+    expect(container.textContent).toContain("T3 Code");
     await section("store");
     expect(container.querySelector('[aria-label="Open featured T3 Code"]')).toBeNull();
     await select("Open T3 Code");
@@ -249,6 +258,12 @@ it("adds an editor, opens it without a chat bridge, and applies guides across vi
     await editor("t3");
     const t3 = webView.mock.lastCall?.[0];
     expect(t3.source).toEqual({ uri: "https://app.t3.codes/" });
+    expect(t3.startInLoadingState).toBeUndefined();
+    expect(t3.style.backgroundColor).toBe("transparent");
+    expect(t3.containerStyle.backgroundColor).toBe("transparent");
+    expect(container.querySelector("[data-launching]")).toBeTruthy();
+    act(() => t3.onLoad());
+    expect(container.querySelector("[data-launching]")).toBeNull();
     expect(t3.onMessage).toBeUndefined();
     expect(t3.sharedCookiesEnabled).toBe(false);
     expect(t3.onShouldStartLoadWithRequest({ url: "https://app.t3.codes/pair" })).toBe(true);
@@ -468,10 +483,22 @@ it("opens only a confirmed saved Mac build, follows later saves and never falls 
   }
 });
 
-it("offers PostHog setup until the Mac supplies its saved apps, without duplicate tiles", async () => {
+it("only shows explicit additions and apps advertised by the Mac on Home", () => {
+  const posthog = { id: "posthog", name: "PostHog", version: "saved" };
+  const t3 = { id: "t3", name: "T3 Code", version: "saved" };
+  expect(catalogEditors([], {})).toEqual([]);
+  expect(catalogEditors([], { excalidraw: "standard" }).map((app) => app.id)).toEqual([
+    "excalidraw",
+  ]);
+  expect(catalogEditors([t3, posthog], { t3: "standard" }).map((app) => app.id)).toEqual([
+    "t3",
+    "posthog",
+  ]);
+  expect(catalogEditors([]).some((app) => app.id === "posthog")).toBe(false);
+});
+it("routes a Mac tile to the exact advertised copy and removes it on disconnect", async () => {
   const container = document.createElement("div");
   const root = createRoot(container);
-  const setup = vi.fn();
   const saved = [
     { id: "t3", name: "T3 Code", version: "one" },
     { id: "posthog", name: "PostHog", version: "two" },
@@ -486,7 +513,6 @@ it("offers PostHog setup until the Mac supplies its saved apps, without duplicat
           hasWorkspaceResults={paired}
           macId={paired ? EnvironmentId.make("studio") : undefined}
           macApps={paired ? saved : []}
-          onPosthogSetup={setup}
         >
           <button>Mail</button>
         </LauncherCatalog>,
@@ -494,10 +520,7 @@ it("offers PostHog setup until the Mac supplies its saved apps, without duplicat
     );
   try {
     await library(false);
-    const buttons = Array.from(container.querySelectorAll("button"));
-    expect(buttons.slice(0, 2).map((button) => button.textContent)).toEqual(["T3 Code", "PostHog"]);
-    await act(async () => buttons[1]?.click());
-    expect(setup).toHaveBeenCalledOnce();
+    expect(container.textContent).not.toContain("PostHog");
     await library(true);
     expect(container.textContent).toContain("Mail");
     const posthog = Array.from(container.querySelectorAll("button")).filter(
@@ -505,7 +528,8 @@ it("offers PostHog setup until the Mac supplies its saved apps, without duplicat
     );
     expect(posthog).toHaveLength(1);
     await act(async () => posthog[0]?.click());
-    expect(setup).toHaveBeenCalledOnce();
+    await library(false);
+    expect(container.textContent).not.toContain("PostHog");
     expect(navigate).toHaveBeenCalledWith("LauncherEditor", {
       id: "posthog",
       macId: "studio",

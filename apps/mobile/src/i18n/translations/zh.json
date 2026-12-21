@@ -13459,7 +13459,6 @@
   "eda197c06cd9bd6f": "Expand chat sidebar",
   "c45458479459e3f9": "聊天",
   "b3f09d69a1daacb0": ["Open source ", ["product"], " alternative"],
-  "5cdf57f3804bcdc6": "Open T3 Code",
   "2e2d8880065f5a95": ["Options for ", ["name"]],
   "ebf7007a6653e14c": "Remove from My Apps",
   "5c02c62cb17ed78a": ["Get ", ["name"]],
@@ -13467,10 +13466,7 @@
   "180a160f89d51b43": "Source",
   "fa3b3d7b0c1d6e33": ["View ", ["name"], " source"],
   "c448440b143b07b4": "无法保存更改。",
-  "6f70cac099d8b5f5": "打开保存在 Mac 上的版本。",
   "635a7e494304c61d": "T3 Code’s web app. Connect separately. Agent-Native is independent of T3 Tools.",
-  "0b3a4245d2b963f4": "创意应用",
-  "9b3aebca35cb95d3": "轻点“获取”即可将网页应用添加到“我的应用”。需要联网。",
   "4bbd2b8d9dc7a52e": "On desktop",
   "ef3d9b75bceabd87": "Tap an app for details and available Mac actions.",
   "b6579076a5d41923": "应用选项",
@@ -13878,12 +13874,6 @@
   "4b5da9d600ab31d8": ["在 Mac 上编辑 ", ["app"], "…"],
   "c5ec0ef5eb56ed72": ["使用 ", ["mac"], " 上已登录的 PostHog 账号查看仪表盘。请保持 Mac 在线。"],
   "1fc0024991bd1012": "桌面端设置 → 共享与访问 → 配对手机（二维码）",
-  "7f0959ba71c73fc4": [
-    "在 ",
-    ["mac"],
-    " 上的 Agent Native 中打开并保存 PostHog。你的仪表板将显示在这里。"
-  ],
-  "7fee6256bc8e31ec": "连接 Mac 以打开已保存的 PostHog 仪表板。",
   "2c5c798252f91fdc": "添加",
   "5ccd713d34a867e7": "连接 Mac"
 }

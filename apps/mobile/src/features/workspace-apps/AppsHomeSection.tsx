@@ -24,6 +24,7 @@ import {
 export function AppTile(props: {
   readonly app: CatalogApp;
   readonly onOpen: (app: CatalogApp) => void;
+  readonly macName?: string | undefined;
   readonly macId?: string | undefined;
   readonly pinned?: boolean;
   readonly onTogglePin?: (app: CatalogApp) => void;
@@ -67,7 +68,7 @@ export function AppTile(props: {
     </Pressable>
   );
 
-  if (!props.onTogglePin && !runningId) return tile;
+  if (!props.onTogglePin && !runningId && !props.macName) return tile;
 
   return (
     <Menu
@@ -75,7 +76,7 @@ export function AppTile(props: {
       actions={[
         {
           id: "open",
-          title: gt`Open in new chat`,
+          title: props.macName ? gt`Open from ${{ mac: props.macName }}` : gt`Open in new chat`,
           image: "square.and.pencil",
         },
         ...(props.onTogglePin

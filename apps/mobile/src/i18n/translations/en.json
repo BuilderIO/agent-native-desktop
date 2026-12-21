@@ -14383,7 +14383,6 @@
   "eda197c06cd9bd6f": "Expand chat sidebar",
   "c45458479459e3f9": "Chat",
   "b3f09d69a1daacb0": ["Open source ", ["product"], " alternative"],
-  "5cdf57f3804bcdc6": "Open T3 Code",
   "2e2d8880065f5a95": ["Options for ", ["name"]],
   "ebf7007a6653e14c": "Remove from My Apps",
   "5c02c62cb17ed78a": ["Get ", ["name"]],
@@ -14391,10 +14390,7 @@
   "180a160f89d51b43": "Source",
   "fa3b3d7b0c1d6e33": ["View ", ["name"], " source"],
   "c448440b143b07b4": "Could not save your changes.",
-  "6f70cac099d8b5f5": "Open the copy you saved on your Mac.",
   "635a7e494304c61d": "T3 Code’s web app. Connect separately. Agent-Native is independent of T3 Tools.",
-  "0b3a4245d2b963f4": "Creative apps",
-  "9b3aebca35cb95d3": "Get adds a web app to My Apps. Internet required.",
   "4bbd2b8d9dc7a52e": "On desktop",
   "ef3d9b75bceabd87": "Tap an app for details and available Mac actions.",
   "b6579076a5d41923": "App options",
@@ -14808,12 +14804,6 @@
     ". Keep your Mac online."
   ],
   "1fc0024991bd1012": "Desktop Settings → Sharing & access → Pair mobile (QR)",
-  "7f0959ba71c73fc4": [
-    "Open and save PostHog in Agent Native on ",
-    ["mac"],
-    ". Your dashboards will appear here."
-  ],
-  "7fee6256bc8e31ec": "Connect your Mac to open your saved PostHog dashboards.",
   "2c5c798252f91fdc": "Add",
   "5ccd713d34a867e7": "Connect Mac"
 }

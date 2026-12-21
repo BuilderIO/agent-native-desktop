@@ -14444,7 +14444,6 @@
   "eda197c06cd9bd6f": "Expand chat sidebar",
   "c45458479459e3f9": "Chatt",
   "b3f09d69a1daacb0": ["Open source ", ["product"], " alternative"],
-  "5cdf57f3804bcdc6": "Open T3 Code",
   "2e2d8880065f5a95": ["Options for ", ["name"]],
   "ebf7007a6653e14c": "Remove from My Apps",
   "5c02c62cb17ed78a": ["Get ", ["name"]],
@@ -14452,10 +14451,7 @@
   "180a160f89d51b43": "Source",
   "fa3b3d7b0c1d6e33": ["View ", ["name"], " source"],
   "c448440b143b07b4": "Det gick inte att spara ändringarna.",
-  "6f70cac099d8b5f5": "Öppna kopian du sparade på din Mac.",
   "635a7e494304c61d": "T3 Code’s web app. Connect separately. Agent-Native is independent of T3 Tools.",
-  "0b3a4245d2b963f4": "Kreativa appar",
-  "9b3aebca35cb95d3": "Tryck på Hämta för att lägga till en webbapp i Mina appar. Internetanslutning krävs.",
   "4bbd2b8d9dc7a52e": "On desktop",
   "ef3d9b75bceabd87": "Tap an app for details and available Mac actions.",
   "b6579076a5d41923": "Appalternativ",
@@ -14869,12 +14865,6 @@
   "4b5da9d600ab31d8": ["Redigera ", ["app"], " på Mac…"],
   "c5ec0ef5eb56ed72": ["Visa paneler med PostHog-kontot på ", ["mac"], ". Håll din Mac online."],
   "1fc0024991bd1012": "Datorinställningar → Delning och åtkomst → Parkoppla mobil (QR)",
-  "7f0959ba71c73fc4": [
-    "Öppna och spara PostHog i Agent Native på ",
-    ["mac"],
-    ". Dina instrumentpaneler visas här."
-  ],
-  "7fee6256bc8e31ec": "Anslut din Mac för att öppna dina sparade instrumentpaneler i PostHog.",
   "2c5c798252f91fdc": "Lägg till",
   "5ccd713d34a867e7": "Anslut Mac"
 }
