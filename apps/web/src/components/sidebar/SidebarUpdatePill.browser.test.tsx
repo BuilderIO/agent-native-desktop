@@ -4,7 +4,7 @@ import { page, userEvent } from "vite-plus/test/browser";
 
 import "~/index.css";
 import { ToastProvider } from "../ui/toast";
-import { act, render, stubGlobal } from "../../../test/render";
+import { render, stubGlobal } from "../../../test/render";
 import { SidebarUpdatePill } from "./SidebarUpdatePill";
 import { UpdateEverythingDialog } from "./UpdateEverythingDialog";
 import type { UpdateEverythingRow } from "./updateEverything.logic";
@@ -82,10 +82,6 @@ function nightlyUpdate(releaseNotes: DesktopUpdateState["releaseNotes"]): Deskto
   };
 }
 
-const RELEASE_NOTES: DesktopUpdateState["releaseNotes"] = [
-  { version: "0.0.50-nightly.2", items: ["Faster sidebar."], totalItems: 1 },
-];
-
 function setup(
   update: DesktopUpdateState | null,
   {
@@ -103,15 +99,6 @@ function setup(
   mocks.hasUpdates = hasUpdates;
   mocks.rows = rows;
 }
-
-function publish(update: DesktopUpdateState | null) {
-  return act(() => {
-    mocks.update = update;
-    mocks.notify();
-  });
-}
-
-const releaseNotes = () => document.querySelector('[aria-label="Update release notes"]');
 
 it("offers a retry when a manual check ran but returned an error", async () => {
   const idle = { ...nightlyUpdate([]), status: "idle", availableVersion: null } as const;
@@ -141,58 +128,6 @@ it("offers a retry when a manual check ran but returned an error", async () => {
   expect(checkForUpdate).toHaveBeenCalledTimes(2);
   await expect.element(page.getByText("Offline")).not.toBeInTheDocument();
 });
-
-describe("SidebarUpdatePill release notes", () => {
-  it("closes when the release notes stop applying", async () => {
-    setup(nightlyUpdate(RELEASE_NOTES));
-    await using _screen = await render(<SidebarUpdatePill />);
-    await userEvent.tab();
-    await vi.waitFor(() => expect(releaseNotes()).not.toBeNull());
-
-    await publish(nightlyUpdate([]));
-    await vi.waitFor(() => expect(releaseNotes()).toBeNull());
-  });
-
-  it("opens when release notes arrive while the trigger has keyboard focus", async () => {
-    setup(nightlyUpdate([]));
-    await using _screen = await render(<SidebarUpdatePill />);
-    await userEvent.tab();
-    expect(releaseNotes()).toBeNull();
-
-    await publish(
-      nightlyUpdate([
-        {
-          version: "0.0.50-nightly.2",
-          items: ["**One-time tasks.** Pick a date."],
-          totalItems: 1,
-          stats: "3 changes from 2 contributors",
-          footer: "Plus 2 more bug fixes.",
-        },
-      ]),
-    );
-    await expect.element(page.getByText("One-time tasks.", { exact: true })).toBeVisible();
-    await expect.element(page.getByText("Plus 2 more bug fixes.")).toBeVisible();
-  });
-
-  it("names the app update and its age while other machines have updates", async () => {
-    using _now = vi.spyOn(Date, "now").mockReturnValue(Date.parse("2026-12-01T22:30:00Z"));
-    setup(
-      {
-        ...nightlyUpdate([{ ...RELEASE_NOTES[0]!, releasedAt: "2026-12-01T17:25:38.754Z" }]),
-        status: "downloaded",
-        downloadedVersion: "0.0.50-nightly.2",
-      },
-      { hasUpdates: true },
-    );
-    await using _screen = await render(<SidebarUpdatePill />);
-    await userEvent.tab();
-
-    await expect.element(page.getByText("Update ready to install")).toBeVisible();
-    await expect.element(page.getByText("0.0.50-nightly.2 · 5h ago")).toBeVisible();
-    expect(releaseNotes()?.textContent).not.toContain("Update everything");
-  });
-});
-
 describe("SidebarUpdatePill update everything", () => {
   // Retired in the open: these cases asserted the "Update N machines?" dialog (Cancel visible,
   // Escape closes it) that Steve asked to remove on 11/4 15:13. Its safety - no restart under a

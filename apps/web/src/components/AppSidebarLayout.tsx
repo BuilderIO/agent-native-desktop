@@ -125,7 +125,7 @@ function readRoutePanelsOpen(router: AnyRouter) {
   };
 }
 
-export function registerNavigationHistoryCommands(router: AnyRouter): () => void {
+function registerNavigationHistoryCommands(router: AnyRouter): () => void {
   // A key pressed inside an app page never reaches this window; desktop forwards it as a menu action.
   const unregisterMenuActions = [
     registerMenuAction("navigation.back", () => {

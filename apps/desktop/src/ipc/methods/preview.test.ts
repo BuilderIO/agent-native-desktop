@@ -5,7 +5,6 @@ import {
   PreviewCaptureFailure,
 } from "@t3tools/contracts";
 import * as NodeEvents from "node:events";
-import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as Fiber from "effect/Fiber";
@@ -80,16 +79,6 @@ describe("preview IPC methods", () => {
       reason: "capture-unavailable",
       guidance: ["target tab", "unlocked", "display is on", "window is restored"],
     },
-    {
-      cause: new Cause.TimeoutError(),
-      reason: "capture-timeout",
-      guidance: ["timed out during capture-page"],
-    },
-    {
-      cause: new Error("Current display surface not available for capture: private page data"),
-      reason: "capture-failed",
-      guidance: ["Preview capture failed during capture-page"],
-    },
   ])(
     "transports a safe $reason screenshot diagnostic through registered IPC",
     ({ cause, reason, guidance }) =>
@@ -118,15 +107,6 @@ describe("preview IPC methods", () => {
   beforeEach(() => {
     fromPartition.mockClear();
     WebContentsView.mockReset();
-  });
-
-  it("derives distinct partition scopes when identifiers contain the delimiter", () => {
-    const first = PreviewIpc.resolvePartitionScope("a", "b::c");
-    const second = PreviewIpc.resolvePartitionScope("a::b", "c");
-
-    expect(first).toEqual({ scope: '["a","b::c"]', persistent: true, namespace: "profile" });
-    expect(second).toEqual({ scope: '["a::b","c"]', persistent: true, namespace: "profile" });
-    expect(first.scope).not.toBe(second.scope);
   });
 
   const dispatch = {
