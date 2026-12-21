@@ -102,12 +102,10 @@ function SetupComposer({
   const connect = async () => {
     if (connecting.current) return false;
     connecting.current = true;
-    try {
-      const anchor = shell.current?.querySelector<HTMLElement>("[data-chat-provider-unavailable]");
-      return await connectForCustomization(appId, name, anchor ?? undefined);
-    } finally {
+    const anchor = shell.current?.querySelector<HTMLElement>("[data-chat-provider-unavailable]");
+    return connectForCustomization(appId, name, anchor ?? undefined).finally(() => {
       connecting.current = false;
-    }
+    });
   };
   const focus = () => composer.current?.focusAtEnd();
   const canOperate = useEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
