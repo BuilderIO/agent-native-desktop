@@ -99,6 +99,7 @@ function makeStatus(
     profileDir: `/profile/${id}/profile`,
     editableWorkspace: id === "zed" ? "/profile/zed/profile/config" : "/profile/ghostty/profile",
     canRollbackEdit: overrides.canRollbackEdit ?? false,
+    hasProfileChanges: overrides.canRollbackEdit ?? false,
     enabledMods: [...enabled],
     mods,
   };
@@ -263,6 +264,7 @@ it.each([
             supported: true,
             editableWorkspace: workspace,
             canRollbackEdit,
+            hasProfileChanges: canRollbackEdit,
             mods: [{ id: slug, enabled }],
           },
           workspace,

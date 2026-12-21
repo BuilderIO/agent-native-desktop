@@ -26,23 +26,30 @@
       view-transition-name: store-composer;
     }
   }
+  ::view-transition-group(store-composer) {
+    z-index: 1;
+    animation-duration: 500ms;
+    animation-timing-function: cubic-bezier(0.42, 0, 0.22, 1);
+  }
   ::view-transition-image-pair(store-composer) {
+    isolation: isolate;
     border-radius: 1rem;
-    overflow: clip;
     background: var(--card);
     box-shadow: var(--shadow-composer);
   }
   ::view-transition-old(store-composer),
   ::view-transition-new(store-composer) {
     height: 100%;
-    object-fit: none;
-    object-position: left bottom;
+    mix-blend-mode: normal;
+    animation-duration: 500ms;
+    animation-timing-function: linear;
+    animation-fill-mode: both;
   }
   ::view-transition-old(store-composer) {
-    animation: store-label 130ms ease-in reverse both;
+    animation-name: t3-composer-old;
   }
   ::view-transition-new(store-composer) {
-    animation: store-label 170ms ease-out 110ms both;
+    animation-name: t3-composer-new;
   }
   :root:active-view-transition-type(store-get) {
     [data-store-morph="icon"] {
@@ -58,13 +65,12 @@
       view-transition-name: store-action;
     }
   }
-  ::view-transition-group(store-composer),
   ::view-transition-group(store-icon),
   ::view-transition-group(store-title),
   ::view-transition-group(store-tagline),
   ::view-transition-group(store-action) {
-    animation-duration: 380ms;
-    animation-timing-function: cubic-bezier(0.2, 0.8, 0.2, 1);
+    animation-duration: 450ms;
+    animation-timing-function: cubic-bezier(0.38, 0, 0.22, 1);
   }
   ::view-transition-old(store-action) {
     animation: store-label 75ms ease-in reverse both;
@@ -124,19 +130,19 @@ html[data-mobile-composer-route-transition="true"]::view-transition-image-pair(t
 }
 
 html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobile-composer) {
-  animation: t3-mobile-composer-old var(--mobile-composer-transition-duration) linear both;
+  animation: t3-composer-old var(--mobile-composer-transition-duration) linear both;
   mix-blend-mode: normal;
 }
 
 html[data-mobile-composer-route-transition="true"]::view-transition-new(t3-mobile-composer) {
-  animation: t3-mobile-composer-new var(--mobile-composer-transition-duration) linear both;
+  animation: t3-composer-new var(--mobile-composer-transition-duration) linear both;
   mix-blend-mode: normal;
 }
 
 /* The expanded and compact composers have different internal layouts. Use a
    brief crossfade while their shared wrapper moves so the layout change does
    not read as a single-frame cut. */
-@keyframes t3-mobile-composer-old {
+@keyframes t3-composer-old {
   0%,
   35% {
     opacity: 1;
@@ -147,7 +153,7 @@ html[data-mobile-composer-route-transition="true"]::view-transition-new(t3-mobil
   }
 }
 
-@keyframes t3-mobile-composer-new {
+@keyframes t3-composer-new {
   0%,
   35% {
     opacity: 0;

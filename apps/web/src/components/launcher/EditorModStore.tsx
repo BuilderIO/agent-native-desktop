@@ -261,7 +261,7 @@ export function EditorModStore(props: Props & { fullPane?: boolean }) {
           sidebar
           appId={app.id}
           mod={mod}
-          busy={external && (restoring || editing)}
+          busy={external && (restoring || (!steps && editing))}
         />,
       );
     }
@@ -414,6 +414,7 @@ export function EditorModStore(props: Props & { fullPane?: boolean }) {
       )}
       <div
         hidden={!browsing}
+        inert={steps && editing}
         className={steps ? "mt-4" : "min-h-0 flex-1 overflow-y-auto px-4 pb-4"}
       >
         <ModCollection setup={!!steps}>
@@ -487,7 +488,8 @@ export function EditorModStore(props: Props & { fullPane?: boolean }) {
                 />
               </div>
             )}
-            {external &&
+            {!steps &&
+              external &&
               tab &&
               host.nativeStatus?.installed &&
               host.nativeStatus.verified &&
@@ -552,14 +554,16 @@ export function EditorModStore(props: Props & { fullPane?: boolean }) {
           <div className="mx-auto max-w-5xl px-4 py-5 @lg/native:px-8">
             <SetupNavigation id={app.id} />
             <Step number={1} done={!preparing}>
-              <NativePaneAction
-                app={app}
-                state={host.nativeStatus}
-                preparing={!!preparing}
-                resume={resume}
-                open={onGoToApp}
-                restoring={restoring || editing}
-              />
+              <div inert={editing}>
+                <NativePaneAction
+                  app={app}
+                  state={host.nativeStatus}
+                  preparing={!!preparing}
+                  resume={resume}
+                  open={onGoToApp}
+                  restoring={restoring}
+                />
+              </div>
             </Step>
             {hasChoices && (
               <Step number={2}>

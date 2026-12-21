@@ -13,7 +13,7 @@ import { useGT } from "gt-react";
 
 import { useLocation, useRouter } from "@tanstack/react-router";
 import { flushSync } from "react-dom";
-import { activeEditor, setEditor, useLibrary } from "./library";
+import { activeEditor, setEditor, submitSetupDraft, useLibrary } from "./library";
 import { focusComposerOnceVisible } from "~/lib/focusComposerOnceVisible";
 import {
   useComposerDraftStore,
@@ -161,6 +161,7 @@ export function useSourceChat(sourceMod = false) {
                 prompt,
               )
             : undefined;
+        let transition: ViewTransition | undefined;
         async function open() {
           if (request !== latestRequest || !current()) return null;
           if (submission && store.getComposerDraft(submission.id) !== submission.draft) return null;
@@ -197,9 +198,18 @@ export function useSourceChat(sourceMod = false) {
             request === latestRequest &&
             router.state.location.pathname === "/draft/" + draft.draftId
           ) {
-            flushSync(() =>
-              setEditor(active, true, { source: workspacePath, submit: draft.draftId }),
-            );
+            flushSync(() => setEditor(active, true, { source: workspacePath }));
+            // Keep the populated composer mounted until it lands. Sending replaces
+            // the draft route with a thread and would interrupt the shared element.
+            const send = () => {
+              if (
+                request === latestRequest &&
+                router.state.location.pathname === "/draft/" + draft.draftId
+              )
+                submitSetupDraft(active, workspacePath, draft.draftId);
+            };
+            if (transition) void transition.finished.then(send, send);
+            else send();
           }
           return draft;
         }
@@ -211,14 +221,13 @@ export function useSourceChat(sourceMod = false) {
         )
           return open();
         let result: Awaited<ReturnType<typeof open>> = null;
-        const transition = document.startViewTransition({
+        transition = document.startViewTransition({
           types: ["store-submit"],
           update: async () => {
             result = await open();
           },
         });
         void transition.ready.catch(() => undefined);
-        void transition.finished.catch(() => undefined);
         await transition.updateCallbackDone;
         return result;
       },
