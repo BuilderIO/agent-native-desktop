@@ -1,6 +1,5 @@
 import { editors, t3Web } from "./launcherEditors";
 import type { EnvironmentId, PhoneApp } from "@t3tools/contracts";
-import type { CatalogApp } from "./mobileApps";
 
 export type EditorTarget = {
   readonly id: string;
@@ -10,7 +9,7 @@ export type EditorTarget = {
 };
 
 /** A local identity, never a WebView address. Keep each Mac's live page separate. */
-export function editorApp(target: EditorTarget): CatalogApp {
+export function editorApp(target: EditorTarget) {
   const baseUrl = `agent-native://editor/${target.macId ? "mac/" + encodeURIComponent(target.macId) : "web"}/${encodeURIComponent(target.id)}`;
   const hosted = editors.find((app) => app.id === target.id);
   return {
