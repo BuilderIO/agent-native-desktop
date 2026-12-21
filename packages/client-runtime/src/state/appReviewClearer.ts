@@ -74,13 +74,11 @@ const makeClearer = (currentTime: () => number) => {
         const decision = await report(outcome);
         if (decision._tag === "Failure") {
           const error = Cause.squash(decision.cause);
-          if (
-            !(
-              isAppActionApprovalError(error) &&
-              error.reason === "not_found" &&
-              (outcome === "approved" || outcome === "already_decided")
-            )
-          )
+          if (!(
+            isAppActionApprovalError(error) &&
+            error.reason === "not_found" &&
+            (outcome === "approved" || outcome === "already_decided")
+          ))
             throw error;
         }
         record.failed = false;

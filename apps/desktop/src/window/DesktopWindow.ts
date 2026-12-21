@@ -85,7 +85,7 @@ import { posthogRequestGate, presentonRequestGate } from "../electron/PosthogReq
 import { installMainWindowRemoteRequestHeaderPolicy } from "./RemoteRequestHeaders.ts";
 import { resolveSpellCheckerLanguages } from "./SpellCheckerLanguages.ts";
 
-const TITLEBAR_HEIGHT = 40;
+const WINDOWS_TITLEBAR_HEIGHT = 40;
 // Set by boot.ts for proof launches before any window opens.
 const isProofMode = () => process.env.AGENT_NATIVE_PROOF_MODE === "1";
 
@@ -97,7 +97,9 @@ class ContextMenuImageCopyError extends Schema.TaggedError<ContextMenuImageCopyE
     return "Could not copy the context-menu image.";
   }
 }
-// Match --workspace-topbar-height in apps/web/src/index.css; native macOS buttons stay 14 points at any zoom.
+// Match --workspace-topbar-height in apps/web/src/index.css (46px on .electron-macos, 52px default);
+// native macOS buttons stay 14 points at any zoom.
+const WORKSPACE_TOPBAR_HEIGHT = 52;
 const MACOS_WORKSPACE_TOPBAR_HEIGHT = 46;
 const MACOS_WINDOW_BUTTON_RADIUS = 7;
 
@@ -407,7 +409,7 @@ function getWindowTitleBarOptions(
     titleBarStyle: "hidden",
     titleBarOverlay: {
       color: TITLEBAR_COLOR,
-      height: TITLEBAR_HEIGHT,
+      height: platform === "win32" ? WINDOWS_TITLEBAR_HEIGHT : WORKSPACE_TOPBAR_HEIGHT,
       symbolColor: shouldUseDarkColors ? TITLEBAR_DARK_SYMBOL_COLOR : TITLEBAR_LIGHT_SYMBOL_COLOR,
     },
   };

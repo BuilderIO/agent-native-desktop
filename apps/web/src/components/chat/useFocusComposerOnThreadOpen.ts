@@ -3,7 +3,7 @@ import { useEffect } from "react";
 
 import { restoreFocusOnThreadEnter } from "../../lib/terminalFocus";
 
-/** Restores thread focus, landing the caret a frame after composer entry. */
+/** Restores thread focus as soon as the composer mounts. */
 export function useFocusComposerOnThreadOpen(
   threadRef: ScopedThreadRef | null,
   root: HTMLElement | null,
@@ -14,30 +14,23 @@ export function useFocusComposerOnThreadOpen(
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- restores DOM focus on thread entry and after the drawer opens or closes
   useEffect(() => {
     if (!threadRef || !enabled || !root) return;
-    let frame: number | undefined;
-    const leave = restoreFocusOnThreadEnter(threadRef, {
+    return restoreFocusOnThreadEnter(threadRef, {
       root,
       focusComposer: () => {
-        frame = window.requestAnimationFrame(() => {
-          // Keep focus on a sidebar rename input, the draft project picker trigger, or a launcher app iframe.
-          const active = document.activeElement;
-          if (
-            active?.matches(
-              "[data-sidebar-row] input, [data-draft-project-trigger], iframe[data-launcher-app-frame]",
-            )
+        // Keep focus on a sidebar rename input, the draft project picker trigger, or a launcher app iframe.
+        const active = root.ownerDocument.activeElement;
+        if (
+          active?.matches(
+            "[data-sidebar-row] input, [data-draft-project-trigger], iframe[data-launcher-app-frame]",
           )
-            return;
-          // A quick New tab click or the first keystroke can beat the scheduled focus.
-          if (active?.closest('[data-testid="app-pane-picker"], [data-testid="composer-editor"]'))
-            return;
-          focusComposer();
-        });
+        )
+          return;
+        // A quick New tab click or the first keystroke can beat the scheduled focus.
+        if (active?.closest('[data-testid="app-pane-picker"], [data-testid="composer-editor"]'))
+          return;
+        focusComposer();
       },
     });
-    return () => {
-      leave();
-      if (frame !== undefined) window.cancelAnimationFrame(frame);
-    };
   }, [
     threadRef,
     root,

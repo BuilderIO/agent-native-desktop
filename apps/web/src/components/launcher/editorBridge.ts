@@ -485,9 +485,11 @@ async function sceneRequest(
   const modelRead =
     input.operation === "readElements" &&
     (id === "figcraft" || id === "photocraft" || id.startsWith("photo-copy-"));
-  if (
-    !(modelRead || id === "excalidraw" || (craftNames[id] && input.operation !== "setBackground"))
-  )
+  if (!(
+    modelRead ||
+    id === "excalidraw" ||
+    (craftNames[id] && input.operation !== "setBackground")
+  ))
     return { ok: false, reason: "unsupported" };
   if (!visible()) return { ok: false, reason: "not-visible" };
   const bridge = editors.get(id);
