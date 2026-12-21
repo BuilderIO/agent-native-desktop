@@ -187,5 +187,9 @@ it.effect.each([
 
     yield* TestClock.adjust("1 second");
     assert.equal(Option.isSome(yield* Fiber.join(next)), expected);
-  }).pipe(Effect.provide(NodeServices.layer)),
+  }).pipe(
+    Effect.provide(
+      Layer.mergeAll(NodeServices.layer, Layer.succeed(HostProcess.Platform, "linux")),
+    ),
+  ),
 );

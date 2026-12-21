@@ -166,7 +166,7 @@ const registerDesktopSchemePrivileges = Effect.sync(registerDesktopSchemePrivile
   Effect.withSpan("desktop.electron.protocol.registerSchemePrivileges"),
 );
 
-export const layerSchemePrivileges = Layer.effectDiscard(registerDesktopSchemePrivileges);
+void registerDesktopSchemePrivileges;
 
 const serveDesktopAsset = Effect.fn("desktop.protocol.serveAsset")(function* (
   request: Request,

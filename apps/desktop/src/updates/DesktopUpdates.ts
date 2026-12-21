@@ -940,13 +940,16 @@ export const make = Effect.gen(function* () {
     updateRestartMarkerDir,
     DESKTOP_UPDATE_INSTALL_RECORD_FILE,
   );
-  const writeInstallRecord = (targetVersion: string) =>
-    DateTime.now.pipe(
-      Effect.flatMap((now) =>
+  const writeInstallRecord = (targetVersion: string, startedAt?: number) =>
+    (startedAt === undefined
+      ? DateTime.now.pipe(Effect.map(DateTime.toEpochMillis))
+      : Effect.succeed(startedAt)
+    ).pipe(
+      Effect.flatMap((timestamp) =>
         encodeInstallRecord({
           fromVersion: environment.appVersion,
           targetVersion,
-          startedAt: DateTime.toEpochMillis(now),
+          ...(timestamp >= 0 ? { startedAt: timestamp } : {}),
         }),
       ),
       Effect.flatMap((text) => fileSystem.writeFileString(installRecordPath, text)),
@@ -954,6 +957,10 @@ export const make = Effect.gen(function* () {
         logUpdaterWarning("Could not record the update install.", { errorTag: error._tag }),
       ),
     );
+  // Confirmed failures need no apply-grace window on relaunch, and deferred restarts must keep
+  // any prior failure record intact.
+  const writeNotAppliedInstallRecord = (targetVersion: string) =>
+    writeInstallRecord(targetVersion, -1);
   const removeInstallRecord = fileSystem
     .remove(installRecordPath, { force: true })
     .pipe(Effect.ignore);
@@ -1011,7 +1018,10 @@ export const make = Effect.gen(function* () {
       removeUpdateInProgressMarker,
       Ref.get(notAppliedVersionRef).pipe(
         Effect.flatMap(
-          Option.match({ onNone: () => removeInstallRecord, onSome: writeInstallRecord }),
+          Option.match({
+            onNone: () => removeInstallRecord,
+            onSome: writeNotAppliedInstallRecord,
+          }),
         ),
       ),
     ],
