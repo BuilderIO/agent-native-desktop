@@ -7,6 +7,7 @@ export interface ConnectAiRequest {
   readonly environmentId?: EnvironmentId;
   /** One line of context, such as "Connect AI to finish installing Notes". */
   readonly context?: string | undefined;
+  readonly why?: string | undefined;
   readonly description?: string | undefined;
   /** Hand off a pending action to provider settings instead of dismissing it. */
   readonly onMoreProviders?: ((router: AnyRouter) => void) | undefined;

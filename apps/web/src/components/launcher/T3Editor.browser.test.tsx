@@ -93,7 +93,7 @@ it("shows the live window or brings it back even with the mods drawer closed", a
     await expect.element(screen.getByText("T3 Code is open in a separate window")).toBeVisible();
     const choose = async (name: string) => {
       await button("App options").click();
-      await screen.getByRole("menuitem", { name }).click();
+      await page.getByRole("menuitem", { name }).click();
     };
     await choose("Bring to front");
     expect(mocks.call.mock.calls.filter(([request]) => request.action === "pop")).toHaveLength(1);

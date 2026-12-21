@@ -240,6 +240,7 @@ import {
   environmentContextReference,
 } from "~/lib/composerContextRecords";
 import { rememberCopiedComposerAttachments } from "~/lib/copiedComposerAttachments";
+import { LauncherSetupContext } from "~/lib/appLauncher";
 import { appViewContextFromDrop, type AppViewDrop } from "~/lib/appViewContext";
 import { useThreadContextDrop, threadContextDropTargetProps } from "./threadContextDrag";
 import { droppedThreadContextRecord } from "./threadContextDrop.logic";
@@ -463,6 +464,7 @@ export interface ChatComposerHandle {
 }
 
 export interface ChatComposerProps {
+  setupPrompt?: boolean;
   composerDraftTarget: ScopedThreadRef | DraftId;
   environmentId: EnvironmentId;
   canOperateThread: boolean;
@@ -1187,6 +1189,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   });
   const noProviderAvailable =
     selectedProviderEntry === undefined && multipleModelSelections === null;
+  const providerRequired = noProviderAvailable && !props.setupPrompt;
   const providerCatalogPending = noProviderAvailable && !providerCatalogKnown;
   const showProviderUnavailable = noProviderAvailable && !providerCatalogPending;
   const canManageProviders = useEnvironmentScope(environmentId, AuthProvidersManageScope);
@@ -1552,7 +1555,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     isSendBusy ||
     composerSendHeld ||
     isSendDisabled ||
-    noProviderAvailable ||
+    providerRequired ||
     projectSelectionRequired ||
     environmentUnavailable !== null;
   const collapsedComposerPrimaryActionDisabled =
@@ -2339,7 +2342,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   const submissionTarget = activePendingProgress ? "pending-user-input" : "provider-turn";
   const submissionBlocked = isComposerSubmissionBlocked({
     submissionTarget,
-    noProviderAvailable,
+    noProviderAvailable: providerRequired,
     sendDisabledReason,
     attachmentBlockReason,
     environmentUnavailable: environmentUnavailable !== null,
@@ -2359,7 +2362,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     (speechInput.preparing ? gt`Preparing voice input` : null);
   const primaryActionEnvironmentUnavailable =
     environmentUnavailable !== null ||
-    (!activePendingProgress && (noProviderAvailable || projectSelectionRequired));
+    (!activePendingProgress && (providerRequired || projectSelectionRequired));
   const dictationShortcutLabel = useDictationShortcut({
     keybindings,
     speech: speechInput,
@@ -2801,7 +2804,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     // Sending now would leave a still-compressing image out of the answer, so wait for it.
     if (
       activeThreadId &&
-      questionAttachmentTarget &&
+      (props.setupPrompt || questionAttachmentTarget) &&
       submitAfterPreparingImages(() => submitComposerRef.current(dispatchMode, submissionIntent))
     ) {
       event?.preventDefault();
@@ -3000,10 +3003,13 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   };
   const expandMobileComposerStable = useStableCallback(expandMobileComposer);
 
+  const customizing = use(LauncherSetupContext) === "customize";
   const restingPlaceholder =
     activeThread !== undefined && isAlwaysOnThreadId(activeThread.id)
       ? ASSISTANT_COMPOSER_PLACEHOLDER
-      : DEFAULT_COMPOSER_PLACEHOLDER;
+      : customizing
+        ? msg("What would you like to change?")
+        : DEFAULT_COMPOSER_PLACEHOLDER;
   // Escape dismisses the suggestion so Tab moves focus again.
   const { suggestion: promptSuggestion, dismiss: dismissPromptSuggestion } = usePromptSuggestion(
     environmentId,
@@ -4857,9 +4863,11 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                       answeringQuestion={activePendingProgress !== null}
                       // Switching threads lands focus here, so the label names the thread.
                       ariaLabel={
-                        activeThread
-                          ? gt`Message ${{ title: activeThread.title }}`
-                          : gt({ context: "noun, label of the message input" })`Message`
+                        props.setupPrompt
+                          ? gt`What would you like to change?`
+                          : activeThread
+                            ? gt`Message ${{ title: activeThread.title }}`
+                            : gt({ context: "noun, label of the message input" })`Message`
                       }
                       suggestionListId={composerSuggestionListId}
                       activeSuggestionId={
@@ -4903,7 +4911,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                                 : gt`Type your own answer, or leave this blank to use the selected option`
                             : projectSelectionRequired
                               ? gt`Choose a project above to start a thread`
-                              : showProviderUnavailable
+                              : showProviderUnavailable && !props.setupPrompt
                                 ? gt`Connect AI to send a message`
                                 : (offeredPromptSuggestion ?? m(restingPlaceholder))
                       }
@@ -4939,6 +4947,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                         ) : undefined
                       }
                       disabled={
+                        (props.setupPrompt && isSendBusy) ||
                         projectSelectionRequired ||
                         isChoiceOnlyPendingQuestion ||
                         activePendingIsResponding ||

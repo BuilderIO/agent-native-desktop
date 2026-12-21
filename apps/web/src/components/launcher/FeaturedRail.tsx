@@ -46,7 +46,7 @@ function advance(track: HTMLElement, direction: number) {
   track.scrollBy({ left: sign * direction * page * stride });
 }
 
-function usePaging(count: number, label?: string) {
+export function usePaging(count: number, label?: string) {
   const gt = useGT();
   const rail = useRef<HTMLDivElement>(null);
   const [edges, setEdges] = useState({ first: true, last: true });

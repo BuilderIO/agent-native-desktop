@@ -204,6 +204,7 @@ import {
   setAppPaneHidden,
   setPickerOpen,
   toggleEditorChat,
+  takeSetupSend,
   useLibrary,
 } from "./launcher/library";
 import { ChatSidebarTabs } from "./launcher/ChatSidebarTabs";
@@ -4058,6 +4059,40 @@ export default function ChatView(props: ChatViewProps) {
         />
       </>
     ) : null;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- The Store sent a specific draft. Consume it only in its own mounted local composer.
+  useEffect(() => {
+    if (
+      !embedded &&
+      draftId &&
+      library.submitSetupDraft === draftId &&
+      launcherChat &&
+      isLocalDraftThread &&
+      composerRef.current &&
+      !isSendBusy &&
+      clientSettingsHydrated &&
+      !activeEnvironmentUnavailable &&
+      !threadDetailLoading &&
+      !needsLoadBalancing &&
+      !activePendingUserInput &&
+      takeSetupSend(draftId)
+    ) {
+      void onComposerSendStable();
+    }
+  }, [
+    embedded,
+    draftId,
+    library.submitSetupDraft,
+    launcherChat,
+    isLocalDraftThread,
+    composerRef,
+    isSendBusy,
+    clientSettingsHydrated,
+    activeEnvironmentUnavailable,
+    threadDetailLoading,
+    needsLoadBalancing,
+    activePendingUserInput,
+    onComposerSendStable,
+  ]);
   const resendAfterWorkLocally = () => {
     setWorkLocallyResendDraftId(null);
     void onComposerSendStable();
@@ -4829,7 +4864,10 @@ export default function ChatView(props: ChatViewProps) {
                           />
                         </Suspense>
                       ) : null}
-                      <ComposerSurface.Shell contextRow={showComposerContextStrip}>
+                      <ComposerSurface.Shell
+                        data-source-composer={(launcherChat && library.sourceChat) || undefined}
+                        contextRow={showComposerContextStrip}
+                      >
                         <ComposerSurface.Host
                           inert={queuedRunEdit.isSaving}
                           aria-busy={queuedRunEdit.isSaving}

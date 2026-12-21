@@ -246,8 +246,9 @@ it("opens the featured Darkroom install and its two photos from the Mods highlig
   await tile.click();
   const photos = screen.getByRole("group", { name: "Screenshots" });
   await photos.getByRole("button", { name: /Enlarge .*1 of 2/ }).click();
-  const dialog = screen.getByRole("dialog");
+  const dialog = page.getByRole("dialog");
   const enlarged = dialog.getByRole("img");
+  await expect.element(enlarged).toBeVisible();
   const first = enlarged.element() as HTMLImageElement;
   await first.decode();
   const lake = first.src;
@@ -275,6 +276,20 @@ it("reserves the whole Featured rail and each neighboring pair without changing 
   }
   expect(storePalettes(["zen:ask-my-tabs"])).toEqual(storePalettes(["zen-ask-my-tabs"]));
   expect(storePalettes([])).toEqual([]);
+  const related = storePalettes([
+    "excalidraw",
+    "hyperframes",
+    "ghostty",
+    "openpencil",
+    "drawio",
+    "memos",
+  ]);
+  for (let i = 1; i < related.length; i++) expect(related[i]?.tone).not.toBe(related[i - 1]?.tone);
+  const following = storePalettes(
+    ["openpencil", "hyperframes"],
+    storePalettes(["ghostty", "excalidraw"]),
+  );
+  expect(following.every(({ tone }) => tone !== "purple" && tone !== "coral")).toBe(true);
 });
 
 it("keeps distinct Store palettes when moving between Discover, Apps and Mods", async () => {
@@ -315,7 +330,17 @@ it.each(["ltr", "rtl"])(
   "renders high contrast artwork and action labels at narrow widths in %s",
   async (dir) => {
     await page.viewport(390, 800);
-    const cards = ["t3", "storybook", "photocraft", "svgedit", "orca", "excalidraw", "comfyui"];
+    const cards = [
+      "t3",
+      "storybook",
+      "photocraft",
+      "svgedit",
+      "orca",
+      "excalidraw",
+      "comfyui",
+      "openpencil",
+      "ghostty",
+    ];
     await using screen = await render(
       <div dir={dir}>
         {cards.map((id) => (
@@ -347,23 +372,26 @@ it.each(["ltr", "rtl"])(
     }
     const tiles = screen.container.querySelectorAll("[data-art]");
     expect(tiles).toHaveLength(cards.length);
-    for (const tile of tiles) {
-      const ends = getComputedStyle(tile).backgroundImage.match(/rgb\([^)]+\)/g)!;
-      expect(ends).toHaveLength(2);
-      const action = getComputedStyle(tile.querySelector("button:last-child")!);
-      const pill = rgb(action.backgroundColor);
-      const alpha = pill[3] ?? 1;
-      for (const end of ends) {
-        const bg = rgb(end);
-        for (const label of tile.querySelectorAll("button:first-child > [id]")) {
-          const style = getComputedStyle(label);
-          expect(style.opacity).toBe("1");
-          expect(contrast(rgb(style.color), bg), label.textContent ?? "").toBeGreaterThanOrEqual(
-            4.5,
-          );
+    for (const dark of [false, true]) {
+      screen.container.classList.toggle("dark", dark);
+      for (const tile of tiles) {
+        const ends = getComputedStyle(tile).backgroundImage.match(/rgb\([^)]+\)/g)!;
+        expect(ends.length).toBeGreaterThanOrEqual(2);
+        const action = getComputedStyle(tile.querySelector("button:last-child")!);
+        const pill = rgb(action.backgroundColor);
+        const alpha = pill[3] ?? 1;
+        for (const end of ends) {
+          const bg = rgb(end);
+          for (const label of tile.querySelectorAll("button:first-child > [id]")) {
+            const style = getComputedStyle(label);
+            expect(style.opacity).toBe("1");
+            expect(contrast(rgb(style.color), bg), label.textContent ?? "").toBeGreaterThanOrEqual(
+              4.5,
+            );
+          }
+          const button = bg.map((value, i) => value * (1 - alpha) + pill[i]! * alpha);
+          expect(contrast(rgb(action.color), button)).toBeGreaterThanOrEqual(4.5);
         }
-        const button = bg.map((value, i) => value * (1 - alpha) + pill[i]! * alpha);
-        expect(contrast(rgb(action.color), button)).toBeGreaterThanOrEqual(4.5);
       }
     }
   },

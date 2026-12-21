@@ -267,7 +267,7 @@ function SourceSession({
 
   useModRequest(appId, edit);
 
-  function edit() {
+  function edit(idea?: import("./useSourceChat").SetupSubmission) {
     return run(
       gt`Preparing ${{ name }}…`,
       "prepare",
@@ -278,12 +278,13 @@ function SourceSession({
         });
         if (setupInterrupted(reply)) return;
         if (!reply.workspace) throw new Error("Missing workspace");
-        await chat(reply.workspace, "");
+        if (idea) await chat(reply.workspace, "", undefined, idea);
+        else await chat(reply.workspace, "");
         updateSession(appId, {
           reviewPatch: null,
           status: { ...readSession(appId).status, prepared: true },
         });
-        setEditor(appId, true, { source: reply.workspace });
+        if (!idea) setEditor(appId, true, { source: reply.workspace });
       },
       gt`Could not open the mod chat. Check your local server and try again.`,
     );
