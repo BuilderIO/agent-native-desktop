@@ -643,7 +643,7 @@ export function LauncherSurface({
   const paneId = installing?.id ?? native?.app.id ?? (show && !appPaneHidden ? active : null);
   const connecting = useSyncExternalStore(subscribeConnectAi, () => {
     const request = visibleConnectAi();
-    return !!request?.pane && request.appId === paneId;
+    return !!request?.pane && !request.anchor && request.appId === paneId;
   });
   const chatHidden = opening ? !opening.chat : !isChatShown({ panel, modsBesideChat });
   const allowControl = useStableCallback(

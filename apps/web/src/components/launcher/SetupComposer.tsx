@@ -29,7 +29,7 @@ import { environmentFileAttachmentBytes } from "../chat/composerAttachmentFiles"
 import { ComposerSurface } from "../chat/ComposerSurface";
 import { ExpandedImageDialogHost, openExpandedImagePreview } from "../chat/ExpandedImageDialog";
 import { toastManager } from "../ui/toast";
-import { connectForCustomization } from "./installSession";
+import { connectForCustomization, hasAppProvider } from "./installSession";
 import { editors, saveSetupDraft } from "./library";
 import { preferredAppChoice } from "./sourceAgent";
 import type { SetupSubmission } from "./useSourceChat";
@@ -97,8 +97,17 @@ function SetupComposer({
     .map((entry) => entry.snapshot) as ServerProvider[];
   const config = useAtomValue(environmentServerConfigsAtom).get(environmentId);
   const name = editors.find((app) => app.id === appId)?.name ?? appId;
-  const connect = () => {
-    void connectForCustomization(appId, name);
+  const shell = useRef<HTMLDivElement>(null);
+  const connecting = useRef(false);
+  const connect = async () => {
+    if (connecting.current) return false;
+    connecting.current = true;
+    try {
+      const anchor = shell.current?.querySelector<HTMLElement>("[data-chat-provider-unavailable]");
+      return await connectForCustomization(appId, name, anchor ?? undefined);
+    } finally {
+      connecting.current = false;
+    }
   };
   const focus = () => composer.current?.focusAtEnd();
   const canOperate = useEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
@@ -113,6 +122,7 @@ function SetupComposer({
     <BackgroundThreadContext value>
       <LauncherSetupContext value="customize">
         <ComposerSurface.Shell
+          ref={shell}
           data-setup-composer=""
           className="mx-0 max-w-2xl"
           inert={busy}
@@ -208,11 +218,19 @@ function SetupComposer({
               editingQueuedAttachments={null}
               onRemoveEditingQueuedAttachment={noop}
               onCompactContext={noop}
-              onSend={(e) => {
+              onSend={async (e) => {
                 e?.preventDefault();
                 const data = composer.current?.getSendContext();
                 const current = useComposerDraftStore.getState().getComposerDraft(id);
                 if (!data || !current || !composerDraftHasUserContent(current) || disabled || busy)
+                  return;
+                // Keep the draft editable while choosing an account. Only resume the
+                // exact submission that opened the picker on this setup page.
+                if (!hasAppProvider() && !(await connect())) return;
+                if (
+                  !shell.current ||
+                  useComposerDraftStore.getState().getComposerDraft(id) !== current
+                )
                   return;
                 onContinue({
                   id,
@@ -235,8 +253,8 @@ function SetupComposer({
                   .setModelSelection(id, { instanceId, model }, { explicit: true });
                 if (options?.focusComposer !== false) focus();
               }}
-              onOpenProviderSetup={connect}
-              onConnectAi={connect}
+              onOpenProviderSetup={() => void connect()}
+              onConnectAi={() => void connect()}
               getModelDisabledReason={() => null}
               handleRuntimeModeChange={(mode) =>
                 useComposerDraftStore.getState().setRuntimeMode(id, mode)

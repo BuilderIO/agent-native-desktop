@@ -14,6 +14,7 @@ import {
 } from "../lib/connectAi";
 import { usePrimaryEnvironmentId } from "../state/environments";
 import { SimpleOnboardingPage } from "./onboarding/SimpleOnboardingPage";
+import { Popover, PopoverPopup } from "./ui/popover";
 import { Dialog, DialogPopup, DialogTitle } from "./ui/dialog";
 
 /** The one Connect AI surface: composer, in-app chats, and mod installs all open it. */
@@ -30,7 +31,7 @@ export function ConnectAiDialogHost() {
         environmentId={environmentId}
         context={request.context}
         description={request.description}
-        why={request.why}
+        popover={!!request.anchor}
         onMoreProviders={request.onMoreProviders}
         onExit={closeConnectAi}
         onDone={(choice) => {
@@ -46,6 +47,28 @@ export function ConnectAiDialogHost() {
         }}
       />
     ) : null;
+  if (request?.anchor && setup) {
+    return (
+      <Popover
+        open
+        onOpenChange={(open) => {
+          if (!open && readConnectAi() === request) closeConnectAi();
+        }}
+      >
+        <PopoverPopup
+          aria-label={gt`Connect AI`}
+          anchor={request.anchor}
+          align="end"
+          side="top"
+          sideOffset={8}
+          padding="none"
+          width="sm"
+        >
+          {setup}
+        </PopoverPopup>
+      </Popover>
+    );
+  }
   if (request?.pane && setup) {
     return createPortal(
       <section

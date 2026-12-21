@@ -242,11 +242,10 @@ it("keeps the mods page full width after Get without AI until a mod is selected"
     const next = page.getByRole("button", { name: "Next in Ghostty mods" });
     await next.click();
     await expect.poll(() => Math.abs(mods.element().scrollLeft)).toBeGreaterThan(0);
-    await page.getByRole("button", { name: "View all mods", exact: true }).click();
-    await expect.element(next).not.toBeInTheDocument();
-    expect(mods.element().scrollWidth).toBe(mods.element().clientWidth);
-    await page.getByRole("button", { name: "Show less", exact: true }).click();
-    await expect.element(next).toBeVisible();
+    await expect
+      .element(page.getByRole("button", { name: "View all mods", exact: true }))
+      .not.toBeInTheDocument();
+    expect(mods.element().scrollWidth).toBeGreaterThan(mods.element().clientWidth);
     await expect.element(prompt).toHaveTextContent("Give each project its own tab color");
     await page.getByRole("button", { name: "Get Fix errors" }).first().click();
     const chooser = page.getByRole("region", { name: "Connect AI" });
@@ -270,9 +269,17 @@ it("keeps the mods page full width after Get without AI until a mod is selected"
     await vi.waitFor(() => expect(launcher.router.state.location.pathname).not.toBe("/"));
     expect(visibleChatEditor()).toBeNull();
     await expect.element(prompt).toHaveTextContent("Give each project its own tab color");
-    await page.getByRole("button", { name: "Submit message", exact: true }).last().click();
-    await expect.element(chooser.getByText("Customize Ghostty", { exact: true })).toBeVisible();
-    await chooser.getByRole("button", { name: "Close", exact: true }).click();
+    await prompt.click();
+    await userEvent.keyboard("{Enter}");
+    const popover = page.getByRole("dialog", { name: "Connect AI" });
+    await expect.element(popover.getByText("ChatGPT", { exact: true })).toBeVisible();
+    await expect.element(popover.getByText("Claude", { exact: true })).toBeVisible();
+    await expect.element(chooser).not.toBeInTheDocument();
+    await expect
+      .element(page.getByRole("button", { name: "Submit message", exact: true }).last())
+      .toBeEnabled();
+    await userEvent.keyboard("{Escape}");
+    await expect.element(popover).not.toBeInTheDocument();
     await expect.element(prompt).toHaveTextContent("Give each project its own tab color");
     expect(native.source).not.toHaveBeenCalledWith({
       action: "nativeExternalPrepareEdit",
@@ -410,8 +417,7 @@ it("skips an empty mod step and keeps the prompt on the setup page when AI setup
     await resume.click();
     const pane = page.getByRole("region", { name: "Connect AI" });
     await expect.element(pane).toBeVisible();
-    await pane.getByText("Why?", { exact: true }).click();
-    await expect.element(pane.getByText(/source code/)).toBeVisible();
+    await expect.element(pane.getByText("Why?", { exact: true })).not.toBeInTheDocument();
     await pane.getByRole("button", { name: "Close", exact: true }).click();
     await expect.element(resume).toBeVisible();
     await expect.element(prompt).toBeVisible();
