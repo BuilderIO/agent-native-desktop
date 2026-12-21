@@ -1822,9 +1822,14 @@ export const subscribeOrchestrationV2Shell = Effect.fn("ws.orchestrationV2.subsc
               batchedShells === null
                 ? yield* threadManagement.getThreadShell(threadId)
                 : (batchedShells.get(threadId) ?? null);
+            let shellWithoutAppApprovals = shell;
+            if (shell !== null && "pendingAppActionApprovals" in shell) {
+              const { pendingAppActionApprovals: _omitted, ...rest } = shell;
+              shellWithoutAppApprovals = rest;
+            }
             return shellStreamItemFromThreadShell({
               stored,
-              shell: shell === null ? null : { ...shell, pendingAppActionApprovals: undefined },
+              shell: shellWithoutAppApprovals,
             });
           }),
         { concurrency: 8 },
