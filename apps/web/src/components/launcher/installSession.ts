@@ -7,6 +7,7 @@ import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import type {
   MessageId,
   ModelSelection,
+  OrchestrationV2ProviderFailureClass,
   ProviderInstanceId,
   ScopedThreadRef,
 } from "@t3tools/contracts";
@@ -75,7 +76,12 @@ type Item = {
   messageId?: MessageId;
   proceed?: (() => void) | undefined;
   needsSpace?: boolean;
-  failureCategory?: "unknown" | "timeout";
+  failureCategory?:
+    | OrchestrationV2ProviderFailureClass
+    | "timeout"
+    | "provider_turn"
+    | "install_thread"
+    | "turn_send";
   repair?: boolean;
   redirected?: boolean;
   interrupt?: (() => void) | undefined;
@@ -815,6 +821,7 @@ async function dispatch(
       { reportFailure: false },
     );
   };
+  let sent = false;
   try {
     await modJobGateway.sendTurn(
       thread,
@@ -822,6 +829,7 @@ async function dispatch(
       { version: 1, records: [context] },
       { messageId, modelSelection: session.model },
     );
+    sent = true;
     let failure = false;
     let stopped = false;
     const terminal = await waitForAtomValue({
@@ -866,6 +874,38 @@ async function dispatch(
     if (!authorized(session) && !item.claimed && !item.repair && !signal.aborted) {
       return await reconnect(session, item, signal);
     }
+    const projection = appAtomRegistry.get(atom)?.projection;
+    if (failure && !item.claimed && !item.repair && !signal.aborted) {
+      const run = projection?.runs.find((r) => r.userMessageId === messageId);
+      const items = projection?.turnItems.filter(
+        (entry) => entry.runId === run?.id && entry.type !== "user_message",
+      );
+      const error = items?.findLast((entry) => entry.type === "error")?.failure;
+      // Retry only an explicitly transient, otherwise empty Get. Never replay
+      // a tool, an approval, a provider cooldown or a newer user's request.
+      if (
+        run &&
+        run === projection?.runs.at(-1) &&
+        !run.queueHeld &&
+        !item.modId &&
+        !session.repository &&
+        !item.redirected &&
+        !resumed &&
+        session.active === item &&
+        item.state === "starting" &&
+        authorized(session) &&
+        items?.length === 1 &&
+        error?.retryable === true &&
+        (error.class === "transport_error" || error.class === "provider_error") &&
+        !error.resetAt &&
+        !error.verificationUrl &&
+        !projection.runtimeRequests?.some((request) => request.nodeId === run.rootNodeId)
+      ) {
+        return await dispatch(session, item, signal, true);
+      }
+      item.failureCategory = error && error.class !== "unknown" ? error.class : "provider_turn";
+      return false;
+    }
     // A small model may look for the app among open workspaces, or just
     // answer without calling a tool. Correct that once in this conversation.
     // An approval, another action or a later user turn owns its own outcome.
@@ -879,7 +919,6 @@ async function dispatch(
       item.state === "starting" &&
       authorized(session)
     ) {
-      const projection = appAtomRegistry.get(atom)?.projection;
       const run = projection?.runs.at(-1);
       if (
         run?.userMessageId === messageId &&
@@ -904,7 +943,11 @@ async function dispatch(
     }
     return terminal && item.claimed && !signal.aborted;
   } catch {
-    if (item.claimed || item.repair || signal.aborted || authorized(session)) return false;
+    if (item.claimed || item.repair || signal.aborted) return false;
+    if (authorized(session)) {
+      if (!sent) item.failureCategory = "turn_send";
+      return false;
+    }
     return await reconnect(session, item, signal);
   } finally {
     unsubscribe();
@@ -1016,7 +1059,7 @@ export function startAppInstall(appId: string, current: () => boolean, options: 
         if (!ref) {
           // Dismissing setup already withdrew its selection. A pending one failed to get a thread.
           for (const item of created.items) {
-            if (pending(item)) item.failureCategory = "unknown";
+            if (pending(item)) item.failureCategory = "install_thread";
             item.cancel();
           }
         }
