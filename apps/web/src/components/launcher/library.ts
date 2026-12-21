@@ -1,5 +1,5 @@
 import { plannotatorHint } from "~/lib/plannotatorHint";
-import type { AppManageResult } from "@t3tools/contracts";
+import type { AppManageResult, ClientTelemetryProperties } from "@t3tools/contracts";
 import type { AnyRouter } from "@tanstack/react-router";
 import type { AppInstall } from "./installChat";
 import {
@@ -1975,11 +1975,13 @@ function measureGet(
     outcome: "installed" | "cancelled" | "unverified",
     errorCategory?: string,
     stage?: "agent_timeout",
+    evidence?: Pick<ClientTelemetryProperties, "installAttempts" | "installRecovery">,
   ) => {
     const result = {
       ...app,
       durationMs: Math.max(0, Date.now() - startedAt),
       ...(stage ? { stage } : {}),
+      ...evidence,
     };
     if (outcome === "installed") {
       const version =
@@ -1987,7 +1989,7 @@ function measureGet(
       trackDesktopEvent("desktop.app.installed", { ...result, ...(version ? { version } : {}) });
     } else if (outcome === "cancelled") {
       trackDesktopEvent("desktop.app.install_cancelled", result);
-    } else if (stage === "agent_timeout" && errorCategory === undefined) {
+    } else if (app.source === "store" && errorCategory === undefined) {
       trackDesktopEvent("desktop.app.install_unverified", { ...result, action: "get" });
     } else {
       trackDesktopEvent("desktop.app.install_failed", {
@@ -2026,6 +2028,8 @@ async function runStoreInstall(
     cancelEditorGet: new Map(session.cancelEditorGet).set(id, install.cancel),
     error: "",
   });
+  // Count only calls that passed this Get's reservation and cancellation checks.
+  let attempts = 0;
   let receipt = false;
   let declined = false;
   let complete = false;
@@ -2044,6 +2048,7 @@ async function runStoreInstall(
       // after the tool begins should invalidate this presentation.
       const started = selection;
       const current = () => started === selection && install.current() && visible();
+      attempts++;
       running = run(current);
       const result = await running;
       running = undefined;
@@ -2091,14 +2096,17 @@ async function runStoreInstall(
       : declined || install.signal.aborted
         ? "cancelled"
         : "unverified";
-    if (install.failureCategory === "timeout") {
-      finishGet(complete ? "installed" : "unverified", errorCategory, "agent_timeout");
-    } else {
-      finishGet(
-        install.failureCategory ? "unverified" : outcome,
-        install.failureCategory ?? errorCategory,
-      );
-    }
+    const timeout = install.failureCategory === "timeout";
+    const recovery = install.firstRecovery ?? (attempts > 1 ? "installer_retry" : undefined);
+    finishGet(
+      install.failureCategory && !complete ? "unverified" : outcome,
+      timeout ? errorCategory : (install.failureCategory ?? errorCategory),
+      timeout ? "agent_timeout" : undefined,
+      {
+        installAttempts: attempts === 0 ? "none" : attempts === 1 ? "once" : "multiple",
+        ...(recovery && { installRecovery: recovery }),
+      },
+    );
     install.finish(outcome);
   }
 }

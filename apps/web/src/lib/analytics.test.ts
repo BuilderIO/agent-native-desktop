@@ -84,16 +84,39 @@ describe("desktop client analytics", () => {
     ]);
   });
 
-  it("limits Store timeout stages to terminal install events and a closed value", () => {
+  it("limits Store evidence to terminal install events and closed values", () => {
     const sent: TelemetryTrackInput[] = [];
     setDesktopEventTransportForTest((_, input) => sent.push(input));
-    trackDesktopEvent("desktop.app.install_started", { stage: "agent_timeout" }, ENV_ID);
+    trackDesktopEvent(
+      "desktop.app.install_started",
+      { stage: "agent_timeout", installAttempts: "once", installRecovery: "provider_retry" },
+      ENV_ID,
+    );
+    trackDesktopEvent(
+      "desktop.app.installed",
+      { installAttempts: "once", installRecovery: "provider_retry" },
+      ENV_ID,
+    );
     trackDesktopEvent("desktop.app.install_cancelled", { stage: "agent_timeout" }, ENV_ID);
     trackDesktopEvent("desktop.app.installed", { stage: "private detail" }, ENV_ID);
     trackDesktopEvent("desktop.app.install_failed", { stage: "private detail" }, ENV_ID);
     trackDesktopEvent("desktop.app.install_unverified", { stage: "private detail" }, ENV_ID);
     trackDesktopEvent("desktop.app.opened", { stage: "agent_timeout" }, ENV_ID);
     expect(sent.every((input) => input.properties === undefined)).toBe(true);
+    trackDesktopEvent(
+      "desktop.app.installed",
+      { source: "store", installAttempts: "private" as never, installRecovery: "private" as never },
+      ENV_ID,
+    );
+    trackDesktopEvent(
+      "desktop.app.opened",
+      { source: "store", installAttempts: "once", installRecovery: "reconnect" },
+      ENV_ID,
+    );
+    expect(sent.slice(-2).map((input) => input.properties)).toEqual([
+      { source: "store" },
+      { source: "store" },
+    ]);
   });
 
   it("classifies errors into safe categories and deduplicates bursts", () => {

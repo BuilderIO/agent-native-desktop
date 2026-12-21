@@ -218,6 +218,7 @@ it.each([
   "stop",
   "creation failure",
   "failed turn",
+  "no tool",
   "transport recovery",
   "transport exhausted",
   "usage limit",
@@ -257,6 +258,11 @@ it.each([
       await vi.waitFor(() => expect(sendTurn).toHaveBeenCalledOnce());
       if (scenario === "stop") end(thread.threadId, "interrupted");
       if (scenario === "failed turn") end(thread.threadId, "failed");
+      if (scenario === "no tool") {
+        end(thread.threadId);
+        await vi.waitFor(() => expect(sendTurn).toHaveBeenCalledTimes(2));
+        end(thread.threadId);
+      }
       const fail = () =>
         end(
           thread.threadId,
@@ -312,12 +318,29 @@ it.each([
       ? "install_cancelled"
       : scenario === "repair" || scenario === "success" || scenario === "transport recovery"
         ? "installed"
-        : "install_failed";
+        : scenario === "no tool"
+          ? "install_unverified"
+          : "install_failed";
   expect(capture.events.map((event) => event.event)).toEqual([
     "desktop.app.install_started",
     "desktop.app." + outcome,
   ]);
   expect(atSetup).toEqual(["desktop.app.install_started"]);
+  const terminal = capture.events[1]?.properties;
+  expect(capture.events[0]?.properties?.installAttempts).toBeUndefined();
+  expect(terminal?.installAttempts).toBe(
+    scenario === "repair" ? "multiple" : outcome === "installed" ? "once" : "none",
+  );
+  expect(terminal?.installRecovery).toBe(
+    scenario.startsWith("transport")
+      ? "provider_retry"
+      : scenario === "no tool"
+        ? "tool_redirect"
+        : scenario === "repair"
+          ? "installer_retry"
+          : undefined,
+  );
+  if (scenario === "no tool") expect(terminal?.errorCategory).toBeUndefined();
   if (scenario === "creation failure")
     expect(capture.events[1]?.properties?.errorCategory).toBe("install_thread");
   if (scenario === "rejected send")
@@ -399,6 +422,9 @@ it.each(["no receipt", "verified", "removed", "stopped", "completed"])(
           ? "desktop.app.installed"
           : "desktop.app.install_unverified",
     ]);
+    expect(capture.events[1]?.properties?.installAttempts).toBe(
+      scenario === "no receipt" ? "none" : "once",
+    );
     if (scenario === "stopped" || scenario === "completed")
       expect(capture.events[1]?.properties?.stage).toBeUndefined();
     else
@@ -738,6 +764,7 @@ it.each(["failed turn", "rejected send"])(
 );
 
 it("cancels skipped setup permanently and reconnects a signed-out turn without losing notes", async () => {
+  using capture = captureInstalls();
   using _agent = setupAgent();
   const thread = nextThread();
   createThread.mockResolvedValue(thread);
@@ -784,6 +811,12 @@ it("cancels skipped setup permanently and reconnects a signed-out turn without l
   await screen.rerender(<Timeline thread={thread} />);
   expect(screen.container.textContent).not.toMatch(/Use app|Installed/);
   expect(source).toHaveBeenCalledOnce();
+  await vi.waitFor(() =>
+    expect(capture.events.at(-1)?.properties).toMatchObject({
+      installRecovery: "reconnect",
+      installAttempts: "once",
+    }),
+  );
   expect(drafts.getComposerDraft(thread)?.prompt).toBe("Keep my notes");
   drafts.setPrompt(thread, "");
 });
