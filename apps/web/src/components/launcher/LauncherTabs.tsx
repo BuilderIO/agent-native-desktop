@@ -86,7 +86,9 @@ export function LauncherTabs({
   reloadEdition,
   preparing,
 }: {
-  preparing?: { app: ArtcraftApp; dismiss: () => void } | undefined;
+  preparing?:
+    | { app: ArtcraftApp; dismiss: () => void; reveal?: (() => void) | undefined }
+    | undefined;
   localAppActions?: Ref<HTMLDivElement>;
   reloadEdition?: (id: string) => Promise<void>;
 }) {
@@ -368,6 +370,11 @@ export function LauncherTabs({
         !chatVisible && COLLAPSED_SIDEBAR_TITLEBAR_INSET_CLASS,
       )}
     >
+      {preparing?.reveal && (
+        <Button size="icon-sm" variant="ghost" aria-label={gt`Chat`} onClick={preparing.reveal}>
+          <MessageCircleIcon />
+        </Button>
+      )}
       {!chatVisible && (selected || current) && (
         <Button
           size="icon-sm"

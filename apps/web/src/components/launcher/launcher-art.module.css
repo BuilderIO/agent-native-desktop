@@ -42,10 +42,14 @@
 }
 
 .cover {
+  background-image: linear-gradient(#f7f5f94d, #f7f5f94d), var(--promo-day);
   position: relative;
   isolation: isolate;
   overflow: hidden;
   border-radius: 14px;
+}
+:global(.dark) .cover {
+  background-image: linear-gradient(#eae8f140, #eae8f140), var(--promo-night);
 }
 .feature {
   display: flex;

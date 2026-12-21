@@ -1433,9 +1433,9 @@ it("uninstalls an app from its My Apps right-click menu and keeps cancel harmles
     await using screen = await renderStore("home");
     const tile = screen.getByRole("button", { name: "FigCraft", exact: true });
     await tile.click({ button: "right" });
-    await expect.element(screen.getByRole("menuitem", { name: "Open" })).toBeVisible();
+    await expect.element(page.getByRole("menuitem", { name: "Open" })).toBeVisible();
     confirmRemoval.mockResolvedValueOnce(false);
-    await screen.getByRole("menuitem", { name: "Uninstall..." }).click();
+    await page.getByRole("menuitem", { name: "Uninstall..." }).click();
     expect(confirmRemoval).toHaveBeenLastCalledWith(
       expect.stringMatching(/^Uninstall FigCraft\?\n.+local files/),
       expect.objectContaining({ variant: "destructive" }),
@@ -1444,7 +1444,7 @@ it("uninstalls an app from its My Apps right-click menu and keeps cancel harmles
     expect(installedIds()).toContain(app.id);
     await tile.click({ button: "right" });
     confirmRemoval.mockResolvedValueOnce(true);
-    await screen.getByRole("menuitem", { name: "Uninstall..." }).click();
+    await page.getByRole("menuitem", { name: "Uninstall..." }).click();
     await expect.element(tile).not.toBeInTheDocument();
     expect(remove).toHaveBeenCalledWith(app.id);
     expect(installedIds()).not.toContain(app.id);
@@ -1463,8 +1463,8 @@ it("shares an app from its My Apps right-click menu instead of a header button",
       .element(screen.getByRole("button", { name: "Share", exact: true }))
       .not.toBeInTheDocument();
     await screen.getByRole("button", { name: "FigCraft", exact: true }).click({ button: "right" });
-    await expect.element(screen.getByRole("menuitem", { name: "Copy Store link" })).toBeVisible();
-    expect(screen.getByRole("menuitem", { name: "Publish app" }).query()).toBeNull();
+    await expect.element(page.getByRole("menuitem", { name: "Copy Store link" })).toBeVisible();
+    expect(page.getByRole("menuitem", { name: "Publish app" }).query()).toBeNull();
     await userEvent.keyboard("{Escape}");
   } finally {
     closeEditor(app.id);
@@ -1480,7 +1480,7 @@ it("opens the app menu with a right click and closes the running editor on unins
     expect(activeEditor()).toBe(app.id);
     await screen.getByRole("button", { name: "FigCraft", exact: true }).click({ button: "right" });
     confirmRemoval.mockResolvedValueOnce(true);
-    await screen.getByRole("menuitem", { name: "Uninstall..." }).click();
+    await page.getByRole("menuitem", { name: "Uninstall..." }).click();
     await expect
       .element(screen.getByRole("button", { name: "FigCraft", exact: true }))
       .not.toBeInTheDocument();

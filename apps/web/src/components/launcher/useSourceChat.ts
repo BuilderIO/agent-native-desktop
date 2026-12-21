@@ -1,5 +1,6 @@
 import {
   ChatAttachmentId,
+  type ModelSelection,
   type ThreadId,
   DESKTOP_APP_ACTIVATION_PROTOCOL_VERSION,
   DesktopAppActivationPlatform,
@@ -11,12 +12,14 @@ import * as Schema from "effect/Schema";
 import { useGT } from "gt-react";
 
 import { useLocation, useRouter } from "@tanstack/react-router";
-import { activeEditor, useLibrary } from "./library";
+import { flushSync } from "react-dom";
+import { activeEditor, setEditor, useLibrary } from "./library";
 import { focusComposerOnceVisible } from "~/lib/focusComposerOnceVisible";
 import {
   useComposerDraftStore,
   composerDraftHasUserContent,
   type ComposerFileAttachment,
+  type ComposerThreadDraftState,
   type DraftId,
 } from "~/composerDraftStore";
 import { useNewThreadHandler } from "~/hooks/useHandleNewThread";
@@ -60,6 +63,12 @@ function modReference(mod: SourceMod): ComposerFileAttachment {
   };
 }
 
+export type SetupSubmission = {
+  id: DraftId;
+  draft: ComposerThreadDraftState;
+  model: ModelSelection | undefined;
+};
+
 let latestRequest = 0;
 function beginRequest() {
   latestRequest += 1;
@@ -81,7 +90,10 @@ export function useSourceChat(sourceMod = false) {
     workspacePath: string,
     prompt = "",
     afterInstall?: () => boolean,
+    input: string | SetupSubmission = "",
   ): Promise<DraftId> => {
+    const submission = typeof input === "string" ? null : input;
+    const idea = typeof input === "string" ? input : input.draft.prompt;
     const current =
       afterInstall ?? (() => activeEditor() === active && router.state.location.href === location);
     if (!current()) throw new Error("The active chat changed.");
@@ -115,7 +127,12 @@ export function useSourceChat(sourceMod = false) {
             );
         };
         const store = useComposerDraftStore.getState();
-        const existing = sourceMod && !prompt && store.getDraftSessionByProjectRef(projectRef);
+        const existing =
+          sourceMod &&
+          !prompt &&
+          !idea &&
+          !submission &&
+          store.getDraftSessionByProjectRef(projectRef);
         if (
           existing &&
           existing.envMode === "local" &&
@@ -144,18 +161,66 @@ export function useSourceChat(sourceMod = false) {
                 prompt,
               )
             : undefined;
-        const draft = await createDraft(projectRef, {
-          fresh: true,
-          localSource: true,
-          onFreshDraft: attachEditor,
-          ...(sourceMod && prompt ? { sourceMod: true } : {}),
-          envMode: "local",
-          startFromOrigin: false,
-          ...(context ? { prompt: "", modContext: context } : { prompt }),
-          ...(selected ? { modFile: modReference(selected) } : {}),
+        async function open() {
+          if (request !== latestRequest || !current()) return null;
+          if (submission && store.getComposerDraft(submission.id) !== submission.draft) return null;
+          const draft = await createDraft(projectRef, {
+            ...(submission
+              ? {
+                  initializeComposer: (id: DraftId) => {
+                    store.moveComposerContent(submission.id, id);
+                    if (submission.model)
+                      store.setModelSelection(id, submission.model, {
+                        explicit: true,
+                        replaceOptions: true,
+                      });
+                    if (submission.draft.runtimeMode)
+                      store.setRuntimeMode(id, submission.draft.runtimeMode);
+                  },
+                }
+              : {}),
+            fresh: true,
+            localSource: true,
+            onFreshDraft: attachEditor,
+            ...(sourceMod && prompt ? { sourceMod: true } : {}),
+            envMode: "local",
+            startFromOrigin: false,
+            ...(context ? { prompt: idea, modContext: context } : { prompt: idea || prompt }),
+            ...(selected ? { modFile: modReference(selected) } : {}),
+          });
+          opened = draft?.draftId;
+          if (
+            submission &&
+            draft &&
+            active &&
+            activeEditor() === active &&
+            request === latestRequest &&
+            router.state.location.pathname === "/draft/" + draft.draftId
+          ) {
+            flushSync(() =>
+              setEditor(active, true, { source: workspacePath, submit: draft.draftId }),
+            );
+          }
+          return draft;
+        }
+        if (
+          !submission ||
+          !document.startViewTransition ||
+          !CSS.supports("selector(:active-view-transition-type(store-submit))") ||
+          matchMedia("(prefers-reduced-motion: reduce)").matches
+        )
+          return open();
+        let result: Awaited<ReturnType<typeof open>> = null;
+        const transition = document.startViewTransition({
+          types: ["store-submit"],
+          update: async () => {
+            result = await open();
+          },
         });
-        opened = draft?.draftId;
-        return draft;
+        void transition.ready.catch(() => undefined);
+        void transition.finished.catch(() => undefined);
+        await transition.updateCallbackDone;
+        return result;
       },
     );
     if (!response.ok) throw new Error(response.message);
@@ -166,7 +231,7 @@ export function useSourceChat(sourceMod = false) {
       router.state.location.pathname !== "/draft/" + opened
     )
       throw new Error("The active chat changed.");
-    if (sourceMod && !prompt)
+    if (sourceMod && !submission && (!prompt || idea))
       focusComposerOnceVisible(
         () => activeEditor() === active && router.state.location.pathname === "/draft/" + opened,
       );

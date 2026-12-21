@@ -6,6 +6,7 @@ import { sessionForThread, subscribeInstalls } from "./installSession";
 import { canOpenTabMods, hasLocalWebMods } from "./LocalWebMods";
 import { isExternalNativeApp } from "./nativeExternalClient";
 import type { LauncherControl } from "@agent-native/shell/launcherControl";
+import { useQuietThreadShell } from "~/state/entities";
 import { readPrimaryEnvironmentId } from "~/state/environments";
 import { ReviewMod } from "./CommunityMods";
 import { currentAppCaptureTarget, registerAppCaptureTarget } from "@agent-native/shell";
@@ -32,10 +33,11 @@ import { useStableCallback } from "~/hooks/useStableCallback";
 import { observeResize } from "~/lib/observeResize";
 import { RightPanelResizeHandle } from "../preview/RightPanelResizeHandle";
 import { useRenderedAppearance } from "~/hooks/useTheme";
-import { isLauncherIndex, LauncherSideChatContext } from "~/lib/appLauncher";
+import { isLauncherIndex, LauncherSetupContext, LauncherSideChatContext } from "~/lib/appLauncher";
 import { cn } from "~/lib/utils";
 import {
   closeEditor,
+  dismissSetupPage,
   editors,
   restoreEditorTab,
   showModsDrawer,
@@ -62,7 +64,7 @@ import { AppFlowySurface } from "./AppFlowySurface";
 import { MailspringSurface } from "./MailspringSurface";
 import { DBeaverSurface } from "./DBeaverSurface";
 import { EditorModStore } from "./EditorModStore";
-import { editorSourceById, isSourceEditableEditor } from "@agent-native/shell/editorSources";
+import { isSourceEditableEditor } from "@agent-native/shell/editorSources";
 import { EditorSourceMod, type EditionSwitchPending } from "./EditorSourceMod";
 import { EditorStyles } from "./EditorStyles";
 import { localTabPlaced, useLocalTab } from "./useLocalTab";
@@ -318,6 +320,8 @@ export function LauncherSurface({
     appPaneHidden,
     proposalMessage,
     proposalWorkspace,
+    setupPage,
+    sourceChat,
     opening,
   } = useLibrary();
   const workspaceApp = useWorkspaceApp();
@@ -587,13 +591,20 @@ export function LauncherSurface({
     (["queued", "starting", "installing", "connecting", "storage"].includes(request.state) ||
       (arriving && isExternalNativeApp(app))) &&
     hasSource &&
-    (isExternalNativeApp(app) ||
-      editorSourceById(app.id)?.reviewedPatchSha256 ||
-      hasLocalWebMods(app.id))
+    (isExternalNativeApp(app) || isSourceEditableEditor(app.id) || hasLocalWebMods(app.id))
       ? app
       : null;
-  const preparing = show ? null : offer;
+  const setup = home && !show && !workspaceApp && !pickerOpen ? setupPage : undefined;
+  const preparing = setup?.app ?? (show ? null : offer);
   const installing = preparing;
+  const installShell = useQuietThreadShell(offer ? (thread ?? null) : null);
+  const [expandedSetup, expandSetup] = useState<AbortSignal>();
+  const showSetupChat =
+    !!offer &&
+    (request?.signal === expandedSetup ||
+      request?.state === "storage" ||
+      installShell?.hasPendingApprovals ||
+      installShell?.hasPendingUserInput);
   const native =
     show && tab && isExternalNativeApp(tab.app) && !pickerOpen && !listing ? tab : null;
   const embeddedMods =
@@ -628,7 +639,7 @@ export function LauncherSurface({
     restoreEditorTab(app.id, true);
   }, [home, owner, app, arriving, opening, pickerOpen, workspaceApp]);
   const split = opening ? opening.chat !== undefined : sideChat;
-  const paneId = native?.app.id ?? (show && split && !appPaneHidden ? active : null);
+  const paneId = installing?.id ?? native?.app.id ?? (show && !appPaneHidden ? active : null);
   const connecting = useSyncExternalStore(subscribeConnectAi, () => {
     const request = readConnectAi();
     return !!request?.pane && request.appId === paneId;
@@ -664,13 +675,23 @@ export function LauncherSurface({
       <LocalWebAskDialog />
       <LauncherChatPane
         right={modern}
-        split={connecting || !!installing || (show && split)}
-        hidden={!connecting && show && chatHidden}
+        split={connecting || !!offer || (show && split)}
+        hidden={!connecting && (installing ? !showSetupChat : show && chatHidden)}
       >
         {paneId ? <ConnectPane key={paneId} appId={paneId} /> : null}
         <div className={connecting ? "hidden" : "contents"}>
           <LauncherSideChatContext value={!!installing || ((!!tab || !!opening) && split)}>
-            {children}
+            <LauncherSetupContext
+              value={
+                home && !show
+                  ? "store"
+                  : show && (native || sourceChat || verified)
+                    ? "customize"
+                    : null
+              }
+            >
+              {children}
+            </LauncherSetupContext>
           </LauncherSideChatContext>
         </div>
       </LauncherChatPane>
@@ -688,7 +709,12 @@ export function LauncherSurface({
             reloadEdition={reloadEdition}
             preparing={
               installing
-                ? { app: installing, dismiss: () => dismiss(request?.signal) }
+                ? {
+                    app: installing,
+                    dismiss: setup ? dismissSetupPage : () => dismiss(request?.signal),
+                    reveal:
+                      offer && !showSetupChat ? () => expandSetup(request?.signal) : undefined,
+                  }
                 : opening && "dismiss" in opening
                   ? opening
                   : undefined
@@ -704,7 +730,7 @@ export function LauncherSurface({
             {modsApp ? (
               <div key={modsApp.id} data-style-tab={modsApp.id} className="absolute inset-0">
                 {installing ? (
-                  <EditorModStore fullPane preparing={installing} />
+                  <EditorModStore fullPane preparing={installing} resume={setup?.resume} />
                 ) : native ? (
                   <EditorModStore tab={native} />
                 ) : null}

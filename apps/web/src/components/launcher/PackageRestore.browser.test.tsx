@@ -165,10 +165,13 @@ it("restores a closed editor only after confirmation and keeps its mods and upda
     const element = screen.getByRole("main").element();
     await page.screenshot({ element, path: "test-results/package-before.png" });
     await restore.click();
-    await screen.getByRole("button", { name: "Cancel" }).click();
+    await page.getByRole("alertdialog").getByRole("button", { name: "Cancel" }).click();
     expect(runtime.rollback).not.toHaveBeenCalled();
     await restore.click();
-    await screen.getByRole("button", { name: "Confirm", exact: true }).click();
+    await page
+      .getByRole("alertdialog")
+      .getByRole("button", { name: "Confirm", exact: true })
+      .click();
     await expect.element(screen.getByText(previous.version, { exact: true })).toBeVisible();
     await expect.element(restore).not.toBeInTheDocument();
     expect(runtime.rollback).toHaveBeenCalledExactlyOnceWith(app.id, "0.19.0");
@@ -247,7 +250,11 @@ it("explains a mismatched saved build even without a previous ZIP and clears the
     await expect.element(mismatch).not.toBeInTheDocument();
     await screen.getByRole("button", { name: "Restore 0.19.0" }).click();
     await expect
-      .element(screen.getByText(/Restore FigCraft and your saved source build to 0\.19\.0/))
+      .element(
+        page
+          .getByRole("alertdialog")
+          .getByText(/Restore FigCraft and your saved source build to 0\.19\.0/),
+      )
       .toBeVisible();
     const reason = "Keep or discard your source preview in Mods before restoring.";
     runtime.status.mockResolvedValue({
@@ -258,7 +265,10 @@ it("explains a mismatched saved build even without a previous ZIP and clears the
       rollbackBlockedReason: reason,
     });
     const rollbacks = runtime.rollback.mock.calls.length;
-    await screen.getByRole("button", { name: "Confirm", exact: true }).click();
+    await page
+      .getByRole("alertdialog")
+      .getByRole("button", { name: "Confirm", exact: true })
+      .click();
     await expect.element(screen.getByText(reason)).toBeVisible();
     expect(screen.getByRole("button", { name: "Restore 0.19.0" }).query()).toBeNull();
     expect(runtime.rollback).toHaveBeenCalledTimes(rollbacks);
@@ -400,7 +410,10 @@ it("strips launcher IPC wrappers when Restore fails so blocked rollback advice i
     await screen.getByRole("button", { name: "Store", exact: true }).click();
     await screen.getByRole("tab", { name: "Installed", exact: true }).click();
     await screen.getByRole("button", { name: "Restore 0.19.0" }).click();
-    await screen.getByRole("button", { name: "Confirm", exact: true }).click();
+    await page
+      .getByRole("alertdialog")
+      .getByRole("button", { name: "Confirm", exact: true })
+      .click();
     await expect
       .element(
         screen.getByText(

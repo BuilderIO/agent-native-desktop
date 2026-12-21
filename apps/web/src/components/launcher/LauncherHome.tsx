@@ -566,15 +566,18 @@ function Detail({
     <div role="region" aria-label={app.name} className="@container space-y-5">
       <StoreDetailHeader back={back} link={appLink(app.id)} />
       <div className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-4 gap-y-3 @md:flex">
-        <div className="shrink-0 [&>*]:size-20 [&>span]:rounded-2xl @lg:[&>*]:size-24">
+        <div
+          data-store-morph="icon"
+          className="shrink-0 [&>*]:size-20 [&>span]:rounded-2xl @lg:[&>*]:size-24"
+        >
           <AppTile app={app} />
         </div>
         <div className="min-w-0 flex-1 @max-md:contents">
           <div className="min-w-0 wrap-anywhere">
-            <h1 className="text-2xl font-bold tracking-tight">
+            <h1 data-store-morph="title" className="w-fit text-2xl font-bold tracking-tight">
               <StoreTitle>{app.name}</StoreTitle>
             </h1>
-            <p className="text-sm text-muted-foreground">
+            <p data-store-morph="tagline" className="w-fit text-sm text-muted-foreground">
               {tagline ? resolveMessage(tagline) : editorTagline(app, resolveMessage)}
             </p>
           </div>
@@ -1663,15 +1666,19 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
           ) : null}
           {error ? (
             <div
-              className={cn(noticeDock, "rounded-lg border bg-background p-3 text-destructive")}
-              role="alert"
+              className={cn(
+                noticeDock,
+                "rounded-lg border bg-background p-3",
+                !fixWithAI && "text-destructive",
+              )}
+              role={fixWithAI ? "status" : "alert"}
             >
               <div className="flex items-center gap-2">
-                <CircleAlertIcon className="size-4 shrink-0" />
+                {!fixWithAI && <CircleAlertIcon className="size-4 shrink-0" />}
                 <span className="flex-1 break-words">{errorText.summary}</span>
                 {fixWithAI ? (
-                  <Button variant="ghost-muted" size="sm" disabled={!!busy} onClick={fixWithAI}>
-                    {gt`Fix with AI`}
+                  <Button size="sm-pill" disabled={!!busy} onClick={fixWithAI}>
+                    {gt`Connect AI`}
                   </Button>
                 ) : null}
                 {retry ? (
@@ -1688,13 +1695,15 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
                   <XIcon />
                 </Button>
               </div>
-              <div className="mt-2 pl-6 text-muted-foreground">
-                <LauncherErrorDetails
-                  summary={errorText.summary}
-                  detail={errorText.detail}
-                  subject={preparing?.name ?? t3App.name}
-                />
-              </div>
+              {!fixWithAI && (
+                <div className="mt-2 pl-6 text-muted-foreground">
+                  <LauncherErrorDetails
+                    summary={errorText.summary}
+                    detail={errorText.detail}
+                    subject={preparing?.name ?? t3App.name}
+                  />
+                </div>
+              )}
             </div>
           ) : null}
           {progressApp && cancelGet ? (

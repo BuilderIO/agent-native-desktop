@@ -576,7 +576,7 @@ it("opens Publish app from My Apps once and keeps the listing beside chat", asyn
     .getByRole("button", { name: "Reading list", exact: true })
     .click({ button: "right" });
   mocks.track.mockClear();
-  await screen.getByRole("menuitem", { name: "Publish app" }).click();
+  await item("Publish app").click();
   await expect.element(options()).toBeVisible();
   expect(mocks.chat).not.toHaveBeenCalled();
   await act(() => setEditor("local:reading", true));

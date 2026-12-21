@@ -6,6 +6,7 @@ import {
   writeLocalStorageValue,
 } from "../hooks/useLocalStorage";
 
+export const LauncherSetupContext = createContext<"store" | "customize" | null>(null);
 export const LauncherSideChatContext = createContext(false);
 
 const key = "agent-native:launcher-preview";

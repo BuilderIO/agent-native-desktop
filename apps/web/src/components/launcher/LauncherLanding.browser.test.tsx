@@ -1,3 +1,4 @@
+import { acceptAttachmentUploads } from "../../../test/attachmentUploads";
 import { createMemoryHistory } from "@tanstack/react-router";
 import { layoutStorage } from "@agent-native/shell/layoutPreferences";
 import { appThread, launchTab } from "./appThread";
@@ -59,7 +60,7 @@ import {
   launchFakeThread,
   type FakeDriver,
 } from "../../../test/fakeEnvironment";
-import { act, render } from "../../../test/render";
+import { act, render, stubGlobal } from "../../../test/render";
 
 // Exercise the production launcher, routing and composer with a fake socket and controlled scratch creation.
 vi.mock(
@@ -179,13 +180,23 @@ async function docsLauncher(providers: readonly (typeof CODEX_PROVIDER)[]) {
   };
 }
 
-it("keeps the mods page full width after Get without AI until a mod is selected", async () => {
+function mockGhosttyDownload() {
   const app = editors.find((app) => app.id === "ghostty")!;
   let installed = false;
+  const download = Promise.withResolvers<void>();
   native.source.mockImplementation(async ({ action, id }) => {
     if (id !== app.id) return {};
-    if (action === "nativeExternalInstall") installed = true;
+    if (action === "nativeExternalInstall") {
+      await download.promise;
+      installed = true;
+    }
     return {
+      ...(action === "nativeExternalPrepareEdit"
+        ? {
+            workspace: "/workspace/render",
+            prompt: "Ghostty · Customize settings\n\nEdit this app profile.",
+          }
+        : {}),
       nativeExternal: {
         id,
         editableWorkspace: "/profile/ghostty",
@@ -199,30 +210,70 @@ it("keeps the mods page full width after Get without AI until a mod is selected"
       },
     };
   });
+  return { app, download, installed: () => installed };
+}
+
+it("keeps the mods page full width after Get without AI until a mod is selected", async () => {
+  const { app, download, installed } = mockGhosttyDownload();
   setExploringWithoutAI(true);
   try {
     await using launcher = await docsLauncher([]);
     requestStoreDetail(app.id);
     await launcher.router.navigate({ to: "/", hash: "store" });
-    await page.getByRole("button", { name: "Get Ghostty" }).first().click();
-    await vi.waitFor(() => expect(launcher.router.state.location.pathname).not.toBe("/"));
+    const get = page.getByRole("button", { name: "Get Ghostty" }).first();
+    await expect.element(get).toHaveAttribute("data-store-morph", "action");
+    await get.click();
+    await expect.element(page.getByRole("heading", { name: "Let’s add some mods" })).toBeVisible();
     await expect
-      .element(page.getByRole("heading", { name: "Customize Ghostty with mods" }))
+      .element(
+        page
+          .getByRole("status")
+          .filter({ hasText: /Ghostty/ })
+          .first(),
+      )
+      .toHaveAttribute("data-store-morph", "action");
+    expect(
+      native.source.mock.calls.filter(([req]) => req.action === "nativeExternalInstall"),
+    ).toHaveLength(1);
+    const prompt = page.getByRole("textbox", { name: "What would you like to change?" });
+    await prompt.click();
+    await insertText("Give each project its own tab color");
+    const mods = page.getByRole("region", { name: "Ghostty mods", exact: true });
+    const next = page.getByRole("button", { name: "Next in Ghostty mods" });
+    await next.click();
+    await expect.poll(() => Math.abs(mods.element().scrollLeft)).toBeGreaterThan(0);
+    await page.getByRole("button", { name: "View all mods", exact: true }).click();
+    await expect.element(next).not.toBeInTheDocument();
+    expect(mods.element().scrollWidth).toBe(mods.element().clientWidth);
+    await page.getByRole("button", { name: "Show less", exact: true }).click();
+    await expect.element(next).toBeVisible();
+    await expect.element(prompt).toHaveTextContent("Give each project its own tab color");
+    await page.getByRole("button", { name: "Get Fix errors" }).first().click();
+    const chooser = page.getByRole("region", { name: "Connect AI" });
+    await expect.element(chooser).toBeVisible();
+    expect(installed()).toBe(false);
+    download.resolve();
+    await expect
+      .element(page.getByRole("button", { name: "Open Ghostty", exact: true }).first())
+      .toBeVisible();
+    await expect
+      .element(page.getByRole("heading", { name: "Customize Ghostty any way you like" }))
       .toBeVisible();
     expect(visibleChatEditor()).toBeNull();
     expect(native.source).not.toHaveBeenCalledWith({ action: "nativeExternalLaunch", id: app.id });
-    await page.getByRole("button", { name: "Get Fix errors" }).first().click();
-    const chooser = page.getByRole("region", { name: "Connect AI" });
     await expect.element(chooser).toBeVisible();
     expect(chooser.element().closest("[data-app-split-chat]")).toBeTruthy();
     expect(chooser.element().textContent).toContain(
       "Choose an account to add “Fix errors” to Ghostty.",
     );
     await chooser.getByRole("button", { name: "Close", exact: true }).click();
+    await vi.waitFor(() => expect(launcher.router.state.location.pathname).not.toBe("/"));
     expect(visibleChatEditor()).toBeNull();
-    await page.getByRole("button", { name: "Build your own mod" }).click();
+    await expect.element(prompt).toHaveTextContent("Give each project its own tab color");
+    await page.getByRole("button", { name: "Submit message", exact: true }).last().click();
     await expect.element(chooser.getByText("Customize Ghostty", { exact: true })).toBeVisible();
     await chooser.getByRole("button", { name: "Close", exact: true }).click();
+    await expect.element(prompt).toHaveTextContent("Give each project its own tab color");
     expect(native.source).not.toHaveBeenCalledWith({
       action: "nativeExternalPrepareEdit",
       id: app.id,
@@ -233,11 +284,141 @@ it("keeps the mods page full width after Get without AI until a mod is selected"
     );
     expect(native.source.mock.calls.some(([r]) => r.action === "nativeExternalSetMod")).toBe(false);
     expect(launcher.sent()).toHaveLength(0);
+    const route = launcher.router.state.location.pathname;
+    await page.getByRole("button", { name: "Back to Store" }).click();
+    await expect.element(page.getByRole("region", { name: "Apps", exact: true })).toBeVisible();
+    expect(launcher.router.state.location.pathname).toBe("/");
+    expect(visibleChatEditor()).toBeNull();
+    await launcher.router.navigate({ href: route });
+    await expect.element(page.getByRole("button", { name: "Open Ghostty" }).first()).toBeVisible();
+  } finally {
+    useComposerDraftStore
+      .getState()
+      .clearDraftThread(DraftId.make("store-setup:" + ENVIRONMENT_ID + ":ghostty"));
+    requestStoreDetail(null);
+    selectLauncherPage("home");
+    closeEditor(app.id);
+    await removeEditor(app);
+    native.source.mockReset();
+    setExploringWithoutAI(false);
+  }
+});
+
+it("sends the Store customization once from the new app workspace", async () => {
+  const { app, download } = mockGhosttyDownload();
+  setExploringWithoutAI(true);
+  try {
+    await using launcher = await docsLauncher([]);
+    requestStoreDetail(app.id);
+    await launcher.router.navigate({ to: "/", hash: "store" });
+
+    await page.getByRole("button", { name: "Get Ghostty", exact: true }).first().click();
+    const prompt = page.getByRole("textbox", { name: "What would you like to change?" });
+    await expect.element(prompt).toBeVisible();
+    download.resolve();
+    await expect
+      .element(page.getByRole("button", { name: "Open Ghostty", exact: true }).first())
+      .toBeVisible();
+    using _bridge = stubGlobal("desktopBridge", {
+      ...window.desktopBridge,
+      getClientPlatform: () => "linux",
+      getLocalEnvironmentEnabled: () => true,
+      getLocalEnvironmentBootstraps: () => [],
+      getWindowZoomFactor: () => 1,
+      onMenuAction: () => () => {},
+      appShortcuts: { onOpen: () => () => {} },
+      native: { onOpenApp: () => () => {} },
+    });
+    await act(() =>
+      setFakeProviders([
+        {
+          ...CLAUDE_PROVIDER,
+          models: [
+            ...CLAUDE_PROVIDER.models,
+            { ...CLAUDE_PROVIDER.models[0]!, slug: "claude-sonnet-5-5", name: "Claude Sonnet 5.5" },
+          ],
+          skills: [
+            {
+              name: "theme",
+              path: "/skills/theme/SKILL.md",
+              description: "Customize colors and typography",
+              enabled: true,
+            },
+          ],
+        },
+      ]),
+    );
+    setExploringWithoutAI(false);
+    await page.viewport(1400, 998);
+    using uploads = acceptAttachmentUploads();
+    await prompt.click();
+    await insertText("$the");
+    await expect
+      .element(page.getByRole("option").filter({ hasText: "theme" }).first())
+      .toBeVisible();
+    await userEvent.keyboard("{Enter}");
+    await insertText("Give each project its own tab color.");
+    const input = document.querySelector<HTMLInputElement>(
+      '[data-setup-composer] input[type="file"]',
+    )!;
+    const transfer = new DataTransfer();
+    transfer.items.add(
+      new File(["Work   #008883\nPersonal   #8769ec"], "palette.txt", { type: "text/plain" }),
+    );
+    input.files = transfer.files;
+    input.dispatchEvent(new Event("change", { bubbles: true }));
+    await vi.waitFor(() => expect(uploads.bytes.size).toBe(1));
+    await page.getByRole("button", { name: "Submit message", exact: true }).last().click();
+    await vi.waitFor(() =>
+      expect(launcher.launches).toEqual([
+        expect.stringContaining("$theme Give each project its own tab color. [palette.txt]"),
+      ]),
+    );
+    expect(launcher.launches[0]).toContain("[Ghostty · Customize settings]");
+    expect(launcher.sent()).toHaveLength(0);
   } finally {
     requestStoreDetail(null);
     selectLauncherPage("home");
     closeEditor(app.id);
     await removeEditor(app);
+    native.source.mockReset();
+    setExploringWithoutAI(false);
+  }
+});
+
+it("skips an empty mod step and keeps the prompt on the setup page when AI setup is dismissed", async () => {
+  const app = editors.find((a) => a.id === "opendaw")!;
+  native.source.mockImplementation(async ({ action }) => {
+    if (action === "reviewedList") return { reviewedStatus: { items: [], busy: false } };
+    if (action === "editorInstall") throw new Error("fixture: cannot install");
+    return { apps: [] };
+  });
+  setExploringWithoutAI(true);
+  try {
+    await using launcher = await docsLauncher([]);
+    requestStoreDetail(app.id);
+    await launcher.router.navigate({ to: "/", hash: "store" });
+    await page.getByRole("button", { name: "Get openDAW" }).first().click();
+    const resume = page.getByRole("button", { name: "Connect AI to finish", exact: true }).first();
+    await expect.element(resume).toBeVisible();
+    const prompt = page.getByRole("textbox", { name: "What would you like to change?" });
+    await expect.element(prompt).toBeVisible();
+    await expect
+      .element(page.getByRole("heading", { name: "Let’s add some mods" }))
+      .not.toBeInTheDocument();
+    expect(document.body.innerText).not.toMatch(/No mods yet|fixture: cannot install/);
+    await resume.click();
+    const pane = page.getByRole("region", { name: "Connect AI" });
+    await expect.element(pane).toBeVisible();
+    await pane.getByText("Why?", { exact: true }).click();
+    await expect.element(pane.getByText(/source code/)).toBeVisible();
+    await pane.getByRole("button", { name: "Close", exact: true }).click();
+    await expect.element(resume).toBeVisible();
+    await expect.element(prompt).toBeVisible();
+    expect(launcher.sent()).toHaveLength(0);
+  } finally {
+    requestStoreDetail(null);
+    selectLauncherPage("home");
     native.source.mockReset();
     setExploringWithoutAI(false);
   }
@@ -267,16 +448,23 @@ it("opens the managed Ghostty chat once and shares only a requested selection", 
     await using launcher = await docsLauncher([CLAUDE_PROVIDER]);
     const { router, created, sent, editor } = launcher;
     rememberNativeInstall("ghostty", "1.4.0");
-    const open = async () => {
+    const open = async (first = false) => {
       await expect.element(page.getByRole("region", { name: "Apps", exact: true })).toBeVisible();
       await page
         .getByRole("region", { name: "Apps", exact: true })
         .getByRole("button", { name: "Ghostty", exact: true })
         .click();
       expect(native.source).toHaveBeenCalledWith({ action: "nativeExternalLaunch", id: "ghostty" });
+      if (first) {
+        await expect
+          .element(page.getByRole("button", { name: "Chat", exact: true }).first())
+          .toBeVisible();
+        expect(visibleChatEditor()).toBeNull();
+        await page.getByRole("button", { name: "Chat", exact: true }).first().click();
+      }
       await expect.element(editor).toBeVisible();
     };
-    await open();
+    await open(true);
     expect(created()).toHaveLength(1);
     await expect.element(page.getByRole("button", { name: "Show Ghostty" })).toBeVisible();
     const path = router.state.location.pathname;

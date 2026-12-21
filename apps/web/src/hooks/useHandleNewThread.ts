@@ -146,6 +146,8 @@ function createRawNewThreadHandler(router: AnyRouter) {
       fresh?: boolean;
       /** Associate the initial tab before the new route renders, without revealing chat. */
       onFreshDraft?: (threadId: ThreadId) => void;
+      /** Seed a fresh composer with user content before adding app context. */
+      initializeComposer?: (draftId: DraftId) => void;
       /** Keep a fresh draft on the local project. */
       localSource?: boolean;
       sourceMod?: boolean;
@@ -188,7 +190,8 @@ function createRawNewThreadHandler(router: AnyRouter) {
     const seedPrompt = (draftId: DraftId) => {
       if (options?.prompt === undefined) return;
       if (composerDraftHasUserContent(getComposerDraft(draftId))) return;
-      setPrompt(draftId, options.prompt);
+      if (options.fresh && options.initializeComposer) options.initializeComposer(draftId);
+      else setPrompt(draftId, options.prompt);
       if (options.modContext)
         useComposerDraftStore
           .getState()

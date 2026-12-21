@@ -118,7 +118,7 @@ it.each(["pending", "finished", "without AI", "left", "another environment"])(
         );
         expect(useLauncherThreads.getState().get(scopedThreadKey(ref))).toMatchObject({
           active: "editor:zed",
-          chat: phase !== "without AI",
+          chat: phase === "pending",
           tabs: phase === "pending" ? ["editor:excalidraw", "editor:zed"] : ["editor:zed"],
         });
       }

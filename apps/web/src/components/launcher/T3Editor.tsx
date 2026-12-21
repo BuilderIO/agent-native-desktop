@@ -239,7 +239,7 @@ export function T3Editor({
       gt`Could not open the mod chat. Check your local server and try again.`,
     );
   }
-  useModRequest(t3App.id, edit);
+  useModRequest(t3App.id, () => edit());
   function inspect() {
     return run(
       gt`Reading changes…`,

@@ -18,6 +18,81 @@
   initial-value: 0px;
 }
 
+/* Only the foreground listing and its setup page share these elements. */
+@media (prefers-reduced-motion: no-preference) {
+  :root:active-view-transition-type(store-submit) {
+    [data-setup-composer],
+    [data-source-composer] {
+      view-transition-name: store-composer;
+    }
+  }
+  ::view-transition-image-pair(store-composer) {
+    border-radius: 1rem;
+    overflow: clip;
+    background: var(--card);
+    box-shadow: var(--shadow-composer);
+  }
+  ::view-transition-old(store-composer),
+  ::view-transition-new(store-composer) {
+    height: 100%;
+    object-fit: none;
+    object-position: left bottom;
+  }
+  ::view-transition-old(store-composer) {
+    animation: store-label 130ms ease-in reverse both;
+  }
+  ::view-transition-new(store-composer) {
+    animation: store-label 170ms ease-out 110ms both;
+  }
+  :root:active-view-transition-type(store-get) {
+    [data-store-morph="icon"] {
+      view-transition-name: store-icon;
+    }
+    [data-store-morph="title"] {
+      view-transition-name: store-title;
+    }
+    [data-store-morph="tagline"] {
+      view-transition-name: store-tagline;
+    }
+    [data-store-morph="action"] {
+      view-transition-name: store-action;
+    }
+  }
+  ::view-transition-group(store-composer),
+  ::view-transition-group(store-icon),
+  ::view-transition-group(store-title),
+  ::view-transition-group(store-tagline),
+  ::view-transition-group(store-action) {
+    animation-duration: 380ms;
+    animation-timing-function: cubic-bezier(0.2, 0.8, 0.2, 1);
+  }
+  ::view-transition-old(store-action) {
+    animation: store-label 75ms ease-in reverse both;
+  }
+  ::view-transition-new(store-action) {
+    animation: store-label 140ms ease-out 120ms both;
+  }
+  @keyframes store-label {
+    from {
+      opacity: 0;
+    }
+    to {
+      opacity: 1;
+    }
+  }
+  ::view-transition-image-pair(store-action) {
+    overflow: clip;
+    border-radius: 999px;
+    background: var(--foreground);
+  }
+  ::view-transition-old(store-action),
+  ::view-transition-new(store-action) {
+    height: 100%;
+    object-fit: none;
+    object-position: center;
+  }
+}
+
 @custom-variant dark (&:is(.dark, .dark *));
 @custom-variant light (&:not(.dark, .dark *));
 /* Window Controls Overlay: active when Electron exposes native titlebar control geometry. */

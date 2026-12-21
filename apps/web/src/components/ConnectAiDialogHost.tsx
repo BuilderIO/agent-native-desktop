@@ -29,6 +29,7 @@ export function ConnectAiDialogHost() {
         environmentId={environmentId}
         context={request.context}
         description={request.description}
+        why={request.why}
         onMoreProviders={request.onMoreProviders}
         onExit={closeConnectAi}
         onDone={(choice) => {

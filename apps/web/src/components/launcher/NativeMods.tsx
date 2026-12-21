@@ -207,6 +207,7 @@ export function NativeModCard({
       installedStatus={!job && installedStatus}
       installed={mod.installed}
       pending={!!job}
+      setupNote={job?.phase === "waiting" && job.installing ? gt`Queued` : undefined}
       viewProgress={(job ? job.installing : mod.installed) ? viewProgress : undefined}
       onCancel={
         job && (job.phase === "waiting" || (job.phase === "running" && mod.abortable))

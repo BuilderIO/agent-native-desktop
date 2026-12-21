@@ -113,7 +113,7 @@ it.each(["editor", "install"])(
       </GTProvider>,
     );
     const input = screen.getByRole("searchbox", { name: "Search mods" });
-    await expect.element(screen.getByText("No mods yet.")).toBeVisible();
+    expect(screen.getByText("No mods yet.").query()).toBeNull();
     expect(input.query()).toBeNull();
     await refresh(7);
     await expect.element(button("Choice 7")).toBeVisible();

@@ -615,6 +615,7 @@ type Session = {
   cancelEditorGet: ReadonlyMap<string, () => void>;
   // The app whose Get is only waiting for the user's choice: nothing is running for it.
   choosing: string | null;
+  setupPage?: { app: ArtcraftApp; resume?: () => void } | undefined;
   error: string;
   retry?: (() => void) | undefined;
   fixWithAI?: (() => void) | undefined;
@@ -622,6 +623,9 @@ type Session = {
   sideChat: boolean;
   styleWorkspace: string | null;
   sourceChat: boolean;
+  setupDraft?: { id: string } | undefined;
+  setupSubmission?: import("./useSourceChat").SetupSubmission | undefined;
+  submitSetupDraft?: DraftId | undefined;
   composeMod?: "requested" | "preparing" | undefined;
   proposalMessage?: string | undefined;
   proposalWorkspace?: string | undefined;
@@ -827,11 +831,15 @@ function patch(next: Partial<Session>, options?: { requireSave: true }) {
     if (!next.error) next.retry = undefined;
     next.fixWithAI ??= undefined;
   }
+  if ("visit" in next || "active" in next || next.pickerOpen) next.setupPage = undefined;
   if ("active" in next) {
     selection++;
     next.styleWorkspace ??= null;
     next.sourceChat ??= false;
     next.composeMod = undefined;
+    next.setupSubmission = undefined;
+    if (!next.sourceChat) next.submitSetupDraft = undefined;
+    if (next.active && next.active !== session.setupDraft?.id) next.setupDraft = undefined;
     if (session.active !== next.active) next.appPublication = undefined;
     next.pickerOpen ??= false;
     next.appPaneHidden ??= false;
@@ -877,7 +885,7 @@ export function selectSourceMod(mod: SourceMod | null, reviewedDigest?: string) 
 export function setEditor(
   id: string | null,
   sideChat = false,
-  workspace: string | { source: string } | null = null,
+  workspace: string | { source: string; submit?: DraftId } | null = null,
 ) {
   patch({
     active: id,
@@ -886,6 +894,8 @@ export function setEditor(
     sideChat,
     styleWorkspace: typeof workspace === "string" ? workspace : (workspace?.source ?? null),
     sourceChat: !!workspace && typeof workspace === "object",
+    submitSetupDraft: workspace && typeof workspace === "object" ? workspace.submit : undefined,
+    ...(workspace && session.setupDraft?.id === id && { setupDraft: undefined }),
     panel: sideChat ? "chat" : null,
     error: "",
   });
@@ -922,6 +932,7 @@ export function restoreEditorTab(id: string, chat: boolean, hidden = false) {
       const { version } = session.library.installed[id];
       patch({ tabs: [...session.tabs, { app, url: "", version }] });
       setEditor(id, true);
+      if (!chat && !hidden) toggleEditorChat();
       if (hidden) setAppPaneHidden(true);
       return;
     }
@@ -983,12 +994,30 @@ export async function openEditorMods(app: ArtcraftApp, intent?: "compose", route
   if (session.active !== app.id) return;
   patch(intent === "compose" ? { panel: null, composeMod: "requested" } : { panel: "mods" });
 }
+export function takeSetupSend(id: DraftId) {
+  if (session.submitSetupDraft !== id) return false;
+  patch({ submitSetupDraft: undefined });
+  return true;
+}
+// Content lives in the regular composer store. Only retain the active setup step here.
+export function saveSetupDraft(id: string, hasContent: boolean) {
+  if (hasContent) patch({ setupDraft: { id } });
+  else if (session.setupDraft?.id === id) patch({ setupDraft: undefined });
+}
+export function requestModIdea(
+  id: string,
+  setupSubmission: import("./useSourceChat").SetupSubmission,
+) {
+  if (session.active !== id) return;
+  patch({ composeMod: "requested", setupSubmission });
+}
 export function takeModRequest(id: string) {
   if (session.active !== id || session.composeMod !== "requested") return;
   const requestedFrom = selection;
   patch({ composeMod: "preparing" });
   return () => {
-    if (selection === requestedFrom) patch({ composeMod: undefined, panel: "mods" });
+    if (selection === requestedFrom)
+      patch({ composeMod: undefined, setupSubmission: undefined, panel: "mods" });
   };
 }
 /** Whether the chat column is showing, alone or beside the Mods drawer. */
@@ -1043,6 +1072,19 @@ export function setAppPaneHidden(hidden: boolean) {
   // The chat fills the window while the app pane is hidden.
   patch({ appPaneHidden: hidden, ...(hidden && session.sideChat ? { panel: "chat" } : {}) });
 }
+// Setup is a view of a Get. Leaving it never cancels the underlying request.
+export function showSetupPage(app: ArtcraftApp) {
+  const page = { app };
+  patch({ setupPage: page });
+  return (resume?: () => void) => {
+    if (session.setupPage !== page) return;
+    patch({ setupPage: resume ? { app, resume } : undefined });
+  };
+}
+export function dismissSetupPage() {
+  selection++;
+  patch({ setupPage: undefined });
+}
 export function selectLauncherPage(page: LauncherPage) {
   patch({ page, visit: session.visit + 1, error: "", pickerOpen: false, requestedDetail: null });
 }
@@ -1065,7 +1107,7 @@ export function setPickerOpen(open: boolean) {
   patch({ pickerOpen: open });
 }
 export function showInstallFailure(name: string, retry: () => void, fixWithAI: () => void) {
-  patch({ error: m(msg`Could not install ${{ name }}.`), retry, fixWithAI });
+  patch({ error: m(msg`Connect AI to finish installing ${{ name }}`), retry, fixWithAI });
 }
 export function clearError() {
   patch({ error: "" });
@@ -1099,6 +1141,7 @@ export function closeEditor(id: string, error = "") {
   }
   patch({
     tabs: session.tabs.filter((t) => t.app.id !== id),
+    ...(session.setupDraft?.id === id && { setupDraft: undefined }),
     ...(session.active === id ? { active: null, sideChat: false, panel: null, error } : {}),
   });
   const app = closing?.photo ? editors.find((entry) => entry.id === "photocraft") : closing?.app;
@@ -1529,7 +1572,7 @@ function openTab(app: ArtcraftApp, result: Edition, openingJobs?: ReadonlySet<st
     active: app.id,
     requestedMod: null,
     requestedModDigest: undefined,
-    panel: null,
+    panel: session.setupDraft?.id === app.id && !isExternalNativeApp(app) ? "mods" : null,
     modsBesideChat: false,
     sideChat: false,
   });

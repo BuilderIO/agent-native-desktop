@@ -1,6 +1,8 @@
 import { createPortal } from "react-dom";
 import { useGT } from "gt-react";
-import { MessageSquareIcon, PlusIcon } from "lucide-react";
+import { MessageSquareIcon } from "lucide-react";
+import { CustomizationPrompt } from "./SetupComposer";
+import type { SetupSubmission } from "./useSourceChat";
 import { useState } from "react";
 import { NativeRollback } from "./NativeRollback";
 import { Button } from "../ui/button";
@@ -110,10 +112,13 @@ export function NativeCustomizeButton({
   const gt = useGT();
   const appId = state.id;
   const build = mode === "build";
+
   const openPromptChat = useSourceChat(true);
   const [busy, setBusy] = useState(false);
   const router = useRouter();
-  async function prepareCustomization() {
+  async function prepareCustomization(idea?: SetupSubmission) {
+    if (build && (!state.installed || activeEditor() !== appId)) return;
+    const origin = router?.state.location.href;
     let visible: (() => boolean) | undefined;
     if (state.installed) {
       const location = router.state.location.href;
@@ -137,18 +142,25 @@ export function NativeCustomizeButton({
       visible = install.current;
     }
     const session = await nativeExternalPrepareEdit(appId);
-    if ((visible && !visible()) || (build && activeEditor() !== appId)) return;
+    if (
+      (visible && !visible()) ||
+      (build && (activeEditor() !== appId || router.state.location.href !== origin))
+    )
+      return;
     onStatus(session.status);
     if (visible) await openPromptChat(session.workspace, session.prompt, visible);
+    else if (idea) await openPromptChat(session.workspace, session.prompt, undefined, idea);
     else await openPromptChat(session.workspace, session.prompt);
-    if (build && activeEditor() === appId) setEditor(appId, true, { source: session.workspace });
+    if (build && !idea && activeEditor() === appId) {
+      setEditor(appId, true, { source: session.workspace });
+    }
   }
 
-  function customizeWithPrompt() {
+  function customizeWithPrompt(idea?: SetupSubmission) {
     if (busy || disabled) return;
     setBusy(true);
     onBusyChange(true);
-    void prepareCustomization()
+    void prepareCustomization(idea)
       .then(
         () => undefined,
         (cause: unknown) => {
@@ -165,21 +177,24 @@ export function NativeCustomizeButton({
       });
   }
 
+  if (build)
+    return (
+      <CustomizationPrompt
+        appId={appId}
+        disabled={disabled || !state.supported}
+        busy={busy}
+        onContinue={customizeWithPrompt}
+      />
+    );
   return (
     <Button
       size="sm"
       variant="ghost-muted"
       disabled={!state.supported || disabled || busy}
-      onClick={customizeWithPrompt}
+      onClick={() => customizeWithPrompt()}
     >
-      {build ? <PlusIcon /> : <MessageSquareIcon className="size-3.5" />}
-      {busy
-        ? gt`Opening chat…`
-        : build
-          ? gt`Build your own mod`
-          : mode === "compact"
-            ? gt`Customize`
-            : gt`Customize with a prompt`}
+      <MessageSquareIcon className="size-3.5" />
+      {busy ? gt`Opening chat…` : mode === "compact" ? gt`Customize` : gt`Customize with a prompt`}
     </Button>
   );
 }

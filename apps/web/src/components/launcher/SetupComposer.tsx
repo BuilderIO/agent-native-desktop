@@ -1,0 +1,248 @@
+import { useAtomValue } from "@effect/atom-react";
+import { scopeThreadRef } from "@t3tools/client-runtime/environment";
+import { AuthOrchestrationOperateScope, type ServerProvider } from "@t3tools/contracts";
+import * as Option from "effect/Option";
+import { useGT } from "gt-react";
+import { useRef, useState, useLayoutEffect } from "react";
+import {
+  composerDraftHasUserContent,
+  DraftId,
+  getComposerDraftState,
+  useComposerDraftStore,
+} from "~/composerDraftStore";
+import { useEnvironmentSettings } from "~/hooks/useSettings";
+import { useTheme } from "~/hooks/useTheme";
+import { LauncherSetupContext } from "~/lib/appLauncher";
+import { newThreadId } from "~/lib/utils";
+import { isProviderInstancePickerReady, providerInstanceEntriesFor } from "~/providerInstances";
+import { useEnvironment, useEnvironmentProviders } from "~/state/environments";
+import { localEnvironmentIdAtom } from "~/state/primaryEnvironment";
+import { environmentServerConfigsAtom, primaryServerKeybindingsAtom } from "~/state/server";
+import { useEnvironmentScope, usePreparedConnection } from "~/state/session";
+import { BackgroundThreadContext } from "../chat/backgroundThread";
+import {
+  ChatComposer,
+  type ChatComposerHandle,
+  type ChatComposerProps,
+} from "../chat/ChatComposer";
+import { environmentFileAttachmentBytes } from "../chat/composerAttachmentFiles";
+import { ComposerSurface } from "../chat/ComposerSurface";
+import { ExpandedImageDialogHost, openExpandedImagePreview } from "../chat/ExpandedImageDialog";
+import { toastManager } from "../ui/toast";
+import { connectForCustomization } from "./installSession";
+import { editors, saveSetupDraft } from "./library";
+import { preferredAppChoice } from "./sourceAgent";
+import type { SetupSubmission } from "./useSourceChat";
+
+type Props = {
+  appId: string;
+  disabled: boolean;
+  busy: boolean;
+  onContinue: (submission: SetupSubmission) => void;
+};
+
+export function CustomizationPrompt(props: Props) {
+  const environment = useEnvironment(useAtomValue(localEnvironmentIdAtom));
+  if (!environment) return null;
+  return <SetupComposer key={props.appId} {...props} environment={environment} />;
+}
+
+const noop = () => {};
+// Setup has no running turn, history, review queue or pending approvals. It owns a
+// separate draft even when an unrelated thread is mounted behind the Store.
+function SetupComposer({
+  appId,
+  environment,
+  disabled,
+  busy,
+  onContinue,
+}: Props & {
+  environment: NonNullable<ReturnType<typeof useEnvironment>>;
+}) {
+  const gt = useGT();
+  const { environmentId, serverConfig } = environment;
+  const [threadId] = useState(newThreadId);
+  const id = DraftId.make("store-setup:" + environmentId + ":" + appId);
+  const composer = useRef<ChatComposerHandle>(null);
+  const prompt = useRef("");
+  const images = useRef<ChatComposerProps["composerImagesRef"]["current"]>([]);
+  const files = useRef<ChatComposerProps["composerFilesRef"]["current"]>([]);
+  const terminals = useRef<ChatComposerProps["composerTerminalContextsRef"]["current"]>([]);
+  const draft = useComposerDraftStore((s) => getComposerDraftState(s, id));
+  const hasContent = composerDraftHasUserContent(draft);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Keep the setup step mounted when the download switches to its installed tab.
+  useLayoutEffect(() => saveSetupDraft(appId, hasContent), [appId, hasContent]);
+  const settings = useEnvironmentSettings(environmentId);
+  const providers = providerInstanceEntriesFor(
+    useEnvironmentProviders().get(environmentId) ?? [],
+    settings,
+    null,
+  )
+    .filter(
+      (entry) =>
+        entry.installed &&
+        entry.snapshot.auth.status !== "unauthenticated" &&
+        isProviderInstancePickerReady(entry),
+    )
+    .map((entry) => entry.snapshot) as ServerProvider[];
+  const config = useAtomValue(environmentServerConfigsAtom).get(environmentId);
+  const name = editors.find((app) => app.id === appId)?.name ?? appId;
+  const connect = () => {
+    void connectForCustomization(appId, name);
+  };
+  const focus = () => composer.current?.focusAtEnd();
+  const canOperate = useEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
+  const limit = environmentFileAttachmentBytes(
+    serverConfig,
+    Option.getOrNull(usePreparedConnection(environmentId)),
+  );
+  const theme = useTheme();
+  const keybindings = useAtomValue(primaryServerKeybindingsAtom);
+  const runtimeMode = draft?.runtimeMode ?? settings.defaultRuntimeMode;
+  return (
+    <BackgroundThreadContext value>
+      <LauncherSetupContext value="customize">
+        <ComposerSurface.Shell
+          data-setup-composer=""
+          className="mx-0 max-w-2xl"
+          inert={busy}
+          onDragOver={(e) => {
+            if (e.dataTransfer.types.includes("Files")) e.preventDefault();
+          }}
+          onDrop={(e) => {
+            if (!e.dataTransfer.files.length) return;
+            e.preventDefault();
+            e.stopPropagation();
+            composer.current?.addDroppedFiles(Array.from(e.dataTransfer.files));
+          }}
+        >
+          <ComposerSurface.Host>
+            <ChatComposer
+              setupPrompt
+              composerRef={composer}
+              promptRef={prompt}
+              composerImagesRef={images}
+              composerFilesRef={files}
+              composerTerminalContextsRef={terminals}
+              composerDraftTarget={id}
+              draftId={id}
+              environmentId={environmentId}
+              canOperateThread={canOperate}
+              attachmentUploadsCapabilityKnown={!!serverConfig}
+              supportsAttachmentUploads={!!serverConfig}
+              supportsQuestionAttachments={false}
+              maxFileAttachmentBytes={limit}
+              routeKind="draft"
+              routeThreadRef={scopeThreadRef(environmentId, threadId)}
+              multipleModelSelections={null}
+              supportsMultipleModels={false}
+              onMultipleModelSelectionsChange={noop}
+              activeThreadId={threadId}
+              activeThread={undefined}
+              activeThreadRuns={[]}
+              readPromptHistory={() => ({ entries: [], earlier: null })}
+              forceExpandedOnMobile
+              projectSelectionRequired={false}
+              phase="ready"
+              canInterrupt={false}
+              isSendBusy={busy}
+              canResume={false}
+              sendDisabledReason={disabled || busy ? gt`Preparing…` : null}
+              isPreparingWorktree={false}
+              canSteer={false}
+              bannerItems={[]}
+              resumeCompactionTokens={null}
+              keepFullHistory={false}
+              onToggleKeepFullHistory={noop}
+              environmentUnavailable={null}
+              activePendingApproval={null}
+              pendingApprovals={[]}
+              onHeldRequestIdsChange={noop}
+              pendingUserInputs={[]}
+              activePendingIsResponding={false}
+              respondingRequestIds={[]}
+              runtimeMode={runtimeMode}
+              defaultRuntimeMode={settings.defaultRuntimeMode}
+              lockedProvider={null}
+              providerStatuses={providers}
+              providerCatalogKnown={!!serverConfig}
+              activeProjectDefaultModelSelection={preferredAppChoice(config)?.selection}
+              activeThreadModelSelection={null}
+              activeProjectId={null}
+              compactThreadUnavailable
+              compactDisabled
+              resolvedTheme={theme.resolvedTheme}
+              settings={settings}
+              keybindings={keybindings}
+              getShortcutContext={() => ({
+                terminalFocus: false,
+                terminalOpen: false,
+                previewFocus: false,
+                previewOpen: false,
+                composerFocus: true,
+                editableFocus: true,
+                draftThreadRoute: true,
+                isWeb: !window.desktopBridge,
+                isDesktop: !!window.desktopBridge,
+              })}
+              terminalOpen={false}
+              gitCwd={null}
+              pullRequestProjectId={null}
+              pullRequestRepository={null}
+              threadPullRequests={undefined}
+              onComposerOverlayHeightChange={noop}
+              permissionsShownInStrip={false}
+              onPageScrollKeyDown={noop}
+              onPageScrollKeyUp={noop}
+              onPageScrollRelease={noop}
+              editingQueuedAttachments={null}
+              onRemoveEditingQueuedAttachment={noop}
+              onCompactContext={noop}
+              onSend={(e) => {
+                e?.preventDefault();
+                const data = composer.current?.getSendContext();
+                const current = useComposerDraftStore.getState().getComposerDraft(id);
+                if (!data || !current || !composerDraftHasUserContent(current) || disabled || busy)
+                  return;
+                onContinue({
+                  id,
+                  draft: current,
+                  model: providers.length ? data.selectedModelSelection : undefined,
+                });
+              }}
+              onSteerNextQueuedMessage={() => false}
+              onResume={noop}
+              onInterrupt={noop}
+              onSelectActivePendingUserInputOption={() => false}
+              onAdvanceActivePendingUserInput={noop}
+              onSubmitActivePendingUserInputAnswer={noop}
+              onDismissActivePendingUserInput={noop}
+              onPreviousActivePendingUserInputQuestion={noop}
+              onChangeActivePendingUserInputCustomAnswer={noop}
+              onProviderModelSelect={(instanceId, model, options) => {
+                useComposerDraftStore
+                  .getState()
+                  .setModelSelection(id, { instanceId, model }, { explicit: true });
+                if (options?.focusComposer !== false) focus();
+              }}
+              onOpenProviderSetup={connect}
+              onConnectAi={connect}
+              getModelDisabledReason={() => null}
+              handleRuntimeModeChange={(mode) =>
+                useComposerDraftStore.getState().setRuntimeMode(id, mode)
+              }
+              focusComposer={focus}
+              scheduleComposerFocus={focus}
+              setThreadError={(_, title) => {
+                if (title) toastManager.add({ type: "error", title });
+              }}
+              onExpandImage={(preview) => openExpandedImagePreview(id, preview)}
+              onFileOpen={noop}
+            />
+          </ComposerSurface.Host>
+          <ExpandedImageDialogHost threadKey={id} />
+        </ComposerSurface.Shell>
+      </LauncherSetupContext>
+    </BackgroundThreadContext>
+  );
+}
