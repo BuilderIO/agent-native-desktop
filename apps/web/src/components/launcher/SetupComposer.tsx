@@ -3,7 +3,7 @@ import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { AuthOrchestrationOperateScope, type ServerProvider } from "@t3tools/contracts";
 import * as Option from "effect/Option";
 import { useGT } from "gt-react";
-import { useRef, useState, useLayoutEffect } from "react";
+import { useEffect, useRef, useState, useLayoutEffect } from "react";
 import {
   composerDraftHasUserContent,
   DraftId,
@@ -43,7 +43,17 @@ type Props = {
 
 export function CustomizationPrompt(props: Props) {
   const environment = useEnvironment(useAtomValue(localEnvironmentIdAtom));
-  if (!environment) return null;
+  const [entrance, setEntrance] = useState(() => {
+    const transition = document.activeViewTransition;
+    return transition?.types.has("store-get") ? transition : null;
+  });
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Mount the rich text editor after the Store header finishes moving.
+  useEffect(() => {
+    if (!entrance) return;
+    const done = () => setEntrance(null);
+    void entrance.finished.then(done, done);
+  }, [entrance]);
+  if (!environment || entrance) return null;
   return <SetupComposer key={props.appId} {...props} environment={environment} />;
 }
 
