@@ -23,6 +23,12 @@ export const T3_PI_MCP_EXTENSION_PATH_ENV = "T3_PI_MCP_EXTENSION_PATH";
 /** Request `_meta` key naming the Pi tool call behind a T3 tool request. */
 export const PI_TOOL_CALL_ID_META_KEY = "agent-native/piToolCallId";
 export const PI_T3_SERVICE_TIER_COMMAND = "t3-service-tier";
+// Anthropic models with fast mode (the \`speed\` field, no beta header); Pi's catalog lists no tiers for them.
+export const PI_ANTHROPIC_FAST_MODE_MODELS = [
+  "claude-fable-5-2",
+  "claude-mythos-5-2",
+  "claude-opus-5-5",
+] as const;
 
 // These tools trigger file-change approvals, bypassed by Auto-accept edits.
 export const PI_FILE_CHANGE_TOOLS = ["edit", "write"] as const;
@@ -60,7 +66,8 @@ const BROWSER_INSTRUCTIONS = ${JSON.stringify(T3_CODE_BROWSER_TOOL_INSTRUCTIONS.
 const ORCHESTRATION_INSTRUCTIONS = ${JSON.stringify(T3_CODE_ORCHESTRATION_INSTRUCTIONS.trim())} + "\\n\\n" + ROLE;
 const SERVICE_TIER_COMMAND = ${JSON.stringify(PI_T3_SERVICE_TIER_COMMAND)};
 const TOOL_CALL_ID_META_KEY = ${JSON.stringify(PI_TOOL_CALL_ID_META_KEY)};
-const PI_SKILL_MENTION_PATTERN = new RegExp(${JSON.stringify(String.raw`(?<=^|\s|${SCRIPT_PUNCTUATION.source})\$((?:(?!${SCRIPT_PUNCTUATION.source})\S)+)`)}, "gu");
+const ANTHROPIC_FAST_MODE_MODELS = new Set(${JSON.stringify(PI_ANTHROPIC_FAST_MODE_MODELS)});
+const PI_SKILL_MENTION_PATTERN = new RegExp(${JSON.stringify(String.raw`(?<=(?:^|\s|${SCRIPT_PUNCTUATION.source})[*~]*)\p{Sc}((?:(?!${SCRIPT_PUNCTUATION.source})\S)+)`)}, "gu");
 const PI_SKILL_TRAILING_PUNCTUATION = new Set(${JSON.stringify([...SKILL_TRAILING_PUNCTUATION])});
 const PI_CURRENCY_NAME_PATTERN = /^[0-9][0-9_]*(?:[kKmMbBtT]|[eE][0-9]+)?$/;
 const PROTOCOL = "2025-06-18";
@@ -537,7 +544,7 @@ export default async function t3McpExtension(pi: ExtensionAPI) {
   // Keep skill chips in the request. Pi expands only one leading /skill:
   // command, so use its own frontmatter loader for every selected chip here.
   pi.on("input", async (event, ctx) => {
-    if (!event.text.includes("$")) return;
+    if (!/\\p{Sc}/u.test(event.text)) return;
     const commands = pi.getCommands().filter((command) => command.source === "skill");
     const nativeSkill = /^\\/skill:([^ ]+)(?: |$)/.exec(event.text)?.[1];
     const seen = new Set<string>(nativeSkill === undefined ? [] : [nativeSkill]);
@@ -571,7 +578,7 @@ export default async function t3McpExtension(pi: ExtensionAPI) {
   });
 
   // Pi has no service tier setting, so T3 sets one through this command before each turn.
-  // Only a tier the active model advertises is sent; Standard sends none.
+  // Only a tier the active model offers is sent; Standard sends none.
   let serviceTier: string | undefined;
   pi.registerCommand(SERVICE_TIER_COMMAND, {
     description: "Set the service tier Agent-Native sends with provider requests",
@@ -633,11 +640,17 @@ export default async function t3McpExtension(pi: ExtensionAPI) {
       }
     }
     const tiers = (ctx.model as { serviceTiers?: unknown } | undefined)?.serviceTiers;
-    if (
+    const advertised =
       serviceTier !== undefined &&
       Array.isArray(tiers) &&
-      tiers.some((tier) => tier?.id === serviceTier)
-    ) {
+      tiers.some((tier) => tier?.id === serviceTier);
+    // Anthropic's fast mode is the \`speed\` field; its \`service_tier\` means Priority Tier.
+    if (serviceTier === "fast" && ctx.model?.api === "anthropic-messages") {
+      if (advertised || (tiers == null && ANTHROPIC_FAST_MODE_MODELS.has(ctx.model.id))) {
+        replacement.speed = "fast";
+        changed = true;
+      }
+    } else if (advertised) {
       replacement.service_tier = serviceTier;
       changed = true;
     }
