@@ -874,6 +874,14 @@ export function summarizeAgentNativeToolCall(toolName: string, input: unknown): 
       return query ? `Open recent item "${query}".` : "Open a recent item.";
     }
     case "agent_native_manage_app": {
+      if (record.target === "personal") {
+        const app = typeof record.app === "string" ? shortText(record.app, 80) : "the app";
+        if (record.action === "install") return `Sync ${app} privately across Macs.`;
+        if (record.action === "restore") return `Restore ${app} from your account.`;
+        if (record.action === "uninstall")
+          return `Delete only the private copy of ${app} from your account.`;
+        return `Check private sync for ${app}.`;
+      }
       if (record.target === "installed") {
         const verb =
           record.action === "status"

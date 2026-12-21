@@ -1,4 +1,6 @@
 // @effect-diagnostics nodeBuiltinImport:off -- managed editions live inside this launcher's isolated desktop profile.
+import { personalRequest } from "@t3tools/shared/personalApps";
+import { personalApps } from "./PersonalApps.ts";
 import { consumeGhosttyDraft } from "./GhosttyAgent.ts";
 import type { GhosttyHudBackendBridge } from "./GhosttyHud.ts";
 import {
@@ -117,6 +119,7 @@ import {
   type TeamListing,
   type TeamEntry,
   type TeamModService,
+  type TeamTransport,
 } from "./TeamModClient.ts";
 import {
   extractPatchFiles,
@@ -369,6 +372,7 @@ export const sourceRequest = Schema.Struct({
     "reviewedDiscard",
     "reviewedClaimDiagnosis",
     ...reviewedCommands,
+    "personalApps",
     "teamList",
     "teamSubmit",
     "teamInstall",
@@ -611,6 +615,7 @@ export const sourceRequest = Schema.Struct({
   // Team mods: the listing is sanitized and capped by the team client, never trusted here.
   teamKey: Schema.optional(Schema.String.check(Schema.isMaxLength(64))),
   teamBase: Schema.optional(Schema.String.check(Schema.isMaxLength(64))),
+  personal: Schema.optionalKey(personalRequest),
   teamEnv: Schema.optional(Schema.String.check(Schema.isMaxLength(128))),
   listing: Schema.optional(Schema.Unknown),
   blenderAction: Schema.optional(Schema.String.check(Schema.isMaxLength(64))),
@@ -692,6 +697,7 @@ export function createSourceLauncher(
   teamServiceFor?: (environmentId: string | undefined) => TeamModService | undefined,
   editorEditionsOptions?: EditorSourceEditionsOptions,
   ghosttyHudBackend?: GhosttyHudBackendBridge,
+  personalTransport?: (env: string) => TeamTransport | undefined,
 ) {
   const builds = createProductionBuilds(root);
   const apps = createLocalApps(NodePath.join(root, "projects"), origin);
@@ -1705,6 +1711,50 @@ export function createSourceLauncher(
     owner?: Electron.WebContents,
     commit?: (flip: () => void) => void | Promise<void>,
   ) {
+    if (request.action === "personalApps") {
+      const input = request.personal;
+      if (disposed || !input) return Promise.reject(new Error("Missing personal app request."));
+      const sync = () =>
+        personalApps(
+          input,
+          personalTransport?.(input.environment),
+          async (app) => {
+            if (app === "t3" && t3Supported) return editions.personalEdition();
+            if (editorEditions.supported(app)) return editorEditions.personalEdition(app);
+            return { base: "runtime", patch: "" };
+          },
+          async (app, source, before) => {
+            if (disposed || !owner || owner.isDestroyed() || installer.active(app)) return false;
+            const t3 = app === "t3";
+            const prepared = t3
+              ? (await editions.status()).prepared
+              : (await editorEditions.status(app)).prepared;
+            if (!prepared) {
+              const ready = await dispatch(
+                t3 ? { action: "prepare" } : { action: "editorPrepare", id: app },
+                owner,
+              );
+              if (!ready || !("workspace" in ready) || !ready.workspace) return false;
+            }
+            if (disposed || owner.isDestroyed() || installer.active(app)) return false;
+            if (t3) {
+              if (busy || updating || previewing || closeRequested) return false;
+              busy = "personalApps";
+              try {
+                const client = await editions.restorePersonal(source, before);
+                await publishT3Client(client);
+              } finally {
+                busy = undefined;
+                void activatePending();
+              }
+            } else {
+              await editorEditions.restorePersonal(app, source, before);
+            }
+            return true;
+          },
+        ).then((personal) => ({ personal }));
+      return input.operation === "restore" ? withLocalModWork(sync) : sync();
+    }
     if (request.action === "appOpened" && request.id && !disposed) {
       return usage.opened(request.id).then(() => ({ recorded: true }));
     }

@@ -6629,3 +6629,61 @@ it.each(["stdout", "stderr"])(
     expect(await editions.activeDist(spec.id)).toBeUndefined();
   },
 );
+
+it("pins personal editions to bundled edits and keeps the restored source private", async () => {
+  await using tmp = await NodeFSP.mkdtempDisposable(
+    NodePath.join(NodeOS.tmpdir(), "editor-personal-"),
+  );
+  const harness = await createTestHarness(tmp.path);
+  const id = "figcraft";
+  const author = harness.makeManager();
+  const stock = await author.personalEdition(id);
+  expect(stock.base).toMatch(new RegExp("^" + harness.revision() + ":[a-f0-9]{64}$"));
+  expect(stock.patch).toBe("");
+  await author.ensureTools(id, async () => true);
+  const original = await author.prepare(id);
+  await author.preview(id, await author.stageReviewed(id));
+  await author.save(id);
+  const titlePath = (workspace: string) => NodePath.join(workspace, "apps/figcraft-web/src/web.rs");
+  await NodeFSP.appendFile(titlePath(original), "// unsaved\n");
+  const saved = await author.personalEdition(id);
+  expect(saved.patch).toContain("Custom V1");
+  expect(saved.patch).not.toContain("unsaved");
+
+  const profile = NodePath.join(tmp.path, "recipient");
+  const next = harness.makeManager(undefined, profile);
+  await next.ensureTools(id, async () => true);
+  const workspace = await next.prepare(id);
+  await expect(
+    next.restorePersonal(id, { ...saved, base: harness.revision() }, ""),
+  ).rejects.toThrow("update");
+  const installed = await next.restorePersonal(id, saved, "");
+  expect(installed.saved).toBe(true);
+  const cold = harness.makeManager(undefined, profile);
+  expect(await cold.personalEdition(id)).toEqual(saved);
+  expect(await cold.shareDiff(id)).toBeUndefined();
+  const history = await cold.checkpoints(id);
+  expect(history.savedDigest).toBeUndefined();
+  expect(
+    await NodeFSP.readFile(
+      NodePath.join((await cold.activeDist(id))!.dir, "figcraft-web.js"),
+      "utf8",
+    ),
+  ).toContain("Custom V1");
+  await NodeFSP.appendFile(titlePath(workspace), "// new local edit\n");
+  await cold.preview(id, await cold.diff(id));
+  await expect(cold.restorePersonal(id, stock, saved.patch)).rejects.toThrow("preview");
+  await cold.save(id);
+  const latest = await cold.shareDiff(id);
+  expect(latest?.patch).toContain("new local edit");
+  expect(latest?.patch).not.toContain("Custom V1");
+  await cold.restoreCheckpoint(id, history.checkpoints[0]!.id);
+  expect(await cold.personalEdition(id)).toEqual(saved);
+  expect(await cold.shareDiff(id)).toBeUndefined();
+  await NodeFSP.rename(
+    NodePath.join(tmp.path, "patches/001-native.patch"),
+    NodePath.join(tmp.path, "patches/002-native.patch"),
+  );
+  await expect(cold.personalEdition(id)).rejects.toThrow("Update");
+  await expect(cold.restorePersonal(id, stock, saved.patch)).rejects.toThrow("Update");
+});

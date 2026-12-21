@@ -8,6 +8,7 @@ import {
   type AppImportRequest,
   type AppManageRequest,
   AppManageResult,
+  isPersonalAppRequest,
   type AppRecentRequest,
   type AppControlRequest,
   type AppSetting,
@@ -1672,7 +1673,9 @@ const manageApp = Effect.fn("AgentNativeApps.manageApp")(function* (
   if (
     input.target === "installed"
       ? !input.app || !["update", "uninstall", "restore", "status"].includes(input.action)
-      : input.app || input.modId || input.action === "uninstall" || input.action === "restore"
+      : input.target === "personal"
+        ? !isPersonalAppRequest(input)
+        : input.app || input.modId || input.action === "uninstall" || input.action === "restore"
   )
     return { status: "unavailable" as const, message: "Use the requested app and action only." };
   const broker = yield* PreviewAutomationBroker.PreviewAutomationBroker;

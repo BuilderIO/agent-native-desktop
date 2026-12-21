@@ -128,6 +128,7 @@ type BuildCommand = "status" | "pause" | "resume" | "rebuild";
 export type ChatSave = { thread: string; resume?: boolean };
 
 type Request = {
+  personal?: import("@t3tools/shared/personalApps").PersonalRequest;
   command?: BuildCommand;
   waitForCommit?: boolean;
   /** A prerequisite Get stages the runtime without opening an app. */
@@ -219,6 +220,7 @@ type Request = {
     | "editorStageTeam"
     | "editorStageCommunity"
     | "editorStageUrl"
+    | "personalApps"
     | "teamList"
     | "teamSubmit"
     | "teamInstall"
@@ -532,6 +534,7 @@ type Reply = Partial<SourceStatus> & {
   nativeExternal?: NativeExternalAppStatus;
   nativeReload?: NativeReloadStatus;
   capture?: AppViewCaptureReply;
+  personal?: import("@t3tools/shared/personalApps").PersonalReply;
   team?: TeamReply;
   source?: "team";
   recordPending?: boolean;

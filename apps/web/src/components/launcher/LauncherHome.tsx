@@ -1,3 +1,5 @@
+import { canSync, following, personalAction, usePersonalLibrary } from "./personalLibrary";
+import { CloudDownloadIcon } from "lucide-react";
 import { StoreGet, storeGetForVisit } from "./storeGet";
 import {
   appKey as key,
@@ -1019,6 +1021,11 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
     .toLowerCase()
     .replace(/^agent native /, "agent-native ");
   const describeApp = useDescribeApp();
+  const personal = usePersonalLibrary();
+  const savedApps = personal.library?.items ?? [];
+  const cloudApps = editors.filter(
+    (a) => !library.installed[a.id] && canSync(a) && savedApps.some((item) => item.app === a.id),
+  );
   const installed = editors.filter((a) => library.installed[a.id]);
   const inMyApps = (app: ShellAppEntry) => library.installedProfiles.includes(app.profileId);
   // Only surface existing installs when entering My Apps. Clicking a recommendation
@@ -1030,7 +1037,7 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
       ? id
       : undefined;
   };
-  const mine: App[] = [...localApps, ...installed, ...owned.filter(inMyApps)];
+  const mine: App[] = [...localApps, ...installed, ...cloudApps, ...owned.filter(inMyApps)];
   const pinned = library.pins.flatMap((id) => mine.filter((a) => key(a) === id));
   const mainApps = [...pinned, ...mine.filter((a) => !library.pins.includes(key(a)))];
   if (!inStore && !query) {
@@ -1041,7 +1048,9 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
   const { hero: picks, recommendations } = featuredStoreApps(available, seed);
   const recommended =
     page === "home" && !query
-      ? recommendations.filter((app) => !library.installed[app.id] && !installing(app))
+      ? recommendations.filter(
+          (app) => !library.installed[app.id] && !cloudApps.includes(app) && !installing(app),
+        )
       : [];
   const storeTabs: readonly (readonly [StoreTab, string])[] = [
     ["discover", gt`Discover`],
@@ -1148,6 +1157,15 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
   const busyTile =
     busy && !detail && !inStore && !query && mainApps.some((app) => key(app) === busy);
   function open(app: App) {
+    if (
+      !("appId" in app) &&
+      !isLocalApp(app) &&
+      cloudApps.includes(app) &&
+      !getting.includes(app.id)
+    ) {
+      void personalAction(app, "restore");
+      return;
+    }
     const pending = !inStore && installing(app);
     if (pending) return viewAppInstall(router, pending);
     if ("appId" in app) {
@@ -1823,9 +1841,18 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
                 {mainApps.length ? (
                   <div className="grid grid-cols-[repeat(auto-fit,minmax(104px,1fr))] justify-items-center gap-x-3 gap-y-6 pt-4 @xl:grid-cols-[repeat(auto-fill,minmax(126px,1fr))] @xl:gap-y-9">
                     {mainApps.map((app) => {
+                      const editor = !("appId" in app) && !isLocalApp(app) ? app : undefined;
+                      const remote = editor && savedApps.find((entry) => entry.app === editor.id);
+                      const cloud = editor && cloudApps.includes(editor);
+                      const update =
+                        editor &&
+                        remote &&
+                        personal.library &&
+                        !following(remote, personal.library.owner);
                       const progress = installing(app);
                       const pending =
                         !!progress ||
+                        !!(editor && personal.busy.has(editor.id)) ||
                         ("appId" in app ? opening.includes(app.profileId) : busy === app.id);
                       const removable =
                         "appId" in app ||
@@ -1838,18 +1865,35 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
                           : appLink("appId" in app ? app.catalogId : app.id);
                         void showAppMenu(event, gt, {
                           open: () => open(app),
+                          removeFromAccount:
+                            editor && cloud
+                              ? () => void personalAction(editor, "uninstall")
+                              : undefined,
+                          sync:
+                            editor && !cloud && canSync(editor) && !progress && (!remote || update)
+                              ? {
+                                  restore: !!update,
+                                  run: () =>
+                                    void personalAction(editor, update ? "restore" : "install"),
+                                }
+                              : undefined,
                           publish:
                             local && canPublishApp(local)
                               ? () => void publishApp(local, "my_apps_menu")
                               : undefined,
                           copyLink: link ? () => void copy(link) : undefined,
-                          uninstall: !progress && removable ? () => uninstallApp(app) : undefined,
+                          uninstall:
+                            !cloud && !progress && removable ? () => uninstallApp(app) : undefined,
                         });
                       };
                       return (
                         <div key={key(app)} className="group/app relative w-full min-w-0 max-w-36">
                           <button
-                            aria-label={label(app)}
+                            aria-label={
+                              cloud
+                                ? gt`Restore ${{ name: label(app) }} from your account`
+                                : label(app)
+                            }
                             aria-busy={pending}
                             aria-disabled={!progress && ("appId" in app ? pending : !!busy)}
                             aria-description={progress ? gt`View progress` : undefined}
@@ -1860,6 +1904,12 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
                           >
                             <span className="grid size-[72px] place-items-center transition-transform group-hover/app:scale-105 group-active/app:scale-95 motion-reduce:transition-none [&>*]:scale-150">
                               <LaunchTile app={app} pending={pending} />
+                              {cloud && !pending && (
+                                <CloudDownloadIcon
+                                  aria-hidden
+                                  className="absolute end-3 top-2 size-3 rounded-full bg-background text-muted-foreground"
+                                />
+                              )}
                             </span>
                             <StoreTitle className="w-full text-center text-sm leading-5">
                               {"appId" in app
@@ -1867,6 +1917,17 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
                                 : app.name}
                             </StoreTitle>
                           </button>
+                          {update && !cloud && !pending && (
+                            <Button
+                              size="xs"
+                              variant="ghost"
+                              className="w-full"
+                              onClick={() => void personalAction(editor, "restore")}
+                            >
+                              <CloudDownloadIcon />
+                              {gt`Restore…`}
+                            </Button>
+                          )}
                         </div>
                       );
                     })}

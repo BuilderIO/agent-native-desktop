@@ -19,6 +19,7 @@ export interface Checkpoint {
   readonly restoredFrom?: string | undefined;
   /** Seconds since the epoch. */
   readonly at: number;
+  readonly personal?: boolean | undefined;
   readonly tree: string;
   readonly baseTree: string;
   readonly baseRevision: string;
@@ -33,7 +34,7 @@ export interface CheckpointEntry {
 }
 
 /** The version the app started from. It always sits last in the list. */
-export const originalCheckpoint = "original";
+const originalCheckpoint = "original";
 
 export class CheckpointConflictError extends Schema.TaggedError<CheckpointConflictError>()(
   "CheckpointConflictError",
@@ -102,6 +103,7 @@ export function createCheckpoints(git: Git) {
         id,
         title: body.split("\n")[0]?.trim() || "Saved changes",
         restoredFrom: trailer(body, "Restored-From"),
+        personal: trailer(body, "Personal") === "yes",
         at: Number(at),
         tree,
         baseTree: (await git(["rev-parse", `${anchor}^{tree}`])).trim(),
@@ -127,6 +129,7 @@ export function createCheckpoints(git: Git) {
     readonly title: string;
     readonly restoredFrom?: string | undefined;
     readonly basePatchDigest?: string | undefined;
+    readonly personal?: boolean | undefined;
   }) {
     const previous = await tip();
     let anchor: string | undefined;
@@ -146,6 +149,7 @@ export function createCheckpoints(git: Git) {
       input.title.replace(/\s+/g, " ").trim().slice(0, 120) || "Saved changes",
       "",
       `Base-Revision: ${input.baseRevision}`,
+      ...(input.personal ? ["Personal: yes"] : []),
       ...(input.restoredFrom ? [`Restored-From: ${input.restoredFrom}`] : []),
       ...(input.basePatchDigest ? [`Base-Patch-Digest: ${input.basePatchDigest}`] : []),
     ].join("\n");
@@ -215,3 +219,118 @@ export function createCheckpoints(git: Git) {
 }
 
 export type Checkpoints = ReturnType<typeof createCheckpoints>;
+
+export interface PersonalEdition {
+  readonly base: string;
+  readonly patch: string;
+}
+
+export function validatePersonalPatch(patch: string, valid: (text: string) => boolean) {
+  if (
+    typeof patch !== "string" ||
+    Buffer.byteLength(patch) > 2 * 1024 * 1024 ||
+    (patch && !valid(patch))
+  )
+    throw new Error("The saved source patch is invalid.");
+}
+
+export type RestoreTarget = string | { edition: PersonalEdition; expectedPatch: string };
+
+// A local checkpoint can displace a draft into history. A personal edition may only
+// replace the exact saved source the user saw, on an unchanged, clean checkout.
+export async function restoreSource<
+  S extends {
+    active: { revision: string; basePatchDigest?: string };
+    saved?: { personal?: boolean } | undefined;
+  },
+  T,
+>(
+  target: RestoreTarget,
+  state: S,
+  repo: {
+    git: Git;
+    indexed: Git;
+    prepared(): Promise<boolean>;
+    tree(): Promise<string>;
+    snapshot(): Promise<string>;
+    assertClean(saved?: S["saved"], restoring?: boolean): Promise<string>;
+    savedTree(saved?: S["saved"]): Promise<string>;
+    patch(from: string, to: string): Promise<string>;
+    replace(before: string, after: string, state: NoInfer<S>): Promise<void>;
+  },
+  options: {
+    personalEdition(): Promise<PersonalEdition>;
+    valid(patch: string): boolean;
+    history: { staging(land: () => Promise<void>): Promise<void>; unstage(): Promise<void> };
+    build(patch: string, personal: boolean, title: string, from?: string): Promise<T>;
+  },
+) {
+  const { history } = options;
+  async function apply(
+    draft: string,
+    saved: string,
+    tree: string,
+    personal: boolean,
+    title: string,
+    from?: string,
+  ) {
+    if (tree === saved) {
+      await repo.replace(draft, saved, state);
+      return;
+    }
+    const replace = () => repo.replace(draft, tree, state);
+    if (personal) await history.staging(replace);
+    else await replace();
+    try {
+      return await options.build(
+        await repo.patch(saved, tree),
+        personal,
+        `Restored: ${title}`,
+        from,
+      );
+    } catch (error) {
+      // A concurrent edit must survive even when the build failed.
+      await repo
+        .replace(tree, draft, state)
+        .then(() => (personal && draft === saved ? history.unstage() : undefined))
+        .catch(() => undefined);
+      throw error;
+    }
+  }
+
+  if (typeof target !== "string") {
+    if (!(await repo.prepared())) throw new Error("Prepare the app before restoring a version.");
+    const current = await options.personalEdition();
+    const { base, patch } = target.edition;
+    if (current.base !== base) throw new Error("This version needs a different app update.");
+    if (current.patch !== target.expectedPatch)
+      throw new Error("The saved edition changed. Check both versions again.");
+    validatePersonalPatch(patch, options.valid);
+    const saved = await repo.assertClean(state.saved, true);
+    const baseTree = await repo.savedTree();
+    await repo.indexed(["read-tree", baseTree]);
+    if (patch) await repo.indexed(["apply", "--cached", "--whitespace=nowarn", "-"], patch);
+    const tree = await repo.tree();
+    if ((await repo.patch(baseTree, tree)) !== patch)
+      throw new Error("The source changes do not match the saved version.");
+    return apply(saved, saved, tree, true, "My account");
+  }
+
+  const baseTree = await repo.savedTree();
+  const book = createCheckpoints(repo.git);
+  const entry = target === originalCheckpoint ? undefined : await book.find(target);
+  const title = entry?.title ?? "Original";
+  const draft = await repo.snapshot();
+  const saved = await repo.savedTree(state.saved);
+  if (draft !== saved)
+    await book.record({
+      tree: draft,
+      baseTree,
+      baseRevision: state.active.revision,
+      basePatchDigest: state.active.basePatchDigest,
+      personal: state.saved?.personal,
+      title: `Before restoring ${title}`,
+    });
+  const tree = entry ? await book.replay(entry, baseTree) : baseTree;
+  return apply(draft, saved, tree, !!entry?.personal || !!state.saved?.personal, title, target);
+}

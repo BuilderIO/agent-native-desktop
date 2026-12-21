@@ -25,7 +25,10 @@ import { validPatch } from "./SourceModStore.ts";
 import {
   checkpointTitleForPatch,
   createCheckpoints,
-  originalCheckpoint,
+  restoreSource,
+  validatePersonalPatch,
+  type PersonalEdition,
+  type RestoreTarget,
   reviewedTitle,
   type CheckpointEntry,
 } from "./Checkpoints.ts";
@@ -49,6 +52,7 @@ const source = "apps/web/src";
 const maxPatch = 2 * 1024 * 1024;
 
 interface Edition {
+  personal?: boolean;
   id: string;
   digest: string;
   sourceDigest?: string;
@@ -265,6 +269,8 @@ export function createSourceEditions(root: string, pin: string = t3Guest.revisio
   let checkpointTitle: string | undefined;
   let restoredFrom: string | undefined;
   async function publish(old: State, next: State) {
+    if (old.saved?.personal && next.saved && next.saved.id !== old.previous?.id)
+      next.saved = { ...next.saved, personal: true };
     const stage = NodePath.join(root, NodeCrypto.randomUUID());
     await NodeFSP.writeFile(stage, JSON.stringify(next), { flag: "wx" });
     try {
@@ -311,9 +317,16 @@ export function createSourceEditions(root: string, pin: string = t3Guest.revisio
         await book.record({
           ...entry,
           tree: await repo.savedTree(old.saved),
+          personal: old.saved.personal,
           title: "Earlier changes",
         });
-      await book.record({ ...entry, tree: await repo.savedTree(next.saved), title, restoredFrom });
+      await book.record({
+        ...entry,
+        tree: await repo.savedTree(next.saved),
+        personal: next.saved?.personal,
+        title,
+        restoredFrom,
+      });
     } catch {
       // A missing history entry only shortens the list.
     }
@@ -717,16 +730,16 @@ export function createSourceEditions(root: string, pin: string = t3Guest.revisio
     await publish(state, { ...state, preview: undefined });
     return expected;
   }
-  async function preview(reviewedPatch?: string, applyWorkspace?: string) {
-    await prepare();
-    const state = await recover(await read());
+  async function preview(reviewedPatch?: string, applyWorkspace?: string, personal?: State) {
+    if (!personal) await prepare();
+    const state = personal ?? (await recover(await read()));
     const active = checkout(state.active);
     if (
       applyWorkspace !== undefined &&
       (state.preview || state.pendingTree || active.workspace !== applyWorkspace || !reviewedPatch)
     )
       throw new Error("The workspace or preview changed. Review your changes again.");
-    await verify(state.saved);
+    if (!personal) await verify(state.saved);
     const before = await active.snapshot();
     const latest = await active.patch(await active.savedTree(state.saved), before);
     if (reviewedPatch !== undefined && reviewedPatch !== latest)
@@ -734,13 +747,16 @@ export function createSourceEditions(root: string, pin: string = t3Guest.revisio
     const adapted = state.saved
       ? await carryAdapted(await readAdapted(dir(state.saved)), active, before)
       : [];
-    const candidate = await active.build(before, latest, adapted);
+    const candidate = await active.build(before, personal ? undefined : latest, adapted);
     try {
       if (applyWorkspace !== undefined) {
         await verify(candidate);
         if (before !== (await active.snapshot()))
           throw new Error("The draft changed during the build.");
-        await keep(state, candidate);
+        if (personal) await verify(state.saved);
+        if (personal && (await active.hasStagedChanges()))
+          throw new Error("Staged files changed during the build.");
+        await keep(state, personal ? { ...candidate, personal: true } : candidate);
       } else {
         await publish(state, { ...state, preview: candidate });
       }
@@ -906,50 +922,59 @@ export function createSourceEditions(root: string, pin: string = t3Guest.revisio
     const draft = await repo.snapshot();
     await createCheckpoints(repo.git).record({
       tree: draft,
+      personal: state.saved?.personal,
       baseTree: await repo.savedTree(),
       baseRevision: state.active.revision,
       title:
         draft === saved ? "Checkpoint" : checkpointTitleForPatch(await repo.patch(saved, draft)),
     });
   }
-  // Restoring only ever adds versions: unsaved edits are saved first, then the target is rebuilt.
-  async function restoreCheckpoint(id: string) {
-    const state = await recover(await read());
+  async function personalEdition(state: State): Promise<PersonalEdition> {
+    const repo = checkout(state.active);
+    if (
+      !state.saved &&
+      !state.preview &&
+      !(await exists(stateFile)) &&
+      !(await exists(repo.workspace))
+    )
+      return { base: pin, patch: "" };
+    if (state.pendingTree) throw new Error("Finish saving the app before syncing.");
+    if (state.active.revision !== pin) throw new Error("Update T3 before syncing your changes.");
+    await repo.checkCheckout();
+    if (!state.saved) return { base: pin, patch: "" };
+    await verify(state.saved);
+    const patch = await NodeFSP.readFile(changes(state.saved), "utf8");
+    if (state.saved.sourceDigest && NodeCrypto.hash("sha256", patch) !== state.saved.sourceDigest)
+      throw new Error("The saved source patch is invalid.");
+    validatePersonalPatch(patch, validPatch);
+    return { base: pin, patch };
+  }
+
+  async function restoreCheckpoint(target: RestoreTarget) {
+    const existing = await read();
+    const state = typeof target === "string" ? await recover(existing) : existing;
     if (state.preview || state.pendingTree)
       throw new Error("Keep or discard the current preview first.");
     const repo = checkout(state.active);
-    await verify(state.saved);
-    const book = createCheckpoints(repo.git);
-    const baseTree = await repo.savedTree();
-    const target = id === originalCheckpoint ? undefined : await book.find(id);
-    const title = target?.title ?? "Original";
-    const draft = await repo.snapshot();
-    const saved = await repo.savedTree(state.saved);
-    if (draft !== saved)
-      await book.record({
-        tree: draft,
-        baseTree,
-        baseRevision: state.active.revision,
-        title: `Before restoring ${title}`,
-      });
-    const tree = target ? await book.replay(target, baseTree) : baseTree;
-    if (tree === saved) {
-      await repo.replace(draft, saved, state);
-      return state.saved && dist(state.saved);
-    }
-    await repo.replace(draft, tree, state);
-    checkpointTitle = `Restored: ${title}`;
-    restoredFrom = id;
-    try {
-      return await preview(await repo.patch(saved, tree), repo.workspace);
-    } catch (error) {
-      checkpointTitle = undefined;
-      await repo.replace(tree, draft).catch(() => undefined);
-      throw error;
-    } finally {
-      restoredFrom = undefined;
-    }
+    if (typeof target === "string") await verify(state.saved);
+    const client = await restoreSource(target, state, repo, {
+      personalEdition: () => personalEdition(state),
+      valid: validPatch,
+      history,
+      async build(patch, personal, title, from) {
+        checkpointTitle = title;
+        restoredFrom = from;
+        try {
+          return await preview(patch, repo.workspace, personal ? state : undefined);
+        } finally {
+          checkpointTitle = undefined;
+          restoredFrom = undefined;
+        }
+      },
+    });
+    return client ?? (state.saved && dist(state.saved));
   }
+
   registerModProposalHost(root, (): ModProposalHost => ({
     app: "t3",
     root,
@@ -1084,7 +1109,11 @@ export function createSourceEditions(root: string, pin: string = t3Guest.revisio
     discard: mutation(discard),
     checkpoints: serial(checkpoints),
     saveCheckpoint: mutation(saveCheckpoint),
-    restoreCheckpoint: mutation(restoreCheckpoint),
+    personalEdition: serial(async () => personalEdition(await read())),
+    restorePersonal: mutation((edition: PersonalEdition, expectedPatch: string) =>
+      restoreCheckpoint({ edition, expectedPatch }),
+    ),
+    restoreCheckpoint: mutation((id: string) => restoreCheckpoint(id)),
     // Published pointers change atomically and replay retains the working edition. Opening it need not wait on a build.
     current: async () => {
       const { saved, previous } = await read();

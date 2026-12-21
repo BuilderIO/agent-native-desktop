@@ -348,28 +348,26 @@ export const installLauncherPackages = Effect.fn("desktop.ipc.launcherPackages")
           })
         : undefined;
     const { WebContentsView } = Electron;
-    const teamServiceFor = Option.isSome(previewManager)
-      ? (environmentId: string | undefined) => {
+    const transportFor = Option.isSome(previewManager)
+      ? (environmentId: string | undefined, personal = false) => {
           if (!environmentId) return undefined;
           const { scope, persistent, namespace } = resolvePartitionScope(
             environmentId,
             appProfile.encodeAppProfileId(appProfile.LABS_WORKSPACE_ID, "dispatch"),
           );
-          return createHttpTeamService(
-            createLabsTeamTransport(
-              () =>
-                runPromise(previewManager.value.getBrowserSession(scope, persistent, namespace)),
-              (session) =>
-                new WebContentsView({
-                  webPreferences: {
-                    session,
-                    sandbox: true,
-                    contextIsolation: true,
-                    nodeIntegration: false,
-                    javascript: false,
-                  },
-                }),
-            ),
+          return createLabsTeamTransport(
+            () => runPromise(previewManager.value.getBrowserSession(scope, persistent, namespace)),
+            (session) =>
+              new WebContentsView({
+                webPreferences: {
+                  session,
+                  sandbox: true,
+                  contextIsolation: true,
+                  nodeIntegration: false,
+                  javascript: false,
+                },
+              }),
+            personal,
           );
         }
       : undefined;
@@ -381,9 +379,13 @@ export const installLauncherPackages = Effect.fn("desktop.ipc.launcherPackages")
       undefined,
       (id, transfer) => packages.ensure(id, "manual", transfer),
       transport,
-      teamServiceFor,
+      (env) => {
+        const client = transportFor?.(env);
+        return client && createHttpTeamService(client);
+      },
       undefined,
       ghosttyHudBackend,
+      (env) => transportFor?.(env, true),
     );
     resolveEditorEdition = launcher.editorEdition;
     beforeEditorRemove = launcher.beforeEditorRemove;
