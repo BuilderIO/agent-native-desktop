@@ -14934,5 +14934,12 @@
   ],
   "4b5da9d600ab31d8": ["Redigera ", ["app"], " på Mac…"],
   "67d2a63f7e9cb961": "Körs nu",
-  "c5ec0ef5eb56ed72": ["Visa paneler med PostHog-kontot på ", ["mac"], ". Håll din Mac online."]
+  "c5ec0ef5eb56ed72": ["Visa paneler med PostHog-kontot på ", ["mac"], ". Håll din Mac online."],
+  "1fc0024991bd1012": "Datorinställningar → Delning och åtkomst → Parkoppla mobil (QR)",
+  "7f0959ba71c73fc4": [
+    "Öppna och spara PostHog i Agent Native på ",
+    ["mac"],
+    ". Dina instrumentpaneler visas här."
+  ],
+  "7fee6256bc8e31ec": "Anslut din Mac för att öppna dina sparade instrumentpaneler i PostHog."
 }

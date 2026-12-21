@@ -16187,5 +16187,12 @@
     "Wyświetlaj pulpity na koncie PostHog zalogowanym na komputerze ",
     ["mac"],
     ". Pozostaw Maca online."
-  ]
+  ],
+  "1fc0024991bd1012": "Ustawienia aplikacji → Udostępnianie i dostęp → Sparuj telefon (QR)",
+  "7f0959ba71c73fc4": [
+    "Otwórz i zapisz PostHog w Agent Native na komputerze ",
+    ["mac"],
+    ". Tutaj pojawią się Twoje pulpity."
+  ],
+  "7fee6256bc8e31ec": "Połącz Maca, aby otworzyć zapisane pulpity PostHog."
 }

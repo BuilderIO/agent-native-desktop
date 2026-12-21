@@ -441,3 +441,40 @@ it("opens only a confirmed saved Mac build, follows later saves and never falls 
     await act(async () => root.unmount());
   }
 });
+
+it("offers PostHog setup until the Mac supplies its saved apps, without duplicate tiles", async () => {
+  const container = document.createElement("div");
+  const root = createRoot(container);
+  const setup = vi.fn();
+  const saved = [
+    { id: "t3", name: "T3 Code", version: "one" },
+    { id: "posthog", name: "PostHog", version: "two" },
+  ];
+  const library = (paired: boolean) =>
+    act(async () =>
+      root.render(
+        <LauncherCatalog
+          tab="library"
+          query=""
+          tileWidth="25%"
+          hasWorkspaceResults={paired}
+          macApps={paired ? saved : []}
+          onPosthogSetup={setup}
+        >
+          <button>Mail</button>
+        </LauncherCatalog>,
+      ),
+    );
+  try {
+    await library(false);
+    const buttons = Array.from(container.querySelectorAll("button"));
+    expect(buttons.slice(0, 2).map((button) => button.textContent)).toEqual(["T3 Code", "PostHog"]);
+    await act(async () => buttons[1]?.click());
+    expect(setup).toHaveBeenCalledOnce();
+    await library(true);
+    expect(container.textContent).toContain("Mail");
+    expect(container.textContent).not.toMatch(/PostHog|T3 Code/);
+  } finally {
+    await act(async () => root.unmount());
+  }
+});

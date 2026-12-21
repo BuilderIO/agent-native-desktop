@@ -15139,5 +15139,12 @@
     "Consultez les tableaux de bord avec le compte PostHog connecté sur ",
     ["mac"],
     ". Laissez votre Mac en ligne."
-  ]
+  ],
+  "1fc0024991bd1012": "Paramètres du bureau → Partage et accès → Associer un mobile (QR)",
+  "7f0959ba71c73fc4": [
+    "Ouvrez et enregistrez PostHog dans Agent Native sur ",
+    ["mac"],
+    ". Vos tableaux de bord apparaîtront ici."
+  ],
+  "7fee6256bc8e31ec": "Connectez votre Mac pour ouvrir vos tableaux de bord PostHog enregistrés."
 }

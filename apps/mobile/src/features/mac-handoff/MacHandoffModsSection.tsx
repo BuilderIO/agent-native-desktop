@@ -25,7 +25,10 @@ interface ReviewSheetTarget {
   readonly canRollback: boolean;
 }
 
-export function MacHandoffModsSection(props: { readonly query: string }) {
+export function MacHandoffModsSection(props: {
+  readonly query: string;
+  readonly t3Only?: boolean;
+}) {
   const gt = useGT();
 
   const openEditor = useOpenEditor();
@@ -83,7 +86,7 @@ export function MacHandoffModsSection(props: { readonly query: string }) {
       }
     }
 
-    for (const editor of snapshot.editors) {
+    for (const editor of props.t3Only ? [] : snapshot.editors) {
       if (editor.previewing) {
         previewItems.push({
           targetKind: "editor_source",

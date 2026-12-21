@@ -7,11 +7,7 @@ export function useOpenEditor() {
   const navigation = useNavigation();
   const open = useOpenWorkspaceApp();
   return (target: EditorTarget) => {
-    if (
-      usesPhoneChatShell() &&
-      (target.id === "t3" ||
-        (target.macApp && target.id !== "excalidraw" && target.id !== "jspaint"))
-    ) {
+    if (usesPhoneChatShell()) {
       open(editorApp(target));
     } else navigation.navigate("LauncherEditor", target);
   };

@@ -69,12 +69,11 @@ import {
   showCompanion,
   useCompanion,
 } from "../workspace-apps/companionStore";
-import { ConnectWorkspaceSheet } from "../workspace-apps/ConnectWorkspaceSheet";
-import { findCatalogApp, getReadyApps, type CatalogApp } from "../workspace-apps/mobileApps";
+import { findCatalogApp, type CatalogApp } from "../workspace-apps/mobileApps";
 import { openAppsStore, useOpenAppIds } from "../workspace-apps/pinnedAppsStore";
 import { useAppNavigation } from "../workspace-apps/useAppNavigation";
 import { appViewPool } from "../workspace-apps/warmRuntime";
-import { AppScrubberPill, AppsPopoverBackdrop, WideAppsDock, WideAppsPopover } from "./AppsDock";
+import { AppScrubberPill, WideAppsDock } from "./AppsDock";
 import {
   AGENT_NATIVE_DRAFT_KEY,
   BOTTOM_ROW_HEIGHT,
@@ -95,17 +94,12 @@ const IDLE_VOICE_STATE: VoiceInputState = { phase: "idle", error: null, errorAct
 const EMPTY_AUDIO_LEVELS = makeMutable<ReadonlyArray<number>>([]);
 const ZERO_SELECTION: ComposerEditorSelection = { start: 0, end: 0 };
 
-function AppsGridButton(props: {
-  readonly expanded: boolean;
-  readonly size: number;
-  readonly onPress: () => void;
-}) {
+function AppsGridButton(props: { readonly size: number; readonly onPress: () => void }) {
   const gt = useGT();
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={props.expanded ? gt`Hide all apps` : gt`Show all apps`}
-      accessibilityState={{ expanded: props.expanded, selected: props.expanded }}
+      accessibilityLabel={gt`Show all apps`}
       hitSlop={4}
       onPress={() => {
         void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
@@ -130,7 +124,7 @@ function AppsGridButton(props: {
         <SymbolView
           name="square.grid.2x2"
           size={18}
-          tintColorClassName={props.expanded ? "accent-primary" : "accent-icon"}
+          tintColorClassName="accent-icon"
           type="monochrome"
         />
       </GlassSurface>
@@ -158,15 +152,13 @@ export function AgentNativeBottomRow() {
   if (!focused && !keyboardVisible && liftsWithKeyboard) setLiftsWithKeyboard(false);
   const [contentHeight, setContentHeight] = useState(0);
   const [selection, setSelection] = useState<ComposerEditorSelection>({ start: 0, end: 0 });
-  const [appsPopoverOpen, setAppsPopoverOpen] = useState(false);
-  const [connectWorkspaceOpen, setConnectWorkspaceOpen] = useState(false);
   const editorRef = useRef<ComposerEditorHandle>(null);
   const pendingDrawerFocusRef = useRef(false);
   const sendOnCommitRef = useRef(false);
   const sendVoiceMessageRef = useRef<(spoken: string) => void>(() => {});
   const bottomRowHeight = useBottomRowHeight();
 
-  const { width: windowWidth, height: windowHeight } = useWindowDimensions();
+  const { width: windowWidth } = useWindowDimensions();
   const controlInsets = deriveFullWidthBottomBarInsets(useNativeLayoutMetrics());
 
   const surface = useAppSurface();
@@ -249,6 +241,7 @@ export function AgentNativeBottomRow() {
     pendingApprovals: chat.pendingApprovals,
   });
   // Hide the portrait New chat button when already viewing an empty new chat.
+  const home = onChatTab && emptyChat;
   const showPortraitNewChat =
     !isWideNoSplit &&
     !isLandscapeSplit &&
@@ -309,7 +302,6 @@ export function AgentNativeBottomRow() {
 
   const startCollapsedVoice = () => {
     if (!signedIn || running || !voiceInput.isAvailable) return;
-    setAppsPopoverOpen(false);
     sendOnCommitRef.current = true;
     void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
     voiceInput.start();
@@ -317,7 +309,6 @@ export function AgentNativeBottomRow() {
 
   const startComposerVoice = () => {
     if (!signedIn || running || !voiceInput.isAvailable) return;
-    setAppsPopoverOpen(false);
     sendOnCommitRef.current = false;
     void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
     voiceInput.start();
@@ -403,7 +394,6 @@ export function AgentNativeBottomRow() {
   };
 
   const openPortraitDrawer = (options?: { readonly focusComposer?: boolean }) => {
-    setAppsPopoverOpen(false);
     pendingDrawerFocusRef.current = options?.focusComposer === true;
     setCompanionMode(cKey, "chat");
   };
@@ -520,7 +510,9 @@ export function AgentNativeBottomRow() {
             <Pressable
               accessibilityLabel={gt`Sign in to chat`}
               accessibilityRole="button"
-              onPress={showChats}
+              onPress={() => {
+                if (!editTarget && !editor) void chat.signIn();
+              }}
               style={{ position: "absolute", inset: 0 }}
             />
           )}
@@ -591,38 +583,23 @@ export function AgentNativeBottomRow() {
     </GlassSurface>
   );
 
-  const availableWidth =
-    windowWidth - controlInsets.left - controlInsets.right - BOTTOM_ROW_SIDE_GAP * 2;
-  const showAppsPopover = appsPopoverOpen && !keyboardVisible && !connectWorkspaceOpen;
-
-  const appsPopoverBlocked =
-    keyboardVisible ||
+  if (
+    workspace.state.selectedTab === "apps" ||
     workspace.settingsOpen ||
     isLandscapeCollapsed ||
-    surfaceOverlayOpen ||
-    tucked ||
-    voiceInput.isBusy;
-  if (appsPopoverOpen && appsPopoverBlocked) setAppsPopoverOpen(false);
+    surfaceOverlayOpen
+  )
+    return null;
 
-  if (workspace.settingsOpen || isLandscapeCollapsed || surfaceOverlayOpen) return null;
-
-  const appsControl = isWideNoSplit ? (
+  const appsControl = home ? null : isWideNoSplit ? (
     <WideAppsDock
-      expanded={appsPopoverOpen}
       activeAppId={activeAppId}
       height={rowHeight}
-      onToggleExpand={() => setAppsPopoverOpen((value) => !value)}
-      onSelectApp={(app) => {
-        selectApp(app);
-        setAppsPopoverOpen(false);
-      }}
+      onOpenAllApps={() => selectTab("apps")}
+      onSelectApp={selectApp}
     />
   ) : (
-    <AppsGridButton
-      expanded={appsPopoverOpen}
-      size={rowHeight}
-      onPress={() => setAppsPopoverOpen((value) => !value)}
-    />
+    <AppsGridButton size={rowHeight} onPress={() => selectTab("apps")} />
   );
 
   const dockContent = (
@@ -693,11 +670,7 @@ export function AgentNativeBottomRow() {
             <View pointerEvents="box-none" className="flex-row items-end gap-2">
               <View className="min-w-0 flex-1">{promptBar}</View>
               {!keyboardVisible ? (
-                <AppsGridButton
-                  expanded={appsPopoverOpen}
-                  size={rowHeight}
-                  onPress={() => setAppsPopoverOpen((value) => !value)}
-                />
+                <AppsGridButton size={rowHeight} onPress={() => selectTab("apps")} />
               ) : null}
             </View>
           ) : isWideNoSplit ? (
@@ -797,68 +770,6 @@ export function AgentNativeBottomRow() {
       ) : (
         dockContent
       )}
-      {showAppsPopover ? (
-        <OverlayPortal>
-          <View
-            pointerEvents="box-none"
-            style={{
-              position: "absolute",
-              top: 0,
-              left: 0,
-              right: 0,
-              bottom: 0,
-              zIndex: 100,
-              elevation: 26,
-            }}
-          >
-            <AppsPopoverBackdrop onDismiss={() => setAppsPopoverOpen(false)} />
-            <View
-              pointerEvents="box-none"
-              style={{
-                position: "absolute",
-                ...(splitRight !== null
-                  ? { left: controlInsets.left + BOTTOM_ROW_SIDE_GAP }
-                  : { right: controlInsets.right + BOTTOM_ROW_SIDE_GAP }),
-                bottom: controlInsets.bottom + bottomRowHeight + 4,
-              }}
-            >
-              <WideAppsPopover
-                activeAppId={activeAppId}
-                maxWidth={availableWidth}
-                maxHeight={Math.min(440, Math.round(windowHeight * 0.56))}
-                onSelectApp={(app) => {
-                  selectApp(app);
-                  setAppsPopoverOpen(false);
-                }}
-                onConnectWorkspace={() => {
-                  setAppsPopoverOpen(false);
-                  setConnectWorkspaceOpen(true);
-                }}
-                onOpenSettings={() => {
-                  setAppsPopoverOpen(false);
-                  selectTab("settings");
-                }}
-                onClose={() => setAppsPopoverOpen(false)}
-              />
-            </View>
-          </View>
-        </OverlayPortal>
-      ) : null}
-      {connectWorkspaceOpen ? (
-        <ConnectWorkspaceSheet
-          onConnected={(connected) => {
-            const first =
-              getReadyApps().find(
-                (candidate) =>
-                  candidate.workspaceId === connected.workspaceId &&
-                  candidate.baseUrl.endsWith("/dispatch"),
-              ) ??
-              getReadyApps().find((candidate) => candidate.workspaceId === connected.workspaceId);
-            if (first) selectApp(first);
-          }}
-          onClose={() => setConnectWorkspaceOpen(false)}
-        />
-      ) : null}
     </>
   );
 }

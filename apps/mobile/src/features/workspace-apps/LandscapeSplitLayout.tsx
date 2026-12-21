@@ -1,6 +1,6 @@
 import * as Haptics from "expo-haptics";
-import { useState, type ReactNode } from "react";
-import { Pressable, View, useWindowDimensions } from "react-native";
+import { type ReactNode } from "react";
+import { Pressable, View } from "react-native";
 import { GestureDetector, usePanGesture } from "react-native-gesture-handler";
 import Animated, {
   Extrapolation,
@@ -21,17 +21,13 @@ import { GlassSurface } from "../../components/ui/GlassSurface";
 import { OverlayPortal } from "../../components/ui/OverlayPortal";
 import { deriveBottomControlInsets } from "../../lib/reserved-regions";
 import { useNativeLayoutMetrics } from "../../native/native-layout-metrics";
-import { AppsPopoverBackdrop, WideAppsPopover } from "../bottom-row/AppsDock";
 import { BOTTOM_ROW_SIDE_GAP } from "../bottom-row/bottomRow";
-import { useAdaptiveWorkspaceLayout } from "../layout/AdaptiveWorkspaceLayout";
+import { useSelectWorkspaceTab } from "../layout/workspace/useSelectWorkspaceTab";
 import { useWorkspaceTabs } from "../layout/workspace/WorkspaceTabsContext";
 import type { CompanionSplit } from "./companionHostContext";
 import { COMPANION_CHAT_MIN_WIDTH } from "./companionLayout";
-import { setLandscapeChatCollapsed, showCompanion, type Companion } from "./companionStore";
-import { ConnectWorkspaceSheet } from "./ConnectWorkspaceSheet";
-import { getReadyApps, type CatalogApp } from "./mobileApps";
+import { setLandscapeChatCollapsed, type Companion } from "./companionStore";
 import { NewChatButton } from "./NewChatButton";
-import { appViewPool } from "./warmRuntime";
 
 export const LANDSCAPE_SPLIT_SPRING = {
   damping: 32,
@@ -56,16 +52,12 @@ export function LandscapeSplitLayout(props: {
   readonly onResizeChat: (width: number) => void;
   readonly children: ReactNode;
 }) {
-  const { companionKey: key, companion, split, onResizeChat } = props;
+  const { companionKey: key, split, onResizeChat } = props;
   const gt = useGT();
   const insets = useSafeAreaInsets();
-  const { width: windowWidth, height: windowHeight } = useWindowDimensions();
   const controlInsets = deriveBottomControlInsets(useNativeLayoutMetrics());
   const workspace = useWorkspaceTabs();
-  const { openWorkspaceTab } = useAdaptiveWorkspaceLayout();
-
-  const [appsPopoverOpen, setAppsPopoverOpen] = useState(false);
-  const [connectWorkspaceOpen, setConnectWorkspaceOpen] = useState(false);
+  const selectTab = useSelectWorkspaceTab();
   const startWidth = useSharedValue(split.expandedChatWidth);
 
   const openProgress = useDerivedValue(() =>
@@ -100,23 +92,11 @@ export function LandscapeSplitLayout(props: {
     onUpdate: (event) => runOnJS(onResizeChat)(startWidth.value + event.translationX),
   });
 
-  const selectApp = (app: CatalogApp) => {
-    appViewPool.prepare(app.baseUrl);
-    showCompanion(key, { ...app, url: app.baseUrl });
-    if (workspace && (workspace.settingsOpen || workspace.state.selectedTab !== "threads")) {
-      workspace.dispatch({ type: "select", tab: "threads" });
-      openWorkspaceTab("threads");
-    }
-  };
-
   const toggleCollapsed = () => {
     void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
-    setAppsPopoverOpen(false);
     setLandscapeChatCollapsed(!split.collapsed);
   };
 
-  const availableWidth =
-    windowWidth - controlInsets.left - controlInsets.right - BOTTOM_ROW_SIDE_GAP * 2;
   const showOverlayControls = !(workspace?.settingsOpen ?? false);
 
   return (
@@ -220,51 +200,6 @@ export function LandscapeSplitLayout(props: {
               elevation: 20,
             }}
           >
-            {appsPopoverOpen ? (
-              <View
-                pointerEvents="box-none"
-                style={{
-                  position: "absolute",
-                  top: 0,
-                  left: 0,
-                  right: 0,
-                  bottom: 0,
-                  zIndex: 100,
-                  elevation: 26,
-                }}
-              >
-                <AppsPopoverBackdrop onDismiss={() => setAppsPopoverOpen(false)} />
-                <View
-                  pointerEvents="box-none"
-                  style={{
-                    position: "absolute",
-                    left: controlInsets.left + BOTTOM_ROW_SIDE_GAP,
-                    bottom:
-                      Math.max(insets.bottom, controlInsets.bottom, 12) + COLLAPSED_PILL_HEIGHT + 8,
-                  }}
-                >
-                  <WideAppsPopover
-                    activeAppId={companion.app}
-                    maxWidth={availableWidth}
-                    maxHeight={Math.min(420, Math.round(windowHeight * 0.62))}
-                    onSelectApp={(app) => {
-                      selectApp(app);
-                      setAppsPopoverOpen(false);
-                    }}
-                    onConnectWorkspace={() => {
-                      setAppsPopoverOpen(false);
-                      setConnectWorkspaceOpen(true);
-                    }}
-                    onOpenSettings={() => {
-                      setAppsPopoverOpen(false);
-                      openWorkspaceTab("settings");
-                    }}
-                    onClose={() => setAppsPopoverOpen(false)}
-                  />
-                </View>
-              </View>
-            ) : null}
-
             <View
               pointerEvents="box-none"
               style={{
@@ -310,26 +245,18 @@ export function LandscapeSplitLayout(props: {
                 <View className="h-5 w-px bg-border" />
                 <Pressable
                   accessibilityRole="button"
-                  accessibilityLabel={appsPopoverOpen ? gt`Hide all apps` : gt`Show all apps`}
-                  accessibilityState={{
-                    expanded: appsPopoverOpen,
-                    selected: appsPopoverOpen,
-                  }}
+                  accessibilityLabel={gt`Show all apps`}
                   hitSlop={4}
                   onPress={() => {
                     void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
-                    setAppsPopoverOpen((value) => !value);
+                    selectTab("apps");
                   }}
-                  className={
-                    appsPopoverOpen
-                      ? "size-9 items-center justify-center rounded-full bg-primary/15 active:opacity-70"
-                      : "size-9 items-center justify-center rounded-full active:opacity-70"
-                  }
+                  className="size-9 items-center justify-center rounded-full active:opacity-70"
                 >
                   <SymbolView
                     name="square.grid.2x2"
                     size={17}
-                    tintColorClassName={appsPopoverOpen ? "accent-primary" : "accent-icon"}
+                    tintColorClassName="accent-icon"
                     type="monochrome"
                   />
                 </Pressable>
@@ -337,22 +264,6 @@ export function LandscapeSplitLayout(props: {
             </View>
           </View>
         </OverlayPortal>
-      ) : null}
-
-      {connectWorkspaceOpen ? (
-        <ConnectWorkspaceSheet
-          onConnected={(connected) => {
-            const first =
-              getReadyApps().find(
-                (candidate) =>
-                  candidate.workspaceId === connected.workspaceId &&
-                  candidate.baseUrl.endsWith("/dispatch"),
-              ) ??
-              getReadyApps().find((candidate) => candidate.workspaceId === connected.workspaceId);
-            if (first) selectApp(first);
-          }}
-          onClose={() => setConnectWorkspaceOpen(false)}
-        />
       ) : null}
     </View>
   );

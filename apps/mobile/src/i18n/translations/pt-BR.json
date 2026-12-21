@@ -15075,5 +15075,12 @@
     "Veja painéis com a conta do PostHog conectada em ",
     ["mac"],
     ". Mantenha o Mac online."
-  ]
+  ],
+  "1fc0024991bd1012": "Configurações do desktop → Compartilhamento e acesso → Parear celular (QR)",
+  "7f0959ba71c73fc4": [
+    "Abra e salve o PostHog no Agent Native em ",
+    ["mac"],
+    ". Seus painéis aparecerão aqui."
+  ],
+  "7fee6256bc8e31ec": "Conecte seu Mac para abrir os painéis salvos do PostHog."
 }

@@ -31,6 +31,7 @@ import {
   AGENT_NATIVE_ENVIRONMENT_ID,
   useActiveAgentNativeThread,
   useChatBackend,
+  usesPhoneChatShell,
 } from "../../agent-native-chat/chatBackend";
 import { ChatsTab } from "../../agent-native-chat/ChatsTab";
 import { launcherEnabled } from "../../workspace-apps/launcherEnabled";
@@ -283,7 +284,9 @@ export function WorkspaceRootScreen() {
   return workspace ? (
     <WorkspaceRootContent />
   ) : (
-    <WorkspaceTabsProvider initialTab={launcherEnabled ? "apps" : "threads"}>
+    <WorkspaceTabsProvider
+      initialTab={launcherEnabled && !usesPhoneChatShell() ? "apps" : "threads"}
+    >
       <WorkspaceRootContent />
     </WorkspaceTabsProvider>
   );

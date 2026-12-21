@@ -15129,5 +15129,12 @@
     "Verwende das auf ",
     ["mac"],
     " angemeldete PostHog-Konto für deine Dashboards. Dein Mac muss online bleiben."
-  ]
+  ],
+  "1fc0024991bd1012": "Desktop-Einstellungen → Freigabe und Zugriff → Mobilgerät koppeln (QR)",
+  "7f0959ba71c73fc4": [
+    "Öffne und speichere PostHog in Agent Native auf ",
+    ["mac"],
+    ". Deine Dashboards erscheinen dann hier."
+  ],
+  "7fee6256bc8e31ec": "Verbinde deinen Mac, um deine gespeicherten PostHog-Dashboards zu öffnen."
 }

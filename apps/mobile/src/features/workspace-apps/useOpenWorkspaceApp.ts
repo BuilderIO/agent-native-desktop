@@ -5,6 +5,7 @@ import {
   setChatBackend,
   startNewAgentNativeChat,
   useChatBackend,
+  usesPhoneChatShell,
 } from "../agent-native-chat/chatBackend";
 import { useAdaptiveWorkspaceLayout } from "../layout/AdaptiveWorkspaceLayout";
 import { useSelectWorkspaceTab } from "../layout/workspace/useSelectWorkspaceTab";
@@ -21,7 +22,11 @@ export function useOpenWorkspaceApp() {
   const chatBackend = useChatBackend();
   const { state } = useWorkspaceState();
   return (app: CatalogApp) => {
-    if (app.editor) {
+    if (app.editor || usesPhoneChatShell()) {
+      if (!app.editor) {
+        beginLaunch(app.baseUrl);
+        appViewPool.prepare(app.baseUrl);
+      }
       const threadId = newThreadId();
       showCompanion(companionKey(AGENT_NATIVE_ENVIRONMENT_ID, threadId), {
         ...app,

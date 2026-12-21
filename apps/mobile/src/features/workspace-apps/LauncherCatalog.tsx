@@ -2,7 +2,7 @@ import { useOpenEditor } from "./useOpenEditor";
 import type { PhoneApp, EnvironmentId } from "@t3tools/contracts";
 
 import { T, useGT } from "gt-react-native";
-import { Fragment, useState } from "react";
+import { Fragment, useState, type ReactNode } from "react";
 import { Linking, Pressable, View } from "react-native";
 
 import { SymbolView } from "../../components/ui/AppSymbol";
@@ -15,19 +15,21 @@ import { Menu } from "../../components/ui/Menu";
 import { MacHandoffAppAction, MacHandoffDestinationBar } from "../mac-handoff";
 import { AppArtwork } from "./AppArtwork";
 import { AppTile } from "./AppsHomeSection";
-import { desktopOnlyApps, editors } from "./launcherEditors";
+import { desktopOnlyApps, editors, t3Web } from "./launcherEditors";
 import { useLauncherEditors } from "./useLauncherEditors";
 
 export type LauncherTab = "library" | "store" | "mods";
 
-export function matchesT3(query: string) {
+function matchesT3(query: string) {
   return "t3 code".includes(query);
 }
 
 export function LauncherCatalog(props: {
+  readonly children?: ReactNode;
   readonly macApps?: readonly PhoneApp[];
   readonly macId?: EnvironmentId | undefined;
   readonly tab: LauncherTab;
+  readonly onPosthogSetup?: () => void;
   readonly query: string;
   readonly tileWidth: "20%" | "25%";
   readonly hasWorkspaceResults: boolean;
@@ -50,7 +52,7 @@ export function LauncherCatalog(props: {
   );
   const installed = matches.filter((app) => hosted[app.id] && !macApps.has(app.id));
   const desktopMatches = desktopOnlyApps.flatMap((app) => {
-    if (app.id === "t3") return [];
+    if (app.id === "t3" || app.id === "posthog") return [];
     const tagline =
       "alternative" in app && app.alternative
         ? gt`Open source ${{ product: app.alternative }} alternative`
@@ -68,41 +70,49 @@ export function LauncherCatalog(props: {
   ) : null;
 
   if (props.tab === "library") {
-    if (installed.length === 0 && props.hasWorkspaceResults) return error;
+    const phoneApps = [
+      ...(matchesT3(props.query) && !macApps.has("t3") ? [t3Web] : []),
+      ...(props.onPosthogSetup &&
+      "posthog analytics".includes(props.query) &&
+      !macApps.has("posthog")
+        ? [{ id: "posthog", name: "PostHog", url: "", icon: "posthog" }]
+        : []),
+      ...installed,
+    ];
+    if (!phoneApps.length && !props.children)
+      return props.hasWorkspaceResults ? (
+        error
+      ) : (
+        <Text className="py-8 text-center text-sm text-foreground-muted">
+          <T>No matching apps</T>
+        </Text>
+      );
     return (
       <>
         {error}
-        {installed.length ? (
-          <View className="gap-2">
-            <Text className="text-xs font-t3-bold uppercase text-foreground-muted">
-              <T>Added from the App Store</T>
-            </Text>
-            <View className="-mx-1.5 flex-row flex-wrap">
-              {installed.map((editor) => (
-                <View
-                  key={editor.id}
-                  style={{ width: props.tileWidth }}
-                  className="items-center py-2.5"
-                >
-                  <AppTile
-                    app={{
-                      app: editor.id,
-                      name: editor.name,
-                      baseUrl: editor.url,
-                      icon: editor.icon,
-                      ready: true,
-                    }}
-                    onOpen={() => open(editor.id)}
-                  />
-                </View>
-              ))}
+        <View className="-mx-1.5 flex-row flex-wrap">
+          {phoneApps.map((editor) => (
+            <View
+              key={editor.id}
+              style={{ width: props.tileWidth }}
+              className="items-center py-2.5"
+            >
+              <AppTile
+                app={{
+                  app: editor.id,
+                  name: editor.name,
+                  baseUrl: editor.url,
+                  icon: editor.icon,
+                  ready: true,
+                }}
+                onOpen={() =>
+                  editor.id === "posthog" ? props.onPosthogSetup?.() : open(editor.id)
+                }
+              />
             </View>
-          </View>
-        ) : (
-          <Text className="py-8 text-center text-sm text-foreground-muted">
-            <T>No matching apps</T>
-          </Text>
-        )}
+          ))}
+          {props.children}
+        </View>
       </>
     );
   }
@@ -155,7 +165,21 @@ export function LauncherCatalog(props: {
           />
         </View>
       ) : null}
+      {props.onPosthogSetup && "posthog analytics".includes(props.query) ? (
+        <View className="flex-row items-center gap-3 py-2">
+          <AppArtwork id="posthog" size={46} />
+          <Text className="flex-1 text-base font-t3-bold text-foreground">PostHog</Text>
+          <Button
+            size="compact"
+            tone="secondary"
+            label={gt`Open`}
+            accessibilityLabel={gt`Open ${{ name: "PostHog" }}`}
+            onPress={macApps.has("posthog") ? () => open("posthog") : props.onPosthogSetup}
+          />
+        </View>
+      ) : null}
       {!matchesT3(props.query) &&
+      !(props.onPosthogSetup && "posthog analytics".includes(props.query)) &&
       matches.length === 0 &&
       desktopMatches.length === 0 &&
       !props.hasWorkspaceResults ? (

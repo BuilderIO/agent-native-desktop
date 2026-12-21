@@ -662,7 +662,10 @@ function WorkspaceStackNavigator({
           settingsOpen={settingsOpen}
           initialTab={
             launcherEnabled
-              ? workspaceTabOf(state.routes.find((route) => route.name !== "Home")?.name)
+              ? workspaceTabOf(
+                  state.routes.find((route) => route.name !== "Home")?.name,
+                  !usesPhoneChatShell(),
+                )
               : "threads"
           }
         >

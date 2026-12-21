@@ -10,6 +10,7 @@ import { View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { WebView } from "react-native-webview";
 
+import { IconButton } from "../../components/ui/IconButton";
 import { AppBar } from "../../components/ui/AppBar";
 import { AppText } from "../../components/ui/AppText";
 import { Button } from "../../components/ui/Button";
@@ -114,6 +115,24 @@ export function LauncherEditor({
     setPicking(false);
   }
 
+  const actions =
+    hosted && mode && !isT3
+      ? [
+          {
+            accessibilityLabel: showReference ? gt`Hide reference photo` : gt`Show reference photo`,
+            icon: "photo" as const,
+            selected: showReference,
+            onPress: () => setShowReference(!showReference),
+          },
+          {
+            accessibilityLabel: guides ? gt`Hide composition guides` : gt`Show composition guides`,
+            icon: "square.grid.2x2" as const,
+            selected: guides,
+            disabled,
+            onPress: () => void change(hosted.id, guides ? "standard" : "guides"),
+          },
+        ]
+      : [];
   return (
     <View className="flex-1 bg-screen">
       {onClose ? (
@@ -152,32 +171,17 @@ export function LauncherEditor({
           }
           onClose={onClose}
           closeAccessibilityLabel={gt`Back to Apps`}
-          actions={
-            hosted && mode && !isT3
-              ? [
-                  {
-                    accessibilityLabel: showReference
-                      ? gt`Hide reference photo`
-                      : gt`Show reference photo`,
-                    icon: "photo",
-                    selected: showReference,
-                    onPress: () => setShowReference(!showReference),
-                  },
-                  {
-                    accessibilityLabel: guides
-                      ? gt`Hide composition guides`
-                      : gt`Show composition guides`,
-                    icon: "square.grid.2x2",
-                    selected: guides,
-                    disabled,
-                    onPress: () => void change(hosted.id, guides ? "standard" : "guides"),
-                  },
-                ]
-              : []
-          }
+          actions={actions}
         />
       ) : null}
       <View className="flex-1" style={margin}>
+        {!onClose && actions.length > 0 ? (
+          <View className="flex-row items-center justify-end gap-2 px-3 py-1">
+            {actions.map((action) => (
+              <IconButton key={action.icon} {...action} />
+            ))}
+          </View>
+        ) : null}
         {!onClose && website && macApp ? (
           <Button
             size="compact"

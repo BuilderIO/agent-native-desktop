@@ -14873,5 +14873,12 @@
     "View dashboards using the PostHog account signed in on ",
     ["mac"],
     ". Keep your Mac online."
-  ]
+  ],
+  "1fc0024991bd1012": "Desktop Settings → Sharing & access → Pair mobile (QR)",
+  "7f0959ba71c73fc4": [
+    "Open and save PostHog in Agent Native on ",
+    ["mac"],
+    ". Your dashboards will appear here."
+  ],
+  "7fee6256bc8e31ec": "Connect your Mac to open your saved PostHog dashboards."
 }

@@ -1,3 +1,4 @@
+import { useOpenEditor } from "./useOpenEditor";
 import { firstPartyAppName, T3_APP_NAME } from "@agent-native/shell/appNames";
 import { useNavigation } from "@react-navigation/native";
 import { T, useGT } from "gt-react-native";
@@ -33,6 +34,7 @@ export function ModGallery({
 }) {
   const gt = useGT();
   const navigation = useNavigation();
+  const openEditor = useOpenEditor();
   const ideas = [
     {
       id: "figcraft",
@@ -179,6 +181,9 @@ export function ModGallery({
           </Pressable>
         ))}
       </ScrollView>
+      {showMac && selectedDestination ? (
+        <MacHandoffModsSection query={query} t3Only={filter === "t3"} />
+      ) : null}
       <View>
         {visible.map((f) => {
           const local = editors.some((e) => e.id === f.app);
@@ -214,7 +219,7 @@ export function ModGallery({
                   accessibilityLabel={gt`Open reference photos in ${{ name: f.name }}`}
                   onPress={async () => {
                     if (apps[f.app] || (await add(f.app)))
-                      navigation.navigate("LauncherEditor", { id: f.app, reference: true });
+                      openEditor({ id: f.app, reference: true });
                   }}
                 />
               ) : (
@@ -235,7 +240,6 @@ export function ModGallery({
           </Text>
         ) : null}
       </View>
-      {showMac && selectedDestination ? <MacHandoffModsSection query={query} /> : null}
       <Button
         icon="plus"
         tone="secondary"

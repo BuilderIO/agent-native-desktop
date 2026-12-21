@@ -1,8 +1,6 @@
-import { useOpenEditor } from "./useOpenEditor";
+import { Sheet } from "../../components/ui/Sheet";
 import { MacLibrary, useMacLibrary } from "./MacApps";
-import { openSettings } from "../settings/settings-navigation";
 import * as Haptics from "expo-haptics";
-import { Image } from "expo-image";
 import { useNavigation } from "@react-navigation/native";
 import { useRef, useState } from "react";
 import { useAtomValue } from "@effect/atom-react";
@@ -20,109 +18,47 @@ import {
   useWindowDimensions,
   type TextInputInstance,
 } from "react-native";
-import { msg, T, useGT, useMessages, Var } from "gt-react-native";
+import { msg, T, useGT, useMessages } from "gt-react-native";
 
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
 import { Button } from "../../components/ui/Button";
 import { Menu } from "../../components/ui/Menu";
 import { SegmentedControl } from "../../components/ui/SegmentedControl";
-import { t3Web } from "./launcherEditors";
-import { LauncherCatalog, matchesT3, type LauncherTab } from "./LauncherCatalog";
+import { LauncherCatalog, type LauncherTab } from "./LauncherCatalog";
 import { launcherEnabled } from "./launcherEnabled";
 import { SearchField } from "../../components/ui/SearchField";
 import { NativeStackScreenOptions } from "../../native/StackHeader";
 import { useAiBrowserFlags } from "../browser/local/useAiBrowserFlags";
 import { AppArtwork } from "./AppArtwork";
-import { useAppSnapshot } from "./AppPoster";
 import { AppTile } from "./AppsHomeSection";
 import { ConnectWorkspaceSheet } from "./ConnectWorkspaceSheet";
 import { connectedWorkspacesStore } from "./connectedWorkspacesStore";
 import {
   getReadyApps,
   splitPinnedWorkspaceApps,
-  useReadyApps,
   useWorkspaceAppGroups,
   visibleLauncherApps,
-  type CatalogApp,
 } from "./mobileApps";
-import { openAppsStore, pinnedAppsStore, useOpenAppIds, usePinnedAppIds } from "./pinnedAppsStore";
+import { pinnedAppsStore, usePinnedAppIds } from "./pinnedAppsStore";
 import { useOpenWorkspaceApp } from "./useOpenWorkspaceApp";
 
-function RunningAppCard(props: {
-  readonly app: CatalogApp;
-  readonly onOpen: (app: CatalogApp) => void;
-  readonly onClose: (app: CatalogApp) => void;
-}) {
-  const gt = useGT();
-  const poster = useAppSnapshot(props.app.baseUrl);
-  return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel={gt`Switch to ${{ name: props.app.name }}`}
-      onPress={() => {
-        void Haptics.selectionAsync().catch(() => {});
-        props.onOpen(props.app);
-      }}
-      className="w-36 overflow-hidden rounded-2xl border border-border bg-card active:opacity-80"
-    >
-      <View className="h-24 items-center justify-center border-b border-border-subtle bg-screen">
-        {poster?.uri ? (
-          <Image
-            source={{ uri: poster.uri }}
-            contentFit="cover"
-            contentPosition="top"
-            style={{ position: "absolute", inset: 0 }}
-          />
-        ) : (
-          <AppArtwork id={props.app.editor?.id ?? props.app.app} icon={props.app.icon} size={42} />
-        )}
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={gt`Close ${{ name: props.app.name }}`}
-          hitSlop={6}
-          onPress={(event) => {
-            event.stopPropagation();
-            void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
-            props.onClose(props.app);
-          }}
-          className="absolute right-2 top-2 size-6 items-center justify-center rounded-full bg-sheet/90 active:opacity-70"
-        >
-          <SymbolView name="xmark" size={11} tintColorClassName="accent-icon" type="monochrome" />
-        </Pressable>
-      </View>
-      <View className="flex-row items-center gap-2 px-2.5 py-2">
-        <AppArtwork id={props.app.editor?.id ?? props.app.app} icon={props.app.icon} size={22} />
-        <Text className="min-w-0 flex-1 text-xs font-t3-medium text-foreground" numberOfLines={1}>
-          {props.app.name}
-        </Text>
-      </View>
-    </Pressable>
-  );
-}
-
-/**
- * Spatial Apps Launcher: live Running Now snapshot deck on top, search bar + connect workspace
- * control, and clean workspace-grouped semantic app grids across Labs and connected workspaces.
- */
-export function AppsTabScreen() {
+export function AppsTabScreen({ embedded = false }: { readonly embedded?: boolean } = {}) {
   const navigation = useNavigation();
-  const openEditor = useOpenEditor();
   const gt = useGT();
   const library = useMacLibrary();
   const open = useOpenWorkspaceApp();
+  const connectMac = () => navigation.navigate("SettingsEnvironmentNew", { fromApps: true });
   const pinnedIds = usePinnedAppIds();
-  const openIds = useOpenAppIds();
-  const readyApps = useReadyApps();
   const groups = useWorkspaceAppGroups();
   const { enabled: browserEnabled } = useAiBrowserFlags();
-  const visibleReadyApps = visibleLauncherApps(readyApps, { browserEnabled });
   const { width: windowWidth } = useWindowDimensions();
   const wideGrid = windowWidth >= 600;
   const tileWidth = wideGrid ? "20%" : "25%";
   const searchRef = useRef<TextInputInstance>(null);
   const [query, setQuery] = useState("");
   const [connectOpen, setConnectOpen] = useState(false);
+  const [showPosthog, setShowPosthog] = useState(false);
   const [tab, setTab] = useState<LauncherTab>("library");
   const [showRecipes, setShowRecipes] = useState(false);
 
@@ -154,10 +90,6 @@ export function AppsTabScreen() {
     </Pressable>
   );
 
-  const runningApps = openIds.flatMap((id) => {
-    const match = openAppsStore.getEditor(id) ?? visibleReadyApps.find((app) => app.app === id);
-    return match ? [match] : [];
-  });
   const trimmed = query.trim().toLowerCase();
   // Keep the disconnect menu reachable when all compatible apps are pinned or filtered out.
   const keepConnectedWorkspaces = launcherEnabled && tab === "library" && !trimmed;
@@ -180,14 +112,8 @@ export function AppsTabScreen() {
     tab === "store" ? [] : pinnedIds,
     keepConnectedWorkspaces,
   );
-  const showT3 =
-    launcherEnabled &&
-    tab === "library" &&
-    matchesT3(trimmed) &&
-    !library.items.some((app) => app.id === "t3");
   const hasWorkspaceResults =
     (tab === "library" && library.items.some((app) => app.name.toLowerCase().includes(trimmed))) ||
-    showT3 ||
     pinnedApps.length > 0 ||
     unpinnedGroups.length > 0;
   const hasMultipleWorkspaces = groups.length > 1;
@@ -197,11 +123,25 @@ export function AppsTabScreen() {
     ? [...pinnedApps, ...unpinnedGroups.flatMap((group) => group.apps)]
     : pinnedApps;
 
+  const workspaceTiles = gridApps.map((app) => (
+    <View key={app.app} style={{ width: tileWidth }} className="items-center py-2.5">
+      <AppTile
+        app={app}
+        pinned={pinnedIds.includes(app.app)}
+        onTogglePin={(target) => pinnedAppsStore.togglePin(target.app)}
+        onOpen={open}
+      />
+    </View>
+  ));
   return (
     <>
-      <NativeStackScreenOptions options={{ headerSearchBarOptions: undefined }} />
+      {!embedded ? (
+        <NativeStackScreenOptions options={{ headerSearchBarOptions: undefined }} />
+      ) : null}
       <ScrollView
-        contentInsetAdjustmentBehavior={Platform.OS === "ios" ? "automatic" : undefined}
+        contentInsetAdjustmentBehavior={
+          embedded ? "never" : Platform.OS === "ios" ? "automatic" : undefined
+        }
         keyboardDismissMode="on-drag"
         keyboardShouldPersistTaps={launcherEnabled ? "handled" : undefined}
         contentContainerClassName="px-5 pb-32 pt-4"
@@ -236,6 +176,34 @@ export function AppsTabScreen() {
               value={query}
               onChangeText={setQuery}
             />
+            {tab === "library" ? (
+              <Menu
+                shouldOpenOnLongPress={false}
+                actions={[
+                  { id: "workspace", title: gt`Connect workspace`, image: "plus" },
+                  ...(launcherEnabled
+                    ? [{ id: "recipes", title: gt`Recipes`, image: "book" }]
+                    : []),
+                ]}
+                onPressAction={({ nativeEvent }) => {
+                  if (nativeEvent.event === "workspace") setConnectOpen(true);
+                  if (nativeEvent.event === "recipes") setShowRecipes(true);
+                }}
+              >
+                <View
+                  accessibilityRole="button"
+                  accessibilityLabel={gt`More actions`}
+                  className="size-11 items-center justify-center rounded-full bg-subtle"
+                >
+                  <SymbolView
+                    name="ellipsis"
+                    size={18}
+                    tintColorClassName="accent-icon"
+                    type="monochrome"
+                  />
+                </View>
+              </Menu>
+            ) : null}
           </View>
           {launcherEnabled && tab === "library" ? (
             <MacLibrary library={library} query={trimmed} tileWidth={tileWidth} />
@@ -248,85 +216,25 @@ export function AppsTabScreen() {
               query={trimmed}
               tileWidth={tileWidth}
               hasWorkspaceResults={hasWorkspaceResults}
-            />
+              onPosthogSetup={() => setShowPosthog(true)}
+            >
+              {singleGrid && workspaceTiles.length ? workspaceTiles : null}
+            </LauncherCatalog>
           ) : null}
-
-          {tab === "library" && runningApps.length > 0 && trimmed.length === 0 ? (
-            <View className="gap-2.5">
-              <View className="flex-row items-center justify-between">
-                <Text className="text-xs font-t3-bold uppercase text-foreground-muted">
-                  <T>Running now</T>
-                </Text>
-                <Text className="text-xs text-foreground-muted">
-                  <T>
-                    <Var>{runningApps.length}</Var> warm
-                  </T>
-                </Text>
-              </View>
-              <ScrollView
-                horizontal
-                showsHorizontalScrollIndicator={false}
-                contentContainerStyle={{ gap: 10 }}
-              >
-                {runningApps.map((app) => (
-                  <RunningAppCard
-                    key={app.app}
-                    app={app}
-                    onOpen={open}
-                    onClose={(target) => openAppsStore.closeOpen(target.app)}
-                  />
-                ))}
-              </ScrollView>
-            </View>
-          ) : null}
-
           {tab === "mods" ? null : !hasWorkspaceResults ? (
             !launcherEnabled && (
-              <View className="items-center py-8">
-                <Text className="text-sm text-foreground-muted">
-                  <T>No matching apps</T>
-                </Text>
-              </View>
+              <Text className="py-8 text-center text-sm text-foreground-muted">
+                <T>No matching apps</T>
+              </Text>
             )
           ) : (
             <>
-              {gridApps.length > 0 || showT3 ? (
+              {!singleGrid && gridApps.length > 0 ? (
                 <View className="gap-3">
-                  {!singleGrid && gridApps.length > 0 ? (
-                    <Text className="text-xs font-t3-bold uppercase text-foreground-muted">
-                      <T>Pinned</T>
-                    </Text>
-                  ) : null}
-                  <View className="-mx-1.5 flex-row flex-wrap">
-                    {showT3 ? (
-                      <View style={{ width: tileWidth }} className="items-center py-2.5">
-                        <AppTile
-                          app={{
-                            app: "t3",
-                            name: "T3 Code",
-                            baseUrl: t3Web.url,
-                            icon: "code",
-                            ready: true,
-                          }}
-                          onOpen={() => openEditor({ id: "t3" })}
-                        />
-                      </View>
-                    ) : null}
-                    {gridApps.map((app) => (
-                      <View
-                        key={app.app}
-                        style={{ width: tileWidth }}
-                        className="items-center py-2.5"
-                      >
-                        <AppTile
-                          app={app}
-                          pinned={pinnedIds.includes(app.app)}
-                          onTogglePin={(target) => pinnedAppsStore.togglePin(target.app)}
-                          onOpen={open}
-                        />
-                      </View>
-                    ))}
-                  </View>
+                  <Text className="text-xs font-t3-bold uppercase text-foreground-muted">
+                    <T>Pinned</T>
+                  </Text>
+                  <View className="-mx-1.5 flex-row flex-wrap">{workspaceTiles}</View>
                 </View>
               ) : null}
               {singleGrid
@@ -408,40 +316,43 @@ export function AppsTabScreen() {
                   ))}
             </>
           )}
-          {tab === "library" ? (
-            <View className="flex-row flex-wrap items-center justify-center gap-2 pt-4">
-              <Button
-                label={gt`Connect workspace`}
-                icon="plus"
-                size="compact"
-                tone="text"
-                accessibilityLabel={gt`Connect workspace`}
-                onPress={() => {
-                  void Haptics.selectionAsync().catch(() => {});
-                  setConnectOpen(true);
-                }}
-              />
-              {launcherEnabled && Platform.OS === "ios" && !trimmed && !library.mac ? (
-                <Button
-                  size="compact"
-                  tone="text"
-                  label={gt`Connect Mac`}
-                  onPress={() => openSettings(navigation, "SettingsEnvironmentNew")}
-                />
-              ) : null}
-              {launcherEnabled && !trimmed ? (
-                <Button
-                  size="compact"
-                  tone="text"
-                  label={gt`Recipes`}
-                  accessibilityLabel={gt`Open Recipes`}
-                  onPress={() => setShowRecipes(true)}
-                />
-              ) : null}
+          {tab === "library" &&
+          !trimmed &&
+          launcherEnabled &&
+          Platform.OS === "ios" &&
+          !library.mac ? (
+            <View className="self-center">
+              <Button icon="plus" tone="text" label={gt`Connect Mac`} onPress={connectMac} />
             </View>
           ) : null}
         </View>
       </ScrollView>
+      {showPosthog ? (
+        <Sheet title="PostHog" onClose={() => setShowPosthog(false)}>
+          <ScrollView
+            contentInsetAdjustmentBehavior="automatic"
+            contentContainerClassName="items-center gap-5 px-8 pb-8 pt-4"
+          >
+            <AppArtwork id="posthog" size={56} />
+            <Text className="text-center text-sm text-foreground-muted">
+              {library.mac
+                ? gt`Open and save PostHog in Agent Native on ${{ mac: library.mac.name }}. Your dashboards will appear here.`
+                : gt`Connect your Mac to open your saved PostHog dashboards.`}
+            </Text>
+            {!library.mac ? (
+              <Button
+                fullWidth
+                tone="primary"
+                label={gt`Connect Mac`}
+                onPress={() => {
+                  setShowPosthog(false);
+                  connectMac();
+                }}
+              />
+            ) : null}
+          </ScrollView>
+        </Sheet>
+      ) : null}
       {connectOpen ? (
         <ConnectWorkspaceSheet
           onConnected={(connected) => {

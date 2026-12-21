@@ -97,6 +97,7 @@ export function MacLibrary({
         {items.map((app) => (
           <View key={app.id} style={{ width: tileWidth }} className="items-center py-2.5">
             <AppTile
+              macId={mac.environmentId}
               app={{
                 app: app.id,
                 name: app.name,

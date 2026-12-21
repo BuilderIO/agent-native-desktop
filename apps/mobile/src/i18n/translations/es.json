@@ -15094,5 +15094,12 @@
     "Consulta los paneles con la cuenta de PostHog de ",
     ["mac"],
     ". Mantén el Mac conectado."
-  ]
+  ],
+  "1fc0024991bd1012": "Ajustes de escritorio → Uso compartido y acceso → Vincular móvil (QR)",
+  "7f0959ba71c73fc4": [
+    "Abre y guarda PostHog en Agent Native en ",
+    ["mac"],
+    ". Tus paneles aparecerán aquí."
+  ],
+  "7fee6256bc8e31ec": "Conecta tu Mac para abrir tus paneles guardados de PostHog."
 }
