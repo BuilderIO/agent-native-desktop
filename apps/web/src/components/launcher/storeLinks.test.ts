@@ -81,6 +81,32 @@ it("resolves every public group against Desktop listings without granting Get", 
     }
     expect(restricted.supportsStoreMods("posthog")).toBe(true);
     expect(restricted.supportsStoreMods("opencode")).toBe(false);
+    vi.resetModules();
+    vi.stubGlobal("launcherPackages", {
+      source,
+      t3Supported: false,
+      macToolsSupported: false,
+      windowsSupported: true,
+    });
+    const windows = await import("./library");
+    for (const id of ["drawdb", "mermaid", "stackedit", "svgedit", "graphviz"]) {
+      const app = windows.editors.find((entry) => entry.id === id)!;
+      expect(windows.canGet(app), id).toBe(true);
+      expect(windows.canLaunch(app), id).toBe(true);
+      expect(windows.usesLocalWeb(id), id).toBe(true);
+      expect(windows.canImportEditor(app), id).toBe(false);
+      expect(windows.supportsStoreMods(id), id).toBe(true);
+    }
+    for (const id of ["figcraft", "photocraft", "chrome-devtools", "storybook"]) {
+      const app = windows.editors.find((entry) => entry.id === id)!;
+      expect(windows.canGet(app), id).toBe(true);
+      expect(windows.supportsStoreMods(id), id).toBe(true);
+      expect(windows.canMakeMod(app), id).toBe(false);
+    }
+    for (const id of ["code-server", "opencode", "ghostty", "comfyui", "posthog", "presenton"]) {
+      expect(windows.canGet(windows.editors.find((entry) => entry.id === id)!), id).toBe(false);
+      expect(windows.supportsStoreMods(id), id).toBe(false);
+    }
     for (const slug of ["t3", "zen", "brave", "zed", "ghostty"]) {
       const { appId } = storeDestination(readStoreLink(protocol + "app/" + slug));
       const app = restricted.editors.find((entry) => entry.id === appId)!;

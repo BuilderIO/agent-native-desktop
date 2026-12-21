@@ -269,41 +269,42 @@ it.each(["link-to-thread"])("rechecks %s after a native context menu returns", a
       }),
     }),
   );
-  it.each([
-    "https://labs.agent-native.com/mail-2/home?cv=urgent",
-    "/mail-2/home?thread=1&account=a%40example.com",
-    "/_agent-native/open?app=mail&to=%2Fthread%2F1",
-  ])("opens %s beside the chat on a plain click only", async (href) => {
-    using _setup = setup();
-    using _bridge = stubGlobal("desktopBridge", {
-      native: { closeWorkspaceApp: async () => true },
-    });
-    await using screen = await renderMarkdown(`[Budget](${href})`);
-    // Runs after React's handler, and keeps the browser from following the links left to it.
-    const follow = vi.fn((event: Event) => event.preventDefault());
-    document.addEventListener("click", follow);
-    const click = (init: MouseEventInit = {}) =>
-      act(async () =>
-        screen
-          .anchor()
-          .dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, ...init })),
-      );
-    try {
-      for (const modifier of ["metaKey", "ctrlKey", "shiftKey", "altKey"]) {
-        await click({ [modifier]: true });
-        expect(selectedWorkspaceAppKey(), modifier).toBeNull();
-      }
-      state.openExternal.mockClear();
-      follow.mockClear();
-      await click();
-      await vi.waitFor(() => expect(selectedWorkspaceAppKey()).toBe('["beta","mail"]'));
-      expect(follow).not.toHaveBeenCalled();
-      expect(state.openExternal).not.toHaveBeenCalled();
-    } finally {
-      document.removeEventListener("click", follow);
-      hideWorkspaceApp();
-    }
+});
+
+it.each([
+  "https://labs.agent-native.com/mail-2/home?cv=urgent",
+  "/mail-2/home?thread=1&account=a%40example.com",
+  "/_agent-native/open?app=mail&to=%2Fthread%2F1",
+])("opens %s beside the chat on a plain click only", async (href) => {
+  using _setup = setup();
+  using _bridge = stubGlobal("desktopBridge", {
+    native: { closeWorkspaceApp: async () => true },
   });
+  await using screen = await renderMarkdown(`[Budget](${href})`);
+  // Runs after React's handler, and keeps the browser from following the links left to it.
+  const follow = vi.fn((event: Event) => event.preventDefault());
+  document.addEventListener("click", follow);
+  const click = (init: MouseEventInit = {}) =>
+    act(async () =>
+      screen
+        .anchor()
+        .dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, ...init })),
+    );
+  try {
+    for (const modifier of ["metaKey", "ctrlKey", "shiftKey", "altKey"]) {
+      await click({ [modifier]: true });
+      expect(selectedWorkspaceAppKey(), modifier).toBeNull();
+    }
+    state.openExternal.mockClear();
+    follow.mockClear();
+    await click();
+    await vi.waitFor(() => expect(selectedWorkspaceAppKey()).toBe('["beta","mail"]'));
+    expect(follow).not.toHaveBeenCalled();
+    expect(state.openExternal).not.toHaveBeenCalled();
+  } finally {
+    document.removeEventListener("click", follow);
+    hideWorkspaceApp();
+  }
 });
 
 it("opens a remote environment's localhost link in the system browser through a forward", async () => {

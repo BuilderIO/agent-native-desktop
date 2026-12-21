@@ -348,7 +348,7 @@ const resumeSkipsUnknownTypes = (scope: "thread" | "shell" | "shell-apps") =>
     );
     assert.equal(
       items.find((item) => item.kind === "synchronized")?.throughSequence,
-      scope === "shell" ? highWater!.sequence : undefined,
+      scope === "thread" ? undefined : highWater!.sequence,
     );
   }).pipe(Effect.scoped, Effect.provide(ReplayTestLayer));
 

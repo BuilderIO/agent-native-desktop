@@ -257,4 +257,17 @@ it.layer(NodeServices.layer)("DesktopCliCommand", (it) => {
       expect(inherited.registry).toMatchObject({ path: `${userPath};${launcherDir}`, writes: 1 });
     }),
   );
+  it.effect("leaves the user's Windows PATH untouched on an isolated first launch", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const home = yield* fs.makeTempDirectoryScoped();
+      const { registry, spawner } = fakePowerShell("C:\\Tools");
+      const command = yield* commandIn(
+        { home, platform: "win32", env: { PATH: "", AGENT_NATIVE_ISOLATED: "1" } },
+        spawner,
+      );
+      yield* command.installOnFirstLaunch;
+      expect(registry).toMatchObject({ path: "C:\\Tools", writes: 0 });
+    }),
+  );
 });

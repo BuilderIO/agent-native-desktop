@@ -117,6 +117,12 @@ try {
   if (!context) throw new Error("The app exposed no browser context over DevTools.");
   const page =
     context.pages()[0] ?? (await context.waitForEvent("page", { timeout: STEP_TIMEOUT_MS }));
+  // CDP can attach to a blank window while Electron is still loading the app.
+  step = "waiting for the desktop renderer";
+  await page.waitForURL((url) => url.hostname === "app", {
+    waitUntil: "domcontentloaded",
+    timeout: STEP_TIMEOUT_MS,
+  });
   const applicationUrl = page.url();
   step = "checking loopback smoke boundaries";
   loopbackServer = NodeHttp.createServer((_request, response) => {

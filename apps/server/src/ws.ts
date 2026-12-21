@@ -1551,7 +1551,10 @@ export const subscribeOrchestrationV2Shell = Effect.fn("ws.orchestrationV2.subsc
       replayed?: ReadonlyArray<ShellApplicationEvent>,
     ) => {
       // A verified replay advances the cursor even when every event was filtered out.
-      const marker = completionMarker(replayed === undefined ? undefined : afterSequence);
+      const marker = Stream.concat(
+        approvalSnapshot,
+        completionMarker(replayed === undefined ? undefined : afterSequence),
+      );
       const live = liveFrom(afterSequence);
       if (!replayed?.length) return Stream.concat(marker, live);
 
@@ -1642,7 +1645,7 @@ export const subscribeOrchestrationV2Shell = Effect.fn("ws.orchestrationV2.subsc
             knownProjectIdentities: input.knownProjectIdentities,
           }),
         }),
-        tail: Stream.concat(approvalSnapshot, completionThenLive(highWater, replayed)),
+        tail: completionThenLive(highWater, replayed),
         enrichment: Stream.merge(enrichmentRefreshes, approvalRefreshes),
       });
     }).pipe(

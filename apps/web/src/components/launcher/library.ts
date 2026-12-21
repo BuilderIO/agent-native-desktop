@@ -4,6 +4,7 @@ import type { AnyRouter } from "@tanstack/react-router";
 import type { AppInstall } from "./installChat";
 import {
   defaultMods,
+  hasEditorRecommendations,
   editorTheme,
   type EditorTheme,
   runtimeModEnabled,
@@ -35,7 +36,7 @@ import {
 } from "@agent-native/shell/editorSources";
 import { skylineRelease } from "@agent-native/shell/skylineSource";
 import { jspaintSource } from "@agent-native/shell/jspaintSource";
-import { isLocalWebId, isStaticEditor, needsAppleSilicon } from "@t3tools/shared/localWebApps";
+import { isLocalWebId, isPortableWebEditor, needsAppleSilicon } from "@t3tools/shared/localWebApps";
 import { msg } from "gt-react";
 import { m } from "~/i18n/messages";
 import { appflowyEditionVersion, appflowyLaunch, ensureAppFlowy } from "./appflowyClient";
@@ -53,6 +54,7 @@ import { useSyncExternalStore } from "react";
 export type Schedule = "weekly" | "daily" | "manual";
 export type Edition = { url: string; version: string; checkedAt: number };
 type Runtime = {
+  readonly windowsSupported?: boolean;
   readonly macToolsSupported?: boolean;
   readonly immichSupported?: boolean;
   onControl?(listener: (command: LauncherControl) => LauncherResult): () => void;
@@ -446,17 +448,18 @@ export const editors = [
 
 // Only editors with a static web build can fall back to GitHub import.
 function isGitHubEditor(id: string) {
-  return (
-    isStaticEditor(id) ||
-    id === "svgedit" ||
-    id === "graphviz" ||
-    id === "jsoncrack" ||
-    id === "jspaint"
-  );
+  return isPortableWebEditor(id) || id === "jsoncrack" || id === "jspaint";
+}
+
+const hasWindowsRuntime = hasSource && runtime?.windowsSupported === true;
+const canBuildFromSource = hasSource && !hasWindowsRuntime;
+
+function hasWebRuntime(id: string) {
+  return hasMacTools || (hasWindowsRuntime && (isPortableWebEditor(id) || isDeveloperToolApp(id)));
 }
 
 export function usesLocalWeb(id: string) {
-  return isLocalWebId(id) && (hasMacTools || !isGitHubEditor(id));
+  return isLocalWebId(id) && (hasWebRuntime(id) || !isGitHubEditor(id));
 }
 
 export function isAppTab(id: string) {
@@ -472,27 +475,32 @@ export function isAppTab(id: string) {
   );
 }
 export function canOpenSourceEdition(app: ArtcraftApp) {
-  return !app.web && !isAppTab(app.id) && hasSource && isSourceEditableEditor(app.id);
+  return !app.web && !isAppTab(app.id) && canBuildFromSource && isSourceEditableEditor(app.id);
 }
 export function canMakeMod(app: ArtcraftApp) {
   return (
-    canLaunch(app) && (app.id === t3App.id ? hasT3 : hasSource && isSourceEditableEditor(app.id))
+    canLaunch(app) &&
+    (app.id === t3App.id ? hasT3 : canBuildFromSource && isSourceEditableEditor(app.id))
   );
 }
 const hasMacTools = hasSource && (runtime?.macToolsSupported ?? hasT3);
 export function supportsStoreMods(appId: string) {
   if (appId === immichApp.id) return canLaunch(immichApp);
-  return hasMacTools || (appId === posthogApp.id && canLaunch(posthogApp));
+  return (
+    hasWebRuntime(appId) ||
+    (hasWindowsRuntime && hasEditorRecommendations(appId)) ||
+    (appId === posthogApp.id && canLaunch(posthogApp))
+  );
 }
 
 export function canLaunch(app: ArtcraftApp) {
   if (app.id === immichApp.id) return hasSource && runtime?.immichSupported === true;
   if (app.id === "worldmonitor" || app.id === "drawdb") return hasSource;
   if (needsAppleSilicon(app.id)) return hasMacTools && hasT3;
-  if (isAppTab(app.id)) return hasMacTools;
+  if (isAppTab(app.id)) return hasWebRuntime(app.id);
   if (app.id === t3App.id || isNativeApp(app)) return hasT3;
   // Local editors open their release build, or build from pinned source on this device.
-  if (isLocalBuild(app)) return hasSource && isSourceEditableEditor(app.id);
+  if (isLocalBuild(app)) return canOpenSourceEdition(app);
   return Boolean((runtime && app.web) || app.url || canOpenSourceEdition(app));
 }
 export function localPackage(app: ArtcraftApp) {
@@ -509,7 +517,8 @@ export function canGet(app: ArtcraftApp) {
   if (localPackage(app) || opensWebsite(app)) return true;
   if (app.id === t3App.id || isNativeApp(app)) return hasT3;
   if (usesLocalWeb(app.id)) return canLaunch(app);
-  if (isAppTab(app.id)) return app.id !== "worldmonitor" && app.id !== "drawdb" && hasMacTools;
+  if (isAppTab(app.id))
+    return app.id !== "worldmonitor" && app.id !== "drawdb" && hasWebRuntime(app.id);
   return canOpenSourceEdition(app);
 }
 export function canImportEditor(app: ArtcraftApp) {
@@ -1682,7 +1691,7 @@ export async function acquireForMod(
   tool?: { authorized: true },
 ): Promise<boolean> {
   if (signal.aborted || !canLaunch(app)) return false;
-  if (app.id === "worldmonitor" || (app.id === "drawdb" && !hasMacTools)) return true;
+  if (app.id === "worldmonitor" || (app.id === "drawdb" && !usesLocalWeb(app.id))) return true;
   const previous = session.library.installed[app.id];
   if (previous) {
     if (!isExternalNativeApp(app)) return true;

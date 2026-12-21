@@ -1,4 +1,5 @@
 import { EnvironmentId, type ScopedThreadRef, ThreadId } from "@t3tools/contracts";
+import { DEFAULT_HOSTED_APP_URL } from "@t3tools/shared/connectAuth";
 import { describe, expect, it } from "@effect/vitest";
 
 import { messageLinkTarget, threadLinkRef } from "./messageLinks.ts";
@@ -23,7 +24,7 @@ describe("messageLinkTarget", () => {
     expect(
       [
         "t3-thread://v2/env-there/thread-1",
-        "https://app.t3.codes/threads/env-there/thread-1",
+        `${DEFAULT_HOSTED_APP_URL}/threads/env-there/thread-1`,
         "https://github.com/pingdotgg/t3code/pull/49508",
         "//example.com/docs",
         "http://localhost:3000/page",

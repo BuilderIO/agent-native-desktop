@@ -1074,6 +1074,15 @@ const runModeBenchmark = Effect.fn("wireBench.runModeBenchmark")(function* (
           const sink = yield* EventSink.EventSinkV2;
           return Layer.mock(ThreadManagementService.ThreadManagementService)({
             ensureLegacyTranscript: () => Effect.void,
+            appActionApprovals: Effect.succeed({
+              get: () => [],
+              snapshot: () => [],
+              changes: Stream.empty,
+              subscribe: PubSub.unbounded<{
+                readonly threadId: ThreadId;
+                readonly approvals: ReadonlyArray<never>;
+              }>().pipe(Effect.flatMap(PubSub.subscribe)),
+            }),
             dispatch: (command) => {
               if (command.type === "message.dispatch") {
                 const providerInstanceId = ProviderInstanceId.make(CODEX_PROVIDER);

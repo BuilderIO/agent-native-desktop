@@ -5088,7 +5088,8 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
                         : {
                             status: "failed",
                             failure: makeProviderFailure({
-                              message: "T3 Code couldn't confirm how the OpenCode command ended.",
+                              message:
+                                "Agent-Native couldn't confirm how the OpenCode command ended.",
                               class: "provider_error",
                             }),
                           },
