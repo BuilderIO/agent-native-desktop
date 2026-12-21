@@ -43,6 +43,7 @@ import { createAppFlowySource } from "./AppFlowySource.ts";
 import { createMailspringApp, defaultMailspringRunner } from "./MailspringApp.ts";
 import { readModPackage } from "../../../../agent-native/upstream/packages/mods/desktop/modPackage.ts";
 import sourcePins from "../../../../agent-native/upstream/mods/source-lock.json" with { type: "json" };
+import { T3_APP_NAME } from "@agent-native/shell/appNames";
 import { packageForPatch } from "@agent-native/shell/sourcePackages";
 import { createDBeaverApp, defaultDBeaverRunner } from "./DBeaverApp.ts";
 import { createDBeaverSource } from "./DBeaverSource.ts";
@@ -986,7 +987,7 @@ export function createSourceLauncher(
         if (spec && version) result.unshift({ id, name: spec.name, version });
       }
       const version = t3Supported && (await editions.phoneVersion().catch(() => undefined));
-      if (version) result.unshift({ id: "t3", name: "T3 Code", version });
+      if (version) result.unshift({ id: "t3", name: T3_APP_NAME, version });
       return result;
     },
     async ({ id, version }) => {
