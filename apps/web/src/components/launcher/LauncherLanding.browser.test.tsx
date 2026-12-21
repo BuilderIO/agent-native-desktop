@@ -330,6 +330,7 @@ function desktopLauncherBridge() {
 
 it("keeps the newly connected model on the first Store customization", async () => {
   const { app, download } = mockGhosttyDownload();
+  const { stickyActiveProvider, stickyModelSelectionByProvider } = useComposerDraftStore.getState();
   setExploringWithoutAI(true);
   try {
     await using launcher = await docsLauncher([]);
@@ -396,6 +397,7 @@ it("keeps the newly connected model on the first Store customization", async () 
       .element(page.getByRole("button", { name: "GPT-6.3 Astra, Medium" }).first())
       .toBeVisible();
   } finally {
+    useComposerDraftStore.setState({ stickyActiveProvider, stickyModelSelectionByProvider });
     requestStoreDetail(null);
     selectLauncherPage("home");
     closeEditor(app.id);
