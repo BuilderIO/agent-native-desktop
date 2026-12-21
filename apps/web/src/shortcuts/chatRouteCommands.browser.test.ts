@@ -16,6 +16,10 @@ vi.mock("../browser/browserController", () => ({
   createBrowserController: () => ({ toggle: toggleBrowser }),
   readAiBrowserSettings: () => ({ enabled: true }),
 }));
+vi.mock(import("../branding"), async (original) => ({
+  ...(await original()),
+  IS_AGENT_NATIVE: false,
+}));
 vi.mock(import("../state/session"), { spy: true });
 vi.mock(import("../lib/chatThreadActions"), { spy: true });
 

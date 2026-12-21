@@ -1,4 +1,5 @@
 import { createMemoryHistory } from "@tanstack/react-router";
+import { scopeProjectRef } from "@t3tools/client-runtime/environment";
 import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
 import type * as Context from "effect/Context";
 import { expect, it, vi } from "vite-plus/test";
@@ -8,12 +9,14 @@ import { AppRoot } from "~/AppRoot";
 import "~/components/ChatView";
 import { __setClientSettingsForTests } from "~/hooks/useSettings";
 import { getRouter } from "~/router";
+import { waitForProject } from "~/state/entities";
 import {
   CLAUDE_PROVIDER,
   CODEX_PROVIDER,
   dispatchedCommands,
   ENVIRONMENT_ID,
   installFakeEnvironment,
+  PROJECT_ID,
   threadWithHistory,
   type FakeDriver,
 } from "../../test/fakeEnvironment";
@@ -68,16 +71,16 @@ it("the empty thread the server made on Codex uses the agent that is set up", as
     setup: { canAuthenticate: true, canInstall: true },
   });
 
-  await expect.element(page.getByRole("button", { name: /Opus 4\.6/ })).toBeVisible();
+  await expect.element(page.getByRole("button", { name: /Opus 5\.5/ })).toBeVisible();
   await expect
-    .element(page.getByRole("button", { name: "GPT-5.4", exact: true }))
+    .element(page.getByRole("button", { name: "GPT-6.2 Sol", exact: true }))
     .not.toBeInTheDocument();
   await expect.element(page.getByText(/Codex is not set up/)).not.toBeInTheDocument();
 
   // The first message goes to the agent the composer shows.
   const editor = page.getByTestId("composer-editor");
   // The send needs the project, which arrives with the shell snapshot.
-  await expect.element(page.getByText("render", { exact: true }).first()).toBeVisible();
+  await waitForProject(scopeProjectRef(ENVIRONMENT_ID, PROJECT_ID));
   await userEvent.click(editor);
   await userEvent.keyboard("hello{Enter}");
   await vi.waitFor(() =>
@@ -100,5 +103,7 @@ it("keeps Codex while it is still being checked", async () => {
     auth: { status: "unknown" },
   });
 
-  await expect.element(page.getByRole("button", { name: "GPT-5.4", exact: true })).toBeVisible();
+  await expect
+    .element(page.getByRole("button", { name: "GPT-6.2 Sol", exact: true }))
+    .toBeVisible();
 });
