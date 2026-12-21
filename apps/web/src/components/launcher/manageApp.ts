@@ -1,5 +1,10 @@
 import { T3_APP_NAME } from "@agent-native/shell/appNames";
-import type { AppManageRequest, AppManageResult, ScopedThreadRef } from "@t3tools/contracts";
+import {
+  isPersonalAppRequest,
+  type AppManageRequest,
+  type AppManageResult,
+  type ScopedThreadRef,
+} from "@t3tools/contracts";
 import { msg } from "gt-react";
 import { m } from "~/i18n/messages";
 import { readThreadShells } from "~/state/entities";
@@ -13,8 +18,9 @@ import { hasT3, hasT3Shortcut, productionBuild, source, type SourceStatus } from
 import { applyMac } from "./macUpdate";
 import { runT3Update } from "./t3Update";
 
-type Request = Pick<typeof AppManageRequest.Type, "target" | "action"> & {
+type Request = Omit<typeof AppManageRequest.Type, "operation"> & {
   thread?: ScopedThreadRef | undefined;
+  onScreen?: () => boolean;
 };
 type Result = typeof AppManageResult.Type;
 
@@ -399,6 +405,14 @@ async function desktop({ action }: Request): Promise<Result> {
 /** The Mac app, T3 edition and Desktop update buttons, run for the agent with their own dialogs. */
 export async function manageApp(request: Request): Promise<Result> {
   try {
+    if (request.target === "personal") {
+      const { onScreen } = request;
+      if (!isPersonalAppRequest(request))
+        return { status: "unavailable", message: say.unsupported };
+      const { managePersonalApp } = await import("./personalLibrary");
+      if (!onScreen?.()) return { status: "unavailable", message: say.unsupported };
+      return await managePersonalApp(request.app, request.action);
+    }
     if (
       request.target === "installed" ||
       request.action === "uninstall" ||

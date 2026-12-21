@@ -38,6 +38,7 @@
     "./appTags": "./appTags.ts",
     "./modAdaptationModel": "./modAdaptationModel.ts",
     "./sourcePackages": "./sourcePackages.ts",
+    "./runtimeMods": "./runtimeMods.ts",
     "./editorSources": "./editorSources.ts",
     "./unsavedEditors": "./unsavedEditors.ts"
   },

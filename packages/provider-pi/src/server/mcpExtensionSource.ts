@@ -317,6 +317,13 @@ function summarizeAgentNativeApproval(toolName: string, input: unknown): string 
     return query ? 'Open recent item "' + query + '".' : "Open a recent item.";
   }
   if (short === "agent_native_manage_app") {
+    if (record.target === "personal") {
+      const app = typeof record.app === "string" ? clip(record.app, 80) : "the app";
+      if (record.action === "install") return "Sync " + app + " privately across Macs.";
+      if (record.action === "restore") return "Restore " + app + " from your account.";
+      if (record.action === "uninstall") return "Delete only the private copy of " + app + " from your account.";
+      return "Check private sync for " + app + ".";
+    }
     if (record.target === "installed") {
       const verb = record.action === "status" ? "Check version history for" : record.action === "uninstall" ? "Uninstall" : record.action === "restore" ? "Restore" : "Update";
       return verb + " " + (typeof record.app === "string" ? clip(record.app, 80) : "the installed app") + (typeof record.modId === "string" ? " (" + clip(record.modId, 80) + ")" : "") + ".";

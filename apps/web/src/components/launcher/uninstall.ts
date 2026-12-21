@@ -243,6 +243,8 @@ export async function showAppMenu(
   gt: GT,
   actions: {
     open: () => void;
+    sync?: { restore: boolean; run: () => void } | undefined;
+    removeFromAccount?: (() => void) | undefined;
     publish?: (() => void) | undefined;
     copyLink?: (() => void) | undefined;
     uninstall?: (() => Promise<RemovalStatus>) | undefined;
@@ -252,7 +254,18 @@ export async function showAppMenu(
   if (!api) return;
   const choice = await api.contextMenu.show(
     [
-      { id: "open", label: gt`Open` },
+      { id: "open", label: actions.removeFromAccount ? gt`Restore from account…` : gt`Open` },
+      ...(actions.removeFromAccount
+        ? [{ id: "remove-account", label: gt`Remove from account…` }]
+        : []),
+      ...(actions.sync
+        ? [
+            {
+              id: "sync",
+              label: actions.sync.restore ? gt`Restore from account…` : gt`Sync across devices…`,
+            },
+          ]
+        : []),
       ...(actions.publish ? [{ id: "publish", label: gt`Publish app` }] : []),
       ...(actions.copyLink ? [{ id: "copy", label: gt`Copy Store link` }] : []),
       ...(actions.uninstall
@@ -263,6 +276,8 @@ export async function showAppMenu(
     contextMenuSourceOf(event),
   );
   if (choice === "open") actions.open();
+  else if (choice === "remove-account") actions.removeFromAccount?.();
+  else if (choice === "sync") actions.sync?.run();
   else if (choice === "publish") actions.publish?.();
   else if (choice === "copy") actions.copyLink?.();
   else if (choice === "uninstall") await actions.uninstall?.();

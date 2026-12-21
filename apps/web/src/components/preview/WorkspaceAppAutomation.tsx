@@ -392,6 +392,7 @@ export function WorkspaceAppAutomation({
                   : isVisible(request.threadId)
                     ? await manageApp({
                         ...input,
+                        onScreen,
                         thread: scopeThreadRef(environmentId, ThreadId.make(request.threadId)),
                       })
                     : {

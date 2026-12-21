@@ -1,0 +1,134 @@
+// @effect-diagnostics nodeBuiltinImport:off -- The launcher keeps private source out of the renderer.
+import * as NodeCrypto from "node:crypto";
+import { portableFlags } from "@agent-native/shell/runtimeMods";
+import * as Schema from "effect/Schema";
+import {
+  appDigest,
+  personalHead,
+  personalLibrary,
+  portableMods,
+  type PersonalReply,
+  type PersonalRequest,
+} from "@t3tools/shared/personalApps";
+import { scanModText } from "@t3tools/shared/modPrivacy";
+import { teamRequestHeaders, type TeamTransport } from "./TeamModClient.ts";
+
+import type { PersonalEdition as PersonalSource } from "./Checkpoints.ts";
+type Edition = PersonalSource & { mods: readonly string[] };
+const saved = Schema.Struct({ owner: appDigest, item: personalHead });
+const download = Schema.Struct({
+  ...saved.fields,
+  edition: Schema.Struct({
+    base: Schema.String.check(Schema.isMaxLength(105)),
+    patch: Schema.String.check(Schema.isMaxLength(2097152)),
+    mods: portableMods,
+  }),
+});
+const removed = Schema.Struct({ owner: appDigest, removed: Schema.Literal(true) });
+const digest = (id: string, edition: Edition) =>
+  NodeCrypto.hash("sha256", JSON.stringify([id, edition.base, edition.patch, edition.mods]));
+
+export async function personalApps(
+  request: PersonalRequest,
+  transport: TeamTransport | undefined,
+  read: (app: string) => Promise<PersonalSource>,
+  restore: (app: string, source: PersonalSource, before: string) => Promise<boolean>,
+): Promise<PersonalReply> {
+  const { operation, owner, app, expected, mods = [] } = request;
+  if (!transport) return { status: "offline" };
+  async function send(path: string, body?: unknown) {
+    const method = body ? "POST" : "GET";
+    return transport!({
+      method,
+      path,
+      headers: { ...teamRequestHeaders("POST") },
+      ...(body ? { body } : {}),
+    }).catch(() => ({ status: 0, json: undefined }));
+  }
+  const failure = (code: number): PersonalReply => ({
+    status:
+      code === 401 || code === 403
+        ? "signed-out"
+        : code === 409 || code === 404
+          ? "changed"
+          : code === 422 || code === 413
+            ? "private"
+            : "offline",
+  });
+  if (operation === "list") {
+    const result = await send("/list");
+    if (result.status !== 200 || !Schema.is(personalLibrary)(result.json))
+      return failure(result.status);
+    return { status: "library", library: result.json };
+  }
+  if (!app || !owner) return { status: "failed" };
+  if (operation === "remove") {
+    if (!expected) return { status: "changed" };
+    const result = await send("/remove", { owner, app, expected });
+    return result.status === 200 && Schema.is(removed)(result.json) && result.json.owner === owner
+      ? { status: "removed" }
+      : failure(result.status);
+  }
+  const local = { ...(await read(app)), mods };
+  const current = digest(app, local);
+  if (operation === "inspect")
+    return { status: "local", digest: current, customized: !!local.patch || mods.length > 0 };
+  if (current !== request.local) return { status: "changed" };
+  if (operation === "save") {
+    const body = { owner, app, expected: expected ?? null, edition: local };
+    // Include removed lines and context. Those leave this computer too.
+    // Bound the work of the line-based privacy scanner before it sees generated assets.
+    if (
+      Buffer.byteLength(local.patch) > 2097152 ||
+      Buffer.byteLength(JSON.stringify(body)) > 4194304 - 2048 ||
+      local.patch.split("\n").some((line) => line.length > 8192)
+    )
+      return { status: "private" };
+    const report = scanModText(local.patch);
+    if (
+      report.blocking.length ||
+      report.warnings.some((finding) => finding.kind === "personal-path") ||
+      /\b(?:cookie|authorization|refresh[_-]?token|client[_-]?secret)["']?\s*[:=]\s*["'\x60][^"'\x60\n]{8,}["'\x60]|data:[^;\s]+;base64,/i.test(
+        local.patch,
+      )
+    )
+      return { status: "private" };
+    const { status, json } = await send("/save", body);
+    if (
+      status < 200 ||
+      status >= 300 ||
+      !Schema.is(saved)(json) ||
+      json.owner !== owner ||
+      json.item.app !== app ||
+      json.item.digest !== current
+    )
+      return failure(status);
+    return { status: "saved", item: json.item };
+  }
+  if (!expected) return { status: "changed" };
+  const { status, json } = await send("/get/" + app + "?owner=" + owner + "&revision=" + expected);
+  if (status !== 200 || !Schema.is(download)(json)) return failure(status);
+  const { item, edition } = json;
+  if (
+    json.owner !== owner ||
+    item.app !== app ||
+    item.revision !== expected ||
+    item.digest !== digest(app, edition)
+  )
+    return { status: "changed" };
+  const allowed: readonly string[] = portableFlags(app);
+  if (
+    edition.base !== local.base ||
+    (edition.base === "runtime" && edition.patch) ||
+    edition.mods.some(
+      (flag, index) => !allowed.includes(flag) || (index > 0 && edition.mods[index - 1]! >= flag),
+    ) ||
+    (edition.mods.includes("match-theme") && edition.mods.includes("independent-theme"))
+  )
+    return { status: "incompatible" };
+  if (edition.patch !== local.patch && !(await restore(app, edition, local.patch)))
+    return { status: "cancelled" };
+  if (digest(app, { ...(await read(app)), mods: edition.mods }) !== item.digest)
+    return { status: "changed" };
+  return { status: "restored", item, mods: edition.mods };
+}

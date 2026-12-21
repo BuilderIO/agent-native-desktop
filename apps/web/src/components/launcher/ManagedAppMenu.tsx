@@ -1,3 +1,5 @@
+import { canSync, following, personalAction, unlink, usePersonalLibrary } from "./personalLibrary";
+import { CloudIcon, CloudDownloadIcon, CloudOffIcon } from "lucide-react";
 import { useBackgroundAction } from "./backgroundAction";
 import { BackgroundChat } from "./BackgroundChat";
 import { requestT3Update } from "./t3Update";
@@ -14,7 +16,7 @@ import {
   UnlinkIcon,
 } from "lucide-react";
 import { Fragment, useEffect, useId, useState, type ReactNode } from "react";
-import { MenuItem, MenuSeparator } from "../ui/menu";
+import { MenuItem, MenuSeparator, MenuSub, MenuSubPopup, MenuSubTrigger } from "../ui/menu";
 import { toastManager } from "../ui/toast";
 import { editorShortcutHref } from "@t3tools/shared/appShortcutLink";
 import { useMacShortcutMenu } from "../appPane/useMacAppMenu";
@@ -65,7 +67,9 @@ export function ManagedAppMenu({
       ? { name: listed.name, url: editorShortcutHref(listed.id), artwork: artcraftIcons[listed.id] }
       : null,
   );
+  const sync = listed && canSync(listed) ? <SyncMenu app={listed} /> : null;
   const sections = [
+    ["sync", sync],
     ["store", storeActions],
     ["editing", editing?.items],
     ["build", buildItems],
@@ -93,7 +97,8 @@ export function ManagedAppMenu({
         {actions}
       </ExcalidrawEditionMenu>
     );
-  if (!showMacActions && !builds && !history && !storeActions && !editing && !shortcut) return null;
+  if (!showMacActions && !builds && !history && !storeActions && !editing && !shortcut && !sync)
+    return null;
   return (
     <AppOptionsMenu
       label={gt`App options`}
@@ -112,6 +117,7 @@ export function ManagedAppMenu({
         open && (
           <T3Menu>
             <T3Actions mac={showMacActions} setBusy={setBusy} builds={buildItems}>
+              {sync}
               {history?.compare}
               {history?.item}
               {editing?.items}
@@ -133,6 +139,69 @@ export function ManagedAppMenu({
         </>
       )}
     </AppOptionsMenu>
+  );
+}
+
+function SyncMenu({ app }: { app: (typeof editors)[number] }) {
+  const gt = useGT();
+  const { library, busy, issues } = usePersonalLibrary();
+  const item = library?.items.find((entry) => entry.app === app.id);
+  if (busy.has(app.id))
+    return (
+      <MenuItem disabled>
+        <ClockIcon />
+        {gt`Syncing…`}
+      </MenuItem>
+    );
+  if (!library || !item)
+    return (
+      <MenuItem onClick={() => void personalAction(app, "install")}>
+        <CloudIcon />
+        {gt`Sync across devices…`}
+      </MenuItem>
+    );
+  const synced = following(item, library.owner);
+  const error = issues.get(app.id);
+  return (
+    <MenuSub>
+      <MenuSubTrigger>
+        <CloudIcon />
+        {error
+          ? gt`Sync paused`
+          : synced
+            ? gt`Synced to your account`
+            : gt`Version in your account`}
+      </MenuSubTrigger>
+      <MenuSubPopup>
+        {error && (
+          <MenuItem disabled className="max-w-64 whitespace-normal">
+            {error}
+          </MenuItem>
+        )}
+        {(!synced || error) && (
+          <>
+            <MenuItem onClick={() => void personalAction(app, "restore")}>
+              <CloudDownloadIcon />
+              {gt`Restore from account…`}
+            </MenuItem>
+            <MenuItem onClick={() => void personalAction(app, "install")}>
+              <CloudIcon />
+              {gt`Use this device’s version…`}
+            </MenuItem>
+          </>
+        )}
+        {synced && (
+          <MenuItem onClick={() => unlink(app.id)}>
+            <CloudOffIcon />
+            {gt`Stop syncing this device`}
+          </MenuItem>
+        )}
+        <MenuItem onClick={() => void personalAction(app, "uninstall")}>
+          <UnlinkIcon />
+          {gt`Remove from account…`}
+        </MenuItem>
+      </MenuSubPopup>
+    </MenuSub>
   );
 }
 

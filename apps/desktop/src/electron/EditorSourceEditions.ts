@@ -44,7 +44,10 @@ import { trackLocalModWork } from "./LocalModActivity.ts";
 import {
   checkpointTitleForPatch,
   createCheckpoints,
-  originalCheckpoint,
+  restoreSource,
+  validatePersonalPatch,
+  type PersonalEdition,
+  type RestoreTarget,
   reviewedTitle,
   type CheckpointEntry,
 } from "./Checkpoints.ts";
@@ -135,6 +138,7 @@ export class BuildDiskSpaceError extends ReviewedError {
 }
 
 interface Edition {
+  personal?: boolean;
   id: string;
   digest: string;
   sourceDigest: string;
@@ -1064,11 +1068,13 @@ export function createEditorSourceEditions(
           await book.record({
             ...entry,
             tree: await repo.savedTree(old.saved),
+            personal: old.saved.personal,
             title: "Earlier changes",
           });
         await book.record({
           ...entry,
           tree: await repo.savedTree(next.saved),
+          personal: next.saved?.personal,
           title,
           restoredFrom,
         });
@@ -1082,6 +1088,14 @@ export function createEditorSourceEditions(
       next: State,
       opts: { readonly deferCleanup?: boolean } = {},
     ) {
+      // Only later, independent changes can be shared from a private restore.
+      if (
+        old?.saved?.personal &&
+        next.saved &&
+        next.saved.id !== old.previous?.id &&
+        next.saved.sourceDigest !== unmodifiedSource
+      )
+        next.saved = { ...next.saved, personal: true };
       const stage = NodePath.join(
         paths.appDir,
         `.editions-${NodeCrypto.randomBytes(16).toString("hex")}.tmp`,
@@ -3055,6 +3069,7 @@ export function createEditorSourceEditions(
       const draft = await repo.snapshot();
       await createCheckpoints(repo.git).record({
         tree: draft,
+        personal: state.saved?.personal,
         baseTree: await repo.baseTree(),
         baseRevision: state.active.revision,
         basePatchDigest: state.active.basePatchDigest,
@@ -3063,47 +3078,53 @@ export function createEditorSourceEditions(
       });
     }
 
-    // Restoring only ever adds versions: unsaved edits are saved first, then the target is rebuilt.
-    async function restoreCheckpoint(checkpointId: string) {
+    async function personalEdition(state: State | undefined): Promise<PersonalEdition> {
+      const bundled = await loadBasePatches(spec, basePatchesDir(id));
+      const base = bundled.patches.length ? `${spec.revision}:${bundled.digest}` : spec.revision;
+      if (!state) return { base, patch: "" };
+      const repo = checkout(state.active);
+      if (state.pendingTree || !(await repo.prepared()))
+        throw new Error("Finish preparing or saving the app before syncing.");
+      if (
+        state.active.revision !== spec.revision ||
+        state.active.basePatchDigest !== bundled.digest ||
+        JSON.stringify(await repo.readBasePatchesCopy()) !== JSON.stringify(bundled.patches)
+      )
+        throw new Error("Update the app before syncing your changes.");
+      if ((await repo.git(["rev-parse", "HEAD"])).trim() !== spec.revision)
+        throw new Error("The app checkout no longer matches the pinned revision.");
+      if (!state.saved) return { base, patch: "" };
+      await verify(state.saved);
+      const patch = await NodeFSP.readFile(paths.changes(state.saved), "utf8");
+      if (NodeCrypto.hash("sha256", patch) !== state.saved.sourceDigest)
+        throw new Error("The saved source patch is invalid.");
+      validatePersonalPatch(patch, (text) => validEditorPatch(spec, text));
+      return { base, patch };
+    }
+
+    async function restoreCheckpoint(target: RestoreTarget) {
       const existing = await read();
       if (!existing) throw new Error(`Open ${spec.name} before restoring a version.`);
-      const state = await recoverPending(existing);
+      const state = typeof target === "string" ? await recoverPending(existing) : existing;
       if (state.preview || state.pendingTree)
         throw new Error("Keep or discard the current preview first.");
       const repo = checkout(state.active);
-      await verify(state.saved);
-      const book = createCheckpoints(repo.git);
-      const baseTree = await repo.baseTree();
-      const target =
-        checkpointId === originalCheckpoint ? undefined : await book.find(checkpointId);
-      const title = target?.title ?? "Original";
-      const draft = await repo.snapshot();
-      const saved = await repo.savedTree(state.saved);
-      if (draft !== saved)
-        await book.record({
-          tree: draft,
-          baseTree,
-          baseRevision: state.active.revision,
-          basePatchDigest: state.active.basePatchDigest,
-          title: `Before restoring ${title}`,
-        });
-      const tree = target ? await book.replay(target, baseTree) : baseTree;
-      if (tree === saved) {
-        await repo.replace(draft, saved, state);
-        return status();
-      }
-      await repo.replace(draft, tree, state);
-      checkpointTitle = `Restored: ${title}`;
-      restoredFrom = checkpointId;
-      try {
-        await preview(await repo.patch(saved, tree), repo.workspace);
-      } catch (error) {
-        checkpointTitle = undefined;
-        await repo.replace(tree, draft).catch(() => undefined);
-        throw error;
-      } finally {
-        restoredFrom = undefined;
-      }
+      if (typeof target === "string") await verify(state.saved);
+      await restoreSource(target, state, repo, {
+        personalEdition: () => personalEdition(state),
+        valid: (patch) => validEditorPatch(spec, patch),
+        history,
+        async build(patch, personal, title, from) {
+          checkpointTitle = title;
+          restoredFrom = from;
+          try {
+            return await preview(patch, repo.workspace, undefined, personal ? state : undefined);
+          } finally {
+            checkpointTitle = undefined;
+            restoredFrom = undefined;
+          }
+        },
+      });
       return status();
     }
 
@@ -3225,6 +3246,19 @@ export function createEditorSourceEditions(
       if (state.active.revision !== spec.revision || state.active.basePatchDigest !== base.digest)
         return undefined;
       await verify(state.saved);
+      if (state.saved.personal) {
+        const repo = checkout(state.active);
+        const latest = await NodeFSP.readFile(paths.delta(state.saved), "utf8").catch(() => "");
+        if (!latest || Buffer.byteLength(latest) > maxPatch || !validEditorPatch(spec, latest))
+          return undefined;
+        const stock = await repo.baseTree(spec.revision, base.patches);
+        try {
+          await repo.indexed(["apply", "--cached", "--whitespace=nowarn", "-"], latest);
+          return { patch: await repo.patch(stock, await repo.tree()), base: spec.revision };
+        } catch {
+          return undefined;
+        }
+      }
       const text = await NodeFSP.readFile(paths.changes(state.saved), "utf8");
       if (!text || Buffer.byteLength(text) > maxPatch || !validEditorPatch(spec, text))
         return undefined;
@@ -3291,9 +3325,14 @@ export function createEditorSourceEditions(
       return revisions.finish(team, next, patch);
     }
 
-    async function preview(reviewedPatch: string, applyWorkspace?: string, chatSave?: ChatSave) {
-      await prepare();
-      const state = await read();
+    async function preview(
+      reviewedPatch: string,
+      applyWorkspace?: string,
+      chatSave?: ChatSave,
+      personal?: State,
+    ) {
+      if (!personal) await prepare();
+      const state = personal ?? (await read());
       if (!state) throw new Error(`Prepare ${spec.name} source before building a preview.`);
       const active = checkout(state.active);
       if (
@@ -3304,7 +3343,7 @@ export function createEditorSourceEditions(
           !reviewedPatch)
       )
         throw new Error("The workspace or preview changed. Review your changes again.");
-      await verify(state.saved);
+      if (!personal) await verify(state.saved);
       const before = await active.snapshot();
       const saved = await active.savedTree(state.saved);
       const latest = await active.patch(saved, before);
@@ -3332,12 +3371,17 @@ export function createEditorSourceEditions(
       }
       let candidate: Edition | undefined;
       try {
-        candidate = await trackJob("preview", () => active.build(before, latest, adapted));
+        candidate = await trackJob("preview", () =>
+          active.build(before, personal ? undefined : latest, adapted),
+        );
         if (applyWorkspace !== undefined) {
           await verify(candidate);
           if (before !== (await active.snapshot()))
             throw new Error("The draft changed during the build.");
-          await keep(state, candidate);
+          if (personal) await verify(state.saved);
+          if (personal && (await active.stagedFiles()))
+            throw new Error("Staged files changed during the build.");
+          await keep(state, personal ? { ...candidate, personal: true } : candidate);
         } else {
           await publish(state, { ...state, preview: candidate });
           previewing.add(id);
@@ -4450,6 +4494,7 @@ export function createEditorSourceEditions(
       checkpoints,
       saveCheckpoint,
       restoreCheckpoint,
+      personalEdition: async () => personalEdition(await read()),
       upgrade,
       nativeBaseChanged,
       inspectPackageStatus,
@@ -4614,6 +4659,10 @@ export function createEditorSourceEditions(
       serial(id, () => appManager(id).rollback(failedUpgrade)),
     checkpoints: (id: string) => serial(id, () => appManager(id).checkpoints()),
     saveCheckpoint: (id: string) => serial(id, () => appManager(id).saveCheckpoint()),
+    personalEdition: (id: string) =>
+      serial(id, () => appManager(id).personalEdition(), { preemptOriginal: false }),
+    restorePersonal: (id: string, edition: PersonalEdition, expectedPatch: string) =>
+      serial(id, () => appManager(id).restoreCheckpoint({ edition, expectedPatch })),
     restoreCheckpoint: (id: string, checkpointId: string) =>
       serial(id, () => appManager(id).restoreCheckpoint(checkpointId)),
     upgrade: (id: string, automatic = false) => serial(id, () => appManager(id).upgrade(automatic)),

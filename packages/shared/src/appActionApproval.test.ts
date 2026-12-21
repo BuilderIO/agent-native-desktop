@@ -383,6 +383,13 @@ describe("summarizeAgentNativeToolCall and splitApprovalSummaryDetail", () => {
         "Update t3 (sidebar).",
       ],
       [{ target: "mac_app", action: "install" }, "Install the Mac app."],
+      [{ target: "personal", app: "t3", action: "install" }, "Sync t3 privately across Macs."],
+      [{ target: "personal", app: "t3", action: "restore" }, "Restore t3 from your account."],
+      [{ target: "personal", app: "t3", action: "status" }, "Check private sync for t3."],
+      [
+        { target: "personal", app: "t3", action: "uninstall" },
+        "Delete only the private copy of t3 from your account.",
+      ],
       [{ target: "t3", action: "update" }, "Update T3."],
       [{ target: "mac_app", action: "open" }, "Open the Mac app."],
       [{ target: "t3_mods", action: "update" }, "Update T3 mods."],

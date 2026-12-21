@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 const mocks = vi.hoisted(() => ({
   productionBuild: vi.fn(),
+  personal: vi.fn(),
   source: vi.fn(),
   runT3Update: vi.fn(),
   confirm: vi.fn(),
@@ -9,6 +10,7 @@ const mocks = vi.hoisted(() => ({
   install: vi.fn(),
 }));
 
+vi.mock("./personalLibrary", () => ({ managePersonalApp: mocks.personal }));
 vi.mock("./sourceClient", () => ({
   productionBuild: mocks.productionBuild,
   hasT3: true,
@@ -53,6 +55,19 @@ describe("manageApp", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     vi.unstubAllGlobals();
+  });
+
+  it("only requests a private copy change from the visible chat and respects a decline", async () => {
+    const request = { target: "personal", app: "t3", action: "uninstall" } as const;
+    const declined = { status: "declined", message: "Declined" };
+    mocks.personal.mockResolvedValue(declined);
+    expect(await manageApp({ ...request, onScreen: () => false })).toMatchObject({
+      status: "unavailable",
+    });
+    expect(mocks.personal).not.toHaveBeenCalled();
+    expect(await manageApp({ ...request, onScreen: () => true })).toEqual(declined);
+    expect(mocks.personal).toHaveBeenCalledWith("t3", "uninstall");
+    expect(mocks.source).not.toHaveBeenCalled();
   });
 
   describe("mac_app", () => {
