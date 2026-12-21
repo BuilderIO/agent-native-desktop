@@ -14,6 +14,7 @@ import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 
+import * as ServerConfig from "../config.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as AnalyticsService from "./AnalyticsService.ts";
 import { modelLabel } from "./ProviderDimensions.ts";
@@ -122,6 +123,9 @@ describe("provider usage reporting", () => {
             Layer.mock(ProviderRegistry.ProviderRegistry)({
               getProviders: Effect.succeed(providers),
             }),
+            Layer.mock(ServerConfig.ServerConfig)({
+              mode: "web",
+            } as ServerConfig.ServerConfig["Service"]),
           ),
         ),
       );

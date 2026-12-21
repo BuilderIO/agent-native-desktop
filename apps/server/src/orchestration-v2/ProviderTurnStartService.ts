@@ -57,6 +57,7 @@ import {
 } from "../workspace/restoreMissingWorktree.ts";
 import type * as TaskFolders from "../workspace/TaskFolders.ts";
 import * as EventSink from "./EventSink.ts";
+import { findEligibleImmediatePriorRun } from "../telemetry/PrecisionShadowReview.ts";
 import * as ProviderUsageAnalytics from "../telemetry/ProviderUsageAnalytics.ts";
 import * as ContextHandoffService from "./ContextHandoffService.ts";
 import { canForkBusySourceNatively, isActiveRun } from "./CommandPolicy.ts";
@@ -2641,6 +2642,33 @@ export const layer: Layer.Layer<
       if (!runningWrite.committed) {
         return;
       }
+      yield* turnAnalytics
+        .nextHumanTurnStarted(() => {
+          const shadowPrior = findEligibleImmediatePriorRun({
+            thread: projection.thread,
+            runs: projection.runs,
+            currentRun: run,
+            currentAttempt: attempt,
+            currentRunTurnItems: projection.turnItems,
+            currentMessage: message,
+          });
+          if (shadowPrior === undefined) return;
+          return {
+            threadId: projection.thread.id,
+            priorRunId: shadowPrior.priorRunId,
+            priorUserMessageId: shadowPrior.priorUserMessageId,
+            nextMessageText: message.text,
+            loadPriorRun: () =>
+              projectionStore
+                .getThreadRecords(projection.thread.id, ["messages", "turnItems"], {
+                  messageRunIds: [shadowPrior.priorRunId],
+                  turnItemRunId: shadowPrior.priorRunId,
+                  turnItemTypes: ["user_message", "assistant_message", "file_change"],
+                })
+                .pipe(Effect.orElseSucceed(() => null)),
+          };
+        })
+        .pipe(Effect.ignoreCause);
       // Delegated (app_owned) children run their own runs; getTurnStartContext selects only routable provider-native routes.
       const { routableSubagents } = projection;
       const persistHandoff = Effect.fn("ProviderTurnStartService.persist")(function* (

@@ -1523,6 +1523,7 @@ function makeLocalCommandHarness(input: {
           turnCompleted: () => Effect.void,
           turnItemObserved: () => Effect.void,
           runSettled: (report) => Effect.sync(() => void settledRuns.push(report.status)),
+          nextHumanTurnStarted: () => Effect.void,
         }),
         Layer.mock(RuntimePolicy.RuntimePolicyV2)({
           resolve: resolveRuntimePolicy,

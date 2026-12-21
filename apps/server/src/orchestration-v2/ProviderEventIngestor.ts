@@ -27,6 +27,7 @@ import * as SqlError from "effect/sql/SqlError";
 
 import { AgentScope } from "@t3tools/shared/AgentScope";
 import { modelSelectionsEqual } from "@t3tools/shared/model";
+import { extractShadowItemMetadata } from "../telemetry/PrecisionShadowReview.ts";
 import {
   ProviderTurnAnalytics,
   type ProviderTurnAnalyticsContext,
@@ -954,6 +955,7 @@ export const layer: Layer.Layer<
                         runId: input.event.turnItem.runId,
                         threadId: input.event.turnItem.threadId,
                       },
+                      shadow: extractShadowItemMetadata(input.event.turnItem),
                     }),
               ),
               (effect) =>
