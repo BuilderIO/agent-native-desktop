@@ -11,6 +11,7 @@ import { subscribeAppActive } from "../../lib/appState";
 import { useEnvironmentPreviewTunnelOff } from "../../state/entities";
 import { useEnvironmentScope, useEnvironmentSessionId } from "../../state/session";
 import { useMacHandoff, usePairedMacs } from "../mac-handoff/macHandoffState";
+import { editOnMac } from "./editorCompanion";
 import type { PairedMacDestination } from "../mac-handoff/pairedMacs";
 
 type SourceProps = {
@@ -41,8 +42,7 @@ function MacSource({ mac, id, name, onSelect }: SourceProps & { mac: PairedMacDe
   const settings = () =>
     navigation.navigate("SettingsEnvironmentDetail", { environmentId: mac.environmentId });
   const ask = async () => {
-    const { openMacAppTask } = await import("../prompt-links/newTaskPromptLink");
-    await openMacAppTask(
+    await editOnMac(
       mac.environmentId,
       gt`Find my saved copy of ${{ app: name }} in Agent Native on this Mac and help me open it on my phone. Keep my changes private. If you can’t find it, stop before installing or replacing anything.`,
     );

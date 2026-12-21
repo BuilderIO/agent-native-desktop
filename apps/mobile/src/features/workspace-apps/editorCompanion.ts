@@ -24,3 +24,8 @@ export function editorApp(target: EditorTarget) {
     editor: target,
   };
 }
+
+export async function editOnMac(macId: EnvironmentId, text: string) {
+  const { openMacAppTask } = await import("../prompt-links/newTaskPromptLink");
+  await openMacAppTask(macId, text);
+}

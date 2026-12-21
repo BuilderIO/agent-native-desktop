@@ -2,8 +2,7 @@ import { useControlTheme } from "../../components/ui/useControlTheme";
 import { EDITOR_BACKGROUND_SCRIPT } from "./appPageReveal";
 import { setAppBackgroundColor } from "./appViewSurface";
 import { EditorLaunch } from "./EditorLaunch";
-import { editorApp, type EditorTarget } from "./editorCompanion";
-import type { EnvironmentId } from "@t3tools/contracts";
+import { editOnMac, editorApp, type EditorTarget } from "./editorCompanion";
 import { MacAppView } from "./MacApps";
 import { useNavigation, type StaticScreenProps } from "@react-navigation/native";
 import { T, useGT } from "gt-react-native";
@@ -25,11 +24,6 @@ import { CompositionGuides } from "./CompositionGuides";
 import { launcherEnabled } from "./launcherEnabled";
 import { editors, webApps } from "./launcherEditors";
 import { useLauncherEditors } from "./useLauncherEditors";
-
-async function editOnMac(macId: EnvironmentId, text: string) {
-  const { openMacAppTask } = await import("../prompt-links/newTaskPromptLink");
-  await openMacAppTask(macId, text);
-}
 
 async function chooseReference() {
   const end = beginForegroundHandoff();
