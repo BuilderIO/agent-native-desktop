@@ -1,3 +1,4 @@
+import { useBackgroundAction } from "./backgroundAction";
 import { BackgroundChat } from "./BackgroundChat";
 import { requestT3Update } from "./t3Update";
 import { AppOptionsMenu } from "./AppOptionsMenu";
@@ -27,6 +28,7 @@ import { source, supportsProductionBuild, productionBuild } from "./sourceClient
 
 type Action = "install" | "update" | "open" | "remove";
 const macName = "T3 (Custom)";
+const macUpdate = { appId: "t3", action: "update", modId: "mac" } as const;
 
 /** App actions share one overflow menu, separate from window layout. */
 export function ManagedAppMenu({
@@ -108,14 +110,14 @@ export function ManagedAppMenu({
     >
       {appId === "t3" ? (
         open && (
-          <>
+          <T3Menu>
             <T3Actions mac={showMacActions} setBusy={setBusy} builds={buildItems}>
               {history?.compare}
               {history?.item}
               {editing?.items}
             </T3Actions>
             {storeActions}
-          </>
+          </T3Menu>
         )
       ) : (
         <>
@@ -197,6 +199,22 @@ function BuildActions({
   );
 }
 
+function T3Menu({ children }: { readonly children: ReactNode }) {
+  const gt = useGT();
+  if (!useBackgroundAction(macUpdate)?.running) return children;
+  // The agent may be waiting for input. Keep its chat reachable without
+  // allowing a second install, rebuild or launch over the pending sync.
+  return (
+    <>
+      <MenuItem disabled>
+        <ClockIcon />
+        {gt`Updating ${{ name: macName }}…`}
+      </MenuItem>
+      <BackgroundChat menu {...macUpdate} />
+    </>
+  );
+}
+
 function T3Actions({
   setBusy,
   mac,
@@ -224,9 +242,15 @@ function T3Actions({
   }, [mac]);
   async function run(action: Action) {
     setBusy(true);
+    let released = false;
+    function releaseMenu() {
+      if (released) return;
+      released = true;
+      setBusy(false);
+    }
     try {
       if (action === "update") {
-        const result = await requestT3Update("mac");
+        const result = await requestT3Update("mac", releaseMenu);
         if (result.status === "busy")
           toastManager.add({ type: "info", title: gt`Mac app will update when idle` });
         else if (result.status !== "ok" && result.status !== "declined")
@@ -258,7 +282,7 @@ function T3Actions({
         description: message || undefined,
       });
     }
-    setBusy(false);
+    releaseMenu();
   }
 
   const installed = app?.enabled;
@@ -321,7 +345,7 @@ function T3Actions({
           {gt`Install ${{ name: macName }}`}
         </MenuItem>
       )}
-      {mac && <BackgroundChat menu appId="t3" action="update" modId="mac" />}
+      {mac && <BackgroundChat menu {...macUpdate} />}
       {children}
       <AdvancedMenuItems appId="t3">
         {builds}

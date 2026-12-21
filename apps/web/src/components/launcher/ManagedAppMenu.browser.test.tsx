@@ -1,5 +1,5 @@
-import "../../../test/modUpdateAgent";
 import "~/index.css";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts";
 import { GTProvider } from "gt-react";
 import { expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
@@ -11,6 +11,11 @@ import { WindowModeMenu } from "./WindowModeMenu";
 import { publishExcalidrawEditionControls } from "./excalidrawEditionControls";
 
 const mocks = vi.hoisted(() => ({
+  action: vi.fn((request: Parameters<typeof import("./backgroundAction").runBackgroundAction>[0]) =>
+    request.execute(new AbortController().signal),
+  ),
+  running: false,
+  openChat: vi.fn(async () => true),
   toast: vi.fn(),
   build: vi.fn(async (_id: string, _command: string) => ({
     building: false,
@@ -20,6 +25,12 @@ const mocks = vi.hoisted(() => ({
   call: vi.fn(
     async (_request: { action: string; enabled?: boolean }) => ({}) as Record<string, unknown>,
   ),
+}));
+vi.mock("./backgroundAction", async (original) => ({
+  ...(await original<typeof import("./backgroundAction")>()),
+  useBackgroundAction: () => (mocks.running ? { running: true } : null),
+  runBackgroundAction: mocks.action,
+  openBackgroundAction: mocks.openChat,
 }));
 vi.mock("../ui/toast", () => ({ toastManager: { add: mocks.toast } }));
 vi.mock("./sourceClient", () => ({
@@ -144,6 +155,42 @@ it("offers one confirmed update when both T3 and the Mac copy are behind", async
   } finally {
     off();
   }
+});
+
+it("keeps the update chat reachable while T3 waits for the Mac app agent", async () => {
+  await using _view = await setup("t3", { installed: true, onDesktop: false });
+  const done = Promise.withResolvers<void>();
+  const started = Promise.withResolvers<void>();
+  mocks.action.mockImplementationOnce(async (request) => {
+    mocks.running = true;
+    request.onThread?.({
+      environmentId: EnvironmentId.make("local"),
+      threadId: ThreadId.make("mac-action"),
+    });
+    started.resolve();
+    await done.promise;
+    return request.execute(new AbortController().signal);
+  });
+  await trigger().click();
+  await item("Update T3 (Custom)").click();
+  await started.promise;
+  try {
+    await menuClosed();
+    expect(trigger().element()).toBeEnabled();
+    await trigger().click();
+    await expect.element(item("Updating T3 (Custom)…")).toHaveAttribute("aria-disabled", "true");
+    await item("Open chat").click();
+    expect(mocks.openChat).toHaveBeenCalledWith(
+      { appId: "t3", action: "update", modId: "mac" },
+      expect.anything(),
+    );
+  } finally {
+    mocks.running = false;
+    done.resolve();
+  }
+  await vi.waitFor(() =>
+    expect(mocks.call).toHaveBeenCalledWith({ action: "standaloneOpen", background: true }),
+  );
 });
 
 it("distinguishes a pending Mac update from an active session waiting for idle", async () => {
