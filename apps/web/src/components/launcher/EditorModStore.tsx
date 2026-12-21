@@ -27,7 +27,7 @@ import { InstalledMod, artworkRank, currentT3Revision, reviewedT3Id } from "./T3
 import { SidebarModCard, sidebarListing } from "./SidebarModCard";
 import { useGT, useMessages } from "gt-react";
 import { ChevronLeftIcon, ChevronRightIcon, XIcon, SearchIcon, PencilIcon } from "lucide-react";
-import { type ReactNode, useId, useRef, useState } from "react";
+import { type ReactNode, useRef, useState } from "react";
 import { Button } from "../ui/button";
 import { toastManager } from "../ui/toast";
 import {
@@ -261,7 +261,7 @@ export function EditorModStore(props: Props & { fullPane?: boolean }) {
           sidebar
           appId={app.id}
           mod={mod}
-          busy={external && (restoring || editing)}
+          busy={external && (restoring || (!steps && editing))}
         />,
       );
     }
@@ -283,12 +283,7 @@ export function EditorModStore(props: Props & { fullPane?: boolean }) {
     );
   }
   cardsInOrder.push(...installedCards);
-  const railId = useId();
-  const [expanded, expand] = useState(false);
-  const { rail, onScroll, previous, next } = usePaging(
-    steps && !expanded ? cardsInOrder.length : 0,
-    title,
-  );
+  const { rail, onScroll, previous, next } = usePaging(steps ? cardsInOrder.length : 0, title);
   async function customize(idea: SetupSubmission) {
     if (preparing || editing) return;
     if (available) return requestModIdea(app.id, idea);
@@ -323,17 +318,8 @@ export function EditorModStore(props: Props & { fullPane?: boolean }) {
                   : gt`Choose the features you’d like to add.`}
               </p>
             </div>
-            {(expanded || next) && (
+            {next && (
               <div className="flex shrink-0 items-center gap-1 self-start">
-                <Button
-                  size="sm"
-                  variant="ghost-muted"
-                  aria-controls={railId}
-                  aria-expanded={expanded}
-                  onClick={() => expand(!expanded)}
-                >
-                  {expanded ? gt`Show less` : gt`View all mods`}
-                </Button>
                 {previous}
                 {next}
               </div>
@@ -414,6 +400,7 @@ export function EditorModStore(props: Props & { fullPane?: boolean }) {
       )}
       <div
         hidden={!browsing}
+        inert={steps && editing}
         className={steps ? "mt-4" : "min-h-0 flex-1 overflow-y-auto px-4 pb-4"}
       >
         <ModCollection setup={!!steps}>
@@ -444,17 +431,11 @@ export function EditorModStore(props: Props & { fullPane?: boolean }) {
           >
             {steps && cardsInOrder.length > 0 ? (
               <div
-                id={railId}
                 role="region"
                 aria-label={title}
                 ref={rail}
                 onScroll={onScroll}
-                className={cn(
-                  "col-span-full grid min-w-0 gap-4 py-1 [&>*]:min-w-0",
-                  expanded
-                    ? "grid-cols-1 @[580px]/native:grid-cols-2 @[840px]/native:grid-cols-3"
-                    : "snap-x snap-mandatory auto-cols-[88%] grid-flow-col overflow-x-auto motion-safe:scroll-smooth [scrollbar-width:none] @[580px]/native:auto-cols-[calc((100%-1rem)/2)] @[840px]/native:auto-cols-[calc((100%-2rem)/3)] [&>*]:snap-start",
-                )}
+                className="col-span-full grid min-w-0 gap-4 py-1 [&>*]:min-w-0 snap-x snap-mandatory auto-cols-[88%] grid-flow-col overflow-x-auto motion-safe:scroll-smooth [scrollbar-width:none] @[580px]/native:auto-cols-[calc((100%-1rem)/2)] @[840px]/native:auto-cols-[calc((100%-2rem)/3)] [&>*]:snap-start"
               >
                 {cardsInOrder}
               </div>
@@ -487,7 +468,8 @@ export function EditorModStore(props: Props & { fullPane?: boolean }) {
                 />
               </div>
             )}
-            {external &&
+            {!steps &&
+              external &&
               tab &&
               host.nativeStatus?.installed &&
               host.nativeStatus.verified &&
@@ -549,17 +531,19 @@ export function EditorModStore(props: Props & { fullPane?: boolean }) {
       {!steps && header}
       {steps ? (
         <div className="min-h-0 flex-1 overflow-y-auto scrollbar-gutter-both">
-          <div className="mx-auto max-w-5xl px-4 py-5 @lg/native:px-8">
+          <div data-store-steps="" className="mx-auto max-w-5xl px-4 py-5 @lg/native:px-8">
             <SetupNavigation id={app.id} />
             <Step number={1} done={!preparing}>
-              <NativePaneAction
-                app={app}
-                state={host.nativeStatus}
-                preparing={!!preparing}
-                resume={resume}
-                open={onGoToApp}
-                restoring={restoring || editing}
-              />
+              <div inert={editing}>
+                <NativePaneAction
+                  app={app}
+                  state={host.nativeStatus}
+                  preparing={!!preparing}
+                  resume={resume}
+                  open={onGoToApp}
+                  restoring={restoring}
+                />
+              </div>
             </Step>
             {hasChoices && (
               <Step number={2}>

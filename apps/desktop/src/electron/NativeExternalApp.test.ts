@@ -877,6 +877,7 @@ describe("createNativeExternalApps", () => {
     expect(session.workspace).toBe(apps.profileDir("ghostty"));
     expect(session.prompt).toContain("user.ghostty");
     expect(session.status.canRollbackEdit).toBe(true);
+    expect((await apps.status("ghostty")).hasProfileChanges).toBe(false);
     expect(session.status.profileEditId).toBeTruthy();
     await expect(apps.rollbackEdit("ghostty", "older-edit")).rejects.toThrow(/changed/);
     expect((await apps.status("ghostty")).canRollbackEdit).toBe(true);
@@ -884,7 +885,9 @@ describe("createNativeExternalApps", () => {
     // Simulate agent prompt edit modifying user.ghostty
     await NodeFSP.writeFile(userConfig, "theme = catppuccin-mocha\nbackground-opacity = 0.92\n");
 
+    expect((await apps.status("ghostty")).hasProfileChanges).toBe(true);
     const restored = await apps.rollbackEdit("ghostty", session.status.profileEditId);
+    expect((await apps.status("ghostty")).hasProfileChanges).toBe(false);
     expect(restored.canRollbackEdit).toBe(false);
     const reopened = createNativeExternalApps(root, true, makeRunner("ghostty"));
     expect((await reopened.status("ghostty")).restoredEditId).toBe(session.status.profileEditId);

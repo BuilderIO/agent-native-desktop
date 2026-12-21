@@ -1230,7 +1230,9 @@ it.each([
           installed: id === target && installed,
           verified: true,
           source: id === "zen" ? "system" : "managed",
-          canRollbackEdit: installed && id !== "ghostty",
+          canRollbackEdit: installed,
+          profileEditId: "prepared",
+          hasProfileChanges: installed && id === "zed",
           version: "1",
           mods: [{ id: "quiet", name: "Quiet mode", summary: "Hide distractions", enabled: false }],
         },
@@ -1320,8 +1322,7 @@ it.each([
         ).toBe(modsTop);
         expect(button("Get Quiet mode").element()).toBe(mod);
       }
-      if (id === "zed") await expect.element(button("Undo prompt edits")).toBeEnabled();
-      else expect(button("Undo prompt edits").query()).toBeNull();
+      expect(button("Undo prompt edits").query()).toBeNull();
       if (id !== "zed") expect(screen.getByText(/· Custom/).query()).toBeNull();
       else await expect.element(screen.getByText(/· Custom/)).toBeVisible();
       expect(launches).toBe(initialLaunches);

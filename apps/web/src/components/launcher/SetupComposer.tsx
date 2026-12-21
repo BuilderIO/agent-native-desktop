@@ -3,7 +3,7 @@ import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { AuthOrchestrationOperateScope, type ServerProvider } from "@t3tools/contracts";
 import * as Option from "effect/Option";
 import { useGT } from "gt-react";
-import { useRef, useState, useLayoutEffect } from "react";
+import { useEffect, useRef, useState, useLayoutEffect, useSyncExternalStore } from "react";
 import {
   composerDraftHasUserContent,
   DraftId,
@@ -12,6 +12,7 @@ import {
 } from "~/composerDraftStore";
 import { useEnvironmentSettings } from "~/hooks/useSettings";
 import { useTheme } from "~/hooks/useTheme";
+import { subscribeConnectAi, visibleConnectAi } from "~/lib/connectAi";
 import { LauncherSetupContext } from "~/lib/appLauncher";
 import { newThreadId } from "~/lib/utils";
 import { isProviderInstancePickerReady, providerInstanceEntriesFor } from "~/providerInstances";
@@ -29,7 +30,7 @@ import { environmentFileAttachmentBytes } from "../chat/composerAttachmentFiles"
 import { ComposerSurface } from "../chat/ComposerSurface";
 import { ExpandedImageDialogHost, openExpandedImagePreview } from "../chat/ExpandedImageDialog";
 import { toastManager } from "../ui/toast";
-import { connectForCustomization } from "./installSession";
+import { connectForCustomization, hasAppProvider } from "./installSession";
 import { editors, saveSetupDraft } from "./library";
 import { preferredAppChoice } from "./sourceAgent";
 import type { SetupSubmission } from "./useSourceChat";
@@ -43,7 +44,17 @@ type Props = {
 
 export function CustomizationPrompt(props: Props) {
   const environment = useEnvironment(useAtomValue(localEnvironmentIdAtom));
-  if (!environment) return null;
+  const [entrance, setEntrance] = useState(() => {
+    const transition = document.activeViewTransition;
+    return transition?.types.has("store-get") ? transition : null;
+  });
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Mount the rich text editor after the Store header finishes moving.
+  useEffect(() => {
+    if (!entrance) return;
+    const done = () => setEntrance(null);
+    void entrance.finished.then(done, done);
+  }, [entrance]);
+  if (!environment || entrance) return null;
   return <SetupComposer key={props.appId} {...props} environment={environment} />;
 }
 
@@ -87,8 +98,21 @@ function SetupComposer({
     .map((entry) => entry.snapshot) as ServerProvider[];
   const config = useAtomValue(environmentServerConfigsAtom).get(environmentId);
   const name = editors.find((app) => app.id === appId)?.name ?? appId;
-  const connect = () => {
-    void connectForCustomization(appId, name);
+  const shell = useRef<HTMLDivElement>(null);
+  // Keep Connect AI mounted as the popover anchor even if the account
+  // becomes available before the user finishes the sign-in flow.
+  const picking = useSyncExternalStore(subscribeConnectAi, () => {
+    const request = visibleConnectAi();
+    return request?.appId === appId && !!request.anchor;
+  });
+  const connecting = useRef(false);
+  const connect = async () => {
+    if (connecting.current) return false;
+    connecting.current = true;
+    const anchor = shell.current?.querySelector<HTMLElement>("[data-chat-provider-unavailable]");
+    return connectForCustomization(appId, name, anchor ?? undefined).finally(() => {
+      connecting.current = false;
+    });
   };
   const focus = () => composer.current?.focusAtEnd();
   const canOperate = useEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
@@ -103,6 +127,7 @@ function SetupComposer({
     <BackgroundThreadContext value>
       <LauncherSetupContext value="customize">
         <ComposerSurface.Shell
+          ref={shell}
           data-setup-composer=""
           className="mx-0 max-w-2xl"
           inert={busy}
@@ -164,7 +189,7 @@ function SetupComposer({
               runtimeMode={runtimeMode}
               defaultRuntimeMode={settings.defaultRuntimeMode}
               lockedProvider={null}
-              providerStatuses={providers}
+              providerStatuses={picking ? [] : providers}
               providerCatalogKnown={!!serverConfig}
               activeProjectDefaultModelSelection={preferredAppChoice(config)?.selection}
               activeThreadModelSelection={null}
@@ -198,11 +223,19 @@ function SetupComposer({
               editingQueuedAttachments={null}
               onRemoveEditingQueuedAttachment={noop}
               onCompactContext={noop}
-              onSend={(e) => {
+              onSend={async (e) => {
                 e?.preventDefault();
                 const data = composer.current?.getSendContext();
                 const current = useComposerDraftStore.getState().getComposerDraft(id);
                 if (!data || !current || !composerDraftHasUserContent(current) || disabled || busy)
+                  return;
+                // Keep the draft editable while choosing an account. Only resume the
+                // exact submission that opened the picker on this setup page.
+                if (!hasAppProvider() && !(await connect())) return;
+                if (
+                  !shell.current ||
+                  useComposerDraftStore.getState().getComposerDraft(id) !== current
+                )
                   return;
                 onContinue({
                   id,
@@ -225,8 +258,8 @@ function SetupComposer({
                   .setModelSelection(id, { instanceId, model }, { explicit: true });
                 if (options?.focusComposer !== false) focus();
               }}
-              onOpenProviderSetup={connect}
-              onConnectAi={connect}
+              onOpenProviderSetup={() => void connect()}
+              onConnectAi={() => void connect()}
               getModelDisabledReason={() => null}
               handleRuntimeModeChange={(mode) =>
                 useComposerDraftStore.getState().setRuntimeMode(id, mode)

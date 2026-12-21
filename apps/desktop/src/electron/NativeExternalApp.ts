@@ -2461,6 +2461,29 @@ async function inspectDirectoryRoot(dirPath: string, label: string): Promise<"di
   return "dir";
 }
 
+async function profileEntryChanged(live: string, saved: string): Promise<boolean> {
+  const stat = (path: string) =>
+    NodeFSP.lstat(path).catch((error: NodeJS.ErrnoException) => {
+      if (error.code === "ENOENT") return undefined;
+      throw error;
+    });
+  const [a, b] = await Promise.all([stat(live), stat(saved)]);
+  if (!a || !b) return a !== b;
+  if (a.isDirectory() && b.isDirectory()) {
+    const [before, after] = await Promise.all([NodeFSP.readdir(saved), NodeFSP.readdir(live)]);
+    if (before.length !== after.length) return true;
+    for (const name of before) {
+      if (await profileEntryChanged(NodePath.join(live, name), NodePath.join(saved, name)))
+        return true;
+    }
+    return false;
+  }
+  if (a.isSymbolicLink() && b.isSymbolicLink())
+    return (await NodeFSP.readlink(live)) !== (await NodeFSP.readlink(saved));
+  if (!a.isFile() || !b.isFile() || a.size !== b.size) return true;
+  return (await sha256File(live)) !== (await sha256File(saved));
+}
+
 function defaultSystemSearchPaths(manifest: NativeExternalManifest): readonly string[] {
   const paths: string[] = [];
   for (const name of manifest.systemAppNames) {
@@ -2684,7 +2707,21 @@ function createSingleNativeExternalApp(
     );
   }
 
-  async function statusImpl(): Promise<NativeExternalAppStatus> {
+  // Preparing a chat takes a backup even when the user only asks a question.
+  async function profileChanged() {
+    for (const name of [...manifest.editableFiles, ...(manifest.editableDirs ?? [])]) {
+      if (
+        await profileEntryChanged(
+          NodePath.join(editableWorkspace, name),
+          NodePath.join(backupDir, name),
+        )
+      )
+        return true;
+    }
+    return false;
+  }
+
+  async function statusImpl(): Promise<NativeExternalAppStatus & { hasProfileChanges: boolean }> {
     const [state, detected, running, backupExists] = await Promise.all([
       readState(),
       supported ? detectInstall() : Promise.resolve(null),
@@ -2692,6 +2729,7 @@ function createSingleNativeExternalApp(
       hasBackup(),
     ]);
     const enabledSet = new Set(state.enabledMods);
+    const canRollbackEdit = Boolean(manifest.editPrompt && state.canRollbackEdit && backupExists);
     return {
       id: manifest.id,
       supported,
@@ -2705,7 +2743,8 @@ function createSingleNativeExternalApp(
       running: Boolean(running),
       profileDir,
       editableWorkspace: manifest.editPrompt ? editableWorkspace : "",
-      canRollbackEdit: Boolean(manifest.editPrompt && state.canRollbackEdit && backupExists),
+      canRollbackEdit,
+      hasProfileChanges: canRollbackEdit && (await profileChanged().catch(() => false)),
       ...(state.profileEditId && { profileEditId: state.profileEditId }),
       ...(state.restoredEditId && { restoredEditId: state.restoredEditId }),
       enabledMods: state.enabledMods,

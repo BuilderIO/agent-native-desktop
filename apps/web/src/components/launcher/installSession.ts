@@ -379,6 +379,7 @@ async function prompt(
   >,
   signal: AbortSignal,
   customize = false,
+  anchor?: HTMLElement,
 ) {
   const environmentId = readPrimaryEnvironmentId();
   if (!environmentId || signal.aborted) return;
@@ -402,12 +403,7 @@ async function prompt(
   requestConnectAi({
     environmentId,
     appId: session.appId,
-    why:
-      session.modName || customize
-        ? m(msg("An agent can change code or settings in your copy of the app."))
-        : session.repairRequested
-          ? m(msg("An agent can finish setting up the app from its source code."))
-          : undefined,
+    anchor,
     context: session.modName
       ? m(msg("Connect AI to add mods"))
       : customize
@@ -1331,7 +1327,7 @@ export function startCatalogInstall(
 }
 export type CatalogInstall = ReturnType<typeof startCatalogInstall>;
 
-export async function connectForCustomization(appId: string, name: string) {
+export async function connectForCustomization(appId: string, name: string, anchor?: HTMLElement) {
   if (hasAppProvider()) return true;
-  return !!(await prompt({ appId, name }, new AbortController().signal, true));
+  return !!(await prompt({ appId, name }, new AbortController().signal, true, anchor));
 }
