@@ -198,6 +198,9 @@ const wslDistroFamily = (distroName: string): string | undefined => {
 export class AnalyticsService extends Context.Service<
   AnalyticsService,
   {
+    /** Whether telemetry consent and install identity currently allow recording events. */
+    readonly isEnabled: Effect.Effect<boolean>;
+
     /** Whether the event was queued to send; false when telemetry is off. */
     readonly record: (
       event: string,
@@ -736,12 +739,17 @@ export const make = Effect.gen(function* () {
     flush.pipe(Effect.timeout(SHUTDOWN_FLUSH_TIMEOUT), Effect.ignore),
   );
 
+  const isEnabled: AnalyticsService["Service"]["isEnabled"] = Effect.map(
+    telemetryEnabled,
+    (enabled) => enabled && Boolean(distinctId),
+  );
+
   const recordingConfig: AnalyticsService["Service"]["recordingConfig"] = Effect.gen(function* () {
     if (posthogApiKey === undefined || !distinctId || !(yield* telemetryEnabled)) return null;
     return { apiKey: posthogApiKey, host: posthogHost, distinctId };
   });
 
-  return AnalyticsService.of({ record, flush, recordOwners, recordingConfig });
+  return AnalyticsService.of({ isEnabled, record, flush, recordOwners, recordingConfig });
 });
 
 export const layer = Layer.effect(AnalyticsService, make);
