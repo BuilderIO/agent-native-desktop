@@ -101,12 +101,17 @@ function makeTurn() {
   return Atom.make({
     projection: {
       runs: [] as { id?: string; userMessageId: string; status: string; queueHeld?: boolean }[],
-      turnItems: [] as { runId: string; type: string; toolName?: string }[],
+      turnItems: [] as {
+        runId: string;
+        type: string;
+        toolName?: string;
+        failure?: { class: string; retryable: boolean; message: string };
+      }[],
     },
   });
 }
 const nextThread = () => ({ environmentId: local, threadId: ThreadId.make("install-" + ++active) });
-function end(threadId: string, status = "completed", tools: string[] = []) {
+function end(threadId: string, status = "completed", tools: string[] = [], failureClass?: string) {
   const turn = sendTurn.mock.calls.findLast(([ref]) => ref.threadId === threadId)!;
   if (!controls.has(threadId)) controls.set(threadId, makeTurn());
   appAtomRegistry.set(controls.get(threadId)!, {
@@ -114,7 +119,13 @@ function end(threadId: string, status = "completed", tools: string[] = []) {
       runs: [{ id: "run", userMessageId: turn[3].messageId, status }],
       turnItems: [
         ...tools.map((toolName) => ({ runId: "run", type: "dynamic_tool", toolName })),
-        { runId: "run", type: "assistant_message" },
+        failureClass
+          ? {
+              runId: "run",
+              type: "error",
+              failure: { class: failureClass, retryable: true, message: "/Users/private" },
+            }
+          : { runId: "run", type: "assistant_message" },
       ],
     },
   });
@@ -207,13 +218,23 @@ it.each([
   "stop",
   "creation failure",
   "failed turn",
+  "transport recovery",
+  "transport exhausted",
+  "usage limit",
+  "tool before failure",
   "rejected send",
   "repair",
   "success",
 ])("measures one catalog Get from accepted selection through %s", async (scenario) => {
   using _agent = setupAgent();
   using capture = captureInstalls();
-  const app = editors.find((entry) => entry.id === "opendaw")!;
+  const id =
+    scenario === "transport recovery"
+      ? "openpencil"
+      : scenario === "transport exhausted"
+        ? "opendesign"
+        : "opendaw";
+  const app = editors.find((entry) => entry.id === id)!;
   const thread = nextThread();
   const clock = vi.spyOn(Date, "now").mockReturnValue(1_000);
   connected = false;
@@ -236,7 +257,22 @@ it.each([
       await vi.waitFor(() => expect(sendTurn).toHaveBeenCalledOnce());
       if (scenario === "stop") end(thread.threadId, "interrupted");
       if (scenario === "failed turn") end(thread.threadId, "failed");
-      if (scenario === "repair" || scenario === "success") {
+      const fail = () =>
+        end(
+          thread.threadId,
+          "failed",
+          scenario === "tool before failure" ? ["agent_native_app_get"] : [],
+          scenario === "usage limit" ? "usage_limit" : "transport_error",
+        );
+      if (scenario === "usage limit" || scenario === "tool before failure") fail();
+      if (scenario === "transport recovery" || scenario === "transport exhausted") {
+        fail();
+        await vi.waitFor(() => expect(sendTurn).toHaveBeenCalledTimes(2));
+        expect(sendTurn.mock.calls[1]![0]).toEqual(thread);
+        expect(source).not.toHaveBeenCalled();
+        if (scenario === "transport exhausted") fail();
+      }
+      if (scenario === "repair" || scenario === "success" || scenario === "transport recovery") {
         if (scenario === "repair") {
           source.mockResolvedValueOnce({
             setupIssue: "failed",
@@ -248,10 +284,23 @@ it.each([
           end(thread.threadId);
           await vi.waitFor(() => expect(sendTurn).toHaveBeenCalledTimes(2));
         }
-        source.mockResolvedValueOnce({ saved: true });
+        if (scenario === "transport recovery") {
+          source
+            .mockResolvedValueOnce({})
+            .mockResolvedValueOnce({
+              editionUrl: `t3code://${app.id}.artcraft.invalid/`,
+              activeVersion: "1.0",
+            })
+            .mockResolvedValueOnce({});
+        } else source.mockResolvedValueOnce({ saved: true });
         expect(await acquireFromChat(thread, app.id, "get", () => false)).toMatchObject({
           installed: true,
         });
+        if (scenario === "transport recovery") {
+          expect(
+            source.mock.calls.filter(([r]) => r.action === "editorInstall" && r.id === app.id),
+          ).toHaveLength(1);
+        }
         clock.mockReturnValue(7_000);
         end(thread.threadId);
       }
@@ -261,7 +310,7 @@ it.each([
   const outcome =
     scenario === "dismiss" || scenario === "stop"
       ? "install_cancelled"
-      : scenario === "repair" || scenario === "success"
+      : scenario === "repair" || scenario === "success" || scenario === "transport recovery"
         ? "installed"
         : "install_failed";
   expect(capture.events.map((event) => event.event)).toEqual([
@@ -269,6 +318,20 @@ it.each([
     "desktop.app." + outcome,
   ]);
   expect(atSetup).toEqual(["desktop.app.install_started"]);
+  if (scenario === "creation failure")
+    expect(capture.events[1]?.properties?.errorCategory).toBe("install_thread");
+  if (scenario === "rejected send")
+    expect(capture.events[1]?.properties?.errorCategory).toBe("turn_send");
+  if (
+    scenario === "transport exhausted" ||
+    scenario === "usage limit" ||
+    scenario === "tool before failure"
+  ) {
+    expect(sendTurn).toHaveBeenCalledTimes(scenario === "transport exhausted" ? 2 : 1);
+    expect(capture.events[1]?.properties?.errorCategory).toBe(
+      scenario === "usage limit" ? "usage_limit" : "transport_error",
+    );
+  }
   expect(capture.events[1]?.properties).toMatchObject({
     appId: app.id,
     source: "store",
