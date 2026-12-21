@@ -1,6 +1,14 @@
+import { useNavigateToLauncher } from "~/hooks/useNavigateToLauncher";
+import { threadSelection } from "~/launcherThreadTabs";
+import { connectForCustomization } from "./installSession";
+import { localWebEditWorkspace } from "./localWebClient";
+import { useSourceChat } from "./useSourceChat";
+import { useCopyToClipboard } from "~/hooks/useCopyToClipboard";
+import { appLink } from "./storeLinks";
+import { ShareIcon, CheckIcon } from "lucide-react";
 import { isExternalNativeApp } from "./nativeExternalClient";
 import { NativePaneAction } from "./NativeReloadBar";
-import { NativeCustomizeButton } from "./NativeExternalMods";
+import { CustomizationPrompt, NativeCustomizeButton } from "./NativeExternalMods";
 import { NativeRollback } from "./NativeRollback";
 import { hasLocalWebMods, useHostModCards } from "./LocalWebMods";
 import { NativeModCard } from "./NativeMods";
@@ -20,7 +28,18 @@ import { ChevronLeftIcon, ChevronRightIcon, XIcon, SearchIcon, PencilIcon } from
 import { type ReactNode, useRef, useState } from "react";
 import { Button } from "../ui/button";
 import { toastManager } from "../ui/toast";
-import { t3App, editors, canMatchTheme, toggleDrawer, toggleMod, useLibrary } from "./library";
+import {
+  requestModIdea,
+  selectLauncherPage,
+  setEditor,
+  usesLocalWeb,
+  t3App,
+  editors,
+  canMatchTheme,
+  toggleDrawer,
+  toggleMod,
+  useLibrary,
+} from "./library";
 import { modSummary } from "./ModArtwork";
 import { hasPendingGets } from "./reviewedGetQueue";
 import { ModCard, ModCollection, ModGrid, isPromoTile } from "./ModCard";
@@ -40,7 +59,11 @@ function useAppearanceMod() {
 
 type Props =
   | { tab: Parameters<typeof canMatchTheme>[0]; onGoToApp?: () => void }
-  | { preparing: Parameters<typeof canMatchTheme>[0]["app"]; onDismiss?: () => void }
+  | {
+      preparing: Parameters<typeof canMatchTheme>[0]["app"];
+      resume?: (() => void) | undefined;
+      onDismiss?: () => void;
+    }
   | {
       t3: {
         requested: SourceMod | null;
@@ -52,13 +75,60 @@ type Props =
       };
       renderTools: (mods: ReviewedMods, stayInTools: () => void) => ReactNode;
     };
+function Step({ number, done, children }: { number: number; done?: boolean; children: ReactNode }) {
+  return (
+    <section className="relative min-w-0 ps-9 pb-8 last:pb-0 not-last:before:absolute not-last:before:inset-s-3 not-last:before:top-8 not-last:before:bottom-2 not-last:before:border-s not-last:before:border-border @md/native:ps-11">
+      <span
+        aria-hidden
+        className={cn(
+          "absolute start-0 top-0 flex size-6 items-center justify-center rounded-full border text-xs font-medium",
+          number === 1 && "bg-foreground text-background",
+        )}
+      >
+        {done ? <CheckIcon className="size-3.5" /> : number}
+      </span>
+      {children}
+    </section>
+  );
+}
+
+function SetupNavigation({ id }: { id: string }) {
+  const gt = useGT();
+  const home = useNavigateToLauncher();
+  const link = appLink(id);
+  const { copyToClipboard, isCopied } = useCopyToClipboard<void>({});
+  return (
+    <div className="mb-5 flex items-center justify-between">
+      <Button
+        size="sm"
+        variant="ghost"
+        aria-label={gt`Back to Store`}
+        onClick={() => {
+          threadSelection.fromHome = null;
+          selectLauncherPage("store");
+          void home("store");
+        }}
+      >
+        <ChevronLeftIcon />
+        {gt`Store`}
+      </Button>
+      {link && (
+        <Button size="sm" variant="ghost-muted" onClick={() => copyToClipboard(link)}>
+          <ShareIcon />
+          {isCopied ? gt`Copied` : gt`Share`}
+        </Button>
+      )}
+    </div>
+  );
+}
+
 export function EditorModStore(props: Props & { fullPane?: boolean }) {
   const t3 = "t3" in props ? props.t3 : null;
   const tab = "tab" in props ? props.tab : null;
   const preparing = "preparing" in props ? props.preparing : null;
   const gt = useGT();
   const m = useMessages();
-  const { library } = useLibrary();
+  const { library, setupDraft, composeMod, panel, sideChat } = useLibrary();
   const app = tab?.photo
     ? editors.find((editor) => editor.id === "photocraft")!
     : (preparing ?? tab?.app ?? t3App);
@@ -96,6 +166,7 @@ export function EditorModStore(props: Props & { fullPane?: boolean }) {
   const showReopen = !pending && !!notice;
   // Keep the row hint when there is no actionable banner (for example, a photo copy).
   const hideReopen = pending || (showReopen && !tab?.photo && !t3);
+  const [expanded, expand] = useState(false);
   const [query, setQuery] = useState("");
   const count =
     listings.length +
@@ -193,98 +264,105 @@ export function EditorModStore(props: Props & { fullPane?: boolean }) {
   const showCustomFooter =
     browsing && !preparing && !tab?.photo && (available || (hasSource && app.web));
   const onGoToApp = "tab" in props ? props.onGoToApp : undefined;
-  return (
-    <aside
-      aria-label={title}
-      className={cn(
-        "flex w-(--launcher-pane) max-w-full shrink-0 flex-col border-l bg-background text-sm",
-        fullPane && "@container/native size-full border-l-0",
-        !fullPane && !t3 && "absolute inset-y-0 right-0 z-40 shadow-md md:static md:shadow-none",
-        !fullPane &&
-          tab &&
-          "@max-[680px]/editor:static @max-[680px]/editor:h-1/2 @max-[680px]/editor:w-full @max-[680px]/editor:border-t @max-[680px]/editor:border-l-0",
-      )}
-    >
-      {(external || (fullPane && preparing)) && (
-        <NativePaneAction
-          app={app}
-          state={host.nativeStatus}
-          preparing={!!preparing}
-          restoring={restoring || editing}
-        />
-      )}
-      <header className={cn("space-y-3 px-4 py-3", !fullPane && "border-b")}>
-        <div className="flex items-center gap-2">
-          {!browsing && (
-            <Button
-              variant="ghost"
-              size="icon-xs"
-              disabled={custom && t3?.busy}
-              ref={focusBack}
-              aria-label={gt`Back to mods`}
-              onClick={back}
-            >
-              <ChevronLeftIcon />
-            </Button>
-          )}
-          <h2 className="min-w-0 flex-1 truncate font-semibold tracking-tight">
-            {custom
-              ? gt`Custom mods`
-              : external && !preparing && browsing && host.mods.length > 0
-                ? gt`Customize ${{ name: app.name }} with mods`
-                : fullPane
-                  ? gt`Mods`
-                  : title}
-          </h2>
-          {external &&
-            tab &&
-            browsing &&
-            host.nativeStatus?.installed &&
-            host.nativeStatus.editableWorkspace && (
-              <NativeCustomizeButton
-                key={app.id}
-                state={host.nativeStatus}
-                appName={app.name}
-                mode="build"
-                disabled={restoring || pending}
-                onStatus={host.setStatus}
-                onBusyChange={setEditing}
-                onError={(title) => toastManager.add({ type: "error", title })}
-              />
+  const localEdit = usesLocalWeb(app.id);
+  const chat = useSourceChat(true);
+  const hasChoices = count > 0 || host.loading || reviewed.loading || reviewed.error || host.error;
+  const canCustomize = external ? !!host.nativeStatus?.editableWorkspace : available || localEdit;
+  const steps =
+    !!fullPane &&
+    browsing &&
+    (external ||
+      !!preparing ||
+      (!!onGoToApp && !tab?.photo && canCustomize && (!hasChoices || setupDraft?.id === app.id)));
+  async function customize(idea: string) {
+    if (preparing || editing) return;
+    if (available) return requestModIdea(app.id);
+    setEditing(true);
+    try {
+      if (!(await connectForCustomization(app.id, app.name))) return;
+      const { workspace, prompt } = await localWebEditWorkspace(app.id);
+      await chat(workspace, prompt, undefined, idea);
+      setEditor(app.id, true, { source: workspace });
+    } catch {
+      toastManager.add({
+        type: "error",
+        title: gt`Could not open the mod chat. Check your local server and try again.`,
+      });
+    } finally {
+      setEditing(false);
+    }
+  }
+  const resume = "preparing" in props ? props.resume : undefined;
+  const header = (
+    <header className={cn("space-y-3", !steps && "px-4 py-3", !fullPane && "border-b")}>
+      <div className="flex items-center gap-2">
+        {steps ? (
+          <div>
+            <div className="flex flex-wrap items-baseline gap-2">
+              <h2 className="text-lg font-semibold tracking-tight">{gt`Let’s add some mods`}</h2>
+              <span className="ms-1 text-xs font-normal tracking-normal text-muted-foreground">{gt`Optional`}</span>
+            </div>
+            <p className="mt-1 text-sm text-muted-foreground">
+              {preparing
+                ? gt`Choose now. Your mods will start when ${{ name: app.name }} is ready.`
+                : gt`Choose the features you’d like to add.`}
+            </p>
+          </div>
+        ) : (
+          <>
+            {!browsing && (
+              <Button
+                variant="ghost"
+                size="icon-xs"
+                disabled={custom && t3?.busy}
+                ref={focusBack}
+                aria-label={gt`Back to mods`}
+                onClick={back}
+              >
+                <ChevronLeftIcon />
+              </Button>
             )}
-          {dismiss && (
-            <Button variant="ghost" size="icon-xs" aria-label={gt`Close mods`} onClick={dismiss}>
-              <XIcon />
-            </Button>
-          )}
-        </div>
-        {browsing && searchable && (
-          <InputGroup>
-            <InputGroupAddon>
-              <SearchIcon />
-            </InputGroupAddon>
-            <InputGroupInput
-              type="search"
-              placeholder={gt`Search mods`}
-              aria-label={gt`Search mods`}
-              value={query}
-              onChange={(event) => setQuery(event.currentTarget.value)}
-            />
-            {query && (
-              <InputGroupAddon align="inline-end">
-                <Button
-                  size="icon-xs"
-                  variant="ghost"
-                  aria-label={gt`Clear search`}
-                  onClick={() => setQuery("")}
-                >
-                  <XIcon />
-                </Button>
-              </InputGroupAddon>
-            )}
-          </InputGroup>
+            <h2 className="min-w-0 flex-1 truncate font-semibold tracking-tight">
+              {custom ? gt`Custom mods` : fullPane ? gt`Mods` : title}
+            </h2>
+          </>
         )}
-      </header>
+        {dismiss && (
+          <Button variant="ghost" size="icon-xs" aria-label={gt`Close mods`} onClick={dismiss}>
+            <XIcon />
+          </Button>
+        )}
+      </div>
+      {browsing && searchable && (
+        <InputGroup>
+          <InputGroupAddon>
+            <SearchIcon />
+          </InputGroupAddon>
+          <InputGroupInput
+            type="search"
+            placeholder={gt`Search mods`}
+            aria-label={gt`Search mods`}
+            value={query}
+            onChange={(event) => setQuery(event.currentTarget.value)}
+          />
+          {query && (
+            <InputGroupAddon align="inline-end">
+              <Button
+                size="icon-xs"
+                variant="ghost"
+                aria-label={gt`Clear search`}
+                onClick={() => setQuery("")}
+              >
+                <XIcon />
+              </Button>
+            </InputGroupAddon>
+          )}
+        </InputGroup>
+      )}
+    </header>
+  );
+  const contents = (
+    <>
       <fieldset
         data-editor-update=""
         hidden={custom || !!t3}
@@ -303,8 +381,11 @@ export function EditorModStore(props: Props & { fullPane?: boolean }) {
           </Button>
         </div>
       )}
-      <div hidden={!browsing} className="min-h-0 flex-1 overflow-y-auto px-4 pb-4">
-        <ModCollection>
+      <div
+        hidden={!browsing}
+        className={steps ? "mt-4" : "min-h-0 flex-1 overflow-y-auto px-4 pb-4"}
+      >
+        <ModCollection setup={!!steps}>
           {local && host.error ? (
             <p role="alert" className="py-3 text-destructive">
               {host.error}
@@ -316,9 +397,10 @@ export function EditorModStore(props: Props & { fullPane?: boolean }) {
             !results.length &&
             !options.length &&
             !recommendations.length &&
+            search &&
             !(available && reviewed.error) && (
               <p role="status" className="py-4 text-muted-foreground">
-                {search ? gt`No results found.` : gt`No mods yet.`}
+                {gt`No results found.`}
               </p>
             )
           )}
@@ -333,7 +415,7 @@ export function EditorModStore(props: Props & { fullPane?: boolean }) {
             {external && hostResults.length > 0 && (
               <div className="col-span-full">
                 <ModGrid
-                  items={hostResults.map((mod) => {
+                  items={(expanded || search ? hostResults : hostResults.slice(0, 3)).map((mod) => {
                     const card = {
                       appId: app.id,
                       sidebar: true,
@@ -354,6 +436,14 @@ export function EditorModStore(props: Props & { fullPane?: boolean }) {
                     };
                   })}
                 />
+                {!expanded && !search && hostResults.length > 3 && (
+                  <div className="mt-3">
+                    <Button size="sm" variant="ghost-muted" onClick={() => expand(true)}>
+                      {gt`View all mods`}
+                      <ChevronRightIcon />
+                    </Button>
+                  </div>
+                )}
               </div>
             )}
             {external &&
@@ -401,6 +491,71 @@ export function EditorModStore(props: Props & { fullPane?: boolean }) {
           )}
         </ModCollection>
       </div>
+    </>
+  );
+  return (
+    <aside
+      aria-label={title}
+      className={cn(
+        "flex w-(--launcher-pane) max-w-full shrink-0 flex-col border-l bg-background text-sm",
+        fullPane && "@container/native size-full border-l-0",
+        !fullPane && !t3 && "absolute inset-y-0 right-0 z-40 shadow-md md:static md:shadow-none",
+        !fullPane &&
+          tab &&
+          "@max-[680px]/editor:static @max-[680px]/editor:h-1/2 @max-[680px]/editor:w-full @max-[680px]/editor:border-t @max-[680px]/editor:border-l-0",
+      )}
+    >
+      {!steps && header}
+      {steps ? (
+        <div className="min-h-0 flex-1 overflow-y-auto scrollbar-gutter-both">
+          <div className="mx-auto max-w-5xl px-4 py-5 @lg/native:px-8">
+            <SetupNavigation id={app.id} />
+            <Step number={1} done={!preparing}>
+              <NativePaneAction
+                app={app}
+                state={host.nativeStatus}
+                preparing={!!preparing}
+                resume={resume}
+                open={onGoToApp}
+                restoring={restoring || editing}
+              />
+            </Step>
+            {hasChoices && (
+              <Step number={2}>
+                {header}
+                {contents}
+              </Step>
+            )}
+            {canCustomize && !(sideChat && !preparing && panel === "chat") && (
+              <Step number={hasChoices ? 3 : 2}>
+                <h2 className="text-lg font-semibold tracking-tight">{gt`Customize ${{ name: app.name }} any way you like`}</h2>
+                <p className="mt-1 mb-4 text-sm text-muted-foreground">{gt`Describe a change and work with an agent to make it yours.`}</p>
+                {external && host.nativeStatus ? (
+                  <NativeCustomizeButton
+                    key={app.id}
+                    state={host.nativeStatus}
+                    appName={app.name}
+                    mode="build"
+                    disabled={!!preparing || restoring || pending}
+                    onStatus={host.setStatus}
+                    onBusyChange={setEditing}
+                    onError={(title) => toastManager.add({ type: "error", title })}
+                  />
+                ) : (
+                  <CustomizationPrompt
+                    appId={app.id}
+                    busy={editing || !!composeMod}
+                    disabled={!!preparing}
+                    onContinue={(idea) => void customize(idea)}
+                  />
+                )}
+              </Step>
+            )}
+          </div>
+        </div>
+      ) : (
+        contents
+      )}
       {!custom && listing && (
         <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-4">
           <SidebarModCard
@@ -432,7 +587,7 @@ export function EditorModStore(props: Props & { fullPane?: boolean }) {
           <div data-style-controls={app.id} />
         )}
       </div>
-      {(showCustomFooter || onGoToApp) && (
+      {(showCustomFooter || (onGoToApp && !steps)) && (
         <div className="space-y-2 border-t p-3">
           {showCustomFooter && (
             <>
@@ -446,7 +601,7 @@ export function EditorModStore(props: Props & { fullPane?: boolean }) {
               </Button>
             </>
           )}
-          {onGoToApp && (
+          {onGoToApp && !steps && (
             <Button
               className="w-full"
               variant={showReopen ? "outline" : "default"}

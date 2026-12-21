@@ -246,8 +246,9 @@ it("opens the featured Darkroom install and its two photos from the Mods highlig
   await tile.click();
   const photos = screen.getByRole("group", { name: "Screenshots" });
   await photos.getByRole("button", { name: /Enlarge .*1 of 2/ }).click();
-  const dialog = screen.getByRole("dialog");
+  const dialog = page.getByRole("dialog");
   const enlarged = dialog.getByRole("img");
+  await expect.element(enlarged).toBeVisible();
   const first = enlarged.element() as HTMLImageElement;
   await first.decode();
   const lake = first.src;
@@ -315,7 +316,17 @@ it.each(["ltr", "rtl"])(
   "renders high contrast artwork and action labels at narrow widths in %s",
   async (dir) => {
     await page.viewport(390, 800);
-    const cards = ["t3", "storybook", "photocraft", "svgedit", "orca", "excalidraw", "comfyui"];
+    const cards = [
+      "t3",
+      "storybook",
+      "photocraft",
+      "svgedit",
+      "orca",
+      "excalidraw",
+      "comfyui",
+      "openpencil",
+      "ghostty",
+    ];
     await using screen = await render(
       <div dir={dir}>
         {cards.map((id) => (

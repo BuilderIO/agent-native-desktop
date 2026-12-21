@@ -1,23 +1,12 @@
-function palette(
-  family: string,
-  start: string,
-  end: string,
-  color: string,
-  angle = 125,
-  ink = color,
-) {
+function palette(family: string, start: string, end: string, color: string, angle = 125) {
   return {
     family,
     style: {
       backgroundImage: "linear-gradient(" + angle + "deg, " + start + ", " + end + ")",
       color,
-      "--promo-ink": ink,
+      "--promo-ink": color,
     },
   };
-}
-
-function dark(family: string, start: string, end: string, angle = 125, color = "#ffffff") {
-  return palette(family, start, end, color, angle, start);
 }
 
 export type StorePalette = ReturnType<typeof palette>;
@@ -26,42 +15,42 @@ const themes = {
   sky: palette("blue", "#dbefff", "#8fbcff", "#092858"),
   jade: palette("green", "#c6f1e6", "#79d1b8", "#103b30"),
   apricot: palette("coral", "#ffe5cb", "#ffae9b", "#581b21", 120),
-  violet: dark("purple", "#43267a", "#7955d4", 130),
+  violet: palette("purple", "#e9e4ff", "#b4a3ff", "#30225b", 130),
   sunset: palette("coral", "#ffdfb5", "#ffaf94", "#4c251f", 135),
   aqua: palette("teal", "#c8efeb", "#94d9ed", "#0e3c56", 120),
-  ocean: dark("blue", "#15356a", "#4077bb", 135),
+  ocean: palette("blue", "#d7f4ff", "#91cbf7", "#123858", 130),
   mint: palette("green", "#baf5df", "#6cd7c7", "#073c36"),
-  orchid: dark("purple", "#412566", "#9655ca"),
+  orchid: palette("purple", "#f7e2ff", "#d6abfb", "#452057", 130),
   leaf: palette("green", "#ccf5bd", "#89deb0", "#123a2d"),
-  royal: dark("blue", "#173672", "#3675b3"),
+  royal: palette("blue", "#dfedff", "#9cbaff", "#193467", 130),
   coral: palette("coral", "#ffe7cf", "#ff9886", "#561b22"),
-  indigo: dark("purple", "#28224c", "#5255a9"),
+  indigo: palette("purple", "#e3e9ff", "#b4bbfa", "#252961", 130),
   ice: palette("blue", "#d4f5ff", "#7ac5fb", "#103354"),
   lime: palette("lime", "#f5faba", "#cfdf64", "#263000"),
-  copper: dark("copper", "#532613", "#a04419", 135),
+  peach: palette("peach", "#ffe7d9", "#ffb59f", "#542135", 130),
   honey: palette("gold", "#ffe9be", "#ffb15d", "#46250f"),
   sand: palette("coral", "#faf3dc", "#ffb299", "#55261e"),
-  grape: dark("purple", "#302253", "#623998"),
-  slate: dark("blue", "#1c304a", "#466c84"),
+  grape: palette("purple", "#f2e5ff", "#cdb2f6", "#392153", 130),
+  slate: palette("blue", "#e3f1fb", "#b4d2ed", "#22364d", 130),
   seafoam: palette("green", "#d7f2ec", "#7ec9be", "#073834"),
   melon: palette("coral", "#ffe4d9", "#ff9d7a", "#541a0b"),
-  graphite: dark("neutral", "#1b1d20", "#393e46"),
-  purple: dark("purple", "#3c2278", "#7455e6"),
-  charcoal: dark("neutral", "#161c20", "#2c3e44", 130, "#f3f7f8"),
-  plum: dark("purple", "#17141f", "#3a2a4a", 130, "#fff1e6"),
-  cobalt: dark("blue", "#172554", "#1d4ed8", 130),
-  berry: dark("rose", "#9f1239", "#d22265", 130),
-  midnight: dark("blue", "#121c6b", "#2338a8", 130),
-  dusk: dark("purple", "#2b2f52", "#43497a", 130, "#f2f4ff"),
-  iris: dark("purple", "#1c1452", "#382480", 130),
-  smoke: dark("neutral", "#22252b", "#3e4450", 130),
+  graphite: palette("neutral", "#eef1f9", "#cdd5e6", "#263247", 130),
+  purple: palette("purple", "#efe7ff", "#bfb0ff", "#35236a", 130),
+  charcoal: palette("neutral", "#e5f2f5", "#c3d9e6", "#213849", 130),
+  plum: palette("purple", "#f9e9fc", "#dab8e6", "#472248", 130),
+  cobalt: palette("blue", "#e2edff", "#93baff", "#172b61", 130),
+  berry: palette("rose", "#ffe0ed", "#ffaac3", "#591533", 130),
+  midnight: palette("blue", "#e1eaff", "#a5bdff", "#162754", 130),
+  dusk: palette("purple", "#edeaff", "#c0bfea", "#2e2957", 130),
+  iris: palette("purple", "#eee8ff", "#b6a4ff", "#302161", 130),
+  smoke: palette("neutral", "#f1f3fc", "#cdd0ea", "#252944", 130),
   lavender: palette("purple", "#dedcff", "#aca5fa", "#242052"),
-  lagoon: dark("teal", "#07303e", "#196e7d", 130),
+  lagoon: palette("teal", "#d4f6fa", "#8cddd9", "#0d3c46", 130),
   cloud: palette("blue", "#d5efff", "#85adff", "#122d5b"),
   pool: palette("green", "#bcf6e1", "#56c9c3", "#063842"),
   eucalyptus: palette("green", "#bff4e5", "#5cc7b2", "#08393a"),
   lilac: palette("purple", "#e7dcff", "#b394ff", "#29185c"),
-  amethyst: dark("purple", "#322254", "#6c3a94"),
+  amethyst: palette("purple", "#f1e1ff", "#c6a3f7", "#38205c", 130),
   amber: palette("gold", "#ffe3c4", "#ff9f5a", "#4a1f06"),
   azure: palette("blue", "#d3e6ff", "#6fa8ff", "#0f2a5c"),
   mauve: palette("purple", "#eadcff", "#c58cff", "#34135e"),
@@ -168,7 +157,7 @@ const alternatives = [
   themes.coral,
   themes.lagoon,
   themes.lime,
-  themes.copper,
+  themes.peach,
 ];
 
 // Reserve every authored color first so an unthemed card never takes its sibling's color.

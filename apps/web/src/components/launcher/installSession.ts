@@ -402,8 +402,14 @@ async function prompt(
   requestConnectAi({
     environmentId,
     appId: session.appId,
+    why:
+      session.modName || customize
+        ? m(msg("An agent can change code or settings in your copy of the app."))
+        : session.repairRequested
+          ? m(msg("An agent can finish setting up the app from its source code."))
+          : undefined,
     context: session.modName
-      ? m(msg("Connect AI"))
+      ? m(msg("Connect AI to add mods"))
       : customize
         ? m(msg`Customize ${{ name: session.name }}`)
         : m(msg`Connect AI to finish installing ${{ name: session.name }}`),
@@ -416,11 +422,7 @@ async function prompt(
             ),
           )
         : session.repairRequested
-          ? m(
-              msg(
-                "The agent can check what went wrong and try the install again. You can also retry without AI.",
-              ),
-            )
+          ? m(msg("Choose an account to continue where you left off."))
           : undefined,
     onMoreProviders(router) {
       if (signal.aborted || readConnectAi() !== request) return;

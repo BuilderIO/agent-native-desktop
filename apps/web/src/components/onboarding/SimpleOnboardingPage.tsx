@@ -153,6 +153,7 @@ interface SimpleOnboardingPageProps {
   readonly embedded?: boolean;
   /** Names the action that will resume after sign-in. */
   readonly context?: string | undefined;
+  readonly why?: string | undefined;
   readonly description?: string | undefined;
   readonly environmentId: EnvironmentId;
   readonly onMoreProviders?: ((router: AnyRouter) => void) | undefined;
@@ -168,6 +169,7 @@ export function SimpleOnboardingPage({
   embedded = false,
   context,
   description,
+  why,
 }: SimpleOnboardingPageProps) {
   const gt = useGT();
   const router = useRouter();
@@ -334,6 +336,14 @@ export function SimpleOnboardingPage({
                     </>
                   )}
                 </p>
+                {why && (
+                  <details className="mt-2 text-sm text-muted-foreground">
+                    <summary className="cursor-pointer text-foreground">
+                      <T>Why?</T>
+                    </summary>
+                    <p className="mt-2 text-balance">{why}</p>
+                  </details>
+                )}
               </div>
 
               <div className="mt-7 flex flex-col gap-3">
@@ -341,6 +351,7 @@ export function SimpleOnboardingPage({
                   <PlanChoiceButton
                     key={summary.id}
                     summary={summary}
+                    compact={!!why}
                     disabled={finishing}
                     onClick={() => handleSelectPlan(summary)}
                   />
@@ -443,10 +454,12 @@ export function SimpleOnboardingPage({
 }
 
 function PlanChoiceButton({
+  compact,
   summary,
   disabled,
   onClick,
 }: {
+  readonly compact: boolean;
   readonly summary: OnboardingPlanSummary;
   readonly disabled: boolean;
   readonly onClick: () => void;
@@ -471,15 +484,19 @@ function PlanChoiceButton({
       <PlanIcon plan={summary.id} />
       <span className="min-w-0 flex-1">
         <span className="block text-sm font-medium text-foreground">{copy.shortName}</span>
-        <span className={cn("mt-0.5 block text-xs text-muted-foreground", connected && "truncate")}>
-          {connected
-            ? summary.email
-              ? gt`Connected as ${{ email: summary.email }}`
-              : gt`Connected`
-            : summary.status === "update"
-              ? gt`Claude Code needs an update`
-              : copy.subtitle}
-        </span>
+        {(!compact || connected || summary.status === "update") && (
+          <span
+            className={cn("mt-0.5 block text-xs text-muted-foreground", connected && "truncate")}
+          >
+            {connected
+              ? summary.email
+                ? gt`Connected as ${{ email: summary.email }}`
+                : gt`Connected`
+              : summary.status === "update"
+                ? gt`Claude Code needs an update`
+                : copy.subtitle}
+          </span>
+        )}
       </span>
       {connected ? (
         <Button render={<span />} size="sm-pill" variant="contrast">

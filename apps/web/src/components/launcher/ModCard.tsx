@@ -18,15 +18,24 @@ import { modAppBadge } from "./StoreArt";
 import { ScreenshotGallery, StoreScreenshot } from "./StoreGallery";
 import styles from "./launcher-art.module.css";
 
+const SetupCards = createContext(false);
 const DetailHost = createContext<HTMLDivElement | null>(null);
 
 // Keep the list mounted, including its subscriptions, while a card fills the same pane.
-export function ModCollection({ children }: { children: ReactNode }) {
+export function ModCollection({
+  children,
+  setup = false,
+}: {
+  children: ReactNode;
+  setup?: boolean;
+}) {
   const [host, setHost] = useState<HTMLDivElement | null>(null);
   return (
     <DetailHost.Provider value={host}>
       <div ref={setHost} data-mod-detail="" className="empty:hidden [&:not(:empty)+*]:hidden" />
-      <div className="min-w-0 space-y-4">{children}</div>
+      <SetupCards value={setup}>
+        <div className="min-w-0 space-y-4">{children}</div>
+      </SetupCards>
     </DetailHost.Provider>
   );
 }
@@ -94,14 +103,18 @@ export function ModGrid({
 }: {
   items: readonly { key: string; promo: boolean; node: ReactNode }[];
 }) {
+  const setup = useContext(SetupCards);
   const ordered = [...items.filter((item) => item.promo), ...items.filter((item) => !item.promo)];
   const split = items.some((item) => item.promo) && items.some((item) => !item.promo);
   const divider = ordered.findIndex((item) => !item.promo);
   return (
     <div
       className={cn(
-        "grid gap-x-6 gap-y-6 empty:hidden @2xl:grid-cols-2",
-        (divider === 3 || (divider === -1 && items.length === 3)) && "@5xl/native:grid-cols-3",
+        "grid gap-x-6 gap-y-6 empty:hidden",
+        setup && items.length === 3 ? "@[600px]/native:grid-cols-3" : " @2xl:grid-cols-2",
+        !setup &&
+          (divider === 3 || (divider === -1 && items.length === 3)) &&
+          "@2xl/native:grid-cols-3",
       )}
     >
       {ordered.map((item, index) => (
@@ -120,6 +133,7 @@ export function ModCard(props: ModCardProps) {
   const gt = useGT();
   const resolve = useMessages();
   const host = useContext(DetailHost);
+  const setup = useContext(SetupCards);
   const store = useContext(StoreShare);
   const [selected, setDetail] = useState(false);
   const detail = selected || (!props.batchRow && !!props.promoId && props.promoId === store?.mod);
@@ -332,6 +346,46 @@ export function ModCard(props: ModCardProps) {
     );
   }
   if (images[0] && tile) {
+    if (setup)
+      return (
+        <article
+          aria-label={name}
+          data-mod-card={promoId}
+          className="relative flex h-full min-w-0 flex-col gap-2"
+        >
+          <div className="hidden @min-[600px]/native:block aspect-2/1 overflow-hidden rounded-xl bg-muted px-2 pt-3">
+            <img
+              src={images[0]}
+              alt=""
+              className="size-full rounded-t-md object-cover object-top shadow-sm"
+            />
+          </div>
+          <div className="mt-1 flex items-center gap-2">
+            {icon}
+            <button
+              type="button"
+              ref={restoreTrigger}
+              onClick={showDetails}
+              className="cursor-pointer text-start font-semibold tracking-tight outline-none after:absolute after:inset-0 after:rounded-xl focus-visible:after:ring-2 focus-visible:after:ring-inset focus-visible:after:ring-ring"
+            >
+              <StoreTitle>{name}</StoreTitle>
+            </button>
+          </div>
+          <span data-mod-summary="" className="text-ui leading-5 text-muted-foreground">
+            {pitch || summary}
+          </span>
+          <div className="relative mt-auto flex flex-wrap items-center gap-2 pt-1">
+            {action}
+            {chat}
+            {!chat && setupNote && (
+              <span role="status" className="text-xs text-muted-foreground">
+                {setupNote}
+              </span>
+            )}
+          </div>
+          {message}
+        </article>
+      );
     const palette = props.palette ?? storePalettes([promoId!])[0]!;
     return (
       <article

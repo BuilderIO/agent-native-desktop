@@ -100,7 +100,14 @@ function OpenSource() {
         onEditionChange={vi.fn()}
       />
       <button
-        onClick={() => void adapt("/work/managed/t3", "Adapt fixture instructions").then(adapted)}
+        onClick={() =>
+          void adapt(
+            "/work/managed/t3",
+            "Adapt fixture instructions",
+            undefined,
+            "Group by date",
+          ).then(adapted)
+        }
       >
         Adapt fixture
       </button>
@@ -294,6 +301,7 @@ it("attaches a selected mod's complete patch and intent without sending its auth
   cleanup.defer(() => store.clearDraftThread(draftId));
   const draft = store.getComposerDraft(draftId)!;
   expect(draft.prompt).toContain("Inbox");
+  expect(draft.prompt).toContain("Group by date");
   expect(draft.prompt).not.toMatch(/instructions|last hunk|untrusted/);
   expect(draft.appViewContexts[0]?.payload).toMatchObject({
     mod: true,

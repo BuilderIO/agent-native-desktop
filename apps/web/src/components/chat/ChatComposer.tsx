@@ -234,6 +234,7 @@ import {
   environmentContextReference,
 } from "~/lib/composerContextRecords";
 import { rememberCopiedComposerAttachments } from "~/lib/copiedComposerAttachments";
+import { LauncherSetupContext } from "~/lib/appLauncher";
 import { appViewContextFromDrop, type AppViewDrop } from "~/lib/appViewContext";
 import { useThreadContextDrop, threadContextDropTargetProps } from "./threadContextDrag";
 import { droppedThreadContextRecord } from "./threadContextDrop.logic";
@@ -2902,10 +2903,13 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   };
   const expandMobileComposerStable = useStableCallback(expandMobileComposer);
 
+  const customizing = use(LauncherSetupContext) === "customize";
   const restingPlaceholder =
     activeThread !== undefined && isAlwaysOnThreadId(activeThread.id)
       ? ASSISTANT_COMPOSER_PLACEHOLDER
-      : DEFAULT_COMPOSER_PLACEHOLDER;
+      : customizing
+        ? msg("What would you like to change?")
+        : DEFAULT_COMPOSER_PLACEHOLDER;
   // Escape dismisses the suggestion so Tab moves focus again.
   const { suggestion: promptSuggestion, dismiss: dismissPromptSuggestion } = usePromptSuggestion(
     environmentId,

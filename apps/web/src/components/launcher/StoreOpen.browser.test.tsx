@@ -688,7 +688,7 @@ it.each([
       await get.click();
       if (settings !== "ready") {
         expect(readConnectAi()).toBeNull();
-        await screen.getByRole("button", { name: "Fix with AI" }).click();
+        await screen.getByRole("button", { name: "Connect AI", exact: true }).click();
         const router = screen.router!;
         const href = router.state.location.href;
         readConnectAi()!.onMoreProviders!(router);
@@ -818,6 +818,8 @@ it.each(["select", "finish", "dismiss"])(
         expect(screen.router!.state.location.pathname).toBe("/local/" + expected!.threadId),
       );
       const draft = screen.getByLabelText("Chat draft");
+      await expect.element(draft).not.toBeVisible();
+      await button("Chat").first().click();
       await draft.fill("Keep my unsent question");
       await expect.element(screen.getByRole("tab", { name: "Apps" })).not.toBeInTheDocument();
       const tab = screen
@@ -1218,7 +1220,7 @@ it.each([
         nativeReload: {
           running: !!launches,
           changesPending: pending,
-          autoReload: true,
+          autoReload: id !== "zed",
           changeToken: pending ? "update" : null,
           reload: "blocked",
         },
@@ -1270,10 +1272,13 @@ it.each([
         .getByRole("navigation", { name: "Open apps" })
         .getByRole("button", { name: app.name, exact: true });
       await expect.element(tab).toBeVisible();
+      await expect.element(draft).not.toBeVisible();
+      await button("Chat").first().click();
+      await expect.element(draft).toBeVisible();
       const preparingTab = tab.element();
       const header = screen.getByRole("heading", { name: app.name, exact: true }).element();
       const modsTop = screen
-        .getByRole("heading", { name: "Mods", exact: true })
+        .getByRole("heading", { name: "Let’s add some mods", exact: true })
         .element()
         .getBoundingClientRect().top;
       const mod = button("Get Quiet mode").element();
@@ -1309,7 +1314,7 @@ it.each([
         expect(header.isConnected).toBe(true);
         expect(
           screen
-            .getByRole("heading", { name: "Customize " + app.name + " with mods", exact: true })
+            .getByRole("heading", { name: "Let’s add some mods", exact: true })
             .element()
             .getBoundingClientRect().top,
         ).toBe(modsTop);
@@ -1338,10 +1343,12 @@ it.each([
       await expect.element(button("Get Quiet mode")).toBeVisible();
       expect(launches).toBe(initialLaunches + 1);
       if (id === "ghostty") {
+        expect(screen.getByRole("switch", { name: "Auto-reload" }).query()).toBeNull();
         await expect.element(screen.getByText(/Press ⌘⇧,/)).toBeVisible();
         expect(button("Reopen").query()).toBeNull();
         expect(reloads).toBe(0);
       } else if (id === "zed") {
+        await expect.element(screen.getByRole("switch", { name: "Auto-reload" })).toBeVisible();
         await expect.element(button("Reopen")).toBeEnabled();
         expect(reloads).toBe(0);
         await button("Reopen").click();

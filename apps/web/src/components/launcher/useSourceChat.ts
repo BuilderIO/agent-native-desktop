@@ -81,6 +81,7 @@ export function useSourceChat(sourceMod = false) {
     workspacePath: string,
     prompt = "",
     afterInstall?: () => boolean,
+    idea = "",
   ): Promise<DraftId> => {
     const current =
       afterInstall ?? (() => activeEditor() === active && router.state.location.href === location);
@@ -115,7 +116,8 @@ export function useSourceChat(sourceMod = false) {
             );
         };
         const store = useComposerDraftStore.getState();
-        const existing = sourceMod && !prompt && store.getDraftSessionByProjectRef(projectRef);
+        const existing =
+          sourceMod && !prompt && !idea && store.getDraftSessionByProjectRef(projectRef);
         if (
           existing &&
           existing.envMode === "local" &&
@@ -151,7 +153,7 @@ export function useSourceChat(sourceMod = false) {
           ...(sourceMod && prompt ? { sourceMod: true } : {}),
           envMode: "local",
           startFromOrigin: false,
-          ...(context ? { prompt: "", modContext: context } : { prompt }),
+          ...(context ? { prompt: idea, modContext: context } : { prompt: idea || prompt }),
           ...(selected ? { modFile: modReference(selected) } : {}),
         });
         opened = draft?.draftId;
@@ -166,7 +168,7 @@ export function useSourceChat(sourceMod = false) {
       router.state.location.pathname !== "/draft/" + opened
     )
       throw new Error("The active chat changed.");
-    if (sourceMod && !prompt)
+    if (sourceMod && (!prompt || idea))
       focusComposerOnceVisible(
         () => activeEditor() === active && router.state.location.pathname === "/draft/" + opened,
       );

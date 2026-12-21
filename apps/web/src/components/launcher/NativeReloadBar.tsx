@@ -1,7 +1,8 @@
 import type { ArtcraftApp } from "@agent-native/shell/artcraftCatalog";
 import { acquireById, useLibrary } from "./library";
-import { useGT } from "gt-react";
-import { RotateCwIcon } from "lucide-react";
+import { editorTagline } from "./storeFeatured";
+import { useGT, useMessages } from "gt-react";
+import { RotateCwIcon, XIcon } from "lucide-react";
 import { useId } from "react";
 import { cn } from "~/lib/utils";
 import { Button } from "../ui/button";
@@ -16,60 +17,108 @@ export function NativePaneAction({
   app,
   state,
   preparing,
+  resume,
+  open,
   restoring,
 }: {
+  open?: (() => void) | undefined;
+  resume?: (() => void) | undefined;
   preparing: boolean;
   restoring: boolean;
   app: ArtcraftApp;
   state: NativeExternalAppStatus | null | undefined;
 }) {
   const gt = useGT();
-  const { busy: opening, error } = useLibrary();
-  const { status, busy, blocked, reload } = useNativeReload(app.id, !preparing, "manual");
+  const m = useMessages();
+  const { busy: opening, error, cancelEditorGet } = useLibrary();
+  const cancel = cancelEditorGet.get(app.id);
+  const { status, busy, blocked, reload, setAutoReload } = useNativeReload(
+    app.id,
+    !preparing && canReloadNativeApp(app.id),
+    managedNativeApp(state) ? "preference" : "manual",
+  );
   const managed = !preparing && managedNativeApp(state);
   const running = status?.running ?? state?.running;
   const pending = status?.running && status.changesPending;
   const terminal = app.id === "ghostty";
   const reopen = pending && !manualNativeReload(app.id, status) && managed;
   return (
-    <div className="space-y-2 border-b px-4 py-3">
-      <div className="flex min-h-8 items-center gap-2">
-        <AppTile app={app} small />
-        <h2 className="min-w-0 flex-1 truncate font-medium">
-          {app.name}
-          {managed &&
-            (state?.canRollbackEdit ||
-              state?.profileEditId ||
-              state?.mods.some((mod) => mod.enabled)) && (
-              <span className="text-muted-foreground"> · {gt`Custom`}</span>
+    <div className="space-y-2">
+      <div className="flex items-start gap-4">
+        <div
+          data-store-morph="icon"
+          className="shrink-0 @sm/native:[&>*]:size-20 @3xl/native:[&>*]:size-24"
+        >
+          <AppTile app={app} />
+        </div>
+        <div className="min-w-0">
+          <h1
+            data-store-morph="title"
+            className="w-fit text-2xl font-bold tracking-tight wrap-anywhere"
+          >
+            {app.name}
+            {managed &&
+              (state?.canRollbackEdit ||
+                state?.profileEditId ||
+                state?.mods.some((mod) => mod.enabled)) && (
+                <span className="text-muted-foreground"> · {gt`Custom`}</span>
+              )}
+          </h1>
+          <p data-store-morph="tagline" className="mt-1 w-fit text-sm text-muted-foreground">
+            {editorTagline(app, m)}
+          </p>
+          <div className="mt-3 flex min-h-7 flex-wrap items-center gap-2">
+            {resume ? (
+              <Button size="sm-pill" onClick={resume}>{gt`Connect AI to finish`}</Button>
+            ) : preparing ? (
+              <>
+                <span
+                  data-store-morph="action"
+                  role="status"
+                  className="flex h-7 min-w-0 items-center gap-2 rounded-full bg-foreground px-3.5 text-ui font-medium text-background"
+                >
+                  <Spinner size="sm" tone="current" />
+                  <span className="truncate">
+                    <GetProgressText app={app.id} name={app.name} />
+                  </span>
+                </span>
+                {cancel && (
+                  <Button
+                    size="icon-xs"
+                    variant="ghost-muted"
+                    aria-label={gt`Cancel`}
+                    onClick={cancel}
+                  >
+                    <XIcon />
+                  </Button>
+                )}
+              </>
+            ) : (
+              <Button
+                size="sm-pill"
+                variant={running && !reopen ? "outline" : "default"}
+                disabled={busy || !!opening || restoring}
+                onClick={
+                  open ?? (() => (reopen ? void reload() : void acquireById(app.id, "open")))
+                }
+              >
+                {busy
+                  ? gt`Reloading…`
+                  : reopen
+                    ? gt`Reopen`
+                    : running
+                      ? gt`Show ${{ name: app.name }}`
+                      : gt`Open ${{ name: app.name }}`}
+              </Button>
             )}
-        </h2>
-        {preparing ? (
-          <span
-            role="status"
-            className="flex max-w-3/5 items-center gap-1.5 text-xs text-muted-foreground"
-          >
-            <Spinner size="sm" tone="muted" />
-            <span className="truncate">
-              <GetProgressText app={app.id} name={app.name} />
-            </span>
-          </span>
-        ) : (
-          <Button
-            size="sm"
-            variant={running && !reopen ? "outline" : "default"}
-            disabled={busy || !!opening || restoring}
-            onClick={() => (reopen ? void reload() : void acquireById(app.id, "open"))}
-          >
-            {busy
-              ? gt`Reloading…`
-              : reopen
-                ? gt`Reopen`
-                : running
-                  ? gt`Show ${{ name: app.name }}`
-                  : gt`Open ${{ name: app.name }}`}
-          </Button>
-        )}
+            {!preparing && running && (
+              <span className="hidden text-xs text-muted-foreground @2xl/native:inline">{gt`${{ name: app.name }} is open in a separate window`}</span>
+            )}
+            {status?.running && !preparing && managed && !manualNativeReload(app.id, status) && (
+              <AutoReload checked={status.autoReload} onChange={setAutoReload} />
+            )}
+          </div>
+        </div>
       </div>
       {preparing ? null : blocked || error ? (
         <p role="alert" className="text-xs text-muted-foreground">
@@ -132,7 +181,6 @@ export function NativeReloadBar({
 }) {
   const gt = useGT();
   const name = appName ?? nativeAppName(appId);
-  const labelId = useId();
   const { status, busy, blocked, reload, setAutoReload } = useNativeReload(appId);
   if (!status?.running) return null;
   const pending = status.changesPending;
@@ -161,20 +209,29 @@ export function NativeReloadBar({
           {gt`Changes ready`}
         </span>
       ) : null}
-      <span className="flex items-center gap-2 text-muted-foreground">
-        <Switch
-          size="sm"
-          aria-labelledby={labelId}
-          checked={status.autoReload}
-          onCheckedChange={(checked) => void setAutoReload(checked)}
-        />
-        <span id={labelId}>{gt`Auto-reload`}</span>
-      </span>
+      <AutoReload checked={status.autoReload} onChange={setAutoReload} />
       {blocked ? (
         <p role="alert" className="basis-full text-xs text-muted-foreground">
           {gt`Still open with the old version. Save your work, then reload.`}
         </p>
       ) : null}
     </div>
+  );
+}
+
+function AutoReload({
+  checked,
+  onChange,
+}: {
+  checked: boolean;
+  onChange: (enabled: boolean) => void;
+}) {
+  const gt = useGT();
+  const labelId = useId();
+  return (
+    <span className="flex items-center gap-2 text-muted-foreground">
+      <Switch size="sm" aria-labelledby={labelId} checked={checked} onCheckedChange={onChange} />
+      <span id={labelId}>{gt`Auto-reload`}</span>
+    </span>
   );
 }

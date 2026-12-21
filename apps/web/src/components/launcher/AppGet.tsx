@@ -3,10 +3,16 @@ import { useRouter, type AnyRouter } from "@tanstack/react-router";
 import { startCatalogInstall } from "./installSession";
 import type { ArtcraftApp } from "@agent-native/shell/artcraftCatalog";
 import { useGT } from "gt-react";
-import { AppGetProgress } from "./AppGetProgress";
+import { AppGetProgress, viewAppInstall } from "./AppGetProgress";
 import { useGetStage } from "./getProgress";
 import { StoreActionButton } from "./StoreActionButton";
-import { acquire, showInstallFailure, useLibrary } from "./library";
+import { useContext, useRef } from "react";
+import { flushSync } from "react-dom";
+import { LauncherSetupContext } from "~/lib/appLauncher";
+import { isExternalNativeApp } from "./nativeExternalClient";
+import { isSourceEditableEditor } from "@agent-native/shell/editorSources";
+import { hasLocalWebMods } from "./LocalWebMods";
+import { acquire, showSetupPage, showInstallFailure, useLibrary } from "./library";
 import { source } from "./sourceClient";
 
 export function AppGet({
@@ -27,12 +33,36 @@ export function AppGet({
   const pending = busyAppId === app.id || getting.includes(app.id);
   const progress = useGetStage(app.id);
   const router = useRouter();
+  const showSetup = useContext(LauncherSetupContext) === "store";
 
-  // Get completes on its own. Mods are installed any time from the app's page or the Mods panel.
+  const moving = useRef(false);
   function start() {
-    if (pending) return;
+    if (pending || moving.current) return;
     if (installed) return void acquire(app, "storeOpen");
-    getCatalogApp(app, router);
+    // A quick Get from a collection keeps the scroll position for the next selection.
+    // View progress opens the same setup surface as a Get from the listing.
+    const setup =
+      showSetup &&
+      prominent &&
+      (isExternalNativeApp(app) || isSourceEditableEditor(app.id) || hasLocalWebMods(app.id));
+    if (
+      !setup ||
+      !document.startViewTransition ||
+      !CSS.supports("selector(:active-view-transition-type(store-get))") ||
+      matchMedia("(prefers-reduced-motion: reduce)").matches
+    )
+      return getCatalogApp(app, router, setup);
+    // Snapshot the listing before reserving Get. Only the update callback starts work.
+    const origin = router.state.location;
+    moving.current = true;
+    const transition = document.startViewTransition({
+      types: ["store-get"],
+      update: () => {
+        moving.current = false;
+        if (router.state.location === origin) flushSync(() => getCatalogApp(app, router, true));
+      },
+    });
+    void transition.ready.catch(() => undefined);
   }
   useStoreGet(app.id, !pending && !installed ? start : undefined);
   return pending ? (
@@ -50,6 +80,7 @@ export function AppGet({
     />
   ) : (
     <StoreActionButton
+      data-store-morph={prominent ? "action" : undefined}
       installed={installed}
       prominent={prominent}
       disabled={installed && !!busyAppId}
@@ -61,16 +92,29 @@ export function AppGet({
   );
 }
 
-function getCatalogApp(app: ArtcraftApp, router: AnyRouter, repair = false) {
+function getCatalogApp(app: ArtcraftApp, router: AnyRouter, showSetup: boolean, repair = false) {
   const location = router?.state.location;
   const current = () => router?.state.location === location;
   const install = startCatalogInstall(app.id, current, { router }, repair);
-  void acquire(app, { current, install }).then((outcome) => {
+  const setup = showSetup ? showSetupPage(app) : undefined;
+  const result = acquire(app, { current, install });
+  if (setup && !("direct" in install)) void viewAppInstall(router, app.id, install.signal);
+  void result.then((outcome) => {
+    if (setup) {
+      setup(
+        outcome &&
+          current() &&
+          (repair || ("direct" in install && !install.signal.aborted && install.current()))
+          ? () => getCatalogApp(app, router, true, true)
+          : undefined,
+      );
+      return;
+    }
     if (outcome && "direct" in install && !install.signal.aborted && install.current()) {
       showInstallFailure(
         app.name,
-        () => getCatalogApp(app, router),
-        () => getCatalogApp(app, router, true),
+        () => getCatalogApp(app, router, false),
+        () => getCatalogApp(app, router, false, true),
       );
     }
   });

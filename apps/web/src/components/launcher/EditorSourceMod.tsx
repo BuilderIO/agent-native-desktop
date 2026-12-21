@@ -267,7 +267,7 @@ function SourceSession({
 
   useModRequest(appId, edit);
 
-  function edit() {
+  function edit(idea = "") {
     return run(
       gt`Preparing ${{ name }}…`,
       "prepare",
@@ -278,7 +278,7 @@ function SourceSession({
         });
         if (setupInterrupted(reply)) return;
         if (!reply.workspace) throw new Error("Missing workspace");
-        await chat(reply.workspace, "");
+        await chat(reply.workspace, "", undefined, idea);
         updateSession(appId, {
           reviewPatch: null,
           status: { ...readSession(appId).status, prepared: true },
