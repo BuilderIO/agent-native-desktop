@@ -2,6 +2,7 @@ import { currentAppCaptureTarget, type AppCaptureTarget } from "@agent-native/sh
 import { DateTime } from "effect";
 import { activeSourceChat, subscribeActiveEditor, visibleChatEditor } from "./library";
 import { source } from "./sourceClient";
+import { isExternalNativeApp } from "./nativeExternalClient";
 
 export type SourceDigest = {
   interruptedSave?: boolean;
@@ -64,7 +65,8 @@ export async function rememberSourceDraft(
   const followUp = !preparedApp && editor ? preparedSourceCheckout(editor, thread) : null;
   const fromSource = preparedApp ? null : activeSourceChat(workspace);
   const id = preparedApp ?? fromSource ?? (followUp ? editor : null);
-  if (!id) return;
+  // A native profile has no source checkout to diff or rebuild.
+  if (!id || isExternalNativeApp({ id })) return;
   const target = currentAppCaptureTarget("editor:" + id);
   const checkout = fromSource || !followUp ? workspace : followUp;
   const prepared = !!preparedApp || (!fromSource && !!followUp);

@@ -5,6 +5,7 @@ import { SavedDraft, SourceDraftReview, FixRequest, modAppName } from "./SourceD
 import { buildSourceEdits, runningSourceBuild, type SourceBuild } from "./applySourceDraft";
 import { Button } from "../ui/button";
 import { source } from "./sourceClient";
+import { isExternalNativeApp } from "./nativeExternalClient";
 import { useGT } from "gt-react";
 
 import { useEffect, useState } from "react";
@@ -90,7 +91,7 @@ type Props = {
 export function SourceTurnStatus(props: Props) {
   const gt = useGT();
   const { active, sourceChat, styleWorkspace, sideChat, panel, proposalWorkspace } = useLibrary();
-  if (!sideChat || !active) return null;
+  if (!sideChat || !active || isExternalNativeApp({ id: active })) return null;
   const candidates =
     props.messageIds ??
     (props.turn

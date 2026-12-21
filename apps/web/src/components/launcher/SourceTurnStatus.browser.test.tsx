@@ -67,6 +67,9 @@ it("leaves document, style and unrelated workspace chats alone", async () => {
   setEditor("figcraft", true, { source: "/other" });
   await rememberSourceDraft(workspace, "other");
   await screen.rerender(view("other"));
+  setEditor("ghostty", true, { source: workspace });
+  await rememberSourceDraft(workspace, "native");
+  await screen.rerender(view("native"));
   expect(source).not.toHaveBeenCalled();
   expect(screen.getByRole("status").query()).toBeNull();
 });

@@ -153,7 +153,7 @@ interface SimpleOnboardingPageProps {
   readonly embedded?: boolean;
   /** Names the action that will resume after sign-in. */
   readonly context?: string | undefined;
-  readonly why?: string | undefined;
+  readonly popover?: boolean;
   readonly description?: string | undefined;
   readonly environmentId: EnvironmentId;
   readonly onMoreProviders?: ((router: AnyRouter) => void) | undefined;
@@ -169,7 +169,7 @@ export function SimpleOnboardingPage({
   embedded = false,
   context,
   description,
-  why,
+  popover = false,
 }: SimpleOnboardingPageProps) {
   const gt = useGT();
   const router = useRouter();
@@ -313,45 +313,42 @@ export function SimpleOnboardingPage({
         className={cn(
           "relative flex flex-1 flex-col items-center justify-center px-6",
           embedded ? "py-8" : "py-10",
+          popover && "p-3",
         )}
       >
         <div className="w-full max-w-md">
           {activePlan === null ? (
             <>
-              <div className="flex flex-col items-center text-center">
-                <h1 className="text-2xl font-semibold tracking-tight text-foreground">
-                  {context ||
-                    (storeFirst ? <T>Welcome to Agent-Native</T> : <T>Connect your AI</T>)}
-                </h1>
-                <p className="mt-1.5 text-balance text-sm text-muted-foreground">
-                  {embedded ? (
-                    (description ?? (
-                      <T>Connect an AI provider to customize apps and run agent chats</T>
-                    ))
-                  ) : (
-                    <>
-                      <T>Connect an account to start chatting.</T>
-                      <br />
-                      <T>Customize apps by telling the agent what to change.</T>
-                    </>
-                  )}
-                </p>
-                {why && (
-                  <details className="mt-2 text-sm text-muted-foreground">
-                    <summary className="cursor-pointer text-foreground">
-                      <T>Why?</T>
-                    </summary>
-                    <p className="mt-2 text-balance">{why}</p>
-                  </details>
-                )}
-              </div>
-
-              <div className="mt-7 flex flex-col gap-3">
+              {popover ? (
+                <h2 className="px-2 py-1 text-sm font-semibold">{gt`Connect AI`}</h2>
+              ) : (
+                <div className="flex flex-col items-center text-center">
+                  <h1 className="text-2xl font-semibold tracking-tight text-foreground">
+                    {context ||
+                      (storeFirst ? <T>Welcome to Agent-Native</T> : <T>Connect your AI</T>)}
+                  </h1>
+                  <p className="mt-1.5 text-balance text-sm text-muted-foreground">
+                    {embedded ? (
+                      (description ?? (
+                        <T>Connect an AI provider to customize apps and run agent chats</T>
+                      ))
+                    ) : (
+                      <>
+                        <T>Connect an account to start chatting.</T>
+                        <br />
+                        <T>Customize apps by telling the agent what to change.</T>
+                      </>
+                    )}
+                  </p>
+                </div>
+              )}
+              <div className={cn("flex flex-col", popover ? "mt-1 gap-1" : "mt-7 gap-3")}>
                 {summaries.map((summary) => (
                   <PlanChoiceButton
                     key={summary.id}
                     summary={summary}
-                    compact={!!why}
+                    compact={embedded && !!context}
+                    popover={popover}
                     disabled={finishing}
                     onClick={() => handleSelectPlan(summary)}
                   />
@@ -455,11 +452,13 @@ export function SimpleOnboardingPage({
 
 function PlanChoiceButton({
   compact,
+  popover,
   summary,
   disabled,
   onClick,
 }: {
   readonly compact: boolean;
+  readonly popover: boolean;
   readonly summary: OnboardingPlanSummary;
   readonly disabled: boolean;
   readonly onClick: () => void;
@@ -479,6 +478,7 @@ function PlanChoiceButton({
         "hover:border-foreground/25 hover:bg-accent/35 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
         "disabled:pointer-events-none disabled:opacity-60",
         connected && "max-[360px]:gap-2 max-[360px]:px-3",
+        popover && "gap-3 rounded-lg border-0 bg-transparent px-2 py-2 shadow-none hover:bg-accent",
       )}
     >
       <PlanIcon plan={summary.id} />

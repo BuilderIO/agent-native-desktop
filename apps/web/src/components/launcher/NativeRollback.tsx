@@ -97,7 +97,7 @@ export function NativeRollback({
   return (
     <>
       {chat}
-      {state?.canRollbackEdit && state.id === appId && (
+      {state?.canRollbackEdit && state.hasProfileChanges && state.id === appId && (
         <Button
           size="sm"
           variant="ghost-muted"

@@ -57,12 +57,9 @@ export function NativePaneAction({
             className="w-fit text-2xl font-bold tracking-tight wrap-anywhere"
           >
             {app.name}
-            {managed &&
-              (state?.canRollbackEdit ||
-                state?.profileEditId ||
-                state?.mods.some((mod) => mod.enabled)) && (
-                <span className="text-muted-foreground"> · {gt`Custom`}</span>
-              )}
+            {managed && (state?.hasProfileChanges || state?.mods.some((mod) => mod.enabled)) && (
+              <span className="text-muted-foreground"> · {gt`Custom`}</span>
+            )}
           </h1>
           <p data-store-morph="tagline" className="mt-1 w-fit text-sm text-muted-foreground">
             {editorTagline(app, m)}

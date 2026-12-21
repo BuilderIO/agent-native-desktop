@@ -885,7 +885,7 @@ export function selectSourceMod(mod: SourceMod | null, reviewedDigest?: string) 
 export function setEditor(
   id: string | null,
   sideChat = false,
-  workspace: string | { source: string; submit?: DraftId } | null = null,
+  workspace: string | { source: string } | null = null,
 ) {
   patch({
     active: id,
@@ -894,7 +894,7 @@ export function setEditor(
     sideChat,
     styleWorkspace: typeof workspace === "string" ? workspace : (workspace?.source ?? null),
     sourceChat: !!workspace && typeof workspace === "object",
-    submitSetupDraft: workspace && typeof workspace === "object" ? workspace.submit : undefined,
+    submitSetupDraft: undefined,
     ...(workspace && session.setupDraft?.id === id && { setupDraft: undefined }),
     panel: sideChat ? "chat" : null,
     error: "",
@@ -993,6 +993,10 @@ export async function openEditorMods(app: ArtcraftApp, intent?: "compose", route
   } else await acquire(app, "open");
   if (session.active !== app.id) return;
   patch(intent === "compose" ? { panel: null, composeMod: "requested" } : { panel: "mods" });
+}
+export function submitSetupDraft(app: string, workspace: string, id: DraftId) {
+  if (activeSourceChat(workspace) === app && visibleChatEditor() === app)
+    patch({ submitSetupDraft: id });
 }
 export function takeSetupSend(id: DraftId) {
   if (session.submitSetupDraft !== id) return false;
