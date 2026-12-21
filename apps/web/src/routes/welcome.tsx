@@ -2,7 +2,7 @@ import { rememberModelChoice } from "../modelPreference";
 import { markStoreStep } from "~/lib/storeMilestones";
 import { trackDesktopEvent } from "../lib/analytics";
 import { useAtomValue } from "@effect/atom-react";
-import { EnvironmentId } from "@t3tools/contracts";
+import { EnvironmentId, ProviderInstanceId } from "@t3tools/contracts";
 import { createFileRoute, redirect, useLocation, useNavigate } from "@tanstack/react-router";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -21,6 +21,7 @@ import { EMPTY_SERVER_PROVIDERS, providersIgnoringCheckedAtAtom } from "../state
 const COMPLETE_ONBOARDING_TIMEOUT_MS = 2_000;
 
 const decodeEnvironmentId = Schema.decodeOption(EnvironmentId);
+const decodeProviderInstanceId = Schema.decodeUnknownOption(ProviderInstanceId);
 
 export const Route = createFileRoute("/welcome")({
   beforeLoad: ({ context }) => {
@@ -29,6 +30,10 @@ export const Route = createFileRoute("/welcome")({
       throw redirect({ to: "/pair", replace: true });
     }
   },
+  // `setup` names an agent to start setting up, as a chat banner's Set up button asks.
+  validateSearch: (raw: Record<string, unknown>): { setup?: ProviderInstanceId | undefined } => ({
+    setup: Option.getOrUndefined(decodeProviderInstanceId(raw.setup)),
+  }),
   component: WelcomeRouteView,
 });
 

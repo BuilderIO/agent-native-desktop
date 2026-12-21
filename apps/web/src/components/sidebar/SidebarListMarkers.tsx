@@ -86,7 +86,10 @@ export function SidebarDragBoundary(props: {
     <SortableSidebarMarker
       marker={props.marker}
       data-testid={`sidebar-${props.marker}`}
-      className={cn("pointer-events-none relative mx-0.5", props.permanent ? "h-8" : "-mb-px h-0")}
+      className={cn(
+        "pointer-events-none relative mx-0.5",
+        props.permanent ? "h-8" : props.visible ? "-mb-px h-6" : "-mb-px h-0",
+      )}
     >
       {props.permanent && !props.visible ? (
         <div className="flex h-full items-center px-2 text-xs font-medium text-muted-foreground">

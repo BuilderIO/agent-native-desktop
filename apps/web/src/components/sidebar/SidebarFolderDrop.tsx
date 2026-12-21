@@ -9,7 +9,7 @@ import { useState, type DragEvent, type MouseEventHandler, type ReactNode } from
 
 import { useOpenLocalWorkspace } from "../../hooks/useOpenLocalWorkspace";
 import { randomUUID } from "../../lib/utils";
-import { resolveDroppedFolderPath } from "../chat/folderDrop";
+import { resolveLocalFilePath } from "../chat/folderDrop";
 import { splitTransferredFiles } from "../chat/workspaceFileDrop";
 import { setFileDragActive } from "../Sidebar.logic";
 import { toastManager } from "../ui/toast";
@@ -62,7 +62,7 @@ export function SidebarFolderDrop(props: {
     }
     // One at a time, so the last folder is the one left open.
     for (const folder of folders) {
-      const workspaceRoot = resolveDroppedFolderPath(folder, bridge.getPathForFile);
+      const workspaceRoot = resolveLocalFilePath(folder, bridge.getPathForFile);
       const response =
         workspaceRoot === null
           ? null

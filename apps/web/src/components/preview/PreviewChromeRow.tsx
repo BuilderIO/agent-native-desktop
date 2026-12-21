@@ -24,6 +24,7 @@ import { SharedTooltipTrigger } from "~/components/ui/shared-tooltip";
 import { cn } from "~/lib/utils";
 import type { OmniboxSuggestion } from "@t3tools/shared/browserLibrary";
 import { PreviewOmniboxSuggestions } from "./PreviewOmnibox";
+import { preloadThreadPreviewMiniPlayer } from "./ThreadPreviewMiniPlayerHost";
 
 interface Props {
   url: string;
@@ -315,6 +316,10 @@ export function PreviewChromeRow({
               <Button
                 variant={pictureInPicture ? "secondary" : "ghost"}
                 size="icon-xs"
+                onPointerEnter={
+                  pictureInPictureDisabled ? undefined : preloadThreadPreviewMiniPlayer
+                }
+                onFocus={pictureInPictureDisabled ? undefined : preloadThreadPreviewMiniPlayer}
                 onClick={onPictureInPicture}
                 aria-label={
                   pictureInPicture ? gt`Close floating preview` : gt`Float preview over chat`

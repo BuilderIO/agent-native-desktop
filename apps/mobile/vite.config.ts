@@ -15,6 +15,7 @@ const reactTests = [
   "src/features/threads/NeedsYouSection.test.tsx",
   "src/features/threads/PendingUserInputCard.test.tsx",
   "src/features/workflows/WorkflowStepCard.test.tsx",
+  "src/features/settings/ReadAloudSection.test.tsx",
   "src/features/threads/ThreadGuestShareSheet.test.tsx",
   "src/features/threads/useSubmitAfterNativeImages.test.tsx",
   "src/features/threads/git/GitBranchesSheet.test.tsx",
@@ -70,6 +71,7 @@ const reactTests = [
   "src/features/mac-handoff/macHandoff.test.tsx",
   "src/features/workspace-apps/LandscapeSplitLayout.test.tsx",
   "src/features/agent-native-chat/AgentNativeChatApprovals.test.tsx",
+  "src/widgets/SubscriptionUsageCoordinator.test.tsx",
 ];
 
 const sourceRoot = `${normalizePath(NodeURL.fileURLToPath(new URL("./src", import.meta.url)))}/`;
