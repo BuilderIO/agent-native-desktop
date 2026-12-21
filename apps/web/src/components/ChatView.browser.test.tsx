@@ -4,7 +4,6 @@ import { scopeProjectRef, scopeThreadRef } from "@t3tools/client-runtime/environ
 import {
   ORCHESTRATION_V2_WS_METHODS,
   OrchestrationDispatchCommandError,
-  RunId,
   ThreadId,
   WS_METHODS,
 } from "@t3tools/contracts";
@@ -28,7 +27,6 @@ import {
   ENVIRONMENT_ID,
   PROJECT_ID,
   answerRpc,
-  assistantItem,
   dispatchedCommands,
   emitThreadEvent,
   installFakeEnvironment,
