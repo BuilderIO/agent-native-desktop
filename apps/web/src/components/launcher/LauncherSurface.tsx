@@ -680,7 +680,9 @@ export function LauncherSurface({
       >
         {paneId ? <ConnectPane key={paneId} appId={paneId} /> : null}
         <div className={connecting ? "hidden" : "contents"}>
-          <LauncherSideChatContext value={!!installing || ((!!tab || !!opening) && split)}>
+          {/* Direct Get stays on the Store index. A side chat there creates a
+              scratch draft and navigates away while the download is starting. */}
+          <LauncherSideChatContext value={!!offer || ((!!tab || !!opening) && split)}>
             <LauncherSetupContext
               value={
                 home && !show
