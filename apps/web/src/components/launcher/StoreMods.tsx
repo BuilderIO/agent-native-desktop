@@ -317,7 +317,7 @@ function ListingModCard({
         name,
         summary,
         requiresApp,
-        installed: status?.mods.some((entry) => entry.id === modId && entry.enabled) ?? false,
+        installed: status?.mods?.some((entry) => entry.id === modId && entry.enabled) ?? false,
         ...hostModActions(app.id, modId),
       }}
     />

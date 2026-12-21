@@ -9,6 +9,7 @@ import {
 } from "@t3tools/contracts";
 import {
   AUDIO_CPP_ESPEAK_DATA,
+  AUDIO_CPP_RELEASE_REPOSITORY,
   AUDIO_CPP_VERSION,
   audioCppRuntime,
   type AudioCppRuntime,
@@ -129,10 +130,10 @@ const voiceClip = (id: string, name: string, size: number, sha256: string, text:
     name,
     clip: {
       file: {
-        id: "pingdotgg/audio.cpp",
+        id: AUDIO_CPP_RELEASE_REPOSITORY,
         revision: VOICE_CLIP_RELEASE,
         filename,
-        url: `https://github.com/pingdotgg/audio.cpp/releases/download/${VOICE_CLIP_RELEASE}/${filename}`,
+        url: `https://github.com/${AUDIO_CPP_RELEASE_REPOSITORY}/releases/download/${VOICE_CLIP_RELEASE}/${filename}`,
         size,
         sha256,
       },
@@ -361,7 +362,7 @@ const LOCAL_SYNTHESIS_MODELS: readonly LocalModel[] = [
     voices: KOKORO_VOICES.map((id) => ({ id })),
     languages: ["en", "es", "fr", "hi", "it", "pt"],
     espeakData: {
-      id: "pingdotgg/audio.cpp",
+      id: AUDIO_CPP_RELEASE_REPOSITORY,
       revision: AUDIO_CPP_VERSION,
       ...AUDIO_CPP_ESPEAK_DATA,
     },
@@ -589,7 +590,7 @@ const LOCAL_SYNTHESIS_MODELS: readonly LocalModel[] = [
     voiceOption: false,
     languages: ["en"],
     espeakData: {
-      id: "pingdotgg/audio.cpp",
+      id: AUDIO_CPP_RELEASE_REPOSITORY,
       revision: AUDIO_CPP_VERSION,
       ...AUDIO_CPP_ESPEAK_DATA,
     },
@@ -608,7 +609,7 @@ const LOCAL_SYNTHESIS_MODELS: readonly LocalModel[] = [
     voiceOption: false,
     languages: ["en"],
     espeakData: {
-      id: "pingdotgg/audio.cpp",
+      id: AUDIO_CPP_RELEASE_REPOSITORY,
       revision: AUDIO_CPP_VERSION,
       ...AUDIO_CPP_ESPEAK_DATA,
     },
@@ -629,7 +630,7 @@ const LOCAL_SYNTHESIS_MODELS: readonly LocalModel[] = [
     })),
     languages: ["en"],
     espeakData: {
-      id: "pingdotgg/audio.cpp",
+      id: AUDIO_CPP_RELEASE_REPOSITORY,
       revision: AUDIO_CPP_VERSION,
       ...AUDIO_CPP_ESPEAK_DATA,
     },
@@ -1043,7 +1044,7 @@ const LOCAL_SYNTHESIS_MODELS: readonly LocalModel[] = [
     languages: ["en"],
     // Reads words outside its lexicon, such as numbers, through eSpeak-ng.
     espeakData: {
-      id: "pingdotgg/audio.cpp",
+      id: AUDIO_CPP_RELEASE_REPOSITORY,
       revision: AUDIO_CPP_VERSION,
       ...AUDIO_CPP_ESPEAK_DATA,
     },
@@ -1073,7 +1074,7 @@ const LOCAL_SYNTHESIS_MODELS: readonly LocalModel[] = [
     ].map(capitalized),
     languages: ["en"],
     espeakData: {
-      id: "pingdotgg/audio.cpp",
+      id: AUDIO_CPP_RELEASE_REPOSITORY,
       revision: AUDIO_CPP_VERSION,
       ...AUDIO_CPP_ESPEAK_DATA,
     },
@@ -1291,7 +1292,7 @@ const make = Effect.gen(function* () {
     glibc: platform === "linux" ? yield* HostProcess.GlibcVersion : undefined,
   });
   const runtimeFile = runtime && {
-    id: "pingdotgg/audio.cpp",
+    id: AUDIO_CPP_RELEASE_REPOSITORY,
     revision: AUDIO_CPP_VERSION,
     filename: runtime.filename,
     url: runtime.url,

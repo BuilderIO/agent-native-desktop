@@ -12496,7 +12496,7 @@
   "8b883c038d6b98a6": "Não foi possível rejeitar a máquina",
   "d87189f4efe88d9a": "Try again in a moment.",
   "cd54512f1e4f9f95": "Máquinas aguardando entrada",
-  "d0f0ffdbc8828415": [
+  "716a4fd905cd90fb": [
     "Informado: ",
     {
       "i": 1,
@@ -12507,7 +12507,7 @@
       "i": 2,
       "v": "v"
     },
-    ", T3 Code ",
+    ", Agent-Native ",
     {
       "i": 3,
       "v": "v"
@@ -21559,7 +21559,7 @@
   "a7ed9f047a895afc": "Pular blocos de código ao ler",
   "c4bc14284dfb850e": "Prévia",
   "327315889483ee44": "Reproduz uma amostra curta com o provedor de voz selecionado.",
-  "184c28e16922152d": "Este é o T3 Code. A resposta do seu agente está pronta para ser lida em voz alta.",
+  "093afacf602fa318": "Este é o Agent-Native. A resposta do seu agente está pronta para ser lida em voz alta.",
   "95be9183d2878d55": "Parar prévia",
   "92d17671e6a4dff8": "Reproduzir prévia",
   "41713934f94f2521": [
@@ -21605,7 +21605,7 @@
   "172bd168010e1783": "Nenhum modelo de voz corresponde.",
   "15cf1e5f6faf65ee": "Nenhuma voz corresponde.",
   "add9fe899cdbb545": "Conecte-se a este ambiente para renomeá-lo.",
-  "b628f596e7e9e45d": "Atualize o T3 Code neste ambiente para renomeá-lo.",
+  "ab546d6353fbeecb": "Atualize o Agent-Native neste ambiente para renomeá-lo.",
   "d9b307729a2ddeaf": "Nome da máquina",
   "7a5b4572ef7aeae7": "Renomear ambiente",
   "5316e9d9a5da0eb9": [["value"], "s"],

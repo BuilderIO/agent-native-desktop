@@ -9,6 +9,7 @@ export {
 } from "./bindings.ts";
 export {
   AUDIO_CPP_ESPEAK_DATA,
+  AUDIO_CPP_RELEASE_REPOSITORY,
   AUDIO_CPP_VERSION,
   audioCppRuntime,
   type AudioCppRuntime,

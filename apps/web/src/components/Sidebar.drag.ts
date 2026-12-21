@@ -45,20 +45,28 @@ export function createSidebarCollisionDetection(
   return (args) => {
     const { active, pointerCoordinates: pointer, droppableRects: rects, collisionRect } = args;
     const source = items?.find((item) => item.kind === "thread" && item.key === active.id);
-    const boundary = args.droppableContainers
-      .find((container) => container.id === dividerId)
-      ?.node.current?.querySelector(".sidebar-drag-boundary-label")
-      ?.getBoundingClientRect();
+    // Opening the first pin moves the preview divider over Recent. Use its
+    // original list position until the drop so crossing back also works.
+    const boundary = options.recentOnly
+      ? rects.get(dividerId)
+      : args.droppableContainers
+          .find((container) => container.id === dividerId)
+          ?.node.current?.querySelector(".sidebar-drag-boundary-label")
+          ?.getBoundingClientRect();
     let nearest: string | number | undefined;
     if (items && pointer && boundary && source?.kind === "thread" && divider >= 0) {
       section ??= source.section === "pinned" ? "pinned" : "active";
-      // Scroll moves the pointer through the list too. Opening a gap moves only the label.
-      const top = rects.get(sidebarMarkerId("pinned-header"))?.top ?? 0;
-      const delta = pointer.y - (previousY ?? pointer.y) - (top - (previousTop ?? top));
-      previousY = pointer.y;
-      previousTop = top;
-      if (delta < 0 && pointer.y <= boundary.bottom) section = "pinned";
-      else if (delta > 0 && pointer.y >= boundary.top) section = "active";
+      if (options.recentOnly) {
+        section = pointer.y < boundary.top ? "pinned" : "active";
+      } else {
+        // Scroll moves the pointer through the list too. Opening a gap moves only the label.
+        const top = rects.get(sidebarMarkerId("pinned-header"))?.top ?? 0;
+        const delta = pointer.y - (previousY ?? pointer.y) - (top - (previousTop ?? top));
+        previousY = pointer.y;
+        previousTop = top;
+        if (delta < 0 && pointer.y <= boundary.bottom) section = "pinned";
+        else if (delta > 0 && pointer.y >= boundary.top) section = "active";
+      }
 
       const shelfTop =
         shelfId === null
@@ -146,6 +154,7 @@ export function createSidebarSortingStrategy(input: {
       slimHeight !== undefined ? slimHeight / 36 : (headerScale ?? (cardHeight ?? 36) / 36);
     cardHeight ??= 36 * scale;
     slimHeight ??= 36 * scale;
+    const labelHeight = (input.boundaryLabelHeight ?? 0) * scale;
     const group = groups[target.section];
     const order =
       target.section === "pinned"
@@ -200,12 +209,12 @@ export function createSidebarSortingStrategy(input: {
       const moved =
         item.kind === "thread" && item.key === active.key && active.section !== item.section;
       if (item.kind === "marker" && item.marker === "pinned-header") {
-        if (input.pinnedHeaderHeight !== undefined) return input.pinnedHeaderHeight * scale;
+        if (input.pinnedHeaderHeight !== undefined) return input.pinnedHeaderHeight * scale - 1;
         return (rect?.height ?? 0) - 1;
       }
       if (item.kind === "marker" && item.marker === "pinned-divider") {
         // Each boundary cancels the list's 1px gap with a negative margin.
-        return (rect?.height ?? 0) - 1;
+        return (rect?.height || labelHeight) - 1;
       }
       return item.kind === "marker" && item.marker.endsWith("placeholder")
         ? slimHeight

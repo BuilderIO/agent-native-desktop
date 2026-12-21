@@ -32,6 +32,7 @@ function layout(
   over: string,
   scale = 1,
   cardHeight = 82,
+  boundaryHeight = 24,
 ) {
   let top = 100;
   const rects = items.map((item) => {
@@ -42,7 +43,7 @@ function layout(
       item.kind === "thread"
         ? (item.section === "pinned" || item.section === "active" ? cardHeight : 36) * scale
         : boundary
-          ? 24 * scale
+          ? boundaryHeight * scale
           : (item.marker.endsWith("placeholder") ? 0 : 32) * scale;
     const rect = { top, height, bottom: top + height, left: 0, right: 260, width: 260 };
     top += height + (boundary || height === 0 ? 0 : 1);
@@ -122,7 +123,14 @@ describe("sidebar collision detection", () => {
         settledHeader,
         ...(sourceSection === "settled" ? [thread("source", "settled")] : []),
       ];
-      const { rects, activeIndex } = layout(items, "source", "a", 1, recentOnly ? 36 : 82);
+      const { rects, activeIndex } = layout(
+        items,
+        "source",
+        "a",
+        1,
+        recentOnly ? 36 : 82,
+        recentOnly ? 0 : 24,
+      );
       const sourceRect = rects[activeIndex]!;
       let boundaryTop = 300;
       const boundaryNode = {
@@ -290,7 +298,7 @@ describe("sidebar drag projection", () => {
       thread("recent", "active"),
       settledHeader,
     ];
-    const args = layout(items, "second", "first", 1, 36);
+    const args = layout(items, "second", "first", 1, 36, 0);
     const strategy = createSidebarSortingStrategy({
       items,
       settledOrder: [],
