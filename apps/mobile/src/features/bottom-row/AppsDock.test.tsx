@@ -86,44 +86,25 @@ vi.mock("../workspace-apps/mobileApps", () => ({
     apps.filter((app) => app.app !== "browser"),
 }));
 vi.mock("../workspace-apps/pinnedAppsStore", () => ({
-  openAppsStore: { closeOpen: vi.fn() },
+  openAppsStore: { closeOpen: vi.fn(), getEditor: vi.fn() },
   pinnedAppsStore: { togglePin: vi.fn() },
   useOpenAppIds: () => ["mail"],
   usePinnedAppIds: () => [],
-  usePinnedApps: () => [],
+  usePinnedApps: () => fixtures.ready,
 }));
 
-import { APPS_POPOVER_BACKDROP_COLOR, AppsPopoverBackdrop, WideAppsPopover } from "./AppsDock";
+import { WideAppsDock } from "./AppsDock";
 
-it("offers Settings in the apps popover without a running-count label", () => {
+it("keeps pinned shortcuts and one entry to the full library on wide screens", () => {
   const markup = renderToStaticMarkup(
-    createElement(WideAppsPopover, {
-      activeAppId: "mail",
-      maxWidth: 360,
-      onSelectApp: () => {},
-      onOpenSettings: () => {},
-      onClose: () => {},
+    createElement(WideAppsDock, {
+      activeAppId: null,
+      height: 62,
+      onSelectApp: vi.fn(),
+      onOpenAllApps: vi.fn(),
     }),
   );
-  expect(markup).toContain('aria-label="Settings"');
-  expect(markup.indexOf('aria-label="Settings"')).toBeGreaterThan(markup.indexOf(">Mail<"));
-  expect(markup).not.toContain("running");
-  expect(markup).not.toContain("Browser");
-});
-
-it("uses a pure black opacity lightbox backdrop in both light and dark modes", () => {
-  expect(APPS_POPOVER_BACKDROP_COLOR.dark).toMatch(/^rgba\(0,\s*0,\s*0,\s*0\.\d+\)$/);
-  expect(APPS_POPOVER_BACKDROP_COLOR.light).toMatch(/^rgba\(0,\s*0,\s*0,\s*0\.\d+\)$/);
-
-  fixtures.themeAppearance = "dark";
-  const darkMarkup = renderToStaticMarkup(
-    createElement(AppsPopoverBackdrop, { onDismiss: () => {} }),
-  );
-  expect(darkMarkup).toContain(APPS_POPOVER_BACKDROP_COLOR.dark);
-
-  fixtures.themeAppearance = "light";
-  const lightMarkup = renderToStaticMarkup(
-    createElement(AppsPopoverBackdrop, { onDismiss: () => {} }),
-  );
-  expect(lightMarkup).toContain(APPS_POPOVER_BACKDROP_COLOR.light);
+  expect(markup).toContain('aria-label="Mail"');
+  expect(markup).toContain('aria-label="Show all apps"');
+  expect(markup).not.toContain('aria-label="Browser"');
 });

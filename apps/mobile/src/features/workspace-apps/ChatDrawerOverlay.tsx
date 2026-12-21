@@ -39,8 +39,8 @@ import {
 } from "../voice-input/ComposerDictationControl";
 import { resolveVoiceComposerPresentation } from "../voice-input/voiceInputPresentation";
 import {
-  deriveContentSideInsets,
   deriveFullWidthBottomBarInsets,
+  type NativeLayoutMetrics,
 } from "../../lib/reserved-regions";
 import { useNativeLayoutMetrics } from "../../native/native-layout-metrics";
 import {
@@ -77,8 +77,24 @@ const DRAWER_TOP_RADIUS = 28;
 const DRAWER_HEADER_TOP_INSET = 4;
 const DRAWER_BACKDROP_MAX_OPACITY = 0.36;
 
-export function drawerHeightForViewport(windowHeight: number): number {
-  return Math.max(0, Math.round(windowHeight * CHAT_DRAWER_HEIGHT_FRACTION));
+export function drawerHeightForViewport(
+  windowHeight: number,
+  metrics?: NativeLayoutMetrics | null,
+): number {
+  // The sheet can share the composer's width below a vertical status bar on Duo.
+  const statusHeight =
+    metrics && metrics.verticalBarEdge !== "none"
+      ? Math.max(
+          0,
+          ...metrics.reservedRegions
+            .filter((r) => r.kind === "occlusion" && r.y <= 0 && r.height < windowHeight / 2)
+            .map((r) => r.y + r.height),
+        )
+      : 0;
+  return Math.max(
+    0,
+    Math.min(Math.round(windowHeight * CHAT_DRAWER_HEIGHT_FRACTION), windowHeight - statusHeight),
+  );
 }
 
 export function drawerDragProgress(
@@ -151,6 +167,7 @@ export interface PortraitBottomBarVoiceProps {
 export function PortraitBottomChatBar(props: {
   readonly companionKey: string;
   readonly appName: string;
+  readonly editOnMac?: boolean;
   readonly height?: number;
   readonly running?: boolean;
   readonly stopAction?: ReactNode;
@@ -160,7 +177,7 @@ export function PortraitBottomChatBar(props: {
   const gt = useGT();
   const resolveMessage = useMessages();
   const { height: windowHeight } = useWindowDimensions();
-  const drawerHeight = drawerHeightForViewport(windowHeight);
+  const drawerHeight = drawerHeightForViewport(windowHeight, useNativeLayoutMetrics());
   const progress = chatDrawerProgress(props.companionKey);
 
   const voice = props.voice;
@@ -251,7 +268,11 @@ export function PortraitBottomChatBar(props: {
           >
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel={gt`Open chat about ${{ name: props.appName }}`}
+              accessibilityLabel={
+                props.editOnMac
+                  ? gt`Edit ${{ app: props.appName }} on Mac…`
+                  : gt`Open chat about ${{ name: props.appName }}`
+              }
               accessibilityHint={gt`Tap or swipe up to open the chat drawer`}
               onPress={() => openDrawer(!props.running)}
               className="mt-1 min-w-0 flex-1 flex-row items-center gap-2.5 self-stretch pl-3.5 pr-1 active:opacity-80"
@@ -278,7 +299,9 @@ export function PortraitBottomChatBar(props: {
                     className="min-w-0 flex-1 text-sm font-t3-medium text-foreground-muted"
                     numberOfLines={1}
                   >
-                    {gt`Ask about ${{ name: props.appName }}…`}
+                    {props.editOnMac
+                      ? gt`Edit ${{ app: props.appName }} on Mac…`
+                      : gt`Ask about ${{ name: props.appName }}…`}
                   </Text>
                 </>
               )}
@@ -374,7 +397,6 @@ export function ChatDrawerOverlay(props: {
   const selectTab = useSelectWorkspaceTab();
   const nativeMetrics = useNativeLayoutMetrics();
   const controlInsets = deriveFullWidthBottomBarInsets(nativeMetrics);
-  const sideInsets = deriveContentSideInsets(nativeMetrics);
   const activeAppBackground = useActiveAppBackgroundColor(themeAppearance);
   const scrollOffsetY = useSharedValue(0);
   const isScrollable = useSharedValue(false);
@@ -396,7 +418,7 @@ export function ChatDrawerOverlay(props: {
   const splitContext = use(SplitContext);
 
   const open = companion.mode === "chat";
-  const drawerHeight = drawerHeightForViewport(windowHeight);
+  const drawerHeight = drawerHeightForViewport(windowHeight, nativeMetrics);
   const topPeekHeight = Math.max(0, windowHeight - drawerHeight);
   const progress = chatDrawerProgress(key);
   const firstSync = useRef(true);
@@ -511,15 +533,15 @@ export function ChatDrawerOverlay(props: {
     ],
   }));
 
-  const appIcon = findCatalogApp(companion.baseUrl)?.icon;
+  const appIcon = companion.editor?.id ?? findCatalogApp(companion.baseUrl)?.icon;
   const drawerInsets = useMemo(
     () => ({
       top: DRAWER_HEADER_TOP_INSET,
-      right: insets.right,
+      right: 0,
       bottom: insets.bottom,
-      left: insets.left,
+      left: 0,
     }),
-    [insets.bottom, insets.left, insets.right],
+    [insets.bottom],
   );
   const dynamicBgStyle = activeAppBackground ? { backgroundColor: activeAppBackground } : undefined;
 
@@ -619,8 +641,8 @@ export function ChatDrawerOverlay(props: {
           style={[
             {
               position: "absolute",
-              left: sideInsets.left,
-              right: sideInsets.right,
+              left: controlInsets.left,
+              right: controlInsets.right,
               bottom: 0,
               height: drawerHeight,
               borderTopLeftRadius: DRAWER_TOP_RADIUS,
@@ -639,7 +661,7 @@ export function ChatDrawerOverlay(props: {
               className="items-center border-b border-border-subtle bg-screen pb-2 pt-2.5"
               style={dynamicBgStyle}
             >
-              <View className="absolute left-4 top-2.5">
+              <View className="absolute left-4 top-5">
                 <NewChatButton companionKey={key} />
               </View>
               <View className="mb-2 h-1.5 w-10 rounded-full bg-border" />
@@ -649,10 +671,10 @@ export function ChatDrawerOverlay(props: {
                 accessibilityHint={gt`Swipe down or tap to return to ${{ name: companion.name }}`}
                 hitSlop={8}
                 onPress={collapseDrawer}
-                className="flex-row items-center gap-1.5 rounded-full border border-border-subtle bg-card/90 px-3 py-1 active:opacity-75"
+                className="max-w-[56%] flex-row items-center gap-1.5 rounded-full border border-border-subtle bg-card/90 px-3 py-1 active:opacity-75"
               >
                 <AppGlyph icon={appIcon} size={12} variant="badge" badgeSize={18} />
-                <Text className="text-xs font-t3-medium text-foreground" numberOfLines={1}>
+                <Text className="shrink text-xs font-t3-medium text-foreground" numberOfLines={1}>
                   {companion.name}
                 </Text>
                 <SymbolView

@@ -263,8 +263,9 @@ vi.mock("../layout/AdaptiveWorkspaceLayout", () => ({
   useAdaptiveWorkspaceLayout: () => ({ openWorkspaceTab: () => {} }),
 }));
 
+const selectTab = vi.fn();
 vi.mock("../layout/workspace/useSelectWorkspaceTab", () => ({
-  useSelectWorkspaceTab: () => () => {},
+  useSelectWorkspaceTab: () => selectTab,
 }));
 
 vi.mock("../layout/workspace/WorkspaceTabsContext", () => ({
@@ -359,17 +360,19 @@ afterEach(() => {
   closeCompanion(KEY);
   mockWindow = { width: 820, height: 1180 };
   mockKeyboardVisible = false;
+  mockChatFeed = [];
   mockChatRunning = false;
   mockDraftText = "";
   mockChatSend.mockReset();
   mockChatStop.mockReset();
   mockOpenSettings.mockReset();
+  selectTab.mockReset();
   resetMockVoice();
   for (const root of roots.splice(0)) act(() => root.unmount());
   document.body.innerHTML = "";
 });
 
-it("renders the Apps grid popover inside OverlayPortalHost above AppViewHost when an app is open", () => {
+it("opens the full Apps library from a split app", () => {
   mockWindow = { width: 951, height: 669 };
   setAppSurfaceVisible(true);
   publishAppSurface({
@@ -412,15 +415,7 @@ it("renders the Apps grid popover inside OverlayPortalHost above AppViewHost whe
     gridButton?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
   });
 
-  // The popover must render in the OverlayPortalHost layer (above AppViewHost), never trapped inside Navigation.
-  const navLayer = container.querySelector('[data-layer="navigation"]');
-  const overlayLayer = container.querySelector('[data-layer="overlay-portal-host"]');
-  expect(navLayer?.querySelector('button[aria-label="Close apps"]')).toBeNull();
-  expect(overlayLayer?.querySelector('button[aria-label="Close apps"]')).not.toBeNull();
-  expect(
-    overlayLayer?.querySelector('button[aria-label="Open Agent-Native Team Chat"]'),
-  ).not.toBeNull();
-  expect(overlayLayer?.querySelector('button[aria-label="Connect workspace"]')).not.toBeNull();
+  expect(selectTab).toHaveBeenCalledWith("apps");
 });
 
 it("portals the portrait bottom Chat bar + Apps grid above AppViewHost and opens the Chat Drawer on tap", () => {
@@ -513,7 +508,7 @@ it("hides the left-column composer when landscape chat sidebar is collapsed", ()
   expect(container.querySelector('button[aria-label="Show all apps"]')).toBeNull();
 });
 
-it("shows the Apps grid bubble beside the blank-chat composer and opens the sheet on tap", () => {
+it("omits the grid button when the library is already visible", () => {
   mockWindow = { width: 390, height: 844 };
   setAppSurfaceVisible(false);
 
@@ -536,17 +531,11 @@ it("shows the Apps grid bubble beside the blank-chat composer and opens the shee
   });
 
   const bubble = container.querySelector('button[aria-label="Show all apps"]');
-  expect(bubble).not.toBeNull();
-  act(() => {
-    bubble?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
-  });
-  const overlayLayer = container.querySelector('[data-layer="overlay-portal-host"]');
-  expect(overlayLayer?.querySelector('button[aria-label="Close apps"]')).not.toBeNull();
-  expect(overlayLayer?.querySelector('button[aria-label="Open Agent-Native Mail"]')).not.toBeNull();
-  expect(overlayLayer?.querySelector('button[aria-label="Open Browser"]')).not.toBeNull();
+  expect(bubble).toBeNull();
 });
 
-it("keeps the Apps grid reachable on Assistant while the composer is focused without the keyboard", () => {
+it("keeps the grid reachable in a conversation while the keyboard is hidden", () => {
+  mockChatFeed = [{ id: "active" }];
   mockWindow = { width: 390, height: 844 };
   mockKeyboardVisible = false;
   setAppSurfaceVisible(false);
@@ -573,7 +562,7 @@ it("keeps the Apps grid reachable on Assistant while the composer is focused wit
   );
   expect(appsButton).not.toBeNull();
   act(() => appsButton?.click());
-  expect(container.querySelector('button[aria-label="Close apps"]')).not.toBeNull();
+  expect(selectTab).toHaveBeenCalledWith("apps");
 
   mockKeyboardVisible = true;
   act(() =>

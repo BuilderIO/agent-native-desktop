@@ -2,6 +2,8 @@
 import * as NodeCrypto from "node:crypto";
 import * as NodeHttp from "node:http";
 import { expect, it } from "vite-plus/test";
+import { createPosthogHost } from "./PosthogHost.ts";
+import { createPosthogRequestGate } from "./PosthogRequestGate.ts";
 import { createPhoneApps } from "./PhoneApps.ts";
 
 it("serves only the selected site's public output over its private socket", async () => {
@@ -45,4 +47,86 @@ it("serves only the selected site's public output over its private socket", asyn
     phone.dispose();
   }
   await expect(get("/")).rejects.toThrow();
+});
+
+it("loads a saved PostHog dashboard and queries on the Mac without giving the phone account controls", async () => {
+  const channel = NodeCrypto.randomBytes(20).toString("hex");
+  const upstream: string[] = [];
+  const unexpected = (): never => {
+    throw new Error("Unexpected account change");
+  };
+  const host = createPosthogHost(
+    {
+      status: async () => ({ signedIn: "us", pending: null, error: null }),
+      bearer: async () => ({ region: "us", host: "https://us.example.test", token: "fixture" }),
+      available: async () => true,
+      cancel: unexpected,
+      close: unexpected,
+      start: unexpected,
+      logout: unexpected,
+    },
+    {
+      gate: createPosthogRequestGate(),
+      fetch: (async (url, init) => {
+        upstream.push(String(url));
+        return new Headers(init?.headers).get("authorization") === "Bearer fixture"
+          ? Response.json({ ok: true })
+          : new Response(null, { status: 401 });
+      }) as typeof fetch,
+    },
+  );
+  const phone = createPhoneApps(
+    async () => [],
+    async () => ({
+      files: new Map([
+        ["index.html", Buffer.from("saved dashboard")],
+        ["app.js", Buffer.from("chunk")],
+      ]),
+      posthog: host.phone,
+    }),
+  );
+  const request = (path: string, method = "GET", origin = "http://t3lo.test:8123") =>
+    new Promise<[number | undefined, string]>((resolve, reject) => {
+      const req = NodeHttp.request(
+        {
+          socketPath: "/tmp/an-phone-" + channel + "/app",
+          path,
+          method,
+          headers: { host: "t3lo.test:8123", origin },
+          agent: false,
+        },
+        (res) => {
+          let body = "";
+          res.setEncoding("utf8");
+          res.on("data", (data) => {
+            body += data;
+          });
+          res.on("end", () => resolve([res.statusCode, body]));
+        },
+      );
+      req.on("error", reject);
+      req.end(method === "POST" ? "{}" : undefined);
+    });
+  try {
+    await phone.open({ id: "posthog", version: "kept", channel });
+    expect(await request("/project/42/dashboard/2")).toEqual([200, "saved dashboard"]);
+    expect(await request("/static/app.js")).toEqual([200, "chunk"]);
+    expect((await request("/agent-native-config.js"))[1]).toContain('"signedIn":"us"');
+    expect(await request("/api/users/@me/")).toEqual([200, '{"ok":true}']);
+    expect(await request("/api/environments/42/query/", "POST")).toEqual([200, '{"ok":true}']);
+    expect((await request("/api/users/@me/", "GET", "https://other.test"))[0]).toBe(403);
+    for (const path of [
+      "/api/projects/42/dashboards/",
+      "/agent-native/posthog/auth/logout",
+      "/api/projects/42%2Fother/query/",
+    ])
+      expect((await request(path, "POST"))[0]).toBe(403);
+    expect((await request("/api/projects/42/", "DELETE"))[0]).toBe(405);
+    expect(upstream).toEqual([
+      "https://us.example.test/api/users/@me/",
+      "https://us.example.test/api/environments/42/query/",
+    ]);
+  } finally {
+    phone.dispose();
+  }
 });

@@ -1,4 +1,3 @@
-import type { ConnectedWorkspace } from "@agent-native/shell/appProfile";
 import * as Haptics from "expo-haptics";
 import { useRef, useState } from "react";
 import { ScrollView, TextInput, View, type TextInputInstance } from "react-native";
@@ -15,10 +14,7 @@ import {
 } from "./connectedWorkspacesStore";
 
 /** Native sheet to connect an additional Agent-Native workspace (matching Desktop's Connect dialog). */
-export function ConnectWorkspaceSheet(props: {
-  readonly onConnected: (workspace: ConnectedWorkspace) => void;
-  readonly onClose: () => void;
-}) {
+export function ConnectWorkspaceSheet(props: { readonly onClose: () => void }) {
   const gt = useGT();
   const inputRef = useRef<TextInputInstance>(null);
   const [url, setUrl] = useState("");
@@ -30,11 +26,9 @@ export function ConnectWorkspaceSheet(props: {
     if (busy || trimmed.length === 0) return;
     setBusy(true);
     setError(null);
-    let connected: ConnectedWorkspace | null = null;
     try {
       const workspace = await discoverMobileWorkspace(trimmed);
       connectedWorkspacesStore.connectWorkspace(workspace);
-      connected = workspace;
     } catch (cause) {
       const code = cause instanceof MobileWorkspaceConnectionError ? cause.code : undefined;
       setError(
@@ -50,13 +44,12 @@ export function ConnectWorkspaceSheet(props: {
                   ? gt`Could not reach this workspace. Check the URL and try again.`
                   : gt`Could not connect this workspace. Try again.`,
       );
+      setBusy(false);
+      return;
     }
     setBusy(false);
-    if (connected) {
-      void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
-      props.onConnected(connected);
-      props.onClose();
-    }
+    void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
+    props.onClose();
   };
 
   return (

@@ -55,6 +55,10 @@ const sampleSnapshot = (
 describe("DesktopHandoffService", () => {
   it("gates review, request, and cancel RPCs behind AuthEnvironmentMaintainScope", () => {
     assert.equal(
+      RPC_REQUIRED_SCOPES[WS_METHODS.desktopHandoffEditApp],
+      AuthEnvironmentMaintainScope,
+    );
+    assert.equal(
       RPC_REQUIRED_SCOPES[WS_METHODS.desktopHandoffOpenApp],
       AuthEnvironmentMaintainScope,
     );
@@ -139,9 +143,12 @@ describe("DesktopHandoffService", () => {
           desktopHandoffReviews: PubSub.subscribe(reviewBus).pipe(
             Effect.map((sub) => Stream.fromSubscription(sub)),
           ),
-          queryDesktopHandoffStatus: (queryId, open) => {
+          queryDesktopHandoffStatus: (queryId, open, edit) => {
             channel = open?.channel;
             return PubSub.publish(statusBus, {
+              ...(edit?.version === "kept" && edit.prompt === "Change the sidebar"
+                ? { chat: { threadId: "mac-chat" } }
+                : {}),
               opened: open?.version === "kept",
               version: 1,
               type: "desktopHandoffStatus",
@@ -218,6 +225,11 @@ describe("DesktopHandoffService", () => {
         assert.equal(status.hostName, "Steve's MacBook Pro");
         assert.equal(status.packages[0]?.id, "figcraft");
 
+        const edit = { id: "t3", version: "kept", prompt: "Change the sidebar" } as const;
+        assert.deepStrictEqual(yield* service.editApp(edit), { threadId: "mac-chat" });
+        assert.isTrue(
+          Exit.isFailure(yield* Effect.exit(service.editApp({ ...edit, version: "stale" }))),
+        );
         const { launchId } = yield* service.openApp({ id: "t3", version: "kept" }, "paired");
         assert.equal(channel, phoneChannel("paired", launchId));
         assert.notEqual(channel, phoneChannel("another", launchId));

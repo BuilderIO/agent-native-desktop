@@ -5,7 +5,7 @@ import { expect, it, vi } from "vite-plus/test";
 import type { AppBarProps } from "../../components/ui/AppBar.types";
 import type { ButtonProps } from "../../components/ui/Button";
 import type { Preferences } from "../../persistence/mobile-preferences";
-import { LauncherCatalog, type LauncherTab } from "./LauncherCatalog";
+import { catalogEditors, LauncherCatalog, type LauncherTab } from "./LauncherCatalog";
 import { LauncherEditorScreen } from "./LauncherEditorScreen";
 
 const { navigate, webView, mockMacHandoff } = vi.hoisted(() => ({
@@ -34,6 +34,9 @@ const { navigate, webView, mockMacHandoff } = vi.hoisted(() => ({
     } | null,
     requestAppInstall: vi.fn().mockResolvedValue(null),
   },
+}));
+vi.mock("./useOpenEditor", () => ({
+  useOpenEditor: () => (target: unknown) => navigate("LauncherEditor", target),
 }));
 vi.mock("./launcherEnabled", () => ({ launcherEnabled: true }));
 vi.mock("expo-secure-store", () => ({}));
@@ -75,7 +78,10 @@ vi.mock("react-native", () => ({
     </button>
   ),
 }));
-vi.mock("../../lib/appState", () => ({ subscribeAppActive: vi.fn() }));
+vi.mock("../../lib/appState", () => ({
+  subscribeAppActive: vi.fn(),
+  useAppForeground: () => true,
+}));
 vi.mock("../../state/entities", () => ({ useEnvironmentPreviewTunnelOff: () => false }));
 vi.mock("../../state/session", () => ({ useEnvironmentSessionId: () => "paired" }));
 vi.mock("../browser/TunnelWebView", () => ({ TunnelWebView: () => <div data-phone /> }));
@@ -83,6 +89,7 @@ vi.mock("../../components/ui/AppActivityIndicator", () => ({
   AppActivityIndicator: () => <div data-loading />,
 }));
 vi.mock("../mac-handoff/macHandoffState", () => ({
+  useEditPhoneApp: () => vi.fn(),
   useOpenPhoneApp: () => mockMacHandoff.open,
 
   usePairedMacs: () => ({
@@ -125,6 +132,14 @@ vi.mock("../../components/ui/Sheet", () => ({
     <div data-sheet={title}>{children}</div>
   ),
 }));
+vi.mock("react-native-reanimated", () => ({
+  default: { View: "div" },
+  FadeOut: { duration: () => undefined },
+}));
+vi.mock("./NavigationLoadingStrip", () => ({
+  NavigationLoadingStrip: ({ loading }: { loading: boolean }) =>
+    loading ? <span data-launching /> : null,
+}));
 vi.mock("react-native-webview", () => ({
   WebView: (props: unknown) => {
     webView(props);
@@ -144,16 +159,32 @@ vi.mock("../../components/ui/AppText", () => ({ AppText: "span" }));
 vi.mock("../../components/ui/AppSymbol", () => ({ SymbolView: () => null }));
 vi.mock("../../components/ui/Menu", () => ({
   Menu: ({
+    actions,
     onPressAction,
     accessibilityLabel,
   }: {
+    actions: Array<{ id: string; title: string; state?: string }>;
     onPressAction: (event: { nativeEvent: { event: string } }) => void;
     accessibilityLabel: string;
-  }) => (
-    <button onClick={() => onPressAction({ nativeEvent: { event: "remove" } })}>
-      {accessibilityLabel}
-    </button>
-  ),
+  }) =>
+    actions.some((action) => action.id === "all") ? (
+      <div aria-label={accessibilityLabel}>
+        {actions.map((action) => (
+          <button
+            key={action.id}
+            aria-label={action.title}
+            aria-pressed={action.state === "on"}
+            onClick={() => onPressAction({ nativeEvent: { event: action.id } })}
+          >
+            {action.title}
+          </button>
+        ))}
+      </div>
+    ) : (
+      <button onClick={() => onPressAction({ nativeEvent: { event: "remove" } })}>
+        {accessibilityLabel}
+      </button>
+    ),
 }));
 vi.mock("../../components/ui/Button", () => ({
   Button: ({ accessibilityLabel, label, disabled, onPress }: ButtonProps) => (
@@ -190,10 +221,15 @@ it("adds an editor, opens it without a chat bridge, and applies guides across vi
   const container = document.createElement("div");
   const root = createRoot(container);
 
-  const section = (tab: LauncherTab, query = "") =>
+  const section = (tab: LauncherTab, query = "", tileWidth: "20%" | "25%" = "25%") =>
     act(async () =>
       root.render(
-        <LauncherCatalog tab={tab} tileWidth="25%" query={query} hasWorkspaceResults={false} />,
+        <LauncherCatalog
+          tab={tab}
+          tileWidth={tileWidth}
+          query={query}
+          hasWorkspaceResults={false}
+        />,
       ),
     );
   const editor = (id = "excalidraw") =>
@@ -206,19 +242,28 @@ it("adds an editor, opens it without a chat bridge, and applies guides across vi
     await act(async () => button?.click());
   };
   try {
-    await section("store");
+    await section("store", "", "20%");
     const featured = container.querySelector<HTMLButtonElement>(
-      '[aria-label="Open featured T3 Code"]',
+      '[aria-label="Get featured T3 Code"]',
     );
     expect(featured).toBeTruthy();
     await act(async () => featured!.click());
-    expect(navigate).toHaveBeenCalledWith("LauncherEditor", { id: "t3" });
-    navigate.mockClear();
+    expect(navigate).not.toHaveBeenCalled();
+    await section("library");
+    expect(container.textContent).toContain("T3 Code");
+    await section("store");
+    expect(container.querySelector('[aria-label="Open featured T3 Code"]')).toBeNull();
     await select("Open T3 Code");
     expect(navigate).toHaveBeenCalledWith("LauncherEditor", { id: "t3" });
     await editor("t3");
     const t3 = webView.mock.lastCall?.[0];
     expect(t3.source).toEqual({ uri: "https://app.t3.codes/" });
+    expect(t3.startInLoadingState).toBeUndefined();
+    expect(t3.style.backgroundColor).toBe("transparent");
+    expect(t3.containerStyle.backgroundColor).toBe("transparent");
+    expect(container.querySelector("[data-launching]")).toBeTruthy();
+    act(() => t3.onLoad());
+    expect(container.querySelector("[data-launching]")).toBeNull();
     expect(t3.onMessage).toBeUndefined();
     expect(t3.sharedCookiesEnabled).toBe(false);
     expect(t3.onShouldStartLoadWithRequest({ url: "https://app.t3.codes/pair" })).toBe(true);
@@ -262,7 +307,10 @@ it("adds an editor, opens it without a chat bridge, and applies guides across vi
     expect(container.textContent).toContain("Priority Inbox");
     expect(container.textContent).toContain("Meeting Follow-ups");
     await act(async () =>
-      container.querySelector<HTMLButtonElement>('[aria-label="Agent-Native Mail"]')?.click(),
+      container.querySelector<HTMLButtonElement>('[aria-label="Mail"]')?.click(),
+    );
+    expect(container.querySelector('button[aria-label="Mail"]')?.getAttribute("aria-pressed")).toBe(
+      "true",
     );
     expect(container.textContent).toContain("Docked Compose");
     expect(container.textContent).not.toContain("Meeting Follow-ups");
@@ -431,6 +479,63 @@ it("opens only a confirmed saved Mac build, follows later saves and never falls 
     mockMacHandoff.destinations = [];
     mockMacHandoff.selectedDestination = null;
     mockMacHandoff.phoneApps = [];
+    await act(async () => root.unmount());
+  }
+});
+
+it("only shows explicit additions and apps advertised by the Mac on Home", () => {
+  const posthog = { id: "posthog", name: "PostHog", version: "saved" };
+  const t3 = { id: "t3", name: "T3 Code", version: "saved" };
+  expect(catalogEditors([], {})).toEqual([]);
+  expect(catalogEditors([], { excalidraw: "standard" }).map((app) => app.id)).toEqual([
+    "excalidraw",
+  ]);
+  expect(catalogEditors([t3, posthog], { t3: "standard" }).map((app) => app.id)).toEqual([
+    "t3",
+    "posthog",
+  ]);
+  expect(catalogEditors([]).some((app) => app.id === "posthog")).toBe(false);
+});
+it("routes a Mac tile to the exact advertised copy and removes it on disconnect", async () => {
+  const container = document.createElement("div");
+  const root = createRoot(container);
+  const saved = [
+    { id: "t3", name: "T3 Code", version: "one" },
+    { id: "posthog", name: "PostHog", version: "two" },
+  ];
+  const library = (paired: boolean) =>
+    act(async () =>
+      root.render(
+        <LauncherCatalog
+          tab="library"
+          query=""
+          tileWidth="25%"
+          hasWorkspaceResults={paired}
+          macId={paired ? EnvironmentId.make("studio") : undefined}
+          macApps={paired ? saved : []}
+        >
+          <button>Mail</button>
+        </LauncherCatalog>,
+      ),
+    );
+  try {
+    await library(false);
+    expect(container.textContent).not.toContain("PostHog");
+    await library(true);
+    expect(container.textContent).toContain("Mail");
+    const posthog = Array.from(container.querySelectorAll("button")).filter(
+      (button) => button.textContent === "PostHog",
+    );
+    expect(posthog).toHaveLength(1);
+    await act(async () => posthog[0]?.click());
+    await library(false);
+    expect(container.textContent).not.toContain("PostHog");
+    expect(navigate).toHaveBeenCalledWith("LauncherEditor", {
+      id: "posthog",
+      macId: "studio",
+      macApp: saved[1],
+    });
+  } finally {
     await act(async () => root.unmount());
   }
 });

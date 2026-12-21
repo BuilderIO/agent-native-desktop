@@ -328,3 +328,18 @@ describe("warm sizing", () => {
     ).toBe("all");
   });
 });
+
+it("only mounts an editor after a typed launch, and reuses its live page until reload", () => {
+  const pool = createAppViewPool({ liveCap: 2 });
+  const url = "agent-native://editor/web/t3";
+  const request = { url, requestId: 1, reload: false };
+  pool.prepare(url);
+  expect(pool.open(url, request)).toBe(0);
+  expect(pool.getState().apps).toHaveLength(0);
+  const open = { ...request, editor: { id: "t3" } };
+  const first = pool.open(url, open);
+  expect(first).toBeGreaterThan(0);
+  expect(pool.open(url, { ...open, requestId: 2 })).toBe(first);
+  expect(pool.getState().apps[0]?.loadedId).toBe(first);
+  expect(pool.open(url, { ...open, reload: true, requestId: 3 })).toBeGreaterThan(first);
+});

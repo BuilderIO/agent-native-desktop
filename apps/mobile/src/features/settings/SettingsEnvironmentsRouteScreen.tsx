@@ -11,6 +11,9 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { AppText as Text } from "../../components/ui/AppText";
 
+import { ConnectWorkspaceSheet } from "../workspace-apps/ConnectWorkspaceSheet";
+import { ListRow } from "../../components/ui/ListRow";
+import { SettingsSection } from "./components/SettingsSection";
 import { SettingsScreen } from "./components/SettingsScreen";
 import { CloudEnvironmentRows } from "../connection/CloudEnvironmentRows";
 import { LocalEnvironmentList } from "../connection/LocalEnvironmentList";
@@ -31,6 +34,7 @@ const SHOWCASE_ENABLED = process.env.EXPO_PUBLIC_SHOWCASE === "1";
 
 export function SettingsEnvironmentsRouteScreen() {
   const gt = useGT();
+  const [connectWorkspace, setConnectWorkspace] = useState(false);
   const {
     connectedEnvironments,
     onReconnectEnvironment,
@@ -205,7 +209,15 @@ export function SettingsEnvironmentsRouteScreen() {
             : {})}
         />
         <PullRequestRoutingSettings />
+        <View className="mt-5">
+          <SettingsSection title={gt`Apps`}>
+            <ListRow label={gt`Connect workspace`} onPress={() => setConnectWorkspace(true)} />
+          </SettingsSection>
+        </View>
       </ScrollView>
+      {connectWorkspace ? (
+        <ConnectWorkspaceSheet onClose={() => setConnectWorkspace(false)} />
+      ) : null}
     </SettingsScreen>
   );
 }
