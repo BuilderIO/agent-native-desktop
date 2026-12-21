@@ -24,7 +24,7 @@ import {
 export function AppTile(props: {
   readonly app: CatalogApp;
   readonly onOpen: (app: CatalogApp) => void;
-  readonly macId?: string;
+  readonly macId?: string | undefined;
   readonly pinned?: boolean;
   readonly onTogglePin?: (app: CatalogApp) => void;
 }) {
@@ -61,7 +61,7 @@ export function AppTile(props: {
           <View className="absolute -bottom-1 size-1.5 rounded-full bg-primary" />
         ) : null}
       </View>
-      <Text className="text-center text-2xs font-t3-medium text-foreground" numberOfLines={2}>
+      <Text className="text-center text-xs font-t3-medium text-foreground" numberOfLines={2}>
         {compactAppName(app.name, app.workspaceId)}
       </Text>
     </Pressable>

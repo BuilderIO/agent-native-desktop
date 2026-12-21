@@ -24,6 +24,28 @@ function matchesT3(query: string) {
   return "t3 code".includes(query);
 }
 
+/** Use one identity for each tile. A saved copy takes the place of the web app. */
+export function libraryEditors(
+  macApps: readonly PhoneApp[],
+  hosted: Readonly<Record<string, unknown>>,
+  includePosthog: boolean,
+) {
+  const saved = new Set(macApps.map((app) => app.id));
+  return [
+    ...macApps.map((app) => ({
+      ...app,
+      icon: app.id === "t3" ? "code" : "square.grid.2x2",
+      url: "",
+      category: app.id === "posthog" ? "Analytics" : "",
+    })),
+    ...(!saved.has("t3") ? [t3Web] : []),
+    ...(includePosthog && !saved.has("posthog")
+      ? [{ id: "posthog", name: "PostHog", url: "", icon: "posthog", category: "Analytics" }]
+      : []),
+    ...editors.filter((app) => hosted[app.id] && !saved.has(app.id)),
+  ];
+}
+
 export function LauncherCatalog(props: {
   readonly children?: ReactNode;
   readonly macApps?: readonly PhoneApp[];
@@ -50,7 +72,7 @@ export function LauncherCatalog(props: {
   const matches = editors.filter((app) =>
     [app.name, app.category].some((value) => value.toLowerCase().includes(props.query)),
   );
-  const installed = matches.filter((app) => hosted[app.id] && !macApps.has(app.id));
+
   const desktopMatches = desktopOnlyApps.flatMap((app) => {
     if (app.id === "t3" || app.id === "posthog") return [];
     const tagline =
@@ -70,15 +92,13 @@ export function LauncherCatalog(props: {
   ) : null;
 
   if (props.tab === "library") {
-    const phoneApps = [
-      ...(matchesT3(props.query) && !macApps.has("t3") ? [t3Web] : []),
-      ...(props.onPosthogSetup &&
-      "posthog analytics".includes(props.query) &&
-      !macApps.has("posthog")
-        ? [{ id: "posthog", name: "PostHog", url: "", icon: "posthog" }]
-        : []),
-      ...installed,
-    ];
+    const phoneApps = libraryEditors(
+      props.macApps ?? [],
+      hosted,
+      Boolean(props.onPosthogSetup),
+    ).filter((app) =>
+      [app.name, app.category].some((value) => value.toLowerCase().includes(props.query)),
+    );
     if (!phoneApps.length && !props.children)
       return props.hasWorkspaceResults ? (
         error
@@ -98,6 +118,7 @@ export function LauncherCatalog(props: {
               className="items-center py-2.5"
             >
               <AppTile
+                macId={macApps.has(editor.id) ? props.macId : undefined}
                 app={{
                   app: editor.id,
                   name: editor.name,
@@ -106,7 +127,9 @@ export function LauncherCatalog(props: {
                   ready: true,
                 }}
                 onOpen={() =>
-                  editor.id === "posthog" ? props.onPosthogSetup?.() : open(editor.id)
+                  editor.id === "posthog" && !macApps.has(editor.id)
+                    ? props.onPosthogSetup?.()
+                    : open(editor.id)
                 }
               />
             </View>

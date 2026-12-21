@@ -1,3 +1,4 @@
+import { compactAppName } from "@agent-native/shell/appNames";
 import { useWorkspaceState } from "../../state/workspace";
 import {
   AGENT_NATIVE_ENVIRONMENT_ID,
@@ -30,6 +31,7 @@ export function useOpenWorkspaceApp() {
       const threadId = newThreadId();
       showCompanion(companionKey(AGENT_NATIVE_ENVIRONMENT_ID, threadId), {
         ...app,
+        name: compactAppName(app.name, app.workspaceId),
         url: app.baseUrl,
       });
       setActiveAgentNativeThread(threadId);

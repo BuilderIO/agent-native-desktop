@@ -1,5 +1,7 @@
+import { useNativeLayoutMetrics } from "../../native/native-layout-metrics";
+import { deriveFullWidthBottomBarInsets } from "../../lib/reserved-regions";
 import { Sheet } from "../../components/ui/Sheet";
-import { MacLibrary, useMacLibrary } from "./MacApps";
+import { MacPicker, useMacLibrary } from "./MacApps";
 import * as Haptics from "expo-haptics";
 import { useNavigation } from "@react-navigation/native";
 import { useRef, useState } from "react";
@@ -25,7 +27,7 @@ import { AppText as Text } from "../../components/ui/AppText";
 import { Button } from "../../components/ui/Button";
 import { Menu } from "../../components/ui/Menu";
 import { SegmentedControl } from "../../components/ui/SegmentedControl";
-import { LauncherCatalog, type LauncherTab } from "./LauncherCatalog";
+import { LauncherCatalog, libraryEditors, type LauncherTab } from "./LauncherCatalog";
 import { launcherEnabled } from "./launcherEnabled";
 import { SearchField } from "../../components/ui/SearchField";
 import { NativeStackScreenOptions } from "../../native/StackHeader";
@@ -123,6 +125,72 @@ export function AppsTabScreen({ embedded = false }: { readonly embedded?: boolea
     ? [...pinnedApps, ...unpinnedGroups.flatMap((group) => group.apps)]
     : pinnedApps;
 
+  const home = launcherEnabled && tab === "library";
+  const count =
+    libraryEditors(library.items, library.apps, true).length +
+    groups.reduce(
+      (total, group) => total + visibleLauncherApps(group.apps, { browserEnabled }).length,
+      0,
+    );
+  const compact = home && !hasMultipleWorkspaces && count < (wideGrid ? 20 : 12);
+  const showSearch = !compact || query.length > 0;
+  const metrics = useNativeLayoutMetrics();
+  const compactHome = embedded && compact && !showSearch;
+  // The column reserves the vertical status bar, but a short grid fits below it.
+  const rail =
+    compactHome &&
+    metrics &&
+    metrics.verticalBarEdge !== "none" &&
+    metrics.height >= 660 &&
+    library.destinations.length < 2
+      ? metrics
+      : null;
+  const controls = deriveFullWidthBottomBarInsets(rail);
+  const addTile = (
+    <View style={{ width: tileWidth }} className="items-center py-2.5">
+      <Menu
+        shouldOpenOnLongPress={false}
+        accessibilityLabel={gt`Add`}
+        actions={[
+          ...(launcherEnabled
+            ? [
+                { id: "store", title: gt`App Store`, image: "bag" },
+                { id: "mods", title: gt`Mods`, image: "puzzlepiece.extension" },
+                ...(Platform.OS === "ios"
+                  ? [{ id: "mac", title: gt`Connect Mac`, image: "desktopcomputer" }]
+                  : []),
+              ]
+            : []),
+          { id: "workspace", title: gt`Connect workspace`, image: "plus" },
+          ...(launcherEnabled ? [{ id: "recipes", title: gt`Recipes`, image: "book" }] : []),
+        ]}
+        onPressAction={({ nativeEvent }) => {
+          const id = nativeEvent.event;
+          if (id === "store" || id === "mods") {
+            setTab(id);
+            setQuery("");
+          }
+          if (id === "workspace") setConnectOpen(true);
+          if (id === "mac") connectMac();
+          if (id === "recipes") setShowRecipes(true);
+        }}
+      >
+        <View className="w-[72px] items-center gap-1.5">
+          <View className="size-14 items-center justify-center rounded-2xl bg-subtle">
+            <SymbolView
+              name="plus"
+              size={24}
+              tintColorClassName="accent-icon-muted"
+              type="monochrome"
+            />
+          </View>
+          <Text className="text-xs font-t3-medium text-foreground-muted">
+            <T>Add</T>
+          </Text>
+        </View>
+      </Menu>
+    </View>
+  );
   const workspaceTiles = gridApps.map((app) => (
     <View key={app.app} style={{ width: tileWidth }} className="items-center py-2.5">
       <AppTile
@@ -133,81 +201,67 @@ export function AppsTabScreen({ embedded = false }: { readonly embedded?: boolea
       />
     </View>
   ));
+  const tabs =
+    launcherEnabled && !home ? (
+      <SegmentedControl<LauncherTab>
+        role="tab"
+        options={[
+          { value: "library", label: gt`My Apps` },
+          { value: "store", label: gt`App Store` },
+          { value: "mods", label: gt`Mods` },
+        ]}
+        selected={tab}
+        onSelect={(next) => {
+          setTab(next);
+          setQuery("");
+        }}
+      />
+    ) : null;
   return (
     <>
       {!embedded ? (
         <NativeStackScreenOptions options={{ headerSearchBarOptions: undefined }} />
       ) : null}
+      {embedded && tabs ? <View className="px-5 pb-1 pt-4">{tabs}</View> : null}
       <ScrollView
+        key={tab}
+        style={
+          rail
+            ? {
+                marginLeft: controls.left - rail.safeArea.left,
+                marginRight: controls.right - rail.safeArea.right,
+              }
+            : undefined
+        }
         contentInsetAdjustmentBehavior={
           embedded ? "never" : Platform.OS === "ios" ? "automatic" : undefined
         }
         keyboardDismissMode="on-drag"
         keyboardShouldPersistTaps={launcherEnabled ? "handled" : undefined}
-        contentContainerClassName="px-5 pb-32 pt-4"
+        contentContainerClassName={
+          compactHome ? "grow justify-center px-5 pb-32 pt-5" : "px-5 pb-32 pt-4"
+        }
       >
         <View
           className="gap-5"
           style={wideGrid ? { width: "100%", maxWidth: 560, alignSelf: "center" } : undefined}
         >
-          {launcherEnabled ? (
-            <SegmentedControl<LauncherTab>
-              role="tab"
-              options={[
-                { value: "library", label: gt`My Apps` },
-                { value: "store", label: gt`App Store` },
-                { value: "mods", label: gt`Mods` },
-              ]}
-              selected={tab}
-              onSelect={(next) => {
-                setTab(next);
-                setQuery("");
-              }}
-            />
-          ) : null}
+          {!embedded ? tabs : null}
           {!launcherEnabled ? recipeCard : null}
-          <View className="flex-row items-center gap-2">
-            <SearchField
-              autoFocus={false}
-              inputRef={searchRef}
-              accessibilityLabel={tab === "mods" ? gt`Search mods` : gt`Search apps`}
-              clearAccessibilityLabel={gt`Clear search`}
-              placeholder={tab === "mods" ? gt`Search mods` : gt`Search apps`}
-              value={query}
-              onChangeText={setQuery}
-            />
-            {tab === "library" ? (
-              <Menu
-                shouldOpenOnLongPress={false}
-                actions={[
-                  { id: "workspace", title: gt`Connect workspace`, image: "plus" },
-                  ...(launcherEnabled
-                    ? [{ id: "recipes", title: gt`Recipes`, image: "book" }]
-                    : []),
-                ]}
-                onPressAction={({ nativeEvent }) => {
-                  if (nativeEvent.event === "workspace") setConnectOpen(true);
-                  if (nativeEvent.event === "recipes") setShowRecipes(true);
-                }}
-              >
-                <View
-                  accessibilityRole="button"
-                  accessibilityLabel={gt`More actions`}
-                  className="size-11 items-center justify-center rounded-full bg-subtle"
-                >
-                  <SymbolView
-                    name="ellipsis"
-                    size={18}
-                    tintColorClassName="accent-icon"
-                    type="monochrome"
-                  />
-                </View>
-              </Menu>
-            ) : null}
-          </View>
-          {launcherEnabled && tab === "library" ? (
-            <MacLibrary library={library} query={trimmed} tileWidth={tileWidth} />
+          {showSearch ? (
+            <View className="flex-row items-center gap-2">
+              <SearchField
+                autoFocus={false}
+                inputRef={searchRef}
+                accessibilityLabel={tab === "mods" ? gt`Search mods` : gt`Search apps`}
+                clearAccessibilityLabel={gt`Clear search`}
+                placeholder={tab === "mods" ? gt`Search mods` : gt`Search apps`}
+                value={query}
+                onChangeText={setQuery}
+              />
+            </View>
           ) : null}
+          {home ? <MacPicker library={library} /> : null}
           {launcherEnabled ? (
             <LauncherCatalog
               macApps={library.items}
@@ -218,7 +272,12 @@ export function AppsTabScreen({ embedded = false }: { readonly embedded?: boolea
               hasWorkspaceResults={hasWorkspaceResults}
               onPosthogSetup={() => setShowPosthog(true)}
             >
-              {singleGrid && workspaceTiles.length ? workspaceTiles : null}
+              {home && (!trimmed || (singleGrid && workspaceTiles.length)) ? (
+                <>
+                  {singleGrid ? workspaceTiles : null}
+                  {!trimmed ? addTile : null}
+                </>
+              ) : null}
             </LauncherCatalog>
           ) : null}
           {tab === "mods" ? null : !hasWorkspaceResults ? (
@@ -316,15 +375,7 @@ export function AppsTabScreen({ embedded = false }: { readonly embedded?: boolea
                   ))}
             </>
           )}
-          {tab === "library" &&
-          !trimmed &&
-          launcherEnabled &&
-          Platform.OS === "ios" &&
-          !library.mac ? (
-            <View className="self-center">
-              <Button icon="plus" tone="text" label={gt`Connect Mac`} onPress={connectMac} />
-            </View>
-          ) : null}
+          {!launcherEnabled && !trimmed ? addTile : null}
         </View>
       </ScrollView>
       {showPosthog ? (

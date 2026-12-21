@@ -1,7 +1,6 @@
 import { useStableCallback } from "../../lib/useStableCallback";
 import { editorApp } from "./editorCompanion";
 import { registerPhoneEditor } from "./phoneEditor";
-import { useOpenEditor } from "./useOpenEditor";
 
 import type { PhoneApp } from "@t3tools/contracts";
 import { useGT } from "gt-react-native";
@@ -24,14 +23,13 @@ import {
   usePairedMacs,
 } from "../mac-handoff/macHandoffState";
 import { AppArtwork } from "./AppArtwork";
-import { AppTile } from "./AppsHomeSection";
 import { useLauncherEditors } from "./useLauncherEditors";
 
 export function useMacLibrary() {
   const paired = usePairedMacs();
   const mac = paired.selectedDestination;
   const handoff = useMacHandoff(paired.canOpenApps ? mac : null);
-  const { choices } = useLauncherEditors();
+  const { choices, apps } = useLauncherEditors();
   const session = useEnvironmentSessionId(mac?.environmentId ?? null);
 
   const live = paired.canOpenApps && session ? handoff.snapshot?.phoneApps : undefined;
@@ -51,71 +49,30 @@ export function useMacLibrary() {
     () => (mac?.online ? subscribeAppActive(handoff.refresh) : undefined),
     [mac?.online, handoff.refresh],
   );
-  return { ...paired, mac, items };
+  return { ...paired, mac, items, apps };
 }
 
-export function MacLibrary({
-  library,
-  query,
-  tileWidth,
-}: {
-  library: ReturnType<typeof useMacLibrary>;
-  query: string;
-  tileWidth: "20%" | "25%";
-}) {
+export function MacPicker({ library }: { library: ReturnType<typeof useMacLibrary> }) {
   const gt = useGT();
-
-  const openEditor = useOpenEditor();
   const { mac, destinations, selectDestination } = library;
-  const items = library.items.filter((app) => app.name.toLowerCase().includes(query));
-  if (!mac || (!items.length && (query || destinations.length < 2))) return null;
+  if (!mac || destinations.length < 2) return null;
   return (
-    <View className="gap-2">
-      <View className="flex-row items-center justify-between">
-        <AppText className="text-xs font-t3-bold uppercase text-foreground-muted" numberOfLines={1}>
-          {gt`From ${{ mac: mac.name }}`}
-        </AppText>
-        {destinations.length > 1 ? (
-          <Menu
-            accessibilityLabel={gt`Choose Mac`}
-            shouldOpenOnLongPress={false}
-            actions={destinations.map((d) => ({
-              id: d.environmentId,
-              title: d.name,
-              state: d === mac ? "on" : undefined,
-            }))}
-            onPressAction={({ nativeEvent }) => {
-              const next = destinations.find((d) => d.environmentId === nativeEvent.event);
-              if (next) selectDestination(next.environmentId);
-            }}
-          >
-            <Chip size="small" label={gt`Switch`} trailingIcon="chevron.down" />
-          </Menu>
-        ) : null}
-      </View>
-      <View className="-mx-1.5 flex-row flex-wrap">
-        {items.map((app) => (
-          <View key={app.id} style={{ width: tileWidth }} className="items-center py-2.5">
-            <AppTile
-              macId={mac.environmentId}
-              app={{
-                app: app.id,
-                name: app.name,
-                baseUrl: "",
-                ready: true,
-                icon: app.id === "t3" ? "code" : "square.grid.2x2",
-              }}
-              onOpen={() =>
-                openEditor({
-                  id: app.id,
-                  macId: mac.environmentId,
-                  macApp: app,
-                })
-              }
-            />
-          </View>
-        ))}
-      </View>
+    <View className="self-start">
+      <Menu
+        accessibilityLabel={gt`Choose Mac`}
+        shouldOpenOnLongPress={false}
+        actions={destinations.map((d) => ({
+          id: d.environmentId,
+          title: d.name,
+          state: d === mac ? "on" : undefined,
+        }))}
+        onPressAction={({ nativeEvent }) => {
+          const next = destinations.find((d) => d.environmentId === nativeEvent.event);
+          if (next) selectDestination(next.environmentId);
+        }}
+      >
+        <Chip size="small" label={mac.name} trailingIcon="chevron.down" />
+      </Menu>
     </View>
   );
 }

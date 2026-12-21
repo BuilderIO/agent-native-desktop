@@ -458,6 +458,7 @@ it("offers PostHog setup until the Mac supplies its saved apps, without duplicat
           query=""
           tileWidth="25%"
           hasWorkspaceResults={paired}
+          macId={paired ? EnvironmentId.make("studio") : undefined}
           macApps={paired ? saved : []}
           onPosthogSetup={setup}
         >
@@ -473,7 +474,17 @@ it("offers PostHog setup until the Mac supplies its saved apps, without duplicat
     expect(setup).toHaveBeenCalledOnce();
     await library(true);
     expect(container.textContent).toContain("Mail");
-    expect(container.textContent).not.toMatch(/PostHog|T3 Code/);
+    const posthog = Array.from(container.querySelectorAll("button")).filter(
+      (button) => button.textContent === "PostHog",
+    );
+    expect(posthog).toHaveLength(1);
+    await act(async () => posthog[0]?.click());
+    expect(setup).toHaveBeenCalledOnce();
+    expect(navigate).toHaveBeenCalledWith("LauncherEditor", {
+      id: "posthog",
+      macId: "studio",
+      macApp: saved[1],
+    });
   } finally {
     await act(async () => root.unmount());
   }
