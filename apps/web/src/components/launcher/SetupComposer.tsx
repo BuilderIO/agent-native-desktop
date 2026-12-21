@@ -3,7 +3,7 @@ import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { AuthOrchestrationOperateScope, type ServerProvider } from "@t3tools/contracts";
 import * as Option from "effect/Option";
 import { useGT } from "gt-react";
-import { useEffect, useRef, useState, useLayoutEffect } from "react";
+import { useEffect, useRef, useState, useLayoutEffect, useSyncExternalStore } from "react";
 import {
   composerDraftHasUserContent,
   DraftId,
@@ -12,6 +12,7 @@ import {
 } from "~/composerDraftStore";
 import { useEnvironmentSettings } from "~/hooks/useSettings";
 import { useTheme } from "~/hooks/useTheme";
+import { subscribeConnectAi, visibleConnectAi } from "~/lib/connectAi";
 import { LauncherSetupContext } from "~/lib/appLauncher";
 import { newThreadId } from "~/lib/utils";
 import { isProviderInstancePickerReady, providerInstanceEntriesFor } from "~/providerInstances";
@@ -98,6 +99,12 @@ function SetupComposer({
   const config = useAtomValue(environmentServerConfigsAtom).get(environmentId);
   const name = editors.find((app) => app.id === appId)?.name ?? appId;
   const shell = useRef<HTMLDivElement>(null);
+  // Keep Connect AI mounted as the popover anchor even if the account
+  // becomes available before the user finishes the sign-in flow.
+  const picking = useSyncExternalStore(subscribeConnectAi, () => {
+    const request = visibleConnectAi();
+    return request?.appId === appId && !!request.anchor;
+  });
   const connecting = useRef(false);
   const connect = async () => {
     if (connecting.current) return false;
@@ -182,7 +189,7 @@ function SetupComposer({
               runtimeMode={runtimeMode}
               defaultRuntimeMode={settings.defaultRuntimeMode}
               lockedProvider={null}
-              providerStatuses={providers}
+              providerStatuses={picking ? [] : providers}
               providerCatalogKnown={!!serverConfig}
               activeProjectDefaultModelSelection={preferredAppChoice(config)?.selection}
               activeThreadModelSelection={null}
