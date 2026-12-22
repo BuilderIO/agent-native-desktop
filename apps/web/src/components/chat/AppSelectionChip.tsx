@@ -54,7 +54,10 @@ export function AppSelectionChip({
   if (!visible)
     return native && key ? <NativeChatTarget key={key} scope={scope} id={native} /> : null;
   const highlighted = visible.kind === "text" && visible.id === "highlight";
-  const excerpt = native && highlighted ? String(visible.metadata.text) : null;
+  const excerpt =
+    highlighted && (native || visible.key === "editor:appflowy")
+      ? String(visible.metadata.text)
+      : null;
   const label = highlighted ? gt`Selected text` : visible.title;
   return (
     <div className="mb-2 flex min-w-0" data-app-selection="">
@@ -62,10 +65,12 @@ export function AppSelectionChip({
         <Tooltip>
           <TooltipTrigger render={<span className="flex min-w-0 items-center gap-1.5" />}>
             <SelectionIcon kind={visible.kind} />
-            {native && <span className="shrink-0 text-muted-foreground">{visible.appName}</span>}
+            {(native || excerpt) && (
+              <span className="shrink-0 text-muted-foreground">{visible.appName}</span>
+            )}
             <span
               className={
-                native
+                excerpt
                   ? "max-h-24 overflow-auto font-mono whitespace-pre-wrap wrap-anywhere"
                   : "truncate font-medium"
               }

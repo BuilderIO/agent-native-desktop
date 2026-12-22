@@ -314,6 +314,29 @@ export function createAppFlowyApp(root: string, supported: boolean, runner: AppF
     }
   }
 
+  // Only the saved, opted-in edition launched by this profile can supply chat context.
+  // A personal copy has the same executable name. Match the bridge, PID and full path.
+  async function selectionPid() {
+    if (!supported) return;
+    const state = await readState();
+    if (!state.assistantEnabled && !state.mentionsEnabled) return;
+    const [bridge, pid, edition] = await Promise.all([
+      readBridgeDescriptor(),
+      NodeFSP.readFile(pidFilePath, "utf8").catch(() => ""),
+      runner.edition?.().catch(() => null),
+    ]);
+    if (!bridge || !edition || bridge.pid !== Number(pid)) return;
+    const { stdout } = await runner.execFile("/bin/ps", [
+      "-ww",
+      "-p",
+      String(bridge.pid),
+      "-o",
+      "comm=",
+    ]);
+    if (stdout.trim() === NodePath.join(edition.appPath, "Contents", "MacOS", "AppFlowy"))
+      return bridge.pid;
+  }
+
   async function queryBridge(
     method: "GET" | "POST",
     path: "/health" | "/action",
@@ -564,6 +587,7 @@ export function createAppFlowyApp(root: string, supported: boolean, runner: AppF
     removeLegacy,
     homeDir,
     runningPid,
+    selectionPid,
     /** Changes when a setting that AppFlowy reads only at start changes. */
     reloadFingerprint: async () => {
       const state = await readState();

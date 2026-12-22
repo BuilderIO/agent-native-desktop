@@ -13,6 +13,11 @@ export function editorRecommendations(appId: string, query = "", resolve: typeof
   const fig = appId === "figcraft";
   const choices = [
     {
+      mod: runtimeMods.tabs,
+      name: resolve(msg("Use Agent-Native tabs")),
+      text: resolve(msg("Use one tab bar for your FigCraft files and other apps.")),
+    },
+    {
       mod: runtimeMods.mentions,
       name: resolve(title(fig ? "FigCraft" : "PhotoCraft")),
       text: fig
@@ -28,11 +33,6 @@ export function editorRecommendations(appId: string, query = "", resolve: typeof
       mod: runtimeMods.colorVariants,
       name: resolve(msg("Preview color variant")),
       text: resolve(msg("Compare a frame with a recolored copy.")),
-    },
-    {
-      mod: runtimeMods.tabs,
-      name: resolve(msg("Use Agent-Native tabs")),
-      text: resolve(msg("Open each file in its own tab.")),
     },
   ].filter(({ mod }) => mod.supports(appId));
   return rankStore(choices, query, (item) => ({ ...item, modFor: appId }));

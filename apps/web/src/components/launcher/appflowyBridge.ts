@@ -270,21 +270,18 @@ export function useAppFlowySelection(running: boolean, apis: AppFlowyShellApis =
     const tick = async () => {
       if (inFlight || controller.signal.aborted) return;
       inFlight = true;
-      try {
-        const next = await appflowySelectedText();
-        if (!controller.signal.aborted && next !== last) {
-          last = next;
-          apis.publishHighlightedText?.(
-            APPFLOWY_SELECTION_KEY,
-            "appflowy",
-            m(APPFLOWY_APP_LABEL),
-            next,
-          );
-        }
-      } catch {
-        // AppFlowy may have closed between ticks.
-      }
+      // A disconnected bridge must not leave a previous highlight attached.
+      const next = await appflowySelectedText().catch(() => "");
       inFlight = false;
+      if (!controller.signal.aborted && next !== last) {
+        last = next;
+        apis.publishHighlightedText?.(
+          APPFLOWY_SELECTION_KEY,
+          "appflowy",
+          m(APPFLOWY_APP_LABEL),
+          next,
+        );
+      }
     };
     void tick();
     const timer = window.setInterval(() => void tick(), 1_000);

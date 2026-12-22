@@ -9,9 +9,7 @@ import { StoreActionButton } from "./StoreActionButton";
 import { useContext, useRef } from "react";
 import { flushSync } from "react-dom";
 import { LauncherSetupContext } from "~/lib/appLauncher";
-import { isExternalNativeApp } from "./nativeExternalClient";
-import { isSourceEditableEditor } from "@agent-native/shell/editorSources";
-import { hasLocalWebMods } from "./LocalWebMods";
+import { hasSetupMods } from "./LocalWebMods";
 import { acquire, showSetupPage, showInstallFailure, useLibrary } from "./library";
 import { source } from "./sourceClient";
 
@@ -41,10 +39,7 @@ export function AppGet({
     if (installed) return void acquire(app, "storeOpen");
     // A quick Get from a collection keeps the scroll position for the next selection.
     // View progress opens the same setup surface as a Get from the listing.
-    const setup =
-      showSetup &&
-      prominent &&
-      (isExternalNativeApp(app) || isSourceEditableEditor(app.id) || hasLocalWebMods(app.id));
+    const setup = showSetup && prominent && hasSetupMods(app);
     if (
       !setup ||
       !document.startViewTransition ||

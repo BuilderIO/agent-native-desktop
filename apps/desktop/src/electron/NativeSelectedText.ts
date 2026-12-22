@@ -1,20 +1,19 @@
 // @effect-diagnostics nodeBuiltinImport:off -- Reading a native app's selection drives macOS System Events through osascript.
 import * as NodeChildProcess from "node:child_process";
+import { APPFLOWY_EDITION_BUNDLE_ID } from "./AppFlowyApp.ts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
-
-/** Only AppFlowy uses the process-name reader. Managed Ghostty requires its verified PID and bundle. */
-const SELECTABLE_PROCESSES: ReadonlySet<string> = new Set(["AppFlowy"]);
 
 /** The same cap the chat chip keeps, so a huge selection never travels further than it is shown. */
 export const MAX_NATIVE_SELECTION_CHARS = 2000;
 
 // Reads AXSelectedText of the process's focused element. Never waits, never activates the app.
 const READ_SCRIPT = `on run argv
-  set procName to item 1 of argv
+  set targetPid to (item 1 of argv) as integer
   tell application "System Events"
-    if not (exists process procName) then return ""
     try
-      tell process procName
+      set targetApp to first application process whose unix id is targetPid
+      if (bundle identifier of targetApp) is not "${APPFLOWY_EDITION_BUNDLE_ID}" then return ""
+      tell targetApp
         set focused to value of attribute "AXFocusedUIElement"
         set picked to value of attribute "AXSelectedText" of focused
         if picked is missing value then return ""
@@ -27,6 +26,7 @@ const READ_SCRIPT = `on run argv
 end run`;
 
 export interface NativeSelectedTextOptions {
+  readonly selectionPid: () => Promise<number | undefined>;
   readonly platform?: NodeJS.Platform;
   /** Runs osascript; rejects when it fails, such as when Accessibility is not granted. */
   readonly runScript?: (script: string, args: readonly string[]) => Promise<string>;
@@ -53,13 +53,16 @@ export function cleanSelectedText(raw: string): string {
 }
 
 /** Returns the highlighted text, or "" when nothing is selected or macOS refuses (no Accessibility, not macOS). */
-export function createNativeSelectedTextReader(options: NativeSelectedTextOptions = {}) {
+export function createNativeSelectedTextReader(options: NativeSelectedTextOptions) {
   const platform = options.platform ?? HostProcess.Platform.defaultValue();
   const runScript = options.runScript ?? defaultRunScript;
   return async function read(processName: string): Promise<string> {
-    if (platform !== "darwin" || !SELECTABLE_PROCESSES.has(processName)) return "";
+    if (platform !== "darwin" || processName !== "AppFlowy") return "";
     try {
-      return cleanSelectedText(await runScript(READ_SCRIPT, [processName]));
+      const pid = await options.selectionPid();
+      if (!pid || !Number.isSafeInteger(pid) || pid < 1) return "";
+      const text = await runScript(READ_SCRIPT, [String(pid)]);
+      return (await options.selectionPid()) === pid ? cleanSelectedText(text) : "";
     } catch {
       return "";
     }

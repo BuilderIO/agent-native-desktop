@@ -1904,7 +1904,9 @@ export function createSourceLauncher(
     mode: () => nativeWindowMode ?? defaultNativeWindowMode(),
     workAreaFor: (bounds) => screenFor(bounds),
   });
-  const readNativeSelection = createNativeSelectedTextReader();
+  const readNativeSelection = createNativeSelectedTextReader({
+    selectionPid: appflowy.selectionPid,
+  });
   // Chat plus the install picker need this much shell; the app keeps at least a usable window.
   const nativeExternalTile: TileOptions = { shellWidth: 880, nativeMinimumWidth: 480 };
   // Runs beside the launch so a slow or refused placement never delays or fails it.

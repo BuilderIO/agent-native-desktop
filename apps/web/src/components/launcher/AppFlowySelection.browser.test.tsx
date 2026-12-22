@@ -53,3 +53,13 @@ it("stays quiet when AppFlowy is not running", async () => {
   expect(source).not.toHaveBeenCalled();
   expect(chip()).toBeNull();
 });
+
+it("drops the old highlight when the AppFlowy bridge disconnects", async () => {
+  source
+    .mockReset()
+    .mockResolvedValueOnce({ nativeSelectedText: "First highlight" })
+    .mockRejectedValue(new Error("Disconnected"));
+  await using _view = await render(mount(true), { router: false });
+  await vi.waitFor(() => expect(chip()?.metadata.text).toBe("First highlight"));
+  await vi.waitFor(() => expect(chip()).toBeNull(), { timeout: 3_000 });
+});

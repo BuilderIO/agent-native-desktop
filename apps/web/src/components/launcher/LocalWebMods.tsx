@@ -1,7 +1,12 @@
 import { isSourceEditableEditor } from "@agent-native/shell/editorSources";
 import { hasEditorRecommendations } from "./runtimeMods";
 import { useNativeExternalCards } from "./useNativeExternalCards";
-import { nativeExternalListing, nativeExternalStatus } from "./nativeExternalClient";
+import type { ArtcraftApp } from "@agent-native/shell/artcraftCatalog";
+import {
+  isExternalNativeApp,
+  nativeExternalListing,
+  nativeExternalStatus,
+} from "./nativeExternalClient";
 import { isLocalWebId } from "@t3tools/shared/localWebApps";
 import { useGT, useMessages } from "gt-react";
 import { hasLocalWebListings, localWebModListings } from "./developerToolsCatalog";
@@ -16,6 +21,16 @@ import { hasSource } from "./sourceClient";
 /** Apps whose mods the host keeps as on/off choices: local web apps, developer tools and Plannotator. */
 export function hasLocalWebMods(id: string) {
   return isLocalWebId(id) || hasLocalWebListings(id);
+}
+
+export function hasSetupMods(app: ArtcraftApp) {
+  return (
+    isExternalNativeApp(app) ||
+    app.id === "appflowy" ||
+    app.id === "dbeaver" ||
+    isSourceEditableEditor(app.id) ||
+    hasLocalWebMods(app.id)
+  );
 }
 
 export function canOpenTabMods({ app, photo, url }: ReturnType<typeof useLibrary>["tabs"][number]) {

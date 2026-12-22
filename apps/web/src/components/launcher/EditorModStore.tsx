@@ -7,6 +7,9 @@ import { useCopyToClipboard } from "~/hooks/useCopyToClipboard";
 import { appLink } from "./storeLinks";
 import { ShareIcon, CheckIcon } from "lucide-react";
 import { isExternalNativeApp } from "./nativeExternalClient";
+import { useAppFlowyDetailMods } from "./AppFlowySurface";
+import { useDBeaverDetailMods } from "./DBeaverSurface";
+import { AgentNativeIntegration } from "./AgentNativeIntegration";
 import { NativePaneAction } from "./NativeReloadBar";
 import { CustomizationPrompt } from "./SetupComposer";
 import type { SetupSubmission } from "./useSourceChat";
@@ -142,6 +145,14 @@ export function EditorModStore(props: Props & { fullPane?: boolean }) {
   const dismiss = "preparing" in props ? props.onDismiss : external ? undefined : toggleDrawer;
   const local = hasSource && (external || hasLocalWebMods(app.id));
   const host = useHostModCards(app.id, local);
+  const appflowy = useAppFlowyDetailMods(!!preparing && app.id === "appflowy");
+  const dbeaver = useDBeaverDetailMods(!!preparing && app.id === "dbeaver");
+  const cards =
+    preparing && app.id === "appflowy"
+      ? appflowy
+      : preparing && app.id === "dbeaver"
+        ? dbeaver
+        : host;
   const [restoring, setRestoring] = useState(false);
   const [editing, setEditing] = useState(false);
   const available = hasSource && (!!t3 || isSourceEditableEditor(app.id));
@@ -170,10 +181,7 @@ export function EditorModStore(props: Props & { fullPane?: boolean }) {
   const hideReopen = pending || (showReopen && !tab?.photo && !t3);
   const [query, setQuery] = useState("");
   const count =
-    listings.length +
-    mods.length +
-    (local ? host.mods.length : 0) +
-    editorRecommendations(app.id, "", m).length;
+    listings.length + mods.length + cards.mods.length + editorRecommendations(app.id, "", m).length;
   const searchable = count >= 8;
   if (!searchable && query) setQuery("");
   const search = searchable ? query.toLocaleLowerCase().trim() : "";
@@ -186,9 +194,9 @@ export function EditorModStore(props: Props & { fullPane?: boolean }) {
   const results = listings.filter(({ item, summary, promoId }) =>
     matches(item.name, summary, promoId),
   );
-  const hostResults = local
-    ? host.mods.filter((mod) => matches(mod.name, mod.summary, app.id + ":" + mod.id))
-    : [];
+  const hostResults = cards.mods.filter((mod) =>
+    matches(mod.name, mod.summary, app.id + ":" + mod.id),
+  );
   const options = mods.filter((mod) => matches(mod.name, mod.summary, app.id + ":" + mod.id));
   const requested =
     t3?.requested && !t3.privateMod
@@ -230,7 +238,7 @@ export function EditorModStore(props: Props & { fullPane?: boolean }) {
   const onGoToApp = "tab" in props ? props.onGoToApp : undefined;
   const localEdit = usesLocalWeb(app.id);
   const chat = useSourceChat(true);
-  const hasChoices = count > 0 || host.loading || reviewed.loading || reviewed.error || host.error;
+  const hasChoices = count > 0 || host.loading || reviewed.loading || reviewed.error || cards.error;
   const canCustomize = external ? !!host.nativeStatus?.editableWorkspace : available || localEdit;
   const steps =
     !!fullPane &&
@@ -242,6 +250,12 @@ export function EditorModStore(props: Props & { fullPane?: boolean }) {
   const cardsInOrder: ReactNode[] = [];
   const installedCards: ReactNode[] = [];
   const group = (installed: boolean) => (installed && !steps ? installedCards : cardsInOrder);
+  for (const choice of recommendations) {
+    const install = library.installed[app.id];
+    group(!!install && runtimeModEnabled(choice.mod, install.mods)).push(
+      <EditorRecommendation key={choice.mod.id} sidebar appId={app.id} choice={choice} />,
+    );
+  }
   for (const row of results) {
     group(row.item.installed).push(
       <SidebarModCard
@@ -265,12 +279,6 @@ export function EditorModStore(props: Props & { fullPane?: boolean }) {
         />,
       );
     }
-  }
-  for (const choice of recommendations) {
-    const install = library.installed[app.id];
-    group(!!install && runtimeModEnabled(choice.mod, install.mods)).push(
-      <EditorRecommendation key={choice.mod.id} sidebar appId={app.id} choice={choice} />,
-    );
   }
   if (installedCards.length && cardsInOrder.length) {
     cardsInOrder.push(
@@ -404,9 +412,9 @@ export function EditorModStore(props: Props & { fullPane?: boolean }) {
         className={steps ? "mt-4" : "min-h-0 flex-1 overflow-y-auto px-4 pb-4"}
       >
         <ModCollection setup={!!steps}>
-          {local && host.error ? (
+          {cards.error ? (
             <p role="alert" className="py-3 text-destructive">
-              {host.error}
+              {cards.error}
             </p>
           ) : (local && host.loading) || (available && reviewed.loading && !listings.length) ? (
             <ModRowsSkeleton />
@@ -534,7 +542,7 @@ export function EditorModStore(props: Props & { fullPane?: boolean }) {
           <div data-store-steps="" className="mx-auto max-w-5xl px-4 py-5 @lg/native:px-8">
             <SetupNavigation id={app.id} />
             <Step number={1} done={!preparing}>
-              <div inert={editing}>
+              <div inert={editing} className="space-y-4">
                 <NativePaneAction
                   app={app}
                   state={host.nativeStatus}
@@ -543,6 +551,7 @@ export function EditorModStore(props: Props & { fullPane?: boolean }) {
                   open={onGoToApp}
                   restoring={restoring}
                 />
+                <AgentNativeIntegration app={app} />
               </div>
             </Step>
             {hasChoices && (

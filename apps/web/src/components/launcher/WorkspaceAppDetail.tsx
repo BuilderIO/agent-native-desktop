@@ -98,6 +98,7 @@ export function WorkspaceAppDetail({
       </div>
       <StoreCapability app={detail} />
       <AppDetailTabs
+        app={detail}
         name={name}
         mods={
           hasWorkspaceMods(detail) ? (

@@ -333,6 +333,34 @@ describe("AppFlowyApp", () => {
     }
   });
 
+  it("limits selection to the opted-in edition with matching launch and bridge records", async () => {
+    const root = await makeTempDir();
+    const appPath = NodePath.join(root, "edition", "AppFlowy.app");
+    await createFakeBundle(appPath, "0.15.3", APPFLOWY_EDITION_BUNDLE_ID);
+    let executable = "/Applications/AppFlowy.app/Contents/MacOS/AppFlowy";
+    const app = createAppFlowyApp(
+      root,
+      true,
+      makeRunner({
+        edition: async () => ({ appPath }),
+        execFile: async () => ({ stdout: executable, stderr: "" }),
+      }),
+    );
+    await writeDescriptor(root, 5500);
+    const file = NodePath.join(root, "profile", "runtime", "app.pid");
+    await NodeFSP.writeFile(file, String(process.pid));
+    expect(await app.selectionPid()).toBeUndefined();
+    await NodeFSP.writeFile(
+      NodePath.join(root, "state.json"),
+      JSON.stringify({ assistantEnabled: true }),
+    );
+    expect(await app.selectionPid()).toBeUndefined();
+    executable = NodePath.join(appPath, "Contents", "MacOS", "AppFlowy");
+    expect(await app.selectionPid()).toBe(process.pid);
+    await NodeFSP.writeFile(file, String(process.pid + 1));
+    expect(await app.selectionPid()).toBeUndefined();
+  });
+
   it("starts the bridge for mentions alone and preserves export on disable", async () => {
     const root = await makeTempDir();
     const appPath = NodePath.join(root, "AppFlowy.app");

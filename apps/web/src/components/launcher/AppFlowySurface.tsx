@@ -314,7 +314,10 @@ function useAppFlowyMods({
   return mods;
 }
 
-export function AppFlowySurface({ visible = true }: { readonly visible?: boolean } = {}) {
+export function AppFlowySurface({
+  visible = true,
+  chatVisible = false,
+}: { readonly visible?: boolean; readonly chatVisible?: boolean } = {}) {
   const gt = useGT();
   const externalCaptureReason = gt`AppFlowy runs in its own window and cannot be captured here.`;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- report truthfully that the native AppFlowy window is not captured via Electron.
@@ -336,7 +339,11 @@ export function AppFlowySurface({ visible = true }: { readonly visible?: boolean
   const [error, setError] = useState("");
   const { assistants } = useAppFlowyBridge(state, setState);
   const mods = useAppFlowyMods({ state, setState, assistants });
-  useAppFlowySelection(visible && Boolean(state?.running));
+  useAppFlowySelection(
+    visible &&
+      chatVisible &&
+      Boolean(state?.running && (state.assistantEnabled || state.mentionsEnabled)),
+  );
 
   async function refresh() {
     const [next, nextSource] = await Promise.all([

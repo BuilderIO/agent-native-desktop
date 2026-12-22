@@ -58,7 +58,11 @@ it("offers Get on the card and the detail page, and says it is built here", asyn
   await expect
     .element(screen.getByText(/AppFlowy is built on this Mac, then opens separately/))
     .toBeVisible();
-  await screen.getByRole("tab", { name: "Mods" }).click();
+  await expect.element(screen.getByText(/highlighted text in AppFlowy chat/)).toBeVisible();
+  await screen.getByRole("button", { name: "Recommended mods" }).click();
+  await expect
+    .element(screen.getByRole("tab", { name: "Mods" }))
+    .toHaveAttribute("aria-selected", "true");
   await expect
     .element(screen.getByRole("button", { name: "Get Ask an assistant about selected text" }))
     .toBeVisible();

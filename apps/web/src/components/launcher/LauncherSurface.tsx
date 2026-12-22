@@ -3,7 +3,7 @@ import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import type { ScopedThreadRef } from "@t3tools/contracts";
 import { showThreadTab, threadSelection, useLauncherThreads } from "~/launcherThreadTabs";
 import { sessionForThread, subscribeInstalls } from "./installSession";
-import { canOpenTabMods, hasLocalWebMods } from "./LocalWebMods";
+import { canOpenTabMods, hasLocalWebMods, hasSetupMods } from "./LocalWebMods";
 import { isExternalNativeApp } from "./nativeExternalClient";
 import type { LauncherControl } from "@agent-native/shell/launcherControl";
 import { useQuietThreadShell } from "~/state/entities";
@@ -593,7 +593,7 @@ export function LauncherSurface({
     (["queued", "starting", "installing", "connecting", "storage"].includes(request.state) ||
       (arriving && isExternalNativeApp(app))) &&
     hasSource &&
-    (isExternalNativeApp(app) || isSourceEditableEditor(app.id) || hasLocalWebMods(app.id))
+    hasSetupMods(app)
       ? app
       : null;
   const setup = home && !show && !workspaceApp && !pickerOpen ? setupPage : undefined;
@@ -794,7 +794,10 @@ export function LauncherSurface({
                       />
                     ) : isNativeApp(app) ? (
                       app.id === "appflowy" ? (
-                        <AppFlowySurface visible={show && !listing && active === app.id} />
+                        <AppFlowySurface
+                          visible={show && !listing && active === app.id}
+                          chatVisible={!chatHidden && !appPaneHidden}
+                        />
                       ) : app.id === "mailspring" ? (
                         <MailspringSurface visible={show && !listing && active === app.id} />
                       ) : (
