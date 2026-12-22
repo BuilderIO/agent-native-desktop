@@ -1113,7 +1113,7 @@ const appTurn = Effect.fn("AgentNativeApps.appTurn")(function* (
     ordered.some(
       (each) =>
         each.createdBy !== "user" ||
-        (kind !== "control" && each.creationSource !== "web") ||
+        (kind !== "control" && each.creationSource !== "web" && each.creationSource !== "mobile") ||
         each.context?.guest,
     )
   )
@@ -1124,8 +1124,35 @@ const appTurn = Effect.fn("AgentNativeApps.appTurn")(function* (
         ? [asRecord("payload" in record ? record.payload : undefined)]
         : [],
     );
-  const views = appViews(message);
-  const view = views.length === 1 ? views[0] : undefined;
+  const views = message.creationSource === "web" ? appViews(message) : [];
+  let view = views.length === 1 ? views[0] : undefined;
+  // A reply sent from the phone in an app's existing Mac chat carries no web app-view record
+  // of its own; inherit the thread's last trusted web-authored app binding if unambiguous.
+  if (!view && message.creationSource === "mobile") {
+    const history = yield* threads
+      .getThreadRecords(caller.id, ["messages"], { messageRoles: ["user"] })
+      .pipe(Effect.orElseSucceed(() => ({ messages: [] })));
+    const priorWeb = history.messages
+      .filter(
+        (each) =>
+          each.threadId === caller.id &&
+          each.createdBy === "user" &&
+          each.creationSource === "web" &&
+          !each.context?.guest &&
+          each.runId !== runId,
+      )
+      .toSorted(
+        (a, b) => DateTime.toEpochMillis(b.createdAt) - DateTime.toEpochMillis(a.createdAt),
+      );
+    for (const candidate of priorWeb) {
+      const priorViews = appViews(candidate);
+      if (priorViews.length === 1) {
+        view = priorViews[0];
+        break;
+      }
+      if (priorViews.length > 1) break;
+    }
+  }
   const appId = explicit ?? view?.appId;
   if (typeof appId !== "string" || !appId) return;
   if (kind === "apply" && view?.sourceEditor !== "attached" && view?.sourceEditor !== "prepared")

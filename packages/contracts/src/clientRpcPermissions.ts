@@ -34,6 +34,7 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [WS_METHODS.desktopHandoffOpenApp]: AuthEnvironmentMaintainScope,
   [WS_METHODS.desktopHandoffEditApp]: AuthEnvironmentMaintainScope,
   [WS_METHODS.desktopHandoffGetReview]: AuthEnvironmentMaintainScope,
+  [WS_METHODS.desktopHandoffPrepareApproval]: AuthEnvironmentMaintainScope,
   [WS_METHODS.desktopHandoffRequest]: AuthEnvironmentMaintainScope,
   [WS_METHODS.desktopHandoffCancel]: AuthEnvironmentMaintainScope,
   [WS_METHODS.workspaceAppHostSubscribe]: AuthPreviewOperateScope,

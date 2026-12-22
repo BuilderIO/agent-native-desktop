@@ -7,21 +7,29 @@ export const DESKTOP_HANDOFF_WS_METHODS = {
   desktopHandoffGetStatus: "desktopHandoff.getStatus",
   desktopHandoffSubscribe: "desktopHandoff.subscribe",
   desktopHandoffGetReview: "desktopHandoff.getReview",
+  desktopHandoffPrepareApproval: "desktopHandoff.prepareApproval",
   desktopHandoffRequest: "desktopHandoff.request",
   desktopHandoffCancel: "desktopHandoff.cancel",
 } as const;
 
-/** Lowercase catalog slug or 64-hex catalog mod digest; never a filesystem path or command. */
+/** Lowercase catalog slug, 64-hex catalog mod digest, or app:sha256 reviewed mod id; never a path or command. */
 export const DesktopHandoffTargetId = Schema.String.check(
-  Schema.isPattern(/^[a-z0-9](?:[a-z0-9-]{0,78}[a-z0-9])?$|^[a-f0-9]{64}$/),
-  Schema.isMaxLength(80),
+  Schema.isPattern(
+    /^[a-z0-9](?:[a-z0-9-]{0,78}[a-z0-9])?$|^[a-f0-9]{64}$|^[a-z0-9][a-z0-9-]{0,30}:[a-f0-9]{64}$/,
+  ),
+  Schema.isMaxLength(120),
 );
 export type DesktopHandoffTargetId = typeof DesktopHandoffTargetId.Type;
 
 export const DesktopHandoffReviewDigest = Schema.String.check(Schema.isPattern(/^[a-f0-9]{64}$/));
 export type DesktopHandoffReviewDigest = typeof DesktopHandoffReviewDigest.Type;
 
-export const DesktopHandoffTargetKind = Schema.Literals(["app", "t3_mod", "editor_source"]);
+export const DesktopHandoffTargetKind = Schema.Literals([
+  "app",
+  "t3_mod",
+  "editor_source",
+  "reviewed_mod",
+]);
 export type DesktopHandoffTargetKind = typeof DesktopHandoffTargetKind.Type;
 
 export const DesktopHandoffReviewTargetKind = Schema.Literals(["t3_mod", "editor_source"]);
@@ -118,6 +126,7 @@ export type DesktopHandoffRequestState = typeof DesktopHandoffRequestState.Type;
 
 export const PhoneApp = Schema.Struct({
   canEdit: Schema.optionalKey(Schema.Boolean),
+  needsMac: Schema.optionalKey(Schema.Boolean),
   id: DesktopHandoffTargetId,
   name: TrimmedNonEmptyString,
   version: TrimmedNonEmptyString,
@@ -130,22 +139,113 @@ export const OpenPhoneApp = Schema.Struct({
 });
 export type OpenPhoneApp = typeof OpenPhoneApp.Type;
 
+export const PhoneViewport = Schema.Struct({
+  theme: Schema.Literals(["light", "dark"]),
+  width: Schema.Number.check(
+    Schema.isFinite(),
+    Schema.isGreaterThan(0),
+    Schema.isLessThanOrEqualTo(4096),
+  ),
+  height: Schema.Number.check(
+    Schema.isFinite(),
+    Schema.isGreaterThan(0),
+    Schema.isLessThanOrEqualTo(4096),
+  ),
+});
+export type PhoneViewport = typeof PhoneViewport.Type;
+
+export const PhoneSetupPlan = Schema.Struct({
+  appId: DesktopHandoffTargetId,
+  appName: TrimmedNonEmptyString,
+  baseVersion: TrimmedNonEmptyString,
+  tools: Schema.Array(TrimmedNonEmptyString),
+  downloadBytes: NonNegativeInt,
+  diskGB: NonNegativeInt,
+  planDigest: DesktopHandoffReviewDigest,
+  approvalId: Schema.optionalKey(TrimmedNonEmptyString),
+  requiresMacApproval: Schema.Boolean,
+});
+export type PhoneSetupPlan = typeof PhoneSetupPlan.Type;
+
 // The Mac owns the app, workspace and model. A paired client can only ask for a normal chat turn.
 export const EditPhoneApp = Schema.Struct({
-  id: Schema.Literals(["t3", "posthog"]),
+  id: DesktopHandoffTargetId,
   version: TrimmedNonEmptyString.check(Schema.isMaxLength(256)),
   prompt: TrimmedNonEmptyString.check(Schema.isMaxLength(8000)),
+  requestId: Schema.optionalKey(TrimmedNonEmptyString.check(Schema.isMaxLength(128))),
+  threadId: Schema.optionalKey(TrimmedNonEmptyString.check(Schema.isMaxLength(128))),
+  viewport: Schema.optionalKey(PhoneViewport),
+  approvalId: Schema.optionalKey(TrimmedNonEmptyString.check(Schema.isMaxLength(128))),
 });
 export type EditPhoneApp = typeof EditPhoneApp.Type;
-export const PhoneAppChat = Schema.Struct({ threadId: TrimmedNonEmptyString });
+export const PhoneAppChat = Schema.Struct({
+  threadId: Schema.optionalKey(TrimmedNonEmptyString),
+  messageId: Schema.optionalKey(TrimmedNonEmptyString),
+  setupPlan: Schema.optionalKey(PhoneSetupPlan),
+});
 export type PhoneAppChat = typeof PhoneAppChat.Type;
 
 export const PhoneAppLaunch = Schema.Struct({ launchId: Schema.String });
 export type PhoneAppLaunch = typeof PhoneAppLaunch.Type;
 
+export const DesktopHandoffReviewedMod = Schema.Struct({
+  id: DesktopHandoffTargetId,
+  appId: DesktopHandoffTargetId,
+  appName: TrimmedNonEmptyString,
+  name: TrimmedNonEmptyString,
+  description: Schema.String.check(Schema.isMaxLength(1000)),
+  baseVersion: TrimmedNonEmptyString,
+  modVersion: DesktopHandoffReviewDigest,
+  installed: Schema.Boolean,
+  canUndo: Schema.Boolean,
+  widensPermissions: Schema.Boolean,
+  permissionsSummary: Schema.optionalKey(Schema.String),
+  setupGB: Schema.optionalKey(NonNegativeInt),
+  disabledReason: Schema.optionalKey(Schema.String),
+});
+export type DesktopHandoffReviewedMod = typeof DesktopHandoffReviewedMod.Type;
+
+export const DesktopHandoffPrepareApprovalInput = Schema.Struct({
+  kind: Schema.Literals(["mod_apply", "mod_undo"]),
+  appId: DesktopHandoffTargetId,
+  modId: DesktopHandoffTargetId,
+  baseVersion: TrimmedNonEmptyString.check(Schema.isMaxLength(256)),
+});
+export type DesktopHandoffPrepareApprovalInput = typeof DesktopHandoffPrepareApprovalInput.Type;
+
+export const DesktopHandoffApprovalChallenge = Schema.Struct({
+  kind: Schema.Literals(["mod_apply", "mod_undo"]),
+  appId: DesktopHandoffTargetId,
+  appName: TrimmedNonEmptyString,
+  modId: DesktopHandoffTargetId,
+  modName: TrimmedNonEmptyString,
+  description: Schema.String.check(Schema.isMaxLength(1000)),
+  baseVersion: TrimmedNonEmptyString,
+  modVersion: DesktopHandoffReviewDigest,
+  widensPermissions: Schema.Boolean,
+  permissionsSummary: Schema.optionalKey(Schema.String),
+  canApproveOnPhone: Schema.Boolean,
+  macApprovalReason: Schema.optionalKey(Schema.String),
+  approvalId: Schema.optionalKey(TrimmedNonEmptyString),
+  expiresAt: Schema.optionalKey(Schema.Number),
+  setupGB: Schema.optionalKey(NonNegativeInt),
+});
+export type DesktopHandoffApprovalChallenge = typeof DesktopHandoffApprovalChallenge.Type;
+
+export const DesktopHandoffVerifiedApproval = Schema.Struct({
+  appId: DesktopHandoffTargetId,
+  modId: DesktopHandoffTargetId,
+  modVersion: DesktopHandoffReviewDigest,
+  baseVersion: TrimmedNonEmptyString,
+});
+export type DesktopHandoffVerifiedApproval = typeof DesktopHandoffVerifiedApproval.Type;
+
 export const DesktopHandoffSnapshot = Schema.Struct({
   available: Schema.Boolean,
   phoneApps: Schema.optionalKey(Schema.Array(PhoneApp)),
+  reviewedMods: Schema.optionalKey(Schema.Array(DesktopHandoffReviewedMod)),
+  pushesUpdates: Schema.optionalKey(Schema.Boolean),
+  phoneApprovalAllowed: Schema.optionalKey(Schema.Boolean),
   hostName: Schema.optionalKey(TrimmedNonEmptyString),
   packages: Schema.Array(DesktopHandoffPackageItem),
   editors: Schema.Array(DesktopHandoffEditorItem),
@@ -161,6 +261,10 @@ export const DesktopHandoffRequestInput = Schema.Struct({
   targetId: DesktopHandoffTargetId,
   action: DesktopHandoffAction,
   expectedReviewDigest: Schema.optionalKey(DesktopHandoffReviewDigest),
+  appId: Schema.optionalKey(DesktopHandoffTargetId),
+  baseVersion: Schema.optionalKey(TrimmedNonEmptyString.check(Schema.isMaxLength(256))),
+  modVersion: Schema.optionalKey(DesktopHandoffReviewDigest),
+  approvalId: Schema.optionalKey(TrimmedNonEmptyString.check(Schema.isMaxLength(128))),
 });
 export type DesktopHandoffRequestInput = typeof DesktopHandoffRequestInput.Type;
 
@@ -186,6 +290,12 @@ export const DesktopHandoffErrorReason = Schema.Literals([
   "busy",
   "not_found",
   "review_mismatch",
+  "version_changed",
+  "needs_auto_mode",
+  "approval_invalid",
+  "approval_expired",
+  "approval_mismatch",
+  "insufficient_scope",
   "declined",
   "cancelled",
   "timeout",
@@ -208,11 +318,23 @@ export class DesktopHandoffError extends Schema.TaggedError<DesktopHandoffError>
       case "unsupported":
         return "This action is not supported on the paired Mac.";
       case "busy":
-        return "Another Mac handoff request is already in progress.";
+        return "Another change is already in progress on the paired Mac.";
       case "not_found":
         return "The requested app or mod is not in the paired Mac catalog.";
       case "review_mismatch":
         return "The changes on the paired Mac changed since your review. Review them again before keeping.";
+      case "version_changed":
+        return "A newer version of this app was saved on your Mac. Reopen it before continuing.";
+      case "needs_auto_mode":
+        return "Switch Agent Native on your Mac to Auto mode to edit from your phone.";
+      case "approval_invalid":
+        return "This confirmation is no longer valid. Review and confirm again.";
+      case "approval_expired":
+        return "This confirmation expired. Review and confirm again.";
+      case "approval_mismatch":
+        return "The app or mod changed before your confirmation could run. Review and confirm again.";
+      case "insufficient_scope":
+        return "This device needs full access to confirm changes here. Confirm on your Mac instead.";
       case "declined":
         return "The request was declined on the paired Mac.";
       case "cancelled":
@@ -232,6 +354,12 @@ export const DesktopHandoffStatusReport = Schema.Struct({
   snapshot: DesktopHandoffSnapshot,
   opened: Schema.optionalKey(Schema.Boolean),
   chat: Schema.optionalKey(PhoneAppChat),
+  editError: Schema.optionalKey(
+    Schema.Struct({
+      reason: DesktopHandoffErrorReason,
+      detail: Schema.optionalKey(Schema.String),
+    }),
+  ),
 });
 export type DesktopHandoffStatusReport = typeof DesktopHandoffStatusReport.Type;
 
@@ -245,10 +373,23 @@ export const DesktopHandoffReviewReport = Schema.Struct({
 });
 export type DesktopHandoffReviewReport = typeof DesktopHandoffReviewReport.Type;
 
+export const DesktopTelemetryEditPhoneApp = Schema.Struct({
+  ...EditPhoneApp.fields,
+  approvedSetup: Schema.optionalKey(
+    Schema.Struct({
+      appId: DesktopHandoffTargetId,
+      baseVersion: TrimmedNonEmptyString,
+      planDigest: DesktopHandoffReviewDigest,
+    }),
+  ),
+  canApproveOnPhone: Schema.optionalKey(Schema.Boolean),
+});
+export type DesktopTelemetryEditPhoneApp = typeof DesktopTelemetryEditPhoneApp.Type;
+
 export const DesktopTelemetryQueryHandoffStatus = Schema.Struct({
   version: Schema.Literal(1),
   type: Schema.Literal("queryDesktopHandoffStatus"),
-  edit: Schema.optionalKey(EditPhoneApp),
+  edit: Schema.optionalKey(DesktopTelemetryEditPhoneApp),
   open: Schema.optionalKey(
     Schema.Struct({
       ...OpenPhoneApp.fields,
@@ -276,6 +417,11 @@ export const DesktopTelemetryRequestHandoff = Schema.Struct({
   targetId: DesktopHandoffTargetId,
   action: DesktopHandoffAction,
   expectedReviewDigest: Schema.optionalKey(DesktopHandoffReviewDigest),
+  appId: Schema.optionalKey(DesktopHandoffTargetId),
+  baseVersion: Schema.optionalKey(TrimmedNonEmptyString),
+  modVersion: Schema.optionalKey(DesktopHandoffReviewDigest),
+  /** Server-authored only after validating a single-use approval and live full-access session. */
+  phoneApproved: Schema.optionalKey(DesktopHandoffVerifiedApproval),
 });
 export type DesktopTelemetryRequestHandoff = typeof DesktopTelemetryRequestHandoff.Type;
 

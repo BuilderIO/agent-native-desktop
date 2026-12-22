@@ -2127,10 +2127,10 @@ export const layerWsRpc = (
       const missingAppScope = AuthStandardClientScopes.find(
         (scope) => !currentSession.scopes.includes(scope),
       );
-      const visibleHandoff = (snapshot: DesktopHandoffSnapshot) => {
-        if (!missingAppScope) return snapshot;
+      const visibleHandoff = (snapshot: DesktopHandoffSnapshot): DesktopHandoffSnapshot => {
+        if (!missingAppScope) return { ...snapshot, phoneApprovalAllowed: true };
         const { phoneApps: _privateApps, ...visible } = snapshot;
-        return visible;
+        return { ...visible, phoneApprovalAllowed: false };
       };
       const sql = yield* SqlClient.SqlClient;
       const threadManagement = yield* ThreadManagementService.ThreadManagementService;
@@ -3815,7 +3815,23 @@ export const layerWsRpc = (
         [WS_METHODS.customAppsGithubAuth]: () => customApps.githubAuth,
         [WS_METHODS.customAppsGithubSignIn]: () => customApps.githubSignIn,
         [WS_METHODS.desktopHandoffEditApp]: (input) =>
-          Effect.andThen(phoneAppAccess, () => desktopHandoff.editApp(input)),
+          Effect.andThen(phoneAppAccess, () =>
+            desktopHandoff.editApp(input, {
+              sessionId: currentSessionId,
+              scopes: currentSession.scopes,
+              ...(currentSession.expiresAt
+                ? { expiresAtMs: DateTime.toEpochMillis(currentSession.expiresAt) }
+                : {}),
+              verifyActive: () =>
+                serverAuth.listSessions().pipe(
+                  Effect.map((active) => {
+                    const live = active.find((item) => item.sessionId === currentSessionId);
+                    return live ? live.scopes : null;
+                  }),
+                  Effect.orElseSucceed(() => null),
+                ),
+            }),
+          ),
         [WS_METHODS.desktopHandoffOpenApp]: (input) =>
           Effect.andThen(phoneAppAccess, () => desktopHandoff.openApp(input, currentSessionId)),
         [WS_METHODS.desktopHandoffGetStatus]: () =>
@@ -3823,7 +3839,38 @@ export const layerWsRpc = (
         [WS_METHODS.desktopHandoffSubscribe]: () =>
           desktopHandoff.subscribe.pipe(Stream.map(visibleHandoff)),
         [WS_METHODS.desktopHandoffGetReview]: (input) => desktopHandoff.getReview(input),
-        [WS_METHODS.desktopHandoffRequest]: (input) => desktopHandoff.request(input),
+        [WS_METHODS.desktopHandoffPrepareApproval]: (input) =>
+          desktopHandoff.prepareApproval(input, {
+            sessionId: currentSessionId,
+            scopes: currentSession.scopes,
+            ...(currentSession.expiresAt
+              ? { expiresAtMs: DateTime.toEpochMillis(currentSession.expiresAt) }
+              : {}),
+            verifyActive: () =>
+              serverAuth.listSessions().pipe(
+                Effect.map((active) => {
+                  const live = active.find((item) => item.sessionId === currentSessionId);
+                  return live ? live.scopes : null;
+                }),
+                Effect.orElseSucceed(() => null),
+              ),
+          }),
+        [WS_METHODS.desktopHandoffRequest]: (input) =>
+          desktopHandoff.request(input, {
+            sessionId: currentSessionId,
+            scopes: currentSession.scopes,
+            ...(currentSession.expiresAt
+              ? { expiresAtMs: DateTime.toEpochMillis(currentSession.expiresAt) }
+              : {}),
+            verifyActive: () =>
+              serverAuth.listSessions().pipe(
+                Effect.map((active) => {
+                  const live = active.find((item) => item.sessionId === currentSessionId);
+                  return live ? live.scopes : null;
+                }),
+                Effect.orElseSucceed(() => null),
+              ),
+          }),
         [WS_METHODS.desktopHandoffCancel]: (input) => desktopHandoff.cancel(input),
         [WS_METHODS.appActionApprovalsList]: (input) =>
           serverEnvironment.getEnvironmentId.pipe(
