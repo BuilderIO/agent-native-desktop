@@ -5,6 +5,7 @@ import { Keyboard, Pressable, View } from "react-native";
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
 import { Button } from "../../components/ui/Button";
+import { usePairedMacs } from "../mac-handoff/macHandoffState";
 import { AppArtwork } from "./AppArtwork";
 import { AppTile } from "./AppsHomeSection";
 import { editOnMac } from "./editorCompanion";
@@ -90,6 +91,8 @@ export function StoreRows(props: { readonly rows: ReadonlyArray<StoreRow> }) {
 function AppDetails({ app }: { readonly app: LibraryApp }) {
   const gt = useGT();
   const { pick, remove } = useLibrary();
+  const open = useOpenLibraryApp();
+  const macs = usePairedMacs().destinations;
   const choices = [
     ...app.copies.map((copy) => ({ value: copy.environmentId as string, label: copy.macName })),
     ...(app.web && app.copies.length ? [{ value: WEB_COPY, label: gt`Website` }] : []),
@@ -132,12 +135,16 @@ function AppDetails({ app }: { readonly app: LibraryApp }) {
           size="compact"
           tone="secondary"
           label={gt`Customize on Mac`}
-          onPress={() =>
-            void editOnMac(
-              app.customizable!.environmentId,
-              gt`Customize ${{ app: app.name }} so I can open it on my phone.`,
-            )
-          }
+          onPress={() => {
+            const { environmentId } = app.customizable!;
+            // An away Mac cannot start a chat, so the app's page says so instead.
+            if (!macs.some((mac) => mac.environmentId === environmentId && mac.online)) open(app);
+            else
+              void editOnMac(
+                environmentId,
+                gt`Customize ${{ app: app.name }} so I can open it on my phone.`,
+              );
+          }}
         />
       ) : null}
       {app.onHome ? (

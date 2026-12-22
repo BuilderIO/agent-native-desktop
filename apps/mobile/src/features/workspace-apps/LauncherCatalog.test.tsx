@@ -19,6 +19,7 @@ const { navigate, webView, mockMacHandoff } = vi.hoisted(() => ({
     retry: vi.fn(),
     ask: vi.fn(),
     online: true,
+    paired: true,
     phoneApps: [] as Array<{ id: string; name: string; version: string }>,
   },
 }));
@@ -104,6 +105,11 @@ vi.mock("../../components/ui/AppActivityIndicator", () => ({
 }));
 vi.mock("../mac-handoff/macHandoffState", () => ({
   useEditPhoneApp: () => vi.fn(),
+  usePairedMacs: () => ({
+    destinations: mockMacHandoff.paired
+      ? [{ environmentId: "studio", online: mockMacHandoff.online }]
+      : [],
+  }),
   useOpenPhoneApp: () => mockMacHandoff.open,
   useClosePhoneApp: () => mockMacHandoff.close,
   useMacHandoff: () => ({
@@ -280,6 +286,12 @@ it("asks for a Mac before offering T3 Code's website, with no bridge into it", a
   const view = mount();
   webView.mockClear();
   try {
+    mockMacHandoff.paired = true;
+    await view.render(<LauncherEditorScreen route={{ params: { id: "t3" } }} />);
+    // A paired Mac without T3 Code asks for it there, not for another Mac.
+    expect(view.container.textContent).toContain("Set up");
+    expect(view.button("Connect Mac")).toBeFalsy();
+    mockMacHandoff.paired = false;
     await view.render(<LauncherEditorScreen route={{ params: { id: "t3" } }} />);
     expect(webView).not.toHaveBeenCalled();
     await view.press("Connect Mac");

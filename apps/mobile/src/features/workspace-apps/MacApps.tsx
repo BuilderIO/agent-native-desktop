@@ -22,6 +22,7 @@ import { resolvePairedMacDestinations } from "../mac-handoff/pairedMacs";
 import { AppArtwork } from "./AppArtwork";
 import { editorApp } from "./editorCompanion";
 import { EditorLaunch } from "./EditorLaunch";
+import { webApps } from "./launcherEditors";
 import { rememberStore, storeSeed } from "./macLibrary";
 import { registerPhoneEditor } from "./phoneEditor";
 import { useLibrary } from "./useLibrary";
@@ -50,6 +51,51 @@ export function AppPage(props: {
       </View>
       {props.busy ? <ActivityIndicator /> : props.children}
     </View>
+  );
+}
+
+/** A Mac that is away: connecting, then offline with one way to ask again. */
+export function MacWaiting(props: {
+  readonly id: string;
+  readonly appName: string;
+  readonly macId: EnvironmentId;
+  readonly macName: string;
+  readonly visible: boolean;
+}) {
+  const gt = useGT();
+  const retry = useRetryEnvironment();
+  const [gaveUp, setGaveUp] = useState(false);
+  const reconnect = useEffectEvent((id: EnvironmentId) => void retry(id));
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Opening the page asks the connection to try now, not at its next backoff.
+  useEffect(() => {
+    if (props.visible) reconnect(props.macId);
+  }, [props.visible, props.macId]);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- A timer bounds how long the page reports a connection attempt.
+  useEffect(() => {
+    if (!props.visible || gaveUp) return;
+    const timer = setTimeout(() => setGaveUp(true), CONNECTING_MS);
+    return () => clearTimeout(timer);
+  }, [props.visible, gaveUp]);
+  if (!gaveUp)
+    return <AppPage id={props.id} title={gt`Connecting to ${{ mac: props.macName }}`} busy />;
+  return (
+    <AppPage
+      id={props.id}
+      title={gt`${{ mac: props.macName }} is offline`}
+      detail={
+        webApps.find((app) => app.id === props.id)?.offline ??
+        gt`${{ app: props.appName }} opens from it.`
+      }
+    >
+      <Button
+        tone="primary"
+        label={gt`Try again`}
+        onPress={() => {
+          setGaveUp(false);
+          void retry(props.macId);
+        }}
+      />
+    </AppPage>
   );
 }
 
@@ -103,11 +149,9 @@ export function MacAppView({
     seed: string;
   } | null>(null);
   const [failed, setFailed] = useState(false);
-  const [gaveUp, setGaveUp] = useState(false);
   // A launch does not outlive the connection that made it.
   if (!online && launch) setLaunch(null);
   if (!online && failed) setFailed(false);
-  if (online && gaveUp) setGaveUp(false);
   const listed = handoff.snapshot?.phoneApps;
   const current = listed?.find((entry) => entry.id === app.id);
   const usable = online && allowed && !tunnelOff && session !== null;
@@ -168,20 +212,6 @@ export function MacAppView({
     return () => endLaunch(launchId);
   }, [launch]);
 
-  const reconnect = useEffectEvent((id: EnvironmentId) => {
-    if (!online) void retry(id);
-  });
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Opening the page asks the connection to try now, not at its next backoff.
-  useEffect(() => {
-    if (visible && environmentId) reconnect(environmentId);
-  }, [visible, environmentId]);
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- A timer bounds how long the page reports a connection attempt.
-  useEffect(() => {
-    if (!visible || online || gaveUp) return;
-    const timer = setTimeout(() => setGaveUp(true), CONNECTING_MS);
-    return () => clearTimeout(timer);
-  }, [visible, online, gaveUp]);
-
   const sendEdit = useEditPhoneApp();
   const submit = useStableCallback(sendEdit);
   const editableVersion =
@@ -236,23 +266,20 @@ export function MacAppView({
         // A launch that failed to load is replaced, since the Mac may have ended it.
         setLaunch(null);
         setFailed(false);
-        setGaveUp(false);
         if (environmentId) void retry(environmentId);
         handoff.refresh();
       }}
     />
   );
   if (!online)
-    return gaveUp ? (
-      <AppPage
+    return (
+      <MacWaiting
         id={app.id}
-        title={gt`${{ mac: macName }} is offline`}
-        detail={gt`${{ app: app.name }} opens from it.`}
-      >
-        {tryAgain}
-      </AppPage>
-    ) : (
-      <AppPage id={app.id} title={gt`Connecting to ${{ mac: macName }}`} busy />
+        appName={app.name}
+        macId={macId as EnvironmentId}
+        macName={macName}
+        visible={visible}
+      />
     );
   if (session === null) return <EditorLaunch id={app.id} />;
   if (!allowed)

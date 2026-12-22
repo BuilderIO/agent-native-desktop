@@ -82,12 +82,17 @@ export const webApps: ReadonlyArray<{
   readonly tagline?: string;
   /** Attribution shown in the app's details. */
   readonly note?: string;
+  /** Why the app cannot open while its Mac is away. */
+  readonly offline?: string;
 }> = [
   {
     ...t3Web,
     macFirst: true,
     get note() {
       return m(msg("Agent-Native is independent of T3 Tools."));
+    },
+    get offline() {
+      return m(msg("T3 Code uses the projects on it."));
     },
   },
   {
@@ -97,6 +102,9 @@ export const webApps: ReadonlyArray<{
     macFirst: true,
     icon: "posthog",
     url: "https://us.posthog.com/",
+    get offline() {
+      return m(msg("It uses your Mac’s sign-in."));
+    },
   },
   ...editors,
 ];
