@@ -3,9 +3,11 @@ import * as Rpc from "effect/rpc/Rpc";
 import { EnvironmentAuthorizationError } from "./auth.ts";
 import {
   DESKTOP_HANDOFF_WS_METHODS as methods,
+  DesktopHandoffApprovalChallenge,
   DesktopHandoffCancelInput,
   DesktopHandoffCancelResult,
   DesktopHandoffError,
+  DesktopHandoffPrepareApprovalInput,
   DesktopHandoffRequestInput,
   DesktopHandoffRequestState,
   DesktopHandoffReviewInput,
@@ -40,6 +42,11 @@ export const desktopHandoffRpcs = [
   Rpc.make(methods.desktopHandoffGetReview, {
     payload: DesktopHandoffReviewInput,
     success: DesktopHandoffReviewSummary,
+    error,
+  }),
+  Rpc.make(methods.desktopHandoffPrepareApproval, {
+    payload: DesktopHandoffPrepareApprovalInput,
+    success: DesktopHandoffApprovalChallenge,
     error,
   }),
   Rpc.make(methods.desktopHandoffRequest, {

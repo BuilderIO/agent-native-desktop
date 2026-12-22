@@ -14,6 +14,7 @@ import {
   type DesktopHandoffStatusReport,
   type DesktopHandoffTargetId,
   type DesktopHandoffTargetKind,
+  type DesktopHandoffVerifiedApproval,
   type DesktopHostTelemetryMessage as DesktopHostTelemetryMessageValue,
   type DesktopHostTelemetrySnapshot,
   type DesktopShellEnvironmentSnapshot,
@@ -237,6 +238,10 @@ export class DesktopTelemetryReceiver extends Context.Service<
       readonly targetId: DesktopHandoffTargetId;
       readonly action: DesktopHandoffAction;
       readonly expectedReviewDigest?: DesktopHandoffReviewDigest;
+      readonly appId?: DesktopHandoffTargetId;
+      readonly baseVersion?: string;
+      readonly modVersion?: DesktopHandoffReviewDigest;
+      readonly phoneApproved?: DesktopHandoffVerifiedApproval;
     }) => Effect.Effect<void, DesktopTelemetryControlError>;
     readonly cancelDesktopHandoff: (
       requestId: string,
@@ -874,6 +879,10 @@ export const make = Effect.fn("resourceTelemetry.desktopTelemetryReceiver.make")
           ...(input.expectedReviewDigest !== undefined
             ? { expectedReviewDigest: input.expectedReviewDigest }
             : {}),
+          ...(input.appId !== undefined ? { appId: input.appId } : {}),
+          ...(input.baseVersion !== undefined ? { baseVersion: input.baseVersion } : {}),
+          ...(input.modVersion !== undefined ? { modVersion: input.modVersion } : {}),
+          ...(input.phoneApproved !== undefined ? { phoneApproved: input.phoneApproved } : {}),
         });
       },
     ),
