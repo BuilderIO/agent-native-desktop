@@ -933,6 +933,25 @@ describe("agent_native_create_content", () => {
       }
     }),
   );
+  it.effect.each([
+    ["frame-hidden", /open it beside this chat.*check whether anything was added/i],
+    ["input-refused", /Nothing was added.*types listed/i],
+  ] as const)("tells the model why content was not created: %s", ([reason, guidance]) =>
+    run(
+      ["preview"],
+      (call) =>
+        Effect.gen(function* () {
+          const out = yield* call("agent_native_create_content", input);
+          expect(out.structuredContent).toMatchObject({ applied: false, reason });
+          expect(text(out)).toMatch(guidance);
+          // Neither reason involves an approval the user could go and find.
+          expect(text(out)).not.toMatch(/approval/i);
+        }),
+      [],
+      undefined,
+      { paneResponse: () => ({ applied: false, reason }) },
+    ),
+  );
   it.effect("counts a not-applied edit by its closed reason, from every editing tool", () =>
     Effect.gen(function* () {
       const target = "12345678-abcd-4000-8012-123456789012";

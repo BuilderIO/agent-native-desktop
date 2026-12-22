@@ -1059,7 +1059,11 @@ const createContent = Effect.fn("AgentNativeApps.createContent")(function* (
     "Created editable content. Use Undo in the editor to revert.",
     result?.reason === "post-busy"
       ? EDITOR_BUSY
-      : "Creation unconfirmed. Check the visible board and approval. Do not retry automatically.",
+      : result?.reason === "frame-hidden"
+        ? EDITOR_HIDDEN
+        : result?.reason === "input-refused"
+          ? CREATE_REFUSED
+          : "Creation unconfirmed. Check the visible board and approval. Do not retry automatically.",
   );
   yield* Effect.annotateCurrentSpan({
     "canvas.create.applied": outcome.applied,
@@ -1071,6 +1075,13 @@ const createContent = Effect.fn("AgentNativeApps.createContent")(function* (
 // The editor was mid-request, so nothing was shown and nobody declined: tell the model to wait
 // instead of pointing it at an approval that never happened.
 const EDITOR_BUSY = "The editor is busy right now. Wait a moment, then try again.";
+
+// The editor can also close after the request reached it, so this never claims nothing was added.
+const EDITOR_HIDDEN =
+  "The editor is not showing beside this chat. Do not retry. Ask the user to open it beside this chat, check whether anything was added, and send the request again.";
+
+const CREATE_REFUSED =
+  "Nothing was added. The open editor cannot create this batch, or it already has these frames. Use only the types listed for that editor, or tell the user what it cannot create.";
 
 // Preparation can queue behind a cold install before the editor starts its own build.
 const SOURCE_BUILD_TIMEOUT_MS = 60 * 60 * 1000;
