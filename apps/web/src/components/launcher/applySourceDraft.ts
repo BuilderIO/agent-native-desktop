@@ -7,7 +7,7 @@ import { recordStarPromptFriction } from "~/lib/starPromptFriction";
 import { noteModChanges } from "./library";
 import { type ChatSave, source } from "./sourceClient";
 import { noteSourceSuccess } from "./sourceRecovery";
-import { noteSourceOutcome, readSourceDigest } from "./sourceTurn";
+import { noteSourceOutcome, readSourceDigest, recordTurnSaveReceipt } from "./sourceTurn";
 
 // The desktop refuses a save whose checkout changed while it built, and keeps the newer change.
 const rejectedSave = (detail: string) => detail.includes("The draft changed during the build.");
@@ -134,10 +134,22 @@ export async function buildSourceEdits(
     if (!stillCurrent()) return { applied: false, reason: "stale" };
     if (!patch) return { applied: false, reason: "changed" };
     const saved = await saveSourceDraft(id, workspace, patch, current, owner, chatSave);
-    if ("changeId" in saved) return { applied: true, changeId: saved.changeId, owner };
-    return saved.rejected
-      ? { applied: false, reason: "rejected" }
-      : { applied: false, reason: "failed", detail: saved.detail };
+    if ("changeId" in saved) {
+      const result: SourceBuild = { applied: true, changeId: saved.changeId, owner };
+      recordTurnSaveReceipt(owner, {
+        status: "saved",
+        changeId: saved.changeId,
+        digest: current,
+        owner,
+      });
+      return result;
+    }
+    if (saved.rejected) {
+      recordTurnSaveReceipt(owner, { status: "rejected" });
+      return { applied: false, reason: "rejected" };
+    }
+    recordTurnSaveReceipt(owner, { status: "refused", reason: "failed", detail: saved.detail });
+    return { applied: false, reason: "failed", detail: saved.detail };
   })().finally(() => building.delete(key));
   building.set(key, { digest, run });
   return run;

@@ -15,6 +15,7 @@ import {
   matchWorkspaceAppLink,
   type ComposerContextId,
   type LiveAppState,
+  type PhoneViewport,
   type UnknownContextRecord,
 } from "@t3tools/contracts";
 import {
@@ -270,6 +271,8 @@ export function appViewContextForSend(
     readonly native?: { readonly id: string; readonly name: string } | null | undefined;
     /** The launcher app this chat belongs to, read from the desktop for this send. */
     readonly appState?: LiveAppState | null;
+    /** Phone theme and screen size when an edit was requested from a paired phone. */
+    readonly phoneViewport?: PhoneViewport | null;
   } = {},
 ): AppViewContext | null {
   const editor =
@@ -365,6 +368,9 @@ export function appViewContextForSend(
     bytes.length <= 6000
       ? state
       : new TextDecoder().decode(bytes.slice(0, 5900)) + "\n[pane state truncated]";
+  const phoneNote = options.phoneViewport
+    ? ` Requested from a phone (${options.phoneViewport.theme} theme, ${Math.round(options.phoneViewport.width)}x${Math.round(options.phoneViewport.height)} px). Ensure all text, headings, app titles, brand logos and SVG wordmarks, buttons, and surfaces keep clear contrast in both light and dark themes and fit phone screen widths. When changing background colors, adjust foreground, title, and logo colors too so nothing becomes hard to read.`
+    : "";
   const contextId = toKindScopedComposerContextId(APP_VIEW_CONTEXT_KIND, randomUUID());
   return {
     record: {
@@ -385,7 +391,9 @@ export function appViewContextForSend(
         selection: view.selection,
         ...(view.tabId ? { tabId: view.tabId } : {}),
         ...(createTarget ? { createTarget } : {}),
-        note: native ? nativeAppNote(native.id) : appViewNote(view, item, editor, createTarget),
+        note:
+          (native ? nativeAppNote(native.id) : appViewNote(view, item, editor, createTarget)) +
+          phoneNote,
         ...(appState ? { liveAppState: liveAppStateField(appState) } : {}),
         ...(changed
           ? {

@@ -56,7 +56,7 @@ type Runtime = {
   readonly windowsSupported?: boolean;
   readonly macToolsSupported?: boolean;
   readonly immichSupported?: boolean;
-  onPhoneEdit?(listener: (input: unknown) => Promise<string | undefined>): () => void;
+  onPhoneEdit?(listener: (input: unknown) => Promise<unknown>): () => void;
   onControl?(listener: (command: LauncherControl) => LauncherResult): () => void;
   ensure(id: string, frequency: Schedule | "now", closedVersion?: string): Promise<Edition>;
   appOpened?(id: string): Promise<void>;

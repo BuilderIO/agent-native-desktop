@@ -34,7 +34,12 @@ import {
 } from "@agent-native/shell";
 import { captureVisibleApp } from "./captureVisibleApp";
 import { applyVisibleSource } from "./applyVisibleSource";
-import { runUserMessageIds } from "../launcher/sourceTurn";
+import {
+  isBackgroundSourceTurn,
+  registerBackgroundSourceThread,
+  runUserMessageIds,
+} from "../launcher/sourceTurn";
+import { readAppLaunch } from "~/appChatStore";
 import { createShownChats, holdForShownChat } from "./shownChats";
 import { ChatGitHubImport } from "../launcher/CommunityApps";
 import { GithubSearchConsent } from "../launcher/GithubSearchConsent";
@@ -235,8 +240,31 @@ export function WorkspaceAppAutomation({
               !disposed &&
               isVisible(request.threadId) &&
               (scene === undefined || scene === editorScene());
+            let backgroundSource =
+              (input.operation === "prepareSource" || input.operation === "applySource") &&
+              isBackgroundSourceTurn(installThread, input.appId);
+            if (
+              !backgroundSource &&
+              (input.operation === "prepareSource" || input.operation === "applySource")
+            ) {
+              const threadKey = scopedThreadKey(installThread);
+              const launch = readAppLaunch(threadKey);
+              if (launch && "editor" in launch && launch.editor === input.appId) {
+                const detail = registry.get(
+                  environmentThreadDetails.quietThreadAtom(installThread),
+                );
+                const latestUser = detail?.projection.messages.findLast(
+                  (message) => message.role === "user",
+                );
+                if (latestUser?.creationSource === "mobile") {
+                  registerBackgroundSourceThread(threadKey, { appId: input.appId });
+                  backgroundSource = true;
+                }
+              }
+            }
             if (
               allowed &&
+              !backgroundSource &&
               ((input.operation === "acquireApp" && !isInstallThread(installThread)) ||
                 // Setup starts only with its chat and editor on screen; leaving within the first
                 // seconds must defer it to the return, not fail it.
@@ -307,7 +335,8 @@ export function WorkspaceAppAutomation({
               );
             } else if (input.operation === "applySource") {
               response = await applyVisibleSource(installThread, input, (owner) => {
-                if (!onScreen()) return false;
+                if (!backgroundSource && !onScreen()) return false;
+                if (disposed) return false;
                 const projection = registry.get(
                   environmentThreadDetails.quietThreadAtom(installThread),
                 )?.projection;

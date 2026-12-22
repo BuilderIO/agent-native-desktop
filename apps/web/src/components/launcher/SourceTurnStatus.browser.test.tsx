@@ -6,7 +6,7 @@ import { fakeTimers, render } from "../../../test/render";
 import type { SourceBuild } from "./applySourceDraft";
 import { setEditor, showModListing } from "./library";
 import type { SourceTurn } from "./requestedSourceEdit";
-import { rememberSourceDraft, sourceBaseline } from "./sourceTurn";
+import { recordTurnSaveReceipt, rememberSourceDraft, sourceBaseline } from "./sourceTurn";
 import { SourceTurnStatus } from "./SourceTurnStatus";
 import "~/index.css";
 
@@ -333,4 +333,15 @@ it("offers an unsent fix only in the failed build’s own chat, preserving typin
     threadSelection.current = previous;
     store.setPrompt(ref, "");
   }
+});
+
+it("never auto-builds on mount after an explicit apply refused the turn (F12 single save receipt)", async () => {
+  using _editor = open("excalidraw");
+  const { turn } = finished("refused-f12");
+  source.mockResolvedValueOnce({ draftDigest: "" }).mockResolvedValue({ draftDigest: "edited" });
+  await rememberSourceDraft(workspace, "refused-f12");
+  recordTurnSaveReceipt("refused-f12", { status: "refused", reason: "stale" });
+  await using screen = await render(view("refused-f12", { turn, completed: true }));
+  await expect.element(screen.getByRole("button", { name: "Review changes" })).toBeVisible();
+  expect(build).not.toHaveBeenCalled();
 });
