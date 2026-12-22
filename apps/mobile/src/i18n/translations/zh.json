@@ -13499,7 +13499,7 @@
   "663451631ccb38fa": "需要完全访问权限",
   "faf03f694959879c": ["请以对 ", ["mac"], " 的完全访问权限重新配对。"],
   "52ccbdc964c59771": [["mac"], " 上的应用访问已关闭"],
-  "24edaaf208ffcdda": "请在“设置”→“共享与访问”中开启预览隧道。",
+  "b60b6d0b45f6d796": "请在“设置 → 共享与访问”中开启。",
   "9a5ed3c132e70788": ["已不在 ", ["mac"], " 上"],
   "0717d99a468076ac": "Classic toolbar",
   "66454f7aa5a0bc86": "Move tools to the top and fit more layers in the sidebar.",
