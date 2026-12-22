@@ -174,12 +174,20 @@ vi.mock("react-native-safe-area-context", () => ({
 
 vi.mock("@react-navigation/native", async () => {
   const React = await import("react");
+  const NavigationContext = React.createContext<unknown>(undefined);
   return {
-    NavigationContext: React.createContext(undefined),
+    NavigationContext,
     NavigationRouteContext: React.createContext(undefined),
-    useNavigation: () => ({ navigate: vi.fn() }),
+    // The bar is drawn above the navigator, where the real hook throws.
+    useNavigation: () => {
+      const navigation = React.use(NavigationContext);
+      if (!navigation) throw new Error("Couldn't find a navigation object.");
+      return navigation;
+    },
   };
 });
+
+vi.mock("../../lib/rootNavigation", () => ({ rootNavigationRef: {} }));
 
 vi.mock("../../components/ComposerToolbar", () => ({
   ComposerActionButton: (props: {

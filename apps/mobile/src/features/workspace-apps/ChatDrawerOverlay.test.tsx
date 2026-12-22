@@ -134,9 +134,10 @@ vi.mock("@react-navigation/native", async () => {
   return {
     NavigationContext: React.createContext(undefined),
     NavigationRouteContext: React.createContext(undefined),
-    useNavigation: () => ({ navigate: vi.fn() }),
   };
 });
+
+vi.mock("../../lib/rootNavigation", () => ({ rootNavigationRef: {} }));
 
 const { startNewAgentNativeChat } = vi.hoisted(() => ({ startNewAgentNativeChat: vi.fn() }));
 vi.mock("../agent-native-chat/chatBackend", () => ({ startNewAgentNativeChat }));
