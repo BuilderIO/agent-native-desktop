@@ -948,6 +948,7 @@ describe("agent_native_create_content", () => {
         ["post-busy", "blocked"],
         ["guest-stale-target", "blocked"],
         ["grant-revoked", "blocked"],
+        ["grant-expired", "blocked"],
         ["guest-paste-unhandled", "failed"],
         ["post-timeout", "unknown"],
         ["something the app invented: /Users/x/secret.txt", "unknown"],
@@ -964,6 +965,13 @@ describe("agent_native_create_content", () => {
                   taskIntent: "app_interaction",
                   taskResult: result,
                 });
+                if (reason === "grant-revoked" || reason === "grant-expired") {
+                  // A stale target can fail before a dialog exists. A fresh user turn is required.
+                  const guidance = text(out);
+                  expect(guidance).not.toMatch(/approval|declined/i);
+                  expect(guidance).toContain("same chat");
+                  expect(guidance).toContain("Do not retry");
+                }
                 // The raw renderer string never reaches the model or the label.
                 expect(JSON.stringify(out)).not.toContain("secret");
               }

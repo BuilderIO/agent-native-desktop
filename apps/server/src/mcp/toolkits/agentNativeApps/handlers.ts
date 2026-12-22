@@ -1023,19 +1023,49 @@ const createReason = (result: Record<string, unknown> | undefined): CanvasCreate
       ? result.reason
       : "unknown";
 
+// The editor can reject a stale target before showing any dialog. Only a new user
+// turn can supply a fresh target. A timeout, by contrast, may have applied the edit.
+function canvasEditResult(
+  result: Record<string, unknown> | undefined,
+  success: string,
+  unconfirmed: string,
+) {
+  if (result?.applied === true) return { applied: true, message: success };
+  const reason = createReason(result);
+  if (reason === "grant-expired" || reason === "grant-revoked") {
+    const cause =
+      reason === "grant-expired"
+        ? "This edit request expired."
+        : "This edit target is no longer valid.";
+    return {
+      applied: false,
+      reason,
+      message:
+        cause +
+        " Do not retry. Ask the user to check the original document and, if the change is still needed, resend the request in the same chat with that document visible.",
+    };
+  }
+  return { applied: false, reason, message: unconfirmed };
+}
+
 // The model learns whether content was applied and, when not, the closed reason. The same reason
 // stays on this span, in the local trace.
 const createContent = Effect.fn("AgentNativeApps.createContent")(function* (
   input: Omit<typeof EditorContentRequest.Type, "confirm">,
 ) {
   const result = yield* editCanvas(input);
-  const applied = result?.applied === true;
-  const reason = applied ? undefined : createReason(result);
+  const outcome = canvasEditResult(
+    result,
+    "Created editable content. Use Undo in the editor to revert.",
+    result?.reason === "post-busy"
+      ? EDITOR_BUSY
+      : "Creation unconfirmed. Check the visible board and approval. Do not retry automatically.",
+  );
   yield* Effect.annotateCurrentSpan({
-    "canvas.create.applied": applied,
-    ...(reason !== undefined && { "canvas.create.reason": reason }),
+    "canvas.create.applied": outcome.applied,
+    ...(outcome.reason !== undefined && { "canvas.create.reason": outcome.reason }),
   });
-  return { applied, reason, busy: reason === "post-busy" };
+  return outcome;
 });
 
 // The editor was mid-request, so nothing was shown and nobody declined: tell the model to wait
@@ -1956,66 +1986,43 @@ export const layer = McpToolAccess.toLayer(AgentNativeAppsToolkit, {
   agent_native_manage_app: McpToolAccess.actsAsCaller(manageApp),
   agent_native_dbeaver_script: McpToolAccess.actsAsCaller(writeDBeaverScript),
   agent_native_create_content: McpToolAccess.actsAsCaller((input) =>
-    Effect.gen(function* () {
-      const { applied, reason, busy } = yield* createContent({
-        ...input,
-        operation: "createContent",
-      });
-      return {
-        applied,
-        ...(reason !== undefined && { reason }),
-        message: applied
-          ? "Created editable content. Use Undo in the editor to revert."
-          : busy
-            ? EDITOR_BUSY
-            : "Creation unconfirmed. Check the visible board and approval. Do not retry automatically.",
-      };
-    }),
+    createContent({ ...input, operation: "createContent" }),
   ),
   agent_native_edit_selection: McpToolAccess.actsAsCaller((input) =>
     Effect.gen(function* () {
       const result = yield* editCanvas({ ...input, operation: "editSelection" });
-      const applied = result?.applied === true;
-      return {
-        applied,
-        ...(!applied && { reason: createReason(result) }),
-        message: applied
-          ? "Edited the selection. Use Undo in the editor to revert."
-          : "Edit not confirmed. Check the visible selection and approval before trying again.",
-      };
+      return canvasEditResult(
+        result,
+        "Edited the selection. Use Undo in the editor to revert.",
+        "Edit not confirmed. Check the visible selection and approval before trying again.",
+      );
     }),
   ),
   agent_native_prepare_source: McpToolAccess.actsAsCaller(() => prepareSource()),
   agent_native_update_elements: McpToolAccess.actsAsCaller((input) =>
     Effect.gen(function* () {
       const result = yield* editCanvas({ ...input, operation: "updateElements" });
-      const applied = result?.applied === true;
-      return {
-        applied,
-        ...(!applied && { reason: createReason(result) }),
-        message: applied
-          ? "Updated the elements. Use Undo in the editor to revert."
-          : result?.reason === "post-busy"
-            ? EDITOR_BUSY
-            : result?.reason === "guest-label-editing"
-              ? "Not updated: the person is typing in that label. Wait until they finish, read the elements again, then retry."
-              : result?.reason === "guest-moving"
-                ? "Not updated: the person is dragging, resizing or rotating a shape. Wait until they let go, read the elements again, then retry."
-                : "Update not confirmed. Read the elements again and check the visible board and approval before trying again.",
-      };
+      return canvasEditResult(
+        result,
+        "Updated the elements. Use Undo in the editor to revert.",
+        result?.reason === "post-busy"
+          ? EDITOR_BUSY
+          : result?.reason === "guest-label-editing"
+            ? "Not updated: the person is typing in that label. Wait until they finish, read the elements again, then retry."
+            : result?.reason === "guest-moving"
+              ? "Not updated: the person is dragging, resizing or rotating a shape. Wait until they let go, read the elements again, then retry."
+              : "Update not confirmed. Read the elements again and check the visible board and approval before trying again.",
+      );
     }),
   ),
   agent_native_set_canvas_background: McpToolAccess.actsAsCaller((input) =>
     Effect.gen(function* () {
       const result = yield* editCanvas({ ...input, operation: "setBackground" });
-      const applied = result?.applied === true;
-      return {
-        applied,
-        ...(!applied && { reason: createReason(result) }),
-        message: applied
-          ? "Changed the canvas background. Use Undo in the editor to revert."
-          : "Background change not confirmed. Check the visible board and approval before trying again.",
-      };
+      return canvasEditResult(
+        result,
+        "Changed the canvas background. Use Undo in the editor to revert.",
+        "Background change not confirmed. Check the visible board and approval before trying again.",
+      );
     }),
   ),
   agent_native_read_elements: McpToolAccess.actsAsCaller(() =>

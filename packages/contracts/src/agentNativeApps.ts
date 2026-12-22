@@ -610,9 +610,9 @@ export const EditorContentRequest = Schema.Struct({
 
 /**
  * Why a create, selection edit or element update was not applied: renderer or `guest-*` frame
- * reasons, `unknown` for anything unlisted, `legacy` for none. Only `post-busy`,
- * `guest-label-editing` and `guest-moving` change what the model is told. Every tool that applies
- * an edit also returns the closed reason, and `NotAppliedOutcome` is what it counts as.
+ * reasons, `unknown` for anything unlisted, `legacy` for none. Every tool that applies an edit returns
+ * the closed reason so the model can distinguish stale requests from temporary failures.
+ * `NotAppliedOutcome` is what it counts as.
  */
 export const CanvasCreateReason = Schema.Literals([
   "dialog-declined",
