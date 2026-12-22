@@ -88,7 +88,7 @@ const readStoreRegistries = Effect.fn("StoreCatalog.readRegistries")(function* (
         envFile: false,
         root: web,
         logLevel: "silent",
-        resolve: { alias: { "~": path.join(web, "src") } },
+        resolve: { tsconfigPaths: true, alias: { "~": path.join(web, "src") } },
         ssr: { noExternal: true },
         // Evaluate the Store with the capabilities of a fully supported Desktop install.
         define: { "globalThis.launcherPackages": "({ source: true, immichSupported: true })" },
