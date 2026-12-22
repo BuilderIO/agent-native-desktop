@@ -475,7 +475,7 @@ it("validates app.json capabilities and serves COOP/COEP/CORP, CSP, and Permissi
   expect(await apps.capabilities(id, "saved")).toMatchObject({ crossOriginIsolated: true });
 });
 
-it("keeps an unreadable phone tile while other apps change and forgets actual removals", async () => {
+it("reports unreadable apps on the first phone list and distinguishes removals", async () => {
   await using root = await temp();
   const { apps, id } = await setup(root.path);
   await apps.save(id, await apps.preview(id));
@@ -488,24 +488,23 @@ it("keeps an unreadable phone tile while other apps change and forgets actual re
       ),
     ({ id, version }) => apps.phoneAssets(id, version),
   );
-  const [first] = await phone.list();
-  expect(first?.id).toBe(id);
   const file = join(root.path, "projects", id, "editions.json");
   const original = await NodeFSP.readFile(file);
   await NodeFSP.writeFile(file, "{");
   const other = await setup(root.path);
   await apps.save(other.id, await apps.preview(other.id));
-  expect(await phone.list()).toEqual([first, expect.objectContaining({ id: other.id })]);
+  expect(await phone.list()).toEqual({
+    phoneApps: [expect.objectContaining({ id: other.id })],
+    unreadablePhoneAppIds: [id],
+  });
   await apps.remove(other.id);
-  expect(await phone.list()).toEqual([first]);
+  expect(await phone.list()).toEqual({ phoneApps: [], unreadablePhoneAppIds: [id] });
   await NodeFSP.unlink(file);
-  expect(await phone.list()).toEqual([]);
-  await NodeFSP.writeFile(file, "{");
-  expect(await phone.list()).toEqual([]);
+  expect(await phone.list()).toEqual({ phoneApps: [] });
   await NodeFSP.writeFile(file, original);
-  expect(await phone.list()).toEqual([first]);
+  expect(await phone.list()).toEqual({ phoneApps: [expect.objectContaining({ id })] });
   await apps.remove(id);
-  expect(await phone.list()).toEqual([]);
+  expect(await phone.list()).toEqual({ phoneApps: [] });
   phone.dispose();
 });
 

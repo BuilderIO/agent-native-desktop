@@ -399,22 +399,27 @@ export const listen = Effect.fn("DesktopRemoteHandoff.listen")(function* (
     }
 
     // A failed list is left out, so a phone keeps the apps it already knows.
-    const phoneApps = runtime.source?.phoneApps
+    const inventory = runtime.source?.phoneApps
       ? yield* tryAsync(() => runtime.source!.phoneApps!.list()).pipe(
           Effect.tapError((error) => logError("desktop phone app list failed", { error })),
           Effect.orElseSucceed(() => undefined),
         )
       : undefined;
-    const customizableApps = phoneApps
+    const customizableApps = inventory
       ? runtime.source
           ?.installedPhoneApps?.()
-          .filter((app) => !phoneApps.some((p) => p.id === app.id))
+          .filter(
+            (app) =>
+              !inventory.unreadablePhoneAppIds?.includes(app.id) &&
+              !inventory.phoneApps.some((p) => p.id === app.id),
+          )
       : undefined;
     return {
       available: true,
-      ...(phoneApps
+      ...(inventory
         ? {
-            phoneApps: phoneApps.map((app) =>
+            ...inventory,
+            phoneApps: inventory.phoneApps.map((app) =>
               (app.id === "t3" || app.id === "posthog") && runtime.source?.editApp
                 ? { ...app, canEdit: true }
                 : app,
@@ -1025,7 +1030,7 @@ export const listen = Effect.fn("DesktopRemoteHandoff.listen")(function* (
         const chat =
           isMacHost && runtime.t3Supported && submit && apps
             ? yield* tryAsync(async () => {
-                const current = (await apps.list()).find((app) => app.id === edit.id);
+                const current = (await apps.list()).phoneApps.find((app) => app.id === edit.id);
                 return current?.version === edit.version ? submit(edit) : undefined;
               }).pipe(Effect.orElseSucceed(() => undefined))
             : undefined;

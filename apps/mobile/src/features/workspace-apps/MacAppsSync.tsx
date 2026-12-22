@@ -28,6 +28,7 @@ function MacSync({ mac }: { readonly mac: PairedMacDestination }) {
     ? {
         name: mac.name,
         phoneApps: snapshot.phoneApps,
+        unreadablePhoneAppIds: snapshot.unreadablePhoneAppIds,
         ...(snapshot.customizableApps ? { customizableApps: snapshot.customizableApps } : {}),
       }
     : null;

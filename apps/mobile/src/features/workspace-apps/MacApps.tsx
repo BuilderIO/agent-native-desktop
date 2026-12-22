@@ -296,7 +296,7 @@ export function MacAppView({
         detail={gt`Turn it on in Settings → Sharing & access.`}
       />
     );
-  if (listed && !current)
+  if (listed && !current && !handoff.snapshot?.unreadablePhoneAppIds?.includes(app.id))
     return (
       <AppPage id={app.id} title={gt`No longer on ${{ mac: macName }}`}>
         <Button tone="primary" label={gt`Remove from Home`} onPress={() => void remove(app.id)} />

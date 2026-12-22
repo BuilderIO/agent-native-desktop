@@ -159,6 +159,8 @@ export const DesktopHandoffSnapshot = Schema.Struct({
   customizableApps: Schema.optionalKey(
     Schema.Array(Schema.Struct({ id: DesktopHandoffTargetId, name: TrimmedNonEmptyString })),
   ),
+  /** Keep the phone's last known copy of each app the Mac could not read. */
+  unreadablePhoneAppIds: Schema.optionalKey(Schema.Array(DesktopHandoffTargetId)),
   hostName: Schema.optionalKey(TrimmedNonEmptyString),
   packages: Schema.Array(DesktopHandoffPackageItem),
   editors: Schema.Array(DesktopHandoffEditorItem),
