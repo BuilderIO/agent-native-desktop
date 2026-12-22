@@ -27,7 +27,7 @@ export function createMobilePreferencesState(
   const storedPreferencesAtom = runtime
     .atom(
       MobilePreferences.MobilePreferencesStore.pipe(
-        Effect.flatMap((store) => store.load),
+        Effect.flatMap((store) => store.loadWithStatus),
         Effect.catch((error) =>
           Effect.logWarning("Could not load mobile preferences.", error).pipe(Effect.as(null)),
         ),
@@ -49,8 +49,8 @@ export function createMobilePreferencesState(
     const stored = get(storedPreferencesAtom);
     const confirmed = get(confirmedPreferencesAtom);
     const optimistic = get(optimisticPatchAtom);
-    return AsyncResult.map(stored, (preferences) => ({
-      ...preferences,
+    return AsyncResult.map(stored, (result) => ({
+      ...result?.preferences,
       ...confirmed,
       ...optimistic.values,
     }));

@@ -19,7 +19,9 @@ export function useLibrary() {
   const prefs = useAtomValue(mobilePreferencesAtom);
   const stored = useAtomValue(storedPreferencesAtom);
   const reload = useAtomRefresh(storedPreferencesAtom);
-  const loadFailed = AsyncResult.isSuccess(stored) && stored.value === null;
+  const loadFailed =
+    Platform.OS === "ios" &&
+    (AsyncResult.isFailure(stored) || (AsyncResult.isSuccess(stored) && !stored.value?.complete));
   const save = useAtomCommand(saveMobilePreferences);
   const { environments } = useEnvironments();
   const value = AsyncResult.isSuccess(prefs) ? prefs.value : undefined;

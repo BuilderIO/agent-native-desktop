@@ -168,13 +168,28 @@ export function LauncherCatalog(props: {
   readonly workspaceRows: ReadonlyArray<StoreRow>;
 }) {
   const gt = useGT();
-  const { apps, add, remove } = useLibrary();
+  const { apps, add, remove, loadFailed, reload } = useLibrary();
   const open = useOpenLibraryApp();
   const matches = catalogApps(apps, props.tab).filter((app) =>
     [app.name, app.web?.category ?? ""].some((value) => value.toLowerCase().includes(props.query)),
   );
 
   if (props.tab === "mods") return <ModGallery searchField={props.children} query={props.query} />;
+
+  if (loadFailed)
+    return (
+      <View className="gap-4">
+        <View className="items-center gap-2 py-4">
+          <Text className="text-sm text-foreground-muted">{gt`Something went wrong.`}</Text>
+          <Button tone="secondary" label={gt`Try again`} onPress={reload} />
+        </View>
+        {props.tab === "library" ? (
+          <View className="-mx-1.5 flex-row flex-wrap">{props.children}</View>
+        ) : (
+          <StoreRows rows={props.workspaceRows} />
+        )}
+      </View>
+    );
 
   if (props.tab === "library")
     return (
