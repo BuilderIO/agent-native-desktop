@@ -2170,38 +2170,53 @@ describe("CodexAdapterV2 post-settle continuation", () => {
     { runtimeMode: "full-access", turnIdKind: "present" },
     { runtimeMode: "auto-accept-edits", turnIdKind: "null" },
     { runtimeMode: "approval-required", turnIdKind: "present" },
+    { runtimeMode: "approval-required", turnIdKind: "present", session: "active", get: "zen" },
+    { runtimeMode: "approval-required", turnIdKind: "present", session: "active", get: "brave" },
+    { runtimeMode: "approval-required", turnIdKind: "present", session: "stale", get: "zen" },
   ] as const)(
-    "handles MCP access approvals in $runtimeMode with a $turnIdKind turn id and $session session",
+    "handles MCP access approvals in $runtimeMode with a $turnIdKind turn id, $session session and Get for $get",
     (test) =>
       Effect.gen(function* () {
         const { runtimeMode, turnIdKind } = test;
         const session = "session" in test ? test.session : undefined;
+        const get = "get" in test ? test.get : undefined;
         const scenario = `mcp-approval-${turnIdKind}`;
         const nativeThreadId = "mcp-approval-thread";
         const nativeTurnId = "mcp-approval-turn";
         const workspace =
           runtimeMode === "approval-required" || session === "active" || session === "stale";
         const prompt = workspace ? "Read today's calendar." : "Read the dashboard in Chrome.";
-        const access = workspace
+        const access = get
           ? {
               serverName: "t3-code",
-              message: 'Allow the t3-code MCP server to run tool "agent_native_app_call"?',
+              message: 'Allow the t3-code MCP server to run tool "agent_native_app_get"?',
               _meta: {
                 codex_approval_kind: "mcp_tool_call",
-                tool_name: "agent_native_app_call",
-                tool_params: { app: "calendar", tool: "list-calendar-events", arguments: {} },
+                tool_name: "agent_native_app_get",
+                tool_params: { app: "zen", action: "get" },
               },
               requestedSchema: { type: "object", properties: {} },
             }
-          : {
-              serverName: "browser",
-              message: "Allow ChatGPT to use Google Chrome?",
-              requestedSchema: {
-                type: "object",
-                properties: { approval: { type: "string", enum: ["once", "always"] } },
-                required: ["approval"],
-              },
-            };
+          : workspace
+            ? {
+                serverName: "t3-code",
+                message: 'Allow the t3-code MCP server to run tool "agent_native_app_call"?',
+                _meta: {
+                  codex_approval_kind: "mcp_tool_call",
+                  tool_name: "agent_native_app_call",
+                  tool_params: { app: "calendar", tool: "list-calendar-events", arguments: {} },
+                },
+                requestedSchema: { type: "object", properties: {} },
+              }
+            : {
+                serverName: "browser",
+                message: "Allow ChatGPT to use Google Chrome?",
+                requestedSchema: {
+                  type: "object",
+                  properties: { approval: { type: "string", enum: ["once", "always"] } },
+                  required: ["approval"],
+                },
+              };
         const pending = yield* Queue.unbounded<OrchestrationV2RuntimeRequest>();
         const sessions = yield* McpProviderSessions.McpProviderSessions;
         const harness = yield* makeCodexReplayHarness(
@@ -2287,8 +2302,16 @@ describe("CodexAdapterV2 post-settle continuation", () => {
         yield* harness.runtime.startTurn({
           ...turnInput,
           runtimePolicy: { ...turnInput.runtimePolicy, runtimeMode },
+          ...(get
+            ? {
+                storeInstall: {
+                  tool: "agent_native_app_get" as const,
+                  input: { app: get, action: "get" },
+                },
+              }
+            : {}),
         });
-        if (runtimeMode === "full-access" || session === "active") {
+        if (runtimeMode === "full-access" || (session === "active" && get !== "brave")) {
           const request = yield* Effect.raceFirst(
             harness.firstTerminal.pipe(Effect.as(undefined)),
             Queue.take(pending),
@@ -2314,9 +2337,9 @@ describe("CodexAdapterV2 post-settle continuation", () => {
         );
         assert.lengthOf(approvals, 1);
         assert.equal(approvals[0]?.threadId, harness.threadId);
-        assert.equal(approvals[0]?.appName, workspace ? "calendar" : "Google Chrome");
+        if (!get) assert.equal(approvals[0]?.appName, workspace ? "calendar" : "Google Chrome");
         assert.equal(approvals[0]?.prompt, access.message);
-        assert.equal(approvals[0]?.reason, workspace ? "list-calendar-events" : undefined);
+        assert.equal(approvals[0]?.reason, workspace && !get ? "list-calendar-events" : undefined);
         yield* harness.runtime.respondToRuntimeRequest({
           requestId: request.id,
           decision: "accept",

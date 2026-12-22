@@ -142,6 +142,7 @@ import { expandHomePath } from "@t3tools/provider-core/server/pathExpansion";
 import { buildCodexAdditionalContext } from "../../provider/CodexDeveloperInstructions.ts";
 import {
   describeMcpElicitation,
+  isStoreInstallConfirmation,
   isWorkspaceToolConfirmation,
   toMcpElicitationResponse,
 } from "../../provider/CodexMcpElicitation.ts";
@@ -7313,12 +7314,12 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
             }
             if (
               ownRequest === undefined &&
-              policy.runtimeMode === "auto" &&
               policy.interactionMode === "default" &&
               policy.approvalPolicy === undefined &&
               policy.sandboxPolicy === undefined &&
               context.providerThread.nativeThreadRef?.nativeId === payload.threadId &&
-              isWorkspaceToolConfirmation(payload)
+              ((policy.runtimeMode === "auto" && isWorkspaceToolConfirmation(payload)) ||
+                isStoreInstallConfirmation(payload, context.input.storeInstall))
             ) {
               // A server name alone doesn't establish that this is the current T3 bridge.
               const session = yield* mcpSessions.read(context.input.threadId);

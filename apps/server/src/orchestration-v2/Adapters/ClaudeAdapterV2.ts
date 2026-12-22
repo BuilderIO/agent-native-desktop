@@ -161,6 +161,7 @@ import {
   type ThreadId,
   resolveIdleCompaction,
   isDelegatedAppThread,
+  isStoreInstallCall,
 } from "@t3tools/contracts";
 
 import { FILE_HEADERS_ONLY, formatPatch, structuredPatch } from "diff";
@@ -3127,7 +3128,8 @@ export const readClaudeLaunchArgSettings = Effect.fn("ClaudeAdapterV2.readLaunch
   },
 );
 
-export const CLAUDE_T3_MCP_TOOL_WILDCARD = "mcp__t3-code__*";
+const T3_MCP_TOOL_PREFIX = "mcp__t3-code__";
+export const CLAUDE_T3_MCP_TOOL_WILDCARD = `${T3_MCP_TOOL_PREFIX}*`;
 
 // Keep in sync with OrchestratorToolkit Tool.Readonly annotations; ClaudeAdapterV2.test.ts checks this.
 export const CLAUDE_READ_ONLY_T3_MCP_ALLOWED_TOOLS: ReadonlyArray<string> = [
@@ -14623,7 +14625,19 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
             } satisfies PermissionResult;
           }
 
-          if (!requiresClaudeApproval(context)) {
+          // Clicking Get already approved this one installer call. A rule that asks for the tool,
+          // Plan mode and subagents still ask.
+          const approvedByGet =
+            callbackOptions.matchedAskRule === undefined &&
+            callbackOptions.agentID === undefined &&
+            context.input.runtimePolicy.interactionMode !== "plan" &&
+            toolName.startsWith(T3_MCP_TOOL_PREFIX) &&
+            isStoreInstallCall(
+              context.input.storeInstall,
+              toolName.slice(T3_MCP_TOOL_PREFIX.length),
+              toolInput,
+            );
+          if (approvedByGet || !requiresClaudeApproval(context)) {
             return {
               behavior: "allow",
               updatedInput: toolInput,

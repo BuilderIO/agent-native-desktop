@@ -1,4 +1,9 @@
-import type { ProviderApprovalDecision, ProviderApprovalOption } from "@t3tools/contracts";
+import {
+  isStoreInstallCall,
+  type ProviderApprovalDecision,
+  type ProviderApprovalOption,
+  type StoreInstallSelection,
+} from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
 import type * as EffectCodexSchema from "effect-codex-app-server/schema";
 
@@ -53,6 +58,13 @@ const McpElicitationForm = Schema.Struct({
   required: Schema.optionalKey(Schema.NullOr(Schema.Array(Schema.String))),
 });
 const isMcpElicitationMetadata = Schema.is(McpElicitationMetadata);
+const isToolCall = Schema.is(
+  Schema.Struct({
+    codex_approval_kind: Schema.Literal("mcp_tool_call"),
+    tool_name: Schema.String,
+    tool_params: Schema.Record(Schema.String, Schema.Unknown),
+  }),
+);
 const isWorkspaceCall = Schema.is(
   Schema.Struct({
     codex_approval_kind: Schema.Literal("mcp_tool_call"),
@@ -97,6 +109,30 @@ function mcpElicitationFormFields(payload: McpElicitationResponseInput) {
   return payload.requestedSchema;
 }
 
+/** Codex asks before a tool call with an empty form: there is nothing to fill in, only yes or no. */
+function isEmptyConfirmation(payload: McpElicitationResponseInput): boolean {
+  const form = mcpElicitationFormFields(payload);
+  return (
+    form?.properties !== undefined &&
+    Object.keys(form.properties).length === 0 &&
+    !form.required?.length
+  );
+}
+
+/** Codex's confirmation of the exact installer call the person chose by clicking Get. */
+export function isStoreInstallConfirmation(
+  payload: EffectCodexSchema.McpServerElicitationRequestParams,
+  selection: StoreInstallSelection | undefined,
+): boolean {
+  return (
+    payload.mode === "form" &&
+    payload.serverName === "t3-code" &&
+    isToolCall(payload._meta) &&
+    isEmptyConfirmation(payload) &&
+    isStoreInstallCall(selection, payload._meta.tool_name, payload._meta.tool_params)
+  );
+}
+
 /** Only Codex's empty tool confirmation can defer to the app's own action policy. */
 export function isWorkspaceToolConfirmation(
   payload: EffectCodexSchema.McpServerElicitationRequestParams,
@@ -107,12 +143,8 @@ export function isWorkspaceToolConfirmation(
     !isWorkspaceCall(payload._meta)
   )
     return false;
-  const form = mcpElicitationFormFields(payload);
   return (
-    form?.properties !== undefined &&
-    Object.keys(form.properties).length === 0 &&
-    !form.required?.length &&
-    /^[a-zA-Z0-9_-]{1,128}$/.test(payload._meta.tool_params.tool)
+    isEmptyConfirmation(payload) && /^[a-zA-Z0-9_-]{1,128}$/.test(payload._meta.tool_params.tool)
   );
 }
 

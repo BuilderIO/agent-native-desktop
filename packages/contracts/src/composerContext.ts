@@ -369,3 +369,51 @@ export function isStoreInstallContext(context: OrchestrationMessageContext | und
     typeof data.installAppId === "string"
   );
 }
+
+export interface StoreInstallSelection {
+  readonly tool: "agent_native_app_get" | "app_install_mod";
+  readonly input: Readonly<Record<string, unknown>>;
+}
+
+/** The one installer call the person chose by clicking Get. */
+export function storeInstallSelection(
+  context: OrchestrationMessageContext | undefined,
+): StoreInstallSelection | undefined {
+  const record = context?.records[0];
+  if (!isStoreInstallContext(context) || !record || !("payload" in record)) return undefined;
+  const { installAppId, installTool, installMods } = record.payload as Record<string, unknown>;
+  if (typeof installAppId !== "string" || !/^[a-zA-Z0-9._-]{1,80}$/.test(installAppId)) {
+    return undefined;
+  }
+  if (installTool === "agent_native_app_get") {
+    return { tool: installTool, input: { app: installAppId, action: "get" } };
+  }
+  if (
+    installTool === "app_install_mod" &&
+    Array.isArray(installMods) &&
+    installMods.length > 0 &&
+    installMods.every((mod) => typeof mod === "string")
+  ) {
+    return { tool: installTool, input: { app: installAppId, mods: installMods } };
+  }
+  return undefined;
+}
+
+/** True only for that exact call. Any other tool, app, mod or argument keeps its own approval. */
+export function isStoreInstallCall(
+  selection: StoreInstallSelection | undefined,
+  tool: string,
+  input: unknown,
+) {
+  if (!selection || tool !== selection.tool) return false;
+  if (!input || typeof input !== "object" || Array.isArray(input)) return false;
+  const entries = Object.entries(input);
+  return (
+    entries.length === Object.keys(selection.input).length &&
+    entries.every(
+      ([key, value]) =>
+        Object.hasOwn(selection.input, key) &&
+        JSON.stringify(value) === JSON.stringify(selection.input[key]),
+    )
+  );
+}

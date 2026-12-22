@@ -1,4 +1,4 @@
-import type { OrchestrationV2HistoricalMessage } from "@t3tools/contracts";
+import type { OrchestrationV2HistoricalMessage, StoreInstallSelection } from "@t3tools/contracts";
 import {
   type AgentFeedbackMode,
   ChatAttachment,
@@ -609,6 +609,8 @@ export interface ProviderAdapterV2TurnInput {
   readonly modelSelection: ModelSelection;
   readonly runtimePolicy: ProviderAdapterV2RuntimePolicy;
   readonly workspaceApps?: string | undefined;
+  /** The installer call the person chose by clicking Get. Adapters skip its approval only. */
+  readonly storeInstall?: StoreInstallSelection | undefined;
   readonly appContext?: ReadonlyArray<{
     readonly key: string;
     readonly text: string;
