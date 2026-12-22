@@ -1,16 +1,23 @@
 import { EnvironmentId } from "@t3tools/contracts";
+import { RegistryContext } from "@effect/atom-react";
+import { AtomRegistry } from "effect/reactivity";
 import { act, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vite-plus/test";
 import type { AppBarProps } from "../../components/ui/AppBar.types";
 import type { ButtonProps } from "../../components/ui/Button";
-import type { Preferences } from "../../persistence/mobile-preferences";
+import type { StoredPreferencesJson } from "../../persistence/mobile-database";
 import { LauncherCatalog } from "./LauncherCatalog";
 import { editorApp } from "./editorCompanion";
 import { getAppBackgroundColor, hasDarkStatusBackground } from "./appViewSurface";
 import { LauncherEditorScreen } from "./LauncherEditorScreen";
 
-const { navigate, webView, mockMacHandoff } = vi.hoisted(() => ({
+const { navigate, webView, mockMacHandoff, storage } = vi.hoisted(() => ({
+  storage: {
+    unreadable: false,
+    dropWrite: false,
+    stored: undefined as StoredPreferencesJson | undefined,
+  },
   navigate: vi.fn(),
   webView: vi.fn(),
   mockMacHandoff: {
@@ -33,21 +40,46 @@ vi.mock("../../components/ui/useControlTheme", () => ({
 vi.mock("./launcherEnabled", () => ({ launcherEnabled: true }));
 vi.mock("expo-secure-store", () => ({}));
 vi.mock("../../lib/runtime", async () => {
-  const { Effect, Layer } = await import("effect");
-  const { MobilePreferencesStore } = await import("../../persistence/mobile-preferences");
-  let prefs: Preferences = {};
+  const { Effect, Layer, Option } = await import("effect");
+  const { layer } = await import("../../persistence/mobile-preferences");
+  const { MobileDatabase } = await import("../../persistence/mobile-database");
+  const { MobileSecureStorage, MobileSecureStorageError } =
+    await import("../../persistence/mobile-secure-storage");
   return {
-    layer: Layer.mock(MobilePreferencesStore, {
-      load: Effect.sync(() => prefs),
-      update: (transform) =>
-        Effect.sync(() => {
-          prefs = { ...prefs, ...transform(prefs) };
-          return prefs;
-        }),
-    }),
+    layer: layer.pipe(
+      Layer.provide(
+        Layer.merge(
+          Layer.mock(MobileDatabase, {
+            loadPreferencesJson: Effect.sync(() => Option.fromNullishOr(storage.stored)),
+            savePreferencesJson: (payload, updatedAt) =>
+              Effect.sync(() => {
+                if (!storage.dropWrite) storage.stored = { payload, updatedAt };
+              }),
+          }),
+          Layer.mock(MobileSecureStorage, {
+            getItem: (key) =>
+              Effect.suspend(() =>
+                storage.unreadable
+                  ? Effect.fail(
+                      new MobileSecureStorageError({
+                        operation: "read",
+                        key,
+                        cause: "unavailable",
+                      }),
+                    )
+                  : Effect.succeed(null),
+              ),
+            removeItem: () => Effect.void,
+          }),
+        ),
+      ),
+    ),
   };
 });
-vi.mock("@react-navigation/native", () => ({ useNavigation: () => ({ navigate }) }));
+vi.mock("@react-navigation/native", () => ({
+  useNavigation: () => ({ navigate }),
+  createNavigationContainerRef: () => ({ navigate }),
+}));
 vi.mock("react-native-safe-area-context", () => ({ useSafeAreaInsets: () => ({ bottom: 0 }) }));
 vi.mock("react-native", () => ({
   Platform: { OS: "ios" },
@@ -99,7 +131,9 @@ vi.mock("../../state/environments", () => ({
 vi.mock("../connection/useRetryEnvironment", () => ({
   useRetryEnvironment: () => mockMacHandoff.retry,
 }));
-vi.mock("../browser/TunnelWebView", () => ({ TunnelWebView: () => <div data-phone /> }));
+vi.mock("../browser/TunnelWebView", () => ({
+  TunnelWebView: ({ phoneApp }: { phoneApp: { id: string } }) => <div data-phone={phoneApp.id} />,
+}));
 vi.mock("../../components/ui/AppActivityIndicator", () => ({
   AppActivityIndicator: () => <div data-loading />,
 }));
@@ -230,6 +264,49 @@ function mount() {
   return { container, root, render, button, press };
 }
 
+it("waits for a readable, persisted store before opening a drawing", async () => {
+  const registry = AtomRegistry.make();
+  const view = mount();
+  const previous = storage.stored;
+  storage.stored = undefined;
+  mockMacHandoff.online = true;
+  mockMacHandoff.phoneApps = [macApp];
+  mockMacHandoff.open
+    .mockClear()
+    .mockResolvedValueOnce({ _tag: "Success", value: { launchId: "saved" } });
+  storage.unreadable = true;
+  try {
+    await view.render(
+      <RegistryContext.Provider value={registry}>
+        <LauncherEditorScreen route={{ params: { id: macApp.id, macId, macApp } }} />
+      </RegistryContext.Provider>,
+    );
+    expect(mockMacHandoff.open).not.toHaveBeenCalled();
+    storage.unreadable = false;
+    storage.dropWrite = true;
+    await view.press("Try again");
+    expect(mockMacHandoff.open).not.toHaveBeenCalled();
+    expect(view.container.querySelector("[data-phone]")).toBeNull();
+    storage.dropWrite = false;
+    const key = JSON.stringify([macId, macApp.id]);
+    storage.stored = {
+      payload: JSON.stringify({ macLibrary: { stores: { [key]: "earlier" } } }),
+      updatedAt: 1,
+    };
+    await view.press("Try again");
+    expect(view.container.querySelector("[data-phone]")?.getAttribute("data-phone")).toBe(
+      JSON.stringify(["earlier", macApp.id]),
+    );
+  } finally {
+    storage.unreadable = false;
+    storage.dropWrite = false;
+    storage.stored = previous;
+    await act(async () => view.root.unmount());
+    mockMacHandoff.open.mockClear();
+    registry.dispose();
+  }
+});
+
 it("opens the listed Mac app with no confirmation, and ends its launch when the page closes", async () => {
   mockMacHandoff.online = true;
   mockMacHandoff.phoneApps = [macApp];
@@ -255,6 +332,37 @@ it("opens the listed Mac app with no confirmation, and ends its launch when the 
     expect(mockMacHandoff.close).toHaveBeenCalledExactlyOnceWith({
       environmentId: macId,
       input: { launchId: "launch" },
+    });
+  } finally {
+    await act(async () => view.root.unmount());
+  }
+});
+
+it("releases a launch that arrives after the page closes", async () => {
+  const pending = Promise.withResolvers<{
+    _tag: "Success";
+    value: { launchId: string; closable: true };
+  }>();
+  mockMacHandoff.online = true;
+  mockMacHandoff.phoneApps = [macApp];
+  mockMacHandoff.open.mockClear().mockReturnValueOnce(pending.promise);
+  mockMacHandoff.close.mockClear();
+  const view = mount();
+  try {
+    await view.render(
+      <LauncherEditorScreen route={{ params: { id: macApp.id, macId, macApp } }} />,
+    );
+    expect(mockMacHandoff.open).toHaveBeenCalledExactlyOnceWith({
+      environmentId: macId,
+      input: { id: macApp.id, version: macApp.version },
+    });
+    await view.render(null);
+    await act(async () =>
+      pending.resolve({ _tag: "Success", value: { launchId: "late", closable: true } }),
+    );
+    expect(mockMacHandoff.close).toHaveBeenCalledExactlyOnceWith({
+      environmentId: macId,
+      input: { launchId: "late" },
     });
   } finally {
     await act(async () => view.root.unmount());
