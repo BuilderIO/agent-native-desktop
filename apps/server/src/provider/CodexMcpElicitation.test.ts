@@ -5,6 +5,7 @@ import type * as EffectCodexSchema from "effect-codex-app-server/schema";
 
 import {
   describeMcpElicitation,
+  isStoreInstallConfirmation,
   isWorkspaceToolConfirmation,
   toMcpElicitationResponse,
 } from "./CodexMcpElicitation.ts";
@@ -117,6 +118,35 @@ describe("Codex MCP elicitation approvals", () => {
       NodeAssert.ok(!isWorkspaceToolConfirmation({ ...tool, _meta: meta }));
       NodeAssert.deepStrictEqual(describeMcpElicitation({ ...tool, _meta: meta }), other);
     }
+  });
+
+  it("recognizes only the installer call the person chose with Get", () => {
+    const selection = {
+      tool: "agent_native_app_get",
+      input: { app: "zen", action: "get" },
+    } as const;
+    const install = {
+      ...request,
+      serverName: "t3-code",
+      requestedSchema: { type: "object", properties: {} },
+      _meta: {
+        codex_approval_kind: "mcp_tool_call",
+        tool_name: "agent_native_app_get",
+        tool_params: { app: "zen", action: "get" },
+      },
+    } satisfies EffectCodexSchema.McpServerElicitationRequestParams;
+    NodeAssert.ok(isStoreInstallConfirmation(install, selection));
+    for (const other of [
+      { ...install, serverName: "other" },
+      { ...install, requestedSchema: request.requestedSchema },
+      { ...install, _meta: { ...install._meta, tool_params: { app: "brave", action: "get" } } },
+      { ...install, _meta: { ...install._meta, tool_params: { app: "zen", action: "open" } } },
+      { ...install, _meta: { ...install._meta, tool_name: "app_install_mod" } },
+      { ...install, _meta: { ...install._meta, codex_approval_kind: "unrelated" } },
+    ]) {
+      NodeAssert.ok(!isStoreInstallConfirmation(other, selection));
+    }
+    NodeAssert.ok(!isStoreInstallConfirmation(install, undefined));
   });
 
   it("declines required form fields that an approval prompt cannot collect", () => {
