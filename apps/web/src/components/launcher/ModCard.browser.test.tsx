@@ -259,6 +259,9 @@ it("keeps local drafts in their own galleries and omits unrelated setup views", 
   expect(modImages("helio:custom-scale")).toEqual(galleryImages("helio"));
   expect(modImages("figcraft:color-variants")).toHaveLength(1);
   expect(modImages("figcraft:photo-copy")).toHaveLength(1);
+  expect(modImages("appflowy:assistant")).toHaveLength(1);
+  expect(modImages("zed:agent-tasks")).toHaveLength(1);
+  expect(modImages("ghostty:assistant-handoff")).toHaveLength(1);
   expect(modImages("photocraft:agent-mentions")).toEqual(galleryImages("photocraft-mentions"));
   expect(modImages("figcraft:agent-mentions")).toEqual(galleryImages("figcraft-mentions"));
   expect(modImages("pdfcraft:agent-mentions")).toEqual([]);

@@ -2445,3 +2445,17 @@ https://github.com/dream-num/univer
 ../mod-promo/univer-formula-helper-1.webp and ../mod-promo/univer-ask-selection-1.webp
 The reviewed mods ran in Univer Sheets 1.6.3 with a synthetic ridership
 workbook. The selection dialog used a sample assistant. Nothing was sent.
+
+AppFlowy · Ask about selected text
+https://github.com/AppFlowy-IO/AppFlowy
+../mod-promo/appflowy-assistant-1.webp
+The patched AppFlowy 0.15.3 dialog ran in Flutter 3.27.4 with a synthetic
+selection and sample assistant list. The question was not sent.
+
+Zed · Ask from Zed and Ghostty · Assistant scrollback & screen handoff
+../mod-promo/zed-agent-tasks-1.webp and ../mod-promo/ghostty-assistant-handoff-1.webp
+https://github.com/zed-industries/zed and https://github.com/ghostty-org/ghostty
+The installed handoff helpers ran in disposable profiles with a sample Zed
+selection and fictional route logs. Agent Native’s Ghostty terminal rendered
+the shell output, including the generated task label, keybindings and saved
+fields inspected with jq. Neither example contacted an assistant.
