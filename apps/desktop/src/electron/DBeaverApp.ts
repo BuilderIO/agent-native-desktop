@@ -39,7 +39,7 @@ export const DBEAVER_ASSISTANT = {
   version: "1.1.0",
   jarSha256: "80cae38db7ae78cce359cb9b5263c6714127e3adeadb10bb005be28bae71085f",
   packageId: "dbeaver-assistant",
-  packageDigest: "cc8ca69e5b3a4945f84bbec8064fde5e9729e96ac97bb613588475e7bfe66494",
+  packageDigest: "c0169aeb499a9da675c10ccd269a79b039d1c13028818d64e4abb3fef9f8a967",
 } as const;
 
 export const DBEAVER_MERMAID = {
