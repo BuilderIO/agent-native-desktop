@@ -605,6 +605,7 @@ export function LauncherSurface({
     !!offer &&
     (request?.signal === expandedSetup ||
       request?.state === "storage" ||
+      request?.state === "connecting" ||
       installShell?.hasPendingApprovals ||
       installShell?.hasPendingUserInput);
   const native =

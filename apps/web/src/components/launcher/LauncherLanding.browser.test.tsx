@@ -76,11 +76,6 @@ vi.mock(
   },
 );
 
-vi.mock(import("~/rpc/requestLatencyState"), async (original) => ({
-  ...(await original()),
-  trackRpcRequestSent: () => {},
-}));
-
 const native = vi.hoisted(() => ({
   source: vi.fn(async (_input: { action: string; id?: string }): Promise<object> => ({})),
 }));
