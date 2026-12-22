@@ -329,3 +329,44 @@ it("stops listening for a reload the guest declined, so a later load settles not
   expect(mocks.settled).not.toHaveBeenCalled();
   expect(mocks.updated).not.toHaveBeenCalled();
 });
+
+it("checks for a website drawing before asking and reads it only with consent", async () => {
+  const { copyWebsiteDrawing } =
+    await vi.importActual<typeof import("./drawingPreview")>("./drawingPreview");
+  const url = location.protocol + "//excalidraw.artcraft.invalid/";
+  await using screen = await render(
+    <>
+      <iframe
+        sandbox="allow-same-origin"
+        title="Website"
+        src="https://excalidraw.com/"
+        srcDoc="<main></main>"
+      />
+      <iframe sandbox="allow-same-origin" title="Local" src={url} srcDoc="<main></main>" />
+    </>,
+  );
+  const [website, local] = screen.container.querySelectorAll("iframe");
+  const confirm = vi.fn(async () => false);
+  let state: true | "occupied" | false = true;
+  function answer(frame: HTMLIFrameElement, result: () => boolean | "occupied") {
+    return vi
+      .spyOn(frame.contentWindow!, "postMessage")
+      .mockImplementation(
+        (message: { action: string }, origin: unknown, ports?: Transferable[]) => {
+          expect(origin).toBe(frame.src.slice(0, -1));
+          expect(message.action).toBe("empty");
+          (ports![0] as MessagePort).postMessage(result(), []);
+        },
+      );
+  }
+  using _website = answer(website!, () => state);
+  using _local = answer(local!, () => true);
+  const copy = () => copyWebsiteDrawing(website!, local!, confirm);
+  expect(await copy()).toBe("empty");
+  state = false;
+  expect(await copy()).toBe(false);
+  expect(confirm).not.toHaveBeenCalled();
+  state = "occupied";
+  expect(await copy()).toBeUndefined();
+  expect(confirm).toHaveBeenCalledOnce();
+});
