@@ -279,6 +279,11 @@ jobs:
       - name: Pin the patched editors to this public Desktop release
         if: github.ref == 'refs/heads/team-dmg' && github.event_name != 'pull_request' && !inputs.background_proof && steps.signing.outputs.signed == 'true'
         run: &pin-editors node .github/scripts/pin-editor-downloads.mjs "$RUNNER_TEMP/editors" "0.2.$GITHUB_RUN_NUMBER"
+      - name: Export the stand-in classifier
+        if: github.event_name == 'pull_request' && env.ARCH == 'arm64'
+        shell: bash
+        run: bash .github/scripts/team-dmg-classifier-standin.sh
+
       - name: Build DMG
         shell: bash
         env:
@@ -666,6 +671,11 @@ jobs:
 
       # No T3CODE_DESKTOP_UPDATE_REPOSITORY: Linux has no update feed yet, so the app reports
       # updates as unavailable and electron-builder keeps its versioned file name.
+      - name: Export the stand-in classifier
+        if: github.event_name == 'pull_request' && env.ARCH == 'x64'
+        shell: bash
+        run: bash .github/scripts/team-dmg-classifier-standin.sh
+
       - name: Build AppImage
         shell: bash
         env:
@@ -693,6 +703,7 @@ jobs:
           test "$(ELECTRON_RUN_AS_NODE=1 "$app/t3code" -p process.arch)" = "$ARCH"
           test ! -e "$app/resources/editor-defaults"
           node scripts/brand-url-guard.mjs "$app/resources/app.asar"
+          ELECTRON_RUN_AS_NODE=1 "$app/t3code" .github/scripts/measure-team-dmg-classifier.mjs "$app/resources/app.asar/apps/server/dist"
           xvfb-run -a node scripts/smoke-desktop-app.ts --artifacts-dir "$RUNNER_TEMP/desktop-smoke" --executable "$app/t3code"
           mkdir linux-release
           cp "${appimages[0]}" "linux-release/Agent-Native-$ARCH.AppImage"
@@ -831,6 +842,10 @@ jobs:
         run: vp test run --maxWorkers=1 --testTimeout=120000 src/electron/LocalWebE2E.test.ts
       - name: Build the Windows resource monitor
         run: cargo build --locked --release --manifest-path native/resource-monitor/Cargo.toml --target x86_64-pc-windows-msvc
+      - name: Export the stand-in classifier
+        if: github.event_name == 'pull_request'
+        shell: bash
+        run: bash .github/scripts/team-dmg-classifier-standin.sh
       - name: Build and verify the Windows installer
         env:
           T3CODE_DESKTOP_REUSE_RESOURCE_MONITOR: "true"
@@ -843,6 +858,10 @@ jobs:
           $installer = Start-Process -FilePath $file.FullName -ArgumentList "/S /D=$target" -Wait -PassThru
           if ($installer.ExitCode -ne 0) { throw "Installer failed with exit code $($installer.ExitCode)" }
           $null = Get-Item "$target/resources/editor-mods/source-lock.json"
+          $env:ELECTRON_RUN_AS_NODE = '1'
+          & "$target/Agent-Native.exe" .github/scripts/measure-team-dmg-classifier.mjs "$target/resources/server.asar/apps/server/dist" | Out-Host
+          if ($LASTEXITCODE -ne 0) { throw "The packaged classifier failed with exit code $LASTEXITCODE" }
+          Remove-Item Env:ELECTRON_RUN_AS_NODE
           node scripts/smoke-desktop-app.ts --executable "$target/Agent-Native.exe" --artifacts-dir "$env:RUNNER_TEMP/launch"
       - name: Save Windows screenshots
         if: always()

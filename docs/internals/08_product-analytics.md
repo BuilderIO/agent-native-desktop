@@ -133,6 +133,13 @@ visiting hosted web without an authenticated connection does not count as produc
   standard build metadata. Its fields are `slice` (`file_change`), `modelVersion` and `outcome`
   (`abstain`, `persistent_issue` or `value_mismatch`). No stable identifiers, text or scores
   are included. Keep these estimates separate from confirmed failures.
+  When a build bundles `apps/server/precision-model`, that model decides whether to report and
+  the [linear classifier](../../apps/server/src/telemetry/PrecisionReviewClassifier.ts) answers
+  only when it cannot. `modelVersion` names whichever scored. The model runs in a low-priority
+  child process and makes no network request. Swap it with
+  [export-precision-model.py](../../apps/server/scripts/export-precision-model.py): training
+  must use the same input text and truncation as
+  [PrecisionModelInput](../../apps/server/src/telemetry/PrecisionModelInput.ts).
 - **Setup.** Filter onboarding events to `source=welcome` for the first-run page. The same
   picker also opens in Settings (`settings`) and the Connect AI dialog (`connect_ai`).
   Earlier events without a source are ambiguous. `onboarding.plan_failed` with `stage=finish`

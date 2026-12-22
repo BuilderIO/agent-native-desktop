@@ -1,0 +1,138 @@
+// oxlint-disable effecttsgo/node-builtin-import -- Fixtures pin real bytes by digest.
+import * as NodeCrypto from "node:crypto";
+
+import * as NodeServices from "@effect/platform-node/NodeServices";
+import { describe, expect, it } from "@effect/vitest";
+import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
+import * as Path from "effect/Path";
+
+import * as PrecisionModelRunner from "./PrecisionModelRunner.ts";
+import { formatPrecisionModelInput, truncateTokenIds } from "./PrecisionModelInput.ts";
+
+// logit = sum(input_ids * attention_mask): 265 bytes standing in for a classifier.
+const TINY_MODEL = Buffer.from(
+  "CAg6gAIKKAoJaW5wdXRfaWRzCg5hdHRlbnRpb25fbWFzaxIGbWFza2VkIgNNdWwKMgoGbWFza2VkCgRheGVzEgZzdW1tZWQiCVJlZHVjZVN1bSoPCghrZWVwZGltcxgAoAECCiAKBnN1bW1lZBIFbG9naXQiBENhc3QqCQoCdG8YAaABAhIBZyoMCAEQBzgBQgRheGVzWiYKCWlucHV0X2lkcxIZChcIBxITCgcSBWJhdGNoCggSBnRva2Vuc1orCg5hdHRlbnRpb25fbWFzaxIZChcIBxITCgcSBWJhdGNoCggSBnRva2Vuc2IYCgVsb2dpdBIPCg0IARIJCgcSBWJhdGNoQgIQEQ==",
+  "base64",
+);
+
+const TRIPLE = ["Make the header blue.", "I changed the header.", "It is still red."] as const;
+
+const pin = (file: string, bytes: Uint8Array) => ({
+  file,
+  size: bytes.byteLength,
+  sha256: NodeCrypto.createHash("sha256").update(bytes).digest("hex"),
+});
+
+const modelFolder = Effect.fn(function* (
+  overrides: Readonly<Record<string, unknown>> = {},
+  installedModel: Uint8Array = TINY_MODEL,
+) {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const directory = yield* fs.makeTempDirectoryScoped();
+  const tokenizer = yield* fs.readFile(
+    yield* path.fromFileUrl(new URL("../../precision-model/tokenizer.json", import.meta.url)),
+  );
+  yield* fs.writeFile(path.join(directory, "model.onnx"), installedModel);
+  yield* fs.writeFile(path.join(directory, "tokenizer.json"), tokenizer);
+  yield* fs.writeFileString(
+    path.join(directory, "manifest.json"),
+    JSON.stringify({
+      version: "test-v1",
+      cutoff: 0,
+      maxTokens: 384,
+      template: "Follow-up: {F}\nRequest: {Q}\nReply: {A}",
+      followUpChars: 1200,
+      requestChars: 500,
+      replyChars: 600,
+      model: pin("model.onnx", TINY_MODEL),
+      tokenizer: pin("tokenizer.json", tokenizer),
+      ...overrides,
+    }),
+  );
+  return directory;
+});
+
+const scoreWith = (options: PrecisionModelRunner.PrecisionModelOptions) =>
+  PrecisionModelRunner.make(options).pipe(Effect.flatMap((model) => model.score(TRIPLE)));
+
+// Real child processes, so real time.
+describe("PrecisionModelRunner", () => {
+  it.live("scores in a child process, and the manifest decides version and cutoff", () =>
+    Effect.gen(function* () {
+      const first = yield* scoreWith({ directory: yield* modelFolder() });
+      expect(first).toEqual({ fired: true, version: "test-v1" });
+      const swapped = yield* scoreWith({
+        directory: yield* modelFolder({ version: "test-v2", cutoff: 1e12 }),
+      });
+      expect(swapped).toEqual({ fired: false, version: "test-v2" });
+    }).pipe(Effect.provide(NodeServices.layer)),
+  );
+
+  it.live("answers nothing for a missing, corrupt or mismatched model", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const corrupt = new Uint8Array([1, 2, 3]);
+      const directories = [
+        yield* fs.makeTempDirectoryScoped(),
+        yield* modelFolder({}, corrupt),
+        yield* modelFolder({ model: pin("model.onnx", corrupt) }, corrupt),
+        yield* modelFolder({ tokenizer: pin("tokenizer.json", corrupt) }),
+      ];
+      for (const directory of directories) {
+        expect(yield* scoreWith({ directory })).toBeNull();
+      }
+    }).pipe(Effect.provide(NodeServices.layer)),
+  );
+
+  it.live("survives a worker that crashes or hangs, and stops starting it", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const directory = yield* modelFolder();
+      const starts = path.join(directory, "starts");
+      for (const [name, body] of [
+        ["crash", "process.exit(1)"],
+        ["hang", "process.on('message', () => {})"],
+      ] as const) {
+        const workerPath = path.join(directory, `${name}.mjs`);
+        yield* fs.writeFileString(
+          workerPath,
+          `import fs from "node:fs";\nfs.appendFileSync(${JSON.stringify(starts)}, ".");\n${body};\n`,
+        );
+        yield* fs.writeFileString(starts, "");
+        const model = yield* PrecisionModelRunner.make({
+          directory,
+          workerPath,
+          timeout: "500 millis",
+        });
+        for (let call = 0; call < 5; call++) expect(yield* model.score(TRIPLE)).toBeNull();
+        expect((yield* fs.readFileString(starts)).length).toBeLessThanOrEqual(3);
+      }
+    }).pipe(Effect.provide(NodeServices.layer)),
+  );
+});
+
+describe("precision model input", () => {
+  const limits = {
+    template: "Follow-up: {F}\nRequest: {Q}\nReply: {A}",
+    followUpChars: 5,
+    requestChars: 3,
+    replyChars: 3,
+  };
+
+  it("slices by code point before collapsing Python whitespace", () => {
+    expect(
+      formatPrecisionModelInput(["\u0085a\u001cbcd", "xyz😀😀 ", "👍👍\n\t👍👍ignored"], limits),
+    ).toBe("Follow-up: 👍👍 👍\nRequest: a\nReply: 😀😀");
+    expect(formatPrecisionModelInput(["{A}", "r", "{Q}"], limits)).toBe(
+      "Follow-up: {Q}\nRequest: {A}\nReply: r",
+    );
+  });
+
+  it("keeps the closing token when it truncates", () => {
+    expect(truncateTokenIds([101, 1, 2, 3, 102], 4)).toEqual([101, 1, 2, 102]);
+    expect(truncateTokenIds([101, 102], 4)).toEqual([101, 102]);
+  });
+});
