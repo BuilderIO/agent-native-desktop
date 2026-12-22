@@ -24,7 +24,7 @@ import {
 } from "@t3tools/contracts";
 import { useFocusEffect, useNavigation } from "@react-navigation/native";
 import * as Haptics from "expo-haptics";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Linking, Pressable, ScrollView, useWindowDimensions, View } from "react-native";
 import { useKeyboardState } from "react-native-keyboard-controller";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -290,16 +290,26 @@ export function AgentNativeChatScreen() {
   const macThreadShell = useThreadShell(macThreadRef);
   const macThreadRunning = Boolean(macThreadShell && threadRuntimeIsActive(macThreadShell.runtime));
   const macLatestRun = macThreadShell?.latestRun ?? null;
+  const baselineRunIdRef = useRef<string | null>(null);
+  // Capture the thread's latest run id when a phone edit starts so clock skew between Mac and iPhone never hides a settled run.
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Records pre-edit run id baseline for settlement detection.
+  useEffect(() => {
+    if (editSession?.phase === "sending") {
+      baselineRunIdRef.current = macLatestRun?.runId ?? null;
+    }
+  }, [editSession?.phase, macLatestRun?.runId]);
   // Stop spinning "Working on Mac" if the Mac turn settles without saving a new version.
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Syncs settled Mac thread run outcome into the edit drawer state.
   useEffect(() => {
     if (!macSessionKey || editSession?.phase !== "working" || macThreadRunning || !macLatestRun) {
       return;
     }
+    const isNewRun = macLatestRun.runId !== baselineRunIdRef.current;
     const completedAt = macLatestRun.completedAt ? Date.parse(macLatestRun.completedAt) : NaN;
     if (
+      !isNewRun ||
       !Number.isFinite(completedAt) ||
-      (editSession.startedAt !== undefined && completedAt < editSession.startedAt)
+      (editSession.startedAt !== undefined && completedAt < editSession.startedAt - 10_000)
     ) {
       return;
     }
@@ -589,7 +599,9 @@ export function AgentNativeChatScreen() {
               </View>
             ) : null}
 
-            {editSession?.threadId && !isSending ? (
+            {editSession?.threadId &&
+            !isSending &&
+            editSession.error?.nextStep !== "open_chat" ? (
               <View className="flex-row justify-start">
                 <Button
                   size="compact"

@@ -761,6 +761,44 @@ export function AgentNativeBottomRow() {
     <AppsGridButton size={rowHeight} onPress={() => selectTab("apps")} />
   );
 
+  const savedBannerNode = savedBanner ? (
+    <GlassSurface
+      chrome="none"
+      className="border border-composer-border"
+      glassEffectStyle="regular"
+      tintColor="transparent"
+      fallbackClassName="border border-composer-border bg-composer-surface"
+      style={{
+        borderRadius: 24,
+        borderCurve: "continuous",
+        overflow: "hidden",
+      }}
+    >
+      <View className="flex-row items-center justify-between gap-3 py-2 pl-4 pr-2">
+        <View className="min-w-0 flex-1 flex-row items-center gap-2">
+          <SymbolView
+            name="checkmark"
+            size={15}
+            tintColorClassName="accent-success-foreground"
+            type="monochrome"
+          />
+          <Text
+            className="min-w-0 flex-1 text-sm font-t3-bold text-foreground"
+            numberOfLines={1}
+          >
+            {savedBanner.label}
+          </Text>
+        </View>
+        <Button
+          size="compact"
+          tone="primary"
+          label={gt`Reopen`}
+          onPress={savedBanner.onReopen}
+        />
+      </View>
+    </GlassSurface>
+  ) : null;
+
   const dockContent = (
     <KeyboardStickyView
       enabled={liftsWithKeyboard}
@@ -788,43 +826,7 @@ export function AgentNativeBottomRow() {
         >
           {portraitDrawerActive && !portraitDrawerOpen && surface ? (
             <Animated.View pointerEvents="box-none" className="gap-2" style={closedDrawerBarStyle}>
-              {savedBanner ? (
-                <GlassSurface
-                  chrome="none"
-                  className="border border-composer-border"
-                  glassEffectStyle="regular"
-                  tintColor="transparent"
-                  fallbackClassName="border border-composer-border bg-composer-surface"
-                  style={{
-                    borderRadius: 24,
-                    borderCurve: "continuous",
-                    overflow: "hidden",
-                  }}
-                >
-                  <View className="flex-row items-center justify-between gap-3 py-2 pl-4 pr-2">
-                    <View className="min-w-0 flex-1 flex-row items-center gap-2">
-                      <SymbolView
-                        name="checkmark"
-                        size={15}
-                        tintColorClassName="accent-success-foreground"
-                        type="monochrome"
-                      />
-                      <Text
-                        className="min-w-0 flex-1 text-sm font-t3-bold text-foreground"
-                        numberOfLines={1}
-                      >
-                        {savedBanner.label}
-                      </Text>
-                    </View>
-                    <Button
-                      size="compact"
-                      tone="primary"
-                      label={gt`Reopen`}
-                      onPress={savedBanner.onReopen}
-                    />
-                  </View>
-                </GlassSurface>
-              ) : null}
+              {savedBannerNode}
               <View pointerEvents="box-none" className="flex-row items-end gap-2">
                 <PortraitBottomChatBar
                   companionKey={cKey}
@@ -881,9 +883,12 @@ export function AgentNativeBottomRow() {
               ) : null}
             </View>
           ) : isWideNoSplit ? (
-            <View pointerEvents="box-none" className="flex-row items-end gap-2">
-              <View className="min-w-0 flex-1">{promptBar}</View>
-              {!keyboardVisible ? appsControl : null}
+            <View pointerEvents="box-none" className="gap-2">
+              {savedBannerNode}
+              <View pointerEvents="box-none" className="flex-row items-end gap-2">
+                <View className="min-w-0 flex-1">{promptBar}</View>
+                {!keyboardVisible ? appsControl : null}
+              </View>
             </View>
           ) : legacyAppSurface !== null ? (
             <View pointerEvents="box-none" className="flex-row items-end gap-2">
