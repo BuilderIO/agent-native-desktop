@@ -1,10 +1,14 @@
-import { useStableCallback } from "../../lib/useStableCallback";
 import { editorApp } from "./editorCompanion";
-import { registerPhoneEditor } from "./phoneEditor";
+import {
+  editSessionKey,
+  markPhoneEditSaved,
+  notePhoneEditReopened,
+  registerPhoneEditorTarget,
+} from "./phoneEditor";
 
 import type { PhoneApp } from "@t3tools/contracts";
 import { useGT } from "gt-react-native";
-import { useEffect, useEffectEvent, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { View } from "react-native";
 
 import { EditorLaunch } from "./EditorLaunch";
@@ -16,14 +20,24 @@ import { subscribeAppActive, useAppForeground } from "../../lib/appState";
 import { useEnvironmentPreviewTunnelOff } from "../../state/entities";
 import { useEnvironmentSessionId } from "../../state/session";
 import { TunnelWebView } from "../browser/TunnelWebView";
-import {
-  useMacHandoff,
-  useEditPhoneApp,
-  useOpenPhoneApp,
-  usePairedMacs,
-} from "../mac-handoff/macHandoffState";
+import { useMacHandoff, useOpenPhoneApp, usePairedMacs } from "../mac-handoff/macHandoffState";
 import { AppArtwork } from "./AppArtwork";
 import { useLauncherEditors } from "./useLauncherEditors";
+
+const PHONE_ORIGIN = "http://localhost:8123";
+
+/** Extract a safe same-origin relative path (no query string or credentials) to restore on Reopen. */
+export function extractSafeRelativeRoute(rawUrl: string): string | null {
+  try {
+    const parsed = new URL(rawUrl);
+    if (parsed.origin !== PHONE_ORIGIN && parsed.origin !== "http://t3lo.test:8123") return null;
+    const pathname = parsed.pathname.startsWith("/") ? parsed.pathname : "/";
+    const hash = parsed.hash && parsed.hash.length <= 256 ? parsed.hash : "";
+    return `${pathname}${hash}`;
+  } catch {
+    return null;
+  }
+}
 
 export function useMacLibrary() {
   const paired = usePairedMacs();
@@ -95,10 +109,12 @@ export function MacAppView({
   const trusted =
     choice?.environmentId === macId && choice.sessionId === session && !choice.website;
   const open = useOpenPhoneApp();
+  const lastRelativeRouteRef = useRef<string>("/");
   const [launch, setLaunch] = useState<{
     launchId: string;
     version: string;
     session: string;
+    initialUrl: string;
   } | null>(null);
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
@@ -109,7 +125,7 @@ export function MacAppView({
     selectedDestination?.environmentId === macId &&
     !tunnelOff &&
     session;
-  const start = async (signal?: AbortSignal) => {
+  const start = async (signal?: AbortSignal, preserveRoute = false) => {
     if (!valid || !current || !environmentId || !session || busy) return;
     if (!signal) setBusy(true);
     const result = await open(
@@ -124,7 +140,14 @@ export function MacAppView({
       return;
     }
     setFailed(false);
-    setLaunch({ ...result.value, session, version: current.version });
+    const nextRoute = preserveRoute ? lastRelativeRouteRef.current : "/";
+    setLaunch({
+      ...result.value,
+      session,
+      version: current.version,
+      initialUrl: `${PHONE_ORIGIN}${nextRoute}`,
+    });
+    notePhoneEditReopened(editSessionKey(environmentId, app.id), current.version);
     if (!trusted)
       void remember(app.id, {
         name: app.name,
@@ -134,48 +157,54 @@ export function MacAppView({
         website: false,
       });
   };
-  const sendEdit = useEditPhoneApp();
-  const submit = useStableCallback(sendEdit);
-  const editableVersion =
-    trusted &&
-    valid &&
-    visible &&
-    !failed &&
-    (app.id === "t3" || app.id === "posthog") &&
-    launch?.session === session &&
-    launch &&
-    (current?.canEdit || app.canEdit)
-      ? launch.version
-      : null;
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Withdraw the paired destination when the app is hidden, disconnected or replaced.
+  const reopen = useEffectEvent(() => {
+    void start(undefined, true);
+  });
+
+  // Notify the edit session whenever the Mac pushes a newly saved version for this app.
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Syncs pushed Mac save versions into the phone edit session store.
   useEffect(() => {
-    if (!editableVersion || !environmentId || !mac?.name) return;
-    const id = app.id;
-    if (id !== "t3" && id !== "posthog") return;
-    const { baseUrl } = editorApp({ id, macId: environmentId });
-    return registerPhoneEditor(baseUrl, {
+    if (!environmentId || !launch || !current) return;
+    if (current.version !== launch.version) {
+      markPhoneEditSaved(editSessionKey(environmentId, app.id), current.version);
+    }
+  }, [environmentId, app.id, launch, current]);
+
+  // Publish live Mac edit metadata for any app the Mac declares editable (no hardcoded app IDs).
+  const canEdit = Boolean(current?.canEdit ?? app.canEdit);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Publishes live Mac app version and Reopen handler for the edit bar and drawer.
+  useEffect(() => {
+    if (!environmentId || !mac?.name || !launch || launch.session !== session || failed) return;
+    const { baseUrl } = editorApp({ id: app.id, macId: environmentId });
+    return registerPhoneEditorTarget(baseUrl, {
       environmentId,
       mac: mac.name,
-      ready: current?.canEdit === true && current.version === editableVersion,
-      async send(prompt) {
-        const result = await submit({
-          environmentId,
-          input: { id, version: editableVersion, prompt },
-        });
-        return result._tag === "Success" ? result.value.threadId : null;
-      },
+      appId: app.id,
+      appName: current?.name ?? app.name,
+      openedVersion: launch.version,
+      latestVersion: current?.version ?? launch.version,
+      canEdit,
+      online: Boolean(valid),
+      reopen,
     });
   }, [
     app.id,
-    editableVersion,
-    environmentId,
-    mac?.name,
+    app.name,
+    canEdit,
+    current?.name,
     current?.version,
-    current?.canEdit,
-    submit,
+    environmentId,
+    failed,
+    launch,
+    mac?.name,
+    session,
+    valid,
   ]);
+
   const foreground = useAppForeground();
-  const watch = !!(
+  const pushesUpdates = handoff.snapshot?.pushesUpdates === true;
+  const watchLegacyPoll = !!(
+    !pushesUpdates &&
     visible &&
     foreground &&
     valid &&
@@ -184,14 +213,15 @@ export function MacAppView({
     launch.version === current?.version
   );
   const refresh = useEffectEvent(handoff.refresh);
-  // Desktop publishes handoff changes, but saving from an app chat does not trigger a handoff.
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Check for saves only while the paired page is on screen.
+  // Only poll every 15s on legacy Macs that cannot push edition saves over desktopHandoff.subscribe.
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Legacy fallback poll when Mac does not support push updates.
   useEffect(() => {
-    if (!watch) return;
+    if (!watchLegacyPoll) return;
     refresh();
     const timer = setInterval(() => refresh(), 15_000);
     return () => clearInterval(timer);
-  }, [watch]);
+  }, [watchLegacyPoll]);
+
   const autoOpen = useEffectEvent(start);
   const ready = !!(
     visible &&
@@ -210,35 +240,29 @@ export function MacAppView({
     });
     return () => controller.abort();
   }, [ready]);
+
   if (launch && valid && environmentId && launch.session === session && !failed)
     return (
-      <>
-        {current && current.version !== launch.version ? (
-          <Button
-            size="compact"
-            tone="text"
-            label={gt`Reopen with latest changes`}
-            disabled={busy}
-            onPress={() => void start()}
+      <EditorLaunch key={launch.launchId} id={app.id} onTimeout={() => setFailed(true)}>
+        {(reveal) => (
+          <TunnelWebView
+            className="flex-1"
+            environmentId={environmentId}
+            phoneApp={{ id: JSON.stringify([session, app.id]), launchId: launch.launchId }}
+            url={launch.initialUrl}
+            onNavigationChange={({ loading, url, pageColor }) => {
+              if (url) {
+                const route = extractSafeRelativeRoute(url);
+                if (route) lastRelativeRouteRef.current = route;
+              }
+              if (loading || !url || url === "about:blank") return;
+              if (pageColor) onPageColor?.(pageColor);
+              reveal();
+            }}
+            onLoadError={() => setFailed(true)}
           />
-        ) : null}
-        <EditorLaunch key={launch.launchId} id={app.id} onTimeout={() => setFailed(true)}>
-          {(reveal) => (
-            <TunnelWebView
-              className="flex-1"
-              environmentId={environmentId}
-              phoneApp={{ id: JSON.stringify([session, app.id]), launchId: launch.launchId }}
-              url="http://localhost:8123/"
-              onNavigationChange={({ loading, url, pageColor }) => {
-                if (loading || !url || url === "about:blank") return;
-                if (pageColor) onPageColor?.(pageColor);
-                reveal();
-              }}
-              onLoadError={() => setFailed(true)}
-            />
-          )}
-        </EditorLaunch>
-      </>
+        )}
+      </EditorLaunch>
     );
   const pending = busy || ready || (valid && !current && handoff.loading);
   if (pending) return <EditorLaunch id={app.id} />;
@@ -246,16 +270,16 @@ export function MacAppView({
   const message = !mac?.online
     ? gt`${{ mac: name }} is offline. Open Agent Native on your Mac to reconnect.`
     : tunnelOff
-      ? gt`Turn on the preview tunnel on ${{ mac: name }} to open apps here.`
+      ? gt`App access is off on ${{ mac: name }}.`
       : !valid
         ? gt`This device needs full access to ${{ mac: name }}.`
         : failed || !current
           ? gt`Couldn't open ${{ app: app.name }} on ${{ mac: name }}.`
           : app.id === "posthog"
-            ? gt`View dashboards using the PostHog account signed in on ${{ mac: name }}. Keep your Mac online.`
+            ? gt`Uses the PostHog account on ${{ mac: name }}.`
             : app.id === "t3"
-              ? gt`Use your saved mods and work in your Mac’s Agent Native T3 projects. Keep ${{ mac: name }} online.`
-              : gt`Open the latest version from ${{ mac: name }} each time. Your Mac must be online. Documents stay on this device.`;
+              ? gt`Uses your Agent Native projects on ${{ mac: name }}.`
+              : gt`Opens from ${{ mac: name }}. Documents stay on this iPhone.`;
   return (
     <View className="flex-1 items-center justify-center gap-4 px-8">
       <AppArtwork id={app.id} size={64} />
@@ -272,7 +296,7 @@ export function MacAppView({
         }}
       />
       {onWebsite ? (
-        <Button fullWidth tone="text" label={gt`Use website`} onPress={onWebsite} />
+        <Button fullWidth tone="text" label={gt`Open website`} onPress={onWebsite} />
       ) : null}
     </View>
   );

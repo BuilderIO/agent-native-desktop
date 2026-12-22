@@ -134,6 +134,9 @@ function makeController(
     requestRollback: vi.fn().mockResolvedValue(null),
     cancelRequest: vi.fn().mockResolvedValue(true),
     fetchReview: vi.fn().mockResolvedValue({ review: null, error: null }),
+    prepareApproval: vi.fn().mockResolvedValue({ challenge: null, error: null }),
+    requestReviewedModApply: vi.fn().mockResolvedValue(null),
+    requestReviewedModUndo: vi.fn().mockResolvedValue(null),
     ...overrides,
   };
 }
@@ -414,6 +417,109 @@ describe("mac-handoff mobile components", () => {
       expect(requestT3ModPreview).toHaveBeenCalledWith("a".repeat(64));
     } finally {
       await act(async () => root2.unmount());
+    }
+  });
+
+  it("approves and undoes reviewed mods directly from a native phone sheet when full access is granted", async () => {
+    const destination = makeDestination();
+    const modVersion = "c".repeat(64);
+    const modId = `excalidraw:${modVersion}`;
+    const prepareApproval = vi.fn().mockResolvedValue({
+      challenge: {
+        kind: "mod_apply",
+        appId: "excalidraw",
+        appName: "Excalidraw",
+        modId,
+        modName: "Compact Toolbar",
+        description: "Tighter toolbar spacing.",
+        baseVersion: "1.0.0",
+        modVersion,
+        widensPermissions: false,
+        canApproveOnPhone: true,
+        approvalId: "appr-mod-1",
+      },
+      error: null,
+    });
+    const requestReviewedModApply = vi.fn().mockResolvedValue({
+      requestId: "req-mod-1",
+      targetKind: "reviewed_mod",
+      targetId: modId,
+      targetName: "Compact Toolbar",
+      action: "install",
+      stage: "running",
+      updatedAt: 10,
+    });
+    const snapshot: DesktopHandoffSnapshot = {
+      available: true,
+      hostName: "Studio Mac",
+      packages: [],
+      editors: [],
+      t3: {
+        supported: true,
+        prepared: false,
+        saved: false,
+        previewing: false,
+        updating: false,
+        canRollback: false,
+        mods: [],
+      },
+      reviewedMods: [
+        {
+          id: modId,
+          appId: "excalidraw",
+          appName: "Excalidraw",
+          modVersion,
+          baseVersion: "1.0.0",
+          name: "Compact Toolbar",
+          description: "Tighter toolbar spacing.",
+          installed: false,
+          canUndo: true,
+          widensPermissions: false,
+        },
+      ],
+      updatedAt: 10,
+    };
+    mockState.destinations = [destination];
+    mockState.selectedDestination = destination;
+    mockState.controller = makeController(destination, {
+      snapshot,
+      prepareApproval,
+      requestReviewedModApply,
+    });
+
+    const container = document.createElement("div");
+    const root = createRoot(container);
+    try {
+      await act(async () => root.render(<MacHandoffModsSection query="" />));
+      expect(container.textContent).toContain("Compact Toolbar");
+
+      const applyBtn = Array.from(container.querySelectorAll("button")).find(
+        (b) => b.textContent === "Apply Compact Toolbar on Studio Mac",
+      );
+      expect(applyBtn).toBeTruthy();
+      await act(async () => applyBtn!.click());
+      expect(prepareApproval).toHaveBeenCalledWith({
+        kind: "mod_apply",
+        appId: "excalidraw",
+        modId,
+        baseVersion: "1.0.0",
+      });
+      expect(container.textContent).toContain("Apply Compact Toolbar to Excalidraw?");
+
+      const confirmBtn = Array.from(container.querySelectorAll("button")).find(
+        (b) => b.textContent === "Apply on Studio Mac",
+      );
+      expect(confirmBtn).toBeTruthy();
+      await act(async () => confirmBtn!.click());
+      expect(requestReviewedModApply).toHaveBeenCalledWith({
+        appId: "excalidraw",
+        modId,
+        modVersion,
+        baseVersion: "1.0.0",
+        approvalId: "appr-mod-1",
+      });
+    } finally {
+      await act(async () => root.unmount());
     }
   });
 });

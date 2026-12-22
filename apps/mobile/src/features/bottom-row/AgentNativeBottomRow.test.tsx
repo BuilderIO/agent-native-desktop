@@ -200,6 +200,32 @@ vi.mock("../../components/ui/AppSymbol", () => ({
   SymbolView: () => null,
 }));
 
+vi.mock("../../components/ui/Dialog", () => ({
+  alert: vi.fn(),
+  confirm: vi.fn(),
+  prompt: vi.fn(),
+}));
+
+vi.mock("../../components/ui/useControlTheme", () => ({
+  useControlTheme: () => ({ colorScheme: "dark" }),
+}));
+
+vi.mock("../../state/entities", () => ({
+  useThreadShell: () => null,
+}));
+
+vi.mock("../../state/threads", () => ({
+  threadEnvironment: { interruptTurn: {} },
+}));
+
+vi.mock("../../state/use-atom-command", () => ({
+  useAtomCommand: () => vi.fn(async () => ({ _tag: "Success", value: {} })),
+}));
+
+vi.mock("../mac-handoff/macHandoffState", () => ({
+  useEditPhoneApp: () => vi.fn(async () => ({ _tag: "Success", value: { threadId: "mac-chat" } })),
+}));
+
 vi.mock("../../components/ui/AppText", () => ({
   AppText: (props: { readonly children?: ReactNode }) => <span>{props.children}</span>,
 }));

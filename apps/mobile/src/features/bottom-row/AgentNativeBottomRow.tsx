@@ -1,6 +1,21 @@
 import { webApps } from "../workspace-apps/launcherEditors";
 import { editorApp } from "../workspace-apps/editorCompanion";
-import { phoneEditor, usePhoneEditor } from "../workspace-apps/phoneEditor";
+import {
+  beginPhoneEditSend,
+  editSessionKey,
+  ensurePhoneEditRequestId,
+  failPhoneEditSend,
+  markPhoneEditWorking,
+  notePhoneEditStopped,
+  phoneEditorTarget,
+  requirePhoneEditSetup,
+  usePhoneEditSession,
+  usePhoneEditorTarget,
+} from "../workspace-apps/phoneEditor";
+import { threadRuntimeIsActive } from "@t3tools/client-runtime/state/shell";
+import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
+import * as Schema from "effect/Schema";
+import { DesktopHandoffError, ThreadId, type DesktopHandoffErrorReason } from "@t3tools/contracts";
 import * as Dialog from "../../components/ui/Dialog";
 import type { VoiceInputState } from "@t3tools/client-runtime/voice-input";
 import * as Haptics from "expo-haptics";
@@ -20,14 +35,19 @@ import { useGT, useMessages } from "gt-react-native";
 
 import type { ComposerEditorSelection } from "../../components/ComposerEditor";
 import { ComposerActionButton } from "../../components/ComposerToolbar";
+import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { GlassSurface } from "../../components/ui/GlassSurface";
 import { Menu } from "../../components/ui/Menu";
 import { OverlayPortal } from "../../components/ui/OverlayPortal";
+import { useControlTheme } from "../../components/ui/useControlTheme";
 import { deriveFullWidthBottomBarInsets } from "../../lib/reserved-regions";
 import { useUniwindTheme } from "../../lib/useUniwindTheme";
 import { useNativeLayoutMetrics } from "../../native/native-layout-metrics";
 import { ComposerEditor, type ComposerEditorHandle } from "../../native/T3ComposerEditor";
+import { useThreadShell } from "../../state/entities";
+import { threadEnvironment } from "../../state/threads";
+import { useAtomCommand } from "../../state/use-atom-command";
 import {
   clearComposerDraftContent,
   getComposerDraftSnapshot,
@@ -45,6 +65,7 @@ import { useEmptyChat } from "../agent-native-chat/useEmptyChat";
 import { useAdaptiveWorkspaceLayout } from "../layout/AdaptiveWorkspaceLayout";
 import { useSelectWorkspaceTab } from "../layout/workspace/useSelectWorkspaceTab";
 import { useWorkspaceTabs } from "../layout/workspace/WorkspaceTabsContext";
+import { useEditPhoneApp } from "../mac-handoff/macHandoffState";
 import { useScaledTextRole } from "../settings/appearance/useScaledTextRole";
 import {
   ComposerDictationButton,
@@ -81,6 +102,7 @@ import {
   useBottomRowMetrics,
 } from "./bottomRow";
 
+const isDesktopHandoffError = Schema.is(DesktopHandoffError);
 const CONTROL_SIZE = 44;
 const COMPACT_ROW_HEIGHT = 48;
 const PORTRAIT_DRAWER_BAR_HEIGHT = 54;
@@ -138,9 +160,12 @@ export function AgentNativeBottomRow() {
   const workspace = useWorkspaceTabs()!;
   const selectTab = useSelectWorkspaceTab();
   const navigation = useAppNavigation();
-  const { openWorkspaceTab, selectDetail } = useAdaptiveWorkspaceLayout();
+  const { openWorkspaceTab } = useAdaptiveWorkspaceLayout();
   const bodyText = useScaledTextRole("body");
   const foreground = useUniwindTheme()["--color-foreground"];
+  const { colorScheme } = useControlTheme();
+  const sendEditCommand = useEditPhoneApp();
+  const interruptTurn = useAtomCommand(threadEnvironment.interruptTurn, { reportFailure: false });
 
   const keyboardVisible = useKeyboardState((keyboard) => keyboard.isVisible);
   const [focused, setFocused] = useState(false);
@@ -155,7 +180,7 @@ export function AgentNativeBottomRow() {
   const sendVoiceMessageRef = useRef<(spoken: string) => void>(() => {});
   const bottomRowHeight = useBottomRowHeight();
 
-  const { width: windowWidth } = useWindowDimensions();
+  const { width: windowWidth, height: windowHeight } = useWindowDimensions();
   const controlInsets = deriveFullWidthBottomBarInsets(useNativeLayoutMetrics());
 
   const surface = useAppSurface();
@@ -194,42 +219,186 @@ export function AgentNativeBottomRow() {
     onChatTab && companion?.editor && surface?.baseUrl === companion.baseUrl
       ? companion.baseUrl
       : undefined;
-  const editor = usePhoneEditor(editorUrl);
-  const editTarget = editorUrl && companion?.editor?.macApp?.canEdit ? editorUrl : undefined;
-  const draftKey = editTarget || editor ? "edit:" + editorUrl : AGENT_NATIVE_DRAFT_KEY;
+  const macTarget = usePhoneEditorTarget(editorUrl);
+  const isMacEditSurface = Boolean(
+    editorUrl && (macTarget?.canEdit || companion?.editor?.macApp?.canEdit),
+  );
+  const macSessionKey = macTarget
+    ? editSessionKey(macTarget.environmentId, macTarget.appId)
+    : companion?.editor
+      ? editSessionKey(companion.editor.macId ?? "mac", companion.editor.id)
+      : undefined;
+  const editSession = usePhoneEditSession(macSessionKey);
+  const macThreadRef =
+    macTarget && editSession?.threadId
+      ? { environmentId: macTarget.environmentId, threadId: ThreadId.make(editSession.threadId) }
+      : null;
+  const macThreadShell = useThreadShell(macThreadRef);
+  const macThreadRunning = Boolean(macThreadShell && threadRuntimeIsActive(macThreadShell.runtime));
+  const draftKey = isMacEditSurface && editorUrl ? "edit:" + editorUrl : AGENT_NATIVE_DRAFT_KEY;
   const { text } = useComposerDraft(draftKey);
-  const signedIn = editTarget || editor ? !!editor : chat.auth === "signed-in";
-  const running = !editTarget && !editor && chat.running;
-  const [submitting, setSubmitting] = useState(false);
-  const submitEdit = async (prompt: string) => {
-    if (!editor || submitting || phoneEditor(editorUrl) !== editor) return;
-    if (!editor.ready) {
-      setCompanionMode(cKey, "app");
+  const signedIn = isMacEditSurface ? true : chat.auth === "signed-in";
+  const editSending = isMacEditSurface && editSession?.phase === "sending";
+  const editWorking =
+    isMacEditSurface &&
+    (editSession?.phase === "working" || (macThreadRunning && editSession?.phase !== "saved"));
+  const running = isMacEditSurface ? editWorking : chat.running;
+
+  const updateReady =
+    macTarget !== undefined && macTarget.latestVersion !== macTarget.openedVersion;
+  const savedBanner =
+    isMacEditSurface && macTarget && (editSession?.phase === "saved" || updateReady)
+      ? {
+          label: editSession?.phase === "saved" ? gt`Saved` : gt`Update ready`,
+          onReopen: () => {
+            void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+            macTarget.reopen();
+            setCompanionMode(cKey, "app");
+          },
+        }
+      : undefined;
+
+  const confirmStopMacEdit = () => {
+    if (!macTarget || !editSession?.threadId || !macSessionKey) return;
+    Dialog.confirm({
+      title: gt`Stop agent?`,
+      message: gt`Unsaved changes stay in the chat on ${{ mac: macTarget.mac }}.`,
+      confirmText: gt`Stop`,
+      cancelText: gt`Cancel`,
+      destructive: true,
+      onConfirm: () => {
+        void interruptTurn({
+          environmentId: macTarget.environmentId,
+          input: { threadId: ThreadId.make(editSession.threadId!) },
+        }).then((result) => {
+          if (result._tag === "Success") {
+            notePhoneEditStopped(macSessionKey);
+          }
+        });
+      },
+    });
+  };
+
+  const submitEdit = async (prompt: string, approvalId?: string) => {
+    const target = phoneEditorTarget(editorUrl) ?? macTarget;
+    if (!macSessionKey) return;
+    // Open the edit drawer over the app immediately so every state is visible without switching screens.
+    if (portraitDrawerActive && !portraitDrawerOpen) {
+      setCompanionMode(cKey, "chat");
+    }
+    if (!target || !target.online) {
+      failPhoneEditSend(macSessionKey, {
+        reason: "unavailable",
+        message: target
+          ? gt`${{ mac: target.mac }} is offline. Reconnect to edit.`
+          : gt`Your Mac is not connected right now. Try again once connected.`,
+        nextStep: "retry",
+      });
+      return;
+    }
+    if (!target.canEdit) {
+      failPhoneEditSend(macSessionKey, {
+        reason: "unsupported",
+        message: gt`${{ app: target.appName }} cannot be edited from your phone.`,
+        nextStep: "none",
+      });
       return;
     }
     if (prompt.length > 8000) {
-      Dialog.alert(gt`Please shorten your request.`);
+      failPhoneEditSend(macSessionKey, {
+        reason: "failed",
+        message: gt`Shorten your request to under 8,000 characters.`,
+        nextStep: "none",
+      });
       return;
     }
-    setSubmitting(true);
-    const id = await editor.send(prompt).catch(() => null);
-    setSubmitting(false);
-    if (!id) {
-      Dialog.alert(
-        gt`Couldn’t start editing`,
-        gt`Check that Agent Native is open on ${{ mac: editor.mac }} and set to Auto. Your message is still here.`,
-      );
+    if (target.latestVersion !== target.openedVersion) {
+      failPhoneEditSend(macSessionKey, {
+        reason: "version_changed",
+        message: gt`A newer version was saved on ${{ mac: target.mac }}. Reopen it first.`,
+        nextStep: "reopen",
+      });
       return;
     }
-    if (getComposerDraftSnapshot(draftKey).text.trim() === prompt)
-      clearComposerDraftContent(draftKey);
-    if (phoneEditor(editorUrl)?.environmentId !== editor.environmentId) return;
-    setCompanionMode(cKey, "app");
-    selectDetail?.({
-      name: "Thread",
-      params: { environmentId: editor.environmentId, threadId: id },
+    if (editSending) return;
+
+    const requestId = ensurePhoneEditRequestId(macSessionKey, prompt);
+    beginPhoneEditSend(macSessionKey, {
+      requestId,
+      prompt,
+      baseVersion: target.openedVersion,
+    });
+
+    const result = await sendEditCommand({
+      environmentId: target.environmentId,
+      input: {
+        id: target.appId,
+        version: target.openedVersion,
+        prompt,
+        requestId,
+        ...(editSession?.threadId ? { threadId: editSession.threadId } : {}),
+        viewport: {
+          theme: colorScheme,
+          width: Math.max(1, Math.round(windowWidth)),
+          height: Math.max(1, Math.round(windowHeight)),
+        },
+        ...(approvalId ? { approvalId } : {}),
+      },
+    });
+
+    if (result._tag === "Success") {
+      if (result.value.setupPlan) {
+        requirePhoneEditSetup(macSessionKey, result.value.setupPlan);
+        return;
+      }
+      if (result.value.threadId) {
+        if (getComposerDraftSnapshot(draftKey).text.trim() === prompt) {
+          clearComposerDraftContent(draftKey);
+        }
+        markPhoneEditWorking(macSessionKey, {
+          threadId: result.value.threadId,
+          ...(result.value.messageId ? { messageId: result.value.messageId } : {}),
+          baseVersion: target.openedVersion,
+        });
+        return;
+      }
+      failPhoneEditSend(macSessionKey, {
+        reason: "failed",
+        message: gt`Couldn't start editing on ${{ mac: target.mac }}. Try again.`,
+        nextStep: "retry",
+      });
+      return;
+    }
+
+    const failure = squashAtomCommandFailure(result);
+    const reason: DesktopHandoffErrorReason | undefined = isDesktopHandoffError(failure)
+      ? failure.reason
+      : undefined;
+    const message =
+      reason === "version_changed"
+        ? gt`A newer version was saved on ${{ mac: target.mac }}. Reopen it first.`
+        : reason === "busy"
+          ? gt`Another change to ${{ app: target.appName }} is in progress on ${{ mac: target.mac }}.`
+          : reason === "needs_auto_mode"
+            ? gt`Switch Agent Native to Auto mode on ${{ mac: target.mac }} to edit from your phone.`
+            : reason === "timeout"
+              ? gt`Checking your change on ${{ mac: target.mac }}… Try again if it didn't start.`
+              : failure instanceof Error && failure.message.trim().length > 0
+                ? failure.message.trim()
+                : gt`Couldn't start editing on ${{ mac: target.mac }}. Try again.`;
+    const nextStep =
+      reason === "version_changed"
+        ? "reopen"
+        : reason === "busy" && editSession?.threadId
+          ? "open_chat"
+          : "retry";
+    failPhoneEditSend(macSessionKey, {
+      ...(reason ? { reason } : {}),
+      message,
+      nextStep,
     });
   };
+
   const hasText = text.trim().length > 0;
   const activeAppName = surface?.name ?? companion?.name ?? null;
   const emptyChat = useEmptyChat({
@@ -251,7 +420,7 @@ export function AgentNativeBottomRow() {
     sendVoiceMessageRef.current = (spoken: string) => {
       if (!signedIn) return;
       void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
-      if (editor) {
+      if (isMacEditSurface) {
         setComposerDraftText(draftKey, spoken);
         void submitEdit(spoken);
       } else void chat.send(spoken);
@@ -265,7 +434,7 @@ export function AgentNativeBottomRow() {
     readDraftMessage: () =>
       sendOnCommitRef.current ? "" : getComposerDraftSnapshot(draftKey).text,
     selection: portraitCollapsed ? ZERO_SELECTION : selection,
-    disabled: !signedIn || running,
+    disabled: !signedIn || running || editSending,
     hidden: false,
     onChangeDraftMessage: (value) => {
       if (sendOnCommitRef.current) {
@@ -286,7 +455,7 @@ export function AgentNativeBottomRow() {
     voiceState.phase === "transcribing" ||
     voiceState.phase === "post-processing";
   const voiceError = voiceState.phase === "error" ? voiceState.error : null;
-  const tucked = chromeCollapsed && !focused && !voiceInput.isBusy;
+  const tucked = chromeCollapsed && !focused && !voiceInput.isBusy && !savedBanner;
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- clears collapsed-bar auto-send flag when dictation ends via cancel, error, or backgrounding
   useEffect(() => {
@@ -296,14 +465,14 @@ export function AgentNativeBottomRow() {
   }, [voiceState.phase]);
 
   const startCollapsedVoice = () => {
-    if (!signedIn || running || !voiceInput.isAvailable) return;
+    if (!signedIn || running || editSending || !voiceInput.isAvailable) return;
     sendOnCommitRef.current = true;
     void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
     voiceInput.start();
   };
 
   const startComposerVoice = () => {
-    if (!signedIn || running || !voiceInput.isAvailable) return;
+    if (!signedIn || running || editSending || !voiceInput.isAvailable) return;
     sendOnCommitRef.current = false;
     void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
     voiceInput.start();
@@ -408,7 +577,7 @@ export function AgentNativeBottomRow() {
   const send = () => {
     const draft = getComposerDraftSnapshot(draftKey).text.trim();
     if (draft.length === 0 || !signedIn || voiceInput.blocksSubmission) return;
-    if (editor) {
+    if (isMacEditSurface) {
       void submitEdit(draft);
       return;
     }
@@ -418,14 +587,17 @@ export function AgentNativeBottomRow() {
     else navigation.dispatch({ type: "send" });
   };
 
-  const placeholder =
-    editor || editTarget
-      ? gt`Edit ${{ app: activeAppName ?? gt`App` }} on Mac…`
-      : !signedIn
-        ? gt`Sign in to chat`
-        : activeAppName && (legacyAppSurface || portraitDrawerActive)
-          ? gt`Ask about ${{ name: activeAppName }}…`
-          : gt`Ask anything`;
+  const placeholder = isMacEditSurface
+    ? portraitDrawerOpen && editSession?.threadId
+      ? gt`Reply…`
+      : macTarget && !macTarget.online
+        ? gt`Needs ${{ mac: macTarget.mac }} to edit`
+        : gt`Edit ${{ app: activeAppName ?? gt`App` }}…`
+    : !signedIn
+      ? gt`Sign in to chat`
+      : activeAppName && (legacyAppSurface || portraitDrawerActive)
+        ? gt`Ask about ${{ name: activeAppName }}…`
+        : gt`Ask anything`;
 
   const website = companion?.editor?.macId
     ? webApps.find((app) => app.id === companion.editor?.id)
@@ -434,7 +606,7 @@ export function AgentNativeBottomRow() {
     <Menu
       shouldOpenOnLongPress={false}
       actions={[
-        ...(website ? [{ id: "website", title: gt`Use website`, image: "globe" }] : []),
+        ...(website ? [{ id: "website", title: gt`Open website`, image: "globe" }] : []),
         { id: "new-chat", title: gt`New chat`, image: "square.and.pencil" },
         { id: "apps", title: gt`Apps`, image: "square.grid.2x2" },
         { id: "servers", title: gt`Your servers`, image: "server.rack" },
@@ -461,6 +633,8 @@ export function AgentNativeBottomRow() {
       </Pressable>
     </Menu>
   );
+
+  const stopPress = isMacEditSurface ? confirmStopMacEdit : chat.stop;
 
   const promptBar = (
     <GlassSurface
@@ -499,7 +673,7 @@ export function AgentNativeBottomRow() {
                 ref={editorRef}
                 multiline
                 value={text}
-                readOnly={!signedIn || voiceInput.freezesEditor}
+                readOnly={!signedIn || voiceInput.freezesEditor || editSending}
                 placeholder={placeholder}
                 onChangeText={(value) => setComposerDraftText(draftKey, value)}
                 onSelectionChange={(next) => setSelection(next)}
@@ -518,7 +692,7 @@ export function AgentNativeBottomRow() {
                   accessibilityLabel={gt`Sign in to chat`}
                   accessibilityRole="button"
                   onPress={() => {
-                    if (!editTarget && !editor) void chat.signIn();
+                    if (!isMacEditSurface) void chat.signIn();
                   }}
                   style={{ position: "absolute", inset: 0 }}
                 />
@@ -526,7 +700,7 @@ export function AgentNativeBottomRow() {
             </>
           )}
         </View>
-        {!running ? (
+        {!running && !editSending ? (
           <ComposerDictationButton
             state={voiceState}
             statusLabel={voicePresentation.statusLabel}
@@ -537,25 +711,28 @@ export function AgentNativeBottomRow() {
             onCancel={cancelVoice}
           />
         ) : null}
-        {running ? (
+        {editSending ? (
+          <ComposerActionButton
+            accessibilityLabel={gt`Sending…`}
+            iconNode={
+              <AppActivityIndicator size="small" colorClassName="accent-primary-foreground" />
+            }
+            variant="primary"
+            disabled
+          />
+        ) : running && !hasText ? (
           <ComposerActionButton
             accessibilityLabel={gt`Stop agent`}
             icon="stop.fill"
             variant="danger"
-            onPress={chat.stop}
+            onPress={stopPress}
           />
         ) : (
           <ComposerActionButton
             accessibilityLabel={gt`Send`}
             icon="arrow.up"
             variant="primary"
-            disabled={
-              submitting ||
-              editor?.ready === false ||
-              !hasText ||
-              !signedIn ||
-              voiceInput.blocksSubmission
-            }
+            disabled={!hasText || !signedIn || voiceInput.blocksSubmission}
             onPress={send}
           />
         )}
@@ -616,20 +793,35 @@ export function AgentNativeBottomRow() {
               <PortraitBottomChatBar
                 companionKey={cKey}
                 appName={surface.name}
-                editOnMac={!!editor || !!editTarget}
+                editOnMac={isMacEditSurface}
+                editPlaceholder={
+                  isMacEditSurface && macTarget && !macTarget.online
+                    ? gt`Needs ${{ mac: macTarget.mac }} to edit`
+                    : undefined
+                }
+                statusLabel={
+                  editSending
+                    ? gt`Sending…`
+                    : editWorking && macTarget
+                      ? gt`Working on ${{ mac: macTarget.mac }}`
+                      : undefined
+                }
+                savedBanner={savedBanner}
                 height={PORTRAIT_DRAWER_BAR_HEIGHT}
-                running={running}
+                running={running || editSending}
                 stopAction={
-                  <ComposerActionButton
-                    accessibilityLabel={gt`Stop agent`}
-                    icon="stop.fill"
-                    variant="danger"
-                    onPress={chat.stop}
-                  />
+                  running ? (
+                    <ComposerActionButton
+                      accessibilityLabel={gt`Stop agent`}
+                      icon="stop.fill"
+                      variant="danger"
+                      onPress={stopPress}
+                    />
+                  ) : undefined
                 }
                 voice={{
                   isAvailable: voiceInput.isAvailable,
-                  disabled: !signedIn || running,
+                  disabled: !signedIn || running || editSending,
                   state: voiceState,
                   audioLevels: voiceAudioLevels,
                   onStart: startCollapsedVoice,

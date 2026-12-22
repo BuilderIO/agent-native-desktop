@@ -141,20 +141,24 @@ export function ModGallery({
   const appNames = new Map<string, string>([["all", gt`All apps`]]);
   for (const feature of features)
     appNames.set(feature.app, compactAppName(feature.name, LABS_WORKSPACE_ID));
-  const selectedName = appNames.get(filter) ?? gt`All apps`;
   const { snapshot } = useMacHandoff(selectedDestination);
+  for (const mod of snapshot?.reviewedMods ?? []) {
+    appNames.set(mod.appId, compactAppName(mod.appName, LABS_WORKSPACE_ID));
+  }
+  const selectedName = appNames.get(filter) ?? gt`All apps`;
+  const reviewedApps = new Set((snapshot?.reviewedMods ?? []).map((mod) => mod.appId));
   const hasMac =
     selectedDestination?.availability === "ready" &&
-    snapshot?.t3.supported &&
-    snapshot.t3.mods.length > 0;
+    ((snapshot?.reviewedMods?.length ?? 0) > 0 ||
+      (snapshot?.t3.supported && snapshot.t3.mods.length > 0));
   const visible = features.filter(
     (f) =>
       (filter === "all" || filter === f.app) &&
-      !(hasMac && f.app === "t3") &&
+      !(hasMac && (f.app === "t3" || reviewedApps.has(f.app))) &&
       [f.title, f.name, f.summary].join(" ").toLowerCase().includes(query),
   );
   const detail = features.find((f) => f.key === opened);
-  const showMac = filter === "all" || filter === "t3";
+  const showMac = filter === "all" || filter === "t3" || reviewedApps.has(filter);
   return (
     <>
       <View className="flex-row items-center gap-2">
@@ -188,7 +192,7 @@ export function ModGallery({
         </View>
       </View>
       {showMac && selectedDestination ? (
-        <MacHandoffModsSection query={query} t3Only={filter === "t3"} />
+        <MacHandoffModsSection query={query} appFilter={filter} />
       ) : null}
       <View>
         {visible.map((f) => {
