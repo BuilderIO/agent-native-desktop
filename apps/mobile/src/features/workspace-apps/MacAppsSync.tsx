@@ -16,7 +16,7 @@ import {
   useClosePhoneApp,
 } from "../mac-handoff/macHandoffState";
 import type { PairedMacDestination } from "../mac-handoff/pairedMacs";
-import { recordMac, retainedMacs, fileApps } from "./macLibrary";
+import { recordMac, retainedMacs, fileApps, retainedFileIds } from "./macLibrary";
 import { useLibrary } from "./useLibrary";
 
 const refreshers = new Set<() => void>();
@@ -60,14 +60,13 @@ function MacSync({ mac }: { readonly mac: PairedMacDestination }) {
   const terminal = useEnvironmentScope(environmentId, AuthTerminalOperateScope);
   const files = fileApps(mac.online, snapshot?.phoneApps);
   const editions = files && JSON.stringify(files.map(({ id, version }) => [id, version]));
+  const retain = mac.online
+    ? JSON.stringify(retainedFileIds(snapshot?.phoneApps, snapshot?.unreadablePhoneAppIds))
+    : undefined;
   const usable = mac.canOperate && terminal && !tunnelOff && session !== null;
   const reconcile = useEffectEvent(async (checks: Map<string, FileCheck>) => {
     if (!files) return true;
-    // A missing catalog is not an empty catalog. A busy archive is retried after its page closes.
-    let done = await prunePhoneApps(
-      environmentId,
-      files.map(({ id }) => id),
-    );
+    let done = true;
     if (!usable) return done;
     for (const [id, entry] of checks) {
       const { signal } = entry.controller;
@@ -92,7 +91,7 @@ function MacSync({ mac }: { readonly mac: PairedMacDestination }) {
   });
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Only a check on this connection can authorize an online open from disk.
   useEffect(() => {
-    if (!editions) return;
+    if (!editions || !retain) return;
     const checks = new Map<string, FileCheck>();
     let timer: ReturnType<typeof setTimeout> | undefined;
     let delay = 2000;
@@ -119,6 +118,16 @@ function MacSync({ mac }: { readonly mac: PairedMacDestination }) {
         });
       }
     fileChecks.set(environmentId, checks);
+    // Retry after an open page or a transfer finishes.
+    let cleanup: ReturnType<typeof setTimeout> | undefined;
+    const prune = () => {
+      void prunePhoneApps(environmentId, JSON.parse(retain))
+        .catch(() => false)
+        .then((done) => {
+          if (!done && fileChecks.get(environmentId) === checks) cleanup = setTimeout(prune, 10000);
+        });
+    };
+    prune();
     run();
     const unsubscribe = subscribeAppActive(() => {
       for (const entry of checks.values()) entry.checked = false;
@@ -126,15 +135,17 @@ function MacSync({ mac }: { readonly mac: PairedMacDestination }) {
     });
     return () => {
       unsubscribe();
+      clearTimeout(cleanup);
       clearTimeout(timer);
       for (const entry of checks.values()) entry.controller.abort();
       fileChecks.delete(environmentId);
     };
-  }, [environmentId, editions, usable, session]);
+  }, [environmentId, editions, retain, usable, session]);
   const report = snapshot
     ? {
         name: mac.name,
         phoneApps: snapshot.phoneApps,
+        unreadablePhoneAppIds: snapshot.unreadablePhoneAppIds,
         ...(snapshot.customizableApps ? { customizableApps: snapshot.customizableApps } : {}),
       }
     : null;

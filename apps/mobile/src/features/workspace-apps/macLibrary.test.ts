@@ -4,6 +4,7 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   fileApps,
   retainedMacs,
+  retainedFileIds,
   libraryApps,
   recordMac,
   rememberStore,
@@ -39,6 +40,25 @@ describe("phone app library", () => {
     expect(recordMac(saved, m4, { name: "M4", phoneApps: [t3, draw] })).toBe(saved);
     const emptied = recordMac(saved, m4, { name: "M4", phoneApps: [] });
     expect(onHome(apps(emptied))).toEqual([]);
+  });
+
+  it("keeps unreadable tiles in place across a Mac restart while applying saves and removals", () => {
+    const removed = { ...draw, id: "old" };
+    const added = { ...draw, id: "new" };
+    const saved = recordMac({}, m4, { name: "M4", phoneApps: [t3, draw, removed] });
+    const updated = { ...t3, version: "b" };
+    const report = {
+      name: "M4",
+      phoneApps: [updated, added],
+      unreadablePhoneAppIds: [draw.id, "unknown"],
+    };
+    const partial = recordMac(saved, m4, report);
+    expect(partial.macs?.[m4]?.apps).toEqual([updated, draw, added]);
+    expect(recordMac(partial, m4, report)).toBe(partial);
+    expect(recordMac(partial, m5, report).macs?.[m5]?.apps).toEqual([updated, added]);
+    expect(recordMac(partial, m4, { name: "M4", phoneApps: [added] }).macs?.[m4]?.apps).toEqual([
+      added,
+    ]);
   });
 
   it("forgets a Mac only when it is unpaired", () => {
@@ -132,4 +152,11 @@ it("rechecks the same file apps on reconnect and ignores live-only and older hos
   expect(fileApps(true, report)).toEqual([saved]);
   expect(fileApps(false, report)).toBeUndefined();
   expect(fileApps(true, report)).toEqual([saved]);
+});
+
+it("prunes only a complete report and preserves unreadable apps without tiles", () => {
+  expect(retainedFileIds(undefined, ["unknown"])).toBeUndefined();
+  expect(retainedFileIds([], ["unknown"])).toEqual(["unknown"]);
+  expect(retainedFileIds([{ ...draw, needsMac: false }, t3], [t3.id])).toEqual([draw.id]);
+  expect(retainedFileIds([])).toEqual([]);
 });

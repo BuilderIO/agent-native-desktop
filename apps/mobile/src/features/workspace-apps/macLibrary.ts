@@ -24,6 +24,20 @@ export function fileApps(connected: boolean, apps: readonly PhoneApp[] | undefin
   return connected ? apps?.filter((app) => app.needsMac === false) : undefined;
 }
 
+/** An absent list says nothing. Preserve unreadable entries even on a fresh desktop launch. */
+export function retainedFileIds(
+  apps: readonly PhoneApp[] | undefined,
+  unreadable: readonly string[] = [],
+) {
+  if (!apps) return undefined;
+  const ids = new Set(unreadable);
+  for (const app of apps) {
+    if (app.needsMac === false) ids.add(app.id);
+    else if (app.needsMac === true) ids.delete(app.id);
+  }
+  return [...ids];
+}
+
 export interface MacCopy {
   readonly environmentId: EnvironmentId;
   readonly macName: string;
@@ -52,6 +66,7 @@ export interface LibraryApp {
 interface MacReport {
   readonly name: string;
   readonly phoneApps?: ReadonlyArray<PhoneApp> | undefined;
+  readonly unreadablePhoneAppIds?: ReadonlyArray<string> | undefined;
   readonly customizableApps?: ReadonlyArray<{ readonly id: string; readonly name: string }>;
 }
 
@@ -67,9 +82,17 @@ export function recordMac(
   const previous = library.macs?.[environmentId];
   if (!report.phoneApps && !previous) return library;
   const customizable = report.phoneApps ? report.customizableApps : previous?.customizable;
+  const apps = [...(report.phoneApps ?? previous?.apps ?? [])];
+  if (report.phoneApps && report.unreadablePhoneAppIds?.length) {
+    const unreadable = new Set(report.unreadablePhoneAppIds);
+    for (const app of apps) unreadable.delete(app.id);
+    previous?.apps.forEach((app, index) => {
+      if (unreadable.has(app.id)) apps.splice(index, 0, app);
+    });
+  }
   const next = {
     name: report.name,
-    apps: report.phoneApps ?? previous?.apps ?? [],
+    apps,
     ...(customizable?.length ? { customizable } : {}),
   };
   if (JSON.stringify(previous) === JSON.stringify(next)) return library;

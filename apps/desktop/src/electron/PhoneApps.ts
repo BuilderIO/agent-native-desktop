@@ -20,7 +20,10 @@ type Site = {
   guest?: Guest;
 };
 export interface PhoneApps {
-  list(): Promise<readonly PhoneApp[]>;
+  list(): Promise<{
+    phoneApps: readonly PhoneApp[];
+    unreadablePhoneAppIds?: readonly string[];
+  }>;
   open(input: Open): Promise<void>;
   /** Ends the launch serving `channel`, when the phone closes that app. */
   close(channel: string): void;
@@ -278,27 +281,20 @@ export function createPhoneApps(
   list: (onReadError: (id: string, error: unknown) => void) => Promise<readonly PhoneApp[]>,
   resolve: (app: Open) => Promise<Site>,
 ): PhoneApps {
-  let previous: readonly PhoneApp[] = [];
   const leases = new Set<() => void>();
   const channels = new Map<string, () => void>();
   const builds = new Map<string, { files: Site["files"]; views: number }>();
   let disposed = false;
   return {
     async list() {
-      const failed = new Set<string>();
-      const apps = await list((id, error) => {
+      const unreadablePhoneAppIds: string[] = [];
+      const phoneApps = await list((id, error) => {
         const reason =
           error instanceof Error ? ("code" in error ? error.code : error.name) : "unknown";
         Effect.runSync(Effect.logWarning("Could not read saved phone app", id, reason));
-        failed.add(id);
+        unreadablePhoneAppIds.push(id);
       });
-      // Only a failed read can keep a tile. A missing or removed app stays gone.
-      const next = [...apps];
-      previous.forEach((app, index) => {
-        if (failed.has(app.id)) next.splice(index, 0, app);
-      });
-      previous = next;
-      return next;
+      return unreadablePhoneAppIds.length ? { phoneApps, unreadablePhoneAppIds } : { phoneApps };
     },
     async open(input) {
       if (disposed || leases.size >= 16 || !/^[a-f0-9]{40}$/.test(input.channel))

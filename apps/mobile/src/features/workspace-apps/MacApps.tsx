@@ -324,7 +324,14 @@ export function MacAppView({
       }}
     />
   );
-  if (loadFailed || failed || (usable && !listed && !handoff.loading))
+  if (
+    loadFailed ||
+    failed ||
+    (usable &&
+      !current &&
+      !handoff.loading &&
+      (!listed || handoff.snapshot?.unreadablePhoneAppIds?.includes(app.id)))
+  )
     return (
       <AppPage id={app.id} title={gt`Couldn’t open ${{ app: app.name }}`}>
         {tryAgain}
@@ -358,7 +365,7 @@ export function MacAppView({
         detail={gt`Turn it on in Settings → Sharing & access.`}
       />
     );
-  if (listed && !current)
+  if (listed && !current && !handoff.snapshot?.unreadablePhoneAppIds?.includes(app.id))
     return (
       <AppPage id={app.id} title={gt`No longer on ${{ mac: macName }}`}>
         <Button tone="primary" label={gt`Remove from Home`} onPress={() => void remove(app.id)} />
