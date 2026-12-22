@@ -985,16 +985,19 @@ export function createSourceLauncher(
       const local = await apps.list(true);
       const result = local.flatMap((entry) =>
         "version" in entry && entry.version
-          ? [{ id: entry.id, name: entry.name, version: entry.version }]
+          ? [{ id: entry.id, name: entry.name, version: entry.version, needsMac: false }]
           : [],
       );
       for (const id of phoneEditors) {
         const version = await editorEditions.phoneVersion(id).catch(() => undefined);
         const spec = editorSourceById(id);
-        if (spec && version) result.unshift({ id, name: spec.name, version });
+        // PostHog's queries run through the Mac's signed-in session.
+        if (spec && version)
+          result.unshift({ id, name: spec.name, version, needsMac: id === "posthog" });
       }
       const version = t3Supported && (await editions.phoneVersion().catch(() => undefined));
-      if (version) result.unshift({ id: "t3", name: T3_APP_NAME, version });
+      // T3's page talks to a server on the Mac.
+      if (version) result.unshift({ id: "t3", name: T3_APP_NAME, version, needsMac: true });
       return result;
     },
     async ({ id, version }) => {

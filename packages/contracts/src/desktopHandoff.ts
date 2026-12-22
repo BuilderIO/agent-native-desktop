@@ -119,6 +119,8 @@ export type DesktopHandoffRequestState = typeof DesktopHandoffRequestState.Type;
 export const PhoneApp = Schema.Struct({
   canEdit: Schema.optionalKey(Schema.Boolean),
   id: DesktopHandoffTargetId,
+  /** The app calls a service on the Mac, so a copy of its files alone cannot run it. */
+  needsMac: Schema.optionalKey(Schema.Boolean),
   name: TrimmedNonEmptyString,
   version: TrimmedNonEmptyString,
 });
