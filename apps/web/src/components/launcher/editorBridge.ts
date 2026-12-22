@@ -54,6 +54,7 @@ type Sent = { ok: boolean; reason?: CanvasCreateReason | undefined };
 // A guest reply is untrusted: only a listed reason passes, anything else is "unknown".
 const isCreateReason = Schema.is(CanvasCreateReason);
 type Editor = {
+  readonly busy: boolean;
   send: (input: SelectionEdit | Creation) => Promise<Sent>;
   scene: (input: SceneRequest) => Promise<Sent & { data?: unknown }>;
   environment: string | null;
@@ -287,7 +288,9 @@ export async function createVisibleContent(
       return "capture-changed";
     const frame = visibleEditorFrame(grant.capture.key);
     if (grant.capture !== frame) return frame ? "capture-changed" : "frame-hidden";
-    return undefined;
+    // Only a local refusal before dispatch is retryable. A guest reply, even
+    // "post-busy", cannot give a spent grant back to the chat.
+    return bridge.busy ? "post-busy" : undefined;
   };
   if (grant.confirming) return refused("dialog-busy");
   const stale = liveFailure();
@@ -319,7 +322,8 @@ export async function createVisibleContent(
         ? "grant-expired"
         : liveFailure();
     if (failure) {
-      if (bridge.grants.get(threadId) === grant) bridge.grants.delete(threadId);
+      if (failure === "post-busy") grant.confirming = false;
+      else if (bridge.grants.get(threadId) === grant) bridge.grants.delete(threadId);
       return refused(failure);
     }
   }
@@ -758,7 +762,16 @@ export function attachEditorBridge(guest: Window, id: string, name: string, url:
           ? { color: input.color }
           : {}),
     });
-  const bridge: Editor = { send: edit, scene, sceneId: Symbol(), environment, grants: new Map() };
+  const bridge: Editor = {
+    get busy() {
+      return inFlight !== undefined;
+    },
+    send: edit,
+    scene,
+    sceneId: Symbol(),
+    environment,
+    grants: new Map(),
+  };
   editors.set(id, bridge);
   port.onmessage = ({ data }) => {
     // Only the installed comment tool on the local drawing can request the roster.
