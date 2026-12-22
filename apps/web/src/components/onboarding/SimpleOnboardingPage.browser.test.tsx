@@ -748,6 +748,34 @@ it("keeps the ChatGPT paste box open after a rejected paste, then retires the li
   expect(mocks.complete).toHaveBeenCalledTimes(2);
 });
 
+it("says why a sign-in failed and clears it on retry", async () => {
+  using _bridge = stubGlobal("desktopBridge", setup());
+  const message = "Sign-in expired. Start again.";
+  mocks.start.mockResolvedValueOnce({
+    _tag: "Success",
+    value: {
+      instanceId: codexId,
+      flowId: "flow-expired",
+      phase: "failed",
+      authorizationUrl: null,
+      expiresAt: null,
+      message,
+      interaction: null,
+      credentialOwner: "provider",
+    } satisfies ProviderAuthState,
+  });
+  await using screen = await render(
+    <AppAtomRegistryProvider>
+      <SimpleOnboardingPage environmentId={environmentId} onDone={vi.fn()} />
+    </AppAtomRegistryProvider>,
+  );
+  await screen.getByRole("button", { name: /^ChatGPT Use your/ }).click();
+  await expect.element(screen.getByText(message)).toBeVisible();
+  await screen.getByRole("button", { name: "Try again" }).click();
+  await expect.element(screen.getByText(message)).not.toBeInTheDocument();
+  expect(mocks.start).toHaveBeenCalledTimes(2);
+});
+
 it("opens Claude in the client and retries a failed browser launch without starting another login", async () => {
   const bridge = setup();
   const openExternal = vi.fn().mockResolvedValueOnce(false).mockResolvedValue(true);

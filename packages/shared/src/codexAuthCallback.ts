@@ -1,7 +1,11 @@
 // oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-timers -- Native loopback helper uses a bounded Node listener with AbortController cleanup.
 import * as Schema from "effect/Schema";
 import * as NodeHttp from "node:http";
-import { codexAuthorizationRequest, codexCallbackUrl } from "@t3tools/shared/codexAuthHandoff";
+import {
+  CODEX_SIGN_IN_TIMEOUT_MS,
+  codexAuthorizationRequest,
+  codexCallbackUrl,
+} from "@t3tools/shared/codexAuthHandoff";
 
 export class CodexAuthCallbackError extends Schema.TaggedError<CodexAuthCallbackError>()(
   "CodexAuthCallbackError",
@@ -130,7 +134,7 @@ export async function receiveCodexAuthCallback(
       }),
     );
   abort.signal.addEventListener("abort", interruptedCallback, { once: true });
-  const timer = setTimeout(() => abort.abort("expired"), 300_000);
+  const timer = setTimeout(() => abort.abort("expired"), CODEX_SIGN_IN_TIMEOUT_MS);
   timer.unref();
   try {
     if (signal?.aborted)
