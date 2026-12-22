@@ -2426,3 +2426,36 @@ Store and mod icons are original. No affiliation or endorsement is implied.
 Actual Budget v26.12.0, https://github.com/actualbudget/actual (MIT)
 The icon is the pinned web client's android-chrome-512x512.png. See agent-native/upstream/mods/actual-budget/LICENSE.
 The screenshots show the local web client with a fictional household based on Actual's YNAB demo fixture.
+
+FigCraft · Preview color variant and Edit copy in PhotoCraft
+https://github.com/storytold/figcraft
+../mod-promo/figcraft-color-variants-1.webp and ../mod-promo/figcraft-photo-copy-1.webp
+Captured in the FigCraft web editor from Desktop 0.2.1955 with a synthetic
+Summer Sessions frame. The first shows the generated color variant before
+acceptance. The second shows the command that exports a PNG copy to PhotoCraft.
+
+T3 Code · Match launcher theme
+https://github.com/pingdotgg/t3code
+../mod-promo/t3-independent-theme-1.webp and ../mod-promo/t3-independent-theme-2.webp
+The guest theme controller applied dark and light launcher preferences in
+the same local T3 Code session. The project and unsent draft are synthetic.
+
+Univer Sheets · Formula Helper and Ask about selection
+https://github.com/dream-num/univer
+../mod-promo/univer-formula-helper-1.webp and ../mod-promo/univer-ask-selection-1.webp
+The reviewed mods ran in Univer Sheets 1.6.3 with a synthetic ridership
+workbook. The selection dialog used a sample assistant. Nothing was sent.
+
+AppFlowy · Ask about selected text
+https://github.com/AppFlowy-IO/AppFlowy
+../mod-promo/appflowy-assistant-1.webp
+The patched AppFlowy 0.15.3 dialog ran in Flutter 3.27.4 with a synthetic
+selection and sample assistant list. The question was not sent.
+
+Zed · Ask from Zed and Ghostty · Assistant scrollback & screen handoff
+../mod-promo/zed-agent-tasks-1.webp and ../mod-promo/ghostty-assistant-handoff-1.webp
+https://github.com/zed-industries/zed and https://github.com/ghostty-org/ghostty
+The installed handoff helpers ran in disposable profiles with a sample Zed
+selection and fictional route logs. Agent Native’s Ghostty terminal rendered
+the shell output, including the generated task label, keybindings and saved
+fields inspected with jq. Neither example contacted an assistant.

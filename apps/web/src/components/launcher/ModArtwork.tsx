@@ -717,6 +717,7 @@ export function modSummary(id: string, resolve: MessageResolver = m) {
 // Only these specific frames in the app gallery show the feature enabled.
 // Other entries can include a stock control, an illustration or an unrelated app view.
 const galleryFrames = new Map<string, readonly [string, ...number[]]>([
+  ["helio-custom-scale", ["helio", 0, 1]],
   ["dbeaver-query-studio", ["dbeaver-query-studio", 0, 1]],
   ["photocraft-darkroom", ["photocraft-darkroom", 0, 1]],
   ["mail-priority-inbox", ["mail-priority-inbox", 1]],
@@ -745,7 +746,9 @@ export function modImages(id: string): readonly string[] {
   }
   const [gallery, ...indices] = galleryFrames.get(key) ?? [];
   const frames = gallery ? galleryImages(gallery) : undefined;
-  const base = "./mod-promo/" + key.replace(":", "-");
+  const base =
+    "./mod-promo/" +
+    (id === "t3:independent-theme" ? "t3-independent-theme" : key.replace(":", "-"));
   const shots = [1, 2].map(
     (index) =>
       artwork[base + "-preview-" + index + ".webp"] ?? artwork[base + "-" + index + ".webp"],
