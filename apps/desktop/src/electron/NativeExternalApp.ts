@@ -299,14 +299,42 @@ function zedAgentTasks(profileDir: string) {
 }
 
 // Launch Services can select a personal window when the same app has several profiles.
+// Prints how many windows are on screen, waiting a moment for one to unhide or change Space.
+// It reads only owner and layer: window names would need the Screen Recording permission.
 const activateProfileWindow = `
 ObjC.import("AppKit");
+ObjC.import("CoreGraphics");
 function run([pid, executable]) {
   const app = $.NSRunningApplication.runningApplicationWithProcessIdentifier(Number(pid));
   if (!app || ObjC.unwrap(app.executableURL.path) !== executable ||
       !app.activateWithOptions($.NSApplicationActivateIgnoringOtherApps))
     throw new Error("Could not activate the custom app window.");
+  const count = () =>
+    ObjC.deepUnwrap(ObjC.castRefToObject(
+      $.CGWindowListCopyWindowInfo($.kCGWindowListOptionOnScreenOnly, $.kCGNullWindowID),
+    )).filter((w) => w.kCGWindowOwnerPID === Number(pid) && w.kCGWindowLayer === 0).length;
+  let windows = count();
+  for (let tries = 0; !windows && tries < 10; tries++) {
+    delay(0.1);
+    windows = count();
+  }
+  return String(windows);
 }`;
+
+/**
+ * Browsers that open a window in the running copy when started again on the same profile. A
+ * macOS reopen event would do it too, but asks the person for permission to control the app.
+ */
+const reopensWindow = (id: NativeExternalAppId) => id === "brave" || id === "zen";
+
+/** Zen's isolation flags make a second start ignore the running copy; the profile still pins it. */
+function reopenLaunch(args: readonly string[], env: NodeJS.ProcessEnv) {
+  const { MOZ_NO_REMOTE: _, ...rest } = env;
+  return {
+    args: args.filter((arg) => arg !== "--new-instance" && arg !== "--no-remote"),
+    env: rest,
+  };
+}
 
 function ghosttyHandoffScriptPath(profileDir: string): string {
   return NodePath.join(profileDir, "bin", "an-ghostty-handoff.sh");
@@ -3371,6 +3399,47 @@ function createSingleNativeExternalApp(
     });
   }
 
+  async function recordLaunch(
+    pid: number,
+    detected: { readonly source: "managed" | "system"; readonly appPath: string },
+    mods: readonly string[],
+  ) {
+    await atomicWriteFile(
+      launchedFilePath,
+      JSON.stringify({ pid, source: detected.source, appPath: detected.appPath }),
+    );
+    await attachLaunchTools(pid, detected.appPath, mods);
+  }
+
+  /** The browser is running with no window: start it again on the same profile to open one. */
+  async function reopenWindow(
+    runningPid: number,
+    detected: {
+      readonly source: "managed" | "system";
+      readonly appPath: string;
+      readonly execPath: string;
+    },
+    options: NativeExternalLaunchOptions | undefined,
+    mods: readonly string[],
+  ) {
+    const built = manifest.buildLaunch(profileDir, process.env, options, mods);
+    const { args, env } = reopenLaunch(built.args, built.env);
+    const child = runner.spawn(detected.execPath, args, env);
+    // It normally hands over and exits in under half a second.
+    for (let tries = 0; tries < 40; tries++) {
+      const outcome = await observeStartupOutcome(child, runner.startupCheckMs ?? 250);
+      if (outcome.kind === "exited" && outcome.code === 0) return;
+      if (outcome.kind !== "alive") break;
+      // The browser quit in the meantime, so this start is now the browser.
+      if (child.pid && !isProcessAlive(runningPid)) return recordLaunch(child.pid, detected, mods);
+    }
+    // Never leave a second copy waiting on the profile.
+    if (child.pid && child.pid !== runningPid && isProcessAlive(child.pid)) {
+      process.kill(child.pid);
+    }
+    throw new Error(`Could not open a ${manifest.name} window. Quit it and try again.`);
+  }
+
   async function launch(options?: NativeExternalLaunchOptions): Promise<NativeExternalAppStatus> {
     if (!supported) {
       throw new Error(`${manifest.name} requires an Apple silicon Mac.`);
@@ -3415,7 +3484,7 @@ function createSingleNativeExternalApp(
         await attachLaunchTools(running.pid, running.appPath, currentState.enabledMods);
         // A bare Launch Services retry can race process exit and reopen the personal profile.
         if (isolatedProfile) {
-          await runner.execFile("/usr/bin/osascript", [
+          const { stdout } = await runner.execFile("/usr/bin/osascript", [
             "-l",
             "JavaScript",
             "-e",
@@ -3423,6 +3492,9 @@ function createSingleNativeExternalApp(
             String(running.pid),
             detected.execPath,
           ]);
+          if (stdout.trim() === "0" && reopensWindow(manifest.id)) {
+            await reopenWindow(running.pid, detected, resolvedOptions, currentState.enabledMods);
+          }
         }
         return statusImpl();
       }
@@ -3479,15 +3551,7 @@ function createSingleNativeExternalApp(
         return statusImpl();
       }
       if (child.pid) {
-        await atomicWriteFile(
-          launchedFilePath,
-          JSON.stringify({
-            pid: child.pid,
-            source: detected.source,
-            appPath: detected.appPath,
-          }),
-        );
-        await attachLaunchTools(child.pid, detected.appPath, synced.enabledMods);
+        await recordLaunch(child.pid, detected, synced.enabledMods);
       }
       return statusImpl();
     });
