@@ -13,17 +13,16 @@ import { showModListing, useLibrary } from "./library";
 import { formatLauncherError, unsupportedSourceChange } from "./launcherError";
 import {
   preparedSourceWorkspace,
+  recordTurnSaveReceipt,
   resolveSourceTurnMessageId,
   runUserMessageIds,
   sourceBaseline,
   sourceOutcome,
+  turnSaveReceipt,
 } from "./sourceTurn";
 import { requestedSourceEdit, type SourceTurn } from "./requestedSourceEdit";
 
 type Baseline = NonNullable<ReturnType<typeof sourceBaseline>>;
-
-// One automatic build per turn baseline, kept across remounts.
-const builds = new WeakMap<Baseline, Promise<SourceBuild>>();
 
 function summarizeTurnText(text: string | undefined, maxLength: number) {
   const cleaned = text
@@ -196,12 +195,16 @@ function SourceResult({
     !failed &&
     ((baseline?.listingRequested && !!proposal) ||
       (proposal === "changed" && before !== null && before === after));
+  const receipt = turnSaveReceipt(messageId);
   const canReview =
     completed && !failed && !baseline?.listingRequested && !!after && proposal !== "changed";
-  // Build only edits made on top of a clean checkout, or join a running build of this same edit.
-  // Earlier unsaved edits or an unknown baseline keep the Review option.
+  // A refused, stale, or failed explicit apply stays final: mounting the thread later must never
+  // auto-save behind the agent's back. Only a clean Auto turn with no prior refusal enters the
+  // shared save coordinator.
+  const priorRefusal = receipt?.status === "refused";
   const build =
     canReview &&
+    !priorRefusal &&
     baseline &&
     (before === "" || (!!after && check?.running === after)) &&
     autoTurn(turn, messageId)
@@ -313,17 +316,61 @@ function AutoBuild({
 }) {
   const gt = useGT();
   const [result, setResult] = useState<SourceBuild>();
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Start this turn's single build and show its outcome. Ignore late results after navigation.
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Join the shared save receipt for this turn. Ignore late results after navigation.
   useEffect(() => {
     let current = true;
-    let build = builds.get(baseline);
-    if (!build) {
+    const existing = turnSaveReceipt(owner);
+    let build: Promise<SourceBuild>;
+    if (existing?.status === "building") {
+      build = existing.promise as Promise<SourceBuild>;
+    } else if (existing?.status === "saved") {
+      build = Promise.resolve({
+        applied: true,
+        changeId: existing.changeId,
+        owner: existing.owner,
+      });
+    } else if (existing?.status === "rejected") {
+      build = Promise.resolve({ applied: false, reason: "rejected" });
+    } else if (existing?.status === "refused") {
+      build = Promise.resolve(
+        existing.reason === "failed"
+          ? {
+              applied: false,
+              reason: "failed",
+              ...(existing.detail ? { detail: existing.detail } : {}),
+            }
+          : {
+              applied: false,
+              reason: existing.reason === "baseline" ? "stale" : existing.reason,
+            },
+      );
+    } else {
       const chatSave =
         thread && id !== "t3" && baseline.digest === ""
           ? { thread: scopedThreadKey(thread) }
           : undefined;
-      build = buildSourceEdits(id, workspace, digest, owner, chatSave);
-      builds.set(baseline, build);
+      build = buildSourceEdits(id, workspace, digest, owner, chatSave).then((next) => {
+        if (next.applied) {
+          if (next.owner === owner) {
+            recordTurnSaveReceipt(owner, {
+              status: "saved",
+              changeId: next.changeId,
+              digest,
+              owner: next.owner,
+            });
+          }
+        } else if (next.reason === "rejected") {
+          recordTurnSaveReceipt(owner, { status: "rejected" });
+        } else {
+          recordTurnSaveReceipt(owner, {
+            status: "refused",
+            reason: next.reason,
+            ...(next.reason === "failed" && next.detail ? { detail: next.detail } : {}),
+          });
+        }
+        return next;
+      });
+      recordTurnSaveReceipt(owner, { status: "building", promise: build });
     }
     void build.then((next) => {
       if (current) setResult(next);

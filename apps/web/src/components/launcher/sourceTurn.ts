@@ -1,4 +1,6 @@
 import { currentAppCaptureTarget, type AppCaptureTarget } from "@agent-native/shell";
+import { scopedThreadKey } from "@t3tools/client-runtime/environment";
+import type { PhoneViewport, ScopedThreadRef } from "@t3tools/contracts";
 import { DateTime } from "effect";
 import { activeSourceChat, subscribeActiveEditor, visibleChatEditor } from "./library";
 import { source } from "./sourceClient";
@@ -10,12 +12,34 @@ export type SourceDigest = {
   stamp: string | undefined;
 };
 
+export type TurnSaveReceipt =
+  | { readonly status: "building"; readonly promise: Promise<unknown> }
+  | {
+      readonly status: "saved";
+      readonly changeId: string;
+      readonly digest?: string;
+      readonly owner: string | undefined;
+    }
+  | { readonly status: "rejected" }
+  | {
+      readonly status: "refused";
+      readonly reason: "stale" | "baseline" | "failed" | "clean" | "changed";
+      readonly detail?: string;
+    };
+
+export interface BackgroundSourceOwner {
+  readonly appId: string;
+  readonly expectedVersion?: string;
+  readonly viewport?: PhoneViewport;
+}
+
 // The outgoing message survives draft promotion. Keep only digests, never patches or replies.
 const baselines = new Map<
   string,
   SourceDigest & {
     id: string;
     prepared: boolean;
+    background?: boolean;
     document?: WeakRef<AppCaptureTarget>;
     workspace: string;
     thread: string | undefined;
@@ -25,13 +49,28 @@ const baselines = new Map<
     savedDigest?: string;
   }
 >();
-// Prepared checkouts stay the source target for follow-up turns in the same editor chat. Closing
-// or switching the editor ends that chat, and a recorded thread must match the caller's.
-const preparedCheckouts = new Map<string, { workspace: string; thread: string | undefined }>();
-let watching = false;
+// Prepared checkouts belong to their turn's thread and app so moving around on the Mac never
+// discards an in-flight background edit's checkout, while foreground conversation switches
+// still clear non-background prepared checkouts.
+const preparedCheckouts = new Map<
+  string,
+  { workspace: string; thread: string | undefined; background?: boolean }
+>();
+subscribeActiveEditor(() => {
+  for (const [key, entry] of preparedCheckouts) {
+    if (!entry.background && (!entry.thread || !backgroundOwners.has(entry.thread))) {
+      preparedCheckouts.delete(key);
+    }
+  }
+});
 // How each turn's own build ended. A save credits only the request that made it, never another
 // turn on the same checkout that settled while it ran. A rejected save lost to a newer change.
 const outcomes = new Map<string, "saved" | "rejected">();
+// Single save receipt per turn message: explicit apply and post-turn status share this ledger
+// so they can never disagree.
+const receipts = new Map<string, TurnSaveReceipt>();
+// Background phone edits own their thread and app independently of the visible Mac tab.
+const backgroundOwners = new Map<string, BackgroundSourceOwner>();
 // Baseline reads still waiting on the checkout lock after their turn was sent.
 const lateReads = new Map<
   string,
@@ -39,6 +78,47 @@ const lateReads = new Map<
 >();
 // Orders baselines without relying on distinct clock readings.
 let clock = 0;
+
+function checkoutKey(id: string, thread?: string) {
+  return thread ? `${thread}\u0000${id}` : id;
+}
+
+export function registerBackgroundSourceThread(threadKey: string, owner: BackgroundSourceOwner) {
+  backgroundOwners.set(threadKey, owner);
+  if (backgroundOwners.size > 64) {
+    const oldest = backgroundOwners.keys().next().value;
+    if (oldest) backgroundOwners.delete(oldest);
+  }
+}
+
+export function backgroundSourceOwner(threadKey: string): BackgroundSourceOwner | undefined {
+  return backgroundOwners.get(threadKey);
+}
+
+/**
+ * True when this thread owns `appId` as a background edit (either started from the phone via
+ * `phoneEdit`, or a mobile-authored follow-up reply registered by `WorkspaceAppAutomation`).
+ */
+export function isBackgroundSourceTurn(ref: ScopedThreadRef, appId: string): boolean {
+  const key = scopedThreadKey(ref);
+  return backgroundOwners.get(key)?.appId === appId;
+}
+
+export function recordTurnSaveReceipt(
+  messageId: string | undefined,
+  receipt: TurnSaveReceipt,
+): void {
+  if (!messageId) return;
+  receipts.set(messageId, receipt);
+  if (receipts.size > 64) {
+    const oldest = receipts.keys().next().value;
+    if (oldest) receipts.delete(oldest);
+  }
+}
+
+export function turnSaveReceipt(messageId: string | undefined): TurnSaveReceipt | undefined {
+  return messageId ? receipts.get(messageId) : undefined;
+}
 
 export async function readSourceDigest(
   id: string,
@@ -60,22 +140,25 @@ export async function rememberSourceDraft(
   thread?: string,
   listingRequested = false,
   selectedChange?: string,
+  options?: { readonly background?: boolean },
 ) {
-  const editor = visibleChatEditor();
+  const background = options?.background === true;
+  const editor = background ? null : visibleChatEditor();
   const followUp = !preparedApp && editor ? preparedSourceCheckout(editor, thread) : null;
-  const fromSource = preparedApp ? null : activeSourceChat(workspace);
+  const fromSource = preparedApp || background ? null : activeSourceChat(workspace);
   const id = preparedApp ?? fromSource ?? (followUp ? editor : null);
   // A native profile has no source checkout to diff or rebuild.
   if (!id || isExternalNativeApp({ id })) return;
-  const target = currentAppCaptureTarget("editor:" + id);
+  // Never borrow the visible Mac document for a background phone edit.
+  const target = background ? null : currentAppCaptureTarget("editor:" + id);
   const checkout = fromSource || !followUp ? workspace : followUp;
   const prepared = !!preparedApp || (!fromSource && !!followUp);
   if (preparedApp) {
-    preparedCheckouts.set(preparedApp, { workspace, thread });
-    watching ||= !!subscribeActiveEditor((active) => {
-      for (const app of preparedCheckouts.keys()) if (app !== active) preparedCheckouts.delete(app);
-    });
+    preparedCheckouts.set(checkoutKey(preparedApp, thread), { workspace, thread, background });
+    if (!thread) preparedCheckouts.set(preparedApp, { workspace, thread, background });
   }
+  outcomes.delete(messageId);
+  receipts.delete(messageId);
   // A long build of this app holds the checkout lock, so the read may wait for it. Send without
   // waiting: a late read may already include this turn's edits, so it only counts once it finds
   // the checkout clean, which no edit of this turn can produce. Otherwise the baseline stays unknown,
@@ -85,6 +168,7 @@ export async function rememberSourceDraft(
       id,
       workspace: checkout,
       prepared,
+      ...(background ? { background: true } : {}),
       ...(target && { document: new WeakRef(target) }),
       listingRequested,
       ...(selectedChange ? { selectedChange } : {}),
@@ -119,6 +203,7 @@ export async function rememberSourceDraft(
     if (oldest) {
       baselines.delete(oldest);
       outcomes.delete(oldest);
+      receipts.delete(oldest);
     }
   }
 }
@@ -150,6 +235,10 @@ export function preparedSourceWorkspace(messageId: string, id: string) {
 }
 
 export function preparedSourceCheckout(id: string, thread?: string) {
+  if (thread) {
+    const scoped = preparedCheckouts.get(checkoutKey(id, thread));
+    if (scoped) return scoped.workspace;
+  }
   const entry = preparedCheckouts.get(id);
   return entry && (!entry.thread || !thread || entry.thread === thread) ? entry.workspace : null;
 }

@@ -15,9 +15,10 @@ export type ModJobGateway = {
     origin?: ReturnType<typeof captureAgentChatOrigin>,
     install?: {
       editor?: string;
-      modelSelection: ModelSelection;
-      environmentId: string;
-      signal: AbortSignal;
+      background?: boolean;
+      modelSelection?: ModelSelection;
+      environmentId?: string;
+      signal?: AbortSignal;
     },
   ): Promise<ModJobThread | null>;
   /** A model turn. Only called after the user asked. */
@@ -25,7 +26,7 @@ export type ModJobGateway = {
     thread: ModJobThread,
     text: string,
     context?: OrchestrationMessageContext,
-    install?: { messageId: MessageId; modelSelection: ModelSelection; diagnostic?: boolean },
+    install?: { messageId: MessageId; modelSelection?: ModelSelection; diagnostic?: boolean },
   ): Promise<void>;
   /** Answers a question the agent asked in the job's thread. */
   answer(thread: ModJobThread, requestId: string, answers: Record<string, unknown>): Promise<void>;
