@@ -12,6 +12,7 @@ import type { LauncherPackageUpgrade, LauncherTransfer } from "./LauncherPackage
 import { createPresentonRuntime, preparePresenton } from "./PresentonRuntime.ts";
 import { createOpenDesignRuntime } from "./OpenDesignRuntime.ts";
 import { withLocalModWork } from "./LocalModActivity.ts";
+import { savedAppsChanged } from "./savedAppsChange.ts";
 import { createStockDownloads, readBundledStock, type BundledStock } from "./EditorStock.ts";
 import { storeAccount, reviewStatus, githubDestination } from "./StorePublication.ts";
 import { modSlug, publishModRepository } from "./ModRepository.ts";
@@ -363,6 +364,9 @@ export const sourceRequest = Schema.Struct({
     Schema.Array(Schema.String.check(Schema.isMaxLength(120))).check(Schema.isMaxLength(32)),
   ),
   command: Schema.optional(Schema.Literals(["status", "pause", "resume", "rebuild"])),
+  installed: Schema.optional(
+    Schema.Array(Schema.String.check(Schema.isMaxLength(120))).check(Schema.isMaxLength(512)),
+  ),
   action: Schema.Literals([
     "productionBuild",
     "cancelOpen",
@@ -473,6 +477,7 @@ export const sourceRequest = Schema.Struct({
     "windowWidth",
     "shortcut",
     "macAppPin",
+    "installedApps",
     "macAppStatus",
     "macAppInstall",
     "macAppRemove",
@@ -980,6 +985,15 @@ export function createSourceLauncher(
   const appearance = createT3AppearanceStore(NodePath.join(root, "t3-host"));
   const editions = createSourceEditions(NodePath.join(root, "t3-source"));
   const phoneEditors = ["excalidraw", "jspaint", ...(posthogPhone ? ["posthog"] : [])];
+  // The Store's installed apps live in the window, which reports them here.
+  let installedOnMac: ReadonlyArray<string> = [];
+  const installedPhoneApps = () =>
+    [...(t3Supported ? ["t3"] : []), ...phoneEditors]
+      .filter((id) => installedOnMac.includes(id))
+      .map((id) => ({
+        id,
+        name: id === "t3" ? T3_APP_NAME : (editorSourceById(id)?.name ?? id),
+      }));
   const phoneApps = createPhoneApps(
     async () => {
       const local = await apps.list(true);
@@ -1790,6 +1804,11 @@ export function createSourceLauncher(
           },
         ).then((personal) => ({ personal }));
       return input.operation === "restore" ? withLocalModWork(sync) : sync();
+    }
+    if (request.action === "installedApps") {
+      installedOnMac = request.installed ?? [];
+      savedAppsChanged();
+      return Promise.resolve({ recorded: true });
     }
     if (request.action === "appOpened" && request.id && !disposed) {
       return usage.opened(request.id).then(() => ({ recorded: true }));
@@ -3966,6 +3985,7 @@ export function createSourceLauncher(
   return {
     handle,
     phoneApps,
+    installedPhoneApps,
     serve: (request: Request) => apps.serve(request),
     async beforeEditorRemove(id: string) {
       if (!editorEditions.supported(id)) {

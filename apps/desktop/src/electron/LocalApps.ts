@@ -4,6 +4,7 @@ import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
 import * as Mime from "effect/http/Mime";
 import * as Option from "effect/Option";
+import { savedAppsChanged } from "./savedAppsChange.ts";
 
 const guide = `# Local app
 
@@ -600,6 +601,7 @@ async function publish(dir: string, old: State, next: State, change?: WorkspaceC
     await NodeFSP.writeFile(temp, JSON.stringify(next), { flag: "wx", flush: true });
     await NodeFSP.rename(temp, join(dir, "editions.json"));
   }
+  savedAppsChanged();
   for (const source of [old.pendingSource, old.rollbackSource]) {
     if (source && source !== next.pendingSource && source !== next.rollbackSource)
       await NodeFSP.rm(join(dir, source), { recursive: true, force: true }).catch(() => {});

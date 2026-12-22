@@ -148,6 +148,10 @@ export type PhoneAppLaunch = typeof PhoneAppLaunch.Type;
 export const DesktopHandoffSnapshot = Schema.Struct({
   available: Schema.Boolean,
   phoneApps: Schema.optionalKey(Schema.Array(PhoneApp)),
+  /** Installed on the Mac but never customized, so there is nothing to open on a phone yet. */
+  customizableApps: Schema.optionalKey(
+    Schema.Array(Schema.Struct({ id: DesktopHandoffTargetId, name: TrimmedNonEmptyString })),
+  ),
   hostName: Schema.optionalKey(TrimmedNonEmptyString),
   packages: Schema.Array(DesktopHandoffPackageItem),
   editors: Schema.Array(DesktopHandoffEditorItem),
