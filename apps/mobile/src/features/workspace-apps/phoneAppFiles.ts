@@ -1,5 +1,6 @@
 import type { EnvironmentId } from "@t3tools/contracts";
-import { keepPhoneApp } from "../browser/TunnelWebView";
+import { editorApp } from "./editorCompanion";
+import { deletePhoneAppData, keepPhoneApp } from "../browser/TunnelWebView";
 
 // Replaced at every disconnect, session change or new Mac catalog. A late reply can
 // only mark its own entry, never the next connection or an explicitly deleted app.
@@ -13,12 +14,18 @@ export interface FileCheck {
 
 export const fileChecks = new Map<string, Map<string, FileCheck>>();
 
-export function forgetPhoneFiles(mac: string, id: string) {
+export async function deletePhoneFiles(mac: EnvironmentId, id: string, seed: string) {
+  const { openAppsStore } = await import("./pinnedAppsStore");
+  const key = editorApp({ id, macId: mac }).app;
+  openAppsStore.closeOpen(key);
   const checks = fileChecks.get(mac);
   const entry = checks?.get(id);
-  if (!entry) return;
-  entry.controller.abort();
-  checks?.set(id, { ...entry, controller: new AbortController(), checked: false, wanted: false });
+  if (entry) {
+    entry.controller.abort();
+    checks?.set(id, { ...entry, controller: new AbortController(), checked: false, wanted: false });
+  }
+
+  return deletePhoneAppData(mac, id, seed);
 }
 
 export async function checkPhoneFiles(
