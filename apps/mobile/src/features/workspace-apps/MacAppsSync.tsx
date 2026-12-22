@@ -1,5 +1,7 @@
+import { useAtomValue } from "@effect/atom-react";
 import { useEffect, useEffectEvent } from "react";
 
+import { environmentCatalog } from "../../connection/catalog";
 import { subscribeAppActive } from "../../lib/appState";
 import { useMacHandoff, usePairedMacs } from "../mac-handoff/macHandoffState";
 import type { PairedMacDestination } from "../mac-handoff/pairedMacs";
@@ -24,9 +26,14 @@ export function MacAppsSync() {
 function MacSync({ mac }: { readonly mac: PairedMacDestination }) {
   const { snapshot, refresh } = useMacHandoff(mac);
   const { library, loaded, update } = useLibrary();
+  // Keep the original name in storage. The display suffix depends on the other pairings.
+  const name = useAtomValue(
+    environmentCatalog.catalogValueAtom,
+    (catalog) => catalog.entries.get(mac.environmentId)?.target.label,
+  );
   const report = snapshot
     ? {
-        name: mac.name,
+        name: name ?? mac.name,
         phoneApps: snapshot.phoneApps,
         unreadablePhoneAppIds: snapshot.unreadablePhoneAppIds,
         ...(snapshot.customizableApps ? { customizableApps: snapshot.customizableApps } : {}),

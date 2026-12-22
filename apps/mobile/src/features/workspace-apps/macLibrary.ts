@@ -74,7 +74,10 @@ export function recordMac(
 export function libraryApps(input: {
   readonly library: MacLibrary;
   /** Every paired environment, connected or not. */
-  readonly environmentIds: ReadonlyArray<EnvironmentId>;
+  readonly environments: ReadonlyArray<{
+    readonly environmentId: EnvironmentId;
+    readonly label: string;
+  }>;
   readonly additions: WebAdditions;
   readonly legacy: LegacyChoices;
   /** Whether this device can open apps from a Mac at all. */
@@ -83,18 +86,18 @@ export function libraryApps(input: {
   const copies = new Map<string, MacCopy[]>();
   const customizable = new Map<string, NonNullable<LibraryApp["customizable"]>>();
   const names = new Map<string, string>();
-  for (const environmentId of input.macApps ? input.environmentIds : []) {
+  for (const { environmentId, label: macName } of input.macApps ? input.environments : []) {
     const mac = input.library.macs?.[environmentId];
     if (!mac) continue;
     for (const app of mac.apps) {
       names.set(app.id, names.get(app.id) ?? app.name);
       const list = copies.get(app.id) ?? [];
-      list.push({ environmentId, macName: mac.name, app });
+      list.push({ environmentId, macName, app });
       copies.set(app.id, list);
     }
     for (const app of mac.customizable ?? []) {
       names.set(app.id, names.get(app.id) ?? app.name);
-      if (!customizable.has(app.id)) customizable.set(app.id, { environmentId, macName: mac.name });
+      if (!customizable.has(app.id)) customizable.set(app.id, { environmentId, macName });
     }
   }
   const ids = new Set([...copies.keys(), ...customizable.keys(), ...webApps.map((app) => app.id)]);
