@@ -233,6 +233,8 @@ export function MacAppView({
       tone="primary"
       label={gt`Try again`}
       onPress={() => {
+        // A launch that failed to load is replaced, since the Mac may have ended it.
+        setLaunch(null);
         setFailed(false);
         setGaveUp(false);
         if (environmentId) void retry(environmentId);
