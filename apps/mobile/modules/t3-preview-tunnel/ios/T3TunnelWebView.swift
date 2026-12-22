@@ -15,14 +15,17 @@ final class T3TunnelWebView: ExpoView, WKNavigationDelegate {
   private var proxyPort: UInt16?
   private var environmentId: String?
   private var proxy: T3EnvironmentProxy?
+  private static var pairedMacs: Set<String>?
 
   @MainActor static func removeUnpaired(_ paired: Set<String>) {
+    pairedMacs = paired
     T3EnvironmentProxy.removeUnpaired(paired)
   }
 
   func setKeptApp(_ values: [String: String]) {
     guard environmentId == nil else { return }
-    guard let mac = values["mac"], let id = values["id"], let profile = values["profile"],
+    guard let mac = values["mac"], Self.pairedMacs?.contains(mac) != false,
+      let id = values["id"], let profile = values["profile"],
       profile.hasPrefix("phone-app:"), let app = try? T3AppStorage.open(mac, id),
       app.version == values["version"]
     else {

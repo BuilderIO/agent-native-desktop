@@ -23,6 +23,11 @@ actor T3AppStorage {
     try T3KeptApp(url: file(mac, id), id: id)
   }
 
+  // A damaged manifest cannot open, but it still needs a byte comparison on reconnect.
+  static func exists(_ mac: String, _ id: String) -> Bool {
+    FileManager.default.fileExists(atPath: file(mac, id).path)
+  }
+
   func reconcile(_ macs: [String]) throws {
     let valid = Set(macs.map { Self.directory($0).lastPathComponent })
     paired = valid

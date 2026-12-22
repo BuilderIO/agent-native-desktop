@@ -117,7 +117,7 @@ final class T3KeptApp: Sendable {
     }
     guard host else { return bad }
     let path = raw.isEmpty ? "index.html" : raw
-    guard Self.publicPath(path),
+    guard Self.publicPath(html && path.hasSuffix("/") ? String(path.dropLast()) : path),
       let (range, mime, digest) = files[path] ?? (html ? files["index.html"] : nil),
       Self.digest(bytes[range]) == digest
     else { return reject("404 Not Found") }

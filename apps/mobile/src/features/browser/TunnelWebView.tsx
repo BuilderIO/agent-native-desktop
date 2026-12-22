@@ -34,6 +34,7 @@ export interface TunnelWebViewRef {
 const PreviewTunnel = requireNativeModule<{
   syncPhoneApps?(paired: string[]): Promise<void>;
   phoneAppVersion?(mac: string, id: string): Promise<string | null>;
+  hasPhoneAppFiles?(mac: string, id: string): Promise<boolean>;
   keepPhoneApp?(mac: string, id: string, version: string, url: string): Promise<void>;
   resolveAccess(requestId: string, url: string | null): void;
 }>("T3PreviewTunnel");
@@ -44,6 +45,10 @@ export function syncPhoneApps(paired: string[]) {
 
 export function phoneAppVersion(mac: string, id: string) {
   return PreviewTunnel.phoneAppVersion?.(mac, id) ?? Promise.resolve(null);
+}
+
+export function hasPhoneAppFiles(mac: string, id: string) {
+  return PreviewTunnel.hasPhoneAppFiles?.(mac, id) ?? Promise.resolve(false);
 }
 
 export async function keepPhoneApp(

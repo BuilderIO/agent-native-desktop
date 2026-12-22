@@ -18,6 +18,10 @@ public final class T3PreviewTunnelModule: Module {
       try? T3AppStorage.open(mac, id).version
     }
 
+    AsyncFunction("hasPhoneAppFiles") { (mac: String, id: String) in
+      T3AppStorage.exists(mac, id)
+    }
+
     AsyncFunction("keepPhoneApp") {
       (mac: String, id: String, version: String, url: URL) async throws in
       try await T3AppStorage.shared.keep(mac: mac, id: id, version: version, url: url)

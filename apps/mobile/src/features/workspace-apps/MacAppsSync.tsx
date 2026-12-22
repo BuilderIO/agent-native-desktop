@@ -1,7 +1,7 @@
 import { useAtomValue } from "@effect/atom-react";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { environmentCatalog } from "../../connection/catalog";
-import { syncPhoneApps, keepPhoneApp, phoneAppVersion } from "../browser/TunnelWebView";
+import { syncPhoneApps, keepPhoneApp, hasPhoneAppFiles } from "../browser/TunnelWebView";
 import { useEffect, useEffectEvent } from "react";
 
 import { subscribeAppActive } from "../../lib/appState";
@@ -57,7 +57,7 @@ function MacSync({ mac }: { readonly mac: PairedMacDestination }) {
     // One lease at a time, including for an unchanged version. The phone hashes its actual bytes.
     for (const { id, version } of files ?? []) {
       if (signal.aborted) return;
-      if (!(await phoneAppVersion(environmentId, id)) || signal.aborted) continue;
+      if (!(await hasPhoneAppFiles(environmentId, id)) || signal.aborted) continue;
       const result = await open({ environmentId, input: { id, version } });
       if (result._tag !== "Success") continue;
       const { launchId, closable } = result.value;
