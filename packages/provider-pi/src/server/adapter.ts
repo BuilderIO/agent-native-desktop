@@ -3662,6 +3662,7 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
           text,
           attachments,
           resolveAttachmentPath: host.resolveAttachmentPath,
+          resolveImageDimensions: host.resolveImageDimensions,
           resolveExtractedTextPath: host.resolveExtractedTextPath,
         });
         for (const attachment of attachments) {

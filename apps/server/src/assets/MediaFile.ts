@@ -1,8 +1,14 @@
 // @effect-diagnostics nodeBuiltinImport:off - FileSystem does not expose no-follow
 // or non-blocking open flags, and the response must keep the validated descriptor.
+import * as NodePath from "node:path";
 import * as NodeFS from "node:fs";
 import * as NodeFSP from "node:fs/promises";
 
+import {
+  IMAGE_DIMENSIONS_HEADER_BYTES,
+  readImageDimensions,
+  type ImageDimensions,
+} from "@t3tools/shared/imageDimensions";
 import * as NodeStream from "@effect/platform-node/NodeStream";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
@@ -107,7 +113,7 @@ export const readFileRevision = (filePath: string) =>
     NodeFSP.stat(filePath, { bigint: true }).then(mediaFileRevision, () => null),
   );
 
-export const readMediaFileHeader = (filePath: string, file: OpenMediaFile, byteCount: number) =>
+const readMediaFileHeader = (filePath: string, file: OpenMediaFile, byteCount: number) =>
   Effect.tryPromise({
     try: async () => {
       const buffer = new Uint8Array(byteCount);
@@ -142,3 +148,30 @@ export const streamMediaFile = (file: OpenMediaFile, offset: bigint, bytesToRead
       }),
   });
 };
+
+export const readImageDimensionsFromOpenFile = (filePath: string, file: OpenMediaFile) =>
+  readMediaFileHeader(filePath, file, IMAGE_DIMENSIONS_HEADER_BYTES).pipe(
+    Effect.map(readImageDimensions),
+    Effect.orElseSucceed((): ImageDimensions | null => null),
+  );
+
+// Non-blocking open prevents swapped-in FIFOs from hanging the request.
+export const readImageDimensionsFromHeader = (filePath: string) =>
+  openMediaFile(filePath).pipe(
+    Effect.flatMap((file) =>
+      file === null ? Effect.succeed(null) : readImageDimensionsFromOpenFile(filePath, file),
+    ),
+    Effect.scoped,
+    Effect.orElseSucceed((): ImageDimensions | null => null),
+  );
+
+// The attachment directory may have an alias (like /var on macOS). Keep the last
+// component intact so openMediaFile still refuses a symlink in place of an image.
+export const readAttachmentImageDimensions = (filePath: string) =>
+  realPathWithoutNativeResolver(NodePath.dirname(filePath)).pipe(
+    Effect.flatMap((dir) =>
+      dir === null
+        ? Effect.succeed(null)
+        : readImageDimensionsFromHeader(NodePath.join(dir, NodePath.basename(filePath))),
+    ),
+  );
