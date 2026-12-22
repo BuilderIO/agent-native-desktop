@@ -11,6 +11,7 @@ import {
   type WorkspaceAppView,
 } from "@agent-native/shell";
 import {
+  canvasCreationTypes,
   matchWorkspaceAppLink,
   type ComposerContextId,
   type LiveAppState,
@@ -48,6 +49,7 @@ export const DROPPED_APP_VIEW_NOTE =
   'An item the user dragged into this message from the app. Use it to resolve words like "this" or "that one". Read or change the app\'s data with the agent_native_app_* tools, not by guessing from this text.';
 
 export interface EditorContext {
+  readonly codeWindow?: boolean;
   readonly id: string;
   readonly name: string;
   readonly source: boolean;
@@ -69,7 +71,7 @@ const SOURCE_WORKSPACE_NOTE =
   APP_FEATURE_NOTE +
   "This turn targets the prepared mod workspace. Do not edit canvas content. For drawing requests, direct the user to the editor side chat instead of generating files or using the clipboard. After editing files in this app's source checkout, ALWAYS call agent_native_apply_source so the user immediately sees the live change in the running app - never leave changes unbuilt or write a standalone .patch file!";
 const PHOTOCRAFT_CREATION_NOTE =
-  "For a PhotoCraft design, send elements back to front in a new document. The outer layer edges set the canvas size. For a solid background, start with a rectangle at (0, 0) covering the requested size. Use only rectangle, ellipse and text. Give each editable title or caption its own text box with room for the full text. Leave out name and fontSize. The user can save the result as a layered PSD. ";
+  "For a PhotoCraft design, send elements back to front in a new document. The outer layer edges set the canvas size. For a solid background, start with a rectangle at (0, 0) covering the requested size. Give each editable title or caption its own text box with room for the full text. Leave out name and fontSize. The user can save the result as a layered PSD. ";
 // These editors' guest takes only agent_native_read_elements and agent_native_update_elements.
 const READ_UPDATE_EDITORS = new Set(["wordcraft", "deckcraft", "gridcraft"]);
 const READ_UPDATE_NOTE =
@@ -117,7 +119,7 @@ function appViewNote(
   }
   const creation =
     editor && createTarget
-      ? "For a request to create or draw content, call agent_native_create_content once with target from createTarget and all editable objects. " +
+      ? `For a request to create or draw content, call agent_native_create_content once with target from createTarget and all editable objects. Use only ${canvasCreationTypes(editor.id, editor.codeWindow).join(", ")}. Explain unsupported requests without substituting another object or document. ` +
         (editor.id === "excalidraw"
           ? 'For placement relative to a single existing shape, include placement (e.g. {"anchor":"arrow","side":"below"}). The board centers the batch on that side using current geometry. Never guess coordinates from earlier turns or claim relative placement without this field. For flowcharts, add each step to the visible board as a rectangle or ellipse with a text element inside it, and run each arrow from the edge of one shape to the edge of the next. Never send a frame. Do not substitute a scene file or the clipboard. To change existing elements (text, colors, a Code window\x27s customData) or the canvas background, call agent_native_read_elements for ids, then agent_native_update_elements or agent_native_set_canvas_background, never Computer Use. For text, update the text id with fontSize (S 16, M 20, L 28, XL 36), textAlign or verticalAlign (bound labels only). Read the board before describing its current state or layout. Prior edits may have been undone. '
           : editor.id === "figcraft"
@@ -326,7 +328,10 @@ export function appViewContextForSend(
   if (restored) return null;
   if (!view) return liveAppStateContext(appState!);
   const creation =
-    editor && !editor.source && !editor.modWorkspace && !READ_UPDATE_EDITORS.has(editor.id)
+    editor &&
+    !editor.source &&
+    !editor.modWorkspace &&
+    canvasCreationTypes(editor.id, editor.codeWindow).length > 0
       ? editor.prepareCreateTarget?.(item)
       : undefined;
   const createTarget = creation?.target;

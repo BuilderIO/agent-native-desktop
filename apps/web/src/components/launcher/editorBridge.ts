@@ -10,6 +10,7 @@ import { msg } from "gt-react";
 import { m } from "~/i18n/messages";
 import {
   CanvasCreateReason,
+  canvasCreationTypes,
   type EditorChartReadResult,
   type EditorBackgroundRequest,
   type EditorContentRequest,
@@ -126,6 +127,7 @@ export function editorForSend(
     Date.now() < expires;
   return {
     ...editor,
+    codeWindow: bridge.codeWindow === true,
     // A refused first send can delete the thread. The restored composer keeps its
     // original app-view record, so it won't prepare another target on retry.
     restoreCreateTarget(replacementThreadId, records) {
@@ -240,24 +242,15 @@ export async function createVisibleContent(
   if (!bridge) return refused("frame-hidden");
   const grant = bridge.grants.get(threadId);
   if (!bridge.canvas || !grant) return refused("grant-revoked");
+  // Recheck the live guest before asking for approval, even on a restored turn.
+  const types = canvasCreationTypes(id, bridge.codeWindow);
   if (
-    id !== "excalidraw" &&
-    (input.placement ||
-      input.elements.some(
-        (element) =>
-          element.type === "arrow" ||
-          element.type === "diamond" ||
-          element.type === "triangle" ||
-          element.type === "codeWindow",
-      ))
+    (input.placement && id !== "excalidraw") ||
+    input.elements.some((element) => !types.includes(element.type))
   )
     return refused("input-refused");
-  // Don't ask for approval of a window this board cannot build.
-  if (input.elements.some((e) => e.type === "codeWindow") && !bridge.codeWindow)
-    return refused("input-refused");
   const groups = groupFrames(input.elements);
-  if (groups.length && (id !== "figcraft" || input.elements[0]?.type !== "frame"))
-    return refused("input-refused");
+  if (groups.length && input.elements[0]?.type !== "frame") return refused("input-refused");
   const { canvas } = bridge;
   const images = input.elements.flatMap((e) => (e.imageRef === undefined ? [] : [e.imageRef]));
   if (images.length) {
