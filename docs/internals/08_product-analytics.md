@@ -140,6 +140,12 @@ visiting hosted web without an authenticated connection does not count as produc
   [export-precision-model.py](../../apps/server/scripts/export-precision-model.py): training
   must use the same input text and truncation as
   [PrecisionModelInput](../../apps/server/src/telemetry/PrecisionModelInput.ts).
+  - Intel Macs keep the linear classifier: `onnxruntime-node` has no library for them, so their
+    installer leaves the model out.
+  - `bge-small-miss-v1` caught about 19% of missed requests (at least 260 of 1,409) and raised 3
+    false alarms in 3,039 ordinary messages on new free accounts. Paid accounts are not
+    independently confirmed: it raised 3 in 391 on a reused test set, and at most 2 in 2,260 on
+    rows that also set the cutoff.
 - **Setup.** Filter onboarding events to `source=welcome` for the first-run page. The same
   picker also opens in Settings (`settings`) and the Connect AI dialog (`connect_ai`).
   Earlier events without a source are ambiguous. `onboarding.plan_failed` with `stage=finish`
