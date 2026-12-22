@@ -291,6 +291,8 @@ export function MacAppView({
       tone="primary"
       label={gt`Try again`}
       onPress={() => {
+        // A launch that failed to load is replaced, since the Mac may have ended it.
+        setLaunch(null);
         setFailed(false);
         if (pinned) {
           setPinned(null);
@@ -329,7 +331,7 @@ export function MacAppView({
       <AppPage
         id={app.id}
         title={gt`App access is off on ${{ mac: macName }}`}
-        detail={gt`Turn on Preview tunnel in Settings → Sharing & access.`}
+        detail={gt`Turn it on in Settings → Sharing & access.`}
       />
     );
   if (listed && !current)
