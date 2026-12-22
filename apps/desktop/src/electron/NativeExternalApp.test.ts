@@ -2476,6 +2476,122 @@ describe("createNativeExternalApps", () => {
     ).toBe(false);
   });
 
+  it.each(["brave", "zen", "ghostty"] as const)(
+    "opens a window in a running %s that has none, on the same profile",
+    async (id) => {
+      const root = await makeTempDir();
+      const manifest = NATIVE_EXTERNAL_APP_MANIFESTS[id];
+      const bundle = NodePath.join(root, id, manifest.bundleName);
+      await createFakeBundle(bundle, id);
+      const executable = NodePath.join(bundle, "Contents", "MacOS", manifest.executableName);
+      const spawned: Array<{ args: readonly string[]; env: NodeJS.ProcessEnv }> = [];
+      const signature = makeRunner(id).execFile;
+      let windows = "1";
+      let started = false;
+      let second: { pid?: number; exitCode?: number } = { exitCode: 0 };
+      const apps = createNativeExternalApps(
+        root,
+        true,
+        makeRunner(id, {
+          startupCheckMs: 1,
+          spawn: (_file, args, env) => {
+            spawned.push({ args, env });
+            const first = !started;
+            started = true;
+            return first ? { pid: process.pid } : second;
+          },
+          execFile: async (file, args) => {
+            if (file === "/usr/bin/osascript") return { stdout: windows + "\n", stderr: "" };
+            if (file === "/bin/ps" && started)
+              return {
+                stdout: `S ${executable} ${spawned[0]!.args.join(" ")}\n`,
+                stderr: "",
+              };
+            return signature(file, args);
+          },
+        }),
+      );
+      const record = async () =>
+        JSON.parse(
+          await NodeFSP.readFile(NodePath.join(root, id, "runtime", "launched.json"), "utf8"),
+        ) as { pid: number };
+
+      await apps.launch(id);
+      await apps.launch(id);
+      expect(spawned).toHaveLength(1);
+
+      windows = "0";
+      await apps.launch(id);
+      // Ghostty would start a second copy instead of handing over.
+      if (id === "ghostty") return expect(spawned).toHaveLength(1);
+      expect(spawned).toHaveLength(2);
+      const [first, again] = spawned;
+      expect(again!.args).toEqual(
+        first!.args.filter((arg) => arg !== "--new-instance" && arg !== "--no-remote"),
+      );
+      expect(again!.args.join(" ")).toContain(apps.profileDir(id));
+      expect(again!.env.MOZ_NO_REMOTE).toBeUndefined();
+      expect((await record()).pid).toBe(process.pid);
+
+      second = { exitCode: 21 };
+      await expect(apps.launch(id)).rejects.toThrow(
+        `Could not open a ${manifest.name} window. Quit it and try again.`,
+      );
+      expect((await record()).pid).toBe(process.pid);
+    },
+  );
+
+  it("follows a browser that quits during the handover, and stops a start that hangs", async () => {
+    const root = await makeTempDir();
+    const bundle = NodePath.join(root, "brave", NATIVE_EXTERNAL_APP_MANIFESTS.brave.bundleName);
+    await createFakeBundle(bundle, "brave");
+    const executable = NodePath.join(bundle, "Contents", "MacOS", "Brave Browser");
+    const original = NodeChildProcess.spawn("/bin/sleep", ["60"]);
+    const hung = NodeChildProcess.spawn("/bin/sleep", ["60"]);
+    const hungExit = new Promise((resolve) => hung.once("exit", resolve));
+    try {
+      let starts = 0;
+      let args: readonly string[] = [];
+      const signature = makeRunner("brave").execFile;
+      const apps = createNativeExternalApps(
+        root,
+        true,
+        makeRunner("brave", {
+          startupCheckMs: 20,
+          spawn: (_file, launchArgs) => {
+            args = launchArgs;
+            starts++;
+            if (starts === 1) return original;
+            if (starts === 3) return hung;
+            original.kill();
+            return { pid: process.pid, once: () => {} };
+          },
+          execFile: async (file, fileArgs) => {
+            if (file === "/usr/bin/osascript") return { stdout: "0\n", stderr: "" };
+            if (file === "/bin/ps" && starts)
+              return { stdout: `S ${executable} ${args.join(" ")}\n`, stderr: "" };
+            return signature(file, fileArgs);
+          },
+        }),
+      );
+      const recorded = async () =>
+        JSON.parse(
+          await NodeFSP.readFile(NodePath.join(root, "brave", "runtime", "launched.json"), "utf8"),
+        ).pid as number;
+
+      await apps.launch("brave");
+      expect(await recorded()).toBe(original.pid);
+      await apps.launch("brave");
+      expect(await recorded()).toBe(process.pid);
+      await expect(apps.launch("brave")).rejects.toThrow(/Could not open a .* window/);
+      await hungExit;
+      expect(await recorded()).toBe(process.pid);
+    } finally {
+      original.kill();
+      hung.kill();
+    }
+  });
+
   it("applies and cleanly reverts Zen browser-tools mods without disabling extension signing", async () => {
     const root = await makeTempDir();
     const managedZen = NodePath.join(root, "zen", "Zen.app");
