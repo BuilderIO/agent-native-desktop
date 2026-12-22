@@ -36,9 +36,16 @@ export async function copyWebsiteDrawing(
   const check = () => exchange(preview, local, { action: "empty" });
   const initial = await check();
   if (initial !== true) return initial === "occupied" ? "occupied" : false;
-  // No confirm: the automatic hand-off to the local edition, where the board is verified empty
-  // right here and again before the insert, so nothing can be replaced.
-  if (!current() || (confirm && !(await confirm())) || !current()) return;
+  if (!current()) return;
+  // Automatic handoff already checked the website. For a manual copy, check
+  // only occupancy before consent. The drawing itself stays in the guest.
+  if (confirm) {
+    const source = await drawingIsEmpty(website);
+    if (!current()) return;
+    if (source === true) return "empty";
+    if (source !== "occupied") return false;
+    if (!(await confirm()) || !current()) return;
+  }
   const empty = await check();
   if (!current() || empty !== true) return empty === "occupied" ? "occupied" : false;
   const drawing = await exchange(website, "https://excalidraw.com", { action: "read" });
