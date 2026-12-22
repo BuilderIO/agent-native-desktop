@@ -908,7 +908,9 @@ it.each(["reconnects", "dismisses"])(
 
     if (choice === "dismisses") {
       closeConnectAi();
-      await vi.waitFor(() => expect(capture.events.at(-1)?.event).toBe("install_cancelled"));
+      await vi.waitFor(() =>
+        expect(capture.events.at(-1)?.event).toBe("desktop.app.install_cancelled"),
+      );
       connected = true;
       completeConnectAi("chatgpt", model);
       expect(sendTurn).toHaveBeenCalledOnce();

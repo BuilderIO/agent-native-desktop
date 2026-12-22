@@ -904,10 +904,12 @@ async function dispatch(
     if (item.repair && !repairing && !item.claimed && !failure && !signal.aborted)
       return await dispatch(session, item, signal);
     const projection = appAtomRegistry.get(atom)?.projection;
-    const run = projection?.runs.find((r) => r.userMessageId === messageId);
-    const items = projection?.turnItems.filter(
-      (entry) => entry.runId === run?.id && entry.type !== "user_message",
-    );
+    const run = failure ? projection?.runs.find((r) => r.userMessageId === messageId) : undefined;
+    const items = run
+      ? projection?.turnItems.filter(
+          (entry) => entry.runId === run.id && entry.type !== "user_message",
+        )
+      : undefined;
     const error = items?.findLast((entry) => entry.type === "error")?.failure;
     // A saved sign-in can look connected until its first request is refused.
     if (
