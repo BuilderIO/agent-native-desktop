@@ -30,11 +30,14 @@ import { useAtomCommand } from "./use-atom-command";
 import * as MobilePreferences from "../persistence/mobile-preferences";
 
 function makePreferencesState(
-  service: Omit<MobilePreferences.MobilePreferencesStore["Service"], "update"> &
+  service: Omit<MobilePreferences.MobilePreferencesStore["Service"], "update" | "loadWithStatus"> &
     Partial<Pick<MobilePreferences.MobilePreferencesStore["Service"], "update">>,
 ) {
   const completeService = MobilePreferences.MobilePreferencesStore.of({
     ...service,
+    loadWithStatus: service.load.pipe(
+      Effect.map((preferences) => ({ preferences, complete: true })),
+    ),
     update:
       service.update ??
       ((transform) =>
