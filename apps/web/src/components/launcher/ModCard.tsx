@@ -12,10 +12,10 @@ import { useStoreGet } from "./storeGet";
 import { ModAction, ModAppLabel, ModListing } from "./ModListing";
 import { ModBatchRow, ModDetailOpen } from "./ModManageMenu";
 import { ReviewedProgress } from "./ReviewedProgress";
-import { ModArtwork, modDescription, modImages, modSummary } from "./ModArtwork";
+import { ModArtwork, modDescription, modImages, modSummary, recommendedMod } from "./ModArtwork";
 import { isExternalNativeApp } from "./nativeExternalClient";
 import { modAppBadge } from "./StoreArt";
-import { ScreenshotGallery, StoreScreenshot } from "./StoreGallery";
+import { ScreenshotGallery, StoreScreenshot, StoreScreenshotImage } from "./StoreGallery";
 import styles from "./launcher-art.module.css";
 
 const SetupCards = createContext(false);
@@ -349,27 +349,31 @@ export function ModCard(props: ModCardProps) {
         data-mod-card={promoId}
         className="relative flex h-full min-w-0 flex-col gap-2"
       >
-        <div className="hidden @min-[600px]/native:flex items-center justify-center aspect-2/1 overflow-hidden rounded-xl bg-muted px-2">
+        <div className="flex aspect-2/1 items-center justify-center overflow-hidden rounded-xl bg-muted px-2">
           {images[0] ? (
-            <img
-              src={images[0]}
-              alt=""
-              className="mt-3 h-[calc(100%-0.75rem)] w-full rounded-t-md object-cover object-top shadow-sm"
-            />
+            <span className="mt-3 h-[calc(100%-0.75rem)] w-full overflow-hidden rounded-t-md shadow-sm">
+              <StoreScreenshotImage src={images[0]} modId={promoId} alt="" />
+            </span>
           ) : (
             <ModArtwork id={promoId} />
           )}
         </div>
         <div className="mt-1 flex items-center gap-2">
-          {images[0] ? icon : <span className="@min-[600px]/native:hidden">{icon}</span>}
-          <button
-            type="button"
-            ref={restoreTrigger}
-            onClick={showDetails}
-            className="cursor-pointer text-start font-semibold tracking-tight outline-none after:absolute after:inset-0 after:rounded-xl focus-visible:after:ring-2 focus-visible:after:ring-inset focus-visible:after:ring-ring"
-          >
-            <StoreTitle>{name}</StoreTitle>
-          </button>
+          {images[0] && icon}
+          <div className="min-w-0">
+            {!("installed" in props ? props.installed : props.installedStatus) &&
+              recommendedMod(promoId) && (
+                <span className="block text-xs font-medium text-info-foreground">{gt`Recommended`}</span>
+              )}
+            <button
+              type="button"
+              ref={restoreTrigger}
+              onClick={showDetails}
+              className="cursor-pointer text-start font-semibold tracking-tight outline-none after:absolute after:inset-0 after:rounded-xl focus-visible:after:ring-2 focus-visible:after:ring-inset focus-visible:after:ring-ring"
+            >
+              <StoreTitle>{name}</StoreTitle>
+            </button>
+          </div>
         </div>
         <span data-mod-summary="" className="text-ui leading-5 text-muted-foreground">
           {pitch || summary}

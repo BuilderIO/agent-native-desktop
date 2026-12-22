@@ -34,7 +34,7 @@ const descriptions: Readonly<Record<string, string | Msg>> = {
     "Review the promises in your open note and jump to each one in context. Append the ones you choose as a checklist you can undo.",
   ),
   "original-tabs": msg(
-    "Switch between open designs using the tabs at the top of the launcher. Each file gets its own tab.",
+    "Hide FigCraft’s tab bar and open each design in an Agent-Native tab. Switch between files and other apps in the same row.",
   ),
   "independent-theme": msg(
     "The editor follows the launcher when you switch between light and dark mode. Turn this off to choose the editor’s appearance separately.",

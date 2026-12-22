@@ -356,7 +356,7 @@ export function ScreenshotGallery({
   );
 }
 
-// Only the lead promo crops its screenshot. The strip and dialog show the original.
+// Cards focus on the feature. The gallery and dialog show the original.
 type Focus = readonly [zoom: number, x: number, y: number];
 const focus = new Map<string, Focus>([
   ["figcraft-classic", [1.6, 50, 96]],
@@ -392,7 +392,9 @@ const focus = new Map<string, Focus>([
   ["mailspring-check-recipients", [1, 50, 50]],
   ["mailspring:split-inbox", [1, 50, 50]],
   ["mailspring:check-recipients", [1, 50, 50]],
-  ["figcraft:original-tabs", [2, 0, 0]],
+  ["figcraft:original-tabs", [2.3, 0, 0]],
+  ["appflowy:agent-mentions", [1.18, 28, 76]],
+  ["ghostty:fix-this-error", [1.45, 50, 12]],
   ["inbox", [2.4, 50, 50]],
   ["sidebar", [3, 0, 0]],
   ["rows", [2.8, 0, 5]],
@@ -409,31 +411,45 @@ export function StoreScreenshot({
   badge?: ReactNode;
   alt: string;
 }) {
-  const [zoom, x, y] = focus.get(modId ?? "") ?? [1, 50, 0];
-  const point = x + "% " + y + "%";
   return (
     <span className={styles.featureFrame} data-mod={modId}>
       <span className={styles.capture}>
-        <img
-          src={src}
-          alt={alt}
-          className={cn(
-            "size-full",
-            modId &&
-              modId !== "super-productivity-freshstart" &&
-              modId !== "local-assistant-mentions" &&
-              modId !== "browser-element-picker"
-              ? "object-cover"
-              : "object-contain",
-          )}
-          style={{
-            objectPosition: point,
-            transformOrigin: point,
-            transform: "scale(" + zoom + ")",
-          }}
-        />
+        <StoreScreenshotImage src={src} modId={modId} alt={alt} />
       </span>
       {badge}
     </span>
+  );
+}
+
+export function StoreScreenshotImage({
+  src,
+  modId,
+  alt,
+}: {
+  src: string;
+  modId?: string | undefined;
+  alt: string;
+}) {
+  const [zoom, x, y] = focus.get(modId ?? "") ?? [1, 50, 0];
+  const point = x + "% " + y + "%";
+  return (
+    <img
+      src={src}
+      alt={alt}
+      className={cn(
+        "size-full",
+        modId &&
+          modId !== "super-productivity-freshstart" &&
+          modId !== "local-assistant-mentions" &&
+          modId !== "browser-element-picker"
+          ? "object-cover"
+          : "object-contain",
+      )}
+      style={{
+        objectPosition: point,
+        transformOrigin: point,
+        transform: "scale(" + zoom + ")",
+      }}
+    />
   );
 }

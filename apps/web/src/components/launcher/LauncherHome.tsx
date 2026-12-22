@@ -604,7 +604,6 @@ function Detail({
       <RequiresAccount app={app} />
       <StoreCapability app={app} importing={!installed && canImportEditor(app)} />
       <AppDetailTabs
-        app={app}
         name={app.name}
         mods={
           <AppDetailMods

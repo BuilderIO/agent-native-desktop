@@ -367,12 +367,12 @@ const summaries = new Map([
   ["mail-unanswered-questions", msg("Spot questions your draft hasn’t answered.")],
   ["content-promise-checklist", msg("Turn promises in your note into a checklist.")],
   ["local-assistant-mentions", msg("Mention an assistant in a Docs comment.")],
-  ["original-tabs", msg("Open each file in its own launcher tab.")],
+  ["original-tabs", msg("Use one tab bar for your FigCraft files and other apps.")],
   ["independent-theme", msg("Match the launcher’s light or dark theme.")],
   ["agent-mentions", msg("Tag an agent in a canvas comment.")],
   ["photocraft-agent-mentions", msg("Ask an agent about a selected layer.")],
   ["merge-review-draft-tray", msg("Find unsent review comments by file.")],
-  [appFlowyMentions.id, msg("Get answers beside your notes.")],
+  [appFlowyMentions.id, msg("Tag an agent in a note or a comment on selected text.")],
   [appFlowyMarkdown.id, msg("Keep headings, checklists, tables and code.")],
   ["appflowy-assistant", msg("Ask about selected text on a page.")],
   ["dbeaver-assistant", msg("Ask about selected SQL without running it.")],
@@ -703,6 +703,23 @@ function keyFor(id: string) {
   return undefined;
 }
 
+// One optional integration per app in the setup scroller. Built-in features are not installs.
+const recommended = new Set([
+  "original-tabs",
+  "photocraft:agent-mentions",
+  "ghostty-fix-this-error",
+  appFlowyMentions.id,
+  "excalidraw-agent-mentions",
+  "pdfcraft-agent-mentions",
+  "openpencil-agent-mentions",
+  "openslide-agent-mentions",
+  "univer-agent-mentions",
+]);
+
+export function recommendedMod(id: string) {
+  return (recommended.has(id) || recommended.has(keyFor(id) ?? "")) && !!modImages(id).length;
+}
+
 export function modDescription(id: string) {
   const key = keyFor(id) ?? id;
   return descriptionFor(key) ?? packaged.get(key)?.description;
@@ -755,6 +772,7 @@ export function modImages(id: string): readonly string[] {
   );
   // Lead with the feature in use, before the empty composer or setup view.
   switch (key) {
+    case "original-tabs": // Two files beside another app in the same tab bar.
     case "mail-compose-dock":
     case "mail-priority-inbox":
     case "mail-split-pane":

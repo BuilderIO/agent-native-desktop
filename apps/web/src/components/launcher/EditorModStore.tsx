@@ -9,7 +9,6 @@ import { ShareIcon, CheckIcon } from "lucide-react";
 import { isExternalNativeApp } from "./nativeExternalClient";
 import { useAppFlowyDetailMods } from "./AppFlowySurface";
 import { useDBeaverDetailMods } from "./DBeaverSurface";
-import { AgentNativeIntegration } from "./AgentNativeIntegration";
 import { NativePaneAction } from "./NativeReloadBar";
 import { CustomizationPrompt } from "./SetupComposer";
 import type { SetupSubmission } from "./useSourceChat";
@@ -44,7 +43,7 @@ import {
   toggleMod,
   useLibrary,
 } from "./library";
-import { modSummary } from "./ModArtwork";
+import { modSummary, recommendedMod } from "./ModArtwork";
 import { hasPendingGets } from "./reviewedGetQueue";
 import { usePaging } from "./FeaturedRail";
 import { ModCard, ModCollection, ModGrid, isPromoTile } from "./ModCard";
@@ -249,15 +248,20 @@ export function EditorModStore(props: Props & { fullPane?: boolean }) {
   // Keep one keyed list as a card moves from Get to Installed.
   const cardsInOrder: ReactNode[] = [];
   const installedCards: ReactNode[] = [];
-  const group = (installed: boolean) => (installed && !steps ? installedCards : cardsInOrder);
+  const featured: ReactNode[] = [];
+  const group = (installed: boolean, promoId: string) => {
+    if (!steps) return installed ? installedCards : cardsInOrder;
+    return recommendedMod(promoId) ? featured : cardsInOrder;
+  };
   for (const choice of recommendations) {
     const install = library.installed[app.id];
-    group(!!install && runtimeModEnabled(choice.mod, install.mods)).push(
-      <EditorRecommendation key={choice.mod.id} sidebar appId={app.id} choice={choice} />,
-    );
+    group(
+      !!install && runtimeModEnabled(choice.mod, install.mods),
+      app.id + ":" + choice.mod.id,
+    ).push(<EditorRecommendation key={choice.mod.id} sidebar appId={app.id} choice={choice} />);
   }
   for (const row of results) {
-    group(row.item.installed).push(
+    group(row.item.installed, row.promoId).push(
       <SidebarModCard
         hideReopen={hideReopen}
         key={row.item.id}
@@ -269,7 +273,7 @@ export function EditorModStore(props: Props & { fullPane?: boolean }) {
   }
   if (!external || steps) {
     for (const mod of hostResults) {
-      group(mod.installed).push(
+      group(mod.installed, app.id + ":" + mod.id).push(
         <NativeModCard
           key={mod.id}
           sidebar
@@ -280,6 +284,7 @@ export function EditorModStore(props: Props & { fullPane?: boolean }) {
       );
     }
   }
+  cardsInOrder.unshift(...featured);
   if (installedCards.length && cardsInOrder.length) {
     cardsInOrder.push(
       <h3
@@ -542,7 +547,7 @@ export function EditorModStore(props: Props & { fullPane?: boolean }) {
           <div data-store-steps="" className="mx-auto max-w-5xl px-4 py-5 @lg/native:px-8">
             <SetupNavigation id={app.id} />
             <Step number={1} done={!preparing}>
-              <div inert={editing} className="space-y-4">
+              <div inert={editing}>
                 <NativePaneAction
                   app={app}
                   state={host.nativeStatus}
@@ -551,7 +556,6 @@ export function EditorModStore(props: Props & { fullPane?: boolean }) {
                   open={onGoToApp}
                   restoring={restoring}
                 />
-                <AgentNativeIntegration app={app} />
               </div>
             </Step>
             {hasChoices && (

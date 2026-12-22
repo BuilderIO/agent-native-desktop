@@ -1,14 +1,6 @@
-import { AgentNativeIntegration } from "./AgentNativeIntegration";
 import { Tabs } from "@base-ui/react/tabs";
 import { useGT } from "gt-react";
-import {
-  type ComponentProps,
-  type ReactNode,
-  useContext,
-  useEffect,
-  useRef,
-  useState,
-} from "react";
+import { type ReactNode, useContext, useEffect, useRef, useState } from "react";
 import { StoreShare } from "./StoreShare";
 import { StoreTitle } from "./StoreTitle";
 
@@ -33,12 +25,10 @@ const smooth = () =>
   matchMedia("(prefers-reduced-motion: reduce)").matches ? ("auto" as const) : ("smooth" as const);
 
 export function AppDetailTabs({
-  app,
   name,
   children,
   mods,
 }: {
-  app?: ComponentProps<typeof AgentNativeIntegration>["app"];
   name: string;
   children: ReactNode;
   mods: ReactNode;
@@ -106,7 +96,6 @@ export function AppDetailTabs({
       onValueChange={(next) => go(next === "mods" ? "mods" : "overview")}
       className="group/detail space-y-5"
     >
-      {app && <AgentNativeIntegration app={app} showMods={() => go("mods")} />}
       <div ref={root} className={`sticky top-0 z-20 -mb-1 bg-background py-2 ${whileModOpen}`}>
         <Tabs.List
           aria-label={name}

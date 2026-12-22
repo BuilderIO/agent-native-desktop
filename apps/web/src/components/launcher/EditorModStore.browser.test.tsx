@@ -86,6 +86,36 @@ function choices(appId: string, count: number): ReviewedMod[] {
   }));
 }
 
+it.each([
+  ["figcraft", "Use Agent-Native tabs"],
+  ["photocraft", "Agent mentions for PhotoCraft"],
+  ["appflowy", "Agent mentions"],
+] as const)("shows one illustrated recommendation first in the %s setup rail", async (id, name) => {
+  const app = editors.find((entry) => entry.id === id)!;
+  source.mockReset().mockImplementation(async () => ({
+    appflowy: { supported: true, installed: false, source: null, version: null },
+    reviewedStatus: { items: [], busy: false, canRetry: false },
+  }));
+  await using screen = await render(
+    <GTProvider translations={{ en: {} }} locale="en">
+      <EditorModStore fullPane preparing={app} />
+    </GTProvider>,
+  );
+  const rail = screen.getByRole("region", { name: app.name + " mods" });
+  await expect.element(rail.getByText("Recommended", { exact: true })).toBeVisible();
+  const card = rail.getByRole("article", { name, exact: true });
+  expect(rail.element().firstElementChild).toBe(card.element());
+  expect(card.element().querySelector("[data-mod-summary]")?.textContent).toBeTruthy();
+  const image = card.element().querySelector<HTMLImageElement>("img:not([width])")!;
+  await image.decode();
+  expect(image.naturalWidth).toBeGreaterThan(200);
+  await button(name).click();
+  await expect.element(screen.getByRole("group", { name: "Screenshots" })).toBeVisible();
+  await expect.element(button("Get " + name)).toBeVisible();
+  await button("Back to mods").click();
+  await expect.element(button(name)).toHaveFocus();
+});
+
 it.each(["editor", "install"])(
   "offers search at eight mods and clears a hidden filter in the %s pane",
   async (pane) => {
