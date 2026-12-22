@@ -1,4 +1,3 @@
-// @effect-diagnostics globalTimers:off -- Serialized DOM guest code has no Effect runtime.
 import type { workspaceAppScreen } from "./workspaceAppScreen";
 
 type TrackedGuest = Window & {

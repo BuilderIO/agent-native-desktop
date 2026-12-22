@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Disposable built guest for activation checks.
+// oxlint-disable effecttsgo/node-builtin-import -- Disposable built guest for activation checks.
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";

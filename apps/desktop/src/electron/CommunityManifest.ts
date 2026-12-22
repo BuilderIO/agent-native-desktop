@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Reads an untrusted checkout with no-follow, size-limited file access.
+// oxlint-disable effecttsgo/node-builtin-import -- Reads an untrusted checkout with no-follow, size-limited file access.
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
 

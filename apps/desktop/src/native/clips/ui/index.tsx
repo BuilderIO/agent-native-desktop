@@ -1,4 +1,4 @@
-// @effect-diagnostics globalTimers:off -- Poll TCC only while the recorder permission banner is up.
+// oxlint-disable effecttsgo/global-timers -- Poll TCC only while the recorder permission banner is up.
 import { SettingsRoot } from "./settings/SettingsRoot.tsx";
 import { SignInRoot } from "./settings/SignInRoot.tsx";
 import { Bubble } from "./overlays/bubble.tsx";

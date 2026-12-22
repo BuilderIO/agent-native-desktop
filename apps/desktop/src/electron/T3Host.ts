@@ -1,6 +1,6 @@
-// @effect-diagnostics nodeBuiltinImport:off -- The standalone release needs a real executable, adjacent assets and lifecycle signals.
-// @effect-diagnostics globalDate:off -- Bounded polling for a leftover server runs outside any Effect fiber.
-// @effect-diagnostics globalTimers:off -- Startup waits and leftover polling run at a child process boundary outside any Effect fiber.
+// oxlint-disable effecttsgo/node-builtin-import -- The standalone release needs a real executable, adjacent assets and lifecycle signals.
+// oxlint-disable effecttsgo/global-date -- Bounded polling for a leftover server runs outside any Effect fiber.
+// oxlint-disable effecttsgo/global-timers -- Startup waits and leftover polling run at a child process boundary outside any Effect fiber.
 import * as NodeSqlite from "node:sqlite";
 import { isObject } from "effect/Predicate";
 import { directory as checkDirectory, readJson } from "./SourceModStore.ts";
@@ -46,7 +46,7 @@ const execFile = NodeUtil.promisify(NodeChildProcess.execFile);
 export type T3LaunchFailure = "already-running" | "exited" | "timeout";
 
 /** A T3 start failure with a short summary and a bounded, scrubbed detail that is safe to show or share. */
-// @effect-diagnostics-next-line extendsNativeError:off - crosses the desktop IPC boundary as a plain Error with a failure code.
+// oxlint-disable-next-line effecttsgo/extends-native-error -- crosses the desktop IPC boundary as a plain Error with a failure code.
 export class T3LaunchError extends Error {
   readonly code: T3LaunchFailure;
   readonly detail: string;
@@ -317,7 +317,7 @@ async function runtimeFor(
     NodePath.join(base, `.install-${process.pid}-`),
   );
   const archive = NodePath.join(scratch.path, "release.tar.gz");
-  // @effect-diagnostics-next-line globalFetch:off -- Public release download without Electron cookies.
+  // oxlint-disable-next-line effecttsgo/global-fetch -- Public release download without Electron cookies.
   const response = await fetch(spec.archive, {
     credentials: "omit",
     signal: AbortSignal.any([signal, AbortSignal.timeout(180_000)]),

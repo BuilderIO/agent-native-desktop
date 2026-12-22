@@ -1,4 +1,3 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Build-time import of the public Agent-Native source snapshot.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";

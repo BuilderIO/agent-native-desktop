@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - Tests inspect real temp files/symlinks via node:fs/promises.
+// oxlint-disable effecttsgo/node-builtin-import -- Tests inspect real temp files/symlinks via node:fs/promises.
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
 

@@ -21,7 +21,7 @@ it.each([
   ["Open data source", false, undefined, 2],
 ])(
   "classifies the visible click %s",
-  async (label, allowed, role: string | undefined = undefined, copies = 1, app = "analytics") => {
+  async (label, allowed, role?: string, copies = 1, app = "analytics") => {
     class Element {
       innerText = label;
       getAttribute(name: string) {

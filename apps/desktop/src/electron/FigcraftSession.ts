@@ -182,7 +182,7 @@ function installSession(origin: string) {
   function keyFor(id: number): string {
     const existing = idToKey.get(id);
     if (existing) return existing;
-    // @effect-diagnostics-next-line globalDate:off -- Local per-session key uniqueness inside guest iframe.
+    // oxlint-disable-next-line effecttsgo/global-date -- Local per-session key uniqueness inside guest iframe.
     const created = `doc-${Date.now().toString(36)}-${nextKey++}`;
     idToKey.set(id, created);
     return created;
@@ -280,7 +280,7 @@ function installSession(origin: string) {
             key,
             name,
             data: out.data,
-            // @effect-diagnostics-next-line globalDate:off -- Timestamp metadata for local IndexedDB snapshot.
+            // oxlint-disable-next-line effecttsgo/global-date -- Timestamp metadata for local IndexedDB snapshot.
             updatedAt: Date.now(),
           });
         }

@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Reusable synthetic E2E verifier for LocalWeb apps in an isolated temp profile.
+// oxlint-disable effecttsgo/node-builtin-import -- Reusable synthetic E2E verifier for LocalWeb apps in an isolated temp profile.
 import * as NodeCrypto from "node:crypto";
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
@@ -77,7 +77,7 @@ const sha256 = (value: string) =>
   NodeCrypto.createHash("sha256").update(value, "utf8").digest("hex");
 
 async function fetchText(url: string, headers: Readonly<Record<string, string>> = {}) {
-  // @effect-diagnostics-next-line globalFetch:off -- Talks only to our own 127.0.0.1 LocalWebGateway instance.
+  // oxlint-disable-next-line effecttsgo/global-fetch -- Talks only to our own 127.0.0.1 LocalWebGateway instance.
   const response = await fetch(url, { headers, redirect: "manual", credentials: "omit" });
   return { status: response.status, body: await response.text() };
 }
@@ -100,7 +100,7 @@ export async function verifyLocalWebE2e(
 ): Promise<LocalWebE2eEvidence> {
   const { manifest, evidenceDir } = options;
   const signal = options.signal ?? new AbortController().signal;
-  // @effect-diagnostics-next-line globalDate:off -- Records real E2E receipt timestamp outside an Effect runtime.
+  // oxlint-disable-next-line effecttsgo/global-date -- Records real E2E receipt timestamp outside an Effect runtime.
   const startedAt = new Date().toISOString();
   const customCss = options.customCss ?? DEFAULT_CUSTOM_CSS;
   const customJs = options.customJs ?? DEFAULT_CUSTOM_JS;
@@ -238,7 +238,7 @@ export async function verifyLocalWebE2e(
       version: manifest.version,
       transport: manifest.run.transport ?? "socket",
       startedAt,
-      // @effect-diagnostics-next-line globalDate:off -- Records real E2E receipt timestamp outside an Effect runtime.
+      // oxlint-disable-next-line effecttsgo/global-date -- Records real E2E receipt timestamp outside an Effect runtime.
       completedAt: new Date().toISOString(),
       starterModIds: starterMods.map((mod) => mod.id),
       steps: {

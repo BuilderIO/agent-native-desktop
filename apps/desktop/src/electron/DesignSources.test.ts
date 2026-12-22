@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Read the same patches that Desktop bundles.
+// oxlint-disable effecttsgo/node-builtin-import -- Read the same patches that Desktop bundles.
 import { editorSourceById } from "@agent-native/shell/editorSources";
 import { packageForPatch } from "@agent-native/shell/sourcePackages";
 import * as NodeFS from "node:fs";

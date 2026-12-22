@@ -1,5 +1,5 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Resolve packaged helper assets beside the recorder preload.
-// @effect-diagnostics globalTimers:off -- Bound the explicit OS registration probe, without retrying it.
+// oxlint-disable effecttsgo/node-builtin-import -- Resolve packaged helper assets beside the recorder preload.
+// oxlint-disable effecttsgo/global-timers -- Bound the explicit OS registration probe, without retrying it.
 import * as NodePath from "node:path";
 import * as Electron from "electron";
 import { MacPermissionHelper } from "../../permissions/MacPermissionHelper.ts";

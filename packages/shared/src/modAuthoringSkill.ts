@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Desktop and the bundled server read the same small, immutable resource.
+// oxlint-disable effecttsgo/node-builtin-import -- Desktop and the bundled server read the same small, immutable resource.
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 

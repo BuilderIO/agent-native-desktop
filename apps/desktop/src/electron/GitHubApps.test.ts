@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Exercise cloning against real, disposable git repositories and fake CLIs.
+// oxlint-disable effecttsgo/node-builtin-import -- Exercise cloning against real, disposable git repositories and fake CLIs.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";

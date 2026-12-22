@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Drives real loopback servers and processes to prove the port-ownership check.
+// oxlint-disable effecttsgo/node-builtin-import -- Drives real loopback servers and processes to prove the port-ownership check.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";

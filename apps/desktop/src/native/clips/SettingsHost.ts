@@ -1,4 +1,3 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Main owns the scoped recorder settings file.
 import * as Electron from "electron";
 import {
   createSettingsBackend,

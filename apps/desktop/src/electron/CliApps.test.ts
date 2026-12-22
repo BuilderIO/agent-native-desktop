@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Isolated old an-mod installs with real filesystem links and published refs.
+// oxlint-disable effecttsgo/node-builtin-import -- Isolated old an-mod installs with real filesystem links and published refs.
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as NodeCrypto from "node:crypto";
 import * as NodeFSP from "node:fs/promises";

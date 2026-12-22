@@ -1,5 +1,5 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Runs a stand-in app from a disposable folder, the way a launch does.
-// @effect-diagnostics globalFetch:off -- The test calls the loopback gateway the way the app's own tab does.
+// oxlint-disable effecttsgo/node-builtin-import -- Runs a stand-in app from a disposable folder, the way a launch does.
+// oxlint-disable effecttsgo/global-fetch -- The test calls the loopback gateway the way the app's own tab does.
 import * as NodeCrypto from "node:crypto";
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";

@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off globalTimers:off - The loopback server is main-process only and tracks its own request lifetime.
+// oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-timers -- The loopback server is main-process only and tracks its own request lifetime.
 import * as NodeCrypto from "node:crypto";
 import * as NodeFSP from "node:fs/promises";
 import * as NodeHttp from "node:http";

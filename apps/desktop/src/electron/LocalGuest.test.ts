@@ -1,4 +1,3 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Fake Electron sessions record the handlers each guest registers.
 import * as NodeEvents from "node:events";
 import { beforeEach, expect, it, vi } from "vite-plus/test";
 import { createLocalTab } from "./LocalTab.ts";

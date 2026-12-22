@@ -1,4 +1,3 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Exercise exactly the code shipped to each isolated editor.
 import * as NodeVM from "node:vm";
 import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
 import { artcraftCatalog } from "@agent-native/shell/artcraftCatalog";

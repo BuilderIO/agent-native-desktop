@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Exercise real cache files in disposable profiles.
+// oxlint-disable effecttsgo/node-builtin-import -- Exercise real cache files in disposable profiles.
 import { t3Guest } from "@agent-native/shell/t3Guest";
 import * as NodeChildProcess from "node:child_process";
 import * as NodeCrypto from "node:crypto";

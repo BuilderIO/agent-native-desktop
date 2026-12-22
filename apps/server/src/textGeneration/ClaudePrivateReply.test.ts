@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - Reads what the stand-in claude binary recorded.
+// oxlint-disable effecttsgo/node-builtin-import -- Reads what the stand-in claude binary recorded.
 import * as NodeFS from "node:fs";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { it } from "@effect/vitest";

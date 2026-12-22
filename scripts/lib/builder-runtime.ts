@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off globalFetch:off globalConsole:off -- Packaging downloads and verifies the pinned Builder.io runtime; it holds no credentials and reads only the public registry.
+// oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-fetch, effecttsgo/global-console -- Packaging downloads and verifies the pinned Builder.io runtime; it holds no credentials and reads only the public registry.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeCrypto from "node:crypto";
 import * as NodeFSP from "node:fs/promises";

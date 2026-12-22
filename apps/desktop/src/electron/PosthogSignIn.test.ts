@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off globalFetch:off -- Real loopback sockets, a temporary launcher cache and a real hash for PKCE.
+// oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-fetch -- Real loopback sockets, a temporary launcher cache and a real hash for PKCE.
 // Synthetic end to end: a fake PostHog region (metadata, registration, authorize, token, refresh,
 // revoke and a scope-checked API) stands in for the cloud. Nothing here reaches the real service.
 import * as NodeCrypto from "node:crypto";

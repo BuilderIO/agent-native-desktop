@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - Exercises native path selection without Electron.
+// oxlint-disable effecttsgo/node-builtin-import -- Exercises native path selection without Electron.
 import { test } from "vite-plus/test";
 import * as NodeAssert from "node:assert/strict";
 import * as NodePath from "node:path";

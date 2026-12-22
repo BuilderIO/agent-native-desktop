@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Real launch of the pinned Syncthing release in a throwaway profile.
+// oxlint-disable effecttsgo/node-builtin-import -- Real launch of the pinned Syncthing release in a throwaway profile.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";

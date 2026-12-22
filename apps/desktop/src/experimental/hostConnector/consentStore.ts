@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Experimental host connector persists scoped per-host consent locally.
+// oxlint-disable effecttsgo/node-builtin-import -- Experimental host connector persists scoped per-host consent locally.
 import * as NodeCrypto from "node:crypto";
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";

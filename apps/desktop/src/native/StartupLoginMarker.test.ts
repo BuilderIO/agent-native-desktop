@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from "vite-plus/test";
-// @effect-diagnostics nodeBuiltinImport:off -- These adapter tests exercise real filesystem modes, failed replacements and completed writes before the OS callback.
+// oxlint-disable effecttsgo/node-builtin-import -- These adapter tests exercise real filesystem modes, failed replacements and completed writes before the OS callback.
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";

@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Main owns the scoped local feature-config file.
+// oxlint-disable effecttsgo/node-builtin-import -- Main owns the scoped local feature-config file.
 // Local Clips feature-config store.
 //
 // Mirrors the source tray app's `app_data_dir/feature-config.json`

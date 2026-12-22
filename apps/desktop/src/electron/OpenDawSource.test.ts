@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Serve fixture files through the same verified asset reader as Electron.
+// oxlint-disable effecttsgo/node-builtin-import -- Serve fixture files through the same verified asset reader as Electron.
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";

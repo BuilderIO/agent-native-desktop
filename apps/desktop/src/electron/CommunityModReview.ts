@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Keep only queue receipts beside the launcher's local editions.
+// oxlint-disable effecttsgo/node-builtin-import -- Keep only queue receipts beside the launcher's local editions.
 import * as NodeCrypto from "node:crypto";
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";

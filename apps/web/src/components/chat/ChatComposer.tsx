@@ -3637,6 +3637,9 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       questionAttachmentTarget,
       attachmentDraftTarget,
       fileStagingLimit,
+      existingAttachmentNames: activeEditingQueuedAttachments?.map(
+        ({ attachment }) => attachment.name,
+      ),
       promptRef,
       composerImagesRef,
       composerFilesRef,

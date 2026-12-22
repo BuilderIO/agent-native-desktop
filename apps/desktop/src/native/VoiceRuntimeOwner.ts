@@ -1,4 +1,4 @@
-// @effect-diagnostics globalTimers:off - The main-process owner tracks session cookies and its runtime lifetime.
+// oxlint-disable effecttsgo/global-timers -- The main-process owner tracks session cookies and its runtime lifetime.
 import * as Electron from "electron";
 
 // Scope comes from the registered main-owned session, not from the renderer.

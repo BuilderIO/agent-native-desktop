@@ -61,7 +61,7 @@ async function readEditors(window: BrowserWindow): Promise<UnsavedWork[] | null>
     const reply = await Promise.race([
       window.webContents.executeJavaScript(EDITOR_FRAMES_SCRIPT),
       new Promise<null>((resolve) => {
-        // @effect-diagnostics-next-line globalTimers:off - Bound a renderer query outside the Effect runtime.
+        // oxlint-disable-next-line effecttsgo/global-timers -- Bound a renderer query outside the Effect runtime.
         timer = setTimeout(() => resolve(null), QUERY_TIMEOUT_MS);
       }),
     ]);

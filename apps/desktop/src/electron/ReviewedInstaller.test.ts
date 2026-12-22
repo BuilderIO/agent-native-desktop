@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Exercise restart recovery in a temporary launcher profile.
+// oxlint-disable effecttsgo/node-builtin-import -- Exercise restart recovery in a temporary launcher profile.
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";

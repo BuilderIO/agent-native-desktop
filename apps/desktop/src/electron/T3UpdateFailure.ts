@@ -1,4 +1,4 @@
-// @effect-diagnostics globalConsole:off -- Electron main process diagnostic log outside Effect runtime.
+// oxlint-disable effecttsgo/global-console -- Electron main process diagnostic log outside Effect runtime.
 const generic = "Check your connection and save your changes, then try again.";
 
 // Messages the T3 update path writes itself are already plain English. Anything else

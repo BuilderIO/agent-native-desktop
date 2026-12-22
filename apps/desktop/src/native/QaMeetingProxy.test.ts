@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Create temporary macOS bundle fixtures for the real plist reader.
+// oxlint-disable effecttsgo/node-builtin-import -- Create temporary macOS bundle fixtures for the real plist reader.
 
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";

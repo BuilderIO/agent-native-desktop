@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Serves a SHA-verified Studio frontend edition on loopback while proxying only /api/* to the pinned HyperFrames server.
+// oxlint-disable effecttsgo/node-builtin-import -- Serves a SHA-verified Studio frontend edition on loopback while proxying only /api/* to the pinned HyperFrames server.
 import * as NodeFSP from "node:fs/promises";
 import * as NodeHttp from "node:http";
 import * as NodePath from "node:path";

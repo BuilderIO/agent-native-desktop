@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Experimental host connector discovers installed apps from the launcher profile.
+// oxlint-disable effecttsgo/node-builtin-import -- Experimental host connector discovers installed apps from the launcher profile.
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
 import { createBlenderApp, type BlenderStatus } from "../../electron/BlenderApp.ts";

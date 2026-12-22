@@ -1,5 +1,5 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Unit tests exercise temp directories and mocked dmg/codesign runners.
-// @effect-diagnostics globalTimers:off -- Helper pipe tests schedule short delays between stdin chunks.
+// oxlint-disable effecttsgo/node-builtin-import -- Unit tests exercise temp directories and mocked dmg/codesign runners.
+// oxlint-disable effecttsgo/global-timers -- Helper pipe tests schedule short delays between stdin chunks.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeCrypto from "node:crypto";
 import * as NodeFSP from "node:fs/promises";

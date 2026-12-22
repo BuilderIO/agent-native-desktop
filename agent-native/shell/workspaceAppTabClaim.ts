@@ -1,4 +1,3 @@
-// @effect-diagnostics globalFetch:off globalDate:off - Serialized guest code uses browser globals.
 import type { WorkspaceAppTabClaimResult } from "@t3tools/contracts";
 
 // Serialized into the guest; it must use only its arguments and browser globals.

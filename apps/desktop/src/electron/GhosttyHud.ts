@@ -1,7 +1,6 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Electron owns the macOS Ghostty HUD helper and floating panel.
-// @effect-diagnostics globalTimers:off -- Bounded startup handshake and SSE stream timeouts.
-// @effect-diagnostics globalDate:off -- Imperative Electron blur debounce window.
-// @effect-diagnostics globalFetch:off -- Talks to the local authenticated Agent Native backend over loopback.
+// oxlint-disable effecttsgo/node-builtin-import -- Electron owns the macOS Ghostty HUD helper and floating panel.
+// oxlint-disable effecttsgo/global-timers -- Bounded startup handshake and SSE stream timeouts.
+// oxlint-disable effecttsgo/global-date -- Imperative Electron blur debounce window.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";

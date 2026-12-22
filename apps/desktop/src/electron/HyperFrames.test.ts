@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Model Electron's real event lifecycle without starting a browser or downloading binaries.
+// oxlint-disable effecttsgo/node-builtin-import -- Model Electron's real event lifecycle without starting a browser or downloading binaries.
 import * as NodeEvents from "node:events";
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
@@ -158,14 +158,14 @@ it("serves a verified frontend edition through the loopback gateway and stops bo
   const gatewayOrigin = new URL(loadedUrl).origin;
   expect(createLocalTab).toHaveBeenLastCalledWith(gatewayOrigin);
 
-  // @effect-diagnostics-next-line globalFetch:off -- Verify live gateway serves the edition shell before close.
+  // oxlint-disable-next-line effecttsgo/global-fetch -- Verify live gateway serves the edition shell before close.
   const res = await fetch(`${gatewayOrigin}/`);
   expect(res.status).toBe(200);
   expect(await res.text()).toContain("edition");
 
   await studio.close();
   expect(server.stop).toHaveBeenCalledOnce();
-  // @effect-diagnostics-next-line globalFetch:off -- Confirm gateway listener closed along with the pinned server.
+  // oxlint-disable-next-line effecttsgo/global-fetch -- Confirm gateway listener closed along with the pinned server.
   await expect(fetch(`${gatewayOrigin}/`)).rejects.toThrow();
 });
 

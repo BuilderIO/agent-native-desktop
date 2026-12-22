@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Private sibling of the per-launch code-server socket.
+// oxlint-disable effecttsgo/node-builtin-import -- Private sibling of the per-launch code-server socket.
 import * as NodeHttp from "node:http";
 import * as NodeCrypto from "node:crypto";
 

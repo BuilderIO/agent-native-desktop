@@ -1,4 +1,4 @@
-// @effect-diagnostics globalDate:off -- the generated titles carry a fixed date so the table is stable.
+// oxlint-disable effecttsgo/global-date -- the generated titles carry a fixed date so the table is stable.
 import { describe, expect, it } from "vite-plus/test";
 import { buildCaptureTitle } from "./CaptureTitle.ts";
 

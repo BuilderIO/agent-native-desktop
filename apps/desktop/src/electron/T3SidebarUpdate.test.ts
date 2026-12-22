@@ -1,4 +1,3 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Run only the generated bootstrap against fake Electron and Launch Services.
 import * as NodeVM from "node:vm";
 import { expect, it, vi } from "vite-plus/test";
 import { bindSidebarUpdate, sidebarUpdate, standaloneUpdateScript } from "./T3SidebarUpdate.ts";

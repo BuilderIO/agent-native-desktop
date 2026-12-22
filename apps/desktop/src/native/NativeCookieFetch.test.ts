@@ -1,4 +1,3 @@
-// @effect-diagnostics nodeBuiltinImport:off - Exercises the shipped native HTTP broker protocol.
 import * as NodeEvents from "node:events";
 import { expect, it, vi } from "vite-plus/test";
 import { createNativeCookieFetch } from "./NativeCookieFetch.ts";

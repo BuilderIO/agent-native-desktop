@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Generating a real macOS bundle needs file copies, hashes and the system signing tools.
+// oxlint-disable effecttsgo/node-builtin-import -- Generating a real macOS bundle needs file copies, hashes and the system signing tools.
 import * as NodeTimersPromises from "node:timers/promises";
 import { guestIcon, t3Guest } from "@agent-native/shell/t3Guest";
 import * as HostProcess from "@t3tools/shared/HostProcess";

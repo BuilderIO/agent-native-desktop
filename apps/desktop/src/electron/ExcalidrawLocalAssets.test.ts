@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Unit tests for temporary dist asset localization.
+// oxlint-disable effecttsgo/node-builtin-import -- Unit tests for temporary dist asset localization.
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";

@@ -36,7 +36,7 @@ export interface AnthropicErrorPayload {
   readonly code?: string;
 }
 
-// @effect-diagnostics-next-line extendsNativeError:off - thrown through the HTTP proxy path outside Effect failure channels.
+// oxlint-disable-next-line effecttsgo/extends-native-error -- thrown through the HTTP proxy path outside Effect failure channels.
 export class BuilderProxyError extends Error {
   readonly errorType: AnthropicErrorType;
   readonly status: number;

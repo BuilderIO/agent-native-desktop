@@ -1,7 +1,7 @@
 // Fails when source, .env.example or a workflow that runs in this fork can send usage data or
 // identifiers to upstream T3 (pingdotgg/t3code) or a third-party telemetry service.
 // Exit codes: 0 clean, 1 violations found, 2 could not scan (never a silent pass).
-// @effect-diagnostics nodeBuiltinImport:off globalConsole:off - A one-shot CI check; synchronous Node APIs keep it small.
+// oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-console -- A one-shot CI check; synchronous Node APIs keep it small.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
 

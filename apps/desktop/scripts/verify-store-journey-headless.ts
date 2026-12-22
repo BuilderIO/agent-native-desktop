@@ -1,18 +1,6 @@
 #!/usr/bin/env node
-// @effect-diagnostics nodeBuiltinImport:off -- Standalone hidden real-Electron QA verifier runs directly under Node.
-// @effect-diagnostics globalDate:off -- Verifier records timestamps and bounded deadlines.
-// @effect-diagnostics globalTimers:off -- Verifier waits on CDP/UI readiness with bounded timeouts.
-// @effect-diagnostics globalConsole:off -- Verifier reports structured pass/fail lines to stdout/stderr.
-// Zero-focus-stealing real-Electron Store journey verifier.
-// Boots the real Electron app in --agent-native-background-proof + --agent-native-proof-qa mode
-// against a private temp proof root (never touching ~/.agent-native-desktop or ~/.t3) and exercises
-// the real preload/IPC/renderer seam with zero sourceClient/library mocks.
-//
-// Example:
-//   node apps/desktop/scripts/verify-store-journey-headless.ts --app figcraft --artifacts-dir /tmp/qa-store
-//
-// `--app all` requests Get on every free, signed-out Get card the Store renders on this host (no hand-kept list),
-// dismisses each request, checks nothing installs or replays, and reopens cold once at the end.
+// Boots real Electron in background-proof QA mode against a private temp root (never ~/.t3 or ~/.agent-native-desktop).
+// Example: node apps/desktop/scripts/verify-store-journey-headless.ts --app figcraft --artifacts-dir /tmp/qa-store
 import * as NodeChildProcess from "node:child_process";
 import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";

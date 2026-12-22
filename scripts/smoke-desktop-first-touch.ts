@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off globalConsole:off
+// oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-console -- boundary requires this outside Effect
 // Boots a packaged desktop app on an empty profile, as a first-time user gets it, and checks the
 // first-touch contract: the app keeps its Dock tile, shows only the Clips menu bar item until the
 // Meetings lab is turned on, marks app sessions as the desktop app (the marker the app server keys

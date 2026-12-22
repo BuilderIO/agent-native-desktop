@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Run the JS added by each pinned source patch.
+// oxlint-disable effecttsgo/node-builtin-import -- Run the JS added by each pinned source patch.
 import * as NodeFS from "node:fs";
 import * as NodeVM from "node:vm";
 import { expect, it, vi } from "vite-plus/test";

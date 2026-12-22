@@ -5,7 +5,7 @@
 // issue on Z". They used to name another project: a newer playbook fetched from that project's `main`, a source clone
 // of that project, and a report filed into that project's tracker. Every prompt this build can emit must name our own
 // product and repo, and must never send a user's report to somebody else's tracker.
-// @effect-diagnostics nodeBuiltinImport:off
+// oxlint-disable effecttsgo/node-builtin-import -- boundary requires this outside Effect
 import * as NodeFS from "node:fs";
 
 import { expect, it } from "vite-plus/test";

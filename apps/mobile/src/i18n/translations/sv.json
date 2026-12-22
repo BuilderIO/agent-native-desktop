@@ -8504,7 +8504,6 @@
   "a1dbcb6bfbe48af8": ["Kunde inte skicka feedback till OpenAI.\n\n", ["errorMessage"]],
   "7c3356f5c9b20257": "<1 min",
   "99176868269d7231": "Mer",
-  "d45dc451f6f567a2": "Ordna",
   "9d8419ae066f8832": "Ändra ordning",
   "912fa18b4e5bb780": "Markera som ej klar",
   "1fd83569bffef27c": "Avsluta snooze",
@@ -14876,5 +14875,27 @@
   "06129d1522933cf8": "Anslut till Agent Native",
   "5b9d88836aabd696": "Ingen sparad kopia",
   "b80572d434e56793": "Fråga Mac",
-  "7825e9061a305487": ["Välj den Mac där du sparade ", ["app"], " i Agent Native."]
+  "7825e9061a305487": ["Välj den Mac där du sparade ", ["app"], " i Agent Native."],
+  "a5f87c8cf33a6fcb": "Ingen mikrofon hittades.",
+  "41c31c6ea26aba37": "Organisera",
+  "cdba86ce40c29852": "Lämna över",
+  "1957ad8996a70911": [
+    "I kö (#",
+    ["position"],
+    ", ",
+    [
+      "state",
+      "select",
+      {
+        "locked": "låst",
+        "mergeable": "redo att slås ihop",
+        "other": "väntar på kontroller",
+        "queued": "väntar",
+        "unmergeable": "kan inte slås ihop"
+      }
+    ],
+    ")"
+  ],
+  "c868b348e6b2f4b0": "Ta bort från kön",
+  "a8edc9a3b31cf829": "Ta bort från kön?"
 }

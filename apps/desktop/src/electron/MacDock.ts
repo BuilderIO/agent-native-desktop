@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- macOS Dock preferences belong to the logged-in user.
+// oxlint-disable effecttsgo/node-builtin-import -- macOS Dock preferences belong to the logged-in user.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";

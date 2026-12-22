@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Unit tests exercise synthetic temp directories for Lapce and CodeEdit manifests.
+// oxlint-disable effecttsgo/node-builtin-import -- Unit tests exercise synthetic temp directories for Lapce and CodeEdit manifests.
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";

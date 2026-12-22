@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Disk-backed Pireel media handler for the managed Electron session.
+// oxlint-disable effecttsgo/node-builtin-import -- Disk-backed Pireel media handler for the managed Electron session.
 import * as NodeCrypto from "node:crypto";
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
@@ -320,7 +320,7 @@ export function createPireelMedia(dirRaw: string): (request: Request) => Promise
         source: "local",
         width: boundedNumber(body.width),
         height: boundedNumber(body.height),
-        // @effect-diagnostics-next-line globalDate:off -- Pireel sorts library imports by their local wall-clock time.
+        // oxlint-disable-next-line effecttsgo/global-date -- Pireel sorts library imports by their local wall-clock time.
         created_at: Date.now(),
       };
       try {

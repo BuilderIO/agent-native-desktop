@@ -1,4 +1,4 @@
-// @effect-diagnostics globalTimers:off -- Read permission changes only while owned native surfaces exist.
+// oxlint-disable effecttsgo/global-timers -- Read permission changes only while owned native surfaces exist.
 import type * as Electron from "electron";
 import {
   bootMeetingAuxiliary,

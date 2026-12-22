@@ -1,5 +1,5 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Exercise real Git checkouts, saved history across sessions and proposal files in disposable directories.
-// @effect-diagnostics globalDate:off -- History entries need explicit, increasing save times.
+// oxlint-disable effecttsgo/node-builtin-import -- Exercise real Git checkouts, saved history across sessions and proposal files in disposable directories.
+// oxlint-disable effecttsgo/global-date -- History entries need explicit, increasing save times.
 import { type EditorSourceSpec } from "@agent-native/shell/editorSources";
 import { t3Guest } from "@agent-native/shell/t3Guest";
 import * as NodeChildProcess from "node:child_process";

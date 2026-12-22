@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Native launch tests use disposable folders and a synthetic DMG.
+// oxlint-disable effecttsgo/node-builtin-import -- Native launch tests use disposable folders and a synthetic DMG.
 import * as NodeCrypto from "node:crypto";
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";

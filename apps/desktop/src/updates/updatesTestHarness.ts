@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - relaunch tests persist synchronously with node:fs.
+// oxlint-disable effecttsgo/node-builtin-import -- relaunch tests persist synchronously with node:fs.
 import * as NodeFS from "node:fs";
 import * as DesktopUpdateSafety from "./DesktopUpdateSafety.ts";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";

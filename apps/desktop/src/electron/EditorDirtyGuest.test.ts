@@ -1,4 +1,3 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Run the serialized guest script.
 import * as NodeVM from "node:vm";
 import { artcraftCatalog } from "@agent-native/shell/artcraftCatalog";
 import { expect, it } from "vite-plus/test";

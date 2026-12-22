@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Isolated real builds of upstream editors.
+// oxlint-disable effecttsgo/node-builtin-import -- Isolated real builds of upstream editors.
 import { editorSourceById } from "@agent-native/shell/editorSources";
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";

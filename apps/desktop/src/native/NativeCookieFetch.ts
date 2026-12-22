@@ -1,4 +1,4 @@
-// @effect-diagnostics globalDate:off globalTimers:off - This imperative Electron transport owns cancellable per-operation deadlines outside any Effect fiber.
+// oxlint-disable effecttsgo/global-date, effecttsgo/global-timers -- This imperative Electron transport owns cancellable per-operation deadlines outside any Effect fiber.
 import type { BrowserWindow, Session } from "electron";
 
 const DEFAULT_TIMEOUT_MS = 120_000;

@@ -39,7 +39,6 @@ import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 import type * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
-import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
 import * as HttpApiClient from "effect/http-api/HttpApiClient";
@@ -482,8 +481,8 @@ export const make = Effect.gen(function* () {
   // Absent in tests that build the relay alone; every thread then alerts as an ordinary one.
   const alwaysOnStore = yield* Effect.serviceOption(AlwaysOnStore);
   const signingKey = yield* EnvironmentSigningKey;
+  const httpClient = yield* HttpClient.HttpClient;
   const scope = yield* Effect.scope;
-  const fetch = yield* FetchHttpClient.Fetch;
   const startedAt = (yield* DateTime.now).epochMilliseconds;
   const catchUpRequests = yield* Queue.dropping<void>(1);
   const publishedStateByThreadRef = yield* Ref.make(new Map<ThreadId, string>());
@@ -535,11 +534,7 @@ export const make = Effect.gen(function* () {
     HttpApiClient.make(RelayApi, {
       baseUrl: relayConfig.url,
       transformClient: relayEnvironmentClient(relayConfig.environmentCredential),
-    }).pipe(
-      Effect.provide(
-        FetchHttpClient.layer.pipe(Layer.provide(Layer.succeed(FetchHttpClient.Fetch, fetch))),
-      ),
-    );
+    });
 
   let cachedRelayClient: Effect.Success<ReturnType<typeof makeRelayClient>> | undefined;
   let publishedRelayConfig: NonNullable<Effect.Success<typeof readRelayConfig>> | undefined;
@@ -1039,7 +1034,9 @@ export const make = Effect.gen(function* () {
         updatedAt: DateTime.formatIso(yield* DateTime.now),
         deepLink: `/threads/${encodeURIComponent(environmentId)}/${encodeURIComponent(input.threadId)}`,
       };
-      const relayClient = yield* makeRelayClient(relayConfig);
+      const relayClient = yield* makeRelayClient(relayConfig).pipe(
+        Effect.provideService(HttpClient.HttpClient, httpClient),
+      );
       const proof = yield* makePublishProof({
         relayIssuer: relayConfig.issuer,
         environmentId,

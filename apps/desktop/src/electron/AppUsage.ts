@@ -1,5 +1,5 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Share per-app use with an-mod without rewriting install manifests.
-// @effect-diagnostics globalDate:off -- The CLI reads ISO timestamps from Electron.
+// oxlint-disable effecttsgo/node-builtin-import -- Share per-app use with an-mod without rewriting install manifests.
+// oxlint-disable effecttsgo/global-date -- The CLI reads ISO timestamps from Electron.
 import * as NodeCrypto from "node:crypto";
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";

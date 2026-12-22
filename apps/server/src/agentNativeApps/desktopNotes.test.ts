@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Bind the synthetic Notes app to an ephemeral loopback port.
+// oxlint-disable effecttsgo/node-builtin-import -- Bind the synthetic Notes app to an ephemeral loopback port.
 import * as NodeHttp from "node:http";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";

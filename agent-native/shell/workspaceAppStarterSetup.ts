@@ -1,5 +1,3 @@
-// @effect-diagnostics globalFetch:off - Serialized guest code uses the signed-in browser session.
-
 export const DISPATCH_STARTER_SETUP_APPS = {
   "mail-priority-inbox": ["mail-2"],
   "mail-split-pane": ["mail-2"],

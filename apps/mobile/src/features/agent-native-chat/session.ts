@@ -23,7 +23,7 @@ export const AGENT_NATIVE_URL = "https://labs.agent-native.com/dispatch";
 const CHAT_PATH = "/_agent-native/agent-chat";
 const TOKEN_KEY = "agent-native-chat-session";
 
-// @effect-diagnostics-next-line extendsNativeError:off - surfaces to React callers as a native Error.
+// oxlint-disable-next-line effecttsgo/extends-native-error -- surfaces to React callers as a native Error.
 export class AgentNativeAuthError extends Error {}
 
 export const readToken = () => SecureStore.getItemAsync(TOKEN_KEY);

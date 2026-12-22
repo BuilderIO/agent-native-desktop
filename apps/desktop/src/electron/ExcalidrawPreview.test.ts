@@ -1,4 +1,3 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Run the serialized frame adapter in a separate realm.
 import * as NodeVM from "node:vm";
 import { afterEach, expect, it, vi } from "vite-plus/test";
 import { excalidrawGuestScript } from "./ExcalidrawGuest.ts";

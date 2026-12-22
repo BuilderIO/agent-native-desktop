@@ -1,4 +1,3 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Owned native-window lifecycle fixtures.
 import * as NodeEvents from "node:events";
 import type * as Electron from "electron";
 import { describe, expect, it, vi } from "vite-plus/test";

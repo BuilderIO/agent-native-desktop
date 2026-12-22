@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- A Mac app shortcut is a small applet compiled in the account's Applications folder.
+// oxlint-disable effecttsgo/node-builtin-import -- A Mac app shortcut is a small applet compiled in the account's Applications folder.
 import * as NodeCrypto from "node:crypto";
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";

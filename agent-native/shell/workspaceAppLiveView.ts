@@ -1,4 +1,3 @@
-// @effect-diagnostics globalConsole:off cryptoRandomUUID:off globalTimers:off - The guest logs only a random wake-up token, never pane data.
 export interface LivePaneSnapshot {
   readonly url: string;
   readonly title: string;

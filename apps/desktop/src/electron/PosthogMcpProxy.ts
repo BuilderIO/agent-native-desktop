@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- A loopback listener, a per-run secret and a discovery file.
+// oxlint-disable effecttsgo/node-builtin-import -- A loopback listener, a per-run secret and a discovery file.
 // Lets Claude and Codex use PostHog's MCP server with the sign-in Desktop already holds. The
 // providers get a loopback URL and nothing else: this process adds the bearer, refreshes it on a
 // 401, and never writes a token anywhere. Signed out, `/status` says so and the backend keeps the

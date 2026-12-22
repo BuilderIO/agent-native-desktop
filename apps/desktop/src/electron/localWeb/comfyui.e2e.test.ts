@@ -1,5 +1,5 @@
-// @effect-diagnostics globalFetch:off globalTimers:off -- Talks to the real app through its gateway.
-// @effect-diagnostics nodeBuiltinImport:off -- Real install and launch of the pinned ComfyUI in a throwaway profile.
+// oxlint-disable effecttsgo/global-fetch -- Talks to the real app through its gateway.
+// oxlint-disable effecttsgo/node-builtin-import -- Real install and launch of the pinned ComfyUI in a throwaway profile.
 import * as NodeAssert from "node:assert/strict";
 import * as NodeChildProcess from "node:child_process";
 import * as NodeCrypto from "node:crypto";

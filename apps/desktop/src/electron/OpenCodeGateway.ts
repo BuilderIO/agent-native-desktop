@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Loopback gateway in front of the pinned OpenCode server: it adds the server credential, so the page never holds it, and serves a kept frontend edition. Only this launch's host-held token opens it.
+// oxlint-disable effecttsgo/node-builtin-import -- Loopback gateway in front of the pinned OpenCode server: it adds the server credential, so the page never holds it, and serves a kept frontend edition. Only this launch's host-held token opens it.
 import * as NodeCrypto from "node:crypto";
 import * as NodeFSP from "node:fs/promises";
 import * as NodeHttp from "node:http";

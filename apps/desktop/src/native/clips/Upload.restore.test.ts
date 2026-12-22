@@ -1,4 +1,3 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Private local recovery fixtures.
 import { test } from "vite-plus/test";
 import * as NodeAssert from "node:assert/strict";
 import { createClipUpload, type ClipUploadCheckpoint } from "./Upload.ts";

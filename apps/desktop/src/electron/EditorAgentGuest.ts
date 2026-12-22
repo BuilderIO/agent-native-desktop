@@ -50,7 +50,7 @@ function installAgent(origin: string, id: string) {
   let lastRead: { part?: string; seen?: Map<string, string>; spent?: boolean } | undefined;
 
   function refresh() {
-    // @effect-diagnostics-next-line cryptoRandomUUID:off -- An unguessable per-frame capability for the private port.
+    // oxlint-disable-next-line effecttsgo/crypto-random-uuid -- An unguessable per-frame capability for the private port.
     target = crypto.randomUUID();
     port?.postMessage({ type: "canvas", target }, []);
   }
@@ -313,7 +313,7 @@ function installAgent(origin: string, id: string) {
         !api ||
         !target ||
         data.target !== target ||
-        // @effect-diagnostics-next-line globalDate:off -- The host and isolated frame compare wall-clock expiry.
+        // oxlint-disable-next-line effecttsgo/global-date -- The host and isolated frame compare wall-clock expiry.
         !(Date.now() < data.expires) ||
         !visible ||
         busy ||

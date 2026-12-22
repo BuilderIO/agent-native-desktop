@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Experimental host connector reads saved editor editions from the launcher profile.
+// oxlint-disable effecttsgo/node-builtin-import -- Experimental host connector reads saved editor editions from the launcher profile.
 import { editorSourceById } from "@agent-native/shell/editorSources";
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";

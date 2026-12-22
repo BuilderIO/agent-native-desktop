@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Reads the committed base patches.
+// oxlint-disable effecttsgo/node-builtin-import -- Reads the committed base patches.
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 import { editorSourceById } from "@agent-native/shell/editorSources";

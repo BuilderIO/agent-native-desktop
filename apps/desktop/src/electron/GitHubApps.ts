@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Untrusted GitHub source is fetched with git and the signed-in GitHub CLI, then published with atomic renames.
+// oxlint-disable effecttsgo/node-builtin-import -- Untrusted GitHub source is fetched with git and the signed-in GitHub CLI, then published with atomic renames.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeCrypto from "node:crypto";
 import * as NodeFSP from "node:fs/promises";

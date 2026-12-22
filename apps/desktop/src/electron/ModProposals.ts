@@ -1,5 +1,5 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Private local history, bounded proposal files and throwaway Git indexes.
-// @effect-diagnostics globalDate:off -- Local history entries record plain wall-clock save times.
+// oxlint-disable effecttsgo/node-builtin-import -- Private local history, bounded proposal files and throwaway Git indexes.
+// oxlint-disable effecttsgo/global-date -- Local history entries record plain wall-clock save times.
 import * as NodeCrypto from "node:crypto";
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";

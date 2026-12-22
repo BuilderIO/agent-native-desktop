@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Spawns the real stdio connector against a synthetic launcher profile.
+// oxlint-disable effecttsgo/node-builtin-import -- Spawns the real stdio connector against a synthetic launcher profile.
 import { type EditorSourceSpec } from "@agent-native/shell/editorSources";
 import * as NodeChildProcess from "node:child_process";
 import * as NodeCrypto from "node:crypto";

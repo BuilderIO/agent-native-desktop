@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- A downloaded package is materialized in a disposable folder so the offline package reader can check it.
+// oxlint-disable effecttsgo/node-builtin-import -- A downloaded package is materialized in a disposable folder so the offline package reader can check it.
 import * as NodeCrypto from "node:crypto";
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";

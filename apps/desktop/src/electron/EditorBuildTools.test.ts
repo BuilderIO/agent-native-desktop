@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Probe isolated fake toolchains in a temporary folder.
+// oxlint-disable effecttsgo/node-builtin-import -- Probe isolated fake toolchains in a temporary folder.
 import { editorSourceById } from "@agent-native/shell/editorSources";
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";

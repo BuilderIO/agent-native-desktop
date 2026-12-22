@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Build a real bundle from a disposable fake runtime and verify it with the system tools.
+// oxlint-disable effecttsgo/node-builtin-import -- Build a real bundle from a disposable fake runtime and verify it with the system tools.
 import * as NodeChildProcess from "node:child_process";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as NodeCrypto from "node:crypto";
@@ -389,7 +389,7 @@ require("node:http").createServer((_, res) => {
     ) as { stop: () => Promise<void> };
     const origin = await ready.promise;
     try {
-      // @effect-diagnostics-next-line globalFetch:off -- Read the live loopback fixture across edition switches.
+      // oxlint-disable-next-line effecttsgo/global-fetch -- Read the live loopback fixture across edition switches.
       const read = async () => (await fetch(origin)).text();
       const reopen = async (event: string) => {
         await app.listeners(event)[0]!();

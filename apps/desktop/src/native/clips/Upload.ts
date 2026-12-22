@@ -1,5 +1,5 @@
-// @effect-diagnostics globalTimers:off -- the source's chunk backoff is a plain timer in an injectable adapter.
-// @effect-diagnostics nodeBuiltinImport:off - Main owns recording identifiers; this injectable adapter has no Effect runtime.
+// oxlint-disable effecttsgo/global-timers -- the source's chunk backoff is a plain timer in an injectable adapter.
+// oxlint-disable effecttsgo/node-builtin-import -- Main owns recording identifiers; this injectable adapter has no Effect runtime.
 import * as NodeCrypto from "node:crypto";
 
 const defaultServiceBaseUrl = "https://beta.clips.agent-native.com";

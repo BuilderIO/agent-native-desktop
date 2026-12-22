@@ -277,6 +277,42 @@ export type ProjectionSettlementCandidate = Pick<
     readonly latestResumingMessageAt: DateTime.Utc | null;
   };
 
+const epochMillis = (value: DateTime.Utc | null | undefined) =>
+  value == null ? null : DateTime.toEpochMillis(value);
+
+/** Match client effectiveSnoozed so agents and sidebar agree. */
+export function isSnoozed(
+  thread: Pick<
+    ProjectionSettlementCandidate,
+    | "snoozedUntil"
+    | "snoozedAt"
+    | "latestRunCompletedAt"
+    | "status"
+    | "pendingRuntimeRequest"
+    | "pendingGuestMessageCount"
+  >,
+  nowMs: number,
+): boolean {
+  const snoozedUntilMs = epochMillis(thread.snoozedUntil);
+  if (snoozedUntilMs === null || snoozedUntilMs <= nowMs) return false;
+  // Same as the client: a waiting guest message wakes the thread, and the snooze stays stored.
+  if ((thread.pendingGuestMessageCount ?? 0) > 0) return false;
+  const snoozedAtMs = epochMillis(thread.snoozedAt);
+  if (
+    thread.pendingRuntimeRequest !== null &&
+    (thread.pendingRuntimeRequest.kind !== "user_input" ||
+      snoozedAtMs === null ||
+      DateTime.toEpochMillis(thread.pendingRuntimeRequest.createdAt) > snoozedAtMs)
+  ) {
+    return false;
+  }
+  const completedAtMs = epochMillis(thread.latestRunCompletedAt);
+  const wokeOnError =
+    thread.status === "failed" &&
+    (snoozedAtMs === null || (completedAtMs !== null && completedAtMs > snoozedAtMs));
+  return !wokeOnError;
+}
+
 const ProjectionCheckpointContext = Schema.Struct({
   runs: Schema.Array(
     OrchestrationV2RunJsonSchema.mapFields(({ id, ordinal, status }) => ({ id, ordinal, status })),
@@ -607,6 +643,7 @@ export interface ShellSnapshotOptions {
   readonly familyOf?: ThreadId;
   readonly worktreePath?: string;
   readonly threadIds?: ReadonlyArray<ThreadId>;
+  readonly groupId?: string;
 }
 
 /** What a shell subscriber's trims read from an active thread, without building its shell. */
@@ -5985,6 +6022,8 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
           };
         }
 
+        const localRows = activeLocalTurnItems(projection);
+        const localUserTurns = localRows.filter((row) => isThreadHistoryUserTurn(row.item)).length;
         // Filled local pages need only the inherited count for cursor positions.
         // Run-forked parents still need the recursive read to include their ancestry.
         if (
@@ -5992,8 +6031,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
           window.historyAnchor === undefined &&
           seenThreadIds.size === 0 &&
           sourceWindow !== undefined &&
-          activeLocalTurnItems(projection).filter((row) => isThreadHistoryUserTurn(row.item))
-            .length >= Math.max(window.userTurnLimit, THREAD_HISTORY_PAGE_POLICY.maxUserTurns)
+          localUserTurns >= Math.max(window.userTurnLimit, THREAD_HISTORY_PAGE_POLICY.maxUserTurns)
         ) {
           const inheritedWindowPlan = yield* retainedWindowRows(forkedFrom.threadId, {
             ...sourceWindow,
@@ -6025,10 +6063,24 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
           }
         }
 
+        // A local user turn makes the page take whole turns, up to the turn row limit. The source
+        // alone may see one long turn and return only the item row limit, which the page then
+        // holds entirely, reporting no older history. Read it until both together reach that limit.
         const sourceProjection = yield* readProjection(
           forkedFrom.threadId,
           new Set([...seenThreadIds, threadId]),
-          sourceWindow,
+          sourceWindow !== undefined &&
+            sourceWindow.userTurnLimit !== undefined &&
+            sourceWindow.rowLimit > 0 &&
+            localUserTurns > 0
+            ? {
+                ...sourceWindow,
+                rowLimit: Math.max(
+                  sourceWindow.rowLimit,
+                  THREAD_HISTORY_TURN_SNAPSHOT_ROW_LIMIT - localRows.length,
+                ),
+              }
+            : sourceWindow,
         );
         return {
           ...projection,
@@ -10497,6 +10549,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
         familyOf,
         worktreePath,
         threadIds,
+        groupId,
         listedOnly = false,
         includeDeleted = false,
       }: ShellSnapshotOptions & {
@@ -10733,7 +10786,11 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                   sql` AND CASE WHEN json_valid(t.payload_json)
                     THEN lower(rtrim(replace(trim(json_extract(t.payload_json, '$.worktreePath')), '\\', '/'), '/'))
                   END = lower(rtrim(replace(trim(${worktreePath}), '\\', '/'), '/'))`
-            }${threadIds === undefined ? sql`` : sql` AND t.thread_id IN (SELECT value FROM json_each(${encodeIdList(threadIds)}))`}
+            }${threadIds === undefined ? sql`` : sql` AND t.thread_id IN (SELECT value FROM json_each(${encodeIdList(threadIds)}))`}${
+              groupId === undefined
+                ? sql``
+                : sql` AND json_extract(t.payload_json, '$.group.id') = ${groupId}`
+            }
             ORDER BY t.updated_at ASC, t.thread_id ASC
           `;
 

@@ -1,4 +1,3 @@
-// @effect-diagnostics globalTimers:off -- Serialized guest interaction observes the app UI.
 // Serialized into the visible guest; refuse consequential clicks rather than bypass tool approvals.
 export async function workspaceAppInteract(baseUrl: string, click?: string, text?: string) {
   const fail = (message: string) => ({ ok: false as const, message });

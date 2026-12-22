@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Only the managed runtime is removable. The profile holds the person's sessions and connections.
+// oxlint-disable effecttsgo/node-builtin-import -- Only the managed runtime is removable. The profile holds the person's sessions and connections.
 import * as NodeCrypto from "node:crypto";
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";

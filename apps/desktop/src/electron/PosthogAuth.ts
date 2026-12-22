@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off extendsNativeError:off globalTimers:off -- Binds a one-shot loopback callback, hashes the PKCE verifier and times the wait for the browser.
+// oxlint-disable effecttsgo/node-builtin-import, effecttsgo/extends-native-error, effecttsgo/global-timers -- Binds a one-shot loopback callback, hashes the PKCE verifier and times the wait for the browser.
 // Independent public OAuth client for the PostHog Cloud regions. The main process owns the whole
 // flow: it registers this install as its own public client, signs in through the system browser
 // with PKCE and a loopback callback, and keeps every token. The page that renders PostHog never

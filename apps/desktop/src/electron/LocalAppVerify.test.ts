@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Exercises local app verification against disposable workspaces.
+// oxlint-disable effecttsgo/node-builtin-import -- Exercises local app verification against disposable workspaces.
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";

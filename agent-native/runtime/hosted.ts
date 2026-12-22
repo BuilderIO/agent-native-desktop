@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - Host-owned local process and packaging boundaries use Node primitives.
+// oxlint-disable effecttsgo/node-builtin-import -- Host-owned local process and packaging boundaries use Node primitives.
 import * as NodeCrypto from "node:crypto";
 import { createRootRuntime, TrustEvents } from "./root.ts";
 import { createPairingOwner, type PendingNativeHostInstall } from "./pairing.ts";

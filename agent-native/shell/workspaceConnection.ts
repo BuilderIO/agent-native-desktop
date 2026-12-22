@@ -1,5 +1,4 @@
 import type { DesktopBridge } from "@t3tools/contracts";
-// @effect-diagnostics extendsNativeError:off -- This browser-only error is mapped to the dialog i18n catalog.
 import {
   connectedWorkspaceId,
   LABS_ORIGIN,

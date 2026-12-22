@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off globalFetch:off globalTimers:off -- Managed loopback runtime for the local Presenton stack (Next.js standalone + FastAPI), pure Node, no Electron dependency.
+// oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-fetch, effecttsgo/global-timers -- Managed loopback runtime for the local Presenton stack (Next.js standalone + FastAPI), pure Node, no Electron dependency.
 //
 // Presenton is a full-stack app, not a static bundle. This module provisions a pinned,
 // hash-verified `uv` plus a `uv`-managed CPython 3.11 to install the FastAPI backend from

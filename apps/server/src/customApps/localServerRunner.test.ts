@@ -1,4 +1,4 @@
-// @effect-diagnostics globalFetchInEffect:off nodeBuiltinImport:off -- Real HTTP probes and listeners reach the spawned preview runners.
+// oxlint-disable effecttsgo/global-fetch-in-effect, effecttsgo/node-builtin-import -- Real HTTP probes and listeners reach the spawned preview runners.
 import * as NodeHttp from "node:http";
 import * as NodeNet from "node:net";
 import * as NodeServices from "@effect/platform-node/NodeServices";

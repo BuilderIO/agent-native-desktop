@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Unit tests exercise workspace parsing and isolated profile files.
+// oxlint-disable effecttsgo/node-builtin-import -- Unit tests exercise workspace parsing and isolated profile files.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";

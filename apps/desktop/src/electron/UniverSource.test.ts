@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Reads the shipped Univer patches from the repository.
+// oxlint-disable effecttsgo/node-builtin-import -- Reads the shipped Univer patches from the repository.
 import {
   editorSourceById,
   editorSourceSpecs,

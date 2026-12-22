@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Exercise the release download, unpack and activation in a temporary profile.
+// oxlint-disable effecttsgo/node-builtin-import -- Exercise the release download, unpack and activation in a temporary profile.
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as NodeCrypto from "node:crypto";
 import * as NodeFSP from "node:fs/promises";

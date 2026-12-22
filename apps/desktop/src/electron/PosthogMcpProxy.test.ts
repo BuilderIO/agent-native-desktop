@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off globalFetch:off -- A temporary discovery file and a real loopback listener.
+// oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-fetch -- A temporary discovery file and a real loopback listener.
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";

@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Applet compilation uses macOS tools and stages a local app bundle.
+// oxlint-disable effecttsgo/node-builtin-import -- Applet compilation uses macOS tools and stages a local app bundle.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";

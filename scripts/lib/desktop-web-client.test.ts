@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - Host-owned local process and packaging boundaries use Node primitives.
+// oxlint-disable effecttsgo/node-builtin-import -- Host-owned local process and packaging boundaries use Node primitives.
 import { it } from "@effect/vitest";
 import * as NodeAssert from "node:assert/strict";
 import * as NodeFSP from "node:fs/promises";

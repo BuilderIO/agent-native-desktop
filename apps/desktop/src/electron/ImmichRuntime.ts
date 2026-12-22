@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Docker and the private stream socket belong to the desktop main process.
+// oxlint-disable effecttsgo/node-builtin-import -- Docker and the private stream socket belong to the desktop main process.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeCrypto from "node:crypto";
 import * as NodeFSP from "node:fs/promises";

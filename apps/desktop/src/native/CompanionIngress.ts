@@ -1,5 +1,5 @@
-// @effect-diagnostics globalTimers:off -- Child EOF cleanup and exact-PID escalation continue after the requesting fiber is cancelled. Timers are unrefed and cleared on child exit.
-// @effect-diagnostics nodeBuiltinImport:off - Only main can verify and spawn the installed signed companion over inherited descriptors.
+// oxlint-disable effecttsgo/global-timers -- Child EOF cleanup and exact-PID escalation continue after the requesting fiber is cancelled. Timers are unrefed and cleared on child exit.
+// oxlint-disable effecttsgo/node-builtin-import -- Only main can verify and spawn the installed signed companion over inherited descriptors.
 import * as Electron from "electron";
 import * as NodeChildProcess from "node:child_process";
 import * as NodePath from "node:path";

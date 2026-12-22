@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- The reload preference file and the Apple Event quit live outside Effect services.
+// oxlint-disable effecttsgo/node-builtin-import -- The reload preference file and the Apple Event quit live outside Effect services.
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
 import * as NodeChildProcess from "node:child_process";
@@ -183,7 +183,7 @@ export function createNativeAppReload(options: NativeReloadOptions) {
   async function waitForExit(pid: number) {
     for (let waited = 0; waited <= quitTimeoutMs; waited += pollMs) {
       if (!isAlive(pid)) return true;
-      // @effect-diagnostics-next-line globalTimers:off -- The wait polls a process Desktop does not own, so there is no event to await.
+      // oxlint-disable-next-line effecttsgo/global-timers -- The wait polls a process Desktop does not own, so there is no event to await.
       await new Promise((resolve) => setTimeout(resolve, pollMs));
     }
     return !isAlive(pid);

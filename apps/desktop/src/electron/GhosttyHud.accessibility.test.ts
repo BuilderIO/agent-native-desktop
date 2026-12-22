@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Host-boundary test fakes the Ghostty helper process and a temp resources directory.
+// oxlint-disable effecttsgo/node-builtin-import -- Host-boundary test fakes the Ghostty helper process and a temp resources directory.
 import * as NodeEvents from "node:events";
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";

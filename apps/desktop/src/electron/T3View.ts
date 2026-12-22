@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Resolve the sandboxed guest preload alongside the desktop main bundle.
+// oxlint-disable effecttsgo/node-builtin-import -- Resolve the sandboxed guest preload alongside the desktop main bundle.
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
 import { loadLocalGuest, type GuestRecovery } from "./GuestRecovery.ts";

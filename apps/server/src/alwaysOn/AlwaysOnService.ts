@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - Derives a stable thread id for each app discussion.
+// oxlint-disable effecttsgo/node-builtin-import -- Derives a stable thread id for each app discussion.
 import * as NodeCrypto from "node:crypto";
 
 // The always-on agent: long-running bot threads, their scheduled wakes, and the cards a bot shares

@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off globalDate:off - A loopback HTTP server for external harnesses; it serves requests outside the Effect runtime.
+// oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-date -- A loopback HTTP server for external harnesses; it serves requests outside the Effect runtime.
 /**
  * Loopback Anthropic-Messages proxy in front of the Builder LLM gateway, for harnesses
  * that speak that API (pi, Claude Code via ANTHROPIC_BASE_URL). 127.0.0.1 only, random

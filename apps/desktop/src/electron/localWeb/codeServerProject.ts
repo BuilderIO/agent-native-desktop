@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Persists only the project folder the person explicitly chose for Code OSS.
+// oxlint-disable effecttsgo/node-builtin-import -- Persists only the project folder the person explicitly chose for Code OSS.
 import * as NodeCrypto from "node:crypto";
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";

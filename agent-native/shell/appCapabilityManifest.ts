@@ -1,4 +1,3 @@
-// @effect-diagnostics globalFetch:off - This cache runs in both the renderer and app service.
 import {
   parseAppCapabilityManifest,
   type AppCapabilityManifest,

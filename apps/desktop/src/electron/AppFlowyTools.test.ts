@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Synthetic tool archives and launchers live in temporary directories.
+// oxlint-disable effecttsgo/node-builtin-import -- Synthetic tool archives and launchers live in temporary directories.
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";

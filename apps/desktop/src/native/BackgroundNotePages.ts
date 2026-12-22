@@ -1,4 +1,4 @@
-// @effect-diagnostics globalDate:off globalTimers:off - Bounds the lifetime of a hidden Electron renderer outside any Effect fiber.
+// oxlint-disable effecttsgo/global-date, effecttsgo/global-timers -- Bounds the lifetime of a hidden Electron renderer outside any Effect fiber.
 
 const POLL_MS = 10_000;
 const START_MS = 3 * 60_000;

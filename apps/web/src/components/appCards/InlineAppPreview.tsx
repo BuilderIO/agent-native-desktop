@@ -291,6 +291,7 @@ function InlineAppEmbed({
       ref={iframeRef}
       title={title}
       src={previewSrc}
+      // oxlint-disable-next-line react/iframe-missing-sandbox -- Embedded local workspace app needs scripts and its own origin storage.
       sandbox="allow-same-origin allow-scripts allow-forms allow-popups"
       className={cn(
         "size-full rounded-xl bg-background transition-opacity duration-150",

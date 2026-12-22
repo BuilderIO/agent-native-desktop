@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Exercise the change files against real, disposable folders.
+// oxlint-disable effecttsgo/node-builtin-import -- Exercise the change files against real, disposable folders.
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";

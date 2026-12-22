@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Unit tests run real Git on temp repositories with fake build tools.
+// oxlint-disable effecttsgo/node-builtin-import -- Unit tests run real Git on temp repositories with fake build tools.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeCrypto from "node:crypto";
 import * as NodeFSP from "node:fs/promises";

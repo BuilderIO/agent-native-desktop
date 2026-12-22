@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Loopback gateway in front of a local web app's private Unix socket. Only this launch's host-held token opens it, and it adds the mods the person turned on.
+// oxlint-disable effecttsgo/node-builtin-import -- Loopback gateway in front of a local web app's private Unix socket. Only this launch's host-held token opens it, and it adds the mods the person turned on.
 import * as NodeCrypto from "node:crypto";
 import * as NodeHttp from "node:http";
 import type * as NodeNet from "node:net";

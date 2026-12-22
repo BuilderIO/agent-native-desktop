@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Temporary local edition and consent store.
+// oxlint-disable effecttsgo/node-builtin-import -- Temporary local edition and consent store.
 import * as NodeCrypto from "node:crypto";
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";

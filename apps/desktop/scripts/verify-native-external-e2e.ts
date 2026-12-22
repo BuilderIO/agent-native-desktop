@@ -1,12 +1,6 @@
 #!/usr/bin/env node
-// @effect-diagnostics nodeBuiltinImport:off -- Synthetic real-app E2E verifier runs directly under Node.
-// @effect-diagnostics globalDate:off -- Verifier records timestamps and waits for process startup/exit.
-// @effect-diagnostics globalTimers:off -- Verifier polls spawned process liveness with bounded timeouts.
-// Reusable synthetic real-app E2E verifier for manifest-driven external native Store apps.
-// CLI-only is the safe default; GUI launches require explicit --gui on an isolated QA host.
-// Every child runs with a minimal synthetic HOME/CFFIXED_USER_HOME/TMPDIR/PATH env (never process.env).
-// Example:
-//   env -i node apps/desktop/scripts/verify-native-external-e2e.ts --app all --evidence-dir <dir>
+// Manifest-driven external native Store app verifier; CLI-only by default, GUI requires --gui on an isolated host.
+// Runs children with minimal synthetic env (never process.env). Example: env -i node apps/desktop/scripts/verify-native-external-e2e.ts --app all --evidence-dir <dir>
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
 import * as NodeFSP from "node:fs/promises";

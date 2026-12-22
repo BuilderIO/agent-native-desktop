@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Release stock is verified, unpacked and activated on disk before Electron serves it.
+// oxlint-disable effecttsgo/node-builtin-import -- Release stock is verified, unpacked and activated on disk before Electron serves it.
 import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";
 import * as NodeFSP from "node:fs/promises";
@@ -169,7 +169,7 @@ type Fetch = (url: string, init: RequestInit) => Promise<Response>;
 // check passes; the copy in use and the one before it stay on disk.
 export function createStockDownloads(
   root: string,
-  // @effect-diagnostics-next-line globalFetch:off -- Stream the public release without Electron session cookies.
+  // oxlint-disable-next-line effecttsgo/global-fetch -- Stream the public release without Electron session cookies.
   fetchStock: Fetch = (url, init) => fetch(url, init),
 ) {
   const running = new Map<string, Promise<BundledStock>>();

@@ -2,7 +2,7 @@
 // relaunching the app. A relaunched QA copy would otherwise start with no proof arguments and
 // open the daily profile, so an isolated install drops a marker beside its own bundle and a
 // flagless start of that bundle quarantines itself instead.
-// @effect-diagnostics nodeBuiltinImport:off -- Pure string derivation of a marker path beside a bundle; this module performs no I/O.
+// oxlint-disable effecttsgo/node-builtin-import -- Pure string derivation of a marker path beside a bundle; this module performs no I/O.
 import * as NodePath from "node:path";
 
 const QA_RELAUNCH_MARKER_FILE = "agent-native-qa-relaunch.marker";

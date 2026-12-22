@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- The launcher keeps private source out of the renderer.
+// oxlint-disable effecttsgo/node-builtin-import -- The launcher keeps private source out of the renderer.
 import * as NodeCrypto from "node:crypto";
 import { portableFlags } from "@agent-native/shell/runtimeMods";
 import * as Schema from "effect/Schema";

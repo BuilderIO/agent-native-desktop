@@ -293,8 +293,12 @@ export const layer = Layer.effectDiscard(
       },
     );
 
-    yield* requests.take.pipe(
-      Effect.flatMap((request) =>
+    const takeNext =
+      requests.takeTracked ??
+      Effect.map(requests.take, (request) => ({ request, release: () => {} }));
+
+    yield* takeNext.pipe(
+      Effect.flatMap(({ request, release }) =>
         dispatchContinuation(request).pipe(
           Effect.catchCause((cause) =>
             Effect.gen(function* () {
@@ -342,7 +346,10 @@ export const layer = Layer.effectDiscard(
           // Saved as a run, or given up on. A delegated retry is saved work and offers itself again.
           Effect.ensuring(requests.settle ?? Effect.void),
           // A dispatch can wait on its parent's lock, so only its own thread's later requests queue behind it.
-          (handled) => continuations.run(request.threadId, handled),
+          (handled) =>
+            continuations
+              .run(request.threadId, handled)
+              .pipe(Effect.ensuring(Effect.sync(release))),
         ),
       ),
       Effect.forever,

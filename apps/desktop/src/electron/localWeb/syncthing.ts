@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Builds paths inside the app's private profile folder.
+// oxlint-disable effecttsgo/node-builtin-import -- Builds paths inside the app's private profile folder.
 import { syncthingMods } from "../../../../../agent-native/upstream/packages/mods/desktop/localWeb/syncthingMods.ts";
 export { helpScript } from "../../../../../agent-native/upstream/packages/mods/desktop/localWeb/syncthingMods.ts";
 import * as NodePath from "node:path";

@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- The manifest joins paths inside the app's private profile.
+// oxlint-disable effecttsgo/node-builtin-import -- The manifest joins paths inside the app's private profile.
 import * as NodePath from "node:path";
 import { answerMods } from "../../../../../agent-native/upstream/packages/mods/desktop/localWeb/openWebuiMods.ts";
 import { pythonRuntimeEnv } from "../LocalWebPython.ts";

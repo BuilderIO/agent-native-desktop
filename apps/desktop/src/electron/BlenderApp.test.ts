@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Unit tests exercise temp directories and mock bridges to verify containment and v1.0.4 safety.
+// oxlint-disable effecttsgo/node-builtin-import -- Unit tests exercise temp directories and mock bridges to verify containment and v1.0.4 safety.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeCrypto from "node:crypto";
 import * as NodeFSP from "node:fs/promises";

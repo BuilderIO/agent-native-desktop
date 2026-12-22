@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Persist the bound loopback origin beside each app’s private browser profile.
+// oxlint-disable effecttsgo/node-builtin-import -- Persist the bound loopback origin beside each app’s private browser profile.
 import * as NodeCrypto from "node:crypto";
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";

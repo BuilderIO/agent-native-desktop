@@ -1,4 +1,3 @@
-// @effect-diagnostics globalConsole:off cryptoRandomUUID:off - The isolated guest uses a browser console wake-up with a per-document nonce.
 import {
   decodeAlwaysOnDiscussionMention,
   type EnvironmentId,

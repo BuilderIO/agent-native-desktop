@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- The private inherited descriptors are the desktop/server trust boundary.
+// oxlint-disable effecttsgo/node-builtin-import -- The private inherited descriptors are the desktop/server trust boundary.
 import * as NodeFS from "node:fs";
 import * as NodeNet from "node:net";
 import { createRpcEndpoint } from "@agent-native/runtime/duplex";

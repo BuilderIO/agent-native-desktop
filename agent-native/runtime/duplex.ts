@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - Host-owned local process and packaging boundaries use Node primitives.
+// oxlint-disable effecttsgo/node-builtin-import -- Host-owned local process and packaging boundaries use Node primitives.
 import * as NodeStringDecoder from "node:string_decoder";
 import * as NodeCrypto from "node:crypto";
 

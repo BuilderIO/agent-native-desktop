@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Reads one file Desktop writes into the state directory.
+// oxlint-disable effecttsgo/node-builtin-import -- Reads one file Desktop writes into the state directory.
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
 

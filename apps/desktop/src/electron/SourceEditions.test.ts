@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Exercise real Git patches and an offline production-builder fixture in disposable directories.
+// oxlint-disable effecttsgo/node-builtin-import -- Exercise real Git patches and an offline production-builder fixture in disposable directories.
 import { localModWorkActive } from "./LocalModActivity.ts";
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFSP from "node:fs/promises";

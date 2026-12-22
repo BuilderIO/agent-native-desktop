@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- A local web app's user-owned change files live in the launcher's own folders and are read without following links.
+// oxlint-disable effecttsgo/node-builtin-import -- A local web app's user-owned change files live in the launcher's own folders and are read without following links.
 import * as NodeCrypto from "node:crypto";
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";

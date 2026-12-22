@@ -1,4 +1,3 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Exercise the serialized guest in a separate context.
 import type { WebContents } from "electron";
 import * as NodeVM from "node:vm";
 import { describe, expect, it, vi } from "vite-plus/test";

@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Verify the guest preference file across independent temporary homes.
+// oxlint-disable effecttsgo/node-builtin-import -- Verify the guest preference file across independent temporary homes.
 import * as NodeEvents from "node:events";
 import * as NodeFS from "node:fs";
 import * as NodeFSP from "node:fs/promises";

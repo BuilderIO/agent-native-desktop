@@ -1,4 +1,3 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Exercise the serialized guest script without a browser.
 import * as NodeVM from "node:vm";
 import { expect, it, vi } from "vite-plus/test";
 import { framePaintScript } from "./framePaint.ts";
@@ -66,7 +65,7 @@ function browser() {
     setTimeout: globalThis.setTimeout,
     clearTimeout: globalThis.clearTimeout,
   });
-  // @effect-diagnostics-next-line globalTimers:off -- The browser stub schedules a frame with a fake timer.
+  // oxlint-disable-next-line effecttsgo/global-timers -- The browser stub schedules a frame with a fake timer.
   vi.stubGlobal("requestAnimationFrame", (fn: () => void) => globalThis.setTimeout(fn, 0));
   vi.stubGlobal("crypto", { randomUUID: () => "id-1" });
   const guest = { postMessage: vi.fn() };

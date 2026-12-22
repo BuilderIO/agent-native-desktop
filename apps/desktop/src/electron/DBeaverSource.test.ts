@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Unit tests run real Git on temp repositories with a fake Maven.
+// oxlint-disable effecttsgo/node-builtin-import -- Unit tests run real Git on temp repositories with a fake Maven.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";

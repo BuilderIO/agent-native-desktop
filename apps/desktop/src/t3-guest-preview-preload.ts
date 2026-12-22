@@ -1,4 +1,3 @@
-// @effect-diagnostics globalTimers:off -- Sandboxed Electron preview preload runs outside the Effect runtime.
 import { contextBridge, ipcRenderer } from "electron";
 import { installPageWorld } from "./preview/PageWorld.ts";
 import { pickElementAtPoint } from "./preview/PickTarget.ts";

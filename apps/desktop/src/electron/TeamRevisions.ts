@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- A small record kept beside each managed checkout.
+// oxlint-disable effecttsgo/node-builtin-import -- A small record kept beside each managed checkout.
 import * as NodeCrypto from "node:crypto";
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";

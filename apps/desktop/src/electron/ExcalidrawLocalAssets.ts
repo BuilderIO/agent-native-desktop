@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Localize Excalidraw's built assets inside managed editions without modifying user source.
+// oxlint-disable effecttsgo/node-builtin-import -- Localize Excalidraw's built assets inside managed editions without modifying user source.
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
 
