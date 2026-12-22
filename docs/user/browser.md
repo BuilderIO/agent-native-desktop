@@ -55,6 +55,6 @@ To use your signed-in sessions from another browser, see [Import browser session
 
 You and your agents can also open a built-in preview browser in a thread's right panel (or click a running dev server in **Servers**) to inspect local dev servers, pick elements, annotate UI issues, and record flows. Configure defaults in **Settings → Browser** (profiles, viewport/zoom/appearance, links/search, recording frame rate, **Agent browser access**, and **Auto-show floating preview**):
 
-- Toggle **Settings → Browser → Agent browser access** (per environment or project override; takes effect when the next agent session starts).
+- Toggle **Settings → Browser → Agent browser access** (per environment or project override; takes effect when the next agent session starts). When it is off, T3 Code also stops turning on [Claude in Chrome](./providers-claude.md#claude-in-chrome) automatically. Your own Claude in Chrome settings, such as `--chrome`, still apply.
 - **Floating preview**: By default, agent-opened tabs float over chat, and closing the right panel floats its browser tab (**Settings → Browser → Auto-show floating preview**). Turn this off to open agent tabs in the right panel instead and to close the panel without a float.
 - **Take control**: Click **Take control** before interacting with an agent's tab, and release control when you want the agent to resume.

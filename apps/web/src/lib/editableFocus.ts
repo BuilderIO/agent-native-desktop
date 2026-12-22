@@ -1,3 +1,5 @@
+import { isElementOfAnyWindow } from "./ownerWindow";
+
 const EDITABLE_SELECTOR = [
   "input",
   "textarea",
@@ -12,7 +14,7 @@ const EDITABLE_SELECTOR = [
 export function isEditableFocused(
   target: EventTarget | null = typeof document === "undefined" ? null : document.activeElement,
 ): boolean {
-  let element = typeof Element !== "undefined" && target instanceof Element ? target : null;
+  let element = isElementOfAnyWindow(target) ? target : null;
   while (element?.shadowRoot?.activeElement) element = element.shadowRoot.activeElement;
   return element !== null && element.closest(EDITABLE_SELECTOR) !== null;
 }

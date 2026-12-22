@@ -6,11 +6,17 @@ import type * as Context from "effect/Context";
 import { createMemoryHistory } from "@tanstack/react-router";
 import { expect, it, vi } from "vite-plus/test";
 import { userEvent } from "vite-plus/test/browser";
-import {
-  completeConfirmDialogClose,
-  readConfirmDialogState,
-  respondToConfirmDialog,
-} from "~/confirmDialog";
+import { confirmDialogsFor } from "~/confirmDialog";
+
+const readConfirmDialogState = () => confirmDialogsFor(window).read();
+const respondToConfirmDialog = (confirmed: boolean) => {
+  const queue = confirmDialogsFor(window);
+  queue.respond(queue.read(), confirmed);
+};
+const completeConfirmDialogClose = () => {
+  const queue = confirmDialogsFor(window);
+  queue.completeClose(queue.read());
+};
 import { AppRoot } from "~/AppRoot";
 import { __setClientSettingsForTests } from "~/hooks/useSettings";
 import { useLauncherThreads } from "~/launcherThreadTabs";

@@ -86,11 +86,11 @@ export function ThreadCommandSubtitle(props: {
       {originAppName ? (
         <span className="inline-flex min-w-0 items-center gap-1">
           {props.originAppIcon ?? null}
-          <span className="min-w-0 truncate">{originAppName}</span>
+          <span className="max-w-max flex-1 truncate">{originAppName}</span>
           {environmentLabel ? (
             <>
               <CommandPaletteMetaDot />
-              <span className="shrink-0">{environmentLabel}</span>
+              <span className="max-w-max flex-1 truncate">{environmentLabel}</span>
             </>
           ) : null}
         </span>
@@ -101,19 +101,19 @@ export function ThreadCommandSubtitle(props: {
           {projectLabel && props.project ? (
             <ProjectFavicon project={props.project} className="size-3 shrink-0" />
           ) : null}
-          {projectLabel ? <span className="min-w-0 truncate">{projectLabel}</span> : null}
+          {projectLabel ? <span className="max-w-max flex-1 truncate">{projectLabel}</span> : null}
           {projectLabel && environmentLabel ? <CommandPaletteMetaDot /> : null}
-          {environmentLabel ? <span className="shrink-0">{environmentLabel}</span> : null}
+          {environmentLabel ? (
+            <span className="max-w-max flex-1 truncate">{environmentLabel}</span>
+          ) : null}
         </span>
       ) : null}
 
       {branchLabel ? (
         <>
           {projectLabel || environmentLabel ? <CommandPaletteMetaDot /> : null}
-          <span className="inline-flex min-w-0 items-center gap-1">
-            <WorkspaceIcon variant={variant} isWorktree={isWorktree} />
-            <MiddleTruncate value={branchLabel} />
-          </span>
+          <WorkspaceIcon variant={variant} isWorktree={isWorktree} />
+          <MiddleTruncate value={branchLabel} className="max-w-max flex-1" />
         </>
       ) : null}
 
@@ -135,7 +135,7 @@ export function ThreadCommandSubtitle(props: {
           {projectLabel || environmentLabel || branchLabel || showHarness ? (
             <CommandPaletteMetaDot />
           ) : null}
-          <span className="shrink-0">
+          <span className="max-w-max flex-1 truncate">
             <T>Current thread</T>
           </span>
         </>

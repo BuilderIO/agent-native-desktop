@@ -270,5 +270,21 @@
   "47e42d183b693f86": "Allow once",
   "73b20759b4476933": "A local process requested this change through the Claude Desktop connector.",
   "a99041bf11de0677": "桌面配置",
-  "4188ef53a7b02ef1": "图片"
+  "4188ef53a7b02ef1": "图片",
+  "a296e790f9a214aa": ["切换到 ", ["requestedApp"], "？"],
+  "0ce4afa127b42905": [
+    "切换将关闭 ",
+    ["runningApp"],
+    "。本地终端中的命令将停止，正在运行的智能体可能会被中断。"
+  ],
+  "ca6445ddae9080f7": ["切换到 ", ["requestedApp"]],
+  "a1f25b9eb19f653d": ["无法切换到 ", ["requestedApp"]],
+  "e596d72661bcd5cc": "请确认该应用仍已安装，并且你有权限打开它。",
+  "bc6141a0927f0417": [
+    "此消息之后，",
+    ["runningApp"],
+    " 将关闭。请手动打开 ",
+    ["requestedApp"],
+    " 以继续。"
+  ]
 }

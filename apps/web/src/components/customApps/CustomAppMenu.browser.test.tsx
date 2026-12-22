@@ -13,11 +13,7 @@ import { page, userEvent } from "vite-plus/test/browser";
 
 import { act, render } from "../../../test/render";
 import { AppPaneMoreMenu } from "../appPane/AppPaneMoreMenu";
-import {
-  readConfirmDialogState,
-  respondToConfirmDialog,
-  subscribeConfirmDialogHost,
-} from "~/confirmDialog";
+import { confirmDialogsFor } from "~/confirmDialog";
 import { Menu, MenuPopup, MenuTrigger } from "../ui/menu";
 import { TooltipProvider } from "../ui/tooltip";
 import "~/index.css";
@@ -379,19 +375,20 @@ it("shows a saved personal mod by its name and removes it by commit", async () =
   await using _screen = await renderMenu(entry(LABS_WORKSPACE_ID));
   await expect.element(page.getByText("Dark header")).toBeVisible();
   expect(page.getByText("personal/3f2a9c").query()).toBeNull();
-  const release = subscribeConfirmDialogHost(() => {});
+  const confirmDialogs = confirmDialogsFor(window);
+  const release = confirmDialogs.subscribe(() => {});
   try {
     await page.getByRole("menuitem", { name: "Dark header" }).click();
     await page.getByRole("menuitem", { name: "Remove", exact: true }).click();
     await vi.waitFor(() =>
-      expect(readConfirmDialogState()).toMatchObject({
+      expect(confirmDialogs.read()).toMatchObject({
         status: "confirming",
         message: "Remove plugin Dark header from Tasks?",
         variant: "destructive",
       }),
     );
     expect(mocks.remove).not.toHaveBeenCalled();
-    respondToConfirmDialog(true);
+    confirmDialogs.respond(confirmDialogs.read(), true);
     await vi.waitFor(() => expect(mocks.remove).toHaveBeenCalledTimes(1));
     expect(mocks.remove).toHaveBeenCalledWith({
       environmentId,

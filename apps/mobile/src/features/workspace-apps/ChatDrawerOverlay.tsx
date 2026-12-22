@@ -29,13 +29,9 @@ import {
 import { GlassSurface } from "../../components/ui/GlassSurface";
 import { OverlayPortal } from "../../components/ui/OverlayPortal";
 import {
-  ComposerDictationCancelAction,
-  ComposerDictationDraftContent,
+  ComposerDictationButton,
   ComposerDictationError,
-  ComposerDictationPrimaryAction,
-  ComposerDictationStartAction,
-  ComposerDictationStatus,
-  ComposerDictationToolbar,
+  VoiceWaveform,
 } from "../voice-input/ComposerDictationControl";
 import { resolveVoiceComposerPresentation } from "../voice-input/voiceInputPresentation";
 import {
@@ -153,7 +149,6 @@ export interface PortraitBottomBarVoiceProps {
   readonly disabled?: boolean;
   readonly state: VoiceInputState;
   readonly audioLevels: SharedValue<ReadonlyArray<number>>;
-  readonly elapsedSeconds: number;
   readonly onStart: () => void;
   readonly onConfirm: () => void;
   readonly onCancel: () => void;
@@ -182,9 +177,13 @@ export function PortraitBottomChatBar(props: {
 
   const voice = props.voice;
   const voicePresentation = voice
-    ? resolveVoiceComposerPresentation(voice.state, voice.elapsedSeconds, resolveMessage)
+    ? resolveVoiceComposerPresentation(voice.state, resolveMessage)
     : null;
-  const dictating = voicePresentation?.statusKind === "active";
+  const dictating =
+    voice !== undefined &&
+    (voice.state.phase === "recording" ||
+      voice.state.phase === "transcribing" ||
+      voice.state.phase === "post-processing");
   const voiceError = voice && voice.state.phase === "error" ? voice.state.error : null;
 
   const openDrawer = (focusComposer: boolean, fromGesture = false) => {
@@ -214,7 +213,6 @@ export function PortraitBottomChatBar(props: {
   });
 
   const barHeight = props.height ?? 54;
-  const barPaddingVertical = Math.max(0, Math.floor((barHeight - 2 - 44) / 2));
 
   return (
     <View className="min-w-0 flex-1">
@@ -232,7 +230,11 @@ export function PortraitBottomChatBar(props: {
               overflow: "hidden",
             }}
           >
-            <ComposerDictationError error={voiceError} onDismiss={voice.onCancel} />
+            <ComposerDictationError
+              error={voiceError}
+              code={voice.state.phase === "error" ? voice.state.errorCode : undefined}
+              onDismiss={voice.onCancel}
+            />
           </GlassSurface>
         </View>
       ) : null}
@@ -261,61 +263,65 @@ export function PortraitBottomChatBar(props: {
             </View>
           ) : null}
 
-          <ComposerDictationDraftContent
-            className="flex-1 flex-row items-center"
-            compact
-            hidden={dictating}
-          >
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={
-                props.editOnMac
-                  ? gt`Edit ${{ app: props.appName }} on Mac…`
-                  : gt`Open chat about ${{ name: props.appName }}`
-              }
-              accessibilityHint={gt`Tap or swipe up to open the chat drawer`}
-              onPress={() => openDrawer(!props.running)}
-              className="mt-1 min-w-0 flex-1 flex-row items-center gap-2.5 self-stretch pl-3.5 pr-1 active:opacity-80"
-            >
-              {props.running ? (
-                <>
-                  <AppActivityIndicator size="small" colorClassName="accent-primary" />
-                  <Text
-                    className="min-w-0 flex-1 text-sm font-t3-medium text-foreground"
-                    numberOfLines={1}
-                  >
-                    <T>Working</T>
-                  </Text>
-                </>
-              ) : (
-                <>
-                  <SymbolView
-                    name="bubble.left"
-                    size={16}
-                    tintColorClassName="accent-icon"
-                    type="monochrome"
-                  />
-                  <Text
-                    className="min-w-0 flex-1 text-sm font-t3-medium text-foreground-muted"
-                    numberOfLines={1}
-                  >
-                    {props.editOnMac
-                      ? gt`Edit ${{ app: props.appName }} on Mac…`
-                      : gt`Ask about ${{ name: props.appName }}…`}
-                  </Text>
-                </>
-              )}
-            </Pressable>
+          <View className="flex-1 flex-row items-center">
+            {dictating && voice ? (
+              <View className="min-w-0 flex-1 justify-center pl-4 pr-2">
+                <VoiceWaveform audioLevels={voice.audioLevels} height={24} />
+              </View>
+            ) : (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={
+                  props.editOnMac
+                    ? gt`Edit ${{ app: props.appName }} on Mac…`
+                    : gt`Open chat about ${{ name: props.appName }}`
+                }
+                accessibilityHint={gt`Tap or swipe up to open the chat drawer`}
+                onPress={() => openDrawer(!props.running)}
+                className="mt-1 min-w-0 flex-1 flex-row items-center gap-2.5 self-stretch pl-3.5 pr-1 active:opacity-80"
+              >
+                {props.running ? (
+                  <>
+                    <AppActivityIndicator size="small" colorClassName="accent-primary" />
+                    <Text
+                      className="min-w-0 flex-1 text-sm font-t3-medium text-foreground"
+                      numberOfLines={1}
+                    >
+                      <T>Working</T>
+                    </Text>
+                  </>
+                ) : (
+                  <>
+                    <SymbolView
+                      name="bubble.left"
+                      size={16}
+                      tintColorClassName="accent-icon"
+                      type="monochrome"
+                    />
+                    <Text
+                      className="min-w-0 flex-1 text-sm font-t3-medium text-foreground-muted"
+                      numberOfLines={1}
+                    >
+                      {props.editOnMac
+                        ? gt`Edit ${{ app: props.appName }} on Mac…`
+                        : gt`Ask about ${{ name: props.appName }}…`}
+                    </Text>
+                  </>
+                )}
+              </Pressable>
+            )}
 
             {props.running && props.stopAction ? (
               <View className="pr-1">{props.stopAction}</View>
-            ) : voice && voice.isAvailable ? (
+            ) : voice && voicePresentation ? (
               <View className="pr-1">
-                <ComposerDictationStartAction
+                <ComposerDictationButton
                   state={voice.state}
+                  statusLabel={voicePresentation.statusLabel}
                   isAvailable={voice.isAvailable}
                   disabled={voice.disabled}
                   onStart={voice.onStart}
+                  onStop={voice.onConfirm}
                   onCancel={voice.onCancel}
                 />
               </View>
@@ -329,48 +335,7 @@ export function PortraitBottomChatBar(props: {
                 />
               </View>
             )}
-          </ComposerDictationDraftContent>
-
-          {voice && voicePresentation ? (
-            <View
-              accessibilityElementsHidden={!dictating}
-              collapsable={false}
-              importantForAccessibility={dictating ? "auto" : "no-hide-descendants"}
-              pointerEvents={dictating ? "auto" : "none"}
-              style={{
-                position: "absolute",
-                top: barPaddingVertical,
-                bottom: barPaddingVertical,
-                left: 4,
-                right: 4,
-                justifyContent: "center",
-              }}
-            >
-              <ComposerDictationToolbar showsDictation={dictating} visible={dictating}>
-                <View className="h-[44px] flex-row items-center">
-                  <ComposerDictationCancelAction
-                    presentation={voicePresentation}
-                    onCancel={voice.onCancel}
-                  />
-                  <ComposerDictationStatus
-                    audioLevels={voice.audioLevels}
-                    elapsedSeconds={voice.elapsedSeconds}
-                    phase={voice.state.phase}
-                    presentation={voicePresentation}
-                  />
-                  <ComposerDictationPrimaryAction
-                    state={voice.state}
-                    presentation={voicePresentation}
-                    isAvailable={voice.isAvailable}
-                    disabled={voice.disabled}
-                    onStart={voice.onStart}
-                    onConfirm={voice.onConfirm}
-                    onCancel={voice.onCancel}
-                  />
-                </View>
-              </ComposerDictationToolbar>
-            </View>
-          ) : null}
+          </View>
         </GlassSurface>
       </GestureDetector>
     </View>
