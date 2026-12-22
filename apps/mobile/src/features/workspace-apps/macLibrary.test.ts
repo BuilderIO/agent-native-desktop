@@ -6,6 +6,7 @@ import {
   retainedMacs,
   libraryApps,
   recordMac,
+  rememberStore,
   storeSeed,
   WEB_COPY,
   type MacLibrary,
@@ -99,6 +100,15 @@ describe("phone app library", () => {
     expect(storeSeed({ ...input, environmentId: m5 })).toBe("second-pairing");
     const stores = { [JSON.stringify([m4, "excalidraw"])]: "kept" };
     expect(storeSeed({ ...input, library: { stores }, environmentId: m4 })).toBe("kept");
+    expect(rememberStore({ stores }, m4, draw.id, "replacement").stores).toEqual(stores);
+    expect(rememberStore({}, m4, draw.id, "")).toEqual({});
+  });
+
+  it("keeps the first committed store when two opens start with different pairings", () => {
+    const first = (library: MacLibrary) => rememberStore(library, m4, draw.id, "first");
+    const second = (library: MacLibrary) => rememberStore(library, m4, draw.id, "second");
+    expect(second(first({}))).toEqual(first({}));
+    expect(first(second({}))).toEqual(second({}));
   });
 });
 

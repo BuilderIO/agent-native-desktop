@@ -138,7 +138,8 @@ export function libraryApps(input: {
   });
 }
 
-const storeKey = (environmentId: string, appId: string) => JSON.stringify([environmentId, appId]);
+export const storeKey = (environmentId: string, appId: string) =>
+  JSON.stringify([environmentId, appId]);
 
 /**
  * The seed of the web store holding a Mac app's data. It was once the pairing session, so an
@@ -153,7 +154,7 @@ export function storeSeed(input: {
 }): string {
   const choice = input.legacy[input.appId];
   return (
-    input.library.stores?.[storeKey(input.environmentId, input.appId)] ??
+    input.library.stores?.[storeKey(input.environmentId, input.appId)] ||
     (choice?.environmentId === input.environmentId ? choice.sessionId : input.session)
   );
 }
@@ -165,6 +166,6 @@ export function rememberStore(
   seed: string,
 ): MacLibrary {
   const key = storeKey(environmentId, appId);
-  if (library.stores?.[key] === seed) return library;
+  if (!seed || library.stores?.[key]) return library;
   return { ...library, stores: { ...library.stores, [key]: seed } };
 }

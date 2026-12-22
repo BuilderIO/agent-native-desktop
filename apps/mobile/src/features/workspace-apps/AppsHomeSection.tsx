@@ -27,6 +27,7 @@ export function AppTile(props: {
   readonly onOpen: (app: CatalogApp) => void;
   readonly macId?: string | undefined;
   readonly onRemove?: () => void;
+  readonly onDeleteData?: (() => void) | undefined;
   readonly pinned?: boolean;
   readonly onTogglePin?: (app: CatalogApp) => void;
 }) {
@@ -95,6 +96,16 @@ export function AppTile(props: {
         ...(props.onRemove
           ? [{ id: "remove", title: gt`Remove from Home`, image: "minus.circle" }]
           : []),
+        ...(props.onDeleteData
+          ? [
+              {
+                id: "delete-data",
+                title: gt`Delete data`,
+                image: "trash",
+                attributes: { destructive: true as const },
+              },
+            ]
+          : []),
       ]}
       onPressAction={({ nativeEvent }) => {
         void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
@@ -102,6 +113,7 @@ export function AppTile(props: {
         else if (nativeEvent.event === "close" && runningId) openAppsStore.closeOpen(runningId);
         else if (nativeEvent.event === "pin") props.onTogglePin?.(app);
         else if (nativeEvent.event === "remove") props.onRemove?.();
+        else if (nativeEvent.event === "delete-data") props.onDeleteData?.();
       }}
     >
       {tile}

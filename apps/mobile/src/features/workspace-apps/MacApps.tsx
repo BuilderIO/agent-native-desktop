@@ -10,7 +10,8 @@ import { useStableCallback } from "../../lib/useStableCallback";
 import { useEnvironmentPreviewTunnelOff } from "../../state/entities";
 import { useEnvironments } from "../../state/environments";
 import { useEnvironmentSessionId, useEnvironmentsWithScope } from "../../state/session";
-import { TunnelWebView, keepPhoneApp, phoneAppVersion } from "../browser/TunnelWebView";
+import { checkPhoneFiles, fileChecks } from "./phoneAppFiles";
+import { TunnelWebView, phoneAppVersion } from "../browser/TunnelWebView";
 import { useRetryEnvironment } from "../connection/useRetryEnvironment";
 import {
   useClosePhoneApp,
@@ -23,7 +24,6 @@ import { AppArtwork } from "./AppArtwork";
 import { editorApp } from "./editorCompanion";
 import { EditorLaunch } from "./EditorLaunch";
 import { webApps } from "./launcherEditors";
-import { rememberStore, storeSeed } from "./macLibrary";
 import { registerPhoneEditor } from "./phoneEditor";
 import { useLibrary } from "./useLibrary";
 
@@ -136,66 +136,58 @@ export function MacAppView({
 }) {
   const gt = useGT();
   const { environmentId, online, allowed, session, tunnelOff, handoff } = useMac(macId);
-  const { library, legacy, loaded, update, remove } = useLibrary();
+  const { library, loaded, loadFailed, reload, resolveStore, remove } = useLibrary();
   const macName = library.macs?.[macId]?.name ?? gt`Mac`;
   const retry = useRetryEnvironment();
   const open = useOpenPhoneApp();
   const close = useClosePhoneApp();
   const [launch, setLaunch] = useState<{
-    launchId: string;
+    launchId: string | null;
     closable: boolean;
     version: string;
-    session: string;
+    session: string | null;
     seed: string;
   } | null>(null);
-  const [kept, setKept] = useState<string | null | undefined>(
-    app.needsMac === false ? undefined : null,
-  );
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Read the last complete version once for this Mac and app, independently of connectivity.
-  useEffect(() => {
-    if (app.needsMac !== false) return;
-    let active = true;
-    void phoneAppVersion(macId, app.id).then(
-      (version) => {
-        if (active) setKept(version);
-      },
-      () => {
-        if (active) setKept(null);
-      },
-    );
-    return () => {
-      active = false;
-    };
-  }, [macId, app.id, app.needsMac]);
-  const [pinned, setPinned] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
-  // A launch does not outlive the connection that made it.
-  if (!online && launch) setLaunch(null);
-  if (!online && failed && !pinned) setFailed(false);
+  const [missing, setMissing] = useState(false);
+  const pinned = launch?.launchId === null;
+  const portable = app.needsMac === false;
+  // Do not replace the canvas under a person's fingers. An already-loaded static page
+  // can keep editing after disconnect. The next open uses its complete local copy.
+  if (!online && launch && !pinned && (!portable || !visible)) setLaunch(null);
+  if (online && missing) setMissing(false);
   const listed = handoff.snapshot?.phoneApps;
   const current = listed?.find((entry) => entry.id === app.id);
   const usable = online && allowed && !tunnelOff && session !== null;
-  const seed = storeSeed({
-    library,
-    legacy,
-    environmentId: macId,
-    appId: app.id,
-    session: session ?? "",
-  });
-  const canUseFiles =
-    environmentId &&
-    loaded &&
-    seed &&
-    app.needsMac === false &&
-    (!online || (usable && (!listed || current?.needsMac === false)));
-  if (!pinned && !launch && canUseFiles && kept && (!online || kept === (current ?? app).version))
-    setPinned(kept);
   const start = async (signal: AbortSignal) => {
-    if (!current || !environmentId || !session) return;
-    const result = await open(
-      { environmentId, input: { id: app.id, version: current.version } },
-      { signal },
-    );
+    if (!environmentId) return;
+    const check = fileChecks.get(macId)?.get(app.id);
+    const eligible =
+      portable &&
+      (!online ||
+        (current?.needsMac === false && check?.checked && check.version === current.version));
+    const kept = eligible ? await phoneAppVersion(macId, app.id).catch(() => null) : null;
+    if (signal.aborted) return;
+    if (!online && !kept) {
+      setMissing(true);
+      return;
+    }
+    const seed = await resolveStore(macId, app.id, online ? (session ?? "") : "");
+    if (signal.aborted) return;
+    if (!seed) {
+      setFailed(true);
+      return;
+    }
+    if (
+      kept &&
+      (!online || (check?.checked && !check.controller.signal.aborted && kept === current?.version))
+    ) {
+      setLaunch({ launchId: null, closable: false, version: kept, seed, session });
+      return;
+    }
+    if (!current || !session || !usable) return;
+    // Let the reply arrive even after dismissal so we can release its launch.
+    const result = await open({ environmentId, input: { id: app.id, version: current.version } });
     if (signal.aborted) {
       // The page moved on while the Mac was still opening it.
       if (result._tag === "Success" && result.value.closable)
@@ -207,16 +199,9 @@ export function MacAppView({
       handoff.refresh();
       return;
     }
-    if (current.needsMac === false) {
-      void keepPhoneApp(environmentId, app.id, current.version, result.value.launchId)
-        .then((saved) => {
-          if (saved) setKept(current.version);
-        })
-        .catch(() => {
-          /* The live page and any prior complete version remain available. */
-        });
+    if (current.needsMac === false && !check?.controller.signal.aborted) {
+      void checkPhoneFiles(environmentId, app.id, current.version, result.value.launchId);
     }
-    void update((value) => rememberStore(value, macId, app.id, seed));
     setLaunch({
       launchId: result.value.launchId,
       closable: result.value.closable === true,
@@ -227,32 +212,32 @@ export function MacAppView({
   };
 
   const autoOpen = useEffectEvent(start);
-  const ready = !!(
+  const request =
     visible &&
     loaded &&
-    usable &&
-    current &&
-    kept !== undefined &&
+    !loadFailed &&
+    environmentId &&
+    !failed &&
     !pinned &&
-    launch?.session !== session &&
-    !failed
-  );
+    (online ? usable && current && launch?.session !== session : portable && !launch && !missing)
+      ? JSON.stringify([macId, app.id, online, session, current?.version, current?.needsMac])
+      : null;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Holds a launch on the Mac for this page once the paired session resolves.
   useEffect(() => {
-    if (!ready) return;
+    if (!request) return;
     const controller = new AbortController();
     queueMicrotask(() => {
       if (!controller.signal.aborted) void autoOpen(controller.signal);
     });
     return () => controller.abort();
-  }, [ready]);
+  }, [request]);
 
   const endLaunch = useEffectEvent((launchId: string) => {
     if (environmentId) void close({ environmentId, input: { launchId } });
   });
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Releases the Mac's launch when this page closes or replaces it.
   useEffect(() => {
-    if (!launch?.closable) return;
+    if (!launch?.closable || !launch.launchId) return;
     const { launchId } = launch;
     return () => endLaunch(launchId);
   }, [launch]);
@@ -260,8 +245,13 @@ export function MacAppView({
   const sendEdit = useEditPhoneApp();
   const submit = useStableCallback(sendEdit);
   const editableVersion =
-    usable && visible && !failed && current?.canEdit
-      ? (pinned ?? (launch?.session === session ? launch.version : null))
+    usable &&
+    visible &&
+    !failed &&
+    current?.canEdit &&
+    launch &&
+    (pinned || launch.session === session)
+      ? launch.version
       : null;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Withdraw the paired destination when the app is hidden, disconnected or replaced.
   useEffect(() => {
@@ -283,34 +273,37 @@ export function MacAppView({
     });
   }, [app.id, editableVersion, environmentId, macName, current?.version, submit]);
 
-  if (kept === undefined) return <EditorLaunch id={app.id} />;
-  const page =
-    pinned && canUseFiles
-      ? { id: JSON.stringify([seed, app.id]), launchId: null, appId: app.id, version: pinned }
-      : launch && usable && launch.session === session
-        ? { id: JSON.stringify([launch.seed, app.id]), launchId: launch.launchId }
-        : null;
-  const failPage = () => setFailed(true);
-  if (page && environmentId && !failed)
+  const canShow = pinned
+    ? !online || (usable && (!listed || current?.needsMac === false))
+    : (!online && portable && visible) || (usable && launch?.session === session);
+  if (launch && canShow && environmentId && !failed)
     return (
-      // WebKit owns the local navigation deadline. A wall timer can kill its protected process during startup.
       <EditorLaunch
-        key={page.launchId ?? "local"}
+        key={launch.launchId ?? "local"}
         id={app.id}
-        {...(page.launchId ? { onTimeout: failPage } : {})}
+        {...(launch.launchId && !portable ? { onTimeout: () => setFailed(true) } : {})}
       >
         {(reveal) => (
           <TunnelWebView
             className="flex-1"
             environmentId={environmentId}
-            phoneApp={page}
+            phoneApp={
+              launch.launchId === null
+                ? {
+                    id: JSON.stringify([launch.seed, app.id]),
+                    launchId: null,
+                    appId: app.id,
+                    version: launch.version,
+                  }
+                : { id: JSON.stringify([launch.seed, app.id]), launchId: launch.launchId }
+            }
             url="http://localhost:8123/"
             onNavigationChange={({ loading, url, pageColor }) => {
               if (loading || !url || url === "about:blank") return;
               if (pageColor) onPageColor?.(pageColor);
               reveal();
             }}
-            onLoadError={failPage}
+            onLoadError={() => setFailed(true)}
           />
         )}
       </EditorLaunch>
@@ -324,22 +317,20 @@ export function MacAppView({
         // A launch that failed to load is replaced, since the Mac may have ended it.
         setLaunch(null);
         setFailed(false);
-        if (pinned) {
-          setPinned(null);
-          void phoneAppVersion(macId, app.id).then(setKept, () => setKept(null));
-          setKept(undefined);
-        }
+        setMissing(false);
+        if (loadFailed) reload();
         if (environmentId) void retry(environmentId);
         handoff.refresh();
       }}
     />
   );
-  if (failed || (usable && listed === undefined && !handoff.loading))
+  if (loadFailed || failed || (usable && !listed && !handoff.loading))
     return (
       <AppPage id={app.id} title={gt`Couldn’t open ${{ app: app.name }}`}>
         {tryAgain}
       </AppPage>
     );
+  if (!online && portable && !missing && environmentId) return <EditorLaunch id={app.id} />;
   if (!online)
     return (
       <MacWaiting

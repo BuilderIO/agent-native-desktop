@@ -1,7 +1,11 @@
 import { useAtomValue } from "@effect/atom-react";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { environmentCatalog } from "../../connection/catalog";
-import { syncPhoneApps, keepPhoneApp, hasPhoneAppFiles } from "../browser/TunnelWebView";
+import { AuthTerminalOperateScope } from "@t3tools/contracts";
+import { useEnvironmentPreviewTunnelOff } from "../../state/entities";
+import { useEnvironmentScope, useEnvironmentSessionId } from "../../state/session";
+import { checkPhoneFiles, fileChecks, type FileCheck } from "./phoneAppFiles";
+import { syncPhoneApps, prunePhoneApps, hasPhoneAppFiles } from "../browser/TunnelWebView";
 import { useEffect, useEffectEvent } from "react";
 
 import { subscribeAppActive } from "../../lib/appState";
@@ -50,33 +54,83 @@ function MacSync({ mac }: { readonly mac: PairedMacDestination }) {
   const { library, loaded, update } = useLibrary();
   const open = useOpenPhoneApp();
   const close = useClosePhoneApp();
-  const files = fileApps(mac.online && mac.canOperate, snapshot?.phoneApps);
+  const { environmentId } = mac;
+  const session = useEnvironmentSessionId(environmentId);
+  const tunnelOff = useEnvironmentPreviewTunnelOff(environmentId);
+  const terminal = useEnvironmentScope(environmentId, AuthTerminalOperateScope);
+  const files = fileApps(mac.online, snapshot?.phoneApps);
   const editions = files && JSON.stringify(files.map(({ id, version }) => [id, version]));
-  const reconcile = useEffectEvent(async (signal: AbortSignal) => {
-    const { environmentId } = mac;
-    // One lease at a time, including for an unchanged version. The phone hashes its actual bytes.
-    for (const { id, version } of files ?? []) {
-      if (signal.aborted) return;
-      if (!(await hasPhoneAppFiles(environmentId, id)) || signal.aborted) continue;
+  const usable = mac.canOperate && terminal && !tunnelOff && session !== null;
+  const reconcile = useEffectEvent(async (checks: Map<string, FileCheck>) => {
+    if (!files) return true;
+    // A missing catalog is not an empty catalog. A busy archive is retried after its page closes.
+    let done = await prunePhoneApps(
+      environmentId,
+      files.map(({ id }) => id),
+    );
+    if (!usable) return done;
+    for (const [id, entry] of checks) {
+      const { signal } = entry.controller;
+      if (signal.aborted || entry.checked) continue;
+      if (!entry.wanted && !(await hasPhoneAppFiles(environmentId, id))) continue;
+      if (signal.aborted) continue;
+      const version = entry.version;
       const result = await open({ environmentId, input: { id, version } });
-      if (result._tag !== "Success") continue;
+      if (result._tag !== "Success") {
+        done = false;
+        continue;
+      }
       const { launchId, closable } = result.value;
       try {
-        if (!signal.aborted) await keepPhoneApp(environmentId, id, version, launchId);
-      } catch {
-        // Interrupted transfers leave the last complete version available.
+        if (!signal.aborted && !(await checkPhoneFiles(environmentId, id, version, launchId)))
+          done = false;
       } finally {
         if (closable) await close({ environmentId, input: { launchId } });
       }
     }
+    return done;
   });
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Compare previously opened apps after reconnect and after the Mac publishes a save.
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Only a check on this connection can authorize an online open from disk.
   useEffect(() => {
     if (!editions) return;
-    const controller = new AbortController();
-    void reconcile(controller.signal);
-    return () => controller.abort();
-  }, [editions]);
+    const checks = new Map<string, FileCheck>();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let delay = 2000;
+    const retry = () => {
+      if (timer || fileChecks.get(environmentId) !== checks) return;
+      timer = setTimeout(run, delay);
+      delay = Math.min(delay * 2, 60000);
+    };
+    function run() {
+      clearTimeout(timer);
+      timer = undefined;
+      void reconcile(checks).then((done) => {
+        if (!done) retry();
+      }, retry);
+    }
+    if (usable && session !== null)
+      for (const [id, version] of JSON.parse(editions) as [string, string][]) {
+        checks.set(id, {
+          version,
+          controller: new AbortController(),
+          checked: false,
+          wanted: false,
+          retry,
+        });
+      }
+    fileChecks.set(environmentId, checks);
+    run();
+    const unsubscribe = subscribeAppActive(() => {
+      for (const entry of checks.values()) entry.checked = false;
+      run();
+    });
+    return () => {
+      unsubscribe();
+      clearTimeout(timer);
+      for (const entry of checks.values()) entry.controller.abort();
+      fileChecks.delete(environmentId);
+    };
+  }, [environmentId, editions, usable, session]);
   const report = snapshot
     ? {
         name: mac.name,

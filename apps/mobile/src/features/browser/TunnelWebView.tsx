@@ -33,6 +33,8 @@ export interface TunnelWebViewRef {
 
 const PreviewTunnel = requireNativeModule<{
   syncPhoneApps?(paired: string[]): Promise<void>;
+  prunePhoneApps?(mac: string, ids: string[]): Promise<boolean>;
+  deletePhoneAppData?(mac: string, id: string, profile: string): Promise<void>;
   phoneAppVersion?(mac: string, id: string): Promise<string | null>;
   hasPhoneAppFiles?(mac: string, id: string): Promise<boolean>;
   keepPhoneApp?(mac: string, id: string, version: string, url: string): Promise<void>;
@@ -41,6 +43,20 @@ const PreviewTunnel = requireNativeModule<{
 
 export function syncPhoneApps(paired: string[]) {
   return PreviewTunnel.syncPhoneApps?.(paired);
+}
+
+export function prunePhoneApps(mac: string, ids: string[]) {
+  return PreviewTunnel.prunePhoneApps?.(mac, ids) ?? Promise.resolve(true);
+}
+
+function phoneProfile(mac: string, store: string) {
+  return "phone-app:" + JSON.stringify([mac, store]);
+}
+
+export async function deletePhoneAppData(mac: string, id: string, seed: string) {
+  if (!PreviewTunnel.deletePhoneAppData || !seed) return false;
+  await PreviewTunnel.deletePhoneAppData(mac, id, phoneProfile(mac, JSON.stringify([seed, id])));
+  return true;
 }
 
 export function phoneAppVersion(mac: string, id: string) {
@@ -56,10 +72,11 @@ export async function keepPhoneApp(
   id: string,
   version: string,
   launchId: string,
+  signal: AbortSignal,
 ) {
   if (!PreviewTunnel.keepPhoneApp) return false;
   const base = await readPreviewTunnelUrl(mac);
-  if (!base) return false;
+  if (!base || signal.aborted) return false;
   const url = new URL(base);
   url.searchParams.set("phoneApp", launchId);
   url.searchParams.set("phoneFiles", "1");
@@ -139,9 +156,7 @@ export function TunnelWebView({
   readonly onScrollDirection?: (direction: "up" | "down") => void;
 }) {
   const scrollY = useRef(0);
-  const profile = phoneApp
-    ? "phone-app:" + JSON.stringify([environmentId, phoneApp.id])
-    : environmentId;
+  const profile = phoneApp ? phoneProfile(environmentId, phoneApp.id) : environmentId;
   // Styling goes on a plain View: a native view from `requireNativeView` ignores className.
   return (
     <View {...props}>

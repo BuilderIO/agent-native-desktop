@@ -1,11 +1,15 @@
-import { useAtomValue } from "@effect/atom-react";
+import { useAtomRefresh, useAtomValue } from "@effect/atom-react";
 import { AsyncResult } from "effect/reactivity";
 import { Platform } from "react-native";
 
 import { useEnvironments } from "../../state/environments";
-import { mobilePreferencesAtom, saveMobilePreferences } from "../../state/preferences";
+import {
+  mobilePreferencesAtom,
+  saveMobilePreferences,
+  storedPreferencesAtom,
+} from "../../state/preferences";
 import { useAtomCommand } from "../../state/use-atom-command";
-import { libraryApps, type MacLibrary } from "./macLibrary";
+import { libraryApps, rememberStore, storeKey, storeSeed, type MacLibrary } from "./macLibrary";
 import { updateEditor } from "./launcherEditors";
 
 const emptyLibrary: MacLibrary = {};
@@ -13,6 +17,9 @@ const emptyLibrary: MacLibrary = {};
 /** The phone's apps: what each Mac last listed, plus the websites the person added. */
 export function useLibrary() {
   const prefs = useAtomValue(mobilePreferencesAtom);
+  const stored = useAtomValue(storedPreferencesAtom);
+  const reload = useAtomRefresh(storedPreferencesAtom);
+  const loadFailed = AsyncResult.isSuccess(stored) && stored.value === null;
   const save = useAtomCommand(saveMobilePreferences);
   const { environments } = useEnvironments();
   const value = AsyncResult.isSuccess(prefs) ? prefs.value : undefined;
@@ -27,12 +34,36 @@ export function useLibrary() {
     macApps: Platform.OS === "ios",
   });
   const update = (change: (library: MacLibrary) => MacLibrary) =>
-    save({ transform: (current) => ({ macLibrary: change(current.macLibrary ?? emptyLibrary) }) });
+    save({
+      verify: Platform.OS === "ios",
+      transform: (current) => ({ macLibrary: change(current.macLibrary ?? emptyLibrary) }),
+    });
+  const resolveStore = async (environmentId: string, appId: string, session: string) => {
+    const result = await save({
+      verify: true,
+      transform: (current) => {
+        const library = current.macLibrary ?? emptyLibrary;
+        const seed = storeSeed({
+          library,
+          legacy: current.macAppChoices ?? {},
+          environmentId,
+          appId,
+          session,
+        });
+        const next = rememberStore(library, environmentId, appId, seed);
+        return next === library ? current : { macLibrary: next };
+      },
+    });
+    return result._tag === "Success"
+      ? result.value.macLibrary?.stores?.[storeKey(environmentId, appId)]
+      : undefined;
+  };
   const pick = (id: string, copy: string) =>
     update((current) => ({ ...current, picked: { ...current.picked, [id]: copy } }));
   /** Puts an app on Home. A Mac copy is there unless removed; a website has to be added. */
   const add = (id: string) =>
     save({
+      verify: Platform.OS === "ios",
       transform: (current) => ({
         macLibrary: {
           ...current.macLibrary,
@@ -47,6 +78,7 @@ export function useLibrary() {
     });
   const remove = (id: string) =>
     save({
+      verify: Platform.OS === "ios",
       transform: (current) => ({
         macLibrary: {
           ...current.macLibrary,
@@ -59,7 +91,10 @@ export function useLibrary() {
     apps,
     library,
     legacy,
-    loaded: value !== undefined,
+    loaded: value !== undefined && !loadFailed && !stored.waiting,
+    loadFailed,
+    reload,
+    resolveStore,
     update,
     pick,
     add,
