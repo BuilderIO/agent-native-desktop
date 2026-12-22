@@ -28,7 +28,10 @@ import {
   STAGE_INSTALL_ARGS,
 } from "./build-desktop-artifact.ts";
 import { assertLinuxArm64PageCompatibility } from "./lib/linux-arm64-sea.ts";
-import { selectCliRuntimeExternalDependencies } from "./lib/cli-external-packages.ts";
+import {
+  DESKTOP_ONLY_RUNTIME_EXTERNALS,
+  selectCliRuntimeExternalDependencies,
+} from "./lib/cli-external-packages.ts";
 import { signWithJsign } from "./lib/windows-jsign.ts";
 import { windowsSystemTar } from "./lib/windows-tar.ts";
 import { resolveCatalogDependencies } from "./lib/resolve-catalog.ts";
@@ -158,7 +161,11 @@ const stageRuntimeExternals = Effect.fn("stageRuntimeExternals")(function* (inpu
     });
   }
   const dependencies = {
-    ...selectCliRuntimeExternalDependencies(serverDependencies),
+    ...Object.fromEntries(
+      Object.entries(selectCliRuntimeExternalDependencies(serverDependencies)).filter(
+        ([name]) => !DESKTOP_ONLY_RUNTIME_EXTERNALS.has(name),
+      ),
+    ),
     ...resolveFffNativeDependencies(input.platform, input.arch, fffNodeVersion),
   };
   const patchedDependencies = createStagePatchedDependencies(

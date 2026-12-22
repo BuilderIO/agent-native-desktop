@@ -37,8 +37,3 @@ export function formatPrecisionModelInput(
   // One pass, so placeholder-like text inside a message stays as typed.
   return limits.template.replace(/\{([FQA])\}/g, (_, name: string) => parts[name]!);
 }
-
-/** Matches Hugging Face `truncation=True`: the closing special token survives the cut. */
-export function truncateTokenIds(ids: ReadonlyArray<number>, maxTokens: number): Array<number> {
-  return ids.length <= maxTokens ? [...ids] : [...ids.slice(0, maxTokens - 1), ids.at(-1)!];
-}

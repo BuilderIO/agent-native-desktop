@@ -1,14 +1,17 @@
 // oxlint-disable effecttsgo/node-builtin-import -- Fixtures pin real bytes by digest.
+import * as NodeChildProcess from "node:child_process";
 import * as NodeCrypto from "node:crypto";
+import * as NodeURL from "node:url";
 
 import * as NodeServices from "@effect/platform-node/NodeServices";
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import { describe, expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 
 import * as PrecisionModelRunner from "./PrecisionModelRunner.ts";
-import { formatPrecisionModelInput, truncateTokenIds } from "./PrecisionModelInput.ts";
+import { formatPrecisionModelInput } from "./PrecisionModelInput.ts";
 
 // logit = sum(input_ids * attention_mask): 265 bytes standing in for a classifier.
 const TINY_MODEL = Buffer.from(
@@ -86,6 +89,28 @@ describe("PrecisionModelRunner", () => {
     }).pipe(Effect.provide(NodeServices.layer)),
   );
 
+  it.live("leaves without crashing when the server goes away", () =>
+    Effect.gen(function* () {
+      const directory = yield* modelFolder();
+      const worker = NodeChildProcess.spawn(
+        process.execPath,
+        [
+          "--experimental-strip-types",
+          NodeURL.fileURLToPath(new URL("../precision-model-worker.ts", import.meta.url)),
+        ],
+        { stdio: ["ignore", "ignore", "ignore", "ipc"], serialization: "advanced" },
+      );
+      const exit = yield* Effect.callback<NodeJS.Signals | number | null>((resume) => {
+        worker.once("message", () => worker.disconnect());
+        worker.once("exit", (code, signal) => resume(Effect.succeed(signal ?? code)));
+        worker.send({ id: 1, directory, triple: TRIPLE });
+      });
+      // Exiting through the native destructors would report SIGABRT here.
+      // Windows reports a terminated process by exit code.
+      expect(exit).toBe((yield* HostProcess.Platform) === "win32" ? 1 : "SIGKILL");
+    }).pipe(Effect.provide(NodeServices.layer)),
+  );
+
   it.live("survives a worker that crashes or hangs, and stops starting it", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
@@ -129,10 +154,5 @@ describe("precision model input", () => {
     expect(formatPrecisionModelInput(["{A}", "r", "{Q}"], limits)).toBe(
       "Follow-up: {Q}\nRequest: {A}\nReply: r",
     );
-  });
-
-  it("keeps the closing token when it truncates", () => {
-    expect(truncateTokenIds([101, 1, 2, 3, 102], 4)).toEqual([101, 1, 2, 102]);
-    expect(truncateTokenIds([101, 102], 4)).toEqual([101, 102]);
   });
 });

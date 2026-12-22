@@ -89,9 +89,25 @@ it.layer(NodeServices.layer)("external package dependency closure", (it) => {
 
   const isRuntimeExternal = isRuntimeExternalCliDependency;
 
+  // `"owner>name": "-"` in pnpm-workspace.yaml means the dependency is never installed.
+  const readRemovedDependencies = Effect.gen(function* () {
+    const fileSystem = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const workspace = yield* fileSystem.readFileString(
+      path.resolve(
+        path.dirname(NodeURL.fileURLToPath(import.meta.url)),
+        "../../pnpm-workspace.yaml",
+      ),
+    );
+    return new Set(
+      Array.from(workspace.matchAll(/^ {2}"([^"]+>[^"]+)": "-"$/gm), (match) => match[1]!),
+    );
+  });
+
   it.effect("keeps every runtime dependency of an external package external too", () =>
     Effect.gen(function* () {
       const installed = yield* readInstalledPackages;
+      const removed = yield* readRemovedDependencies;
       const violations: string[] = [];
       const seen = new Set<string>();
       const queue = [...installed.keys()].filter(isRuntimeExternal);
@@ -109,6 +125,7 @@ it.layer(NodeServices.layer)("external package dependency closure", (it) => {
           ...manifest.peerDependencies,
         };
         for (const dependency of Object.keys(declared)) {
+          if (removed.has(`${name}>${dependency}`)) continue;
           if (!isRuntimeExternal(dependency)) {
             violations.push(`${name} -> ${dependency}`);
           }

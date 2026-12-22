@@ -1,5 +1,5 @@
 #!/bin/bash
-# Pull requests only: with no trained model committed, package the public BGE-small stand-in
+# Builds that never ship (not the team-dmg branch): with no trained model committed, package the public BGE-small stand-in
 # so the classifier can be measured in the built app.
 set -euo pipefail
 [[ -f apps/server/precision-model/manifest.json ]] && exit 0

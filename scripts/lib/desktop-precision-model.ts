@@ -1,6 +1,5 @@
-// oxlint-disable effecttsgo/node-builtin-import -- Effect has no digest or package resolution.
+// oxlint-disable effecttsgo/node-builtin-import -- Effect has no digest.
 import * as NodeCrypto from "node:crypto";
-import * as NodeModule from "node:module";
 
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -26,7 +25,7 @@ export class PrecisionModelMismatchError extends Schema.TaggedError<PrecisionMod
 }
 
 /**
- * Puts the follow-up classifier and its WASM runtime beside the server bundle. A checkout
+ * Puts the follow-up classifier beside the server bundle. A checkout
  * without a model ships neither, and the app keeps its linear classifier.
  */
 export const stagePrecisionModel = Effect.fn("stagePrecisionModel")(function* (input: {
@@ -53,11 +52,19 @@ export const stagePrecisionModel = Effect.fn("stagePrecisionModel")(function* (i
     yield* fs.writeFile(path.join(destination, pinned.file), bytes);
   }
   yield* fs.copyFile(manifestPath, path.join(destination, "manifest.json"));
-  const wasm = "ort-wasm-simd-threaded.wasm";
-  yield* fs.copyFile(
-    NodeModule.createRequire(path.join(input.repoRoot, "apps/server/package.json")).resolve(
-      `onnxruntime-web/${wasm}`,
-    ),
-    path.join(destination, wasm),
-  );
 });
+
+/**
+ * onnxruntime-node ships every platform in one package. Returns the `bin/napi-v6` paths this
+ * build cannot use; dxcompiler and dxil serve only WebGPU, which the classifier never asks for.
+ */
+export function unusedOnnxRuntimeGlobs(platform: "mac" | "linux" | "win", arch: string) {
+  const own = { mac: "darwin", linux: "linux", win: "win32" }[platform];
+  const unused = ["darwin", "linux", "win32"].filter((name) => name !== own);
+  if (arch !== "universal") unused.push(`${own}/${arch === "arm64" ? "x64" : "arm64"}`);
+  const root = "**/node_modules/onnxruntime-node/bin/napi-v6";
+  return [
+    ...unused.map((name) => `${root}/${name}/**`),
+    ...(platform === "win" ? [`${root}/win32/*/{dxcompiler,dxil}.dll`] : []),
+  ];
+}

@@ -49,7 +49,7 @@ import { loadRepoEnv } from "./lib/public-config.ts";
 import { selectDesktopRuntimeExternalDependencies } from "./lib/desktop-external-packages.ts";
 import { resolveCatalogDependencies } from "./lib/resolve-catalog.ts";
 import { stageDesktopCompanion } from "./lib/desktop-companion.ts";
-import { stagePrecisionModel } from "./lib/desktop-precision-model.ts";
+import { stagePrecisionModel, unusedOnnxRuntimeGlobs } from "./lib/desktop-precision-model.ts";
 import {
   AGENT_DESKTOP_EXTRA_RESOURCE,
   AGENT_DESKTOP_LICENSE_SOURCE,
@@ -1116,6 +1116,7 @@ export function resolveWindowsServerAsarIgnoreGlobs(arch: typeof BuildArch.Type)
     `${unusedPrebuild}/**`,
     unusedConpty,
     `${unusedConpty}/**`,
+    ...unusedOnnxRuntimeGlobs("win", arch),
   ];
 }
 
@@ -2980,6 +2981,10 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
         : platform === "linux"
           ? LINUX_FILE_EXCLUSIONS
           : []),
+      // Windows ships the runtime in server.asar, which has its own exclusions.
+      ...(platform === "win"
+        ? []
+        : unusedOnnxRuntimeGlobs(platform, arch ?? "universal").map((glob) => `!${glob}`)),
     ],
     directories: {
       buildResources: "apps/desktop/resources",

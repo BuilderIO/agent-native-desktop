@@ -3,11 +3,15 @@
 // oxlint-disable t3code/no-global-process-runtime -- A standalone CI script.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
+import * as NodeModule from "node:module";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import * as NodeZlib from "node:zlib";
 
 const dist = process.argv[2];
+// Loading it proves the native library survived packaging, signing and notarization.
+NodeModule.createRequire(NodePath.join(dist, "bin.mjs"))("onnxruntime-node");
+console.log(`Loaded onnxruntime-node on ${process.platform}-${process.arch}`);
 const directory = NodePath.join(dist, "precision-model");
 if (!NodeFS.existsSync(NodePath.join(directory, "manifest.json"))) {
   console.log("No model bundled; nothing to measure.");

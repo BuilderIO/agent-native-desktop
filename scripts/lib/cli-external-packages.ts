@@ -11,6 +11,9 @@ const CLI_RUNTIME_EXTERNAL_PREFIXES = [
   "@ff-labs/",
   "transcribe-cpp",
   "@transcribe-cpp/",
+  // The local classifier's native runtime. Desktop only; see DESKTOP_ONLY_RUNTIME_EXTERNALS.
+  "onnxruntime-node",
+  "onnxruntime-common",
   "koffi",
   "@koromix/",
   // The local speech worker imports it from disk to encode MP3 off the server's thread.
@@ -40,6 +43,9 @@ const CURSOR_RUNTIME_DEPENDENCIES = [
   "undici",
   "@fastify/busboy",
 ] as const;
+
+/** Shipped in desktop builds, left out of the `t3` CLI archive. */
+export const DESKTOP_ONLY_RUNTIME_EXTERNALS: ReadonlySet<string> = new Set(["onnxruntime-node"]);
 
 export function isRuntimeExternalCliDependency(id: string): boolean {
   return (

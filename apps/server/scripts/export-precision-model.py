@@ -8,7 +8,7 @@ Python is needed because torch exports the model; none of this ships in the app.
   python export-precision-model.py --version NAME --cutoff 0 --out DIR
   # Trained PyTorch state dict (backbone weights plus head.weight and head.bias):
   python export-precision-model.py --version NAME --cutoff X --state-dict trained.pt
-  # An 8-bit ONNX file exported elsewhere (needs only huggingface_hub):
+  # An 8-bit ONNX file exported elsewhere (needs no packages):
   python export-precision-model.py --version NAME --cutoff X --onnx trained.onnx
 
 Needs: torch transformers onnx onnxruntime huggingface_hub
@@ -91,7 +91,7 @@ def export_onnx(model, path):
     )
 
 
-def quantize(source, target, reduce_range):
+def quantize(source, target):
     from onnxruntime.quantization import QuantType, quantize_dynamic
 
     quantize_dynamic(
@@ -99,7 +99,8 @@ def quantize(source, target, reduce_range):
         str(target),
         weight_type=QuantType.QInt8,
         per_channel=True,
-        reduce_range=reduce_range,
+        # Without this, AVX2 chips with no VNNI overflow and score differently.
+        reduce_range=True,
     )
 
 
@@ -109,16 +110,17 @@ def describe(path):
 
 
 def write_folder(out, onnx, version, cutoff):
-    from huggingface_hub import hf_hub_download
-
     out.mkdir(parents=True, exist_ok=True)
     if onnx.resolve() != (out / "model.onnx").resolve():
         shutil.copyfile(onnx, out / "model.onnx")
     # BGE's published vocabulary, byte for byte.
-    shutil.copyfile(
-        hf_hub_download(BASE_MODEL, "tokenizer.json", revision=BASE_REVISION),
-        out / "tokenizer.json",
-    )
+    if not (out / "tokenizer.json").exists():
+        from huggingface_hub import hf_hub_download
+
+        shutil.copyfile(
+            hf_hub_download(BASE_MODEL, "tokenizer.json", revision=BASE_REVISION),
+            out / "tokenizer.json",
+        )
     manifest = {
         "version": version,
         "cutoff": cutoff,
@@ -150,7 +152,7 @@ def main():
             full = pathlib.Path(temporary) / "model.fp32.onnx"
             export_onnx(build_classifier(args.state_dict, args.seed), full)
             onnx = pathlib.Path(temporary) / "model.int8.onnx"
-            quantize(full, onnx, reduce_range=False)
+            quantize(full, onnx)
         write_folder(args.out, onnx, args.version, args.cutoff)
 
 

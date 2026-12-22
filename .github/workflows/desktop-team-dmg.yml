@@ -280,7 +280,7 @@ jobs:
         if: github.ref == 'refs/heads/team-dmg' && github.event_name != 'pull_request' && !inputs.background_proof && steps.signing.outputs.signed == 'true'
         run: &pin-editors node .github/scripts/pin-editor-downloads.mjs "$RUNNER_TEMP/editors" "0.2.$GITHUB_RUN_NUMBER"
       - name: Export the stand-in classifier
-        if: github.event_name == 'pull_request' && env.ARCH == 'arm64'
+        if: github.ref != 'refs/heads/team-dmg' && env.ARCH == 'arm64'
         shell: bash
         run: bash .github/scripts/team-dmg-classifier-standin.sh
 
@@ -672,7 +672,7 @@ jobs:
       # No T3CODE_DESKTOP_UPDATE_REPOSITORY: Linux has no update feed yet, so the app reports
       # updates as unavailable and electron-builder keeps its versioned file name.
       - name: Export the stand-in classifier
-        if: github.event_name == 'pull_request' && env.ARCH == 'x64'
+        if: github.ref != 'refs/heads/team-dmg' && env.ARCH == 'x64'
         shell: bash
         run: bash .github/scripts/team-dmg-classifier-standin.sh
 
@@ -843,7 +843,7 @@ jobs:
       - name: Build the Windows resource monitor
         run: cargo build --locked --release --manifest-path native/resource-monitor/Cargo.toml --target x86_64-pc-windows-msvc
       - name: Export the stand-in classifier
-        if: github.event_name == 'pull_request'
+        if: github.ref != 'refs/heads/team-dmg'
         shell: bash
         run: bash .github/scripts/team-dmg-classifier-standin.sh
       - name: Build and verify the Windows installer
