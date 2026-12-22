@@ -40,6 +40,22 @@ function resetMockVoice() {
   mockVoice.cancel.mockReset();
 }
 
+vi.mock("../layout/workspace-inspector-sheet", async () => {
+  const React = await import("react");
+  return { InspectorSheetContext: React.createContext(null) };
+});
+
+vi.mock("../../components/ComposerSurface", () => ({
+  ComposerSurface: (props: { readonly children?: ReactNode }) => <div>{props.children}</div>,
+}));
+
+vi.mock("../voice-input/VoiceInputProvider", async () => {
+  const { Atom } = await import("effect/reactivity");
+  return {
+    voiceInputAtom: Atom.make({ session: { showSilenceNote: () => false } }),
+  };
+});
+
 vi.mock("expo-blur", () => ({
   BlurView: (props: { readonly children?: ReactNode }) => (
     <div data-blur="true">{props.children}</div>
@@ -74,13 +90,15 @@ vi.mock("react-native", () => ({
     readonly children?: ReactNode;
     readonly accessibilityLabel?: string;
     readonly disabled?: boolean;
-    readonly onPress?: () => void;
+    readonly onPress?: (event: { readonly nativeEvent: Record<string, unknown> }) => void;
+    readonly onLongPress?: () => void;
   }) => (
     <button
       type="button"
       aria-label={props.accessibilityLabel}
       disabled={props.disabled}
-      onClick={() => props.onPress?.()}
+      onClick={() => props.onPress?.({ nativeEvent: {} })}
+      onContextMenu={() => props.onLongPress?.()}
     >
       {props.children}
     </button>
@@ -159,6 +177,7 @@ vi.mock("@react-navigation/native", async () => {
   return {
     NavigationContext: React.createContext(undefined),
     NavigationRouteContext: React.createContext(undefined),
+    useNavigation: () => ({ navigate: vi.fn() }),
   };
 });
 
@@ -753,37 +772,33 @@ it("records, cancels, and sends voice messages inline from the collapsed bottom 
   // Collapsed talk-to-send isolates itself from any existing typed draft.
   expect(mockVoice.readDraftMessage?.()).toBe("");
 
-  // Transition into active recording state -> inline cancel (X), waveform/timer, and check (✓).
+  // Transition into active recording state -> inline waveform + single-slot stop button (long-press cancels).
   mockVoice.state = { phase: "recording", error: null, errorAction: null };
   mockVoice.elapsedSeconds = 4;
   renderTree();
 
-  expect(overlay()?.querySelector('button[aria-label="Cancel dictation"]')).not.toBeNull();
-  expect(overlay()?.querySelector('button[aria-label="Finish dictation"]')).not.toBeNull();
-  expect(overlay()?.textContent).toContain("0:04");
+  const stopDictationButton = () =>
+    overlay()?.querySelector<HTMLButtonElement>('button[aria-label="Stop voice input"]');
+  expect(stopDictationButton()).not.toBeNull();
   expect(getCompanion(KEY)?.mode).toBe("app");
 
   // Chrome scroll-tuck stays suppressed while recording.
   act(() => setAppSurfaceChromeCollapsed(true));
   renderTree();
-  expect(
-    overlay()
-      ?.querySelector('button[aria-label="Finish dictation"]')
-      ?.closest('[data-pointer-events="none"]'),
-  ).toBeFalsy();
+  expect(stopDictationButton()?.closest('[data-pointer-events="none"]')).toBeFalsy();
   act(() => setAppSurfaceChromeCollapsed(false));
 
-  // 3. Tapping Cancel (X) discards cleanly and returns to idle.
+  // 3. Long-pressing Stop voice input discards cleanly and returns to idle.
   act(() => {
-    overlay()?.querySelector<HTMLButtonElement>('button[aria-label="Cancel dictation"]')?.click();
+    stopDictationButton()?.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true }));
   });
   expect(mockVoice.cancel).toHaveBeenCalledTimes(1);
   mockVoice.state = { phase: "idle", error: null, errorAction: null };
   mockVoice.elapsedSeconds = 0;
   renderTree();
-  expect(overlay()?.querySelector('button[aria-label="Cancel dictation"]')).toBeNull();
+  expect(stopDictationButton()).toBeNull();
 
-  // 4. Record again and tap Check (✓) -> transcribing -> sends immediately without opening drawer.
+  // 4. Record again and tap Stop voice input -> transcribing -> sends immediately without opening drawer.
   act(() => {
     overlay()?.querySelector<HTMLButtonElement>('button[aria-label="Start dictation"]')?.click();
   });
@@ -792,14 +807,14 @@ it("records, cancels, and sends voice messages inline from the collapsed bottom 
   renderTree();
 
   act(() => {
-    overlay()?.querySelector<HTMLButtonElement>('button[aria-label="Finish dictation"]')?.click();
+    stopDictationButton()?.click();
   });
   expect(mockVoice.stop).toHaveBeenCalledTimes(1);
   expect(getCompanion(KEY)?.mode).toBe("app");
 
   mockVoice.state = { phase: "transcribing", error: null, errorAction: null };
   renderTree();
-  expect(overlay()?.textContent).toContain("Transcribing");
+  expect(overlay()?.querySelector('button[aria-label="Transcribing"]')).not.toBeNull();
 
   // Transcription completes and commits -> dispatches straight to chat without opening drawer or clobbering typed draft.
   act(() => {

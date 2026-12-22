@@ -284,5 +284,21 @@
   "47e42d183b693f86": "Allow once",
   "73b20759b4476933": "A local process requested this change through the Claude Desktop connector.",
   "a99041bf11de0677": "デスクトップの構成",
-  "4188ef53a7b02ef1": "画像"
+  "4188ef53a7b02ef1": "画像",
+  "a296e790f9a214aa": [["requestedApp"], " に切り替えますか？"],
+  "0ce4afa127b42905": [
+    "切り替えると ",
+    ["runningApp"],
+    " が終了します。ローカルターミナルのコマンドは停止し、実行中のエージェントが中断される可能性があります。"
+  ],
+  "ca6445ddae9080f7": [["requestedApp"], " に切り替える"],
+  "a1f25b9eb19f653d": [["requestedApp"], " に切り替えられません"],
+  "e596d72661bcd5cc": "アプリがインストールされていて、開く権限があることを確認してください。",
+  "bc6141a0927f0417": [
+    "このメッセージの後、",
+    ["runningApp"],
+    " が終了します。続けるには ",
+    ["requestedApp"],
+    " を手動で開いてください。"
+  ]
 }
