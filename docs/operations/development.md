@@ -368,13 +368,15 @@ Add `--signed` after configuring the platform credentials in the
 `.github/workflows/sync-upstream.yml` runs hourly (and on `workflow_dispatch`) to merge
 `pingdotgg/t3code` `main` into this repo with `scripts/sync-upstream.ts`. It always merges, never
 rebases. A clean merge is pushed to `sync/upstream-YYYY-MM-DD` and opens one ready PR. Each run
-leaves the pending branch unchanged. A person reviews the PR and lands it with a merge commit so
-Git retains T3 Code history; the job never merges it.
+leaves the pending branch unchanged. A maintainer or an authorized shipping agent reviews and
+lands the PR as soon as its required checks are green and review feedback is resolved. Use a
+merge commit so Git retains T3 Code history. The sync workflow never merges its own PRs.
 
 The job never pushes upstream changes under `.github/`, because a pushed branch runs its
 workflows with this repo's secrets before anyone reviews them. When a merge would change those
-files, it updates the "Upstream sync conflicts" issue with the list instead. Review upstream's
-changes to them before pushing any branch that contains them, then merge by hand as for a conflict.
+files, it updates the "Upstream sync conflicts" issue with the list instead. A person reviews
+those changes before the branch is pushed. That review applies to the workflow changes. If they
+stay unchanged, proceed through the usual green-CI shipping path without a second approval.
 
 If the full merge conflicts, the job probes upstream first-parent snapshots with `git merge-tree`.
 It opens one PR for a clean earlier batch when possible. The "Upstream sync conflicts" issue

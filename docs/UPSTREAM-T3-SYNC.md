@@ -6,7 +6,7 @@
 
 ## How Syncing Works
 
-The [hourly workflow](../.github/workflows/sync-upstream.yml) opens one `sync/upstream-*` PR and leaves the branch unchanged while its checks run. Green PRs land with a merge commit. If the tip conflicts, the job can still open a PR for an earlier clean batch. The **Upstream sync conflicts** issue records the remaining conflict and stays open until the tip reaches main.
+The [hourly workflow](../.github/workflows/sync-upstream.yml) opens one `sync/upstream-*` PR and leaves the branch unchanged while its checks run. An authorized shipping agent or maintainer lands a green, review-clean PR with a merge commit. The sync workflow never merges its own PRs. Incoming `.github/` changes still need human review before pushing. If the tip conflicts, the job can still open a PR for an earlier clean batch. The **Upstream sync conflicts** issue records the remaining conflict and stays open until the tip reaches main.
 
 A separate scheduled agent checks for blocked syncs every six hours. It checks for an existing repair first, then resolves a coherent batch in a dedicated worktree when needed. The same local checks and PR requirements apply to agent and maintainer repairs. See [Development](./operations/development.md#upstream-sync) for the job's health checks.
 
