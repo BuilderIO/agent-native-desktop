@@ -3,6 +3,7 @@ import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Predicate from "effect/Predicate";
 import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
@@ -135,7 +136,7 @@ const MacAppChoices = Schema.Record(
   Schema.String,
   Schema.Struct({
     environmentId: Schema.String,
-    sessionId: Schema.String,
+    sessionId: Schema.NonEmptyString,
     name: Schema.String,
     mac: Schema.String,
     website: Schema.Boolean,
@@ -160,11 +161,19 @@ const MacLibrary = Schema.Struct({
   picked: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)),
   hidden: Schema.optionalKey(Schema.Array(Schema.String)),
   /** Which web store holds each Mac app's data; it must never change once opened. */
-  stores: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)),
+  stores: Schema.optionalKey(Schema.Record(Schema.String, Schema.NonEmptyString)),
 });
-const isMacLibrary = Schema.is(MacLibrary);
-const isMacAppChoices = Schema.is(MacAppChoices);
+const isMac = Schema.is(MacLibrary.fields.macs.schema.value);
+const isMacAppChoice = Schema.is(MacAppChoices.value);
+const isStore = Schema.is(Schema.NonEmptyString);
 const isLauncherApps = Schema.is(LauncherApps);
+
+function validEntries<A>(value: unknown, valid: (item: unknown) => item is A) {
+  if (!Predicate.isObject(value)) return undefined;
+  return Object.fromEntries(
+    Object.entries(value).filter((entry): entry is [string, A] => valid(entry[1])),
+  );
+}
 
 export interface Preferences {
   readonly macLibrary?: typeof MacLibrary.Type;
@@ -369,8 +378,21 @@ function sanitizePreferences(parsed: Preferences): Preferences {
     localBrowserPageContext?: boolean;
   } = {};
 
-  if (isMacLibrary(parsed.macLibrary)) preferences.macLibrary = parsed.macLibrary;
-  if (isMacAppChoices(parsed.macAppChoices)) preferences.macAppChoices = parsed.macAppChoices;
+  // A newer app list can be unreadable after a downgrade while the drawing stores are still valid.
+  if (Predicate.isObject(parsed.macLibrary)) {
+    const { hidden } = parsed.macLibrary;
+    const macs = validEntries(parsed.macLibrary.macs, isMac);
+    const picked = validEntries(parsed.macLibrary.picked, Predicate.isString);
+    const stores = validEntries(parsed.macLibrary.stores, isStore);
+    preferences.macLibrary = {
+      ...(macs && { macs }),
+      ...(picked && { picked }),
+      ...(Array.isArray(hidden) && { hidden: hidden.filter(Predicate.isString) }),
+      ...(stores && { stores }),
+    };
+  }
+  const choices = validEntries(parsed.macAppChoices, isMacAppChoice);
+  if (choices) preferences.macAppChoices = choices;
   if (isLauncherApps(parsed.launcherApps)) preferences.launcherApps = parsed.launcherApps;
   if (Array.isArray(parsed.enabledRecipes)) {
     preferences.enabledRecipes = parsed.enabledRecipes.filter(
@@ -641,9 +663,7 @@ const make = Effect.fn("MobilePreferencesStore.make")(function* () {
       );
       return null;
     }
-    return typeof parsed === "object" && parsed !== null && !Array.isArray(parsed)
-      ? (parsed as Preferences)
-      : null;
+    return Predicate.isObject(parsed) ? (parsed as Preferences) : null;
   };
 
   const parseFallback = (raw: string | null): PreferencesFallback | null => {
@@ -659,11 +679,8 @@ const make = Effect.fn("MobilePreferencesStore.make")(function* () {
       return null;
     }
     if (
-      typeof parsed !== "object" ||
-      parsed === null ||
-      !("payload" in parsed) ||
+      !Predicate.isObject(parsed) ||
       typeof parsed.payload !== "string" ||
-      !("updatedAt" in parsed) ||
       typeof parsed.updatedAt !== "number"
     ) {
       return null;
@@ -749,12 +766,7 @@ const make = Effect.fn("MobilePreferencesStore.make")(function* () {
     const storedPreferences = Option.isSome(storedJson)
       ? parsePayload(storedJson.value.payload)
       : null;
-    let complete = databaseAvailable && fallbackResult._tag === "Success";
-    if ((Option.isSome(storedJson) && !storedPreferences) || (fallbackJson !== null && !fallback)) {
-      complete = false;
-      if (mode !== "read")
-        return yield* new MobilePreferencesLoadError({ cause: "Unreadable preferences" });
-    }
+    const complete = databaseAvailable && fallbackResult._tag === "Success";
     const fallbackIsNewer =
       fallback !== null &&
       (storedPreferences === null ||
@@ -793,14 +805,8 @@ const make = Effect.fn("MobilePreferencesStore.make")(function* () {
 
     if (parsed === null) {
       const legacyJson = yield* secureStorage.getItem(PREFERENCES_KEY);
-      const legacyPreferences = parsePayload(legacyJson);
-      if (legacyJson !== null && !legacyPreferences) {
-        complete = false;
-        if (mode !== "read")
-          return yield* new MobilePreferencesLoadError({ cause: "Unreadable legacy preferences" });
-      }
-      parsed = legacyPreferences;
-      if (legacyJson !== null && legacyPreferences !== null && complete) {
+      parsed = parsePayload(legacyJson);
+      if (legacyJson !== null && parsed !== null && complete) {
         yield* saveJson(legacyJson);
         yield* secureStorage
           .removeItem(PREFERENCES_KEY)
@@ -814,15 +820,6 @@ const make = Effect.fn("MobilePreferencesStore.make")(function* () {
       }
     }
 
-    if (
-      parsed &&
-      ((parsed.macLibrary !== undefined && !isMacLibrary(parsed.macLibrary)) ||
-        (parsed.macAppChoices !== undefined && !isMacAppChoices(parsed.macAppChoices)))
-    ) {
-      complete = false;
-      if (mode !== "read")
-        return yield* new MobilePreferencesLoadError({ cause: "Unreadable Mac app preferences" });
-    }
     return {
       preferences: parsed === null ? {} : sanitizePreferences(parsed),
       complete,

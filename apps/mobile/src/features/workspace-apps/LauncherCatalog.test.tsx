@@ -327,7 +327,9 @@ it("waits for a readable, persisted store before opening a drawing", async () =>
     storage.dropWrite = false;
     const key = JSON.stringify([macId, macApp.id]);
     storage.stored = {
-      payload: JSON.stringify({ macLibrary: { stores: { [key]: "earlier" } } }),
+      payload: JSON.stringify({
+        macLibrary: { macs: "unsupported", stores: { [key]: "earlier" } },
+      }),
       updatedAt: 1,
     };
     await view.press("Try again");
