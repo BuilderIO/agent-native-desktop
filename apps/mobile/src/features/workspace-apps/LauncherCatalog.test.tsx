@@ -264,6 +264,43 @@ function mount() {
   return { container, root, render, button, press };
 }
 
+it("lets Home and Add retry a failed read without offering the website instead", async () => {
+  const registry = AtomRegistry.make();
+  const view = mount();
+  const previous = storage.stored;
+  storage.unreadable = true;
+  storage.stored = {
+    payload: JSON.stringify({
+      macLibrary: { macs: { studio: { name: "Studio", apps: [macApp] } } },
+    }),
+    updatedAt: 1,
+  };
+  const render = (tab: "library" | "store") =>
+    view.render(
+      <RegistryContext.Provider value={registry}>
+        <LauncherCatalog tab={tab} tileWidth="25%" query="" workspaceRows={[]} />
+      </RegistryContext.Provider>,
+    );
+  try {
+    await render("library");
+    await view.press("Try again");
+    expect(view.button("Try again")).toBeTruthy();
+    await render("store");
+    expect(view.button("Get Excalidraw")).toBeFalsy();
+    storage.unreadable = false;
+    await view.press("Try again");
+    expect(view.button("Open Excalidraw")).toBeTruthy();
+    await render("library");
+    expect(view.button("Excalidraw")).toBeTruthy();
+    expect(view.button("Try again")).toBeFalsy();
+  } finally {
+    storage.unreadable = false;
+    storage.stored = previous;
+    await act(async () => view.root.unmount());
+    registry.dispose();
+  }
+});
+
 it("waits for a readable, persisted store before opening a drawing", async () => {
   const registry = AtomRegistry.make();
   const view = mount();
