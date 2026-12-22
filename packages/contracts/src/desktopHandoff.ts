@@ -148,6 +148,8 @@ export type PhoneAppLaunch = typeof PhoneAppLaunch.Type;
 export const DesktopHandoffSnapshot = Schema.Struct({
   available: Schema.Boolean,
   phoneApps: Schema.optionalKey(Schema.Array(PhoneApp)),
+  /** Keep the phone's last known copy of each app the Mac could not read. */
+  unreadablePhoneAppIds: Schema.optionalKey(Schema.Array(DesktopHandoffTargetId)),
   hostName: Schema.optionalKey(TrimmedNonEmptyString),
   packages: Schema.Array(DesktopHandoffPackageItem),
   editors: Schema.Array(DesktopHandoffEditorItem),

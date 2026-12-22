@@ -2129,7 +2129,11 @@ export const layerWsRpc = (
       );
       const visibleHandoff = (snapshot: DesktopHandoffSnapshot) => {
         if (!missingAppScope) return snapshot;
-        const { phoneApps: _privateApps, ...visible } = snapshot;
+        const {
+          phoneApps: _privateApps,
+          unreadablePhoneAppIds: _unreadable,
+          ...visible
+        } = snapshot;
         return visible;
       };
       const sql = yield* SqlClient.SqlClient;

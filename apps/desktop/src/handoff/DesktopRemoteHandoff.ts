@@ -396,16 +396,18 @@ export const listen = Effect.fn("DesktopRemoteHandoff.listen")(function* (
       };
     }
 
-    const phoneApps = runtime.source?.phoneApps
+    const inventory = runtime.source?.phoneApps
       ? yield* tryAsync(() => runtime.source!.phoneApps!.list()).pipe(
-          Effect.orElseSucceed(() => []),
+          Effect.tapError((error) => logError("desktop phone app list failed", { error })),
+          Effect.orElseSucceed(() => undefined),
         )
       : undefined;
     return {
       available: true,
-      ...(phoneApps
+      ...(inventory
         ? {
-            phoneApps: phoneApps.map((app) =>
+            ...inventory,
+            phoneApps: inventory.phoneApps.map((app) =>
               (app.id === "t3" || app.id === "posthog") && runtime.source?.editApp
                 ? { ...app, canEdit: true }
                 : app,
@@ -997,7 +999,7 @@ export const listen = Effect.fn("DesktopRemoteHandoff.listen")(function* (
         const chat =
           isMacHost && runtime.t3Supported && submit && apps
             ? yield* tryAsync(async () => {
-                const current = (await apps.list()).find((app) => app.id === edit.id);
+                const current = (await apps.list()).phoneApps.find((app) => app.id === edit.id);
                 return current?.version === edit.version ? submit(edit) : undefined;
               }).pipe(Effect.orElseSucceed(() => undefined))
             : undefined;
