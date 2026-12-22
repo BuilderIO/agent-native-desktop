@@ -23,7 +23,6 @@ import { AppArtwork } from "./AppArtwork";
 import { editorApp } from "./editorCompanion";
 import { EditorLaunch } from "./EditorLaunch";
 import { webApps } from "./launcherEditors";
-import { rememberStore, storeSeed } from "./macLibrary";
 import { registerPhoneEditor } from "./phoneEditor";
 import { useLibrary } from "./useLibrary";
 
@@ -136,7 +135,7 @@ export function MacAppView({
 }) {
   const gt = useGT();
   const { environmentId, online, allowed, session, tunnelOff, handoff } = useMac(macId);
-  const { library, legacy, loaded, update, remove } = useLibrary();
+  const { library, loaded, loadFailed, reload, resolveStore, remove } = useLibrary();
   const macName = library.macs?.[macId]?.name ?? gt`Mac`;
   const retry = useRetryEnvironment();
   const open = useOpenPhoneApp();
@@ -157,10 +156,14 @@ export function MacAppView({
   const usable = online && allowed && !tunnelOff && session !== null;
   const start = async (signal: AbortSignal) => {
     if (!current || !environmentId || !session) return;
-    const result = await open(
-      { environmentId, input: { id: app.id, version: current.version } },
-      { signal },
-    );
+    const seed = await resolveStore(macId, app.id, session);
+    if (signal.aborted) return;
+    if (!seed) {
+      setFailed(true);
+      return;
+    }
+    // Let the reply arrive even after dismissal so we can release its launch.
+    const result = await open({ environmentId, input: { id: app.id, version: current.version } });
     if (signal.aborted) {
       // The page moved on while the Mac was still opening it.
       if (result._tag === "Success" && result.value.closable)
@@ -172,8 +175,6 @@ export function MacAppView({
       handoff.refresh();
       return;
     }
-    const seed = storeSeed({ library, legacy, environmentId: macId, appId: app.id, session });
-    void update((value) => rememberStore(value, macId, app.id, seed));
     setLaunch({
       launchId: result.value.launchId,
       closable: result.value.closable === true,
@@ -184,23 +185,19 @@ export function MacAppView({
   };
 
   const autoOpen = useEffectEvent(start);
-  const ready = !!(
-    visible &&
-    loaded &&
-    usable &&
-    current &&
-    launch?.session !== session &&
-    !failed
-  );
+  const request =
+    visible && loaded && usable && current && launch?.session !== session && !failed
+      ? JSON.stringify([macId, app.id, session, current.version])
+      : null;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Holds a launch on the Mac for this page once the paired session resolves.
   useEffect(() => {
-    if (!ready) return;
+    if (!request) return;
     const controller = new AbortController();
     queueMicrotask(() => {
       if (!controller.signal.aborted) void autoOpen(controller.signal);
     });
     return () => controller.abort();
-  }, [ready]);
+  }, [request]);
 
   const endLaunch = useEffectEvent((launchId: string) => {
     if (environmentId) void close({ environmentId, input: { launchId } });
@@ -266,6 +263,7 @@ export function MacAppView({
         // A launch that failed to load is replaced, since the Mac may have ended it.
         setLaunch(null);
         setFailed(false);
+        if (loadFailed) reload();
         if (environmentId) void retry(environmentId);
         handoff.refresh();
       }}
@@ -304,7 +302,7 @@ export function MacAppView({
         <Button tone="primary" label={gt`Remove from Home`} onPress={() => void remove(app.id)} />
       </AppPage>
     );
-  if (failed || (!current && !handoff.loading))
+  if (loadFailed || failed || (!current && !handoff.loading))
     return (
       <AppPage id={app.id} title={gt`Couldn’t open ${{ app: app.name }}`}>
         {tryAgain}

@@ -6,6 +6,7 @@ import * as NodeFSP from "node:fs/promises";
 import type * as NodeNet from "node:net";
 import type * as NodeStream from "node:stream";
 import * as Mime from "effect/http/Mime";
+import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import type { PhoneApp, DesktopTelemetryQueryHandoffStatus } from "@t3tools/contracts";
 
@@ -209,15 +210,31 @@ function upgradeGuest(
 }
 
 export function createPhoneApps(
-  list: PhoneApps["list"],
+  list: (onReadError: (id: string, error: unknown) => void) => Promise<readonly PhoneApp[]>,
   resolve: (app: Open) => Promise<Site>,
 ): PhoneApps {
+  let previous: readonly PhoneApp[] = [];
   const leases = new Set<() => void>();
   const channels = new Map<string, () => void>();
   const builds = new Map<string, { files: Site["files"]; views: number }>();
   let disposed = false;
   return {
-    list,
+    async list() {
+      const failed = new Set<string>();
+      const apps = await list((id, error) => {
+        const reason =
+          error instanceof Error ? ("code" in error ? error.code : error.name) : "unknown";
+        Effect.runSync(Effect.logWarning("Could not read saved phone app", id, reason));
+        failed.add(id);
+      });
+      // Only a failed read can keep a tile. A missing or removed app stays gone.
+      const next = [...apps];
+      previous.forEach((app, index) => {
+        if (failed.has(app.id)) next.splice(index, 0, app);
+      });
+      previous = next;
+      return next;
+    },
     async open(input) {
       if (disposed || leases.size >= 16 || !/^[a-f0-9]{40}$/.test(input.channel))
         throw new Error("Phone app unavailable");
