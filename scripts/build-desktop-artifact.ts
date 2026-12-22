@@ -4183,10 +4183,13 @@ const buildDesktopArtifactUnlocked = Effect.fn("buildDesktopArtifactUnlocked")(f
     );
   }
   yield* fs.copy(distDirs.serverDist, path.join(stageAppDir, "apps/server/dist"));
-  yield* stagePrecisionModel({
-    repoRoot,
-    serverDistDir: path.join(stageAppDir, "apps/server/dist"),
-  });
+  // onnxruntime-node has no Intel Mac library, so that app could never load the model.
+  if (!(options.platform === "mac" && options.arch === "x64")) {
+    yield* stagePrecisionModel({
+      repoRoot,
+      serverDistDir: path.join(stageAppDir, "apps/server/dist"),
+    });
+  }
   yield* stageResourceMonitor({
     repoRoot,
     stageResourcesDir,
