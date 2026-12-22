@@ -25,6 +25,7 @@ import * as ServerConfig from "../config.ts";
 import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
 import { getTelemetryIdentity } from "./Identify.ts";
 import * as AnalyticsService from "./AnalyticsService.ts";
+import { PRECISION_SHADOW_EVENT } from "./PrecisionShadowReview.ts";
 
 interface RecordedRequest {
   readonly path: string;
@@ -589,6 +590,96 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("AnalyticsService
         assert.equal(retries[0]!.body, retries[1]!.body);
         assert.equal(requests.filter((r) => r.body.includes("test.linked")).length, 3);
       }),
+  );
+
+  it.effect("sends the follow-up signal later, alone, with nothing that places it", () =>
+    Effect.gen(function* () {
+      const env = {
+        AGENT_NATIVE_ANALYTICS_ENDPOINT: "https://analytics.example.test/track",
+        AGENT_NATIVE_POSTHOG_API_KEY: "phc_test_key_value",
+        AGENT_NATIVE_POSTHOG_HOST: "https://posthog.example.test/",
+        AGENT_NATIVE_AMPLITUDE_API_KEY: "amp_test_key_value",
+        AGENT_NATIVE_AMPLITUDE_ENDPOINT: "https://amplitude.example.test/2/httpapi",
+      };
+      const record = (wait: "4 minutes" | "2 hours") =>
+        Effect.gen(function* () {
+          const analytics = yield* AnalyticsService.AnalyticsService;
+          yield* TestClock.adjust("5 hours");
+          yield* analytics.record("test.linked");
+          yield* analytics.record(
+            PRECISION_SHADOW_EVENT,
+            { outcome: "abstain" },
+            { anonymous: true },
+          );
+          yield* TestClock.adjust(wait);
+        });
+      const sent = yield* captureWith(env, record("2 hours"));
+      const shadow = sent.filter((r) => r.body.includes(PRECISION_SHADOW_EVENT));
+      assert.equal(shadow.length, 3);
+      const bodyFor = (host: string) => JSON.parse(shadow.find((r) => r.url.includes(host))!.body);
+      const agentNative = bodyFor("analytics.example");
+      const posthog = bodyFor("posthog.example");
+      const amplitude = bodyFor("amplitude.example");
+
+      const id = agentNative.properties.eventId as string;
+      assert.equal(id[14], "4");
+      const day = "1970-01-01T00:00:00.000Z";
+      const fields = [
+        "app",
+        "app_name",
+        "app_surface",
+        "buildOrigin",
+        "eventId",
+        "outcome",
+        "product",
+        "telemetryChannel",
+      ];
+      assert.deepEqual(Object.keys(agentNative.properties).toSorted(), fields);
+      assert.deepEqual(
+        [agentNative.anonymousId, agentNative.sessionId, agentNative.timestamp],
+        [id, id, day],
+      );
+      assert.deepEqual(
+        Object.keys(posthog.properties).toSorted(),
+        [
+          ...fields,
+          "$app_name",
+          "$geoip_disable",
+          "$insert_id",
+          "$ip",
+          "$lib",
+          "$process_person_profile",
+        ].toSorted(),
+      );
+      assert.deepEqual(
+        [posthog.distinct_id, posthog.timestamp, posthog.properties.$ip],
+        [id, day, "0.0.0.0"],
+      );
+      assert.isTrue(posthog.properties.$geoip_disable);
+      assert.lengthOf(amplitude.events, 1);
+      assert.deepEqual(Object.keys(amplitude.events[0]).toSorted(), [
+        "device_id",
+        "event_properties",
+        "event_type",
+        "insert_id",
+        "time",
+        "user_id",
+      ]);
+      assert.deepEqual(Object.keys(amplitude.events[0].event_properties).toSorted(), fields);
+      assert.deepEqual(
+        [amplitude.events[0].device_id, amplitude.events[0].user_id, amplitude.events[0].time],
+        [id, id, 0],
+      );
+
+      // Not yet due when the app closes: dropped, not flushed.
+      const quit = yield* captureWith(env, record("4 minutes"));
+      assert.isFalse(quit.some((r) => r.body.includes(PRECISION_SHADOW_EVENT)));
+      const off = yield* captureWith(
+        { ...env, T3CODE_TELEMETRY_ENABLED: "false" },
+        record("2 hours"),
+      );
+      assert.lengthOf(off, 0);
+    }),
   );
 
   it.effect("fans out events to PostHog and Amplitude when keys are configured", () =>
