@@ -7,11 +7,12 @@ import type {
   DesktopHandoffReviewTargetKind,
 } from "@t3tools/contracts";
 import { T, useGT, Var } from "gt-react-native";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { View } from "react-native";
 
 import { AppText as Text } from "../../components/ui/AppText";
 import { Button } from "../../components/ui/Button";
+import { Notice } from "../../components/ui/Notice";
 import { AppArtwork } from "../workspace-apps/AppArtwork";
 import { SettingsSection } from "../settings/components/SettingsSection";
 import { MacHandoffDestinationBar } from "./MacHandoffDestinationBar";
@@ -52,11 +53,14 @@ export function MacHandoffModsSection(props: {
     useState<DesktopHandoffApprovalChallenge | null>(null);
   const [approvalLoading, setApprovalLoading] = useState(false);
   const [approvalError, setApprovalError] = useState<string | null>(null);
+  const prepareSeqRef = useRef(0);
 
   if (!selectedDestination) return null;
 
   const snapshot = handoff.snapshot;
-  const anyActive = snapshot?.activeRequest !== undefined;
+  const anyActive =
+    snapshot?.activeRequest !== undefined || snapshot?.activeModRequest !== undefined;
+  const limitedAccess = snapshot?.phoneApprovalAllowed === false;
   const normalizedQuery = props.query.trim().toLowerCase();
   const effectiveFilter = props.appFilter ?? (props.t3Only ? "t3" : "all");
 
@@ -72,6 +76,7 @@ export function MacHandoffModsSection(props: {
   };
 
   const openModApproval = async (pending: PendingModAction) => {
+    const seq = ++prepareSeqRef.current;
     setModAction(pending);
     setApprovalChallenge(null);
     setApprovalError(null);
@@ -82,6 +87,7 @@ export function MacHandoffModsSection(props: {
       modId: pending.mod.id,
       baseVersion: pending.mod.baseVersion,
     });
+    if (prepareSeqRef.current !== seq) return;
     setApprovalChallenge(result.challenge);
     setApprovalError(result.error);
     setApprovalLoading(false);
@@ -89,6 +95,7 @@ export function MacHandoffModsSection(props: {
 
   const confirmModAction = async () => {
     if (!approvalChallenge) return;
+    setApprovalError(null);
     const input = {
       appId: approvalChallenge.appId,
       modId: approvalChallenge.modId,
@@ -98,14 +105,21 @@ export function MacHandoffModsSection(props: {
         ? { approvalId: approvalChallenge.approvalId }
         : {}),
     };
-    const submitted =
+    const result =
       approvalChallenge.kind === "mod_undo"
         ? await handoff.requestReviewedModUndo(input)
         : await handoff.requestReviewedModApply(input);
-    if (submitted) {
+    if (result.state) {
       setModAction(null);
       setApprovalChallenge(null);
+      setApprovalError(null);
+      return;
     }
+    // Invalidate the spent or expired challenge so the user reviews fresh state instead of retrying it.
+    setApprovalChallenge(null);
+    setApprovalError(
+      result.error ?? gt`Could not send confirmation to ${{ mac: selectedDestination.name }}.`,
+    );
   };
 
   const previewItems: ReviewSheetTarget[] = [];
@@ -183,9 +197,67 @@ export function MacHandoffModsSection(props: {
               ),
         );
 
+  const unpreparedSetupItems: Array<{
+    readonly targetKind: DesktopHandoffReviewTargetKind;
+    readonly targetId: string;
+    readonly targetName: string;
+  }> = [];
+  if (snapshot && limitedAccess && selectedDestination.canOperate) {
+    if (
+      snapshot.t3.supported &&
+      !snapshot.t3.prepared &&
+      (effectiveFilter === "all" || effectiveFilter === "t3")
+    ) {
+      unpreparedSetupItems.push({ targetKind: "t3_mod", targetId: "t3", targetName: "T3" });
+    }
+    for (const editor of snapshot.editors) {
+      if (editor.prepared) continue;
+      if (effectiveFilter !== "all" && effectiveFilter !== editor.id) continue;
+      unpreparedSetupItems.push({
+        targetKind: "editor_source",
+        targetId: editor.id,
+        targetName: editor.name,
+      });
+    }
+  }
+
   return (
     <View className="gap-3">
       <MacHandoffDestinationBar />
+
+      {selectedDestination.availability === "ready" && limitedAccess ? (
+        <Notice
+          tone="default"
+          icon="desktopcomputer"
+          message={gt`This phone has limited access. App edits require full access, and setup or mod requests open a confirmation dialog on ${{ mac: selectedDestination.name }}.`}
+        />
+      ) : null}
+
+      {selectedDestination.availability === "ready" && unpreparedSetupItems.length > 0 ? (
+        <SettingsSection title={gt`Set up on ${{ mac: selectedDestination.name }}`}>
+          {unpreparedSetupItems.map((item) => (
+            <View
+              key={`setup:${item.targetKind}:${item.targetId}`}
+              className="flex-row items-center gap-3 border-b border-border-subtle px-3.5 py-3 last:border-b-0"
+            >
+              <AppArtwork id={item.targetId} size={32} />
+              <View className="min-w-0 flex-1 gap-0.5">
+                <Text className="text-sm font-t3-medium text-foreground">{item.targetName}</Text>
+                <Text className="text-xs text-foreground-muted">
+                  {gt`Needs one-time setup on ${{ mac: selectedDestination.name }}.`}
+                </Text>
+              </View>
+              <Button
+                size="compact"
+                tone="secondary"
+                label={gt`Set up on ${{ mac: selectedDestination.name }}`}
+                disabled={anyActive || handoff.submitting}
+                onPress={() => void handoff.requestMacSetup(item.targetKind, item.targetId)}
+              />
+            </View>
+          ))}
+        </SettingsSection>
+      ) : null}
 
       {selectedDestination.availability === "ready" && previewItems.length > 0 ? (
         <SettingsSection title={gt`Ready for review on ${{ mac: selectedDestination.name }}`}>
@@ -387,9 +459,11 @@ export function MacHandoffModsSection(props: {
           onConfirm={() => void confirmModAction()}
           onRetry={() => void openModApproval(modAction)}
           onClose={() => {
+            prepareSeqRef.current += 1;
             setModAction(null);
             setApprovalChallenge(null);
             setApprovalError(null);
+            setApprovalLoading(false);
           }}
         />
       ) : null}

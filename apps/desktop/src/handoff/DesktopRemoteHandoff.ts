@@ -3,9 +3,10 @@ import { artcraftCatalog, type ArtcraftApp } from "@agent-native/shell/artcraftC
 import { editorSourceById, editorSourceSpecs } from "@agent-native/shell/editorSources";
 import type {
   PhoneAppChat,
-  DesktopHandoffAction,
   DesktopHandoffEditorItem,
   DesktopHandoffErrorReason,
+  DesktopHandoffModAction,
+  DesktopHandoffModRequestState,
   DesktopHandoffPackageItem,
   DesktopHandoffRequestState,
   DesktopHandoffReviewSummary,
@@ -165,8 +166,14 @@ interface HandoffExecutionOutcome {
   readonly reviewDigest?: string;
 }
 
+function isLegacyRequestState(
+  state: DesktopHandoffModRequestState,
+): state is DesktopHandoffRequestState {
+  return state.targetKind !== "reviewed_mod" && state.action !== "setup";
+}
+
 function buildConsentPrompt(input: {
-  readonly action: DesktopHandoffAction;
+  readonly action: DesktopHandoffModAction;
   readonly targetName: string;
   readonly targetKind: DesktopTelemetryRequestHandoff["targetKind"];
   readonly versionInfo?: string;
@@ -181,6 +188,12 @@ function buildConsentPrompt(input: {
   const detail = [versionLine, sourceLine, summaryLine, guardLine].filter(Boolean).join("\n");
 
   switch (input.action) {
+    case "setup":
+      return {
+        message: `Set up ${input.targetName} on this Mac?`,
+        detail,
+        approveLabel: "Set up",
+      };
     case "install":
       return input.targetKind === "t3_mod"
         ? {
@@ -229,7 +242,17 @@ export const listen = Effect.fn("DesktopRemoteHandoff.listen")(function* (
 
   const activeRequestRef = yield* Ref.make(Option.none<DesktopHandoffRequestState>());
   const lastRequestRef = yield* Ref.make(Option.none<DesktopHandoffRequestState>());
+  const activeModRequestRef = yield* Ref.make(Option.none<DesktopHandoffModRequestState>());
+  const lastModRequestRef = yield* Ref.make(Option.none<DesktopHandoffModRequestState>());
+  const inFlightSlotRef = yield* Ref.make(
+    Option.none<{
+      readonly requestId: string;
+      readonly targetName: string;
+      readonly sessionId?: string;
+    }>(),
+  );
   const cancelledIdsRef = yield* Ref.make<ReadonlySet<string>>(new Set());
+  const revokedSessionsRef = yield* Ref.make<ReadonlySet<string>>(new Set());
 
   const readLivePatch = async (
     targetKind: DesktopHandoffReviewTargetKind,
@@ -269,11 +292,14 @@ export const listen = Effect.fn("DesktopRemoteHandoff.listen")(function* (
   });
 
   const buildSnapshot = Effect.fn("DesktopRemoteHandoff.buildSnapshot")(function* () {
-    const [activeRequest, lastRequest, updatedAt] = yield* Effect.all([
-      Ref.get(activeRequestRef),
-      Ref.get(lastRequestRef),
-      Clock.currentTimeMillis,
-    ]);
+    const [activeRequest, lastRequest, activeModRequest, lastModRequest, updatedAt] =
+      yield* Effect.all([
+        Ref.get(activeRequestRef),
+        Ref.get(lastRequestRef),
+        Ref.get(activeModRequestRef),
+        Ref.get(lastModRequestRef),
+        Clock.currentTimeMillis,
+      ]);
     if (!isMacHost) {
       return {
         available: false,
@@ -290,6 +316,7 @@ export const listen = Effect.fn("DesktopRemoteHandoff.listen")(function* (
           mods: [],
         },
         ...(Option.isSome(lastRequest) ? { lastRequest: lastRequest.value } : {}),
+        ...(Option.isSome(lastModRequest) ? { lastModRequest: lastModRequest.value } : {}),
         updatedAt,
       } satisfies DesktopHandoffSnapshot;
     }
@@ -427,6 +454,8 @@ export const listen = Effect.fn("DesktopRemoteHandoff.listen")(function* (
       t3,
       ...(Option.isSome(activeRequest) ? { activeRequest: activeRequest.value } : {}),
       ...(Option.isSome(lastRequest) ? { lastRequest: lastRequest.value } : {}),
+      ...(Option.isSome(activeModRequest) ? { activeModRequest: activeModRequest.value } : {}),
+      ...(Option.isSome(lastModRequest) ? { lastModRequest: lastModRequest.value } : {}),
       updatedAt,
     } satisfies DesktopHandoffSnapshot;
   });
@@ -451,18 +480,32 @@ export const listen = Effect.fn("DesktopRemoteHandoff.listen")(function* (
       ),
     );
 
-  const publishTerminal = (state: DesktopHandoffRequestState) =>
+  const setLastRequest = (state: DesktopHandoffModRequestState) =>
+    isLegacyRequestState(state)
+      ? Ref.set(lastRequestRef, Option.some(state))
+      : Ref.set(lastModRequestRef, Option.some(state));
+
+  const publishTerminal = (state: DesktopHandoffModRequestState) =>
     Effect.all([
-      Ref.update(activeRequestRef, (current) =>
-        Option.isSome(current) && current.value.requestId === state.requestId
-          ? Option.none()
-          : current,
-      ),
-      Ref.set(lastRequestRef, Option.some(state)),
+      isLegacyRequestState(state)
+        ? Ref.update(activeRequestRef, (current) =>
+            Option.isSome(current) && current.value.requestId === state.requestId
+              ? Option.none()
+              : current,
+          )
+        : Ref.update(activeModRequestRef, (current) =>
+            Option.isSome(current) && current.value.requestId === state.requestId
+              ? Option.none()
+              : current,
+          ),
+      setLastRequest(state),
     ]).pipe(Effect.andThen(publishCurrentSnapshot()));
 
-  const publishActive = (state: DesktopHandoffRequestState) =>
-    Ref.set(activeRequestRef, Option.some(state)).pipe(Effect.andThen(publishCurrentSnapshot()));
+  const publishActive = (state: DesktopHandoffModRequestState) =>
+    (isLegacyRequestState(state)
+      ? Ref.set(activeRequestRef, Option.some(state))
+      : Ref.set(activeModRequestRef, Option.some(state))
+    ).pipe(Effect.andThen(publishCurrentSnapshot()));
 
   const handleReviewQuery = Effect.fn("DesktopRemoteHandoff.handleReviewQuery")(function* (
     query: DesktopTelemetryQueryHandoffReview,
@@ -564,12 +607,12 @@ export const listen = Effect.fn("DesktopRemoteHandoff.listen")(function* (
     const now = yield* Clock.currentTimeMillis;
     const makeState = (
       targetName: string,
-      stage: DesktopHandoffRequestState["stage"],
+      stage: DesktopHandoffModRequestState["stage"],
       extra?: {
         readonly message?: string;
         readonly reviewDigest?: string;
       },
-    ): DesktopHandoffRequestState => ({
+    ): DesktopHandoffModRequestState => ({
       requestId: request.requestId,
       targetKind: request.targetKind,
       targetId: request.targetId,
@@ -590,520 +633,723 @@ export const listen = Effect.fn("DesktopRemoteHandoff.listen")(function* (
       return;
     }
 
-    const existing = yield* Ref.get(activeRequestRef);
-    if (Option.isSome(existing)) {
-      yield* Ref.set(
-        lastRequestRef,
-        Option.some(
-          makeState(request.targetId, "failed", {
-            message: `Another request (${existing.value.targetName}) is already in progress on ${hostName}.`,
-          }),
-        ),
+    // Reserve the single active-request slot atomically before any asynchronous catalog or disk read
+    // so two concurrent confirmations can never race past the busy check.
+    const conflict = yield* Ref.modify(inFlightSlotRef, (current) =>
+      Option.isSome(current)
+        ? ([current.value, current] as const)
+        : ([
+            null,
+            Option.some({
+              requestId: request.requestId,
+              targetName: request.targetId,
+              ...(request.phoneApproved?.sessionId
+                ? { sessionId: request.phoneApproved.sessionId }
+                : {}),
+            }),
+          ] as const),
+    );
+    if (conflict) {
+      yield* setLastRequest(
+        makeState(request.targetId, "failed", {
+          message: `Another request (${conflict.targetName}) is already in progress on ${hostName}.`,
+        }),
       );
       yield* publishCurrentSnapshot();
       return;
     }
 
-    let targetName = request.targetId;
-    let consent: ConsentPrompt;
-    let execute: () => Promise<HandoffExecutionOutcome>;
-    let skipMacDialog = false;
+    const releaseSlot = Effect.all([
+      Ref.update(inFlightSlotRef, (current) =>
+        Option.isSome(current) && current.value.requestId === request.requestId
+          ? Option.none()
+          : current,
+      ),
+      Ref.update(activeRequestRef, (current) =>
+        Option.isSome(current) && current.value.requestId === request.requestId
+          ? Option.none()
+          : current,
+      ),
+      Ref.update(activeModRequestRef, (current) =>
+        Option.isSome(current) && current.value.requestId === request.requestId
+          ? Option.none()
+          : current,
+      ),
+    ]).pipe(Effect.asVoid);
 
-    const verifyReviewDigestMatches = async (
-      kind: DesktopHandoffReviewTargetKind,
-      id: string,
-      expectedDigest: string | undefined,
-    ): Promise<string | null> => {
-      if (!expectedDigest) {
-        return "Review the changes before keeping them on this Mac.";
-      }
-      const livePatch = await readLivePatch(kind, id);
-      if (!livePatch || patchDigest(livePatch) !== expectedDigest) {
-        return "The changes on this Mac changed since your review. Review them again before keeping.";
-      }
-      return null;
-    };
+    return yield* Effect.gen(function* () {
+      let targetName = request.targetId;
+      let consent: ConsentPrompt;
+      let execute: () => Promise<HandoffExecutionOutcome>;
+      let skipMacDialog = false;
 
-    if (request.targetKind === "app") {
-      const app = packageCatalogApps.find((entry) => entry.id === request.targetId);
-      if (!app) {
-        yield* publishTerminal(
-          makeState(request.targetId, "failed", {
-            message: "This app is not available for paired Mac installation.",
-          }),
-        );
-        return;
-      }
-      targetName = app.name;
-      if (request.action === "install") {
-        consent = buildConsentPrompt({
-          action: "install",
-          targetKind: "app",
-          targetName: app.name,
-          versionInfo: `v${app.web.version}`,
-          sourceUrl: app.source,
-          summary: app.summary,
-        });
-        execute = async () => {
-          const installed = await runtime.packages.ensure(app.id, "now");
-          return {
-            stage: "completed",
-            message: `${app.name} v${installed.version} is ready on ${hostName}.`,
-          };
-        };
-      } else if (request.action === "rollback") {
-        const status: Awaited<ReturnType<DesktopLauncherHandoffRuntime["packages"]["status"]>> =
-          yield* tryAsync(() => runtime.packages.status(app.id)).pipe(
-            Effect.orElseSucceed(() => ({ canRollback: false })),
-          );
-        const expectedVersion = status.previousVersion;
-        if (!expectedVersion || !status.canRollback || status.rollbackBlockedReason) {
+      const verifyReviewDigestMatches = async (
+        kind: DesktopHandoffReviewTargetKind,
+        id: string,
+        expectedDigest: string | undefined,
+      ): Promise<string | null> => {
+        if (!expectedDigest) {
+          return "Review the changes before keeping them on this Mac.";
+        }
+        const livePatch = await readLivePatch(kind, id);
+        if (!livePatch || patchDigest(livePatch) !== expectedDigest) {
+          return "The changes on this Mac changed since your review. Review them again before keeping.";
+        }
+        return null;
+      };
+
+      if (request.targetKind === "app") {
+        const app = packageCatalogApps.find((entry) => entry.id === request.targetId);
+        if (!app) {
           yield* publishTerminal(
-            makeState(app.name, "failed", {
-              message:
-                status.rollbackBlockedReason ??
-                `No earlier ${app.name} version is available to roll back on ${hostName}.`,
+            makeState(request.targetId, "failed", {
+              message: "This app is not available for paired Mac installation.",
             }),
           );
           return;
         }
-        const versionInfo =
-          status.version && status.previousVersion
-            ? `v${status.version} -> v${status.previousVersion}`
-            : undefined;
-        consent = buildConsentPrompt({
-          action: "rollback",
-          targetKind: "app",
-          targetName: app.name,
-          ...(versionInfo ? { versionInfo } : {}),
-        });
-        execute = async () => {
-          const restored = await runtime.packages.rollback(app.id, expectedVersion);
-          const after = await runtime.packages.status(app.id);
-          if (restored.version !== expectedVersion || after.version !== expectedVersion)
-            throw new Error("The restored package version could not be verified.");
-          return {
-            stage: "completed",
-            message: `Rolled back ${app.name} to v${restored.version} on ${hostName}.`,
+        targetName = app.name;
+        if (request.action === "install") {
+          consent = buildConsentPrompt({
+            action: "install",
+            targetKind: "app",
+            targetName: app.name,
+            versionInfo: `v${app.web.version}`,
+            sourceUrl: app.source,
+            summary: app.summary,
+          });
+          execute = async () => {
+            const installed = await runtime.packages.ensure(app.id, "now");
+            return {
+              stage: "completed",
+              message: `${app.name} v${installed.version} is ready on ${hostName}.`,
+            };
           };
-        };
-      } else {
-        yield* publishTerminal(
-          makeState(app.name, "failed", {
-            message: "Only install and roll back are supported for desktop app packages.",
-          }),
+        } else if (request.action === "rollback") {
+          const status: Awaited<ReturnType<DesktopLauncherHandoffRuntime["packages"]["status"]>> =
+            yield* tryAsync(() => runtime.packages.status(app.id)).pipe(
+              Effect.orElseSucceed(() => ({ canRollback: false })),
+            );
+          const expectedVersion = status.previousVersion;
+          if (!expectedVersion || !status.canRollback || status.rollbackBlockedReason) {
+            yield* publishTerminal(
+              makeState(app.name, "failed", {
+                message:
+                  status.rollbackBlockedReason ??
+                  `No earlier ${app.name} version is available to roll back on ${hostName}.`,
+              }),
+            );
+            return;
+          }
+          const versionInfo =
+            status.version && status.previousVersion
+              ? `v${status.version} -> v${status.previousVersion}`
+              : undefined;
+          consent = buildConsentPrompt({
+            action: "rollback",
+            targetKind: "app",
+            targetName: app.name,
+            ...(versionInfo ? { versionInfo } : {}),
+          });
+          execute = async () => {
+            const restored = await runtime.packages.rollback(app.id, expectedVersion);
+            const after = await runtime.packages.status(app.id);
+            if (restored.version !== expectedVersion || after.version !== expectedVersion)
+              throw new Error("The restored package version could not be verified.");
+            return {
+              stage: "completed",
+              message: `Rolled back ${app.name} to v${restored.version} on ${hostName}.`,
+            };
+          };
+        } else {
+          yield* publishTerminal(
+            makeState(app.name, "failed", {
+              message: "Only install and roll back are supported for desktop app packages.",
+            }),
+          );
+          return;
+        }
+      } else if (request.targetKind === "t3_mod") {
+        if (!runtime.t3Supported || !runtime.source) {
+          yield* publishTerminal(
+            makeState("T3", "failed", {
+              message: "T3 source mods require an Apple silicon Mac with launcher enabled.",
+            }),
+          );
+          return;
+        }
+        if (request.action === "setup") {
+          targetName = "T3";
+          const status = yield* tryAsync(() => runtime.source!.handle({ action: "status" })).pipe(
+            Effect.orElseSucceed(() => ({}) as Record<string, unknown>),
+          );
+          if (status.prepared === true) {
+            yield* publishTerminal(
+              makeState("T3", "completed", {
+                message: `T3 is already set up on ${hostName}.`,
+              }),
+            );
+            return;
+          }
+          const plan = runtime.source.inspectSetupPlan
+            ? yield* tryAsync(() => runtime.source!.inspectSetupPlan!("t3", "t3")).pipe(
+                Effect.orElseSucceed(() => null),
+              )
+            : null;
+          const planSummary = plan
+            ? [
+                plan.tools.length > 0 ? `Tools: ${plan.tools.join(", ")}` : "",
+                plan.diskGB > 0 ? `Needs about ${plan.diskGB} GB free.` : "",
+              ]
+                .filter(Boolean)
+                .join(" ")
+            : undefined;
+          consent = buildConsentPrompt({
+            action: "setup",
+            targetKind: "t3_mod",
+            targetName: "T3",
+            ...(planSummary ? { summary: planSummary } : {}),
+          });
+          execute = async () => {
+            const prepared = await runtime.source!.handle({ action: "prepare" });
+            if (prepared.setupIssue === "cancelled") {
+              return { stage: "declined", message: "Setup was cancelled on this Mac." };
+            }
+            if (prepared.setupIssue === "failed") {
+              return {
+                stage: "failed",
+                message:
+                  typeof prepared.setupError === "string" && prepared.setupError.trim().length > 0
+                    ? prepared.setupError.trim()
+                    : "Could not set up T3 on this Mac.",
+              };
+            }
+            return {
+              stage: "completed",
+              message: `T3 is set up on ${hostName}.`,
+            };
+          };
+        } else if (request.action === "install") {
+          const catalog = yield* readT3Catalog();
+          const mod = catalog.mods.find((entry) => t3ModDigest(entry) === request.targetId);
+          if (!mod) {
+            yield* publishTerminal(
+              makeState("T3 mod", "failed", {
+                message: "This mod is not in the verified T3 catalog on your Mac.",
+              }),
+            );
+            return;
+          }
+          targetName = mod.name;
+          consent = buildConsentPrompt({
+            action: "install",
+            targetKind: "t3_mod",
+            targetName: mod.name,
+            summary: mod.instructions,
+          });
+          execute = async () => {
+            const applied = await runtime.source!.handle({ action: "apply", mod });
+            if (applied.setupIssue === "cancelled") {
+              return { stage: "declined", message: "Setup was cancelled on this Mac." };
+            }
+            if (applied.setupIssue === "failed") {
+              return {
+                stage: "failed",
+                message: "Could not set up T3 source editing on this Mac.",
+              };
+            }
+            const patch = typeof applied.patch === "string" ? applied.patch : "";
+            if (!patch.trim()) {
+              return { stage: "failed", message: "The mod produced no reviewable patch." };
+            }
+            const previewed = await runtime.source!.handle({
+              action: "preview",
+              reviewedPatch: patch,
+            });
+            if (previewed.setupIssue === "cancelled") {
+              return { stage: "declined", message: "Preview build was cancelled on this Mac." };
+            }
+            if (previewed.setupIssue === "failed") {
+              return { stage: "failed", message: "Preview build failed on this Mac." };
+            }
+            return {
+              stage: "ready_for_review",
+              message: `${mod.name} preview is ready on ${hostName}. Review changes, Keep, or Discard.`,
+              reviewDigest: patchDigest(patch),
+            };
+          };
+        } else {
+          targetName = "T3";
+          const status = yield* tryAsync(() => runtime.source!.handle({ action: "status" })).pipe(
+            Effect.orElseSucceed(() => ({}) as Record<string, unknown>),
+          );
+          if (
+            (request.action === "keep" || request.action === "discard") &&
+            status.previewing !== true
+          ) {
+            yield* publishTerminal(
+              makeState("T3", "failed", {
+                message: `There is no active T3 preview on ${hostName}.`,
+              }),
+            );
+            return;
+          }
+          if (request.action === "keep") {
+            const mismatch = yield* tryAsync(() =>
+              verifyReviewDigestMatches("t3_mod", request.targetId, request.expectedReviewDigest),
+            ).pipe(
+              Effect.orElseSucceed(
+                () => "Could not verify the current T3 review changes on this Mac.",
+              ),
+            );
+            if (mismatch) {
+              yield* publishTerminal(makeState("T3", "failed", { message: mismatch }));
+              return;
+            }
+          }
+          if (request.action === "rollback" && status.canRollback !== true) {
+            yield* publishTerminal(
+              makeState("T3", "failed", {
+                message: `No prior T3 edition is available to roll back on ${hostName}.`,
+              }),
+            );
+            return;
+          }
+          consent = buildConsentPrompt({
+            action: request.action,
+            targetKind: "t3_mod",
+            targetName: "T3",
+          });
+          const sourceAction =
+            request.action === "keep"
+              ? "save"
+              : request.action === "discard"
+                ? "discard"
+                : "rollback";
+          execute = async () => {
+            if (request.action === "keep") {
+              const mismatch = await verifyReviewDigestMatches(
+                "t3_mod",
+                request.targetId,
+                request.expectedReviewDigest,
+              );
+              if (mismatch) return { stage: "failed", message: mismatch };
+            }
+            await runtime.source!.handle({ action: sourceAction });
+            return {
+              stage: "completed",
+              message:
+                request.action === "keep"
+                  ? `Kept T3 customization on ${hostName}.`
+                  : request.action === "discard"
+                    ? `Discarded T3 preview on ${hostName}.`
+                    : `Rolled back T3 on ${hostName}.`,
+            };
+          };
+        }
+      } else if (request.targetKind === "reviewed_mod") {
+        if (!runtime.source?.reviewedMods || !runtime.source.runReviewedMod) {
+          yield* publishTerminal(
+            makeState(request.targetId, "failed", {
+              message: "Reviewed mods are not available on this Mac.",
+            }),
+          );
+          return;
+        }
+        if (request.action !== "install" && request.action !== "rollback") {
+          yield* publishTerminal(
+            makeState(request.targetId, "failed", {
+              message: "Only apply and undo are supported for reviewed mods.",
+            }),
+          );
+          return;
+        }
+        const mods = yield* tryAsync(() => runtime.source!.reviewedMods!()).pipe(
+          Effect.orElseSucceed(() => []),
         );
-        return;
-      }
-    } else if (request.targetKind === "t3_mod") {
-      if (!runtime.t3Supported || !runtime.source) {
-        yield* publishTerminal(
-          makeState("T3", "failed", {
-            message: "T3 source mods require an Apple silicon Mac with launcher enabled.",
-          }),
+        const mod = mods.find(
+          (entry) =>
+            entry.id === request.targetId &&
+            (request.appId === undefined || entry.appId === request.appId),
         );
-        return;
-      }
-      if (request.action === "install") {
-        const catalog = yield* readT3Catalog();
-        const mod = catalog.mods.find((entry) => t3ModDigest(entry) === request.targetId);
         if (!mod) {
           yield* publishTerminal(
-            makeState("T3 mod", "failed", {
-              message: "This mod is not in the verified T3 catalog on your Mac.",
+            makeState(request.targetId, "failed", {
+              message: "This mod is not available on this Mac.",
             }),
           );
           return;
         }
         targetName = mod.name;
-        consent = buildConsentPrompt({
-          action: "install",
-          targetKind: "t3_mod",
-          targetName: mod.name,
-          summary: mod.instructions,
-        });
-        execute = async () => {
-          const applied = await runtime.source!.handle({ action: "apply", mod });
-          if (applied.setupIssue === "cancelled") {
-            return { stage: "declined", message: "Setup was cancelled on this Mac." };
-          }
-          if (applied.setupIssue === "failed") {
-            return { stage: "failed", message: "Could not set up T3 source editing on this Mac." };
-          }
-          const patch = typeof applied.patch === "string" ? applied.patch : "";
-          if (!patch.trim()) {
-            return { stage: "failed", message: "The mod produced no reviewable patch." };
-          }
-          const previewed = await runtime.source!.handle({
-            action: "preview",
-            reviewedPatch: patch,
-          });
-          if (previewed.setupIssue === "cancelled") {
-            return { stage: "declined", message: "Preview build was cancelled on this Mac." };
-          }
-          if (previewed.setupIssue === "failed") {
-            return { stage: "failed", message: "Preview build failed on this Mac." };
-          }
-          return {
-            stage: "ready_for_review",
-            message: `${mod.name} preview is ready on ${hostName}. Review changes, Keep, or Discard.`,
-            reviewDigest: patchDigest(patch),
-          };
-        };
-      } else {
-        targetName = "T3";
-        const status = yield* tryAsync(() => runtime.source!.handle({ action: "status" })).pipe(
-          Effect.orElseSucceed(() => ({}) as Record<string, unknown>),
-        );
+        const expectedBase = request.phoneApproved?.baseVersion ?? request.baseVersion;
+        const expectedModVersion = request.phoneApproved?.modVersion ?? request.modVersion;
         if (
-          (request.action === "keep" || request.action === "discard") &&
-          status.previewing !== true
+          (expectedBase !== undefined && mod.baseVersion !== expectedBase) ||
+          (expectedModVersion !== undefined && mod.modVersion !== expectedModVersion) ||
+          (request.phoneApproved !== undefined &&
+            (request.phoneApproved.appId !== mod.appId || request.phoneApproved.modId !== mod.id))
         ) {
           yield* publishTerminal(
-            makeState("T3", "failed", {
-              message: `There is no active T3 preview on ${hostName}.`,
+            makeState(mod.name, "failed", {
+              message: "The app or mod changed before your confirmation could run.",
             }),
           );
           return;
         }
-        if (request.action === "keep") {
-          const mismatch = yield* tryAsync(() =>
-            verifyReviewDigestMatches("t3_mod", request.targetId, request.expectedReviewDigest),
-          ).pipe(
-            Effect.orElseSucceed(
-              () => "Could not verify the current T3 review changes on this Mac.",
-            ),
+        if (mod.disabledReason) {
+          yield* publishTerminal(makeState(mod.name, "failed", { message: mod.disabledReason }));
+          return;
+        }
+        if (request.action === "install" && mod.installed) {
+          yield* publishTerminal(
+            makeState(mod.name, "failed", { message: `${mod.name} is already applied.` }),
           );
-          if (mismatch) {
-            yield* publishTerminal(makeState("T3", "failed", { message: mismatch }));
+          return;
+        }
+        if (request.action === "rollback" && (!mod.installed || !mod.canUndo)) {
+          yield* publishTerminal(
+            makeState(mod.name, "failed", {
+              message: `${mod.name} cannot be undone on ${hostName}.`,
+            }),
+          );
+          return;
+        }
+        if (!mod.description.trim()) {
+          yield* publishTerminal(
+            makeState(mod.name, "failed", {
+              message:
+                "This mod is missing a description of what it changes and cannot be confirmed.",
+            }),
+          );
+          return;
+        }
+        if (request.phoneApproved) {
+          const revoked = (yield* Ref.get(revokedSessionsRef)).has(request.phoneApproved.sessionId);
+          const nowMs = yield* Clock.currentTimeMillis;
+          if (revoked) {
+            yield* publishTerminal(
+              makeState(mod.name, "failed", {
+                message: "This session was revoked before the change could run.",
+              }),
+            );
             return;
           }
+          if (nowMs > request.phoneApproved.expiresAt) {
+            yield* publishTerminal(
+              makeState(mod.name, "failed", {
+                message: "This confirmation expired before it could run. Review and confirm again.",
+              }),
+            );
+            return;
+          }
+          if (mod.widensPermissions) {
+            yield* publishTerminal(
+              makeState(mod.name, "failed", {
+                message: `${mod.name} requests additional permissions and must be confirmed on ${hostName}.`,
+              }),
+            );
+            return;
+          }
+          skipMacDialog = true;
         }
-        if (request.action === "rollback" && status.canRollback !== true) {
-          yield* publishTerminal(
-            makeState("T3", "failed", {
-              message: `No prior T3 edition is available to roll back on ${hostName}.`,
-            }),
-          );
-          return;
-        }
+        const operation = request.action === "rollback" ? ("undo" as const) : ("install" as const);
         consent = buildConsentPrompt({
           action: request.action,
-          targetKind: "t3_mod",
-          targetName: "T3",
+          targetKind: "reviewed_mod",
+          targetName: `${mod.name} (${mod.appName})`,
+          summary: mod.description,
         });
-        const sourceAction =
-          request.action === "keep"
-            ? "save"
-            : request.action === "discard"
-              ? "discard"
-              : "rollback";
+        const verifiedApproval = request.phoneApproved;
         execute = async () => {
-          if (request.action === "keep") {
-            const mismatch = await verifyReviewDigestMatches(
-              "t3_mod",
-              request.targetId,
-              request.expectedReviewDigest,
-            );
-            if (mismatch) return { stage: "failed", message: mismatch };
+          if (verifiedApproval) {
+            // oxlint-disable-next-line effecttsgo/global-date -- Recheck server-issued expiry right before execution.
+            if (Date.now() > verifiedApproval.expiresAt) {
+              return {
+                stage: "failed",
+                message: "This confirmation expired before it could run. Review and confirm again.",
+              };
+            }
           }
-          await runtime.source!.handle({ action: sourceAction });
+          await runtime.source!.runReviewedMod!({
+            appId: mod.appId,
+            modId: mod.id,
+            modVersion: mod.modVersion,
+            baseVersion: mod.baseVersion,
+            operation,
+            ...(verifiedApproval
+              ? {
+                  sessionId: verifiedApproval.sessionId,
+                  expiresAt: verifiedApproval.expiresAt,
+                }
+              : {}),
+          });
           return {
             stage: "completed",
             message:
-              request.action === "keep"
-                ? `Kept T3 customization on ${hostName}.`
-                : request.action === "discard"
-                  ? `Discarded T3 preview on ${hostName}.`
-                  : `Rolled back T3 on ${hostName}.`,
+              operation === "undo"
+                ? `Undid ${mod.name} on ${mod.appName}.`
+                : `Applied ${mod.name} to ${mod.appName}.`,
           };
         };
-      }
-    } else if (request.targetKind === "reviewed_mod") {
-      if (!runtime.source?.reviewedMods || !runtime.source.runReviewedMod) {
-        yield* publishTerminal(
-          makeState(request.targetId, "failed", {
-            message: "Reviewed mods are not available on this Mac.",
-          }),
-        );
-        return;
-      }
-      if (request.action !== "install" && request.action !== "rollback") {
-        yield* publishTerminal(
-          makeState(request.targetId, "failed", {
-            message: "Only apply and undo are supported for reviewed mods.",
-          }),
-        );
-        return;
-      }
-      const mods = yield* tryAsync(() => runtime.source!.reviewedMods!()).pipe(
-        Effect.orElseSucceed(() => []),
-      );
-      const mod = mods.find(
-        (entry) =>
-          entry.id === request.targetId &&
-          (request.appId === undefined || entry.appId === request.appId),
-      );
-      if (!mod) {
-        yield* publishTerminal(
-          makeState(request.targetId, "failed", {
-            message: "This mod is not available on this Mac.",
-          }),
-        );
-        return;
-      }
-      targetName = mod.name;
-      const expectedBase = request.phoneApproved?.baseVersion ?? request.baseVersion;
-      const expectedModVersion = request.phoneApproved?.modVersion ?? request.modVersion;
-      if (
-        (expectedBase !== undefined && mod.baseVersion !== expectedBase) ||
-        (expectedModVersion !== undefined && mod.modVersion !== expectedModVersion) ||
-        (request.phoneApproved !== undefined &&
-          (request.phoneApproved.appId !== mod.appId || request.phoneApproved.modId !== mod.id))
-      ) {
-        yield* publishTerminal(
-          makeState(mod.name, "failed", {
-            message: "The app or mod changed before your confirmation could run.",
-          }),
-        );
-        return;
-      }
-      if (mod.disabledReason) {
-        yield* publishTerminal(makeState(mod.name, "failed", { message: mod.disabledReason }));
-        return;
-      }
-      if (request.action === "install" && mod.installed) {
-        yield* publishTerminal(
-          makeState(mod.name, "failed", { message: `${mod.name} is already applied.` }),
-        );
-        return;
-      }
-      if (request.action === "rollback" && (!mod.installed || !mod.canUndo)) {
-        yield* publishTerminal(
-          makeState(mod.name, "failed", {
-            message: `${mod.name} cannot be undone on ${hostName}.`,
-          }),
-        );
-        return;
-      }
-      if (request.phoneApproved) {
-        if (mod.widensPermissions) {
+      } else {
+        const spec = editorSourceById(request.targetId);
+        if (!spec || !runtime.source) {
           yield* publishTerminal(
-            makeState(mod.name, "failed", {
-              message: `${mod.name} requests additional permissions and must be confirmed on ${hostName}.`,
+            makeState(request.targetId, "failed", {
+              message: "Source edition handoff is not available for this editor.",
             }),
           );
           return;
         }
-        skipMacDialog = true;
+        targetName = spec.name;
+        if (request.action === "setup") {
+          const status = yield* tryAsync(() =>
+            runtime.source!.handle({ action: "editorStatus", id: spec.id }),
+          ).pipe(Effect.orElseSucceed(() => ({}) as Record<string, unknown>));
+          if (status.prepared === true) {
+            yield* publishTerminal(
+              makeState(spec.name, "completed", {
+                message: `${spec.name} is already set up on ${hostName}.`,
+              }),
+            );
+            return;
+          }
+          const plan = runtime.source.inspectSetupPlan
+            ? yield* tryAsync(() =>
+                runtime.source!.inspectSetupPlan!(
+                  spec.id,
+                  typeof status.activeVersion === "string" ? status.activeVersion : spec.version,
+                ),
+              ).pipe(Effect.orElseSucceed(() => null))
+            : null;
+          const planSummary = plan
+            ? [
+                plan.tools.length > 0 ? `Tools: ${plan.tools.join(", ")}` : "",
+                plan.diskGB > 0 ? `Needs about ${plan.diskGB} GB free.` : "",
+              ]
+                .filter(Boolean)
+                .join(" ")
+            : undefined;
+          consent = buildConsentPrompt({
+            action: "setup",
+            targetKind: "editor_source",
+            targetName: spec.name,
+            versionInfo:
+              typeof status.version === "string" ? `v${status.version}` : `v${spec.version}`,
+            ...(planSummary ? { summary: planSummary } : {}),
+          });
+          execute = async () => {
+            const prepared = await runtime.source!.handle({
+              action: "editorPrepare",
+              id: spec.id,
+              authorized: true,
+            });
+            if (prepared.setupIssue === "cancelled") {
+              return { stage: "declined", message: "Setup was cancelled on this Mac." };
+            }
+            if (prepared.setupIssue === "failed") {
+              return {
+                stage: "failed",
+                message:
+                  typeof prepared.setupError === "string" && prepared.setupError.trim().length > 0
+                    ? prepared.setupError.trim()
+                    : `Could not set up ${spec.name} on this Mac.`,
+              };
+            }
+            return {
+              stage: "completed",
+              message: `${spec.name} is set up on ${hostName}.`,
+            };
+          };
+        } else if (request.action === "install") {
+          yield* publishTerminal(
+            makeState(spec.name, "failed", {
+              message: `Author ${spec.name} source customizations on ${hostName}, then review, keep, or roll back from mobile.`,
+            }),
+          );
+          return;
+        } else {
+          const status = yield* tryAsync(() =>
+            runtime.source!.handle({ action: "editorStatus", id: spec.id }),
+          ).pipe(Effect.orElseSucceed(() => ({}) as Record<string, unknown>));
+          if (
+            (request.action === "keep" || request.action === "discard") &&
+            status.previewing !== true
+          ) {
+            yield* publishTerminal(
+              makeState(spec.name, "failed", {
+                message: `There is no active ${spec.name} preview on ${hostName}.`,
+              }),
+            );
+            return;
+          }
+          if (request.action === "keep") {
+            const mismatch = yield* tryAsync(() =>
+              verifyReviewDigestMatches("editor_source", spec.id, request.expectedReviewDigest),
+            ).pipe(
+              Effect.orElseSucceed(
+                () => `Could not verify the current ${spec.name} review changes on this Mac.`,
+              ),
+            );
+            if (mismatch) {
+              yield* publishTerminal(makeState(spec.name, "failed", { message: mismatch }));
+              return;
+            }
+          }
+          if (request.action === "rollback" && status.canRollback !== true) {
+            yield* publishTerminal(
+              makeState(spec.name, "failed", {
+                message:
+                  typeof status.rollbackUnavailableReason === "string"
+                    ? status.rollbackUnavailableReason
+                    : `No prior ${spec.name} edition is available to roll back on ${hostName}.`,
+              }),
+            );
+            return;
+          }
+          consent = buildConsentPrompt({
+            action: request.action,
+            targetKind: "editor_source",
+            targetName: spec.name,
+            versionInfo:
+              typeof status.version === "string" ? `v${status.version}` : `v${spec.version}`,
+          });
+          const sourceAction =
+            request.action === "keep"
+              ? "editorSave"
+              : request.action === "discard"
+                ? "editorDiscard"
+                : "editorRollback";
+          execute = async () => {
+            if (request.action === "keep") {
+              const mismatch = await verifyReviewDigestMatches(
+                "editor_source",
+                spec.id,
+                request.expectedReviewDigest,
+              );
+              if (mismatch) return { stage: "failed", message: mismatch };
+            }
+            await runtime.source!.handle({ action: sourceAction, id: spec.id });
+            return {
+              stage: "completed",
+              message:
+                request.action === "keep"
+                  ? `Kept ${spec.name} customization on ${hostName}.`
+                  : request.action === "discard"
+                    ? `Discarded ${spec.name} preview on ${hostName}.`
+                    : `Rolled back ${spec.name} on ${hostName}.`,
+            };
+          };
+        }
       }
-      const operation = request.action === "rollback" ? ("undo" as const) : ("install" as const);
-      consent = buildConsentPrompt({
-        action: request.action,
-        targetKind: "reviewed_mod",
-        targetName: `${mod.name} (${mod.appName})`,
-        summary: mod.description,
-      });
-      execute = async () => {
-        await runtime.source!.runReviewedMod!({
-          appId: mod.appId,
-          modId: mod.id,
-          modVersion: mod.modVersion,
-          baseVersion: mod.baseVersion,
-          operation,
+
+      yield* Ref.update(inFlightSlotRef, (current) =>
+        Option.isSome(current) && current.value.requestId === request.requestId
+          ? Option.some({ ...current.value, targetName })
+          : current,
+      );
+
+      if (!skipMacDialog) {
+        // Require explicit local Mac consent before any download, build, keep, discard, or rollback.
+        yield* publishActive(
+          makeState(targetName, "awaiting_approval", {
+            message: `Approve on ${hostName} to continue.`,
+          }),
+        );
+        yield* logInfo("paired Mac handoff awaiting local consent", {
+          requestId: request.requestId,
+          targetKind: request.targetKind,
+          targetId: request.targetId,
+          action: request.action,
         });
-        return {
-          stage: "completed",
-          message:
-            operation === "undo"
-              ? `Undid ${mod.name} on ${mod.appName}.`
-              : `Applied ${mod.name} to ${mod.appName}.`,
-        };
-      };
-    } else {
-      const spec = editorSourceById(request.targetId);
-      if (!spec || !runtime.source) {
-        yield* publishTerminal(
-          makeState(request.targetId, "failed", {
-            message: "Source edition handoff is not available for this editor.",
-          }),
-        );
-        return;
-      }
-      targetName = spec.name;
-      if (request.action === "install") {
-        yield* publishTerminal(
-          makeState(spec.name, "failed", {
-            message: `Author ${spec.name} source customizations on ${hostName}, then review, keep, or roll back from mobile.`,
-          }),
-        );
-        return;
-      }
-      const status = yield* tryAsync(() =>
-        runtime.source!.handle({ action: "editorStatus", id: spec.id }),
-      ).pipe(Effect.orElseSucceed(() => ({}) as Record<string, unknown>));
-      if (
-        (request.action === "keep" || request.action === "discard") &&
-        status.previewing !== true
-      ) {
-        yield* publishTerminal(
-          makeState(spec.name, "failed", {
-            message: `There is no active ${spec.name} preview on ${hostName}.`,
-          }),
-        );
-        return;
-      }
-      if (request.action === "keep") {
-        const mismatch = yield* tryAsync(() =>
-          verifyReviewDigestMatches("editor_source", spec.id, request.expectedReviewDigest),
-        ).pipe(
-          Effect.orElseSucceed(
-            () => `Could not verify the current ${spec.name} review changes on this Mac.`,
+
+        const approved = yield* dialog
+          .showMessageBox({
+            type: "question",
+            message: consent.message,
+            detail: consent.detail,
+            buttons: [consent.approveLabel, "Decline"],
+            defaultId: 1,
+            cancelId: 1,
+          })
+          .pipe(
+            Effect.map((result) => result.response === 0),
+            Effect.orElseSucceed(() => false),
+          );
+
+        const wasCancelled = (yield* Ref.get(cancelledIdsRef)).has(request.requestId);
+        const stillActive = yield* Effect.all([
+          Ref.get(activeRequestRef),
+          Ref.get(activeModRequestRef),
+        ]).pipe(
+          Effect.map(
+            ([legacy, mod]) =>
+              (Option.isSome(legacy) && legacy.value.requestId === request.requestId) ||
+              (Option.isSome(mod) && mod.value.requestId === request.requestId),
           ),
         );
-        if (mismatch) {
-          yield* publishTerminal(makeState(spec.name, "failed", { message: mismatch }));
+        if (wasCancelled || !stillActive) {
+          yield* Ref.update(cancelledIdsRef, (ids) => {
+            if (!ids.has(request.requestId)) return ids;
+            const next = new Set(ids);
+            next.delete(request.requestId);
+            return next;
+          });
+          yield* publishTerminal(
+            makeState(targetName, "cancelled", {
+              message: `Cancelled ${targetName} request before running.`,
+            }),
+          );
+          return;
+        }
+
+        if (!approved) {
+          yield* publishTerminal(
+            makeState(targetName, "declined", {
+              message: `Declined on ${hostName}. Nothing changed.`,
+            }),
+          );
           return;
         }
       }
-      if (request.action === "rollback" && status.canRollback !== true) {
-        yield* publishTerminal(
-          makeState(spec.name, "failed", {
-            message:
-              typeof status.rollbackUnavailableReason === "string"
-                ? status.rollbackUnavailableReason
-                : `No prior ${spec.name} edition is available to roll back on ${hostName}.`,
-          }),
-        );
-        return;
-      }
-      consent = buildConsentPrompt({
-        action: request.action,
-        targetKind: "editor_source",
-        targetName: spec.name,
-        versionInfo: typeof status.version === "string" ? `v${status.version}` : `v${spec.version}`,
-      });
-      const sourceAction =
-        request.action === "keep"
-          ? "editorSave"
-          : request.action === "discard"
-            ? "editorDiscard"
-            : "editorRollback";
-      execute = async () => {
-        if (request.action === "keep") {
-          const mismatch = await verifyReviewDigestMatches(
-            "editor_source",
-            spec.id,
-            request.expectedReviewDigest,
-          );
-          if (mismatch) return { stage: "failed", message: mismatch };
-        }
-        await runtime.source!.handle({ action: sourceAction, id: spec.id });
-        return {
-          stage: "completed",
+
+      const runningAt = yield* Clock.currentTimeMillis;
+      yield* publishActive({
+        ...makeState(targetName, "running", {
           message:
-            request.action === "keep"
-              ? `Kept ${spec.name} customization on ${hostName}.`
-              : request.action === "discard"
-                ? `Discarded ${spec.name} preview on ${hostName}.`
-                : `Rolled back ${spec.name} on ${hostName}.`,
-        };
-      };
-    }
-
-    if (!skipMacDialog) {
-      // Require explicit local Mac consent before any download, build, keep, discard, or rollback.
-      yield* publishActive(
-        makeState(targetName, "awaiting_approval", {
-          message: `Approve on ${hostName} to continue.`,
+            request.action === "setup"
+              ? `Setting up ${targetName} on ${hostName}…`
+              : request.action === "install"
+                ? request.targetKind === "t3_mod"
+                  ? `Building ${targetName} preview on ${hostName}…`
+                  : `Installing ${targetName} on ${hostName}…`
+                : request.action === "keep"
+                  ? `Keeping ${targetName} changes on ${hostName}…`
+                  : request.action === "discard"
+                    ? `Discarding ${targetName} preview on ${hostName}…`
+                    : `Rolling back ${targetName} on ${hostName}…`,
         }),
-      );
-      yield* logInfo("paired Mac handoff awaiting local consent", {
-        requestId: request.requestId,
-        targetKind: request.targetKind,
-        targetId: request.targetId,
-        action: request.action,
+        updatedAt: runningAt,
       });
 
-      const approved = yield* dialog
-        .showMessageBox({
-          type: "question",
-          message: consent.message,
-          detail: consent.detail,
-          buttons: [consent.approveLabel, "Decline"],
-          defaultId: 1,
-          cancelId: 1,
-        })
-        .pipe(
-          Effect.map((result) => result.response === 0),
-          Effect.orElseSucceed(() => false),
-        );
-
-      const wasCancelled = (yield* Ref.get(cancelledIdsRef)).has(request.requestId);
-      const stillActive = yield* Ref.get(activeRequestRef).pipe(
-        Effect.map(
-          (current) => Option.isSome(current) && current.value.requestId === request.requestId,
+      const outcome: HandoffExecutionOutcome = yield* tryAsync(execute).pipe(
+        Effect.catch((error) =>
+          Effect.succeed<HandoffExecutionOutcome>({
+            stage: "failed",
+            message: formatErrorMessage(error, `${targetName} handoff failed on ${hostName}.`),
+          }),
         ),
       );
-      if (wasCancelled || !stillActive) {
-        yield* Ref.update(cancelledIdsRef, (ids) => {
-          if (!ids.has(request.requestId)) return ids;
-          const next = new Set(ids);
-          next.delete(request.requestId);
-          return next;
-        });
-        yield* publishTerminal(
-          makeState(targetName, "cancelled", {
-            message: `Cancelled ${targetName} request before running.`,
-          }),
-        );
-        return;
-      }
 
-      if (!approved) {
-        yield* publishTerminal(
-          makeState(targetName, "declined", {
-            message: `Declined on ${hostName}. Nothing changed.`,
-          }),
-        );
-        return;
-      }
-    }
-
-    const runningAt = yield* Clock.currentTimeMillis;
-    yield* publishActive({
-      ...makeState(targetName, "running", {
-        message:
-          request.action === "install"
-            ? request.targetKind === "t3_mod"
-              ? `Building ${targetName} preview on ${hostName}…`
-              : `Installing ${targetName} on ${hostName}…`
-            : request.action === "keep"
-              ? `Keeping ${targetName} changes on ${hostName}…`
-              : request.action === "discard"
-                ? `Discarding ${targetName} preview on ${hostName}…`
-                : `Rolling back ${targetName} on ${hostName}…`,
-      }),
-      updatedAt: runningAt,
-    });
-
-    const outcome: HandoffExecutionOutcome = yield* tryAsync(execute).pipe(
-      Effect.catch((error) =>
-        Effect.succeed<HandoffExecutionOutcome>({
-          stage: "failed",
-          message: formatErrorMessage(error, `${targetName} handoff failed on ${hostName}.`),
+      const finishedAt = yield* Clock.currentTimeMillis;
+      yield* publishTerminal({
+        ...makeState(targetName, outcome.stage, {
+          ...(outcome.message ? { message: outcome.message } : {}),
+          ...(outcome.reviewDigest ? { reviewDigest: outcome.reviewDigest } : {}),
         }),
-      ),
-    );
-
-    const finishedAt = yield* Clock.currentTimeMillis;
-    yield* publishTerminal({
-      ...makeState(targetName, outcome.stage, {
-        ...(outcome.message ? { message: outcome.message } : {}),
-        ...(outcome.reviewDigest ? { reviewDigest: outcome.reviewDigest } : {}),
-      }),
-      updatedAt: finishedAt,
-    });
+        updatedAt: finishedAt,
+      });
+    }).pipe(Effect.ensuring(releaseSlot));
   });
 
   if (runtime.source?.onEditionChange) {
@@ -1154,12 +1400,29 @@ export const listen = Effect.fn("DesktopRemoteHandoff.listen")(function* (
             detail: `A newer version of ${current.name} was saved on ${hostName}. Reopen it first.`,
           });
         }
+        let setupApprovalToken: string | undefined;
         if (source.inspectSetupPlan) {
           const setupPlan = yield* tryAsync(() =>
             source.inspectSetupPlan!(edit.id, edit.version),
           ).pipe(Effect.orElseSucceed(() => null));
           if (setupPlan) {
             if (edit.approvedSetup) {
+              const nowMs = yield* Clock.currentTimeMillis;
+              const revoked = (yield* Ref.get(revokedSessionsRef)).has(
+                edit.approvedSetup.sessionId,
+              );
+              if (revoked) {
+                return yield* publishCurrentSnapshot(query.queryId, undefined, undefined, {
+                  reason: "approval_invalid",
+                  detail: "This session was revoked before setup could start.",
+                });
+              }
+              if (nowMs > edit.approvedSetup.expiresAt) {
+                return yield* publishCurrentSnapshot(query.queryId, undefined, undefined, {
+                  reason: "approval_expired",
+                  detail: `Setup confirmation for ${setupPlan.appName} expired. Review and confirm again.`,
+                });
+              }
               if (
                 edit.approvedSetup.appId !== setupPlan.appId ||
                 edit.approvedSetup.baseVersion !== setupPlan.baseVersion ||
@@ -1170,11 +1433,8 @@ export const listen = Effect.fn("DesktopRemoteHandoff.listen")(function* (
                   detail: `Setup requirements for ${setupPlan.appName} changed. Review and confirm again.`,
                 });
               }
-              source.approvePhoneSetup?.(
-                setupPlan.appId,
-                setupPlan.baseVersion,
-                setupPlan.planDigest,
-              );
+              setupApprovalToken = edit.approvedSetup.token;
+              source.approvePhoneSetup?.(edit.approvedSetup);
             } else {
               return yield* publishCurrentSnapshot(query.queryId, undefined, {
                 setupPlan: {
@@ -1186,23 +1446,33 @@ export const listen = Effect.fn("DesktopRemoteHandoff.listen")(function* (
           }
         }
         const { approvedSetup: _a, canApproveOnPhone: _c, ...clientEdit } = edit;
-        const result = yield* tryAsync(() => submit(clientEdit)).pipe(
+        const result = yield* tryAsync(() =>
+          submit({
+            ...clientEdit,
+            ...(setupApprovalToken ? { setupApprovalToken } : {}),
+          }),
+        ).pipe(
           Effect.orElseSucceed(() => ({
             errorReason: "failed" as const,
             errorDetail: `Could not reach ${hostName} to start this change.`,
           })),
         );
         if (!result) {
+          if (setupApprovalToken) source.clearPhoneSetupApproval?.(setupApprovalToken);
           return yield* publishCurrentSnapshot(query.queryId, undefined, undefined, {
             reason: "unavailable",
             detail: `Could not start editing ${current.name} on ${hostName}.`,
           });
         }
         if ("errorReason" in result) {
+          if (setupApprovalToken) source.clearPhoneSetupApproval?.(setupApprovalToken);
           return yield* publishCurrentSnapshot(query.queryId, undefined, undefined, {
             reason: result.errorReason,
             ...(result.errorDetail ? { detail: result.errorDetail } : {}),
           });
+        }
+        if (!result.threadId && setupApprovalToken) {
+          source.clearPhoneSetupApproval?.(setupApprovalToken);
         }
         return yield* publishCurrentSnapshot(query.queryId, undefined, result);
       }
@@ -1253,22 +1523,48 @@ export const listen = Effect.fn("DesktopRemoteHandoff.listen")(function* (
 
   yield* Stream.runForEach(publisher.handoffCancellations, (cancellation) =>
     Effect.gen(function* () {
+      if (cancellation.revokeSessionId) {
+        const revokedSessionId = cancellation.revokeSessionId;
+        yield* Ref.update(revokedSessionsRef, (ids) => {
+          const next = new Set(ids);
+          next.add(revokedSessionId);
+          return next;
+        });
+        runtime.source?.revokePhoneSessionApprovals?.(revokedSessionId);
+        const slot = yield* Ref.get(inFlightSlotRef);
+        if (Option.isSome(slot) && slot.value.sessionId === revokedSessionId) {
+          yield* Ref.update(cancelledIdsRef, (ids) => {
+            const next = new Set(ids);
+            next.add(slot.value.requestId);
+            return next;
+          });
+        }
+      }
       yield* Ref.update(cancelledIdsRef, (ids) => {
         const next = new Set(ids);
         next.add(cancellation.requestId);
         return next;
       });
-      const active = yield* Ref.get(activeRequestRef);
-      if (
-        Option.isSome(active) &&
-        active.value.requestId === cancellation.requestId &&
-        active.value.stage === "awaiting_approval"
-      ) {
+      const [activeLegacy, activeMod] = yield* Effect.all([
+        Ref.get(activeRequestRef),
+        Ref.get(activeModRequestRef),
+      ]);
+      const matchingActive =
+        Option.isSome(activeLegacy) &&
+        activeLegacy.value.requestId === cancellation.requestId &&
+        activeLegacy.value.stage === "awaiting_approval"
+          ? activeLegacy.value
+          : Option.isSome(activeMod) &&
+              activeMod.value.requestId === cancellation.requestId &&
+              activeMod.value.stage === "awaiting_approval"
+            ? activeMod.value
+            : undefined;
+      if (matchingActive) {
         const updatedAt = yield* Clock.currentTimeMillis;
         yield* publishTerminal({
-          ...active.value,
+          ...matchingActive,
           stage: "cancelled",
-          message: `Cancelled ${active.value.targetName} request.`,
+          message: `Cancelled ${matchingActive.targetName} request.`,
           updatedAt,
         });
       }

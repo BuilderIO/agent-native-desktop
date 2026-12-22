@@ -162,21 +162,26 @@ describe("DesktopHandoffService", () => {
           },
           requestDesktopHandoff: (input) => {
             forwardedDigests.push(input.expectedReviewDigest);
+            const state = {
+              requestId: input.requestId,
+              targetKind: input.targetKind,
+              targetId: input.targetId,
+              targetName: "FigCraft",
+              action: input.action,
+              stage: "awaiting_approval" as const,
+              message: "Approve on Steve's MacBook Pro",
+              updatedAt: 1_700_000_000_100,
+            };
             return PubSub.publish(statusBus, {
               version: 1,
               type: "desktopHandoffStatus",
-              snapshot: sampleSnapshot({
-                activeRequest: {
-                  requestId: input.requestId,
-                  targetKind: input.targetKind,
-                  targetId: input.targetId,
-                  targetName: "FigCraft",
-                  action: input.action,
-                  stage: "awaiting_approval",
-                  message: "Approve on Steve's MacBook Pro",
-                  updatedAt: 1_700_000_000_100,
-                },
-              }),
+              snapshot: sampleSnapshot(
+                state.targetKind === "reviewed_mod" || state.action === "setup"
+                  ? { activeModRequest: state }
+                  : {
+                      activeRequest: state as NonNullable<DesktopHandoffSnapshot["activeRequest"]>,
+                    },
+              ),
             }).pipe(Effect.asVoid);
           },
           queryDesktopHandoffReview: (input) =>
@@ -280,6 +285,10 @@ describe("DesktopHandoffService", () => {
         }> = [];
         const forwardedEdits: Array<DesktopTelemetryEditPhoneApp | undefined> = [];
 
+        const forwardedCancellations: Array<{
+          readonly requestId: string;
+          readonly revokeSessionId?: string;
+        }> = [];
         const modSnapshot = sampleSnapshot({
           pushesUpdates: true,
           reviewedMods: [
@@ -306,6 +315,18 @@ describe("DesktopHandoffService", () => {
               installed: false,
               canUndo: true,
               widensPermissions: true,
+            },
+            {
+              id: "excalidraw:" + "e".repeat(64),
+              appId: "excalidraw",
+              appName: "Excalidraw",
+              modVersion: "e".repeat(64),
+              baseVersion: "1.0.0",
+              name: "Blank Mod",
+              description: "   ",
+              installed: false,
+              canUndo: false,
+              widensPermissions: false,
             },
           ],
         });
@@ -347,21 +368,33 @@ describe("DesktopHandoffService", () => {
           },
           requestDesktopHandoff: (input) => {
             forwardedRequests.push(input);
+            const state = {
+              requestId: input.requestId,
+              targetKind: input.targetKind,
+              targetId: input.targetId,
+              targetName: "Compact Toolbar",
+              action: input.action,
+              stage: "running" as const,
+              updatedAt: 1_700_000_000_200,
+            };
             return PubSub.publish(statusBus, {
               version: 1,
               type: "desktopHandoffStatus",
-              snapshot: sampleSnapshot({
-                activeRequest: {
-                  requestId: input.requestId,
-                  targetKind: input.targetKind,
-                  targetId: input.targetId,
-                  targetName: "Compact Toolbar",
-                  action: input.action,
-                  stage: "running",
-                  updatedAt: 1_700_000_000_200,
-                },
-              }),
+              snapshot: sampleSnapshot(
+                input.targetKind === "reviewed_mod" || input.action === "setup"
+                  ? { activeModRequest: state }
+                  : {
+                      activeRequest: state as NonNullable<DesktopHandoffSnapshot["activeRequest"]>,
+                    },
+              ),
             }).pipe(Effect.asVoid);
+          },
+          cancelDesktopHandoff: (requestId, revokeSessionId) => {
+            forwardedCancellations.push({
+              requestId,
+              ...(revokeSessionId ? { revokeSessionId } : {}),
+            });
+            return Effect.void;
           },
         });
 
@@ -555,32 +588,137 @@ describe("DesktopHandoffService", () => {
         assert.equal(forwardedRequests.length, 1);
         fullSessionActive = true;
 
-        // 6. Setup plan approval binds to editApp: restricted caller sees requiresMacApproval, full caller gets approvalId.
+        // 6. Setup plan approval binds to editApp: older phones without supportsSetupPlan receive a legacy error.
+        const legacySetupExit = yield* Effect.exit(
+          service.editApp(
+            { id: "excalidraw", version: "1.0.0", prompt: "Make toolbar darker" },
+            fullCaller,
+          ),
+        );
+        assert.isTrue(Exit.isFailure(legacySetupExit));
+
         const restrictedSetup = yield* service.editApp(
-          { id: "excalidraw", version: "1.0.0", prompt: "Make toolbar darker" },
+          {
+            id: "excalidraw",
+            version: "1.0.0",
+            prompt: "Make toolbar darker",
+            supportsSetupPlan: true,
+          },
           restrictedCaller,
         );
         assert.isTrue(restrictedSetup.setupPlan?.requiresMacApproval);
         assert.isUndefined(restrictedSetup.setupPlan?.approvalId);
 
         const fullSetup = yield* service.editApp(
-          { id: "excalidraw", version: "1.0.0", prompt: "Make toolbar darker" },
+          {
+            id: "excalidraw",
+            version: "1.0.0",
+            prompt: "Make toolbar darker",
+            requestId: "req-setup-1",
+            supportsSetupPlan: true,
+          },
           fullCaller,
         );
         assert.isFalse(fullSetup.setupPlan?.requiresMacApproval);
         assert.isDefined(fullSetup.setupPlan?.approvalId);
 
+        // Setup approval bound to req-setup-1 cannot be redeemed for a different requestId.
+        const wrongRequestExit = yield* Effect.exit(
+          service.editApp(
+            {
+              id: "excalidraw",
+              version: "1.0.0",
+              prompt: "Different edit",
+              requestId: "req-setup-2",
+              supportsSetupPlan: true,
+              approvalId: fullSetup.setupPlan!.approvalId!,
+            },
+            fullCaller,
+          ),
+        );
+        assert.isTrue(Exit.isFailure(wrongRequestExit));
+
+        const fullSetup2 = yield* service.editApp(
+          {
+            id: "excalidraw",
+            version: "1.0.0",
+            prompt: "Make toolbar darker",
+            requestId: "req-setup-3",
+            supportsSetupPlan: true,
+          },
+          fullCaller,
+        );
         const approvedEdit = yield* service.editApp(
           {
             id: "excalidraw",
             version: "1.0.0",
             prompt: "Make toolbar darker",
-            approvalId: fullSetup.setupPlan!.approvalId!,
+            requestId: "req-setup-3",
+            supportsSetupPlan: true,
+            approvalId: fullSetup2.setupPlan!.approvalId!,
           },
           fullCaller,
         );
         assert.equal(approvedEdit.threadId, "setup-approved-chat");
         assert.equal(forwardedEdits.at(-1)?.approvedSetup?.planDigest, "c".repeat(64));
+        assert.equal(forwardedEdits.at(-1)?.approvedSetup?.sessionId, "paired-full");
+        assert.equal(forwardedEdits.at(-1)?.approvedSetup?.requestId, "req-setup-3");
+
+        // 7. Blank-description mod cannot be prepared for confirmation.
+        const blankDescExit = yield* Effect.exit(
+          service.prepareApproval(
+            {
+              kind: "mod_apply",
+              appId: "excalidraw",
+              modId: "excalidraw:" + "e".repeat(64),
+              baseVersion: "1.0.0",
+            },
+            fullCaller,
+          ),
+        );
+        assert.isTrue(Exit.isFailure(blankDescExit));
+
+        // 8. Limited-access phone can open Mac setup dialog without phoneApproved.
+        const setupReq = yield* service.request(
+          {
+            targetKind: "editor_source",
+            targetId: "excalidraw",
+            action: "setup",
+          },
+          restrictedCaller,
+        );
+        assert.equal(setupReq.action, "setup");
+        assert.isUndefined(forwardedRequests.at(-1)?.phoneApproved);
+
+        // 9. Explicit session revocation purges pending approvals and notifies desktop.
+        const pendingBeforeRevoke = yield* service.prepareApproval(
+          {
+            kind: "mod_apply",
+            appId: "excalidraw",
+            modId: "excalidraw:" + "a".repeat(64),
+            baseVersion: "1.0.0",
+          },
+          fullCaller,
+        );
+        yield* service.revokeSession("paired-full");
+        assert.isTrue(
+          forwardedCancellations.some((entry) => entry.revokeSessionId === "paired-full"),
+        );
+        const afterRevokeExit = yield* Effect.exit(
+          service.request(
+            {
+              targetKind: "reviewed_mod",
+              targetId: "excalidraw:" + "a".repeat(64),
+              action: "install",
+              appId: "excalidraw",
+              modVersion: "a".repeat(64),
+              baseVersion: "1.0.0",
+              approvalId: pendingBeforeRevoke.approvalId!,
+            },
+            fullCaller,
+          ),
+        );
+        assert.isTrue(Exit.isFailure(afterRevokeExit));
       }).pipe(Effect.provide(NodeServices.layer)),
   );
 });

@@ -28,9 +28,14 @@ import { modJobGateway } from "./modJobGateway";
 import { editorSourceBusy } from "./prepareAttachedSource";
 import { choices, preferredAppChoice } from "./sourceAgent";
 import { sourceEditor } from "./editorFeatureRequest";
+import { hasSource, source } from "./sourceClient";
 import { clearBackgroundSourceThread, registerBackgroundSourceThread } from "./sourceTurn";
 
-const isRequest = Schema.is(Schema.Struct({ input: EditPhoneApp, deadline: Schema.Number }));
+const PhoneEditPayload = Schema.Struct({
+  ...EditPhoneApp.fields,
+  setupApprovalToken: Schema.optional(Schema.NonEmptyString.check(Schema.isMaxLength(128))),
+});
+const isRequest = Schema.is(Schema.Struct({ input: PhoneEditPayload, deadline: Schema.Number }));
 
 export type PhoneEditResult =
   | { readonly threadId: string; readonly messageId?: string }
@@ -146,6 +151,8 @@ export interface PhoneEditDeps {
   readonly sendTurn: typeof modJobGateway.sendTurn;
   readonly registerBackground: typeof registerBackgroundSourceThread;
   readonly clearBackground: typeof clearBackgroundSourceThread;
+  readonly clearSetupApproval: (token: string) => void;
+  readonly watchSetupCancellation: (ref: ScopedThreadRef, messageId: string, token: string) => void;
   readonly buildAppViewContext: typeof appViewContextForSend;
   readonly createMessageId: typeof newMessageId;
   readonly createCommandId: () => CommandId;
@@ -210,6 +217,58 @@ const defaultDeps: PhoneEditDeps = {
     modJobGateway.sendTurn(thread, text, context, install),
   registerBackground: registerBackgroundSourceThread,
   clearBackground: clearBackgroundSourceThread,
+  clearSetupApproval: (token) => {
+    if (!hasSource) return;
+    void source({ action: "clearPhoneSetupApproval", setupApprovalToken: token }).catch(
+      () => undefined,
+    );
+  },
+  watchSetupCancellation: (ref, messageId, token) => {
+    const key = scopedThreadKey(ref);
+    let sawActive = false;
+    let settled = false;
+    const stop = () => {
+      if (settled) return;
+      settled = true;
+      unsubscribe();
+      clearTimeout(timeout);
+    };
+    const unsubscribe = appAtomRegistry.subscribe(
+      environmentThreadDetails.quietThreadAtom(ref),
+      (detail) => {
+        const shell = readThreadShell(ref);
+        const run = detail?.projection.runs.find(
+          (candidate) => candidate.userMessageId === messageId,
+        );
+        if (run || threadRuntimeIsActive(shell?.runtime) || shell?.source.activeRunId) {
+          sawActive = true;
+        }
+        const terminal =
+          shell?.source.latestRunStopRequested === true ||
+          run?.status === "cancelled" ||
+          run?.status === "failed" ||
+          run?.status === "completed" ||
+          (sawActive && !threadRuntimeIsActive(shell?.runtime) && !shell?.source.activeRunId);
+        if (terminal) {
+          stop();
+          clearBackgroundSourceThread(key, messageId);
+          if (hasSource) {
+            void source({ action: "clearPhoneSetupApproval", setupApprovalToken: token }).catch(
+              () => undefined,
+            );
+          }
+        }
+      },
+    );
+    const timeout = setTimeout(() => {
+      stop();
+      if (hasSource) {
+        void source({ action: "clearPhoneSetupApproval", setupApprovalToken: token }).catch(
+          () => undefined,
+        );
+      }
+    }, 5 * 60_000);
+  },
   buildAppViewContext: appViewContextForSend,
   createMessageId: newMessageId,
   createCommandId: () => CommandId.make(randomUUID()),
@@ -290,6 +349,13 @@ export async function startPhoneEdit(
   }
   loadRequestCache();
   const { input, deadline } = request;
+  const setupApprovalToken = input.setupApprovalToken;
+  const cleanupTokenOnError = (result: PhoneEditResult): PhoneEditResult => {
+    if ("errorReason" in result && setupApprovalToken) {
+      deps.clearSetupApproval(setupApprovalToken);
+    }
+    return result;
+  };
 
   // Idempotency: reject requestId reuse against a different target or prompt, and resolve
   // retries of the same request to the exact same thread, message, and command IDs.
@@ -302,12 +368,14 @@ export async function startPhoneEdit(
         existing.version !== input.version ||
         existing.prompt !== input.prompt
       ) {
+        if (setupApprovalToken) deps.clearSetupApproval(setupApprovalToken);
         return {
           errorReason: "failed",
           errorDetail: "This request id belongs to another change. Try sending again.",
         };
       }
       if (existing.status === "sent") {
+        if (setupApprovalToken) deps.clearSetupApproval(setupApprovalToken);
         return {
           threadId: existing.threadId,
           messageId: existing.messageId,
@@ -459,6 +527,7 @@ export async function startPhoneEdit(
       appId: editor.id,
       messageId,
       expectedVersion: input.version,
+      ...(setupApprovalToken ? { setupApprovalToken } : {}),
       ...(input.viewport ? { viewport: input.viewport } : {}),
     });
 
@@ -526,7 +595,13 @@ export async function startPhoneEdit(
         status: "sent",
       });
     }
+    if (setupApprovalToken) {
+      deps.watchSetupCancellation(ref, messageId, setupApprovalToken);
+    }
     return { threadId: ref.threadId, messageId };
+  }).then(cleanupTokenOnError, (error) => {
+    if (setupApprovalToken) deps.clearSetupApproval(setupApprovalToken);
+    throw error;
   });
 
   if (input.requestId) {

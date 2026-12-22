@@ -6,14 +6,15 @@ import * as NodeTls from "node:tls";
 import * as NodeStream from "@effect/platform-node/NodeStream";
 import {
   DesktopHostTelemetryMessage,
-  type DesktopHandoffAction,
+  type DesktopHandoffModAction,
+  type DesktopHandoffModTargetId,
+  type DesktopHandoffModTargetKind,
   type DesktopTelemetryQueryHandoffStatus,
   type DesktopHandoffReviewDigest,
   type DesktopHandoffReviewReport,
   type DesktopHandoffReviewTargetKind,
   type DesktopHandoffStatusReport,
   type DesktopHandoffTargetId,
-  type DesktopHandoffTargetKind,
   type DesktopHandoffVerifiedApproval,
   type DesktopHostTelemetryMessage as DesktopHostTelemetryMessageValue,
   type DesktopHostTelemetrySnapshot,
@@ -234,9 +235,9 @@ export class DesktopTelemetryReceiver extends Context.Service<
     }) => Effect.Effect<void, DesktopTelemetryControlError>;
     readonly requestDesktopHandoff: (input: {
       readonly requestId: string;
-      readonly targetKind: DesktopHandoffTargetKind;
-      readonly targetId: DesktopHandoffTargetId;
-      readonly action: DesktopHandoffAction;
+      readonly targetKind: DesktopHandoffModTargetKind;
+      readonly targetId: DesktopHandoffModTargetId;
+      readonly action: DesktopHandoffModAction;
       readonly expectedReviewDigest?: DesktopHandoffReviewDigest;
       readonly appId?: DesktopHandoffTargetId;
       readonly baseVersion?: string;
@@ -245,6 +246,7 @@ export class DesktopTelemetryReceiver extends Context.Service<
     }) => Effect.Effect<void, DesktopTelemetryControlError>;
     readonly cancelDesktopHandoff: (
       requestId: string,
+      revokeSessionId?: string,
     ) => Effect.Effect<void, DesktopTelemetryControlError>;
     readonly desktopHandoffStatus: Effect.Effect<
       {
@@ -887,11 +889,12 @@ export const make = Effect.fn("resourceTelemetry.desktopTelemetryReceiver.make")
       },
     ),
     cancelDesktopHandoff: Effect.fn("DesktopTelemetryReceiver.cancelDesktopHandoff")(
-      function (requestId) {
+      function (requestId, revokeSessionId) {
         return sendControlMessage({
           version: 1,
           type: "cancelDesktopHandoff",
           requestId,
+          ...(revokeSessionId ? { revokeSessionId } : {}),
         });
       },
     ),

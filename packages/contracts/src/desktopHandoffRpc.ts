@@ -7,9 +7,9 @@ import {
   DesktopHandoffCancelInput,
   DesktopHandoffCancelResult,
   DesktopHandoffError,
+  DesktopHandoffModRequestState,
   DesktopHandoffPrepareApprovalInput,
   DesktopHandoffRequestInput,
-  DesktopHandoffRequestState,
   DesktopHandoffReviewInput,
   DesktopHandoffReviewSummary,
   DesktopHandoffSnapshot,
@@ -51,7 +51,7 @@ export const desktopHandoffRpcs = [
   }),
   Rpc.make(methods.desktopHandoffRequest, {
     payload: DesktopHandoffRequestInput,
-    success: DesktopHandoffRequestState,
+    success: DesktopHandoffModRequestState,
     error,
   }),
   Rpc.make(methods.desktopHandoffCancel, {

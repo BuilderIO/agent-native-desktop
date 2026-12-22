@@ -996,8 +996,18 @@ export function createSourceEditions(root: string, pin: string = t3Guest.revisio
     const queued = serial(fn);
     return (...args: A) => withLocalModWork(() => queued(...args));
   }
-  async function applyReviewed(change: ReviewedChange, addition?: AdaptedMod) {
+  async function applyReviewed(
+    change: ReviewedChange,
+    addition?: AdaptedMod,
+    expectedBaseVersion?: string,
+  ) {
     const state = await read();
+    if (expectedBaseVersion !== undefined) {
+      const liveBase = state.saved?.id ?? pin;
+      if (liveBase !== expectedBaseVersion) {
+        throw new Error("The app version changed before your confirmation could run.");
+      }
+    }
     const stored = await readAdapted(state.saved && dir(state.saved));
     const adaptedMatch =
       !!addition ||
@@ -1064,7 +1074,9 @@ export function createSourceEditions(root: string, pin: string = t3Guest.revisio
       return { applied: true, clientDir };
     }),
     reviewedUndo: async () => (await read()).reviewedUndo,
-    applyReviewed: mutation((change: ReviewedChange) => applyReviewed(change)),
+    applyReviewed: mutation((change: ReviewedChange, expectedBaseVersion?: string) =>
+      applyReviewed(change, undefined, expectedBaseVersion),
+    ),
     inspectSetupPlan: serial(inspectSetupPlan),
     ensureTools: mutation(ensureTools),
     reviewNeedsTools: serial(async () => {

@@ -332,7 +332,8 @@ type Request = {
     | "nativeExternalPrepareEdit"
     | "nativeExternalRollbackEdit"
     | "nativeExternalRemove"
-    | "captureView";
+    | "captureView"
+    | "clearPhoneSetupApproval";
   change?: AppSetting;
   captureKind?: AppViewCaptureKind;
   guestWebContentsId?: number;
@@ -345,6 +346,7 @@ type Request = {
   chatSave?: ChatSave;
   ownerMessageId?: string;
   expectedBaseVersion?: string;
+  setupApprovalToken?: string;
   reviewedUrl?: string;
   id?: string;
   modId?: string;

@@ -361,6 +361,7 @@ export const sourceRequest = Schema.Struct({
   authorized: Schema.optional(Schema.Boolean),
   ownerMessageId: Schema.optional(Schema.NonEmptyString.check(Schema.isMaxLength(128))),
   expectedBaseVersion: Schema.optional(Schema.NonEmptyString.check(Schema.isMaxLength(256))),
+  setupApprovalToken: Schema.optional(Schema.NonEmptyString.check(Schema.isMaxLength(128))),
   requestId: Schema.optional(Schema.NonEmptyString.check(Schema.isMaxLength(128))),
   attemptId: Schema.optional(Schema.NonEmptyString.check(Schema.isMaxLength(128))),
   diagnosisThread: Schema.optional(ReviewedDiagnosisThread),
@@ -373,6 +374,7 @@ export const sourceRequest = Schema.Struct({
   command: Schema.optional(Schema.Literals(["status", "pause", "resume", "rebuild"])),
   action: Schema.Literals([
     "productionBuild",
+    "clearPhoneSetupApproval",
     "cancelOpen",
     "cancelApproval",
     "reviewedAdapt",
@@ -1019,11 +1021,20 @@ export function createSourceLauncher(
     readonly downloadBytes: number;
     readonly diskGB: number;
   }) => NodeCrypto.createHash("sha256").update(JSON.stringify(plan)).digest("hex");
-  // Single-use setup approvals minted by the server for full-access phones, consumed under ensureTools.
+  // Single-use setup approvals minted by the server for full-access phones, bound to an opaque
+  // per-turn token and the original server expiry, consumed once under ensureTools.
   const phoneSetupApprovals = new Map<
     string,
-    { readonly baseVersion: string; readonly planDigest: string; readonly expiresAt: number }
+    {
+      readonly sessionId: string;
+      readonly requestId: string;
+      readonly appId: string;
+      readonly baseVersion: string;
+      readonly planDigest: string;
+      readonly expiresAt: number;
+    }
   >();
+  const revokedPhoneSessions = new Set<string>();
   async function inspectSetupPlan(
     id: string,
     baseVersion: string,
@@ -1056,21 +1067,62 @@ export function createSourceLauncher(
     };
     return { ...core, appName: spec.name, planDigest: setupPlanDigest(core) };
   }
-  function approvePhoneSetup(appId: string, baseVersion: string, planDigest: string) {
-    // oxlint-disable-next-line effecttsgo/global-date -- Short-lived TTL for single-use phone setup confirmation.
-    phoneSetupApprovals.set(appId, { baseVersion, planDigest, expiresAt: Date.now() + 5 * 60_000 });
+  function approvePhoneSetup(entry: {
+    readonly token: string;
+    readonly sessionId: string;
+    readonly requestId: string;
+    readonly appId: string;
+    readonly baseVersion: string;
+    readonly planDigest: string;
+    readonly expiresAt: number;
+  }) {
+    if (revokedPhoneSessions.has(entry.sessionId)) return;
+    // oxlint-disable-next-line effecttsgo/global-date -- Enforces original server TTL without extending it.
+    const now = Date.now();
+    if (now > entry.expiresAt) return;
+    for (const [token, existing] of phoneSetupApprovals) {
+      if (now > existing.expiresAt) phoneSetupApprovals.delete(token);
+    }
+    phoneSetupApprovals.set(entry.token, {
+      sessionId: entry.sessionId,
+      requestId: entry.requestId,
+      appId: entry.appId,
+      baseVersion: entry.baseVersion,
+      planDigest: entry.planDigest,
+      expiresAt: entry.expiresAt,
+    });
+  }
+  function clearPhoneSetupApproval(token: string) {
+    phoneSetupApprovals.delete(token);
+  }
+  function revokePhoneSessionApprovals(sessionId: string) {
+    revokedPhoneSessions.add(sessionId);
+    if (revokedPhoneSessions.size > 256) {
+      const oldest = revokedPhoneSessions.values().next().value;
+      if (oldest) revokedPhoneSessions.delete(oldest);
+    }
+    for (const [token, entry] of phoneSetupApprovals) {
+      if (entry.sessionId === sessionId) phoneSetupApprovals.delete(token);
+    }
   }
   function consumePhoneSetupApproval(
+    token: string | undefined,
     appId: string,
     liveBaseVersion: string,
     livePlanDigest: string,
   ): boolean {
-    const entry = phoneSetupApprovals.get(appId);
-    phoneSetupApprovals.delete(appId);
+    if (!token) return false;
+    const entry = phoneSetupApprovals.get(token);
+    phoneSetupApprovals.delete(token);
     if (!entry) return false;
-    // oxlint-disable-next-line effecttsgo/global-date -- Enforces TTL on single-use phone setup confirmation.
+    if (revokedPhoneSessions.has(entry.sessionId)) return false;
+    // oxlint-disable-next-line effecttsgo/global-date -- Enforces server-issued expiry on single-use phone setup confirmation.
     if (Date.now() > entry.expiresAt) return false;
-    return entry.baseVersion === liveBaseVersion && entry.planDigest === livePlanDigest;
+    return (
+      entry.appId === appId &&
+      entry.baseVersion === liveBaseVersion &&
+      entry.planDigest === livePlanDigest
+    );
   }
 
   const phoneApps = createPhoneApps(
@@ -1479,7 +1531,16 @@ export function createSourceLauncher(
         if (windows || (appId !== undefined && appId !== spec.id)) return;
         if (!macToolsSupported && (spec.id === "hyperframes" || spec.id === "opencode")) return;
         const pinned = spec.reviewedPatchSha256
-          ? [{ name: spec.name, description: "", sha256: spec.reviewedPatchSha256 }]
+          ? (() => {
+              const pkg = packageForPatch(spec.id, spec.reviewedPatchSha256);
+              const name = pkg?.manifest.title?.trim() || spec.name;
+              const description =
+                pkg?.manifest.summary?.trim() ||
+                pkg?.manifest.description?.trim() ||
+                editorPatchIntents[spec.id as keyof typeof editorPatchIntents]?.trim() ||
+                "";
+              return [{ name, description, sha256: spec.reviewedPatchSha256 }];
+            })()
           : [];
         const entries = await Promise.all(
           [...pinned, ...(spec.additionalReviewedPatches ?? [])].map(async (patch) => ({
@@ -1696,7 +1757,30 @@ export function createSourceLauncher(
     readonly modVersion: string;
     readonly baseVersion: string;
     readonly operation: "install" | "undo";
+    readonly sessionId?: string;
+    readonly expiresAt?: number;
   }): Promise<void> {
+    const assertAuthorizationLive = () => {
+      if (input.sessionId && revokedPhoneSessions.has(input.sessionId)) {
+        throw new Error("This session was revoked before the change could run.");
+      }
+      // oxlint-disable-next-line effecttsgo/global-date -- Enforces original confirmation expiry right before side effects.
+      if (input.expiresAt !== undefined && Date.now() > input.expiresAt) {
+        throw new Error("This confirmation expired before it could run. Review and confirm again.");
+      }
+    };
+    const assertLiveBaseMatches = async () => {
+      const liveVersion =
+        input.appId === "t3"
+          ? ((t3Supported ? await editions.phoneVersion().catch(() => undefined) : undefined) ??
+            base)
+          : ((await editorEditions.phoneVersion(input.appId).catch(() => undefined)) ??
+            editorSourceById(input.appId)?.version);
+      if (liveVersion !== input.baseVersion) {
+        throw new Error("The app version changed before your confirmation could run.");
+      }
+    };
+    assertAuthorizationLive();
     const mods = await reviewedModsForHandoff();
     const meta = mods.find((entry) => entry.appId === input.appId && entry.id === input.modId);
     if (!meta) throw new Error("This mod is no longer available on this Mac.");
@@ -1717,19 +1801,23 @@ export function createSourceLauncher(
     if (liveDigest !== input.modVersion) {
       throw new Error("The mod changed before your confirmation could run.");
     }
+    assertAuthorizationLive();
+    await assertLiveBaseMatches();
     const controller = new AbortController();
     const signal = AbortSignal.any([controller.signal, warnings.signal]);
     await prepareReviewed(input.appId, signal);
+    assertAuthorizationLive();
+    await assertLiveBaseMatches();
     const change = {
       operation: input.operation,
       patches: [{ id: item.id, name: item.name, patch: item.patch }],
       signal,
     } as const;
     if (input.appId === "t3") {
-      const clientDir = await editions.applyReviewed(change);
-      await publishT3Client(clientDir);
+      const clientDir = await editions.applyReviewed(change, input.baseVersion);
+      await publishT3Client(clientDir, undefined, true);
     } else {
-      await editorEditions.applyReviewed(input.appId, change);
+      await editorEditions.applyReviewed(input.appId, change, input.baseVersion);
       notifyEditionChange();
     }
   }
@@ -2196,6 +2284,7 @@ export function createSourceLauncher(
       background,
       ownerMessageId,
       expectedBaseVersion,
+      setupApprovalToken,
       requestId,
       attemptId,
       waitForCommit,
@@ -2536,6 +2625,10 @@ export function createSourceLauncher(
         base: teamBase,
         environmentId: teamEnv,
       });
+    }
+    if (action === "clearPhoneSetupApproval") {
+      if (setupApprovalToken) clearPhoneSetupApproval(setupApprovalToken);
+      return {};
     }
     if (action === "reviewedClaimDiagnosis") {
       if (!owner || owner.isDestroyed() || ids?.length !== 1 || !attemptId || !diagnosisThread)
@@ -3406,7 +3499,12 @@ export function createSourceLauncher(
                   downloadBytes: plan.downloadBytes,
                   diskGB: plan.checkout ? setupFreeGB(spec) : 0,
                 });
-                const approved = consumePhoneSetupApproval(plan.appId, liveVersion, liveDigest);
+                const approved = consumePhoneSetupApproval(
+                  setupApprovalToken,
+                  plan.appId,
+                  liveVersion,
+                  liveDigest,
+                );
                 cancelled = !approved;
                 if (approved) reportPreparing();
                 return approved;
@@ -3798,7 +3896,12 @@ export function createSourceLauncher(
               downloadBytes: plan.downloadBytes,
               diskGB: plan.dependencies ? 6 : 0,
             });
-            const approved = consumePhoneSetupApproval("t3", liveVersion, liveDigest);
+            const approved = consumePhoneSetupApproval(
+              setupApprovalToken,
+              "t3",
+              liveVersion,
+              liveDigest,
+            );
             cancelled = !approved;
             if (approved) reportPreparing();
             return approved;
@@ -4269,6 +4372,8 @@ export function createSourceLauncher(
     },
     inspectSetupPlan,
     approvePhoneSetup,
+    clearPhoneSetupApproval,
+    revokePhoneSessionApprovals,
     reviewedModsForHandoff,
     runReviewedModHandoff,
     serve: (request: Request) => apps.serve(request),

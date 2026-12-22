@@ -75,6 +75,8 @@ function makeHarness() {
   };
   let exploring = false;
 
+  const clearSetupApproval = vi.fn();
+  const watchSetupCancellation = vi.fn();
   const deps: Partial<PhoneEditDeps> = {
     now: () => FIXED_NOW,
     getLocalEnvironmentId: () => envId,
@@ -107,6 +109,8 @@ function makeHarness() {
     sendTurn,
     registerBackground,
     clearBackground,
+    clearSetupApproval,
+    watchSetupCancellation,
     buildAppViewContext,
     createMessageId: () => MessageId.make(`msg-${++messageSeq}`),
     createCommandId: () => CommandId.make(`cmd-${++commandSeq}`),
@@ -121,6 +125,8 @@ function makeHarness() {
     sendTurn,
     registerBackground,
     clearBackground,
+    clearSetupApproval,
+    watchSetupCancellation,
     buildAppViewContext,
     selection,
     setChoice(next: ReturnType<PhoneEditDeps["resolveModelChoice"]>) {
@@ -326,5 +332,81 @@ describe("startPhoneEdit", () => {
     expect(r1).toMatchObject({ threadId: "bg-ex" });
     expect(r2).toMatchObject({ threadId: "bg-ex" });
     expect(events.indexOf("end:bg-ex:first ")).toBeLessThan(events.indexOf("start:bg-ex:second"));
+  });
+
+  it("clears setupApprovalToken immediately on signed-out or failed send and watches cancellation on success", async () => {
+    const h = makeHarness();
+    const threadId = ThreadId.make("bg-thread-1");
+    const key = scopedThreadKey({ environmentId: envId, threadId });
+    h.createThread.mockImplementation(async () => {
+      h.shells.set(key, makeShell(threadId));
+      return { environmentId: envId, threadId };
+    });
+    h.setChoice({ status: "sign_in" });
+    const signedOut = await startPhoneEdit(
+      router,
+      {
+        input: {
+          id: "excalidraw",
+          version: "v1",
+          prompt: "Need setup",
+          setupApprovalToken: "tok-signed-out",
+        },
+        deadline: DEADLINE,
+      },
+      h.deps,
+    );
+    expect(signedOut).toMatchObject({ errorReason: "unavailable" });
+    expect(h.clearSetupApproval).toHaveBeenCalledWith("tok-signed-out");
+
+    h.setChoice({
+      status: "ready",
+      selection: h.selection,
+    });
+    h.sendTurn.mockRejectedValueOnce(new Error("transport failed"));
+    const failedSend = await startPhoneEdit(
+      router,
+      {
+        input: {
+          id: "excalidraw",
+          version: "v1",
+          prompt: "Need setup fail",
+          setupApprovalToken: "tok-failed-send",
+        },
+        deadline: DEADLINE,
+      },
+      h.deps,
+    );
+    expect(failedSend).toMatchObject({ errorReason: "failed" });
+    expect(h.clearSetupApproval).toHaveBeenCalledWith("tok-failed-send");
+
+    h.sendTurn.mockResolvedValueOnce(undefined);
+    const ok = await startPhoneEdit(
+      router,
+      {
+        input: {
+          id: "excalidraw",
+          version: "v1",
+          prompt: "Need setup ok",
+          setupApprovalToken: "tok-ok",
+        },
+        deadline: DEADLINE,
+      },
+      h.deps,
+    );
+    expect(ok).toMatchObject({ threadId: "bg-thread-1", messageId: "msg-2" });
+    expect(h.registerBackground).toHaveBeenCalledWith(
+      key,
+      expect.objectContaining({
+        appId: "excalidraw",
+        messageId: "msg-2",
+        setupApprovalToken: "tok-ok",
+      }),
+    );
+    expect(h.watchSetupCancellation).toHaveBeenCalledWith(
+      expect.objectContaining({ threadId: "bg-thread-1" }),
+      "msg-2",
+      "tok-ok",
+    );
   });
 });

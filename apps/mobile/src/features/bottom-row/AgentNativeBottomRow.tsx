@@ -332,6 +332,14 @@ export function AgentNativeBottomRow() {
       });
       return;
     }
+    if (target.phoneApprovalAllowed === false) {
+      failPhoneEditSend(macSessionKey, {
+        reason: "insufficient_scope",
+        message: gt`This phone has limited access. Full access is required to edit ${{ app: target.appName }} from your phone.`,
+        nextStep: "none",
+      });
+      return;
+    }
     if (prompt.length > 8000) {
       failPhoneEditSend(macSessionKey, {
         reason: "failed",
@@ -362,6 +370,7 @@ export function AgentNativeBottomRow() {
         version: target.openedVersion,
         prompt,
         requestId,
+        supportsSetupPlan: true,
         ...(editSession?.threadId ? { threadId: editSession.threadId } : {}),
         viewport: {
           theme: colorScheme,

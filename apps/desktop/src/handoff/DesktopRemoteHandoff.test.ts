@@ -733,7 +733,9 @@ describe("DesktopRemoteHandoff", () => {
 
           const harness = yield* makeHarness({ dialogResponse: 1, runtime });
 
-          // 1. Apply reviewed mod with verified phone approval -> runs with zero Mac dialogs.
+          const futureExpiry = 4_000_000_000_000;
+          // 1. Apply reviewed mod with verified phone approval -> runs with zero Mac dialogs and
+          // publishes into optional activeModRequest/lastModRequest without touching legacy fields.
           yield* Queue.offer(harness.requests, {
             version: 1,
             type: "requestDesktopHandoff",
@@ -745,18 +747,21 @@ describe("DesktopRemoteHandoff", () => {
             modVersion,
             baseVersion: "1.0.0",
             phoneApproved: {
+              approvalId: "appr-1",
+              sessionId: "sess-1",
               appId: "excalidraw",
               modId: `excalidraw:${modVersion}`,
               modVersion,
               baseVersion: "1.0.0",
+              expiresAt: futureExpiry,
             },
           });
-          assert.equal(
-            (yield* Queue.take(harness.publishedStatuses)).snapshot.activeRequest?.stage,
-            "running",
-          );
+          const runningApply = yield* Queue.take(harness.publishedStatuses);
+          assert.equal(runningApply.snapshot.activeModRequest?.stage, "running");
+          assert.isUndefined(runningApply.snapshot.activeRequest);
           const applied = yield* Queue.take(harness.publishedStatuses);
-          assert.equal(applied.snapshot.lastRequest?.stage, "completed");
+          assert.equal(applied.snapshot.lastModRequest?.stage, "completed");
+          assert.isUndefined(applied.snapshot.lastRequest);
           assert.equal(harness.shownDialogs.length, 0);
           assert.isTrue(installed);
 
@@ -772,18 +777,21 @@ describe("DesktopRemoteHandoff", () => {
             modVersion,
             baseVersion: "1.0.0",
             phoneApproved: {
+              approvalId: "appr-2",
+              sessionId: "sess-1",
               appId: "excalidraw",
               modId: `excalidraw:${modVersion}`,
               modVersion,
               baseVersion: "1.0.0",
+              expiresAt: futureExpiry,
             },
           });
           assert.equal(
-            (yield* Queue.take(harness.publishedStatuses)).snapshot.activeRequest?.stage,
+            (yield* Queue.take(harness.publishedStatuses)).snapshot.activeModRequest?.stage,
             "running",
           );
           const undone = yield* Queue.take(harness.publishedStatuses);
-          assert.equal(undone.snapshot.lastRequest?.stage, "completed");
+          assert.equal(undone.snapshot.lastModRequest?.stage, "completed");
           assert.equal(harness.shownDialogs.length, 0);
           assert.isFalse(installed);
 
@@ -799,14 +807,17 @@ describe("DesktopRemoteHandoff", () => {
             modVersion: wideningVersion,
             baseVersion: "1.0.0",
             phoneApproved: {
+              approvalId: "appr-3",
+              sessionId: "sess-1",
               appId: "excalidraw",
               modId: `excalidraw:${wideningVersion}`,
               modVersion: wideningVersion,
               baseVersion: "1.0.0",
+              expiresAt: futureExpiry,
             },
           });
           const wideningBlocked = yield* Queue.take(harness.publishedStatuses);
-          assert.equal(wideningBlocked.snapshot.lastRequest?.stage, "failed");
+          assert.equal(wideningBlocked.snapshot.lastModRequest?.stage, "failed");
           assert.equal(harness.shownDialogs.length, 0);
 
           yield* Queue.offer(harness.requests, {
@@ -821,11 +832,11 @@ describe("DesktopRemoteHandoff", () => {
             baseVersion: "1.0.0",
           });
           assert.equal(
-            (yield* Queue.take(harness.publishedStatuses)).snapshot.activeRequest?.stage,
+            (yield* Queue.take(harness.publishedStatuses)).snapshot.activeModRequest?.stage,
             "awaiting_approval",
           );
           const declined = yield* Queue.take(harness.publishedStatuses);
-          assert.equal(declined.snapshot.lastRequest?.stage, "declined");
+          assert.equal(declined.snapshot.lastModRequest?.stage, "declined");
           assert.equal(harness.shownDialogs.length, 1);
 
           // 4. Base version drift fails closed without executing.
@@ -841,15 +852,213 @@ describe("DesktopRemoteHandoff", () => {
             modVersion,
             baseVersion: "1.0.0",
             phoneApproved: {
+              approvalId: "appr-4",
+              sessionId: "sess-1",
               appId: "excalidraw",
               modId: `excalidraw:${modVersion}`,
               modVersion,
               baseVersion: "1.0.0",
+              expiresAt: futureExpiry,
             },
           });
           const drifted = yield* Queue.take(harness.publishedStatuses);
-          assert.equal(drifted.snapshot.lastRequest?.stage, "failed");
+          assert.equal(drifted.snapshot.lastModRequest?.stage, "failed");
           assert.equal(executed.length, 2);
+
+          // 5. Revoked session fails closed before executing.
+          baseVersion = "1.0.0";
+          yield* Queue.offer(harness.cancellations, {
+            version: 1,
+            type: "cancelDesktopHandoff",
+            requestId: "revoke:sess-revoked",
+            revokeSessionId: "sess-revoked",
+          });
+          yield* Queue.offer(harness.requests, {
+            version: 1,
+            type: "requestDesktopHandoff",
+            requestId: "req-mod-revoked",
+            targetKind: "reviewed_mod",
+            targetId: `excalidraw:${modVersion}`,
+            action: "install",
+            appId: "excalidraw",
+            modVersion,
+            baseVersion: "1.0.0",
+            phoneApproved: {
+              approvalId: "appr-5",
+              sessionId: "sess-revoked",
+              appId: "excalidraw",
+              modId: `excalidraw:${modVersion}`,
+              modVersion,
+              baseVersion: "1.0.0",
+              expiresAt: futureExpiry,
+            },
+          });
+          const revokedResult = yield* Queue.take(harness.publishedStatuses);
+          assert.equal(revokedResult.snapshot.lastModRequest?.stage, "failed");
+          assert.include(revokedResult.snapshot.lastModRequest?.message ?? "", "revoked");
+          assert.equal(executed.length, 2);
+        }),
+      ),
+  );
+
+  it.effect(
+    "serializes concurrent reviewed mod confirmations atomically and opens Mac dialog for limited-access setup",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const modA = "a".repeat(64);
+          const modB = "b".repeat(64);
+          let releaseLookup!: () => void;
+          const gatePromise = new Promise<void>((resolve) => {
+            releaseLookup = resolve;
+          });
+          let firstEntered!: () => void;
+          const enteredPromise = new Promise<void>((resolve) => {
+            firstEntered = resolve;
+          });
+          let lookups = 0;
+          const executed: string[] = [];
+          const preparedApps: string[] = [];
+
+          const runtime: DesktopLauncherHandoffRuntime = {
+            t3Supported: false,
+            packages: {
+              ensure: async () => ({ url: "", version: "0.20.0", checkedAt: 1 }),
+              status: async () => ({ canRollback: false }),
+              rollback: async () => ({ url: "", version: "0.19.0", checkedAt: 1 }),
+            },
+            source: {
+              reviewedMods: async () => {
+                lookups += 1;
+                if (lookups === 1) {
+                  firstEntered();
+                  await gatePromise;
+                }
+                return [
+                  {
+                    id: `excalidraw:${modA}`,
+                    appId: "excalidraw",
+                    appName: "Excalidraw",
+                    modVersion: modA,
+                    baseVersion: "1.0.0",
+                    name: "Mod A",
+                    description: "First mod.",
+                    installed: false,
+                    canUndo: false,
+                    widensPermissions: false,
+                  },
+                  {
+                    id: `excalidraw:${modB}`,
+                    appId: "excalidraw",
+                    appName: "Excalidraw",
+                    modVersion: modB,
+                    baseVersion: "1.0.0",
+                    name: "Mod B",
+                    description: "Second mod.",
+                    installed: false,
+                    canUndo: false,
+                    widensPermissions: false,
+                  },
+                ];
+              },
+              runReviewedMod: async (input) => {
+                executed.push(input.modId);
+              },
+              handle: async (req) => {
+                if (req.action === "editorStatus") {
+                  return { prepared: false, saved: false, previewing: false, version: "1.0.0" };
+                }
+                if (req.action === "editorPrepare") {
+                  preparedApps.push(String(req.id));
+                  return { workspace: "/tmp/excalidraw" };
+                }
+                return {};
+              },
+            },
+          };
+
+          const harness = yield* makeHarness({ dialogResponse: 0, runtime });
+          const futureExpiry = 4_000_000_000_000;
+
+          // Offer first mod request, wait until it is blocked in async catalog lookup, then offer second.
+          yield* Queue.offer(harness.requests, {
+            version: 1,
+            type: "requestDesktopHandoff",
+            requestId: "req-race-1",
+            targetKind: "reviewed_mod",
+            targetId: `excalidraw:${modA}`,
+            action: "install",
+            appId: "excalidraw",
+            modVersion: modA,
+            baseVersion: "1.0.0",
+            phoneApproved: {
+              approvalId: "appr-race-1",
+              sessionId: "sess-a",
+              appId: "excalidraw",
+              modId: `excalidraw:${modA}`,
+              modVersion: modA,
+              baseVersion: "1.0.0",
+              expiresAt: futureExpiry,
+            },
+          });
+          yield* Effect.promise(() => enteredPromise);
+
+          yield* Queue.offer(harness.requests, {
+            version: 1,
+            type: "requestDesktopHandoff",
+            requestId: "req-race-2",
+            targetKind: "reviewed_mod",
+            targetId: `excalidraw:${modB}`,
+            action: "install",
+            appId: "excalidraw",
+            modVersion: modB,
+            baseVersion: "1.0.0",
+            phoneApproved: {
+              approvalId: "appr-race-2",
+              sessionId: "sess-b",
+              appId: "excalidraw",
+              modId: `excalidraw:${modB}`,
+              modVersion: modB,
+              baseVersion: "1.0.0",
+              expiresAt: futureExpiry,
+            },
+          });
+
+          const rejected = yield* Queue.take(harness.publishedStatuses);
+          assert.equal(rejected.snapshot.lastModRequest?.requestId, "req-race-2");
+          assert.equal(rejected.snapshot.lastModRequest?.stage, "failed");
+          assert.include(rejected.snapshot.lastModRequest?.message ?? "", "already in progress");
+
+          releaseLookup();
+          assert.equal(
+            (yield* Queue.take(harness.publishedStatuses)).snapshot.activeModRequest?.requestId,
+            "req-race-1",
+          );
+          const completed = yield* Queue.take(harness.publishedStatuses);
+          assert.equal(completed.snapshot.lastModRequest?.requestId, "req-race-1");
+          assert.equal(completed.snapshot.lastModRequest?.stage, "completed");
+          assert.deepEqual(executed, [`excalidraw:${modA}`]);
+
+          // Limited-access setup request opens Mac dialog and publishes into activeModRequest/lastModRequest.
+          yield* Queue.offer(harness.requests, {
+            version: 1,
+            type: "requestDesktopHandoff",
+            requestId: "req-setup-mac",
+            targetKind: "editor_source",
+            targetId: "excalidraw",
+            action: "setup",
+          });
+          const awaitingSetup = yield* Queue.take(harness.publishedStatuses);
+          assert.equal(awaitingSetup.snapshot.activeModRequest?.stage, "awaiting_approval");
+          assert.isUndefined(awaitingSetup.snapshot.activeRequest);
+          assert.equal(
+            (yield* Queue.take(harness.publishedStatuses)).snapshot.activeModRequest?.stage,
+            "running",
+          );
+          const setupDone = yield* Queue.take(harness.publishedStatuses);
+          assert.equal(setupDone.snapshot.lastModRequest?.stage, "completed");
+          assert.equal(harness.shownDialogs.length, 1);
+          assert.deepEqual(preparedApps, ["excalidraw"]);
         }),
       ),
   );
@@ -862,7 +1071,9 @@ describe("DesktopRemoteHandoff", () => {
           let editionListener: (() => void) | undefined;
           let excalidrawVersion = "v1";
           const approvedSetups: string[] = [];
+          const clearedSetups: string[] = [];
           const startedEdits: string[] = [];
+          let failNextEdit = false;
           const plan = {
             appId: "excalidraw",
             appName: "Excalidraw",
@@ -900,11 +1111,20 @@ describe("DesktopRemoteHandoff", () => {
                 };
               },
               inspectSetupPlan: async (id) => (id === "excalidraw" ? plan : null),
-              approvePhoneSetup: (appId, baseVersion, planDigest) => {
-                approvedSetups.push(`${appId}:${baseVersion}:${planDigest}`);
+              approvePhoneSetup: (entry) => {
+                approvedSetups.push(
+                  `${entry.token}:${entry.appId}:${entry.baseVersion}:${entry.planDigest}`,
+                );
+              },
+              clearPhoneSetupApproval: (token) => {
+                clearedSetups.push(token);
               },
               editApp: async (input) => {
-                startedEdits.push(`${input.id}:${input.prompt}`);
+                if (failNextEdit) {
+                  failNextEdit = false;
+                  return { errorReason: "unavailable", errorDetail: "Sign in to AI first." };
+                }
+                startedEdits.push(`${input.id}:${input.prompt}:${input.setupApprovalToken ?? ""}`);
                 return { threadId: "excalidraw-chat", messageId: "msg-1" };
               },
               handle: async () => ({}),
@@ -942,7 +1162,33 @@ describe("DesktopRemoteHandoff", () => {
           assert.equal(setupReport.chat?.setupPlan?.planDigest, plan.planDigest);
           assert.equal(startedEdits.length, 0);
 
-          // 4. Edit with verified phone approval approves setup in memory and dispatches editApp with zero dialogs.
+          // 4. Failed dispatch immediately clears the setup approval token so it cannot transfer.
+          const futureExpiry = 4_000_000_000_000;
+          failNextEdit = true;
+          yield* Queue.offer(harness.statusQueries, {
+            version: 1,
+            type: "queryDesktopHandoffStatus",
+            queryId: "q-setup-failed-dispatch",
+            edit: {
+              id: "excalidraw",
+              version: "v1",
+              prompt: "Fix contrast",
+              approvedSetup: {
+                token: "tok-fail",
+                sessionId: "sess-1",
+                requestId: "req-fail",
+                appId: "excalidraw",
+                baseVersion: "v1",
+                planDigest: plan.planDigest,
+                expiresAt: futureExpiry,
+              },
+            },
+          });
+          const failedDispatchReport = yield* Queue.take(harness.publishedStatuses);
+          assert.equal(failedDispatchReport.editError?.reason, "unavailable");
+          assert.deepEqual(clearedSetups, ["tok-fail"]);
+
+          // 5. Edit with verified phone approval binds token to editApp and dispatches with zero dialogs.
           yield* Queue.offer(harness.statusQueries, {
             version: 1,
             type: "queryDesktopHandoffStatus",
@@ -952,16 +1198,23 @@ describe("DesktopRemoteHandoff", () => {
               version: "v1",
               prompt: "Fix contrast",
               approvedSetup: {
+                token: "tok-ok",
+                sessionId: "sess-1",
+                requestId: "req-ok",
                 appId: "excalidraw",
                 baseVersion: "v1",
                 planDigest: plan.planDigest,
+                expiresAt: futureExpiry,
               },
             },
           });
           const editReport = yield* Queue.take(harness.publishedStatuses);
           assert.equal(editReport.chat?.threadId, "excalidraw-chat");
-          assert.deepEqual(approvedSetups, [`excalidraw:v1:${plan.planDigest}`]);
-          assert.deepEqual(startedEdits, ["excalidraw:Fix contrast"]);
+          assert.deepEqual(approvedSetups, [
+            `tok-fail:excalidraw:v1:${plan.planDigest}`,
+            `tok-ok:excalidraw:v1:${plan.planDigest}`,
+          ]);
+          assert.deepEqual(startedEdits, ["excalidraw:Fix contrast:tok-ok"]);
           assert.equal(harness.shownDialogs.length, 0);
         }),
       ),

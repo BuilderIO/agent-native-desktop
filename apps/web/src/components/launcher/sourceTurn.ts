@@ -3,7 +3,7 @@ import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import type { PhoneViewport, ScopedThreadRef } from "@t3tools/contracts";
 import { DateTime } from "effect";
 import { activeSourceChat, subscribeActiveEditor, visibleChatEditor } from "./library";
-import { source } from "./sourceClient";
+import { hasSource, source } from "./sourceClient";
 import { isExternalNativeApp } from "./nativeExternalClient";
 
 export type SourceDigest = {
@@ -32,7 +32,15 @@ export interface BackgroundSourceOwner {
   readonly appId: string;
   readonly messageId?: string;
   readonly expectedVersion?: string;
+  readonly setupApprovalToken?: string;
   readonly viewport?: PhoneViewport;
+}
+
+function clearSetupApprovalToken(token: string | undefined) {
+  if (!token || !hasSource) return;
+  void source({ action: "clearPhoneSetupApproval", setupApprovalToken: token }).catch(
+    () => undefined,
+  );
 }
 
 // The outgoing message survives draft promotion. Keep only digests, never patches or replies.
@@ -86,6 +94,10 @@ function checkoutKey(id: string, thread?: string) {
 }
 
 export function registerBackgroundSourceThread(threadKey: string, owner: BackgroundSourceOwner) {
+  const previous = backgroundOwners.get(threadKey);
+  if (previous?.setupApprovalToken && previous.setupApprovalToken !== owner.setupApprovalToken) {
+    clearSetupApprovalToken(previous.setupApprovalToken);
+  }
   backgroundOwners.set(threadKey, owner);
   if (backgroundOwners.size > 64) {
     const oldest = backgroundOwners.keys().next().value;
@@ -93,6 +105,7 @@ export function registerBackgroundSourceThread(threadKey: string, owner: Backgro
       const evicted = backgroundOwners.get(oldest);
       backgroundOwners.delete(oldest);
       if (evicted) {
+        clearSetupApprovalToken(evicted.setupApprovalToken);
         const sep = oldest.indexOf(":");
         const threadId = sep >= 0 ? oldest.slice(sep + 1) : oldest;
         preparedCheckouts.delete(checkoutKey(evicted.appId, threadId));
@@ -105,10 +118,23 @@ export function clearBackgroundSourceThread(threadKey: string, messageId?: strin
   const existing = backgroundOwners.get(threadKey);
   if (!existing) return;
   if (messageId && existing.messageId && existing.messageId !== messageId) return;
+  clearSetupApprovalToken(existing.setupApprovalToken);
   backgroundOwners.delete(threadKey);
   const sep = threadKey.indexOf(":");
   const threadId = sep >= 0 ? threadKey.slice(sep + 1) : threadKey;
   preparedCheckouts.delete(checkoutKey(existing.appId, threadId));
+}
+
+export function consumeBackgroundSetupToken(
+  threadKey: string,
+  messageId: string,
+): string | undefined {
+  const existing = backgroundOwners.get(threadKey);
+  if (!existing?.setupApprovalToken) return undefined;
+  if (existing.messageId && existing.messageId !== messageId) return undefined;
+  const { setupApprovalToken, ...rest } = existing;
+  backgroundOwners.set(threadKey, rest);
+  return setupApprovalToken;
 }
 
 export function backgroundSourceOwner(threadKey: string): BackgroundSourceOwner | undefined {

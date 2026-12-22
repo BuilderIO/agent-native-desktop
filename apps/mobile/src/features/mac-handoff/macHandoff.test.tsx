@@ -135,8 +135,9 @@ function makeController(
     cancelRequest: vi.fn().mockResolvedValue(true),
     fetchReview: vi.fn().mockResolvedValue({ review: null, error: null }),
     prepareApproval: vi.fn().mockResolvedValue({ challenge: null, error: null }),
-    requestReviewedModApply: vi.fn().mockResolvedValue(null),
-    requestReviewedModUndo: vi.fn().mockResolvedValue(null),
+    requestReviewedModApply: vi.fn().mockResolvedValue({ state: null, error: null }),
+    requestReviewedModUndo: vi.fn().mockResolvedValue({ state: null, error: null }),
+    requestMacSetup: vi.fn().mockResolvedValue({ state: null, error: null }),
     ...overrides,
   };
 }
@@ -441,13 +442,16 @@ describe("mac-handoff mobile components", () => {
       error: null,
     });
     const requestReviewedModApply = vi.fn().mockResolvedValue({
-      requestId: "req-mod-1",
-      targetKind: "reviewed_mod",
-      targetId: modId,
-      targetName: "Compact Toolbar",
-      action: "install",
-      stage: "running",
-      updatedAt: 10,
+      state: {
+        requestId: "req-mod-1",
+        targetKind: "reviewed_mod",
+        targetId: modId,
+        targetName: "Compact Toolbar",
+        action: "install",
+        stage: "running",
+        updatedAt: 10,
+      },
+      error: null,
     });
     const snapshot: DesktopHandoffSnapshot = {
       available: true,
@@ -518,6 +522,142 @@ describe("mac-handoff mobile components", () => {
         baseVersion: "1.0.0",
         approvalId: "appr-mod-1",
       });
+    } finally {
+      await act(async () => root.unmount());
+    }
+  });
+
+  it("invalidates an expired confirmation, surfaces the error in the sheet, and offers fresh review", async () => {
+    const destination = makeDestination();
+    const modVersion = "d".repeat(64);
+    const modId = `excalidraw:${modVersion}`;
+    const prepareApproval = vi
+      .fn()
+      .mockResolvedValueOnce({
+        challenge: {
+          kind: "mod_apply",
+          appId: "excalidraw",
+          appName: "Excalidraw",
+          modId,
+          modName: "Code window",
+          description: "Draw code with syntax highlighting.",
+          baseVersion: "1.0.0",
+          modVersion,
+          widensPermissions: false,
+          canApproveOnPhone: true,
+          approvalId: "appr-expired",
+        },
+        error: null,
+      })
+      .mockResolvedValueOnce({
+        challenge: {
+          kind: "mod_apply",
+          appId: "excalidraw",
+          appName: "Excalidraw",
+          modId,
+          modName: "Code window",
+          description: "Draw code with syntax highlighting.",
+          baseVersion: "1.0.0",
+          modVersion,
+          widensPermissions: false,
+          canApproveOnPhone: true,
+          approvalId: "appr-fresh",
+        },
+        error: null,
+      });
+    const requestReviewedModApply = vi.fn().mockResolvedValue({
+      state: null,
+      error: "This confirmation expired. Review and confirm again.",
+    });
+    const requestMacSetup = vi.fn().mockResolvedValue({ state: null, error: null });
+    const snapshot: DesktopHandoffSnapshot = {
+      available: true,
+      hostName: "Studio Mac",
+      phoneApprovalAllowed: false,
+      packages: [],
+      editors: [
+        {
+          id: "excalidraw",
+          name: "Excalidraw",
+          version: "1.0.0",
+          prepared: false,
+          saved: false,
+          previewing: false,
+          building: false,
+          canRollback: false,
+        },
+      ],
+      t3: {
+        supported: true,
+        prepared: true,
+        saved: false,
+        previewing: false,
+        updating: false,
+        canRollback: false,
+        mods: [],
+      },
+      reviewedMods: [
+        {
+          id: modId,
+          appId: "excalidraw",
+          appName: "Excalidraw",
+          modVersion,
+          baseVersion: "1.0.0",
+          name: "Code window",
+          description: "Draw code with syntax highlighting.",
+          installed: false,
+          canUndo: false,
+          widensPermissions: false,
+        },
+      ],
+      updatedAt: 10,
+    };
+    mockState.destinations = [destination];
+    mockState.selectedDestination = destination;
+    mockState.controller = makeController(destination, {
+      snapshot,
+      prepareApproval,
+      requestReviewedModApply,
+      requestMacSetup,
+    });
+
+    const container = document.createElement("div");
+    const root = createRoot(container);
+    try {
+      await act(async () => root.render(<MacHandoffModsSection query="" />));
+
+      // Limited-access phone sees notice and Mac setup trigger for unprepared Excalidraw.
+      expect(container.textContent).toContain("limited access");
+      const setupBtn = Array.from(container.querySelectorAll("button")).find(
+        (b) => b.textContent === "Set up on Studio Mac",
+      );
+      expect(setupBtn).toBeTruthy();
+      await act(async () => setupBtn!.click());
+      expect(requestMacSetup).toHaveBeenCalledWith("editor_source", "excalidraw");
+
+      // Expired confirmation fails -> error appears inside sheet, Apply button removed, Review again reloads fresh challenge.
+      const applyBtn = Array.from(container.querySelectorAll("button")).find(
+        (b) => b.textContent === "Apply Code window on Studio Mac",
+      );
+      await act(async () => applyBtn!.click());
+      const confirmBtn = Array.from(container.querySelectorAll("button")).find(
+        (b) => b.textContent === "Apply on Studio Mac",
+      );
+      expect(confirmBtn).toBeTruthy();
+      await act(async () => confirmBtn!.click());
+
+      expect(container.textContent).toContain("This confirmation expired.");
+      expect(
+        Array.from(container.querySelectorAll("button")).find(
+          (b) => b.textContent === "Apply on Studio Mac",
+        ),
+      ).toBeUndefined();
+      const reviewAgainBtn = Array.from(container.querySelectorAll("button")).find(
+        (b) => b.textContent === "Review again",
+      );
+      expect(reviewAgainBtn).toBeTruthy();
+      await act(async () => reviewAgainBtn!.click());
+      expect(prepareApproval).toHaveBeenCalledTimes(2);
     } finally {
       await act(async () => root.unmount());
     }

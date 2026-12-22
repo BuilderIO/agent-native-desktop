@@ -244,6 +244,7 @@ export async function prepareEditorSource(
   thread?: string,
   background?: boolean,
   expectedBaseVersion?: string,
+  setupApprovalToken?: string,
 ) {
   if (!current()) return "stale";
   let workspace = activeWorkspace;
@@ -254,6 +255,7 @@ export async function prepareEditorSource(
             action: "prepare" as const,
             ...(background ? { background } : {}),
             ...(background && expectedBaseVersion ? { expectedBaseVersion } : {}),
+            ...(background && setupApprovalToken ? { setupApprovalToken } : {}),
           }
         : {
             action: "editorPrepare" as const,
@@ -261,6 +263,7 @@ export async function prepareEditorSource(
             ...(authorized ? { authorized } : {}),
             ...(background ? { background } : {}),
             ...(background && expectedBaseVersion ? { expectedBaseVersion } : {}),
+            ...(background && setupApprovalToken ? { setupApprovalToken } : {}),
           };
     const prepared = await (onPreparing ? source(operation, onPreparing) : source(operation));
     if (!current()) return "stale";

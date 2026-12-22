@@ -2869,8 +2869,15 @@ export function createEditorSourceEditions(
       change: ReviewedChange,
       addition?: AdaptedMod,
       expectedOriginal?: string,
+      expectedBaseVersion?: string,
     ) {
       const state = await read();
+      if (expectedBaseVersion !== undefined) {
+        const liveBase = state?.saved?.id ?? spec.version;
+        if (liveBase !== expectedBaseVersion) {
+          throw new Error("The app version changed before your confirmation could run.");
+        }
+      }
       const trusted = await Promise.all(
         change.patches.map((item) =>
           loadReviewedPatch(spec, basePatchesDir(id), NodeCrypto.hash("sha256", item.patch)),
@@ -2915,6 +2922,12 @@ export function createEditorSourceEditions(
       const untrack = trackLocalModWork(() => true);
       try {
         const current = await recoverPending(state);
+        if (expectedBaseVersion !== undefined) {
+          const liveBase = current.saved?.id ?? spec.version;
+          if (liveBase !== expectedBaseVersion) {
+            throw new Error("The app version changed before your confirmation could run.");
+          }
+        }
         await verify(current.saved);
         const baseTree = await repo.baseTree();
         const saved = current.saved ? await repo.savedTree(current.saved) : baseTree;
@@ -4610,8 +4623,10 @@ export function createEditorSourceEditions(
       appManager(id)
         .batchPatch(digest)
         .catch(() => serial(id, () => appManager(id).batchPatch(digest))),
-    applyReviewed: (id: string, change: ReviewedChange) =>
-      serial(id, () => appManager(id).applyReviewed(change)),
+    applyReviewed: (id: string, change: ReviewedChange, expectedBaseVersion?: string) =>
+      serial(id, () =>
+        appManager(id).applyReviewed(change, undefined, undefined, expectedBaseVersion),
+      ),
     async reviewedIds() {
       const ids = await Promise.all(
         editorSourceSpecs

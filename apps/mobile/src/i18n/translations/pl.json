@@ -12714,6 +12714,17 @@
   "b79514a4a0cfc37c": "Connect Builder.io",
   "ede5866077aac453": ["Couldn't finish this change on ", ["mac"], ". Open in chat for details."],
   "6421a8789b798688": "Mac",
+  "0f6b3a42a786df91": ["This change was interrupted on ", ["mac"], ". Try again or open in chat."],
+  "5ffc385a49a5f5a3": [["mac"], " is offline. Reconnect to edit."],
+  "3df952f893e4d3df": "Your Mac is not connected right now. Try again once connected.",
+  "7d9f30e105665142": [["app"], " cannot be edited from your phone."],
+  "f75d80c95ea42826": [
+    "This phone has limited access. Full access is required to edit ",
+    ["app"],
+    " from your phone."
+  ],
+  "c76b50997ac05193": "Shorten your request to under 8,000 characters.",
+  "088edbc5ae52e5f2": ["A newer version was saved on ", ["mac"], ". Reopen it first."],
   "1804c3e4b22cd103": ["Couldn't start editing on ", ["mac"], ". Try again."],
   "f0f6a697068d1a1d": ["Unsaved changes stay in the chat on ", ["mac"], "."],
   "d7d74ac6a9f96f6a": "Stop",
@@ -12721,17 +12732,18 @@
   "a3ab35956ed00383": ["Runs on ", ["mac"], " in the background."],
   "d709f5b9ca38b7d9": "Wysyłanie…",
   "66bfd039f16e7943": ["Working on ", ["mac"]],
+  "9083cf5c58b73fd7": ["Agent has a question on ", ["mac"], "."],
+  "708fc486a8cae8c3": "Open in chat",
+  "97cd55aa8c1ab062": "No changes saved",
   "a88a5f313dac798f": "Zapisano",
   "e53efea34895f488": "Aktualizacja gotowa",
   "9f25feb90583ab95": "Reopen",
-  "708fc486a8cae8c3": "Open in chat",
+  "a2edd08a3a6a277d": ["Reconnect ", ["mac"], " to try again."],
   "123d39d6d8b5209d": ["Set up ", ["app"], " on ", ["mac"], "?"],
-  "6342860ac2019392": [
-    "This phone has limited access. On ",
+  "10776553195fa2b4": [
+    "This phone has limited access. Request setup below to open a confirmation dialog on ",
     ["mac"],
-    ", open ",
-    ["app"],
-    ", ask for a change and choose Set up."
+    "."
   ],
   "a48fde70ee32fc1d": ["Download ", ["tools"], " (", ["size"], " MB) on ", ["mac"], "."],
   "2d5419ef788d0311": [
@@ -12742,6 +12754,8 @@
     ". Your current version stays available."
   ],
   "0f6ee725a316b65e": "Your current version stays available if setup fails.",
+  "fe795553404d192d": ["Set up on ", ["mac"]],
+  "6f4ce0fc24cd2b0f": ["Could not open setup confirmation on ", ["mac"], "."],
   "c3d8d2c3bec5635f": "Set up",
   "557ead7700d4205f": "Signing in…",
   "4ce0ed431793c08c": "Sign in with Google",
@@ -12836,11 +12850,6 @@
   "ef5fd3138f95f318": "Nie udało się wczytać wszystkich archiwów",
   "26a8e439cedbce61": "Ładowanie archiwum...",
   "853aa54030d4ef76": "Show all apps",
-  "5ffc385a49a5f5a3": [["mac"], " is offline. Reconnect to edit."],
-  "3df952f893e4d3df": "Your Mac is not connected right now. Try again once connected.",
-  "7d9f30e105665142": [["app"], " cannot be edited from your phone."],
-  "c76b50997ac05193": "Shorten your request to under 8,000 characters.",
-  "088edbc5ae52e5f2": ["A newer version was saved on ", ["mac"], ". Reopen it first."],
   "35499d1c81d6d4f0": ["Another change to ", ["app"], " is in progress on ", ["mac"], "."],
   "15984aa261067bc5": [
     "Switch Agent Native to Auto mode on ",
@@ -13360,6 +13369,13 @@
     },
     "…"
   ],
+  "be1c6619844c1ac0": ["Could not send confirmation to ", ["mac"], "."],
+  "d8ad47a181cfb335": [
+    "This phone has limited access. App edits require full access, and setup or mod requests open a confirmation dialog on ",
+    ["mac"],
+    "."
+  ],
+  "f33941b8387e1a96": ["Needs one-time setup on ", ["mac"], "."],
   "bf41895ad4bd929d": ["Ready for review on ", ["mac"]],
   "b9ae643af168e040": "Review & Keep",
   "e5f07b36ffe310af": ["Review ", ["name"], " changes"],
@@ -13390,6 +13406,8 @@
   "3c5dba342a4d23a9": ["Apply ", ["mod"], " to ", ["app"], "?"],
   "83782ab845be975a": "Confirm mod",
   "97b22fd299fe605d": ["Checking ", ["mac"], "…"],
+  "6ff5f9c02b1af3e8": "Review again",
+  "912e6c8ef39f57be": "This mod is missing a description of what it changes and cannot be confirmed here.",
   "cf742f0a810e62ab": "No new access",
   "17a19e7eafbe3ab9": [
     "Restores ",

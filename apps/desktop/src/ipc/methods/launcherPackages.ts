@@ -90,7 +90,7 @@ export interface DesktopLauncherHandoffRuntime {
   };
   readonly source?: {
     readonly editApp?: (
-      input: EditPhoneApp,
+      input: EditPhoneApp & { readonly setupApprovalToken?: string },
     ) => Promise<
       | PhoneAppChat
       | { readonly errorReason: DesktopHandoffErrorReason; readonly errorDetail?: string }
@@ -102,7 +102,17 @@ export interface DesktopLauncherHandoffRuntime {
       id: string,
       baseVersion: string,
     ) => Promise<Omit<PhoneSetupPlan, "approvalId" | "requiresMacApproval"> | null>;
-    readonly approvePhoneSetup?: (appId: string, baseVersion: string, planDigest: string) => void;
+    readonly approvePhoneSetup?: (entry: {
+      readonly token: string;
+      readonly sessionId: string;
+      readonly requestId: string;
+      readonly appId: string;
+      readonly baseVersion: string;
+      readonly planDigest: string;
+      readonly expiresAt: number;
+    }) => void;
+    readonly clearPhoneSetupApproval?: (token: string) => void;
+    readonly revokePhoneSessionApprovals?: (sessionId: string) => void;
     readonly reviewedMods?: () => Promise<readonly DesktopHandoffReviewedMod[]>;
     readonly runReviewedMod?: (input: {
       readonly appId: string;
@@ -110,6 +120,8 @@ export interface DesktopLauncherHandoffRuntime {
       readonly modVersion: string;
       readonly baseVersion: string;
       readonly operation: "install" | "undo";
+      readonly sessionId?: string;
+      readonly expiresAt?: number;
     }) => Promise<void>;
     readonly editorEdition?: (
       id: string,
@@ -534,11 +546,13 @@ export const installLauncherPackages = Effect.fn("desktop.ipc.launcherPackages")
           onEditionChange: launcher.onEditionChange,
           inspectSetupPlan: launcher.inspectSetupPlan,
           approvePhoneSetup: launcher.approvePhoneSetup,
+          clearPhoneSetupApproval: launcher.clearPhoneSetupApproval,
+          revokePhoneSessionApprovals: launcher.revokePhoneSessionApprovals,
           reviewedMods: launcher.reviewedModsForHandoff,
           runReviewedMod: launcher.runReviewedModHandoff,
           ...(Option.isSome(electronWindow)
             ? {
-                editApp: async (input: EditPhoneApp) => {
+                editApp: async (input: EditPhoneApp & { readonly setupApprovalToken?: string }) => {
                   let main = Option.getOrUndefined(await runPromise(electronWindow.value.main));
                   if ((!main || main.isDestroyed()) && ensureBackgroundMain) {
                     main = Option.getOrUndefined(await runPromise(ensureBackgroundMain));

@@ -5,9 +5,9 @@ import {
   type DesktopHandoffApprovalChallenge,
   type DesktopHandoffCancelInput,
   type DesktopHandoffCancelResult,
+  type DesktopHandoffModRequestState,
   type DesktopHandoffPrepareApprovalInput,
   type DesktopHandoffRequestInput,
-  type DesktopHandoffRequestState,
   type DesktopHandoffReviewInput,
   type DesktopHandoffReviewSummary,
   type DesktopHandoffSnapshot,
@@ -47,12 +47,15 @@ export interface DesktopHandoffCallerSession {
   readonly expiresAtMs?: number | undefined;
   /** Live verification against EnvironmentAuth; returns current scopes or null if revoked/expired. */
   readonly verifyActive?: () => Effect.Effect<ReadonlyArray<AuthEnvironmentScope> | null>;
+  /** Completes when the session is revoked or invalidated, so queued desktop approvals can be cancelled. */
+  readonly watchInvalidation?: () => Effect.Effect<void>;
 }
 
 interface PendingPhoneApproval {
   readonly kind: "mod_apply" | "mod_undo" | "setup";
   readonly sessionId: string;
   readonly appId: string;
+  readonly requestId?: string;
   readonly modId?: string;
   readonly modVersion?: string;
   readonly baseVersion: string;
@@ -88,19 +91,22 @@ export class DesktopHandoffService extends Context.Service<
     readonly request: (
       input: DesktopHandoffRequestInput,
       caller?: DesktopHandoffCallerSession,
-    ) => Effect.Effect<DesktopHandoffRequestState, DesktopHandoffError>;
+    ) => Effect.Effect<DesktopHandoffModRequestState, DesktopHandoffError>;
     readonly cancel: (
       input: DesktopHandoffCancelInput,
     ) => Effect.Effect<DesktopHandoffCancelResult, DesktopHandoffError>;
+    readonly revokeSession: (sessionId: string) => Effect.Effect<void>;
   }
 >()("t3/desktopHandoff/DesktopHandoffService") {}
 
 function requestFromSnapshot(
   snapshot: DesktopHandoffSnapshot,
   requestId: string,
-): DesktopHandoffRequestState | undefined {
+): DesktopHandoffModRequestState | undefined {
   if (snapshot.activeRequest?.requestId === requestId) return snapshot.activeRequest;
   if (snapshot.lastRequest?.requestId === requestId) return snapshot.lastRequest;
+  if (snapshot.activeModRequest?.requestId === requestId) return snapshot.activeModRequest;
+  if (snapshot.lastModRequest?.requestId === requestId) return snapshot.lastModRequest;
   return undefined;
 }
 
@@ -180,6 +186,25 @@ export const make = Effect.fn("desktopHandoff.make")(function* () {
     return { approvalId, expiresAt };
   });
 
+  const revokeSession: DesktopHandoffService["Service"]["revokeSession"] = Effect.fn(
+    "DesktopHandoffService.revokeSession",
+  )(function* (sessionId) {
+    yield* Ref.update(pendingApprovalsRef, (current) => {
+      let changed = false;
+      const next = new Map(current);
+      for (const [id, entry] of current) {
+        if (entry.sessionId === sessionId) {
+          next.delete(id);
+          changed = true;
+        }
+      }
+      return changed ? next : current;
+    });
+    if (available) {
+      yield* receiver.cancelDesktopHandoff(`revoke:${sessionId}`, sessionId).pipe(Effect.ignore);
+    }
+  });
+
   const consumeApproval = Effect.fn("DesktopHandoffService.consumeApproval")(function* (
     approvalId: string,
     caller: DesktopHandoffCallerSession | undefined,
@@ -187,6 +212,7 @@ export const make = Effect.fn("desktopHandoff.make")(function* () {
       readonly kind: PendingPhoneApproval["kind"];
       readonly appId: string;
       readonly baseVersion: string;
+      readonly requestId?: string;
       readonly modId?: string;
       readonly modVersion?: string;
     },
@@ -235,6 +261,7 @@ export const make = Effect.fn("desktopHandoff.make")(function* () {
       taken.kind !== expected.kind ||
       taken.appId !== expected.appId ||
       taken.baseVersion !== expected.baseVersion ||
+      (taken.requestId !== undefined && taken.requestId !== expected.requestId) ||
       (expected.modId !== undefined && taken.modId !== expected.modId) ||
       (expected.modVersion !== undefined && taken.modVersion !== expected.modVersion)
     ) {
@@ -242,6 +269,17 @@ export const make = Effect.fn("desktopHandoff.make")(function* () {
         reason: "approval_mismatch",
         detail: "The app or mod changed since you confirmed. Review and try again.",
       });
+    }
+    if (caller.watchInvalidation) {
+      const remainingMs = Math.max(1, taken.expiresAt - now);
+      const watch = caller.watchInvalidation();
+      yield* Effect.forkDetach(
+        watch.pipe(
+          Effect.andThen(revokeSession(caller.sessionId)),
+          Effect.timeoutOption(Duration.millis(remainingMs)),
+          Effect.ignore,
+        ),
+      );
     }
     return taken;
   });
@@ -417,6 +455,13 @@ export const make = Effect.fn("desktopHandoff.make")(function* () {
         detail: `${mod.name} cannot be undone from here.`,
       });
     }
+    if (!mod.description.trim()) {
+      return yield* new DesktopHandoffError({
+        reason: "unsupported",
+        detail:
+          "This mod is missing a description of what it changes and cannot be confirmed here.",
+      });
+    }
     const canApproveOnPhone = hasFullAccess && !mod.widensPermissions;
     const macApprovalReason = !hasFullAccess
       ? "This phone has limited access. Confirm on your Mac to continue."
@@ -455,6 +500,16 @@ export const make = Effect.fn("desktopHandoff.make")(function* () {
     "DesktopHandoffService.request",
   )(function* (input, caller) {
     yield* requireAvailable;
+    if (
+      input.action === "setup" &&
+      input.targetKind !== "editor_source" &&
+      input.targetKind !== "t3_mod"
+    ) {
+      return yield* new DesktopHandoffError({
+        reason: "unsupported",
+        detail: "Setup confirmation is only supported for source-editable apps.",
+      });
+    }
     let phoneApproved: DesktopHandoffVerifiedApproval | undefined;
     if (input.approvalId !== undefined) {
       if (
@@ -477,10 +532,13 @@ export const make = Effect.fn("desktopHandoff.make")(function* () {
         baseVersion: input.baseVersion,
       });
       phoneApproved = {
+        approvalId: input.approvalId,
+        sessionId: verified.sessionId,
         appId: verified.appId,
         modId: verified.modId!,
         modVersion: verified.modVersion!,
         baseVersion: verified.baseVersion,
+        expiresAt: verified.expiresAt,
       };
     }
     return yield* Effect.scoped(
@@ -569,14 +627,19 @@ export const make = Effect.fn("desktopHandoff.make")(function* () {
         kind: "setup",
         appId: input.id,
         baseVersion: input.version,
+        ...(input.requestId !== undefined ? { requestId: input.requestId } : {}),
       });
       if (!verified.planDigest) {
         return yield* new DesktopHandoffError({ reason: "approval_invalid" });
       }
       approvedSetup = {
+        token: input.approvalId,
+        sessionId: verified.sessionId,
+        requestId: input.requestId ?? input.approvalId,
         appId: verified.appId,
         baseVersion: verified.baseVersion,
         planDigest: verified.planDigest,
+        expiresAt: verified.expiresAt,
       };
       canApproveOnPhone = true;
     } else if (caller) {
@@ -598,11 +661,19 @@ export const make = Effect.fn("desktopHandoff.make")(function* () {
     }
     if (report.chat?.setupPlan) {
       const plan = report.chat.setupPlan;
+      // Older phones require threadId on PhoneAppChat; return a legacy-decodable error instead.
+      if (input.supportsSetupPlan !== true) {
+        return yield* new DesktopHandoffError({
+          reason: "unavailable",
+          detail: `Open ${plan.appName} on your Mac to finish one-time setup first.`,
+        });
+      }
       if (canApproveOnPhone && caller && !plan.requiresMacApproval) {
         const issued = yield* issueApproval({
           kind: "setup",
           sessionId: caller.sessionId,
           appId: plan.appId,
+          ...(input.requestId !== undefined ? { requestId: input.requestId } : {}),
           baseVersion: plan.baseVersion,
           planDigest: plan.planDigest,
         });
@@ -637,6 +708,7 @@ export const make = Effect.fn("desktopHandoff.make")(function* () {
     prepareApproval,
     request,
     cancel,
+    revokeSession,
   });
 });
 
@@ -667,6 +739,9 @@ export const layerUnavailable = Layer.succeed(
     }),
     cancel: Effect.fn("DesktopHandoffService.cancel")(function* () {
       return yield* unavailableFailure;
+    }),
+    revokeSession: Effect.fn("DesktopHandoffService.revokeSession")(function* () {
+      yield* Effect.void;
     }),
   }),
 );

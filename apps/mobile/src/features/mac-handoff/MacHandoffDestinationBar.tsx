@@ -1,4 +1,8 @@
-import type { DesktopHandoffReviewSummary } from "@t3tools/contracts";
+import type {
+  DesktopHandoffModTargetKind,
+  DesktopHandoffReviewSummary,
+  DesktopHandoffReviewTargetKind,
+} from "@t3tools/contracts";
 import { T, useGT, Var } from "gt-react-native";
 import { useState } from "react";
 import { View } from "react-native";
@@ -13,6 +17,12 @@ import { Notice } from "../../components/ui/Notice";
 import { MacHandoffReviewSheet } from "./MacHandoffReviewSheet";
 import { useMacHandoff, usePairedMacs } from "./macHandoffState";
 
+function isReviewTargetKind(
+  kind: DesktopHandoffModTargetKind,
+): kind is DesktopHandoffReviewTargetKind {
+  return kind === "t3_mod" || kind === "editor_source";
+}
+
 export function MacHandoffDestinationBar() {
   const gt = useGT();
   const { destinations, selectedDestination, selectDestination } = usePairedMacs();
@@ -25,12 +35,16 @@ export function MacHandoffDestinationBar() {
 
   if (!selectedDestination) return null;
 
-  const active = handoff.snapshot?.activeRequest;
+  const active = handoff.snapshot?.activeModRequest ?? handoff.snapshot?.activeRequest;
+  const lastCandidates = [handoff.snapshot?.lastModRequest, handoff.snapshot?.lastRequest].filter(
+    (entry): entry is NonNullable<typeof entry> =>
+      entry !== undefined && entry.requestId !== dismissedRequestId,
+  );
   const last =
-    !active &&
-    handoff.snapshot?.lastRequest &&
-    handoff.snapshot.lastRequest.requestId !== dismissedRequestId
-      ? handoff.snapshot.lastRequest
+    !active && lastCandidates.length > 0
+      ? lastCandidates.reduce((newest, current) =>
+          current.updatedAt >= newest.updatedAt ? current : newest,
+        )
       : undefined;
   const visibleRequest = active ?? last;
 
@@ -44,7 +58,7 @@ export function MacHandoffDestinationBar() {
           : gt`Connect to the latest Agent-Native desktop app on ${{ name: selectedDestination.name }} for Mac mods.`;
 
   const openReviewForRequest = async () => {
-    if (!visibleRequest || visibleRequest.targetKind === "app") return;
+    if (!visibleRequest || !isReviewTargetKind(visibleRequest.targetKind)) return;
     setReviewOpen(true);
     setLoadedReview(null);
     setReviewLoading(true);
@@ -176,7 +190,7 @@ export function MacHandoffDestinationBar() {
             ) : null}
 
             {visibleRequest.stage === "ready_for_review" &&
-            visibleRequest.targetKind !== "app" &&
+            isReviewTargetKind(visibleRequest.targetKind) &&
             selectedDestination.canOperate ? (
               <>
                 <Button
@@ -191,7 +205,7 @@ export function MacHandoffDestinationBar() {
                   label={gt`Discard`}
                   disabled={handoff.submitting}
                   onPress={() => {
-                    if (visibleRequest.targetKind !== "app") {
+                    if (isReviewTargetKind(visibleRequest.targetKind)) {
                       void handoff.requestDiscard(
                         visibleRequest.targetKind,
                         visibleRequest.targetId,
@@ -214,7 +228,7 @@ export function MacHandoffDestinationBar() {
         </View>
       ) : null}
 
-      {reviewOpen && visibleRequest && visibleRequest.targetKind !== "app" ? (
+      {reviewOpen && visibleRequest && isReviewTargetKind(visibleRequest.targetKind) ? (
         <MacHandoffReviewSheet
           macName={selectedDestination.name}
           targetName={visibleRequest.targetName}
@@ -226,7 +240,7 @@ export function MacHandoffDestinationBar() {
           canDiscard={visibleRequest.stage === "ready_for_review"}
           canRollback={false}
           onKeep={() => {
-            if (visibleRequest.targetKind !== "app" && loadedReview) {
+            if (isReviewTargetKind(visibleRequest.targetKind) && loadedReview) {
               void handoff
                 .requestKeep(
                   visibleRequest.targetKind,
@@ -237,7 +251,7 @@ export function MacHandoffDestinationBar() {
             }
           }}
           onDiscard={() => {
-            if (visibleRequest.targetKind !== "app") {
+            if (isReviewTargetKind(visibleRequest.targetKind)) {
               void handoff
                 .requestDiscard(visibleRequest.targetKind, visibleRequest.targetId)
                 .then(() => setReviewOpen(false));

@@ -189,6 +189,9 @@ export function MacAppView({
       latestVersion: current?.version ?? launch.version,
       ...(current?.savedByMessageId ? { savedByMessageId: current.savedByMessageId } : {}),
       canEdit,
+      ...(handoff.snapshot?.phoneApprovalAllowed !== undefined
+        ? { phoneApprovalAllowed: handoff.snapshot.phoneApprovalAllowed }
+        : {}),
       online: Boolean(valid),
       reopen,
     });
@@ -201,6 +204,7 @@ export function MacAppView({
     current?.version,
     environmentId,
     failed,
+    handoff.snapshot?.phoneApprovalAllowed,
     launch,
     mac?.name,
     session,

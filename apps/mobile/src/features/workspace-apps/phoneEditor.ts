@@ -10,6 +10,7 @@ export type PhoneEditorTarget = {
   readonly latestVersion: string;
   readonly savedByMessageId?: string;
   readonly canEdit: boolean;
+  readonly phoneApprovalAllowed?: boolean;
   readonly online: boolean;
   readonly reopen: () => void;
 };

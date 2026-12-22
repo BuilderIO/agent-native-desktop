@@ -3830,6 +3830,10 @@ export const layerWsRpc = (
                   }),
                   Effect.orElseSucceed(() => null),
                 ),
+              watchInvalidation: () =>
+                sessions
+                  .awaitInvalidation(currentSessionId, currentSession.proofKeyThumbprint)
+                  .pipe(Effect.ignore),
             }),
           ),
         [WS_METHODS.desktopHandoffOpenApp]: (input) =>
@@ -3870,6 +3874,10 @@ export const layerWsRpc = (
                 }),
                 Effect.orElseSucceed(() => null),
               ),
+            watchInvalidation: () =>
+              sessions
+                .awaitInvalidation(currentSessionId, currentSession.proofKeyThumbprint)
+                .pipe(Effect.ignore),
           }),
         [WS_METHODS.desktopHandoffCancel]: (input) => desktopHandoff.cancel(input),
         [WS_METHODS.appActionApprovalsList]: (input) =>
@@ -5236,6 +5244,9 @@ export const layer = Layer.unwrap(
             Effect.raceFirst(
               framedRpcWebSocketHttpEffect,
               sessions.awaitInvalidation(session.sessionId, session.proofKeyThumbprint).pipe(
+                Effect.tap(() =>
+                  desktopHandoff.revokeSession(session.sessionId).pipe(Effect.ignore),
+                ),
                 Effect.as(HttpServerResponse.empty()),
                 Effect.catchTags({
                   SessionCredentialVerificationError: (error) =>

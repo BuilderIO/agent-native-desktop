@@ -24,6 +24,7 @@ export function MacModApprovalSheet(props: {
 }) {
   const gt = useGT();
   const isUndo = props.challenge?.kind === "mod_undo";
+  const hasDescription = Boolean(props.challenge?.description.trim());
   const title = props.challenge
     ? isUndo
       ? gt`Undo ${{ mod: props.challenge.modName }} on ${{ app: props.challenge.appName }}?`
@@ -52,7 +53,7 @@ export function MacModApprovalSheet(props: {
               <Button
                 size="compact"
                 tone="secondary"
-                label={gt`Try again`}
+                label={gt`Review again`}
                 onPress={props.onRetry}
               />
             ) : null}
@@ -73,11 +74,17 @@ export function MacModApprovalSheet(props: {
               </View>
             </View>
 
-            {props.challenge.description ? (
+            {hasDescription ? (
               <Text className="text-sm leading-relaxed text-foreground">
                 {props.challenge.description}
               </Text>
-            ) : null}
+            ) : (
+              <Notice
+                tone="danger"
+                icon="exclamationmark.triangle"
+                message={gt`This mod is missing a description of what it changes and cannot be confirmed here.`}
+              />
+            )}
 
             <View className="gap-1.5 rounded-2xl border border-border bg-card p-3.5">
               <Text className="text-xs font-t3-medium text-foreground">
@@ -120,7 +127,7 @@ export function MacModApprovalSheet(props: {
                     : gt`Apply on ${{ mac: props.macName }}`
                 }
                 loading={props.busy}
-                disabled={props.busy}
+                disabled={props.busy || !hasDescription}
                 onPress={props.onConfirm}
               />
             </View>

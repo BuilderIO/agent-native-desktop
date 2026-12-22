@@ -52,7 +52,7 @@ import {
   getComposerDraftSnapshot,
   setComposerDraftText,
 } from "../../state/use-composer-drafts";
-import { useEditPhoneApp } from "../mac-handoff/macHandoffState";
+import { useEditPhoneApp, useRequestDesktopHandoff } from "../mac-handoff/macHandoffState";
 import {
   AGENT_NATIVE_DRAFT_KEY,
   useBottomRowEnabled,
@@ -389,6 +389,7 @@ export function AgentNativeChatScreen() {
     reportFailure: false,
   });
   const sendEditCommand = useEditPhoneApp();
+  const sendHandoffRequest = useRequestDesktopHandoff();
   const { colorScheme } = useControlTheme();
   const { width: windowWidth, height: windowHeight } = useWindowDimensions();
   const split = useCompanionSplit();
@@ -492,6 +493,14 @@ export function AgentNativeChatScreen() {
         });
         return;
       }
+      if (macTarget.phoneApprovalAllowed === false) {
+        failPhoneEditSend(macSessionKey, {
+          reason: "insufficient_scope",
+          message: gt`This phone has limited access. Full access is required to edit ${{ app: macTarget.appName }} from your phone.`,
+          nextStep: "none",
+        });
+        return;
+      }
       if (prompt.length > 8000) {
         failPhoneEditSend(macSessionKey, {
           reason: "failed",
@@ -520,6 +529,7 @@ export function AgentNativeChatScreen() {
           version: macTarget.openedVersion,
           prompt,
           requestId,
+          supportsSetupPlan: true,
           ...(editSession?.threadId ? { threadId: editSession.threadId } : {}),
           viewport: {
             theme: colorScheme,
@@ -766,7 +776,7 @@ export function AgentNativeChatScreen() {
               <View className="gap-4 px-5 pb-10 pt-4">
                 {setupPlan.requiresMacApproval ? (
                   <Text className="text-sm leading-relaxed text-foreground-muted">
-                    {gt`This phone has limited access. On ${{ mac: macName }}, open ${{ app: setupPlan.appName }}, ask for a change and choose Set up.`}
+                    {gt`This phone has limited access. Request setup below to open a confirmation dialog on ${{ mac: macName }}.`}
                   </Text>
                 ) : (
                   <View className="gap-2">
@@ -790,12 +800,43 @@ export function AgentNativeChatScreen() {
                   <Button
                     size="compact"
                     tone="secondary"
-                    label={setupPlan.requiresMacApproval ? gt`Done` : gt`Cancel`}
+                    label={gt`Cancel`}
                     onPress={() => {
                       if (macSessionKey) dismissPhoneEditSetup(macSessionKey);
                     }}
                   />
-                  {!setupPlan.requiresMacApproval && setupPlan.approvalId ? (
+                  {setupPlan.requiresMacApproval && macTarget ? (
+                    <Button
+                      size="compact"
+                      tone="primary"
+                      label={gt`Set up on ${{ mac: macName }}`}
+                      onPress={() => {
+                        void sendHandoffRequest({
+                          environmentId: macTarget.environmentId,
+                          input: {
+                            targetKind: setupPlan.appId === "t3" ? "t3_mod" : "editor_source",
+                            targetId: setupPlan.appId,
+                            action: "setup",
+                          },
+                        }).then((res) => {
+                          if (!macSessionKey) return;
+                          if (res._tag === "Success") {
+                            dismissPhoneEditSetup(macSessionKey);
+                            return;
+                          }
+                          const failure = squashAtomCommandFailure(res);
+                          failPhoneEditSend(macSessionKey, {
+                            reason: "unavailable",
+                            message:
+                              failure instanceof Error && failure.message.trim().length > 0
+                                ? failure.message.trim()
+                                : gt`Could not open setup confirmation on ${{ mac: macName }}.`,
+                            nextStep: "retry",
+                          });
+                        });
+                      }}
+                    />
+                  ) : !setupPlan.requiresMacApproval && setupPlan.approvalId ? (
                     <Button
                       size="compact"
                       tone="primary"
