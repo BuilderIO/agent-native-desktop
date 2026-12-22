@@ -12000,8 +12000,10 @@
   "2b9745f9017f252d": "Appuyez longuement pour copier l’ID de trace",
   "ce40c21be0818962": "Copie l’ID de trace",
   "c084c4ddc415080e": ["Copier l’ID de trace ", ["traceId"]],
+  "38d544cf45408207": "Copiez d’abord le lien d’association sur votre Mac.",
   "5cfe84c84ebab779": ["Se connecter à ", ["environment"]],
   "847a9bad1aea0202": "Connecter un Mac",
+  "e1cdc6dc6cf969d1": "Coller le lien",
   "063bcb497a48e505": [
     "Créez un code d’appairage sur ",
     ["environment"],
@@ -12073,6 +12075,19 @@
     },
     " pour en ajouter un."
   ],
+  "6421a8789b798688": "Mac",
+  "71e5b4f37d14c52f": ["Connecté à ", ["mac"]],
+  "1fbb1cc60de1ebc6": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " app ajoutée à l’accueil"],
+        "other": [["count"], " apps ajoutées à l’accueil"]
+      }
+    ]
+  ],
+  "907de9f469b12dc4": ["Aucune app enregistrée sur ", ["mac"]],
   "b745d481a18e6108": "Désactivé",
   "c0c0088eed04bdaa": "Garder les requêtes de gestion de versions dans cet environnement.",
   "66767f7dc1521327": "Lire les PR",
@@ -14652,7 +14667,6 @@
   "e2fb6bd0e9efaa9a": [["app"], " nécessite votre Mac"],
   "bc6de13ac94a65ad": "Ouvrir le site web",
   "afe3714cb6e2771c": ["Impossible d’ouvrir ", ["app"]],
-  "6421a8789b798688": "Mac",
   "a6d2285a65c17a53": [["mac"], " est hors ligne"],
   "495a97872cb0c4e3": [["app"], " s’ouvre depuis ce Mac."],
   "5182978cb1a9fe4d": ["Connexion à ", ["mac"]],
@@ -14990,5 +15004,8 @@
   "1ab119761e56e578": "Définit les apparences claire et sombre",
   "24acaf6376f08666": ["Thème ", ["theme"]],
   "fc81bc22e1922b68": ["Apparence ", ["mode"]],
-  "8d545d54c0a9e950": "Masque les commandes, modifications et recherches lancées par les agents. Masquer les réussis garde les échecs. Zen n’affiche que les réponses finales. Les approbations, questions et erreurs s’affichent toujours."
+  "8d545d54c0a9e950": "Masque les commandes, modifications et recherches lancées par les agents. Masquer les réussis garde les échecs. Zen n’affiche que les réponses finales. Les approbations, questions et erreurs s’affichent toujours.",
+  "174ab75bd8c2010d": ["Configurez ", ["app"], " sur votre Mac"],
+  "862c2306f2d3f242": "T3 Code utilise les projets qui s’y trouvent.",
+  "107163ab663a4a4c": "Utilise la connexion de votre Mac."
 }

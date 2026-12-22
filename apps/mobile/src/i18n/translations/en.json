@@ -11749,8 +11749,10 @@
   "2b9745f9017f252d": "Long press to copy the trace ID",
   "ce40c21be0818962": "Copies the trace ID",
   "c084c4ddc415080e": ["Copy trace ID ", ["traceId"]],
+  "38d544cf45408207": "Copy the pairing link on your Mac first.",
   "5cfe84c84ebab779": ["Connect to ", ["environment"]],
   "847a9bad1aea0202": "Connect Mac",
+  "e1cdc6dc6cf969d1": "Paste link",
   "063bcb497a48e505": [
     "Create a pairing code on ",
     ["environment"],
@@ -11823,6 +11825,19 @@
     },
     " to add one."
   ],
+  "6421a8789b798688": "Mac",
+  "71e5b4f37d14c52f": ["Connected to ", ["mac"]],
+  "1fbb1cc60de1ebc6": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " app added to Home"],
+        "other": [["count"], " apps added to Home"]
+      }
+    ]
+  ],
+  "907de9f469b12dc4": ["No saved apps on ", ["mac"]],
   "b745d481a18e6108": "Off",
   "c0c0088eed04bdaa": "Keep source control requests on this environment.",
   "66767f7dc1521327": "Read PRs",
@@ -14393,7 +14408,6 @@
   "e2fb6bd0e9efaa9a": [["app"], " needs your Mac"],
   "bc6de13ac94a65ad": "Open website",
   "afe3714cb6e2771c": ["Couldn’t open ", ["app"]],
-  "6421a8789b798688": "Mac",
   "a6d2285a65c17a53": [["mac"], " is offline"],
   "495a97872cb0c4e3": [["app"], " opens from it."],
   "5182978cb1a9fe4d": ["Connecting to ", ["mac"]],
@@ -14727,5 +14741,8 @@
   "1ab119761e56e578": "Sets both light and dark appearances",
   "24acaf6376f08666": [["theme"], " theme"],
   "fc81bc22e1922b68": [["mode"], " appearance"],
-  "8d545d54c0a9e950": "Hide the commands, edits, and searches agents run. Hide successful keeps failures. Zen shows only final answers. Approvals, questions, and errors always show."
+  "8d545d54c0a9e950": "Hide the commands, edits, and searches agents run. Hide successful keeps failures. Zen shows only final answers. Approvals, questions, and errors always show.",
+  "174ab75bd8c2010d": ["Set up ", ["app"], " on your Mac"],
+  "862c2306f2d3f242": "T3 Code uses the projects on it.",
+  "107163ab663a4a4c": "It uses your Mac’s sign-in."
 }

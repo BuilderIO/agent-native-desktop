@@ -6,6 +6,7 @@ import * as Dialog from "../../components/ui/Dialog";
 import { ScreenScrollView as ScrollView } from "../../components/ui/ScreenScrollView";
 import { useAuth } from "@clerk/expo";
 import { CameraView, useCameraPermissions } from "expo-camera";
+import * as Clipboard from "expo-clipboard";
 import * as Haptics from "expo-haptics";
 import {
   StackActions,
@@ -25,7 +26,13 @@ import { useAppearancePreferences } from "../settings/appearance/AppearancePrefe
 import { SettingsScreen } from "../settings/components/SettingsScreen";
 import { AppText as Text, AppTextInput, type AppTextInputProps } from "../../components/ui/AppText";
 import { FrostedCutout } from "../../components/ui/FrostedCutout";
-import { buildPairingUrl, extractPairingUrlFromQrPayload, parsePairingUrl } from "./pairing";
+import {
+  buildPairingUrl,
+  extractPairingUrlFromQrPayload,
+  insertedLength,
+  parsePairingUrl,
+} from "./pairing";
+import { MacConnected } from "./MacConnected";
 import { useRemoteConnections } from "../../state/use-remote-environment-registry";
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { hasCloudPublicConfig } from "../cloud/publicConfig";
@@ -106,6 +113,7 @@ function PairingForm({
   const [codeInput, setCodeInput] = useState(initialPairing.code);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
+  const [connectedId, setConnectedId] = useState<EnvironmentId | null>(null);
   // The user's own edit or submit dismisses the dev auto-connect report.
   const [ownAttempt, setOwnAttempt] = useState(false);
   const autoConnect = autoConnectReport(
@@ -142,8 +150,10 @@ function PairingForm({
   };
 
   const handleHostChange = (value: string) => {
-    const pairing = parsePairingUrl(value);
-    if (pairing.code) {
+    // A pasted link splits into address and code. Splitting while someone types would move the
+    // text out from under them; a typed link is read when they connect.
+    const pairing = insertedLength(hostInput, value) > 1 ? parsePairingUrl(value) : null;
+    if (pairing?.code) {
       setHostInput(pairing.host);
       setCodeInput(pairing.code);
     } else {
@@ -155,6 +165,21 @@ function PairingForm({
   const handleCodeChange = (value: string) => {
     setCodeInput(value);
     clearError();
+  };
+
+  const handlePastePress = async () => {
+    const pairingUrl = (await Clipboard.getStringAsync()).trim();
+    const { host, code } = parsePairingUrl(
+      pairingUrl ? extractPairingUrlFromQrPayload(pairingUrl) : "",
+    );
+    if (!code) {
+      setSubmitError(gt`Copy the pairing link on your Mac first.`);
+      return;
+    }
+    setHostInput(host);
+    setCodeInput(code);
+    setScannerPaused(true);
+    await submitPairingUrl(extractPairingUrlFromQrPayload(pairingUrl));
   };
 
   const handleScanPress = async () => {
@@ -219,12 +244,16 @@ function PairingForm({
         ? Haptics.NotificationFeedbackType.Success
         : Haptics.NotificationFeedbackType.Error,
     );
-    if (outcome.ok) {
-      if (!navigation.canGoBack()) {
-        navigation.dispatch(StackActions.replace("Home"));
-      } else {
-        leaveSettingsPage(navigation, workspaceHasColumns(), "SettingsEnvironments");
-      }
+    if (!outcome.ok) return;
+    if (fromApps && outcome.environmentId) setConnectedId(outcome.environmentId);
+    else leave();
+  };
+
+  const leave = () => {
+    if (!navigation.canGoBack()) {
+      navigation.dispatch(StackActions.replace("Home"));
+    } else {
+      leaveSettingsPage(navigation, workspaceHasColumns(), "SettingsEnvironments");
     }
   };
 
@@ -252,6 +281,13 @@ function PairingForm({
       </Text>
     </View>
   ) : null;
+  if (connectedId) {
+    return (
+      <SettingsScreen title={title}>
+        <MacConnected environmentId={connectedId} onDone={leave} />
+      </SettingsScreen>
+    );
+  }
   return (
     <SettingsScreen
       title={title}
@@ -288,6 +324,13 @@ function PairingForm({
             cameraActive={cameraActive}
             onScan={handleQrScan}
             onScanPress={() => void handleScanPress()}
+          />
+
+          <Button
+            fullWidth
+            label={gt`Paste link`}
+            disabled={connecting}
+            onPress={() => void handlePastePress()}
           />
 
           <View collapsable={false} className="gap-2">

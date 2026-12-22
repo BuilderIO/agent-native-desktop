@@ -77,8 +77,8 @@ export function AppTile(props: {
       actions={[
         {
           id: "open",
-          title: gt`Open in new chat`,
-          image: "square.and.pencil",
+          title: props.onRemove ? gt`Open` : gt`Open in new chat`,
+          image: props.onRemove ? "arrow.up.right" : "square.and.pencil",
         },
         ...(props.onTogglePin
           ? [

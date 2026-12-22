@@ -12945,8 +12945,10 @@
   "2b9745f9017f252d": "Przytrzymaj długo, aby skopiować identyfikator trace'a",
   "ce40c21be0818962": "Kopiuje identyfikator trace'a",
   "c084c4ddc415080e": ["Skopiuj identyfikator trace'a ", ["traceId"]],
+  "38d544cf45408207": "Najpierw skopiuj link parowania na Macu.",
   "5cfe84c84ebab779": ["Połącz z ", ["environment"]],
   "847a9bad1aea0202": "Połącz Maca",
+  "e1cdc6dc6cf969d1": "Wklej link",
   "063bcb497a48e505": [
     "Utwórz kod parowania na ",
     ["environment"],
@@ -13023,6 +13025,21 @@
     },
     " aby dodać jedno."
   ],
+  "6421a8789b798688": "Mac",
+  "71e5b4f37d14c52f": ["Połączono z ", ["mac"]],
+  "1fbb1cc60de1ebc6": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " aplikacja dodana do ekranu głównego"],
+        "few": [["count"], " aplikacje dodane do ekranu głównego"],
+        "many": [["count"], " aplikacji dodanych do ekranu głównego"],
+        "other": [["count"], " aplikacji dodanych do ekranu głównego"]
+      }
+    ]
+  ],
+  "907de9f469b12dc4": ["Brak zapisanych aplikacji na ", ["mac"]],
   "b745d481a18e6108": "Wyłączone",
   "c0c0088eed04bdaa": "Zachowuj żądania kontroli wersji na tym środowisku.",
   "66767f7dc1521327": "Czytaj PR-y",
@@ -15698,7 +15715,6 @@
   "e2fb6bd0e9efaa9a": [["app"], " wymaga Twojego Maca"],
   "bc6de13ac94a65ad": "Otwórz stronę",
   "afe3714cb6e2771c": ["Nie udało się otworzyć ", ["app"]],
-  "6421a8789b798688": "Mac",
   "a6d2285a65c17a53": [["mac"], " jest offline"],
   "495a97872cb0c4e3": [["app"], " otwiera się z tego Maca."],
   "5182978cb1a9fe4d": ["Łączenie z ", ["mac"]],
@@ -16038,5 +16054,8 @@
   "1ab119761e56e578": "Ustawia zarówno jasny, jak i ciemny wygląd",
   "24acaf6376f08666": ["Motyw ", ["theme"]],
   "fc81bc22e1922b68": ["Wygląd ", ["mode"]],
-  "8d545d54c0a9e950": "Ukrywa polecenia, edycje i wyszukiwania uruchamiane przez agentów. Ukryj udane zachowuje niepowodzenia. Zen pokazuje tylko końcowe odpowiedzi. Zatwierdzenia, pytania i błędy są zawsze widoczne."
+  "8d545d54c0a9e950": "Ukrywa polecenia, edycje i wyszukiwania uruchamiane przez agentów. Ukryj udane zachowuje niepowodzenia. Zen pokazuje tylko końcowe odpowiedzi. Zatwierdzenia, pytania i błędy są zawsze widoczne.",
+  "174ab75bd8c2010d": ["Skonfiguruj ", ["app"], " na swoim Macu"],
+  "862c2306f2d3f242": "T3 Code korzysta z projektów na tym komputerze.",
+  "107163ab663a4a4c": "Używa logowania z Twojego Maca."
 }

@@ -3,7 +3,7 @@ import { EDITOR_BACKGROUND_SCRIPT } from "./appPageReveal";
 import { setAppBackgroundColor } from "./appViewSurface";
 import { EditorLaunch } from "./EditorLaunch";
 import { editOnMac, editorApp, type EditorTarget } from "./editorCompanion";
-import { AppPage, MacAppView } from "./MacApps";
+import { AppPage, MacAppView, MacWaiting } from "./MacApps";
 import { WEB_COPY } from "./macLibrary";
 import { useLibrary } from "./useLibrary";
 import { useNavigation, type StaticScreenProps } from "@react-navigation/native";
@@ -17,6 +17,7 @@ import { AppBar } from "../../components/ui/AppBar";
 import { AppText } from "../../components/ui/AppText";
 import { Button } from "../../components/ui/Button";
 import { useBarOverlap } from "../../components/ui/useBarInset";
+import { usePairedMacs } from "../mac-handoff/macHandoffState";
 import { allowsAppViewNavigation } from "./appViewNavigation";
 import { launcherEnabled } from "./launcherEnabled";
 import { webApps } from "./launcherEditors";
@@ -56,6 +57,11 @@ export function LauncherEditor({
   const { apps, add, pick } = useLibrary();
   const listing = apps.find((entry) => entry.id === id);
   const needsMac = !macApp && listing?.source.kind === "needs-mac";
+  const macs = usePairedMacs().destinations;
+  const customizable = listing?.customizable;
+  const customizeOffline =
+    customizable !== undefined &&
+    !macs.some((mac) => mac.environmentId === customizable.environmentId && mac.online);
   const editor = macApp ?? hosted ?? listing;
   const [unavailable, setUnavailable] = useState(false);
   return (
@@ -103,28 +109,38 @@ export function LauncherEditor({
             macId={macId}
             onPageColor={(color) => setAppBackgroundColor(key, color, colorScheme)}
           />
+        ) : needsMac && customizable && customizeOffline ? (
+          <MacWaiting
+            id={id}
+            appName={editor.name}
+            macId={customizable.environmentId}
+            macName={customizable.macName}
+            visible={visible}
+          />
         ) : needsMac ? (
           <AppPage
             id={id}
             title={
-              listing?.customizable
-                ? gt`Customize ${{ app: editor.name }} on ${{ mac: listing.customizable.macName }}`
-                : gt`${{ app: editor.name }} needs your Mac`
+              customizable
+                ? gt`Customize ${{ app: editor.name }} on ${{ mac: customizable.macName }}`
+                : macs.length
+                  ? gt`Set up ${{ app: editor.name }} on your Mac`
+                  : gt`${{ app: editor.name }} needs your Mac`
             }
           >
             <View className="items-center gap-2">
-              {listing?.customizable ? (
+              {customizable ? (
                 <Button
                   tone="primary"
                   label={gt`Customize on Mac`}
                   onPress={() =>
                     void editOnMac(
-                      listing.customizable!.environmentId,
+                      customizable.environmentId,
                       gt`Customize ${{ app: editor.name }} so I can open it on my phone.`,
                     )
                   }
                 />
-              ) : (
+              ) : macs.length ? null : (
                 <Button
                   tone="primary"
                   label={gt`Connect Mac`}

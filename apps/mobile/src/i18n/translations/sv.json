@@ -11843,8 +11843,10 @@
   "2b9745f9017f252d": "Tryck länge för att kopiera spårnings-id:t",
   "ce40c21be0818962": "Kopierar spårnings-id:t",
   "c084c4ddc415080e": ["Kopiera spårnings-id ", ["traceId"]],
+  "38d544cf45408207": "Kopiera först parkopplingslänken på din Mac.",
   "5cfe84c84ebab779": ["Anslut till ", ["environment"]],
   "847a9bad1aea0202": "Anslut Mac",
+  "e1cdc6dc6cf969d1": "Klistra in länk",
   "063bcb497a48e505": [
     "Skapa en parkopplingskod på ",
     ["environment"],
@@ -11917,6 +11919,19 @@
     },
     " för att lägga till en."
   ],
+  "6421a8789b798688": "Mac",
+  "71e5b4f37d14c52f": ["Ansluten till ", ["mac"]],
+  "1fbb1cc60de1ebc6": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " app tillagd på Hem"],
+        "other": [["count"], " appar tillagda på Hem"]
+      }
+    ]
+  ],
+  "907de9f469b12dc4": ["Inga sparade appar på ", ["mac"]],
   "b745d481a18e6108": "Av",
   "c0c0088eed04bdaa": "Behåll versionshanteringsbegäranden i den här miljön.",
   "66767f7dc1521327": "Läs PR",
@@ -14473,7 +14488,6 @@
   "e2fb6bd0e9efaa9a": [["app"], " behöver din Mac"],
   "bc6de13ac94a65ad": "Öppna webbplatsen",
   "afe3714cb6e2771c": ["Det gick inte att öppna ", ["app"]],
-  "6421a8789b798688": "Mac",
   "a6d2285a65c17a53": [["mac"], " är offline"],
   "495a97872cb0c4e3": [["app"], " öppnas därifrån."],
   "5182978cb1a9fe4d": ["Ansluter till ", ["mac"]],
@@ -14807,5 +14821,8 @@
   "1ab119761e56e578": "Anger både ljust och mörkt utseende",
   "24acaf6376f08666": ["Temat ", ["theme"]],
   "fc81bc22e1922b68": ["Utseende ", ["mode"]],
-  "8d545d54c0a9e950": "Dölj kommandon, redigeringar och sökningar som agenter kör. Dölj lyckade behåller misslyckanden. Zen visar bara slutliga svar. Godkännanden, frågor och fel visas alltid."
+  "8d545d54c0a9e950": "Dölj kommandon, redigeringar och sökningar som agenter kör. Dölj lyckade behåller misslyckanden. Zen visar bara slutliga svar. Godkännanden, frågor och fel visas alltid.",
+  "174ab75bd8c2010d": ["Konfigurera ", ["app"], " på din Mac"],
+  "862c2306f2d3f242": "T3 Code använder projekten på den.",
+  "107163ab663a4a4c": "Använder inloggningen på din Mac."
 }

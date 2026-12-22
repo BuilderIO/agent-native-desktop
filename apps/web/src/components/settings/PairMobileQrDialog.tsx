@@ -1,20 +1,29 @@
 import {
+  AuthAccessReadScope,
   AuthAccessWriteScope,
   AuthEnvironmentMaintainScope,
   AuthStandardClientScopes,
+  AuthTerminalOperateScope,
   type AdvertisedEndpoint,
+  type AuthPairingCredentialResult,
 } from "@t3tools/contracts";
 import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
-import { CopyIcon, QrCodeIcon, RefreshCwIcon, WifiIcon } from "lucide-react";
+import * as DateTime from "effect/DateTime";
+import { CircleCheckIcon, CopyIcon, QrCodeIcon, RefreshCwIcon, WifiIcon } from "lucide-react";
 import { useEffect, useState } from "react";
 import { T, useGT, useMessages } from "gt-react";
 
 import { m as resolveMessage } from "~/i18n/messages";
 import { useCopyToClipboard } from "~/hooks/useCopyToClipboard";
+import {
+  clearPairMobileResume,
+  isPairMobileResumePending,
+  savePairMobileResume,
+} from "~/lib/pairMobileResume";
 import { authEnvironment } from "~/state/auth";
 import {
   desktopNetworkAccessStateAtom,
@@ -22,7 +31,7 @@ import {
 } from "~/state/desktopNetworkAccess";
 import { usePrimaryEnvironment } from "~/state/environments";
 import { useEnvironmentQuery } from "~/state/query";
-import { readEnvironmentScope } from "~/state/session";
+import { readEnvironmentScope, useEnvironmentScope } from "~/state/session";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { useUiStateStore } from "~/uiStateStore";
 import { Button } from "../ui/button";
@@ -73,7 +82,8 @@ function PairMobileQrDialogBody({
     reportFailure: false,
   });
 
-  const [credential, setCredential] = useState<string | null>(null);
+  const [pairing, setPairing] = useState<AuthPairingCredentialResult | null>(null);
+  const credential = pairing?.credential ?? null;
   const [isCreating, setIsCreating] = useState(true);
   const [createError, setCreateError] = useState<string | null>(null);
   const [isEnablingNetwork, setIsEnablingNetwork] = useState(false);
@@ -126,7 +136,7 @@ function PairMobileQrDialogBody({
         });
         if (cancelled) return;
         if (result._tag === "Success") {
-          setCredential(result.value.credential);
+          setPairing(result.value);
           setCreateError(null);
         } else if (!isAtomCommandInterrupted(result)) {
           const error = squashAtomCommandFailure(result);
@@ -147,12 +157,37 @@ function PairMobileQrDialogBody({
 
   const handleRefreshCredential = onRefresh;
 
+  const canReadAccess = useEnvironmentScope(environmentId, AuthAccessReadScope);
+  const access = useEnvironmentQuery(
+    environmentId !== null && canReadAccess
+      ? authEnvironment.accessChanges({ environmentId, input: null })
+      : null,
+    m,
+  );
+  // The server drops a code from this list when a device uses it, which is how this Mac knows
+  // the phone that scanned this very code is connected.
+  const links = access.data?.type === "snapshot" ? access.data.payload.pairingLinks : null;
+  const listed = links?.some((link) => link.id === pairing?.id) === true;
+  const [wasListed, setWasListed] = useState(false);
+  if (listed && !wasListed) setWasListed(true);
+  const paired =
+    wasListed &&
+    links !== null &&
+    !listed &&
+    pairing !== null &&
+    DateTime.isFutureUnsafe(pairing.expiresAt);
+  const fullAccess =
+    environmentId !== null && readEnvironmentScope(environmentId, AuthTerminalOperateScope);
+
   const endpoints = desktopNetworkAccess.data?.advertisedEndpoints ?? EMPTY_ENDPOINTS;
   const shareableEndpoints = endpoints.filter(
     (endpoint) => endpoint.status !== "unavailable" && isQrShareableEndpoint(endpoint),
   );
   const selectedEndpoint = selectPairingEndpoint(shareableEndpoints, defaultAdvertisedEndpointKey);
   const endpointUrl = desktopNetworkAccess.data?.serverExposureState?.endpointUrl ?? null;
+  const networkLoading =
+    Boolean(desktopBridge) && desktopNetworkAccess.data === null && desktopNetworkAccess.isPending;
+  const hasTailscale = shareableEndpoints.some((endpoint) => endpoint.provider.id === "tailscale");
 
   const qrPairingUrl = (() => {
     if (!credential) return null;
@@ -185,10 +220,13 @@ function PairMobileQrDialogBody({
   const handleEnableLocalNetwork = async () => {
     if (!desktopBridge) return;
     setIsEnablingNetwork(true);
+    // Turning this on restarts the app, which then reopens this dialog.
+    savePairMobileResume();
     try {
       await desktopBridge.setServerExposureMode("network-accessible");
       refreshDesktopNetworkAccessState();
     } catch (error) {
+      clearPairMobileResume();
       toastManager.add(
         stackedThreadToast({
           type: "error",
@@ -210,12 +248,19 @@ function PairMobileQrDialogBody({
           </span>
         </DialogTitle>
         <DialogDescription>
-          <T>Open the mobile app, tap Add environment, then tap the QR box to scan.</T>
+          <T>On your phone, tap Add, then Connect Mac.</T>
         </DialogDescription>
       </DialogHeader>
       <DialogPanel>
         <div className="flex flex-col items-center gap-4">
-          {isCreating && !credential ? (
+          {paired ? (
+            <div className="flex h-56 flex-col items-center justify-center gap-3" role="status">
+              <CircleCheckIcon className="size-10 text-success" />
+              <p className="text-sm font-medium text-foreground">
+                <T>Phone connected</T>
+              </p>
+            </div>
+          ) : (isCreating && !credential) || networkLoading ? (
             <div className="flex h-56 w-56 flex-col items-center justify-center gap-2 rounded-2xl border border-border/60 bg-muted/20">
               <Spinner className="size-5" />
               <p className="text-xs text-muted-foreground">
@@ -241,11 +286,19 @@ function PairMobileQrDialogBody({
                   title={gt`Pair mobile QR code`}
                 />
               </div>
-              {selectedEndpoint ? (
-                <p className="text-center text-xs text-muted-foreground">
-                  {selectedEndpoint.label}
-                </p>
-              ) : null}
+              <div className="flex flex-col gap-1 text-center text-xs text-muted-foreground">
+                {selectedEndpoint ? <p>{selectedEndpoint.label}</p> : null}
+                {fullAccess ? (
+                  <p>
+                    <T>This phone can use files and run commands on this Mac.</T>
+                  </p>
+                ) : null}
+                {desktopBridge && !hasTailscale ? (
+                  <p>
+                    <T>To use apps away from home, set up Tailscale.</T>
+                  </p>
+                ) : null}
+              </div>
               <div className="flex w-full items-center justify-center gap-2">
                 <Button
                   size="sm"
@@ -279,6 +332,11 @@ function PairMobileQrDialogBody({
               <p className="text-xs text-muted-foreground">
                 <T>Turn on local network access so your phone can scan and connect to this Mac.</T>
               </p>
+              {canEnableLocalNetwork ? (
+                <p className="text-xs text-muted-foreground">
+                  <T>The app restarts and returns here.</T>
+                </p>
+              ) : null}
               {canEnableLocalNetwork ? (
                 <Button
                   size="sm"
@@ -342,16 +400,28 @@ export function PairMobileQrDialog({
   readonly onOpenSharingSettings?: () => void;
 }) {
   const [refreshKey, setRefreshKey] = useState(0);
+  const changeOpen = (next: boolean) => {
+    if (!next) clearPairMobileResume();
+    onOpenChange(next);
+  };
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog open={open} onOpenChange={changeOpen}>
       {open ? (
         <PairMobileQrDialogBody
           key={refreshKey}
-          onClose={() => onOpenChange(false)}
+          onClose={() => changeOpen(false)}
           onRefresh={() => setRefreshKey((current) => current + 1)}
           onOpenSharingSettings={onOpenSharingSettings}
         />
       ) : null}
     </Dialog>
   );
+}
+
+/** Reopens the dialog after the restart that turning on network access causes. */
+export function PairMobileResumeHost() {
+  const [open, setOpen] = useState(isPairMobileResumePending);
+  const environmentId = usePrimaryEnvironment()?.environmentId ?? null;
+  const ready = useEnvironmentScope(environmentId, AuthAccessWriteScope);
+  return open && ready ? <PairMobileQrDialog open onOpenChange={setOpen} /> : null;
 }

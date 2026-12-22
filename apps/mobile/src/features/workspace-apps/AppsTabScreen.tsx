@@ -140,6 +140,32 @@ export function AppsTabScreen({ embedded = false }: { readonly embedded?: boolea
       />
     </View>
   ));
+  // First in Add until a Mac is connected, then after the apps, for another one.
+  const connectRow =
+    tab === "store" && !trimmed && Platform.OS === "ios" ? (
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={gt`Connect Mac`}
+        onPress={connectMac}
+        className="flex-row items-center gap-3 rounded-2xl bg-subtle px-4 py-3 active:opacity-70"
+      >
+        <SymbolView
+          name="desktopcomputer"
+          size={19}
+          tintColorClassName="accent-icon"
+          type="monochrome"
+        />
+        <Text className="flex-1 text-sm font-t3-medium text-foreground">
+          <T>Connect Mac</T>
+        </Text>
+        <SymbolView
+          name="chevron.right"
+          size={12}
+          tintColorClassName="accent-icon-muted"
+          type="monochrome"
+        />
+      </Pressable>
+    ) : null;
   const searchField = (
     <SearchField
       autoFocus={false}
@@ -274,30 +300,7 @@ export function AppsTabScreen({ embedded = false }: { readonly embedded?: boolea
           {showSearch && tab !== "mods" ? (
             <View className="flex-row items-center">{searchField}</View>
           ) : null}
-          {tab === "store" && !trimmed && !paired && Platform.OS === "ios" ? (
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={gt`Connect Mac`}
-              onPress={connectMac}
-              className="flex-row items-center gap-3 rounded-2xl bg-subtle px-4 py-3 active:opacity-70"
-            >
-              <SymbolView
-                name="desktopcomputer"
-                size={19}
-                tintColorClassName="accent-icon"
-                type="monochrome"
-              />
-              <Text className="flex-1 text-sm font-t3-medium text-foreground">
-                <T>Connect Mac</T>
-              </Text>
-              <SymbolView
-                name="chevron.right"
-                size={12}
-                tintColorClassName="accent-icon-muted"
-                type="monochrome"
-              />
-            </Pressable>
-          ) : null}
+          {paired ? null : connectRow}
           {launcherEnabled ? (
             <LauncherCatalog
               tab={tab}
@@ -351,6 +354,7 @@ export function AppsTabScreen({ embedded = false }: { readonly embedded?: boolea
               ))}
             </>
           )}
+          {paired ? connectRow : null}
         </View>
       </ScrollView>
     </>
