@@ -22,7 +22,6 @@ import { T, useGT, useMessages } from "gt-react-native";
 import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
-import { Button } from "../../components/ui/Button";
 import {
   ChatDrawerGestureContext,
   type ChatDrawerGestureState,
@@ -166,10 +165,6 @@ export function PortraitBottomChatBar(props: {
   readonly editOnMac?: boolean;
   readonly editPlaceholder?: string;
   readonly statusLabel?: string;
-  readonly savedBanner?: {
-    readonly label: string;
-    readonly onReopen: () => void;
-  };
   readonly height?: number;
   readonly running?: boolean;
   readonly stopAction?: ReactNode;
@@ -223,45 +218,6 @@ export function PortraitBottomChatBar(props: {
 
   return (
     <View className="min-w-0 flex-1">
-      {props.savedBanner ? (
-        <View className="mb-2">
-          <GlassSurface
-            chrome="none"
-            className="border border-composer-border"
-            glassEffectStyle="regular"
-            tintColor="transparent"
-            fallbackClassName="border border-composer-border bg-composer-surface"
-            style={{
-              borderRadius: 24,
-              borderCurve: "continuous",
-              overflow: "hidden",
-            }}
-          >
-            <View className="flex-row items-center justify-between gap-3 py-2 pl-4 pr-2">
-              <View className="min-w-0 flex-1 flex-row items-center gap-2">
-                <SymbolView
-                  name="checkmark"
-                  size={15}
-                  tintColorClassName="accent-success-foreground"
-                  type="monochrome"
-                />
-                <Text
-                  className="min-w-0 flex-1 text-sm font-t3-bold text-foreground"
-                  numberOfLines={1}
-                >
-                  {props.savedBanner.label}
-                </Text>
-              </View>
-              <Button
-                size="compact"
-                tone="primary"
-                label={gt`Reopen`}
-                onPress={props.savedBanner.onReopen}
-              />
-            </View>
-          </GlassSurface>
-        </View>
-      ) : null}
       {voiceError && voice ? (
         <View className="mb-2">
           <GlassSurface

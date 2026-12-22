@@ -37,6 +37,8 @@ import type { ComposerEditorSelection } from "../../components/ComposerEditor";
 import { ComposerActionButton } from "../../components/ComposerToolbar";
 import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
 import { SymbolView } from "../../components/ui/AppSymbol";
+import { AppText as Text } from "../../components/ui/AppText";
+import { Button } from "../../components/ui/Button";
 import { GlassSurface } from "../../components/ui/GlassSurface";
 import { Menu } from "../../components/ui/Menu";
 import { OverlayPortal } from "../../components/ui/OverlayPortal";
@@ -785,52 +787,86 @@ export function AgentNativeBottomRow() {
           }
         >
           {portraitDrawerActive && !portraitDrawerOpen && surface ? (
-            <Animated.View
-              pointerEvents="box-none"
-              className="flex-row items-end gap-2"
-              style={closedDrawerBarStyle}
-            >
-              <PortraitBottomChatBar
-                companionKey={cKey}
-                appName={surface.name}
-                editOnMac={isMacEditSurface}
-                editPlaceholder={
-                  isMacEditSurface && macTarget && !macTarget.online
-                    ? gt`Needs ${{ mac: macTarget.mac }} to edit`
-                    : undefined
-                }
-                statusLabel={
-                  editSending
-                    ? gt`Sending…`
-                    : editWorking && macTarget
-                      ? gt`Working on ${{ mac: macTarget.mac }}`
-                      : undefined
-                }
-                savedBanner={savedBanner}
-                height={PORTRAIT_DRAWER_BAR_HEIGHT}
-                running={running || editSending}
-                stopAction={
-                  running ? (
-                    <ComposerActionButton
-                      accessibilityLabel={gt`Stop agent`}
-                      icon="stop.fill"
-                      variant="danger"
-                      onPress={stopPress}
+            <Animated.View pointerEvents="box-none" className="gap-2" style={closedDrawerBarStyle}>
+              {savedBanner ? (
+                <GlassSurface
+                  chrome="none"
+                  className="border border-composer-border"
+                  glassEffectStyle="regular"
+                  tintColor="transparent"
+                  fallbackClassName="border border-composer-border bg-composer-surface"
+                  style={{
+                    borderRadius: 24,
+                    borderCurve: "continuous",
+                    overflow: "hidden",
+                  }}
+                >
+                  <View className="flex-row items-center justify-between gap-3 py-2 pl-4 pr-2">
+                    <View className="min-w-0 flex-1 flex-row items-center gap-2">
+                      <SymbolView
+                        name="checkmark"
+                        size={15}
+                        tintColorClassName="accent-success-foreground"
+                        type="monochrome"
+                      />
+                      <Text
+                        className="min-w-0 flex-1 text-sm font-t3-bold text-foreground"
+                        numberOfLines={1}
+                      >
+                        {savedBanner.label}
+                      </Text>
+                    </View>
+                    <Button
+                      size="compact"
+                      tone="primary"
+                      label={gt`Reopen`}
+                      onPress={savedBanner.onReopen}
                     />
-                  ) : undefined
-                }
-                voice={{
-                  isAvailable: voiceInput.isAvailable,
-                  disabled: !signedIn || running || editSending,
-                  state: voiceState,
-                  audioLevels: voiceAudioLevels,
-                  onStart: startCollapsedVoice,
-                  onConfirm: confirmVoice,
-                  onCancel: cancelVoice,
-                }}
-                onOpenDrawer={openPortraitDrawer}
-              />
-              {appsControl}
+                  </View>
+                </GlassSurface>
+              ) : null}
+              <View pointerEvents="box-none" className="flex-row items-end gap-2">
+                <PortraitBottomChatBar
+                  companionKey={cKey}
+                  appName={surface.name}
+                  editOnMac={isMacEditSurface}
+                  editPlaceholder={
+                    isMacEditSurface && macTarget && !macTarget.online
+                      ? gt`Needs ${{ mac: macTarget.mac }} to edit`
+                      : undefined
+                  }
+                  statusLabel={
+                    editSending
+                      ? gt`Sending…`
+                      : editWorking && macTarget
+                        ? gt`Working on ${{ mac: macTarget.mac }}`
+                        : undefined
+                  }
+                  height={PORTRAIT_DRAWER_BAR_HEIGHT}
+                  running={running || editSending}
+                  stopAction={
+                    running ? (
+                      <ComposerActionButton
+                        accessibilityLabel={gt`Stop agent`}
+                        icon="stop.fill"
+                        variant="danger"
+                        onPress={stopPress}
+                      />
+                    ) : undefined
+                  }
+                  voice={{
+                    isAvailable: voiceInput.isAvailable,
+                    disabled: !signedIn || running || editSending,
+                    state: voiceState,
+                    audioLevels: voiceAudioLevels,
+                    onStart: startCollapsedVoice,
+                    onConfirm: confirmVoice,
+                    onCancel: cancelVoice,
+                  }}
+                  onOpenDrawer={openPortraitDrawer}
+                />
+                {appsControl}
+              </View>
             </Animated.View>
           ) : portraitDrawerActive && portraitDrawerOpen ? (
             <View pointerEvents="box-none" className="flex-row items-end gap-2">
