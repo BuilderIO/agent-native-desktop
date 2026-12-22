@@ -412,6 +412,56 @@ it("keeps only eligible launches and opens the pinned store without a Mac lease"
   }
 });
 
+it("never opens downloaded bytes in an unconfirmed store and adopts the legacy store offline", async () => {
+  const registry = AtomRegistry.make();
+  const view = mount();
+  const previous = storage.stored;
+  const app = { ...macApp, needsMac: false };
+  const params = { id: app.id, macId, macApp: app };
+  mockMacHandoff.online = false;
+  mockMacHandoff.open.mockClear();
+  mockMacHandoff.version.mockResolvedValue(app.version);
+  storage.stored = undefined;
+  const page = () => view.container.querySelector("[data-phone]");
+  try {
+    await view.render(
+      <RegistryContext.Provider value={registry}>
+        <LauncherEditorScreen route={{ params }} />
+      </RegistryContext.Provider>,
+    );
+    expect(page()).toBeNull();
+    expect(view.button("Try again")).toBeTruthy();
+    storage.stored = {
+      payload: JSON.stringify({
+        macAppChoices: {
+          [app.id]: {
+            environmentId: macId,
+            sessionId: "original",
+            name: app.name,
+            mac: "Studio",
+            website: false,
+          },
+        },
+      }),
+      updatedAt: 1,
+    };
+    storage.dropWrite = true;
+    await view.press("Try again");
+    expect(page()).toBeNull();
+    storage.dropWrite = false;
+    await view.press("Try again");
+    expect(page()?.getAttribute("data-phone")).toBe(JSON.stringify(["original", app.id]));
+    expect(page()?.getAttribute("data-launch")).toBe(app.version);
+    expect(mockMacHandoff.open).not.toHaveBeenCalled();
+  } finally {
+    storage.stored = previous;
+    storage.dropWrite = false;
+    mockMacHandoff.online = true;
+    await act(async () => view.root.unmount());
+    registry.dispose();
+  }
+});
+
 it("releases a launch that arrives after the page closes", async () => {
   const pending = Promise.withResolvers<{
     _tag: "Success";
