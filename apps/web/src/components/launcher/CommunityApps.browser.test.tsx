@@ -372,7 +372,7 @@ it("offers a GitHub import for an unmatched app and keeps a pasted repository UR
     .element(page.getByRole("dialog").getByRole("button", { name: "Import", exact: true }))
     .toBeEnabled();
   await page.getByRole("button", { name: "Cancel" }).click();
-  await search.fill("Excalidraw");
+  await search.fill("JS Paint");
   await expect.element(action).not.toBeInTheDocument();
 });
 
@@ -1334,7 +1334,7 @@ it("keeps failed Community search retryable and shows the empty state only for n
   await expect.element(empty).not.toBeVisible();
   await search.fill("nonexistent-app-999");
   await expect.element(empty).toBeVisible();
-  await search.fill("Excalidraw");
+  await search.fill("JS Paint");
   await expect.element(empty).not.toBeInTheDocument();
 });
 
