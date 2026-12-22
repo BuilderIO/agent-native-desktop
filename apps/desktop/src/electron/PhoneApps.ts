@@ -20,6 +20,8 @@ type Site = {
 export interface PhoneApps {
   list(): Promise<readonly PhoneApp[]>;
   open(input: Open): Promise<void>;
+  /** Ends the launch serving `channel`, when the phone closes that app. */
+  close(channel: string): void;
   dispose(): void;
 }
 
@@ -211,6 +213,7 @@ export function createPhoneApps(
   resolve: (app: Open) => Promise<Site>,
 ): PhoneApps {
   const leases = new Set<() => void>();
+  const channels = new Map<string, () => void>();
   const builds = new Map<string, { files: Site["files"]; views: number }>();
   let disposed = false;
   return {
@@ -225,6 +228,7 @@ export function createPhoneApps(
       const server = NodeHttp.createServer();
       const close = () => {
         if (!leases.delete(close)) return;
+        channels.delete(input.channel);
         release?.();
         clearTimeout(idle);
         clearTimeout(expiry);
@@ -234,6 +238,7 @@ export function createPhoneApps(
       let idle = setTimeout(close, 5 * 60 * 1000).unref();
       const expiry = setTimeout(close, 2 * 60 * 60 * 1000).unref();
       leases.add(close);
+      channels.set(input.channel, close);
       try {
         const site = await resolve(input);
         if (disposed || !leases.has(close)) {
@@ -272,6 +277,9 @@ export function createPhoneApps(
         close();
         throw new Error("Cannot open this saved app");
       }
+    },
+    close(channel) {
+      channels.get(channel)?.();
     },
     dispose() {
       disposed = true;

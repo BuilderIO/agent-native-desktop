@@ -1031,6 +1031,7 @@ export const listen = Effect.fn("DesktopRemoteHandoff.listen")(function* (
             : undefined;
         return yield* publishCurrentSnapshot(query.queryId, undefined, chat);
       }
+      if (query.close) runtime.source?.phoneApps?.close(query.close.channel);
       if (!query.open) return yield* publishCurrentSnapshot(query.queryId);
       const open = query.open;
       const apps = runtime.source?.phoneApps;

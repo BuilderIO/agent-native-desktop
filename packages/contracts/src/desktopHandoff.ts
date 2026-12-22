@@ -4,6 +4,7 @@ import { NonNegativeInt, TrimmedNonEmptyString } from "./baseSchemas.ts";
 export const DESKTOP_HANDOFF_WS_METHODS = {
   desktopHandoffEditApp: "desktopHandoff.editApp",
   desktopHandoffOpenApp: "desktopHandoff.openApp",
+  desktopHandoffCloseApp: "desktopHandoff.closeApp",
   desktopHandoffGetStatus: "desktopHandoff.getStatus",
   desktopHandoffSubscribe: "desktopHandoff.subscribe",
   desktopHandoffGetReview: "desktopHandoff.getReview",
@@ -142,7 +143,13 @@ export type EditPhoneApp = typeof EditPhoneApp.Type;
 export const PhoneAppChat = Schema.Struct({ threadId: TrimmedNonEmptyString });
 export type PhoneAppChat = typeof PhoneAppChat.Type;
 
-export const PhoneAppLaunch = Schema.Struct({ launchId: Schema.String });
+export const ClosePhoneApp = Schema.Struct({ launchId: TrimmedNonEmptyString });
+export type ClosePhoneApp = typeof ClosePhoneApp.Type;
+export const PhoneAppLaunch = Schema.Struct({
+  launchId: Schema.String,
+  /** This Mac can end the launch when the phone closes the app. */
+  closable: Schema.optionalKey(Schema.Boolean),
+});
 export type PhoneAppLaunch = typeof PhoneAppLaunch.Type;
 
 export const DesktopHandoffSnapshot = Schema.Struct({
@@ -254,6 +261,9 @@ export type DesktopHandoffReviewReport = typeof DesktopHandoffReviewReport.Type;
 export const DesktopTelemetryQueryHandoffStatus = Schema.Struct({
   version: Schema.Literal(1),
   type: Schema.Literal("queryDesktopHandoffStatus"),
+  close: Schema.optionalKey(
+    Schema.Struct({ channel: Schema.String.check(Schema.isPattern(/^[a-f0-9]{40}$/)) }),
+  ),
   edit: Schema.optionalKey(EditPhoneApp),
   open: Schema.optionalKey(
     Schema.Struct({
