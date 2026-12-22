@@ -1192,6 +1192,26 @@ it.each(["excalidraw", "figcraft", "photocraft", "photo-copy-1"])(
         appViewContextForSend("Older send", null, "test", new Set(), { editor: earlier })?.record
           .payload,
       ).not.toHaveProperty("createTarget");
+      // A scene read occupies the port without changing the canvas. Retry the same
+      // delivered target after the read, including a read that starts during approval.
+      const draw = (confirm: boolean) =>
+        createVisibleContentResult(
+          { operation: "createContent", target: fresh, confirm, elements },
+          "thread",
+          "local",
+          visible,
+        );
+      const reading = readVisibleScene(visible);
+      expect(await draw(false)).toEqual({ applied: false, reason: "post-busy" });
+      expect(await reading).toMatchObject({ available: true });
+      let duringApproval: ReturnType<typeof readVisibleScene> | undefined;
+      vi.mocked(requestConfirmDialog).mockImplementationOnce(async () => {
+        duringApproval = readVisibleScene(visible);
+        return true;
+      });
+      expect(await draw(true)).toEqual({ applied: false, reason: "post-busy" });
+      expect(await duringApproval).toMatchObject({ available: true });
+      expect(sent).toEqual([]);
       vi.mocked(requestConfirmDialog).mockClear().mockResolvedValueOnce(true);
       expect(await Promise.all([apply(fresh, true), apply(fresh, true), apply(fresh)])).toEqual([
         true,
@@ -1499,6 +1519,11 @@ it("names each create refusal with one bounded reason for the local trace", asyn
       reply = { ok: false, reason };
       await record(create(token()));
     }
+    // A refusal sent by the guest came after dispatch and cannot renew the target.
+    reply = { ok: false, reason: "post-busy" };
+    const dispatched = token();
+    expect(await create(dispatched)).toEqual({ applied: false, reason: "post-busy" });
+    expect(await create(dispatched)).toEqual({ applied: false, reason: "grant-revoked" });
     // A guest that predates reasons still refuses, with nothing to name.
     reply = { ok: false };
     expect(await create(token())).toEqual({ applied: false });
