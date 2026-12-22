@@ -83,6 +83,7 @@ import {
 import {
   PI_FILE_CHANGE_TOOLS,
   PI_T3_SERVICE_TIER_COMMAND,
+  T3_PI_STORE_INSTALL_FILE_ENV,
   T3_PI_WORKSPACE_APPS_FILE_ENV,
 } from "./mcpExtensionSource.ts";
 import { PI_STANDARD_SERVICE_TIER } from "./modelCapabilities.ts";
@@ -98,6 +99,7 @@ const STREAM_FLUSH_MS = 50;
 const PI_REQUEST_TIMEOUT_MS = 15_000;
 const PI_SUBAGENT_ASYNC_PREFIX = "PI_SUBAGENT_ASYNC_JSON:";
 const decodePiJson = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Unknown));
+const encodePiJson = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));
 const PI_SESSION_TIMEOUT_MS = 60_000;
 /** pi refreshes an idle prompt cache only while it runs: first after 270 s, then for up to 30 minutes. */
 const PI_IDLE_CACHE_WARMING_MS = 30 * 60_000;
@@ -578,6 +580,13 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
         }),
       );
       yield* Effect.addFinalizer(() => fileSystem.remove(workspaceAppsFile).pipe(Effect.ignore));
+      const storeInstallFile = yield* provideCacheFs(
+        fileSystem.makeTempFile({
+          directory: host.paths.providerStatusCacheDir,
+          prefix: "pi-store-install-",
+        }),
+      );
+      yield* Effect.addFinalizer(() => fileSystem.remove(storeInstallFile).pipe(Effect.ignore));
       const resolvedLaunchArgs = resolvePiLaunchArgs(options.settings.launchArgs);
       if (!resolvedLaunchArgs.ok) {
         return yield* protocolError(resolvedLaunchArgs.message);
@@ -625,6 +634,7 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
             environment: {
               ...options.environment,
               [T3_PI_WORKSPACE_APPS_FILE_ENV]: workspaceAppsFile,
+              [T3_PI_STORE_INSTALL_FILE_ENV]: storeInstallFile,
               // PortScanner.AGENT_THREAD_ENV, as a literal because this package cannot reach apps/server.
               T3CODE_THREAD_ID: input.threadId,
             },
@@ -3803,6 +3813,12 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
               .pipe(
                 Effect.mapError(() => protocolError("Could not update Pi workspace app context")),
               );
+            yield* fileSystem
+              .writeFileString(
+                storeInstallFile,
+                turnInput.storeInstall ? encodePiJson(turnInput.storeInstall) : "",
+              )
+              .pipe(Effect.mapError(() => protocolError("Could not update Pi Store selection")));
             // Resolve attachments before turn installation so failures cannot strand activeTurn.
             // Inject instructions through before_agent_start; wrapping user text breaks slash-command expansion.
             const compactCommand = continuation

@@ -6,6 +6,8 @@ import {
   COMPOSER_CONTEXT_KINDS,
   ComposerContextRecord,
   OrchestrationMessageContext,
+  isStoreInstallCall,
+  storeInstallSelection,
 } from "./composerContext.ts";
 
 const decodeRecord = Schema.decodeUnknownOption(ComposerContextRecord);
@@ -190,5 +192,55 @@ describe("ReviewCommentContextRecord", () => {
       filePath,
     });
     expect(Option.getOrThrow(decoded)).toMatchObject({ kind: "review-comment", filePath });
+  });
+});
+
+describe("storeInstallSelection", () => {
+  const context = (payload: Record<string, unknown>) =>
+    decodeContext({
+      version: 1,
+      records: [{ ...base, kind: "app-view", label: "Canvas", payload }],
+    });
+  const get = { mod: true, installAppId: "canvas", installTool: "agent_native_app_get" };
+
+  it("allows only the call the person chose", () => {
+    const selection = storeInstallSelection(context(get));
+    const canvas = { app: "canvas", action: "get" };
+    expect(isStoreInstallCall(selection, "agent_native_app_get", canvas)).toBe(true);
+    expect(
+      isStoreInstallCall(selection, "agent_native_app_get", { action: "get", app: "canvas" }),
+    ).toBe(true);
+    for (const [tool, input] of [
+      ["agent_native_app_get", { app: "notes", action: "get" }],
+      ["agent_native_app_get", { app: "canvas", action: "open" }],
+      ["agent_native_app_get", { ...canvas, extra: true }],
+      ["agent_native_app_get", { app: "canvas" }],
+      ["agent_native_app_get", undefined],
+      ["agent_native_app_call", canvas],
+    ] as const) {
+      expect(isStoreInstallCall(selection, tool, input)).toBe(false);
+    }
+    expect(isStoreInstallCall(undefined, "agent_native_app_get", canvas)).toBe(false);
+  });
+
+  it("covers the chosen mods and no others", () => {
+    const selection = storeInstallSelection(
+      context({ ...get, installTool: "app_install_mod", installMods: ["a", "b"] }),
+    );
+    const call = (mods: string[]) =>
+      isStoreInstallCall(selection, "app_install_mod", { app: "canvas", mods });
+    expect(call(["a", "b"])).toBe(true);
+    expect(call(["a", "b", "c"])).toBe(false);
+    expect(call(["a", "c"])).toBe(false);
+  });
+
+  it("ignores app data, repairs and imports", () => {
+    expect(storeInstallSelection(undefined)).toBeUndefined();
+    expect(storeInstallSelection(context({ data: get }))).toBeUndefined();
+    expect(storeInstallSelection(context({ mod: true, installAppId: "canvas" }))).toBeUndefined();
+    expect(
+      storeInstallSelection(context({ ...get, installTool: "app_install_mod" })),
+    ).toBeUndefined();
+    expect(storeInstallSelection(context({ ...get, installAppId: "../x" }))).toBeUndefined();
   });
 });

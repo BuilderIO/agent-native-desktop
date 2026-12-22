@@ -9,6 +9,7 @@ import * as ClaudeSdk from "@anthropic-ai/claude-agent-sdk";
 import { beforeEach, vi } from "vite-plus/test";
 
 import type {
+  CanUseTool,
   ElicitationRequest,
   ElicitationResult,
   Query as ClaudeQuery,
@@ -4823,7 +4824,7 @@ describe("ClaudeAdapterV2 background wake turns", () => {
       turn: Effect.Success<ReturnType<typeof openPlanTurn>>,
       toolName: string,
       toolInput: Record<string, unknown>,
-      options?: { toolUseID: string; agentID?: string },
+      options?: Pick<Parameters<CanUseTool>[2], "toolUseID" | "agentID" | "matchedAskRule">,
     ) {
       const decision = yield* Effect.promise(() =>
         turn.canUseTool(toolName, toolInput, {
@@ -4831,6 +4832,9 @@ describe("ClaudeAdapterV2 background wake turns", () => {
           toolUseID: options?.toolUseID ?? "tool-plan-write",
           requestId: "request-plan-write",
           ...(options?.agentID === undefined ? {} : { agentID: options.agentID }),
+          ...(options?.matchedAskRule === undefined
+            ? {}
+            : { matchedAskRule: options.matchedAskRule }),
         }),
       ).pipe(Effect.forkScoped);
       const first = yield* Effect.raceFirst(
@@ -4882,6 +4886,68 @@ describe("ClaudeAdapterV2 background wake turns", () => {
             assert.equal(result.toolUseID, "tool-plan-write");
           }
         }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
+    );
+
+    it.effect.each([
+      { name: "the app chosen with Get", app: "zen", asks: false },
+      { name: "another app", app: "brave", asks: true },
+      { name: "a subagent", app: "zen", agentID: "child-worker", asks: true },
+      { name: "a rule that asks for the tool", app: "zen", askRule: true, asks: true },
+      { name: "Plan mode", app: "zen", interactionMode: "plan", asks: true },
+    ] as const)("Get approves only its own installer call: $name", (test) =>
+      Effect.gen(function* () {
+        const harness = yield* makeWakeHarness;
+        const interactionMode = "interactionMode" in test ? test.interactionMode : "default";
+        const input = makeClaudeTestTurnInput({
+          threadId: harness.threadId,
+          providerThread: harness.providerThread,
+          now: yield* DateTime.now,
+          attemptId: RunAttemptId.make("attempt-claude-get"),
+          text: "Get Zen.",
+          attachments: [],
+          runtimePolicy: ProviderAdapter.ProviderAdapterV2RuntimePolicy.make({
+            runtimeMode: "approval-required",
+            interactionMode,
+            cwd: "/workspace",
+          }),
+        });
+        yield* harness.runtime.startTurn({
+          ...input,
+          storeInstall: { tool: "agent_native_app_get", input: { app: "zen", action: "get" } },
+          appThread: { ...input.appThread, runtimeMode: "approval-required", interactionMode },
+        });
+        const canUseTool = harness.getOpenedOptions()?.canUseTool;
+        assert.isDefined(canUseTool);
+        const { first } = yield* requestWrite(
+          { ...harness, canUseTool: canUseTool! },
+          "mcp__t3-code__agent_native_app_get",
+          { app: test.app, action: "get" },
+          {
+            toolUseID: "tool-get",
+            ...("agentID" in test ? { agentID: test.agentID } : {}),
+            ...("askRule" in test
+              ? {
+                  matchedAskRule: {
+                    source: "userSettings" as const,
+                    toolName: "mcp__t3-code__agent_native_app_get",
+                  },
+                }
+              : {}),
+          },
+        );
+        assert.equal(first.type, test.asks ? "request" : "decision");
+        if (first.type === "decision") assert.equal(first.result?.behavior, "allow");
+      }).pipe(
+        Effect.scoped,
+        Effect.provide(
+          Layer.mergeAll(
+            IdAllocator.layer,
+            McpProviderSessions.layer,
+            NodeServices.layer,
+            NodeCrypto.layer,
+          ),
+        ),
+      ),
     );
 
     it.effect("denies Plan writes without asking when approvals are never allowed", () =>

@@ -750,15 +750,14 @@ async function dispatch(
   }
   const { appId } = session;
   const tool = item.modId ? "app_install_mod" : "agent_native_app_get";
+  const mods = item.modId
+    ? (item.members?.flatMap((member) => member.modId ?? []) ?? [item.modId])
+    : undefined;
   const action = session.repository
     ? "agent_native_app_import_github " + JSON.stringify({ repo: session.repository.repo })
     : tool +
       " " +
-      JSON.stringify(
-        item.modId
-          ? { app: appId, mods: item.members?.map((member) => member.modId) ?? [item.modId] }
-          : { app: appId, action: "get" },
-      );
+      JSON.stringify(item.modId ? { app: appId, mods } : { app: appId, action: "get" });
   const repairing = item.repair;
   const context = modContext(
     item.name,
@@ -792,6 +791,8 @@ async function dispatch(
     ].join(" "),
     session.appId,
     session.repository || repairing ? undefined : tool,
+    undefined,
+    session.repository || repairing ? undefined : mods,
   );
   const messageId = newMessageId();
   item.connection = session.connection;
