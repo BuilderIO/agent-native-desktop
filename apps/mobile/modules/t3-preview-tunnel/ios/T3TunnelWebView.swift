@@ -16,7 +16,7 @@ final class T3TunnelWebView: ExpoView, WKNavigationDelegate {
   private var environmentId: String?
   private var proxy: T3EnvironmentProxy?
 
-  static func removeUnpaired(_ paired: Set<String>) {
+  @MainActor static func removeUnpaired(_ paired: Set<String>) {
     T3EnvironmentProxy.removeUnpaired(paired)
   }
 
@@ -307,7 +307,7 @@ private final class T3EnvironmentProxy {
   private var app: T3KeptApp?
   private var mac: String?
 
-  static func removeUnpaired(_ paired: Set<String>) {
+  @MainActor static func removeUnpaired(_ paired: Set<String>) {
     for page in pages.allObjects {
       guard let mac = page.mac, !paired.contains(mac) else { continue }
       page.listener?.stop()

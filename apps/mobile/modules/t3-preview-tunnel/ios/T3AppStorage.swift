@@ -37,6 +37,8 @@ actor T3AppStorage {
     where !valid.contains(dir.lastPathComponent) {
       try fm.removeItem(at: dir)
     }
+    // Also discard a partial download left by a terminated process.
+    _ = try used()
   }
 
   private func used() throws -> Int {

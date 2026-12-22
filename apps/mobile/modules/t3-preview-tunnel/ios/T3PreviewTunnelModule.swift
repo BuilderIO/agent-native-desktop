@@ -10,8 +10,8 @@ public final class T3PreviewTunnelModule: Module {
     }
 
     AsyncFunction("syncPhoneApps") { (macs: [String]) async throws in
-      try await T3AppStorage.shared.reconcile(macs)
       await MainActor.run { T3TunnelWebView.removeUnpaired(Set(macs)) }
+      try await T3AppStorage.shared.reconcile(macs)
     }
 
     AsyncFunction("phoneAppVersion") { (mac: String, id: String) -> String? in
