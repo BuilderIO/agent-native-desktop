@@ -158,7 +158,11 @@ async function time(triple) {
     times.push(performance.now() - before);
   }
   times.sort((a, b) => a - b);
-  return { median: Math.round(times[20]), p95: Math.round(times[37]), worst: Math.round(times[39]) };
+  return {
+    median: Math.round(times[20]),
+    p95: Math.round(times[37]),
+    worst: Math.round(times[39]),
+  };
 }
 
 const before = performance.now();
