@@ -35,7 +35,7 @@ import {
 import { newMessageId } from "~/lib/utils";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { readPrimaryEnvironmentId } from "~/state/environments";
-import { environmentServerConfigsAtom } from "~/state/server";
+import { environmentServerConfigsAtom, serverEnvironment } from "~/state/server";
 import {
   threadEnvironment,
   environmentThreadDetails,
@@ -902,16 +902,26 @@ async function dispatch(
     // an actionable prerequisite one follow-up turn, never another native call.
     if (item.repair && !repairing && !item.claimed && !failure && !signal.aborted)
       return await dispatch(session, item, signal);
+    const projection = appAtomRegistry.get(atom)?.projection;
+    const run = projection?.runs.find((r) => r.userMessageId === messageId);
+    const items = projection?.turnItems.filter(
+      (entry) => entry.runId === run?.id && entry.type !== "user_message",
+    );
+    const error = items?.findLast((entry) => entry.type === "error")?.failure;
+    // A saved sign-in can look connected until its first request is refused.
+    if (
+      failure &&
+      error?.code === "api_error_401" &&
+      !item.claimed &&
+      !item.repair &&
+      !signal.aborted
+    ) {
+      await recheckConnection(session, signal);
+    }
     if (!authorized(session) && !item.claimed && !item.repair && !signal.aborted) {
       return await reconnect(session, item, signal);
     }
-    const projection = appAtomRegistry.get(atom)?.projection;
     if (failure && !item.claimed && !item.repair && !signal.aborted) {
-      const run = projection?.runs.find((r) => r.userMessageId === messageId);
-      const items = projection?.turnItems.filter(
-        (entry) => entry.runId === run?.id && entry.type !== "user_message",
-      );
-      const error = items?.findLast((entry) => entry.type === "error")?.failure;
       // Retry only an explicitly transient, otherwise empty Get. Never replay
       // a tool, an approval, a provider cooldown or a newer user's request.
       if (
@@ -935,7 +945,6 @@ async function dispatch(
         item.firstRecovery ??= "provider_retry";
         return await dispatch(session, item, signal, true);
       }
-      // A saved sign-in can look connected until its first request is refused.
       item.failureCategory =
         error?.code === "api_error_401"
           ? "auth"
@@ -1018,6 +1027,27 @@ async function pause(
   signal.removeEventListener("abort", item.proceed);
   item.proceed = undefined;
   for (const member of item.members ?? []) member.proceed = undefined;
+}
+
+/** Asks the provider again, so a refused sign-in stops showing as connected everywhere. */
+async function recheckConnection(session: Session, signal: AbortSignal) {
+  const environmentId = session.ref?.environmentId;
+  const instanceId = session.model?.instanceId;
+  if (!environmentId || !instanceId) return;
+  await runAtomCommand(
+    appAtomRegistry,
+    serverEnvironment.refreshProviders,
+    // Only a model refresh skips the provider's cached sign-in answer.
+    { environmentId, input: { instanceId, refreshModels: true } },
+    { reportFailure: false },
+  );
+  await waitForAtomValue({
+    registry: appAtomRegistry,
+    atom: environmentServerConfigsAtom,
+    predicate: () => !authorized(session),
+    signal,
+    timeoutMs: 2_000,
+  });
 }
 
 async function reconnect(session: Session, item: Item, signal: AbortSignal) {

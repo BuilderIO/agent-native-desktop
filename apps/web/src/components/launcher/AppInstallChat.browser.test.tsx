@@ -12,7 +12,7 @@ import { EnvironmentId, ThreadId, type TelemetryTrackInput } from "@t3tools/cont
 import { Atom } from "effect/reactivity";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { environmentThreadDetails, environmentThreadShells } from "~/state/threads";
-import { environmentServerConfigsAtom } from "~/state/server";
+import { environmentServerConfigsAtom, serverEnvironment } from "~/state/server";
 import { primaryEnvironmentIdAtom } from "~/state/primaryEnvironment";
 import {
   addChatSidebarTab,
@@ -90,6 +90,17 @@ vi.mock("./modJobGateway", () => ({
 }));
 vi.mock("./modAppChat", () => ({ openModChat }));
 vi.mock("./useSourceChat", () => ({ useSourceChat: () => vi.fn() }));
+const refreshProviders = vi.hoisted(() => vi.fn());
+vi.mock("@t3tools/client-runtime/state/runtime", async (original) => {
+  const actual = await original<typeof import("@t3tools/client-runtime/state/runtime")>();
+  const runAtomCommand: typeof actual.runAtomCommand = (registry, command, input, ...rest) => {
+    if ((command as unknown) !== serverEnvironment.refreshProviders)
+      return actual.runAtomCommand(registry, command, input, ...rest);
+    refreshProviders(input);
+    return Promise.resolve({ _tag: "Success", value: undefined } as never);
+  };
+  return { ...actual, runAtomCommand };
+});
 const waiting = vi.hoisted(() => ({ threadId: "", hasPendingApprovals: false }));
 vi.mock("~/state/entities", async (original) => {
   const actual = await original<typeof import("~/state/entities")>();
@@ -871,6 +882,56 @@ it("cancels skipped setup permanently and reconnects a signed-out turn without l
   expect(drafts.getComposerDraft(thread)?.prompt).toBe("Keep my notes");
   drafts.setPrompt(thread, "");
 });
+
+it.each(["reconnects", "dismisses"])(
+  "rechecks a refused sign-in that still shows as connected, then %s",
+  async (choice) => {
+    using capture = captureInstalls();
+    using _agent = setupAgent();
+    const thread = nextThread();
+    createThread.mockResolvedValue(thread);
+    refreshProviders.mockImplementationOnce(() => {
+      connected = false;
+    });
+    await using screen = await render(<View id="pireel" />);
+    await screen.getByRole("button", { name: "Get Pireel" }).click();
+    await vi.waitFor(() => expect(sendTurn).toHaveBeenCalledOnce());
+    await screen.rerender(<Timeline thread={thread} />);
+    end(thread.threadId, "failed", [], "provider_error", "api_error_401");
+    await screen.getByRole("button", { name: "Connect AI" }).click();
+    await vi.waitFor(() => expect(readConnectAi()).toBeTruthy());
+    expect(refreshProviders).toHaveBeenCalledExactlyOnceWith({
+      environmentId: local,
+      input: { instanceId: model.instanceId, refreshModels: true },
+    });
+    expect(sendTurn).toHaveBeenCalledOnce();
+
+    if (choice === "dismisses") {
+      closeConnectAi();
+      await vi.waitFor(() => expect(capture.events.at(-1)?.event).toBe("install_cancelled"));
+      connected = true;
+      completeConnectAi("chatgpt", model);
+      expect(sendTurn).toHaveBeenCalledOnce();
+      expect(source).not.toHaveBeenCalled();
+      return;
+    }
+    connected = true;
+    completeConnectAi("chatgpt", model);
+    await vi.waitFor(() => expect(sendTurn).toHaveBeenCalledTimes(2));
+    expect(createThread).toHaveBeenCalledOnce();
+    source.mockResolvedValue({ saved: true });
+    await acquireFromChat(thread, "pireel", "get", () => false);
+    end(thread.threadId);
+    await vi.waitFor(() =>
+      expect(capture.events.at(-1)?.properties).toMatchObject({
+        installRecovery: "reconnect",
+        installAttempts: "once",
+      }),
+    );
+    expect(source).toHaveBeenCalledOnce();
+    expect(sendTurn).toHaveBeenCalledTimes(2);
+  },
+);
 
 it("keeps a missing foreground guest distinct from an intentional background install", async () => {
   using _agent = setupAgent();
