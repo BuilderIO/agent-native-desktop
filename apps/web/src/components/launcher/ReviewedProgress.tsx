@@ -8,6 +8,14 @@ import { observeVisibleAnimation } from "~/lib/visibleAnimation";
 import { Button } from "../ui/button";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 
+/** What the agent needs from the person before it can go on. */
+export function useWaitingOnYou(chat: ScopedThreadRef | undefined) {
+  const gt = useGT();
+  const shell = useQuietThreadShell(chat ?? null);
+  if (shell?.hasPendingApprovals) return gt`Waiting for approval`;
+  if (shell?.hasPendingUserInput) return gt`Waiting for your answer`;
+}
+
 /** The Store and the conversation follow the same agent, including requests for input. */
 export function useRepairPhase(
   chat: ScopedThreadRef | undefined,
@@ -15,11 +23,10 @@ export function useRepairPhase(
   stopping = false,
 ) {
   const gt = useGT();
-  const shell = useQuietThreadShell(stopping ? null : (chat ?? null));
+  const waiting = useWaitingOnYou(stopping ? undefined : chat);
   if (stopping) return gt`Stopping…`;
   if (!chat) return;
-  if (shell?.hasPendingApprovals) return gt`Waiting for approval`;
-  if (shell?.hasPendingUserInput) return gt`Waiting for your answer`;
+  if (waiting) return waiting;
   return applying ? gt`Applying the fix` : gt`Resolving conflict with agent`;
 }
 

@@ -1974,6 +1974,8 @@ async function acquireCatalogApp(
   if (signal?.aborted) return { status: "declined" as const, detail: app.name };
   if (outcome === "busy") return { status: "busy" as const };
   if (issue) return { status: "failed" as const, detail: issue };
+  // The app's tab stays selected after a failed Open, so check this before calling it opened.
+  if (outcome === "failed") return { status: "failed" as const, detail: session.error ?? "" };
   if (outcome === "superseded" || outcome === "declined")
     return { status: outcome, detail: app.name };
   if (
@@ -2731,6 +2733,7 @@ export async function acquire(
           : reason,
       retry: () => void acquire(app, input, modId, true),
     });
+    return "failed" as const;
   } finally {
     finishGet?.(getOutcome, errorCategory);
     if (opening && session.opening === opening) patch({ opening: null });

@@ -81,6 +81,7 @@ type Item = {
   firstRecovery?: InstallRecovery;
   failureCategory?:
     | OrchestrationV2ProviderFailureClass
+    | "auth"
     | "timeout"
     | "provider_turn"
     | "install_thread"
@@ -934,7 +935,13 @@ async function dispatch(
         item.firstRecovery ??= "provider_retry";
         return await dispatch(session, item, signal, true);
       }
-      item.failureCategory = error && error.class !== "unknown" ? error.class : "provider_turn";
+      // A saved sign-in can look connected until its first request is refused.
+      item.failureCategory =
+        error?.code === "api_error_401"
+          ? "auth"
+          : error && error.class !== "unknown"
+            ? error.class
+            : "provider_turn";
       return false;
     }
     // A small model may look for the app among open workspaces, or just
@@ -1044,6 +1051,11 @@ export function pendingAppInstall(appId: string, includeSetup = false) {
   const session = activeSession(appId);
   const item = session?.snapshot?.items.find((entry) => !entry.modId && pending(entry));
   return includeSetup || session?.ref ? item : undefined;
+}
+
+/** Stable until the install moves to another thread, so a view can follow the agent's requests. */
+export function pendingInstallThread(appId: string) {
+  return activeSession(appId)?.ref;
 }
 
 export async function resolveAppInstallThread(appId: string) {

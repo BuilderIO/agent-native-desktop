@@ -3,9 +3,14 @@ import { useGT } from "gt-react";
 import { useSyncExternalStore, type ComponentProps } from "react";
 import { MessageCircleIcon } from "lucide-react";
 import { Button } from "../ui/button";
-import { pendingAppInstall, resolveAppInstallThread, subscribeInstalls } from "./installSession";
+import {
+  pendingAppInstall,
+  pendingInstallThread,
+  resolveAppInstallThread,
+  subscribeInstalls,
+} from "./installSession";
 import { openModChat } from "./modAppChat";
-import { ReviewedProgress } from "./ReviewedProgress";
+import { ReviewedProgress, useWaitingOnYou } from "./ReviewedProgress";
 
 export function usePendingAppInstall(id: string | undefined, includeSetup = false) {
   return useSyncExternalStore(subscribeInstalls, () =>
@@ -27,7 +32,10 @@ export function AppGetProgress({
   const gt = useGT();
   const router = useRouter();
   const item = usePendingAppInstall(appId);
-  const label = gt`View progress`;
+  const waiting = useWaitingOnYou(
+    useSyncExternalStore(subscribeInstalls, () => pendingInstallThread(appId)),
+  );
+  const label = waiting ?? gt`View progress`;
   return (
     <span
       data-get-progress=""
@@ -37,7 +45,7 @@ export function AppGetProgress({
           : "inline-flex flex-row-reverse items-center gap-1"
       }
     >
-      <ReviewedProgress {...props} />
+      <ReviewedProgress {...props} label={waiting ?? props.label} />
       {item && (
         <Button
           variant="ghost-muted"

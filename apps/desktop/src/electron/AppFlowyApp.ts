@@ -242,7 +242,8 @@ export function createAppFlowyApp(root: string, supported: boolean, runner: AppF
     if (cached && cached.mtimeMs === mtimeMs) return cached;
     const result = await verifyCodeSignature(appPath, runner);
     const entry = { mtimeMs, ...result };
-    signatureCache.set(appPath, entry);
+    // A failed check can be momentary, so only a pass is worth remembering.
+    if (result.verified) signatureCache.set(appPath, entry);
     return entry;
   }
 
