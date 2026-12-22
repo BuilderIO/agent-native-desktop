@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- The desktop cache streams verified zip entries directly into Electron responses.
+// oxlint-disable effecttsgo/node-builtin-import -- The desktop cache streams verified zip entries directly into Electron responses.
 import { isSourceEditableEditor } from "@agent-native/shell/editorSources";
 import { isOpenDesignBackendPath } from "./OpenDesignRuntime.ts";
 import { PRESENTON_FRAME_HEADER, presentonRequestGate } from "./PosthogRequestGate.ts";
@@ -530,7 +530,7 @@ async function download(
 ) {
   const timeout = AbortSignal.timeout(120_000);
   const signal = cancel ? AbortSignal.any([timeout, cancel]) : timeout;
-  // @effect-diagnostics-next-line globalFetch:off -- Stream the public release without Electron session cookies.
+  // oxlint-disable-next-line effecttsgo/global-fetch -- Stream the public release without Electron session cookies.
   const response = await fetch(release.url, {
     credentials: "omit",
     signal,
@@ -590,7 +590,7 @@ const photoFontDigest = "258d7156c165f2ff774b6efee637c22c3b950de0d8a10e501137061
 const photoFontManifest = `BIZ UDPGothic | Regular | ${photoFont} | Jpan,Hans,Latn | OFL-1.1 | fonts/biz-ud-pgothic/OFL.txt | ${photoFontDigest} | https://github.com/googlefonts/morisawa-biz-ud-gothic/tree/18934af56b9c003ca58c54bffbf226848cb11032\n`;
 
 async function upstreamPhotoFont(signal: AbortSignal) {
-  // @effect-diagnostics-next-line globalFetch:off -- Download the pinned fallback font without session cookies.
+  // oxlint-disable-next-line effecttsgo/global-fetch -- Download the pinned fallback font without session cookies.
   const response = await fetch(
     "https://raw.githubusercontent.com/storytold/craft-fonts/cc9269cd8d8258785dac603fba3122e5d2556795/" +
       photoFont,
@@ -728,17 +728,21 @@ export function createLauncherPackages(
           if (error.path === directory && error.code === "EEXIST")
             throw new Error(
               `A file named "${id}" blocks installation. Move it out of launcher-packages and try again.`,
+              { cause: error },
             );
           throw new Error(
             "Check for conflicting files or folders in launcher-packages and try again.",
+            { cause: error },
           );
         case "ENOSPC":
         case "EDQUOT":
-          throw new Error("Free up disk space and try again.");
+          throw new Error("Free up disk space and try again.", { cause: error });
         case "EACCES":
         case "EPERM":
         case "EROFS":
-          throw new Error("Check write permissions for the app folder and try again.");
+          throw new Error("Check write permissions for the app folder and try again.", {
+            cause: error,
+          });
         default:
           throw error;
       }

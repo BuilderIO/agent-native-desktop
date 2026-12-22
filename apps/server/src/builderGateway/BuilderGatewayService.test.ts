@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - A loopback request stands in for the browser redirect.
+// oxlint-disable effecttsgo/node-builtin-import -- A loopback request stands in for the browser redirect.
 import * as NodeHttp from "node:http";
 
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";

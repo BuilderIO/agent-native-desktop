@@ -1,7 +1,7 @@
 // The built-bundle guard needs its own guard: it must catch what actually shipped in 0.2.297 (another project's URLs,
 // vendor org, product name, public domain) and it must not fire on our own attribution, our own repo, a loopback URL
 // that happens to contain our internal identifier, or the internal `@t3tools/*` package scope.
-// @effect-diagnostics nodeBuiltinImport:off
+// oxlint-disable effecttsgo/node-builtin-import -- boundary requires this outside Effect
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";

@@ -94,7 +94,7 @@ async function acknowledge(contents: Electron.WebContents, script: string) {
     return await Promise.race([
       contents.executeJavaScript(script),
       new Promise<never>((_, reject) => {
-        // @effect-diagnostics-next-line globalTimers:off -- Bound the Electron guest callback outside any Effect runtime.
+        // oxlint-disable-next-line effecttsgo/global-timers -- Bound the Electron guest callback outside any Effect runtime.
         timer = setTimeout(() => reject(new Error("Guest did not respond.")), 3000);
       }),
     ]);

@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Declarative launch manifest for pinned upstream coder/code-server.
+// oxlint-disable effecttsgo/node-builtin-import -- Declarative launch manifest for pinned upstream coder/code-server.
 import { codeServerMods } from "../../../../../agent-native/upstream/packages/mods/desktop/localWeb/codeServerMods.ts";
 export {
   prepareAskSelection,

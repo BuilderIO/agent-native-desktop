@@ -73,7 +73,7 @@ export function closeGuest(guest: WebContents): Promise<boolean> {
     const destroyed = () => finish(true);
     // Do not preventDefault here: that would override the page's veto.
     const blocked = () => finish(false);
-    // @effect-diagnostics-next-line globalTimers:off - Bound a native Electron event pair outside the Effect runtime.
+    // oxlint-disable-next-line effecttsgo/global-timers -- Bound a native Electron event pair outside the Effect runtime.
     const timer = setTimeout(() => finish(false), 5_000);
     guest.once("destroyed", destroyed);
     guest.once("will-prevent-unload", blocked);

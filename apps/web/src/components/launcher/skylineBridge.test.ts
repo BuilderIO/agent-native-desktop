@@ -134,7 +134,7 @@ describe("skylineBridge", () => {
       deliver: mention,
     } as SkylineRoster;
     const { asked, connect } = setup({ roster: () => roster });
-    connect().postMessage({ type: "request", id: "r1", prompt: "hello" });
+    connect().postMessage({ type: "request", id: "r1", prompt: "hello" }, []);
     await flush();
     expect(asked).toHaveLength(1);
     expect(mention).not.toHaveBeenCalled();
@@ -179,7 +179,7 @@ describe("skylineBridge", () => {
 
     const offline = setup({}, false);
     const offlinePort = offline.connect();
-    offlinePort.postMessage({ type: "request", id: "d", prompt: "hi" });
+    offlinePort.postMessage({ type: "request", id: "d", prompt: "hi" }, []);
     await flush();
     expect(offline.asked).toHaveLength(0);
     expect(offline.received.at(-1)).toEqual({ type: "reply", id: "d" });

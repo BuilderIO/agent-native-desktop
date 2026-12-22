@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Test the packaged app directory and archive layout.
+// oxlint-disable effecttsgo/node-builtin-import -- Test the packaged app directory and archive layout.
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as NodeCrypto from "node:crypto";
 import * as NodeEvents from "node:events";

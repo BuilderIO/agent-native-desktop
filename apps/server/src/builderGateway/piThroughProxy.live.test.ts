@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - Spawns the real pi binary against a loopback proxy.
+// oxlint-disable effecttsgo/node-builtin-import -- Spawns the real pi binary against a loopback proxy.
 /**
  * Opt-in receipt: a real `pi` binary runs one tool call through the proxy against a
  * scripted gateway. No Builder credentials and no real gateway call are involved.

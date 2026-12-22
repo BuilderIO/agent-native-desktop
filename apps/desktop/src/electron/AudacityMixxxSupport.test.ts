@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Synthetic bundles and disposable private homes exercise the desktop launch boundary.
+// oxlint-disable effecttsgo/node-builtin-import -- Synthetic bundles and disposable private homes exercise the desktop launch boundary.
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";

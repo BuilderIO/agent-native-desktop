@@ -215,7 +215,7 @@ const make = Effect.gen(function* () {
   // One native request at a time; the slot is a promise so unload waits for it.
   let activeOperation: Promise<unknown> | undefined;
   let closing = false;
-  // @effect-diagnostics-next-line abortControllerInEffect:off - Cached native workers must also stop on service shutdown.
+  // oxlint-disable-next-line effecttsgo/abort-controller-in-effect -- Cached native workers must also stop on service shutdown.
   const lifetime = new AbortController();
   let unloadTimeout: SpeechModelUnloadTimeout = "min_15";
 
@@ -748,7 +748,7 @@ const make = Effect.gen(function* () {
     const operation = "streaming transcription";
     yield* requireSupported;
     const released = Promise.withResolvers<void>();
-    // @effect-diagnostics-next-line abortControllerInEffect:off - Stream cancellation must abort native work independently of the caller fiber.
+    // oxlint-disable-next-line effecttsgo/abort-controller-in-effect -- Stream cancellation must abort native work independently of the caller fiber.
     const controller = new AbortController();
     const signal = AbortSignal.any([controller.signal, lifetime.signal]);
     let finished = false;
@@ -948,7 +948,7 @@ const make = Effect.gen(function* () {
       settings.speechAcceleration === "auto" && autoCpuModel === definition.id
         ? "cpu"
         : settings.speechAcceleration;
-    // @effect-diagnostics-next-line abortControllerInEffect:off - Closing the stream must kill a model load the caller fiber no longer awaits.
+    // oxlint-disable-next-line effecttsgo/abort-controller-in-effect -- Closing the stream must kill a model load the caller fiber no longer awaits.
     const controller = new AbortController();
     let worker: LoadedModel | undefined;
     yield* Effect.addFinalizer(() =>

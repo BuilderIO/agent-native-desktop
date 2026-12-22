@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- the preview directory service stores listings in the launcher's own profile data.
+// oxlint-disable effecttsgo/node-builtin-import -- the preview directory service stores listings in the launcher's own profile data.
 /**
  * Team Mod Store client. Team mods are never "reviewed": they carry no review status and never
  * reach the one-click reviewed installer, and installing stays a manual import. The directory
@@ -83,7 +83,7 @@ export type TeamErrorCode =
   | "not-found"
   | "unavailable";
 
-// @effect-diagnostics-next-line extendsNativeError:off - thrown across the launcher bridge as a plain Error with a failure code.
+// oxlint-disable-next-line effecttsgo/extends-native-error -- thrown across the launcher bridge as a plain Error with a failure code.
 export class TeamModError extends Error {
   readonly code: TeamErrorCode;
   readonly reasons: readonly string[];
@@ -374,7 +374,7 @@ export function createDirectoryTeamService(options: {
   readonly identity: TeamAuthor;
   readonly now?: () => Date;
 }): TeamModService {
-  // @effect-diagnostics-next-line globalDate:off - the Preview directory stand-in stamps listings with wall-clock time.
+  // oxlint-disable-next-line effecttsgo/global-date -- the Preview directory stand-in stamps listings with wall-clock time.
   const now = options.now ?? (() => new Date());
   const fileFor = (key: string) => NodePath.join(options.root, `${checkedKey(key)}.json`);
   const read = async (key: string): Promise<StoredEntry> => {

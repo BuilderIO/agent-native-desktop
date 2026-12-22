@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Private Mac build tools for openDAW's npm workspace.
+// oxlint-disable effecttsgo/node-builtin-import -- Private Mac build tools for openDAW's npm workspace.
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
 import { intelMac } from "./MacToolReleases.ts";

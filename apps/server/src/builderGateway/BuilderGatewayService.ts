@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - Random sign-in nonces and the pi agent directory path are plain Node values handed to Promise-based helpers.
+// oxlint-disable effecttsgo/node-builtin-import -- Random sign-in nonces and the pi agent directory path are plain Node values handed to Promise-based helpers.
 /**
  * Owns the Builder.io connection of this server: the private key from browser sign-in, the
  * loopback proxy in front of the Builder gateway, and the managed `builder` pi instance that

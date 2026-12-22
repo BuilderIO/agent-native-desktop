@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- The manifest names files inside the pinned runtime and the private profile.
+// oxlint-disable effecttsgo/node-builtin-import -- The manifest names files inside the pinned runtime and the private profile.
 import * as NodePath from "node:path";
 import { PYTHON_SOURCE_FOLDER, pythonRuntimeEnv } from "../LocalWebPython.ts";
 import type { LocalWebManifest } from "../LocalWebManifest.ts";

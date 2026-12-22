@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Reads the pinned patches and build recipe from the repository.
+// oxlint-disable effecttsgo/node-builtin-import -- Reads the pinned patches and build recipe from the repository.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";

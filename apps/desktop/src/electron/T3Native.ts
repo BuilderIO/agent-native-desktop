@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- macOS packaging runs in the desktop main process.
+// oxlint-disable effecttsgo/node-builtin-import -- macOS packaging runs in the desktop main process.
 import { t3Guest } from "@agent-native/shell/t3Guest";
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";

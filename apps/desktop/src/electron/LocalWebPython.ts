@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- The launcher installs a pinned Python app into its own private runtime folder.
+// oxlint-disable effecttsgo/node-builtin-import -- The launcher installs a pinned Python app into its own private runtime folder.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeCrypto from "node:crypto";
 import * as NodeFSP from "node:fs/promises";
@@ -139,7 +139,9 @@ export async function installPythonPackages(
       });
   } catch (error) {
     if (signal.aborted) throw error;
-    throw new Error("Could not install the app's packages. Check your connection and try again.");
+    throw new Error("Could not install the app's packages. Check your connection and try again.", {
+      cause: error,
+    });
   } finally {
     await NodeFSP.rm(work, { recursive: true, force: true });
   }

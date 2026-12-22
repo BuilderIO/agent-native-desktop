@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - Plain file writes for a config file read by the pi binary; no Effect runtime is involved.
+// oxlint-disable effecttsgo/node-builtin-import -- Plain file writes for a config file read by the pi binary; no Effect runtime is involved.
 /**
  * Managed pi provider routing a pi instance through the proxy. The instance has its
  * own agent dir (the user's pi login stays untouched) and the proxy bearer lives in

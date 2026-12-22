@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Receipts live in a disposable profile.
+// oxlint-disable effecttsgo/node-builtin-import -- Receipts live in a disposable profile.
 import { defaultRun, type CommandRunner } from "./CommunityApps.ts";
 import { publishModRepository } from "./ModRepository.ts";
 import * as NodeFSP from "node:fs/promises";

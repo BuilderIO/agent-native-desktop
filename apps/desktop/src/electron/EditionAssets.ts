@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Both source managers verify the same immutable edition format.
+// oxlint-disable effecttsgo/node-builtin-import -- Both source managers verify the same immutable edition format.
 import * as NodeFSP from "node:fs/promises";
 import * as NodeCrypto from "node:crypto";
 import * as NodePath from "node:path";

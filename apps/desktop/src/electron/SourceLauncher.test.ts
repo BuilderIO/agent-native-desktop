@@ -3,7 +3,7 @@ import {
   agentInbox as inbox,
   browserElementPicker as picker,
 } from "./PackagedT3.ts";
-// @effect-diagnostics nodeBuiltinImport:off -- Isolate each application in a disposable profile.
+// oxlint-disable effecttsgo/node-builtin-import -- Isolate each application in a disposable profile.
 import * as NodeCrypto from "node:crypto";
 import * as NodeEvents from "node:events";
 import * as Schema from "effect/Schema";

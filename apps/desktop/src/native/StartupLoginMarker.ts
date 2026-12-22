@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- The main-process startup resolver requires persistence to finish synchronously before OS registration; asynchronous FileSystem cannot run through runSync.
+// oxlint-disable effecttsgo/node-builtin-import -- The main-process startup resolver requires persistence to finish synchronously before OS registration; asynchronous FileSystem cannot run through runSync.
 import * as NodeFS from "node:fs";
 import * as NodeCrypto from "node:crypto";
 import * as NodePath from "node:path";

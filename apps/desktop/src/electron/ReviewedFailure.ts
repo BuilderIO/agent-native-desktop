@@ -12,7 +12,7 @@ export function withFailureEvidence<E extends Error>(error: E, found: FailureEvi
   return error;
 }
 
-// @effect-diagnostics-next-line extendsNativeError:off -- Thrown by the imperative launcher and converted to a typed result at the installer boundary.
+// oxlint-disable-next-line effecttsgo/extends-native-error -- Thrown by the imperative launcher and converted to a typed result at the installer boundary.
 export class ReviewedError extends Error {
   readonly failure: ReviewedFailure;
   constructor(kind: ReviewedFailure["kind"], message: string, options?: ErrorOptions) {

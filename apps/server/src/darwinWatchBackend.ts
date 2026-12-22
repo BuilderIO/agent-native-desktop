@@ -1,5 +1,5 @@
-// @effect-diagnostics nodeBuiltinImport:off - Darwin polling watch backend avoids libuv FSEvents uv__fsevents_close stalls using async node:fs/promises lstat/readdir.
-// @effect-diagnostics globalTimers:off - Unref'd timers keep polling non-blocking and never pin process shutdown.
+// oxlint-disable effecttsgo/node-builtin-import -- Darwin polling watch backend avoids libuv FSEvents uv__fsevents_close stalls using async node:fs/promises lstat/readdir.
+// oxlint-disable effecttsgo/global-timers -- Unref'd timers keep polling non-blocking and never pin process shutdown.
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
 

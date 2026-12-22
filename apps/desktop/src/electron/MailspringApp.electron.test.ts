@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Drives the real Electron runtime against temp directories.
+// oxlint-disable effecttsgo/node-builtin-import -- Drives the real Electron runtime against temp directories.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
 import * as NodeFSP from "node:fs/promises";

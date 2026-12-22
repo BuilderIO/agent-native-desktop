@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Exercise a real Git checkout, patch rules and a scripted build for Skyline's editable source.
+// oxlint-disable effecttsgo/node-builtin-import -- Exercise a real Git checkout, patch rules and a scripted build for Skyline's editable source.
 import { editorSourceById, skylineEditorSpec } from "@agent-native/shell/editorSources";
 import { artcraftCatalog } from "@agent-native/shell/artcraftCatalog";
 import {

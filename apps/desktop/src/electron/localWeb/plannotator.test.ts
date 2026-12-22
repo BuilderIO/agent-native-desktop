@@ -1,4 +1,3 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Exercise the injected scripts in a separate page context.
 import * as NodeVM from "node:vm";
 import { afterEach, expect, it, vi } from "vite-plus/test";
 import {

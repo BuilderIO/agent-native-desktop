@@ -1,4 +1,4 @@
-// @effect-diagnostics globalTimers:off nodeBuiltinImport:off -- the proof harness schedules retries and reads argv outside the Effect runtime.
+// oxlint-disable effecttsgo/global-timers, effecttsgo/node-builtin-import -- the proof harness schedules retries and reads argv outside the Effect runtime.
 import { app, autoUpdater, BrowserWindow, globalShortcut, powerMonitor } from "electron";
 
 import { createRelayProof } from "../../apps/desktop/src/preview/RelayProof";

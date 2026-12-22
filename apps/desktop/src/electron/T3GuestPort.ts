@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- This function also runs in the generated standalone bootstrap.
+// oxlint-disable effecttsgo/node-builtin-import -- This function also runs in the generated standalone bootstrap.
 import type * as NodeFSP from "node:fs/promises";
 import type * as NodeNet from "node:net";
 import type * as NodePath from "node:path";

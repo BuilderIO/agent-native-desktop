@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Tests exercise temp directories, stdio streams, and loopback HTTP.
+// oxlint-disable effecttsgo/node-builtin-import -- Tests exercise temp directories, stdio streams, and loopback HTTP.
 import { resolveDesktopAppControlAddress } from "@t3tools/shared/desktopAppControl";
 import * as NodeEvents from "node:events";
 import * as NodeFSP from "node:fs/promises";
@@ -176,7 +176,7 @@ describe("Experimental unified host MCP Apps connector", () => {
     });
     const httpServer = await core.startHttp(0);
     try {
-      // @effect-diagnostics-next-line globalFetch:off -- Loopback HTTP connector test.
+      // oxlint-disable-next-line effecttsgo/global-fetch -- Loopback HTTP connector test.
       const res = await fetch(httpServer.url, {
         method: "POST",
         headers: { "Content-Type": "application/json" },

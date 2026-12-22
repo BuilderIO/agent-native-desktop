@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Node test fixtures verify the packaged Builder.io runtime layout without running Effect fibers.
+// oxlint-disable effecttsgo/node-builtin-import -- Node test fixtures verify the packaged Builder.io runtime layout without running Effect fibers.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";

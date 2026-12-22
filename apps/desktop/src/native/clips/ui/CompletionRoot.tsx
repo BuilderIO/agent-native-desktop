@@ -1,4 +1,4 @@
-// @effect-diagnostics globalTimers:off - the copy announcement pause is a plain UI timer, not an Effect service.
+// oxlint-disable effecttsgo/global-timers -- the copy announcement pause is a plain UI timer, not an Effect service.
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { bridge } from "./controller.ts";
 import { completionActionCopy } from "./i18n/completion-en-US.ts";

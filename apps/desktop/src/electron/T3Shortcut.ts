@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- This macOS boundary compiles a local applet in the account's Applications folder.
+// oxlint-disable effecttsgo/node-builtin-import -- This macOS boundary compiles a local applet in the account's Applications folder.
 import * as NodeFS from "node:fs";
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";

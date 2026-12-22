@@ -1257,20 +1257,26 @@ it.each(["excalidraw", "figcraft", "photocraft", "photo-copy-1"])(
         // FigCraft publishes the resulting canvas after the successful edit result.
         // Use the next selection message on the same port as a delivery barrier.
         const publishCanvas = async (revision: string, sameSnapshot = false) => {
-          port!.postMessage({
-            type: "canvas",
-            target: target.slice(0, -1) + revision,
-            sameSnapshot,
-          });
-          port!.postMessage({
-            type: "selection",
-            item: { id: revision, documentId: "1", title: "Home", kind: "layer", metadata: {} },
-          });
+          port!.postMessage(
+            {
+              type: "canvas",
+              target: target.slice(0, -1) + revision,
+              sameSnapshot,
+            },
+            [],
+          );
+          port!.postMessage(
+            {
+              type: "selection",
+              item: { id: revision, documentId: "1", title: "Home", kind: "layer", metadata: {} },
+            },
+            [],
+          );
           await vi.waitFor(() => expect(currentAppSelection("editor:figcraft")?.id).toBe(revision));
         };
         await publishCanvas("3");
         const beforeHide = payload()?.createTarget;
-        port!.postMessage({ type: "canvas", target: null, sameSnapshot: true });
+        port!.postMessage({ type: "canvas", target: null, sameSnapshot: true }, []);
         await publishCanvas("4", true);
         expect(await apply(beforeHide)).toBe(false);
         const correction = payload()?.createTarget;
@@ -1311,16 +1317,19 @@ it.each(["excalidraw", "figcraft", "photocraft", "photo-copy-1"])(
         expect(sent).toHaveLength(3);
         const imageRef = "11234567-abcd-4000-8012-123456789012";
         const selectImage = async (id: string) => {
-          port!.postMessage({
-            type: "selection",
-            item: {
-              id,
-              documentId: "1",
-              title: "Photo",
-              kind: "rectangle",
-              metadata: { count: 2, imageRefs: id + "=" + imageRef },
+          port!.postMessage(
+            {
+              type: "selection",
+              item: {
+                id,
+                documentId: "1",
+                title: "Photo",
+                kind: "rectangle",
+                metadata: { count: 2, imageRefs: id + "=" + imageRef },
+              },
             },
-          });
+            [],
+          );
           await vi.waitFor(() => expect(currentAppSelection("editor:figcraft")?.id).toBe(id));
         };
         await selectImage("10");
@@ -1718,10 +1727,13 @@ describe("a create target across a mid-turn reload", () => {
     );
   // A guest message is handled in order: once the marker lands, the canvas before it has too.
   const settle = async (mounted: { port?: MessagePort | undefined }, id: string) => {
-    mounted.port!.postMessage({
-      type: "selection",
-      item: { id, documentId: "board", kind: "rectangle", title: "Box", metadata: {} },
-    });
+    mounted.port!.postMessage(
+      {
+        type: "selection",
+        item: { id, documentId: "board", kind: "rectangle", title: "Box", metadata: {} },
+      },
+      [],
+    );
     await vi.waitFor(() => expect(currentAppSelection(key)?.id).toBe(id));
   };
   const prepare = async (thread: string) => {
@@ -1747,7 +1759,10 @@ describe("a create target across a mid-turn reload", () => {
   };
   const cleanup = () => {
     vi.useRealTimers();
-    for (const mounted of mounts.splice(0)) (mounted.stop(), mounted.port?.close());
+    for (const mounted of mounts.splice(0)) {
+      mounted.stop();
+      mounted.port?.close();
+    }
     setEditor(null);
   };
   const scenario = (name: string, run: () => Promise<void>) =>
@@ -1771,10 +1786,13 @@ describe("a create target across a mid-turn reload", () => {
     second.stop();
     const third = mount();
     third.port!.postMessage({ type: "canvas", target, fingerprint: "2:1a2b" }, []);
-    third.port!.postMessage({
-      type: "selection",
-      item: { id: "third", documentId: "board", kind: "rectangle", title: "Box", metadata: {} },
-    });
+    third.port!.postMessage(
+      {
+        type: "selection",
+        item: { id: "third", documentId: "board", kind: "rectangle", title: "Box", metadata: {} },
+      },
+      [],
+    );
     await vi.waitFor(() => expect(currentAppSelection(key)?.id).toBe("third"));
     expect(await create(token)).toEqual({ applied: false, reason: "grant-revoked" });
     expect(sent).toHaveLength(1);
@@ -1993,10 +2011,13 @@ describe("a create target across a mid-turn reload", () => {
     const second = mount();
     second.port!.postMessage({ type: "canvas", target: other, fingerprint: "2:1a2b" }, []);
     second.port!.postMessage({ type: "canvas", target, fingerprint: "2:1a2b" }, []);
-    second.port!.postMessage({
-      type: "selection",
-      item: { id: "after", documentId: "board", kind: "rectangle", title: "Box", metadata: {} },
-    });
+    second.port!.postMessage(
+      {
+        type: "selection",
+        item: { id: "after", documentId: "board", kind: "rectangle", title: "Box", metadata: {} },
+      },
+      [],
+    );
     await vi.waitFor(() => expect(currentAppSelection(key)?.id).toBe("after"));
     expect(await create(token)).toEqual({ applied: false, reason: "grant-revoked" });
     expect(sent).toEqual([]);

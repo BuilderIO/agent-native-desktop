@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Unit tests exercise temp directories and a mock loopback bridge.
+// oxlint-disable effecttsgo/node-builtin-import -- Unit tests exercise temp directories and a mock loopback bridge.
 import * as NodeFSP from "node:fs/promises";
 import * as NodeHttp from "node:http";
 import * as NodeOS from "node:os";

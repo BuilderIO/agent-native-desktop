@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Reads the shipped reviewed patches from the repository.
+// oxlint-disable effecttsgo/node-builtin-import -- Reads the shipped reviewed patches from the repository.
 import { packageForPatch } from "@agent-native/shell/sourcePackages";
 import { editorSourceSpecs, photoCraftCommentsSha256 } from "@agent-native/shell/editorSources";
 import * as NodeCrypto from "node:crypto";

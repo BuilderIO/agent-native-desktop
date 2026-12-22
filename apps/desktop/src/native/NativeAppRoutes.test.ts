@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - Guards the shipped native host's catalog origin configuration.
+// oxlint-disable effecttsgo/node-builtin-import -- Guards the shipped native host's catalog origin configuration.
 import * as NodeEvents from "node:events";
 import * as NodeFS from "node:fs";
 import { registerAppSession } from "@agent-native/shell/authPolicy";

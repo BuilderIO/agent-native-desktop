@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Private local settings fixtures.
+// oxlint-disable effecttsgo/node-builtin-import -- Private local settings fixtures.
 import { test, vi } from "vite-plus/test";
 import * as NodeAssert from "node:assert/strict";
 import * as NodeFSP from "node:fs/promises";

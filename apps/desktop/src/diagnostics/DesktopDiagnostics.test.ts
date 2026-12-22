@@ -1,4 +1,3 @@
-// @effect-diagnostics nodeBuiltinImport:off - The exported archive is read back with yauzl.
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";

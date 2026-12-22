@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Main owns the private recording spool.
+// oxlint-disable effecttsgo/node-builtin-import -- Main owns the private recording spool.
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
 import * as NodeCrypto from "node:crypto";

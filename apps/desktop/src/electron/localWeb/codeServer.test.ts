@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Offline unit tests for the pinned VS Code (OSS) manifest and explicit project folder store.
+// oxlint-disable effecttsgo/node-builtin-import -- Offline unit tests for the pinned VS Code (OSS) manifest and explicit project folder store.
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";

@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Export the confirmed package in a disposable repository, separate from the source workspace.
+// oxlint-disable effecttsgo/node-builtin-import -- Export the confirmed package in a disposable repository, separate from the source workspace.
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";

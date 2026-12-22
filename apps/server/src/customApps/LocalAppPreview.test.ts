@@ -1,4 +1,4 @@
-// @effect-diagnostics globalFetchInEffect:off -- Real HTTP probes verify listeners close after child termination.
+// oxlint-disable effecttsgo/global-fetch-in-effect -- Real HTTP probes verify listeners close after child termination.
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";

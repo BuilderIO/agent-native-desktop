@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Shared synchronous broker runs outside Effect on desktop.
+// oxlint-disable effecttsgo/node-builtin-import -- Shared synchronous broker runs outside Effect on desktop.
 import * as NodeCrypto from "node:crypto";
 export type Failure =
   | "unavailable"

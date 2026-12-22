@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Reads the agent's listing files and stages the saved snapshot in a disposable folder for gh.
+// oxlint-disable effecttsgo/node-builtin-import -- Reads the agent's listing files and stages the saved snapshot in a disposable folder for gh.
 import * as NodeCrypto from "node:crypto";
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFSP from "node:fs/promises";
@@ -46,7 +46,7 @@ export type CommunityErrorCode =
   | "unauthorized"
   | "unavailable";
 
-// @effect-diagnostics-next-line extendsNativeError:off - thrown across the Electron IPC boundary outside an Effect runtime.
+// oxlint-disable-next-line effecttsgo/extends-native-error -- thrown across the Electron IPC boundary outside an Effect runtime.
 class CommunityAppsError extends Error {
   readonly code: CommunityErrorCode;
   readonly reasons: readonly string[];

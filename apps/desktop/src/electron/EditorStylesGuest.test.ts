@@ -1,4 +1,3 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Exercise the serialized guest script without desktop bindings.
 import * as NodeVM from "node:vm";
 import { expect, it, vi } from "vite-plus/test";
 import { editorStylesScript } from "./EditorStylesGuest.ts";

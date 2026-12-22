@@ -1,4 +1,4 @@
-// @effect-diagnostics globalFetchInEffect:off -- The card probe uses a bounded, unauthenticated fetch without browser session cookies.
+// oxlint-disable effecttsgo/global-fetch-in-effect -- The card probe uses a bounded, unauthenticated fetch without browser session cookies.
 import { bootLocalNative } from "../../native/LocalNative.ts";
 import { createDesktopHostedExecution } from "../../native/HostedNative.ts";
 import * as DesktopNativeChannel from "../../native/DesktopNativeChannel.ts";

@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Exercise real Git checkouts, base patches, builds, save, restart, rollback and upgrade replay.
+// oxlint-disable effecttsgo/node-builtin-import -- Exercise real Git checkouts, base patches, builds, save, restart, rollback and upgrade replay.
 import { packageForPatch, sourcePackages } from "@agent-native/shell/sourcePackages";
 import {
   drawingCapabilities,

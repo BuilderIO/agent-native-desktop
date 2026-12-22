@@ -2,7 +2,6 @@
 // build: LIGHT mode with a dark app open painted the app-pane title rgb(38 38 38) over rgb(10 10 10) - 1.31:1, unreadable
 // (dark mode: 18.16:1). The frozen guestSurface.test.ts keeps asserting the surface attribute/variable pair it always
 // asserted; the on-surface values are new behaviour and are pinned here.
-// @effect-diagnostics nodeBuiltinImport:off
 import { expect, it } from "vite-plus/test";
 
 import {

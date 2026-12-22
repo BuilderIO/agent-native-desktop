@@ -6,6 +6,7 @@ import {
   RunId,
   ThreadId,
 } from "@t3tools/contracts";
+import { Quiescence } from "@t3tools/shared/Quiescence";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -35,6 +36,11 @@ export interface ProviderContinuationRequest {
   readonly onRunEndedWithoutStarting?: () => Effect.Effect<void>;
 }
 
+export interface TrackedProviderContinuationRequest {
+  readonly request: ProviderContinuationRequest;
+  readonly release: () => void;
+}
+
 /** The default drops requests; share the live layer with the worker that drains them. */
 export class ProviderContinuationRequests extends Context.Reference<{
   readonly offer: (request: ProviderContinuationRequest) => Effect.Effect<void>;
@@ -43,6 +49,7 @@ export class ProviderContinuationRequests extends Context.Reference<{
   readonly settle?: Effect.Effect<void>;
   /** A request is queued or being handled. It is only in memory, so a restart would lose it. */
   readonly hasUnsettled?: Effect.Effect<boolean>;
+  readonly takeTracked?: Effect.Effect<TrackedProviderContinuationRequest>;
 }>("@t3tools/provider-core/server/ProviderContinuationRequests", {
   defaultValue: () => ({ offer: () => Effect.void, take: Effect.never }),
 }) {}
@@ -50,20 +57,34 @@ export class ProviderContinuationRequests extends Context.Reference<{
 export const layer = Layer.effect(
   ProviderContinuationRequests,
   Effect.gen(function* () {
-    const queue = yield* Queue.unbounded<ProviderContinuationRequest>();
+    const quiescence = yield* Quiescence;
+    const queue = yield* Queue.unbounded<TrackedProviderContinuationRequest>();
     const unsettled = yield* Ref.make(0);
+    const takeTracked = Queue.take(queue);
     return {
       offer: Effect.fn("ProviderContinuationRequests.offer")(function (
         request: ProviderContinuationRequest,
       ) {
-        return Ref.update(unsettled, (count) => count + 1).pipe(
-          Effect.andThen(Queue.offer(queue, request)),
-          Effect.asVoid,
-        );
+        return Effect.suspend(() => {
+          const release = quiescence.enqueue();
+          return Ref.update(unsettled, (count) => count + 1).pipe(
+            Effect.andThen(Queue.offer(queue, { request, release })),
+            Effect.onInterrupt(() =>
+              Ref.update(unsettled, (count) => count - 1).pipe(
+                Effect.andThen(Effect.sync(release)),
+              ),
+            ),
+            Effect.asVoid,
+          );
+        });
       }),
-      take: Queue.take(queue),
+      take: Effect.map(takeTracked, ({ request, release }) => {
+        release();
+        return request;
+      }),
       settle: Ref.update(unsettled, (count) => count - 1),
       hasUnsettled: Ref.get(unsettled).pipe(Effect.map((count) => count > 0)),
+      takeTracked,
     };
   }),
 );

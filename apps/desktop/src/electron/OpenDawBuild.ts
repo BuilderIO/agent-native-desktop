@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Stage Vite's static output in the editor edition directory.
+// oxlint-disable effecttsgo/node-builtin-import -- Stage Vite's static output in the editor edition directory.
 import type { EditorSourceSpec } from "@agent-native/shell/editorSources";
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";

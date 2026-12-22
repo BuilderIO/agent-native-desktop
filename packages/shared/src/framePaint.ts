@@ -66,7 +66,7 @@ export function onFramePainted(
       cancelled = true;
     };
   }
-  // @effect-diagnostics-next-line cryptoRandomUUID:off -- The frame handshake runs synchronously in the browser, outside any Effect.
+  // oxlint-disable-next-line effecttsgo/crypto-random-uuid -- The frame handshake runs synchronously in the browser, outside any Effect.
   const id = crypto.randomUUID();
   const done = () => {
     window.removeEventListener("message", receive);

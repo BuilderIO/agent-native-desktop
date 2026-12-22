@@ -1,4 +1,4 @@
-// @effect-diagnostics globalFetch:off -- Called from the meeting recorder's promise-based capture code.
+// oxlint-disable effecttsgo/global-fetch -- Called from the meeting recorder's promise-based capture code.
 import {
   AuthWebSocketTicketResult,
   EnvironmentSpeechModels,

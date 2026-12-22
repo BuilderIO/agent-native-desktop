@@ -1,4 +1,3 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Offline unit tests for the pinned OpenClaw local web manifest and starter mods.
 import * as NodeVM from "node:vm";
 import { describe, expect, it } from "vite-plus/test";
 import { isLocalWebEditable, isLocalWebId } from "@t3tools/shared/localWebApps";

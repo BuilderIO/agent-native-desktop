@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- The signed Mac launcher owns a private, pinned Studio installation and its foreground server.
+// oxlint-disable effecttsgo/node-builtin-import -- The signed Mac launcher owns a private, pinned Studio installation and its foreground server.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeCrypto from "node:crypto";
 import * as NodeFSP from "node:fs/promises";
@@ -167,7 +167,7 @@ export async function startStudio(base: string, signal: AbortSignal) {
   async function stop() {
     if (child.exitCode !== null || child.signalCode !== null) return;
     child.kill("SIGTERM");
-    // @effect-diagnostics-next-line globalTimers:off -- Force only the owned foreground process after its graceful shutdown window.
+    // oxlint-disable-next-line effecttsgo/global-timers -- Force only the owned foreground process after its graceful shutdown window.
     const timer = setTimeout(() => child.kill("SIGKILL"), 3000);
     await exited;
     clearTimeout(timer);
@@ -180,7 +180,7 @@ export async function startStudio(base: string, signal: AbortSignal) {
       ready.addEventListener("abort", () => reject(ready.reason), { once: true });
     });
     const target = studioUrl(line, child.pid, project);
-    // @effect-diagnostics-next-line globalFetch:off -- Verify the loopback listener without using the main Electron session.
+    // oxlint-disable-next-line effecttsgo/global-fetch -- Verify the loopback listener without using the main Electron session.
     const response = await fetch(target.origin + "/api/projects", {
       signal: ready,
       redirect: "error",

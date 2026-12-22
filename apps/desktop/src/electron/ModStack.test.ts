@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Exercise Git against disposable package preimages without network access.
+// oxlint-disable effecttsgo/node-builtin-import -- Exercise Git against disposable package preimages without network access.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";

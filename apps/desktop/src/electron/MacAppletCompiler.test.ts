@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Stub the macOS tools and inspect staged files on any host.
+// oxlint-disable effecttsgo/node-builtin-import -- Stub the macOS tools and inspect staged files on any host.
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";

@@ -111,7 +111,7 @@ const run = <A, E>(
     invocations: ReadonlyArray<PreviewAutomationBroker.PreviewAutomationInvokeInput>,
   ) => Effect.Effect<A, E, McpServer.McpServer>,
   invocations: Array<PreviewAutomationBroker.PreviewAutomationInvokeInput> = [],
-  invocationScope: unknown = undefined,
+  invocationScope?: unknown,
   appsOverrides: {
     /** Makes the pane open fail, so the typed failure the caller sees can be asserted. */
     readonly openFailure?: PreviewAutomationError | OrchestratorMcpFailure;

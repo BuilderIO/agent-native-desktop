@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- This integration test invokes the real JDK and build script in a temporary directory.
+// oxlint-disable effecttsgo/node-builtin-import -- This integration test invokes the real JDK and build script in a temporary directory.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
 import * as NodeFSP from "node:fs/promises";

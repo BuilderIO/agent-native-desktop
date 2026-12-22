@@ -252,7 +252,7 @@ export const make = Effect.gen(function* () {
                   const origin = input.waitlistOrigin?.();
                   if (!origin) return new Response(null, { status: 503 });
                   try {
-                    // @effect-diagnostics-next-line globalFetch:off -- Use the host network for the bundled server, independent of Chromium session routing.
+                    // oxlint-disable-next-line effecttsgo/global-fetch -- Use the host network for the bundled server, independent of Chromium session routing.
                     return await fetch(new URL(url.pathname, origin), {
                       method: "POST",
                       headers: { "content-type": "application/json" },

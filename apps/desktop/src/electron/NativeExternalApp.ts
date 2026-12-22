@@ -1,6 +1,6 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Native desktop app verification and isolated launch run inside Electron main.
-// @effect-diagnostics globalDate:off -- Imperative Electron install and launch record timestamps.
-// @effect-diagnostics globalTimers:off -- Launch startup liveness check uses a short bounded grace timer.
+// oxlint-disable effecttsgo/node-builtin-import -- Native desktop app verification and isolated launch run inside Electron main.
+// oxlint-disable effecttsgo/global-date -- Imperative Electron install and launch record timestamps.
+// oxlint-disable effecttsgo/global-timers -- Launch startup liveness check uses a short bounded grace timer.
 import { BRUNO_NATIVE_MANIFEST } from "./BrunoSupport.ts";
 import { createStoreTool } from "./StoreTool.ts";
 import * as NodeChildProcess from "node:child_process";

@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Only open a legacy Chromium session when this app had one.
+// oxlint-disable effecttsgo/node-builtin-import -- Only open a legacy Chromium session when this app had one.
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
 import { createDrawDBTab, drawDBUrl } from "../LocalTab.ts";
@@ -28,10 +28,10 @@ export function drawDBCopies(
     // A crash after commit but before marking the import must not create duplicates.
     if (id === undefined) throw new Error("Missing drawDB record ID.");
     if (imported.has(id)) continue;
-    // @effect-diagnostics-next-line cryptoRandomUUID:off -- This runs inside the sandboxed editor.
+    // oxlint-disable-next-line effecttsgo/crypto-random-uuid -- This runs inside the sandboxed editor.
     if (!row[field] || ids.has(row[field])) row[field] = crypto.randomUUID();
     ids.add(row[field]);
-    // @effect-diagnostics-next-line globalDate:off -- Restore drawDB's IndexedDB date index after JSON transport.
+    // oxlint-disable-next-line effecttsgo/global-date -- Restore drawDB's IndexedDB date index after JSON transport.
     if (row.lastModified) row.lastModified = new Date(row.lastModified);
     copies.push({ ...row, importedDrawDBId: id });
   }

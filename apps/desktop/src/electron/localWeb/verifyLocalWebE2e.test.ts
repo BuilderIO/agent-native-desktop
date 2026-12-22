@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Offline unit proof of the reusable LocalWeb E2E verifier plus gated real-archive OpenClaw runner.
+// oxlint-disable effecttsgo/node-builtin-import -- Offline unit proof of the reusable LocalWeb E2E verifier plus gated real-archive OpenClaw runner.
 import * as NodeCrypto from "node:crypto";
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";

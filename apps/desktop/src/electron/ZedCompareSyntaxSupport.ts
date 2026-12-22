@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Isolated Zed syntax diff helper runs in Electron main and helper scripts.
+// oxlint-disable effecttsgo/node-builtin-import -- Isolated Zed syntax diff helper runs in Electron main and helper scripts.
 import * as NodePath from "node:path";
 
 export const ZED_COMPARE_SYNTAX_MOD_ID = "compare-syntax";

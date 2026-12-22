@@ -1,5 +1,3 @@
-// @effect-diagnostics globalTimers:off -- Serialized guest search observes the app UI.
-// @effect-diagnostics globalFetch:off -- Serialized guest navigation uses the app's own session.
 // Serialized into the guest; reveal the app's selected object without moving keyboard focus.
 export function revealWorkspaceAppObject() {
   const url = new URL(location.href);

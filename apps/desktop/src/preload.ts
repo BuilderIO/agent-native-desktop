@@ -289,7 +289,7 @@ try {
     ),
   );
 } catch (error) {
-  // @effect-diagnostics-next-line globalConsole:off - the preload has no Effect runtime.
+  // oxlint-disable-next-line effecttsgo/global-console -- the preload has no Effect runtime.
   console.warn("Could not read the app address overrides", error);
 }
 

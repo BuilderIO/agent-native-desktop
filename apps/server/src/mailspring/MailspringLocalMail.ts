@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Reads the Store's Mailspring state and asks the OS who owns its port.
+// oxlint-disable effecttsgo/node-builtin-import -- Reads the Store's Mailspring state and asks the OS who owns its port.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";

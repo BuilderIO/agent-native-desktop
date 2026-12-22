@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - sha256 of a file's text is the revision a client sends back on edit.
+// oxlint-disable effecttsgo/node-builtin-import -- sha256 of a file's text is the revision a client sends back on edit.
 /** Stores Assistant memory and skills in the app's data directory. */
 import * as NodeCrypto from "node:crypto";
 

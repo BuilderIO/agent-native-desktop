@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Isolate build-tool discovery from the developer's Mac.
+// oxlint-disable effecttsgo/node-builtin-import -- Isolate build-tool discovery from the developer's Mac.
 import { editorSourceById } from "@agent-native/shell/editorSources";
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";

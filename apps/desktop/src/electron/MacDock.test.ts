@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Exercise defaults against a disposable plist only.
+// oxlint-disable effecttsgo/node-builtin-import -- Exercise defaults against a disposable plist only.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
 import * as NodeFSP from "node:fs/promises";

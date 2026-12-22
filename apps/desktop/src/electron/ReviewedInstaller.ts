@@ -531,7 +531,7 @@ export function createReviewedInstaller(driver: {
       const split = !agent && conflict?.sourceBuild && batch.ids.length > 1;
       const retryAlone = !agent && conflict?.retryAlone && culprit && batch.ids.length > 1;
       if (!agent && !signal.aborted && !split && !retryAlone) {
-        // @effect-diagnostics-next-line globalConsole:off - log only terminal failures, not regrouping.
+        // oxlint-disable-next-line effecttsgo/global-console -- log only terminal failures, not regrouping.
         console.error(`[reviewed-installer] ${operation} failed`, error);
       }
       const left = Symbol();

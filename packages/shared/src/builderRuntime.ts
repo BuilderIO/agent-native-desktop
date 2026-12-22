@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- The packaged runtime layout is plain path strings; no Effect runtime is involved.
+// oxlint-disable effecttsgo/node-builtin-import -- The packaged runtime layout is plain path strings; no Effect runtime is involved.
 import * as NodePath from "node:path";
 
 /**

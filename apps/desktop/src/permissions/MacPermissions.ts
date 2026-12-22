@@ -7,7 +7,7 @@ import * as DesktopEnvironment from "../app/DesktopEnvironment.ts";
 import { MacPermissionHelper } from "./MacPermissionHelper.ts";
 import type { MacPermission } from "./MacPermission.ts";
 
-// @effect-diagnostics-next-line extendsNativeError:off - thrown across the permission helper boundary outside an Effect runtime.
+// oxlint-disable-next-line effecttsgo/extends-native-error -- thrown across the permission helper boundary outside an Effect runtime.
 export class MacPermissionHelperError extends Error {
   readonly _tag = "MacPermissionHelperError";
   readonly permission: MacPermission;

@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Desktop owns the pinned CLI, private review directory and foreground process.
+// oxlint-disable effecttsgo/node-builtin-import -- Desktop owns the pinned CLI, private review directory and foreground process.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeCrypto from "node:crypto";
 import * as NodeFSP from "node:fs/promises";
@@ -216,7 +216,7 @@ async function start(
     await closing?.().catch(() => {});
     if (child.exitCode !== null || child.signalCode !== null) return;
     child.kill();
-    // @effect-diagnostics-next-line globalTimers:off -- Only force the foreground process we spawned.
+    // oxlint-disable-next-line effecttsgo/global-timers -- Only force the foreground process we spawned.
     const timer = setTimeout(() => child.kill("SIGKILL"), 3000);
     await exited;
     clearTimeout(timer);

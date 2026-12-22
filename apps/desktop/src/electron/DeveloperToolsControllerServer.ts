@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Loopback controller server runs strictly inside Electron main.
+// oxlint-disable effecttsgo/node-builtin-import -- Loopback controller server runs strictly inside Electron main.
 import * as NodeCrypto from "node:crypto";
 import * as NodeFSP from "node:fs/promises";
 import * as NodeHttp from "node:http";

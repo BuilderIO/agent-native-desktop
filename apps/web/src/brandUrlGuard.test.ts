@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - scans real source files on disk for the brand guard.
+// oxlint-disable effecttsgo/node-builtin-import -- scans real source files on disk for the brand guard.
 import { t3Guest } from "@agent-native/shell/t3Guest";
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";

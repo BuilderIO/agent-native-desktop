@@ -21,7 +21,7 @@ export async function resolveAppDirectories(
       pattern.includes("/") ||
       pattern.includes("\\") ||
       pattern.includes("..") ||
-      /[\[\]{}!]/.test(pattern)
+      /[[\]{}!]/.test(pattern)
     )
       throw new Error("Unsupported app include pattern");
     return new RegExp(

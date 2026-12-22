@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - one-time handles are random ids.
+// oxlint-disable effecttsgo/node-builtin-import -- one-time handles are random ids.
 
 import * as NodeCrypto from "node:crypto";
 

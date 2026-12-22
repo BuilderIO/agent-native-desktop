@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- The launcher checks local executables and unpacks pinned tool downloads without system-wide installs.
+// oxlint-disable effecttsgo/node-builtin-import -- The launcher checks local executables and unpacks pinned tool downloads without system-wide installs.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";
@@ -98,7 +98,7 @@ export async function downloadPinned(
   signal: AbortSignal,
   headers?: Record<string, string>,
 ) {
-  // @effect-diagnostics-next-line globalFetch:off -- Public, SHA-pinned binaries independent of Electron sessions.
+  // oxlint-disable-next-line effecttsgo/global-fetch -- Public, SHA-pinned binaries independent of Electron sessions.
   const response = await fetch(spec.url, {
     credentials: "omit",
     signal,

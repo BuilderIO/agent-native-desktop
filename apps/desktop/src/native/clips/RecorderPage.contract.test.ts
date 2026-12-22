@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- the page/runtime contract reads both files from disk.
+// oxlint-disable effecttsgo/node-builtin-import -- the page/runtime contract reads both files from disk.
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 import { describe, expect, it } from "vite-plus/test";

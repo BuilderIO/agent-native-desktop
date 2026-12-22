@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Run the actual search shipped in the Squoosh patch.
+// oxlint-disable effecttsgo/node-builtin-import -- Run the actual search shipped in the Squoosh patch.
 import * as NodeFS from "node:fs";
 import * as NodeModule from "node:module";
 import * as NodeVM from "node:vm";

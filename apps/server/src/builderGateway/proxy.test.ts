@@ -1,4 +1,4 @@
-// @effect-diagnostics globalFetch:off - The tests are HTTP clients of the loopback proxy.
+// oxlint-disable effecttsgo/global-fetch -- The tests are HTTP clients of the loopback proxy.
 import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
 
 import {

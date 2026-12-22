@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off globalFetch:off -- Exercises real loopback HTTP verification and controller server hardening.
+// oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-fetch -- Exercises real loopback HTTP verification and controller server hardening.
 import * as NodeFSP from "node:fs/promises";
 import * as NodeHttp from "node:http";
 import * as NodeOS from "node:os";

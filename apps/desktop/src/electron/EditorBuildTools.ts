@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Editor source builds probe local toolchains and unpack pinned archives without system-wide installs.
+// oxlint-disable effecttsgo/node-builtin-import -- Editor source builds probe local toolchains and unpack pinned archives without system-wide installs.
 import {
   isPnpmEditorSource,
   type EditorSourceSpec,
@@ -24,7 +24,7 @@ import * as NodePath from "node:path";
 import * as NodeStreamPromises from "node:stream/promises";
 import * as NodeUtil from "node:util";
 
-// @effect-diagnostics-next-line extendsNativeError:off -- Thrown by the imperative build tool check and converted to a setupError at the launcher boundary.
+// oxlint-disable-next-line effecttsgo/extends-native-error -- Thrown by the imperative build tool check and converted to a setupError at the launcher boundary.
 export class EditorPrerequisiteError extends Error {
   constructor(message: string, options?: ErrorOptions) {
     super(message, options);
@@ -218,7 +218,7 @@ export async function downloadVerified(
   signal = AbortSignal.timeout(300_000),
   onProgress?: () => void,
 ) {
-  // @effect-diagnostics-next-line globalFetch:off -- Public, SHA-pinned build tool archives independent of Electron sessions.
+  // oxlint-disable-next-line effecttsgo/global-fetch -- Public, SHA-pinned build tool archives independent of Electron sessions.
   const response = await fetch(url, { credentials: "omit", signal });
   if (!response.ok || !response.body)
     throw new Error(`Could not download build tool (${response.status}).`);

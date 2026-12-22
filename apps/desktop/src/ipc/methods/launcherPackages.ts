@@ -1,6 +1,6 @@
 import type { EditPhoneApp, PhoneAppChat } from "@t3tools/contracts";
 import { LAUNCHER_PHONE_EDIT_CHANNEL } from "../channels.ts";
-// @effect-diagnostics nodeBuiltinImport:off -- Locates the state directory beside the launcher cache.
+// oxlint-disable effecttsgo/node-builtin-import -- Locates the state directory beside the launcher cache.
 import { jspaintRelease, jspaintSource } from "@agent-native/shell/jspaintSource";
 import * as NodePath from "node:path";
 import { readPosthogClientIds } from "../../electron/PosthogShell.ts";

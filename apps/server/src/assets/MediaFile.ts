@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - FileSystem does not expose no-follow
+// oxlint-disable effecttsgo/node-builtin-import -- FileSystem does not expose no-follow
 // or non-blocking open flags, and the response must keep the validated descriptor.
 import * as NodePath from "node:path";
 import * as NodeFS from "node:fs";

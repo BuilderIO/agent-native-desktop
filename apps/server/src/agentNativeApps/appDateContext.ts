@@ -1,4 +1,4 @@
-// @effect-diagnostics globalDate:off - Pure civil-date arithmetic; the caller supplies the clock.
+// oxlint-disable effecttsgo/global-date -- Pure civil-date arithmetic; the caller supplies the clock.
 export function appDateContext(now: number, timeZone: string) {
   let formatter: Intl.DateTimeFormat;
   try {

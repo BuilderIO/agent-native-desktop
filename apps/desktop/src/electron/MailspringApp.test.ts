@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Unit tests drive a real git fixture in temp directories.
+// oxlint-disable effecttsgo/node-builtin-import -- Unit tests drive a real git fixture in temp directories.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeCrypto from "node:crypto";
 import * as NodeFSP from "node:fs/promises";

@@ -4,7 +4,7 @@
 // which nobody in this repo deploys but which would publish that router for anyone who ran `vercel deploy`
 // here. This puts them inside the guard's scan: the same classifier the bundle guard uses, over the two
 // configs, so a foreign host cannot come back into either file without this going red.
-// @effect-diagnostics nodeBuiltinImport:off
+// oxlint-disable effecttsgo/node-builtin-import -- boundary requires this outside Effect
 import * as NodeFS from "node:fs";
 
 import { expect, it } from "vite-plus/test";

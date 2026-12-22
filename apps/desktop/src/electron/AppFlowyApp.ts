@@ -1,6 +1,6 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Native desktop app verification and isolated launch run inside Electron main.
-// @effect-diagnostics globalDate:off -- Imperative Electron process launch records timestamps and polls readiness.
-// @effect-diagnostics globalTimers:off -- Imperative Electron process launch polls local readiness.
+// oxlint-disable effecttsgo/node-builtin-import -- Native desktop app verification and isolated launch run inside Electron main.
+// oxlint-disable effecttsgo/global-date -- Imperative Electron process launch records timestamps and polls readiness.
+// oxlint-disable effecttsgo/global-timers -- Imperative Electron process launch polls local readiness.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeCrypto from "node:crypto";
 import * as NodeFSP from "node:fs/promises";

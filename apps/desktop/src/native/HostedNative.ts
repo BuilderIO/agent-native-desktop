@@ -1,5 +1,4 @@
-// @effect-diagnostics globalDate:off globalTimers:off - The native transport is an imperative Electron boundary with run-scoped leases.
-// @effect-diagnostics nodeBuiltinImport:off - Desktop main owns native process identity and authenticated guest sessions.
+// oxlint-disable effecttsgo/node-builtin-import -- Desktop main owns native process identity and authenticated guest sessions.
 import { createCompanionIngress } from "./CompanionIngress.ts";
 import { chromeProfileRoot } from "./ChromeProfileRoot.ts";
 import * as Electron from "electron";

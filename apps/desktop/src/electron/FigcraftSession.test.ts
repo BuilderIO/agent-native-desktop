@@ -1,4 +1,3 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Run the exact injected script without ambient desktop bindings.
 import * as NodeVM from "node:vm";
 import { artcraftCatalog } from "@agent-native/shell/artcraftCatalog";
 import { expect, it, vi } from "vite-plus/test";

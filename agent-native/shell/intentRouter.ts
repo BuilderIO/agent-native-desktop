@@ -1,4 +1,3 @@
-// @effect-diagnostics globalDate:off - Calendar paths use deterministic local civil dates.
 import { resolveManifestPath, type AppCapabilityManifest } from "./appCapabilityManifest.ts";
 
 export interface AppIntent {

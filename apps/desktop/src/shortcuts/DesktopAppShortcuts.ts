@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - Main-owned settings and legacy-file boundary.
+// oxlint-disable effecttsgo/node-builtin-import -- Main-owned settings and legacy-file boundary.
 import * as NodeFSP from "node:fs/promises";
 import * as NodeCrypto from "node:crypto";
 import * as NodePath from "node:path";
@@ -29,7 +29,7 @@ import * as DesktopIpc from "../ipc/DesktopIpc.ts";
 import * as Channels from "../ipc/channels.ts";
 
 function recorderLease(expire: () => void) {
-  // @effect-diagnostics-next-line globalTimers:off - A main-owned native recorder lease also expires after renderer teardown.
+  // oxlint-disable-next-line effecttsgo/global-timers -- A main-owned native recorder lease also expires after renderer teardown.
   return setTimeout(expire, 30_000);
 }
 
@@ -172,7 +172,7 @@ export const installAppShortcuts = Effect.fn("desktop.installAppShortcuts")(func
         pending.delete(id);
         resolve(opened);
       };
-      // @effect-diagnostics-next-line globalTimers:off - Bound an acknowledgement from the native renderer.
+      // oxlint-disable-next-line effecttsgo/global-timers -- Bound an acknowledgement from the native renderer.
       const timer = setTimeout(() => finish(false), 15_000);
       const request: Pending = { owner, appKey, finish, sent: false };
       pending.set(id, request);

@@ -1,5 +1,5 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Read bundled mods and private per-profile settings in the desktop main process.
-// @effect-diagnostics globalFetch:off -- Verify the app through the same launch-gated loopback origin as the guest.
+// oxlint-disable effecttsgo/node-builtin-import -- Read bundled mods and private per-profile settings in the desktop main process.
+// oxlint-disable effecttsgo/global-fetch -- Verify the app through the same launch-gated loopback origin as the guest.
 import * as NodeCrypto from "node:crypto";
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";

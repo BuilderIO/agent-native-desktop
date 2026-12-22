@@ -1,4 +1,4 @@
-// @effect-diagnostics globalDate:off globalTimers:off - This module bounds an ephemeral Electron request intent.
+// oxlint-disable effecttsgo/global-date, effecttsgo/global-timers -- This module bounds an ephemeral Electron request intent.
 import {
   DESKTOP_ORIGIN_ALLOWLIST,
   DESKTOP_WORKSPACES,

@@ -1,4 +1,4 @@
-// @effect-diagnostics globalDate:off globalDateInEffect:off - Electron request intents expire after two seconds.
+// oxlint-disable effecttsgo/global-date-in-effect -- Electron request intents expire after two seconds.
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import type { WebFrameMain } from "electron";
@@ -66,4 +66,3 @@ export const prepareDisplayCaptureIntentMethod = {
       catch: (cause) => new DisplayCaptureIntentError({ cause }),
     }),
 };
-// @effect-diagnostics globalDate:off - This Electron IPC validates a short-lived request intent.

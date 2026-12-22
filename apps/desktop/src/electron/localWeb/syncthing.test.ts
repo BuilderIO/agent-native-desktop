@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Runs the page script against a stand-in document.
+// oxlint-disable effecttsgo/node-builtin-import -- Runs the page script against a stand-in document.
 import * as NodeVM from "node:vm";
 import { expect, it, vi } from "vite-plus/test";
 import { isLocalWebEditable, isLocalWebId } from "@t3tools/shared/localWebApps";

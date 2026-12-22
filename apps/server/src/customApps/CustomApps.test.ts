@@ -1467,7 +1467,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("custom apps (loc
 
   it.effect("never exports a secret, and shows warnings before the author consents", () =>
     Effect.gen(function* () {
-      const secret = "ghp_" + "a1B2c3D4e5F6g7H8i9J0k1L2m3N4o5P6q7R8";
+      const secret = ["ghp", "a1B2c3D4e5F6g7H8i9J0k1L2m3N4o5P6q7R8"].join("_");
       const shared = yield* shareFixture(
         `export const compactInbox = true;\n// ask dana@acme.test\nexport const t = "${secret}";\n`,
         { intent: "Compact inbox" },

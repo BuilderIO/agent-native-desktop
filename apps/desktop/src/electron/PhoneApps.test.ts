@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Exercise the actual private listener without opening a network port.
+// oxlint-disable effecttsgo/node-builtin-import -- Exercise the actual private listener without opening a network port.
 import * as NodeCrypto from "node:crypto";
 import * as NodeHttp from "node:http";
 import { expect, it } from "vite-plus/test";

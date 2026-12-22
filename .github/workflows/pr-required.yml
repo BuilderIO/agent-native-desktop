@@ -66,8 +66,8 @@ jobs:
 
       - name: Typecheck the server
         working-directory: src
-        run: pnpm exec vp run --filter t3 typecheck
+        run: pnpm exec effect-tsgo vp check --no-fmt --no-lint apps/server
 
       - name: Typecheck the web UI
         working-directory: src
-        run: pnpm exec vp run --filter @t3tools/web typecheck
+        run: pnpm exec effect-tsgo vp check --no-fmt --no-lint apps/web

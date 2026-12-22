@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Git index transactions, Node child processes and atomic edition publication in Electron.
+// oxlint-disable effecttsgo/node-builtin-import -- Git index transactions, Node child processes and atomic edition publication in Electron.
 import * as Schema from "effect/Schema";
 import { withLocalModWork } from "./LocalModActivity.ts";
 import {

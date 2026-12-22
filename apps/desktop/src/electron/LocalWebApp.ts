@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- The launcher owns a private, pinned release of each local web app and its profile. The profile is user data.
+// oxlint-disable effecttsgo/node-builtin-import -- The launcher owns a private, pinned release of each local web app and its profile. The profile is user data.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";
@@ -578,7 +578,7 @@ export function createLocalWebApp(
             ready.throwIfAborted();
             if (serverProcess.hasExited()) throw new Error("exited");
             if (await ping(target, manifest.run.ready, readyHeaders, ready)) break;
-            // @effect-diagnostics-next-line globalTimers:off -- Poll the starting child until it answers.
+            // oxlint-disable-next-line effecttsgo/global-timers -- Poll the starting child until it answers.
             await new Promise((resolve) => setTimeout(resolve, 150));
           }
           const token = NodeCrypto.randomBytes(32).toString("base64url");

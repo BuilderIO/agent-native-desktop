@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Isolated profile lifecycle tests for Zed Cursor mode.
+// oxlint-disable effecttsgo/node-builtin-import -- Isolated profile lifecycle tests for Zed Cursor mode.
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
@@ -256,7 +256,7 @@ describe("ZedCursorModeSupport", () => {
 
     await apps.setMod("zed", ZED_CURSOR_MODE_MOD_ID, true);
     const themePath = zedCursorModeThemePath(configDir);
-    const customTheme = `${buildZedCursorThemeJson().replace("#181818ff", "#16161aff")}`;
+    const customTheme = buildZedCursorThemeJson().replace("#181818ff", "#16161aff");
     await NodeFSP.writeFile(themePath, customTheme);
 
     await apps.setMod("zed", ZED_CURSOR_MODE_MOD_ID, false);

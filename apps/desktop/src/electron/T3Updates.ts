@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Keep the launcher's release metadata beside the isolated host.
+// oxlint-disable effecttsgo/node-builtin-import -- Keep the launcher's release metadata beside the isolated host.
 import { t3Guest } from "@agent-native/shell/t3Guest";
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
@@ -16,7 +16,7 @@ interface Status {
 const release = /^\d{1,9}\.\d{1,9}\.\d{1,9}(?:-nightly\.\d{8}\.\d{1,12})?$/;
 
 async function github(url: string) {
-  // @effect-diagnostics-next-line globalFetch:off -- Public metadata only, independent of Electron's session.
+  // oxlint-disable-next-line effecttsgo/global-fetch -- Public metadata only, independent of Electron's session.
   const response = await fetch(url, {
     credentials: "omit",
     redirect: "error",

@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Real install, build, browser and bridge run against the pinned Univer source.
+// oxlint-disable effecttsgo/node-builtin-import -- Real install, build, browser and bridge run against the pinned Univer source.
 // Skipped unless UNIVER_E2E=1. Needs UNIVER_E2E_SOURCE (a local clone at the pinned revision) and
 // UNIVER_E2E_CHROME (a Chrome or Chromium binary). Synthetic data only: no profiles, no credentials, no network.
 import { univerEditorSpec, type EditorSourceSpec } from "@agent-native/shell/editorSources";

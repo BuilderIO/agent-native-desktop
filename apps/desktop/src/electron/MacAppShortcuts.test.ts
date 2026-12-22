@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Compile a real local applet only inside a disposable account directory.
+// oxlint-disable effecttsgo/node-builtin-import -- Compile a real local applet only inside a disposable account directory.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
 import * as NodeFSP from "node:fs/promises";

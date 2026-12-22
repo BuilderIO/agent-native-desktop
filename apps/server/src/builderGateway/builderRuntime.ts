@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off globalTimers:off - One-time npm install into the app's own state directory, run through Promise-based helpers.
+// oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-timers -- One-time npm install into the app's own state directory, run through Promise-based helpers.
 /**
  * The agent runtime behind Builder.io. Users only ever see "Builder.io"; a packaged app runs the
  * pinned copy it carries in its own bundle, and only a dev checkout installs one beside the data.

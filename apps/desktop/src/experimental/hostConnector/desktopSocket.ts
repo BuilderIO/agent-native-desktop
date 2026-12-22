@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- One bounded request per local Unix socket.
+// oxlint-disable effecttsgo/node-builtin-import -- One bounded request per local Unix socket.
 import { resolveDesktopAppControlAddress } from "@t3tools/shared/desktopAppControl";
 import * as NodeEvents from "node:events";
 import * as NodeFS from "node:fs";

@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - Temporary directories for the models.json writer.
+// oxlint-disable effecttsgo/node-builtin-import -- Temporary directories for the models.json writer.
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";

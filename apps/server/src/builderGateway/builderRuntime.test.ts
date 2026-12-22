@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - Temporary directories and a fake child process.
+// oxlint-disable effecttsgo/node-builtin-import -- Temporary directories and a fake child process.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeEvents from "node:events";
 import * as NodeFSP from "node:fs/promises";

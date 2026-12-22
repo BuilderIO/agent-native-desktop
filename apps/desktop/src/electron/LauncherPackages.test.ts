@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Exercise real zip streams and atomic file replacement in a temporary cache.
+// oxlint-disable effecttsgo/node-builtin-import -- Exercise real zip streams and atomic file replacement in a temporary cache.
 import { localModWorkActive } from "./LocalModActivity.ts";
 import * as NodeCrypto from "node:crypto";
 import * as NodeFSP from "node:fs/promises";

@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Temp profile directory fixtures for the pinned-browser tests.
+// oxlint-disable effecttsgo/node-builtin-import -- Temp profile directory fixtures for the pinned-browser tests.
 import { assert, describe, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as NodeFS from "node:fs";

@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Managed editor source checkouts, private Git index diffs, Trunk builds and atomic editions.
+// oxlint-disable effecttsgo/node-builtin-import -- Managed editor source checkouts, private Git index diffs, Trunk builds and atomic editions.
 import { packageForPatch } from "@agent-native/shell/sourcePackages";
 import {
   composeEditorChange,
@@ -112,7 +112,7 @@ export function editorCommandDeadline(
   fail: (error: Error) => void,
   timeout?: number,
 ) {
-  // @effect-diagnostics-next-line globalTimers:off - Runs for the lifetime of a child process outside any Effect fiber.
+  // oxlint-disable-next-line effecttsgo/global-timers -- Runs for the lifetime of a child process outside any Effect fiber.
   const timer = setTimeout(
     () => fail(new Error(`${program} timed out.`)),
     timeout ?? (program === "git" ? 600_000 : 1_800_000),
@@ -2345,7 +2345,7 @@ export function createEditorSourceEditions(
       const relay = () => guard.abort(cancel?.reason ?? outer?.reason);
       cancel?.addEventListener("abort", relay, { once: true });
       outer?.addEventListener("abort", relay, { once: true });
-      // @effect-diagnostics-next-line globalTimers:off -- The job owns this poll and clears it when it ends.
+      // oxlint-disable-next-line effecttsgo/global-timers -- The job owns this poll and clears it when it ends.
       const watch = setInterval(() => {
         void freeSpace(paths.appDir).then(
           (free) => {
@@ -4289,7 +4289,7 @@ export function createEditorSourceEditions(
           !loggedFallbacks.has(state.saved.id)
         ) {
           loggedFallbacks.add(state.saved.id);
-          // @effect-diagnostics-next-line globalConsole:off - A silent fall back to an older edition must reach the main-process log.
+          // oxlint-disable-next-line effecttsgo/global-console -- A silent fall back to an older edition must reach the main-process log.
           console.warn(
             `[editor-edition] ${id}: serving ${edition.id} because saved ${state.saved.id} failed verification`,
           );

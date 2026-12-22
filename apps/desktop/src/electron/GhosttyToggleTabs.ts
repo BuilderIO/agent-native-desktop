@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Electron owns the lifetime of its bundled macOS helper.
+// oxlint-disable effecttsgo/node-builtin-import -- Electron owns the lifetime of its bundled macOS helper.
 import { createNativeModHelper } from "./NativeModHelper.ts";
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";

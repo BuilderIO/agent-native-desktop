@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Read an-mod's local registry and launch the CLI only on confirmation.
+// oxlint-disable effecttsgo/node-builtin-import -- Read an-mod's local registry and launch the CLI only on confirmation.
 import { isDesktopHostId } from "@t3tools/shared/storeLink";
 import * as NodeChildProcess from "node:child_process";
 import * as NodeCrypto from "node:crypto";

@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Bounded reads and atomic replacement in the private launcher directory.
+// oxlint-disable effecttsgo/node-builtin-import -- Bounded reads and atomic replacement in the private launcher directory.
 import * as NodeCrypto from "node:crypto";
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";

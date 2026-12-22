@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Local apps use no-follow file reads and atomic edition publication.
+// oxlint-disable effecttsgo/node-builtin-import -- Local apps use no-follow file reads and atomic edition publication.
 import * as NodeCrypto from "node:crypto";
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";

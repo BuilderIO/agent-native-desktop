@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Validate atomic staging and cancellation with a real temporary install directory.
+// oxlint-disable effecttsgo/node-builtin-import -- Validate atomic staging and cancellation with a real temporary install directory.
 import * as NodeSqlite from "node:sqlite";
 import { localModWorkActive } from "./LocalModActivity.ts";
 import * as NodeChildProcess from "node:child_process";

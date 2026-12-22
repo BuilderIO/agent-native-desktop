@@ -1,4 +1,3 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Runs the page script against a stand-in app.
 import * as NodeVM from "node:vm";
 import { expect, it } from "vite-plus/test";
 import { comfyui, earlyResultScript, STARTER_WORKFLOW_FILE, starterWorkflow } from "./comfyui.ts";

@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Tests loopback HTTP gateway isolation against a mock upstream server.
+// oxlint-disable effecttsgo/node-builtin-import -- Tests loopback HTTP gateway isolation against a mock upstream server.
 import * as NodeFSP from "node:fs/promises";
 import * as NodeHttp from "node:http";
 import * as NodeOS from "node:os";
@@ -190,7 +190,7 @@ describe("startHyperFramesGateway", () => {
       expect(extRedir.status).toBe(502);
 
       const abort = new AbortController();
-      // @effect-diagnostics-next-line globalFetch:off -- Loopback test client.
+      // oxlint-disable-next-line effecttsgo/global-fetch -- Loopback test client.
       const sseRes = await fetch(`${gateway.origin}/api/events`, { signal: abort.signal });
       expect(sseRes.status).toBe(200);
       const reader = sseRes.body!.getReader();

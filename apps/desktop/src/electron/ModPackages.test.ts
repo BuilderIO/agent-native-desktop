@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Verify checked-in packages and disposable imports.
+// oxlint-disable effecttsgo/node-builtin-import -- Verify checked-in packages and disposable imports.
 import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
