@@ -6,7 +6,7 @@ import {
   type ChatGptTransferredProfile,
   type ProviderInstanceId,
 } from "@t3tools/contracts";
-import { codexCallbackUrl } from "@t3tools/shared/codexAuthHandoff";
+import { CODEX_SIGN_IN_TIMEOUT_MS, codexCallbackUrl } from "@t3tools/shared/codexAuthHandoff";
 import * as Clock from "effect/Clock";
 import * as Cause from "effect/Cause";
 import * as AnalyticsService from "../telemetry/AnalyticsService.ts";
@@ -710,13 +710,13 @@ export const makeCodexChatGptAuth = Effect.fn("makeCodexChatGptAuth")(function* 
         Effect.catch((error) =>
           Effect.gen(function* () {
             if (error._tag === "CodexChatGptTransientExchangeError") {
-              return yield* failure("exchange", error.detail);
+              return yield* failure("exchange-unavailable", error.detail);
             }
             if (error.operation === "code-expired") {
               if (!registeredClientId)
                 yield* withSessionLock(saveRegistration({ clientId, redirectUri }));
               return yield* failure(
-                "exchange",
+                "code-expired",
                 "This sign-in code expired. Reconnect the saved ChatGPT profile to start a fresh sign-in.",
               );
             }
@@ -969,6 +969,7 @@ export const makeCodexChatGptAuth = Effect.fn("makeCodexChatGptAuth")(function* 
   const controller = yield* ProviderAuthFlow.make({
     instanceId: options.instanceId,
     credentialBinding: store.binding,
+    timeoutMs: CODEX_SIGN_IN_TIMEOUT_MS,
     refreshMethodsAfterAuth: true,
     methods: Effect.gen(function* () {
       const saved = yield* readRegistrations;

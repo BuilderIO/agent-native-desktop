@@ -3,6 +3,9 @@ import * as Schema from "effect/Schema";
 import { oauthCallbackUrl } from "./oauthCallback.ts";
 import { providerAuthReturnUrl } from "./providerAuthReturnUrl.ts";
 
+/** The callback listener and the server flow must expire together. */
+export const CODEX_SIGN_IN_TIMEOUT_MS = 10 * 60_000;
+
 export const CodexAuthHandoff = Schema.Struct({
   authorizationUrl: Schema.String.check(Schema.isMaxLength(16_384)),
   returnUrl: Schema.String.check(Schema.isMaxLength(4_096)),

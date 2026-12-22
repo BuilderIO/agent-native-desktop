@@ -4937,17 +4937,7 @@ describe("ClaudeAdapterV2 background wake turns", () => {
         );
         assert.equal(first.type, test.asks ? "request" : "decision");
         if (first.type === "decision") assert.equal(first.result?.behavior, "allow");
-      }).pipe(
-        Effect.scoped,
-        Effect.provide(
-          Layer.mergeAll(
-            IdAllocator.layer,
-            McpProviderSessions.layer,
-            NodeServices.layer,
-            NodeCrypto.layer,
-          ),
-        ),
-      ),
+      }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
     );
 
     it.effect("denies Plan writes without asking when approvals are never allowed", () =>
@@ -8034,6 +8024,7 @@ describe("ClaudeAdapterV2 background wake turns", () => {
       const terminal = yield* Queue.take(harness.terminalReceipts);
       assert.equal(terminal.status, "failed");
       if (terminal.status !== "failed") return;
+      assert.equal(terminal.failure.code, "api_error_401");
       assert.include(terminal.failure.message, "run `claude auth login`");
       assert.include(terminal.failure.message, configDir);
       assert.include(terminal.failure.message, JSON.stringify(cwd));

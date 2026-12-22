@@ -1232,7 +1232,9 @@ function CliPlanConnectStep({
             {gt`Could not connect ${{ name: copy.shortName }}`}
           </h2>
           <p className="mt-1.5 text-sm text-muted-foreground">
-            {error ?? gt`Setup did not finish. Please try again.`}
+            {(auth?.phase === "failed" ? auth.message : null) ??
+              error ??
+              gt`Setup did not finish. Please try again.`}
           </p>
           <div className="mt-6 flex w-full flex-col gap-2">
             <Button
