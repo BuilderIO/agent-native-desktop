@@ -1,11 +1,13 @@
 import {
   beginPhoneEditSend,
+  dismissPhoneEditSetup,
   editSessionKey,
   ensurePhoneEditRequestId,
   failPhoneEditSend,
   markPhoneEditWorking,
   notePhoneEditStopped,
   notePhoneEditTurnSettled,
+  requirePhoneEditSetup,
   usePhoneEditSession,
   usePhoneEditorTarget,
 } from "../workspace-apps/phoneEditor";
@@ -36,6 +38,7 @@ import * as Dialog from "../../components/ui/Dialog";
 import { GlassSurface } from "../../components/ui/GlassSurface";
 import { Menu } from "../../components/ui/Menu";
 import { Notice } from "../../components/ui/Notice";
+import { Sheet } from "../../components/ui/Sheet";
 import { useControlTheme } from "../../components/ui/useControlTheme";
 import { m } from "../../i18n/messages";
 import { NativeStackScreenOptions } from "../../native/StackHeader";
@@ -397,8 +400,10 @@ export function AgentNativeChatScreen() {
       macTarget !== undefined && macTarget.latestVersion !== macTarget.openedVersion;
     const isSaved = editSession?.phase === "saved" || updateReady;
     const editDraftKey = "edit:" + activeCompanion.baseUrl;
+    const setupPlan =
+      editSession?.phase === "setup_required" ? (editSession.setupPlan ?? null) : null;
 
-    const retryEdit = async () => {
+    const retryEdit = async (approvalId?: string) => {
       if (!macTarget || !macSessionKey) return;
       const prompt = (editSession?.prompt ?? getComposerDraftSnapshot(editDraftKey).text).trim();
       if (!prompt) return;
@@ -421,9 +426,14 @@ export function AgentNativeChatScreen() {
             width: Math.max(1, Math.round(windowWidth)),
             height: Math.max(1, Math.round(windowHeight)),
           },
+          ...(approvalId ? { approvalId } : {}),
         },
       });
       if (result._tag === "Success") {
+        if (result.value.setupPlan) {
+          requirePhoneEditSetup(macSessionKey, result.value.setupPlan);
+          return;
+        }
         if (result.value.threadId) {
           if (getComposerDraftSnapshot(editDraftKey).text.trim() === prompt) {
             clearComposerDraftContent(editDraftKey);
@@ -480,6 +490,8 @@ export function AgentNativeChatScreen() {
         params: { environmentId: macTarget.environmentId, threadId: editSession.threadId },
       });
     };
+
+    const downloadMB = setupPlan ? Math.max(1, Math.ceil(setupPlan.downloadBytes / 1_000_000)) : 0;
 
     return (
       <>
@@ -600,6 +612,58 @@ export function AgentNativeChatScreen() {
               </View>
             ) : null}
           </ScrollView>
+
+          {setupPlan ? (
+            <Sheet
+              title={gt`Set up ${{ app: setupPlan.appName }} on ${{ mac: macName }}?`}
+              onClose={() => {
+                if (macSessionKey) dismissPhoneEditSetup(macSessionKey);
+              }}
+            >
+              <View className="gap-4 px-5 pb-10 pt-4">
+                {setupPlan.requiresMacApproval ? (
+                  <Text className="text-sm leading-relaxed text-foreground-muted">
+                    {gt`This phone has limited access. On ${{ mac: macName }}, open ${{ app: setupPlan.appName }}, ask for a change and choose Set up.`}
+                  </Text>
+                ) : (
+                  <View className="gap-2">
+                    {setupPlan.tools.length > 0 ? (
+                      <Text className="text-sm leading-relaxed text-foreground">
+                        {gt`Download ${{ tools: setupPlan.tools.join(", ") }} (${{ size: String(downloadMB) }} MB) on ${{ mac: macName }}.`}
+                      </Text>
+                    ) : null}
+                    {setupPlan.diskGB > 0 ? (
+                      <Text className="text-sm leading-relaxed text-foreground-muted">
+                        {gt`Setup needs about ${{ size: String(setupPlan.diskGB) }} GB free on ${{ mac: macName }}. Your current version stays available.`}
+                      </Text>
+                    ) : (
+                      <Text className="text-sm leading-relaxed text-foreground-muted">
+                        {gt`Your current version stays available if setup fails.`}
+                      </Text>
+                    )}
+                  </View>
+                )}
+                <View className="flex-row justify-end gap-2 pt-2">
+                  <Button
+                    size="compact"
+                    tone="secondary"
+                    label={setupPlan.requiresMacApproval ? gt`Done` : gt`Cancel`}
+                    onPress={() => {
+                      if (macSessionKey) dismissPhoneEditSetup(macSessionKey);
+                    }}
+                  />
+                  {!setupPlan.requiresMacApproval && setupPlan.approvalId ? (
+                    <Button
+                      size="compact"
+                      tone="primary"
+                      label={gt`Set up`}
+                      onPress={() => void retryEdit(setupPlan.approvalId)}
+                    />
+                  ) : null}
+                </View>
+              </View>
+            </Sheet>
+          ) : null}
 
           <WorkspaceAppCompanion
             environmentId={ENVIRONMENT_ID}

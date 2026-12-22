@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 import {
   beginPhoneEditSend,
+  dismissPhoneEditSetup,
   editSessionKey,
   ensurePhoneEditRequestId,
   failPhoneEditSend,
@@ -10,6 +11,7 @@ import {
   notePhoneEditReopened,
   notePhoneEditStopped,
   notePhoneEditTurnSettled,
+  requirePhoneEditSetup,
 } from "./phoneEditor";
 
 describe("phoneEditor session state", () => {
@@ -48,7 +50,22 @@ describe("phoneEditor session state", () => {
     notePhoneEditReopened(key, "v2");
     expect(getPhoneEditSession(key)?.phase).toBe("idle");
 
-    // Stop and turn-settle transitions.
+    // Setup sheet flow and stop/settle transitions.
+    requirePhoneEditSetup(key, {
+      appId: "t3",
+      appName: "T3 Code",
+      baseVersion: "v2",
+      tools: ["Node.js"],
+      downloadBytes: 20_000_000,
+      diskGB: 1,
+      planDigest: "a".repeat(64),
+      requiresMacApproval: false,
+      approvalId: "appr-1",
+    });
+    expect(getPhoneEditSession(key)?.phase).toBe("setup_required");
+    dismissPhoneEditSetup(key);
+    expect(getPhoneEditSession(key)?.phase).toBe("idle");
+
     markPhoneEditWorking(key, { threadId: "thread-1", baseVersion: "v2" });
     notePhoneEditStopped(key);
     expect(getPhoneEditSession(key)?.phase).toBe("idle");

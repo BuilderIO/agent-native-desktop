@@ -1,6 +1,8 @@
 import { useOpenEditor } from "../workspace-apps/useOpenEditor";
 
 import type {
+  DesktopHandoffApprovalChallenge,
+  DesktopHandoffReviewedMod,
   DesktopHandoffReviewSummary,
   DesktopHandoffReviewTargetKind,
 } from "@t3tools/contracts";
@@ -13,7 +15,7 @@ import { Button } from "../../components/ui/Button";
 import { AppArtwork } from "../workspace-apps/AppArtwork";
 import { SettingsSection } from "../settings/components/SettingsSection";
 import { MacHandoffDestinationBar } from "./MacHandoffDestinationBar";
-import { MacHandoffReviewSheet } from "./MacHandoffReviewSheet";
+import { MacHandoffReviewSheet, MacModApprovalSheet } from "./MacHandoffReviewSheet";
 import { useMacHandoff, usePairedMacs } from "./macHandoffState";
 
 interface ReviewSheetTarget {
@@ -25,9 +27,15 @@ interface ReviewSheetTarget {
   readonly canRollback: boolean;
 }
 
+interface PendingModAction {
+  readonly kind: "mod_apply" | "mod_undo";
+  readonly mod: DesktopHandoffReviewedMod;
+}
+
 export function MacHandoffModsSection(props: {
   readonly query: string;
   readonly t3Only?: boolean;
+  readonly appFilter?: string;
 }) {
   const gt = useGT();
 
@@ -39,11 +47,18 @@ export function MacHandoffModsSection(props: {
   const [reviewLoading, setReviewLoading] = useState(false);
   const [reviewError, setReviewError] = useState<string | null>(null);
 
+  const [modAction, setModAction] = useState<PendingModAction | null>(null);
+  const [approvalChallenge, setApprovalChallenge] =
+    useState<DesktopHandoffApprovalChallenge | null>(null);
+  const [approvalLoading, setApprovalLoading] = useState(false);
+  const [approvalError, setApprovalError] = useState<string | null>(null);
+
   if (!selectedDestination) return null;
 
   const snapshot = handoff.snapshot;
   const anyActive = snapshot?.activeRequest !== undefined;
   const normalizedQuery = props.query.trim().toLowerCase();
+  const effectiveFilter = props.appFilter ?? (props.t3Only ? "t3" : "all");
 
   const openReview = async (target: ReviewSheetTarget) => {
     setReviewTarget(target);
@@ -56,6 +71,43 @@ export function MacHandoffModsSection(props: {
     setReviewLoading(false);
   };
 
+  const openModApproval = async (pending: PendingModAction) => {
+    setModAction(pending);
+    setApprovalChallenge(null);
+    setApprovalError(null);
+    setApprovalLoading(true);
+    const result = await handoff.prepareApproval({
+      kind: pending.kind,
+      appId: pending.mod.appId,
+      modId: pending.mod.id,
+      baseVersion: pending.mod.baseVersion,
+    });
+    setApprovalChallenge(result.challenge);
+    setApprovalError(result.error);
+    setApprovalLoading(false);
+  };
+
+  const confirmModAction = async () => {
+    if (!approvalChallenge) return;
+    const input = {
+      appId: approvalChallenge.appId,
+      modId: approvalChallenge.modId,
+      baseVersion: approvalChallenge.baseVersion,
+      modVersion: approvalChallenge.modVersion,
+      ...(approvalChallenge.canApproveOnPhone && approvalChallenge.approvalId
+        ? { approvalId: approvalChallenge.approvalId }
+        : {}),
+    };
+    const submitted =
+      approvalChallenge.kind === "mod_undo"
+        ? await handoff.requestReviewedModUndo(input)
+        : await handoff.requestReviewedModApply(input);
+    if (submitted) {
+      setModAction(null);
+      setApprovalChallenge(null);
+    }
+  };
+
   const previewItems: ReviewSheetTarget[] = [];
   const keptItems: Array<{
     readonly targetKind: DesktopHandoffReviewTargetKind;
@@ -66,7 +118,7 @@ export function MacHandoffModsSection(props: {
   }> = [];
 
   if (snapshot) {
-    if (snapshot.t3.supported) {
+    if (snapshot.t3.supported && (effectiveFilter === "all" || effectiveFilter === "t3")) {
       if (snapshot.t3.previewing) {
         previewItems.push({
           targetKind: "t3_mod",
@@ -86,7 +138,8 @@ export function MacHandoffModsSection(props: {
       }
     }
 
-    for (const editor of props.t3Only ? [] : snapshot.editors) {
+    for (const editor of snapshot.editors) {
+      if (effectiveFilter !== "all" && effectiveFilter !== editor.id) continue;
       if (editor.previewing) {
         previewItems.push({
           targetKind: "editor_source",
@@ -110,13 +163,25 @@ export function MacHandoffModsSection(props: {
     }
   }
 
-  const catalogMods = (snapshot?.t3.mods ?? []).filter((mod) =>
-    normalizedQuery.length === 0
-      ? true
-      : ["T3", mod.name, mod.instructions].some((value) =>
-          value.toLowerCase().includes(normalizedQuery),
-        ),
-  );
+  const reviewedMods = (snapshot?.reviewedMods ?? []).filter((mod) => {
+    if (effectiveFilter !== "all" && mod.appId !== effectiveFilter) return false;
+    if (normalizedQuery.length === 0) return true;
+    return [mod.appName, mod.name, mod.description].some((value) =>
+      value.toLowerCase().includes(normalizedQuery),
+    );
+  });
+
+  // Fallback for older Macs that only publish legacy `t3.mods` without `reviewedMods`.
+  const legacyT3Mods =
+    snapshot?.reviewedMods !== undefined || (effectiveFilter !== "all" && effectiveFilter !== "t3")
+      ? []
+      : (snapshot?.t3.mods ?? []).filter((mod) =>
+          normalizedQuery.length === 0
+            ? true
+            : ["T3", mod.name, mod.instructions].some((value) =>
+                value.toLowerCase().includes(normalizedQuery),
+              ),
+        );
 
   return (
     <View className="gap-3">
@@ -175,8 +240,8 @@ export function MacHandoffModsSection(props: {
                   <Text className="text-sm font-t3-medium text-foreground">{item.targetName}</Text>
                   <Text className="text-xs text-foreground-muted">
                     {item.canRollback
-                      ? gt`Custom edition active · Rollback available`
-                      : (item.unavailableReason ?? gt`Custom edition active`)}
+                      ? gt`Active · Undo available`
+                      : (item.unavailableReason ?? gt`Active`)}
                   </Text>
                 </View>
                 {macApp ? (
@@ -209,11 +274,79 @@ export function MacHandoffModsSection(props: {
         </SettingsSection>
       ) : null}
 
+      {selectedDestination.availability === "ready" && reviewedMods.length > 0 ? (
+        <SettingsSection title={gt`Mods on ${{ mac: selectedDestination.name }}`}>
+          {reviewedMods.map((mod) => {
+            const macApp = canOpenApps && snapshot?.phoneApps?.find((app) => app.id === mod.appId);
+            return (
+              <View
+                key={mod.id}
+                className="flex-row items-center gap-3 border-b border-border-subtle px-3.5 py-3 last:border-b-0"
+              >
+                <AppArtwork id={mod.appId} size={36} />
+                <View className="min-w-0 flex-1 gap-0.5">
+                  {effectiveFilter === "all" ? (
+                    <Text className="text-xs font-t3-medium text-foreground-muted">
+                      {mod.appName}
+                    </Text>
+                  ) : null}
+                  <Text className="text-sm font-t3-medium text-foreground">{mod.name}</Text>
+                  <Text className="text-xs text-foreground-muted" numberOfLines={2}>
+                    {mod.disabledReason ?? mod.description}
+                  </Text>
+                </View>
+                {mod.installed ? (
+                  <View className="flex-row items-center gap-1.5">
+                    {macApp ? (
+                      <Button
+                        size="compact"
+                        tone="secondary"
+                        label={gt`Open`}
+                        onPress={() =>
+                          openEditor({
+                            id: macApp.id,
+                            macApp,
+                            macId: selectedDestination.environmentId,
+                          })
+                        }
+                      />
+                    ) : null}
+                    {mod.canUndo ? (
+                      <Button
+                        size="compact"
+                        tone="secondary"
+                        label={gt`Undo`}
+                        accessibilityLabel={gt`Undo ${{ name: mod.name }} on ${{ mac: selectedDestination.name }}`}
+                        disabled={anyActive || handoff.submitting || Boolean(mod.disabledReason)}
+                        onPress={() => void openModApproval({ kind: "mod_undo", mod })}
+                      />
+                    ) : (
+                      <Text className="text-xs font-t3-medium text-foreground-muted">
+                        <T>Installed</T>
+                      </Text>
+                    )}
+                  </View>
+                ) : (
+                  <Button
+                    size="compact"
+                    tone="primary"
+                    label={gt`Apply`}
+                    accessibilityLabel={gt`Apply ${{ name: mod.name }} on ${{ mac: selectedDestination.name }}`}
+                    disabled={anyActive || handoff.submitting || Boolean(mod.disabledReason)}
+                    onPress={() => void openModApproval({ kind: "mod_apply", mod })}
+                  />
+                )}
+              </View>
+            );
+          })}
+        </SettingsSection>
+      ) : null}
+
       {selectedDestination.availability === "ready" &&
       snapshot?.t3.supported &&
-      catalogMods.length > 0 ? (
+      legacyT3Mods.length > 0 ? (
         <SettingsSection title={gt`T3 mods on ${{ mac: selectedDestination.name }}`}>
-          {catalogMods.map((mod) => (
+          {legacyT3Mods.map((mod) => (
             <View
               key={mod.id}
               className="flex-row items-center gap-3 border-b border-border-subtle px-3.5 py-3 last:border-b-0"
@@ -242,6 +375,23 @@ export function MacHandoffModsSection(props: {
             </View>
           ))}
         </SettingsSection>
+      ) : null}
+
+      {modAction ? (
+        <MacModApprovalSheet
+          macName={selectedDestination.name}
+          loading={approvalLoading}
+          challenge={approvalChallenge}
+          error={approvalError}
+          busy={handoff.submitting}
+          onConfirm={() => void confirmModAction()}
+          onRetry={() => void openModApproval(modAction)}
+          onClose={() => {
+            setModAction(null);
+            setApprovalChallenge(null);
+            setApprovalError(null);
+          }}
+        />
       ) : null}
 
       {reviewTarget ? (

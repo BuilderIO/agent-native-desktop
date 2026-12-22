@@ -8,6 +8,7 @@ import {
   markPhoneEditWorking,
   notePhoneEditStopped,
   phoneEditorTarget,
+  requirePhoneEditSetup,
   usePhoneEditSession,
   usePhoneEditorTarget,
 } from "../workspace-apps/phoneEditor";
@@ -280,7 +281,7 @@ export function AgentNativeBottomRow() {
     });
   };
 
-  const submitEdit = async (prompt: string) => {
+  const submitEdit = async (prompt: string, approvalId?: string) => {
     const target = phoneEditorTarget(editorUrl) ?? macTarget;
     if (!macSessionKey) return;
     // Open the edit drawer over the app immediately so every state is visible without switching screens.
@@ -343,10 +344,15 @@ export function AgentNativeBottomRow() {
           width: Math.max(1, Math.round(windowWidth)),
           height: Math.max(1, Math.round(windowHeight)),
         },
+        ...(approvalId ? { approvalId } : {}),
       },
     });
 
     if (result._tag === "Success") {
+      if (result.value.setupPlan) {
+        requirePhoneEditSetup(macSessionKey, result.value.setupPlan);
+        return;
+      }
       if (result.value.threadId) {
         if (getComposerDraftSnapshot(draftKey).text.trim() === prompt) {
           clearComposerDraftContent(draftKey);

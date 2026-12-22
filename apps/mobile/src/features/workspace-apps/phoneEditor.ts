@@ -1,4 +1,4 @@
-import type { DesktopHandoffErrorReason, EnvironmentId } from "@t3tools/contracts";
+import type { DesktopHandoffErrorReason, EnvironmentId, PhoneSetupPlan } from "@t3tools/contracts";
 import { useSyncExternalStore } from "react";
 
 export type PhoneEditorTarget = {
@@ -13,7 +13,7 @@ export type PhoneEditorTarget = {
   readonly reopen: () => void;
 };
 
-export type PhoneEditPhase = "idle" | "sending" | "working" | "saved" | "failed";
+export type PhoneEditPhase = "idle" | "sending" | "working" | "saved" | "failed" | "setup_required";
 
 export type PhoneEditNextStep = "retry" | "reopen" | "open_chat" | "none";
 
@@ -33,6 +33,7 @@ export type PhoneEditSession = {
   readonly baseVersion?: string;
   readonly savedVersion?: string;
   readonly error?: PhoneEditError | null;
+  readonly setupPlan?: PhoneSetupPlan | null;
 };
 
 const targets = new Map<string, PhoneEditorTarget>();
@@ -118,6 +119,7 @@ export function beginPhoneEditSend(
     prompt: input.prompt,
     baseVersion: input.baseVersion,
     error: null,
+    setupPlan: null,
   });
   emit();
 }
@@ -140,6 +142,29 @@ export function markPhoneEditWorking(
     startedAt: Date.now(),
     baseVersion: input.baseVersion,
     error: null,
+    setupPlan: null,
+  });
+  emit();
+}
+
+export function requirePhoneEditSetup(key: string, setupPlan: PhoneSetupPlan) {
+  const current = sessions.get(key);
+  sessions.set(key, {
+    ...(current ?? { requestId: newRequestId() }),
+    phase: "setup_required",
+    setupPlan,
+    error: null,
+  });
+  emit();
+}
+
+export function dismissPhoneEditSetup(key: string) {
+  const current = sessions.get(key);
+  if (!current || current.phase !== "setup_required") return;
+  sessions.set(key, {
+    ...current,
+    phase: "idle",
+    setupPlan: null,
   });
   emit();
 }
@@ -150,6 +175,7 @@ export function failPhoneEditSend(key: string, error: PhoneEditError) {
     ...(current ?? { requestId: newRequestId() }),
     phase: "failed",
     error,
+    setupPlan: null,
   });
   emit();
 }
@@ -164,6 +190,7 @@ export function markPhoneEditSaved(key: string, savedVersion: string) {
     phase: "saved",
     savedVersion,
     error: null,
+    setupPlan: null,
   });
   emit();
 }
@@ -201,6 +228,7 @@ export function notePhoneEditTurnSettled(key: string, error?: PhoneEditError) {
     ...current,
     phase: error ? "failed" : "idle",
     error: error ?? null,
+    setupPlan: null,
   });
   emit();
 }

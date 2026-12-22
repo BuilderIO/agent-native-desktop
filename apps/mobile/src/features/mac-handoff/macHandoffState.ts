@@ -10,6 +10,8 @@ import {
   AuthTerminalOperateScope,
   WS_METHODS,
   type DesktopHandoffAction,
+  type DesktopHandoffApprovalChallenge,
+  type DesktopHandoffPrepareApprovalInput,
   type DesktopHandoffRequestState,
   type DesktopHandoffReviewSummary,
   type DesktopHandoffReviewTargetKind,
@@ -44,6 +46,10 @@ const desktopHandoffEnvironment = {
   getReview: createEnvironmentRpcCommand(connectionAtomRuntime, {
     label: "environment-data:desktop-handoff:review",
     tag: WS_METHODS.desktopHandoffGetReview,
+  }),
+  prepareApproval: createEnvironmentRpcCommand(connectionAtomRuntime, {
+    label: "environment-data:desktop-handoff:prepare-approval",
+    tag: WS_METHODS.desktopHandoffPrepareApproval,
   }),
   request: createEnvironmentRpcCommand(connectionAtomRuntime, {
     label: "environment-data:desktop-handoff:request",
@@ -96,10 +102,32 @@ export interface MacHandoffController {
     readonly targetId: string;
     readonly action: DesktopHandoffAction;
     readonly expectedReviewDigest?: string;
+    readonly appId?: string;
+    readonly baseVersion?: string;
+    readonly modVersion?: string;
+    readonly approvalId?: string;
   }) => Promise<DesktopHandoffRequestState | null>;
+  readonly prepareApproval: (input: DesktopHandoffPrepareApprovalInput) => Promise<{
+    readonly challenge: DesktopHandoffApprovalChallenge | null;
+    readonly error: string | null;
+  }>;
   readonly requestAppInstall: (appId: string) => Promise<DesktopHandoffRequestState | null>;
   readonly requestAppRollback: (appId: string) => Promise<DesktopHandoffRequestState | null>;
   readonly requestT3ModPreview: (modId: string) => Promise<DesktopHandoffRequestState | null>;
+  readonly requestReviewedModApply: (input: {
+    readonly appId: string;
+    readonly modId: string;
+    readonly baseVersion: string;
+    readonly modVersion: string;
+    readonly approvalId?: string;
+  }) => Promise<DesktopHandoffRequestState | null>;
+  readonly requestReviewedModUndo: (input: {
+    readonly appId: string;
+    readonly modId: string;
+    readonly baseVersion: string;
+    readonly modVersion: string;
+    readonly approvalId?: string;
+  }) => Promise<DesktopHandoffRequestState | null>;
   readonly requestKeep: (
     targetKind: DesktopHandoffReviewTargetKind,
     targetId: string,
@@ -134,6 +162,9 @@ export function useMacHandoff(destination: PairedMacDestination | null): MacHand
       : null,
   );
   const runRequest = useAtomCommand(desktopHandoffEnvironment.request, { reportFailure: false });
+  const runPrepareApproval = useAtomCommand(desktopHandoffEnvironment.prepareApproval, {
+    reportFailure: false,
+  });
   const runCancel = useAtomCommand(desktopHandoffEnvironment.cancel, { reportFailure: false });
   const runReview = useAtomCommand(desktopHandoffEnvironment.getReview, { reportFailure: false });
   const [submitting, setSubmitting] = useState(false);
@@ -175,6 +206,36 @@ export function useMacHandoff(destination: PairedMacDestination | null): MacHand
         : m(msg`Could not send request to ${{ mac: destination.name }}.`),
     );
     return null;
+  };
+
+  const prepareApproval: MacHandoffController["prepareApproval"] = async (input) => {
+    if (!destination) {
+      return { challenge: null, error: m(msg("No paired Mac is selected.")) };
+    }
+    if (!destination.online || !destination.supportsHandoff) {
+      return { challenge: null, error: m(msg`${{ mac: destination.name }} is offline.`) };
+    }
+    if (!destination.canOperate) {
+      return {
+        challenge: null,
+        error: m(msg`This device has read-only access on ${{ mac: destination.name }}.`),
+      };
+    }
+    const result = await runPrepareApproval({
+      environmentId: destination.environmentId,
+      input,
+    });
+    if (result._tag === "Success") {
+      return { challenge: result.value, error: null };
+    }
+    const failure = squashAtomCommandFailure(result);
+    return {
+      challenge: null,
+      error:
+        failure instanceof Error && failure.message.trim().length > 0
+          ? failure.message
+          : m(msg`Could not load mod details from ${{ mac: destination.name }}.`),
+    };
   };
 
   const cancelRequest: MacHandoffController["cancelRequest"] = async (requestId) => {
@@ -234,12 +295,33 @@ export function useMacHandoff(destination: PairedMacDestination | null): MacHand
     clearCommandError: () => setCommandError(null),
     refresh: subscription.refresh,
     submitRequest,
+    prepareApproval,
     requestAppInstall: (appId) =>
       submitRequest({ targetKind: "app", targetId: appId, action: "install" }),
     requestAppRollback: (appId) =>
       submitRequest({ targetKind: "app", targetId: appId, action: "rollback" }),
     requestT3ModPreview: (modId) =>
       submitRequest({ targetKind: "t3_mod", targetId: modId, action: "install" }),
+    requestReviewedModApply: ({ appId, modId, baseVersion, modVersion, approvalId }) =>
+      submitRequest({
+        targetKind: "reviewed_mod",
+        targetId: modId,
+        action: "install",
+        appId,
+        baseVersion,
+        modVersion,
+        ...(approvalId ? { approvalId } : {}),
+      }),
+    requestReviewedModUndo: ({ appId, modId, baseVersion, modVersion, approvalId }) =>
+      submitRequest({
+        targetKind: "reviewed_mod",
+        targetId: modId,
+        action: "rollback",
+        appId,
+        baseVersion,
+        modVersion,
+        ...(approvalId ? { approvalId } : {}),
+      }),
     requestKeep: (targetKind, targetId, expectedReviewDigest) =>
       submitRequest({ targetKind, targetId, action: "keep", expectedReviewDigest }),
     requestDiscard: (targetKind, targetId) =>
