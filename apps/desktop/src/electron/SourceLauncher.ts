@@ -981,21 +981,24 @@ export function createSourceLauncher(
   const editions = createSourceEditions(NodePath.join(root, "t3-source"));
   const phoneEditors = ["excalidraw", "jspaint", ...(posthogPhone ? ["posthog"] : [])];
   const phoneApps = createPhoneApps(
-    async () => {
-      const local = await apps.list(true);
+    async (onReadError) => {
+      const local = await apps.list(true, onReadError);
       const result = local.flatMap((entry) =>
         "version" in entry && entry.version
           ? [{ id: entry.id, name: entry.name, version: entry.version, needsMac: false }]
           : [],
       );
       for (const id of phoneEditors) {
-        const version = await editorEditions.phoneVersion(id).catch(() => undefined);
+        const version = await editorEditions
+          .phoneVersion(id)
+          .catch((error) => onReadError(id, error));
         const spec = editorSourceById(id);
         // PostHog's queries run through the Mac's signed-in session.
         if (spec && version)
           result.unshift({ id, name: spec.name, version, needsMac: id === "posthog" });
       }
-      const version = t3Supported && (await editions.phoneVersion().catch(() => undefined));
+      const version =
+        t3Supported && (await editions.phoneVersion().catch((error) => onReadError("t3", error)));
       // T3's page talks to a server on the Mac.
       if (version) result.unshift({ id: "t3", name: T3_APP_NAME, version, needsMac: true });
       return result;
