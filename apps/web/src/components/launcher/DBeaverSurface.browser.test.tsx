@@ -168,7 +168,7 @@ it.each([
   await expect.element(screen.getByRole("button", { name: "Get Query studio" })).toBeEnabled();
 });
 
-it("lists the promo tiles first and the compact mod below them", async () => {
+it("shows a screenshot tile for each DBeaver mod", async () => {
   source.mockReset();
   source.mockResolvedValue({ dbeaver: status });
   await using screen = await render(
@@ -176,14 +176,20 @@ it("lists the promo tiles first and the compact mod below them", async () => {
       <DBeaverDetailMods />
     </GTProvider>,
   );
-  const compact = screen.getByRole("article", { name: "Ask an assistant about SQL" });
-  await expect.element(compact).toBeVisible();
+  const assistant = screen.getByRole("article", { name: "Ask an assistant about SQL" });
+  await expect.element(assistant).toBeVisible();
   const tiles = screen.container.querySelectorAll("[data-mod-card]");
-  expect(tiles.length).toBeGreaterThan(0);
-  for (const tile of tiles)
-    expect(
-      tile.compareDocumentPosition(compact.element()) & Node.DOCUMENT_POSITION_FOLLOWING,
-    ).toBeTruthy();
+  expect(Array.from(tiles, (tile) => tile.getAttribute("data-mod-card"))).toEqual([
+    "dbeaver:assistant",
+    "dbeaver:copy-mermaid",
+    "dbeaver:compare-results",
+    "dbeaver:query-studio",
+  ]);
+  for (const tile of tiles) {
+    const image = tile.querySelector<HTMLImageElement>("span[data-mod] img")!;
+    await image.decode();
+    await expect.element(image).toBeVisible();
+  }
 });
 
 it("cancels while DBeaver installs first and leaves the mod off", async () => {
