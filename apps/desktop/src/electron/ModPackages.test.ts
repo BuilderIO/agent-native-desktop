@@ -39,14 +39,14 @@ it("pins the Compare results source, bundle and gallery", () => {
 });
 
 it.each([
-  ["export-markdown", appFlowyMarkdownSha256],
-  ["agent-mentions", appFlowyMentionsSha256],
-])("pins the compiled AppFlowy %s package and gallery", (name, pin) => {
+  ["export-markdown", appFlowyMarkdownSha256, ["assets/preview-1.webp", "assets/preview-2.webp"]],
+  ["agent-mentions", appFlowyMentionsSha256, ["assets/preview-1.webp"]],
+])("pins the compiled AppFlowy %s package and gallery", (name, pin, screenshots) => {
   const pkg = readModPackage(NodePath.join(root, `appflowy/appflowy-${name}`));
   expect(pkg.manifest.base).toBe(APPFLOWY_SOURCE.commit);
   expect(pkg.manifest.kind).toBe("compiled");
   expect(pkg.manifest.defaultOn).toBe(false);
-  expect(pkg.manifest.screenshots).toHaveLength(2);
+  expect(pkg.manifest.screenshots).toEqual(screenshots);
   expect(NodeCrypto.hash("sha256", pkg.patch)).toBe(pin);
 });
 
