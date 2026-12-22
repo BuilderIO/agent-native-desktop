@@ -2405,6 +2405,10 @@ describe("ClaudeAdapterV2 attachments", () => {
           modelSelection,
           runtimePolicy: CLAUDE_TEST_RUNTIME_POLICY,
         });
+        const png = Buffer.from(
+          "iVBORw0KGgoAAAANSUhEUgAAAAMAAAACCAIAAAASFvFNAAAAC0lEQVR4nGNgwAQAABQAAX3+Hu4AAAAASUVORK5CYII=",
+          "base64",
+        );
         const attachment = ChatImageAttachment.make({
           type: "image",
           id: ChatAttachmentId.make(
@@ -2412,7 +2416,7 @@ describe("ClaudeAdapterV2 attachments", () => {
           ),
           name: "diagram.png",
           mimeType: "image/png",
-          sizeBytes: 4,
+          sizeBytes: png.length,
         });
         const document = ChatFileAttachment.make({
           type: "file",
@@ -2425,7 +2429,7 @@ describe("ClaudeAdapterV2 attachments", () => {
         });
         yield* fileSystem.writeFile(
           path.join(attachmentsDir, attachmentRelativePath(attachment)!),
-          Uint8Array.from([1, 2, 3, 4]),
+          png,
         );
         const pdfBytes = Buffer.from(
           "%PDF-1.7\n1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj\n2 0 obj << /Type /Pages /Count 1 /Kids [3 0 R] >> endobj\n3 0 obj << /Type /Page /Parent 2 0 R >> endobj\n%%EOF",
@@ -2648,7 +2652,7 @@ describe("ClaudeAdapterV2 attachments", () => {
           source: {
             type: "base64",
             media_type: "image/png",
-            data: "AQIDBA==",
+            data: png.toString("base64"),
           },
         } as const;
         const expectedDocumentBlock = {
@@ -2664,7 +2668,7 @@ describe("ClaudeAdapterV2 attachments", () => {
           attachmentRelativePath(attachment)!,
         );
         const expectedDocumentPath = path.join(attachmentsDir, attachmentRelativePath(document)!);
-        const attachmentNotes = `\n\n[Attached image "diagram.png" is saved at: ${expectedAttachmentPath}]${resumed ? "" : `\n\n[Attached file "requirements.pdf" is saved at: ${expectedDocumentPath}]`}`;
+        const attachmentNotes = `\n\n[Attached image "diagram.png" (width 3 px, height 2 px) is saved at: ${expectedAttachmentPath}]${resumed ? "" : `\n\n[Attached file "requirements.pdf" is saved at: ${expectedDocumentPath}]`}`;
         const requestBlock = { type: "text" as const, text: expectedText + attachmentNotes };
         const expectedContent = command
           ? [

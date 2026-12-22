@@ -1,5 +1,6 @@
 import { makeWorkspaceConnectorPreference } from "../../agentNativeApps/workspaceConnectorPreference.ts";
 import { appUrlOverrideGuardActive } from "@agent-native/shell/appUrlOverrides";
+import { readAttachmentImageDimensions } from "../../assets/MediaFile.ts";
 import * as DocumentText from "../../provider/DocumentText.ts";
 import {
   compactDynamicToolOutput,
@@ -3928,6 +3929,7 @@ const makeClaudeUserMessageWithAttachments = Effect.fnUntraced(function* (input:
   const textWithAttachmentPaths = yield* providerMessageTextWithAttachmentPaths({
     text: input.text,
     attachments: input.attachments,
+    resolveImageDimensions: readAttachmentImageDimensions,
     resolveExtractedTextPath: (path) =>
       DocumentText.resolveExtractedTextPath(path).pipe(
         Effect.provideService(FileSystem.FileSystem, input.fileSystem),
