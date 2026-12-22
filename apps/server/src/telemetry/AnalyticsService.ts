@@ -40,6 +40,7 @@ declare const __AGENT_NATIVE_BUILD_AMPLITUDE_ENDPOINT__: string | undefined;
 interface BufferedAnalyticsEvent {
   readonly uuid: string;
   readonly anonymous?: true;
+  readonly unlinkable?: true;
   /** The Desktop recorder's session, sent as `$session_id` to PostHog only. */
   readonly replaySessionId?: string;
   readonly event: string;
@@ -84,6 +85,13 @@ const RETRY_BASE_DELAY_MS = 2_000;
 // are not sent. Each observer has its own cap, so client reports never crowd out the
 // server's own.
 const MAX_RECORDED_OWNERS = 1_000;
+// Few installs send the follow-up signal, so an address, version, time or id could tie one to
+// an install's other events. It carries none of those and leaves alone, at a random moment.
+// Enforced here for every caller.
+const UNLINKABLE_EVENT = "desktop.precision_review.shadow";
+const UNLINKABLE_MIN_DELAY_MS = 5 * 60_000;
+const UNLINKABLE_MAX_DELAY_MS = 2 * 60 * 60_000;
+const MAX_DELAYED_EVENTS = 64;
 const RETRY_MAX_DELAY_MS = 300_000;
 // These statuses reject the batch itself; unlike 408/429, retrying cannot help.
 const REJECTED_BATCH_STATUSES = new Set([400, 401, 413]);
@@ -278,9 +286,11 @@ function posthogProperties(event: BufferedAnalyticsEvent): Readonly<Record<strin
   const route = typeof event.properties?.route === "string" ? event.properties.route : undefined;
   return {
     $lib: APP_NAME,
-    $lib_version: packageJson.version,
     $app_name: APP_NAME,
-    $app_version: packageJson.version,
+    // PostHog keeps the sender's address and looks up its city unless the event says otherwise.
+    ...(event.unlinkable
+      ? { $ip: "0.0.0.0", $geoip_disable: true }
+      : { $lib_version: packageJson.version, $app_version: packageJson.version }),
     ...(event.event === PAGEVIEW_EVENT && route !== undefined
       ? {
           $host: APP_NAME,
@@ -379,6 +389,9 @@ export const make = Effect.gen(function* () {
   >({ server: new Set(), client: new Set() });
   // The background flush and the shutdown flush must not send the same batch at once.
   const flushLock = yield* Semaphore.make(1);
+  // Delayed events live only in memory: closing this scope drops them.
+  const scope = yield* Effect.scope;
+  let delayedEvents = 0;
   const clientType = serverConfig.mode === "desktop" ? "desktop-app" : "cli-web-client";
   const hostPlatform = yield* HostProcess.Platform;
   const hostArchitecture = yield* HostProcess.Architecture;
@@ -401,7 +414,8 @@ export const make = Effect.gen(function* () {
     // One filter for Desktop against the public Agent-Native apps (`app_name` of clips, mail, ...).
     product: APP_NAME,
     app_name: APP_NAME,
-    appVersion: packageJson.version,
+    // A build number narrows an event to the installs running it.
+    ...(event.unlinkable ? {} : { appVersion: packageJson.version }),
     telemetryChannel: ServerConfig.telemetryChannel,
     // Closed provenance; unlike telemetryChannel it never affects policy.
     buildOrigin: ServerConfig.buildOrigin,
@@ -527,7 +541,7 @@ export const make = Effect.gen(function* () {
                     user_id: event.anonymous ? event.uuid : distinctId,
                     insert_id: event.uuid,
                     ...(Number.isFinite(parsedTime) ? { time: parsedTime } : {}),
-                    app_version: packageJson.version,
+                    ...(event.unlinkable ? {} : { app_version: packageJson.version }),
                     ...(event.anonymous ? {} : { platform: serverOs }),
                     event_properties: {
                       ...enrichedProperties(event),
@@ -668,13 +682,15 @@ export const make = Effect.gen(function* () {
     function* (event, properties, options) {
       if (!(yield* telemetryEnabled) || !distinctId) return false;
 
+      const unlinkable = event === UNLINKABLE_EVENT;
       // Catch Node UUID defects too; best-effort telemetry drops events without UUIDs.
-      const uuid = yield* Effect.exit(crypto.uuidV7());
+      // A v7 UUID carries the millisecond it was made.
+      const uuid = yield* Effect.exit(unlinkable ? crypto.uuidV4() : crypto.uuidV7());
       if (Exit.isFailure(uuid)) return false;
 
       const now = yield* DateTime.now;
       const feedback = event === "agent.feedback";
-      const anonymous = feedback || options?.anonymous;
+      const anonymous = feedback || unlinkable || options?.anonymous;
       const entry: BufferedAnalyticsEvent = {
         uuid: uuid.value,
         ...(anonymous ? { anonymous: true as const } : {}),
@@ -684,14 +700,42 @@ export const make = Effect.gen(function* () {
         REPLAY_SESSION_ID_PATTERN.test(options.replaySession.sessionId)
           ? { replaySessionId: options.replaySession.sessionId }
           : {}),
+        ...(unlinkable ? { unlinkable: true as const } : {}),
         event,
         ...(properties ? { properties } : {}),
-        capturedAt: DateTime.formatIso(now),
+        capturedAt: unlinkable
+          ? DateTime.formatIso(DateTime.startOf(now, "day"))
+          : DateTime.formatIso(now),
       };
 
       // Feedback can include an approved excerpt. Enforce the route here for every caller.
       const targets = feedback ? sinks.filter((sink) => sink.name === "agent-native") : sinks;
       if (targets.length === 0) return false;
+      if (unlinkable) {
+        if (delayedEvents >= MAX_DELAYED_EVENTS) return false;
+        delayedEvents += 1;
+        const delay =
+          UNLINKABLE_MIN_DELAY_MS +
+          Math.floor((yield* Random.next) * (UNLINKABLE_MAX_DELAY_MS - UNLINKABLE_MIN_DELAY_MS));
+        // Outside the queues, whose batches arrive together with the install's other events.
+        // Sent once; each send checks consent again.
+        yield* Effect.sleep(delay).pipe(
+          Effect.andThen(
+            Effect.forEach(targets, (sink) => sink.sendBatch([entry]), {
+              concurrency: "unbounded",
+              discard: true,
+            }),
+          ),
+          Effect.ensuring(
+            Effect.sync(() => {
+              delayedEvents -= 1;
+            }),
+          ),
+          Effect.ignoreCause,
+          Effect.forkIn(scope),
+        );
+        return true;
+      }
       for (const sink of targets) {
         const enqueueResult = yield* enqueueToSink(sink, entry);
         if (enqueueResult.dropped) {
