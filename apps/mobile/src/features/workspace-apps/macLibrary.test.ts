@@ -1,0 +1,95 @@
+import { EnvironmentId } from "@t3tools/contracts";
+import { describe, expect, it } from "vite-plus/test";
+
+import { libraryApps, recordMac, storeSeed, WEB_COPY, type MacLibrary } from "./macLibrary";
+
+const m4 = EnvironmentId.make("m4");
+const m5 = EnvironmentId.make("m5");
+const t3 = { id: "t3", name: "T3 Code", version: "a", needsMac: true };
+const draw = { id: "excalidraw", name: "Excalidraw", version: "a" };
+
+function apps(library: MacLibrary, extra: Partial<Parameters<typeof libraryApps>[0]> = {}) {
+  return libraryApps({
+    library,
+    environmentIds: [m4, m5],
+    additions: {},
+    legacy: {},
+    macApps: true,
+    ...extra,
+  });
+}
+const onHome = (list: ReturnType<typeof apps>) =>
+  list.filter((app) => app.onHome).map((app) => app.id);
+const find = (list: ReturnType<typeof apps>, id: string) => list.find((app) => app.id === id);
+
+describe("phone app library", () => {
+  it("keeps the last list when a Mac sends none, and takes an empty one as removal", () => {
+    const saved = recordMac({}, m4, { name: "M4", phoneApps: [t3, draw] });
+    expect(onHome(apps(saved))).toEqual(["t3", "excalidraw"]);
+    expect(recordMac(saved, m4, { name: "M4" })).toBe(saved);
+    expect(recordMac(saved, m4, { name: "M4", phoneApps: [t3, draw] })).toBe(saved);
+    const emptied = recordMac(saved, m4, { name: "M4", phoneApps: [] });
+    expect(onHome(apps(emptied))).toEqual([]);
+  });
+
+  it("forgets a Mac only when it is unpaired", () => {
+    const saved = recordMac({}, m4, { name: "M4", phoneApps: [t3] });
+    expect(onHome(apps(saved, { environmentIds: [] }))).toEqual([]);
+  });
+
+  it("never turns a Mac app into its website on its own", () => {
+    expect(find(apps({}), "t3")?.source.kind).toBe("needs-mac");
+    expect(find(apps({}), "posthog")?.source.kind).toBe("needs-mac");
+    expect(find(apps({}), "excalidraw")?.source.kind).toBe("web");
+    const saved = recordMac({}, m4, { name: "M4", phoneApps: [t3] });
+    expect(find(apps(saved), "t3")?.source).toMatchObject({ kind: "mac", environmentId: m4 });
+    expect(find(apps({ ...saved, picked: { t3: WEB_COPY } }), "t3")?.source.kind).toBe("web");
+  });
+
+  it("asks once between two Macs and keeps the answer", () => {
+    const both = recordMac(recordMac({}, m4, { name: "M4", phoneApps: [t3] }), m5, {
+      name: "M5",
+      phoneApps: [t3],
+    });
+    expect(find(apps(both), "t3")?.source.kind).toBe("choose");
+    expect(find(apps({ ...both, picked: { t3: m5 } }), "t3")?.source).toMatchObject({
+      macName: "M5",
+    });
+    // The answer given to the old picker carries over.
+    const legacy = {
+      t3: { environmentId: m5, sessionId: "old", name: "T3 Code", mac: "M5", website: false },
+    };
+    expect(find(apps(both, { legacy }), "t3")?.source).toMatchObject({ macName: "M5" });
+  });
+
+  it("leaves a removed app off Home and lists an uncustomized one without a tile", () => {
+    const saved = recordMac({}, m4, {
+      name: "M4",
+      phoneApps: [draw],
+      customizableApps: [{ id: "t3", name: "T3 Code" }],
+    });
+    expect(onHome(apps({ ...saved, hidden: ["excalidraw"] }))).toEqual([]);
+    expect(find(apps(saved), "t3")).toMatchObject({
+      onHome: false,
+      customizable: { macName: "M4" },
+    });
+  });
+
+  it("keeps the web store a drawing was made in across re-pairing", () => {
+    const legacy = {
+      excalidraw: {
+        environmentId: m4,
+        sessionId: "first-pairing",
+        name: "Excalidraw",
+        mac: "M4",
+        website: false,
+      },
+    };
+    const input = { library: {}, legacy, appId: "excalidraw", session: "second-pairing" };
+    expect(storeSeed({ ...input, environmentId: m4 })).toBe("first-pairing");
+    // Another Mac never shares a store.
+    expect(storeSeed({ ...input, environmentId: m5 })).toBe("second-pairing");
+    const stores = { [JSON.stringify([m4, "excalidraw"])]: "kept" };
+    expect(storeSeed({ ...input, library: { stores }, environmentId: m4 })).toBe("kept");
+  });
+});

@@ -1,0 +1,54 @@
+import { useEffect, useEffectEvent } from "react";
+
+import { subscribeAppActive } from "../../lib/appState";
+import { useMacHandoff, usePairedMacs } from "../mac-handoff/macHandoffState";
+import type { PairedMacDestination } from "../mac-handoff/pairedMacs";
+import { recordMac } from "./macLibrary";
+import { useLibrary } from "./useLibrary";
+
+const refreshers = new Set<() => void>();
+
+/** Asks every reachable Mac for its list again, when Home or Add comes on screen. */
+export function requestMacApps(): void {
+  for (const refresh of refreshers) refresh();
+}
+
+/** Keeps the phone's copy of each Mac's app list current, whichever screen is showing. */
+export function MacAppsSync() {
+  const { destinations } = usePairedMacs();
+  return destinations
+    .filter((mac) => mac.supportsHandoff)
+    .map((mac) => <MacSync key={mac.environmentId} mac={mac} />);
+}
+
+function MacSync({ mac }: { readonly mac: PairedMacDestination }) {
+  const { snapshot, refresh } = useMacHandoff(mac);
+  const { library, loaded, update } = useLibrary();
+  const report = snapshot
+    ? {
+        name: mac.name,
+        phoneApps: snapshot.phoneApps,
+        ...(snapshot.customizableApps ? { customizableApps: snapshot.customizableApps } : {}),
+      }
+    : null;
+  const changed =
+    loaded && report !== null && recordMac(library, mac.environmentId, report) !== library;
+  const persist = useEffectEvent(() => {
+    if (report) void update((value) => recordMac(value, mac.environmentId, report));
+  });
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Persists what the Mac reports, so Home can show it while the Mac sleeps.
+  useEffect(() => {
+    if (changed) persist();
+  }, [changed]);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Desktop saves can happen while this client is suspended.
+  useEffect(() => {
+    if (!mac.online) return;
+    refreshers.add(refresh);
+    const unsubscribe = subscribeAppActive(refresh);
+    return () => {
+      refreshers.delete(refresh);
+      unsubscribe();
+    };
+  }, [mac.online, refresh]);
+  return null;
+}

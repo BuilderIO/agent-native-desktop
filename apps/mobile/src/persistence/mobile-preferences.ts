@@ -21,6 +21,7 @@ import {
   IssueInvolvement,
   IssueListSort,
   IssueListState,
+  PhoneApp,
   ProjectId,
   type ProviderInstanceId,
   PullRequestMergeMethod,
@@ -141,10 +142,32 @@ const MacAppChoices = Schema.Record(
   }),
 );
 const LauncherApps = Schema.Record(Schema.String, Schema.Literals(["standard", "guides"]));
+/** What each paired Mac last listed, so Home keeps its tiles while a Mac sleeps. */
+const MacLibrary = Schema.Struct({
+  macs: Schema.optionalKey(
+    Schema.Record(
+      Schema.String,
+      Schema.Struct({
+        name: Schema.String,
+        apps: Schema.Array(PhoneApp),
+        customizable: Schema.optionalKey(
+          Schema.Array(Schema.Struct({ id: Schema.String, name: Schema.String })),
+        ),
+      }),
+    ),
+  ),
+  /** The copy the person chose for an app: a Mac's environment id, or "web". */
+  picked: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)),
+  hidden: Schema.optionalKey(Schema.Array(Schema.String)),
+  /** Which web store holds each Mac app's data; it must never change once opened. */
+  stores: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)),
+});
+const isMacLibrary = Schema.is(MacLibrary);
 const isMacAppChoices = Schema.is(MacAppChoices);
 const isLauncherApps = Schema.is(LauncherApps);
 
 export interface Preferences {
+  readonly macLibrary?: typeof MacLibrary.Type;
   readonly macAppChoices?: typeof MacAppChoices.Type;
   readonly launcherApps?: typeof LauncherApps.Type;
   readonly readAloud?: ReadAloudSettings;
@@ -275,6 +298,7 @@ const isPullRequestMergeMethod = Schema.is(PullRequestMergeMethod);
 
 function sanitizePreferences(parsed: Preferences): Preferences {
   const preferences: {
+    macLibrary?: Preferences["macLibrary"];
     macAppChoices?: Preferences["macAppChoices"];
     launcherApps?: Preferences["launcherApps"];
     enabledRecipes?: readonly string[];
@@ -341,6 +365,7 @@ function sanitizePreferences(parsed: Preferences): Preferences {
     localBrowserPageContext?: boolean;
   } = {};
 
+  if (isMacLibrary(parsed.macLibrary)) preferences.macLibrary = parsed.macLibrary;
   if (isMacAppChoices(parsed.macAppChoices)) preferences.macAppChoices = parsed.macAppChoices;
   if (isLauncherApps(parsed.launcherApps)) preferences.launcherApps = parsed.launcherApps;
   if (Array.isArray(parsed.enabledRecipes)) {
