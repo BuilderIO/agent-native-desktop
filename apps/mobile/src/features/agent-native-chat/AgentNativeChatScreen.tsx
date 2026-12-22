@@ -1,5 +1,19 @@
-import { usePhoneEditor } from "../workspace-apps/phoneEditor";
 import {
+  beginPhoneEditSend,
+  editSessionKey,
+  ensurePhoneEditRequestId,
+  failPhoneEditSend,
+  markPhoneEditWorking,
+  notePhoneEditStopped,
+  notePhoneEditTurnSettled,
+  usePhoneEditSession,
+  usePhoneEditorTarget,
+} from "../workspace-apps/phoneEditor";
+import { threadRuntimeIsActive } from "@t3tools/client-runtime/state/shell";
+import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
+import * as Schema from "effect/Schema";
+import {
+  DesktopHandoffError,
   EnvironmentId,
   MessageId,
   ProjectId,
@@ -8,27 +22,34 @@ import {
 } from "@t3tools/contracts";
 import { useFocusEffect, useNavigation } from "@react-navigation/native";
 import * as Haptics from "expo-haptics";
-import { useCallback, useState } from "react";
-import { Linking, Pressable, View } from "react-native";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { Linking, Pressable, ScrollView, useWindowDimensions, View } from "react-native";
 import { useKeyboardState } from "react-native-keyboard-controller";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { msg, T, useGT } from "gt-react-native";
 
+import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
 import { Button } from "../../components/ui/Button";
+import * as Dialog from "../../components/ui/Dialog";
 import { GlassSurface } from "../../components/ui/GlassSurface";
 import { Menu } from "../../components/ui/Menu";
+import { Notice } from "../../components/ui/Notice";
+import { useControlTheme } from "../../components/ui/useControlTheme";
 import { m } from "../../i18n/messages";
 import { NativeStackScreenOptions } from "../../native/StackHeader";
+import { useThreadShell } from "../../state/entities";
+import { threadEnvironment } from "../../state/threads";
+import { useAtomCommand } from "../../state/use-atom-command";
 import {
   clearComposerDraftContent,
   getComposerDraftSnapshot,
   setComposerDraftText,
 } from "../../state/use-composer-drafts";
+import { useEditPhoneApp } from "../mac-handoff/macHandoffState";
 import {
   AGENT_NATIVE_DRAFT_KEY,
-  BOTTOM_ROW_HEIGHT,
   useBottomRowEnabled,
   useBottomRowHeight,
   useBottomRowMetrics,
@@ -43,7 +64,7 @@ import { draftThreadShell } from "../threads/draft-thread-shell";
 import { ThreadDetailScreen } from "../threads/ThreadDetailScreen";
 import { PagerChatOverlay } from "../workspace-apps/appPager";
 import { useCompanionSplit } from "../workspace-apps/CompanionWorkspace";
-import { companionKey, useCompanion } from "../workspace-apps/companionStore";
+import { companionKey, setCompanionMode, useCompanion } from "../workspace-apps/companionStore";
 import { WorkspaceAppCompanion } from "../workspace-apps/WorkspaceAppCompanion";
 import { AlwaysOnDrawerEntry } from "../always-on/AlwaysOnDrawerEntry";
 import { AlwaysOnControlsSheet } from "../always-on/AlwaysOnControlsSheet";
@@ -57,6 +78,7 @@ import { AI_SETUP_URL, listThreads, type ChatThreadSummary } from "./session";
 import { useAgentNativeChat } from "./useAgentNativeChat";
 import { useEmptyChat } from "./useEmptyChat";
 
+const isDesktopHandoffError = Schema.is(DesktopHandoffError);
 const ENVIRONMENT_ID = EnvironmentId.make(AGENT_NATIVE_ENVIRONMENT_ID);
 const PROJECT_ID = ProjectId.make("agent-native");
 const DRAFT_KEY = AGENT_NATIVE_DRAFT_KEY;
@@ -245,13 +267,74 @@ export function AgentNativeChatScreen() {
   const tabClearance = useWorkspaceTabs()?.bottomClearance ?? 0;
   const bottomRow = useBottomRowEnabled();
   const bottomRowHeight = useBottomRowHeight();
-  const { keyboardOffset, gap } = useBottomRowMetrics();
+  const { keyboardOffset } = useBottomRowMetrics();
   const bottomClearance = keyboardVisible ? 0 : bottomRow ? bottomRowHeight : tabClearance;
   const emptyChat = useEmptyChat(chat);
   const newChatScreen = bottomRow && emptyChat;
   const activeCompanionKey = companionKey(ENVIRONMENT_ID, threadId);
   const activeCompanion = useCompanion(activeCompanionKey);
-  const editor = usePhoneEditor(activeCompanion?.baseUrl);
+  const macTarget = usePhoneEditorTarget(activeCompanion?.baseUrl);
+  const macSessionKey = macTarget
+    ? editSessionKey(macTarget.environmentId, macTarget.appId)
+    : activeCompanion?.editor
+      ? editSessionKey(activeCompanion.editor.macId ?? "mac", activeCompanion.editor.id)
+      : undefined;
+  const editSession = usePhoneEditSession(macSessionKey);
+  const macThreadRef =
+    macTarget && editSession?.threadId
+      ? { environmentId: macTarget.environmentId, threadId: ThreadId.make(editSession.threadId) }
+      : null;
+  const macThreadShell = useThreadShell(macThreadRef);
+  const macThreadRunning = Boolean(macThreadShell && threadRuntimeIsActive(macThreadShell.runtime));
+  const macLatestRun = macThreadShell?.latestRun ?? null;
+  const baselineRunIdRef = useRef<string | null>(null);
+  // Capture the thread's latest run id when a phone edit starts so clock skew between Mac and iPhone never hides a settled run.
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Records pre-edit run id baseline for settlement detection.
+  useEffect(() => {
+    if (editSession?.phase === "sending") {
+      baselineRunIdRef.current = macLatestRun?.runId ?? null;
+    }
+  }, [editSession?.phase, macLatestRun?.runId]);
+  // Stop spinning "Working on Mac" if the Mac turn settles without saving a new version.
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Syncs settled Mac thread run outcome into the edit drawer state.
+  useEffect(() => {
+    if (!macSessionKey || editSession?.phase !== "working" || macThreadRunning || !macLatestRun) {
+      return;
+    }
+    const isNewRun = macLatestRun.runId !== baselineRunIdRef.current;
+    const completedAt = macLatestRun.completedAt ? Date.parse(macLatestRun.completedAt) : NaN;
+    if (
+      !isNewRun ||
+      !Number.isFinite(completedAt) ||
+      (editSession.startedAt !== undefined && completedAt < editSession.startedAt - 10_000)
+    ) {
+      return;
+    }
+    if (macTarget && macTarget.latestVersion !== macTarget.openedVersion) return;
+    if (macLatestRun.status === "failed") {
+      notePhoneEditTurnSettled(macSessionKey, {
+        reason: "failed",
+        message: gt`Couldn't finish this change on ${{ mac: macTarget?.mac ?? gt`Mac` }}. Open in chat for details.`,
+        nextStep: "open_chat",
+      });
+    } else if (macLatestRun.status === "completed" || macLatestRun.status === "cancelled") {
+      notePhoneEditTurnSettled(macSessionKey);
+    }
+  }, [
+    editSession?.phase,
+    editSession?.startedAt,
+    gt,
+    macLatestRun,
+    macSessionKey,
+    macTarget,
+    macThreadRunning,
+  ]);
+  const interruptMacTurn = useAtomCommand(threadEnvironment.interruptTurn, {
+    reportFailure: false,
+  });
+  const sendEditCommand = useEditPhoneApp();
+  const { colorScheme } = useControlTheme();
+  const { width: windowWidth, height: windowHeight } = useWindowDimensions();
   const split = useCompanionSplit();
   const hasCompanionPill = !split && activeCompanion?.mode === "chat";
   const thread = draftThreadShell({
@@ -304,28 +387,220 @@ export function AgentNativeChatScreen() {
     </ChatSidebar>
   );
 
-  if (editor && activeCompanion) {
-    const multiline = keyboardVisible && bottomRowHeight > BOTTOM_ROW_HEIGHT + gap + 1;
+  if ((macTarget || activeCompanion?.editor?.macApp?.canEdit) && activeCompanion) {
+    const appName = macTarget?.appName ?? activeCompanion.name;
+    const macName = macTarget?.mac ?? gt`Mac`;
+    const isSending = editSession?.phase === "sending";
+    const isWorking =
+      editSession?.phase === "working" || (macThreadRunning && editSession?.phase !== "saved");
+    const updateReady =
+      macTarget !== undefined && macTarget.latestVersion !== macTarget.openedVersion;
+    const isSaved = editSession?.phase === "saved" || updateReady;
+    const editDraftKey = "edit:" + activeCompanion.baseUrl;
+
+    const retryEdit = async () => {
+      if (!macTarget || !macSessionKey) return;
+      const prompt = (editSession?.prompt ?? getComposerDraftSnapshot(editDraftKey).text).trim();
+      if (!prompt) return;
+      const requestId = ensurePhoneEditRequestId(macSessionKey, prompt);
+      beginPhoneEditSend(macSessionKey, {
+        requestId,
+        prompt,
+        baseVersion: macTarget.openedVersion,
+      });
+      const result = await sendEditCommand({
+        environmentId: macTarget.environmentId,
+        input: {
+          id: macTarget.appId,
+          version: macTarget.openedVersion,
+          prompt,
+          requestId,
+          ...(editSession?.threadId ? { threadId: editSession.threadId } : {}),
+          viewport: {
+            theme: colorScheme,
+            width: Math.max(1, Math.round(windowWidth)),
+            height: Math.max(1, Math.round(windowHeight)),
+          },
+        },
+      });
+      if (result._tag === "Success") {
+        if (result.value.threadId) {
+          if (getComposerDraftSnapshot(editDraftKey).text.trim() === prompt) {
+            clearComposerDraftContent(editDraftKey);
+          }
+          markPhoneEditWorking(macSessionKey, {
+            threadId: result.value.threadId,
+            ...(result.value.messageId ? { messageId: result.value.messageId } : {}),
+            baseVersion: macTarget.openedVersion,
+          });
+          return;
+        }
+      }
+      const failure = result._tag === "Failure" ? squashAtomCommandFailure(result) : null;
+      const reason = isDesktopHandoffError(failure) ? failure.reason : undefined;
+      failPhoneEditSend(macSessionKey, {
+        ...(reason ? { reason } : {}),
+        message:
+          failure instanceof Error && failure.message.trim().length > 0
+            ? failure.message.trim()
+            : gt`Couldn't start editing on ${{ mac: macName }}. Try again.`,
+        nextStep: reason === "version_changed" ? "reopen" : "retry",
+      });
+    };
+
+    const stopEdit = () => {
+      if (!macTarget || !editSession?.threadId || !macSessionKey) return;
+      Dialog.confirm({
+        title: gt`Stop agent?`,
+        message: gt`Unsaved changes stay in the chat on ${{ mac: macName }}.`,
+        confirmText: gt`Stop`,
+        cancelText: gt`Cancel`,
+        destructive: true,
+        onConfirm: () => {
+          void interruptMacTurn({
+            environmentId: macTarget.environmentId,
+            input: { threadId: ThreadId.make(editSession.threadId!) },
+          }).then((res) => {
+            if (res._tag === "Success") notePhoneEditStopped(macSessionKey);
+          });
+        },
+      });
+    };
+
+    const handleReopen = () => {
+      macTarget?.reopen();
+      setCompanionMode(activeCompanionKey, "app");
+    };
+
+    const openMacThread = () => {
+      if (!macTarget || !editSession?.threadId) return;
+      setCompanionMode(activeCompanionKey, "app");
+      selectDetail({
+        name: "Thread",
+        params: { environmentId: macTarget.environmentId, threadId: editSession.threadId },
+      });
+    };
+
     return (
       <>
         <NativeStackScreenOptions options={{ headerShown: false }} />
         <View className="flex-1">
-          {!multiline ? (
-            <View
-              className={
-                keyboardVisible
-                  ? "flex-1 items-center gap-1 px-6 pt-3"
-                  : "flex-1 items-center gap-2 px-6 pt-10"
-              }
-            >
-              <Text className="text-center text-xl font-t3-bold text-foreground">{gt`What would you change?`}</Text>
-              <Text className="text-center text-sm text-foreground-muted">
-                {editor.ready
-                  ? gt`Your agent on ${{ mac: editor.mac }} will edit and save ${{ app: activeCompanion.name }}.`
-                  : gt`Reopen with latest changes`}
-              </Text>
-            </View>
-          ) : null}
+          <ScrollView
+            className="flex-1"
+            contentContainerClassName="gap-4 px-5 pt-4"
+            contentContainerStyle={{ paddingBottom: bottomClearance + 24 }}
+            keyboardShouldPersistTaps="handled"
+          >
+            {editSession?.prompt ? (
+              <View className="self-end max-w-[85%] rounded-2xl border border-border bg-card px-4 py-2.5">
+                <Text className="text-sm leading-relaxed text-foreground">
+                  {editSession.prompt}
+                </Text>
+              </View>
+            ) : !isSaved && !editSession?.error ? (
+              <View
+                className={keyboardVisible ? "items-center gap-1 pt-2" : "items-center gap-2 pt-8"}
+              >
+                <Text className="text-center text-lg font-t3-bold text-foreground">
+                  {gt`Edit ${{ app: appName }}`}
+                </Text>
+                <Text className="text-center text-sm text-foreground-muted">
+                  {gt`Runs on ${{ mac: macName }} in the background.`}
+                </Text>
+              </View>
+            ) : null}
+
+            {isSending ? (
+              <View className="flex-row items-center gap-3 rounded-2xl border border-border bg-card px-4 py-3">
+                <AppActivityIndicator size="small" colorClassName="accent-primary" />
+                <Text className="flex-1 text-sm font-t3-medium text-foreground">
+                  {gt`Sending…`}
+                </Text>
+              </View>
+            ) : null}
+
+            {isWorking ? (
+              <View className="flex-row items-center justify-between gap-3 rounded-2xl border border-border bg-card px-4 py-3">
+                <View className="min-w-0 flex-1 flex-row items-center gap-2.5">
+                  <AppActivityIndicator size="small" colorClassName="accent-primary" />
+                  <Text
+                    className="min-w-0 flex-1 text-sm font-t3-medium text-foreground"
+                    numberOfLines={1}
+                  >
+                    {gt`Working on ${{ mac: macName }}`}
+                  </Text>
+                </View>
+                <Button size="compact" tone="secondary" label={gt`Stop`} onPress={stopEdit} />
+              </View>
+            ) : null}
+
+            {isSaved ? (
+              <View className="flex-row items-center justify-between gap-3 rounded-2xl border border-border bg-card px-4 py-3">
+                <View className="min-w-0 flex-1 flex-row items-center gap-2">
+                  <SymbolView
+                    name="checkmark"
+                    size={16}
+                    tintColorClassName="accent-success-foreground"
+                    type="monochrome"
+                  />
+                  <Text className="text-sm font-t3-bold text-foreground">
+                    {editSession?.phase === "saved" ? gt`Saved` : gt`Update ready`}
+                  </Text>
+                </View>
+                <Button size="compact" tone="primary" label={gt`Reopen`} onPress={handleReopen} />
+              </View>
+            ) : null}
+
+            {editSession?.error ? (
+              <View className="gap-2.5">
+                <Notice
+                  tone="danger"
+                  icon="exclamationmark.triangle"
+                  message={editSession.error.message}
+                />
+                <View className="flex-row flex-wrap gap-2">
+                  {editSession.error.nextStep === "retry" ? (
+                    <Button
+                      size="compact"
+                      tone="primary"
+                      label={gt`Try again`}
+                      onPress={() => void retryEdit()}
+                    />
+                  ) : null}
+                  {editSession.error.nextStep === "reopen" ? (
+                    <Button
+                      size="compact"
+                      tone="primary"
+                      label={gt`Reopen`}
+                      onPress={handleReopen}
+                    />
+                  ) : null}
+                  {editSession.error.nextStep === "open_chat" && editSession.threadId ? (
+                    <Button
+                      size="compact"
+                      tone="secondary"
+                      label={gt`Open in chat`}
+                      onPress={openMacThread}
+                    />
+                  ) : null}
+                </View>
+              </View>
+            ) : null}
+
+            {editSession?.threadId &&
+            !isSending &&
+            editSession.error?.nextStep !== "open_chat" ? (
+              <View className="flex-row justify-start">
+                <Button
+                  size="compact"
+                  tone="text"
+                  label={gt`Open in chat`}
+                  onPress={openMacThread}
+                />
+              </View>
+            ) : null}
+          </ScrollView>
+
           <WorkspaceAppCompanion
             environmentId={ENVIRONMENT_ID}
             threadId={ThreadId.make(chat.threadId)}
