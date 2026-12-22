@@ -306,6 +306,12 @@ export const make = Effect.fn("desktopHandoff.make")(function* () {
     available,
     editApp: Effect.fn("DesktopHandoffService.editApp")(function* (input) {
       const report = yield* queryStatus(undefined, input);
+      if (report.editError) {
+        return yield* new DesktopHandoffError({
+          reason: report.editError.reason,
+          ...(report.editError.detail ? { detail: report.editError.detail } : {}),
+        });
+      }
       if (!report.chat) return yield* new DesktopHandoffError({ reason: "unavailable" });
       return report.chat;
     }),

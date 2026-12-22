@@ -125,6 +125,8 @@ const run = <A, E>(
       scratch?: boolean;
       sourceEditor?: "unsupported";
       noInitialView?: boolean;
+      creationSource?: "web" | "mobile" | "server";
+      priorWebView?: { readonly appId: string; readonly sourceEditor?: string };
       prompt: string;
       runId: RunId;
       replacementRunId?: RunId;
@@ -324,21 +326,26 @@ const run = <A, E>(
                     : {},
                 );
                 expect(fields).toEqual(["messages"]);
-                expect(filter).toEqual({
-                  messageRunIds: [shell.activeRunId],
-                  messageRoles: ["user"],
-                });
+                if (filter?.messageRunIds) {
+                  expect(filter).toEqual({
+                    messageRunIds: [shell.activeRunId],
+                    messageRoles: ["user"],
+                  });
+                } else {
+                  expect(filter).toEqual({ messageRoles: ["user"] });
+                }
                 const turn = appsOverrides.editorTurn;
                 const userMessage = (
                   suffix: string,
                   text: string,
                   seconds: number,
-                  creationSource: "web" | "server",
+                  creationSource: "web" | "mobile" | "server",
                   view: { readonly appId: string; readonly sourceEditor?: string } | undefined,
+                  msgRunId: RunId = shell.activeRunId!,
                 ) => ({
-                  id: MessageId.make("message:" + shell.activeRunId + suffix),
+                  id: MessageId.make("message:" + msgRunId + suffix),
                   threadId: id,
-                  runId: shell.activeRunId,
+                  runId: msgRunId,
                   nodeId: null,
                   createdBy: "user" as const,
                   creationSource,
@@ -376,6 +383,19 @@ const run = <A, E>(
                     steer.view,
                   ),
                 );
+                const priorHistory =
+                  !filter?.messageRunIds && turn?.priorWebView
+                    ? [
+                        userMessage(
+                          ":prior",
+                          "Earlier web edit",
+                          -10,
+                          "web",
+                          turn.priorWebView,
+                          RunId.make("run:earlier"),
+                        ),
+                      ]
+                    : [];
                 return {
                   ...McpToolAccessTestkit.idleThreadProjection(shell),
                   // Newest first, so a check that trusts storage order instead of time fails.
@@ -386,7 +406,7 @@ const run = <A, E>(
                           "",
                           turn.prompt,
                           0,
-                          "web",
+                          turn.creationSource ?? "web",
                           turn.noInitialView
                             ? undefined
                             : {
@@ -394,6 +414,7 @@ const run = <A, E>(
                                 sourceEditor: turn.sourceEditor ?? "attached",
                               },
                         ),
+                        ...priorHistory,
                       ]
                     : [],
                 };
@@ -2673,6 +2694,60 @@ describe("agent_native_app_open", () => {
             },
           );
         }
+      }),
+  );
+
+  it.effect(
+    "inherits the thread's prior web app-view binding for a mobile follow-up reply and refuses unbound mobile chats (F11)",
+    () =>
+      Effect.gen(function* () {
+        yield* run(
+          ["preview"],
+          (call, invocations) =>
+            Effect.gen(function* () {
+              const result = yield* call("agent_native_prepare_source", {});
+              expect(result.structuredContent).toMatchObject({
+                prepared: true,
+                workspace: "/managed/excalidraw",
+              });
+              expect(invocations).toHaveLength(1);
+            }),
+          [],
+          { ...invocation(["preview"]), runtimeModeCeiling: "auto" },
+          {
+            editorTurn: {
+              appId: "excalidraw",
+              prompt: "Also make the title readable in light mode",
+              runId: RunId.make("run:mobile-reply"),
+              creationSource: "mobile",
+              noInitialView: true,
+              priorWebView: { appId: "excalidraw", sourceEditor: "attached" },
+            },
+            paneResponse: () => ({ workspace: "/managed/excalidraw" }),
+          },
+        );
+
+        yield* run(
+          ["preview"],
+          (call, invocations) =>
+            Effect.gen(function* () {
+              const result = yield* call("agent_native_prepare_source", {});
+              expect(result.structuredContent).toMatchObject({ prepared: false });
+              expect(invocations).toHaveLength(0);
+            }),
+          [],
+          { ...invocation(["preview"]), runtimeModeCeiling: "auto" },
+          {
+            editorTurn: {
+              appId: "excalidraw",
+              prompt: "Unbound mobile message",
+              runId: RunId.make("run:mobile-unbound"),
+              creationSource: "mobile",
+              noInitialView: true,
+            },
+            paneResponse: () => ({ workspace: "/managed/excalidraw" }),
+          },
+        );
       }),
   );
 
