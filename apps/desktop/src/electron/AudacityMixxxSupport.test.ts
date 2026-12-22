@@ -168,7 +168,9 @@ describe.each(cases)("$manifest.name Store launch", ({ manifest, mod, extra, fil
         stdout: "",
         stderr: `Identifier=${manifest.bundleId}\nTeamIdentifier=OTHER`,
       });
-      await expect(apps.launch(id)).rejects.toThrow(/Install/);
+      await expect(apps.launch(id)).rejects.toThrow(
+        `Could not verify ${manifest.name}. Try again or reinstall it.`,
+      );
       expect(spawn).not.toHaveBeenCalled();
       expect(execFile.mock.calls.some(([command]) => command === "/usr/bin/open")).toBe(false);
     } finally {

@@ -9,7 +9,7 @@ import { showThreadTab, useLauncherThreads } from "~/launcherThreadTabs";
 import { LauncherLanding } from "./LauncherLanding";
 import { hasAppProvider, resolveAppInstallThread } from "./installSession";
 import { appThread } from "./appThread";
-import { closeEditor, rememberNativeInstall, selectLauncherPage } from "./library";
+import { acquireById, closeEditor, rememberNativeInstall, selectLauncherPage } from "./library";
 
 vi.mock("./installSession", async (load) => ({
   ...(await load<typeof import("./installSession")>()),
@@ -130,3 +130,20 @@ it.each(["pending", "finished", "without AI", "left", "another environment"])(
     }
   },
 );
+
+it("tells the agent an Open failed even while the app's tab stays selected", async () => {
+  rememberNativeInstall("zed", "1");
+  try {
+    await expect(acquireById("zed", "open")).resolves.toMatchObject({ status: "opened" });
+    launch.mockImplementationOnce(() => {
+      throw new Error("Could not verify Zed. Try again or reinstall it.");
+    });
+    await expect(acquireById("zed", "open")).resolves.toEqual({
+      status: "failed",
+      detail: "Could not verify Zed. Try again or reinstall it.",
+    });
+    await expect(acquireById("zed", "open")).resolves.toMatchObject({ status: "opened" });
+  } finally {
+    closeEditor("zed");
+  }
+});

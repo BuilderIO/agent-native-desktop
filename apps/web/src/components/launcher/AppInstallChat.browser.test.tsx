@@ -90,6 +90,17 @@ vi.mock("./modJobGateway", () => ({
 }));
 vi.mock("./modAppChat", () => ({ openModChat }));
 vi.mock("./useSourceChat", () => ({ useSourceChat: () => vi.fn() }));
+const waiting = vi.hoisted(() => ({ threadId: "", hasPendingApprovals: false }));
+vi.mock("~/state/entities", async (original) => {
+  const actual = await original<typeof import("~/state/entities")>();
+  return {
+    ...actual,
+    useQuietThreadShell: (ref: Parameters<typeof actual.useQuietThreadShell>[0]) => {
+      const shell = actual.useQuietThreadShell(ref);
+      return ref && ref.threadId === waiting.threadId ? waiting : shell;
+    },
+  };
+});
 
 const local = EnvironmentId.make("local");
 const model = { instanceId: ProviderInstanceId.make("codex"), model: "test" };
@@ -111,7 +122,13 @@ function makeTurn() {
   });
 }
 const nextThread = () => ({ environmentId: local, threadId: ThreadId.make("install-" + ++active) });
-function end(threadId: string, status = "completed", tools: string[] = [], failureClass?: string) {
+function end(
+  threadId: string,
+  status = "completed",
+  tools: string[] = [],
+  failureClass?: string,
+  code?: string,
+) {
   const turn = sendTurn.mock.calls.findLast(([ref]) => ref.threadId === threadId)!;
   if (!controls.has(threadId)) controls.set(threadId, makeTurn());
   appAtomRegistry.set(controls.get(threadId)!, {
@@ -123,7 +140,7 @@ function end(threadId: string, status = "completed", tools: string[] = [], failu
           ? {
               runId: "run",
               type: "error",
-              failure: { class: failureClass, retryable: true, message: "/Users/private" },
+              failure: { class: failureClass, code, retryable: !code, message: "/Users/private" },
             }
           : { runId: "run", type: "assistant_message" },
       ],
@@ -222,6 +239,7 @@ it.each([
   "transport recovery",
   "transport exhausted",
   "usage limit",
+  "expired sign-in",
   "tool before failure",
   "rejected send",
   "repair",
@@ -258,6 +276,8 @@ it.each([
       await vi.waitFor(() => expect(sendTurn).toHaveBeenCalledOnce());
       if (scenario === "stop") end(thread.threadId, "interrupted");
       if (scenario === "failed turn") end(thread.threadId, "failed");
+      if (scenario === "expired sign-in")
+        end(thread.threadId, "failed", [], "provider_error", "api_error_401");
       if (scenario === "no tool") {
         end(thread.threadId);
         await vi.waitFor(() => expect(sendTurn).toHaveBeenCalledTimes(2));
@@ -345,6 +365,10 @@ it.each([
     expect(capture.events[1]?.properties?.errorCategory).toBe("install_thread");
   if (scenario === "rejected send")
     expect(capture.events[1]?.properties?.errorCategory).toBe("turn_send");
+  if (scenario === "expired sign-in") {
+    expect(sendTurn).toHaveBeenCalledOnce();
+    expect(terminal?.errorCategory).toBe("auth");
+  }
   if (
     scenario === "transport exhausted" ||
     scenario === "usage limit" ||
@@ -511,6 +535,23 @@ function View({ id }: { id: string }) {
     </GTProvider>
   );
 }
+
+it("says on the Get button that the agent is waiting for approval", async () => {
+  using _agent = setupAgent();
+  const thread = nextThread();
+  createThread.mockResolvedValue(thread);
+  Object.assign(waiting, { threadId: thread.threadId, hasPendingApprovals: true });
+  await using screen = await render(<View id="excalidraw" />);
+  try {
+    await screen.getByRole("button", { name: "Get Excalidraw" }).click();
+    await screen.getByRole("button", { name: "Waiting for approval", exact: true }).click();
+    expect(openModChat).toHaveBeenCalledExactlyOnceWith(screen.router, thread);
+    await screen.getByRole("button", { name: "Cancel Excalidraw" }).click();
+    await expect.element(screen.getByRole("button", { name: "Get Excalidraw" })).toBeVisible();
+  } finally {
+    Object.assign(waiting, { threadId: "", hasPendingApprovals: false });
+  }
+});
 
 it.each([
   ["opendaw", "openDAW"],
@@ -2221,3 +2262,54 @@ it("resumes one requested AI repair for the chosen app after Explore without AI,
     setExploringWithoutAI(previous);
   }
 });
+it.each(["no run", "running", "completed without a call"])(
+  "isolated editor Get deadline and late tool (%s)",
+  async (scenario) => {
+    using _agent = setupAgent();
+    using capture = captureInstalls();
+    using _timers = fakeTimers();
+    const app = editors.find((entry) => entry.id === "code-server")!;
+    source.mockResolvedValue({ apps: [] });
+    await removeEditor(app);
+    source.mockClear();
+    const thread = nextThread();
+    createThread.mockResolvedValueOnce(thread);
+    const install = startAppInstall(app.id, () => false);
+    const request = acquire(app, { current: () => false, install });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(sendTurn).toHaveBeenCalledOnce();
+    if (scenario === "running") end(thread.threadId, "running");
+    if (scenario === "completed without a call") {
+      end(thread.threadId);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(sendTurn).toHaveBeenCalledTimes(2);
+      end(thread.threadId);
+    }
+    await vi.advanceTimersByTimeAsync(30 * 60_000);
+    await request;
+    expect(capture.events.map((e) => e.event)).toEqual([
+      "desktop.app.install_started",
+      "desktop.app.install_unverified",
+    ]);
+    const details = capture.events[1]?.properties;
+    expect(details).toMatchObject({
+      appId: "code-server",
+      source: "store",
+      installAttempts: "none",
+    });
+    if (scenario !== "completed without a call") {
+      expect(details?.stage).toBe("agent_timeout");
+      expect(details?.installRecovery).toBeUndefined();
+    } else {
+      expect(details?.installRecovery).toBe("tool_redirect");
+      expect(details?.stage).toBeUndefined();
+    }
+    expect(await acquireFromChat(thread, app.id, "get", () => true)).toEqual({
+      status: "unavailable",
+    });
+    expect(isAppInstalled(app.id)).toBe(false);
+    expect(source).not.toHaveBeenCalledWith(
+      expect.objectContaining({ action: "open", id: app.id }),
+    );
+  },
+);
