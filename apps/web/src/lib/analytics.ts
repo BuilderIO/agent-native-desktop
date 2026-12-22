@@ -115,6 +115,11 @@ export function classifyErrorCategory(error: unknown): string {
   if (text.includes("permission") || text.includes("denied") || text.includes("eacces")) {
     return "permission";
   }
+  // Desktop's own reasons for a native app that did not open.
+  if (/\binstall .+ before opening it/.test(text)) return "not_found";
+  if (/could not verify .+ reinstall it/.test(text)) return "verification";
+  if (text.includes("exited immediately")) return "startup";
+  if (text.includes("layout.json")) return "settings";
   return "unknown";
 }
 

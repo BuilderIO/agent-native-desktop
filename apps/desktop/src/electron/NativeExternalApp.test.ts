@@ -244,6 +244,33 @@ describe("createNativeExternalApps", () => {
     expect((await unverifiedSystem.status("zed")).installed).toBe(false);
   });
 
+  it.each(["brave", "zen"] as const)(
+    "opens %s on the next try after its signature check fails once",
+    async (id) => {
+      const root = await makeTempDir();
+      const systemApp = NodePath.join(root, "system", `${id}.app`);
+      await createFakeBundle(systemApp, id);
+      let failing = true;
+      const runner = makeRunner(id);
+      const spawn = vi.fn(() => ({ pid: process.pid }));
+      const apps = createNativeExternalApps(root, true, {
+        ...runner,
+        systemSearchPaths: { ...runner.systemSearchPaths, [id]: [systemApp] },
+        spawn,
+        execFile: async (file, args) => {
+          if (failing && file === "/usr/bin/codesign" && args[0] === "--verify")
+            throw new Error("codesign was interrupted");
+          return runner.execFile(file, args);
+        },
+      });
+
+      await expect(apps.launch(id)).rejects.toThrow(/^Could not verify .+ reinstall it\.$/);
+      failing = false;
+      await expect(apps.launch(id)).resolves.toMatchObject({ running: true });
+      expect(spawn).toHaveBeenCalledTimes(1);
+    },
+  );
+
   it("reuses a verified system Zed install without copying or deleting it and isolates --user-data-dir", async () => {
     const root = await makeTempDir();
     const systemDir = await makeTempDir();

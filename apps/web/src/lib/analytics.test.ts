@@ -129,6 +129,13 @@ describe("desktop client analytics", () => {
     expect(classifyErrorCategory(new Error("Failed to fetch resource"))).toBe("network");
     expect(classifyErrorCategory(new Error("User cancelled setup"))).toBe("cancelled");
     expect(classifyErrorCategory(new Error("401 unauthorized"))).toBe("auth");
+    for (const [message, category] of [
+      ["Install Brave Browser before opening it.", "not_found"],
+      ["Could not verify Brave Browser. Try again or reinstall it.", "verification"],
+      ["Zen exited immediately (exit code 1) while starting its isolated profile.", "startup"],
+      ["Zen layout.json contains invalid JSON. Fix the file before continuing.", "settings"],
+    ] as const)
+      expect(classifyErrorCategory(new Error(message))).toBe(category);
     expect(safeErrorName(new TypeError("bad value"))).toBe("TypeError");
 
     trackDesktopError("window_error", new TypeError("boom"), { appId: "excalidraw" }, ENV_ID);

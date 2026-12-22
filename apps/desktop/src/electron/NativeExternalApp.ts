@@ -2599,11 +2599,12 @@ function createSingleNativeExternalApp(
     if (cached && cached.mtimeMs === mtimeMs) return cached;
     const result = await verifyCodeSignature(appPath, manifest, runner);
     const entry = { mtimeMs, ...result };
-    signatureCache.set(appPath, entry);
+    // A failed check can be momentary, so only a pass is worth remembering.
+    if (result.verified) signatureCache.set(appPath, entry);
     return entry;
   }
 
-  async function detectInstall() {
+  async function detectInstall(onUnverified?: () => void) {
     const candidates: Array<{ source: "managed" | "system"; path: string }> = [
       { source: "managed", path: managedAppPath },
       ...systemSearchPaths.map((path) => ({ source: "system" as const, path })),
@@ -2626,6 +2627,7 @@ function createSingleNativeExternalApp(
           teamId: sig.teamId,
         };
       }
+      onUnverified?.();
     }
     return null;
   }
@@ -3379,9 +3381,16 @@ function createSingleNativeExternalApp(
         manifest.name,
         options,
       );
-      const detected = await detectInstall();
+      let unverified = false;
+      const detected = await detectInstall(() => {
+        unverified = true;
+      });
       if (!detected) {
-        throw new Error(`Install ${manifest.name} before opening it.`);
+        throw new Error(
+          unverified
+            ? `Could not verify ${manifest.name}. Try again or reinstall it.`
+            : `Install ${manifest.name} before opening it.`,
+        );
       }
 
       // Check running state before syncing profile so live browser writes never race a running
