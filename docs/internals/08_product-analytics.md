@@ -66,7 +66,24 @@ visiting hosted web without an authenticated connection does not count as produc
   / `AGENT_NATIVE_POSTHOG_HOST`) and Amplitude (`AGENT_NATIVE_AMPLITUDE_API_KEY` /
   `AGENT_NATIVE_AMPLITUDE_ENDPOINT`). Each sink retries failed batches independently with backoff and
   idempotent event IDs (`eventId` / `$insert_id` / `insert_id`), and drops a batch after bounded retries
-  so one sink failing never blocks or duplicates events to another.
+  so one sink failing never blocks or duplicates events to another. The follow-up signal below
+  is the exception: it skips the batches and is sent once.
+- <a id="unmatched-follow-up-signal"></a>**Unmatched follow-up signal.** Only team builds send
+  `desktop.precision_review.shadow`, so few installs do, and anything it shares with an install's
+  identified events can name a person. Earlier builds sent it with a time-ordered ID, a
+  millisecond time, the build number and in the next batch, and PostHog stored its IP address and
+  city. [`AnalyticsService`](../../apps/server/src/telemetry/AnalyticsService.ts) now does this
+  for that event at every sink: a random v4 ID, the UTC day as its time, no app version, `$ip`
+  overwritten and `$geoip_disable` for PostHog, and a send of its own after a random 5 minutes to
+  2 hours. It waits in memory only, so quitting the app or a failed send loses it.
+  - There is no app version because each team build has its own number, and a coarser label such
+    as the week of the build would still single out an install that lags behind. Compare before
+    and after a fix by day, or by `modelVersion` for a model change.
+  - It is not anonymous against someone who can read the analytics. Each service records when
+    the event arrived, which places the exchange in the two hours or so before, while that app
+    was still running. With a handful of installs active, that can narrow it to a few people or
+    one. The sender's address is also on the connection itself, and a service's request logs are
+    outside what the event can control.
 - Client product events (onboarding, app installs/opens, mod installs/toggles, and sanitized renderer
   errors) flow through the typed `telemetry.track` WebSocket RPC (`packages/contracts/src/telemetry.ts`)
   so the server enforces closed event names, opt-out, identity, and multi-sink delivery.
@@ -129,8 +146,8 @@ visiting hosted web without an authenticated connection does not count as produc
   It keeps bounded, in-memory run markers without text. On an immediate human follow-up it
   checks the prior run in the background for a completed file edit. It scores eligible English
   exchanges locally, retains no transcripts, and never changes chat or raises alerts.
-  `desktop.precision_review.shadow` uses anonymous delivery with a fresh per-event ID and
-  standard build metadata. Its fields are `slice` (`file_change`), `modelVersion` and `outcome`
+  `desktop.precision_review.shadow` is [sent unmatched](#unmatched-follow-up-signal), with
+  product and build-channel metadata. Its fields are `slice` (`file_change`), `modelVersion` and `outcome`
   (`abstain`, `persistent_issue` or `value_mismatch`). No stable identifiers, text or scores
   are included. Keep these estimates separate from confirmed failures.
 - **Setup.** Filter onboarding events to `source=welcome` for the first-run page. The same
