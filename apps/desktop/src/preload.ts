@@ -74,6 +74,14 @@ if (process.isMainFrame && process.argv.includes(`--launcher-url=${location.orig
     return ipcRenderer.invoke(channel, payload);
   }
   let prepareSequence = 0;
+  let phoneEditListener: ((input: unknown, port: MessagePort) => void) | null = null;
+  const pendingPhoneEdits: Array<{ readonly input: unknown; readonly port: MessagePort }> = [];
+  ipcRenderer.on(IpcChannels.LAUNCHER_PHONE_EDIT_CHANNEL, (event, input) => {
+    const port = event.ports[0];
+    if (!port) return;
+    if (phoneEditListener) phoneEditListener(input, port);
+    else pendingPhoneEdits.push({ input, port });
+  });
   contextBridge.exposeInMainWorld("launcherPackages", {
     enabledByDefault,
     t3ShortcutSupported,
@@ -106,20 +114,24 @@ if (process.isMainFrame && process.argv.includes(`--launcher-url=${location.orig
         ipcRenderer.removeListener(IpcChannels.LAUNCHER_SOURCE_PREPARING_CHANNEL, report);
       }
     },
-    onPhoneEdit: (listener: (input: unknown) => Promise<string | undefined>) => {
-      const handler = (event: Electron.IpcRendererEvent, input: unknown) => {
-        const port = event.ports[0];
-        if (!port) return;
+    onPhoneEdit: (listener: (input: unknown) => Promise<unknown>) => {
+      const dispatch = (input: unknown, port: Electron.MessagePortMain | MessagePort) => {
         void Promise.resolve()
           .then(() => listener(input))
           .then(
-            (threadId) => port.postMessage(threadId),
+            (result) => port.postMessage(result),
             () => port.postMessage(undefined),
           )
           .finally(() => port.close());
       };
-      ipcRenderer.on(IpcChannels.LAUNCHER_PHONE_EDIT_CHANNEL, handler);
-      return () => ipcRenderer.removeListener(IpcChannels.LAUNCHER_PHONE_EDIT_CHANNEL, handler);
+      phoneEditListener = dispatch;
+      while (pendingPhoneEdits.length > 0) {
+        const queued = pendingPhoneEdits.shift()!;
+        dispatch(queued.input, queued.port);
+      }
+      return () => {
+        if (phoneEditListener === dispatch) phoneEditListener = null;
+      };
     },
     onControl: (listener: (request: unknown) => unknown) => {
       const handler = (event: Electron.IpcRendererEvent, request: unknown) => {

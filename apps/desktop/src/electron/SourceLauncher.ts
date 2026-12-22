@@ -147,7 +147,7 @@ import {
   setT3ShortcutPreference,
 } from "./T3Shortcut.ts";
 import * as Schema from "effect/Schema";
-import { AppSetting, reviewedCommands } from "@t3tools/contracts";
+import { AppSetting, reviewedCommands, type PhoneApp } from "@t3tools/contracts";
 import { plannotatorTextSizeScript } from "../../../../agent-native/upstream/packages/mods/desktop/localWeb/plannotatorMods.ts";
 import { msg } from "gt-i18n";
 import { CheckpointConflictError } from "./Checkpoints.ts";
@@ -979,22 +979,47 @@ export function createSourceLauncher(
   ]);
   const appearance = createT3AppearanceStore(NodePath.join(root, "t3-host"));
   const editions = createSourceEditions(NodePath.join(root, "t3-source"));
-  const phoneEditors = ["excalidraw", "jspaint", ...(posthogPhone ? ["posthog"] : [])];
+  const editionListeners = new Set<() => void>();
+  const notifyEditionChange = () => {
+    for (const listener of editionListeners) {
+      try {
+        listener();
+      } catch {
+        // Ignore listener errors so commits always complete.
+      }
+    }
+  };
   const phoneApps = createPhoneApps(
     async () => {
       const local = await apps.list(true);
-      const result = local.flatMap((entry) =>
+      const result: PhoneApp[] = local.flatMap((entry) =>
         "version" in entry && entry.version
-          ? [{ id: entry.id, name: entry.name, version: entry.version }]
+          ? [{ id: entry.id, name: entry.name, version: entry.version, needsMac: false }]
           : [],
       );
-      for (const id of phoneEditors) {
-        const version = await editorEditions.phoneVersion(id).catch(() => undefined);
-        const spec = editorSourceById(id);
-        if (spec && version) result.unshift({ id, name: spec.name, version });
+      for (const spec of editorSourceSpecs) {
+        if (spec.id === "posthog" && !posthogPhone) continue;
+        const version = await editorEditions.phoneVersion(spec.id).catch(() => undefined);
+        if (version) {
+          result.unshift({
+            id: spec.id,
+            name: spec.name,
+            version,
+            canEdit: true,
+            needsMac: spec.id === "posthog",
+          });
+        }
       }
       const version = t3Supported && (await editions.phoneVersion().catch(() => undefined));
-      if (version) result.unshift({ id: "t3", name: T3_APP_NAME, version });
+      if (version) {
+        result.unshift({
+          id: "t3",
+          name: T3_APP_NAME,
+          version,
+          canEdit: true,
+          needsMac: true,
+        });
+      }
       return result;
     },
     async ({ id, version }) => {
@@ -1004,7 +1029,7 @@ export function createSourceLauncher(
       }
       if (id === "posthog" && posthogPhone)
         return { files: await editorEditions.phoneAssets(id, version), posthog: posthogPhone };
-      if (phoneEditors.includes(id))
+      if (editorSourceById(id))
         return { files: await editorEditions.phoneAssets(id, version) };
       return apps.phoneAssets(id, version);
     },
@@ -3286,6 +3311,7 @@ export function createSourceLauncher(
           const setupIssue = await setupEditor();
           if (setupIssue) return setupReply(setupIssue);
           await editorEditions.applyDraft(id, expectedWorkspace, reviewedPatch, chatSave);
+          notifyEditionChange();
           return { applied: true };
         }
         case "editorPreview": {
@@ -3298,12 +3324,18 @@ export function createSourceLauncher(
             editionId: built.editionId,
           });
         }
-        case "editorSave":
-          return withEditionUrl(await editorEditions.save(id));
+        case "editorSave": {
+          const saved = await withEditionUrl(await editorEditions.save(id));
+          notifyEditionChange();
+          return saved;
+        }
         case "editorDiscard":
           return withEditionUrl(await editorEditions.discard(id, reviewedPatch));
-        case "editorRollback":
-          return withEditionUrl(await editorEditions.rollback(id));
+        case "editorRollback": {
+          const rolled = await withEditionUrl(await editorEditions.rollback(id));
+          notifyEditionChange();
+          return rolled;
+        }
         case "editorEnsureOriginal":
           await editorEditions.ensureOriginal(id);
           return {};
@@ -3748,12 +3780,14 @@ export function createSourceLauncher(
           installing = undefined;
           // Keep promotes the running preview in place. Preserve its live thread and scroll position.
           previewing = false;
+          notifyEditionChange();
           break;
         case "rollback":
           await editions.rollback();
           await refreshStandalone(true);
           installing = undefined;
           await production();
+          notifyEditionChange();
           break;
         case "checkpoints":
           return await editions.checkpoints();
@@ -3963,6 +3997,12 @@ export function createSourceLauncher(
   return {
     handle,
     phoneApps,
+    onEditionChange(listener: () => void) {
+      editionListeners.add(listener);
+      return () => {
+        editionListeners.delete(listener);
+      };
+    },
     serve: (request: Request) => apps.serve(request),
     async beforeEditorRemove(id: string) {
       if (!editorEditions.supported(id)) {

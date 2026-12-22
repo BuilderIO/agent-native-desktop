@@ -85,7 +85,7 @@ import { openDesignRequestGate } from "../electron/OpenDesignRuntime.ts";
 import { posthogRequestGate, presentonRequestGate } from "../electron/PosthogRequestGate.ts";
 import { installMainWindowRemoteRequestHeaderPolicy } from "./RemoteRequestHeaders.ts";
 import { resolveSpellCheckerLanguages } from "./SpellCheckerLanguages.ts";
-import { holdBackgroundThrottlingOff } from "./backgroundThrottling.ts";
+import { holdBackgroundThrottlingOff, syncBackgroundThrottling } from "./backgroundThrottling.ts";
 
 const WINDOWS_TITLEBAR_HEIGHT = 40;
 // Set by boot.ts for proof launches before any window opens.
@@ -196,6 +196,10 @@ export class DesktopWindow extends Context.Service<
   {
     readonly createMain: Effect.Effect<Electron.BrowserWindow, DesktopWindowError>;
     readonly ensureMain: Effect.Effect<Electron.BrowserWindow, DesktopWindowError>;
+    readonly ensureBackgroundMain: Effect.Effect<
+      Option.Option<Electron.BrowserWindow>,
+      DesktopWindowError
+    >;
     readonly revealOrCreateMain: Effect.Effect<Electron.BrowserWindow, DesktopWindowError>;
     readonly activate: Effect.Effect<void, DesktopWindowError>;
     readonly createMainIfBackendReady: Effect.Effect<void, DesktopWindowError>;
@@ -537,10 +541,9 @@ export const make = Effect.gen(function* () {
     yield* previewManager.reapplyZoom();
   });
 
-  const createWindow = Effect.fn("desktop.window.createWindow")(function* (): Effect.fn.Return<
-    Option.Option<Electron.BrowserWindow>,
-    DesktopWindowError
-  > {
+  const createWindow = Effect.fn("desktop.window.createWindow")(function* (options?: {
+    readonly hidden?: boolean;
+  }): Effect.fn.Return<Option.Option<Electron.BrowserWindow>, DesktopWindowError> {
     if (yield* Ref.get(desktopState.quitting)) return Option.none();
     const openedAtLogin = yield* wasOpenedAtLogin;
     yield* previewManager.getBrowserSession();
@@ -616,7 +619,7 @@ export const make = Effect.gen(function* () {
     }
 
     if (shortcut) registerT3ShortcutWindow(window.webContents);
-    const startHidden = openedAtLogin && !hasCreatedMainWindow;
+    const startHidden = options?.hidden === true || (openedAtLogin && !hasCreatedMainWindow);
     hasCreatedMainWindow = true;
     let revealOnReady = !startHidden;
     const requestReveal = Effect.sync(() => {
@@ -1596,7 +1599,7 @@ export const make = Effect.gen(function* () {
       firstRevealComplete = true;
       pendingMainReveals.delete(window);
       if (ElectronWindow.isBackgroundProof()) return;
-      window.webContents.setBackgroundThrottling(true);
+      syncBackgroundThrottling(window.webContents);
       if (persistedSettings.mainWindowMaximized && !isProofMode()) {
         window.maximize();
       }
@@ -1664,6 +1667,21 @@ export const make = Effect.gen(function* () {
     }
     return yield* createMain;
   }).pipe(mainWindowMutex.withPermits(1), Effect.withSpan("desktop.window.ensureMain"));
+
+  const ensureBackgroundMain = Effect.gen(function* () {
+    if (yield* Ref.get(desktopState.quitting)) return Option.none<Electron.BrowserWindow>();
+    const existingWindow = yield* electronWindow.main;
+    if (Option.isSome(existingWindow)) {
+      return existingWindow;
+    }
+    if (yield* waitingForBackend) return Option.none<Electron.BrowserWindow>();
+    const created = yield* createWindow({ hidden: true });
+    if (Option.isSome(created)) {
+      mainClosedDuringStartup = false;
+      yield* logWindowInfo("background main window created");
+    }
+    return created;
+  }).pipe(mainWindowMutex.withPermits(1), Effect.withSpan("desktop.window.ensureBackgroundMain"));
 
   const requireWindow = (window: Option.Option<Electron.BrowserWindow>) =>
     Option.match(window, {
@@ -1797,6 +1815,7 @@ export const make = Effect.gen(function* () {
   return DesktopWindow.of({
     createMain: createMain.pipe(Effect.flatMap(requireWindow)),
     ensureMain: ensureMain.pipe(Effect.flatMap(requireWindow)),
+    ensureBackgroundMain,
     revealOrCreateMain,
     prepareCaptureReveal: Effect.gen(function* () {
       const existingWindow = yield* currentMainWindow;

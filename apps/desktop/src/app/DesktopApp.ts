@@ -207,6 +207,7 @@ const startLocalBackend = Effect.gen(function* () {
         environment.path.join(environment.stateDir, "launcher-packages"),
         ElectronProtocol.getDesktopOrigin(environment.isDevelopment),
         yield* communityTransport(environment.path.join(environment.stateDir, "environment-id")),
+        desktopWindow.ensureBackgroundMain.pipe(Effect.catch(() => Effect.succeedNone)),
       )
     : undefined;
   const servePackage = launcherInstall?.serve;

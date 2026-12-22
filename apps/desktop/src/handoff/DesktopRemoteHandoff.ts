@@ -19,6 +19,7 @@ import type {
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
+import * as Queue from "effect/Queue";
 import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 import type * as Scope from "effect/Scope";
@@ -401,14 +402,18 @@ export const listen = Effect.fn("DesktopRemoteHandoff.listen")(function* (
           Effect.orElseSucceed(() => []),
         )
       : undefined;
+    const canEditOnHost = runtime.source?.editApp !== undefined;
     return {
       available: true,
+      pushesUpdates: true,
       ...(phoneApps
         ? {
             phoneApps: phoneApps.map((app) =>
-              (app.id === "t3" || app.id === "posthog") && runtime.source?.editApp
+              app.canEdit && canEditOnHost
                 ? { ...app, canEdit: true }
-                : app,
+                : app.canEdit !== undefined && !canEditOnHost
+                  ? { ...app, canEdit: false }
+                  : app,
             ),
           }
         : {}),
@@ -422,7 +427,12 @@ export const listen = Effect.fn("DesktopRemoteHandoff.listen")(function* (
     } satisfies DesktopHandoffSnapshot;
   });
 
-  const publishCurrentSnapshot = (queryId?: string, opened?: boolean, chat?: PhoneAppChat) =>
+  const publishCurrentSnapshot = (
+    queryId?: string,
+    opened?: boolean,
+    chat?: PhoneAppChat,
+    editError?: { readonly reason: DesktopHandoffErrorReason; readonly detail?: string },
+  ) =>
     buildSnapshot().pipe(
       Effect.flatMap((snapshot) =>
         publisher.publishHandoffStatus({
@@ -430,6 +440,7 @@ export const listen = Effect.fn("DesktopRemoteHandoff.listen")(function* (
           type: "desktopHandoffStatus",
           ...(queryId ? { queryId } : {}),
           ...(chat ? { chat } : {}),
+          ...(editError ? { editError } : {}),
           ...(opened === undefined ? {} : { opened }),
           snapshot,
         }),
@@ -987,6 +998,21 @@ export const listen = Effect.fn("DesktopRemoteHandoff.listen")(function* (
     });
   });
 
+  if (runtime.source?.onEditionChange) {
+    const editionUpdates = yield* Queue.sliding<void>(1);
+    const unsubscribeEditions = runtime.source.onEditionChange(() => {
+      Queue.offerUnsafe(editionUpdates, undefined);
+    });
+    yield* Effect.addFinalizer(() => Effect.sync(unsubscribeEditions));
+    yield* Stream.runForEach(Stream.fromQueue(editionUpdates), () =>
+      publishCurrentSnapshot().pipe(
+        Effect.catchCause((cause) =>
+          logError("desktop handoff edition push failed", { cause: String(cause) }),
+        ),
+      ),
+    ).pipe(Effect.forkScoped);
+  }
+
   yield* Stream.runForEach(publisher.handoffStatusQueries, (query) =>
     Effect.gen(function* () {
       if (query.edit) {
@@ -994,14 +1020,51 @@ export const listen = Effect.fn("DesktopRemoteHandoff.listen")(function* (
         const source = runtime.source;
         const submit = source?.editApp;
         const apps = source?.phoneApps;
-        const chat =
-          isMacHost && runtime.t3Supported && submit && apps
-            ? yield* tryAsync(async () => {
-                const current = (await apps.list()).find((app) => app.id === edit.id);
-                return current?.version === edit.version ? submit(edit) : undefined;
-              }).pipe(Effect.orElseSucceed(() => undefined))
-            : undefined;
-        return yield* publishCurrentSnapshot(query.queryId, undefined, chat);
+        if (!isMacHost || !submit || !apps) {
+          return yield* publishCurrentSnapshot(query.queryId, undefined, undefined, {
+            reason: "unavailable",
+            detail: "Editing from your phone is not available on this Mac.",
+          });
+        }
+        const list = yield* tryAsync(() => apps.list()).pipe(Effect.orElseSucceed(() => []));
+        const current = list.find((app) => app.id === edit.id);
+        if (!current) {
+          return yield* publishCurrentSnapshot(query.queryId, undefined, undefined, {
+            reason: "not_found",
+            detail: "This app is no longer saved on this Mac.",
+          });
+        }
+        if (!current.canEdit) {
+          return yield* publishCurrentSnapshot(query.queryId, undefined, undefined, {
+            reason: "unsupported",
+            detail: `${current.name} cannot be edited from your phone yet.`,
+          });
+        }
+        if (current.version !== edit.version) {
+          return yield* publishCurrentSnapshot(query.queryId, undefined, undefined, {
+            reason: "version_changed",
+            detail: `A newer version of ${current.name} was saved on ${hostName}. Reopen it first.`,
+          });
+        }
+        const result = yield* tryAsync(() => submit(edit)).pipe(
+          Effect.orElseSucceed(() => ({
+            errorReason: "failed" as const,
+            errorDetail: `Could not reach ${hostName} to start this change.`,
+          })),
+        );
+        if (!result) {
+          return yield* publishCurrentSnapshot(query.queryId, undefined, undefined, {
+            reason: "unavailable",
+            detail: `Could not start editing ${current.name} on ${hostName}.`,
+          });
+        }
+        if ("errorReason" in result) {
+          return yield* publishCurrentSnapshot(query.queryId, undefined, undefined, {
+            reason: result.errorReason,
+            ...(result.errorDetail ? { detail: result.errorDetail } : {}),
+          });
+        }
+        return yield* publishCurrentSnapshot(query.queryId, undefined, result);
       }
       if (!query.open) return yield* publishCurrentSnapshot(query.queryId);
       const open = query.open;

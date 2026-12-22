@@ -1750,4 +1750,51 @@ describe("DesktopWindow", () => {
         }
       }),
   );
+
+  it.effect(
+    "ensureBackgroundMain creates a hidden main window without revealing when closed, and reuses an existing window without revealing",
+    () =>
+      Effect.gen(function* () {
+        const fakeWindow = makeFakeBrowserWindow();
+        const createdWindowOptions: Array<Electron.BrowserWindowConstructorOptions> = [];
+        let revealCount = 0;
+        const createCount = yield* Ref.make(0);
+        const mainWindow = yield* Ref.make<Option.Option<Electron.BrowserWindow>>(Option.none());
+        const layer = layerTest({
+          window: fakeWindow.window,
+          createCount,
+          mainWindow,
+          createdWindowOptions,
+          onReveal: () => {
+            revealCount += 1;
+          },
+        });
+
+        yield* Effect.gen(function* () {
+          const desktopWindow = yield* DesktopWindow.DesktopWindow;
+          yield* desktopWindow.handleBackendReady(new URL("http://127.0.0.1:3773"));
+          fakeWindow.windowListeners.get("ready-to-show")?.();
+          // Simulate user closing the window while the macOS app keeps running.
+          fakeWindow.windowListeners.get("closed")?.();
+          yield* Ref.set(mainWindow, Option.none());
+          revealCount = 0;
+          createdWindowOptions.length = 0;
+
+          const bg = yield* desktopWindow.ensureBackgroundMain;
+          assert.isTrue(Option.isSome(bg));
+          assert.equal(createdWindowOptions.length, 1);
+          assert.equal(createdWindowOptions[0]?.show, false);
+          assert.equal(createdWindowOptions[0]?.webPreferences?.backgroundThrottling, false);
+          // Even when ready-to-show fires, a hidden background window must NOT pop open.
+          fakeWindow.windowListeners.get("ready-to-show")?.();
+          assert.equal(revealCount, 0);
+
+          // Calling ensureBackgroundMain again reuses the existing window without revealing.
+          const again = yield* desktopWindow.ensureBackgroundMain;
+          assert.isTrue(Option.isSome(again));
+          assert.equal(createdWindowOptions.length, 1);
+          assert.equal(revealCount, 0);
+        }).pipe(Effect.provide(layer));
+      }),
+  );
 });
