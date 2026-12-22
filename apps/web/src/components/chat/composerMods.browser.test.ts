@@ -1,13 +1,7 @@
 import { RunId } from "@t3tools/contracts";
 import { formatComposerContextReference } from "@t3tools/shared/composerContextReferences";
 import { expect, it, vi } from "vite-plus/test";
-import {
-  completeConfirmDialogClose,
-  readConfirmDialogState,
-  resetConfirmDialogForTests,
-  respondToConfirmDialog,
-  subscribeConfirmDialogHost,
-} from "../../confirmDialog";
+import { confirmDialogsFor, resetConfirmDialogForTests } from "../../confirmDialog";
 import { lookupStoreMod } from "../launcher/storeModCatalog";
 import { composerModItems, modMentionContext, requestMentionedMod } from "./composerMods";
 import { recallComposerMessage } from "./composerPromptHistory";
@@ -134,7 +128,8 @@ it.each(["decline", "switch", "stop", "replace", "confirm", "followup"])(
   async (outcome) => {
     using cleanup = new DisposableStack();
     cleanup.defer(resetConfirmDialogForTests);
-    cleanup.defer(subscribeConfirmDialogHost(() => {}));
+    const confirmDialogs = confirmDialogsFor(window);
+    cleanup.defer(confirmDialogs.subscribe(() => {}));
     const mods = await selection();
     const records = mods.map(modMentionContext);
     let id = "one";
@@ -162,7 +157,7 @@ it.each(["decline", "switch", "stop", "replace", "confirm", "followup"])(
       );
     const pending = request();
     await vi.waitFor(() =>
-      expect(readConfirmDialogState()).toMatchObject({
+      expect(confirmDialogs.read()).toMatchObject({
         status: "confirming",
         message: "Install Check anchors · Plannotator",
       }),
@@ -172,8 +167,8 @@ it.each(["decline", "switch", "stop", "replace", "confirm", "followup"])(
     if (outcome === "stop") running = false;
     if (outcome === "switch") visible = false;
     if (outcome === "replace") id = "two";
-    respondToConfirmDialog(outcome !== "decline");
-    completeConfirmDialogClose();
+    confirmDialogs.respond(confirmDialogs.read(), outcome !== "decline");
+    confirmDialogs.completeClose(confirmDialogs.read());
     const result = await pending;
     if (outcome === "confirm" || outcome === "followup") {
       expect(result?.status).toBe("busy");

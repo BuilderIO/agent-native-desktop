@@ -1,3 +1,4 @@
+import { backgroundCompactionDescription } from "@t3tools/client-runtime/contract-labels";
 import { T, useGT, msg, useMessages } from "gt-react-native";
 import { Button } from "../../components/ui/Button";
 import {
@@ -37,6 +38,7 @@ import {
 } from "./settings-scoped-server";
 
 export function SettingsLabsRouteScreen() {
+  const m = useMessages();
   const gt = useGT();
   const insets = useSafeAreaInsets();
   const savePreferences = useAtomCommand(saveMobilePreferences);
@@ -73,7 +75,7 @@ export function SettingsLabsRouteScreen() {
           icon="square.grid.2x2"
           capability="threadGroups"
           setting="threadGroupsEnabled"
-          description={gt`Keep a machine's related threads together in the thread list, with threads from other projects and machines. Its agents can read and change groups. Turn it on for each machine. Create and edit groups on web or desktop.`}
+          description={gt`Keep a machine's related threads together in the thread list, with threads from other projects and machines. Its agents can read and change groups. Turn it on for each machine. Long press a thread to add it to a group, or a group's heading to rename or ungroup it.`}
         />
         <MachineBetaSection
           title={gt`Fast worktree checkout`}
@@ -88,6 +90,12 @@ export function SettingsLabsRouteScreen() {
           capability="computerUse"
           setting="enableComputerUse"
           description={gt`On by default. Lets agents on a Mac see and control its screen, asking you first in each thread and before risky actions. Grant the Mac’s Accessibility and Screen Recording permissions on the Mac itself, in the desktop app’s setup.`}
+        />
+        <MachineBetaSection
+          title={gt`Background compaction`}
+          icon="arrow.down.right.and.arrow.up.left"
+          setting="backgroundCompactionEnabled"
+          description={m(backgroundCompactionDescription)}
         />
         <BrowserFlagsSection />
         <AgentFeedbackSection />
@@ -255,7 +263,11 @@ export function NewThreadSettingsSection() {
   );
 }
 
-type MachineBetaSetting = "fastWorktreeCheckout" | "enableComputerUse" | "threadGroupsEnabled";
+type MachineBetaSetting =
+  | "fastWorktreeCheckout"
+  | "enableComputerUse"
+  | "threadGroupsEnabled"
+  | "backgroundCompactionEnabled";
 
 const AGENT_FEEDBACK_CHOICES: ReadonlyArray<{
   readonly mode: AgentFeedbackMode;
@@ -450,7 +462,7 @@ function MachineBetaSection({
 }: {
   readonly title: string;
   readonly icon: ComponentProps<typeof SettingsSwitchRow>["icon"];
-  readonly capability: "fastWorktreeCheckout" | "computerUse" | "threadGroups";
+  readonly capability?: "fastWorktreeCheckout" | "computerUse" | "threadGroups";
   readonly setting: MachineBetaSetting;
   readonly description: string;
 }) {
@@ -459,7 +471,9 @@ function MachineBetaSection({
   const supported = environments.filter(
     (environment) =>
       environment.connection.phase === "connected" &&
-      environment.serverConfig?.environment.capabilities[capability] === true,
+      environment.serverConfig != null &&
+      (capability === undefined ||
+        environment.serverConfig.environment.capabilities[capability] === true),
   );
   const writable = useEnvironmentsWithScope(supported, AuthSettingsWriteScope);
   const updateSettings = useAtomCommand(serverEnvironment.updateSettings, {

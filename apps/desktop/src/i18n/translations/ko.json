@@ -278,5 +278,21 @@
   "47e42d183b693f86": "Allow once",
   "73b20759b4476933": "A local process requested this change through the Claude Desktop connector.",
   "a99041bf11de0677": "데스크톱 구성",
-  "4188ef53a7b02ef1": "이미지"
+  "4188ef53a7b02ef1": "이미지",
+  "a296e790f9a214aa": [["requestedApp"], "(으)로 전환하시겠습니까?"],
+  "0ce4afa127b42905": [
+    "전환하면 ",
+    ["runningApp"],
+    "이(가) 종료됩니다. 로컬 터미널의 명령이 중지되고 실행 중인 에이전트가 중단될 수 있습니다."
+  ],
+  "ca6445ddae9080f7": [["requestedApp"], "(으)로 전환"],
+  "a1f25b9eb19f653d": [["requestedApp"], "(으)로 전환할 수 없습니다"],
+  "e596d72661bcd5cc": "앱이 여전히 설치되어 있고 앱을 열 권한이 있는지 확인하세요.",
+  "bc6141a0927f0417": [
+    "이 메시지 후 ",
+    ["runningApp"],
+    "이(가) 종료됩니다. 계속하려면 ",
+    ["requestedApp"],
+    "을(를) 직접 여세요."
+  ]
 }

@@ -14,12 +14,7 @@ import { copyTabsForNewChat, showThreadTab, useLauncherThreads } from "~/launche
 import { SidebarDraftBlock, useSidebarDrafts } from "./sidebar/SidebarDraftBlock";
 import { restoreThreadTab } from "./launcher/ThreadTabs";
 import { MessageId } from "@t3tools/contracts";
-import {
-  subscribeConfirmDialogHost,
-  respondToConfirmDialog,
-  completeConfirmDialogClose,
-  isConfirmDialogActive,
-} from "../confirmDialog";
+import { confirmDialogsFor, isConfirmDialogActive } from "../confirmDialog";
 import { DraftId } from "../composerDraftStore";
 import { EditorSuggestions } from "./launcher/overlays/EditorSuggestions";
 import { use } from "react";
@@ -268,15 +263,16 @@ it("keeps unsaved guest content and optional mods alive across Chat, Apps and re
     await expect.element(modsButton).toHaveAttribute("aria-expanded", "false");
 
     const firstTab = screen.getByRole("button", { name: "Sketch fixture", exact: true });
-    const unsubscribe = subscribeConfirmDialogHost(() => {});
+    const confirmDialogs = confirmDialogsFor(window);
+    const unsubscribe = confirmDialogs.subscribe(() => {});
     try {
       for (const confirm of [false, true]) {
         await firstTab.click({ button: "right" });
         await page.getByText("Close others", { exact: true }).click();
         await vi.waitFor(() => expect(isConfirmDialogActive()).toBe(true));
         await act(async () => {
-          respondToConfirmDialog(confirm);
-          completeConfirmDialogClose();
+          confirmDialogs.respond(confirmDialogs.read(), confirm);
+          confirmDialogs.completeClose(confirmDialogs.read());
         });
         const other = screen.getByRole("button", { name: "PhotoCraft", exact: true });
         if (!confirm) await expect.element(other).toBeVisible();

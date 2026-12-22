@@ -47,13 +47,9 @@ import { useSelectWorkspaceTab } from "../layout/workspace/useSelectWorkspaceTab
 import { useWorkspaceTabs } from "../layout/workspace/WorkspaceTabsContext";
 import { useScaledTextRole } from "../settings/appearance/useScaledTextRole";
 import {
-  ComposerDictationCancelAction,
-  ComposerDictationDraftContent,
+  ComposerDictationButton,
   ComposerDictationError,
-  ComposerDictationPrimaryAction,
-  ComposerDictationStartAction,
-  ComposerDictationStatus,
-  ComposerDictationToolbar,
+  VoiceWaveform,
 } from "../voice-input/ComposerDictationControl";
 import { useVoiceInputController } from "../voice-input/useVoiceInputController";
 import { resolveVoiceComposerPresentation } from "../voice-input/voiceInputPresentation";
@@ -284,13 +280,11 @@ export function AgentNativeBottomRow() {
   });
   const voiceState = voiceInput.state ?? IDLE_VOICE_STATE;
   const voiceAudioLevels = voiceInput.audioLevels ?? EMPTY_AUDIO_LEVELS;
-  const voiceElapsedSeconds = voiceInput.elapsedSeconds ?? 0;
-  const voicePresentation = resolveVoiceComposerPresentation(
-    voiceState,
-    voiceElapsedSeconds,
-    resolveMessage,
-  );
-  const voiceActive = voicePresentation.statusKind === "active";
+  const voicePresentation = resolveVoiceComposerPresentation(voiceState, resolveMessage);
+  const voiceActive =
+    voiceState.phase === "recording" ||
+    voiceState.phase === "transcribing" ||
+    voiceState.phase === "post-processing";
   const voiceError = voiceState.phase === "error" ? voiceState.error : null;
   const tucked = chromeCollapsed && !focused && !voiceInput.isBusy;
 
@@ -484,48 +478,62 @@ export function AgentNativeBottomRow() {
         paddingVertical: innerPad,
       }}
     >
-      <ComposerDictationError error={voiceError} onDismiss={cancelVoice} />
-      <ComposerDictationDraftContent className="flex-row items-end" compact hidden={voiceActive}>
+      <ComposerDictationError
+        error={voiceError}
+        code={voiceState.phase === "error" ? voiceState.errorCode : undefined}
+        onDismiss={cancelVoice}
+      />
+      <View className="flex-row items-end">
         {legacyAppSurface === null ? composerMenu : null}
         <View
           className="min-w-0 flex-1"
           style={{ height: editorHeight, marginLeft: legacyAppSurface === null ? 0 : 12 }}
         >
-          <ComposerEditor
-            ref={editorRef}
-            multiline
-            value={text}
-            readOnly={!signedIn || voiceInput.freezesEditor}
-            placeholder={placeholder}
-            onChangeText={(value) => setComposerDraftText(draftKey, value)}
-            onSelectionChange={(next) => setSelection(next)}
-            onFocus={() => setFocused(true)}
-            onBlur={() => setFocused(false)}
-            onSubmit={() => send()}
-            submitTitle={gt`Send`}
-            contentInsetVertical={inset}
-            scrollEnabled={contentHeight >= bodyText.lineHeight * MAX_LINES}
-            onContentSizeChange={(size) => setContentHeight(size.height)}
-            style={{ flex: 1 }}
-            textStyle={{ ...bodyText, color: foreground }}
-          />
-          {signedIn ? null : (
-            <Pressable
-              accessibilityLabel={gt`Sign in to chat`}
-              accessibilityRole="button"
-              onPress={() => {
-                if (!editTarget && !editor) void chat.signIn();
-              }}
-              style={{ position: "absolute", inset: 0 }}
-            />
+          {voiceActive && !hasText ? (
+            <View className="flex-1 justify-center px-2">
+              <VoiceWaveform audioLevels={voiceAudioLevels} height={24} />
+            </View>
+          ) : (
+            <>
+              <ComposerEditor
+                ref={editorRef}
+                multiline
+                value={text}
+                readOnly={!signedIn || voiceInput.freezesEditor}
+                placeholder={placeholder}
+                onChangeText={(value) => setComposerDraftText(draftKey, value)}
+                onSelectionChange={(next) => setSelection(next)}
+                onFocus={() => setFocused(true)}
+                onBlur={() => setFocused(false)}
+                onSubmit={() => send()}
+                submitTitle={gt`Send`}
+                contentInsetVertical={inset}
+                scrollEnabled={contentHeight >= bodyText.lineHeight * MAX_LINES}
+                onContentSizeChange={(size) => setContentHeight(size.height)}
+                style={{ flex: 1 }}
+                textStyle={{ ...bodyText, color: foreground }}
+              />
+              {signedIn ? null : (
+                <Pressable
+                  accessibilityLabel={gt`Sign in to chat`}
+                  accessibilityRole="button"
+                  onPress={() => {
+                    if (!editTarget && !editor) void chat.signIn();
+                  }}
+                  style={{ position: "absolute", inset: 0 }}
+                />
+              )}
+            </>
           )}
         </View>
         {!running ? (
-          <ComposerDictationStartAction
+          <ComposerDictationButton
             state={voiceState}
+            statusLabel={voicePresentation.statusLabel}
             isAvailable={voiceInput.isAvailable}
             disabled={!signedIn || voiceInput.blocksSubmission}
             onStart={startComposerVoice}
+            onStop={confirmVoice}
             onCancel={cancelVoice}
           />
         ) : null}
@@ -551,37 +559,6 @@ export function AgentNativeBottomRow() {
             onPress={send}
           />
         )}
-      </ComposerDictationDraftContent>
-      <View
-        accessibilityElementsHidden={!voiceActive}
-        collapsable={false}
-        importantForAccessibility={voiceActive ? "auto" : "no-hide-descendants"}
-        pointerEvents={voiceActive ? "auto" : "none"}
-        style={{ position: "absolute", bottom: innerPad, left: 4, right: 4 }}
-      >
-        <ComposerDictationToolbar showsDictation={voiceActive} visible={voiceActive}>
-          <View className="h-[44px] flex-row items-center">
-            <ComposerDictationCancelAction
-              presentation={voicePresentation}
-              onCancel={cancelVoice}
-            />
-            <ComposerDictationStatus
-              audioLevels={voiceAudioLevels}
-              elapsedSeconds={voiceElapsedSeconds}
-              phase={voiceState.phase}
-              presentation={voicePresentation}
-            />
-            <ComposerDictationPrimaryAction
-              state={voiceState}
-              presentation={voicePresentation}
-              isAvailable={voiceInput.isAvailable}
-              disabled={!signedIn || running}
-              onStart={startComposerVoice}
-              onConfirm={confirmVoice}
-              onCancel={cancelVoice}
-            />
-          </View>
-        </ComposerDictationToolbar>
       </View>
     </GlassSurface>
   );
@@ -655,7 +632,6 @@ export function AgentNativeBottomRow() {
                   disabled: !signedIn || running,
                   state: voiceState,
                   audioLevels: voiceAudioLevels,
-                  elapsedSeconds: voiceElapsedSeconds,
                   onStart: startCollapsedVoice,
                   onConfirm: confirmVoice,
                   onCancel: cancelVoice,
