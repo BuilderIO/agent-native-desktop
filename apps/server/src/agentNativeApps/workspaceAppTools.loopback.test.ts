@@ -1,5 +1,5 @@
-// @effect-diagnostics nodeBuiltinImport:off -- A real HTTP fixture on an ephemeral loopback port.
-// @effect-diagnostics globalFetchInEffect:off -- The pane stub approves the fixture's device page over loopback.
+// oxlint-disable effecttsgo/node-builtin-import -- A real HTTP fixture on an ephemeral loopback port.
+// oxlint-disable effecttsgo/global-fetch-in-effect -- The pane stub approves the fixture's device page over loopback.
 import { ManagedProjectFolders } from "../project/ManagedProjectFolders.ts";
 import * as NodeHttp from "node:http";
 import * as NodeNet from "node:net";

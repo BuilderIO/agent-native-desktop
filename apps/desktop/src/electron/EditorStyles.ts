@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Editor drafts require bounded no-follow reads and atomic replacement.
+// oxlint-disable effecttsgo/node-builtin-import -- Editor drafts require bounded no-follow reads and atomic replacement.
 import * as NodeCrypto from "node:crypto";
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";

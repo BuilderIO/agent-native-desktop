@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Serve a checked-in package to the importer from disk.
+// oxlint-disable effecttsgo/node-builtin-import -- Serve a checked-in package to the importer from disk.
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 import { describe, expect, it } from "vite-plus/test";

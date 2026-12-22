@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Desktop bundling verifies pinned files on disk.
+// oxlint-disable effecttsgo/node-builtin-import -- Desktop bundling verifies pinned files on disk.
 import "vite-plus/test/config";
 import { readModPackage } from "../../agent-native/upstream/packages/mods/desktop/modPackage.ts";
 import * as NodePath from "node:path";
@@ -100,11 +100,6 @@ export default defineConfig({
         command: "node scripts/dev-electron.mjs",
         dependsOn: ["t3#build"],
         cache: false,
-      },
-      // A local tsbuildinfo is leftover build state, not a typecheck input.
-      typecheck: {
-        command: "effect-tsgo tsrs --noEmit",
-        cache: { input: [{ auto: true }, "!*.tsbuildinfo"] },
       },
     },
   },

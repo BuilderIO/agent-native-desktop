@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Exercise isolated editor workspaces in disposable profiles.
+// oxlint-disable effecttsgo/node-builtin-import -- Exercise isolated editor workspaces in disposable profiles.
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";

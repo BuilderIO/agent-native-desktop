@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off globalDate:off globalConsole:off - A standalone CI script that shells out to git and gh.
+// oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-date, effecttsgo/global-console -- A standalone CI script that shells out to git and gh.
 // Merges upstream into a dated sync branch and opens one PR for review, or aborts and updates
 // one tracking issue (conflicts, or upstream changes under .github/). Never merges a PR,
 // rebases or force-pushes; git config is per command only.

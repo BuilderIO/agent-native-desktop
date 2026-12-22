@@ -1,4 +1,4 @@
-// @effect-diagnostics globalTimers:off -- Per-request deadline on an Electron view callback, outside any Effect fiber.
+// oxlint-disable effecttsgo/global-timers -- Per-request deadline on an Electron view callback, outside any Effect fiber.
 import type { Session } from "electron";
 import { LABS_ORIGIN } from "@agent-native/shell/appProfile";
 import type { TeamHttpResponse, TeamTransport } from "./TeamModClient.ts";

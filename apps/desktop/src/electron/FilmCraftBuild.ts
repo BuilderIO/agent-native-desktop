@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Stage FilmCraft's browser entry point and audio worklet.
+// oxlint-disable effecttsgo/node-builtin-import -- Stage FilmCraft's browser entry point and audio worklet.
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
 

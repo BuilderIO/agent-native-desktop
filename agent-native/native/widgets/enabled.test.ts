@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - pure module under test, no host filesystem.
+// oxlint-disable effecttsgo/node-builtin-import -- pure module under test, no host filesystem.
 import * as NodeTest from "node:test";
 import * as NodeAssert from "node:assert/strict";
 

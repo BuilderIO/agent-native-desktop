@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Unit tests for Squoosh dist normalization.
+// oxlint-disable effecttsgo/node-builtin-import -- Unit tests for Squoosh dist normalization.
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
@@ -86,7 +86,7 @@ it("replaces embind's named-function eval with a closure that keeps the name and
   expect(out).not.toContain("new Function");
   const makeNamed = new globalThis.Function(
     "rn",
-    `${out.replace(/^function en/, "return function en")}`,
+    out.replace(/^function en/, "return function en"),
   )((name: string) => name) as (
     name: string,
     body: (this: unknown, ...a: number[]) => number,

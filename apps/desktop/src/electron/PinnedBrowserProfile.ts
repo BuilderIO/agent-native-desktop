@@ -1,6 +1,6 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Verifies the pinned Chrome profile through its files and listener process.
-// @effect-diagnostics globalFetch:off -- Loopback-only DevTools discovery at a Promise boundary.
-// @effect-diagnostics globalTimers:off -- The loopback handshake watchdog runs outside any Effect fiber.
+// oxlint-disable effecttsgo/node-builtin-import -- Verifies the pinned Chrome profile through its files and listener process.
+// oxlint-disable effecttsgo/global-fetch -- Loopback-only DevTools discovery at a Promise boundary.
+// oxlint-disable effecttsgo/global-timers -- The loopback handshake watchdog runs outside any Effect fiber.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";

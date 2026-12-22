@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- A per-run secret and a constant-time comparison.
+// oxlint-disable effecttsgo/node-builtin-import -- A per-run secret and a constant-time comparison.
 // Decides which requests may reach the PostHog host. Electron hands a protocol handler no Origin,
 // Referer or Sec-Fetch-* header, and a cross-origin response from it is readable, so the handler
 // cannot tell the PostHog page from any other guest, preview page or window. The browser process

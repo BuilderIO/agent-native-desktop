@@ -1,5 +1,5 @@
-// @effect-diagnostics nodeBuiltinImport:off -- The synthetic check installs and runs the real release in a temporary folder.
-// @effect-diagnostics globalFetch:off -- The check calls the loopback gateway the way the app's own tab does.
+// oxlint-disable effecttsgo/node-builtin-import -- The synthetic check installs and runs the real release in a temporary folder.
+// oxlint-disable effecttsgo/global-fetch -- The check calls the loopback gateway the way the app's own tab does.
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";

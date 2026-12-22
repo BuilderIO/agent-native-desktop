@@ -1,4 +1,3 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Run the bundled installers against an isolated guest document.
 import * as NodeVM from "node:vm";
 import { expect, it, vi } from "vite-plus/test";
 import { createLiveMods, trackedAssets, modRevision } from "./liveMods.ts";

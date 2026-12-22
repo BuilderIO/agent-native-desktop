@@ -15,8 +15,6 @@ import type {
   DesktopBridge,
   EnvironmentId,
 } from "@t3tools/contracts";
-// @effect-diagnostics globalDate:off - Intent dates follow the desktop browser local timezone.
-// @effect-diagnostics globalTimers:off - The first-paint deadline bounds a guest webview call, not an Effect program.
 import { IconArrowLeft, IconLoader2, IconMessage, IconSettings, IconX } from "@tabler/icons-react";
 import {
   Children,

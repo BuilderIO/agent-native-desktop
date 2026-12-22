@@ -1,5 +1,5 @@
-// @effect-diagnostics globalFetch:off -- Reads the signed-in account through the real gateway.
-// @effect-diagnostics nodeBuiltinImport:off -- Real install and launch of the pinned Open WebUI in a throwaway profile.
+// oxlint-disable effecttsgo/global-fetch -- Reads the signed-in account through the real gateway.
+// oxlint-disable effecttsgo/node-builtin-import -- Real install and launch of the pinned Open WebUI in a throwaway profile.
 import * as NodeCrypto from "node:crypto";
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";

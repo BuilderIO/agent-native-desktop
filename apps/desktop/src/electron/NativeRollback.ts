@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Native editions are macOS app bundles on disk.
+// oxlint-disable effecttsgo/node-builtin-import -- Native editions are macOS app bundles on disk.
 import * as NodeCrypto from "node:crypto";
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";

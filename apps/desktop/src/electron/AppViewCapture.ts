@@ -1,5 +1,5 @@
-// @effect-diagnostics globalTimers:off -- Bounds an Electron capturePage call outside the Effect runtime.
-// @effect-diagnostics globalDate:off -- Records capture timestamps for plain Electron IPC replies.
+// oxlint-disable effecttsgo/global-timers -- Bounds an Electron capturePage call outside the Effect runtime.
+// oxlint-disable effecttsgo/global-date -- Records capture timestamps for plain Electron IPC replies.
 import * as Electron from "electron";
 import { isBackgroundProof } from "./ElectronWindow.ts";
 

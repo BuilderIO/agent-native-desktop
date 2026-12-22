@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off
+// oxlint-disable effecttsgo/node-builtin-import -- boundary requires this outside Effect
 import {
   DEFAULT_FLEET_BOARD_PREFERENCES,
   FLEET_BOARD_MAX_ACTIVITY_FILES,

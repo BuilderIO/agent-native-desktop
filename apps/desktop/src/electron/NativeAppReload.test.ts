@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- The reload preference file is real disk state.
+// oxlint-disable effecttsgo/node-builtin-import -- The reload preference file is real disk state.
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";

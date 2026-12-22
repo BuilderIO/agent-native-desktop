@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off globalTimers:off -- Targeted unit and local loopback integration tests for OpenDesignRuntime.
+// oxlint-disable effecttsgo/node-builtin-import -- Targeted unit and local loopback integration tests for OpenDesignRuntime.
 import * as NodeFSP from "node:fs/promises";
 import * as NodeHttp from "node:http";
 import * as NodeOS from "node:os";

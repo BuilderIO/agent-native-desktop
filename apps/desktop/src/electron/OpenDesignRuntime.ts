@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off globalTimers:off -- Managed loopback runtime for the local OpenDesign daemon (pure Node, no Electron dependency).
+// oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-timers -- Managed loopback runtime for the local OpenDesign daemon (pure Node, no Electron dependency).
 import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";
 import * as NodeFSP from "node:fs/promises";

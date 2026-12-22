@@ -111,6 +111,7 @@ function harness(filename?: string) {
         ? SqlitePersistence.layerFromPath(filename).pipe(Layer.provide(NodeServices.layer))
         : SqlitePersistence.layerMemory,
     ),
+    Layer.provideMerge(NodeCrypto.layer),
   );
   return { state, layer };
 }

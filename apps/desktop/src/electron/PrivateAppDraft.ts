@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Read only the launcher's exported copy of a kept app.
+// oxlint-disable effecttsgo/node-builtin-import -- Read only the launcher's exported copy of a kept app.
 import * as NodeFSP from "node:fs/promises";
 import * as NodeCrypto from "node:crypto";
 import * as NodePath from "node:path";

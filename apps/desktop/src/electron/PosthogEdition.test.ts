@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Exercise a real sparse Git checkout, base patches and the install transaction.
+// oxlint-disable effecttsgo/node-builtin-import -- Exercise a real sparse Git checkout, base patches and the install transaction.
 import type { EditorSourceSpec } from "@agent-native/shell/editorSources";
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFSP from "node:fs/promises";

@@ -1,4 +1,4 @@
-// @effect-diagnostics globalDate:off -- the isolated menu fixture mirrors the native helper's wall-clock lead window outside Effect.
+// oxlint-disable effecttsgo/global-date -- the isolated menu fixture mirrors the native helper's wall-clock lead window outside Effect.
 import { net } from "electron";
 import * as NodeEvents from "node:events";
 import type * as Electron from "electron";

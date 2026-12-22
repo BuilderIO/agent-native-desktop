@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off globalFetch:off - Plain loopback requests stand in for the browser.
+// oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-fetch -- Plain loopback requests stand in for the browser.
 import * as NodeHttp from "node:http";
 
 import { describe, expect, it } from "vite-plus/test";

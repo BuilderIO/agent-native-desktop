@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Exercise real Git private-index verification on isolated repos.
+// oxlint-disable effecttsgo/node-builtin-import -- Exercise real Git private-index verification on isolated repos.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";

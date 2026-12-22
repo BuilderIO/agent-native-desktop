@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off globalDate:off -- The Electron protocol callback reads bundle metadata and interprets HTTP cookie expiry.
+// oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-date -- The Electron protocol callback reads bundle metadata and interprets HTTP cookie expiry.
 
 import * as NodeChildProcess from "node:child_process";
 import * as NodePath from "node:path";

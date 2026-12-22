@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- plutil is the only reader that handles both XML and binary Info.plist files.
+// oxlint-disable effecttsgo/node-builtin-import -- plutil is the only reader that handles both XML and binary Info.plist files.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeUtil from "node:util";
 

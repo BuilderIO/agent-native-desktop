@@ -1,4 +1,3 @@
-// @effect-diagnostics globalDate:off - Calendar paths use deterministic local civil dates.
 import { describe, expect, it } from "vite-plus/test";
 import { classifyAppIntent, isAppsListRequest, keepsWorkspaceAppContext } from "./intentRouter";
 

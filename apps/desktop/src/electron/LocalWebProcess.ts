@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off globalTimers:off globalDate:off -- Owned process-group supervisor for local web app runtimes (pure Node, no Electron dependency).
+// oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-timers, effecttsgo/global-date -- Owned process-group supervisor for local web app runtimes (pure Node, no Electron dependency).
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as NodeChildProcess from "node:child_process";
 import type * as NodeStream from "node:stream";

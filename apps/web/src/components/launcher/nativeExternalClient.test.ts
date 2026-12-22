@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Resolve the Electron manifest outside the web project.
+// oxlint-disable effecttsgo/node-builtin-import -- Resolve the Electron manifest outside the web project.
 import * as NodePath from "node:path";
 import { expect, it, vi } from "vite-plus/test";
 import {

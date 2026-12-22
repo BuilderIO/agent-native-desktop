@@ -1,5 +1,5 @@
-// @effect-diagnostics globalFetch:off globalDate:off -- Plain Node harness that talks to the real gateway and stamps its evidence.
-// @effect-diagnostics nodeBuiltinImport:off -- Real-launch harness: a throwaway base folder, the real runner and the real pinned release.
+// oxlint-disable effecttsgo/global-fetch, effecttsgo/global-date -- Plain Node harness that talks to the real gateway and stamps its evidence.
+// oxlint-disable effecttsgo/node-builtin-import -- Real-launch harness: a throwaway base folder, the real runner and the real pinned release.
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";

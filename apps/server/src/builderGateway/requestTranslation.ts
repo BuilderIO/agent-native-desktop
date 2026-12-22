@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - Effect's Crypto has no incremental digest.
+// oxlint-disable effecttsgo/node-builtin-import -- Effect's Crypto has no incremental digest.
 /**
  * Anthropic Messages request -> Builder gateway request. The gateway differs in
  * three ways: its `tool_choice` shape, a single `reasoning_effort` enum for

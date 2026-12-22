@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Scratch workspaces belong to this Desktop process.
+// oxlint-disable effecttsgo/node-builtin-import -- Scratch workspaces belong to this Desktop process.
 import * as NodeCrypto from "node:crypto";
 import { filmCraftBuildArgs } from "./FilmCraftBuild.ts";
 import * as NodeFSP from "node:fs/promises";

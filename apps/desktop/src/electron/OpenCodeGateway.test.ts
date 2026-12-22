@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Tests the loopback gateway against a mock OpenCode server.
+// oxlint-disable effecttsgo/node-builtin-import -- Tests the loopback gateway against a mock OpenCode server.
 import * as NodeCrypto from "node:crypto";
 import * as NodeFSP from "node:fs/promises";
 import * as NodeHttp from "node:http";

@@ -1,4 +1,3 @@
-// @effect-diagnostics globalFetch:off - Serialized guest code uses the signed-in browser session.
 import type { WorkspaceAppTurnGrantResult } from "@t3tools/contracts";
 
 // Provisional hosted contract: keep every endpoint-specific choice here.

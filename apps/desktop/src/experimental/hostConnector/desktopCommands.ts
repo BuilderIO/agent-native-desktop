@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Desktop owns the launcher root and the private consent file.
+// oxlint-disable effecttsgo/node-builtin-import -- Desktop owns the launcher root and the private consent file.
 import { artcraftCatalog } from "@agent-native/shell/artcraftCatalog";
 import type { LauncherCommand, LauncherResult } from "@agent-native/shell/launcherControl";
 import * as NodePath from "node:path";

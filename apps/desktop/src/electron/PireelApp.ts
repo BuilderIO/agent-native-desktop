@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Paths for the isolated Electron profile and media directory.
+// oxlint-disable effecttsgo/node-builtin-import -- Paths for the isolated Electron profile and media directory.
 import * as NodePath from "node:path";
 import type * as Electron from "electron";
 import type { EditorActiveDist } from "./EditorSourceEditions.ts";

@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Bind to the local backend's environment, never to a client-supplied identity.
+// oxlint-disable effecttsgo/node-builtin-import -- Bind to the local backend's environment, never to a client-supplied identity.
 import type { LauncherResult } from "@agent-native/shell/launcherControl";
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";

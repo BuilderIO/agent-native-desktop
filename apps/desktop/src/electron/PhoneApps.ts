@@ -1,5 +1,5 @@
-// @effect-diagnostics nodeBuiltinImport:off -- The Electron launcher serves a verified web build over a private Unix socket.
-// @effect-diagnostics globalTimers:off -- A lease bounds the lifetime of idle WebViews and their pinned assets.
+// oxlint-disable effecttsgo/node-builtin-import -- The Electron launcher serves a verified web build over a private Unix socket.
+// oxlint-disable effecttsgo/global-timers -- A lease bounds the lifetime of idle WebViews and their pinned assets.
 import { posthogTarget } from "./PosthogShell.ts";
 import * as NodeHttp from "node:http";
 import * as NodeFSP from "node:fs/promises";

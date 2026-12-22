@@ -1,4 +1,3 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Exercise AppTab ownership and protocol teardown with Electron event doubles.
 import * as NodeEvents from "node:events";
 import { expect, it, vi } from "vite-plus/test";
 import { createOpenDaw } from "./OpenDawApp.ts";

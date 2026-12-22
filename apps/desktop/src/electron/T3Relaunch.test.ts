@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Exercise native bundle replacement with disposable files and a fake process table.
+// oxlint-disable effecttsgo/node-builtin-import -- Exercise native bundle replacement with disposable files and a fake process table.
 import * as NodeVM from "node:vm";
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";

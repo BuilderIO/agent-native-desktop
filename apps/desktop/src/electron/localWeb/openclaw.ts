@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Declarative local web manifest for pinned upstream openclaw/openclaw Control UI.
+// oxlint-disable effecttsgo/node-builtin-import -- Declarative local web manifest for pinned upstream openclaw/openclaw Control UI.
 import { openclawMods } from "../../../../../agent-native/upstream/packages/mods/desktop/localWeb/openclawMods.ts";
 export {
   promptPreflightScript,

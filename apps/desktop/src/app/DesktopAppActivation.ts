@@ -1,5 +1,5 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Local socket ownership checks need lstat, an atomic rename, and a directory watch at the Node adapter boundary.
-// @effect-diagnostics globalTimers:off -- Darwin socket reclaim polling uses an unref'd timer outside Effect to avoid libuv FSEvents stalls.
+// oxlint-disable effecttsgo/node-builtin-import -- Local socket ownership checks need lstat, an atomic rename, and a directory watch at the Node adapter boundary.
+// oxlint-disable effecttsgo/global-timers -- Darwin socket reclaim polling uses an unref'd timer outside Effect to avoid libuv FSEvents stalls.
 import { pipe } from "effect/Function";
 import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";

@@ -1,5 +1,5 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Captures bounded verification screenshots into the local app workspace.
-// @effect-diagnostics globalTimers:off -- Bounds disposable preview load and settle waits outside the Effect runtime.
+// oxlint-disable effecttsgo/node-builtin-import -- Captures bounded verification screenshots into the local app workspace.
+// oxlint-disable effecttsgo/global-timers -- Bounds disposable preview load and settle waits outside the Effect runtime.
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
 import * as Electron from "electron";

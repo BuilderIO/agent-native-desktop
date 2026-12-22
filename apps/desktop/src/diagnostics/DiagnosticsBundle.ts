@@ -1,4 +1,3 @@
-// @effect-diagnostics nodeBuiltinImport:off - Pure byte work: zip framing needs zlib's raw deflate and CRC-32.
 import * as NodeZlib from "node:zlib";
 
 /** Per log group (current file plus rotated backups), newest bytes win. */

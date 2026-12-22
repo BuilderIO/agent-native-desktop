@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- The launcher owns these private preference and edition files.
+// oxlint-disable effecttsgo/node-builtin-import -- The launcher owns these private preference and edition files.
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
 import { readAdapted, type AdaptedMod } from "./AdaptedMods.ts";

@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off globalConsole:off -- Packaging unpacks the pinned agent-desktop npm tarball; it holds no credentials and reads only the public registry.
+// oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-console -- Packaging unpacks the pinned agent-desktop npm tarball; it holds no credentials and reads only the public registry.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeCrypto from "node:crypto";
 import * as NodeFSP from "node:fs/promises";

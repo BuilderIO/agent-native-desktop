@@ -279,7 +279,6 @@ describe("automatic restart around a native background agent", () => {
           Layer.merge(
             ProviderReplayHarness.layerProviderReplay(scenario, ClaudeOrchestratorReplayHarness, {
               databaseLayer: layerDatabase,
-              runContinuationWorker: true,
               replayGate: gate,
             }),
             layerRestartCheck(layerDatabase),
@@ -289,7 +288,9 @@ describe("automatic restart around a native background agent", () => {
     }).pipe(
       provideDeterministicTestRuntime,
       Effect.provide(
-        Layer.merge(IdAllocator.layer, Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
+        IdAllocator.layer.pipe(
+          Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
+        ),
       ),
     ),
   );
@@ -354,6 +355,13 @@ describe("automatic restart around a native background agent", () => {
           Layer.merge(
             ProviderReplayHarness.layerProviderReplay(scenario, CodexOrchestratorReplayHarness, {
               databaseLayer: layerDatabase,
+              continuationRequests: Layer.succeed(
+                ProviderContinuationRequests.ProviderContinuationRequests,
+                {
+                  offer: () => Effect.void,
+                  take: Effect.never,
+                },
+              ),
               replayGate: gate,
             }),
             layerRestartCheck(layerDatabase),
@@ -363,7 +371,9 @@ describe("automatic restart around a native background agent", () => {
     }).pipe(
       provideDeterministicTestRuntime,
       Effect.provide(
-        Layer.merge(IdAllocator.layer, Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
+        IdAllocator.layer.pipe(
+          Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
+        ),
       ),
     ),
   );
@@ -579,7 +589,6 @@ describe("automatic restart while an agent's follow-up is not yet saved", () => 
               harness.makeProviderAdapterRegistryLayer(transcript),
               {
                 databaseLayer: layerDatabase,
-                runContinuationWorker: true,
                 commandExecutorLayer: layerCommandExecutor,
                 wrapProjectionStore: holdFollowUp(reached, release, queueChecked),
               },
@@ -619,7 +628,6 @@ describe("automatic restart while an agent's follow-up is not yet saved", () => 
           ProviderReplayHarness.layerProviderReplay(scenario, harness, {
             databaseLayer: snapshotDatabase,
             recoverOnStartup: true,
-            runContinuationWorker: true,
           }),
         ),
         Effect.scoped,
@@ -637,7 +645,9 @@ describe("automatic restart while an agent's follow-up is not yet saved", () => 
     }).pipe(
       provideDeterministicTestRuntime,
       Effect.provide(
-        Layer.merge(IdAllocator.layer, Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
+        IdAllocator.layer.pipe(
+          Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
+        ),
       ),
     ),
   );

@@ -1,5 +1,5 @@
 import * as DateTime from "effect/DateTime";
-// @effect-diagnostics nodeBuiltinImport:off -- Isolated host-backed preview WebContentsView manager for the Store T3 guest.
+// oxlint-disable effecttsgo/node-builtin-import -- Isolated host-backed preview WebContentsView manager for the Store T3 guest.
 import * as NodeCrypto from "node:crypto";
 import * as NodePath from "node:path";
 import * as Electron from "electron";

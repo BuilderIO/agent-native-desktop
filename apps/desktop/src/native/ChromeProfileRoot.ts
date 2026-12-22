@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - Resolves trusted OS paths at the Electron boundary.
+// oxlint-disable effecttsgo/node-builtin-import -- Resolves trusted OS paths at the Electron boundary.
 import * as NodePath from "node:path";
 
 /** Inputs are collected by the desktop main process, never by a caller or renderer. */

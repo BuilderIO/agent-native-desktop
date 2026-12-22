@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- The edit store sits beside the app folders, so its path is built from the launcher root.
+// oxlint-disable effecttsgo/node-builtin-import -- The edit store sits beside the app folders, so its path is built from the launcher root.
 import * as NodeCrypto from "node:crypto";
 import * as NodePath from "node:path";
 import { isLocalWebId, isStaticEditor, type LocalWebId } from "@t3tools/shared/localWebApps";

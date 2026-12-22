@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Tests the loopback gateway against a stand-in app on a private socket.
+// oxlint-disable effecttsgo/node-builtin-import -- Tests the loopback gateway against a stand-in app on a private socket.
 import * as NodeFSP from "node:fs/promises";
 import * as NodeHttp from "node:http";
 import * as NodeOS from "node:os";

@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- The opt-in Electron verifier must always use its own disposable profile.
+// oxlint-disable effecttsgo/node-builtin-import -- The opt-in Electron verifier must always use its own disposable profile.
 import * as Electron from "electron";
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";

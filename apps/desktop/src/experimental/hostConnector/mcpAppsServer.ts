@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Experimental MCP Apps connector serves stdio and loopback Streamable HTTP.
+// oxlint-disable effecttsgo/node-builtin-import -- Experimental MCP Apps connector serves stdio and loopback Streamable HTTP.
 import * as NodeHttp from "node:http";
 import * as NodePath from "node:path";
 import * as NodeReadline from "node:readline";

@@ -1,4 +1,4 @@
-// @effect-diagnostics globalDate:off -- the source stamps the title with the current date, so the port does too.
+// oxlint-disable effecttsgo/global-date -- the source stamps the title with the current date, so the port does too.
 // Source templates/clips/desktop/src/lib/recording-title.ts (pin 810b9e08): the recorder names itself after the
 // window you are recording ("Figma - Design file - 8 November 2026") instead of a fixed label. The port always
 // opened with "Desktop recording", so every clip in the library carried the same title.

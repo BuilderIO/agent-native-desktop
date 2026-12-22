@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Exercise persisted checks across launcher restarts.
+// oxlint-disable effecttsgo/node-builtin-import -- Exercise persisted checks across launcher restarts.
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";

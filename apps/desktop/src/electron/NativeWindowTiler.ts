@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Window placement drives macOS System Events through osascript.
+// oxlint-disable effecttsgo/node-builtin-import -- Window placement drives macOS System Events through osascript.
 import * as NodeChildProcess from "node:child_process";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 
@@ -124,7 +124,7 @@ const isAlive = (pid: number) => {
 };
 
 const defaultOnProcessExit = (pid: number, callback: () => void) => {
-  // @effect-diagnostics-next-line globalTimers:off -- Watches one native app process for exit.
+  // oxlint-disable-next-line effecttsgo/global-timers -- Watches one native app process for exit.
   const timer = setInterval(() => {
     if (isAlive(pid)) return;
     clearInterval(timer);

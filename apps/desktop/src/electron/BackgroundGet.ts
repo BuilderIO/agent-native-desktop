@@ -47,7 +47,7 @@ export function createBackgroundGets(
       signal.throwIfAborted();
       publishing = true;
     }
-    // @effect-diagnostics-next-line globalDate:off -- The elapsed timer shows wall time since the user pressed Get.
+    // oxlint-disable-next-line effecttsgo/global-date -- The elapsed timer shows wall time since the user pressed Get.
     const startedAt = Date.now();
     pending.set(requestId, { app, owner, cancel, drained: drained.promise });
     owner.once("destroyed", cancel);

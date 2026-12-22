@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- The launcher owns a private, pinned OpenCode server and its profile. The profile is user data.
+// oxlint-disable effecttsgo/node-builtin-import -- The launcher owns a private, pinned OpenCode server and its profile. The profile is user data.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeCrypto from "node:crypto";
 import * as NodeFSP from "node:fs/promises";
@@ -126,7 +126,7 @@ export async function startOpenCodeServer(base: string, signal: AbortSignal) {
     async function stop() {
       if (child.exitCode !== null || child.signalCode !== null) return;
       child.kill("SIGTERM");
-      // @effect-diagnostics-next-line globalTimers:off -- Force only the owned process after its graceful shutdown window.
+      // oxlint-disable-next-line effecttsgo/global-timers -- Force only the owned process after its graceful shutdown window.
       const timer = setTimeout(() => child.kill("SIGKILL"), 5000);
       await exited;
       clearTimeout(timer);
@@ -137,7 +137,7 @@ export async function startOpenCodeServer(base: string, signal: AbortSignal) {
       for (;;) {
         ready.throwIfAborted();
         if (child.exitCode !== null || child.signalCode !== null) throw new Error("exited");
-        // @effect-diagnostics-next-line globalFetch:off -- Probe our own loopback listener without the main Electron session.
+        // oxlint-disable-next-line effecttsgo/global-fetch -- Probe our own loopback listener without the main Electron session.
         const response = await fetch(origin + "/api/session", {
           headers: { authorization },
           redirect: "error",
@@ -147,7 +147,7 @@ export async function startOpenCodeServer(base: string, signal: AbortSignal) {
         // Only our server accepts this one-time password, so a stranger on the port cannot pass.
         if (response?.status === 200) break;
         await response?.body?.cancel();
-        // @effect-diagnostics-next-line globalTimers:off -- Poll the starting child until it answers.
+        // oxlint-disable-next-line effecttsgo/global-timers -- Poll the starting child until it answers.
         await new Promise((resolve) => setTimeout(resolve, 150));
       }
       return { origin, password, version: opencodeVersion, exited, stop };

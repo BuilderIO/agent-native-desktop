@@ -2149,7 +2149,6 @@ describe("BrowserSession", () => {
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
 });
-// @effect-diagnostics globalDate:off - Test intent expiry is based on wall-clock time.
 
 describe("isOAuthCompleteLink", () => {
   it("matches only the desktop sign-in return link", () => {

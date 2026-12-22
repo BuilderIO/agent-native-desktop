@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Mod digests and local Mac hostname run in the Electron main process.
+// oxlint-disable effecttsgo/node-builtin-import -- Mod digests and local Mac hostname run in the Electron main process.
 import { artcraftCatalog, type ArtcraftApp } from "@agent-native/shell/artcraftCatalog";
 import { editorSourceById, editorSourceSpecs } from "@agent-native/shell/editorSources";
 import type {

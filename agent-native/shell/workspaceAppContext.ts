@@ -1,4 +1,3 @@
-// @effect-diagnostics globalTimers:off -- Serialized guest code has no Effect runtime.
 // Read rendered identifiers only; never fetch app data to prepare a model turn.
 export function workspaceAppContext(selectedCalendarOnly = false) {
   const timeZone =

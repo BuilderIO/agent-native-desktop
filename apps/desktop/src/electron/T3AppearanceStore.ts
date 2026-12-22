@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- A bounded file in the launcher's private T3 directory.
+// oxlint-disable effecttsgo/node-builtin-import -- A bounded file in the launcher's private T3 directory.
 import * as NodeCrypto from "node:crypto";
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";

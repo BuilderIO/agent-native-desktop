@@ -1,4 +1,3 @@
-// @effect-diagnostics nodeBuiltinImport:off - The zip test reads the archive back with yauzl from a real buffer.
 import * as Yauzl from "yauzl";
 import { describe, expect, it } from "vite-plus/test";
 
@@ -18,7 +17,7 @@ describe("scrubText", () => {
     ["url userinfo", "git clone https://alice:pa55w0rd@github.com/x/y", "pa55w0rd"],
     ["jwt", "id eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.abcDEF123_- ok", "eyJzdWIi"],
     ["anthropic key", "key sk-ant-api03-ABCDEFGHIJKLMNOP1234", "ABCDEFGHIJKLMNOP1234"],
-    ["github token", `token ${"ghp_"}${"a".repeat(36)}`, "a".repeat(36)],
+    ["github token", `token ${["ghp", "a".repeat(36)].join("_")}`, "a".repeat(36)],
     ["slack token", "xoxb-1234567890-abcdefghij", "abcdefghij"],
     ["aws key", "AKIAIOSFODNN7EXAMPLE", "AKIAIOSFODNN7EXAMPLE"],
     ["private key", "-----BEGIN PRIVATE KEY-----\nMIIEvQ\n-----END PRIVATE KEY-----", "MIIEvQ"],

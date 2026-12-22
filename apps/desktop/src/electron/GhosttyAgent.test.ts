@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Unit tests verify isolated Ghostty profile cleanup, HUD bounds, and single-use draft handoff.
+// oxlint-disable effecttsgo/node-builtin-import -- Unit tests verify isolated Ghostty profile cleanup, HUD bounds, and single-use draft handoff.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeEvents from "node:events";
 import * as NodeFSP from "node:fs/promises";

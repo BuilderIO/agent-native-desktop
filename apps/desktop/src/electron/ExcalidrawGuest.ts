@@ -16,7 +16,7 @@ function installDrawing(origin: string, url: string) {
   let syncSelection: (force?: boolean) => void = () => {};
   const refresh = () => {
     previewReady();
-    // @effect-diagnostics-next-line cryptoRandomUUID:off -- Serialized guest code runs in an isolated browser frame without Effect.
+    // oxlint-disable-next-line effecttsgo/crypto-random-uuid -- Serialized guest code runs in an isolated browser frame without Effect.
     target = available() ? crypto.randomUUID() : null;
     anchors = target && readScene ? uniqueAnchors(readScene()) : undefined;
     // Which elements the board holds, so a reload of the same drawing can be told from another.
@@ -438,9 +438,9 @@ function installDrawing(origin: string, url: string) {
       const stamp = (item: SceneElement, base: SceneElement): SceneElement => ({
         ...item,
         version: base.version + 1,
-        // @effect-diagnostics-next-line globalRandom:off -- Excalidraw expects a fresh nonce per change in its isolated frame.
+        // oxlint-disable-next-line effecttsgo/global-random -- Excalidraw expects a fresh nonce per change in its isolated frame.
         versionNonce: Math.floor(Math.random() * 2 ** 31),
-        // @effect-diagnostics-next-line globalDate:off -- Element timestamps are wall-clock in the isolated frame.
+        // oxlint-disable-next-line effecttsgo/global-date -- Element timestamps are wall-clock in the isolated frame.
         updated: Date.now(),
       });
       sceneApi = {
@@ -818,7 +818,7 @@ function installDrawing(origin: string, url: string) {
     // tagged inserts, after text measurement and before the single history entry.
     const insert = editor.addElementsFromPasteOrLibrary;
     if (typeof insert === "function" && typeof editor.scene?.getNonDeletedElements === "function") {
-      // @effect-diagnostics-next-line cryptoRandomUUID:off -- Marker local to the serialized editor frame.
+      // oxlint-disable-next-line effecttsgo/crypto-random-uuid -- Marker local to the serialized editor frame.
       const tag = crypto.randomUUID();
       batchTag = tag;
       readScene = () => editor.scene.getNonDeletedElements();
@@ -1367,7 +1367,7 @@ function installDrawing(origin: string, url: string) {
             [],
           );
         if (!sceneApi || !available()) return reply(false, undefined, "guest-unavailable");
-        // @effect-diagnostics-next-line globalDate:off -- The host and isolated frame compare wall-clock expiry.
+        // oxlint-disable-next-line effecttsgo/global-date -- The host and isolated frame compare wall-clock expiry.
         if (!target || data.target !== target || !(Date.now() < data.expires))
           return reply(false, undefined, "guest-stale-target");
         try {
@@ -1399,7 +1399,7 @@ function installDrawing(origin: string, url: string) {
           { type: "editResult", id: data.id, ok, ...(!ok && reason && { reason }) },
           [],
         );
-      // @effect-diagnostics-next-line globalDate:off -- The host and isolated frame compare wall-clock expiry.
+      // oxlint-disable-next-line effecttsgo/global-date -- The host and isolated frame compare wall-clock expiry.
       if (!target || data.target !== target || !(Date.now() < data.expires))
         return result(false, "guest-stale-target");
       if (!available()) return result(false, "guest-unavailable");

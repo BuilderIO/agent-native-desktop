@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Hashes the open frames into a short key the renderer echoes back.
+// oxlint-disable effecttsgo/node-builtin-import -- Hashes the open frames into a short key the renderer echoes back.
 import * as NodeCrypto from "node:crypto";
 
 type Contents = {
@@ -79,7 +79,7 @@ export async function figcraftSaved(contents: {
 }) {
   if (contents.isDestroyed()) return false;
   let timer: ReturnType<typeof setTimeout> | undefined;
-  // @effect-diagnostics-next-line globalTimers:off -- Bounds a guest page reply outside any fiber.
+  // oxlint-disable-next-line effecttsgo/global-timers -- Bounds a guest page reply outside any fiber.
   const late = new Promise<false>((resolve) => (timer = setTimeout(resolve, 1000, false)));
   const answer = contents.executeJavaScript(FIGCRAFT_SAVED).then(
     (saved) => saved === true,
@@ -91,7 +91,7 @@ export async function figcraftSaved(contents: {
 /** Longest after the main process gets a switch that it may still happen; renderers thaw at 30 s. */
 export const SWITCH_LIMIT_MS = 25_000;
 
-// @effect-diagnostics-next-line globalDate:off -- Compared with the renderer's epoch deadline outside any fiber.
+// oxlint-disable-next-line effecttsgo/global-date -- Compared with the renderer's epoch deadline outside any fiber.
 const now = () => Date.now();
 
 // Switches the renderer gave up on. Kept even when the switch has not arrived yet, so a cancel
@@ -168,7 +168,7 @@ export function editionNotice(
     const held = new Set<number>();
     let over = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
-    // @effect-diagnostics-next-line globalTimers:off -- Bounds guest page replies outside any fiber.
+    // oxlint-disable-next-line effecttsgo/global-timers -- Bounds guest page replies outside any fiber.
     const late = new Promise<void>((resolve) => (timer = setTimeout(resolve, 1000)));
     const told = Promise.all(
       windows.map((item) =>
@@ -240,7 +240,7 @@ async function flushFigcraftFrames(contents: ReadonlyArray<Contents>) {
   const frames = [...editionFrames(contents, "figcraft")];
   if (frames.length === 0) return;
   let timer: ReturnType<typeof setTimeout> | undefined;
-  // @effect-diagnostics-next-line globalTimers:off -- Bounds guest session snapshot before edition reload.
+  // oxlint-disable-next-line effecttsgo/global-timers -- Bounds guest session snapshot before edition reload.
   const late = new Promise<void>((resolve) => (timer = setTimeout(resolve, 1000)));
   const flushed = Promise.all(
     frames.map(({ frame }) => {

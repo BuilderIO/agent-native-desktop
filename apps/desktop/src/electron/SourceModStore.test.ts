@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Exercise real catalog files and links in disposable profiles.
+// oxlint-disable effecttsgo/node-builtin-import -- Exercise real catalog files and links in disposable profiles.
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";

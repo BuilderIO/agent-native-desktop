@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Packaging validates only the explicitly supplied local bundle; it never discovers signing identities.
+// oxlint-disable effecttsgo/node-builtin-import -- Packaging validates only the explicitly supplied local bundle; it never discovers signing identities.
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
 import * as NodeChildProcess from "node:child_process";

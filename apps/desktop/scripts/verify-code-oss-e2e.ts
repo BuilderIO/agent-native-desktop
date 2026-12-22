@@ -1,4 +1,3 @@
-// @effect-diagnostics nodeBuiltinImport:off globalConsole:off globalFetch:off globalTimers:off globalDate:off
 // Reusable synthetic end-to-end verifier for Code OSS (coder/code-server) behind the shared
 // local web gateway. Uses a private temporary root and synthetic project only: no personal
 // profiles, no credentials, no external actions. Run only when cleared on the shared machine.

@@ -1,5 +1,5 @@
-// @effect-diagnostics nodeBuiltinImport:off -- A stand-in Mailspring: a real process owning a real loopback port.
-// @effect-diagnostics globalJsonInEffect:off -- Writes plain JSON fixtures for the stand-in.
+// oxlint-disable effecttsgo/node-builtin-import -- A stand-in Mailspring: a real process owning a real loopback port.
+// oxlint-disable effecttsgo/global-json-in-effect -- Writes plain JSON fixtures for the stand-in.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";

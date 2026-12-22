@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off globalTimers:off - A one-shot loopback listener for the browser sign-in redirect; it serves a single request outside the Effect runtime.
+// oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-timers -- A one-shot loopback listener for the browser sign-in redirect; it serves a single request outside the Effect runtime.
 /**
  * The browser half of "Connect Builder.io": Builder's sign-in page redirects to a loopback
  * URL with the account's private key in the query string. The listener accepts exactly one

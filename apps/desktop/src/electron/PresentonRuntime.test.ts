@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Targeted unit and loopback integration tests for PresentonRuntime.
+// oxlint-disable effecttsgo/node-builtin-import -- Targeted unit and loopback integration tests for PresentonRuntime.
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";

@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Normalize Squoosh's built dist for a managed local edition without modifying user source.
+// oxlint-disable effecttsgo/node-builtin-import -- Normalize Squoosh's built dist for a managed local edition without modifying user source.
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
 

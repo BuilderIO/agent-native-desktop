@@ -1,5 +1,3 @@
-// @effect-diagnostics globalFetch:off - Serialized guest code uses the signed-in browser session.
-// @effect-diagnostics globalTimers:off globalDate:off - The refresh timer drives a guest webview call, not an Effect program.
 import { useLayoutEffect, useRef, type RefObject } from "react";
 
 // Hosted foreground-only Calendar admits a page read only with the app's short-lived UI capability

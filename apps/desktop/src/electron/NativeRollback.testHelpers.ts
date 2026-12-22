@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Exercise native edition recovery on disk.
+// oxlint-disable effecttsgo/node-builtin-import -- Exercise native edition recovery on disk.
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
 import { expect } from "vite-plus/test";

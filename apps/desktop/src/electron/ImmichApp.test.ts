@@ -1,5 +1,5 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Exercise the guest gateway over a private test socket.
-// @effect-diagnostics globalFetch:off -- Requests target only this test's loopback gateway.
+// oxlint-disable effecttsgo/node-builtin-import -- Exercise the guest gateway over a private test socket.
+// oxlint-disable effecttsgo/global-fetch -- Requests target only this test's loopback gateway.
 import * as NodeFSP from "node:fs/promises";
 import * as NodeHttp from "node:http";
 import * as NodePath from "node:path";

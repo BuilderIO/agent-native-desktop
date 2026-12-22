@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Private local recovery fixtures.
+// oxlint-disable effecttsgo/node-builtin-import -- Private local recovery fixtures.
 import { expect, it } from "vite-plus/test";
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";

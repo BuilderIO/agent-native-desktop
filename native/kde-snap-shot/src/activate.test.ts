@@ -1,4 +1,3 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Exercise the bundled KWin script in an isolated JS context.
 import * as NodeFSP from "node:fs/promises";
 import * as NodeVM from "node:vm";
 import { expect, it } from "vite-plus/test";

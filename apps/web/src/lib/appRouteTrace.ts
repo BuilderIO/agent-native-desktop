@@ -1,4 +1,3 @@
-// @effect-diagnostics globalTimers:off - Frame timing marks a paint for the trace; it is not an Effect program.
 import type { AppRouteRecord } from "@agent-native/shell";
 import * as Effect from "effect/Effect";
 

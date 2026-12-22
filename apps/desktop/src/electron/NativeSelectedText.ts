@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Reading a native app's selection drives macOS System Events through osascript.
+// oxlint-disable effecttsgo/node-builtin-import -- Reading a native app's selection drives macOS System Events through osascript.
 import * as NodeChildProcess from "node:child_process";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 

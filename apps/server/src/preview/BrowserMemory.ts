@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - entry ids are a hash of the page address.
+// oxlint-disable effecttsgo/node-builtin-import -- entry ids are a hash of the page address.
 
 import * as NodeCrypto from "node:crypto";
 

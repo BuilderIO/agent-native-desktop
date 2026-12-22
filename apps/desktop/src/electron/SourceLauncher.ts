@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- managed editions live inside this launcher's isolated desktop profile.
+// oxlint-disable effecttsgo/node-builtin-import -- managed editions live inside this launcher's isolated desktop profile.
 import { personalRequest } from "@t3tools/shared/personalApps";
 import { personalApps } from "./PersonalApps.ts";
 import { consumeGhosttyDraft } from "./GhosttyAgent.ts";
@@ -711,7 +711,7 @@ export function createSourceLauncher(
   const cli = createCliApps();
   const usage = createAppUsage(root);
   const check = () => void github.checkUpdates(usage.recent).catch(() => {});
-  // @effect-diagnostics-next-line globalTimers:off -- The polling timer belongs to the launcher and stops on disposal.
+  // oxlint-disable-next-line effecttsgo/global-timers -- The polling timer belongs to the launcher and stops on disposal.
   const appUpdates = setInterval(check, 24 * 60 * 60 * 1000);
   appUpdates.unref();
   check();
@@ -778,7 +778,7 @@ export function createSourceLauncher(
     NodePath.join(root, "native-apps"),
     t3Supported,
     defaultNativeExternalRunner((appId, stage) => {
-      // @effect-diagnostics-next-line globalDate:off -- Store stage events carry the wall time at the start of the download.
+      // oxlint-disable-next-line effecttsgo/global-date -- Store stage events carry the wall time at the start of the download.
       reportGetStage(appId, stage, Date.now());
     }, ghosttyHudBackend),
   );
@@ -966,7 +966,7 @@ export function createSourceLauncher(
   const updates = createT3Updates(NodePath.join(root, "t3-host"));
   let t3DownloadStartedAt = 0;
   const host = createT3Host(NodePath.join(root, "t3-host"), undefined, undefined, (active) => {
-    // @effect-diagnostics-next-line globalDate:off -- The elapsed timer shows wall time since the download began.
+    // oxlint-disable-next-line effecttsgo/global-date -- The elapsed timer shows wall time since the download began.
     if (active) t3DownloadStartedAt = Date.now();
     reportGetStage("t3", active ? "downloading" : null, t3DownloadStartedAt);
   });
@@ -1019,7 +1019,7 @@ export function createSourceLauncher(
     if (disposed || !standaloneRoot) return false;
     if (!guestWorkActive(standaloneRoot)) return true;
     if (!standaloneRetry) {
-      // @effect-diagnostics-next-line globalTimers:off -- A newer publication or launcher shutdown cancels this check.
+      // oxlint-disable-next-line effecttsgo/global-timers -- A newer publication or launcher shutdown cancels this check.
       standaloneRetry = setTimeout(() => {
         standaloneRetry = undefined;
         if (whenIdle()) void withLocalModWork(() => refreshStandalone(true));
@@ -1474,7 +1474,7 @@ export function createSourceLauncher(
       if (!result || !("reopenBlocked" in result)) return;
     }
     if (activationTimer || pendingClient !== target || (!loaded && busy !== "open")) return;
-    // @effect-diagnostics-next-line globalTimers:off -- Retry only while the same tab has an unapplied edition.
+    // oxlint-disable-next-line effecttsgo/global-timers -- Retry only while the same tab has an unapplied edition.
     activationTimer = setTimeout(() => {
       activationTimer = undefined;
       void withLocalModWork(activatePending);
@@ -1662,7 +1662,7 @@ export function createSourceLauncher(
     if (disposed || previewing || updating || installer.active("t3") || (automatic && busy))
       return false;
     updating = true;
-    // @effect-diagnostics-next-line globalDate:off -- The launcher shows elapsed time across renderer reloads.
+    // oxlint-disable-next-line effecttsgo/global-date -- The launcher shows elapsed time across renderer reloads.
     buildStartedAt = Date.now();
     updateError = undefined;
     try {
@@ -1967,7 +1967,7 @@ export function createSourceLauncher(
     const picture = await Promise.race([
       contents.capturePage(),
       new Promise<undefined>((resolve) => {
-        // @effect-diagnostics-next-line globalTimers:off -- Bounds one capture; a stalled guest gives way.
+        // oxlint-disable-next-line effecttsgo/global-timers -- Bounds one capture; a stalled guest gives way.
         setTimeout(resolve, 500);
       }),
     ]).catch(() => undefined);
@@ -3196,7 +3196,7 @@ export function createSourceLauncher(
                 !disposed &&
                 owner &&
                 (action === "editorInstall" || (action === "editorPrepare" && !requestId));
-              // @effect-diagnostics-next-line globalDate:off -- Store stage events carry the wall time at the start of the prompt.
+              // oxlint-disable-next-line effecttsgo/global-date -- Store stage events carry the wall time at the start of the prompt.
               const startedAt = Date.now();
               if (showApproval) reportGetStage(plan.appId, "approval", startedAt, owner);
               try {
@@ -3697,7 +3697,7 @@ export function createSourceLauncher(
           return { patch, matchesMod: patch === expected };
         }
         case "productionBuild": {
-          // @effect-diagnostics-next-line globalDate:off -- The launcher shows elapsed time across renderer reloads.
+          // oxlint-disable-next-line effecttsgo/global-date -- The launcher shows elapsed time across renderer reloads.
           buildStartedAt = Date.now();
           if (previewing || !(await editions.status()).saved)
             throw new Error("Finish reviewing T3 before rebuilding.");

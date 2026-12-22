@@ -1,4 +1,3 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Model Electron's real event lifecycle without starting a browser.
 import * as NodeEvents from "node:events";
 import { expect, it, vi } from "vite-plus/test";
 import { createAppTab } from "./AppTab.ts";

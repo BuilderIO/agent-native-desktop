@@ -1,5 +1,5 @@
-// @effect-diagnostics nodeBuiltinImport:off -- A disposable library, synthetic one-pixel PNG and local Docker engine.
-// @effect-diagnostics globalFetch:off -- All requests use the test's gated loopback origin.
+// oxlint-disable effecttsgo/node-builtin-import -- A disposable library, synthetic one-pixel PNG and local Docker engine.
+// oxlint-disable effecttsgo/global-fetch -- All requests use the test's gated loopback origin.
 import * as NodeCrypto from "node:crypto";
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";

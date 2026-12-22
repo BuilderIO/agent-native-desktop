@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Exercise publishing against real, disposable user workspaces with fake gh and Dispatch.
+// oxlint-disable effecttsgo/node-builtin-import -- Exercise publishing against real, disposable user workspaces with fake gh and Dispatch.
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";

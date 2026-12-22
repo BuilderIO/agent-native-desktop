@@ -18,7 +18,7 @@ export type MobileWorkspaceConnectionErrorCode =
   | "unreachable"
   | "not-workspace";
 
-// @effect-diagnostics-next-line extendsNativeError:off -- surfaced to UI catch blocks as a typed Error.
+// oxlint-disable-next-line effecttsgo/extends-native-error -- surfaced to UI catch blocks as a typed Error.
 export class MobileWorkspaceConnectionError extends Error {
   readonly code: MobileWorkspaceConnectionErrorCode;
   constructor(code: MobileWorkspaceConnectionErrorCode) {

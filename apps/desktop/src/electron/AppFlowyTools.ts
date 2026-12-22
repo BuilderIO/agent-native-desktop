@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Private, verified build tools for the Apple silicon source edition.
+// oxlint-disable effecttsgo/node-builtin-import -- Private, verified build tools for the Apple silicon source edition.
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
 import type { AppFlowySourceExec } from "./AppFlowySource.ts";
@@ -92,7 +92,7 @@ export function appFlowyTools(root: string, download = downloadVerified) {
         try {
           // Flutter can take many minutes on a healthy connection. Bound silence separately.
           const idle = new AbortController();
-          // @effect-diagnostics-next-line globalTimers:off -- The Node stream refreshes one idle timer on each chunk and clears it on exit.
+          // oxlint-disable-next-line effecttsgo/global-timers -- The Node stream refreshes one idle timer on each chunk and clears it on exit.
           const timer = setTimeout(() => idle.abort(), 60_000);
           try {
             await download(

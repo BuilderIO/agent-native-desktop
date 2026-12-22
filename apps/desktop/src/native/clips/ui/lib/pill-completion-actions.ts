@@ -1,4 +1,4 @@
-// @effect-diagnostics globalTimers:off - the completion card's close timeout is a plain UI timer, not an Effect service.
+// oxlint-disable effecttsgo/global-timers -- the completion card's close timeout is a plain UI timer, not an Effect service.
 export type CompletionCardAction = "open" | "copy" | "dismiss";
 export type CompletionCardActionResult =
   | { status: "dismissed" }

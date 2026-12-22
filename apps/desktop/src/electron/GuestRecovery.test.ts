@@ -1,4 +1,3 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Exercise the exact guest probe in an isolated context.
 import * as NodeVM from "node:vm";
 import type { WebContents } from "electron";
 import { expect, it, vi } from "vite-plus/test";

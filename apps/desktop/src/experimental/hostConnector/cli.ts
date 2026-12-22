@@ -1,5 +1,5 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Experimental CLI entrypoint for per-host MCP connector prototype.
-// @effect-diagnostics globalDate:off -- Experimental CLI entrypoint timestamps handshake traces.
+// oxlint-disable effecttsgo/node-builtin-import -- Experimental CLI entrypoint for per-host MCP connector prototype.
+// oxlint-disable effecttsgo/global-date -- Experimental CLI entrypoint timestamps handshake traces.
 import { artcraftCatalog } from "@agent-native/shell/artcraftCatalog";
 import * as NodeFS from "node:fs";
 import * as NodeFSP from "node:fs/promises";

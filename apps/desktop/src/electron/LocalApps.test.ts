@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Exercise snapshots against real, disposable user workspaces.
+// oxlint-disable effecttsgo/node-builtin-import -- Exercise snapshots against real, disposable user workspaces.
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";

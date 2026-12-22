@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off globalFetch:off -- Exercise real private app folders, the token gateway and the page scripts in a disposable context.
+// oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-fetch -- Exercise real private app folders, the token gateway and the page scripts in a disposable context.
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";

@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Isolated developer tool preferences and UI assets live in Electron main.
+// oxlint-disable effecttsgo/node-builtin-import -- Isolated developer tool preferences and UI assets live in Electron main.
 import * as Electron from "electron";
 import { attachAppView } from "../window/WorkspaceAppShortcuts.ts";
 import * as NodeCrypto from "node:crypto";

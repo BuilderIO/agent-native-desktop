@@ -1,5 +1,5 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Electron owns the lifetime of its bundled macOS helper.
-// @effect-diagnostics globalTimers:off -- Bound the startup handshake with the native process.
+// oxlint-disable effecttsgo/node-builtin-import -- Electron owns the lifetime of its bundled macOS helper.
+// oxlint-disable effecttsgo/global-timers -- Bound the startup handshake with the native process.
 import * as NodeChildProcess from "node:child_process";
 
 export function createNativeModHelper(

@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off globalJsonInEffect:off - Reads the OS release for the summary; the summary is a plain object we build, pretty-printed for people.
+// oxlint-disable effecttsgo/global-json-in-effect -- Reads the OS release for the summary; the summary is a plain object we build, pretty-printed for people.
 import * as NodeOS from "node:os";
 
 import * as Context from "effect/Context";

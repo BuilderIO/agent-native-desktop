@@ -1,5 +1,5 @@
 import { ManagedProjectFolders } from "../../../project/ManagedProjectFolders.ts";
-// @effect-diagnostics-next-line nodeBuiltinImport:off -- Compare the parent with the same native path rules as ManagedProjectFolders without adding a Path service to every app tool.
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- Compare the parent with the same native path rules as ManagedProjectFolders without adding a Path service to every app tool.
 import * as NodePath from "node:path";
 import {
   type AppAcquireRequest,

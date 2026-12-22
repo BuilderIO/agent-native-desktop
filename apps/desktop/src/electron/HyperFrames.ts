@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Only the managed runtime is removable. The project is user data.
+// oxlint-disable effecttsgo/node-builtin-import -- Only the managed runtime is removable. The project is user data.
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
 import { bindAppGateway } from "./AppGateway.ts";

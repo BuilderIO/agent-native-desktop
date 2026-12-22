@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Exercise real zip extraction and atomic activation in a temporary profile.
+// oxlint-disable effecttsgo/node-builtin-import -- Exercise real zip extraction and atomic activation in a temporary profile.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";

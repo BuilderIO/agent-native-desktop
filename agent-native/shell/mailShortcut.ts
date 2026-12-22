@@ -1,4 +1,3 @@
-// @effect-diagnostics globalFetch:off -- Serialized Mail code runs inside its own browser session.
 export type MailShortcutAction = "read" | "save" | "open" | "remove";
 export type MailShortcut = { scope: string; saved: boolean };
 

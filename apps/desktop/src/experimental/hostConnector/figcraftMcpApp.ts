@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- The experimental stdio connector serves local Kept editor assets.
+// oxlint-disable effecttsgo/node-builtin-import -- The experimental stdio connector serves local Kept editor assets.
 import * as NodeFS from "node:fs";
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";

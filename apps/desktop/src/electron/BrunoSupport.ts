@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Electron owns the managed guest profile.
+// oxlint-disable effecttsgo/node-builtin-import -- Electron owns the managed guest profile.
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
 import source from "../../../../agent-native/upstream/mods/bruno/source.json" with { type: "json" };

@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Use a disposable Studio export without starting npm or Rust.
+// oxlint-disable effecttsgo/node-builtin-import -- Use a disposable Studio export without starting npm or Rust.
 import { editorSourceById } from "@agent-native/shell/editorSources";
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";

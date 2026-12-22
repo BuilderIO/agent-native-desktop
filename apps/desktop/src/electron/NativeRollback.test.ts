@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Verify native edition discard guards without touching real profiles.
+// oxlint-disable effecttsgo/node-builtin-import -- Verify native edition discard guards without touching real profiles.
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";

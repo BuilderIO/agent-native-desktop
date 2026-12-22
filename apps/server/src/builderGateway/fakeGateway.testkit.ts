@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - A scripted loopback gateway for tests.
+// oxlint-disable effecttsgo/node-builtin-import -- A scripted loopback gateway for tests.
 /** A scripted stand-in for the Builder gateway: no credentials, no network beyond loopback. */
 import * as NodeHttp from "node:http";
 import type * as NodeNet from "node:net";

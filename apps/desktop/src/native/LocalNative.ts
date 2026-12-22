@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - Desktop main owns the local capability process and private socket.
+// oxlint-disable effecttsgo/node-builtin-import -- Desktop main owns the local capability process and private socket.
 import * as Electron from "electron";
 import * as NodePath from "node:path";
 import { LocalNativeHost } from "@agent-native/native/local-host";

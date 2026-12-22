@@ -1,7 +1,6 @@
 {
   "extends": "../../tsconfig.base.json",
   "compilerOptions": {
-    "composite": true,
     "jsx": "react-jsx",
     "types": ["node", "electron"],
     "lib": ["ESNext", "DOM", "esnext.disposable"]

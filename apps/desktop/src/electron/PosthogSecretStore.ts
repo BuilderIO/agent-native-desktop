@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Keeps one OS-encrypted file next to the launcher packages.
+// oxlint-disable effecttsgo/node-builtin-import -- Keeps one OS-encrypted file next to the launcher packages.
 import * as NodeCrypto from "node:crypto";
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";

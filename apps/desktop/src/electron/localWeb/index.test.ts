@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Drives the Memos edit steps against a disposable launcher folder.
+// oxlint-disable effecttsgo/node-builtin-import -- Drives the Memos edit steps against a disposable launcher folder.
 import * as NodeCrypto from "node:crypto";
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";

@@ -1,5 +1,5 @@
-// @effect-diagnostics globalFetch:off -- The synthetic pane stub approves the mocked device endpoint.
-// @effect-diagnostics globalFetchInEffect:off -- The synthetic pane stub approves the mocked device endpoint.
+// oxlint-disable effecttsgo/global-fetch -- The synthetic pane stub approves the mocked device endpoint.
+// oxlint-disable effecttsgo/global-fetch-in-effect -- The synthetic pane stub approves the mocked device endpoint.
 import { ManagedProjectFolders } from "../project/ManagedProjectFolders.ts";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";

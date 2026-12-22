@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Unit tests exercise Audacity Nyquist mod syncing in disposable temp roots.
+// oxlint-disable effecttsgo/node-builtin-import -- Unit tests exercise Audacity Nyquist mod syncing in disposable temp roots.
 import * as NodeCrypto from "node:crypto";
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";

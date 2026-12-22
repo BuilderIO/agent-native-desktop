@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off globalFetch:off -- Models Electron's real tab, WebContentsView, and BrowserWindow lifecycles without launching a foreground window.
+// oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-fetch -- Models Electron's real tab, WebContentsView, and BrowserWindow lifecycles without launching a foreground window.
 import * as NodeEvents from "node:events";
 import * as NodeFSP from "node:fs/promises";
 import * as NodeHttp from "node:http";

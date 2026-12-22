@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Synthetic Store installs use disposable local files.
+// oxlint-disable effecttsgo/node-builtin-import -- Synthetic Store installs use disposable local files.
 import * as NodeCrypto from "node:crypto";
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";

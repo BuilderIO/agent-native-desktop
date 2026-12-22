@@ -8432,7 +8432,6 @@
   "a1dbcb6bfbe48af8": ["Could not send feedback to OpenAI.\n\n", ["errorMessage"]],
   "7c3356f5c9b20257": "<1m",
   "99176868269d7231": "More",
-  "d45dc451f6f567a2": "Arrange",
   "9d8419ae066f8832": "Reorder",
   "912fa18b4e5bb780": "Unsettle",
   "1fd83569bffef27c": "Unsnooze",
@@ -14815,5 +14814,27 @@
   "06129d1522933cf8": "Connect to Agent Native",
   "5b9d88836aabd696": "No saved copy",
   "b80572d434e56793": "Ask Mac",
-  "7825e9061a305487": ["Choose the Mac where you saved ", ["app"], " in Agent Native."]
+  "7825e9061a305487": ["Choose the Mac where you saved ", ["app"], " in Agent Native."],
+  "a5f87c8cf33a6fcb": "No microphone found.",
+  "41c31c6ea26aba37": "Organize",
+  "cdba86ce40c29852": "Hand off",
+  "1957ad8996a70911": [
+    "Queued (#",
+    ["position"],
+    ", ",
+    [
+      "state",
+      "select",
+      {
+        "locked": "locked",
+        "mergeable": "ready to merge",
+        "other": "awaiting checks",
+        "queued": "waiting",
+        "unmergeable": "cannot merge"
+      }
+    ],
+    ")"
+  ],
+  "c868b348e6b2f4b0": "Remove from queue",
+  "a8edc9a3b31cf829": "Remove from queue?"
 }

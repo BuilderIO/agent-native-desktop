@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - Computes SHA-256 test fixture digests synchronously.
+// oxlint-disable effecttsgo/node-builtin-import -- Computes SHA-256 test fixture digests synchronously.
 import * as NodeCrypto from "node:crypto";
 
 import * as EffectNodeCrypto from "@effect/platform-node/NodeCrypto";

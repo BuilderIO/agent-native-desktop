@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Test verified files in a disposable edition.
+// oxlint-disable effecttsgo/node-builtin-import -- Test verified files in a disposable edition.
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";

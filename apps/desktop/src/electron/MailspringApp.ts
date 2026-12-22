@@ -1,6 +1,6 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Local native app install, source build and launch run inside Electron main.
-// @effect-diagnostics globalDate:off -- Imperative Electron process launch records timestamps.
-// @effect-diagnostics globalTimers:off -- Imperative Electron process launch waits briefly for the child to settle.
+// oxlint-disable effecttsgo/node-builtin-import -- Local native app install, source build and launch run inside Electron main.
+// oxlint-disable effecttsgo/global-date -- Imperative Electron process launch records timestamps.
+// oxlint-disable effecttsgo/global-timers -- Imperative Electron process launch waits briefly for the child to settle.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";

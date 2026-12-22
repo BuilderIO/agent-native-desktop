@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Electron launches a bundled Swift helper, compiled locally only in development.
+// oxlint-disable effecttsgo/node-builtin-import -- Electron launches a bundled Swift helper, compiled locally only in development.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";

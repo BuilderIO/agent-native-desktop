@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Each run installs into a real temporary folder with a stand-in interpreter.
+// oxlint-disable effecttsgo/node-builtin-import -- Each run installs into a real temporary folder with a stand-in interpreter.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeCrypto from "node:crypto";
 import * as NodeFSP from "node:fs/promises";

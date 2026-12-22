@@ -8592,7 +8592,6 @@
   "a1dbcb6bfbe48af8": ["Feedback konnte nicht an OpenAI gesendet werden.\n\n", ["errorMessage"]],
   "7c3356f5c9b20257": "<1 Min.",
   "99176868269d7231": "Mehr",
-  "d45dc451f6f567a2": "Anordnen",
   "9d8419ae066f8832": "Neu anordnen",
   "912fa18b4e5bb780": "Erledigt aufheben",
   "1fd83569bffef27c": "Zurückstellen aufheben",
@@ -15071,5 +15070,27 @@
   "06129d1522933cf8": "Mit Agent Native verbinden",
   "5b9d88836aabd696": "Keine gespeicherte Version",
   "b80572d434e56793": "Mac fragen",
-  "7825e9061a305487": ["Wähle den Mac, auf dem du ", ["app"], " in Agent Native gespeichert hast."]
+  "7825e9061a305487": ["Wähle den Mac, auf dem du ", ["app"], " in Agent Native gespeichert hast."],
+  "a5f87c8cf33a6fcb": "Kein Mikrofon gefunden.",
+  "41c31c6ea26aba37": "Organisieren",
+  "cdba86ce40c29852": "Übergeben",
+  "1957ad8996a70911": [
+    "In Warteschlange (#",
+    ["position"],
+    ", ",
+    [
+      "state",
+      "select",
+      {
+        "locked": "gesperrt",
+        "mergeable": "bereit zum Mergen",
+        "other": "wartet auf Prüfungen",
+        "queued": "wartet",
+        "unmergeable": "Merge nicht möglich"
+      }
+    ],
+    ")"
+  ],
+  "c868b348e6b2f4b0": "Aus Warteschlange entfernen",
+  "a8edc9a3b31cf829": "Aus Warteschlange entfernen?"
 }

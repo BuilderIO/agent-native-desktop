@@ -14,7 +14,7 @@ const patch = (file: string, ...added: string[]) =>
 
 describe("scanPatchPrivacy", () => {
   it("blocks secrets with file and line but never returns the value", () => {
-    const secret = `ghp_${"a1B2c3D4e5F6g7H8i9J0k1L2m3N4o5P6q7R8"}`;
+    const secret = ["ghp", "a1B2c3D4e5F6g7H8i9J0k1L2m3N4o5P6q7R8"].join("_");
     const report = scanPatchPrivacy(
       patch("apps/web/src/a.ts", "const x = 1;", `const t = "${secret}";`),
     );
