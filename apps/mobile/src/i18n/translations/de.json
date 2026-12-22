@@ -11976,8 +11976,10 @@
   "2b9745f9017f252d": "Lange drücken, um die Trace-ID zu kopieren",
   "ce40c21be0818962": "Kopiert die Trace-ID",
   "c084c4ddc415080e": ["Trace-ID ", ["traceId"], " kopieren"],
+  "38d544cf45408207": "Kopiere zuerst den Kopplungslink auf deinem Mac.",
   "5cfe84c84ebab779": ["Mit ", ["environment"], " verbinden"],
   "847a9bad1aea0202": "Mac verbinden",
+  "e1cdc6dc6cf969d1": "Link einfügen",
   "063bcb497a48e505": [
     "Erstelle auf ",
     ["environment"],
@@ -12049,6 +12051,19 @@
     },
     ", um eine hinzuzufügen."
   ],
+  "6421a8789b798688": "Mac",
+  "71e5b4f37d14c52f": ["Verbunden mit ", ["mac"]],
+  "1fbb1cc60de1ebc6": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " App zum Home hinzugefügt"],
+        "other": [["count"], " Apps zum Home hinzugefügt"]
+      }
+    ]
+  ],
+  "907de9f469b12dc4": ["Keine gespeicherten Apps auf ", ["mac"]],
   "b745d481a18e6108": "Aus",
   "c0c0088eed04bdaa": "Versionskontrollanfragen in dieser Umgebung behalten.",
   "66767f7dc1521327": "PRs lesen",
@@ -14646,7 +14661,6 @@
   "e2fb6bd0e9efaa9a": [["app"], " braucht deinen Mac"],
   "bc6de13ac94a65ad": "Website öffnen",
   "afe3714cb6e2771c": [["app"], " konnte nicht geöffnet werden"],
-  "6421a8789b798688": "Mac",
   "a6d2285a65c17a53": [["mac"], " ist offline"],
   "495a97872cb0c4e3": [["app"], " wird von dort geöffnet."],
   "5182978cb1a9fe4d": ["Verbindung mit ", ["mac"]],

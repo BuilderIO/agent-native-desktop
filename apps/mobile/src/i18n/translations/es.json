@@ -11949,8 +11949,10 @@
   "2b9745f9017f252d": "Mantén pulsado para copiar el ID de traza",
   "ce40c21be0818962": "Copia el ID de traza",
   "c084c4ddc415080e": ["Copiar ID de traza ", ["traceId"]],
+  "38d544cf45408207": "Copia primero el enlace de vinculación en tu Mac.",
   "5cfe84c84ebab779": ["Conectar con ", ["environment"]],
   "847a9bad1aea0202": "Conectar Mac",
+  "e1cdc6dc6cf969d1": "Pegar enlace",
   "063bcb497a48e505": [
     "Crea un código de emparejamiento en ",
     ["environment"],
@@ -12023,6 +12025,19 @@
     },
     " para añadir uno."
   ],
+  "6421a8789b798688": "Mac",
+  "71e5b4f37d14c52f": ["Conectado a ", ["mac"]],
+  "1fbb1cc60de1ebc6": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " app añadida a Inicio"],
+        "other": [["count"], " apps añadidas a Inicio"]
+      }
+    ]
+  ],
+  "907de9f469b12dc4": ["No hay apps guardadas en ", ["mac"]],
   "b745d481a18e6108": "Desactivado",
   "c0c0088eed04bdaa": "Mantiene las solicitudes al control de versiones en este entorno.",
   "66767f7dc1521327": "Leer PR",
@@ -14611,7 +14626,6 @@
   "e2fb6bd0e9efaa9a": [["app"], " necesita tu Mac"],
   "bc6de13ac94a65ad": "Abrir sitio web",
   "afe3714cb6e2771c": ["No se pudo abrir ", ["app"]],
-  "6421a8789b798688": "Mac",
   "a6d2285a65c17a53": [["mac"], " está sin conexión"],
   "495a97872cb0c4e3": [["app"], " se abre desde él."],
   "5182978cb1a9fe4d": ["Conectando con ", ["mac"]],

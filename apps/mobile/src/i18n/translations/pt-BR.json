@@ -11933,8 +11933,10 @@
   "2b9745f9017f252d": "Mantenha pressionado para copiar o ID do trace",
   "ce40c21be0818962": "Copia o ID do trace",
   "c084c4ddc415080e": ["Copiar ID do trace ", ["traceId"]],
+  "38d544cf45408207": "Primeiro copie o link de pareamento no seu Mac.",
   "5cfe84c84ebab779": ["Conectar a ", ["environment"]],
   "847a9bad1aea0202": "Conectar Mac",
+  "e1cdc6dc6cf969d1": "Colar link",
   "063bcb497a48e505": [
     "Crie um código de pareamento em ",
     ["environment"],
@@ -12006,6 +12008,19 @@
     },
     " para adicionar um."
   ],
+  "6421a8789b798688": "Mac",
+  "71e5b4f37d14c52f": ["Conectado a ", ["mac"]],
+  "1fbb1cc60de1ebc6": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " app adicionado ao Início"],
+        "other": [["count"], " apps adicionados ao Início"]
+      }
+    ]
+  ],
+  "907de9f469b12dc4": ["Nenhum app salvo em ", ["mac"]],
   "b745d481a18e6108": "Desativado",
   "c0c0088eed04bdaa": "Mantém as requisições de controle de versão neste ambiente.",
   "66767f7dc1521327": "Ler PRs",
@@ -14599,7 +14614,6 @@
   "e2fb6bd0e9efaa9a": [["app"], " precisa do seu Mac"],
   "bc6de13ac94a65ad": "Abrir site",
   "afe3714cb6e2771c": ["Não foi possível abrir ", ["app"]],
-  "6421a8789b798688": "Mac",
   "a6d2285a65c17a53": [["mac"], " está offline"],
   "495a97872cb0c4e3": [["app"], " abre a partir dele."],
   "5182978cb1a9fe4d": ["Conectando a ", ["mac"]],
