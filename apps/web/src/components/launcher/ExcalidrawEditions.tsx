@@ -162,7 +162,9 @@ export function ExcalidrawEditions({
         title:
           result === "occupied"
             ? gt`The local board already has a drawing. Nothing was replaced.`
-            : gt`Could not confirm the copy. Check both drawings before trying again.`,
+            : result === "empty"
+              ? gt`The website drawing is empty.`
+              : gt`Could not confirm the copy. Check both drawings before trying again.`,
       });
     }
   }
