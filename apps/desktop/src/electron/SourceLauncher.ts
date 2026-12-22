@@ -147,7 +147,13 @@ import {
   setT3ShortcutPreference,
 } from "./T3Shortcut.ts";
 import * as Schema from "effect/Schema";
-import { AppSetting, reviewedCommands, type PhoneApp } from "@t3tools/contracts";
+import {
+  AppSetting,
+  reviewedCommands,
+  type DesktopHandoffReviewedMod,
+  type PhoneApp,
+  type PhoneSetupPlan,
+} from "@t3tools/contracts";
 import { plannotatorTextSizeScript } from "../../../../agent-native/upstream/packages/mods/desktop/localWeb/plannotatorMods.ts";
 import { msg } from "gt-i18n";
 import { CheckpointConflictError } from "./Checkpoints.ts";
@@ -989,6 +995,67 @@ export function createSourceLauncher(
       }
     }
   };
+  const setupPlanDigest = (plan: {
+    readonly appId: string;
+    readonly baseVersion: string;
+    readonly tools: readonly string[];
+    readonly downloadBytes: number;
+    readonly diskGB: number;
+  }) => NodeCrypto.createHash("sha256").update(JSON.stringify(plan)).digest("hex");
+  // Single-use setup approvals minted by the server for full-access phones, consumed under ensureTools.
+  const phoneSetupApprovals = new Map<
+    string,
+    { readonly baseVersion: string; readonly planDigest: string; readonly expiresAt: number }
+  >();
+  async function inspectSetupPlan(
+    id: string,
+    baseVersion: string,
+  ): Promise<Omit<PhoneSetupPlan, "approvalId" | "requiresMacApproval"> | null> {
+    if (id === "t3") {
+      if (!t3Supported) return null;
+      const plan = await editions.inspectSetupPlan();
+      if (!plan) return null;
+      const diskGB = plan.dependencies ? 6 : 0;
+      const core = {
+        appId: "t3",
+        baseVersion,
+        tools: plan.tools,
+        downloadBytes: plan.downloadBytes,
+        diskGB,
+      };
+      return { ...core, appName: T3_APP_NAME, planDigest: setupPlanDigest(core) };
+    }
+    const spec = editorSourceById(id);
+    if (!spec) return null;
+    const plan = await editorEditions.inspectSetupPlan(id);
+    if (!plan) return null;
+    const diskGB = plan.checkout ? setupFreeGB(spec) : 0;
+    const core = {
+      appId: spec.id,
+      baseVersion,
+      tools: plan.tools,
+      downloadBytes: plan.downloadBytes,
+      diskGB,
+    };
+    return { ...core, appName: spec.name, planDigest: setupPlanDigest(core) };
+  }
+  function approvePhoneSetup(appId: string, baseVersion: string, planDigest: string) {
+    // oxlint-disable-next-line effecttsgo/global-date -- Short-lived TTL for single-use phone setup confirmation.
+    phoneSetupApprovals.set(appId, { baseVersion, planDigest, expiresAt: Date.now() + 5 * 60_000 });
+  }
+  function consumePhoneSetupApproval(
+    appId: string,
+    liveBaseVersion: string,
+    livePlanDigest: string,
+  ): boolean {
+    const entry = phoneSetupApprovals.get(appId);
+    phoneSetupApprovals.delete(appId);
+    if (!entry) return false;
+    // oxlint-disable-next-line effecttsgo/global-date -- Enforces TTL on single-use phone setup confirmation.
+    if (Date.now() > entry.expiresAt) return false;
+    return entry.baseVersion === liveBaseVersion && entry.planDigest === livePlanDigest;
+  }
+
   const phoneApps = createPhoneApps(
     async () => {
       const local = await apps.list(true);
@@ -1000,7 +1067,8 @@ export function createSourceLauncher(
       for (const spec of editorSourceSpecs) {
         if (spec.id === "posthog" && !posthogPhone) continue;
         const version = await editorEditions.phoneVersion(spec.id).catch(() => undefined);
-        if (version) {
+        // PostHog's queries run through the Mac's signed-in session.
+        if (version)
           result.unshift({
             id: spec.id,
             name: spec.name,
@@ -1008,18 +1076,11 @@ export function createSourceLauncher(
             canEdit: true,
             needsMac: spec.id === "posthog",
           });
-        }
       }
       const version = t3Supported && (await editions.phoneVersion().catch(() => undefined));
-      if (version) {
-        result.unshift({
-          id: "t3",
-          name: T3_APP_NAME,
-          version,
-          canEdit: true,
-          needsMac: true,
-        });
-      }
+      // T3's page talks to a server on the Mac.
+      if (version)
+        result.unshift({ id: "t3", name: T3_APP_NAME, version, canEdit: true, needsMac: true });
       return result;
     },
     async ({ id, version }) => {
@@ -1029,8 +1090,7 @@ export function createSourceLauncher(
       }
       if (id === "posthog" && posthogPhone)
         return { files: await editorEditions.phoneAssets(id, version), posthog: posthogPhone };
-      if (editorSourceById(id))
-        return { files: await editorEditions.phoneAssets(id, version) };
+      if (editorSourceById(id)) return { files: await editorEditions.phoneAssets(id, version) };
       return apps.phoneAssets(id, version);
     },
   );
@@ -1519,6 +1579,7 @@ export function createSourceLauncher(
     if (busy !== "applyDraft") await activatePending();
     await refreshStandalone(true);
     installing = undefined;
+    notifyEditionChange();
   }
   async function freeBytes() {
     await NodeFS.promises.mkdir(root, { recursive: true, mode: 0o700 });
@@ -1541,9 +1602,102 @@ export function createSourceLauncher(
             ),
           ),
         );
-      } else await editorEditions.applyReviewed(appId, change);
+      } else {
+        await editorEditions.applyReviewed(appId, change);
+        notifyEditionChange();
+      }
     },
   });
+  async function reviewedModsForHandoff(): Promise<readonly DesktopHandoffReviewedMod[]> {
+    const items = await trustedMods();
+    const t3Version =
+      (t3Supported ? await editions.phoneVersion().catch(() => undefined) : undefined) ?? base;
+    const editorVersions = new Map<string, string>();
+    const results: DesktopHandoffReviewedMod[] = [];
+    for (const item of items) {
+      let appName = T3_APP_NAME;
+      let baseVersion = t3Version;
+      let widensPermissions = false;
+      let permissionsSummary = "No new access";
+      if (item.appId === "t3") {
+        const hash = item.id.startsWith("t3:") ? item.id.slice(3) : "";
+        const approved = reviewedT3Mods.get(hash);
+        if (approved?.capability) {
+          widensPermissions = true;
+          permissionsSummary = `Requests ${approved.capability} access`;
+        }
+      } else {
+        const spec = editorSourceById(item.appId);
+        if (!spec) continue;
+        appName = spec.name;
+        if (!editorVersions.has(spec.id)) {
+          const saved = await editorEditions.phoneVersion(spec.id).catch(() => undefined);
+          editorVersions.set(spec.id, saved ?? spec.version);
+        }
+        baseVersion = editorVersions.get(spec.id) ?? spec.version;
+      }
+      const modVersion = NodeCrypto.createHash("sha256").update(item.patch).digest("hex");
+      results.push({
+        id: item.id,
+        appId: item.appId,
+        appName,
+        name: item.name,
+        description: item.description.slice(0, 1000),
+        baseVersion,
+        modVersion,
+        installed: item.installed,
+        canUndo: item.canUndo,
+        widensPermissions,
+        permissionsSummary,
+        ...(item.setupGB !== undefined ? { setupGB: item.setupGB } : {}),
+        ...(item.disabledReason ? { disabledReason: item.disabledReason } : {}),
+      });
+    }
+    return results;
+  }
+  async function runReviewedModHandoff(input: {
+    readonly appId: string;
+    readonly modId: string;
+    readonly modVersion: string;
+    readonly baseVersion: string;
+    readonly operation: "install" | "undo";
+  }): Promise<void> {
+    const mods = await reviewedModsForHandoff();
+    const meta = mods.find((entry) => entry.appId === input.appId && entry.id === input.modId);
+    if (!meta) throw new Error("This mod is no longer available on this Mac.");
+    if (meta.baseVersion !== input.baseVersion || meta.modVersion !== input.modVersion) {
+      throw new Error("The app or mod changed before your confirmation could run.");
+    }
+    if (meta.disabledReason) throw new Error(meta.disabledReason);
+    if (input.operation === "install" && meta.installed) {
+      throw new Error(`${meta.name} is already applied.`);
+    }
+    if (input.operation === "undo" && (!meta.installed || !meta.canUndo)) {
+      throw new Error(`${meta.name} cannot be undone right now.`);
+    }
+    const items = await trustedMods(input.appId);
+    const item = items.find((entry) => entry.id === input.modId);
+    if (!item) throw new Error("This mod is no longer available on this Mac.");
+    const liveDigest = NodeCrypto.createHash("sha256").update(item.patch).digest("hex");
+    if (liveDigest !== input.modVersion) {
+      throw new Error("The mod changed before your confirmation could run.");
+    }
+    const controller = new AbortController();
+    const signal = AbortSignal.any([controller.signal, warnings.signal]);
+    await prepareReviewed(input.appId, signal);
+    const change = {
+      operation: input.operation,
+      patches: [{ id: item.id, name: item.name, patch: item.patch }],
+      signal,
+    } as const;
+    if (input.appId === "t3") {
+      const clientDir = await editions.applyReviewed(change);
+      await publishT3Client(clientDir);
+    } else {
+      await editorEditions.applyReviewed(input.appId, change);
+      notifyEditionChange();
+    }
+  }
   function requireMod(mod: unknown) {
     if (!mod || (mod as { base?: unknown }).base !== base)
       throw new Error("This mod targets another version of T3.");
@@ -3203,6 +3357,25 @@ export function createSourceLauncher(
             async (plan) => {
               if (background && (action === "editorReview" || action === "editorPreview"))
                 return false;
+              if (background) {
+                if (disposed || signal.aborted) return false;
+                const spec = editorSourceById(plan.appId);
+                if (!spec) return false;
+                const liveVersion =
+                  (await editorEditions.phoneVersion(plan.appId).catch(() => undefined)) ??
+                  spec.version;
+                const liveDigest = setupPlanDigest({
+                  appId: plan.appId,
+                  baseVersion: liveVersion,
+                  tools: plan.tools,
+                  downloadBytes: plan.downloadBytes,
+                  diskGB: plan.checkout ? setupFreeGB(spec) : 0,
+                });
+                const approved = consumePhoneSetupApproval(plan.appId, liveVersion, liveDigest);
+                cancelled = !approved;
+                if (approved) reportPreparing();
+                return approved;
+              }
               approvals.set(plan.appId, setup);
               // A Get, or a chat edit in Auto mode, already authorized it, so a built-in editor's
               // pinned, profile-local setup runs without asking, as a reviewed Get does.
@@ -3569,6 +3742,21 @@ export function createSourceLauncher(
       let cancelled = false;
       try {
         await editions.ensureTools(async (plan) => {
+          if (background) {
+            if (closeRequested || disposed) return false;
+            const liveVersion = (await editions.phoneVersion().catch(() => undefined)) ?? base;
+            const liveDigest = setupPlanDigest({
+              appId: "t3",
+              baseVersion: liveVersion,
+              tools: plan.tools,
+              downloadBytes: plan.downloadBytes,
+              diskGB: plan.dependencies ? 6 : 0,
+            });
+            const approved = consumePhoneSetupApproval("t3", liveVersion, liveDigest);
+            cancelled = !approved;
+            if (approved) reportPreparing();
+            return approved;
+          }
           const approved =
             !closeRequested && !disposed && (await confirmSetup(plan, owner, warnings.signal));
           cancelled = !approved || closeRequested || disposed;
@@ -4003,6 +4191,10 @@ export function createSourceLauncher(
         editionListeners.delete(listener);
       };
     },
+    inspectSetupPlan,
+    approvePhoneSetup,
+    reviewedModsForHandoff,
+    runReviewedModHandoff,
     serve: (request: Request) => apps.serve(request),
     async beforeEditorRemove(id: string) {
       if (!editorEditions.supported(id)) {

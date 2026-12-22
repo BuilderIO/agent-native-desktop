@@ -248,6 +248,18 @@ export function createT3BuildTools(
     return undefined;
   }
 
+  async function plan(dependencies: boolean): Promise<T3SetupPlan | null> {
+    resolved.clear();
+    const found = await Promise.all(names.map(find));
+    const missing = names.filter((_, i) => !found[i]);
+    if (!missing.length && !dependencies) return null;
+    return {
+      tools: missing.map((name) => releases[name].title),
+      downloadBytes: missing.reduce((total, name) => total + releases[name].bytes, 0),
+      dependencies,
+    };
+  }
+
   async function ensure(dependencies: boolean, confirm: (plan: T3SetupPlan) => Promise<boolean>) {
     resolved.clear();
     const found = await Promise.all(names.map(find));
@@ -287,5 +299,5 @@ export function createT3BuildTools(
       },
     };
   }
-  return { ensure, command, find, hasGit: async () => !!(await find("git")) };
+  return { plan, ensure, command, find, hasGit: async () => !!(await find("git")) };
 }

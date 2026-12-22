@@ -1,4 +1,10 @@
-import type { DesktopHandoffErrorReason, EditPhoneApp, PhoneAppChat } from "@t3tools/contracts";
+import type {
+  DesktopHandoffErrorReason,
+  DesktopHandoffReviewedMod,
+  EditPhoneApp,
+  PhoneAppChat,
+  PhoneSetupPlan,
+} from "@t3tools/contracts";
 import { LAUNCHER_PHONE_EDIT_CHANNEL } from "../channels.ts";
 // oxlint-disable effecttsgo/node-builtin-import -- Locates the state directory beside the launcher cache.
 import { jspaintRelease, jspaintSource } from "@agent-native/shell/jspaintSource";
@@ -92,6 +98,19 @@ export interface DesktopLauncherHandoffRuntime {
     >;
     readonly phoneApps?: import("../../electron/PhoneApps.ts").PhoneApps;
     readonly onEditionChange?: (listener: () => void) => () => void;
+    readonly inspectSetupPlan?: (
+      id: string,
+      baseVersion: string,
+    ) => Promise<Omit<PhoneSetupPlan, "approvalId" | "requiresMacApproval"> | null>;
+    readonly approvePhoneSetup?: (appId: string, baseVersion: string, planDigest: string) => void;
+    readonly reviewedMods?: () => Promise<readonly DesktopHandoffReviewedMod[]>;
+    readonly runReviewedMod?: (input: {
+      readonly appId: string;
+      readonly modId: string;
+      readonly modVersion: string;
+      readonly baseVersion: string;
+      readonly operation: "install" | "undo";
+    }) => Promise<void>;
     readonly editorEdition?: (
       id: string,
       version: string,
@@ -507,6 +526,10 @@ export const installLauncherPackages = Effect.fn("desktop.ipc.launcherPackages")
         source: {
           phoneApps: launcher.phoneApps,
           onEditionChange: launcher.onEditionChange,
+          inspectSetupPlan: launcher.inspectSetupPlan,
+          approvePhoneSetup: launcher.approvePhoneSetup,
+          reviewedMods: launcher.reviewedModsForHandoff,
+          runReviewedMod: launcher.runReviewedModHandoff,
           ...(Option.isSome(electronWindow)
             ? {
                 editApp: async (input: EditPhoneApp) => {
