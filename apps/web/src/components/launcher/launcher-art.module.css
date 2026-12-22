@@ -51,14 +51,32 @@
 :global(.dark) .cover {
   background-image: linear-gradient(#eae8f140, #eae8f140), var(--promo-night);
 }
+.promo {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  padding-block: calc(clamp(16px, 5cqw, 30px) / 2 + 13px);
+  padding-inline: 5% calc(57% + clamp(16px, 4cqw, 26px));
+  min-height: clamp(172px, 41cqw, 265px);
+}
 .feature {
   display: flex;
   flex-direction: column;
   width: 100%;
   text-align: start;
-  padding-block: clamp(16px, 5cqw, 30px) 72px;
-  padding-inline: 5% calc(57% + clamp(16px, 4cqw, 26px));
-  min-height: clamp(172px, 41cqw, 265px);
+}
+/* The action sits outside this button, so the button's hit area and focus ring cover the card. */
+.feature::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 14px;
+}
+.feature:focus-visible {
+  outline: none;
+}
+.feature:focus-visible::after {
+  outline: 2px solid currentColor;
   outline-offset: -4px;
 }
 .coverName {
@@ -76,9 +94,15 @@
 }
 .previewLink,
 .action {
-  position: absolute;
-  bottom: 11%;
-  inset-inline-start: 5%;
+  align-self: flex-start;
+  margin-top: 16px;
+}
+.action {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  height: 30px;
 }
 .previewLink,
 .action > button,
@@ -119,16 +143,13 @@
 .hero {
   grid-auto-columns: 100%;
 }
-.hero .feature {
-  height: 100%;
-}
 .hero .screen {
   object-fit: cover;
   object-position: top;
   border-radius: 9px 9px 0 0;
 }
 @container (width >= 390px) {
-  .hero .feature {
+  .hero .promo {
     padding-inline-end: calc(60% + clamp(16px, 3cqw, 32px));
     min-height: clamp(180px, 30cqw, 300px);
   }
@@ -159,9 +180,12 @@
 /* Cards with inline actions need extra room for Get and progress.
    A detail link fits beside artwork even in the narrower chat column. */
 @container (width < 390px) {
-  :where(.cover:not([data-art]:has(.previewLink))) .feature {
+  .promo:not([data-art]:has(.previewLink)) {
     padding: 16px 16px 0;
     min-height: 0;
+  }
+  .promo:not([data-art]:has(.previewLink)) .feature {
+    flex: 1;
   }
   .cover:has(.action) .coverName {
     margin-inline-end: 4rem;
@@ -192,13 +216,12 @@
     margin-inline-end: 6.5rem;
   }
   .action {
+    position: absolute;
     top: 19px;
-    inset-inline: auto 12px;
-    bottom: auto;
+    inset-inline-end: 12px;
+    margin-top: 0;
   }
   [data-mod] .previewLink {
-    position: static;
-    align-self: flex-start;
     margin-top: 12px;
   }
   .previewLink,

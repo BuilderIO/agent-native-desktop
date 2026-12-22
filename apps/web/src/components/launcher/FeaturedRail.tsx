@@ -224,7 +224,7 @@ export function PromoCard({
   return (
     <article className="@container flex min-w-0 snap-start">
       <div
-        className={cn(styles.cover, "w-full")}
+        className={cn(styles.cover, styles.promo, "w-full")}
         data-palette={palette.family}
         style={palette.style}
         {...(modBadge ? { "data-mod": id } : { "data-art": id })}
