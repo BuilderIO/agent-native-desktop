@@ -1,3 +1,4 @@
+import type { ImageDimensions } from "@t3tools/shared/imageDimensions";
 import type {
   BackgroundScope,
   ChatAttachment,
@@ -60,6 +61,9 @@ export class ProviderHost extends Context.Service<
       readonly resourceUri: string;
       readonly contents: ReadonlyArray<unknown>;
     }) => Effect.Effect<McpAppReference | undefined, PlatformError.PlatformError>;
+    readonly resolveImageDimensions?:
+      | ((path: string) => Effect.Effect<ImageDimensions | null>)
+      | undefined;
     readonly resolveExtractedTextPath?: (path: string) => Effect.Effect<string | undefined>;
     /**
      * Counts a running agent for local server discovery, so listeners carrying its

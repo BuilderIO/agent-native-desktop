@@ -3592,6 +3592,7 @@ export const makeOpenCodeAdapterV2 = Effect.fn("makeOpenCodeAdapterV2")(function
               text: turnInput.message.text,
               attachments: turnInput.message.attachments,
               resolveAttachmentPath: host.resolveAttachmentPath,
+              resolveImageDimensions: host.resolveImageDimensions,
               resolveExtractedTextPath: host.resolveExtractedTextPath,
             }),
           );
@@ -4252,6 +4253,7 @@ export const makeOpenCodeAdapterV2 = Effect.fn("makeOpenCodeAdapterV2")(function
                   text: steerInput.message.text,
                   attachments: steerInput.message.attachments,
                   resolveAttachmentPath: host.resolveAttachmentPath,
+                  resolveImageDimensions: host.resolveImageDimensions,
                   resolveExtractedTextPath: host.resolveExtractedTextPath,
                 }),
               );
