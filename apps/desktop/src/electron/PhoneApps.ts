@@ -118,8 +118,11 @@ function siteHeaders(site: Site) {
 // URL or header inside a guest page can switch its HTTP socket to this stream.
 function sendFiles(socket: NodeNet.Socket, { id, version }: Open, site: Site) {
   socket.on("error", () => socket.destroy());
-  socket.once("data", (request) => {
-    if (request.length !== 1 || request[0] !== 1) return socket.destroy();
+  const receive = () => {
+    const request: Buffer | null = socket.read(33);
+    if (!request) return;
+    socket.off("readable", receive);
+    if (request[0] !== 1) return socket.destroy();
     const files = [];
     const bodies: Buffer[] = [];
     let size = 0;
@@ -146,18 +149,23 @@ function sendFiles(socket: NodeNet.Socket, { id, version }: Open, site: Site) {
       bodies.push(data);
     }
     const manifest = Buffer.from(
-      JSON.stringify({ id, version, headers: siteHeaders(site), files }),
+      JSON.stringify({ id, version, policy: site.headers ? "personal" : "static", files }),
     );
     if (manifest.length > 4 * 1024 * 1024) return socket.destroy();
     const length = Buffer.alloc(8);
     length.writeUInt32BE(4 + manifest.length + size);
     length.writeUInt32BE(manifest.length, 4);
+    // Compare the entire archive including actual file bytes, even at the same saved version.
+    const hash = NodeCrypto.createHash("sha256").update(length.subarray(4)).update(manifest);
+    for (const body of bodies) hash.update(body);
+    if (hash.digest().equals(request.subarray(1))) return socket.end(Buffer.alloc(4));
     NodeStream.pipeline(
       NodeStream.Readable.from([length, manifest, ...bodies], { objectMode: false }),
       socket,
       () => {},
     );
-  });
+  };
+  socket.on("readable", receive);
 }
 
 function serve(site: Site, req: NodeHttp.IncomingMessage, res: NodeHttp.ServerResponse) {

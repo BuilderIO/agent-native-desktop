@@ -32,13 +32,42 @@ export interface TunnelWebViewRef {
 }
 
 const PreviewTunnel = requireNativeModule<{
+  syncPhoneApps?(paired: string[]): Promise<void>;
+  phoneAppVersion?(mac: string, id: string): Promise<string | null>;
+  keepPhoneApp?(mac: string, id: string, version: string, url: string): Promise<void>;
   resolveAccess(requestId: string, url: string | null): void;
 }>("T3PreviewTunnel");
+
+export function syncPhoneApps(paired: string[]) {
+  return PreviewTunnel.syncPhoneApps?.(paired);
+}
+
+export function phoneAppVersion(mac: string, id: string) {
+  return PreviewTunnel.phoneAppVersion?.(mac, id) ?? Promise.resolve(null);
+}
+
+export async function keepPhoneApp(
+  mac: EnvironmentId,
+  id: string,
+  version: string,
+  launchId: string,
+) {
+  if (!PreviewTunnel.keepPhoneApp) return false;
+  const base = await readPreviewTunnelUrl(mac);
+  if (!base) return false;
+  const url = new URL(base);
+  url.searchParams.set("phoneApp", launchId);
+  url.searchParams.set("phoneFiles", "1");
+  url.searchParams.set("port", "8123");
+  await PreviewTunnel.keepPhoneApp(mac, id, version, url.href);
+  return true;
+}
 
 const NativeTunnelWebView = requireNativeView<
   ViewProps & {
     readonly ref?: Ref<TunnelWebViewRef>;
-    readonly environmentId: string;
+    readonly environmentId?: string;
+    readonly keptApp?: { mac: string; id: string; version: string; profile: string };
     readonly url: string;
     readonly topInset?: number;
     readonly onAccessRequest: (event: NativeSyntheticEvent<{ requestId: string }>) => void;
@@ -90,7 +119,14 @@ export function TunnelWebView({
     readonly cause?: TunnelFailureCause;
   }) => void;
   /** Whether the last connection could get into the environment's tunnel at all. */
-  readonly phoneApp?: { readonly id: string; readonly launchId: string };
+  readonly phoneApp?:
+    | { readonly id: string; readonly launchId: string }
+    | {
+        readonly id: string;
+        readonly launchId: null;
+        readonly appId: string;
+        readonly version: string;
+      };
   readonly onAccess?: (available: boolean) => void;
   /** iOS only: room at the top the page scrolls under, for a bar laid over it. */
   readonly topInset?: number;
@@ -98,18 +134,30 @@ export function TunnelWebView({
   readonly onScrollDirection?: (direction: "up" | "down") => void;
 }) {
   const scrollY = useRef(0);
+  const profile = phoneApp
+    ? "phone-app:" + JSON.stringify([environmentId, phoneApp.id])
+    : environmentId;
   // Styling goes on a plain View: a native view from `requireNativeView` ignores className.
   return (
     <View {...props}>
       <NativeTunnelWebView
         style={StyleSheet.absoluteFill}
         ref={ref}
-        environmentId={
-          phoneApp ? "phone-app:" + JSON.stringify([environmentId, phoneApp.id]) : environmentId
-        }
+        {...(phoneApp?.launchId === null
+          ? {
+              keptApp: {
+                mac: environmentId,
+                id: phoneApp.appId,
+                version: phoneApp.version,
+                profile,
+              },
+            }
+          : { environmentId: profile })}
         url={url}
         {...(Platform.OS === "ios" ? { topInset: topInset ?? 0 } : {})}
         onAccessRequest={({ nativeEvent }) => {
+          if (phoneApp?.launchId === null)
+            return PreviewTunnel.resolveAccess(nativeEvent.requestId, null);
           void readPreviewTunnelUrl(environmentId).then((tunnelUrl) => {
             onAccess?.(tunnelUrl !== null);
             if (phoneApp && tunnelUrl) {

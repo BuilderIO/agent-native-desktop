@@ -9,11 +9,29 @@ public final class T3PreviewTunnelModule: Module {
       T3TunnelAccess.shared.resolve(requestId: requestId, url: url)
     }
 
+    AsyncFunction("syncPhoneApps") { (macs: [String]) async throws in
+      try await T3AppStorage.shared.reconcile(macs)
+      await MainActor.run { T3TunnelWebView.removeUnpaired(Set(macs)) }
+    }
+
+    AsyncFunction("phoneAppVersion") { (mac: String, id: String) -> String? in
+      try? T3AppStorage.open(mac, id).version
+    }
+
+    AsyncFunction("keepPhoneApp") {
+      (mac: String, id: String, version: String, url: URL) async throws in
+      try await T3AppStorage.shared.keep(mac: mac, id: id, version: version, url: url)
+    }
+
     View(T3TunnelWebView.self) {
       Events("onAccessRequest", "onNavigationChange", "onLoadError", "onPageScroll")
 
       Prop("environmentId") { (view: T3TunnelWebView, environmentId: String) in
         view.setEnvironment(environmentId)
+      }
+
+      Prop("keptApp") { (view: T3TunnelWebView, values: [String: String]) in
+        view.setKeptApp(values)
       }
 
       Prop("topInset") { (view: T3TunnelWebView, inset: Double) in
