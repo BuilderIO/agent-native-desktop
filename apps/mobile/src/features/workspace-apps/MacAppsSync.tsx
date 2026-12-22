@@ -12,7 +12,7 @@ import {
   useClosePhoneApp,
 } from "../mac-handoff/macHandoffState";
 import type { PairedMacDestination } from "../mac-handoff/pairedMacs";
-import { recordMac } from "./macLibrary";
+import { recordMac, retainedMacs, fileApps } from "./macLibrary";
 import { useLibrary } from "./useLibrary";
 
 const refreshers = new Set<() => void>();
@@ -25,15 +25,11 @@ export function requestMacApps(): void {
 // A disconnected Mac is still paired. Only reconcile after the catalog has loaded.
 const pairedApps = Atom.make((get) => {
   const catalog = get(environmentCatalog.catalogValueAtom);
-  if (!catalog.isReady) return null;
-  const paired = [];
-  for (const id of catalog.entries.keys()) {
+  const ids = retainedMacs(catalog, (id) => {
     const state = get(environmentCatalog.stateAtom(id));
-    if (AsyncResult.isSuccess(state) && state.value.lastFailure?.failureCause === "session_revoked")
-      continue;
-    paired.push(id);
-  }
-  return JSON.stringify(paired);
+    return AsyncResult.isSuccess(state) ? state.value.lastFailure?.failureCause : undefined;
+  });
+  return ids && JSON.stringify(ids);
 });
 
 /** Keeps the phone's copy of each Mac's app list current, whichever screen is showing. */
@@ -54,10 +50,7 @@ function MacSync({ mac }: { readonly mac: PairedMacDestination }) {
   const { library, loaded, update } = useLibrary();
   const open = useOpenPhoneApp();
   const close = useClosePhoneApp();
-  const files =
-    mac.online && mac.canOperate
-      ? snapshot?.phoneApps?.filter((app) => app.needsMac === false)
-      : undefined;
+  const files = fileApps(mac.online && mac.canOperate, snapshot?.phoneApps);
   const editions = files && JSON.stringify(files.map(({ id, version }) => [id, version]));
   const reconcile = useEffectEvent(async (signal: AbortSignal) => {
     const { environmentId } = mac;

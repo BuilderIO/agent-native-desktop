@@ -1,7 +1,15 @@
 import { EnvironmentId } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
-import { libraryApps, recordMac, storeSeed, WEB_COPY, type MacLibrary } from "./macLibrary";
+import {
+  fileApps,
+  retainedMacs,
+  libraryApps,
+  recordMac,
+  storeSeed,
+  WEB_COPY,
+  type MacLibrary,
+} from "./macLibrary";
 
 const m4 = EnvironmentId.make("m4");
 const m5 = EnvironmentId.make("m5");
@@ -92,4 +100,26 @@ describe("phone app library", () => {
     const stores = { [JSON.stringify([m4, "excalidraw"])]: "kept" };
     expect(storeSeed({ ...input, library: { stores }, environmentId: m4 })).toBe("kept");
   });
+});
+
+it("retains app files through route loss and forgets revoked or removed Macs", () => {
+  const entries = new Map([
+    [m4, {}],
+    [m5, {}],
+  ]);
+  expect(retainedMacs({ isReady: false, entries }, () => undefined)).toBeNull();
+  expect(retainedMacs({ isReady: true, entries }, () => "timeout")).toEqual([m4, m5]);
+  expect(
+    retainedMacs({ isReady: true, entries }, (id) => (id === m4 ? "session_revoked" : undefined)),
+  ).toEqual([m5]);
+  entries.delete(m4);
+  expect(retainedMacs({ isReady: true, entries }, () => undefined)).toEqual([m5]);
+});
+
+it("rechecks the same file apps on reconnect and ignores live-only and older hosts", () => {
+  const saved = { ...draw, needsMac: false };
+  const report = [draw, t3, saved];
+  expect(fileApps(true, report)).toEqual([saved]);
+  expect(fileApps(false, report)).toBeUndefined();
+  expect(fileApps(true, report)).toEqual([saved]);
 });
