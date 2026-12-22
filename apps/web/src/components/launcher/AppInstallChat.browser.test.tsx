@@ -2221,3 +2221,54 @@ it("resumes one requested AI repair for the chosen app after Explore without AI,
     setExploringWithoutAI(previous);
   }
 });
+it.each(["no run", "running", "completed without a call"])(
+  "isolated editor Get deadline and late tool (%s)",
+  async (scenario) => {
+    using _agent = setupAgent();
+    using capture = captureInstalls();
+    using _timers = fakeTimers();
+    const app = editors.find((entry) => entry.id === "code-server")!;
+    source.mockResolvedValue({ apps: [] });
+    await removeEditor(app);
+    source.mockClear();
+    const thread = nextThread();
+    createThread.mockResolvedValueOnce(thread);
+    const install = startAppInstall(app.id, () => false);
+    const request = acquire(app, { current: () => false, install });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(sendTurn).toHaveBeenCalledOnce();
+    if (scenario === "running") end(thread.threadId, "running");
+    if (scenario === "completed without a call") {
+      end(thread.threadId);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(sendTurn).toHaveBeenCalledTimes(2);
+      end(thread.threadId);
+    }
+    await vi.advanceTimersByTimeAsync(30 * 60_000);
+    await request;
+    expect(capture.events.map((e) => e.event)).toEqual([
+      "desktop.app.install_started",
+      "desktop.app.install_unverified",
+    ]);
+    const details = capture.events[1]?.properties;
+    expect(details).toMatchObject({
+      appId: "code-server",
+      source: "store",
+      installAttempts: "none",
+    });
+    if (scenario !== "completed without a call") {
+      expect(details?.stage).toBe("agent_timeout");
+      expect(details?.installRecovery).toBeUndefined();
+    } else {
+      expect(details?.installRecovery).toBe("tool_redirect");
+      expect(details?.stage).toBeUndefined();
+    }
+    expect(await acquireFromChat(thread, app.id, "get", () => true)).toEqual({
+      status: "unavailable",
+    });
+    expect(isAppInstalled(app.id)).toBe(false);
+    expect(source).not.toHaveBeenCalledWith(
+      expect.objectContaining({ action: "open", id: app.id }),
+    );
+  },
+);
