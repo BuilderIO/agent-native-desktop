@@ -34,10 +34,6 @@ vi.mock(
     return { ...actual, layer: Layer.succeed(actual.ConnectionDriver, fakeDriver) };
   },
 );
-vi.mock(import("~/rpc/requestLatencyState"), async (original) => ({
-  ...(await original()),
-  trackRpcRequestSent: () => {},
-}));
 const project = { environmentId: ENVIRONMENT_ID, id: PROJECT_ID };
 const starts = vi.hoisted(() => ({ count: 0 }));
 vi.mock("~/hooks/useScratchProject", () => ({

@@ -57,11 +57,6 @@ vi.mock(
   },
 );
 
-vi.mock(import("~/rpc/requestLatencyState"), async (original) => ({
-  ...(await original()),
-  trackRpcRequestSent: () => {},
-}));
-
 vi.mock(import("~/env"), async (original) => ({ ...(await original()), isElectron: true }));
 
 // Leave guest loading out of this no-provider routing test.
@@ -96,6 +91,7 @@ async function renderLauncher() {
   __setClientSettingsForTests({
     ...DEFAULT_CLIENT_SETTINGS,
     onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
+    labsWarningAccepted: true,
   });
   const store = useComposerDraftStore.getState();
   const created = () => dispatchedCommands().filter((command) => command.type === "thread.create");
@@ -626,6 +622,7 @@ it("opens this chat's permission picker and local editing setting without changi
   __setClientSettingsForTests({
     ...DEFAULT_CLIENT_SETTINGS,
     onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
+    labsWarningAccepted: true,
   });
   const path = "/" + ENVIRONMENT_ID + "/" + thread.id;
   const router = getRouter(createMemoryHistory({ initialEntries: [path] }));
@@ -656,6 +653,7 @@ it("keeps Welcome closed while provider settings load, then allows a deliberate 
   __setClientSettingsForTests({
     ...DEFAULT_CLIENT_SETTINGS,
     onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
+    labsWarningAccepted: true,
   });
   const router = getRouter(createMemoryHistory({ initialEntries: ["/welcome"] }));
   const target = router.routesById["/_chat/settings/providers"];

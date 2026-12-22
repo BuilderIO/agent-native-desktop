@@ -1,6 +1,23 @@
 {
   "6e7798289862fb9f": "Agent-Native failed to start",
   "eb7a98801da6a8d7": "Ce home T3 n’est pas disponible",
+  "a296e790f9a214aa": ["Passer à ", ["requestedApp"], " ?"],
+  "0ce4afa127b42905": [
+    "Le changement fermera ",
+    ["runningApp"],
+    ". Les commandes des terminaux locaux s’arrêteront et les agents en cours d’exécution pourraient être interrompus."
+  ],
+  "ca6445ddae9080f7": ["Passer à ", ["requestedApp"]],
+  "744985ab3a0d1e4e": "Annuler",
+  "a1f25b9eb19f653d": ["Impossible de passer à ", ["requestedApp"]],
+  "e596d72661bcd5cc": "Vérifiez que l’application est toujours installée et que vous avez l’autorisation de l’ouvrir.",
+  "bc6141a0927f0417": [
+    "Après ce message, ",
+    ["runningApp"],
+    " se fermera. Ouvrez ",
+    ["requestedApp"],
+    " vous-même pour continuer."
+  ],
   "ba9ba992a9dd6fe7": "Saisissez l’URL racine d’un serveur de développement Agent-Native actif sur cet appareil, votre réseau local ou votre tailnet.",
   "be9c862bf6362cf6": "Saisissez le chemin complet du dossier de compilation contenant index.html.",
   "2fcf62b16083c240": "Impossible d’enregistrer le choix de l’interface",
@@ -34,25 +51,21 @@
     ["percent"],
     "%). Agent-Native restarts when the download is done."
   ],
-  "bf2b26aeee1552f1": [
-    "La version ",
-    ["version"],
-    " a démarré correctement sur cet ordinateur. Téléchargez-la et installez-la pour y revenir."
-  ],
-  "518893f91e445430": ["Télécharger ", ["version"]],
-  "60372d4553a730fd": "Obtenez une autre version depuis la page des versions.",
+  "542df728e6d87def": "Consultez la page des versions pour trouver une mise à jour.",
   "c53bda742e62e95f": "Ouvrir les versions",
   "43eb2be2f6cb00e2": "Your organization's managed policy stopped Agent-Native from starting. Send the details below to your IT administrator.",
-  "fa395b40c1f9ac76": "Agent-Native could not start",
-  "2a1bb6d6e945a5e9": "Copier les détails",
-  "36376190a4b2e0fa": "Quitter",
-  "8ac85f6f6b935f15": "Le serveur n’a écrit aucune sortie.",
+  "4b99117c06a10209": ["Version ", ["version"], ". Journaux : ", ["logDir"]],
   "fd6c3037c1484342": [
     "Version ",
     ["version"],
     ". Agent-Native tries again in the background. Logs: ",
     ["logDir"]
   ],
+  "fa395b40c1f9ac76": "Agent-Native could not start",
+  "2a1bb6d6e945a5e9": "Copier les détails",
+  "36376190a4b2e0fa": "Quitter",
+  "8ac85f6f6b935f15": "Le serveur n’a écrit aucune sortie.",
+  "c4fc0f01a6e1b9b7": "This version of Agent-Native does not support the database’s migration history. Use the build that last wrote to the database or install a compatible update.",
   "4f12f349194f1c68": "Le backend WSL est toujours indisponible",
   "84ebfe7e8d93b403": "Agent-Native will use the Windows backend for this launch and retry WSL the next time the app starts.",
   "1d2cdba7f33a334f": "Le backend WSL n’a pas pu démarrer",
@@ -99,7 +112,6 @@
   "e517ca2967cb647d": "The source and build files need about 6 GB of free space during setup.",
   "0f6ee725a316b65e": "Your current version stays available if setup fails.",
   "c3d8d2c3bec5635f": "Set up",
-  "744985ab3a0d1e4e": "Annuler",
   "b74b141e71fad6b6": ["Set up ", ["name"], " for source editing?"],
   "9f657372840b193e": [
     "The source checkout and build cache need about ",
@@ -281,21 +293,5 @@
   "47e42d183b693f86": "Allow once",
   "73b20759b4476933": "A local process requested this change through the Claude Desktop connector.",
   "a99041bf11de0677": "Configuration du bureau",
-  "4188ef53a7b02ef1": "Images",
-  "a296e790f9a214aa": ["Passer à ", ["requestedApp"], " ?"],
-  "0ce4afa127b42905": [
-    "Le changement fermera ",
-    ["runningApp"],
-    ". Les commandes des terminaux locaux s’arrêteront et les agents en cours d’exécution pourraient être interrompus."
-  ],
-  "ca6445ddae9080f7": ["Passer à ", ["requestedApp"]],
-  "a1f25b9eb19f653d": ["Impossible de passer à ", ["requestedApp"]],
-  "e596d72661bcd5cc": "Vérifiez que l’application est toujours installée et que vous avez l’autorisation de l’ouvrir.",
-  "bc6141a0927f0417": [
-    "Après ce message, ",
-    ["runningApp"],
-    " se fermera. Ouvrez ",
-    ["requestedApp"],
-    " vous-même pour continuer."
-  ]
+  "4188ef53a7b02ef1": "Images"
 }

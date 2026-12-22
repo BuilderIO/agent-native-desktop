@@ -1,6 +1,22 @@
 {
   "6e7798289862fb9f": "Agent-Native failed to start",
   "eb7a98801da6a8d7": "This T3 home is unavailable",
+  "a296e790f9a214aa": ["Switch to ", ["requestedApp"], "?"],
+  "0ce4afa127b42905": [
+    "Switching will close ",
+    ["runningApp"],
+    ". Commands in local terminals will stop, and running agents may be interrupted."
+  ],
+  "ca6445ddae9080f7": ["Switch to ", ["requestedApp"]],
+  "744985ab3a0d1e4e": "Cancel",
+  "a1f25b9eb19f653d": ["Can't switch to ", ["requestedApp"]],
+  "e596d72661bcd5cc": "Check that the app is still installed and you have permission to open it.",
+  "bc6141a0927f0417": [
+    ["runningApp"],
+    " will close after this message. Open ",
+    ["requestedApp"],
+    " yourself to continue."
+  ],
   "ba9ba992a9dd6fe7": "Enter the root URL of a running Agent-Native development server on this device, your LAN or your tailnet.",
   "be9c862bf6362cf6": "Enter the full path to a build folder containing index.html.",
   "2fcf62b16083c240": "Could not save the frontend preference",
@@ -30,25 +46,21 @@
     ["percent"],
     "%). Agent-Native restarts when the download is done."
   ],
-  "bf2b26aeee1552f1": [
-    "Version ",
-    ["version"],
-    " started correctly on this computer. Download it and install it to go back."
-  ],
-  "518893f91e445430": ["Download ", ["version"]],
-  "60372d4553a730fd": "Get a different version from the releases page.",
+  "542df728e6d87def": "Check the releases page for updates.",
   "c53bda742e62e95f": "Open releases",
   "43eb2be2f6cb00e2": "Your organization's managed policy stopped Agent-Native from starting. Send the details below to your IT administrator.",
-  "fa395b40c1f9ac76": "Agent-Native could not start",
-  "2a1bb6d6e945a5e9": "Copy details",
-  "36376190a4b2e0fa": "Quit",
-  "8ac85f6f6b935f15": "The server wrote no output.",
+  "4b99117c06a10209": ["Version ", ["version"], ". Logs: ", ["logDir"]],
   "fd6c3037c1484342": [
     "Version ",
     ["version"],
     ". Agent-Native tries again in the background. Logs: ",
     ["logDir"]
   ],
+  "fa395b40c1f9ac76": "Agent-Native could not start",
+  "2a1bb6d6e945a5e9": "Copy details",
+  "36376190a4b2e0fa": "Quit",
+  "8ac85f6f6b935f15": "The server wrote no output.",
+  "c4fc0f01a6e1b9b7": "This version of Agent-Native does not support the database’s migration history. Use the build that last wrote to the database or install a compatible update.",
   "4f12f349194f1c68": "WSL backend is still unavailable",
   "84ebfe7e8d93b403": "Agent-Native will use the Windows backend for this launch and retry WSL the next time the app starts.",
   "1d2cdba7f33a334f": "WSL backend couldn't start",
@@ -95,7 +107,6 @@
   "e517ca2967cb647d": "The source and build files need about 6 GB of free space during setup.",
   "0f6ee725a316b65e": "Your current version stays available if setup fails.",
   "c3d8d2c3bec5635f": "Set up",
-  "744985ab3a0d1e4e": "Cancel",
   "b74b141e71fad6b6": ["Set up ", ["name"], " for source editing?"],
   "9f657372840b193e": [
     "The source checkout and build cache need about ",
@@ -274,20 +285,5 @@
   "47e42d183b693f86": "Allow once",
   "73b20759b4476933": "A local process requested this change through the Claude Desktop connector.",
   "a99041bf11de0677": "Desktop config",
-  "4188ef53a7b02ef1": "Images",
-  "a296e790f9a214aa": ["Switch to ", ["requestedApp"], "?"],
-  "0ce4afa127b42905": [
-    "Switching will close ",
-    ["runningApp"],
-    ". Commands in local terminals will stop, and running agents may be interrupted."
-  ],
-  "ca6445ddae9080f7": ["Switch to ", ["requestedApp"]],
-  "a1f25b9eb19f653d": ["Can't switch to ", ["requestedApp"]],
-  "e596d72661bcd5cc": "Check that the app is still installed and you have permission to open it.",
-  "bc6141a0927f0417": [
-    ["runningApp"],
-    " will close after this message. Open ",
-    ["requestedApp"],
-    " yourself to continue."
-  ]
+  "4188ef53a7b02ef1": "Images"
 }
