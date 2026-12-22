@@ -29,10 +29,6 @@ vi.mock(
     return { ...actual, layer: Layer.succeed(actual.ConnectionDriver, fakeDriver) };
   },
 );
-vi.mock(import("~/rpc/requestLatencyState"), async (original) => ({
-  ...(await original()),
-  trackRpcRequestSent: () => {},
-}));
 vi.mock(import("~/env"), async (original) => ({ ...(await original()), isElectron: true }));
 vi.mock("./publicationChat", () => ({
   prepareAppListing: async (id: string) => {
