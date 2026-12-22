@@ -15,7 +15,11 @@ import {
   receiveProviderAuthCallback,
 } from "../ipc/methods/providerAuth.ts";
 import { describe, expect, it, vi } from "vite-plus/test";
-import { codexAuthDeliveryUrl, readCodexAuthDelivery } from "@t3tools/shared/codexAuthHandoff";
+import {
+  CODEX_SIGN_IN_TIMEOUT_MS,
+  codexAuthDeliveryUrl,
+  readCodexAuthDelivery,
+} from "@t3tools/shared/codexAuthHandoff";
 import { EnvironmentId, ProviderInstanceId } from "@t3tools/contracts";
 import {
   cancelCodexAuthCallback,
@@ -171,7 +175,9 @@ describe("desktop Codex callback helper", () => {
         });
         const expiry = expect(first).rejects.toThrow("Sign-in expired");
         await opened.promise;
-        vi.advanceTimersByTime(300_000);
+        vi.advanceTimersByTime(CODEX_SIGN_IN_TIMEOUT_MS - 1);
+        expect(hasActiveCodexAuthCallback(expired)).toBe(true);
+        vi.advanceTimersByTime(1);
         const stillActive = hasActiveCodexAuthCallback(expired);
         const retry = receiveCodexAuthCallback(retryUrl, async () => {
           if (state === "fresh") expect((await fetchCallback(expired)).status).toBe(400);
