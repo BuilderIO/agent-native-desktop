@@ -462,17 +462,24 @@ const CODE_WINDOW_LANGUAGES = [
   "css",
 ] as const;
 
+// The tool schema spans all editors. Only the host knows which guest owns a live target.
+const layers = ["rectangle", "ellipse", "text"] as const;
+const drawingTypes = [...layers, "diamond", "triangle", "arrow"] as const;
+const drawingWithCode = [...drawingTypes, "codeWindow"] as const;
+const frameTypes = [...layers, "frame"] as const;
+const canvasTypes = [...drawingWithCode, "frame"] as const;
+export function canvasCreationTypes(
+  editor: string,
+  codeWindow = false,
+): readonly (typeof canvasTypes)[number][] {
+  if (editor === "excalidraw") return codeWindow ? drawingWithCode : drawingTypes;
+  if (editor === "figcraft") return frameTypes;
+  if (editor === "photocraft" || editor.startsWith("photo-copy-")) return layers;
+  return [];
+}
+
 const CanvasElement = Schema.Struct({
-  type: Schema.Literals([
-    "rectangle",
-    "ellipse",
-    "diamond",
-    "triangle",
-    "text",
-    "arrow",
-    "frame",
-    "codeWindow",
-  ]),
+  type: Schema.Literals(canvasTypes),
   name: EditorSelectionEdit.fields.name,
   imageRef: Schema.optionalKey(Schema.String.check(Schema.isUUID(4))),
   x: CanvasPosition,
@@ -537,11 +544,12 @@ export const EditorContent = Schema.Struct({
       Schema.isMaxLength(192),
       Schema.makeFilter((items) => {
         // Name the way out: models repeat a rejected batch when the message does not.
-        if (
-          items.some((item) => item.type === "frame") &&
-          items.some((item) => item.type === "arrow")
-        )
-          return `Arrows cannot share a batch with frames. ${DRAWING_HINT}`;
+        if (items[0]?.type === "frame") {
+          const allowed = canvasCreationTypes("figcraft");
+          const unsupported = items.find((item) => !allowed.includes(item.type));
+          if (unsupported)
+            return `FigCraft cannot create ${unsupported.type}. Keep the frame and use only ${allowed.join(", ")}. ${SCREEN_HINT}`;
+        }
         if (items.some((item) => item.type === "codeWindow")) {
           if (items.some((item) => item.type !== "codeWindow"))
             return "Create code windows in their own batch, without other shapes or frames.";
@@ -560,8 +568,6 @@ export const EditorContent = Schema.Struct({
             (!frame || (item.type !== "rectangle" && item.type !== "ellipse"))
           )
             return "An imageRef needs a rectangle or ellipse inside a FigCraft frame.";
-          if ((item.type === "diamond" || item.type === "triangle") && items[0]?.type === "frame")
-            return `A ${item.type} is only for Excalidraw drawings. Remove the frame. ${DRAWING_HINT}`;
           if (item.type === "frame") {
             if (!frame && item !== items[0])
               return `Move the frame to the start of the batch. ${SCREEN_HINT} ${DRAWING_HINT}`;
@@ -572,7 +578,7 @@ export const EditorContent = Schema.Struct({
             frame &&
             (item.x + item.width > frame.width || item.y + item.height > frame.height)
           )
-            return `Fit each layer inside its frame, using frame-local coordinates. ${SCREEN_HINT} ${DRAWING_HINT}`;
+            return `Fit each layer inside its frame, using frame-local coordinates. ${SCREEN_HINT}`;
         }
         return undefined;
       }),
