@@ -17,6 +17,7 @@ import { AppBar } from "../../components/ui/AppBar";
 import { AppText } from "../../components/ui/AppText";
 import { Button } from "../../components/ui/Button";
 import { useBarOverlap } from "../../components/ui/useBarInset";
+import { rootNavigationRef } from "../../lib/rootNavigation";
 import { usePairedMacs } from "../mac-handoff/macHandoffState";
 import { allowsAppViewNavigation } from "./appViewNavigation";
 import { launcherEnabled } from "./launcherEnabled";
@@ -48,7 +49,6 @@ export function LauncherEditor({
   visible: boolean;
 }) {
   const gt = useGT();
-  const navigation = useNavigation();
   const { colorScheme } = useControlTheme();
   const key = editorApp(params).baseUrl;
   const hosted = launcherEnabled ? webApps.find((entry) => entry.id === params.id) : undefined;
@@ -144,7 +144,9 @@ export function LauncherEditor({
                 <Button
                   tone="primary"
                   label={gt`Connect Mac`}
-                  onPress={() => navigation.navigate("SettingsEnvironmentNew", { fromApps: true })}
+                  onPress={() =>
+                    rootNavigationRef.navigate("SettingsEnvironmentNew", { fromApps: true })
+                  }
                 />
               )}
               {hosted ? (
