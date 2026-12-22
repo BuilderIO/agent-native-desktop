@@ -24,14 +24,12 @@ import serverPackageJson from "../apps/server/package.json" with { type: "json" 
 import {
   createStagePatchedDependencies,
   createStageWorkspaceConfig,
+  pruneOnnxBindings,
   resolveFffNativeDependencies,
   STAGE_INSTALL_ARGS,
 } from "./build-desktop-artifact.ts";
 import { assertLinuxArm64PageCompatibility } from "./lib/linux-arm64-sea.ts";
-import {
-  DESKTOP_ONLY_RUNTIME_EXTERNALS,
-  selectCliRuntimeExternalDependencies,
-} from "./lib/cli-external-packages.ts";
+import { selectCliRuntimeExternalDependencies } from "./lib/cli-external-packages.ts";
 import { signWithJsign } from "./lib/windows-jsign.ts";
 import { windowsSystemTar } from "./lib/windows-tar.ts";
 import { resolveCatalogDependencies } from "./lib/resolve-catalog.ts";
@@ -161,11 +159,7 @@ const stageRuntimeExternals = Effect.fn("stageRuntimeExternals")(function* (inpu
     });
   }
   const dependencies = {
-    ...Object.fromEntries(
-      Object.entries(selectCliRuntimeExternalDependencies(serverDependencies)).filter(
-        ([name]) => !DESKTOP_ONLY_RUNTIME_EXTERNALS.has(name),
-      ),
-    ),
+    ...selectCliRuntimeExternalDependencies(serverDependencies),
     ...resolveFffNativeDependencies(input.platform, input.arch, fffNodeVersion),
   };
   const patchedDependencies = createStagePatchedDependencies(
@@ -211,6 +205,7 @@ const stageRuntimeExternals = Effect.fn("stageRuntimeExternals")(function* (inpu
     "vp install --prod (cli archive runtime externals)",
   );
 
+  yield* pruneOnnxBindings(input.stageDir, input.platform, input.arch);
   const platformKey = cliArchivePlatformKey(input.platform, input.arch);
   const prebuildsDir = path.join(input.stageDir, "node_modules/node-pty/prebuilds");
   const foreignPrebuilds = (yield* fs

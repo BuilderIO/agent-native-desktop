@@ -2,7 +2,7 @@
  * Child process that runs the bundled follow-up classifier. A process, not a thread, so
  * unloading returns all of its memory and a runtime crash cannot reach the server.
  */
-// oxlint-disable effecttsgo/node-builtin-import, t3code/no-global-process-runtime -- A standalone process with no Effect runtime.
+// oxlint-disable effecttsgo/node-builtin-import -- A standalone process with no Effect runtime.
 import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";
 import * as NodeModule from "node:module";
@@ -51,12 +51,11 @@ async function load(directory: string) {
   const encode = makeBertTokenizer(
     JSON.parse(readPinned(directory, manifest.tokenizer).toString("utf8")) as BertTokenizerFile,
   );
-  // Required here so a missing or blocked native library is just another failed load.
+  // Required here so a missing native library is just another failed load. Intel Macs have none.
   const ort = NodeModule.createRequire(import.meta.url)("onnxruntime-node") as typeof OnnxRuntime;
-  // Two threads keep Intel Macs inside the time budget; one is enough elsewhere.
   const session = await ort.InferenceSession.create(readPinned(directory, manifest.model), {
     executionProviders: ["cpu"],
-    intraOpNumThreads: process.platform === "darwin" && process.arch === "x64" ? 2 : 1,
+    intraOpNumThreads: 1,
     interOpNumThreads: 1,
     graphOptimizationLevel: "all",
     enableCpuMemArena: false,

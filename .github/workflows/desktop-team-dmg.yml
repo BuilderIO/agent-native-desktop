@@ -669,13 +669,13 @@ jobs:
         if: github.ref == 'refs/heads/team-dmg' && github.event_name != 'pull_request' && !inputs.background_proof
         run: *pin-editors
 
-      # No T3CODE_DESKTOP_UPDATE_REPOSITORY: Linux has no update feed yet, so the app reports
-      # updates as unavailable and electron-builder keeps its versioned file name.
       - name: Export the stand-in classifier
         if: github.ref != 'refs/heads/team-dmg' && env.ARCH == 'x64'
         shell: bash
         run: bash .github/scripts/team-dmg-classifier-standin.sh
 
+      # No T3CODE_DESKTOP_UPDATE_REPOSITORY: Linux has no update feed yet, so the app reports
+      # updates as unavailable and electron-builder keeps its versioned file name.
       - name: Build AppImage
         shell: bash
         env:

@@ -53,18 +53,3 @@ export const stagePrecisionModel = Effect.fn("stagePrecisionModel")(function* (i
   }
   yield* fs.copyFile(manifestPath, path.join(destination, "manifest.json"));
 });
-
-/**
- * onnxruntime-node ships every platform in one package. Returns the `bin/napi-v6` paths this
- * build cannot use; dxcompiler and dxil serve only WebGPU, which the classifier never asks for.
- */
-export function unusedOnnxRuntimeGlobs(platform: "mac" | "linux" | "win", arch: string) {
-  const own = { mac: "darwin", linux: "linux", win: "win32" }[platform];
-  const unused = ["darwin", "linux", "win32"].filter((name) => name !== own);
-  if (arch !== "universal") unused.push(`${own}/${arch === "arm64" ? "x64" : "arm64"}`);
-  const root = "**/node_modules/onnxruntime-node/bin/napi-v6";
-  return [
-    ...unused.map((name) => `${root}/${name}/**`),
-    ...(platform === "win" ? [`${root}/win32/*/{dxcompiler,dxil}.dll`] : []),
-  ];
-}

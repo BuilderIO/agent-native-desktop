@@ -79,7 +79,16 @@ it("resolves every public group against Desktop listings without granting Get", 
       expect(restricted.canImportEditor(app)).toBe(true);
       expect(restricted.supportsStoreMods(id)).toBe(false);
     }
-    expect(restricted.supportsStoreMods("posthog")).toBe(true);
+    // Building these needs tools Desktop only downloads for Macs.
+    for (const id of ["opendesign", "excalidraw", "squoosh", "posthog"]) {
+      const app = restricted.editors.find((entry) => entry.id === id)!;
+      expect(restricted.canGet(app), id).toBe(false);
+      expect(restricted.canMakeMod(app), id).toBe(false);
+    }
+    // JS Paint is static files, so it works without them.
+    const jspaint = restricted.editors.find((entry) => entry.id === "jspaint")!;
+    expect(restricted.canGet(jspaint)).toBe(true);
+    expect(restricted.supportsStoreMods("posthog")).toBe(false);
     expect(restricted.supportsStoreMods("opencode")).toBe(false);
     vi.resetModules();
     vi.stubGlobal("launcherPackages", {

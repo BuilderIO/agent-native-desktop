@@ -31,7 +31,6 @@ import { artcraftCatalog, type ArtcraftApp } from "@agent-native/shell/artcraftC
 import {
   editorSourceById,
   isolatedSourceTabs,
-  isSourceEditableEditor,
   releaseStockApps,
 } from "@agent-native/shell/editorSources";
 import { skylineRelease } from "@agent-native/shell/skylineSource";
@@ -449,7 +448,14 @@ function isGitHubEditor(id: string) {
 }
 
 const hasWindowsRuntime = hasSource && runtime?.windowsSupported === true;
-const canBuildFromSource = hasSource && !hasWindowsRuntime;
+const hasMacTools = hasSource && (runtime?.macToolsSupported ?? hasT3);
+
+// Desktop only downloads build tools for Macs. Static sources have no build step.
+function canUseSource(id: string) {
+  if (!hasSource || hasWindowsRuntime) return false;
+  const source = editorSourceById(id);
+  return !!source && (runtime?.macToolsSupported !== false || source.kind === "static");
+}
 
 function hasWebRuntime(id: string) {
   return hasMacTools || (hasWindowsRuntime && (isPortableWebEditor(id) || isDeveloperToolApp(id)));
@@ -472,15 +478,11 @@ export function isAppTab(id: string) {
   );
 }
 export function canOpenSourceEdition(app: ArtcraftApp) {
-  return !app.web && !isAppTab(app.id) && canBuildFromSource && isSourceEditableEditor(app.id);
+  return !app.web && !isAppTab(app.id) && canUseSource(app.id);
 }
 export function canMakeMod(app: ArtcraftApp) {
-  return (
-    canLaunch(app) &&
-    (app.id === t3App.id ? hasT3 : canBuildFromSource && isSourceEditableEditor(app.id))
-  );
+  return canLaunch(app) && (app.id === t3App.id ? hasT3 : canUseSource(app.id));
 }
-const hasMacTools = hasSource && (runtime?.macToolsSupported ?? hasT3);
 export function supportsStoreMods(appId: string) {
   if (appId === immichApp.id) return canLaunch(immichApp);
   return (

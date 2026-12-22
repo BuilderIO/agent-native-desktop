@@ -4,6 +4,22 @@ import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 let mockWindow = { width: 669, height: 951 }; // Duo Unfolded Portrait (height >= width!)
 
+vi.mock("../layout/workspace-inspector-sheet", async () => {
+  const React = await import("react");
+  return { InspectorSheetContext: React.createContext(null) };
+});
+
+vi.mock("../../components/ComposerSurface", () => ({
+  ComposerSurface: (props: { readonly children?: ReactNode }) => <div>{props.children}</div>,
+}));
+
+vi.mock("../voice-input/VoiceInputProvider", async () => {
+  const { Atom } = await import("effect/reactivity");
+  return {
+    voiceInputAtom: Atom.make({ session: { showSilenceNote: () => false } }),
+  };
+});
+
 vi.mock("expo-haptics", () => ({
   selectionAsync: vi.fn(async () => {}),
   impactAsync: vi.fn(async () => {}),
@@ -118,6 +134,7 @@ vi.mock("@react-navigation/native", async () => {
   return {
     NavigationContext: React.createContext(undefined),
     NavigationRouteContext: React.createContext(undefined),
+    useNavigation: () => ({ navigate: vi.fn() }),
   };
 });
 

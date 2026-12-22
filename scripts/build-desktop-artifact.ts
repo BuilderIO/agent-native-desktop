@@ -49,7 +49,7 @@ import { loadRepoEnv } from "./lib/public-config.ts";
 import { selectDesktopRuntimeExternalDependencies } from "./lib/desktop-external-packages.ts";
 import { resolveCatalogDependencies } from "./lib/resolve-catalog.ts";
 import { stageDesktopCompanion } from "./lib/desktop-companion.ts";
-import { stagePrecisionModel, unusedOnnxRuntimeGlobs } from "./lib/desktop-precision-model.ts";
+import { stagePrecisionModel } from "./lib/desktop-precision-model.ts";
 import {
   AGENT_DESKTOP_EXTRA_RESOURCE,
   AGENT_DESKTOP_LICENSE_SOURCE,
@@ -1116,7 +1116,6 @@ export function resolveWindowsServerAsarIgnoreGlobs(arch: typeof BuildArch.Type)
     `${unusedPrebuild}/**`,
     unusedConpty,
     `${unusedConpty}/**`,
-    ...unusedOnnxRuntimeGlobs("win", arch),
   ];
 }
 
@@ -1656,6 +1655,29 @@ const stageClerkPasskeyNativeBinaries = Effect.fn("stageClerkPasskeyNativeBinari
         }),
     });
     yield* fs.copyFile(sourcePath, path.join(packageDir, artifact.binaryFileName));
+  }
+});
+
+// ONNX ships every native binding in one package. Smart unpack would put foreign ELF files
+// next to the Linux app, and signing would pick up other architectures on macOS and Windows.
+export const pruneOnnxBindings = Effect.fn("pruneOnnxBindings")(function* (
+  stageDir: string,
+  platform: typeof BuildPlatform.Type,
+  arch: typeof BuildArch.Type,
+) {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const bin = path.join(stageDir, "node_modules/onnxruntime-node/bin/napi-v6");
+  const { os, cpu } = createStageWorkspaceConfig({ platform, arch }).supportedArchitectures;
+  for (const system of yield* fs.readDirectory(bin)) {
+    const dir = path.join(bin, system);
+    if (!os.includes(system)) {
+      yield* fs.remove(dir, { recursive: true });
+      continue;
+    }
+    for (const machine of yield* fs.readDirectory(dir)) {
+      if (!cpu.includes(machine)) yield* fs.remove(path.join(dir, machine), { recursive: true });
+    }
   }
 });
 
@@ -2981,10 +3003,6 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
         : platform === "linux"
           ? LINUX_FILE_EXCLUSIONS
           : []),
-      // Windows ships the runtime in server.asar, which has its own exclusions.
-      ...(platform === "win"
-        ? []
-        : unusedOnnxRuntimeGlobs(platform, arch ?? "universal").map((glob) => `!${glob}`)),
     ],
     directories: {
       buildResources: "apps/desktop/resources",
@@ -3383,6 +3401,7 @@ export const stageWindowsServerSidecar = Effect.fn("stageWindowsServerSidecar")(
     { label: "vp install --prod (server sidecar)", verbose: input.verbose },
   );
 
+  yield* pruneOnnxBindings(serverStageDir, "win", input.arch);
   yield* Effect.log("[desktop-artifact] Packing server.asar...");
   yield* fs.makeDirectory(path.dirname(input.asarPath), { recursive: true });
   yield* packWindowsServerAsar({
@@ -4410,6 +4429,8 @@ const buildDesktopArtifactUnlocked = Effect.fn("buildDesktopArtifactUnlocked")(f
   );
   yield* stageClerkPasskeyNativeBinaries(stageAppDir, options.platform, options.arch);
   yield* stageKeyringNativeBinaries(stageAppDir, options.platform, options.arch);
+  if (options.platform !== "win")
+    yield* pruneOnnxBindings(stageAppDir, options.platform, options.arch);
 
   // Brand the renderer and server beside the host before moving them into server.asar.
   yield* runCommand(

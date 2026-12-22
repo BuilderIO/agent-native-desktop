@@ -32,13 +32,7 @@ import {
 import { StoreGet, requestStoreGet, storeGetForVisit } from "./storeGet";
 import { modMentionContext, requestMentionedMod } from "../chat/composerMods";
 import { lookupStoreMod } from "./storeModCatalog";
-import {
-  completeConfirmDialogClose,
-  readConfirmDialogState,
-  resetConfirmDialogForTests,
-  respondToConfirmDialog,
-  subscribeConfirmDialogHost,
-} from "../../confirmDialog";
+import { confirmDialogsFor, resetConfirmDialogForTests } from "../../confirmDialog";
 
 const agent = vi.hoisted(() => {
   const remove = vi.fn().mockResolvedValue(undefined);
@@ -204,7 +198,8 @@ it.each(["mention", "ready", "retry", "stopped", "dismiss", "reconnect", "cancel
       if (outcome === "mention") {
         using cleanup = new DisposableStack();
         cleanup.defer(resetConfirmDialogForTests);
-        cleanup.defer(subscribeConfirmDialogHost(() => {}));
+        const confirmDialogs = confirmDialogsFor(window);
+        cleanup.defer(confirmDialogs.subscribe(() => {}));
         const id = app.id + ":mention0";
         const selected = await lookupStoreMod(app.id, id);
         const message = {
@@ -218,10 +213,10 @@ it.each(["mention", "ready", "retry", "stopped", "dismiss", "reconnect", "cancel
           () => true,
           async (mod) => requestStoreGet("mods", mod.name, mod.id, mod.modFor),
         );
-        await vi.waitFor(() => expect(readConfirmDialogState().status).toBe("confirming"));
+        await vi.waitFor(() => expect(confirmDialogs.read().status).toBe("confirming"));
         expect(installed).toEqual([]);
-        respondToConfirmDialog(true);
-        completeConfirmDialogClose();
+        confirmDialogs.respond(confirmDialogs.read(), true);
+        confirmDialogs.completeClose(confirmDialogs.read());
         expect((await requested)?.status).toBe("busy");
         await vi.waitFor(() => expect(hasPendingGets(app.id)).toBe(true));
         clearRequestedDetail();

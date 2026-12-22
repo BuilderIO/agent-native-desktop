@@ -1235,6 +1235,41 @@ it.effect.each([true])(
     ),
 );
 
+it.effect("records which step a failed exchange stopped at", () =>
+  provision(
+    Effect.gen(function* () {
+      const h = yield* makeHarness;
+      for (const [code, stage] of [
+        ["invalid_grant", "code-expired"],
+        ["temporarily_unavailable", "exchange-unavailable"],
+        ["access_denied", "exchange"],
+      ] as const) {
+        h.setCodeError(code);
+        yield* h.signIn;
+        yield* h.phase("failed");
+        const { event, properties } = h.analyticsEvents.at(-1)!;
+        assert.strictEqual(event, "chatgpt.auth.completed");
+        assert.strictEqual(properties?.failureStage, stage);
+      }
+    }),
+  ),
+);
+
+it.effect("keeps a ChatGPT sign-in open for ten minutes", () =>
+  provision(
+    Effect.gen(function* () {
+      const h = yield* makeHarness;
+      yield* h.startRemote();
+      yield* TestClock.adjust("9 minutes");
+      yield* h.phase("waiting");
+      yield* TestClock.adjust("1 minute");
+      const expired = yield* h.phase("failed");
+      assert.strictEqual(expired.message, "Sign-in expired. Start again.");
+      assert.strictEqual(h.analyticsEvents.at(-1)?.properties?.outcome, "expired");
+    }),
+  ),
+);
+
 it.effect("identity-only sign-in requests consent on an explicit retry, then rechecks scopes", () =>
   provision(
     Effect.gen(function* () {

@@ -8,6 +8,11 @@ import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import * as NodeZlib from "node:zlib";
 
+// onnxruntime-node has no Intel Mac library, so the app keeps its linear classifier there.
+if (process.platform === "darwin" && process.arch === "x64") {
+  console.log("No onnxruntime-node for Intel Macs; nothing to measure.");
+  process.exit(0);
+}
 const dist = process.argv[2];
 // Loading it proves the native library survived packaging, signing and notarization.
 NodeModule.createRequire(NodePath.join(dist, "bin.mjs"))("onnxruntime-node");
