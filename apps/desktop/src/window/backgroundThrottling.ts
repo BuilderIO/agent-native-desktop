@@ -8,12 +8,20 @@ const holds = new WeakMap<Electron.WebContents, Set<string>>();
  */
 export function holdBackgroundThrottlingOff(
   contents: Electron.WebContents,
-  reason: "frame-capture" | "thread-popouts",
+  reason: "frame-capture" | "thread-popouts" | "phone-edit",
   held: boolean,
 ): void {
+  if (contents.isDestroyed()) return;
   const reasons = holds.get(contents) ?? new Set<string>();
   holds.set(contents, reasons);
   if (held) reasons.add(reason);
   else reasons.delete(reason);
   contents.setBackgroundThrottling(reasons.size === 0);
+}
+
+/** Applies the current hold set to `contents` without overwriting active unthrottle holds. */
+export function syncBackgroundThrottling(contents: Electron.WebContents): void {
+  if (contents.isDestroyed()) return;
+  const reasons = holds.get(contents);
+  contents.setBackgroundThrottling(!reasons || reasons.size === 0);
 }

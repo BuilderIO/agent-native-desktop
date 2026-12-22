@@ -782,7 +782,8 @@ export function createT3Host(
         const release = () => {
           if (!phoneViews.delete(view)) return;
           void serial(async () => {
-            if (!desktopOpen && !phoneViews.size && current === active) await shutdown();
+            if (!desktopOpen && !phoneViews.size && current === active && !guestWorkActive(base))
+              await shutdown();
           });
         };
         phoneViews.add(view);

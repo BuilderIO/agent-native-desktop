@@ -19,6 +19,7 @@ import type {
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
+import * as Queue from "effect/Queue";
 import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 import type * as Scope from "effect/Scope";
@@ -401,17 +402,25 @@ export const listen = Effect.fn("DesktopRemoteHandoff.listen")(function* (
           Effect.orElseSucceed(() => []),
         )
       : undefined;
+    const reviewedMods = runtime.source?.reviewedMods
+      ? yield* tryAsync(() => runtime.source!.reviewedMods!()).pipe(Effect.orElseSucceed(() => []))
+      : undefined;
+    const canEditOnHost = runtime.source?.editApp !== undefined;
     return {
       available: true,
+      pushesUpdates: true,
       ...(phoneApps
         ? {
             phoneApps: phoneApps.map((app) =>
-              (app.id === "t3" || app.id === "posthog") && runtime.source?.editApp
+              app.canEdit && canEditOnHost
                 ? { ...app, canEdit: true }
-                : app,
+                : app.canEdit !== undefined && !canEditOnHost
+                  ? { ...app, canEdit: false }
+                  : app,
             ),
           }
         : {}),
+      ...(reviewedMods ? { reviewedMods } : {}),
       hostName,
       packages,
       editors,
@@ -422,7 +431,12 @@ export const listen = Effect.fn("DesktopRemoteHandoff.listen")(function* (
     } satisfies DesktopHandoffSnapshot;
   });
 
-  const publishCurrentSnapshot = (queryId?: string, opened?: boolean, chat?: PhoneAppChat) =>
+  const publishCurrentSnapshot = (
+    queryId?: string,
+    opened?: boolean,
+    chat?: PhoneAppChat,
+    editError?: { readonly reason: DesktopHandoffErrorReason; readonly detail?: string },
+  ) =>
     buildSnapshot().pipe(
       Effect.flatMap((snapshot) =>
         publisher.publishHandoffStatus({
@@ -430,6 +444,7 @@ export const listen = Effect.fn("DesktopRemoteHandoff.listen")(function* (
           type: "desktopHandoffStatus",
           ...(queryId ? { queryId } : {}),
           ...(chat ? { chat } : {}),
+          ...(editError ? { editError } : {}),
           ...(opened === undefined ? {} : { opened }),
           snapshot,
         }),
@@ -592,6 +607,7 @@ export const listen = Effect.fn("DesktopRemoteHandoff.listen")(function* (
     let targetName = request.targetId;
     let consent: ConsentPrompt;
     let execute: () => Promise<HandoffExecutionOutcome>;
+    let skipMacDialog = false;
 
     const verifyReviewDigestMatches = async (
       kind: DesktopHandoffReviewTargetKind,
@@ -803,6 +819,107 @@ export const listen = Effect.fn("DesktopRemoteHandoff.listen")(function* (
           };
         };
       }
+    } else if (request.targetKind === "reviewed_mod") {
+      if (!runtime.source?.reviewedMods || !runtime.source.runReviewedMod) {
+        yield* publishTerminal(
+          makeState(request.targetId, "failed", {
+            message: "Reviewed mods are not available on this Mac.",
+          }),
+        );
+        return;
+      }
+      if (request.action !== "install" && request.action !== "rollback") {
+        yield* publishTerminal(
+          makeState(request.targetId, "failed", {
+            message: "Only apply and undo are supported for reviewed mods.",
+          }),
+        );
+        return;
+      }
+      const mods = yield* tryAsync(() => runtime.source!.reviewedMods!()).pipe(
+        Effect.orElseSucceed(() => []),
+      );
+      const mod = mods.find(
+        (entry) =>
+          entry.id === request.targetId &&
+          (request.appId === undefined || entry.appId === request.appId),
+      );
+      if (!mod) {
+        yield* publishTerminal(
+          makeState(request.targetId, "failed", {
+            message: "This mod is not available on this Mac.",
+          }),
+        );
+        return;
+      }
+      targetName = mod.name;
+      const expectedBase = request.phoneApproved?.baseVersion ?? request.baseVersion;
+      const expectedModVersion = request.phoneApproved?.modVersion ?? request.modVersion;
+      if (
+        (expectedBase !== undefined && mod.baseVersion !== expectedBase) ||
+        (expectedModVersion !== undefined && mod.modVersion !== expectedModVersion) ||
+        (request.phoneApproved !== undefined &&
+          (request.phoneApproved.appId !== mod.appId || request.phoneApproved.modId !== mod.id))
+      ) {
+        yield* publishTerminal(
+          makeState(mod.name, "failed", {
+            message: "The app or mod changed before your confirmation could run.",
+          }),
+        );
+        return;
+      }
+      if (mod.disabledReason) {
+        yield* publishTerminal(makeState(mod.name, "failed", { message: mod.disabledReason }));
+        return;
+      }
+      if (request.action === "install" && mod.installed) {
+        yield* publishTerminal(
+          makeState(mod.name, "failed", { message: `${mod.name} is already applied.` }),
+        );
+        return;
+      }
+      if (request.action === "rollback" && (!mod.installed || !mod.canUndo)) {
+        yield* publishTerminal(
+          makeState(mod.name, "failed", {
+            message: `${mod.name} cannot be undone on ${hostName}.`,
+          }),
+        );
+        return;
+      }
+      if (request.phoneApproved) {
+        if (mod.widensPermissions) {
+          yield* publishTerminal(
+            makeState(mod.name, "failed", {
+              message: `${mod.name} requests additional permissions and must be confirmed on ${hostName}.`,
+            }),
+          );
+          return;
+        }
+        skipMacDialog = true;
+      }
+      const operation = request.action === "rollback" ? ("undo" as const) : ("install" as const);
+      consent = buildConsentPrompt({
+        action: request.action,
+        targetKind: "reviewed_mod",
+        targetName: `${mod.name} (${mod.appName})`,
+        summary: mod.description,
+      });
+      execute = async () => {
+        await runtime.source!.runReviewedMod!({
+          appId: mod.appId,
+          modId: mod.id,
+          modVersion: mod.modVersion,
+          baseVersion: mod.baseVersion,
+          operation,
+        });
+        return {
+          stage: "completed",
+          message:
+            operation === "undo"
+              ? `Undid ${mod.name} on ${mod.appName}.`
+              : `Applied ${mod.name} to ${mod.appName}.`,
+        };
+      };
     } else {
       const spec = editorSourceById(request.targetId);
       if (!spec || !runtime.source) {
@@ -894,61 +1011,63 @@ export const listen = Effect.fn("DesktopRemoteHandoff.listen")(function* (
       };
     }
 
-    // Require explicit local Mac consent before any download, build, keep, discard, or rollback.
-    yield* publishActive(
-      makeState(targetName, "awaiting_approval", {
-        message: `Approve on ${hostName} to continue.`,
-      }),
-    );
-    yield* logInfo("paired Mac handoff awaiting local consent", {
-      requestId: request.requestId,
-      targetKind: request.targetKind,
-      targetId: request.targetId,
-      action: request.action,
-    });
-
-    const approved = yield* dialog
-      .showMessageBox({
-        type: "question",
-        message: consent.message,
-        detail: consent.detail,
-        buttons: [consent.approveLabel, "Decline"],
-        defaultId: 1,
-        cancelId: 1,
-      })
-      .pipe(
-        Effect.map((result) => result.response === 0),
-        Effect.orElseSucceed(() => false),
+    if (!skipMacDialog) {
+      // Require explicit local Mac consent before any download, build, keep, discard, or rollback.
+      yield* publishActive(
+        makeState(targetName, "awaiting_approval", {
+          message: `Approve on ${hostName} to continue.`,
+        }),
       );
-
-    const wasCancelled = (yield* Ref.get(cancelledIdsRef)).has(request.requestId);
-    const stillActive = yield* Ref.get(activeRequestRef).pipe(
-      Effect.map(
-        (current) => Option.isSome(current) && current.value.requestId === request.requestId,
-      ),
-    );
-    if (wasCancelled || !stillActive) {
-      yield* Ref.update(cancelledIdsRef, (ids) => {
-        if (!ids.has(request.requestId)) return ids;
-        const next = new Set(ids);
-        next.delete(request.requestId);
-        return next;
+      yield* logInfo("paired Mac handoff awaiting local consent", {
+        requestId: request.requestId,
+        targetKind: request.targetKind,
+        targetId: request.targetId,
+        action: request.action,
       });
-      yield* publishTerminal(
-        makeState(targetName, "cancelled", {
-          message: `Cancelled ${targetName} request before running.`,
-        }),
-      );
-      return;
-    }
 
-    if (!approved) {
-      yield* publishTerminal(
-        makeState(targetName, "declined", {
-          message: `Declined on ${hostName}. Nothing changed.`,
-        }),
+      const approved = yield* dialog
+        .showMessageBox({
+          type: "question",
+          message: consent.message,
+          detail: consent.detail,
+          buttons: [consent.approveLabel, "Decline"],
+          defaultId: 1,
+          cancelId: 1,
+        })
+        .pipe(
+          Effect.map((result) => result.response === 0),
+          Effect.orElseSucceed(() => false),
+        );
+
+      const wasCancelled = (yield* Ref.get(cancelledIdsRef)).has(request.requestId);
+      const stillActive = yield* Ref.get(activeRequestRef).pipe(
+        Effect.map(
+          (current) => Option.isSome(current) && current.value.requestId === request.requestId,
+        ),
       );
-      return;
+      if (wasCancelled || !stillActive) {
+        yield* Ref.update(cancelledIdsRef, (ids) => {
+          if (!ids.has(request.requestId)) return ids;
+          const next = new Set(ids);
+          next.delete(request.requestId);
+          return next;
+        });
+        yield* publishTerminal(
+          makeState(targetName, "cancelled", {
+            message: `Cancelled ${targetName} request before running.`,
+          }),
+        );
+        return;
+      }
+
+      if (!approved) {
+        yield* publishTerminal(
+          makeState(targetName, "declined", {
+            message: `Declined on ${hostName}. Nothing changed.`,
+          }),
+        );
+        return;
+      }
     }
 
     const runningAt = yield* Clock.currentTimeMillis;
@@ -987,6 +1106,21 @@ export const listen = Effect.fn("DesktopRemoteHandoff.listen")(function* (
     });
   });
 
+  if (runtime.source?.onEditionChange) {
+    const editionUpdates = yield* Queue.sliding<void>(1);
+    const unsubscribeEditions = runtime.source.onEditionChange(() => {
+      Queue.offerUnsafe(editionUpdates, undefined);
+    });
+    yield* Effect.addFinalizer(() => Effect.sync(unsubscribeEditions));
+    yield* Stream.runForEach(Stream.fromQueue(editionUpdates), () =>
+      publishCurrentSnapshot().pipe(
+        Effect.catchCause((cause) =>
+          logError("desktop handoff edition push failed", { cause: String(cause) }),
+        ),
+      ),
+    ).pipe(Effect.forkScoped);
+  }
+
   yield* Stream.runForEach(publisher.handoffStatusQueries, (query) =>
     Effect.gen(function* () {
       if (query.edit) {
@@ -994,14 +1128,83 @@ export const listen = Effect.fn("DesktopRemoteHandoff.listen")(function* (
         const source = runtime.source;
         const submit = source?.editApp;
         const apps = source?.phoneApps;
-        const chat =
-          isMacHost && runtime.t3Supported && submit && apps
-            ? yield* tryAsync(async () => {
-                const current = (await apps.list()).find((app) => app.id === edit.id);
-                return current?.version === edit.version ? submit(edit) : undefined;
-              }).pipe(Effect.orElseSucceed(() => undefined))
-            : undefined;
-        return yield* publishCurrentSnapshot(query.queryId, undefined, chat);
+        if (!isMacHost || !submit || !apps) {
+          return yield* publishCurrentSnapshot(query.queryId, undefined, undefined, {
+            reason: "unavailable",
+            detail: "Editing from your phone is not available on this Mac.",
+          });
+        }
+        const list = yield* tryAsync(() => apps.list()).pipe(Effect.orElseSucceed(() => []));
+        const current = list.find((app) => app.id === edit.id);
+        if (!current) {
+          return yield* publishCurrentSnapshot(query.queryId, undefined, undefined, {
+            reason: "not_found",
+            detail: "This app is no longer saved on this Mac.",
+          });
+        }
+        if (!current.canEdit) {
+          return yield* publishCurrentSnapshot(query.queryId, undefined, undefined, {
+            reason: "unsupported",
+            detail: `${current.name} cannot be edited from your phone yet.`,
+          });
+        }
+        if (current.version !== edit.version) {
+          return yield* publishCurrentSnapshot(query.queryId, undefined, undefined, {
+            reason: "version_changed",
+            detail: `A newer version of ${current.name} was saved on ${hostName}. Reopen it first.`,
+          });
+        }
+        if (source.inspectSetupPlan) {
+          const setupPlan = yield* tryAsync(() =>
+            source.inspectSetupPlan!(edit.id, edit.version),
+          ).pipe(Effect.orElseSucceed(() => null));
+          if (setupPlan) {
+            if (edit.approvedSetup) {
+              if (
+                edit.approvedSetup.appId !== setupPlan.appId ||
+                edit.approvedSetup.baseVersion !== setupPlan.baseVersion ||
+                edit.approvedSetup.planDigest !== setupPlan.planDigest
+              ) {
+                return yield* publishCurrentSnapshot(query.queryId, undefined, undefined, {
+                  reason: "approval_mismatch",
+                  detail: `Setup requirements for ${setupPlan.appName} changed. Review and confirm again.`,
+                });
+              }
+              source.approvePhoneSetup?.(
+                setupPlan.appId,
+                setupPlan.baseVersion,
+                setupPlan.planDigest,
+              );
+            } else {
+              return yield* publishCurrentSnapshot(query.queryId, undefined, {
+                setupPlan: {
+                  ...setupPlan,
+                  requiresMacApproval: edit.canApproveOnPhone !== true,
+                },
+              });
+            }
+          }
+        }
+        const { approvedSetup: _a, canApproveOnPhone: _c, ...clientEdit } = edit;
+        const result = yield* tryAsync(() => submit(clientEdit)).pipe(
+          Effect.orElseSucceed(() => ({
+            errorReason: "failed" as const,
+            errorDetail: `Could not reach ${hostName} to start this change.`,
+          })),
+        );
+        if (!result) {
+          return yield* publishCurrentSnapshot(query.queryId, undefined, undefined, {
+            reason: "unavailable",
+            detail: `Could not start editing ${current.name} on ${hostName}.`,
+          });
+        }
+        if ("errorReason" in result) {
+          return yield* publishCurrentSnapshot(query.queryId, undefined, undefined, {
+            reason: result.errorReason,
+            ...(result.errorDetail ? { detail: result.errorDetail } : {}),
+          });
+        }
+        return yield* publishCurrentSnapshot(query.queryId, undefined, result);
       }
       if (!query.open) return yield* publishCurrentSnapshot(query.queryId);
       const open = query.open;

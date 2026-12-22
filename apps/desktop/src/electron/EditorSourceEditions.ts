@@ -4584,6 +4584,17 @@ export function createEditorSourceEditions(
       confirm: (plan: EditorSetupPlan) => Promise<boolean>,
       signal?: AbortSignal,
     ) => serial(id, () => appManager(id).ensureTools(confirm, false, signal)),
+    inspectSetupPlan: (id: string) =>
+      serial(id, async () => {
+        let captured: EditorSetupPlan | null = null;
+        await appManager(id)
+          .ensureTools(async (plan) => {
+            captured = plan;
+            return false;
+          })
+          .catch(() => {});
+        return captured as EditorSetupPlan | null;
+      }),
     reviewNeedsTools: (id: string) => serial(id, () => appManager(id).reviewNeedsTools()),
     prepare: (id: string, signal?: AbortSignal) =>
       serial(id, () => appManager(id).prepare(signal), { signal }),

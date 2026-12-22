@@ -606,6 +606,12 @@ export function createSourceEditions(root: string, pin: string = t3Guest.revisio
     return clean;
   }
 
+  async function inspectSetupPlan(): Promise<T3SetupPlan | null> {
+    await initialize();
+    const state = await read();
+    return tools.plan(!(await checkout(state.active).prepared()));
+  }
+
   async function ensureTools(confirm: (plan: T3SetupPlan) => Promise<boolean>) {
     setupAllowed = false;
     await initialize();
@@ -1059,6 +1065,7 @@ export function createSourceEditions(root: string, pin: string = t3Guest.revisio
     }),
     reviewedUndo: async () => (await read()).reviewedUndo,
     applyReviewed: mutation((change: ReviewedChange) => applyReviewed(change)),
+    inspectSetupPlan: serial(inspectSetupPlan),
     ensureTools: mutation(ensureTools),
     reviewNeedsTools: serial(async () => {
       const { active } = await read();

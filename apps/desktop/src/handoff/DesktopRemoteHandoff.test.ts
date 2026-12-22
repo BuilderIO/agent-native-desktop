@@ -677,4 +677,293 @@ describe("DesktopRemoteHandoff", () => {
       }),
     ),
   );
+
+  it.effect(
+    "applies and undoes a reviewed mod on phone approval with zero Mac dialogs, keeps Mac dialog when permissions widen, and fails on version drift",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          let installed = false;
+          let baseVersion = "1.0.0";
+          const modVersion = "a".repeat(64);
+          const wideningVersion = "b".repeat(64);
+          const executed: Array<{ operation: string; modId: string }> = [];
+
+          const runtime: DesktopLauncherHandoffRuntime = {
+            t3Supported: true,
+            packages: {
+              ensure: async () => ({ url: "", version: "0.20.0", checkedAt: 1 }),
+              status: async () => ({ canRollback: false }),
+              rollback: async () => ({ url: "", version: "0.19.0", checkedAt: 1 }),
+            },
+            source: {
+              reviewedMods: async () => [
+                {
+                  id: `excalidraw:${modVersion}`,
+                  appId: "excalidraw",
+                  appName: "Excalidraw",
+                  modVersion,
+                  baseVersion,
+                  name: "Compact Toolbar",
+                  description: "Tighter toolbar spacing.",
+                  installed,
+                  canUndo: installed,
+                  widensPermissions: false,
+                },
+                {
+                  id: `excalidraw:${wideningVersion}`,
+                  appId: "excalidraw",
+                  appName: "Excalidraw",
+                  modVersion: wideningVersion,
+                  baseVersion,
+                  name: "Wide Mod",
+                  description: "Needs extra host permission.",
+                  installed: false,
+                  canUndo: false,
+                  widensPermissions: true,
+                },
+              ],
+              runReviewedMod: async (input) => {
+                executed.push({ operation: input.operation, modId: input.modId });
+                installed = input.operation === "install";
+              },
+              handle: async () => ({}),
+            },
+          };
+
+          const harness = yield* makeHarness({ dialogResponse: 1, runtime });
+
+          // 1. Apply reviewed mod with verified phone approval -> runs with zero Mac dialogs.
+          yield* Queue.offer(harness.requests, {
+            version: 1,
+            type: "requestDesktopHandoff",
+            requestId: "req-mod-apply",
+            targetKind: "reviewed_mod",
+            targetId: `excalidraw:${modVersion}`,
+            action: "install",
+            appId: "excalidraw",
+            modVersion,
+            baseVersion: "1.0.0",
+            phoneApproved: {
+              appId: "excalidraw",
+              modId: `excalidraw:${modVersion}`,
+              modVersion,
+              baseVersion: "1.0.0",
+            },
+          });
+          assert.equal(
+            (yield* Queue.take(harness.publishedStatuses)).snapshot.activeRequest?.stage,
+            "running",
+          );
+          const applied = yield* Queue.take(harness.publishedStatuses);
+          assert.equal(applied.snapshot.lastRequest?.stage, "completed");
+          assert.equal(harness.shownDialogs.length, 0);
+          assert.isTrue(installed);
+
+          // 2. Undo reviewed mod with verified phone approval -> runs with zero Mac dialogs.
+          yield* Queue.offer(harness.requests, {
+            version: 1,
+            type: "requestDesktopHandoff",
+            requestId: "req-mod-undo",
+            targetKind: "reviewed_mod",
+            targetId: `excalidraw:${modVersion}`,
+            action: "rollback",
+            appId: "excalidraw",
+            modVersion,
+            baseVersion: "1.0.0",
+            phoneApproved: {
+              appId: "excalidraw",
+              modId: `excalidraw:${modVersion}`,
+              modVersion,
+              baseVersion: "1.0.0",
+            },
+          });
+          assert.equal(
+            (yield* Queue.take(harness.publishedStatuses)).snapshot.activeRequest?.stage,
+            "running",
+          );
+          const undone = yield* Queue.take(harness.publishedStatuses);
+          assert.equal(undone.snapshot.lastRequest?.stage, "completed");
+          assert.equal(harness.shownDialogs.length, 0);
+          assert.isFalse(installed);
+
+          // 3. Permission-widening mod fails closed if phoneApproved is set, and requires Mac dialog without it.
+          yield* Queue.offer(harness.requests, {
+            version: 1,
+            type: "requestDesktopHandoff",
+            requestId: "req-mod-widening-phone",
+            targetKind: "reviewed_mod",
+            targetId: `excalidraw:${wideningVersion}`,
+            action: "install",
+            appId: "excalidraw",
+            modVersion: wideningVersion,
+            baseVersion: "1.0.0",
+            phoneApproved: {
+              appId: "excalidraw",
+              modId: `excalidraw:${wideningVersion}`,
+              modVersion: wideningVersion,
+              baseVersion: "1.0.0",
+            },
+          });
+          const wideningBlocked = yield* Queue.take(harness.publishedStatuses);
+          assert.equal(wideningBlocked.snapshot.lastRequest?.stage, "failed");
+          assert.equal(harness.shownDialogs.length, 0);
+
+          yield* Queue.offer(harness.requests, {
+            version: 1,
+            type: "requestDesktopHandoff",
+            requestId: "req-mod-widening-mac",
+            targetKind: "reviewed_mod",
+            targetId: `excalidraw:${wideningVersion}`,
+            action: "install",
+            appId: "excalidraw",
+            modVersion: wideningVersion,
+            baseVersion: "1.0.0",
+          });
+          assert.equal(
+            (yield* Queue.take(harness.publishedStatuses)).snapshot.activeRequest?.stage,
+            "awaiting_approval",
+          );
+          const declined = yield* Queue.take(harness.publishedStatuses);
+          assert.equal(declined.snapshot.lastRequest?.stage, "declined");
+          assert.equal(harness.shownDialogs.length, 1);
+
+          // 4. Base version drift fails closed without executing.
+          baseVersion = "2.0.0";
+          yield* Queue.offer(harness.requests, {
+            version: 1,
+            type: "requestDesktopHandoff",
+            requestId: "req-mod-drift",
+            targetKind: "reviewed_mod",
+            targetId: `excalidraw:${modVersion}`,
+            action: "install",
+            appId: "excalidraw",
+            modVersion,
+            baseVersion: "1.0.0",
+            phoneApproved: {
+              appId: "excalidraw",
+              modId: `excalidraw:${modVersion}`,
+              modVersion,
+              baseVersion: "1.0.0",
+            },
+          });
+          const drifted = yield* Queue.take(harness.publishedStatuses);
+          assert.equal(drifted.snapshot.lastRequest?.stage, "failed");
+          assert.equal(executed.length, 2);
+        }),
+      ),
+  );
+
+  it.effect(
+    "pushes snapshot updates on edition change, advertises data-driven canEdit for Excalidraw, and gates setup plans on phone approval",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          let editionListener: (() => void) | undefined;
+          let excalidrawVersion = "v1";
+          const approvedSetups: string[] = [];
+          const startedEdits: string[] = [];
+          const plan = {
+            appId: "excalidraw",
+            appName: "Excalidraw",
+            baseVersion: "v1",
+            tools: ["Node.js"],
+            downloadBytes: 25_000_000,
+            diskGB: 1,
+            planDigest: "d".repeat(64),
+          };
+
+          const runtime: DesktopLauncherHandoffRuntime = {
+            t3Supported: true,
+            packages: {
+              ensure: async () => ({ url: "", version: "0.20.0", checkedAt: 1 }),
+              status: async () => ({ canRollback: false }),
+              rollback: async () => ({ url: "", version: "0.19.0", checkedAt: 1 }),
+            },
+            source: {
+              phoneApps: {
+                list: async () => [
+                  {
+                    id: "excalidraw",
+                    name: "Excalidraw",
+                    version: excalidrawVersion,
+                    canEdit: true,
+                  },
+                ],
+                open: async () => {},
+                dispose: () => {},
+              },
+              onEditionChange: (listener) => {
+                editionListener = listener;
+                return () => {
+                  editionListener = undefined;
+                };
+              },
+              inspectSetupPlan: async (id) => (id === "excalidraw" ? plan : null),
+              approvePhoneSetup: (appId, baseVersion, planDigest) => {
+                approvedSetups.push(`${appId}:${baseVersion}:${planDigest}`);
+              },
+              editApp: async (input) => {
+                startedEdits.push(`${input.id}:${input.prompt}`);
+                return { threadId: "excalidraw-chat", messageId: "msg-1" };
+              },
+              handle: async () => ({}),
+            },
+          };
+
+          const harness = yield* makeHarness({ dialogResponse: 1, runtime });
+
+          // 1. Status reports pushesUpdates: true and data-driven canEdit: true for Excalidraw.
+          yield* Queue.offer(harness.statusQueries, {
+            version: 1,
+            type: "queryDesktopHandoffStatus",
+            queryId: "q-apps",
+          });
+          const status = yield* Queue.take(harness.publishedStatuses);
+          assert.isTrue(status.snapshot.pushesUpdates);
+          assert.equal(status.snapshot.phoneApps?.[0]?.id, "excalidraw");
+          assert.isTrue(status.snapshot.phoneApps?.[0]?.canEdit);
+
+          // 2. Edition change pushes updated version automatically without a query.
+          excalidrawVersion = "v2";
+          editionListener?.();
+          const pushed = yield* Queue.take(harness.publishedStatuses);
+          assert.equal(pushed.snapshot.phoneApps?.[0]?.version, "v2");
+
+          // 3. Edit with unapproved setup plan returns setupPlan without dispatching editApp.
+          excalidrawVersion = "v1";
+          yield* Queue.offer(harness.statusQueries, {
+            version: 1,
+            type: "queryDesktopHandoffStatus",
+            queryId: "q-setup-plan",
+            edit: { id: "excalidraw", version: "v1", prompt: "Fix contrast" },
+          });
+          const setupReport = yield* Queue.take(harness.publishedStatuses);
+          assert.equal(setupReport.chat?.setupPlan?.planDigest, plan.planDigest);
+          assert.equal(startedEdits.length, 0);
+
+          // 4. Edit with verified phone approval approves setup in memory and dispatches editApp with zero dialogs.
+          yield* Queue.offer(harness.statusQueries, {
+            version: 1,
+            type: "queryDesktopHandoffStatus",
+            queryId: "q-setup-approved",
+            edit: {
+              id: "excalidraw",
+              version: "v1",
+              prompt: "Fix contrast",
+              approvedSetup: {
+                appId: "excalidraw",
+                baseVersion: "v1",
+                planDigest: plan.planDigest,
+              },
+            },
+          });
+          const editReport = yield* Queue.take(harness.publishedStatuses);
+          assert.equal(editReport.chat?.threadId, "excalidraw-chat");
+          assert.deepEqual(approvedSetups, [`excalidraw:v1:${plan.planDigest}`]);
+          assert.deepEqual(startedEdits, ["excalidraw:Fix contrast"]);
+          assert.equal(harness.shownDialogs.length, 0);
+        }),
+      ),
+  );
 });
