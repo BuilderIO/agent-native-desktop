@@ -15,6 +15,7 @@ import { prepareEditorSource, sourceEditor } from "./editorFeatureRequest";
 import { activeEditorChat } from "./library";
 import { hasSource, source } from "./sourceClient";
 import {
+  backgroundSourceOwner,
   isBackgroundSourceTurn,
   preparedSourceCheckout,
   preparedSourceWorkspace,
@@ -126,9 +127,10 @@ export async function prepareAttachedSource(
   visible: () => boolean,
 ) {
   const { appId, projectId, runId, messageId } = input;
-  const background = isBackgroundSourceTurn(ref, appId);
+  const background = isBackgroundSourceTurn(ref, appId, messageId);
   const attached = attachedAppTurn(ref, appId, runId, input.operation, background);
   const key = scopedThreadKey(ref);
+  const expectedBaseVersion = background ? backgroundSourceOwner(key)?.expectedVersion : undefined;
   const project = { environmentId: ref.environmentId, projectId };
   const root = readProject(project)?.workspaceRoot;
   // Setup can take minutes. Looking at another window or chat meanwhile is not a reason to drop
@@ -164,6 +166,7 @@ export async function prepareAttachedSource(
       true,
       key,
       background,
+      expectedBaseVersion,
     ).catch(() => "failed" as const);
     if (typeof prepared === "string") {
       const result = { reason: prepared };

@@ -44,6 +44,7 @@ async function saveSourceDraft(
   chatSave?: ChatSave,
   request = source,
   onFailure?: (error: unknown) => void,
+  background = false,
 ): Promise<{ changeId: string } | { rejected: boolean; detail: string }> {
   try {
     const reply = await request({
@@ -52,6 +53,8 @@ async function saveSourceDraft(
       workspace,
       reviewedPatch,
       ...(chatSave && { chatSave }),
+      ...(background && { background: true }),
+      ...(owner && { ownerMessageId: owner }),
     });
     if (!reply.applied) throw new Error("The change was not applied.");
   } catch (error) {
@@ -80,11 +83,17 @@ async function saveSourceDraft(
 }
 
 // The patch must still hash to the digest that was checked.
-export async function readReview(id: string, workspace: string, digest: string) {
+export async function readReview(
+  id: string,
+  workspace: string,
+  digest: string,
+  background = false,
+) {
   const { patch } = await source({
     action: id === "t3" ? "review" : "editorReview",
     id,
     workspace,
+    ...(background && { background: true }),
   });
   if (!patch) return;
   const bytes = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(patch));
@@ -111,10 +120,11 @@ export function runningSourceBuild(id: string, workspace: string) {
 export async function buildSourceEdits(
   id: string,
   workspace: string,
-  expected?: string,
-  owner?: string,
-  chatSave?: ChatSave,
-  stillCurrent: () => boolean = () => true,
+  expected: string | undefined,
+  owner: string | undefined,
+  chatSave: ChatSave | undefined,
+  stillCurrent: () => boolean,
+  background = false,
 ): Promise<SourceBuild> {
   const key = JSON.stringify([id, workspace]);
   for (let running = building.get(key); running; running = building.get(key)) {
@@ -130,10 +140,20 @@ export async function buildSourceEdits(
     if (!current) return { applied: false, reason: "failed" };
     if (expected !== undefined && current !== expected)
       return { applied: false, reason: "changed" };
-    const patch = await readReview(id, workspace, current).catch(() => undefined);
+    const patch = await readReview(id, workspace, current, background).catch(() => undefined);
     if (!stillCurrent()) return { applied: false, reason: "stale" };
     if (!patch) return { applied: false, reason: "changed" };
-    const saved = await saveSourceDraft(id, workspace, patch, current, owner, chatSave);
+    const saved = await saveSourceDraft(
+      id,
+      workspace,
+      patch,
+      current,
+      owner,
+      chatSave,
+      source,
+      undefined,
+      background,
+    );
     if ("changeId" in saved) {
       const result: SourceBuild = { applied: true, changeId: saved.changeId, owner };
       recordTurnSaveReceipt(owner, {

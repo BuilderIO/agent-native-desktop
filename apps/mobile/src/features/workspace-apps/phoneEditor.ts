@@ -8,12 +8,20 @@ export type PhoneEditorTarget = {
   readonly appName: string;
   readonly openedVersion: string;
   readonly latestVersion: string;
+  readonly savedByMessageId?: string;
   readonly canEdit: boolean;
   readonly online: boolean;
   readonly reopen: () => void;
 };
 
-export type PhoneEditPhase = "idle" | "sending" | "working" | "saved" | "failed";
+export type PhoneEditPhase =
+  | "idle"
+  | "sending"
+  | "working"
+  | "saved"
+  | "no_save"
+  | "waiting_input"
+  | "failed";
 
 export type PhoneEditNextStep = "retry" | "reopen" | "open_chat" | "none";
 
@@ -29,11 +37,20 @@ export type PhoneEditSession = {
   readonly prompt?: string;
   readonly threadId?: string;
   readonly messageId?: string;
-  readonly startedAt?: number;
   readonly baseVersion?: string;
   readonly savedVersion?: string;
+  readonly summary?: string | null;
   readonly error?: PhoneEditError | null;
 };
+
+/** Single capability predicate shared by the bottom bar and edit drawer: live target always wins. */
+export function isMacAppEditable(
+  target: PhoneEditorTarget | undefined,
+  fallbackCanEdit: boolean | undefined,
+): boolean {
+  if (target !== undefined) return target.canEdit === true;
+  return fallbackCanEdit === true;
+}
 
 const targets = new Map<string, PhoneEditorTarget>();
 const sessions = new Map<string, PhoneEditSession>();
@@ -102,6 +119,27 @@ export function ensurePhoneEditRequestId(key: string, prompt?: string): string {
   return requestId;
 }
 
+/** Records the attempted prompt and requestId before validation so Try again never repeats an earlier prompt. */
+export function recordPhoneEditAttempt(
+  key: string,
+  input: {
+    readonly requestId: string;
+    readonly prompt: string;
+    readonly baseVersion?: string;
+  },
+) {
+  const current = sessions.get(key);
+  sessions.set(key, {
+    ...(current ?? { phase: "idle" }),
+    requestId: input.requestId,
+    prompt: input.prompt,
+    ...(input.baseVersion !== undefined ? { baseVersion: input.baseVersion } : {}),
+    summary: null,
+    error: null,
+  });
+  emit();
+}
+
 export function beginPhoneEditSend(
   key: string,
   input: {
@@ -117,6 +155,7 @@ export function beginPhoneEditSend(
     requestId: input.requestId,
     prompt: input.prompt,
     baseVersion: input.baseVersion,
+    summary: null,
     error: null,
   });
   emit();
@@ -137,8 +176,8 @@ export function markPhoneEditWorking(
     requestId: newRequestId(),
     threadId: input.threadId,
     ...(input.messageId ? { messageId: input.messageId } : {}),
-    startedAt: Date.now(),
     baseVersion: input.baseVersion,
+    summary: null,
     error: null,
   });
   emit();
@@ -149,20 +188,24 @@ export function failPhoneEditSend(key: string, error: PhoneEditError) {
   sessions.set(key, {
     ...(current ?? { requestId: newRequestId() }),
     phase: "failed",
+    summary: null,
     error,
   });
   emit();
 }
 
-export function markPhoneEditSaved(key: string, savedVersion: string) {
+/** Credits "Saved" only when the Mac confirms this phone edit's exact messageId saved the new version. */
+export function markPhoneEditSaved(key: string, savedVersion: string, savedByMessageId?: string) {
   const current = sessions.get(key);
   if (!current) return;
   if (current.phase !== "working" && current.phase !== "sending") return;
   if (current.baseVersion === savedVersion) return;
+  if (!current.messageId || savedByMessageId !== current.messageId) return;
   sessions.set(key, {
     ...current,
     phase: "saved",
     savedVersion,
+    summary: null,
     error: null,
   });
   emit();
@@ -173,10 +216,12 @@ export function notePhoneEditReopened(key: string, openedVersion: string) {
   if (!current) return;
   if (current.phase === "saved" || current.error?.reason === "version_changed") {
     sessions.set(key, {
-      ...current,
       phase: "idle",
+      requestId: newRequestId(),
+      ...(current.threadId ? { threadId: current.threadId } : {}),
       baseVersion: openedVersion,
       savedVersion: openedVersion,
+      summary: null,
       error: null,
     });
     emit();
@@ -185,22 +230,61 @@ export function notePhoneEditReopened(key: string, openedVersion: string) {
 
 export function notePhoneEditStopped(key: string) {
   const current = sessions.get(key);
-  if (!current || current.phase !== "working") return;
+  if (!current || (current.phase !== "working" && current.phase !== "waiting_input")) return;
   sessions.set(key, {
     ...current,
     phase: "idle",
+    summary: null,
     error: null,
   });
   emit();
 }
 
-export function notePhoneEditTurnSettled(key: string, error?: PhoneEditError) {
+export type PhoneEditRunOutcome =
+  | { readonly kind: "waiting_input"; readonly summary?: string }
+  | { readonly kind: "no_save"; readonly summary?: string }
+  | { readonly kind: "stopped" }
+  | { readonly kind: "failed"; readonly error: PhoneEditError };
+
+export function notePhoneEditRunOutcome(key: string, outcome: PhoneEditRunOutcome) {
   const current = sessions.get(key);
-  if (!current || current.phase !== "working") return;
+  if (!current || (current.phase !== "working" && current.phase !== "waiting_input")) return;
+  if (outcome.kind === "waiting_input") {
+    if (current.phase === "waiting_input" && current.summary === (outcome.summary ?? null)) return;
+    sessions.set(key, {
+      ...current,
+      phase: "waiting_input",
+      summary: outcome.summary ?? null,
+      error: null,
+    });
+    emit();
+    return;
+  }
+  if (outcome.kind === "no_save") {
+    sessions.set(key, {
+      ...current,
+      phase: "no_save",
+      summary: outcome.summary ?? null,
+      error: null,
+    });
+    emit();
+    return;
+  }
+  if (outcome.kind === "stopped") {
+    sessions.set(key, {
+      ...current,
+      phase: "idle",
+      summary: null,
+      error: null,
+    });
+    emit();
+    return;
+  }
   sessions.set(key, {
     ...current,
-    phase: error ? "failed" : "idle",
-    error: error ?? null,
+    phase: "failed",
+    summary: null,
+    error: outcome.error,
   });
   emit();
 }

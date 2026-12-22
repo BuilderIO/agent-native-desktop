@@ -225,6 +225,10 @@ export function useThreadShell(ref: ScopedThreadRef | null): EnvironmentThreadSh
   );
 }
 
+export function useThreadDetail(ref: ScopedThreadRef | null): EnvironmentThread | null {
+  return useAtomValue(ref === null ? EMPTY_THREAD_ATOM : environmentThreadDetails.threadAtom(ref));
+}
+
 /** Streaming timestamps, item counts, and the latest message can be stale during a run. */
 export function useQuietThreadShell(ref: ScopedThreadRef | null): EnvironmentThreadShell | null {
   return useAtomValue(

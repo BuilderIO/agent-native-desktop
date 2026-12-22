@@ -212,6 +212,7 @@ vi.mock("../../components/ui/useControlTheme", () => ({
 
 vi.mock("../../state/entities", () => ({
   useThreadShell: () => null,
+  useThreadDetail: () => null,
 }));
 
 vi.mock("../../state/threads", () => ({

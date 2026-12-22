@@ -678,96 +678,96 @@ describe("DesktopRemoteHandoff", () => {
     ),
   );
 
-  it.effect("exposes data-driven canEdit, pushes on edition changes, and reports structured edit errors", () =>
-    Effect.scoped(
-      Effect.gen(function* () {
-        let version = "v1";
-        let notifyEdition: (() => void) | undefined;
-        let receivedPrompt: string | undefined;
-        const runtime: DesktopLauncherHandoffRuntime = {
-          t3Supported: true,
-          packages: {
-            ensure: async () => ({ url: "", version: "", checkedAt: 0 }),
-            status: async () => ({ canRollback: false }),
-            rollback: async () => ({ url: "", version: "", checkedAt: 0 }),
-          },
-          source: {
-            handle: async () => ({}),
-            onEditionChange: (listener) => {
-              notifyEdition = listener;
-              return () => {
-                notifyEdition = undefined;
-              };
+  it.effect(
+    "exposes data-driven canEdit, pushes on edition changes, and reports structured edit errors",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          let version = "v1";
+          let notifyEdition: (() => void) | undefined;
+          let receivedPrompt: string | undefined;
+          const runtime: DesktopLauncherHandoffRuntime = {
+            t3Supported: true,
+            packages: {
+              ensure: async () => ({ url: "", version: "", checkedAt: 0 }),
+              status: async () => ({ canRollback: false }),
+              rollback: async () => ({ url: "", version: "", checkedAt: 0 }),
             },
-            phoneApps: {
-              list: async () => [
-                { id: "excalidraw", name: "Excalidraw", version, canEdit: true, needsMac: false },
-                { id: "readonly-app", name: "Readonly", version: "r1", needsMac: false },
-              ],
-              open: async () => ({ launchId: "launch-1" }),
-              serve: async () => new Response("ok"),
+            source: {
+              handle: async () => ({}),
+              onEditionChange: (listener) => {
+                notifyEdition = listener;
+                return () => {
+                  notifyEdition = undefined;
+                };
+              },
+              phoneApps: {
+                list: async () => [
+                  { id: "excalidraw", name: "Excalidraw", version, canEdit: true, needsMac: false },
+                  { id: "readonly-app", name: "Readonly", version: "r1", needsMac: false },
+                ],
+                open: async () => {},
+                dispose: () => {},
+              },
+              editApp: async (input) => {
+                receivedPrompt = input.prompt;
+                return { threadId: "thread-excalidraw", messageId: "msg-1" };
+              },
             },
-            editApp: async (input) => {
-              receivedPrompt = input.prompt;
-              return { threadId: "thread-excalidraw", messageId: "msg-1" };
+          };
+
+          const harness = yield* makeHarness({ dialogResponse: 0, runtime });
+
+          yield* Queue.offer(harness.statusQueries, {
+            version: 1,
+            type: "queryDesktopHandoffStatus",
+            queryId: "q-list",
+          });
+          const listed = yield* Queue.take(harness.publishedStatuses);
+          assert.isTrue(listed.snapshot.pushesUpdates);
+          assert.isTrue(listed.snapshot.phoneApps?.find((app) => app.id === "excalidraw")?.canEdit);
+          assert.isUndefined(
+            listed.snapshot.phoneApps?.find((app) => app.id === "readonly-app")?.canEdit,
+          );
+
+          // Editing with a stale version returns structured version_changed error.
+          yield* Queue.offer(harness.statusQueries, {
+            version: 1,
+            type: "queryDesktopHandoffStatus",
+            queryId: "q-stale",
+            edit: { id: "excalidraw", version: "v0", prompt: "make canvas warmer" },
+          });
+          const stale = yield* Queue.take(harness.publishedStatuses);
+          assert.equal(stale.editError?.reason, "version_changed");
+          assert.isUndefined(receivedPrompt);
+
+          // Editing Excalidraw with matching version succeeds cleanly.
+          yield* Queue.offer(harness.statusQueries, {
+            version: 1,
+            type: "queryDesktopHandoffStatus",
+            queryId: "q-edit",
+            edit: {
+              id: "excalidraw",
+              version: "v1",
+              prompt: "make canvas warmer",
+              requestId: "req-1",
+              viewport: { theme: "dark", width: 390, height: 844 },
             },
-          },
-        };
+          });
+          const edited = yield* Queue.take(harness.publishedStatuses);
+          assert.equal(edited.chat?.threadId, "thread-excalidraw");
+          assert.equal(edited.chat?.messageId, "msg-1");
+          assert.equal(receivedPrompt, "make canvas warmer");
 
-        const harness = yield* makeHarness({ dialogResponse: 0, runtime });
-
-        yield* Queue.offer(harness.statusQueries, {
-          version: 1,
-          type: "queryDesktopHandoffStatus",
-          queryId: "q-list",
-        });
-        const listed = yield* Queue.take(harness.publishedStatuses);
-        assert.isTrue(listed.snapshot.pushesUpdates);
-        assert.isTrue(
-          listed.snapshot.phoneApps?.find((app) => app.id === "excalidraw")?.canEdit,
-        );
-        assert.isUndefined(
-          listed.snapshot.phoneApps?.find((app) => app.id === "readonly-app")?.canEdit,
-        );
-
-        // Editing with a stale version returns structured version_changed error.
-        yield* Queue.offer(harness.statusQueries, {
-          version: 1,
-          type: "queryDesktopHandoffStatus",
-          queryId: "q-stale",
-          edit: { id: "excalidraw", version: "v0", prompt: "make canvas warmer" },
-        });
-        const stale = yield* Queue.take(harness.publishedStatuses);
-        assert.equal(stale.editError?.reason, "version_changed");
-        assert.isUndefined(receivedPrompt);
-
-        // Editing Excalidraw with matching version succeeds cleanly.
-        yield* Queue.offer(harness.statusQueries, {
-          version: 1,
-          type: "queryDesktopHandoffStatus",
-          queryId: "q-edit",
-          edit: {
-            id: "excalidraw",
-            version: "v1",
-            prompt: "make canvas warmer",
-            requestId: "req-1",
-            viewport: { theme: "dark", width: 390, height: 844 },
-          },
-        });
-        const edited = yield* Queue.take(harness.publishedStatuses);
-        assert.equal(edited.chat?.threadId, "thread-excalidraw");
-        assert.equal(edited.chat?.messageId, "msg-1");
-        assert.equal(receivedPrompt, "make canvas warmer");
-
-        // Saving a new edition pushes an updated snapshot without polling.
-        version = "v2";
-        notifyEdition?.();
-        const pushed = yield* Queue.take(harness.publishedStatuses);
-        assert.equal(
-          pushed.snapshot.phoneApps?.find((app) => app.id === "excalidraw")?.version,
-          "v2",
-        );
-      }),
-    ),
+          // Saving a new edition pushes an updated snapshot without polling.
+          version = "v2";
+          notifyEdition?.();
+          const pushed = yield* Queue.take(harness.publishedStatuses);
+          assert.equal(
+            pushed.snapshot.phoneApps?.find((app) => app.id === "excalidraw")?.version,
+            "v2",
+          );
+        }),
+      ),
   );
 });
