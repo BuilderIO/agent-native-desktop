@@ -1,8 +1,12 @@
 import { afterEach, expect, it, vi } from "vite-plus/test";
 
 // The library is reimported with a fresh storage fixture for each test. Keep
-// the live shortcut dispatcher and composer state out of these Store tests.
+// the live shortcut dispatcher, composer state and telemetry out of these Store tests.
 vi.mock("~/shortcuts/dispatcher", () => ({ dispatchMenuAction: vi.fn() }));
+vi.mock("~/lib/analytics", () => ({
+  trackDesktopEvent: vi.fn(),
+  classifyErrorCategory: () => "unknown",
+}));
 vi.mock("~/lib/utils", () => {
   let target = 0;
   return { randomUUID: () => `00000000-0000-4000-8000-${String(++target).padStart(12, "0")}` };
