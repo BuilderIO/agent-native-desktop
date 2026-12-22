@@ -1,6 +1,23 @@
 {
   "6e7798289862fb9f": "Agent-Native failed to start",
   "eb7a98801da6a8d7": "Этот домашний каталог T3 недоступен",
+  "a296e790f9a214aa": ["Переключиться на ", ["requestedApp"], "?"],
+  "0ce4afa127b42905": [
+    "При переключении ",
+    ["runningApp"],
+    " будет закрыто. Команды в локальных терминалах остановятся, а работающие агенты могут быть прерваны."
+  ],
+  "ca6445ddae9080f7": ["Переключиться на ", ["requestedApp"]],
+  "744985ab3a0d1e4e": "Отмена",
+  "a1f25b9eb19f653d": ["Не удалось переключиться на ", ["requestedApp"]],
+  "e596d72661bcd5cc": "Убедитесь, что приложение по-прежнему установлено и у вас есть разрешение на его запуск.",
+  "bc6141a0927f0417": [
+    "После этого сообщения ",
+    ["runningApp"],
+    " будет закрыто. Чтобы продолжить, откройте ",
+    ["requestedApp"],
+    " вручную."
+  ],
   "ba9ba992a9dd6fe7": "Введите корневой URL работающего сервера разработки Agent-Native на этом устройстве, в локальной сети или в сети Tailscale.",
   "be9c862bf6362cf6": "Укажите полный путь к папке сборки с файлом index.html.",
   "2fcf62b16083c240": "Не удалось сохранить выбор интерфейса",
@@ -30,25 +47,21 @@
     ["percent"],
     "%). Agent-Native restarts when the download is done."
   ],
-  "bf2b26aeee1552f1": [
-    "Версия ",
-    ["version"],
-    " корректно запускалась на этом компьютере. Скачайте и установите её, чтобы вернуться."
-  ],
-  "518893f91e445430": ["Скачать ", ["version"]],
-  "60372d4553a730fd": "Скачайте другую версию со страницы релизов.",
+  "542df728e6d87def": "Проверьте наличие обновлений на странице релизов.",
   "c53bda742e62e95f": "Открыть релизы",
   "43eb2be2f6cb00e2": "Your organization's managed policy stopped Agent-Native from starting. Send the details below to your IT administrator.",
-  "fa395b40c1f9ac76": "Agent-Native could not start",
-  "2a1bb6d6e945a5e9": "Копировать подробности",
-  "36376190a4b2e0fa": "Выйти",
-  "8ac85f6f6b935f15": "Сервер ничего не вывел.",
+  "4b99117c06a10209": ["Версия ", ["version"], ". Логи: ", ["logDir"]],
   "fd6c3037c1484342": [
     "Version ",
     ["version"],
     ". Agent-Native tries again in the background. Logs: ",
     ["logDir"]
   ],
+  "fa395b40c1f9ac76": "Agent-Native could not start",
+  "2a1bb6d6e945a5e9": "Копировать подробности",
+  "36376190a4b2e0fa": "Выйти",
+  "8ac85f6f6b935f15": "Сервер ничего не вывел.",
+  "c4fc0f01a6e1b9b7": "This version of Agent-Native does not support the database’s migration history. Use the build that last wrote to the database or install a compatible update.",
   "4f12f349194f1c68": "Бэкенд WSL по-прежнему недоступен",
   "84ebfe7e8d93b403": "Agent-Native will use the Windows backend for this launch and retry WSL the next time the app starts.",
   "1d2cdba7f33a334f": "Не удалось запустить бэкенд WSL",
@@ -95,7 +108,6 @@
   "e517ca2967cb647d": "The source and build files need about 6 GB of free space during setup.",
   "0f6ee725a316b65e": "Your current version stays available if setup fails.",
   "c3d8d2c3bec5635f": "Set up",
-  "744985ab3a0d1e4e": "Отмена",
   "b74b141e71fad6b6": ["Set up ", ["name"], " for source editing?"],
   "9f657372840b193e": [
     "The source checkout and build cache need about ",
@@ -277,21 +289,5 @@
   "47e42d183b693f86": "Allow once",
   "73b20759b4476933": "A local process requested this change through the Claude Desktop connector.",
   "a99041bf11de0677": "Конфигурация десктопа",
-  "4188ef53a7b02ef1": "Изображения",
-  "a296e790f9a214aa": ["Переключиться на ", ["requestedApp"], "?"],
-  "0ce4afa127b42905": [
-    "При переключении ",
-    ["runningApp"],
-    " будет закрыто. Команды в локальных терминалах остановятся, а работающие агенты могут быть прерваны."
-  ],
-  "ca6445ddae9080f7": ["Переключиться на ", ["requestedApp"]],
-  "a1f25b9eb19f653d": ["Не удалось переключиться на ", ["requestedApp"]],
-  "e596d72661bcd5cc": "Убедитесь, что приложение по-прежнему установлено и у вас есть разрешение на его запуск.",
-  "bc6141a0927f0417": [
-    "После этого сообщения ",
-    ["runningApp"],
-    " будет закрыто. Чтобы продолжить, откройте ",
-    ["requestedApp"],
-    " вручную."
-  ]
+  "4188ef53a7b02ef1": "Изображения"
 }

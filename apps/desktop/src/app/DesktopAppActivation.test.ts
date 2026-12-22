@@ -45,8 +45,8 @@ function request(requestId: string, platform: NodeJS.Platform): DesktopAppActiva
 
 function startOkServer(
   target: ReturnType<typeof makeTarget>,
-  platform: NodeJS.Platform,
   userId: number | undefined,
+  platform: NodeJS.Platform,
 ) {
   return startDesktopAppControlServer({
     ...target,
@@ -93,8 +93,8 @@ describe("desktop app control server", () => {
       yield* Effect.promise(async () => {
         const root = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "t3-app-takeover-test-"));
         const target = makeTarget(NodePath.join(root, "userdata"), platform, userId);
-        const older = await startOkServer(target, platform, userId);
-        await startOkServer(target, platform, userId);
+        const older = await startOkServer(target, userId, platform);
+        await startOkServer(target, userId, platform);
 
         await older.close();
 
