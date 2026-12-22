@@ -7,6 +7,7 @@ import type { ButtonProps } from "../../components/ui/Button";
 import type { Preferences } from "../../persistence/mobile-preferences";
 import { catalogEditors, LauncherCatalog, type LauncherTab } from "./LauncherCatalog";
 import { editorApp } from "./editorCompanion";
+import { phoneEditorTarget } from "./phoneEditor";
 import { getAppBackgroundColor, hasDarkStatusBackground } from "./appViewSurface";
 import { LauncherEditor, LauncherEditorScreen } from "./LauncherEditorScreen";
 
@@ -532,7 +533,10 @@ it("opens only a confirmed saved Mac build, follows later saves and never falls 
     expect(container.querySelector("[data-phone]")).toBeTruthy();
     mockMacHandoff.phoneApps = [{ ...macApp, version: "saved-b" }];
     await render();
-    expect(container.textContent).toContain("Reopen with latest changes");
+    expect(phoneEditorTarget(editorApp({ id: "t3", macId }).baseUrl)).toMatchObject({
+      openedVersion: "saved-a",
+      latestVersion: "saved-b",
+    });
     expect(mockMacHandoff.open).toHaveBeenCalledTimes(1);
     await act(async () => root.render(null));
     await render();
