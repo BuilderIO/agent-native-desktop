@@ -31,15 +31,18 @@ function MacSync({ mac }: { readonly mac: PairedMacDestination }) {
         ...(snapshot.customizableApps ? { customizableApps: snapshot.customizableApps } : {}),
       }
     : null;
-  const changed =
-    loaded && report !== null && recordMac(library, mac.environmentId, report) !== library;
+  // Names the unsaved report, so a second one arriving while the first is being saved is saved too.
+  const unsaved =
+    loaded && report !== null && recordMac(library, mac.environmentId, report) !== library
+      ? JSON.stringify(report)
+      : null;
   const persist = useEffectEvent(() => {
     if (report) void update((value) => recordMac(value, mac.environmentId, report));
   });
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Persists what the Mac reports, so Home can show it while the Mac sleeps.
   useEffect(() => {
-    if (changed) persist();
-  }, [changed]);
+    if (unsaved) persist();
+  }, [unsaved]);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Desktop saves can happen while this client is suspended.
   useEffect(() => {
     if (!mac.online) return;

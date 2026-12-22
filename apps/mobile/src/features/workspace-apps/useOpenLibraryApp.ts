@@ -1,6 +1,6 @@
 import { useGT } from "gt-react-native";
-import { Alert } from "react-native";
 
+import * as Dialog from "../../components/ui/Dialog";
 import type { LibraryApp, MacCopy } from "./macLibrary";
 import { useLibrary } from "./useLibrary";
 import { useOpenEditor } from "./useOpenEditor";
@@ -15,7 +15,7 @@ export function useOpenLibraryApp() {
       openEditor({ id: app.id, macId: copy.environmentId, macApp: copy.app });
     if (app.source.kind === "mac") return openCopy(app.source);
     if (app.source.kind !== "choose") return openEditor({ id: app.id });
-    Alert.alert(app.name, gt`Which Mac?`, [
+    Dialog.alert(app.name, gt`Which Mac?`, [
       ...app.copies.map((copy) => ({
         text: copy.macName,
         onPress: () => {
