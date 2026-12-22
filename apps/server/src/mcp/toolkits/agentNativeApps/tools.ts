@@ -20,6 +20,7 @@ import {
   EditorSceneUpdateRequest,
   EditorSelectionEdit,
   EditorContent,
+  canvasCreationTypes,
   ActionReceipt,
   AppUpdateSuggestion,
   WorkspaceAppPaneResult,
@@ -406,8 +407,7 @@ export const AppImageToolkit = Toolkit.make(AppScreenshotTool, ApplySourceTool);
 
 const CreateContentTool = Tool.make("agent_native_create_content", {
   ...shared,
-  description:
-    "Create editable objects in visible side chat. One ordered batch per current createTarget. At most 64 unframed or 63 layers per frame, 192 total. Never guess, retry, edit source or substitute files. Excalidraw adds to this board. Arrows use signed width,height deltas from x,y. Set placement anchor type and side to center beside a unique shape. Coordinates then arrange only the batch. Only FigCraft takes frames. Space them apart beside existing art. Use name,x,y,width,height,color then frame-local layers. Name frames and optionally their layers only. No arrows with frames. Frame rectangles and ellipses accept imageRef UUIDs from metadata.imageRefs. Unframed opens a new FigCraft or PhotoCraft document. WordCraft, DeckCraft and GridCraft take no new content. Rectangles, ellipses, diamonds, triangles (Excalidraw only) and text need positive sizes. Integer pixels in 4096×4096, #RRGGBB color. Use separate text (1-512 chars). For an editable code window (Excalidraw with the Code window mod only), create codeWindow {language,title?,code} with x,y,width, height 1 and color #000000 (ignored), one per call, alone in its batch, no placement, never as shapes. Success only on applied=true.",
+  description: `Create editable objects in visible side chat. Use one batch per current createTarget. Follow its type list. Excalidraw supports ${canvasCreationTypes("excalidraw").join(", ")}. FigCraft supports ${canvasCreationTypes("figcraft").join(", ")}. PhotoCraft supports ${canvasCreationTypes("photocraft").join(", ")}. Explain unsupported requests. Never guess, retry, edit source or substitute files. At most 64 unframed or 63 layers per frame, 192 total. Excalidraw adds to this board. Arrows use signed width,height deltas from x,y. Only in Excalidraw, set placement anchor type and side to center beside a unique shape. Coordinates then arrange only the batch. For FigCraft frames, space them apart beside existing art. Use name,x,y,width,height,color then frame-local layers. Name frames and optionally their layers only. Frame rectangles and ellipses accept imageRef UUIDs from metadata.imageRefs. Unframed opens a new FigCraft or PhotoCraft document. WordCraft, DeckCraft and GridCraft take no new content. Except for arrows, use positive sizes. Circles are equal-width and height ellipses. Integer pixels in 4096×4096, #RRGGBB color. Use separate text (1-512 chars). For an editable code window (only if codeWindow is listed for this target), create codeWindow {language,title?,code} with x,y,width, height 1 and color #000000 (ignored), one per call, alone in its batch, no placement, never as shapes. Success only on applied=true.`,
   parameters: EditorContent,
   success: Schema.Struct({
     applied: Schema.Boolean,

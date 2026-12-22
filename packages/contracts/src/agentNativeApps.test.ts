@@ -121,9 +121,18 @@ it("says why a drawing batch was rejected, so the next call can differ", () => {
   expect(() =>
     decode({ target, elements: [box], placement: { ...placement, side: "near" } }),
   ).toThrow();
-  const framedArrow = rejection([frame, arrow]);
-  expect(framedArrow).toContain("remove every frame");
-  const drawing = decode({ target, elements: example(framedArrow) });
+  for (const shape of [arrow, { ...box, type: "triangle" }, { ...box, type: "diamond" }]) {
+    const message = rejection([frame, shape]);
+    expect(message).not.toMatch(/remove (the|every) frame/i);
+    const corrected = decode({ target, elements: example(message) });
+    expect(corrected.elements[0]?.type).toBe("frame");
+  }
+  const misplacedFrame = rejection([arrow, frame]);
+  expect(misplacedFrame).toContain("remove every frame");
+  const drawing = decode({
+    target,
+    elements: example(misplacedFrame.slice(misplacedFrame.lastIndexOf("for example: "))),
+  });
   const boxes = drawing.elements.filter((element) => element.type === "rectangle");
   const labels = drawing.elements.filter((element) => element.type === "text");
   expect(boxes).toHaveLength(2);

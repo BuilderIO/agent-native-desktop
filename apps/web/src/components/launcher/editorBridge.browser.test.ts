@@ -1011,7 +1011,36 @@ it.each(["excalidraw", "figcraft", "photocraft", "photo-copy-1"])(
         note: expect.stringContaining("agent_native_create_content"),
         selection: "",
       });
+      // The model sees the union in the tool schema. The turn must narrow it to this board.
+      const types =
+        app === "excalidraw"
+          ? "rectangle, ellipse, text, diamond, triangle, arrow"
+          : app === "figcraft"
+            ? "rectangle, ellipse, text, frame"
+            : "rectangle, ellipse, text";
+      expect(initial).toMatchObject({ note: expect.stringContaining(`Use only ${types}.`) });
       const token = initial?.createTarget;
+      // Even a malformed type that bypasses the wire schema must fail before approval.
+      vi.mocked(requestConfirmDialog).mockClear();
+      const unsupported =
+        app === "excalidraw" ? ["hexagon" as "rectangle"] : (["diamond", "triangle"] as const);
+      for (const type of unsupported) {
+        expect(
+          await createVisibleContentResult(
+            {
+              operation: "createContent",
+              target: String(token),
+              confirm: true,
+              elements: [circle, { ...circle, type }],
+            },
+            "thread",
+            "local",
+            visible,
+          ),
+        ).toEqual({ applied: false, reason: "input-refused" });
+      }
+      expect(requestConfirmDialog).not.toHaveBeenCalled();
+      expect(sent).toEqual([]);
       if (app === "excalidraw") {
         expect(initial).toMatchObject({ note: expect.stringContaining("run each arrow") });
       } else {
@@ -1067,9 +1096,8 @@ it.each(["excalidraw", "figcraft", "photocraft", "photo-copy-1"])(
               { ...circle, x: 240 },
               { ...circle, type: "triangle" },
               { ...circle, type: "diamond" },
-              { ...circle, type: "hexagon" as "rectangle" },
             ],
-            "Rectangle × 1 · Circle × 1 · Triangle × 1 · Diamond × 1 · Other × 1",
+            "Rectangle × 1 · Circle × 1 · Triangle × 1 · Diamond × 1",
           ],
         ] as const) {
           const target = String(payload()?.createTarget);
@@ -1360,9 +1388,13 @@ it.each(["excalidraw", "figcraft", "photocraft", "photo-copy-1"])(
         port!.postMessage({ type: "canvas", target, codeWindow: true }, []);
         const supported = vi.mocked(requestConfirmDialog).mockClear();
         await vi.waitFor(async () => {
+          const live = payload();
+          expect(live).toMatchObject({
+            note: expect.stringContaining(`Use only ${types}, codeWindow.`),
+          });
           supported.mockResolvedValueOnce(false);
           await createVisibleContent(
-            request(String(payload()?.createTarget)),
+            request(String(live?.createTarget)),
             "thread",
             "local",
             visible,
