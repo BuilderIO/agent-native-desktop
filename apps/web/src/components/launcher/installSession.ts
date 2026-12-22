@@ -81,6 +81,7 @@ type Item = {
   firstRecovery?: InstallRecovery;
   failureCategory?:
     | OrchestrationV2ProviderFailureClass
+    | "auth"
     | "timeout"
     | "provider_turn"
     | "install_thread"
@@ -934,7 +935,13 @@ async function dispatch(
         item.firstRecovery ??= "provider_retry";
         return await dispatch(session, item, signal, true);
       }
-      item.failureCategory = error && error.class !== "unknown" ? error.class : "provider_turn";
+      // A saved sign-in can look connected until its first request is refused.
+      item.failureCategory =
+        error?.code === "api_error_401"
+          ? "auth"
+          : error && error.class !== "unknown"
+            ? error.class
+            : "provider_turn";
       return false;
     }
     // A small model may look for the app among open workspaces, or just

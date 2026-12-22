@@ -122,7 +122,13 @@ function makeTurn() {
   });
 }
 const nextThread = () => ({ environmentId: local, threadId: ThreadId.make("install-" + ++active) });
-function end(threadId: string, status = "completed", tools: string[] = [], failureClass?: string) {
+function end(
+  threadId: string,
+  status = "completed",
+  tools: string[] = [],
+  failureClass?: string,
+  code?: string,
+) {
   const turn = sendTurn.mock.calls.findLast(([ref]) => ref.threadId === threadId)!;
   if (!controls.has(threadId)) controls.set(threadId, makeTurn());
   appAtomRegistry.set(controls.get(threadId)!, {
@@ -134,7 +140,7 @@ function end(threadId: string, status = "completed", tools: string[] = [], failu
           ? {
               runId: "run",
               type: "error",
-              failure: { class: failureClass, retryable: true, message: "/Users/private" },
+              failure: { class: failureClass, code, retryable: !code, message: "/Users/private" },
             }
           : { runId: "run", type: "assistant_message" },
       ],
@@ -233,6 +239,7 @@ it.each([
   "transport recovery",
   "transport exhausted",
   "usage limit",
+  "expired sign-in",
   "tool before failure",
   "rejected send",
   "repair",
@@ -269,6 +276,8 @@ it.each([
       await vi.waitFor(() => expect(sendTurn).toHaveBeenCalledOnce());
       if (scenario === "stop") end(thread.threadId, "interrupted");
       if (scenario === "failed turn") end(thread.threadId, "failed");
+      if (scenario === "expired sign-in")
+        end(thread.threadId, "failed", [], "provider_error", "api_error_401");
       if (scenario === "no tool") {
         end(thread.threadId);
         await vi.waitFor(() => expect(sendTurn).toHaveBeenCalledTimes(2));
@@ -356,6 +365,10 @@ it.each([
     expect(capture.events[1]?.properties?.errorCategory).toBe("install_thread");
   if (scenario === "rejected send")
     expect(capture.events[1]?.properties?.errorCategory).toBe("turn_send");
+  if (scenario === "expired sign-in") {
+    expect(sendTurn).toHaveBeenCalledOnce();
+    expect(terminal?.errorCategory).toBe("auth");
+  }
   if (
     scenario === "transport exhausted" ||
     scenario === "usage limit" ||
