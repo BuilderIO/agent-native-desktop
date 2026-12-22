@@ -251,8 +251,12 @@ describe("createNativeExternalApps", () => {
       const systemApp = NodePath.join(root, "system", `${id}.app`);
       await createFakeBundle(systemApp, id);
       let failing = true;
+      let command = "";
       const runner = makeRunner(id);
-      const spawn = vi.fn(() => ({ pid: process.pid }));
+      const spawn = vi.fn((file: string, args: readonly string[]) => {
+        command = [file, ...args].join(" ");
+        return { pid: process.pid };
+      });
       const apps = createNativeExternalApps(root, true, {
         ...runner,
         systemSearchPaths: { ...runner.systemSearchPaths, [id]: [systemApp] },
@@ -260,6 +264,7 @@ describe("createNativeExternalApps", () => {
         execFile: async (file, args) => {
           if (failing && file === "/usr/bin/codesign" && args[0] === "--verify")
             throw new Error("codesign was interrupted");
+          if (file === "/bin/ps") return { stdout: command && `S    ${command}`, stderr: "" };
           return runner.execFile(file, args);
         },
       });
