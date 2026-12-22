@@ -4,9 +4,11 @@ import {
   editSessionKey,
   ensurePhoneEditRequestId,
   failPhoneEditSend,
+  isMacAppEditable,
   markPhoneEditWorking,
+  notePhoneEditRunOutcome,
   notePhoneEditStopped,
-  notePhoneEditTurnSettled,
+  recordPhoneEditAttempt,
   requirePhoneEditSetup,
   usePhoneEditSession,
   usePhoneEditorTarget,
@@ -24,7 +26,7 @@ import {
 } from "@t3tools/contracts";
 import { useFocusEffect, useNavigation } from "@react-navigation/native";
 import * as Haptics from "expo-haptics";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Linking, Pressable, ScrollView, useWindowDimensions, View } from "react-native";
 import { useKeyboardState } from "react-native-keyboard-controller";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -42,7 +44,7 @@ import { Sheet } from "../../components/ui/Sheet";
 import { useControlTheme } from "../../components/ui/useControlTheme";
 import { m } from "../../i18n/messages";
 import { NativeStackScreenOptions } from "../../native/StackHeader";
-import { useThreadShell } from "../../state/entities";
+import { useThreadDetail, useThreadShell } from "../../state/entities";
 import { threadEnvironment } from "../../state/threads";
 import { useAtomCommand } from "../../state/use-atom-command";
 import {
@@ -288,49 +290,100 @@ export function AgentNativeChatScreen() {
       ? { environmentId: macTarget.environmentId, threadId: ThreadId.make(editSession.threadId) }
       : null;
   const macThreadShell = useThreadShell(macThreadRef);
+  const macThreadDetail = useThreadDetail(macThreadRef);
   const macThreadRunning = Boolean(macThreadShell && threadRuntimeIsActive(macThreadShell.runtime));
-  const macLatestRun = macThreadShell?.latestRun ?? null;
-  const baselineRunIdRef = useRef<string | null>(null);
-  // Capture the thread's latest run id when a phone edit starts so clock skew between Mac and iPhone never hides a settled run.
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Records pre-edit run id baseline for settlement detection.
+  const phoneRun =
+    editSession?.messageId && macThreadDetail
+      ? (macThreadDetail.projection.runs.findLast(
+          (run) => run.userMessageId === editSession.messageId,
+        ) ?? null)
+      : null;
+  const phoneRunActive = Boolean(
+    phoneRun &&
+    (phoneRun.status === "queued" ||
+      phoneRun.status === "preparing" ||
+      phoneRun.status === "starting" ||
+      phoneRun.status === "running" ||
+      phoneRun.status === "waiting"),
+  );
+  // Reconcile this phone edit's exact message/run outcome without comparing Mac and phone clocks.
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Syncs the phone message's own run outcome into the edit drawer state.
   useEffect(() => {
-    if (editSession?.phase === "sending") {
-      baselineRunIdRef.current = macLatestRun?.runId ?? null;
-    }
-  }, [editSession?.phase, macLatestRun?.runId]);
-  // Stop spinning "Working on Mac" if the Mac turn settles without saving a new version.
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Syncs settled Mac thread run outcome into the edit drawer state.
-  useEffect(() => {
-    if (!macSessionKey || editSession?.phase !== "working" || macThreadRunning || !macLatestRun) {
-      return;
-    }
-    const isNewRun = macLatestRun.runId !== baselineRunIdRef.current;
-    const completedAt = macLatestRun.completedAt ? Date.parse(macLatestRun.completedAt) : NaN;
     if (
-      !isNewRun ||
-      !Number.isFinite(completedAt) ||
-      (editSession.startedAt !== undefined && completedAt < editSession.startedAt - 10_000)
+      !macSessionKey ||
+      !editSession?.messageId ||
+      (editSession.phase !== "working" && editSession.phase !== "waiting_input")
     ) {
       return;
     }
-    if (macTarget && macTarget.latestVersion !== macTarget.openedVersion) return;
-    if (macLatestRun.status === "failed") {
-      notePhoneEditTurnSettled(macSessionKey, {
-        reason: "failed",
-        message: gt`Couldn't finish this change on ${{ mac: macTarget?.mac ?? gt`Mac` }}. Open in chat for details.`,
-        nextStep: "open_chat",
-      });
-    } else if (macLatestRun.status === "completed" || macLatestRun.status === "cancelled") {
-      notePhoneEditTurnSettled(macSessionKey);
+    if (macTarget?.savedByMessageId === editSession.messageId) return;
+    if (phoneRun) {
+      if (
+        phoneRun.status === "waiting" ||
+        (phoneRunActive && macThreadShell?.hasPendingUserInput)
+      ) {
+        notePhoneEditRunOutcome(macSessionKey, { kind: "waiting_input" });
+        return;
+      }
+      if (phoneRunActive) return;
+      if (phoneRun.status === "failed") {
+        notePhoneEditRunOutcome(macSessionKey, {
+          kind: "failed",
+          error: {
+            reason: "failed",
+            message: gt`Couldn't finish this change on ${{ mac: macTarget?.mac ?? gt`Mac` }}. Open in chat for details.`,
+            nextStep: "open_chat",
+          },
+        });
+        return;
+      }
+      if (phoneRun.status === "cancelled") {
+        notePhoneEditRunOutcome(macSessionKey, { kind: "stopped" });
+        return;
+      }
+      if (phoneRun.status === "completed") {
+        const reply = macThreadDetail?.projection.messages
+          .findLast((message) => message.runId === phoneRun.id && message.role === "assistant")
+          ?.text?.trim();
+        const summary =
+          reply && reply.length > 200 ? `${reply.slice(0, 199).trimEnd()}…` : reply || undefined;
+        notePhoneEditRunOutcome(macSessionKey, {
+          kind: "no_save",
+          ...(summary ? { summary } : {}),
+        });
+        return;
+      }
+    }
+    // If the thread detail loaded while online and the thread is idle with no run for this message
+    // (for example, the Mac quit before the turn could run), stop spinning and offer retry.
+    if (macThreadDetail && macTarget?.online && !macThreadRunning && !phoneRun) {
+      const hasMessage = macThreadDetail.projection.messages.some(
+        (message) => message.id === editSession.messageId,
+      );
+      if (hasMessage) {
+        notePhoneEditRunOutcome(macSessionKey, {
+          kind: "failed",
+          error: {
+            reason: "unavailable",
+            message: gt`This change was interrupted on ${{ mac: macTarget.mac }}. Try again or open in chat.`,
+            nextStep: "retry",
+          },
+        });
+      }
     }
   }, [
+    editSession?.messageId,
     editSession?.phase,
-    editSession?.startedAt,
     gt,
-    macLatestRun,
     macSessionKey,
-    macTarget,
+    macTarget?.mac,
+    macTarget?.online,
+    macTarget?.savedByMessageId,
+    macThreadDetail,
     macThreadRunning,
+    macThreadShell?.hasPendingUserInput,
+    phoneRun,
+    phoneRunActive,
   ]);
   const interruptMacTurn = useAtomCommand(threadEnvironment.interruptTurn, {
     reportFailure: false,
@@ -390,24 +443,71 @@ export function AgentNativeChatScreen() {
     </ChatSidebar>
   );
 
-  if ((macTarget || activeCompanion?.editor?.macApp?.canEdit) && activeCompanion) {
+  const isMacEditable = Boolean(
+    activeCompanion && isMacAppEditable(macTarget, activeCompanion.editor?.macApp?.canEdit),
+  );
+  if (isMacEditable && activeCompanion) {
     const appName = macTarget?.appName ?? activeCompanion.name;
     const macName = macTarget?.mac ?? gt`Mac`;
     const isSending = editSession?.phase === "sending";
+    const isWaitingInput = editSession?.phase === "waiting_input";
+    const isNoSave = editSession?.phase === "no_save";
     const isWorking =
-      editSession?.phase === "working" || (macThreadRunning && editSession?.phase !== "saved");
+      editSession?.phase === "working" ||
+      (phoneRunActive && editSession?.phase !== "saved" && !isWaitingInput);
     const updateReady =
       macTarget !== undefined && macTarget.latestVersion !== macTarget.openedVersion;
     const isSaved = editSession?.phase === "saved" || updateReady;
     const editDraftKey = "edit:" + activeCompanion.baseUrl;
     const setupPlan =
       editSession?.phase === "setup_required" ? (editSession.setupPlan ?? null) : null;
+    const canRetryOnline = Boolean(macTarget?.online);
 
     const retryEdit = async (approvalId?: string) => {
-      if (!macTarget || !macSessionKey) return;
-      const prompt = (editSession?.prompt ?? getComposerDraftSnapshot(editDraftKey).text).trim();
+      if (!macSessionKey) return;
+      const composerText = getComposerDraftSnapshot(editDraftKey).text.trim();
+      const prompt = composerText || (editSession?.prompt ?? "").trim();
       if (!prompt) return;
       const requestId = ensurePhoneEditRequestId(macSessionKey, prompt);
+      recordPhoneEditAttempt(macSessionKey, {
+        requestId,
+        prompt,
+        ...(macTarget ? { baseVersion: macTarget.openedVersion } : {}),
+      });
+      if (!macTarget || !macTarget.online) {
+        failPhoneEditSend(macSessionKey, {
+          reason: "unavailable",
+          message: macTarget
+            ? gt`${{ mac: macTarget.mac }} is offline. Reconnect to edit.`
+            : gt`Your Mac is not connected right now. Try again once connected.`,
+          nextStep: "retry",
+        });
+        return;
+      }
+      if (!macTarget.canEdit) {
+        failPhoneEditSend(macSessionKey, {
+          reason: "unsupported",
+          message: gt`${{ app: macTarget.appName }} cannot be edited from your phone.`,
+          nextStep: "none",
+        });
+        return;
+      }
+      if (prompt.length > 8000) {
+        failPhoneEditSend(macSessionKey, {
+          reason: "failed",
+          message: gt`Shorten your request to under 8,000 characters.`,
+          nextStep: "none",
+        });
+        return;
+      }
+      if (macTarget.latestVersion !== macTarget.openedVersion) {
+        failPhoneEditSend(macSessionKey, {
+          reason: "version_changed",
+          message: gt`A newer version was saved on ${{ mac: macTarget.mac }}. Reopen it first.`,
+          nextStep: "reopen",
+        });
+        return;
+      }
       beginPhoneEditSend(macSessionKey, {
         requestId,
         prompt,
@@ -459,7 +559,10 @@ export function AgentNativeChatScreen() {
     };
 
     const stopEdit = () => {
-      if (!macTarget || !editSession?.threadId || !macSessionKey) return;
+      if (!macTarget || !editSession?.threadId || !macSessionKey || !phoneRunActive || !phoneRun) {
+        return;
+      }
+      const targetRunId = phoneRun.id;
       Dialog.confirm({
         title: gt`Stop agent?`,
         message: gt`Unsaved changes stay in the chat on ${{ mac: macName }}.`,
@@ -469,7 +572,7 @@ export function AgentNativeChatScreen() {
         onConfirm: () => {
           void interruptMacTurn({
             environmentId: macTarget.environmentId,
-            input: { threadId: ThreadId.make(editSession.threadId!) },
+            input: { threadId: ThreadId.make(editSession.threadId!), runId: targetRunId },
           }).then((res) => {
             if (res._tag === "Success") notePhoneEditStopped(macSessionKey);
           });
@@ -542,7 +645,40 @@ export function AgentNativeChatScreen() {
                     {gt`Working on ${{ mac: macName }}`}
                   </Text>
                 </View>
-                <Button size="compact" tone="secondary" label={gt`Stop`} onPress={stopEdit} />
+                {phoneRunActive ? (
+                  <Button size="compact" tone="secondary" label={gt`Stop`} onPress={stopEdit} />
+                ) : null}
+              </View>
+            ) : null}
+
+            {isWaitingInput ? (
+              <View className="gap-2.5 rounded-2xl border border-border bg-card px-4 py-3">
+                <Text className="text-sm font-t3-medium text-foreground">
+                  {gt`Agent has a question on ${{ mac: macName }}.`}
+                </Text>
+                {editSession?.threadId ? (
+                  <View className="flex-row">
+                    <Button
+                      size="compact"
+                      tone="primary"
+                      label={gt`Open in chat`}
+                      onPress={openMacThread}
+                    />
+                  </View>
+                ) : null}
+              </View>
+            ) : null}
+
+            {isNoSave ? (
+              <View className="gap-2 rounded-2xl border border-border bg-card px-4 py-3">
+                <Text className="text-sm font-t3-medium text-foreground">
+                  {gt`No changes saved`}
+                </Text>
+                {editSession?.summary ? (
+                  <Text className="text-sm leading-relaxed text-foreground-muted">
+                    {editSession.summary}
+                  </Text>
+                ) : null}
               </View>
             ) : null}
 
@@ -570,11 +706,17 @@ export function AgentNativeChatScreen() {
                   icon="exclamationmark.triangle"
                   message={editSession.error.message}
                 />
+                {editSession.error.nextStep === "retry" && !canRetryOnline ? (
+                  <Text className="text-xs text-foreground-muted">
+                    {gt`Reconnect ${{ mac: macName }} to try again.`}
+                  </Text>
+                ) : null}
                 <View className="flex-row flex-wrap gap-2">
                   {editSession.error.nextStep === "retry" ? (
                     <Button
                       size="compact"
                       tone="primary"
+                      disabled={!canRetryOnline}
                       label={gt`Try again`}
                       onPress={() => void retryEdit()}
                     />
@@ -601,6 +743,7 @@ export function AgentNativeChatScreen() {
 
             {editSession?.threadId &&
             !isSending &&
+            !isWaitingInput &&
             editSession.error?.nextStep !== "open_chat" ? (
               <View className="flex-row justify-start">
                 <Button

@@ -343,6 +343,8 @@ type Request = {
   retryStartup?: boolean;
   reviewedPatch?: string;
   chatSave?: ChatSave;
+  ownerMessageId?: string;
+  expectedBaseVersion?: string;
   reviewedUrl?: string;
   id?: string;
   modId?: string;

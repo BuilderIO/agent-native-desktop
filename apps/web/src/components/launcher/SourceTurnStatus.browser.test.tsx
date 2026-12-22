@@ -229,35 +229,35 @@ function finished(messageId: string, runtimeMode = "auto") {
 }
 
 it.each(["t3", "excalidraw"])(
-  "builds and reloads the %s checkout once after an auto turn edits it",
+  "displays an in-flight %s turn receipt without initiating a new build on mount",
   async (id) => {
     using _editor = open(id);
     const done = Promise.withResolvers<SourceBuild>();
-    build.mockReturnValue(done.promise);
     source.mockResolvedValueOnce({ draftDigest: "" }).mockResolvedValue({ draftDigest: "edited" });
     await rememberSourceDraft(workspace, "edit");
+    recordTurnSaveReceipt("edit", { status: "building", promise: done.promise, digest: "edited" });
     await using screen = await render(view("edit", finished("edit")));
     await expect
       .element(screen.getByText(id === "t3" ? "Applying to T3 Code…" : "Applying to Excalidraw…"))
       .toBeVisible();
-    expect(build).toHaveBeenCalledWith(
-      id,
-      workspace,
-      "edited",
-      "edit",
-      id === "t3" ? undefined : { thread: "local:thread" },
-    );
+    expect(build).not.toHaveBeenCalled();
     done.resolve({ applied: true, changeId: "change", owner: "edit" });
     await expect.element(screen.getByText("Installed")).toBeVisible();
     await expect.element(screen.getByRole("button", { name: "Publish mod" })).toBeVisible();
+    recordTurnSaveReceipt("edit", {
+      status: "saved",
+      changeId: "change",
+      digest: "edited",
+      owner: "edit",
+    });
     await screen.rerender(view("other", finished("other")));
     await screen.rerender(view("edit", finished("edit")));
     await expect.element(screen.getByText("Installed")).toBeVisible();
-    expect(build).toHaveBeenCalledTimes(1);
+    expect(build).not.toHaveBeenCalled();
   },
 );
 
-it("keeps Review without building for board-only, approval-required and unknown-baseline turns", async () => {
+it("keeps Review without building for board-only, approval-required, unknown-baseline, and unreceipted Auto turns", async () => {
   using _editor = open();
   source.mockResolvedValue({ draftDigest: "earlier" });
   await rememberSourceDraft(workspace, "board");
@@ -269,24 +269,31 @@ it("keeps Review without building for board-only, approval-required and unknown-
   await screen.rerender(view("strict", finished("strict", "approval-required")));
   await expect.element(screen.getByRole("button", { name: "Review changes" })).toBeVisible();
 
+  // Opening an old Auto turn that never saved while another turn's edits are on disk must never start a build.
+  source
+    .mockResolvedValueOnce({ draftDigest: "" })
+    .mockResolvedValue({ draftDigest: "other-edit" });
+  await rememberSourceDraft(workspace, "old-auto-no-apply");
+  await screen.rerender(view("old-auto-no-apply", finished("old-auto-no-apply")));
+  await expect.element(screen.getByRole("button", { name: "Review changes" })).toBeVisible();
+
   await screen.rerender(view("unknown", finished("unknown")));
   await expect.element(screen.getByText("Review changes")).toBeVisible();
   expect(build).not.toHaveBeenCalled();
 });
 
-it("credits only the saving turn when a follow-up joins the first turn's build", async () => {
+it("credits only the saving turn when another turn joined its receipt", async () => {
   using _editor = open();
   const done = Promise.withResolvers<SourceBuild>();
-  build.mockReturnValue(done.promise);
   source.mockResolvedValueOnce({ draftDigest: "" }).mockResolvedValue({ draftDigest: "edited" });
   await rememberSourceDraft(workspace, "first");
+  recordTurnSaveReceipt("first", { status: "building", promise: done.promise, digest: "edited" });
   await using screen = await render(view("first", finished("first")));
   await expect.element(screen.getByText("Applying to FigCraft…")).toBeVisible();
 
-  running.mockReturnValue(Promise.resolve("edited"));
   await rememberSourceDraft(workspace, "follow");
+  recordTurnSaveReceipt("follow", { status: "building", promise: done.promise, digest: "edited" });
   await screen.rerender(view("follow", finished("follow")));
-  await expect.poll(() => build.mock.calls.length).toBe(2);
   await expect.element(screen.getByText("Applying to FigCraft…")).toBeVisible();
   done.resolve({ applied: true, changeId: "change", owner: "first" });
   // The follow-up saved nothing of its own, so it gets no receipt for the first turn's save.
@@ -295,6 +302,7 @@ it("credits only the saving turn when a follow-up joins the first turn's build",
   expect(screen.getByText("Earlier edits remain", { exact: false }).query()).toBeNull();
   await screen.rerender(view("first", finished("first")));
   await expect.element(screen.getByText("Installed")).toBeVisible();
+  expect(build).not.toHaveBeenCalled();
 });
 
 it("offers an unsent fix only in the failed build’s own chat, preserving typing", async () => {
@@ -307,8 +315,13 @@ it("offers an unsent fix only in the failed build’s own chat, preserving typin
     threadSelection.current = "local:thread";
     store.setPrompt(ref, "Keep the shortcuts");
     source.mockResolvedValueOnce({ draftDigest: "" }).mockResolvedValue({ draftDigest: "edit" });
-    build.mockResolvedValue({ applied: false, reason: "failed", detail: "Missing icon" });
     await rememberSourceDraft(workspace, "repair");
+    recordTurnSaveReceipt("repair", {
+      status: "refused",
+      reason: "failed",
+      detail: "Missing icon",
+      digest: "edit",
+    });
     await using screen = await render(view("repair", { turn, completed: true }));
     const review = screen.getByRole("button", { name: "Review fix request" });
     await expect.element(review).toBeVisible();
@@ -328,7 +341,7 @@ it("offers an unsent fix only in the failed build’s own chat, preserving typin
     );
     await review.click();
     expect(store.getComposerDraft(ref)?.appViewContexts).toHaveLength(1);
-    expect(build).toHaveBeenCalledOnce();
+    expect(build).not.toHaveBeenCalled();
   } finally {
     threadSelection.current = previous;
     store.setPrompt(ref, "");

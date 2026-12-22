@@ -13,22 +13,24 @@ export type SourceDigest = {
 };
 
 export type TurnSaveReceipt =
-  | { readonly status: "building"; readonly promise: Promise<unknown> }
+  | { readonly status: "building"; readonly promise: Promise<unknown>; readonly digest?: string }
   | {
       readonly status: "saved";
       readonly changeId: string;
       readonly digest?: string;
       readonly owner: string | undefined;
     }
-  | { readonly status: "rejected" }
+  | { readonly status: "rejected"; readonly digest?: string }
   | {
       readonly status: "refused";
       readonly reason: "stale" | "baseline" | "failed" | "clean" | "changed";
       readonly detail?: string;
+      readonly digest?: string;
     };
 
 export interface BackgroundSourceOwner {
   readonly appId: string;
+  readonly messageId?: string;
   readonly expectedVersion?: string;
   readonly viewport?: PhoneViewport;
 }
@@ -87,8 +89,26 @@ export function registerBackgroundSourceThread(threadKey: string, owner: Backgro
   backgroundOwners.set(threadKey, owner);
   if (backgroundOwners.size > 64) {
     const oldest = backgroundOwners.keys().next().value;
-    if (oldest) backgroundOwners.delete(oldest);
+    if (oldest) {
+      const evicted = backgroundOwners.get(oldest);
+      backgroundOwners.delete(oldest);
+      if (evicted) {
+        const sep = oldest.indexOf(":");
+        const threadId = sep >= 0 ? oldest.slice(sep + 1) : oldest;
+        preparedCheckouts.delete(checkoutKey(evicted.appId, threadId));
+      }
+    }
   }
+}
+
+export function clearBackgroundSourceThread(threadKey: string, messageId?: string) {
+  const existing = backgroundOwners.get(threadKey);
+  if (!existing) return;
+  if (messageId && existing.messageId && existing.messageId !== messageId) return;
+  backgroundOwners.delete(threadKey);
+  const sep = threadKey.indexOf(":");
+  const threadId = sep >= 0 ? threadKey.slice(sep + 1) : threadKey;
+  preparedCheckouts.delete(checkoutKey(existing.appId, threadId));
 }
 
 export function backgroundSourceOwner(threadKey: string): BackgroundSourceOwner | undefined {
@@ -96,12 +116,19 @@ export function backgroundSourceOwner(threadKey: string): BackgroundSourceOwner 
 }
 
 /**
- * True when this thread owns `appId` as a background edit (either started from the phone via
- * `phoneEdit`, or a mobile-authored follow-up reply registered by `WorkspaceAppAutomation`).
+ * True when this thread owns `appId` as a background edit for `messageId` (either started from the
+ * phone via `phoneEdit`, or a mobile-authored follow-up reply registered by `WorkspaceAppAutomation`).
  */
-export function isBackgroundSourceTurn(ref: ScopedThreadRef, appId: string): boolean {
+export function isBackgroundSourceTurn(
+  ref: ScopedThreadRef,
+  appId: string,
+  messageId?: string,
+): boolean {
   const key = scopedThreadKey(ref);
-  return backgroundOwners.get(key)?.appId === appId;
+  const owner = backgroundOwners.get(key);
+  if (!owner || owner.appId !== appId) return false;
+  if (owner.messageId && messageId && owner.messageId !== messageId) return false;
+  return true;
 }
 
 export function recordTurnSaveReceipt(
@@ -201,9 +228,18 @@ export async function rememberSourceDraft(
   if (baselines.size > 32) {
     const oldest = baselines.keys().next().value;
     if (oldest) {
+      const evicted = baselines.get(oldest);
       baselines.delete(oldest);
       outcomes.delete(oldest);
       receipts.delete(oldest);
+      if (evicted?.thread) {
+        const stillReferenced = [...baselines.values()].some(
+          (entry) => entry.id === evicted.id && entry.thread === evicted.thread,
+        );
+        if (!stillReferenced) {
+          preparedCheckouts.delete(checkoutKey(evicted.id, evicted.thread));
+        }
+      }
     }
   }
 }

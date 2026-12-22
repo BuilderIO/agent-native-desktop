@@ -242,7 +242,7 @@ export function WorkspaceAppAutomation({
               (scene === undefined || scene === editorScene());
             let backgroundSource =
               (input.operation === "prepareSource" || input.operation === "applySource") &&
-              isBackgroundSourceTurn(installThread, input.appId);
+              isBackgroundSourceTurn(installThread, input.appId, input.messageId);
             if (
               !backgroundSource &&
               (input.operation === "prepareSource" || input.operation === "applySource")
@@ -256,8 +256,11 @@ export function WorkspaceAppAutomation({
                 const latestUser = detail?.projection.messages.findLast(
                   (message) => message.role === "user",
                 );
-                if (latestUser?.creationSource === "mobile") {
-                  registerBackgroundSourceThread(threadKey, { appId: input.appId });
+                if (latestUser?.creationSource === "mobile" && latestUser.id === input.messageId) {
+                  registerBackgroundSourceThread(threadKey, {
+                    appId: input.appId,
+                    messageId: latestUser.id,
+                  });
                   backgroundSource = true;
                 }
               }

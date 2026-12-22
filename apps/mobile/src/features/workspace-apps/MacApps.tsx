@@ -166,7 +166,11 @@ export function MacAppView({
   useEffect(() => {
     if (!environmentId || !launch || !current) return;
     if (current.version !== launch.version) {
-      markPhoneEditSaved(editSessionKey(environmentId, app.id), current.version);
+      markPhoneEditSaved(
+        editSessionKey(environmentId, app.id),
+        current.version,
+        current.savedByMessageId,
+      );
     }
   }, [environmentId, app.id, launch, current]);
 
@@ -183,6 +187,7 @@ export function MacAppView({
       appName: current?.name ?? app.name,
       openedVersion: launch.version,
       latestVersion: current?.version ?? launch.version,
+      ...(current?.savedByMessageId ? { savedByMessageId: current.savedByMessageId } : {}),
       canEdit,
       online: Boolean(valid),
       reopen,
@@ -192,6 +197,7 @@ export function MacAppView({
     app.name,
     canEdit,
     current?.name,
+    current?.savedByMessageId,
     current?.version,
     environmentId,
     failed,

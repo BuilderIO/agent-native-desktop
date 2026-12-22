@@ -5,14 +5,15 @@ import {
   editSessionKey,
   ensurePhoneEditRequestId,
   failPhoneEditSend,
+  isMacAppEditable,
   markPhoneEditWorking,
   notePhoneEditStopped,
   phoneEditorTarget,
+  recordPhoneEditAttempt,
   requirePhoneEditSetup,
   usePhoneEditSession,
   usePhoneEditorTarget,
 } from "../workspace-apps/phoneEditor";
-import { threadRuntimeIsActive } from "@t3tools/client-runtime/state/shell";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import * as Schema from "effect/Schema";
 import { DesktopHandoffError, ThreadId, type DesktopHandoffErrorReason } from "@t3tools/contracts";
@@ -47,7 +48,7 @@ import { deriveFullWidthBottomBarInsets } from "../../lib/reserved-regions";
 import { useUniwindTheme } from "../../lib/useUniwindTheme";
 import { useNativeLayoutMetrics } from "../../native/native-layout-metrics";
 import { ComposerEditor, type ComposerEditorHandle } from "../../native/T3ComposerEditor";
-import { useThreadShell } from "../../state/entities";
+import { useThreadDetail } from "../../state/entities";
 import { threadEnvironment } from "../../state/threads";
 import { useAtomCommand } from "../../state/use-atom-command";
 import {
@@ -223,7 +224,7 @@ export function AgentNativeBottomRow() {
       : undefined;
   const macTarget = usePhoneEditorTarget(editorUrl);
   const isMacEditSurface = Boolean(
-    editorUrl && (macTarget?.canEdit || companion?.editor?.macApp?.canEdit),
+    editorUrl && isMacAppEditable(macTarget, companion?.editor?.macApp?.canEdit),
   );
   const macSessionKey = macTarget
     ? editSessionKey(macTarget.environmentId, macTarget.appId)
@@ -235,16 +236,31 @@ export function AgentNativeBottomRow() {
     macTarget && editSession?.threadId
       ? { environmentId: macTarget.environmentId, threadId: ThreadId.make(editSession.threadId) }
       : null;
-  const macThreadShell = useThreadShell(macThreadRef);
-  const macThreadRunning = Boolean(macThreadShell && threadRuntimeIsActive(macThreadShell.runtime));
+  const macThreadDetail = useThreadDetail(macThreadRef);
+  const phoneRun =
+    editSession?.messageId && macThreadDetail
+      ? (macThreadDetail.projection.runs.findLast(
+          (run) => run.userMessageId === editSession.messageId,
+        ) ?? null)
+      : null;
+  const phoneRunActive = Boolean(
+    phoneRun &&
+    (phoneRun.status === "queued" ||
+      phoneRun.status === "preparing" ||
+      phoneRun.status === "starting" ||
+      phoneRun.status === "running" ||
+      phoneRun.status === "waiting"),
+  );
   const draftKey = isMacEditSurface && editorUrl ? "edit:" + editorUrl : AGENT_NATIVE_DRAFT_KEY;
   const { text } = useComposerDraft(draftKey);
   const signedIn = isMacEditSurface ? true : chat.auth === "signed-in";
   const editSending = isMacEditSurface && editSession?.phase === "sending";
   const editWorking =
     isMacEditSurface &&
-    (editSession?.phase === "working" || (macThreadRunning && editSession?.phase !== "saved"));
+    (editSession?.phase === "working" ||
+      (phoneRunActive && editSession?.phase !== "saved" && editSession?.phase !== "waiting_input"));
   const running = isMacEditSurface ? editWorking : chat.running;
+  const canStopMacEdit = Boolean(macTarget && editSession?.threadId && phoneRunActive && phoneRun);
 
   const updateReady =
     macTarget !== undefined && macTarget.latestVersion !== macTarget.openedVersion;
@@ -261,7 +277,10 @@ export function AgentNativeBottomRow() {
       : undefined;
 
   const confirmStopMacEdit = () => {
-    if (!macTarget || !editSession?.threadId || !macSessionKey) return;
+    if (!macTarget || !editSession?.threadId || !macSessionKey || !phoneRunActive || !phoneRun) {
+      return;
+    }
+    const targetRunId = phoneRun.id;
     Dialog.confirm({
       title: gt`Stop agent?`,
       message: gt`Unsaved changes stay in the chat on ${{ mac: macTarget.mac }}.`,
@@ -271,7 +290,7 @@ export function AgentNativeBottomRow() {
       onConfirm: () => {
         void interruptTurn({
           environmentId: macTarget.environmentId,
-          input: { threadId: ThreadId.make(editSession.threadId!) },
+          input: { threadId: ThreadId.make(editSession.threadId!), runId: targetRunId },
         }).then((result) => {
           if (result._tag === "Success") {
             notePhoneEditStopped(macSessionKey);
@@ -284,6 +303,13 @@ export function AgentNativeBottomRow() {
   const submitEdit = async (prompt: string, approvalId?: string) => {
     const target = phoneEditorTarget(editorUrl) ?? macTarget;
     if (!macSessionKey) return;
+    if (editSending) return;
+    const requestId = ensurePhoneEditRequestId(macSessionKey, prompt);
+    recordPhoneEditAttempt(macSessionKey, {
+      requestId,
+      prompt,
+      ...(target ? { baseVersion: target.openedVersion } : {}),
+    });
     // Open the edit drawer over the app immediately so every state is visible without switching screens.
     if (portraitDrawerActive && !portraitDrawerOpen) {
       setCompanionMode(cKey, "chat");
@@ -322,9 +348,7 @@ export function AgentNativeBottomRow() {
       });
       return;
     }
-    if (editSending) return;
 
-    const requestId = ensurePhoneEditRequestId(macSessionKey, prompt);
     beginPhoneEditSend(macSessionKey, {
       requestId,
       prompt,
@@ -722,7 +746,7 @@ export function AgentNativeBottomRow() {
             variant="primary"
             disabled
           />
-        ) : running && !hasText ? (
+        ) : running && !hasText && (!isMacEditSurface || canStopMacEdit) ? (
           <ComposerActionButton
             accessibilityLabel={gt`Stop agent`}
             icon="stop.fill"
@@ -782,19 +806,11 @@ export function AgentNativeBottomRow() {
             tintColorClassName="accent-success-foreground"
             type="monochrome"
           />
-          <Text
-            className="min-w-0 flex-1 text-sm font-t3-bold text-foreground"
-            numberOfLines={1}
-          >
+          <Text className="min-w-0 flex-1 text-sm font-t3-bold text-foreground" numberOfLines={1}>
             {savedBanner.label}
           </Text>
         </View>
-        <Button
-          size="compact"
-          tone="primary"
-          label={gt`Reopen`}
-          onPress={savedBanner.onReopen}
-        />
+        <Button size="compact" tone="primary" label={gt`Reopen`} onPress={savedBanner.onReopen} />
       </View>
     </GlassSurface>
   ) : null;
@@ -847,7 +863,7 @@ export function AgentNativeBottomRow() {
                   height={PORTRAIT_DRAWER_BAR_HEIGHT}
                   running={running || editSending}
                   stopAction={
-                    running ? (
+                    running && (!isMacEditSurface || canStopMacEdit) ? (
                       <ComposerActionButton
                         accessibilityLabel={gt`Stop agent`}
                         icon="stop.fill"

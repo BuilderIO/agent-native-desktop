@@ -430,6 +430,7 @@ export const installLauncherPackages = Effect.fn("desktop.ipc.launcherPackages")
     inspectEditorStatus = launcher.inspectEditorStatus;
     const PHONE_EDIT_UNTHROTTLE_IDLE_MS = 15 * 60_000;
     let unthrottledContents: Electron.WebContents | null = null;
+    let onUnthrottledDestroyed: (() => void) | null = null;
     let unthrottleTimer: ReturnType<typeof setTimeout> | null = null;
     const releasePhoneEditThrottleHold = () => {
       if (unthrottleTimer) {
@@ -437,23 +438,28 @@ export const installLauncherPackages = Effect.fn("desktop.ipc.launcherPackages")
         unthrottleTimer = null;
       }
       if (unthrottledContents) {
+        if (onUnthrottledDestroyed && !unthrottledContents.isDestroyed()) {
+          unthrottledContents.off("destroyed", onUnthrottledDestroyed);
+        }
         holdBackgroundThrottlingOff(unthrottledContents, "phone-edit", false);
         unthrottledContents = null;
+        onUnthrottledDestroyed = null;
       }
     };
     const keepPhoneEditUnthrottled = (contents: Electron.WebContents) => {
       if (contents.isDestroyed()) return;
-      if (unthrottledContents && unthrottledContents !== contents) {
-        releasePhoneEditThrottleHold();
+      if (unthrottledContents !== contents) {
+        if (unthrottledContents) releasePhoneEditThrottleHold();
+        unthrottledContents = contents;
+        onUnthrottledDestroyed = () => {
+          if (unthrottledContents === contents) releasePhoneEditThrottleHold();
+        };
+        contents.once("destroyed", onUnthrottledDestroyed);
       }
-      unthrottledContents = contents;
       holdBackgroundThrottlingOff(contents, "phone-edit", true);
       if (unthrottleTimer) clearTimeout(unthrottleTimer);
       // oxlint-disable-next-line effecttsgo/global-timers -- Releases background throttling hold when Electron phone edits go idle.
       unthrottleTimer = setTimeout(releasePhoneEditThrottleHold, PHONE_EDIT_UNTHROTTLE_IDLE_MS);
-      contents.once("destroyed", () => {
-        if (unthrottledContents === contents) releasePhoneEditThrottleHold();
-      });
     };
     yield* Effect.addFinalizer(() => Effect.sync(releasePhoneEditThrottleHold));
     yield* Effect.addFinalizer(() => Effect.promise(() => launcher.dispose()));

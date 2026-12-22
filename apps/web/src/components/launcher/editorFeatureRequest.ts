@@ -243,21 +243,24 @@ export async function prepareEditorSource(
   authorized?: boolean,
   thread?: string,
   background?: boolean,
+  expectedBaseVersion?: string,
 ) {
   if (!current()) return "stale";
   let workspace = activeWorkspace;
-  if (!workspace) {
+  if (!workspace || (background && expectedBaseVersion)) {
     const operation =
       id === t3App.id
         ? {
             action: "prepare" as const,
             ...(background ? { background } : {}),
+            ...(background && expectedBaseVersion ? { expectedBaseVersion } : {}),
           }
         : {
             action: "editorPrepare" as const,
             id,
             ...(authorized ? { authorized } : {}),
             ...(background ? { background } : {}),
+            ...(background && expectedBaseVersion ? { expectedBaseVersion } : {}),
           };
     const prepared = await (onPreparing ? source(operation, onPreparing) : source(operation));
     if (!current()) return "stale";

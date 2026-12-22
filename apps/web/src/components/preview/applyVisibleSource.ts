@@ -12,6 +12,7 @@ import {
   waitForModLoaded,
 } from "../launcher/library";
 import {
+  clearBackgroundSourceThread,
   isBackgroundSourceTurn,
   latestSourceTurn,
   preparedSourceCheckout,
@@ -27,7 +28,7 @@ export async function applyVisibleSource(
   isCurrentRequest: (owner: string) => boolean,
 ) {
   const key = scopedThreadKey(ref);
-  const background = isBackgroundSourceTurn(ref, appId);
+  const background = isBackgroundSourceTurn(ref, appId, messageId);
   const layout = () => useLauncherThreads.getState().get(key);
   const strip = background ? undefined : layout();
   const generation = background ? 0 : tabGeneration(appId);
@@ -103,7 +104,9 @@ export async function applyVisibleSource(
     owner,
     appId === "t3" ? undefined : { thread: key, ...(resume && { resume: true }) },
     beforeBuild,
+    background,
   );
+  if (background) clearBackgroundSourceThread(key, owner);
   // The ordinary build failure instructions allow rewriting and retrying. A recovery
   // attempt never authorizes either operation on top of an existing draft.
   if (!built.applied) {

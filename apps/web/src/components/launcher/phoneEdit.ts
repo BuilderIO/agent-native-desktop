@@ -1,6 +1,9 @@
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
+import { threadRuntimeIsActive } from "@t3tools/client-runtime/state/shell";
 import {
+  CommandId,
   EditPhoneApp,
+  MessageId,
   ThreadId,
   type DesktopHandoffErrorReason,
   type EnvironmentId,
@@ -12,19 +15,20 @@ import { readAppLaunch, rememberAppLaunch } from "~/appChatStore";
 import { isLiveAppChat } from "~/lib/appChat.logic";
 import { exploringWithoutAI } from "~/lib/appLauncher";
 import { appViewContextForSend } from "~/lib/appViewContext";
-import { newMessageId } from "~/lib/utils";
+import { newMessageId, randomUUID } from "~/lib/utils";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { readThreadShell, readThreadShells, waitForThreadShell } from "~/state/entities";
 import { readPrimaryEnvironmentId } from "~/state/environments";
 import { localEnvironmentIdAtom } from "~/state/primaryEnvironment";
 import { environmentServerConfigsAtom } from "~/state/server";
+import { environmentThreadDetails } from "~/state/threads";
 import { waitForAtomValue } from "~/state/waitForAtomValue";
 import { editors, isAppInstalled } from "./library";
 import { modJobGateway } from "./modJobGateway";
 import { editorSourceBusy } from "./prepareAttachedSource";
 import { choices, preferredAppChoice } from "./sourceAgent";
 import { sourceEditor } from "./editorFeatureRequest";
-import { registerBackgroundSourceThread } from "./sourceTurn";
+import { clearBackgroundSourceThread, registerBackgroundSourceThread } from "./sourceTurn";
 
 const isRequest = Schema.is(Schema.Struct({ input: EditPhoneApp, deadline: Schema.Number }));
 
@@ -32,22 +36,37 @@ export type PhoneEditResult =
   | { readonly threadId: string; readonly messageId?: string }
   | { readonly errorReason: DesktopHandoffErrorReason; readonly errorDetail: string };
 
-const REQUEST_CACHE_KEY = "agent-native:phone-edit-requests:v1";
+const REQUEST_CACHE_KEY = "agent-native:phone-edit-requests:v2";
 const REQUEST_CACHE_MAX = 64;
 
 interface CachedRequest {
   readonly appId: string;
   readonly version: string;
+  readonly prompt: string;
   readonly threadId: string;
-  readonly messageId?: string;
+  readonly messageId: string;
+  readonly commandId: string;
+  readonly status: "dispatching" | "sent";
 }
 
-// Persisted locator only (conveys no authority): resolves duplicate sends after a dropped connection.
-const completedRequests = new Map<string, CachedRequest>();
+// Persisted locator only (conveys no authority): resolves duplicate sends after a dropped connection
+// or lost acknowledgement by preserving the thread, message, and command IDs across retries.
+const requestLedger = new Map<string, CachedRequest>();
 const inFlightRequests = new Map<string, Promise<PhoneEditResult>>();
 // Serialize edits per app checkout so separate apps edit concurrently without blocking each other.
 const appQueues = new Map<string, Promise<unknown>>();
 let loadedCache = false;
+
+function persistRequestLedger() {
+  try {
+    globalThis.localStorage?.setItem(
+      REQUEST_CACHE_KEY,
+      JSON.stringify(Object.fromEntries(requestLedger)),
+    );
+  } catch {
+    // Ignore storage quota errors.
+  }
+}
 
 function loadRequestCache() {
   if (loadedCache) return;
@@ -62,9 +81,13 @@ function loadRequestCache() {
         entry &&
         typeof entry.appId === "string" &&
         typeof entry.version === "string" &&
-        typeof entry.threadId === "string"
+        typeof entry.prompt === "string" &&
+        typeof entry.threadId === "string" &&
+        typeof entry.messageId === "string" &&
+        typeof entry.commandId === "string" &&
+        (entry.status === "dispatching" || entry.status === "sent")
       ) {
-        completedRequests.set(id, entry);
+        requestLedger.set(id, entry);
       }
     }
   } catch {
@@ -73,20 +96,20 @@ function loadRequestCache() {
 }
 
 function saveRequestCache(requestId: string, entry: CachedRequest) {
-  completedRequests.set(requestId, entry);
-  while (completedRequests.size > REQUEST_CACHE_MAX) {
-    const oldest = completedRequests.keys().next().value;
+  requestLedger.set(requestId, entry);
+  while (requestLedger.size > REQUEST_CACHE_MAX) {
+    const oldest = requestLedger.keys().next().value;
     if (!oldest) break;
-    completedRequests.delete(oldest);
+    requestLedger.delete(oldest);
   }
-  try {
-    globalThis.localStorage?.setItem(
-      REQUEST_CACHE_KEY,
-      JSON.stringify(Object.fromEntries(completedRequests)),
-    );
-  } catch {
-    // Ignore storage quota errors.
-  }
+  persistRequestLedger();
+}
+
+export function resetPhoneEditLedgerForTests() {
+  requestLedger.clear();
+  inFlightRequests.clear();
+  appQueues.clear();
+  loadedCache = true;
 }
 
 export interface PhoneEditDeps {
@@ -113,13 +136,19 @@ export interface PhoneEditDeps {
     config: NonNullable<ReturnType<PhoneEditDeps["getServerConfig"]>>,
     shell: ReturnType<typeof readThreadShell>,
   ) =>
-    | { readonly selection: NonNullable<ReturnType<typeof preferredAppChoice>>["selection"] }
-    | undefined;
+    | {
+        readonly status: "ready";
+        readonly selection: NonNullable<ReturnType<typeof preferredAppChoice>>["selection"];
+      }
+    | { readonly status: "sign_in" | "choose_account" };
+  readonly hasThreadMessage: (ref: ScopedThreadRef, messageId: string) => boolean;
   readonly createThread: typeof modJobGateway.createThread;
   readonly sendTurn: typeof modJobGateway.sendTurn;
   readonly registerBackground: typeof registerBackgroundSourceThread;
+  readonly clearBackground: typeof clearBackgroundSourceThread;
   readonly buildAppViewContext: typeof appViewContextForSend;
   readonly createMessageId: typeof newMessageId;
+  readonly createCommandId: () => CommandId;
 }
 
 const defaultDeps: PhoneEditDeps = {
@@ -158,24 +187,32 @@ const defaultDeps: PhoneEditDeps = {
   findSourceEditor: sourceEditor,
   isEditorBusy: editorSourceBusy,
   resolveModelChoice: (config, shell) => {
-    const available = choices(config, "app", shell?.projectId ?? null);
+    const projectId = shell?.projectId ?? null;
+    // Honor the app/project selection only. Never silently fall through to another account/provider.
+    const selected = preferredAppChoice(config, {
+      ...(shell?.modelSelection.instanceId ? { instanceId: shell.modelSelection.instanceId } : {}),
+      projectId,
+    });
+    if (selected) return { status: "ready", selection: selected.selection };
+    const available = choices(config, "app", projectId);
+    return { status: available.length > 0 ? "choose_account" : "sign_in" };
+  },
+  hasThreadMessage: (ref, messageId) => {
+    const detail = appAtomRegistry.get(environmentThreadDetails.quietThreadAtom(ref));
+    if (!detail) return false;
     return (
-      preferredAppChoice(config, {
-        ...(shell?.modelSelection.instanceId
-          ? { instanceId: shell.modelSelection.instanceId }
-          : {}),
-        projectId: shell?.projectId ?? null,
-      }) ??
-      preferredAppChoice(config) ??
-      available[0]
+      detail.projection.messages.some((message) => message.id === messageId) ||
+      detail.projection.runs.some((run) => run.userMessageId === messageId)
     );
   },
   createThread: (title, origin, install) => modJobGateway.createThread(title, origin, install),
   sendTurn: (thread, text, context, install) =>
     modJobGateway.sendTurn(thread, text, context, install),
   registerBackground: registerBackgroundSourceThread,
+  clearBackground: clearBackgroundSourceThread,
   buildAppViewContext: appViewContextForSend,
   createMessageId: newMessageId,
+  createCommandId: () => CommandId.make(randomUUID()),
 };
 
 function findReusableAppThread(
@@ -254,14 +291,29 @@ export async function startPhoneEdit(
   loadRequestCache();
   const { input, deadline } = request;
 
-  // Idempotency: a dropped connection retrying with the same requestId resolves to the same chat.
+  // Idempotency: reject requestId reuse against a different target or prompt, and resolve
+  // retries of the same request to the exact same thread, message, and command IDs.
+  let priorDispatch: CachedRequest | undefined;
   if (input.requestId) {
-    const existing = completedRequests.get(input.requestId);
-    if (existing && existing.appId === input.id && existing.version === input.version) {
-      return {
-        threadId: existing.threadId,
-        ...(existing.messageId ? { messageId: existing.messageId } : {}),
-      };
+    const existing = requestLedger.get(input.requestId);
+    if (existing) {
+      if (
+        existing.appId !== input.id ||
+        existing.version !== input.version ||
+        existing.prompt !== input.prompt
+      ) {
+        return {
+          errorReason: "failed",
+          errorDetail: "This request id belongs to another change. Try sending again.",
+        };
+      }
+      if (existing.status === "sent") {
+        return {
+          threadId: existing.threadId,
+          messageId: existing.messageId,
+        };
+      }
+      priorDispatch = existing;
     }
     const inflight = inFlightRequests.get(input.requestId);
     if (inflight) return inflight;
@@ -314,13 +366,28 @@ export async function startPhoneEdit(
       };
     }
 
-    let ref = findReusableAppThread(deps, environmentId, editor.id, input.threadId);
+    let ref: ScopedThreadRef | null = priorDispatch
+      ? { environmentId, threadId: ThreadId.make(priorDispatch.threadId) }
+      : findReusableAppThread(deps, environmentId, editor.id, input.threadId);
+    if (priorDispatch && ref) {
+      // Reconcile an uncertain prior dispatch with the durable thread before retrying.
+      if (deps.hasThreadMessage(ref, priorDispatch.messageId)) {
+        saveRequestCache(input.requestId!, { ...priorDispatch, status: "sent" });
+        return { threadId: priorDispatch.threadId, messageId: priorDispatch.messageId };
+      }
+    }
     const existingShell = ref ? deps.readShell(ref) : null;
-    const selectedChoice = config ? deps.resolveModelChoice(config, existingShell) : undefined;
-    if (deps.isExploringWithoutAI() || !selectedChoice) {
+    const modelChoice =
+      !deps.isExploringWithoutAI() && config
+        ? deps.resolveModelChoice(config, existingShell)
+        : ({ status: "sign_in" } as const);
+    if (modelChoice.status !== "ready") {
       return {
         errorReason: "unavailable",
-        errorDetail: "Sign in to an AI provider on your Mac to edit apps.",
+        errorDetail:
+          modelChoice.status === "choose_account"
+            ? "Choose an AI account on your Mac before editing from your phone."
+            : "Sign in to an AI provider on your Mac to edit apps.",
       };
     }
 
@@ -330,7 +397,7 @@ export async function startPhoneEdit(
           editor: editor.id,
           background: true,
           environmentId,
-          modelSelection: selectedChoice.selection,
+          modelSelection: modelChoice.selection,
         })
         .catch(() => null);
       if (!created || created.environmentId !== environmentId || !local()) {
@@ -367,17 +434,30 @@ export async function startPhoneEdit(
         errorDetail: "Switch Agent Native to Auto mode on your Mac to edit from your phone.",
       };
     }
-    if (deps.isEditorBusy(editor.id, ref)) {
+    const sameThreadBusy =
+      !priorDispatch &&
+      (threadRuntimeIsActive(shell.runtime) ||
+        Boolean(shell.source.activeRunId) ||
+        shell.hasPendingApprovals ||
+        shell.hasPendingUserInput);
+    if (sameThreadBusy || deps.isEditorBusy(editor.id, ref)) {
       return {
         errorReason: "busy",
-        errorDetail: `Another change to ${editor.name} is already in progress on this Mac.`,
+        errorDetail: `${editor.name} is already busy on your Mac. Wait for that turn to finish and try again.`,
       };
     }
 
     const key = scopedThreadKey(ref);
+    const messageId = priorDispatch
+      ? MessageId.make(priorDispatch.messageId)
+      : deps.createMessageId();
+    const commandId = priorDispatch
+      ? CommandId.make(priorDispatch.commandId)
+      : deps.createCommandId();
     deps.rememberLaunch(key, { editor: editor.id });
     deps.registerBackground(key, {
       appId: editor.id,
+      messageId,
       expectedVersion: input.version,
       ...(input.viewport ? { viewport: input.viewport } : {}),
     });
@@ -387,13 +467,27 @@ export async function startPhoneEdit(
       ...(input.viewport ? { phoneViewport: input.viewport } : {}),
     });
     if (!view) {
+      deps.clearBackground(key, messageId);
       return {
         errorReason: "failed",
         errorDetail: `Could not attach ${editor.name} to this request. Try again.`,
       };
     }
 
-    const messageId = deps.createMessageId();
+    // Persist the request-to-thread/message/command binding BEFORE dispatch so a lost
+    // acknowledgement or reload reconciles or retries with the exact same commandId.
+    if (input.requestId) {
+      saveRequestCache(input.requestId, {
+        appId: input.id,
+        version: input.version,
+        prompt: input.prompt,
+        threadId: ref.threadId,
+        messageId,
+        commandId,
+        status: "dispatching",
+      });
+    }
+
     try {
       await deps.sendTurn(
         { environmentId, threadId: ref.threadId },
@@ -403,9 +497,15 @@ export async function startPhoneEdit(
           records: [view.record],
           appChat: true,
         },
-        { messageId, modelSelection: selectedChoice.selection },
+        {
+          messageId,
+          commandId,
+          creationSource: "mobile",
+          modelSelection: modelChoice.selection,
+        },
       );
     } catch (error) {
+      deps.clearBackground(key, messageId);
       return {
         errorReason: "failed",
         errorDetail:
@@ -419,8 +519,11 @@ export async function startPhoneEdit(
       saveRequestCache(input.requestId, {
         appId: input.id,
         version: input.version,
+        prompt: input.prompt,
         threadId: ref.threadId,
         messageId,
+        commandId,
+        status: "sent",
       });
     }
     return { threadId: ref.threadId, messageId };
