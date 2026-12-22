@@ -18,6 +18,7 @@ final class T3KeptApp: Sendable {
   }
 
   static let limit = 260 * 1024 * 1024 + 4
+  let id: String
   let version: String
   private let bytes: Data
   private let headers: String
@@ -64,6 +65,7 @@ final class T3KeptApp: Sendable {
       "Permissions-Policy: camera=(), microphone=(), geolocation=(), display-capture=(), clipboard-read=()",
       "",
     ].joined(separator: "\r\n")
+    self.id = manifest.id
     self.version = manifest.version
     self.files = index
   }
@@ -85,7 +87,7 @@ final class T3KeptApp: Sendable {
   }
 
   /// A single, bounded request. In particular, a miss or an upgrade has no path to the tunnel.
-  func response(_ request: String) -> Data {
+  func response(_ request: String, hasBody: Bool = false) -> Data {
     func reject(_ status: String) -> Data {
       Data("HTTP/1.1 \(status)\r\nConnection: close\r\nContent-Length: 0\r\n\r\n".utf8)
     }
@@ -98,6 +100,7 @@ final class T3KeptApp: Sendable {
         .removingPercentEncoding
     else { return bad }
     guard start[0] == "GET" || start[0] == "HEAD" else { return reject("405 Method Not Allowed") }
+    guard !hasBody else { return bad }
     var host = false
     var html = false
     for line in lines.dropFirst().dropLast(2) {

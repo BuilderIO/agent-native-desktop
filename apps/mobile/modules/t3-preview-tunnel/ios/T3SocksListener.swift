@@ -27,7 +27,7 @@ final class T3SocksListener {
     var config = ProxyConfiguration(
       socksv5Proxy: .hostPort(host: "127.0.0.1", port: NWEndpoint.Port(rawValue: port)!))
     config.matchDomains = [T3Loopback.standInHost]
-    if app != nil { config.applyCredential(username: "app", password: password) }
+    config.applyCredential(username: "app", password: password)
     config.allowFailover = false
     return config
   }
@@ -191,10 +191,8 @@ private final class T3SocksConnection {
       }
     }
     connection.start(queue: queue)
-    if app != nil {
-      queue.asyncAfter(deadline: .now() + 15) { [weak self] in
-        if self?.responding == false { self?.close() }
-      }
+    queue.asyncAfter(deadline: .now() + 15) { [weak self] in
+      if self?.responding == false { self?.close() }
     }
     readHandshake()
   }
@@ -225,23 +223,31 @@ private final class T3SocksConnection {
           return isComplete || error != nil ? close() : readHandshake()
         }
         let methods = received[2..<(2 + Int(received[1]))]
-        let method: UInt8 = app == nil ? 0 : 2
+        let method: UInt8 = 2
         guard received[0] == 5, methods.contains(method) else { return finish(Data([5, 0xff])) }
         connection.send(content: Data([5, method]), completion: .idempotent)
         received.removeFirst(2 + Int(received[1]))
         greeted = true
       }
-      if app != nil && !authenticated {
-        // RFC 1929. The secret stays between WebKit and this launch's loopback listener.
-        let expected: [UInt8] =
-          [1, 3] + Array("app".utf8) + [UInt8(password.utf8.count)] + Array(password.utf8)
-        guard received.starts(with: expected.prefix(received.count)) else {
-          return finish(Data([1, 1]))
-        }
-        guard received.count >= expected.count else {
+      if !authenticated {
+        // RFC 1929. Frame by the two public lengths before comparing any credential bytes.
+        guard received.count >= 2 else {
           return isComplete || error != nil ? close() : readHandshake()
         }
-        received.removeFirst(expected.count)
+        let lengthIndex = 2 + Int(received[1])
+        guard lengthIndex == 5 else { return finish(Data([1, 1])) }
+        guard received.count > lengthIndex else {
+          return isComplete || error != nil ? close() : readHandshake()
+        }
+        let count = lengthIndex + 1 + Int(received[lengthIndex])
+        let expected: [UInt8] =
+          [1, 3] + Array("app".utf8) + [UInt8(password.utf8.count)] + Array(password.utf8)
+        guard count == expected.count else { return finish(Data([1, 1])) }
+        guard received.count >= count else {
+          return isComplete || error != nil ? close() : readHandshake()
+        }
+        guard timingsafe_bcmp(received, expected, count) == 0 else { return finish(Data([1, 1])) }
+        received.removeFirst(count)
         authenticated = true
         connection.send(content: Data([1, 0]), completion: .idempotent)
       }
@@ -259,6 +265,7 @@ private final class T3SocksConnection {
           connection.send(content: socksReply(replySucceeded), completion: .idempotent)
           return serve(app)
         }
+        responding = true
         requestAccess { [weak self] url in
           T3TunnelDiagnostics.shared.note { url == nil ? ($0.denied += 1) : ($0.granted += 1) }
           self?.queue.async { self?.openTunnel(base: url, port: port) }
@@ -269,9 +276,12 @@ private final class T3SocksConnection {
 
   private func serve(_ app: T3KeptApp) {
     guard received.count <= 32768 else { return close() }
-    if received.suffix(4).elementsEqual([13, 10, 13, 10]) {
+    if let end = received.firstRange(of: [13, 10, 13, 10]) {
       responding = true
-      return finish(app.response(String(decoding: received, as: UTF8.self)))
+      return finish(
+        app.response(
+          String(decoding: received[..<end.upperBound], as: UTF8.self),
+          hasBody: end.upperBound < received.count))
     }
     connection.receive(minimumIncompleteLength: 1, maximumLength: 8192) {
       [weak self] data, _, _, error in

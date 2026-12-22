@@ -22,6 +22,18 @@ final class T3TunnelWebView: ExpoView, WKNavigationDelegate {
     T3EnvironmentProxy.removeUnpaired(paired)
   }
 
+  @MainActor static func openAppIds(_ mac: String) -> [String] {
+    T3EnvironmentProxy.openAppIds(mac)
+  }
+
+  @MainActor static func deleteData(_ profile: String) async throws {
+    guard profile.hasPrefix("phone-app:"), #available(iOS 17, *) else {
+      throw T3AppError.unavailable
+    }
+    T3EnvironmentProxy.close(profile)
+    try await WKWebsiteDataStore.remove(forIdentifier: T3EnvironmentProxy.storeID(profile))
+  }
+
   func setKeptApp(_ values: [String: String]) {
     guard environmentId == nil else { return }
     guard let mac = values["mac"], Self.pairedMacs?.contains(mac) != false,
@@ -70,7 +82,7 @@ final class T3TunnelWebView: ExpoView, WKNavigationDelegate {
   private func attachWebView() {
     guard webView == nil, let proxyPort, let proxy else { return }
     let configuration = WKWebViewConfiguration()
-    // Start in the protected process instead of swapping after the first HTML response.
+    // Request protection before navigation. WebKit may still swap processes after the response.
     if #available(iOS 26.4, *), environmentId?.hasPrefix("phone-app:") == true {
       configuration.defaultWebpagePreferences.securityRestrictionMode = .maximizeCompatibility
     }
@@ -318,6 +330,23 @@ private final class T3EnvironmentProxy {
     }
   }
 
+  @MainActor static func openAppIds(_ mac: String) -> [String] {
+    pages.allObjects.compactMap { $0.mac == mac ? $0.app?.id : nil }
+  }
+
+  @MainActor static func close(_ profile: String) {
+    for page in pages.allObjects where page.profile == profile {
+      page.listener?.stop()
+      for entry in page.views { entry.view?.revoke() }
+      page.dataStore = nil
+    }
+  }
+
+  static func storeID(_ profile: String) -> UUID {
+    let digest = SHA256.hash(data: Data(profile.utf8))
+    return digest.withUnsafeBytes { UUID(uuid: $0.loadUnaligned(as: uuid_t.self)) }
+  }
+
   deinit { listener?.stop() }
 
   static func forEnvironment(_ environmentId: String, app: T3KeptApp?, mac: String?)
@@ -356,9 +385,7 @@ private final class T3EnvironmentProxy {
     let store: WKWebsiteDataStore
     if #available(iOS 17, *), profile.hasPrefix("phone-app:") {
       // Keep a drawing across restarts without sharing a cookie jar with other apps or dev servers.
-      let digest = SHA256.hash(data: Data(profile.utf8))
-      let id = digest.withUnsafeBytes { UUID(uuid: $0.loadUnaligned(as: uuid_t.self)) }
-      store = WKWebsiteDataStore(forIdentifier: id)
+      store = WKWebsiteDataStore(forIdentifier: Self.storeID(profile))
     } else {
       store = WKWebsiteDataStore.nonPersistent()
     }

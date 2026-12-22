@@ -14,6 +14,16 @@ public final class T3PreviewTunnelModule: Module {
       try await T3AppStorage.shared.reconcile(macs)
     }
 
+    AsyncFunction("prunePhoneApps") { (mac: String, ids: [String]) async throws -> Bool in
+      let open = await MainActor.run { T3TunnelWebView.openAppIds(mac) }
+      return try await T3AppStorage.shared.prune(mac: mac, keeping: ids, open: open)
+    }
+
+    AsyncFunction("deletePhoneAppData") { (mac: String, id: String, profile: String) async throws in
+      try await T3TunnelWebView.deleteData(profile)
+      try await T3AppStorage.shared.delete(mac: mac, id: id)
+    }
+
     AsyncFunction("phoneAppVersion") { (mac: String, id: String) -> String? in
       try? T3AppStorage.open(mac, id).version
     }

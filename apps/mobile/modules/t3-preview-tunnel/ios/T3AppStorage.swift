@@ -46,6 +46,34 @@ actor T3AppStorage {
     _ = try used()
   }
 
+  /// A complete Mac catalog can retire files, never the website data. Retry after a
+  /// transfer or a page using an obsolete copy has finished.
+  func prune(mac: String, keeping ids: [String], open: [String]) throws -> Bool {
+    let dir = Self.directory(mac)
+    guard fm.fileExists(atPath: dir.path) else { return true }
+    let keep = Set(ids.map { Self.file(mac, $0).lastPathComponent })
+    let busy = Set(
+      open.map { Self.file(mac, $0).lastPathComponent }
+        + transfers.keys.filter { $0.deletingLastPathComponent().path == dir.path }.map(
+          \.lastPathComponent))
+    for url in try fm.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil)
+    where url.pathExtension != "part" && !keep.contains(url.lastPathComponent)
+      && !busy.contains(url.lastPathComponent)
+    {
+      try fm.removeItem(at: url)
+    }
+    return busy.isSubset(of: keep)
+  }
+
+  func delete(mac: String, id: String) throws {
+    let dest = Self.file(mac, id)
+    transfers.removeValue(forKey: dest)?.cancel()
+    reservations.removeValue(forKey: dest.path)
+    for url in [dest, dest.appendingPathExtension("part")] where fm.fileExists(atPath: url.path) {
+      try fm.removeItem(at: url)
+    }
+  }
+
   private func used() throws -> Int {
     var size = reservations.values.reduce(0, +)
     for dir in try fm.contentsOfDirectory(at: Self.root, includingPropertiesForKeys: nil) {
