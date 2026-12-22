@@ -26,12 +26,21 @@ export function MacConnected(props: {
   ).length;
   return (
     <View className="flex-1 items-center justify-center gap-5 px-8">
-      <SymbolView
-        name="checkmark.circle.fill"
-        size={56}
-        tintColorClassName="accent-icon"
-        type="monochrome"
-      />
+      <View className="flex-row items-center gap-3">
+        <SymbolView
+          name="laptopcomputer"
+          size={56}
+          tintColorClassName="accent-icon"
+          type="monochrome"
+        />
+        <SymbolView
+          name="ellipsis"
+          size={28}
+          tintColorClassName="accent-green-500"
+          type="monochrome"
+        />
+        <SymbolView name="iphone" size={44} tintColorClassName="accent-icon" type="monochrome" />
+      </View>
       <View accessibilityLiveRegion="polite" className="items-center gap-1.5">
         <Text className="text-center text-xl font-t3-bold text-foreground">
           {gt`Connected to ${{ mac }}`}
