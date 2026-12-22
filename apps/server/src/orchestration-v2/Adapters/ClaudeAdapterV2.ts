@@ -5814,6 +5814,7 @@ function providerFailureFromResult(
   receivedAt: DateTime.Utc,
   failureHint?: string,
   usageLimited = false,
+  authenticationFailed = false,
 ): OrchestrationV2ProviderFailure | null {
   const gatewayResetAt =
     failureHint === undefined &&
@@ -5887,9 +5888,12 @@ function providerFailureFromResult(
   return makeProviderFailure({
     message: listedError ?? structuredError ?? failureHint ?? message.result,
     code:
-      apiErrorStatus === null
-        ? (message.terminal_reason ?? "sdk_result_error")
-        : `api_error_${apiErrorStatus}`,
+      apiErrorStatus !== null
+        ? `api_error_${apiErrorStatus}`
+        : authenticationFailed
+          ? // The CLI drops an expired sign-in before any request, so it has no status.
+            "api_error_401"
+          : (message.terminal_reason ?? "sdk_result_error"),
     class: failureClass,
     retryable: apiErrorStatus === 429 || apiErrorStatus === 529 ? true : null,
     resetAt: resetAt ?? null,
@@ -14151,6 +14155,7 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
                     bufferedResultArrivals.get(message) ?? completedAt,
                     failureHint,
                     usageLimited,
+                    context.authenticationFailureMessage != null,
                   );
             const resultResetAt =
               resultFailure?.class === "usage_limit" ? resultFailure.resetAt : null;
