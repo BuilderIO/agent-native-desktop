@@ -17,6 +17,7 @@ export const T3_MCP_BROWSER_TOOLS_ENV = "T3_MCP_BROWSER_TOOLS";
 export const T3_MCP_URL_ENV = "T3_MCP_URL";
 export const T3_MCP_BEARER_ENV = "T3_MCP_BEARER_TOKEN";
 export const T3_PI_WORKSPACE_APPS_FILE_ENV = "T3_PI_WORKSPACE_APPS_FILE";
+export const T3_PI_STORE_INSTALL_FILE_ENV = "T3_PI_STORE_INSTALL_FILE";
 export const T3_PI_SOURCE_WORKSPACE_ENV = "T3_PI_SOURCE_WORKSPACE";
 export const T3_PI_RUNTIME_MODE_ENV = "T3_PI_RUNTIME_MODE";
 export const T3_PI_MCP_EXTENSION_PATH_ENV = "T3_PI_MCP_EXTENSION_PATH";
@@ -52,6 +53,7 @@ import { Type } from "typebox";
 const URL_ENV = ${JSON.stringify(T3_MCP_URL_ENV)};
 const TOKEN_ENV = ${JSON.stringify(T3_MCP_BEARER_ENV)};
 const WORKSPACE_APPS_FILE_ENV = ${JSON.stringify(T3_PI_WORKSPACE_APPS_FILE_ENV)};
+const STORE_INSTALL_FILE_ENV = ${JSON.stringify(T3_PI_STORE_INSTALL_FILE_ENV)};
 const RUNTIME_MODE_ENV = ${JSON.stringify(T3_PI_RUNTIME_MODE_ENV)};
 const EXTENSION_PATH_ENV = ${JSON.stringify(T3_PI_MCP_EXTENSION_PATH_ENV)};
 const SOURCE_WORKSPACE = env(${JSON.stringify(T3_PI_SOURCE_WORKSPACE_ENV)});
@@ -741,6 +743,16 @@ export default async function t3McpExtension(pi: ExtensionAPI) {
   // discover open apps, and a negative result would mislead the model.
   let selectedInstall: string | undefined;
   let redirectDiscovery = false;
+  // Clicking Get approved this one call. Everything else still asks.
+  let storeInstall: { tool: string; input: Record<string, unknown> } | undefined;
+  const isStoreInstallCall = (toolName: string, input: unknown) => {
+    if (!storeInstall || toolName !== "mcp__t3-code__" + storeInstall.tool || !isBridgeTool(toolName)) return false;
+    if (!input || typeof input !== "object" || Array.isArray(input)) return false;
+    const chosen = storeInstall.input;
+    const entries = Object.entries(input);
+    return entries.length === Object.keys(chosen).length && entries.every(([key, value]) =>
+      Object.hasOwn(chosen, key) && JSON.stringify(value) === JSON.stringify(chosen[key]));
+  };
   pi.on("tool_call", async (event, ctx) => {
     if (selectedInstall && redirectDiscovery && isBridgeTool(event.toolName)) {
       if (event.toolName === selectedInstall) redirectDiscovery = false;
@@ -774,6 +786,7 @@ export default async function t3McpExtension(pi: ExtensionAPI) {
       isBridgeTool(toolName);
     // The host checks the specific action against the connected app's current declarations.
     if (mode === "auto" && workspaceCall) return;
+    if (isStoreInstallCall(toolName, input)) return;
     const docsRead =
       workspaceCall &&
       input?.app === "content" &&
@@ -1045,6 +1058,9 @@ export default async function t3McpExtension(pi: ExtensionAPI) {
   pi.on("before_agent_start", async (event, ctx) => {
     const workspaceAppsFile = SOURCE_WORKSPACE ? undefined : env(WORKSPACE_APPS_FILE_ENV);
     let workspaceApps = workspaceAppsFile ? await NodeFSP.readFile(workspaceAppsFile, "utf8") : "";
+    const storeInstallFile = SOURCE_WORKSPACE ? undefined : env(STORE_INSTALL_FILE_ENV);
+    const selection = storeInstallFile ? await NodeFSP.readFile(storeInstallFile, "utf8") : "";
+    storeInstall = selection ? JSON.parse(selection) : undefined;
     const tool = ["agent_native_app_get", "app_install_mod"].find((id) =>
       workspaceApps.startsWith("<store_install>" + id + "</store_install>"));
     const name = tool && "mcp__t3-code__" + tool;

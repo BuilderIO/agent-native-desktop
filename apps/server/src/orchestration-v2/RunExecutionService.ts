@@ -27,6 +27,7 @@ import {
   type RunAttemptId,
   type ThreadId,
   type TurnItemId,
+  storeInstallSelection,
 } from "@t3tools/contracts";
 import * as Context from "effect/Context";
 import * as Cause from "effect/Cause";
@@ -2342,6 +2343,10 @@ export const layer: Layer.Layer<
           message: input.message,
           originalMessage: input.originalMessage,
         });
+        const storeInstall =
+          input.originalMessage?.createdBy === "user"
+            ? storeInstallSelection(input.originalMessage.context)
+            : undefined;
         const turnInput = {
           appThread: input.appThread,
           threadId: input.run.threadId,
@@ -2363,6 +2368,7 @@ export const layer: Layer.Layer<
           modelSelection: input.modelSelection,
           runtimePolicy: input.runtimePolicy,
           workspaceApps,
+          ...(storeInstall === undefined ? {} : { storeInstall }),
           ...(appContext.length === 0 ? {} : { appContext }),
           ...(input.readLatestProviderTurnOrdinal === undefined
             ? {}

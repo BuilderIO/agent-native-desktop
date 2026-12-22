@@ -736,6 +736,69 @@ describe("Pi MCP tool exposure", () => {
     },
   );
 
+  it("lets the Get click approve only its own installer call", async () => {
+    const directory = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "pi-install-"));
+    try {
+      const storeInstallFile = NodePath.join(directory, "install.json");
+      const bridge = await loadMcpBridge({
+        runtimeMode: "approval-required",
+        storeInstallFile,
+        extraTools: ["agent_native_app_get", "app_install_mod"].map((name) => ({
+          name,
+          description: name,
+        })),
+      });
+      const ctx = {
+        model: { api: "openai-completions", provider: "openai" },
+        ui: { notify: assert.fail },
+      };
+      const start = bridge.handlers.get("before_agent_start")!;
+      const call = bridge.handlers.get("tool_call") as unknown as (
+        event: { toolName: string; input: unknown },
+        ctx: { ui: { confirm: () => Promise<boolean> } },
+      ) => Promise<{ block: boolean } | undefined>;
+      const asks = async (toolName: string, input: unknown) => {
+        let asked = false;
+        await call({ toolName, input }, { ui: { confirm: async () => (asked = true) } });
+        return asked;
+      };
+      await NodeFSP.writeFile(storeInstallFile, "");
+      await bridge.handlers.get("session_start")!({ systemPrompt: "" }, ctx);
+      const get = "mcp__t3-code__agent_native_app_get";
+      const mods = "mcp__t3-code__app_install_mod";
+      const canvas = { app: "canvas", action: "get" };
+      await start({ systemPrompt: "" }, ctx);
+      assert.isTrue(await asks(get, canvas));
+
+      await NodeFSP.writeFile(
+        storeInstallFile,
+        JSON.stringify({ tool: "agent_native_app_get", input: canvas }),
+      );
+      await start({ systemPrompt: "" }, ctx);
+      assert.isFalse(await asks(get, canvas));
+      assert.isTrue(await asks(get, { app: "notes", action: "get" }));
+      assert.isTrue(await asks(get, { app: "canvas", action: "open" }));
+      assert.isTrue(await asks(get, { ...canvas, force: true }));
+      assert.isTrue(await asks(mods, { app: "canvas", mods: ["notes"] }));
+      assert.isTrue(await asks("bash", canvas));
+
+      await NodeFSP.writeFile(
+        storeInstallFile,
+        JSON.stringify({ tool: "app_install_mod", input: { app: "canvas", mods: ["notes"] } }),
+      );
+      await start({ systemPrompt: "" }, ctx);
+      assert.isFalse(await asks(mods, { app: "canvas", mods: ["notes"] }));
+      assert.isTrue(await asks(mods, { app: "canvas", mods: ["notes", "extra"] }));
+      assert.isTrue(await asks(get, canvas));
+
+      await NodeFSP.writeFile(storeInstallFile, "");
+      await start({ systemPrompt: "" }, ctx);
+      assert.isTrue(await asks(mods, { app: "canvas", mods: ["notes"] }));
+    } finally {
+      await NodeFSP.rm(directory, { recursive: true, force: true });
+    }
+  });
+
   it.each([true, false])(
     "keeps workspace tools direct on Ollama with built-in search %s",
     async (toolSearchAvailable) => {
