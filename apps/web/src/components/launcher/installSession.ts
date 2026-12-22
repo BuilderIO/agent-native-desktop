@@ -1046,6 +1046,11 @@ export function pendingAppInstall(appId: string, includeSetup = false) {
   return includeSetup || session?.ref ? item : undefined;
 }
 
+/** Stable until the install moves to another thread, so a view can follow the agent's requests. */
+export function pendingInstallThread(appId: string) {
+  return activeSession(appId)?.ref;
+}
+
 export async function resolveAppInstallThread(appId: string) {
   const session = activeSession(appId);
   if (!session) return null;

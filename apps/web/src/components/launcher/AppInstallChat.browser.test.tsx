@@ -90,6 +90,17 @@ vi.mock("./modJobGateway", () => ({
 }));
 vi.mock("./modAppChat", () => ({ openModChat }));
 vi.mock("./useSourceChat", () => ({ useSourceChat: () => vi.fn() }));
+const waiting = vi.hoisted(() => ({ threadId: "", hasPendingApprovals: false }));
+vi.mock("~/state/entities", async (original) => {
+  const actual = await original<typeof import("~/state/entities")>();
+  return {
+    ...actual,
+    useQuietThreadShell: (ref: Parameters<typeof actual.useQuietThreadShell>[0]) => {
+      const shell = actual.useQuietThreadShell(ref);
+      return ref && ref.threadId === waiting.threadId ? waiting : shell;
+    },
+  };
+});
 
 const local = EnvironmentId.make("local");
 const model = { instanceId: ProviderInstanceId.make("codex"), model: "test" };
@@ -511,6 +522,23 @@ function View({ id }: { id: string }) {
     </GTProvider>
   );
 }
+
+it("says on the Get button that the agent is waiting for approval", async () => {
+  using _agent = setupAgent();
+  const thread = nextThread();
+  createThread.mockResolvedValue(thread);
+  Object.assign(waiting, { threadId: thread.threadId, hasPendingApprovals: true });
+  await using screen = await render(<View id="excalidraw" />);
+  try {
+    await screen.getByRole("button", { name: "Get Excalidraw" }).click();
+    await screen.getByRole("button", { name: "Waiting for approval", exact: true }).click();
+    expect(openModChat).toHaveBeenCalledExactlyOnceWith(screen.router, thread);
+    await screen.getByRole("button", { name: "Cancel Excalidraw" }).click();
+    await expect.element(screen.getByRole("button", { name: "Get Excalidraw" })).toBeVisible();
+  } finally {
+    Object.assign(waiting, { threadId: "", hasPendingApprovals: false });
+  }
+});
 
 it.each([
   ["opendaw", "openDAW"],
