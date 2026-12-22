@@ -935,6 +935,28 @@ it.each(["reconnects", "dismisses"])(
   },
 );
 
+it("offers Connect AI on the Store card when a refused sign-in pauses Get", async () => {
+  using _agent = setupAgent();
+  const thread = nextThread();
+  createThread.mockResolvedValue(thread);
+  refreshProviders.mockImplementationOnce(() => {
+    connected = false;
+  });
+  await using screen = await render(<View id="pireel" />);
+  await screen.getByRole("button", { name: "Get Pireel" }).click();
+  await vi.waitFor(() => expect(sendTurn).toHaveBeenCalledOnce());
+  await expect.element(screen.getByRole("button", { name: "View progress" })).toBeVisible();
+  end(thread.threadId, "failed", [], "provider_error", "api_error_401");
+  await screen.getByRole("button", { name: "Connect AI" }).click();
+  await vi.waitFor(() => expect(readConnectAi()).toBeTruthy());
+  expect(sendTurn).toHaveBeenCalledOnce();
+  connected = true;
+  completeConnectAi("chatgpt", model);
+  await vi.waitFor(() => expect(sendTurn).toHaveBeenCalledTimes(2));
+  await expect.element(screen.getByRole("button", { name: "View progress" })).toBeVisible();
+  end(thread.threadId, "cancelled");
+});
+
 it("keeps a missing foreground guest distinct from an intentional background install", async () => {
   using _agent = setupAgent();
   const thread = nextThread();

@@ -19,6 +19,9 @@ export function usePendingAppInstall(id: string | undefined, includeSetup = fals
 }
 
 export async function viewAppInstall(router: AnyRouter, appId: string, signal?: AbortSignal) {
+  // The chat cannot open until AI is connected again, so ask for that first.
+  const item = pendingAppInstall(appId);
+  if (item?.state === "connecting" && item.proceed) return item.proceed();
   const location = router.state.location;
   const ref = await resolveAppInstallThread(appId);
   if (ref && !signal?.aborted && router.state.location === location) await openModChat(router, ref);
@@ -32,9 +35,10 @@ export function AppGetProgress({
   const gt = useGT();
   const router = useRouter();
   const item = usePendingAppInstall(appId);
-  const waiting = useWaitingOnYou(
+  const asked = useWaitingOnYou(
     useSyncExternalStore(subscribeInstalls, () => pendingInstallThread(appId)),
   );
+  const waiting = item?.state === "connecting" ? gt`Connect AI` : asked;
   const label = waiting ?? gt`View progress`;
   return (
     <span
