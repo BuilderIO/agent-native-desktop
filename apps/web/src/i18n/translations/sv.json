@@ -8266,29 +8266,6 @@
   "3fffa1a791fa8dc6": "No chats",
   "19df05d390e2c3ae": "Visa alla projekt",
   "84fa7d3765db7e84": "Inga trådar än",
-  "57f6a7a84e965183": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " begäran"],
-        "other": [["count"], " begäranden"]
-      }
-    ],
-    " har väntat längre än ",
-    ["thresholdSeconds"],
-    " s."
-  ],
-  "f9bc0acb1ca61d7a": "Dölj begäranden",
-  "6e31427d97fded16": "Visa begäranden",
-  "c53fad41bd81565b": "Vissa begäranden är långsamma",
-  "66a2c5194e53910c": [
-    "Startade ",
-    {
-      "i": 1,
-      "v": "v"
-    }
-  ],
   "5a1318ba39deca58": [
     {
       "i": 1,
@@ -8990,7 +8967,6 @@
   "f5abe37d221769d7": "Ny grupp…",
   "78b96e6088c4cb45": "Ta bort från grupp",
   "53f81ff92ff07943": "Tråd-ID",
-  "5d17cc8341b19ee1": "Trådlänk",
   "f9849d33b5718e2e": "Lossa",
   "1d0c0c1419decff5": "Fäst",
   "7e902de2e09b5afc": "Väck",
@@ -18477,25 +18453,6 @@
   "4b45e056cfaefaf6": "Avfärda från tråden",
   "5f029a6440de2840": "Länkade objekt är inte tillgängliga",
   "f4c3f09d10b451b3": "Trådens miljö är inte tillgänglig.",
-  "7079fde621bea037": [
-    [
-      "openCount",
-      "plural",
-      {
-        "one": [["openCount"], " öppen"],
-        "other": [["openCount"], " öppna"]
-      }
-    ],
-    " · ",
-    [
-      "linkCount",
-      "plural",
-      {
-        "one": [["linkCount"], " länkad"],
-        "other": [["linkCount"], " länkade"]
-      }
-    ]
-  ],
   "106c1bf3308a8c33": "Bevakar: agenten vaknar när kontrollerna är klara, någon kommenterar eller grenen får konflikter",
   "15a560968264b0ed": "Öppna",
   "a4e0e1e0bad3dcd8": "Inga länkade pull requests",
@@ -24830,7 +24787,6 @@
   "975137f883225ea8": "Endast mappar kan läggas till som projekt",
   "b1334089f58d4000": "Släpp filer på en tråd för att bifoga dem.",
   "ba96aa0a018ba351": "Släpp mappar för att lägga till projekt",
-  "48fd5559566d388a": "Avfärda meddelandet",
   "8331636ba4228be0": [["agent"], " (delad)"],
   "c153f5c952ec25fd": [["count"], " datorer behöver uppmärksamhet"],
   "dbf65348c52b51c2": [["count"], " datorer har ont om minne"],
@@ -26455,5 +26411,51 @@
   "2cdef78f606c87de": "Could not update voice settings.",
   "a68b0a279e521762": "Loading voice settings…",
   "05121e11e921087c": "Sign in to a Voice workspace to change settings.",
-  "cf8cde4493404d55": "Voice setup"
+  "cf8cde4493404d55": "Voice setup",
+  "d168aa43f84324d6": "Kontrollera projekt och basgren",
+  "49bebc42afdc9546": "Mappnamnet slutar med ett blanktecken som inte kan bevaras i en projektsökväg. Byt namn på mappen och välj den igen.",
+  "4664bc74668eba7f": "Fråga",
+  "495fcf43280549d1": [["provider"], " behöver ett svar"],
+  "f2491d1cd8ba6272": "Agenten behöver ett svar",
+  "a3d03da7c8b9912e": [
+    "länkad",
+    " ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "d2645d42c8609ac7": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " länkad"],
+        "other": [["count"], " länkade"]
+      }
+    ]
+  ],
+  "5b244ccb8a5d771e": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " öppen"],
+        "other": [["count"], " öppna"]
+      }
+    ]
+  ],
+  "dbffeb94bb6f66bb": "Kopiera annat",
+  "f123603fdca4349c": "Kontroller misslyckas",
+  "f73f0112ae73e143": "Din granskning",
+  "a96d64f451f486ff": "Kontrollerna körs",
+  "c4da46c1c7f9360f": "Granskning krävs",
+  "8bab2d861adc005b": "Redo att mergas",
+  "6b283ade3bc91978": "Kontroller godkända",
+  "6a1d62b29c4562f0": "Labs-funktioner är inte stabila",
+  "d35a2f7b216acf35": "Allt i Labs är fortfarande under utveckling. Funktionerna här kan ändras, sluta fungera eller försvinna i vilken uppdatering som helst, och vissa påverkar dina trådar och datorer.",
+  "66825eec862c9c1c": "Slå bara på det du vill prova. Du kan stänga av dem här senare.",
+  "454bb336dd9f898e": "Tillbaka",
+  "0cba1f5dd57f69fe": "Jag förstår",
+  "7fb7ec3e37bcad13": "Det gick inte att spara. Försök igen."
 }

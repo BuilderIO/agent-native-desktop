@@ -1,5 +1,4 @@
 // oxlint-disable effecttsgo/node-builtin-import -- Local socket ownership checks need lstat, an atomic rename, and a directory watch at the Node adapter boundary.
-// oxlint-disable effecttsgo/global-timers -- Darwin socket reclaim polling uses an unref'd timer outside Effect to avoid libuv FSEvents stalls.
 import { pipe } from "effect/Function";
 import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";
@@ -7,13 +6,17 @@ import * as NodeFSP from "node:fs/promises";
 import * as NodeNet from "node:net";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
+import * as NodeTimersPromises from "node:timers/promises";
 
 import {
   DESKTOP_APP_ACTIVATION_PROTOCOL_VERSION,
   DesktopAppActivationRequest,
   type DesktopAppActivationResponse,
 } from "@t3tools/contracts";
-import { resolveDesktopAppControlAddress } from "@t3tools/shared/desktopAppControl";
+import {
+  MACOS_SOCKET_RECLAIM_INTERVAL_MS,
+  resolveDesktopAppControlAddress,
+} from "@t3tools/shared/desktopAppControl";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -34,7 +37,6 @@ import { makeComponentLogger } from "./DesktopObservability.ts";
 
 const MAX_REQUEST_BYTES = 64 * 1024;
 const REQUEST_TIMEOUT_MS = 15_000;
-const DARWIN_SOCKET_POLL_INTERVAL_MS = 1_000;
 const isDesktopAppActivationRequest = Schema.is(DesktopAppActivationRequest);
 
 export class DesktopAppActivationStartError extends Schema.TaggedError<DesktopAppActivationStartError>()(
@@ -108,10 +110,10 @@ function closeServer(server: NodeNet.Server): Promise<void> {
 }
 
 export async function startDesktopAppControlServer(input: {
+  readonly platform: NodeJS.Platform;
   readonly address: string;
   readonly directory: string | null;
   readonly userId: number | undefined;
-  readonly platform: NodeJS.Platform;
   readonly pollIntervalMs?: number | undefined;
   readonly handle: (request: DesktopAppActivationRequest) => Promise<DesktopAppActivationResponse>;
   readonly cancel: (requestId: string) => void;
@@ -226,10 +228,12 @@ export async function startDesktopAppControlServer(input: {
     ({ server, inode } = await bindUnix(input.directory, "take-over"));
   }
 
-  let closed = false;
+  const controller = new AbortController();
+  const { signal } = controller;
   const reclaimOnce = async () => {
     // Replacing an existing socket would let two apps trade the path indefinitely.
-    if (closed || input.directory === null || (await inodeAt(input.address)) !== null) return;
+    if (signal.aborted || input.directory === null || (await inodeAt(input.address)) !== null)
+      return;
     if (await prepareUnixDirectory({ directory: input.directory, userId: input.userId })) {
       // Directory watches follow inodes, so recreate the watch after directory replacement.
       watchDirectory(input.directory);
@@ -251,37 +255,11 @@ export async function startDesktopAppControlServer(input: {
     pendingReclaim = run.catch(() => undefined);
     return run;
   };
-  const watchPlatform = input.platform;
-  const pollIntervalMs = input.pollIntervalMs ?? DARWIN_SOCKET_POLL_INTERVAL_MS;
+  const pollIntervalMs = input.pollIntervalMs ?? MACOS_SOCKET_RECLAIM_INTERVAL_MS;
   let watcher: NodeFS.FSWatcher | null = null;
-  let pollTimer: ReturnType<typeof setTimeout> | null = null;
-  const scheduleDarwinPoll = () => {
-    if (closed || input.directory === null || pollTimer !== null) return;
-    const timer = setTimeout(() => {
-      pollTimer = null;
-      if (closed || input.directory === null) return;
-      void inodeAt(input.address)
-        .then((currentInode) => {
-          if (closed) return;
-          if (currentInode === null) {
-            return reclaim().catch(input.onReclaimError);
-          }
-          return undefined;
-        })
-        .catch(input.onReclaimError)
-        .finally(() => {
-          scheduleDarwinPoll();
-        });
-    }, pollIntervalMs);
-    timer.unref();
-    pollTimer = timer;
-  };
   const watchDirectory = (directory: string) => {
-    if (watchPlatform === "darwin") {
-      // Avoid libuv FSEvents uv__fsevents_close stalls on macOS by polling the socket path.
-      scheduleDarwinPoll();
-      return;
-    }
+    // Closing a directory watch can block Electron's main thread on the macOS FSEvents daemon.
+    if (input.platform === "darwin") return;
     watcher?.close();
     watcher = null;
     try {
@@ -293,21 +271,29 @@ export async function startDesktopAppControlServer(input: {
       input.onReclaimError(error);
     }
   };
+  const checkSocket = async () => {
+    while (!signal.aborted) {
+      await reclaim().catch(input.onReclaimError);
+      if (input.platform !== "darwin") return;
+      await NodeTimersPromises.setTimeout(pollIntervalMs, undefined, {
+        signal,
+        ref: false,
+      });
+    }
+  };
   if (input.directory !== null) {
     watchDirectory(input.directory);
     // Catch a removal that happened before the watcher started.
-    reclaim().catch(input.onReclaimError);
+    void checkSocket().catch((error) => {
+      if (!signal.aborted) input.onReclaimError(error);
+    });
   }
 
   return {
     reclaim,
     close: async () => {
-      if (closed) return;
-      closed = true;
-      if (pollTimer !== null) {
-        clearTimeout(pollTimer);
-        pollTimer = null;
-      }
+      if (signal.aborted) return;
+      controller.abort();
       // Reclaim can replace the watcher; close it afterward.
       await pendingReclaim;
       watcher?.close();
@@ -376,8 +362,8 @@ export const make = Effect.gen(function* () {
         try: () =>
           startDesktopAppControlServer({
             ...address,
-            userId,
             platform: desktopEnvironment.platform,
+            userId,
             handle: (request) => broker.request(request),
             cancel: (requestId) => broker.cancel(requestId),
             onReclaimError: (cause) =>
