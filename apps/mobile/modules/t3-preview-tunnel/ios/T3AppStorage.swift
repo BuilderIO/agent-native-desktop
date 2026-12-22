@@ -46,7 +46,7 @@ actor T3AppStorage {
     for dir in try fm.contentsOfDirectory(at: Self.root, includingPropertiesForKeys: nil) {
       for url in try fm.contentsOfDirectory(at: dir, includingPropertiesForKeys: [.fileSizeKey]) {
         if url.pathExtension == "part" {
-          if !transfers.keys.contains(where: { $0.path == url.deletingPathExtension().path }) {
+          if transfers.isEmpty {
             try fm.removeItem(at: url)
           }
         } else {
