@@ -38,6 +38,21 @@ vi.mock("../../components/ui/AppText", () => ({
 }));
 vi.mock("../../components/ui/ControlPill", () => ({ ControlPill: () => null }));
 vi.mock("../../components/ui/Button", () => ({ Button: () => null }));
+vi.mock("../../components/ui/Chip", () => ({
+  Chip: ({ children }: Children) => <div>{children}</div>,
+}));
+vi.mock("../../components/ui/ListSection", () => ({
+  ListSection: ({ children }: Children) => <div>{children}</div>,
+}));
+vi.mock("../../components/ui/useControlTheme", () => ({
+  useControlTheme: () => ({
+    themeId: "default",
+    colorScheme: "light",
+    colors: {},
+    systemColorsActive: false,
+    fontSize: 15,
+  }),
+}));
 vi.mock("./QuestionAttachments", () => ({ QuestionAttachments: () => null }));
 vi.mock("../files/FileMarkdownPreview", () => ({
   useMarkdownPreviewStyles: () => ({ nativeTextStyle: {} }),
