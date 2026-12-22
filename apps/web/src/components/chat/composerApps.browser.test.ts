@@ -6,13 +6,7 @@ import {
 } from "@agent-native/shell";
 import { EnvironmentId, RunId, ThreadId } from "@t3tools/contracts";
 import { expect, it, vi } from "vite-plus/test";
-import {
-  completeConfirmDialogClose,
-  readConfirmDialogState,
-  resetConfirmDialogForTests,
-  respondToConfirmDialog,
-  subscribeConfirmDialogHost,
-} from "../../confirmDialog";
+import { confirmDialogsFor, resetConfirmDialogForTests } from "../../confirmDialog";
 import { recallComposerMessage } from "./composerPromptHistory";
 import {
   acquireAppForMessage,
@@ -124,20 +118,21 @@ it.each(["decline", "switch", "replace", "confirm"])(
     using cleanup = new DisposableStack();
     cleanup.defer(resetConfirmDialogForTests);
     cleanup.defer(() => vi.mocked(acquireFromChat).mockClear());
-    cleanup.defer(subscribeConfirmDialogHost(() => {}));
+    const confirmDialogs = confirmDialogsFor(window);
+    cleanup.defer(confirmDialogs.subscribe(() => {}));
     let visible = true;
     let message = source();
     const visibleNow = () => visible;
     const pending = acquireAppForMessage(ref, request, visibleNow, () => message);
-    expect(readConfirmDialogState()).toMatchObject({
+    expect(confirmDialogs.read()).toMatchObject({
       status: "confirming",
       message: "Install Plannotator",
     });
     expect(acquireFromChat).not.toHaveBeenCalled();
     if (outcome === "switch") visible = false;
     if (outcome === "replace") message = { ...message, id: "two" };
-    respondToConfirmDialog(outcome !== "decline");
-    completeConfirmDialogClose();
+    confirmDialogs.respond(confirmDialogs.read(), outcome !== "decline");
+    confirmDialogs.completeClose(confirmDialogs.read());
     if (outcome === "confirm") {
       expect((await pending).status).toBe("opened");
       expect(acquireFromChat).toHaveBeenCalledExactlyOnceWith(

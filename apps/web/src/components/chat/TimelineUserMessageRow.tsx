@@ -21,7 +21,10 @@ import {
   ThreadId,
 } from "@t3tools/contracts";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
-import { resolveUserMessagePresentation } from "@t3tools/client-runtime/user-message";
+import {
+  resolveUserMessagePresentation,
+  splitUserMessageFileQuotes,
+} from "@t3tools/client-runtime/user-message";
 import { Link } from "@tanstack/react-router";
 import { useQuietThreadShell } from "../../state/entities";
 import { useEnvironment, useEnvironmentMachines } from "../../state/environments";
@@ -646,8 +649,9 @@ function UserTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "message" 
     (row.message.linkedSender === undefined || linkedSenderEnvironment !== null);
   const resolvedContext = resolveUserMessageContext({ ...row.message, text: userMessage.text });
   // App tags show as chips above the text, so their names are not repeated in it.
-  const bodyText = stripAppTags(
-    withoutLivePaneAppViews(resolvedContext.text, resolvedContext.recordsById),
+  const body = splitUserMessageFileQuotes(
+    stripAppTags(withoutLivePaneAppViews(resolvedContext.text, resolvedContext.recordsById)),
+    resolvedContext.records,
   );
   const annotationImages = new Map(
     resolvedContext.records.flatMap((candidate) => {
@@ -691,7 +695,8 @@ function UserTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "message" 
   const mediaOnly =
     !folded &&
     userMessage.attribution !== "guest" &&
-    bodyText.trim() === "" &&
+    body.text.trim() === "" &&
+    body.quotes.length === 0 &&
     userAudio.length === 0 &&
     unchippedFiles.length === 0 &&
     unknownAttachments.length === 0 &&
@@ -722,7 +727,8 @@ function UserTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "message" 
     userMessage.attribution !== "guest" &&
     otherUserFiles.length > 0 &&
     regularImages.length + userVideos.length + userAudio.length + unknownAttachments.length === 0 &&
-    replaceComposerContextReferences(bodyText, (reference) =>
+    body.quotes.length === 0 &&
+    replaceComposerContextReferences(body.text, (reference) =>
       attachmentReferences.some(
         (attached) =>
           attached.contextId === reference.contextId &&
@@ -737,7 +743,8 @@ function UserTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "message" 
     userAudio.length > 0 &&
     regularImages.length + userVideos.length + otherUserFiles.length + unknownAttachments.length ===
       0 &&
-    replaceComposerContextReferences(bodyText, (reference) =>
+    body.quotes.length === 0 &&
+    replaceComposerContextReferences(body.text, (reference) =>
       attachmentReferences.some(
         (attached) =>
           attached.contextId === reference.contextId &&
@@ -755,7 +762,7 @@ function UserTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "message" 
     otherUserFiles.length > 0;
   const fileCopyMarkdown = (file: ChatFileAttachment) =>
     attachmentReferences.find((reference) => reference.attachmentId === file.id)?.source;
-  const plainText = replaceComposerContextReferences(bodyText, (reference) => reference.label);
+  const plainText = replaceComposerContextReferences(body.text, (reference) => reference.label);
   const promptLink = promptLinkFor(plainText);
   const foldSummary = folded
     ? composerFileLinksToPlainText(
@@ -857,7 +864,11 @@ function UserTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "message" 
       record?.kind === "image"
         ? (userImages.find((image) => image.id === record.attachmentId) ?? null)
         : record?.kind === "file"
-          ? (userFiles.find((file) => file.id === record.attachmentId) ?? null)
+          ? // A file record can bind a generic-MIME photo that userFiles leaves to the image grid.
+            ((row.message.attachments ?? []).find(
+              (candidate): candidate is ChatFileAttachment =>
+                candidate.type === "file" && candidate.id === record.attachmentId,
+            ) ?? null)
           : null;
     const rawRecord = resolvedContext.recordsById.get(reference.contextId);
     return (
@@ -1150,7 +1161,7 @@ function UserTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "message" 
           <div
             ref={folded ? revealFoldRef : undefined}
             hidden={folded && !expanded}
-            dir={markdownProseDirection(bodyText)}
+            dir={markdownProseDirection(body.text)}
             className={cn(
               folded && "px-3 pb-3",
               folded && !ctx.findActive && "max-h-96 overflow-auto",
@@ -1269,7 +1280,8 @@ function UserTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "message" 
                 ) : null}
                 <UserMessageAppChips text={resolvedContext.text} runId={row.message.runId} />
                 <CollapsibleUserMessageBody
-                  text={bodyText}
+                  text={body.text}
+                  quotes={body.quotes}
                   renderContextReference={renderContextReference}
                   skills={ctx.skills}
                   markdownCwd={ctx.markdownCwd}
@@ -1384,6 +1396,7 @@ const COLLAPSED_USER_MESSAGE_FADE_MASK = `linear-gradient(to bottom, black calc(
 
 const CollapsibleUserMessageBody = memo(function CollapsibleUserMessageBody(props: {
   text: string;
+  quotes: ReturnType<typeof splitUserMessageFileQuotes>["quotes"];
   renderContextReference: (reference: ChatMarkdownContextReference) => ReactNode;
   skills: ReadonlyArray<ServerProviderSkill>;
   markdownCwd: string | undefined;
@@ -1392,7 +1405,7 @@ const CollapsibleUserMessageBody = memo(function CollapsibleUserMessageBody(prop
   const [expanded, setExpanded] = useState(false);
   const revealForFind = () => setExpanded(true);
   const revealRef = findRevealRef(revealForFind);
-  const hasVisibleBody = props.text.trim().length > 0;
+  const hasVisibleBody = props.text.trim().length > 0 || props.quotes.length > 0;
   const { ref: contentRef, tallEnough: canCollapse } = useTallEnoughToFold(
     props.collapsible !== false && hasVisibleBody,
   );
@@ -1420,13 +1433,21 @@ const CollapsibleUserMessageBody = memo(function CollapsibleUserMessageBody(prop
               : undefined
           }
         >
-          <div ref={contentRef}>
+          <div
+            ref={contentRef}
+            className={props.quotes.length ? "flex min-w-0 flex-col gap-2.5" : undefined}
+          >
             <UserMessageBody
               text={props.text}
               renderContextReference={props.renderContextReference}
               skills={props.skills}
               markdownCwd={props.markdownCwd}
             />
+            {props.quotes.map(({ record, start }) => (
+              <div key={start} className="min-w-0">
+                {props.renderContextReference(record)}
+              </div>
+            ))}
           </div>
         </div>
       ) : null}

@@ -9,7 +9,6 @@ import {
   ProviderInstanceId,
 } from "./providerInstance.ts";
 import {
-  ClientSettingsPatch,
   ClientSettingsSchema,
   ClaudeSettings,
   DEFAULT_SERVER_SETTINGS,
@@ -23,7 +22,6 @@ import {
 } from "./settings.ts";
 
 const decodeClientSettings = Schema.decodeUnknownSync(ClientSettingsSchema);
-const decodeClientSettingsPatch = Schema.decodeUnknownSync(ClientSettingsPatch);
 const encodeClientSettings = Schema.encodeSync(ClientSettingsSchema);
 const decodeServerSettings = Schema.decodeUnknownSync(ServerSettings);
 const encodeProviderInstanceEnvironment = Schema.encodeSync(ProviderInstanceEnvironment);
@@ -353,15 +351,11 @@ describe("server model preferences", () => {
 });
 
 describe("ClientSettings workspace connections Labs gate", () => {
-  it("defaults off and honors explicit opt-in patches", () => {
+  it("defaults off and honors explicit opt-in values", () => {
     expect(decodeClientSettings({}).workspaceConnectionsEnabled).toBe(false);
     expect(
       decodeClientSettings({ workspaceConnectionsEnabled: true }).workspaceConnectionsEnabled,
     ).toBe(true);
-    expect(decodeClientSettingsPatch({})).not.toHaveProperty("workspaceConnectionsEnabled");
-    expect(decodeClientSettingsPatch({ workspaceConnectionsEnabled: true })).toEqual({
-      workspaceConnectionsEnabled: true,
-    });
   });
 });
 
@@ -370,7 +364,6 @@ describe("removed sidebar working shelf setting", () => {
     expect(decodeClientSettings({ sidebarWorkingShelfEnabled: true })).not.toHaveProperty(
       "sidebarWorkingShelfEnabled",
     );
-    expect(decodeClientSettingsPatch({ sidebarWorkingShelfEnabled: true })).toEqual({});
   });
 });
 

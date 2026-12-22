@@ -3,7 +3,13 @@ import "~/index.css";
 import { GTProvider } from "gt-react";
 import { expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
-import { readConfirmDialogState, respondToConfirmDialog } from "~/confirmDialog";
+import { confirmDialogsFor } from "~/confirmDialog";
+
+const readConfirmDialogState = () => confirmDialogsFor(window).read();
+const respondToConfirmDialog = (confirmed: boolean) => {
+  const queue = confirmDialogsFor(window);
+  queue.respond(queue.read(), confirmed);
+};
 import { fakeTimers, render } from "../../../test/render";
 import { ConfirmDialogHost } from "../ConfirmDialogHost";
 import { TooltipProvider } from "../ui/tooltip";

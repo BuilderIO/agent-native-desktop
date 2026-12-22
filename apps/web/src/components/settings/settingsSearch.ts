@@ -70,7 +70,7 @@ export interface SettingsSearchItem {
   readonly secretProvidersOnly?: boolean;
   readonly assistantsOnly?: boolean;
   readonly workspaceConnectionsOnly?: boolean;
-  /** Shown only where the Labs MCP gateway is on. */
+  /** Shown when Tools is available on a connected environment. */
   readonly mcpGatewayOnly?: boolean;
   readonly cloudOnly?: boolean;
   readonly environmentOnly?: boolean;
@@ -200,7 +200,7 @@ const ALL_SETTINGS_NAV_GROUPS: ReadonlyArray<SettingsNavGroup> = [
 
 /**
  * Sidebar groups. Secrets shows only when some environment's server enables secret providers,
- * Assistants when enabled, and Tools only when some environment has the Labs MCP gateway on.
+ * Assistants when enabled, and Tools when an environment has MCP servers to manage or the Labs gateway on.
  */
 export function settingsNavGroups(
   hasSecretProvidersEnvironment: boolean,
@@ -768,6 +768,15 @@ export const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [msg("browser memory history recall forget pages visited privacy")],
   },
   {
+    id: "background-compaction-beta",
+    title: msg("Background compaction"),
+    to: "/settings/labs",
+    scope: "environment-defaults",
+    searchTerms: [
+      msg("beta compact compaction context window summarize pause codex claude pi opencode"),
+    ],
+  },
+  {
     id: "mcp-gateway-beta",
     title: msg("MCP gateway"),
     to: "/settings/labs",
@@ -1055,6 +1064,14 @@ export const SETTINGS_SEARCH_ITEMS = [
     title: msg("Send shortcut"),
     to: "/settings/chat",
     searchTerms: [msg("enter return command ctrl multiline prompt new line composer")],
+  },
+  {
+    id: "resize-image-attachments",
+    title: msg("Resize image attachments"),
+    to: "/settings/chat",
+    searchTerms: [
+      msg("downscale scale 2000px original full resolution photo screenshot upload composer"),
+    ],
   },
   {
     id: "follow-up-behavior",
