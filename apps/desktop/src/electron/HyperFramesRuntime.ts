@@ -68,7 +68,7 @@ async function install(root: string, signal: AbortSignal, beforePublish?: () => 
         "--no-fund",
         "--no-update-notifier",
       ],
-      { cwd, env: { HOME: stage, PATH: "/usr/bin:/bin" }, signal, timeout: 180_000 },
+      { cwd, env: { HOME: stage, PATH: "/usr/bin:/bin" }, signal },
     );
     await NodeFSP.access(NodePath.join(cwd, cli));
     await installExportTools(cwd, signal);
