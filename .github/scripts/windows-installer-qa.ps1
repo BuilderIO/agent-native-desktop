@@ -21,6 +21,33 @@ $checks = @(
     'Uninstall and remove program files'
 )
 
+# Only the runner renders these labels. Never relay worker errors, URLs or window text.
+enum QaStep {
+    LoadAutomation
+    CompileWindowCapture
+    ReadReleaseLinks
+    DownloadInstaller
+    VerifyDigest
+    RunInstaller
+    VerifyInstalledVersion
+    LaunchWindow
+    FindWelcome
+    CheckWelcomeContent
+    CaptureWindow
+    VerifyScale
+    SelectPlan
+    WaitForDesktop
+    WaitForBrowser
+    CancelHandoff
+    EnterStore
+}
+
+function Step([QaStep]$Name, [scriptblock]$Action) {
+    Mark "$Name.active"
+    & $Action
+    Remove-Item -LiteralPath "$root\$Name.active"
+}
+
 function Wait-For([scriptblock]$Probe, $Seconds = 30) {
     $end = [DateTime]::UtcNow.AddSeconds($Seconds)
     do {
@@ -36,9 +63,25 @@ if ($Phase -ne 'Run') {
         $env:GITHUB_EVENT_NAME -ne 'workflow_dispatch' -or (Get-CimInstance Win32_OperatingSystem).Caption -notmatch 'Server 2025') {
         throw 'Requires a manual hosted Server 2025 run'
     }
+    $stage = 'Prepare runner'
+    trap {
+        Write-Host "::error::QA stopped at $stage"
+        exit 1
+    }
     if ($Phase -eq 'Start') {
+        $stage = 'Configure browser privacy policies'
         New-Item -Type Directory $root | Out-Null
         Copy-Item $PSCommandPath "$root\qa.ps1"
+        # Standard users cannot provision browser policies. The hosted VM is disposable.
+        foreach ($policy in @('Microsoft\Edge','Google\Chrome')) {
+            $path = "HKLM:\Software\Policies\$policy"
+            if (!(Test-Path $path)) { New-Item $path -Force | Out-Null }
+            $mode = if ($policy -like '*Edge') { 'InPrivateModeAvailability' } else { 'IncognitoModeAvailability' }
+            New-ItemProperty $path $mode -PropertyType DWord -Value 2 -Force | Out-Null
+            New-ItemProperty $path SavingBrowserHistoryDisabled -PropertyType DWord -Value 1 -Force | Out-Null
+        }
+        Write-Host 'PASS - Browser privacy policies'
+        $stage = 'Create standard account'
         # Never pass local account material in arguments, environment variables or files.
         $key = [Security.SecureString]::new()
         try {
@@ -51,12 +94,15 @@ if ($Phase -ne 'Run') {
             $acl.AddAccessRule([Security.AccessControl.FileSystemAccessRule]::new($account.SID,'Modify','ContainerInherit,ObjectInherit','None','Allow'))
             Set-Acl $root $acl
             $login = [pscredential]::new("$env:COMPUTERNAME\$user",$key)
+            $stage = 'Start standard account worker'
             $worker = Start-Process powershell.exe -Credential $login -LoadUserProfile -WorkingDirectory $root -WindowStyle Hidden -PassThru -ArgumentList "-NoProfile -NonInteractive -STA -ExecutionPolicy Bypass -File $root\qa.ps1 Run"
         } finally { $key.Dispose() }
+        $stage = 'Wait for pre-login evidence'
         Wait-For { $worker.HasExited -or (Test-Path "$root\ready") } 360 | Out-Null
-        if (!(Test-Path "$root\ready")) { throw 'First launch failed' }
+        if (!(Test-Path "$root\ready")) { throw 'No pre-login evidence' }
         return
     }
+    $stage = 'Collect worker checks'
     try {
         if (Test-Path "$root\ready") { Wait-For { Test-Path "$root\done" } 900 | Out-Null }
     } finally {
@@ -70,10 +116,14 @@ if ($Phase -ne 'Run') {
                 else { $failed = $true; 'NOT RUN' }
             "$state - $($checks[$i])" | Tee-Object -FilePath $env:GITHUB_STEP_SUMMARY -Append
         }
+        foreach ($step in [Enum]::GetNames([QaStep])) {
+            if (Test-Path "$root\$step.active") { Write-Host "FAIL - $step" }
+        }
+        if (Test-Path "$root\policyDenied") { Write-Host 'Standard account denied browser policy creation' }
         if (Test-Path "$root\moved") { Write-Warning 'Latest differs from 0.2.2006. Used the archived public release.' }
         if (Test-Path "$root\disabled") { Write-Warning 'In-app updates disabled. Installer upgrade tested separately.' }
     }
-    if ($failed) { throw 'Incomplete Windows installer QA' }
+    if ($failed) { exit 1 }
     return
 }
 
@@ -88,22 +138,35 @@ function Install-Release($Version, $Digest) {
     $base = 'https://github.com/BuilderIO/agent-native-desktop-releases/releases'
     $name = "Agent-Native-$Version-x64.exe"
     $url = "$base/download/v$Version/$name"
-    $assets = Invoke-WebRequest -UseBasicParsing "$base/expanded_assets/v$Version"
-    if ($assets.Links.href -notcontains ([uri]$url).AbsolutePath) { throw 'Missing public link' }
+    Step ReadReleaseLinks {
+        $assets = Invoke-WebRequest -UseBasicParsing "$base/expanded_assets/v$Version"
+        if ($assets.Links.href -notcontains ([uri]$url).AbsolutePath) { throw 'Missing public link' }
+    }
     $file = "$root\$name"
-    curl.exe -fsSL --max-time 180 -o $file $url 2>$null
-    if ($LASTEXITCODE -ne 0 -or (Get-FileHash $file).Hash -ne $Digest) { throw 'Download failed verification' }
-    $setup = Start-Process $file -ArgumentList '/S' -Wait -PassThru
-    if ($setup.ExitCode -ne 0) { throw 'Installer failed' }
-    $app = @(Get-ChildItem "$env:LOCALAPPDATA\Programs" -Recurse -Filter Agent-Native.exe)
-    if ($app.Count -ne 1 -or $app[0].VersionInfo.FileVersion.Split('.')[0..2] -join '.' -ne $Version) { throw 'Wrong installed version' }
-    $script:exe = $app[0].FullName
+    Step DownloadInstaller {
+        curl.exe -fsSL --max-time 180 -o $file $url 2>$null
+        if ($LASTEXITCODE -ne 0) { throw 'Download failed' }
+    }
+    Step VerifyDigest {
+        if ((Get-FileHash $file).Hash -ne $Digest) { throw 'Download failed verification' }
+    }
+    Step RunInstaller {
+        $setup = Start-Process $file -ArgumentList '/S' -Wait -PassThru
+        if ($setup.ExitCode -ne 0) { throw 'Installer failed' }
+    }
+    Step VerifyInstalledVersion {
+        $app = @(Get-ChildItem "$env:LOCALAPPDATA\Programs" -Recurse -Filter Agent-Native.exe)
+        if ($app.Count -ne 1 -or $app[0].VersionInfo.FileVersion.Split('.')[0..2] -join '.' -ne $Version) { throw 'Wrong installed version' }
+        $script:exe = $app[0].FullName
+    }
 }
 
 function Start-Desktop($Scale = '1.5') {
-    $script:desktop = Start-Process $exe -ArgumentList "--force-renderer-accessibility --force-device-scale-factor=$Scale" -PassThru
-    Wait-For { $desktop.Refresh(); $desktop.MainWindowHandle -ne 0 } 90 | Out-Null
-    $script:window = [Windows.Automation.AutomationElement]::FromHandle($desktop.MainWindowHandle)
+    Step LaunchWindow {
+        $script:desktop = Start-Process $exe -ArgumentList "--force-renderer-accessibility --force-device-scale-factor=$Scale" -PassThru
+        Wait-For { $desktop.Refresh(); $desktop.MainWindowHandle -ne 0 } 90 | Out-Null
+        $script:window = [Windows.Automation.AutomationElement]::FromHandle($desktop.MainWindowHandle)
+    }
 }
 
 function Close-Desktop {
@@ -137,7 +200,9 @@ function Send-Keys($Keys) {
 
 function Save-Welcome {
     # Print only this window, before any auth action. Never sample the desktop or an error screen.
-    if (Find-Control 'https?://|password|token|secret|@|[A-Za-z0-9_-]{32,}') { throw 'Unexpected onboarding content' }
+    Step CheckWelcomeContent {
+        if (Find-Control 'https?://|password|token|secret|@|[A-Za-z0-9_-]{32,}') { throw 'Unexpected onboarding content' }
+    }
     $bounds = $window.Current.BoundingRectangle
     $image = [Drawing.Bitmap]::new([int]$bounds.Width,[int]$bounds.Height)
     $graphics = [Drawing.Graphics]::FromImage($image)
@@ -206,8 +271,11 @@ try {
             $identity.Groups.Value -contains 'S-1-5-32-544' -or
             [Environment]::GetFolderPath('UserProfile') -notlike "*\$user") { throw 'Unexpected profile' }
     }
-    Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes,System.Windows.Forms,System.Drawing
-    Add-Type @'
+    Step LoadAutomation {
+        Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes,System.Windows.Forms,System.Drawing
+    }
+    Step CompileWindowCapture {
+        Add-Type @'
 using System;
 using System.Runtime.InteropServices;
 public static class Capture {
@@ -216,13 +284,15 @@ public static class Capture {
     [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
 }
 '@
-    foreach ($policy in @('Microsoft\Edge','Google\Chrome')) {
-        $path = "HKCU:\Software\Policies\$policy"
-        New-Item $path -Force | Out-Null
-        $mode = if ($policy -like '*Edge') { 'InPrivateModeAvailability' } else { 'IncognitoModeAvailability' }
-        New-ItemProperty $path $mode -PropertyType DWord -Value 2 -Force | Out-Null
-        New-ItemProperty $path SavingBrowserHistoryDisabled -PropertyType DWord -Value 1 -Force | Out-Null
     }
+    # Check the old bootstrap's required right without changing the user's policy hive.
+    try {
+        $policies = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey('Software\Policies',
+            [Microsoft.Win32.RegistryKeyPermissionCheck]::ReadWriteSubTree,
+            [Security.AccessControl.RegistryRights]::CreateSubKey)
+        if ($policies) { $policies.Dispose() }
+    } catch [System.Security.SecurityException] { Mark policyDenied }
+      catch [System.UnauthorizedAccessException] { Mark policyDenied }
     try {
         Check 1 {
             $site = 'https://www.agent-native.com'
@@ -236,9 +306,9 @@ public static class Capture {
     Check 2 { Install-Release '0.2.2006' '0c9960898cdd7bbbe38ff2ad1ff5ea88e5a08f9e9562be7842cc03b4e3226c06' }
     try { Check 3 {
         Start-Desktop
-        $scaled = Wait-For { Find-Control '^ChatGPT\b' Button } 90
+        $scaled = Step FindWelcome { Wait-For { Find-Control '^ChatGPT\b' Button } 90 }
         $height = $scaled.Current.BoundingRectangle.Height
-        Save-Welcome
+        Step CaptureWindow { Save-Welcome }
         # A registry write cannot change the runner's active Windows session DPI.
         Close-Desktop
         Start-Desktop '1'
@@ -247,21 +317,21 @@ public static class Capture {
         Close-Desktop
         Start-Desktop
         Wait-For { Find-Control '^ChatGPT\b' Button } 90 | Out-Null
-        if ([Math]::Abs($ratio - 1.5) -gt 0.05) { throw 'Unexpected scale' }
+        Step VerifyScale { if ([Math]::Abs($ratio - 1.5) -gt 0.05) { throw 'Unexpected scale' } }
     } } catch { if (!$desktop -or $desktop.HasExited) { throw } }
     try {
         Check 4 {
             $before = @(Browser-Windows)
-            Press-Control '^ChatGPT\b'
-            Wait-For { Find-Control '^Complete sign-in in your browser\.$' } 180 | Out-Null
-            Wait-For { Browser-Windows | Where-Object { $_ -notin $before } } | Out-Null
+            Step SelectPlan { Press-Control '^ChatGPT\b' }
+            Step WaitForDesktop { Wait-For { Find-Control '^Complete sign-in in your browser\.$' } 180 | Out-Null }
+            Step WaitForBrowser { Wait-For { Browser-Windows | Where-Object { $_ -notin $before } } | Out-Null }
             if (!(Find-Control '^Complete sign-in in your browser\.$') -or !(Find-Control '^Open sign-in page$' Button)) { throw 'No longer waiting' }
         }
     } catch {}
     try {
         Check 5 {
-            Press-Control '^(Cancel|Choose another plan|Back)$'
-            Press-Control '^(Continue without AI|Explore without AI|Browse the Store)$'
+            Step CancelHandoff { Press-Control '^(Cancel|Choose another plan|Back)$' }
+            Step EnterStore { Press-Control '^(Continue without AI|Explore without AI|Browse the Store)$' }
             Wait-For { Find-Control '^Store$' Button } | Out-Null
         }
         Test-Store
