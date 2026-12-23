@@ -390,7 +390,6 @@ const focus = new Map<string, Focus>([
   ["mail-split-pane", [1.14, 0, 0]],
   ["mail-compose-dock", [2, 100, 100]],
   ["calendar-focus-blocks", [1.26, 50, 100]],
-  ["calendar-meeting-briefs", [2.8, 100, 93]],
   ["mail-unanswered-questions", [1.85, 54, 96]],
   ["calendar-conflict-preview", [1.6, 100, 40]],
   ["content-promise-checklist", [1.6, 50, 15]],
