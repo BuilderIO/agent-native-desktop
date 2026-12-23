@@ -429,9 +429,16 @@ it("distinguishes restricted editing from an older Mac and preserves request err
     expect(await hint({ macOnly: true })).toBe("Edit on your Mac.");
     mockMacHandoff.access = false;
     expect(await hint({ macOnly: true })).toBe("App access is off on Studio");
-    mockMacHandoff.access = true;
+    expect(view.container.textContent).toContain("Turn it on in Settings");
     mockMacHandoff.policy = false;
-    expect(await hint({ macOnly: true })).toBe("Edit on your Mac.");
+    for (const access of [false, true]) {
+      mockMacHandoff.access = access;
+      expect(await hint({ macOnly: true })).toBe("Edit on your Mac.");
+      // Once on the page and once as the edit hint.
+      expect(view.container.textContent?.split("Edit on your Mac.")).toHaveLength(3);
+      expect(view.container.textContent).not.toContain("App access is off");
+      expect(view.container.textContent).not.toContain("Turn it on");
+    }
     mockMacHandoff.policy = true;
     expect(await hint({ phoneRequestError: "Unavailable" })).toBe("Unavailable");
     expect(await hint({ phoneApps: [app], phoneRequests: [] })).toBe("");

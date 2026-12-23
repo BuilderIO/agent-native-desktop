@@ -137,7 +137,9 @@ export function MacAppView({
   const gt = useGT();
   const { environmentId, label, online, allowed, session, config, handoff } = useMac(macId);
   const tunnelOff = config !== null && !allowsPreviewTunnel(config);
-  const settingOff = config?.settings.enablePreviewTunnel === false;
+  const settingOff =
+    config?.settings.enablePreviewTunnel === false &&
+    config.managedPolicy?.limits?.previewTunnel !== false;
   const { library, loaded, loadFailed, reload, resolveStore, remove } = useLibrary();
   const macName = label ?? library.macs?.[macId]?.name ?? gt`Mac`;
   const retry = useRetryEnvironment();
