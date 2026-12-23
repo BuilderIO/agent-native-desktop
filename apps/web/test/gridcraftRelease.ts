@@ -7,7 +7,7 @@ import * as NodePath from "node:path";
 import { createLauncherPackages } from "../../desktop/src/electron/LauncherPackages.ts";
 
 type GridCell = { value: number; formula: string | null; text: string; style: unknown };
-type GridPage = Window & {
+type GridPage = typeof window & {
   gridcraft: {
     execute: (name: string, args: object) => Promise<unknown>;
   };

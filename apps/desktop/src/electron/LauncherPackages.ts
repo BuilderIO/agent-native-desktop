@@ -946,8 +946,7 @@ export function createLauncherPackages(
             transfer?.signal,
             current ? undefined : transfer?.beforeApply,
           ).catch((cause: unknown) => {
-            transfer?.signal.throwIfAborted();
-            if (!release.teamOnly) throw cause;
+            if (!release.teamOnly || transfer?.signal.aborted) throw cause;
             throw new Error("The Agent Native download failed. Try again.", { cause });
           }));
         if (current && request) {
