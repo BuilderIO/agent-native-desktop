@@ -1035,7 +1035,7 @@ it("withdraws the displayed Store receipt only after confirmation and allows fre
   await expect
     .element(
       page
-        .getByRole("alertdialog", { name: "Withdraw this mod from the Store?" })
+        .getByRole("alertdialog", { name: "Withdraw this mod from Apps & Mods?" })
         .getByText(/GitHub repository will stay public/),
     )
     .toBeVisible();
@@ -1553,7 +1553,7 @@ it("routes a known desktop repository to the supported installer instead of clon
   await page
     .getByRole("textbox", { name: "GitHub repository URL" })
     .fill("https://github.com/dbeaver/dbeaver.git");
-  await page.getByRole("button", { name: "View DBeaver in Store" }).click();
+  await page.getByRole("button", { name: "View DBeaver in Apps & Mods" }).click();
   await expect.element(screen.getByRole("heading", { name: "DBeaver", exact: true })).toBeVisible();
   expect(start).not.toHaveBeenCalled();
   expect(source).not.toHaveBeenCalledWith(expect.objectContaining({ action: "githubImport" }));
