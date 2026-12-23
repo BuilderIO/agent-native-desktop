@@ -1,5 +1,6 @@
 import { useNativeLayoutMetrics } from "../../native/native-layout-metrics";
 import { deriveFullWidthBottomBarInsets } from "../../lib/reserved-regions";
+import { useBottomRowHeight } from "../bottom-row/bottomRow";
 import { usePairedMacs } from "../mac-handoff/macHandoffState";
 import { requestMacApps } from "./MacAppsSync";
 import { useLibrary } from "./useLibrary";
@@ -93,6 +94,8 @@ export function AppsTabScreen({ embedded = false }: { readonly embedded?: boolea
   const compact = home && count <= (wideGrid ? 20 : 16);
   const showSearch = !compact || query.length > 0;
   const metrics = useNativeLayoutMetrics();
+  const bottomRowHeight = useBottomRowHeight();
+  const aboveChat = embedded && !home;
   const compactHome = embedded && compact && !showSearch;
   // The column reserves the vertical status bar, but a short grid fits below it.
   const rail =
@@ -284,7 +287,9 @@ export function AppsTabScreen({ embedded = false }: { readonly embedded?: boolea
                 marginLeft: controls.left - rail.safeArea.left,
                 marginRight: controls.right - rail.safeArea.right,
               }
-            : undefined
+            : aboveChat
+              ? { marginBottom: bottomRowHeight + 8 }
+              : undefined
         }
         contentInsetAdjustmentBehavior={
           embedded ? "never" : Platform.OS === "ios" ? "automatic" : undefined
@@ -292,7 +297,11 @@ export function AppsTabScreen({ embedded = false }: { readonly embedded?: boolea
         keyboardDismissMode="on-drag"
         keyboardShouldPersistTaps={launcherEnabled ? "handled" : undefined}
         contentContainerClassName={
-          compactHome ? "grow justify-center px-5 pb-32 pt-5" : "px-5 pb-32 pt-4"
+          compactHome
+            ? "grow justify-center px-5 pb-32 pt-5"
+            : aboveChat
+              ? "px-5 py-4"
+              : "px-5 pb-32 pt-4"
         }
       >
         <View className="gap-5" style={gridStyle}>

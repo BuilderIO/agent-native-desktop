@@ -148,12 +148,13 @@ function AppDetails({ app }: { readonly app: LibraryApp }) {
         />
       ) : null}
       {app.onHome ? (
-        <Button
-          size="compact"
-          tone="text"
-          label={gt`Remove from Home`}
+        <Pressable
+          accessibilityRole="button"
+          className="min-h-10 justify-center active:opacity-70"
           onPress={() => void remove(app.id)}
-        />
+        >
+          <Text className="text-sm font-t3-medium text-primary-text">{gt`Remove from Home`}</Text>
+        </Pressable>
       ) : null}
     </View>
   );
@@ -181,7 +182,9 @@ export function LauncherCatalog(props: {
       <View className="gap-4">
         <View className="items-center gap-2 py-4">
           <Text className="text-sm text-foreground-muted">{gt`Something went wrong.`}</Text>
-          <Button tone="secondary" label={gt`Try again`} onPress={reload} />
+          <View>
+            <Button tone="secondary" label={gt`Try again`} onPress={reload} />
+          </View>
         </View>
         {props.tab === "library" ? (
           <View className="-mx-1.5 flex-row flex-wrap">{props.children}</View>
