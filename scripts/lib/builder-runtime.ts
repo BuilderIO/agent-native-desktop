@@ -5,6 +5,7 @@ import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import {
   BUILDER_RUNTIME_DEPS_DIR,
   BUILDER_RUNTIME_ENTRY,
@@ -75,6 +76,12 @@ const downloadTarball = async (
   return body;
 };
 
+/** The system's own tar; Windows' reads drive-letter paths, which Git's tar takes for a remote host. */
+const systemTar = (platform: NodeJS.Platform): string =>
+  platform === "win32"
+    ? NodePath.join(process.env.SystemRoot ?? "C:\\Windows", "System32", "tar.exe")
+    : "/usr/bin/tar";
+
 const untar = (
   archive: string,
   destination: string,
@@ -82,7 +89,7 @@ const untar = (
   label: string,
 ) => {
   const result = NodeChildProcess.spawnSync(
-    "/usr/bin/tar",
+    systemTar(HostProcess.Platform.defaultValue()),
     ["-xzf", archive, "-C", destination, ...args],
     {
       encoding: "utf8",
@@ -90,7 +97,8 @@ const untar = (
       maxBuffer: 4 * 1024 * 1024,
     },
   );
-  if (result.status !== 0) throw new Error(`Could not unpack ${label}: ${result.stderr.trim()}`);
+  if (result.status !== 0)
+    throw new Error(`Could not unpack ${label}: ${result.error?.message ?? result.stderr.trim()}`);
 };
 
 const exists = (path: string) =>
