@@ -15599,6 +15599,7 @@
   "356d864a1f997b6a": "Pin to dock",
   "da160fc1ca06fab5": ["Close ", ["name"]],
   "d779664d2aa5377e": "Usuń z ekranu głównego",
+  "81490767c86cff16": "Usuń dane",
   "022976bde5e2a797": "Chat with Agent Native",
   "5d951bbad16901a1": "Pinned",
   "bcb00bd7666d08a8": "App Store",
@@ -15639,6 +15640,13 @@
   "72c6b7436463f88a": "Strona internetowa",
   "878eae246e352333": "Dostosuj na Macu",
   "dc886c77d4c77894": ["Dostosuj ", ["app"], ", żeby można było otworzyć ją na moim telefonie."],
+  "3d02c6329aaf287b": ["Usunąć dane aplikacji ", ["name"], "?"],
+  "9166a7443dd593f8": [
+    "Aplikacja zostanie zamknięta, a jej dane powiązane z komputerem ",
+    ["mac"],
+    " zostaną usunięte z tego iPhone’a."
+  ],
+  "8c8a2c8570dba618": "Nie udało się usunąć danych",
   "1e4b44be4e81ee20": ["Twoja, na ", ["mac"]],
   "71acbda0b25b2a9b": ["Twoja, na Macach: ", ["count"]],
   "0bf804ce72ff4110": ["Na ", ["mac"], ", niedostosowana"],

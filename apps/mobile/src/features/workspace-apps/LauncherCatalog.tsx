@@ -2,6 +2,7 @@ import { useGT } from "gt-react-native";
 import { useState, type ReactNode } from "react";
 import { Keyboard, Pressable, View } from "react-native";
 
+import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
 import { Button } from "../../components/ui/Button";
@@ -9,7 +10,9 @@ import { usePairedMacs } from "../mac-handoff/macHandoffState";
 import { AppArtwork } from "./AppArtwork";
 import { AppTile } from "./AppsHomeSection";
 import { editOnMac } from "./editorCompanion";
-import { WEB_COPY, type LibraryApp } from "./macLibrary";
+import * as Dialog from "../../components/ui/Dialog";
+import { deletePhoneFiles } from "./phoneAppFiles";
+import { storeSeed, WEB_COPY, type LibraryApp } from "./macLibrary";
 import { ModGallery } from "./ModGallery";
 import { useLibrary } from "./useLibrary";
 import { useOpenLibraryApp } from "./useOpenLibraryApp";
@@ -28,6 +31,7 @@ export interface StoreRow {
   readonly detail: string;
   readonly icon: ReactNode;
   readonly owned: boolean;
+  readonly deleting?: boolean;
   readonly onPress: () => void;
   readonly details?: ReactNode;
 }
@@ -68,6 +72,7 @@ function Row(props: { readonly row: StoreRow }) {
             accessibilityLabel={
               row.owned ? gt`Open ${{ name: row.name }}` : gt`Get ${{ name: row.name }}`
             }
+            disabled={row.deleting}
             onPress={row.onPress}
           />
         </View>
@@ -87,8 +92,45 @@ export function StoreRows(props: { readonly rows: ReadonlyArray<StoreRow> }) {
   );
 }
 
+function DetailAction(props: {
+  readonly label: string;
+  readonly onPress: () => void;
+  readonly destructive?: boolean;
+  readonly loading?: boolean;
+}) {
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={props.label}
+      accessibilityState={{ busy: !!props.loading, disabled: !!props.loading }}
+      disabled={props.loading}
+      className="min-h-10 flex-row items-center gap-2 active:opacity-70"
+      onPress={props.onPress}
+    >
+      <Text
+        className={
+          props.destructive
+            ? "shrink text-sm font-t3-medium text-danger-foreground"
+            : "shrink text-sm font-t3-medium text-primary-text"
+        }
+      >
+        {props.label}
+      </Text>
+      {props.loading ? <AppActivityIndicator colorClassName="accent-foreground-muted" /> : null}
+    </Pressable>
+  );
+}
+
 /** Where an app's copies are chosen, and everything else that is not opening it. */
-function AppDetails({ app }: { readonly app: LibraryApp }) {
+function AppDetails({
+  app,
+  onDeleteData,
+  deleting,
+}: {
+  readonly deleting: boolean;
+  readonly app: LibraryApp;
+  readonly onDeleteData: (() => void) | undefined;
+}) {
   const gt = useGT();
   const { pick, remove } = useLibrary();
   const open = useOpenLibraryApp();
@@ -148,13 +190,15 @@ function AppDetails({ app }: { readonly app: LibraryApp }) {
         />
       ) : null}
       {app.onHome ? (
-        <Pressable
-          accessibilityRole="button"
-          className="min-h-10 justify-center active:opacity-70"
-          onPress={() => void remove(app.id)}
-        >
-          <Text className="text-sm font-t3-medium text-primary-text">{gt`Remove from Home`}</Text>
-        </Pressable>
+        <DetailAction label={gt`Remove from Home`} onPress={() => void remove(app.id)} />
+      ) : null}
+      {onDeleteData ? (
+        <DetailAction
+          destructive
+          label={gt`Delete data`}
+          loading={deleting}
+          onPress={onDeleteData}
+        />
       ) : null}
     </View>
   );
@@ -169,7 +213,40 @@ export function LauncherCatalog(props: {
   readonly workspaceRows: ReadonlyArray<StoreRow>;
 }) {
   const gt = useGT();
-  const { apps, add, remove, loadFailed, reload } = useLibrary();
+  const [deleting, setDeleting] = useState<string | null>(null);
+  const { apps, add, remove, library, legacy, resolveStore, loadFailed, reload } = useLibrary();
+  const deleteAction = ({ id, name, source }: LibraryApp) => {
+    if (source.kind !== "mac") return;
+    const { environmentId, macName } = source;
+    if (!storeSeed({ library, legacy, environmentId, appId: id, session: "" })) return;
+    const clear = async () => {
+      setDeleting(id);
+      const seed = await resolveStore(environmentId, id, "");
+      return seed ? deletePhoneFiles(environmentId, id, seed) : false;
+    };
+    const run = () => {
+      void clear()
+        .catch(() => false)
+        .then((ok) => {
+          setDeleting(null);
+          if (!ok)
+            Dialog.confirm({
+              title: gt`Couldn’t delete data`,
+              confirmText: gt`Try again`,
+              destructive: true,
+              onConfirm: run,
+            });
+        });
+    };
+    return () =>
+      Dialog.confirm({
+        title: gt`Delete ${{ name }} data?`,
+        message: gt`This closes the app and deletes its data on this iPhone for ${{ mac: macName }}.`,
+        confirmText: gt`Delete data`,
+        destructive: true,
+        onConfirm: run,
+      });
+  };
   const open = useOpenLibraryApp();
   const matches = catalogApps(apps, props.tab).filter((app) =>
     [app.name, app.web?.category ?? ""].some((value) => value.toLowerCase().includes(props.query)),
@@ -210,6 +287,8 @@ export function LauncherCatalog(props: {
               }}
               onOpen={() => open(app)}
               onRemove={() => void remove(app.id)}
+              deleting={deleting === app.id}
+              onDeleteData={deleteAction(app)}
             />
           </View>
         ))}
@@ -231,7 +310,10 @@ export function LauncherCatalog(props: {
       detail: detail(app),
       icon: <AppArtwork id={app.id} icon={app.icon} size={46} />,
       owned: app.onHome,
-      details: <AppDetails app={app} />,
+      deleting: deleting === app.id,
+      details: (
+        <AppDetails app={app} deleting={deleting === app.id} onDeleteData={deleteAction(app)} />
+      ),
       onPress: () => {
         // Without its Mac there is nothing to add yet; opening it says what to do.
         if (!app.onHome && app.source.kind !== "needs-mac") void add(app.id);

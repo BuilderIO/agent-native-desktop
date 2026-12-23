@@ -66,6 +66,7 @@ export class PreviewTunnel extends Context.Service<
       readonly port: number;
       readonly servedPort: number | undefined;
       readonly appChannel?: string;
+      readonly phoneFiles?: boolean;
     }) => Effect.Effect<
       { readonly reader: Socket.Reader; readonly writer: Socket.Writer },
       PreviewTunnelDisabledError | PreviewTunnelPortRefusedError | PreviewTunnelConnectError,
@@ -108,16 +109,17 @@ const make = Effect.gen(function* () {
   });
 
   const connect: PreviewTunnel["Service"]["connect"] = Effect.fn("PreviewTunnel.connect")(
-    function* ({ port, servedPort, appChannel }) {
+    function* ({ port, servedPort, appChannel, phoneFiles }) {
       yield* Effect.annotateCurrentSpan({ port });
       if (!(yield* enabled)) return yield* new PreviewTunnelDisabledError();
+      if (phoneFiles && !appChannel) return yield* new PreviewTunnelPortRefusedError({ port });
       if (appChannel !== undefined) {
         // Phone apps have no route to other ports, even when a page opens a second socket.
         if (port !== 8123 || !/^[a-f0-9]{40}$/.test(appChannel))
           return yield* new PreviewTunnelPortRefusedError({ port });
-        return yield* dial({ path: `/tmp/an-phone-${appChannel}/app` }).pipe(
-          Effect.mapError((cause) => new PreviewTunnelConnectError({ port, cause })),
-        );
+        return yield* dial({
+          path: `/tmp/an-phone-${appChannel}/${phoneFiles ? "files" : "app"}`,
+        }).pipe(Effect.mapError((cause) => new PreviewTunnelConnectError({ port, cause })));
       }
       // Tunnelling to this server would hand the page an unauthenticated loopback client.
       if (port === servedPort) {
@@ -190,6 +192,7 @@ const handler = Effect.gen(function* () {
     const upstream = yield* tunnel.connect({
       port,
       servedPort,
+      phoneFiles: Option.getOrUndefined(url)?.searchParams.get("phoneFiles") === "1",
       ...(launch != null ? { appChannel: phoneChannel(session.sessionId, launch) } : {}),
     });
     const client = yield* request.upgrade;

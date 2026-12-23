@@ -10,6 +10,34 @@ type WebAdditions = NonNullable<Preferences["launcherApps"]>;
 /** The `picked` value for the website copy; every other value is a Mac's environment id. */
 export const WEB_COPY = "web";
 
+/** Only remove files after the paired catalog has loaded, or on explicit revocation. */
+export function retainedMacs(
+  catalog: { readonly isReady: boolean; readonly entries: ReadonlyMap<EnvironmentId, unknown> },
+  failure: (id: EnvironmentId) => string | undefined,
+) {
+  if (!catalog.isReady) return null;
+  return [...catalog.entries.keys()].filter((id) => failure(id) !== "session_revoked");
+}
+
+/** Recheck previously opened apps on each connection even when the version is unchanged. */
+export function fileApps(connected: boolean, apps: readonly PhoneApp[] | undefined) {
+  return connected ? apps?.filter((app) => app.needsMac === false) : undefined;
+}
+
+/** An absent list says nothing. Preserve unreadable entries even on a fresh desktop launch. */
+export function retainedFileIds(
+  apps: readonly PhoneApp[] | undefined,
+  unreadable: readonly string[] = [],
+) {
+  if (!apps) return undefined;
+  const ids = new Set(unreadable);
+  for (const app of apps) {
+    if (app.needsMac === false) ids.add(app.id);
+    else if (app.needsMac === true) ids.delete(app.id);
+  }
+  return [...ids];
+}
+
 export interface MacCopy {
   readonly environmentId: EnvironmentId;
   readonly macName: string;
