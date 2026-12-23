@@ -3,6 +3,7 @@ import { GTProvider } from "gt-react";
 import { expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 import { render } from "../../../test/render";
+import { prefersSeparateWindow } from "./guestWindow";
 import { WindowModeMenu } from "./WindowModeMenu";
 
 const mocks = vi.hoisted(() => ({
@@ -14,6 +15,7 @@ const mocks = vi.hoisted(() => ({
 }));
 vi.mock("./sourceClient", () => ({
   hasT3: true,
+  hasSource: true,
   hasT3Shortcut: false,
   subscribeToT3Window: mocks.subscribe,
   source: mocks.call,
@@ -79,4 +81,22 @@ it("offers only embedded and separate window for T3", async () => {
 it("renders nothing for apps without window modes", async () => {
   await using view = await setup("mail");
   expect(view.container.querySelector("button")).toBeNull();
+});
+
+it("remembers only successful window choices for VS Code (OSS)", async () => {
+  await using _view = await setup("code-server");
+  expect(prefersSeparateWindow("code-server")).toBe(false);
+  await trigger().click();
+  await option("Separate window").click();
+  await menuClosed();
+  expect(mocks.call).toHaveBeenCalledWith({ action: "pop", id: "code-server" });
+  expect(prefersSeparateWindow("code-server")).toBe(true);
+  expect(prefersSeparateWindow("t3")).toBe(false);
+  mocks.subscribe.mock.calls.at(-1)![0](true);
+  await trigger().click();
+  await expect.element(option("Separate window")).toHaveAttribute("aria-checked", "true");
+  await option("Embedded").click();
+  await menuClosed();
+  expect(mocks.call).toHaveBeenLastCalledWith({ action: "dock", id: "code-server" });
+  expect(prefersSeparateWindow("code-server")).toBe(false);
 });
