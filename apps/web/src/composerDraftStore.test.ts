@@ -248,8 +248,8 @@ describe("composerDraftStore addImages", () => {
     const store = useComposerDraftStore.getState();
     const first = makeImage({ id: "first", previewUrl: "blob:first" });
     const second = makeImage({ id: "second", previewUrl: "blob:second", sizeBytes: 6 });
-    store.addImages(threadRef, [first, second]);
-    const threadKey = threadKeyFor(threadId, TEST_ENVIRONMENT_ID);
+    const threadKey = queuedRunEditDraftId(threadRef, "run:edit");
+    store.addImages(threadKey, [first, second]);
     useComposerDraftStore.setState((state) => ({
       draftsByThreadKey: {
         ...state.draftsByThreadKey,
@@ -270,7 +270,8 @@ describe("composerDraftStore addImages", () => {
     using _read = vi
       .spyOn(await import("./lib/imageCompression"), "readFileAsDataUrl")
       .mockResolvedValue("data:image/png;base64,AwMDAwMDAwMDAwMD");
-    expect(await store.replaceImageFile(threadRef, "second", edited)).toBe(true);
+    expect(await store.replaceImageFile(threadKey, "second", edited)).toBe(true);
+    store.moveComposerContent(threadKey, threadRef);
 
     const draft = store.getComposerDraft(threadRef);
     expect(draft?.images.map((image) => image.id)).toEqual(["first", "second"]);

@@ -37,7 +37,7 @@ import {
   managedUpdatesDenial,
   managedUpdatesMessage,
 } from "@t3tools/client-runtime/contract-labels";
-import { desktopUpdateChannelOf } from "@t3tools/shared/cliRelease";
+import { desktopDownloadPage, desktopUpdateChannelOf } from "@t3tools/shared/cliRelease";
 import { createModelSelection, pickModelSelection } from "@t3tools/shared/model";
 import { resolvePastedPath } from "@t3tools/shared/path";
 import * as Equal from "effect/Equal";
@@ -51,6 +51,7 @@ import {
   canCheckForUpdate,
   getDesktopUpdateDisabledReason,
   isDesktopUpdateButtonDisabled,
+  manualUpdateGuidance,
   resolveDesktopUpdateButtonAction,
 } from "../../components/desktopUpdate.logic";
 import { ProviderModelPicker } from "../chat/ProviderModelPicker";
@@ -287,11 +288,29 @@ function AboutVersionSection() {
       ? updateState.message?.trim()
       : undefined;
   const description =
-    updateState && readyWhenIdle(updateState)
-      ? gt`Ready to install when idle`
-      : action !== "none" || updateState?.status === "downloading"
-        ? buttonTooltip
-        : (disabledReason ?? gt`Current version of the application.`);
+    updateState?.status === "manual" && updateState.availableVersion && !updatesDenial ? (
+      <>
+        {gt`Update ${{ version: updateState.availableVersion }} available`}.{" "}
+        {messages(manualUpdateGuidance)}{" "}
+        <Button
+          size="xs"
+          variant="link"
+          onClick={() =>
+            void ensureLocalApi().shell.openExternal(desktopDownloadPage(updateState.channel))
+          }
+        >
+          <T>Open downloads</T>
+        </Button>
+      </>
+    ) : updateState && readyWhenIdle(updateState) ? (
+      gt`Ready to install when idle`
+    ) : updateState?.enabled === false && disabledReason === null ? (
+      messages(manualUpdateGuidance)
+    ) : action !== "none" || updateState?.status === "downloading" ? (
+      buttonTooltip
+    ) : (
+      (disabledReason ?? gt`Current version of the application.`)
+    );
 
   return (
     <>
@@ -1826,7 +1845,7 @@ function PromptSuggestionsRow() {
       serverScoped
       {...setting("prompt-suggestions")}
       settingKeys={["promptSuggestionsEnabled"]}
-      description={gt`Show a predicted next message in the empty composer after a Claude or Codex turn. Tab uses it. Each is an extra cached request on your plan. Needs Codex 0.165+. Claude threads update on restart.`}
+      description={gt`Show a predicted next message in the empty composer after a turn, for providers that support it. Tab uses it on web and desktop, Space on mobile. Each is an extra cached request on your plan. Open threads may need a restart to pick up a change.`}
       resetAction={
         mixed ||
         settings.promptSuggestionsEnabled !== DEFAULT_UNIFIED_SETTINGS.promptSuggestionsEnabled ? (
@@ -2520,7 +2539,7 @@ function SessionReplaySettingsRow({ telemetryOff }: { telemetryOff: string | und
       description={
         blocked
           ? gt`Session replay is off. ${{ telemetryOff }}`
-          : gt`Off by default. When on, the Agent-Native window sends a replay of layout, clicks, and scrolling to PostHog (US) with an anonymous install ID, to help us fix bugs. All text (including chats and code), inputs, images, and labels are masked, embedded apps are blocked, page addresses keep only the screen name, and no network data or console logs are recorded. Turning it off stops recording at once.`
+          : gt`Off by default. When on, the Agent-Native window sends a replay of layout, clicks, and scrolling to PostHog (US) with your install ID, to help us fix bugs. All text (including chats and code), inputs, images, and labels are masked, embedded apps are blocked, page addresses keep only the screen name, and no network data or console logs are recorded. Turning it off stops recording at once.`
       }
       control={
         <Switch
@@ -2590,7 +2609,7 @@ export function AboutSettingsPanel() {
           {...setting("privacy-policy")}
           description={
             telemetryOff === undefined
-              ? gt`How we handle your data, including the anonymous usage data Agent-Native collects.`
+              ? gt`How we handle your data, including the usage data Agent-Native collects.`
               : gt`How we handle your data. ${{ telemetryOff }}`
           }
           control={

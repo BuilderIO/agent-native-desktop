@@ -1320,6 +1320,49 @@ NodeTest.test(
   },
 );
 
+NodeTest.test("only a QA launch may point the updater at a loopback test feed", async () => {
+  const feed = {
+    T3CODE_DESKTOP_MOCK_UPDATES: "true",
+    T3CODE_DESKTOP_MOCK_UPDATE_SERVER_PORT: "41999",
+  };
+  const profile = `${qaLauncherRoot}/.agent-native-desktop-proof/qa-launcher`;
+  const qa = (env: Record<string, string>) =>
+    boot([...qaReopenArgv], "/private/test-user", {
+      existsSync: (path) => path === profile,
+      env,
+    });
+  const valid = await qa(feed);
+  NodeAssert.equal(valid.env.T3CODE_DESKTOP_MOCK_UPDATES, "true");
+  NodeAssert.equal(valid.env.T3CODE_DESKTOP_MOCK_UPDATE_SERVER_PORT, "41999");
+  NodeAssert.equal(valid.env.AGENT_NATIVE_DISABLE_AUTO_UPDATE, undefined);
+
+  const smokeTemp = "C:\\Temp";
+  const refused = {
+    "operator opt-out": await qa({ ...feed, AGENT_NATIVE_DISABLE_AUTO_UPDATE: "1" }),
+    "invalid port": await qa({ ...feed, T3CODE_DESKTOP_MOCK_UPDATE_SERVER_PORT: "99999" }),
+    "no opt-in": await qa({ T3CODE_DESKTOP_MOCK_UPDATE_SERVER_PORT: "41999" }),
+    smoke: await boot(
+      [
+        "--agent-native-desktop-smoke",
+        "--agent-native-proof-no-shortcut",
+        "--agent-native-proof-root=" + NodePath.win32.join(smokeTemp, "t3-desktop-launch-updater"),
+        "--agent-native-proof-profile=desktop-smoke",
+        "--remote-debugging-port=0",
+      ],
+      undefined,
+      {
+        platform: "win32",
+        tmpdir: () => smokeTemp,
+        env: { ...feed, AGENT_NATIVE_APP_URL_OVERRIDES: "mail=http://127.0.0.1:4885" },
+      },
+    ),
+  };
+  for (const [label, { env }] of Object.entries(refused)) {
+    NodeAssert.equal(env.T3CODE_DESKTOP_MOCK_UPDATES, undefined, label);
+    NodeAssert.equal(env.AGENT_NATIVE_DISABLE_AUTO_UPDATE, "1", label);
+  }
+});
+
 NodeTest.test("QA reopen fails closed when the profile does not exist yet", async () => {
   let created = 0;
   await NodeAssert.rejects(
@@ -1385,6 +1428,25 @@ NodeTest.test(
     NodeAssert.equal(harness, true);
   },
 );
+
+NodeTest.test("Windows QA launch keeps TEMP short enough for the installer", async () => {
+  const temp = "C:\\Users\\RUNNER~1\\AppData\\Local\\Temp";
+  const root = NodePath.win32.join(temp, "anq-0123456789ab");
+  const { env } = await boot(
+    [
+      "--agent-native-proof-qa",
+      `--agent-native-proof-root=${root}`,
+      "--agent-native-proof-profile=qa-updater",
+      "--agent-native-background-proof",
+      "--agent-native-proof-no-shortcut",
+      "--use-mock-keychain",
+    ],
+    undefined,
+    { platform: "win32", tmpdir: () => temp },
+  );
+  NodeAssert.equal(env.TEMP, NodePath.win32.join(root, "tmp"));
+  NodeAssert.equal(env.TMP, env.TEMP);
+});
 
 NodeTest.test("Linux ordinary QA launch fails closed without --password-store=basic", async () => {
   const macOnlyArgv = linuxQaLauncherArgv.map((arg) =>

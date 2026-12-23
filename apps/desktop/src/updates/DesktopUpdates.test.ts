@@ -648,6 +648,47 @@ describe("DesktopUpdates", () => {
     ).pipe(Effect.provide(harness.layer));
   });
 
+  it.effect("checks an extracted AppImage without allowing a local or remote install", () => {
+    const harness = makeHarness({
+      platform: "linux",
+      extractedAppImage: true,
+      beforeSetUpdateChannel: Effect.void,
+    });
+    return Effect.scoped(
+      Effect.gen(function* () {
+        const updates = yield* DesktopUpdates.DesktopUpdates;
+        yield* updates.configure;
+        const desktop = yield* DesktopState.DesktopState;
+        assert.isFalse(yield* Ref.get(desktop.canInstallUpdates));
+        assert.isTrue((yield* updates.check("menu")).checked);
+        const offer = yield* nextPublishedState(() =>
+          harness.emit("update-available", { version: "1.2.4" }),
+        );
+        assert.equal(offer.status, "manual");
+        assert.equal(offer.availableVersion, "1.2.4");
+        assert.isFalse(offer.enabled);
+        assert.isFalse((yield* updates.download).accepted);
+        assert.isFalse((yield* updates.install).accepted);
+        assert.equal(harness.downloadCount(), 0);
+        assert.equal(harness.quitAndInstalls(), 0);
+        const withdrawn = yield* nextPublishedState(() => harness.emit("update-not-available", {}));
+        assert.equal(withdrawn.status, "up-to-date");
+        assert.isNull(withdrawn.availableVersion);
+
+        // A manual install only saves the track. There is no guarded reinstall or release floor.
+        yield* updates.setChannel("nightly");
+        const nightly = yield* nextPublishedState(() =>
+          harness.emit("update-available", { version: "1.2.4-nightly.20261213.1" }),
+        );
+        assert.equal(nightly.status, "manual");
+        assert.equal(nightly.channel, "nightly");
+        assert.isFalse(harness.checkAllowedDowngrade.at(-1));
+        const none = yield* nextPublishedState(() => harness.emit("update-not-available", {}));
+        assert.equal(none.status, "up-to-date");
+      }),
+    ).pipe(Effect.provide(harness.layer));
+  });
+
   it.effect("re-checks an offered update without announcing it again", () => {
     const harness = makeHarness();
 
@@ -1624,4 +1665,152 @@ describe("DesktopUpdates under a managed policy", () => {
       }),
     ).pipe(Effect.provide(Layer.merge(TestClock.layer(), harness.layer)));
   });
+});
+
+describe("Windows update verification safety", () => {
+  const unsignedAppUpdateYml = [
+    "owner: BuilderIO",
+    "repo: agent-native-desktop-releases",
+    "provider: github",
+    "releaseType: release",
+    "updaterCacheDirName: t3code-updater",
+    "",
+  ].join("\n");
+
+  const signedListAppUpdateYml = `${unsignedAppUpdateYml}publisherName:\n  - 'CN=Builder.io, Inc.'\n`;
+  const signedScalarAppUpdateYml = `${unsignedAppUpdateYml}publisherName: CN=Builder.io, Inc.\n`;
+
+  it("detects publisherName in YAML list, inline list, and scalar forms only when non-empty", () => {
+    assert.isFalse(DesktopUpdates.hasWindowsPublisherName(unsignedAppUpdateYml));
+    assert.isFalse(
+      DesktopUpdates.hasWindowsPublisherName(`${unsignedAppUpdateYml}publisherName: []\n`),
+    );
+    assert.isFalse(
+      DesktopUpdates.hasWindowsPublisherName(`${unsignedAppUpdateYml}publisherName: null\n`),
+    );
+    assert.isFalse(
+      DesktopUpdates.hasWindowsPublisherName(`${unsignedAppUpdateYml}publisherName:\n  - ''\n`),
+    );
+    assert.isTrue(DesktopUpdates.hasWindowsPublisherName(signedListAppUpdateYml));
+    assert.isTrue(DesktopUpdates.hasWindowsPublisherName(signedScalarAppUpdateYml));
+    assert.isTrue(
+      DesktopUpdates.hasWindowsPublisherName(
+        `${unsignedAppUpdateYml}publisherName: ['CN=Builder.io, Inc.']\n`,
+      ),
+    );
+  });
+
+  it.effect(
+    "disables Windows updates including manual checks when app-update.yml is absent",
+    () => {
+      const harness = makeHarness({
+        platform: "win32",
+        env: { T3CODE_DESKTOP_MOCK_UPDATES: "false" },
+      });
+
+      return Effect.scoped(
+        Effect.gen(function* () {
+          const updates = yield* DesktopUpdates.DesktopUpdates;
+          yield* updates.configure;
+          const state = yield* updates.getState;
+          assert.isFalse(state.enabled);
+          assert.equal(state.status, "disabled");
+          assert.equal(
+            state.message,
+            "Automatic updates are not available because no update feed is configured.",
+          );
+          assert.isFalse((yield* updates.check("manual")).checked);
+          assert.equal(harness.checkCount(), 0);
+        }),
+      ).pipe(Effect.provide(Layer.merge(TestClock.layer(), harness.layer)));
+    },
+  );
+
+  it.effect(
+    "enables user-confirmed checks and downloads on unsigned Windows without silent download, quit install, or idle auto-apply",
+    () => {
+      const harness = makeHarness({
+        platform: "win32",
+        env: { T3CODE_DESKTOP_MOCK_UPDATES: "false" },
+        appUpdateYml: unsignedAppUpdateYml,
+        idleSeconds: 600,
+        pauseBackends: Effect.succeed(true),
+        checkForUpdates: Effect.sync(() => harness.emit("update-available", { version: "1.2.4" })),
+        downloadUpdate: Effect.sync(() => harness.emit("update-downloaded", { version: "1.2.4" })),
+      });
+
+      return Effect.scoped(
+        Effect.gen(function* () {
+          const updates = yield* DesktopUpdates.DesktopUpdates;
+          yield* updates.configure;
+
+          const configured = yield* updates.getState;
+          assert.isTrue(configured.enabled);
+          assert.equal(configured.status, "idle");
+          assert.deepEqual(harness.autoDownloadValues(), [false]);
+          assert.deepEqual(harness.autoInstallOnAppQuitValues(), [false]);
+
+          const checkResult = yield* updates.check("manual");
+          yield* flushCallbacks;
+          assert.isTrue(checkResult.checked);
+          assert.equal((yield* updates.getState).status, "available");
+          assert.equal((yield* updates.getState).availableVersion, "1.2.4");
+          assert.equal(harness.downloadCount(), 0);
+
+          const downloadResult = yield* updates.download;
+          yield* flushCallbacks;
+          assert.isTrue(downloadResult.accepted);
+          assert.isTrue(downloadResult.completed);
+          assert.equal((yield* updates.getState).status, "downloaded");
+
+          // Idle auto-apply must never silently execute an unsigned Windows update.
+          yield* TestClock.adjust("5 minutes");
+          assert.equal(harness.quitAndInstalls(), 0);
+
+          // Explicit user confirmation installs visibly (isSilent: false).
+          const installResult = yield* updates.installPrepared("1.2.4");
+          assert.isTrue(installResult.accepted);
+          assert.equal(harness.quitAndInstalls(), 1);
+          assert.deepEqual(harness.quitAndInstallOptions(), [
+            { isSilent: false, isForceRunAfter: true },
+          ]);
+        }),
+      ).pipe(Effect.provide(Layer.merge(TestClock.layer(), harness.layer)));
+    },
+  );
+
+  it.effect.each([
+    { label: "YAML list publisherName", appUpdateYml: signedListAppUpdateYml },
+    { label: "scalar publisherName", appUpdateYml: signedScalarAppUpdateYml },
+  ])(
+    "retains full silent auto-update when Windows app-update.yml has $label",
+    ({ appUpdateYml }) => {
+      const harness = makeHarness({
+        platform: "win32",
+        env: { T3CODE_DESKTOP_MOCK_UPDATES: "false" },
+        appUpdateYml,
+        idleSeconds: 600,
+        pauseBackends: Effect.succeed(true),
+        checkForUpdates: Effect.sync(() => harness.emit("update-not-available")),
+      });
+
+      return Effect.scoped(
+        Effect.gen(function* () {
+          const updates = yield* DesktopUpdates.DesktopUpdates;
+          yield* updates.configure;
+
+          assert.deepEqual(harness.autoDownloadValues(), [true]);
+          assert.deepEqual(harness.autoInstallOnAppQuitValues(), [true]);
+
+          harness.emit("update-downloaded", { version: "1.2.4" });
+          yield* flushCallbacks;
+          yield* TestClock.adjust("1 minute");
+          assert.equal(harness.quitAndInstalls(), 1);
+          assert.deepEqual(harness.quitAndInstallOptions(), [
+            { isSilent: true, isForceRunAfter: true },
+          ]);
+        }),
+      ).pipe(Effect.provide(Layer.merge(TestClock.layer(), harness.layer)));
+    },
+  );
 });

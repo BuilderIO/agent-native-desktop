@@ -1,6 +1,12 @@
 name: Windows public installer QA
 
-on: workflow_dispatch
+on:
+  workflow_dispatch:
+    inputs:
+      custom_directory:
+        description: Test the original custom application folder with a space
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -14,6 +20,8 @@ jobs:
     steps:
       - name: Get the public QA script at the dispatched commit
         shell: pwsh
+        env:
+          QA_CUSTOM_DIRECTORY: ${{ inputs.custom_directory }}
         run: |
           Invoke-WebRequest "https://raw.githubusercontent.com/$env:GITHUB_REPOSITORY/$env:GITHUB_SHA/.github/scripts/windows-installer-qa.ps1" -OutFile qa.ps1
           ./qa.ps1 Start

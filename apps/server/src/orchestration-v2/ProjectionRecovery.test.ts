@@ -36,6 +36,7 @@ import * as EventStore from "./EventStore.ts";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import * as ProviderRuntimeRecovery from "./ProviderRuntimeRecoveryService.ts";
 import { restartContinuationRun } from "./RestartContinuation.ts";
+import { makeDynamicToolItem, turnItemUpdatedEvent } from "./testkit/PersistenceFixtures.ts";
 
 const layerTest = Layer.mergeAll(
   ProjectionStore.layer.pipe(Layer.provide(NodeCrypto.layerDigest)),
@@ -311,6 +312,37 @@ it.effect.each(["startup", "shutdown"] as const)(
       assert.deepEqual(yield* projections.getRecoveryThreadIds("runtime"), []);
       yield* recovery.reconcile(trigger);
       assert.equal(yield* eventStore.latestSequence(), sequence);
+    }).pipe(Effect.provide(layerRecoveryTest)),
+);
+
+it.effect.each(["startup", "shutdown"] as const)(
+  "shortens an oversized app call that %s cuts off, and leaves ended calls alone",
+  (trigger) =>
+    Effect.gen(function* () {
+      const projections = yield* ProjectionStore.ProjectionStoreV2;
+      const recovery = yield* ProviderRuntimeRecovery.ProviderRuntimeRecoveryService;
+      const now = yield* DateTime.now;
+      const threadId = yield* createThread(`oversized-app-call:${trigger}`);
+      const runId = yield* createRun(threadId, "running");
+      const input = { arguments: { body: "x".repeat(200_000) } };
+      for (const status of ["running", "completed"] as const) {
+        const item = makeDynamicToolItem(threadId, TurnItemId.make(`item:${status}`), now, {
+          runId,
+          status,
+          toolName: "t3-code.agent_native_app_call",
+          input,
+        });
+        yield* projections.apply(turnItemUpdatedEvent(`event:${item.id}`, item));
+      }
+      yield* recovery.reconcile(trigger);
+      const items = (yield* projections.getThreadProjection(threadId)).turnItems;
+      const cutOff = items.find((item) => item.id === "item:running");
+      assert(cutOff?.type === "dynamic_tool");
+      assert.notEqual(cutOff.status, "running");
+      assert.isBelow(JSON.stringify(cutOff.input).length, 140_000);
+      const ended = items.find((item) => item.id === "item:completed");
+      assert(ended?.type === "dynamic_tool");
+      assert.deepEqual(ended.input, input);
     }).pipe(Effect.provide(layerRecoveryTest)),
 );
 
@@ -1267,7 +1299,7 @@ it.effect("wakes a settled run whose native subagent ran on its own provider thr
       {
         kind: "subagent",
         label: "audit (id agent-thread)",
-        id: TurnItemId.make(`item:${threadId}:subagent`),
+        id: "resume:codex:agent-thread",
       },
     ]);
   }).pipe(Effect.provide(layerRecoveryTest)),
