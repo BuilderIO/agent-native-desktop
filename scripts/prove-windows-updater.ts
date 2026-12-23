@@ -3,6 +3,7 @@ import * as HostProcess from "@t3tools/shared/HostProcess";
 import { extractFile } from "@electron/asar";
 import * as NodeAssert from "node:assert/strict";
 import * as NodeChildProcess from "node:child_process";
+import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";
 import * as NodeHttp from "node:http";
 import * as NodeOS from "node:os";
@@ -22,8 +23,8 @@ const SYNTHETIC_APP_NAME = "Updater Proof App";
 const SYNTHETIC_APP_MARKER = "Updater Proof App Synthetic Marker 2026";
 const STEP_TIMEOUT_MS = 90_000;
 const INSTALL_TIMEOUT_MS = 180_000;
-const CONFIGURED_OVERRIDES =
-  "mail=http://127.0.0.1:4885,calendar=http://127.0.0.1:4886,team-chat=http://127.0.0.1:4887";
+const QA_PROFILE = "qa-updater";
+const SAVED_APP_URL = /^agentnative-app:\/\/app-[0-9a-f]+-saved\.localapp\.invalid\//;
 
 interface DesktopUpdateStateSnapshot {
   readonly enabled: boolean;
@@ -50,7 +51,6 @@ interface DesktopUpdateCheckSnapshot {
 interface LocalAppSummary {
   readonly id: string;
   readonly name: string;
-  readonly saved?: boolean;
 }
 
 interface ProofBridgeWindow extends Window {
@@ -179,27 +179,44 @@ const waitForDevToolsEndpoint = (child: NodeChildProcess.ChildProcess) =>
     child.once("error", onError);
   });
 
-async function launchPackagedSmoke(options: {
+async function freeLoopbackPort(): Promise<number> {
+  const server = NodeHttp.createServer();
+  await new Promise<void>((resolve, reject) => {
+    server.once("error", reject);
+    server.listen(0, "127.0.0.1", resolve);
+  });
+  const address = server.address();
+  await new Promise<void>((resolve) => server.close(() => resolve()));
+  if (!address || typeof address === "string") throw new Error("No free loopback port.");
+  return address.port;
+}
+
+// The QA launcher is the only isolated profile that has the app bridge; smoke never gets it.
+async function launchPackagedQa(options: {
   readonly executable: string;
   readonly home: string;
   readonly feedPort: number;
 }): Promise<{ child: NodeChildProcess.ChildProcess; browser: Browser; page: Page }> {
+  const cdpPort = await freeLoopbackPort();
+  const inspectorPort = await freeLoopbackPort();
   const child = NodeChildProcess.spawn(
     options.executable,
     [
       "--no-sandbox",
-      "--remote-debugging-port=0",
-      "--agent-native-desktop-smoke",
+      "--agent-native-proof-qa-reopen",
+      "--agent-native-background-proof",
       "--agent-native-proof-no-shortcut",
+      "--use-mock-keychain",
       `--agent-native-proof-root=${options.home}`,
-      "--agent-native-proof-profile=desktop-smoke",
+      `--agent-native-proof-profile=${QA_PROFILE}`,
+      `--agent-native-cdp-port=${cdpPort}`,
+      `--agent-native-inspector-port=${inspectorPort}`,
     ],
     {
       stdio: ["ignore", "inherit", "pipe"],
       env: {
         ...process.env,
         T3CODE_TELEMETRY_ENABLED: "false",
-        AGENT_NATIVE_APP_URL_OVERRIDES: CONFIGURED_OVERRIDES,
         T3CODE_DESKTOP_MOCK_UPDATES: "true",
         T3CODE_DESKTOP_MOCK_UPDATE_SERVER_PORT: String(options.feedPort),
       },
@@ -216,6 +233,15 @@ async function launchPackagedSmoke(options: {
     timeout: STEP_TIMEOUT_MS,
   });
   return { child, browser, page };
+}
+
+// Evidence only: a hidden window may not paint, and that must not decide the proof.
+async function saveScreenshot(page: Page, name: string): Promise<void> {
+  await page
+    .screenshot({ path: NodePath.join(artifactsDir, name), timeout: 20_000 })
+    .catch((error: unknown) =>
+      console.warn(`[updater-proof] No screenshot ${name}: ${String(error)}`),
+    );
 }
 
 async function waitForUpdateState(
@@ -369,20 +395,16 @@ function createFeedServer(options: {
 }
 
 const tempRoot = NodeFS.realpathSync(NodeOS.tmpdir());
-const home = NodeFS.mkdtempSync(NodePath.join(tempRoot, "t3-desktop-launch-"));
+const home = NodePath.join(tempRoot, `t3-qa-launcher-${NodeCrypto.randomUUID()}`);
+NodeFS.mkdirSync(home, { mode: 0o700 });
 const workRoot = NodeFS.mkdtempSync(NodePath.join(tempRoot, "t3-win-updater-proof-"));
 const feedV1Dir = NodePath.join(workRoot, "feed-v1");
 const feedV2Dir = NodePath.join(workRoot, "feed-v2");
 // Keep installDir free of spaces so NSIS /D=<dir> never needs quoting.
 const installDir = NodePath.join(workRoot, "AgentNative");
-const t3Home = NodePath.join(home, ".agent-native-desktop-proof", "desktop-smoke", ".t3-proof");
-const smokeLocalAppData = NodePath.join(
-  home,
-  ".agent-native-desktop-proof",
-  "desktop-smoke",
-  "AppData",
-  "Local",
-);
+const profileHome = NodePath.join(home, ".agent-native-desktop-proof", QA_PROFILE);
+const t3Home = NodePath.join(profileHome, ".t3-proof");
+const profileLocalAppData = NodePath.join(profileHome, "AppData", "Local");
 
 let step = "verifying v1 and v2 release manifests";
 let activeChild: NodeChildProcess.ChildProcess | undefined;
@@ -450,7 +472,7 @@ try {
 
   // 4. Launch v1, verify synthetic chat, create+save synthetic app, verify tampered refusal, then download valid v2.
   step = "launching installed v1 against local test feed";
-  const v1Session = await launchPackagedSmoke({ executable: installedExe, home, feedPort });
+  const v1Session = await launchPackagedQa({ executable: installedExe, home, feedPort });
   activeChild = v1Session.child;
   activeBrowser = v1Session.browser;
   const page1 = v1Session.page;
@@ -508,9 +530,15 @@ try {
   });
   const savedAppBefore = listBefore.find((entry) => entry.id === syntheticAppId);
   NodeAssert.ok(
-    savedAppBefore && savedAppBefore.name === SYNTHETIC_APP_NAME && savedAppBefore.saved === true,
+    savedAppBefore && savedAppBefore.name === SYNTHETIC_APP_NAME,
     `Synthetic app missing before update: ${JSON.stringify(listBefore)}`,
   );
+  const openBefore = await page1.evaluate(
+    async (id) =>
+      (window as ProofBridgeWindow).launcherPackages!.source({ action: "localOpen", id }),
+    syntheticAppId,
+  );
+  NodeAssert.match(String(openBefore.url), SAVED_APP_URL, "Synthetic app is not saved in v1");
   console.log(`[updater-proof] Created and saved synthetic app ${syntheticAppId} in v1.`);
 
   step = "checking for v2 update without silent auto-download";
@@ -585,7 +613,7 @@ try {
     (state) => state.status === "downloaded" && state.downloadedVersion === v2,
     `downloaded state for ${v2}`,
   );
-  await page1.screenshot({ path: NodePath.join(artifactsDir, "v1-before-install.png") });
+  await saveScreenshot(page1, "v1-before-install.png");
   console.log(`[updater-proof] Downloaded verified v2 (${downloadedState.downloadedVersion}).`);
 
   step = "installing verified v2 via user-confirmed installUpdate";
@@ -613,7 +641,7 @@ try {
   const upgradeDeadline = Date.now() + INSTALL_TIMEOUT_MS;
   while (Date.now() < upgradeDeadline) {
     const installedNow = readInstalledVersion(installDir);
-    const pendingInstallerProcesses = listProcessesUnder(smokeLocalAppData);
+    const pendingInstallerProcesses = listProcessesUnder(profileLocalAppData);
     if (installedNow === v2 && pendingInstallerProcesses.length === 0) {
       break;
     }
@@ -625,18 +653,21 @@ try {
     `Expected ${installDir} to be upgraded to ${v2}, found ${String(readInstalledVersion(installDir))}`,
   );
 
-  // Give NSIS --force-run a moment to relaunch v2, record it, then stop only processes in our temp installDir before CDP reopen.
-  await NodeTimersPromises.setTimeout(4_000);
-  const relaunchedProcesses = listProcessesUnder(installDir);
-  const relaunchedAfterInstall = relaunchedProcesses.length > 0;
+  // The installer must start v2 again by itself. Stop only processes in our temp installDir before the CDP reopen.
+  step = `waiting for the installer to relaunch v2 (${v2})`;
+  const relaunchDeadline = Date.now() + STEP_TIMEOUT_MS;
+  let relaunchedProcesses = listProcessesUnder(installDir);
+  while (relaunchedProcesses.length === 0 && Date.now() < relaunchDeadline) {
+    await NodeTimersPromises.setTimeout(1_000);
+    relaunchedProcesses = listProcessesUnder(installDir);
+  }
+  NodeAssert.ok(relaunchedProcesses.length > 0, "The installer did not relaunch v2");
   await stopProcessesUnder(installDir);
-  console.log(
-    `[updater-proof] Upgraded ${installDir} to v2 (${v2}); relaunchedAfterInstall=${relaunchedAfterInstall}.`,
-  );
+  console.log(`[updater-proof] Upgraded ${installDir} to v2 (${v2}) and it relaunched by itself.`);
 
   // 5. Reopen updated v2 against the same isolated profile and verify version, chat, and synthetic app.
   step = "reopening updated v2 and verifying preserved chat and synthetic app";
-  const v2Session = await launchPackagedSmoke({ executable: installedExe, home, feedPort });
+  const v2Session = await launchPackagedQa({ executable: installedExe, home, feedPort });
   activeChild = v2Session.child;
   activeBrowser = v2Session.browser;
   const page2 = v2Session.page;
@@ -686,14 +717,15 @@ try {
   });
   const savedAppAfter = listAfter.find((entry) => entry.id === syntheticAppId);
   NodeAssert.ok(
-    savedAppAfter && savedAppAfter.name === SYNTHETIC_APP_NAME && savedAppAfter.saved === true,
+    savedAppAfter && savedAppAfter.name === SYNTHETIC_APP_NAME,
     `Synthetic app was not preserved after update: ${JSON.stringify(listAfter)}`,
   );
   const openAfter = await page2.evaluate(async (id) => {
     return (window as ProofBridgeWindow).launcherPackages!.source({ action: "localOpen", id });
   }, syntheticAppId);
-  NodeAssert.ok(
-    typeof openAfter.url === "string" && openAfter.url.length > 0,
+  NodeAssert.match(
+    String(openAfter.url),
+    SAVED_APP_URL,
     `Saved synthetic app failed to open after update: ${JSON.stringify(openAfter)}`,
   );
   const preservedHtml = NodeFS.readFileSync(
@@ -705,7 +737,7 @@ try {
     "Synthetic app workspace files were not preserved after update",
   );
 
-  await page2.screenshot({ path: NodePath.join(artifactsDir, "v2-after-update.png") });
+  await saveScreenshot(page2, "v2-after-update.png");
 
   const proofReport = {
     v1,
@@ -718,13 +750,12 @@ try {
       message: tamperedDownload.state.message,
     },
     validDownloadVersion: downloadedState.downloadedVersion,
-    relaunchedAfterInstall,
+    relaunchedAfterInstall: true,
     v2VerifiedVersion: v2State.currentVersion,
     preservedChat: { title: THREAD_TITLE, message: THREAD_MESSAGE },
     preservedSyntheticApp: {
       id: syntheticAppId,
       name: savedAppAfter.name,
-      saved: savedAppAfter.saved,
       openedUrl: openAfter.url,
     },
     feedRequests: feedServer.requests,
@@ -762,7 +793,7 @@ try {
     }
   }
   await stopProcessesUnder(installDir);
-  await stopProcessesUnder(smokeLocalAppData);
+  await stopProcessesUnder(profileLocalAppData);
   NodeFS.rmSync(home, { recursive: true, force: true, maxRetries: 5 });
   NodeFS.rmSync(workRoot, { recursive: true, force: true, maxRetries: 5 });
 }

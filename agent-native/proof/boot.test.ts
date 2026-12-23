@@ -368,58 +368,6 @@ NodeTest.test("Windows smoke retains system paths and isolates profile and temp 
 });
 
 NodeTest.test(
-  "desktop smoke preserves loopback mock updater config only when explicitly opted in with a valid port",
-  async () => {
-    const temp = "C:\\Temp";
-    const root = NodePath.win32.join(temp, "t3-desktop-launch-updater");
-    const args = [
-      "--agent-native-desktop-smoke",
-      "--agent-native-proof-no-shortcut",
-      "--agent-native-proof-root=" + root,
-      "--agent-native-proof-profile=desktop-smoke",
-      "--remote-debugging-port=0",
-    ];
-    const valid = await boot(args, undefined, {
-      platform: "win32",
-      tmpdir: () => temp,
-      env: {
-        AGENT_NATIVE_APP_URL_OVERRIDES: "mail=http://127.0.0.1:4885",
-        T3CODE_DESKTOP_MOCK_UPDATES: "true",
-        T3CODE_DESKTOP_MOCK_UPDATE_SERVER_PORT: "41999",
-      },
-    });
-    NodeAssert.equal(valid.env.T3CODE_DESKTOP_MOCK_UPDATES, "true");
-    NodeAssert.equal(valid.env.T3CODE_DESKTOP_MOCK_UPDATE_SERVER_PORT, "41999");
-    NodeAssert.equal(valid.env.AGENT_NATIVE_DISABLE_AUTO_UPDATE, undefined);
-
-    const optedOut = await boot(args, undefined, {
-      platform: "win32",
-      tmpdir: () => temp,
-      env: {
-        AGENT_NATIVE_APP_URL_OVERRIDES: "mail=http://127.0.0.1:4885",
-        T3CODE_DESKTOP_MOCK_UPDATES: "true",
-        T3CODE_DESKTOP_MOCK_UPDATE_SERVER_PORT: "41999",
-        AGENT_NATIVE_DISABLE_AUTO_UPDATE: "1",
-      },
-    });
-    NodeAssert.equal(optedOut.env.T3CODE_DESKTOP_MOCK_UPDATES, undefined);
-    NodeAssert.equal(optedOut.env.AGENT_NATIVE_DISABLE_AUTO_UPDATE, "1");
-
-    const invalidPort = await boot(args, undefined, {
-      platform: "win32",
-      tmpdir: () => temp,
-      env: {
-        AGENT_NATIVE_APP_URL_OVERRIDES: "mail=http://127.0.0.1:4885",
-        T3CODE_DESKTOP_MOCK_UPDATES: "true",
-        T3CODE_DESKTOP_MOCK_UPDATE_SERVER_PORT: "99999",
-      },
-    });
-    NodeAssert.equal(invalidPort.env.T3CODE_DESKTOP_MOCK_UPDATES, undefined);
-    NodeAssert.equal(invalidPort.env.AGENT_NATIVE_DISABLE_AUTO_UPDATE, "1");
-  },
-);
-
-NodeTest.test(
   "desktop smoke allows CDP-only launches with the Node inspector fuse off and rejects non-loopback inspectors",
   async () => {
     const args = [
@@ -1371,6 +1319,49 @@ NodeTest.test(
     NodeAssert.equal(harness, true);
   },
 );
+
+NodeTest.test("only a QA launch may point the updater at a loopback test feed", async () => {
+  const feed = {
+    T3CODE_DESKTOP_MOCK_UPDATES: "true",
+    T3CODE_DESKTOP_MOCK_UPDATE_SERVER_PORT: "41999",
+  };
+  const profile = `${qaLauncherRoot}/.agent-native-desktop-proof/qa-launcher`;
+  const qa = (env: Record<string, string>) =>
+    boot([...qaReopenArgv], "/private/test-user", {
+      existsSync: (path) => path === profile,
+      env,
+    });
+  const valid = await qa(feed);
+  NodeAssert.equal(valid.env.T3CODE_DESKTOP_MOCK_UPDATES, "true");
+  NodeAssert.equal(valid.env.T3CODE_DESKTOP_MOCK_UPDATE_SERVER_PORT, "41999");
+  NodeAssert.equal(valid.env.AGENT_NATIVE_DISABLE_AUTO_UPDATE, undefined);
+
+  const smokeTemp = "C:\\Temp";
+  const refused = {
+    "operator opt-out": await qa({ ...feed, AGENT_NATIVE_DISABLE_AUTO_UPDATE: "1" }),
+    "invalid port": await qa({ ...feed, T3CODE_DESKTOP_MOCK_UPDATE_SERVER_PORT: "99999" }),
+    "no opt-in": await qa({ T3CODE_DESKTOP_MOCK_UPDATE_SERVER_PORT: "41999" }),
+    smoke: await boot(
+      [
+        "--agent-native-desktop-smoke",
+        "--agent-native-proof-no-shortcut",
+        "--agent-native-proof-root=" + NodePath.win32.join(smokeTemp, "t3-desktop-launch-updater"),
+        "--agent-native-proof-profile=desktop-smoke",
+        "--remote-debugging-port=0",
+      ],
+      undefined,
+      {
+        platform: "win32",
+        tmpdir: () => smokeTemp,
+        env: { ...feed, AGENT_NATIVE_APP_URL_OVERRIDES: "mail=http://127.0.0.1:4885" },
+      },
+    ),
+  };
+  for (const [label, { env }] of Object.entries(refused)) {
+    NodeAssert.equal(env.T3CODE_DESKTOP_MOCK_UPDATES, undefined, label);
+    NodeAssert.equal(env.AGENT_NATIVE_DISABLE_AUTO_UPDATE, "1", label);
+  }
+});
 
 NodeTest.test("QA reopen fails closed when the profile does not exist yet", async () => {
   let created = 0;
