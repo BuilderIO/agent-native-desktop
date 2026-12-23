@@ -43,6 +43,18 @@ enum QaStep {
     WaitForBrowser
     CancelHandoff
     EnterStore
+    FindStore
+    OpenAppsTab
+    SearchCatalog
+    FindAppAction
+    ReopenShell
+    OpenSettings
+    FindUpdateAction
+    ReopenUpgrade
+    LocateUninstaller
+    RunUninstaller
+    RemoveExecutable
+    RemoveDirectory
 }
 
 function Step([QaStep]$Name, [scriptblock]$Action) {
@@ -122,6 +134,7 @@ if ($Phase -ne 'Run') {
         foreach ($step in [Enum]::GetNames([QaStep])) {
             if (Test-Path "$root\$step.active") { Write-Host "FAIL - $step" }
         }
+        if (Test-Path "$root\retry") { Write-Warning 'Provider setup offered a retry before handoff' }
         if (Test-Path "$root\moved") { Write-Warning 'Latest differs from 0.2.2006. Used the archived public release.' }
         if (Test-Path "$root\disabled") { Write-Warning 'In-app updates disabled. Installer upgrade tested separately.' }
     }
@@ -245,14 +258,24 @@ function Browser-Windows {
         ForEach-Object { $_.MainWindowHandle.ToInt64() }
 }
 
+function Wait-Shell {
+    Wait-For {
+        (Find-Control '^(My Apps|Store)$' Button) -or (Find-Control '^(Discover|Apps|Installed)$' TabItem)
+    } 60 | Out-Null
+}
+
 function Test-Store {
     Check 6 {
-        Press-Control '^Store$'
-        Press-Control '^Apps$' TabItem
-        $search = Wait-For { Find-Control 'Search|^$' Edit }
-        $search.SetFocus()
-        Send-Keys '^aStackEdit'
-        Wait-For { Find-Control '^(Get|Open) StackEdit$' Button } | Out-Null
+        Step OpenAppsTab {
+            if (!(Find-Control '^Apps$' TabItem)) { Press-Control '^Store$' }
+            Press-Control '^Apps$' TabItem
+        }
+        Step SearchCatalog {
+            $search = Wait-For { Find-Control 'Search|^$' Edit }
+            $search.SetFocus()
+            Send-Keys '^aStackEdit'
+        }
+        Step FindAppAction { Wait-For { Find-Control '^(Get|Open) StackEdit$' Button } | Out-Null }
     }
     Mark '7.started'
     if (Find-Control '^Get StackEdit$' Button) { Press-Control '^Get StackEdit$' }
@@ -333,7 +356,12 @@ public static class Capture {
         Check 4 {
             $before = @(Browser-Windows)
             Step SelectPlan { Press-Control '^ChatGPT\b' }
-            Step WaitForDesktop { Wait-For { Find-Control '^Complete sign-in in your browser\.$' } 180 | Out-Null }
+            Step WaitForDesktop {
+                Wait-For {
+                    if (Find-Control '^Try again$' Button) { Mark retry; throw 'Setup failed' }
+                    Find-Control '^Complete sign-in in your browser\.$'
+                } 180 | Out-Null
+            }
             Step WaitForBrowser { Wait-For { Browser-Windows | Where-Object { $_ -notin $before } } | Out-Null }
             if (!(Find-Control '^Complete sign-in in your browser\.$') -or !(Find-Control '^Open sign-in page$' Button)) { throw 'No longer waiting' }
         }
@@ -342,20 +370,26 @@ public static class Capture {
         Check 5 {
             Step CancelHandoff { Press-Control '^(Cancel|Choose another plan|Back)$' }
             Step EnterStore { Press-Control '^(Continue without AI|Explore without AI|Browse the Store)$' }
-            Wait-For { Find-Control '^Store$' Button } | Out-Null
+            Step FindStore { Wait-Shell }
         }
         Test-Store
     } catch {}
     Check 9 { Close-Desktop }
-    Check 10 {
-        Start-Desktop
-        Wait-For { Find-Control '^(My Apps|Store)$' Button } 90 | Out-Null
-    }
+    try {
+        Check 10 {
+            Start-Desktop
+            Step ReopenShell { Wait-Shell }
+        }
+    } catch {}
     try {
         Check 11 {
-            Send-Keys '^,'
-            Press-Control '^About$'
-            $update = Wait-For { Find-Control '^(Check for Updates|Up to Date|Download|Restart now)$' Button }
+            Step OpenSettings {
+                Send-Keys '^,'
+                Press-Control '^About$'
+            }
+            $update = Step FindUpdateAction {
+                Wait-For { Find-Control '^(Check for Updates|Up to Date|Download|Restart now)$' Button }
+            }
             if (!$update.Current.IsEnabled) { Mark disabled }
             elseif ($update.Current.Name -eq 'Check for Updates') {
                 Press-Control '^Check for Updates$'
@@ -363,11 +397,11 @@ public static class Capture {
             }
         }
     } catch {}
-    Close-Desktop
+    if ($desktop -and !$desktop.HasExited) { Close-Desktop }
     Check 12 {
         Install-Release '0.2.2007' 'ad45088d3fb02aae53a58e7d1dcd56568f190ca70038152a25d33cb112c5524a'
         Start-Desktop
-        Wait-For { Find-Control '^(My Apps|Store)$' Button } 90 | Out-Null
+        Step ReopenUpgrade { Wait-Shell }
         Close-Desktop
     }
 } catch {
@@ -378,9 +412,16 @@ public static class Capture {
         try {
             Check 13 {
                 $dir = Split-Path $exe
-                $remove = Start-Process "$dir\Uninstall Agent-Native.exe" -ArgumentList '/S' -PassThru -Wait
-                if ($remove.ExitCode -ne 0) { throw 'Uninstall failed' }
-                Wait-For { !(Test-Path $dir) } 60 | Out-Null
+                $uninstaller = "$dir\Uninstall Agent-Native.exe"
+                Step LocateUninstaller {
+                    if (![IO.File]::Exists($uninstaller)) { throw 'Missing uninstaller' }
+                }
+                Step RunUninstaller {
+                    $remove = Start-Process $uninstaller -ArgumentList '/S' -PassThru -Wait
+                    if ($remove.ExitCode -ne 0) { throw 'Uninstall failed' }
+                }
+                Step RemoveExecutable { Wait-For { !(Test-Path $exe) } 60 | Out-Null }
+                Step RemoveDirectory { Wait-For { !(Test-Path $dir) } 60 | Out-Null }
             }
         } catch {}
     }
