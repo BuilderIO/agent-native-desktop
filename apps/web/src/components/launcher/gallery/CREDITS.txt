@@ -169,7 +169,7 @@ Agent Native runs the OpenCode 2.5.1 release, source pinned at
 https://github.com/anomalyco/opencode/tree/d98c6c183c72d0f9aa66108721b2a27c04936df2
 
 VS Code (OSS) runs the pinned official coder/code-server release (MIT, v4.150.0, https://github.com/coder/code-server).
-The application icon uses the unmodified Visual Studio Code ribbon mark from apps/web/src/components/Icons.tsx with no added background to identify the open-source VS Code editor powered by coder/code-server.
+The code brackets icon is original Agent-Native artwork shared with the website.
 Unofficial local edition powered by coder/code-server. Visual Studio Code is a trademark of Microsoft Corporation. No affiliation with or endorsement by Microsoft or Coder is implied.
 
 Original examples
@@ -2174,9 +2174,9 @@ Ghostty (command palette and background image)
 https://ghostty.org/images/1-2-0/palette-macos.png
 https://ghostty.org/images/1-2-0/background-image.png
 
-Code OSS (code-server documentation)
-https://coder.com/docs/code-server/assets/screenshot-2.png
-https://coder.com/docs/code-server/assets/screenshot-1.png
+Code OSS (code-server 4.151.0, captured for the Agent-Native review)
+https://www.agent-native.com/apps/reviews/code-server/
+Project explorer and TypeScript editor, then JavaScript editor and terminal.
 
 ComfyUI (workflow tutorials)
 https://mintcdn.com/dripart/Y1vvksJIVhyGxEpl/images/tutorial/gettingstarted/result.png
