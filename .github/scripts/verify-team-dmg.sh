@@ -60,4 +60,5 @@ fi
 entry=$(find "$resources/builder-runtime" -type f -path '*/dist/bundle/*' -name cli.js -print -quit)
 test -n "$entry"
 test "$(ELECTRON_RUN_AS_NODE=1 "$binary" "$entry" --version)" = "1.5.0"
+ELECTRON_RUN_AS_NODE=1 "$binary" .github/scripts/measure-team-dmg-classifier.mjs "$resources/app.asar/apps/server/dist"
 node scripts/smoke-desktop-app.ts --executable "$binary"

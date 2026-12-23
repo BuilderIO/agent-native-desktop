@@ -17,9 +17,11 @@ import * as Effect from "effect/Effect";
 import type * as ServerConfig from "../config.ts";
 import { isSlashCommandMessage } from "../orchestration-v2/ContextHandoffDelivery.ts";
 import type * as AnalyticsService from "./AnalyticsService.ts";
+import type { PrecisionModel } from "./PrecisionModelRunner.ts";
 import {
   PRECISION_REVIEW_MODEL_VERSION,
   detectEnglishLanguage,
+  guardPrecisionSuggestion,
   isValidPrecisionReviewTriple,
   suggestPrecisionReview,
   type PrecisionReviewOutcome,
@@ -32,7 +34,8 @@ export const PRECISION_SHADOW_SLICE = "file_change" as const;
 export type PrecisionShadowEventProperties = {
   readonly outcome: PrecisionReviewOutcome;
   readonly slice: typeof PRECISION_SHADOW_SLICE;
-  readonly modelVersion: typeof PRECISION_REVIEW_MODEL_VERSION;
+  /** The bundled model's version, or the linear classifier's when it did the scoring. */
+  readonly modelVersion: string;
 };
 
 export interface ShadowItemMetadata {
@@ -717,6 +720,7 @@ export const evaluateAndRecordPrecisionShadow = Effect.fn(
   readonly serverMode: ServerConfig.RuntimeMode;
   readonly buildOrigin: ServerConfig.BuildOrigin;
   readonly analytics: AnalyticsService.AnalyticsService["Service"];
+  readonly model: PrecisionModel;
   readonly candidate: NextHumanTurnShadowInput;
 }): Effect.fn.Return<PrecisionReviewOutcome | null> {
   if (!isPrecisionShadowBuildEnabled(input.serverMode, input.buildOrigin)) {
@@ -745,14 +749,21 @@ export const evaluateAndRecordPrecisionShadow = Effect.fn(
   const language = detectEnglishLanguage(triple);
   if (language !== "en") return null;
 
-  const suggestion = suggestPrecisionReview(() => triple, {
-    consent: true,
-    actor: "human",
-    terminal: true,
-    attempted: true,
-    result: "unknown",
-    language,
-  });
+  const scored = yield* input.model.score(triple);
+  // The linear classifier answers whenever the bundled model cannot.
+  const suggestion =
+    scored === null
+      ? suggestPrecisionReview(() => triple, {
+          consent: true,
+          actor: "human",
+          terminal: true,
+          attempted: true,
+          result: "unknown",
+          language,
+        })
+      : scored.fired
+        ? (guardPrecisionSuggestion(triple, "value_mismatch") ?? "persistent_issue")
+        : null;
   const outcome: PrecisionReviewOutcome = suggestion ?? "abstain";
 
   // Re-check usage consent immediately before emitting the anonymous shadow event.
@@ -763,7 +774,7 @@ export const evaluateAndRecordPrecisionShadow = Effect.fn(
   const properties: PrecisionShadowEventProperties = {
     outcome,
     slice: PRECISION_SHADOW_SLICE,
-    modelVersion: PRECISION_REVIEW_MODEL_VERSION,
+    modelVersion: scored?.version ?? PRECISION_REVIEW_MODEL_VERSION,
   };
   const queued = yield* input.analytics.record(PRECISION_SHADOW_EVENT, properties, {
     anonymous: true,
