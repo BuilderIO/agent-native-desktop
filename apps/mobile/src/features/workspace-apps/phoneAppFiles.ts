@@ -17,6 +17,7 @@ export const fileChecks = new Map<string, Map<string, FileCheck>>();
 export async function deletePhoneFiles(mac: EnvironmentId, id: string, seed: string) {
   const { openAppsStore } = await import("./pinnedAppsStore");
   const key = editorApp({ id, macId: mac }).app;
+  const open = openAppsStore.getEditor(key);
   openAppsStore.closeOpen(key);
   const checks = fileChecks.get(mac);
   const entry = checks?.get(id);
@@ -25,6 +26,14 @@ export async function deletePhoneFiles(mac: EnvironmentId, id: string, seed: str
     checks?.set(id, { ...entry, controller: new AbortController(), checked: false, wanted: false });
   }
 
+  if (open) {
+    // Let the host commit the unmount before clearing data. A page can write
+    // localStorage in its pagehide handler. Native code verifies the result.
+    await new Promise<void>((resolve) =>
+      requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+    );
+    if (openAppsStore.getEditor(key)) return false;
+  }
   return deletePhoneAppData(mac, id, seed);
 }
 

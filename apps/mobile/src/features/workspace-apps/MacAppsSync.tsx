@@ -80,12 +80,10 @@ function MacSync({ mac }: { readonly mac: PairedMacDestination }) {
         continue;
       }
       const { launchId, closable } = result.value;
-      try {
-        if (!signal.aborted && !(await checkPhoneFiles(environmentId, id, version, launchId)))
-          done = false;
-      } finally {
-        if (closable) await close({ environmentId, input: { launchId } });
-      }
+      // checkPhoneFiles reports transfer errors as false. Close late launches too.
+      if (!signal.aborted && !(await checkPhoneFiles(environmentId, id, version, launchId)))
+        done = false;
+      if (closable) await close({ environmentId, input: { launchId } });
     }
     return done;
   });
