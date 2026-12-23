@@ -24,8 +24,12 @@ export const isAlwaysOnThreadId = (threadId: string) => threadId.startsWith("alw
  * a page cannot claim it, and the chart tool is listed to that chat alone.
  */
 const ASSISTANT_DISCUSSION_THREAD_PREFIX = "assistant-discussion-";
+const canvasDiscussionPrefix = `${ASSISTANT_DISCUSSION_THREAD_PREFIX}canvas-`;
+export const isCanvasDiscussion = (id: string) => id.startsWith(canvasDiscussionPrefix);
+export const isCanvasEditor = (app: string) =>
+  app === "figcraft" || app === "photocraft" || app === "excalidraw";
 export const assistantDiscussionThreadPrefix = (app: string) =>
-  app === "posthog"
+  isCanvasEditor(app) ? canvasDiscussionPrefix : app === "posthog"
     ? `${ASSISTANT_DISCUSSION_THREAD_PREFIX}posthog-`
     : ASSISTANT_DISCUSSION_THREAD_PREFIX;
 /** Editors whose pages may start a chat with a local agent through the desktop bridge. */

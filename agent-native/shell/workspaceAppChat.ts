@@ -11,6 +11,7 @@ export interface WorkspaceAppChatRequest {
 }
 
 export type WorkspaceAppAssistantMention = ReturnType<typeof decodeAlwaysOnDiscussionMention> & {
+  readonly bindCanvas?: (threadId: string) => void;
   readonly response?: { signal: AbortSignal; send: (text: string) => void };
   readonly prompt: string;
   readonly editorProvider?: ProviderInstanceId;

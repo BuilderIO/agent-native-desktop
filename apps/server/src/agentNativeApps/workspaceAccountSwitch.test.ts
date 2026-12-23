@@ -304,7 +304,7 @@ function buildHarness(options: {
         getThreadShell: (id) => Effect.succeed(McpToolAccessTestkit.liveThreadShell(id)),
       }),
     ),
-    Layer.provide(Layer.succeed(TurnGrants.TurnGrants, { prepare: () => Effect.undefined })),
+    Layer.provide(Layer.succeed(TurnGrants.TurnGrants, { prepare: () => Effect.undefined, canvasRun: () => Effect.undefined })),
     Layer.provide(
       Layer.mock(ActionReceipts.ActionReceipts)({
         record: (entry, { label }) =>

@@ -14,6 +14,7 @@ import {
 } from "@t3tools/contracts";
 import {
   ALWAYS_ON_DEFAULT_THREAD_ID,
+  isCanvasDiscussion,
   isPosthogDiscussionThreadId,
 } from "@t3tools/shared/alwaysOnPolicy";
 import * as Context from "effect/Context";
@@ -253,6 +254,16 @@ export const hiddenFromOutsideClients = (): boolean => {
   const scope = fiber && Context.getOrUndefined(fiber.context, McpInvocationContext);
   return scope === undefined || scope.thread !== undefined;
 };
+
+// A tagged canvas is a constrained editor turn. Do not let it reach a different
+// document through screenshots, browser control, a delegated task or another app.
+export function allowsCanvasTool(name: string) {
+  const fiber = Fiber.getCurrent();
+  const scope = fiber && Context.getOrUndefined(fiber.context, McpInvocationContext);
+  return !scope?.thread || !isCanvasDiscussion(scope.thread.threadId) ||
+    name === "agent_native_read_elements" || name === "agent_native_edit_selection" ||
+    name === "agent_native_update_elements" || name === "tool_search" || name === "tool_call";
+}
 
 export const mainAssistantOnly = (): boolean => {
   const fiber = Fiber.getCurrent();

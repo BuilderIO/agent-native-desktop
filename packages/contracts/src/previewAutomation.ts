@@ -643,6 +643,8 @@ export const PreviewAutomationRequest = Schema.Struct({
   tabIdExplicit: Schema.optional(Schema.Boolean),
   /** Supplied by the broker from authenticated scope, never from tool input. */
   agentSessionId: Schema.optional(Schema.String),
+  /** Verified by the provider call and run records, never accepted from tool input. */
+  canvasRunId: Schema.optionalKey(Schema.String),
   /**
    * Supplied by the broker when the thread is the built-in browser's chat. The tab is the user's own
    * browsing, so a page action that would type a secret, submit, send, buy or run page script is refused.

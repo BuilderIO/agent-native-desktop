@@ -180,6 +180,7 @@ function useAppAssistantMentions(environmentId: EnvironmentId | null, enabled: b
         deliveryId,
         prompt,
         response,
+        bindCanvas,
         editorProvider,
       }: WorkspaceAppAssistantMention,
     ) => {
@@ -204,6 +205,7 @@ function useAppAssistantMentions(environmentId: EnvironmentId | null, enabled: b
         ),
       );
       const ref = { environmentId: activeEnvironmentId, threadId };
+      bindCanvas?.(threadId);
       // The prompt and its live answer belong in the visible chat beside the app.
       void showAppMention(router, appKey, ref);
       if (appKey.startsWith("editor:") && response) {

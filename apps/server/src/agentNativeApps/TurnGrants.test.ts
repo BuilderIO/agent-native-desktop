@@ -484,6 +484,34 @@ describe.each(["codex", "claudeAgent", "pi"] as const)("per-turn app grants (%s)
   const item = itemFor(driver);
   const session = sessionFor(driver);
   const fixture = fixtureFor(driver);
+
+  it.effect.each(["live", "cancelled", "later turn", "ordinary message", "wrong tool"])(
+    "binds a canvas call to its originating mention (%s)",
+    (state) => Effect.gen(function* () {
+      const f = yield* fixture;
+      const id = message().id;
+      const posted = decodeMessage({
+        ...message(),
+        id: state === "ordinary message" ? id : "assistant-discussion-mention:thread:post",
+        createdBy: "system",
+        creationSource: "server",
+      });
+      f.setRuns([{ ...run("turn-1", state === "cancelled" ? "cancelled" : "running"),
+        userMessageId: posted.id }]);
+      f.setMessages([posted]);
+      if (state === "later turn") f.setRuns([run("turn-2")]);
+      const read = "agent_native_read_elements";
+      const recorded = item("call-1", "turn-1", {});
+      if (recorded.type !== "dynamic_tool") throw new Error("Expected a tool call");
+      f.setItems([{ ...recorded, toolName: state === "wrong tool" ? recorded.toolName :
+        (driver === "codex" ? "t3-code." : "mcp__t3-code__") + read }]);
+      const grants = yield* TurnGrants.TurnGrants.pipe(Effect.provide(f.context));
+      const verify = () => grants.canvasRun(unbound, call("call-1", {}), read);
+      expect(yield* verify()).toBe(state === "live" ? "turn-1" : undefined);
+      expect(yield* verify()).toBeUndefined();
+      expect(f.mints).toBe(0);
+    }).pipe(Effect.scoped),
+  );
   it("decides tool grants from the app's metadata, with the legacy list only when it has none", () => {
     const mark = (name: string, kind?: unknown) => ({
       name,

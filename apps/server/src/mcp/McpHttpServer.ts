@@ -1505,6 +1505,9 @@ const withToolSpans = Effect.fn("McpHttpServer.withToolSpans")(function* <A, E, 
       const name = options.tool.name;
       return server.addTool({
         ...options,
+        annotations: Context.add(options.annotations ?? Context.empty(), McpSchema.EnabledWhen,
+          (client) => McpInvocationContext.allowsCanvasTool(name) &&
+            isToolRegistrationEnabled(options.annotations ?? Context.empty(), client)),
         // Never the current span: Toolkit.handle annotates that one with the raw arguments.
         handle: (payload) =>
           Effect.useSpan(
@@ -1516,7 +1519,12 @@ const withToolSpans = Effect.fn("McpHttpServer.withToolSpans")(function* <A, E, 
                 "mcp.tool.name": name,
               },
             },
-            () => options.handle(payload),
+            () => McpInvocationContext.allowsCanvasTool(name)
+              ? options.handle(payload)
+              : Effect.succeed(new McpSchema.CallToolResult({
+                  isError: true,
+                  content: [{ type: "text", text: "This tool is unavailable in a canvas comment." }],
+                })),
           ),
       });
     }),

@@ -78,6 +78,11 @@ export interface TurnGrant {
 export class TurnGrants extends Context.Service<
   TurnGrants,
   {
+    readonly canvasRun: (
+      invocation: McpInvocationScope,
+      toolCall: HostedAppInvocation,
+      tool: "agent_native_read_elements" | "agent_native_edit_selection" | "agent_native_update_elements",
+    ) => Effect.Effect<RunId | undefined>;
     readonly prepare: (
       invocation: McpInvocationScope,
       entry: AgentNativeAppEntry,
@@ -169,6 +174,7 @@ const make = Effect.gen(function* () {
   const currentTurn = Effect.fn("TurnGrants.currentTurn")(function* (
     invocation: McpInvocationScope,
     runtimeSessionId = invocation.thread?.providerSessionId,
+    canvas = false,
   ) {
     const originatingRunId = invocation.thread?.originatingRunId;
     if (
@@ -221,8 +227,11 @@ const make = Effect.gen(function* () {
             message.threadId === run.threadId &&
             message.runId === run.id &&
             message.role === "user" &&
-            message.createdBy === "user" &&
-            (message.creationSource === "web" || message.creationSource === "mobile") &&
+            (canvas
+              ? message.createdBy === "system" && message.creationSource === "server" &&
+                message.id.startsWith(`assistant-discussion-mention:${run.threadId}:`)
+              : message.createdBy === "user" &&
+                (message.creationSource === "web" || message.creationSource === "mobile")) &&
             message.scheduledTaskId === undefined &&
             message.senderThreadId === undefined &&
             message.idleCompaction === undefined &&
@@ -243,7 +252,7 @@ const make = Effect.gen(function* () {
   });
 
   const originatingInvocation = Effect.fn("TurnGrants.originatingInvocation")(
-    function* (invocation: McpInvocationScope, toolCall: HostedAppInvocation) {
+    function* (invocation: McpInvocationScope, toolCall: HostedAppInvocation, canvasTool?: string) {
       const identity = callIdentity(toolCall.metadata);
       if (
         !invocation.thread ||
@@ -315,7 +324,9 @@ const make = Effect.gen(function* () {
           // Pi gives calls made inside a script or another tool a parent; only the model's own call counts.
           (identity.driver === "pi" && item.parentItemId !== null) ||
           item.toolName !==
-            (identity.driver === "codex" ? CODEX_APP_CALL_TOOL : MCP_APP_CALL_TOOL) ||
+            (canvasTool
+              ? (identity.driver === "codex" ? "t3-code." : "mcp__t3-code__") + canvasTool
+              : identity.driver === "codex" ? CODEX_APP_CALL_TOOL : MCP_APP_CALL_TOOL) ||
           Option.match(toolCall.decodeArguments(item.input), {
             onNone: () => true,
             onSome: (input) => stableStringify(input) !== expectedInput,
@@ -494,7 +505,15 @@ const make = Effect.gen(function* () {
     Effect.map(Option.getOrUndefined),
     Effect.orElseSucceed(() => undefined),
   );
-  return TurnGrants.of({ prepare });
+  const canvasRun: TurnGrants["Service"]["canvasRun"] = Effect.fn("TurnGrants.canvasRun")(
+    function* (invocation: McpInvocationScope, call: HostedAppInvocation,
+      tool: Parameters<TurnGrants["Service"]["canvasRun"]>[2]) {
+      const proof = yield* originatingInvocation(invocation, call, tool);
+      if (!proof || !(yield* proof.validate)) return;
+      return yield* currentTurn(proof.invocation, proof.runtimeSessionId, true);
+    },
+  );
+  return TurnGrants.of({ prepare, canvasRun });
 });
 
 export const layer = Layer.effect(TurnGrants, make);

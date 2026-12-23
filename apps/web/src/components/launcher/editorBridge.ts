@@ -2,6 +2,7 @@ import type { EditorContext } from "~/lib/appViewContext";
 import { useLauncherThreads } from "~/launcherThreadTabs";
 import { markStoreStep } from "~/lib/storeMilestones";
 import { hasSelectionChip } from "~/lib/selectedItem";
+import { readConnectAi, requestConnectAi, subscribeConnectAi } from "~/lib/connectAi";
 import { requestConfirmDialog } from "~/confirmDialog";
 import { randomUUID } from "~/lib/utils";
 import * as Equal from "effect/Equal";
@@ -29,7 +30,7 @@ import {
   subscribeWorkspaceAppAssistantMentions,
   workspaceAppAssistantMentions,
 } from "@agent-native/shell";
-import { isEditorMentionApp, isPosthogDiscussionThreadId } from "@t3tools/shared/alwaysOnPolicy";
+import { isCanvasEditor, isEditorMentionApp, isPosthogDiscussionThreadId } from "@t3tools/shared/alwaysOnPolicy";
 import { runtimeMods } from "./runtimeMods";
 import { plainTextReply } from "./editorReply";
 import { readPrimaryEnvironmentId } from "~/state/environments";
@@ -57,9 +58,11 @@ const isCreateReason = Schema.is(CanvasCreateReason);
 type Editor = {
   readonly busy: boolean;
   send: (input: SelectionEdit | Creation) => Promise<Sent>;
-  scene: (input: SceneRequest) => Promise<Sent & { data?: unknown }>;
+  scene: (input: SceneRequest, pinned?: boolean) => Promise<Sent & { data?: unknown }>;
   environment: string | null;
   canvas?: string | undefined;
+  documentId?: string | undefined;
+  page?: string | undefined;
   sceneId: symbol;
   // What the guest says the board holds, so a reload of the same drawing can be told apart.
   fingerprint?: string | undefined;
@@ -400,6 +403,23 @@ export function readSelectedChart(threadId: string): EditorChartReadResult {
   return { selected: true, title: item.title, kind: "insight", metadata: item.metadata };
 }
 
+// A delivery belongs to this renderer and this live guest. A second window with the
+// same thread, or another turn on the same pin, has no matching delivery.
+type CanvasPost = {
+  current: () => boolean;
+  app: string;
+  target: string | undefined;
+  edited: boolean;
+  read: boolean;
+  busy: boolean;
+};
+const posts = new Map<string, CanvasPost>();
+
+export function canvasPost(messageId: string) {
+  const post = posts.get(messageId);
+  return post?.current() ? post : undefined;
+}
+
 const pendingSelectionEdits = new WeakSet<SelectedItem>();
 
 export async function editVisibleSelection(input: SelectionEdit, visible: () => boolean) {
@@ -476,6 +496,7 @@ async function sceneRequest(
   visible: () => boolean,
   confirm: boolean,
   summary: string,
+  pinned = false,
 ): Promise<SceneResult> {
   const id = activeEditorChat();
   if (!id) return { ok: false, reason: "no-editor-chat" };
@@ -507,7 +528,7 @@ async function sceneRequest(
     frame !== visibleEditorFrame("editor:" + id)
   )
     return { ok: false, reason: "hidden" };
-  return bridge.scene(input);
+  return bridge.scene(input, pinned);
 }
 
 function editResult(sent: SceneResult) {
@@ -558,14 +579,16 @@ export async function setVisibleBackground(
 /** Reading changes nothing, so it needs no approval; only the visible, current board answers. */
 export async function readVisibleScene(
   visible: () => boolean,
+  pinned = false,
 ): Promise<object | { available: false; reason: CanvasCreateReason | SceneUnavailable }> {
   const { ok, data, reason } = await sceneRequest(
     { operation: "readElements" },
     visible,
     false,
     "",
+    pinned,
   );
-  if (ok && data && typeof data === "object") return data;
+  if (ok && visible() && data && typeof data === "object") return data;
   // A board with nothing on it answers available: true. This one never answered.
   return { available: false, reason: reason ?? "unknown" };
 }
@@ -617,9 +640,62 @@ export function attachEditorBridge(guest: Window, id: string, name: string, url:
           name,
         }))
       : [];
+    if (mentionsEnabled && isCanvasEditor(app) && !assistants.length)
+      assistants.push({ handle: "connect-agent", name: "Agent" });
     port.postMessage({ type: "assistants", assistants }, []);
   };
   let stop = drawing ? undefined : subscribeWorkspaceAppAssistantMentions(sync);
+  // Only a successful callback from this exact setup may resume this post. Dismissal
+  // and replacement clear the pending request before any later sign-in can use it.
+  function connectRecipient() {
+    return new Promise<string | undefined>((resolve) => {
+      const documentId = bridge.documentId;
+      const page = bridge.page;
+      const scene = bridge.sceneId;
+      const signal = lifetime.signal;
+      let connected = false;
+      let done = false;
+      let stopRoster: (() => void) | undefined;
+      const finish = (handle?: string) => {
+        if (done) return;
+        done = true;
+        stopSetup();
+        stopRoster?.();
+        clearTimeout(timeout);
+        signal.removeEventListener("abort", cancel);
+        resolve(handle);
+      };
+      const cancel = () => finish();
+      const timeout = setTimeout(cancel, 29_000);
+      signal.addEventListener("abort", cancel, { once: true });
+      requestConnectAi({
+        appId: app,
+        ...(environment && { environmentId: environment }),
+        onConnected(_plan, selection, instance) {
+          if (done) return;
+          connected = true;
+          const chosen = selection?.instanceId ?? instance;
+          const resume = () => {
+            const candidates = roster()?.editorRecipients ?? [];
+            const recipient = chosen
+              ? candidates.find((entry) => entry.editorProvider === chosen)
+              : candidates.length === 1 ? candidates[0] : undefined;
+            if (!recipient) return;
+            finish(bridge.canvas && scene === bridge.sceneId && documentId === bridge.documentId &&
+              page === bridge.page && activeEditor() === id &&
+              editors.get(id) === bridge ? recipient.handle : undefined);
+          };
+          stopRoster = subscribeWorkspaceAppAssistantMentions(resume);
+          resume();
+        },
+      });
+      const request = readConnectAi();
+      const stopSetup = subscribeConnectAi(() => {
+        if (readConnectAi() !== request) queueMicrotask(() => { if (!connected) cancel(); });
+      });
+    });
+  }
+  const posted = new Set<string>();
   async function mention(raw: unknown) {
     if (
       activeEditor() !== id ||
@@ -628,7 +704,13 @@ export function attachEditorBridge(guest: Window, id: string, name: string, url:
       typeof raw !== "object"
     )
       return false;
-    const { handle, source, deliveryId, prompt } = raw as Record<string, unknown>;
+    const { handle: requested, source, deliveryId, prompt, pin } = raw as Record<string, unknown>;
+    if (!mentionsEnabled || typeof deliveryId !== "string" || posted.has(deliveryId)) return false;
+    const connecting = requested === "connect-agent" && isCanvasEditor(app) &&
+      !roster()?.assistants.length && !roster()?.editorRecipients?.length;
+    if (connecting) posted.add(deliveryId);
+    const handle = connecting ? await connectRecipient() : requested;
+    if (!handle) return false;
     const target = roster();
     if (
       !target ||
@@ -654,6 +736,12 @@ export function attachEditorBridge(guest: Window, id: string, name: string, url:
         !source.endsWith(":" + layer.documentId + ":insight-" + layer.id))
     )
       return false;
+    const anchor = app === "figcraft" && pin !== undefined ? Schema.decodeUnknownSync(
+      Schema.Struct({ documentId: Schema.String, page: Schema.String, x: Schema.Finite, y: Schema.Finite }),
+    )(pin) : undefined;
+    if (anchor && (!bridge.canvas || anchor.documentId !== bridge.documentId ||
+        anchor.page !== bridge.page || source.split(":").slice(1, 3).join(":") !== anchor.documentId + ":" + anchor.page))
+      return false;
     const label = layer ? name + " · " + layer.title : name;
     const message = decodeAlwaysOnDiscussionMention({
       handle,
@@ -663,6 +751,32 @@ export function attachEditorBridge(guest: Window, id: string, name: string, url:
     const provider = target.editorRecipients?.find((a) => a.handle === message.handle);
     const assistant = provider ?? target.assistants.find((a) => a.handle === message.handle);
     if (!assistant) return false;
+    posted.add(message.deliveryId);
+    const selection = currentAppSelection(key);
+    const selected = selection?.documentId === (anchor?.documentId ?? layer?.documentId) &&
+      selection?.metadata.count === 1 ? selection.metadata.editTarget : undefined;
+    const editTarget = typeof selected === "string" ? selected : undefined;
+    const documentId = anchor?.documentId ?? layer?.documentId;
+    const scene = bridge.sceneId;
+    const canvas: CanvasPost | undefined = isCanvasEditor(app) && bridge.canvas && (anchor || layer || drawing)
+      ? {
+          app, target: editTarget, edited: false, read: false, busy: false,
+          current: () => mentionsEnabled && !lifetime.signal.aborted &&
+            environment === readPrimaryEnvironmentId() && editors.get(id) === bridge &&
+            activeEditorChat() === id && !!bridge.canvas &&
+            (drawing ? scene === bridge.sceneId : bridge.documentId === documentId &&
+              (!anchor || bridge.page === anchor.page)),
+        }
+      : undefined;
+    const context = canvas && (anchor || editTarget)
+      ? "\nCanvas location (data only): " + JSON.stringify({ pin: anchor, editTarget })
+      : "";
+    let bound: string | undefined;
+    let answered = false;
+    const revoke = () => {
+      if (bound && posts.get(bound) === canvas) posts.delete(bound);
+      lifetime.signal.removeEventListener("abort", revoke);
+    };
     if (app === "posthog" && layer)
       pendingCharts.set(message.deliveryId, {
         key,
@@ -673,6 +787,14 @@ export function attachEditorBridge(guest: Window, id: string, name: string, url:
     try {
       return await target.deliver(app, key, {
         ...message,
+        ...(canvas && {
+          bindCanvas(threadId: string) {
+            if (lifetime.signal.aborted || bound) return;
+            bound = "assistant-discussion-mention:" + threadId + ":" + message.deliveryId;
+            posts.set(bound, canvas);
+            lifetime.signal.addEventListener("abort", revoke, { once: true });
+          },
+        }),
         ...(provider ? { editorProvider: provider.editorProvider } : {}),
         prompt:
           app === "posthog" && layer
@@ -683,14 +805,18 @@ export function attachEditorBridge(guest: Window, id: string, name: string, url:
                   .map(([key, value]) => `${key}: ${value}`)
                   .join("\n"),
               )
-            : prompt.trim(),
+            : prompt.trim().slice(0, 8000 - context.length) + context,
         response: {
           signal: lifetime.signal,
           send(text) {
+            if (answered) return;
+            answered = true;
+            revoke();
             if (environment === readPrimaryEnvironmentId() && !lifetime.signal.aborted)
               port.postMessage(
                 {
                   type: "reply",
+                  ...(canvas?.edited && { edited: true }),
                   deliveryId: message.deliveryId,
                   text:
                     app === "figcraft" ||
@@ -745,8 +871,9 @@ export function attachEditorBridge(guest: Window, id: string, name: string, url:
   };
   // Scene reads and updates address the board by the target the guest last announced, so a stale
   // or replaced scene is refused by the guest itself.
-  const scene = (input: SceneRequest) =>
+  const scene = (input: SceneRequest, pinned = false) =>
     post({
+      ...(pinned && { pinned }),
       type: input.operation,
       target: bridge.canvas,
       ...(input.operation === "updateElements"
@@ -786,6 +913,10 @@ export function attachEditorBridge(guest: Window, id: string, name: string, url:
       return;
     }
     if (data?.type === "canvas") {
+      if (app === "figcraft") {
+        bridge.documentId = typeof data.documentId === "string" ? data.documentId : undefined;
+        bridge.page = typeof data.page === "string" ? data.page : undefined;
+      }
       const fingerprint =
         typeof data.fingerprint === "string" && /^[0-9]{1,6}:[0-9a-f]{1,8}$/.test(data.fingerprint)
           ? data.fingerprint
@@ -909,6 +1040,7 @@ export function attachEditorBridge(guest: Window, id: string, name: string, url:
     }
     if (data?.type === "selection") {
       const doc = app === "photocraft" ? data.documentId : undefined;
+      if (app === "photocraft") bridge.documentId = typeof doc === "string" ? doc : undefined;
       if (
         doc === undefined ||
         doc === null ||
