@@ -38,6 +38,8 @@ export type PrecisionShadowEventProperties = {
   readonly slice: PrecisionShadowSlice;
   /** The bundled model's version, or the linear classifier's when it did the scoring. */
   readonly modelVersion: string;
+  /** Whether a command, tool call or file edit in the reviewed run failed. Never which or why. */
+  readonly hadFailedStep: boolean;
 };
 
 export interface ShadowItemMetadata {
@@ -45,6 +47,8 @@ export interface ShadowItemMetadata {
   readonly hasParentItem: boolean;
   readonly nonExecuted: boolean;
   readonly commandFailed?: boolean;
+  /** Set when a failed step's result may be a refusal, so it cannot count as an ordinary failure. */
+  readonly mayBeRefusal?: true;
   readonly knownStructuredTool?: boolean;
   /** Set when this call changed something in a Store app. */
   readonly changedApp?: true;
@@ -134,6 +138,45 @@ const PASSIVE_ITEM_TYPES: ReadonlySet<string> = new Set([
 
 type DynamicToolItem = Extract<OrchestrationV2TurnItem, { readonly type: "dynamic_tool" }>;
 
+// What a failed step's result says when it was refused rather than run: Claude Code's own refusal
+// and this app's denials. A failure that says one of these never counts as an ordinary failure.
+const REFUSAL_TEXTS: ReadonlyArray<string> = [
+  "The user doesn't want to proceed",
+  "declined this tool call",
+  "declined tool execution",
+  "cancelled tool execution",
+  "the user did not reject it",
+  "requires approval in Plan mode",
+  "has no active turn for this tool request",
+];
+
+function resultText(item: OrchestrationV2TurnItem): string | undefined {
+  switch (item.type) {
+    case "command_execution":
+      return item.output;
+    case "file_change":
+      return item.diffStr;
+    case "dynamic_tool":
+      if (item.output === undefined || typeof item.output === "string") return item.output;
+      try {
+        return JSON.stringify(item.output);
+      } catch {
+        return undefined;
+      }
+    case "web_search":
+      return item.results === undefined ? undefined : JSON.stringify(item.results);
+    default:
+      return undefined;
+  }
+}
+
+/** A failed step whose result reads as a refusal: it may not have run. */
+function failureMayBeRefusal(item: OrchestrationV2TurnItem): boolean {
+  if (item.status !== "failed") return false;
+  const text = resultText(item);
+  return text !== undefined && REFUSAL_TEXTS.some((refusal) => text.includes(refusal));
+}
+
 /** The bare tool name: Claude stores `mcp__t3-code__tool` and Codex `t3-code.tool`. */
 function bareToolName(toolName: string | null): string {
   return (toolName ?? "").trim().replace(/^.*(?:__|\.)/, "");
@@ -179,6 +222,7 @@ export function extractShadowItemMetadata(item: OrchestrationV2TurnItem): Shadow
     status: item.status,
     hasParentItem: item.parentItemId !== null,
     nonExecuted: item.toolNonExecutionKind !== undefined,
+    ...(failureMayBeRefusal(item) ? { mayBeRefusal: true as const } : {}),
     ...(item.type === "command_execution"
       ? {
           commandFailed:
@@ -371,6 +415,12 @@ interface OpenShadowRun {
 interface EligibleShadowRun {
   readonly threadId: ThreadId;
   readonly slice: PrecisionShadowSlice;
+  readonly hadFailedStep: boolean;
+}
+
+export interface EligiblePriorRun {
+  readonly slice: PrecisionShadowSlice;
+  readonly hadFailedStep: boolean;
 }
 
 function evictOldest<K>(collection: Map<K, unknown> | Set<K>, cap: number): void {
@@ -477,13 +527,17 @@ export class PrecisionShadowTracker {
         return;
       }
       if (
-        shadow.status === "failed" ||
         shadow.status === "cancelled" ||
         shadow.status === "interrupted" ||
-        shadow.nonExecuted
+        shadow.nonExecuted ||
+        shadow.mayBeRefusal === true
       ) {
-        entry.fileChanges.set(item.id, "failed");
         entry.disqualified = true;
+        return;
+      }
+      // A failed edit does not rule the run out; the stored records decide if the reply came after.
+      if (shadow.status === "failed") {
+        entry.fileChanges.set(item.id, "failed");
         return;
       }
       if (shadow.status === "completed") {
@@ -504,15 +558,19 @@ export class PrecisionShadowTracker {
         return;
       }
       if (
-        shadow.status === "failed" ||
         shadow.status === "cancelled" ||
         shadow.status === "interrupted" ||
         shadow.nonExecuted ||
-        shadow.commandFailed === true ||
-        shadow.knownStructuredTool === true
+        shadow.mayBeRefusal === true ||
+        shadow.knownStructuredTool === true ||
+        // An approval that did not go through may be a refusal.
+        (item.type === "approval_request" && shadow.status === "failed")
       ) {
-        entry.nonEditTools.set(item.id, "failed");
         entry.disqualified = true;
+        return;
+      }
+      if (shadow.status === "failed" || shadow.commandFailed === true) {
+        entry.nonEditTools.set(item.id, "failed");
         return;
       }
       if (shadow.changedApp === true) entry.changedApp = true;
@@ -584,22 +642,27 @@ export class PrecisionShadowTracker {
       !entry.humanOrigin ||
       report.status !== "completed" ||
       report.childrenRunning ||
-      entry.rootTurnIds.size !== 1 ||
-      (entry.fileChanges.size === 0 && !entry.changedApp)
+      entry.rootTurnIds.size !== 1
     ) {
       return;
     }
 
+    let completedEdits = 0;
+    let hadFailedStep = false;
+    for (const state of [...entry.fileChanges.values(), ...entry.nonEditTools.values()]) {
+      if (state === "pending") return;
+      if (state === "failed") hadFailedStep = true;
+    }
     for (const state of entry.fileChanges.values()) {
-      if (state !== "completed") return;
+      if (state === "completed") completedEdits += 1;
     }
-    for (const state of entry.nonEditTools.values()) {
-      if (state !== "completed") return;
-    }
+    // Any edit attempt makes it a file edit run, which needs at least one edit that went through.
+    if (entry.fileChanges.size === 0 ? !entry.changedApp : completedEdits === 0) return;
 
     this.eligible.set(report.runId, {
       threadId: entry.threadId,
       slice: entry.fileChanges.size === 0 ? "app_action" : "file_change",
+      hadFailedStep,
     });
     evictOldest(this.eligible, MAX_ELIGIBLE_RUNS);
   }
@@ -609,7 +672,7 @@ export class PrecisionShadowTracker {
   }
 
   /** Atomically consumes an eligible prior-run marker so each run is scored at most once. */
-  takeEligiblePriorRun(priorRunId: RunId, threadId: ThreadId): PrecisionShadowSlice | undefined {
+  takeEligiblePriorRun(priorRunId: RunId, threadId: ThreadId): EligiblePriorRun | undefined {
     if (this.evaluated.has(priorRunId)) {
       this.eligible.delete(priorRunId);
       return undefined;
@@ -619,7 +682,7 @@ export class PrecisionShadowTracker {
     this.eligible.delete(priorRunId);
     this.evaluated.add(priorRunId);
     evictOldest(this.evaluated, MAX_EVALUATED_RUNS);
-    return marker.slice;
+    return { slice: marker.slice, hadFailedStep: marker.hadFailedStep };
   }
 
   /** Test-only inspection helper. */
@@ -631,7 +694,8 @@ export class PrecisionShadowTracker {
 /**
  * Extracts `(request, assistant, next)` from exact run-scoped stored records.
  * Re-verifies bound IDs, human authorship, the slice's completed file edits or app changes,
- * and a completed non-async assistant reply after the last one.
+ * and a completed non-async assistant reply after the last one and after the last failed attempt.
+ * A failed attempt counts only as an ordinary failure, never one that may be a refusal.
  */
 export function extractPriorRunTriple(input: {
   readonly slice: PrecisionShadowSlice;
@@ -681,7 +745,19 @@ export function extractPriorRunTriple(input: {
         )
       : [];
   if ((slice === "app_action") !== (fileChanges.length === 0)) return null;
-  const work = slice === "app_action" ? appChanges : fileChanges;
+  const isOrdinaryFailure = (item: OrchestrationV2TurnItem) =>
+    item.status === "failed" &&
+    item.toolNonExecutionKind === undefined &&
+    !failureMayBeRefusal(item);
+  // A refused, stopped or unfinished tool call rules the run out, as it does while it runs.
+  for (const item of records.turnItems) {
+    if (item.type === "dynamic_tool" && item.status !== "completed" && !isOrdinaryFailure(item)) {
+      return null;
+    }
+  }
+  const failedEdits = fileChanges.filter(isOrdinaryFailure);
+  const work =
+    slice === "app_action" ? appChanges : fileChanges.filter((item) => !failedEdits.includes(item));
   if (work.length === 0) return null;
   let lastWorkOrdinal = -1;
   for (const item of work) {
@@ -691,6 +767,22 @@ export function extractPriorRunTriple(input: {
       item.parentItemId !== null ||
       (item.type === "file_change" ? !hasActualFileChange(item) : item.receiptUndone === true)
     ) {
+      return null;
+    }
+    lastWorkOrdinal = Math.max(lastWorkOrdinal, item.ordinal);
+  }
+  // The reply must also come after the last failed edit, or after the last failed app call.
+  const failedAttempts =
+    slice === "app_action"
+      ? records.turnItems.filter(
+          (item) =>
+            item.type === "dynamic_tool" &&
+            item.status === "failed" &&
+            APP_TOOLS.has(bareToolName(item.toolName)),
+        )
+      : failedEdits;
+  for (const item of failedAttempts) {
+    if (item.threadId !== threadId || item.runId !== priorRunId || item.parentItemId !== null) {
       return null;
     }
     lastWorkOrdinal = Math.max(lastWorkOrdinal, item.ordinal);
@@ -752,6 +844,7 @@ export const evaluateAndRecordPrecisionShadow = Effect.fn(
   readonly analytics: AnalyticsService.AnalyticsService["Service"];
   readonly model: PrecisionModel;
   readonly slice: PrecisionShadowSlice;
+  readonly hadFailedStep: boolean;
   readonly candidate: NextHumanTurnShadowInput;
 }): Effect.fn.Return<PrecisionReviewOutcome | null> {
   if (!isPrecisionShadowBuildEnabled(input.serverMode, input.buildOrigin)) {
@@ -807,6 +900,7 @@ export const evaluateAndRecordPrecisionShadow = Effect.fn(
     outcome,
     slice: input.slice,
     modelVersion: scored?.version ?? PRECISION_REVIEW_MODEL_VERSION,
+    hadFailedStep: input.hadFailedStep,
   };
   const queued = yield* input.analytics.record(PRECISION_SHADOW_EVENT, properties, {
     anonymous: true,
