@@ -11,11 +11,12 @@ const harness = vi.hoisted(() => ({
 vi.mock("@react-navigation/native", () => ({
   useNavigation: () => ({ canGoBack: () => harness.canGoBack, goBack: harness.goBack }),
 }));
-vi.mock("gt-react-native", () => ({
-  useGT: () => (value: string) => value,
-  useMessages: () => ({}),
-}));
-vi.mock("react-native", () => ({}));
+vi.mock("gt-react-native", async (importOriginal) => {
+  const gt = await importOriginal<typeof import("gt-react-native")>();
+  const sourceGT = await gt.getGT();
+  return { ...gt, useGT: () => sourceGT, useMessages: () => gt.mFallback };
+});
+vi.mock("react-native", () => ({ View: () => null }));
 vi.mock("../../components/ui/AppBar", () => ({
   AppBar: (props: Record<string, unknown>) => {
     harness.headerProps = props;
@@ -48,7 +49,17 @@ vi.mock("../../state/shell", () => ({ shellEnvironment: { openInEditor: null } }
 vi.mock("../../state/session", () => ({
   readEnvironmentScope: () => false,
   useEnvironmentScope: () => false,
+  useEnvironmentScopeDenied: () => false,
 }));
+vi.mock("../home/useThreadListActions", () => ({
+  useThreadListActions: () => ({
+    settleThread: vi.fn(),
+    unsettleThread: vi.fn(),
+    snoozeThread: vi.fn(),
+    unsnoozeThread: vi.fn(),
+  }),
+}));
+vi.mock("./CustomSnoozeSheet", () => ({ CustomSnoozeSheet: () => null }));
 vi.mock("../../state/use-atom-command", () => ({ useAtomCommand: () => vi.fn() }));
 
 import { ThreadHeader } from "./ThreadHeader";

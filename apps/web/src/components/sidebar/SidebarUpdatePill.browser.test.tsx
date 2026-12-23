@@ -101,28 +101,32 @@ function setup(
 }
 
 it("offers a retry when a manual check ran but returned an error", async () => {
-  const idle = { ...nightlyUpdate([]), status: "idle", availableVersion: null } as const;
-  setup(idle);
+  const failed = {
+    ...nightlyUpdate([]),
+    status: "error",
+    errorContext: "check",
+    canRetry: true,
+    availableVersion: null,
+    message: "Offline",
+  } as const;
+  setup(failed);
   const checkForUpdate = vi
     .fn()
     .mockResolvedValueOnce({
       checked: true,
-      state: {
-        ...idle,
-        status: "error",
-        errorContext: "check",
-        canRetry: true,
-        message: "Offline",
-      },
+      state: failed,
     })
-    .mockResolvedValueOnce({ checked: true, state: { ...idle, status: "up-to-date" } });
+    .mockResolvedValueOnce({
+      checked: true,
+      state: { ...failed, status: "up-to-date", errorContext: null, message: null },
+    });
   using _bridge = stubGlobal("desktopBridge", { checkForUpdate });
   await using screen = await render(
     <ToastProvider>
       <SidebarUpdatePill />
     </ToastProvider>,
   );
-  await userEvent.click(screen.getByRole("button", { name: "Check for updates" }));
+  await userEvent.click(screen.getByRole("button"));
   await expect.element(page.getByText("Offline")).toBeVisible();
   await userEvent.click(page.getByRole("button", { name: "Retry" }));
   expect(checkForUpdate).toHaveBeenCalledTimes(2);
