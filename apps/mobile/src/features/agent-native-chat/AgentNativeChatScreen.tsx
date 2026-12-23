@@ -366,16 +366,7 @@ export function AgentNativeChatScreen() {
                 </View>
               </Sheet>
             ) : null}
-            {isSending ? (
-              <View className="flex-row items-center gap-3 rounded-2xl border border-border bg-card px-4 py-3">
-                <AppActivityIndicator size="small" colorClassName="accent-primary" />
-                <Text className="flex-1 text-sm font-t3-medium text-foreground">
-                  {gt`Sending…`}
-                </Text>
-              </View>
-            ) : null}
-
-            {isWorking ? (
+            {isSending || isWorking ? (
               <View className="flex-row items-center justify-between gap-3 rounded-2xl border border-border bg-card px-4 py-3">
                 <View className="min-w-0 flex-1 flex-row items-center gap-2.5">
                   <AppActivityIndicator size="small" colorClassName="accent-primary" />
@@ -383,7 +374,7 @@ export function AgentNativeChatScreen() {
                     className="min-w-0 flex-1 text-sm font-t3-medium text-foreground"
                     numberOfLines={1}
                   >
-                    {gt`Working on ${{ mac: macName }}`}
+                    {isWorking ? gt`Working on ${{ mac: macName }}` : gt`Sending…`}
                   </Text>
                 </View>
                 {macTarget.online ? (
@@ -438,16 +429,19 @@ export function AgentNativeChatScreen() {
             {editSession?.state === "stopped" ? (
               <Text className="text-sm text-foreground-muted">{gt`Stopped`}</Text>
             ) : null}
-            {edit.error ? (
+            {edit.error || editSession?.state === "stopped" ? (
               <View className="gap-2">
-                <Notice tone="danger" icon="exclamationmark.triangle" message={edit.error} />
-                <Button
-                  size="compact"
-                  tone="secondary"
-                  disabled={!edit.canRetry}
-                  label={gt`Try again`}
-                  onPress={() => void edit.send()}
-                />
+                {edit.error ? (
+                  <Notice tone="danger" icon="exclamationmark.triangle" message={edit.error} />
+                ) : null}
+                {edit.canRetry ? (
+                  <Button
+                    size="compact"
+                    tone="secondary"
+                    label={gt`Try again`}
+                    onPress={() => void edit.send()}
+                  />
+                ) : null}
               </View>
             ) : null}
             {editSession?.threadId && !isWorking && !isSending ? (

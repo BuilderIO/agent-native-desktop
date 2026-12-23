@@ -34,13 +34,35 @@ export async function settleSourceTurn(
   const owns = () =>
     latestSourceTurn(id, workspace)?.messageId === messageId &&
     !readThreadShell(ref)?.source.latestRunStopRequested;
-  const receipt = turnSaveReceipt(messageId);
-  if (receipt?.status === "building") await receipt.promise;
-  if (receipt || !owns() || baseline.listingRequested || run.status !== "completed") return;
+  let receipt = turnSaveReceipt(messageId);
+  if (receipt?.status === "building") {
+    await receipt.promise;
+    receipt = turnSaveReceipt(messageId);
+  }
+  if (
+    (receipt && receipt.status !== "refused") ||
+    !owns() ||
+    baseline.listingRequested ||
+    run.status !== "completed"
+  )
+    return;
   await settledSourceTurns(id, workspace, run.threadId);
   const after = await readSourceDigest(id, workspace);
   if (!after?.digest || !owns() || after.stamp !== baseline.stamp) return;
   baseline.finalDigest = after.digest;
+  // A refused apply can predate the final patch. Only retry an actual repair.
+  if (
+    receipt &&
+    !(receipt.reason === "failed" && receipt.digest && receipt.digest !== after.digest)
+  ) {
+    if (!receipt.digest)
+      recordTurnSaveReceipt(messageId, {
+        ...receipt,
+        reason: receipt.reason === "clean" ? "changed" : receipt.reason,
+        digest: after.digest,
+      });
+    return;
+  }
   const attempts = projection.attempts.filter((a) => a.runId === run.id);
   if (
     baseline.digest !== "" ||
@@ -74,6 +96,17 @@ export function phoneProgress(messageId: string, progress: PhoneProgress) {
   );
 }
 export async function interruptOwnedRun(ref: ScopedThreadRef, run: OrchestrationV2Run) {
+  // Legacy checkpoint capture can report waiting after the provider already
+  // finished. The Mac cancelled publication, and there is no provider to stop.
+  if (
+    run.status === "waiting" &&
+    !appAtomRegistry
+      .get(environmentThreadDetails.quietThreadAtom(ref))
+      ?.projection.providerTurns.some(
+        (t) => t.runAttemptId === run.activeAttemptId && t.status === "running",
+      )
+  )
+    return;
   const result = await runAtomCommand(
     appAtomRegistry,
     run.status === "queued" ? threadEnvironment.cancelQueuedRun : threadEnvironment.interruptTurn,
@@ -89,7 +122,7 @@ export async function interruptOwnedRun(ref: ScopedThreadRef, run: Orchestration
 export function observeLocalSourceTurn(thread: string, messageId: string) {
   const environmentId = appAtomRegistry.get(localEnvironmentIdAtom);
   if (environmentId)
-    observeSourceTurn({ environmentId, threadId: ThreadId.make(thread) }, messageId, false);
+    return observeSourceTurn({ environmentId, threadId: ThreadId.make(thread) }, messageId, false);
 }
 
 // Subscribe at dispatch or preparation, never when displaying history.
@@ -126,9 +159,20 @@ export function observeSourceTurn(
     const run = projection.runs.find(
       (r) => r.userMessageId === messageId || (!phone && r.id === message?.runId),
     );
-    if (!run || last === run.status) return;
+    if (!run) return;
+    const question =
+      phone &&
+      projection.runtimeRequests.some(
+        (request) =>
+          request.status === "pending" &&
+          request.kind === "user_input" &&
+          (request.nodeId === run.rootNodeId ||
+            projection.nodes.some((n) => n.id === request.nodeId && n.runId === run.id)),
+      );
+    const status = question ? run.status + ":question" : run.status;
+    if (last === status) return;
     clearTimeout(timeout);
-    last = run.status;
+    last = status;
     const runId = run.id;
     const report = (state: PhoneProgress["state"]) =>
       phone ? phoneProgress(messageId, { threadId, runId, state }) : Promise.resolve(true);
@@ -145,7 +189,7 @@ export function observeSourceTurn(
       return;
     }
     if (["queued", "preparing", "starting", "running", "waiting"].includes(run.status)) {
-      if (!(await report(run.status === "waiting" ? "question" : "working"))) {
+      if (!(await report(question ? "question" : "working"))) {
         await interruptOwnedRun(ref, run);
         finish();
       }

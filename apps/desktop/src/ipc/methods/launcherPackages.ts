@@ -87,6 +87,7 @@ export interface DesktopLauncherHandoffRuntime {
       input: PhoneDispatch,
     ) => Promise<
       | PhoneAppChat
+      | { ready: true }
       | { readonly errorReason: DesktopHandoffErrorReason; readonly errorDetail?: string }
       | undefined
     >;
@@ -578,6 +579,7 @@ export const installLauncherPackages = Effect.fn("desktop.ipc.launcherPackages")
                   const timeout = AbortSignal.timeout(30_000);
                   return new Promise<
                     | PhoneAppChat
+                    | { ready: true }
                     | {
                         readonly errorReason: DesktopHandoffErrorReason;
                         readonly errorDetail?: string;
@@ -592,17 +594,16 @@ export const installLauncherPackages = Effect.fn("desktop.ipc.launcherPackages")
                         resolve({ threadId: data });
                       } else if (data && typeof data === "object") {
                         const obj = data as Record<string, unknown>;
+                        if (input.action === "check" && obj.ready === true) {
+                          resolve({ ready: true });
+                          return;
+                        }
                         if (
                           typeof obj.threadId === "string" &&
                           obj.threadId.length > 0 &&
                           obj.threadId.length <= 256
                         ) {
-                          resolve({
-                            threadId: obj.threadId,
-                            ...(typeof obj.messageId === "string" && obj.messageId.length > 0
-                              ? { messageId: obj.messageId }
-                              : {}),
-                          });
+                          resolve({ threadId: obj.threadId });
                           return;
                         }
                         if (typeof obj.errorReason === "string") {

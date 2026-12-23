@@ -6,7 +6,12 @@ import { fakeTimers, render } from "../../../test/render";
 import type { SourceBuild } from "./applySourceDraft";
 import { setEditor, showModListing } from "./library";
 import type { SourceTurn } from "./requestedSourceEdit";
-import { recordTurnSaveReceipt, rememberSourceDraft, sourceBaseline } from "./sourceTurn";
+import {
+  preparedSourceCheckout,
+  recordTurnSaveReceipt,
+  rememberSourceDraft,
+  sourceBaseline,
+} from "./sourceTurn";
 import { settleSourceTurn } from "./sourceSettlement";
 import { SourceTurnStatus } from "./SourceTurnStatus";
 import "~/index.css";
@@ -256,6 +261,45 @@ it.each(["t3", "excalidraw"])(
   },
 );
 
+it("keeps a prepared chat on opening its editor, including the follow-up", async () => {
+  setEditor(null);
+  const clean = { digest: "", stamp: undefined };
+  await rememberSourceDraft(workspace, "open", "figcraft", clean, "thread");
+  setEditor("figcraft", true);
+  try {
+    expect(preparedSourceCheckout("figcraft", "thread")).toBe(workspace);
+    await rememberSourceDraft("/chat", "later", undefined, clean, "thread");
+    expect(sourceBaseline("later", "figcraft", workspace)?.prepared).toBe(true);
+  } finally {
+    setEditor(null);
+  }
+  expect(preparedSourceCheckout("figcraft", "thread")).toBeNull();
+});
+it("offers the final patch after a stale apply, then hides Review on discard", async () => {
+  using _editor = open();
+  source.mockResolvedValueOnce({ draftDigest: "" }).mockResolvedValue({ draftDigest: "patch" });
+  await rememberSourceDraft(workspace, "stale");
+  recordTurnSaveReceipt("stale", { status: "refused", reason: "stale" });
+  const result = finished("stale");
+  await settleSourceTurn(result.turn, "stale");
+  await using screen = await render(view("stale", result));
+  const review = screen.getByRole("button", { name: "Review changes" });
+  await expect.element(review).toBeVisible();
+  source.mockResolvedValue({ draftDigest: "" });
+  window.dispatchEvent(new Event("launcher-mods-changed"));
+  await expect.element(screen.getByText("No changes found.")).toBeVisible();
+  expect(review.query()).toBeNull();
+  expect(build).not.toHaveBeenCalled();
+});
+it.each(["broken", "fixed"])("only builds the repaired files at turn end (%s)", async (digest) => {
+  using _editor = open();
+  source.mockResolvedValueOnce({ draftDigest: "" }).mockResolvedValue({ draftDigest: digest });
+  await rememberSourceDraft(workspace, "repair");
+  recordTurnSaveReceipt("repair", { status: "refused", reason: "failed", digest: "broken" });
+  const result = finished("repair");
+  await settleSourceTurn(result.turn, "repair");
+  expect(build).toHaveBeenCalledTimes(digest === "fixed" ? 1 : 0);
+});
 it("settles a clean Auto turn without Apply and never builds from history", async () => {
   using _editor = open();
   source.mockResolvedValueOnce({ draftDigest: "" }).mockResolvedValue({ draftDigest: "edited" });

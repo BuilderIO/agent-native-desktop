@@ -798,7 +798,55 @@ describe("paired app requests", () => {
     assert.deepEqual(changed.setup?.tools, ["B"]);
     assert.equal((await t.stop()).state, "stopped");
     assert.equal((await t.store.request(confirm, t.send)).state, "stopped");
-    assert.deepEqual(t.actions, []);
+    assert.deepEqual(t.actions, ["check", "check"]);
+  });
+  it("checks eligibility before showing a sheet", async () => {
+    using t = fixture();
+    t.plan(["tools"]);
+    const row = await t.store.request(t.edit, async (input) => {
+      assert.equal(input.action, "check");
+      return { errorReason: "failed", errorDetail: "Switch to Auto." };
+    });
+    assert.equal(row.state, "failed");
+    assert.equal(row.setup, undefined);
+  });
+  it("confirms an older sheet for a full working hour and keeps its result visible", async () => {
+    using t = fixture();
+    t.plan(["tools"]);
+    const sheet = await t.store.request(t.edit, t.send);
+    const other = await t.store.request(
+      { ...t.edit, input: { ...t.edit.input, requestId: "other" } },
+      async () => undefined,
+    );
+    assert.equal(other.state, "failed");
+    assert.equal(t.store.snapshot()[0]?.request.state, "needs_setup");
+    const started = await t.store.request(
+      {
+        session: "a",
+        input: { action: "confirm", requestId: "request", digest: sheet.setup!.digest },
+      },
+      t.send,
+    );
+    const rows = JSON.parse(
+      NodeFS.readFileSync(NodePath.join(t.root, "phone-requests.json"), "utf8"),
+    );
+    const row = rows.find((r: { requestId: string }) => r.requestId === "request");
+    assert.isAbove(row.deadline - row.updated, 3590000);
+    t.store.operation("t3", started.messageId).saved("next");
+    assert.equal(t.open().snapshot()[0]?.request.state, "saved");
+  });
+  it("accepts a replacement chat for an archived hint and then pins that chat", async () => {
+    using t = fixture();
+    const row = await t.store.request(
+      { ...t.edit, input: { ...t.edit.input, threadId: "archived" } },
+      async (input) => {
+        assert.equal(input.threadId, "archived");
+        assert.equal(t.store.snapshot()[0]?.request.threadId, undefined);
+        return t.send(input);
+      },
+    );
+    assert.equal(row.threadId, "chat");
+    assert.isFalse(t.store.progress(row.messageId, { threadId: "archived", state: "working" }));
   });
   it("keeps unfinished requests and the newest 50 results per pairing for a week", async () => {
     using t = fixture();

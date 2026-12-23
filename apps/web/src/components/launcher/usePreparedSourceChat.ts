@@ -79,16 +79,21 @@ export function usePreparedSourceChat() {
       ref.threadId,
       !!request.listing,
     )
-      .then(() => {
-        if (!current()) throw new Error("The active chat changed.");
-        return startBoundSourceTurn(
-          host,
-          request,
-          title,
-          prompt + "\n\n" + view.reference,
-          context,
-          messageId,
-        );
+      .then(async (close) => {
+        try {
+          if (!current()) throw new Error("The active chat changed.");
+          await startBoundSourceTurn(
+            host,
+            request,
+            title,
+            prompt + "\n\n" + view.reference,
+            context,
+            messageId,
+          );
+        } catch (error) {
+          close?.();
+          throw error;
+        }
       })
       .finally(() => starting.delete(key));
     try {

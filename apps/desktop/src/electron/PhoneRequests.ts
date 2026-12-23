@@ -15,6 +15,7 @@ const Stored = Schema.Struct({
   ...PhoneRequest.fields,
   session: Schema.String,
   fingerprint: Schema.String,
+  hint: Schema.optionalKey(Schema.String),
   updated: Schema.Number,
   prompt: Schema.optionalKey(Schema.String),
   viewport: Schema.optionalKey(PhoneViewport),
@@ -25,7 +26,9 @@ type Edit = NonNullable<DesktopTelemetryQueryHandoffStatus["edit"]>;
 type Plan = { tools: readonly string[]; downloadBytes: number };
 type Dispatch = (
   input: PhoneDispatch,
-) => Promise<{ threadId: string } | { errorReason: string; errorDetail?: string } | undefined>;
+) => Promise<
+  { ready: true } | { threadId: string } | { errorReason: string; errorDetail?: string } | undefined
+>;
 export interface PhoneCommit {
   messageId: string;
   signal: AbortSignal;
@@ -38,6 +41,8 @@ const active = (r: Row) => r.state === "working" || r.state === "question";
 const pending = (r: Row) => active(r) || r.state === "needs_setup";
 const unavailable = "Can’t read changes on this Mac. Check the app’s data folder.";
 const changed = "Reopen the app to use the latest changes.";
+const limit = 60 * 60_000;
+const timedOut = "This change took too long. Try again.";
 const expired = "Confirmation expired. Try again.";
 const decodeFile = Schema.decodeUnknownSync(Schema.Array(Stored));
 const visible = Schema.decodeUnknownSync(PhoneRequest);
@@ -95,7 +100,10 @@ export function createPhoneRequests(
     const timer = setTimeout(
       () => {
         try {
-          update(row, { state: "failed", reason: expired });
+          update(row, {
+            state: "failed",
+            reason: row.state === "needs_setup" ? expired : timedOut,
+          });
         } catch {
           savedAppsChanged();
         }
@@ -111,6 +119,7 @@ export function createPhoneRequests(
       return current ?? row;
     const next = { ...current, ...patch, updated: Date.now() };
     if (!pending(next)) {
+      delete next.hint;
       delete next.prompt;
       delete next.viewport;
       delete next.setup;
@@ -118,6 +127,8 @@ export function createPhoneRequests(
       operations.delete(next.messageId);
     }
     if (next.state === "needs_setup") arm(next);
+    // Keep the latest write last even for updates within the same millisecond.
+    records.delete(next.messageId);
     records.set(next.messageId, next);
     persist();
     return next;
@@ -141,7 +152,7 @@ export function createPhoneRequests(
     if (error || !r || r.id !== id || !active(r) || !op) throw new Error("This change has ended.");
     function check(version: string | undefined) {
       op!.signal.throwIfAborted();
-      if (Date.now() > r!.deadline) throw new Error(expired);
+      if (Date.now() > r!.deadline) throw new Error(timedOut);
       if (version !== r!.version) throw new Error(changed);
     }
     return {
@@ -172,7 +183,7 @@ export function createPhoneRequests(
       messageId: r.messageId,
       requestId: r.requestId,
       prompt: r.prompt ?? "Stop",
-      ...(r.threadId && { threadId: r.threadId }),
+      ...((r.threadId || r.hint) && { threadId: r.threadId ?? r.hint! }),
       ...(r.viewport && { viewport: r.viewport }),
     });
     if (!reply || "errorReason" in reply)
@@ -209,15 +220,20 @@ export function createPhoneRequests(
     const start = Date.now();
     const row: Row =
       input.action === "confirm"
-        ? prior!
+        ? { ...prior!, state: "working", deadline: start + limit }
         : {
-            ...input,
+            id: input.id,
+            version: input.version,
+            prompt: input.prompt,
+            requestId,
+            ...(input.threadId && { hint: input.threadId }),
+            ...(input.viewport && { viewport: input.viewport }),
             session,
             messageId,
             fingerprint: digest(input),
             updated: start,
             state: "working",
-            deadline: start + 60 * 60_000,
+            deadline: start + limit,
           };
     const busy = [...records.values()].some(
       (r) => r.id === row.id && r.messageId !== messageId && active(r),
@@ -238,6 +254,9 @@ export function createPhoneRequests(
           digest: digest(plan),
         };
         if (input.action !== "confirm" || input.digest !== setup.digest) {
+          const checked = await dispatch(current, send, "check");
+          if (!active(checked) || !records.has(messageId))
+            return visible(records.get(messageId) ?? { ...row, state: "stopped" });
           return visible(
             update(current, { state: "needs_setup", setup, deadline: Date.now() + 300_000 }),
           );
@@ -277,10 +296,16 @@ export function createPhoneRequests(
     },
     snapshot() {
       const latest = new Map<string, Row>();
+      const rank = (r: Row) => (active(r) ? 2 : pending(r) ? 1 : 0);
       for (const r of records.values()) {
         const key = JSON.stringify([r.session, r.id]);
         const current = latest.get(key);
-        if (!current || !active(current) || active(r)) latest.set(key, r);
+        if (
+          !current ||
+          rank(r) > rank(current) ||
+          (rank(r) === rank(current) && r.updated >= current.updated)
+        )
+          latest.set(key, r);
       }
       return [...latest.values()].map((r) => ({ session: r.session, request: visible(r) }));
     },

@@ -55,7 +55,7 @@ export async function applyVisibleSource(
   const turn = () => latestSourceTurn(appId, workspace, ref.threadId);
   const owner = turn()?.messageId;
   if (!owner || (owner !== messageId && sourceBaseline(messageId, appId, workspace))) {
-    return fail(owner ?? messageId, "stale");
+    return fail(messageId, "stale");
   }
   const baseline = sourceBaseline(owner, appId, workspace);
   if (

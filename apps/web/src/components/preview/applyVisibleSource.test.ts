@@ -49,7 +49,6 @@ vi.mock("../launcher/sourceTurn", () => ({
       new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode("patch"))),
     ),
   }),
-  noteSourceOutcome: vi.fn(),
 }));
 vi.mock("../launcher/sourceClient", () => ({ source: host.source }));
 vi.mock("../launcher/appCapture", () => ({ captureAppTarget: host.capture }));

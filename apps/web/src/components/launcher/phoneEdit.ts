@@ -52,7 +52,7 @@ export async function startPhoneEdit(_router: AnyRouter, request: unknown) {
   const environmentId = registry.get(localEnvironmentIdAtom);
   if (!environmentId || readPrimaryEnvironmentId() !== environmentId)
     return fail("Open the app on your Mac.");
-  if (input.action !== "send") {
+  if (input.action === "stop" || input.action === "recover") {
     if (!threadId) return fail("Couldn’t find this chat.");
     const ref = { environmentId, threadId: ThreadId.make(threadId) };
     if (input.action === "stop") {
@@ -78,18 +78,17 @@ export async function startPhoneEdit(_router: AnyRouter, request: unknown) {
     });
   const config = registry.get(environmentServerConfigsAtom).get(environmentId);
   if (!config || exploringWithoutAI()) return account();
-  const shell = readThreadShells()
+  const chats = readThreadShells()
     .filter((s) => {
-      if (s.environmentId !== environmentId || !isLiveAppChat(s) || (threadId && s.id !== threadId))
-        return false;
+      if (s.environmentId !== environmentId || !isLiveAppChat(s)) return false;
       const launch = readAppLaunch(scopedThreadKey({ environmentId, threadId: s.id }));
       return launch && "editor" in launch && launch.editor === id;
     })
     .sort(
       (a, b) =>
         Date.parse(b.lastVisitedAt ?? b.updatedAt) - Date.parse(a.lastVisitedAt ?? a.updatedAt),
-    )[0];
-  if (threadId && !shell) return fail("Open the app’s chat on your Mac.");
+    );
+  const shell = chats.find((s) => s.id === threadId) ?? chats[0];
   if (
     shell &&
     (shell.worktreePath ||
@@ -122,6 +121,7 @@ export async function startPhoneEdit(_router: AnyRouter, request: unknown) {
     ? entry && availableModelSelection(pinned, entry)
     : choice.selection;
   if (!modelSelection) return account();
+  if (input.action === "check" && !shell) return { ready: true };
   const chat = shell
     ? { threadId: shell.id }
     : await modJobGateway.createThread(editor.name, null, {
@@ -145,6 +145,7 @@ export async function startPhoneEdit(_router: AnyRouter, request: unknown) {
     editorSourceBusy(id, ref)
   )
     return busy();
+  if (input.action === "check") return { ready: true };
   const key = scopedThreadKey(ref);
   const view = appViewContextForSend(input.prompt, null, key, new Set(), {
     editor: { id: editor.id, name: editor.name, source: false, canPrepareSource: true },

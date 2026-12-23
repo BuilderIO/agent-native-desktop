@@ -795,16 +795,27 @@ it("applies a steer once when setup finished under the original message in the s
   }
 });
 
-it.each(["queued", "running", "waiting"])(
+it.each(["queued", "running", "question", "waiting"])(
   "stops only the phone's %s run, leaving other work alone",
   async (status) => {
     const ref = { environmentId, threadId: ThreadId.make("mobile") };
     const atom = Atom.make({
       projection: {
         messages: [],
+        providerTurns: [{ runAttemptId: "mine", status: "running" }],
+        runtimeRequests:
+          status === "waiting" || status === "question"
+            ? [{ kind: "user_input", status: "pending", nodeId: "root" }]
+            : [],
         runs: [
           { id: "mac", status: "running", userMessageId: "other" },
-          { id: "mine", status, userMessageId: "phone" },
+          {
+            id: "mine",
+            status: status === "question" ? "running" : status,
+            userMessageId: "phone",
+            rootNodeId: "root",
+            activeAttemptId: "mine",
+          },
         ],
       },
     });
@@ -829,7 +840,12 @@ it.each(["queued", "running", "waiting"])(
             ownerMessageId: "phone",
             progress: expect.objectContaining({
               runId: "mine",
-              state: status === "queued" ? "busy" : status === "waiting" ? "question" : "working",
+              state:
+                status === "queued"
+                  ? "busy"
+                  : status === "waiting" || status === "question"
+                    ? "question"
+                    : "working",
             }),
           }),
         ),

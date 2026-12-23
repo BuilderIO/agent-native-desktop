@@ -1,5 +1,5 @@
-import { uuidv4 } from "../../lib/uuid";
-import type { EnvironmentId, PhoneRequest, PhoneRequestInput } from "@t3tools/contracts";
+import { usePhoneRequest, receivePhoneRequest } from "../mac-handoff/usePhoneRequest";
+import type { EnvironmentId, PhoneRequest } from "@t3tools/contracts";
 import { useSyncExternalStore } from "react";
 import { useWindowDimensions } from "react-native";
 import { useGT } from "gt-react-native";
@@ -9,7 +9,6 @@ import {
   getComposerDraftSnapshot,
   clearComposerDraftContent,
 } from "../../state/use-composer-drafts";
-import { useEditPhoneApp } from "../mac-handoff/macHandoffState";
 
 type Target = {
   environmentId: EnvironmentId;
@@ -24,8 +23,6 @@ type Target = {
   unavailable: string | undefined;
   reopen: () => void;
 };
-type Pending = { input: PhoneRequestInput; prompt: string; sending: boolean; error?: string };
-const pending = new Map<string, Pending>();
 const targets = new Map<string, Target>();
 const listeners = new Set<() => void>();
 const emit = () => {
@@ -38,25 +35,18 @@ function subscribe(listener: () => void) {
   };
 }
 
-function accepted(r: PhoneRequest) {
-  return !!r.runId && r.state !== "busy" && r.state !== "failed" && r.state !== "stopped";
+function receive(url: string, record: PhoneRequest | undefined) {
+  const prompt = receivePhoneRequest(url, record);
+  if (
+    prompt &&
+    (record?.state === "saved" || record?.state === "not_saved") &&
+    getComposerDraftSnapshot("edit:" + url).text.trim() === prompt
+  )
+    clearComposerDraftContent("edit:" + url);
 }
 export function registerPhoneEditorTarget(url: string, target: Target) {
   targets.set(url, target);
-  const item = pending.get(url);
-  if (
-    item &&
-    target.request?.requestId === item.input.requestId &&
-    target.request.state !== "needs_setup" &&
-    (target.request.state !== "working" || !!target.request.runId)
-  ) {
-    if (
-      accepted(target.request) &&
-      getComposerDraftSnapshot("edit:" + url).text.trim() === item.prompt
-    )
-      clearComposerDraftContent("edit:" + url);
-    pending.delete(url);
-  }
+  receive(url, target.request);
   emit();
   return () => {
     if (targets.get(url) === target) {
@@ -70,60 +60,35 @@ export function usePhoneEditor(baseUrl?: string) {
   const url = baseUrl ?? "";
   const gt = useGT();
   const target = useSyncExternalStore(subscribe, () => targets.get(url));
-  const item = useSyncExternalStore(subscribe, () => pending.get(url));
-  const run = useEditPhoneApp();
+  const {
+    item,
+    start,
+    cancel: stopRequest,
+    confirm: confirmRequest,
+  } = usePhoneRequest(url, target?.environmentId, target?.online, (record) => receive(url, record));
   const { colorScheme: theme } = useControlTheme();
   const { width, height } = useWindowDimensions();
-  const record = target?.request;
+  const record =
+    item?.sending && target?.request?.requestId !== item.input.requestId
+      ? undefined
+      : target?.request;
   const sending = !!item?.sending;
   const working = record?.state === "working" || record?.state === "question";
   const draft = () => getComposerDraftSnapshot("edit:" + url).text.trim();
-  async function execute(input: PhoneRequestInput, prompt: string) {
-    if (!target) return;
-    const entry = { input, prompt, sending: true };
-    pending.set(url, entry);
-    emit();
-    const result = target.online ? await run({ environmentId: target.environmentId, input }) : null;
-    if (pending.get(url) !== entry) return;
-    if (result?._tag === "Success") {
-      if (accepted(result.value) && draft() === prompt) clearComposerDraftContent("edit:" + url);
-      // Progress comes from the Mac's subscription. A late reply must never overwrite it.
-      if (
-        result.value.state !== "working" &&
-        targets.get(url)?.request?.requestId === input.requestId
-      )
-        pending.delete(url);
-      else pending.set(url, { ...entry, sending: false });
-    } else
-      pending.set(url, {
-        ...entry,
-        sending: false,
-        error: target.online ? gt`Couldn’t reach your Mac. Try again.` : gt`Reconnect to edit.`,
-      });
-    emit();
-  }
   function send(prompt = draft()) {
-    if (!target || !prompt || working || pending.get(url)?.sending) return;
-    const previous = item?.input;
-    const input =
-      previous?.action === "edit" &&
-      item?.prompt === prompt &&
-      previous.version === target.openedVersion
-        ? previous
-        : {
-            action: "edit" as const,
-            id: target.appId,
-            version: target.openedVersion,
-            prompt,
-            requestId: uuidv4(),
-            viewport: { theme, width, height },
-            ...(record?.threadId && { threadId: record.threadId }),
-          };
-    return execute(input, prompt);
+    if (!target || !prompt || working || sending || record?.state === "needs_setup") return;
+    return start({
+      action: "edit",
+      id: target.appId,
+      version: target.openedVersion,
+      prompt,
+      viewport: { theme, width, height },
+      ...(record?.threadId && { threadId: record.threadId }),
+    });
   }
   function cancel() {
     const requestId = item?.input.requestId ?? record?.requestId;
-    if (requestId) return execute({ action: "stop", requestId }, item?.prompt ?? "");
+    if (requestId) return stopRequest(requestId);
   }
   function stop() {
     Dialog.confirm({
@@ -135,11 +100,7 @@ export function usePhoneEditor(baseUrl?: string) {
     });
   }
   function confirm() {
-    if (record?.setup)
-      return execute(
-        { action: "confirm", requestId: record.requestId, digest: record.setup.digest },
-        item?.prompt ?? draft(),
-      );
+    if (record) return confirmRequest(record);
   }
   const error =
     item?.error ??
@@ -158,7 +119,7 @@ export function usePhoneEditor(baseUrl?: string) {
     sending,
     error,
     prompt: item?.prompt ?? record?.prompt,
-    canRetry: !!target?.online && !sending && !!draft(),
+    canRetry: !!target?.online && !sending && !working && !!draft(),
     editable: !!target?.canEdit && !target.unavailable,
   };
 }
