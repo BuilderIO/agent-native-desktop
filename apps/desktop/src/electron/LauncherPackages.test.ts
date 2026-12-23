@@ -1585,6 +1585,34 @@ it("routes only the active OpenDesign service paths and keeps source assets read
   expect(handleRuntime).toHaveBeenCalledTimes(4);
 });
 
+it("hides the deck Export trigger only in Presenton HTML", async () => {
+  await using cache = await tempCache();
+  const html = "<html><head></head><body>Editor</body></html>";
+  await NodeFSP.writeFile(NodePath.join(cache.path, "index.html"), html);
+  const packages = createLauncherPackages(cache.path, origin, [], Date.now, {
+    resolveEdition: async () => ({
+      dir: cache.path,
+      id: "edition",
+      handleRuntime: async () => new Response(html, { headers: { "Content-Type": "text/html" } }),
+    }),
+  });
+  const page = async (id: string) => {
+    const reply = await packages.serve(new Request("t3code-dev://" + id + ".artcraft.invalid/"));
+    expect(reply.status).toBe(200);
+    return reply.text();
+  };
+  try {
+    const selector =
+      "#presentation-slides-wrapper button[aria-busy]:has(> svg.lucide-arrow-right-from-line)";
+    expect(await page("presenton")).toContain(
+      `<style>${selector} { display: none !important; }</style></head>`,
+    );
+    expect(await page("openpencil")).not.toContain(selector);
+  } finally {
+    packages.close();
+  }
+});
+
 it("keeps Presenton server files private and only lets its editor use the local service", async () => {
   await using cache = await tempCache();
   const guest = "t3code-dev://presenton.artcraft.invalid";
