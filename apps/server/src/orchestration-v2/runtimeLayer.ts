@@ -127,7 +127,14 @@ export const layerProjectService = ProjectService.layer.pipe(
 );
 
 const layerProviderEventIngestorProvided = ProviderEventIngestor.layer.pipe(
-  Layer.provide(Layer.mergeAll(layerEventSink, IdAllocator.layer, GitVcsDriver.layer)),
+  Layer.provide(
+    Layer.mergeAll(
+      layerEventSink,
+      IdAllocator.layer,
+      ThreadCommandExecutor.layer,
+      GitVcsDriver.layer,
+    ),
+  ),
 );
 
 const layerCheckpointServiceProvided = CheckpointService.layer.pipe(
@@ -144,6 +151,8 @@ const layerProviderSessionManagerProvided = ProviderSessionManager.layer.pipe(
       IdAllocator.layer,
       layerProviderEventIngestorProvided,
       ProviderInstallationGate.layer,
+      ThreadCommandExecutor.layer,
+      ThreadViewers.layer,
     ),
   ),
 );
@@ -211,6 +220,7 @@ const layerRunFinalizationServiceProvided = RunFinalizationService.layer.pipe(
 const layerOrchestratorProvided = Orchestrator.layerWithCommandExecutor.pipe(
   Layer.provide(
     Layer.mergeAll(
+      BackgroundCompactionService.layer,
       layerCheckpointServiceProvided,
       CommandPolicy.layer,
       layerStores,
