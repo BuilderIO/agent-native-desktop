@@ -1,5 +1,9 @@
 import { registerAppCaptureTarget } from "@agent-native/shell";
-import { environmentThreadDetails, environmentThreadShells } from "~/state/threads";
+import {
+  environmentThreadDetails,
+  environmentThreadShells,
+  threadEnvironment,
+} from "~/state/threads";
 import { EnvironmentId, ThreadId } from "@t3tools/contracts";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { DateTime } from "effect";
@@ -13,7 +17,7 @@ import { acquire, closeEditor, posthogApp, setEditor, useLibrary } from "./libra
 import type { SourceTurn } from "./requestedSourceEdit";
 import { rememberSourceDraft, settledSourceTurns, sourceBaseline } from "./sourceTurn";
 import { buildSourceEdits, type SourceBuild } from "./applySourceDraft";
-import { settleSourceTurn } from "./sourceSettlement";
+import { observeSourceTurn, settleSourceTurn } from "./sourceSettlement";
 import { SourceTurnStatus } from "./SourceTurnStatus";
 import "~/index.css";
 
@@ -790,3 +794,49 @@ it("applies a steer once when setup finished under the original message in the s
     setEditor(null);
   }
 });
+
+it.each(["queued", "running", "waiting"])(
+  "stops only the phone's %s run, leaving other work alone",
+  async (status) => {
+    const ref = { environmentId, threadId: ThreadId.make("mobile") };
+    const atom = Atom.make({
+      projection: {
+        messages: [],
+        runs: [
+          { id: "mac", status: "running", userMessageId: "other" },
+          { id: "mine", status, userMessageId: "phone" },
+        ],
+      },
+    });
+    using _detail = vi
+      .spyOn(environmentThreadDetails, "quietThreadAtom")
+      .mockReturnValue(atom as never);
+    commands.mockClear();
+    source.mockReset().mockResolvedValue({ applied: false });
+    const close = observeSourceTurn(ref, "phone", true);
+    try {
+      await vi.waitFor(() =>
+        expect(commands).toHaveBeenCalledExactlyOnceWith(
+          expect.anything(),
+          status === "queued" ? threadEnvironment.cancelQueuedRun : threadEnvironment.interruptTurn,
+          { environmentId, input: { threadId: ref.threadId, runId: "mine", onlyRun: true } },
+          { reportFailure: false },
+        ),
+      );
+      await vi.waitFor(() =>
+        expect(source).toHaveBeenCalledWith(
+          expect.objectContaining({
+            ownerMessageId: "phone",
+            progress: expect.objectContaining({
+              runId: "mine",
+              state: status === "queued" ? "busy" : status === "waiting" ? "question" : "working",
+            }),
+          }),
+        ),
+      );
+    } finally {
+      close();
+      source.mockReset();
+    }
+  },
+);

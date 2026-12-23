@@ -444,7 +444,7 @@ export function AgentNativeChatScreen() {
                 <Button
                   size="compact"
                   tone="secondary"
-                  disabled={!macTarget.online || isSending}
+                  disabled={!edit.canRetry}
                   label={gt`Try again`}
                   onPress={() => void edit.send()}
                 />

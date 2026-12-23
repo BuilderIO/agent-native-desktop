@@ -124,7 +124,7 @@ export function observeSourceTurn(
     if (closed || !projection) return;
     const message = projection.messages.find((m) => m.id === messageId);
     const run = projection.runs.find(
-      (r) => r.userMessageId === messageId || r.id === message?.runId,
+      (r) => r.userMessageId === messageId || (!phone && r.id === message?.runId),
     );
     if (!run || last === run.status) return;
     clearTimeout(timeout);
@@ -133,9 +133,15 @@ export function observeSourceTurn(
     const report = (state: PhoneProgress["state"]) =>
       phone ? phoneProgress(messageId, { threadId, runId, state }) : Promise.resolve(true);
     if (run.status === "queued" && phone) {
-      await interruptOwnedRun(ref, run);
-      await report("busy");
+      // Ignore the cancellation notification. This was a busy rejection before acceptance.
       finish();
+      await interruptOwnedRun(ref, run);
+      await phoneProgress(messageId, {
+        threadId,
+        runId,
+        state: "busy",
+        reason: "Another change is in progress.",
+      });
       return;
     }
     if (["queued", "preparing", "starting", "running", "waiting"].includes(run.status)) {
