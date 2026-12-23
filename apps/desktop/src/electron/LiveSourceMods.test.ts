@@ -7,7 +7,7 @@ import type * as NodeNet from "node:net";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import { expect, it, onTestFinished } from "vite-plus/test";
-import { createLiveSourceMods } from "./LiveSourceMods.ts";
+import { createLiveSourceMods, sourceModRows, type LiveMod } from "./LiveSourceMods.ts";
 
 const sha = (text: string) => NodeCrypto.hash("sha256", text);
 const spec: EditorSourceSpec = editorSourceById("squoosh")!;
@@ -101,6 +101,7 @@ it("lists a new mod without reading its files, then downloads it once on Get", a
   expect(await mods.list(spec)).toEqual([
     {
       id: "squoosh-new",
+      version: 1,
       sha256: sha(patch),
       name: "New mod",
       description: "Does a new thing.",
@@ -242,4 +243,102 @@ it("stops when the Get is cancelled", async () => {
   const stop = new AbortController();
   pages.set(files + "mod.json", () => stop.abort(new Error("cancelled")));
   await expect(mods.get(spec, sha(patch), stop.signal)).rejects.toThrow("cancelled");
+});
+
+it.each(
+  ["mod.json", "changes.patch"].flatMap((file) =>
+    [401, 403, 429].map((status) => [status, file] as const),
+  ),
+)("stops at a %s for %s without a second request", async (status, file) => {
+  const { open, pages, files, requests } = await store();
+  const mods = open();
+  await mods.refresh();
+  pages.set(files + file, status);
+  await expect(mods.get(spec, sha(patch), live)).rejects.toMatchObject({
+    failure: { kind: "network" },
+  });
+  const expected =
+    file === "mod.json" ? [files + "mod.json"] : [files + "mod.json", files + "changes.patch"];
+  expect(requests.map((r) => r.url)).toEqual(["/mods/index.json", ...expected]);
+  expect(await mods.patch(spec, sha(patch))).toBeUndefined();
+});
+
+it.each([401, 403, 429])("stops at a %s for the index without a second request", async (status) => {
+  const { open, pages, requests } = await store();
+  pages.set("/mods/index.json", status);
+  await expect(open().refresh()).rejects.toThrow("HTTP " + status);
+  expect(requests).toHaveLength(1);
+});
+
+const liveRow = (version: number, change: Partial<LiveMod> = {}): LiveMod => ({
+  id: "mod",
+  version,
+  sha256: "live-" + version,
+  name: "Mod",
+  description: "",
+  offered: false,
+  downloaded: true,
+  ...change,
+});
+const shippedRow = (version: number) => ({
+  sha256: "shipped-" + version,
+  name: "Mod",
+  description: "",
+  mod: { id: "mod", version },
+});
+/** Reads rows the way an edition would when it contains these exact versions. */
+const holding =
+  (...contents: string[]) =>
+  async (sha256: string, _listed: boolean, earlier: readonly string[]) => ({
+    installed: contents.includes(sha256) || earlier.some((row) => contents.includes(row)),
+    drift: false,
+  });
+const cards = (rows: Awaited<ReturnType<typeof sourceModRows>>) =>
+  rows.map(({ patch, entry, removeToUpdate }) => [patch.sha256, entry.installed, removeToUpdate]);
+
+it("says on a downloaded mod's card to remove it when the Store offers a newer version", async () => {
+  const next = liveRow(2, { offered: true, downloaded: false });
+  expect(cards(await sourceModRows([], [next, liveRow(1)], holding("live-1")))).toEqual([
+    ["live-1", true, true],
+  ]);
+  // After removal only the new version is offered.
+  expect(cards(await sourceModRows([], [next, liveRow(1)], holding()))).toEqual([
+    ["live-2", false, false],
+  ]);
+  // Once it is installed, the old one has no card, even when the new one contains it.
+  const both = [liveRow(1), liveRow(2, { offered: true })];
+  expect(cards(await sourceModRows([], both, holding("live-1", "live-2")))).toEqual([
+    ["live-2", true, false],
+  ]);
+  // A withdrawn mod stays installed and has nothing newer to offer.
+  expect(cards(await sourceModRows([], [liveRow(1)], holding("live-1")))).toEqual([
+    ["live-1", true, false],
+  ]);
+});
+
+it("does not ask to remove a mod for a version that needs an app update first", async () => {
+  const read = async (sha256: string) => ({ installed: sha256 === "live-1", drift: true });
+  const next = liveRow(2, { offered: true, downloaded: false });
+  expect(cards(await sourceModRows([], [liveRow(1), next], read))).toEqual([
+    ["live-1", true, false],
+  ]);
+});
+
+it("shows a downloaded mod once after Desktop ships it, and never offers an older version", async () => {
+  const old = [liveRow(2), liveRow(1)];
+  expect(cards(await sourceModRows([shippedRow(3)], old, holding("live-1")))).toEqual([
+    ["shipped-3", true, false],
+  ]);
+  // The same version in other bytes also moves to the shipped one.
+  expect(cards(await sourceModRows([shippedRow(1)], [liveRow(1)], holding("live-1")))).toEqual([
+    ["shipped-1", true, false],
+  ]);
+  const asked: (readonly string[])[] = [];
+  const read = holding("live-2");
+  const rows = await sourceModRows([shippedRow(1)], old, (sha256, listed, earlier) => {
+    if (sha256.startsWith("shipped")) asked.push(earlier);
+    return read(sha256, listed, earlier);
+  });
+  expect(cards(rows)).toEqual([["live-2", true, false]]);
+  expect(asked).toEqual([["live-1"]]);
 });

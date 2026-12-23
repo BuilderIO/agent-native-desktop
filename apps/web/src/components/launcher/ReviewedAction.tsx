@@ -31,7 +31,7 @@ import { Button } from "../ui/button";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { StoreActionButton } from "./StoreActionButton";
 import { ModBatchRow, ModManageMenu } from "./ModManageMenu";
-import type { ReviewedMod, ReviewedMods } from "./useReviewedMods";
+import { isPending, type ReviewedMod, type ReviewedMods } from "./useReviewedMods";
 
 // The installer reports one app-wide preview lock on every reviewed item.
 export function previewLocked(item: Pick<ReviewedMod, "disabledReason">) {
@@ -125,13 +125,18 @@ function repairNote(item: ReviewedMod, gt: ReturnType<typeof useGT>) {
   if (!item.adaptationChat || !running || item.installed || item.stopping) return undefined;
   return gt`Overlap found.`;
 }
+/** The Store has a newer version that cannot replace this one in place. */
+export function newerVersionNote(item: ReviewedMod, gt: ReturnType<typeof useGT>) {
+  if (!item.removeToUpdate || !item.installed || item.stopping || isPending(item)) return undefined;
+  return gt`Remove to get the new version.`;
+}
 export function useFirstSetupNote(item: ReviewedMod) {
   const gt = useGT();
   const progress = useGetStage(item.appId);
   const stage = progress?.stage;
   const timing = useBuildTiming(item.appId, item.phase === "building" || stage === "building");
   const note = firstSetupNote(item, gt, stage, timing);
-  if (!note) return repairNote(item, gt);
+  if (!note) return repairNote(item, gt) ?? newerVersionNote(item, gt);
   return (
     <>
       <span>{note}</span> <Elapsed startedAt={progress?.startedAt} />

@@ -69,7 +69,7 @@ import { createEditorBuildTools, EditorPrerequisiteError } from "./EditorBuildTo
 import { createCliApps } from "./CliApps.ts";
 import { createAppUsage } from "./AppUsage.ts";
 import { checkListing, createGitHubApps } from "./GitHubApps.ts";
-import { createLiveSourceMods } from "./LiveSourceMods.ts";
+import { createLiveSourceMods, sourceModRows } from "./LiveSourceMods.ts";
 import { createCommunityApps, slugify, type CommunityTransport } from "./CommunityApps.ts";
 import { createProductionBuilds } from "./ProductionBuild.ts";
 import { createPhoneApps } from "./PhoneApps.ts";
@@ -1400,27 +1400,15 @@ export function createSourceLauncher(
         const live = (await liveMods.list(spec).catch(() => [])).filter(
           (mod) => !builtIn.some((patch) => patch.sha256 === mod.sha256),
         );
-        const entries = await Promise.all(
-          [...builtIn, ...live].map(async (patch) => ({
-            patch,
-            entry: await editorEditions
-              .batchPatch(spec.id, patch.sha256, "offered" in patch && patch.offered)
-              .catch(() => undefined),
+        const rows = await sourceModRows(
+          builtIn.map((patch) => ({
+            ...patch,
+            mod: packageForPatch(spec.id, patch.sha256)?.manifest,
           })),
+          live,
+          (sha, listed, earlier) => editorEditions.batchPatch(spec.id, sha, listed, earlier),
         );
-        const installedLive = entries.flatMap(({ patch, entry }) =>
-          "offered" in patch && entry?.installed ? [patch] : [],
-        );
-        for (const { patch, entry } of entries) {
-          if (!entry) continue;
-          if (!entry.installed) {
-            // A withdrawn mod, or one whose app must update first, is not offered.
-            if ("offered" in patch && (!patch.offered || (!patch.downloaded && entry.drift)))
-              continue;
-            // Another version cannot go on top of the installed one. Remove that one first.
-            const id = "offered" in patch ? patch.id : packageForPatch(spec.id, patch.sha256)?.id;
-            if (installedLive.some((mod) => mod.id === id)) continue;
-          }
+        for (const { patch, entry, removeToUpdate } of rows) {
           const id = spec.id + ":" + patch.sha256;
           result.push({
             appId: spec.id,
@@ -1432,6 +1420,7 @@ export function createSourceLauncher(
             drift: entry.drift,
             installed: entry.installed,
             canUndo: !!entry.undo?.includes(id),
+            ...(removeToUpdate ? { removeToUpdate } : {}),
             // Excalidraw (examples excluded) needs about 3.1 GB plus staging headroom.
             // Rust editors reserve their 10 GiB cold build start (8 GiB budget over the
             // 6,063 MiB measured peak, plus the 2 GiB floor) as 11 decimal GB.

@@ -1198,3 +1198,43 @@ it("downloads a listed mod before setup, keeps the app untouched on failure, and
     await job.close();
   }
 });
+
+it("keeps an interrupted download on its card after a restart and downloads once on Retry", async () => {
+  await using temp = await NodeFSP.mkdtempDisposable(
+    NodePath.join(NodeOS.tmpdir(), "reviewed-job-"),
+  );
+  const open = (download: () => Promise<string>) => {
+    const job = fixture();
+    job.items[0]!.patch = "";
+    const installer = createReviewedInstaller({
+      jobs: createReviewedJobStore(temp.path),
+      catalog: async () => structuredClone(job.items),
+      prepare: job.prepare,
+      apply: job.apply,
+      freeBytes: job.freeBytes,
+      download,
+    });
+    return { job, installer };
+  };
+  const hold = Promise.withResolvers<string>();
+  const started = vi.fn(() => hold.promise);
+  const first = open(started);
+  await first.installer.handle("reviewedInstall", ["t3:a"]);
+  await vi.waitFor(() => expect(started).toHaveBeenCalledOnce());
+  await first.installer.close();
+  hold.resolve("late patch");
+  await vi.waitFor(() => expect(first.installer.active("t3")).toBe(false));
+  expect(first.job.apply).not.toHaveBeenCalled();
+  const download = vi.fn(async () => "checked patch");
+  const next = open(download);
+  const status = (await next.installer.handle("reviewedList")).reviewedStatus;
+  expect(status.items[0]).toMatchObject({ id: "t3:a", phase: "failed", installed: false });
+  expect(download).not.toHaveBeenCalled();
+  await next.installer.handle("reviewedRetry", ["t3:a"]);
+  await next.installer.idle("t3");
+  expect(download).toHaveBeenCalledOnce();
+  expect(next.job.apply).toHaveBeenCalledOnce();
+  await next.installer.close();
+  await first.job.close();
+  await next.job.close();
+});

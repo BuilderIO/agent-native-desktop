@@ -40,12 +40,77 @@ type Index = {
 };
 export type LiveMod = {
   readonly id: string;
+  readonly version: number;
   readonly sha256: string;
   readonly name: string;
   readonly description: string;
   readonly offered: boolean;
   readonly downloaded: boolean;
 };
+
+type ShippedMod = {
+  readonly sha256: string;
+  readonly name: string;
+  readonly description: string;
+  // Changes from before packages have no id or version.
+  readonly mod: { readonly id: string; readonly version: number } | undefined;
+};
+
+/** One row per mod, from the ones this app ships and the live ones. */
+export async function sourceModRows<Entry extends { installed: boolean; drift: boolean }>(
+  shipped: readonly ShippedMod[],
+  live: readonly LiveMod[],
+  read: (sha256: string, listed: boolean, earlier: readonly string[]) => Promise<Entry | undefined>,
+) {
+  const found = await Promise.all([
+    ...shipped.map(async (patch) => {
+      const { mod } = patch;
+      // This app can ship a mod that was downloaded before. Its Update then replaces the
+      // downloaded version in place, but never with an older one.
+      const earlier = live
+        .filter((row) => row.id === mod?.id && row.version <= mod.version)
+        .sort((a, b) => a.version - b.version)
+        .map((row) => row.sha256);
+      const entry = await read(patch.sha256, false, earlier).catch(() => undefined);
+      return { patch, mod, entry, isLive: false, available: true };
+    }),
+    ...live.map(async (patch) => {
+      const entry = await read(patch.sha256, patch.offered, []).catch(() => undefined);
+      // A withdrawn mod, or one whose app must update first, is not offered.
+      const available = patch.offered && (patch.downloaded || !entry?.drift);
+      return { patch, mod: patch, entry, isLive: true, available };
+    }),
+  ]);
+  // A newer version can contain an older one, so both can look installed. The newest one is, and
+  // at the same version the one this app ships.
+  const installed = new Map<string, (typeof found)[number]>();
+  for (const row of found) {
+    if (!row.mod || !row.entry?.installed) continue;
+    const other = installed.get(row.mod.id)?.mod;
+    if (!other || row.mod.version > other.version) installed.set(row.mod.id, row);
+  }
+  return found.flatMap((row) => {
+    const { patch, mod, entry, isLive, available } = row;
+    if (!entry || (!entry.installed && !available)) return [];
+    // Another version cannot go on top of a downloaded one, so it gets no card of its own.
+    const current = mod && installed.get(mod.id);
+    if (current && current !== row && (isLive || current.isLive)) return [];
+    // The downloaded one's card says how to get it instead.
+    const removeToUpdate =
+      isLive &&
+      entry.installed &&
+      found.some(
+        (other) =>
+          other !== row &&
+          other.isLive &&
+          other.available &&
+          !!other.entry &&
+          other.mod?.id === mod?.id &&
+          other.mod!.version >= mod!.version,
+      );
+    return [{ patch, entry, removeToUpdate }];
+  });
+}
 
 function parseIndex(text: string): Index {
   const data: unknown = JSON.parse(text);
@@ -230,11 +295,18 @@ export function createLiveSourceMods(
         sha256(patch) !== sha ||
         !isFields(manifest) ||
         typeof manifest.id !== "string" ||
+        typeof manifest.version !== "number" ||
         !isText(manifest.title, 120) ||
         !isText(manifest.summary, 500)
       )
         return;
-      return { patch, id: manifest.id, name: manifest.title, description: manifest.summary };
+      return {
+        patch,
+        id: manifest.id,
+        version: manifest.version,
+        name: manifest.title,
+        description: manifest.summary,
+      };
     } catch {
       return;
     }
@@ -274,6 +346,7 @@ export function createLiveSourceMods(
         if (!row) continue;
         rows.push({
           id: row.id,
+          version: row.version,
           sha256: sha,
           name: row.name,
           description: row.description,

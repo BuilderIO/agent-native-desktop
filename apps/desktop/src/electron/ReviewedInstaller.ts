@@ -31,6 +31,8 @@ export type ReviewedItem = ReviewedChange["patches"][number] & {
   disabledReason?: string;
   setupGB?: number;
   drift?: boolean;
+  // The Store offers a newer version, which cannot go on top of this one.
+  removeToUpdate?: boolean;
 };
 type Task = {
   attemptId: string;

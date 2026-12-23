@@ -2503,7 +2503,8 @@ export function createEditorSourceEditions(
     }
 
     // A listed mod is offered before its patch is downloaded, so its text is still empty.
-    async function batchPatch(digest?: string, listed = false) {
+    // `earlier` names downloaded versions of a mod that this app now ships, oldest first.
+    async function batchPatch(digest?: string, listed = false, earlier: readonly string[] = []) {
       const text = await reviewedPatch(spec, digest);
       if (!text && !listed) return;
       const published = () => NodeFSP.readFile(paths.stateFile, "utf8").catch(() => undefined);
@@ -2545,12 +2546,13 @@ export function createEditorSourceEditions(
               () => false,
             );
           installed = await matches(actual);
-          const previousIds =
+          const shipped =
             !digest || digest === spec.reviewedPatchSha256
               ? spec.previousReviewedPatchSha256
               : spec.additionalReviewedPatches?.find((patch) => patch.sha256 === digest)
                   ?.previousPatchIds;
-          if (!installed && !mismatch && !state.preview && previousIds?.length) {
+          const previousIds = [...(shipped ?? []), ...earlier];
+          if (!installed && !mismatch && !state.preview && previousIds.length) {
             // Offer Update on the current card for the newest exact older match.
             const texts = await Promise.all(
               previousIds.toReversed().map((sha) => reviewedPatch(spec, sha)),
@@ -4597,10 +4599,10 @@ export function createEditorSourceEditions(
     adapt: (id: string, request: AdaptationRequest) =>
       serial(id, () => appManager(id).adapt(request)),
     // Listing reads only published state, so it never waits behind a queued build.
-    batchPatch: (id: string, digest?: string, listed?: boolean) =>
+    batchPatch: (id: string, digest?: string, listed?: boolean, earlier?: readonly string[]) =>
       appManager(id)
-        .batchPatch(digest, listed)
-        .catch(() => serial(id, () => appManager(id).batchPatch(digest, listed))),
+        .batchPatch(digest, listed, earlier)
+        .catch(() => serial(id, () => appManager(id).batchPatch(digest, listed, earlier))),
     applyReviewed: (id: string, change: ReviewedChange) =>
       serial(id, () => appManager(id).applyReviewed(change)),
     async reviewedIds() {
