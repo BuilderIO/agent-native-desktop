@@ -44,6 +44,8 @@ vi.mock("@react-navigation/native", () => ({
 }));
 vi.mock("@effect/atom-react", () => ({ useAtomValue: () => null }));
 vi.mock("@clerk/expo", () => ({ useAuth: () => ({ isLoaded: false, isSignedIn: false }) }));
+vi.mock("expo-clipboard", () => ({ getStringAsync: vi.fn(async () => "") }));
+vi.mock("./MacConnected", () => ({ MacConnected: () => null }));
 vi.mock("expo-camera", () => ({
   CameraView: () => null,
   useCameraPermissions: () => [null, vi.fn()],
@@ -141,6 +143,8 @@ it("splits a pasted pairing link and preserves the code during address edits", (
 
   try {
     act(() => root.render(<ConnectionsNewRouteScreen route={{ params: undefined }} />));
+    expect(container.textContent).toContain("Settings → Sharing & access → Pair mobile (QR)");
+    expect(container.textContent).not.toMatch(/t3 pair|tailnet|provider credentials/);
     const address = container.querySelector<HTMLInputElement>('input[aria-label="Address"]')!;
     const code = container.querySelector<HTMLInputElement>('input[aria-label="Code"]')!;
     const enter = (input: HTMLInputElement, value: string) => {
@@ -157,6 +161,15 @@ it("splits a pasted pairing link and preserves the code during address edits", (
     enter(address, "  http://100.82.53.91:3773/pair#token=test-pairing-code\n");
     expect(address.value).toBe("http://100.82.53.91:3773");
     expect(code.value).toBe("test-pairing-code");
+
+    // Typing a link one character at a time leaves the address where the cursor is.
+    const typed = "http://100.82.53.93:3773/pair#token=ab";
+    for (let length = 1; length <= typed.length; length += 1) {
+      enter(address, typed.slice(0, length));
+      expect(address.value).toBe(typed.slice(0, length));
+    }
+    expect(code.value).toBe("test-pairing-code");
+    enter(address, "");
 
     enter(code, "replacement-code");
     for (const value of ["", "100.82.53.92:3773", "http://100.82.53.92:3773/"]) {

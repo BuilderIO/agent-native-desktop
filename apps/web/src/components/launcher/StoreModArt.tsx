@@ -1,6 +1,6 @@
 import { ModPreviewArt } from "../onboarding/ModPreviewArt";
 import { modScreenshots } from "./ModScreenshot";
-import { modImages } from "./ModArtwork";
+import { modImages, modVideo } from "./ModArtwork";
 import { ScreenshotGallery } from "./StoreGallery";
 
 export const guestCrops = new Set(["simple-sidebar", "browser-element-picker", "agent-inbox"]);
@@ -22,6 +22,6 @@ export function StoreModArt({
     return (
       <ModPreviewArt modId={modId} className="aspect-[16/10] h-auto max-w-xl rounded-xl border" />
     );
-  if (detail) return <ScreenshotGallery name={name} images={images} />;
+  if (detail) return <ScreenshotGallery video={modVideo(modId)} name={name} images={images} />;
   return <img src={src} alt="" className="h-32 w-full rounded-xl object-contain" />;
 }

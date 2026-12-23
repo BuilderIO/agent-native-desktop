@@ -258,6 +258,13 @@ const openPhoneApp = createEnvironmentRpcCommand(connectionAtomRuntime, {
 
 export const useOpenPhoneApp = () => useAtomCommand(openPhoneApp, { reportFailure: false });
 
+const closePhoneApp = createEnvironmentRpcCommand(connectionAtomRuntime, {
+  label: "environment-data:desktop-handoff:close-app",
+  tag: WS_METHODS.desktopHandoffCloseApp,
+});
+
+export const useClosePhoneApp = () => useAtomCommand(closePhoneApp, { reportFailure: false });
+
 const editPhoneApp = createEnvironmentRpcCommand(connectionAtomRuntime, {
   label: "environment-data:desktop-handoff:edit-app",
   tag: WS_METHODS.desktopHandoffEditApp,

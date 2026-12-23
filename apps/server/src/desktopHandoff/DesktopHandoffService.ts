@@ -1,6 +1,7 @@
 import {
   DesktopHandoffError,
   type OpenPhoneApp,
+  type ClosePhoneApp,
   type EditPhoneApp,
   type PhoneAppChat,
   type PhoneAppLaunch,
@@ -40,6 +41,10 @@ export class DesktopHandoffService extends Context.Service<
       input: OpenPhoneApp,
       sessionId: string,
     ) => Effect.Effect<PhoneAppLaunch, DesktopHandoffError>;
+    readonly closeApp: (
+      input: ClosePhoneApp,
+      sessionId: string,
+    ) => Effect.Effect<{}, DesktopHandoffError>;
     readonly getStatus: Effect.Effect<DesktopHandoffSnapshot, DesktopHandoffError>;
     readonly subscribe: Stream.Stream<DesktopHandoffSnapshot, DesktopHandoffError>;
     readonly getReview: (
@@ -98,13 +103,14 @@ export const make = Effect.fn("desktopHandoff.make")(function* () {
   const queryStatus = Effect.fn("DesktopHandoffService.queryStatus")(function* (
     open?: DesktopTelemetryQueryHandoffStatus["open"],
     edit?: EditPhoneApp,
+    close?: DesktopTelemetryQueryHandoffStatus["close"],
   ) {
     yield* requireAvailable;
     return yield* Effect.scoped(
       Effect.gen(function* () {
         const queryId = yield* nextId;
         const { changes } = yield* receiver.desktopHandoffStatus;
-        yield* receiver.queryDesktopHandoffStatus(queryId, open, edit).pipe(
+        yield* receiver.queryDesktopHandoffStatus(queryId, open, edit, close).pipe(
           Effect.tapError((cause) =>
             Effect.logDebug("DesktopHandoffService.queryStatus failed", { cause }),
           ),
@@ -149,7 +155,16 @@ export const make = Effect.fn("desktopHandoff.make")(function* () {
     const launchId = yield* nextId;
     const report = yield* queryStatus({ ...input, channel: phoneChannel(sessionId, launchId) });
     if (!report.opened) return yield* new DesktopHandoffError({ reason: "unavailable" });
-    return { launchId };
+    return { launchId, closable: true };
+  });
+  const closeApp = Effect.fn("DesktopHandoffService.closeApp")(function* (
+    input: ClosePhoneApp,
+    sessionId: string,
+  ) {
+    // The channel is bound to the session, so one phone cannot end another's launch.
+    const channel = phoneChannel(sessionId, input.launchId);
+    yield* queryStatus(undefined, undefined, { channel });
+    return {};
   });
 
   const subscribe: DesktopHandoffService["Service"]["subscribe"] = Stream.unwrap(
@@ -310,6 +325,7 @@ export const make = Effect.fn("desktopHandoff.make")(function* () {
       return report.chat;
     }),
     openApp,
+    closeApp,
     getStatus,
     subscribe,
     getReview,
@@ -330,6 +346,9 @@ export const layerUnavailable = Layer.succeed(
       return yield* unavailableFailure;
     }),
     openApp: Effect.fn("DesktopHandoffService.openApp")(function* () {
+      return yield* unavailableFailure;
+    }),
+    closeApp: Effect.fn("DesktopHandoffService.closeApp")(function* () {
       return yield* unavailableFailure;
     }),
     getStatus: unavailableFailure,
