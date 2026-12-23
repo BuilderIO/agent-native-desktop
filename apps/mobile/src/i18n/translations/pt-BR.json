@@ -11937,11 +11937,7 @@
   "5cfe84c84ebab779": ["Conectar a ", ["environment"]],
   "847a9bad1aea0202": "Conectar Mac",
   "e1cdc6dc6cf969d1": "Colar link",
-  "063bcb497a48e505": [
-    "Crie um código de pareamento em ",
-    ["environment"],
-    ", em Configurações → Compartilhamento e acesso ou com `t3 auth pairing create`, e insira-o aqui."
-  ],
+  "fe6826d61a87f949": "No Mac, abra Configurações → Compartilhamento e acesso → Parear celular (QR).",
   "bd1a0d4b7f1a6eee": "Toque para escanear QR",
   "230a7de3117292db": "Ou use o relay gerenciado",
   "5883004554464d02": "Fechar ambientes",

@@ -142,6 +142,8 @@ it("splits a pasted pairing link and preserves the code during address edits", (
 
   try {
     act(() => root.render(<ConnectionsNewRouteScreen route={{ params: undefined }} />));
+    expect(container.textContent).toContain("Settings → Sharing & access → Pair mobile (QR)");
+    expect(container.textContent).not.toMatch(/t3 pair|tailnet|provider credentials/);
     const address = container.querySelector<HTMLInputElement>('input[aria-label="Address"]')!;
     const code = container.querySelector<HTMLInputElement>('input[aria-label="Code"]')!;
     const enter = (input: HTMLInputElement, value: string) => {

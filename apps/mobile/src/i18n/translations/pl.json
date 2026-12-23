@@ -12949,11 +12949,7 @@
   "5cfe84c84ebab779": ["Połącz z ", ["environment"]],
   "847a9bad1aea0202": "Połącz Maca",
   "e1cdc6dc6cf969d1": "Wklej link",
-  "063bcb497a48e505": [
-    "Utwórz kod parowania na ",
-    ["environment"],
-    ", w jego Ustawieniach → Udostępnianie i dostęp albo poleceniem `t3 auth pairing create`, i wpisz go tutaj."
-  ],
+  "fe6826d61a87f949": "Na Macu otwórz Ustawienia → Udostępnianie i dostęp → Pair mobile (QR).",
   "bd1a0d4b7f1a6eee": "Tap to scan QR",
   "230a7de3117292db": "Albo skorzystaj z zarządzanego Relay",
   "5883004554464d02": "Zamknij środowiska",
