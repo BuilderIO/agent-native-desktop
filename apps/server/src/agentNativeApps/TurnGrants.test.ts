@@ -489,6 +489,8 @@ describe.each(["codex", "claudeAgent", "pi"] as const)("per-turn app grants (%s)
     "live",
     "wrapped",
     "wrapped wrong tool",
+    "different provider",
+    "detached session",
     "cancelled",
     "later turn",
     "ordinary message",
@@ -511,6 +513,9 @@ describe.each(["codex", "claudeAgent", "pi"] as const)("per-turn app grants (%s)
       ]);
       f.setMessages([posted]);
       if (state === "later turn") f.setRuns([run("turn-2")]);
+      if (state === "different provider")
+        f.setProviderThread({ providerInstanceId: ProviderInstanceId.make("other") });
+      if (state === "detached session") f.setSessions([]);
       const read = "agent_native_read_elements";
       const recorded = item("call-1", "turn-1", {});
       if (recorded.type !== "dynamic_tool") throw new Error("Expected a tool call");
@@ -533,6 +538,14 @@ describe.each(["codex", "claudeAgent", "pi"] as const)("per-turn app grants (%s)
       ]);
       const grants = yield* TurnGrants.TurnGrants.pipe(Effect.provide(f.context));
       const verify = () => grants.canvasRun(unbound, call("call-1", {}), read);
+      if (state === "different provider") {
+        const pending = yield* verify().pipe(Effect.forkChild);
+        yield* Deferred.await(f.observing);
+        yield* TestClock.adjust("500 millis");
+        expect(yield* Fiber.join(pending)).toBeUndefined();
+        expect(f.mints).toBe(0);
+        return;
+      }
       expect(yield* verify()).toBe(state === "live" || state === "wrapped" ? "turn-1" : undefined);
       expect(yield* verify()).toBeUndefined();
       expect(f.mints).toBe(0);
