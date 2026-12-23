@@ -31,6 +31,7 @@ enum QaStep {
     HashInstaller
     VerifyDigest
     RunInstaller
+    InstallerExit
     LocateExecutable
     VerifyInstalledVersion
     LaunchWindow
@@ -46,9 +47,14 @@ enum QaStep {
     FindStore
     OpenAppsTab
     SearchCatalog
+    VerifySearch
     FindAppAction
+    OpenEditor
+    OpenModList
+    VerifyMod
     ReopenShell
     OpenSettings
+    SelectAbout
     FindUpdateAction
     ReopenUpgrade
     LocateUninstaller
@@ -62,6 +68,26 @@ function Step([QaStep]$Name, [scriptblock]$Action) {
     & $Action
     Remove-Item -LiteralPath "$root\$Name.active"
 }
+
+enum Observation {
+    SetupStillVisible
+    ManagedCodexInstalled
+    BrowserOpened
+    OnboardingReturned
+    SidebarCollapsed
+    ChatVisible
+    AppErrorVisible
+    UpgradeOnboardingReturned
+    StoreNoResults
+    EditorListed
+    SettingsVisible
+    InstallerTimedOut
+    UninstallerTimedOut
+    UpdateCurrent
+    UpdateAvailable
+}
+
+function Observe([Observation]$State) { Mark "$State.observed" }
 
 function Wait-For([scriptblock]$Probe, $Seconds = 30) {
     $end = [DateTime]::UtcNow.AddSeconds($Seconds)
@@ -134,6 +160,9 @@ if ($Phase -ne 'Run') {
         foreach ($step in [Enum]::GetNames([QaStep])) {
             if (Test-Path "$root\$step.active") { Write-Host "FAIL - $step" }
         }
+        foreach ($state in [Enum]::GetNames([Observation])) {
+            if (Test-Path "$root\$state.observed") { Write-Host "Observed - $state" }
+        }
         if (Test-Path "$root\retry") { Write-Warning 'Provider setup offered a retry before handoff' }
         if (Test-Path "$root\moved") { Write-Warning 'Latest differs from 0.2.2006. Used the archived public release.' }
         if (Test-Path "$root\disabled") { Write-Warning 'In-app updates disabled. Installer upgrade tested separately.' }
@@ -175,8 +204,16 @@ function Install-Release($Version, $Digest) {
     }
     # NSIS consumes everything after /D=, including spaces. Keep it last and unquoted.
     $target = "$env:LOCALAPPDATA\Programs\Agent Native"
-    Step RunInstaller {
-        $setup = Start-Process $file -ArgumentList "/S /D=$target" -Wait -PassThru
+    # Start-Process -Wait also waits for unrelated long-lived descendants of NSIS.
+    $setup = Step RunInstaller {
+        Start-Process $file -ArgumentList "/S /D=$target" -PassThru
+    }
+    Step InstallerExit {
+        if (!$setup.WaitForExit(240000)) {
+            Observe InstallerTimedOut
+            $script:installPending = $true
+            throw 'Installer still running'
+        }
         if ($setup.ExitCode -ne 0) { throw 'Installer failed' }
     }
     Step LocateExecutable {
@@ -204,20 +241,27 @@ function Close-Desktop {
     if (!$desktop.CloseMainWindow() -or !$desktop.WaitForExit(30000) -or $desktop.ExitCode -ne 0) { throw 'Unclean exit' }
 }
 
-function Find-Control($Pattern, $Role = '') {
+function Find-Control($Pattern, $Role = '', [switch]$Scroll) {
     $condition = [Windows.Automation.Condition]::TrueCondition
     if ($Role) {
         $condition = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::ControlTypeProperty,[Windows.Automation.ControlType]::$Role)
     }
     foreach ($item in $window.FindAll([Windows.Automation.TreeScope]::Descendants,$condition)) {
         try {
-            if ($item.Current.Name -match $Pattern -and !$item.Current.IsOffscreen) { return $item }
+            if ($item.Current.Name -notmatch $Pattern) { continue }
+            if ($Scroll -and $item.Current.IsOffscreen) {
+                $scrollItem = $null
+                if ($item.TryGetCurrentPattern([Windows.Automation.ScrollItemPattern]::Pattern, [ref]$scrollItem)) {
+                    $scrollItem.ScrollIntoView()
+                }
+            }
+            if (!$item.Current.IsOffscreen) { return $item }
         } catch [Windows.Automation.ElementNotAvailableException] {}
     }
 }
 
 function Press-Control($Pattern, $Role = 'Button') {
-    $item = Wait-For { Find-Control $Pattern $Role }
+    $item = Wait-For { Find-Control $Pattern $Role -Scroll }
     if (!$item.Current.IsEnabled) { throw 'Control disabled' }
     if ($Role -eq 'TabItem') { $item.GetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern).Select() }
     else { $item.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke() }
@@ -258,10 +302,20 @@ function Browser-Windows {
         ForEach-Object { $_.MainWindowHandle.ToInt64() }
 }
 
-function Wait-Shell {
-    Wait-For {
-        (Find-Control '^(My Apps|Store)$' Button) -or (Find-Control '^(Discover|Apps|Installed)$' TabItem)
-    } 60 | Out-Null
+function Wait-Shell([switch]$Reopen, [switch]$Upgrade) {
+    try { Wait-For {
+        if (($Reopen -or $Upgrade) -and (Find-Control '^Continue without AI$' Button)) {
+            if ($Upgrade) { Observe UpgradeOnboardingReturned } else { Observe OnboardingReturned }
+            throw 'Onboarding returned'
+        }
+        (Find-Control '^(My Apps|Store)$' Button) -or (Find-Control '^(Discover|Apps|Installed)$' TabItem) -or
+            (Find-Control '^(Browse Store|Create new app)$' Button)
+    } 60 | Out-Null } catch {
+        if (Find-Control '^Show sidebar$' Button) { Observe SidebarCollapsed }
+        if (Find-Control '^New chat$|^Ask anything') { Observe ChatVisible }
+        if (Find-Control 'Something went wrong|Could not connect|^Retry$') { Observe AppErrorVisible }
+        throw
+    }
 }
 
 function Test-Store {
@@ -270,23 +324,41 @@ function Test-Store {
             if (!(Find-Control '^Apps$' TabItem)) { Press-Control '^Store$' }
             Press-Control '^Apps$' TabItem
         }
-        Step SearchCatalog {
-            $search = Wait-For { Find-Control 'Search|^$' Edit }
-            $search.SetFocus()
-            Send-Keys '^aStackEdit'
+        $inputValue = Step SearchCatalog {
+            # Changing tabs remounts the search field. Wait for the selected tab first.
+            Wait-For {
+                $apps = Find-Control '^Apps$' TabItem
+                $apps -and $apps.GetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern).Current.IsSelected
+            } | Out-Null
+            $search = Wait-For { Find-Control '^Search$' Edit }
+            $value = $search.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern)
+            $value.SetValue('StackEdit')
+            $value
         }
-        Step FindAppAction { Wait-For { Find-Control '^(Get|Open) StackEdit$' Button } | Out-Null }
+        Step VerifySearch { Wait-For { $inputValue.Current.Value -eq 'StackEdit' } | Out-Null }
+        Step FindAppAction {
+            try { Wait-For { Find-Control '^(Get|Open) StackEdit$' Button -Scroll } | Out-Null }
+            catch {
+                if (Find-Control 'No results|No matches|No apps found') { Observe StoreNoResults }
+                if (Find-Control 'StackEdit' Button) { Observe EditorListed }
+                throw
+            }
+        }
     }
     Mark '7.started'
     if (Find-Control '^Get StackEdit$' Button) { Press-Control '^Get StackEdit$' }
     $gate = '^Connect AI|^Connect an AI provider|^ChatGPT\b'
-    Wait-For { Find-Control "$gate|^Open StackEdit$|^StackEdit$" Button } 180 | Out-Null
+    Step OpenEditor {
+        Wait-For {
+            (Find-Control $gate) -or (Find-Control '^Open StackEdit$' Button) -or (Find-Control 'StackEdit' Document)
+        } 180 | Out-Null
+    }
     if (Find-Control $gate) { Mark '7.gated'; Mark '8.gated'; return }
     if (Find-Control '^Open StackEdit$' Button) { Press-Control '^Open StackEdit$' }
     Wait-For { Find-Control 'StackEdit' Document } 90 | Out-Null
     Mark '7.pass'
     Mark '8.started'
-    Press-Control '^Mods$'
+    Step OpenModList { Press-Control '^Mods$' }
     Wait-For { Find-Control '^Get |^Manage |^No mods' } | Out-Null
     if (!(Find-Control '^(Get|Manage) Check anchors$' Button)) { Mark '8.absent'; return }
     if (Find-Control '^Get Check anchors$' Button) { Press-Control '^Get Check anchors$' }
@@ -296,7 +368,7 @@ function Test-Store {
     $editor = Wait-For { Find-Control 'StackEdit' Document }
     $editor.SetFocus()
     Send-Keys '^%k'
-    Wait-For { Find-Control '^Check anchors$' Text } | Out-Null
+    Step VerifyMod { Wait-For { Find-Control '^Check anchors$' Text } | Out-Null }
     Mark '8.pass'
 }
 
@@ -357,10 +429,15 @@ public static class Capture {
             $before = @(Browser-Windows)
             Step SelectPlan { Press-Control '^ChatGPT\b' }
             Step WaitForDesktop {
-                Wait-For {
+                try { Wait-For {
                     if (Find-Control '^Try again$' Button) { Mark retry; throw 'Setup failed' }
                     Find-Control '^Complete sign-in in your browser\.$'
-                } 180 | Out-Null
+                } 180 | Out-Null } catch {
+                    if (Find-Control '^Setting up ChatGPT') { Observe SetupStillVisible }
+                    if (Test-Path "$env:USERPROFILE\.agent-native-desktop\tools\codex\active.json") { Observe ManagedCodexInstalled }
+                    if (Browser-Windows | Where-Object { $_ -notin $before }) { Observe BrowserOpened }
+                    throw
+                }
             }
             Step WaitForBrowser { Wait-For { Browser-Windows | Where-Object { $_ -notin $before } } | Out-Null }
             if (!(Find-Control '^Complete sign-in in your browser\.$') -or !(Find-Control '^Open sign-in page$' Button)) { throw 'No longer waiting' }
@@ -378,14 +455,22 @@ public static class Capture {
     try {
         Check 10 {
             Start-Desktop
-            Step ReopenShell { Wait-Shell }
+            Step ReopenShell { Wait-Shell -Reopen }
         }
     } catch {}
     try {
         Check 11 {
-            Step OpenSettings {
-                Send-Keys '^,'
-                Press-Control '^About$'
+            if (Find-Control '^Continue without AI$' Button) {
+                Press-Control '^Continue without AI$'
+                Wait-Shell
+            }
+            Step OpenSettings { Send-Keys '^,' }
+            Step SelectAbout {
+                try { Press-Control '^About$' }
+                catch {
+                    if (Find-Control '^Settings$|^Search settings$') { Observe SettingsVisible }
+                    throw
+                }
             }
             $update = Step FindUpdateAction {
                 Wait-For { Find-Control '^(Check for Updates|Up to Date|Download|Restart now)$' Button }
@@ -393,22 +478,24 @@ public static class Capture {
             if (!$update.Current.IsEnabled) { Mark disabled }
             elseif ($update.Current.Name -eq 'Check for Updates') {
                 Press-Control '^Check for Updates$'
-                Wait-For { Find-Control '^(Up to Date|Download|Restart now|Downloading.*)$' Button } | Out-Null
+                $update = Wait-For { Find-Control '^(Up to Date|Download|Restart now|Downloading.*)$' Button }
             }
+            if ($update.Current.Name -eq 'Up to Date') { Observe UpdateCurrent }
+            elseif ($update.Current.Name -match '^(Download|Restart now)') { Observe UpdateAvailable }
         }
     } catch {}
     if ($desktop -and !$desktop.HasExited) { Close-Desktop }
     Check 12 {
         Install-Release '0.2.2007' 'ad45088d3fb02aae53a58e7d1dcd56568f190ca70038152a25d33cb112c5524a'
         Start-Desktop
-        Step ReopenUpgrade { Wait-Shell }
+        Step ReopenUpgrade { Wait-Shell -Upgrade }
         Close-Desktop
     }
 } catch {
     # Never forward application, browser, HTTP or exception text to the runner.
 } finally {
     if ($desktop -and !$desktop.HasExited) { $desktop.Kill(); $desktop.WaitForExit(10000) | Out-Null }
-    if ($exe) {
+    if ($exe -and !$installPending) {
         try {
             Check 13 {
                 $dir = Split-Path $exe
@@ -417,7 +504,8 @@ public static class Capture {
                     if (![IO.File]::Exists($uninstaller)) { throw 'Missing uninstaller' }
                 }
                 Step RunUninstaller {
-                    $remove = Start-Process $uninstaller -ArgumentList '/S' -PassThru -Wait
+                    $remove = Start-Process $uninstaller -ArgumentList '/S' -PassThru
+                    if (!$remove.WaitForExit(90000)) { Observe UninstallerTimedOut; throw 'Uninstaller still running' }
                     if ($remove.ExitCode -ne 0) { throw 'Uninstall failed' }
                 }
                 Step RemoveExecutable { Wait-For { !(Test-Path $exe) } 60 | Out-Null }
