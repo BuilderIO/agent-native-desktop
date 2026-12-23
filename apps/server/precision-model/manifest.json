@@ -1,19 +1,20 @@
 {
-  "version": "bge-small-miss-v2",
-  "cutoff": 5.7304,
-  "maxTokens": 384,
-  "template": "Follow-up: {F}\nRequest: {Q}\nReply: {A}",
+  "version": "placeholder-size-check",
+  "cutoff": 1000000,
+  "maxTokens": 320,
+  "followUpTokens": 160,
+  "requestTokens": 56,
   "followUpChars": 1200,
   "requestChars": 500,
   "replyChars": 600,
   "model": {
-    "file": "model.onnx",
-    "size": 34687553,
-    "sha256": "1a36f27cb813597b66c1f9e2c544c8ac0ea2ea62c3b7ead311df0b69702757e7"
+    "file": "model.ort",
+    "size": 71148104,
+    "sha256": "edcf724d03c2109d067c3ec3fd2d410270895757c427ef816ce48cd1c7c2ae7e"
   },
   "tokenizer": {
     "file": "tokenizer.json",
-    "size": 711396,
-    "sha256": "d241a60d5e8f04cc1b2b3e9ef7a4921b27bf526d9f6050ab90f9267a1f9e5c66"
+    "size": 1382836,
+    "sha256": "02efaf07df4c77d89bb212f19408cf65cd2be4949dc8de281ec96e08f5706f19"
   }
 }

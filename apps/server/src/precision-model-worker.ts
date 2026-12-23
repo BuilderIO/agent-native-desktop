@@ -11,20 +11,19 @@ import * as NodePath from "node:path";
 
 import type * as OnnxRuntime from "onnxruntime-node";
 
-import { makeBertTokenizer, type BertTokenizerFile } from "./telemetry/BertTokenizer.ts";
 import {
-  formatPrecisionModelInput,
+  encodePrecisionModelInput,
   type PrecisionModelTextLimits,
 } from "./telemetry/PrecisionModelInput.ts";
 import type {
   PrecisionModelReply,
   PrecisionModelRequest,
 } from "./telemetry/PrecisionModelRunner.ts";
+import { makeUnigramTokenizer, type UnigramTokenizerFile } from "./telemetry/UnigramTokenizer.ts";
 
 interface Manifest extends PrecisionModelTextLimits {
   readonly version: string;
   readonly cutoff: number;
-  readonly maxTokens: number;
   readonly model: { readonly file: string; readonly sha256: string };
   readonly tokenizer: { readonly file: string; readonly sha256: string };
 }
@@ -44,16 +43,24 @@ async function load(directory: string) {
   if (
     typeof manifest.version !== "string" ||
     !Number.isFinite(manifest.cutoff) ||
-    !Number.isInteger(manifest.maxTokens)
+    ![
+      manifest.maxTokens,
+      manifest.followUpTokens,
+      manifest.requestTokens,
+      manifest.followUpChars,
+      manifest.requestChars,
+      manifest.replyChars,
+    ].every(Number.isInteger)
   ) {
     throw new Error("Invalid model manifest.");
   }
-  const encode = makeBertTokenizer(
-    JSON.parse(readPinned(directory, manifest.tokenizer).toString("utf8")) as BertTokenizerFile,
+  const tokenizer = makeUnigramTokenizer(
+    JSON.parse(readPinned(directory, manifest.tokenizer).toString("utf8")) as UnigramTokenizerFile,
   );
   // Required here so a missing native library is just another failed load. Intel Macs have none.
   const ort = NodeModule.createRequire(import.meta.url)("onnxruntime-node") as typeof OnnxRuntime;
-  const session = await ort.InferenceSession.create(readPinned(directory, manifest.model), {
+  const bytes = readPinned(directory, manifest.model);
+  const session = await ort.InferenceSession.create(bytes, {
     executionProviders: ["cpu"],
     intraOpNumThreads: 1,
     interOpNumThreads: 1,
@@ -61,8 +68,11 @@ async function load(directory: string) {
     enableCpuMemArena: false,
     enableMemPattern: false,
     logSeverityLevel: 3,
+    // Reads the checked bytes in place. A second copy would add their whole size to the peak.
+    extra: { session: { use_ort_model_bytes_directly: "1" } },
   });
-  return { manifest, encode, session, Tensor: ort.Tensor };
+  // The session may point into `bytes`, so they live as long as it does.
+  return { manifest, tokenizer, session, bytes, Tensor: ort.Tensor };
 }
 
 let loaded: ReturnType<typeof load> | undefined;
@@ -76,8 +86,8 @@ async function answer(request: PrecisionModelRequest): Promise<PrecisionModelRep
     return { id: request.id, failed: "load" };
   }
   try {
-    const { manifest, encode, session, Tensor } = model;
-    const ids = encode(formatPrecisionModelInput(request.triple, manifest), manifest.maxTokens);
+    const { manifest, tokenizer, session, Tensor } = model;
+    const ids = encodePrecisionModelInput(request.triple, manifest, tokenizer);
     const shape = [1, ids.length];
     const output = await session.run({
       input_ids: new Tensor("int64", BigInt64Array.from(ids, BigInt), shape),

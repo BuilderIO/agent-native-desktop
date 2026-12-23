@@ -20,12 +20,20 @@ const committed = NodeURL.fileURLToPath(
 );
 const hasModel = (folder) => NodeFS.existsSync(NodePath.join(folder, "manifest.json"));
 
+// The app's own launch settings, so the readings match the app.
+const launch = JSON.parse(
+  NodeFS.readFileSync(
+    new URL("../../apps/server/src/telemetry/precisionModelLaunch.json", import.meta.url),
+    "utf8",
+  ),
+);
+
 function startWorker(modelDirectory) {
   const child = NodeChildProcess.spawn(
     process.execPath,
-    [NodePath.join(dist, "precision-model-worker.mjs")],
+    [...launch.execArgv, NodePath.join(dist, "precision-model-worker.mjs")],
     {
-      env: { ...process.env, ELECTRON_RUN_AS_NODE: "1" },
+      env: { ...process.env, ...launch.env, ELECTRON_RUN_AS_NODE: "1" },
       stdio: ["ignore", "inherit", "inherit", "ipc"],
       serialization: "advanced",
     },
@@ -178,7 +186,26 @@ for (const triple of fixed) {
   last = await answer(triple);
   logits.push(last.logit);
 }
-const memory = Math.round(last.peakRssKb / 1024);
+// One process gives one reading, and readings vary, so fresh workers repeat it.
+const peaks = [Math.round(last.peakRssKb / 1024)];
+const repeats = [];
+for (let repeat = 0; repeat < 5; repeat++) {
+  const again = startWorker(directory);
+  const times = [];
+  let reply;
+  for (const triple of [...Array(21).fill(sized(500, 600, 1200)), ...fixed.slice(0, 20)]) {
+    const start = performance.now();
+    reply = await again.ask(triple);
+    if (reply.failed) throw new Error(`The worker failed: ${reply.failed}`);
+    times.push(Math.round(performance.now() - start));
+  }
+  peaks.push(Math.round(reply.peakRssKb / 1024));
+  again.child.disconnect();
+  // The first answer includes loading. The next 20 are the longest input.
+  const long = times.slice(1, 21).sort((a, b) => a - b);
+  repeats.push(`p95 ${long[18]}ms worst ${long[19]}ms`);
+}
+const memory = Math.max(...peaks);
 let size = 0;
 let compressed = 0;
 for (const file of NodeFS.readdirSync(directory)) {
@@ -196,7 +223,8 @@ report(`384 tokens over 500ms: ${long.all.filter((ms) => ms > 500).length} of ${
 report(`384 tokens every run ${long.all.join(",")}`);
 report(`~100 tokens median ${short.median}ms p95 ${short.p95}ms worst ${short.worst}ms`);
 report(`~100 tokens every run ${short.all.join(",")}`);
-report(`worker peak memory ${memory}MB`);
+report(`worker peak memory ${memory}MB, every run ${peaks.join(",")}`);
+report(`longest input in each repeat: ${repeats.join("; ")}`);
 report(`model folder ${mb(size)}MB, ${mb(compressed)}MB compressed`);
 report(`fires ${logits.filter((logit) => logit >= last.cutoff).length} of ${logits.length}`);
 report(`scores ${logits.map((logit) => logit.toFixed(4)).join(",")}`);

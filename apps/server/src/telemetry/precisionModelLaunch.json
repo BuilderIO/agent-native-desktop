@@ -1,0 +1,8 @@
+{
+  "execArgv": ["--max-semi-space-size=1"],
+  "env": {
+    "MALLOC_ARENA_MAX": "1",
+    "MALLOC_MMAP_THRESHOLD_": "4194304",
+    "MALLOC_TRIM_THRESHOLD_": "4194304"
+  }
+}
