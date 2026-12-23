@@ -87,34 +87,37 @@ describe("ensureBuilderRuntime", () => {
   });
 
   // The app carries the runtime in its own bundle, so a packaged install never needs npm or Node.js.
-  it("runs the runtime the app already ships, without installing anything", async () => {
-    const runtimeDir = NodePath.join(dir, "state");
-    const bundled = NodePath.join(
-      dir,
-      "Resources",
-      BUILDER_RUNTIME_RESOURCE_DIR,
-      BUILDER_RUNTIME_ENTRY,
-    );
-    await NodeFSP.mkdir(NodePath.dirname(bundled), { recursive: true });
-    await NodeFSP.writeFile(bundled, "console.log('fixture');\n");
-    const npm = fakeNpm({ code: 1 });
+  it.each(["darwin", "win32", "linux"] as const)(
+    "runs the runtime the app already ships on %s, without installing anything",
+    async (platform) => {
+      const runtimeDir = NodePath.join(dir, "state");
+      const bundled = NodePath.join(
+        dir,
+        "Resources",
+        BUILDER_RUNTIME_RESOURCE_DIR,
+        BUILDER_RUNTIME_ENTRY,
+      );
+      await NodeFSP.mkdir(NodePath.dirname(bundled), { recursive: true });
+      await NodeFSP.writeFile(bundled, "console.log('fixture');\n");
+      const npm = fakeNpm({ code: 1 });
 
-    const binary = await ensureBuilderRuntime(runtimeDir, "darwin", npm.spawn, bundled);
+      const binary = await ensureBuilderRuntime(runtimeDir, platform, npm.spawn, bundled);
 
-    expect(binary).toBe(builderRuntimeBinaryPath(runtimeDir, "darwin"));
-    expect(npm.calls).toHaveLength(0);
-    // The launcher lives beside the user's data and runs the bundled entry on the app's own Node.
-    const launcher = await NodeFSP.readFile(binary, "utf8");
-    expect(launcher).toContain("ELECTRON_RUN_AS_NODE=1");
-    expect(launcher).toContain(bundled);
-    expect((await NodeFSP.stat(binary)).mode & 0o111).not.toBe(0);
-  });
+      expect(binary).toBe(builderRuntimeBinaryPath(runtimeDir, platform));
+      expect(npm.calls).toHaveLength(0);
+      // The launcher lives beside the user's data and runs the bundled entry on the app's own Node.
+      const launcher = await NodeFSP.readFile(binary, "utf8");
+      expect(launcher).toContain("ELECTRON_RUN_AS_NODE=1");
+      expect(launcher).toContain(bundled);
+      expect((await NodeFSP.stat(binary)).mode & 0o111).not.toBe(0);
+    },
+  );
 
   it.skipIf(HostProcess.Platform.defaultValue() === "win32")(
     "offers only packaged rg when managed Pi has no search tool",
     async () => {
       const resources = NodePath.join(dir, "Builder's App", "Contents", "Resources");
-      const entry = bundledBuilderRuntimeEntry(resources, "darwin");
+      const entry = bundledBuilderRuntimeEntry(resources);
       if (!entry) throw new Error("Expected a packaged entry");
       const sdk = NodePath.join(
         resources,
@@ -180,7 +183,7 @@ describe("ensureBuilderRuntime", () => {
 
     const writeApp = async (location: string, options: { rg?: boolean; sdkArch?: string } = {}) => {
       const resources = NodePath.join(dir, location, "Contents", "Resources");
-      const entry = bundledBuilderRuntimeEntry(resources, "darwin");
+      const entry = bundledBuilderRuntimeEntry(resources);
       if (!entry) throw new Error("Expected a packaged entry");
       const sdk = sdkBin(resources, options.sdkArch);
       await NodeFSP.mkdir(NodePath.dirname(entry), { recursive: true });
@@ -306,15 +309,10 @@ describe("ensureBuilderRuntime", () => {
 });
 describe("bundledBuilderRuntimeEntry", () => {
   it("points at the runtime entry inside the app's Resources", () => {
-    expect(
-      bundledBuilderRuntimeEntry("/Applications/Agent-Native.app/Contents/Resources", "darwin"),
-    ).toBe(
+    expect(bundledBuilderRuntimeEntry("/Applications/Agent-Native.app/Contents/Resources")).toBe(
       `/Applications/Agent-Native.app/Contents/Resources/${BUILDER_RUNTIME_RESOURCE_DIR}/${BUILDER_RUNTIME_ENTRY}`,
     );
-    expect(bundledBuilderRuntimeEntry(undefined, "darwin")).toBeUndefined();
-    expect(bundledBuilderRuntimeEntry("", "darwin")).toBeUndefined();
-    // Only macOS carries the runtime today, so every other platform keeps the per-user install.
-    expect(bundledBuilderRuntimeEntry("/Resources", "win32")).toBeUndefined();
-    expect(bundledBuilderRuntimeEntry("/Resources", "linux")).toBeUndefined();
+    expect(bundledBuilderRuntimeEntry(undefined)).toBeUndefined();
+    expect(bundledBuilderRuntimeEntry("")).toBeUndefined();
   });
 });
