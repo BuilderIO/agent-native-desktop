@@ -9,7 +9,7 @@ const {
   rmSync,
   writeFileSync,
 } = require("node:fs");
-const { tmpdir } = require("node:os");
+const { platform, tmpdir } = require("node:os");
 const { join } = require("node:path");
 const { pathToFileURL } = require("node:url");
 const test = require("node:test");
@@ -172,3 +172,192 @@ test("each Desktop version pins the standalone editor archives without following
   assert.equal(first.figcraft.sha256, second.figcraft.sha256);
   assert.notEqual(first.photocraft.sha256, second.photocraft.sha256);
 });
+
+test("Windows team feed verifies x64 installer checksum, blockmap, and latest.yml", (t) => {
+  const root = mkdtempSync(join(tmpdir(), "team-win-feed-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const version = "0.2.2010";
+  const name = `Agent-Native-${version}-x64.exe`;
+  const input = join(root, "input");
+  mkdirSync(input);
+
+  const exeBytes = Buffer.from("synthetic-windows-nsis-installer-bytes");
+  const sha512 = createHash("sha512").update(exeBytes).digest("base64");
+  writeFileSync(join(input, name), exeBytes);
+  writeFileSync(join(input, `${name}.blockmap`), "blockmap-bytes");
+  writeFileSync(
+    join(input, "latest.yml"),
+    [
+      `version: ${version}`,
+      "files:",
+      `  - url: ${name}`,
+      `    sha512: ${sha512}`,
+      `    size: ${exeBytes.length}`,
+      `path: ${name}`,
+      `sha512: ${sha512}`,
+      "releaseDate: '2026-12-22T23:00:00.000Z'",
+      "",
+    ].join("\n"),
+  );
+
+  const assemble = (out) =>
+    execFileSync(
+      process.execPath,
+      [
+        "--experimental-strip-types",
+        join(__dirname, "assemble-team-windows.mjs"),
+        input,
+        out,
+        version,
+      ],
+      { stdio: "pipe" },
+    );
+
+  const out = join(root, "out");
+  assemble(out);
+  const base = new URL(`https://example.invalid/v${version}/`);
+  const info = parseUpdateInfo(readFileSync(join(out, "latest.yml"), "utf8"), "latest.yml", base);
+  assert.equal(info.version, version);
+  assert.equal(info.path, name);
+  assert.equal(info.sha512, sha512);
+  const resolved = resolveFiles(info, base);
+  assert.equal(resolved.length, 1);
+  assert.equal(findFile(resolved, "exe").info.url, name);
+  assert.deepEqual(readFileSync(join(out, name)), exeBytes);
+  assert.equal(readFileSync(join(out, `${name}.blockmap`), "utf8"), "blockmap-bytes");
+
+  // Tampered installer bytes must be rejected before publish.
+  writeFileSync(join(input, name), Buffer.from("tampered-windows-nsis-installer-bytes!"));
+  assert.throws(() => assemble(join(root, "tampered")), /Size or digest mismatch/);
+  writeFileSync(join(input, name), exeBytes);
+
+  // Missing or empty blockmap must be rejected.
+  writeFileSync(join(input, `${name}.blockmap`), "");
+  assert.throws(() => assemble(join(root, "empty-blockmap")), /Missing or empty blockmap/);
+  writeFileSync(join(input, `${name}.blockmap`), "blockmap-bytes");
+
+  // Stale manifest version must be rejected.
+  const latestPath = join(input, "latest.yml");
+  writeFileSync(latestPath, readFileSync(latestPath, "utf8").replace(version, "0.2.2009"));
+  assert.throws(() => assemble(join(root, "stale")), /0\.2\.2009/);
+});
+
+test(
+  "Windows release attach publishes latest.yml only after installer and blockmap digests verify",
+  { skip: platform() === "win32" },
+  (t) => {
+    const root = mkdtempSync(join(tmpdir(), "team-win-attach-"));
+    t.after(() => rmSync(root, { recursive: true, force: true }));
+    const runNumber = "2011";
+    const version = `0.2.${runNumber}`;
+    const tag = `v${version}`;
+    const exeName = `Agent-Native-${version}-x64.exe`;
+    const blockmapName = `${exeName}.blockmap`;
+
+    const releaseDir = join(root, "release");
+    mkdirSync(releaseDir);
+    const exeBytes = Buffer.from("verified-exe-payload");
+    const blockmapBytes = Buffer.from("verified-blockmap-payload");
+    const manifestBytes = Buffer.from(`version: ${version}\npath: ${exeName}\n`);
+    writeFileSync(join(releaseDir, exeName), exeBytes);
+    writeFileSync(join(releaseDir, blockmapName), blockmapBytes);
+    writeFileSync(join(releaseDir, "latest.yml"), manifestBytes);
+
+    const binDir = join(root, "bin");
+    mkdirSync(binDir);
+    const statePath = join(root, "gh-state.json");
+    const ghPath = join(binDir, "gh");
+    writeFileSync(
+      ghPath,
+      `#!${process.execPath}
+const fs = require("node:fs");
+const path = require("node:path");
+const crypto = require("node:crypto");
+const statePath = process.env.FAKE_GH_STATE;
+const state = JSON.parse(fs.readFileSync(statePath, "utf8"));
+const args = process.argv.slice(2);
+if (args[0] === "api") {
+  process.stdout.write(JSON.stringify({ draft: state.draft, assets: state.assets }));
+  process.exit(0);
+}
+if (args[0] === "release" && args[1] === "upload") {
+  const filePath = args[3];
+  const name = path.basename(filePath);
+  state.uploads.push(name);
+  if (state.failUpload === name) {
+    fs.writeFileSync(statePath, JSON.stringify(state));
+    process.exit(1);
+  }
+  const bytes = fs.readFileSync(filePath);
+  const digest = state.corruptDigest === name
+    ? "sha256:" + "0".repeat(64)
+    : "sha256:" + crypto.createHash("sha256").update(bytes).digest("hex");
+  state.assets = state.assets.filter((a) => a.name !== name);
+  state.assets.push({ name, state: "uploaded", digest });
+  fs.writeFileSync(statePath, JSON.stringify(state));
+  process.exit(0);
+}
+process.exit(2);
+`,
+      { mode: 0o755 },
+    );
+
+    const runAttach = (initialState) => {
+      writeFileSync(
+        statePath,
+        JSON.stringify({ draft: false, assets: [], uploads: [], ...initialState }),
+      );
+      let ok = true;
+      try {
+        execFileSync(
+          "bash",
+          [
+            join(__dirname, "attach-windows-team-release.sh"),
+            "BuilderIO/agent-native-desktop-releases",
+            tag,
+          ],
+          {
+            cwd: root,
+            stdio: "pipe",
+            env: {
+              ...process.env,
+              PATH: `${binDir}:${process.env.PATH}`,
+              GITHUB_RUN_NUMBER: runNumber,
+              FAKE_GH_STATE: statePath,
+            },
+          },
+        );
+      } catch {
+        ok = false;
+      }
+      return { ok, state: JSON.parse(readFileSync(statePath, "utf8")) };
+    };
+
+    // Happy path: installer + blockmap upload first, then latest.yml.
+    const happy = runAttach({});
+    assert.equal(happy.ok, true);
+    assert.deepEqual(happy.state.uploads, [exeName, blockmapName, "latest.yml"]);
+
+    // Idempotent retry: all matching assets already uploaded -> zero re-uploads.
+    const retry = runAttach({ assets: happy.state.assets });
+    assert.equal(retry.ok, true);
+    assert.deepEqual(retry.state.uploads, []);
+
+    // Draft release: refuses without uploading anything.
+    const draft = runAttach({ draft: true });
+    assert.equal(draft.ok, false);
+    assert.deepEqual(draft.state.uploads, []);
+
+    // Corrupted installer digest on GitHub: latest.yml must NEVER be uploaded.
+    const badExeDigest = runAttach({ corruptDigest: exeName });
+    assert.equal(badExeDigest.ok, false);
+    assert.deepEqual(badExeDigest.state.uploads, [exeName, blockmapName]);
+    assert.equal(badExeDigest.state.uploads.includes("latest.yml"), false);
+
+    // Failed blockmap upload: latest.yml must NEVER be uploaded.
+    const badBlockmap = runAttach({ failUpload: blockmapName });
+    assert.equal(badBlockmap.ok, false);
+    assert.deepEqual(badBlockmap.state.uploads, [exeName, blockmapName]);
+    assert.equal(badBlockmap.state.uploads.includes("latest.yml"), false);
+  },
+);

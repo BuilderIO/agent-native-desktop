@@ -790,6 +790,58 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
     ),
   );
 
+  it.effect(
+    "configures the Windows NSIS GitHub update feed only when T3CODE_DESKTOP_UPDATE_REPOSITORY is set",
+    () =>
+      Effect.gen(function* () {
+        const withoutFeed = yield* createBuildConfig(
+          "win",
+          "nsis",
+          "0.2.2008",
+          false,
+          false,
+          undefined,
+          undefined,
+        ).pipe(
+          Effect.provide(
+            ConfigProvider.layer(
+              ConfigProvider.fromEnv({
+                env: { GITHUB_REPOSITORY: "BuilderIO/agent-native-desktop" },
+              }),
+            ),
+          ),
+        );
+        assert.isNull(withoutFeed.publish);
+
+        const withFeed = yield* createBuildConfig(
+          "win",
+          "nsis",
+          "0.2.2008",
+          false,
+          false,
+          undefined,
+          undefined,
+        ).pipe(
+          Effect.provide(
+            ConfigProvider.layer(
+              ConfigProvider.fromEnv({
+                env: {
+                  GITHUB_REPOSITORY: "BuilderIO/agent-native-desktop",
+                  T3CODE_DESKTOP_UPDATE_REPOSITORY: "BuilderIO/agent-native-desktop-releases",
+                },
+              }),
+            ),
+          ),
+        );
+        assert.deepEqual(withFeed.publish, {
+          provider: "github",
+          owner: "BuilderIO",
+          repo: "agent-native-desktop-releases",
+          releaseType: "release",
+        });
+      }),
+  );
+
   it.effect("packages every platform with Node inspector flags off and run-as-Node left on", () =>
     Effect.gen(function* () {
       const fuses = (platform: "mac" | "linux" | "win", target: string, signed: boolean) =>
