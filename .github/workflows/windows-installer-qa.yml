@@ -1,0 +1,32 @@
+name: Windows public installer QA
+
+on: workflow_dispatch
+
+permissions:
+  contents: read
+
+concurrency: windows-installer-qa
+
+jobs:
+  installer:
+    runs-on: windows-2025
+    timeout-minutes: 25
+    steps:
+      - name: Get the public QA script at the dispatched commit
+        shell: pwsh
+        run: |
+          Invoke-WebRequest "https://raw.githubusercontent.com/$env:GITHUB_REPOSITORY/$env:GITHUB_SHA/.github/scripts/windows-installer-qa.ps1" -OutFile qa.ps1
+          ./qa.ps1 Start
+
+      - name: Publish the pre-login window as soon as it is ready
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: windows-first-launch
+          path: C:/ProgramData/DesktopQA/welcome.png
+          if-no-files-found: error
+          retention-days: 3
+
+      - name: Check handoff, Store, restart, upgrade and removal
+        if: always()
+        shell: pwsh
+        run: ./qa.ps1 Results
