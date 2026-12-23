@@ -1,6 +1,8 @@
+import videos from "../../../../../agent-native/upstream/packages/mods/desktop/store/store-mod-videos.json";
+import type { StoreClip } from "./StoreVideo";
 import { staticEditorListings } from "./developerToolsCatalog";
 import compareResults from "../../../../../agent-native/upstream/mods/dbeaver/dbeaver-compare-results/mod.json";
-import { packageForPatch, sourcePackages } from "@agent-native/shell/sourcePackages";
+import { packageForPatch, desktopSourcePackages } from "@agent-native/shell/sourcePackages";
 import keyboard from "../../../../../agent-native/upstream/mods/mailspring/keyboard-triage/mod.json";
 import smartFollowups from "../../../../../agent-native/upstream/mods/mailspring/mailspring-smart-followups/mod.json";
 import copyMermaid from "../../../../../agent-native/upstream/mods/dbeaver/dbeaver-copy-mermaid/mod.json";
@@ -31,7 +33,7 @@ const artwork = import.meta.glob<string>("./mod-promo/*.{svg,webp}", {
 });
 
 const packageMedia = import.meta.glob<string>(
-  "../../../../../agent-native/upstream/mods/*/*/assets/*.{svg,webp,png,jpg,jpeg}",
+  "../../../../../agent-native/upstream/mods/*/*/assets/*.{svg,webp,png,jpg,jpeg,mp4}",
   {
     eager: true,
     query: "?url",
@@ -47,9 +49,10 @@ const packaged = new Map<
     summary: string;
     description: string;
     screenshots: string[];
+    video?: string;
     metadata: object;
   }
->(Object.values(sourcePackages).map(({ manifest }) => [manifest.id, manifest]));
+>(desktopSourcePackages.map(({ manifest }) => [manifest.id, manifest]));
 packaged.set("mailspring-palette", keyboard);
 packaged.set(smartFollowups.id, smartFollowups);
 packaged.set(splitInbox.id, splitInbox);
@@ -728,6 +731,17 @@ const galleryFrames = new Map<string, readonly [string, ...number[]]>([
   ["merge-review-draft-tray", ["merge-review-draft-tray", 1]],
   ["local-assistant-mentions", ["local-assistant-mentions", 0]],
 ]);
+
+const clips: Record<string, StoreClip & { id: string }> = videos;
+const videoSizes = new Map(Object.values(clips).map((clip) => [clip.id, clip]));
+
+export function modVideo(id: string): StoreClip | undefined {
+  const manifest = packaged.get(keyFor(id) ?? id);
+  if (!manifest?.video) return;
+  const src = asset(manifest, manifest.video);
+  const size = videoSizes.get(manifest.id);
+  return src && size ? { src, width: size.width, height: size.height } : undefined;
+}
 
 export function modImages(id: string): readonly string[] {
   const key = keyFor(id);

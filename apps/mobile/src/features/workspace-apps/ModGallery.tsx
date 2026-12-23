@@ -1,4 +1,3 @@
-import { useOpenEditor } from "./useOpenEditor";
 import { Menu } from "../../components/ui/Menu";
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { LABS_WORKSPACE_ID } from "@agent-native/shell/appProfile";
@@ -13,7 +12,6 @@ import split from "../../../assets/mods/split.png";
 import dock from "../../../assets/mods/dock.png";
 import feed from "../../../assets/mods/feed.png";
 import follow from "../../../assets/mods/follow.png";
-import photo from "../../../assets/mods/photo.png";
 import sidebar from "../../../assets/mods/sidebar.png";
 import picker from "../../../assets/mods/picker.png";
 import { usePairedMacs, useMacHandoff } from "../mac-handoff/macHandoffState";
@@ -22,24 +20,10 @@ import { AppText as Text } from "../../components/ui/AppText";
 import { Button } from "../../components/ui/Button";
 import { MacHandoffModsSection } from "../mac-handoff";
 import { AppArtwork } from "./AppArtwork";
-import { editors, type LauncherApps } from "./launcherEditors";
 
-export function ModGallery({
-  searchField,
-  query,
-  apps,
-  disabled,
-  add,
-}: {
-  searchField: ReactNode;
-  query: string;
-  apps: LauncherApps;
-  disabled: boolean;
-  add: (id: string) => Promise<boolean>;
-}) {
+export function ModGallery({ searchField, query }: { searchField: ReactNode; query: string }) {
   const gt = useGT();
   const navigation = useNavigation();
-  const openEditor = useOpenEditor();
   const ideas = [
     {
       id: "figcraft",
@@ -129,14 +113,6 @@ export function ModGallery({
       title: gt`Split Reading Pane`,
       summary: gt`Read a message beside your inbox.`,
     },
-    ...editors.map((editor) => ({
-      key: editor.id,
-      app: editor.id,
-      name: editor.name,
-      art: photo,
-      title: gt`Reference photo`,
-      summary: gt`Keep a photo beside your canvas.`,
-    })),
   ];
   const appNames = new Map<string, string>([["all", gt`All apps`]]);
   for (const feature of features)
@@ -192,7 +168,6 @@ export function ModGallery({
       ) : null}
       <View>
         {visible.map((f) => {
-          const local = editors.some((e) => e.id === f.app);
           return (
             <View
               key={f.key}
@@ -220,27 +195,13 @@ export function ModGallery({
                   <Text className="text-sm text-foreground-muted">{f.summary}</Text>
                 </View>
               </Pressable>
-              {local ? (
-                <Button
-                  size="compact"
-                  tone="secondary"
-                  disabled={disabled}
-                  label={apps[f.app] ? gt`Open` : gt`Get`}
-                  accessibilityLabel={gt`Open reference photos in ${{ name: f.name }}`}
-                  onPress={async () => {
-                    if (apps[f.app] || (await add(f.app)))
-                      openEditor({ id: f.app, reference: true });
-                  }}
-                />
-              ) : (
-                <Button
-                  size="compact"
-                  tone="secondary"
-                  label={gt`View`}
-                  accessibilityLabel={gt`About ${{ name: f.title }}`}
-                  onPress={() => setOpened(f.key)}
-                />
-              )}
+              <Button
+                size="compact"
+                tone="secondary"
+                label={gt`View`}
+                accessibilityLabel={gt`About ${{ name: f.title }}`}
+                onPress={() => setOpened(f.key)}
+              />
             </View>
           );
         })}
@@ -267,11 +228,9 @@ export function ModGallery({
             </View>
             <Text className="text-base text-foreground">{detail.summary}</Text>
             <Text className="text-sm text-foreground-muted">
-              {editors.some((e) => e.id === detail.app)
-                ? gt`Open the photo panel in ${{ app: detail.name }} to choose a picture. Getting the app adds it to My Apps.`
-                : detail.app === "t3"
-                  ? gt`On your Mac, open T3 Code in Agent-Native and check Mods for this feature. Availability depends on the version installed.`
-                  : gt`In Agent-Native on your Mac, open Mod Store and choose ${{ app: detail.name }} to review or manage this feature.`}
+              {detail.app === "t3"
+                ? gt`On your Mac, open T3 Code in Agent-Native and check Mods for this feature. Availability depends on the version installed.`
+                : gt`In Agent-Native on your Mac, open Mod Store and choose ${{ app: detail.name }} to review or manage this feature.`}
             </Text>
           </ScrollView>
         </Sheet>

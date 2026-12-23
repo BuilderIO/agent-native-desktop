@@ -12070,13 +12070,11 @@
   "2b9745f9017f252d": "Mantén pulsado para copiar el ID de traza",
   "ce40c21be0818962": "Copia el ID de traza",
   "c084c4ddc415080e": ["Copiar ID de traza ", ["traceId"]],
+  "38d544cf45408207": "Copia primero el enlace de vinculación en tu Mac.",
   "5cfe84c84ebab779": ["Conectar con ", ["environment"]],
   "847a9bad1aea0202": "Conectar Mac",
-  "063bcb497a48e505": [
-    "Crea un código de emparejamiento en ",
-    ["environment"],
-    ", en sus Ajustes → Compartir y acceso o con `t3 auth pairing create`, e introdúcelo aquí."
-  ],
+  "e1cdc6dc6cf969d1": "Pegar enlace",
+  "fe6826d61a87f949": "En tu Mac, abre Ajustes → Compartir y acceso → Vincular móvil (QR).",
   "bd1a0d4b7f1a6eee": "Toca para escanear QR",
   "230a7de3117292db": "O usa el relay gestionado",
   "5883004554464d02": "Cerrar entornos",
@@ -12144,6 +12142,19 @@
     },
     " para añadir uno."
   ],
+  "6421a8789b798688": "Mac",
+  "71e5b4f37d14c52f": ["Conectado a ", ["mac"]],
+  "1fbb1cc60de1ebc6": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " app añadida a Inicio"],
+        "other": [["count"], " apps añadidas a Inicio"]
+      }
+    ]
+  ],
+  "907de9f469b12dc4": ["No hay apps guardadas en ", ["mac"]],
   "b745d481a18e6108": "Desactivado",
   "c0c0088eed04bdaa": "Mantiene las solicitudes al control de versiones en este entorno.",
   "66767f7dc1521327": "Leer PR",
@@ -12362,60 +12373,6 @@
   "94085cbbb38a0351": "Ensanchar panel",
   "d80ba0b64baf79e6": "Estrechar panel",
   "8451b629b604f32b": [["width"], " puntos de ancho"],
-  "3b2a500721d57e16": "Mac offline",
-  "e944e71722daa1b9": [["mac"], " is offline for ", ["name"]],
-  "3d1f013bdf212048": ["Read-only access on ", ["mac"], " for ", ["name"]],
-  "30bebb62c9a67ac7": "Approve on Mac",
-  "bb13948928f4ce11": "Installing…",
-  "0b8c8180d435d180": [["name"], " status on ", ["mac"]],
-  "8a104b9d981a9afa": ["Mac options for ", ["name"]],
-  "c9d64f56d5ae2994": ["Update on ", ["mac"]],
-  "3ea3aff691decdbe": ["Roll back to v", ["version"]],
-  "0e200d1cc88683b1": ["Roll back on ", ["mac"]],
-  "bb0e1e7f9a6f2568": "Install on Mac",
-  "4addf1fa7df2843d": ["Install ", ["name"], " on ", ["mac"]],
-  "2c2bcd32225ccd34": ["Install ", ["name"], " on Mac"],
-  "6330c1ef7cdb390d": ["Waiting for approval on ", ["mac"], "…"],
-  "3e643a517d9bc276": "Cancel request",
-  "d709f5b9ca38b7d9": "Enviando…",
-  "2a91e3d206fbd6e7": "Request install",
-  "551fda2d69cea3d9": "On Mac",
-  "38dd122b2bc83b02": [
-    "Destination: ",
-    {
-      "i": 1,
-      "v": "v"
-    }
-  ],
-  "4406947b3346ddb3": [
-    "Request the verified ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " desktop package on",
-    " ",
-    {
-      "i": 2,
-      "v": "v"
-    },
-    "."
-  ],
-  "f2acc5ca60d8c1c8": [
-    "Your Mac will show a confirmation prompt first. Nothing downloads or installs until you approve it on ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    "."
-  ],
-  "01fed3efb22f8996": [
-    "Verified catalog release: v",
-    {
-      "i": 1,
-      "v": "v"
-    }
-  ],
   "5b86c6622ceacde4": ["Connected · Requests require approval on ", ["name"]],
   "bcc3365d7f6f1a18": ["Offline · Reconnect ", ["name"], " to send requests"],
   "107c16bf8c0c5b1a": "Read-only access · Grant maintain permission to send requests",
@@ -12467,6 +12424,13 @@
   "5c174688fdb31c00": "Installed",
   "5a369adb9cc2674b": ["Review ", ["name"]],
   "0661e05668bb6a59": "Keep on Mac",
+  "38dd122b2bc83b02": [
+    "Destination: ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
   "5a074f1fdbcd1ae6": [
     "Review the source changes built on ",
     {
@@ -14170,6 +14134,7 @@
   "3156e97be5954f86": "Worktree actual",
   "f7f2709e6c390635": "No se pudo cambiar de máquina",
   "432b9348e3be0d06": "El servidor no pudo preparar el triaje.",
+  "d709f5b9ca38b7d9": "Enviando…",
   "55122b5dbc32e6d1": "Falló la detección de proveedores.",
   "346e42415ac6d374": "No se muestra la salida anterior",
   "fcbb0fb807f28ffe": "Mostrar cuenta del proveedor",
@@ -14547,11 +14512,12 @@
   ],
   "02a5376afa763971": "Hold for options or to unpin",
   "2c9b8a28d8974143": "Hold for options or to pin",
-  "419de5da15a91b17": ["Abrir desde ", ["mac"]],
   "3f8a6017164af18e": "Open in new chat",
   "ebf883dc6ab72137": "Unpin from dock",
   "356d864a1f997b6a": "Pin to dock",
   "da160fc1ca06fab5": ["Close ", ["name"]],
+  "d779664d2aa5377e": "Quitar del inicio",
+  "81490767c86cff16": "Eliminar datos",
   "022976bde5e2a797": "Chat with Agent Native",
   "5d951bbad16901a1": "Pinned",
   "bcb00bd7666d08a8": "App Store",
@@ -14563,10 +14529,8 @@
   "1eefafbffc5e7a98": "Workspace options",
   "2c5c798252f91fdc": "Añadir",
   "5ccd713d34a867e7": "Conectar Mac",
-  "0fd2a776f982d904": "No hay apps coincidentes",
-  "b67dfd6af7548dc9": "Fijadas",
   "01416bb848c1cf28": "Apps del espacio de trabajo",
-  "3add8ca744ec0240": "Mantén pulsado para opciones",
+  "0fd2a776f982d904": "No hay apps coincidentes",
   "db633e29cf0a04f1": ["Open chat about ", ["name"]],
   "9dc6404c3b7563cd": "Tap or swipe up to open the chat drawer",
   "41e0c4da9a0a6f4d": ["Return to ", ["name"]],
@@ -14583,32 +14547,29 @@
   "bce47abc3e36d769": "workspace.example.com",
   "21eaa6918256b886": "URL del espacio de trabajo",
   "5e789c75a139ab8b": "Conecta otro espacio de trabajo de Agent-Native para fijar y abrir sus apps aquí.",
-  "e2a21164690a616e": ["Open featured ", ["name"]],
-  "489af89c5db01745": ["Get featured ", ["name"]],
-  "259382b4a469592b": "Sketch a diagram",
-  "90095414d9024c38": "Paint with pixels",
-  "972fc971bc2e0b11": "Get",
   "4859576b444047c7": "Collapse chat sidebar",
   "32c32aa9d218981f": "Chat width",
   "17b5f58316a94ae4": "Drag to resize the chat and app panes",
   "eda197c06cd9bd6f": "Expand chat sidebar",
   "c45458479459e3f9": "Chat",
-  "b3f09d69a1daacb0": ["Open source ", ["product"], " alternative"],
-  "3b7e50ea8796cf82": "Usar la app del Mac",
-  "2e2d8880065f5a95": ["Options for ", ["name"]],
-  "62b19bd79422ad9b": "Show reference photo",
-  "ec34d6eab9e1b45f": "Hide composition guides",
-  "642938ba3fc1af6c": "Show composition guides",
-  "ebf7007a6653e14c": "Remove from My Apps",
-  "5c02c62cb17ed78a": ["Get ", ["name"]],
+  "972fc971bc2e0b11": "Get",
   "a8a9cf4dbacb6fa0": ["About ", ["name"]],
-  "180a160f89d51b43": "Source",
-  "fa3b3d7b0c1d6e33": ["View ", ["name"], " source"],
-  "c448440b143b07b4": "No se pudieron guardar los cambios.",
-  "635a7e494304c61d": "T3 Code’s web app. Connect separately. Agent-Native is independent of T3 Tools.",
-  "4bbd2b8d9dc7a52e": "On desktop",
-  "ef3d9b75bceabd87": "Tap an app for details and available Mac actions.",
-  "6421a8789b798688": "Mac",
+  "5c02c62cb17ed78a": ["Get ", ["name"]],
+  "72c6b7436463f88a": "Sitio web",
+  "878eae246e352333": "Personalizar en el Mac",
+  "dc886c77d4c77894": ["Personaliza ", ["app"], " para poder abrirla en mi teléfono."],
+  "3d02c6329aaf287b": ["¿Eliminar los datos de ", ["name"], "?"],
+  "9166a7443dd593f8": [
+    "Se cerrará la app y se eliminarán de este iPhone sus datos de ",
+    ["mac"],
+    "."
+  ],
+  "8c8a2c8570dba618": "No se pudieron eliminar los datos",
+  "1e4b44be4e81ee20": ["Tuya, en ", ["mac"]],
+  "71acbda0b25b2a9b": ["Tuya, en ", ["count"], " Mac"],
+  "0bf804ce72ff4110": ["En ", ["mac"], ", sin personalizar"],
+  "0d16a3caca1dd1e2": "Necesita tu Mac",
+  "2da9f3eb5fee0f6a": "No hay apps que coincidan",
   "b6579076a5d41923": "Opciones de la app",
   "5b9d2f4c639a9e30": "Editar app",
   "0ab0dcc4d0c4451a": [
@@ -14616,46 +14577,19 @@
     ["id"],
     ") guardada en este Mac. Conserva mis cambios y deja que la pruebe antes de guardar. Quiero…"
   ],
-  "8cebee73295209b1": ["Could not load ", ["name"], ". Check your connection and try again."],
-  "2be7b3ce90776ac4": "Reference photo",
-  "44b35526644a4fe0": "Replace",
-  "77d9e951f0a09737": "Choose photo",
-  "cedfef2c133c1398": "Hide reference photo",
-  "a03fa3af38e415e1": "Could not open that photo. Try another image.",
-  "e020fb9981e77c3f": "Reference photo",
-  "98c96e7221eee97d": [
-    "Busca mi copia guardada de ",
-    ["app"],
-    " en Agent Native en este Mac y ayúdame a abrirla en mi teléfono. Mantén mis cambios en privado. Si no la encuentras, detente antes de instalar o sustituir nada."
-  ],
-  "a88a5f313dac798f": "Guardada",
-  "8fa41173a4d5f590": ["Activa el túnel de vista previa en ", ["mac"], " para abrir apps aquí."],
-  "06129d1522933cf8": "Conectar con Agent Native",
-  "5b9d88836aabd696": "Sin copia guardada",
-  "b80572d434e56793": "Preguntar al Mac",
-  "7825e9061a305487": ["Elige el Mac donde guardaste ", ["app"], " en Agent Native."],
-  "8b673caa979158e8": "Elegir Mac",
-  "892ee24faa946a84": [
-    ["mac"],
-    " no tiene conexión. Abre Agent Native en tu Mac para volver a conectarte."
-  ],
-  "733fd7cc91984c24": ["Este dispositivo necesita acceso completo a ", ["mac"], "."],
-  "c1cac304344a82cc": ["No se pudo abrir ", ["app"], " en ", ["mac"], "."],
-  "c5ec0ef5eb56ed72": [
-    "Consulta los paneles con la cuenta de PostHog de ",
-    ["mac"],
-    ". Mantén el Mac conectado."
-  ],
-  "77d43003a8091481": [
-    "Usa tus mods guardados y trabaja en los proyectos de Agent Native T3 de tu Mac. Mantén ",
-    ["mac"],
-    " en línea."
-  ],
-  "25793746b253452f": [
-    "Abre siempre la última versión de ",
-    ["mac"],
-    ". Tu Mac debe estar en línea. Los documentos se quedan en este dispositivo."
-  ],
+  "e68b41fb92202d65": ["Personaliza ", ["app"], " en ", ["mac"]],
+  "174ab75bd8c2010d": ["Configura ", ["app"], " en tu Mac"],
+  "e2fb6bd0e9efaa9a": [["app"], " necesita tu Mac"],
+  "bc6de13ac94a65ad": "Abrir sitio web",
+  "afe3714cb6e2771c": ["No se pudo abrir ", ["app"]],
+  "5182978cb1a9fe4d": ["Conectando con ", ["mac"]],
+  "a6d2285a65c17a53": [["mac"], " está sin conexión"],
+  "495a97872cb0c4e3": [["app"], " se abre desde él."],
+  "663451631ccb38fa": "Se necesita acceso completo",
+  "faf03f694959879c": ["Vuelve a vincular con acceso completo a ", ["mac"], "."],
+  "52ccbdc964c59771": ["El acceso a apps está desactivado en ", ["mac"]],
+  "b60b6d0b45f6d796": "Actívalo en Ajustes → Compartir y acceso.",
+  "9a5ed3c132e70788": ["Ya no está en ", ["mac"]],
   "0717d99a468076ac": "Classic toolbar",
   "66454f7aa5a0bc86": "Move tools to the top and fit more layers in the sidebar.",
   "de6e698b8bd516b3": "In FigCraft, dock the toolbar above the canvas and make layer rows more compact. Keep flyouts, shortcuts and undo working. Show me a preview before keeping the change.",
@@ -14682,17 +14616,10 @@
   "ce07accfc1c2b144": "Point to a page element in chat.",
   "10a8893378cae804": "Split Reading Pane",
   "8851c36ee082790c": "Read a message beside your inbox.",
-  "0158adb7c61ff527": "Keep a photo beside your canvas.",
   "595df00378d3b381": ["View ", ["name"], " for ", ["app"]],
-  "2966bb49f354e3cb": ["Open reference photos in ", ["name"]],
   "559b9c2584333c37": "View",
   "b2f850b0f048198d": "Create a mod",
   "30f22dbc3cb338fd": ["Requires ", ["app"]],
-  "c4993b6f7a05a395": [
-    "Open the photo panel in ",
-    ["app"],
-    " to choose a picture. Getting the app adds it to My Apps."
-  ],
   "0db634bbe07785d9": "On your Mac, open T3 Code in Agent-Native and check Mods for this feature. Availability depends on the version installed.",
   "c25acd49aab849ff": [
     "In Agent-Native on your Mac, open Mod Store and choose ",
@@ -14712,35 +14639,12 @@
       "v": "v"
     }
   ],
-  "cf45c0343eb0a938": "Customize the code editor and agent workspace.",
-  "9cd20edcdbcc5129": "Edit code in a native GPU-accelerated editor with an isolated profile.",
-  "5c5554fd057e4504": "Run a fast native macOS terminal with an isolated Agent-Native config.",
-  "fe902d01546a2340": "Write and organize notes and docs on this Mac.",
-  "29a933ca9b65c390": "Browse and query databases.",
-  "e5e2509c07a3e9c9": "Edit video on a timeline and play it back on your device.",
-  "f05de6d5a9b055e7": "Compose, sequence and mix music in a free open-source multitrack digital audio workstation.",
-  "857ddbca720f51d3": "Write sheet music, arrange full scores and audition parts on an Apple silicon Mac.",
-  "d80e7627f50d1fd3": "Sketch melodies and arrange music in a piano roll sequencer on an Apple silicon Mac.",
-  "7063de5c0d5d11ec": "Edit multitrack audio offline in an isolated workspace on an Apple silicon Mac.",
-  "d0ccdcec7a1c5fc9": "Review and annotate a local Markdown plan.",
-  "b17102604b5b2d5d": "Connect your own AI provider and let OpenCode work on a local project.",
-  "9ddc894c7a042de8": "Capture quick notes and thoughts in a private notebook on this Mac.",
-  "d1062a53e7ecdb2e": "Open-source VS Code editor powered by code-server, with a built-in terminal, Git and Open VSX extensions.",
-  "367a85e8e9aebd60": "Build spreadsheets that save on this Mac and ask your agent about selected cells.",
-  "c3f0b81a68f7f536": "Run a private local OpenClaw agent workspace and Control UI on this Mac.",
-  "85fb9f6d4c197fb0": "Keep folders in step with your other devices, privately and only once you choose to connect one.",
-  "63f0c3b3741fe46c": "Chat with AI models you connect, in a private workspace on this Mac.",
-  "3ce171366a69e180": "Build image workflows from nodes, running on this Mac.",
-  "fdcad2f9ffc5f753": "Turn Markdown outlines into interactive mind maps.",
-  "ae417d61f9069537": "Trim clips and arrange video, audio and titles on a timeline.",
-  "960e105acc7d9e10": "Turn text into flowcharts and sequence diagrams.",
-  "05588903b1dc7fc1": "Plan tasks, block out time and track what you finish.",
-  "603c07a83086e022": "Compress images and compare quality side by side.",
-  "608c611f3f8d2335": "Explore the public news dashboard. Settings reset on close.",
-  "fa65563981d4e126": "Explore JSON as an interactive graph.",
-  "c949dff0c9df3f02": "Write Markdown with a live preview.",
-  "7175ea41c6aebe48": "Draw vector icons and edit SVG files.",
-  "5fe4eb6e6d55e657": "Render DOT graphs and export diagrams.",
+  "8d855dcfb8a1b82b": "Dibuja y haz bocetos",
+  "546920383628f66d": "Pintura clásica",
+  "2cc380c50fdc7a2c": "Agent-Native es independiente de T3 Tools.",
+  "862c2306f2d3f242": "T3 Code usa los proyectos que hay en él.",
+  "107163ab663a4a4c": "Usa el inicio de sesión de tu Mac.",
+  "f1c9a4b9f1c0892f": "¿Qué Mac?",
   "f7ec047b62e463f1": "The pane request was invalid.",
   "ffafad70429ffc1d": "Forward",
   "c20f72eb26140287": "Search or enter website",

@@ -3,7 +3,6 @@ import type { EnvironmentId, PhoneApp } from "@t3tools/contracts";
 
 export type EditorTarget = {
   readonly id: string;
-  readonly reference?: boolean;
   readonly macApp?: PhoneApp;
   readonly macId?: EnvironmentId;
 };

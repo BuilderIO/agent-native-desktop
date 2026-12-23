@@ -1,42 +1,36 @@
 import { EnvironmentId } from "@t3tools/contracts";
+import { RegistryContext } from "@effect/atom-react";
+import { AtomRegistry } from "effect/reactivity";
 import { act, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vite-plus/test";
 import type { AppBarProps } from "../../components/ui/AppBar.types";
 import type { ButtonProps } from "../../components/ui/Button";
-import type { Preferences } from "../../persistence/mobile-preferences";
-import { catalogEditors, LauncherCatalog, type LauncherTab } from "./LauncherCatalog";
+import type { StoredPreferencesJson } from "../../persistence/mobile-database";
+import { fileChecks } from "./phoneAppFiles";
+import { LauncherCatalog } from "./LauncherCatalog";
 import { editorApp } from "./editorCompanion";
 import { getAppBackgroundColor, hasDarkStatusBackground } from "./appViewSurface";
-import { LauncherEditor, LauncherEditorScreen } from "./LauncherEditorScreen";
+import { LauncherEditorScreen } from "./LauncherEditorScreen";
 
-const { navigate, webView, mockMacHandoff } = vi.hoisted(() => ({
+const { navigate, webView, mockMacHandoff, storage } = vi.hoisted(() => ({
+  storage: {
+    unreadable: false,
+    dropWrite: false,
+    stored: undefined as StoredPreferencesJson | undefined,
+  },
   navigate: vi.fn(),
   webView: vi.fn(),
   mockMacHandoff: {
+    version: vi.fn(),
+    keep: vi.fn(),
     open: vi.fn(),
-    select: vi.fn(),
+    close: vi.fn(),
+    retry: vi.fn(),
     ask: vi.fn(),
+    online: true,
+    paired: true,
     phoneApps: [] as Array<{ id: string; name: string; version: string }>,
-    destinations: [] as Array<{
-      readonly environmentId: string;
-      readonly name: string;
-      readonly online: boolean;
-      readonly connectionPhase: string;
-      readonly supportsHandoff: boolean;
-      readonly canOperate: boolean;
-      readonly availability: "ready" | "offline" | "read_only" | "unsupported";
-    }>,
-    selectedDestination: null as {
-      readonly environmentId: string;
-      readonly name: string;
-      readonly online: boolean;
-      readonly connectionPhase: string;
-      readonly supportsHandoff: boolean;
-      readonly canOperate: boolean;
-      readonly availability: "ready" | "offline" | "read_only" | "unsupported";
-    } | null,
-    requestAppInstall: vi.fn().mockResolvedValue(null),
   },
 }));
 vi.mock("../prompt-links/newTaskPromptLink", () => ({ openMacAppTask: mockMacHandoff.ask }));
@@ -49,25 +43,51 @@ vi.mock("../../components/ui/useControlTheme", () => ({
 vi.mock("./launcherEnabled", () => ({ launcherEnabled: true }));
 vi.mock("expo-secure-store", () => ({}));
 vi.mock("../../lib/runtime", async () => {
-  const { Effect, Layer } = await import("effect");
-  const { MobilePreferencesStore } = await import("../../persistence/mobile-preferences");
-  let prefs: Preferences = { launcherApps: { solidcraft: "guides" } };
+  const { Effect, Layer, Option } = await import("effect");
+  const { layer } = await import("../../persistence/mobile-preferences");
+  const { MobileDatabase } = await import("../../persistence/mobile-database");
+  const { MobileSecureStorage, MobileSecureStorageError } =
+    await import("../../persistence/mobile-secure-storage");
   return {
-    layer: Layer.mock(MobilePreferencesStore, {
-      load: Effect.sync(() => prefs),
-      update: (transform) =>
-        Effect.sync(() => {
-          prefs = { ...prefs, ...transform(prefs) };
-          return prefs;
-        }),
-    }),
+    layer: layer.pipe(
+      Layer.provide(
+        Layer.merge(
+          Layer.mock(MobileDatabase, {
+            loadPreferencesJson: Effect.sync(() => Option.fromNullishOr(storage.stored)),
+            savePreferencesJson: (payload, updatedAt) =>
+              Effect.sync(() => {
+                if (!storage.dropWrite) storage.stored = { payload, updatedAt };
+              }),
+          }),
+          Layer.mock(MobileSecureStorage, {
+            getItem: (key) =>
+              Effect.suspend(() =>
+                storage.unreadable
+                  ? Effect.fail(
+                      new MobileSecureStorageError({
+                        operation: "read",
+                        key,
+                        cause: "unavailable",
+                      }),
+                    )
+                  : Effect.succeed(null),
+              ),
+            removeItem: () => Effect.void,
+          }),
+        ),
+      ),
+    ),
   };
 });
-vi.mock("@react-navigation/native", () => ({ useNavigation: () => ({ navigate }) }));
+vi.mock("@react-navigation/native", () => ({
+  useNavigation: () => ({ navigate }),
+  createNavigationContainerRef: () => ({ navigate }),
+}));
 vi.mock("react-native-safe-area-context", () => ({ useSafeAreaInsets: () => ({ bottom: 0 }) }));
 vi.mock("react-native", () => ({
   Platform: { OS: "ios" },
   Keyboard: { dismiss: vi.fn() },
+  Alert: { alert: vi.fn() },
   ActivityIndicator: () => <span data-spinner="true" />,
   ScrollView: ({ children }: { children?: ReactNode }) => <div>{children}</div>,
   View: ({ children, pointerEvents }: { children?: ReactNode; pointerEvents?: string }) => (
@@ -95,45 +115,53 @@ vi.mock("../../state/entities", () => ({ useEnvironmentPreviewTunnelOff: () => f
 vi.mock("../../state/session", () => ({
   useEnvironmentScope: () => true,
   useEnvironmentSessionId: () => "paired",
+  useEnvironmentsWithScope: () => new Set(["studio"]),
 }));
-vi.mock("../browser/TunnelWebView", () => ({ TunnelWebView: () => <div data-phone /> }));
+vi.mock("../../state/environments", () => ({
+  useEnvironments: () => ({
+    environments: [
+      {
+        environmentId: "studio",
+        label: "Studio",
+        connection: { phase: mockMacHandoff.online ? "connected" : "reconnecting" },
+        serverConfig: {
+          environment: { platform: { os: "darwin" }, capabilities: { desktopHandoff: true } },
+        },
+      },
+    ],
+  }),
+}));
+vi.mock("../connection/useRetryEnvironment", () => ({
+  useRetryEnvironment: () => mockMacHandoff.retry,
+}));
+vi.mock("../browser/TunnelWebView", () => ({
+  phoneAppVersion: mockMacHandoff.version,
+  keepPhoneApp: mockMacHandoff.keep,
+  TunnelWebView: ({
+    phoneApp,
+  }: {
+    phoneApp: { id: string; launchId: string | null; version?: string };
+  }) => <div data-phone={phoneApp.id} data-launch={phoneApp.launchId ?? phoneApp.version} />,
+}));
 vi.mock("../../components/ui/AppActivityIndicator", () => ({
   AppActivityIndicator: () => <div data-loading />,
 }));
 vi.mock("../mac-handoff/macHandoffState", () => ({
   useEditPhoneApp: () => vi.fn(),
-  useOpenPhoneApp: () => mockMacHandoff.open,
-
   usePairedMacs: () => ({
-    canOpenApps: mockMacHandoff.selectedDestination?.canOperate,
-    destinations: mockMacHandoff.destinations,
-    selectedDestination: mockMacHandoff.selectedDestination,
-    selectDestination: mockMacHandoff.select,
-    hasCapableMac: mockMacHandoff.destinations.some((d) => d.supportsHandoff),
+    destinations: mockMacHandoff.paired
+      ? [{ environmentId: "studio", online: mockMacHandoff.online }]
+      : [],
   }),
-  useMacHandoff: (destination: typeof mockMacHandoff.selectedDestination) => ({
-    destination,
-    snapshot:
-      destination?.supportsHandoff && mockMacHandoff.phoneApps.length
-        ? { phoneApps: mockMacHandoff.phoneApps, editors: [], packages: [], t3: {} }
-        : null,
+  useOpenPhoneApp: () => mockMacHandoff.open,
+  useClosePhoneApp: () => mockMacHandoff.close,
+  useMacHandoff: () => ({
+    snapshot: mockMacHandoff.online ? { phoneApps: mockMacHandoff.phoneApps } : null,
     loading: false,
-    error: null,
-    submitting: false,
-    commandError: null,
-    clearCommandError: vi.fn(),
     refresh: vi.fn(),
-    submitRequest: vi.fn().mockResolvedValue(null),
-    requestAppInstall: mockMacHandoff.requestAppInstall,
-    requestAppRollback: vi.fn().mockResolvedValue(null),
-    requestT3ModPreview: vi.fn().mockResolvedValue(null),
-    requestKeep: vi.fn().mockResolvedValue(null),
-    requestDiscard: vi.fn().mockResolvedValue(null),
-    requestRollback: vi.fn().mockResolvedValue(null),
-    cancelRequest: vi.fn().mockResolvedValue(true),
-    fetchReview: vi.fn().mockResolvedValue({ review: null, error: null }),
   }),
 }));
+vi.mock("./ModGallery", () => ({ ModGallery: () => null }));
 vi.mock("../../components/ui/Chip", () => ({
   Chip: ({ label }: { label: string }) => <span>{label}</span>,
 }));
@@ -230,446 +258,348 @@ vi.mock("./AppsHomeSection", () => ({
   ),
 }));
 
-it("adds an editor, opens it without a chat bridge, and applies guides across views", async () => {
+const macId = EnvironmentId.make("studio");
+const macApp = { id: "excalidraw", name: "Excalidraw", version: "saved-a" };
+function mount() {
   const container = document.createElement("div");
   const root = createRoot(container);
-
-  const section = (tab: LauncherTab, query = "", tileWidth: "20%" | "25%" = "25%") =>
-    act(async () =>
-      root.render(
-        <LauncherCatalog
-          tab={tab}
-          tileWidth={tileWidth}
-          query={query}
-          hasWorkspaceResults={false}
-        />,
-      ),
-    );
-  const editor = (id = "excalidraw") =>
-    act(async () => root.render(<LauncherEditorScreen route={{ params: { id } }} />));
-  const select = async (label: string) => {
-    const button = Array.from(container.querySelectorAll("button")).find(
-      (node) => node.textContent === label,
-    );
-    expect(button?.disabled, label).toBe(false);
-    await act(async () => button?.click());
+  const render = (node: ReactNode) => act(async () => root.render(node));
+  const button = (label: string) =>
+    Array.from(container.querySelectorAll("button")).find((node) => node.textContent === label);
+  const press = async (label: string) => {
+    expect(button(label), label).toBeTruthy();
+    await act(async () => button(label)?.click());
   };
-  try {
-    await section("store", "", "20%");
-    const featured = container.querySelector<HTMLButtonElement>(
-      '[aria-label="Get featured T3 Code"]',
+  return { container, root, render, button, press };
+}
+
+it("lets Home and Add retry a failed read without offering the website instead", async () => {
+  const registry = AtomRegistry.make();
+  const view = mount();
+  const previous = storage.stored;
+  storage.unreadable = true;
+  storage.stored = {
+    payload: JSON.stringify({
+      macLibrary: { macs: { studio: { name: "Studio", apps: [macApp] } } },
+    }),
+    updatedAt: 1,
+  };
+  const render = (tab: "library" | "store") =>
+    view.render(
+      <RegistryContext.Provider value={registry}>
+        <LauncherCatalog tab={tab} tileWidth="25%" query="" workspaceRows={[]} />
+      </RegistryContext.Provider>,
     );
-    expect(featured).toBeTruthy();
-    await act(async () => featured!.click());
-    expect(navigate).toHaveBeenCalledExactlyOnceWith("LauncherEditor", { id: "t3" });
-    navigate.mockClear();
-    await section("library");
-    expect(container.textContent).toContain("T3 Code");
-    await section("store");
-    expect(container.querySelector('[aria-label="Open featured T3 Code"]')).toBeNull();
-    await select("Open T3 Code");
-    expect(navigate).toHaveBeenCalledWith("LauncherEditor", { id: "t3" });
-    await editor("t3");
+  try {
+    await render("library");
+    await view.press("Try again");
+    expect(view.button("Try again")).toBeTruthy();
+    await render("store");
+    expect(view.button("Get Excalidraw")).toBeFalsy();
+    storage.unreadable = false;
+    await view.press("Try again");
+    expect(view.button("Open Excalidraw")).toBeTruthy();
+    await render("library");
+    expect(view.button("Excalidraw")).toBeTruthy();
+    expect(view.button("Try again")).toBeFalsy();
+  } finally {
+    storage.unreadable = false;
+    storage.stored = previous;
+    await act(async () => view.root.unmount());
+    registry.dispose();
+  }
+});
+
+it("waits for a readable, persisted store before opening a drawing", async () => {
+  const registry = AtomRegistry.make();
+  const view = mount();
+  const previous = storage.stored;
+  storage.stored = undefined;
+  mockMacHandoff.online = true;
+  mockMacHandoff.phoneApps = [macApp];
+  mockMacHandoff.open
+    .mockClear()
+    .mockResolvedValueOnce({ _tag: "Success", value: { launchId: "saved" } });
+  storage.unreadable = true;
+  try {
+    await view.render(
+      <RegistryContext.Provider value={registry}>
+        <LauncherEditorScreen route={{ params: { id: macApp.id, macId, macApp } }} />
+      </RegistryContext.Provider>,
+    );
+    expect(mockMacHandoff.open).not.toHaveBeenCalled();
+    storage.unreadable = false;
+    storage.dropWrite = true;
+    await view.press("Try again");
+    expect(mockMacHandoff.open).not.toHaveBeenCalled();
+    expect(view.container.querySelector("[data-phone]")).toBeNull();
+    storage.dropWrite = false;
+    const key = JSON.stringify([macId, macApp.id]);
+    storage.stored = {
+      payload: JSON.stringify({
+        macLibrary: { macs: "unsupported", stores: { [key]: "earlier" } },
+      }),
+      updatedAt: 1,
+    };
+    await view.press("Try again");
+    expect(view.container.querySelector("[data-phone]")?.getAttribute("data-phone")).toBe(
+      JSON.stringify(["earlier", macApp.id]),
+    );
+  } finally {
+    storage.unreadable = false;
+    storage.dropWrite = false;
+    storage.stored = previous;
+    await act(async () => view.root.unmount());
+    mockMacHandoff.open.mockClear();
+    registry.dispose();
+  }
+});
+
+it("opens the listed Mac app with no confirmation, and ends its launch when the page closes", async () => {
+  mockMacHandoff.online = true;
+  mockMacHandoff.phoneApps = [macApp];
+  mockMacHandoff.open.mockResolvedValue({
+    _tag: "Success",
+    value: { launchId: "launch", closable: true },
+  });
+  const params = { id: macApp.id, macId, macApp };
+  const view = mount();
+  try {
+    await view.render(<LauncherEditorScreen route={{ params }} />);
+    expect(mockMacHandoff.open.mock.calls[0]?.[0]).toEqual({
+      environmentId: macId,
+      input: { id: "excalidraw", version: "saved-a" },
+    });
+    expect(view.container.querySelector("[data-phone]")).toBeTruthy();
+    // A save on the Mac does not reload the page under the person.
+    mockMacHandoff.phoneApps = [{ ...macApp, version: "saved-b" }];
+    await view.render(<LauncherEditorScreen route={{ params }} />);
+    expect(mockMacHandoff.open).toHaveBeenCalledTimes(1);
+    expect(mockMacHandoff.close).not.toHaveBeenCalled();
+    await view.render(null);
+    expect(mockMacHandoff.close).toHaveBeenCalledExactlyOnceWith({
+      environmentId: macId,
+      input: { launchId: "launch" },
+    });
+  } finally {
+    await act(async () => view.root.unmount());
+  }
+});
+
+it("keeps only eligible launches and opens the pinned store without a Mac lease", async () => {
+  const app = { ...macApp, needsMac: false };
+  const params = { id: app.id, macId, macApp: app };
+  const view = mount();
+  mockMacHandoff.open
+    .mockClear()
+    .mockResolvedValue({ _tag: "Success", value: { launchId: "real", closable: true } });
+  mockMacHandoff.close.mockClear();
+  mockMacHandoff.online = true;
+  mockMacHandoff.phoneApps = [app];
+  mockMacHandoff.version.mockResolvedValue(app.version);
+  mockMacHandoff.keep.mockResolvedValue(true);
+  const controller = new AbortController();
+  fileChecks.set(
+    macId,
+    new Map([
+      [app.id, { version: app.version, controller, checked: false, wanted: false, retry: vi.fn() }],
+    ]),
+  );
+  try {
+    await view.render(<LauncherEditorScreen route={{ params }} />);
+    const page = () => view.container.querySelector("[data-phone]");
+    const profile = page()?.getAttribute("data-phone");
+    expect(profile).toBe(JSON.stringify(["paired", app.id]));
+    expect(page()?.getAttribute("data-launch")).toBe("real");
+    expect(mockMacHandoff.keep).toHaveBeenCalledExactlyOnceWith(
+      macId,
+      app.id,
+      app.version,
+      "real",
+      controller.signal,
+    );
+    const livePage = page();
+    mockMacHandoff.online = false;
+    await view.render(<LauncherEditorScreen route={{ params }} />);
+    expect(page()).toBe(livePage);
+    await view.render(null);
+    mockMacHandoff.online = true;
+    await view.render(<LauncherEditorScreen route={{ params }} />);
+    expect(page()?.getAttribute("data-launch")).toBe(app.version);
+    const keptPage = page();
+    mockMacHandoff.online = false;
+    await view.render(<LauncherEditorScreen route={{ params }} />);
+    expect(page()).toBe(keptPage);
+    await view.render(null);
+    fileChecks.delete(macId);
+    await view.render(<LauncherEditorScreen route={{ params }} />);
+    expect(page()?.getAttribute("data-phone")).toBe(profile);
+    expect(page()?.getAttribute("data-launch")).toBe(app.version);
+    mockMacHandoff.online = true;
+    mockMacHandoff.phoneApps = [{ ...app, version: "saved-b" }];
+    await view.render(<LauncherEditorScreen route={{ params }} />);
+    expect(page()?.getAttribute("data-launch")).toBe(app.version);
+    await view.render(null);
+    expect(mockMacHandoff.open).toHaveBeenCalledTimes(1);
+    expect(mockMacHandoff.close).toHaveBeenCalledExactlyOnceWith({
+      environmentId: macId,
+      input: { launchId: "real" },
+    });
+  } finally {
+    fileChecks.delete(macId);
+    await act(async () => view.root.unmount());
+  }
+});
+
+it("never opens downloaded bytes in an unconfirmed store and adopts the legacy store offline", async () => {
+  const registry = AtomRegistry.make();
+  const view = mount();
+  const previous = storage.stored;
+  const app = { ...macApp, needsMac: false };
+  const params = { id: app.id, macId, macApp: app };
+  mockMacHandoff.online = false;
+  mockMacHandoff.open.mockClear();
+  mockMacHandoff.version.mockResolvedValue(app.version);
+  storage.stored = undefined;
+  const page = () => view.container.querySelector("[data-phone]");
+  try {
+    await view.render(
+      <RegistryContext.Provider value={registry}>
+        <LauncherEditorScreen route={{ params }} />
+      </RegistryContext.Provider>,
+    );
+    expect(page()).toBeNull();
+    expect(view.button("Try again")).toBeTruthy();
+    storage.stored = {
+      payload: JSON.stringify({
+        macAppChoices: {
+          [app.id]: {
+            environmentId: macId,
+            sessionId: "original",
+            name: app.name,
+            mac: "Studio",
+            website: false,
+          },
+        },
+      }),
+      updatedAt: 1,
+    };
+    storage.dropWrite = true;
+    await view.press("Try again");
+    expect(page()).toBeNull();
+    storage.dropWrite = false;
+    await view.press("Try again");
+    expect(page()?.getAttribute("data-phone")).toBe(JSON.stringify(["original", app.id]));
+    expect(page()?.getAttribute("data-launch")).toBe(app.version);
+    expect(mockMacHandoff.open).not.toHaveBeenCalled();
+  } finally {
+    storage.stored = previous;
+    storage.dropWrite = false;
+    mockMacHandoff.online = true;
+    await act(async () => view.root.unmount());
+    registry.dispose();
+  }
+});
+
+it("releases a launch that arrives after the page closes", async () => {
+  const pending = Promise.withResolvers<{
+    _tag: "Success";
+    value: { launchId: string; closable: true };
+  }>();
+  mockMacHandoff.online = true;
+  mockMacHandoff.phoneApps = [macApp];
+  mockMacHandoff.open.mockClear().mockReturnValueOnce(pending.promise);
+  mockMacHandoff.close.mockClear();
+  const view = mount();
+  try {
+    await view.render(
+      <LauncherEditorScreen route={{ params: { id: macApp.id, macId, macApp } }} />,
+    );
+    expect(mockMacHandoff.open).toHaveBeenCalledExactlyOnceWith({
+      environmentId: macId,
+      input: { id: macApp.id, version: macApp.version },
+    });
+    await view.render(null);
+    await act(async () =>
+      pending.resolve({ _tag: "Success", value: { launchId: "late", closable: true } }),
+    );
+    expect(mockMacHandoff.close).toHaveBeenCalledExactlyOnceWith({
+      environmentId: macId,
+      input: { launchId: "late" },
+    });
+  } finally {
+    await act(async () => view.root.unmount());
+  }
+});
+
+it("says which Mac is offline and never loads a website in its place", async () => {
+  vi.useFakeTimers();
+  mockMacHandoff.online = false;
+  webView.mockClear();
+  const view = mount();
+  try {
+    await view.render(
+      <LauncherEditorScreen route={{ params: { id: macApp.id, macId, macApp } }} />,
+    );
+    expect(view.container.textContent).toContain("Connecting to");
+    expect(mockMacHandoff.retry).toHaveBeenCalledWith(macId);
+    await act(async () => vi.advanceTimersByTime(8_000));
+    expect(view.container.textContent).toContain("is offline");
+    expect(view.button("Try again")).toBeTruthy();
+    expect(webView).not.toHaveBeenCalled();
+  } finally {
+    await act(async () => view.root.unmount());
+    vi.useRealTimers();
+  }
+});
+
+it("asks for a Mac before offering T3 Code's website, with no bridge into it", async () => {
+  const view = mount();
+  webView.mockClear();
+  try {
+    mockMacHandoff.paired = true;
+    await view.render(<LauncherEditorScreen route={{ params: { id: "t3" } }} />);
+    // A paired Mac without T3 Code asks for it there, not for another Mac.
+    expect(view.container.textContent).toContain("Set up");
+    expect(view.button("Connect Mac")).toBeFalsy();
+    mockMacHandoff.paired = false;
+    await view.render(<LauncherEditorScreen route={{ params: { id: "t3" } }} />);
+    expect(webView).not.toHaveBeenCalled();
+    await view.press("Connect Mac");
+    expect(navigate).toHaveBeenLastCalledWith("SettingsEnvironmentNew", { fromApps: true });
+    await view.press("Open website");
     const t3 = webView.mock.lastCall?.[0];
     expect(t3.source).toEqual({ uri: "https://app.t3.codes/" });
-    expect(t3.startInLoadingState).toBeUndefined();
-    expect(t3.style.backgroundColor).toBe("transparent");
-    expect(t3.containerStyle.backgroundColor).toBe("transparent");
-    expect(container.querySelector("[data-launching]")).toBeTruthy();
-    act(() => t3.onLoad());
-    expect(container.querySelector("[data-launching]")).toBeNull();
+    expect(t3.sharedCookiesEnabled).toBe(false);
+    expect(t3.onShouldStartLoadWithRequest({ url: "https://app.t3.codes.example.com/" })).toBe(
+      false,
+    );
     const key = editorApp({ id: "t3" }).baseUrl;
     t3.onMessage({ nativeEvent: { data: '{"type":"open","url":"https://example.com"}' } });
     expect(getAppBackgroundColor(key, "dark")).toBeNull();
     t3.onMessage({ nativeEvent: { data: "rgb(9, 9, 9)" } });
-    expect(getAppBackgroundColor(key, "dark")).toBe("rgb(9, 9, 9)");
     expect(hasDarkStatusBackground(getAppBackgroundColor(key, "dark"), "dark")).toBe(true);
-    expect(getAppBackgroundColor(key, "light")).toBeNull();
-    expect(t3.sharedCookiesEnabled).toBe(false);
-    expect(t3.onShouldStartLoadWithRequest({ url: "https://app.t3.codes/pair" })).toBe(true);
-    expect(t3.onShouldStartLoadWithRequest({ url: "https://app.t3.codes.example.com/" })).toBe(
-      false,
-    );
-    expect(container.textContent).not.toContain("Show composition guides");
-    navigate.mockClear();
-    await section("store", "post");
-    await select("Get PostHog");
-    expect(navigate).not.toHaveBeenCalled();
-    expect(container.textContent).toContain("Connect Mac");
-    await select("Connect Mac");
-    expect(navigate).toHaveBeenLastCalledWith("SettingsEnvironmentNew", { fromApps: true });
-    navigate.mockClear();
-    await select("Use website");
-    expect(navigate).toHaveBeenCalledExactlyOnceWith("LauncherEditor", { id: "posthog" });
-    await editor("posthog");
-    const cloud = webView.mock.lastCall?.[0];
-    expect(cloud.source).toEqual({ uri: "https://us.posthog.com/" });
-    expect(cloud.onShouldStartLoadWithRequest({ url: "https://us.posthog.com/login" })).toBe(true);
-    expect(cloud.onShouldStartLoadWithRequest({ url: "https://us.posthog.com.other.org/" })).toBe(
-      false,
-    );
-    expect(container.textContent).not.toContain("Show reference photo");
-    navigate.mockClear();
-    await section("store", "post");
-    await select("Options for PostHog");
-    expect(container.textContent).toContain("Get PostHog");
-    await section("store", "t3 code");
-    expect(container.textContent).toContain("T3 Code");
-    expect(container.querySelector('[aria-label="Open featured T3 Code"]')).toBeNull();
-    expect(container.textContent).not.toContain("No matching apps");
-    await section("store");
-    // Desktop-only apps are listed for discovery with no way to add or open them.
-    expect(container.textContent).toContain("On desktop");
-    expect(container.textContent).toContain("FigCraft");
-    expect(container.textContent).toContain("SolidCraft");
-    expect(container.textContent).toContain("HyperFrames");
-    expect(container.textContent).not.toContain("ArtCraft Launcher");
-    await act(async () =>
-      container.querySelector<HTMLButtonElement>('[aria-label="About FigCraft"]')?.click(),
-    );
-    const labels = Array.from(container.querySelectorAll("button")).map((node) => node.textContent);
-    expect(labels).toContain("View FigCraft source");
-    expect(labels.some((label) => /^(Get|Open) (FigCraft|SolidCraft)/.test(label ?? ""))).toBe(
-      false,
-    );
-    for (const query of ["figma", "interactive prototypes"]) {
-      await section("store", query);
-      expect(container.textContent, query).toContain("FigCraft");
-      expect(container.textContent, query).not.toContain("SolidCraft");
-    }
-    await section("store", "no such app");
-    expect(container.textContent).toContain("No matching apps");
-    for (const alias of ["vs code", "vscode", "visual studio code", "code oss"]) {
-      await section("store", alias);
-      expect(container.textContent, alias).toContain("VS Code (OSS)");
-    }
-    await section("mods");
-    expect(container.textContent).not.toContain("SolidCraft");
-    expect(container.textContent).toContain("Priority Inbox");
-    expect(container.textContent).toContain("Meeting Follow-ups");
-    await act(async () =>
-      container.querySelector<HTMLButtonElement>('[aria-label="Mail"]')?.click(),
-    );
-    expect(container.querySelector('button[aria-label="Mail"]')?.getAttribute("aria-pressed")).toBe(
-      "true",
-    );
-    expect(container.textContent).toContain("Docked Compose");
-    expect(container.textContent).not.toContain("Meeting Follow-ups");
-    await select("About Priority Inbox");
-    expect(container.textContent).toContain("Requires Agent-Native Mail");
-    await act(async () =>
-      container.querySelector<HTMLButtonElement>('[aria-label="All apps"]')?.click(),
-    );
-    await select("Create a mod");
-    await select("Draft Classic toolbar");
-    expect(navigate).toHaveBeenCalledWith("NewTaskProject", {
-      prompt: expect.stringContaining("FigCraft"),
-    });
-    await select("Create a mod");
-    await select("Start from scratch");
-    expect(navigate).toHaveBeenCalledWith("NewTaskProject", {
-      prompt: expect.stringContaining("make a mod"),
-    });
-    navigate.mockClear();
-    await section("library");
-    expect(container.textContent).not.toContain("SolidCraft");
-    await editor("solidcraft");
-    expect(container.querySelector("[data-editor]")).toBeNull();
-    await section("store");
-    await select("Get JS Paint");
-    expect(navigate).toHaveBeenCalledExactlyOnceWith("LauncherEditor", { id: "jspaint" });
-    navigate.mockClear();
-    await section("library");
-    await select("JS Paint");
-    expect(navigate).toHaveBeenCalledWith("LauncherEditor", { id: "jspaint" });
-    await editor("jspaint");
-    expect(webView.mock.lastCall?.[0].source).toEqual({ uri: "https://jspaint.app/" });
-    await section("store");
-    await select("Get Excalidraw");
-    expect(navigate).toHaveBeenCalledTimes(2);
-    expect(navigate).toHaveBeenCalledWith("LauncherEditor", { id: "excalidraw" });
-    await section("mods");
-    await select("Open reference photos in Excalidraw");
-    expect(navigate).toHaveBeenCalledWith("LauncherEditor", { id: "excalidraw", reference: true });
-    await section("library");
-    await select("Excalidraw");
-    expect(navigate).toHaveBeenCalledTimes(4);
-    await editor();
-    const web = webView.mock.lastCall?.[0];
-    expect(web.source).toEqual({ uri: "https://excalidraw.com/" });
-    web.onMessage({ nativeEvent: { data: "rgb(255, 255, 255)" } });
-    expect(getAppBackgroundColor(editorApp({ id: "excalidraw" }).baseUrl, "dark")).toBe(
-      "rgb(255, 255, 255)",
-    );
-    expect(web.onShouldStartLoadWithRequest({ url: "https://labs.agent-native.com/mail" })).toBe(
-      false,
-    );
-    expect(
-      hasDarkStatusBackground(
-        getAppBackgroundColor(editorApp({ id: "excalidraw" }).baseUrl, "dark"),
-        "dark",
-      ),
-    ).toBe(false);
-    await section("store", "excalidraw");
-    await select("Show composition guides");
-    await select("Show reference photo");
-    expect(navigate).toHaveBeenLastCalledWith("LauncherEditor", {
-      id: "excalidraw",
-      reference: true,
-    });
-    await act(async () =>
-      root.render(<LauncherEditor visible params={{ id: "excalidraw", reference: true }} />),
-    );
-    expect(container.textContent).toContain("Choose photo");
-    await act(async () =>
-      container.querySelector<HTMLButtonElement>('[aria-label="Hide reference photo"]')?.click(),
-    );
-    expect(container.textContent).not.toContain("Choose photo");
-    expect(container.querySelector('[data-pointer-events="none"]')).toBeTruthy();
-    await section("store", "excalidraw");
-    await select("Hide composition guides");
-    await act(async () => root.render(<LauncherEditor visible params={{ id: "excalidraw" }} />));
-    expect(container.querySelector('[data-pointer-events="none"]')).toBeNull();
-    expect(container.querySelector("[data-editor]")).toBeTruthy();
-    expect(container.querySelector("button")).toBeNull();
-    await section("store", "excalidraw");
-    await select("Remove from My Apps");
-    await editor();
-    expect(container.querySelector("[data-editor]")).toBeNull();
   } finally {
-    await act(async () => root.unmount());
+    await act(async () => view.root.unmount());
   }
 });
 
-it("wires paired Mac handoff into desktop Store rows without offering install for unpackaged apps", async () => {
-  mockMacHandoff.destinations = [
-    {
-      environmentId: "env-studio-mac",
-      name: "Studio Mac",
-      online: true,
-      connectionPhase: "connected",
-      supportsHandoff: true,
-      canOperate: true,
-      availability: "ready",
-    },
-  ];
-  mockMacHandoff.selectedDestination = mockMacHandoff.destinations[0]!;
-  mockMacHandoff.requestAppInstall.mockClear();
-
-  const container = document.createElement("div");
-  const root = createRoot(container);
+it("lists each app once in Add, with one button and the person's own copies first", async () => {
+  const view = mount();
   try {
-    await act(async () =>
-      root.render(
-        <LauncherCatalog tab="store" tileWidth="25%" query="" hasWorkspaceResults={false} />,
-      ),
+    await view.render(<LauncherCatalog tab="store" tileWidth="25%" query="" workspaceRows={[]} />);
+    const labels = Array.from(view.container.querySelectorAll("button"))
+      .map((node) => node.textContent ?? "")
+      .filter((label) => label.startsWith("Get ") || label.startsWith("Open "));
+    expect(labels).toHaveLength(new Set(labels).size);
+    await view.press("Get JS Paint");
+    expect(navigate).toHaveBeenLastCalledWith("LauncherEditor", { id: "jspaint" });
+    await view.render(
+      <LauncherCatalog tab="library" tileWidth="25%" query="" workspaceRows={[]} />,
     );
-    expect(container.textContent).toContain("Studio Mac");
-    expect(container.textContent).toContain("HyperFrames");
-    expect(container.textContent).not.toContain("ArtCraft Launcher");
-    await act(async () =>
-      container.querySelector<HTMLButtonElement>('[aria-label="About FigCraft"]')?.click(),
-    );
-    const labels = Array.from(container.querySelectorAll("button")).map((node) => node.textContent);
-    expect(labels).toContain("Install FigCraft on Studio Mac");
-    // Unpackaged discovery-only desktop apps stay default off.
-    expect(labels).not.toContain("Install AniCraft on Studio Mac");
-    expect(labels).not.toContain("Install ArtCraft on Studio Mac");
+    expect(view.button("JS Paint")).toBeTruthy();
+    expect(view.button("T3 Code")).toBeTruthy();
   } finally {
-    mockMacHandoff.destinations = [];
-    mockMacHandoff.selectedDestination = null;
-    await act(async () => root.unmount());
-  }
-});
-
-it("opens only a confirmed saved Mac build, follows later saves and never falls back offline", async () => {
-  const macId = EnvironmentId.make("studio");
-  const mac = {
-    environmentId: macId,
-    name: "Studio",
-    online: true,
-    connectionPhase: "connected",
-    supportsHandoff: true,
-    canOperate: true,
-    availability: "ready" as const,
-  };
-  const macApp = { id: "t3", name: "T3 Code", version: "saved-a" };
-  const params = { id: macApp.id, macId, macApp };
-  mockMacHandoff.destinations = [mac];
-  mockMacHandoff.selectedDestination = mac;
-  mockMacHandoff.phoneApps = [macApp];
-  mockMacHandoff.open.mockResolvedValue({ _tag: "Success", value: { launchId: "launch" } });
-  webView.mockClear();
-  const container = document.createElement("div");
-  const root = createRoot(container);
-  const render = () => act(async () => root.render(<LauncherEditorScreen route={{ params }} />));
-  try {
-    await act(async () =>
-      root.render(
-        <LauncherCatalog
-          tab="store"
-          tileWidth="25%"
-          query="t3"
-          hasWorkspaceResults={false}
-          macApps={[macApp]}
-          macId={macId}
-        />,
-      ),
-    );
-    await act(async () => container.querySelector<HTMLButtonElement>("button")?.click());
-    expect(navigate).toHaveBeenCalledWith("LauncherEditor", params);
-    await render();
-    expect(mockMacHandoff.open).not.toHaveBeenCalled();
-    const button = Array.from(container.querySelectorAll("button")).find(
-      (b) => b.textContent === "Open from Studio",
-    );
-    expect(button).toBeTruthy();
-    await act(async () => button?.click());
-    expect(mockMacHandoff.open.mock.calls[0]?.[0]).toEqual({
-      environmentId: macId,
-      input: { id: "t3", version: "saved-a" },
-    });
-    expect(container.querySelector("[data-phone]")).toBeTruthy();
-    mockMacHandoff.phoneApps = [{ ...macApp, version: "saved-b" }];
-    await render();
-    expect(container.textContent).toContain("Reopen with latest changes");
-    expect(mockMacHandoff.open).toHaveBeenCalledTimes(1);
-    await act(async () => root.render(null));
-    await render();
-    expect(mockMacHandoff.open.mock.calls[1]?.[0].input.version).toBe("saved-b");
-    await act(async () => root.render(null));
-    mac.online = false;
-    await render();
-    expect(container.textContent).toContain("Studio is offline");
-    expect(webView).not.toHaveBeenCalled();
-  } finally {
-    mockMacHandoff.destinations = [];
-    mockMacHandoff.selectedDestination = null;
-    mockMacHandoff.phoneApps = [];
-    await act(async () => root.unmount());
-  }
-});
-
-it("only shows explicit additions and apps advertised by the Mac on Home", () => {
-  const posthog = { id: "posthog", name: "PostHog", version: "saved" };
-  const t3 = { id: "t3", name: "T3 Code", version: "saved" };
-  expect(catalogEditors([], {})).toEqual([]);
-  expect(catalogEditors([], { excalidraw: "standard" }).map((app) => app.id)).toEqual([
-    "excalidraw",
-  ]);
-  expect(catalogEditors([t3, posthog], { t3: "standard" }).map((app) => app.id)).toEqual([
-    "t3",
-    "posthog",
-  ]);
-  expect(catalogEditors([]).some((app) => app.id === "posthog")).toBe(true);
-  expect(catalogEditors([posthog], { posthog: "standard" })).toMatchObject([
-    { id: "posthog", url: "" },
-  ]);
-});
-it("routes a Mac tile to the exact advertised copy and removes it on disconnect", async () => {
-  const container = document.createElement("div");
-  const root = createRoot(container);
-  const saved = [
-    { id: "t3", name: "T3 Code", version: "one" },
-    { id: "posthog", name: "PostHog", version: "two" },
-  ];
-  const library = (paired: boolean) =>
-    act(async () =>
-      root.render(
-        <LauncherCatalog
-          tab="library"
-          query=""
-          tileWidth="25%"
-          hasWorkspaceResults={paired}
-          macId={paired ? EnvironmentId.make("studio") : undefined}
-          macApps={paired ? saved : []}
-        >
-          <button>Mail</button>
-        </LauncherCatalog>,
-      ),
-    );
-  try {
-    await library(false);
-    expect(container.textContent).not.toContain("PostHog");
-    await library(true);
-    expect(container.textContent).toContain("Mail");
-    const posthog = Array.from(container.querySelectorAll("button")).filter(
-      (button) => button.textContent === "PostHog",
-    );
-    expect(posthog).toHaveLength(1);
-    await act(async () => posthog[0]?.click());
-    await library(false);
-    expect(container.textContent).not.toContain("PostHog");
-    expect(navigate).toHaveBeenCalledWith("LauncherEditor", {
-      id: "posthog",
-      macId: "studio",
-      macApp: saved[1],
-    });
-  } finally {
-    await act(async () => root.unmount());
-  }
-});
-
-it("finds a custom app on another paired Mac without adding its website or changing Macs until selected", async () => {
-  const container = document.createElement("div");
-  const root = createRoot(container);
-  const current = {
-    environmentId: "old",
-    name: "Laptop",
-    online: true,
-    connectionPhase: "connected",
-    supportsHandoff: false,
-    canOperate: true,
-    availability: "unsupported" as const,
-  };
-  const studio = {
-    ...current,
-    environmentId: "studio",
-    name: "Studio",
-    supportsHandoff: true,
-    availability: "ready" as const,
-  };
-  const app = { id: "posthog", name: "PostHog", version: "my-edition" };
-  mockMacHandoff.destinations = [current, studio];
-  mockMacHandoff.selectedDestination = current;
-  mockMacHandoff.phoneApps = [app];
-  mockMacHandoff.select.mockClear();
-  navigate.mockClear();
-  const press = async (label: string) => {
-    const button = Array.from(container.querySelectorAll("button")).find(
-      (node) => (node.getAttribute("aria-label") ?? node.textContent) === label,
-    );
-    expect(button?.disabled, label).toBe(false);
-    await act(async () => button?.click());
-  };
-  try {
-    await act(async () =>
-      root.render(
-        <LauncherCatalog tab="store" tileWidth="25%" query="post" hasWorkspaceResults={false} />,
-      ),
-    );
-    await press("Get PostHog");
-    expect(mockMacHandoff.select).not.toHaveBeenCalled();
-    expect(navigate).not.toHaveBeenCalled();
-    await press("Ask Mac");
-    expect(mockMacHandoff.ask).toHaveBeenCalledWith("old", expect.stringContaining("PostHog"));
-    await press("Open from Studio");
-    expect(mockMacHandoff.select).toHaveBeenCalledExactlyOnceWith("studio");
-    expect(navigate).toHaveBeenCalledExactlyOnceWith("LauncherEditor", {
-      id: "posthog",
-      macId: "studio",
-      macApp: app,
-    });
-    await act(async () =>
-      root.render(
-        <LauncherCatalog tab="library" tileWidth="25%" query="post" hasWorkspaceResults={false} />,
-      ),
-    );
-    expect(container.textContent).not.toContain("PostHog");
-  } finally {
-    await act(async () => root.unmount());
-    mockMacHandoff.destinations = [];
-    mockMacHandoff.selectedDestination = null;
-    mockMacHandoff.phoneApps = [];
+    await act(async () => view.root.unmount());
   }
 });

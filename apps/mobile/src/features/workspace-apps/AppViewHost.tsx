@@ -1,3 +1,4 @@
+import { useOpenAppIds } from "./pinnedAppsStore";
 import { LauncherEditor } from "./LauncherEditorScreen";
 import { LABS_ORIGIN, workspaceCatalogReadScript } from "@agent-native/shell/appProfile";
 import * as Haptics from "expo-haptics";
@@ -165,6 +166,9 @@ function sampleAppBackground(
  */
 export function AppViewHost() {
   const state = useSyncExternalStore(pool.subscribe, pool.getState);
+  const openIds = useOpenAppIds();
+  // Closing a Mac app must unmount its WebView even if the pool retains its slot.
+  const mounted = state.apps.filter((app) => !app.editor?.macId || openIds.includes(app.baseUrl));
   const surface = useAppSurface();
   const frame = useSurfaceFrame();
   const { colorScheme } = useControlTheme();
@@ -246,7 +250,7 @@ export function AppViewHost() {
           }}
         />
       ) : null}
-      {state.apps.map((app) =>
+      {mounted.map((app) =>
         app.editor ? (
           <NativeSurface
             key={app.loadId}

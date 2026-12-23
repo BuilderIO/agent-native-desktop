@@ -14,6 +14,55 @@ final class T3TunnelWebView: ExpoView, WKNavigationDelegate {
   private var webView: WKWebView?
   private var proxyPort: UInt16?
   private var environmentId: String?
+  private var proxy: T3EnvironmentProxy?
+  private static var pairedMacs: Set<String>?
+
+  @MainActor static func removeUnpaired(_ paired: Set<String>) {
+    pairedMacs = paired
+    T3EnvironmentProxy.removeUnpaired(paired)
+  }
+
+  @MainActor static func openAppIds(_ mac: String) -> [String] {
+    T3EnvironmentProxy.openAppIds(mac)
+  }
+
+  @MainActor static func deleteData(_ profile: String) async throws {
+    guard profile.hasPrefix("phone-app:"), #available(iOS 17, *) else {
+      throw T3AppError.unavailable
+    }
+    T3EnvironmentProxy.close(profile)
+    // The network process can retain a closed store. Clear only this app's
+    // identified store, then verify it before dropping its executable files.
+    let store = WKWebsiteDataStore(forIdentifier: T3EnvironmentProxy.storeID(profile))
+    let types = WKWebsiteDataStore.allWebsiteDataTypes()
+    await store.removeData(ofTypes: types, modifiedSince: .distantPast)
+    let remaining = await store.dataRecords(ofTypes: types)
+    guard remaining.isEmpty else { throw T3AppError.unavailable }
+  }
+
+  func setKeptApp(_ values: [String: String]) {
+    guard environmentId == nil else { return }
+    guard let mac = values["mac"], Self.pairedMacs?.contains(mac) != false,
+      let id = values["id"], let profile = values["profile"],
+      profile.hasPrefix("phone-app:"), let app = try? T3AppStorage.open(mac, id),
+      app.version == values["version"]
+    else {
+      reportError(URLError(.fileDoesNotExist))
+      return
+    }
+    firstLoadPending = true
+    setEnvironment(profile, app: app, mac: mac)
+  }
+
+  func revoke() {
+    observations = []
+    webView?.stopLoading()
+    webView?.removeFromSuperview()
+    webView = nil
+    proxy = nil
+    reportError(URLError(.userAuthenticationRequired))
+  }
+  private var firstLoadPending = false
   private var pendingUrl: String?
   private var requestedUrl: URL?
   /// A link that failed before its page committed leaves the old page current, so retry it.
@@ -25,20 +74,25 @@ final class T3TunnelWebView: ExpoView, WKNavigationDelegate {
   private var topInset: CGFloat = 0
 
   /// JavaScript remounts the view for another environment, so only the first one counts.
-  func setEnvironment(_ environmentId: String) {
+  func setEnvironment(_ environmentId: String, app: T3KeptApp? = nil, mac: String? = nil) {
     guard self.environmentId == nil else { return }
     self.environmentId = environmentId
-    T3EnvironmentProxy.forEnvironment(environmentId).attach(self) { [weak self] port in
+    let proxy = T3EnvironmentProxy.forEnvironment(environmentId, app: app, mac: mac)
+    self.proxy = proxy
+    proxy.attach(self) { [weak self] port in
       self?.proxyPort = port
       self?.attachWebView()
     }
   }
 
   private func attachWebView() {
-    guard webView == nil, let proxyPort, let environmentId else { return }
+    guard webView == nil, let proxyPort, let proxy else { return }
     let configuration = WKWebViewConfiguration()
-    configuration.websiteDataStore = T3EnvironmentProxy.forEnvironment(environmentId)
-      .store(proxyPort: proxyPort)
+    // Request protection before navigation. WebKit may still swap processes after the response.
+    if #available(iOS 26.4, *), environmentId?.hasPrefix("phone-app:") == true {
+      configuration.defaultWebpagePreferences.securityRestrictionMode = .maximizeCompatibility
+    }
+    configuration.websiteDataStore = proxy.store(proxyPort: proxyPort)
     let webView = WKWebView(frame: bounds, configuration: configuration)
     webView.navigationDelegate = self
     webView.allowsBackForwardNavigationGestures = true
@@ -126,8 +180,8 @@ final class T3TunnelWebView: ExpoView, WKNavigationDelegate {
   func goForward() { webView?.goForward() }
   // After a failed load the webview may show no page or the previous one, so retry what failed.
   func reload() {
-    guard let environmentId else { return reloadPage() }
-    T3EnvironmentProxy.forEnvironment(environmentId).ensureListening { [weak self] _ in
+    guard let proxy else { return reloadPage() }
+    proxy.ensureListening { [weak self] _ in
       self?.reloadPage()
     }
   }
@@ -168,7 +222,7 @@ final class T3TunnelWebView: ExpoView, WKNavigationDelegate {
     onNavigationChange([
       "url": webView.url.map(T3Loopback.shown)?.absoluteString ?? "",
       "title": webView.title ?? "",
-      "loading": webView.isLoading,
+      "loading": firstLoadPending || webView.isLoading,
       "canGoBack": webView.canGoBack,
       "canGoForward": webView.canGoForward,
       // What Safari tints its bar with: the page's theme-color, else its background.
@@ -222,6 +276,19 @@ final class T3TunnelWebView: ExpoView, WKNavigationDelegate {
     webView.load(request)
   }
 
+  func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+    firstLoadPending = false
+    reportNavigation()
+  }
+
+  func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+    if firstLoadPending { reportError(URLError(.cannotLoadFromNetwork)) }
+  }
+
+  fileprivate func listenerFailed() {
+    reportError(URLError(.cannotConnectToHost))
+  }
+
   func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
     failedUrl = nil
   }
@@ -239,9 +306,9 @@ final class T3TunnelWebView: ExpoView, WKNavigationDelegate {
       "code": error.code,
       "description": error.localizedDescription,
       "url": failingUrl ?? "",
-      "debug": "\(error.domain) \(error.code), port \(proxyPort.map(String.init) ?? "none"), " + T3TunnelDiagnostics.shared.summary,
-      "cause": environmentId
-        .flatMap { T3EnvironmentProxy.forEnvironment($0).lastFailure?.rawValue } ?? "",
+      "debug": "\(error.domain) \(error.code), port \(proxyPort.map(String.init) ?? "none"), "
+        + T3TunnelDiagnostics.shared.summary,
+      "cause": proxy?.lastFailure?.rawValue ?? "",
     ])
   }
 }
@@ -255,17 +322,60 @@ private final class T3EnvironmentProxy {
 
   nonisolated(unsafe) private static var foregroundObserver: NSObjectProtocol?
 
-  static func forEnvironment(_ environmentId: String) -> T3EnvironmentProxy {
+  // Phone pages own their listener and pinned version. Only the persistent store's
+  // identifier is shared across launches, including the first live-to-local transition.
+  nonisolated(unsafe) private static let pages = NSHashTable<T3EnvironmentProxy>.weakObjects()
+  private var app: T3KeptApp?
+  private var mac: String?
+
+  @MainActor static func removeUnpaired(_ paired: Set<String>) {
+    for page in pages.allObjects {
+      guard let mac = page.mac, !paired.contains(mac) else { continue }
+      page.listener?.stop()
+      for entry in page.views { entry.view?.revoke() }
+    }
+  }
+
+  @MainActor static func openAppIds(_ mac: String) -> [String] {
+    pages.allObjects.compactMap { $0.mac == mac ? $0.app?.id : nil }
+  }
+
+  @MainActor static func close(_ profile: String) {
+    for page in pages.allObjects where page.profile == profile {
+      page.listener?.stop()
+      for entry in page.views { entry.view?.revoke() }
+      page.dataStore = nil
+    }
+  }
+
+  static func storeID(_ profile: String) -> UUID {
+    let digest = SHA256.hash(data: Data(profile.utf8))
+    return digest.withUnsafeBytes { UUID(uuid: $0.loadUnaligned(as: uuid_t.self)) }
+  }
+
+  deinit { listener?.stop() }
+
+  static func forEnvironment(_ environmentId: String, app: T3KeptApp?, mac: String?)
+    -> T3EnvironmentProxy
+  {
     if let proxy = proxies[environmentId] { return proxy }
     // A real device can drop listening sockets while the app is suspended; the simulator never does.
-    foregroundObserver = foregroundObserver ?? NotificationCenter.default.addObserver(
-      forName: UIApplication.willEnterForegroundNotification, object: nil, queue: .main
-    ) { _ in
-      for proxy in proxies.values { proxy.ensureListening { _ in } }
-    }
+    foregroundObserver =
+      foregroundObserver
+      ?? NotificationCenter.default.addObserver(
+        forName: UIApplication.willEnterForegroundNotification, object: nil, queue: .main
+      ) { _ in
+        for proxy in Array(proxies.values) + pages.allObjects { proxy.ensureListening { _ in } }
+      }
     let proxy = T3EnvironmentProxy()
     proxy.profile = environmentId
-    proxies[environmentId] = proxy
+    proxy.app = app
+    proxy.mac = mac
+    if environmentId.hasPrefix("phone-app:") {
+      pages.add(proxy)
+    } else {
+      proxies[environmentId] = proxy
+    }
     return proxy
   }
 
@@ -281,19 +391,11 @@ private final class T3EnvironmentProxy {
     let store: WKWebsiteDataStore
     if #available(iOS 17, *), profile.hasPrefix("phone-app:") {
       // Keep a drawing across restarts without sharing a cookie jar with other apps or dev servers.
-      let digest = SHA256.hash(data: Data(profile.utf8))
-      let id = digest.withUnsafeBytes { UUID(uuid: $0.loadUnaligned(as: uuid_t.self)) }
-      store = WKWebsiteDataStore(forIdentifier: id)
+      store = WKWebsiteDataStore(forIdentifier: Self.storeID(profile))
     } else {
       store = WKWebsiteDataStore.nonPersistent()
     }
-    var proxy = ProxyConfiguration(
-      socksv5Proxy: .hostPort(host: "127.0.0.1", port: NWEndpoint.Port(rawValue: proxyPort)!)
-    )
-    // Only the stand-in host belongs to the environment; everything else loads directly.
-    proxy.matchDomains = [T3Loopback.standInHost]
-    proxy.allowFailover = false
-    store.proxyConfigurations = [proxy]
+    if let listener { store.proxyConfigurations = [listener.proxy(port: proxyPort)] }
     dataStore = store
     return store
   }
@@ -313,7 +415,7 @@ private final class T3EnvironmentProxy {
 
   private func startListener(attempt: Int) {
     listener?.stop()
-    let listener = T3SocksListener { [weak self] completion in
+    let listener = T3SocksListener(app: app) { [weak self] completion in
       T3TunnelAccess.shared.request(
         ask: { requestId in
           DispatchQueue.main.async {
@@ -339,6 +441,7 @@ private final class T3EnvironmentProxy {
           guard attempt < 4 else {
             self.listener = nil
             self.waiting = []
+            for entry in self.views { entry.view?.listenerFailed() }
             return
           }
           DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
@@ -354,6 +457,7 @@ private final class T3EnvironmentProxy {
 
   private func ready(_ port: UInt16) {
     self.port = port
+    if let listener { dataStore?.proxyConfigurations = [listener.proxy(port: port)] }
     let waiting = self.waiting
     self.waiting = []
     for onReady in waiting { onReady(port) }

@@ -2161,7 +2161,12 @@ export const layerWsRpc = (
       );
       const visibleHandoff = (snapshot: DesktopHandoffSnapshot) => {
         if (!missingAppScope) return snapshot;
-        const { phoneApps: _privateApps, ...visible } = snapshot;
+        const {
+          phoneApps: _privateApps,
+          unreadablePhoneAppIds: _unreadable,
+          customizableApps: _installed,
+          ...visible
+        } = snapshot;
         return visible;
       };
       const sql = yield* SqlClient.SqlClient;
@@ -3858,6 +3863,8 @@ export const layerWsRpc = (
           Effect.andThen(phoneAppAccess, () => desktopHandoff.editApp(input)),
         [WS_METHODS.desktopHandoffOpenApp]: (input) =>
           Effect.andThen(phoneAppAccess, () => desktopHandoff.openApp(input, currentSessionId)),
+        [WS_METHODS.desktopHandoffCloseApp]: (input) =>
+          Effect.andThen(phoneAppAccess, () => desktopHandoff.closeApp(input, currentSessionId)),
         [WS_METHODS.desktopHandoffGetStatus]: () =>
           desktopHandoff.getStatus.pipe(Effect.map(visibleHandoff)),
         [WS_METHODS.desktopHandoffSubscribe]: () =>

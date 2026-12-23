@@ -1,79 +1,132 @@
-import { useStableCallback } from "../../lib/useStableCallback";
-import { editorApp } from "./editorCompanion";
-import { registerPhoneEditor } from "./phoneEditor";
-
-import type { PhoneApp } from "@t3tools/contracts";
+import type { EditPhoneApp, EnvironmentId, PhoneApp } from "@t3tools/contracts";
+import { AuthEnvironmentMaintainScope, AuthTerminalOperateScope } from "@t3tools/contracts";
 import { useGT } from "gt-react-native";
-import { useEffect, useEffectEvent, useState } from "react";
-import { View } from "react-native";
+import { useEffect, useEffectEvent, useState, type ReactNode } from "react";
+import { ActivityIndicator, View } from "react-native";
 
-import { EditorLaunch } from "./EditorLaunch";
 import { AppText } from "../../components/ui/AppText";
 import { Button } from "../../components/ui/Button";
-import { Menu } from "../../components/ui/Menu";
-import { Chip } from "../../components/ui/Chip";
-import { subscribeAppActive, useAppForeground } from "../../lib/appState";
+import { useStableCallback } from "../../lib/useStableCallback";
 import { useEnvironmentPreviewTunnelOff } from "../../state/entities";
-import { useEnvironmentSessionId } from "../../state/session";
-import { TunnelWebView } from "../browser/TunnelWebView";
+import { useEnvironments } from "../../state/environments";
+import { useEnvironmentSessionId, useEnvironmentsWithScope } from "../../state/session";
+import { checkPhoneFiles, fileChecks } from "./phoneAppFiles";
+import { TunnelWebView, phoneAppVersion } from "../browser/TunnelWebView";
+import { useRetryEnvironment } from "../connection/useRetryEnvironment";
 import {
-  useMacHandoff,
+  useClosePhoneApp,
   useEditPhoneApp,
+  useMacHandoff,
   useOpenPhoneApp,
-  usePairedMacs,
 } from "../mac-handoff/macHandoffState";
+import { resolvePairedMacDestinations } from "../mac-handoff/pairedMacs";
 import { AppArtwork } from "./AppArtwork";
-import { useLauncherEditors } from "./useLauncherEditors";
+import { editorApp } from "./editorCompanion";
+import { EditorLaunch } from "./EditorLaunch";
+import { webApps } from "./launcherEditors";
+import { registerPhoneEditor } from "./phoneEditor";
+import { useLibrary } from "./useLibrary";
 
-export function useMacLibrary() {
-  const paired = usePairedMacs();
-  const mac = paired.selectedDestination;
-  const handoff = useMacHandoff(paired.canOpenApps ? mac : null);
-  const { apps } = useLauncherEditors();
-  const session = useEnvironmentSessionId(mac?.environmentId ?? null);
-  const tunnelOff = useEnvironmentPreviewTunnelOff(mac?.environmentId ?? null);
-  // A previous choice records trust, not availability. Only the selected session knows what can open.
-  const items =
-    mac?.online && paired.canOpenApps && session && !tunnelOff
-      ? (handoff.snapshot?.phoneApps ?? [])
-      : [];
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Desktop saves can happen while this client is suspended.
-  useEffect(
-    () => (mac?.online ? subscribeAppActive(handoff.refresh) : undefined),
-    [mac?.online, handoff.refresh],
-  );
-  return { ...paired, mac, items, apps };
-}
+/** How long the page says it is connecting before it says the Mac is offline. */
+const CONNECTING_MS = 8_000;
 
-export function MacPicker({ library }: { library: ReturnType<typeof useMacLibrary> }) {
-  const gt = useGT();
-  const { mac, destinations, selectDestination } = library;
-  if (!mac || destinations.length < 2) return null;
+/** The one plain page an app shows instead of itself: what is wrong and one thing to do. */
+export function AppPage(props: {
+  readonly id: string;
+  readonly title: string;
+  readonly detail?: string | undefined;
+  readonly busy?: boolean;
+  readonly children?: ReactNode;
+}) {
   return (
-    <View className="self-start">
-      <Menu
-        accessibilityLabel={gt`Choose Mac`}
-        shouldOpenOnLongPress={false}
-        actions={destinations.map((d) => ({
-          id: d.environmentId,
-          title: d.name,
-          state: d === mac ? "on" : undefined,
-        }))}
-        onPressAction={({ nativeEvent }) => {
-          const next = destinations.find((d) => d.environmentId === nativeEvent.event);
-          if (next) selectDestination(next.environmentId);
-        }}
-      >
-        <Chip size="small" label={mac.name} trailingIcon="chevron.down" />
-      </Menu>
+    <View className="flex-1 items-center justify-center gap-4 px-8">
+      <AppArtwork id={props.id} size={72} />
+      <View className="items-center gap-1.5">
+        <AppText className="text-center text-xl font-t3-bold text-foreground">
+          {props.title}
+        </AppText>
+        {props.detail ? (
+          <AppText className="text-center text-sm text-foreground-muted">{props.detail}</AppText>
+        ) : null}
+      </View>
+      {props.busy ? <ActivityIndicator /> : props.children ? <View>{props.children}</View> : null}
     </View>
   );
+}
+
+/** A Mac that is away: connecting, then offline with one way to ask again. */
+export function MacWaiting(props: {
+  readonly id: string;
+  readonly appName: string;
+  readonly macId: EnvironmentId;
+  readonly macName: string;
+  readonly visible: boolean;
+}) {
+  const gt = useGT();
+  const retry = useRetryEnvironment();
+  const [gaveUp, setGaveUp] = useState(false);
+  const reconnect = useEffectEvent((id: EnvironmentId) => void retry(id));
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Opening the page asks the connection to try now, not at its next backoff.
+  useEffect(() => {
+    if (props.visible) reconnect(props.macId);
+  }, [props.visible, props.macId]);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- A timer bounds how long the page reports a connection attempt.
+  useEffect(() => {
+    if (!props.visible || gaveUp) return;
+    const timer = setTimeout(() => setGaveUp(true), CONNECTING_MS);
+    return () => clearTimeout(timer);
+  }, [props.visible, gaveUp]);
+  if (!gaveUp)
+    return <AppPage id={props.id} title={gt`Connecting to ${{ mac: props.macName }}`} busy />;
+  return (
+    <AppPage
+      id={props.id}
+      title={gt`${{ mac: props.macName }} is offline`}
+      detail={
+        webApps.find((app) => app.id === props.id)?.offline ??
+        gt`${{ app: props.appName }} opens from it.`
+      }
+    >
+      <Button
+        tone="primary"
+        label={gt`Try again`}
+        onPress={() => {
+          setGaveUp(false);
+          void retry(props.macId);
+        }}
+      />
+    </AppPage>
+  );
+}
+
+/** One Mac, whether or not it is reachable right now. */
+function useMac(macId: string) {
+  const { environments } = useEnvironments();
+  const maintainable = useEnvironmentsWithScope(environments, AuthEnvironmentMaintainScope);
+  const terminal = useEnvironmentsWithScope(environments, AuthTerminalOperateScope);
+  const environment = environments.find((entry) => entry.environmentId === macId);
+  const environmentId = environment?.environmentId ?? null;
+  const destination =
+    resolvePairedMacDestinations(environments, maintainable).find(
+      (entry) => entry.environmentId === macId,
+    ) ?? null;
+  const session = useEnvironmentSessionId(environmentId);
+  const tunnelOff = useEnvironmentPreviewTunnelOff(environmentId);
+  const handoff = useMacHandoff(destination);
+  return {
+    environmentId,
+    label: environment?.label,
+    online: destination?.online === true,
+    allowed: destination?.canOperate === true && terminal.has(macId as EnvironmentId),
+    session,
+    tunnelOff,
+    handoff,
+  };
 }
 
 export function MacAppView({
   app,
   macId,
-  onWebsite,
   onPageColor,
   visible,
 }: {
@@ -81,82 +134,136 @@ export function MacAppView({
   macId: string;
   visible: boolean;
   onPageColor?: (color: string) => void;
-  onWebsite?: (() => void) | undefined;
 }) {
   const gt = useGT();
-  const { destinations, selectedDestination, canOpenApps } = usePairedMacs();
-  const mac = destinations.find((m) => m.environmentId === macId);
-  const environmentId = mac?.environmentId ?? null;
-  const session = useEnvironmentSessionId(environmentId);
-  const tunnelOff = useEnvironmentPreviewTunnelOff(environmentId);
-  const handoff = useMacHandoff(mac ?? null);
-  const { choices, remember } = useLauncherEditors();
-  const choice = choices[app.id];
-  const trusted =
-    choice?.environmentId === macId && choice.sessionId === session && !choice.website;
+  const { environmentId, label, online, allowed, session, tunnelOff, handoff } = useMac(macId);
+  const { library, loaded, loadFailed, reload, resolveStore, remove } = useLibrary();
+  const macName = label ?? library.macs?.[macId]?.name ?? gt`Mac`;
+  const retry = useRetryEnvironment();
   const open = useOpenPhoneApp();
+  const close = useClosePhoneApp();
   const [launch, setLaunch] = useState<{
-    launchId: string;
+    launchId: string | null;
+    closable: boolean;
     version: string;
-    session: string;
+    session: string | null;
+    seed: string;
   } | null>(null);
-  const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
-  const current = handoff.snapshot?.phoneApps?.find((entry) => entry.id === app.id);
-  const valid =
-    mac?.online &&
-    canOpenApps &&
-    selectedDestination?.environmentId === macId &&
-    !tunnelOff &&
-    session;
-  const start = async (signal?: AbortSignal) => {
-    if (!valid || !current || !environmentId || !session || busy) return;
-    if (!signal) setBusy(true);
-    const result = await open(
-      { environmentId, input: { id: app.id, version: current.version } },
-      signal ? { signal } : undefined,
-    );
-    if (signal?.aborted) return;
-    if (!signal) setBusy(false);
+  const [missing, setMissing] = useState(false);
+  const pinned = launch?.launchId === null;
+  const portable = app.needsMac === false;
+  // Do not replace the canvas under a person's fingers. An already-loaded static page
+  // can keep editing after disconnect. The next open uses its complete local copy.
+  if (!online && launch && !pinned && (!portable || !visible)) setLaunch(null);
+  if (online && missing) setMissing(false);
+  const listed = handoff.snapshot?.phoneApps;
+  const current = listed?.find((entry) => entry.id === app.id);
+  const usable = online && allowed && !tunnelOff && session !== null;
+  const start = async (signal: AbortSignal) => {
+    if (!environmentId) return;
+    const check = fileChecks.get(macId)?.get(app.id);
+    const eligible =
+      portable &&
+      (!online ||
+        (current?.needsMac === false && check?.checked && check.version === current.version));
+    const kept = eligible ? await phoneAppVersion(macId, app.id).catch(() => null) : null;
+    if (signal.aborted) return;
+    if (!online && !kept) {
+      setMissing(true);
+      return;
+    }
+    const seed = await resolveStore(macId, app.id, online ? (session ?? "") : "");
+    if (signal.aborted) return;
+    if (!seed) {
+      setFailed(true);
+      return;
+    }
+    if (
+      kept &&
+      (!online || (check?.checked && !check.controller.signal.aborted && kept === current?.version))
+    ) {
+      setLaunch({ launchId: null, closable: false, version: kept, seed, session });
+      return;
+    }
+    if (!current || !session || !usable) return;
+    // Let the reply arrive even after dismissal so we can release its launch.
+    const result = await open({ environmentId, input: { id: app.id, version: current.version } });
+    if (signal.aborted) {
+      // The page moved on while the Mac was still opening it.
+      if (result._tag === "Success" && result.value.closable)
+        void close({ environmentId, input: { launchId: result.value.launchId } });
+      return;
+    }
     if (result._tag !== "Success") {
       setFailed(true);
       handoff.refresh();
       return;
     }
-    setFailed(false);
-    setLaunch({ ...result.value, session, version: current.version });
-    if (!trusted)
-      void remember(app.id, {
-        name: app.name,
-        mac: mac.name,
-        environmentId,
-        sessionId: session,
-        website: false,
-      });
+    if (current.needsMac === false && !check?.controller.signal.aborted) {
+      void checkPhoneFiles(environmentId, app.id, current.version, result.value.launchId);
+    }
+    setLaunch({
+      launchId: result.value.launchId,
+      closable: result.value.closable === true,
+      version: current.version,
+      session,
+      seed,
+    });
   };
+
+  const autoOpen = useEffectEvent(start);
+  const request =
+    visible &&
+    loaded &&
+    !loadFailed &&
+    environmentId &&
+    !failed &&
+    !pinned &&
+    (online ? usable && current && launch?.session !== session : portable && !launch && !missing)
+      ? JSON.stringify([macId, app.id, online, session, current?.version, current?.needsMac])
+      : null;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Holds a launch on the Mac for this page once the paired session resolves.
+  useEffect(() => {
+    if (!request) return;
+    const controller = new AbortController();
+    queueMicrotask(() => {
+      if (!controller.signal.aborted) void autoOpen(controller.signal);
+    });
+    return () => controller.abort();
+  }, [request]);
+
+  const endLaunch = useEffectEvent((launchId: string) => {
+    if (environmentId) void close({ environmentId, input: { launchId } });
+  });
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Releases the Mac's launch when this page closes or replaces it.
+  useEffect(() => {
+    if (!launch?.closable || !launch.launchId) return;
+    const { launchId } = launch;
+    return () => endLaunch(launchId);
+  }, [launch]);
+
   const sendEdit = useEditPhoneApp();
   const submit = useStableCallback(sendEdit);
   const editableVersion =
-    trusted &&
-    valid &&
+    usable &&
     visible &&
     !failed &&
-    (app.id === "t3" || app.id === "posthog") &&
-    launch?.session === session &&
+    current?.canEdit &&
     launch &&
-    (current?.canEdit || app.canEdit)
+    (pinned || launch.session === session)
       ? launch.version
       : null;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Withdraw the paired destination when the app is hidden, disconnected or replaced.
   useEffect(() => {
-    if (!editableVersion || !environmentId || !mac?.name) return;
-    const id = app.id;
-    if (id !== "t3" && id !== "posthog") return;
+    if (!editableVersion || !environmentId) return;
+    // Only apps the Mac marks editable reach this.
+    const id = app.id as EditPhoneApp["id"];
     const { baseUrl } = editorApp({ id, macId: environmentId });
     return registerPhoneEditor(baseUrl, {
       environmentId,
-      mac: mac.name,
-      ready: current?.canEdit === true && current.version === editableVersion,
+      mac: macName,
+      ready: current?.version === editableVersion,
       async send(prompt) {
         const result = await submit({
           environmentId,
@@ -165,115 +272,105 @@ export function MacAppView({
         return result._tag === "Success" ? result.value.threadId : null;
       },
     });
-  }, [
-    app.id,
-    editableVersion,
-    environmentId,
-    mac?.name,
-    current?.version,
-    current?.canEdit,
-    submit,
-  ]);
-  const foreground = useAppForeground();
-  const watch = !!(
-    visible &&
-    foreground &&
-    valid &&
-    launch &&
-    !failed &&
-    launch.version === current?.version
-  );
-  const refresh = useEffectEvent(handoff.refresh);
-  // Desktop publishes handoff changes, but saving from an app chat does not trigger a handoff.
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Check for saves only while the paired page is on screen.
-  useEffect(() => {
-    if (!watch) return;
-    refresh();
-    const timer = setInterval(() => refresh(), 15_000);
-    return () => clearInterval(timer);
-  }, [watch]);
-  const autoOpen = useEffectEvent(start);
-  const ready = !!(
-    visible &&
-    trusted &&
-    valid &&
-    current &&
-    launch?.session !== session &&
-    !failed
-  );
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Open a previously trusted app only after the paired session resolves.
-  useEffect(() => {
-    if (!ready) return;
-    const controller = new AbortController();
-    queueMicrotask(() => {
-      if (!controller.signal.aborted) void autoOpen(controller.signal);
-    });
-    return () => controller.abort();
-  }, [ready]);
-  if (launch && valid && environmentId && launch.session === session && !failed)
-    return (
-      <>
-        {current && current.version !== launch.version ? (
-          <Button
-            size="compact"
-            tone="text"
-            label={gt`Reopen with latest changes`}
-            disabled={busy}
-            onPress={() => void start()}
-          />
-        ) : null}
-        <EditorLaunch key={launch.launchId} id={app.id} onTimeout={() => setFailed(true)}>
-          {(reveal) => (
-            <TunnelWebView
-              className="flex-1"
-              environmentId={environmentId}
-              phoneApp={{ id: JSON.stringify([session, app.id]), launchId: launch.launchId }}
-              url="http://localhost:8123/"
-              onNavigationChange={({ loading, url, pageColor }) => {
-                if (loading || !url || url === "about:blank") return;
-                if (pageColor) onPageColor?.(pageColor);
-                reveal();
-              }}
-              onLoadError={() => setFailed(true)}
-            />
-          )}
-        </EditorLaunch>
-      </>
-    );
-  const pending = busy || ready || (valid && !current && handoff.loading);
-  if (pending) return <EditorLaunch id={app.id} />;
-  const name = mac?.name ?? choice?.mac ?? gt`Mac`;
-  const message = !mac?.online
-    ? gt`${{ mac: name }} is offline. Open Agent Native on your Mac to reconnect.`
-    : tunnelOff
-      ? gt`Turn on the preview tunnel on ${{ mac: name }} to open apps here.`
-      : !valid
-        ? gt`This device needs full access to ${{ mac: name }}.`
-        : failed || !current
-          ? gt`Couldn't open ${{ app: app.name }} on ${{ mac: name }}.`
-          : app.id === "posthog"
-            ? gt`View dashboards using the PostHog account signed in on ${{ mac: name }}. Keep your Mac online.`
-            : app.id === "t3"
-              ? gt`Use your saved mods and work in your Mac’s Agent Native T3 projects. Keep ${{ mac: name }} online.`
-              : gt`Open the latest version from ${{ mac: name }} each time. Your Mac must be online. Documents stay on this device.`;
-  return (
-    <View className="flex-1 items-center justify-center gap-4 px-8">
-      <AppArtwork id={app.id} size={64} />
-      <AppText className="text-xl font-t3-bold text-foreground">{app.name}</AppText>
+  }, [app.id, editableVersion, environmentId, macName, current?.version, submit]);
 
-      <AppText className="text-center text-sm text-foreground-muted">{message}</AppText>
-      <Button
-        tone="primary"
-        fullWidth
-        label={valid && current && !failed ? gt`Open from ${{ mac: name }}` : gt`Try again`}
-        onPress={() => {
-          if (valid && current) void start();
-          else handoff.refresh();
-        }}
-      />
-      {onWebsite ? (
-        <Button fullWidth tone="text" label={gt`Use website`} onPress={onWebsite} />
-      ) : null}
-    </View>
+  const canShow = pinned
+    ? !online || (usable && (!listed || current?.needsMac === false))
+    : (!online && portable && visible) || (usable && launch?.session === session);
+  if (launch && canShow && environmentId && !failed)
+    return (
+      <EditorLaunch
+        key={launch.launchId ?? "local"}
+        id={app.id}
+        {...(launch.launchId && !portable ? { onTimeout: () => setFailed(true) } : {})}
+      >
+        {(reveal) => (
+          <TunnelWebView
+            className="flex-1"
+            environmentId={environmentId}
+            phoneApp={
+              launch.launchId === null
+                ? {
+                    id: JSON.stringify([launch.seed, app.id]),
+                    launchId: null,
+                    appId: app.id,
+                    version: launch.version,
+                  }
+                : { id: JSON.stringify([launch.seed, app.id]), launchId: launch.launchId }
+            }
+            url="http://localhost:8123/"
+            onNavigationChange={({ loading, url, pageColor }) => {
+              if (loading || !url || url === "about:blank") return;
+              if (pageColor) onPageColor?.(pageColor);
+              reveal();
+            }}
+            onLoadError={() => setFailed(true)}
+          />
+        )}
+      </EditorLaunch>
+    );
+
+  const tryAgain = (
+    <Button
+      tone="primary"
+      label={gt`Try again`}
+      onPress={() => {
+        // A launch that failed to load is replaced, since the Mac may have ended it.
+        setLaunch(null);
+        setFailed(false);
+        setMissing(false);
+        if (loadFailed) reload();
+        if (environmentId) void retry(environmentId);
+        handoff.refresh();
+      }}
+    />
   );
+  if (
+    loadFailed ||
+    failed ||
+    (usable &&
+      !current &&
+      !handoff.loading &&
+      (!listed || handoff.snapshot?.unreadablePhoneAppIds?.includes(app.id)))
+  )
+    return (
+      <AppPage id={app.id} title={gt`Couldn’t open ${{ app: app.name }}`}>
+        {tryAgain}
+      </AppPage>
+    );
+  if (!online && portable && !missing && environmentId) return <EditorLaunch id={app.id} />;
+  if (!online)
+    return (
+      <MacWaiting
+        id={app.id}
+        appName={app.name}
+        macId={macId as EnvironmentId}
+        macName={macName}
+        visible={visible}
+      />
+    );
+  if (session === null) return <EditorLaunch id={app.id} />;
+  if (!allowed)
+    return (
+      <AppPage
+        id={app.id}
+        title={gt`Full access needed`}
+        detail={gt`Pair again with full access to ${{ mac: macName }}.`}
+      />
+    );
+  if (tunnelOff)
+    return (
+      <AppPage
+        id={app.id}
+        title={gt`App access is off on ${{ mac: macName }}`}
+        detail={gt`Turn it on in Settings → Sharing & access.`}
+      />
+    );
+  if (listed && !current && !handoff.snapshot?.unreadablePhoneAppIds?.includes(app.id))
+    return (
+      <AppPage id={app.id} title={gt`No longer on ${{ mac: macName }}`}>
+        <Button tone="primary" label={gt`Remove from Home`} onPress={() => void remove(app.id)} />
+      </AppPage>
+    );
+  return <EditorLaunch id={app.id} />;
 }

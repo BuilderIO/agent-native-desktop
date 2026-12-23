@@ -42,6 +42,7 @@ import { renderPosthogShell } from "./PosthogShell.ts";
 import { buildFilmCraft } from "./FilmCraftBuild.ts";
 import { buildOpenDaw } from "./OpenDawBuild.ts";
 import { trackLocalModWork } from "./LocalModActivity.ts";
+import { savedAppsChanged } from "./savedAppsChange.ts";
 import {
   checkpointTitleForPatch,
   createCheckpoints,
@@ -1087,6 +1088,7 @@ export function createEditorSourceEditions(
         await NodeFSP.rm(stage, { force: true });
         throw error;
       }
+      savedAppsChanged();
       // Before cleanup, so a retired checkout can still hand its history over.
       await track(old, next);
       if (old && !opts.deferCleanup) {
@@ -4006,6 +4008,7 @@ export function createEditorSourceEditions(
         if (retained) await NodeFSP.rmdir(retained);
         throw error;
       }
+      savedAppsChanged();
       await NodeFSP.rm(trash, { recursive: true, force: true });
       // Documents and unrelated directories under this profile are never ours.
       if (!(await NodeFSP.readdir(paths.appDir)).length) await NodeFSP.rmdir(paths.appDir);

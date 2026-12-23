@@ -3,7 +3,7 @@
 import type { ArtcraftApp } from "@agent-native/shell/artcraftCatalog";
 import type { DESKTOP_WORKSPACES } from "@agent-native/shell/appProfile";
 import { editorSourceSpecs } from "@agent-native/shell/editorSources";
-import { sourcePackages } from "@agent-native/shell/sourcePackages";
+import { desktopSourcePackages } from "@agent-native/shell/sourcePackages";
 import * as NodeRuntime from "@effect/platform-node/NodeRuntime";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as Console from "effect/Console";
@@ -33,6 +33,7 @@ type PackagedMod = {
   icon: string;
   screenshots: string[];
   promoTile?: string;
+  video?: string;
 };
 
 interface StoreRegistries {
@@ -123,7 +124,7 @@ const readStoreRegistries = Effect.fn("StoreCatalog.readRegistries")(function* (
                 `;
               }
               const filename = id.replace(/\?url$/, "");
-              if (/\.(?:png|svg|webp|jpe?g)$/.test(filename)) {
+              if (/\.(?:png|svg|webp|jpe?g|mp4)$/.test(filename)) {
                 return (
                   "export default " +
                   JSON.stringify(path.relative(root, filename).replaceAll("\\", "/"))
@@ -320,12 +321,14 @@ const makeStoreCatalog = Effect.fn("StoreCatalog.make")(function* () {
         description: data.modDescription(id),
         icon: assets?.icon ?? data.modIcon(id),
         screenshots: assets?.screenshots ?? images,
+        video: assets?.video,
         promo: assets?.promo ?? (pick ? images[0] : undefined),
         featured: pick && { image: images[0], search: pick.search },
       };
     })
     .sort(byId);
-  const missingPackages = Object.keys(sourcePackages)
+  const missingPackages = desktopSourcePackages
+    .map(({ manifest }) => manifest.id)
     .filter((id) => !modCopy.has(id))
     .sort();
   const missingPromos = mods
@@ -350,7 +353,7 @@ const makeStoreCatalog = Effect.fn("StoreCatalog.make")(function* () {
           ...screenshots,
           promo,
         ]),
-        ...mods.map((mod) => mod.featured?.image),
+        ...mods.flatMap((mod) => [mod.featured?.image, mod.video]),
       ].filter((asset) => asset !== undefined),
     ),
   ].sort();
@@ -378,6 +381,7 @@ function packageAssets(mod: PackagedMod) {
   return {
     icon: path(mod.icon),
     screenshots: mod.screenshots.map(path),
+    video: mod.video ? path(mod.video) : undefined,
     promo: mod.promoTile ? path(mod.promoTile) : undefined,
   };
 }

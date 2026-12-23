@@ -93,3 +93,17 @@ export function extractPairingUrlFromQrPayload(payload: string): string {
 
   return trimmed;
 }
+
+/** How many characters one edit put in. Typing adds one at a time; more than that is a paste. */
+export function insertedLength(before: string, after: string): number {
+  let start = 0;
+  while (start < before.length && before[start] === after[start]) start += 1;
+  let end = 0;
+  while (
+    end < Math.min(before.length, after.length) - start &&
+    before[before.length - 1 - end] === after[after.length - 1 - end]
+  ) {
+    end += 1;
+  }
+  return Math.max(0, after.length - start - end);
+}
