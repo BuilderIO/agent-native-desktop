@@ -15,7 +15,7 @@ type GridPage = typeof window & {
 
 export async function proveGridCraftRelease(dir: string) {
   const output = NodePath.join(dir, "gridcraft-proof");
-  await NodeFSP.mkdir(output);
+  const sipStatus = await NodeFSP.readFile(NodePath.join(output, "sip.txt"), "utf8");
   const id = "gridcraft";
   const origin = "https://desktop.invalid";
   const publisher = JSON.parse(
@@ -168,6 +168,7 @@ export async function proveGridCraftRelease(dir: string) {
       JSON.stringify(
         {
           version: app.web!.version,
+          sipStatus: sipStatus.trim(),
           checks: ["clean", "missing", "retry", "updated"],
           cells: reference,
         },

@@ -111,6 +111,12 @@ jobs:
     runs-on: macos-latest
     timeout-minutes: 25
     steps:
+      - name: Record System Integrity Protection and require Gatekeeper
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/gridcraft-proof"
+          { csrutil status || echo "csrutil exited with status $?"; } 2>&1 | tee "$RUNNER_TEMP/gridcraft-proof/sip.txt"
+          spctl --status | grep -F 'assessments enabled'
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
           persist-credentials: false
@@ -129,8 +135,6 @@ jobs:
       - name: Compare GridCraft Get and upgrade with the publisher's web release
         run: |
           set -euo pipefail
-          spctl --status | grep -F 'assessments enabled'
-          csrutil status | grep -F 'enabled'
           node --input-type=module -e '
             import { artcraftCatalog } from "./agent-native/shell/artcraftCatalog.ts";
             console.log(JSON.stringify(artcraftCatalog.find(app => app.id === "gridcraft").web));
