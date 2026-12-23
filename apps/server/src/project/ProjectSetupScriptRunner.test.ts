@@ -473,9 +473,8 @@ describe("ProjectSetupScriptRunner", () => {
       // A program the script ran left bracketed paste off; this shell's prompt never turns it on.
       const sentinel = submitted.match(/__T3_SETUP_DONE___[a-f0-9]+:/)?.[0];
       yield* emitOutput(`\x1b[?2004h\x1b[?2004l\r\n${sentinel}0\r\n$ `);
-      const done = yield* completion.pipe(Effect.forkChild({ startImmediately: true }));
-      yield* TestClock.adjust("999 millis");
-      expect(done.pollUnsafe()).toBeDefined();
+      // The clock stands still, so this ends at the prompt and never at the one-second fallback.
+      expect(yield* completion).toMatchObject({ exitCode: 0 });
     }),
   );
 
