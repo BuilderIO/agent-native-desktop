@@ -25,7 +25,7 @@ import * as Exit from "effect/Exit";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { expect, it, vi } from "vite-plus/test";
 
-import { act, render, stubGlobal } from "../../../test/render";
+import { act, fakeTimers, render, stubGlobal } from "../../../test/render";
 import { AppAtomRegistryProvider, appAtomRegistry } from "../../rpc/atomRegistry";
 import {
   syncDocumentElectronPlatformClasses,
@@ -44,6 +44,10 @@ const mocks = vi.hoisted(() => ({
   refresh: vi.fn(),
   install: vi.fn(),
   installation: null as ProviderInstallState | null,
+  /** Replaces `installation` with a live query. */
+  installQuery: null as (() => unknown) | null,
+  codexSetupMode: "managed" as "managed" | "existing",
+  mutateInstance: vi.fn(),
   canManage: true,
 }));
 
@@ -67,7 +71,8 @@ vi.mock(import("../../state/server"), async (original) => {
       updateSettings: mocks.updateSettings as never,
       refreshProviders: mocks.refresh as never,
       startProviderInstall: mocks.install as never,
-      providerInstallState: (() => "installation") as never,
+      mutateProviderInstance: mocks.mutateInstance as never,
+      providerInstallState: (() => mocks.installQuery?.() ?? "installation") as never,
     },
   };
 });
@@ -77,15 +82,23 @@ vi.mock(import("../../state/use-atom-command"), async (original) => ({
   useAtomCommand: ((command: unknown) => command) as never,
 }));
 
-vi.mock(import("../../state/query"), async (original) => ({
-  ...(await original()),
-  useEnvironmentQuery: ((query: unknown) => ({
-    data: query === "installation" ? mocks.installation : null,
-    error: null,
-    refresh: vi.fn(),
-    isPending: false,
-  })) as never,
-}));
+vi.mock(import("../../state/query"), async (original) => {
+  const actual = await original();
+  return {
+    ...actual,
+    useEnvironmentQuery: ((query: unknown) => {
+      const isLive = query !== null && query === mocks.installQuery?.();
+      const live = actual.useEnvironmentQuery(isLive ? (query as never) : null);
+      if (isLive) return live;
+      return {
+        data: query === "installation" ? mocks.installation : null,
+        error: null,
+        refresh: vi.fn(),
+        isPending: false,
+      };
+    }) as never,
+  };
+});
 
 vi.mock(import("../../hooks/useSettings"), async (original) => ({
   ...(await original()),
@@ -94,7 +107,10 @@ vi.mock(import("../../hooks/useSettings"), async (original) => ({
       ...DEFAULT_UNIFIED_SETTINGS,
       providerInstances: {
         [BUILDER_PROVIDER_INSTANCE_ID]: { driver: ProviderDriverKind.make("pi"), config: {} },
-        [codexId]: { driver: ProviderDriverKind.make("codex"), config: { setupMode: "managed" } },
+        [codexId]: {
+          driver: ProviderDriverKind.make("codex"),
+          config: { setupMode: mocks.codexSetupMode },
+        },
       },
     })) as never,
 }));
@@ -133,6 +149,9 @@ function captureOnboarding() {
 function setup() {
   mocks.canManage = true;
   mocks.installation = null;
+  mocks.installQuery = null;
+  mocks.codexSetupMode = "managed";
+  mocks.mutateInstance.mockReset();
   mocks.update.mockReset();
   mocks.refresh.mockReset();
   mocks.install.mockReset();
@@ -746,6 +765,100 @@ it("keeps the ChatGPT paste box open after a rejected paste, then retires the li
 
   await act(() => bridge.callback.resolve(callbackUrl));
   expect(mocks.complete).toHaveBeenCalledTimes(2);
+});
+
+/** A first ChatGPT setup: nothing installed, and the instance not yet on the managed runtime. */
+function firstChatGptSetup() {
+  const bridge = setup();
+  mocks.codexSetupMode = "existing";
+  const fresh: ServerProvider = {
+    ...provider(codexId, "codex"),
+    installed: false,
+    setup: { canAuthenticate: true, canInstall: true },
+  };
+  appAtomRegistry.set(bridge.providers, [fresh]);
+  mocks.mutateInstance.mockImplementation(async ({ input }) => {
+    mocks.codexSetupMode = input.providerInstanceMutation.instance.config.setupMode;
+    appAtomRegistry.set(bridge.providers, [{ ...fresh }]);
+    return { _tag: "Success", value: {} };
+  });
+  const idle: ProviderInstallState = {
+    driver: fresh.driver,
+    operationId: null,
+    phase: "idle",
+    version: "0.166.0",
+    installedVersion: null,
+    canRemove: false,
+    downloadedBytes: 0,
+    totalBytes: 100,
+    message: null,
+  };
+  const downloading = { ...idle, operationId: "install-1", phase: "downloading" as const };
+  const managed = Atom.make<ProviderInstallState>(idle).pipe(Atom.keepAlive);
+  // Like the server: the installer to report on is picked when the subscription opens.
+  const query = Atom.make((get) =>
+    AsyncResult.success(mocks.codexSetupMode === "managed" ? get(managed) : idle),
+  );
+  mocks.installQuery = () => query;
+  mocks.install.mockImplementation(async () => {
+    appAtomRegistry.set(managed, downloading);
+    return { _tag: "Success", value: downloading };
+  });
+  const report = (state: Partial<ProviderInstallState>) =>
+    act(() => appAtomRegistry.set(managed, { ...downloading, ...state }));
+  return { bridge, report };
+}
+
+it("follows a first ChatGPT download and opens sign-in when it finishes", async () => {
+  const { bridge, report } = firstChatGptSetup();
+  using _bridge = stubGlobal("desktopBridge", bridge);
+  await using screen = await render(
+    <AppAtomRegistryProvider>
+      <SimpleOnboardingPage environmentId={environmentId} onDone={vi.fn()} />
+    </AppAtomRegistryProvider>,
+  );
+  await screen.getByRole("button", { name: /ChatGPT/ }).click();
+  await vi.waitFor(() => expect(mocks.install).toHaveBeenCalledOnce());
+  await report({ downloadedBytes: 40 });
+  await expect.element(screen.getByText("Downloading... 40%")).toBeVisible();
+  expect(mocks.start).not.toHaveBeenCalled();
+  await report({ phase: "succeeded", source: "managed", installedVersion: "0.166.0" });
+  await expect.element(screen.getByRole("button", { name: "Open sign-in page" })).toBeVisible();
+  expect(bridge.receiveProviderAuthCallback).toHaveBeenCalledExactlyOnceWith(authorizationUrl);
+});
+
+it("offers a retry when a download stops reporting", async () => {
+  const { bridge, report } = firstChatGptSetup();
+  using _bridge = stubGlobal("desktopBridge", bridge);
+  await using screen = await render(
+    <AppAtomRegistryProvider>
+      <SimpleOnboardingPage environmentId={environmentId} onDone={vi.fn()} />
+    </AppAtomRegistryProvider>,
+  );
+  using _timers = fakeTimers();
+  const click = (name: string | RegExp) =>
+    act(async () => {
+      (screen.getByRole("button", { name }).element() as HTMLElement).click();
+      await vi.advanceTimersByTimeAsync(100);
+    });
+  const wait = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
+  await click(/ChatGPT/);
+  expect(mocks.install).toHaveBeenCalledOnce();
+  await wait(2 * 60_000);
+  // Every update restarts the clock, so a slow download is left alone.
+  await report({ downloadedBytes: 41 });
+  await wait(2 * 60_000);
+  expect(screen.getByText("Downloading... 41%").query()).not.toBeNull();
+  await wait(60_000);
+  expect(
+    screen.getByText("Could not finish downloading. Please try again.").query(),
+  ).not.toBeNull();
+  await click("Try again");
+  expect(mocks.install).toHaveBeenCalledTimes(2);
+  await report({ phase: "succeeded", source: "managed", installedVersion: "0.166.0" });
+  await wait(100);
+  expect(screen.getByRole("button", { name: "Open sign-in page" }).query()).not.toBeNull();
+  expect(mocks.start).toHaveBeenCalledOnce();
 });
 
 it("says why a sign-in failed and clears it on retry", async () => {
