@@ -1670,9 +1670,24 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
   );
   it.effect("signs Windows builds with signtool on Windows and the jsign hook elsewhere", () =>
     Effect.gen(function* () {
+      const unsigned = yield* createBuildConfig(
+        "win",
+        "nsis",
+        "1.2.3",
+        false,
+        false,
+        undefined,
+        undefined,
+      );
+      assert.notProperty(unsigned.win, "azureSignOptions");
+      assert.notProperty(unsigned.win, "signtoolOptions");
+      assert.notEqual(unsigned.forceCodeSigning, true);
       const signedWinConfig = (hostPlatform: string) =>
         createBuildConfig("win", "nsis", "1.2.3", true, false, undefined, undefined).pipe(
-          Effect.map((config) => config.win as Record<string, unknown>),
+          Effect.map((config) => {
+            assert.isTrue(config.forceCodeSigning);
+            return config.win as Record<string, unknown>;
+          }),
           Effect.provideService(HostProcess.Platform, hostPlatform),
         );
 

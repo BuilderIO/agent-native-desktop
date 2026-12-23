@@ -378,3 +378,49 @@ test("a release version bump rewrites only the version of each release manifest"
   );
   assert.throws(() => setReleaseVersion('{\n  "name": "x"\n}\n', "1.2.3"), /exactly one/);
 });
+
+test("Windows signing requires a verified team release and a complete configuration", () => {
+  const { signingMode } = require("./team-dmg-windows-signing.cjs");
+  const { windows } = jobs("workflows/desktop-team-dmg.yml");
+  const credentialSteps = steps(windows).filter((step) => step.includes("secrets.AZURE_"));
+  assert.equal(credentialSteps.length, 1);
+  const [build] = credentialSteps;
+  assert.match(build, /name: Build and verify the Windows installer/);
+  assert.match(windows, /\*verify-team-source\n + - name: Allow signing/);
+  assert.match(
+    windows,
+    /github.repository == 'BuilderIO\/agent-native-desktop' && github.ref == 'refs\/heads\/team-dmg' && \(github.event_name == 'push' \|\| github.event_name == 'workflow_dispatch'\) && !inputs.background_proof/,
+  );
+  const config = {};
+  for (const line of build.split("\n").filter((line) => line.includes("secrets.AZURE_"))) {
+    const match = line.match(
+      /^ +(AZURE_\w+): \$\{\{ steps.trusted.outputs.release == 'true' && secrets\.\1 \|\| '' \}\}$/,
+    );
+    assert.ok(match, line);
+    config[match[1]] = "synthetic";
+  }
+  assert.equal(Object.keys(config).length, 7);
+  assert.equal(signingMode({}), "unsigned");
+  assert.throws(() => signingMode(config), /certificate subject/);
+  config.AZURE_TRUSTED_SIGNING_PUBLISHER_NAME = "CN=Example, O=Example";
+  assert.equal(signingMode(config), "signed");
+  for (const key of Object.keys(config)) {
+    for (const value of ["", "  "]) {
+      assert.throws(() => signingMode({ ...config, [key]: value }), new RegExp(key));
+    }
+  }
+});
+
+test("signed Windows updates trust exactly the installer publisher", () => {
+  const { verifyPublisher } = require("./team-dmg-windows-signing.cjs");
+  const subject = 'CN="Example, Inc.", O=Example';
+  verifyPublisher(`publisherName:\n  - '${subject}'\n`, subject);
+  for (const raw of [
+    "provider: github",
+    "publisherName: []",
+    "publisherName: [other]",
+    `publisherName: ['${subject}', other]`,
+  ]) {
+    assert.throws(() => verifyPublisher(raw, subject), /publisher/);
+  }
+});
