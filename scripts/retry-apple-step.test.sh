@@ -39,6 +39,8 @@ run OK; check "success runs once" "$calls/$rc" "1/0"
 run "$TS" OK; check "temporary timestamp error retries then succeeds" "$calls/$rc" "2/0"
 run "$UNTRUSTED" "$MISSING" OK; check "both timestamp wordings are retried" "$calls/$rc" "3/0"
 check "default delays grow 5 then 20" "$sleeps" " 5 20"
+BUILDER_TS=$'font.ttf: replacing existing signature\nfont.ttf: A timestamp was expected but was not found.\nBuildCommandFailedError: Command exited with non-zero exit code (1)'
+run "$BUILDER_TS" OK; check "electron-builder signing timestamp failure retries then succeeds" "$calls/$rc" "2/0"
 run "$TS" "$TS" "$TS" OK; check "gives up after three attempts" "$calls/$rc" "3/1"
 SCRIPT_RC=7 run "$TS" "$TS" "$TS"; check "keeps the command's own exit status" "$rc" "7"
 unset SCRIPT_RC
