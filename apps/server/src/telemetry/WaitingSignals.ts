@@ -76,7 +76,11 @@ export const make = (options: {
 
   return {
     /** Saves one signal; returns its file name, or undefined when it could not be saved. */
-    save: (signal: SavedSignal) =>
+    save: (signal: {
+      readonly uuid: string;
+      readonly day: string;
+      readonly properties: Readonly<Record<string, unknown>>;
+    }) =>
       Effect.flatMap(options.randomName, (id) =>
         Effect.sync(() => {
           const json = JSON.stringify({
@@ -111,27 +115,39 @@ export const make = (options: {
 
     /**
      * Reads at most `limit` valid signals, each no larger than a signal can be, and deletes
-     * damaged, extra and expired files and leftovers of an interrupted save. Never fails.
+     * damaged, repeated, extra and expired files and leftovers of an interrupted save. Never fails.
      */
     load: (now: number) =>
       Effect.sync((): ReadonlyArray<Waiting> => {
-        let names: ReadonlyArray<string>;
+        let entries: ReadonlyArray<NodeFS.Dirent>;
         try {
-          names = NodeFS.readdirSync(dir);
+          entries = NodeFS.readdirSync(dir, { withFileTypes: true });
         } catch {
           return [];
         }
         const kept: Array<Waiting> = [];
-        for (const name of names) {
+        const ids = new Set<string>();
+        for (const entry of entries) {
+          const { name } = entry;
           try {
+            // Only regular files are opened, so a pipe or a device cannot hold up the start.
             const signal =
-              name.endsWith(SUFFIX) && kept.length < limit ? read(name) : Option.none();
-            if (Option.isSome(signal) && now - dayStart(signal.value.day) < MAX_AGE_MS) {
+              entry.isFile() && name.endsWith(SUFFIX) && kept.length < limit
+                ? read(name)
+                : Option.none();
+            if (
+              Option.isSome(signal) &&
+              !ids.has(signal.value.uuid) &&
+              now - dayStart(signal.value.day) < MAX_AGE_MS
+            ) {
+              ids.add(signal.value.uuid);
               kept.push({ name, signal: signal.value });
               continue;
             }
           } catch {}
-          NodeFS.rmSync(pathOf(name), { force: true, recursive: true });
+          try {
+            NodeFS.rmSync(pathOf(name), { force: true, recursive: true });
+          } catch {}
         }
         syncDir();
         return kept;

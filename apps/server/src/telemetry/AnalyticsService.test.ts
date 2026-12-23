@@ -1,3 +1,4 @@
+import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 
@@ -1440,7 +1441,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("saved follow-up 
     }),
   );
 
-  it.effect("keeps at most 64 waiting and deletes the rest", () =>
+  it.effect("keeps at most 64 waiting, sends each once and deletes the rest", () =>
     Effect.gen(function* () {
       const { baseDir, dir, saved } = yield* setup;
       const { sent, client } = receiver();
@@ -1456,8 +1457,8 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("saved follow-up 
         NodeFS.copyFileSync(NodePath.join(dir, first!), NodePath.join(dir, `copy-${copy}.json`));
       }
       yield* runServer(baseDir, client, pastLongestDelay);
-      assert.isAtMost(sent.length, 64);
-      assert.isAtLeast(sent.length, 58);
+      assert.lengthOf(sent, 64);
+      assert.lengthOf(new Set(sent.map((event) => event.anonymousId)), 64);
       assert.lengthOf(saved(), 0);
     }),
   );
@@ -1475,6 +1476,9 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("saved follow-up 
       );
       NodeFS.writeFileSync(NodePath.join(dir, ".tmp-left-over"), "{}");
       NodeFS.mkdirSync(NodePath.join(dir, "folder.json"));
+      if (process.platform !== "win32") {
+        NodeChildProcess.execFileSync("mkfifo", [NodePath.join(dir, "pipe.json")]);
+      }
       yield* runServer(baseDir, client, pastLongestDelay);
       assert.lengthOf(sent, 1);
       assert.lengthOf(saved(), 0);

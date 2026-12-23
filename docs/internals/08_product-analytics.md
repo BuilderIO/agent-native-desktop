@@ -76,7 +76,8 @@ visiting hosted web without an authenticated connection does not count as produc
   for that event at every sink: a random v4 ID, the UTC day as its time, no app version, `$ip`
   overwritten and `$geoip_disable` for PostHog, and a send of its own after a random 5 minutes to
   2 hours. A failed send loses it.
-  - While it waits it is saved, so quitting does not lose it.
+  - While it waits it is saved, so quitting does not lose it. It is saved only once `nextStep`
+    is known, up to 30 minutes after the follow-up; quitting before then still loses it.
     [`WaitingSignals`](../../apps/server/src/telemetry/WaitingSignals.ts) writes one file per
     signal in `userdata/follow-up-signals`. The file holds the random ID, the UTC day and the
     signal's fields, and nothing else. Its name is random and its modification time is set to
