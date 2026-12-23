@@ -62,7 +62,8 @@ vi.mock(
 );
 const project = { environmentId: ENVIRONMENT_ID, id: PROJECT_ID };
 const starts = vi.hoisted(() => ({ count: 0 }));
-vi.mock("~/hooks/useScratchProject", () => ({
+vi.mock("~/hooks/useScratchProject", async (original) => ({
+  ...(await original<typeof import("~/hooks/useScratchProject")>()),
   useScratchProject: () => ({
     scratchEnvironmentId: () => ENVIRONMENT_ID,
     scratchWorkspaceRootFor: () => null,

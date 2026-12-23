@@ -88,7 +88,8 @@ vi.mock("./sourceClient", async (load) => ({
 
 const project = { environmentId: ENVIRONMENT_ID, id: PROJECT_ID };
 const openScratchProject = vi.fn(async (): Promise<typeof project | null> => project);
-vi.mock("~/hooks/useScratchProject", () => ({
+vi.mock("~/hooks/useScratchProject", async (original) => ({
+  ...(await original<typeof import("~/hooks/useScratchProject")>()),
   useScratchProject: () => ({
     scratchEnvironmentId: () => ENVIRONMENT_ID,
     scratchWorkspaceRootFor: () => null,

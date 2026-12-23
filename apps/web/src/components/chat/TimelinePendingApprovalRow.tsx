@@ -57,8 +57,13 @@ export const TimelinePendingApprovalRow = memo(function TimelinePendingApprovalR
 }: {
   approval: PendingApproval;
 }) {
-  const { respondingRequestIds, canOperateThread, onRespondToApproval, workspaceRoot } =
-    use(TimelineRowCtx);
+  const {
+    respondingRequestIds,
+    canOperateThread,
+    onRespondToApproval,
+    workspaceRoot,
+    activeThreadEnvironmentId,
+  } = use(TimelineRowCtx);
   const docked = use(LauncherSideChatContext);
   const relative =
     docked && approval.requestKind === "file-change"
@@ -160,6 +165,7 @@ export const TimelinePendingApprovalRow = memo(function TimelinePendingApprovalR
               {onRespondToApproval ? (
                 <div className="flex flex-wrap items-center gap-2">
                   <ComposerPendingApprovalActions
+                    environmentId={activeThreadEnvironmentId}
                     requestId={approval.requestId}
                     disabled={!canOperateThread}
                     isResponding={respondingRequestIds.includes(approval.requestId)}

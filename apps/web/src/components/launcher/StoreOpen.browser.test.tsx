@@ -60,7 +60,10 @@ vi.mock("./sourceClient", async (load) => ({
   subscribeToTabStop: () => () => {},
 }));
 vi.mock("./useSourceChat", () => ({ useSourceChat: () => vi.fn() }));
-vi.mock("~/hooks/useScratchProject", () => ({ useScratchProject: () => ({}) }));
+vi.mock("~/hooks/useScratchProject", async (original) => ({
+  ...(await original<typeof import("~/hooks/useScratchProject")>()),
+  useScratchProject: () => ({}),
+}));
 
 vi.unstubAllGlobals();
 
