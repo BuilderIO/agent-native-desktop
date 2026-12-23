@@ -8,7 +8,7 @@ Events carry a random per-install ID and a per-run session ID (except for agent 
 
 Team builds of the desktop app also send a follow-up signal. When you follow up on a finished file edit, a check on your machine judges whether your message suggests the edit missed what you asked, and only that answer is sent, never the text. It carries a one-off random ID, the date without the time, and no install ID or app version. PostHog is told not to store your IP address or look up your location for it, and Agent-Native Analytics stores neither. It leaves on its own 5 minutes to 2 hours later, and is lost if you quit first. This does not make it fully anonymous: each service records when it arrived, so while only a few people are using a team build, someone who can read the analytics could guess who sent it.
 
-When PostHog is configured, the desktop app also records session replays of layout, clicks, and scrolling with all text, inputs, images, video, canvas, frames, and webviews masked before leaving the machine (no console output or network requests). Replays stop within a minute of turning product usage data off.
+Session replays are off by default. When PostHog is configured and you turn on **Settings → About → Session replay**, the desktop app records layout, clicks, and scrolling, with all text, inputs, images, video, canvas, frames, and webviews masked before leaving the machine (no console output or network requests). Turning that switch off stops recording at once. Turning product usage data off also stops replays, once you restart the app.
 
 ## Disable telemetry
 

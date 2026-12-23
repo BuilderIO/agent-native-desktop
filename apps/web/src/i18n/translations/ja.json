@@ -21897,7 +21897,7 @@
   "a468efeb1dea3419": "この環境のプロセス、リソース使用量、ログを確認します。",
   "87cd79254ab0a7e9": "環境ごとにプロセス、リソース使用量、ログを確認します。",
   "a29c670d775d475a": ["Session replay is off. ", ["telemetryOff"]],
-  "921cb1918f61db80": "Off by default. When on, the Agent-Native window sends a replay of layout, clicks, and scrolling to PostHog (US) with an anonymous install ID, to help us fix bugs. All text (including chats and code), inputs, images, and labels are masked, embedded apps are blocked, page addresses keep only the screen name, and no network data or console logs are recorded. Turning it off stops recording at once.",
+  "be18c5a93d04d10f": "Off by default. When on, the Agent-Native window sends a replay of layout, clicks, and scrolling to PostHog (US) with your install ID, to help us fix bugs. All text (including chats and code), inputs, images, and labels are masked, embedded apps are blocked, page addresses keep only the screen name, and no network data or console logs are recorded. Turning it off stops recording at once.",
   "0f4c1baa48ad8348": "Share masked session replays",
   "191fbce0f977ee6b": "アプリ",
   "479399190a553894": "組織",

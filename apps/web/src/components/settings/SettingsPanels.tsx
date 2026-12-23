@@ -2520,7 +2520,7 @@ function SessionReplaySettingsRow({ telemetryOff }: { telemetryOff: string | und
       description={
         blocked
           ? gt`Session replay is off. ${{ telemetryOff }}`
-          : gt`Off by default. When on, the Agent-Native window sends a replay of layout, clicks, and scrolling to PostHog (US) with an anonymous install ID, to help us fix bugs. All text (including chats and code), inputs, images, and labels are masked, embedded apps are blocked, page addresses keep only the screen name, and no network data or console logs are recorded. Turning it off stops recording at once.`
+          : gt`Off by default. When on, the Agent-Native window sends a replay of layout, clicks, and scrolling to PostHog (US) with your install ID, to help us fix bugs. All text (including chats and code), inputs, images, and labels are masked, embedded apps are blocked, page addresses keep only the screen name, and no network data or console logs are recorded. Turning it off stops recording at once.`
       }
       control={
         <Switch
