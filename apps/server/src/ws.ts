@@ -3453,36 +3453,15 @@ export const layerDesktopHandoffWsRpc = (currentSession: EnvironmentAuth.Authent
       const missingAppScope = AuthStandardClientScopes.find(
         (scope) => !currentSession.scopes.includes(scope),
       );
-      const visibleHandoff = (snapshot: DesktopHandoffSnapshot, requests = false) => {
-        const {
-          phoneApps,
-          phoneMods: _mods,
-          phoneRequests: _requests,
-          phoneRequestError: _error,
-          unreadablePhoneAppIds,
-          customizableApps,
-          ...publicFields
-        } = snapshot;
-        if (missingAppScope) return requests ? { ...publicFields, macOnly: true } : publicFields;
-        if (requests) return snapshot;
-        return {
-          ...publicFields,
-          unreadablePhoneAppIds,
-          customizableApps,
-          phoneApps: phoneApps?.map((app) =>
-            app.id === "t3" || app.id === "posthog" ? app : { ...app, canEdit: false },
-          ),
-        } as DesktopHandoffSnapshot;
-      };
       const phoneAppAccess = Effect.gen(function* () {
         if (missingAppScope) return yield* rpcAuthorizationError(missingAppScope);
+        const active = yield* serverAuth.listSessions().pipe(Effect.orElseSucceed(() => []));
         const enabled = yield* serverSettings.getSettings.pipe(
           Effect.map((settings) =>
             allowsPreviewTunnel({ settings, managedPolicy: serverSettings.managedPolicy }),
           ),
           Effect.orElseSucceed(() => false),
         );
-        const active = yield* serverAuth.listSessions().pipe(Effect.orElseSucceed(() => []));
         if (
           !active.some(
             (s) =>
@@ -3493,6 +3472,29 @@ export const layerDesktopHandoffWsRpc = (currentSession: EnvironmentAuth.Authent
         )
           return yield* new DesktopHandoffError({ reason: "unavailable" });
       });
+
+      const visibleHandoff = (snapshot: DesktopHandoffSnapshot, requests = false) =>
+        Effect.map(Effect.isSuccess(phoneAppAccess), (allowed) => {
+          const {
+            phoneApps,
+            phoneMods: _mods,
+            phoneRequests: _requests,
+            phoneRequestError: _error,
+            unreadablePhoneAppIds,
+            customizableApps,
+            ...publicFields
+          } = snapshot;
+          if (!allowed) return requests ? { ...publicFields, macOnly: true } : publicFields;
+          if (requests) return snapshot;
+          return {
+            ...publicFields,
+            unreadablePhoneAppIds,
+            customizableApps,
+            phoneApps: phoneApps?.map((app) =>
+              app.id === "t3" || app.id === "posthog" ? app : { ...app, canEdit: false },
+            ),
+          } as DesktopHandoffSnapshot;
+        });
 
       return DesktopHandoffWsRpcGroup.of({
         [WS_METHODS.desktopHandoffPhoneRequest]: (input) =>
@@ -3506,11 +3508,41 @@ export const layerDesktopHandoffWsRpc = (currentSession: EnvironmentAuth.Authent
         [WS_METHODS.desktopHandoffCloseApp]: (input) =>
           Effect.andThen(phoneAppAccess, () => desktopHandoff.closeApp(input, currentSessionId)),
         [WS_METHODS.desktopHandoffGetStatus]: () =>
-          desktopHandoff.getStatus.pipe(Effect.map(visibleHandoff)),
+          desktopHandoff.getStatus.pipe(Effect.flatMap(visibleHandoff)),
         [WS_METHODS.desktopHandoffSubscribe]: ({ requests }) =>
-          desktopHandoff
-            .subscribe(currentSessionId)
-            .pipe(Stream.map((snapshot) => visibleHandoff(snapshot, requests))),
+          Stream.unwrap(
+            Effect.gen(function* () {
+              // Listen before reading the cache so a settings change cannot fall between the two.
+              const changes = yield* serverSettings.subscribeChanges;
+              const initial = yield* serverSettings.getSettings.pipe(
+                Effect.map((settings) => settings.enablePreviewTunnel),
+                Effect.orElseSucceed(() => undefined),
+              );
+              const toggles = changes.pipe(
+                Stream.mapAccum(
+                  () => initial,
+                  (previous, { enablePreviewTunnel }) =>
+                    [
+                      enablePreviewTunnel,
+                      previous === enablePreviewTunnel ? [] : [undefined],
+                    ] as const,
+                ),
+              );
+              return desktopHandoff.subscribe(currentSessionId).pipe(
+                Stream.merge(toggles, { haltStrategy: "left" }),
+                // A settings change reuses only this session's latest, already scoped report.
+                Stream.mapAccum(
+                  (): DesktopHandoffSnapshot | undefined => undefined,
+                  (latest, report) => {
+                    const next = report ?? latest;
+                    return [next, next ? [next] : []] as const;
+                  },
+                ),
+                Stream.mapEffect((snapshot) => visibleHandoff(snapshot, requests)),
+                Stream.changesWith((previous, next) => sameJsonValue(previous, next)),
+              );
+            }),
+          ),
         [WS_METHODS.desktopHandoffGetReview]: (input) => desktopHandoff.getReview(input),
         [WS_METHODS.desktopHandoffRequest]: (input) => desktopHandoff.request(input),
         [WS_METHODS.desktopHandoffCancel]: (input) => desktopHandoff.cancel(input),
