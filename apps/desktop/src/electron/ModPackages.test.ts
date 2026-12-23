@@ -67,7 +67,11 @@ it("binds every offered source mod to the reviewed package, base and installed i
     expect(packageForPatch("wrong", patchId)).toBeUndefined();
     const t3 = manifest.app === "t3";
     expect(NodeCrypto.hash("sha256", (t3 ? manifest.base : "") + pkg.patch)).toBe(patchId);
-    if (!t3) expect(editorSourceById(manifest.app)?.revision).toBe(manifest.base);
+    if ("target" in manifest) {
+      expect(manifest.target).toEqual({ repo: "microsoft/vscode", subdir: "." });
+      expect(manifest.app).toBe("vscode");
+      expect(editorSourceById(manifest.app)).toBeUndefined();
+    } else if (!t3) expect(editorSourceById(manifest.app)?.revision).toBe(manifest.base);
     else {
       const payload =
         manifest.id === "last-project"

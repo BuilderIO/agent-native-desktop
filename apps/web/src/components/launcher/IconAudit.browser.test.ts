@@ -1,6 +1,6 @@
 import { editorSourceSpecs } from "@agent-native/shell/editorSources";
 import { guestModListings, nativeToolListings } from "@t3tools/shared/storeModListings";
-import { sourcePackages, t3Artwork } from "@agent-native/shell/sourcePackages";
+import { desktopSourcePackages, t3Artwork } from "@agent-native/shell/sourcePackages";
 import { nativeExternalCatalog, nativeExternalDiscoveryMods } from "./nativeExternalClient";
 import { localWebModListings } from "./developerToolsCatalog";
 import { nativeDetailListings } from "./nativeDetailListings";
@@ -12,7 +12,7 @@ import { editorRecommendations } from "./EditorRecommendations";
 
 it("decodes distinct artwork for every Store mod, including editor recommendations", async () => {
   const ids = new Set([
-    ...Object.keys(sourcePackages),
+    ...desktopSourcePackages.map(({ manifest }) => manifest.id),
     ...t3Artwork.values(),
     ...Object.keys(guestModListings),
     "appflowy:assistant",
