@@ -1,6 +1,6 @@
-import { StackActions, useFocusEffect, useRoute } from "@react-navigation/native";
+import { NavigationRouteContext, StackActions, useFocusEffect } from "@react-navigation/native";
 import { useAtomValue } from "@effect/atom-react";
-import { useCallback, useEffect, useRef } from "react";
+import { use, useCallback, useEffect, useRef } from "react";
 import {
   voiceInputBlocksSubmission,
   type VoiceInputState,
@@ -29,7 +29,8 @@ export function useVoiceInputController(input: {
 }) {
   const global = useGlobalVoiceInput();
   const { session } = global;
-  const route = useRoute();
+  // The Home bottom row sits beside the navigator, so it has no route of its own.
+  const route = use(NavigationRouteContext);
   const latestInput = useRef(input);
   // oxlint-disable-next-line react/refs -- Transcription finishes asynchronously and must reach the composer's current selection setter, not the one captured at start.
   latestInput.current = input;
@@ -74,6 +75,11 @@ export function useVoiceInputController(input: {
         const root = rootNavigationRef.getRootState();
         if (!root) return;
         const { routes, index } = root;
+        if (!route) {
+          // The bottom row belongs to the first screen; anything above covers it.
+          if (index > 0) rootNavigationRef.dispatch(StackActions.popToTop());
+          return;
+        }
         // Reopening a recording creates a new route key. Sidebar selection can also reuse
         // the old key for another thread, so match the draft before popping to it.
         const at = routes.findLastIndex((entry) => {
@@ -105,7 +111,7 @@ export function useVoiceInputController(input: {
         rootNavigationRef.dispatch(StackActions.push(route.name, params));
       },
     });
-  }, [route.key, route.name, route.params, session]);
+  }, [route, session]);
   const owns = global.ownerKey === input.ownerKey;
   const globalNote = !global.ownerFocused && global.state.errorCode === "no-speech";
   const state = owns && !globalNote ? global.state : IDLE_STATE;
