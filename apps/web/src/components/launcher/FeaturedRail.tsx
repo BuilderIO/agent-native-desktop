@@ -1,5 +1,6 @@
 import { shuffled } from "@agent-native/shell/storeShuffle";
 import { storePalettes, type StorePalette } from "./storePalette";
+import { StoreVideo, type StoreClip } from "./StoreVideo";
 import { StoreTitle } from "./StoreTitle";
 import { useGT, T } from "gt-react";
 import { ChevronLeftIcon, ChevronRightIcon } from "lucide-react";
@@ -201,6 +202,7 @@ export function PromoCard({
   name,
   pitch,
   image,
+  video,
   modBadge,
   cta,
   palette: assigned,
@@ -212,6 +214,7 @@ export function PromoCard({
   readonly name: string;
   readonly pitch?: string | undefined;
   readonly image?: string | undefined;
+  readonly video?: StoreClip | undefined;
   readonly modBadge?: ReactNode;
   readonly cta: ReactNode;
   readonly palette?: StorePalette | undefined;
@@ -224,7 +227,7 @@ export function PromoCard({
   return (
     <article className="@container flex min-w-0 snap-start">
       <div
-        className={cn(styles.cover, styles.promo, "w-full")}
+        className={cn(styles.cover, styles.promo, "w-full", video && "group")}
         data-palette={palette.family}
         style={palette.style}
         {...(modBadge ? { "data-mod": id } : { "data-art": id })}
@@ -245,7 +248,7 @@ export function PromoCard({
           <span id={`${dom}-action`} className={ctaVisible ? styles.previewLink : "sr-only"}>
             {cta}
           </span>
-          {image && modBadge ? (
+          {video ? null : image && modBadge ? (
             <span className={styles.screen}>
               <img className="block w-full rounded-[inherit]" src={image} alt="" />
               {modBadge}
@@ -254,6 +257,12 @@ export function PromoCard({
             <img className={styles.screen} src={image} alt="" />
           ) : null}
         </button>
+        {image && video && (
+          <span className={cn(styles.screen, "pointer-events-none")}>
+            <StoreVideo clip={video} poster={image} alt="" tile />
+            {modBadge}
+          </span>
+        )}
         {action ? <div className={styles.action}>{action}</div> : null}
       </div>
     </article>

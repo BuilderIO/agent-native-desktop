@@ -3,8 +3,11 @@ import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 
 const root = import.meta.dirname;
-const revision = NodeFS.readFileSync(NodePath.join(root, "mods/revision"), "utf8").trim();
-if (!/^[0-9a-f]{40}$/.test(revision)) throw new Error("Expected a full Agent Native commit");
+const pin = NodePath.join(root, "mods/revision");
+const current = NodeFS.readFileSync(pin, "utf8").trim();
+const revision = process.argv[2] === "--revision" ? process.argv[3] : current;
+if (!revision || !/^[0-9a-f]{40}$/.test(revision))
+  throw new Error("Expected a full Agent Native commit");
 const target = NodePath.join(root, "upstream");
 const marker = NodePath.join(target, ".revision");
 const hasSources = (dir: string) =>
@@ -65,3 +68,4 @@ if (
     NodeFS.rmSync(stage, { recursive: true, force: true });
   }
 }
+if (revision !== current) NodeFS.writeFileSync(pin, revision + "\n");

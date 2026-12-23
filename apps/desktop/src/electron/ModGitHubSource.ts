@@ -3,7 +3,11 @@ import * as NodeCrypto from "node:crypto";
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
-import { readModPackage } from "../../../../agent-native/upstream/packages/mods/desktop/modPackage.ts";
+import {
+  isModVideoPath,
+  maxVideoBytes,
+  readModPackage,
+} from "../../../../agent-native/upstream/packages/mods/desktop/modPackage.ts";
 import { readSourceModFile } from "./SourceModStore.ts";
 import {
   extractPatchFiles,
@@ -200,12 +204,14 @@ async function folderPackage(
   const id = manifest?.id;
   if (typeof app !== "string" || typeof id !== "string" || !slug.test(app) || !slug.test(id))
     throw new Error("This link does not contain a valid mod.");
+  const video = manifest?.video;
   const assets = [
     manifest?.icon,
     manifest?.promoTile,
     ...(Array.isArray(manifest?.screenshots) ? manifest.screenshots : []),
   ];
   if (
+    (video !== undefined && !isModVideoPath(video)) ||
     assets.length > 18 ||
     assets.some((asset) => typeof asset !== "string" || !assetName.test(asset))
   )
@@ -221,6 +227,7 @@ async function folderPackage(
   for (const [name, limit] of [
     ["README.md", 128 * 1024],
     ["changes.patch", 2 * 1024 * 1024],
+    ...(video ? [[video, maxVideoBytes] as const] : []),
     ...[...new Set(assets as string[])].map((asset) => [asset, assetLimit] as const),
   ] as const) {
     const bytes = await fetchFile(fetcher, base(name), Math.min(limit, remaining));
