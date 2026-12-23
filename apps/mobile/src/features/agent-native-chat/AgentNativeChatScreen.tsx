@@ -416,7 +416,7 @@ export function AgentNativeChatScreen() {
         </PagerChatOverlay>
 
         {newChatScreen ? (
-          <NewChatScreen top={insets.top + 60} />
+          <NewChatScreen key={threadId} top={insets.top + 60} />
         ) : (
           <ThreadDetailScreen
             canOperateThread

@@ -48,7 +48,13 @@ import { watchEditorAnswer } from "~/components/launcher/editorReply";
 import { LauncherSurface } from "~/components/launcher/LauncherSurface";
 import { AppPanePicker } from "~/components/launcher/AppPanePicker";
 import { LauncherTabs } from "~/components/launcher/LauncherTabs";
-import { isChatShown, setEditor, setPickerOpen, useLibrary } from "~/components/launcher/library";
+import {
+  isChatShown,
+  setEditor,
+  setPickerOpen,
+  useLibrary,
+  useReportInstalledApps,
+} from "~/components/launcher/library";
 import { showAppMention } from "~/components/launcher/modAppChat";
 import { restoreThreadTab } from "~/components/launcher/ThreadTabs";
 import {
@@ -226,6 +232,7 @@ function useAppAssistantMentions(environmentId: EnvironmentId | null, enabled: b
 }
 
 function ChatRouteLayout() {
+  useReportInstalledApps();
   const enabledStarterMods = usePrimarySettings((settings) => settings.enabledStarterMods);
   const pausedStarterMods = usePrimarySettings((settings) => settings.pausedStarterMods);
   const starterMods = activeStarterModsByApp({

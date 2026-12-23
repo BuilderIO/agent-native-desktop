@@ -149,6 +149,7 @@ export default defineConfig({
                 manifest.icon,
                 manifest.promoTile,
                 ...manifest.screenshots,
+                ...(manifest.video ? [manifest.video] : []),
               ])
                 this.addWatchFile(NodePath.join(dir, file));
             }

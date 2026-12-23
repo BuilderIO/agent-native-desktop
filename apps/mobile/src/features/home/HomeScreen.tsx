@@ -8,8 +8,9 @@ import { useActiveNewTask } from "../../state/active-new-task";
 import { defaultAlwaysOnBot, useAlwaysOn } from "../../state/alwaysOn";
 import { ALWAYS_ON_DEFAULT_THREAD_ID } from "@t3tools/shared/alwaysOnPolicy";
 import { AlwaysOnHomeSection } from "../always-on/AlwaysOnHomeSection";
-import { AppsHomeSection } from "../workspace-apps/AppsHomeSection";
+import { AppsHomeSection, ShowAllApps } from "../workspace-apps/AppsHomeSection";
 import { setPendingApp } from "../workspace-apps/companionStore";
+import { usesPhoneChatShell } from "../agent-native-chat/chatBackend";
 import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
 import type { ThreadMoveDestination } from "../threads/threadOrder";
 import type { LegendListRef, LegendListState } from "@legendapp/list/react-native";
@@ -1005,12 +1006,16 @@ export function HomeScreen(props: HomeScreenProps) {
         />
       ) : null}
       <AlwaysOnHomeSection alwaysOn={alwaysOn} selected={agentSelected} />
-      <AppsHomeSection
-        onOpenApp={(app) => {
-          setPendingApp(app);
-          props.onStartNewTask();
-        }}
-      />
+      {usesPhoneChatShell() ? (
+        <ShowAllApps />
+      ) : (
+        <AppsHomeSection
+          onOpenApp={(app) => {
+            setPendingApp(app);
+            props.onStartNewTask();
+          }}
+        />
+      )}
       {Platform.OS === "ios" && workspace ? (
         <ThreadListFilters
           gutter={sidebarSurface ? 8 : 0}

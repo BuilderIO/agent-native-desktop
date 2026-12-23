@@ -106,6 +106,7 @@ async function renderChat(app: "photocraft" | "excalidraw") {
   fixture.source.mockReset().mockImplementation(async (input: { action: string }) => {
     if (input.action === "editorPrepare") return { workspace };
     if (input.action === "sourceDraft") return { draftDigest: "", proposalStamp: "edition" };
+    if (input.action === "installedApps") return { recorded: true };
     if (input.action === "dbeaverStatus") {
       return {
         dbeaver: {
@@ -297,9 +298,11 @@ it("keeps an explicitly PhotoCraft-targeted appearance request out of an Excalid
   );
   expect(chat.dispatches()).toEqual([]);
   await expect.element(clarification).toBeVisible();
-  expect(fixture.source.mock.calls.filter(([input]) => input.action !== "dbeaverStatus")).toEqual(
-    [],
-  );
+  expect(
+    fixture.source.mock.calls.filter(
+      ([input]) => input.action !== "dbeaverStatus" && input.action !== "installedApps",
+    ),
+  ).toEqual([]);
   await expect
     .element(page.getByTestId("editor-document"))
     .toHaveAttribute("data-app", "excalidraw");

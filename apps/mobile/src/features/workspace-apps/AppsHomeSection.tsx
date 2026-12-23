@@ -6,6 +6,8 @@ import { T, useGT } from "gt-react-native";
 
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
+import { Button } from "../../components/ui/Button";
+import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
 import { Menu } from "../../components/ui/Menu";
 import { cn } from "../../lib/cn";
 import { setChatBackend, usesPhoneChatShell } from "../agent-native-chat/chatBackend";
@@ -24,8 +26,10 @@ import {
 export function AppTile(props: {
   readonly app: CatalogApp;
   readonly onOpen: (app: CatalogApp) => void;
-  readonly macName?: string | undefined;
   readonly macId?: string | undefined;
+  readonly onRemove?: () => void;
+  readonly deleting?: boolean;
+  readonly onDeleteData?: (() => void) | undefined;
   readonly pinned?: boolean;
   readonly onTogglePin?: (app: CatalogApp) => void;
 }) {
@@ -43,6 +47,8 @@ export function AppTile(props: {
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={gt`Open ${{ name: app.name }}`}
+      disabled={props.deleting}
+      accessibilityState={{ busy: props.deleting }}
       accessibilityHint={
         props.onTogglePin
           ? props.pinned
@@ -57,7 +63,11 @@ export function AppTile(props: {
       className={cn("w-[72px] items-center gap-1.5 active:opacity-75")}
     >
       <View className="size-14 items-center justify-center">
-        <AppArtwork id={app.app} icon={app.icon} size={54} />
+        {props.deleting ? (
+          <AppActivityIndicator />
+        ) : (
+          <AppArtwork id={app.app} icon={app.icon} size={54} />
+        )}
         {runningId ? (
           <View className="absolute -bottom-1 size-1.5 rounded-full bg-primary" />
         ) : null}
@@ -68,7 +78,7 @@ export function AppTile(props: {
     </Pressable>
   );
 
-  if (!props.onTogglePin && !runningId && !props.macName) return tile;
+  if (props.deleting || (!props.onTogglePin && !runningId && !props.onRemove)) return tile;
 
   return (
     <Menu
@@ -76,8 +86,8 @@ export function AppTile(props: {
       actions={[
         {
           id: "open",
-          title: props.macName ? gt`Open from ${{ mac: props.macName }}` : gt`Open in new chat`,
-          image: "square.and.pencil",
+          title: props.onRemove ? gt`Open` : gt`Open in new chat`,
+          image: props.onRemove ? "arrow.up.right" : "square.and.pencil",
         },
         ...(props.onTogglePin
           ? [
@@ -91,16 +101,47 @@ export function AppTile(props: {
         ...(runningId
           ? [{ id: "close", title: gt`Close ${{ name: app.name }}`, image: "xmark" }]
           : []),
+        ...(props.onRemove
+          ? [{ id: "remove", title: gt`Remove from Home`, image: "minus.circle" }]
+          : []),
+        ...(props.onDeleteData
+          ? [
+              {
+                id: "delete-data",
+                title: gt`Delete data`,
+                image: "trash",
+                attributes: { destructive: true as const },
+              },
+            ]
+          : []),
       ]}
       onPressAction={({ nativeEvent }) => {
         void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
         if (nativeEvent.event === "open") props.onOpen(app);
         else if (nativeEvent.event === "close" && runningId) openAppsStore.closeOpen(runningId);
         else if (nativeEvent.event === "pin") props.onTogglePin?.(app);
+        else if (nativeEvent.event === "remove") props.onRemove?.();
+        else if (nativeEvent.event === "delete-data") props.onDeleteData?.();
       }}
     >
       {tile}
     </Menu>
+  );
+}
+
+/** A phone has one app grid. Its chat list only leads back to it. */
+export function ShowAllApps() {
+  const gt = useGT();
+  const selectTab = useSelectWorkspaceTab();
+  return (
+    <View className="px-5 py-2">
+      <Button
+        icon="square.grid.2x2"
+        tone="secondary"
+        label={gt`Show all apps`}
+        onPress={() => selectTab("apps")}
+      />
+    </View>
   );
 }
 

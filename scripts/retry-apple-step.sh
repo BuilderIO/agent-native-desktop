@@ -15,11 +15,23 @@
 # stay out of this helper's own output.
 
 _apple_permanent_re='Invalid|Rejected|Unauthorized|[Ss]tatus code: 40[0-3]|[Ii]nvalid credentials|no identity found|item could not be found|[Aa]uthentication'
-_apple_transient_re='timestamp service is not available|A timestamp was expected but was not found|The timestamp was not trusted|[Tt]imed? ?out|network connection was lost|Could not connect|[Cc]onnection (was )?(reset|refused|lost)|[Tt]emporarily unavailable|[Ss]ervice [Uu]navailable|[Ss]tatus code: 5[0-9][0-9]|Internal Server Error|Bad Gateway|Gateway Time-?out|Could not find base64 encoded ticket'
+_apple_timestamp_re='timestamp service is not available|A timestamp was expected but was not found|The timestamp was not trusted'
+_apple_transient_re=$_apple_timestamp_re'|[Tt]imed? ?out|network connection was lost|Could not connect|[Cc]onnection (was )?(reset|refused|lost)|[Tt]emporarily unavailable|[Ss]ervice [Uu]navailable|[Ss]tatus code: 5[0-9][0-9]|Internal Server Error|Bad Gateway|Gateway Time-?out|Could not find base64 encoded ticket'
 
-# apple_should_retry <output-file> <attempt> <attempts-allowed>
+# _apple_should_retry <output-file> <attempt> <attempts-allowed> [app-signing]
 _apple_should_retry() {
   [ "$2" -lt "$3" ] || return 1
+  if [ "${4:-false}" = true ]; then
+    # Only the final codesign failure can justify rebuilding. Earlier output includes
+    # unrelated identifiers like UNAUTHORIZED_RETRY_CAP and invalidate_cache.
+    awk -v timestamp="$_apple_timestamp_re" -v permanent="$_apple_permanent_re" '
+      /Command failed:/ { signing = /Command failed: codesign /; retry = 0 }
+      signing && $0 ~ timestamp { retry = 1 }
+      signing && tolower($0) ~ tolower(permanent) { exit 1 }
+      END { if (!retry) exit 1 }
+    ' "$1"
+    return $?
+  fi
   if grep -Eiq "$_apple_permanent_re" "$1"; then return 1; fi
   grep -Eiq "$_apple_transient_re" "$1"
 }
@@ -34,14 +46,25 @@ _apple_backoff() {
 }
 
 apple_retry() {
-  local label=$1 attempts=${APPLE_RETRY_ATTEMPTS:-3} attempt=1 out rc
+  local app_signing=false attempts=${APPLE_RETRY_ATTEMPTS:-3} attempt=1 out rc
+  if [ "$1" = --app-signing ]; then
+    app_signing=true
+    if [ "$attempts" -gt 2 ]; then attempts=2; fi
+    shift
+  fi
+  local label=$1
   shift
   while :; do
     out=$(mktemp)
-    if "$@" >"$out" 2>&1; then rc=0; else rc=$?; fi
-    cat "$out"
+    if "$app_signing"; then
+      # Stream the long build and preserve a failed command’s status through tee.
+      if (set -o pipefail; "$@" 2>&1 | tee "$out"); then rc=0; else rc=$?; fi
+    else
+      if "$@" >"$out" 2>&1; then rc=0; else rc=$?; fi
+      cat "$out"
+    fi
     if [ "$rc" -eq 0 ]; then rm -f "$out"; return 0; fi
-    if _apple_should_retry "$out" "$attempt" "$attempts"; then
+    if _apple_should_retry "$out" "$attempt" "$attempts" "$app_signing"; then
       rm -f "$out"
       _apple_backoff "$label" "$attempt" "$attempts"
       attempt=$((attempt + 1))

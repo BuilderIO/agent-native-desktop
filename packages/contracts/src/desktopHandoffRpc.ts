@@ -13,6 +13,7 @@ import {
   DesktopHandoffSnapshot,
   PhoneAppLaunch,
   OpenPhoneApp,
+  ClosePhoneApp,
   EditPhoneApp,
   PhoneAppChat,
 } from "./desktopHandoff.ts";
@@ -24,6 +25,11 @@ export const desktopHandoffRpcs = [
   Rpc.make(methods.desktopHandoffOpenApp, {
     payload: OpenPhoneApp,
     success: PhoneAppLaunch,
+    error,
+  }),
+  Rpc.make(methods.desktopHandoffCloseApp, {
+    payload: ClosePhoneApp,
+    success: Schema.Struct({}),
     error,
   }),
   Rpc.make(methods.desktopHandoffGetStatus, {
