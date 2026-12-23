@@ -38,13 +38,13 @@ import {
 } from "./PrecisionReviewClassifier.ts";
 import {
   PRECISION_SHADOW_EVENT,
-  PRECISION_SHADOW_SLICE,
   PrecisionShadowTracker,
   evaluateAndRecordPrecisionShadow,
   extractPriorRunTriple,
   extractShadowItemMetadata,
   findEligibleImmediatePriorRun,
   hasActualFileChange,
+  type PrecisionShadowSlice,
 } from "./PrecisionShadowReview.ts";
 import type { PrecisionModel } from "./PrecisionModelRunner.ts";
 import * as PrecisionFollowUp from "./PrecisionFollowUp.ts";
@@ -209,6 +209,37 @@ const makeFileChangeItem = (
   type: "file_change",
   fileName: "src/animation.ts",
   diffStr: "-duration = 1.2\n+duration = 2.1\n",
+  ...overrides,
+});
+
+const APP_CALL = "mcp__t3-code__agent_native_app_call";
+const RECEIPT = { status: "ok", receipt: { appId: "calendar", label: "Moved lunch" } };
+
+const makeToolItem = (
+  id: string,
+  runId: RunId,
+  toolName: string,
+  output: unknown,
+  overrides: Partial<Extract<OrchestrationV2TurnItem, { readonly type: "dynamic_tool" }>> = {},
+): Extract<OrchestrationV2TurnItem, { readonly type: "dynamic_tool" }> => ({
+  id: TurnItemId.make(id),
+  threadId: ThreadId.make("thread:shadow"),
+  runId,
+  nodeId: NodeId.make(`node:${runId}`),
+  providerThreadId: ProviderThreadId.make("provider-thread:1"),
+  providerTurnId: ProviderTurnId.make("turn:1"),
+  nativeItemRef: null,
+  parentItemId: null,
+  ordinal: 2,
+  status: "completed",
+  title: null,
+  startedAt: at(1_100),
+  completedAt: at(1_200),
+  updatedAt: at(1_200),
+  type: "dynamic_tool",
+  toolName,
+  input: {},
+  output,
   ...overrides,
 });
 
@@ -448,10 +479,10 @@ describe("PrecisionShadowReview eligibility and marker", () => {
     tracker.settle({ runId: run1, status: "completed", childrenRunning: false });
 
     expect(tracker.hasEligibleRun(run1)).toBe(true);
-    expect(tracker.takeEligiblePriorRun(run1, ThreadId.make("thread:other"))).toBe(false);
-    expect(tracker.takeEligiblePriorRun(run1, threadId)).toBe(true);
+    expect(tracker.takeEligiblePriorRun(run1, ThreadId.make("thread:other"))).toBeUndefined();
+    expect(tracker.takeEligiblePriorRun(run1, threadId)).toBe("file_change");
     // Consumed once; cannot be double-scored.
-    expect(tracker.takeEligiblePriorRun(run1, threadId)).toBe(false);
+    expect(tracker.takeEligiblePriorRun(run1, threadId)).toBeUndefined();
 
     // Unbound item (runId: null) disqualifies the delivered run rather than inferring ownership.
     const unboundRun = RunId.make("run:unbound");
@@ -503,6 +534,128 @@ describe("PrecisionShadowReview eligibility and marker", () => {
     });
     tracker.settle({ runId: failedCmdRun, status: "completed", childrenRunning: false });
     expect(tracker.hasEligibleRun(failedCmdRun)).toBe(false);
+  });
+
+  it.each<{
+    readonly name: string;
+    readonly items: ReadonlyArray<OrchestrationV2TurnItem>;
+    readonly slice: "file_change" | "app_action" | undefined;
+  }>([
+    {
+      name: "an app change with a receipt",
+      items: [
+        makeToolItem("t:read", run1, APP_CALL, { status: "ok", text: "3 events" }),
+        makeToolItem("t:write", run1, APP_CALL, RECEIPT),
+      ],
+      slice: "app_action",
+    },
+    {
+      name: "a receipt in Claude's text blocks",
+      items: [
+        makeToolItem("t:1", run1, APP_CALL, [{ type: "text", text: JSON.stringify(RECEIPT) }]),
+      ],
+      slice: "app_action",
+    },
+    {
+      name: "an applied canvas edit from Codex",
+      items: [makeToolItem("t:1", run1, "t3-code.agent_native_update_elements", { applied: true })],
+      slice: "app_action",
+    },
+    {
+      name: "a refused canvas edit",
+      items: [
+        makeToolItem("t:1", run1, "t3-code.agent_native_update_elements", { applied: false }),
+      ],
+      slice: undefined,
+    },
+    {
+      name: "only reading an app",
+      items: [makeToolItem("t:1", run1, APP_CALL, { status: "ok", text: "3 events" })],
+      slice: undefined,
+    },
+    {
+      name: "a change waiting for approval",
+      items: [makeToolItem("t:1", run1, APP_CALL, { ...RECEIPT, status: "needs_approval" })],
+      slice: undefined,
+    },
+    {
+      name: "an undone change",
+      items: [makeToolItem("t:1", run1, APP_CALL, RECEIPT, { receiptUndone: true })],
+      slice: undefined,
+    },
+    { name: "no app and no edit", items: [], slice: undefined },
+    {
+      name: "an unrelated tool that returns a receipt",
+      items: [makeToolItem("t:1", run1, "mcp__other__save", RECEIPT)],
+      slice: undefined,
+    },
+    {
+      name: "a mod install beside an app change",
+      items: [
+        makeToolItem("t:1", run1, APP_CALL, RECEIPT),
+        makeToolItem("t:2", run1, "mcp__t3-code__app_install_mod", { status: "ok" }),
+      ],
+      slice: undefined,
+    },
+    {
+      name: "a file edit beside an app change",
+      items: [makeFileChangeItem("fc:1", run1), makeToolItem("t:1", run1, APP_CALL, RECEIPT)],
+      slice: "file_change",
+    },
+    {
+      name: "a file edit beside a Codex app call",
+      items: [
+        makeFileChangeItem("fc:1", run1),
+        makeToolItem("t:1", run1, "t3-code.agent_native_app_call", { status: "ok" }),
+      ],
+      slice: "file_change",
+    },
+  ])("puts a run with $name in slice $slice", ({ items, slice }) => {
+    const tracker = new PrecisionShadowTracker();
+    tracker.start({ runId: run1, threadId, humanOrigin: true, restartContinuation: false });
+    for (const item of items) {
+      tracker.observeItem({
+        threadId,
+        deliveredRunId: run1,
+        item: { id: item.id, type: item.type, runId: run1, threadId },
+        shadow: extractShadowItemMetadata(item),
+      });
+    }
+    tracker.observeTurn({
+      runId: run1,
+      segment: "initial",
+      providerTurn: makeProviderTurn("pt:1"),
+    });
+    tracker.settle({ runId: run1, status: "completed", childrenRunning: false });
+    expect(tracker.takeEligiblePriorRun(run1, threadId)).toBe(slice);
+  });
+
+  it("extracts an app change only when a final reply follows it and it still stands", () => {
+    const request = makeMessage("msg:1", run1, "Move lunch to 3 pm.");
+    const extract = (items: ReadonlyArray<OrchestrationV2TurnItem>) =>
+      extractPriorRunTriple({
+        slice: "app_action",
+        threadId,
+        priorRunId: run1,
+        priorUserMessageId: request.id,
+        records: {
+          messages: [request],
+          turnItems: [makeUserItem("ui:1", run1, "msg:1", request.text), ...items],
+        },
+        nextMessageText: "It is at 5 on my calendar.",
+      });
+    const reply = makeAssistantItem("ai:1", run1, "msg:a1", "I moved lunch to 3 pm.");
+    const change = makeToolItem("t:1", run1, APP_CALL, RECEIPT);
+
+    expect(extract([change, reply])).toEqual([
+      request.text,
+      "I moved lunch to 3 pm.",
+      "It is at 5 on my calendar.",
+    ]);
+    expect(extract([reply])).toBeNull();
+    expect(extract([{ ...change, ordinal: 4 }, reply])).toBeNull();
+    expect(extract([{ ...change, receiptUndone: true }, reply])).toBeNull();
+    expect(extract([change, makeFileChangeItem("fc:1", run1), reply])).toBeNull();
   });
 
   it("gates immediate human next turns and skips queued, steered, fresh, and automation turns", () => {
@@ -600,6 +753,7 @@ describe("PrecisionShadowReview eligibility and marker", () => {
     );
 
     const extracted = extractPriorRunTriple({
+      slice: "file_change",
       threadId,
       priorRunId: run1,
       priorUserMessageId: priorMsg.id,
@@ -622,6 +776,7 @@ describe("PrecisionShadowReview eligibility and marker", () => {
     // Assistant commentary only (no final answer after edit) -> skip.
     expect(
       extractPriorRunTriple({
+        slice: "file_change",
         threadId,
         priorRunId: run1,
         priorUserMessageId: priorMsg.id,
@@ -711,14 +866,15 @@ describe("ProviderTurnAnalytics shadow integration", () => {
   const runPriorEdit = Effect.fn("PrecisionShadowReview.test.runPriorEdit")(function* (
     turnAnalytics: Effect.Success<ReturnType<typeof makeProviderTurnAnalytics>>,
     runId: RunId,
+    work: OrchestrationV2TurnItem = makeFileChangeItem(`fc:${runId}`, runId),
   ) {
     const ctx = priorContext(runId);
     yield* turnAnalytics.runStarted({ runId, driver: "claudeAgent", context: ctx });
     yield* turnAnalytics.turnItemObserved({
       threadId,
       deliveredRunId: runId,
-      item: { id: `fc:${runId}`, type: "file_change", runId, threadId },
-      shadow: extractShadowItemMetadata(makeFileChangeItem(`fc:${runId}`, runId)),
+      item: { id: work.id, type: work.type, runId, threadId },
+      shadow: extractShadowItemMetadata(work),
     });
     yield* turnAnalytics.turnCompleted({
       driver: "claudeAgent",
@@ -797,7 +953,7 @@ describe("ProviderTurnAnalytics shadow integration", () => {
               event: PRECISION_SHADOW_EVENT,
               properties: {
                 outcome,
-                slice: PRECISION_SHADOW_SLICE,
+                slice: "file_change",
                 modelVersion,
                 workApp: "other",
                 activity: "edit",
@@ -823,6 +979,138 @@ describe("ProviderTurnAnalytics shadow integration", () => {
           expect(loadCalls).toBe(1);
         }),
       ),
+  );
+
+  it.effect("reports an app change under its own slice with the three follow-up labels", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const { turnAnalytics, recorded, shadowEmitted } = yield* makeHarness({
+          serverMode: "desktop",
+          buildOrigin: "team-dmg",
+          consentRef: yield* Ref.make(true),
+          precisionModel: { score: () => Effect.succeed({ fired: false, version: "v1" }) },
+        });
+        const change = makeToolItem("t:1", run1, APP_CALL, RECEIPT, {
+          input: { appId: "calendar" },
+        });
+        yield* runPriorEdit(turnAnalytics, run1, change);
+        const request = makeMessage("msg:1", run1, "Move the team lunch to 3 pm on Friday.");
+        yield* turnAnalytics.nextHumanTurnStarted(() => ({
+          ...followUp,
+          threadId,
+          priorRunId: run1,
+          priorUserMessageId: request.id,
+          nextMessageText: "The lunch is still at 5 on my calendar.",
+          loadPriorRun: (slice: PrecisionShadowSlice) =>
+            Effect.succeed({
+              messages: [request],
+              turnItems: [
+                makeUserItem("ui:1", run1, "msg:1", request.text),
+                ...(slice === "app_action" ? [change] : []),
+                makeAssistantItem("ai:1", run1, "msg:a1", "I moved the team lunch to 3 pm."),
+              ],
+            }),
+        }));
+        yield* turnAnalytics.runStarted({
+          runId: RunId.make("run:3"),
+          driver: "claudeAgent",
+          context: priorContext(RunId.make("run:3")),
+        });
+        yield* TestClock.adjust(PrecisionFollowUp.NEXT_STEP_LIMIT_MS);
+        yield* Deferred.await(shadowEmitted);
+        expect(
+          (yield* Ref.get(recorded)).filter((entry) => entry.event === PRECISION_SHADOW_EVENT),
+        ).toEqual([
+          {
+            event: PRECISION_SHADOW_EVENT,
+            properties: {
+              outcome: "abstain",
+              slice: "app_action",
+              modelVersion: "v1",
+              workApp: "calendar-2",
+              activity: "other",
+              nextStep: "kept_chatting",
+            },
+            options: { anonymous: true },
+          },
+        ]);
+      }),
+    ),
+  );
+
+  it.effect("counts a turn that edits files and changes an app once, as file_change", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const { turnAnalytics, recorded, shadowEmitted } = yield* makeHarness({
+          serverMode: "desktop",
+          buildOrigin: "team-dmg",
+          consentRef: yield* Ref.make(true),
+          precisionModel: { score: () => Effect.succeed({ fired: false, version: "v1" }) },
+        });
+        const fileEdit = makeFileChangeItem("fc:1", run1);
+        const appChange = makeToolItem("t:1", run1, APP_CALL, RECEIPT, {
+          input: { appId: "calendar" },
+        });
+        const ctx = priorContext(run1);
+        yield* turnAnalytics.runStarted({ runId: run1, driver: "claudeAgent", context: ctx });
+        for (const work of [fileEdit, appChange]) {
+          yield* turnAnalytics.turnItemObserved({
+            threadId,
+            deliveredRunId: run1,
+            item: { id: work.id, type: work.type, runId: run1, threadId },
+            shadow: extractShadowItemMetadata(work),
+          });
+        }
+        yield* turnAnalytics.turnCompleted({
+          driver: "claudeAgent",
+          providerTurn: makeProviderTurn(`pt:${run1}`),
+          context: ctx,
+        });
+        yield* turnAnalytics.runSettled({
+          runId: run1,
+          status: "completed",
+          completedAt: at(2_000),
+          childrenRunning: false,
+        });
+
+        const request = makeMessage("msg:1", run1, "Update the helper and move lunch to 3 pm.");
+        yield* turnAnalytics.nextHumanTurnStarted(() => ({
+          ...followUp,
+          threadId,
+          priorRunId: run1,
+          priorUserMessageId: request.id,
+          nextMessageText: "Lunch is still at 5 pm.",
+          loadPriorRun: () =>
+            Effect.succeed({
+              messages: [request],
+              turnItems: [
+                makeUserItem("ui:1", run1, "msg:1", request.text),
+                fileEdit,
+                appChange,
+                makeAssistantItem("ai:1", run1, "msg:a1", "I updated the helper and moved lunch."),
+              ],
+            }),
+        }));
+        yield* TestClock.adjust(PrecisionFollowUp.NEXT_STEP_LIMIT_MS);
+        yield* Deferred.await(shadowEmitted);
+        expect(
+          (yield* Ref.get(recorded)).filter((entry) => entry.event === PRECISION_SHADOW_EVENT),
+        ).toEqual([
+          {
+            event: PRECISION_SHADOW_EVENT,
+            properties: {
+              outcome: "abstain",
+              slice: "file_change",
+              modelVersion: "v1",
+              workApp: "calendar-2",
+              activity: "edit",
+              nextStep: "other",
+            },
+            options: { anonymous: true },
+          },
+        ]);
+      }),
+    ),
   );
 
   it.effect(
@@ -879,6 +1167,7 @@ describe("ProviderTurnAnalytics shadow integration", () => {
             yield* Ref.set(consentRef, scenario.consent);
             // Also verify direct evaluator enforces the same pre-read gate synchronously.
             const direct = yield* evaluateAndRecordPrecisionShadow({
+              slice: "file_change",
               serverMode: scenario.serverMode,
               buildOrigin: scenario.buildOrigin,
               model: countingModel,
@@ -942,6 +1231,7 @@ describe("ProviderTurnAnalytics shadow integration", () => {
 
       // Consent flips off while the background read is running -> must not emit.
       const revoked = yield* evaluateAndRecordPrecisionShadow({
+        slice: "file_change",
         serverMode: "desktop",
         buildOrigin: "team-dmg",
         analytics,
@@ -970,6 +1260,7 @@ describe("ProviderTurnAnalytics shadow integration", () => {
       // Non-English follow-up with consent on -> never scores or emits.
       yield* Ref.set(consentRef, true);
       const nonEnglish = yield* evaluateAndRecordPrecisionShadow({
+        slice: "file_change",
         serverMode: "desktop",
         buildOrigin: "team-dmg",
         analytics,

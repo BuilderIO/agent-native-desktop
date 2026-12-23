@@ -273,8 +273,8 @@ export const make = Effect.fn("PrecisionFollowUp.make")(function* (options: {
       }),
       candidate: {
         ...signal,
-        loadPriorRun: () =>
-          signal.loadPriorRun().pipe(
+        loadPriorRun: (slice) =>
+          signal.loadPriorRun(slice).pipe(
             Effect.tap((records) =>
               Effect.sync(() => {
                 if (records === null) return;
