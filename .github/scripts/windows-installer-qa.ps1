@@ -51,6 +51,9 @@ enum QaStep {
     FindAppAction
     OpenEditor
     OpenModList
+    EnableMod
+    ReturnToEditor
+    FocusEditor
     VerifyMod
     ReopenShell
     OpenSettings
@@ -81,7 +84,16 @@ enum Observation {
     StoreNoResults
     EditorListed
     SettingsVisible
+    DesktopProcessRemaining
+    InstallerWindow
+    OldVersionRemovalFailed
+    InstallerBlockedByRunningApp
     InstallerTimedOut
+    ModButtonVisible
+    EditorTabsVisible
+    EditorDrawerOpen
+    EditorDocumentVisible
+    ModEnabled
     UninstallerTimedOut
     UpdateCurrent
     UpdateAvailable
@@ -178,6 +190,29 @@ function Check($Index, [scriptblock]$Test) {
     Mark "$Index.pass"
 }
 
+function Wait-Installer($Process) {
+    $limit = [DateTime]::UtcNow.AddMinutes(4)
+    while (!$Process.WaitForExit(2000)) {
+        if ([DateTime]::UtcNow -ge $limit) {
+            Observe InstallerTimedOut
+            throw 'Installer still running'
+        }
+        $Process.Refresh()
+        if ($Process.MainWindowHandle -ne 0) {
+            Observe InstallerWindow
+            # NSIS can show an error even under /S. Acknowledge only its known failure dialog.
+            $dialog = [Windows.Automation.AutomationElement]::FromHandle($Process.MainWindowHandle)
+            if (Find-Control '^Failed to uninstall old application files' -InWindow $dialog) {
+                Observe OldVersionRemovalFailed
+                $ok = Find-Control '^OK$' Button -InWindow $dialog
+                if ($ok) { $ok.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke(); continue }
+            }
+            if (Find-Control 'cannot be closed' -InWindow $dialog) { Observe InstallerBlockedByRunningApp }
+        }
+    }
+    if ($Process.ExitCode -ne 0) { throw 'Installer failed' }
+}
+
 function Install-Release($Version, $Digest) {
     $base = 'https://github.com/BuilderIO/agent-native-desktop-releases/releases'
     $name = "Agent-Native-$Version-x64.exe"
@@ -205,17 +240,15 @@ function Install-Release($Version, $Digest) {
     # NSIS consumes everything after /D=, including spaces. Keep it last and unquoted.
     $target = "$env:LOCALAPPDATA\Programs\Agent Native"
     # Start-Process -Wait also waits for unrelated long-lived descendants of NSIS.
+    if ($exe -and (Get-Process -Name Agent-Native -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $exe })) {
+        Observe DesktopProcessRemaining
+        Wait-For { !(Get-Process -Name Agent-Native -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $exe }) } | Out-Null
+    }
     $setup = Step RunInstaller {
         Start-Process $file -ArgumentList "/S /D=$target" -PassThru
     }
-    Step InstallerExit {
-        if (!$setup.WaitForExit(240000)) {
-            Observe InstallerTimedOut
-            $script:installPending = $true
-            throw 'Installer still running'
-        }
-        if ($setup.ExitCode -ne 0) { throw 'Installer failed' }
-    }
+    try { Step InstallerExit { Wait-Installer $setup } }
+    finally { $script:installPending = !$setup.HasExited }
     Step LocateExecutable {
         $installed = "$target\Agent-Native.exe"
         if (![IO.File]::Exists($installed)) { throw 'Executable missing' }
@@ -241,12 +274,12 @@ function Close-Desktop {
     if (!$desktop.CloseMainWindow() -or !$desktop.WaitForExit(30000) -or $desktop.ExitCode -ne 0) { throw 'Unclean exit' }
 }
 
-function Find-Control($Pattern, $Role = '', [switch]$Scroll) {
+function Find-Control($Pattern, $Role = '', [switch]$Scroll, $InWindow = $window) {
     $condition = [Windows.Automation.Condition]::TrueCondition
     if ($Role) {
         $condition = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::ControlTypeProperty,[Windows.Automation.ControlType]::$Role)
     }
-    foreach ($item in $window.FindAll([Windows.Automation.TreeScope]::Descendants,$condition)) {
+    foreach ($item in $InWindow.FindAll([Windows.Automation.TreeScope]::Descendants,$condition)) {
         try {
             if ($item.Current.Name -notmatch $Pattern) { continue }
             if ($Scroll -and $item.Current.IsOffscreen) {
@@ -358,17 +391,40 @@ function Test-Store {
     Wait-For { Find-Control 'StackEdit' Document } 90 | Out-Null
     Mark '7.pass'
     Mark '8.started'
-    Step OpenModList { Press-Control '^Mods$' }
-    Wait-For { Find-Control '^Get |^Manage |^No mods' } | Out-Null
-    if (!(Find-Control '^(Get|Manage) Check anchors$' Button)) { Mark '8.absent'; return }
-    if (Find-Control '^Get Check anchors$' Button) { Press-Control '^Get Check anchors$' }
-    Wait-For { Find-Control "$gate|^Manage Check anchors$" } 90 | Out-Null
+    Step OpenModList {
+        if (Find-Control '^Open apps$') { Observe EditorTabsVisible }
+        if (Find-Control 'StackEdit' Document) { Observe EditorDocumentVisible }
+        if (Find-Control '^(Get|Manage) Check anchors$' Button -Scroll) { Observe EditorDrawerOpen }
+        elseif (Find-Control '^Mods$' Button -Scroll) {
+            Observe ModButtonVisible
+            Press-Control '^Mods$'
+        } else {
+            Press-Control '^New tab$'
+            Press-Control '^StackEdit mods$'
+        }
+        Wait-For { Find-Control '^(Get|Manage) (Check anchors|Paste table)$' Button -Scroll } | Out-Null
+    }
+    Step EnableMod {
+        if (Find-Control '^Get Check anchors$' Button -Scroll) { Press-Control '^Get Check anchors$' }
+        Wait-For { (Find-Control $gate) -or (Find-Control '^Manage Check anchors$' Button -Scroll) } 90 | Out-Null
+    }
     if (Find-Control $gate) { Mark '8.gated'; return }
-    Press-Control '^(Go to app|StackEdit)$'
-    $editor = Wait-For { Find-Control 'StackEdit' Document }
-    $editor.SetFocus()
-    Send-Keys '^%k'
-    Step VerifyMod { Wait-For { Find-Control '^Check anchors$' Text } | Out-Null }
+    Observe ModEnabled
+    Step ReturnToEditor {
+        if (!(Find-Control 'StackEdit' Document)) { Press-Control '^(Go to app|Close mods|StackEdit)$' }
+        Wait-For { Find-Control 'StackEdit' Document } | Out-Null
+    }
+    Step FocusEditor {
+        $editor = Find-Control 'StackEdit' Document
+        $editor.SetFocus()
+        Send-Keys '^%k'
+    }
+    Step VerifyMod {
+        Wait-For {
+            (Find-Control '^Check anchors$') -and
+                (Find-Control '^(Every local heading link has a destination|Choose a broken link to jump)')
+        } | Out-Null
+    }
     Mark '8.pass'
 }
 
