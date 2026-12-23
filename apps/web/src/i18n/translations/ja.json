@@ -114,6 +114,7 @@
   "ee478f4526b4ca8f": "スレッド",
   "e059497cb4d3306a": [["machine"], " 上のスレッド"],
   "921d084f1108785b": "マシン",
+  "d168aa43f84324d6": "プロジェクトとベースブランチを確認",
   "246f4ced8ab2303e": "ベースブランチをフェッチ",
   "3086508951da85a5": "ファイルをチェックアウト",
   "fcf990eb937638a9": "サブモジュールを初期化",
@@ -6446,9 +6447,9 @@
   "f438670e424867a6": "パスをコピーできませんでした",
   "715bb3406a22f84d": "各リポジトリはそれぞれのデフォルトブランチから開始します",
   "5b971ee9c0fee782": ["リポジトリは ", ["branch"], " がある場合、そこから開始します"],
-  "094778b30d68d027": "各モデルはそれぞれ専用のワークツリーで開始します。",
   "a1ebe663f55465b5": "実行場所",
   "3ee53199085cd423": ["実行コンテキスト: ", ["context"]],
+  "094778b30d68d027": "各モデルはそれぞれ専用のワークツリーで開始します。",
   "e7fa4b36cd271dda": "自動で分散",
   "0835c108d19201de": "実行場所",
   "b969a1b480d68ad4": "ワークスペース",
@@ -6705,6 +6706,7 @@
   "518bcedca1107e81": "プロジェクトをピン留め",
   "48ac658eee08010e": "プロジェクトの設定",
   "7bb1f03cc97c271a": "プロジェクトを追加できませんでした",
+  "49bebc42afdc9546": "このフォルダー名の末尾に空白文字があります。プロジェクトパスでは末尾の空白を保持できません。フォルダー名を変更してから、もう一度選択してください。",
   "26e917e1e9996511": "Windows 形式のパスは Windows でのみサポートされます。",
   "2f2d2f8df1924538": "相対パスを使うにはアクティブなプロジェクトが必要です。",
   "d147f1131d17866e": "プロジェクトのアーカイブを解除できませんでした",
@@ -8570,6 +8572,8 @@
   "4e4aef4304d3d46b": "メインウィンドウに戻る",
   "fdce7a834dd0dc4e": "別ウィンドウで開く",
   "4412f47232ce48f8": "引き継ぐ",
+  "3e8600bbd366d3b6": "リンクをコピー",
+  "dbffeb94bb6f66bb": "その他をコピー",
   "232e5d23fb153493": "アーカイブ",
   "3929694003d683ca": "削除…",
   "22cdd22bba830acc": "削除",
@@ -9822,6 +9826,9 @@
   "a8175464e9a87042": "その他の承認オプション",
   "6c11f1262e9345cf": "質問とオプションを表示",
   "8d81f55316b149aa": "質問とオプションを非表示",
+  "4664bc74668eba7f": "質問",
+  "495fcf43280549d1": [["provider"], " が回答を待っています"],
+  "f2491d1cd8ba6272": "エージェントが回答を待っています",
   "2b5e43938bc6c7cf": "回答せずに質問を閉じる",
   "22fd06b218d9da8a": "送信しています...",
   "90fb00d7799dd2a1": "送信",
@@ -9986,12 +9993,12 @@
   "51e0f242bd644054": "拡大した動画のプレビュー",
   "3ec8b826fe5d5456": "拡大した画像のプレビュー",
   "d9a3a57899d29e65": "描画をキャンセル",
+  "5e042a9c692125e7": "前のメディア",
+  "99a118d99dd0626c": "画像に描画",
   "10f12314e3757c24": "動画のプレビューを閉じる",
   "1b151e9e571d226f": "画像のプレビューを閉じる",
-  "5e042a9c692125e7": "前のメディア",
   "ee904ce2d9eb12e8": "この画像を読み込めませんでした。",
   "66641d0669ac2b37": "画像を利用できません。ファイルが移動または削除された可能性があります。",
-  "99a118d99dd0626c": "画像に描画",
   "2b36dc7c5be8ad4e": "次のメディア",
   "49e543f73bb88d18": "この環境に再接続してから、もう一度メディアを開いてください。",
   "d6b607cda6d4b09c": "環境から無効なメディア URL が返されました。",
@@ -9999,8 +10006,8 @@
   "87d0ae0723ba75d1": "この内容だけがこのマシンから送信されます。「送信」を押すまで何も送信されません。",
   "bf19826f81484328": "会話を含める",
   "ddb7e6f8ce99e657": "このマシンでエージェントを実行できる人だけが、送信または拒否できます。",
-  "03c1eb603c112f47": "送信しない",
   "653405e4ed498d9f": "送信",
+  "03c1eb603c112f47": "送信しない",
   "f983c86e40757526": [["lineStart"], " 行目"],
   "a2d36524ccd2b5fb": [["lineStart"], "–", ["lineEnd"], " 行目"],
   "f63fb71a692af97e": "ファイルの内容",
@@ -10056,9 +10063,9 @@
   "f857fb59247dda45": "このスレッドを別のマシンに移動しますか？",
   "1ad453f8658db1fe": "会話とコードが、未コミットの変更も含めて移動します。このコピーは読み取り専用になります。",
   "6b2743e5e1d65c18": "このマシンでエージェントを実行できる人だけが、移動または拒否できます。",
-  "21d0ab2cb7685f9c": "今はしない",
   "599ad83173ef7607": "移動",
   "8d565e4ae2a09706": "リンクして移動",
+  "21d0ab2cb7685f9c": "今はしない",
   "7a8be2a02eeeb420": ["拡大した ", ["title"], " のプレビュー"],
   "d14a69aabac45068": "縮小",
   "f4dee37d2c7da429": "ズームをリセット",
@@ -10940,6 +10947,8 @@
   "552e139c0166cffe": "ペースどおり",
   "e9a32d3bc6c4b17d": "ペースより遅い",
   "0424f7ef1bbd30f8": "上限",
+  "1d28859f957f9a4b": "使用済み",
+  "b542cf2e60ab1a0a": "残り",
   "4dd4656ecbf1e048": "設定する",
   "f70dcd91536eb023": "コンテキストウィンドウ",
   "000eb0d8ff801e9b": "コンテキスト",
@@ -10951,16 +10960,16 @@
   "f706aecb14cff5d5": ["入力: ", ["tokens"], ", ", ["cached"], " キャッシュ済み"],
   "4dfea773d58f15a8": ["入力: ", ["tokens"]],
   "a9de1f058a7e1f55": ["出力: ", ["tokens"]],
-  "95937b8d260b6a03": ["期間の残り ", ["timeLeft"], "%"],
-  "faee49a94a7f52f7": [["duration"], " 後にリセット · ", ["time"]],
-  "97e259062514b692": ["残り ", ["left"], "%"],
-  "ce5c14971ba74aae": [["label"], ": ", ["used"], "% 使用済み"],
-  "b2623d5adf5b4887": [["label"], ": 残り ", ["left"], "%"],
   "8e3bdf76bd97ef90": "サインイン済みのアカウント",
+  "95937b8d260b6a03": ["期間の残り ", ["timeLeft"], "%"],
   "f6729ad1815600e9": [["duration"], "後に +", ["percent"], "% · ", ["time"]],
+  "faee49a94a7f52f7": [["duration"], " 後にリセット · ", ["time"]],
   "cc79e9adf707d227": ["取得元: ", ["sources"]],
   "ca834f7ebabb9f37": [["label"], ": ", ["accounts"], " 個のアカウントで ", ["used"], "% 使用済み"],
+  "ce5c14971ba74aae": [["label"], ": ", ["used"], "% 使用済み"],
   "bdcef6cf8a531442": [["label"], ": ", ["accounts"], " 個のアカウントで残り ", ["left"], "%"],
+  "b2623d5adf5b4887": [["label"], ": 残り ", ["left"], "%"],
+  "97e259062514b692": ["残り ", ["left"], "%"],
   "fb9a968239b0bfc2": [["label"], ": ", ["value"]],
   "3484ce88f43275a5": "管理者へのリクエストをコピーする際にクリップボード API を利用できませんでした。",
   "2009fe299751c846": "管理者へのリクエストをクリップボードにコピーできませんでした。",
@@ -11551,6 +11560,7 @@
   "c9be494877701d18": "ワークツリーのセットアップがキャンセルされました",
   "0064c9cb5e658322": "スキップ",
   "b45e82f739d3d83f": "ワークツリーのセットアップ",
+  "80d58a3fd4e4212a": "プロジェクト",
   "8747248ce40d33be": "ブランチ",
   "6769d95831ddd2d2": "ベース",
   "8a26eab2f53bfc4e": "パス",
@@ -13904,7 +13914,6 @@
   "a975c5abe737b109": "Hide app pane",
   "aad799ddb3be5d22": "URL をコピーしました",
   "a648ff3ea5ccb1f3": "コピーできませんでした",
-  "3e8600bbd366d3b6": "リンクをコピー",
   "8bf2eb80feacb72c": "Uninstall…",
   "719a7d9394b6f56f": "Could not load the listing.",
   "96ca6837803d0b34": "Could not reopen this app. Try again from My Apps.",
@@ -15928,8 +15937,8 @@
   "7bc6e64273d2c380": "Could not open the sign-in page. Please try opening it again.",
   "bbbee19af41b8c55": "Sign-in did not finish. Please try again.",
   "11b9351c6eb9d4a1": "Could not start sign-in. Please try again.",
-  "145fae0ae3551d20": "Could not start the download. Please try again.",
   "dcb43a0140f05707": "Could not finish downloading. Please try again.",
+  "145fae0ae3551d20": "Could not start the download. Please try again.",
   "8f131ac54561cf52": "Could not check Claude Code. Check your connection and try again.",
   "fa1e05252b7c6863": "Claude Code still needs an update. Please try again.",
   "03ad2c6a854a5976": "This account cannot be connected here right now.",
@@ -17261,6 +17270,12 @@
   "4b06ecc433d44388": "一致するアクセス権を持つユーザーはいません。",
   "5b111d965d62ac52": "アクセス権を持つユーザーを読み取れませんでした。",
   "6f3a7b3922cc79e5": "依頼済み",
+  "f123603fdca4349c": "チェック失敗",
+  "f73f0112ae73e143": "自分のレビュー",
+  "a96d64f451f486ff": "チェック実行中",
+  "c4da46c1c7f9360f": "レビューが必要",
+  "8bab2d861adc005b": "マージ可能",
+  "6b283ade3bc91978": "チェック成功",
   "3625557b4fc8ba68": "説明内で一致",
   "ad822604a0059e71": "説明内で一致",
   "e11c623ba869d152": "このリポジトリで利用できるマージ方法はありません。",
@@ -17766,6 +17781,32 @@
   "4b45e056cfaefaf6": "スレッドから除外",
   "5f029a6440de2840": "リンクされた項目を利用できません",
   "f4c3f09d10b451b3": "スレッドの環境を利用できません。",
+  "d2645d42c8609ac7": [
+    [
+      "count",
+      "plural",
+      {
+        "other": [["count"], " 件リンク済み"]
+      }
+    ]
+  ],
+  "5b244ccb8a5d771e": [
+    [
+      "count",
+      "plural",
+      {
+        "other": [["count"], " 件オープン"]
+      }
+    ]
+  ],
+  "a3d03da7c8b9912e": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " ",
+    "にリンク"
+  ],
   "106c1bf3308a8c33": "監視中: チェックの完了、コメントの追加、ブランチの競合が発生するとエージェントが起動します",
   "15a560968264b0ed": "開く",
   "a4e0e1e0bad3dcd8": "リンクされたプルリクエストはありません",
@@ -19653,9 +19694,9 @@
   "71a539c9aca0e0b6": "Export diagnostics",
   "f7c8ab4712a1eb94": "Save one .zip with app and system details and recent logs, with tokens and emails removed, to send to the team. Chats, files and sign-in data are never included.",
   "d6eb499a08ce5196": "Export…",
+  "6a328224de0502b9": "デフォルト",
   "66900542779613c5": ["「", ["font"], "」は等幅フォントではありません"],
   "dda62607690bac8e": "コードとターミナルには固定幅フォントが必要なため、現在のフォントを維持しました。",
-  "6a328224de0502b9": "デフォルト",
   "3a6db4ed8fb7bb53": "フォントを検索…",
   "ea08337bcadd35b4": "フォントが見つかりません。",
   "552e844450a93349": "消去できるブラウザープロファイルのデータはありません。",
@@ -19943,6 +19984,7 @@
   "7ec0b13f9ec978d0": "Agents send no feedback.",
   "95af9392e4459701": "When you ask, agents show you a short report about Agent-Native and send it if you approve.",
   "dee8ecd54189f811": "Agents also report Agent-Native problems they hit on their own, such as an Agent-Native tool that failed.",
+  "7fb7ec3e37bcad13": "保存できませんでした。もう一度お試しください。",
   "9d32746c0e493ffb": "ベータ",
   "1a059bb0ecfbb154": "Automatic follows your provider. Styles only change how chat looks.",
   "81323f6453b6b6ad": "A full-window browser with the agent beside it. Open it from the sidebar or with its keyboard shortcut, and the agent can see and use the pages you have open.",
@@ -19982,6 +20024,11 @@
   "f7d893a2575e5231": "Let agents see and control apps on this Mac. Each thread asks first, and Stop ends it.",
   "c883c4e2a030429c": "選択したマシンでは、エージェントのフィードバックモードが異なります。",
   "81db114dcfa23e26": "エージェントのフィードバック",
+  "6a1d62b29c4562f0": "Labs の機能は安定していません",
+  "d35a2f7b216acf35": "Labs の機能はすべて開発中です。アップデートのたびに変更されたり、動かなくなったり、削除されたりすることがあり、スレッドやマシンに影響するものもあります。",
+  "66825eec862c9c1c": "試したい機能だけをオンにしてください。後からここでいつでもオフにできます。",
+  "454bb336dd9f898e": "戻る",
+  "0cba1f5dd57f69fe": "理解しました",
   "3a7cfdfff3a0fd5b": [
     "Connect hosted or local workspaces, add their apps to the sidebar, and manage them in",
     " ",
@@ -21850,7 +21897,7 @@
   "a468efeb1dea3419": "この環境のプロセス、リソース使用量、ログを確認します。",
   "87cd79254ab0a7e9": "環境ごとにプロセス、リソース使用量、ログを確認します。",
   "a29c670d775d475a": ["Session replay is off. ", ["telemetryOff"]],
-  "921cb1918f61db80": "Off by default. When on, the Agent-Native window sends a replay of layout, clicks, and scrolling to PostHog (US) with an anonymous install ID, to help us fix bugs. All text (including chats and code), inputs, images, and labels are masked, embedded apps are blocked, page addresses keep only the screen name, and no network data or console logs are recorded. Turning it off stops recording at once.",
+  "be18c5a93d04d10f": "Off by default. When on, the Agent-Native window sends a replay of layout, clicks, and scrolling to PostHog (US) with your install ID, to help us fix bugs. All text (including chats and code), inputs, images, and labels are masked, embedded apps are blocked, page addresses keep only the screen name, and no network data or console logs are recorded. Turning it off stops recording at once.",
   "0f4c1baa48ad8348": "Share masked session replays",
   "191fbce0f977ee6b": "アプリ",
   "479399190a553894": "組織",
@@ -21861,7 +21908,7 @@
   ],
   "44f51fcca43e5273": "Connect ChatGPT, Claude, or Builder.",
   "4caaafb5bd6e5556": "法的情報",
-  "dac796e1b43704cf": "How we handle your data, including the anonymous usage data Agent-Native collects.",
+  "9a3c05d54214fb45": "How we handle your data, including the usage data Agent-Native collects.",
   "839480a750be0623": ["データの取り扱いについて。", ["telemetryOff"]],
   "8aa82c7cb62d5376": "Notices for dependencies, assets, and optional tools used by Agent-Native.",
   "e39a57514be028e9": "レビュー",
@@ -22825,7 +22872,6 @@
   "bd4222786f070821": "保存されたブラウザーのキャプチャを、この日数が経過したら削除します。古いキャプチャのリンクは開けなくなります。",
   "2c7c50c2fa083703": "古いローテーション済みログを削除",
   "9b4cb2120752a649": "使われていないローテーション済みのログファイルを、この日数が経過したら削除します。現在のログは保持されます。",
-  "80d58a3fd4e4212a": "プロジェクト",
   "de770505be25f1ff": "フォルダー",
   "ada7b9a4d96959d2": "スレッド",
   "3c0300c97b7abfeb": [
@@ -24643,8 +24689,6 @@
   "41f3328940bf1211": ["アカウント ", ["initials"]],
   "21fbd82ecb2862c7": "プラン",
   "542b6cc324265cb6": "経由",
-  "1d28859f957f9a4b": "使用済み",
-  "b542cf2e60ab1a0a": "残り",
   "d842db45f35ec58e": "リセット",
   "e686e0ac1986b577": "均等なペース",
   "4817dcff4ca87b3a": ["現時点で ", ["elapsed"], "% 使用済み"],
@@ -25559,49 +25603,5 @@
   "2cdef78f606c87de": "Could not update voice settings.",
   "a68b0a279e521762": "Loading voice settings…",
   "05121e11e921087c": "Sign in to a Voice workspace to change settings.",
-  "cf8cde4493404d55": "Voice setup",
-  "d168aa43f84324d6": "プロジェクトとベースブランチを確認",
-  "49bebc42afdc9546": "このフォルダー名の末尾に空白文字があります。プロジェクトパスでは末尾の空白を保持できません。フォルダー名を変更してから、もう一度選択してください。",
-  "4664bc74668eba7f": "質問",
-  "495fcf43280549d1": [["provider"], " が回答を待っています"],
-  "f2491d1cd8ba6272": "エージェントが回答を待っています",
-  "a3d03da7c8b9912e": [
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " ",
-    "にリンク"
-  ],
-  "d2645d42c8609ac7": [
-    [
-      "count",
-      "plural",
-      {
-        "other": [["count"], " 件リンク済み"]
-      }
-    ]
-  ],
-  "5b244ccb8a5d771e": [
-    [
-      "count",
-      "plural",
-      {
-        "other": [["count"], " 件オープン"]
-      }
-    ]
-  ],
-  "dbffeb94bb6f66bb": "その他をコピー",
-  "f123603fdca4349c": "チェック失敗",
-  "f73f0112ae73e143": "自分のレビュー",
-  "a96d64f451f486ff": "チェック実行中",
-  "c4da46c1c7f9360f": "レビューが必要",
-  "8bab2d861adc005b": "マージ可能",
-  "6b283ade3bc91978": "チェック成功",
-  "6a1d62b29c4562f0": "Labs の機能は安定していません",
-  "d35a2f7b216acf35": "Labs の機能はすべて開発中です。アップデートのたびに変更されたり、動かなくなったり、削除されたりすることがあり、スレッドやマシンに影響するものもあります。",
-  "66825eec862c9c1c": "試したい機能だけをオンにしてください。後からここでいつでもオフにできます。",
-  "454bb336dd9f898e": "戻る",
-  "0cba1f5dd57f69fe": "理解しました",
-  "7fb7ec3e37bcad13": "保存できませんでした。もう一度お試しください。"
+  "cf8cde4493404d55": "Voice setup"
 }
