@@ -170,10 +170,9 @@ function resultText(item: OrchestrationV2TurnItem): string | undefined {
   }
 }
 
-/** A failed step whose result was withheld or reads as a refusal: it may not have run. */
+/** A failed step whose result reads as a refusal: it may not have run. */
 function failureMayBeRefusal(item: OrchestrationV2TurnItem): boolean {
   if (item.status !== "failed") return false;
-  if ("outputOmitted" in item && item.outputOmitted === true) return true;
   const text = resultText(item);
   return text !== undefined && REFUSAL_TEXTS.some((refusal) => text.includes(refusal));
 }
