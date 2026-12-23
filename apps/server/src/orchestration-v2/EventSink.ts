@@ -42,6 +42,7 @@ import type { UnsequencedProjectEvent } from "../persistence/OrchestrationEventS
 import { projectStoredEventForWire } from "./WireProjection.ts";
 import { makeRunOutcomeRecorder, type RunOutcome } from "./RunMetrics.ts";
 
+import { capEndedAppCall } from "./appCallStorage.ts";
 import * as CommandReceiptStore from "./CommandReceiptStore.ts";
 import * as EffectOutbox from "./EffectOutbox.ts";
 import * as EventStore from "./EventStore.ts";
@@ -574,7 +575,7 @@ const layerBase: Layer.Layer<
         (input) =>
           Effect.gen(function* (): Effect.fn.Return<OrchestrationV2DomainEvent, unknown> {
             const event = yield* keepNewerContextUsage(
-              yield* keepRecordedAnswer(input),
+              yield* keepRecordedAnswer(capEndedAppCall(input)),
               keepStoredContextUsage,
             );
             if (event.type !== "turn-item.updated") return event;
@@ -729,7 +730,7 @@ const layerBase: Layer.Layer<
 
       const batch = yield* CurrentProviderBatch;
       if (batch !== undefined) batch.eventCount += input.events.length;
-      const event = input.events[0];
+      const event = input.events[0] && capEndedAppCall(input.events[0]);
       const prepareInsert = eventStore.prepareProgressInsert;
       if (
         batch === undefined &&

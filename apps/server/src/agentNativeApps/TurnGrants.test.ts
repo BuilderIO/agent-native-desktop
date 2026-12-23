@@ -46,6 +46,7 @@ import * as TestClock from "effect/testing/TestClock";
 import type { McpInvocationScope } from "../mcp/McpInvocationContext.ts";
 import { idleThreadProjection, liveThreadShell } from "../mcp/McpToolAccess.testkit.ts";
 import * as Broker from "../mcp/PreviewAutomationBroker.ts";
+import { capProviderItemForStorage } from "../orchestration-v2/appCallStorage.ts";
 import * as Store from "../orchestration-v2/ProjectionStore.ts";
 import * as Events from "../orchestration-v2/EventSink.ts";
 import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
@@ -1014,6 +1015,29 @@ describe.each(["codex", "claudeAgent", "pi"] as const)("per-turn app grants (%s)
       expect(f.mints).toBe(0);
       expect(yield* f.get(unbound, app, call())).toBe("grant-1");
     }).pipe(Effect.scoped),
+  );
+
+  it.effect.each(["codex", "claudeAgent"] as const)(
+    "%s reuses permission for a call over the storage limit, but not if its middle differs",
+    (driver) =>
+      Effect.gen(function* () {
+        const args = (middle: string) => ({
+          tool: "manage-event",
+          arguments: { description: "x".repeat(100_000) + middle + "x".repeat(100_000) },
+        });
+        const f = yield* fixtureFor(driver);
+        // The provider's item, as the server stores it.
+        f.setItems([
+          capProviderItemForStorage(itemFor(driver)("call-1", "turn-1", args("original"))),
+        ]);
+        expect(
+          yield* f.get(unbound, app, callFor(driver)("call-1", args("modified"))),
+        ).toBeUndefined();
+        expect(f.mints).toBe(0);
+        expect(yield* f.get(unbound, app, callFor(driver)("call-1", args("original")))).toBe(
+          "grant-1",
+        );
+      }).pipe(Effect.scoped),
   );
 
   it.effect("single-flights concurrent calls per turn and app", () =>
