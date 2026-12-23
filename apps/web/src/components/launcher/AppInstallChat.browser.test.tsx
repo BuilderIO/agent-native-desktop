@@ -1082,6 +1082,24 @@ it("uses a connected Pi provider after Browse the Store without another sign-in"
   }
 });
 
+it("offers Retry when the GridCraft release is unavailable", async () => {
+  using _agent = setupAgent();
+  connected = false;
+  ensure.mockRejectedValueOnce(
+    new Error("The Agent Native download is unavailable. Try again later."),
+  );
+  await using screen = await render(<View id="gridcraft" />);
+  try {
+    await screen.getByRole("button", { name: "Get GridCraft" }).click();
+    await expect.element(screen.getByText("Could not download GridCraft")).toBeVisible();
+    expect(screen.getByRole("button", { name: "Fix with AI" }).query()).toBeNull();
+    expect(isAppInstalled("gridcraft")).toBe(false);
+    expect(ensure).toHaveBeenCalledExactlyOnceWith("gridcraft", "weekly");
+  } finally {
+    clearError();
+  }
+});
+
 it("keeps the selected app and draft through provider settings, resuming once on return", async () => {
   using _agent = setupAgent();
   connected = false;

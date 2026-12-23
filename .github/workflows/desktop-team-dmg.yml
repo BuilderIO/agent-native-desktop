@@ -50,7 +50,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        app: [figcraft, photocraft, filmcraft]
+        app: [figcraft, photocraft, filmcraft, gridcraft]
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
@@ -80,6 +80,12 @@ jobs:
             test -s audio-worklet.js
             grep -Fq 'filmcraft_web.js' index.html
             if grep -Fq '__FC_BUILD__' index.html; then exit 1; fi
+          elif [[ "${{ matrix.app }}" == gridcraft ]]; then
+            test "$(cat VERSION)" = 0.20.0
+            grep -Fq 'id="gridcraft_canvas"' index.html
+            for file in ./*.js NOTICE LICENSE-MIT LICENSE-APACHE LICENSE-brand.txt ATTRIBUTION.md font-notices/ATTRIBUTION.md; do
+              test -s "$file"
+            done
           else
             test -s agent-native.js
             grep -q 'agent-native.js' index.html
@@ -98,6 +104,50 @@ jobs:
           path: ${{ runner.temp }}/${{ matrix.app }}.zip
           if-no-files-found: error
           retention-days: 1
+
+  gridcraft-proof:
+    if: github.event_name == 'pull_request'
+    needs: editors
+    runs-on: macos-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            /*
+            !/.repos/
+          sparse-checkout-cone-mode: false
+      - uses: ./.github/actions/setup-ci-deps
+        with:
+          install-args: --filter=@t3tools/desktop... --filter=@t3tools/web...
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          pattern: editor-*
+          path: ${{ runner.temp }}/editors
+          merge-multiple: true
+      - name: Compare GridCraft Get and upgrade with the publisher's web release
+        run: |
+          set -euo pipefail
+          spctl --status | grep -F 'assessments enabled'
+          csrutil status | grep -F 'enabled'
+          node --input-type=module -e '
+            import { artcraftCatalog } from "./agent-native/shell/artcraftCatalog.ts";
+            console.log(JSON.stringify(artcraftCatalog.find(app => app.id === "gridcraft").web));
+          ' > "$RUNNER_TEMP/publisher.json"
+          node .github/scripts/pin-editor-downloads.mjs "$RUNNER_TEMP/editors" "0.2.$GITHUB_RUN_NUMBER"
+          node apps/web/node_modules/playwright/cli.js install --only-shell chromium
+          cp .github/scripts/gridcraft-proof.ts apps/web/src/components/launcher/GridCraftRelease.test.ts
+          cd apps/web
+          vp test run src/components/launcher/AppInstallChat.browser.test.tsx -t 'GridCraft release'
+          vp test run src/components/launcher/GridCraftRelease.test.ts --testTimeout=180000
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: gridcraft-proof
+          path: ${{ runner.temp }}/gridcraft-proof
+          if-no-files-found: error
+          retention-days: 7
 
   arm64:
     name: dmg (arm64)
@@ -512,7 +562,7 @@ jobs:
           version="0.2.$GITHUB_RUN_NUMBER"
           current_build=$GITHUB_RUN_NUMBER
           tag="v$version"
-          editors=("$RUNNER_TEMP"/editors/{figcraft,photocraft,filmcraft}.zip)
+          editors=("$RUNNER_TEMP"/editors/{figcraft,photocraft,filmcraft,gridcraft}.zip)
           assets=(release/* "${editors[@]}")
 
           repo=BuilderIO/agent-native-desktop-releases

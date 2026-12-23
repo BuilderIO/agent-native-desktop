@@ -47,6 +47,7 @@ export interface LauncherRequest extends LauncherTransfer {
 }
 
 export interface LauncherPackageRelease {
+  readonly teamOnly?: true;
   readonly version: string;
   readonly sha256: string;
   readonly url: string;
@@ -396,6 +397,16 @@ async function settleRollback(
   }
 }
 
+function hasTeamDownload(id: string, release: Release) {
+  return (
+    digest.test(release.sha256) &&
+    /^https:\/\/github\.com\/BuilderIO\/agent-native-desktop-releases\/releases\/download\/v0\.2\.\d+\/[a-z0-9-]+\.zip$/.test(
+      release.url,
+    ) &&
+    release.url.endsWith(`/${id}.zip`)
+  );
+}
+
 async function cached(
   directory: string,
   release: Release | undefined,
@@ -404,6 +415,13 @@ async function cached(
 ): Promise<Mounted | undefined> {
   const verifyArchive = hooks?.verifyArchive;
   const metadata = await readMetadata(directory);
+  // A publisher ZIP can have the same editor version as the team release.
+  // Leave it on disk until the replacement has been verified and committed.
+  if (release?.teamOnly) {
+    if (!hasTeamDownload(id, release)) return undefined;
+    if (metadata && metadata.sha256 !== release.sha256) return undefined;
+    if (metadata?.pendingRollback) throw new Error("Could not verify the saved versions.");
+  }
   if (metadata?.pendingRollback) {
     const result = await settleRollback(
       directory,
@@ -431,7 +449,7 @@ async function cached(
         sha256: metadata.sha256,
         version: metadata.version,
         checkedAt: metadata.checkedAt,
-        ...(metadata.previous ? { previous: metadata.previous } : {}),
+        ...(!release?.teamOnly && metadata.previous ? { previous: metadata.previous } : {}),
         ...(metadata.skippedSha256 ? { skippedSha256: metadata.skippedSha256 } : {}),
       };
     }
@@ -471,7 +489,7 @@ async function cached(
       ...repaired,
     };
   }
-  if (metadata?.previous) {
+  if (!release?.teamOnly && metadata?.previous) {
     const fallback = await fromDisk(directory, metadata.previous.sha256, {
       id,
       version: metadata.previous.version,
@@ -843,10 +861,13 @@ export function createLauncherPackages(
       return serialize(id, coalesce, async (directory, release) => {
         const url = `${scheme}//${id}.artcraft.invalid/`;
         transfer?.signal.throwIfAborted();
+        if (release.teamOnly && !hasTeamDownload(id, release))
+          throw new Error("The Agent Native download is unavailable. Try again later.");
         // Cold recovery can reuse a ZIP without downloading, including after an interrupted index write.
         let priorZips = mounted.has(id) ? undefined : await pruneInterruptedDownloads(directory);
         const current = mounted.get(id) ?? (await cached(directory, release, id, hooks));
-        if (closedVersion && current?.version !== closedVersion) {
+        const prior = current ?? (release.teamOnly ? await readMetadata(directory) : undefined);
+        if (closedVersion && prior?.version !== closedVersion) {
           if (current && !mounted.has(id)) current.zip.close();
           throw new Error("The installed package changed.");
         }
@@ -924,7 +945,11 @@ export function createLauncherPackages(
             hooks?.verifyArchive,
             transfer?.signal,
             current ? undefined : transfer?.beforeApply,
-          ));
+          ).catch((cause: unknown) => {
+            transfer?.signal.throwIfAborted();
+            if (!release.teamOnly) throw cause;
+            throw new Error("The Agent Native download failed. Try again.", { cause });
+          }));
         if (current && request) {
           try {
             await request.beforeApply?.();
@@ -935,18 +960,18 @@ export function createLauncherPackages(
           }
         }
         request?.onProgress("Applying the verified package");
-        const upgrading = Boolean(current && current !== next && current.sha256 !== sha256);
-        if (upgrading && current && hooks?.onBeforeUpgrade) {
+        const upgrading = prior && prior.sha256 !== sha256;
+        if (upgrading && hooks?.onBeforeUpgrade) {
           try {
             await hooks.onBeforeUpgrade({
               id,
               automatic: frequency !== "now",
-              from: { version: current.version, sha256: current.sha256 },
+              from: { version: prior.version, sha256: prior.sha256 },
               to: { version, sha256 },
             });
           } catch (error) {
             next.zip.close();
-            if (existing && frequency !== "now") {
+            if (current && existing && frequency !== "now") {
               current.skippedSha256 = sha256;
               await writeMetadata(directory, {
                 version: current.version,
@@ -962,7 +987,7 @@ export function createLauncherPackages(
         }
         const previous = validPrevious(
           { version, sha256 },
-          upgrading && current
+          upgrading && current && !release.teamOnly
             ? { version: current.version, sha256: current.sha256 }
             : current?.previous,
         );

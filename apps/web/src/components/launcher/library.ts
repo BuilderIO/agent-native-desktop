@@ -1113,8 +1113,14 @@ export function setPickerOpen(open: boolean) {
   selection++;
   patch({ pickerOpen: open });
 }
-export function showInstallFailure(name: string, retry: () => void, fixWithAI: () => void) {
-  patch({ error: m(msg`Connect AI to finish installing ${{ name }}`), retry, fixWithAI });
+export function showInstallFailure(name: string, retry: () => void, fixWithAI?: () => void) {
+  patch({
+    error: fixWithAI
+      ? m(msg`Connect AI to finish installing ${{ name }}`)
+      : m(msg`Could not download ${{ name }}`),
+    retry,
+    fixWithAI,
+  });
 }
 export function clearError() {
   patch({ error: "" });
@@ -2246,16 +2252,26 @@ export async function acquire(
 ) {
   if (typeof input !== "string" && "install" in input) {
     const { install } = input;
+    let downloadFailed = false;
     const done = await runStoreInstall(
       app.id,
       install,
       async (visible) => {
         if (input.restore && !(await input.restore(install.signal)))
           return { status: "declined" as const, detail: app.name };
-        return acquireCatalogApp(app, "get", visible, install.signal, "direct" in install);
+        const result = await acquireCatalogApp(
+          app,
+          "get",
+          visible,
+          install.signal,
+          "direct" in install,
+        );
+        downloadFailed = result.status === "failed" && result.detail === installHints.download;
+        return result;
       },
       () => isAppInstalled(app.id),
     );
+    if (!done && downloadFailed && app.web?.teamOnly) return "downloadFailed" as const;
     return done ? undefined : ("declined" as const);
   }
   const chatRequest = typeof input !== "string" ? input : undefined;
@@ -2704,6 +2720,8 @@ export async function acquire(
       const category = installIssue(detail);
       if (errorCategory === "unknown") errorCategory = category;
       let issue = installHints[category];
+      if (app.web?.teamOnly && category === "download")
+        installSummary = m(msg`Could not download ${{ name: app.name }}`);
       if (
         app.id === appflowyApp.id &&
         /^(?:AppFlowy needs full Xcode with the macOS SDK\.|Open Xcode and finish its setup before getting AppFlowy\.)/.test(

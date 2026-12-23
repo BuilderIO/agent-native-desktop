@@ -346,6 +346,80 @@ it("binds the custom style adapter to the installed root and forgets it on remov
   }
 });
 
+it("requires the team digest even for same-version installs and interrupted rollbacks", async () => {
+  await using cache = await tempCache();
+  const id = "gridcraft";
+  const directory = NodePath.join(cache.path, id);
+  const index = NodePath.join(directory, "installed.json");
+  const publisher = zip({ "index.html": "publisher" });
+  const release = zip({ "index.html": "team build" });
+  const old = pin(publisher, "0.20.0");
+  const team = {
+    ...pin(release, old.version),
+    teamOnly: true as const,
+    url: "https://github.com/BuilderIO/agent-native-desktop-releases/releases/download/v0.2.111/gridcraft.zip",
+  };
+  const previous = pin(zip({ "index.html": "earlier" }), "0.19.0");
+  await NodeFSP.mkdir(directory);
+  const working = NodePath.join(directory, old.sha256 + ".zip");
+  await NodeFSP.writeFile(working, publisher);
+  const receipt = JSON.stringify({ ...old, checkedAt: 123 });
+  await NodeFSP.writeFile(index, receipt);
+  using download = vi.spyOn(globalThis, "fetch").mockRejectedValue(new Error("offline"));
+  const missing = createLauncherPackages(cache.path, origin, [
+    { id, web: { ...old, teamOnly: true } },
+  ]);
+  try {
+    await expect(missing.ensure(id, "weekly")).rejects.toThrow("download is unavailable");
+    expect(download).not.toHaveBeenCalled();
+  } finally {
+    missing.close();
+  }
+  const packages = createLauncherPackages(cache.path, origin, [{ id, web: team }]);
+  try {
+    expect(await packages.status(id)).toEqual({ canRollback: false });
+    await expect(packages.ensure(id, "manual")).rejects.toThrow("download failed");
+    expect(await NodeFSP.readFile(working)).toEqual(publisher);
+    expect(await NodeFSP.readFile(index, "utf8")).toBe(receipt);
+    expect(packages.version(id)).toBeUndefined();
+    const interrupted = JSON.stringify({
+      ...team,
+      checkedAt: 123,
+      previous: { ...old, version: previous.version },
+      pendingRollback: { ...old, version: previous.version },
+    });
+    await NodeFSP.writeFile(index, interrupted);
+    await expect(packages.ensure(id, "weekly")).rejects.toThrow("saved versions");
+    expect(await NodeFSP.readFile(index, "utf8")).toBe(interrupted);
+    await NodeFSP.writeFile(
+      index,
+      JSON.stringify({ ...team, checkedAt: 123, previous: { ...old, version: previous.version } }),
+    );
+    expect(await packages.status(id)).toEqual({ canRollback: false });
+    await expect(packages.rollback(id)).rejects.toThrow("No previous package");
+    await NodeFSP.writeFile(index, receipt);
+    download.mockResolvedValueOnce(new Response(publisher));
+    await expect(packages.ensure(id, "now", undefined, old.version)).rejects.toThrow(
+      "download failed",
+    );
+    expect(await NodeFSP.readFile(index, "utf8")).toBe(receipt);
+    download.mockResolvedValueOnce(new Response(release));
+    const { url } = await packages.ensure(id, "weekly");
+    expect(await (await packages.serve(new Request(url))).text()).toContain("team build");
+    expect(JSON.parse(await NodeFSP.readFile(index, "utf8")).sha256).toBe(team.sha256);
+    expect(download.mock.calls.map(([url]) => url)).toEqual([team.url, team.url, team.url]);
+  } finally {
+    packages.close();
+  }
+  const offline = createLauncherPackages(cache.path, origin, [{ id, web: team }]);
+  try {
+    await offline.ensure(id, "manual");
+    expect(download).toHaveBeenCalledTimes(3);
+  } finally {
+    offline.close();
+  }
+});
+
 it("limits package hosts to the catalog and serves PhotoCraft's split files without rewriting them", async () => {
   await using cache = await tempCache();
   const archive = zip({
