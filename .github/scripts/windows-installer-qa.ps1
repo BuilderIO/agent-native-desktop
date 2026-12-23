@@ -97,6 +97,7 @@ enum Observation {
     ProgramFileReadableExclusively
     RuntimeStillInstalled
     UninstallerStillPresent
+    UninstallRegistrationRemaining
     ModButtonInvoked
     ModListVisible
     ModLoadError
@@ -266,8 +267,6 @@ function Install-Release($Version, $Digest) {
     Step VerifyDigest {
         if ($actual -ne $Digest) { throw 'Download failed verification' }
     }
-    # NSIS consumes everything after /D=, including spaces. Keep it last and unquoted.
-    $target = "$env:LOCALAPPDATA\Programs\Agent Native"
     # Start-Process -Wait also waits for unrelated long-lived descendants of NSIS.
     if ($exe -and (Get-Process -Name Agent-Native -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $exe })) {
         Observe DesktopProcessRemaining
@@ -275,14 +274,19 @@ function Install-Release($Version, $Digest) {
     }
     if ($exe) { Test-ProgramFile }
     $setup = Step RunInstaller {
-        Start-Process $file -ArgumentList "/S /D=$target" -PassThru
+        Start-Process $file -ArgumentList '/S' -PassThru
     }
     try { Step InstallerExit { Wait-Installer $setup } }
     finally { $script:installPending = !$setup.HasExited }
     Step LocateExecutable {
-        $installed = "$target\Agent-Native.exe"
-        if (![IO.File]::Exists($installed)) { throw 'Executable missing' }
-        $script:exe = $installed
+        # Use NSIS's default per-user location. Never launch a nested helper or a second install.
+        $installed = @(
+            foreach ($dir in [IO.Directory]::GetDirectories("$env:LOCALAPPDATA\Programs")) {
+                if ([IO.File]::Exists("$dir\Agent-Native.exe")) { "$dir\Agent-Native.exe" }
+            }
+        )
+        if ($installed.Count -ne 1 -or ($exe -and $installed[0] -ne $exe)) { throw 'Unexpected installation' }
+        $script:exe = $installed[0]
     }
     Step VerifyInstalledVersion {
         $info = [Diagnostics.FileVersionInfo]::GetVersionInfo($exe)
@@ -427,7 +431,7 @@ function Test-Store {
     }
     Mark '7.started'
     if (Find-Control '^Get StackEdit$' Button) { Press-Control '^Get StackEdit$' }
-    $gate = '^Connect AI|^Connect an AI provider|^ChatGPT\b'
+    $gate = '^Connect AI to finish installing StackEdit$'
     Step OpenEditor {
         Wait-For {
             (Find-Control $gate) -or (Find-Control '^Open StackEdit$' Button) -or (Find-Control 'StackEdit' Document)
@@ -462,11 +466,12 @@ function Test-Store {
             throw
         }
     }
+    $modGate = '^Connect AI to add mods$|^Choose an account to add .*Check anchors.*StackEdit'
     Step EnableMod {
         if (Find-Control '^Get Check anchors$' Button -Scroll) { Press-Control '^Get Check anchors$' }
-        Wait-For { (Find-Control $gate) -or (Find-Control '^Manage Check anchors$' Button -Scroll) } 90 | Out-Null
+        Wait-For { (Find-Control $modGate) -or (Find-Control '^Manage Check anchors$' Button -Scroll) } 90 | Out-Null
     }
-    if (Find-Control $gate) { Mark '8.gated'; return }
+    if (Find-Control $modGate) { Mark '8.gated'; return }
     Observe ModEnabled
     Step ReturnToEditor {
         if (Find-Control '^(Go to app|Close mods)$' Button -Scroll) { Press-Control '^(Go to app|Close mods)$' }
@@ -632,6 +637,8 @@ public static class Capture {
                         Test-ProgramFile
                         if (Test-Path "$dir\resources\app.asar") { Observe RuntimeStillInstalled }
                         if (Test-Path $uninstaller) { Observe UninstallerStillPresent }
+                        if (Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*' |
+                            Where-Object { $_.DisplayName -like 'Agent-Native*' }) { Observe UninstallRegistrationRemaining }
                         throw
                     }
                 }
