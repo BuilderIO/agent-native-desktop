@@ -292,6 +292,8 @@ it("gets Excalidraw by building its local edition, then labels it by its live ed
     await page.getByRole("button", { name: /Enlarge Excalidraw screenshot 1/ }).click();
     const dialog = page.getByRole("dialog");
     await expect.element(dialog).toBeVisible();
+    // Arrow keys only reach the gallery once the opening dialog has taken focus.
+    await expect.poll(() => dialog.element().contains(document.activeElement)).toBe(true);
     await userEvent.keyboard("{ArrowRight}");
     await expect
       .element(dialog.getByRole("img"))
