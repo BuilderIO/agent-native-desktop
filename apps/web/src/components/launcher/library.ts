@@ -48,7 +48,7 @@ import {
 import { openApps } from "./openApps";
 import { developerToolApps, isDeveloperToolApp } from "./developerToolsCatalog";
 import { hasSource, hasT3, hasT3Shortcut, source, type SourceMod } from "./sourceClient";
-import { useSyncExternalStore } from "react";
+import { useEffect, useSyncExternalStore } from "react";
 
 export type Schedule = "weekly" | "daily" | "manual";
 export type Edition = { url: string; version: string; checkedAt: number };
@@ -823,6 +823,18 @@ export function editionTabs(appId: string) {
 }
 export function useLibrary() {
   return useSyncExternalStore(subscribe, snapshot);
+}
+/** Tells the Mac what is installed, so a paired phone can offer to customize it. */
+export function useReportInstalledApps() {
+  const { installed } = useLibrary().library;
+  const ids = Object.keys(installed).sort().join();
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Keeps the desktop process's copy of the installed apps in step with this window.
+  useEffect(() => {
+    if (!hasSource) return;
+    void Promise.resolve(
+      source({ action: "installedApps", installed: ids ? ids.split(",") : [] }),
+    ).catch(() => {});
+  }, [ids]);
 }
 function patch(next: Partial<Session>, options?: { requireSave: true }) {
   // A new launcher visit supersedes a direct Open even if both use the index route.

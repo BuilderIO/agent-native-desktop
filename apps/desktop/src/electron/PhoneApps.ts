@@ -6,6 +6,7 @@ import * as NodeFSP from "node:fs/promises";
 import type * as NodeNet from "node:net";
 import type * as NodeStream from "node:stream";
 import * as Mime from "effect/http/Mime";
+import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import type { PhoneApp, DesktopTelemetryQueryHandoffStatus } from "@t3tools/contracts";
 
@@ -18,8 +19,13 @@ type Site = {
   guest?: Guest;
 };
 export interface PhoneApps {
-  list(): Promise<readonly PhoneApp[]>;
+  list(): Promise<{
+    phoneApps: readonly PhoneApp[];
+    unreadablePhoneAppIds?: readonly string[];
+  }>;
   open(input: Open): Promise<void>;
+  /** Ends the launch serving `channel`, when the phone closes that app. */
+  close(channel: string): void;
   dispose(): void;
 }
 
@@ -207,14 +213,24 @@ function upgradeGuest(
 }
 
 export function createPhoneApps(
-  list: PhoneApps["list"],
+  list: (onReadError: (id: string, error: unknown) => void) => Promise<readonly PhoneApp[]>,
   resolve: (app: Open) => Promise<Site>,
 ): PhoneApps {
   const leases = new Set<() => void>();
+  const channels = new Map<string, () => void>();
   const builds = new Map<string, { files: Site["files"]; views: number }>();
   let disposed = false;
   return {
-    list,
+    async list() {
+      const unreadablePhoneAppIds: string[] = [];
+      const phoneApps = await list((id, error) => {
+        const reason =
+          error instanceof Error ? ("code" in error ? error.code : error.name) : "unknown";
+        Effect.runSync(Effect.logWarning("Could not read saved phone app", id, reason));
+        unreadablePhoneAppIds.push(id);
+      });
+      return unreadablePhoneAppIds.length ? { phoneApps, unreadablePhoneAppIds } : { phoneApps };
+    },
     async open(input) {
       if (disposed || leases.size >= 16 || !/^[a-f0-9]{40}$/.test(input.channel))
         throw new Error("Phone app unavailable");
@@ -225,6 +241,7 @@ export function createPhoneApps(
       const server = NodeHttp.createServer();
       const close = () => {
         if (!leases.delete(close)) return;
+        channels.delete(input.channel);
         release?.();
         clearTimeout(idle);
         clearTimeout(expiry);
@@ -234,6 +251,7 @@ export function createPhoneApps(
       let idle = setTimeout(close, 5 * 60 * 1000).unref();
       const expiry = setTimeout(close, 2 * 60 * 60 * 1000).unref();
       leases.add(close);
+      channels.set(input.channel, close);
       try {
         const site = await resolve(input);
         if (disposed || !leases.has(close)) {
@@ -272,6 +290,9 @@ export function createPhoneApps(
         close();
         throw new Error("Cannot open this saved app");
       }
+    },
+    close(channel) {
+      channels.get(channel)?.();
     },
     dispose() {
       disposed = true;

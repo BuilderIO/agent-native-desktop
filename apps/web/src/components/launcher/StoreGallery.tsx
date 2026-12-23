@@ -1,3 +1,4 @@
+import { StoreVideo, type StoreClip } from "./StoreVideo";
 import { StoreTitle } from "./StoreTitle";
 import styles from "./launcher-art.module.css";
 import { StoreHighlights } from "./StoreHighlights";
@@ -208,6 +209,7 @@ export function StoreGallery({ id, name }: { readonly id: string; readonly name:
 export function ScreenshotGallery({
   name,
   images,
+  video,
   heading,
   badge,
   stacked = false,
@@ -215,6 +217,7 @@ export function ScreenshotGallery({
 }: {
   readonly name: string;
   readonly images: readonly string[];
+  readonly video?: StoreClip | undefined;
   readonly badge?: ReactNode;
   readonly stacked?: boolean | undefined;
   readonly heading?: string | undefined;
@@ -287,6 +290,17 @@ export function ScreenshotGallery({
             badge ? "gap-6 scroll-pl-5 pb-5 pl-5" : "gap-3 pb-2",
           )}
         >
+          {video && images[0] && (
+            <div
+              className={cn(
+                "shrink-0 snap-start rounded-xl",
+                !stacked && "h-[min(55cqw,42vh,23rem)]",
+              )}
+              style={{ aspectRatio: video.width / video.height }}
+            >
+              <StoreVideo clip={video} poster={images[0]} alt={name} />
+            </div>
+          )}
           {(collapsed ? images.slice(0, 2) : images).map((src, i) => (
             <DialogTrigger
               key={label(i)}
@@ -400,11 +414,13 @@ const focus = new Map<string, Focus>([
 
 export function StoreScreenshot({
   src,
+  video,
   modId,
   badge,
   alt,
 }: {
   src: string;
+  video?: StoreClip | undefined;
   modId?: string | undefined;
   badge?: ReactNode;
   alt: string;
@@ -412,26 +428,34 @@ export function StoreScreenshot({
   const [zoom, x, y] = focus.get(modId ?? "") ?? [1, 50, 0];
   const point = x + "% " + y + "%";
   return (
-    <span className={styles.featureFrame} data-mod={modId}>
+    <span
+      className={cn(styles.featureFrame, video && "pointer-events-none z-20")}
+      data-mod={modId}
+      style={video ? { aspectRatio: video.width / video.height } : undefined}
+    >
       <span className={styles.capture}>
-        <img
-          src={src}
-          alt={alt}
-          className={cn(
-            "size-full",
-            modId &&
-              modId !== "super-productivity-freshstart" &&
-              modId !== "local-assistant-mentions" &&
-              modId !== "browser-element-picker"
-              ? "object-cover"
-              : "object-contain",
-          )}
-          style={{
-            objectPosition: point,
-            transformOrigin: point,
-            transform: "scale(" + zoom + ")",
-          }}
-        />
+        {video ? (
+          <StoreVideo clip={video} poster={src} alt={alt} tile />
+        ) : (
+          <img
+            src={src}
+            alt={alt}
+            className={cn(
+              "size-full",
+              modId &&
+                modId !== "super-productivity-freshstart" &&
+                modId !== "local-assistant-mentions" &&
+                modId !== "browser-element-picker"
+                ? "object-cover"
+                : "object-contain",
+            )}
+            style={{
+              objectPosition: point,
+              transformOrigin: point,
+              transform: "scale(" + zoom + ")",
+            }}
+          />
+        )}
       </span>
       {badge}
     </span>

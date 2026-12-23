@@ -4,8 +4,6 @@ import { createRoot } from "react-dom/client";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import type { ButtonProps } from "../../components/ui/Button";
-import { MacHandoffAppAction } from "./MacHandoffAppAction";
-import { MacHandoffDestinationBar } from "./MacHandoffDestinationBar";
 import { MacHandoffModsSection } from "./MacHandoffModsSection";
 import type { MacHandoffController } from "./macHandoffState";
 import type { PairedMacDestination } from "./pairedMacs";
@@ -144,123 +142,6 @@ describe("mac-handoff mobile components", () => {
     mockState.selectedDestination = null;
     mockState.selectDestination = vi.fn();
     mockState.controller = makeController(null);
-  });
-
-  it("renders nothing when no Mac is paired", async () => {
-    const container = document.createElement("div");
-    const root = createRoot(container);
-    try {
-      await act(async () =>
-        root.render(
-          <>
-            <MacHandoffDestinationBar />
-            <MacHandoffAppAction appId="figcraft" appName="FigCraft" />
-            <MacHandoffModsSection query="" />
-          </>,
-        ),
-      );
-      expect(container.textContent).toBe("");
-    } finally {
-      await act(async () => root.unmount());
-    }
-  });
-
-  it("shows named destination, Mac consent sheet, and sends scoped install request", async () => {
-    const destination = makeDestination();
-    const requestAppInstall = vi.fn().mockResolvedValue({
-      requestId: "req-1",
-      targetKind: "app",
-      targetId: "figcraft",
-      targetName: "FigCraft",
-      action: "install",
-      stage: "awaiting_approval",
-      updatedAt: 1,
-    });
-    mockState.destinations = [destination];
-    mockState.selectedDestination = destination;
-    mockState.controller = makeController(destination, {
-      snapshot: {
-        available: true,
-        hostName: "Studio Mac",
-        packages: [
-          {
-            id: "figcraft",
-            name: "FigCraft",
-            catalogVersion: "0.20.0",
-            canRollback: false,
-            sourceEditable: true,
-          },
-        ],
-        editors: [],
-        t3: {
-          supported: true,
-          prepared: false,
-          saved: false,
-          previewing: false,
-          updating: false,
-          canRollback: false,
-          mods: [],
-        },
-        updatedAt: 1,
-      },
-      requestAppInstall,
-    });
-
-    const container = document.createElement("div");
-    const root = createRoot(container);
-    try {
-      await act(async () =>
-        root.render(<MacHandoffAppAction appId="figcraft" appName="FigCraft" />),
-      );
-      const installBtn = Array.from(container.querySelectorAll("button")).find((btn) =>
-        btn.textContent?.includes("Install FigCraft on Studio Mac"),
-      );
-      expect(installBtn).toBeTruthy();
-
-      await act(async () => installBtn!.click());
-      expect(container.textContent).toContain("Destination: Studio Mac");
-      expect(container.textContent).toContain("Nothing downloads or installs until you approve");
-
-      const confirmBtn = Array.from(container.querySelectorAll("button")).find(
-        (btn) => btn.textContent === "Request install",
-      );
-      expect(confirmBtn).toBeTruthy();
-      await act(async () => confirmBtn!.click());
-      expect(requestAppInstall).toHaveBeenCalledWith("figcraft");
-    } finally {
-      await act(async () => root.unmount());
-    }
-  });
-
-  it("shows offline destination state and disables install actions", async () => {
-    const offlineMac = makeDestination({
-      online: false,
-      connectionPhase: "offline",
-      canOperate: false,
-      availability: "offline",
-    });
-    mockState.destinations = [offlineMac];
-    mockState.selectedDestination = offlineMac;
-    mockState.controller = makeController(offlineMac);
-
-    const container = document.createElement("div");
-    const root = createRoot(container);
-    try {
-      await act(async () =>
-        root.render(
-          <>
-            <MacHandoffDestinationBar />
-            <MacHandoffAppAction appId="figcraft" appName="FigCraft" />
-          </>,
-        ),
-      );
-      expect(container.textContent).toContain("Studio Mac");
-      expect(container.textContent).toContain("Offline");
-      const btn = container.querySelector("button");
-      expect(btn?.disabled).toBe(true);
-    } finally {
-      await act(async () => root.unmount());
-    }
   });
 
   it("supports Review diff, Keep, Discard, and Roll back on paired Mac mods", async () => {

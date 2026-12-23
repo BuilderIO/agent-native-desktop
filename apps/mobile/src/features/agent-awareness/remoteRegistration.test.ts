@@ -258,6 +258,7 @@ const layerPersistenceTest = Layer.merge(
   Layer.succeed(
     MobilePreferencesStore,
     MobilePreferencesStore.of({
+      loadWithStatus: unexpectedStorage(),
       load: Effect.tryPromise({
         try: () => loadPreferences(),
         catch: (cause) => new MobilePreferencesLoadError({ cause }),

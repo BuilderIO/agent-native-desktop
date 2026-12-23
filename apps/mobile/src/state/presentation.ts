@@ -8,18 +8,23 @@ import type { EnvironmentId } from "@t3tools/contracts";
 import { Atom } from "effect/reactivity";
 
 import { environmentCatalog } from "../connection/catalog";
+import { withEnvironmentDisplayNames } from "./remote-environment-projections";
 import { environmentServerConfigsAtom, serverEnvironment } from "./server";
 import { createThreadListEnvironmentsAtom } from "./thread-list-environments";
 
+export const displayCatalogAtom = environmentCatalog.catalogValueAtom.pipe(
+  Atom.map(withEnvironmentDisplayNames),
+);
+
 export const environmentPresentations = createEnvironmentPresentationAtoms({
-  catalogValueAtom: environmentCatalog.catalogValueAtom,
+  catalogValueAtom: displayCatalogAtom,
   stateAtom: environmentCatalog.stateAtom,
   serverConfigValueAtom: serverEnvironment.configValueAtom,
 });
 
 export const { connectedEnvironmentIdsAtom, identitiesAtom: environmentIdentitiesAtom } =
   createEnvironmentSummaryAtoms({
-    catalogValueAtom: environmentCatalog.catalogValueAtom,
+    catalogValueAtom: displayCatalogAtom,
     presentationAtom: environmentPresentations.presentationAtom,
   });
 

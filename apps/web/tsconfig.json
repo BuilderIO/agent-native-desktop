@@ -16,6 +16,7 @@
   },
   "include": [
     "../../agent-native/upstream/packages/mods/desktop/store/runtimeMods.ts",
+    "../../agent-native/upstream/packages/mods/desktop/store/videoPlayback.ts",
     "src",
     "vite",
     "vite.config.ts",

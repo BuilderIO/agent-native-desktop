@@ -26,6 +26,7 @@ import { deriveContentSideInsets } from "../../lib/reserved-regions";
 import { useDeviceType, useNativeLayoutMetrics } from "../../native/native-layout-metrics";
 import { deriveDuoCornerWidth } from "./duoCornerInset";
 import { useSelectWorkspaceTab } from "../layout/workspace/useSelectWorkspaceTab";
+import { usesPhoneChatShell } from "../agent-native-chat/chatBackend";
 import {
   companionKey,
   setCompanionMode,
@@ -380,6 +381,7 @@ const findIcon = (baseUrl: string) => findCatalogApp(baseUrl)?.icon;
 function AppPicker(props: { readonly companionKey: string; readonly top: number }) {
   const gt = useGT();
   const [open, setOpen] = useState(false);
+  const selectTab = useSelectWorkspaceTab();
   const ready = useReadyApps();
   const { enabled: browserEnabled } = useAiBrowserFlags();
   const apps = launcherEnabled ? visibleLauncherApps(ready, { browserEnabled }) : ready;
@@ -393,7 +395,11 @@ function AppPicker(props: { readonly companionKey: string; readonly top: number 
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={gt`Apps`}
-        onPress={() => setOpen((value) => !value)}
+        onPress={() => {
+          // A phone has one grid, Home, instead of a second list floating over the chat.
+          if (usesPhoneChatShell()) selectTab("apps");
+          else setOpen((value) => !value);
+        }}
         className="size-11 items-center justify-center rounded-full bg-subtle"
       >
         <SymbolView

@@ -130,3 +130,29 @@ it("loads a saved PostHog dashboard and queries on the Mac without giving the ph
     phone.dispose();
   }
 });
+
+it("frees each launch the phone closes, so reopening never runs out", async () => {
+  let released = 0;
+  const phone = createPhoneApps(
+    async () => [],
+    async () => ({
+      files: new Map([["index.html", Buffer.from("saved")]]),
+      guest: {
+        port: 1,
+        bearer: "fixture",
+        ended: new Promise<never>(() => {}),
+        release: () => released++,
+      },
+    }),
+  );
+  try {
+    for (let n = 0; n < 17; n++) {
+      const channel = NodeCrypto.randomBytes(20).toString("hex");
+      await phone.open({ id: "t3", version: "kept", channel });
+      phone.close(channel);
+    }
+    expect(released).toBe(17);
+  } finally {
+    phone.dispose();
+  }
+});

@@ -87,6 +87,7 @@ import {
 import { startSessionRecordingSync } from "../lib/sessionRecording";
 import { isChunkLoadError } from "../lib/chunkReloadGuard";
 import { shouldResumeSnapShotSetupOnStartup } from "../lib/snapShotSetupResume";
+import { PairMobileResumeHost } from "../components/settings/PairMobileQrDialog";
 
 // Confirming a hosted pairing link strips its token from the URL, which reloads the routes; the
 // page must stay on its result instead of falling through to the hosted app.
@@ -295,6 +296,7 @@ function RootRouteBranch() {
       <ConnectAiDialogHost />
       {isElectron ? <SaveAsModDialogHost /> : null}
       {isElectron ? <ModTransferDialogHost /> : null}
+      {isElectron ? <PairMobileResumeHost /> : null}
       <WorktreeLayoutApprovalDialogHost />
       <CustomSnoozeDialogHost />
       <ThreadGroupDialogHost />
