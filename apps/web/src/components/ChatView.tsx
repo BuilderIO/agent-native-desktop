@@ -120,6 +120,7 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import {
   AuthOrchestrationOperateScope,
+  AuthProvidersManageScope,
   AuthSourceControlWriteScope,
   AuthPreviewOperateScope,
   AuthTerminalOperateScope,
@@ -460,7 +461,9 @@ import {
   getProviderStatusDismissalKey,
   shouldShowProviderStatusBanner,
   useProviderStatusBannerDismissed,
+  welcomeSetupFor,
 } from "./chat/ProviderStatusBanner";
+import { useConnectAiBeforeSend } from "./chat/useConnectAiBeforeSend";
 import {
   getThreadErrorBannerKey,
   isThreadErrorBannerDismissedForSession,
@@ -687,6 +690,7 @@ export default function ChatView(props: ChatViewProps) {
   const panelHostShell = useQuietThreadShell(parentPanel?.hostRef ?? null);
   const canOperateThread = useEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
   const canOperateTerminal = useEnvironmentScope(environmentId, AuthTerminalOperateScope);
+  const canManageProviders = useEnvironmentScope(environmentId, AuthProvidersManageScope);
   const draftId = routeKind === "draft" ? props.draftId : null;
   const handleNewThread = useNewThreadHandler();
   const routeThreadRef = scopeThreadRef(environmentId, threadId);
@@ -3781,17 +3785,36 @@ export default function ChatView(props: ChatViewProps) {
     setPendingServerThreadStartFromOriginByThreadId,
     scheduleComposerFocus: scheduleComposerFocusStable,
   });
+  const connectAiAppId = launcherChat ? (library.active ?? undefined) : undefined;
+  const applyConnectedAi = (selection: ModelSelection | null) => {
+    setExploringWithoutAI(false);
+    if (selection) onProviderModelSelectStable(selection.instanceId, selection.model);
+  };
   const connectAi = useStableCallback(() =>
     requestConnectAi({
       environmentId,
-      appId: launcherChat ? (library.active ?? undefined) : undefined,
+      appId: connectAiAppId,
       onConnected: (_plan, selection) => {
         if (currentRouteThreadKeyRef.current !== routeThreadKey) return;
-        setExploringWithoutAI(false);
-        if (selection) onProviderModelSelectStable(selection.instanceId, selection.model);
+        applyConnectedAi(selection);
       },
     }),
   );
+  // Sending to a provider that is not installed or signed in only starts a run that fails.
+  const providerNeedsSetup =
+    canManageProviders &&
+    phase !== "running" &&
+    multipleModelSelections === null &&
+    activeProviderStatus !== null &&
+    welcomeSetupFor(activeProviderStatus) !== null;
+  const connectAiBeforeSend = useConnectAiBeforeSend({
+    environmentId,
+    appId: connectAiAppId,
+    instanceId: activeProviderInstanceId,
+    needsSetup: providerNeedsSetup,
+    isCurrentThread: () => currentRouteThreadKeyRef.current === routeThreadKey,
+    onConnected: applyConnectedAi,
+  });
   const { onResume, isResuming } = useComposerResume({
     environmentId,
     routeThreadKey,
@@ -3904,8 +3927,13 @@ export default function ChatView(props: ChatViewProps) {
     });
   };
   const onWorktreeSetupWorkLocallyStable = useStableCallback(onWorktreeSetupWorkLocally);
+  const sendWithCurrentProvider = useStableCallback(onSendUntracked);
   const onSend: typeof onSendUntracked = async (...args) => {
-    const sent = await onSendUntracked(...args);
+    if (providerNeedsSetup) {
+      args[0]?.preventDefault();
+      if (!(await connectAiBeforeSend())) return false;
+    }
+    const sent = await sendWithCurrentProvider(...args);
     if (sent === true && workspaceApp) {
       trackDesktopEvent("desktop.app.chat_sent", { appId: workspaceApp.appId });
     }
@@ -4530,6 +4558,9 @@ export default function ChatView(props: ChatViewProps) {
                 ? cn(
                     "drag-region flex h-[var(--workspace-topbar-height)] min-h-[var(--workspace-topbar-height)] shrink-0 items-center",
                     compactComposer ? "pl-3 pr-2.5 sm:pl-5" : "px-3 sm:px-5",
+                    // A chat right of its app ends under the window's own buttons.
+                    compactComposer &&
+                      "wco:in-data-[chat-edge=right]:pr-(--workspace-native-controls-inset)",
                     reserveTitleBarControlInset &&
                       !inlineRightPanelOwnsTitleBar &&
                       !compactComposer &&
@@ -4539,6 +4570,8 @@ export default function ChatView(props: ChatViewProps) {
                     "flex h-[var(--workspace-topbar-height)] min-h-[var(--workspace-topbar-height)] shrink-0 items-center pl-(--workspace-gutter-start)",
                     compactComposer ? "pr-2.5" : "pr-(--workspace-gutter-end)",
                   ),
+              // The wco insets above win over this in the stylesheet, so window buttons keep their space.
+              (launcherHeader || appearance) && "pr-3 sm:pr-3",
               hideChatTitle && "justify-end",
               COLLAPSED_SIDEBAR_TITLEBAR_INSET_CLASS,
             )}
@@ -4647,7 +4680,11 @@ export default function ChatView(props: ChatViewProps) {
               onOpenProviderSetup={openProviderSetupStable}
               threadId={activeThread.id}
               threadError={
-                workspaceError && threadErrorIsServerRuntimeError ? null : timelineThreadError
+                // The setup card already says why the last message failed, and what to do.
+                (workspaceError || (visibleProviderStatus !== null && providerNeedsSetup)) &&
+                threadErrorIsServerRuntimeError
+                  ? null
+                  : timelineThreadError
               }
               threadErrorClass={
                 threadErrorIsServerRuntimeError ? (serverRuntime?.lastErrorClass ?? null) : null

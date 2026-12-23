@@ -229,6 +229,54 @@ it("Connect AI opens the shared modal, keeps the unsent message, and sends it on
   });
 });
 
+it.each([
+  { name: "not installed", status: { installed: false, auth: { status: "unknown" } } },
+  { name: "signed out", status: { auth: { status: "unauthenticated" } } },
+])(
+  "a message to a picked AI that is $name waits for setup, then sends once",
+  async ({ name, status }) => {
+    using _drafts = isolateDrafts();
+    const unready = {
+      ...CODEX_PROVIDER,
+      ...status,
+      status: "error",
+      setup: { canAuthenticate: true, canInstall: true },
+    };
+    await using chat = await openDraft(`setup-first-${name.replaceAll(" ", "-")}`, [unready], {
+      modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "gpt-6.2-sol" },
+      explicit: true,
+    });
+    const card = page.getByRole("button", { name: "Set up Codex", exact: true });
+    const dialog = page.getByRole("dialog", { name: "Connect AI" });
+    await expect.element(card).toBeVisible();
+    await userEvent.click(chat.editor);
+    await userEvent.keyboard("Keep me{Enter}");
+    await expect.element(dialog).toBeVisible();
+
+    // Closing setup drops the send, so connecting later leaves the message for the person.
+    await userEvent.keyboard("{Escape}");
+    await expect.element(dialog).not.toBeInTheDocument();
+    setFakeProviders([CODEX_PROVIDER], instances);
+    await expect.element(card).not.toBeInTheDocument();
+    await expect.element(chat.editor).toHaveTextContent("Keep me");
+    expect(chat.launched).toHaveLength(0);
+
+    setFakeProviders([unready, CLAUDE_PROVIDER], instances);
+    await expect.element(card).toBeVisible();
+    await userEvent.click(chat.editor);
+    await userEvent.keyboard("{End}{Enter}");
+    await dialog.getByRole("button", { name: /Claude.*Connected.*Continue/ }).click();
+    await vi.waitFor(() => expect(chat.launched).toHaveLength(1));
+    expect(chat.launched[0]).toMatchObject({
+      text: "Keep me",
+      modelSelection: { instanceId: "claudeAgent", model: "claude-opus-5-5" },
+    });
+    setFakeProviders([CODEX_PROVIDER, CLAUDE_PROVIDER], instances);
+    await expect.element(dialog).not.toBeInTheDocument();
+    expect(chat.launched).toHaveLength(1);
+  },
+);
+
 it("a background action opens the same modal with its context and resumes once AI is connected", async () => {
   using _drafts = isolateDrafts();
   await using _chat = await openDraft("background", []);
