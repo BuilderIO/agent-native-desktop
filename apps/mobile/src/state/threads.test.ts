@@ -17,7 +17,12 @@ import { startOpeningEnvironmentThread } from "./threads";
 const loads = vi.hoisted(() => [] as string[]);
 
 vi.mock("../connection/runtime", () => ({ connectionAtomRuntime: {} }));
-vi.mock("../connection/catalog", () => ({ environmentCatalog: {} }));
+vi.mock("../connection/catalog", async () => {
+  const { Atom } = await import("effect/reactivity");
+  return {
+    environmentCatalog: { catalogValueAtom: Atom.make({ isReady: false, entries: new Map() }) },
+  };
+});
 vi.mock("./shell", () => ({ environmentShell: {} }));
 vi.mock("@t3tools/client-runtime/state/threads", async (importOriginal) => {
   const { Atom } = await import("effect/reactivity");
