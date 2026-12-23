@@ -14,7 +14,8 @@ import { toastManager } from "../ui/toast";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { nativeLauncher, useNativeWindowMode, type NativeWindowMode } from "./nativeWindowClient";
 import { formatLauncherError } from "./launcherError";
-import { hasT3, source, subscribeToT3Window } from "./sourceClient";
+import { changeGuestWindow } from "./guestWindow";
+import { hasSource, hasT3, subscribeToT3Window } from "./sourceClient";
 
 type Choice = "side-by-side" | "off" | "embedded" | "separate";
 
@@ -24,7 +25,8 @@ type Choice = "side-by-side" | "off" | "embedded" | "separate";
  */
 export function WindowModeMenu({ appId }: { readonly appId: string }) {
   if (nativeLauncher(appId)) return <NativeModeMenu />;
-  if (appId === "t3" && hasT3) return <EmbeddedModeMenu />;
+  if ((appId === "t3" && hasT3) || (appId === "code-server" && hasSource))
+    return <EmbeddedModeMenu key={appId} appId={appId} />;
   return null;
 }
 
@@ -45,11 +47,11 @@ function NativeModeMenu() {
   );
 }
 
-function EmbeddedModeMenu() {
+function EmbeddedModeMenu({ appId }: { readonly appId: "t3" | "code-server" }) {
   const gt = useGT();
   const [separate, setSeparate] = useState(false);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Keeps the separate-window flag in step with the Electron window listener while mounted.
-  useLayoutEffect(() => subscribeToT3Window(setSeparate), []);
+  useLayoutEffect(() => subscribeToT3Window(setSeparate, appId), [appId]);
   const mode = separate ? "separate" : "embedded";
   return (
     <ModeMenu
@@ -58,18 +60,16 @@ function EmbeddedModeMenu() {
       onChange={(next) => {
         if (next === mode) return;
         const action = next === "separate" ? "pop" : "dock";
-        void Promise.resolve()
-          .then(() => source({ action }))
-          .catch((cause) =>
-            toastManager.add({
-              type: "error",
-              title:
-                action === "pop"
-                  ? gt`Could not open a separate window`
-                  : gt`Could not change the window.`,
-              description: formatLauncherError(cause, ""),
-            }),
-          );
+        void changeGuestWindow(appId, action).catch((cause) =>
+          toastManager.add({
+            type: "error",
+            title:
+              action === "pop"
+                ? gt`Could not open a separate window`
+                : gt`Could not change the window.`,
+            description: formatLauncherError(cause, ""),
+          }),
+        );
       }}
       options={[
         { id: "embedded", label: gt`Embedded`, icon: AppWindowIcon },

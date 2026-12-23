@@ -18,7 +18,7 @@ const desktopPitches = {
   zen: msg("A Firefox-based browser with workspaces and split views."),
   openpencil: msg("Design screens and .fig files on a local canvas."),
   univer: msg("Edit spreadsheets built on an open-source engine."),
-  "code-server": msg("Run VS Code in a browser tab."),
+  "code-server": msg("Open-source VS Code you can customize without limits."),
   openslide: msg("Build React slide decks with your coding agent."),
   openclaw: msg("An open-source AI assistant that runs on your own computer."),
   ghostty: msg("A fast, GPU-accelerated terminal with a native interface."),

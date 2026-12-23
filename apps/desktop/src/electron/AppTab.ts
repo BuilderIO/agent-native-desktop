@@ -4,7 +4,10 @@ import { loadLocalGuest, type GuestRecovery } from "./GuestRecovery.ts";
 import {
   LAUNCHER_LOCAL_WEB_SELECTION_CHANNEL,
   LAUNCHER_TAB_STOPPED_CHANNEL,
+  LAUNCHER_T3_WINDOW_CHANNEL,
 } from "../ipc/channels.ts";
+import { createGuestWindow } from "./GuestWindow.ts";
+import { codeServerWindow } from "./localWeb/codeServerWindow.ts";
 import type { LocalWebAssistantAction } from "./LocalWebManifest.ts";
 import {
   createDrawDBTab,
@@ -65,6 +68,9 @@ interface TabSession {
   loaded?: boolean;
   rect?: Electron.Rectangle | null;
   hidden?: boolean;
+  popup?: ReturnType<typeof createGuestWindow>;
+  placed?: boolean;
+  preferSeparate?: boolean;
 }
 
 export function createAppTab(app: TabApp) {
@@ -80,6 +86,7 @@ export function createAppTab(app: TabApp) {
     session.owner.removeListener("render-process-gone", ownerGone);
     session.owner.removeListener("did-navigate", ownerGone);
     session.tab?.detach();
+    session.popup?.window?.destroy();
     const contents = session.tab?.view.webContents;
     if (contents && !contents.isDestroyed()) contents.close();
     closing = session.ready.catch(() => {}).then(() => session.server?.stop());
@@ -89,9 +96,20 @@ export function createAppTab(app: TabApp) {
     void close();
   }
 
+  function reportWindow(session: TabSession) {
+    if (current === session && !session.owner.isDestroyed())
+      session.owner.send(LAUNCHER_T3_WINDOW_CHANNEL, !!session.popup?.window, app.id);
+  }
+
   function layout(session: TabSession) {
+    if (current !== session) return;
     const { rect, owner, tab } = session;
     if (!tab || !session.loaded) return;
+    if (session.popup?.window) return tab.place(session.popup.window, null);
+    if (rect && !session.placed) {
+      session.placed = true;
+      if (session.preferSeparate && session.popup) return session.popup.show();
+    }
     const window = rect && !owner.isDestroyed() && Electron.BrowserWindow.fromWebContents(owner);
     if (window) tab.place(window, rect);
     else tab.detach();
@@ -197,6 +215,15 @@ export function createAppTab(app: TabApp) {
       );
     }
     signal.throwIfAborted();
+    if (app.id === "code-server") {
+      session.popup = createGuestWindow(
+        app.name,
+        () => (current === session ? tab : undefined),
+        () => layout(session),
+        () => reportWindow(session),
+        codeServerWindow,
+      );
+    }
     session.loaded = true;
     if (session.rect) layout(session);
     return {
@@ -239,11 +266,19 @@ export function createAppTab(app: TabApp) {
         );
       }
     },
-    bounds(owner: Electron.WebContents, rect: Electron.Rectangle | null) {
+    setSeparate(owner: Electron.WebContents, separate: boolean) {
+      if (!current || current.owner !== owner || !current.popup) throw new Error("App is closed.");
+      current.placed = true;
+      if (separate) current.popup.show();
+      else current.popup.dock();
+    },
+    bounds(owner: Electron.WebContents, rect: Electron.Rectangle | null, separate = false) {
       if (!current || current.owner !== owner) {
         if (rect) throw new Error("App is closed.");
         return;
       }
+      if (rect && !current.rect && current.placed && current.popup) reportWindow(current);
+      current.preferSeparate = separate;
       current.rect = rect;
       layout(current);
     },

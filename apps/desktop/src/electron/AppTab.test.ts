@@ -3,14 +3,33 @@ import { expect, it, vi } from "vite-plus/test";
 import { createAppTab } from "./AppTab.ts";
 import { createLocalTab } from "./LocalTab.ts";
 
-vi.mock("electron", () => ({
-  BrowserWindow: {
-    fromWebContents: () => ({
+const windows = await vi.hoisted(async () => {
+  const { EventEmitter } = await import("node:events");
+  class Window extends EventEmitter {
+    static fromWebContents = () => ({
       getContentBounds: () => ({ x: 30, y: 80, width: 1200, height: 800 }),
-    }),
-  },
-}));
+    });
+    readonly options: Electron.BrowserWindowConstructorOptions;
+    constructor(options: Electron.BrowserWindowConstructorOptions) {
+      super();
+      this.options = options;
+      opened.push(this);
+    }
+    isDestroyed = () => false;
+    isFullScreen = vi.fn(() => false);
+    isMinimized = () => false;
+    focus = vi.fn();
+    show = vi.fn();
+    close = () => this.destroy();
+    destroy = () => this.emit("closed");
+  }
+  const opened: Window[] = [];
+  return { Window, opened };
+});
+
+vi.mock("electron", () => ({ BrowserWindow: windows.Window }));
 vi.mock("./LocalTab.ts", () => ({
+  webPreferences: { sandbox: true },
   createLocalTab: vi.fn(),
   createWorldMonitorTab: vi.fn(),
   worldMonitorUrl: "https://www.worldmonitor.app/dashboard",
@@ -35,9 +54,14 @@ function fixture(guest?: { storage: string; headers: Record<string, string> }) {
     executeJavaScriptInIsolatedWorld: vi.fn(async () => true),
     isDestroyed: () => false,
     close: vi.fn(),
+    focus: vi.fn(),
+    insertCSS: vi.fn(async (_css: string) => "workbench"),
+    removeInsertedCSS: vi.fn(async (_key: string) => {}),
+    setIgnoreMenuShortcuts: vi.fn(),
   });
   const tab = {
     view: { webContents: contents, setBounds: vi.fn() },
+    focused: () => true,
     detach: vi.fn(),
     place: vi.fn(),
     ready: ready.promise,
@@ -255,4 +279,80 @@ it("only forwards code drafts from the visible, loaded tab to its current owner"
   expect(app.reviewReply(owner, "id", "stale")).toBeFalsy();
   expect(reviewReply).toHaveBeenCalledExactlyOnceWith("id", "proposal");
   expect(draft?.("stale", "inline")).toBe(false);
+});
+
+it("moves one editor between the pane and the Mac window without restarting it", async () => {
+  const { start, owner, contents, tab, ready, server } = fixture();
+  const app = createAppTab({
+    id: "code-server",
+    name: "VS Code (OSS)",
+    start,
+    remove: async () => {},
+  });
+  const rect = { x: 10, y: 60, width: 750, height: 500 };
+  ready.resolve();
+  await app.open(owner);
+  app.bounds(owner, rect);
+  expect(tab.place).toHaveBeenLastCalledWith(expect.anything(), rect);
+  expect(() => app.setSeparate(fixture().owner, true)).toThrow();
+  const before = windows.opened.length;
+  app.setSeparate(owner, true);
+  const popup = windows.opened.at(-1)!;
+  expect(popup.options).toMatchObject({
+    titleBarStyle: "hiddenInset",
+    trafficLightPosition: { x: 12, y: 10 },
+    webPreferences: { sandbox: true },
+  });
+  expect(tab.place).toHaveBeenLastCalledWith(popup, null);
+  expect(owner.send).toHaveBeenLastCalledWith("desktop:launcher-t3-window", true, "code-server");
+  app.bounds(owner, null);
+  app.setSeparate(owner, true);
+  await app.open(owner);
+  expect(windows.opened.length).toBe(before + 1);
+  expect(contents.insertCSS.mock.calls.at(-1)?.[0]).toContain("padding-left: 84px");
+  popup.isFullScreen.mockReturnValue(true);
+  popup.emit("enter-full-screen");
+  expect(contents.insertCSS.mock.calls.at(-1)?.[0]).toContain("padding-left: 0px");
+  popup.isFullScreen.mockReturnValue(false);
+  popup.emit("leave-full-screen");
+  contents.emit("dom-ready");
+  expect(contents.insertCSS.mock.calls.at(-1)?.[0]).toContain("padding-left: 84px");
+  for (const code of ["KeyW", "KeyP", "KeyQ"]) {
+    contents.emit("before-input-event", {}, { type: "keyDown", code, meta: true });
+    expect(contents.setIgnoreMenuShortcuts).toHaveBeenLastCalledWith(code !== "KeyQ");
+  }
+  await Promise.resolve();
+  popup.close();
+  expect(contents.listenerCount("before-input-event")).toBe(0);
+  expect(contents.listenerCount("dom-ready")).toBe(0);
+  expect(contents.removeInsertedCSS).toHaveBeenCalledWith("workbench");
+  expect(owner.send).toHaveBeenLastCalledWith("desktop:launcher-t3-window", false, "code-server");
+  app.bounds(owner, rect, true);
+  expect(tab.place).toHaveBeenLastCalledWith(expect.anything(), rect);
+  expect(start).toHaveBeenCalledTimes(1);
+  expect(contents.loadURL).toHaveBeenCalledTimes(1);
+  expect(server.stop).not.toHaveBeenCalled();
+  await app.close();
+  expect(server.stop).toHaveBeenCalledTimes(1);
+});
+
+it("restores a preferred editor window only at the first visible placement", async () => {
+  const { start, owner, tab, ready, contents } = fixture();
+  const app = createAppTab({ id: "code-server", name: "Editor", start, remove: async () => {} });
+  const rect = { x: 0, y: 0, width: 600, height: 400 };
+  ready.resolve();
+  const before = windows.opened.length;
+  await app.open(owner);
+  app.bounds(owner, null);
+  expect(windows.opened.length).toBe(before);
+  app.bounds(owner, rect, true);
+  expect(windows.opened.length).toBe(before + 1);
+  app.setSeparate(owner, false);
+  app.bounds(owner, rect, true);
+  expect(tab.place).toHaveBeenLastCalledWith(expect.anything(), rect);
+  expect(windows.opened.length).toBe(before + 1);
+  app.setSeparate(owner, true);
+  await app.close();
+  expect(contents.listenerCount("before-input-event")).toBe(0);
+  expect(contents.close).toHaveBeenCalledTimes(1);
 });

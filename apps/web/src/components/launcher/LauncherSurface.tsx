@@ -78,7 +78,10 @@ import {
   waitForReloadPaint,
   type ReloadOutcome,
 } from "./appRestarts";
-import { hasSource, source, subscribeToTabStop } from "./sourceClient";
+import { changeGuestWindow } from "./guestWindow";
+import { SeparateWindowCard } from "./SeparateWindowCard";
+import type { ArtcraftApp } from "@agent-native/shell/artcraftCatalog";
+import { hasSource, source, subscribeToT3Window, subscribeToTabStop } from "./sourceClient";
 import { LocalAppEditor } from "./LocalAppEditor";
 import { CodeServerActions } from "./CodeServerActions";
 import { localWebMods } from "./localWebClient";
@@ -229,17 +232,14 @@ function ReviewResult({ text }: { text: string }) {
   );
 }
 
-function AppTab({
-  id,
-  name,
-  visible,
-  hosted,
-}: {
-  hosted: boolean;
-  id: string;
-  name: string;
-  visible: boolean;
-}) {
+function AppTab({ app, visible, hosted }: { hosted: boolean; app: ArtcraftApp; visible: boolean }) {
+  const { id, name } = app;
+  const [separate, setSeparate] = useState(false);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Follow the live guest even when the user closes its Mac window.
+  useLayoutEffect(
+    () => (id === "code-server" ? subscribeToT3Window(setSeparate, id) : undefined),
+    [id],
+  );
   const [feedback, setFeedback] = useState<string>();
   const gt = useGT();
   const stopped = useStableCallback(() =>
@@ -259,21 +259,27 @@ function AppTab({
     ),
   );
   const slot = useLocalTab(visible && feedback === undefined, stopped, null, id);
+  const separateReason = gt`Move ${{ appName: name }} back to this tab to capture its screen.`;
   const closedReason = gt`${{ name }} has already closed.`;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- expose explicit-only capture target for active WebContentsView app tabs.
   useLayoutEffect(() => {
     if (!visible) return;
-    if (feedback !== undefined) {
+    const placed = localTabPlaced(id);
+    if (placed)
+      void placed.then((ok) => {
+        if (ok && localTabPlaced(id) === placed) reportReloadPaint(id);
+      });
+    if (feedback !== undefined || separate) {
       return registerAppCaptureTarget({
         key: "editor:" + id,
         appId: id,
         appName: name,
         kind: "unsupported",
-        token: `${id}:closed`,
-        unsupportedReason: closedReason,
+        token: separate ? `${id}:separate` : `${id}:closed`,
+        unsupportedReason: separate ? separateReason : closedReason,
       });
     }
-    const unregister = registerAppCaptureTarget({
+    return registerAppCaptureTarget({
       key: "editor:" + id,
       appId: id,
       appName: name,
@@ -281,13 +287,7 @@ function AppTab({
       routeKind: hosted ? "hosted" : "local",
       token: `${id}:open`,
     });
-    const placed = localTabPlaced(id);
-    if (placed)
-      void placed.then((ok) => {
-        if (ok && localTabPlaced(id) === placed) reportReloadPaint(id);
-      });
-    return unregister;
-  }, [visible, id, name, feedback, closedReason, hosted]);
+  }, [visible, id, name, feedback, closedReason, hosted, separate, separateReason]);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- A failed native process must also close a hidden tab.
   useEffect(
     () =>
@@ -300,7 +300,17 @@ function AppTab({
     [id, stopped],
   );
   if (feedback) return <ReviewResult text={feedback} />;
-  return <div ref={slot} className="size-full" />;
+  return (
+    <div ref={slot} className="size-full overflow-auto">
+      {visible && separate && id === "code-server" ? (
+        <SeparateWindowCard
+          app={app}
+          onBringToFront={() => changeGuestWindow(id, "pop")}
+          onOpenHere={() => changeGuestWindow(id, "dock")}
+        />
+      ) : null}
+    </div>
+  );
 }
 
 export function LauncherSurface({
@@ -819,8 +829,7 @@ export function LauncherSurface({
                             app.id === "worldmonitor" || (app.id === "drawdb" && version === "web")
                           }
                           key={editions[app.id] ?? 0}
-                          id={app.id}
-                          name={app.name}
+                          app={app}
                           visible={
                             show && !listing && !pickerOpen && !showingMods && active === app.id
                           }
