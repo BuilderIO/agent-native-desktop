@@ -1,5 +1,5 @@
 # Windows PowerShell runs the UI driver inside a fresh standard user's profile.
-param([Parameter(Mandatory)][ValidateSet('Start','Run','Results')][string]$Phase)
+param([Parameter(Mandatory)][ValidateSet('Start','Run','Results')][string]$Phase, [switch]$CustomDirectory)
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 $root = 'C:\ProgramData\DesktopQA'
@@ -80,9 +80,6 @@ enum Observation {
     ManagedCodexInstalled
     BrowserOpened
     OnboardingReturned
-    SidebarCollapsed
-    ChatVisible
-    AppErrorVisible
     UpgradeOnboardingReturned
     StoreNoResults
     EditorListed
@@ -92,23 +89,17 @@ enum Observation {
     OldVersionRemovalFailed
     InstallerBlockedByRunningApp
     InstallerTimedOut
-    ExpandPatternUsed
-    KeyboardActivationUsed
     ProgramFileInUse
     ProgramFileAccessDenied
     ProgramFileReadableExclusively
     RuntimeStillInstalled
     UninstallerStillPresent
     UninstallRegistrationRemaining
-    ModButtonInvoked
     ModListVisible
     ModLoadError
     RemovalErrorAcknowledged
     NSISRemovalErrorExit
     UninstallingOriginalVersion
-    EditorTabsVisible
-    EditorDrawerOpen
-    EditorDocumentVisible
     ModEnabled
     UninstallerTimedOut
     FeedFileAbsent
@@ -152,6 +143,8 @@ if ($Phase -ne 'Run') {
             New-ItemProperty $path SavingBrowserHistoryDisabled -PropertyType DWord -Value 1 -Force | Out-Null
         }
         Write-Host 'PASS - Browser privacy policies'
+        if ($env:QA_CUSTOM_DIRECTORY -eq 'true') { Write-Host 'Testing custom directory' }
+        else { Write-Host 'Testing default per-user directory' }
         $stage = 'Create standard account'
         # Never pass local account material in arguments, environment variables or files.
         $key = [Security.SecureString]::new()
@@ -166,7 +159,8 @@ if ($Phase -ne 'Run') {
             Set-Acl $root $acl
             $login = [pscredential]::new("$env:COMPUTERNAME\$user",$key)
             $stage = 'Start standard account worker'
-            $worker = Start-Process powershell.exe -Credential $login -LoadUserProfile -WorkingDirectory $root -WindowStyle Hidden -PassThru -ArgumentList "-NoProfile -NonInteractive -STA -ExecutionPolicy Bypass -File $root\qa.ps1 Run"
+            $option = if ($env:QA_CUSTOM_DIRECTORY -eq 'true') { '-CustomDirectory' } else { '' }
+            $worker = Start-Process powershell.exe -Credential $login -LoadUserProfile -WorkingDirectory $root -WindowStyle Hidden -PassThru -ArgumentList "-NoProfile -NonInteractive -STA -ExecutionPolicy Bypass -File $root\qa.ps1 Run $option"
         } finally { $key.Dispose() }
         $stage = 'Wait for pre-login evidence'
         Wait-For { $worker.HasExited -or (Test-Path "$root\ready") } 360 | Out-Null
@@ -182,7 +176,6 @@ if ($Phase -ne 'Run') {
         for ($i = 0; $i -lt $checks.Count; $i++) {
             $state = if (Test-Path "$root\$i.pass") { 'PASS' }
                 elseif (Test-Path "$root\$i.gated") { 'SKIP (requires AI)' }
-                elseif (Test-Path "$root\$i.absent") { 'SKIP (unavailable)' }
                 elseif (Test-Path "$root\$i.started") { $failed = $true; 'FAIL' }
                 else { $failed = $true; 'NOT RUN' }
             "$state - $($checks[$i])" | Tee-Object -FilePath $env:GITHUB_STEP_SUMMARY -Append
@@ -278,7 +271,9 @@ function Install-Release($Version, $Digest) {
     }
     if ($exe) { Test-ProgramFile }
     $setup = Step RunInstaller {
-        Start-Process $file -ArgumentList '/S' -PassThru
+        # NSIS treats everything after /D= as the directory, including spaces.
+        $flags = if ($CustomDirectory) { "/S /D=$env:LOCALAPPDATA\Programs\Agent Native" } else { '/S' }
+        Start-Process $file -ArgumentList $flags -PassThru
     }
     try { Step InstallerExit { Wait-Installer $setup } }
     finally { $script:installPending = !$setup.HasExited }
@@ -293,6 +288,7 @@ function Install-Release($Version, $Digest) {
         [IO.Path]::GetFullPath($Matches[1])
     }
     Step CheckProfilePath {
+        if ($CustomDirectory -and $target -ne "$env:LOCALAPPDATA\Programs\Agent Native") { throw 'Wrong target' }
         if (!$target.StartsWith("$env:USERPROFILE\", [StringComparison]::OrdinalIgnoreCase)) {
             throw 'Unexpected profile'
         }
@@ -355,12 +351,10 @@ function Press-Control($Pattern, $Role = 'Button') {
     if ($item.TryGetCurrentPattern([Windows.Automation.InvokePattern]::Pattern, [ref]$action)) {
         $action.Invoke()
     } elseif ($item.TryGetCurrentPattern([Windows.Automation.ExpandCollapsePattern]::Pattern, [ref]$action)) {
-        Observe ExpandPatternUsed
         $action.Expand()
     } else {
         $item.SetFocus()
         if (!$item.Current.HasKeyboardFocus) { throw 'Button did not take focus' }
-        Observe KeyboardActivationUsed
         Send-Keys '{ENTER}'
     }
 }
@@ -401,19 +395,14 @@ function Browser-Windows {
 }
 
 function Wait-Shell([switch]$Reopen, [switch]$Upgrade) {
-    try { Wait-For {
+    Wait-For {
         if (($Reopen -or $Upgrade) -and (Find-Control '^Continue without AI$' Button)) {
             if ($Upgrade) { Observe UpgradeOnboardingReturned } else { Observe OnboardingReturned }
             throw 'Onboarding returned'
         }
         (Find-Control '^(My Apps|Store)$' Button) -or (Find-Control '^(Discover|Apps|Installed)$' TabItem) -or
             (Find-Control '^(Browse Store|Create new app)$' Button)
-    } 60 | Out-Null } catch {
-        if (Find-Control '^Show sidebar$' Button) { Observe SidebarCollapsed }
-        if (Find-Control '^New chat$|^Ask anything') { Observe ChatVisible }
-        if (Find-Control 'Something went wrong|Could not connect|^Retry$') { Observe AppErrorVisible }
-        throw
-    }
+    } 60 | Out-Null
 }
 
 function Test-Store {
@@ -463,18 +452,13 @@ function Test-Store {
             (Find-Control $actions Button -Scroll) -or (Find-Control '^Go to app$' Button) -or
                 ((Find-Control 'StackEdit' Document) -and (Find-Control '^Mods$' Button))
         } 60 | Out-Null
-        if ((Find-Control $actions Button -Scroll) -or (Find-Control '^Go to app$' Button)) {
-            Observe EditorDrawerOpen
-        } else {
+        if (!(Find-Control $actions Button -Scroll) -and !(Find-Control '^Go to app$' Button)) {
             Press-Control '^Mods$'
-            Observe ModButtonInvoked
         }
     }
     Step FindModAction {
         try { Wait-For { Find-Control $actions Button -Scroll } | Out-Null }
         catch {
-            if (Find-Control '^Open apps$') { Observe EditorTabsVisible }
-            if (Find-Control 'StackEdit' Document) { Observe EditorDocumentVisible }
             if (Find-Control '^Go to app$|^Custom mods$|^Check anchors$') { Observe ModListVisible }
             if (Find-Control 'Could not load mods|^Refresh$') { Observe ModLoadError }
             throw
