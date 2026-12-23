@@ -986,6 +986,7 @@ function ScheduledTaskRow({
   const isWebhook = task.schedule.type === "webhook";
   const isAgentWake = task.createdBy === "system" && task.prompt.startsWith(ALWAYS_ON_WAKE_MARKER);
   const sourceThreadId = task.createdBy === "agent" ? (task.originThreadId ?? null) : null;
+  const runStatus = reportedScheduledRunStatus(task);
   const toggle = useAtomCommand(serverEnvironment.setScheduledTaskEnabled, {
     label: "scheduled task enabled",
   });
@@ -1052,11 +1053,11 @@ function ScheduledTaskRow({
               gt`Not scheduled`
             )}
           </span>
-          {reportedScheduledRunStatus(task) === "queued" ? (
+          {runStatus === "queued" ? (
             <Badge variant="outline">{gt({ context: "scheduled task run status" })`Queued`}</Badge>
-          ) : task.lastRunStatus !== "never" ? (
-            <Badge variant={statusVariant(task.lastRunStatus)}>
-              {messages(RUN_STATUS_LABELS[task.lastRunStatus])}
+          ) : runStatus !== "never" ? (
+            <Badge variant={statusVariant(runStatus)}>
+              {messages(RUN_STATUS_LABELS[runStatus])}
             </Badge>
           ) : null}
           {task.originApp === BROWSER_ORIGIN_APP ? (

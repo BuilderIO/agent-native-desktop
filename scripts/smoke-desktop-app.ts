@@ -141,7 +141,7 @@ try {
   });
   const address = loopbackServer.address();
   if (!address || typeof address === "string") throw new Error("Loopback test server did not bind");
-  await page.goto(`http://127.0.0.1:${address.port}/`, { timeout: 10_000 });
+  await page.goto(`http://127.0.0.1:${address.port}/`, { timeout: STEP_TIMEOUT_MS });
   if ((await page.locator("body").innerText()) !== "local-ok")
     throw new Error("Electron could not load a local 127.0.0.1 page");
   const localResponse = await new Promise<{
@@ -212,7 +212,7 @@ try {
   )
     throw new Error("A browser non-loopback or service-worker smoke request was not refused");
   console.log("Real Electron smoke network proof passed (7 cases).");
-  await page.goto(applicationUrl, { timeout: 10_000 });
+  await page.goto(applicationUrl, { timeout: STEP_TIMEOUT_MS });
   try {
     step = `finding "${THREAD_TITLE}" in the sidebar`;
     const thread = page.locator("li[data-thread-item]", { hasText: THREAD_TITLE });

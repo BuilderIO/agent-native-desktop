@@ -680,7 +680,8 @@ export const make = Effect.fn("ProviderTurnAnalytics.make")(function* (options?:
         if (!precisionModel || !followUps || !shadowTracker?.hasCandidates()) return;
         if (!(yield* analytics.isEnabled)) return;
         const input = prepare();
-        if (!input || !shadowTracker.takeEligiblePriorRun(input.priorRunId, input.threadId)) return;
+        const prior = input && shadowTracker.takeEligiblePriorRun(input.priorRunId, input.threadId);
+        if (!input || !prior) return;
         // Guarded best-effort background read so shadow classification never impacts chat.
         yield* followUps.review(input, (review) =>
           evaluateAndRecordPrecisionShadow({
@@ -688,6 +689,8 @@ export const make = Effect.fn("ProviderTurnAnalytics.make")(function* (options?:
             buildOrigin,
             analytics: review.analytics,
             model: precisionModel,
+            slice: prior.slice,
+            hadFailedStep: prior.hadFailedStep,
             candidate: review.candidate,
           }),
         );
