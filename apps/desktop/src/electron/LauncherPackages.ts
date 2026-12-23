@@ -1214,7 +1214,12 @@ export function createLauncherPackages(
           await reply.body?.cancel();
           return new Response(null, { status: reply.ok ? 403 : reply.status });
         }
-        return new Response(injectIndex(await reply.text()), {
+        // Hide the broken Export menu until Desktop supports both PDF and PPTX.
+        const page = (await reply.text()).replace(
+          /<\/head>/i,
+          "<style>#presentation-slides-wrapper button[aria-busy]:has(> svg.lucide-arrow-right-from-line) { display: none !important; }</style></head>",
+        );
+        return new Response(injectIndex(page), {
           status: reply.status,
           headers: { ...headers, "Content-Type": "text/html; charset=utf-8" },
         });
