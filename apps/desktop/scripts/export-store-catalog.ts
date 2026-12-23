@@ -70,6 +70,7 @@ interface StoreRegistries {
   modImages: (id: string) => readonly string[];
   modIcon: (id: string) => string | undefined;
   descriptionFor: (id: string) => string | undefined;
+  initializeGT: (config: { defaultLocale: string }) => Promise<void>;
   m: (message: string) => string;
 }
 
@@ -107,13 +108,27 @@ const readStoreRegistries = Effect.fn("StoreCatalog.readRegistries")(function* (
             load(id) {
               if (id === gtStub) {
                 return `
-                  import { mSource, msg, part, plural, select } from ${JSON.stringify(gtI18n)};
-                  export { mSource, msg, part, plural, select };
+                  import {
+                    initializeGT as initGt,
+                    mSource as rawMSource,
+                    msg,
+                    part,
+                    plural,
+                    select,
+                  } from ${JSON.stringify(gtI18n)};
+                  let gtInitPromise;
+                  const ensureGt = (config = { defaultLocale: "en" }) =>
+                    (gtInitPromise ??= Promise.resolve(initGt(config)));
+                  export const mSource = (...args) => {
+                    void ensureGt();
+                    return rawMSource(...args);
+                  };
+                  export { msg, part, plural, select };
                   export const getMessages = async () => mSource;
                   export const onLocaleChange = () => () => {};
                   export const getLocale = () => "en";
                   export const setLocale = async () => {};
-                  export const initializeGT = () => {};
+                  export const initializeGT = (config) => ensureGt(config);
                   export const useGT = () => mSource;
                   export const useMessages = () => mSource;
                   export const useLocale = () => "en";
@@ -128,6 +143,7 @@ const readStoreRegistries = Effect.fn("StoreCatalog.readRegistries")(function* (
               if (id === entry) {
                 return `
                   import { canGet, canImportEditor, canLaunch, opensWebsite } from "~/components/launcher/library.ts";
+                  export { initializeGT } from "gt-react";
                   export { modLink, storeDestination } from "~/components/launcher/storeLinks.ts";
                   export { localWebModListings } from "~/components/launcher/developerToolsCatalog.ts";
                   export { editors } from "~/components/launcher/library.ts";
@@ -195,9 +211,11 @@ const readStoreRegistries = Effect.fn("StoreCatalog.readRegistries")(function* (
         .flatMap((item) => ("output" in item ? item.output : []))
         .find((item) => item.type === "chunk");
       if (!chunk || chunk.type !== "chunk") throw new Error("Store registry bundle is empty");
-      return (await import(
+      const registries = (await import(
         "data:text/javascript," + encodeURIComponent(chunk.code)
       )) as StoreRegistries;
+      await registries.initializeGT({ defaultLocale: "en" });
+      return registries;
     },
     catch: (cause) =>
       new StoreCatalogError({ message: `Could not load Desktop Store registries. ${cause}` }),
