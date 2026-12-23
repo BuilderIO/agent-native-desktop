@@ -164,10 +164,19 @@ visiting hosted web without an authenticated connection does not count as produc
   checks the prior run in the background for a completed file edit, or for a completed change in a
   Store app and no file edit. It scores eligible English exchanges locally, retains no transcripts,
   and never changes chat or raises alerts.
+  A run with a failed command, tool call or file edit now counts too, when the run finished
+  normally, at least one real edit (or, for `app_action`, one real app change) went through, and
+  the final reply came after the last of them and after the last failed edit or app call. A
+  stopped, cancelled, interrupted or unfinished step, a refused or unapproved one, a failed
+  approval and a failure whose result reads as a refusal still rule the run out:
+  when a refusal cannot be told from an ordinary failure, the run is left out.
   `desktop.precision_review.shadow` is [sent on its own](#follow-up-signal-delivery), with
   product and build-channel metadata. Its fields are `slice` (`file_change` or `app_action`),
-  `modelVersion`, `outcome` (`abstain`, `persistent_issue` or `value_mismatch`) and the
-  [labels below](#follow-up-signal-labels). No stable identifiers, text or scores are included.
+  `modelVersion`, `outcome` (`abstain`, `persistent_issue` or `value_mismatch`), `hadFailedStep`
+  (`true` when any command, tool call or file edit in the run failed; never which, how many or
+  why) and the [labels below](#follow-up-signal-labels). No stable identifiers, text or scores are
+  included. Events from before `hadFailedStep` never counted a run with a failed step and do not carry
+  the field, so compare across the change with `hadFailedStep` missing or false.
   Keep these estimates separate from confirmed failures.
   `app_action` needs the app tool's own word that something changed: a receipt, or `applied: true`.
   Reading an app and a refused, unapproved or undone change are skipped, and changes from apps that

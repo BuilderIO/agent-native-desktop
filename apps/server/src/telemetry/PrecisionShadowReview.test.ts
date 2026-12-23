@@ -6,6 +6,7 @@ import {
   ProviderTurnId,
   RunAttemptId,
   RunId,
+  RuntimeRequestId,
   ThreadId,
   TurnItemId,
   type OrchestrationV2ConversationMessage,
@@ -494,7 +495,10 @@ describe("PrecisionShadowReview eligibility and marker", () => {
 
     expect(tracker.hasEligibleRun(run1)).toBe(true);
     expect(tracker.takeEligiblePriorRun(run1, ThreadId.make("thread:other"))).toBeUndefined();
-    expect(tracker.takeEligiblePriorRun(run1, threadId)).toBe("file_change");
+    expect(tracker.takeEligiblePriorRun(run1, threadId)).toEqual({
+      slice: "file_change",
+      hadFailedStep: false,
+    });
     // Consumed once; cannot be double-scored.
     expect(tracker.takeEligiblePriorRun(run1, threadId)).toBeUndefined();
 
@@ -521,7 +525,7 @@ describe("PrecisionShadowReview eligibility and marker", () => {
     tracker.settle({ runId: unboundRun, status: "completed", childrenRunning: false });
     expect(tracker.hasEligibleRun(unboundRun)).toBe(false);
 
-    // Failed command or structured Agent-Native tool disqualifies the run.
+    // A failed command no longer rules the run out; it only sets the label.
     const failedCmdRun = RunId.make("run:failed-cmd");
     tracker.start({ runId: failedCmdRun, threadId, humanOrigin: true, restartContinuation: false });
     tracker.observeItem({
@@ -547,7 +551,10 @@ describe("PrecisionShadowReview eligibility and marker", () => {
       providerTurn: makeProviderTurn("pt:c"),
     });
     tracker.settle({ runId: failedCmdRun, status: "completed", childrenRunning: false });
-    expect(tracker.hasEligibleRun(failedCmdRun)).toBe(false);
+    expect(tracker.takeEligiblePriorRun(failedCmdRun, threadId)).toEqual({
+      slice: "file_change",
+      hadFailedStep: true,
+    });
   });
 
   it.each<{
@@ -641,7 +648,7 @@ describe("PrecisionShadowReview eligibility and marker", () => {
       providerTurn: makeProviderTurn("pt:1"),
     });
     tracker.settle({ runId: run1, status: "completed", childrenRunning: false });
-    expect(tracker.takeEligiblePriorRun(run1, threadId)).toBe(slice);
+    expect(tracker.takeEligiblePriorRun(run1, threadId)?.slice).toBe(slice);
   });
 
   it("extracts an app change only when a final reply follows it and it still stands", () => {
@@ -969,6 +976,7 @@ describe("ProviderTurnAnalytics shadow integration", () => {
                 outcome,
                 slice: "file_change",
                 modelVersion,
+                hadFailedStep: false,
                 workApp: "other",
                 activity: "edit",
                 nextStep: "other",
@@ -1041,6 +1049,7 @@ describe("ProviderTurnAnalytics shadow integration", () => {
               outcome: "abstain",
               slice: "app_action",
               modelVersion: "v1",
+              hadFailedStep: false,
               workApp: "calendar-2",
               activity: "other",
               nextStep: "kept_chatting",
@@ -1116,6 +1125,7 @@ describe("ProviderTurnAnalytics shadow integration", () => {
               outcome: "abstain",
               slice: "file_change",
               modelVersion: "v1",
+              hadFailedStep: false,
               workApp: "calendar-2",
               activity: "edit",
               nextStep: "other",
@@ -1182,6 +1192,7 @@ describe("ProviderTurnAnalytics shadow integration", () => {
             // Also verify direct evaluator enforces the same pre-read gate synchronously.
             const direct = yield* evaluateAndRecordPrecisionShadow({
               slice: "file_change",
+              hadFailedStep: false,
               serverMode: scenario.serverMode,
               buildOrigin: scenario.buildOrigin,
               model: countingModel,
@@ -1246,6 +1257,7 @@ describe("ProviderTurnAnalytics shadow integration", () => {
       // Consent flips off while the background read is running -> must not emit.
       const revoked = yield* evaluateAndRecordPrecisionShadow({
         slice: "file_change",
+        hadFailedStep: false,
         serverMode: "desktop",
         buildOrigin: "team-dmg",
         analytics,
@@ -1275,6 +1287,7 @@ describe("ProviderTurnAnalytics shadow integration", () => {
       yield* Ref.set(consentRef, true);
       const nonEnglish = yield* evaluateAndRecordPrecisionShadow({
         slice: "file_change",
+        hadFailedStep: false,
         serverMode: "desktop",
         buildOrigin: "team-dmg",
         analytics,
@@ -1299,6 +1312,383 @@ describe("ProviderTurnAnalytics shadow integration", () => {
       expect(recorded).toHaveLength(0);
     }),
   );
+
+  describe("turns with a failed step", () => {
+    type Driver = "claudeAgent" | "codex";
+    const request = "Set the intro logo bounce to run 1.2 seconds at 60 fps.";
+    const reply = "I updated the logo bounce animation timing to 1.2 seconds at 60 fps.";
+    const nextMessage = "Thanks, now make the logo a little larger too.";
+    const REFUSED =
+      "The user doesn't want to proceed with this tool use. The tool use was rejected.";
+
+    const base = (id: string, ordinal: number) => ({
+      id: TurnItemId.make(id),
+      threadId,
+      runId: run1,
+      nodeId: NodeId.make(`node:${run1}`),
+      providerThreadId: ProviderThreadId.make("provider-thread:1"),
+      providerTurnId: ProviderTurnId.make("turn:1"),
+      nativeItemRef: null,
+      parentItemId: null,
+      ordinal,
+      title: null,
+      startedAt: at(1_100),
+      completedAt: at(1_200),
+      updatedAt: at(1_200),
+    });
+
+    // As each adapter stores the step: Codex has exit codes, declines and changed paths; Claude
+    // has none of those, and its error text lands in the command output or the edit's diff.
+    const command = (driver: Driver, id: string, ordinal: number, ok: boolean) =>
+      ({
+        ...base(id, ordinal),
+        type: "command_execution",
+        input: "npm test",
+        status: ok ? "completed" : "failed",
+        output: ok ? "1 passed" : "1 failed",
+        ...(driver === "codex" ? { exitCode: ok ? 0 : 1 } : {}),
+      }) satisfies OrchestrationV2TurnItem;
+    const edit = (driver: Driver, id: string, ordinal: number, ok: boolean) =>
+      makeFileChangeItem(id, run1, {
+        ordinal,
+        status: ok ? "completed" : "failed",
+        ...(ok
+          ? driver === "codex"
+            ? { changes: [{ operation: "update", path: "src/animation.ts" }] }
+            : {}
+          : { diffStr: driver === "codex" ? "" : "String to replace not found in file." }),
+      });
+    const refused = (driver: Driver, id: string, ordinal: number, how: "meta" | "text") =>
+      ({
+        ...command(driver, id, ordinal, false),
+        ...(driver === "codex"
+          ? { status: "cancelled", toolNonExecutionKind: "declined" }
+          : how === "meta"
+            ? { toolNonExecutionKind: "user-rejected", output: REFUSED }
+            : { output: REFUSED }),
+      }) satisfies OrchestrationV2TurnItem;
+    const appCall = (id: string, ordinal: number, ok: boolean) =>
+      makeToolItem(id, run1, APP_CALL, ok ? RECEIPT : "Calendar is not reachable.", {
+        ordinal,
+        status: ok ? "completed" : "failed",
+      });
+    const approval = (id: string, ordinal: number) =>
+      ({
+        ...base(id, ordinal),
+        type: "approval_request",
+        status: "failed",
+        requestId: RuntimeRequestId.make("request:1"),
+        requestKind: "command",
+      }) as OrchestrationV2TurnItem;
+
+    /** What the tracker marks while the run streams, and what the stored records then allow. */
+    const judge = (
+      slice: PrecisionShadowSlice,
+      work: ReadonlyArray<OrchestrationV2TurnItem>,
+      replyOrdinal = 9,
+    ) => {
+      const user = makeUserItem("ui:1", run1, "msg:1", request);
+      const assistant = makeAssistantItem("ai:1", run1, "msg:a1", reply, {
+        ordinal: replyOrdinal,
+      });
+      const tracker = new PrecisionShadowTracker();
+      tracker.start({ runId: run1, threadId, humanOrigin: true, restartContinuation: false });
+      for (const item of [user, ...work, assistant]) {
+        tracker.observeItem({
+          threadId,
+          deliveredRunId: run1,
+          item: { id: item.id, type: item.type, runId: run1, threadId },
+          shadow: extractShadowItemMetadata(item),
+        });
+      }
+      tracker.observeTurn({
+        runId: run1,
+        segment: "initial",
+        providerTurn: makeProviderTurn("pt:1"),
+      });
+      tracker.settle({ runId: run1, status: "completed", childrenRunning: false });
+      const marker = tracker.takeEligiblePriorRun(run1, threadId);
+      const extracted = extractPriorRunTriple({
+        slice: marker?.slice ?? slice,
+        threadId,
+        priorRunId: run1,
+        priorUserMessageId: MessageId.make("msg:1"),
+        // The stored read has no commands, as in ProviderTurnStartService.
+        records: {
+          messages: [makeMessage("msg:1", run1, request)],
+          turnItems: [user, ...work, assistant].filter(
+            (item) => item.type !== "command_execution" && item.type !== "approval_request",
+          ),
+        },
+        nextMessageText: nextMessage,
+      });
+      return { marker, extracted: extracted !== null };
+    };
+
+    describe.each(["claudeAgent", "codex"] as const)("%s", (driver) => {
+      it.each<{
+        readonly name: string;
+        readonly slice: PrecisionShadowSlice;
+        readonly work: ReadonlyArray<OrchestrationV2TurnItem>;
+        readonly replyOrdinal?: number;
+        /** undefined when the turn is left out. */
+        readonly hadFailedStep: boolean | undefined;
+        /** Left out by the stored records only, after the tracker kept it. */
+        readonly leftOutByRecords?: true;
+        /** The step is a command or an approval, which only the tracker sees. */
+        readonly trackerOnly?: true;
+      }>([
+        {
+          name: "a failed command, then fixed",
+          slice: "file_change",
+          work: [
+            command(driver, "c:1", 2, false),
+            edit(driver, "fc:1", 3, true),
+            command(driver, "c:2", 4, true),
+          ],
+          hadFailedStep: true,
+        },
+        {
+          name: "a clean turn",
+          slice: "file_change",
+          work: [edit(driver, "fc:1", 3, true), command(driver, "c:2", 4, true)],
+          hadFailedStep: false,
+        },
+        {
+          name: "a failed edit, then a successful one",
+          slice: "file_change",
+          work: [edit(driver, "fc:1", 2, false), edit(driver, "fc:2", 4, true)],
+          hadFailedStep: true,
+        },
+        {
+          name: "a turn whose only edit failed",
+          slice: "file_change",
+          work: [edit(driver, "fc:1", 2, false)],
+          hadFailedStep: undefined,
+        },
+        {
+          name: "a reply before the last failed edit",
+          slice: "file_change",
+          work: [edit(driver, "fc:1", 2, true), edit(driver, "fc:2", 10, false)],
+          replyOrdinal: 9,
+          hadFailedStep: undefined,
+          leftOutByRecords: true,
+        },
+        {
+          name: "a refused action with the not-run marker",
+          slice: "file_change",
+          work: [refused(driver, "c:1", 2, "meta"), edit(driver, "fc:1", 3, true)],
+          hadFailedStep: undefined,
+          trackerOnly: true,
+        },
+        {
+          name: "a refused action with only the refusal text",
+          slice: "file_change",
+          work: [refused(driver, "c:1", 2, "text"), edit(driver, "fc:1", 3, true)],
+          hadFailedStep: undefined,
+          trackerOnly: true,
+        },
+        {
+          name: "a refused edit",
+          slice: "file_change",
+          work: [
+            driver === "codex"
+              ? {
+                  ...edit(driver, "fc:1", 2, false),
+                  status: "cancelled",
+                  toolNonExecutionKind: "declined",
+                }
+              : { ...edit(driver, "fc:1", 2, false), diffStr: REFUSED },
+            edit(driver, "fc:2", 4, true),
+          ],
+          hadFailedStep: undefined,
+        },
+        {
+          name: "an approval that failed",
+          slice: "file_change",
+          work: [approval("ap:1", 2), edit(driver, "fc:1", 3, true)],
+          hadFailedStep: undefined,
+          trackerOnly: true,
+        },
+        {
+          name: "a clean Store app change",
+          slice: "app_action",
+          work: [appCall("t:1", 3, true)],
+          hadFailedStep: false,
+        },
+        {
+          name: "a failed command, then a Store app change",
+          slice: "app_action",
+          work: [command(driver, "c:1", 2, false), appCall("t:1", 3, true)],
+          hadFailedStep: true,
+        },
+        {
+          name: "a failed Store app call, then a successful one",
+          slice: "app_action",
+          work: [appCall("t:1", 2, false), appCall("t:2", 4, true)],
+          hadFailedStep: true,
+        },
+        {
+          name: "a turn whose only Store app call failed",
+          slice: "app_action",
+          work: [appCall("t:1", 2, false)],
+          hadFailedStep: undefined,
+        },
+        {
+          name: "a reply before the last failed Store app call",
+          slice: "app_action",
+          work: [appCall("t:1", 2, true), appCall("t:2", 10, false)],
+          hadFailedStep: undefined,
+          leftOutByRecords: true,
+        },
+        {
+          name: "a refused Store app call",
+          slice: "app_action",
+          work: [
+            driver === "codex"
+              ? {
+                  ...appCall("t:1", 2, false),
+                  status: "cancelled",
+                  toolNonExecutionKind: "declined",
+                }
+              : { ...appCall("t:1", 2, false), output: REFUSED },
+            appCall("t:2", 4, true),
+          ],
+          hadFailedStep: undefined,
+        },
+      ])("$name", ({ slice, work, replyOrdinal, hadFailedStep, leftOutByRecords, trackerOnly }) => {
+        const { marker, extracted } = judge(slice, work, replyOrdinal);
+        if (hadFailedStep === undefined && leftOutByRecords !== true) {
+          // Both checks leave it out on their own.
+          expect(marker).toBeUndefined();
+          if (trackerOnly !== true) expect(judgeRecordsOnly(slice, work, replyOrdinal)).toBe(false);
+          return;
+        }
+        expect(marker).toEqual({ slice, hadFailedStep: hadFailedStep ?? true });
+        expect(extracted).toBe(hadFailedStep !== undefined);
+      });
+    });
+
+    /** Plays the turn through turn analytics as the ingestor reports it, then the follow-up. */
+    const playThrough = Effect.fn("PrecisionShadowReview.test.playThrough")(function* (
+      driver: Driver,
+      work: ReadonlyArray<OrchestrationV2TurnItem>,
+    ) {
+      const { turnAnalytics, recorded } = yield* makeHarness({
+        serverMode: "desktop",
+        buildOrigin: "team-dmg",
+        consentRef: yield* Ref.make(true),
+      });
+      const user = makeUserItem("ui:1", run1, "msg:1", request);
+      const assistant = makeAssistantItem("ai:1", run1, "msg:a1", reply, { ordinal: 9 });
+      const ctx = priorContext(run1);
+      yield* turnAnalytics.runStarted({ runId: run1, driver, context: ctx });
+      for (const item of [user, ...work, assistant]) {
+        yield* turnAnalytics.turnItemObserved({
+          threadId,
+          deliveredRunId: run1,
+          item: { id: item.id, type: item.type, runId: run1, threadId },
+          shadow: extractShadowItemMetadata(item),
+        });
+      }
+      yield* turnAnalytics.turnCompleted({
+        driver,
+        providerTurn: makeProviderTurn("pt:1"),
+        context: ctx,
+      });
+      yield* turnAnalytics.runSettled({
+        runId: run1,
+        status: "completed",
+        completedAt: at(2_000),
+        childrenRunning: false,
+      });
+      yield* turnAnalytics.nextHumanTurnStarted(() => ({
+        ...followUp,
+        threadId,
+        priorRunId: run1,
+        priorUserMessageId: MessageId.make("msg:1"),
+        nextMessageText: nextMessage,
+        loadPriorRun: () =>
+          Effect.succeed({
+            messages: [
+              makeMessage("msg:1", run1, request),
+              makeMessage("msg:a1", run1, reply, {
+                role: "assistant",
+                createdBy: "agent",
+                creationSource: "provider",
+              }),
+            ],
+            turnItems: [user, ...work, assistant].filter(
+              (item) => item.type !== "command_execution",
+            ),
+          }),
+      }));
+      yield* TestClock.adjust(PrecisionFollowUp.NEXT_STEP_LIMIT_MS);
+      return (yield* Ref.get(recorded))
+        .filter((entry) => entry.event === PRECISION_SHADOW_EVENT)
+        .map((entry) => entry.properties);
+    });
+
+    describe.each(["claudeAgent", "codex"] as const)("%s through turn analytics", (driver) => {
+      it.effect("sends a turn with a failed command it then fixed, labelled", () =>
+        Effect.scoped(
+          Effect.gen(function* () {
+            const sent = yield* playThrough(driver, [
+              command(driver, "c:1", 2, false),
+              edit(driver, "fc:1", 3, true),
+              command(driver, "c:2", 4, true),
+            ]);
+            expect(sent).toHaveLength(1);
+            expect(sent[0]).toMatchObject({ slice: "file_change", hadFailedStep: true });
+          }),
+        ),
+      );
+
+      it.effect("sends a clean turn labelled without a failed step", () =>
+        Effect.scoped(
+          Effect.gen(function* () {
+            const sent = yield* playThrough(driver, [edit(driver, "fc:1", 3, true)]);
+            expect(sent).toHaveLength(1);
+            expect(sent[0]).toMatchObject({ slice: "file_change", hadFailedStep: false });
+          }),
+        ),
+      );
+
+      it.effect("sends nothing for a turn with a refused step", () =>
+        Effect.scoped(
+          Effect.gen(function* () {
+            const sent = yield* playThrough(driver, [
+              refused(driver, "c:1", 2, "text"),
+              edit(driver, "fc:1", 3, true),
+            ]);
+            expect(sent).toHaveLength(0);
+          }),
+        ),
+      );
+    });
+
+    /** The stored-records check alone, for turns the tracker already left out. */
+    const judgeRecordsOnly = (
+      slice: PrecisionShadowSlice,
+      work: ReadonlyArray<OrchestrationV2TurnItem>,
+      replyOrdinal = 9,
+    ) =>
+      extractPriorRunTriple({
+        slice,
+        threadId,
+        priorRunId: run1,
+        priorUserMessageId: MessageId.make("msg:1"),
+        records: {
+          messages: [makeMessage("msg:1", run1, request)],
+          turnItems: [
+            makeUserItem("ui:1", run1, "msg:1", request),
+            ...work,
+            makeAssistantItem("ai:1", run1, "msg:a1", reply, { ordinal: replyOrdinal }),
+          ].filter((item) => item.type !== "command_execution" && item.type !== "approval_request"),
+        },
+        nextMessageText: nextMessage,
+      }) !== null;
+  });
 });
 
 describe("follow-up signal through the real sender", () => {
