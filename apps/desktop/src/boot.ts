@@ -400,7 +400,20 @@ if (isolated) {
   // Chromium's network service needs SystemRoot to load the Windows socket providers.
   if (windows) allowed.push("SYSTEMROOT", "WINDIR", "COMSPEC", "PATHEXT");
   if (desktopSmoke || qaLauncher) allowed.push("DISPLAY", "XAUTHORITY");
+  const smokeMockPort = process.env.T3CODE_DESKTOP_MOCK_UPDATE_SERVER_PORT;
+  const smokeMockUpdates =
+    desktopSmoke &&
+    process.env.T3CODE_DESKTOP_MOCK_UPDATES === "true" &&
+    typeof smokeMockPort === "string" &&
+    /^[1-9]\d{0,4}$/.test(smokeMockPort) &&
+    Number(smokeMockPort) <= 65535 &&
+    (operatorUpdateSetting === undefined ||
+      operatorUpdateSetting === "0" ||
+      operatorUpdateSetting === "false");
   if (desktopSmoke) allowed.push("AGENT_NATIVE_MOD_CATALOG_GIT_DIR");
+  if (smokeMockUpdates) {
+    allowed.push("T3CODE_DESKTOP_MOCK_UPDATES", "T3CODE_DESKTOP_MOCK_UPDATE_SERVER_PORT");
+  }
   // Two proof profiles may share synthetic listings only inside their dedicated proof root.
   const teamDir = process.env.AGENT_NATIVE_TEAM_MODS_DIR;
   const actor = process.env.AGENT_NATIVE_TEAM_MODS_AS;
@@ -502,7 +515,11 @@ if (isolated || desktopSmoke || qaQuarantined) {
 }
 // Proof/verify/smoke/quarantined launches stay forced-disabled by default; normal shipped launches
 // keep the real updater enabled. Explicit operator opt-out is always honored.
-if (!proofUpdate && (isolated || desktopSmoke || qaQuarantined))
+const smokeMockUpdatesEnabled =
+  desktopSmoke &&
+  process.env.T3CODE_DESKTOP_MOCK_UPDATES === "true" &&
+  typeof process.env.T3CODE_DESKTOP_MOCK_UPDATE_SERVER_PORT === "string";
+if (!proofUpdate && !smokeMockUpdatesEnabled && (isolated || desktopSmoke || qaQuarantined))
   process.env.AGENT_NATIVE_DISABLE_AUTO_UPDATE = "1";
 delete process.env.AGENT_NATIVE_BACKGROUND_PROOF;
 if (isolated && process.argv.includes("--agent-native-background-proof")) {

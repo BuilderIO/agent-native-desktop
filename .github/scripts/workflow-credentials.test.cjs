@@ -78,14 +78,25 @@ test("the team DMG queues whole runs: one runs, only the newest waits, none is c
   assert.doesNotMatch(file, /cancel-in-progress: true/);
   const all = jobs("workflows/desktop-team-dmg.yml");
   // Builds queue with their run, so one commit never ships Apple silicon while Intel is replaced.
-  for (const name of ["arm64", "intel", "linux", "editors"]) {
+  for (const name of ["arm64", "intel", "linux", "windows", "editors"]) {
     assert.doesNotMatch(all[name], /concurrency:/, name);
   }
   // A publish group must differ from the run group, or its job would wait on its own run.
-  for (const name of ["publish", "attach-intel", "publish-linux"]) {
+  for (const name of ["publish", "attach-intel", "publish-linux", "publish-windows"]) {
     const group = /concurrency: (\S+)/.exec(all[name])[1];
     assert.notEqual(group, "desktop-team-dmg-run-${{ github.ref }}", name);
   }
+  // Windows build configures the public update feed and publish-windows installs no project code.
+  assert.match(
+    all.windows,
+    /T3CODE_DESKTOP_UPDATE_REPOSITORY:\s*BuilderIO\/agent-native-desktop-releases/,
+  );
+  assert.ok(
+    !runsProjectCode(all["publish-windows"]),
+    "publish-windows holds a write token and runs code",
+  );
+  assert.match(all["publish-windows"], /assemble-team-windows\.mjs/);
+  assert.match(all["publish-windows"], /attach-windows-team-release\.sh/);
   // An older run that finishes late still cannot replace a newer published build.
   assert.match(file, /published_build > current_build/);
 });
