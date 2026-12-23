@@ -30,7 +30,7 @@ import * as Queue from "effect/Queue";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
-import * as ClaudeAdapterV2 from "./Adapters/ClaudeAdapterV2.ts";
+import * as ClaudeAdapter from "./Adapters/ClaudeAdapter.ts";
 import * as EffectWorker from "./EffectWorker.ts";
 import * as EventSink from "./EventSink.ts";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
@@ -40,7 +40,7 @@ import * as Orchestrator from "./Orchestrator.ts";
 import * as ProviderAdapterRegistry from "./ProviderAdapterRegistry.ts";
 import * as ProviderSessionManager from "./ProviderSessionManager.ts";
 import * as ThreadManagementService from "./ThreadManagementService.ts";
-import * as ProviderReplayHarness from "./testkit/ProviderReplayHarness.ts";
+import * as ProviderReplayHarness from "../../testkit/ProviderReplayHarness.ts";
 import * as ToolDeliveryTiming from "./ToolDeliveryTiming.ts";
 import { checkpointWorkspace } from "@t3tools/provider-testing/replayWorkspace";
 
@@ -134,7 +134,7 @@ it.effect.each(deliveries)(
       const nativeQueue: SDKUserMessage[] = [];
       // oxlint-disable-next-line effecttsgo/abort-controller-in-effect -- The fake SDK interrupts its batch independently of the test fiber.
       const batchAbort = new AbortController();
-      const adapter = yield* ClaudeAdapterV2.makeClaudeAdapterV2({
+      const adapter = yield* ClaudeAdapter.makeClaudeAdapter({
         instanceId: modelSelection.instanceId,
         settings,
         environment: {},
@@ -268,7 +268,7 @@ it.effect.each(deliveries)(
                   parentNodeId: parent.rootNodeId,
                   origin: "app_owned",
                   createdBy: "agent",
-                  driver: ClaudeAdapterV2.CLAUDE_PROVIDER,
+                  driver: ClaudeAdapter.CLAUDE_PROVIDER,
                   providerInstanceId: modelSelection.instanceId,
                   providerThreadId: null,
                   childThreadId: null,
@@ -507,13 +507,11 @@ it.effect("offers a continuation for a later wake after a queued continuation is
     const idAllocator = yield* IdAllocator.IdAllocatorV2;
     const continuations: ProviderContinuationRequests.ProviderContinuationRequest[] = [];
     const services =
-      yield* Effect.context<
-        Effect.Services<ReturnType<typeof ClaudeAdapterV2.makeClaudeAdapterV2>>
-      >();
+      yield* Effect.context<Effect.Services<ReturnType<typeof ClaudeAdapter.makeClaudeAdapter>>>();
     const registry = ProviderAdapterRegistry.layerFromAdaptersEffect(
       Effect.gen(function* () {
         const requests = yield* ProviderContinuationRequests.ProviderContinuationRequests;
-        const adapter = yield* ClaudeAdapterV2.makeClaudeAdapterV2({
+        const adapter = yield* ClaudeAdapter.makeClaudeAdapter({
           instanceId: modelSelection.instanceId,
           settings,
           environment: {},
@@ -741,7 +739,7 @@ it.effect("reports a trivial read's wait through the real pipeline as overlap, n
     });
     const cwd = yield* checkpointWorkspace("claude-tool-timing");
     const sdkMessages = yield* Queue.unbounded<SDKMessage>();
-    const adapter = yield* ClaudeAdapterV2.makeClaudeAdapterV2({
+    const adapter = yield* ClaudeAdapter.makeClaudeAdapter({
       instanceId: modelSelection.instanceId,
       settings,
       environment: {},
@@ -913,7 +911,7 @@ it.effect.each(["Claude cancels it twice", "the Claude process exits"] as const)
       const cwd = yield* checkpointWorkspace("claude-unread-steer");
       const sdkMessages = yield* Queue.unbounded<SDKMessage>();
       const offers: SDKUserMessage[] = [];
-      const adapter = yield* ClaudeAdapterV2.makeClaudeAdapterV2({
+      const adapter = yield* ClaudeAdapter.makeClaudeAdapter({
         instanceId: modelSelection.instanceId,
         settings,
         environment: {},
@@ -1238,7 +1236,7 @@ const exitWhileIdle = (options: {
       const taskId = "b8sleep180";
       const registry = Layer.unwrap(
         Effect.gen(function* () {
-          const adapter = yield* ClaudeAdapterV2.makeClaudeAdapterV2({
+          const adapter = yield* ClaudeAdapter.makeClaudeAdapter({
             instanceId: modelSelection.instanceId,
             settings,
             environment: {},

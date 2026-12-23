@@ -837,6 +837,7 @@ export function useComposerStash(input: {
       const { kept, droppedNames } = partitionStashAttachments(candidateAttachments);
 
       const { attached, durable: imagesDurable } = finalizeStashEntryImages(entryId, {
+        sourceImageIds: images.map((image) => image.id),
         attachments: kept,
         droppedImageNames: [...oversizedImageNames, ...droppedNames],
         unreadableImageNames,
