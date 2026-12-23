@@ -144,12 +144,19 @@ visiting hosted web without an authenticated connection does not count as produc
   [PrecisionShadowReview](../../apps/server/src/telemetry/PrecisionShadowReview.ts) checks the
   existing usage analytics setting before reading conversation text, scoring and reporting.
   It keeps bounded, in-memory run markers without text. On an immediate human follow-up it
-  checks the prior run in the background for a completed file edit. It scores eligible English
-  exchanges locally, retains no transcripts, and never changes chat or raises alerts.
+  checks the prior run in the background for a completed file edit, or for a completed change in a
+  Store app and no file edit. It scores eligible English exchanges locally, retains no transcripts,
+  and never changes chat or raises alerts.
   `desktop.precision_review.shadow` is [sent unmatched](#unmatched-follow-up-signal), with
-  product and build-channel metadata. Its fields are `slice` (`file_change`), `modelVersion` and `outcome`
+  product and build-channel metadata. Its fields are `slice` (`file_change` or `app_action`),
+  `modelVersion` and `outcome`
   (`abstain`, `persistent_issue` or `value_mismatch`). No stable identifiers, text or scores
   are included. Keep these estimates separate from confirmed failures.
+  `app_action` needs the app tool's own word that something changed: a receipt, or `applied: true`.
+  Reading an app, a refused, unapproved or undone change, and a run that also edited files are
+  skipped. Changes from apps that return no receipt are missed. **This slice is unproven:** the
+  model was tested on Builder chats and made-up tasks, never on real app actions, so report it
+  separately from `file_change`.
   When a build bundles `apps/server/precision-model`, that model decides whether to report and
   the [linear classifier](../../apps/server/src/telemetry/PrecisionReviewClassifier.ts) answers
   only when it cannot. `modelVersion` names whichever scored. The model runs in a low-priority

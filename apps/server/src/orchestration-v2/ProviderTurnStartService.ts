@@ -2971,12 +2971,17 @@ export const layer: Layer.Layer<
             priorRunId: shadowPrior.priorRunId,
             priorUserMessageId: shadowPrior.priorUserMessageId,
             nextMessageText: message.text,
-            loadPriorRun: () =>
+            loadPriorRun: (slice) =>
               projectionStore
                 .getThreadRecords(projection.thread.id, ["messages", "turnItems"], {
                   messageRunIds: [shadowPrior.priorRunId],
                   turnItemRunId: shadowPrior.priorRunId,
-                  turnItemTypes: ["user_message", "assistant_message", "file_change"],
+                  turnItemTypes: [
+                    "user_message",
+                    "assistant_message",
+                    "file_change",
+                    ...(slice === "app_action" ? (["dynamic_tool"] as const) : []),
+                  ],
                 })
                 .pipe(Effect.orElseSucceed(() => null)),
           };

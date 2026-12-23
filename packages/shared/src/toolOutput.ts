@@ -233,6 +233,22 @@ function readEntries<T>(
   return entries;
 }
 
+/**
+ * True when an app tool's result says it changed something: a receipt for the change, or
+ * `applied: true` from the tools that answer with it. A read, a refusal and an error are not.
+ */
+export function reportsAppChange(value: unknown): boolean {
+  const budget: ResultReadBudget = {
+    remainingBytes: MAX_PARSED_BYTES,
+    remainingNodes: MAX_ENVELOPE_NODES,
+    exceeded: false,
+  };
+  const { data, failed } = readResult(value, budget);
+  if (budget.exceeded || failed || data === undefined) return false;
+  if (data.status === "error" || data.status === "needs_approval") return false;
+  return data.applied === true || decodeActionReceipt(data.receipt)._tag === "Some";
+}
+
 export function compactDynamicToolOutput(
   value: unknown,
   toolName?: string | null,

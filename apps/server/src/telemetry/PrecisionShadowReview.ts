@@ -11,6 +11,7 @@ import type {
   RunId,
   ThreadId,
 } from "@t3tools/contracts";
+import { reportsAppChange } from "@t3tools/shared/toolOutput";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 
@@ -29,11 +30,12 @@ import {
 } from "./PrecisionReviewClassifier.ts";
 
 export const PRECISION_SHADOW_EVENT = "desktop.precision_review.shadow" as const;
-export const PRECISION_SHADOW_SLICE = "file_change" as const;
+/** What the reviewed run did: edited files, or changed something in a Store app without editing any. */
+export type PrecisionShadowSlice = "file_change" | "app_action";
 
 export type PrecisionShadowEventProperties = {
   readonly outcome: PrecisionReviewOutcome;
-  readonly slice: typeof PRECISION_SHADOW_SLICE;
+  readonly slice: PrecisionShadowSlice;
   /** The bundled model's version, or the linear classifier's when it did the scoring. */
   readonly modelVersion: string;
 };
@@ -44,6 +46,8 @@ export interface ShadowItemMetadata {
   readonly nonExecuted: boolean;
   readonly commandFailed?: boolean;
   readonly knownStructuredTool?: boolean;
+  /** Set for the tools that work inside a Store app: whether this call changed something there. */
+  readonly appTool?: "changed" | "unchanged";
   readonly userInputIntent?: OrchestrationV2UserMessageInputIntent;
 }
 
@@ -57,7 +61,9 @@ export interface NextHumanTurnShadowInput {
   readonly priorRunId: RunId;
   readonly priorUserMessageId: MessageId;
   readonly nextMessageText: string;
-  readonly loadPriorRun: () => Effect.Effect<PriorRunRecordsSnapshot | null>;
+  readonly loadPriorRun: (
+    slice: PrecisionShadowSlice,
+  ) => Effect.Effect<PriorRunRecordsSnapshot | null>;
 }
 
 const MAX_OPEN_RUNS = 2048;
@@ -65,11 +71,10 @@ const MAX_ELIGIBLE_RUNS = 512;
 const MAX_EVALUATED_RUNS = 2048;
 const MAX_TRACKED_ITEMS_PER_RUN = 64;
 
-// Structured Agent-Native action tools already report explicit TaskOutcome states;
-// exclude runs that invoke them so this first slice stays on unknown-outcome file edits.
+// Structured Agent-Native action tools already report explicit TaskOutcome states, so runs that
+// invoke them are excluded, except for APP_TOOLS in the `app_action` slice.
 const KNOWN_STRUCTURED_OUTCOME_TOOLS: ReadonlySet<string> = new Set([
   "agent_native_app_get",
-  "agent_native_app_open_recent",
   "app_install_mod",
   "app_remove_mod",
   "agent_native_apply_source",
@@ -79,8 +84,13 @@ const KNOWN_STRUCTURED_OUTCOME_TOOLS: ReadonlySet<string> = new Set([
   "app_open_publish_mod",
   "app_open_publish_app",
   "app_set_setting",
+]);
+
+// Tools that work inside a Store app. A run that also edits files stays excluded from both slices.
+const APP_TOOLS: ReadonlySet<string> = new Set([
   "agent_native_app_call",
   "agent_native_app_open",
+  "agent_native_app_open_recent",
   "agent_native_create_content",
   "agent_native_edit_selection",
   "agent_native_update_elements",
@@ -122,15 +132,16 @@ const PASSIVE_ITEM_TYPES: ReadonlySet<string> = new Set([
   "todo_list",
 ]);
 
-function isKnownStructuredOutcomeTool(toolName: string | null): boolean {
-  if (toolName === null) return false;
-  const trimmed = toolName.trim();
-  if (trimmed === "") return false;
-  if (KNOWN_STRUCTURED_OUTCOME_TOOLS.has(trimmed)) return true;
-  const lastSeparator = trimmed.lastIndexOf("__");
-  return (
-    lastSeparator !== -1 && KNOWN_STRUCTURED_OUTCOME_TOOLS.has(trimmed.slice(lastSeparator + 2))
-  );
+type DynamicToolItem = Extract<OrchestrationV2TurnItem, { readonly type: "dynamic_tool" }>;
+
+/** The bare tool name: Claude stores `mcp__t3-code__tool` and Codex `t3-code.tool`. */
+function bareToolName(toolName: string | null): string {
+  return (toolName ?? "").trim().replace(/^.*(?:__|\.)/, "");
+}
+
+function appToolState(item: DynamicToolItem): "changed" | "unchanged" | undefined {
+  if (!APP_TOOLS.has(bareToolName(item.toolName))) return undefined;
+  return item.status === "completed" && reportsAppChange(item.output) ? "changed" : "unchanged";
 }
 
 /** True only when a completed `file_change` carries an actual non-empty file edit. */
@@ -159,6 +170,18 @@ export function hasActualFileChange(
   return false;
 }
 
+function dynamicToolMetadata(
+  item: DynamicToolItem,
+): Pick<ShadowItemMetadata, "appTool" | "knownStructuredTool"> {
+  const appTool = appToolState(item);
+  return {
+    knownStructuredTool:
+      item.receiptUndone === true ||
+      KNOWN_STRUCTURED_OUTCOME_TOOLS.has(bareToolName(item.toolName)),
+    ...(appTool === undefined ? {} : { appTool }),
+  };
+}
+
 /** Reduces a stored turn item to non-content metadata for the bounded in-memory marker. */
 export function extractShadowItemMetadata(item: OrchestrationV2TurnItem): ShadowItemMetadata {
   return {
@@ -172,12 +195,7 @@ export function extractShadowItemMetadata(item: OrchestrationV2TurnItem): Shadow
             (item.exitCode !== undefined && item.exitCode !== 0),
         }
       : {}),
-    ...(item.type === "dynamic_tool"
-      ? {
-          knownStructuredTool:
-            item.receiptUndone === true || isKnownStructuredOutcomeTool(item.toolName),
-        }
-      : {}),
+    ...(item.type === "dynamic_tool" ? dynamicToolMetadata(item) : {}),
     ...(item.type === "user_message" ? { userInputIntent: item.inputIntent } : {}),
   };
 }
@@ -348,11 +366,14 @@ interface OpenShadowRun {
   readonly fileChanges: Map<string, ToolItemState>;
   readonly nonEditTools: Map<string, ToolItemState>;
   readonly rootTurnIds: Set<string>;
+  usedAppTool: boolean;
+  changedApp: boolean;
   disqualified: boolean;
 }
 
 interface EligibleShadowRun {
   readonly threadId: ThreadId;
+  readonly slice: PrecisionShadowSlice;
 }
 
 function evictOldest<K>(collection: Map<K, unknown> | Set<K>, cap: number): void {
@@ -388,6 +409,8 @@ export class PrecisionShadowTracker {
       fileChanges: new Map(),
       nonEditTools: new Map(),
       rootTurnIds: new Set(),
+      usedAppTool: false,
+      changedApp: false,
       disqualified: !lifecycleObserved || !input.humanOrigin,
     });
     evictOldest(this.open, MAX_OPEN_RUNS);
@@ -496,6 +519,10 @@ export class PrecisionShadowTracker {
         entry.disqualified = true;
         return;
       }
+      if (shadow.appTool !== undefined) {
+        entry.usedAppTool = true;
+        if (shadow.appTool === "changed") entry.changedApp = true;
+      }
       if (shadow.status === "completed") {
         entry.nonEditTools.set(item.id, "completed");
         return;
@@ -565,7 +592,7 @@ export class PrecisionShadowTracker {
       report.status !== "completed" ||
       report.childrenRunning ||
       entry.rootTurnIds.size !== 1 ||
-      entry.fileChanges.size === 0
+      (entry.fileChanges.size === 0 ? !entry.changedApp : entry.usedAppTool)
     ) {
       return;
     }
@@ -577,7 +604,10 @@ export class PrecisionShadowTracker {
       if (state !== "completed") return;
     }
 
-    this.eligible.set(report.runId, { threadId: entry.threadId });
+    this.eligible.set(report.runId, {
+      threadId: entry.threadId,
+      slice: entry.fileChanges.size === 0 ? "app_action" : "file_change",
+    });
     evictOldest(this.eligible, MAX_ELIGIBLE_RUNS);
   }
 
@@ -586,17 +616,17 @@ export class PrecisionShadowTracker {
   }
 
   /** Atomically consumes an eligible prior-run marker so each run is scored at most once. */
-  takeEligiblePriorRun(priorRunId: RunId, threadId: ThreadId): boolean {
+  takeEligiblePriorRun(priorRunId: RunId, threadId: ThreadId): PrecisionShadowSlice | undefined {
     if (this.evaluated.has(priorRunId)) {
       this.eligible.delete(priorRunId);
-      return false;
+      return undefined;
     }
     const marker = this.eligible.get(priorRunId);
-    if (marker === undefined || marker.threadId !== threadId) return false;
+    if (marker === undefined || marker.threadId !== threadId) return undefined;
     this.eligible.delete(priorRunId);
     this.evaluated.add(priorRunId);
     evictOldest(this.evaluated, MAX_EVALUATED_RUNS);
-    return true;
+    return marker.slice;
   }
 
   /** Test-only inspection helper. */
@@ -607,17 +637,18 @@ export class PrecisionShadowTracker {
 
 /**
  * Extracts `(request, assistant, next)` from exact run-scoped stored records.
- * Re-verifies bound IDs, human authorship, completed non-empty `file_change`,
- * and a completed non-async assistant reply after the last edit.
+ * Re-verifies bound IDs, human authorship, the slice's completed file edits or app changes,
+ * and a completed non-async assistant reply after the last one.
  */
 export function extractPriorRunTriple(input: {
+  readonly slice: PrecisionShadowSlice;
   readonly threadId: ThreadId;
   readonly priorRunId: RunId;
   readonly priorUserMessageId: MessageId;
   readonly records: PriorRunRecordsSnapshot;
   readonly nextMessageText: string;
 }): PrecisionReviewTriple | null {
-  const { threadId, priorRunId, priorUserMessageId, records, nextMessageText } = input;
+  const { slice, threadId, priorRunId, priorUserMessageId, records, nextMessageText } = input;
 
   const priorUserMessage = records.messages.find(
     (message) =>
@@ -650,20 +681,27 @@ export function extractPriorRunTriple(input: {
     (item): item is Extract<OrchestrationV2TurnItem, { readonly type: "file_change" }> =>
       item.type === "file_change",
   );
-  if (fileChanges.length === 0) return null;
-  let maxFileChangeOrdinal = -1;
-  for (const item of fileChanges) {
+  const appChanges =
+    slice === "app_action"
+      ? records.turnItems.filter(
+          (item): item is DynamicToolItem =>
+            item.type === "dynamic_tool" && appToolState(item) === "changed",
+        )
+      : [];
+  if ((slice === "app_action") !== (fileChanges.length === 0)) return null;
+  const work = slice === "app_action" ? appChanges : fileChanges;
+  if (work.length === 0) return null;
+  let lastWorkOrdinal = -1;
+  for (const item of work) {
     if (
       item.threadId !== threadId ||
       item.runId !== priorRunId ||
       item.parentItemId !== null ||
-      !hasActualFileChange(item)
+      (item.type === "file_change" ? !hasActualFileChange(item) : item.receiptUndone === true)
     ) {
       return null;
     }
-    if (item.ordinal > maxFileChangeOrdinal) {
-      maxFileChangeOrdinal = item.ordinal;
-    }
+    lastWorkOrdinal = Math.max(lastWorkOrdinal, item.ordinal);
   }
 
   const assistantItems = records.turnItems.filter(
@@ -687,7 +725,7 @@ export function extractPriorRunTriple(input: {
     )
     .toSorted((left, right) => left.ordinal - right.ordinal);
   const lastAssistant = finalAssistants.at(-1);
-  if (lastAssistant === undefined || lastAssistant.ordinal <= maxFileChangeOrdinal) {
+  if (lastAssistant === undefined || lastAssistant.ordinal <= lastWorkOrdinal) {
     return null;
   }
 
@@ -721,6 +759,7 @@ export const evaluateAndRecordPrecisionShadow = Effect.fn(
   readonly buildOrigin: ServerConfig.BuildOrigin;
   readonly analytics: AnalyticsService.AnalyticsService["Service"];
   readonly model: PrecisionModel;
+  readonly slice: PrecisionShadowSlice;
   readonly candidate: NextHumanTurnShadowInput;
 }): Effect.fn.Return<PrecisionReviewOutcome | null> {
   if (!isPrecisionShadowBuildEnabled(input.serverMode, input.buildOrigin)) {
@@ -733,11 +772,12 @@ export const evaluateAndRecordPrecisionShadow = Effect.fn(
   }
 
   const records = yield* input.candidate
-    .loadPriorRun()
+    .loadPriorRun(input.slice)
     .pipe(Effect.catchCause(() => Effect.succeed(null)));
   if (records === null || !(yield* input.analytics.isEnabled)) return null;
 
   const triple = extractPriorRunTriple({
+    slice: input.slice,
     threadId: input.candidate.threadId,
     priorRunId: input.candidate.priorRunId,
     priorUserMessageId: input.candidate.priorUserMessageId,
@@ -773,7 +813,7 @@ export const evaluateAndRecordPrecisionShadow = Effect.fn(
 
   const properties: PrecisionShadowEventProperties = {
     outcome,
-    slice: PRECISION_SHADOW_SLICE,
+    slice: input.slice,
     modelVersion: scored?.version ?? PRECISION_REVIEW_MODEL_VERSION,
   };
   const queued = yield* input.analytics.record(PRECISION_SHADOW_EVENT, properties, {
