@@ -24,6 +24,7 @@ export function StoreVideo({
   const video = useRef<HTMLVideoElement>(null);
   const button = useRef<HTMLButtonElement>(null);
   const [paused, setPaused] = useState(true);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Observe the video and its pause button until the clip changes or unmounts.
   useEffect(() => {
     if (video.current && button.current)
       return attachVideo(video.current, src, button.current, setPaused);
@@ -61,7 +62,7 @@ export function StoreVideo({
           type="button"
           size="icon-sm-pill"
           variant="media-close"
-          className="bg-black/75 sm:size-8"
+          className="sm:size-8"
           aria-label={paused ? gt`Resume` : gt`Pause`}
         >
           {paused ? (
