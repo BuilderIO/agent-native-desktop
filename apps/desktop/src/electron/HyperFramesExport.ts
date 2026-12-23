@@ -22,12 +22,15 @@ const media = {
       }),
 };
 
-// 0.10.42 passes port 0 at every call site. Give its composition server the
-// single port allowed by Seatbelt, without exposing other local services.
+// Studio 0.10.42 holds acquireRenderLock across executeRenderJob. Use one port
+// and the exact address serve() binds, even if another process owns ::1.
 const producer = "node_modules/hyperframes/dist/chunk-F76CP67F.js";
 const signature = "function createFileServer(options) {";
 const patched =
   signature + "\n  options = { ...options, port: Number(process.env.STUDIO_RENDER_PORT) };";
+
+const localUrl = "url: `http://localhost:${boundPort}`";
+const renderUrl = "url: `http://127.0.0.1:${boundPort}`";
 
 function toolsDirectory(runtime: string) {
   return NodePath.join(runtime, `export-${browser.version}-${ffmpegVersion}`);
@@ -44,13 +47,72 @@ export function exportEnvironment(runtime: string) {
   };
 }
 
-export async function installExportTools(runtime: string, signal: AbortSignal) {
-  signal.throwIfAborted();
-  const destination = toolsDirectory(runtime);
-  if ((await NodeFSP.lstat(destination).catch(() => undefined))?.isDirectory()) return;
+async function prepareRenderServer(runtime: string, signal: AbortSignal) {
   const file = NodePath.join(runtime, producer);
   const source = await NodeFSP.readFile(file, "utf8");
-  if (!source.includes(signature)) throw new Error("Unexpected Studio render server.");
+  if (source.includes(patched) && source.includes(renderUrl)) return;
+  if (!source.includes(signature) || !source.includes(localUrl))
+    throw new Error("Unexpected Studio render server.");
+  const pinned = source.includes(patched) ? source : source.replace(signature, patched);
+  await using stage = await NodeFSP.mkdtempDisposable(NodePath.join(runtime, ".producer-"));
+  const temp = NodePath.join(stage.path, "producer.js");
+  await NodeFSP.writeFile(temp, pinned.replace(localUrl, renderUrl), { signal });
+  await NodeFSP.rename(temp, file);
+}
+
+export async function exportToolsReady(runtime: string) {
+  return (await NodeFSP.lstat(toolsDirectory(runtime)).catch(() => undefined))?.isDirectory();
+}
+
+// Keep tools leased between renders, including while another Desktop version is open.
+export async function retainExportTools(runtime: string) {
+  const lease = NodePath.join(toolsDirectory(runtime), ".studio-" + process.pid);
+  await NodeFSP.writeFile(lease, "");
+  return () => NodeFSP.unlink(lease).catch(() => {});
+}
+
+async function pruneTools(runtime: string) {
+  for (const entry of await NodeFSP.readdir(runtime, { withFileTypes: true })) {
+    if (!entry.isDirectory() || !/^export-\d+\.\d+\.\d+\.\d+-\d+\.\d+\.\d+-\d+$/.test(entry.name))
+      continue;
+    const path = NodePath.join(runtime, entry.name);
+    if (path === toolsDirectory(runtime)) continue;
+    const busy = (await NodeFSP.readdir(path)).some((name) => {
+      const pid = /^\.studio-(\d+)$/.exec(name)?.[1];
+      if (!pid) return false;
+      try {
+        process.kill(Number(pid), 0);
+        return true;
+      } catch (error) {
+        return (error as NodeJS.ErrnoException).code !== "ESRCH";
+      }
+    });
+    if (!busy) await NodeFSP.rm(path, { recursive: true, force: true });
+  }
+}
+
+const installs = new Map<string, Promise<void>>();
+
+export async function installExportTools(runtime: string, signal: AbortSignal) {
+  signal.throwIfAborted();
+  const active = installs.get(runtime);
+  if (active) {
+    await active;
+    signal.throwIfAborted();
+    return;
+  }
+  const pending = prepareRenderServer(runtime, signal)
+    .then(() => downloadTools(runtime, signal))
+    .then(() => pruneTools(runtime).catch(() => {}))
+    .finally(() => installs.delete(runtime));
+  installs.set(runtime, pending);
+  await pending;
+}
+
+async function downloadTools(runtime: string, signal: AbortSignal) {
+  signal.throwIfAborted();
+  const destination = toolsDirectory(runtime);
+  if (await exportToolsReady(runtime)) return;
   const { bavail, bsize } = await NodeFSP.statfs(runtime);
   if (bavail * bsize < 600_000_000) throw new Error("Free 600 MB to install Studio export tools.");
   const stage = await NodeFSP.mkdtemp(NodePath.join(runtime, ".export-"));
@@ -67,11 +129,6 @@ export async function installExportTools(runtime: string, signal: AbortSignal) {
     await NodeFSP.unlink(archive);
     for (const tool of [NodePath.join(shell, "chrome-headless-shell"), "ffmpeg", "ffprobe"]) {
       await NodeFSP.access(NodePath.join(stage, tool), NodeFSP.constants.X_OK);
-    }
-    if (!source.includes(patched)) {
-      const temp = NodePath.join(stage, "producer.js");
-      await NodeFSP.writeFile(temp, source.replace(signature, patched), { signal });
-      await NodeFSP.rename(temp, file);
     }
     signal.throwIfAborted();
     await NodeFSP.rename(stage, destination);

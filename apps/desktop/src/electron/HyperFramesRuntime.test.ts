@@ -2,10 +2,12 @@
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as buildTools from "./T3BuildTools.ts";
+import { exportEnvironment } from "./HyperFramesExport.ts";
 import { intelMac } from "./MacToolReleases.ts";
 import { expect, it, vi } from "vite-plus/test";
-import { installStudioRuntime, studioUrl } from "./HyperFramesRuntime.ts";
+import { installStudioRuntime, startStudio, studioUrl } from "./HyperFramesRuntime.ts";
 
 it("accepts only the ready foreground child for the requested Studio project", () => {
   const origin = "http://127.0.0.1:53782";
@@ -39,14 +41,70 @@ it("accepts only the ready foreground child for the requested Studio project", (
     expect(() => parse(change)).toThrow();
 });
 
-it("upgrades an existing Studio once and keeps export tools available offline", async () => {
-  await using root = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "studio-"));
-  const runtime = NodePath.join(root.path, "runtime", intelMac ? "0.10.42-x64" : "0.10.42");
+async function existingStudio(base: string) {
+  const runtime = NodePath.join(base, "runtime", intelMac ? "0.10.42-x64" : "0.10.42");
   const dist = NodePath.join(runtime, "node_modules/hyperframes/dist");
   await NodeFSP.mkdir(dist, { recursive: true });
   await NodeFSP.writeFile(NodePath.join(dist, "cli.js"), "");
   const producer = NodePath.join(dist, "chunk-F76CP67F.js");
-  await NodeFSP.writeFile(producer, "function createFileServer(options) {}");
+  await NodeFSP.writeFile(
+    producer,
+    "function createFileServer(options) { return { url: `http://localhost:${boundPort}` }; }",
+  );
+  return { runtime, producer };
+}
+
+it.runIf(HostProcess.Platform.defaultValue() === "darwin")(
+  "opens before a slow upgrade and cancels the download on close",
+  async () => {
+    await using root = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "studio-"));
+    const base = await NodeFSP.realpath(root.path);
+    const { runtime } = await existingStudio(base);
+    const project = NodePath.join(base, "project");
+    await NodeFSP.mkdir(project);
+    await NodeFSP.writeFile(NodePath.join(project, "index.html"), "");
+    await NodeFSP.mkdir(NodePath.join(runtime, "bin"));
+    await NodeFSP.symlink("/bin/sh", NodePath.join(runtime, "bin/node"));
+    await NodeFSP.writeFile(
+      NodePath.join(runtime, "node_modules/hyperframes/dist/cli.js"),
+      `
+    printf '{"result":{"pid":%s,"mode":"foreground","state":"started","ready":true,"host":"127.0.0.1","port":53782,"projectDir":"%s","serverUrl":"http://127.0.0.1:53782","studioUrl":"http://127.0.0.1:53782/#project/project"}}\\n' "$$" "$2"
+    exec /bin/sleep 30
+  `,
+    );
+    using projects = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValue(Response.json({ projects: [{ id: "project", dir: project }] }));
+    const started = Promise.withResolvers<AbortSignal>();
+    const controller = new AbortController();
+    using unpack = vi
+      .spyOn(buildTools, "unpackPinnedTool")
+      .mockImplementation(async (_, __, ___, signal) => {
+        if (!projects.mock.calls.length) controller.abort();
+        started.resolve(signal);
+        signal.throwIfAborted();
+        await new Promise<void>((_, reject) =>
+          signal.addEventListener("abort", () => reject(signal.reason)),
+        );
+      });
+    const server = await startStudio(base, controller.signal);
+    const download = await started.promise;
+    expect(download.aborted).toBe(false);
+    await server.stop();
+    expect(download.aborted).toBe(true);
+    expect(unpack).toHaveBeenCalledOnce();
+    expect(projects).toHaveBeenCalledOnce();
+  },
+);
+
+it("upgrades an existing Studio once and keeps export tools available offline", async () => {
+  await using root = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "studio-"));
+  const { runtime, producer } = await existingStudio(root.path);
+  const stale = NodePath.join(runtime, "export-150.0.1.0-8.1.3-2");
+  const busy = NodePath.join(runtime, "export-151.0.1.0-8.1.3-2");
+  await NodeFSP.mkdir(stale);
+  await NodeFSP.mkdir(busy);
+  await NodeFSP.writeFile(NodePath.join(busy, ".studio-" + process.pid), "");
   using unpack = vi
     .spyOn(buildTools, "unpackPinnedTool")
     .mockImplementation(async (stage, _, entries) => {
@@ -60,10 +118,38 @@ it("upgrades an existing Studio once and keeps export tools available offline", 
       }
     });
   const install = () => installStudioRuntime(root.path, new AbortController().signal, vi.fn());
-  await install();
+  unpack.mockRejectedValueOnce(new Error("offline"));
+  await expect(install()).rejects.toThrow("offline");
+  expect(await NodeFSP.readdir(runtime)).toContain(NodePath.basename(stale));
+  unpack.mockClear();
+  await Promise.all([install(), install()]);
   expect(unpack).toHaveBeenCalledTimes(2);
-  expect(await NodeFSP.readFile(producer, "utf8")).toContain("STUDIO_RENDER_PORT");
+  const source = await NodeFSP.readFile(producer, "utf8");
+  expect(source).toContain("STUDIO_RENDER_PORT");
+  expect(source).toContain("http://127.0.0.1:");
+  expect(await NodeFSP.readdir(runtime)).toContain(NodePath.basename(busy));
+  await expect(NodeFSP.stat(stale)).rejects.toMatchObject({ code: "ENOENT" });
   unpack.mockRejectedValue(new Error("offline"));
   await install();
   expect(unpack).toHaveBeenCalledTimes(2);
+});
+
+it("keeps repeated renders on the bound IPv4 address when upgrading a single-port producer", async () => {
+  await using root = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "studio-"));
+  const { runtime, producer } = await existingStudio(root.path);
+  await NodeFSP.mkdir(NodePath.dirname(exportEnvironment(runtime).HYPERFRAMES_FFMPEG_PATH));
+  const source = await NodeFSP.readFile(producer, "utf8");
+  await NodeFSP.writeFile(
+    producer,
+    source.replace(
+      "options) {",
+      "options) {\n  options = { ...options, port: Number(process.env.STUDIO_RENDER_PORT) };",
+    ),
+  );
+  for (const _ of [1, 2])
+    await installStudioRuntime(root.path, new AbortController().signal, vi.fn());
+  const pinned = await NodeFSP.readFile(producer, "utf8");
+  expect(pinned.match(/STUDIO_RENDER_PORT/g)).toHaveLength(1);
+  expect(pinned).toContain("http://127.0.0.1:");
+  expect(pinned).not.toContain("localhost:");
 });

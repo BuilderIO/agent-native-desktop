@@ -6,7 +6,12 @@ import * as NodePath from "node:path";
 import * as NodeReadline from "node:readline";
 import * as NodeUtil from "node:util";
 import lock from "./hyperframes.lock.json" with { type: "json" };
-import { exportEnvironment, installExportTools } from "./HyperFramesExport.ts";
+import {
+  exportEnvironment,
+  exportToolsReady,
+  installExportTools,
+  retainExportTools,
+} from "./HyperFramesExport.ts";
 import { intelMac } from "./MacToolReleases.ts";
 import { unpackNodeWithNpm } from "./T3BuildTools.ts";
 
@@ -44,13 +49,8 @@ export async function installStudioRuntime(
 async function install(root: string, signal: AbortSignal, beforePublish?: () => void) {
   const runtime = NodePath.join(root, "runtime", intelMac ? version + "-x64" : version);
   if (await NodeFSP.stat(NodePath.join(runtime, cli)).catch(() => false)) {
-    try {
-      await installExportTools(runtime, signal);
-    } catch (error) {
-      // Keep an existing editor usable offline. Get still reports setup failures.
-      if (beforePublish || signal.aborted) throw error;
-      return { runtime, tools: undefined };
-    }
+    if (!beforePublish && !(await exportToolsReady(runtime))) return { runtime, tools: undefined };
+    await installExportTools(runtime, signal);
     return { runtime, tools: exportEnvironment(runtime) };
   }
   const stage = await NodeFSP.mkdtemp(NodePath.join(root, ".setup-"));
@@ -154,6 +154,7 @@ export async function startStudio(base: string, signal: AbortSignal) {
   }
   const { editorPort, renderPort } = await studioPorts();
   signal.throwIfAborted();
+  const release = tools ? await retainExportTools(runtime) : undefined;
   const child = NodeChildProcess.spawn(
     "/usr/bin/sandbox-exec",
     [
@@ -199,8 +200,12 @@ export async function startStudio(base: string, signal: AbortSignal) {
   const exited = new Promise<void>((resolve) => {
     child.once("error", () => resolve());
     child.once("exit", () => resolve());
-  });
+  }).finally(release);
+  const setup = new AbortController();
+  let pending: Promise<void> | undefined;
   async function stop() {
+    setup.abort();
+    await pending;
     if (child.exitCode !== null || child.signalCode !== null) return;
     child.kill("SIGTERM");
     // oxlint-disable-next-line effecttsgo/global-timers -- Force only the owned foreground process after its graceful shutdown window.
@@ -231,6 +236,14 @@ export async function startStudio(base: string, signal: AbortSignal) {
       projects[0]?.id !== "project"
     )
       throw new Error("Unexpected Studio project.");
+    if (!tools) {
+      // The running child keeps its offline policy. Reopen to use the installed tools.
+      void exited.then(() => setup.abort());
+      pending = installExportTools(
+        runtime,
+        AbortSignal.any([signal, setup.signal, AbortSignal.timeout(600_000)]),
+      ).catch(() => {});
+    }
     return { ...target, version, exited, stop };
   } catch (error) {
     await stop();
