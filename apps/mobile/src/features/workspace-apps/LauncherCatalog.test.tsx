@@ -1,4 +1,4 @@
-import { EnvironmentId } from "@t3tools/contracts";
+import { EnvironmentId, type DesktopHandoffSnapshot } from "@t3tools/contracts";
 import { RegistryContext } from "@effect/atom-react";
 import { AtomRegistry } from "effect/reactivity";
 import { act, type ReactNode } from "react";
@@ -9,6 +9,7 @@ import type { ButtonProps } from "../../components/ui/Button";
 import type { StoredPreferencesJson } from "../../persistence/mobile-database";
 import { fileChecks } from "./phoneAppFiles";
 import { LauncherCatalog } from "./LauncherCatalog";
+import { usePhoneEditor } from "./phoneEditor";
 import { editorApp } from "./editorCompanion";
 import { getAppBackgroundColor, hasDarkStatusBackground } from "./appViewSurface";
 import { LauncherEditorScreen } from "./LauncherEditorScreen";
@@ -29,6 +30,9 @@ const { navigate, webView, mockMacHandoff, storage } = vi.hoisted(() => ({
     retry: vi.fn(),
     ask: vi.fn(),
     online: true,
+    access: true,
+    policy: true,
+    snapshot: undefined as Partial<DesktopHandoffSnapshot> | undefined,
     paired: true,
     phoneApps: [] as Array<{ id: string; name: string; version: string }>,
   },
@@ -87,6 +91,7 @@ vi.mock("@react-navigation/native", () => ({
 vi.mock("react-native-safe-area-context", () => ({ useSafeAreaInsets: () => ({ bottom: 0 }) }));
 vi.mock("react-native", () => ({
   Platform: { OS: "ios" },
+  useWindowDimensions: () => ({ width: 390, height: 844 }),
   Keyboard: { dismiss: vi.fn() },
   Alert: { alert: vi.fn() },
   ActivityIndicator: () => <span data-spinner="true" />,
@@ -112,7 +117,13 @@ vi.mock("../../lib/appState", () => ({
   subscribeAppActive: vi.fn(),
   useAppForeground: () => true,
 }));
-vi.mock("../../state/entities", () => ({ useEnvironmentPreviewTunnelOff: () => false }));
+vi.mock("../../state/entities", () => ({
+  useEnvironmentPreviewTunnelOff: () => false,
+  useEnvironmentServerConfig: () => ({
+    settings: { enablePreviewTunnel: mockMacHandoff.access },
+    managedPolicy: { limits: { previewTunnel: mockMacHandoff.policy } },
+  }),
+}));
 vi.mock("../../state/session", () => ({
   useEnvironmentScope: () => true,
   useEnvironmentSessionId: () => "paired",
@@ -157,7 +168,9 @@ vi.mock("../mac-handoff/macHandoffState", () => ({
   useOpenPhoneApp: () => mockMacHandoff.open,
   useClosePhoneApp: () => mockMacHandoff.close,
   useMacHandoff: () => ({
-    snapshot: mockMacHandoff.online ? { phoneApps: mockMacHandoff.phoneApps } : null,
+    snapshot: mockMacHandoff.online
+      ? (mockMacHandoff.snapshot ?? { phoneApps: mockMacHandoff.phoneApps })
+      : null,
     loading: false,
     refresh: vi.fn(),
   }),
@@ -384,6 +397,52 @@ it("opens the listed Mac app with no confirmation, and ends its launch when the 
     });
   } finally {
     await act(async () => view.root.unmount());
+  }
+});
+
+it("distinguishes restricted editing from an older Mac and preserves request errors", async () => {
+  const app = { ...macApp, canEdit: true };
+  const params = { id: app.id, macId, macApp: app };
+  const view = mount();
+  mockMacHandoff.online = true;
+  mockMacHandoff.phoneApps = [app];
+  mockMacHandoff.open.mockClear().mockResolvedValue({
+    _tag: "Success",
+    value: { launchId: "editing", closable: true },
+  });
+  function EditHint() {
+    const edit = usePhoneEditor(editorApp(params).baseUrl);
+    return <span data-hint>{edit.target?.unavailable}</span>;
+  }
+  const hint = async (snapshot: Partial<DesktopHandoffSnapshot>) => {
+    mockMacHandoff.snapshot = snapshot;
+    await view.render(
+      <>
+        <LauncherEditorScreen route={{ params }} />
+        <EditHint />
+      </>,
+    );
+    return view.container.querySelector("[data-hint]")?.textContent;
+  };
+  try {
+    expect(await hint({ phoneApps: [app] })).toBe("Update the Mac app to edit.");
+    expect(await hint({ macOnly: true })).toBe("Edit on your Mac.");
+    mockMacHandoff.access = false;
+    expect(await hint({ macOnly: true })).toBe("App access is off on Studio");
+    mockMacHandoff.access = true;
+    mockMacHandoff.policy = false;
+    expect(await hint({ macOnly: true })).toBe("Edit on your Mac.");
+    mockMacHandoff.policy = true;
+    expect(await hint({ phoneRequestError: "Unavailable" })).toBe("Unavailable");
+    expect(await hint({ phoneApps: [app], phoneRequests: [] })).toBe("");
+    expect(mockMacHandoff.open).toHaveBeenCalledTimes(1);
+  } finally {
+    await act(async () => view.root.unmount());
+    mockMacHandoff.snapshot = undefined;
+    mockMacHandoff.access = true;
+    mockMacHandoff.policy = true;
+    mockMacHandoff.open.mockClear();
+    mockMacHandoff.close.mockClear();
   }
 });
 

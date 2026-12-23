@@ -1,5 +1,9 @@
 import type { EnvironmentId, PhoneApp } from "@t3tools/contracts";
-import { AuthEnvironmentMaintainScope, AuthTerminalOperateScope } from "@t3tools/contracts";
+import {
+  allowsPreviewTunnel,
+  AuthEnvironmentMaintainScope,
+  AuthTerminalOperateScope,
+} from "@t3tools/contracts";
 import { useGT } from "gt-react-native";
 import { useEffect, useEffectEvent, useState, type ReactNode } from "react";
 import { ActivityIndicator, View } from "react-native";
@@ -7,7 +11,7 @@ import { ActivityIndicator, View } from "react-native";
 import { AppText } from "../../components/ui/AppText";
 import { Button } from "../../components/ui/Button";
 import { useStableCallback } from "../../lib/useStableCallback";
-import { useEnvironmentPreviewTunnelOff } from "../../state/entities";
+import { useEnvironmentServerConfig } from "../../state/entities";
 import { useEnvironments } from "../../state/environments";
 import { useEnvironmentSessionId, useEnvironmentsWithScope } from "../../state/session";
 import { checkPhoneFiles, fileChecks } from "./phoneAppFiles";
@@ -106,7 +110,7 @@ function useMac(macId: string) {
       (entry) => entry.environmentId === macId,
     ) ?? null;
   const session = useEnvironmentSessionId(environmentId);
-  const tunnelOff = useEnvironmentPreviewTunnelOff(environmentId);
+  const config = useEnvironmentServerConfig(environmentId);
   const handoff = useMacHandoff(destination);
   return {
     environmentId,
@@ -114,7 +118,7 @@ function useMac(macId: string) {
     online: destination?.online === true,
     allowed: destination?.canOperate === true && terminal.has(macId as EnvironmentId),
     session,
-    tunnelOff,
+    config,
     handoff,
   };
 }
@@ -131,7 +135,9 @@ export function MacAppView({
   onPageColor?: (color: string) => void;
 }) {
   const gt = useGT();
-  const { environmentId, label, online, allowed, session, tunnelOff, handoff } = useMac(macId);
+  const { environmentId, label, online, allowed, session, config, handoff } = useMac(macId);
+  const tunnelOff = config !== null && !allowsPreviewTunnel(config);
+  const settingOff = config?.settings.enablePreviewTunnel === false;
   const { library, loaded, loadFailed, reload, resolveStore, remove } = useLibrary();
   const macName = label ?? library.macs?.[macId]?.name ?? gt`Mac`;
   const retry = useRetryEnvironment();
@@ -240,15 +246,18 @@ export function MacAppView({
 
   const reopen = useStableCallback(() => setLaunch(null));
   const records = handoff.snapshot?.phoneRequests;
-  const requestError = handoff.snapshot?.phoneRequestError;
-  const unavailable = !(current ?? app).canEdit
-    ? undefined
-    : (requestError ??
-      (online && handoff.snapshot && !records
-        ? allowed
-          ? gt`Update the Mac app to edit.`
-          : gt`Edit on your Mac.`
-        : undefined));
+  const accessHint = settingOff
+    ? gt`App access is off on ${{ mac: macName }}`
+    : gt`Edit on your Mac.`;
+  const editHint =
+    tunnelOff || !allowed || handoff.snapshot?.macOnly
+      ? accessHint
+      : handoff.snapshot && !records
+        ? gt`Update the Mac app to edit.`
+        : undefined;
+  const unavailable = (current ?? app).canEdit
+    ? (handoff.snapshot?.phoneRequestError ?? (online ? editHint : undefined))
+    : undefined;
   const change = records?.find((r) => r.id === app.id);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- The dock and drawer follow the mounted app and its Mac subscription.
   useEffect(() => {
@@ -370,8 +379,8 @@ export function MacAppView({
     return (
       <AppPage
         id={app.id}
-        title={gt`App access is off on ${{ mac: macName }}`}
-        detail={gt`Turn it on in Settings → Sharing & access.`}
+        title={accessHint}
+        detail={settingOff ? gt`Turn it on in Settings → Sharing & access.` : undefined}
       />
     );
   if (listed && !current && !handoff.snapshot?.unreadablePhoneAppIds?.includes(app.id))

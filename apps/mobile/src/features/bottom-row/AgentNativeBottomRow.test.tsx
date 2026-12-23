@@ -736,21 +736,12 @@ it("tucks the chat bar and Apps button away while the browser scrolls down and r
   expect(dock()).toBeFalsy();
 });
 
-it("records, cancels, and sends voice messages inline from the collapsed bottom bar without opening the chat drawer", () => {
-  mockWindow = { width: 669, height: 951 }; // Duo unfolded portrait
-  mockVoice.isAvailable = true;
-  mockDraftText = "Existing typed draft";
-  showCompanion(KEY, {
-    app: "content",
-    name: "Docs",
-    baseUrl: "https://labs.agent-native.com/content-2",
-    url: "https://labs.agent-native.com/content-2",
-  });
+function mountPortraitBar(baseUrl: string, name: string) {
   setAppSurfaceVisible(true);
   publishAppSurface({
     key: KEY,
-    baseUrl: "https://labs.agent-native.com/content-2",
-    name: "Docs",
+    baseUrl,
+    name,
     interactive: true,
     split: false,
     drawerMode: true,
@@ -782,6 +773,23 @@ it("records, cancels, and sends voice messages inline from the collapsed bottom 
   renderTree();
 
   const overlay = () => container.querySelector('[data-layer="overlay-portal-host"]');
+  return { renderTree, overlay };
+}
+
+it("records, cancels, and sends voice messages inline from the collapsed bottom bar without opening the chat drawer", () => {
+  mockWindow = { width: 669, height: 951 }; // Duo unfolded portrait
+  mockVoice.isAvailable = true;
+  mockDraftText = "Existing typed draft";
+  showCompanion(KEY, {
+    app: "content",
+    name: "Docs",
+    baseUrl: "https://labs.agent-native.com/content-2",
+    url: "https://labs.agent-native.com/content-2",
+  });
+  const { renderTree, overlay } = mountPortraitBar(
+    "https://labs.agent-native.com/content-2",
+    "Docs",
+  );
 
   // 1. Idle collapsed bar shows both the drawer opener and the native mic button.
   expect(overlay()?.querySelector('button[aria-label="Open chat about Docs"]')).not.toBeNull();
@@ -881,6 +889,71 @@ it("records, cancels, and sends voice messages inline from the collapsed bottom 
     settingsBtn?.click();
   });
   expect(mockOpenSettings).toHaveBeenCalledTimes(1);
+});
+
+it("restores progress and Stop for the same pending edit when app access returns", () => {
+  mockWindow = { width: 390, height: 844 };
+  mockDraftText = "Keep this draft";
+  phoneSend.mockClear();
+  const environmentId = EnvironmentId.make("studio");
+  const baseUrl = "agent-native://editor/mac/studio/t3";
+  const name = "T3 Code";
+  showCompanion(KEY, {
+    app: baseUrl,
+    baseUrl,
+    name,
+    url: baseUrl,
+    editor: { id: "t3", macId: environmentId },
+  });
+  const target = {
+    environmentId,
+    mac: "Studio",
+    appId: "t3",
+    appName: name,
+    openedVersion: "base",
+    updateReady: false,
+    canEdit: true,
+    online: true,
+    request: {
+      state: "working",
+      id: "t3",
+      version: "base",
+      requestId: "pending",
+      messageId: "message",
+    },
+    unavailable: undefined,
+    reopen: vi.fn(),
+  } as const;
+  let clear = registerPhoneEditorTarget(baseUrl, target);
+  const { overlay } = mountPortraitBar(baseUrl, name);
+  const stop = () => overlay()?.querySelector('button[aria-label="Stop agent"]');
+  try {
+    expect(overlay()?.textContent).toContain("Working on Studio");
+    expect(stop()).toBeTruthy();
+    act(() => {
+      clear();
+      clear = registerPhoneEditorTarget(baseUrl, {
+        ...target,
+        online: false,
+        request: undefined,
+        unavailable: "App access is off on Studio",
+      });
+    });
+    expect(overlay()?.textContent).toContain("App access is off on Studio");
+    expect(overlay()?.textContent).not.toContain("Working on Studio");
+    expect(stop()).toBeNull();
+    // The server replays the same report. There is no new progress or send from the phone.
+    act(() => {
+      clear();
+      clear = registerPhoneEditorTarget(baseUrl, target);
+    });
+    expect(overlay()?.textContent).toContain("Working on Studio");
+    expect(stop()).toBeTruthy();
+    expect(mockDraftText).toBe("Keep this draft");
+    expect(phoneSend).not.toHaveBeenCalled();
+  } finally {
+    act(() => clear());
+  }
 });
 
 it("keeps a busy phone edit, retries the latest words and hides editing for older peers", async () => {
