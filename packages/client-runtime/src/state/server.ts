@@ -1295,7 +1295,10 @@ export function createServerEnvironmentAtoms<R, E>(
     readonly providerCatalogDigests?: boolean;
     readonly providerStatusDeltas?: boolean;
     readonly modelCapabilityProfiles?: boolean;
-    /** Machine refresh replies carry no providers; the config stream already delivers them. */
+    /**
+     * Machine refresh replies carry no providers; the config stream already delivers them. A
+     * caller that reads the reply sends `omitProviders: false`.
+     */
     readonly omitRefreshedProviders?: boolean;
   },
 ) {
@@ -2409,7 +2412,9 @@ export function createServerEnvironmentAtoms<R, E>(
           workspaceSnapshotsOnDemand: true,
           ...(options.usageLimitsCommand === true ? { usageLimitsCommand: true } : {}),
           ...(options.providerCatalogsOnDemand === true ? { providerCatalogsOnDemand: true } : {}),
-          ...(options.omitRefreshedProviders === true ? { omitProviders: true } : {}),
+          ...(options.omitRefreshedProviders === true && input.omitProviders === undefined
+            ? { omitProviders: true }
+            : {}),
           // The held lists are stale or missing, so the cwd snapshot brings the current ones.
           ...(provider?.catalogDigest !== undefined &&
           provider.loadedCatalogDigest !== provider.catalogDigest
@@ -2454,6 +2459,7 @@ export function createServerEnvironmentAtoms<R, E>(
             input.refreshModels ?? false,
             input.modelCatalogOnly ?? false,
             input.limitsOnly ?? false,
+            input.omitProviders ?? null,
           ]),
       },
     }),

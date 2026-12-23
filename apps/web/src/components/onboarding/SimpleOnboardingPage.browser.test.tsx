@@ -69,7 +69,13 @@ vi.mock(import("../../state/server"), async (original) => {
       cancelProviderAuth: mocks.cancel as never,
       updateProvider: mocks.update as never,
       updateSettings: mocks.updateSettings as never,
-      refreshProviders: mocks.refresh as never,
+      // Machine refresh replies carry no providers unless the caller asks for them.
+      refreshProviders: (async (target: { input: { omitProviders?: boolean } }) => {
+        const result = await mocks.refresh(target);
+        return result?._tag === "Success" && target.input.omitProviders !== false
+          ? { ...result, value: { providers: [] } }
+          : result;
+      }) as never,
       startProviderInstall: mocks.install as never,
       mutateProviderInstance: mocks.mutateInstance as never,
       providerInstallState: (() => mocks.installQuery?.() ?? "installation") as never,
@@ -295,7 +301,7 @@ it("updates only the selected Claude and continues once without another sign-in"
   });
   expect(mocks.refresh).toHaveBeenCalledExactlyOnceWith({
     environmentId,
-    input: { instanceId: f.instanceId, fresh: true },
+    input: { instanceId: f.instanceId, fresh: true, omitProviders: false },
   });
   expect(f.onDone).toHaveBeenCalledExactlyOnceWith({
     plan: "claude",

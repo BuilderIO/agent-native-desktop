@@ -970,7 +970,12 @@ function CliPlanConnectStep({
       if (!stillSelected()) return setupFailed(checkingFailed);
       setStep("checking-claude");
       const result = await runCommand(
-        () => refreshProviders({ environmentId, input: { instanceId, fresh: true } }),
+        () =>
+          refreshProviders({
+            environmentId,
+            // The check reads this reply; the config stream can still hold the old status.
+            input: { instanceId, fresh: true, omitProviders: false },
+          }),
         checkingFailed,
       );
       if (!result || signal.aborted) return;
