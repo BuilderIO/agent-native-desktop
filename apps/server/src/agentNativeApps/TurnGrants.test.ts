@@ -53,8 +53,8 @@ import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.t
 import * as TurnGrants from "./TurnGrants.ts";
 import { callAppTool, type AgentNativeAppTool } from "./AgentNativeAppClient.ts";
 import { loadMcpBridge } from "../../../../packages/provider-pi/src/server/mcpBridge.testkit.ts";
-import { ClaudeProviderCapabilitiesV2 } from "../orchestration-v2/Adapters/ClaudeAdapterV2.ts";
-import { CodexProviderCapabilitiesV2 } from "../orchestration-v2/Adapters/CodexAdapterV2.ts";
+import { ClaudeProviderCapabilities } from "../orchestration-v2/Adapters/ClaudeAdapter.ts";
+import { CodexProviderCapabilities } from "../orchestration-v2/Adapters/CodexAdapter.ts";
 
 const app = {
   app: "calendar",
@@ -186,7 +186,7 @@ const sessionFor = (driver: GrantDriver) =>
     status: "running",
     cwd: "/workspace",
     model: "test",
-    capabilities: driver === "codex" ? CodexProviderCapabilitiesV2 : ClaudeProviderCapabilitiesV2,
+    capabilities: driver === "codex" ? CodexProviderCapabilities : ClaudeProviderCapabilities,
     createdAt: DateTime.makeUnsafe(0),
     updatedAt: DateTime.makeUnsafe(0),
     lastError: null,

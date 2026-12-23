@@ -64,7 +64,7 @@ import { firstPartyStoreApps } from "@t3tools/shared/storeLink";
 import * as AppActionApprovalState from "./AppActionApprovalState.ts";
 
 import { appGuideToolReadonly, buildAppGuideContext, WORKSPACE_OWN_CALENDAR } from "./appGuides.ts";
-import type { ProviderAdapterV2RuntimePolicy } from "@t3tools/provider-core/server/ProviderAdapter";
+import type { ProviderAdapterRuntimePolicy } from "@t3tools/provider-core/server/ProviderAdapter";
 import { withReplicaSkill } from "./replicaSkill.ts";
 import { withModAuthoringSkill } from "./modAuthoringSkill.ts";
 import { appDateContext } from "./appDateContext.ts";
@@ -388,7 +388,7 @@ export const makeTurnContext = Effect.gen(function* () {
   return Effect.fnUntraced(function* (input: {
     readonly threadId: ThreadId;
     readonly driver: ProviderDriverKind;
-    readonly runtimePolicy: ProviderAdapterV2RuntimePolicy;
+    readonly runtimePolicy: ProviderAdapterRuntimePolicy;
     readonly message: TurnMessage;
     readonly originalMessage: TurnMessage | undefined;
   }) {
