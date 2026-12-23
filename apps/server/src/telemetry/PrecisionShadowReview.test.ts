@@ -25,6 +25,9 @@ import * as FileSystem from "effect/FileSystem";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientResponse from "effect/http/HttpClientResponse";
+import * as NodeFS from "node:fs";
+import * as NodePath from "node:path";
+
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as HostProcess from "@t3tools/shared/HostProcess";
@@ -58,6 +61,7 @@ import type { PrecisionModel } from "./PrecisionModelRunner.ts";
 import * as PrecisionFollowUp from "./PrecisionFollowUp.ts";
 import {
   make as makeProviderTurnAnalytics,
+  ProviderTurnAnalytics,
   type ProviderTurnAnalyticsContext,
 } from "./ProviderUsageAnalytics.ts";
 
@@ -1367,6 +1371,8 @@ describe("follow-up signal through the real sender", () => {
       readonly baseDir: string;
       readonly client: HttpClient.HttpClient;
       readonly env: NodeJS.ProcessEnv;
+      /** Records each follow-up signal handed to analytics and when analytics shut down. */
+      readonly log?: Array<string>;
     },
     body: (
       turnAnalytics: Effect.Success<ReturnType<typeof makeProviderTurnAnalytics>>,
@@ -1398,22 +1404,43 @@ describe("follow-up signal through the real sender", () => {
         ),
       ),
     );
-    return Effect.gen(function* () {
-      const turnAnalytics = yield* makeProviderTurnAnalytics({
+    const watched = Layer.effect(
+      AnalyticsService.AnalyticsService,
+      Effect.gen(function* () {
+        const real = yield* AnalyticsService.AnalyticsService;
+        yield* Effect.addFinalizer(() => Effect.sync(() => app.log?.push("analytics closed")));
+        return AnalyticsService.AnalyticsService.of({
+          ...real,
+          record: (event, properties, options) =>
+            Effect.suspend(() => {
+              if (event === PRECISION_SHADOW_EVENT) app.log?.push("signal recorded");
+              return real.record(event, properties, options);
+            }),
+        });
+      }),
+    ).pipe(Layer.provide(analytics));
+    // Built as a layer on analytics, as the server builds it, so they close in the server's order.
+    const turnAnalyticsLayer = Layer.effect(
+      ProviderTurnAnalytics,
+      makeProviderTurnAnalytics({
         buildOrigin: "team-dmg",
         precisionModel: { score: () => Effect.succeed({ fired: false, version: "v1" }) },
-      });
-      return yield* body(turnAnalytics);
-    }).pipe(
-      Effect.scoped,
-      Effect.provide(
+      }),
+    ).pipe(
+      Layer.provide(
         Layer.mergeAll(
-          analytics,
+          watched,
+          config,
           Layer.mock(ProviderRegistry.ProviderRegistry)({
             getProviders: Effect.succeed([] as ReadonlyArray<ServerProvider>),
           }),
         ),
       ),
+    );
+    return Effect.gen(function* () {
+      return yield* body(yield* ProviderTurnAnalytics);
+    }).pipe(
+      Effect.provide(turnAnalyticsLayer),
       Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
     );
   };
@@ -1460,6 +1487,11 @@ describe("follow-up signal through the real sender", () => {
     return yield* fs.realPath(yield* fs.makeTempDirectoryScoped({ prefix: "t3-follow-up-" }));
   }).pipe(Effect.provide(NodeServices.layer));
 
+  const savedSignals = (baseDir: string) => {
+    const dir = NodePath.join(baseDir, "userdata", "follow-up-signals");
+    return NodeFS.existsSync(dir) ? NodeFS.readdirSync(dir) : [];
+  };
+
   // The label wait, then the longest random delay before sending.
   const throughLabels = TestClock.adjust(PrecisionFollowUp.NEXT_STEP_LIMIT_MS);
   const pastLongestDelay = TestClock.adjust("2 hours");
@@ -1504,6 +1536,58 @@ describe("follow-up signal through the real sender", () => {
           yield* runApp({ baseDir, client, env: {} }, () => pastLongestDelay);
           yield* runApp({ baseDir, client, env: {} }, () => pastLongestDelay);
           expect(sent).toHaveLength(1);
+        }),
+      ),
+    );
+
+    it.effect("saves a signal still waiting for its label at quit and sends it once", () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const { sent, client } = receiver();
+          const baseDir = yield* tempDir;
+          const log: Array<string> = [];
+          yield* runApp({ baseDir, client, env: {}, log }, (turnAnalytics) =>
+            Effect.gen(function* () {
+              yield* playTurn(turnAnalytics, cleanEdit(driver));
+              yield* TestClock.adjust("1 minute");
+              expect(log).toEqual([]);
+            }),
+          );
+          // Finished and saved before analytics closed, not after.
+          expect(log).toEqual(["signal recorded", "analytics closed"]);
+          expect(savedSignals(baseDir)).toHaveLength(1);
+          expect(sent).toHaveLength(0);
+          yield* runApp({ baseDir, client, env: {} }, () => pastLongestDelay);
+          yield* runApp({ baseDir, client, env: {} }, () => pastLongestDelay);
+          expect(sent).toHaveLength(1);
+          // Nothing had happened yet, so it carries the label a full wait gives.
+          expect(JSON.parse(sent[0]!).properties).toMatchObject({
+            outcome: "abstain",
+            slice: "file_change",
+            nextStep: "other",
+          });
+        }),
+      ),
+    );
+
+    it.effect("saves and sends nothing when usage data is off at quit", () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const { sent, client } = receiver();
+          const baseDir = yield* tempDir;
+          // Usage data can change while the app runs only after the desktop shell answers.
+          const env: NodeJS.ProcessEnv = { T3CODE_DESKTOP_SHELL_DISCOVERY_PENDING: "1" };
+          yield* runApp({ baseDir, client, env }, (turnAnalytics) =>
+            Effect.gen(function* () {
+              delete env.T3CODE_DESKTOP_SHELL_DISCOVERY_PENDING;
+              yield* playTurn(turnAnalytics, cleanEdit(driver));
+              yield* TestClock.adjust("1 minute");
+              env.T3CODE_TELEMETRY_ENABLED = "false";
+            }),
+          );
+          expect(savedSignals(baseDir)).toHaveLength(0);
+          yield* runApp({ baseDir, client, env: {} }, () => pastLongestDelay);
+          expect(sent).toHaveLength(0);
         }),
       ),
     );

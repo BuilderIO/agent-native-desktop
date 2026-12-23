@@ -36,6 +36,8 @@ export type NextStep = (typeof NEXT_STEPS)[number];
 
 export const NEXT_STEP_LIMIT_MS = 30 * 60_000;
 export const MAX_WAITING_FOLLOW_UPS = 64;
+/** How long quitting may spend finishing a waiting signal before it is dropped. */
+const QUIT_SAVE_LIMIT_MS = 250;
 
 export type FollowUpSignal = NextHumanTurnShadowInput & {
   readonly followUpRunId: RunId;
@@ -295,18 +297,36 @@ export const make = Effect.fn("PrecisionFollowUp.make")(function* (options: {
     entry: Waiting,
     properties: Readonly<Record<string, unknown>>,
   ) {
+    const finish = (seen: Option.Option<NextStep>) =>
+      // AnalyticsService checks usage consent, saves the event and sends it later on its own.
+      options.analytics.record(
+        PRECISION_SHADOW_EVENT,
+        {
+          ...properties,
+          nextStep: Option.getOrElse(seen, (): NextStep =>
+            entry.interrupted ? "stopped" : entry.activeElsewhere ? "moved_on" : "other",
+          ),
+        },
+        { anonymous: true },
+      );
     const seen = yield* Deferred.await(entry.nextStep).pipe(
       Effect.timeoutOption(NEXT_STEP_LIMIT_MS),
+      // Quitting during the wait finishes the signal with the label as it stands, so it is saved
+      // and leaves after the next start.
+      Effect.onInterrupt(() =>
+        Deferred.isDone(entry.nextStep).pipe(
+          Effect.flatMap((done) =>
+            done
+              ? Deferred.await(entry.nextStep).pipe(Effect.map(Option.some))
+              : Effect.succeed(Option.none<NextStep>()),
+          ),
+          Effect.flatMap(finish),
+          Effect.timeout(QUIT_SAVE_LIMIT_MS),
+          Effect.ignoreCause,
+        ),
+      ),
     );
-    const nextStep = Option.getOrElse(seen, (): NextStep =>
-      entry.interrupted ? "stopped" : entry.activeElsewhere ? "moved_on" : "other",
-    );
-    // AnalyticsService sends this event with the day only, later and on its own.
-    yield* options.analytics.record(
-      PRECISION_SHADOW_EVENT,
-      { ...properties, nextStep },
-      { anonymous: true },
-    );
+    yield* finish(seen);
   });
 
   return {

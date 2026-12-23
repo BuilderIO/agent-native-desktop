@@ -16,7 +16,7 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
 /** Saved signals this old are deleted unsent. */
-export const MAX_AGE_MS = 7 * 24 * 60 * 60_000;
+const MAX_AGE_MS = 7 * 24 * 60 * 60_000;
 // A signal is a few hundred bytes; anything larger is not one of ours.
 const MAX_FILE_BYTES = 4_096;
 const SUFFIX = ".json";
