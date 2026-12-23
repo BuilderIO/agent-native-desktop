@@ -41,6 +41,7 @@ import {
   PROVIDER_DISPLAY_NAMES,
   ProviderDriverKind,
   type PullRequestDetail,
+  type PullRequestDiffResult,
   type PullRequestRef,
   SourceControlProviderError,
   type SourceControlWritingStyleSettings,
@@ -90,6 +91,7 @@ import {
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
 import * as ProjectSetupScriptRunner from "../project/ProjectSetupScriptRunner.ts";
+import type { ProviderChangeRequestActivity } from "@t3tools/source-control-core/server/PullRequestProvider";
 import * as PullRequestService from "../pullRequest/PullRequestService.ts";
 import { createdPullRequestKey } from "./linkCreatedPullRequest.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
@@ -258,6 +260,19 @@ export class GitManager extends Context.Service<
       readonly cwd: string;
       readonly reference: PullRequestRef;
     }) => Effect.Effect<PullRequestDetail, PullRequestService.PullRequestError>;
+    /** `pullRequestDetail` with the conversation, and the diff when given a cursor, read after it. */
+    readonly pullRequestRead: (input: {
+      readonly cwd: string;
+      readonly reference: PullRequestRef;
+      readonly diff: { readonly cursor: string | undefined } | undefined;
+    }) => Effect.Effect<
+      {
+        readonly detail: PullRequestDetail;
+        readonly activity: ProviderChangeRequestActivity;
+        readonly diff: Option.Option<PullRequestDiffResult>;
+      },
+      PullRequestService.PullRequestError
+    >;
     readonly invalidateLocalStatus: (cwd: string) => Effect.Effect<void, never>;
     readonly invalidateRemoteStatus: (cwd: string) => Effect.Effect<void, never>;
     readonly invalidateStatus: (cwd: string) => Effect.Effect<void, never>;
@@ -373,6 +388,19 @@ function parseRemoteNames(stdout: string): ReadonlyArray<string> {
     .map(trimAsciiWhitespace)
     .filter((name) => name.length > 0);
 }
+
+// Git fetches from the first configured URL; from Git 2.46 an empty value clears the ones before it.
+function configuredFetchUrl(urls: readonly string[], emptyResets: boolean): string | null {
+  const start = emptyResets ? urls.lastIndexOf("") + 1 : 0;
+  return urls[start]?.split("\n", 1)[0]?.trim() || null;
+}
+
+const gitResetsRemoteUrls = (versionOutput: string): boolean => {
+  const match = /^git version (\d+)\.(\d+)/.exec(versionOutput);
+  if (match === null) return false;
+  const major = Number(match[1]);
+  return major > 2 || (major === 2 && Number(match[2]) >= 46);
+};
 
 interface OpenPrInfo {
   number: number;
@@ -906,16 +934,36 @@ export const make = Effect.gen(function* () {
       ? yield* sourceControlProviders.get(parsed.definition.kind)
       : provider;
   });
-  // Git fetches from a remote's first URL; `config --get` returns the last of several.
+  let emptyRemoteUrlResets: boolean | undefined;
+  const fetchUrlFrom = Effect.fn("GitManager.fetchUrlFrom")(function* (
+    cwd: string,
+    urls: readonly string[],
+  ) {
+    if (!urls.includes("")) return configuredFetchUrl(urls, false);
+    if (emptyRemoteUrlResets === undefined) {
+      const version = yield* gitCore
+        .execute({ operation: "GitManager.gitVersion", cwd, args: ["version"] })
+        .pipe(Effect.option);
+      if (Option.isNone(version)) return configuredFetchUrl(urls, false);
+      emptyRemoteUrlResets = gitResetsRemoteUrls(version.value.stdout);
+    }
+    return configuredFetchUrl(urls, emptyRemoteUrlResets);
+  });
   const readRemoteUrl = (cwd: string, remoteName: string) =>
     gitCore
       .execute({
         operation: "GitManager.readRemoteUrl",
         cwd,
-        args: ["config", "--get-all", `remote.${remoteName}.url`],
+        args: ["config", "-z", "--get-all", `remote.${remoteName}.url`],
         allowNonZeroExit: true,
       })
-      .pipe(Effect.map((result) => result.stdout.split("\n", 1)[0]?.trim() || null));
+      .pipe(
+        Effect.flatMap((result) =>
+          result.stdoutTruncated
+            ? Effect.succeed(null)
+            : fetchUrlFrom(cwd, result.stdout.split("\0").slice(0, -1)),
+        ),
+      );
   const changeRequestTermsFor = Effect.fn("GitManager.changeRequestTermsFor")(function* (
     cwd: string,
   ) {
@@ -1161,7 +1209,15 @@ export const make = Effect.gen(function* () {
       .execute({
         operation: "GitManager.readRecentCommitSubjects",
         cwd,
-        args: ["log", "-n", "20", "--no-merges", "--no-show-signature", "--pretty=format:%s"],
+        args: [
+          "log",
+          "-n",
+          "20",
+          "--no-merges",
+          "--no-show-signature",
+          "--encoding=UTF-8",
+          "--pretty=format:%s",
+        ],
       })
       .pipe(
         Effect.map((result) =>
@@ -1588,6 +1644,7 @@ export const make = Effect.gen(function* () {
       hasPrimaryRemote: details.hasOriginRemote,
       isDefaultRef: details.isDefaultBranch,
       refName: details.branch,
+      ...(details.headSha ? { headSha: details.headSha } : {}),
       hasWorkingTreeChanges: details.hasWorkingTreeChanges,
       workingTree: details.workingTree,
       ...(details.branchChanges ? { branchChanges: details.branchChanges } : {}),
@@ -2131,8 +2188,9 @@ export const make = Effect.gen(function* () {
         );
         reads.configValues.set(branchKey, { readAtMs, value: remote || null });
         for (const name of new Set([remote || "origin", "origin"])) {
-          const url = entries.find(([key]) => key === `remote.${name}.url`)?.[1]?.split("\n", 1)[0];
-          reads.remoteUrls.set(name, { readAtMs, value: url?.trim() || null });
+          const urlKey = `remote.${name}.url`;
+          const urls = entries.filter(([key]) => key === urlKey).map(([, value]) => value ?? "");
+          reads.remoteUrls.set(name, { readAtMs, value: yield* fetchUrlFrom(cwd, urls) });
         }
       });
       return Effect.andThen(preload, resolveHostingProvider(cwd, branch)).pipe(
@@ -4204,6 +4262,28 @@ export const make = Effect.gen(function* () {
     return yield* read;
   });
 
+  const pullRequestRead: GitManager["Service"]["pullRequestRead"] = Effect.fn(
+    "GitManager.pullRequestRead",
+  )(function* ({ cwd, reference, diff }) {
+    // Warms the conversation cache while the detail loads; the read below decides the result.
+    yield* pullRequests.activity(reference, "conversation").pipe(Effect.ignore, Effect.forkScoped);
+    // A detail refresh after this checkout's own push moves the cache keys, so the reads
+    // below never get the warm read when it could be stale.
+    const detail = yield* pullRequestDetail({ cwd, reference });
+    const [activity, diffResult] = yield* Effect.all(
+      [
+        pullRequests.activity(reference, "conversation"),
+        diff === undefined
+          ? Effect.succeedNone
+          : pullRequests
+              .diff({ ...reference, ...(diff.cursor === undefined ? {} : { cursor: diff.cursor }) })
+              .pipe(Effect.asSome),
+      ],
+      { concurrency: "unbounded" },
+    );
+    return { detail, activity, diff: diffResult };
+  }, Effect.scoped);
+
   const invalidateLocalStatus: GitManager["Service"]["invalidateLocalStatus"] = Effect.fn(
     "invalidateLocalStatus",
   )(function* (cwd) {
@@ -5077,6 +5157,7 @@ export const make = Effect.gen(function* () {
     commitPullRequest,
     checkedOutPullRequest,
     pullRequestDetail,
+    pullRequestRead,
     invalidateLocalStatus,
     invalidateRemoteStatus,
     invalidateStatus,

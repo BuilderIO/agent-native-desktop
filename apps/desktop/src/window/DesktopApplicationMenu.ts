@@ -95,8 +95,33 @@ const checkForUpdatesFromMenu = Effect.gen(function* () {
   const updates = yield* DesktopUpdates.DesktopUpdates;
   const environment = yield* DesktopEnvironment.DesktopEnvironment;
   const electronDialog = yield* ElectronDialog.ElectronDialog;
-  const result = yield* updates.check("menu");
-  const updateState = result.state;
+  const checkResult = yield* updates.check("menu");
+  let updateState = checkResult.state;
+  while (updateState.status === "downloaded") {
+    const version = updateState.downloadedVersion ?? updateState.availableVersion;
+    const { response } = yield* electronDialog.showMessageBox({
+      type: "info",
+      title: m(msg("Update ready")),
+      message:
+        version === null
+          ? m(msg`A new version of ${{ appName: environment.displayName }} is ready to install.`)
+          : m(msg`${{ appName: environment.displayName }} ${{ version }} is ready to install.`),
+      detail: m(
+        msg`${{ appName: environment.displayName }} will restart to install it. Any running tasks will be interrupted.`,
+      ),
+      buttons: [m(msg({ context: "button, restarts the app" })`Restart`), m(msg("Later"))],
+      defaultId: 0,
+      cancelId: 1,
+    });
+    if (response !== 0) return false;
+    if (version === null) {
+      yield* updates.install;
+      return false;
+    }
+    const result = yield* updates.installPrepared(version);
+    if (result.accepted || result.state.downloadedVersion === version) return false;
+    updateState = result.state;
+  }
 
   if (updateState.status === "disabled") {
     yield* electronDialog.showMessageBox({
@@ -108,7 +133,7 @@ const checkForUpdatesFromMenu = Effect.gen(function* () {
   } else if (
     updateState.status === "checking" ||
     updateState.status === "idle" ||
-    (!result.checked && updateState.status !== "downloading")
+    (!checkResult.checked && updateState.status !== "downloading")
   ) {
     yield* electronDialog.showMessageBox({
       type: "info",
@@ -189,23 +214,6 @@ const checkForUpdatesFromMenu = Effect.gen(function* () {
             ),
       buttons: [m(msg("OK"))],
     });
-  } else if (updateState.status === "downloaded") {
-    const version = updateState.downloadedVersion ?? updateState.availableVersion;
-    const { response } = yield* electronDialog.showMessageBox({
-      type: "info",
-      title: m(msg("Update ready")),
-      message:
-        version === null
-          ? m(msg`A new version of ${{ appName: environment.displayName }} is ready to install.`)
-          : m(msg`${{ appName: environment.displayName }} ${{ version }} is ready to install.`),
-      detail: m(
-        msg`${{ appName: environment.displayName }} will restart to install it. Any running tasks will be interrupted.`,
-      ),
-      buttons: [m(msg({ context: "button, restarts the app" })`Restart`), m(msg("Later"))],
-      defaultId: 0,
-      cancelId: 1,
-    });
-    if (response === 0) yield* updates.install;
   } else if (updateState.status === "error") {
     const canRetry =
       updateState.canRetry && !updateState.trackMismatch && !updateState.channelBlockedByPolicy;

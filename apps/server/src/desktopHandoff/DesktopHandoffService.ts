@@ -413,34 +413,3 @@ export const make = Effect.fn("desktopHandoff.make")(function* () {
 });
 
 export const layer = Layer.effect(DesktopHandoffService, make());
-
-const unavailableFailure = Effect.fail(new DesktopHandoffError({ reason: "unavailable" }));
-
-export const layerUnavailable = Layer.succeed(
-  DesktopHandoffService,
-  DesktopHandoffService.of({
-    available: false,
-    serveAccess: Effect.fn("DesktopHandoffService.serveAccess")(() => Effect.void),
-    phoneRequest: Effect.fn("DesktopHandoffService.phoneRequest")(() => unavailableFailure),
-    editApp: Effect.fn("DesktopHandoffService.editApp")(function* () {
-      return yield* unavailableFailure;
-    }),
-    openApp: Effect.fn("DesktopHandoffService.openApp")(function* () {
-      return yield* unavailableFailure;
-    }),
-    closeApp: Effect.fn("DesktopHandoffService.closeApp")(function* () {
-      return yield* unavailableFailure;
-    }),
-    getStatus: unavailableFailure,
-    subscribe: () => Stream.fail(new DesktopHandoffError({ reason: "unavailable" })),
-    getReview: Effect.fn("DesktopHandoffService.getReview")(function* () {
-      return yield* unavailableFailure;
-    }),
-    request: Effect.fn("DesktopHandoffService.request")(function* () {
-      return yield* unavailableFailure;
-    }),
-    cancel: Effect.fn("DesktopHandoffService.cancel")(function* () {
-      return yield* unavailableFailure;
-    }),
-  }),
-);

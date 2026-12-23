@@ -62,6 +62,9 @@ vi.mock("../../state/alwaysOn", () => ({
   useAlwaysOn: () => ({ environmentId: "agent-native", state: {} }),
   useAlwaysOnCommands: () => ({ wakeNow: vi.fn(async () => ({ ok: true })) }),
 }));
+vi.mock("../../state/session", () => ({
+  useEnvironmentScope: () => true,
+}));
 
 vi.mock("expo-haptics", () => ({
   selectionAsync: vi.fn(async () => {}),
@@ -225,6 +228,7 @@ vi.mock("../threads/ThreadDetailScreen", async () => {
           {props.connectionError ? <div role="alert">{props.connectionError}</div> : null}
           {props.activePendingApproval ? (
             <PendingApprovalCard
+              environmentId={props.environmentId}
               canOperateThread={props.canOperateThread}
               approval={props.activePendingApproval}
               respondingApprovalId={props.respondingApprovalId}

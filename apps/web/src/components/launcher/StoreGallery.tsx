@@ -9,6 +9,8 @@ import { cn } from "~/lib/utils";
 import { Button } from "../ui/button";
 import { Dialog, DialogPopup, DialogTitle, DialogTrigger } from "../ui/dialog";
 import { descriptionFor } from "./storeDescriptions";
+import clipsChapters from "./mod-promo/clips-copy-chapters-preview-1.webp";
+import clipsLoop from "./mod-promo/clips-loop-selection-preview-1.webp";
 import remapDetail from "../../../../../agent-native/upstream/mods/openpencil/openpencil-remap-fonts/assets/preview-1.webp";
 import remapPage from "../../../../../agent-native/upstream/mods/openpencil/openpencil-remap-fonts/assets/preview-2.webp";
 import mentionReply from "../../../../../agent-native/upstream/mods/univer/univer-agent-mentions/assets/preview-1.webp";
@@ -121,6 +123,7 @@ const captures = import.meta.glob<string>("./gallery/*.webp", {
   import: "default",
 });
 const galleries = new Map<string, string[]>([
+  ["clips", [clipsChapters, clipsLoop]],
   ["openpencil-remap-fonts", [remapDetail, remapPage]],
   ["univer-agent-mentions", [mentionReply, mentionQuestion]],
   ["univer-formula-auditor", [auditorDetail, auditorSheet]],
@@ -232,10 +235,13 @@ export function ScreenshotGallery({
   const multiple = images.length > 1;
   const active = index < images.length ? index : 0;
   const move = (delta: number) => setIndex((active + delta + images.length) % images.length);
-  const label = (i: number) =>
-    mod && !multiple
+  const label = (i: number) => {
+    if (!mod && images[i] === clipsChapters) return name + " · " + gt`Copy chapters`;
+    if (!mod && images[i] === clipsLoop) return name + " · " + gt`Loop selection`;
+    return mod && !multiple
       ? name
       : gt`${{ name }} screenshot ${{ number: i + 1 }} of ${{ count: images.length }}`;
+  };
   function keys(event: React.KeyboardEvent) {
     if (!multiple || event.altKey || event.metaKey || event.ctrlKey) return;
     if (event.key === "ArrowRight" || event.key === "ArrowLeft") {
@@ -390,7 +396,6 @@ const focus = new Map<string, Focus>([
   ["mail-split-pane", [1.14, 0, 0]],
   ["mail-compose-dock", [2, 100, 100]],
   ["calendar-focus-blocks", [1.26, 50, 100]],
-  ["calendar-meeting-briefs", [2.8, 100, 93]],
   ["mail-unanswered-questions", [1.85, 54, 96]],
   ["calendar-conflict-preview", [1.6, 100, 40]],
   ["content-promise-checklist", [1.6, 50, 15]],

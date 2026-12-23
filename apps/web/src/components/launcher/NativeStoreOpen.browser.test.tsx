@@ -54,7 +54,8 @@ vi.mock("~/state/entities", async (load) => ({
   readThreadShell: () => undefined,
   useAllEnvironmentShellsBootstrapped: () => true,
 }));
-vi.mock("~/hooks/useScratchProject", () => ({
+vi.mock("~/hooks/useScratchProject", async (original) => ({
+  ...(await original<typeof import("~/hooks/useScratchProject")>()),
   useScratchProject: () => ({
     openScratchProject: async () => ({ environmentId: EnvironmentId.make("local") }),
   }),
