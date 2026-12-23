@@ -4523,8 +4523,13 @@ export function createEditorSourceEditions(
         const repo = state && checkout(state.active);
         const prepared = !!repo && (await repo.prepared());
         const plan = await tools.ensure(spec, !prepared);
-        if (plan && (await freeSpace(paths.appDir)) < buildStartBytes(spec, true))
-          throw new Error("Free up space on your Mac before setup.");
+        if (plan) {
+          // A stock app may have no source folder yet. Check its volume without creating one.
+          let dir = paths.appDir;
+          while (dir !== NodePath.dirname(dir) && !(await exists(dir))) dir = NodePath.dirname(dir);
+          if ((await freeSpace(dir)) < buildStartBytes(spec, true))
+            throw new Error("Free up space on your Mac before setup.");
+        }
         if (prepared)
           await repo.assertClean(state?.saved).catch(() => {
             throw new Error("Another change is in progress.");
@@ -4558,10 +4563,11 @@ export function createEditorSourceEditions(
     fn: () => Promise<T>,
     opts?: {
       readonly preemptOriginal?: boolean | undefined;
+      readonly readOnly?: boolean;
       readonly signal?: AbortSignal | undefined;
     },
   ): Promise<T> {
-    if (opts?.preemptOriginal !== false) {
+    if (!opts?.readOnly && opts?.preemptOriginal !== false) {
       const runningOriginal = originalInFlight.get(id);
       if (runningOriginal) {
         originalInFlight.delete(id);
@@ -4571,8 +4577,8 @@ export function createEditorSourceEditions(
     const signal = opts?.signal;
     if (signal?.aborted) return Promise.reject(signal.reason);
     const prev = queues.get(id) ?? Promise.resolve();
-    const sweep = !swept.has(id);
-    swept.add(id);
+    const sweep = !opts?.readOnly && !swept.has(id);
+    if (sweep) swept.add(id);
     const next = prev
       .catch(() => undefined)
       .then(async () => {
@@ -4774,7 +4780,7 @@ export function createEditorSourceEditions(
       return promise;
     },
     phoneSaved: (id: string) => appManager(id).phoneSaved(),
-    phonePlan: (id: string) => serial(id, () => appManager(id).phonePlan()),
+    phonePlan: (id: string) => serial(id, () => appManager(id).phonePlan(), { readOnly: true }),
     phoneVersion: (id: string) => appManager(id).phoneVersion(),
     phoneAssets: (id: string, version: string) => appManager(id).phoneAssets(version),
     activeDist: (id: string, passive = false) => appManager(id).activeDist(passive),

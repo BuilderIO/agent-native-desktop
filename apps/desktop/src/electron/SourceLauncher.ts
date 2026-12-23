@@ -1606,7 +1606,7 @@ export function createSourceLauncher(
     prepare: prepareReviewed,
     async apply(appId, change, phone) {
       if (appId === "t3") {
-        const clientDir = await editions.applyReviewed(change, phone);
+        const clientDir = await editions.applyReviewed(change, ...(phone ? [phone] : []));
         await publishT3Client(
           clientDir,
           new Set(
@@ -1616,7 +1616,7 @@ export function createSourceLauncher(
           ),
           !!phone,
         );
-      } else await editorEditions.applyReviewed(appId, change, phone);
+      } else await editorEditions.applyReviewed(appId, change, ...(phone ? [phone] : []));
     },
   });
   function requireMod(mod: unknown) {
@@ -3309,12 +3309,14 @@ export function createSourceLauncher(
           await editorEditions.ensureTools(
             id!,
             async (plan) => {
-              if (background) {
-                if (phone && phoneRequests.approved(phone.messageId, plan)) return true;
+              if (phone) {
+                if (phoneRequests.approved(phone.messageId, plan)) return true;
                 cancelled = true;
                 setupError = `Open ${editorSourceById(plan.appId)?.name ?? plan.appId} on your Mac to finish one-time setup before editing from your phone.`;
                 return false;
               }
+              if (background && (action === "editorReview" || action === "editorPreview"))
+                return false;
               approvals.set(plan.appId, setup);
               // A Get, or a chat edit in Auto mode, already authorized it, so a built-in editor's
               // pinned, profile-local setup runs without asking, as a reviewed Get does.
@@ -3423,7 +3425,13 @@ export function createSourceLauncher(
             throw new Error("Review the changes before building.");
           const setupIssue = await setupEditor();
           if (setupIssue) return setupReply(setupIssue);
-          await editorEditions.applyDraft(id, expectedWorkspace, reviewedPatch, chatSave, phone);
+          await editorEditions.applyDraft(
+            id,
+            expectedWorkspace,
+            reviewedPatch,
+            chatSave,
+            ...(phone ? [phone] : []),
+          );
           return { applied: true };
         }
         case "editorPreview": {
@@ -3679,8 +3687,8 @@ export function createSourceLauncher(
       let cancelled = false;
       try {
         await editions.ensureTools(async (plan) => {
-          if (background) {
-            if (phone && phoneRequests.approved(phone.messageId, plan)) return true;
+          if (phone) {
+            if (phoneRequests.approved(phone.messageId, plan)) return true;
             cancelled = true;
             return false;
           }
@@ -3707,7 +3715,7 @@ export function createSourceLauncher(
       if (setupIssue) {
         return {
           setupIssue,
-          ...(background && setupIssue === "cancelled"
+          ...(phone && setupIssue === "cancelled"
             ? {
                 setupError: `Open ${T3_APP_NAME} on your Mac to finish one-time setup before editing from your phone.`,
               }
@@ -3882,7 +3890,11 @@ export function createSourceLauncher(
             throw new Error("Review the changes before building.");
           const setupIssue = await setup();
           if (setupIssue) return { setupIssue };
-          const clientDir = await editions.applyDraft(expectedWorkspace, reviewedPatch, phone);
+          const clientDir = await editions.applyDraft(
+            expectedWorkspace,
+            reviewedPatch,
+            ...(phone ? [phone] : []),
+          );
           await publishT3Client(clientDir, undefined, background === true);
           appliedDraft = background !== true;
           return { applied: true };

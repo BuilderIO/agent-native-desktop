@@ -314,6 +314,25 @@ it("validates allowed editor paths and rejects build scripts or Cargo manifests"
   }
 });
 
+it("plans a first phone mod on the profile volume without creating or cleaning editor files", async () => {
+  await using tmp = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "phone-plan-"));
+  const root = NodePath.join(tmp.path, "editor-source");
+  const env = { PATH: NodePath.dirname(await gitBinary) };
+  const plan = () => createEditorSourceEditions(root, { env }).phonePlan("jspaint");
+  using disk = vi.spyOn(NodeFSP, "statfs").mockResolvedValue({ bavail: 1e9, bsize: 1e3 } as never);
+  await expect(plan()).resolves.toMatchObject({ tools: [], checkout: true });
+  expect(disk).toHaveBeenCalledWith(tmp.path);
+  expect(await NodeFSP.readdir(tmp.path)).toEqual([]);
+
+  const appDir = NodePath.join(root, "jspaint");
+  await NodeFSP.mkdir(appDir, { recursive: true });
+  const pending = ".editions-" + "a".repeat(32) + ".tmp";
+  await NodeFSP.writeFile(NodePath.join(appDir, pending), "");
+  await plan();
+  expect(disk).toHaveBeenLastCalledWith(appDir);
+  expect(await NodeFSP.readdir(appDir)).toEqual([pending]);
+});
+
 it("reports the first download to the Store and clears it when setup ends", async () => {
   await using tmp = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "editor-src-"));
   const harness = await createTestHarness(tmp.path);

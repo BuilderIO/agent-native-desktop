@@ -16,6 +16,14 @@ export interface T3SetupPlan {
 }
 
 const execFile = NodeUtil.promisify(NodeChildProcess.execFile);
+
+// Use the managed directory when available. Before setup, probe from the filesystem
+// root so package managers never read a project in the launcher's working directory.
+export async function toolProbeCwd(root: string) {
+  const directory = await NodeFSP.lstat(root).catch(() => undefined);
+  return directory?.isDirectory() ? root : NodePath.parse(process.execPath).root;
+}
+
 // OpenDesign's native SQLite module targets Node 24. Keep its verified binary
 // separate from the Node 26 release used by T3, PostHog and Univer.
 const node24 = intelMac
@@ -225,7 +233,11 @@ export function createT3BuildTools(
       // A missing or damaged installation can be replaced after consent.
     }
     if (findLocal) return findLocal(name);
-    const probe = { timeout: 4_000, cwd: root, env: { ...env, COREPACK_ENABLE_NETWORK: "0" } };
+    const probe = {
+      timeout: 4_000,
+      cwd: await toolProbeCwd(root),
+      env: { ...env, COREPACK_ENABLE_NETWORK: "0" },
+    };
     for (const bin of search) {
       const file = NodePath.join(bin, name);
       try {
@@ -260,6 +272,7 @@ export function createT3BuildTools(
     };
     if (!confirm) return plan;
     if (!(await confirm(plan))) throw new Error("T3 setup was cancelled.");
+    if (missing.length) await NodeFSP.mkdir(root, { recursive: true, mode: 0o700 });
     const results = await Promise.allSettled(
       missing.map((name) => install(root, name, directory(name), releases[name])),
     );
