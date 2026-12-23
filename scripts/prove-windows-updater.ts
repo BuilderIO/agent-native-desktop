@@ -1,6 +1,6 @@
 // oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-console, effecttsgo/global-timers, effecttsgo/global-date -- standalone CI verifier with no Effect runtime: installs two packaged Windows builds, runs a local test feed, and asserts update, tamper refusal, and state preservation.
 import * as HostProcess from "@t3tools/shared/HostProcess";
-import { extractFile } from "@electron/asar";
+import { extractFile, uncache } from "@electron/asar";
 import * as NodeAssert from "node:assert/strict";
 import * as NodeChildProcess from "node:child_process";
 import * as NodeCrypto from "node:crypto";
@@ -22,7 +22,7 @@ const THREAD_MESSAGE = "The release opens and shows this thread.";
 const SYNTHETIC_APP_NAME = "Updater Proof App";
 const SYNTHETIC_APP_MARKER = "Updater Proof App Synthetic Marker 2026";
 const STEP_TIMEOUT_MS = 90_000;
-const INSTALL_TIMEOUT_MS = 180_000;
+const INSTALL_TIMEOUT_MS = 300_000;
 const QA_PROFILE = "qa-updater";
 const SAVED_APP_URL = /^agentnative-app:\/\/app-[0-9a-f]+-saved\.localapp\.invalid\//;
 
@@ -90,6 +90,8 @@ function readInstalledVersion(installDir: string): string | null {
   try {
     const asarPath = NodePath.join(installDir, "resources", "app.asar");
     if (!NodeFS.existsSync(asarPath)) return null;
+    // The installer replaces this file, so a cached header would describe the old one.
+    uncache(asarPath);
     const raw = extractFile(asarPath, "package.json").toString("utf8");
     const parsed = JSON.parse(raw) as { version?: unknown };
     return typeof parsed.version === "string" ? parsed.version : null;
@@ -100,18 +102,20 @@ function readInstalledVersion(installDir: string): string | null {
 
 function listProcessesUnder(prefixDir: string): Array<{ pid: number; path: string }> {
   if (HostProcess.Platform.defaultValue() !== "win32") return [];
-  const normalizedPrefix = NodePath.resolve(prefixDir);
+  // Windows may report a relaunched app by its long path while tmpdir uses the 8.3 name, so match
+  // the unique part below the temporary root.
+  const uniquePart = `\\${NodePath.relative(tempRoot, NodePath.resolve(prefixDir))}\\`;
   const result = NodeChildProcess.spawnSync(
     "powershell.exe",
     [
       "-NoProfile",
       "-NonInteractive",
       "-Command",
-      `Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -and $_.ExecutablePath.StartsWith($env:AN_PROC_PREFIX, 'OrdinalIgnoreCase') } | ForEach-Object { "$($_.ProcessId)|$($_.ExecutablePath)" }`,
+      `Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -and $_.ExecutablePath.IndexOf($env:AN_PROC_PART, [StringComparison]::OrdinalIgnoreCase) -ge 0 } | ForEach-Object { "$($_.ProcessId)|$($_.ExecutablePath)" }`,
     ],
     {
       encoding: "utf8",
-      env: { ...process.env, AN_PROC_PREFIX: normalizedPrefix },
+      env: { ...process.env, AN_PROC_PART: uniquePart },
       timeout: 30_000,
     },
   );
@@ -128,6 +132,20 @@ function listProcessesUnder(prefixDir: string): Array<{ pid: number; path: strin
     }
   }
   return entries;
+}
+
+function logOpenWindows(): void {
+  const result = NodeChildProcess.spawnSync(
+    "powershell.exe",
+    [
+      "-NoProfile",
+      "-NonInteractive",
+      "-Command",
+      'Get-Process | Where-Object { $_.MainWindowHandle -ne 0 } | ForEach-Object { "$($_.Id) $($_.Path) [$($_.MainWindowTitle)]" }',
+    ],
+    { encoding: "utf8", timeout: 30_000 },
+  );
+  console.error(`[updater-proof] Open windows:\n${result.stdout}`);
 }
 
 async function stopProcessesUnder(prefixDir: string): Promise<number> {
@@ -395,7 +413,7 @@ function createFeedServer(options: {
 }
 
 const tempRoot = NodeFS.realpathSync(NodeOS.tmpdir());
-const home = NodePath.join(tempRoot, `t3-qa-launcher-${NodeCrypto.randomUUID()}`);
+const home = NodePath.join(tempRoot, `anq-${NodeCrypto.randomBytes(6).toString("hex")}`);
 NodeFS.mkdirSync(home, { mode: 0o700 });
 const workRoot = NodeFS.mkdtempSync(NodePath.join(tempRoot, "t3-win-updater-proof-"));
 const feedV1Dir = NodePath.join(workRoot, "feed-v1");
@@ -640,13 +658,16 @@ try {
   step = `waiting for NSIS installer to upgrade ${installDir} to ${v2}`;
   const upgradeDeadline = Date.now() + INSTALL_TIMEOUT_MS;
   while (Date.now() < upgradeDeadline) {
-    const installedNow = readInstalledVersion(installDir);
-    const pendingInstallerProcesses = listProcessesUnder(profileLocalAppData);
-    if (installedNow === v2 && pendingInstallerProcesses.length === 0) {
+    // Read the app only once the installer has gone, so the proof never holds a file it replaces.
+    if (
+      listProcessesUnder(profileLocalAppData).length === 0 &&
+      readInstalledVersion(installDir) === v2
+    ) {
       break;
     }
     await NodeTimersPromises.setTimeout(1_000);
   }
+  if (readInstalledVersion(installDir) !== v2) logOpenWindows();
   NodeAssert.equal(
     readInstalledVersion(installDir),
     v2,

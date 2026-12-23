@@ -1429,6 +1429,25 @@ NodeTest.test(
   },
 );
 
+NodeTest.test("Windows QA launch keeps TEMP short enough for the installer", async () => {
+  const temp = "C:\\Users\\RUNNER~1\\AppData\\Local\\Temp";
+  const root = NodePath.win32.join(temp, "anq-0123456789ab");
+  const { env } = await boot(
+    [
+      "--agent-native-proof-qa",
+      `--agent-native-proof-root=${root}`,
+      "--agent-native-proof-profile=qa-updater",
+      "--agent-native-background-proof",
+      "--agent-native-proof-no-shortcut",
+      "--use-mock-keychain",
+    ],
+    undefined,
+    { platform: "win32", tmpdir: () => temp },
+  );
+  NodeAssert.equal(env.TEMP, NodePath.win32.join(root, "tmp"));
+  NodeAssert.equal(env.TMP, env.TEMP);
+});
+
 NodeTest.test("Linux ordinary QA launch fails closed without --password-store=basic", async () => {
   const macOnlyArgv = linuxQaLauncherArgv.map((arg) =>
     arg === "--password-store=basic" ? "--use-mock-keychain" : arg,

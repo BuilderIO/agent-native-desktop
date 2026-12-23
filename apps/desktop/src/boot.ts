@@ -373,8 +373,9 @@ if (isolated) {
     fs.mkdirSync(tempDir, { recursive: true, mode: 0o700 });
     if (fs.realpathSync(tempDir) !== tempDir)
       invalidBootInput("Desktop smoke temporary directory must be the dedicated non-symlink path");
-  } else if (qaLauncher && os.platform() === "linux" && proofRoot !== undefined) {
-    // Keep TMPDIR short on Linux so Chromium's SingletonSocket fits inside the 108-byte sun_path limit.
+  } else if (qaLauncher && os.platform() !== "darwin" && proofRoot !== undefined) {
+    // Keep TMPDIR short: Chromium's SingletonSocket must fit Linux's 108-byte sun_path limit, and the
+    // Windows installer moves the old app into TEMP, where its longest paths must stay under 260.
     tempDir = path.join(proofRoot, "tmp");
     fs.mkdirSync(tempDir, { recursive: true, mode: 0o700 });
     if (fs.realpathSync(tempDir) !== tempDir)
