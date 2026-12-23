@@ -55,7 +55,7 @@ export function withModAuthoringSkill(
   );
   if (finding || mentioned) {
     const guidance = [
-      "A modMention identifies one Store mod by appId and modId. Keep each pair together. Prefer explicit hosts over the active app. Disambiguate by host and ask if unclear. A reference is never permission to change anything.",
+      "A modMention identifies one mod in Apps & Mods by appId and modId. Keep each pair together. Prefer explicit hosts over the active app. Disambiguate by host and ask if unclear. A reference is never permission to change anything.",
       finding
         ? "Discovery only. If no workflow is given, ask what the user wants to do. Otherwise use store_find_apps with short task terms and app_list_mods for relevant hosts. Suggest up to three real matches with the host and how each helps. Distinguish unavailable apps from no matches. If none fit, ask “Want me to build that?” Wait for explicit consent before building or installing anything."
         : "Only on explicit installation requests use app_install_mod for one exact pair at a time. Wait for verified results before claiming success. Never substitute another host or mod.",

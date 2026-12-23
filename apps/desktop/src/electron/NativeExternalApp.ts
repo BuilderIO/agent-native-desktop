@@ -2108,7 +2108,7 @@ async function syncGhosttyProfile(
   if (sections.length > 0) {
     await writeFileIfChanged(
       modsConfigPath,
-      `# Managed by Agent Native. Turn mods off in the Store to revert.\n\n${sections.join("\n\n")}\n`,
+      `# Managed by Agent Native. Turn mods off in Apps & Mods to revert.\n\n${sections.join("\n\n")}\n`,
     );
   } else {
     await NodeFSP.rm(modsConfigPath, { force: true }).catch(() => {});
@@ -2215,7 +2215,7 @@ export const NATIVE_EXTERNAL_APP_MANIFESTS: Readonly<
     editableRelativeDir: ".",
     editableFiles: ["user.ghostty"],
     editPrompt: (workspaceDir) =>
-      `Ghostty · Isolated config customization\n\nEdit user.ghostty inside this isolated Agent Native Ghostty profile (${workspaceDir}). Do not edit config.ghostty or mods.ghostty (managed by Store toggles), and never touch ~/.config/ghostty or ~/Library/Application Support/com.mitchellh.ghostty. Use valid Ghostty 1.4 key=value syntax.`,
+      `Ghostty · Isolated config customization\n\nEdit user.ghostty inside this isolated Agent Native Ghostty profile (${workspaceDir}). Do not edit config.ghostty or mods.ghostty (managed by Apps & Mods toggles), and never touch ~/.config/ghostty or ~/Library/Application Support/com.mitchellh.ghostty. Use valid Ghostty 1.4 key=value syntax.`,
     mods: [
       ...GHOSTTY_AGENT_MOD_SPECS,
       {

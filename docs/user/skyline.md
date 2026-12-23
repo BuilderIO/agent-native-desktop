@@ -1,8 +1,8 @@
 # Skyline
 
-Skyline is an unofficial Telegram client in the Store. It is a modified copy of Telegram Web A and is not made, endorsed or supported by Telegram. It uses its own name and icon, and it leaves Telegram's sponsored messages in place.
+Skyline is an unofficial Telegram client in Apps & Mods. It is a modified copy of Telegram Web A and is not made, endorsed or supported by Telegram. It uses its own name and icon, and it leaves Telegram's sponsored messages in place.
 
-Skyline appears in the Store as a listing without Get or Open until a release is published with its own Telegram API identity. Until then it cannot be installed, opened or edited. Skyline never uses Telegram's own apps' identity.
+Skyline appears in Apps & Mods as a listing without Get or Open until a release is published with its own Telegram API identity. Until then it cannot be installed, opened or edited. Skyline never uses Telegram's own apps' identity.
 
 ## Ask Claude privately
 

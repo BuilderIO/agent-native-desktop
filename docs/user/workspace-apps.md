@@ -11,7 +11,7 @@ Use the sidebar button next to the window controls to hide or show navigation. R
 apps alongside conversations. Use the tabs above the app to switch apps within a conversation.
 Choose **+** there to open another app. Closing the app pane keeps its tabs available.
 
-**Store → Mods** shows mods for your apps first. Choose **All apps** to see the full catalog or
+**Apps & Mods → Mods** shows mods for your apps first. Choose **All apps** to see the full catalog or
 select a single app from the dropdown.
 
 ## Open T3 in another window or as a Mac app
@@ -35,12 +35,12 @@ Drag the app to the Dock for quick access. If you already have a Desktop shortcu
 from Desktop** removes only the shortcut.
 
 Kept changes take effect the next time you launch the standalone app. While Agent Native is
-running, launching T3 also checks whether a scheduled update is due. Go to **Store → Installed →
+running, launching T3 also checks whether a scheduled update is due. Go to **Apps & Mods → Installed →
 Recent activity** and choose **Open chat** for details or help with a failed install.
 
 ## What runs on this Mac
 
-Check the app’s Store detail before you install. A native app runs in its own window.
+Check the app’s detail in Apps & Mods before you install. A native app runs in its own window.
 A local web build runs inside Agent Native. GitHub imports use the project's static web build
 and cannot supply a missing backend, OS integration or desktop login. If a build requires one
 of those features, use the project's native installation or a dedicated launcher for that app.
@@ -53,7 +53,7 @@ inside the app. Your agent prepares a description, an icon, two screenshots and 
 in the app’s chat. Choose **View files** to inspect the listing and check the account and
 destination before sending anything. Close the listing to keep working.
 
-**Submit for review** sends the saved app files and listing privately to Store reviewers.
+**Submit for review** sends the saved app files and listing privately to reviewers.
 After approval, **Publish on GitHub** is a separate choice that makes those files public.
 For an existing public GitHub import, reviewers receive the listing and the public repository
 link. Private GitHub imports cannot be listed.

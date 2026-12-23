@@ -2182,7 +2182,7 @@ export const layer = McpToolAccess.toLayer(AgentNativeAppsToolkit, {
         ? { apps }
         : {
             apps,
-            note: "No Store app or mod matches. This searched only the local Store catalog. If the user wants more options, offer to search GitHub with store_search_github: they review and approve the terms first.",
+            note: "Nothing in Apps & Mods matches. This searched only the catalog on this computer. If the user wants more options, offer to search GitHub with store_search_github: they review and approve the terms first.",
           };
     }),
   ),

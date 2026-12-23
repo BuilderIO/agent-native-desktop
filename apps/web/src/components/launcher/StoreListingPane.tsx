@@ -162,7 +162,7 @@ function Listing({ id, workspace, close, preparing }: Props) {
     try {
       const confirmed = await requestConfirmDialog(
         receipt.repo
-          ? gt`Withdraw this mod from the Store? Your GitHub repository will stay public. Installed copies will keep working.`
+          ? gt`Withdraw this mod from Apps & Mods? Your GitHub repository will stay public. Installed copies will keep working.`
           : gt`Withdraw this mod from review? You can submit it again later.`,
         { variant: "destructive" },
       );
@@ -231,20 +231,20 @@ function Listing({ id, workspace, close, preparing }: Props) {
   const NoticeIcon = publishing || app?.repo ? GlobeIcon : LockKeyholeIcon;
   const notice = listing
     ? publishMod
-      ? gt`Your mod, listing and screenshots go public on GitHub and in the Store.`
+      ? gt`Your mod, listing and screenshots go public on GitHub and in Apps & Mods.`
       : gt`Only reviewers receive your mod, listing and screenshots.`
     : createRepo
-      ? gt`Your app files and listing go public on GitHub before Store review. They stay public if you withdraw.`
+      ? gt`Your app files and listing go public on GitHub before review. They stay public if you withdraw.`
       : app?.repo
-        ? gt`Only your listing and public GitHub link go to Store reviewers.`
+        ? gt`Only your listing and public GitHub link go to reviewers.`
         : gt`Only reviewers receive your app files, listing and screenshots. Publishing makes them public on GitHub.`;
   return (
     <section
-      aria-label={gt`Store listing`}
+      aria-label={gt`Listing`}
       className="flex min-h-0 min-w-0 flex-1 flex-col bg-background"
     >
       <header className="flex items-center justify-between gap-2 border-b px-4 py-2">
-        <h2 className="me-auto text-sm font-medium">{gt`Store listing`}</h2>
+        <h2 className="me-auto text-sm font-medium">{gt`Listing`}</h2>
         {draft && !editing && (
           <Dialog>
             <DialogTrigger render={<Button variant="ghost-muted" size="xs" />}>
@@ -382,9 +382,7 @@ function Listing({ id, workspace, close, preparing }: Props) {
             </>
           ) : !error ? (
             <p role="status">
-              {draft === null
-                ? gt`Ask your agent to prepare a Store listing.`
-                : gt`Loading listing…`}
+              {draft === null ? gt`Ask your agent to prepare a listing.` : gt`Loading listing…`}
             </p>
           ) : null}
         </div>
@@ -470,7 +468,7 @@ function Listing({ id, workspace, close, preparing }: Props) {
                       <span>{notice}</span>
                       {destination && (
                         <span className="mt-1 block select-text font-medium text-foreground">
-                          {gt`Store`} · {destination.name} #{destination.account.slice(0, 8)}
+                          {gt`Apps & Mods`} · {destination.name} #{destination.account.slice(0, 8)}
                           {destination.repo && (
                             <span className="block">github.com/{destination.repo}</span>
                           )}
@@ -531,8 +529,8 @@ function PublishedLink({
         </a>
         <p>
           {isMod
-            ? gt`Install now with Store → Import mod.`
-            : gt`Public on GitHub. Awaiting Store approval.`}
+            ? gt`Install now with Apps & Mods → Import mod.`
+            : gt`Public on GitHub. Awaiting approval.`}
         </p>
       </div>
       <Button

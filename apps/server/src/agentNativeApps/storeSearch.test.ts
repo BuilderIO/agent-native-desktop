@@ -404,7 +404,7 @@ describe("store search", () => {
         license: "MIT",
         pushedAt: "2026-12-01",
         description: "Local-first notes",
-        importHint: "Import from GitHub in the Store: acme/notes",
+        importHint: "Import from GitHub in Apps & Mods: acme/notes",
       },
     ]);
   });

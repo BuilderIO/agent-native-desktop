@@ -15746,7 +15746,7 @@
   "81490767c86cff16": "Удалить данные",
   "022976bde5e2a797": "Chat with Agent Native",
   "5d951bbad16901a1": "Pinned",
-  "bcb00bd7666d08a8": "App Store",
+  "88de55e644a47037": "Приложения и моды",
   "780db219fe9a1902": "Search mods",
   "d4fd34a7dc28ad2b": "Search apps",
   "f3d098bea18ce46d": "Back to Apps",
@@ -15784,13 +15784,13 @@
   "72c6b7436463f88a": "Веб-сайт",
   "878eae246e352333": "Настроить на Mac",
   "dc886c77d4c77894": ["Настрой ", ["app"], ", чтобы я мог открывать его на телефоне."],
+  "8c8a2c8570dba618": "Не удалось удалить данные",
   "3d02c6329aaf287b": ["Удалить данные приложения «", ["name"], "»?"],
   "9166a7443dd593f8": [
     "Приложение закроется, а его данные для компьютера «",
     ["mac"],
     "» будут удалены с этого iPhone."
   ],
-  "8c8a2c8570dba618": "Не удалось удалить данные",
   "1e4b44be4e81ee20": ["Ваше, на ", ["mac"]],
   "71acbda0b25b2a9b": ["Ваше, на Mac: ", ["count"]],
   "0bf804ce72ff4110": ["На ", ["mac"], ", не настроено"],
@@ -15847,10 +15847,10 @@
   "b2f850b0f048198d": "Create a mod",
   "30f22dbc3cb338fd": ["Requires ", ["app"]],
   "0db634bbe07785d9": "On your Mac, open T3 Code in Agent-Native and check Mods for this feature. Availability depends on the version installed.",
-  "c25acd49aab849ff": [
-    "In Agent-Native on your Mac, open Mod Store and choose ",
+  "642fe96ac3ea00a0": [
+    "В Agent-Native на вашем Mac откройте Приложения и моды и выберите ",
     ["app"],
-    " to review or manage this feature."
+    ", чтобы проверить или настроить эту функцию."
   ],
   "8ccdd9c33046414e": "Start from scratch",
   "e1471a8921c87e96": "Help me make a mod. Ask which app I want to change and what it should do. Show a preview before applying any changes.",

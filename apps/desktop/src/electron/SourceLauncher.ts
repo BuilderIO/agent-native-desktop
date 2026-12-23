@@ -2082,12 +2082,11 @@ export function createSourceLauncher(
       }
     }
     async function currentStoreMod(app: string) {
-      if (!owner || owner.isDestroyed() || !reviewedDigest)
-        throw new Error("Refresh the Mod Store.");
+      if (!owner || owner.isDestroyed() || !reviewedDigest) throw new Error("Refresh Apps & Mods.");
       const entry = (await modReview.list()).find(
         (row) => row.mod.app === app && proposalHash(row) === reviewedDigest,
       );
-      if (!entry || disposed || owner.isDestroyed()) throw new Error("Refresh the Mod Store.");
+      if (!entry || disposed || owner.isDestroyed()) throw new Error("Refresh Apps & Mods.");
       return entry.mod;
     }
     if (action === "captureView") {
@@ -2120,7 +2119,7 @@ export function createSourceLauncher(
       action === "reviewedDiscard"
     ) {
       if (!owner || owner.isDestroyed() || !id || adapting.has(id))
-        throw new Error("Open the Store and try again.");
+        throw new Error("Open Apps & Mods and try again.");
       adapting.add(id);
       try {
         const previous = candidates.get(id);
@@ -2161,7 +2160,7 @@ export function createSourceLauncher(
         ) {
           // Wait for successful siblings before taking a copy of the saved edition.
           await installer.idle(appId);
-          if (disposed || owner.isDestroyed()) throw new Error("Open the Store and try again.");
+          if (disposed || owner.isDestroyed()) throw new Error("Open Apps & Mods and try again.");
         }
         if (action === "reviewedInspect" && previous) delete previous.inspected;
         const conflict = installer.adaptationIds(id);
@@ -2352,7 +2351,8 @@ export function createSourceLauncher(
       return { claimed: await installer.claimDiagnosis(ids[0]!, attemptId, diagnosisThread) };
     }
     if (isReviewedCommand(action)) {
-      if (!owner || owner.isDestroyed()) throw new Error("Open the Store to change reviewed mods.");
+      if (!owner || owner.isDestroyed())
+        throw new Error("Open Apps & Mods to change reviewed mods.");
       if (
         action === "reviewedInstall" ||
         action === "reviewedUpdate" ||
@@ -2746,7 +2746,7 @@ export function createSourceLauncher(
     if (action === "modDownload") {
       const entry = (await modReview.list()).find((row) => proposalHash(row) === reviewedDigest);
       if (!entry || !owner || owner.isDestroyed())
-        throw new Error("Refresh the Mod Store before downloading.");
+        throw new Error("Refresh Apps & Mods before downloading.");
       return { downloaded: await editorFiles.exportFile(entry.mod.app, entry.mod) };
     }
     if (
@@ -2866,7 +2866,7 @@ export function createSourceLauncher(
         if (!owner || owner.isDestroyed()) throw new Error("Open the app to publish.");
         if (!reviewedDigest) throw new Error("Review the listing before submitting.");
         const listing = await community.preview(id);
-        if (!account) throw new Error("Review the Store account again.");
+        if (!account) throw new Error("Review your Apps & Mods account again.");
         await storeAccount(transport, account);
         if (action === "communityDraft")
           return { receipt: await drafts.submit(id, listing, reviewedDigest, account) };
@@ -2884,7 +2884,7 @@ export function createSourceLauncher(
         return {
           workspace: await apps.workspace(id),
           prompt:
-            "Prepare Store assets for this app locally. Keep the description to one sentence. Refine these files in place when the user requests changes. Write listing.json last each time. Do not push, deploy or change the app. Write listing.json with name (80 characters max) and description (500 max), app.yaml with the build and verification steps (16 KiB max), icon.png, tile-1.png and tile-2.png (each under 512 KiB). Create an original icon and two distinct, accurate screenshots of the saved app using only synthetic data in an isolated local session. Never use personal data or existing browser profiles. If you cannot verify the images, stop and ask. Do not sign in, submit or upload anything. Call app_open_publish_app again to verify all files and open the listing for review.",
+            "Prepare the listing assets for this app locally. Keep the description to one sentence. Refine these files in place when the user requests changes. Write listing.json last each time. Do not push, deploy or change the app. Write listing.json with name (80 characters max) and description (500 max), app.yaml with the build and verification steps (16 KiB max), icon.png, tile-1.png and tile-2.png (each under 512 KiB). Create an original icon and two distinct, accurate screenshots of the saved app using only synthetic data in an isolated local session. Never use personal data or existing browser profiles. If you cannot verify the images, stop and ask. Do not sign in, submit or upload anything. Call app_open_publish_app again to verify all files and open the listing for review.",
         };
     }
     if (
@@ -3369,7 +3369,7 @@ export function createSourceLauncher(
         }
         case "editorStageCommunity": {
           if (!owner || owner.isDestroyed() || !reviewedDigest)
-            throw new Error("Refresh the Mod Store.");
+            throw new Error("Refresh Apps & Mods.");
           // Reject stale requests before setup, then recheck the same commit and bytes after it.
           await currentStoreMod(id);
           const ready = await prepareEditorSource();

@@ -397,7 +397,7 @@ export function modProposalGuide(info: {
     '   - `listing.json`: `{"title":"<80 chars max>","summary":"<500 chars max>","tags":["optional","lowercase"],"icon":"<one emoji>","entries":[{"id":"<history id>","sha256":"<its sha256>"}]}`. List only the selected edits. To select part of an entry, include "hunks":[1,3] on that entry for the requested whole @@ sections, numbered from 1 across its patch.',
     "   - `tile-1.png` and `tile-2.png`: two PNG promo tiles, each under 200 KB, with no text metadata. Show the selected change in two distinct, representative screenshots using a synthetic example. Never capture private data, other edits or a live dashboard. Do not use generic or unrelated pictures.",
     "6. Suggest a name, emoji and two distinct promo images for the requested change. For listing refinements read the current proposal first. Change only the requested fields or images, preserving the patch, entry references and all other artwork. Do not edit the app. Use synthetic content for screenshots, never a live user dashboard.",
-    "7. Never publish. No git commit or push, no GitHub, no Store, no network upload. The app shows the proposal to the user, who decides. Tell them it is ready.",
+    "7. Never publish. No git commit or push, no GitHub, no publishing to Apps & Mods, no network upload. The app shows the proposal to the user, who decides. Tell them it is ready.",
     "",
     "The patch, text and tiles must not contain local paths, names, emails, keys, tokens or anything from the user's other changes. The app rejects a proposal that does.",
     "",

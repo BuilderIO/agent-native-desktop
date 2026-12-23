@@ -1,7 +1,7 @@
 import { useWorkspaceApp } from "@agent-native/shell";
 import { useLocation } from "@tanstack/react-router";
 import { useGT } from "gt-react";
-import { LayoutGridIcon, SquarePenIcon, StoreIcon } from "lucide-react";
+import { BlocksIcon, LayoutGridIcon, SquarePenIcon } from "lucide-react";
 import type { MouseEvent } from "react";
 import { useNavigateToLauncher } from "~/hooks/useNavigateToLauncher";
 import { threadSelection } from "~/launcherThreadTabs";
@@ -20,7 +20,7 @@ export function LauncherNavigation({ onNew }: { readonly onNew: (event: MouseEve
   const { isMobile, setOpenMobile } = useSidebar();
   const destinations = [
     ["home", gt`My Apps`, LayoutGridIcon],
-    ["store", gt`Store`, StoreIcon],
+    ["store", gt`Apps & Mods`, BlocksIcon],
   ] as const;
   return (
     <div className="shrink-0 px-2 pt-1.5 pb-3">
