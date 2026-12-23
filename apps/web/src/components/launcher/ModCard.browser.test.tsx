@@ -251,7 +251,9 @@ it("keeps local drafts in their own galleries and omits unrelated setup views", 
   );
   expect(modImages("texturecraft-check-seams")).toEqual(galleryImages("texturecraft-check-seams"));
   expect(modImages("texturecraft-budget-maps")).toEqual(galleryImages("texturecraft-budget-maps"));
-  expect(modImages("calendar-meeting-briefs")).toHaveLength(1);
+  // oracle-change: Meeting Briefs uses its icon until it has a new capture.
+  expect(modImages("calendar-meeting-briefs")).toEqual([]);
+  expect(galleryImages("plannotator")).toHaveLength(1);
   expect(modImages("univer:" + univerEditorSpec.reviewedPatchSha256)).toHaveLength(1);
   expect(modImages("univer:" + univerFormulaHelperSha256)).toHaveLength(1);
   expect(modImages("t3:independent-theme")).toHaveLength(2);
