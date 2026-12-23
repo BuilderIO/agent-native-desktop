@@ -8,8 +8,8 @@ import * as NodeUtil from "node:util";
 import lock from "./hyperframes.lock.json" with { type: "json" };
 import {
   exportEnvironment,
-  exportToolsReady,
   installExportTools,
+  prepareRenderServer,
   retainExportTools,
 } from "./HyperFramesExport.ts";
 import { intelMac } from "./MacToolReleases.ts";
@@ -43,15 +43,24 @@ export async function installStudioRuntime(
 ) {
   const root = await directory(base);
   signal.throwIfAborted();
-  await install(root, AbortSignal.any([signal, AbortSignal.timeout(setupTimeoutMs)]), beforePublish);
+  await install(
+    root,
+    AbortSignal.any([signal, AbortSignal.timeout(setupTimeoutMs)]),
+    beforePublish,
+  );
   return version;
 }
 
 async function install(root: string, signal: AbortSignal, beforePublish?: () => void) {
   const runtime = NodePath.join(root, "runtime", intelMac ? version + "-x64" : version);
   if (await NodeFSP.stat(NodePath.join(runtime, cli)).catch(() => false)) {
-    if (!beforePublish && !(await exportToolsReady(runtime))) return { runtime, tools: undefined };
-    await installExportTools(runtime, signal);
+    try {
+      await prepareRenderServer(runtime, signal);
+    } catch (error) {
+      if (beforePublish || signal.aborted) throw error;
+      return { runtime, tools: undefined };
+    }
+    if (beforePublish) await installExportTools(runtime, signal);
     return { runtime, tools: exportEnvironment(runtime) };
   }
   const stage = await NodeFSP.mkdtemp(NodePath.join(root, ".setup-"));
@@ -72,6 +81,7 @@ async function install(root: string, signal: AbortSignal, beforePublish?: () => 
       { cwd, env: { HOME: stage, PATH: "/usr/bin:/bin" }, signal },
     );
     await NodeFSP.access(NodePath.join(cwd, cli));
+    await prepareRenderServer(cwd, signal);
     await installExportTools(cwd, signal);
     await directory(NodePath.dirname(runtime));
     signal.throwIfAborted();
@@ -155,7 +165,7 @@ export async function startStudio(base: string, signal: AbortSignal) {
   }
   const { editorPort, renderPort } = await studioPorts();
   signal.throwIfAborted();
-  const release = tools ? await retainExportTools(runtime) : undefined;
+  let release = tools ? await retainExportTools(runtime).catch(() => undefined) : undefined;
   const child = NodeChildProcess.spawn(
     "/usr/bin/sandbox-exec",
     [
@@ -198,12 +208,16 @@ export async function startStudio(base: string, signal: AbortSignal) {
     },
   );
   const lines = NodeReadline.createInterface({ input: child.stdout });
+  const setup = new AbortController();
+  let pending: Promise<void> | undefined;
   const exited = new Promise<void>((resolve) => {
     child.once("error", () => resolve());
     child.once("exit", () => resolve());
-  }).finally(release);
-  const setup = new AbortController();
-  let pending: Promise<void> | undefined;
+  }).finally(async () => {
+    setup.abort();
+    await pending;
+    await release?.();
+  });
   async function stop() {
     setup.abort();
     await pending;
@@ -237,13 +251,16 @@ export async function startStudio(base: string, signal: AbortSignal) {
       projects[0]?.id !== "project"
     )
       throw new Error("Unexpected Studio project.");
-    if (!tools) {
-      // The running child keeps its offline policy. Reopen to use the installed tools.
-      void exited.then(() => setup.abort());
+    if (tools) {
+      // Studio retries missing binaries on each export. Hold the lease once they arrive.
       pending = installExportTools(
         runtime,
         AbortSignal.any([signal, setup.signal, AbortSignal.timeout(setupTimeoutMs)]),
-      ).catch(() => {});
+      )
+        .then(async () => {
+          release ??= await retainExportTools(runtime);
+        })
+        .catch(() => {});
     }
     return { ...target, version, exited, stop };
   } catch (error) {

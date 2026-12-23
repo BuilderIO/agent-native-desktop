@@ -1,6 +1,7 @@
 // oxlint-disable effecttsgo/node-builtin-import -- Desktop installs verified Mac tools inside Studio's read-only runtime.
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
+import * as NodeUtil from "node:util";
 import { previewBrowserRelease } from "@t3tools/shared/previewBrowserRelease";
 import { intelMac } from "./MacToolReleases.ts";
 import { unpackPinnedTool } from "./T3BuildTools.ts";
@@ -47,7 +48,7 @@ export function exportEnvironment(runtime: string) {
   };
 }
 
-async function prepareRenderServer(runtime: string, signal: AbortSignal) {
+export async function prepareRenderServer(runtime: string, signal: AbortSignal) {
   const file = NodePath.join(runtime, producer);
   const source = await NodeFSP.readFile(file, "utf8");
   if (source.includes(patched) && source.includes(renderUrl)) return;
@@ -60,7 +61,7 @@ async function prepareRenderServer(runtime: string, signal: AbortSignal) {
   await NodeFSP.rename(temp, file);
 }
 
-export async function exportToolsReady(runtime: string) {
+async function exportToolsReady(runtime: string) {
   return (await NodeFSP.lstat(toolsDirectory(runtime)).catch(() => undefined))?.isDirectory();
 }
 
@@ -97,12 +98,11 @@ export async function installExportTools(runtime: string, signal: AbortSignal) {
   signal.throwIfAborted();
   const active = installs.get(runtime);
   if (active) {
-    await active;
+    await Promise.race([active, NodeUtil.aborted(signal, active)]);
     signal.throwIfAborted();
     return;
   }
-  const pending = prepareRenderServer(runtime, signal)
-    .then(() => downloadTools(runtime, signal))
+  const pending = downloadTools(runtime, signal)
     .then(() => pruneTools(runtime).catch(() => {}))
     .finally(() => installs.delete(runtime));
   installs.set(runtime, pending);

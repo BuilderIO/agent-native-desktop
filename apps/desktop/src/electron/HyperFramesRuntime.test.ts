@@ -4,7 +4,7 @@ import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as buildTools from "./T3BuildTools.ts";
-import { exportEnvironment } from "./HyperFramesExport.ts";
+import { exportEnvironment, installExportTools } from "./HyperFramesExport.ts";
 import { intelMac } from "./MacToolReleases.ts";
 import { expect, it, vi } from "vite-plus/test";
 import { installStudioRuntime, startStudio, studioUrl } from "./HyperFramesRuntime.ts";
@@ -54,12 +54,25 @@ async function existingStudio(base: string) {
   return { runtime, producer };
 }
 
-it.runIf(HostProcess.Platform.defaultValue() === "darwin")(
-  "opens before a slow upgrade and cancels the download on close",
-  async () => {
+it
+  .runIf(HostProcess.Platform.defaultValue() === "darwin")
+  .each(["slow download", "failed patch", "failed marker"])(
+  "opens Studio with a %s",
+  async (scenario) => {
     await using root = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "studio-"));
     const base = await NodeFSP.realpath(root.path);
-    const { runtime } = await existingStudio(base);
+    const { runtime, producer } = await existingStudio(base);
+    const tools = exportEnvironment(runtime);
+    const destination = NodePath.dirname(tools.HYPERFRAMES_FFMPEG_PATH);
+    if (scenario !== "slow download") await NodeFSP.mkdir(destination);
+    if (scenario === "failed marker")
+      await NodeFSP.mkdir(NodePath.join(destination, ".studio-" + process.pid));
+    if (scenario === "failed patch") {
+      await NodeFSP.writeFile(producer, "unexpected producer");
+      await expect(
+        installStudioRuntime(base, new AbortController().signal, vi.fn()),
+      ).rejects.toThrow("Unexpected Studio render server.");
+    }
     const project = NodePath.join(base, "project");
     await NodeFSP.mkdir(project);
     await NodeFSP.writeFile(NodePath.join(project, "index.html"), "");
@@ -68,6 +81,7 @@ it.runIf(HostProcess.Platform.defaultValue() === "darwin")(
     await NodeFSP.writeFile(
       NodePath.join(runtime, "node_modules/hyperframes/dist/cli.js"),
       `
+    printf '%s' "$HYPERFRAMES_BROWSER_PATH" > "$HOME/browser"
     printf '{"result":{"pid":%s,"mode":"foreground","state":"started","ready":true,"host":"127.0.0.1","port":53782,"projectDir":"%s","serverUrl":"http://127.0.0.1:53782","studioUrl":"http://127.0.0.1:53782/#project/project"}}\\n' "$$" "$2"
     exec /bin/sleep 30
   `,
@@ -88,11 +102,24 @@ it.runIf(HostProcess.Platform.defaultValue() === "darwin")(
         );
       });
     const server = await startStudio(base, controller.signal);
-    const download = await started.promise;
-    expect(download.aborted).toBe(false);
-    await server.stop();
-    expect(download.aborted).toBe(true);
-    expect(unpack).toHaveBeenCalledOnce();
+    try {
+      expect(await NodeFSP.readFile(NodePath.join(base, "profile/browser"), "utf8")).toBe(
+        scenario === "failed patch" ? "" : tools.HYPERFRAMES_BROWSER_PATH,
+      );
+      if (scenario === "slow download") {
+        const download = await started.promise;
+        const other = new AbortController();
+        const joined = installExportTools(runtime, other.signal);
+        other.abort();
+        await expect(joined).rejects.toBe(other.signal.reason);
+        expect(download.aborted).toBe(false);
+        expect(await NodeFSP.readFile(producer, "utf8")).toContain("http://127.0.0.1:");
+      }
+    } finally {
+      await server.stop();
+    }
+    if (scenario === "slow download") expect((await started.promise).aborted).toBe(true);
+    expect(unpack).toHaveBeenCalledTimes(scenario === "slow download" ? 1 : 0);
     expect(projects).toHaveBeenCalledOnce();
   },
 );
