@@ -45,12 +45,16 @@ import {
   findEligibleImmediatePriorRun,
   hasActualFileChange,
 } from "./PrecisionShadowReview.ts";
+import type { PrecisionModel } from "./PrecisionModelRunner.ts";
 import {
   make as makeProviderTurnAnalytics,
   type ProviderTurnAnalyticsContext,
 } from "./ProviderUsageAnalytics.ts";
 
 const at = (ms: number) => DateTime.makeUnsafe(ms);
+
+// No bundled model, so the linear classifier scores.
+const NO_MODEL = { score: () => Effect.succeed(null) };
 
 const ELIGIBLE_STATE: PrecisionReviewState = {
   consent: true,
@@ -641,6 +645,7 @@ describe("ProviderTurnAnalytics shadow integration", () => {
     readonly serverMode: ServerConfig.RuntimeMode;
     readonly buildOrigin: ServerConfig.BuildOrigin;
     readonly consentRef: Ref.Ref<boolean>;
+    readonly precisionModel?: PrecisionModel;
   }) =>
     Effect.gen(function* () {
       const recorded = yield* Ref.make<
@@ -671,6 +676,7 @@ describe("ProviderTurnAnalytics shadow integration", () => {
       });
       const turnAnalytics = yield* makeProviderTurnAnalytics({
         buildOrigin: options.buildOrigin,
+        precisionModel: options.precisionModel ?? NO_MODEL,
       }).pipe(
         Effect.provide(
           Layer.mergeAll(
@@ -720,9 +726,13 @@ describe("ProviderTurnAnalytics shadow integration", () => {
     });
   });
 
-  it.effect(
-    "emits a single anonymous closed-enum shadow event on team-dmg Desktop with consent",
-    () =>
+  it.effect.each([
+    { scored: null, outcome: "value_mismatch", modelVersion: PRECISION_REVIEW_MODEL_VERSION },
+    { scored: { fired: true, version: "v1" }, outcome: "value_mismatch", modelVersion: "v1" },
+    { scored: { fired: false, version: "v1" }, outcome: "abstain", modelVersion: "v1" },
+  ])(
+    "emits one anonymous closed-enum event naming the model that scored: $modelVersion $outcome",
+    ({ scored, outcome, modelVersion }) =>
       Effect.scoped(
         Effect.gen(function* () {
           const consentRef = yield* Ref.make(true);
@@ -730,6 +740,7 @@ describe("ProviderTurnAnalytics shadow integration", () => {
             serverMode: "desktop",
             buildOrigin: "team-dmg",
             consentRef,
+            precisionModel: { score: () => Effect.succeed(scored) },
           });
 
           yield* runPriorEdit(turnAnalytics, run1);
@@ -775,11 +786,7 @@ describe("ProviderTurnAnalytics shadow integration", () => {
           expect(shadowEvents).toEqual([
             {
               event: PRECISION_SHADOW_EVENT,
-              properties: {
-                outcome: "value_mismatch",
-                slice: PRECISION_SHADOW_SLICE,
-                modelVersion: PRECISION_REVIEW_MODEL_VERSION,
-              },
+              properties: { outcome, slice: PRECISION_SHADOW_SLICE, modelVersion },
               options: { anonymous: true },
             },
           ]);
@@ -817,6 +824,14 @@ describe("ProviderTurnAnalytics shadow integration", () => {
             { serverMode: "desktop", buildOrigin: "team-dmg", consent: false },
           ];
 
+          let scoreCount = 0;
+          const countingModel: PrecisionModel = {
+            score: () =>
+              Effect.sync(() => {
+                scoreCount += 1;
+                return null;
+              }),
+          };
           for (const scenario of scenarios) {
             let readCount = 0;
             const consentRef = yield* Ref.make(scenario.consent);
@@ -824,6 +839,7 @@ describe("ProviderTurnAnalytics shadow integration", () => {
               serverMode: scenario.serverMode,
               buildOrigin: scenario.buildOrigin,
               consentRef,
+              precisionModel: countingModel,
             });
             yield* runPriorEdit(turnAnalytics, run1);
             // Enabling analytics later must never resurrect an opted-out edit.
@@ -847,6 +863,7 @@ describe("ProviderTurnAnalytics shadow integration", () => {
             const direct = yield* evaluateAndRecordPrecisionShadow({
               serverMode: scenario.serverMode,
               buildOrigin: scenario.buildOrigin,
+              model: countingModel,
               analytics: AnalyticsService.AnalyticsService.of({
                 isEnabled: Ref.get(consentRef),
                 record: () => Effect.succeed(true),
@@ -868,6 +885,7 @@ describe("ProviderTurnAnalytics shadow integration", () => {
             });
             expect(direct).toBeNull();
             expect(readCount).toBe(0);
+            expect(scoreCount).toBe(0);
             expect(
               (yield* Ref.get(recorded)).filter((entry) => entry.event === PRECISION_SHADOW_EVENT),
             ).toHaveLength(0);
@@ -909,6 +927,7 @@ describe("ProviderTurnAnalytics shadow integration", () => {
         serverMode: "desktop",
         buildOrigin: "team-dmg",
         analytics,
+        model: NO_MODEL,
         candidate: {
           threadId,
           priorRunId: run1,
@@ -936,6 +955,7 @@ describe("ProviderTurnAnalytics shadow integration", () => {
         serverMode: "desktop",
         buildOrigin: "team-dmg",
         analytics,
+        model: NO_MODEL,
         candidate: {
           threadId,
           priorRunId: run1,

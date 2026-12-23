@@ -693,6 +693,7 @@ jobs:
           test "$(ELECTRON_RUN_AS_NODE=1 "$app/t3code" -p process.arch)" = "$ARCH"
           test ! -e "$app/resources/editor-defaults"
           node scripts/brand-url-guard.mjs "$app/resources/app.asar"
+          ELECTRON_RUN_AS_NODE=1 "$app/t3code" .github/scripts/measure-team-dmg-classifier.mjs "$app/resources/app.asar/apps/server/dist"
           xvfb-run -a node scripts/smoke-desktop-app.ts --artifacts-dir "$RUNNER_TEMP/desktop-smoke" --executable "$app/t3code"
           mkdir linux-release
           cp "${appimages[0]}" "linux-release/Agent-Native-$ARCH.AppImage"
@@ -843,6 +844,10 @@ jobs:
           $installer = Start-Process -FilePath $file.FullName -ArgumentList "/S /D=$target" -Wait -PassThru
           if ($installer.ExitCode -ne 0) { throw "Installer failed with exit code $($installer.ExitCode)" }
           $null = Get-Item "$target/resources/editor-mods/source-lock.json"
+          $env:ELECTRON_RUN_AS_NODE = '1'
+          & "$target/Agent-Native.exe" .github/scripts/measure-team-dmg-classifier.mjs "$target/resources/server.asar/apps/server/dist" | Out-Host
+          if ($LASTEXITCODE -ne 0) { throw "The packaged classifier failed with exit code $LASTEXITCODE" }
+          Remove-Item Env:ELECTRON_RUN_AS_NODE
           node scripts/smoke-desktop-app.ts --executable "$target/Agent-Native.exe" --artifacts-dir "$env:RUNNER_TEMP/launch"
       - name: Save Windows screenshots
         if: always()
