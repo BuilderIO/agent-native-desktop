@@ -185,4 +185,37 @@ describe("ProviderEventIngestor stored text", () => {
       for (const item of kept) assert.deepEqual(yield* storedItem(item), item);
     }).pipe(Effect.provide(layer)),
   );
+
+  it.effect.each(["completed", "failed", "cancelled", "interrupted"] as const)(
+    "keeps an open app call's input whole and shortens it once %s",
+    (status) =>
+      Effect.gen(function* () {
+        yield* createThread;
+        const long = "x".repeat(200_000);
+        const call = makeDynamicToolItem(
+          threadId,
+          TurnItemId.make("turn-item:ingest-app-call"),
+          yield* DateTime.now,
+          {
+            toolName: "mcp__t3-code__agent_native_app_call",
+            status: "running",
+            input: { arguments: { body: long } },
+            output: long,
+          },
+        );
+        const open = yield* storedItem(call);
+        assert(open.type === "dynamic_tool");
+        assert.deepEqual(open.input, call.input);
+        assert.isBelow(String(open.output).length, 140_000);
+
+        const otherTool = yield* storedItem({ ...call, toolName: "mcp__other__tool" });
+        assert(otherTool.type === "dynamic_tool");
+        assert.isBelow(JSON.stringify(otherTool.input).length, 140_000);
+
+        const ended = yield* storedItem({ ...call, status });
+        assert(ended.type === "dynamic_tool");
+        assert.isBelow(JSON.stringify(ended.input).length, 140_000);
+        assert.isBelow(String(ended.output).length, 140_000);
+      }).pipe(Effect.provide(layer)),
+  );
 });
