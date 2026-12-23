@@ -795,6 +795,28 @@ it("applies a steer once when setup finished under the original message in the s
   }
 });
 
+it.each(["completed", "failed", "interrupted"])(
+  "leaves an installation to settle after the chat %s",
+  async (status) => {
+    const ref = { environmentId, threadId: ThreadId.make("install") };
+    const atom = Atom.make({
+      projection: {
+        messages: [],
+        runtimeRequests: [],
+        runs: [{ id: "install", status, userMessageId: "mod" }],
+      },
+    });
+    using _detail = vi
+      .spyOn(environmentThreadDetails, "quietThreadAtom")
+      .mockReturnValue(atom as never);
+    source.mockReset().mockResolvedValue({ applied: true });
+    const close = observeSourceTurn(ref, "mod", "install");
+    await Promise.resolve();
+    close();
+    expect(source).not.toHaveBeenCalled();
+  },
+);
+
 it.each(["queued", "running", "question", "waiting"])(
   "stops only the phone's %s run, leaving other work alone",
   async (status) => {
@@ -824,7 +846,7 @@ it.each(["queued", "running", "question", "waiting"])(
       .mockReturnValue(atom as never);
     commands.mockClear();
     source.mockReset().mockResolvedValue({ applied: false });
-    const close = observeSourceTurn(ref, "phone", true);
+    const close = observeSourceTurn(ref, "phone", "phone");
     try {
       await vi.waitFor(() =>
         expect(commands).toHaveBeenCalledExactlyOnceWith(

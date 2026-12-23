@@ -64,9 +64,8 @@ export async function startPhoneEdit(_router: AnyRouter, request: unknown) {
       if (run && ["queued", "running", "preparing", "starting", "waiting"].includes(run.status))
         await interruptOwnedRun(ref, run);
     } else {
-      if (!input.mod)
-        registerBackgroundSourceThread(scopedThreadKey(ref), { messageId, appId: id });
-      observeSourceTurn(ref, messageId, true, true);
+      registerBackgroundSourceThread(scopedThreadKey(ref), { messageId, appId: id });
+      observeSourceTurn(ref, messageId, "recover");
     }
     return { threadId };
   }
@@ -160,7 +159,7 @@ export async function startPhoneEdit(_router: AnyRouter, request: unknown) {
     return fail("Couldn’t start this change.");
   const mod = input.mod;
   if (mod) {
-    const close = observeSourceTurn(ref, messageId, true);
+    const close = observeSourceTurn(ref, messageId, "install");
     void runModInstall(
       id,
       mod.id,
@@ -217,7 +216,7 @@ export async function startPhoneEdit(_router: AnyRouter, request: unknown) {
   });
   if (!view) return fail("Couldn’t attach the app.");
   registerBackgroundSourceThread(key, { messageId, appId: id });
-  const close = observeSourceTurn(ref, messageId, true);
+  const close = observeSourceTurn(ref, messageId, "phone");
   try {
     await modJobGateway.sendTurn(
       ref,

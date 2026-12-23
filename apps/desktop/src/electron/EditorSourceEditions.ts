@@ -2919,7 +2919,8 @@ export function createEditorSourceEditions(
         throw new Error("The reviewed patch or editor version changed.");
       const base = await loadBasePatches(spec, basePatchesDir(id));
       if (state.active.revision === spec.revision && state.active.basePatchDigest !== base.digest) {
-        if (phone) throw new Error("Update this app on your Mac."); // Never retarget an agent's reviewed snapshot. Undo and removal belong
+        if (phone) throw new Error("Update this app on your Mac.");
+        // Never retarget an agent's reviewed snapshot. Undo and removal belong
         // to the saved checkout, even after the user rolls back an update.
         if (addition && expectedOriginal !== (await checkout(state.active).snapshot()))
           throw new ReviewedError("draft-changed", "Your changes moved. Try again.");

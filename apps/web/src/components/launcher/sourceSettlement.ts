@@ -122,16 +122,21 @@ export async function interruptOwnedRun(ref: ScopedThreadRef, run: Orchestration
 export function observeLocalSourceTurn(thread: string, messageId: string) {
   const environmentId = appAtomRegistry.get(localEnvironmentIdAtom);
   if (environmentId)
-    return observeSourceTurn({ environmentId, threadId: ThreadId.make(thread) }, messageId, false);
+    return observeSourceTurn(
+      { environmentId, threadId: ThreadId.make(thread) },
+      messageId,
+      "local",
+    );
 }
 
 // Subscribe at dispatch or preparation, never when displaying history.
 export function observeSourceTurn(
   ref: ScopedThreadRef,
   messageId: string,
-  phone: boolean,
-  recover = false,
+  mode: "local" | "phone" | "recover" | "install",
 ) {
+  const phone = mode !== "local";
+  const recover = mode === "recover";
   const atom = environmentThreadDetails.quietThreadAtom(ref);
   const { threadId } = ref;
   let last: string | undefined;
@@ -145,7 +150,7 @@ export function observeSourceTurn(
   };
   const fail = () => {
     finish();
-    if (phone)
+    if (phone && mode !== "install")
       void phoneProgress(messageId, {
         threadId,
         state: "failed",
@@ -195,6 +200,9 @@ export function observeSourceTurn(
       }
       return;
     }
+    // The tool may time out while the installer still owns a live build.
+    // Only its result can finish a mod request.
+    if (mode === "install") return finish();
     unsubscribe();
     clearTimeout(timeout);
     if (run.status === "completed" && !recover)

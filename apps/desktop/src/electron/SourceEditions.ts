@@ -1097,7 +1097,8 @@ export function createSourceEditions(root: string, pin: string = t3Guest.revisio
       stockless: !!phone,
       publish: (old, next) =>
         publish(old, next, next.saved?.id !== old.saved?.id ? phone : undefined),
-      build: (tree, delta) => repo.build(tree, delta, resolved.mods),
+      build: (tree, delta) =>
+        repo.build(tree, delta, resolved.mods, phone ? change.signal : undefined),
       retire: (edition) => NodeFSP.rm(dir(edition), { recursive: true, force: true }),
     });
     const installed = (await read()).saved;

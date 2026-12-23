@@ -1,4 +1,4 @@
-import { uuidv4 } from "../../lib/uuid";
+import { usePhoneRequest, receivePhoneRequest } from "./usePhoneRequest";
 import { PhoneChangeSheet } from "./PhoneChangeSheet";
 import { useOpenEditor } from "../workspace-apps/useOpenEditor";
 
@@ -6,11 +6,10 @@ import type {
   DesktopHandoffReviewSummary,
   EnvironmentId,
   DesktopHandoffSnapshot,
-  PhoneRequestInput,
   DesktopHandoffReviewTargetKind,
 } from "@t3tools/contracts";
 import { T, useGT, Var } from "gt-react-native";
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { View } from "react-native";
 
 import { AppText as Text } from "../../components/ui/AppText";
@@ -19,7 +18,7 @@ import { AppArtwork } from "../workspace-apps/AppArtwork";
 import { SettingsSection } from "../settings/components/SettingsSection";
 import { MacHandoffDestinationBar } from "./MacHandoffDestinationBar";
 import { MacHandoffReviewSheet } from "./MacHandoffReviewSheet";
-import { useEditPhoneApp, useMacHandoff, usePairedMacs } from "./macHandoffState";
+import { useMacHandoff, usePairedMacs } from "./macHandoffState";
 
 interface ReviewSheetTarget {
   readonly targetKind: DesktopHandoffReviewTargetKind;
@@ -313,28 +312,20 @@ function PhoneMods({
   query: string;
 }) {
   const gt = useGT();
-  const run = useEditPhoneApp();
-  const [pending, setPending] = useState<PhoneRequestInput>();
-  const [error, setError] = useState<string>();
+  const key = "mods:" + environmentId;
+  const { item, start, confirm, cancel } = usePhoneRequest(key, environmentId);
+  const pending = item?.sending ? item.input : undefined;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Clear outstanding transport retries when the Mac pushes their records.
+  useEffect(() => {
+    for (const record of snapshot.phoneRequests ?? []) receivePhoneRequest(key, record);
+  }, [key, snapshot.phoneRequests]);
   const rows = snapshot.phoneMods?.filter(
     (m) =>
       (filter === "all" || filter === m.appId) &&
       [m.appName, m.name, m.description].some((t) => t.toLowerCase().includes(query)),
   );
   const setup = snapshot.phoneRequests?.find((r) => r.mod && r.state === "needs_setup");
-  const send = async (input: PhoneRequestInput) => {
-    if (pending) return;
-    setError(undefined);
-    setPending(input);
-    try {
-      const reply = await run({ environmentId, input });
-      if (reply._tag === "Failure") setError(gt`Couldn’t reach your Mac. Try again.`);
-      else if (reply.value.state === "failed" || reply.value.state === "busy")
-        setError(reply.value.reason ?? gt`Couldn’t start this change.`);
-    } finally {
-      setPending(undefined);
-    }
-  };
+  const error = item?.error;
   return (
     <>
       {snapshot.phoneRequestError || error ? (
@@ -346,14 +337,8 @@ function PhoneMods({
           app={setup.mod.appName}
           mac={mac}
           sending={!!pending}
-          confirm={() =>
-            void send({
-              action: "confirm",
-              requestId: setup.requestId,
-              digest: setup.setup!.digest,
-            })
-          }
-          cancel={() => void send({ action: "stop", requestId: setup.requestId })}
+          confirm={() => void confirm(setup)}
+          cancel={() => void cancel(setup.requestId)}
         />
       ) : null}
       {rows?.length ? (
@@ -392,7 +377,7 @@ function PhoneMods({
                     tone="secondary"
                     label={gt`Stop`}
                     disabled={!!pending}
-                    onPress={() => void send({ action: "stop", requestId: own.requestId })}
+                    onPress={() => void cancel(own.requestId)}
                   />
                 ) : (
                   <Button
@@ -413,13 +398,12 @@ function PhoneMods({
                       record?.state === "needs_setup"
                     }
                     onPress={() =>
-                      void send({
+                      void start({
                         action: mod.installed ? "undo" : "apply",
                         id: mod.appId,
                         modId: mod.id,
                         patchDigest: mod.patchDigest,
                         version: mod.version,
-                        requestId: uuidv4(),
                       })
                     }
                   />

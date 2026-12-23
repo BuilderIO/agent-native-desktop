@@ -786,6 +786,25 @@ describe("paired app requests", () => {
       assert.equal((await t.store.request(request, t.send)).state, "saved");
     assert.deepEqual(t.actions, ["check", "send"]);
   });
+  it("checks mod eligibility before consent and never recovers a lost install as a chat", async () => {
+    using t = fixture();
+    const row = await t.store.request(t.apply, async (input) => {
+      assert.equal(input.action, "check");
+      assert.deepEqual(input.mod, t.mod);
+      return { ready: true };
+    });
+    await t.store.request(
+      {
+        session: "a",
+        input: { action: "confirm", requestId: row.requestId, digest: row.setup!.digest },
+      },
+      t.send,
+    );
+    const restarted = t.open();
+    await restarted.start(async () => true, t.send);
+    assert.equal(restarted.snapshot()[0]?.request.state, "stopped");
+    assert.deepEqual(t.actions, ["send"]);
+  });
   it("refuses changed or wider mods before dispatch", async () => {
     for (const patch of [
       { access: "Files" },

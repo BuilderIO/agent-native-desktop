@@ -366,7 +366,8 @@ export function createPhoneRequests(
             arm(r);
             continue;
           }
-          if (!r.threadId) {
+          // A phone install is never resumed from the desktop job queue.
+          if (r.mod || !r.threadId) {
             update(r, { state: "stopped" });
             continue;
           }

@@ -4,7 +4,9 @@ import { useGT } from "gt-react-native";
 import { uuidv4 } from "../../lib/uuid";
 import { useEditPhoneApp } from "./macHandoffState";
 
-type Start = Omit<Extract<PhoneRequestInput, { id: string }>, "requestId">;
+type Start =
+  | Omit<Extract<PhoneRequestInput, { action: "edit" }>, "requestId">
+  | Omit<Extract<PhoneRequestInput, { modId: string }>, "requestId">;
 type Pending = {
   input: PhoneRequestInput;
   prompt?: string | undefined;
@@ -57,6 +59,7 @@ export function usePhoneRequest(
     if (pending.get(key) !== entry) return;
     if (reply?._tag === "Success") {
       if (onResult) onResult(reply.value);
+      else receivePhoneRequest(key, reply.value);
       if (pending.get(key) === entry) put(key, { ...entry, sending: false });
       return reply.value;
     }
@@ -69,11 +72,18 @@ export function usePhoneRequest(
   function start(next: Start) {
     const prior = pending.get(key)?.input;
     const same =
-      prior?.action === "edit" &&
+      prior?.action === next.action &&
       prior.id === next.id &&
       prior.version === next.version &&
-      prior.prompt === next.prompt;
-    return execute(same ? prior : { ...next, requestId: uuidv4() }, next.prompt);
+      (prior.action === "edit"
+        ? next.action === "edit" && prior.prompt === next.prompt
+        : next.action !== "edit" &&
+          prior.modId === next.modId &&
+          prior.patchDigest === next.patchDigest);
+    return execute(
+      same ? prior : { ...next, requestId: uuidv4() },
+      next.action === "edit" ? next.prompt : undefined,
+    );
   }
   return {
     item,

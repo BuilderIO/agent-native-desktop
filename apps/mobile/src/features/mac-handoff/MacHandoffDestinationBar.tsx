@@ -32,7 +32,8 @@ export function MacHandoffDestinationBar() {
     handoff.snapshot.lastRequest.requestId !== dismissedRequestId
       ? handoff.snapshot.lastRequest
       : undefined;
-  const visibleRequest = active ?? last;
+  const visibleRequest =
+    handoff.snapshot?.macOnly || handoff.snapshot?.phoneRequests ? undefined : (active ?? last);
 
   const statusLine =
     selectedDestination.availability === "ready"

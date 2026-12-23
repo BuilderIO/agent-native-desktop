@@ -8,7 +8,8 @@ import { MacHandoffModsSection } from "./MacHandoffModsSection";
 import type { MacHandoffController } from "./macHandoffState";
 import type { PairedMacDestination } from "./pairedMacs";
 
-vi.mock("../../lib/uuid", () => ({ uuidv4: () => "request" }));
+const nextId = vi.hoisted(() => vi.fn(() => "request"));
+vi.mock("../../lib/uuid", () => ({ uuidv4: nextId }));
 vi.mock("@react-navigation/native", () => ({ useNavigation: () => ({ navigate: vi.fn() }) }));
 vi.mock("../workspace-apps/useOpenEditor", () => ({ useOpenEditor: () => vi.fn() }));
 vi.mock("../workspace-apps/AppArtwork", () => ({ AppArtwork: () => null }));
@@ -195,7 +196,13 @@ describe("mac-handoff mobile components", () => {
       expect(
         Array.from(container.querySelectorAll("button")).filter((b) => b.textContent === "Apply"),
       ).toHaveLength(1);
+      mockState.send.mockResolvedValueOnce({ _tag: "Failure" });
+      nextId.mockClear();
       await act(async () => button("Apply")!.click());
+      expect(container.textContent).toContain("Couldn’t reach your Mac.");
+      await act(async () => button("Apply")!.click());
+      expect(nextId).toHaveBeenCalledTimes(1);
+      expect(mockState.send.mock.calls.at(-1)).toEqual(mockState.send.mock.calls.at(-2));
       expect(mockState.send).toHaveBeenCalledWith({
         environmentId: macId,
         input: {
