@@ -27,6 +27,8 @@ enum QaStep {
     CompileWindowCapture
     ReadReleaseLinks
     DownloadInstaller
+    ReadInstaller
+    HashInstaller
     VerifyDigest
     RunInstaller
     VerifyInstalledVersion
@@ -119,7 +121,6 @@ if ($Phase -ne 'Run') {
         foreach ($step in [Enum]::GetNames([QaStep])) {
             if (Test-Path "$root\$step.active") { Write-Host "FAIL - $step" }
         }
-        if (Test-Path "$root\policyDenied") { Write-Host 'Standard account denied browser policy creation' }
         if (Test-Path "$root\moved") { Write-Warning 'Latest differs from 0.2.2006. Used the archived public release.' }
         if (Test-Path "$root\disabled") { Write-Warning 'In-app updates disabled. Installer upgrade tested separately.' }
     }
@@ -147,8 +148,16 @@ function Install-Release($Version, $Digest) {
         curl.exe -fsSL --max-time 180 -o $file $url 2>$null
         if ($LASTEXITCODE -ne 0) { throw 'Download failed' }
     }
+    $stream = Step ReadInstaller { [IO.File]::OpenRead($file) }
+    try {
+        $actual = Step HashInstaller {
+            $sha = [Security.Cryptography.SHA256]::Create()
+            try { [BitConverter]::ToString($sha.ComputeHash($stream)).Replace('-', '') }
+            finally { $sha.Dispose() }
+        }
+    } finally { $stream.Dispose() }
     Step VerifyDigest {
-        if ((Get-FileHash $file).Hash -ne $Digest) { throw 'Download failed verification' }
+        if ($actual -ne $Digest) { throw 'Download failed verification' }
     }
     Step RunInstaller {
         $setup = Start-Process $file -ArgumentList '/S' -Wait -PassThru
@@ -285,14 +294,6 @@ public static class Capture {
 }
 '@
     }
-    # Check the old bootstrap's required right without changing the user's policy hive.
-    try {
-        $policies = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey('Software\Policies',
-            [Microsoft.Win32.RegistryKeyPermissionCheck]::ReadWriteSubTree,
-            [Security.AccessControl.RegistryRights]::CreateSubKey)
-        if ($policies) { $policies.Dispose() }
-    } catch [System.Security.SecurityException] { Mark policyDenied }
-      catch [System.UnauthorizedAccessException] { Mark policyDenied }
     try {
         Check 1 {
             $site = 'https://www.agent-native.com'
