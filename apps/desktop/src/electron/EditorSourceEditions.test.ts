@@ -3410,6 +3410,34 @@ it("keeps the running edition usable until the exact agent draft builds, then pe
   expect(await cold.activeDist(id)).toEqual(previous);
 });
 
+it("stops a phone editor build while keeping the unsaved patch", async () => {
+  await using tmp = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "phone-edit-"));
+  const fixture = await createTestHarness(tmp.path);
+  const id = "figcraft";
+  const control = new AbortController();
+  const phone = {
+    messageId: "phone",
+    signal: control.signal,
+    check: () => {},
+    authorize: async () => {},
+    saved: vi.fn(),
+  };
+  const mgr = fixture.makeManager(async (input) => {
+    control.abort(new Error("Stopped"));
+    input.signal?.throwIfAborted();
+    throw new Error("Build did not stop");
+  });
+  await mgr.ensureTools(id, async () => true);
+  const workspace = await mgr.prepare(id);
+  await NodeFSP.appendFile(
+    NodePath.join(workspace, "crates/ui-egui/src/menus.rs"),
+    "// phone edit\n",
+  );
+  const patch = await mgr.diff(id);
+  await expect(mgr.applyDraft(id, workspace, patch, undefined, phone)).rejects.toThrow("Stopped");
+  expect(phone.saved).not.toHaveBeenCalled();
+  expect(await mgr.diff(id)).toBe(patch);
+});
 async function addBundledPatch(root: string, file: string) {
   const bundled = NodePath.join(root, "patches", "004-bundled.patch");
   await NodeFSP.writeFile(

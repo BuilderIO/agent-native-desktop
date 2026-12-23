@@ -2,6 +2,7 @@ import { useGT } from "gt-react-native";
 import { useState, type ReactNode } from "react";
 import { Keyboard, Pressable, View } from "react-native";
 
+import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
 import { Button } from "../../components/ui/Button";
@@ -91,6 +92,35 @@ export function StoreRows(props: { readonly rows: ReadonlyArray<StoreRow> }) {
   );
 }
 
+function DetailAction(props: {
+  readonly label: string;
+  readonly onPress: () => void;
+  readonly destructive?: boolean;
+  readonly loading?: boolean;
+}) {
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={props.label}
+      accessibilityState={{ busy: !!props.loading, disabled: !!props.loading }}
+      disabled={props.loading}
+      className="min-h-10 flex-row items-center gap-2 active:opacity-70"
+      onPress={props.onPress}
+    >
+      <Text
+        className={
+          props.destructive
+            ? "shrink text-sm font-t3-medium text-danger-foreground"
+            : "shrink text-sm font-t3-medium text-primary-text"
+        }
+      >
+        {props.label}
+      </Text>
+      {props.loading ? <AppActivityIndicator colorClassName="accent-foreground-muted" /> : null}
+    </Pressable>
+  );
+}
+
 /** Where an app's copies are chosen, and everything else that is not opening it. */
 function AppDetails({
   app,
@@ -160,17 +190,11 @@ function AppDetails({
         />
       ) : null}
       {app.onHome ? (
-        <Button
-          size="compact"
-          tone="text"
-          label={gt`Remove from Home`}
-          onPress={() => void remove(app.id)}
-        />
+        <DetailAction label={gt`Remove from Home`} onPress={() => void remove(app.id)} />
       ) : null}
       {onDeleteData ? (
-        <Button
-          size="compact"
-          tone="text"
+        <DetailAction
+          destructive
           label={gt`Delete data`}
           loading={deleting}
           onPress={onDeleteData}
@@ -235,7 +259,9 @@ export function LauncherCatalog(props: {
       <View className="gap-4">
         <View className="items-center gap-2 py-4">
           <Text className="text-sm text-foreground-muted">{gt`Something went wrong.`}</Text>
-          <Button tone="secondary" label={gt`Try again`} onPress={reload} />
+          <View>
+            <Button tone="secondary" label={gt`Try again`} onPress={reload} />
+          </View>
         </View>
         {props.tab === "library" ? (
           <View className="-mx-1.5 flex-row flex-wrap">{props.children}</View>

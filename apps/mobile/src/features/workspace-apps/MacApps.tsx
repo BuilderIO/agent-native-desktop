@@ -44,7 +44,7 @@ export function AppPage(props: {
           <AppText className="text-center text-sm text-foreground-muted">{props.detail}</AppText>
         ) : null}
       </View>
-      {props.busy ? <ActivityIndicator /> : props.children}
+      {props.busy ? <ActivityIndicator /> : props.children ? <View>{props.children}</View> : null}
     </View>
   );
 }
@@ -241,13 +241,14 @@ export function MacAppView({
   const reopen = useStableCallback(() => setLaunch(null));
   const records = handoff.snapshot?.phoneRequests;
   const requestError = handoff.snapshot?.phoneRequestError;
-  const unavailable =
-    requestError ??
-    (online && handoff.snapshot && !records
-      ? allowed
-        ? gt`Update the Mac app to edit.`
-        : gt`Edit on your Mac.`
-      : undefined);
+  const unavailable = !(current ?? app).canEdit
+    ? undefined
+    : (requestError ??
+      (online && handoff.snapshot && !records
+        ? allowed
+          ? gt`Update the Mac app to edit.`
+          : gt`Edit on your Mac.`
+        : undefined));
   const change = records?.find((r) => r.id === app.id);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- The dock and drawer follow the mounted app and its Mac subscription.
   useEffect(() => {

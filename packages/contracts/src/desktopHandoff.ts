@@ -161,7 +161,6 @@ export const EditPhoneApp = Schema.Struct({
 export type EditPhoneApp = typeof EditPhoneApp.Type;
 export const PhoneAppChat = Schema.Struct({
   threadId: TrimmedNonEmptyString,
-  messageId: Schema.optionalKey(TrimmedNonEmptyString),
 });
 export type PhoneAppChat = typeof PhoneAppChat.Type;
 
@@ -239,7 +238,7 @@ export const PhoneDispatch = Schema.Struct({
   mod: Schema.optionalKey(PhoneMod),
   ...EditPhoneApp.fields,
   messageId: TrimmedNonEmptyString,
-  action: Schema.Literals(["send", "recover", "stop"]),
+  action: Schema.Literals(["check", "send", "recover", "stop"]),
 });
 export type PhoneDispatch = typeof PhoneDispatch.Type;
 export const ClosePhoneApp = Schema.Struct({ launchId: TrimmedNonEmptyString });
@@ -349,7 +348,6 @@ export const DesktopHandoffStatusReport = Schema.Struct({
   queryId: Schema.optionalKey(TrimmedNonEmptyString),
   snapshot: DesktopHandoffSnapshot,
   opened: Schema.optionalKey(Schema.Boolean),
-  chat: Schema.optionalKey(PhoneAppChat),
   phoneResult: Schema.optionalKey(PhoneRequest),
 
   requests: Schema.optionalKey(

@@ -375,6 +375,8 @@ export default defineConfig({
       "apps/mobile-nitro/Modules/T3Highlights/lexer/Vendor/**",
       "apps/mobile-nitro/Modules/T3Highlights/lexer/generated/**",
       "*.icon/**",
+      // Bytes are pinned by SHA-256 in the folder's manifest.
+      "apps/server/precision-model/**",
     ],
     sortPackageJson: {},
     overrides: [

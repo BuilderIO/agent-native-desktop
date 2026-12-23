@@ -11941,11 +11941,7 @@
   "5cfe84c84ebab779": ["Conectar con ", ["environment"]],
   "847a9bad1aea0202": "Conectar Mac",
   "e1cdc6dc6cf969d1": "Pegar enlace",
-  "063bcb497a48e505": [
-    "Crea un código de emparejamiento en ",
-    ["environment"],
-    ", en sus Ajustes → Compartir y acceso o con `t3 auth pairing create`, e introdúcelo aquí."
-  ],
+  "fe6826d61a87f949": "En tu Mac, abre Ajustes → Compartir y acceso → Vincular móvil (QR).",
   "bd1a0d4b7f1a6eee": "Toca para escanear QR",
   "230a7de3117292db": "O usa el relay gestionado",
   "5883004554464d02": "Cerrar entornos",

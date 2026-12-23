@@ -19,7 +19,6 @@ import { useGT, useMessages } from "gt-react-native";
 
 import type { ComposerEditorSelection } from "../../components/ComposerEditor";
 import { ComposerActionButton } from "../../components/ComposerToolbar";
-import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
 import { Button } from "../../components/ui/Button";
@@ -202,7 +201,7 @@ export function AgentNativeBottomRow() {
   const signedIn = isMacEditSurface ? true : chat.auth === "signed-in";
   const editSending = isMacEditSurface && edit.sending;
   const editWorking = isMacEditSurface && edit.working;
-  const running = isMacEditSurface ? editWorking : chat.running;
+  const running = isMacEditSurface ? editWorking || editSending : chat.running;
   const canStopMacEdit = !!macTarget?.online;
   const updateReady = macTarget?.updateReady;
   const savedBanner =
@@ -494,8 +493,14 @@ export function AgentNativeBottomRow() {
               <ComposerEditor
                 ref={editorRef}
                 multiline
-                value={text}
-                readOnly={!signedIn || voiceInput.freezesEditor || editSending}
+                value={
+                  isMacEditSurface && (running || editSession?.state === "needs_setup") ? "" : text
+                }
+                readOnly={
+                  !signedIn ||
+                  voiceInput.freezesEditor ||
+                  (isMacEditSurface && (running || editSession?.state === "needs_setup"))
+                }
                 placeholder={placeholder}
                 onChangeText={(value) => setComposerDraftText(draftKey, value)}
                 onSelectionChange={(next) => setSelection(next)}
@@ -533,16 +538,7 @@ export function AgentNativeBottomRow() {
             onCancel={cancelVoice}
           />
         ) : null}
-        {editSending && !editWorking ? (
-          <ComposerActionButton
-            accessibilityLabel={gt`Sending…`}
-            iconNode={
-              <AppActivityIndicator size="small" colorClassName="accent-primary-foreground" />
-            }
-            variant="primary"
-            disabled
-          />
-        ) : running && (isMacEditSurface || !hasText) && (!isMacEditSurface || canStopMacEdit) ? (
+        {running && (isMacEditSurface || !hasText) && (!isMacEditSurface || canStopMacEdit) ? (
           <ComposerActionButton
             accessibilityLabel={gt`Stop agent`}
             icon="stop.fill"

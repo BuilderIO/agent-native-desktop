@@ -10,6 +10,7 @@ import { createSourceEditions } from "./SourceEditions.ts";
 
 const fixture = vi.hoisted(() => ({
   origin: "",
+  command: vi.fn<() => string | undefined>(),
   beforeBuild: vi.fn(async () => {}),
   hasGit: vi.fn(async () => true),
 }));
@@ -21,7 +22,12 @@ vi.mock("./T3BuildTools.ts", async (importOriginal) => ({
     command: async (program: string) => {
       if (program.endsWith("/.bin/vp")) await fixture.beforeBuild();
       return {
-        program: program === "pnpm" ? NodePath.join(fixture.origin, "fixture-pnpm") : program,
+        program:
+          program === "pnpm"
+            ? NodePath.join(fixture.origin, "fixture-pnpm")
+            : program.endsWith("/.bin/vp")
+              ? (fixture.command() ?? program)
+              : program,
         env,
       };
     },
@@ -765,6 +771,52 @@ it("isolates an adaptation until the exact suggestion is reviewed and rejects ed
   } finally {
     await NodeFSP.rm(candidate.workspace, { recursive: true, force: true });
   }
+});
+
+it("stops a phone build and keeps rejected changes out of history", async () => {
+  await using root = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "phone-save-"));
+  const { engine, cwd, css } = await setup(root.path);
+  await NodeFSP.appendFile(css, "body {color:red;}\n");
+  const patch = await engine.diff();
+  const bin = NodePath.join(root.path, "builder");
+  fixture.command.mockReturnValueOnce(bin);
+  const pid = NodePath.join(root.path, "child.pid");
+  await NodeFSP.writeFile(
+    bin,
+    "#!/bin/sh\nsleep 15 &\necho $! > " + JSON.stringify(pid) + "\nwait\n",
+    { mode: 0o755 },
+  );
+  const control = new AbortController();
+  const phone = {
+    messageId: "phone",
+    signal: control.signal,
+    check: () => {},
+    authorize: async () => {
+      throw new Error("Access ended");
+    },
+    saved: vi.fn(),
+  };
+  const stopped = engine.applyDraft(cwd, patch, phone).catch((e: unknown) => e);
+  try {
+    await vi.waitFor(async () => expect(await NodeFSP.readFile(pid, "utf8")).toMatch(/^\d+/), {
+      timeout: 5000,
+    });
+  } finally {
+    control.abort(new Error("Stopped"));
+  }
+  expect(await stopped).toMatchObject({ message: "Stopped" });
+  const child = Number(await NodeFSP.readFile(pid, "utf8"));
+  await vi.waitFor(() => expect(() => process.kill(child, 0)).toThrow());
+  await NodeFSP.unlink(pid);
+  await NodeFSP.unlink(bin);
+  const apply = () =>
+    engine.applyDraft(cwd, patch, { ...phone, signal: new AbortController().signal });
+  await expect(apply()).rejects.toThrow("Access ended");
+  expect(await engine.current()).toBeUndefined();
+  expect(phone.saved).not.toHaveBeenCalled();
+  const history = await NodeFSP.readdir(NodePath.join(root.path, "history")).catch(() => []);
+  expect(history).toEqual([]);
+  expect(await engine.diff()).toBe(patch);
 });
 
 async function interruptedInstall(root: string) {

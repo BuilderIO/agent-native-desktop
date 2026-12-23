@@ -3371,8 +3371,10 @@ export function createEditorSourceEditions(
       }
       let candidate: Edition | undefined;
       try {
-        candidate = await trackJob("preview", () =>
-          active.build(before, personal ? undefined : latest, adapted),
+        candidate = await trackJob(
+          "preview",
+          () => active.build(before, personal ? undefined : latest, adapted),
+          phone?.signal,
         );
         if (applyWorkspace !== undefined) {
           await verify(candidate);
@@ -3452,10 +3454,13 @@ export function createEditorSourceEditions(
     }
     async function keep(state: State, shown: Edition, phone?: PhoneCommit) {
       const active = checkout(state.active);
-      // Recorded before the version is committed: a kept change is never missing from history.
-      const kind = await history.keeping(shown.id, state.saved?.id).catch(() => "edit" as const);
-      // A partial write mixed with newer edits must remain private to this workspace.
-      await remember(shown, state.active, state.pendingDraft ? "reviewed" : kind);
+      // A cancelled phone save must not leave an entry or consume the staged marker.
+      const record = async () => {
+        const kind = await history.keeping(shown.id, state.saved?.id).catch(() => "edit" as const);
+        // A partial write mixed with newer edits must remain private to this workspace.
+        await remember(shown, state.active, state.pendingDraft ? "reviewed" : kind);
+      };
+      if (!phone) await record();
       checkpointTitle ??= checkpointTitleForPatch(
         await NodeFSP.readFile(paths.delta(shown), "utf8").catch(() => ""),
       );
@@ -3470,6 +3475,7 @@ export function createEditorSourceEditions(
         },
         { phone },
       );
+      if (phone) await record();
       await history.unstage().catch(() => undefined);
       await refresh(active.workspace);
     }

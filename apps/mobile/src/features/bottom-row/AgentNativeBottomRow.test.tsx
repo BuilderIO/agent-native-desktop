@@ -907,7 +907,9 @@ it("keeps a busy phone edit, retries the latest words and hides editing for olde
   function Dock() {
     const hook = usePhoneEditor(url);
     return hook.editable ? (
-      <button onClick={() => void hook.send()}>Send</button>
+      <button onClick={() => void (hook.sending ? hook.cancel() : hook.send())}>
+        {hook.sending ? "Stop" : hook.canRetry ? "Try again" : "Send"}
+      </button>
     ) : (
       <span>{hook.error}</span>
     );
@@ -946,6 +948,38 @@ it("keeps a busy phone edit, retries the latest words and hides editing for olde
       expect.objectContaining({ input: expect.objectContaining({ prompt: "Latest" }) }),
     );
     expect(mockDraftText).toBe("Latest");
+    const publish = (state: "working" | "failed" | "stopped" | "saved") =>
+      act(() => {
+        clear();
+        clear = registerPhoneEditorTarget(url, { ...target, request: { ...request, state } });
+      });
+    const late = Promise.withResolvers<unknown>();
+    phoneSend
+      .mockReturnValueOnce(late.promise)
+      .mockResolvedValueOnce({ _tag: "Success", value: { ...request, state: "stopped" } });
+    const tap = () => act(async () => container.querySelector("button")!.click());
+    await tap();
+    expect(container.textContent).toBe("Stop");
+    await tap();
+    expect(phoneSend).toHaveBeenLastCalledWith(
+      expect.objectContaining({ input: { action: "stop", requestId: request.requestId } }),
+    );
+    publish("stopped");
+    await act(async () =>
+      late.resolve({ _tag: "Success", value: { ...request, state: "working" } }),
+    );
+    expect(mockDraftText).toBe("Latest");
+    expect(container.textContent).toBe("Try again");
+    phoneSend.mockResolvedValue({ _tag: "Success", value: { ...request, state: "working" } });
+    await tap();
+    publish("working");
+    expect(mockDraftText).toBe("Latest");
+    publish("failed");
+    expect(container.textContent).toBe("Try again");
+    await tap();
+    publish("working");
+    publish("saved");
+    expect(mockDraftText).toBe("");
   } finally {
     act(() => root.unmount());
     clear();

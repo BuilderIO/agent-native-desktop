@@ -1,0 +1,308 @@
+# Windows PowerShell runs the UI driver inside a fresh standard user's profile.
+param([Parameter(Mandatory)][ValidateSet('Start','Run','Results')][string]$Phase)
+$ErrorActionPreference = 'Stop'
+$ProgressPreference = 'SilentlyContinue'
+$root = 'C:\ProgramData\DesktopQA'
+$user = 'Desktop QA'
+$checks = @(
+    'Standard user with a space in the profile path',
+    'Public download page and Windows manifest',
+    'Install verified public v0.2.2006',
+    'First launch and measured 150 percent Chromium scale',
+    'Desktop waits for ChatGPT and a new browser window opens',
+    'Cancel and continue without AI',
+    'Find StackEdit in Store',
+    'Open StackEdit',
+    'Enable Check anchors and open its report',
+    'Clean quit',
+    'Reopen without onboarding',
+    'Inspect update control in About',
+    'Upgrade to public v0.2.2007 and reopen',
+    'Uninstall and remove program files'
+)
+
+function Wait-For([scriptblock]$Probe, $Seconds = 30) {
+    $end = [DateTime]::UtcNow.AddSeconds($Seconds)
+    do {
+        $value = & $Probe
+        if ($value) { return $value }
+        Start-Sleep -Milliseconds 400
+    } while ([DateTime]::UtcNow -lt $end)
+    throw 'Expected state was not reached'
+}
+
+if ($Phase -ne 'Run') {
+    if ($env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or
+        $env:GITHUB_EVENT_NAME -ne 'workflow_dispatch' -or (Get-CimInstance Win32_OperatingSystem).Caption -notmatch 'Server 2025') {
+        throw 'Requires a manual hosted Server 2025 run'
+    }
+    if ($Phase -eq 'Start') {
+        New-Item -Type Directory $root | Out-Null
+        Copy-Item $PSCommandPath "$root\qa.ps1"
+        # Never pass local account material in arguments, environment variables or files.
+        $key = [Security.SecureString]::new()
+        try {
+            foreach ($c in ('Aa1!' + [Convert]::ToHexString([Security.Cryptography.RandomNumberGenerator]::GetBytes(32))).ToCharArray()) {
+                $key.AppendChar($c)
+            }
+            $account = New-LocalUser -Name $user -Password $key
+            Add-LocalGroupMember -SID S-1-5-32-545 -Member $account
+            $acl = Get-Acl $root
+            $acl.AddAccessRule([Security.AccessControl.FileSystemAccessRule]::new($account.SID,'Modify','ContainerInherit,ObjectInherit','None','Allow'))
+            Set-Acl $root $acl
+            $login = [pscredential]::new("$env:COMPUTERNAME\$user",$key)
+            $worker = Start-Process powershell.exe -Credential $login -LoadUserProfile -WorkingDirectory $root -WindowStyle Hidden -PassThru -ArgumentList "-NoProfile -NonInteractive -STA -ExecutionPolicy Bypass -File $root\qa.ps1 Run"
+        } finally { $key.Dispose() }
+        Wait-For { $worker.HasExited -or (Test-Path "$root\ready") } 360 | Out-Null
+        if (!(Test-Path "$root\ready")) { throw 'First launch failed' }
+        return
+    }
+    try {
+        if (Test-Path "$root\ready") { Wait-For { Test-Path "$root\done" } 900 | Out-Null }
+    } finally {
+        # Only predefined labels cross the account boundary, even on failure.
+        $failed = !(Test-Path "$root\done")
+        for ($i = 0; $i -lt $checks.Count; $i++) {
+            $state = if (Test-Path "$root\$i.pass") { 'PASS' }
+                elseif (Test-Path "$root\$i.gated") { 'SKIP (requires AI)' }
+                elseif (Test-Path "$root\$i.absent") { 'SKIP (unavailable)' }
+                elseif (Test-Path "$root\$i.started") { $failed = $true; 'FAIL' }
+                else { $failed = $true; 'NOT RUN' }
+            "$state - $($checks[$i])" | Tee-Object -FilePath $env:GITHUB_STEP_SUMMARY -Append
+        }
+        if (Test-Path "$root\moved") { Write-Warning 'Latest differs from 0.2.2006. Used the archived public release.' }
+        if (Test-Path "$root\disabled") { Write-Warning 'In-app updates disabled. Installer upgrade tested separately.' }
+    }
+    if ($failed) { throw 'Incomplete Windows installer QA' }
+    return
+}
+
+function Mark($Name) { New-Item -Type File -Path "$root\$Name" -Force | Out-Null }
+function Check($Index, [scriptblock]$Test) {
+    Mark "$Index.started"
+    & $Test
+    Mark "$Index.pass"
+}
+
+function Install-Release($Version, $Digest) {
+    $base = 'https://github.com/BuilderIO/agent-native-desktop-releases/releases'
+    $name = "Agent-Native-$Version-x64.exe"
+    $url = "$base/download/v$Version/$name"
+    $assets = Invoke-WebRequest -UseBasicParsing "$base/expanded_assets/v$Version"
+    if ($assets.Links.href -notcontains ([uri]$url).AbsolutePath) { throw 'Missing public link' }
+    $file = "$root\$name"
+    curl.exe -fsSL --max-time 180 -o $file $url 2>$null
+    if ($LASTEXITCODE -ne 0 -or (Get-FileHash $file).Hash -ne $Digest) { throw 'Download failed verification' }
+    $setup = Start-Process $file -ArgumentList '/S' -Wait -PassThru
+    if ($setup.ExitCode -ne 0) { throw 'Installer failed' }
+    $app = @(Get-ChildItem "$env:LOCALAPPDATA\Programs" -Recurse -Filter Agent-Native.exe)
+    if ($app.Count -ne 1 -or $app[0].VersionInfo.FileVersion.Split('.')[0..2] -join '.' -ne $Version) { throw 'Wrong installed version' }
+    $script:exe = $app[0].FullName
+}
+
+function Start-Desktop($Scale = '1.5') {
+    $script:desktop = Start-Process $exe -ArgumentList "--force-renderer-accessibility --force-device-scale-factor=$Scale" -PassThru
+    Wait-For { $desktop.Refresh(); $desktop.MainWindowHandle -ne 0 } 90 | Out-Null
+    $script:window = [Windows.Automation.AutomationElement]::FromHandle($desktop.MainWindowHandle)
+}
+
+function Close-Desktop {
+    if (!$desktop.CloseMainWindow() -or !$desktop.WaitForExit(30000) -or $desktop.ExitCode -ne 0) { throw 'Unclean exit' }
+}
+
+function Find-Control($Pattern, $Role = '') {
+    $condition = [Windows.Automation.Condition]::TrueCondition
+    if ($Role) {
+        $condition = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::ControlTypeProperty,[Windows.Automation.ControlType]::$Role)
+    }
+    foreach ($item in $window.FindAll([Windows.Automation.TreeScope]::Descendants,$condition)) {
+        try {
+            if ($item.Current.Name -match $Pattern -and !$item.Current.IsOffscreen) { return $item }
+        } catch [Windows.Automation.ElementNotAvailableException] {}
+    }
+}
+
+function Press-Control($Pattern, $Role = 'Button') {
+    $item = Wait-For { Find-Control $Pattern $Role }
+    if (!$item.Current.IsEnabled) { throw 'Control disabled' }
+    if ($Role -eq 'TabItem') { $item.GetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern).Select() }
+    else { $item.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke() }
+}
+
+function Send-Keys($Keys) {
+    [Capture]::SetForegroundWindow($desktop.MainWindowHandle) | Out-Null
+    if ([Capture]::GetForegroundWindow() -ne $desktop.MainWindowHandle) { throw 'Wrong foreground window' }
+    [Windows.Forms.SendKeys]::SendWait($Keys)
+}
+
+function Save-Welcome {
+    # Print only this window, before any auth action. Never sample the desktop or an error screen.
+    if (Find-Control 'https?://|password|token|secret|@|[A-Za-z0-9_-]{32,}') { throw 'Unexpected onboarding content' }
+    $bounds = $window.Current.BoundingRectangle
+    $image = [Drawing.Bitmap]::new([int]$bounds.Width,[int]$bounds.Height)
+    $graphics = [Drawing.Graphics]::FromImage($image)
+    $dc = $graphics.GetHdc()
+    try {
+        if (![Capture]::PrintWindow($desktop.MainWindowHandle,$dc,2)) { throw 'Window capture failed' }
+    } finally { $graphics.ReleaseHdc($dc); $graphics.Dispose() }
+    try {
+        $colors = @{}
+        for ($y=0; $y -lt $image.Height; $y+=9) {
+            for ($x=0; $x -lt $image.Width; $x+=9) { $colors[$image.GetPixel($x,$y).ToArgb()] = 1 }
+        }
+        if ($colors.Count -lt 12) { throw 'Blank capture' }
+        $image.Save("$root\welcome.png",[Drawing.Imaging.ImageFormat]::Png)
+        Mark ready
+    } finally { $image.Dispose() }
+}
+
+function Browser-Windows {
+    Get-Process -Name msedge,chrome,firefox -ErrorAction SilentlyContinue |
+        Where-Object { $_.MainWindowHandle -ne 0 -and $_.SessionId -eq $desktop.SessionId } |
+        ForEach-Object { $_.MainWindowHandle.ToInt64() }
+}
+
+function Test-Store {
+    Check 6 {
+        Press-Control '^Store$'
+        Press-Control '^Apps$' TabItem
+        $search = Wait-For { Find-Control 'Search|^$' Edit }
+        $search.SetFocus()
+        Send-Keys '^aStackEdit'
+        Wait-For { Find-Control '^(Get|Open) StackEdit$' Button } | Out-Null
+    }
+    Mark '7.started'
+    if (Find-Control '^Get StackEdit$' Button) { Press-Control '^Get StackEdit$' }
+    $gate = '^Connect AI|^Connect an AI provider|^ChatGPT\b'
+    Wait-For { Find-Control "$gate|^Open StackEdit$|^StackEdit$" Button } 180 | Out-Null
+    if (Find-Control $gate) { Mark '7.gated'; Mark '8.gated'; return }
+    if (Find-Control '^Open StackEdit$' Button) { Press-Control '^Open StackEdit$' }
+    Wait-For { Find-Control 'StackEdit' Document } 90 | Out-Null
+    Mark '7.pass'
+    Mark '8.started'
+    Press-Control '^Mods$'
+    Wait-For { Find-Control '^Get |^Manage |^No mods' } | Out-Null
+    if (!(Find-Control '^(Get|Manage) Check anchors$' Button)) { Mark '8.absent'; return }
+    if (Find-Control '^Get Check anchors$' Button) { Press-Control '^Get Check anchors$' }
+    Wait-For { Find-Control "$gate|^Manage Check anchors$" } 90 | Out-Null
+    if (Find-Control $gate) { Mark '8.gated'; return }
+    Press-Control '^(Go to app|StackEdit)$'
+    $editor = Wait-For { Find-Control 'StackEdit' Document }
+    $editor.SetFocus()
+    Send-Keys '^%k'
+    Wait-For { Find-Control '^Check anchors$' Text } | Out-Null
+    Mark '8.pass'
+}
+
+try {
+    Check 0 {
+        $env:USERPROFILE = [Environment]::GetFolderPath('UserProfile')
+        $env:LOCALAPPDATA = [Environment]::GetFolderPath('LocalApplicationData')
+        $env:APPDATA = [Environment]::GetFolderPath('ApplicationData')
+        $env:TEMP = $env:TMP = "$env:LOCALAPPDATA\Temp"
+        New-Item -Type Directory -Force $env:TEMP | Out-Null
+        $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
+        if ($identity.Name -ne "$env:COMPUTERNAME\$user" -or
+            $identity.Groups.Value -contains 'S-1-5-32-544' -or
+            [Environment]::GetFolderPath('UserProfile') -notlike "*\$user") { throw 'Unexpected profile' }
+    }
+    Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes,System.Windows.Forms,System.Drawing
+    Add-Type @'
+using System;
+using System.Runtime.InteropServices;
+public static class Capture {
+    [DllImport("user32.dll")] public static extern bool PrintWindow(IntPtr window, IntPtr dc, uint flags);
+    [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr window);
+    [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+}
+'@
+    foreach ($policy in @('Microsoft\Edge','Google\Chrome')) {
+        $path = "HKCU:\Software\Policies\$policy"
+        New-Item $path -Force | Out-Null
+        $mode = if ($policy -like '*Edge') { 'InPrivateModeAvailability' } else { 'IncognitoModeAvailability' }
+        New-ItemProperty $path $mode -PropertyType DWord -Value 2 -Force | Out-Null
+        New-ItemProperty $path SavingBrowserHistoryDisabled -PropertyType DWord -Value 1 -Force | Out-Null
+    }
+    try {
+        Check 1 {
+            $site = 'https://www.agent-native.com'
+            $page = Invoke-WebRequest -UseBasicParsing "$site/download/"
+            $manifest = Invoke-RestMethod "$site/api/desktop-latest.json"
+            $link = ($manifest.assets | Where-Object kind -eq 'windows-x64').url
+            if (!$page.Content.Contains('id="windows"') -or !$link) { throw 'Missing Windows download' }
+            if ($link -notlike '*/v0.2.2006/Agent-Native-0.2.2006-x64.exe') { Mark moved }
+        }
+    } catch {}
+    Check 2 { Install-Release '0.2.2006' '0c9960898cdd7bbbe38ff2ad1ff5ea88e5a08f9e9562be7842cc03b4e3226c06' }
+    try { Check 3 {
+        Start-Desktop
+        $scaled = Wait-For { Find-Control '^ChatGPT\b' Button } 90
+        $height = $scaled.Current.BoundingRectangle.Height
+        Save-Welcome
+        # A registry write cannot change the runner's active Windows session DPI.
+        Close-Desktop
+        Start-Desktop '1'
+        $normal = Wait-For { Find-Control '^ChatGPT\b' Button } 90
+        $ratio = $height / $normal.Current.BoundingRectangle.Height
+        Close-Desktop
+        Start-Desktop
+        Wait-For { Find-Control '^ChatGPT\b' Button } 90 | Out-Null
+        if ([Math]::Abs($ratio - 1.5) -gt 0.05) { throw 'Unexpected scale' }
+    } } catch { if (!$desktop -or $desktop.HasExited) { throw } }
+    try {
+        Check 4 {
+            $before = @(Browser-Windows)
+            Press-Control '^ChatGPT\b'
+            Wait-For { Find-Control '^Complete sign-in in your browser\.$' } 180 | Out-Null
+            Wait-For { Browser-Windows | Where-Object { $_ -notin $before } } | Out-Null
+            if (!(Find-Control '^Complete sign-in in your browser\.$') -or !(Find-Control '^Open sign-in page$' Button)) { throw 'No longer waiting' }
+        }
+    } catch {}
+    try {
+        Check 5 {
+            Press-Control '^(Cancel|Choose another plan|Back)$'
+            Press-Control '^(Continue without AI|Explore without AI|Browse the Store)$'
+            Wait-For { Find-Control '^Store$' Button } | Out-Null
+        }
+        Test-Store
+    } catch {}
+    Check 9 { Close-Desktop }
+    Check 10 {
+        Start-Desktop
+        Wait-For { Find-Control '^(My Apps|Store)$' Button } 90 | Out-Null
+    }
+    try {
+        Check 11 {
+            Send-Keys '^,'
+            Press-Control '^About$'
+            $update = Wait-For { Find-Control '^(Check for Updates|Up to Date|Download|Restart now)$' Button }
+            if (!$update.Current.IsEnabled) { Mark disabled }
+            elseif ($update.Current.Name -eq 'Check for Updates') {
+                Press-Control '^Check for Updates$'
+                Wait-For { Find-Control '^(Up to Date|Download|Restart now|Downloading.*)$' Button } | Out-Null
+            }
+        }
+    } catch {}
+    Close-Desktop
+    Check 12 {
+        Install-Release '0.2.2007' 'ad45088d3fb02aae53a58e7d1dcd56568f190ca70038152a25d33cb112c5524a'
+        Start-Desktop
+        Wait-For { Find-Control '^(My Apps|Store)$' Button } 90 | Out-Null
+        Close-Desktop
+    }
+} catch {
+    # Never forward application, browser, HTTP or exception text to the runner.
+} finally {
+    if ($desktop -and !$desktop.HasExited) { $desktop.Kill(); $desktop.WaitForExit(10000) | Out-Null }
+    if ($exe) {
+        try {
+            Check 13 {
+                $dir = Split-Path $exe
+                $remove = Start-Process "$dir\Uninstall Agent-Native.exe" -ArgumentList '/S' -PassThru -Wait
+                if ($remove.ExitCode -ne 0) { throw 'Uninstall failed' }
+                Wait-For { !(Test-Path $dir) } 60 | Out-Null
+            }
+        } catch {}
+    }
+    Mark done
+}

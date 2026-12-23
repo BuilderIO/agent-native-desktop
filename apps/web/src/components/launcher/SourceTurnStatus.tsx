@@ -138,30 +138,40 @@ function SourceResult({
     digest: string | null;
     detail?: string;
   }>();
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Check the managed workspace once when its run settles. Ignore late results after navigation.
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Follow the checkout at settlement and after Save or Discard while chat stays mounted.
   useEffect(() => {
-    let current = true;
-    void source({ action: "sourceDraft", id, workspace }).then(
-      (result) => {
-        if (current) {
-          setCheck({ digest: result.draftDigest ?? null });
-          if (result.hasProposal || result.proposalStamp) {
-            const changed =
-              baseline?.digest != null &&
-              result.proposalStamp &&
-              baseline.stamp !== result.proposalStamp;
-            showProposal(changed ? "changed" : "existing");
-            if (changed && !failed && (!baseline.prepared || baseline.listingRequested))
-              showModListing(workspace, messageId, baseline.prepared ? id : undefined);
+    let latest = 0;
+    const refresh = () => {
+      const read = ++latest;
+      void source({ action: "sourceDraft", id, workspace }).then(
+        (result) => {
+          if (latest === read) {
+            setCheck({ digest: result.draftDigest ?? null });
+            if (result.hasProposal || result.proposalStamp) {
+              const changed =
+                baseline?.digest != null &&
+                result.proposalStamp &&
+                baseline.stamp !== result.proposalStamp;
+              showProposal(changed ? "changed" : "existing");
+              if (changed && !failed && (!baseline.prepared || baseline.listingRequested))
+                showModListing(workspace, messageId, baseline.prepared ? id : undefined);
+            }
           }
-        }
-      },
-      (error) => {
-        if (current) setCheck({ digest: null, detail: formatLauncherError(error, "") });
-      },
-    );
+        },
+        (error) => {
+          if (latest === read) setCheck({ digest: null, detail: formatLauncherError(error, "") });
+        },
+      );
+    };
+    refresh();
+    if (baseline && !baseline.listingRequested) {
+      window.addEventListener("launcher-mods-changed", refresh);
+      window.addEventListener("launcher-source-updated", refresh);
+    }
     return () => {
-      current = false;
+      latest++;
+      window.removeEventListener("launcher-mods-changed", refresh);
+      window.removeEventListener("launcher-source-updated", refresh);
     };
   }, [id, workspace, messageId, baseline, failed]);
 
@@ -181,7 +191,13 @@ function SourceResult({
     !!after &&
     after === baseline?.finalDigest &&
     proposal !== "changed";
-  const showReceipt = completed && !failed && !baseline?.listingRequested && receipt !== undefined;
+  const showReceipt =
+    completed &&
+    !failed &&
+    !baseline?.listingRequested &&
+    receipt !== undefined &&
+    (receipt.status !== "refused" ||
+      (!!after && after === receipt.digest && proposal !== "changed"));
   const edit =
     canReview &&
     before === "" &&

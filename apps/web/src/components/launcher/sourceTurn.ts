@@ -54,11 +54,11 @@ const baselines = new Map<
 // still clear non-background prepared checkouts.
 const preparedCheckouts = new Map<
   string,
-  { workspace: string; thread: string | undefined; background?: boolean }
+  { appId: string; workspace: string; background: boolean }
 >();
-subscribeActiveEditor(() => {
+subscribeActiveEditor((active) => {
   for (const [key, entry] of preparedCheckouts) {
-    if (!entry.background && (!entry.thread || !backgroundOwners.has(entry.thread))) {
+    if (!entry.background && entry.appId !== active) {
       preparedCheckouts.delete(key);
     }
   }
@@ -89,10 +89,6 @@ export function clearBackgroundSourceThread(threadKey: string, messageId?: strin
   backgroundOwners.delete(threadKey);
   const threadId = parseScopedThreadKey(threadKey)?.threadId;
   preparedCheckouts.delete(checkoutKey(existing.appId, threadId));
-}
-
-export function backgroundSourceOwner(threadKey: string): BackgroundSourceOwner | undefined {
-  return backgroundOwners.get(threadKey);
 }
 
 export function isBackgroundSourceTurn(
@@ -165,8 +161,11 @@ export async function rememberSourceDraft(
   const checkout = fromSource || !followUp ? workspace : followUp;
   const prepared = !!preparedApp || (!fromSource && !!followUp);
   if (preparedApp) {
-    preparedCheckouts.set(checkoutKey(preparedApp, thread), { workspace, thread, background });
-    if (!thread) preparedCheckouts.set(preparedApp, { workspace, thread, background });
+    preparedCheckouts.set(checkoutKey(preparedApp, thread), {
+      appId: preparedApp,
+      workspace,
+      background,
+    });
   }
   receipts.delete(messageId);
   // A long build of this app holds the checkout lock, so the read may wait for it. Send without
@@ -208,10 +207,6 @@ export async function rememberSourceDraft(
     });
     lateReads.set(messageId, { id, workspace: checkout, thread, done });
   }
-  if (thread && !background && !listingRequested) {
-    const { observeLocalSourceTurn } = await import("./sourceSettlement");
-    observeLocalSourceTurn(thread, messageId);
-  }
   if (baselines.size > 32) {
     const oldest = baselines.keys().next().value;
     if (oldest) {
@@ -227,6 +222,10 @@ export async function rememberSourceDraft(
         }
       }
     }
+  }
+  if (thread && !background && !listingRequested) {
+    const { observeLocalSourceTurn } = await import("./sourceSettlement");
+    return observeLocalSourceTurn(thread, messageId);
   }
 }
 
@@ -261,8 +260,7 @@ export function preparedSourceCheckout(id: string, thread?: string) {
     const scoped = preparedCheckouts.get(checkoutKey(id, thread));
     if (scoped) return scoped.workspace;
   }
-  const entry = preparedCheckouts.get(id);
-  return entry && (!entry.thread || !thread || entry.thread === thread) ? entry.workspace : null;
+  return preparedCheckouts.get(id)?.workspace ?? null;
 }
 
 // The chat's most recent turn on this checkout and the digest it started from. A recorded thread

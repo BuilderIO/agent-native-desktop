@@ -11968,11 +11968,7 @@
   "5cfe84c84ebab779": ["Mit ", ["environment"], " verbinden"],
   "847a9bad1aea0202": "Mac verbinden",
   "e1cdc6dc6cf969d1": "Link einfügen",
-  "063bcb497a48e505": [
-    "Erstelle auf ",
-    ["environment"],
-    " einen Kopplungscode, in dessen Einstellungen → Freigabe & Zugriff oder mit `t3 auth pairing create`, und gib ihn hier ein."
-  ],
+  "fe6826d61a87f949": "Öffne auf deinem Mac Einstellungen → Freigabe & Zugriff → Mobil koppeln (QR).",
   "bd1a0d4b7f1a6eee": "Zum Scannen tippen",
   "230a7de3117292db": "Oder das verwaltete Relay verwenden",
   "5883004554464d02": "Umgebungen schließen",
