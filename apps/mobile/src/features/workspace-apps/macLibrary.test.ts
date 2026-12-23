@@ -1,6 +1,12 @@
+import {
+  BearerConnectionTarget,
+  type ConnectionCatalogEntry,
+} from "@t3tools/client-runtime/connection";
 import { EnvironmentId } from "@t3tools/contracts";
+import * as Option from "effect/Option";
 import { describe, expect, it } from "vite-plus/test";
 
+import { withEnvironmentDisplayNames } from "../../state/remote-environment-projections";
 import {
   fileApps,
   retainedMacs,
@@ -21,7 +27,10 @@ const draw = { id: "excalidraw", name: "Excalidraw", version: "a" };
 function apps(library: MacLibrary, extra: Partial<Parameters<typeof libraryApps>[0]> = {}) {
   return libraryApps({
     library,
-    environmentIds: [m4, m5],
+    environments: [
+      { environmentId: m4, label: "M4" },
+      { environmentId: m5, label: "M5" },
+    ],
     additions: {},
     legacy: {},
     macApps: true,
@@ -33,6 +42,37 @@ const onHome = (list: ReturnType<typeof apps>) =>
 const find = (list: ReturnType<typeof apps>, id: string) => list.find((app) => app.id === id);
 
 describe("phone app library", () => {
+  it("numbers matching names in saved pairing order even when the later Mac appears first", () => {
+    const pair = (environmentId: EnvironmentId, enabled: boolean): ConnectionCatalogEntry => ({
+      target: new BearerConnectionTarget({
+        environmentId,
+        connectionId: environmentId,
+        label: "Mac M4",
+      }),
+      enabled,
+      profile: Option.none(),
+    });
+    const saved = recordMac(recordMac({}, m4, { name: "Mac M4", phoneApps: [draw] }), m5, {
+      name: "Mac M4",
+      phoneApps: [draw],
+    });
+    for (const enabled of [false, true]) {
+      const entries = new Map([
+        [m4, pair(m4, enabled)],
+        [m5, { ...pair(m5, true), pinned: true }],
+      ]);
+      const catalog = withEnvironmentDisplayNames({ isReady: true, entries });
+      const environments = Array.from(catalog.entries.values(), (entry) => entry.target).reverse();
+      const app = find(apps({ ...saved, picked: { excalidraw: m5 } }, { environments }), draw.id);
+      expect(app?.copies.map((copy) => copy.macName)).toEqual(["Mac M4 (2)", "Mac M4"]);
+      expect(app?.source).toMatchObject({ environmentId: m5, macName: "Mac M4 (2)" });
+      entries.delete(m4);
+      expect(
+        withEnvironmentDisplayNames({ isReady: true, entries }).entries.get(m5)?.target.label,
+      ).toBe("Mac M4");
+    }
+  });
+
   it("keeps the last list when a Mac sends none, and takes an empty one as removal", () => {
     const saved = recordMac({}, m4, { name: "M4", phoneApps: [t3, draw] });
     expect(onHome(apps(saved))).toEqual(["t3", "excalidraw"]);
@@ -63,7 +103,7 @@ describe("phone app library", () => {
 
   it("forgets a Mac only when it is unpaired", () => {
     const saved = recordMac({}, m4, { name: "M4", phoneApps: [t3] });
-    expect(onHome(apps(saved, { environmentIds: [] }))).toEqual([]);
+    expect(onHome(apps(saved, { environments: [] }))).toEqual([]);
   });
 
   it("never turns a Mac app into its website on its own", () => {

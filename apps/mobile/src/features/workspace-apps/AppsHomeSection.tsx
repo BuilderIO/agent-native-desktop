@@ -7,6 +7,7 @@ import { T, useGT } from "gt-react-native";
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
 import { Button } from "../../components/ui/Button";
+import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
 import { Menu } from "../../components/ui/Menu";
 import { cn } from "../../lib/cn";
 import { setChatBackend, usesPhoneChatShell } from "../agent-native-chat/chatBackend";
@@ -27,6 +28,7 @@ export function AppTile(props: {
   readonly onOpen: (app: CatalogApp) => void;
   readonly macId?: string | undefined;
   readonly onRemove?: () => void;
+  readonly deleting?: boolean;
   readonly onDeleteData?: (() => void) | undefined;
   readonly pinned?: boolean;
   readonly onTogglePin?: (app: CatalogApp) => void;
@@ -45,6 +47,8 @@ export function AppTile(props: {
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={gt`Open ${{ name: app.name }}`}
+      disabled={props.deleting}
+      accessibilityState={{ busy: props.deleting }}
       accessibilityHint={
         props.onTogglePin
           ? props.pinned
@@ -59,7 +63,11 @@ export function AppTile(props: {
       className={cn("w-[72px] items-center gap-1.5 active:opacity-75")}
     >
       <View className="size-14 items-center justify-center">
-        <AppArtwork id={app.app} icon={app.icon} size={54} />
+        {props.deleting ? (
+          <AppActivityIndicator />
+        ) : (
+          <AppArtwork id={app.app} icon={app.icon} size={54} />
+        )}
         {runningId ? (
           <View className="absolute -bottom-1 size-1.5 rounded-full bg-primary" />
         ) : null}
@@ -70,7 +78,7 @@ export function AppTile(props: {
     </Pressable>
   );
 
-  if (!props.onTogglePin && !runningId && !props.onRemove) return tile;
+  if (props.deleting || (!props.onTogglePin && !runningId && !props.onRemove)) return tile;
 
   return (
     <Menu

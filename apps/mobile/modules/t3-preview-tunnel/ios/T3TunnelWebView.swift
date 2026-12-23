@@ -31,7 +31,13 @@ final class T3TunnelWebView: ExpoView, WKNavigationDelegate {
       throw T3AppError.unavailable
     }
     T3EnvironmentProxy.close(profile)
-    try await WKWebsiteDataStore.remove(forIdentifier: T3EnvironmentProxy.storeID(profile))
+    // The network process can retain a closed store. Clear only this app's
+    // identified store, then verify it before dropping its executable files.
+    let store = WKWebsiteDataStore(forIdentifier: T3EnvironmentProxy.storeID(profile))
+    let types = WKWebsiteDataStore.allWebsiteDataTypes()
+    await store.removeData(ofTypes: types, modifiedSince: .distantPast)
+    let remaining = await store.dataRecords(ofTypes: types)
+    guard remaining.isEmpty else { throw T3AppError.unavailable }
   }
 
   func setKeptApp(_ values: [String: String]) {

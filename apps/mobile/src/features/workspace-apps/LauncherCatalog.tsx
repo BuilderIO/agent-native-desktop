@@ -10,8 +10,7 @@ import { AppArtwork } from "./AppArtwork";
 import { AppTile } from "./AppsHomeSection";
 import { editOnMac } from "./editorCompanion";
 import * as Dialog from "../../components/ui/Dialog";
-import { deletePhoneAppData } from "../browser/TunnelWebView";
-import { forgetPhoneFiles } from "./phoneAppFiles";
+import { deletePhoneFiles } from "./phoneAppFiles";
 import { storeSeed, WEB_COPY, type LibraryApp } from "./macLibrary";
 import { ModGallery } from "./ModGallery";
 import { useLibrary } from "./useLibrary";
@@ -31,6 +30,7 @@ export interface StoreRow {
   readonly detail: string;
   readonly icon: ReactNode;
   readonly owned: boolean;
+  readonly deleting?: boolean;
   readonly onPress: () => void;
   readonly details?: ReactNode;
 }
@@ -71,6 +71,7 @@ function Row(props: { readonly row: StoreRow }) {
             accessibilityLabel={
               row.owned ? gt`Open ${{ name: row.name }}` : gt`Get ${{ name: row.name }}`
             }
+            disabled={row.deleting}
             onPress={row.onPress}
           />
         </View>
@@ -94,7 +95,9 @@ export function StoreRows(props: { readonly rows: ReadonlyArray<StoreRow> }) {
 function AppDetails({
   app,
   onDeleteData,
+  deleting,
 }: {
+  readonly deleting: boolean;
   readonly app: LibraryApp;
   readonly onDeleteData: (() => void) | undefined;
 }) {
@@ -165,7 +168,13 @@ function AppDetails({
         />
       ) : null}
       {onDeleteData ? (
-        <Button size="compact" tone="text" label={gt`Delete data`} onPress={onDeleteData} />
+        <Button
+          size="compact"
+          tone="text"
+          label={gt`Delete data`}
+          loading={deleting}
+          onPress={onDeleteData}
+        />
       ) : null}
     </View>
   );
@@ -180,35 +189,38 @@ export function LauncherCatalog(props: {
   readonly workspaceRows: ReadonlyArray<StoreRow>;
 }) {
   const gt = useGT();
+  const [deleting, setDeleting] = useState<string | null>(null);
   const { apps, add, remove, library, legacy, resolveStore, loadFailed, reload } = useLibrary();
   const deleteAction = ({ id, name, source }: LibraryApp) => {
     if (source.kind !== "mac") return;
     const { environmentId, macName } = source;
     if (!storeSeed({ library, legacy, environmentId, appId: id, session: "" })) return;
+    const clear = async () => {
+      setDeleting(id);
+      const seed = await resolveStore(environmentId, id, "");
+      return seed ? deletePhoneFiles(environmentId, id, seed) : false;
+    };
+    const run = () => {
+      void clear()
+        .catch(() => false)
+        .then((ok) => {
+          setDeleting(null);
+          if (!ok)
+            Dialog.confirm({
+              title: gt`Couldn’t delete data`,
+              confirmText: gt`Try again`,
+              destructive: true,
+              onConfirm: run,
+            });
+        });
+    };
     return () =>
       Dialog.confirm({
         title: gt`Delete ${{ name }} data?`,
         message: gt`This closes the app and deletes its data on this iPhone for ${{ mac: macName }}.`,
         confirmText: gt`Delete data`,
         destructive: true,
-        onConfirm: () => {
-          const clear = async () => {
-            const seed = await resolveStore(environmentId, id, "");
-            if (!seed) return false;
-            const { openAppsStore } = await import("./pinnedAppsStore");
-            for (const key of openAppsStore.getOpenIds()) {
-              const page = openAppsStore.getEditor(key)?.editor;
-              if (page?.macId === environmentId && page.id === id) openAppsStore.closeOpen(key);
-            }
-            forgetPhoneFiles(environmentId, id);
-            return deletePhoneAppData(environmentId, id, seed);
-          };
-          void clear()
-            .catch(() => false)
-            .then((ok) => {
-              if (!ok) Dialog.alert(gt`Couldn’t delete data`, gt`Try again`);
-            });
-        },
+        onConfirm: run,
       });
   };
   const open = useOpenLibraryApp();
@@ -249,6 +261,7 @@ export function LauncherCatalog(props: {
               }}
               onOpen={() => open(app)}
               onRemove={() => void remove(app.id)}
+              deleting={deleting === app.id}
               onDeleteData={deleteAction(app)}
             />
           </View>
@@ -271,7 +284,10 @@ export function LauncherCatalog(props: {
       detail: detail(app),
       icon: <AppArtwork id={app.id} icon={app.icon} size={46} />,
       owned: app.onHome,
-      details: <AppDetails app={app} onDeleteData={deleteAction(app)} />,
+      deleting: deleting === app.id,
+      details: (
+        <AppDetails app={app} deleting={deleting === app.id} onDeleteData={deleteAction(app)} />
+      ),
       onPress: () => {
         // Without its Mac there is nothing to add yet; opening it says what to do.
         if (!app.onHome && app.source.kind !== "needs-mac") void add(app.id);

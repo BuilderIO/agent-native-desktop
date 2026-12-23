@@ -29,7 +29,7 @@ export function useLibrary() {
   const legacy = value?.macAppChoices ?? {};
   const apps = libraryApps({
     library,
-    environmentIds: environments.map((environment) => environment.environmentId),
+    environments,
     additions: value?.launcherApps ?? {},
     legacy,
     // Android currently shares a proxy override across all WebViews.

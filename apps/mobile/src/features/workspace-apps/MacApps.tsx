@@ -110,6 +110,7 @@ function useMac(macId: string) {
   const handoff = useMacHandoff(destination);
   return {
     environmentId,
+    label: environment?.label,
     online: destination?.online === true,
     allowed: destination?.canOperate === true && terminal.has(macId as EnvironmentId),
     session,
@@ -130,9 +131,9 @@ export function MacAppView({
   onPageColor?: (color: string) => void;
 }) {
   const gt = useGT();
-  const { environmentId, online, allowed, session, tunnelOff, handoff } = useMac(macId);
+  const { environmentId, label, online, allowed, session, tunnelOff, handoff } = useMac(macId);
   const { library, loaded, loadFailed, reload, resolveStore, remove } = useLibrary();
-  const macName = library.macs?.[macId]?.name ?? gt`Mac`;
+  const macName = label ?? library.macs?.[macId]?.name ?? gt`Mac`;
   const retry = useRetryEnvironment();
   const open = useOpenPhoneApp();
   const close = useClosePhoneApp();

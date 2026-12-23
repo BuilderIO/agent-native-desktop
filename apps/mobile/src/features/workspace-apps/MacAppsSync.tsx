@@ -1,6 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
 import { AsyncResult, Atom } from "effect/reactivity";
-import { environmentCatalog } from "../../connection/catalog";
 import { AuthTerminalOperateScope } from "@t3tools/contracts";
 import { useEnvironmentPreviewTunnelOff } from "../../state/entities";
 import { useEnvironmentScope, useEnvironmentSessionId } from "../../state/session";
@@ -8,6 +7,7 @@ import { checkPhoneFiles, fileChecks, type FileCheck } from "./phoneAppFiles";
 import { syncPhoneApps, prunePhoneApps, hasPhoneAppFiles } from "../browser/TunnelWebView";
 import { useEffect, useEffectEvent } from "react";
 
+import { environmentCatalog } from "../../connection/catalog";
 import { subscribeAppActive } from "../../lib/appState";
 import {
   useMacHandoff,
@@ -80,12 +80,10 @@ function MacSync({ mac }: { readonly mac: PairedMacDestination }) {
         continue;
       }
       const { launchId, closable } = result.value;
-      try {
-        if (!signal.aborted && !(await checkPhoneFiles(environmentId, id, version, launchId)))
-          done = false;
-      } finally {
-        if (closable) await close({ environmentId, input: { launchId } });
-      }
+      // checkPhoneFiles reports transfer errors as false. Close late launches too.
+      if (!signal.aborted && !(await checkPhoneFiles(environmentId, id, version, launchId)))
+        done = false;
+      if (closable) await close({ environmentId, input: { launchId } });
     }
     return done;
   });
@@ -141,9 +139,14 @@ function MacSync({ mac }: { readonly mac: PairedMacDestination }) {
       fileChecks.delete(environmentId);
     };
   }, [environmentId, editions, retain, usable, session]);
+  // Keep the original name in storage. The display suffix depends on the other pairings.
+  const name = useAtomValue(
+    environmentCatalog.catalogValueAtom,
+    (catalog) => catalog.entries.get(mac.environmentId)?.target.label,
+  );
   const report = snapshot
     ? {
-        name: mac.name,
+        name: name ?? mac.name,
         phoneApps: snapshot.phoneApps,
         unreadablePhoneAppIds: snapshot.unreadablePhoneAppIds,
         ...(snapshot.customizableApps ? { customizableApps: snapshot.customizableApps } : {}),
