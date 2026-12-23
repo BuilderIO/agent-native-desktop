@@ -68,8 +68,14 @@ vi.mock("../../native/SelectableMarkdownText", () => ({
     </p>
   ),
 }));
+vi.mock("../../state/atom-registry", () => ({
+  appAtomRegistry: { get: () => null },
+}));
 vi.mock("../../state/entities", () => ({
   useLiveThreadLinkLabels: (markdown: string) => markdown,
+}));
+vi.mock("../../state/server", () => ({
+  serverEnvironment: { configValueAtom: () => null },
 }));
 vi.mock("../../native/useOpenPullRequest", () => ({
   useOpenPullRequest: () => async (url: string) => {

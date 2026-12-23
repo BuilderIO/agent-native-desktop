@@ -123,6 +123,24 @@ const readMediaFileHeader = (filePath: string, file: OpenMediaFile, byteCount: n
     catch: (cause) => new MediaFileReadError({ path: filePath, cause }),
   });
 
+export const HEADER_IMAGE_EXTENSIONS = new Set([".png", ".jpg", ".jpeg", ".gif", ".webp"]);
+
+export const readImageDimensionsFromOpenFile = (filePath: string, file: OpenMediaFile) =>
+  readMediaFileHeader(filePath, file, IMAGE_DIMENSIONS_HEADER_BYTES).pipe(
+    Effect.map(readImageDimensions),
+    Effect.orElseSucceed((): ImageDimensions | null => null),
+  );
+
+// Non-blocking open prevents swapped-in FIFOs from hanging the request.
+export const readImageDimensionsFromHeader = (filePath: string) =>
+  openMediaFile(filePath).pipe(
+    Effect.flatMap((file) =>
+      file === null ? Effect.succeed(null) : readImageDimensionsFromOpenFile(filePath, file),
+    ),
+    Effect.scoped,
+    Effect.orElseSucceed((): ImageDimensions | null => null),
+  );
+
 export const statMediaFile = Effect.fn("statMediaFile")(function* (
   filePath: string,
   file: OpenMediaFile,
@@ -148,22 +166,6 @@ export const streamMediaFile = (file: OpenMediaFile, offset: bigint, bytesToRead
       }),
   });
 };
-
-export const readImageDimensionsFromOpenFile = (filePath: string, file: OpenMediaFile) =>
-  readMediaFileHeader(filePath, file, IMAGE_DIMENSIONS_HEADER_BYTES).pipe(
-    Effect.map(readImageDimensions),
-    Effect.orElseSucceed((): ImageDimensions | null => null),
-  );
-
-// Non-blocking open prevents swapped-in FIFOs from hanging the request.
-export const readImageDimensionsFromHeader = (filePath: string) =>
-  openMediaFile(filePath).pipe(
-    Effect.flatMap((file) =>
-      file === null ? Effect.succeed(null) : readImageDimensionsFromOpenFile(filePath, file),
-    ),
-    Effect.scoped,
-    Effect.orElseSucceed((): ImageDimensions | null => null),
-  );
 
 // The attachment directory may have an alias (like /var on macOS). Keep the last
 // component intact so openMediaFile still refuses a symlink in place of an image.

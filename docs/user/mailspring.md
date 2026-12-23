@@ -1,6 +1,6 @@
 # Mailspring
 
-Mailspring in the Store is an unofficial build of the open-source Mailspring mail client. It is not made, endorsed or supported by Mailspring's authors. Agent Native builds the pinned source on your Mac, so Get takes a few minutes and needs an internet connection once.
+Mailspring in Apps & Mods is an unofficial build of the open-source Mailspring mail client. It is not made, endorsed or supported by Mailspring's authors. Agent Native builds the pinned source on your Mac, so Get takes a few minutes and needs an internet connection once.
 
 ## Get, open and remove
 

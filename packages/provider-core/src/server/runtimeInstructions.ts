@@ -1,6 +1,6 @@
 import type { AgentFeedbackMode } from "@t3tools/contracts";
 
-import type { ProviderAdapterV2RuntimePolicy } from "./ProviderAdapter.ts";
+import type { ProviderAdapterRuntimePolicy } from "./ProviderAdapter.ts";
 
 /** None while agent feedback is off, so users who never opt in pay no context for it. */
 const AGENT_FEEDBACK_INSTRUCTIONS = {
@@ -27,7 +27,7 @@ Reads never move the pane: use read-only app actions, or agent_native_app_open({
 Writes refresh the pane's data in place, with no reload: call agent_native_app_call without show and never confirm writes with agent_native_app_open. Pane failure never undoes a write. Follow-ups update the same item.
 Open or show only on an explicit ask, or when a write's target is off screen, and then in the same view mode ({id}=receipt). Never open detail views or switch view modes on reads or in-screen edits. No external links; never claim an unavailable pane opened.
 No approvals when the setting is on: call the app action directly and pause in one line only on needs_approval. Pane click+type never submits; fallback only.
-Store apps/mods: store_find_apps locally, store_search_github by consent.
+Apps & Mods (people may say store): store_find_apps locally, store_search_github by consent.
 Lists: <=45 words (count + 3 highlights); writes: one line. Missing reusable view/filter/sort/grouping control? Answer usefully AND pass suggest:{label,prompt} on the current app call (label: "Add ...?" <=60 chars; prompt: full creation request; no one-off questions; one per turn).
 </agent_native_apps>`;
 
@@ -45,7 +45,7 @@ export function buildRuntimeInstructions(runtime: {
   /** False when the session's system prompt already carries the linking instructions. */
   readonly pullRequestLinking?: boolean;
   /** Adds the folder list of a multi-folder thread. */
-  readonly runtimePolicy?: Pick<ProviderAdapterV2RuntimePolicy, "cwd" | "workspace"> | undefined;
+  readonly runtimePolicy?: Pick<ProviderAdapterRuntimePolicy, "cwd" | "workspace"> | undefined;
 }): string {
   const harness = toSingleLine(runtime.harness);
   const model = toSingleLine(runtime.model ?? "");
@@ -101,7 +101,7 @@ const folderPath = (value: string) =>
 
 /** Lists a multi-folder thread's folders. Empty for single-folder threads, so their text is unchanged. */
 export function buildWorkspaceInstructions(
-  runtimePolicy: Pick<ProviderAdapterV2RuntimePolicy, "cwd" | "workspace">,
+  runtimePolicy: Pick<ProviderAdapterRuntimePolicy, "cwd" | "workspace">,
 ): string {
   const workspace = runtimePolicy.workspace;
   if (workspace === undefined || workspace.folders.length === 0) return "";

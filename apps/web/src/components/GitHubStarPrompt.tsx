@@ -9,7 +9,7 @@ import * as Equal from "effect/Equal";
 import * as Option from "effect/Option";
 import { AsyncResult, Atom } from "effect/reactivity";
 import * as Schema from "effect/Schema";
-import { msg } from "gt-react";
+import { type M, getMessages, msg } from "gt-react";
 import { StarIcon } from "lucide-react";
 
 import { environmentCatalog } from "../connection/catalog";
@@ -26,7 +26,6 @@ import {
   subscribeClientSettings,
   subscribeClientSettingsHydration,
 } from "../hooks/useSettings";
-import { m } from "../i18n/messages";
 import {
   isStarPromptFrictionCoolingDown,
   onStarPromptFriction,
@@ -221,7 +220,7 @@ function canShowPromptNow(): boolean {
 }
 
 // Every close path (buttons, swipe, Escape, cross-tab sync) runs `onClose`; `dismiss` is idempotent.
-function showStarPrompt(environmentId: EnvironmentId) {
+function showStarPrompt(environmentId: EnvironmentId, m: M) {
   let closed = false;
   let withdrawn = false;
   // An error after the request appears pulls it back without recording a dismissal.
@@ -237,9 +236,13 @@ function showStarPrompt(environmentId: EnvironmentId) {
       .catch(() => undefined);
   };
   const starInPlace = async () => {
-    toastManager.update(id, { actionProps: { children: m(msg("Starring…")), disabled: true } });
-    if (await starRepository(environmentId)) {
-      if (closed) return;
+    toastManager.update(id, {
+      actionProps: { children: (await getMessages())(msg("Starring…")), disabled: true },
+    });
+    const starred = await starRepository(environmentId);
+    const m = await getMessages();
+    if (closed) return;
+    if (starred) {
       if (activeToastId === id) activeToastId = null;
       // Thank them in place: a closing and opening toast would slide under the confetti.
       dismiss();
@@ -254,7 +257,6 @@ function showStarPrompt(environmentId: EnvironmentId) {
       celebrate();
       return;
     }
-    if (closed) return;
     // Browsers block new tabs once the click's activation expires; desktop opens through its bridge.
     if (window.desktopBridge || navigator.userActivation?.isActive !== false)
       return openInBrowser();
@@ -376,10 +378,11 @@ export async function recordPositiveMoment(
     }
     // Let follow-up failures from this same save surface before deciding to ask.
     await settle();
+    const m = await getMessages();
     // Another tab or server can dismiss while the check or settle window runs.
     if (shownThisSession || !canAsk() || !canShowPromptNow()) return;
     shownThisSession = true;
-    showStarPrompt(environmentId);
+    showStarPrompt(environmentId, m);
   } finally {
     promptCheckInFlight = false;
   }

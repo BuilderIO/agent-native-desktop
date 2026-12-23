@@ -28,9 +28,9 @@ export interface MailspringProbe {
 }
 
 const MESSAGES: Record<MailspringLinkRefusal, string> = {
-  off: "Read-only mail assistant is off for Mailspring. The user can turn it on in the Mailspring page of the Store.",
-  not_installed: "Mailspring is not installed from the Store on this Mac.",
-  closed: "Mailspring is closed. Ask the user to open it from the Store; agent access follows.",
+  off: "Read-only mail assistant is off for Mailspring. The user can turn it on in the Mailspring page of Apps & Mods.",
+  not_installed: "Mailspring is not installed from Apps & Mods on this Mac.",
+  closed: "Mailspring is closed. Ask the user to open it from Apps & Mods; agent access follows.",
   restart_needed:
     "Mailspring was opened before Read-only mail assistant was turned on. Ask the user to close and reopen it.",
   access_changed:

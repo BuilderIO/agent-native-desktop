@@ -19,7 +19,7 @@ import {
   turnItemOutputImages,
   turnItemOutputText,
 } from "@t3tools/client-runtime/work-log/item-detail";
-import { formatDiffCount } from "@t3tools/client-runtime/diff-count";
+import { useFormattingLocale } from "~/i18n/I18nProvider";
 import { ExternalLinkIcon } from "lucide-react";
 import { memo, type ReactNode, Suspense, use } from "react";
 import { describeAppTool } from "@t3tools/client-runtime/app-action-approval";
@@ -428,6 +428,7 @@ export const V2ItemInspector = memo(function V2ItemInspector(props: V2ItemInspec
 
 const RawV2ItemInspector = memo(function RawV2ItemInspector(props: V2ItemInspectorProps) {
   const gt = useGT();
+  const formatDiffCount = new Intl.NumberFormat(useFormattingLocale()).format;
   // Command rows stream their output, including the final output, from the server.
   const environmentStreamsOutput = useCommandOutputStreaming(props.environmentId);
   const streamsOutput =

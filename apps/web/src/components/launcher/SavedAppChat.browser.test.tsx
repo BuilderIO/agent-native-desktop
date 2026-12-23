@@ -148,7 +148,7 @@ it("restores a saved app's chat and unsent attachment from Recent with the sideb
     active: "editor:local:reading",
     chat: false,
   });
-  await button("Store").first().click();
+  await button("Apps & Mods").first().click();
   await page.getByRole("tab", { name: "Mods", exact: true }).click();
   await act(() => {
     launchFakeThread({

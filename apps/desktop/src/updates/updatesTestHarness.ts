@@ -37,6 +37,7 @@ export interface UpdatesHarnessOptions {
   readonly downloadUpdate?: Effect.Effect<void, ElectronUpdater.ElectronUpdaterDownloadUpdateError>;
   readonly setAutoInstallOnAppQuit?: (value: boolean) => Effect.Effect<void>;
   readonly readyForAutomaticInstall?: ElectronUpdater.ElectronUpdater["Service"]["readyForAutomaticInstall"];
+  readonly prepareInstall?: Effect.Effect<void, ElectronUpdater.ElectronUpdaterQuitAndInstallError>;
   readonly quitAndInstall?: Effect.Effect<
     void,
     ElectronUpdater.ElectronUpdaterQuitAndInstallError,
@@ -143,6 +144,7 @@ export function makeHarness(options: UpdatesHarnessOptions = {}) {
       downloadCount += 1;
     }).pipe(Effect.andThen(options.downloadUpdate ?? Effect.void)),
     readyForAutomaticInstall: options.readyForAutomaticInstall ?? (() => Effect.succeed(true)),
+    prepareInstall: options.prepareInstall ?? Effect.void,
     quitAndInstall: (installOptions) =>
       Effect.sync(() => {
         quitAndInstallCount += 1;

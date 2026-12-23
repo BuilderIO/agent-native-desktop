@@ -843,9 +843,7 @@ it.each([true, false])(
         expect.objectContaining({ action: "modSubmit" }),
       );
       await screen.getByRole("button", { name: "Close listing" }).click();
-      await expect
-        .element(screen.getByRole("region", { name: "Store listing" }))
-        .not.toBeInTheDocument();
+      await expect.element(screen.getByRole("region", { name: "Listing" })).not.toBeInTheDocument();
       await reopen.click();
       await expect.element(screen.getByText("Focus panel", { exact: true })).toBeVisible();
       expect(reopen.query()).toBeNull();
@@ -860,7 +858,7 @@ it.each([true, false])(
         await expect
           .element(screen.getByRole("button", { name: "Review mod listing" }))
           .toBeVisible();
-        expect(screen.getByRole("region", { name: "Store listing" }).query()).toBeNull();
+        expect(screen.getByRole("region", { name: "Listing" }).query()).toBeNull();
       }
     } finally {
       closeEditor(app.id);

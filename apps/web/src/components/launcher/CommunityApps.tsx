@@ -346,7 +346,7 @@ function AgentSetup({
           </Button>
           {managed ? (
             <Button disabled={busy} onClick={chooseInstaller}>
-              {gt`View ${{ name: managed.name }} in Store`}
+              {gt`View ${{ name: managed.name }} in Apps & Mods`}
             </Button>
           ) : options.length ? (
             <Button disabled={!valid || busy || !selected} onClick={() => void run()}>

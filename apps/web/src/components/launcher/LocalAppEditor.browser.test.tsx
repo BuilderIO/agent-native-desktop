@@ -581,11 +581,11 @@ it("opens Publish app from My Apps once and keeps the listing beside chat", asyn
   expect(mocks.chat).not.toHaveBeenCalled();
   await act(() => setEditor("local:reading", true));
   await expect.element(screen.getByText("Compact chat")).toBeVisible();
-  await expect.element(screen.getByRole("region", { name: "Store listing" })).toBeVisible();
+  await expect.element(screen.getByRole("region", { name: "Listing" })).toBeVisible();
   expect(mocks.track).toHaveBeenCalledExactlyOnceWith("app", "my_apps_menu");
   await screen.getByRole("button", { name: "Close listing" }).click();
   await option("Publish app");
-  await expect.element(screen.getByRole("region", { name: "Store listing" })).toBeVisible();
+  await expect.element(screen.getByRole("region", { name: "Listing" })).toBeVisible();
   expect(mocks.track).toHaveBeenLastCalledWith("app", "app_chat");
   expect(mocks.track).toHaveBeenCalledTimes(2);
 });

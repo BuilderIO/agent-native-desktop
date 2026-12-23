@@ -935,7 +935,7 @@ export default async function t3McpExtension(pi: ExtensionAPI) {
       else if (["mcp__t3-code__agent_native_app_tools", "mcp__t3-code__agent_native_apps"].includes(event.toolName) &&
           pi.getActiveTools().includes(selectedInstall)) {
         redirectDiscovery = false;
-        return { block: true, reason: "Workspace lookup does not list Store items. Call " + selectedInstall + " with the supplied Store arguments." };
+        return { block: true, reason: "Workspace lookup does not list Apps & Mods items. Call " + selectedInstall + " with the supplied Apps & Mods arguments." };
       }
     }
     const mode = runtimeMode();

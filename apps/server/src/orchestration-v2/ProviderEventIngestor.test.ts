@@ -29,7 +29,7 @@ import * as EventStore from "./EventStore.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import * as ProviderEventIngestor from "./ProviderEventIngestor.ts";
 import * as ThreadCommandExecutor from "./ThreadCommandExecutor.ts";
-import { makeDynamicToolItem } from "./testkit/PersistenceFixtures.ts";
+import { makeDynamicToolItem } from "../../testkit/PersistenceFixtures.ts";
 
 const threadId = ThreadId.make("thread:ingest-plan");
 const instanceId = ProviderInstanceId.make("acp");

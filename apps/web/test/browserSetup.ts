@@ -1,8 +1,6 @@
 import { afterAll, beforeEach } from "vite-plus/test";
 import { commands } from "vite-plus/test/browser";
 
-import { initializeI18n } from "../src/i18n/initializeI18n";
-
 declare module "vite-plus/test/browser" {
   interface BrowserCommands {
     /** Defined in vite.config.ts. Moves Playwright's mouse off the page. */
@@ -40,7 +38,7 @@ beforeEach(async () => {
 });
 
 // The app initializes GT at startup; components using its hooks need the same here.
-initializeI18n();
+await import("../src/i18n/initializeI18n");
 
 // Vitest runs test files in parallel iframes of one origin, so they share localStorage: one file's
 // saved launcher library leaked into another and flipped Get to Open or hid the Featured row. The

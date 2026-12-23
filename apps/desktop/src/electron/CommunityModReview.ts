@@ -36,7 +36,7 @@ function receipt(value: unknown) {
       status === "rejected"
     )
   )
-    throw new Error("The Store could not confirm the review status.");
+    throw new Error("Apps & Mods could not confirm the review status.");
   return {
     id,
     status,
@@ -61,7 +61,7 @@ export function createModReview(root: string, transport?: CommunityTransport) {
     id?: string,
     account?: string,
   ) {
-    if (!transport) throw new Error("Open the Desktop App Store to continue.");
+    if (!transport) throw new Error("Open Apps & Mods in the desktop app to continue.");
     const result = await transport({
       method,
       path: id ? path + "?id=" + encodeURIComponent(id) : path,
@@ -107,7 +107,7 @@ export function createModReview(root: string, transport?: CommunityTransport) {
         throw new Error("Review the current submission before withdrawing.");
       const result = receipt(await request("DELETE", undefined, id));
       if (result.id !== id || result.status !== "withdrawn")
-        throw new Error("The Store could not confirm withdrawal.");
+        throw new Error("Apps & Mods could not confirm withdrawal.");
       return result;
     },
     async status(proposal: Proposal) {
@@ -144,7 +144,7 @@ export function createModReview(root: string, transport?: CommunityTransport) {
         result.repo !== source.repo ||
         result.revision !== source.revision
       )
-        throw new Error("The mod is on GitHub. Retry to confirm the Store listing.");
+        throw new Error("The mod is on GitHub. Retry to confirm the listing.");
       return result;
     },
     async list() {

@@ -31,18 +31,18 @@ vi.mock("../../components/ui/RowPressable", () => ({
 vi.mock("../settings/appearance/useScaledTextRole", () => ({
   useScaledTextRole: () => ({ fontSize: 17, lineHeight: 22 }),
 }));
-vi.mock("./thread-list-v2-row-appearance", () => ({
-  THREAD_LIST_V2_ROW_CONTENT_CLASS_NAME: "",
-  THREAD_LIST_V2_ROW_DIVIDERS: false,
-  THREAD_LIST_V2_SIDEBAR_ROW_STYLE: {},
+vi.mock("./thread-list-row-appearance", () => ({
+  THREAD_LIST_ROW_CONTENT_CLASS_NAME: "",
+  THREAD_LIST_ROW_DIVIDERS: false,
+  THREAD_LIST_SIDEBAR_ROW_STYLE: {},
   selectedThreadRowColors: {},
 }));
-vi.mock("./thread-list-v2-items", () => ({
+vi.mock("./thread-list-items", () => ({
   STATUS_LABEL_BY_STATUS: {
     approval: { icon: "exclamationmark.shield", iconTintClassName: "" },
     input: { icon: "questionmark.bubble", iconTintClassName: "" },
   },
-  ThreadListV2Section: ({ label }: { label: string }) => <h2>{label}</h2>,
+  ThreadListSection: ({ label }: { label: string }) => <h2>{label}</h2>,
 }));
 
 import { NeedsYouSection } from "./NeedsYouSection";

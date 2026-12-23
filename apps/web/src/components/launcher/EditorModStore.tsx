@@ -104,7 +104,7 @@ function SetupNavigation({ id }: { id: string }) {
       <Button
         size="sm"
         variant="ghost"
-        aria-label={gt`Back to Store`}
+        aria-label={gt`Back to Apps & Mods`}
         onClick={() => {
           threadSelection.fromHome = null;
           selectLauncherPage("store");
@@ -112,7 +112,7 @@ function SetupNavigation({ id }: { id: string }) {
         }}
       >
         <ChevronLeftIcon />
-        {gt`Store`}
+        {gt`Apps & Mods`}
       </Button>
       {link && (
         <Button size="sm" variant="ghost-muted" onClick={() => copyToClipboard(link)}>

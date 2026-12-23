@@ -28,7 +28,7 @@ type Result = typeof AppManageResult.Type;
 const say = {
   replayed: "Rebuilt T3 from verified upstream source with the saved changes.",
   modsUnavailable: "Could not read installed T3 mods.",
-  modsCurrent: "No compatible updates found for the installed T3 Store mods. Nothing was rebuilt.",
+  modsCurrent: "No compatible updates found for the installed T3 mods. Nothing was rebuilt.",
   useUpdate: "Use update for saved T3 changes.",
   unverified: "Could not verify the latest stable T3 source.",
   noChanges: "No saved T3 changes to rebuild.",
@@ -392,8 +392,8 @@ async function desktop({ action }: Request): Promise<Result> {
   // A successful install quits Desktop, so only a refusal returns here.
   const installed = await installLocalUpdate(
     bridge,
-    report,
     current.state.downloadedVersion ?? undefined,
+    report,
   );
   return {
     status: installed ? "ok" : "failed",

@@ -107,7 +107,7 @@ it("keeps the bundled catalog out of empty My Apps and separates Store search re
       await expect.element(empty).toBeVisible();
       await expect.element(button("Create new app")).toBeEnabled();
       await expect.element(button("Import")).toBeEnabled();
-      await expect.element(button("Browse Store")).toBeEnabled();
+      await expect.element(button("Browse Apps & Mods")).toBeEnabled();
       expect(main.querySelectorAll("[data-art]")).toHaveLength(8);
       // Store apps appear only in the separate Recommended apps section below the empty state.
       const recommended = screen.getByRole("region", { name: "Recommended apps" });
@@ -125,7 +125,7 @@ it("keeps the bundled catalog out of empty My Apps and separates Store search re
     }
   }
   const search = screen.getByRole("searchbox");
-  const suggestions = screen.getByRole("region", { name: "In the Store" });
+  const suggestions = screen.getByRole("region", { name: "In Apps & Mods" });
   for (const width of [360, 1160]) {
     await page.viewport(width, 760);
     for (const theme of ["light", "dark"] as const) {
@@ -151,7 +151,7 @@ it("keeps the bundled catalog out of empty My Apps and separates Store search re
     await search.fill(query);
     await expect.element(screen.getByText("No matches in My Apps")).toBeVisible();
     expect(empty.query()).toBeNull();
-    expect(button("Browse Store").query()).toBeNull();
+    expect(button("Browse Apps & Mods").query()).toBeNull();
     expect(screen.getByRole("region", { name: "Recommended apps" }).query()).toBeNull();
   }
   await search.fill("");
@@ -268,10 +268,10 @@ it("returns from Get with just the acquired app in My Apps and Installed", async
   const button = (name: string) => screen.getByRole("button", { name, exact: true });
   const empty = screen.getByRole("heading", { name: "Add your first app to My Apps" });
   const search = screen.getByRole("searchbox");
-  const suggestions = screen.getByRole("region", { name: "In the Store" });
+  const suggestions = screen.getByRole("region", { name: "In Apps & Mods" });
   const main = screen.getByRole("main").element();
   await expect.element(empty).toBeVisible();
-  await button("Browse Store").click();
+  await button("Browse Apps & Mods").click();
   await expect
     .element(screen.getByRole("tab", { name: "Discover" }))
     .toHaveAttribute("aria-selected", "true");
