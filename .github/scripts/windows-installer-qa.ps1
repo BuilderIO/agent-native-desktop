@@ -53,7 +53,9 @@ enum QaStep {
     SearchCatalog
     VerifySearch
     FindAppAction
+    InstallEditor
     OpenEditor
+    VerifyEditor
     OpenModList
     FindModAction
     EnableMod
@@ -327,14 +329,14 @@ function Close-Desktop {
     $script:desktop = $null
 }
 
-function Find-Control($Pattern, $Role = '', [switch]$Scroll, $InWindow = $window) {
+function Find-Control($Pattern, $Role = '', [switch]$Scroll, $InWindow = $window, [switch]$Enabled) {
     $condition = [Windows.Automation.Condition]::TrueCondition
     if ($Role) {
         $condition = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::ControlTypeProperty,[Windows.Automation.ControlType]::$Role)
     }
     foreach ($item in $InWindow.FindAll([Windows.Automation.TreeScope]::Descendants,$condition)) {
         try {
-            if ($item.Current.Name -notmatch $Pattern) { continue }
+            if ($item.Current.Name -notmatch $Pattern -or ($Enabled -and !$item.Current.IsEnabled)) { continue }
             if ($Scroll -and $item.Current.IsOffscreen) {
                 $scrollItem = $null
                 if ($item.TryGetCurrentPattern([Windows.Automation.ScrollItemPattern]::Pattern, [ref]$scrollItem)) {
@@ -347,8 +349,11 @@ function Find-Control($Pattern, $Role = '', [switch]$Scroll, $InWindow = $window
 }
 
 function Press-Control($Pattern, $Role = 'Button') {
-    $item = Wait-For { Find-Control $Pattern $Role -Scroll }
-    if (!$item.Current.IsEnabled) { throw 'Control disabled' }
+    $item = Wait-For { Find-Control $Pattern $Role -Scroll -Enabled }
+    Invoke-Control $item $Role
+}
+
+function Invoke-Control($item, $Role = 'Button') {
     if ($Role -eq 'TabItem') {
         $item.GetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern).Select()
         return
@@ -439,16 +444,23 @@ function Test-Store {
         }
     }
     Mark '7.started'
-    if (Find-Control '^Get StackEdit$' Button) { Press-Control '^Get StackEdit$' }
     $gate = '^Connect AI to finish installing StackEdit$'
-    Step OpenEditor {
-        Wait-For {
-            (Find-Control $gate) -or (Find-Control '^Open StackEdit$' Button) -or (Find-Control 'StackEdit' Document)
-        } 180 | Out-Null
+    Step InstallEditor {
+        $action = Wait-For { Find-Control '^(Get|Open) StackEdit$' Button -Scroll -Enabled }
+        if ($action.Current.Name -eq 'Get StackEdit') { Invoke-Control $action }
     }
-    if (Find-Control $gate) { Mark '7.gated'; Mark '8.gated'; return }
-    if (Find-Control '^Open StackEdit$' Button) { Press-Control '^Open StackEdit$' }
-    Wait-For { Find-Control 'StackEdit' Document } 90 | Out-Null
+    # Installation can open the editor automatically while the Store button is changing.
+    $gated = Step OpenEditor {
+        $next = Wait-For {
+            if (Find-Control $gate) { return 'gated' }
+            if (Find-Control 'StackEdit' Document) { return 'opened' }
+            Find-Control '^Open StackEdit$' Button -Scroll -Enabled
+        } 180
+        if ($next -is [string]) { return $next -eq 'gated' }
+        Invoke-Control $next
+    }
+    if ($gated) { Mark '7.gated'; Mark '8.gated'; return }
+    Step VerifyEditor { Wait-For { Find-Control 'StackEdit' Document } 90 | Out-Null }
     Mark '7.pass'
     Mark '8.started'
     # The editor can briefly mount behind the full-pane mod picker during first setup.
