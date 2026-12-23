@@ -95,6 +95,10 @@ export function watchEditorAnswer(
   deliveryId: string,
   signal: AbortSignal,
   send: (text: string) => void,
+  cancellation?: {
+    signal: AbortSignal;
+    interrupt: (runId: OrchestrationV2Run["id"]) => Promise<boolean>;
+  },
 ) {
   if (signal.aborted) return;
   // Run completion can arrive without any new visible messages.
@@ -110,20 +114,52 @@ export function watchEditorAnswer(
   function stop() {
     clearTimeout(timeout);
     unsubscribe();
+    unwatchStop?.();
     signal.removeEventListener("abort", stop);
+    cancellation?.signal.removeEventListener("abort", requestStop);
   }
   const timeout = setTimeout(() => {
     stop();
-    send(NO_FINAL_REPLY);
+    if (!cancellation?.signal.aborted) send(NO_FINAL_REPLY);
   }, 10 * 60_000);
+  // Never fall back to a thread-wide stop. The projection may lag behind the post.
+  let attempts = 0;
+  let interrupting = false;
+  function requestStop() {
+    if (!cancellation || interrupting) return;
+    const messageId = "assistant-discussion-mention:" + ref.threadId + ":" + deliveryId;
+    const run = appAtomRegistry
+      .get(thread)
+      ?.projection.runs.find(
+        (entry) => entry.threadId === ref.threadId && entry.userMessageId === messageId,
+      );
+    // A queued run has no provider turn yet. Keep watching until it can be interrupted.
+    if (!run || run.status === "queued") return;
+    if (run.status === "completed" || ENDED_WITHOUT_ANSWER.has(run.status)) return stop();
+    interrupting = true;
+    attempts++;
+    const settle = (ok: boolean) => {
+      interrupting = false;
+      if (ok || attempts >= 2) stop();
+    };
+    // One retry on the next projection update, always for this exact delivery.
+    void cancellation.interrupt(run.id).then(settle, () => settle(false));
+  }
   function update(answer: string | null) {
-    if (answer) {
+    if (answer && !cancellation?.signal.aborted) {
       stop();
       send(answer);
     }
   }
   const unsubscribe = appAtomRegistry.subscribe(atom, update);
+  const unwatchStop = cancellation
+    ? appAtomRegistry.subscribe(thread, () => {
+        if (cancellation.signal.aborted) requestStop();
+      })
+    : undefined;
   signal.addEventListener("abort", stop, { once: true });
+  cancellation?.signal.addEventListener("abort", requestStop, { once: true });
+  if (cancellation?.signal.aborted) return requestStop();
   update(appAtomRegistry.get(atom));
 }
 

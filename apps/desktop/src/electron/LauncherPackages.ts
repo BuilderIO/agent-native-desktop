@@ -604,25 +604,7 @@ export interface LauncherEditionOverride {
 // Upstream PhotoCraft 0.24.6 requests these files but omits them from its ZIP.
 // New team releases carry both files inside their verified editor download.
 const photoFont = "fonts/biz-ud-pgothic/BIZUDPGothic-Regular.ttf";
-const photoFontDigest = "258d7156c165f2ff774b6efee637c22c3b950de0d8a10e501137061bc8085d01";
-const photoFontManifest = `BIZ UDPGothic | Regular | ${photoFont} | Jpan,Hans,Latn | OFL-1.1 | fonts/biz-ud-pgothic/OFL.txt | ${photoFontDigest} | https://github.com/googlefonts/morisawa-biz-ud-gothic/tree/18934af56b9c003ca58c54bffbf226848cb11032\n`;
-
-async function upstreamPhotoFont(signal: AbortSignal) {
-  // oxlint-disable-next-line effecttsgo/global-fetch -- Download the pinned fallback font without session cookies.
-  const response = await fetch(
-    "https://raw.githubusercontent.com/storytold/craft-fonts/cc9269cd8d8258785dac603fba3122e5d2556795/" +
-      photoFont,
-    {
-      credentials: "omit",
-      signal: AbortSignal.any([signal, AbortSignal.timeout(30000)]),
-    },
-  );
-  if (!response.ok) throw new Error("PhotoCraft font download failed");
-  const data = new Uint8Array(await response.arrayBuffer());
-  if (NodeCrypto.hash("sha256", data) !== photoFontDigest)
-    throw new Error("PhotoCraft font SHA-256 mismatch");
-  return data;
-}
+const photoFontLicense = "fonts/biz-ud-pgothic/OFL.txt";
 
 function isSafePdfcraftModelPath(name: string): boolean {
   if (!name.startsWith("models/") || name.includes("\0") || name.includes("\\")) return false;
@@ -670,6 +652,26 @@ export function createLauncherPackages(
   now = Date.now,
   hooks?: LauncherPackageHooks,
 ) {
+  // Record only a document we actually serve. Inspecting an editor or loading
+  // a pinned script, image or font must never interrupt a running edit.
+  async function recordPhotoEdition(id: string) {
+    const marker = NodePath.join(base, "editor-source", "photocraft", "served-edition");
+    const temp = marker + "." + NodeCrypto.randomUUID();
+    try {
+      if ((await NodeFSP.readFile(marker, "utf8").catch(() => "")) === id) return;
+      if (!id) {
+        await NodeFSP.rm(marker, { force: true });
+        return;
+      }
+      await NodeFSP.mkdir(NodePath.dirname(marker), { recursive: true, mode: 0o700 });
+      await NodeFSP.writeFile(temp, id, { flag: "wx", mode: 0o600 });
+      await NodeFSP.rename(temp, marker);
+    } catch {
+      // An unavailable permission marker must not block the local editor.
+      await NodeFSP.rm(temp, { force: true }).catch(() => undefined);
+      await NodeFSP.rm(marker, { force: true }).catch(() => undefined);
+    }
+  }
   const mounted = new Map<string, Mounted>();
   // Only a verified fallback document pins its assets. A new document or
   // package must resolve the selected edition again, including after repair.
@@ -1300,6 +1302,8 @@ export function createLauncherPackages(
               const decoded = new TextDecoder("utf-8").decode(data);
               const localized = id === "excalidraw" ? rewriteExcalidrawLocalHtml(decoded) : decoded;
               content = injectIndex(localized);
+              if (id === "photocraft")
+                await recordPhotoEdition(edition.verifyAsset ? edition.id : "");
             } else if (id === "excalidraw" && name.startsWith("assets/") && name.endsWith(".css")) {
               const bundledAssistant = await listBundledExcalidrawAssistantFonts(edition.dir);
               content = rewriteExcalidrawLocalCss(
@@ -1316,7 +1320,10 @@ export function createLauncherPackages(
         // verified archive, never its index or executable code.
         if (
           !(id === "pdfcraft" && isSafePdfcraftModelPath(name)) &&
-          !(id === "photocraft" && (name === "fonts/manifest.txt" || name === photoFont))
+          !(
+            id === "photocraft" &&
+            (name === "fonts/manifest.txt" || name === photoFont || name === photoFontLicense)
+          )
         )
           return new Response(null, { status: 404 });
       }
@@ -1325,15 +1332,6 @@ export function createLauncherPackages(
       // PhotoCraft 0.24.6 imports its root snippets relative to app/photocraft-web.js.
       if (!entry && id === "photocraft" && name.startsWith("app/snippets/")) {
         entry = app.files.get(app.root + name.slice(4));
-      }
-      if (!entry && id === "photocraft" && app.version === "0.24.6") {
-        if (name === "fonts/manifest.txt")
-          return new Response(request.method === "HEAD" ? null : photoFontManifest, { headers });
-        if (name === photoFont)
-          return new Response(
-            request.method === "HEAD" ? null : await upstreamPhotoFont(request.signal),
-            { headers },
-          );
       }
       if (!entry) return new Response(null, { status: 404 });
       const body =
@@ -1344,6 +1342,8 @@ export function createLauncherPackages(
             ) as ReadableStream<Uint8Array>);
       const content =
         body && name === "index.html" ? injectIndex(await new Response(body).text()) : body;
+      if (id === "photocraft" && body && name === "index.html")
+        await recordPhotoEdition("package:" + app.sha256);
       return new Response(content, { headers });
     },
 

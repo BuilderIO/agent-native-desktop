@@ -1,3 +1,4 @@
+import { isCanvasDiscussion } from "@t3tools/shared/alwaysOnPolicy";
 import { makeWorkspaceConnectorPreference } from "../../agentNativeApps/workspaceConnectorPreference.ts";
 import { appUrlOverrideGuardActive } from "@agent-native/shell/appUrlOverrides";
 import { readAttachmentImageDimensions } from "../../assets/MediaFile.ts";
@@ -3303,6 +3304,7 @@ export const claudeWorkspaceDisallowedTools = (
 // limited to annotated read-only tools in read-only sandboxes.
 
 export function claudeMcpQueryOverrides(input: {
+  readonly canvas?: boolean;
   readonly mcpSession: McpProviderSession.McpProviderSessionConfig | undefined;
   readonly readOnlySandbox: boolean;
   readonly allowedTools?: ReadonlyArray<string>;
@@ -3316,14 +3318,15 @@ export function claudeMcpQueryOverrides(input: {
   readonly sdkSettings?: ClaudeSdkSettings;
 } {
   const session = input.mcpSession;
+  const isolated = input.canvas || input.desktopSmoke;
   const posthog =
-    input.posthogMcpUrl === undefined || input.desktopSmoke
+    input.posthogMcpUrl === undefined || isolated
       ? {}
       : { [POSTHOG_MCP_SERVER]: { type: "http" as const, url: input.posthogMcpUrl } };
   if (session === undefined) {
     return {
       ...(input.allowedTools === undefined ? {} : { allowedTools: input.allowedTools }),
-      ...(input.desktopSmoke ? { strictMcpConfig: true, mcpServers: {} } : {}),
+      ...(isolated ? { strictMcpConfig: true, mcpServers: {} } : {}),
       ...(Object.keys(posthog).length === 0 ? {} : { mcpServers: posthog }),
     };
   }
@@ -3337,7 +3340,7 @@ export function claudeMcpQueryOverrides(input: {
     allowedTools: Array.from(new Set([...(input.allowedTools ?? []), ...mcpAllowedTools])),
     mcpServers: {
       ...posthog,
-      ...claudeUserMcpServers(tools.servers),
+      ...(input.canvas ? {} : claudeUserMcpServers(tools.servers)),
       [CLAUDE_T3_MCP_SERVER]: {
         type: "http",
         url: session.endpoint,
@@ -3347,7 +3350,7 @@ export function claudeMcpQueryOverrides(input: {
         timeout: CLAUDE_T3_MCP_TOOL_TIMEOUT_MS,
       },
     },
-    ...(input.desktopSmoke ? { strictMcpConfig: true } : {}),
+    ...(isolated ? { strictMcpConfig: true } : {}),
     ...claudeToolSwitchSettings(tools),
   };
 }
@@ -15729,7 +15732,9 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
               : readPosthogMcpEndpoint(adapterOptions.stateDir),
           );
           desktopPosthogMcp = posthogMcpUrl !== undefined;
+          const canvas = isCanvasDiscussion(turnInput.threadId);
           const mcpOverrides = claudeMcpQueryOverrides({
+            canvas,
             mcpSession,
             ...(posthogMcpUrl === undefined ? {} : { posthogMcpUrl }),
             desktopSmoke: desktopSmokeOverridesActive(),
@@ -16017,7 +16022,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
                 : undefined,
               shouldResume,
             ),
-            tools: queryPolicy.tools ?? CLAUDE_CODE_PRESET_TOOLS,
+            tools: canvas ? [] : (queryPolicy.tools ?? CLAUDE_CODE_PRESET_TOOLS),
             ...(mcpOverrides.allowedTools === undefined
               ? {}
               : { allowedTools: mcpOverrides.allowedTools }),

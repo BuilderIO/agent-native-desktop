@@ -1,3 +1,4 @@
+import { editWithCodex } from "../imageEdit/codex.ts";
 import {
   ProviderDriverKind,
   ProviderSetupError,
@@ -407,6 +408,18 @@ export const makeManagedCodexProvider = Effect.fn("makeManagedCodexProvider")(fu
     orchestrationAdapter,
     textGeneration,
     streamTerminalAssist,
+    editImage: (request) =>
+      runtime.auth.controller.withAccess!(
+        runtime.resolve.pipe(
+          Effect.mapError(() => "not_connected" as const),
+          Effect.flatMap(({ config, environment }) => editWithCodex(config, environment, request)),
+        ),
+      ).pipe(
+        Effect.scoped,
+        Effect.mapError((error) =>
+          typeof error === "string" ? error : ("not_connected" as const),
+        ),
+      ),
     investigatesCheckout: true,
     auth: runtime.auth.controller,
     snapshotForCwd: (cwd: string) =>

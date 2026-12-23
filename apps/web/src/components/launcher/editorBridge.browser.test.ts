@@ -22,6 +22,8 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import { appViewContextForSend } from "~/lib/appViewContext";
 import {
   attachEditorBridge,
+  canvasPost,
+  runCanvasPost,
   editVisibleSelection,
   editorForSend,
   editorScene,
@@ -45,6 +47,7 @@ import {
   toggleEditorChat,
   toggleMod,
 } from "./library";
+import { closeConnectAi, completeConnectAi, readConnectAi } from "~/lib/connectAi";
 import { requestConfirmDialog } from "~/confirmDialog";
 
 const ensure = vi.hoisted(() => {
@@ -63,6 +66,20 @@ vi.mock("~/state/environments", async (original) => ({
   readPrimaryEnvironmentId: () => "local",
 }));
 
+it("does not attach a PhotoCraft image port to a lookalike origin", () => {
+  const postMessage = vi.fn();
+  const guest = { postMessage } as unknown as Window;
+  expect(
+    attachEditorBridge(
+      guest,
+      "photocraft",
+      "PhotoCraft",
+      location.protocol + "//photocraft.artcraft.invalid.example/",
+    ),
+  ).toBeUndefined();
+  expect(postMessage).not.toHaveBeenCalled();
+});
+
 const decodeChartRead = Schema.decodeSync(EditorChartReadResult);
 const decodeChartRequest = Schema.decodeSync(EditorChartReadRequest);
 const target = "12345678-abcd-4000-8012-123456789012";
@@ -77,7 +94,10 @@ const visible = () => true;
 // Most create checks only care whether the content landed.
 const createVisibleContent = (...args: Parameters<typeof createVisibleContentResult>) =>
   createVisibleContentResult(...args).then((result) => result.applied);
-type MentionDelivery = { response: { send(text: string): void } };
+type MentionDelivery = {
+  bindCanvas?: (threadId: string) => void;
+  response: { send(text: string): void; stopRequested?: AbortSignal };
+};
 
 it.each(["figcraft", "photocraft", "photo-copy-1"])(
   "edits only the live selected document in %s side chat",
@@ -342,22 +362,159 @@ it("sends independent FigCraft menu choices and refuses a stale photo command af
   }
 });
 
-it.each(["figcraft", "photocraft", "photo-copy-1"])(
-  "gates local agents in %s on explicit installation",
-  async (id) => {
-    const app = id.startsWith("photo-copy-") ? "photocraft" : id;
-    const editor = editors.find((entry) => entry.id === app)!;
-    await acquire(editor, "get");
+it.each([
+  ["figcraft", "reply"],
+  ["photocraft", "reply"],
+  ["photo-copy-1", "reply"],
+  ["figcraft", "hide chat"],
+  ["figcraft", "return to page"],
+] as const)("gates local agents in %s on explicit installation (%s)", async (id, action) => {
+  const app = id.startsWith("photo-copy-") ? "photocraft" : id;
+  const editor = editors.find((entry) => entry.id === app)!;
+  await acquire(editor, "get");
+  const deliver = vi.fn(async () => true);
+  const stop = registerWorkspaceAppAssistantMentions({
+    environmentId: EnvironmentId.make("local"),
+    editorsOnly: true,
+    assistants: [],
+    canvasHandles: new Set(["editor-codex"]),
+    editorRecipients: [
+      { name: "Other", handle: "editor-pi", editorProvider: ProviderInstanceId.make("pi") },
+      { name: "Local", handle: "editor-codex", editorProvider: ProviderInstanceId.make("codex") },
+    ],
+    deliver,
+  });
+  let port!: MessagePort;
+  const received: unknown[] = [];
+  const guest = {
+    postMessage(_msg: unknown, _origin: string, ports: MessagePort[]) {
+      port = ports[0]!;
+      port.onmessage = ({ data }) => received.push(data);
+    },
+  } as unknown as Window;
+  const detach = attachEditorBridge(
+    guest,
+    id,
+    id,
+    location.protocol + "//" + app + ".artcraft.invalid/",
+  )!;
+  const mention = {
+    handle: "editor-codex",
+    prompt: "What color?",
+    source: app === "figcraft" ? "session:7:3:pin" : "session:7:layer-2",
+    ...(app === "figcraft" && { pin: { documentId: "7", page: "3", x: 40, y: 20 } }),
+    deliveryId: "post",
+  };
+  try {
+    setEditor(id);
+    const empty = { type: "assistants", assistants: [] };
+    const roster = {
+      type: "assistants",
+      assistants: [{ name: "Local", handle: "editor-codex" }],
+    };
+    await vi.waitFor(() => expect(received).toContainEqual(empty));
+    expect(received).not.toContainEqual(roster);
+    await vi.waitFor(() => expect(received.at(-1)).toEqual(empty));
+    port.postMessage({ type: "mention", mention: { ...mention, deliveryId: "off" }, id: 0 });
+    await vi.waitFor(() => expect(received).toContainEqual({ type: "result", id: 0, ok: false }));
+    toggleMod(app, "agent-mentions", true);
+    await vi.waitFor(() => expect(received.at(-1)).toEqual(roster));
+    expect(deliver).not.toHaveBeenCalled();
+    port.postMessage({ type: "canvas", target, documentId: "7", page: "3" });
+    if (app === "photocraft") {
+      port.postMessage({ type: "mention", mention, id: 1 });
+      await vi.waitFor(() => expect(received).toContainEqual({ type: "result", id: 1, ok: false }));
+      port.postMessage({
+        type: "selection",
+        documentId: "7",
+        item: {
+          id: "2",
+          documentId: "7",
+          title: "Violet",
+          kind: "layer",
+          metadata: { count: 1 },
+        },
+      });
+    }
+    deliver.mockResolvedValueOnce(false);
+    port.postMessage({ type: "mention", mention, id: 5 });
+    await vi.waitFor(() => expect(received).toContainEqual({ type: "result", id: 5, ok: false }));
+    expect(deliver).toHaveBeenCalledTimes(1);
+    deliver.mockClear();
+    port.postMessage({ type: "mention", mention, id: 2 });
+    await vi.waitFor(() => expect(received).toContainEqual({ type: "result", id: 2, ok: true }));
+    expect(deliver).toHaveBeenCalledExactlyOnceWith(
+      app,
+      "editor:" + id,
+      expect.objectContaining({
+        editorProvider: "codex",
+        prompt: expect.stringContaining("What color?"),
+      }),
+    );
+    const { response, bindCanvas } = (
+      deliver.mock.calls[0] as unknown as [string, string, MentionDelivery]
+    )[2];
+    setEditor(id, true);
+    bindCanvas?.("chat");
+    const messageId = "assistant-discussion-mention:chat:post";
+    expect(canvasPost(messageId)?.app).toBe(app);
+    expect(canvasPost(messageId + "-later")).toBeUndefined();
+    if (app === "photocraft") port.postMessage({ type: "selection", documentId: "7", item: null });
+    port.postMessage({ type: "mention", mention, id: 4 });
+    await vi.waitFor(() => expect(received).toContainEqual({ type: "result", id: 4, ok: false }));
+    if (app === "photocraft") {
+      // The duplicate result above is a barrier for the preceding deselection.
+      expect(canvasPost(messageId)?.app).toBe(app);
+      port.postMessage({ type: "selection", documentId: "8", item: null });
+      await vi.waitFor(() => expect(canvasPost(messageId)).toBeUndefined());
+    }
+    if (app === "figcraft" && action !== "hide chat") {
+      port.postMessage({ type: "canvas", target, documentId: "7", page: "4" });
+      await vi.waitFor(() => expect(canvasPost(messageId)).toBeUndefined());
+      port.postMessage({ type: "canvas", target, documentId: "7", page: "3" });
+    }
+    if (action !== "reply") {
+      if (action === "hide chat") setEditor(id, false);
+      port.postMessage({ type: "stopMention", deliveryId: "post" });
+      await vi.waitFor(() => expect(response.stopRequested?.aborted).toBe(true));
+      setEditor(id, true);
+      expect(canvasPost(messageId)).toBeUndefined();
+      return;
+    }
+    response.send("It is **85%** of `240x240`.");
+    response.send("Duplicate answer");
+    expect(canvasPost(messageId)).toBeUndefined();
+    await vi.waitFor(() =>
+      expect(received).toContainEqual({
+        type: "reply",
+        deliveryId: "post",
+        text: "It is 85% of 240x240.",
+      }),
+    );
+    received.length = 0;
+    toggleMod(app, "agent-mentions", false);
+    await vi.waitFor(() => expect(received).toContainEqual(empty));
+    port.postMessage({ type: "mention", mention: { ...mention, deliveryId: "stale" }, id: 3 });
+    await vi.waitFor(() => expect(received).toContainEqual({ type: "result", id: 3, ok: false }));
+    expect(deliver).toHaveBeenCalledTimes(1);
+  } finally {
+    detach();
+    stop();
+    port.close();
+    setEditor(null);
+    closeEditor(app);
+    await removeEditor(editor);
+  }
+});
+
+it.each(["dismiss", "connect", "close", "change page", "unsupported"])(
+  "keeps a FigCraft post tied to the setup that opened it (%s)",
+  async (action) => {
+    const app = editors.find((entry) => entry.id === "figcraft")!;
+    await acquire(app, "get");
     const deliver = vi.fn(async () => true);
-    const stop = registerWorkspaceAppAssistantMentions({
-      environmentId: EnvironmentId.make("local"),
-      editorsOnly: true,
-      assistants: [],
-      editorRecipients: [
-        { name: "Local", handle: "editor-pi", editorProvider: ProviderInstanceId.make("pi") },
-      ],
-      deliver,
-    });
+    const environmentId = EnvironmentId.make("local");
+    let stop = registerWorkspaceAppAssistantMentions({ environmentId, assistants: [], deliver });
     let port!: MessagePort;
     const received: unknown[] = [];
     const guest = {
@@ -368,79 +525,156 @@ it.each(["figcraft", "photocraft", "photo-copy-1"])(
     } as unknown as Window;
     const detach = attachEditorBridge(
       guest,
-      id,
-      id,
-      location.protocol + "//" + app + ".artcraft.invalid/",
+      app.id,
+      app.id,
+      location.protocol + "//figcraft.artcraft.invalid/",
     )!;
-    const mention = {
-      handle: "editor-pi",
-      prompt: "What color?",
-      source: "session:7:layer-2",
-      deliveryId: "post",
-    };
     try {
-      setEditor(id);
-      const empty = { type: "assistants", assistants: [] };
-      const roster = { type: "assistants", assistants: [{ name: "Local", handle: "editor-pi" }] };
-      await vi.waitFor(() => expect(received).toContainEqual(empty));
-      expect(received).not.toContainEqual(roster);
-      await vi.waitFor(() => expect(received.at(-1)).toEqual(empty));
-      port.postMessage({ type: "mention", mention: { ...mention, deliveryId: "off" }, id: 0 });
-      await vi.waitFor(() => expect(received).toContainEqual({ type: "result", id: 0, ok: false }));
-      toggleMod(app, "agent-mentions", true);
-      await vi.waitFor(() => expect(received.at(-1)).toEqual(roster));
+      setEditor(app.id, true);
+      toggleMod(app.id, "agent-mentions", true);
+      await vi.waitFor(() =>
+        expect(received).toContainEqual({
+          type: "assistants",
+          assistants: [{ name: "Agent", handle: "connect-agent" }],
+        }),
+      );
+      port.postMessage({ type: "canvas", target, documentId: "7", page: "3" });
+      const mention = {
+        handle: "connect-agent",
+        deliveryId: "once",
+        source: "session:7:3:pin",
+        pin: { documentId: "7", page: "3", x: 40, y: 20 },
+        prompt: "How many swatches?",
+      };
+      port.postMessage({ type: "mention", mention, id: 1 });
+      await vi.waitFor(() => expect(readConnectAi()?.appId).toBe(app.id));
+      const setup = readConnectAi();
       expect(deliver).not.toHaveBeenCalled();
-      if (app === "photocraft") {
-        port.postMessage({ type: "mention", mention, id: 1 });
+      if (action === "dismiss") closeConnectAi();
+      if (action === "close") detach();
+      if (action === "change page") {
+        port.postMessage({ type: "canvas", target, documentId: "7", page: "4" });
         await vi.waitFor(() =>
           expect(received).toContainEqual({ type: "result", id: 1, ok: false }),
         );
-        port.postMessage({
-          type: "selection",
-          documentId: "7",
-          item: {
-            id: "2",
-            documentId: "7",
-            title: "Violet",
-            kind: "layer",
-            metadata: { count: 1 },
-          },
-        });
       }
-      port.postMessage({ type: "mention", mention, id: 2 });
-      await vi.waitFor(() => expect(received).toContainEqual({ type: "result", id: 2, ok: true }));
-      expect(deliver).toHaveBeenCalledExactlyOnceWith(
-        app,
-        "editor:" + id,
-        expect.objectContaining({ editorProvider: "pi", prompt: "What color?" }),
-      );
-      const { response } = (
-        deliver.mock.calls[0] as unknown as [string, string, MentionDelivery]
-      )[2];
-      response.send("It is **85%** of `240x240`.");
-      await vi.waitFor(() =>
-        expect(received).toContainEqual({
-          type: "reply",
-          deliveryId: "post",
-          text: "It is 85% of 240x240.",
-        }),
-      );
-      received.length = 0;
-      toggleMod(app, "agent-mentions", false);
-      await vi.waitFor(() => expect(received).toContainEqual(empty));
-      port.postMessage({ type: "mention", mention: { ...mention, deliveryId: "stale" }, id: 3 });
-      await vi.waitFor(() => expect(received).toContainEqual({ type: "result", id: 3, ok: false }));
-      expect(deliver).toHaveBeenCalledTimes(1);
+      const instance = ProviderInstanceId.make("codex");
+      if (action === "unsupported") {
+        // oxlint-disable-next-line t3code/no-frame-waits-in-browser-tests -- Exercise the roster deadline, not rendering.
+        vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+        try {
+          completeConnectAi("chatgpt", null, setup, ProviderInstanceId.make("unsupported"));
+          await vi.advanceTimersByTimeAsync(15_000);
+        } finally {
+          vi.useRealTimers();
+        }
+      } else {
+        completeConnectAi("chatgpt", null, setup, instance);
+        completeConnectAi("chatgpt", null, setup, instance);
+      }
+      stop();
+      stop = registerWorkspaceAppAssistantMentions({
+        environmentId,
+        assistants: [],
+        deliver,
+        editorRecipients: [{ handle: "editor-codex", name: "Local", editorProvider: instance }],
+      });
+      if (action !== "close")
+        await vi.waitFor(() =>
+          expect(received).toContainEqual({
+            type: "result",
+            id: 1,
+            ok: action === "connect",
+            ...(action === "connect" && { recipient: "editor-codex" }),
+          }),
+        );
+      expect(deliver).toHaveBeenCalledTimes(action === "connect" ? 1 : 0);
     } finally {
-      detach();
+      if (action !== "close") detach();
+      closeConnectAi();
       stop();
       port.close();
+      toggleMod(app.id, "agent-mentions", false);
       setEditor(null);
-      closeEditor(app);
-      await removeEditor(editor);
+      closeEditor(app.id);
+      await removeEditor(app);
     }
   },
 );
+
+it("does not replay an unconfirmed canvas edit or edit after a stop", async () => {
+  const id = "figcraft";
+  const frame = document.createElement("div");
+  document.body.append(frame);
+  const hide = registerAppCaptureTarget({
+    key: "editor:figcraft",
+    appId: id,
+    appName: id,
+    token: "mounted",
+    kind: "editor-frame",
+    getElement: () => frame,
+  });
+  let port!: MessagePort;
+  let sent = 0;
+  const guest = {
+    postMessage(_msg: unknown, _origin: string, ports: MessagePort[]) {
+      port = ports[0]!;
+      port.onmessage = ({ data }) => {
+        if (data.type === "editSelection") sent++;
+      };
+    },
+  } as unknown as Window;
+  const detach = attachEditorBridge(
+    guest,
+    id,
+    id,
+    location.protocol + "//figcraft.artcraft.invalid/",
+  )!;
+  let unbind: (() => void) | undefined;
+  try {
+    setEditor(id, true);
+    port.postMessage({
+      type: "selection",
+      item: {
+        id: "2",
+        documentId: "7",
+        title: "Violet",
+        kind: "layer",
+        metadata: { count: 1, editTarget: target },
+      },
+    });
+    await vi.waitFor(() =>
+      expect(currentAppSelection("editor:figcraft")?.metadata.editTarget).toBe(target),
+    );
+    unbind = bindSelectedItem("side-chat", currentAppSelection("editor:figcraft")!);
+    const post = { app: id, target, busy: false, read: true, edited: false, current: () => true };
+    let stopped = false;
+    const current = () => (stopped ? undefined : post);
+    vi.mocked(requestConfirmDialog).mockImplementationOnce(async () => {
+      stopped = true;
+      return true;
+    });
+    const confirmEdit = { ...edit, confirm: true };
+    expect(await runCanvasPost(confirmEdit, current, visible)).toMatchObject({
+      applied: false,
+    });
+    expect(sent).toBe(0);
+    stopped = false;
+    const attempt = runCanvasPost(edit, current, visible);
+    await vi.waitFor(() => expect(sent).toBe(1));
+    expect(await runCanvasPost(edit, current, visible)).toMatchObject({ applied: false });
+    expect(await attempt).toMatchObject({ applied: false, reason: "post-timeout" });
+    expect(await runCanvasPost(edit, current, visible)).toMatchObject({ applied: false });
+    expect(sent).toBe(1);
+  } finally {
+    unbind?.();
+    detach();
+    port.close();
+    hide();
+    frame.remove();
+    setEditor(null);
+  }
+});
 
 it("blocks local agents in a PhotoCraft copy opened from FigCraft before PhotoCraft is installed", async () => {
   const fig = editors.find((entry) => entry.id === "figcraft")!;
@@ -562,6 +796,7 @@ it.each(["openpencil", "openslide", "univer", "excalidraw", "opendesign", "prese
         port.postMessage({ type: "mention", id: 0, mention });
         await vi.waitFor(() => expect(received).toEqual([{ type: "result", id: 0, ok: false }]));
         port.postMessage({ type: "commentsReady" });
+        port.postMessage({ type: "canvas", target, fingerprint: "2:1a2b" });
       }
       await vi.waitFor(() =>
         expect(received).toContainEqual({
@@ -577,6 +812,10 @@ it.each(["openpencil", "openslide", "univer", "excalidraw", "opendesign", "prese
           text: "Increase the contrast.",
         }),
       );
+      if (id === "excalidraw") {
+        // A live canvas announcement cannot upgrade a text-only comment install.
+        expect(deliver.mock.calls[0]?.[2]).not.toHaveProperty("bindCanvas");
+      }
       setEditor(null);
       port.postMessage({ type: "mention", id: 2, mention: { ...mention, deliveryId: "hidden" } });
       await vi.waitFor(() => expect(received).toContainEqual({ type: "result", id: 2, ok: false }));

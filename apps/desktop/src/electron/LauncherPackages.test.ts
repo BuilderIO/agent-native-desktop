@@ -481,26 +481,48 @@ it("lets only Skyline reach Telegram's web transport", async () => {
   }
 });
 
-it("provides the missing PhotoCraft 0.24.6 font manifest on the publisher ZIP and checks the font", async () => {
+it("serves the pinned PhotoCraft archive and font licence offline without a prior index", async () => {
   await using cache = await tempCache();
-  const data = zip({ "index.html": "upstream" });
+  const font = "fonts/biz-ud-pgothic/BIZUDPGothic-Regular.ttf";
+  const license = "fonts/biz-ud-pgothic/OFL.txt";
+  const data = zip({
+    "index.html": "editor",
+    "fonts/manifest.txt": font,
+    [font]: "offline font",
+    [license]: "OFL",
+  });
   const app = { id: "photocraft", web: pin(data, "0.24.6") };
-  using download = vi
-    .spyOn(globalThis, "fetch")
-    .mockResolvedValueOnce(new Response(data))
-    .mockResolvedValueOnce(new Response("incorrect font"));
+  const dir = NodePath.join(cache.path, app.id);
+  await NodeFSP.mkdir(dir, { recursive: true });
+  await NodeFSP.writeFile(NodePath.join(dir, app.web.sha256 + ".zip"), data);
+  using download = vi.spyOn(globalThis, "fetch").mockRejectedValue(new Error("offline"));
   const packages = createLauncherPackages(cache.path, origin, [app]);
   try {
     const { url } = await packages.ensure(app.id, "weekly");
-    const manifest = await packages.serve(new Request(url + "fonts/manifest.txt"));
-    expect(manifest.status).toBe(200);
-    const row = (await manifest.text()).split(" | ");
-    expect(row[3]).toBe("Jpan,Hans,Latn");
+    const marker = NodePath.join(cache.path, "editor-source", app.id, "served-edition");
+    const get = (path: string) => packages.serve(new Request(url + path));
+    expect((await get("")).status).toBe(200);
+    expect(await (await get("fonts/manifest.txt")).text()).toBe(font);
+    expect(await (await get(font)).text()).toBe("offline font");
+    expect(await (await get(license)).text()).toBe("OFL");
+    expect(await NodeFSP.readFile(marker, "utf8")).toBe("package:" + app.web.sha256);
+    expect(download).not.toHaveBeenCalled();
+  } finally {
+    packages.close();
+  }
+});
+
+it("does not fetch a missing PhotoCraft font or its manifest", async () => {
+  await using cache = await tempCache();
+  const data = zip({ "index.html": "upstream" });
+  const app = { id: "photocraft", web: pin(data, "0.24.6") };
+  using download = vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(new Response(data));
+  const packages = createLauncherPackages(cache.path, origin, [app]);
+  try {
+    const { url } = await packages.ensure(app.id, "weekly");
+    for (const name of ["fonts/manifest.txt", "fonts/biz-ud-pgothic/BIZUDPGothic-Regular.ttf"])
+      expect((await packages.serve(new Request(url + name))).status).toBe(404);
     expect(download).toHaveBeenCalledOnce();
-    await expect(packages.serve(new Request(url + row[2]))).rejects.toThrow(
-      "font SHA-256 mismatch",
-    );
-    expect((await packages.serve(new Request(url + "fonts/unknown.ttf"))).status).toBe(404);
   } finally {
     packages.close();
   }
@@ -530,6 +552,37 @@ it("serves PhotoCraft's downloaded manifest and font to a custom build, never do
     expect((await get("agent-native.js")).status).toBe(404);
     expect((await get("index.html")).status).toBe(404);
     expect(download).toHaveBeenCalledOnce();
+  } finally {
+    packages.close();
+  }
+});
+
+it("keeps PhotoCraft permission stable during parallel requests for pinned assets", async () => {
+  await using cache = await tempCache();
+  const dir = NodePath.join(cache.path, "editor-source", "photocraft");
+  await NodeFSP.mkdir(dir, { recursive: true });
+  await NodeFSP.writeFile(NodePath.join(dir, "index.html"), "<body></body>");
+  await NodeFSP.writeFile(NodePath.join(dir, "app.js"), "void 0");
+  const marker = NodePath.join(dir, "served-edition");
+  let id = "edition-abcdef";
+  const packages = createLauncherPackages(cache.path, origin, [], Date.now, {
+    resolveEdition: async () => ({ dir, id, verifyAsset: () => true }),
+  });
+  const request = (path: string) =>
+    packages.serve(new Request(new URL(origin).protocol + "//photocraft.artcraft.invalid/" + path));
+  try {
+    expect((await request("")).status).toBe(200);
+    const original = await NodeFSP.stat(marker);
+    id = "edition-ghijkl";
+    await Promise.all(
+      Array.from({ length: 12 }, async () => {
+        expect((await request("app.js")).status).toBe(200);
+        expect(await NodeFSP.readFile(marker, "utf8")).toBe("edition-abcdef");
+      }),
+    );
+    expect((await NodeFSP.stat(marker)).ino).toBe(original.ino);
+    expect((await request("")).status).toBe(200);
+    expect(await NodeFSP.readFile(marker, "utf8")).toBe(id);
   } finally {
     packages.close();
   }

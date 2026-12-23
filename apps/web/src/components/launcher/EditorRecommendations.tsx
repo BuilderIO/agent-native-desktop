@@ -1,3 +1,4 @@
+import { editorDownloads } from "@agent-native/shell/artcraftCatalog";
 import { rankStore } from "@t3tools/shared/storeSearch";
 import { msg, useMessages } from "gt-react";
 import { m } from "~/i18n/messages";
@@ -20,6 +21,13 @@ export function editorRecommendations(appId: string, query = "", resolve: typeof
         : resolve(msg("Tag an agent in layer comments.")),
     },
     {
+      mod: runtimeMods.photoFill,
+      name: "AI Fill",
+      text: resolve(
+        msg("AI Fill sends your selected area, its surroundings and any description to ChatGPT."),
+      ),
+    },
+    {
       mod: runtimeMods.photoCopy,
       name: resolve(msg("Edit copy in PhotoCraft")),
       text: resolve(msg("Open the selection as a separate PNG.")),
@@ -34,7 +42,10 @@ export function editorRecommendations(appId: string, query = "", resolve: typeof
       name: resolve(msg("Use Agent-Native tabs")),
       text: resolve(msg("Open each file in its own tab.")),
     },
-  ].filter(({ mod }) => mod.supports(appId));
+  ].filter(
+    ({ mod }) =>
+      mod.supports(appId) && (mod !== runtimeMods.photoFill || !!editorDownloads.photocraft),
+  );
   return rankStore(choices, query, (item) => ({ ...item, modFor: appId }));
 }
 

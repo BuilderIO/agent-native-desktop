@@ -802,6 +802,14 @@ describe("ClaudeAdapter query policy, launch args, MCP config & redaction", () =
   it("adds Desktop's PostHog proxy only when one is signed in, and never in desktop smoke", () => {
     const mcpSession = makeMcpSession(ThreadId.make("thread-claude-posthog"));
     const posthogMcpUrl = "http://127.0.0.1:4321/run-secret/mcp";
+    const canvas = ClaudeAdapter.claudeMcpQueryOverrides({
+      mcpSession,
+      readOnlySandbox: false,
+      canvas: true,
+      posthogMcpUrl,
+    });
+    assert.isTrue(canvas.strictMcpConfig);
+    assert.deepEqual(Object.keys(canvas.mcpServers ?? {}), ["t3-code"]);
     const signedIn = ClaudeAdapter.claudeMcpQueryOverrides({
       mcpSession,
       readOnlySandbox: false,

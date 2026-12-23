@@ -155,6 +155,7 @@ it("round-trips public mod aliases and nested details", () => {
     ["appflowy:assistant", "appflowy-assistant"],
     ["figcraft:agent-mentions", "figcraft-agent-mentions"],
     ["figcraft:photo-copy", "figcraft-photo-copy"],
+    ["photocraft:photo-fill", "photocraft-photo-fill"],
     ["figcraft:color-variants", "figcraft-color-variants"],
     ["photocraft:agent-mentions", "photocraft-agent-mentions"],
   ] as const;

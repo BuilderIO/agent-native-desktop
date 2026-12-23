@@ -188,3 +188,77 @@ it("removes literal markdown marks from a FigCraft pin reply", () => {
     "See docs (https://x.dev/a) and 2 * 3 * 4, snake_case_name",
   );
 });
+
+it("stops only this pin delivery even when its run arrives late", () => {
+  const controller = new AbortController();
+  const requestStop = new AbortController();
+  const interrupt = vi.fn(async () => true);
+  const send = vi.fn();
+  const other = { ...run, userMessageId: "different", status: "running" } as OrchestrationV2Run;
+  appAtomRegistry.set(thread, { projection: { runs: [other] } });
+  appAtomRegistry.set(visible, [request]);
+  try {
+    watchEditorAnswer(ref, "delivery", controller.signal, send, {
+      signal: requestStop.signal,
+      interrupt,
+    });
+    requestStop.abort();
+    expect(interrupt).not.toHaveBeenCalled();
+    appAtomRegistry.set(thread, { projection: { runs: [{ ...run, status: "running" }] } });
+    appAtomRegistry.set(thread, { projection: { runs: [run] } });
+    appAtomRegistry.set(visible, rows);
+    expect(interrupt).toHaveBeenCalledExactlyOnceWith(run.id);
+    expect(send).not.toHaveBeenCalled();
+  } finally {
+    controller.abort();
+  }
+});
+
+it.each(["running", "completed", "interrupted"] as const)(
+  "keeps a stopped queued pin scoped until its run is %s",
+  (status) => {
+    const lifetime = new AbortController();
+    const cancel = new AbortController();
+    const interrupt = vi.fn(async () => true);
+    const send = vi.fn();
+    appAtomRegistry.set(visible, [request]);
+    appAtomRegistry.set(thread, { projection: { runs: [{ ...run, status: "queued" }] } });
+    try {
+      watchEditorAnswer(ref, "delivery", lifetime.signal, send, {
+        signal: cancel.signal,
+        interrupt,
+      });
+      cancel.abort();
+      expect(interrupt).not.toHaveBeenCalled();
+      appAtomRegistry.set(thread, { projection: { runs: [{ ...run, status }] } });
+      appAtomRegistry.set(thread, { projection: { runs: [{ ...run, status }] } });
+      expect(interrupt).toHaveBeenCalledTimes(status === "running" ? 1 : 0);
+      expect(send).not.toHaveBeenCalled();
+    } finally {
+      lifetime.abort();
+    }
+  },
+);
+
+it("retries a failed pin interrupt on the next update only once", async () => {
+  const lifetime = new AbortController();
+  const cancel = new AbortController();
+  const interrupt = vi.fn(async () => false);
+  const running = { ...run, status: "running" } as const;
+  appAtomRegistry.set(visible, [request]);
+  appAtomRegistry.set(thread, { projection: { runs: [running] } });
+  try {
+    watchEditorAnswer(ref, "delivery", lifetime.signal, vi.fn(), {
+      signal: cancel.signal,
+      interrupt,
+    });
+    cancel.abort();
+    await Promise.resolve();
+    appAtomRegistry.set(thread, { projection: { runs: [running] } });
+    await Promise.resolve();
+    appAtomRegistry.set(thread, { projection: { runs: [running] } });
+    expect(interrupt.mock.calls).toEqual([[run.id], [run.id]]);
+  } finally {
+    lifetime.abort();
+  }
+});

@@ -24108,6 +24108,12 @@
   "c40fa3f8ccdf64ca": "Allow Agent Native to use macOS Accessibility to recognize ⇧⌘I, read your selected error, and paste fix commands into your isolated Ghostty window? Commands never auto-run.",
   "a355957f2c21cd08": ["Could not install ", ["name"], ". Try again."],
   "0a69a58ce3563318": "Could not read the mods for this app.",
+  "50062e6e0744fe2b": "AI Fill は選択範囲とその周囲、入力した説明を ChatGPT に送信します。",
+  "60379635d8c3a946": "AI Fill を追加",
+  "71de0859064fd232": "AI Fill 用に ChatGPT を接続",
+  "5e0b13d7ea2fec7b": "PhotoCraft でローカルの塗りつぶしを使いますか？",
+  "e6a941c81307bc2f": "ローカルの塗りつぶしを使う",
+  "d8594d2d5c872728": "ChatGPT を使う",
   "5f4c742cad84d3fb": "AI に接続して Mod を追加",
   "a198ba04af7dd84a": [["name"], " をカスタマイズ"],
   "93a061f0b40b5374": [

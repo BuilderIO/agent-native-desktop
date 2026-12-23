@@ -1282,6 +1282,48 @@ const assistantErrors = [
   EnvironmentResourceNotFoundError,
   EnvironmentInternalError,
 ] as const;
+
+export class ImageEditBodyLimit extends HttpApiMiddleware.Service<ImageEditBodyLimit>()(
+  "ImageEditBodyLimit",
+  { error: EnvironmentRequestInvalidError },
+) {}
+
+export const ImageEditError = Schema.Literals([
+  "not_connected",
+  "not_allowed",
+  "busy",
+  "cancelled",
+  "invalid_image",
+  "too_large",
+  "refused",
+  "offline",
+  "limit",
+  "failed",
+]);
+export type ImageEditError = typeof ImageEditError.Type;
+
+const imageEditId = Schema.String.check(Schema.isMaxLength(64));
+const pngBytes = Schema.String.check(Schema.isMaxLength(22_369_624));
+export const ImageEditRequest = Schema.Union([
+  Schema.Struct({ action: Schema.Literals(["status", "enable", "allow", "revoke"]) }),
+  Schema.Struct({ action: Schema.Literal("cancel"), id: imageEditId }),
+  Schema.Struct({
+    action: Schema.Literal("edit"),
+    id: imageEditId,
+    image: pngBytes,
+    mask: pngBytes,
+    prompt: Schema.String.check(Schema.isMaxLength(1000)),
+  }),
+]);
+export type ImageEditRequest = typeof ImageEditRequest.Type;
+export const ImageEditResponse = Schema.Struct({
+  ready: Schema.Boolean,
+  connected: Schema.Boolean,
+  image: Schema.optionalKey(pngBytes),
+  error: Schema.optionalKey(ImageEditError),
+});
+export type ImageEditResponse = typeof ImageEditResponse.Type;
+
 const assistantEndpoint = { headers: OptionalBearerHeaders, error: assistantErrors };
 const assistantParams = Schema.Struct({ id: AlwaysOnBotId });
 
@@ -1312,6 +1354,15 @@ export class EnvironmentAssistantsHttpApi extends HttpApiGroup.make("assistants"
       payload: AlwaysOnBotMentionInput,
       success: Schema.Struct({ threadId: ThreadId }),
     }).middleware(EnvironmentAuthenticatedAuth),
+  )
+  .add(
+    HttpApiEndpoint.post("photoFill", "/api/assistants/photocraft/fill", {
+      ...assistantEndpoint,
+      payload: ImageEditRequest,
+      success: ImageEditResponse,
+    })
+      .middleware(ImageEditBodyLimit)
+      .middleware(EnvironmentAuthenticatedAuth),
   )
   .add(
     HttpApiEndpoint.post("privateReply", "/api/assistants/private-replies", {
