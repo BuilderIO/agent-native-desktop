@@ -2644,9 +2644,15 @@ it("Retry reloads a failed page once, then leaves a failing restored deep link f
   ).toBe("reload");
 });
 
-it.each(["did-navigate", "did-navigate-in-page", "timeout"])(
-  "releases the Installed mods check on Dispatch %s",
-  async (event) => {
+it.each([
+  ["did-navigate", "unavailable", "sign-in-required"],
+  ["did-navigate-in-page", "unavailable", "sign-in-required"],
+  ["timeout", "unavailable", "unavailable"],
+  ["timeout", "signed-in", "unavailable"],
+  ["timeout", "signed-out", "sign-in-required"],
+])(
+  "releases the Installed mods check on Dispatch %s when the session is %s",
+  async (event, account, expected) => {
     const { readWorkspaceStarterSetups } = await setup();
     const { EnvironmentId } = await import("@t3tools/contracts");
     const environment = EnvironmentId.make("local");
@@ -2664,6 +2670,7 @@ it.each(["did-navigate", "did-navigate-in-page", "timeout"])(
         getPreviewConfig: async () => ({
           partition: "persist:t3code-preview-agent-native-app-test",
         }),
+        readAgentNativeAccount: async () => ({ status: account }),
       },
     });
     vi.stubGlobal("window", { setTimeout, clearTimeout });
@@ -2685,9 +2692,7 @@ it.each(["did-navigate", "did-navigate-in-page", "timeout"])(
           }),
         );
       finish({ status: "ready", overrides: {} });
-      await expect(pending).resolves.toEqual({
-        status: event === "timeout" ? "unavailable" : "sign-in-required",
-      });
+      await expect(pending).resolves.toEqual({ status: expected });
       expect(guest.remove).toHaveBeenCalledOnce();
     } finally {
       vi.useRealTimers();
