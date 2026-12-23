@@ -39,8 +39,6 @@ run OK; check "success runs once" "$calls/$rc" "1/0"
 run "$TS" OK; check "temporary timestamp error retries then succeeds" "$calls/$rc" "2/0"
 run "$UNTRUSTED" "$MISSING" OK; check "both timestamp wordings are retried" "$calls/$rc" "3/0"
 check "default delays grow 5 then 20" "$sleeps" " 5 20"
-BUILDER_TS=$'font.ttf: replacing existing signature\nfont.ttf: A timestamp was expected but was not found.\nBuildCommandFailedError: Command exited with non-zero exit code (1)'
-run "$BUILDER_TS" OK; check "electron-builder signing timestamp failure retries then succeeds" "$calls/$rc" "2/0"
 run "$TS" "$TS" "$TS" OK; check "gives up after three attempts" "$calls/$rc" "3/1"
 SCRIPT_RC=7 run "$TS" "$TS" "$TS"; check "keeps the command's own exit status" "$rc" "7"
 unset SCRIPT_RC
@@ -54,6 +52,32 @@ run "no identity found"; check "missing signing identity is not retried" "$calls
 run "something nobody has seen before"; check "unknown errors are not retried" "$calls/$rc" "1/1"
 APPLE_RETRY_ATTEMPTS=2 run "$TS" "$TS" OK; check "attempt limit is configurable" "$calls/$rc" "2/1"
 unset APPLE_RETRY_ATTEMPTS
+
+# Verbose bundler output can name unrelated constants before codesign fails.
+builder_ts=$'UNAUTHORIZED_RETRY_CAP invalidate_cache\nCommand failed: codesign --timestamp font.ttf\nfont.ttf: replacing existing signature\nfont.ttf: A timestamp was expected but was not found.\nBuildCommandFailedError: Command exited with non-zero exit code (1)'
+run_build() {
+  script=("$@"); sleeps=""
+  : >"$tmp.calls"
+  apple_retry --app-signing "app signing" build >"$tmp" 2>&1; rc=$?
+  calls=$(cat "$tmp.calls")
+  rm -f "$tmp.calls"
+}
+build() {
+  local n=0
+  read -r n <"$tmp.calls" || n=0
+  echo "$((n + 1))" >"$tmp.calls"
+  echo "${script[$n]:-OK}"
+  if [[ "${script[$n]:-OK}" != OK ]]; then return 7; fi
+}
+run_build "$builder_ts" OK; check "app timestamp error retries past unrelated build output" "$calls/$rc" "2/0"
+run_build "$builder_ts" "$builder_ts" OK; check "only one full build retry" "$calls/$rc" "2/7"
+run_build "network connection was lost"; check "ordinary build network failure stops" "$calls/$rc" "1/7"
+run_build "$TS"; check "timestamp text outside codesign stops" "$calls/$rc" "1/7"
+run_build "$builder_ts
+Invalid credentials"; check "permanent signing failure wins" "$calls/$rc" "1/7"
+run_build "$builder_ts
+Command failed: codesign another.dmg
+Unknown error"; check "latest codesign failure wins" "$calls/$rc" "1/7"
 
 # apple_notarize with a scripted xcrun. Each entry is "<exit>|<text>". Records the notarytool subcommand used.
 ID=1a2b3c4d-1111-2222-3333-444455556666

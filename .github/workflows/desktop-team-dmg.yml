@@ -305,11 +305,12 @@ jobs:
           set -euo pipefail
           # Every team build is newer than the last, so installed apps see it as an update.
           args=(--platform mac --target dmg --arch "$ARCH" --verbose --build-version "0.2.${GITHUB_RUN_NUMBER}")
-          [[ "$SIGNED" == "true" ]] && args+=(--signed)
-          # electron-builder signs every bundled file with Apple's timestamp service; a temporary
-          # "A timestamp was expected but was not found" fails the whole build, so retry only that.
-          source scripts/retry-apple-step.sh
-          apple_retry "app signing" vp run dist:desktop:artifact "${args[@]}"
+          if [[ "$SIGNED" == "true" ]]; then
+            source scripts/retry-apple-step.sh
+            apple_retry --app-signing "app signing" vp run dist:desktop:artifact "${args[@]}" --signed
+          else
+            vp run dist:desktop:artifact "${args[@]}"
+          fi
 
       # Team builds land by direct pushes, so ci.yml's preload check never sees them; a preload that
       # requires anything but "electron" opens to a blank "Something went wrong" window.
