@@ -114,11 +114,11 @@ it("pauses automatic T3 builds, rebuilds on demand while paused, and resumes", a
     ["Resume automatic rebuilds", "resume"],
   ] as const) {
     await trigger().click();
-    expect(mocks.build).toHaveBeenLastCalledWith("t3", "status");
+    await vi.waitFor(() => expect(mocks.build).toHaveBeenLastCalledWith("t3", "status"));
     await item("Advanced").click();
     await item(name).click();
     await menuClosed();
-    expect(mocks.build).toHaveBeenLastCalledWith("t3", command);
+    await vi.waitFor(() => expect(mocks.build).toHaveBeenLastCalledWith("t3", command));
   }
 });
 
