@@ -367,6 +367,13 @@ it("opens the same Store conversation after a reviewed mod finishes and its row 
   });
   openModChat.mockClear();
   await screen.rerender(<div />);
+  await screen.rerender(
+    view({ ...item, phase: "failed", adaptationChat: chat, failure: { kind: "network" } }),
+  );
+  await expect.element(screen.getByText("Check your connection.")).toBeVisible();
+  await screen.getByRole("button", { name: "Continue in chat" }).click();
+  expect(openModChat).toHaveBeenCalledExactlyOnceWith(screen.router, chat);
+  openModChat.mockClear();
   await screen.rerender(view({ ...item, installed: true, phase: "installed" }));
   expect(openModChat).not.toHaveBeenCalled();
   await screen.getByRole("button", { name: "View chat" }).click();

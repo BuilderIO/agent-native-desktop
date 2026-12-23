@@ -58,10 +58,15 @@ function undoUnavailable(item: ReviewedMod) {
   );
 }
 
+// Once a Get fails, show the reason and the same attempt’s chat (or Retry) on every card.
+function failedGet(item: ReviewedMod) {
+  return !item.installed && item.phase === "failed";
+}
+
 function repairChat(item: ReviewedMod) {
-  return item.installChat || item.phase === "cancelled"
-    ? undefined
-    : (item.adaptationChat ?? savedRepair(item));
+  if (item.phase === "cancelled") return;
+  if (item.installChat) return failedGet(item) ? item.adaptationChat : undefined;
+  return item.adaptationChat ?? savedRepair(item);
 }
 
 function savedUpdate(item: ReviewedMod) {
@@ -73,7 +78,7 @@ function savedUpdate(item: ReviewedMod) {
 export function useReviewedError(item: ReviewedMod) {
   const m = useMessages();
   const gt = useGT();
-  if (item.installChat || savedUpdate(item)) return;
+  if ((item.installChat && !failedGet(item)) || savedUpdate(item)) return;
   if (item.connectAI) return gt`Connect AI to finish installing ${{ name: item.name }}`;
   if ((item.canAdapt && !item.installed) || item.submitting) return;
   if (item.phase !== "failed") {
@@ -255,7 +260,7 @@ function primaryAction(
   if (item.canAdapt && !item.installed && !item.connectAI)
     return { label: gt`Get`, adapt: true, run: () => void controller.install([id]) };
   if (undoUnavailable(item)) return { label: "" };
-  if (item.installChat && !item.installed)
+  if (item.installChat && !item.installed && phase !== "failed")
     return { label: gt`Get`, run: () => void controller.install([id]) };
   if (
     phase === "failed" ||
@@ -568,7 +573,7 @@ export function ReviewedAction({
   ];
   const hasRepairChat = item.phase === "failed" && !!repairChat(item);
   const failure = useReviewedError(item);
-  if (activity && !item.installed && !action.pending)
+  if (activity && !item.installed && !action.pending && !failedGet(item))
     return <span className="text-destructive">{gt`Needs attention`}</span>;
   const error =
     action.pending || action.adapt
