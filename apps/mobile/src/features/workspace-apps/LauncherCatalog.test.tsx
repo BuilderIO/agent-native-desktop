@@ -41,6 +41,7 @@ vi.mock("../../components/ui/useControlTheme", () => ({
   useControlTheme: () => ({ colorScheme: "dark" }),
 }));
 vi.mock("./launcherEnabled", () => ({ launcherEnabled: true }));
+vi.mock("../../lib/uuid", () => ({ uuidv4: vi.fn() }));
 vi.mock("expo-secure-store", () => ({}));
 vi.mock("../../lib/runtime", async () => {
   const { Effect, Layer, Option } = await import("effect");

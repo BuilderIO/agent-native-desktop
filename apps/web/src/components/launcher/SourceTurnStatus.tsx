@@ -12,6 +12,7 @@ import { useEffect, useState, useSyncExternalStore } from "react";
 import { showModListing, useLibrary } from "./library";
 import { formatLauncherError, unsupportedSourceChange } from "./launcherError";
 import {
+  latestSourceTurn,
   preparedSourceWorkspace,
   resolveSourceTurnMessageId,
   runUserMessageIds,
@@ -142,7 +143,8 @@ function SourceResult({
   useEffect(() => {
     let latest = 0;
     const refresh = () => {
-      const read = ++latest;
+      latest += 1;
+      const read = latest;
       void source({ action: "sourceDraft", id, workspace }).then(
         (result) => {
           if (latest === read) {
@@ -164,12 +166,12 @@ function SourceResult({
       );
     };
     refresh();
-    if (baseline && !baseline.listingRequested) {
+    if (!baseline?.listingRequested) {
       window.addEventListener("launcher-mods-changed", refresh);
       window.addEventListener("launcher-source-updated", refresh);
     }
     return () => {
-      latest++;
+      latest += 1;
       window.removeEventListener("launcher-mods-changed", refresh);
       window.removeEventListener("launcher-source-updated", refresh);
     };
@@ -184,12 +186,16 @@ function SourceResult({
   // Opening or remounting chat history never starts a save. This component only renders the
   // receipt recorded for this turn, or offers explicit manual Review when edits remain on disk.
   const receipt = useSyncExternalStore(subscribeSaveReceipts, () => turnSaveReceipt(messageId));
+  const [savedOnOpen] = useState(receipt?.status === "saved");
+  // After a restart only the checkout survives. Allow a full review in its source chat,
+  // without assigning the patch to an old message or offering one-click Apply.
+  const unowned = !baseline && !receipt && !proposal && !latestSourceTurn(id, workspace);
   const canReview =
     completed &&
     !failed &&
     !baseline?.listingRequested &&
     !!after &&
-    after === baseline?.finalDigest &&
+    (unowned || after === baseline?.finalDigest) &&
     proposal !== "changed";
   const showReceipt =
     completed &&
@@ -209,7 +215,8 @@ function SourceResult({
     turn
       ? requestedSourceEdit(turn, messageId)
       : undefined;
-  const context = canReview || showReceipt ? reviewContext(turn, messageId) : undefined;
+  const context =
+    (canReview && !unowned) || showReceipt ? reviewContext(turn, messageId) : undefined;
   if (listingOnly && listingVisible) return null;
   const name = modAppName(id);
   const label =
@@ -243,6 +250,7 @@ function SourceResult({
           workspace={workspace}
           digest={receipt.digest ?? baseline?.finalDigest ?? ""}
           receipt={receipt}
+          savedOnOpen={savedOnOpen}
           thread={thread}
           owner={messageId}
           request={context?.request}
@@ -256,7 +264,7 @@ function SourceResult({
           workspace={workspace}
           digest={after}
           thread={thread}
-          owner={messageId}
+          owner={unowned ? undefined : messageId}
           request={context?.request}
           summary={context?.summary}
           record={edit && turn ? { environmentId: turn.environmentId, edit } : undefined}
@@ -280,6 +288,7 @@ function TurnReceiptStatus({
   workspace,
   digest,
   receipt,
+  savedOnOpen,
   owner,
   record,
   thread,
@@ -291,6 +300,7 @@ function TurnReceiptStatus({
   workspace: string;
   digest: string;
   receipt: TurnSaveReceipt;
+  savedOnOpen: boolean;
   owner: string;
   request?: string | undefined;
   summary?: string | undefined;
@@ -334,7 +344,7 @@ function TurnReceiptStatus({
         id={id}
         workspace={workspace}
         digest={digest}
-        {...(receipt.status === "building" ? { changeId: result.changeId } : {})}
+        changeId={savedOnOpen ? undefined : result.changeId}
       />
     );
   if (!result.applied && result.reason === "rejected")
