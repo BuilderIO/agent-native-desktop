@@ -1,0 +1,166 @@
+import { scopedThreadKey } from "@t3tools/client-runtime/environment";
+import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
+import {
+  ThreadId,
+  type OrchestrationV2Run,
+  type ScopedThreadRef,
+  type PhoneProgress,
+} from "@t3tools/contracts";
+import { appAtomRegistry } from "~/rpc/atomRegistry";
+import { localEnvironmentIdAtom } from "~/state/primaryEnvironment";
+import { environmentThreadDetails, threadEnvironment } from "~/state/threads";
+import { readThreadShell } from "~/state/entities";
+import { source } from "./sourceClient";
+import { buildSourceEdits } from "./applySourceDraft";
+import {
+  sourceOwner,
+  clearBackgroundSourceThread,
+  latestSourceTurn,
+  readSourceDigest,
+  recordTurnSaveReceipt,
+  settledSourceTurns,
+  turnSaveReceipt,
+} from "./sourceTurn";
+import type { SourceTurn } from "./requestedSourceEdit";
+
+export async function settleSourceTurn(
+  { projection, run, environmentId }: SourceTurn,
+  messageId: string,
+) {
+  const baseline = sourceOwner(messageId);
+  if (!baseline) return;
+  const { id, workspace, background } = baseline;
+  const ref = { environmentId, threadId: run.threadId };
+  const owns = () =>
+    latestSourceTurn(id, workspace)?.messageId === messageId &&
+    !readThreadShell(ref)?.source.latestRunStopRequested;
+  const receipt = turnSaveReceipt(messageId);
+  if (receipt?.status === "building") await receipt.promise;
+  if (receipt || !owns() || baseline.listingRequested || run.status !== "completed") return;
+  await settledSourceTurns(id, workspace, run.threadId);
+  const after = await readSourceDigest(id, workspace);
+  if (!after?.digest || !owns() || after.stamp !== baseline.stamp) return;
+  baseline.finalDigest = after.digest;
+  const attempts = projection.attempts.filter((a) => a.runId === run.id);
+  if (
+    baseline.digest !== "" ||
+    projection.thread.runtimeMode !== "auto" ||
+    projection.thread.interactionMode !== "default" ||
+    !attempts.length ||
+    attempts.some((a) => a.startedModes?.runtimeMode !== "auto") ||
+    projection.messages.findLast((m) => m.role === "user")?.id !== messageId
+  ) {
+    recordTurnSaveReceipt(messageId, {
+      status: "refused",
+      reason: "baseline",
+      digest: after.digest,
+    });
+    return;
+  }
+  await buildSourceEdits(
+    id,
+    workspace,
+    after.digest,
+    messageId,
+    id === "t3" ? undefined : { thread: scopedThreadKey(ref) },
+    owns,
+    background,
+  );
+}
+
+export function phoneProgress(messageId: string, progress: PhoneProgress) {
+  return source({ action: "phoneProgress", ownerMessageId: messageId, progress }).then(
+    (reply) => reply.applied === true,
+  );
+}
+export async function interruptOwnedRun(ref: ScopedThreadRef, run: OrchestrationV2Run) {
+  const result = await runAtomCommand(
+    appAtomRegistry,
+    run.status === "queued" ? threadEnvironment.cancelQueuedRun : threadEnvironment.interruptTurn,
+    {
+      environmentId: ref.environmentId,
+      input: { threadId: ref.threadId, runId: run.id, onlyRun: true },
+    },
+    { reportFailure: false },
+  );
+  if (result._tag === "Failure") throw new Error("Couldn’t stop this change.");
+}
+
+export function observeLocalSourceTurn(thread: string, messageId: string) {
+  const environmentId = appAtomRegistry.get(localEnvironmentIdAtom);
+  if (environmentId)
+    observeSourceTurn({ environmentId, threadId: ThreadId.make(thread) }, messageId, false);
+}
+
+// Subscribe at dispatch or preparation, never when displaying history.
+export function observeSourceTurn(
+  ref: ScopedThreadRef,
+  messageId: string,
+  phone: boolean,
+  recover = false,
+) {
+  const atom = environmentThreadDetails.quietThreadAtom(ref);
+  const { threadId } = ref;
+  let last: string | undefined;
+  let closed = false;
+  const finish = () => {
+    if (closed) return;
+    closed = true;
+    unsubscribe();
+    clearTimeout(timeout);
+    if (phone) clearBackgroundSourceThread(scopedThreadKey(ref), messageId);
+  };
+  const fail = () => {
+    finish();
+    if (phone)
+      void phoneProgress(messageId, {
+        threadId,
+        state: "failed",
+        reason: "Couldn’t check this change.",
+      }).catch(() => {});
+  };
+  const check = async () => {
+    const projection = appAtomRegistry.get(atom)?.projection;
+    if (closed || !projection) return;
+    const message = projection.messages.find((m) => m.id === messageId);
+    const run = projection.runs.find(
+      (r) => r.userMessageId === messageId || r.id === message?.runId,
+    );
+    if (!run || last === run.status) return;
+    clearTimeout(timeout);
+    last = run.status;
+    const runId = run.id;
+    const report = (state: PhoneProgress["state"]) =>
+      phone ? phoneProgress(messageId, { threadId, runId, state }) : Promise.resolve(true);
+    if (run.status === "queued" && phone) {
+      await interruptOwnedRun(ref, run);
+      await report("busy");
+      finish();
+      return;
+    }
+    if (["queued", "preparing", "starting", "running", "waiting"].includes(run.status)) {
+      if (!(await report(run.status === "waiting" ? "question" : "working"))) {
+        await interruptOwnedRun(ref, run);
+        finish();
+      }
+      return;
+    }
+    unsubscribe();
+    clearTimeout(timeout);
+    if (run.status === "completed" && !recover)
+      await settleSourceTurn({ environmentId: ref.environmentId, projection, run }, messageId);
+    const receipt = turnSaveReceipt(messageId);
+    if (receipt?.status !== "saved")
+      await report(
+        run.status === "failed" ? "failed" : run.status === "completed" ? "not_saved" : "stopped",
+      );
+    finish();
+  };
+  const changed = () => {
+    void check().catch(fail);
+  };
+  const unsubscribe = appAtomRegistry.subscribe(atom, changed);
+  const timeout = setTimeout(fail, recover ? 15000 : 3600000);
+  changed();
+  return finish;
+}

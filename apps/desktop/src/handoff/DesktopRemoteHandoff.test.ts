@@ -1,3 +1,10 @@
+// oxlint-disable effecttsgo/node-builtin-import -- Exercise the real profile store across restarts.
+import * as NodeAssert from "node:assert/strict";
+import * as NodeFS from "node:fs";
+import * as NodePath from "node:path";
+import * as NodeOS from "node:os";
+import { createPhoneRequests } from "../electron/PhoneRequests.ts";
+import type { PhoneDispatch } from "@t3tools/contracts";
 import { assert, describe, it } from "@effect/vitest";
 import type {
   DesktopHandoffReviewReport,
@@ -677,4 +684,178 @@ describe("DesktopRemoteHandoff", () => {
       }),
     ),
   );
+});
+
+describe("paired app requests", () => {
+  function fixture() {
+    const root = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "phone-change-"));
+    const edit = {
+      session: "a",
+      input: {
+        action: "edit",
+        id: "t3",
+        version: "base",
+        prompt: "Compact sidebar",
+        requestId: "request",
+      },
+    } as const;
+    let inspections = 0;
+    let saved: { id: string; messageId: string } | undefined;
+    let tools: string[] = [];
+    const open = () =>
+      createPhoneRequests(root, {
+        committed: async () => saved,
+        inspect: async () => {
+          inspections++;
+          return tools.length ? { tools, downloadBytes: 1 } : undefined;
+        },
+      });
+    const store = open();
+    const actions: string[] = [];
+    const send = async (input: PhoneDispatch) => {
+      actions.push(input.action);
+      if (input.action === "send")
+        store.progress(input.messageId, { threadId: "chat", state: "working" });
+      return { threadId: "chat" };
+    };
+    const stop = () =>
+      store.request({ session: "a", input: { action: "stop", requestId: "request" } }, send);
+    return {
+      root,
+      edit,
+      open,
+      store,
+      actions,
+      send,
+      stop,
+      save: (messageId: string) => {
+        saved = { id: "next", messageId };
+      },
+      plan: (names: string[]) => {
+        tools = names;
+      },
+      inspections: () => inspections,
+      [Symbol.dispose]() {
+        NodeFS.rmSync(root, { recursive: true, force: true });
+      },
+    };
+  }
+  it("replays the original result before base checks after a lost reply and restart", async () => {
+    using t = fixture();
+    const row = await t.store.request(t.edit, t.send);
+    const busy = await t.store.request({ ...t.edit, session: "b" }, t.send);
+    assert.equal(busy.state, "busy");
+    assert.notEqual(row.messageId, busy.messageId);
+    t.save(row.messageId);
+    const restarted = t.open();
+    await restarted.start(async () => true, t.send);
+    const replay = await restarted.request(t.edit, t.send);
+    assert.equal(replay.state, "saved");
+    assert.equal(replay.savedVersion, "next");
+    assert.equal(replay.prompt, undefined);
+    assert.deepEqual(t.actions, ["send"]);
+    assert.equal(t.inspections(), 1);
+    assert.equal(JSON.stringify(restarted.snapshot()).includes(t.edit.input.prompt), false);
+    await NodeAssert.rejects(
+      restarted.request({ ...t.edit, input: { ...t.edit.input, prompt: "Other" } }, t.send),
+    );
+  });
+  it("blocks a moved base, expired authority and Stop during the final check", async () => {
+    using t = fixture();
+    let authorized = false;
+    const waiting = Promise.withResolvers<boolean>();
+    await t.store.start(async () => (authorized ? waiting.promise : false), t.send);
+    const r = await t.store.request(t.edit, t.send);
+    const op = t.store.operation("t3", r.messageId);
+    await NodeAssert.rejects(op.authorize("next"), /Reopen/);
+    await NodeAssert.rejects(op.authorize("base"), /Access/);
+    authorized = true;
+    const pending = op.authorize("base");
+    assert.equal((await t.stop()).state, "stopped");
+    waiting.resolve(true);
+    await NodeAssert.rejects(pending);
+    assert.deepEqual(t.actions, ["send", "stop"]);
+    t.store.remove("a");
+    assert.deepEqual(t.open().snapshot(), []);
+  });
+  it("reports Saved when the commit beat Stop", async () => {
+    using t = fixture();
+    const row = await t.store.request(t.edit, t.send);
+    t.store.operation("t3", row.messageId).saved("next");
+    assert.equal((await t.stop()).state, "saved");
+    assert.deepEqual(t.actions, ["send"]);
+  });
+  it("asks again for a changed plan and never spends a cancelled setup", async () => {
+    using t = fixture();
+    t.plan(["A"]);
+    const setup = await t.store.request(t.edit, t.send);
+    t.plan(["B"]);
+    const confirm = {
+      session: "a",
+      input: { action: "confirm" as const, requestId: "request", digest: setup.setup!.digest },
+    };
+    const changed = await t.store.request(confirm, t.send);
+    assert.deepEqual(changed.setup?.tools, ["B"]);
+    assert.equal((await t.stop()).state, "stopped");
+    assert.equal((await t.store.request(confirm, t.send)).state, "stopped");
+    assert.deepEqual(t.actions, []);
+  });
+  it("keeps unfinished requests and the newest 50 results per pairing for a week", async () => {
+    using t = fixture();
+    const active = await t.store.request(t.edit, t.send);
+    const file = NodePath.join(t.root, "phone-requests.json");
+    const [row] = JSON.parse(NodeFS.readFileSync(file, "utf8"));
+    const old = { ...row, updated: 0 };
+    const finished = { ...row, state: "stopped", prompt: undefined };
+    NodeFS.writeFileSync(
+      file,
+      JSON.stringify([
+        old,
+        { ...finished, session: "b", messageId: "expired", updated: 0 },
+        { ...finished, session: "b", messageId: "other" },
+        ...Array.from({ length: 52 }, (_, i) => ({
+          ...finished,
+          messageId: String(i),
+          updated: row.updated + i,
+        })),
+      ]),
+    );
+    const recovered = t.open();
+    await recovered.start(async () => true, t.send);
+    const ids = JSON.parse(NodeFS.readFileSync(file, "utf8")).map(
+      (r: { messageId: string }) => r.messageId,
+    );
+    assert.equal(ids.length, 52);
+    assert.include(ids, active.messageId);
+    assert.include(ids, "other");
+    assert.notInclude(ids, "expired");
+    assert.notInclude(ids, "1");
+    assert.deepEqual(t.actions, ["send", "recover"]);
+    recovered.progress(active.messageId, { threadId: "chat", runId: "run", state: "not_saved" });
+    assert.isFalse(JSON.stringify(recovered.snapshot()).includes(t.edit.input.prompt));
+  });
+  it("stops an in-flight dispatch and ignores its late progress", async () => {
+    using t = fixture();
+    const sending = Promise.withResolvers<void>();
+    const ready = Promise.withResolvers<string>();
+    const request = t.store.request(t.edit, async (input) => {
+      ready.resolve(input.messageId);
+      await sending.promise;
+      return { threadId: "chat" };
+    });
+    const messageId = await ready.promise;
+    assert.equal((await t.stop()).state, "stopped");
+    sending.resolve();
+    assert.equal((await request).state, "stopped");
+    assert.isFalse(
+      t.store.progress(messageId, { threadId: "chat", runId: "queued", state: "working" }),
+    );
+  });
+  it("refuses unreadable records without replacing them", async () => {
+    using t = fixture();
+    const file = NodePath.join(t.root, "phone-requests.json");
+    NodeFS.writeFileSync(file, "?");
+    await NodeAssert.rejects(t.open().request(t.edit, t.send), /read changes/);
+    assert.equal(NodeFS.readFileSync(file, "utf8"), "?");
+  });
 });

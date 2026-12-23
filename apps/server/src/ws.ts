@@ -1,4 +1,5 @@
 import * as CustomApps from "./customApps/CustomApps.ts";
+import { phoneChannel } from "./desktopHandoff/phoneChannel.ts";
 import * as DesktopHandoffService from "./desktopHandoff/DesktopHandoffService.ts";
 import {
   AgentToolsListError,
@@ -2159,15 +2160,25 @@ export const layerWsRpc = (
       const missingAppScope = AuthStandardClientScopes.find(
         (scope) => !currentSession.scopes.includes(scope),
       );
-      const visibleHandoff = (snapshot: DesktopHandoffSnapshot) => {
-        if (!missingAppScope) return snapshot;
+      const visibleHandoff = (snapshot: DesktopHandoffSnapshot, requests = false) => {
         const {
-          phoneApps: _privateApps,
-          unreadablePhoneAppIds: _unreadable,
-          customizableApps: _installed,
-          ...visible
+          phoneApps,
+          phoneRequests: _requests,
+          phoneRequestError: _error,
+          unreadablePhoneAppIds,
+          customizableApps,
+          ...publicFields
         } = snapshot;
-        return visible;
+        if (missingAppScope) return publicFields;
+        if (requests) return snapshot;
+        return {
+          ...publicFields,
+          unreadablePhoneAppIds,
+          customizableApps,
+          phoneApps: phoneApps?.map((app) =>
+            app.id === "t3" || app.id === "posthog" ? app : { ...app, canEdit: false },
+          ),
+        } as DesktopHandoffSnapshot;
       };
       const sql = yield* SqlClient.SqlClient;
       const threadManagement = yield* ThreadManagementService.ThreadManagementService;
@@ -2333,7 +2344,16 @@ export const layerWsRpc = (
           ),
           Effect.orElseSucceed(() => false),
         );
-        if (!enabled) return yield* new DesktopHandoffError({ reason: "unavailable" });
+        const active = yield* serverAuth.listSessions().pipe(Effect.orElseSucceed(() => []));
+        if (
+          !active.some(
+            (s) =>
+              s.sessionId === currentSessionId &&
+              AuthStandardClientScopes.every((scope) => s.scopes.includes(scope)),
+          ) ||
+          !enabled
+        )
+          return yield* new DesktopHandoffError({ reason: "unavailable" });
       });
       const peerThreadRelay = yield* PeerThreadRelay.PeerThreadRelay;
       const peerClientPairing = yield* PeerClientPairing.PeerClientPairing;
@@ -3859,16 +3879,22 @@ export const layerWsRpc = (
           customApps.restoreCheckpoint(appId, checkpointId),
         [WS_METHODS.customAppsGithubAuth]: () => customApps.githubAuth,
         [WS_METHODS.customAppsGithubSignIn]: () => customApps.githubSignIn,
+        [WS_METHODS.desktopHandoffPhoneRequest]: (input) =>
+          Effect.andThen(phoneAppAccess, () =>
+            desktopHandoff.phoneRequest(input, currentSessionId),
+          ),
         [WS_METHODS.desktopHandoffEditApp]: (input) =>
-          Effect.andThen(phoneAppAccess, () => desktopHandoff.editApp(input)),
+          Effect.andThen(phoneAppAccess, () => desktopHandoff.editApp(input, currentSessionId)),
         [WS_METHODS.desktopHandoffOpenApp]: (input) =>
           Effect.andThen(phoneAppAccess, () => desktopHandoff.openApp(input, currentSessionId)),
         [WS_METHODS.desktopHandoffCloseApp]: (input) =>
           Effect.andThen(phoneAppAccess, () => desktopHandoff.closeApp(input, currentSessionId)),
         [WS_METHODS.desktopHandoffGetStatus]: () =>
           desktopHandoff.getStatus.pipe(Effect.map(visibleHandoff)),
-        [WS_METHODS.desktopHandoffSubscribe]: () =>
-          desktopHandoff.subscribe.pipe(Stream.map(visibleHandoff)),
+        [WS_METHODS.desktopHandoffSubscribe]: ({ requests }) =>
+          desktopHandoff
+            .subscribe(currentSessionId)
+            .pipe(Stream.map((snapshot) => visibleHandoff(snapshot, requests))),
         [WS_METHODS.desktopHandoffGetReview]: (input) => desktopHandoff.getReview(input),
         [WS_METHODS.desktopHandoffRequest]: (input) => desktopHandoff.request(input),
         [WS_METHODS.desktopHandoffCancel]: (input) => desktopHandoff.cancel(input),
@@ -5067,6 +5093,30 @@ export const layer = Layer.unwrap(
     const actionReceipts = yield* ActionReceipts.ActionReceipts;
     const customApps = yield* CustomApps.CustomApps;
     const desktopHandoff = yield* DesktopHandoffService.DesktopHandoffService;
+    if (desktopHandoff.available) {
+      const store = yield* SessionStore.SessionStore;
+      const settings = yield* ServerSettings.ServerSettingsService;
+      yield* desktopHandoff
+        .serveAccess(
+          (session) =>
+            Effect.gen(function* () {
+              const policy = yield* settings.getSettings;
+              if (!allowsPreviewTunnel({ settings: policy, managedPolicy: settings.managedPolicy }))
+                return false;
+              const active = yield* store.listActive();
+              return active.some(
+                (s) =>
+                  phoneChannel(s.sessionId, "requests") === session &&
+                  AuthStandardClientScopes.every((scope) => s.scopes.includes(scope)),
+              );
+            }).pipe(Effect.orElseSucceed(() => false)),
+          store.streamChanges.pipe(
+            Stream.filter((change) => change.type === "clientRemoved"),
+            Stream.map((change) => change.sessionId),
+          ),
+        )
+        .pipe(Effect.forkScoped);
+    }
     const peerThreadRelay = yield* PeerThreadRelay.PeerThreadRelay;
     const peerClientPairing = yield* PeerClientPairing.PeerClientPairing;
     const threadHandoff = yield* ThreadHandoff.ThreadHandoff;

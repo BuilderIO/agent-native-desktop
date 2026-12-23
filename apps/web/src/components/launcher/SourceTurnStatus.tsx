@@ -1,14 +1,14 @@
 import { createPortal } from "react-dom";
-import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
+import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import type { ScopedThreadRef } from "@t3tools/contracts";
 import { SavedDraft, SourceDraftReview, FixRequest, modAppName } from "./SourceDraftReview";
-import { buildSourceEdits, runningSourceBuild, type SourceBuild } from "./applySourceDraft";
+import type { SourceBuild } from "./applySourceDraft";
 import { Button } from "../ui/button";
 import { source } from "./sourceClient";
 import { isExternalNativeApp } from "./nativeExternalClient";
 import { useGT } from "gt-react";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import { showModListing, useLibrary } from "./library";
 import { formatLauncherError, unsupportedSourceChange } from "./launcherError";
 import {
@@ -16,14 +16,11 @@ import {
   resolveSourceTurnMessageId,
   runUserMessageIds,
   sourceBaseline,
-  sourceOutcome,
+  subscribeSaveReceipts,
+  turnSaveReceipt,
+  type TurnSaveReceipt,
 } from "./sourceTurn";
 import { requestedSourceEdit, type SourceTurn } from "./requestedSourceEdit";
-
-type Baseline = NonNullable<ReturnType<typeof sourceBaseline>>;
-
-// One automatic build per turn baseline, kept across remounts.
-const builds = new WeakMap<Baseline, Promise<SourceBuild>>();
 
 function summarizeTurnText(text: string | undefined, maxLength: number) {
   const cleaned = text
@@ -54,25 +51,6 @@ function reviewContext(turn: SourceTurn | undefined, messageId: string) {
   const summary = summarizeTurnText(assistantMessage?.text, 260);
   if (!request && !summary) return undefined;
   return { request, summary };
-}
-
-// Auto turns build their own edits. Approval-required turns keep explicit review.
-function autoTurn(turn: SourceTurn | undefined, messageId: string) {
-  if (!turn) return false;
-  const { run, projection } = turn;
-  const attempts = projection.attempts.filter((attempt) => attempt.runId === run.id);
-  const belongsToRun =
-    run.userMessageId === messageId ||
-    (projection.messages ?? []).some(
-      (message) => message.id === messageId && message.runId === run.id && message.role === "user",
-    );
-  return (
-    projection.thread.runtimeMode === "auto" &&
-    belongsToRun &&
-    run.status === "completed" &&
-    attempts.length > 0 &&
-    attempts.every((attempt) => attempt.startedModes?.runtimeMode === "auto")
-  );
 }
 
 type Props = {
@@ -159,17 +137,14 @@ function SourceResult({
   const [check, setCheck] = useState<{
     digest: string | null;
     detail?: string;
-    running?: string | null;
   }>();
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Check the managed workspace once when its run settles. Ignore late results after navigation.
   useEffect(() => {
     let current = true;
     void source({ action: "sourceDraft", id, workspace }).then(
-      async (result) => {
-        // A turn that settles while a build of this checkout runs may join it, if it saves the same edit.
-        const running = (await runningSourceBuild(id, workspace)) ?? null;
+      (result) => {
         if (current) {
-          setCheck({ digest: result.draftDigest ?? null, running });
+          setCheck({ digest: result.draftDigest ?? null });
           if (result.hasProposal || result.proposalStamp) {
             const changed =
               baseline?.digest != null &&
@@ -196,17 +171,17 @@ function SourceResult({
     !failed &&
     ((baseline?.listingRequested && !!proposal) ||
       (proposal === "changed" && before !== null && before === after));
+  // Opening or remounting chat history never starts a save. This component only renders the
+  // receipt recorded for this turn, or offers explicit manual Review when edits remain on disk.
+  const receipt = useSyncExternalStore(subscribeSaveReceipts, () => turnSaveReceipt(messageId));
   const canReview =
-    completed && !failed && !baseline?.listingRequested && !!after && proposal !== "changed";
-  // Build only edits made on top of a clean checkout, or join a running build of this same edit.
-  // Earlier unsaved edits or an unknown baseline keep the Review option.
-  const build =
-    canReview &&
-    baseline &&
-    (before === "" || (!!after && check?.running === after)) &&
-    autoTurn(turn, messageId)
-      ? baseline
-      : undefined;
+    completed &&
+    !failed &&
+    !baseline?.listingRequested &&
+    !!after &&
+    after === baseline?.finalDigest &&
+    proposal !== "changed";
+  const showReceipt = completed && !failed && !baseline?.listingRequested && receipt !== undefined;
   const edit =
     canReview &&
     before === "" &&
@@ -218,7 +193,7 @@ function SourceResult({
     turn
       ? requestedSourceEdit(turn, messageId)
       : undefined;
-  const context = canReview ? reviewContext(turn, messageId) : undefined;
+  const context = canReview || showReceipt ? reviewContext(turn, messageId) : undefined;
   if (listingOnly && listingVisible) return null;
   const name = modAppName(id);
   const label =
@@ -231,7 +206,7 @@ function SourceResult({
           ? before === after
             ? gt`Earlier edits are still here.`
             : gt`Changes to ${{ name }} are ready.`
-          : sourceOutcome(messageId) === "rejected"
+          : receipt?.status === "rejected"
             ? gt`Your newer changes were kept.`
             : before
               ? gt`Earlier edits were cleared.`
@@ -244,20 +219,14 @@ function SourceResult({
       {failed || (after === null && !unsupportedSourceChange(check?.detail ?? "", gt)) ? (
         <FixRequest id={id} thread={thread} />
       ) : (
-        !listingOnly &&
-        !canReview &&
-        (completed && !after && baseline && sourceOutcome(messageId) === "saved" ? (
-          <SavedDraft id={id} workspace={workspace} digest={baseline.savedDigest} />
-        ) : (
-          <span>{label}</span>
-        ))
+        !listingOnly && !canReview && !showReceipt && <span>{label}</span>
       )}
-      {canReview && after && build && (
-        <AutoBuild
+      {showReceipt && receipt && (
+        <TurnReceiptStatus
           id={id}
           workspace={workspace}
-          digest={after}
-          baseline={build}
+          digest={receipt.digest ?? baseline?.finalDigest ?? ""}
+          receipt={receipt}
           thread={thread}
           owner={messageId}
           request={context?.request}
@@ -265,7 +234,7 @@ function SourceResult({
           record={edit && turn ? { environmentId: turn.environmentId, edit } : undefined}
         />
       )}
-      {canReview && after && !build && (
+      {canReview && after && !showReceipt && (
         <SourceDraftReview
           id={id}
           workspace={workspace}
@@ -290,11 +259,11 @@ function SourceResult({
   );
 }
 
-function AutoBuild({
+function TurnReceiptStatus({
   id,
   workspace,
   digest,
-  baseline,
+  receipt,
   owner,
   record,
   thread,
@@ -305,37 +274,53 @@ function AutoBuild({
   id: string;
   workspace: string;
   digest: string;
-  baseline: Baseline;
+  receipt: TurnSaveReceipt;
   owner: string;
   request?: string | undefined;
   summary?: string | undefined;
   record: Parameters<typeof SourceDraftReview>[0]["record"];
 }) {
   const gt = useGT();
-  const [result, setResult] = useState<SourceBuild>();
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Start this turn's single build and show its outcome. Ignore late results after navigation.
+  const [settled, setSettled] = useState<SourceBuild>();
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Observe an already-running turn save receipt without ever initiating a new build.
   useEffect(() => {
+    if (receipt.status !== "building") return;
     let current = true;
-    let build = builds.get(baseline);
-    if (!build) {
-      const chatSave =
-        thread && id !== "t3" && baseline.digest === ""
-          ? { thread: scopedThreadKey(thread) }
-          : undefined;
-      build = buildSourceEdits(id, workspace, digest, owner, chatSave);
-      builds.set(baseline, build);
-    }
-    void build.then((next) => {
-      if (current) setResult(next);
+    void (receipt.promise as Promise<SourceBuild>).then((next) => {
+      if (current) setSettled(next);
     });
     return () => {
       current = false;
     };
-  }, [id, workspace, digest, baseline, owner, thread]);
+  }, [receipt]);
+  const result: SourceBuild | undefined =
+    receipt.status === "building"
+      ? settled
+      : receipt.status === "saved"
+        ? { applied: true, changeId: receipt.changeId, owner: receipt.owner }
+        : receipt.status === "rejected"
+          ? { applied: false, reason: "rejected" }
+          : receipt.reason === "failed"
+            ? {
+                applied: false,
+                reason: "failed",
+                ...(receipt.detail ? { detail: receipt.detail } : {}),
+              }
+            : {
+                applied: false,
+                reason: receipt.reason === "baseline" ? "stale" : receipt.reason,
+              };
   if (!result) return <span>{gt`Applying to ${{ name: modAppName(id) }}…`}</span>;
   // A turn that joined another turn's build saved nothing of its own.
   if (result.applied && result.owner === owner)
-    return <SavedDraft id={id} workspace={workspace} digest={digest} changeId={result.changeId} />;
+    return (
+      <SavedDraft
+        id={id}
+        workspace={workspace}
+        digest={digest}
+        {...(receipt.status === "building" ? { changeId: result.changeId } : {})}
+      />
+    );
   if (!result.applied && result.reason === "rejected")
     return <span>{gt`Your newer changes were kept.`}</span>;
   if (result.applied || result.reason === "clean") return <span>{gt`No changes found.`}</span>;
@@ -343,6 +328,7 @@ function AutoBuild({
     return (
       <FixRequest id={id} thread={thread} failure={{ workspace, digest, detail: result.detail }} />
     );
+  if (!digest) return <span>{gt`No changes found.`}</span>;
   return (
     <SourceDraftReview
       id={id}

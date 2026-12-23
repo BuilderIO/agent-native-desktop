@@ -956,24 +956,26 @@ export function createEditorBuildTools(
   async function ensure(
     spec: EditorSourceSpec,
     checkout: boolean,
-    confirm: (plan: EditorSetupPlan) => Promise<boolean>,
+    confirm?: (plan: EditorSetupPlan) => Promise<boolean>,
     signal?: AbortSignal,
   ) {
     signal?.throwIfAborted();
-    await NodeFSP.mkdir(root, { recursive: true, mode: 0o700 });
     if (spec.kind === "static") {
       const git = await findGit();
       if (git && !checkout) return;
       if (!git && !canAutoInstall())
         throw new Error(`Install git to edit ${spec.name} source on this platform.`);
-      const approved = await confirm({
+      const plan = {
         appId: spec.id,
         appName: spec.name,
         tools: git ? [] : [gitRelease.title],
         downloadBytes: git ? 0 : gitRelease.bytes,
         checkout,
-      });
-      if (!approved) throw new Error(`${spec.name} source setup was cancelled.`);
+      };
+      if (!confirm) return plan;
+      if (!(await confirm(plan))) throw new Error(`${spec.name} source setup was cancelled.`);
+      signal?.throwIfAborted();
+      await NodeFSP.mkdir(root, { recursive: true, mode: 0o700 });
       if (!git) await installGit(root, gitDir());
       return;
     }
@@ -1001,14 +1003,17 @@ export function createEditorBuildTools(
         throw new EditorPrerequisiteError(
           `Install ${missing.map((item) => item.title).join(", ")} to edit ${spec.name} source on this platform.`,
         );
-      const approved = await confirm({
+      const plan = {
         appId: spec.id,
         appName: spec.name,
         tools: missing.map((item) => item.title),
         downloadBytes: missing.reduce((sum, item) => sum + item.bytes, 0),
         checkout,
-      });
-      if (!approved) throw new Error(`${spec.name} source setup was cancelled.`);
+      };
+      if (!confirm) return plan;
+      if (!(await confirm(plan))) throw new Error(`${spec.name} source setup was cancelled.`);
+      signal?.throwIfAborted();
+      await NodeFSP.mkdir(root, { recursive: true, mode: 0o700 });
       for (const item of missing) {
         signal?.throwIfAborted();
         const timeout = AbortSignal.timeout(300_000);
@@ -1069,14 +1074,17 @@ export function createEditorBuildTools(
         node: node22Release.bytes,
         yarn: yarnRelease.bytes,
       };
-      const approved = await confirm({
+      const plan = {
         appId: spec.id,
         appName: spec.name,
         tools: missing.map((name) => titles[name]),
         downloadBytes: missing.reduce((total, name) => total + sizes[name], 0),
         checkout,
-      });
-      if (!approved) throw new Error(`${spec.name} source setup was cancelled.`);
+      };
+      if (!confirm) return plan;
+      if (!(await confirm(plan))) throw new Error(`${spec.name} source setup was cancelled.`);
+      signal?.throwIfAborted();
+      await NodeFSP.mkdir(root, { recursive: true, mode: 0o700 });
       const timeout = AbortSignal.timeout(300_000);
       const download = signal ? AbortSignal.any([signal, timeout]) : timeout;
       download.throwIfAborted();
@@ -1100,12 +1108,16 @@ export function createEditorBuildTools(
     }
 
     if (isPnpmEditorSource(spec)) {
-      await pnpmTools[spec.nodeMajor].ensure(checkout, ({ tools, downloadBytes }) => {
+      const describe = ({ tools, downloadBytes }: { tools: string[]; downloadBytes: number }) => {
         if (tools.length && !canAutoInstall())
           throw new Error(`Automatic setup for ${spec.name} is unavailable on this platform.`);
-        return confirm({ appId: spec.id, appName: spec.name, tools, downloadBytes, checkout });
-      });
-      return;
+        return { appId: spec.id, appName: spec.name, tools, downloadBytes, checkout };
+      };
+      const plan = await pnpmTools[spec.nodeMajor].ensure(
+        checkout,
+        confirm ? (p) => confirm(describe(p)) : undefined,
+      );
+      return plan && describe(plan);
     }
 
     if (spec.kind === "bun-vite") {
@@ -1130,14 +1142,17 @@ export function createEditorBuildTools(
         node: node22Release.bytes,
         bun: bunRelease.bytes,
       };
-      const approved = await confirm({
+      const plan = {
         appId: spec.id,
         appName: spec.name,
         tools: missing.map((name) => titles[name]),
         downloadBytes: missing.reduce((total, name) => total + sizes[name], 0),
         checkout,
-      });
-      if (!approved) throw new Error(`${spec.name} source setup was cancelled.`);
+      };
+      if (!confirm) return plan;
+      if (!(await confirm(plan))) throw new Error(`${spec.name} source setup was cancelled.`);
+      signal?.throwIfAborted();
+      await NodeFSP.mkdir(root, { recursive: true, mode: 0o700 });
       const tasks = missing.map((name) => {
         switch (name) {
           case "git":
@@ -1186,14 +1201,17 @@ export function createEditorBuildTools(
       trunk: trunkRelease.bytes,
       "wasm-bindgen": wbSpec.bytes,
     };
-    const approved = await confirm({
+    const plan = {
       appId: spec.id,
       appName: spec.name,
       tools: missing.map((name) => titles[name]),
       downloadBytes: missing.reduce((total, name) => total + sizes[name], 0),
       checkout,
-    });
-    if (!approved) throw new Error(`${spec.name} source setup was cancelled.`);
+    };
+    if (!confirm) return plan;
+    if (!(await confirm(plan))) throw new Error(`${spec.name} source setup was cancelled.`);
+    signal?.throwIfAborted();
+    await NodeFSP.mkdir(root, { recursive: true, mode: 0o700 });
     const tasks = missing.map((name) => {
       switch (name) {
         case "git":

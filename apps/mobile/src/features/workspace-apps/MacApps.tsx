@@ -1,4 +1,4 @@
-import type { EditPhoneApp, EnvironmentId, PhoneApp } from "@t3tools/contracts";
+import type { EnvironmentId, PhoneApp } from "@t3tools/contracts";
 import { AuthEnvironmentMaintainScope, AuthTerminalOperateScope } from "@t3tools/contracts";
 import { useGT } from "gt-react-native";
 import { useEffect, useEffectEvent, useState, type ReactNode } from "react";
@@ -13,18 +13,13 @@ import { useEnvironmentSessionId, useEnvironmentsWithScope } from "../../state/s
 import { checkPhoneFiles, fileChecks } from "./phoneAppFiles";
 import { TunnelWebView, phoneAppVersion } from "../browser/TunnelWebView";
 import { useRetryEnvironment } from "../connection/useRetryEnvironment";
-import {
-  useClosePhoneApp,
-  useEditPhoneApp,
-  useMacHandoff,
-  useOpenPhoneApp,
-} from "../mac-handoff/macHandoffState";
+import { useClosePhoneApp, useMacHandoff, useOpenPhoneApp } from "../mac-handoff/macHandoffState";
 import { resolvePairedMacDestinations } from "../mac-handoff/pairedMacs";
 import { AppArtwork } from "./AppArtwork";
 import { editorApp } from "./editorCompanion";
 import { EditorLaunch } from "./EditorLaunch";
 import { webApps } from "./launcherEditors";
-import { registerPhoneEditor } from "./phoneEditor";
+import { registerPhoneEditorTarget } from "./phoneEditor";
 import { useLibrary } from "./useLibrary";
 
 /** How long the page says it is connecting before it says the Mac is offline. */
@@ -242,36 +237,48 @@ export function MacAppView({
     return () => endLaunch(launchId);
   }, [launch]);
 
-  const sendEdit = useEditPhoneApp();
-  const submit = useStableCallback(sendEdit);
-  const editableVersion =
-    usable &&
-    visible &&
-    !failed &&
-    current?.canEdit &&
-    launch &&
-    (pinned || launch.session === session)
-      ? launch.version
-      : null;
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Withdraw the paired destination when the app is hidden, disconnected or replaced.
+  const reopen = useStableCallback(() => setLaunch(null));
+  const records = handoff.snapshot?.phoneRequests;
+  const requestError = handoff.snapshot?.phoneRequestError;
+  const unavailable =
+    requestError ??
+    (online && handoff.snapshot && !records
+      ? allowed
+        ? gt`Update the Mac app to edit.`
+        : gt`Edit on your Mac.`
+      : undefined);
+  const change = records?.find((r) => r.id === app.id);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- The dock and drawer follow the mounted app and its Mac subscription.
   useEffect(() => {
-    if (!editableVersion || !environmentId) return;
-    // Only apps the Mac marks editable reach this.
-    const id = app.id as EditPhoneApp["id"];
-    const { baseUrl } = editorApp({ id, macId: environmentId });
-    return registerPhoneEditor(baseUrl, {
+    if (!visible || !launch || !environmentId || failed) return;
+    const { baseUrl } = editorApp({ id: app.id, macId: environmentId });
+    const updateReady = !!current && current.version !== launch.version;
+    return registerPhoneEditorTarget(baseUrl, {
       environmentId,
+      appId: app.id,
+      appName: app.name,
       mac: macName,
-      ready: current?.version === editableVersion,
-      async send(prompt) {
-        const result = await submit({
-          environmentId,
-          input: { id, version: editableVersion, prompt },
-        });
-        return result._tag === "Success" ? result.value.threadId : null;
-      },
+      openedVersion: launch.version,
+      updateReady,
+      online: !!(usable && current),
+      canEdit: !!(current ?? app).canEdit,
+      request: change?.state === "saved" && !updateReady ? undefined : change,
+      unavailable,
+      reopen,
     });
-  }, [app.id, editableVersion, environmentId, macName, current?.version, submit]);
+  }, [
+    app,
+    visible,
+    launch,
+    environmentId,
+    failed,
+    current,
+    macName,
+    usable,
+    change,
+    unavailable,
+    reopen,
+  ]);
 
   const canShow = pinned
     ? !online || (usable && (!listed || current?.needsMac === false))

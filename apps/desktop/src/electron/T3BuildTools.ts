@@ -248,19 +248,18 @@ export function createT3BuildTools(
     return undefined;
   }
 
-  async function ensure(dependencies: boolean, confirm: (plan: T3SetupPlan) => Promise<boolean>) {
+  async function ensure(dependencies: boolean, confirm?: (plan: T3SetupPlan) => Promise<boolean>) {
     resolved.clear();
     const found = await Promise.all(names.map(find));
     const missing = names.filter((_, i) => !found[i]);
     if (!missing.length && !dependencies) return;
-    if (
-      !(await confirm({
-        tools: missing.map((name) => releases[name].title),
-        downloadBytes: missing.reduce((total, name) => total + releases[name].bytes, 0),
-        dependencies,
-      }))
-    )
-      throw new Error("T3 setup was cancelled.");
+    const plan = {
+      tools: missing.map((name) => releases[name].title),
+      downloadBytes: missing.reduce((total, name) => total + releases[name].bytes, 0),
+      dependencies,
+    };
+    if (!confirm) return plan;
+    if (!(await confirm(plan))) throw new Error("T3 setup was cancelled.");
     const results = await Promise.allSettled(
       missing.map((name) => install(root, name, directory(name), releases[name])),
     );

@@ -146,8 +146,17 @@ describe("DesktopHandoffService", () => {
           queryDesktopHandoffStatus: (queryId, open, edit) => {
             channel = open?.channel;
             return PubSub.publish(statusBus, {
-              ...(edit?.version === "kept" && edit.prompt === "Change the sidebar"
-                ? { chat: { threadId: "mac-chat" } }
+              ...(edit?.input.action === "edit" &&
+              edit.input.version === "kept" &&
+              edit.input.prompt === "Change the sidebar"
+                ? {
+                    phoneResult: {
+                      ...edit.input,
+                      state: "working" as const,
+                      messageId: "m",
+                      threadId: "mac-chat",
+                    },
+                  }
                 : {}),
               opened: open?.version === "kept",
               version: 1,
@@ -226,9 +235,17 @@ describe("DesktopHandoffService", () => {
         assert.equal(status.packages[0]?.id, "figcraft");
 
         const edit = { id: "t3", version: "kept", prompt: "Change the sidebar" } as const;
-        assert.deepStrictEqual(yield* service.editApp(edit), { threadId: "mac-chat" });
+        assert.deepStrictEqual(yield* service.editApp(edit, "paired"), { threadId: "mac-chat" });
+        const mobile = yield* service.phoneRequest(
+          { ...edit, action: "edit", requestId: "p" },
+          "paired",
+        );
+        assert.equal(mobile.messageId, "m");
+        assert.equal(mobile.state, "working");
         assert.isTrue(
-          Exit.isFailure(yield* Effect.exit(service.editApp({ ...edit, version: "stale" }))),
+          Exit.isFailure(
+            yield* Effect.exit(service.editApp({ ...edit, version: "stale" }, "paired")),
+          ),
         );
         const { launchId } = yield* service.openApp({ id: "t3", version: "kept" }, "paired");
         assert.equal(channel, phoneChannel("paired", launchId));

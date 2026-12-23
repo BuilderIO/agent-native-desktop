@@ -2,7 +2,7 @@
 import { artcraftCatalog, type ArtcraftApp } from "@agent-native/shell/artcraftCatalog";
 import { editorSourceById, editorSourceSpecs } from "@agent-native/shell/editorSources";
 import type {
-  PhoneAppChat,
+  PhoneRequest,
   DesktopHandoffAction,
   DesktopHandoffEditorItem,
   DesktopHandoffErrorReason,
@@ -228,6 +228,7 @@ export const listen = Effect.fn("DesktopRemoteHandoff.listen")(function* (
   const hostName = options.hostName ?? localHostName();
   const isMacHost = options.platform === "darwin";
 
+  const requests = isMacHost && runtime.source?.editApp ? runtime.source.phoneRequests : undefined;
   const activeRequestRef = yield* Ref.make(Option.none<DesktopHandoffRequestState>());
   const lastRequestRef = yield* Ref.make(Option.none<DesktopHandoffRequestState>());
   const cancelledIdsRef = yield* Ref.make<ReadonlySet<string>>(new Set());
@@ -416,16 +417,8 @@ export const listen = Effect.fn("DesktopRemoteHandoff.listen")(function* (
       : undefined;
     return {
       available: true,
-      ...(inventory
-        ? {
-            ...inventory,
-            phoneApps: inventory.phoneApps.map((app) =>
-              (app.id === "t3" || app.id === "posthog") && runtime.source?.editApp
-                ? { ...app, canEdit: true }
-                : app,
-            ),
-          }
-        : {}),
+      ...inventory,
+      ...(requests?.error ? { phoneRequestError: requests.error } : {}),
       ...(customizableApps ? { customizableApps } : {}),
       hostName,
       packages,
@@ -437,14 +430,16 @@ export const listen = Effect.fn("DesktopRemoteHandoff.listen")(function* (
     } satisfies DesktopHandoffSnapshot;
   });
 
-  const publishCurrentSnapshot = (queryId?: string, opened?: boolean, chat?: PhoneAppChat) =>
+  const publishCurrentSnapshot = (queryId?: string, opened?: boolean, phoneResult?: PhoneRequest) =>
     buildSnapshot().pipe(
       Effect.flatMap((snapshot) =>
         publisher.publishHandoffStatus({
           version: 1,
           type: "desktopHandoffStatus",
           ...(queryId ? { queryId } : {}),
-          ...(chat ? { chat } : {}),
+          ...(phoneResult ? { phoneResult } : {}),
+          ...(requests ? { requests: requests.snapshot() } : {}),
+
           ...(opened === undefined ? {} : { opened }),
           snapshot,
         }),
@@ -1020,21 +1015,28 @@ export const listen = Effect.fn("DesktopRemoteHandoff.listen")(function* (
     Effect.forkScoped,
   );
 
+  const access = new Map<string, (allowed: boolean) => void>();
+  const scope = yield* Effect.scope;
   yield* Stream.runForEach(publisher.handoffStatusQueries, (query) =>
     Effect.gen(function* () {
+      if (query.access) {
+        access.get(query.queryId)?.(query.access.allowed);
+        return;
+      }
+      if (query.removed) {
+        requests?.remove(query.removed);
+        return;
+      }
       if (query.edit) {
         const edit = query.edit;
-        const source = runtime.source;
-        const submit = source?.editApp;
-        const apps = source?.phoneApps;
-        const chat =
-          isMacHost && runtime.t3Supported && submit && apps
-            ? yield* tryAsync(async () => {
-                const current = (await apps.list()).phoneApps.find((app) => app.id === edit.id);
-                return current?.version === edit.version ? submit(edit) : undefined;
-              }).pipe(Effect.orElseSucceed(() => undefined))
+        const send = runtime.source?.editApp;
+        const result =
+          requests && send
+            ? yield* tryAsync(() => requests.request(edit, send)).pipe(
+                Effect.orElseSucceed(() => undefined),
+              )
             : undefined;
-        return yield* publishCurrentSnapshot(query.queryId, undefined, chat);
+        return yield* publishCurrentSnapshot(query.queryId, undefined, result);
       }
       if (query.close) runtime.source?.phoneApps?.close(query.close.channel);
       if (!query.open) return yield* publishCurrentSnapshot(query.queryId);
@@ -1055,9 +1057,35 @@ export const listen = Effect.fn("DesktopRemoteHandoff.listen")(function* (
           cause: String(cause),
         }),
       ),
+      Effect.forkIn(scope),
     ),
   ).pipe(Effect.forkScoped);
 
+  const send = runtime.source?.editApp;
+  if (requests && send) {
+    const run = Effect.runPromiseWith(yield* Effect.context<never>());
+    const verify = async (session: string) => {
+      const id = NodeCrypto.randomUUID();
+      const result = Promise.withResolvers<boolean>();
+      access.set(id, result.resolve);
+      const timeout = AbortSignal.timeout(15000);
+      timeout.addEventListener("abort", () => result.resolve(false), { once: true });
+      try {
+        await run(
+          publisher.publishHandoffReview({
+            version: 1,
+            type: "desktopHandoffReview",
+            queryId: id,
+            checkAccess: session,
+          }),
+        );
+        return await result.promise;
+      } finally {
+        access.delete(id);
+      }
+    };
+    yield* tryAsync(() => requests.start(verify, send)).pipe(Effect.ignore, Effect.forkScoped);
+  }
   yield* Stream.runForEach(publisher.handoffReviewQueries, (query) =>
     handleReviewQuery(query).pipe(
       Effect.catchCause((cause) =>

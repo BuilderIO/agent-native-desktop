@@ -287,8 +287,9 @@ export function ComposerActionButton(props: {
   readonly size?: "regular" | "large";
   readonly accessibilityLabel: string;
   readonly disabled?: boolean;
-  readonly icon: ComponentProps<typeof SymbolView>["name"];
-  readonly onPress: () => void;
+  readonly icon?: ComponentProps<typeof SymbolView>["name"];
+  readonly iconNode?: ReactNode;
+  readonly onPress?: () => void;
   readonly variant?: "primary" | "danger";
   // Menu injects onLongPress on Android and onTouchStart/onPress on iOS.
   readonly onLongPress?: PressableProps["onLongPress"];
@@ -296,7 +297,7 @@ export function ComposerActionButton(props: {
 }) {
   const { scale, smallIconSize } = useAndroidControlSizing();
   const circleSize = Math.round((props.size === "large" ? 44 : 30) * scale);
-  const fadeIcon = props.disabled === true && props.variant !== "danger";
+  const fadeIcon = props.disabled === true && props.variant !== "danger" && !props.iconNode;
   return (
     <Pressable
       accessibilityLabel={props.accessibilityLabel}
@@ -315,7 +316,7 @@ export function ComposerActionButton(props: {
           "items-center justify-center rounded-full",
           props.variant === "danger"
             ? "bg-danger"
-            : props.disabled
+            : props.disabled && !props.iconNode
               ? "bg-foreground/12"
               : "bg-primary",
         )}
@@ -326,19 +327,23 @@ export function ComposerActionButton(props: {
           className={fadeIcon ? "opacity-38" : undefined}
           needsOffscreenAlphaCompositing={fadeIcon}
         >
-          <SymbolView
-            name={props.icon}
-            size={props.size === "large" ? Math.round(20 * scale) : smallIconSize}
-            weight="semibold"
-            tintColorClassName={
-              props.variant === "danger"
-                ? "accent-danger-foreground"
-                : props.disabled
-                  ? "accent-foreground"
-                  : "accent-primary-foreground"
-            }
-            type="monochrome"
-          />
+          {props.iconNode ? (
+            props.iconNode
+          ) : props.icon ? (
+            <SymbolView
+              name={props.icon}
+              size={props.size === "large" ? Math.round(20 * scale) : smallIconSize}
+              weight="semibold"
+              tintColorClassName={
+                props.variant === "danger"
+                  ? "accent-danger-foreground"
+                  : props.disabled
+                    ? "accent-foreground"
+                    : "accent-primary-foreground"
+              }
+              type="monochrome"
+            />
+          ) : null}
         </View>
       </View>
     </Pressable>

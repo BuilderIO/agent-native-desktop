@@ -32,6 +32,8 @@ import { skylineProtectedText } from "@agent-native/shell/skylineSource";
 import * as NodeChildProcess from "node:child_process";
 import * as NodeCrypto from "node:crypto";
 import { fingerprint, savedAssets } from "./EditionAssets.ts";
+import * as NodeFS from "node:fs";
+import type { PhoneCommit } from "./PhoneRequests.ts";
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
@@ -140,6 +142,7 @@ export class BuildDiskSpaceError extends ReviewedError {
 }
 
 interface Edition {
+  readonly messageId?: string;
   personal?: boolean;
   id: string;
   digest: string;
@@ -1066,7 +1069,7 @@ export function createEditorSourceEditions(
     async function publish(
       old: State | undefined,
       next: State,
-      opts: { readonly deferCleanup?: boolean } = {},
+      opts: { readonly deferCleanup?: boolean; phone?: PhoneCommit | undefined } = {},
     ) {
       // Only later, independent changes can be shared from a private restore.
       if (
@@ -1076,6 +1079,8 @@ export function createEditorSourceEditions(
         next.saved.sourceDigest !== unmodifiedSource
       )
         next.saved = { ...next.saved, personal: true };
+      const phone = opts.phone;
+      if (phone && next.saved) next.saved = { ...next.saved, messageId: phone.messageId };
       const stage = NodePath.join(
         paths.appDir,
         `.editions-${NodeCrypto.randomBytes(16).toString("hex")}.tmp`,
@@ -1083,7 +1088,12 @@ export function createEditorSourceEditions(
       await NodeFSP.writeFile(stage, JSON.stringify(next), { flag: "wx", flush: true });
       try {
         await unchanged(old);
-        await NodeFSP.rename(stage, paths.stateFile);
+        if (phone && next.saved) {
+          await phone.authorize(old?.saved?.id);
+          // No event may interleave Stop with the atomic pointer change and its receipt.
+          NodeFS.renameSync(stage, paths.stateFile);
+          phone.saved(next.saved.id);
+        } else await NodeFSP.rename(stage, paths.stateFile);
       } catch (error) {
         await NodeFSP.rm(stage, { force: true });
         throw error;
@@ -2259,10 +2269,12 @@ export function createEditorSourceEditions(
       confirm: (plan: EditorSetupPlan) => Promise<boolean>,
       reviewed = false,
       signal?: AbortSignal,
+      phone?: PhoneCommit,
     ) {
       setupAllowed.delete(id);
       await initialize(paths.appDir);
       const state = await read();
+      phone?.check(state?.saved?.id);
       const needsCheckout = !state || !(await checkout(state.active).prepared());
       if (reviewed && state && needsCheckout)
         throw new Error("Repair your local checkout before changing mods.");
@@ -2402,11 +2414,12 @@ export function createEditorSourceEditions(
       }
     }
 
-    async function prepare(signal?: AbortSignal) {
+    async function prepare(signal?: AbortSignal, phone?: PhoneCommit) {
       signal?.throwIfAborted();
       await initialize(paths.appDir);
       signal?.throwIfAborted();
       const state = await read();
+      phone?.check(state?.saved?.id);
       if (state && (await checkout(state.active).prepared())) {
         setupAllowed.delete(id);
         const repo = checkout(state.active);
@@ -3311,8 +3324,9 @@ export function createEditorSourceEditions(
       applyWorkspace?: string,
       chatSave?: ChatSave,
       personal?: State,
+      phone?: PhoneCommit,
     ) {
-      if (!personal) await prepare();
+      if (!personal) await prepare(phone?.signal, phone);
       const state = personal ?? (await read());
       if (!state) throw new Error(`Prepare ${spec.name} source before building a preview.`);
       const active = checkout(state.active);
@@ -3362,7 +3376,7 @@ export function createEditorSourceEditions(
           if (personal) await verify(state.saved);
           if (personal && (await active.stagedFiles()))
             throw new Error("Staged files changed during the build.");
-          await keep(state, personal ? { ...candidate, personal: true } : candidate);
+          await keep(state, personal ? { ...candidate, personal: true } : candidate, phone);
         } else {
           await publish(state, { ...state, preview: candidate });
           previewing.add(id);
@@ -3431,7 +3445,7 @@ export function createEditorSourceEditions(
       showingOriginal.delete(id);
       return status();
     }
-    async function keep(state: State, shown: Edition) {
+    async function keep(state: State, shown: Edition, phone?: PhoneCommit) {
       const active = checkout(state.active);
       // Recorded before the version is committed: a kept change is never missing from history.
       const kind = await history.keeping(shown.id, state.saved?.id).catch(() => "edit" as const);
@@ -3440,13 +3454,17 @@ export function createEditorSourceEditions(
       checkpointTitle ??= checkpointTitleForPatch(
         await NodeFSP.readFile(paths.delta(shown), "utf8").catch(() => ""),
       );
-      await publish(state, {
-        active: state.active,
-        ...(state.stock ? { stock: state.stock } : {}),
-        saved: shown,
-        previous: state.saved,
-        skipAutomatic: state.skipAutomatic,
-      });
+      await publish(
+        state,
+        {
+          active: state.active,
+          ...(state.stock ? { stock: state.stock } : {}),
+          saved: shown,
+          previous: state.saved,
+          skipAutomatic: state.skipAutomatic,
+        },
+        { phone },
+      );
       await history.unstage().catch(() => undefined);
       await refresh(active.workspace);
     }
@@ -4487,6 +4505,20 @@ export function createEditorSourceEditions(
       viewOriginal,
       ensureOriginal,
       activeDist,
+      phoneSaved: async () => (await read())?.saved,
+      async phonePlan() {
+        const state = await read();
+        const repo = state && checkout(state.active);
+        const prepared = !!repo && (await repo.prepared());
+        const plan = await tools.ensure(spec, !prepared);
+        if (plan && (await freeSpace(paths.appDir)) < buildStartBytes(spec, true))
+          throw new Error("Free up space on your Mac before setup.");
+        if (prepared)
+          await repo.assertClean(state?.saved).catch(() => {
+            throw new Error("Another change is in progress.");
+          });
+        return plan;
+      },
       async phoneVersion() {
         return (await read())?.saved?.id;
       },
@@ -4586,10 +4618,11 @@ export function createEditorSourceEditions(
       id: string,
       confirm: (plan: EditorSetupPlan) => Promise<boolean>,
       signal?: AbortSignal,
-    ) => serial(id, () => appManager(id).ensureTools(confirm, false, signal)),
+      phone?: PhoneCommit,
+    ) => serial(id, () => appManager(id).ensureTools(confirm, false, signal, phone)),
     reviewNeedsTools: (id: string) => serial(id, () => appManager(id).reviewNeedsTools()),
-    prepare: (id: string, signal?: AbortSignal) =>
-      serial(id, () => appManager(id).prepare(signal), { signal }),
+    prepare: (id: string, signal?: AbortSignal, phone?: PhoneCommit) =>
+      serial(id, () => appManager(id).prepare(signal, phone), { signal }),
     ensureReviewed: (
       id: string,
       confirm: (plan: EditorSetupPlan) => Promise<boolean>,
@@ -4637,8 +4670,16 @@ export function createEditorSourceEditions(
       buildsStopped = true;
       for (const guard of buildGuards) guard.abort(new Error("Desktop closed during the build."));
     },
-    applyDraft: (id: string, workspace: string, reviewedPatch: string, chatSave?: ChatSave) =>
-      serial(id, () => appManager(id).preview(reviewedPatch, workspace, chatSave)),
+    applyDraft: (
+      id: string,
+      workspace: string,
+      reviewedPatch: string,
+      chatSave?: ChatSave,
+      phone?: PhoneCommit,
+    ) =>
+      serial(id, () =>
+        appManager(id).preview(reviewedPatch, workspace, chatSave, undefined, phone),
+      ),
     rebuild: (id: string) => serial(id, () => appManager(id).rebuild()),
     installBase: (id: string, signal?: AbortSignal, beforePublish?: () => void) =>
       serial(id, () => appManager(id).installBase(signal, beforePublish)),
@@ -4719,6 +4760,8 @@ export function createEditorSourceEditions(
       originalInFlight.set(id, { controller, promise });
       return promise;
     },
+    phoneSaved: (id: string) => appManager(id).phoneSaved(),
+    phonePlan: (id: string) => serial(id, () => appManager(id).phonePlan()),
     phoneVersion: (id: string) => appManager(id).phoneVersion(),
     phoneAssets: (id: string, version: string) => appManager(id).phoneAssets(version),
     activeDist: (id: string, passive = false) => appManager(id).activeDist(passive),

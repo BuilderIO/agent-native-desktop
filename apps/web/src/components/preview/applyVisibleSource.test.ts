@@ -39,6 +39,8 @@ vi.mock("../launcher/library", () => ({
   noteModChanges: host.note,
 }));
 vi.mock("../launcher/sourceTurn", () => ({
+  isBackgroundSourceTurn: () => false,
+  recordTurnSaveReceipt: vi.fn(),
   sourceBaseline: host.baseline,
   latestSourceTurn: () => ({ messageId: host.message, digest: host.digest }),
   settledSourceTurns: host.settle,

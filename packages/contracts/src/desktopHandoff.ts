@@ -2,6 +2,7 @@ import * as Schema from "effect/Schema";
 import { NonNegativeInt, TrimmedNonEmptyString } from "./baseSchemas.ts";
 
 export const DESKTOP_HANDOFF_WS_METHODS = {
+  desktopHandoffPhoneRequest: "desktopHandoff.phoneRequest",
   desktopHandoffEditApp: "desktopHandoff.editApp",
   desktopHandoffOpenApp: "desktopHandoff.openApp",
   desktopHandoffCloseApp: "desktopHandoff.closeApp",
@@ -133,16 +134,90 @@ export const OpenPhoneApp = Schema.Struct({
 });
 export type OpenPhoneApp = typeof OpenPhoneApp.Type;
 
+export const PhoneViewport = Schema.Struct({
+  theme: Schema.Literals(["light", "dark"]),
+  width: Schema.Number.check(
+    Schema.isFinite(),
+    Schema.isGreaterThan(0),
+    Schema.isLessThanOrEqualTo(4096),
+  ),
+  height: Schema.Number.check(
+    Schema.isFinite(),
+    Schema.isGreaterThan(0),
+    Schema.isLessThanOrEqualTo(4096),
+  ),
+});
+export type PhoneViewport = typeof PhoneViewport.Type;
+
 // The Mac owns the app, workspace and model. A paired client can only ask for a normal chat turn.
 export const EditPhoneApp = Schema.Struct({
-  id: Schema.Literals(["t3", "posthog"]),
+  id: DesktopHandoffTargetId,
   version: TrimmedNonEmptyString.check(Schema.isMaxLength(256)),
   prompt: TrimmedNonEmptyString.check(Schema.isMaxLength(8000)),
+  requestId: Schema.optionalKey(TrimmedNonEmptyString.check(Schema.isMaxLength(128))),
+  threadId: Schema.optionalKey(TrimmedNonEmptyString.check(Schema.isMaxLength(128))),
+  viewport: Schema.optionalKey(PhoneViewport),
 });
 export type EditPhoneApp = typeof EditPhoneApp.Type;
-export const PhoneAppChat = Schema.Struct({ threadId: TrimmedNonEmptyString });
+export const PhoneAppChat = Schema.Struct({
+  threadId: TrimmedNonEmptyString,
+  messageId: Schema.optionalKey(TrimmedNonEmptyString),
+});
 export type PhoneAppChat = typeof PhoneAppChat.Type;
 
+const requestId = TrimmedNonEmptyString.check(Schema.isMaxLength(128));
+export const PhoneRequestInput = Schema.Union([
+  Schema.Struct({ ...EditPhoneApp.fields, requestId, action: Schema.Literal("edit") }),
+  Schema.Struct({
+    requestId,
+    action: Schema.Literal("confirm"),
+    digest: DesktopHandoffReviewDigest,
+  }),
+  Schema.Struct({ requestId, action: Schema.Literal("stop") }),
+]);
+export type PhoneRequestInput = typeof PhoneRequestInput.Type;
+export const PhoneRequest = Schema.Struct({
+  prompt: Schema.optionalKey(Schema.String),
+  requestId,
+  id: DesktopHandoffTargetId,
+  version: TrimmedNonEmptyString,
+  messageId: TrimmedNonEmptyString,
+  threadId: Schema.optionalKey(TrimmedNonEmptyString),
+  runId: Schema.optionalKey(TrimmedNonEmptyString),
+  state: Schema.Literals([
+    "working",
+    "needs_setup",
+    "question",
+    "saved",
+    "not_saved",
+    "failed",
+    "stopped",
+    "busy",
+  ]),
+  reason: Schema.optionalKey(Schema.String),
+  savedVersion: Schema.optionalKey(TrimmedNonEmptyString),
+  setup: Schema.optionalKey(
+    Schema.Struct({
+      tools: Schema.Array(Schema.String),
+      downloadBytes: Schema.Number,
+      digest: DesktopHandoffReviewDigest,
+    }),
+  ),
+});
+export type PhoneRequest = typeof PhoneRequest.Type;
+export const PhoneProgress = Schema.Struct({
+  threadId: TrimmedNonEmptyString,
+  runId: Schema.optionalKey(TrimmedNonEmptyString),
+  state: PhoneRequest.fields.state,
+  reason: Schema.optionalKey(Schema.String),
+});
+export type PhoneProgress = typeof PhoneProgress.Type;
+export const PhoneDispatch = Schema.Struct({
+  ...EditPhoneApp.fields,
+  messageId: TrimmedNonEmptyString,
+  action: Schema.Literals(["send", "recover", "stop"]),
+});
+export type PhoneDispatch = typeof PhoneDispatch.Type;
 export const ClosePhoneApp = Schema.Struct({ launchId: TrimmedNonEmptyString });
 export type ClosePhoneApp = typeof ClosePhoneApp.Type;
 export const PhoneAppLaunch = Schema.Struct({
@@ -154,6 +229,8 @@ export type PhoneAppLaunch = typeof PhoneAppLaunch.Type;
 
 export const DesktopHandoffSnapshot = Schema.Struct({
   available: Schema.Boolean,
+  phoneRequests: Schema.optionalKey(Schema.Array(PhoneRequest)),
+  phoneRequestError: Schema.optionalKey(Schema.String),
   phoneApps: Schema.optionalKey(Schema.Array(PhoneApp)),
   /** Installed on the Mac but never customized, so there is nothing to open on a phone yet. */
   customizableApps: Schema.optionalKey(
@@ -247,6 +324,11 @@ export const DesktopHandoffStatusReport = Schema.Struct({
   snapshot: DesktopHandoffSnapshot,
   opened: Schema.optionalKey(Schema.Boolean),
   chat: Schema.optionalKey(PhoneAppChat),
+  phoneResult: Schema.optionalKey(PhoneRequest),
+
+  requests: Schema.optionalKey(
+    Schema.Array(Schema.Struct({ session: TrimmedNonEmptyString, request: PhoneRequest })),
+  ),
 });
 export type DesktopHandoffStatusReport = typeof DesktopHandoffStatusReport.Type;
 
@@ -254,6 +336,7 @@ export const DesktopHandoffReviewReport = Schema.Struct({
   version: Schema.Literal(1),
   type: Schema.Literal("desktopHandoffReview"),
   queryId: TrimmedNonEmptyString,
+  checkAccess: Schema.optionalKey(TrimmedNonEmptyString),
   review: Schema.optionalKey(DesktopHandoffReviewSummary),
   errorReason: Schema.optionalKey(DesktopHandoffErrorReason),
   errorMessage: Schema.optionalKey(Schema.String),
@@ -266,7 +349,11 @@ export const DesktopTelemetryQueryHandoffStatus = Schema.Struct({
   close: Schema.optionalKey(
     Schema.Struct({ channel: Schema.String.check(Schema.isPattern(/^[a-f0-9]{40}$/)) }),
   ),
-  edit: Schema.optionalKey(EditPhoneApp),
+  edit: Schema.optionalKey(
+    Schema.Struct({ session: TrimmedNonEmptyString, input: PhoneRequestInput }),
+  ),
+  access: Schema.optionalKey(Schema.Struct({ allowed: Schema.Boolean })),
+  removed: Schema.optionalKey(TrimmedNonEmptyString),
   open: Schema.optionalKey(
     Schema.Struct({
       ...OpenPhoneApp.fields,

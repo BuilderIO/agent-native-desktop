@@ -3,6 +3,8 @@ import {
   type OpenPhoneApp,
   type ClosePhoneApp,
   type EditPhoneApp,
+  type PhoneRequestInput,
+  type PhoneRequest,
   type PhoneAppChat,
   type PhoneAppLaunch,
   type DesktopTelemetryQueryHandoffStatus,
@@ -36,7 +38,18 @@ export class DesktopHandoffService extends Context.Service<
   DesktopHandoffService,
   {
     readonly available: boolean;
-    readonly editApp: (input: EditPhoneApp) => Effect.Effect<PhoneAppChat, DesktopHandoffError>;
+    readonly phoneRequest: (
+      input: PhoneRequestInput,
+      sessionId: string,
+    ) => Effect.Effect<PhoneRequest, DesktopHandoffError>;
+    readonly serveAccess: (
+      check: (session: string) => Effect.Effect<boolean>,
+      removed: Stream.Stream<string>,
+    ) => Effect.Effect<void>;
+    readonly editApp: (
+      input: EditPhoneApp,
+      sessionId: string,
+    ) => Effect.Effect<PhoneAppChat, DesktopHandoffError>;
     readonly openApp: (
       input: OpenPhoneApp,
       sessionId: string,
@@ -46,7 +59,9 @@ export class DesktopHandoffService extends Context.Service<
       sessionId: string,
     ) => Effect.Effect<{}, DesktopHandoffError>;
     readonly getStatus: Effect.Effect<DesktopHandoffSnapshot, DesktopHandoffError>;
-    readonly subscribe: Stream.Stream<DesktopHandoffSnapshot, DesktopHandoffError>;
+    readonly subscribe: (
+      sessionId: string,
+    ) => Stream.Stream<DesktopHandoffSnapshot, DesktopHandoffError>;
     readonly getReview: (
       input: DesktopHandoffReviewInput,
     ) => Effect.Effect<DesktopHandoffReviewSummary, DesktopHandoffError>;
@@ -102,7 +117,7 @@ export const make = Effect.fn("desktopHandoff.make")(function* () {
 
   const queryStatus = Effect.fn("DesktopHandoffService.queryStatus")(function* (
     open?: DesktopTelemetryQueryHandoffStatus["open"],
-    edit?: EditPhoneApp,
+    edit?: DesktopTelemetryQueryHandoffStatus["edit"],
     close?: DesktopTelemetryQueryHandoffStatus["close"],
   ) {
     yield* requireAvailable;
@@ -167,23 +182,34 @@ export const make = Effect.fn("desktopHandoff.make")(function* () {
     return {};
   });
 
-  const subscribe: DesktopHandoffService["Service"]["subscribe"] = Stream.unwrap(
-    Effect.gen(function* () {
-      yield* requireAvailable;
-      return Stream.unwrap(
-        Effect.gen(function* () {
-          const { latest, changes } = yield* receiver.desktopHandoffStatus;
-          const queryId = yield* nextId;
-          yield* receiver.queryDesktopHandoffStatus(queryId).pipe(Effect.ignore);
-          const initial = Option.match(latest, {
-            onNone: () => Stream.empty,
-            onSome: (report) => Stream.make(report.snapshot),
-          });
-          return Stream.concat(initial, changes.pipe(Stream.map((report) => report.snapshot)));
-        }),
-      );
-    }),
-  );
+  const subscribe: DesktopHandoffService["Service"]["subscribe"] = (sessionId) =>
+    Stream.unwrap(
+      Effect.gen(function* () {
+        yield* requireAvailable;
+        return Stream.unwrap(
+          Effect.gen(function* () {
+            const { latest, changes } = yield* receiver.desktopHandoffStatus;
+            const queryId = yield* nextId;
+            yield* receiver.queryDesktopHandoffStatus(queryId).pipe(Effect.ignore);
+            const visible = (report: DesktopHandoffStatusReport) => ({
+              ...report.snapshot,
+              ...(report.requests && {
+                phoneRequests: report.requests
+                  .filter((r) => r.session === phoneChannel(sessionId, "requests"))
+                  .map((r) => r.request),
+              }),
+            });
+            return Stream.concat(
+              Option.match(latest, {
+                onNone: () => Stream.empty,
+                onSome: (r) => Stream.make(visible(r)),
+              }),
+              changes.pipe(Stream.map(visible)),
+            );
+          }),
+        );
+      }),
+    );
 
   const getReview: DesktopHandoffService["Service"]["getReview"] = Effect.fn(
     "DesktopHandoffService.getReview",
@@ -317,12 +343,64 @@ export const make = Effect.fn("desktopHandoff.make")(function* () {
     return { cancelled: true };
   });
 
+  const phoneRequest = Effect.fn("DesktopHandoffService.phoneRequest")(function* (
+    input: PhoneRequestInput,
+    sessionId: string,
+  ) {
+    const report = yield* queryStatus(undefined, {
+      input,
+      session: phoneChannel(sessionId, "requests"),
+    });
+    if (!report.phoneResult)
+      return yield* new DesktopHandoffError({
+        reason: "unavailable",
+        detail: report.snapshot.phoneRequestError ?? "Open the Mac app and try again.",
+      });
+    return report.phoneResult;
+  });
   return DesktopHandoffService.of({
     available,
-    editApp: Effect.fn("DesktopHandoffService.editApp")(function* (input) {
-      const report = yield* queryStatus(undefined, input);
-      if (!report.chat) return yield* new DesktopHandoffError({ reason: "unavailable" });
-      return report.chat;
+    phoneRequest,
+    serveAccess: Effect.fn("DesktopHandoffService.serveAccess")((check, removed) =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const changes = yield* receiver.desktopHandoffReviews;
+          const send = (
+            id: string,
+            control: Pick<DesktopTelemetryQueryHandoffStatus, "access" | "removed">,
+          ) =>
+            receiver
+              .queryDesktopHandoffStatus(id, undefined, undefined, undefined, control)
+              .pipe(Effect.ignore);
+          yield* Effect.all(
+            [
+              Stream.runForEach(changes, (r) =>
+                r.checkAccess && r.queryId
+                  ? Effect.flatMap(check(r.checkAccess), (allowed) =>
+                      send(r.queryId!, { access: { allowed } }),
+                    )
+                  : Effect.void,
+              ),
+              Stream.runForEach(removed, (id) =>
+                send("removed", { removed: phoneChannel(id, "requests") }),
+              ),
+            ],
+            { concurrency: "unbounded", discard: true },
+          );
+        }),
+      ),
+    ),
+    editApp: Effect.fn("DesktopHandoffService.editApp")(function* (input, sessionId) {
+      const r = yield* phoneRequest(
+        { ...input, action: "edit", requestId: input.requestId ?? (yield* nextId) },
+        sessionId,
+      );
+      if (!r.threadId || r.state === "failed" || r.state === "busy" || r.state === "needs_setup")
+        return yield* new DesktopHandoffError({
+          reason: r.state === "busy" ? "busy" : "failed",
+          detail: r.reason ?? "Update the phone app to finish setup.",
+        });
+      return { threadId: r.threadId };
     }),
     openApp,
     closeApp,
@@ -342,6 +420,8 @@ export const layerUnavailable = Layer.succeed(
   DesktopHandoffService,
   DesktopHandoffService.of({
     available: false,
+    serveAccess: Effect.fn("DesktopHandoffService.serveAccess")(() => Effect.void),
+    phoneRequest: Effect.fn("DesktopHandoffService.phoneRequest")(() => unavailableFailure),
     editApp: Effect.fn("DesktopHandoffService.editApp")(function* () {
       return yield* unavailableFailure;
     }),
@@ -352,7 +432,7 @@ export const layerUnavailable = Layer.succeed(
       return yield* unavailableFailure;
     }),
     getStatus: unavailableFailure,
-    subscribe: Stream.fail(new DesktopHandoffError({ reason: "unavailable" })),
+    subscribe: () => Stream.fail(new DesktopHandoffError({ reason: "unavailable" })),
     getReview: Effect.fn("DesktopHandoffService.getReview")(function* () {
       return yield* unavailableFailure;
     }),

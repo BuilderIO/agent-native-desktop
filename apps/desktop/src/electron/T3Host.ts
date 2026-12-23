@@ -702,8 +702,32 @@ export function createT3Host(
   let current: (Awaited<ReturnType<typeof launch>> & { runtimeVersion: string }) | undefined;
   let desktopOpen = false;
   const phoneViews = new Set<symbol>();
+  let idleRecheckTimer: ReturnType<typeof setInterval> | undefined;
   let lifetime = new AbortController();
   let pending = Promise.resolve();
+  function clearIdleRecheck() {
+    if (idleRecheckTimer) {
+      clearInterval(idleRecheckTimer);
+      idleRecheckTimer = undefined;
+    }
+  }
+  function scheduleIdleRecheck(active: NonNullable<typeof current>) {
+    if (idleRecheckTimer) return;
+    // oxlint-disable-next-line effecttsgo/global-timers -- Rechecks guest idle state after the last phone view releases during active work.
+    idleRecheckTimer = setInterval(() => {
+      void serial(async () => {
+        if (current !== active || desktopOpen || phoneViews.size > 0 || !active.alive()) {
+          clearIdleRecheck();
+          return;
+        }
+        if (!guestWorkActive(base)) {
+          clearIdleRecheck();
+          await shutdown();
+        }
+      });
+    }, 5_000);
+    idleRecheckTimer.unref();
+  }
   function serial<T>(work: () => Promise<T>) {
     const next = pending.then(work);
     pending = next.then(
@@ -713,6 +737,7 @@ export function createT3Host(
     return next;
   }
   async function shutdown() {
+    clearIdleRecheck();
     const running = current;
     current = undefined;
     if (running) await running.shutdown();
@@ -782,9 +807,13 @@ export function createT3Host(
         const release = () => {
           if (!phoneViews.delete(view)) return;
           void serial(async () => {
-            if (!desktopOpen && !phoneViews.size && current === active) await shutdown();
+            if (!desktopOpen && !phoneViews.size && current === active) {
+              if (!guestWorkActive(base)) await shutdown();
+              else scheduleIdleRecheck(active);
+            }
           });
         };
+        clearIdleRecheck();
         phoneViews.add(view);
         try {
           return { ...(await active.phoneSession()), release };
@@ -815,6 +844,7 @@ export function createT3Host(
         )
           throw new Error("Expected a built T3 web client.");
         if (!phone) desktopOpen = true;
+        clearIdleRecheck();
         if (current?.alive() && (phone || current.clientDir === clientDir)) return current.url;
         if (current?.alive() && phoneViews.size)
           throw new Error("Close T3 on your phone before switching versions.");
@@ -883,6 +913,7 @@ export function createT3Host(
         void active.ended.then(() =>
           serial(async () => {
             if (current === active) await shutdown();
+            else clearIdleRecheck();
           }),
         );
         return active.url;

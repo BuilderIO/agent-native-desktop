@@ -1,4 +1,5 @@
 import { usePhoneEditor } from "../workspace-apps/phoneEditor";
+import { Sheet } from "../../components/ui/Sheet";
 import {
   EnvironmentId,
   MessageId,
@@ -9,16 +10,18 @@ import {
 import { useFocusEffect, useNavigation } from "@react-navigation/native";
 import * as Haptics from "expo-haptics";
 import { useCallback, useState } from "react";
-import { Linking, Pressable, View } from "react-native";
+import { Linking, Pressable, ScrollView, View } from "react-native";
 import { useKeyboardState } from "react-native-keyboard-controller";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { msg, T, useGT } from "gt-react-native";
 
+import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
 import { Button } from "../../components/ui/Button";
 import { GlassSurface } from "../../components/ui/GlassSurface";
 import { Menu } from "../../components/ui/Menu";
+import { Notice } from "../../components/ui/Notice";
 import { m } from "../../i18n/messages";
 import { NativeStackScreenOptions } from "../../native/StackHeader";
 import {
@@ -28,7 +31,6 @@ import {
 } from "../../state/use-composer-drafts";
 import {
   AGENT_NATIVE_DRAFT_KEY,
-  BOTTOM_ROW_HEIGHT,
   useBottomRowEnabled,
   useBottomRowHeight,
   useBottomRowMetrics,
@@ -43,7 +45,7 @@ import { draftThreadShell } from "../threads/draft-thread-shell";
 import { ThreadDetailScreen } from "../threads/ThreadDetailScreen";
 import { PagerChatOverlay } from "../workspace-apps/appPager";
 import { useCompanionSplit } from "../workspace-apps/CompanionWorkspace";
-import { companionKey, useCompanion } from "../workspace-apps/companionStore";
+import { companionKey, setCompanionMode, useCompanion } from "../workspace-apps/companionStore";
 import { WorkspaceAppCompanion } from "../workspace-apps/WorkspaceAppCompanion";
 import { AlwaysOnDrawerEntry } from "../always-on/AlwaysOnDrawerEntry";
 import { AlwaysOnControlsSheet } from "../always-on/AlwaysOnControlsSheet";
@@ -245,13 +247,14 @@ export function AgentNativeChatScreen() {
   const tabClearance = useWorkspaceTabs()?.bottomClearance ?? 0;
   const bottomRow = useBottomRowEnabled();
   const bottomRowHeight = useBottomRowHeight();
-  const { keyboardOffset, gap } = useBottomRowMetrics();
+  const { keyboardOffset } = useBottomRowMetrics();
   const bottomClearance = keyboardVisible ? 0 : bottomRow ? bottomRowHeight : tabClearance;
   const emptyChat = useEmptyChat(chat);
   const newChatScreen = bottomRow && emptyChat;
   const activeCompanionKey = companionKey(ENVIRONMENT_ID, threadId);
   const activeCompanion = useCompanion(activeCompanionKey);
-  const editor = usePhoneEditor(activeCompanion?.baseUrl);
+  const edit = usePhoneEditor(activeCompanion?.baseUrl);
+  const { target: macTarget, record: editSession } = edit;
   const split = useCompanionSplit();
   const hasCompanionPill = !split && activeCompanion?.mode === "chat";
   const thread = draftThreadShell({
@@ -304,28 +307,154 @@ export function AgentNativeChatScreen() {
     </ChatSidebar>
   );
 
-  if (editor && activeCompanion) {
-    const multiline = keyboardVisible && bottomRowHeight > BOTTOM_ROW_HEIGHT + gap + 1;
+  if (edit.editable && activeCompanion && macTarget) {
+    const macName = macTarget.mac;
+    const isSaved = macTarget.updateReady;
+    const isSending = edit.sending;
+    const isWorking = edit.working;
+    const isWaitingInput = editSession?.state === "question";
+    const isNoSave = editSession?.state === "not_saved";
+    const setup = editSession?.state === "needs_setup" ? editSession.setup : undefined;
+    const handleReopen = () => {
+      macTarget?.reopen();
+      setCompanionMode(activeCompanionKey, "app");
+    };
+
+    const openMacThread = () => {
+      if (!macTarget || !editSession?.threadId) return;
+      setCompanionMode(activeCompanionKey, "app");
+      selectDetail({
+        name: "Thread",
+        params: { environmentId: macTarget.environmentId, threadId: editSession.threadId },
+      });
+    };
+
     return (
       <>
         <NativeStackScreenOptions options={{ headerShown: false }} />
         <View className="flex-1">
-          {!multiline ? (
-            <View
-              className={
-                keyboardVisible
-                  ? "flex-1 items-center gap-1 px-6 pt-3"
-                  : "flex-1 items-center gap-2 px-6 pt-10"
-              }
-            >
-              <Text className="text-center text-xl font-t3-bold text-foreground">{gt`What would you change?`}</Text>
-              <Text className="text-center text-sm text-foreground-muted">
-                {editor.ready
-                  ? gt`Your agent on ${{ mac: editor.mac }} will edit and save ${{ app: activeCompanion.name }}.`
-                  : gt`Reopen with latest changes`}
-              </Text>
-            </View>
-          ) : null}
+          <ScrollView
+            className="flex-1"
+            contentContainerClassName="gap-4 px-5 pt-4"
+            contentContainerStyle={{ paddingBottom: bottomClearance + 24 }}
+            keyboardShouldPersistTaps="handled"
+          >
+            {edit.prompt ? (
+              <View className="self-end max-w-[85%] rounded-2xl bg-card px-4 py-2.5">
+                <Text className="text-sm leading-relaxed text-foreground">{edit.prompt}</Text>
+              </View>
+            ) : null}
+            {setup ? (
+              <Sheet
+                title={gt`Set up ${{ app: macTarget.appName }} on ${{ mac: macName }}?`}
+                onClose={() => void edit.cancel()}
+                dismissDisabled={isSending}
+              >
+                <View className="gap-4 px-5 pb-12 pt-4">
+                  <Text className="text-sm text-foreground">
+                    {setup.tools.length
+                      ? gt`Download ${{ tools: setup.tools.join(", ") }} (${{ size: Math.ceil(setup.downloadBytes / 1e6) }} MB).`
+                      : gt`Install the tools for editing.`}
+                  </Text>
+                  <Button
+                    tone="primary"
+                    label={gt`Set up`}
+                    disabled={!macTarget.online || isSending}
+                    onPress={() => void edit.confirm()}
+                  />
+                  <Button tone="secondary" label={gt`Cancel`} onPress={() => void edit.cancel()} />
+                </View>
+              </Sheet>
+            ) : null}
+            {isSending ? (
+              <View className="flex-row items-center gap-3 rounded-2xl border border-border bg-card px-4 py-3">
+                <AppActivityIndicator size="small" colorClassName="accent-primary" />
+                <Text className="flex-1 text-sm font-t3-medium text-foreground">
+                  {gt`Sending…`}
+                </Text>
+              </View>
+            ) : null}
+
+            {isWorking ? (
+              <View className="flex-row items-center justify-between gap-3 rounded-2xl border border-border bg-card px-4 py-3">
+                <View className="min-w-0 flex-1 flex-row items-center gap-2.5">
+                  <AppActivityIndicator size="small" colorClassName="accent-primary" />
+                  <Text
+                    className="min-w-0 flex-1 text-sm font-t3-medium text-foreground"
+                    numberOfLines={1}
+                  >
+                    {gt`Working on ${{ mac: macName }}`}
+                  </Text>
+                </View>
+                {macTarget.online ? (
+                  <Button size="compact" tone="secondary" label={gt`Stop`} onPress={edit.stop} />
+                ) : null}
+              </View>
+            ) : null}
+
+            {isWaitingInput ? (
+              <View className="gap-2.5 rounded-2xl border border-border bg-card px-4 py-3">
+                <Text className="text-sm font-t3-medium text-foreground">
+                  {gt`Agent has a question on ${{ mac: macName }}.`}
+                </Text>
+                {editSession?.threadId ? (
+                  <View className="flex-row">
+                    <Button
+                      size="compact"
+                      tone="primary"
+                      label={gt`Open in chat`}
+                      onPress={openMacThread}
+                    />
+                  </View>
+                ) : null}
+              </View>
+            ) : null}
+
+            {isNoSave ? (
+              <View className="gap-2 rounded-2xl border border-border bg-card px-4 py-3">
+                <Text className="text-sm font-t3-medium text-foreground">
+                  {gt`No changes saved`}
+                </Text>
+              </View>
+            ) : null}
+
+            {isSaved ? (
+              <View className="flex-row items-center justify-between gap-3 rounded-2xl border border-border bg-card px-4 py-3">
+                <View className="min-w-0 flex-1 flex-row items-center gap-2">
+                  <SymbolView
+                    name="checkmark"
+                    size={16}
+                    tintColorClassName="accent-success-foreground"
+                    type="monochrome"
+                  />
+                  <Text className="text-sm font-t3-bold text-foreground">
+                    {editSession?.state === "saved" ? gt`Saved` : gt`Update ready`}
+                  </Text>
+                </View>
+                <Button size="compact" tone="primary" label={gt`Reopen`} onPress={handleReopen} />
+              </View>
+            ) : null}
+
+            {editSession?.state === "stopped" ? (
+              <Text className="text-sm text-foreground-muted">{gt`Stopped`}</Text>
+            ) : null}
+            {edit.error ? (
+              <View className="gap-2">
+                <Notice tone="danger" icon="exclamationmark.triangle" message={edit.error} />
+                <Button
+                  size="compact"
+                  tone="secondary"
+                  disabled={!macTarget.online || isSending}
+                  label={gt`Try again`}
+                  onPress={() => void edit.send()}
+                />
+              </View>
+            ) : null}
+            {editSession?.threadId && !isWorking && !isSending ? (
+              <Button size="compact" tone="text" label={gt`Open in chat`} onPress={openMacThread} />
+            ) : null}
+          </ScrollView>
+
           <WorkspaceAppCompanion
             environmentId={ENVIRONMENT_ID}
             threadId={ThreadId.make(chat.threadId)}
