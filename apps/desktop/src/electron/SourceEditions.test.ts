@@ -987,6 +987,7 @@ it("protects saved custom lines while allowing an adaptation on an unchanged nei
   await engine.preview(await engine.diff());
   const current = await engine.save();
   const path = "apps/web/src/index.css";
+  const large = "largeCleanAddition".repeat(4_000);
   const mods = [
     {
       version: 1 as const,
@@ -994,12 +995,32 @@ it("protects saved custom lines while allowing an adaptation on an unchanged nei
       base: pin,
       name: "Button",
       instructions: "Color the button.",
-      patch: `diff --git a/${path} b/${path}\n--- a/${path}\n+++ b/${path}\n@@ -1,2 +1,2 @@\n body {}\n-button {}\n+button { color: blue; }\n`,
+      patch:
+        addition().replace("First", large) +
+        `diff --git a/${path} b/${path}\n--- a/${path}\n+++ b/${path}\n@@ -1,2 +1,2 @@\n body {}\n-button {}\n+button { color: blue; }\n`,
     },
   ];
-  const { candidate } = await engine.adapt({ action: "reviewedAdapt", mods });
+  const { candidate, prompt } = await engine.adapt({ action: "reviewedAdapt", mods });
   if (!candidate) throw new Error("No candidate");
   try {
+    expect(prompt).toContain("button { color: blue; }");
+    expect(prompt).not.toContain("largeCleanAddition");
+    expect(prompt).not.toContain(".agent-native-mod-reference.md");
+    const automatic = NodePath.join(candidate.workspace, file);
+    const generated = await NodeFSP.readFile(automatic, "utf8");
+    expect(generated).toContain(large);
+    expect(await engine.diff()).toBe("");
+    await expect(
+      engine.adapt({ action: "reviewedInspect", mods, candidate }),
+    ).resolves.toMatchObject({
+      patch: "",
+      repair: expect.stringContaining("conflicts"),
+    });
+    await NodeFSP.appendFile(automatic, "// unrelated edit");
+    await expect(
+      engine.adapt({ action: "reviewedInspect", mods, candidate }),
+    ).resolves.toMatchObject({ patch: "", repair: expect.stringContaining("conflicts") });
+    await NodeFSP.writeFile(automatic, generated);
     const apply = async (text: string) => {
       await NodeFSP.writeFile(NodePath.join(candidate.workspace, path), text);
       const { patch: expected } = await engine.adapt({
@@ -1007,6 +1028,7 @@ it("protects saved custom lines while allowing an adaptation on an unchanged nei
         mods,
         candidate,
       });
+      expect(expected).toContain(large);
       return engine.adapt({ action: "reviewedApply", mods, candidate, expected });
     };
     await expect(apply(kept.replace("red", "blue"))).rejects.toThrow("replace saved changes");
@@ -1015,6 +1037,20 @@ it("protects saved custom lines while allowing an adaptation on an unchanged nei
     const next = kept.replace("button {}", "button { color: blue; }");
     expect((await apply(next)).applied).toBe(true);
     expect(await NodeFSP.readFile(css, "utf8")).toBe(next);
+    const update = await engine.adapt({
+      action: "reviewedAdapt",
+      previousPatch: mods[0]!.patch,
+      mods: [{ ...mods[0]!, patch: mods[0]!.patch.replace("blue", "purple") }],
+    });
+    try {
+      expect(update.prompt).toContain("-button { color: blue; }");
+      expect(update.prompt).toContain("+button { color: purple; }");
+      expect(update.prompt).toContain("body { color: red; }");
+      expect(update.prompt).not.toContain("largeCleanAddition");
+      expect(update.prompt).not.toContain(".agent-native-mod-reference.md");
+    } finally {
+      await NodeFSP.rm(update.candidate!.workspace, { recursive: true, force: true });
+    }
   } finally {
     await NodeFSP.rm(candidate.workspace, { recursive: true, force: true });
   }
