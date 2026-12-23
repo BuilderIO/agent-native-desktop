@@ -88,6 +88,11 @@ import { WorkspacePageHeader } from "../WorkspacePageHeader";
 
 const CODEX_DRIVER = ProviderDriverKind.make("codex");
 const PROVIDER_CHECK_TIMEOUT_MS = 30_000;
+/**
+ * How long an install may report nothing new before the step offers a retry. Our ChatGPT download
+ * reports as it goes. Claude's own installer is silent, and the server stops it after 15 minutes.
+ */
+const INSTALL_SILENCE_LIMIT_MS = { chatgpt: 3 * 60_000, claude: 16 * 60_000 };
 const isProviderSetupError = Schema.is(ProviderSetupError);
 
 function PlanIcon({
@@ -677,8 +682,10 @@ function CliPlanConnectStep({
     summary.status !== "connected";
   const canQuerySetup = !codexNeedsManagedSwitch && provider?.setup?.canAuthenticate === true;
 
+  // The server picks the installer to report on when this subscription opens, so opening it before
+  // the managed switch would follow the wrong one and never see the download finish.
   const installQuery = useEnvironmentQuery(
-    canQuerySetup || provider?.setup?.canInstall
+    !codexNeedsManagedSwitch && (canQuerySetup || provider?.setup?.canInstall)
       ? serverEnvironment.providerInstallState(target)
       : null,
     messages,
@@ -714,6 +721,7 @@ function CliPlanConnectStep({
   const operationRef = useRef<AbortController | null>(null);
   const startedRef = useRef(false);
   const managedSwitchRequested = useRef(false);
+  const claudePending = useRef(false);
   const receivingCallbackRef = useRef<{ url: string; cancel: () => void } | null>(null);
 
   const beginOperation = () => {
@@ -859,22 +867,40 @@ function CliPlanConnectStep({
 
   const install = async (signal: AbortSignal) => {
     setStep("installing");
-    const started = await runCommand(
-      () => startInstall(target),
-      gt`Could not start the download. Please try again.`,
-    );
-    if (!started || signal.aborted) return false;
-    const ready =
-      settleProviderInstall(started, null) ??
-      (await waitForQuerySettled({
-        registry: appAtomRegistry,
-        atom: serverEnvironment.providerInstallState(target),
-        settle: (current) => settleProviderInstall(started, current),
-        signal,
-      }));
-    if (signal.aborted) return false;
-    if (!ready) setupFailed(gt`Could not finish downloading. Please try again.`);
-    return ready;
+    const installFailed = gt`Could not finish downloading. Please try again.`;
+    let silence: number | undefined;
+    const listen = () => {
+      window.clearTimeout(silence);
+      silence = window.setTimeout(() => {
+        if (signal.aborted) return;
+        operationRef.current?.abort();
+        claudePending.current = false;
+        setupFailed(installFailed);
+      }, INSTALL_SILENCE_LIMIT_MS[plan]);
+    };
+    listen();
+    const run = async () => {
+      const started = await runCommand(
+        () => startInstall(target),
+        gt`Could not start the download. Please try again.`,
+      );
+      if (!started || signal.aborted) return false;
+      const ready =
+        settleProviderInstall(started, null) ??
+        (await waitForQuerySettled({
+          registry: appAtomRegistry,
+          atom: serverEnvironment.providerInstallState(target),
+          settle: (current) => {
+            listen();
+            return settleProviderInstall(started, current);
+          },
+          signal,
+        }));
+      if (signal.aborted) return false;
+      if (!ready) setupFailed(installFailed);
+      return ready;
+    };
+    return run().finally(() => window.clearTimeout(silence));
   };
 
   const claudeBusy =
@@ -891,7 +917,6 @@ function CliPlanConnectStep({
       : isProviderSettingsUpdateCandidate(provider) && claudeUpdateCanRunModel(provider));
   const checkingFailed = gt`Could not check Claude Code. Check your connection and try again.`;
   const updateFailed = gt`Claude Code still needs an update. Please try again.`;
-  const claudePending = useRef(false);
 
   // Only an explicit click can update an installed copy. The config stream can report
   // ready during maintenance, before the command has actually verified the executable.
@@ -945,7 +970,12 @@ function CliPlanConnectStep({
       if (!stillSelected()) return setupFailed(checkingFailed);
       setStep("checking-claude");
       const result = await runCommand(
-        () => refreshProviders({ environmentId, input: { instanceId, fresh: true } }),
+        () =>
+          refreshProviders({
+            environmentId,
+            // The check reads this reply; the config stream can still hold the old status.
+            input: { instanceId, fresh: true, omitProviders: false },
+          }),
         checkingFailed,
       );
       if (!result || signal.aborted) return;

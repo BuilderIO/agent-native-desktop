@@ -59,7 +59,9 @@ export function MacConnected(props: {
           </Text>
         ) : null}
       </View>
-      <Button tone="primary" label={gt`Done`} onPress={props.onDone} />
+      <View>
+        <Button tone="primary" label={gt`Done`} onPress={props.onDone} />
+      </View>
     </View>
   );
 }

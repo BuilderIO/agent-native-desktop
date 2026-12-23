@@ -11835,11 +11835,7 @@
   "5cfe84c84ebab779": ["Anslut till ", ["environment"]],
   "847a9bad1aea0202": "Anslut Mac",
   "e1cdc6dc6cf969d1": "Klistra in länk",
-  "063bcb497a48e505": [
-    "Skapa en parkopplingskod på ",
-    ["environment"],
-    ", i dess Inställningar → Delning och åtkomst eller med `t3 auth pairing create`, och ange den här."
-  ],
+  "fe6826d61a87f949": "Öppna Inställningar → Delning och åtkomst → Parkoppla mobil (QR) på din Mac.",
   "bd1a0d4b7f1a6eee": "Tryck för att skanna QR",
   "230a7de3117292db": "Eller använd det hanterade reläet",
   "5883004554464d02": "Stäng miljöer",

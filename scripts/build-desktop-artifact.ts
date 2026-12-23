@@ -49,6 +49,7 @@ import { loadRepoEnv } from "./lib/public-config.ts";
 import { selectDesktopRuntimeExternalDependencies } from "./lib/desktop-external-packages.ts";
 import { resolveCatalogDependencies } from "./lib/resolve-catalog.ts";
 import { stageDesktopCompanion } from "./lib/desktop-companion.ts";
+import { stagePrecisionModel } from "./lib/desktop-precision-model.ts";
 import {
   AGENT_DESKTOP_EXTRA_RESOURCE,
   AGENT_DESKTOP_LICENSE_SOURCE,
@@ -3067,7 +3068,10 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
             "**/node_modules/@transcribe-cpp/**/*.{dylib,so,so.*}",
             // Independent ZIP entries let the Mac updater reuse these assets across ASAR changes.
             ...(platform === "mac"
-              ? ["apps/server/dist/client/assets/*.{otf,ttf,woff,woff2,glb}"]
+              ? [
+                  "apps/server/dist/client/assets/*.{otf,ttf,woff,woff2,glb}",
+                  "apps/server/dist/precision-model/*",
+                ]
               : []),
           ],
         }),
@@ -4232,6 +4236,13 @@ const buildDesktopArtifactUnlocked = Effect.fn("buildDesktopArtifactUnlocked")(f
     );
   }
   yield* fs.copy(distDirs.serverDist, path.join(stageAppDir, "apps/server/dist"));
+  // onnxruntime-node has no Intel Mac library, so that app could never load the model.
+  if (!(options.platform === "mac" && options.arch === "x64")) {
+    yield* stagePrecisionModel({
+      repoRoot,
+      serverDistDir: path.join(stageAppDir, "apps/server/dist"),
+    });
+  }
   yield* stageResourceMonitor({
     repoRoot,
     stageResourcesDir,
