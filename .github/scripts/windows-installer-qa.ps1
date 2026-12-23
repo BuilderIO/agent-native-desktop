@@ -23,6 +23,7 @@ $checks = @(
 
 # Only the runner renders these labels. Never relay worker errors, URLs or window text.
 enum QaStep {
+    InitializeProfileFolders
     LoadAutomation
     CompileWindowCapture
     ReadReleaseLinks
@@ -34,6 +35,7 @@ enum QaStep {
     InstallerExit
     LocateRegistration
     CheckProfilePath
+    CheckCustomTarget
     LocateExecutable
     VerifyInstalledVersion
     LaunchWindow
@@ -76,6 +78,8 @@ function Step([QaStep]$Name, [scriptblock]$Action) {
 }
 
 enum Observation {
+    LocalFolderInitiallyMissing
+    LocalFolderInitiallyOutsideProfile
     SetupStillVisible
     ManagedCodexInstalled
     BrowserOpened
@@ -288,9 +292,13 @@ function Install-Release($Version, $Digest) {
         [IO.Path]::GetFullPath($Matches[1])
     }
     Step CheckProfilePath {
-        if ($CustomDirectory -and $target -ne "$env:LOCALAPPDATA\Programs\Agent Native") { throw 'Wrong target' }
         if (!$target.StartsWith("$env:USERPROFILE\", [StringComparison]::OrdinalIgnoreCase)) {
             throw 'Unexpected profile'
+        }
+    }
+    if ($CustomDirectory) {
+        Step CheckCustomTarget {
+            if ($target -ne "$env:LOCALAPPDATA\Programs\Agent Native") { throw 'Wrong target' }
         }
     }
     Step LocateExecutable {
@@ -495,14 +503,27 @@ try {
         $env:USERNAME = $user
         $env:HOMEDRIVE = $env:USERPROFILE.Substring(0,2)
         $env:HOMEPATH = $env:USERPROFILE.Substring(2)
-        $env:LOCALAPPDATA = [Environment]::GetFolderPath('LocalApplicationData')
-        $env:APPDATA = [Environment]::GetFolderPath('ApplicationData')
-        $env:TEMP = $env:TMP = "$env:LOCALAPPDATA\Temp"
-        New-Item -Type Directory -Force $env:TEMP | Out-Null
         $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
         if ($identity.Name -ne "$env:COMPUTERNAME\$user" -or
             $identity.Groups.Value -contains 'S-1-5-32-544' -or
             [Environment]::GetFolderPath('UserProfile') -notlike "*\$user") { throw 'Unexpected profile' }
+    }
+    # A secondary logon can start before Explorer creates the profile's known folders.
+    Step InitializeProfileFolders {
+        $initial = [Environment]::GetFolderPath('LocalApplicationData')
+        if (!$initial) { Observe LocalFolderInitiallyMissing }
+        elseif (!$initial.StartsWith("$env:USERPROFILE\", [StringComparison]::OrdinalIgnoreCase)) {
+            Observe LocalFolderInitiallyOutsideProfile
+        }
+        $env:LOCALAPPDATA = [Environment]::GetFolderPath('LocalApplicationData', 'Create')
+        $env:APPDATA = [Environment]::GetFolderPath('ApplicationData', 'Create')
+        foreach ($folder in @($env:LOCALAPPDATA, $env:APPDATA)) {
+            if (!$folder -or !$folder.StartsWith("$env:USERPROFILE\", [StringComparison]::OrdinalIgnoreCase)) {
+                throw 'Application data outside test profile'
+            }
+        }
+        $env:TEMP = $env:TMP = "$env:LOCALAPPDATA\Temp"
+        New-Item -Type Directory -Force $env:TEMP | Out-Null
     }
     Step LoadAutomation {
         Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes,System.Windows.Forms,System.Drawing
