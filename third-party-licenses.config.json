@@ -1,6 +1,17 @@
 {
   "customNotices": [
     {
+      "name": "Jellyfin FFmpeg and ffprobe (HyperFrames Studio exports)",
+      "bundles": ["desktop", "web"],
+      "version": "8.1.3-2",
+      "license": "GPL-3.0-or-later",
+      "sourceUrl": "https://github.com/jellyfin/jellyfin-ffmpeg/tree/v8.1.3-2",
+      "noticeFiles": [
+        "third-party-licenses/hyperframes/FFmpeg.txt",
+        "agent-native/upstream/mods/telegram/LICENSE"
+      ]
+    },
+    {
       "name": "Craft Anything investigation skill (adapted for replica requests)",
       "bundles": ["desktop", "web"],
       "license": "MIT",

@@ -1,6 +1,5 @@
 import { useLibrary } from "./launcher/library";
 import { useWorkspaceApp } from "@agent-native/shell";
-import { m } from "../i18n/messages";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { useAtomValue } from "@effect/atom-react";
 import {
@@ -19,7 +18,7 @@ import {
 import { linkOptions, useNavigate, useParams, useRouter } from "@tanstack/react-router";
 import * as Effect from "effect/Effect";
 import { AtomRegistry } from "effect/reactivity";
-import { useGT } from "gt-react";
+import { useMessages, useGT } from "gt-react";
 import { useEffect, useEffectEvent, useRef } from "react";
 
 import { isCommandPaletteOpen } from "../commandPaletteBus";
@@ -127,6 +126,7 @@ const familyRow = (families: OwnerFamilies, ref: ScopedThreadRef) =>
 export function ReopenClosedViewShortcut() {
   const workspaceApp = useWorkspaceApp();
   const editorActive = useLibrary().active !== null;
+  const m = useMessages();
   const gt = useGT();
   const navigate = useNavigate();
   const router = useRouter();

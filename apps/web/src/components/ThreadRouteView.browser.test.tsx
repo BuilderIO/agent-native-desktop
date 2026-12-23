@@ -71,9 +71,9 @@ it("leaves a missing link even on a cold start with no other threads or drafts",
   await expect
     .element(screen.getByRole("heading", { name: "My Apps", exact: true }), { timeout: 3000 })
     .toBeVisible();
-  await screen.getByRole("button", { name: "Store", exact: true }).click();
+  await screen.getByRole("button", { name: "Apps & Mods", exact: true }).click();
   await expect
-    .element(screen.getByRole("button", { name: "Store", exact: true }))
+    .element(screen.getByRole("button", { name: "Apps & Mods", exact: true }))
     .toHaveAttribute("aria-current", "page");
   await expect.element(screen.getByRole("searchbox")).toBeVisible();
   expect(router.state.location.pathname).not.toBe(path);
@@ -111,7 +111,9 @@ it("shows an older thread's failure through a pending retry, then opens the reco
   });
   await retry.promise;
   await expect.element(screen.getByRole("button", { name: "My Apps", exact: true })).toBeVisible();
-  await expect.element(screen.getByRole("button", { name: "Store", exact: true })).toBeVisible();
+  await expect
+    .element(screen.getByRole("button", { name: "Apps & Mods", exact: true }))
+    .toBeVisible();
   const failure = screen.getByText("Could not load this thread");
   await expect.element(failure, { timeout: 3000 }).toBeVisible();
   await expect.element(screen.getByText("Connection interrupted")).toBeVisible();

@@ -1,16 +1,16 @@
 # AppFlowy
 
-AppFlowy is a free, open-source workspace for notes, documents and databases. In the Store you build it on this Mac and it opens separately, with its own local workspace. No account or server is needed, and your pages stay on this Mac. It is an unofficial listing and is not made or endorsed by AppFlowy.IO.
+AppFlowy is a free, open-source workspace for notes, documents and databases. In Apps & Mods you build it on this Mac and it opens separately, with its own local workspace. No account or server is needed, and your pages stay on this Mac. It is an unofficial listing and is not made or endorsed by AppFlowy.IO.
 
 ## Get and open
 
-On an Apple silicon Mac with Xcode set up, choose **Get** in the Store. Agent Native downloads the pinned source and build tools into its own data folder, builds the app, checks its signature and opens your edition. Allow several GB of free space and time for the first build. You can cancel and retry. Your Mac's selected developer directory and shell settings stay unchanged.
+On an Apple silicon Mac with Xcode set up, choose **Get** in Apps & Mods. Agent Native downloads the pinned source and build tools into its own data folder, builds the app, checks its signature and opens your edition. Allow several GB of free space and time for the first build. You can cancel and retry. Your Mac's selected developer directory and shell settings stay unchanged.
 
 Agent Native does not download or open the official AppFlowy app. It keeps its settings, including whether it uses an account and where its data lives, in one macOS preference list that every copy of it on this Mac shares. macOS offers no way to give a signed app a private one, and Agent Native never changes your preferences. If you have the official app in Applications, open it from there; Agent Native leaves it alone.
 
 Your own edition opens with a private home folder, so its pages and databases live in Agent Native's data folder and your own AppFlowy data is never read. It asks for an account unless its saved settings say local, so Launch sets that one setting, only in the edition's own preferences and only when it has no value yet. If the edition already uses an account, Launch stops and leaves it alone.
 
-An earlier version of Agent Native downloaded the official release into its own folder. That copy cannot be opened privately and is no longer used. The AppFlowy page offers **Remove old copy**, and Remove in the Store deletes it too. Neither touches your pages, your own AppFlowy or any preferences.
+An earlier version of Agent Native downloaded the official release into its own folder. That copy cannot be opened privately and is no longer used. The AppFlowy page offers **Remove old copy**, and Remove in Apps & Mods deletes it too. Neither touches your pages, your own AppFlowy or any preferences.
 
 ## Notion
 

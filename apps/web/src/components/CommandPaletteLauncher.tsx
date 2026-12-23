@@ -158,7 +158,7 @@ export function LauncherPaletteCatalog({ children }: { children: ReactNode }) {
       );
     return [
       { value: "my-apps", label: gt`My Apps`, items: mine },
-      { value: "store-apps", label: gt`Store`, items: store },
+      { value: "store-apps", label: gt`Apps & Mods`, items: store },
       { value: "store-mods", label: gt`Mods`, items: matches },
     ].filter((group) => group.items.length);
   }

@@ -492,7 +492,7 @@ it.each(["ready", "empty", "legacy"] as const)(
   },
 );
 
-it.each(["My Apps", "Store"])(
+it.each(["My Apps", "Apps & Mods"])(
   "imports from %s through the shared GitHub dialog",
   async (destination) => {
     const start = setup();
@@ -513,7 +513,7 @@ it.each(["My Apps", "Store"])(
     try {
       const sidebar = screen.getByRole("complementary");
       const home = sidebar.getByRole("button", { name: "My Apps", exact: true });
-      const store = sidebar.getByRole("button", { name: "Store", exact: true });
+      const store = sidebar.getByRole("button", { name: "Apps & Mods", exact: true });
       await store.click();
       await expect.element(store).toHaveAttribute("aria-current", "page");
       await expect.element(home).toBeVisible();
@@ -556,7 +556,7 @@ it.each(["My Apps", "Store"])(
       await url.fill("https://github.com/example/studio");
       await expect.element(alert).not.toBeInTheDocument();
       await expect.element(submit).toBeEnabled();
-      if (destination === "Store") await submit.click();
+      if (destination === "Apps & Mods") await submit.click();
       else await userEvent.keyboard("{Enter}");
       await vi.waitFor(() =>
         expect(source).toHaveBeenCalledWith({ action: "githubImport", repo: "example/studio" }),
@@ -709,7 +709,7 @@ it("uses chat for a missing listing and distinguishes a malformed listing on ref
   const generate = screen.getByRole("button", { name: "Generate Store listing" });
   await expect
     .element(screen.getByRole("status"))
-    .toHaveTextContent("Ask your agent to prepare a Store listing.");
+    .toHaveTextContent("Ask your agent to prepare a listing.");
   await expect.element(screen.getByRole("alert")).not.toBeInTheDocument();
   await expect.element(generate).not.toBeInTheDocument();
   const refresh = screen.getByRole("button", { name: "Refresh" });
@@ -770,7 +770,7 @@ it("submits only on explicit confirmation and shows pending review", async () =>
       <AppListingPane id="studio" close={vi.fn()} />
     </GTProvider>,
   );
-  await expect.element(screen.getByRole("region", { name: "Store listing" })).toBeVisible();
+  await expect.element(screen.getByRole("region", { name: "Listing" })).toBeVisible();
   expect(screen.getByRole("textbox").query()).toBeNull();
   const submit = page.getByRole("button", { name: "Submit for review" });
   await expect.element(submit).toBeEnabled();
@@ -892,7 +892,7 @@ it("requires review of the selected change and shows a blocked submission", asyn
       <ReviewMod id="figcraft" workspace="/local/studio" />
     </GTProvider>,
   );
-  await expect.element(screen.getByRole("region", { name: "Store listing" })).toBeVisible();
+  await expect.element(screen.getByRole("region", { name: "Listing" })).toBeVisible();
   expect(screen.getByRole("textbox").query()).toBeNull();
   const submit = page.getByRole("button", { name: "Submit for review" });
   await expect.element(submit).toBeEnabled();
@@ -1035,7 +1035,7 @@ it("withdraws the displayed Store receipt only after confirmation and allows fre
   await expect
     .element(
       page
-        .getByRole("alertdialog", { name: "Withdraw this mod from the Store?" })
+        .getByRole("alertdialog", { name: "Withdraw this mod from Apps & Mods?" })
         .getByText(/GitHub repository will stay public/),
     )
     .toBeVisible();
@@ -1252,7 +1252,7 @@ it("requires a separate public action for approved mods and links the pinned sou
   const url = "https://github.com/designer/focus/tree/" + listing.revision;
   await expect.element(link).toHaveAttribute("href", url);
   await expect.element(publish).not.toBeInTheDocument();
-  await expect.element(page.getByText(/Store → Import mod/)).toBeVisible();
+  await expect.element(page.getByText(/Apps & Mods → Import mod/)).toBeVisible();
   using write = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue(undefined);
   await page.getByRole("button", { name: "Copy GitHub link" }).click();
   expect(write).toHaveBeenCalledExactlyOnceWith("https://github.com/designer/focus");
@@ -1553,7 +1553,7 @@ it("routes a known desktop repository to the supported installer instead of clon
   await page
     .getByRole("textbox", { name: "GitHub repository URL" })
     .fill("https://github.com/dbeaver/dbeaver.git");
-  await page.getByRole("button", { name: "View DBeaver in Store" }).click();
+  await page.getByRole("button", { name: "View DBeaver in Apps & Mods" }).click();
   await expect.element(screen.getByRole("heading", { name: "DBeaver", exact: true })).toBeVisible();
   expect(start).not.toHaveBeenCalled();
   expect(source).not.toHaveBeenCalledWith(expect.objectContaining({ action: "githubImport" }));

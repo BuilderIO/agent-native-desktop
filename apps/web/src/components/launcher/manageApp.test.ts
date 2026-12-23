@@ -425,7 +425,7 @@ describe("manageApp", () => {
       expect(await manageApp({ target: "desktop", action: "update" })).toMatchObject({
         status: "ok",
       });
-      expect(mocks.install).toHaveBeenCalledWith(expect.anything(), expect.anything(), "2.0.0");
+      expect(mocks.install).toHaveBeenCalledWith(expect.anything(), "2.0.0", expect.anything());
       expect(mocks.download).not.toHaveBeenCalled();
     });
 

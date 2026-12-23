@@ -340,7 +340,7 @@ export function ModCard(props: ModCardProps) {
           {promoId && <ModArtwork id={promoId} small="mini" />}
           <span className="min-w-0 wrap-anywhere font-medium">{name}</span>
         </button>
-        <div className="max-w-1/2 shrink-0 empty:hidden">{action}</div>
+        <div className="min-w-min max-w-1/2 shrink-0 empty:hidden">{action}</div>
       </>
     );
   }

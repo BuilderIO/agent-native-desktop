@@ -6,7 +6,7 @@ import { randomUUID } from "~/lib/utils";
 import { Button } from "../ui/button";
 
 /**
- * A person who wants a mod for something a public Store app refused to do writes one short idea,
+ * A person who wants a mod for something a public app in Apps & Mods refused to do writes one short idea,
  * sees the exact report, and chooses. Opening it sends nothing; the field starts empty and is never
  * filled from the chat.
  */

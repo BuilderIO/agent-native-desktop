@@ -40,7 +40,7 @@ export function composerModItems(mods: readonly StoreMod[], query: string, activ
 
 export function modMentionContext(mod: StoreMod) {
   const label = mod.name.includes(mod.appName) ? mod.name : mod.name + " · " + mod.appName;
-  return modContext(label, "Store mod reference only.", undefined, undefined, {
+  return modContext(label, "Mod reference from Apps & Mods only.", undefined, undefined, {
     appId: mod.modFor,
     modId: mod.modId,
   });
@@ -69,7 +69,7 @@ export function modMentions(message: Message) {
 
 const declined = "No change. Ask the user to confirm one available mod and its host app.";
 const requested =
-  "Requested Get in the Store. Wait for the app installation chat to verify this exact mod. Do not retry or report it installed.";
+  "Requested Get in Apps & Mods. Wait for the app installation chat to verify this exact mod. Do not retry or report it installed.";
 const unavailable: AppControlResult = {
   status: "unavailable",
   message: declined,

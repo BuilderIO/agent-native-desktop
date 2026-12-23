@@ -34,7 +34,7 @@ vi.mock("react-native", () => ({
 vi.mock("gt-react-native", async (importOriginal) => {
   const gt = await importOriginal<typeof import("gt-react-native")>();
   const sourceGT = await gt.getGT();
-  return { ...gt, useGT: () => sourceGT, useMessages: () => gt.mFallback };
+  return { ...gt, useGT: () => sourceGT, useMessages: () => gt.mSource };
 });
 vi.mock("expo-image", () => ({
   Image: ({ source }: { source: { uri: string } }) => <img alt="" src={source.uri} />,

@@ -6,6 +6,7 @@
     "../../packages/client-runtime/src/**/*.{ts,tsx}",
     "../../agent-native/upstream/packages/mods/desktop/store/storeModListings.ts",
     "../../packages/shared/src/**/*.{ts,tsx}",
+    "!../../packages/{client-runtime,shared}/src/**/*.test.{ts,tsx}",
     "!**/*.test.{ts,tsx}"
   ],
   "files": {

@@ -36,6 +36,16 @@ function setup() {
   return { ensure, remove, appOpened, saved: () => JSON.parse(store.get(key) ?? "{}") };
 }
 
+const gridCraftDir = process.env.GRIDCRAFT_PROOF_DIR;
+if (gridCraftDir) {
+  it("compares GridCraft Get and upgrade with the published workbook", async () => {
+    const { saved } = setup();
+    const { proveGridCraftRelease } = await import("../../../test/gridcraftRelease");
+    await proveGridCraftRelease(gridCraftDir);
+    expect(saved().installed.gridcraft.schedule).toBe("manual");
+  });
+}
+
 it("restores installed apps independently of missing pins and invalid recents", async () => {
   const { saved } = setup();
   const ids = ["memos", "zed", "figcraft", "photocraft"];

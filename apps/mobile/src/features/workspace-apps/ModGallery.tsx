@@ -230,7 +230,7 @@ export function ModGallery({ searchField, query }: { searchField: ReactNode; que
             <Text className="text-sm text-foreground-muted">
               {detail.app === "t3"
                 ? gt`On your Mac, open T3 Code in Agent-Native and check Mods for this feature. Availability depends on the version installed.`
-                : gt`In Agent-Native on your Mac, open Mod Store and choose ${{ app: detail.name }} to review or manage this feature.`}
+                : gt`In Agent-Native on your Mac, open Apps & Mods and choose ${{ app: detail.name }} to review or manage this feature.`}
             </Text>
           </ScrollView>
         </Sheet>

@@ -20,6 +20,7 @@ import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Ref from "effect/Ref";
+import * as TestClock from "effect/testing/TestClock";
 
 import * as ServerConfig from "../config.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
@@ -46,6 +47,7 @@ import {
   hasActualFileChange,
 } from "./PrecisionShadowReview.ts";
 import type { PrecisionModel } from "./PrecisionModelRunner.ts";
+import * as PrecisionFollowUp from "./PrecisionFollowUp.ts";
 import {
   make as makeProviderTurnAnalytics,
   type ProviderTurnAnalyticsContext,
@@ -640,6 +642,11 @@ describe("PrecisionShadowReview eligibility and marker", () => {
 describe("ProviderTurnAnalytics shadow integration", () => {
   const threadId = ThreadId.make("thread:shadow");
   const run1 = RunId.make("run:1");
+  const followUp = {
+    followUpRunId: RunId.make("run:2"),
+    followUpModel: MODEL_SELECTION.model,
+    priorModel: MODEL_SELECTION.model,
+  };
 
   const makeHarness = (options: {
     readonly serverMode: ServerConfig.RuntimeMode;
@@ -759,6 +766,7 @@ describe("ProviderTurnAnalytics shadow integration", () => {
           );
 
           yield* turnAnalytics.nextHumanTurnStarted(() => ({
+            ...followUp,
             threadId,
             priorRunId: run1,
             priorUserMessageId: priorMsg.id,
@@ -777,6 +785,7 @@ describe("ProviderTurnAnalytics shadow integration", () => {
               }),
           }));
 
+          yield* TestClock.adjust(PrecisionFollowUp.NEXT_STEP_LIMIT_MS);
           yield* Deferred.await(shadowEmitted);
           expect(loadCalls).toBe(1);
 
@@ -786,13 +795,21 @@ describe("ProviderTurnAnalytics shadow integration", () => {
           expect(shadowEvents).toEqual([
             {
               event: PRECISION_SHADOW_EVENT,
-              properties: { outcome, slice: PRECISION_SHADOW_SLICE, modelVersion },
+              properties: {
+                outcome,
+                slice: PRECISION_SHADOW_SLICE,
+                modelVersion,
+                workApp: "other",
+                activity: "edit",
+                nextStep: "other",
+              },
               options: { anonymous: true },
             },
           ]);
 
           // An ordinary turn without an eligible prior marker never triggers a read.
           yield* turnAnalytics.nextHumanTurnStarted(() => ({
+            ...followUp,
             threadId,
             priorRunId: RunId.make("run:unmarked"),
             priorUserMessageId: priorMsg.id,
@@ -847,6 +864,7 @@ describe("ProviderTurnAnalytics shadow integration", () => {
             yield* turnAnalytics.nextHumanTurnStarted(() => {
               readCount += 1;
               return {
+                ...followUp,
                 threadId,
                 priorRunId: run1,
                 priorUserMessageId: MessageId.make("msg:1"),
