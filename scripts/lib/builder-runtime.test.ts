@@ -144,9 +144,13 @@ describe("the packaged Builder.io runtime", () => {
 
     const launcher = NodePath.join(root, "state/node_modules/.bin/pi");
     await NodeFSP.mkdir(NodePath.dirname(launcher), { recursive: true });
-    await NodeFSP.writeFile(launcher, renderBuilderRuntimeLauncher({ executable, entry }), {
-      mode: 0o755,
-    });
+    await NodeFSP.writeFile(
+      launcher,
+      renderBuilderRuntimeLauncher({ executable, entry }, "darwin"),
+      {
+        mode: 0o755,
+      },
+    );
     expect(await NodeFSP.readFile(launcher, "utf8")).toContain(BUILDER_RUNTIME_LAUNCHER_MARKER);
 
     const probe = NodeChildProcess.spawnSync(launcher, ["--version"], {
@@ -162,6 +166,26 @@ describe("the packaged Builder.io runtime", () => {
       `arg=${entry}`,
       "arg=--version",
     ]);
+  });
+
+  it("writes a batch file on Windows that survives cmd.exe's own rules", () => {
+    const root = "C:\\Users\\100% José\\Programs (x86)\\Agent-Native";
+    const launcher = renderBuilderRuntimeLauncher(
+      {
+        executable: `${root}\\Agent-Native.exe`,
+        entry: `${root}\\resources\\builder-runtime\\package\\dist\\bundle\\cli.js`,
+      },
+      "win32",
+    ).split("\r\n");
+    const escaped = root.replace("%", "%%");
+    expect(launcher).toContain(
+      `"${escaped}\\Agent-Native.exe" "${escaped}\\resources\\builder-runtime\\package\\dist\\bundle\\cli.js" %*`,
+    );
+    expect(launcher).toContain(
+      `set "NODE_PATH=${escaped}\\resources\\builder-runtime\\deps;%NODE_PATH%"`,
+    );
+    expect(launcher).toContain("chcp 65001 >nul");
+    expect(launcher.filter((line) => /^if .*\($/.test(line))).toEqual([]);
   });
 
   it("hashes with sha512 and names the runtime package's own entry", () => {

@@ -27,6 +27,7 @@ import {
   AGENT_DESKTOP_PROD_RESOURCE_PATH,
   installAgentDesktopFromPackage,
 } from "./lib/agent-desktop.ts";
+import { BUILDER_RUNTIME_EXTRA_RESOURCE } from "./lib/builder-runtime.ts";
 import agentDesktopVersion from "../apps/server/src/computerUse/agentDesktopVersion.json" with { type: "json" };
 import thirdPartyLicenseConfig from "../third-party-licenses.config.json" with { type: "json" };
 import {
@@ -987,6 +988,23 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
         }
       }),
     ),
+  );
+
+  it.effect("ships the Builder.io runtime on every platform, so connecting it needs no npm", () =>
+    Effect.gen(function* () {
+      for (const platform of ["mac", "linux", "win"] as const) {
+        const config = yield* createBuildConfig(
+          platform,
+          "dir",
+          "0.1.0",
+          false,
+          false,
+          undefined,
+          undefined,
+        );
+        assert.deepInclude(config.extraResources, BUILDER_RUNTIME_EXTRA_RESOURCE);
+      }
+    }),
   );
 
   it.effect("ships agent-desktop in Resources on macOS only, outside app.asar", () =>

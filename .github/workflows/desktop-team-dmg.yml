@@ -695,6 +695,7 @@ jobs:
           test ! -e "$app/resources/editor-defaults"
           node scripts/brand-url-guard.mjs "$app/resources/app.asar"
           ELECTRON_RUN_AS_NODE=1 "$app/t3code" .github/scripts/measure-team-dmg-classifier.mjs "$app/resources/app.asar/apps/server/dist"
+          node .github/scripts/check-team-dmg-builder-runtime.mjs "$app/t3code" "$app/resources"
           xvfb-run -a node scripts/smoke-desktop-app.ts --artifacts-dir "$RUNNER_TEMP/desktop-smoke" --executable "$app/t3code"
           mkdir linux-release
           cp "${appimages[0]}" "linux-release/Agent-Native-$ARCH.AppImage"
@@ -889,6 +890,8 @@ jobs:
           & "$target/Agent-Native.exe" .github/scripts/measure-team-dmg-classifier.mjs "$target/resources/server.asar/apps/server/dist" | Out-Host
           if ($LASTEXITCODE -ne 0) { throw "The packaged classifier failed with exit code $LASTEXITCODE" }
           Remove-Item Env:ELECTRON_RUN_AS_NODE
+          node .github/scripts/check-team-dmg-builder-runtime.mjs "$target/Agent-Native.exe" "$target/resources"
+          if ($LASTEXITCODE -ne 0) { throw "The packaged Builder.io runtime failed with exit code $LASTEXITCODE" }
           node scripts/smoke-desktop-app.ts --executable "$target/Agent-Native.exe" --artifacts-dir "$env:RUNNER_TEMP/launch"
       - name: Save Windows screenshots
         if: always()

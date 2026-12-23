@@ -3077,6 +3077,7 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
         }),
     extraResources: [
       ...DESKTOP_EXTRA_RESOURCES,
+      BUILDER_RUNTIME_EXTRA_RESOURCE,
       ...stagedEditors,
       ...(localCompanionBundled
         ? [{ from: "apps/desktop/prod-resources/companion", to: "companion" }]
@@ -3086,7 +3087,6 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
             { from: "apps/desktop/prod-resources/native", to: "native" },
             { from: "apps/desktop/prod-resources/chrome-extension", to: "chrome-extension" },
             macConnector,
-            BUILDER_RUNTIME_EXTRA_RESOURCE,
             AGENT_DESKTOP_EXTRA_RESOURCE,
           ]
         : []),
@@ -4301,22 +4301,20 @@ const buildDesktopArtifactUnlocked = Effect.fn("buildDesktopArtifactUnlocked")(f
       { label: "build native helpers", verbose: options.verbose },
     );
   }
-  if (options.platform === "mac") {
-    yield* Effect.tryPromise({
-      try: () =>
-        stageBuilderRuntime({
-          destination: path.join(stageResourcesDir, BUILDER_RUNTIME_EXTRA_RESOURCE.to),
-          verbose: options.verbose,
-        }),
-      catch: (cause) =>
-        new BuildCommandFailedError({
-          command: "stage the bundled Builder.io runtime",
-          exitCode: 1,
-          stdoutTail: "",
-          stderrTail: cause instanceof Error ? cause.message : String(cause),
-        }),
-    });
-  }
+  yield* Effect.tryPromise({
+    try: () =>
+      stageBuilderRuntime({
+        destination: path.join(stageResourcesDir, BUILDER_RUNTIME_EXTRA_RESOURCE.to),
+        verbose: options.verbose,
+      }),
+    catch: (cause) =>
+      new BuildCommandFailedError({
+        command: "stage the bundled Builder.io runtime",
+        exitCode: 1,
+        stdoutTail: "",
+        stderrTail: cause instanceof Error ? cause.message : String(cause),
+      }),
+  });
   if (options.platform === "mac") {
     yield* Effect.tryPromise({
       try: () =>
@@ -4614,9 +4612,9 @@ const buildDesktopArtifactUnlocked = Effect.fn("buildDesktopArtifactUnlocked")(f
   }
 
   if (options.platform === "win") {
-    // The upstream loose-file budget excludes our separately shipped Store content.
+    // The upstream loose-file budget excludes our separately shipped Store content and Builder.io runtime.
     let fileLimit = WINDOWS_PACKAGED_PAYLOAD_FILE_LIMIT;
-    for (const resource of stagedEditors) {
+    for (const resource of [BUILDER_RUNTIME_EXTRA_RESOURCE, ...stagedEditors]) {
       fileLimit += yield* countPayloadFiles(path.join(stageAppDir, resource.from));
     }
     yield* validateWindowsPackagedPayload({
