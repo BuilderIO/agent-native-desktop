@@ -1,18 +1,14 @@
+// oxlint-disable effecttsgo/node-builtin-import -- fsync, file times and synchronous writes: a save is on disk before `record` returns, a removal before the send.
 /**
- * Follow-up signals waiting for their random send time, kept on disk so quitting the app does not
- * lose them. A file holds only what the event itself sends: its one-off ID, the UTC day and its
- * closed-list fields. Its name is random and its modification time is set to that day.
- *
- * The files are a few hundred bytes and there are at most `limit` of them, so they are read and
- * written synchronously: a save is on disk before `record` returns, and a removal before the send.
- *
- * @module WaitingSignals
+ * Follow-up signals waiting for their random send time, kept on disk so quitting does not lose
+ * them. A file holds only what the event sends: its one-off ID, the UTC day and its fields.
  */
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
+import type * as PlatformError from "effect/PlatformError";
 import * as Schema from "effect/Schema";
 
 /** Saved signals this old are deleted unsent. */
@@ -32,6 +28,7 @@ const SavedSignal = Schema.Struct({
 });
 export type SavedSignal = typeof SavedSignal.Type;
 const decode = Schema.decodeUnknownOption(Schema.fromJsonString(SavedSignal));
+const toJson = Schema.encodeUnknownOption(Schema.fromJsonString(Schema.Unknown));
 
 export interface Waiting {
   readonly name: string;
@@ -43,7 +40,7 @@ const dayStart = (day: string) => Date.parse(`${day}T00:00:00.000Z`);
 export const make = (options: {
   readonly dir: string;
   readonly limit: number;
-  readonly randomName: Effect.Effect<string, unknown>;
+  readonly randomName: Effect.Effect<string, PlatformError.PlatformError>;
 }) => {
   const { dir, limit } = options;
   const pathOf = (name: string) => NodePath.join(dir, name);
@@ -83,11 +80,10 @@ export const make = (options: {
     }) =>
       Effect.flatMap(options.randomName, (id) =>
         Effect.sync(() => {
-          const json = JSON.stringify({
-            uuid: signal.uuid,
-            day: signal.day,
-            properties: signal.properties,
-          });
+          const json = Option.getOrElse(
+            toJson({ uuid: signal.uuid, day: signal.day, properties: signal.properties }),
+            () => "",
+          );
           // Only what reads back as a signal is written.
           if (json.length > MAX_FILE_BYTES || Option.isNone(decode(json))) return undefined;
           const name = `${id}${SUFFIX}`;
@@ -111,7 +107,7 @@ export const make = (options: {
             return undefined;
           }
         }),
-      ).pipe(Effect.catchCause(() => Effect.succeed(undefined))),
+      ).pipe(Effect.catchCause(() => Effect.undefined)),
 
     /**
      * Reads at most `limit` valid signals, each no larger than a signal can be, and deletes

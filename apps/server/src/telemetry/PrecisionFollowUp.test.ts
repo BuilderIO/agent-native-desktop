@@ -1,6 +1,9 @@
 import { MessageId, RunId, ThreadId, type OrchestrationV2TurnItem } from "@t3tools/contracts";
 import { describe, expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
+import * as Fiber from "effect/Fiber";
+import * as Scope from "effect/Scope";
 import * as TestClock from "effect/testing/TestClock";
 
 import {
@@ -236,6 +239,39 @@ describe("waiting for the next step", () => {
       expect(sent).toHaveLength(0);
       yield* TestClock.adjust(1);
       expect(sent).toHaveLength(1);
+    }),
+  );
+
+  it.effect("gives all waiting signals one shared time limit at quit", () =>
+    Effect.gen(function* () {
+      const app = yield* Scope.make();
+      let started = 0;
+      const analytics = {
+        isEnabled: Effect.succeed(true),
+        record: () =>
+          Effect.suspend(() => {
+            started += 1;
+            return Effect.never;
+          }),
+      } as unknown as AnalyticsService.AnalyticsService["Service"];
+      const followUps = yield* PrecisionFollowUp.make({
+        analytics,
+        worktreesDir: WORKTREES,
+      }).pipe(Effect.provideService(Scope.Scope, app));
+      for (let index = 0; index < 4; index++) {
+        yield* followUps.review(signal(), ({ analytics, candidate }) =>
+          candidate
+            .loadPriorRun("file_change")
+            .pipe(Effect.andThen(analytics.record("reviewed", { outcome: "abstain" }))),
+        );
+      }
+      yield* TestClock.adjust("1 minute");
+      expect(started).toBe(0);
+      const quit = yield* Scope.close(app, Exit.void).pipe(Effect.forkChild);
+      yield* TestClock.adjust("250 millis");
+      expect(started).toBeGreaterThan(0);
+      expect(quit.pollUnsafe()).toBeDefined();
+      yield* Fiber.join(quit);
     }),
   );
 

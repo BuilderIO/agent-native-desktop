@@ -79,7 +79,8 @@ visiting hosted web without an authenticated connection does not count as produc
   - While it waits it is saved, so quitting does not lose it. It is saved once `nextStep` is
     known, up to 30 minutes after the follow-up. A shutdown during that wait finishes it with the
     label it has by then, or the one a full wait gives (`stopped`, `moved_on` or `other`), checks
-    usage data again and saves it, within 250 ms or not at all. A crash during the wait loses it.
+    usage data again and saves it. All waiting signals share 250 ms for that; the rest are lost,
+    as they are in a crash.
     [`WaitingSignals`](../../apps/server/src/telemetry/WaitingSignals.ts) writes one file per
     signal in `userdata/follow-up-signals`. The file holds the random ID, the UTC day and the
     signal's fields, and nothing else. Its name is random and its modification time is set to

@@ -1,6 +1,6 @@
 /**
  * Labels for the follow-up signal: which public Store app or mod, what the run did and what came
- * next. Only values from fixed lists leave here. Held in memory, so quitting drops them.
+ * next. Only values from fixed lists leave here. Held in memory until that is known or the app quits.
  *
  * @module PrecisionFollowUp
  */
@@ -13,6 +13,7 @@ import type {
   ThreadId,
 } from "@t3tools/contracts";
 import { firstPartyStoreApps } from "@t3tools/shared/storeLink";
+import * as Clock from "effect/Clock";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
@@ -36,7 +37,7 @@ export type NextStep = (typeof NEXT_STEPS)[number];
 
 export const NEXT_STEP_LIMIT_MS = 30 * 60_000;
 export const MAX_WAITING_FOLLOW_UPS = 64;
-/** How long quitting may spend finishing a waiting signal before it is dropped. */
+/** How long quitting may spend finishing all waiting signals before the rest are dropped. */
 const QUIT_SAVE_LIMIT_MS = 250;
 
 export type FollowUpSignal = NextHumanTurnShadowInput & {
@@ -250,6 +251,8 @@ export const make = Effect.fn("PrecisionFollowUp.make")(function* (options: {
 }) {
   const scope = yield* Effect.scope;
   const waiting = new Set<Waiting>();
+  // Waiting signals finish one after another at quit, so they share one deadline.
+  let quitDeadline: number | undefined;
 
   const resolve = (matches: (entry: Waiting) => boolean, step: (entry: Waiting) => NextStep) =>
     Effect.forEach(
@@ -314,16 +317,20 @@ export const make = Effect.fn("PrecisionFollowUp.make")(function* (options: {
       // Quitting during the wait finishes the signal with the label as it stands, so it is saved
       // and leaves after the next start.
       Effect.onInterrupt(() =>
-        Deferred.isDone(entry.nextStep).pipe(
-          Effect.flatMap((done) =>
-            done
-              ? Deferred.await(entry.nextStep).pipe(Effect.map(Option.some))
-              : Effect.succeed(Option.none<NextStep>()),
-          ),
-          Effect.flatMap(finish),
-          Effect.timeout(QUIT_SAVE_LIMIT_MS),
-          Effect.ignoreCause,
-        ),
+        Effect.gen(function* () {
+          const now = yield* Clock.currentTimeMillis;
+          quitDeadline ??= now + QUIT_SAVE_LIMIT_MS;
+          if (now >= quitDeadline) return;
+          yield* Deferred.isDone(entry.nextStep).pipe(
+            Effect.flatMap((done) =>
+              done
+                ? Effect.asSome(Deferred.await(entry.nextStep))
+                : Effect.succeed(Option.none<NextStep>()),
+            ),
+            Effect.flatMap(finish),
+            Effect.timeout(quitDeadline - now),
+          );
+        }).pipe(Effect.ignoreCause),
       ),
     );
     yield* finish(seen);

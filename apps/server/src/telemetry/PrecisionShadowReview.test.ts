@@ -25,7 +25,9 @@ import * as FileSystem from "effect/FileSystem";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientResponse from "effect/http/HttpClientResponse";
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- looks at the saved files from outside the app.
 import * as NodeFS from "node:fs";
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- same
 import * as NodePath from "node:path";
 
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
@@ -1440,8 +1442,11 @@ describe("follow-up signal through the real sender", () => {
     return Effect.gen(function* () {
       return yield* body(yield* ProviderTurnAnalytics);
     }).pipe(
-      Effect.provide(turnAnalyticsLayer),
-      Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
+      Effect.provide(
+        turnAnalyticsLayer.pipe(
+          Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
+        ),
+      ),
     );
   };
 

@@ -1,3 +1,4 @@
+// oxlint-disable effecttsgo/node-builtin-import -- plants damaged files, a pipe and odd modes the way another program would.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
@@ -1476,7 +1477,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("saved follow-up 
       );
       NodeFS.writeFileSync(NodePath.join(dir, ".tmp-left-over"), "{}");
       NodeFS.mkdirSync(NodePath.join(dir, "folder.json"));
-      if (process.platform !== "win32") {
+      if ((yield* HostProcess.Platform) !== "win32") {
         NodeChildProcess.execFileSync("mkfifo", [NodePath.join(dir, "pipe.json")]);
       }
       yield* runServer(baseDir, client, pastLongestDelay);
