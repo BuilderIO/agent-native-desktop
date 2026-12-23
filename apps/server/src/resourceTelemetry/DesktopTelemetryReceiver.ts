@@ -225,6 +225,7 @@ export class DesktopTelemetryReceiver extends Context.Service<
       queryId: string,
       open?: DesktopTelemetryQueryHandoffStatus["open"],
       edit?: DesktopTelemetryQueryHandoffStatus["edit"],
+      close?: DesktopTelemetryQueryHandoffStatus["close"],
     ) => Effect.Effect<void, DesktopTelemetryControlError>;
     readonly queryDesktopHandoffReview: (input: {
       readonly queryId: string;
@@ -841,12 +842,13 @@ export const make = Effect.fn("resourceTelemetry.desktopTelemetryReceiver.make")
       };
     }),
     queryDesktopHandoffStatus: Effect.fn("DesktopTelemetryReceiver.queryDesktopHandoffStatus")(
-      function (queryId, open, edit) {
+      function (queryId, open, edit, close) {
         return sendControlMessage({
           version: 1,
           type: "queryDesktopHandoffStatus",
           ...(open ? { open } : {}),
           ...(edit ? { edit } : {}),
+          ...(close ? { close } : {}),
           queryId,
         });
       },

@@ -84,6 +84,8 @@ export interface DesktopLauncherHandoffRuntime {
   readonly source?: {
     readonly editApp?: (input: EditPhoneApp) => Promise<PhoneAppChat | undefined>;
     readonly phoneApps?: import("../../electron/PhoneApps.ts").PhoneApps;
+    /** Apps installed in the Store that a phone could open once customized. */
+    readonly installedPhoneApps?: () => ReadonlyArray<{ id: string; name: string }>;
     readonly editorEdition?: (
       id: string,
       version: string,
@@ -468,6 +470,7 @@ export const installLauncherPackages = Effect.fn("desktop.ipc.launcherPackages")
         packages,
         source: {
           phoneApps: launcher.phoneApps,
+          installedPhoneApps: launcher.installedPhoneApps,
           ...(t3Supported && Option.isSome(electronWindow)
             ? {
                 editApp: async (input: EditPhoneApp) => {

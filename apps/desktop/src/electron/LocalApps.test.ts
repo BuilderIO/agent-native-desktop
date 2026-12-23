@@ -5,6 +5,7 @@ import * as NodePath from "node:path";
 import * as NodeVM from "node:vm";
 import { expect, it } from "vite-plus/test";
 import { createLocalApps } from "./LocalApps.ts";
+import { createPhoneApps } from "./PhoneApps.ts";
 
 const join = NodePath.join;
 const temp = () => NodeFSP.mkdtempDisposable(join(NodeOS.tmpdir(), "launcher apps "));
@@ -472,6 +473,39 @@ it("validates app.json capabilities and serves COOP/COEP/CORP, CSP, and Permissi
 
   await apps.save(id, preview);
   expect(await apps.capabilities(id, "saved")).toMatchObject({ crossOriginIsolated: true });
+});
+
+it("reports unreadable apps on the first phone list and distinguishes removals", async () => {
+  await using root = await temp();
+  const { apps, id } = await setup(root.path);
+  await apps.save(id, await apps.preview(id));
+  const phone = createPhoneApps(
+    async (onReadError) =>
+      (await apps.list(true, onReadError)).flatMap((entry) =>
+        "version" in entry && entry.version
+          ? [{ id: entry.id, name: entry.name, version: entry.version }]
+          : [],
+      ),
+    ({ id, version }) => apps.phoneAssets(id, version),
+  );
+  const file = join(root.path, "projects", id, "editions.json");
+  const original = await NodeFSP.readFile(file);
+  await NodeFSP.writeFile(file, "{");
+  const other = await setup(root.path);
+  await apps.save(other.id, await apps.preview(other.id));
+  expect(await phone.list()).toEqual({
+    phoneApps: [expect.objectContaining({ id: other.id })],
+    unreadablePhoneAppIds: [id],
+  });
+  await apps.remove(other.id);
+  expect(await phone.list()).toEqual({ phoneApps: [], unreadablePhoneAppIds: [id] });
+  await NodeFSP.unlink(file);
+  expect(await phone.list()).toEqual({ phoneApps: [] });
+  await NodeFSP.writeFile(file, original);
+  expect(await phone.list()).toEqual({ phoneApps: [expect.objectContaining({ id })] });
+  await apps.remove(id);
+  expect(await phone.list()).toEqual({ phoneApps: [] });
+  phone.dispose();
 });
 
 it("only offers saved web apps and pins their public files across a later save", async () => {

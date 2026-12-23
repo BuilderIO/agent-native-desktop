@@ -11367,12 +11367,11 @@
   "2b9745f9017f252d": "길게 눌러 추적 ID 복사",
   "ce40c21be0818962": "추적 ID를 복사합니다",
   "c084c4ddc415080e": ["추적 ID ", ["traceId"], " 복사"],
+  "38d544cf45408207": "먼저 Mac에서 페어링 링크를 복사하세요.",
   "5cfe84c84ebab779": [["environment"], "에 연결"],
   "847a9bad1aea0202": "Mac 연결",
-  "063bcb497a48e505": [
-    ["environment"],
-    "의 설정 → 공유 및 액세스에서 또는 `t3 auth pairing create`로 페어링 코드를 만든 다음 여기에 입력하세요."
-  ],
+  "e1cdc6dc6cf969d1": "링크 붙여넣기",
+  "fe6826d61a87f949": "Mac에서 설정 → 공유 및 액세스 → Pair mobile (QR)을 여세요.",
   "bd1a0d4b7f1a6eee": "탭하여 QR 스캔",
   "230a7de3117292db": "또는 관리형 릴레이 사용",
   "5883004554464d02": "환경 닫기",
@@ -11435,6 +11434,19 @@
     },
     "를 탭하여 추가하세요."
   ],
+  "6421a8789b798688": "Mac",
+  "71e5b4f37d14c52f": [["mac"], " 연결됨"],
+  "1fbb1cc60de1ebc6": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], "개의 앱을 홈에 추가했습니다"],
+        "other": [["count"], "개의 앱을 홈에 추가했습니다"]
+      }
+    ]
+  ],
+  "907de9f469b12dc4": [["mac"], " 에 저장된 앱이 없습니다"],
   "b745d481a18e6108": "끔",
   "c0c0088eed04bdaa": "소스 제어 요청을 이 환경에서 유지합니다.",
   "66767f7dc1521327": "PR 읽기",
@@ -11653,60 +11665,6 @@
   "94085cbbb38a0351": "창 넓히기",
   "d80ba0b64baf79e6": "창 좁히기",
   "8451b629b604f32b": ["너비 ", ["width"], "포인트"],
-  "3b2a500721d57e16": "Mac offline",
-  "e944e71722daa1b9": [["mac"], " is offline for ", ["name"]],
-  "3d1f013bdf212048": ["Read-only access on ", ["mac"], " for ", ["name"]],
-  "30bebb62c9a67ac7": "Approve on Mac",
-  "bb13948928f4ce11": "Installing…",
-  "0b8c8180d435d180": [["name"], " status on ", ["mac"]],
-  "8a104b9d981a9afa": ["Mac options for ", ["name"]],
-  "c9d64f56d5ae2994": ["Update on ", ["mac"]],
-  "3ea3aff691decdbe": ["Roll back to v", ["version"]],
-  "0e200d1cc88683b1": ["Roll back on ", ["mac"]],
-  "bb0e1e7f9a6f2568": "Install on Mac",
-  "4addf1fa7df2843d": ["Install ", ["name"], " on ", ["mac"]],
-  "2c2bcd32225ccd34": ["Install ", ["name"], " on Mac"],
-  "6330c1ef7cdb390d": ["Waiting for approval on ", ["mac"], "…"],
-  "3e643a517d9bc276": "Cancel request",
-  "d709f5b9ca38b7d9": "보내는 중…",
-  "2a91e3d206fbd6e7": "Request install",
-  "551fda2d69cea3d9": "On Mac",
-  "38dd122b2bc83b02": [
-    "Destination: ",
-    {
-      "i": 1,
-      "v": "v"
-    }
-  ],
-  "4406947b3346ddb3": [
-    "Request the verified ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " desktop package on",
-    " ",
-    {
-      "i": 2,
-      "v": "v"
-    },
-    "."
-  ],
-  "f2acc5ca60d8c1c8": [
-    "Your Mac will show a confirmation prompt first. Nothing downloads or installs until you approve it on ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    "."
-  ],
-  "01fed3efb22f8996": [
-    "Verified catalog release: v",
-    {
-      "i": 1,
-      "v": "v"
-    }
-  ],
   "5b86c6622ceacde4": ["Connected · Requests require approval on ", ["name"]],
   "bcc3365d7f6f1a18": ["Offline · Reconnect ", ["name"], " to send requests"],
   "107c16bf8c0c5b1a": "Read-only access · Grant maintain permission to send requests",
@@ -11758,6 +11716,13 @@
   "5c174688fdb31c00": "Installed",
   "5a369adb9cc2674b": ["Review ", ["name"]],
   "0661e05668bb6a59": "Keep on Mac",
+  "38dd122b2bc83b02": [
+    "Destination: ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
   "5a074f1fdbcd1ae6": [
     "Review the source changes built on ",
     {
@@ -13377,6 +13342,7 @@
   "3156e97be5954f86": "현재 워크트리",
   "f7f2709e6c390635": "머신을 전환할 수 없습니다",
   "432b9348e3be0d06": "서버에서 분류를 준비할 수 없습니다.",
+  "d709f5b9ca38b7d9": "보내는 중…",
   "55122b5dbc32e6d1": "제공자 검색에 실패했습니다.",
   "346e42415ac6d374": "이전 출력은 표시되지 않음",
   "fcbb0fb807f28ffe": "제공자 계정 표시",
@@ -13740,11 +13706,11 @@
   ],
   "02a5376afa763971": "Hold for options or to unpin",
   "2c9b8a28d8974143": "Hold for options or to pin",
-  "419de5da15a91b17": [["mac"], "에서 열기"],
   "3f8a6017164af18e": "Open in new chat",
   "ebf883dc6ab72137": "Unpin from dock",
   "356d864a1f997b6a": "Pin to dock",
   "da160fc1ca06fab5": ["Close ", ["name"]],
+  "d779664d2aa5377e": "홈에서 제거",
   "022976bde5e2a797": "Chat with Agent Native",
   "5d951bbad16901a1": "Pinned",
   "bcb00bd7666d08a8": "App Store",
@@ -13756,10 +13722,8 @@
   "1eefafbffc5e7a98": "Workspace options",
   "2c5c798252f91fdc": "추가",
   "5ccd713d34a867e7": "Mac 연결",
-  "0fd2a776f982d904": "일치하는 앱 없음",
-  "b67dfd6af7548dc9": "고정됨",
   "01416bb848c1cf28": "워크스페이스 앱",
-  "3add8ca744ec0240": "길게 눌러 옵션 보기",
+  "0fd2a776f982d904": "일치하는 앱 없음",
   "db633e29cf0a04f1": ["Open chat about ", ["name"]],
   "9dc6404c3b7563cd": "Tap or swipe up to open the chat drawer",
   "41e0c4da9a0a6f4d": ["Return to ", ["name"]],
@@ -13776,32 +13740,22 @@
   "bce47abc3e36d769": "workspace.example.com",
   "21eaa6918256b886": "워크스페이스 URL",
   "5e789c75a139ab8b": "다른 Agent-Native 워크스페이스를 연결해 앱을 여기에 고정하고 열 수 있습니다.",
-  "e2a21164690a616e": ["Open featured ", ["name"]],
-  "489af89c5db01745": ["Get featured ", ["name"]],
-  "259382b4a469592b": "Sketch a diagram",
-  "90095414d9024c38": "Paint with pixels",
-  "972fc971bc2e0b11": "Get",
   "4859576b444047c7": "Collapse chat sidebar",
   "32c32aa9d218981f": "Chat width",
   "17b5f58316a94ae4": "Drag to resize the chat and app panes",
   "eda197c06cd9bd6f": "Expand chat sidebar",
   "c45458479459e3f9": "채팅",
-  "b3f09d69a1daacb0": ["Open source ", ["product"], " alternative"],
-  "3b7e50ea8796cf82": "Mac 앱 사용",
-  "2e2d8880065f5a95": ["Options for ", ["name"]],
-  "62b19bd79422ad9b": "Show reference photo",
-  "ec34d6eab9e1b45f": "Hide composition guides",
-  "642938ba3fc1af6c": "Show composition guides",
-  "ebf7007a6653e14c": "Remove from My Apps",
-  "5c02c62cb17ed78a": ["Get ", ["name"]],
+  "972fc971bc2e0b11": "Get",
   "a8a9cf4dbacb6fa0": ["About ", ["name"]],
-  "180a160f89d51b43": "Source",
-  "fa3b3d7b0c1d6e33": ["View ", ["name"], " source"],
-  "c448440b143b07b4": "변경 사항을 저장할 수 없습니다.",
-  "635a7e494304c61d": "T3 Code’s web app. Connect separately. Agent-Native is independent of T3 Tools.",
-  "4bbd2b8d9dc7a52e": "On desktop",
-  "ef3d9b75bceabd87": "Tap an app for details and available Mac actions.",
-  "6421a8789b798688": "Mac",
+  "5c02c62cb17ed78a": ["Get ", ["name"]],
+  "72c6b7436463f88a": "웹사이트",
+  "878eae246e352333": "Mac에서 맞춤 설정",
+  "dc886c77d4c77894": ["휴대전화에서 열 수 있도록 ", ["app"], "을(를) 맞춤 설정해 줘."],
+  "1e4b44be4e81ee20": ["내 앱, ", ["mac"]],
+  "71acbda0b25b2a9b": ["내 앱, Mac ", ["count"], "대"],
+  "0bf804ce72ff4110": [["mac"], "에 있으며 맞춤 설정 안 됨"],
+  "0d16a3caca1dd1e2": "Mac이 필요함",
+  "2da9f3eb5fee0f6a": "일치하는 앱 없음",
   "b6579076a5d41923": "앱 옵션",
   "5b9d2f4c639a9e30": "앱 편집",
   "0ab0dcc4d0c4451a": [
@@ -13809,45 +13763,19 @@
     ["id"],
     ")을 편집해 주세요. 기존 변경 사항을 유지하고 저장 전에 테스트할 수 있게 해 주세요. 원하는 변경 사항은…"
   ],
-  "8cebee73295209b1": ["Could not load ", ["name"], ". Check your connection and try again."],
-  "2be7b3ce90776ac4": "Reference photo",
-  "44b35526644a4fe0": "Replace",
-  "77d9e951f0a09737": "Choose photo",
-  "cedfef2c133c1398": "Hide reference photo",
-  "a03fa3af38e415e1": "Could not open that photo. Try another image.",
-  "e020fb9981e77c3f": "Reference photo",
-  "98c96e7221eee97d": [
-    "이 Mac의 Agent Native에서 저장한 ",
-    ["app"],
-    " 사본을 찾아 휴대폰에서 열 수 있도록 도와주세요. 변경 사항은 비공개로 유지하세요. 찾지 못하면 아무것도 설치하거나 교체하지 말고 중지하세요."
-  ],
-  "a88a5f313dac798f": "저장됨",
-  "8fa41173a4d5f590": ["여기서 앱을 열려면 ", ["mac"], "에서 미리보기 터널을 켜세요."],
-  "06129d1522933cf8": "Agent Native에 연결",
-  "5b9d88836aabd696": "저장된 사본 없음",
-  "b80572d434e56793": "Mac에 요청",
-  "7825e9061a305487": ["Agent Native에서 ", ["app"], " 앱을 저장한 Mac을 선택하세요."],
-  "8b673caa979158e8": "Mac 선택",
-  "892ee24faa946a84": [
-    ["mac"],
-    "이(가) 오프라인입니다. Mac에서 Agent Native를 열어 다시 연결하세요."
-  ],
-  "733fd7cc91984c24": ["이 기기에는 ", ["mac"], "에 대한 전체 접근 권한이 필요합니다."],
-  "c1cac304344a82cc": [["mac"], "에서 ", ["app"], "을(를) 열 수 없습니다."],
-  "c5ec0ef5eb56ed72": [
-    ["mac"],
-    "에 로그인된 PostHog 계정으로 대시보드를 확인하세요. Mac을 온라인 상태로 유지하세요."
-  ],
-  "77d43003a8091481": [
-    "저장한 모드를 사용하고 Mac의 Agent Native T3 프로젝트에서 작업하세요. ",
-    ["mac"],
-    "을(를) 온라인 상태로 유지하세요."
-  ],
-  "25793746b253452f": [
-    "항상 ",
-    ["mac"],
-    "의 최신 버전을 엽니다. Mac이 온라인 상태여야 합니다. 문서는 이 기기에 남습니다."
-  ],
+  "e68b41fb92202d65": [["mac"], "에서 ", ["app"], " 맞춤 설정"],
+  "174ab75bd8c2010d": ["Mac에서 ", ["app"], "을(를) 설정하세요"],
+  "e2fb6bd0e9efaa9a": [["app"], "에는 Mac이 필요합니다"],
+  "bc6de13ac94a65ad": "웹사이트 열기",
+  "afe3714cb6e2771c": [["app"], "을(를) 열 수 없음"],
+  "5182978cb1a9fe4d": [["mac"], "에 연결 중"],
+  "a6d2285a65c17a53": [["mac"], "이(가) 오프라인입니다"],
+  "495a97872cb0c4e3": [["app"], "은(는) 그 Mac에서 열립니다."],
+  "663451631ccb38fa": "전체 접근 권한 필요",
+  "faf03f694959879c": [["mac"], "에 대한 전체 접근 권한으로 다시 페어링하세요."],
+  "52ccbdc964c59771": [["mac"], "에서 앱 접근이 꺼져 있음"],
+  "b60b6d0b45f6d796": "설정 → 공유 및 액세스에서 켜세요.",
+  "9a5ed3c132e70788": [["mac"], "에 더 이상 없음"],
   "0717d99a468076ac": "Classic toolbar",
   "66454f7aa5a0bc86": "Move tools to the top and fit more layers in the sidebar.",
   "de6e698b8bd516b3": "In FigCraft, dock the toolbar above the canvas and make layer rows more compact. Keep flyouts, shortcuts and undo working. Show me a preview before keeping the change.",
@@ -13874,17 +13802,10 @@
   "ce07accfc1c2b144": "Point to a page element in chat.",
   "10a8893378cae804": "Split Reading Pane",
   "8851c36ee082790c": "Read a message beside your inbox.",
-  "0158adb7c61ff527": "Keep a photo beside your canvas.",
   "595df00378d3b381": ["View ", ["name"], " for ", ["app"]],
-  "2966bb49f354e3cb": ["Open reference photos in ", ["name"]],
   "559b9c2584333c37": "View",
   "b2f850b0f048198d": "Create a mod",
   "30f22dbc3cb338fd": ["Requires ", ["app"]],
-  "c4993b6f7a05a395": [
-    "Open the photo panel in ",
-    ["app"],
-    " to choose a picture. Getting the app adds it to My Apps."
-  ],
   "0db634bbe07785d9": "On your Mac, open T3 Code in Agent-Native and check Mods for this feature. Availability depends on the version installed.",
   "c25acd49aab849ff": [
     "In Agent-Native on your Mac, open Mod Store and choose ",
@@ -13904,35 +13825,12 @@
       "v": "v"
     }
   ],
-  "cf45c0343eb0a938": "Customize the code editor and agent workspace.",
-  "9cd20edcdbcc5129": "Edit code in a native GPU-accelerated editor with an isolated profile.",
-  "5c5554fd057e4504": "Run a fast native macOS terminal with an isolated Agent-Native config.",
-  "fe902d01546a2340": "Write and organize notes and docs on this Mac.",
-  "29a933ca9b65c390": "Browse and query databases.",
-  "e5e2509c07a3e9c9": "Edit video on a timeline and play it back on your device.",
-  "f05de6d5a9b055e7": "Compose, sequence and mix music in a free open-source multitrack digital audio workstation.",
-  "857ddbca720f51d3": "Write sheet music, arrange full scores and audition parts on an Apple silicon Mac.",
-  "d80e7627f50d1fd3": "Sketch melodies and arrange music in a piano roll sequencer on an Apple silicon Mac.",
-  "7063de5c0d5d11ec": "Edit multitrack audio offline in an isolated workspace on an Apple silicon Mac.",
-  "d0ccdcec7a1c5fc9": "Review and annotate a local Markdown plan.",
-  "b17102604b5b2d5d": "Connect your own AI provider and let OpenCode work on a local project.",
-  "9ddc894c7a042de8": "Capture quick notes and thoughts in a private notebook on this Mac.",
-  "d1062a53e7ecdb2e": "Open-source VS Code editor powered by code-server, with a built-in terminal, Git and Open VSX extensions.",
-  "367a85e8e9aebd60": "Build spreadsheets that save on this Mac and ask your agent about selected cells.",
-  "c3f0b81a68f7f536": "Run a private local OpenClaw agent workspace and Control UI on this Mac.",
-  "85fb9f6d4c197fb0": "Keep folders in step with your other devices, privately and only once you choose to connect one.",
-  "63f0c3b3741fe46c": "Chat with AI models you connect, in a private workspace on this Mac.",
-  "3ce171366a69e180": "Build image workflows from nodes, running on this Mac.",
-  "fdcad2f9ffc5f753": "Turn Markdown outlines into interactive mind maps.",
-  "ae417d61f9069537": "Trim clips and arrange video, audio and titles on a timeline.",
-  "960e105acc7d9e10": "Turn text into flowcharts and sequence diagrams.",
-  "05588903b1dc7fc1": "Plan tasks, block out time and track what you finish.",
-  "603c07a83086e022": "Compress images and compare quality side by side.",
-  "608c611f3f8d2335": "Explore the public news dashboard. Settings reset on close.",
-  "fa65563981d4e126": "Explore JSON as an interactive graph.",
-  "c949dff0c9df3f02": "Write Markdown with a live preview.",
-  "7175ea41c6aebe48": "Draw vector icons and edit SVG files.",
-  "5fe4eb6e6d55e657": "Render DOT graphs and export diagrams.",
+  "8d855dcfb8a1b82b": "그리기와 스케치",
+  "546920383628f66d": "클래식 그림판",
+  "2cc380c50fdc7a2c": "Agent-Native는 T3 Tools와 무관합니다.",
+  "862c2306f2d3f242": "T3 Code는 해당 Mac의 프로젝트를 사용합니다.",
+  "107163ab663a4a4c": "Mac의 로그인을 사용합니다.",
+  "f1c9a4b9f1c0892f": "어느 Mac인가요?",
   "f7ec047b62e463f1": "The pane request was invalid.",
   "ffafad70429ffc1d": "Forward",
   "c20f72eb26140287": "Search or enter website",
