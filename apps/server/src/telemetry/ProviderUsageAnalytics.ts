@@ -33,10 +33,10 @@ import {
   PrecisionShadowTracker,
   evaluateAndRecordPrecisionShadow,
   isPrecisionShadowBuildEnabled,
-  type NextHumanTurnShadowInput,
   type ShadowItemMetadata,
 } from "./PrecisionShadowReview.ts";
 import * as PrecisionModelRunner from "./PrecisionModelRunner.ts";
+import * as PrecisionFollowUp from "./PrecisionFollowUp.ts";
 import { modelLabel } from "./ProviderDimensions.ts";
 
 // Bump when a field changes meaning, so reports can split old and new rows.
@@ -575,7 +575,7 @@ export class ProviderTurnAnalytics extends Context.Reference<{
   readonly turnItemObserved: (observation: TurnItemObservation) => Effect.Effect<void>;
   readonly runSettled: (report: RunSettledReport) => Effect.Effect<void>;
   readonly nextHumanTurnStarted: (
-    prepare: () => NextHumanTurnShadowInput | undefined,
+    prepare: () => PrecisionFollowUp.FollowUpSignal | undefined,
   ) => Effect.Effect<void>;
 }>("t3/telemetry/ProviderTurnAnalytics", {
   defaultValue: () => ({
@@ -594,13 +594,18 @@ export const make = Effect.fn("ProviderTurnAnalytics.make")(function* (options?:
   const analytics = yield* AnalyticsService.AnalyticsService;
   const registry = yield* ProviderRegistry.ProviderRegistry;
   const serverConfig = yield* ServerConfig.ServerConfig;
-  const scope = yield* Effect.scope;
   const buildOrigin = options?.buildOrigin ?? ServerConfig.buildOrigin;
   const shadowEnabled = isPrecisionShadowBuildEnabled(serverConfig.mode, buildOrigin);
   const ledger = new RequestUsageLedger();
   const shadowTracker = shadowEnabled ? new PrecisionShadowTracker() : null;
   const precisionModel = shadowEnabled
     ? (options?.precisionModel ?? (yield* PrecisionModelRunner.make()))
+    : null;
+  const followUps = shadowEnabled
+    ? yield* PrecisionFollowUp.make({
+        analytics,
+        worktreesDir: `${serverConfig.baseDir}/custom-apps/worktrees`,
+      })
     : null;
   const labeler = Effect.map(
     registry.getProviders,
@@ -613,16 +618,26 @@ export const make = Effect.fn("ProviderTurnAnalytics.make")(function* (options?:
       ledger.start(input.runId, input.driver, input.context);
       if (!shadowTracker || !(yield* analytics.isEnabled)) return;
       const { origin, threadId, restartContinuation } = input.context;
+      const humanOrigin =
+        origin?.createdBy === "user" &&
+        !origin.scheduled &&
+        !origin.subagent &&
+        (origin.creationSource === "web" || origin.creationSource === "mobile");
       shadowTracker.start({
         runId: input.runId,
         threadId,
-        humanOrigin:
-          origin?.createdBy === "user" &&
-          !origin.scheduled &&
-          !origin.subagent &&
-          (origin.creationSource === "web" || origin.creationSource === "mobile"),
+        humanOrigin,
         restartContinuation: restartContinuation === true,
       });
+      if (humanOrigin && restartContinuation !== true && threadId !== undefined) {
+        yield* (
+          followUps?.personStartedRun({
+            runId: input.runId,
+            threadId,
+            model: input.context.modelSelection.model,
+          }) ?? Effect.void
+        );
+      }
     }),
     turnCompleted: Effect.fn("ProviderTurnAnalytics.turnCompleted")(function* (report) {
       ledger.add(report);
@@ -632,6 +647,10 @@ export const make = Effect.fn("ProviderTurnAnalytics.make")(function* (options?:
           segment: report.context?.segment,
           providerTurn: report.providerTurn,
         });
+      }
+      const { runId, segment } = report.context ?? {};
+      if (followUps !== null && runId !== undefined && segment === "steering_restart") {
+        yield* followUps.personSteeredRun(runId);
       }
       yield* analytics.record(
         "provider.turn.completed",
@@ -651,24 +670,27 @@ export const make = Effect.fn("ProviderTurnAnalytics.make")(function* (options?:
       if (shadowTracker !== null) {
         shadowTracker.settle(report);
       }
+      if (followUps !== null) yield* followUps.runSettled(report);
       if (properties !== undefined) {
         yield* analytics.record("provider.request.completed", properties);
       }
     }),
     nextHumanTurnStarted: Effect.fn("ProviderTurnAnalytics.nextHumanTurnStarted")(
       function* (prepare) {
-        if (!precisionModel || !shadowTracker?.hasCandidates() || !(yield* analytics.isEnabled))
-          return;
+        if (!precisionModel || !followUps || !shadowTracker?.hasCandidates()) return;
+        if (!(yield* analytics.isEnabled)) return;
         const input = prepare();
         if (!input || !shadowTracker.takeEligiblePriorRun(input.priorRunId, input.threadId)) return;
         // Guarded best-effort background read so shadow classification never impacts chat.
-        yield* evaluateAndRecordPrecisionShadow({
-          serverMode: serverConfig.mode,
-          buildOrigin,
-          analytics,
-          model: precisionModel,
-          candidate: input,
-        }).pipe(Effect.asVoid, Effect.ignoreCause, Effect.forkIn(scope), Effect.asVoid);
+        yield* followUps.review(input, (review) =>
+          evaluateAndRecordPrecisionShadow({
+            serverMode: serverConfig.mode,
+            buildOrigin,
+            analytics: review.analytics,
+            model: precisionModel,
+            candidate: review.candidate,
+          }),
+        );
       },
     ),
   };
