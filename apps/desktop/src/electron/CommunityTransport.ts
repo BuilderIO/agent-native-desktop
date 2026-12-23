@@ -26,7 +26,7 @@ export const communityTransport = Effect.fn("desktop.communityTransport")(functi
         "/dispatch/_agent-native/community-mod-review",
       ].includes(url.pathname)
     )
-      throw new Error("Unknown Store endpoint.");
+      throw new Error("Unknown Apps & Mods endpoint.");
     const response = await session.fetch(url.href, {
       method,
       headers: { ...headers, "X-Agent-Native-CSRF": "1" },

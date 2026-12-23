@@ -141,7 +141,7 @@ export const MOD_JOB_FAILURE_TEXT: Record<ModJobFailureKind, string> = {
   "blocked-preview": msg("Save or discard your unsaved edits in Custom mods first."),
   "operation-unavailable": msg("This change can no longer be undone."),
   "stale-revision": msg(
-    "This mod changed since you opened the Store. Reopen the Store and try again.",
+    "This mod changed since you opened Apps & Mods. Reopen Apps & Mods and try again.",
   ),
   "deletion-prevented": msg("This update would delete a file. Your current version was kept."),
   "no-change": msg("No changes found."),

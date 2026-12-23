@@ -178,7 +178,7 @@ export function SimpleOnboardingPage({
 }: SimpleOnboardingPageProps) {
   const gt = useGT();
   const router = useRouter();
-  // Standard Store installs need no AI. Settings and Welcome keep the plain explore wording.
+  // Standard Apps & Mods installs need no AI. Settings and Welcome keep the plain explore wording.
   const storeFirst = hasDesktopStore() && !onExit;
   const contentArea = workspaceAreaProps("welcome", 1, gt`Get started`);
   const providers =

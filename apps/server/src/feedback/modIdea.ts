@@ -55,7 +55,7 @@ export const modIdeaOffer = Effect.fn("ModIdea.offer")(function* (
 });
 
 /**
- * Sends a mod idea the person wrote for a public Store app. Refuses anything the person did not
+ * Sends a mod idea the person wrote for a public app in Apps & Mods. Refuses anything the person did not
  * preview as it is: an unknown or private app, an idea that needs scrubbing.
  */
 export const submitModIdea = Effect.fn("ModIdea.submit")(function* (input: {

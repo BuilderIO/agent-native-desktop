@@ -135,7 +135,7 @@ export function CommunityMods({ query, active = "all" }: { query: string; active
                       if (trigger.isConnected)
                         setFeedback({
                           digest: m.digest,
-                          text: gt`Could not download this mod. Reopen the Store and try again.`,
+                          text: gt`Could not download this mod. Reopen Apps & Mods and try again.`,
                         });
                     }
                   }}
