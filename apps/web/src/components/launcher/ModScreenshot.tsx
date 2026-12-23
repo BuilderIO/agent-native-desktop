@@ -1,4 +1,4 @@
-import { modImages } from "./ModArtwork";
+import { modImages, modVideo } from "./ModArtwork";
 import { ScreenshotGallery, galleryImages } from "./StoreGallery";
 import compactRows from "./previews/compact-after.jpg";
 
@@ -163,5 +163,13 @@ export function modScreenshots(id: string): readonly string[] {
 }
 
 export function ModScreenshot({ id, name }: { id: string; name: string }) {
-  return <ScreenshotGallery key={id} name={name} images={modScreenshots(id)} variant="mod" />;
+  return (
+    <ScreenshotGallery
+      video={modVideo(id)}
+      key={id}
+      name={name}
+      images={modScreenshots(id)}
+      variant="mod"
+    />
+  );
 }
