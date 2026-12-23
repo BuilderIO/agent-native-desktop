@@ -2625,7 +2625,19 @@ function createSingleNativeExternalApp(
   async function verifyCached(appPath: string, mtimeMs: number) {
     const cached = signatureCache.get(appPath);
     if (cached && cached.mtimeMs === mtimeMs) return cached;
-    const result = await verifyCodeSignature(appPath, manifest, runner);
+    let result = await verifyCodeSignature(appPath, manifest, runner);
+    if (
+      !result.verified &&
+      appPath === managedAppPath &&
+      manifest.stripCopyMetadataPreserveQuarantine
+    ) {
+      // Brave's updater leaves Finder metadata inside the app, which a strict check always
+      // refuses. Installing strips it too; the same full check then decides.
+      for (const name of ["com.apple.FinderInfo", "com.apple.ResourceFork"]) {
+        await runner.execFile("/usr/bin/xattr", ["-r", "-d", name, appPath]).catch(() => {});
+      }
+      result = await verifyCodeSignature(appPath, manifest, runner);
+    }
     const entry = { mtimeMs, ...result };
     // A failed check can be momentary, so only a pass is worth remembering.
     if (result.verified) signatureCache.set(appPath, entry);
@@ -2660,7 +2672,39 @@ function createSingleNativeExternalApp(
     return null;
   }
 
-  async function readRunningLaunch(): Promise<{
+  /**
+   * Zen restarts itself to update, under a new process ID and without our arguments. Starting
+   * another copy then blocks on its updater, so find it by the profile its helpers still use.
+   */
+  async function findRestartedZen() {
+    const { stdout } = await runner.execFile("/bin/ps", [
+      "-axww",
+      "-o",
+      "pid=,ppid=,stat=,command=",
+    ]);
+    const processes = stdout.split("\n").flatMap((line) => {
+      const match = /^\s*(\d+)\s+(\d+)\s+(\S+)\s+(.*)$/.exec(line);
+      return match && !match[3]!.startsWith("Z")
+        ? [{ pid: Number(match[1]), parent: Number(match[2]), command: match[4]! }]
+        : [];
+    });
+    const executable = NodePath.join(managedAppPath, "Contents", "MacOS", manifest.executableName);
+    const zen = processes.find(
+      ({ pid, command }) =>
+        (command === executable || command.startsWith(`${executable} `)) &&
+        processes.some((child) => child.parent === pid && child.command.includes(profileDir)),
+    );
+    return zen ? { pid: zen.pid, source: "managed" as const, appPath: managedAppPath } : null;
+  }
+
+  async function readRunningLaunch() {
+    return (
+      (await readRecordedLaunch()) ??
+      (manifest.id === "zen" ? await findRestartedZen().catch(() => null) : null)
+    );
+  }
+
+  async function readRecordedLaunch(): Promise<{
     readonly pid: number;
     readonly source: "managed" | "system";
     readonly appPath: string;

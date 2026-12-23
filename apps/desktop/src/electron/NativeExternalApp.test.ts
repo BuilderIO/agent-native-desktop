@@ -2476,6 +2476,107 @@ describe("createNativeExternalApps", () => {
     ).toBe(false);
   });
 
+  it("opens Brave after its own update leaves Finder metadata inside, but not after other changes", async () => {
+    const root = await makeTempDir();
+    const managed = NodePath.join(root, "brave", NATIVE_EXTERNAL_APP_MANIFESTS.brave.bundleName);
+    const system = NodePath.join(root, "system", "Brave Browser.app");
+    await createFakeBundle(managed, "brave", "159.1.101.68");
+    await createFakeBundle(system, "brave");
+    const runner = makeRunner("brave");
+    const metadata = new Set([managed, system]);
+    const cleaned: string[] = [];
+    let tampered = true;
+    let command = "";
+    const spawn = vi.fn((file: string, args: readonly string[]) => {
+      command = [file, ...args].join(" ");
+      return { pid: process.pid };
+    });
+    const apps = createNativeExternalApps(root, true, {
+      ...runner,
+      systemSearchPaths: { ...runner.systemSearchPaths, brave: [system] },
+      spawn,
+      execFile: async (file, args) => {
+        const target = args[args.length - 1]!;
+        if (file === "/usr/bin/codesign" && args[0] === "--verify") {
+          if (tampered) throw new Error("a sealed resource is missing or invalid");
+          if (metadata.has(target)) throw new Error("Finder information not allowed");
+        }
+        if (file === "/usr/bin/xattr") {
+          cleaned.push(target);
+          metadata.delete(target);
+        }
+        if (file === "/bin/ps") return { stdout: command && `S    ${command}`, stderr: "" };
+        return runner.execFile(file, args);
+      },
+    });
+
+    await expect(apps.launch("brave")).rejects.toThrow(/^Could not verify Brave Browser/);
+    expect(spawn).not.toHaveBeenCalled();
+
+    tampered = false;
+    metadata.add(managed);
+    await expect(apps.launch("brave")).resolves.toMatchObject({
+      running: true,
+      source: "managed",
+      version: "1.101.68",
+    });
+    expect(spawn).toHaveBeenCalledTimes(1);
+    // The person's own copy is never changed.
+    expect(new Set(cleaned)).toEqual(new Set([managed]));
+  });
+
+  it("keeps using Zen after it restarts itself, and ignores a copy on another profile", async () => {
+    const root = await makeTempDir();
+    const bundle = NodePath.join(root, "zen", NATIVE_EXTERNAL_APP_MANIFESTS.zen.bundleName);
+    await createFakeBundle(bundle, "zen");
+    const executable = NodePath.join(bundle, "Contents", "MacOS", "zen");
+    const original = NodeChildProcess.spawn("/bin/sleep", ["60"]);
+    const exited = new Promise((resolve) => original.once("exit", resolve));
+    const signature = makeRunner("zen").execFile;
+    let args: readonly string[] = [];
+    let profile = "/Users/person/Library/Application Support/zen/Profiles/default";
+    const spawn = vi.fn((_file: string, launchArgs: readonly string[]) => {
+      args = launchArgs;
+      return original;
+    });
+    const apps = createNativeExternalApps(
+      root,
+      true,
+      makeRunner("zen", {
+        startupCheckMs: 1,
+        spawn,
+        execFile: async (file, fileArgs) => {
+          if (file === "/usr/bin/osascript") return { stdout: "1\n", stderr: "" };
+          if (file === "/bin/ps" && fileArgs[0] === "-p")
+            return { stdout: `S ${executable} ${args.join(" ")}\n`, stderr: "" };
+          if (file === "/bin/ps")
+            return {
+              stdout: [
+                "    1     0 S    /sbin/launchd",
+                `${process.pid}     1 S    ${executable} -foreground`,
+                `99999 ${process.pid} S    ${bundle}/Contents/MacOS/plugin-container -profile ${profile} tab`,
+              ].join("\n"),
+              stderr: "",
+            };
+          return signature(file, fileArgs);
+        },
+      }),
+    );
+    try {
+      await apps.launch("zen");
+      original.kill();
+      await exited;
+      expect((await apps.status("zen")).running).toBe(false);
+
+      profile = NodePath.join(apps.profileDir("zen"), "zen-profile");
+      expect((await apps.status("zen")).running).toBe(true);
+      await apps.launch("zen");
+      expect(spawn).toHaveBeenCalledTimes(1);
+    } finally {
+      original.kill();
+    }
+  });
+
   it.each(["brave", "zen", "ghostty"] as const)(
     "opens a window in a running %s that has none, on the same profile",
     async (id) => {
