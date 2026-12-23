@@ -27,7 +27,7 @@ export function editorRecommendations(appId: string, query = "", resolve: typeof
     {
       mod: runtimeMods.colorVariants,
       name: resolve(msg("Preview color variant")),
-      text: resolve(msg("Compare a frame with a recolored copy.")),
+      text: resolve(msg("Right-click an unlocked frame to compare it with a recolored copy.")),
     },
     {
       mod: runtimeMods.tabs,
