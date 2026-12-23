@@ -22,6 +22,7 @@ import type { McpInvocationScope } from "../mcp/McpInvocationContext.ts";
 import * as PreviewAutomationBroker from "../mcp/PreviewAutomationBroker.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as EventSink from "../orchestration-v2/EventSink.ts";
+import { CODEX_APP_CALL_TOOL, MCP_APP_CALL_TOOL } from "../orchestration-v2/appCallStorage.ts";
 
 const LIFETIME_MS = 9 * 60_000;
 const MAX_ENTRIES = 1000;
@@ -314,9 +315,7 @@ const make = Effect.gen(function* () {
           // Pi gives calls made inside a script or another tool a parent; only the model's own call counts.
           (identity.driver === "pi" && item.parentItemId !== null) ||
           item.toolName !==
-            (identity.driver === "codex"
-              ? "t3-code.agent_native_app_call"
-              : "mcp__t3-code__agent_native_app_call") ||
+            (identity.driver === "codex" ? CODEX_APP_CALL_TOOL : MCP_APP_CALL_TOOL) ||
           Option.match(toolCall.decodeArguments(item.input), {
             onNone: () => true,
             onSome: (input) => stableStringify(input) !== expectedInput,
