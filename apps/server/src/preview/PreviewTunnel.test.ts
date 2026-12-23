@@ -157,30 +157,35 @@ it.effect("dials only the socket for this paired session and launch", () =>
     yield* Effect.acquireRelease(fs.makeDirectory(dir, { mode: 0o700 }), () =>
       fs.remove(dir, { recursive: true, force: true }).pipe(Effect.orDie),
     );
-    yield* Effect.acquireRelease(
-      Effect.promise(async () => {
-        const server = NodeNet.createServer((socket) => socket.end("saved build"));
-        await new Promise<void>((resolve, reject) => {
-          server.on("error", reject);
-          server.listen(dir + "/app", resolve);
-        });
-        return server;
-      }),
-      (server) =>
-        Effect.promise(() => new Promise<void>((resolve) => server.close(() => resolve()))),
-    );
-    const tunnel = yield* serveTunnel();
-    const client = yield* openTunnel(
-      tunnel.origin + "/api/preview/tunnel?port=8123&phoneApp=" + launch,
-    );
-    const body = yield* Effect.promise(
-      () =>
-        new Promise<string>((resolve, reject) => {
-          client.on("error", reject);
-          client.on("message", (data) => resolve(data.toString()));
+    for (const endpoint of ["app", "files"]) {
+      yield* Effect.acquireRelease(
+        Effect.promise(async () => {
+          const server = NodeNet.createServer((socket) => socket.end(endpoint));
+          await new Promise<void>((resolve, reject) => {
+            server.on("error", reject);
+            server.listen(dir + "/" + endpoint, resolve);
+          });
+          return server;
         }),
-    );
-    expect(body).toEqual("saved build");
+        (server) =>
+          Effect.promise(() => new Promise<void>((resolve) => server.close(() => resolve()))),
+      );
+      const tunnel = yield* serveTunnel();
+      const client = yield* openTunnel(
+        tunnel.origin +
+          "/api/preview/tunnel?port=8123&phoneApp=" +
+          launch +
+          (endpoint === "files" ? "&phoneFiles=1" : ""),
+      );
+      const body = yield* Effect.promise(
+        () =>
+          new Promise<string>((resolve, reject) => {
+            client.on("error", reject);
+            client.on("message", (data) => resolve(data.toString()));
+          }),
+      );
+      expect(body).toEqual(endpoint);
+    }
   }).pipe(Effect.provide(Layer.merge(NodeServices.layer, NodeCrypto.layer))),
 );
 

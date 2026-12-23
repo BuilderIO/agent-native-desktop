@@ -96,7 +96,7 @@ import { useStarterModInstaller } from "../mods/useStarterModInstaller";
 import { sidebarListing } from "./SidebarModCard";
 import { featuredMods, inlineModIds } from "./storeModPromos";
 import { ModListing } from "./ModListing";
-import { ModArtwork } from "./ModArtwork";
+import { ModArtwork, modVideo } from "./ModArtwork";
 import { splitHighlights } from "./storeMix";
 import { storeCollections, storeId } from "./storeCollections";
 import { compactAppName } from "@agent-native/shell/appNames";
@@ -1549,6 +1549,7 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
         name={mod.name}
         pitch={mod.pitch}
         image={mod.image}
+        video={modVideo(mod.id)}
         cta={<T>View mod</T>}
         ctaVisible
         onSelect={(trigger) => viewMod(mod, trigger)}

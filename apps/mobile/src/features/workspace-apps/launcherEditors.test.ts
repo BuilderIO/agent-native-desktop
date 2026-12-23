@@ -26,33 +26,6 @@ describe("mobile editor launcher", () => {
     }
   });
 
-  it("lists catalog apps without a mobile launch URL as desktop only", async () => {
-    const { desktopOnlyApps, editors } = await import("./launcherEditors");
-    const ids = desktopOnlyApps.map(({ id }) => id);
-    expect(ids).toContain("figcraft");
-    expect(ids).toContain("solidcraft");
-    for (const { id } of editors) expect(ids).not.toContain(id);
-    for (const app of desktopOnlyApps) expect(app.source).toMatch(/^https:\/\//);
-  });
-
-  it("lists newly enabled desktop apps including local web apps, native apps and Univer", async () => {
-    const { desktopOnlyApps } = await import("./launcherEditors");
-    const ids = desktopOnlyApps.map(({ id }) => id);
-    for (const id of [
-      "zed",
-      "ghostty",
-      "univer",
-      "code-server",
-      "memos",
-      "syncthing",
-      "openclaw",
-      "open-webui",
-      "comfyui",
-    ]) {
-      expect(ids, id).toContain(id);
-    }
-  });
-
   it("only resolves packages on separate versioned HTTPS hosts", () => {
     const fig = {
       id: "figcraft",

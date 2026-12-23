@@ -8,6 +8,8 @@ final class T3SocksListener {
   typealias AccessRequest = (@escaping (String?) -> Void) -> Void
 
   private let queue = DispatchQueue(label: "com.t3tools.preview-tunnel")
+  private let app: T3KeptApp?
+  private let password = UUID().uuidString
   private let requestAccess: AccessRequest
   private var listener: NWListener?
   private var connections: [ObjectIdentifier: T3SocksConnection] = [:]
@@ -16,8 +18,18 @@ final class T3SocksListener {
   /// Why the latest tunnel failed, or nil once one opened. The page's error alone can't tell.
   var lastFailure: T3TunnelFailure? { queue.sync { failure } }
 
-  init(requestAccess: @escaping AccessRequest) {
+  init(app: T3KeptApp? = nil, requestAccess: @escaping AccessRequest) {
+    self.app = app
     self.requestAccess = requestAccess
+  }
+
+  func proxy(port: UInt16) -> ProxyConfiguration {
+    var config = ProxyConfiguration(
+      socksv5Proxy: .hostPort(host: "127.0.0.1", port: NWEndpoint.Port(rawValue: port)!))
+    config.matchDomains = [T3Loopback.standInHost]
+    config.applyCredential(username: "app", password: password)
+    config.allowFailover = false
+    return config
   }
 
   var isListening: Bool { listener?.state == .ready }
@@ -49,7 +61,7 @@ final class T3SocksListener {
       let socks = T3SocksConnection(
         connection: connection,
         queue: queue,
-        requestAccess: requestAccess,
+        app: app, password: password, requestAccess: requestAccess,
         onOutcome: { [weak self] failure in self?.failure = failure },
         onClose: { [weak self] socks in
           self?.connections.removeValue(forKey: ObjectIdentifier(socks))
@@ -105,7 +117,7 @@ private func isLoopbackName(_ name: String) -> Bool {
 }
 
 private enum SocksRequest {
-  case connect(port: UInt16, consumed: Int)
+  case connect(port: UInt16, consumed: Int, standIn: Bool)
   case refuse(UInt8)
 }
 
@@ -131,7 +143,9 @@ private func parseConnect(_ data: [UInt8]) -> SocksRequest? {
   }
   guard loopback else { return .refuse(replyNotAllowed) }
   let port = UInt16(data[end - 2]) << 8 | UInt16(data[end - 1])
-  return .connect(port: port, consumed: end)
+  return .connect(
+    port: port, consumed: end,
+    standIn: data[3] == 3 && host.dropFirst().elementsEqual(T3Loopback.standInHost.utf8))
 }
 
 private final class T3SocksConnection {
@@ -141,6 +155,10 @@ private final class T3SocksConnection {
   private let onOutcome: (T3TunnelFailure?) -> Void
   private let onClose: (T3SocksConnection) -> Void
   private var received: [UInt8] = []
+  private let app: T3KeptApp?
+  private let password: String
+  private var authenticated = false
+  private var responding = false
   private var greeted = false
   private var tunnel: URLSessionWebSocketTask?
   private var closed = false
@@ -151,10 +169,13 @@ private final class T3SocksConnection {
   init(
     connection: NWConnection,
     queue: DispatchQueue,
+    app: T3KeptApp?, password: String,
     requestAccess: @escaping T3SocksListener.AccessRequest,
     onOutcome: @escaping (T3TunnelFailure?) -> Void,
     onClose: @escaping (T3SocksConnection) -> Void
   ) {
+    self.app = app
+    self.password = password
     self.connection = connection
     self.queue = queue
     self.requestAccess = requestAccess
@@ -170,6 +191,9 @@ private final class T3SocksConnection {
       }
     }
     connection.start(queue: queue)
+    queue.asyncAfter(deadline: .now() + 15) { [weak self] in
+      if self?.responding == false { self?.close() }
+    }
     readHandshake()
   }
 
@@ -199,10 +223,33 @@ private final class T3SocksConnection {
           return isComplete || error != nil ? close() : readHandshake()
         }
         let methods = received[2..<(2 + Int(received[1]))]
-        guard received[0] == 5, methods.contains(0) else { return finish(Data([5, 0xff])) }
-        connection.send(content: Data([5, 0]), completion: .idempotent)
+        let method: UInt8 = 2
+        guard received[0] == 5, methods.contains(method) else { return finish(Data([5, 0xff])) }
+        connection.send(content: Data([5, method]), completion: .idempotent)
         received.removeFirst(2 + Int(received[1]))
         greeted = true
+      }
+      if !authenticated {
+        // RFC 1929. Frame by the two public lengths before comparing any credential bytes.
+        guard received.count >= 2 else {
+          return isComplete || error != nil ? close() : readHandshake()
+        }
+        let lengthIndex = 2 + Int(received[1])
+        guard lengthIndex == 5 else { return finish(Data([1, 1])) }
+        guard received.count > lengthIndex else {
+          return isComplete || error != nil ? close() : readHandshake()
+        }
+        let count = lengthIndex + 1 + Int(received[lengthIndex])
+        let expected: [UInt8] =
+          [1, 3] + Array("app".utf8) + [UInt8(password.utf8.count)] + Array(password.utf8)
+        guard count == expected.count else { return finish(Data([1, 1])) }
+        guard received.count >= count else {
+          return isComplete || error != nil ? close() : readHandshake()
+        }
+        guard timingsafe_bcmp(received, expected, count) == 0 else { return finish(Data([1, 1])) }
+        received.removeFirst(count)
+        authenticated = true
+        connection.send(content: Data([1, 0]), completion: .idempotent)
       }
       switch parseConnect(received) {
       case nil:
@@ -210,14 +257,38 @@ private final class T3SocksConnection {
       case .refuse(let code):
         T3TunnelDiagnostics.shared.note { $0.refused = "\(code)" }
         finish(socksReply(code))
-      case .connect(let port, let consumed):
+      case .connect(let port, let consumed, let standIn):
         received.removeFirst(consumed)
         T3TunnelDiagnostics.shared.note { $0.asked += 1 }
+        if let app {
+          guard standIn, port == 8123 else { return finish(socksReply(replyNotAllowed)) }
+          connection.send(content: socksReply(replySucceeded), completion: .idempotent)
+          return serve(app)
+        }
+        responding = true
         requestAccess { [weak self] url in
           T3TunnelDiagnostics.shared.note { url == nil ? ($0.denied += 1) : ($0.granted += 1) }
           self?.queue.async { self?.openTunnel(base: url, port: port) }
         }
       }
+    }
+  }
+
+  private func serve(_ app: T3KeptApp) {
+    guard received.count <= 32768 else { return close() }
+    if let end = received.firstRange(of: [13, 10, 13, 10]) {
+      responding = true
+      return finish(
+        app.response(
+          String(decoding: received[..<end.upperBound], as: UTF8.self),
+          hasBody: end.upperBound < received.count))
+    }
+    connection.receive(minimumIncompleteLength: 1, maximumLength: 8192) {
+      [weak self] data, _, _, error in
+      guard let self, !closed else { return }
+      guard error == nil, let data, !data.isEmpty else { return close() }
+      received.append(contentsOf: data)
+      serve(app)
     }
   }
 
@@ -232,9 +303,10 @@ private final class T3SocksConnection {
       toServer.decide(false)
       toPage.decide(false)
     }
-    components.queryItems = (components.queryItems ?? []) + [
-      URLQueryItem(name: "port", value: String(port))
-    ]
+    components.queryItems =
+      (components.queryItems ?? []) + [
+        URLQueryItem(name: "port", value: String(port))
+      ]
     guard let url = components.url else { return finish(socksReply(replyFailure)) }
     // The same budget as the access request, so a stalled upgrade refuses the page promptly.
     let tunnel = URLSession.shared.webSocketTask(with: URLRequest(url: url, timeoutInterval: 15))
@@ -243,7 +315,9 @@ private final class T3SocksConnection {
     tunnel.resume()
     // A pong is the first sign the handshake succeeded; until then the page gets no reply.
     tunnel.sendPing { [weak self] error in
-      if let error { T3TunnelDiagnostics.shared.note { $0.tunnelError = error.localizedDescription } }
+      if let error {
+        T3TunnelDiagnostics.shared.note { $0.tunnelError = error.localizedDescription }
+      }
       self?.queue.async {
         guard let self, !self.closed else { return }
         if error != nil {
@@ -289,7 +363,11 @@ private final class T3SocksConnection {
         tunnel.send(.data(data)) { [weak self] error in
           self?.queue.async {
             guard let self, !self.closed else { return }
-            if error != nil { self.close() } else if isComplete { self.close() } else {
+            if error != nil {
+              self.close()
+            } else if isComplete {
+              self.close()
+            } else {
               self.pumpToTunnel(tunnel)
             }
           }

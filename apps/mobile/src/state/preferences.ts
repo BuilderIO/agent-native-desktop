@@ -14,6 +14,7 @@ interface OptimisticPreferences {
 type PreferencesUpdate =
   | Partial<MobilePreferences.Preferences>
   | {
+      readonly verify?: boolean;
       readonly transform: (
         current: MobilePreferences.Preferences,
       ) => Partial<MobilePreferences.Preferences>;
@@ -26,11 +27,9 @@ export function createMobilePreferencesState(
   const storedPreferencesAtom = runtime
     .atom(
       MobilePreferences.MobilePreferencesStore.pipe(
-        Effect.flatMap((store) => store.load),
+        Effect.flatMap((store) => store.loadWithStatus),
         Effect.catch((error) =>
-          Effect.logWarning("Could not load mobile preferences.", error).pipe(
-            Effect.as<MobilePreferences.Preferences>({}),
-          ),
+          Effect.logWarning("Could not load mobile preferences.", error).pipe(Effect.as(null)),
         ),
       ),
     )
@@ -50,8 +49,8 @@ export function createMobilePreferencesState(
     const stored = get(storedPreferencesAtom);
     const confirmed = get(confirmedPreferencesAtom);
     const optimistic = get(optimisticPatchAtom);
-    return AsyncResult.map(stored, (preferences) => ({
-      ...preferences,
+    return AsyncResult.map(stored, (result) => ({
+      ...result?.preferences,
       ...confirmed,
       ...optimistic.values,
     }));
@@ -101,6 +100,12 @@ export function createMobilePreferencesState(
     registry: AtomRegistry.AtomRegistry,
   ) {
     const store = yield* MobilePreferences.MobilePreferencesStore;
+    // A web store must never be chosen from an optimistic preference.
+    if ("transform" in update && update.verify) {
+      const saved = yield* store.update(update.transform, { verify: true });
+      registry.set(confirmedPreferencesAtom, saved);
+      return saved;
+    }
     const staged = yield* Effect.sync(() => stage(update, registry));
     return yield* (
       "transform" in update ? store.update(update.transform) : store.savePatch(staged.patch)
@@ -116,13 +121,14 @@ export function createMobilePreferencesState(
     execute: save,
   });
 
-  return { preferencesAtom, save, savePreferences } as const;
+  return { preferencesAtom, storedPreferencesAtom, save, savePreferences } as const;
 }
 
 const mobilePreferencesRuntime = Atom.runtime(Runtime.layer);
 const mobilePreferencesState = createMobilePreferencesState(mobilePreferencesRuntime);
 
 export const mobilePreferencesAtom = mobilePreferencesState.preferencesAtom;
+export const storedPreferencesAtom = mobilePreferencesState.storedPreferencesAtom;
 export const saveMobilePreferences = mobilePreferencesState.savePreferences;
 export const usageLimitsShowUsedAtom = Atom.make((get): boolean | null => {
   const preferences = get(mobilePreferencesAtom);

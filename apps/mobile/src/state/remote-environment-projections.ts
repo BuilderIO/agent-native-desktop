@@ -2,13 +2,33 @@ import type {
   EnvironmentPresentation,
   PreparedConnection,
 } from "@t3tools/client-runtime/connection";
-import { connectionCatalogDisplayUrl } from "@t3tools/client-runtime/connection";
+import { connectionCatalogDisplayUrl, entryWithLabel } from "@t3tools/client-runtime/connection";
+import type { EnvironmentCatalogState } from "@t3tools/client-runtime/state/connections";
 import type { EnvironmentId, ServerConfig } from "@t3tools/contracts";
 import * as Option from "effect/Option";
 import { Atom } from "effect/reactivity";
 
 import type { SavedRemoteConnection } from "../lib/connection";
 import type { EnvironmentRuntimeState } from "./remote-runtime-types";
+
+/** Saved targets keep pairing order when routes change. Number them before pinning or filtering. */
+export function withEnvironmentDisplayNames(
+  catalog: EnvironmentCatalogState,
+): EnvironmentCatalogState {
+  const entries = new Map(catalog.entries);
+  const reserved = new Set(Array.from(entries.values(), (entry) => entry.target.label));
+  const counts = new Map<string, number>();
+  for (const [id, entry] of catalog.entries) {
+    const name = entry.target.label;
+    let number = (counts.get(name) ?? 0) + 1;
+    if (number > 1) {
+      while (reserved.has(`${name} (${number})`)) number++;
+      entries.set(id, entryWithLabel(entry, `${name} (${number})`));
+    }
+    counts.set(name, number);
+  }
+  return { ...catalog, entries };
+}
 
 export function createRemoteEnvironmentProjectionAtoms(input: {
   readonly presentationAtom: (

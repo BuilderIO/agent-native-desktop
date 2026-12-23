@@ -12,7 +12,7 @@ import { hasCloudPublicConfig } from "../features/cloud/publicConfig";
 import { m } from "../i18n/messages";
 import { useConnectionController } from "../features/connection/useConnectionController";
 import { useRetryEnvironment } from "../features/connection/useRetryEnvironment";
-import { environmentPresentations } from "./presentation";
+import { displayCatalogAtom, environmentPresentations } from "./presentation";
 import { useWorkspaceConnectionState, useWorkspaceEnvironments } from "./workspace";
 import type { SavedRemoteConnection } from "../lib/connection";
 import { appAtomRegistry } from "./atom-registry";
@@ -52,6 +52,8 @@ export interface PairingOutcome {
   readonly ok: boolean;
   /** Shown beside the pairing form; null when the failure got its own dialog. */
   readonly error: string | null;
+  /** The machine that was paired. */
+  readonly environmentId?: EnvironmentId;
 }
 
 /** Pairs with the environment behind a pairing link and saves it. */
@@ -67,7 +69,7 @@ export async function pairEnvironment(
   );
   if (AsyncResult.isSuccess(result)) {
     appAtomRegistry.set(connectionPairingUrlAtom, "");
-    return { ok: true, error: null };
+    return { ok: true, error: null, environmentId: result.value };
   }
   const error = Cause.squash(result.cause);
   const message = errorDisplayMessage(error, m) ?? m(msg("Failed to pair with the environment."));
@@ -105,9 +107,7 @@ const EMPTY_RUNTIME_STATE_ATOM = Atom.make<EnvironmentRuntimeState | null>(null)
   Atom.withLabel("mobile:environment-runtime-state:empty"),
 );
 
-export const savedEnvironmentLabelsAtom = createSavedEnvironmentLabelsAtom(
-  environmentCatalog.catalogValueAtom,
-);
+export const savedEnvironmentLabelsAtom = createSavedEnvironmentLabelsAtom(displayCatalogAtom);
 
 export function useSavedEnvironmentLabels(): ReadonlyMap<EnvironmentId, string> {
   return useAtomValue(savedEnvironmentLabelsAtom);

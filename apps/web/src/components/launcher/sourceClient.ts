@@ -140,6 +140,7 @@ type Request = {
   diagnosisThread?: ScopedThreadRef;
   deferMacAgents?: boolean;
   ids?: readonly string[];
+  installed?: readonly string[];
   action:
     | "productionBuild"
     | "nativeWindow"
@@ -250,6 +251,7 @@ type Request = {
     | "shortcut"
     | "desktopShortcut"
     | "macAppPin"
+    | "installedApps"
     | "macAppStatus"
     | "macAppInstall"
     | "macAppRemove"
