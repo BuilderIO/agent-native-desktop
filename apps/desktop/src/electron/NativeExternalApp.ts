@@ -2336,6 +2336,7 @@ async function verifyCodeSignature(
   appPath: string,
   manifest: NativeExternalManifest,
   runner: NativeExternalRunner,
+  cleanMetadata = false,
 ) {
   try {
     const detail = await runner.execFile("/usr/bin/codesign", ["-dv", "--verbose=2", appPath]);
@@ -2345,7 +2346,17 @@ async function verifyCodeSignature(
     if (id !== manifest.bundleId || teamId !== manifest.teamId) {
       return { verified: false, teamId };
     }
-    await runner.execFile("/usr/bin/codesign", ["--verify", "--deep", "--strict", appPath]);
+    const verify = () =>
+      runner.execFile("/usr/bin/codesign", ["--verify", "--deep", "--strict", appPath]);
+    await verify().catch(async (error: unknown) => {
+      if (!cleanMetadata) throw error;
+      // Brave's updater leaves Finder metadata inside the app, which a strict check always
+      // refuses. Installing strips it too; the same check then decides.
+      for (const name of ["com.apple.FinderInfo", "com.apple.ResourceFork"]) {
+        await runner.execFile("/usr/bin/xattr", ["-r", "-d", name, appPath]).catch(() => {});
+      }
+      await verify();
+    });
     if (manifest.verifyGatekeeper) {
       await runner.execFile("/usr/sbin/spctl", ["--assess", "--type", "execute", appPath]);
     }
@@ -2625,19 +2636,12 @@ function createSingleNativeExternalApp(
   async function verifyCached(appPath: string, mtimeMs: number) {
     const cached = signatureCache.get(appPath);
     if (cached && cached.mtimeMs === mtimeMs) return cached;
-    let result = await verifyCodeSignature(appPath, manifest, runner);
-    if (
-      !result.verified &&
-      appPath === managedAppPath &&
-      manifest.stripCopyMetadataPreserveQuarantine
-    ) {
-      // Brave's updater leaves Finder metadata inside the app, which a strict check always
-      // refuses. Installing strips it too; the same full check then decides.
-      for (const name of ["com.apple.FinderInfo", "com.apple.ResourceFork"]) {
-        await runner.execFile("/usr/bin/xattr", ["-r", "-d", name, appPath]).catch(() => {});
-      }
-      result = await verifyCodeSignature(appPath, manifest, runner);
-    }
+    const result = await verifyCodeSignature(
+      appPath,
+      manifest,
+      runner,
+      appPath === managedAppPath && manifest.stripCopyMetadataPreserveQuarantine,
+    );
     const entry = { mtimeMs, ...result };
     // A failed check can be momentary, so only a pass is worth remembering.
     if (result.verified) signatureCache.set(appPath, entry);

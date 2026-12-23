@@ -2486,6 +2486,7 @@ describe("createNativeExternalApps", () => {
     const metadata = new Set([managed, system]);
     const cleaned: string[] = [];
     let tampered = true;
+    let signer = "OTHER";
     let command = "";
     const spawn = vi.fn((file: string, args: readonly string[]) => {
       command = [file, ...args].join(" ");
@@ -2497,6 +2498,8 @@ describe("createNativeExternalApps", () => {
       spawn,
       execFile: async (file, args) => {
         const target = args[args.length - 1]!;
+        if (file === "/usr/bin/codesign" && args[0] === "-dv" && signer)
+          return { stdout: "", stderr: `Identifier=com.brave.Browser\nTeamIdentifier=${signer}\n` };
         if (file === "/usr/bin/codesign" && args[0] === "--verify") {
           if (tampered) throw new Error("a sealed resource is missing or invalid");
           if (metadata.has(target)) throw new Error("Finder information not allowed");
@@ -2510,6 +2513,11 @@ describe("createNativeExternalApps", () => {
       },
     });
 
+    // Another developer's app is refused before anything in it is changed.
+    await expect(apps.launch("brave")).rejects.toThrow(/^Could not verify Brave Browser/);
+    expect(cleaned).toEqual([]);
+
+    signer = "";
     await expect(apps.launch("brave")).rejects.toThrow(/^Could not verify Brave Browser/);
     expect(spawn).not.toHaveBeenCalled();
 
