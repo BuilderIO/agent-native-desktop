@@ -17,6 +17,7 @@ import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { editorSourceById, type EditorSourceSpec } from "@agent-native/shell/editorSources";
 import { LOCAL_WEB_IDS } from "@t3tools/shared/localWebApps";
 import lock from "./hyperframes.lock.json" with { type: "json" };
+import { exportEnvironment } from "./HyperFramesExport.ts";
 import { intelMac } from "./MacToolReleases.ts";
 import pickerV1 from "../../../../agent-native/upstream/packages/mods/desktop/reviewed-t3/browser-element-picker-v1.json" with { type: "json" };
 import previousInbox from "../../../../agent-native/upstream/packages/mods/desktop/reviewed-t3/inbox-v1.json" with { type: "json" };
@@ -457,14 +458,16 @@ it.each(["hyperframes", "plannotator", "opencode"])(
     if (id === "hyperframes") {
       // A completed runtime from a separate install is reusable without starting Studio.
       const version = lock.packages[""].dependencies.hyperframes;
-      const cli = NodePath.join(
-        root,
-        "runtime",
-        intelMac ? version + "-x64" : version,
-        "node_modules/hyperframes/dist/cli.js",
-      );
-      await NodeFSP.mkdir(NodePath.dirname(cli), { recursive: true });
+      const runtime = NodePath.join(root, "runtime", intelMac ? version + "-x64" : version);
+      const dist = NodePath.join(runtime, "node_modules/hyperframes/dist");
+      const cli = NodePath.join(dist, "cli.js");
+      await NodeFSP.mkdir(dist, { recursive: true });
       await NodeFSP.writeFile(cli, "kept");
+      await NodeFSP.writeFile(
+        NodePath.join(dist, "chunk-F76CP67F.js"),
+        "function createFileServer(options) { return { url: `http://localhost:${boundPort}` }; }",
+      );
+      await NodeFSP.mkdir(NodePath.dirname(exportEnvironment(runtime).HYPERFRAMES_FFMPEG_PATH));
       expect(await app.handle({ ...request, requestId: "retry" }, owner)).toEqual({ version });
       expect(await app.handle({ action: "cancelOpen", requestId: "studio" }, owner)).toEqual({
         cancelled: false,

@@ -3,6 +3,7 @@
   "private": true,
   "type": "module",
   "exports": {
+    "./previewBrowserRelease": "./src/previewBrowserRelease.ts",
     "./personalApps": "./src/personalApps.ts",
     "./storeModListings": "./src/storeModListings.ts",
     "./storeSearch": "./src/storeSearch.ts",
