@@ -48,7 +48,7 @@ export function AppPage(props: {
           <AppText className="text-center text-sm text-foreground-muted">{props.detail}</AppText>
         ) : null}
       </View>
-      {props.busy ? <ActivityIndicator /> : props.children}
+      {props.busy ? <ActivityIndicator /> : props.children ? <View>{props.children}</View> : null}
     </View>
   );
 }
