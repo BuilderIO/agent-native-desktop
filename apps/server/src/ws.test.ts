@@ -935,7 +935,10 @@ const assertPrivateHandoff = (snapshot: DesktopHandoffSnapshot, sessionId: AuthS
   assert.strictEqual(snapshot.phoneRequestError, "unavailable");
   assert.strictEqual(snapshot.customizableApps?.[0]?.id, "t3");
   assert.deepStrictEqual(snapshot.unreadablePhoneAppIds, ["notes"]);
-  assert.deepStrictEqual(snapshot.phoneRequests?.map((r) => r.requestId), [sessionId]);
+  assert.deepStrictEqual(
+    snapshot.phoneRequests?.map((r) => r.requestId),
+    [sessionId],
+  );
 };
 
 it.effect("status checks access after the desktop replies and fails closed", () =>
@@ -1012,7 +1015,7 @@ it.effect("a setting change during the first handoff check reaches the open stre
     yield* Deferred.succeed(release, undefined);
     // The first check already read the previous value. No second Mac report is coming.
     const first = yield* next;
-    const last = first.macOnly ? first : (yield* next);
+    const last = first.macOnly ? first : yield* next;
     assertRestrictedHandoff(last);
     assert.isTrue(last.macOnly);
   }).pipe(Effect.provide(Layer.fresh(layerConfigSources)), Effect.scoped),
