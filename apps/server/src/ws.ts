@@ -55,6 +55,7 @@ import {
   type AuthAccessStreamEvent,
   AuthStandardClientScopes,
   allowsPreviewTunnel,
+  DESKTOP_HANDOFF_WS_METHODS,
   DesktopHandoffError,
   type DesktopHandoffSnapshot,
   AuthOrchestrationOperateScope,
@@ -1312,6 +1313,9 @@ const MOD_IDEA_WS_RPC_TAGS = [
 ] as const;
 export const ModIdeaWsRpcGroup = pickServerWsRpcGroup(MOD_IDEA_WS_RPC_TAGS);
 
+const DESKTOP_HANDOFF_WS_RPC_TAGS = Object.values(DESKTOP_HANDOFF_WS_METHODS);
+export const DesktopHandoffWsRpcGroup = pickServerWsRpcGroup(DESKTOP_HANDOFF_WS_RPC_TAGS);
+
 const EXTRACTED_WS_RPC_TAGS = new Set<string>([
   ...SERVER_CONFIG_WS_RPC_TAGS,
   ...SERVER_LIFECYCLE_TELEMETRY_WS_RPC_TAGS,
@@ -1321,6 +1325,7 @@ const EXTRACTED_WS_RPC_TAGS = new Set<string>([
   ...VCS_STATUS_AND_WORKSPACE_WS_RPC_TAGS,
   ...TERMINAL_WS_RPC_TAGS,
   ...MOD_IDEA_WS_RPC_TAGS,
+  ...DESKTOP_HANDOFF_WS_RPC_TAGS,
 ]);
 type ExtractedWsRpcTag =
   | (typeof SERVER_CONFIG_WS_RPC_TAGS)[number]
@@ -1330,7 +1335,8 @@ type ExtractedWsRpcTag =
   | (typeof ORCHESTRATION_DISPATCH_WS_RPC_TAGS)[number]
   | (typeof VCS_STATUS_AND_WORKSPACE_WS_RPC_TAGS)[number]
   | (typeof TERMINAL_WS_RPC_TAGS)[number]
-  | (typeof MOD_IDEA_WS_RPC_TAGS)[number];
+  | (typeof MOD_IDEA_WS_RPC_TAGS)[number]
+  | (typeof DESKTOP_HANDOFF_WS_RPC_TAGS)[number];
 type RemainingWsRpc = Exclude<ServerWsRpc, { readonly _tag: ExtractedWsRpcTag }>;
 
 // RpcGroup.toLayer derives each handler's requirements by scanning every RPC in
@@ -3437,6 +3443,81 @@ export const layerModIdeaWsRpc = (currentSession: EnvironmentAuth.AuthenticatedS
     }),
   );
 
+export const layerDesktopHandoffWsRpc = (currentSession: EnvironmentAuth.AuthenticatedSession) =>
+  DesktopHandoffWsRpcGroup.toLayer(
+    Effect.gen(function* () {
+      const serverSettings = yield* ServerSettings.ServerSettingsService;
+      const serverAuth = yield* EnvironmentAuth.EnvironmentAuth;
+      const desktopHandoff = yield* DesktopHandoffService.DesktopHandoffService;
+      const currentSessionId = currentSession.sessionId;
+      const missingAppScope = AuthStandardClientScopes.find(
+        (scope) => !currentSession.scopes.includes(scope),
+      );
+      const visibleHandoff = (snapshot: DesktopHandoffSnapshot, requests = false) => {
+        const {
+          phoneApps,
+          phoneMods: _mods,
+          phoneRequests: _requests,
+          phoneRequestError: _error,
+          unreadablePhoneAppIds,
+          customizableApps,
+          ...publicFields
+        } = snapshot;
+        if (missingAppScope) return requests ? { ...publicFields, macOnly: true } : publicFields;
+        if (requests) return snapshot;
+        return {
+          ...publicFields,
+          unreadablePhoneAppIds,
+          customizableApps,
+          phoneApps: phoneApps?.map((app) =>
+            app.id === "t3" || app.id === "posthog" ? app : { ...app, canEdit: false },
+          ),
+        } as DesktopHandoffSnapshot;
+      };
+      const phoneAppAccess = Effect.gen(function* () {
+        if (missingAppScope) return yield* rpcAuthorizationError(missingAppScope);
+        const enabled = yield* serverSettings.getSettings.pipe(
+          Effect.map((settings) =>
+            allowsPreviewTunnel({ settings, managedPolicy: serverSettings.managedPolicy }),
+          ),
+          Effect.orElseSucceed(() => false),
+        );
+        const active = yield* serverAuth.listSessions().pipe(Effect.orElseSucceed(() => []));
+        if (
+          !active.some(
+            (s) =>
+              s.sessionId === currentSessionId &&
+              AuthStandardClientScopes.every((scope) => s.scopes.includes(scope)),
+          ) ||
+          !enabled
+        )
+          return yield* new DesktopHandoffError({ reason: "unavailable" });
+      });
+
+      return DesktopHandoffWsRpcGroup.of({
+        [WS_METHODS.desktopHandoffPhoneRequest]: (input) =>
+          Effect.andThen(phoneAppAccess, () =>
+            desktopHandoff.phoneRequest(input, currentSessionId),
+          ),
+        [WS_METHODS.desktopHandoffEditApp]: (input) =>
+          Effect.andThen(phoneAppAccess, () => desktopHandoff.editApp(input, currentSessionId)),
+        [WS_METHODS.desktopHandoffOpenApp]: (input) =>
+          Effect.andThen(phoneAppAccess, () => desktopHandoff.openApp(input, currentSessionId)),
+        [WS_METHODS.desktopHandoffCloseApp]: (input) =>
+          Effect.andThen(phoneAppAccess, () => desktopHandoff.closeApp(input, currentSessionId)),
+        [WS_METHODS.desktopHandoffGetStatus]: () =>
+          desktopHandoff.getStatus.pipe(Effect.map(visibleHandoff)),
+        [WS_METHODS.desktopHandoffSubscribe]: ({ requests }) =>
+          desktopHandoff
+            .subscribe(currentSessionId)
+            .pipe(Stream.map((snapshot) => visibleHandoff(snapshot, requests))),
+        [WS_METHODS.desktopHandoffGetReview]: (input) => desktopHandoff.getReview(input),
+        [WS_METHODS.desktopHandoffRequest]: (input) => desktopHandoff.request(input),
+        [WS_METHODS.desktopHandoffCancel]: (input) => desktopHandoff.cancel(input),
+      });
+    }),
+  );
+
 const layerWsRpc = (
   currentSession: EnvironmentAuth.AuthenticatedSession,
   clientAnalyticsProps: Readonly<Record<string, unknown>>,
@@ -3462,33 +3543,10 @@ const layerWsRpc = (
     layerVcsStatusAndWorkspaceWsRpc,
     layerTerminalWsRpc,
     layerModIdeaWsRpc(currentSession),
+    layerDesktopHandoffWsRpc(currentSession),
     Layer.effectContext(
       Effect.gen(function* () {
         const currentSessionId = currentSession.sessionId;
-        const missingAppScope = AuthStandardClientScopes.find(
-          (scope) => !currentSession.scopes.includes(scope),
-        );
-        const visibleHandoff = (snapshot: DesktopHandoffSnapshot, requests = false) => {
-          const {
-            phoneApps,
-            phoneMods: _mods,
-            phoneRequests: _requests,
-            phoneRequestError: _error,
-            unreadablePhoneAppIds,
-            customizableApps,
-            ...publicFields
-          } = snapshot;
-          if (missingAppScope) return requests ? { ...publicFields, macOnly: true } : publicFields;
-          if (requests) return snapshot;
-          return {
-            ...publicFields,
-            unreadablePhoneAppIds,
-            customizableApps,
-            phoneApps: phoneApps?.map((app) =>
-              app.id === "t3" || app.id === "posthog" ? app : { ...app, canEdit: false },
-            ),
-          } as DesktopHandoffSnapshot;
-        };
         const sql = yield* SqlClient.SqlClient;
         const threadManagement = yield* ThreadManagementService.ThreadManagementService;
         const intakeContext = yield* Effect.context<
@@ -3592,26 +3650,6 @@ const layerWsRpc = (
         const agentNativeApps = yield* AgentNativeApps.AgentNativeApps;
         const actionReceipts = yield* ActionReceipts.ActionReceipts;
         const customApps = yield* CustomApps.CustomApps;
-        const desktopHandoff = yield* DesktopHandoffService.DesktopHandoffService;
-        const phoneAppAccess = Effect.gen(function* () {
-          if (missingAppScope) return yield* rpcAuthorizationError(missingAppScope);
-          const enabled = yield* serverSettings.getSettings.pipe(
-            Effect.map((settings) =>
-              allowsPreviewTunnel({ settings, managedPolicy: serverSettings.managedPolicy }),
-            ),
-            Effect.orElseSucceed(() => false),
-          );
-          const active = yield* serverAuth.listSessions().pipe(Effect.orElseSucceed(() => []));
-          if (
-            !active.some(
-              (s) =>
-                s.sessionId === currentSessionId &&
-                AuthStandardClientScopes.every((scope) => s.scopes.includes(scope)),
-            ) ||
-            !enabled
-          )
-            return yield* new DesktopHandoffError({ reason: "unavailable" });
-        });
         const peerThreadRelay = yield* PeerThreadRelay.PeerThreadRelay;
         const peerClientPairing = yield* PeerClientPairing.PeerClientPairing;
         const threadHandoff = yield* ThreadHandoff.ThreadHandoff;
@@ -4458,25 +4496,6 @@ const layerWsRpc = (
             customApps.restoreCheckpoint(appId, checkpointId),
           [WS_METHODS.customAppsGithubAuth]: () => customApps.githubAuth,
           [WS_METHODS.customAppsGithubSignIn]: () => customApps.githubSignIn,
-          [WS_METHODS.desktopHandoffPhoneRequest]: (input) =>
-            Effect.andThen(phoneAppAccess, () =>
-              desktopHandoff.phoneRequest(input, currentSessionId),
-            ),
-          [WS_METHODS.desktopHandoffEditApp]: (input) =>
-            Effect.andThen(phoneAppAccess, () => desktopHandoff.editApp(input, currentSessionId)),
-          [WS_METHODS.desktopHandoffOpenApp]: (input) =>
-            Effect.andThen(phoneAppAccess, () => desktopHandoff.openApp(input, currentSessionId)),
-          [WS_METHODS.desktopHandoffCloseApp]: (input) =>
-            Effect.andThen(phoneAppAccess, () => desktopHandoff.closeApp(input, currentSessionId)),
-          [WS_METHODS.desktopHandoffGetStatus]: () =>
-            desktopHandoff.getStatus.pipe(Effect.map(visibleHandoff)),
-          [WS_METHODS.desktopHandoffSubscribe]: ({ requests }) =>
-            desktopHandoff
-              .subscribe(currentSessionId)
-              .pipe(Stream.map((snapshot) => visibleHandoff(snapshot, requests))),
-          [WS_METHODS.desktopHandoffGetReview]: (input) => desktopHandoff.getReview(input),
-          [WS_METHODS.desktopHandoffRequest]: (input) => desktopHandoff.request(input),
-          [WS_METHODS.desktopHandoffCancel]: (input) => desktopHandoff.cancel(input),
           [WS_METHODS.appActionApprovalsList]: (input) =>
             serverEnvironment.getEnvironmentId.pipe(
               Effect.flatMap((environmentId) =>
