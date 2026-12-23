@@ -260,9 +260,15 @@ export const hiddenFromOutsideClients = (): boolean => {
 export function allowsCanvasTool(name: string) {
   const fiber = Fiber.getCurrent();
   const scope = fiber && Context.getOrUndefined(fiber.context, McpInvocationContext);
-  return !scope?.thread || !isCanvasDiscussion(scope.thread.threadId) ||
-    name === "agent_native_read_elements" || name === "agent_native_edit_selection" ||
-    name === "agent_native_update_elements" || name === "tool_search" || name === "tool_call";
+  return (
+    !scope?.thread ||
+    !isCanvasDiscussion(scope.thread.threadId) ||
+    name === "agent_native_read_elements" ||
+    name === "agent_native_edit_selection" ||
+    name === "agent_native_update_elements" ||
+    name === "tool_search" ||
+    name === "tool_call"
+  );
 }
 
 export const mainAssistantOnly = (): boolean => {

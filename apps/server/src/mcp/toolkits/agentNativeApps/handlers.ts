@@ -995,18 +995,27 @@ const editCanvas = Effect.fn("AgentNativeApps.editCanvas")(function* (
   let canvasRunId;
   if (isCanvasDiscussion(scope.thread.threadId)) {
     const { operation, ...args } = input;
-    const tool = operation === "readElements" ? "agent_native_read_elements"
-      : operation === "editSelection" ? "agent_native_edit_selection"
-      : operation === "updateElements" ? "agent_native_update_elements" : undefined;
+    const tool =
+      operation === "readElements"
+        ? "agent_native_read_elements"
+        : operation === "editSelection"
+          ? "agent_native_edit_selection"
+          : operation === "updateElements"
+            ? "agent_native_update_elements"
+            : undefined;
     if (tool) {
       const grants = yield* TurnGrants.TurnGrants;
-      canvasRunId = yield* grants.canvasRun(scope, {
-        metadata: yield* McpInvocationContext.toolRequestMetadata,
-        arguments: args,
-        decodeArguments: Schema.decodeUnknownOption(
-          Schema.toCodecJson(AgentNativeAppsToolkit.tools[tool].parametersSchema),
-        ),
-      }, tool);
+      canvasRunId = yield* grants.canvasRun(
+        scope,
+        {
+          metadata: yield* McpInvocationContext.toolRequestMetadata,
+          arguments: args,
+          decodeArguments: Schema.decodeUnknownOption(
+            Schema.toCodecJson(AgentNativeAppsToolkit.tools[tool].parametersSchema),
+          ),
+        },
+        tool,
+      );
     }
     if (!canvasRunId)
       return yield* new OrchestratorMcpFailure({
@@ -1055,10 +1064,13 @@ function canvasEditResult(
 ) {
   if (result?.applied === true) return { applied: true, message: success };
   const reason = createReason(result);
-  if (reason === "post-timeout") return {
-    applied: false, reason,
-    message: "The editor did not confirm the edit. The result is unknown. Do not retry or claim the document is unchanged.",
-  };
+  if (reason === "post-timeout")
+    return {
+      applied: false,
+      reason,
+      message:
+        "The editor did not confirm the edit. The result is unknown. Do not retry or claim the document is unchanged.",
+    };
   if (reason === "grant-expired" || reason === "grant-revoked") {
     const cause =
       reason === "grant-expired"

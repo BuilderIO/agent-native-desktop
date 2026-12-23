@@ -49,9 +49,12 @@ const decodePiCall = Schema.decodeUnknownOption(
   }),
 );
 
-const decodeWrappedCall = Schema.decodeUnknownOption(Schema.Struct({
-  name: Schema.String, arguments: Schema.optional(Schema.Record(Schema.String, Schema.Unknown)),
-}));
+const decodeWrappedCall = Schema.decodeUnknownOption(
+  Schema.Struct({
+    name: Schema.String,
+    arguments: Schema.optional(Schema.Record(Schema.String, Schema.Unknown)),
+  }),
+);
 
 const callIdentity = (metadata: unknown) => {
   const identities = [
@@ -85,7 +88,10 @@ export class TurnGrants extends Context.Service<
     readonly canvasRun: (
       invocation: McpInvocationScope,
       toolCall: HostedAppInvocation,
-      tool: "agent_native_read_elements" | "agent_native_edit_selection" | "agent_native_update_elements",
+      tool:
+        | "agent_native_read_elements"
+        | "agent_native_edit_selection"
+        | "agent_native_update_elements",
     ) => Effect.Effect<RunId | undefined>;
     readonly prepare: (
       invocation: McpInvocationScope,
@@ -232,7 +238,8 @@ const make = Effect.gen(function* () {
             message.runId === run.id &&
             message.role === "user" &&
             (canvas
-              ? message.createdBy === "system" && message.creationSource === "server" &&
+              ? message.createdBy === "system" &&
+                message.creationSource === "server" &&
                 message.id.startsWith(`assistant-discussion-mention:${run.threadId}:`)
               : message.createdBy === "user" &&
                 (message.creationSource === "web" || message.creationSource === "mobile")) &&
@@ -319,9 +326,11 @@ const make = Effect.gen(function* () {
         if (matches.length === 0) return;
         const item = matches[0]!;
         const prefix = identity.driver === "codex" ? "t3-code." : "mcp__t3-code__";
-        const wrapped = canvasTool && item.type === "dynamic_tool" && item.toolName === prefix + "tool_call";
+        const wrapped =
+          canvasTool && item.type === "dynamic_tool" && item.toolName === prefix + "tool_call";
         const envelope = wrapped ? decodeWrappedCall(item.input) : undefined;
-        if (envelope && (Option.isNone(envelope) || envelope.value.name !== canvasTool)) return false;
+        if (envelope && (Option.isNone(envelope) || envelope.value.name !== canvasTool))
+          return false;
         if (
           matches.length !== 1 ||
           item.threadId !== caller.threadId ||
@@ -334,11 +343,18 @@ const make = Effect.gen(function* () {
           item.toolName !==
             (canvasTool
               ? prefix + (wrapped ? "tool_call" : canvasTool)
-              : identity.driver === "codex" ? CODEX_APP_CALL_TOOL : MCP_APP_CALL_TOOL) ||
-          Option.match(toolCall.decodeArguments(envelope && Option.isSome(envelope) ? envelope.value.arguments ?? {} : item.input), {
-            onNone: () => true,
-            onSome: (input) => stableStringify(input) !== expectedInput,
-          })
+              : identity.driver === "codex"
+                ? CODEX_APP_CALL_TOOL
+                : MCP_APP_CALL_TOOL) ||
+          Option.match(
+            toolCall.decodeArguments(
+              envelope && Option.isSome(envelope) ? (envelope.value.arguments ?? {}) : item.input,
+            ),
+            {
+              onNone: () => true,
+              onSome: (input) => stableStringify(input) !== expectedInput,
+            },
+          )
         )
           return false;
         return {
@@ -514,8 +530,11 @@ const make = Effect.gen(function* () {
     Effect.orElseSucceed(() => undefined),
   );
   const canvasRun: TurnGrants["Service"]["canvasRun"] = Effect.fn("TurnGrants.canvasRun")(
-    function* (invocation: McpInvocationScope, call: HostedAppInvocation,
-      tool: Parameters<TurnGrants["Service"]["canvasRun"]>[2]) {
+    function* (
+      invocation: McpInvocationScope,
+      call: HostedAppInvocation,
+      tool: Parameters<TurnGrants["Service"]["canvasRun"]>[2],
+    ) {
       const proof = yield* originatingInvocation(invocation, call, tool);
       if (!proof || !(yield* proof.validate)) return;
       return yield* currentTurn(proof.invocation, proof.runtimeSessionId, true);

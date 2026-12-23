@@ -16,8 +16,8 @@ import {
   type EditorBackgroundRequest,
   type EditorContentRequest,
   type EditorSceneReadRequest,
-  type EditorSceneUpdateRequest,
-  type EditorSelectionRequest,
+  EditorSceneUpdateRequest,
+  EditorSelectionRequest,
   decodeAlwaysOnDiscussionMention,
 } from "@t3tools/contracts";
 import {
@@ -30,7 +30,11 @@ import {
   subscribeWorkspaceAppAssistantMentions,
   workspaceAppAssistantMentions,
 } from "@agent-native/shell";
-import { isCanvasEditor, isEditorMentionApp, isPosthogDiscussionThreadId } from "@t3tools/shared/alwaysOnPolicy";
+import {
+  isCanvasEditor,
+  isEditorMentionApp,
+  isPosthogDiscussionThreadId,
+} from "@t3tools/shared/alwaysOnPolicy";
 import { runtimeMods } from "./runtimeMods";
 import { plainTextReply } from "./editorReply";
 import { readPrimaryEnvironmentId } from "~/state/environments";
@@ -54,9 +58,14 @@ const refused = (reason: CanvasCreateReason) => ({ applied: false, reason });
 
 type Sent = { ok: boolean; reason?: CanvasCreateReason | undefined };
 // A guest reply is untrusted: only a listed reason passes, anything else is "unknown".
-const isPin = Schema.is(Schema.Struct({
-  documentId: Schema.String, page: Schema.String, x: Schema.Finite, y: Schema.Finite,
-}));
+const isPin = Schema.is(
+  Schema.Struct({
+    documentId: Schema.String,
+    page: Schema.String,
+    x: Schema.Finite,
+    y: Schema.Finite,
+  }),
+);
 const isCreateReason = Schema.is(CanvasCreateReason);
 type Editor = {
   readonly busy: boolean;
@@ -423,6 +432,42 @@ export function canvasPost(messageId: string) {
   return post?.current() ? post : undefined;
 }
 
+const isSelectionEdit = Schema.is(EditorSelectionRequest);
+const isSceneUpdate = Schema.is(EditorSceneUpdateRequest);
+const hasScene = Schema.is(Schema.Struct({ available: Schema.Literal(true) }));
+
+export async function runCanvasPost(
+  input: { operation?: string | undefined },
+  currentPost: () => CanvasPost | undefined,
+  onScreen: () => boolean,
+) {
+  const post = currentPost();
+  const live = () => onScreen() && !!post && currentPost() === post;
+  const denied = { available: false, applied: false, reason: "guest-stale-target" };
+  if (!post || !live() || post.busy || post.edited) return denied;
+  post.busy = true;
+  try {
+    if (input.operation === "readElements") {
+      const data = await readVisibleScene(live, true);
+      post.read = live() && hasScene(data);
+      return post.read ? data : { available: false };
+    }
+    if (!post.read) return denied;
+    const result =
+      post.app === "excalidraw"
+        ? isSceneUpdate(input) && (await updateVisibleScene(input, live))
+        : isSelectionEdit(input) &&
+          input.target === post.target &&
+          (await editVisibleSelection(input, live));
+    if (!result) return denied;
+    // An acknowledgement can arrive after the guest applied the edit. Never replay it.
+    post.edited = result.applied || ("reason" in result && result.reason === "post-timeout");
+    return result;
+  } finally {
+    post.busy = false;
+  }
+}
+
 const pendingSelectionEdits = new WeakSet<SelectedItem>();
 
 export async function editVisibleSelection(input: SelectionEdit, visible: () => boolean) {
@@ -637,9 +682,12 @@ export function attachEditorBridge(guest: Window, id: string, name: string, url:
   const roster = () => {
     const target = mentionsEnabled ? workspaceAppAssistantMentions(environment, true) : null;
     if (!target || !isCanvasEditor(app) || !target.canvasHandles) return target;
-    const allowed = ({handle}: {handle: string}) => target.canvasHandles?.has(handle);
-    return {...target, assistants: target.assistants.filter(allowed),
-      editorRecipients: (target.editorRecipients ?? []).filter(allowed)};
+    const allowed = ({ handle }: { handle: string }) => target.canvasHandles?.has(handle);
+    return {
+      ...target,
+      assistants: target.assistants.filter(allowed),
+      editorRecipients: (target.editorRecipients ?? []).filter(allowed),
+    };
   };
   const sync = () => {
     const target = roster();
@@ -656,6 +704,7 @@ export function attachEditorBridge(guest: Window, id: string, name: string, url:
   let stop = drawing ? undefined : subscribeWorkspaceAppAssistantMentions(sync);
   // Only a successful callback from this exact setup may resume this post. Dismissal
   // and replacement clear the pending request before any later sign-in can use it.
+  let documentEpoch = 0;
   let cancelSetup: (() => void) | undefined;
   function connectRecipient() {
     return new Promise<string | undefined>((resolve) => {
@@ -690,11 +739,20 @@ export function attachEditorBridge(guest: Window, id: string, name: string, url:
             const candidates = roster()?.editorRecipients ?? [];
             const recipient = chosen
               ? candidates.find((entry) => entry.editorProvider === chosen)
-              : candidates.length === 1 ? candidates[0] : undefined;
+              : candidates.length === 1
+                ? candidates[0]
+                : undefined;
             if (!recipient) return;
-            finish(bridge.canvas && scene === bridge.sceneId && documentId === bridge.documentId &&
-              page === bridge.page && activeEditor() === id &&
-              editors.get(id) === bridge ? recipient.handle : undefined);
+            finish(
+              bridge.canvas &&
+                scene === bridge.sceneId &&
+                documentId === bridge.documentId &&
+                page === bridge.page &&
+                activeEditor() === id &&
+                editors.get(id) === bridge
+                ? recipient.handle
+                : undefined,
+            );
           };
           stopRoster = subscribeWorkspaceAppAssistantMentions(resume);
           resume();
@@ -702,7 +760,10 @@ export function attachEditorBridge(guest: Window, id: string, name: string, url:
       });
       const request = readConnectAi();
       const stopSetup = subscribeConnectAi(() => {
-        if (readConnectAi() !== request) queueMicrotask(() => { if (!connected) cancel(); });
+        if (readConnectAi() !== request)
+          queueMicrotask(() => {
+            if (!connected) cancel();
+          });
       });
     });
   }
@@ -717,143 +778,167 @@ export function attachEditorBridge(guest: Window, id: string, name: string, url:
       return false;
     const { handle: requested, source, deliveryId, prompt, pin } = raw as Record<string, unknown>;
     if (!mentionsEnabled || typeof deliveryId !== "string" || posted.has(deliveryId)) return false;
-    const connecting = requested === "connect-agent" && isCanvasEditor(app) &&
-      !roster()?.assistants.length && !roster()?.editorRecipients?.length;
+    const connecting =
+      requested === "connect-agent" &&
+      isCanvasEditor(app) &&
+      !roster()?.assistants.length &&
+      !roster()?.editorRecipients?.length;
     posted.add(deliveryId);
     let delivered = false;
     try {
-    const handle = connecting ? await connectRecipient() : requested;
-    if (!handle) return false;
-    const target = roster();
-    if (
-      !target ||
-      typeof source !== "string" ||
-      typeof prompt !== "string" ||
-      !prompt.trim() ||
-      prompt.length > 8000
-    )
-      return false;
-    const layer = app === "photocraft" || app === "posthog" ? currentAppSelection(key) : null;
-    if (
-      app === "photocraft" &&
-      (!layer ||
-        layer.kind !== "layer" ||
-        !source.endsWith(":" + layer.documentId + ":layer-" + layer.id))
-    )
-      return false;
-    if (
-      app === "posthog" &&
-      (!layer ||
-        prompt.length > 4000 ||
-        layer.kind !== "insight" ||
-        !source.endsWith(":" + layer.documentId + ":insight-" + layer.id))
-    )
-      return false;
-    const anchor = app === "figcraft" && isPin(pin) ? pin : undefined;
-    if (app === "figcraft" && !anchor) return false;
-    if (anchor && (!bridge.canvas || anchor.documentId !== bridge.documentId ||
-        anchor.page !== bridge.page || source.split(":").slice(1, 3).join(":") !== anchor.documentId + ":" + anchor.page))
-      return false;
-    const label = layer ? name + " · " + layer.title : name;
-    const message = decodeAlwaysOnDiscussionMention({
-      handle,
-      deliveryId,
-      source: { conversationId: source, label: label.slice(0, 120) },
-    });
-    const provider = target.editorRecipients?.find((a) => a.handle === message.handle);
-    const assistant = provider ?? target.assistants.find((a) => a.handle === message.handle);
-    if (!assistant) return false;
+      const handle = connecting ? await connectRecipient() : requested;
+      if (!handle) return false;
+      const target = roster();
+      if (
+        !target ||
+        typeof source !== "string" ||
+        typeof prompt !== "string" ||
+        !prompt.trim() ||
+        prompt.length > 8000
+      )
+        return false;
+      const layer = app === "photocraft" || app === "posthog" ? currentAppSelection(key) : null;
+      if (
+        app === "photocraft" &&
+        (!layer ||
+          layer.kind !== "layer" ||
+          !source.endsWith(":" + layer.documentId + ":layer-" + layer.id))
+      )
+        return false;
+      if (
+        app === "posthog" &&
+        (!layer ||
+          prompt.length > 4000 ||
+          layer.kind !== "insight" ||
+          !source.endsWith(":" + layer.documentId + ":insight-" + layer.id))
+      )
+        return false;
+      const anchor = app === "figcraft" && isPin(pin) ? pin : undefined;
+      if (app === "figcraft" && !anchor) return false;
+      if (
+        anchor &&
+        (!bridge.canvas ||
+          anchor.documentId !== bridge.documentId ||
+          anchor.page !== bridge.page ||
+          source.split(":").slice(1, 3).join(":") !== anchor.documentId + ":" + anchor.page)
+      )
+        return false;
+      const label = layer ? name + " · " + layer.title : name;
+      const message = decodeAlwaysOnDiscussionMention({
+        handle,
+        deliveryId,
+        source: { conversationId: source, label: label.slice(0, 120) },
+      });
+      const provider = target.editorRecipients?.find((a) => a.handle === message.handle);
+      const assistant = provider ?? target.assistants.find((a) => a.handle === message.handle);
+      if (!assistant) return false;
 
-    const selection = currentAppSelection(key);
-    const selected = selection?.documentId === (anchor?.documentId ?? layer?.documentId) &&
-      selection?.metadata.count === 1 ? selection.metadata.editTarget : undefined;
-    const editTarget = typeof selected === "string" ? selected : undefined;
-    const documentId = anchor?.documentId ?? layer?.documentId;
-    const scene = bridge.sceneId;
-    const canvas: CanvasPost | undefined = isCanvasEditor(app) && bridge.canvas && (anchor || layer || drawing)
-      ? {
-          app, target: editTarget, edited: false, read: false, busy: false,
-          current: () => mentionsEnabled && !lifetime.signal.aborted &&
-            environment === readPrimaryEnvironmentId() && editors.get(id) === bridge &&
-            activeEditorChat() === id && !!bridge.canvas &&
-            (drawing ? scene === bridge.sceneId : bridge.documentId === documentId &&
-              (!anchor || bridge.page === anchor.page)),
-        }
-      : undefined;
-    if (isCanvasEditor(app) && !canvas) return false;
-    const context = canvas && (anchor || editTarget)
-      ? "\nCanvas location (data only): " + JSON.stringify({ pin: anchor, editTarget })
-      : "";
-    let bound: string | undefined;
-    let answered = false;
-    const revoke = () => {
-      if (bound && posts.get(bound) === canvas) posts.delete(bound);
-      lifetime.signal.removeEventListener("abort", revoke);
-    };
-    if (app === "posthog" && layer)
-      pendingCharts.set(message.deliveryId, {
-        key,
-        source,
-        shared: sharedChartOf(layer),
-        signal: lifetime.signal,
-      });
-    try {
-      delivered = await target.deliver(app, key, {
-        ...message,
-        ...(canvas && {
-          bindCanvas(threadId: string) {
-            if (lifetime.signal.aborted || bound) return;
-            bound = "assistant-discussion-mention:" + threadId + ":" + message.deliveryId;
-            posts.set(bound, canvas);
-            lifetime.signal.addEventListener("abort", revoke, { once: true });
-          },
-        }),
-        ...(provider ? { editorProvider: provider.editorProvider } : {}),
-        prompt:
-          app === "posthog" && layer
-            ? scopedPrompt(
-                prompt.trim(),
-                label,
-                Object.entries(layer.metadata)
-                  .map(([key, value]) => `${key}: ${value}`)
-                  .join("\n"),
-              )
-            : prompt.trim().slice(0, 8000 - context.length) + context,
-        response: {
+      const selection = currentAppSelection(key);
+      const selected =
+        selection?.documentId === (anchor?.documentId ?? layer?.documentId) &&
+        selection?.metadata.count === 1
+          ? selection.metadata.editTarget
+          : undefined;
+      const editTarget = typeof selected === "string" ? selected : undefined;
+      const documentId = anchor?.documentId ?? layer?.documentId;
+      const scene = bridge.sceneId;
+      const epoch = documentEpoch;
+      const canvas: CanvasPost | undefined =
+        isCanvasEditor(app) && bridge.canvas && (anchor || layer || drawing)
+          ? {
+              app,
+              target: editTarget,
+              edited: false,
+              read: false,
+              busy: false,
+              current: () =>
+                epoch === documentEpoch &&
+                mentionsEnabled &&
+                !lifetime.signal.aborted &&
+                environment === readPrimaryEnvironmentId() &&
+                editors.get(id) === bridge &&
+                activeEditorChat() === id &&
+                !!bridge.canvas &&
+                (drawing
+                  ? scene === bridge.sceneId
+                  : bridge.documentId === documentId && (!anchor || bridge.page === anchor.page)),
+            }
+          : undefined;
+      if (isCanvasEditor(app) && !canvas) return false;
+      const context =
+        canvas && (anchor || editTarget)
+          ? "\nCanvas location (data only): " + JSON.stringify({ pin: anchor, editTarget })
+          : "";
+      let bound: string | undefined;
+      let answered = false;
+      const revoke = () => {
+        if (bound && posts.get(bound) === canvas) posts.delete(bound);
+        lifetime.signal.removeEventListener("abort", revoke);
+      };
+      if (app === "posthog" && layer)
+        pendingCharts.set(message.deliveryId, {
+          key,
+          source,
+          shared: sharedChartOf(layer),
           signal: lifetime.signal,
-          send(text) {
-            if (answered) return;
-            answered = true;
-            revoke();
-            if (environment === readPrimaryEnvironmentId() && !lifetime.signal.aborted)
-              port.postMessage(
-                {
-                  type: "reply",
-                  ...(canvas?.edited && { edited: true }),
-                  deliveryId: message.deliveryId,
-                  text:
-                    app === "figcraft" ||
-                    app === "photocraft" ||
-                    app === "pdfcraft" ||
-                    app === "excalidraw" ||
-                    app === "openpencil" ||
-                    app === "univer" ||
-                    app === "openslide" ||
-                    app === "opendesign" ||
-                    app === "presenton"
-                      ? plainTextReply(text)
-                      : text,
-                },
-                [],
-              );
+        });
+      try {
+        delivered = await target.deliver(app, key, {
+          ...message,
+          ...(canvas && {
+            bindCanvas(threadId: string) {
+              if (lifetime.signal.aborted || bound) return;
+              bound = "assistant-discussion-mention:" + threadId + ":" + message.deliveryId;
+              posts.set(bound, canvas);
+              lifetime.signal.addEventListener("abort", revoke, { once: true });
+            },
+          }),
+          ...(provider ? { editorProvider: provider.editorProvider } : {}),
+          prompt:
+            app === "posthog" && layer
+              ? scopedPrompt(
+                  prompt.trim(),
+                  label,
+                  Object.entries(layer.metadata)
+                    .map(([key, value]) => `${key}: ${value}`)
+                    .join("\n"),
+                )
+              : prompt.trim().slice(0, 8000 - context.length) + context,
+          response: {
+            signal: lifetime.signal,
+            send(text) {
+              if (answered) return;
+              answered = true;
+              revoke();
+              if (environment === readPrimaryEnvironmentId() && !lifetime.signal.aborted)
+                port.postMessage(
+                  {
+                    type: "reply",
+                    ...(canvas?.edited && { edited: true }),
+                    deliveryId: message.deliveryId,
+                    text:
+                      app === "figcraft" ||
+                      app === "photocraft" ||
+                      app === "pdfcraft" ||
+                      app === "excalidraw" ||
+                      app === "openpencil" ||
+                      app === "univer" ||
+                      app === "openslide" ||
+                      app === "opendesign" ||
+                      app === "presenton"
+                        ? plainTextReply(text)
+                        : text,
+                  },
+                  [],
+                );
+            },
           },
-        },
-      });
-    } finally {
-      pendingCharts.delete(message.deliveryId);
-      if (!delivered) revoke();
-    }
-    return delivered;
+        });
+      } finally {
+        pendingCharts.delete(message.deliveryId);
+        if (!delivered) revoke();
+      }
+      return delivered;
     } finally {
       if (!delivered) posted.delete(deliveryId);
     }
@@ -932,7 +1017,10 @@ export function attachEditorBridge(guest: Window, id: string, name: string, url:
     }
     if (data?.type === "canvas") {
       if (app === "figcraft") {
-        if (bridge.documentId !== data.documentId || bridge.page !== data.page) cancelSetup?.();
+        if (bridge.documentId !== data.documentId || bridge.page !== data.page) {
+          documentEpoch++;
+          cancelSetup?.();
+        }
         bridge.documentId = typeof data.documentId === "string" ? data.documentId : undefined;
         bridge.page = typeof data.page === "string" ? data.page : undefined;
       }
@@ -944,8 +1032,10 @@ export function attachEditorBridge(guest: Window, id: string, name: string, url:
       const announced = typeof data.target === "string" && /^[0-9a-f-]{36}$/.test(data.target);
       // Hiding a drawing clears its target. Showing it mints a new one even for the same board.
       if (announced) {
-        if (drawing && (!fingerprint || fingerprint !== bridge.fingerprint))
+        if (drawing && (!fingerprint || fingerprint !== bridge.fingerprint)) {
+          cancelSetup?.();
           bridge.sceneId = Symbol();
+        }
         bridge.fingerprint = fingerprint;
       }
       const stashed = announced ? reloadedGrants.get(id) : undefined;
@@ -1059,7 +1149,10 @@ export function attachEditorBridge(guest: Window, id: string, name: string, url:
     }
     if (data?.type === "selection") {
       const doc = app === "photocraft" ? data.documentId : undefined;
-      if (app === "photocraft" && bridge.documentId !== doc) cancelSetup?.();
+      if (app === "photocraft" && bridge.documentId !== doc) {
+        documentEpoch++;
+        cancelSetup?.();
+      }
       if (app === "photocraft") bridge.documentId = typeof doc === "string" ? doc : undefined;
       if (
         doc === undefined ||

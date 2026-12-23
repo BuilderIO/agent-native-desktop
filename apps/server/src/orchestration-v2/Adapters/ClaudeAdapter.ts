@@ -3262,14 +3262,15 @@ export function claudeMcpQueryOverrides(input: {
   readonly sdkSettings?: ClaudeSdkSettings;
 } {
   const session = input.mcpSession;
+  const isolated = input.canvas || input.desktopSmoke;
   const posthog =
-    input.posthogMcpUrl === undefined || input.desktopSmoke
+    input.posthogMcpUrl === undefined || isolated
       ? {}
       : { [POSTHOG_MCP_SERVER]: { type: "http" as const, url: input.posthogMcpUrl } };
   if (session === undefined) {
     return {
       ...(input.allowedTools === undefined ? {} : { allowedTools: input.allowedTools }),
-      ...(input.desktopSmoke ? { strictMcpConfig: true, mcpServers: {} } : {}),
+      ...(isolated ? { strictMcpConfig: true, mcpServers: {} } : {}),
       ...(Object.keys(posthog).length === 0 ? {} : { mcpServers: posthog }),
     };
   }
@@ -3293,7 +3294,7 @@ export function claudeMcpQueryOverrides(input: {
         timeout: CLAUDE_T3_MCP_TOOL_TIMEOUT_MS,
       },
     },
-    ...(input.desktopSmoke ? { strictMcpConfig: true } : {}),
+    ...(isolated ? { strictMcpConfig: true } : {}),
     ...claudeToolSwitchSettings(tools),
   };
 }
@@ -15657,7 +15658,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
             canvas,
             mcpSession,
             ...(posthogMcpUrl === undefined ? {} : { posthogMcpUrl }),
-            desktopSmoke: canvas || desktopSmokeOverridesActive(),
+            desktopSmoke: desktopSmokeOverridesActive(),
             readOnlySandbox:
               sandboxPolicyKindForClaudeRuntimePolicy(turnInput.runtimePolicy) === "readOnly",
             ...(queryPolicy.allowedTools === undefined
@@ -15942,7 +15943,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
                 : undefined,
               shouldResume,
             ),
-            tools: canvas ? [] : queryPolicy.tools ?? CLAUDE_CODE_PRESET_TOOLS,
+            tools: canvas ? [] : (queryPolicy.tools ?? CLAUDE_CODE_PRESET_TOOLS),
             ...(mcpOverrides.allowedTools === undefined
               ? {}
               : { allowedTools: mcpOverrides.allowedTools }),

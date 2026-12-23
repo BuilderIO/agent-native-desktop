@@ -1505,9 +1505,6 @@ const withToolSpans = Effect.fn("McpHttpServer.withToolSpans")(function* <A, E, 
       const name = options.tool.name;
       return server.addTool({
         ...options,
-        annotations: Context.add(options.annotations ?? Context.empty(), McpSchema.EnabledWhen,
-          (client) => McpInvocationContext.allowsCanvasTool(name) &&
-            (Context.getOrUndefined(options.annotations ?? Context.empty(), McpSchema.EnabledWhen)?.(client) ?? true)),
         // Never the current span: Toolkit.handle annotates that one with the raw arguments.
         handle: (payload) =>
           Effect.useSpan(
@@ -1519,12 +1516,17 @@ const withToolSpans = Effect.fn("McpHttpServer.withToolSpans")(function* <A, E, 
                 "mcp.tool.name": name,
               },
             },
-            () => McpInvocationContext.allowsCanvasTool(name)
-              ? options.handle(payload)
-              : Effect.succeed(new McpSchema.CallToolResult({
-                  isError: true,
-                  content: [{ type: "text", text: "This tool is unavailable in a canvas comment." }],
-                })),
+            () =>
+              McpInvocationContext.allowsCanvasTool(name)
+                ? options.handle(payload)
+                : Effect.succeed(
+                    new McpSchema.CallToolResult({
+                      isError: true,
+                      content: [
+                        { type: "text", text: "This tool is unavailable in a canvas comment." },
+                      ],
+                    }),
+                  ),
           ),
       });
     }),
@@ -1894,7 +1896,9 @@ const layerToolExposure = Layer.effect(
           name: tool.name,
           description: tool.description ?? "",
           inputSchema: tool.inputSchema,
-          isEnabled: () => isToolRegistrationEnabled(annotations),
+          isEnabled: () =>
+            McpInvocationContext.allowsCanvasTool(tool.name) &&
+            isToolRegistrationEnabled(annotations),
         })),
       () => server.notifications["notifications/tools/list_changed"]({}),
     );
@@ -2041,6 +2045,7 @@ const layerDeferredListing = McpServer.visibility(
     // Untraced: it runs once per tool on every list request.
     return Effect.fnUntraced(function* ({ method, target, headers }: McpServer.MiddlewareOptions) {
       if (method !== "tools/list") return true;
+      if (!McpInvocationContext.allowsCanvasTool(target)) return false;
       const scope = yield* Effect.serviceOption(McpInvocationContext.McpInvocationContext);
       const providerSessionId = Option.getOrUndefined(scope)?.thread?.providerSessionId;
       if (

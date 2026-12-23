@@ -1,4 +1,3 @@
-import { isCanvasDiscussion } from "@t3tools/shared/alwaysOnPolicy";
 import { imageMimeTypeFromBytes } from "@t3tools/shared/image";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as NodeUtil from "node:util";
@@ -667,8 +666,7 @@ export const makePiAdapter = Effect.fn("makePiAdapter")(function* (options: PiAd
                 )
               : undefined;
           const launch = buildPiRpcLaunch({
-            launchArgs: isCanvasDiscussion(input.threadId) ? ["--no-extensions"] : resolvedLaunchArgs.args,
-            disableTools: isCanvasDiscussion(input.threadId),
+            launchArgs: resolvedLaunchArgs.args,
             environment: {
               ...options.environment,
               [T3_PI_WORKSPACE_APPS_FILE_ENV]: workspaceAppsFile,

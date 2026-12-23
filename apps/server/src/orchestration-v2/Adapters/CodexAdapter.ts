@@ -1981,19 +1981,24 @@ export function codexThreadRuntimeParams(input: {
           )
         : {}),
       ...input.connectorOverrides,
-      ...(canvas || input.posthogMcpUrl === undefined || input.desktopSmoke || desktopSmokeOverridesActive()
+      ...(canvas ||
+      input.posthogMcpUrl === undefined ||
+      input.desktopSmoke ||
+      desktopSmokeOverridesActive()
         ? {}
         : { [`mcp_servers.${POSTHOG_MCP_SERVER}`]: { url: input.posthogMcpUrl } }),
       ...mcpServerConfig,
-      ...(canvas ? {
-        "features.shell_tool": false,
-        "features.unified_exec": false,
-        "features.apps": false,
-        "features.multi_agent": false,
-        "features.code_mode": false,
-        "features.code_mode_host": false,
-        web_search: "disabled",
-      } : {}),
+      ...(canvas
+        ? {
+            "features.shell_tool": false,
+            "features.unified_exec": false,
+            "features.apps": false,
+            "features.multi_agent": false,
+            "features.code_mode": false,
+            "features.code_mode_host": false,
+            web_search: "disabled",
+          }
+        : {}),
       // A partial entry for a server Codex has no definition of fails the thread, so only the
       // names its config defines are switched off.
       ...Object.fromEntries(

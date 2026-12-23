@@ -30,9 +30,11 @@ export const isCanvasDiscussion = (id: string) => id.startsWith(canvasDiscussion
 export const isCanvasEditor = (app: string) =>
   app === "figcraft" || app === "photocraft" || app === "excalidraw";
 export const assistantDiscussionThreadPrefix = (app: string) =>
-  isCanvasEditor(app) ? canvasDiscussionPrefix : app === "posthog"
-    ? `${ASSISTANT_DISCUSSION_THREAD_PREFIX}posthog-`
-    : ASSISTANT_DISCUSSION_THREAD_PREFIX;
+  isCanvasEditor(app)
+    ? canvasDiscussionPrefix
+    : app === "posthog"
+      ? `${ASSISTANT_DISCUSSION_THREAD_PREFIX}posthog-`
+      : ASSISTANT_DISCUSSION_THREAD_PREFIX;
 /** Editors whose pages may start a chat with a local agent through the desktop bridge. */
 export const isEditorMentionApp = (app: string) =>
   app === "excalidraw" ||
@@ -482,8 +484,11 @@ export const selectExternalAssistantModel = <
 };
 
 export function supportsCanvas(provider: ServerProvider | undefined) {
-  return !!provider && ["codex", "claudeAgent", "pi"].includes(provider.driver) &&
-    editorRecipients([provider], []).length === 1;
+  return (
+    !!provider &&
+    ["codex", "claudeAgent"].includes(provider.driver) &&
+    editorRecipients([provider], []).length === 1
+  );
 }
 
 export const selectNativeAssistantModel = <

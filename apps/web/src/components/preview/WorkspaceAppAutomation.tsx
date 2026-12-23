@@ -62,6 +62,7 @@ import { manageInstalledApp, permitsBackgroundTool } from "../launcher/backgroun
 import { manageApp } from "../launcher/manageApp";
 import {
   canvasPost,
+  runCanvasPost,
   createVisibleContent,
   editVisibleSelection,
   editorScene,
@@ -104,7 +105,6 @@ import { useRouter } from "@tanstack/react-router";
 import { useContext, useEffect, useEffectEvent, useState } from "react";
 import { previewEnvironment } from "~/state/preview";
 
-const hasScene = Schema.is(Schema.Struct({ available: Schema.Literal(true) }));
 const decodeInput = Schema.decodeUnknownSync(
   Schema.Union([
     AppAcquireRequest,
@@ -231,16 +231,26 @@ export function WorkspaceAppAutomation({
             const input = decodeInput(request.input);
             const installThread = scopeThreadRef(environmentId, ThreadId.make(request.threadId));
             const tagged = isCanvasDiscussion(request.threadId);
-            const allowed = permitsBackgroundTool(installThread, input) &&
+            const allowed =
+              permitsBackgroundTool(installThread, input) &&
               (!tagged || (!!request.canvasRunId && CANVAS_OPERATIONS.has(input.operation)));
             const currentPost = () => {
               const shell = readThreadShell(installThread);
-              if (!request.canvasRunId || shell?.runtime?.activeRunId !== request.canvasRunId ||
-                shell.source.latestRunStopRequested) return;
-              const run = registry.get(environmentThreadDetails.quietThreadAtom(installThread))
+              if (
+                !request.canvasRunId ||
+                shell?.runtime?.activeRunId !== request.canvasRunId ||
+                shell.source.latestRunStopRequested
+              )
+                return;
+              const run = registry
+                .get(environmentThreadDetails.quietThreadAtom(installThread))
                 ?.projection.runs.find((item) => item.id === request.canvasRunId);
-              if (!run?.userMessageId || run.threadId !== request.threadId ||
-                (run.status !== "running" && run.status !== "starting")) return;
+              if (
+                !run?.userMessageId ||
+                run.threadId !== request.threadId ||
+                (run.status !== "running" && run.status !== "starting")
+              )
+                return;
               return canvasPost(run.userMessageId);
             };
             let gaveUp = false;
@@ -291,34 +301,7 @@ export function WorkspaceAppAutomation({
                 message: m(msg("The pane request was invalid.")),
               };
             } else if (tagged) {
-              const post = currentPost();
-              const live = () => onScreen() && !!post && currentPost() === post;
-              if (!post || !live() || post.busy || post.edited) {
-                response = { available: false, applied: false, reason: "guest-stale-target" };
-              } else {
-                post.busy = true;
-                try {
-                  if (input.operation === "readElements") {
-                    const data = await readVisibleScene(live, true);
-                    post.read = live() && hasScene(data);
-                    response = post.read ? data : { available: false };
-                  } else if (post.read && input.operation === "editSelection" &&
-                    post.app !== "excalidraw" && input.target === post.target) {
-                    const result = await editVisibleSelection(input, live);
-                    post.edited = result.applied || ("reason" in result && result.reason === "post-timeout");
-                    response = result;
-                  } else if (post.read && input.operation === "updateElements" &&
-                    post.app === "excalidraw") {
-                    const result = await updateVisibleScene(input, live);
-                    post.edited = result.applied || ("reason" in result && result.reason === "post-timeout");
-                    response = result;
-                  } else {
-                    response = { applied: false, reason: "guest-stale-target" };
-                  }
-                } finally {
-                  post.busy = false;
-                }
-              }
+              response = await runCanvasPost(input, currentPost, onScreen);
             } else if (
               ((input.operation === "acquireApp" && input.action === "get") ||
                 (input.operation === "appControl" && input.action === "installMod") ||
