@@ -5,6 +5,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 import * as Stream from "effect/Stream";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
+import sharp from "sharp";
 
 import { storeSearchCatalog } from "../apps/server/src/agentNativeApps/storeSearch.ts";
 
@@ -35,6 +36,38 @@ const run = Effect.fn("test.storeCatalog.run")(function* (cwd: string) {
 }, Effect.scoped);
 
 it.layer(NodeServices.layer)("Desktop Store catalog", (it) => {
+  it.effect("keeps the VS Code (OSS) launcher icons in sync with the Store", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const apps = path.join(import.meta.dirname, "../apps");
+      const svg = yield* fs.readFile(
+        path.join(apps, "web/src/components/launcher/icons/hosted/code-server.svg"),
+      );
+      // Update after copying the master: shasum -a 256 packages/docs/public/store-preview/icons/code-server.svg
+      const digest = yield* Effect.promise(() =>
+        crypto.subtle.digest("SHA-256", new Uint8Array(svg)),
+      );
+      expect(Buffer.from(digest).toString("hex")).toBe(
+        "21caaa29fd482f53e19d75dd997fbd67c8d8b1da5ef53d3889f6a0fa797914c5",
+      );
+
+      const png = path.join(apps, "mobile/assets/launcher/code-server.png");
+      const expected = yield* Effect.promise(() =>
+        sharp(svg).resize(256, 256).ensureAlpha().raw().toBuffer(),
+      );
+      const { data, info } = yield* Effect.promise(() =>
+        sharp(png).ensureAlpha().raw().toBuffer({ resolveWithObject: true }),
+      );
+      expect(info).toMatchObject({ width: 256, height: 256, channels: 4 });
+      // SVG rasterizers can round a channel up or down by one.
+      expect(
+        data.findIndex((value, i) => Math.abs(value - expected[i]!) > 1),
+        "First mismatched mobile RGBA byte",
+      ).toBe(-1);
+    }),
+  );
+
   it.effect("exports the Desktop registries as sorted JSON from outside the repo", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
