@@ -1,3 +1,5 @@
+import { EnvironmentId } from "@t3tools/contracts";
+import { registerPhoneEditorTarget, usePhoneEditor } from "../workspace-apps/phoneEditor";
 import type { VoiceInputState } from "@t3tools/client-runtime/voice-input";
 import { act, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -220,8 +222,9 @@ vi.mock("../../components/ui/useControlTheme", () => ({
 
 vi.mock("../../lib/uuid", () => ({ uuidv4: () => "phone-request" }));
 
+const phoneSend = vi.hoisted(() => vi.fn());
 vi.mock("../mac-handoff/macHandoffState", () => ({
-  useEditPhoneApp: () => vi.fn(async () => ({ _tag: "Success", value: { threadId: "mac-chat" } })),
+  useEditPhoneApp: () => phoneSend,
 }));
 
 vi.mock("../../components/ui/AppText", () => ({
@@ -878,4 +881,73 @@ it("records, cancels, and sends voice messages inline from the collapsed bottom 
     settingsBtn?.click();
   });
   expect(mockOpenSettings).toHaveBeenCalledTimes(1);
+});
+
+it("keeps a busy phone edit, retries the latest words and hides editing for older peers", async () => {
+  const target = {
+    environmentId: EnvironmentId.make("local"),
+    mac: "Mac",
+    appId: "t3",
+    appName: "T3 Code",
+    openedVersion: "base",
+    updateReady: false,
+    canEdit: true,
+    online: true,
+    request: undefined,
+    unavailable: undefined,
+    reopen: vi.fn(),
+  };
+  const url = "mac:t3";
+  let clear = registerPhoneEditorTarget(url, {
+    ...target,
+    unavailable: "Update the Mac app to edit.",
+  });
+  const container = document.createElement("div");
+  const root = createRoot(container);
+  function Dock() {
+    const hook = usePhoneEditor(url);
+    return hook.editable ? (
+      <button onClick={() => void hook.send()}>Send</button>
+    ) : (
+      <span>{hook.error}</span>
+    );
+  }
+  try {
+    await act(async () => root.render(<Dock />));
+    expect(container.textContent).toBe("Update the Mac app to edit.");
+    act(() => {
+      clear();
+      clear = registerPhoneEditorTarget(url, { ...target, online: false });
+    });
+    mockDraftText = "Earlier";
+    await act(async () => container.querySelector("button")!.click());
+    expect(phoneSend).not.toHaveBeenCalled();
+    mockDraftText = "Latest";
+    act(() => {
+      clear();
+      clear = registerPhoneEditorTarget(url, target);
+    });
+    const request = {
+      state: "busy",
+      requestId: "phone-request",
+      id: "t3",
+      version: "base",
+      threadId: "chat",
+      messageId: "phone",
+      runId: "queued",
+    } as const;
+    phoneSend.mockResolvedValue({ _tag: "Success", value: request });
+    await act(async () => container.querySelector("button")!.click());
+    act(() => {
+      clear();
+      clear = registerPhoneEditorTarget(url, { ...target, request });
+    });
+    expect(phoneSend).toHaveBeenCalledWith(
+      expect.objectContaining({ input: expect.objectContaining({ prompt: "Latest" }) }),
+    );
+    expect(mockDraftText).toBe("Latest");
+  } finally {
+    act(() => root.unmount());
+    clear();
+  }
 });

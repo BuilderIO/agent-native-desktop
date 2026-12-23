@@ -38,6 +38,9 @@ function subscribe(listener: () => void) {
   };
 }
 
+function accepted(r: PhoneRequest) {
+  return !!r.runId && r.state !== "busy" && r.state !== "failed" && r.state !== "stopped";
+}
 export function registerPhoneEditorTarget(url: string, target: Target) {
   targets.set(url, target);
   const item = pending.get(url);
@@ -47,7 +50,10 @@ export function registerPhoneEditorTarget(url: string, target: Target) {
     target.request.state !== "needs_setup" &&
     (target.request.state !== "working" || !!target.request.runId)
   ) {
-    if (target.request.runId && getComposerDraftSnapshot("edit:" + url).text.trim() === item.prompt)
+    if (
+      accepted(target.request) &&
+      getComposerDraftSnapshot("edit:" + url).text.trim() === item.prompt
+    )
       clearComposerDraftContent("edit:" + url);
     pending.delete(url);
   }
@@ -80,7 +86,7 @@ export function usePhoneEditor(baseUrl?: string) {
     const result = target.online ? await run({ environmentId: target.environmentId, input }) : null;
     if (pending.get(url) !== entry) return;
     if (result?._tag === "Success") {
-      if (result.value.runId && draft() === prompt) clearComposerDraftContent("edit:" + url);
+      if (accepted(result.value) && draft() === prompt) clearComposerDraftContent("edit:" + url);
       // Progress comes from the Mac's subscription. A late reply must never overwrite it.
       if (
         result.value.state !== "working" &&
@@ -152,6 +158,7 @@ export function usePhoneEditor(baseUrl?: string) {
     sending,
     error,
     prompt: item?.prompt ?? record?.prompt,
+    canRetry: !!target?.online && !sending && !!draft(),
     editable: !!target?.canEdit && !target.unavailable,
   };
 }

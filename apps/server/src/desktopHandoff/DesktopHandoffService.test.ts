@@ -158,6 +158,16 @@ describe("DesktopHandoffService", () => {
                     },
                   }
                 : {}),
+              requests: ["paired", "other"].map((id) => ({
+                session: phoneChannel(id, "requests"),
+                request: {
+                  requestId: id,
+                  id: "t3",
+                  version: "base",
+                  messageId: id,
+                  state: "working" as const,
+                },
+              })),
               opened: open?.version === "kept",
               version: 1,
               type: "desktopHandoffStatus",
@@ -234,6 +244,12 @@ describe("DesktopHandoffService", () => {
         assert.equal(status.hostName, "Steve's MacBook Pro");
         assert.equal(status.packages[0]?.id, "figcraft");
 
+        const pushed = yield* Stream.runHead(service.subscribe("paired"));
+        assert.deepEqual(
+          Option.getOrThrow(pushed).phoneRequests?.map((r) => r.requestId),
+          ["paired"],
+        );
+        assert.isUndefined(status.phoneRequests);
         const edit = { id: "t3", version: "kept", prompt: "Change the sidebar" } as const;
         assert.deepStrictEqual(yield* service.editApp(edit, "paired"), { threadId: "mac-chat" });
         const mobile = yield* service.phoneRequest(
