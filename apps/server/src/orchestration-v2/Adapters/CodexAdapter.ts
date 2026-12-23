@@ -1,3 +1,4 @@
+import { isCanvasDiscussion } from "@t3tools/shared/alwaysOnPolicy";
 import * as Predicate from "effect/Predicate";
 import * as Clock from "effect/Clock";
 import {
@@ -1914,6 +1915,7 @@ export function codexThreadRuntimeParams(input: {
   readonly config: Readonly<Record<string, Schema.Json>>;
 } {
   const { mcpSession } = input;
+  const canvas = input.threadId !== null && isCanvasDiscussion(input.threadId);
   const t3Server =
     mcpSession === undefined
       ? undefined
@@ -1929,7 +1931,7 @@ export function codexThreadRuntimeParams(input: {
       : {
           // Override only T3's servers so launch-argument MCP servers survive;
           // the user's servers go in the same way, one key each.
-          ...codexUserMcpServers(tools.servers, input.threadId),
+          ...(canvas ? {} : codexUserMcpServers(tools.servers, input.threadId)),
           [`mcp_servers.${CODEX_T3_MCP_SERVER}`]: {
             ...t3Server,
             disabled_tools: CODEX_DIRECT_ONLY_T3_TOOLS,
@@ -1971,7 +1973,7 @@ export function codexThreadRuntimeParams(input: {
                 ]),
             ),
           }),
-      ...(input.desktopSmoke || desktopSmokeOverridesActive()
+      ...(canvas || input.desktopSmoke || desktopSmokeOverridesActive()
         ? Object.fromEntries(
             (input.mcpServerNames?.all ?? [])
               .filter((name) => name !== "t3-code" && name !== CODEX_T3_DIRECT_MCP_SERVER)
@@ -1979,10 +1981,19 @@ export function codexThreadRuntimeParams(input: {
           )
         : {}),
       ...input.connectorOverrides,
-      ...(input.posthogMcpUrl === undefined || input.desktopSmoke || desktopSmokeOverridesActive()
+      ...(canvas || input.posthogMcpUrl === undefined || input.desktopSmoke || desktopSmokeOverridesActive()
         ? {}
         : { [`mcp_servers.${POSTHOG_MCP_SERVER}`]: { url: input.posthogMcpUrl } }),
       ...mcpServerConfig,
+      ...(canvas ? {
+        "features.shell_tool": false,
+        "features.unified_exec": false,
+        "features.apps": false,
+        "features.multi_agent": false,
+        "features.code_mode": false,
+        "features.code_mode_host": false,
+        web_search: "disabled",
+      } : {}),
       // A partial entry for a server Codex has no definition of fails the thread, so only the
       // names its config defines are switched off.
       ...Object.fromEntries(

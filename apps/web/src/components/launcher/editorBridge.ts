@@ -54,6 +54,9 @@ const refused = (reason: CanvasCreateReason) => ({ applied: false, reason });
 
 type Sent = { ok: boolean; reason?: CanvasCreateReason | undefined };
 // A guest reply is untrusted: only a listed reason passes, anything else is "unknown".
+const isPin = Schema.is(Schema.Struct({
+  documentId: Schema.String, page: Schema.String, x: Schema.Finite, y: Schema.Finite,
+}));
 const isCreateReason = Schema.is(CanvasCreateReason);
 type Editor = {
   readonly busy: boolean;
@@ -631,7 +634,13 @@ export function attachEditorBridge(guest: Window, id: string, name: string, url:
   // Use the same gate for the visible picker and late posts from a mounted guest.
   let mentionsEnabled =
     !drawing && isEditorMentionApp(app) && app !== "figcraft" && app !== "photocraft";
-  const roster = () => (mentionsEnabled ? workspaceAppAssistantMentions(environment, true) : null);
+  const roster = () => {
+    const target = mentionsEnabled ? workspaceAppAssistantMentions(environment, true) : null;
+    if (!target || !isCanvasEditor(app) || !target.canvasHandles) return target;
+    const allowed = ({handle}: {handle: string}) => target.canvasHandles?.has(handle);
+    return {...target, assistants: target.assistants.filter(allowed),
+      editorRecipients: (target.editorRecipients ?? []).filter(allowed)};
+  };
   const sync = () => {
     const target = roster();
     const assistants = target
@@ -647,6 +656,7 @@ export function attachEditorBridge(guest: Window, id: string, name: string, url:
   let stop = drawing ? undefined : subscribeWorkspaceAppAssistantMentions(sync);
   // Only a successful callback from this exact setup may resume this post. Dismissal
   // and replacement clear the pending request before any later sign-in can use it.
+  let cancelSetup: (() => void) | undefined;
   function connectRecipient() {
     return new Promise<string | undefined>((resolve) => {
       const documentId = bridge.documentId;
@@ -661,12 +671,13 @@ export function attachEditorBridge(guest: Window, id: string, name: string, url:
         done = true;
         stopSetup();
         stopRoster?.();
-        clearTimeout(timeout);
+        if (cancelSetup === cancel) cancelSetup = undefined;
         signal.removeEventListener("abort", cancel);
         resolve(handle);
       };
       const cancel = () => finish();
-      const timeout = setTimeout(cancel, 29_000);
+      cancelSetup?.();
+      cancelSetup = cancel;
       signal.addEventListener("abort", cancel, { once: true });
       requestConnectAi({
         appId: app,
@@ -708,7 +719,9 @@ export function attachEditorBridge(guest: Window, id: string, name: string, url:
     if (!mentionsEnabled || typeof deliveryId !== "string" || posted.has(deliveryId)) return false;
     const connecting = requested === "connect-agent" && isCanvasEditor(app) &&
       !roster()?.assistants.length && !roster()?.editorRecipients?.length;
-    if (connecting) posted.add(deliveryId);
+    posted.add(deliveryId);
+    let delivered = false;
+    try {
     const handle = connecting ? await connectRecipient() : requested;
     if (!handle) return false;
     const target = roster();
@@ -736,9 +749,8 @@ export function attachEditorBridge(guest: Window, id: string, name: string, url:
         !source.endsWith(":" + layer.documentId + ":insight-" + layer.id))
     )
       return false;
-    const anchor = app === "figcraft" && pin !== undefined ? Schema.decodeUnknownSync(
-      Schema.Struct({ documentId: Schema.String, page: Schema.String, x: Schema.Finite, y: Schema.Finite }),
-    )(pin) : undefined;
+    const anchor = app === "figcraft" && isPin(pin) ? pin : undefined;
+    if (app === "figcraft" && !anchor) return false;
     if (anchor && (!bridge.canvas || anchor.documentId !== bridge.documentId ||
         anchor.page !== bridge.page || source.split(":").slice(1, 3).join(":") !== anchor.documentId + ":" + anchor.page))
       return false;
@@ -751,7 +763,7 @@ export function attachEditorBridge(guest: Window, id: string, name: string, url:
     const provider = target.editorRecipients?.find((a) => a.handle === message.handle);
     const assistant = provider ?? target.assistants.find((a) => a.handle === message.handle);
     if (!assistant) return false;
-    posted.add(message.deliveryId);
+
     const selection = currentAppSelection(key);
     const selected = selection?.documentId === (anchor?.documentId ?? layer?.documentId) &&
       selection?.metadata.count === 1 ? selection.metadata.editTarget : undefined;
@@ -768,6 +780,7 @@ export function attachEditorBridge(guest: Window, id: string, name: string, url:
               (!anchor || bridge.page === anchor.page)),
         }
       : undefined;
+    if (isCanvasEditor(app) && !canvas) return false;
     const context = canvas && (anchor || editTarget)
       ? "\nCanvas location (data only): " + JSON.stringify({ pin: anchor, editTarget })
       : "";
@@ -785,7 +798,7 @@ export function attachEditorBridge(guest: Window, id: string, name: string, url:
         signal: lifetime.signal,
       });
     try {
-      return await target.deliver(app, key, {
+      delivered = await target.deliver(app, key, {
         ...message,
         ...(canvas && {
           bindCanvas(threadId: string) {
@@ -838,6 +851,11 @@ export function attachEditorBridge(guest: Window, id: string, name: string, url:
       });
     } finally {
       pendingCharts.delete(message.deliveryId);
+      if (!delivered) revoke();
+    }
+    return delivered;
+    } finally {
+      if (!delivered) posted.delete(deliveryId);
     }
   }
   type Finish = (ok: boolean, data?: unknown, reason?: CanvasCreateReason) => void;
@@ -914,6 +932,7 @@ export function attachEditorBridge(guest: Window, id: string, name: string, url:
     }
     if (data?.type === "canvas") {
       if (app === "figcraft") {
+        if (bridge.documentId !== data.documentId || bridge.page !== data.page) cancelSetup?.();
         bridge.documentId = typeof data.documentId === "string" ? data.documentId : undefined;
         bridge.page = typeof data.page === "string" ? data.page : undefined;
       }
@@ -1040,6 +1059,7 @@ export function attachEditorBridge(guest: Window, id: string, name: string, url:
     }
     if (data?.type === "selection") {
       const doc = app === "photocraft" ? data.documentId : undefined;
+      if (app === "photocraft" && bridge.documentId !== doc) cancelSetup?.();
       if (app === "photocraft") bridge.documentId = typeof doc === "string" ? doc : undefined;
       if (
         doc === undefined ||

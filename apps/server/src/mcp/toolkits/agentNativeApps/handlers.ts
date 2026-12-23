@@ -1055,6 +1055,10 @@ function canvasEditResult(
 ) {
   if (result?.applied === true) return { applied: true, message: success };
   const reason = createReason(result);
+  if (reason === "post-timeout") return {
+    applied: false, reason,
+    message: "The editor did not confirm the edit. The result is unknown. Do not retry or claim the document is unchanged.",
+  };
   if (reason === "grant-expired" || reason === "grant-revoked") {
     const cause =
       reason === "grant-expired"

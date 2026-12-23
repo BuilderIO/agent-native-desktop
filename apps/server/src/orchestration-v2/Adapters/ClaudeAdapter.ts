@@ -1,3 +1,4 @@
+import { isCanvasDiscussion } from "@t3tools/shared/alwaysOnPolicy";
 import { makeWorkspaceConnectorPreference } from "../../agentNativeApps/workspaceConnectorPreference.ts";
 import { appUrlOverrideGuardActive } from "@agent-native/shell/appUrlOverrides";
 import { readAttachmentImageDimensions } from "../../assets/MediaFile.ts";
@@ -3247,6 +3248,7 @@ export const claudeWorkspaceDisallowedTools = (
 // limited to annotated read-only tools in read-only sandboxes.
 
 export function claudeMcpQueryOverrides(input: {
+  readonly canvas?: boolean;
   readonly mcpSession: McpProviderSession.McpProviderSessionConfig | undefined;
   readonly readOnlySandbox: boolean;
   readonly allowedTools?: ReadonlyArray<string>;
@@ -3281,7 +3283,7 @@ export function claudeMcpQueryOverrides(input: {
     allowedTools: Array.from(new Set([...(input.allowedTools ?? []), ...mcpAllowedTools])),
     mcpServers: {
       ...posthog,
-      ...claudeUserMcpServers(tools.servers),
+      ...(input.canvas ? {} : claudeUserMcpServers(tools.servers)),
       [CLAUDE_T3_MCP_SERVER]: {
         type: "http",
         url: session.endpoint,
@@ -15650,10 +15652,12 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
               : readPosthogMcpEndpoint(adapterOptions.stateDir),
           );
           desktopPosthogMcp = posthogMcpUrl !== undefined;
+          const canvas = isCanvasDiscussion(turnInput.threadId);
           const mcpOverrides = claudeMcpQueryOverrides({
+            canvas,
             mcpSession,
             ...(posthogMcpUrl === undefined ? {} : { posthogMcpUrl }),
-            desktopSmoke: desktopSmokeOverridesActive(),
+            desktopSmoke: canvas || desktopSmokeOverridesActive(),
             readOnlySandbox:
               sandboxPolicyKindForClaudeRuntimePolicy(turnInput.runtimePolicy) === "readOnly",
             ...(queryPolicy.allowedTools === undefined
@@ -15938,7 +15942,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
                 : undefined,
               shouldResume,
             ),
-            tools: queryPolicy.tools ?? CLAUDE_CODE_PRESET_TOOLS,
+            tools: canvas ? [] : queryPolicy.tools ?? CLAUDE_CODE_PRESET_TOOLS,
             ...(mcpOverrides.allowedTools === undefined
               ? {}
               : { allowedTools: mcpOverrides.allowedTools }),

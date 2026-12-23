@@ -104,6 +104,7 @@ import { useRouter } from "@tanstack/react-router";
 import { useContext, useEffect, useEffectEvent, useState } from "react";
 import { previewEnvironment } from "~/state/preview";
 
+const hasScene = Schema.is(Schema.Struct({ available: Schema.Literal(true) }));
 const decodeInput = Schema.decodeUnknownSync(
   Schema.Union([
     AppAcquireRequest,
@@ -299,17 +300,17 @@ export function WorkspaceAppAutomation({
                 try {
                   if (input.operation === "readElements") {
                     const data = await readVisibleScene(live, true);
-                    post.read = live() && "available" in data && data.available === true;
+                    post.read = live() && hasScene(data);
                     response = post.read ? data : { available: false };
                   } else if (post.read && input.operation === "editSelection" &&
                     post.app !== "excalidraw" && input.target === post.target) {
                     const result = await editVisibleSelection(input, live);
-                    post.edited = result.applied;
+                    post.edited = result.applied || ("reason" in result && result.reason === "post-timeout");
                     response = result;
                   } else if (post.read && input.operation === "updateElements" &&
                     post.app === "excalidraw") {
                     const result = await updateVisibleScene(input, live);
-                    post.edited = result.applied;
+                    post.edited = result.applied || ("reason" in result && result.reason === "post-timeout");
                     response = result;
                   } else {
                     response = { applied: false, reason: "guest-stale-target" };

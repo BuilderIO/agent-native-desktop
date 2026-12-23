@@ -49,6 +49,10 @@ const decodePiCall = Schema.decodeUnknownOption(
   }),
 );
 
+const decodeWrappedCall = Schema.decodeUnknownOption(Schema.Struct({
+  name: Schema.String, arguments: Schema.optional(Schema.Record(Schema.String, Schema.Unknown)),
+}));
+
 const callIdentity = (metadata: unknown) => {
   const identities = [
     ...Option.toArray(decodeCall(metadata)).map((call) => ({ driver: "codex" as const, ...call })),
@@ -314,6 +318,10 @@ const make = Effect.gen(function* () {
         );
         if (matches.length === 0) return;
         const item = matches[0]!;
+        const prefix = identity.driver === "codex" ? "t3-code." : "mcp__t3-code__";
+        const wrapped = canvasTool && item.type === "dynamic_tool" && item.toolName === prefix + "tool_call";
+        const envelope = wrapped ? decodeWrappedCall(item.input) : undefined;
+        if (envelope && (Option.isNone(envelope) || envelope.value.name !== canvasTool)) return false;
         if (
           matches.length !== 1 ||
           item.threadId !== caller.threadId ||
@@ -325,9 +333,9 @@ const make = Effect.gen(function* () {
           (identity.driver === "pi" && item.parentItemId !== null) ||
           item.toolName !==
             (canvasTool
-              ? (identity.driver === "codex" ? "t3-code." : "mcp__t3-code__") + canvasTool
+              ? prefix + (wrapped ? "tool_call" : canvasTool)
               : identity.driver === "codex" ? CODEX_APP_CALL_TOOL : MCP_APP_CALL_TOOL) ||
-          Option.match(toolCall.decodeArguments(item.input), {
+          Option.match(toolCall.decodeArguments(envelope && Option.isSome(envelope) ? envelope.value.arguments ?? {} : item.input), {
             onNone: () => true,
             onSome: (input) => stableStringify(input) !== expectedInput,
           })

@@ -1,6 +1,7 @@
 import {
   ALWAYS_ON_DEFAULT_BOT_ID,
   type AlwaysOnFrequency,
+  type AlwaysOnExternalProvider,
   type AlwaysOnSettings,
   type ModelSelection,
   type ServerProvider,
@@ -442,6 +443,47 @@ export function alwaysOnRepeatableAction(card: ProactiveCard, label: string): nu
   return index >= 0 && card.actions?.findLastIndex((action) => action.label === label) === index
     ? index
     : undefined;
+}
+
+const EXTERNAL_PROVIDER_DRIVERS: Partial<Record<AlwaysOnExternalProvider, string>> = {
+  "claude-code": "claudeAgent",
+  codex: "codex",
+  "grok-bot": "grok",
+  muse: "muse",
+};
+
+export const selectExternalAssistantModel = <
+  P extends {
+    readonly instanceId: string;
+    readonly driver?: string | undefined;
+    readonly enabled: boolean;
+    readonly status: string;
+    readonly models: ReadonlyArray<{
+      readonly slug: string;
+      readonly isDefault?: boolean | undefined;
+    }>;
+  },
+>(
+  externalProvider: AlwaysOnExternalProvider | undefined,
+  providers: ReadonlyArray<P>,
+): ModelSelection | undefined => {
+  if (externalProvider === undefined) return undefined;
+  const driver = EXTERNAL_PROVIDER_DRIVERS[externalProvider];
+  if (driver === undefined) return undefined;
+  for (const provider of providers) {
+    if (!provider.enabled || provider.status !== "ready") continue;
+    if (provider.driver !== driver && provider.instanceId !== driver) continue;
+    const model = provider.models.find((entry) => entry.isDefault) ?? provider.models[0];
+    if (model !== undefined) {
+      return { instanceId: ProviderInstanceId.make(provider.instanceId), model: model.slug };
+    }
+  }
+  return undefined;
+};
+
+export function supportsCanvas(provider: ServerProvider | undefined) {
+  return !!provider && ["codex", "claudeAgent", "pi"].includes(provider.driver) &&
+    editorRecipients([provider], []).length === 1;
 }
 
 export const selectNativeAssistantModel = <

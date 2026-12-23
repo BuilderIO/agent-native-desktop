@@ -485,7 +485,7 @@ describe.each(["codex", "claudeAgent", "pi"] as const)("per-turn app grants (%s)
   const session = sessionFor(driver);
   const fixture = fixtureFor(driver);
 
-  it.effect.each(["live", "cancelled", "later turn", "ordinary message", "wrong tool"])(
+  it.effect.each(["live", "wrapped", "wrapped wrong tool", "cancelled", "later turn", "ordinary message", "wrong tool"])(
     "binds a canvas call to its originating mention (%s)",
     (state) => Effect.gen(function* () {
       const f = yield* fixture;
@@ -503,11 +503,12 @@ describe.each(["codex", "claudeAgent", "pi"] as const)("per-turn app grants (%s)
       const read = "agent_native_read_elements";
       const recorded = item("call-1", "turn-1", {});
       if (recorded.type !== "dynamic_tool") throw new Error("Expected a tool call");
-      f.setItems([{ ...recorded, toolName: state === "wrong tool" ? recorded.toolName :
-        (driver === "codex" ? "t3-code." : "mcp__t3-code__") + read }]);
+      const wrapped = state.startsWith("wrapped");
+      f.setItems([{ ...recorded, ...(wrapped && { input: {name: state === "wrapped" ? read : "agent_native_edit_selection", arguments: {}} }), toolName: state === "wrong tool" ? recorded.toolName :
+        (driver === "codex" ? "t3-code." : "mcp__t3-code__") + (wrapped ? "tool_call" : read) }]);
       const grants = yield* TurnGrants.TurnGrants.pipe(Effect.provide(f.context));
       const verify = () => grants.canvasRun(unbound, call("call-1", {}), read);
-      expect(yield* verify()).toBe(state === "live" ? "turn-1" : undefined);
+      expect(yield* verify()).toBe(state === "live" || state === "wrapped" ? "turn-1" : undefined);
       expect(yield* verify()).toBeUndefined();
       expect(f.mints).toBe(0);
     }).pipe(Effect.scoped),

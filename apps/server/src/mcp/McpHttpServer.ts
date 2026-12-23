@@ -1507,7 +1507,7 @@ const withToolSpans = Effect.fn("McpHttpServer.withToolSpans")(function* <A, E, 
         ...options,
         annotations: Context.add(options.annotations ?? Context.empty(), McpSchema.EnabledWhen,
           (client) => McpInvocationContext.allowsCanvasTool(name) &&
-            isToolRegistrationEnabled(options.annotations ?? Context.empty(), client)),
+            (Context.getOrUndefined(options.annotations ?? Context.empty(), McpSchema.EnabledWhen)?.(client) ?? true)),
         // Never the current span: Toolkit.handle annotates that one with the raw arguments.
         handle: (payload) =>
           Effect.useSpan(
