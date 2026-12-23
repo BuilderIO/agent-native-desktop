@@ -8,6 +8,9 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { withEnvironmentDisplayNames } from "../../state/remote-environment-projections";
 import {
+  fileApps,
+  retainedMacs,
+  retainedFileIds,
   libraryApps,
   recordMac,
   rememberStore,
@@ -167,4 +170,33 @@ describe("phone app library", () => {
     expect(second(first({}))).toEqual(first({}));
     expect(first(second({}))).toEqual(second({}));
   });
+});
+
+it("retains app files through route loss and forgets revoked or removed Macs", () => {
+  const entries = new Map([
+    [m4, {}],
+    [m5, {}],
+  ]);
+  expect(retainedMacs({ isReady: false, entries }, () => undefined)).toBeNull();
+  expect(retainedMacs({ isReady: true, entries }, () => "timeout")).toEqual([m4, m5]);
+  expect(
+    retainedMacs({ isReady: true, entries }, (id) => (id === m4 ? "session_revoked" : undefined)),
+  ).toEqual([m5]);
+  entries.delete(m4);
+  expect(retainedMacs({ isReady: true, entries }, () => undefined)).toEqual([m5]);
+});
+
+it("rechecks the same file apps on reconnect and ignores live-only and older hosts", () => {
+  const saved = { ...draw, needsMac: false };
+  const report = [draw, t3, saved];
+  expect(fileApps(true, report)).toEqual([saved]);
+  expect(fileApps(false, report)).toBeUndefined();
+  expect(fileApps(true, report)).toEqual([saved]);
+});
+
+it("prunes only a complete report and preserves unreadable apps without tiles", () => {
+  expect(retainedFileIds(undefined, ["unknown"])).toBeUndefined();
+  expect(retainedFileIds([], ["unknown"])).toEqual(["unknown"]);
+  expect(retainedFileIds([{ ...draw, needsMac: false }, t3], [t3.id])).toEqual([draw.id]);
+  expect(retainedFileIds([])).toEqual([]);
 });

@@ -14301,6 +14301,7 @@
   "356d864a1f997b6a": "Pin to dock",
   "da160fc1ca06fab5": ["Close ", ["name"]],
   "d779664d2aa5377e": "Remove from Home",
+  "81490767c86cff16": "Delete data",
   "022976bde5e2a797": "Chat with Agent Native",
   "5d951bbad16901a1": "Pinned",
   "bcb00bd7666d08a8": "App Store",
@@ -14341,6 +14342,13 @@
   "72c6b7436463f88a": "Website",
   "878eae246e352333": "Customize on Mac",
   "dc886c77d4c77894": ["Customize ", ["app"], " so I can open it on my phone."],
+  "3d02c6329aaf287b": ["Delete ", ["name"], " data?"],
+  "9166a7443dd593f8": [
+    "This closes the app and deletes its data on this iPhone for ",
+    ["mac"],
+    "."
+  ],
+  "8c8a2c8570dba618": "Couldn’t delete data",
   "1e4b44be4e81ee20": ["Yours, on ", ["mac"]],
   "71acbda0b25b2a9b": ["Yours, on ", ["count"], " Macs"],
   "0bf804ce72ff4110": ["On ", ["mac"], ", not customized"],

@@ -14517,6 +14517,7 @@
   "356d864a1f997b6a": "Pin to dock",
   "da160fc1ca06fab5": ["Close ", ["name"]],
   "d779664d2aa5377e": "Quitar del inicio",
+  "81490767c86cff16": "Eliminar datos",
   "022976bde5e2a797": "Chat with Agent Native",
   "5d951bbad16901a1": "Pinned",
   "bcb00bd7666d08a8": "App Store",
@@ -14557,6 +14558,13 @@
   "72c6b7436463f88a": "Sitio web",
   "878eae246e352333": "Personalizar en el Mac",
   "dc886c77d4c77894": ["Personaliza ", ["app"], " para poder abrirla en mi teléfono."],
+  "3d02c6329aaf287b": ["¿Eliminar los datos de ", ["name"], "?"],
+  "9166a7443dd593f8": [
+    "Se cerrará la app y se eliminarán de este iPhone sus datos de ",
+    ["mac"],
+    "."
+  ],
+  "8c8a2c8570dba618": "No se pudieron eliminar los datos",
   "1e4b44be4e81ee20": ["Tuya, en ", ["mac"]],
   "71acbda0b25b2a9b": ["Tuya, en ", ["count"], " Mac"],
   "0bf804ce72ff4110": ["En ", ["mac"], ", sin personalizar"],

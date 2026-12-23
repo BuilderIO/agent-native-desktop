@@ -7,6 +7,7 @@ import { expect, it, vi } from "vite-plus/test";
 import type { AppBarProps } from "../../components/ui/AppBar.types";
 import type { ButtonProps } from "../../components/ui/Button";
 import type { StoredPreferencesJson } from "../../persistence/mobile-database";
+import { fileChecks } from "./phoneAppFiles";
 import { LauncherCatalog } from "./LauncherCatalog";
 import { editorApp } from "./editorCompanion";
 import { getAppBackgroundColor, hasDarkStatusBackground } from "./appViewSurface";
@@ -21,6 +22,8 @@ const { navigate, webView, mockMacHandoff, storage } = vi.hoisted(() => ({
   navigate: vi.fn(),
   webView: vi.fn(),
   mockMacHandoff: {
+    version: vi.fn(),
+    keep: vi.fn(),
     open: vi.fn(),
     close: vi.fn(),
     retry: vi.fn(),
@@ -132,7 +135,13 @@ vi.mock("../connection/useRetryEnvironment", () => ({
   useRetryEnvironment: () => mockMacHandoff.retry,
 }));
 vi.mock("../browser/TunnelWebView", () => ({
-  TunnelWebView: ({ phoneApp }: { phoneApp: { id: string } }) => <div data-phone={phoneApp.id} />,
+  phoneAppVersion: mockMacHandoff.version,
+  keepPhoneApp: mockMacHandoff.keep,
+  TunnelWebView: ({
+    phoneApp,
+  }: {
+    phoneApp: { id: string; launchId: string | null; version?: string };
+  }) => <div data-phone={phoneApp.id} data-launch={phoneApp.launchId ?? phoneApp.version} />,
 }));
 vi.mock("../../components/ui/AppActivityIndicator", () => ({
   AppActivityIndicator: () => <div data-loading />,
@@ -374,6 +383,121 @@ it("opens the listed Mac app with no confirmation, and ends its launch when the 
     });
   } finally {
     await act(async () => view.root.unmount());
+  }
+});
+
+it("keeps only eligible launches and opens the pinned store without a Mac lease", async () => {
+  const app = { ...macApp, needsMac: false };
+  const params = { id: app.id, macId, macApp: app };
+  const view = mount();
+  mockMacHandoff.open
+    .mockClear()
+    .mockResolvedValue({ _tag: "Success", value: { launchId: "real", closable: true } });
+  mockMacHandoff.close.mockClear();
+  mockMacHandoff.online = true;
+  mockMacHandoff.phoneApps = [app];
+  mockMacHandoff.version.mockResolvedValue(app.version);
+  mockMacHandoff.keep.mockResolvedValue(true);
+  const controller = new AbortController();
+  fileChecks.set(
+    macId,
+    new Map([
+      [app.id, { version: app.version, controller, checked: false, wanted: false, retry: vi.fn() }],
+    ]),
+  );
+  try {
+    await view.render(<LauncherEditorScreen route={{ params }} />);
+    const page = () => view.container.querySelector("[data-phone]");
+    const profile = page()?.getAttribute("data-phone");
+    expect(profile).toBe(JSON.stringify(["paired", app.id]));
+    expect(page()?.getAttribute("data-launch")).toBe("real");
+    expect(mockMacHandoff.keep).toHaveBeenCalledExactlyOnceWith(
+      macId,
+      app.id,
+      app.version,
+      "real",
+      controller.signal,
+    );
+    const livePage = page();
+    mockMacHandoff.online = false;
+    await view.render(<LauncherEditorScreen route={{ params }} />);
+    expect(page()).toBe(livePage);
+    await view.render(null);
+    mockMacHandoff.online = true;
+    await view.render(<LauncherEditorScreen route={{ params }} />);
+    expect(page()?.getAttribute("data-launch")).toBe(app.version);
+    const keptPage = page();
+    mockMacHandoff.online = false;
+    await view.render(<LauncherEditorScreen route={{ params }} />);
+    expect(page()).toBe(keptPage);
+    await view.render(null);
+    fileChecks.delete(macId);
+    await view.render(<LauncherEditorScreen route={{ params }} />);
+    expect(page()?.getAttribute("data-phone")).toBe(profile);
+    expect(page()?.getAttribute("data-launch")).toBe(app.version);
+    mockMacHandoff.online = true;
+    mockMacHandoff.phoneApps = [{ ...app, version: "saved-b" }];
+    await view.render(<LauncherEditorScreen route={{ params }} />);
+    expect(page()?.getAttribute("data-launch")).toBe(app.version);
+    await view.render(null);
+    expect(mockMacHandoff.open).toHaveBeenCalledTimes(1);
+    expect(mockMacHandoff.close).toHaveBeenCalledExactlyOnceWith({
+      environmentId: macId,
+      input: { launchId: "real" },
+    });
+  } finally {
+    fileChecks.delete(macId);
+    await act(async () => view.root.unmount());
+  }
+});
+
+it("never opens downloaded bytes in an unconfirmed store and adopts the legacy store offline", async () => {
+  const registry = AtomRegistry.make();
+  const view = mount();
+  const previous = storage.stored;
+  const app = { ...macApp, needsMac: false };
+  const params = { id: app.id, macId, macApp: app };
+  mockMacHandoff.online = false;
+  mockMacHandoff.open.mockClear();
+  mockMacHandoff.version.mockResolvedValue(app.version);
+  storage.stored = undefined;
+  const page = () => view.container.querySelector("[data-phone]");
+  try {
+    await view.render(
+      <RegistryContext.Provider value={registry}>
+        <LauncherEditorScreen route={{ params }} />
+      </RegistryContext.Provider>,
+    );
+    expect(page()).toBeNull();
+    expect(view.button("Try again")).toBeTruthy();
+    storage.stored = {
+      payload: JSON.stringify({
+        macAppChoices: {
+          [app.id]: {
+            environmentId: macId,
+            sessionId: "original",
+            name: app.name,
+            mac: "Studio",
+            website: false,
+          },
+        },
+      }),
+      updatedAt: 1,
+    };
+    storage.dropWrite = true;
+    await view.press("Try again");
+    expect(page()).toBeNull();
+    storage.dropWrite = false;
+    await view.press("Try again");
+    expect(page()?.getAttribute("data-phone")).toBe(JSON.stringify(["original", app.id]));
+    expect(page()?.getAttribute("data-launch")).toBe(app.version);
+    expect(mockMacHandoff.open).not.toHaveBeenCalled();
+  } finally {
+    storage.stored = previous;
+    storage.dropWrite = false;
+    mockMacHandoff.online = true;
+    await act(async () => view.root.unmount());
+    registry.dispose();
   }
 });
 
