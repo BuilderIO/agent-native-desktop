@@ -32,6 +32,8 @@ enum QaStep {
     VerifyDigest
     RunInstaller
     InstallerExit
+    LocateRegistration
+    CheckProfilePath
     LocateExecutable
     VerifyInstalledVersion
     LaunchWindow
@@ -109,6 +111,8 @@ enum Observation {
     EditorDocumentVisible
     ModEnabled
     UninstallerTimedOut
+    FeedFileAbsent
+    MissingFeedReported
     UpdateCurrent
     UpdateAvailable
 }
@@ -278,15 +282,25 @@ function Install-Release($Version, $Digest) {
     }
     try { Step InstallerExit { Wait-Installer $setup } }
     finally { $script:installPending = !$setup.HasExited }
+    # Take the location from the per-user NSIS entry. Never execute registry command text.
+    $target = Step LocateRegistration {
+        $entries = @(Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*' |
+            Where-Object { $_.DisplayName -like 'Agent-Native*' -and $_.DisplayVersion -eq $Version })
+        if ($entries.Count -ne 1 -or
+            $entries[0].QuietUninstallString -notmatch '^"([^"]+)\\Uninstall Agent-Native\.exe" /currentuser /S$') {
+            throw 'Missing per-user registration'
+        }
+        [IO.Path]::GetFullPath($Matches[1])
+    }
+    Step CheckProfilePath {
+        if (!$target.StartsWith("$env:USERPROFILE\", [StringComparison]::OrdinalIgnoreCase)) {
+            throw 'Unexpected profile'
+        }
+    }
     Step LocateExecutable {
-        # Use NSIS's default per-user location. Never launch a nested helper or a second install.
-        $installed = @(
-            foreach ($dir in [IO.Directory]::GetDirectories("$env:LOCALAPPDATA\Programs")) {
-                if ([IO.File]::Exists("$dir\Agent-Native.exe")) { "$dir\Agent-Native.exe" }
-            }
-        )
-        if ($installed.Count -ne 1 -or ($exe -and $installed[0] -ne $exe)) { throw 'Unexpected installation' }
-        $script:exe = $installed[0]
+        $installed = "$target\Agent-Native.exe"
+        if (![IO.File]::Exists($installed) -or ($exe -and $installed -ne $exe)) { throw 'Unexpected installation' }
+        $script:exe = $installed
     }
     Step VerifyInstalledVersion {
         $info = [Diagnostics.FileVersionInfo]::GetVersionInfo($exe)
@@ -494,6 +508,9 @@ function Test-Store {
 try {
     Check 0 {
         $env:USERPROFILE = [Environment]::GetFolderPath('UserProfile')
+        $env:USERNAME = $user
+        $env:HOMEDRIVE = $env:USERPROFILE.Substring(0,2)
+        $env:HOMEPATH = $env:USERPROFILE.Substring(2)
         $env:LOCALAPPDATA = [Environment]::GetFolderPath('LocalApplicationData')
         $env:APPDATA = [Environment]::GetFolderPath('ApplicationData')
         $env:TEMP = $env:TMP = "$env:LOCALAPPDATA\Temp"
@@ -596,6 +613,8 @@ public static class Capture {
             $update = Step FindUpdateAction {
                 Wait-For { Find-Control '^(Check for Updates|Up to Date|Download|Restart now)$' Button }
             }
+            if (!(Test-Path (Join-Path (Split-Path $exe) 'resources\app-update.yml'))) { Observe FeedFileAbsent }
+            if (Find-Control 'no update feed is configured') { Observe MissingFeedReported }
             if (!$update.Current.IsEnabled) { Mark disabled }
             elseif ($update.Current.Name -eq 'Check for Updates') {
                 Press-Control '^Check for Updates$'
@@ -626,7 +645,7 @@ public static class Capture {
                     if (![IO.File]::Exists($uninstaller)) { throw 'Missing uninstaller' }
                 }
                 Step RunUninstaller {
-                    $remove = Start-Process $uninstaller -ArgumentList '/S' -PassThru
+                    $remove = Start-Process $uninstaller -ArgumentList '/currentuser /S' -PassThru
                     if (!$remove.WaitForExit(90000)) { Observe UninstallerTimedOut; throw 'Uninstaller still running' }
                     if ($remove.ExitCode -ne 0) { throw 'Uninstall failed' }
                 }
