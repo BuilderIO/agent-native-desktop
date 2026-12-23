@@ -3,7 +3,7 @@ import { expect, it, vi } from "vite-plus/test";
 import { createAppTab } from "./AppTab.ts";
 import { createLocalTab } from "./LocalTab.ts";
 
-const windows = vi.hoisted(async () => {
+const windows = await vi.hoisted(async () => {
   const { EventEmitter } = await import("node:events");
   class Window extends EventEmitter {
     static fromWebContents = () => ({
