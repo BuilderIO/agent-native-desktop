@@ -66,8 +66,11 @@ import {
   hasDarkStatusBackground,
   useActiveAppBackgroundColor,
 } from "../../workspace-apps/appViewSurface";
+import { holdLaunchSplashForHomeRows } from "../../home/home-launch-splash";
 
 const TAB_TITLES = WORKSPACE_TAB_LABELS;
+// The iOS splash shows art and fades out, so it waits until Home has drawn something to fade into.
+const releaseLaunchSplash = holdLaunchSplashForHomeRows();
 
 function WorkspaceRootTitle(props: {
   readonly columnWidth: number;
@@ -188,6 +191,7 @@ function WorkspaceRootContent() {
       <View
         className={sidebarPicker ? "flex-1 bg-drawer" : "flex-1 bg-screen"}
         style={appBackgroundColor ? { backgroundColor: appBackgroundColor } : undefined}
+        onLayout={releaseLaunchSplash}
       >
         <NativeStackScreenOptions
           optionsVersion={[

@@ -219,7 +219,7 @@ function SetupComposer({
               threadPullRequests={undefined}
               onComposerOverlayHeightChange={noop}
               permissionsShownInStrip={false}
-              onPageScrollKeyDown={noop}
+              onPageScrollKeyDown={() => false}
               onPageScrollKeyUp={noop}
               onPageScrollRelease={noop}
               editingQueuedAttachments={null}

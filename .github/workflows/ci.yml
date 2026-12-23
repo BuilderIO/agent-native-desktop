@@ -233,6 +233,10 @@ jobs:
         if: ${{ !cancelled() && steps.build.outcome == 'success' && needs.changes.outputs.desktop_launch != 'false' }}
         run: node --experimental-strip-types --test agent-native/proof/boot.test.ts agent-native/proof/qaCdp.test.ts
 
+      - name: Check the web app's startup chunk budget
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: node apps/web/scripts/verify-eager-chunks.ts
+
       # Release-only otherwise; build-exe rejects imports a single-executable cannot resolve.
       - name: Build CLI single-executable
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
