@@ -17,6 +17,7 @@ export interface ArtcraftApp {
     readonly sha256: string;
     /** This release exposes native appearance commands to its packaged web editor. */
     readonly matchTheme?: true;
+    readonly teamOnly?: true;
   };
 }
 
@@ -24,7 +25,7 @@ export interface ArtcraftApp {
 // override just the URL and digest, never the editor's compatibility version.
 export const editorDownloads: Partial<
   Record<
-    "figcraft" | "photocraft" | "filmcraft",
+    "figcraft" | "photocraft" | "filmcraft" | "gridcraft",
     Pick<NonNullable<ArtcraftApp["web"]>, "url" | "sha256">
   >
 > = teamPins;
@@ -224,6 +225,8 @@ export const artcraftCatalog: readonly ArtcraftApp[] = [
       version: "0.20.0",
       url: "https://github.com/storytold/gridcraft/releases/download/v0.20.0/gridcraft-web-0.20.0.zip",
       sha256: "0ae1cc078775c692fcdb1f034367024d56f41cd143d9e47086f1b63796f07e4e",
+      ...editorDownloads.gridcraft,
+      teamOnly: true,
       matchTheme: true,
     },
   },
