@@ -1,3 +1,6 @@
+import * as NodeFS from "node:fs";
+import * as NodePath from "node:path";
+
 import * as NodeHttpServer from "@effect/platform-node/NodeHttpServer";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
@@ -5,6 +8,7 @@ import { assert, describe, it } from "@effect/vitest";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
+import * as FileSystem from "effect/FileSystem";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
@@ -671,7 +675,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("AnalyticsService
         [id, id, 0],
       );
 
-      // Not yet due when the app closes: dropped, not flushed.
+      // Not yet due when the app closes: not flushed, and left for the next start.
       const quit = yield* captureWith(env, record("4 minutes"));
       assert.isFalse(quit.some((r) => r.body.includes(PRECISION_SHADOW_EVENT)));
       const off = yield* captureWith(
@@ -1210,4 +1214,270 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("AnalyticsService
       }),
     );
   });
+});
+
+it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("saved follow-up signals", (it) => {
+  const fields = {
+    outcome: "abstain",
+    slice: "file_change",
+    modelVersion: "v1",
+    nextStep: "other",
+  };
+  const day = 24 * 60 * 60_000;
+
+  const receiver = (answer: "ok" | "never" = "ok") => {
+    const sent: Array<Record<string, unknown>> = [];
+    const client = HttpClient.make((request) =>
+      Effect.suspend(() => {
+        const body =
+          request.body._tag === "Uint8Array" ? new TextDecoder().decode(request.body.body) : "";
+        if (!body.includes(PRECISION_SHADOW_EVENT)) return respondWithStatus(204)(request);
+        sent.push(JSON.parse(body));
+        return answer === "ok" ? respondWithStatus(204)(request) : Effect.never;
+      }),
+    );
+    return { sent, client };
+  };
+
+  /** One run of the server on a data folder that outlives it. */
+  const runServer = <A, E>(
+    baseDir: string,
+    client: HttpClient.HttpClient,
+    body: Effect.Effect<A, E, AnalyticsService.AnalyticsService>,
+    options: {
+      readonly telemetryEnv?: Readonly<Record<string, unknown>>;
+      readonly host?: NodeJS.ProcessEnv;
+    } = {},
+  ) =>
+    body.pipe(
+      Effect.provide(
+        AnalyticsService.layer.pipe(
+          Layer.provide(ServerConfig.layerTest(process.cwd(), baseDir)),
+          Layer.provide(
+            ConfigProvider.layer(
+              ConfigProvider.fromUnknown(options.telemetryEnv ?? configuredTelemetryEnv),
+            ),
+          ),
+          Layer.provide(
+            Layer.mergeAll(
+              Layer.succeed(HostProcess.Platform, "darwin"),
+              Layer.succeed(HostProcess.Architecture, "arm64"),
+              Layer.succeed(HostProcess.Environment, options.host ?? {}),
+              Layer.succeed(HttpClient.HttpClient, client),
+              ManagedPolicy.layerTest(),
+            ),
+          ),
+        ),
+      ),
+    );
+
+  const recordSignal = Effect.gen(function* () {
+    const analytics = yield* AnalyticsService.AnalyticsService;
+    return yield* analytics.record(PRECISION_SHADOW_EVENT, fields, { anonymous: true });
+  });
+  const pastLongestDelay = TestClock.adjust("2 hours");
+
+  const setup = Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const baseDir = yield* fs.realPath(
+      yield* fs.makeTempDirectoryScoped({ prefix: "t3-signals-" }),
+    );
+    const dir = NodePath.join(baseDir, "userdata", "follow-up-signals");
+    const saved = () => (NodeFS.existsSync(dir) ? NodeFS.readdirSync(dir) : []);
+    return { baseDir, dir, saved };
+  });
+
+  it.effect("keeps only the sent fields and the day, under a random name dated to that day", () =>
+    Effect.gen(function* () {
+      const { baseDir, dir, saved } = yield* setup;
+      const { sent, client } = receiver();
+      yield* TestClock.adjust(3 * day + 5 * 60 * 60_000);
+      yield* runServer(baseDir, client, recordSignal);
+      const [name] = saved();
+      assert.lengthOf(saved(), 1);
+      const file = NodePath.join(dir, name!);
+      const stored = JSON.parse(NodeFS.readFileSync(file, "utf8"));
+      assert.deepEqual(Object.keys(stored).toSorted(), ["day", "properties", "uuid"]);
+      assert.deepEqual(stored.properties, fields);
+      assert.equal(stored.day, "1970-01-04");
+      assert.notInclude(name!, stored.uuid);
+      assert.equal(NodeFS.statSync(file).mtimeMs, 3 * day);
+
+      yield* runServer(baseDir, client, pastLongestDelay);
+      assert.lengthOf(sent, 1);
+      assert.equal(sent[0]!.anonymousId, stored.uuid);
+      assert.equal(sent[0]!.timestamp, "1970-01-04T00:00:00.000Z");
+      assert.lengthOf(saved(), 0);
+    }),
+  );
+
+  it.effect("sends a signal waiting at quit once after the next start, and never again", () =>
+    Effect.gen(function* () {
+      const { baseDir, saved } = yield* setup;
+      const { sent, client } = receiver();
+      yield* runServer(
+        baseDir,
+        client,
+        Effect.andThen(recordSignal, TestClock.adjust("4 minutes")),
+      );
+      assert.lengthOf(sent, 0);
+      assert.lengthOf(saved(), 1);
+      yield* runServer(baseDir, client, pastLongestDelay);
+      yield* runServer(baseDir, client, pastLongestDelay);
+      assert.lengthOf(sent, 1);
+      assert.lengthOf(saved(), 0);
+    }),
+  );
+
+  it.effect("loses a signal rather than sending it twice when the app stops mid-send", () =>
+    Effect.gen(function* () {
+      const { baseDir, saved } = yield* setup;
+      const hanging = receiver("never");
+      yield* runServer(baseDir, hanging.client, Effect.andThen(recordSignal, pastLongestDelay));
+      assert.lengthOf(hanging.sent, 1);
+      assert.lengthOf(saved(), 0);
+      const { sent, client } = receiver();
+      yield* runServer(baseDir, client, pastLongestDelay);
+      assert.lengthOf(sent, 0);
+    }),
+  );
+
+  it.effect("deletes saved signals within one check when usage data is turned off", () =>
+    Effect.gen(function* () {
+      const { baseDir, saved } = yield* setup;
+      const { sent, client } = receiver();
+      const host: NodeJS.ProcessEnv = { T3CODE_DESKTOP_SHELL_DISCOVERY_PENDING: "1" };
+      yield* runServer(
+        baseDir,
+        client,
+        Effect.gen(function* () {
+          delete host.T3CODE_DESKTOP_SHELL_DISCOVERY_PENDING;
+          yield* recordSignal;
+          assert.lengthOf(saved(), 1);
+          host.T3CODE_TELEMETRY_ENABLED = "false";
+          yield* TestClock.adjust("10 seconds");
+          assert.lengthOf(saved(), 0);
+          host.T3CODE_TELEMETRY_ENABLED = "true";
+          yield* pastLongestDelay;
+        }),
+        { telemetryEnv: { AGENT_NATIVE_ANALYTICS_ENDPOINT: "http://localhost/track" }, host },
+      );
+      assert.lengthOf(sent, 0);
+    }),
+  );
+
+  it.effect("deletes saved signals at start when usage data was turned off while closed", () =>
+    Effect.gen(function* () {
+      const { baseDir, saved } = yield* setup;
+      const { sent, client } = receiver();
+      yield* runServer(baseDir, client, recordSignal);
+      for (const off of [
+        { T3CODE_TELEMETRY_ENABLED: false },
+        { ...configuredTelemetryEnv, DO_NOT_TRACK: "1" },
+        { ...configuredTelemetryEnv, AGENT_NATIVE_TELEMETRY: "0" },
+      ]) {
+        yield* runServer(baseDir, client, recordSignal);
+        yield* runServer(baseDir, client, Effect.void, { telemetryEnv: off });
+        assert.lengthOf(saved(), 0);
+      }
+      yield* runServer(baseDir, client, recordSignal);
+      yield* runServer(baseDir, client, Effect.void, {
+        telemetryEnv: configuredTelemetryEnv,
+        host: { CI: "true" },
+      });
+      yield* runServer(baseDir, client, pastLongestDelay);
+      assert.lengthOf(sent, 1);
+    }),
+  );
+
+  it.effect("keeps saved signals while desktop consent is still being read", () =>
+    Effect.gen(function* () {
+      const { baseDir, saved } = yield* setup;
+      const { sent, client } = receiver();
+      yield* runServer(baseDir, client, recordSignal);
+      const host: NodeJS.ProcessEnv = { T3CODE_DESKTOP_SHELL_DISCOVERY_PENDING: "1" };
+      yield* runServer(
+        baseDir,
+        client,
+        Effect.gen(function* () {
+          yield* pastLongestDelay;
+          assert.lengthOf(sent, 0);
+          assert.lengthOf(saved(), 1);
+          delete host.T3CODE_DESKTOP_SHELL_DISCOVERY_PENDING;
+          yield* pastLongestDelay;
+        }),
+        { telemetryEnv: { AGENT_NATIVE_ANALYTICS_ENDPOINT: "http://localhost/track" }, host },
+      );
+      assert.lengthOf(sent, 1);
+    }),
+  );
+
+  it.effect("saves nothing and sends nothing while usage data is off", () =>
+    Effect.gen(function* () {
+      const { baseDir, dir } = yield* setup;
+      const { sent, client } = receiver();
+      const recorded = yield* runServer(
+        baseDir,
+        client,
+        Effect.tap(recordSignal, () => pastLongestDelay),
+        { telemetryEnv: { T3CODE_TELEMETRY_ENABLED: false } },
+      );
+      assert.isFalse(recorded);
+      assert.isFalse(NodeFS.existsSync(dir));
+      assert.lengthOf(sent, 0);
+    }),
+  );
+
+  it.effect("drops signals older than 7 days unsent", () =>
+    Effect.gen(function* () {
+      const { baseDir, saved } = yield* setup;
+      const { sent, client } = receiver();
+      yield* runServer(baseDir, client, recordSignal);
+      yield* TestClock.adjust(7 * day);
+      yield* runServer(baseDir, client, pastLongestDelay);
+      assert.lengthOf(sent, 0);
+      assert.lengthOf(saved(), 0);
+    }),
+  );
+
+  it.effect("keeps at most 64 waiting and deletes the rest", () =>
+    Effect.gen(function* () {
+      const { baseDir, dir, saved } = yield* setup;
+      const { sent, client } = receiver();
+      const accepted = yield* runServer(
+        baseDir,
+        client,
+        Effect.forEach(Array.from({ length: 70 }), () => recordSignal),
+      );
+      assert.equal(accepted.filter(Boolean).length, 64);
+      assert.lengthOf(saved(), 64);
+      const [first] = saved();
+      for (let copy = 0; copy < 6; copy += 1) {
+        NodeFS.copyFileSync(NodePath.join(dir, first!), NodePath.join(dir, `copy-${copy}.json`));
+      }
+      yield* runServer(baseDir, client, pastLongestDelay);
+      assert.isAtMost(sent.length, 64);
+      assert.isAtLeast(sent.length, 58);
+      assert.lengthOf(saved(), 0);
+    }),
+  );
+
+  it.effect("drops damaged files quietly and still sends the good one", () =>
+    Effect.gen(function* () {
+      const { baseDir, dir, saved } = yield* setup;
+      const { sent, client } = receiver();
+      yield* runServer(baseDir, client, recordSignal);
+      NodeFS.writeFileSync(NodePath.join(dir, "broken.json"), "{not json");
+      NodeFS.writeFileSync(NodePath.join(dir, "large.json"), "x".repeat(10_000));
+      NodeFS.writeFileSync(
+        NodePath.join(dir, "extra-field.json"),
+        JSON.stringify({ uuid: "00000000-0000-4000-8000-000000000000", day: "1970-01-01" }),
+      );
+      NodeFS.writeFileSync(NodePath.join(dir, ".tmp-left-over"), "{}");
+      NodeFS.mkdirSync(NodePath.join(dir, "folder.json"));
+      yield* runServer(baseDir, client, pastLongestDelay);
+      assert.lengthOf(sent, 1);
+      assert.lengthOf(saved(), 0);
+    }),
+  );
 });

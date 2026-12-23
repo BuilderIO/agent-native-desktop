@@ -21,8 +21,16 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Ref from "effect/Ref";
 import * as TestClock from "effect/testing/TestClock";
+import * as FileSystem from "effect/FileSystem";
+import * as ConfigProvider from "effect/ConfigProvider";
+import * as HttpClient from "effect/http/HttpClient";
+import * as HttpClientResponse from "effect/http/HttpClientResponse";
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
+import * as NodeServices from "@effect/platform-node/NodeServices";
+import * as HostProcess from "@t3tools/shared/HostProcess";
 
 import * as ServerConfig from "../config.ts";
+import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as AnalyticsService from "./AnalyticsService.ts";
 import {
@@ -1285,4 +1293,238 @@ describe("ProviderTurnAnalytics shadow integration", () => {
       expect(recorded).toHaveLength(0);
     }),
   );
+});
+
+describe("follow-up signal through the real sender", () => {
+  const threadId = ThreadId.make("thread:shadow");
+  const run1 = RunId.make("run:1");
+  const run2 = RunId.make("run:2");
+  const request = "Set the intro logo bounce to run 1.2 seconds at 60 fps.";
+  const reply = "I updated the logo bounce animation timing to 1.2 seconds at 60 fps.";
+  const nextMessage = "Thanks, now make the logo a little larger too.";
+
+  const context = (runId: RunId): ProviderTurnAnalyticsContext => ({
+    runId,
+    threadId,
+    modelSelection: MODEL_SELECTION,
+    origin: { createdBy: "user", creationSource: "web", scheduled: false, subagent: false },
+    segment: "initial",
+  });
+
+  type Driver = "claudeAgent" | "codex";
+  // As each adapter stores an edit: Codex also lists the changed paths.
+  const edit = (driver: Driver, id: string, status: "running" | "completed") =>
+    makeFileChangeItem(id, run1, {
+      status,
+      ordinal: 4,
+      ...(driver === "codex"
+        ? { changes: [{ operation: "update", path: "src/animation.ts" }] }
+        : {}),
+    });
+
+  /** The item updates one turn streams, in order, and the records stored for it. */
+  const turn = (driver: Driver, work: ReadonlyArray<OrchestrationV2TurnItem>) => {
+    const user = makeUserItem("ui:1", run1, "msg:1", request);
+    const assistant = makeAssistantItem("ai:1", run1, "msg:a1", reply, { ordinal: 9 });
+    return {
+      driver,
+      updates: [user, ...work, assistant],
+      records: {
+        messages: [
+          makeMessage("msg:1", run1, request),
+          makeMessage("msg:a1", run1, reply, {
+            role: "assistant",
+            createdBy: "agent",
+            creationSource: "provider",
+          }),
+        ],
+        // The store keeps each item's last update.
+        turnItems: [...new Map([user, ...work, assistant].map((item) => [item.id, item])).values()],
+      },
+    };
+  };
+  type Turn = ReturnType<typeof turn>;
+
+  const cleanEdit = (driver: Driver) =>
+    turn(driver, [edit(driver, "fc:1", "running"), edit(driver, "fc:1", "completed")]);
+
+  const receiver = () => {
+    const sent: Array<string> = [];
+    const client = HttpClient.make((request) => {
+      const body =
+        request.body._tag === "Uint8Array" ? new TextDecoder().decode(request.body.body) : "";
+      if (body.includes(PRECISION_SHADOW_EVENT)) sent.push(body);
+      return Effect.succeed(
+        HttpClientResponse.fromWeb(request, new Response(null, { status: 204 })),
+      );
+    });
+    return { sent, client };
+  };
+
+  /** One run of the app against a data folder that outlives it. */
+  const runApp = <A, E>(
+    app: {
+      readonly baseDir: string;
+      readonly client: HttpClient.HttpClient;
+      readonly env: NodeJS.ProcessEnv;
+    },
+    body: (
+      turnAnalytics: Effect.Success<ReturnType<typeof makeProviderTurnAnalytics>>,
+    ) => Effect.Effect<A, E>,
+  ) => {
+    const config = Layer.effect(
+      ServerConfig.ServerConfig,
+      Effect.gen(function* () {
+        const base = yield* ServerConfig.ServerConfig;
+        return ServerConfig.ServerConfig.of({ ...base, mode: "desktop" });
+      }),
+    ).pipe(Layer.provide(ServerConfig.layerTest(process.cwd(), app.baseDir)));
+    const analytics = AnalyticsService.layer.pipe(
+      Layer.provideMerge(config),
+      Layer.provide(
+        ConfigProvider.layer(
+          ConfigProvider.fromUnknown({
+            AGENT_NATIVE_ANALYTICS_ENDPOINT: "https://analytics.example.test/track",
+          }),
+        ),
+      ),
+      Layer.provide(
+        Layer.mergeAll(
+          Layer.succeed(HostProcess.Platform, "darwin"),
+          Layer.succeed(HostProcess.Architecture, "arm64"),
+          Layer.succeed(HostProcess.Environment, app.env),
+          Layer.succeed(HttpClient.HttpClient, app.client),
+          ManagedPolicy.layerTest(),
+        ),
+      ),
+    );
+    return Effect.gen(function* () {
+      const turnAnalytics = yield* makeProviderTurnAnalytics({
+        buildOrigin: "team-dmg",
+        precisionModel: { score: () => Effect.succeed({ fired: false, version: "v1" }) },
+      });
+      return yield* body(turnAnalytics);
+    }).pipe(
+      Effect.scoped,
+      Effect.provide(
+        Layer.mergeAll(
+          analytics,
+          Layer.mock(ProviderRegistry.ProviderRegistry)({
+            getProviders: Effect.succeed([] as ReadonlyArray<ServerProvider>),
+          }),
+        ),
+      ),
+      Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
+    );
+  };
+
+  const playTurn = Effect.fn("PrecisionShadowReview.test.playTurn")(function* (
+    turnAnalytics: Effect.Success<ReturnType<typeof makeProviderTurnAnalytics>>,
+    played: Turn,
+  ) {
+    yield* turnAnalytics.runStarted({ runId: run1, driver: played.driver, context: context(run1) });
+    for (const item of played.updates) {
+      yield* turnAnalytics.turnItemObserved({
+        threadId,
+        deliveredRunId: run1,
+        item: { id: item.id, type: item.type, runId: run1, threadId },
+        shadow: extractShadowItemMetadata(item),
+      });
+    }
+    yield* turnAnalytics.turnCompleted({
+      driver: played.driver,
+      providerTurn: makeProviderTurn("turn:1"),
+      context: context(run1),
+    });
+    yield* turnAnalytics.runSettled({
+      runId: run1,
+      status: "completed",
+      completedAt: at(2_000),
+      childrenRunning: false,
+    });
+    yield* turnAnalytics.nextHumanTurnStarted(() => ({
+      followUpRunId: run2,
+      followUpModel: MODEL_SELECTION.model,
+      priorModel: MODEL_SELECTION.model,
+      threadId,
+      priorRunId: run1,
+      priorUserMessageId: MessageId.make("msg:1"),
+      nextMessageText: nextMessage,
+      loadPriorRun: () => Effect.succeed(played.records),
+    }));
+    yield* turnAnalytics.runStarted({ runId: run2, driver: played.driver, context: context(run2) });
+  });
+
+  const tempDir = Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    return yield* fs.realPath(yield* fs.makeTempDirectoryScoped({ prefix: "t3-follow-up-" }));
+  }).pipe(Effect.provide(NodeServices.layer));
+
+  // The label wait, then the longest random delay before sending.
+  const throughLabels = TestClock.adjust(PrecisionFollowUp.NEXT_STEP_LIMIT_MS);
+  const pastLongestDelay = TestClock.adjust("2 hours");
+
+  describe.each(["claudeAgent", "codex"] as const)("%s", (driver) => {
+    it.effect("sends one event after the delay for a clean edit and a follow-up", () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const { sent, client } = receiver();
+          yield* runApp({ baseDir: yield* tempDir, client, env: {} }, (turnAnalytics) =>
+            Effect.gen(function* () {
+              yield* playTurn(turnAnalytics, cleanEdit(driver));
+              yield* throughLabels;
+              yield* TestClock.adjust("4 minutes");
+              expect(sent).toHaveLength(0);
+              yield* pastLongestDelay;
+            }),
+          );
+          expect(sent).toHaveLength(1);
+          expect(JSON.parse(sent[0]!).properties).toMatchObject({
+            outcome: "abstain",
+            slice: "file_change",
+            activity: "edit",
+          });
+        }),
+      ),
+    );
+
+    it.effect("sends the waiting event exactly once after the app quits and starts again", () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const { sent, client } = receiver();
+          const baseDir = yield* tempDir;
+          yield* runApp({ baseDir, client, env: {} }, (turnAnalytics) =>
+            Effect.gen(function* () {
+              yield* playTurn(turnAnalytics, cleanEdit(driver));
+              yield* throughLabels;
+              yield* TestClock.adjust("1 minute");
+            }),
+          );
+          expect(sent).toHaveLength(0);
+          yield* runApp({ baseDir, client, env: {} }, () => pastLongestDelay);
+          yield* runApp({ baseDir, client, env: {} }, () => pastLongestDelay);
+          expect(sent).toHaveLength(1);
+        }),
+      ),
+    );
+
+    it.effect("sends nothing when usage data is turned off during the delay", () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const { sent, client } = receiver();
+          const env: NodeJS.ProcessEnv = { T3CODE_DESKTOP_SHELL_DISCOVERY_PENDING: "1" };
+          yield* runApp({ baseDir: yield* tempDir, client, env }, (turnAnalytics) =>
+            Effect.gen(function* () {
+              delete env.T3CODE_DESKTOP_SHELL_DISCOVERY_PENDING;
+              yield* playTurn(turnAnalytics, cleanEdit(driver));
+              yield* throughLabels;
+              env.T3CODE_TELEMETRY_ENABLED = "false";
+              yield* pastLongestDelay;
+            }),
+          );
+          expect(sent).toHaveLength(0);
+        }),
+      ),
+    );
+  });
 });

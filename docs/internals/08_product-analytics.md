@@ -75,7 +75,19 @@ visiting hosted web without an authenticated connection does not count as produc
   city. [`AnalyticsService`](../../apps/server/src/telemetry/AnalyticsService.ts) now does this
   for that event at every sink: a random v4 ID, the UTC day as its time, no app version, `$ip`
   overwritten and `$geoip_disable` for PostHog, and a send of its own after a random 5 minutes to
-  2 hours. It waits in memory only, so quitting the app or a failed send loses it.
+  2 hours. A failed send loses it.
+  - While it waits it is saved, so quitting does not lose it.
+    [`WaitingSignals`](../../apps/server/src/telemetry/WaitingSignals.ts) writes one file per
+    signal in `userdata/follow-up-signals`. The file holds the random ID, the UTC day and the
+    signal's fields, and nothing else. Its name is random and its modification time is set to
+    the day; the file system still records when it was created. The next start picks a new
+    random delay. At most 64 wait. Files older than 7 days, damaged files and extras are
+    deleted unsent.
+  - It is sent at most once. The file is removed, and the folder synced, before the send, so a
+    crash or a second server on the same folder loses it rather than repeating it.
+  - Usage data off deletes the folder: within one background check while running, and at the
+    next start when it was turned off while the app was closed. A start that is still waiting
+    for the desktop shell's answer keeps the files. Nothing is saved while usage data is off.
   - There is no app version because each team build has its own number, and a coarser label such
     as the week of the build would still single out an install that lags behind. Compare before
     and after a fix by day, or by `modelVersion` for a model change.
