@@ -506,6 +506,9 @@ if (import.meta.main) {
   Command.run(command, { version: "1" }).pipe(
     Effect.provide(NodeServices.layer),
     Effect.tapError((error) => Console.error(error.message)),
+    Effect.tapDefect((defect) =>
+      Console.error(defect instanceof Error ? (defect.stack ?? defect.message) : String(defect)),
+    ),
     NodeRuntime.runMain({ disableErrorReporting: true }),
   );
 }
