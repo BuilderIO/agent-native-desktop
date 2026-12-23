@@ -81,7 +81,12 @@ const readStoreRegistries = Effect.fn("StoreCatalog.readRegistries")(function* (
   const path = yield* Path.Path;
   const web = path.join(root, "apps/web");
   const launcher = path.join(web, "src/components/launcher").replaceAll("\\", "/");
+  const gtI18n = (yield* path.fromFileUrl(new URL(import.meta.resolve("gt-i18n")))).replaceAll(
+    "\\",
+    "/",
+  );
   const entry = "\0store-catalog";
+  const gtStub = "\0store-catalog-gt-react";
   return yield* Effect.tryPromise({
     try: async () => {
       const bundle = await build({
@@ -89,13 +94,7 @@ const readStoreRegistries = Effect.fn("StoreCatalog.readRegistries")(function* (
         envFile: false,
         root: web,
         logLevel: "silent",
-        resolve: {
-          tsconfigPaths: true,
-          alias: [
-            { find: "~", replacement: path.join(web, "src") },
-            { find: /^gt-react$/, replacement: "gt-react/testing" },
-          ],
-        },
+        resolve: { tsconfigPaths: true, alias: { "~": path.join(web, "src") } },
         ssr: { noExternal: true },
         // Evaluate the Store with the capabilities of a fully supported Desktop install.
         define: { "globalThis.launcherPackages": "({ source: true, immichSupported: true })" },
@@ -103,8 +102,29 @@ const readStoreRegistries = Effect.fn("StoreCatalog.readRegistries")(function* (
           {
             name: "store-catalog",
             enforce: "pre",
-            resolveId: (id) => (id === "store-catalog" ? entry : undefined),
+            resolveId: (id) =>
+              id === "store-catalog" ? entry : id === "gt-react" ? gtStub : undefined,
             load(id) {
+              if (id === gtStub) {
+                return `
+                  import { mSource, msg, part, plural, select } from ${JSON.stringify(gtI18n)};
+                  export { mSource, msg, part, plural, select };
+                  export const getMessages = async () => mSource;
+                  export const onLocaleChange = () => () => {};
+                  export const getLocale = () => "en";
+                  export const setLocale = async () => {};
+                  export const initializeGT = () => {};
+                  export const useGT = () => mSource;
+                  export const useMessages = () => mSource;
+                  export const useLocale = () => "en";
+                  export const GTProvider = ({ children }) => children;
+                  export const T = ({ children }) => children;
+                  export const Var = ({ children }) => children;
+                  export const Select = ({ children }) => children;
+                  export const n = (value) => String(value);
+                  export const ordinal = (value) => String(value);
+                `;
+              }
               if (id === entry) {
                 return `
                   import { canGet, canImportEditor, canLaunch, opensWebsite } from "~/components/launcher/library.ts";
