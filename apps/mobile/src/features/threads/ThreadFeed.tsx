@@ -1,7 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
 import { CollapsibleUserMessageBody } from "./CollapsibleUserMessageBody";
 import { msg, part, plural, T, useGT, useLocale, useMessages } from "gt-react-native";
-import { m } from "../../i18n/messages";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import { toServerClock } from "@t3tools/client-runtime/clock";
 import { readAloudController } from "../read-aloud/playback";
@@ -318,7 +317,6 @@ import {
 import type { ThreadContentPresentation } from "./threadContentPresentation";
 import {
   resolveThreadFeedReflowAnchor,
-  resolveThreadWorkGroupInitialScroll,
   type ThreadFeedReflowAnchor,
   type ThreadWorkGroupScrollPosition,
 } from "./thread-feed-scroll-position";
@@ -505,10 +503,8 @@ export interface ThreadFeedProps {
   /** A message to scroll to once it is in the feed; see `onJumpedToMessage`. */
   readonly jumpToMessageId?: MessageId | null;
   readonly onJumpedToMessage?: () => void;
-  /** Open at the last user message instead of the end, unless the feed resumes a position. */
+  /** Open at the last user message instead of the end. */
   readonly openAtLastUserMessage?: boolean;
-  /** Opens the feed at this row instead of its end, when the first render holds the row. */
-  readonly resumePosition?: ThreadWorkGroupScrollPosition;
   readonly contentInsetEndAdjustment: SharedValue<number>;
   readonly keyboardOffset: number;
   readonly sendingWithKeyboard?: boolean;
@@ -925,7 +921,7 @@ function MessageAttachmentFile(props: {
       if (controller.signal.aborted) return finish(null);
       if (result._tag === "Failure") {
         const error = squashAtomCommandFailure(result);
-        return finish(errorDisplayMessage(error, m) ?? gt`The attachment is unavailable.`);
+        return finish(errorDisplayMessage(error, messages) ?? gt`The attachment is unavailable.`);
       }
       const url = resolveAssetUrl(httpBaseUrl, result.value.relativeUrl);
       if (url === null) return finish(gt`The attachment could not be opened.`);
@@ -939,7 +935,7 @@ function MessageAttachmentFile(props: {
       );
       if (shared._tag === "Failure") {
         const error = squashAtomCommandFailure(shared);
-        return finish(errorDisplayMessage(error, m) ?? gt`The attachment is unavailable.`);
+        return finish(errorDisplayMessage(error, messages) ?? gt`The attachment is unavailable.`);
       }
       finish(null);
     })();
@@ -1485,6 +1481,7 @@ const AssistantMarkdownContent = memo(function AssistantMarkdownContent(props: {
   /** The reply is finished, so a selection in it can be read from. */
   readonly readAloudReadable?: boolean;
 }) {
+  const m = useMessages();
   const gt = useGT();
   const liveMarkdown = useLiveThreadLinkLabels(
     props.markdown,
@@ -1540,7 +1537,7 @@ const AssistantMarkdownContent = memo(function AssistantMarkdownContent(props: {
                   );
                   return;
                 }
-                const selectors = collectMobileAssistantTextSelectors(liveMarkdown, path, text);
+                const selectors = collectMobileAssistantTextSelectors(liveMarkdown, path, text, m);
                 if (selectors.length === 0) {
                   Dialog.alert(
                     gt`Unable to locate quote`,
@@ -4379,7 +4376,7 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
   const [openAnchorMessageId, setOpenAnchorMessageId] = useState<MessageId | null | undefined>();
   if (openAnchorMessageId === undefined && props.feed.length > 0) {
     const lastUserMessage =
-      props.openAtLastUserMessage && !props.resumePosition && !props.jumpToMessageId
+      props.openAtLastUserMessage && !props.jumpToMessageId
         ? props.feed.findLast((entry) => entry.type === "message" && entry.message.role === "user")
         : undefined;
     setOpenAnchorMessageId(lastUserMessage?.type === "message" ? lastUserMessage.message.id : null);
@@ -4449,10 +4446,6 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
       drawerGesture.scrollOffsetY.set(0);
     };
   }, [drawerGesture, drawerScrollable]);
-  // The list reads its initial scroll once, so later rows cannot move a feed that opened at its end.
-  const [resumeScroll] = useState(() =>
-    resolveThreadWorkGroupInitialScroll(groupedFeed, props.resumePosition),
-  );
   const gapSeamsByRow = historyGapSeamsByRow(
     props.historyControls?.gaps,
     groupedFeed,
@@ -5336,19 +5329,9 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
             scrollToOverflowEnabled
             estimatedItemSize={180}
             alignItemsAtEnd
-            {...(resumeScroll
-              ? {
-                  // The position was read from the viewport's top, which the content inset covers.
-                  initialScrollIndex: {
-                    index: resumeScroll.index,
-                    viewOffset: resumeScroll.viewOffset - contentTopInsetOffset,
-                  },
-                }
-              : { initialScrollAtEnd: true })}
+            initialScrollAtEnd
             onReady={() => {
               setLoadedListKey(feedThreadKey);
-              // A feed that opens at a row has no way to travel to its end, so it has landed.
-              if (resumeScroll) setLandedListKey(feedThreadKey);
               reportMetrics(true);
               // Never leave the feed hidden if end following stalls short of the end.
               landingFallback.current = setTimeout(() => setLandedListKey(feedThreadKey), 1000);

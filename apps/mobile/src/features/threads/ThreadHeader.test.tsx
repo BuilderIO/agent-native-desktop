@@ -14,7 +14,7 @@ vi.mock("@react-navigation/native", () => ({
 vi.mock("gt-react-native", async (importOriginal) => {
   const gt = await importOriginal<typeof import("gt-react-native")>();
   const sourceGT = await gt.getGT();
-  return { ...gt, useGT: () => sourceGT, useMessages: () => gt.mFallback };
+  return { ...gt, useGT: () => sourceGT, useMessages: () => gt.mSource };
 });
 vi.mock("react-native", () => ({ View: () => null }));
 vi.mock("../../components/ui/AppBar", () => ({

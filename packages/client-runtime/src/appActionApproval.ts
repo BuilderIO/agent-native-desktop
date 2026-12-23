@@ -1,6 +1,6 @@
 import type { AppActionApprovalSummary } from "@t3tools/contracts";
 import { describeAppActionApproval as describeApproval } from "@t3tools/shared/appActionApproval";
-import { mFallback, msg, part, plural } from "gt-i18n";
+import { mSource, msg, part, plural } from "gt-i18n";
 import type { M } from "gt-i18n";
 
 export {
@@ -18,7 +18,7 @@ export {
 
 export function describeAppActionApproval(
   request: Parameters<typeof describeApproval>[0],
-  resolve: M = mFallback,
+  resolve: M = mSource,
 ) {
   return describeApproval(request, (count, undo) => ({
     headline: undo

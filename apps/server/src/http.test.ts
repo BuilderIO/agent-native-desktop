@@ -60,7 +60,6 @@ import * as ManagedPolicy from "./policy/ManagedPolicy.ts";
 
 import { assetResponseHeaders, assetFileResponse, downloadContentDisposition } from "./http.ts";
 import * as ServerHttp from "./http.ts";
-import { makeEnvironmentAuth } from "../testkit/WsRpcTestLayers.ts";
 
 describe("MCP app asset responses", () => {
   it.effect(
@@ -1625,13 +1624,10 @@ describe("desktop update idle route", () => {
                 ),
               ),
               Layer.provideMerge(
-                Layer.succeed(
-                  EnvironmentAuth.EnvironmentAuth,
-                  makeEnvironmentAuth({
-                    authenticateHttpRequest: () =>
-                      Effect.succeed({ scopes: [AuthOrchestrationOperateScope] } as never),
-                  }),
-                ),
+                Layer.succeed(EnvironmentAuth.EnvironmentAuth, {
+                  authenticateHttpRequest: () =>
+                    Effect.succeed({ scopes: [AuthOrchestrationOperateScope] } as never),
+                } as unknown as EnvironmentAuth.EnvironmentAuth["Service"]),
               ),
               Layer.provideMerge(
                 Layer.effect(

@@ -6,7 +6,7 @@ import type {
   RunId,
 } from "@t3tools/contracts";
 import { compactDynamicToolOutput } from "@t3tools/shared/toolOutput";
-import { mFallback, msg } from "gt-i18n";
+import { mSource, msg } from "gt-i18n";
 import type { M } from "gt-i18n";
 
 const APP_CALL_TOOL = /(?:^|[.\s_])agent_native_app_call$/;
@@ -30,7 +30,7 @@ function isCalendarReceipt(receipt: ActionReceipt): boolean {
 export function actionReceiptUndoMessage(
   receipt: ActionReceipt,
   prompt: string,
-  resolve: M = mFallback,
+  resolve: M = mSource,
 ): { readonly text: string; readonly context: OrchestrationMessageContext } {
   const calendarLabel = isCalendarReceipt(receipt)
     ? /^(?:Added|Created|Declined|Moved|Updated) ["“](.+)["”](?: \((.+)\))?$/.exec(receipt.label)
@@ -47,7 +47,7 @@ export function actionReceiptUndoMessage(
 export function actionReceiptGroupCopy(
   sources: ReadonlyArray<ReceiptSource>,
   app: string | undefined,
-  resolve: M = mFallback,
+  resolve: M = mSource,
 ) {
   const count = sources.length;
   if (!sources.every(({ receipt }) => isCalendarReceipt(receipt))) {

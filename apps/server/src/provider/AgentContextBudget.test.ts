@@ -25,7 +25,7 @@ import * as AlwaysOnStore from "../alwaysOn/AlwaysOnStore.ts";
 import * as ComputerUse from "../computerUse/ComputerUseService.ts";
 import * as LocalAppPreview from "../customApps/LocalAppPreview.ts";
 import * as AgentAwarenessRelay from "../relay/AgentAwarenessRelay.ts";
-import { makeAgentNativeApps } from "../../testkit/WsRpcTestLayers.ts";
+import { makeAgentNativeApps } from "../agentNativeApps/AgentNativeApps.testkit.ts";
 import * as BrowserApprovals from "../preview/BrowserApprovals.ts";
 import * as BrowserCredentials from "../preview/BrowserCredentials.ts";
 import * as BrowserMemory from "../preview/BrowserMemory.ts";
