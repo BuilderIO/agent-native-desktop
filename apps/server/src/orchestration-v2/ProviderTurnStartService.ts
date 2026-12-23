@@ -3057,7 +3057,13 @@ export const layer: Layer.Layer<
             currentMessage: message,
           });
           if (shadowPrior === undefined) return;
+          const priorRun = projection.runs.find((entry) => entry.id === shadowPrior.priorRunId);
+          if (priorRun === undefined) return;
           return {
+            followUpRunId: run.id,
+            followUpModel: run.modelSelection.model,
+            priorModel: priorRun.modelSelection.model,
+            originApp: projection.thread.originApp,
             threadId: projection.thread.id,
             priorRunId: shadowPrior.priorRunId,
             priorUserMessageId: shadowPrior.priorUserMessageId,
@@ -3067,7 +3073,13 @@ export const layer: Layer.Layer<
                 .getThreadRecords(projection.thread.id, ["messages", "turnItems"], {
                   messageRunIds: [shadowPrior.priorRunId],
                   turnItemRunId: shadowPrior.priorRunId,
-                  turnItemTypes: ["user_message", "assistant_message", "file_change"],
+                  // Tool calls name the app and kind of work; their text is never reported.
+                  turnItemTypes: [
+                    "user_message",
+                    "assistant_message",
+                    "file_change",
+                    "dynamic_tool",
+                  ],
                 })
                 .pipe(Effect.orElseSucceed(() => null)),
           };
