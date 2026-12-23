@@ -212,6 +212,14 @@ function mockGhosttyDownload() {
   return { app, download, installed: () => installed };
 }
 
+it("labels the sidebar destination and page Apps & Mods", async () => {
+  await using _launcher = await docsLauncher([]);
+  const destination = page.getByRole("button", { name: "Apps & Mods", exact: true });
+  await expect.element(destination).toBeVisible();
+  await destination.click();
+  await expect.element(page.getByRole("heading", { name: "Apps & Mods", level: 1 })).toBeVisible();
+});
+
 it("keeps the mods page full width after Get without AI until a mod is selected", async () => {
   const { app, download, installed } = mockGhosttyDownload();
   setExploringWithoutAI(true);
@@ -291,7 +299,7 @@ it("keeps the mods page full width after Get without AI until a mod is selected"
     expect(native.source.mock.calls.some(([r]) => r.action === "nativeExternalSetMod")).toBe(false);
     expect(launcher.sent()).toHaveLength(0);
     const route = launcher.router.state.location.pathname;
-    await page.getByRole("button", { name: "Back to Store" }).click();
+    await page.getByRole("button", { name: "Back to Apps & Mods" }).click();
     await expect.element(page.getByRole("region", { name: "Apps", exact: true })).toBeVisible();
     expect(launcher.router.state.location.pathname).toBe("/");
     expect(visibleChatEditor()).toBeNull();

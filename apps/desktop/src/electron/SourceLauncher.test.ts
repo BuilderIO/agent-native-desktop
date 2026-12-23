@@ -2987,18 +2987,18 @@ it("stages the selected Store revision for review without a file and refuses sta
       reviewedDigest: publicMods[0]!.digest,
     };
     directory[0]!.revision = "c".repeat(40);
-    await expect(community.handle(request, recipient)).rejects.toThrow("Refresh the Mod Store");
+    await expect(community.handle(request, recipient)).rejects.toThrow("Refresh Apps & Mods");
     directory[0]!.revision = "b".repeat(40);
     await expect(
       community.handle(request, { isDestroyed: () => true } as Electron.WebContents),
-    ).rejects.toThrow("Refresh the Mod Store");
+    ).rejects.toThrow("Refresh Apps & Mods");
     // The author withdraws the listing while the editor prepares its source.
     basePatchesDir.mockImplementationOnce(() => {
       withdrawn = true;
       return editorOpts.basePatchesDir();
     });
-    await expect(community.handle(request, recipient)).rejects.toThrow("Refresh the Mod Store");
-    await expect(community.handle(request, recipient)).rejects.toThrow("Refresh the Mod Store");
+    await expect(community.handle(request, recipient)).rejects.toThrow("Refresh Apps & Mods");
+    await expect(community.handle(request, recipient)).rejects.toThrow("Refresh Apps & Mods");
     await expect(
       community.handle({ action: "editorReview", id: "squoosh" }, recipient),
     ).resolves.toMatchObject({ patch: "" });
@@ -3791,18 +3791,18 @@ it("rechecks a public T3 revision after setup and before staging the reviewed pa
     await expect(app.handle({ action: "modDirectory" }, owner)).resolves.toMatchObject({
       publicMods: [{ mod: { patch: changed.patch } }],
     });
-    await expect(app.handle(request, owner)).rejects.toThrow("Refresh the Mod Store");
+    await expect(app.handle(request, owner)).rejects.toThrow("Refresh Apps & Mods");
     expect(desktop.prepare).not.toHaveBeenCalled();
     expect(desktop.apply).not.toHaveBeenCalled();
     mods = [];
-    await expect(app.handle({ ...request, mod }, owner)).rejects.toThrow("Refresh the Mod Store");
+    await expect(app.handle({ ...request, mod }, owner)).rejects.toThrow("Refresh Apps & Mods");
     expect(desktop.prepare).not.toHaveBeenCalled();
     mods = [entry];
     desktop.prepare.mockImplementationOnce(async () => {
       mods = [{ ...entry, revision: "b".repeat(40) }];
       return "managed";
     });
-    await expect(app.handle(request, owner)).rejects.toThrow("Refresh the Mod Store");
+    await expect(app.handle(request, owner)).rejects.toThrow("Refresh Apps & Mods");
     expect(desktop.apply).not.toHaveBeenCalled();
     expect(desktop.preview).not.toHaveBeenCalled();
     mods = [entry];

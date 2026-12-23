@@ -45,7 +45,7 @@ export function GithubSearchConsent({
         <DialogHeader>
           <DialogTitle>{gt`Search GitHub for apps?`}</DialogTitle>
           <DialogDescription id={hint}>
-            {gt`Nothing in the Store matched. These words will be sent to GitHub, a service outside this computer. Edit them first, or cancel.`}
+            {gt`Nothing in Apps & Mods matched. These words will be sent to GitHub, a service outside this computer. Edit them first, or cancel.`}
           </DialogDescription>
         </DialogHeader>
         <DialogPanel>

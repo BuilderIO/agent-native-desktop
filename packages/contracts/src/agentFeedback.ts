@@ -135,7 +135,7 @@ export const AgentFeedbackModIdeaSendResult = Schema.Struct({
 
 const MOD_IDEA_REFUSAL_MESSAGES = {
   unavailable: "Mod requests are not available here.",
-  unknown_app: "Mod ideas can only be sent for apps in the public Store.",
+  unknown_app: "Mod ideas can only be sent for apps listed in Apps & Mods.",
   invalid_idea: "Write one short idea to send.",
   private_details: "The idea holds private details. Remove them and try again.",
   changed_draft: "This idea was changed after it was first sent. Open the form again.",

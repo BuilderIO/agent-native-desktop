@@ -56,7 +56,7 @@ class CommunityAppsError extends Error {
       "too-large": "Reduce the size of the listing files.",
       private: "Private repositories cannot be listed publicly.",
       "private-content": "Remove private information from the listing.",
-      missing: "Ask your agent to generate the missing Store files.",
+      missing: "Ask your agent to generate the missing listing files.",
       "preview-required": "Preview the listing before publishing.",
       changed: "The app changed. Reopen the preview before publishing.",
       busy: "This app is already being submitted.",
@@ -66,7 +66,7 @@ class CommunityAppsError extends Error {
           ? "Sign in to GitHub with GitHub CLI before publishing."
           : "GitHub could not publish this app. Check repository access and retry.",
       unauthorized: "Sign in to Agent Native to submit your app.",
-      unavailable: "The Store could not accept this request. Try again.",
+      unavailable: "Apps & Mods could not accept this request. Try again.",
     };
     super([messages[code], ...reasons].join(" "));
     this.name = "CommunityAppsError";

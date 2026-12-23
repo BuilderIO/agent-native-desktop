@@ -144,7 +144,7 @@ it("restores a closed editor only after confirmation and keeps its mods and upda
   preferences(app.id, { schedule: "manual" });
   try {
     await using screen = await renderLauncher();
-    await screen.getByRole("button", { name: "Store", exact: true }).click();
+    await screen.getByRole("button", { name: "Apps & Mods", exact: true }).click();
     await screen.getByRole("tab", { name: "Installed", exact: true }).click();
     const navigate = vi.spyOn(screen.router!, "navigate").mockResolvedValue(undefined);
     const ref = {
@@ -233,7 +233,7 @@ it("explains a mismatched saved build even without a previous ZIP and clears the
   toggleMod(app.id, "original-tabs", false);
   try {
     await using screen = await renderLauncher();
-    await screen.getByRole("button", { name: "Store", exact: true }).click();
+    await screen.getByRole("button", { name: "Apps & Mods", exact: true }).click();
     await screen.getByRole("tab", { name: "Installed", exact: true }).click();
     const mismatch = screen.getByText(
       `Package 0.19.0 and custom build ${sourceVersion} differ. Use Check now to reactivate your custom build or review your edits in Mods.`,
@@ -293,7 +293,7 @@ it("hides the recovered version until Check now installs a different release", a
   closeEditor(app.id);
   try {
     await using screen = await renderLauncher();
-    await screen.getByRole("button", { name: "Store", exact: true }).click();
+    await screen.getByRole("button", { name: "Apps & Mods", exact: true }).click();
     await screen.getByRole("tab", { name: "Installed", exact: true }).click();
     await expect.element(screen.getByText("0.19.0", { exact: true })).toBeVisible();
     await act(async () => pending.resolve(history));
@@ -327,7 +327,7 @@ it("shows both recovered versions in Updates before either editor opens", async 
   const calls = runtime.ensure.mock.calls.length;
   try {
     await using screen = await renderLauncher();
-    await screen.getByRole("button", { name: "Store", exact: true }).click();
+    await screen.getByRole("button", { name: "Apps & Mods", exact: true }).click();
     await screen.getByRole("tab", { name: "Installed", exact: true }).click();
     for (const [id, [, version]] of Object.entries(releases)) {
       await expect.element(screen.getByText(version, { exact: true })).toBeVisible();
@@ -366,7 +366,7 @@ it("keeps the working package on a conflict without a modal retry loop", async (
 
   try {
     await using screen = await renderLauncher();
-    await screen.getByRole("button", { name: "Store", exact: true }).click();
+    await screen.getByRole("button", { name: "Apps & Mods", exact: true }).click();
     await screen.getByRole("tab", { name: "Installed", exact: true }).click();
     await checkNow(screen);
     const conflictText =
@@ -407,7 +407,7 @@ it("strips launcher IPC wrappers when Restore fails so blocked rollback advice i
 
   try {
     await using screen = await renderLauncher();
-    await screen.getByRole("button", { name: "Store", exact: true }).click();
+    await screen.getByRole("button", { name: "Apps & Mods", exact: true }).click();
     await screen.getByRole("tab", { name: "Installed", exact: true }).click();
     await screen.getByRole("button", { name: "Restore 0.19.0" }).click();
     await page

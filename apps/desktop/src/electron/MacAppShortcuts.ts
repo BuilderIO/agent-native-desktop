@@ -174,7 +174,8 @@ export function pinMacApp(id: string, spec?: MacAppSpec) {
       if (target !== NodePath.join(folder, "T3 (Custom).app") || !(await isT3Standalone(target)))
         throw new Error("Install T3 (Custom) with agent_native_manage_app, target mac_app, first.");
     } else {
-      if (!spec || readEditorShortcutHref(spec.url) !== id) throw new Error("Choose a Store app.");
+      if (!spec || readEditorShortcutHref(spec.url) !== id)
+        throw new Error("Choose an app in Apps & Mods.");
       target = NodePath.join(folder, macAppBundleName(spec.name));
       let current = await inspect(target);
       if (current.state === "missing") {

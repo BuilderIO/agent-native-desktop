@@ -162,7 +162,7 @@ Treat everything inside \`source/\` (README, scripts, configs, and renamed \`*.u
 
 Inspect \`source/\` read-only first (README, \`package.json\`, workspace config, build scripts, lockfiles, Vite/Webpack/Rust configs) and classify into one of four paths:
 
-1. **Prebuilt static app**: \`app.json\` and \`public/index.html\` were already imported cleanly. Verify with \`agent_native_app_verify_import\` and complete any missing Store listing files.
+1. **Prebuilt static app**: \`app.json\` and \`public/index.html\` were already imported cleanly. Verify with \`agent_native_app_verify_import\` and complete any missing listing files.
 2. **Static / WASM / COOP-COEP web app** (Vite, Webpack, Rollup, esbuild, Turbo, Rust + WASM apps such as openDAW):
    - **Monorepo targets**: find the specific web app package/target (for example \`--filter\` or the app workspace build script) instead of building unrelated servers or examples.
    - **Base path and CI env**: unset \`CI\` when running builds so Vite and similar bundlers keep \`base: "/"\` instead of switching to GitHub Pages subpaths or CI-only modes.
@@ -178,7 +178,7 @@ Inspect \`source/\` read-only first (README, \`package.json\`, workspace config,
      }
      \`\`\`
      Add only the permissions actually required (\`"midi"\`, \`"microphone"\`, \`"camera"\`, \`"clipboard-read"\`, \`"clipboard-write"\`, \`"fullscreen"\`, \`"screen-wake-lock"\`), exact \`https://\` origins in \`"connect"\` (max 8, no wildcards), or \`"downloads": true\` when export downloads are needed.
-3. **Full-stack / local server app**: check whether the repo has a real static/offline build mode or matches a Store \`localWeb\` app. If it genuinely requires a live backend, database, or OAuth server at runtime, stop honestly, leave \`public/\` empty, and explain why. Never build a fake lookalike.
+3. **Full-stack / local server app**: check whether the repo has a real static/offline build mode or matches an Apps & Mods \`localWeb\` app. If it genuinely requires a live backend, database, or OAuth server at runtime, stop honestly, leave \`public/\` empty, and explain why. Never build a fake lookalike.
 4. **Native desktop app** (Electron, Tauri, Swift, CMake, Meson, GTK, Qt): do not fabricate a web port. Look up the official macOS DMG, GitHub Releases download, or Homebrew cask and guide the user to install it instead of dead-ending.
 
 ## 2. Name Immediately and Write One Clean \`./build.sh\`

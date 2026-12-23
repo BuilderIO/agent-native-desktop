@@ -14471,7 +14471,7 @@
   "81490767c86cff16": "Delete data",
   "022976bde5e2a797": "Chat with Agent Native",
   "5d951bbad16901a1": "Pinned",
-  "bcb00bd7666d08a8": "App Store",
+  "88de55e644a47037": "Apps & Mods",
   "780db219fe9a1902": "Search mods",
   "d4fd34a7dc28ad2b": "Search apps",
   "f3d098bea18ce46d": "Back to Apps",
@@ -14509,13 +14509,13 @@
   "72c6b7436463f88a": "Website",
   "878eae246e352333": "Customize on Mac",
   "dc886c77d4c77894": ["Customize ", ["app"], " so I can open it on my phone."],
+  "8c8a2c8570dba618": "Couldn’t delete data",
   "3d02c6329aaf287b": ["Delete ", ["name"], " data?"],
   "9166a7443dd593f8": [
     "This closes the app and deletes its data on this iPhone for ",
     ["mac"],
     "."
   ],
-  "8c8a2c8570dba618": "Couldn’t delete data",
   "1e4b44be4e81ee20": ["Yours, on ", ["mac"]],
   "71acbda0b25b2a9b": ["Yours, on ", ["count"], " Macs"],
   "0bf804ce72ff4110": ["On ", ["mac"], ", not customized"],
@@ -14572,8 +14572,8 @@
   "b2f850b0f048198d": "Create a mod",
   "30f22dbc3cb338fd": ["Requires ", ["app"]],
   "0db634bbe07785d9": "On your Mac, open T3 Code in Agent-Native and check Mods for this feature. Availability depends on the version installed.",
-  "c25acd49aab849ff": [
-    "In Agent-Native on your Mac, open Mod Store and choose ",
+  "642fe96ac3ea00a0": [
+    "In Agent-Native on your Mac, open Apps & Mods and choose ",
     ["app"],
     " to review or manage this feature."
   ],

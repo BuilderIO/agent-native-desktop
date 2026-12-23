@@ -116,7 +116,7 @@ describe("sidebar navigation and Recent", () => {
       else localStorage.setItem(key, previous);
     });
     await using screen = await renderSidebar(stack, 0, false);
-    for (const name of ["New chat", "My Apps", "Store", "Recent"]) {
+    for (const name of ["New chat", "My Apps", "Apps & Mods", "Recent"]) {
       await expect.element(screen.getByRole("button", { name, exact: true })).toBeVisible();
     }
     await expect.element(screen.getByText("Dev", { exact: true })).not.toBeInTheDocument();
@@ -156,7 +156,7 @@ describe("sidebar navigation and Recent", () => {
     )!;
     expect(chatViewport.scrollHeight).toBeGreaterThan(chatViewport.clientHeight);
     chatViewport.scrollTop = chatViewport.scrollHeight;
-    for (const name of ["New chat", "My Apps", "Store"]) {
+    for (const name of ["New chat", "My Apps", "Apps & Mods"]) {
       const button = screen.getByRole("button", { name, exact: true });
       await expect.element(button).toBeVisible();
       expect(chatViewport.contains(button.element())).toBe(false);
@@ -422,7 +422,7 @@ describe("sidebar navigation and Recent", () => {
     expect(recent.element().getBoundingClientRect().bottom).toBeLessThanOrEqual(
       rows[1]!.getBoundingClientRect().top,
     );
-    for (const name of ["Store", "My Apps"]) {
+    for (const name of ["Apps & Mods", "My Apps"]) {
       const button = screen.getByRole("button", { name, exact: true });
       await button.click();
       await expect.element(button).toHaveAttribute("aria-current", "page");

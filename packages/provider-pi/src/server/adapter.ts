@@ -4389,12 +4389,14 @@ export const makePiAdapter = Effect.fn("makePiAdapter")(function* (options: PiAd
               );
             const encodedStoreInstall = turnInput.storeInstall
               ? yield* encodePiJson(turnInput.storeInstall).pipe(
-                  Effect.mapError(() => protocolError("Could not update Pi Store selection")),
+                  Effect.mapError(() => protocolError("Could not update Pi Apps & Mods selection")),
                 )
               : "";
             yield* fileSystem
               .writeFileString(storeInstallFile, encodedStoreInstall)
-              .pipe(Effect.mapError(() => protocolError("Could not update Pi Store selection")));
+              .pipe(
+                Effect.mapError(() => protocolError("Could not update Pi Apps & Mods selection")),
+              );
             // Resolve attachments before turn installation so failures cannot strand activeTurn.
             // Inject instructions through before_agent_start; wrapping user text breaks slash-command expansion.
             const compactCommand = continuation

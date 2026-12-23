@@ -150,7 +150,7 @@ function ImportDialog({ initialUrl, close }: { initialUrl: string; close: () => 
           ) : (
             <DialogDescription>
               {found
-                ? gt`Not listed in the Store. Only install mods from people you trust.`
+                ? gt`Not listed in Apps & Mods. Only install mods from people you trust.`
                 : gt`Paste a link to a mod’s repository, folder or mod.json.`}
             </DialogDescription>
           )}

@@ -112,7 +112,7 @@ export function AppsTabScreen({ embedded = false }: { readonly embedded?: boolea
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={gt`Add`}
-        accessibilityHint={gt`App Store`}
+        accessibilityHint={gt`Apps & Mods`}
         className="w-[72px] items-center gap-1.5 active:opacity-75"
         onPress={() => {
           void Haptics.selectionAsync().catch(() => {});
@@ -203,7 +203,7 @@ export function AppsTabScreen({ embedded = false }: { readonly embedded?: boolea
           <SegmentedControl<"store" | "mods">
             role="tab"
             options={[
-              { value: "store", label: gt`App Store` },
+              { value: "store", label: gt`Apps & Mods` },
               { value: "mods", label: gt`Mods` },
             ]}
             selected={tab}

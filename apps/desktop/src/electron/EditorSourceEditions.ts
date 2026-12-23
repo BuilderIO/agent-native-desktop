@@ -2764,12 +2764,12 @@ export function createEditorSourceEditions(
         for (const file of update) {
           if (protectedPaths.has(file) && !writable.has(file)) update.delete(file);
           else if (!writable.has(file) || protectedPaths.has(file)) {
-            throw new Error("The selected mods changed. Refresh the Store and try again.");
+            throw new Error("The selected mods changed. Refresh Apps & Mods and try again.");
           }
         }
         if (combined) {
           if (target !== combined.target)
-            throw new Error("The selected mods changed. Refresh the Store and try again.");
+            throw new Error("The selected mods changed. Refresh Apps & Mods and try again.");
           await repo.indexed(["read-tree", combined.tree]);
         } else if (update.size) {
           await repo.indexed([

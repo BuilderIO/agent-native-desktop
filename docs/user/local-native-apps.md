@@ -14,4 +14,4 @@ An app you created in the launcher can leave this Mac as a plain folder. Choose 
 
 ## Importing from GitHub
 
-Choose **Import** in **My Apps** or on the Store’s **Discover** or **Apps** tab. Paste a GitHub repository URL. If Desktop offers a Store installer, open the listing to continue. Otherwise, choose a connected agent and select **Import** to start a local build. You can cancel before starting.
+Choose **Import** in **My Apps** or on the **Discover** or **Apps** tab in Apps & Mods. Paste a GitHub repository URL. If Desktop offers an Apps & Mods installer, open the listing to continue. Otherwise, choose a connected agent and select **Import** to start a local build. You can cancel before starting.

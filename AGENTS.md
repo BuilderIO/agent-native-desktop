@@ -63,7 +63,7 @@ The most common defect in this repo is a change that works on the path you teste
 
 - **One surface = one component, one pipeline.** Never create a second card, modal, or install flow for another app type. When you find two or more ways of doing or rendering the same thing, consolidate onto the simpler one and delete the rest.
 - **Zero internal engineering jargon in user UI.** Never expose `draft`, `preview`, `reviewed`, `local review`, `adaptation`, `approval-required`, or account emails in product chrome.
-- **Store installs.** Keep browsing and opening installed apps available without AI. For every app or mod `Get`, require a connected agent before installation. Use one chat per app and environment. The agent calls the installer and verifies the result.
+- **Apps & Mods installs.** Keep browsing and opening installed apps available without AI. For every app or mod `Get`, require a connected agent before installation. Use one chat per app and environment. The agent calls the installer and verifies the result.
 - **Own the user journey, not a file hunk.** Verify the real end-to-end user flow in the running app rather than trusting synthetic/fixture tests alone.
 - **QA sweeps fix reproducible bugs only.** Never ship subjective UX or copy opinions from QA sweeps without explicit direction from Steve.
 - **When unsure which pattern is better, Telegram Steve.** Send one concise message with the two options and your recommendation rather than leaving multiple competing patterns in the codebase.
@@ -117,7 +117,7 @@ Most code changes do not need an internal documentation change. Agents can read 
 
 ## Where code lives
 
-Author mods, the CLI, skills, shared apply logic, Store search and metadata, manifest parsers and the browser control engine in [BuilderIO/agent-native](https://github.com/BuilderIO/agent-native/tree/main/mods). See [the import instructions](agent-native/mods/README.md) to update the Desktop pin. The upstream directory is generated.
+Author mods, the CLI, skills, shared apply logic, Apps & Mods search and metadata, manifest parsers and the browser control engine in [BuilderIO/agent-native](https://github.com/BuilderIO/agent-native/tree/main/mods). See [the import instructions](agent-native/mods/README.md) to update the Desktop pin. The upstream directory is generated.
 
 - `apps/server` - WebSocket, event-sourced orchestration (`Orchestrator` → `EventSink` → `EffectWorker`), providers, checkpointing. Read [02_effect-services.md](docs/internals/02_effect-services.md) and `.repos/effect/LLMS.md`.
 - `apps/web` - React/Vite UI. `apps/desktop` wraps it; `apps/mobile` is React Native; `apps/mobile-nitro` is the Nitro UI mobile client; `apps/marketing` is the site.

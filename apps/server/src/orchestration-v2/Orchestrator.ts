@@ -13568,7 +13568,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       return yield* new OrchestratorDispatchError({
         commandId: command.commandId,
         commandType: command.type,
-        cause: "A queued Store selection can only be cancelled or run as requested.",
+        cause: "A queued Apps & Mods selection can only be cancelled or run as requested.",
       });
     }
     if (
@@ -14083,7 +14083,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       return yield* new OrchestratorDispatchError({
         commandId: command.commandId,
         commandType: command.type,
-        cause: "A queued Store selection can only be cancelled or run as requested.",
+        cause: "A queued Apps & Mods selection can only be cancelled or run as requested.",
       });
     }
     if (
