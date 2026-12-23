@@ -119,7 +119,7 @@ the desktop credits for the source and notice.
 
 code-server.png
 VS Code (OSS) runs the pinned official coder/code-server release (MIT, v4.150.0).
-Rasterized from apps/web/src/components/launcher/icons/hosted/code-server.svg (unmodified ribbon mark, transparent background) for mobile display.
+Rasterized from apps/web/src/components/launcher/icons/hosted/code-server.svg for mobile display. Original Agent-Native artwork with white code brackets and a pale blue slash on a blue square.
 Unofficial local edition powered by coder/code-server. Visual Studio Code is a trademark of Microsoft Corporation. No affiliation with or endorsement by Microsoft or Coder is implied.
 
 openclaw.png
