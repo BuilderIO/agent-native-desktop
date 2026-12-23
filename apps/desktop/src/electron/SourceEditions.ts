@@ -1016,8 +1016,9 @@ export function createSourceEditions(root: string, pin: string = t3Guest.revisio
     const queued = serial(fn);
     return (...args: A) => withLocalModWork(() => queued(...args));
   }
-  async function applyReviewed(change: ReviewedChange, addition?: AdaptedMod) {
+  async function applyReviewed(change: ReviewedChange, addition?: AdaptedMod, phone?: PhoneCommit) {
     const state = await read();
+    phone?.check(state.saved?.id);
     const stored = await readAdapted(state.saved && dir(state.saved));
     const adaptedMatch =
       !!addition ||
@@ -1035,7 +1036,9 @@ export function createSourceEditions(root: string, pin: string = t3Guest.revisio
     checkpointTitle = reviewedTitle(change);
     await commitReviewed<Edition, State>(state, repo, resolved.change, {
       verify,
-      publish,
+      stockless: !!phone,
+      publish: (old, next) =>
+        publish(old, next, next.saved?.id !== old.saved?.id ? phone : undefined),
       build: (tree, delta) => repo.build(tree, delta, resolved.mods),
       retire: (edition) => NodeFSP.rm(dir(edition), { recursive: true, force: true }),
     });
@@ -1084,7 +1087,9 @@ export function createSourceEditions(root: string, pin: string = t3Guest.revisio
       return { applied: true, clientDir };
     }),
     reviewedUndo: async () => (await read()).reviewedUndo,
-    applyReviewed: mutation((change: ReviewedChange) => applyReviewed(change)),
+    applyReviewed: mutation((change: ReviewedChange, phone?: PhoneCommit) =>
+      applyReviewed(change, undefined, phone),
+    ),
     phoneSaved: async () => (await read()).saved,
     phonePlan: serial(async () => {
       const state = await read();

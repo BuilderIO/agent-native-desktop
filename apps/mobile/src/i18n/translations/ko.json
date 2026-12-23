@@ -11539,9 +11539,7 @@
   "94085cbbb38a0351": "창 넓히기",
   "d80ba0b64baf79e6": "창 좁히기",
   "8451b629b604f32b": ["너비 ", ["width"], "포인트"],
-  "5b86c6622ceacde4": ["Connected · Requests require approval on ", ["name"]],
   "bcc3365d7f6f1a18": ["Offline · Reconnect ", ["name"], " to send requests"],
-  "107c16bf8c0c5b1a": "Read-only access · Grant maintain permission to send requests",
   "b1fbf5e1c196df72": [
     "Connect to the latest Agent-Native desktop app on ",
     ["name"],
@@ -14175,5 +14173,12 @@
   "538fbbd6a78205d1": "Mac에서 편집하세요.",
   "90a824c5de88f96b": "Mac에 연결할 수 없습니다. 다시 시도하세요.",
   "8d0767917085499c": "다시 연결하여 편집하세요.",
-  "70b2f609f1ef1f6b": "변경을 시작할 수 없습니다."
+  "70b2f609f1ef1f6b": "변경을 시작할 수 없습니다.",
+  "c839112896ee1fcd": "Mac에서 변경하세요.",
+  "ab1a90558c22bd8b": [["access"], " 접근 권한이 필요합니다. Mac에서 변경하세요."],
+  "3b27a6a490c52fa4": "적용",
+  "ee7f9cfe77c1882a": [["mac"], "의 ", ["app"]],
+  "cf742f0a810e62ab": "새로운 접근 권한 없음",
+  "e9a263c2deb1e270": "Mac에서 실행 취소",
+  "2fd82603b7019a86": "Mac에서 적용"
 }

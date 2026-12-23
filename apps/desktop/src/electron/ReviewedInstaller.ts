@@ -1,3 +1,6 @@
+import type { PhoneCommit } from "./PhoneRequests.ts";
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- Compare installer bytes with the pinned desktop catalog digest.
+import * as NodeCrypto from "node:crypto";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Schema from "effect/Schema";
 import { trackLocalModWork } from "./LocalModActivity.ts";
@@ -33,6 +36,7 @@ export type ReviewedItem = ReviewedChange["patches"][number] & {
   drift?: boolean;
 };
 type Task = {
+  phone?: PhoneCommit;
   attemptId: string;
   operation: Operation;
   phase: "waiting" | "preparing" | "building" | "cancelled" | "failed";
@@ -89,8 +93,8 @@ function canExplain(error: unknown, allowSetup = false) {
 export function createReviewedInstaller(driver: {
   jobs?: ReturnType<typeof createReviewedJobStore>;
   catalog(appId?: string): Promise<ReviewedItem[]>;
-  prepare(appId: string, signal: AbortSignal): Promise<void>;
-  apply(appId: string, change: ReviewedChange): Promise<void>;
+  prepare(appId: string, signal: AbortSignal, phone?: PhoneCommit): Promise<void>;
+  apply(appId: string, change: ReviewedChange, phone?: PhoneCommit): Promise<void>;
   freeBytes(): Promise<number>;
 }) {
   const sessionId = SecureRandom.uuidV4Unsafe();
@@ -128,6 +132,7 @@ export function createReviewedInstaller(driver: {
     const rows: ReviewedJobs[number][] = [];
     for (const [id, task] of tasks) {
       if (
+        task.phone ||
         task.phase === "cancelled" ||
         (task.operation !== "install" && task.operation !== "update")
       )
@@ -390,7 +395,8 @@ export function createReviewedInstaller(driver: {
     const agent = tasks.get(batch.ids[0]!)?.agent;
     // Managed commands enforce their own liveness deadlines. A cold build can
     // spend minutes installing dependencies or waiting for the compiler.
-    const { signal } = controller;
+    const phone = tasks.get(batch.ids[0]!)?.phone;
+    const signal = phone ? AbortSignal.any([controller.signal, phone.signal]) : controller.signal;
     const charge = (find(batch.ids[0]!)?.setupGB ?? 1) * 1_000_000_000;
     reserved += charge;
     try {
@@ -400,7 +406,7 @@ export function createReviewedInstaller(driver: {
           "Not enough free space. Free space and retry this install.",
         );
       signal.throwIfAborted();
-      await driver.prepare(appId, signal);
+      await driver.prepare(appId, signal, ...(phone ? [phone] : []));
       // Capture identities before applying. A late publication can outlive a cancel or retry.
       const publishing = new Map<string, string>();
       await acquireCompiler(signal);
@@ -442,16 +448,27 @@ export function createReviewedInstaller(driver: {
           if (!(await currentUpdate(id, task))) throw reviewedBlock("stale-revision");
           signal.throwIfAborted();
         }
+        if (
+          phone &&
+          (patches.length !== 1 ||
+            patches[0]!.id !== phone.mod?.id ||
+            NodeCrypto.hash("sha256", patches[0]!.patch) !== phone.mod.patchDigest)
+        )
+          throw reviewedBlock("stale-revision");
         batch.applying = true;
-        await driver.apply(appId, {
-          operation,
-          patches,
-          signal,
-          beforePublish: () => {
-            signal.throwIfAborted();
-            batch.publishing = true;
+        await driver.apply(
+          appId,
+          {
+            operation,
+            patches,
+            signal,
+            beforePublish: () => {
+              signal.throwIfAborted();
+              batch.publishing = true;
+            },
           },
-        });
+          ...(phone ? [phone] : []),
+        );
       } finally {
         releaseCompiler();
       }
@@ -487,6 +504,10 @@ export function createReviewedInstaller(driver: {
     } catch (error) {
       // Only an explicit Get with a connected provider can hand off its exact selection.
       // Offline installs can still isolate a failing patch and finish independent siblings.
+      if (phone) {
+        for (const id of batch.ids) tasks.delete(id);
+        return;
+      }
       const uncommitted = batch.applying && !signal.aborted && !batch.publishing;
       const conflict =
         uncommitted && operation === "install" && isReviewedConflict(error) ? error : undefined;
@@ -620,6 +641,7 @@ export function createReviewedInstaller(driver: {
     ids: readonly string[] = [],
     expectedAttempt?: string,
     agent = false,
+    phone?: PhoneCommit,
   ) {
     if (closed) throw new Error("Launcher closed.");
     if (action === "reviewedList") {
@@ -652,7 +674,7 @@ export function createReviewedInstaller(driver: {
       return status();
     }
     if (refreshing) await refreshing;
-    if (!items.length) await refresh();
+    if (!items.length || phone) await refresh();
     const selected =
       action === "reviewedUndo"
         ? items.filter((i) => i.appId === ids[0] && i.canUndo).map((i) => i.id)
@@ -692,6 +714,16 @@ export function createReviewedInstaller(driver: {
         throw reviewedBlock("stale-revision");
       const previous = tasks.get(id);
       if (
+        phone &&
+        (running.has(row.appId) ||
+          (previous && pending(previous)) ||
+          row.id !== phone.mod?.id ||
+          row.appId !== phone.mod.appId ||
+          row.installed !== phone.mod.installed ||
+          NodeCrypto.hash("sha256", row.patch) !== phone.mod.patchDigest)
+      )
+        throw reviewedBlock("stale-revision");
+      if (
         operation === "update" &&
         previous &&
         pending(previous) &&
@@ -718,6 +750,7 @@ export function createReviewedInstaller(driver: {
       committed.delete(row.id);
       tasks.set(row.id, {
         attemptId: SecureRandom.uuidV4Unsafe(),
+        ...(phone && { phone, group: Symbol() }),
         ...(agent && operation === "install" && { agent: true }),
         operation,
         phase: "waiting",

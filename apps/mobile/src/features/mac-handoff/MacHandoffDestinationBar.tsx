@@ -36,11 +36,13 @@ export function MacHandoffDestinationBar() {
 
   const statusLine =
     selectedDestination.availability === "ready"
-      ? gt`Connected · Requests require approval on ${{ name: selectedDestination.name }}`
+      ? handoff.snapshot?.macOnly
+        ? gt`Make this change on your Mac.`
+        : gt`Connected`
       : selectedDestination.availability === "offline"
         ? gt`Offline · Reconnect ${{ name: selectedDestination.name }} to send requests`
         : selectedDestination.availability === "read_only"
-          ? gt`Read-only access · Grant maintain permission to send requests`
+          ? gt`Make this change on your Mac.`
           : gt`Connect to the latest Agent-Native desktop app on ${{ name: selectedDestination.name }} for Mac mods.`;
 
   const openReviewForRequest = async () => {

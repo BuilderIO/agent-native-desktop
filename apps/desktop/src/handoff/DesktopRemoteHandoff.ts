@@ -406,6 +406,10 @@ export const listen = Effect.fn("DesktopRemoteHandoff.listen")(function* (
           Effect.orElseSucceed(() => undefined),
         )
       : undefined;
+    const listMods = requests?.mods;
+    const phoneMods = listMods
+      ? yield* tryAsync(() => listMods()).pipe(Effect.orElseSucceed(() => undefined))
+      : undefined;
     const customizableApps = inventory
       ? runtime.source
           ?.installedPhoneApps?.()
@@ -418,6 +422,7 @@ export const listen = Effect.fn("DesktopRemoteHandoff.listen")(function* (
     return {
       available: true,
       ...inventory,
+      ...(phoneMods && { phoneMods }),
       ...(requests?.error ? { phoneRequestError: requests.error } : {}),
       ...(customizableApps ? { customizableApps } : {}),
       hostName,

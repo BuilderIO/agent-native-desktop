@@ -1,7 +1,12 @@
+import { uuidv4 } from "../../lib/uuid";
+import { PhoneChangeSheet } from "./PhoneChangeSheet";
 import { useOpenEditor } from "../workspace-apps/useOpenEditor";
 
 import type {
   DesktopHandoffReviewSummary,
+  EnvironmentId,
+  DesktopHandoffSnapshot,
+  PhoneRequestInput,
   DesktopHandoffReviewTargetKind,
 } from "@t3tools/contracts";
 import { T, useGT, Var } from "gt-react-native";
@@ -14,7 +19,7 @@ import { AppArtwork } from "../workspace-apps/AppArtwork";
 import { SettingsSection } from "../settings/components/SettingsSection";
 import { MacHandoffDestinationBar } from "./MacHandoffDestinationBar";
 import { MacHandoffReviewSheet } from "./MacHandoffReviewSheet";
-import { useMacHandoff, usePairedMacs } from "./macHandoffState";
+import { useEditPhoneApp, useMacHandoff, usePairedMacs } from "./macHandoffState";
 
 interface ReviewSheetTarget {
   readonly targetKind: DesktopHandoffReviewTargetKind;
@@ -25,10 +30,7 @@ interface ReviewSheetTarget {
   readonly canRollback: boolean;
 }
 
-export function MacHandoffModsSection(props: {
-  readonly query: string;
-  readonly t3Only?: boolean;
-}) {
+export function MacHandoffModsSection(props: { readonly query: string; readonly filter?: string }) {
   const gt = useGT();
 
   const openEditor = useOpenEditor();
@@ -42,6 +44,24 @@ export function MacHandoffModsSection(props: {
   if (!selectedDestination) return null;
 
   const snapshot = handoff.snapshot;
+  if (snapshot?.macOnly || snapshot?.phoneRequests || canOpenApps === false)
+    return (
+      <View className="gap-3">
+        <MacHandoffDestinationBar />
+        {!snapshot?.macOnly &&
+        snapshot?.phoneRequests &&
+        selectedDestination.availability === "ready" ? (
+          <PhoneMods
+            key={selectedDestination.environmentId}
+            mac={selectedDestination.name}
+            environmentId={selectedDestination.environmentId}
+            snapshot={snapshot}
+            query={props.query.trim().toLowerCase()}
+            filter={props.filter ?? "all"}
+          />
+        ) : null}
+      </View>
+    );
   const anyActive = snapshot?.activeRequest !== undefined;
   const normalizedQuery = props.query.trim().toLowerCase();
 
@@ -86,7 +106,7 @@ export function MacHandoffModsSection(props: {
       }
     }
 
-    for (const editor of props.t3Only ? [] : snapshot.editors) {
+    for (const editor of props.filter === "t3" ? [] : snapshot.editors) {
       if (editor.previewing) {
         previewItems.push({
           targetKind: "editor_source",
@@ -276,5 +296,139 @@ export function MacHandoffModsSection(props: {
         />
       ) : null}
     </View>
+  );
+}
+
+function PhoneMods({
+  snapshot,
+  mac,
+  environmentId,
+  filter,
+  query,
+}: {
+  snapshot: DesktopHandoffSnapshot;
+  mac: string;
+  environmentId: EnvironmentId;
+  filter: string;
+  query: string;
+}) {
+  const gt = useGT();
+  const run = useEditPhoneApp();
+  const [pending, setPending] = useState<PhoneRequestInput>();
+  const [error, setError] = useState<string>();
+  const rows = snapshot.phoneMods?.filter(
+    (m) =>
+      (filter === "all" || filter === m.appId) &&
+      [m.appName, m.name, m.description].some((t) => t.toLowerCase().includes(query)),
+  );
+  const setup = snapshot.phoneRequests?.find((r) => r.mod && r.state === "needs_setup");
+  const send = async (input: PhoneRequestInput) => {
+    if (pending) return;
+    setError(undefined);
+    setPending(input);
+    try {
+      const reply = await run({ environmentId, input });
+      if (reply._tag === "Failure") setError(gt`Couldn’t reach your Mac. Try again.`);
+      else if (reply.value.state === "failed" || reply.value.state === "busy")
+        setError(reply.value.reason ?? gt`Couldn’t start this change.`);
+    } finally {
+      setPending(undefined);
+    }
+  };
+  return (
+    <>
+      {snapshot.phoneRequestError || error ? (
+        <Text className="text-sm text-foreground">{snapshot.phoneRequestError ?? error}</Text>
+      ) : null}
+      {setup?.mod && setup.setup ? (
+        <PhoneChangeSheet
+          request={setup}
+          app={setup.mod.appName}
+          mac={mac}
+          sending={!!pending}
+          confirm={() =>
+            void send({
+              action: "confirm",
+              requestId: setup.requestId,
+              digest: setup.setup!.digest,
+            })
+          }
+          cancel={() => void send({ action: "stop", requestId: setup.requestId })}
+        />
+      ) : null}
+      {rows?.length ? (
+        <SettingsSection title={mac}>
+          {rows.map((mod) => {
+            const record = snapshot.phoneRequests?.find((r) => r.id === mod.appId);
+            const own = record?.modId === mod.id ? record : undefined;
+            const working = own?.state === "working" || own?.state === "question";
+            const detail = working
+              ? gt`Working on ${{ mac }}`
+              : own?.state === "saved"
+                ? gt`Saved`
+                : own?.state === "not_saved"
+                  ? gt`No changes saved`
+                  : own?.state === "stopped"
+                    ? gt`Stopped`
+                    : own?.reason;
+            return (
+              <View
+                key={mod.id}
+                className="flex-row items-center gap-3 border-b border-border-subtle px-3.5 py-3 last:border-b-0"
+              >
+                <AppArtwork id={mod.appId} size={36} />
+                <View className="min-w-0 flex-1 gap-0.5">
+                  <Text className="text-xs text-foreground-muted">{mod.appName}</Text>
+                  <Text className="text-sm font-t3-medium text-foreground">{mod.name}</Text>
+                  <Text className="text-xs text-foreground-muted" numberOfLines={2}>
+                    {mod.access
+                      ? gt`Requires ${{ access: mod.access }} access. Make this change on your Mac.`
+                      : (detail ?? mod.description)}
+                  </Text>
+                </View>
+                {mod.access ? null : working ? (
+                  <Button
+                    size="compact"
+                    tone="secondary"
+                    label={gt`Stop`}
+                    disabled={!!pending}
+                    onPress={() => void send({ action: "stop", requestId: own.requestId })}
+                  />
+                ) : (
+                  <Button
+                    size="compact"
+                    tone="secondary"
+                    label={
+                      pending && "modId" in pending && pending.modId === mod.id
+                        ? gt`Sending…`
+                        : mod.installed
+                          ? gt`Undo`
+                          : gt`Apply`
+                    }
+                    disabled={
+                      !!pending ||
+                      !!snapshot.phoneRequestError ||
+                      record?.state === "working" ||
+                      record?.state === "question" ||
+                      record?.state === "needs_setup"
+                    }
+                    onPress={() =>
+                      void send({
+                        action: mod.installed ? "undo" : "apply",
+                        id: mod.appId,
+                        modId: mod.id,
+                        patchDigest: mod.patchDigest,
+                        version: mod.version,
+                        requestId: uuidv4(),
+                      })
+                    }
+                  />
+                )}
+              </View>
+            );
+          })}
+        </SettingsSection>
+      ) : null}
+    </>
   );
 }

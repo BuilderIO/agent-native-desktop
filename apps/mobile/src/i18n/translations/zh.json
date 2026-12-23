@@ -11248,9 +11248,7 @@
   "94085cbbb38a0351": "加宽窗格",
   "d80ba0b64baf79e6": "缩窄窗格",
   "8451b629b604f32b": ["宽 ", ["width"], " 点"],
-  "5b86c6622ceacde4": ["Connected · Requests require approval on ", ["name"]],
   "bcc3365d7f6f1a18": ["Offline · Reconnect ", ["name"], " to send requests"],
-  "107c16bf8c0c5b1a": "Read-only access · Grant maintain permission to send requests",
   "b1fbf5e1c196df72": [
     "Connect to the latest Agent-Native desktop app on ",
     ["name"],
@@ -13869,5 +13867,12 @@
   "538fbbd6a78205d1": "请在 Mac 上编辑。",
   "90a824c5de88f96b": "无法连接到 Mac。请重试。",
   "8d0767917085499c": "请重新连接以编辑。",
-  "70b2f609f1ef1f6b": "无法开始更改。"
+  "70b2f609f1ef1f6b": "无法开始更改。",
+  "c839112896ee1fcd": "请在 Mac 上更改。",
+  "ab1a90558c22bd8b": ["需要访问", ["access"], "。请在 Mac 上更改。"],
+  "3b27a6a490c52fa4": "应用",
+  "ee7f9cfe77c1882a": [["mac"], "上的", ["app"]],
+  "cf742f0a810e62ab": "无需新权限",
+  "e9a263c2deb1e270": "在 Mac 上撤销",
+  "2fd82603b7019a86": "在 Mac 上应用"
 }

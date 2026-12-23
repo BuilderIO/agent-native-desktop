@@ -1,5 +1,5 @@
 import { usePhoneEditor } from "../workspace-apps/phoneEditor";
-import { Sheet } from "../../components/ui/Sheet";
+import { PhoneChangeSheet } from "../mac-handoff/PhoneChangeSheet";
 import {
   EnvironmentId,
   MessageId,
@@ -314,7 +314,7 @@ export function AgentNativeChatScreen() {
     const isWorking = edit.working;
     const isWaitingInput = editSession?.state === "question";
     const isNoSave = editSession?.state === "not_saved";
-    const setup = editSession?.state === "needs_setup" ? editSession.setup : undefined;
+
     const handleReopen = () => {
       macTarget?.reopen();
       setCompanionMode(activeCompanionKey, "app");
@@ -344,37 +344,17 @@ export function AgentNativeChatScreen() {
                 <Text className="text-sm leading-relaxed text-foreground">{edit.prompt}</Text>
               </View>
             ) : null}
-            {setup ? (
-              <Sheet
-                title={gt`Set up ${{ app: macTarget.appName }} on ${{ mac: macName }}?`}
-                onClose={() => void edit.cancel()}
-                dismissDisabled={isSending}
-              >
-                <View className="gap-4 px-5 pb-12 pt-4">
-                  <Text className="text-sm text-foreground">
-                    {setup.tools.length
-                      ? gt`Download ${{ tools: setup.tools.join(", ") }} (${{ size: Math.ceil(setup.downloadBytes / 1e6) }} MB).`
-                      : gt`Install the tools for editing.`}
-                  </Text>
-                  <Button
-                    tone="primary"
-                    label={gt`Set up`}
-                    disabled={!macTarget.online || isSending}
-                    onPress={() => void edit.confirm()}
-                  />
-                  <Button tone="secondary" label={gt`Cancel`} onPress={() => void edit.cancel()} />
-                </View>
-              </Sheet>
+            {editSession ? (
+              <PhoneChangeSheet
+                request={editSession}
+                app={macTarget.appName}
+                mac={macName}
+                sending={isSending}
+                offline={!macTarget.online}
+                confirm={() => void edit.confirm()}
+                cancel={() => void edit.cancel()}
+              />
             ) : null}
-            {isSending ? (
-              <View className="flex-row items-center gap-3 rounded-2xl border border-border bg-card px-4 py-3">
-                <AppActivityIndicator size="small" colorClassName="accent-primary" />
-                <Text className="flex-1 text-sm font-t3-medium text-foreground">
-                  {gt`Sending…`}
-                </Text>
-              </View>
-            ) : null}
-
             {isWorking ? (
               <View className="flex-row items-center justify-between gap-3 rounded-2xl border border-border bg-card px-4 py-3">
                 <View className="min-w-0 flex-1 flex-row items-center gap-2.5">

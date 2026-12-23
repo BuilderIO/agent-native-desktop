@@ -699,11 +699,33 @@ describe("paired app requests", () => {
         requestId: "request",
       },
     } as const;
+    const mod = {
+      appId: "t3",
+      appName: "T3 Code",
+      name: "Compact sidebar",
+      id: "t3:compact",
+      description: "Show more chats",
+      version: "base",
+      patchDigest: "a".repeat(64),
+      installed: false,
+    };
+    const apply = {
+      session: "a",
+      input: {
+        action: "apply",
+        requestId: "request",
+        id: mod.appId,
+        version: mod.version,
+        modId: mod.id,
+        patchDigest: mod.patchDigest,
+      },
+    } as const;
     let inspections = 0;
     let saved: { id: string; messageId: string } | undefined;
     let tools: string[] = [];
     const open = () =>
       createPhoneRequests(root, {
+        mods: async () => [mod],
         committed: async () => saved,
         inspect: async () => {
           inspections++;
@@ -722,6 +744,8 @@ describe("paired app requests", () => {
       store.request({ session: "a", input: { action: "stop", requestId: "request" } }, send);
     return {
       root,
+      mod,
+      apply,
       edit,
       open,
       store,
@@ -740,6 +764,49 @@ describe("paired app requests", () => {
       },
     };
   }
+  it("confirms a single pinned mod, including setup, and replays before a changed base", async () => {
+    using t = fixture();
+    t.plan(["Tool"]);
+    const row = await t.store.request(t.apply, t.send);
+    assert.deepEqual(row.mod, t.mod);
+    assert.deepEqual(row.setup?.tools, ["Tool"]);
+    assert.deepEqual(t.actions, []);
+    const confirm = {
+      session: "a",
+      input: { action: "confirm", requestId: "request", digest: row.setup!.digest },
+    } as const;
+    await NodeAssert.rejects(t.store.request({ ...confirm, session: "b" }, t.send));
+    await t.store.request(confirm, t.send);
+    assert.isTrue(t.store.approved(row.messageId, { tools: ["Tool"], downloadBytes: 1 }));
+    const op = t.store.operation("t3", row.messageId);
+    assert.deepEqual(op.mod, t.mod);
+    op.saved("next");
+    t.mod.version = "next";
+    for (const request of [confirm, t.apply])
+      assert.equal((await t.store.request(request, t.send)).state, "saved");
+    assert.deepEqual(t.actions, ["send"]);
+  });
+  it("refuses changed or wider mods before dispatch", async () => {
+    for (const patch of [
+      { access: "Files" },
+      { version: "changed" },
+      { patchDigest: "b".repeat(64) },
+      { installed: true },
+    ]) {
+      using t = fixture();
+      const row = await t.store.request(t.apply, t.send);
+      Object.assign(t.mod, patch);
+      const result = await t.store.request(
+        {
+          session: "a",
+          input: { action: "confirm", requestId: "request", digest: row.setup!.digest },
+        },
+        t.send,
+      );
+      assert.equal(result.state, "failed");
+      assert.deepEqual(t.actions, []);
+    }
+  });
   it("replays the original result before base checks after a lost reply and restart", async () => {
     using t = fixture();
     const row = await t.store.request(t.edit, t.send);

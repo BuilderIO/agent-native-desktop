@@ -8,11 +8,13 @@ import { MacHandoffModsSection } from "./MacHandoffModsSection";
 import type { MacHandoffController } from "./macHandoffState";
 import type { PairedMacDestination } from "./pairedMacs";
 
+vi.mock("../../lib/uuid", () => ({ uuidv4: () => "request" }));
 vi.mock("@react-navigation/native", () => ({ useNavigation: () => ({ navigate: vi.fn() }) }));
 vi.mock("../workspace-apps/useOpenEditor", () => ({ useOpenEditor: () => vi.fn() }));
 vi.mock("../workspace-apps/AppArtwork", () => ({ AppArtwork: () => null }));
 const { mockState } = vi.hoisted(() => ({
   mockState: {
+    send: vi.fn(),
     destinations: [] as PairedMacDestination[],
     selectedDestination: null as PairedMacDestination | null,
     selectDestination: vi.fn(),
@@ -21,6 +23,7 @@ const { mockState } = vi.hoisted(() => ({
 }));
 
 vi.mock("./macHandoffState", () => ({
+  useEditPhoneApp: () => mockState.send,
   usePairedMacs: () => ({
     destinations: mockState.destinations,
     selectedDestination: mockState.selectedDestination,
@@ -144,6 +147,99 @@ describe("mac-handoff mobile components", () => {
     mockState.controller = makeController(null);
   });
 
+  it("uses one phone sheet for setup and the pinned mod, with no remote action for wider or limited access", async () => {
+    const destination = makeDestination();
+    const mod = {
+      id: "t3:compact",
+      appId: "t3",
+      appName: "T3 Code",
+      version: "base",
+      patchDigest: "a".repeat(64),
+      name: "Compact sidebar",
+      description: "Show more chats",
+      installed: false,
+    };
+    const snapshot: DesktopHandoffSnapshot = {
+      available: true,
+      packages: [],
+      editors: [],
+      updatedAt: 1,
+      t3: {
+        supported: true,
+        prepared: true,
+        saved: false,
+        previewing: false,
+        updating: false,
+        canRollback: false,
+        mods: [],
+      },
+      phoneMods: [mod, { ...mod, id: "wide", access: "Files" }],
+      phoneRequests: [],
+    };
+    mockState.selectedDestination = destination;
+    mockState.destinations = [destination];
+    mockState.send.mockResolvedValue({ _tag: "Success", value: {} });
+    const container = document.createElement("div");
+    const root = createRoot(container);
+    const render = async (value: DesktopHandoffSnapshot) => {
+      mockState.controller = makeController(destination, { snapshot: value });
+      await act(async () =>
+        root.render(<MacHandoffModsSection key={value.macOnly ? "limited" : "full"} query="" />),
+      );
+    };
+    const button = (name: string) =>
+      Array.from(container.querySelectorAll("button")).find((b) => b.textContent === name);
+    try {
+      await render(snapshot);
+      expect(container.textContent).toContain("Files");
+      expect(
+        Array.from(container.querySelectorAll("button")).filter((b) => b.textContent === "Apply"),
+      ).toHaveLength(1);
+      await act(async () => button("Apply")!.click());
+      expect(mockState.send).toHaveBeenCalledWith({
+        environmentId: macId,
+        input: {
+          action: "apply",
+          id: "t3",
+          version: "base",
+          modId: mod.id,
+          patchDigest: mod.patchDigest,
+          requestId: "request",
+        },
+      });
+      const digest = "c".repeat(64);
+      await render({
+        ...snapshot,
+        phoneRequests: [
+          {
+            mod,
+            modId: mod.id,
+            id: "t3",
+            version: "base",
+            requestId: "request",
+            messageId: "message",
+            state: "needs_setup",
+            setup: { digest, dependencies: true, tools: ["Git"], downloadBytes: 1234 },
+          },
+        ],
+      });
+      expect(container.querySelectorAll("[data-sheet]")).toHaveLength(1);
+      expect(container.textContent).toContain("T3 Code on Studio Mac");
+      expect(container.textContent).toContain("Download Git");
+      await act(async () => button("Apply on Mac")!.click());
+      expect(mockState.send).toHaveBeenLastCalledWith({
+        environmentId: macId,
+        input: { action: "confirm", requestId: "request", digest },
+      });
+      await render({ ...snapshot, phoneMods: [{ ...mod, installed: true }] });
+      expect(button("Undo")).toBeTruthy();
+      await render({ ...snapshot, macOnly: true, phoneRequests: [], phoneMods: [] });
+      expect(button("Apply")).toBeUndefined();
+      expect(container.textContent).toContain("Make this change on your Mac.");
+    } finally {
+      await act(async () => root.unmount());
+    }
+  });
   it("supports Review diff, Keep, Discard, and Roll back on paired Mac mods", async () => {
     const destination = makeDestination();
     const requestKeep = vi.fn().mockResolvedValue(null);

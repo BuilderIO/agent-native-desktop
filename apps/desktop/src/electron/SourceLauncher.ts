@@ -71,7 +71,8 @@ import { createAppUsage } from "./AppUsage.ts";
 import { checkListing, createGitHubApps } from "./GitHubApps.ts";
 import { createCommunityApps, slugify, type CommunityTransport } from "./CommunityApps.ts";
 import { createProductionBuilds } from "./ProductionBuild.ts";
-import { createPhoneRequests } from "./PhoneRequests.ts";
+import type { PhoneMod } from "@t3tools/contracts";
+import { createPhoneRequests, type PhoneCommit } from "./PhoneRequests.ts";
 import { createPhoneApps } from "./PhoneApps.ts";
 import { createLocalApps } from "./LocalApps.ts";
 import { createEditorStyles } from "./EditorStyles.ts";
@@ -1043,10 +1044,14 @@ export function createSourceLauncher(
   );
   const phoneRequests = createPhoneRequests(root, {
     committed: (id) => (id === "t3" ? editions.phoneSaved() : editorEditions.phoneSaved(id)),
-    async inspect(id, version) {
-      const current = (await phoneApps.list()).phoneApps.find((app) => app.id === id);
-      if (!current?.canEdit) throw new Error("Edit this app on your Mac.");
-      if (current.version !== version) throw new Error("Reopen the app to use the latest changes.");
+    mods: phoneMods,
+    async inspect(id, version, mod) {
+      if (!mod) {
+        const current = (await phoneApps.list()).phoneApps.find((app) => app.id === id);
+        if (!current?.canEdit) throw new Error("Edit this app on your Mac.");
+        if (current.version !== version)
+          throw new Error("Reopen the app to use the latest changes.");
+      }
       if (installer.active(id)) throw new Error("Another change is in progress.");
       return id === "t3" ? editions.phonePlan() : editorEditions.phonePlan(id);
     },
@@ -1407,7 +1412,16 @@ export function createSourceLauncher(
         if (windows || (appId !== undefined && appId !== spec.id)) return;
         if (!macToolsSupported && (spec.id === "hyperframes" || spec.id === "opencode")) return;
         const pinned = spec.reviewedPatchSha256
-          ? [{ name: spec.name, description: "", sha256: spec.reviewedPatchSha256 }]
+          ? (() => {
+              const pkg = packageForPatch(spec.id, spec.reviewedPatchSha256);
+              const name = pkg?.manifest.title?.trim() || spec.name;
+              const description =
+                pkg?.manifest.summary?.trim() ||
+                pkg?.manifest.description?.trim() ||
+                editorPatchIntents[spec.id as keyof typeof editorPatchIntents]?.trim() ||
+                "";
+              return [{ name, description, sha256: spec.reviewedPatchSha256 }];
+            })()
           : [];
         const entries = await Promise.all(
           [...pinned, ...(spec.additionalReviewedPatches ?? [])].map(async (patch) => ({
@@ -1441,17 +1455,54 @@ export function createSourceLauncher(
     );
     return result.sort((a, b) => a.id.localeCompare(b.id));
   }
+  async function phoneMods(appId?: string): Promise<PhoneMod[]> {
+    const rows = await trustedMods(appId);
+    const versions = new Map<string, string>();
+    const result: PhoneMod[] = [];
+    for (const row of rows) {
+      const id = row.appId;
+      if (
+        row.disabledReason ||
+        row.drift ||
+        !row.description.trim() ||
+        (id !== "t3" && !phoneEditors.some((editor) => editor === id))
+      )
+        continue;
+      if (!versions.has(id)) {
+        const version =
+          id === "t3" ? await editions.phoneVersion() : await editorEditions.phoneVersion(id);
+        versions.set(id, version ?? "stock");
+      }
+      const access =
+        id === "t3"
+          ? reviewedT3Mods.get(reviewedRevision(row.patch)?.id ?? row.id.slice(3))?.capability
+          : undefined;
+      result.push({
+        id: row.id,
+        appId: id,
+        appName: id === "t3" ? T3_APP_NAME : editorSourceById(id)!.name,
+        name: row.name,
+        description: row.description.trim().slice(0, 1000),
+        version: versions.get(id)!,
+        patchDigest: NodeCrypto.hash("sha256", row.patch),
+        installed: row.installed,
+        ...(access && { access }),
+      });
+    }
+    return result;
+  }
   let editorSetup = Promise.resolve();
-  async function prepareReviewed(appId: string, signal: AbortSignal) {
+  async function prepareReviewed(appId: string, signal: AbortSignal, phone?: PhoneCommit) {
     // Add authorizes only the built-in, checksum-pinned, profile-local dependency plan.
-    const localOnly = async () => !disposed && !signal.aborted;
+    const localOnly = async (plan: T3SetupPlan | EditorSetupPlan) =>
+      !disposed && !signal.aborted && (!phone || phoneRequests.approved(phone.messageId, plan));
     if (appId === "t3") {
       // Opening reads the published edition. A first Get may prepare the next one in parallel.
       if ((busy && busy !== "open") || updating || previewing)
         throw new Error("Finish the current T3 change first.");
-      await editions.ensureTools(localOnly);
+      await editions.ensureTools(localOnly, phone);
       signal.throwIfAborted();
-      await editions.prepare();
+      await editions.prepare(phone);
       return;
     }
     const spec = editorSourceById(appId);
@@ -1466,7 +1517,7 @@ export function createSourceLauncher(
       signal.addEventListener("abort", onAbort, { once: true });
       const chained = editorSetup.then(async () => {
         signal.throwIfAborted();
-        await editorEditions.ensureReviewed(appId, localOnly, signal);
+        await editorEditions.ensureReviewed(appId, localOnly, signal, phone);
       });
       editorSetup = chained.catch(() => undefined);
       chained.then(
@@ -1487,10 +1538,10 @@ export function createSourceLauncher(
         throw new Error("Update this editor before installing mods.");
     };
     const results = await Promise.allSettled([
-      packageCheck(),
+      phone ? setup.then(packageCheck) : packageCheck(),
       setup.then(() => {
         signal.throwIfAborted();
-        return editorEditions.prepare(appId, signal);
+        return editorEditions.prepare(appId, signal, phone);
       }),
     ]);
     for (const result of results) if (result.status === "rejected") throw result.reason;
@@ -1553,9 +1604,9 @@ export function createSourceLauncher(
     catalog: trustedMods,
     freeBytes,
     prepare: prepareReviewed,
-    async apply(appId, change) {
+    async apply(appId, change, phone) {
       if (appId === "t3") {
-        const clientDir = await editions.applyReviewed(change);
+        const clientDir = await editions.applyReviewed(change, phone);
         await publishT3Client(
           clientDir,
           new Set(
@@ -1563,8 +1614,9 @@ export function createSourceLauncher(
               installed ? ["t3:" + NodeCrypto.hash("sha256", base + patch)] : [],
             ),
           ),
+          !!phone,
         );
-      } else await editorEditions.applyReviewed(appId, change);
+      } else await editorEditions.applyReviewed(appId, change, phone);
     },
   });
   function requireMod(mod: unknown) {
@@ -2105,6 +2157,7 @@ export function createSourceLauncher(
       background && ownerMessageId
         ? phoneRequests.operation(id ?? "t3", ownerMessageId)
         : undefined;
+    if (phone?.mod && !isReviewedCommand(action)) throw new Error("This request belongs to a mod.");
     // Only the initiating window and request should show progress, and only after consent.
     let notified = false;
     function reportPreparing() {
@@ -2395,6 +2448,19 @@ export function createSourceLauncher(
     }
     if (isReviewedCommand(action)) {
       if (!owner || owner.isDestroyed()) throw new Error("Open the Store to change reviewed mods.");
+      if (phone) {
+        const mod = phone.mod;
+        if (
+          !mod ||
+          ids?.length !== 1 ||
+          ids[0] !== mod.id ||
+          action !== (mod.installed ? "reviewedRemove" : "reviewedInstall")
+        )
+          throw new Error("This mod changed. Choose it again.");
+        await installer.handle(action, ids, undefined, true, phone);
+        await installer.idle(mod.appId);
+        return { applied: phoneRequests.saved(phone.messageId) };
+      }
       if (
         action === "reviewedInstall" ||
         action === "reviewedUpdate" ||

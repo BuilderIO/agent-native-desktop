@@ -166,7 +166,27 @@ export const PhoneAppChat = Schema.Struct({
 export type PhoneAppChat = typeof PhoneAppChat.Type;
 
 const requestId = TrimmedNonEmptyString.check(Schema.isMaxLength(128));
+export const PhoneMod = Schema.Struct({
+  id: TrimmedNonEmptyString,
+  appId: DesktopHandoffTargetId,
+  appName: TrimmedNonEmptyString,
+  name: TrimmedNonEmptyString,
+  description: TrimmedNonEmptyString,
+  version: TrimmedNonEmptyString,
+  patchDigest: DesktopHandoffReviewDigest,
+  installed: Schema.Boolean,
+  access: Schema.optionalKey(TrimmedNonEmptyString),
+});
+export type PhoneMod = typeof PhoneMod.Type;
 export const PhoneRequestInput = Schema.Union([
+  Schema.Struct({
+    requestId,
+    action: Schema.Literals(["apply", "undo"]),
+    id: DesktopHandoffTargetId,
+    version: PhoneMod.fields.version,
+    modId: PhoneMod.fields.id,
+    patchDigest: PhoneMod.fields.patchDigest,
+  }),
   Schema.Struct({ ...EditPhoneApp.fields, requestId, action: Schema.Literal("edit") }),
   Schema.Struct({
     requestId,
@@ -177,6 +197,8 @@ export const PhoneRequestInput = Schema.Union([
 ]);
 export type PhoneRequestInput = typeof PhoneRequestInput.Type;
 export const PhoneRequest = Schema.Struct({
+  modId: Schema.optionalKey(Schema.String),
+  mod: Schema.optionalKey(PhoneMod),
   prompt: Schema.optionalKey(Schema.String),
   requestId,
   id: DesktopHandoffTargetId,
@@ -199,6 +221,7 @@ export const PhoneRequest = Schema.Struct({
   setup: Schema.optionalKey(
     Schema.Struct({
       tools: Schema.Array(Schema.String),
+      dependencies: Schema.optionalKey(Schema.Boolean),
       downloadBytes: Schema.Number,
       digest: DesktopHandoffReviewDigest,
     }),
@@ -213,6 +236,7 @@ export const PhoneProgress = Schema.Struct({
 });
 export type PhoneProgress = typeof PhoneProgress.Type;
 export const PhoneDispatch = Schema.Struct({
+  mod: Schema.optionalKey(PhoneMod),
   ...EditPhoneApp.fields,
   messageId: TrimmedNonEmptyString,
   action: Schema.Literals(["send", "recover", "stop"]),
@@ -229,6 +253,8 @@ export type PhoneAppLaunch = typeof PhoneAppLaunch.Type;
 
 export const DesktopHandoffSnapshot = Schema.Struct({
   available: Schema.Boolean,
+  macOnly: Schema.optionalKey(Schema.Boolean),
+  phoneMods: Schema.optionalKey(Schema.Array(PhoneMod)),
   phoneRequests: Schema.optionalKey(Schema.Array(PhoneRequest)),
   phoneRequestError: Schema.optionalKey(Schema.String),
   phoneApps: Schema.optionalKey(Schema.Array(PhoneApp)),

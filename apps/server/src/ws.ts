@@ -2163,13 +2163,14 @@ export const layerWsRpc = (
       const visibleHandoff = (snapshot: DesktopHandoffSnapshot, requests = false) => {
         const {
           phoneApps,
+          phoneMods: _mods,
           phoneRequests: _requests,
           phoneRequestError: _error,
           unreadablePhoneAppIds,
           customizableApps,
           ...publicFields
         } = snapshot;
-        if (missingAppScope) return publicFields;
+        if (missingAppScope) return requests ? { ...publicFields, macOnly: true } : publicFields;
         if (requests) return snapshot;
         return {
           ...publicFields,

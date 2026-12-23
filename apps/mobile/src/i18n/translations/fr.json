@@ -12294,9 +12294,7 @@
   "94085cbbb38a0351": "Élargir le volet",
   "d80ba0b64baf79e6": "Rétrécir le volet",
   "8451b629b604f32b": [["width"], " points de large"],
-  "5b86c6622ceacde4": ["Connected · Requests require approval on ", ["name"]],
   "bcc3365d7f6f1a18": ["Offline · Reconnect ", ["name"], " to send requests"],
-  "107c16bf8c0c5b1a": "Read-only access · Grant maintain permission to send requests",
   "b1fbf5e1c196df72": [
     "Connect to the latest Agent-Native desktop app on ",
     ["name"],
@@ -15049,5 +15047,12 @@
   "538fbbd6a78205d1": "Modifiez sur votre Mac.",
   "90a824c5de88f96b": "Mac inaccessible. Réessayez.",
   "8d0767917085499c": "Reconnectez-vous pour modifier.",
-  "70b2f609f1ef1f6b": "Impossible de lancer la modification."
+  "70b2f609f1ef1f6b": "Impossible de lancer la modification.",
+  "c839112896ee1fcd": "Faites cette modification sur votre Mac.",
+  "ab1a90558c22bd8b": ["Accès à ", ["access"], " requis. Faites cette modification sur votre Mac."],
+  "3b27a6a490c52fa4": "Appliquer",
+  "ee7f9cfe77c1882a": [["app"], " sur ", ["mac"]],
+  "cf742f0a810e62ab": "Aucun nouvel accès",
+  "e9a263c2deb1e270": "Annuler sur Mac",
+  "2fd82603b7019a86": "Appliquer sur Mac"
 }

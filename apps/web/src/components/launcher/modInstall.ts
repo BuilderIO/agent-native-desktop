@@ -9,6 +9,7 @@ import {
 } from "./installSession";
 
 type Options = {
+  phone?: import("./installSession").PhoneInstall;
   batchable?: boolean;
   sourceMod?: boolean;
   nativeMod?: boolean;
@@ -85,6 +86,7 @@ export function startModInstall(
 ) {
   const handle = startAppInstall(appId, () => false, {
     router,
+    phone: options.phone,
     fromEditor: options.fromEditor,
     batchable: options.batchable,
     sourceMod: options.sourceMod,
@@ -151,7 +153,9 @@ export function startModInstall(
       else if (outcome === "reload")
         reply(
           "ok",
-          "The mod was saved but is not active in the open app. Ask the user to save their work and choose Reopen. Do not reinstall it or close the app.",
+          options.phone?.undo
+            ? "The mod was removed. Reopen the app to see the change."
+            : "The mod was saved but is not active in the open app. Ask the user to save their work and choose Reopen. Do not reinstall it or close the app.",
         );
       else if (outcome === "installed") reply("ok", "The selected mod was installed and verified.");
       else reply("failed", "The installation could not be verified. Do not report success.");

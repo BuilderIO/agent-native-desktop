@@ -2884,8 +2884,10 @@ export function createEditorSourceEditions(
       change: ReviewedChange,
       addition?: AdaptedMod,
       expectedOriginal?: string,
+      phone?: PhoneCommit,
     ) {
       const state = await read();
+      phone?.check(state?.saved?.id);
       const trusted = await Promise.all(
         change.patches.map((item) =>
           loadReviewedPatch(spec, basePatchesDir(id), NodeCrypto.hash("sha256", item.patch)),
@@ -2917,7 +2919,7 @@ export function createEditorSourceEditions(
         throw new Error("The reviewed patch or editor version changed.");
       const base = await loadBasePatches(spec, basePatchesDir(id));
       if (state.active.revision === spec.revision && state.active.basePatchDigest !== base.digest) {
-        // Never retarget an agent's reviewed snapshot. Undo and removal belong
+        if (phone) throw new Error("Update this app on your Mac."); // Never retarget an agent's reviewed snapshot. Undo and removal belong
         // to the saved checkout, even after the user rolls back an update.
         if (addition && expectedOriginal !== (await checkout(state.active).snapshot()))
           throw new ReviewedError("draft-changed", "Your changes moved. Try again.");
@@ -2930,6 +2932,7 @@ export function createEditorSourceEditions(
       const untrack = trackLocalModWork(() => true);
       try {
         const current = await recoverPending(state);
+        phone?.check(current.saved?.id);
         await verify(current.saved);
         const baseTree = await repo.baseTree();
         const saved = current.saved ? await repo.savedTree(current.saved) : baseTree;
@@ -2959,6 +2962,7 @@ export function createEditorSourceEditions(
           change.operation === "install" ||
           change.operation === "update";
         if (
+          phone ||
           !isolate ||
           !(await commitWithEditorDraft(
             current,
@@ -2979,7 +2983,8 @@ export function createEditorSourceEditions(
               : undefined;
           await commitReviewed<Edition, State>(current, repo, resolved.change, {
             verify,
-            publish,
+            publish: (old, next) =>
+              publish(old, next, { phone: next.saved?.id !== old.saved?.id ? phone : undefined }),
             build: (tree, delta) =>
               trackJob(
                 "preview",
@@ -2988,11 +2993,11 @@ export function createEditorSourceEditions(
               ),
             retire: (edition) => NodeFSP.rm(paths.dir(edition), { recursive: true, force: true }),
             // The hosted Excalidraw fallback cannot reopen a board stored on the local origin.
-            stockless: isPnpmEditorSource(spec) || !!spec.requiresLocalEdition,
+            stockless: !!phone || isPnpmEditorSource(spec) || !!spec.requiresLocalEdition,
           }).catch(async (error: unknown) => {
             // An agent edit that lands during the live build leaves the mod in the draft
             // beside the edit. Build the mod once more in a private checkout instead.
-            if (!isReviewedDraftChanged(error) || !recovery) throw error;
+            if (phone || !isReviewedDraftChanged(error) || !recovery) throw error;
             const latest = await read();
             const kept =
               latest &&
@@ -4627,7 +4632,8 @@ export function createEditorSourceEditions(
       id: string,
       confirm: (plan: EditorSetupPlan) => Promise<boolean>,
       signal?: AbortSignal,
-    ) => serial(id, () => appManager(id).ensureTools(confirm, true, signal), { signal }),
+      phone?: PhoneCommit,
+    ) => serial(id, () => appManager(id).ensureTools(confirm, true, signal, phone), { signal }),
     adapt: (id: string, request: AdaptationRequest) =>
       serial(id, () => appManager(id).adapt(request)),
     // Listing reads only published state, so it never waits behind a queued build.
@@ -4635,8 +4641,8 @@ export function createEditorSourceEditions(
       appManager(id)
         .batchPatch(digest)
         .catch(() => serial(id, () => appManager(id).batchPatch(digest))),
-    applyReviewed: (id: string, change: ReviewedChange) =>
-      serial(id, () => appManager(id).applyReviewed(change)),
+    applyReviewed: (id: string, change: ReviewedChange, phone?: PhoneCommit) =>
+      serial(id, () => appManager(id).applyReviewed(change, undefined, undefined, phone)),
     async reviewedIds() {
       const ids = await Promise.all(
         editorSourceSpecs

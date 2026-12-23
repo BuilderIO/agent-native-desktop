@@ -12048,9 +12048,7 @@
   "94085cbbb38a0351": "Make pane wider",
   "d80ba0b64baf79e6": "Make pane narrower",
   "8451b629b604f32b": [["width"], " points wide"],
-  "5b86c6622ceacde4": ["Connected · Requests require approval on ", ["name"]],
   "bcc3365d7f6f1a18": ["Offline · Reconnect ", ["name"], " to send requests"],
-  "107c16bf8c0c5b1a": "Read-only access · Grant maintain permission to send requests",
   "b1fbf5e1c196df72": [
     "Connect to the latest Agent-Native desktop app on ",
     ["name"],
@@ -14776,5 +14774,12 @@
   "538fbbd6a78205d1": "Edit on your Mac.",
   "90a824c5de88f96b": "Couldn’t reach your Mac. Try again.",
   "8d0767917085499c": "Reconnect to edit.",
-  "70b2f609f1ef1f6b": "Couldn’t start this change."
+  "70b2f609f1ef1f6b": "Couldn’t start this change.",
+  "c839112896ee1fcd": "Make this change on your Mac.",
+  "ab1a90558c22bd8b": ["Requires ", ["access"], " access. Make this change on your Mac."],
+  "3b27a6a490c52fa4": "Apply",
+  "ee7f9cfe77c1882a": [["app"], " on ", ["mac"]],
+  "cf742f0a810e62ab": "No new access",
+  "e9a263c2deb1e270": "Undo on Mac",
+  "2fd82603b7019a86": "Apply on Mac"
 }

@@ -12227,9 +12227,7 @@
   "94085cbbb38a0351": "Alargar painel",
   "d80ba0b64baf79e6": "Estreitar painel",
   "8451b629b604f32b": [["width"], " pontos de largura"],
-  "5b86c6622ceacde4": ["Connected · Requests require approval on ", ["name"]],
   "bcc3365d7f6f1a18": ["Offline · Reconnect ", ["name"], " to send requests"],
-  "107c16bf8c0c5b1a": "Read-only access · Grant maintain permission to send requests",
   "b1fbf5e1c196df72": [
     "Connect to the latest Agent-Native desktop app on ",
     ["name"],
@@ -14992,5 +14990,12 @@
   "538fbbd6a78205d1": "Edite no seu Mac.",
   "90a824c5de88f96b": "Não foi possível acessar o Mac. Tente novamente.",
   "8d0767917085499c": "Reconecte para editar.",
-  "70b2f609f1ef1f6b": "Não foi possível iniciar a alteração."
+  "70b2f609f1ef1f6b": "Não foi possível iniciar a alteração.",
+  "c839112896ee1fcd": "Faça essa alteração no Mac.",
+  "ab1a90558c22bd8b": ["Requer acesso a ", ["access"], ". Faça essa alteração no Mac."],
+  "3b27a6a490c52fa4": "Aplicar",
+  "ee7f9cfe77c1882a": [["app"], " no ", ["mac"]],
+  "cf742f0a810e62ab": "Sem novas permissões",
+  "e9a263c2deb1e270": "Desfazer no Mac",
+  "2fd82603b7019a86": "Aplicar no Mac"
 }

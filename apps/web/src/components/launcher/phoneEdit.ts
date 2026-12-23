@@ -23,6 +23,8 @@ import { localEnvironmentIdAtom } from "~/state/primaryEnvironment";
 import { environmentServerConfigsAtom } from "~/state/server";
 import { environmentThreadDetails } from "~/state/threads";
 import { waitForAtomValue } from "~/state/waitForAtomValue";
+import { runModInstall } from "./modInstall";
+import { source } from "./sourceClient";
 import { modJobGateway, openAppProject } from "./modJobGateway";
 import { launcherThreadDefaults } from "./launcherThreadDefaults";
 import { editorSourceBusy } from "./prepareAttachedSource";
@@ -62,7 +64,8 @@ export async function startPhoneEdit(_router: AnyRouter, request: unknown) {
       if (run && ["queued", "running", "preparing", "starting", "waiting"].includes(run.status))
         await interruptOwnedRun(ref, run);
     } else {
-      registerBackgroundSourceThread(scopedThreadKey(ref), { messageId, appId: id });
+      if (!input.mod)
+        registerBackgroundSourceThread(scopedThreadKey(ref), { messageId, appId: id });
       observeSourceTurn(ref, messageId, true, true);
     }
     return { threadId };
@@ -113,6 +116,7 @@ export async function startPhoneEdit(_router: AnyRouter, request: unknown) {
   const choice = preferredAppChoice(config, {
     projectId,
     instanceId: pinned?.instanceId,
+    purpose: input.mod ? "mod" : "app",
   });
   if (!choice) return account();
   const entry = providerInstanceEntriesFor(config.providers, config.settings, projectId).find(
@@ -146,11 +150,6 @@ export async function startPhoneEdit(_router: AnyRouter, request: unknown) {
   )
     return busy();
   const key = scopedThreadKey(ref);
-  const view = appViewContextForSend(input.prompt, null, key, new Set(), {
-    editor: { id: editor.id, name: editor.name, source: false, canPrepareSource: true },
-    ...(input.viewport && { phoneViewport: input.viewport }),
-  });
-  if (!view) return fail("Couldn’t attach the app.");
   if (
     !(await phoneProgress(messageId, { threadId: ref.threadId, state: "working" })) ||
     Date.now() >= deadline ||
@@ -158,6 +157,64 @@ export async function startPhoneEdit(_router: AnyRouter, request: unknown) {
     readPrimaryEnvironmentId() !== environmentId
   )
     return fail("Couldn’t start this change.");
+  const mod = input.mod;
+  if (mod) {
+    const close = observeSourceTurn(ref, messageId, true);
+    void runModInstall(
+      id,
+      mod.id,
+      mod.name,
+      _router,
+      async (signal) => {
+        signal.throwIfAborted();
+        const reply = await source({
+          action: mod.installed ? "reviewedRemove" : "reviewedInstall",
+          ids: [mod.id],
+          id,
+          background: true,
+          ownerMessageId: messageId,
+        });
+        return reply.applied ? "reload" : false;
+      },
+      {
+        phone: {
+          ref,
+          model: modelSelection,
+          messageId: MessageId.make(messageId),
+          undo: mod.installed,
+        },
+        sourceMod: true,
+      },
+    )
+      .then(
+        (ok) => {
+          if (!ok) {
+            close();
+            return phoneProgress(messageId, {
+              threadId: ref.threadId,
+              state: "failed",
+              reason: "Couldn’t change this mod.",
+            });
+          }
+          return true;
+        },
+        () => {
+          close();
+          return phoneProgress(messageId, {
+            threadId: ref.threadId,
+            state: "busy",
+            reason: "Another change is in progress.",
+          });
+        },
+      )
+      .catch(() => {});
+    return { threadId: ref.threadId };
+  }
+  const view = appViewContextForSend(input.prompt, null, key, new Set(), {
+    editor: { id: editor.id, name: editor.name, source: false, canPrepareSource: true },
+    ...(input.viewport && { phoneViewport: input.viewport }),
+  });
+  if (!view) return fail("Couldn’t attach the app.");
   registerBackgroundSourceThread(key, { messageId, appId: id });
   const close = observeSourceTurn(ref, messageId, true);
   try {

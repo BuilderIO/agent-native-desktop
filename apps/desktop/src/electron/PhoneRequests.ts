@@ -7,16 +7,18 @@ import {
   PhoneRequest,
   PhoneViewport,
   type PhoneDispatch,
+  type PhoneMod,
   type DesktopTelemetryQueryHandoffStatus,
 } from "@t3tools/contracts";
 import { savedAppsChanged } from "./savedAppsChange.ts";
 
 const Stored = Schema.Struct({
   ...PhoneRequest.fields,
+  patchDigest: Schema.optionalKey(Schema.String),
+  undo: Schema.optionalKey(Schema.Boolean),
   session: Schema.String,
   fingerprint: Schema.String,
   updated: Schema.Number,
-  prompt: Schema.optionalKey(Schema.String),
   viewport: Schema.optionalKey(PhoneViewport),
   deadline: Schema.Number,
 });
@@ -27,6 +29,7 @@ type Dispatch = (
   input: PhoneDispatch,
 ) => Promise<{ threadId: string } | { errorReason: string; errorDetail?: string } | undefined>;
 export interface PhoneCommit {
+  mod?: PhoneMod;
   messageId: string;
   signal: AbortSignal;
   check: (version: string | undefined) => void;
@@ -44,7 +47,8 @@ const visible = Schema.decodeUnknownSync(PhoneRequest);
 export function createPhoneRequests(
   root: string,
   env: {
-    inspect: (id: string, version: string) => Promise<Plan | undefined>;
+    mods?: (id?: string) => Promise<readonly PhoneMod[]>;
+    inspect: (id: string, version: string, mod?: PhoneMod) => Promise<Plan | undefined>;
     committed: (id: string) => Promise<{ id: string; messageId?: string } | undefined>;
   },
 ) {
@@ -142,10 +146,11 @@ export function createPhoneRequests(
     function check(version: string | undefined) {
       op!.signal.throwIfAborted();
       if (Date.now() > r!.deadline) throw new Error(expired);
-      if (version !== r!.version) throw new Error(changed);
+      if ((version ?? "stock") !== r!.version) throw new Error(changed);
     }
     return {
       messageId,
+      ...(r.mod && { mod: r.mod }),
       signal: op.signal,
       check,
       async authorize(version) {
@@ -171,7 +176,8 @@ export function createPhoneRequests(
       action,
       messageId: r.messageId,
       requestId: r.requestId,
-      prompt: r.prompt ?? "Stop",
+      prompt: r.prompt ?? r.mod?.name ?? "Stop",
+      ...(r.mod && { mod: r.mod }),
       ...(r.threadId && { threadId: r.threadId }),
       ...(r.viewport && { viewport: r.viewport }),
     });
@@ -212,6 +218,7 @@ export function createPhoneRequests(
         ? prior!
         : {
             ...input,
+            ...(input.action !== "edit" && { undo: input.action === "undo" }),
             session,
             messageId,
             fingerprint: digest(input),
@@ -228,18 +235,37 @@ export function createPhoneRequests(
     if (busy)
       return visible(update(current, { state: "busy", reason: "Another change is in progress." }));
     try {
-      const plan = await env.inspect(row.id, row.version);
+      let mod: PhoneMod | undefined;
+      if (row.modId) {
+        mod = (await env.mods?.(row.id))?.find((m) => m.id === row.modId);
+        if (
+          !mod ||
+          mod.appId !== row.id ||
+          mod.version !== row.version ||
+          mod.installed !== row.undo ||
+          mod.patchDigest !== row.patchDigest
+        )
+          throw new Error("This mod changed. Choose it again.");
+        if (mod.access) throw new Error("Make this change on your Mac.");
+      }
+      const plan = await env.inspect(row.id, row.version, mod);
       const live = records.get(messageId);
       if (!live || !active(live)) return visible(live ?? { ...row, state: "stopped" });
-      if (plan) {
+      if (plan || mod) {
         const setup = {
-          tools: plan.tools,
-          downloadBytes: plan.downloadBytes,
-          digest: digest(plan),
+          tools: plan?.tools ?? [],
+          dependencies: !!plan,
+          downloadBytes: plan?.downloadBytes ?? 0,
+          digest: digest([mod, plan]),
         };
         if (input.action !== "confirm" || input.digest !== setup.digest) {
           return visible(
-            update(current, { state: "needs_setup", setup, deadline: Date.now() + 300_000 }),
+            update(current, {
+              state: "needs_setup",
+              ...(mod && { mod }),
+              setup,
+              deadline: Date.now() + 300_000,
+            }),
           );
         }
       }
@@ -269,6 +295,8 @@ export function createPhoneRequests(
   }
   return {
     request,
+    mods: env.mods,
+    saved: (messageId: string) => records.get(messageId)?.state === "saved",
     operation,
     progress,
     remove,
@@ -280,13 +308,16 @@ export function createPhoneRequests(
       for (const r of records.values()) {
         const key = JSON.stringify([r.session, r.id]);
         const current = latest.get(key);
-        if (!current || !active(current) || active(r)) latest.set(key, r);
+        if (!current || (active(r) === active(current) ? r.updated >= current.updated : active(r)))
+          latest.set(key, r);
       }
       return [...latest.values()].map((r) => ({ session: r.session, request: visible(r) }));
     },
     approved(messageId: string, plan: Plan) {
       const r = records.get(messageId);
-      return !!r && active(r) && r.setup?.digest === digest(plan) && r.deadline > Date.now();
+      return (
+        !!r && active(r) && r.setup?.digest === digest([r.mod, plan]) && r.deadline > Date.now()
+      );
     },
     async start(check: typeof checkAccess, send: Dispatch) {
       checkAccess = check;
