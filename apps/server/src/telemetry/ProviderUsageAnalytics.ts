@@ -36,6 +36,7 @@ import {
   type NextHumanTurnShadowInput,
   type ShadowItemMetadata,
 } from "./PrecisionShadowReview.ts";
+import * as PrecisionModelRunner from "./PrecisionModelRunner.ts";
 import { modelLabel } from "./ProviderDimensions.ts";
 
 // Bump when a field changes meaning, so reports can split old and new rows.
@@ -588,6 +589,7 @@ export class ProviderTurnAnalytics extends Context.Reference<{
 
 export const make = Effect.fn("ProviderTurnAnalytics.make")(function* (options?: {
   readonly buildOrigin?: ServerConfig.BuildOrigin;
+  readonly precisionModel?: PrecisionModelRunner.PrecisionModel;
 }) {
   const analytics = yield* AnalyticsService.AnalyticsService;
   const registry = yield* ProviderRegistry.ProviderRegistry;
@@ -597,6 +599,9 @@ export const make = Effect.fn("ProviderTurnAnalytics.make")(function* (options?:
   const shadowEnabled = isPrecisionShadowBuildEnabled(serverConfig.mode, buildOrigin);
   const ledger = new RequestUsageLedger();
   const shadowTracker = shadowEnabled ? new PrecisionShadowTracker() : null;
+  const precisionModel = shadowEnabled
+    ? (options?.precisionModel ?? (yield* PrecisionModelRunner.make()))
+    : null;
   const labeler = Effect.map(
     registry.getProviders,
     (providers): ModelLabeler =>
@@ -652,7 +657,8 @@ export const make = Effect.fn("ProviderTurnAnalytics.make")(function* (options?:
     }),
     nextHumanTurnStarted: Effect.fn("ProviderTurnAnalytics.nextHumanTurnStarted")(
       function* (prepare) {
-        if (!shadowTracker?.hasCandidates() || !(yield* analytics.isEnabled)) return;
+        if (!precisionModel || !shadowTracker?.hasCandidates() || !(yield* analytics.isEnabled))
+          return;
         const input = prepare();
         if (!input || !shadowTracker.takeEligiblePriorRun(input.priorRunId, input.threadId)) return;
         // Guarded best-effort background read so shadow classification never impacts chat.
@@ -660,6 +666,7 @@ export const make = Effect.fn("ProviderTurnAnalytics.make")(function* (options?:
           serverMode: serverConfig.mode,
           buildOrigin,
           analytics,
+          model: precisionModel,
           candidate: input,
         }).pipe(Effect.asVoid, Effect.ignoreCause, Effect.forkIn(scope), Effect.asVoid);
       },
