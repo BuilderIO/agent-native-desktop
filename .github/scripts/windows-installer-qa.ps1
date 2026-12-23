@@ -51,6 +51,7 @@ enum QaStep {
     FindAppAction
     OpenEditor
     OpenModList
+    FindModAction
     EnableMod
     ReturnToEditor
     FocusEditor
@@ -90,6 +91,12 @@ enum Observation {
     InstallerBlockedByRunningApp
     InstallerTimedOut
     ModButtonVisible
+    ModButtonInvoked
+    ModListVisible
+    ModLoadError
+    RemovalErrorAcknowledged
+    NSISRemovalErrorExit
+    UninstallingOriginalVersion
     EditorTabsVisible
     EditorDrawerOpen
     EditorDocumentVisible
@@ -201,15 +208,21 @@ function Wait-Installer($Process) {
         if ($Process.MainWindowHandle -ne 0) {
             Observe InstallerWindow
             # NSIS can show an error even under /S. Acknowledge only its known failure dialog.
-            $dialog = [Windows.Automation.AutomationElement]::FromHandle($Process.MainWindowHandle)
+            $handle = [Capture]::GetLastActivePopup($Process.MainWindowHandle)
+            $dialog = [Windows.Automation.AutomationElement]::FromHandle($handle)
+            if ($dialog.Current.ProcessId -ne $Process.Id) { continue }
             if (Find-Control '^Failed to uninstall old application files' -InWindow $dialog) {
                 Observe OldVersionRemovalFailed
-                $ok = Find-Control '^OK$' Button -InWindow $dialog
-                if ($ok) { $ok.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke(); continue }
+                # NSIS's MB_OK error is modal even in silent mode. Close it to collect the nonzero exit.
+                if ([Capture]::PostMessage($handle, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero)) {
+                    Observe RemovalErrorAcknowledged
+                }
+                continue
             }
             if (Find-Control 'cannot be closed' -InWindow $dialog) { Observe InstallerBlockedByRunningApp }
         }
     }
+    if ($Process.ExitCode -eq 2) { Observe NSISRemovalErrorExit }
     if ($Process.ExitCode -ne 0) { throw 'Installer failed' }
 }
 
@@ -391,18 +404,30 @@ function Test-Store {
     Wait-For { Find-Control 'StackEdit' Document } 90 | Out-Null
     Mark '7.pass'
     Mark '8.started'
+    # The editor can briefly mount behind the full-pane mod picker during first setup.
+    $actions = '^(Get|Manage) (Check anchors|Paste table)$'
     Step OpenModList {
-        if (Find-Control '^Open apps$') { Observe EditorTabsVisible }
-        if (Find-Control 'StackEdit' Document) { Observe EditorDocumentVisible }
-        if (Find-Control '^(Get|Manage) Check anchors$' Button -Scroll) { Observe EditorDrawerOpen }
-        elseif (Find-Control '^Mods$' Button -Scroll) {
+        Wait-For {
+            (Find-Control $actions Button -Scroll) -or (Find-Control '^Go to app$' Button) -or
+                ((Find-Control 'StackEdit' Document) -and (Find-Control '^Mods$' Button))
+        } 60 | Out-Null
+        if ((Find-Control $actions Button -Scroll) -or (Find-Control '^Go to app$' Button)) {
+            Observe EditorDrawerOpen
+        } else {
             Observe ModButtonVisible
             Press-Control '^Mods$'
-        } else {
-            Press-Control '^New tab$'
-            Press-Control '^StackEdit mods$'
+            Observe ModButtonInvoked
         }
-        Wait-For { Find-Control '^(Get|Manage) (Check anchors|Paste table)$' Button -Scroll } | Out-Null
+    }
+    Step FindModAction {
+        try { Wait-For { Find-Control $actions Button -Scroll } | Out-Null }
+        catch {
+            if (Find-Control '^Open apps$') { Observe EditorTabsVisible }
+            if (Find-Control 'StackEdit' Document) { Observe EditorDocumentVisible }
+            if (Find-Control '^Go to app$|^Custom mods$|^Check anchors$') { Observe ModListVisible }
+            if (Find-Control 'Could not load mods|^Refresh$') { Observe ModLoadError }
+            throw
+        }
     }
     Step EnableMod {
         if (Find-Control '^Get Check anchors$' Button -Scroll) { Press-Control '^Get Check anchors$' }
@@ -411,7 +436,7 @@ function Test-Store {
     if (Find-Control $gate) { Mark '8.gated'; return }
     Observe ModEnabled
     Step ReturnToEditor {
-        if (!(Find-Control 'StackEdit' Document)) { Press-Control '^(Go to app|Close mods|StackEdit)$' }
+        if (Find-Control '^(Go to app|Close mods)$' Button -Scroll) { Press-Control '^(Go to app|Close mods)$' }
         Wait-For { Find-Control 'StackEdit' Document } | Out-Null
     }
     Step FocusEditor {
@@ -448,6 +473,8 @@ try {
 using System;
 using System.Runtime.InteropServices;
 public static class Capture {
+    [DllImport("user32.dll")] public static extern IntPtr GetLastActivePopup(IntPtr window);
+    [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr window, uint message, IntPtr wParam, IntPtr lParam);
     [DllImport("user32.dll")] public static extern bool PrintWindow(IntPtr window, IntPtr dc, uint flags);
     [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr window);
     [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
@@ -554,6 +581,7 @@ public static class Capture {
     if ($exe -and !$installPending) {
         try {
             Check 13 {
+                if ([Diagnostics.FileVersionInfo]::GetVersionInfo($exe).FileBuildPart -eq 2006) { Observe UninstallingOriginalVersion }
                 $dir = Split-Path $exe
                 $uninstaller = "$dir\Uninstall Agent-Native.exe"
                 Step LocateUninstaller {
