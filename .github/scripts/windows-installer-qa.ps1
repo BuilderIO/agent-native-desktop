@@ -78,8 +78,6 @@ function Step([QaStep]$Name, [scriptblock]$Action) {
 }
 
 enum Observation {
-    LocalFolderInitiallyMissing
-    LocalFolderInitiallyOutsideProfile
     SetupStillVisible
     ManagedCodexInstalled
     BrowserOpened
@@ -508,22 +506,13 @@ try {
             $identity.Groups.Value -contains 'S-1-5-32-544' -or
             [Environment]::GetFolderPath('UserProfile') -notlike "*\$user") { throw 'Unexpected profile' }
     }
-    # A secondary logon can start before Explorer creates the profile's known folders.
+    # A fresh secondary logon has no Explorer session. GetFolderPath can return an
+    # empty string, turning the custom install and temp directories into drive-root paths.
     Step InitializeProfileFolders {
-        $initial = [Environment]::GetFolderPath('LocalApplicationData')
-        if (!$initial) { Observe LocalFolderInitiallyMissing }
-        elseif (!$initial.StartsWith("$env:USERPROFILE\", [StringComparison]::OrdinalIgnoreCase)) {
-            Observe LocalFolderInitiallyOutsideProfile
-        }
-        $env:LOCALAPPDATA = [Environment]::GetFolderPath('LocalApplicationData', 'Create')
-        $env:APPDATA = [Environment]::GetFolderPath('ApplicationData', 'Create')
-        foreach ($folder in @($env:LOCALAPPDATA, $env:APPDATA)) {
-            if (!$folder -or !$folder.StartsWith("$env:USERPROFILE\", [StringComparison]::OrdinalIgnoreCase)) {
-                throw 'Application data outside test profile'
-            }
-        }
-        $env:TEMP = $env:TMP = "$env:LOCALAPPDATA\Temp"
-        New-Item -Type Directory -Force $env:TEMP | Out-Null
+        $env:LOCALAPPDATA = Join-Path $env:USERPROFILE 'AppData\Local'
+        $env:APPDATA = Join-Path $env:USERPROFILE 'AppData\Roaming'
+        $env:TEMP = $env:TMP = Join-Path $env:LOCALAPPDATA 'Temp'
+        New-Item -Type Directory -Force -Path $env:TEMP,$env:APPDATA | Out-Null
     }
     Step LoadAutomation {
         Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes,System.Windows.Forms,System.Drawing
