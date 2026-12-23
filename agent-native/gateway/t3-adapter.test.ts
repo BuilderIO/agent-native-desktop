@@ -18,7 +18,7 @@ import * as TestProviderHost from "@t3tools/provider-testing/TestProviderHost";
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
-import { makePiAdapterV2 } from "../../packages/provider-pi/src/server/adapter.ts";
+import { makePiAdapter } from "../../packages/provider-pi/src/server/adapter.ts";
 import * as NodeHttp from "node:http";
 import * as NodePath from "node:path";
 import * as NodeFS from "node:fs";
@@ -92,12 +92,12 @@ it.live("real T3 Pi adapter reaches synthetic gateway", () =>
     if (!pi) throw new Error("Missing proof Pi binary");
     const instanceId = ProviderInstanceId.make("pi");
     const selection = { instanceId, model: "builder-proof/fixture" };
-    const runtimePolicy = ProviderAdapter.ProviderAdapterV2RuntimePolicy.make({
+    const runtimePolicy = ProviderAdapter.ProviderAdapterRuntimePolicy.make({
       runtimeMode: "full-access",
       interactionMode: "default",
       cwd: null,
     });
-    const adapter = yield* makePiAdapterV2({
+    const adapter = yield* makePiAdapter({
       instanceId,
       settings: {
         enabled: true,

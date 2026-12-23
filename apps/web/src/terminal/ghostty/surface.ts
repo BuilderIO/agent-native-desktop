@@ -3,7 +3,8 @@ import {
   countThreadSearchOccurrences,
   findThreadSearchOccurrences,
 } from "@t3tools/shared/threadSearch";
-import { isMacPlatform } from "../../lib/utils";
+import { isMacPlatform, isWindowsPlatform } from "../../lib/utils";
+import { SELECTION_MULTI_CLICK_INTERVAL_MS } from "../../lib/selectionActions";
 import {
   collectWrappedTerminalLinkLine,
   extractTerminalLinks,
@@ -32,7 +33,6 @@ import { observeResize } from "../../lib/observeResize";
 import { msg, onCurrentMessagesChange } from "gt-react";
 import { m } from "../../i18n/messages";
 
-const SELECTION_MULTI_CLICK_INTERVAL_MS = 500;
 const DEFAULT_TERMINAL_FONT_SIZE = 12;
 const MIN_TERMINAL_FONT_SIZE = 6;
 const MAX_TERMINAL_FONT_SIZE = 32;
@@ -395,7 +395,10 @@ function isTerminalPasteShortcut(
     return event.shiftKey && !event.ctrlKey && !event.metaKey;
   }
   if (!keys.has("v")) return false;
-  return isMacPlatform(platform) ? event.metaKey : event.ctrlKey && event.shiftKey;
+  if (isMacPlatform(platform)) return event.metaKey;
+  // Windows terminals paste on Ctrl+V; Linux terminals keep it for the shell's ^V.
+  if (isWindowsPlatform(platform)) return event.ctrlKey && !event.altKey && !event.metaKey;
+  return event.ctrlKey && event.shiftKey;
 }
 
 // X11/Wayland expects middle-click paste; macOS and Windows use it for autoscroll.

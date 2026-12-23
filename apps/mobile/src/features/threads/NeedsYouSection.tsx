@@ -14,11 +14,11 @@ import { scopedProjectKey, scopedThreadKey } from "../../lib/scopedEntities";
 import { useScaledTextRole } from "../settings/appearance/useScaledTextRole";
 import {
   selectedThreadRowColors,
-  THREAD_LIST_V2_ROW_CONTENT_CLASS_NAME,
-  THREAD_LIST_V2_ROW_DIVIDERS,
-  THREAD_LIST_V2_SIDEBAR_ROW_STYLE,
-} from "./thread-list-v2-row-appearance";
-import { STATUS_LABEL_BY_STATUS, ThreadListV2Section } from "./thread-list-v2-items";
+  THREAD_LIST_ROW_CONTENT_CLASS_NAME,
+  THREAD_LIST_ROW_DIVIDERS,
+  THREAD_LIST_SIDEBAR_ROW_STYLE,
+} from "./thread-list-row-appearance";
+import { STATUS_LABEL_BY_STATUS, ThreadListSection } from "./thread-list-items";
 
 type Pane = "screen" | "sidebar";
 
@@ -118,14 +118,14 @@ const NeedsYouListRow = memo(function NeedsYouListRow(props: {
       interactionClassName={sidebarPane ? "bg-thread-hover" : "bg-row-hover"}
       interactionOpacity={props.selected ? 0 : 1}
       onPress={() => onOpenThread(row.thread)}
-      style={sidebarPane ? THREAD_LIST_V2_SIDEBAR_ROW_STYLE : undefined}
+      style={sidebarPane ? THREAD_LIST_SIDEBAR_ROW_STYLE : undefined}
     >
       {sidebarPane ? (
         content
       ) : (
         <View>
-          <View className={THREAD_LIST_V2_ROW_CONTENT_CLASS_NAME}>{content}</View>
-          {THREAD_LIST_V2_ROW_DIVIDERS && props.showTrailingDivider ? (
+          <View className={THREAD_LIST_ROW_CONTENT_CLASS_NAME}>{content}</View>
+          {THREAD_LIST_ROW_DIVIDERS && props.showTrailingDivider ? (
             <View className="ml-5 h-px bg-border-subtle" />
           ) : null}
         </View>
@@ -152,7 +152,7 @@ export const NeedsYouSection = memo(function NeedsYouSection(props: {
   const labelEnvironments = props.environmentLabelsById.size > 1;
   return (
     <View>
-      <ThreadListV2Section label={gt`Needs you`} pane={pane} />
+      <ThreadListSection label={gt`Needs you`} pane={pane} />
       {props.rows.map((row, index) => (
         <NeedsYouListRow
           key={row.key}

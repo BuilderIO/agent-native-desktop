@@ -2894,6 +2894,9 @@
   "4f45df35356752d3": "Ditt meddelande når agenten direkt och ändrar det den arbetar med.",
   "c6b68b5251170cac": "Medan agenten körs",
   "d0d51de28c6c1199": "Långtryck på skicka, som använder det andra alternativet en gång, är inte tillgängligt än.",
+  "3b2d9ef9d4799c03": "Öppna trådar",
+  "025dcc42eb22e58a": "Öppna trådar vid ditt senaste meddelande",
+  "a4b4399b75cd2179": "Visar ditt senaste meddelande överst med svaret under, i stället för att hoppa till slutet.",
   "509a461bc24d0107": "Bilagor",
   "291741e84bb0c0fd": "Ändra storlek på bifogade bilder",
   "602d54948e55dfc7": "Skala bifogade bilder till högst 2000px på den längsta sidan. Stäng av för att behålla originalmåtten upp till 10 MB; vissa leverantörer avvisar för stora bilder i långa trådar.",
@@ -4979,10 +4982,12 @@
     ["organization"],
     " tillåter inte projekts layoutkommandon för worktrees."
   ],
-  "7f077a6f7a5a8548": [
+  "5dced6a9a65d4025": [
     "Förbered kontexten medan agenten arbetar med ",
     ["providers"],
-    ". I Codex-tester minskade pauserna från 7–8 sekunder till cirka 20 ms. Codex kräver fjärrkomprimering v2 och tillämpar ändringar nästa tur."
+    ". För ",
+    ["openCode"],
+    " börjar ändringarna gälla nästa gång Agent-Native startar servern. I Codex-tester minskade pauserna från 7–8 sekunder till cirka 20 ms. Codex kräver fjärrkomprimering v2 och tillämpar ändringar nästa tur."
   ],
   "5d32a2f2dc3fa825": "Använd standard",
   "9166fb07e13f1ba7": "När du kommer tillbaka",
@@ -6282,6 +6287,46 @@
       {
         "one": ["Försökte skicka ", ["count"], " meddelande"],
         "other": ["Försökte skicka ", ["count"], " meddelanden"]
+      }
+    ]
+  ],
+  "d181b3bad4079daa": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Skrev ", ["count"], " T3-feedbackrapport"],
+        "other": ["Skrev ", ["count"], " T3-feedbackrapporter"]
+      }
+    ]
+  ],
+  "e7c9da1231bedb7a": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Försökte skriva ", ["count"], " T3-feedbackrapport"],
+        "other": ["Försökte skriva ", ["count"], " T3-feedbackrapporter"]
+      }
+    ]
+  ],
+  "7691b8f075264bbf": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Sökte bland T3-verktyg ", ["count"], " gång"],
+        "other": ["Sökte bland T3-verktyg ", ["count"], " gånger"]
+      }
+    ]
+  ],
+  "8da6d26f2524bdc3": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Försökte söka bland T3-verktyg ", ["count"], " gång"],
+        "other": ["Försökte söka bland T3-verktyg ", ["count"], " gånger"]
       }
     ]
   ],
@@ -10680,6 +10725,34 @@
       }
     ]
   ],
+  "99d5c1ebf7b55fa5": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Skrev T3-feedback",
+        "declined": "Avböjde att skriva T3-feedback",
+        "failed": "Kunde inte skriva T3-feedback",
+        "inProgress": "Skriver T3-feedback",
+        "other": "Skriver T3-feedback",
+        "stopped": "Slutade skriva T3-feedback"
+      }
+    ]
+  ],
+  "0bbbf11cb77ddc50": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Sökte bland T3-verktyg",
+        "declined": "Avböjde att söka bland T3-verktyg",
+        "failed": "Kunde inte söka bland T3-verktyg",
+        "inProgress": "Söker bland T3-verktyg",
+        "other": "Söker bland T3-verktyg",
+        "stopped": "Slutade söka bland T3-verktyg"
+      }
+    ]
+  ],
   "e9425ec49c42b470": "Tanke",
   "547f96861c267f10": "Läste fil",
   "7e2c9d593ebbeb07": [["path"], " +", ["count"], " till"],
@@ -11036,36 +11109,6 @@
   "83f1507db48c66df": "återställs nu",
   "39adbae8d6cc5a6e": ["om ", ["duration"]],
   "ef8e07afd76da1f0": ["↻ ", ["duration"]],
-  "b3f11f03195b5d6b": "Per vecka",
-  "e55b6868eba798d4": "Session",
-  "9cdef6d684681d39": "Per månad",
-  "bc16681dd895f297": [["ready"], " av ", ["total"], " tillgängliga nu"],
-  "1d3c43da6f19c73b": "Uppdatering behövs",
-  "e3850871b1b234e2": "Ofullständig avläsning",
-  "fc18083961f52b71": "Vissa modeller är tillgängliga",
-  "2b6ecc8373491465": ["Gränsen för ", ["limit"], " har nåtts"],
-  "9977241166f6d901": "Tillgängligt nu",
-  "8d5e528dbc9f8bd6": [["percent"], " % låst"],
-  "6fbe3421e2527dd8": "Okänd återställningstid",
-  "c869bd16674a6906": [["ready"], " tillgängliga · ", ["blocked"], " spärrade"],
-  "c56ece1ac6850be6": [["current"], " av ", ["accounts"], " rapporterar"],
-  "ee67c737bd70c2ea": [["ready"], "/", ["accounts"], " tillgängliga"],
-  "c89b3fb569acc63f": [["current"], " av ", ["accounts"], " aktuella"],
-  "d6139ba34dc6f626": [["percent"], " % tillgängligt"],
-  "ccef55b7b4072319": [["amount"], " av ", ["capacity"], " motsvarande ", ["plan"], "-konton"],
-  "de16fd676666f667": [["amount"], "× ett helt kontos kvot"],
-  "306dd5e42c1a131d": "Viktat efter abonnemang",
-  "3072c40642c7d8b0": [["current"], "/", ["accounts"], " aktuella"],
-  "97c571f70aed6998": "Senast rapporterat",
-  "0f0acb687c7477c6": ["Låses upp ", ["time"]],
-  "5fa0a44d11531c75": "Okänd upplåsningstid",
-  "4bf6211e5871f29b": ["Fylls på ", ["time"]],
-  "6bbf019322d4310a": "Gräns på 0 USD",
-  "bb6aa9672acc773d": "Återställs senare än vanligt",
-  "864a3c4e018e6a72": "Lite kvar",
-  "ee52e0a89639448b": "För hög takt",
-  "5cbeab7bc06cd98b": "Låser upp",
-  "9119efe941b9fc8c": "Låst",
   "2e1442c4e9d4e592": "Your servers",
   "816a5b426cba009e": "Arkiv",
   "16da8b4d8924a6a2": "Chatt",
@@ -13788,7 +13831,10 @@
   "7f26d39b2e4645a9": "Läser in",
   "b655b62eded46c1a": "Kunde inte läsa in äldre trådar. Försök igen",
   "aa485acaeb072b16": "Dra för att ändra ordning, fästa eller markera som klar. Ändringarna sparas när du släpper.",
-  "f23bdd9e60895d3b": ["Öppna subagenten ", ["label"]],
+  "9a471246c0b75e69": "Underagenter",
+  "a97a2bca7216d622": "Öppna godkännande",
+  "820ab9da43259b4a": "Öppna fråga",
+  "97979066245a093e": ["Visa ", ["count"], " till"],
   "c3ae82e703d6e80b": "Inget körs i bakgrunden.",
   "ece450a743ee54dc": [
     "Väntar på dig · ",
@@ -14042,6 +14088,7 @@
   "f7f2709e6c390635": "Kunde inte byta dator",
   "432b9348e3be0d06": "Servern kunde inte förbereda triage.",
   "55122b5dbc32e6d1": "Identifieringen av leverantörer misslyckades.",
+  "9aea90dd2673afd1": "Ändra höjd på kommandots utdata",
   "346e42415ac6d374": "Tidigare utdata visas inte",
   "fcbb0fb807f28ffe": "Visa leverantörskonto",
   "ee1504893044fff8": "Maximera tråden",
@@ -14086,16 +14133,7 @@
       }
     ]
   ],
-  "079c938b15263152": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["shown"], " tråd med pull request"],
-        "other": [["shown"], " trådar med pull request"]
-      }
-    ]
-  ],
+  "5ca008b1629ffacb": ["Pull requests: ", ["count"]],
   "3e9a8eef15d24479": "Visar gruppens trådar.",
   "5de57696f3ecc2e5": "Döljer gruppens trådar.",
   "2901319785f41e37": ["Kasta ", ["title"]],
@@ -14256,29 +14294,126 @@
   "16d1331d666983ae": "Du kan ändra detta för varje agent under Inställningar → Leverantörer på webben eller i skrivbordsappen.",
   "20b2af0ee024aed5": [["environment"], " · ", ["detail"]],
   "25c7d7571a5d3ccf": "Tillåt inte",
-  "276acd81f29d4716": "Förfluten tid",
-  "167d2f02c9a0f1d7": "Tid kvar",
-  "bf936b6d699babfd": [["provider"], " · Schema"],
-  "52e452daee895624": "Schema",
-  "5eb8c8980296dbfb": "Nästa",
-  "1457610d73b621a6": "Om inget mer används",
-  "b1f90e0f1b4b84fc": "Gruppens snitt",
-  "380fb413605f5c81": "Sök konto",
+  "95937b8d260b6a03": [["timeLeft"], " % av fönstret kvar"],
   "94cdb67e3a37baf6": "Visa kontodetaljer",
-  "8f9fffc1bb483d73": [["count"], " enheter"],
-  "194095a54a185d97": ["Senaste värdet från ", ["machine"]],
-  "ccb97879b506c43f": "Inga matchande konton",
-  "e8a75e18a8125e39": ["Visa alla ", ["count"], " konton"],
-  "87d200a35fe8a47f": "Dölj e-postadresser",
-  "1c398ff47bd0c86e": "Visa e-postadresser",
-  "77b53011404ee47b": "Använd kvot",
-  "4dfd4d0da31e7372": "Kvot kvar",
-  "b56f8aa608e67c48": "Återställningstid",
-  "ea9e126a6642207e": "Nedräkning",
+  "38d68ba0b865e92e": ["Segment ", ["index"], ", ", ["account"], ", ", ["used"], " % använt"],
+  "97ae0f5d60afd341": [
+    "Segment ",
+    ["index"],
+    ", ",
+    ["account"],
+    ", ",
+    ["used"],
+    " % använt, ",
+    ["timeLeft"],
+    " % av fönstret kvar"
+  ],
+  "ab1e5c251a7e98be": ["Segment ", ["index"], ", ", ["account"], ", ", ["remaining"], " % kvar"],
+  "10dd7f02db88e9bd": [
+    "Segment ",
+    ["index"],
+    ", ",
+    ["account"],
+    ", ",
+    ["remaining"],
+    " % kvar, ",
+    ["timeLeft"],
+    " % av fönstret kvar"
+  ],
+  "9bf9b364249a5911": [
+    "Segment ",
+    ["index"],
+    ", ",
+    ["account"],
+    ", ",
+    ["used"],
+    " % använt, ",
+    ["resetsIn"],
+    ", ",
+    [
+      "credits",
+      "plural",
+      {
+        "one": [["credits"], " återställningskredit sparad"],
+        "other": [["credits"], " återställningskrediter sparade"]
+      }
+    ]
+  ],
+  "de9f2cc636afcbcc": [
+    "Segment ",
+    ["index"],
+    ", ",
+    ["account"],
+    ", ",
+    ["used"],
+    " % använt, ",
+    ["resetsIn"]
+  ],
+  "e5335fa1b7001d1d": [
+    "Segment ",
+    ["index"],
+    ", ",
+    ["account"],
+    ", ",
+    ["used"],
+    " % använt, ",
+    [
+      "credits",
+      "plural",
+      {
+        "one": [["credits"], " återställningskredit sparad"],
+        "other": [["credits"], " återställningskrediter sparade"]
+      }
+    ]
+  ],
+  "4dc2eff55b627972": [
+    "Segment ",
+    ["index"],
+    ", ",
+    ["account"],
+    ", ",
+    ["remaining"],
+    " % kvar, ",
+    ["resetsIn"],
+    ", ",
+    [
+      "credits",
+      "plural",
+      {
+        "one": [["credits"], " återställningskredit sparad"],
+        "other": [["credits"], " återställningskrediter sparade"]
+      }
+    ]
+  ],
+  "b25a746a5575150c": [
+    "Segment ",
+    ["index"],
+    ", ",
+    ["account"],
+    ", ",
+    ["remaining"],
+    " % kvar, ",
+    ["resetsIn"]
+  ],
+  "c305b8ae86a6c84e": [
+    "Segment ",
+    ["index"],
+    ", ",
+    ["account"],
+    ", ",
+    ["remaining"],
+    " % kvar, ",
+    [
+      "credits",
+      "plural",
+      {
+        "one": [["credits"], " återställningskredit sparad"],
+        "other": [["credits"], " återställningskrediter sparade"]
+      }
+    ]
+  ],
   "d0fa717d49d42313": "Dölj kontots e-postadress",
   "9028c87074e02483": "Visa kontots e-postadress",
-  "82a7e6d3551f8e04": "Medräknat",
-  "56391cb324474b10": "Annan avläsning",
   "ef6f24ec951d5f6b": [
     {
       "i": 1,
@@ -14287,9 +14422,6 @@
     " kunde inte uppdatera gränserna. Visar de senast kända värdena."
   ],
   "726ece0c7139ce8a": "Kontot rapporterar inte längre gränser i de valda miljöerna.",
-  "427c46cf712e8cb6": "Återställningskrediter",
-  "79846f578813afa9": "Dölj kontoetikett",
-  "405bf172f0f71621": "Visa kontoetikett",
   "e888395725d21116": [
     {
       "i": 1,
@@ -14304,6 +14436,41 @@
     },
     " % kvar"
   ],
+  "1d5449700a1a967e": [
+    "Återställs",
+    " ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "e38451cf750023a4": [
+    "Jämn takt: ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " % använt vid det här laget"
+  ],
+  "d0c561575b60fb4c": [
+    "Jämn takt: ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " % kvar vid det här laget"
+  ],
+  "f0dc6d49a7bbbd01": [
+    "Återställer ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " % av poolen"
+  ],
+  "427c46cf712e8cb6": "Återställningskrediter",
+  "79846f578813afa9": "Dölj kontoetikett",
+  "405bf172f0f71621": "Visa kontoetikett",
   "fd121a8a212b5242": "Den här anslutningen kan inte hantera leverantörskonton.",
   "808c9b0a602e6e89": "Senaste 24 timmarna",
   "dffc5fdf9ef947ab": "Senaste 7 dagarna",
@@ -14864,7 +15031,6 @@
   "649cf2b56d20bc6c": "Repon visas här när den här tråden ändrar dem.",
   "712008dc3d24f18f": "Den här tråden har inga repo-worktrees än.",
   "c40dd083ef2241c1": "Visa färre",
-  "97979066245a093e": ["Visa ", ["count"], " till"],
   "969c326dfa29e816": "Andra repon…",
   "81b1680c7d256484": ["Lägger till en worktree av ", ["name"], "…"],
   "391e76391af3a049": "Lägg till ett spårat repo i den här tråden",

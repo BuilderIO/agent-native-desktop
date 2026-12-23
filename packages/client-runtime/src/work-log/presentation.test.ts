@@ -6,6 +6,7 @@ import * as DateTime from "effect/DateTime";
 import { mFallback, type M } from "gt-i18n";
 
 import {
+  contextCompactionTokenCounts,
   proactiveCardFromToolItem,
   workflowCardsFromToolItem,
   proactiveFeedItemIdFromToolItem,
@@ -119,6 +120,17 @@ describe("workspace app tool groups", () => {
     expect(summarizeToolGroup([tasks, nonApp]).summary).toBe(
       "Used Tasks and used t3 code integration",
     );
+  });
+});
+
+describe("contextCompactionTokenCounts", () => {
+  it("formats both counts in the given locale", () => {
+    expect(
+      contextCompactionTokenCounts(
+        { status: "completed", beforeTokenCount: 45_600, afterTokenCount: 12_500 },
+        "de",
+      ),
+    ).toEqual({ before: "45,6K", after: "12,5K" });
   });
 });
 
