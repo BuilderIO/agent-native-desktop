@@ -460,7 +460,7 @@ const descriptions: Readonly<Record<string, string | Msg>> = {
     "AppFlowy is an open-source alternative to Notion for notes, structured documents and databases. Organize pages into grids, boards and calendars inside a private local workspace on your Mac with no account or server required.",
   ),
   posthog: msg(
-    "PostHog is an open-source product analytics suite for exploring dashboards, funnels and session insights from your PostHog Cloud project. This local build lets you ask @Claude about any selected chart.",
+    "PostHog is a product analytics suite for exploring dashboards, funnels and session insights from your PostHog Cloud project. Most of its code is open source, while its enterprise features have a separate paid license. This local build lets you ask @Claude about any selected chart.",
   ),
   "univer-agent-mentions": msg(
     "Tag @Claude or @ChatGPT in any cell comment to debug formulas, clean columns, or explain numbers in place.",
@@ -592,7 +592,7 @@ const descriptions: Readonly<Record<string, string | Msg>> = {
     "ComfyUI is an open-source node-based studio for building custom image generation and photo editing workflows on a visual canvas. All workflows, outputs and model files stay in a private local folder on your Mac with nothing sent to the cloud.",
   ),
   "open-webui": msg(
-    "Open WebUI is an open-source, self-hosted alternative to ChatGPT for chatting with local and hosted AI models. Connect your own models or API providers when you are ready, and keep every conversation, prompt and note in a private database on your Mac.",
+    "Open WebUI is a free, self-hosted alternative to ChatGPT for chatting with local and hosted AI models. Its code is public, but a group of more than 50 people in any 30-day period has to keep its name and logo unless it gets written permission or buys a license. Connect your own models or API providers when you are ready, and keep every conversation, prompt and note in a private database on your Mac.",
   ),
   opencode: msg(
     "OpenCode is an open-source coding agent that reads, edits and runs code in your local projects while showing every step live. Connect your own AI provider API key and keep all keys and reviewable sessions in a private local profile.",
