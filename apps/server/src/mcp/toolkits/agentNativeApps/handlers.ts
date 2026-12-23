@@ -47,8 +47,10 @@ import * as Option from "effect/Option";
 import {
   searchGitHubApps,
   searchStoreApps,
+  storeSearchCatalog,
   suggestStoreMods,
 } from "../../../agentNativeApps/storeSearch.ts";
+import { firstPartyStoreApps } from "@t3tools/shared/storeLink";
 import * as ActionReceipts from "../../../agentNativeApps/ActionReceipts.ts";
 import * as AgentNativeApps from "../../../agentNativeApps/AgentNativeApps.ts";
 import * as TurnGrants from "../../../agentNativeApps/TurnGrants.ts";
@@ -307,6 +309,17 @@ const threadOriginApp = McpInvocationContext.McpInvocationContext.pipe(
   Effect.map((invocation) => invocation.thread?.originApp),
 );
 
+/** FigCraft, Excalidraw and the like are not workspace apps, so these are the tools that reach them. */
+const localAppTools =
+  "Use app_get_state for its status, agent_native_app_get to open it, and agent_native_read_elements, agent_native_create_content or agent_native_update_elements for content in the app beside this chat.";
+
+const localAppNamed = (named: string) => {
+  const key = named.trim().toLowerCase();
+  return storeSearchCatalog.find(
+    (app) => !firstPartyStoreApps.has(app.id) && (app.id === key || app.name.toLowerCase() === key),
+  );
+};
+
 /**
  * Resolves the app a tool call means. A call that names no app uses the app this thread belongs
  * to; a thread that belongs to no app is told to name one instead of being guessed at, because
@@ -325,9 +338,15 @@ const findApp = Effect.fn("AgentNativeAppsToolkit.findApp")(function* (
       message: `Say which app you mean: this thread does not belong to one. Apps: ${apps
         .list()
         .map((candidate) => candidate.app)
-        .join(", ")}.`,
+        .join(", ")}. For an app that runs on this computer, such as FigCraft: ${localAppTools}`,
     });
   const entry = pane ? apps.findPane(named) : apps.find(named);
+  const local = entry === undefined ? localAppNamed(named) : undefined;
+  if (local !== undefined)
+    return yield* new OrchestratorMcpFailure({
+      code: "invalid_request",
+      message: `${local.name} runs on this computer, not in the workspace, so this tool cannot reach it. ${localAppTools}`,
+    });
   if (entry === undefined)
     return yield* new OrchestratorMcpFailure({
       code: "invalid_request",
