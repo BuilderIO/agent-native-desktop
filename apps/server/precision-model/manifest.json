@@ -1,0 +1,19 @@
+{
+  "version": "bge-small-miss-v1",
+  "cutoff": 4.535,
+  "maxTokens": 384,
+  "template": "Follow-up: {F}\nRequest: {Q}\nReply: {A}",
+  "followUpChars": 1200,
+  "requestChars": 500,
+  "replyChars": 600,
+  "model": {
+    "file": "model.onnx",
+    "size": 33974007,
+    "sha256": "ffdc7399ae6e4307f28b91235c54028e89f2aa7663e24434fbafd001a7a40ed8"
+  },
+  "tokenizer": {
+    "file": "tokenizer.json",
+    "size": 711396,
+    "sha256": "d241a60d5e8f04cc1b2b3e9ef7a4921b27bf526d9f6050ab90f9267a1f9e5c66"
+  }
+}
