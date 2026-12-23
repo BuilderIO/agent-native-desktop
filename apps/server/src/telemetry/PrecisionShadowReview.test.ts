@@ -20,6 +20,7 @@ import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Ref from "effect/Ref";
+import * as TestClock from "effect/testing/TestClock";
 
 import * as ServerConfig from "../config.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
@@ -46,6 +47,7 @@ import {
   type PrecisionShadowSlice,
 } from "./PrecisionShadowReview.ts";
 import type { PrecisionModel } from "./PrecisionModelRunner.ts";
+import * as PrecisionFollowUp from "./PrecisionFollowUp.ts";
 import {
   make as makeProviderTurnAnalytics,
   type ProviderTurnAnalyticsContext,
@@ -795,6 +797,11 @@ describe("PrecisionShadowReview eligibility and marker", () => {
 describe("ProviderTurnAnalytics shadow integration", () => {
   const threadId = ThreadId.make("thread:shadow");
   const run1 = RunId.make("run:1");
+  const followUp = {
+    followUpRunId: RunId.make("run:2"),
+    followUpModel: MODEL_SELECTION.model,
+    priorModel: MODEL_SELECTION.model,
+  };
 
   const makeHarness = (options: {
     readonly serverMode: ServerConfig.RuntimeMode;
@@ -915,6 +922,7 @@ describe("ProviderTurnAnalytics shadow integration", () => {
           );
 
           yield* turnAnalytics.nextHumanTurnStarted(() => ({
+            ...followUp,
             threadId,
             priorRunId: run1,
             priorUserMessageId: priorMsg.id,
@@ -933,6 +941,7 @@ describe("ProviderTurnAnalytics shadow integration", () => {
               }),
           }));
 
+          yield* TestClock.adjust(PrecisionFollowUp.NEXT_STEP_LIMIT_MS);
           yield* Deferred.await(shadowEmitted);
           expect(loadCalls).toBe(1);
 
@@ -942,13 +951,21 @@ describe("ProviderTurnAnalytics shadow integration", () => {
           expect(shadowEvents).toEqual([
             {
               event: PRECISION_SHADOW_EVENT,
-              properties: { outcome, slice: "file_change", modelVersion },
+              properties: {
+                outcome,
+                slice: "file_change",
+                modelVersion,
+                workApp: "other",
+                activity: "edit",
+                nextStep: "other",
+              },
               options: { anonymous: true },
             },
           ]);
 
           // An ordinary turn without an eligible prior marker never triggers a read.
           yield* turnAnalytics.nextHumanTurnStarted(() => ({
+            ...followUp,
             threadId,
             priorRunId: RunId.make("run:unmarked"),
             priorUserMessageId: priorMsg.id,
@@ -964,7 +981,7 @@ describe("ProviderTurnAnalytics shadow integration", () => {
       ),
   );
 
-  it.effect("reports an app change under its own slice, with no other fields", () =>
+  it.effect("reports an app change under its own slice with the three follow-up labels", () =>
     Effect.scoped(
       Effect.gen(function* () {
         const { turnAnalytics, recorded, shadowEmitted } = yield* makeHarness({
@@ -973,10 +990,13 @@ describe("ProviderTurnAnalytics shadow integration", () => {
           consentRef: yield* Ref.make(true),
           precisionModel: { score: () => Effect.succeed({ fired: false, version: "v1" }) },
         });
-        const change = makeToolItem("t:1", run1, APP_CALL, RECEIPT);
+        const change = makeToolItem("t:1", run1, APP_CALL, RECEIPT, {
+          input: { appId: "calendar" },
+        });
         yield* runPriorEdit(turnAnalytics, run1, change);
         const request = makeMessage("msg:1", run1, "Move the team lunch to 3 pm on Friday.");
         yield* turnAnalytics.nextHumanTurnStarted(() => ({
+          ...followUp,
           threadId,
           priorRunId: run1,
           priorUserMessageId: request.id,
@@ -991,13 +1011,101 @@ describe("ProviderTurnAnalytics shadow integration", () => {
               ],
             }),
         }));
+        yield* turnAnalytics.runStarted({
+          runId: RunId.make("run:3"),
+          driver: "claudeAgent",
+          context: priorContext(RunId.make("run:3")),
+        });
+        yield* TestClock.adjust(PrecisionFollowUp.NEXT_STEP_LIMIT_MS);
         yield* Deferred.await(shadowEmitted);
         expect(
           (yield* Ref.get(recorded)).filter((entry) => entry.event === PRECISION_SHADOW_EVENT),
         ).toEqual([
           {
             event: PRECISION_SHADOW_EVENT,
-            properties: { outcome: "abstain", slice: "app_action", modelVersion: "v1" },
+            properties: {
+              outcome: "abstain",
+              slice: "app_action",
+              modelVersion: "v1",
+              workApp: "calendar-2",
+              activity: "other",
+              nextStep: "kept_chatting",
+            },
+            options: { anonymous: true },
+          },
+        ]);
+      }),
+    ),
+  );
+
+  it.effect("counts a turn that edits files and changes an app once, as file_change", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const { turnAnalytics, recorded, shadowEmitted } = yield* makeHarness({
+          serverMode: "desktop",
+          buildOrigin: "team-dmg",
+          consentRef: yield* Ref.make(true),
+          precisionModel: { score: () => Effect.succeed({ fired: false, version: "v1" }) },
+        });
+        const fileEdit = makeFileChangeItem("fc:1", run1);
+        const appChange = makeToolItem("t:1", run1, APP_CALL, RECEIPT, {
+          input: { appId: "calendar" },
+        });
+        const ctx = priorContext(run1);
+        yield* turnAnalytics.runStarted({ runId: run1, driver: "claudeAgent", context: ctx });
+        for (const work of [fileEdit, appChange]) {
+          yield* turnAnalytics.turnItemObserved({
+            threadId,
+            deliveredRunId: run1,
+            item: { id: work.id, type: work.type, runId: run1, threadId },
+            shadow: extractShadowItemMetadata(work),
+          });
+        }
+        yield* turnAnalytics.turnCompleted({
+          driver: "claudeAgent",
+          providerTurn: makeProviderTurn(`pt:${run1}`),
+          context: ctx,
+        });
+        yield* turnAnalytics.runSettled({
+          runId: run1,
+          status: "completed",
+          completedAt: at(2_000),
+          childrenRunning: false,
+        });
+
+        const request = makeMessage("msg:1", run1, "Update the helper and move lunch to 3 pm.");
+        yield* turnAnalytics.nextHumanTurnStarted(() => ({
+          ...followUp,
+          threadId,
+          priorRunId: run1,
+          priorUserMessageId: request.id,
+          nextMessageText: "Lunch is still at 5 pm.",
+          loadPriorRun: () =>
+            Effect.succeed({
+              messages: [request],
+              turnItems: [
+                makeUserItem("ui:1", run1, "msg:1", request.text),
+                fileEdit,
+                appChange,
+                makeAssistantItem("ai:1", run1, "msg:a1", "I updated the helper and moved lunch."),
+              ],
+            }),
+        }));
+        yield* TestClock.adjust(PrecisionFollowUp.NEXT_STEP_LIMIT_MS);
+        yield* Deferred.await(shadowEmitted);
+        expect(
+          (yield* Ref.get(recorded)).filter((entry) => entry.event === PRECISION_SHADOW_EVENT),
+        ).toEqual([
+          {
+            event: PRECISION_SHADOW_EVENT,
+            properties: {
+              outcome: "abstain",
+              slice: "file_change",
+              modelVersion: "v1",
+              workApp: "calendar-2",
+              activity: "edit",
+              nextStep: "other",
+            },
             options: { anonymous: true },
           },
         ]);
@@ -1044,6 +1152,7 @@ describe("ProviderTurnAnalytics shadow integration", () => {
             yield* turnAnalytics.nextHumanTurnStarted(() => {
               readCount += 1;
               return {
+                ...followUp,
                 threadId,
                 priorRunId: run1,
                 priorUserMessageId: MessageId.make("msg:1"),

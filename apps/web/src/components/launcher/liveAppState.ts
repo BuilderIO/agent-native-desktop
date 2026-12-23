@@ -456,7 +456,7 @@ async function setMods(
     );
   const parts = [
     queued.length
-      ? `Installing ${queued.join(", ")} in the background, like Get in the Store; check app_get_state for progress.`
+      ? `Installing ${queued.join(", ")} in the background, like Get in Apps & Mods; check app_get_state for progress.`
       : "",
     done.length ? `${install ? "Installed" : "Removed"}: ${done.join(", ")}.` : "",
     pending.length
@@ -613,7 +613,7 @@ async function publish(current: Snapshot, threadId: string): Promise<AppControlR
     return result(
       "unavailable",
       current.native
-        ? `${displayName} profile edits cannot be published as a Store mod.`
+        ? `${displayName} profile edits cannot be published as a mod.`
         : `No source change of ${displayName} in this chat. Switch to dev mode, make and apply the change, then publish.`,
       current,
     );
@@ -687,7 +687,7 @@ function listingStatus(
   if (checked.receipt?.repo)
     return result(
       "ok",
-      "Submitted for Store review. Do not resubmit. Repository: https://github.com/" +
+      "Submitted for review. Do not resubmit. Repository: https://github.com/" +
         checked.receipt.repo,
       current,
     );

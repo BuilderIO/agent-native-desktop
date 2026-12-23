@@ -2,7 +2,7 @@ import { readHostedPairingRequest } from "@t3tools/shared/remote";
 import * as Schema from "effect/Schema";
 import { msg } from "gt-react-native";
 
-import { m } from "../../i18n/messages";
+import { markedTextEnglish, type MarkedText } from "@t3tools/client-runtime/errors";
 
 const MOBILE_PAIRING_URL_PARAM = "pairingUrl";
 
@@ -26,7 +26,11 @@ export class PairingQrPayloadEmptyError extends Schema.TaggedError<PairingQrPayl
   {},
 ) {
   override get message(): string {
-    return m(msg("Scanned QR code did not contain a pairing URL."));
+    return markedTextEnglish(this.i18nMessage);
+  }
+
+  get i18nMessage(): MarkedText {
+    return [msg("Scanned QR code did not contain a pairing URL.")];
   }
 }
 
@@ -92,4 +96,18 @@ export function extractPairingUrlFromQrPayload(payload: string): string {
   } catch {}
 
   return trimmed;
+}
+
+/** How many characters one edit put in. Typing adds one at a time; more than that is a paste. */
+export function insertedLength(before: string, after: string): number {
+  let start = 0;
+  while (start < before.length && before[start] === after[start]) start += 1;
+  let end = 0;
+  while (
+    end < Math.min(before.length, after.length) - start &&
+    before[before.length - 1 - end] === after[after.length - 1 - end]
+  ) {
+    end += 1;
+  }
+  return Math.max(0, after.length - start - end);
 }

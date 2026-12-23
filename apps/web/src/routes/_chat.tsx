@@ -48,7 +48,13 @@ import { watchEditorAnswer } from "~/components/launcher/editorReply";
 import { LauncherSurface } from "~/components/launcher/LauncherSurface";
 import { AppPanePicker } from "~/components/launcher/AppPanePicker";
 import { LauncherTabs } from "~/components/launcher/LauncherTabs";
-import { isChatShown, setEditor, setPickerOpen, useLibrary } from "~/components/launcher/library";
+import {
+  isChatShown,
+  setEditor,
+  setPickerOpen,
+  useLibrary,
+  useReportInstalledApps,
+} from "~/components/launcher/library";
 import { showAppMention } from "~/components/launcher/modAppChat";
 import { restoreThreadTab } from "~/components/launcher/ThreadTabs";
 import {
@@ -102,7 +108,7 @@ import { resolveOriginAppLabel, resolveThreadAppSelection } from "../lib/originA
 import { runPrimaryHttp } from "../lib/runtime";
 import { activeLegacyWorkspaceAppSurface, useRightPanelStore } from "../rightPanelStore";
 import { useAlwaysOnStateForEnvironment } from "../state/alwaysOn";
-import { readThreadShell, readThreadShells, useThreadShells } from "../state/entities";
+import { readThreadShell, readThreadShells, useVisibleThreadShells } from "../state/entities";
 import { readPrimaryEnvironmentId, usePrimaryEnvironmentId } from "../state/environments";
 import { previewEnvironment } from "../state/preview";
 import { useAtomCommand } from "../state/use-atom-command";
@@ -135,7 +141,7 @@ function ShortcutSelection({
   appKey: string | null;
   threadKey: string | null;
 }) {
-  const threads = useThreadShells(!!appKey);
+  const threads = useVisibleThreadShells(!!appKey);
   const environmentId = readPrimaryEnvironmentId();
   const preferred =
     appKey && environmentId ? shortcutDestination(appKey, environmentId, threads) : null;
@@ -226,6 +232,7 @@ function useAppAssistantMentions(environmentId: EnvironmentId | null, enabled: b
 }
 
 function ChatRouteLayout() {
+  useReportInstalledApps();
   const enabledStarterMods = usePrimarySettings((settings) => settings.enabledStarterMods);
   const pausedStarterMods = usePrimarySettings((settings) => settings.pausedStarterMods);
   const starterMods = activeStarterModsByApp({

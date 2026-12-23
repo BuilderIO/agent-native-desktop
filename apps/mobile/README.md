@@ -140,6 +140,19 @@ node ../../scripts/mobile-native-static-check.ts
 
 The native lint task runs SwiftLint for Swift plus ktlint and detekt for Kotlin. Missing native tools are reported as warnings and skipped locally. CI installs the default toolset from `apps/mobile/Brewfile` before running the native checks.
 
+## Saved Mac apps on iPhone
+
+After the first open, iPhone keeps the verified files of a self-contained app.
+Apps that call a Mac service still need that Mac online. The phone checks the
+bytes again on reconnect. Open pages finish using their original version.
+Unpairing or receiving a revocation removes the files. A disconnected phone
+cannot learn of a remote revocation until it reconnects.
+
+Transfers use the same paired connection as live opens. On plain HTTP, someone
+who can change traffic can also change the files and their checksums. That
+copy can read this app's data until a clean reconnect replaces it. Use a
+trusted network or an encrypted route.
+
 ## EAS Builds
 
 Preview and production variants use Expo fingerprinting so OTA updates only reach binaries with matching native dependencies, config plugins, and patches. CI uses the `preview:dev` profile to reuse a compatible native build when possible.

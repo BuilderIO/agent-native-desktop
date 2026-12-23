@@ -1,3 +1,4 @@
+import { StoreVideo, type StoreClip } from "./StoreVideo";
 import { StoreTitle } from "./StoreTitle";
 import styles from "./launcher-art.module.css";
 import { StoreHighlights } from "./StoreHighlights";
@@ -8,6 +9,8 @@ import { cn } from "~/lib/utils";
 import { Button } from "../ui/button";
 import { Dialog, DialogPopup, DialogTitle, DialogTrigger } from "../ui/dialog";
 import { descriptionFor } from "./storeDescriptions";
+import clipsChapters from "./mod-promo/clips-copy-chapters-preview-1.webp";
+import clipsLoop from "./mod-promo/clips-loop-selection-preview-1.webp";
 import remapDetail from "../../../../../agent-native/upstream/mods/openpencil/openpencil-remap-fonts/assets/preview-1.webp";
 import remapPage from "../../../../../agent-native/upstream/mods/openpencil/openpencil-remap-fonts/assets/preview-2.webp";
 import mentionReply from "../../../../../agent-native/upstream/mods/univer/univer-agent-mentions/assets/preview-1.webp";
@@ -120,6 +123,7 @@ const captures = import.meta.glob<string>("./gallery/*.webp", {
   import: "default",
 });
 const galleries = new Map<string, string[]>([
+  ["clips", [clipsChapters, clipsLoop]],
   ["openpencil-remap-fonts", [remapDetail, remapPage]],
   ["univer-agent-mentions", [mentionReply, mentionQuestion]],
   ["univer-formula-auditor", [auditorDetail, auditorSheet]],
@@ -208,6 +212,7 @@ export function StoreGallery({ id, name }: { readonly id: string; readonly name:
 export function ScreenshotGallery({
   name,
   images,
+  video,
   heading,
   badge,
   stacked = false,
@@ -215,6 +220,7 @@ export function ScreenshotGallery({
 }: {
   readonly name: string;
   readonly images: readonly string[];
+  readonly video?: StoreClip | undefined;
   readonly badge?: ReactNode;
   readonly stacked?: boolean | undefined;
   readonly heading?: string | undefined;
@@ -229,10 +235,13 @@ export function ScreenshotGallery({
   const multiple = images.length > 1;
   const active = index < images.length ? index : 0;
   const move = (delta: number) => setIndex((active + delta + images.length) % images.length);
-  const label = (i: number) =>
-    mod && !multiple
+  const label = (i: number) => {
+    if (!mod && images[i] === clipsChapters) return name + " · " + gt`Copy chapters`;
+    if (!mod && images[i] === clipsLoop) return name + " · " + gt`Loop selection`;
+    return mod && !multiple
       ? name
       : gt`${{ name }} screenshot ${{ number: i + 1 }} of ${{ count: images.length }}`;
+  };
   function keys(event: React.KeyboardEvent) {
     if (!multiple || event.altKey || event.metaKey || event.ctrlKey) return;
     if (event.key === "ArrowRight" || event.key === "ArrowLeft") {
@@ -287,6 +296,17 @@ export function ScreenshotGallery({
             badge ? "gap-6 scroll-pl-5 pb-5 pl-5" : "gap-3 pb-2",
           )}
         >
+          {video && images[0] && (
+            <div
+              className={cn(
+                "shrink-0 snap-start rounded-xl",
+                !stacked && "h-[min(55cqw,42vh,23rem)]",
+              )}
+              style={{ aspectRatio: video.width / video.height }}
+            >
+              <StoreVideo clip={video} poster={images[0]} alt={name} />
+            </div>
+          )}
           {(collapsed ? images.slice(0, 2) : images).map((src, i) => (
             <DialogTrigger
               key={label(i)}
@@ -376,7 +396,6 @@ const focus = new Map<string, Focus>([
   ["mail-split-pane", [1.14, 0, 0]],
   ["mail-compose-dock", [2, 100, 100]],
   ["calendar-focus-blocks", [1.26, 50, 100]],
-  ["calendar-meeting-briefs", [2.8, 100, 93]],
   ["mail-unanswered-questions", [1.85, 54, 96]],
   ["calendar-conflict-preview", [1.6, 100, 40]],
   ["content-promise-checklist", [1.6, 50, 15]],
@@ -400,11 +419,13 @@ const focus = new Map<string, Focus>([
 
 export function StoreScreenshot({
   src,
+  video,
   modId,
   badge,
   alt,
 }: {
   src: string;
+  video?: StoreClip | undefined;
   modId?: string | undefined;
   badge?: ReactNode;
   alt: string;
@@ -412,26 +433,34 @@ export function StoreScreenshot({
   const [zoom, x, y] = focus.get(modId ?? "") ?? [1, 50, 0];
   const point = x + "% " + y + "%";
   return (
-    <span className={styles.featureFrame} data-mod={modId}>
+    <span
+      className={cn(styles.featureFrame, video && "pointer-events-none z-20")}
+      data-mod={modId}
+      style={video ? { aspectRatio: video.width / video.height } : undefined}
+    >
       <span className={styles.capture}>
-        <img
-          src={src}
-          alt={alt}
-          className={cn(
-            "size-full",
-            modId &&
-              modId !== "super-productivity-freshstart" &&
-              modId !== "local-assistant-mentions" &&
-              modId !== "browser-element-picker"
-              ? "object-cover"
-              : "object-contain",
-          )}
-          style={{
-            objectPosition: point,
-            transformOrigin: point,
-            transform: "scale(" + zoom + ")",
-          }}
-        />
+        {video ? (
+          <StoreVideo clip={video} poster={src} alt={alt} tile />
+        ) : (
+          <img
+            src={src}
+            alt={alt}
+            className={cn(
+              "size-full",
+              modId &&
+                modId !== "super-productivity-freshstart" &&
+                modId !== "local-assistant-mentions" &&
+                modId !== "browser-element-picker"
+                ? "object-cover"
+                : "object-contain",
+            )}
+            style={{
+              objectPosition: point,
+              transformOrigin: point,
+              transform: "scale(" + zoom + ")",
+            }}
+          />
+        )}
       </span>
       {badge}
     </span>

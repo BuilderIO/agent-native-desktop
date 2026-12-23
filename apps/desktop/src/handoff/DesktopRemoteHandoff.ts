@@ -19,6 +19,7 @@ import type {
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
+import * as Queue from "effect/Queue";
 import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 import type * as Scope from "effect/Scope";
@@ -28,6 +29,7 @@ import * as NodeOS from "node:os";
 
 import * as DesktopObservability from "../app/DesktopObservability.ts";
 import * as ElectronDialog from "../electron/ElectronDialog.ts";
+import { onSavedAppsChanged } from "../electron/savedAppsChange.ts";
 import type { SourceMod } from "../electron/SourceModStore.ts";
 import type { DesktopLauncherHandoffRuntime } from "../ipc/methods/launcherPackages.ts";
 import * as DesktopTelemetryPublisher from "../telemetry/DesktopTelemetryPublisher.ts";
@@ -396,22 +398,35 @@ export const listen = Effect.fn("DesktopRemoteHandoff.listen")(function* (
       };
     }
 
-    const phoneApps = runtime.source?.phoneApps
+    // A failed list is left out, so a phone keeps the apps it already knows.
+    const inventory = runtime.source?.phoneApps
       ? yield* tryAsync(() => runtime.source!.phoneApps!.list()).pipe(
-          Effect.orElseSucceed(() => []),
+          Effect.tapError((error) => logError("desktop phone app list failed", { error })),
+          Effect.orElseSucceed(() => undefined),
         )
+      : undefined;
+    const customizableApps = inventory
+      ? runtime.source
+          ?.installedPhoneApps?.()
+          .filter(
+            (app) =>
+              !inventory.unreadablePhoneAppIds?.includes(app.id) &&
+              !inventory.phoneApps.some((p) => p.id === app.id),
+          )
       : undefined;
     return {
       available: true,
-      ...(phoneApps
+      ...(inventory
         ? {
-            phoneApps: phoneApps.map((app) =>
+            ...inventory,
+            phoneApps: inventory.phoneApps.map((app) =>
               (app.id === "t3" || app.id === "posthog") && runtime.source?.editApp
                 ? { ...app, canEdit: true }
                 : app,
             ),
           }
         : {}),
+      ...(customizableApps ? { customizableApps } : {}),
       hostName,
       packages,
       editors,
@@ -987,6 +1002,24 @@ export const listen = Effect.fn("DesktopRemoteHandoff.listen")(function* (
     });
   });
 
+  const savedAppsChanges = Stream.callback<void>((queue) =>
+    Effect.acquireRelease(
+      Effect.sync(() => onSavedAppsChanged(() => Queue.offerUnsafe(queue, undefined))),
+      (unsubscribe) => Effect.sync(unsubscribe),
+    ),
+  );
+  yield* savedAppsChanges.pipe(
+    Stream.debounce("300 millis"),
+    Stream.runForEach(() =>
+      publishCurrentSnapshot().pipe(
+        Effect.catchCause((cause) =>
+          logError("desktop saved apps publish failed", { cause: String(cause) }),
+        ),
+      ),
+    ),
+    Effect.forkScoped,
+  );
+
   yield* Stream.runForEach(publisher.handoffStatusQueries, (query) =>
     Effect.gen(function* () {
       if (query.edit) {
@@ -997,12 +1030,13 @@ export const listen = Effect.fn("DesktopRemoteHandoff.listen")(function* (
         const chat =
           isMacHost && runtime.t3Supported && submit && apps
             ? yield* tryAsync(async () => {
-                const current = (await apps.list()).find((app) => app.id === edit.id);
+                const current = (await apps.list()).phoneApps.find((app) => app.id === edit.id);
                 return current?.version === edit.version ? submit(edit) : undefined;
               }).pipe(Effect.orElseSucceed(() => undefined))
             : undefined;
         return yield* publishCurrentSnapshot(query.queryId, undefined, chat);
       }
+      if (query.close) runtime.source?.phoneApps?.close(query.close.channel);
       if (!query.open) return yield* publishCurrentSnapshot(query.queryId);
       const open = query.open;
       const apps = runtime.source?.phoneApps;

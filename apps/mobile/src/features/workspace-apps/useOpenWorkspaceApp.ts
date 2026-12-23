@@ -35,7 +35,7 @@ export function useOpenWorkspaceApp() {
         url: app.baseUrl,
       });
       setActiveAgentNativeThread(threadId);
-      selectTab("threads");
+      selectTab("threads", { fresh: true });
       return;
     }
     beginLaunch(app.baseUrl);

@@ -96,7 +96,7 @@ import { useStarterModInstaller } from "../mods/useStarterModInstaller";
 import { sidebarListing } from "./SidebarModCard";
 import { featuredMods, inlineModIds } from "./storeModPromos";
 import { ModListing } from "./ModListing";
-import { ModArtwork } from "./ModArtwork";
+import { ModArtwork, modVideo } from "./ModArtwork";
 import { splitHighlights } from "./storeMix";
 import { storeCollections, storeId } from "./storeCollections";
 import { compactAppName } from "@agent-native/shell/appNames";
@@ -1549,6 +1549,7 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
         name={mod.name}
         pitch={mod.pitch}
         image={mod.image}
+        video={modVideo(mod.id)}
         cta={<T>View mod</T>}
         ctaVisible
         onSelect={(trigger) => viewMod(mod, trigger)}
@@ -1585,7 +1586,9 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
         <div className="group/store mx-auto flex min-h-full max-w-[1160px] flex-col gap-6 px-4 pt-5 pb-12 @xl:px-8 @3xl:px-10 @3xl:pt-7">
           {detail ? null : (
             <div className="flex flex-wrap items-center justify-between gap-3">
-              <h1 className={cn("font-bold", styles.title)}>{inStore ? gt`Store` : gt`My Apps`}</h1>
+              <h1 className={cn("font-bold", styles.title)}>
+                {inStore ? gt`Apps & Mods` : gt`My Apps`}
+              </h1>
               <div className="flex min-w-0 max-w-full flex-wrap items-center gap-3">
                 {hasSource && page === "home" ? createButton(gt`Create new app`) : null}
                 {hasSource && inStore && tab === "mods" && !query ? (
@@ -1614,7 +1617,7 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
             </div>
           )}
           {inStore && !detail ? (
-            <div role="tablist" aria-label={gt`Store`} className="-mt-3 flex flex-wrap gap-1">
+            <div role="tablist" aria-label={gt`Apps & Mods`} className="-mt-3 flex flex-wrap gap-1">
               {storeTabs.map(([id, name]) => (
                 <Button
                   key={id}
@@ -1855,8 +1858,8 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
               <>
                 {appResults}
                 {suggestions.length > 0 && (
-                  <section aria-label={gt`In the Store`}>
-                    <StoreSectionTitle>{gt`In the Store`}</StoreSectionTitle>
+                  <section aria-label={gt`In Apps & Mods`}>
+                    <StoreSectionTitle>{gt`In Apps & Mods`}</StoreSectionTitle>
                     {list(suggestions)}
                   </section>
                 )}
@@ -1981,7 +1984,9 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
                     <p className="mt-1 mb-5 text-sm text-muted-foreground">
                       {gt`Apps you add or create will appear here.`}
                     </p>
-                    <Button onClick={() => selectLauncherPage("store")}>{gt`Browse Store`}</Button>
+                    <Button
+                      onClick={() => selectLauncherPage("store")}
+                    >{gt`Browse Apps & Mods`}</Button>
                   </div>
                 )}
                 {recommended.length > 0 && (projects !== null || mainApps.length > 0) && (

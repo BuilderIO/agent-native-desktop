@@ -4,6 +4,7 @@ import { NonNegativeInt, TrimmedNonEmptyString } from "./baseSchemas.ts";
 export const DESKTOP_HANDOFF_WS_METHODS = {
   desktopHandoffEditApp: "desktopHandoff.editApp",
   desktopHandoffOpenApp: "desktopHandoff.openApp",
+  desktopHandoffCloseApp: "desktopHandoff.closeApp",
   desktopHandoffGetStatus: "desktopHandoff.getStatus",
   desktopHandoffSubscribe: "desktopHandoff.subscribe",
   desktopHandoffGetReview: "desktopHandoff.getReview",
@@ -119,6 +120,8 @@ export type DesktopHandoffRequestState = typeof DesktopHandoffRequestState.Type;
 export const PhoneApp = Schema.Struct({
   canEdit: Schema.optionalKey(Schema.Boolean),
   id: DesktopHandoffTargetId,
+  /** The app calls a service on the Mac, so a copy of its files alone cannot run it. */
+  needsMac: Schema.optionalKey(Schema.Boolean),
   name: TrimmedNonEmptyString,
   version: TrimmedNonEmptyString,
 });
@@ -140,12 +143,24 @@ export type EditPhoneApp = typeof EditPhoneApp.Type;
 export const PhoneAppChat = Schema.Struct({ threadId: TrimmedNonEmptyString });
 export type PhoneAppChat = typeof PhoneAppChat.Type;
 
-export const PhoneAppLaunch = Schema.Struct({ launchId: Schema.String });
+export const ClosePhoneApp = Schema.Struct({ launchId: TrimmedNonEmptyString });
+export type ClosePhoneApp = typeof ClosePhoneApp.Type;
+export const PhoneAppLaunch = Schema.Struct({
+  launchId: Schema.String,
+  /** This Mac can end the launch when the phone closes the app. */
+  closable: Schema.optionalKey(Schema.Boolean),
+});
 export type PhoneAppLaunch = typeof PhoneAppLaunch.Type;
 
 export const DesktopHandoffSnapshot = Schema.Struct({
   available: Schema.Boolean,
   phoneApps: Schema.optionalKey(Schema.Array(PhoneApp)),
+  /** Installed on the Mac but never customized, so there is nothing to open on a phone yet. */
+  customizableApps: Schema.optionalKey(
+    Schema.Array(Schema.Struct({ id: DesktopHandoffTargetId, name: TrimmedNonEmptyString })),
+  ),
+  /** Keep the phone's last known copy of each app the Mac could not read. */
+  unreadablePhoneAppIds: Schema.optionalKey(Schema.Array(DesktopHandoffTargetId)),
   hostName: Schema.optionalKey(TrimmedNonEmptyString),
   packages: Schema.Array(DesktopHandoffPackageItem),
   editors: Schema.Array(DesktopHandoffEditorItem),
@@ -248,6 +263,9 @@ export type DesktopHandoffReviewReport = typeof DesktopHandoffReviewReport.Type;
 export const DesktopTelemetryQueryHandoffStatus = Schema.Struct({
   version: Schema.Literal(1),
   type: Schema.Literal("queryDesktopHandoffStatus"),
+  close: Schema.optionalKey(
+    Schema.Struct({ channel: Schema.String.check(Schema.isPattern(/^[a-f0-9]{40}$/)) }),
+  ),
   edit: Schema.optionalKey(EditPhoneApp),
   open: Schema.optionalKey(
     Schema.Struct({

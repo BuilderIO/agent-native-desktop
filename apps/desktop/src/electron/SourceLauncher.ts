@@ -12,6 +12,7 @@ import type { LauncherPackageUpgrade, LauncherTransfer } from "./LauncherPackage
 import { createPresentonRuntime, preparePresenton } from "./PresentonRuntime.ts";
 import { createOpenDesignRuntime } from "./OpenDesignRuntime.ts";
 import { withLocalModWork } from "./LocalModActivity.ts";
+import { savedAppsChanged } from "./savedAppsChange.ts";
 import { createStockDownloads, readBundledStock, type BundledStock } from "./EditorStock.ts";
 import { storeAccount, reviewStatus, githubDestination } from "./StorePublication.ts";
 import { modSlug, publishModRepository } from "./ModRepository.ts";
@@ -363,6 +364,9 @@ export const sourceRequest = Schema.Struct({
     Schema.Array(Schema.String.check(Schema.isMaxLength(120))).check(Schema.isMaxLength(32)),
   ),
   command: Schema.optional(Schema.Literals(["status", "pause", "resume", "rebuild"])),
+  installed: Schema.optional(
+    Schema.Array(Schema.String.check(Schema.isMaxLength(120))).check(Schema.isMaxLength(512)),
+  ),
   action: Schema.Literals([
     "productionBuild",
     "cancelOpen",
@@ -473,6 +477,7 @@ export const sourceRequest = Schema.Struct({
     "windowWidth",
     "shortcut",
     "macAppPin",
+    "installedApps",
     "macAppStatus",
     "macAppInstall",
     "macAppRemove",
@@ -980,21 +985,36 @@ export function createSourceLauncher(
   const appearance = createT3AppearanceStore(NodePath.join(root, "t3-host"));
   const editions = createSourceEditions(NodePath.join(root, "t3-source"));
   const phoneEditors = ["excalidraw", "jspaint", ...(posthogPhone ? ["posthog"] : [])];
+  // The Store's installed apps live in the window, which reports them here.
+  let installedOnMac: ReadonlyArray<string> = [];
+  const installedPhoneApps = () =>
+    [...(t3Supported ? ["t3"] : []), ...phoneEditors]
+      .filter((id) => installedOnMac.includes(id))
+      .map((id) => ({
+        id,
+        name: id === "t3" ? T3_APP_NAME : (editorSourceById(id)?.name ?? id),
+      }));
   const phoneApps = createPhoneApps(
-    async () => {
-      const local = await apps.list(true);
+    async (onReadError) => {
+      const local = await apps.list(true, onReadError);
       const result = local.flatMap((entry) =>
         "version" in entry && entry.version
-          ? [{ id: entry.id, name: entry.name, version: entry.version }]
+          ? [{ id: entry.id, name: entry.name, version: entry.version, needsMac: false }]
           : [],
       );
       for (const id of phoneEditors) {
-        const version = await editorEditions.phoneVersion(id).catch(() => undefined);
+        const version = await editorEditions
+          .phoneVersion(id)
+          .catch((error) => onReadError(id, error));
         const spec = editorSourceById(id);
-        if (spec && version) result.unshift({ id, name: spec.name, version });
+        // PostHog's queries run through the Mac's signed-in session.
+        if (spec && version)
+          result.unshift({ id, name: spec.name, version, needsMac: id === "posthog" });
       }
-      const version = t3Supported && (await editions.phoneVersion().catch(() => undefined));
-      if (version) result.unshift({ id: "t3", name: T3_APP_NAME, version });
+      const version =
+        t3Supported && (await editions.phoneVersion().catch((error) => onReadError("t3", error)));
+      // T3's page talks to a server on the Mac.
+      if (version) result.unshift({ id: "t3", name: T3_APP_NAME, version, needsMac: true });
       return result;
     },
     async ({ id, version }) => {
@@ -1788,6 +1808,11 @@ export function createSourceLauncher(
         ).then((personal) => ({ personal }));
       return input.operation === "restore" ? withLocalModWork(sync) : sync();
     }
+    if (request.action === "installedApps") {
+      installedOnMac = request.installed ?? [];
+      savedAppsChanged();
+      return Promise.resolve({ recorded: true });
+    }
     if (request.action === "appOpened" && request.id && !disposed) {
       return usage.opened(request.id).then(() => ({ recorded: true }));
     }
@@ -2057,12 +2082,11 @@ export function createSourceLauncher(
       }
     }
     async function currentStoreMod(app: string) {
-      if (!owner || owner.isDestroyed() || !reviewedDigest)
-        throw new Error("Refresh the Mod Store.");
+      if (!owner || owner.isDestroyed() || !reviewedDigest) throw new Error("Refresh Apps & Mods.");
       const entry = (await modReview.list()).find(
         (row) => row.mod.app === app && proposalHash(row) === reviewedDigest,
       );
-      if (!entry || disposed || owner.isDestroyed()) throw new Error("Refresh the Mod Store.");
+      if (!entry || disposed || owner.isDestroyed()) throw new Error("Refresh Apps & Mods.");
       return entry.mod;
     }
     if (action === "captureView") {
@@ -2095,7 +2119,7 @@ export function createSourceLauncher(
       action === "reviewedDiscard"
     ) {
       if (!owner || owner.isDestroyed() || !id || adapting.has(id))
-        throw new Error("Open the Store and try again.");
+        throw new Error("Open Apps & Mods and try again.");
       adapting.add(id);
       try {
         const previous = candidates.get(id);
@@ -2136,7 +2160,7 @@ export function createSourceLauncher(
         ) {
           // Wait for successful siblings before taking a copy of the saved edition.
           await installer.idle(appId);
-          if (disposed || owner.isDestroyed()) throw new Error("Open the Store and try again.");
+          if (disposed || owner.isDestroyed()) throw new Error("Open Apps & Mods and try again.");
         }
         if (action === "reviewedInspect" && previous) delete previous.inspected;
         const conflict = installer.adaptationIds(id);
@@ -2327,7 +2351,8 @@ export function createSourceLauncher(
       return { claimed: await installer.claimDiagnosis(ids[0]!, attemptId, diagnosisThread) };
     }
     if (isReviewedCommand(action)) {
-      if (!owner || owner.isDestroyed()) throw new Error("Open the Store to change reviewed mods.");
+      if (!owner || owner.isDestroyed())
+        throw new Error("Open Apps & Mods to change reviewed mods.");
       if (
         action === "reviewedInstall" ||
         action === "reviewedUpdate" ||
@@ -2721,7 +2746,7 @@ export function createSourceLauncher(
     if (action === "modDownload") {
       const entry = (await modReview.list()).find((row) => proposalHash(row) === reviewedDigest);
       if (!entry || !owner || owner.isDestroyed())
-        throw new Error("Refresh the Mod Store before downloading.");
+        throw new Error("Refresh Apps & Mods before downloading.");
       return { downloaded: await editorFiles.exportFile(entry.mod.app, entry.mod) };
     }
     if (
@@ -2841,7 +2866,7 @@ export function createSourceLauncher(
         if (!owner || owner.isDestroyed()) throw new Error("Open the app to publish.");
         if (!reviewedDigest) throw new Error("Review the listing before submitting.");
         const listing = await community.preview(id);
-        if (!account) throw new Error("Review the Store account again.");
+        if (!account) throw new Error("Review your Apps & Mods account again.");
         await storeAccount(transport, account);
         if (action === "communityDraft")
           return { receipt: await drafts.submit(id, listing, reviewedDigest, account) };
@@ -2859,7 +2884,7 @@ export function createSourceLauncher(
         return {
           workspace: await apps.workspace(id),
           prompt:
-            "Prepare Store assets for this app locally. Keep the description to one sentence. Refine these files in place when the user requests changes. Write listing.json last each time. Do not push, deploy or change the app. Write listing.json with name (80 characters max) and description (500 max), app.yaml with the build and verification steps (16 KiB max), icon.png, tile-1.png and tile-2.png (each under 512 KiB). Create an original icon and two distinct, accurate screenshots of the saved app using only synthetic data in an isolated local session. Never use personal data or existing browser profiles. If you cannot verify the images, stop and ask. Do not sign in, submit or upload anything. Call app_open_publish_app again to verify all files and open the listing for review.",
+            "Prepare the listing assets for this app locally. Keep the description to one sentence. Refine these files in place when the user requests changes. Write listing.json last each time. Do not push, deploy or change the app. Write listing.json with name (80 characters max) and description (500 max), app.yaml with the build and verification steps (16 KiB max), icon.png, tile-1.png and tile-2.png (each under 512 KiB). Create an original icon and two distinct, accurate screenshots of the saved app using only synthetic data in an isolated local session. Never use personal data or existing browser profiles. If you cannot verify the images, stop and ask. Do not sign in, submit or upload anything. Call app_open_publish_app again to verify all files and open the listing for review.",
         };
     }
     if (
@@ -3344,7 +3369,7 @@ export function createSourceLauncher(
         }
         case "editorStageCommunity": {
           if (!owner || owner.isDestroyed() || !reviewedDigest)
-            throw new Error("Refresh the Mod Store.");
+            throw new Error("Refresh Apps & Mods.");
           // Reject stale requests before setup, then recheck the same commit and bytes after it.
           await currentStoreMod(id);
           const ready = await prepareEditorSource();
@@ -3963,6 +3988,7 @@ export function createSourceLauncher(
   return {
     handle,
     phoneApps,
+    installedPhoneApps,
     serve: (request: Request) => apps.serve(request),
     async beforeEditorRemove(id: string) {
       if (!editorEditions.supported(id)) {

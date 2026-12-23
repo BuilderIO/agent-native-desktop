@@ -416,7 +416,7 @@ export function AgentNativeChatScreen() {
         </PagerChatOverlay>
 
         {newChatScreen ? (
-          <NewChatScreen top={insets.top + 60} />
+          <NewChatScreen key={threadId} top={insets.top + 60} />
         ) : (
           <ThreadDetailScreen
             canOperateThread
@@ -466,7 +466,7 @@ export function AgentNativeChatScreen() {
             onPickDraftMedia={noopAsync}
             onPickDraftFiles={noopAsync}
             onNativePasteImages={async () => false}
-            onNativePasteText={noopAsync}
+            onNativePasteText={async () => false}
             onRemoveDraftImage={noop}
             onStopThread={chat.stop}
             onResumeQueue={null}

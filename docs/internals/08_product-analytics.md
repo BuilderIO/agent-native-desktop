@@ -68,7 +68,7 @@ visiting hosted web without an authenticated connection does not count as produc
   idempotent event IDs (`eventId` / `$insert_id` / `insert_id`), and drops a batch after bounded retries
   so one sink failing never blocks or duplicates events to another. The follow-up signal below
   is the exception: it skips the batches and is sent once.
-- <a id="unmatched-follow-up-signal"></a>**Unmatched follow-up signal.** Only team builds send
+- <a id="follow-up-signal-delivery"></a>**Follow-up signal delivery.** Only team builds send
   `desktop.precision_review.shadow`, so few installs do, and anything it shares with an install's
   identified events can name a person. Earlier builds sent it with a time-ordered ID, a
   millisecond time, the build number and in the next batch, and PostHog stored its IP address and
@@ -79,7 +79,8 @@ visiting hosted web without an authenticated connection does not count as produc
   - There is no app version because each team build has its own number, and a coarser label such
     as the week of the build would still single out an install that lags behind. Compare before
     and after a fix by day, or by `modelVersion` for a model change.
-  - It is not anonymous against someone who can read the analytics. Each service records when
+  - It is not anonymous to someone who can read the analytics. The
+    [labels](#follow-up-signal-labels) and the day narrow it down, and each service records when
     the event arrived, which places the exchange in the two hours or so before, while that app
     was still running. With a handful of installs active, that can narrow it to a few people or
     one. The sender's address is also on the connection itself, and a service's request logs are
@@ -147,11 +148,11 @@ visiting hosted web without an authenticated connection does not count as produc
   checks the prior run in the background for a completed file edit, or for a completed change in a
   Store app and no file edit. It scores eligible English exchanges locally, retains no transcripts,
   and never changes chat or raises alerts.
-  `desktop.precision_review.shadow` is [sent unmatched](#unmatched-follow-up-signal), with
+  `desktop.precision_review.shadow` is [sent on its own](#follow-up-signal-delivery), with
   product and build-channel metadata. Its fields are `slice` (`file_change` or `app_action`),
-  `modelVersion` and `outcome`
-  (`abstain`, `persistent_issue` or `value_mismatch`). No stable identifiers, text or scores
-  are included. Keep these estimates separate from confirmed failures.
+  `modelVersion`, `outcome` (`abstain`, `persistent_issue` or `value_mismatch`) and the
+  [labels below](#follow-up-signal-labels). No stable identifiers, text or scores are included.
+  Keep these estimates separate from confirmed failures.
   `app_action` needs the app tool's own word that something changed: a receipt, or `applied: true`.
   Reading an app and a refused, unapproved or undone change are skipped, and changes from apps that
   return no receipt are missed. A run that also edited files counts once, as `file_change`. **This
@@ -166,10 +167,56 @@ visiting hosted web without an authenticated connection does not count as produc
   [PrecisionModelInput](../../apps/server/src/telemetry/PrecisionModelInput.ts).
   - Intel Macs keep the linear classifier: `onnxruntime-node` has no library for them, so their
     installer leaves the model out.
+  - `bge-small-miss-v2` passed the false-alarm limit set before it was tested, about 1 in 500.
+    That is not proof it is better than 1 in 500. On new Builder chats, over five processor
+    types and with the final labels that decided the result:
+
+    | Accounts | Limit | v2 false alarms  | v1 false alarms | v2 caught           | v1 caught  |
+    | -------- | ----- | ---------------- | --------------- | ------------------- | ---------- |
+    | Paid     | 7     | 4 of 3,727       | 2 to 3          | 375 to 381 of 1,440 | 254 to 258 |
+    | Free     | 6     | 5 to 6 of 3,211  | 2 to 3          | 463 to 466 of 1,625 | 320 to 323 |
+    | Both     |       | 9 to 10 of 6,938 | 4 to 6          | 840 to 847 of 3,065 | 576 to 581 |
+
+    With the first of three judges' labels alone, free accounts are over the limit:
+
+    | Accounts | Limit | v2 false alarms | v1 false alarms | v2 caught           | v1 caught  |
+    | -------- | ----- | --------------- | --------------- | ------------------- | ---------- |
+    | Paid     | 7     | 5 of 3,739      | 2 to 3          | 375 to 381 of 1,431 | 255 to 259 |
+    | Free     | 6     | 7 to 8 of 3,221 | 4 to 5          | 465 to 468 of 1,621 | 321 to 324 |
+    - It raises about twice version 1's false alarms (about 10 against 5) and catches about 265
+      more misses. The true rate for free accounts could be as high as about 1 in 300.
+    - It caught 27% on Builder chats but only about 15% (15 of 98) of short, indirect complaints
+      made up for Desktop, with 0 false alarms in 83 (version 1: 1 caught, 0 false alarms). On 50
+      longer, blunter made-up complaints it caught 22 or 23, with 0 false alarms in 50 (version 1:
+      15 or 16, and 0).
+    - No real Desktop chats were tested.
+
   - `bge-small-miss-v1` caught about 19% of missed requests (at least 260 of 1,409) and raised 3
     false alarms in 3,039 ordinary messages on new free accounts. Paid accounts are not
     independently confirmed: it raised 3 in 391 on a reused test set, and at most 2 in 2,260 on
     rows that also set the cutoff.
+- <a id="follow-up-signal-labels"></a>**Follow-up signal labels.**
+  [`PrecisionFollowUp`](../../apps/server/src/telemetry/PrecisionFollowUp.ts) adds three, to every
+  event including `abstain`, so there is a rate per app.
+  - **While few people use the app, someone with access to the analytics could guess who a
+    labelled event came from, because the app and the day can narrow it down.** A rare app or
+    mod, or a day with one person using a team build, can point to one install.
+  - `workApp`: a public Store app or mod ID from the listings bundled in the build, or `other`.
+    Anything private, custom, unknown or unlisted is `other`, as is a run that touched several
+    apps. It is the one mod the run's tools named, else the one app they named or whose editable
+    copy changed, else the app the chat was opened from.
+  - `activity`, from the run's own tools and never from message text: `publish` (opened the
+    publish screen), `install` (got a Store app or imported one from GitHub), `mod` (used a mod or
+    app source tool, or changed an app's editable copy), `create` (every file change added a
+    file), `edit` (other file changes) or `other`. Only runs that edited a file or changed a Store
+    app are reviewed, and runs that call some structured app tools are left out, so `publish` and
+    `install` are rare, and ordinary `app_action` runs report `other`.
+  - `nextStep`, waiting 30 minutes at most: `kept_chatting` (the next message in that chat ran on
+    the same model, or restarted the follow-up's run; it may be thanks or a new request, so it
+    does not count retries), `switched_model` (the follow-up or the next message used another
+    model), `stopped` (the follow-up's run was interrupted), `moved_on` (a message went to another
+    chat and none to this one) or `other` (no ending seen). A message added to a run that is
+    still working, without restarting it, is not seen.
 - **Setup.** Filter onboarding events to `source=welcome` for the first-run page. The same
   picker also opens in Settings (`settings`) and the Connect AI dialog (`connect_ai`).
   Earlier events without a source are ambiguous. `onboarding.plan_failed` with `stage=finish`

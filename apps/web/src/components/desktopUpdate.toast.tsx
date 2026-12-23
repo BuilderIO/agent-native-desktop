@@ -1,6 +1,6 @@
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import type { DesktopBridge, DesktopUpdateState } from "@t3tools/contracts";
-import { msg, T } from "gt-react";
+import { type M, getMessages, msg, T } from "gt-react";
 import { ArrowRightIcon } from "lucide-react";
 import { createRef } from "react";
 import { createRoot } from "react-dom/client";
@@ -29,27 +29,28 @@ export async function checkLocalUpdate(
   bridge: Pick<DesktopBridge, "checkForUpdate">,
   denial?: string,
 ): Promise<void> {
+  const m = await getMessages();
   let description: string | undefined;
   let retry = !denial;
   try {
     const { checked, state } = await bridge.checkForUpdate();
     // checked means the updater ran, including when the feed request failed.
     if (checked && state.status !== "error") return;
-    const disabled = getDesktopUpdateDisabledReason(state, denial);
+    const disabled = getDesktopUpdateDisabledReason(state, denial, m);
     if (!disabled && (state.status === "checking" || state.status === "downloading")) {
       toastManager.add({
         type: "info",
         title:
           state.status === "checking"
             ? m(msg("Checking for updates…"))
-            : getDesktopUpdateButtonTooltip(state),
+            : getDesktopUpdateButtonTooltip(state, m),
       });
       return;
     }
     description =
       disabled ??
       (state.status === "error"
-        ? getDesktopUpdateButtonTooltip(state)
+        ? getDesktopUpdateButtonTooltip(state, m)
         : (state.message ?? undefined));
     retry =
       !disabled &&
@@ -88,7 +89,10 @@ export async function openDesktopUpdateReleaseNotes(
   try {
     if (shell && (await shell.openExternal(releaseUrl))) return;
   } catch {}
-  toastManager.add({ type: "error", title: m(msg("Unable to open release notes")) });
+  toastManager.add({
+    type: "error",
+    title: (await getMessages())(msg("Unable to open release notes")),
+  });
 }
 
 function ReleaseNotesLink({
@@ -138,6 +142,7 @@ export function showDesktopUpdateDownloadedToast(
   shell: DesktopUpdateShell,
   state: DesktopUpdateState,
   restart: () => Promise<boolean>,
+  m: M,
 ): void {
   if (!readyWhenIdle(state)) return;
   const releaseUrl = getDesktopUpdateReleaseUrl(state.downloadedVersion);

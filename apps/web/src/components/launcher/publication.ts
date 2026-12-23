@@ -65,7 +65,7 @@ export async function submitPublication(request: Submission, trigger: HTMLElemen
             JSON.stringify({ app: request.id, confirmation }) +
             ".",
         publishing
-          ? "Only publish the approved version on GitHub and in the Store."
+          ? "Only publish the approved version on GitHub and in Apps & Mods."
           : request.action === "communityPublish"
             ? "Submit only the listing for the existing public repository for review. Do not push."
             : "Private review only. Do not publish.",
@@ -84,7 +84,7 @@ export async function submitPublication(request: Submission, trigger: HTMLElemen
           trackPublishCompleted("app");
           return {
             status: "ok",
-            message: "Submitted for Store review. Repository: https://github.com/" + receipt.repo,
+            message: "Submitted for review. Repository: https://github.com/" + receipt.repo,
           };
         }
         const verified = request.action === "communityPublish" ? undefined : result.receipt;

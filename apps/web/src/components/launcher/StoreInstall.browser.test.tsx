@@ -292,6 +292,8 @@ it("gets Excalidraw by building its local edition, then labels it by its live ed
     await page.getByRole("button", { name: /Enlarge Excalidraw screenshot 1/ }).click();
     const dialog = page.getByRole("dialog");
     await expect.element(dialog).toBeVisible();
+    // Arrow keys only reach the gallery once the opening dialog has taken focus.
+    await expect.poll(() => dialog.element().contains(document.activeElement)).toBe(true);
     await userEvent.keyboard("{ArrowRight}");
     await expect
       .element(dialog.getByRole("img"))
@@ -571,7 +573,9 @@ const renderStore = (
 
 it("opens the Store on Discover with its four tabs and no duplicate My Apps button", async () => {
   await using screen = await renderStore("store");
-  await expect.element(screen.getByRole("heading", { name: "Store", level: 1 })).toBeVisible();
+  await expect
+    .element(screen.getByRole("heading", { name: "Apps & Mods", level: 1 }))
+    .toBeVisible();
   await expect.element(screen.getByText(/Listings do not imply affiliation/)).toBeVisible();
   expect(
     [...screen.container.querySelectorAll('[role="tab"]')].map((tab) => tab.textContent),
@@ -1463,7 +1467,7 @@ it("shares an app from its My Apps right-click menu instead of a header button",
       .element(screen.getByRole("button", { name: "Share", exact: true }))
       .not.toBeInTheDocument();
     await screen.getByRole("button", { name: "FigCraft", exact: true }).click({ button: "right" });
-    await expect.element(page.getByRole("menuitem", { name: "Copy Store link" })).toBeVisible();
+    await expect.element(page.getByRole("menuitem", { name: "Copy link" })).toBeVisible();
     expect(page.getByRole("menuitem", { name: "Publish app" }).query()).toBeNull();
     await userEvent.keyboard("{Escape}");
   } finally {

@@ -3260,6 +3260,34 @@ describe("app tool discovery", () => {
     );
   });
 
+  it.effect("points an app on this computer at the tools that reach it", () =>
+    run(["preview"], (call, invocations) =>
+      Effect.gen(function* () {
+        for (const [name, args] of [
+          ["agent_native_app_tools", { app: "figcraft" }],
+          ["agent_native_app_tools", { app: " FigCraft " }],
+          ["agent_native_app_call", { app: "figcraft", tool: "list", arguments: {} }],
+          ["agent_native_app_open", { app: "figcraft" }],
+        ] as const) {
+          const result = yield* call(name, args);
+          expect(result.isError).toBe(true);
+          expect(text(result)).toContain("FigCraft runs on this computer");
+          expect(text(result)).toContain("app_get_state");
+          expect(text(result)).toContain("agent_native_app_get");
+          expect(text(result)).not.toContain("Apps: ");
+        }
+        // An unknown name, and a call that names nothing, still list the workspace apps.
+        const unknown = yield* call("agent_native_app_tools", { app: "no-such-app" });
+        expect(text(unknown)).toContain('No Agent-Native app named \\"no-such-app\\"');
+        expect(text(unknown)).toContain("calendar");
+        const unnamed = yield* call("agent_native_app_tools", {});
+        expect(text(unnamed)).toContain("Say which app you mean");
+        expect(text(unnamed)).toContain("app_get_state");
+        expect(invocations).toHaveLength(0);
+      }),
+    ),
+  );
+
   it.effect("searches only the catalog when the app has no tool-search", () => {
     const tools = Array.from({ length: 12 }, (_, index) => ({
       name: `archive-${index}`,

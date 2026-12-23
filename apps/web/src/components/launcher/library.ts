@@ -48,7 +48,7 @@ import {
 import { openApps } from "./openApps";
 import { developerToolApps, isDeveloperToolApp } from "./developerToolsCatalog";
 import { hasSource, hasT3, hasT3Shortcut, source, type SourceMod } from "./sourceClient";
-import { useSyncExternalStore } from "react";
+import { useEffect, useSyncExternalStore } from "react";
 
 export type Schedule = "weekly" | "daily" | "manual";
 export type Edition = { url: string; version: string; checkedAt: number };
@@ -824,6 +824,18 @@ export function editionTabs(appId: string) {
 export function useLibrary() {
   return useSyncExternalStore(subscribe, snapshot);
 }
+/** Tells the Mac what is installed, so a paired phone can offer to customize it. */
+export function useReportInstalledApps() {
+  const { installed } = useLibrary().library;
+  const ids = Object.keys(installed).sort().join();
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Keeps the desktop process's copy of the installed apps in step with this window.
+  useEffect(() => {
+    if (!hasSource) return;
+    void Promise.resolve(
+      source({ action: "installedApps", installed: ids ? ids.split(",") : [] }),
+    ).catch(() => {});
+  }, [ids]);
+}
 function patch(next: Partial<Session>, options?: { requireSave: true }) {
   // A new launcher visit supersedes a direct Open even if both use the index route.
   if ("visit" in next && session.opening && session.opening.chat === undefined) {
@@ -1113,8 +1125,14 @@ export function setPickerOpen(open: boolean) {
   selection++;
   patch({ pickerOpen: open });
 }
-export function showInstallFailure(name: string, retry: () => void, fixWithAI: () => void) {
-  patch({ error: m(msg`Connect AI to finish installing ${{ name }}`), retry, fixWithAI });
+export function showInstallFailure(name: string, retry: () => void, fixWithAI?: () => void) {
+  patch({
+    error: fixWithAI
+      ? m(msg`Connect AI to finish installing ${{ name }}`)
+      : m(msg`Could not download ${{ name }}`),
+    retry,
+    fixWithAI,
+  });
 }
 export function clearError() {
   patch({ error: "" });
@@ -2246,16 +2264,26 @@ export async function acquire(
 ) {
   if (typeof input !== "string" && "install" in input) {
     const { install } = input;
+    let downloadFailed = false;
     const done = await runStoreInstall(
       app.id,
       install,
       async (visible) => {
         if (input.restore && !(await input.restore(install.signal)))
           return { status: "declined" as const, detail: app.name };
-        return acquireCatalogApp(app, "get", visible, install.signal, "direct" in install);
+        const result = await acquireCatalogApp(
+          app,
+          "get",
+          visible,
+          install.signal,
+          "direct" in install,
+        );
+        downloadFailed = result.status === "failed" && result.detail === installHints.download;
+        return result;
       },
       () => isAppInstalled(app.id),
     );
+    if (!done && downloadFailed && app.web?.teamOnly) return "downloadFailed" as const;
     return done ? undefined : ("declined" as const);
   }
   const chatRequest = typeof input !== "string" ? input : undefined;
@@ -2704,6 +2732,8 @@ export async function acquire(
       const category = installIssue(detail);
       if (errorCategory === "unknown") errorCategory = category;
       let issue = installHints[category];
+      if (app.web?.teamOnly && category === "download")
+        installSummary = m(msg`Could not download ${{ name: app.name }}`);
       if (
         app.id === appflowyApp.id &&
         /^(?:AppFlowy needs full Xcode with the macOS SDK\.|Open Xcode and finish its setup before getting AppFlowy\.)/.test(

@@ -4,7 +4,7 @@ import * as DateTime from "effect/DateTime";
 import { describe, expect, it } from "vite-plus/test";
 import { compactDynamicToolOutput } from "@t3tools/shared/toolOutput";
 
-import { makeDynamicToolItem } from "./testkit/PersistenceFixtures.ts";
+import { makeDynamicToolItem } from "../../testkit/PersistenceFixtures.ts";
 import { capToolItemForStorage } from "./toolItemStorage.ts";
 
 const tool = (input: unknown, output: unknown): OrchestrationV2TurnItem =>

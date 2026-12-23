@@ -100,6 +100,11 @@ function getCatalogApp(app: ArtcraftApp, router: AnyRouter, showSetup: boolean, 
   const result = acquire(app, { current, install });
   if (setup && !("direct" in install)) void viewAppInstall(router, app.id, install.signal);
   void result.then((outcome) => {
+    if (outcome === "downloadFailed" && !install.signal.aborted && install.current()) {
+      setup?.();
+      showInstallFailure(app.name, () => getCatalogApp(app, router, showSetup));
+      return;
+    }
     if (setup) {
       setup(
         outcome &&

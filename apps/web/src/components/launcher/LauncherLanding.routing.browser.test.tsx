@@ -74,7 +74,8 @@ const catalog = {
 };
 
 const openScratchProject = async () => ({ environmentId: ENVIRONMENT_ID, id: PROJECT_ID });
-vi.mock("~/hooks/useScratchProject", () => ({
+vi.mock("~/hooks/useScratchProject", async (original) => ({
+  ...(await original<typeof import("~/hooks/useScratchProject")>()),
   useScratchProject: () => ({
     scratchEnvironmentId: () => ENVIRONMENT_ID,
     scratchWorkspaceRootFor: () => null,

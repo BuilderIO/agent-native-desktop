@@ -22,7 +22,7 @@ export async function storeAccount(transport?: CommunityTransport, expected?: st
   if (response?.status !== 200 || typeof account !== "string" || !/^[a-f0-9]{64}$/.test(account))
     throw new PublicationSignInRequired("store");
   if (expected !== undefined && account !== expected)
-    throw new Error("The Store account changed. Open the listing again.");
+    throw new Error("Your Apps & Mods account changed. Open the listing again.");
   return { account, name: typeof name === "string" && !name.includes("@") ? name : undefined };
 }
 

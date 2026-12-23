@@ -42,6 +42,7 @@ import { renderPosthogShell } from "./PosthogShell.ts";
 import { buildFilmCraft } from "./FilmCraftBuild.ts";
 import { buildOpenDaw } from "./OpenDawBuild.ts";
 import { trackLocalModWork } from "./LocalModActivity.ts";
+import { savedAppsChanged } from "./savedAppsChange.ts";
 import {
   checkpointTitleForPatch,
   createCheckpoints,
@@ -1087,6 +1088,7 @@ export function createEditorSourceEditions(
         await NodeFSP.rm(stage, { force: true });
         throw error;
       }
+      savedAppsChanged();
       // Before cleanup, so a retired checkout can still hand its history over.
       await track(old, next);
       if (old && !opts.deferCleanup) {
@@ -2762,12 +2764,12 @@ export function createEditorSourceEditions(
         for (const file of update) {
           if (protectedPaths.has(file) && !writable.has(file)) update.delete(file);
           else if (!writable.has(file) || protectedPaths.has(file)) {
-            throw new Error("The selected mods changed. Refresh the Store and try again.");
+            throw new Error("The selected mods changed. Refresh Apps & Mods and try again.");
           }
         }
         if (combined) {
           if (target !== combined.target)
-            throw new Error("The selected mods changed. Refresh the Store and try again.");
+            throw new Error("The selected mods changed. Refresh Apps & Mods and try again.");
           await repo.indexed(["read-tree", combined.tree]);
         } else if (update.size) {
           await repo.indexed([
@@ -4006,6 +4008,7 @@ export function createEditorSourceEditions(
         if (retained) await NodeFSP.rmdir(retained);
         throw error;
       }
+      savedAppsChanged();
       await NodeFSP.rm(trash, { recursive: true, force: true });
       // Documents and unrelated directories under this profile are never ours.
       if (!(await NodeFSP.readdir(paths.appDir)).length) await NodeFSP.rmdir(paths.appDir);

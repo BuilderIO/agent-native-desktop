@@ -4,6 +4,7 @@ import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
 import * as Mime from "effect/http/Mime";
 import * as Option from "effect/Option";
+import { savedAppsChanged } from "./savedAppsChange.ts";
 
 const guide = `# Local app
 
@@ -35,7 +36,7 @@ For example, wire an existing <output> and buttons calling change(1) and change(
 Adapt this to the requested data. Preserve keys and stored values on later edits.
 Before finishing, trace a reload with a non-default saved value. The page must
 display it immediately, and the first edit must start from that value.
-When the user asks to publish the app or refine its Store listing, prepare the
+When the user asks to publish the app or refine its listing, prepare the
 listing locally. At the workspace root write app.yaml with setup steps (16 KiB),
 icon.png, tile-1.png and tile-2.png (512 KiB each) and listing.json with name
 matching app.json and a short one-sentence description. Use original artwork
@@ -600,6 +601,7 @@ async function publish(dir: string, old: State, next: State, change?: WorkspaceC
     await NodeFSP.writeFile(temp, JSON.stringify(next), { flag: "wx", flush: true });
     await NodeFSP.rename(temp, join(dir, "editions.json"));
   }
+  savedAppsChanged();
   for (const source of [old.pendingSource, old.rollbackSource]) {
     if (source && source !== next.pendingSource && source !== next.rollbackSource)
       await NodeFSP.rm(join(dir, source), { recursive: true, force: true }).catch(() => {});
@@ -640,7 +642,7 @@ export function createLocalApps(root: string, origin = "t3code://app", now = Dat
 
   // Readers share first-open recovery and never unwind a live change in this launcher.
   const opened = new Map<string, Promise<void>>();
-  async function project(id: string) {
+  async function readProject(id: string) {
     if (!appId.test(id)) throw new Error("Unknown local app.");
     const dir = await directory(join(await directory(base), id));
     let ready = opened.get(id);
@@ -654,9 +656,13 @@ export function createLocalApps(root: string, origin = "t3code://app", now = Dat
       opened.set(id, ready);
     }
     await ready;
-    const state = await readState(dir);
-    if (state.removed) throw new Error("This app has been removed.");
-    return { dir, state };
+    return { dir, state: await readState(dir) };
+  }
+
+  async function project(id: string) {
+    const item = await readProject(id);
+    if (item.state.removed) throw new Error("This app has been removed.");
+    return item;
   }
 
   const pending = new Map<string, Promise<unknown>>();
@@ -709,13 +715,18 @@ export function createLocalApps(root: string, origin = "t3code://app", now = Dat
       return { id, workspace: join(dir, "workspace") };
     },
 
-    async list(forPhone = false) {
+    async list(forPhone = false, onReadError?: (id: string, error: unknown) => void) {
       const apps = [];
       if (!(await stat(base))) return [];
       for (const id of await NodeFSP.readdir(await directory(base))) {
         if (!appId.test(id)) continue;
-        const item = await project(id).catch(() => undefined);
-        if (item?.state.saved) {
+        const item = await readProject(id).catch((error: NodeJS.ErrnoException) => {
+          if (error.code !== "ENOENT" || error.path !== join(base, id, "editions.json"))
+            onReadError?.(id, error);
+          return undefined;
+        });
+        if (!item || item.state.removed) continue;
+        if (item.state.saved) {
           const { saved, updatedAt, previous } = item.state;
           if (forPhone && !phoneCompatible(saved.capabilities)) continue;
           apps.push({
@@ -726,7 +737,7 @@ export function createLocalApps(root: string, origin = "t3code://app", now = Dat
             canRollback: !!previous,
             ...(item.state.github?.isPrivate ? { isPrivate: true } : {}),
           });
-        } else if (item && !forPhone) {
+        } else if (!forPhone) {
           const name = await draftName(item.dir, item.state).catch(() => undefined);
           if (name)
             apps.push({

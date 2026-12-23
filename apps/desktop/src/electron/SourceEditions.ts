@@ -23,6 +23,7 @@ import { createT3BuildTools, type T3SetupPlan } from "./T3BuildTools.ts";
 import { sourceModKey } from "./SourceModPackage.ts";
 import { createTeamRevisions, type TeamUpdate } from "./TeamRevisions.ts";
 import { validPatch } from "./SourceModStore.ts";
+import { savedAppsChanged } from "./savedAppsChange.ts";
 import {
   checkpointTitleForPatch,
   createCheckpoints,
@@ -261,6 +262,7 @@ export function createSourceEditions(root: string, pin: string = t3Guest.revisio
       await NodeFSP.rm(stage, { force: true });
       throw error;
     }
+    savedAppsChanged();
     // Before cleanup, so a retired checkout can still hand its history over.
     await track(old, next);
     for (const [ref, saved] of [

@@ -12,7 +12,7 @@ import { useStoreGet } from "./storeGet";
 import { ModAction, ModAppLabel, ModListing } from "./ModListing";
 import { ModBatchRow, ModDetailOpen } from "./ModManageMenu";
 import { ReviewedProgress } from "./ReviewedProgress";
-import { ModArtwork, modDescription, modImages, modSummary } from "./ModArtwork";
+import { ModArtwork, modDescription, modImages, modVideo, modSummary } from "./ModArtwork";
 import { isExternalNativeApp } from "./nativeExternalClient";
 import { modAppBadge } from "./StoreArt";
 import { ScreenshotGallery, StoreScreenshot } from "./StoreGallery";
@@ -159,6 +159,7 @@ export function ModCard(props: ModCardProps) {
     ("pending" in props && props.pending && !props.installed && props.requiresApp
       ? gt`Installing ${{ name: props.requiresApp }}`
       : undefined);
+  const video = promoId ? modVideo(promoId) : undefined;
   const images = promoId ? modImages(promoId) : [];
   const badge = images.length && props.appId ? modAppBadge(props.appId) : null;
   const pitch = promoId ? modSummary(promoId, resolve) : undefined;
@@ -295,6 +296,7 @@ export function ModCard(props: ModCardProps) {
             key={promoId}
             name={props.screenshotName ?? name}
             images={images}
+            video={video}
             heading={pitch}
             stacked={props.sidebar}
             badge={badge}
@@ -338,7 +340,7 @@ export function ModCard(props: ModCardProps) {
           {promoId && <ModArtwork id={promoId} small="mini" />}
           <span className="min-w-0 wrap-anywhere font-medium">{name}</span>
         </button>
-        <div className="max-w-1/2 shrink-0 empty:hidden">{action}</div>
+        <div className="min-w-min max-w-1/2 shrink-0 empty:hidden">{action}</div>
       </>
     );
   }
@@ -395,7 +397,7 @@ export function ModCard(props: ModCardProps) {
         className="@container flex h-full min-w-0 flex-col"
       >
         <div
-          className={styles.cover}
+          className={cn(styles.cover, video && "group")}
           data-mod={promoId}
           data-palette={palette.family}
           style={palette.style}
@@ -428,7 +430,7 @@ export function ModCard(props: ModCardProps) {
                 </span>
               )}
             </div>
-            <StoreScreenshot src={images[0]} modId={promoId} alt="" badge={badge} />
+            <StoreScreenshot video={video} src={images[0]} modId={promoId} alt="" badge={badge} />
           </div>
         </div>
         {message}
