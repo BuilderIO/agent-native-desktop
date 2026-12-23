@@ -58,15 +58,10 @@ function undoUnavailable(item: ReviewedMod) {
   );
 }
 
-// Once a Get fails, show the reason and the same attempt’s chat (or Retry) on every card.
-function failedGet(item: ReviewedMod) {
-  return !item.installed && item.phase === "failed";
-}
-
 function repairChat(item: ReviewedMod) {
-  if (item.phase === "cancelled") return;
-  if (item.installChat) return failedGet(item) ? item.adaptationChat : undefined;
-  return item.adaptationChat ?? savedRepair(item);
+  return item.installChat || item.phase === "cancelled"
+    ? undefined
+    : (item.adaptationChat ?? savedRepair(item));
 }
 
 function savedUpdate(item: ReviewedMod) {
@@ -78,7 +73,7 @@ function savedUpdate(item: ReviewedMod) {
 export function useReviewedError(item: ReviewedMod) {
   const m = useMessages();
   const gt = useGT();
-  if ((item.installChat && !failedGet(item)) || savedUpdate(item)) return;
+  if (item.installChat || savedUpdate(item)) return;
   if (item.connectAI) return gt`Connect AI to finish installing ${{ name: item.name }}`;
   if ((item.canAdapt && !item.installed) || item.submitting) return;
   if (item.phase !== "failed") {
@@ -260,7 +255,7 @@ function primaryAction(
   if (item.canAdapt && !item.installed && !item.connectAI)
     return { label: gt`Get`, adapt: true, run: () => void controller.install([id]) };
   if (undoUnavailable(item)) return { label: "" };
-  if (item.installChat && !item.installed && phase !== "failed")
+  if (item.installChat && !item.installed)
     return { label: gt`Get`, run: () => void controller.install([id]) };
   if (
     phase === "failed" ||
@@ -535,7 +530,7 @@ export function InstalledModChat({ item }: { item: ReviewedMod }) {
 
 export function ReviewedAction({
   hideReopen = false,
-  item,
+  item: mod,
   controller,
   management = false,
 }: {
@@ -546,6 +541,10 @@ export function ReviewedAction({
 }) {
   const gt = useGT();
   const activity = useContext(ModBatchRow);
+  // The individual Get card leaves failures in its chat. The expanded batch needs
+  // the normal error and recovery action for each failed item, even with a chat.
+  const failedGet = activity && !mod.installed && mod.phase === "failed";
+  const item = failedGet && mod.installChat ? { ...mod, installChat: false } : mod;
   const action = useReviewedAction(item, controller, management)!;
   const disabled = controller.busy || !!item.disabledReason;
   const menuAction =
@@ -573,7 +572,7 @@ export function ReviewedAction({
   ];
   const hasRepairChat = item.phase === "failed" && !!repairChat(item);
   const failure = useReviewedError(item);
-  if (activity && !item.installed && !action.pending && !failedGet(item))
+  if (activity && !item.installed && !action.pending && !failedGet)
     return <span className="text-destructive">{gt`Needs attention`}</span>;
   const error =
     action.pending || action.adapt
