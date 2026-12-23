@@ -326,9 +326,61 @@ export function describeUpdateErrorCause(cause: unknown): string {
   }
 }
 
+function stripYamlQuotes(value: string): string {
+  const trimmed = value.trim();
+  if (
+    trimmed.length >= 2 &&
+    ((trimmed.startsWith("'") && trimmed.endsWith("'")) ||
+      (trimmed.startsWith('"') && trimmed.endsWith('"')))
+  ) {
+    return trimmed.slice(1, -1).trim();
+  }
+  return trimmed;
+}
+
+export function hasWindowsPublisherName(raw: string): boolean {
+  const lines = raw.split(/\r?\n/);
+  let inPublisherList = false;
+  for (const rawLine of lines) {
+    const line = rawLine.trimEnd();
+    const trimmed = line.trim();
+    if (trimmed.length === 0 || trimmed.startsWith("#")) continue;
+    if (inPublisherList) {
+      const itemMatch = line.match(/^\s+-\s+(.+)$/);
+      if (itemMatch?.[1]) {
+        const item = stripYamlQuotes(itemMatch[1]);
+        if (item.length > 0 && item !== "null" && item !== "~") return true;
+        continue;
+      }
+      if (!/^\s/.test(line)) {
+        inPublisherList = false;
+      }
+    }
+    const keyMatch = line.match(/^publisherName:\s*(.*)$/);
+    if (!keyMatch) continue;
+    const remainder = keyMatch[1]?.trim() ?? "";
+    if (remainder.length === 0) {
+      inPublisherList = true;
+      continue;
+    }
+    if (remainder.startsWith("[") && remainder.endsWith("]")) {
+      const items = remainder
+        .slice(1, -1)
+        .split(",")
+        .map(stripYamlQuotes)
+        .filter((item) => item.length > 0 && item !== "null" && item !== "~");
+      if (items.length > 0) return true;
+      continue;
+    }
+    const scalar = stripYamlQuotes(remainder);
+    if (scalar.length > 0 && scalar !== "null" && scalar !== "~") return true;
+  }
+  return false;
+}
+
 function parseAppUpdateYml(raw: string): Effect.Effect<Option.Option<AppUpdateYmlConfig>> {
   const entries: Record<string, string> = {};
-  for (const line of raw.split("\n")) {
+  for (const line of raw.split(/\r?\n/)) {
     const match = line.match(/^(\w+):\s*(.+)$/);
     if (match?.[1] && match[2]) {
       entries[match[1]] = match[2].trim();
@@ -538,17 +590,30 @@ export const make = Effect.gen(function* () {
       }),
     );
 
-  const appUpdateYmlConfig = yield* fileSystem
+  const { config: appUpdateYmlConfig, hasPublisherName } = yield* fileSystem
     .readFileString(environment.appUpdateYmlPath, "utf-8")
     .pipe(
       Effect.option,
       Effect.flatMap(
         Option.match({
-          onNone: () => Effect.succeed(Option.none<AppUpdateYmlConfig>()),
-          onSome: parseAppUpdateYml,
+          onNone: () =>
+            Effect.succeed({
+              config: Option.none<AppUpdateYmlConfig>(),
+              hasPublisherName: false,
+            }),
+          onSome: (raw) =>
+            parseAppUpdateYml(raw).pipe(
+              Effect.map((parsed) => ({
+                config: parsed,
+                hasPublisherName: hasWindowsPublisherName(raw),
+              })),
+            ),
         }),
       ),
     );
+  // Unsigned Windows builds omit publisherName in app-update.yml, so NsisUpdater cannot verify an
+  // Authenticode signature; keep them user-confirmed instead of silently downloading or running.
+  const allowsSilentAutoInstall = environment.platform !== "win32" || hasPublisherName;
 
   // electron-updater uses this marker to install .deb updates with dpkg.
   const isDebPackage =
@@ -1125,7 +1190,9 @@ export const make = Effect.gen(function* () {
   // Re-read activity at each boundary, including immediately before the native handoff.
   const canAutoApply = Effect.gen(function* () {
     return shouldAutoApplyUpdate({
-      enabled: yield* electronUpdater.readyForAutomaticInstall(environment.platform),
+      enabled:
+        allowsSilentAutoInstall &&
+        (yield* electronUpdater.readyForAutomaticInstall(environment.platform)),
       idleSeconds: yield* powerMonitor.getSystemIdleTime,
       busy: localModWorkActive(),
     });
@@ -1257,7 +1324,7 @@ export const make = Effect.gen(function* () {
           }
           yield* electronUpdater
             .quitAndInstall({
-              isSilent: true,
+              isSilent: allowsSilentAutoInstall,
               isForceRunAfter: true,
             })
             .pipe(
@@ -1760,9 +1827,9 @@ export const make = Effect.gen(function* () {
       }
       yield* Ref.set(updaterConfiguredRef, true);
 
-      yield* electronUpdater.setAutoDownload(true);
+      yield* electronUpdater.setAutoDownload(allowsSilentAutoInstall);
       // Normal quit reaches the updater's quit hook after DesktopLifecycle waits for backend shutdown.
-      yield* electronUpdater.setAutoInstallOnAppQuit(true);
+      yield* electronUpdater.setAutoInstallOnAppQuit(allowsSilentAutoInstall);
       yield* applyAutoUpdaterChannel(settings.updateChannel);
       yield* electronUpdater.setDisableDifferentialDownload(
         isArm64HostRunningIntelBuild(environment.runtimeInfo),

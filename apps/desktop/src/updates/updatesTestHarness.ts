@@ -58,6 +58,7 @@ export interface UpdatesHarnessOptions {
   readonly platform?: NodeJS.Platform;
   readonly packageType?: string | undefined;
   readonly extractedAppImage?: boolean;
+  readonly appUpdateYml?: string | undefined;
   readonly installRecord?: string | undefined;
   readonly beforeWriteInstallRecord?: Effect.Effect<void>;
   readonly policy?: DesktopUpdatePolicy.UpdatePolicy;
@@ -73,6 +74,10 @@ export function makeHarness(options: UpdatesHarnessOptions = {}) {
   const home = options.home ?? `/tmp/t3-desktop-updates-test-${process.pid}`;
   let checkCount = 0;
   let quitAndInstallCount = 0;
+  const quitAndInstallOptions: Array<{
+    readonly isSilent: boolean;
+    readonly isForceRunAfter: boolean;
+  }> = [];
   let downloadCount = 0;
   let allowDowngrade = false;
   let autoDownload = false;
@@ -112,7 +117,10 @@ export function makeHarness(options: UpdatesHarnessOptions = {}) {
         autoDownload = value;
         autoDownloadValues.push(value);
       }),
-    setAutoInstallOnAppQuit: (value) => options.setAutoInstallOnAppQuit?.(value) ?? Effect.void,
+    setAutoInstallOnAppQuit: (value) =>
+      Effect.sync(() => {
+        autoInstallOnAppQuitValues.push(value);
+      }).pipe(Effect.andThen(options.setAutoInstallOnAppQuit?.(value) ?? Effect.void)),
     setChannel: () => Effect.void,
     setAllowPrerelease: () => Effect.void,
     allowDowngrade: Effect.sync(() => allowDowngrade),
@@ -135,9 +143,10 @@ export function makeHarness(options: UpdatesHarnessOptions = {}) {
       downloadCount += 1;
     }).pipe(Effect.andThen(options.downloadUpdate ?? Effect.void)),
     readyForAutomaticInstall: options.readyForAutomaticInstall ?? (() => Effect.succeed(true)),
-    quitAndInstall: () =>
+    quitAndInstall: (installOptions) =>
       Effect.sync(() => {
         quitAndInstallCount += 1;
+        quitAndInstallOptions.push(installOptions);
         installSteps.push("quitAndInstall");
       }).pipe(Effect.andThen(options.quitAndInstall ?? Effect.void)),
     on: (eventName, listener) =>
@@ -289,6 +298,7 @@ export function makeHarness(options: UpdatesHarnessOptions = {}) {
       : DesktopAppSettings.layer;
 
   const autoDownloadValues: boolean[] = [];
+  const autoInstallOnAppQuitValues: boolean[] = [];
   const updateRestartMarkers = new Set<string>();
   const updateMarkerContents = new Map<string, string>();
   const installRecords = new Map<string, string>();
@@ -316,6 +326,9 @@ export function makeHarness(options: UpdatesHarnessOptions = {}) {
         ? (installRecords.get(path) ?? previousInstallRecord)
         : undefined;
       if (installRecord !== undefined) return Effect.succeed(installRecord);
+      if (path.endsWith("/app-update.yml") && options.appUpdateYml !== undefined) {
+        return Effect.succeed(options.appUpdateYml);
+      }
       return path === "/missing/resources/package-type" && options.packageType !== undefined
         ? Effect.succeed(options.packageType)
         : Effect.fail(
@@ -411,6 +424,7 @@ export function makeHarness(options: UpdatesHarnessOptions = {}) {
     layer,
     checkCount: () => checkCount,
     quitAndInstalls: () => quitAndInstallCount,
+    quitAndInstallOptions: () => quitAndInstallOptions,
     installSteps,
     updateRestartMarkers,
     updateInProgressMarker: () =>
@@ -425,6 +439,7 @@ export function makeHarness(options: UpdatesHarnessOptions = {}) {
     feedUrls: (): ElectronUpdater.ElectronUpdaterFeedUrl[] => feedUrls,
     /** Every autoDownload value the service asked for; true is what makes an offer download itself. */
     autoDownloadValues: (): readonly boolean[] => autoDownloadValues,
+    autoInstallOnAppQuitValues: (): readonly boolean[] => autoInstallOnAppQuitValues,
     fullChangelog: () => fullChangelog,
     /** Whether each feed check could offer an older release, and the flag now. */
     checkAllowedDowngrade,
