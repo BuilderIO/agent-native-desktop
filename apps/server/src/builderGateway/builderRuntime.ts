@@ -134,7 +134,7 @@ async function installBundledBuilderRuntime(
   const searchBin = await bundledSearchBin(runtimeDir, entry);
   await NodeFSP.writeFile(
     binary,
-    renderBuilderRuntimeLauncher({ executable: process.execPath, entry, searchBin }),
+    renderBuilderRuntimeLauncher({ executable: process.execPath, entry, searchBin }, platform),
     { mode: 0o755 },
   );
   await NodeFSP.chmod(binary, 0o755);
@@ -148,7 +148,7 @@ export function ensureBuilderRuntime(
   runtimeDir: string,
   platform: NodeJS.Platform,
   spawn: SpawnNpm = spawnNpm,
-  bundledEntry: string | undefined = bundledBuilderRuntimeEntry(processResourcesPath(), platform),
+  bundledEntry: string | undefined = bundledBuilderRuntimeEntry(processResourcesPath()),
 ): Promise<string> {
   const binary = builderRuntimeBinaryPath(runtimeDir, platform);
   const pending = installing.get(runtimeDir);

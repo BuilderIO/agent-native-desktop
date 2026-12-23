@@ -162,6 +162,14 @@ import Migration0143 from "./Migrations/143_StripStoredToolOutputImageBytes.ts";
 import Migration0144 from "./Migrations/144_RefreshLinkLabelSearchText.ts";
 import Migration0145 from "./Migrations/145_ScheduledTaskGateScript.ts";
 import Migration0146 from "./Migrations/146_DropUnusedNodeAndTurnItemIndexes.ts";
+import Migration0147 from "./Migrations/147_EffectClaimIndex.ts";
+import Migration0148 from "./Migrations/148_ActiveShellIndexDelegatedFrom.ts";
+import Migration0149 from "./Migrations/149_TurnItemFoldPlanningIndexes.ts";
+import Migration0150 from "./Migrations/150_LimitRecoveryWakeIndex.ts";
+import Migration0151 from "./Migrations/151_PendingHandoffIndex.ts";
+import Migration0152 from "./Migrations/152_ThreadWorktreeLookupIndex.ts";
+import Migration0153 from "./Migrations/153_IssueThreadIndex.ts";
+import Migration0154 from "./Migrations/154_ScheduledTaskSendMode.ts";
 
 const migrationEntries = [
   [1, "OrchestrationEvents", Migration0001],
@@ -311,6 +319,14 @@ const migrationEntries = [
   [144, "RefreshLinkLabelSearchText", Migration0144],
   [145, "ScheduledTaskGateScript", Migration0145],
   [146, "DropUnusedNodeAndTurnItemIndexes", Migration0146],
+  [147, "EffectClaimIndex", Migration0147],
+  [148, "ActiveShellIndexDelegatedFrom", Migration0148],
+  [149, "TurnItemFoldPlanningIndexes", Migration0149],
+  [150, "LimitRecoveryWakeIndex", Migration0150],
+  [151, "PendingHandoffIndex", Migration0151],
+  [152, "ThreadWorktreeLookupIndex", Migration0152],
+  [153, "IssueThreadIndex", Migration0153],
+  [154, "ScheduledTaskSendMode", Migration0154],
 ] as const;
 
 export const migrationManifest = migrationEntries.map(([id, name]) => [id, name] as const);

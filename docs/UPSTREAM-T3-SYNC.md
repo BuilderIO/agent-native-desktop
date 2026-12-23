@@ -40,6 +40,17 @@ To preview what the automated sync script would do (clean merge vs. exact confli
 node scripts/sync-upstream.ts --upstream https://github.com/pingdotgg/t3code.git --dry-run
 ```
 
+## Changes brought over early
+
+Delete an entry once the sync that contains it lands.
+
+- **pingdotgg/t3code#63120 (`82b9c81219c`), storage limit only:** the limit on long tool text, in `apps/server/src/orchestration-v2/`.
+  - `toolItemStorage.ts` and its test: take upstream's versions.
+  - `ProviderEventIngestor.ts`: keep our `capProviderItemForStorage` call in place of upstream's `capToolItemForStorage`. `TurnGrants.ts` needs the full input of an open app call.
+  - `EventSink.ts`: keep our two `capEndedAppCall` calls, which shorten app calls the server ends itself.
+  - `ProviderEventIngestor.test.ts`: keep our "stored text" tests.
+  - The "Delete old tool calls" setting was left out. It stays off by default, as upstream has it.
+
 ## Conflict resolution
 
 Use this procedure when resolving upstream drift:

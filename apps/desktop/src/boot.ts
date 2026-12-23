@@ -373,8 +373,9 @@ if (isolated) {
     fs.mkdirSync(tempDir, { recursive: true, mode: 0o700 });
     if (fs.realpathSync(tempDir) !== tempDir)
       invalidBootInput("Desktop smoke temporary directory must be the dedicated non-symlink path");
-  } else if (qaLauncher && os.platform() === "linux" && proofRoot !== undefined) {
-    // Keep TMPDIR short on Linux so Chromium's SingletonSocket fits inside the 108-byte sun_path limit.
+  } else if (qaLauncher && os.platform() !== "darwin" && proofRoot !== undefined) {
+    // Keep TMPDIR short: Chromium's SingletonSocket must fit Linux's 108-byte sun_path limit, and the
+    // Windows installer moves the old app into TEMP, where its longest paths must stay under 260.
     tempDir = path.join(proofRoot, "tmp");
     fs.mkdirSync(tempDir, { recursive: true, mode: 0o700 });
     if (fs.realpathSync(tempDir) !== tempDir)
@@ -400,7 +401,21 @@ if (isolated) {
   // Chromium's network service needs SystemRoot to load the Windows socket providers.
   if (windows) allowed.push("SYSTEMROOT", "WINDIR", "COMSPEC", "PATHEXT");
   if (desktopSmoke || qaLauncher) allowed.push("DISPLAY", "XAUTHORITY");
+  // Only a validated QA launch may point the real updater at a loopback test feed. Smoke stays off.
+  const mockUpdatePort = process.env.T3CODE_DESKTOP_MOCK_UPDATE_SERVER_PORT;
+  const qaMockUpdates =
+    qaLauncher &&
+    process.env.T3CODE_DESKTOP_MOCK_UPDATES === "true" &&
+    typeof mockUpdatePort === "string" &&
+    /^[1-9]\d{0,4}$/.test(mockUpdatePort) &&
+    Number(mockUpdatePort) <= 65535 &&
+    (operatorUpdateSetting === undefined ||
+      operatorUpdateSetting === "0" ||
+      operatorUpdateSetting === "false");
   if (desktopSmoke) allowed.push("AGENT_NATIVE_MOD_CATALOG_GIT_DIR");
+  if (qaMockUpdates) {
+    allowed.push("T3CODE_DESKTOP_MOCK_UPDATES", "T3CODE_DESKTOP_MOCK_UPDATE_SERVER_PORT");
+  }
   // Two proof profiles may share synthetic listings only inside their dedicated proof root.
   const teamDir = process.env.AGENT_NATIVE_TEAM_MODS_DIR;
   const actor = process.env.AGENT_NATIVE_TEAM_MODS_AS;
@@ -502,7 +517,11 @@ if (isolated || desktopSmoke || qaQuarantined) {
 }
 // Proof/verify/smoke/quarantined launches stay forced-disabled by default; normal shipped launches
 // keep the real updater enabled. Explicit operator opt-out is always honored.
-if (!proofUpdate && (isolated || desktopSmoke || qaQuarantined))
+const qaMockUpdatesEnabled =
+  qaLauncher &&
+  process.env.T3CODE_DESKTOP_MOCK_UPDATES === "true" &&
+  typeof process.env.T3CODE_DESKTOP_MOCK_UPDATE_SERVER_PORT === "string";
+if (!proofUpdate && !qaMockUpdatesEnabled && (isolated || desktopSmoke || qaQuarantined))
   process.env.AGENT_NATIVE_DISABLE_AUTO_UPDATE = "1";
 delete process.env.AGENT_NATIVE_BACKGROUND_PROOF;
 if (isolated && process.argv.includes("--agent-native-background-proof")) {
