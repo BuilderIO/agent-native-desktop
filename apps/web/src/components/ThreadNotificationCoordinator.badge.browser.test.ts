@@ -304,19 +304,24 @@ it("notifies once per app hold with its friendly headline and closes resolved no
   expect(state.toast).not.toHaveBeenCalled();
   state.shells.set("one", shell({ pendingAppActionApprovals: [first] }));
   state.shells.set("one", shell({ pendingAppActionApprovals: [first] }));
-  expect(TestNotification.sent.map(({ options }) => options.body)).toEqual([first.headline]);
+  await vi.waitFor(() =>
+    expect(TestNotification.sent.map(({ options }) => options.body)).toEqual([first.headline]),
+  );
   expect(state.badge).toHaveBeenLastCalledWith(1);
   state.shells.set("one", shell({ pendingAppActionApprovals: [first, second] }));
-  expect(TestNotification.sent.map(({ options }) => options.body)).toEqual([
-    first.headline,
-    second.headline,
-  ]);
+  await vi.waitFor(() =>
+    expect(TestNotification.sent.map(({ options }) => options.body)).toEqual([
+      first.headline,
+      second.headline,
+    ]),
+  );
   state.shells.set("one", shell({ pendingAppActionApprovals: [first] }));
   expect(TestNotification.sent[1]!.close).toHaveBeenCalled();
   expect(TestNotification.sent).toHaveLength(2);
   state.shells.set("one", shell());
   expect(state.badge).toHaveBeenLastCalledWith(0);
   state.shells.set("one", shell({ pendingAppActionApprovals: [second] }));
+  await vi.waitFor(() => expect(TestNotification.sent).toHaveLength(3));
   state.shells.set("one", { status: "live", snapshot: Option.some({ threads: [] }) });
   expect(TestNotification.sent.at(-1)!.close).toHaveBeenCalled();
   expect(state.badge).toHaveBeenLastCalledWith(0);
