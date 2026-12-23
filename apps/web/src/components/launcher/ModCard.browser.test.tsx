@@ -162,6 +162,7 @@ it("keeps local drafts in their own galleries and omits unrelated setup views", 
     "vectorcraft-flag-fractional-edges",
     "lightcraft-focus-peaking",
     "lightcraft-blink-compare",
+    "lightcraft-darkroom",
     "solidcraft-check-bed-fit",
     "solidcraft-compare-blanks",
     "texturecraft-check-seams",
@@ -242,6 +243,7 @@ it("keeps local drafts in their own galleries and omits unrelated setup views", 
     "vectorcraft-flag-fractional-edges",
     "lightcraft-focus-peaking",
     "lightcraft-blink-compare",
+    "lightcraft-darkroom",
   ]) {
     expect(modImages(id)).toEqual(galleryImages(id));
   }

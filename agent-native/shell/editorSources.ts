@@ -522,9 +522,12 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
       {
         name: "Darkroom Layout",
         description:
-          "Edge-to-edge canvas under a compact dark header, translucent info bar, floating frosted Layers and Color Adjustments cards, and a separate far-right tool rail.",
-        sha256: "0f623def90cec591777470524e8c3c1876a0da2f9cb6178bac42efe303e54729",
-        previousPatchIds: ["ba3550b99850438fc8c00ebf0ae41ba035b07a67be2d74eff78221f603653e7b"],
+          "Edge-to-edge canvas under a compact dark header, floating frosted Layers and Color Adjustments cards, and a separate far-right tool rail.",
+        sha256: "d99e8de53e5d3501c0e22d0535c591f5b45d1f33977a8bb1758048b35026bf7e",
+        previousPatchIds: [
+          "0f623def90cec591777470524e8c3c1876a0da2f9cb6178bac42efe303e54729",
+          "ba3550b99850438fc8c00ebf0ae41ba035b07a67be2d74eff78221f603653e7b",
+        ],
       },
       {
         name: sourcePackages["photocraft-separate-texture"].manifest.title,
@@ -923,6 +926,11 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
         name: sourcePackages["lightcraft-blink-compare"].manifest.title,
         description: sourcePackages["lightcraft-blink-compare"].manifest.description,
         sha256: sourcePackages["lightcraft-blink-compare"].patchId,
+      },
+      {
+        name: sourcePackages["lightcraft-darkroom"].manifest.title,
+        description: sourcePackages["lightcraft-darkroom"].manifest.description,
+        sha256: sourcePackages["lightcraft-darkroom"].patchId,
       },
     ],
     webDir: "apps/lightcraft-web",

@@ -124,6 +124,9 @@ const descriptions: Readonly<Record<string, string | Msg>> = {
   "lightcraft-blink-compare": msg(
     "Flip between two shots at the exact same pan and zoom so small focus and exposure shifts stand out.",
   ),
+  "lightcraft-darkroom": msg(
+    "A charcoal theme with rounded floating panels, a slim tool rail and pink accents. Switch back to Charcoal at any time.",
+  ),
   "solidcraft-check-bed-fit": msg(
     "Test a solid in all six axis orientations against your printer volume and edge clearance.",
   ),

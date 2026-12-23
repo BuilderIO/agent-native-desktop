@@ -264,6 +264,12 @@ const summaries = new Map([
     ),
   ],
   [
+    "lightcraft-darkroom",
+    msg(
+      "A charcoal theme with rounded floating panels, a slim tool rail and pink accents. Switch back to Charcoal at any time.",
+    ),
+  ],
+  [
     "solidcraft-check-bed-fit",
     msg(
       "Test a solid in all six axis orientations against your printer volume and edge clearance.",

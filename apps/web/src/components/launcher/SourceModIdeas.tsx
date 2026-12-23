@@ -195,13 +195,13 @@ const ideas = new Map(
       {
         name: msg("Darkroom Layout"),
         capture: "photocraft-darkroom" as const,
-        patchSha256: "0f623def90cec591777470524e8c3c1876a0da2f9cb6178bac42efe303e54729",
+        patchSha256: "d99e8de53e5d3501c0e22d0535c591f5b45d1f33977a8bb1758048b35026bf7e",
         patchSummary: msg(
-          "Edge-to-edge canvas under a compact dark header, translucent info bar, floating frosted Layers and Color Adjustments cards, and a separate far-right tool rail.",
+          "Edge-to-edge canvas under a compact dark header, floating frosted Layers and Color Adjustments cards, and a separate far-right tool rail.",
         ),
         icon: ApertureIcon,
         instructions:
-          "Add a floating Darkroom workspace and open on it once: fill the canvas edge to edge beneath a compact single-row dark header, a thin translucent info bar, floating rounded translucent Layers and Color Adjustments cards, and a separate narrow single-column tool rail at the far right, with restrained pink accents. Keep every real tool, adjustment layer, undo step, shortcut, and workspace switch working so Essentials is one click away.",
+          "Add a floating Darkroom workspace and open on it once: fill the canvas edge to edge beneath a compact single-row dark header, with no info or coordinate bar, floating rounded translucent Layers and Color Adjustments cards, and a separate narrow single-column tool rail at the far right, with restrained pink accents. Keep every real tool, adjustment layer, undo step, shortcut, and workspace switch working so Essentials is one click away.",
       },
       {
         name: msg("Masked adjustment"),
@@ -514,6 +514,16 @@ const ideas = new Map(
         ),
         icon: EyeIcon,
         instructions: sourcePackages["lightcraft-blink-compare"].manifest.metadata.intent,
+      },
+      {
+        name: msg("Darkroom theme"),
+        capture: "lightcraft-darkroom" as const,
+        patchSha256: sourcePackages["lightcraft-darkroom"].patchId,
+        patchSummary: msg(
+          "A charcoal theme with rounded floating panels, a slim tool rail and pink accents. Switch back to Charcoal at any time.",
+        ),
+        icon: ApertureIcon,
+        instructions: sourcePackages["lightcraft-darkroom"].manifest.metadata.intent,
       },
     ],
     solidcraft: [

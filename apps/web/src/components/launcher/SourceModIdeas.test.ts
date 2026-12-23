@@ -235,6 +235,10 @@ it("maps VectorCraft and LightCraft source patches to their own distinct cards",
     expect(other!.instructions).toBe(second.manifest.metadata.intent);
     expect(editorPatchIdea(app, "unknown")).toBeNull();
   }
+  const darkroom = sourcePackages["lightcraft-darkroom"];
+  const theme = editorPatchIdea("lightcraft", darkroom.patchId);
+  expect(theme!.name).toBe("Darkroom theme");
+  expect(theme!.patchSummary).toBe(darkroom.manifest.description);
 });
 
 it("maps SolidCraft source patches to their own distinct cards", () => {

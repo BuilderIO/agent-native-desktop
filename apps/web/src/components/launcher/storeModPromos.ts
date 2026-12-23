@@ -249,6 +249,12 @@ const picks = [
     search: "blink compare",
   },
   {
+    id: "lightcraft-darkroom",
+    appId: "lightcraft",
+    name: msg("Darkroom theme"),
+    search: "darkroom",
+  },
+  {
     id: "solidcraft-check-bed-fit",
     appId: "solidcraft",
     name: msg("Check bed fit"),
