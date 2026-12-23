@@ -179,7 +179,7 @@ describe("waiting for the next step", () => {
     const review = (value = signal()) =>
       followUps.review(value, ({ analytics, candidate }) =>
         candidate
-          .loadPriorRun()
+          .loadPriorRun("file_change")
           .pipe(Effect.andThen(analytics.record("reviewed", { outcome: "abstain" }))),
       );
     const finish = TestClock.adjust(PrecisionFollowUp.NEXT_STEP_LIMIT_MS);

@@ -145,13 +145,19 @@ visiting hosted web without an authenticated connection does not count as produc
   [PrecisionShadowReview](../../apps/server/src/telemetry/PrecisionShadowReview.ts) checks the
   existing usage analytics setting before reading conversation text, scoring and reporting.
   It keeps bounded, in-memory run markers without text. On an immediate human follow-up it
-  checks the prior run in the background for a completed file edit. It scores eligible English
-  exchanges locally, retains no transcripts, and never changes chat or raises alerts.
+  checks the prior run in the background for a completed file edit, or for a completed change in a
+  Store app and no file edit. It scores eligible English exchanges locally, retains no transcripts,
+  and never changes chat or raises alerts.
   `desktop.precision_review.shadow` is [sent on its own](#follow-up-signal-delivery), with
-  product and build-channel metadata. Its fields are `slice` (`file_change`), `modelVersion`,
-  `outcome` (`abstain`, `persistent_issue` or `value_mismatch`) and the
+  product and build-channel metadata. Its fields are `slice` (`file_change` or `app_action`),
+  `modelVersion`, `outcome` (`abstain`, `persistent_issue` or `value_mismatch`) and the
   [labels below](#follow-up-signal-labels). No stable identifiers, text or scores are included.
   Keep these estimates separate from confirmed failures.
+  `app_action` needs the app tool's own word that something changed: a receipt, or `applied: true`.
+  Reading an app and a refused, unapproved or undone change are skipped, and changes from apps that
+  return no receipt are missed. A run that also edited files counts once, as `file_change`. **This
+  slice is unproven:** the model was tested on Builder chats and made-up tasks, never on real app
+  actions, so report it separately from `file_change`.
   When a build bundles `apps/server/precision-model`, that model decides whether to report and
   the [linear classifier](../../apps/server/src/telemetry/PrecisionReviewClassifier.ts) answers
   only when it cannot. `modelVersion` names whichever scored. The model runs in a low-priority
@@ -202,8 +208,9 @@ visiting hosted web without an authenticated connection does not count as produc
   - `activity`, from the run's own tools and never from message text: `publish` (opened the
     publish screen), `install` (got a Store app or imported one from GitHub), `mod` (used a mod or
     app source tool, or changed an app's editable copy), `create` (every file change added a
-    file), `edit` (other file changes) or `other`. Only runs that edited a file are reviewed, and
-    runs that call some app tools are left out, so `publish` and `install` are rare.
+    file), `edit` (other file changes) or `other`. Only runs that edited a file or changed a Store
+    app are reviewed, and runs that call some structured app tools are left out, so `publish` and
+    `install` are rare, and ordinary `app_action` runs report `other`.
   - `nextStep`, waiting 30 minutes at most: `kept_chatting` (the next message in that chat ran on
     the same model, or restarted the follow-up's run; it may be thanks or a new request, so it
     does not count retries), `switched_model` (the follow-up or the next message used another
