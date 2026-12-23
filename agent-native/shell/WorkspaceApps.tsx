@@ -1339,15 +1339,22 @@ async function readDispatchStarterSetup(
 export async function readWorkspaceStarterSetups(
   environmentId: EnvironmentId,
 ): Promise<DispatchStarterSetupReply> {
-  try {
-    return (
-      (await withDispatchStarterSetupGuest(environmentId, readDispatchStarterSetup)) ?? {
-        status: "unavailable",
-      }
-    );
-  } catch {
-    return { status: "unavailable" };
-  }
+  const reply = await withDispatchStarterSetupGuest(environmentId, readDispatchStarterSetup).catch(
+    () => undefined,
+  );
+  if (reply && reply.status !== "unavailable") return reply;
+  // A busy Mac can miss the page's time limit. The session endpoint is far lighter, and a signed-out
+  // workspace has no mods that could have been missed.
+  const preview = (globalThis as typeof globalThis & { desktopBridge?: DesktopBridge })
+    .desktopBridge?.preview;
+  const account = await preview
+    ?.readAgentNativeAccount?.(
+      environmentId,
+      encodeAppProfileId(LABS_WORKSPACE_ID, "dispatch"),
+      DISPATCH_STARTER_SETUP_URL,
+    )
+    .catch(() => undefined);
+  return { status: account?.status === "signed-out" ? "sign-in-required" : "unavailable" };
 }
 
 export async function applyWorkspaceStarterSetups(
