@@ -1,15 +1,22 @@
 // oxlint-disable effecttsgo/node-builtin-import -- The signed Mac launcher owns a private, pinned Studio installation and its foreground server.
 import * as NodeChildProcess from "node:child_process";
-import * as NodeCrypto from "node:crypto";
+import * as NodeNet from "node:net";
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
 import * as NodeReadline from "node:readline";
 import * as NodeUtil from "node:util";
 import lock from "./hyperframes.lock.json" with { type: "json" };
+import {
+  exportEnvironment,
+  installExportTools,
+  prepareRenderServer,
+  retainExportTools,
+} from "./HyperFramesExport.ts";
 import { intelMac } from "./MacToolReleases.ts";
 import { unpackNodeWithNpm } from "./T3BuildTools.ts";
 
 const version = lock.packages[""].dependencies.hyperframes;
+const setupTimeoutMs = 30 * 60_000;
 const execFile = NodeUtil.promisify(NodeChildProcess.execFile);
 const cli = "node_modules/hyperframes/dist/cli.js";
 const starter = `<!doctype html>
@@ -36,13 +43,26 @@ export async function installStudioRuntime(
 ) {
   const root = await directory(base);
   signal.throwIfAborted();
-  await install(root, AbortSignal.any([signal, AbortSignal.timeout(300_000)]), beforePublish);
+  await install(
+    root,
+    AbortSignal.any([signal, AbortSignal.timeout(setupTimeoutMs)]),
+    beforePublish,
+  );
   return version;
 }
 
 async function install(root: string, signal: AbortSignal, beforePublish?: () => void) {
   const runtime = NodePath.join(root, "runtime", intelMac ? version + "-x64" : version);
-  if (await NodeFSP.stat(NodePath.join(runtime, cli)).catch(() => false)) return runtime;
+  if (await NodeFSP.stat(NodePath.join(runtime, cli)).catch(() => false)) {
+    try {
+      await prepareRenderServer(runtime, signal);
+    } catch (error) {
+      if (beforePublish || signal.aborted) throw error;
+      return { runtime, tools: undefined };
+    }
+    if (beforePublish) await installExportTools(runtime, signal);
+    return { runtime, tools: exportEnvironment(runtime) };
+  }
   const stage = await NodeFSP.mkdtemp(NodePath.join(root, ".setup-"));
   try {
     const cwd = await unpackNodeWithNpm(stage, signal);
@@ -58,14 +78,16 @@ async function install(root: string, signal: AbortSignal, beforePublish?: () => 
         "--no-fund",
         "--no-update-notifier",
       ],
-      { cwd, env: { HOME: stage, PATH: "/usr/bin:/bin" }, signal, timeout: 180_000 },
+      { cwd, env: { HOME: stage, PATH: "/usr/bin:/bin" }, signal },
     );
     await NodeFSP.access(NodePath.join(cwd, cli));
+    await prepareRenderServer(cwd, signal);
+    await installExportTools(cwd, signal);
     await directory(NodePath.dirname(runtime));
     signal.throwIfAborted();
     beforePublish?.();
     await NodeFSP.rename(cwd, runtime);
-    return runtime;
+    return { runtime, tools: exportEnvironment(runtime) };
   } finally {
     await NodeFSP.rm(stage, { recursive: true, force: true });
   }
@@ -101,9 +123,29 @@ export function studioUrl(line: string, pid: number | undefined, project: string
   return { origin, url };
 }
 
+async function studioPorts() {
+  await using editor = NodeNet.createServer();
+  await using render = NodeNet.createServer();
+  const ports = await Promise.all(
+    [editor, render].map(async (server) => {
+      await new Promise<void>((resolve, reject) => {
+        server.once("error", reject);
+        server.listen(0, "127.0.0.1", resolve);
+      });
+      const address = server.address();
+      if (!address || typeof address === "string") throw new Error("No free Studio port.");
+      return String(address.port);
+    }),
+  );
+  return { editorPort: ports[0]!, renderPort: ports[1]! };
+}
+
 export async function startStudio(base: string, signal: AbortSignal) {
   const root = await directory(base);
-  const runtime = await install(root, AbortSignal.any([signal, AbortSignal.timeout(300_000)]));
+  const { runtime, tools } = await install(
+    root,
+    AbortSignal.any([signal, AbortSignal.timeout(setupTimeoutMs)]),
+  );
   const home = await directory(NodePath.join(root, "profile"));
   const tmp = await directory(NodePath.join(home, "tmp"));
   const project = await directory(NodePath.join(root, "project"));
@@ -121,7 +163,9 @@ export async function startStudio(base: string, signal: AbortSignal) {
     });
     await NodeFSP.writeFile(index, starter, { flag: "wx" });
   }
+  const { editorPort, renderPort } = await studioPorts();
   signal.throwIfAborted();
+  let release = tools ? await retainExportTools(runtime).catch(() => undefined) : undefined;
   const child = NodeChildProcess.spawn(
     "/usr/bin/sandbox-exec",
     [
@@ -131,13 +175,15 @@ export async function startStudio(base: string, signal: AbortSignal) {
       "PROJECT=" + project,
       "-D",
       "HOME=" + home,
+      "-D",
+      "RENDER=localhost:" + renderPort,
       "-p",
-      policy,
+      tools ? policy + '\n(allow network-outbound (remote tcp (param "RENDER")))' : policy,
       NodePath.join(runtime, "bin/node"),
       NodePath.join(runtime, cli),
       "preview",
       project,
-      "--port=" + NodeCrypto.randomInt(49152, 65500),
+      "--port=" + editorPort,
       "--no-open",
       "--foreground",
       "--force-new",
@@ -148,6 +194,8 @@ export async function startStudio(base: string, signal: AbortSignal) {
       cwd: root,
       stdio: ["ignore", "pipe", "ignore"],
       env: {
+        ...tools,
+        STUDIO_RENDER_PORT: renderPort,
         HOME: home,
         TMPDIR: tmp,
         PATH: "/usr/bin:/bin",
@@ -160,11 +208,19 @@ export async function startStudio(base: string, signal: AbortSignal) {
     },
   );
   const lines = NodeReadline.createInterface({ input: child.stdout });
+  const setup = new AbortController();
+  let pending: Promise<void> | undefined;
   const exited = new Promise<void>((resolve) => {
     child.once("error", () => resolve());
     child.once("exit", () => resolve());
+  }).finally(async () => {
+    setup.abort();
+    await pending;
+    await release?.();
   });
   async function stop() {
+    setup.abort();
+    await pending;
     if (child.exitCode !== null || child.signalCode !== null) return;
     child.kill("SIGTERM");
     // oxlint-disable-next-line effecttsgo/global-timers -- Force only the owned foreground process after its graceful shutdown window.
@@ -195,6 +251,17 @@ export async function startStudio(base: string, signal: AbortSignal) {
       projects[0]?.id !== "project"
     )
       throw new Error("Unexpected Studio project.");
+    if (tools) {
+      // Studio retries missing binaries on each export. Hold the lease once they arrive.
+      pending = installExportTools(
+        runtime,
+        AbortSignal.any([signal, setup.signal, AbortSignal.timeout(setupTimeoutMs)]),
+      )
+        .then(async () => {
+          release ??= await retainExportTools(runtime);
+        })
+        .catch(() => {});
+    }
     return { ...target, version, exited, stop };
   } catch (error) {
     await stop();

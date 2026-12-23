@@ -70,6 +70,7 @@ interface StoreRegistries {
   modImages: (id: string) => readonly string[];
   modIcon: (id: string) => string | undefined;
   descriptionFor: (id: string) => string | undefined;
+  initializeGT: (config: { defaultLocale: string }) => Promise<void>;
   m: (message: string) => string;
 }
 
@@ -81,7 +82,12 @@ const readStoreRegistries = Effect.fn("StoreCatalog.readRegistries")(function* (
   const path = yield* Path.Path;
   const web = path.join(root, "apps/web");
   const launcher = path.join(web, "src/components/launcher").replaceAll("\\", "/");
+  const gtI18n = (yield* path.fromFileUrl(new URL(import.meta.resolve("gt-i18n")))).replaceAll(
+    "\\",
+    "/",
+  );
   const entry = "\0store-catalog";
+  const gtStub = "\0store-catalog-gt-react";
   return yield* Effect.tryPromise({
     try: async () => {
       const bundle = await build({
@@ -97,11 +103,47 @@ const readStoreRegistries = Effect.fn("StoreCatalog.readRegistries")(function* (
           {
             name: "store-catalog",
             enforce: "pre",
-            resolveId: (id) => (id === "store-catalog" ? entry : undefined),
+            resolveId: (id) =>
+              id === "store-catalog" ? entry : id === "gt-react" ? gtStub : undefined,
             load(id) {
+              if (id === gtStub) {
+                return `
+                  import {
+                    initializeGT as initGt,
+                    mSource as rawMSource,
+                    msg,
+                    part,
+                    plural,
+                    select,
+                  } from ${JSON.stringify(gtI18n)};
+                  let gtInitPromise;
+                  const ensureGt = (config = { defaultLocale: "en" }) =>
+                    (gtInitPromise ??= Promise.resolve(initGt(config)));
+                  export const mSource = (...args) => {
+                    void ensureGt();
+                    return rawMSource(...args);
+                  };
+                  export { msg, part, plural, select };
+                  export const getMessages = async () => mSource;
+                  export const onLocaleChange = () => () => {};
+                  export const getLocale = () => "en";
+                  export const setLocale = async () => {};
+                  export const initializeGT = (config) => ensureGt(config);
+                  export const useGT = () => mSource;
+                  export const useMessages = () => mSource;
+                  export const useLocale = () => "en";
+                  export const GTProvider = ({ children }) => children;
+                  export const T = ({ children }) => children;
+                  export const Var = ({ children }) => children;
+                  export const Select = ({ children }) => children;
+                  export const n = (value) => String(value);
+                  export const ordinal = (value) => String(value);
+                `;
+              }
               if (id === entry) {
                 return `
                   import { canGet, canImportEditor, canLaunch, opensWebsite } from "~/components/launcher/library.ts";
+                  export { initializeGT } from "gt-react";
                   export { modLink, storeDestination } from "~/components/launcher/storeLinks.ts";
                   export { localWebModListings } from "~/components/launcher/developerToolsCatalog.ts";
                   export { editors } from "~/components/launcher/library.ts";
@@ -169,9 +211,11 @@ const readStoreRegistries = Effect.fn("StoreCatalog.readRegistries")(function* (
         .flatMap((item) => ("output" in item ? item.output : []))
         .find((item) => item.type === "chunk");
       if (!chunk || chunk.type !== "chunk") throw new Error("Store registry bundle is empty");
-      return (await import(
+      const registries = (await import(
         "data:text/javascript," + encodeURIComponent(chunk.code)
       )) as StoreRegistries;
+      await registries.initializeGT({ defaultLocale: "en" });
+      return registries;
     },
     catch: (cause) =>
       new StoreCatalogError({ message: `Could not load Desktop Store registries. ${cause}` }),
@@ -480,6 +524,9 @@ if (import.meta.main) {
   Command.run(command, { version: "1" }).pipe(
     Effect.provide(NodeServices.layer),
     Effect.tapError((error) => Console.error(error.message)),
+    Effect.tapDefect((defect) =>
+      Console.error(defect instanceof Error ? (defect.stack ?? defect.message) : String(defect)),
+    ),
     NodeRuntime.runMain({ disableErrorReporting: true }),
   );
 }

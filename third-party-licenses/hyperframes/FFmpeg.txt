@@ -1,0 +1,8 @@
+HyperFrames Studio uses the unmodified Jellyfin FFmpeg 8.1.3-2 portable Mac build.
+Desktop downloads the tools from https://github.com/jellyfin/jellyfin-ffmpeg/releases/tag/v8.1.3-2.
+
+ffmpeg Copyright (c) 2000-2026 the FFmpeg developers
+ffprobe Copyright (c) 2007-2026 the FFmpeg developers
+
+Both programs are distributed under the GNU General Public License, version 3
+or (at your option) any later version, without any warranty.

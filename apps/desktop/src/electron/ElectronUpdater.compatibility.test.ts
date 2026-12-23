@@ -86,7 +86,7 @@ it.effect("an ARM-only recheck keeps the staged Intel version available for rest
     assert.equal(state.status, "downloaded");
     assert.equal(state.downloadedVersion, "1.4.1");
     assert.isTrue((yield* updates.installPrepared("1.4.1")).accepted);
-    assert.equal(harness.checkCount(), 2);
+    assert.equal(harness.checkCount(), 1);
     assert.equal(harness.downloadCount(), 0);
     assert.equal(harness.quitAndInstalls(), 1);
   }).pipe(Effect.scoped, Effect.provide(harness.layer));

@@ -108,7 +108,7 @@ import { resolveOriginAppLabel, resolveThreadAppSelection } from "../lib/originA
 import { runPrimaryHttp } from "../lib/runtime";
 import { activeLegacyWorkspaceAppSurface, useRightPanelStore } from "../rightPanelStore";
 import { useAlwaysOnStateForEnvironment } from "../state/alwaysOn";
-import { readThreadShell, readThreadShells, useThreadShells } from "../state/entities";
+import { readThreadShell, readThreadShells, useVisibleThreadShells } from "../state/entities";
 import { readPrimaryEnvironmentId, usePrimaryEnvironmentId } from "../state/environments";
 import { previewEnvironment } from "../state/preview";
 import { useAtomCommand } from "../state/use-atom-command";
@@ -141,7 +141,7 @@ function ShortcutSelection({
   appKey: string | null;
   threadKey: string | null;
 }) {
-  const threads = useThreadShells(!!appKey);
+  const threads = useVisibleThreadShells(!!appKey);
   const environmentId = readPrimaryEnvironmentId();
   const preferred =
     appKey && environmentId ? shortcutDestination(appKey, environmentId, threads) : null;

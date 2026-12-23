@@ -72,6 +72,7 @@ import {
 } from "../preview/GuestProtocol.ts";
 import { isMeetingRecordingAppUrl } from "../native/MeetingPageRecording.ts";
 import { isClipsAppUrl } from "../native/DisplayCaptureIntent.ts";
+import { trackHostComposition } from "../preview/GuestInput.ts";
 import * as PreviewManager from "../preview/Manager.ts";
 import { isOAuthCompleteLink } from "../preview/BrowserSession.ts";
 import * as PreviewPasskeys from "../preview/Passkeys.ts";
@@ -739,6 +740,9 @@ export const make = Effect.gen(function* () {
       yield* electronWindow.destroyAll;
       return Option.none();
     }
+    window.webContents.on("dom-ready", () => {
+      void trackHostComposition(window.webContents).catch(() => {});
+    });
     window.webContents.on("will-attach-webview", (event, webPreferences, params) => {
       if (
         typeof params.partition !== "string" ||
