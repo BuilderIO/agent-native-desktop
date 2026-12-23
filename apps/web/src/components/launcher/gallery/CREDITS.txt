@@ -169,7 +169,10 @@ Agent Native runs the OpenCode 2.5.1 release, source pinned at
 https://github.com/anomalyco/opencode/tree/d98c6c183c72d0f9aa66108721b2a27c04936df2
 
 VS Code (OSS) runs the pinned official coder/code-server release (MIT, v4.150.0, https://github.com/coder/code-server).
-The application icon uses the unmodified Visual Studio Code ribbon mark from apps/web/src/components/Icons.tsx with no added background to identify the open-source VS Code editor powered by coder/code-server.
+The VS Code (OSS) icon is Microsoft's Visual Studio Code logo, recolored white on black by Agent-Native.
+Source: BuilderIO/agent-native-desktop, apps/web/src/components/launcher/icons/hosted/code-server.svg at 6053c30aea22.
+Microsoft retains the rights to the logo. The MIT license for the source code does not cover the logo.
+https://code.visualstudio.com/brand
 Unofficial local edition powered by coder/code-server. Visual Studio Code is a trademark of Microsoft Corporation. No affiliation with or endorsement by Microsoft or Coder is implied.
 
 Original examples
