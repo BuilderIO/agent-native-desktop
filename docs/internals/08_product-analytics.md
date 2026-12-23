@@ -153,10 +153,10 @@ visiting hosted web without an authenticated connection does not count as produc
   (`abstain`, `persistent_issue` or `value_mismatch`). No stable identifiers, text or scores
   are included. Keep these estimates separate from confirmed failures.
   `app_action` needs the app tool's own word that something changed: a receipt, or `applied: true`.
-  Reading an app, a refused, unapproved or undone change, and a run that also edited files are
-  skipped. Changes from apps that return no receipt are missed. **This slice is unproven:** the
-  model was tested on Builder chats and made-up tasks, never on real app actions, so report it
-  separately from `file_change`.
+  Reading an app and a refused, unapproved or undone change are skipped, and changes from apps that
+  return no receipt are missed. A run that also edited files counts once, as `file_change`. **This
+  slice is unproven:** the model was tested on Builder chats and made-up tasks, never on real app
+  actions, so report it separately from `file_change`.
   When a build bundles `apps/server/precision-model`, that model decides whether to report and
   the [linear classifier](../../apps/server/src/telemetry/PrecisionReviewClassifier.ts) answers
   only when it cannot. `modelVersion` names whichever scored. The model runs in a low-priority

@@ -598,7 +598,7 @@ describe("PrecisionShadowReview eligibility and marker", () => {
     {
       name: "a file edit beside an app change",
       items: [makeFileChangeItem("fc:1", run1), makeToolItem("t:1", run1, APP_CALL, RECEIPT)],
-      slice: undefined,
+      slice: "file_change",
     },
     {
       name: "a file edit beside a Codex app call",
@@ -606,7 +606,7 @@ describe("PrecisionShadowReview eligibility and marker", () => {
         makeFileChangeItem("fc:1", run1),
         makeToolItem("t:1", run1, "t3-code.agent_native_app_call", { status: "ok" }),
       ],
-      slice: undefined,
+      slice: "file_change",
     },
   ])("puts a run with $name in slice $slice", ({ items, slice }) => {
     const tracker = new PrecisionShadowTracker();

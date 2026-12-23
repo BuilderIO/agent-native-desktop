@@ -30,7 +30,7 @@ import {
 } from "./PrecisionReviewClassifier.ts";
 
 export const PRECISION_SHADOW_EVENT = "desktop.precision_review.shadow" as const;
-/** What the reviewed run did: edited files, or changed something in a Store app without editing any. */
+/** What the reviewed run did. A run that did both counts once, as `file_change`. */
 export type PrecisionShadowSlice = "file_change" | "app_action";
 
 export type PrecisionShadowEventProperties = {
@@ -46,8 +46,8 @@ export interface ShadowItemMetadata {
   readonly nonExecuted: boolean;
   readonly commandFailed?: boolean;
   readonly knownStructuredTool?: boolean;
-  /** Set for the tools that work inside a Store app: whether this call changed something there. */
-  readonly appTool?: "changed" | "unchanged";
+  /** Set when this call changed something in a Store app. */
+  readonly changedApp?: true;
   readonly userInputIntent?: OrchestrationV2UserMessageInputIntent;
 }
 
@@ -86,7 +86,7 @@ const KNOWN_STRUCTURED_OUTCOME_TOOLS: ReadonlySet<string> = new Set([
   "app_set_setting",
 ]);
 
-// Tools that work inside a Store app. A run that also edits files stays excluded from both slices.
+// Tools that work inside a Store app.
 const APP_TOOLS: ReadonlySet<string> = new Set([
   "agent_native_app_call",
   "agent_native_app_open",
@@ -139,9 +139,12 @@ function bareToolName(toolName: string | null): string {
   return (toolName ?? "").trim().replace(/^.*(?:__|\.)/, "");
 }
 
-function appToolState(item: DynamicToolItem): "changed" | "unchanged" | undefined {
-  if (!APP_TOOLS.has(bareToolName(item.toolName))) return undefined;
-  return item.status === "completed" && reportsAppChange(item.output) ? "changed" : "unchanged";
+function changedStoreApp(item: DynamicToolItem): boolean {
+  return (
+    item.status === "completed" &&
+    APP_TOOLS.has(bareToolName(item.toolName)) &&
+    reportsAppChange(item.output)
+  );
 }
 
 /** True only when a completed `file_change` carries an actual non-empty file edit. */
@@ -170,18 +173,6 @@ export function hasActualFileChange(
   return false;
 }
 
-function dynamicToolMetadata(
-  item: DynamicToolItem,
-): Pick<ShadowItemMetadata, "appTool" | "knownStructuredTool"> {
-  const appTool = appToolState(item);
-  return {
-    knownStructuredTool:
-      item.receiptUndone === true ||
-      KNOWN_STRUCTURED_OUTCOME_TOOLS.has(bareToolName(item.toolName)),
-    ...(appTool === undefined ? {} : { appTool }),
-  };
-}
-
 /** Reduces a stored turn item to non-content metadata for the bounded in-memory marker. */
 export function extractShadowItemMetadata(item: OrchestrationV2TurnItem): ShadowItemMetadata {
   return {
@@ -195,7 +186,14 @@ export function extractShadowItemMetadata(item: OrchestrationV2TurnItem): Shadow
             (item.exitCode !== undefined && item.exitCode !== 0),
         }
       : {}),
-    ...(item.type === "dynamic_tool" ? dynamicToolMetadata(item) : {}),
+    ...(item.type === "dynamic_tool"
+      ? {
+          knownStructuredTool:
+            item.receiptUndone === true ||
+            KNOWN_STRUCTURED_OUTCOME_TOOLS.has(bareToolName(item.toolName)),
+          ...(changedStoreApp(item) ? { changedApp: true as const } : {}),
+        }
+      : {}),
     ...(item.type === "user_message" ? { userInputIntent: item.inputIntent } : {}),
   };
 }
@@ -366,7 +364,6 @@ interface OpenShadowRun {
   readonly fileChanges: Map<string, ToolItemState>;
   readonly nonEditTools: Map<string, ToolItemState>;
   readonly rootTurnIds: Set<string>;
-  usedAppTool: boolean;
   changedApp: boolean;
   disqualified: boolean;
 }
@@ -409,7 +406,6 @@ export class PrecisionShadowTracker {
       fileChanges: new Map(),
       nonEditTools: new Map(),
       rootTurnIds: new Set(),
-      usedAppTool: false,
       changedApp: false,
       disqualified: !lifecycleObserved || !input.humanOrigin,
     });
@@ -519,10 +515,7 @@ export class PrecisionShadowTracker {
         entry.disqualified = true;
         return;
       }
-      if (shadow.appTool !== undefined) {
-        entry.usedAppTool = true;
-        if (shadow.appTool === "changed") entry.changedApp = true;
-      }
+      if (shadow.changedApp === true) entry.changedApp = true;
       if (shadow.status === "completed") {
         entry.nonEditTools.set(item.id, "completed");
         return;
@@ -592,7 +585,7 @@ export class PrecisionShadowTracker {
       report.status !== "completed" ||
       report.childrenRunning ||
       entry.rootTurnIds.size !== 1 ||
-      (entry.fileChanges.size === 0 ? !entry.changedApp : entry.usedAppTool)
+      (entry.fileChanges.size === 0 && !entry.changedApp)
     ) {
       return;
     }
@@ -684,8 +677,7 @@ export function extractPriorRunTriple(input: {
   const appChanges =
     slice === "app_action"
       ? records.turnItems.filter(
-          (item): item is DynamicToolItem =>
-            item.type === "dynamic_tool" && appToolState(item) === "changed",
+          (item): item is DynamicToolItem => item.type === "dynamic_tool" && changedStoreApp(item),
         )
       : [];
   if ((slice === "app_action") !== (fileChanges.length === 0)) return null;
