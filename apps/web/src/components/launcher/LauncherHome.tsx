@@ -161,6 +161,7 @@ import {
 import { WorkspaceGet } from "./WorkspaceGet";
 import { useSourceChat } from "./useSourceChat";
 import { hasSource, hasT3, source } from "./sourceClient";
+import { useLiveStoreMods } from "./useLiveStoreMods";
 import { nativeExternalListing } from "./nativeExternalClient";
 
 type Props = {
@@ -793,6 +794,7 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
   const { page: chosenPage, visit } = useLibrary();
   const page = initialPage ?? chosenPage;
   const inStore = page !== "home";
+  useLiveStoreMods(inStore);
   const storeListed = (app: ShellAppEntry) =>
     !isWorkspaceApp(app) || firstPartyStoreApps.has(app.catalogId ?? "");
   const owned = entries.filter(isLauncherApp);

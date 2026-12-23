@@ -69,6 +69,7 @@ import { createEditorBuildTools, EditorPrerequisiteError } from "./EditorBuildTo
 import { createCliApps } from "./CliApps.ts";
 import { createAppUsage } from "./AppUsage.ts";
 import { checkListing, createGitHubApps } from "./GitHubApps.ts";
+import { createLiveSourceMods } from "./LiveSourceMods.ts";
 import { createCommunityApps, slugify, type CommunityTransport } from "./CommunityApps.ts";
 import { createProductionBuilds } from "./ProductionBuild.ts";
 import { createPhoneApps } from "./PhoneApps.ts";
@@ -407,6 +408,7 @@ export const sourceRequest = Schema.Struct({
     "modPublish",
     "modWithdraw",
     "modDirectory",
+    "modRefresh",
     "modDownload",
     "modUrlPreview",
     "githubImport",
@@ -881,9 +883,16 @@ export function createSourceLauncher(
   }
   const presentonRoot = NodePath.join(root, "presenton");
   const presenton = createPresentonRuntime(presentonRoot);
+  const editorModsDir =
+    editorEditionsOptions?.basePatchesDir ??
+    ((id: string) => resolveBundledEditorDir("editor-mods", editorModsName(id)));
+  const liveMods = createLiveSourceMods(NodePath.join(root, "live-mods"), {
+    bundledDir: editorModsDir,
+  });
   const editorEditions = createEditorSourceEditions(NodePath.join(root, "editor-source"), {
+    livePatch: liveMods.patch,
     preparePresenton: (workspace, node) => preparePresenton(workspace, presentonRoot, node),
-    basePatchesDir: (id) => resolveBundledEditorDir("editor-mods", editorModsName(id)),
+    basePatchesDir: editorModsDir,
     bundledStock: (id) => {
       const stock = releaseStock(id);
       if (stock !== undefined) return stock ?? undefined;
@@ -1387,14 +1396,31 @@ export function createSourceLauncher(
         const pinned = spec.reviewedPatchSha256
           ? [{ name: spec.name, description: "", sha256: spec.reviewedPatchSha256 }]
           : [];
+        const builtIn = [...pinned, ...(spec.additionalReviewedPatches ?? [])];
+        const live = (await liveMods.list(spec).catch(() => [])).filter(
+          (mod) => !builtIn.some((patch) => patch.sha256 === mod.sha256),
+        );
         const entries = await Promise.all(
-          [...pinned, ...(spec.additionalReviewedPatches ?? [])].map(async (patch) => ({
+          [...builtIn, ...live].map(async (patch) => ({
             patch,
-            entry: await editorEditions.batchPatch(spec.id, patch.sha256).catch(() => undefined),
+            entry: await editorEditions
+              .batchPatch(spec.id, patch.sha256, "offered" in patch && patch.offered)
+              .catch(() => undefined),
           })),
+        );
+        const installedLive = entries.flatMap(({ patch, entry }) =>
+          "offered" in patch && entry?.installed ? [patch] : [],
         );
         for (const { patch, entry } of entries) {
           if (!entry) continue;
+          if (!entry.installed) {
+            // A withdrawn mod, or one whose app must update first, is not offered.
+            if ("offered" in patch && (!patch.offered || (!patch.downloaded && entry.drift)))
+              continue;
+            // Another version cannot go on top of the installed one. Remove that one first.
+            const id = "offered" in patch ? patch.id : packageForPatch(spec.id, patch.sha256)?.id;
+            if (installedLive.some((mod) => mod.id === id)) continue;
+          }
           const id = spec.id + ":" + patch.sha256;
           result.push({
             appId: spec.id,
@@ -1525,6 +1551,11 @@ export function createSourceLauncher(
     catalog: trustedMods,
     freeBytes,
     prepare: prepareReviewed,
+    download(item, signal) {
+      const spec = editorSourceById(item.appId);
+      if (!spec) throw new Error("Unknown editor.");
+      return liveMods.get(spec, item.id.slice(spec.id.length + 1), signal);
+    },
     async apply(appId, change) {
       if (appId === "t3") {
         const clientDir = await editions.applyReviewed(change);
@@ -1907,6 +1938,7 @@ export function createSourceLauncher(
       case "communityStamp":
       case "teamList":
       case "modDirectory":
+      case "modRefresh":
       case "blenderStatus":
       case "appflowyStatus":
       case "appflowySourceStatus":
@@ -2739,6 +2771,7 @@ export function createSourceLauncher(
       return {
         publicMods: (await modReview.list()).map((row) => ({ ...row, digest: proposalHash(row) })),
       };
+    if (action === "modRefresh") return { modsChanged: await liveMods.refresh() };
     if (action === "modUrlPreview") {
       if (!modUrl) throw new Error("Paste a GitHub link to a mod.");
       return { modUrl: await previewGitHubMod(modUrl) };
