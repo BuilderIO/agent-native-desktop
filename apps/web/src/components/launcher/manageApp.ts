@@ -392,8 +392,8 @@ async function desktop({ action }: Request): Promise<Result> {
   // A successful install quits Desktop, so only a refusal returns here.
   const installed = await installLocalUpdate(
     bridge,
-    report,
     current.state.downloadedVersion ?? undefined,
+    report,
   );
   return {
     status: installed ? "ok" : "failed",

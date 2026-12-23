@@ -142,6 +142,7 @@ interface AttachedTab {
   readonly debuggee: DesktopBrowserTabDebugger;
   readonly report: ReturnType<typeof relayReporter>;
   relay: CdpRelayConnection | null;
+  navigation: number;
   screenshotTurn: object | null;
   /** Each keeps the guest painting while whoever queued it still waits, and focused while `held`. */
   readonly waitingScreenshots: Array<{
@@ -620,19 +621,26 @@ export const make = Effect.gen(function* () {
       owner?: string,
       received?: () => void,
     ) => {
-      // A viewer can leave while its input waits for an earlier pointer or a focus change.
+      const navigation = tab.navigation;
+      // A press can wait for host composition while the document or the requesting session
+      // changes. Its release still belongs to the delivered press, so only presses check the page.
       let queuedPress = false;
-      const beforeDispatch = () => {
+      const press = params["type"] === "mousePressed" || params["type"] === "touchStart";
+      const checkInput = () => {
+        if (annotated(method)) throw new Error(ANNOTATING_MESSAGE);
         if (
           method.startsWith("Input.") &&
-          (tab.relay !== relay || (owner !== undefined && detachedOwners.has(owner)))
+          (tab.relay !== relay ||
+            (press && tab.navigation !== navigation) ||
+            (owner !== undefined && detachedOwners.has(owner)))
         ) {
           if (queuedPress) tab.report?.("rejectedQueuedPresses");
-          throw new Error("The preview input source disconnected.");
+          throw new Error(
+            "The preview changed before it took this input. Check the page before retrying.",
+          );
         }
-        if (annotated(method)) throw new Error(ANNOTATING_MESSAGE);
       };
-      beforeDispatch();
+      checkInput();
       if (sessionId === undefined) {
         const blocked = tab.leave?.state === "blocked" ? tab.leave : null;
         if (blocked && method === "Page.handleJavaScriptDialog") {
@@ -674,7 +682,7 @@ export const make = Effect.gen(function* () {
             params,
             sessionId,
             routeMouse,
-            beforeDispatch,
+            checkInput,
             routeKeys,
           ));
       if (method === "Network.clearBrowserCookies") await cookiesCleared?.();
@@ -887,6 +895,7 @@ export const make = Effect.gen(function* () {
       debuggee,
       report: relayReporter(debuggee.webContents),
       relay: null,
+      navigation: 0,
       screenshotTurn: null,
       waitingScreenshots: [],
       downloadDirectory: null,
@@ -950,7 +959,9 @@ export const make = Effect.gen(function* () {
           tab.leave.state = "blocked";
       },
       onNavigationStarted: (event) => {
-        if (!event.isMainFrame || tab.leave === null) return;
+        if (!event.isMainFrame) return;
+        if (!event.isSameDocument) tab.navigation++;
+        if (tab.leave === null) return;
         if (tab.leave.state === "blocked") {
           if (event.isSameDocument) return;
           tab.relay?.event("Page.javascriptDialogClosed", { result: true, userInput: "" }, "");
@@ -963,6 +974,8 @@ export const make = Effect.gen(function* () {
         // Before the next screenshot starts, so its own holds survive.
         tab.capturing.clear();
         dropFocusHolds(tab);
+        // A press taken after the navigation started still aimed at the document it replaced.
+        tab.navigation++;
         if (tab.screenshotTurn !== null) nextScreenshot(tab);
       },
       stopWaiting: null,
