@@ -12004,11 +12004,7 @@
   "5cfe84c84ebab779": ["Se connecter à ", ["environment"]],
   "847a9bad1aea0202": "Connecter un Mac",
   "e1cdc6dc6cf969d1": "Coller le lien",
-  "063bcb497a48e505": [
-    "Créez un code d’appairage sur ",
-    ["environment"],
-    ", dans ses Paramètres → Partage et accès ou avec `t3 auth pairing create`, puis saisissez-le ici."
-  ],
+  "fe6826d61a87f949": "Sur votre Mac, ouvrez Paramètres → Partage et accès → Pair mobile (QR).",
   "bd1a0d4b7f1a6eee": "Appuyer pour scanner",
   "230a7de3117292db": "Ou utilisez le relais géré",
   "5883004554464d02": "Fermer les environnements",

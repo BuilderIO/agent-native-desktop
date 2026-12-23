@@ -11753,11 +11753,7 @@
   "5cfe84c84ebab779": ["Connect to ", ["environment"]],
   "847a9bad1aea0202": "Connect Mac",
   "e1cdc6dc6cf969d1": "Paste link",
-  "063bcb497a48e505": [
-    "Create a pairing code on ",
-    ["environment"],
-    ", in its Settings → Sharing & access or with `t3 auth pairing create`, and enter it here."
-  ],
+  "fe6826d61a87f949": "On your Mac, open Settings → Sharing & access → Pair mobile (QR).",
   "bd1a0d4b7f1a6eee": "Tap to scan QR",
   "230a7de3117292db": "Or use the managed relay",
   "5883004554464d02": "Close environments",

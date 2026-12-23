@@ -11253,10 +11253,7 @@
   "5cfe84c84ebab779": [["environment"], "에 연결"],
   "847a9bad1aea0202": "Mac 연결",
   "e1cdc6dc6cf969d1": "링크 붙여넣기",
-  "063bcb497a48e505": [
-    ["environment"],
-    "의 설정 → 공유 및 액세스에서 또는 `t3 auth pairing create`로 페어링 코드를 만든 다음 여기에 입력하세요."
-  ],
+  "fe6826d61a87f949": "Mac에서 설정 → 공유 및 액세스 → Pair mobile (QR)을 여세요.",
   "bd1a0d4b7f1a6eee": "탭하여 QR 스캔",
   "230a7de3117292db": "또는 관리형 릴레이 사용",
   "5883004554464d02": "환경 닫기",

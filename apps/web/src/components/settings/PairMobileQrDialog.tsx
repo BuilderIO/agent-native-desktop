@@ -247,9 +247,11 @@ function PairMobileQrDialogBody({
             <T>Pair Mobile</T>
           </span>
         </DialogTitle>
-        <DialogDescription>
-          <T>On your phone, tap Add, then Connect Mac.</T>
-        </DialogDescription>
+        {!paired ? (
+          <DialogDescription>
+            <T>On your phone, tap Add, then Connect Mac.</T>
+          </DialogDescription>
+        ) : null}
       </DialogHeader>
       <DialogPanel>
         <div className="flex flex-col items-center gap-4">

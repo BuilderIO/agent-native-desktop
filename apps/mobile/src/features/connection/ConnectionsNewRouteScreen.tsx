@@ -363,18 +363,14 @@ function PairingForm({
                 }}
               />
             </View>
-            <Text
-              accessibilityLiveRegion="polite"
-              className={cn(
-                "px-4 text-sm leading-normal",
-                pairingConnectionError ? "text-danger-foreground" : "text-foreground-muted",
-              )}
-            >
-              {pairingConnectionError ??
-                (linked
-                  ? gt`Create a pairing code on ${{ environment: linked.label }}, in its Settings → Sharing & access or with \`t3 auth pairing create\`, and enter it here.`
-                  : gt`For machines on your local network or tailnet. The machine keeps its own provider credentials.`)}
-            </Text>
+            {pairingConnectionError ? (
+              <Text
+                accessibilityLiveRegion="polite"
+                className="px-4 text-sm leading-normal text-danger-foreground"
+              >
+                {pairingConnectionError}
+              </Text>
+            ) : null}
           </View>
 
           {account === "signed-in" ? <T3ConnectSection /> : null}
@@ -398,7 +394,7 @@ function PairingScanCard(props: {
 }) {
   const gt = useGT();
   const light = useAppearancePreferences().themeAppearance === "light";
-  const hint = gt`On desktop, open Sharing & access or run ${{ command: "t3 pair" }}.`;
+  const hint = gt`On your Mac, open Settings → Sharing & access → Pair mobile (QR).`;
   if (props.compact && !props.cameraActive) {
     return (
       <View className="overflow-hidden rounded-[26px] border-continuous">
@@ -421,7 +417,7 @@ function PairingScanCard(props: {
         "overflow-hidden rounded-[26px] border-continuous",
         light ? "bg-white" : "bg-black",
       )}
-      style={{ height: SCAN_CARD_HEIGHT }}
+      style={{ minHeight: SCAN_CARD_HEIGHT }}
     >
       <Svg accessibilityElementsHidden height="100%" style={StyleSheet.absoluteFill} width="100%">
         <Defs>
@@ -453,8 +449,8 @@ function PairingScanCard(props: {
 
       <View
         pointerEvents="none"
-        className="absolute inset-x-0 items-center gap-3.5"
-        style={{ top: SCAN_RETICLE_TOP }}
+        className="items-center gap-3.5 px-4 pb-4"
+        style={{ paddingTop: SCAN_RETICLE_TOP }}
       >
         <View
           className={cn(
