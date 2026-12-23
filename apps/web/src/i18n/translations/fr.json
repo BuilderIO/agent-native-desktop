@@ -114,6 +114,7 @@
   "ee478f4526b4ca8f": "Fil",
   "e059497cb4d3306a": ["Fil sur ", ["machine"]],
   "921d084f1108785b": "Machine",
+  "d168aa43f84324d6": "Vérifier le projet et la branche de base",
   "246f4ced8ab2303e": "Récupérer la branche de base",
   "3086508951da85a5": "Extraire les fichiers",
   "fcf990eb937638a9": "Initialiser les sous-modules",
@@ -6837,9 +6838,9 @@
   "f438670e424867a6": "Échec de la copie du chemin",
   "715bb3406a22f84d": "Chaque dépôt part de sa propre branche par défaut",
   "5b971ee9c0fee782": ["Les dépôts partent de ", ["branch"], " lorsqu’ils l’ont"],
-  "094778b30d68d027": "Chaque modèle démarre dans son propre worktree.",
   "a1ebe663f55465b5": "Exécuter sur",
   "3ee53199085cd423": ["Contexte d’exécution : ", ["context"]],
+  "094778b30d68d027": "Chaque modèle démarre dans son propre worktree.",
   "e7fa4b36cd271dda": "Répartition automatique",
   "0835c108d19201de": "Exécuter sur",
   "b969a1b480d68ad4": "Espace de travail",
@@ -7106,6 +7107,7 @@
   "518bcedca1107e81": "Épingler le projet",
   "48ac658eee08010e": "Paramètres du projet",
   "7bb1f03cc97c271a": "Échec de l’ajout du projet",
+  "49bebc42afdc9546": "Le nom de ce dossier se termine par un caractère d’espacement, que les chemins de projet ne peuvent pas conserver. Renommez le dossier, puis sélectionnez-le de nouveau.",
   "26e917e1e9996511": "Les chemins de style Windows ne sont pris en charge que sous Windows.",
   "2f2d2f8df1924538": "Les chemins relatifs nécessitent un projet actif.",
   "d147f1131d17866e": "Échec du désarchivage du projet",
@@ -9090,6 +9092,8 @@
   "4e4aef4304d3d46b": "Revenir à la fenêtre principale",
   "fdce7a834dd0dc4e": "Détacher dans une fenêtre",
   "4412f47232ce48f8": "Transférer",
+  "3e8600bbd366d3b6": "Copier le lien",
+  "dbffeb94bb6f66bb": "Copier autre chose",
   "232e5d23fb153493": "Archiver",
   "3929694003d683ca": "Supprimer…",
   "22cdd22bba830acc": "Supprimer",
@@ -10380,6 +10384,9 @@
   "a8175464e9a87042": "Plus d’options d’approbation",
   "6c11f1262e9345cf": "Afficher la question et ses options",
   "8d81f55316b149aa": "Masquer la question et ses options",
+  "4664bc74668eba7f": "Question",
+  "495fcf43280549d1": [["provider"], " attend une réponse"],
+  "f2491d1cd8ba6272": "L’agent attend une réponse",
   "2b5e43938bc6c7cf": "Ignorer la question sans répondre",
   "22fd06b218d9da8a": "Envoi...",
   "90fb00d7799dd2a1": "Envoyer",
@@ -10558,12 +10565,12 @@
   "51e0f242bd644054": "Aperçu vidéo agrandi",
   "3ec8b826fe5d5456": "Aperçu d’image agrandi",
   "d9a3a57899d29e65": "Annuler le dessin",
+  "5e042a9c692125e7": "Média précédent",
+  "99a118d99dd0626c": "Dessiner sur l'image",
   "10f12314e3757c24": "Fermer l’aperçu vidéo",
   "1b151e9e571d226f": "Fermer l’aperçu d’image",
-  "5e042a9c692125e7": "Média précédent",
   "ee904ce2d9eb12e8": "Impossible de charger cette image.",
   "66641d0669ac2b37": "Image indisponible. Le fichier a peut-être été déplacé ou supprimé.",
-  "99a118d99dd0626c": "Dessiner sur l'image",
   "2b36dc7c5be8ad4e": "Média suivant",
   "49e543f73bb88d18": "Reconnectez-vous à cet environnement et ouvrez à nouveau le média.",
   "d6b607cda6d4b09c": "L’environnement a renvoyé une URL de média non valide.",
@@ -10571,8 +10578,8 @@
   "87d0ae0723ba75d1": "Voici tout ce qui quitte votre machine. Rien n'est envoyé tant que vous ne cliquez pas sur Envoyer.",
   "bf19826f81484328": "Inclure la conversation",
   "ddb7e6f8ce99e657": "Seule une personne autorisée à exécuter des agents sur cette machine peut l'envoyer ou le refuser.",
-  "03c1eb603c112f47": "Ne pas envoyer",
   "653405e4ed498d9f": "Envoyer",
+  "03c1eb603c112f47": "Ne pas envoyer",
   "f983c86e40757526": ["Ligne ", ["lineStart"]],
   "a2d36524ccd2b5fb": ["Lignes ", ["lineStart"], "–", ["lineEnd"]],
   "f63fb71a692af97e": "Contenu du fichier",
@@ -10630,9 +10637,9 @@
   "f857fb59247dda45": "Déplacer ce fil vers une autre machine ?",
   "1ad453f8658db1fe": "Il se déplace avec sa conversation et son code, modifications non validées comprises. Cette copie passe en lecture seule.",
   "6b2743e5e1d65c18": "Seule une personne autorisée à exécuter des agents sur cette machine peut le déplacer ou refuser.",
-  "21d0ab2cb7685f9c": "Pas maintenant",
   "599ad83173ef7607": "Déplacer",
   "8d565e4ae2a09706": "Lier et déplacer",
+  "21d0ab2cb7685f9c": "Pas maintenant",
   "7a8be2a02eeeb420": ["Aperçu agrandi de ", ["title"]],
   "d14a69aabac45068": "Zoom arrière",
   "f4dee37d2c7da429": "Réinitialiser le zoom",
@@ -11526,6 +11533,8 @@
   "552e139c0166cffe": "Dans le rythme",
   "e9a32d3bc6c4b17d": "En dessous du rythme",
   "0424f7ef1bbd30f8": "Limites",
+  "1d28859f957f9a4b": "Utilisé",
+  "b542cf2e60ab1a0a": "Restant",
   "4dd4656ecbf1e048": "Configurer",
   "f70dcd91536eb023": "Fenêtre de contexte",
   "000eb0d8ff801e9b": "Contexte",
@@ -11537,16 +11546,16 @@
   "f706aecb14cff5d5": ["Entrée : ", ["tokens"], ", ", ["cached"], " en cache"],
   "4dfea773d58f15a8": ["Entrée : ", ["tokens"]],
   "a9de1f058a7e1f55": ["Sortie : ", ["tokens"]],
-  "95937b8d260b6a03": [["timeLeft"], " % de la fenêtre restant"],
-  "faee49a94a7f52f7": ["Réinitialisation dans ", ["duration"], " · ", ["time"]],
-  "97e259062514b692": [["left"], " % restant"],
-  "ce5c14971ba74aae": [["label"], " : ", ["used"], " % utilisé"],
-  "b2623d5adf5b4887": [["label"], " : ", ["left"], " % restant"],
   "8e3bdf76bd97ef90": "Comptes connectés",
+  "95937b8d260b6a03": [["timeLeft"], " % de la fenêtre restant"],
   "f6729ad1815600e9": ["+", ["percent"], " % dans ", ["duration"], " · ", ["time"]],
+  "faee49a94a7f52f7": ["Réinitialisation dans ", ["duration"], " · ", ["time"]],
   "cc79e9adf707d227": ["Depuis ", ["sources"]],
   "ca834f7ebabb9f37": [["label"], " : ", ["used"], " % utilisé sur ", ["accounts"], " comptes"],
+  "ce5c14971ba74aae": [["label"], " : ", ["used"], " % utilisé"],
   "bdcef6cf8a531442": [["label"], " : ", ["left"], " % restants sur ", ["accounts"], " comptes"],
+  "b2623d5adf5b4887": [["label"], " : ", ["left"], " % restant"],
+  "97e259062514b692": [["left"], " % restant"],
   "fb9a968239b0bfc2": [["label"], " : ", ["value"]],
   "3484ce88f43275a5": "L’API Presse-papiers n’est pas disponible pour copier la demande à l’administrateur.",
   "2009fe299751c846": "Impossible de copier la demande à l’administrateur dans le presse-papiers.",
@@ -12144,6 +12153,7 @@
   "c9be494877701d18": "Configuration du worktree annulée",
   "0064c9cb5e658322": "ignorée",
   "b45e82f739d3d83f": "Configuration du worktree",
+  "80d58a3fd4e4212a": "Projet",
   "8747248ce40d33be": "Branche",
   "6769d95831ddd2d2": "Base",
   "8a26eab2f53bfc4e": "Chemin",
@@ -14540,7 +14550,6 @@
   "a975c5abe737b109": "Hide app pane",
   "aad799ddb3be5d22": "URL copiée",
   "a648ff3ea5ccb1f3": "Copie impossible",
-  "3e8600bbd366d3b6": "Copier le lien",
   "8bf2eb80feacb72c": "Uninstall…",
   "719a7d9394b6f56f": "Could not load the listing.",
   "96ca6837803d0b34": "Could not reopen this app. Try again from My Apps.",
@@ -16568,8 +16577,8 @@
   "7bc6e64273d2c380": "Could not open the sign-in page. Please try opening it again.",
   "bbbee19af41b8c55": "Sign-in did not finish. Please try again.",
   "11b9351c6eb9d4a1": "Could not start sign-in. Please try again.",
-  "145fae0ae3551d20": "Could not start the download. Please try again.",
   "dcb43a0140f05707": "Could not finish downloading. Please try again.",
+  "145fae0ae3551d20": "Could not start the download. Please try again.",
   "8f131ac54561cf52": "Could not check Claude Code. Check your connection and try again.",
   "fa1e05252b7c6863": "Claude Code still needs an update. Please try again.",
   "03ad2c6a854a5976": "This account cannot be connected here right now.",
@@ -17991,6 +18000,12 @@
   "4b06ecc433d44388": "Aucune personne ayant accès ne correspond.",
   "5b111d965d62ac52": "Impossible de lire la liste des personnes ayant accès.",
   "6f3a7b3922cc79e5": "Déjà sollicité",
+  "f123603fdca4349c": "Vérifications en échec",
+  "f73f0112ae73e143": "Votre revue",
+  "a96d64f451f486ff": "Vérifications en cours",
+  "c4da46c1c7f9360f": "Revue requise",
+  "8bab2d861adc005b": "Prête à fusionner",
+  "6b283ade3bc91978": "Vérifications réussies",
   "3625557b4fc8ba68": "Trouvé dans la description",
   "ad822604a0059e71": "trouvé dans la description",
   "e11c623ba869d152": "Aucune méthode de fusion n’est disponible pour ce dépôt.",
@@ -18602,6 +18617,34 @@
   "4b45e056cfaefaf6": "Écarter du fil",
   "5f029a6440de2840": "Éléments associés indisponibles",
   "f4c3f09d10b451b3": "L’environnement du fil n’est pas disponible.",
+  "d2645d42c8609ac7": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " associée"],
+        "other": [["count"], " associées"]
+      }
+    ]
+  ],
+  "5b244ccb8a5d771e": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " ouverte"],
+        "other": [["count"], " ouvertes"]
+      }
+    ]
+  ],
+  "a3d03da7c8b9912e": [
+    "associée",
+    " ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
   "106c1bf3308a8c33": "Surveillance : l’agent se réveille quand les checks se terminent, que quelqu’un commente ou que la branche entre en conflit",
   "15a560968264b0ed": "Ouvrir",
   "a4e0e1e0bad3dcd8": "Aucune pull request associée",
@@ -20576,9 +20619,9 @@
   "71a539c9aca0e0b6": "Export diagnostics",
   "f7c8ab4712a1eb94": "Save one .zip with app and system details and recent logs, with tokens and emails removed, to send to the team. Chats, files and sign-in data are never included.",
   "d6eb499a08ce5196": "Export…",
+  "6a328224de0502b9": "par défaut",
   "66900542779613c5": ["« ", ["font"], " » n’est pas à chasse fixe"],
   "dda62607690bac8e": "Le code et le terminal nécessitent une police à chasse fixe, la police actuelle a donc été conservée.",
-  "6a328224de0502b9": "par défaut",
   "3a6db4ed8fb7bb53": "Rechercher des polices…",
   "ea08337bcadd35b4": "Aucune police trouvée.",
   "552e844450a93349": "Aucune donnée de profil de navigateur à effacer.",
@@ -20862,6 +20905,7 @@
   "7ec0b13f9ec978d0": "Agents send no feedback.",
   "95af9392e4459701": "When you ask, agents show you a short report about Agent-Native and send it if you approve.",
   "dee8ecd54189f811": "Agents also report Agent-Native problems they hit on their own, such as an Agent-Native tool that failed.",
+  "7fb7ec3e37bcad13": "Impossible d’enregistrer. Réessayez.",
   "9d32746c0e493ffb": "Bêta",
   "1a059bb0ecfbb154": "Automatic follows your provider. Styles only change how chat looks.",
   "81323f6453b6b6ad": "A full-window browser with the agent beside it. Open it from the sidebar or with its keyboard shortcut, and the agent can see and use the pages you have open.",
@@ -20901,6 +20945,11 @@
   "f7d893a2575e5231": "Let agents see and control apps on this Mac. Each thread asks first, and Stop ends it.",
   "c883c4e2a030429c": "Les machines sélectionnées utilisent des modes de retour des agents différents.",
   "81db114dcfa23e26": "Retours des agents",
+  "6a1d62b29c4562f0": "Les fonctionnalités Labs ne sont pas stables",
+  "d35a2f7b216acf35": "Tout ce qui se trouve dans Labs est encore en cours de développement. Ces fonctionnalités peuvent changer, cesser de fonctionner ou disparaître à chaque mise à jour, et certaines agissent sur vos fils et vos machines.",
+  "66825eec862c9c1c": "N’activez que ce que vous voulez essayer. Vous pourrez les désactiver ici plus tard.",
+  "454bb336dd9f898e": "Retour",
+  "0cba1f5dd57f69fe": "J’ai compris",
   "3a7cfdfff3a0fd5b": [
     "Connect hosted or local workspaces, add their apps to the sidebar, and manage them in",
     " ",
@@ -22841,7 +22890,7 @@
   ],
   "44f51fcca43e5273": "Connect ChatGPT, Claude, or Builder.",
   "4caaafb5bd6e5556": "Mentions légales",
-  "dac796e1b43704cf": "How we handle your data, including the anonymous usage data Agent-Native collects.",
+  "9a3c05d54214fb45": "How we handle your data, including the usage data Agent-Native collects.",
   "839480a750be0623": ["Comment nous traitons vos données. ", ["telemetryOff"]],
   "8aa82c7cb62d5376": "Notices for dependencies, assets, and optional tools used by Agent-Native.",
   "e39a57514be028e9": "Consulter",
@@ -23823,7 +23872,6 @@
   "bd4222786f070821": "Supprime les captures du navigateur enregistrées après ce nombre de jours. Les liens vers les anciennes captures ne s’ouvriront plus.",
   "2c7c50c2fa083703": "Supprimer les anciens journaux archivés",
   "9b4cb2120752a649": "Supprime les fichiers journaux archivés inactifs après ce nombre de jours. Les journaux actuels sont conservés.",
-  "80d58a3fd4e4212a": "Projet",
   "de770505be25f1ff": "Dossier",
   "ada7b9a4d96959d2": "Fil",
   "3c0300c97b7abfeb": [
@@ -25701,8 +25749,6 @@
   "41f3328940bf1211": ["Compte ", ["initials"]],
   "21fbd82ecb2862c7": "Forfait",
   "542b6cc324265cb6": "Via",
-  "1d28859f957f9a4b": "Utilisé",
-  "b542cf2e60ab1a0a": "Restant",
   "d842db45f35ec58e": "Réinitialisation",
   "e686e0ac1986b577": "Rythme régulier",
   "4817dcff4ca87b3a": [["elapsed"], " % utilisé à ce stade"],
@@ -26675,51 +26721,5 @@
   "2cdef78f606c87de": "Could not update voice settings.",
   "a68b0a279e521762": "Loading voice settings…",
   "05121e11e921087c": "Sign in to a Voice workspace to change settings.",
-  "cf8cde4493404d55": "Voice setup",
-  "d168aa43f84324d6": "Vérifier le projet et la branche de base",
-  "49bebc42afdc9546": "Le nom de ce dossier se termine par un caractère d’espacement, que les chemins de projet ne peuvent pas conserver. Renommez le dossier, puis sélectionnez-le de nouveau.",
-  "4664bc74668eba7f": "Question",
-  "495fcf43280549d1": [["provider"], " attend une réponse"],
-  "f2491d1cd8ba6272": "L’agent attend une réponse",
-  "a3d03da7c8b9912e": [
-    "associée",
-    " ",
-    {
-      "i": 1,
-      "v": "v"
-    }
-  ],
-  "d2645d42c8609ac7": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " associée"],
-        "other": [["count"], " associées"]
-      }
-    ]
-  ],
-  "5b244ccb8a5d771e": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " ouverte"],
-        "other": [["count"], " ouvertes"]
-      }
-    ]
-  ],
-  "dbffeb94bb6f66bb": "Copier autre chose",
-  "f123603fdca4349c": "Vérifications en échec",
-  "f73f0112ae73e143": "Votre revue",
-  "a96d64f451f486ff": "Vérifications en cours",
-  "c4da46c1c7f9360f": "Revue requise",
-  "8bab2d861adc005b": "Prête à fusionner",
-  "6b283ade3bc91978": "Vérifications réussies",
-  "6a1d62b29c4562f0": "Les fonctionnalités Labs ne sont pas stables",
-  "d35a2f7b216acf35": "Tout ce qui se trouve dans Labs est encore en cours de développement. Ces fonctionnalités peuvent changer, cesser de fonctionner ou disparaître à chaque mise à jour, et certaines agissent sur vos fils et vos machines.",
-  "66825eec862c9c1c": "N’activez que ce que vous voulez essayer. Vous pourrez les désactiver ici plus tard.",
-  "454bb336dd9f898e": "Retour",
-  "0cba1f5dd57f69fe": "J’ai compris",
-  "7fb7ec3e37bcad13": "Impossible d’enregistrer. Réessayez."
+  "cf8cde4493404d55": "Voice setup"
 }

@@ -114,6 +114,7 @@
   "ee478f4526b4ca8f": "会话",
   "e059497cb4d3306a": [["machine"], " 上的会话"],
   "921d084f1108785b": "机器",
+  "d168aa43f84324d6": "检查项目和基准分支",
   "246f4ced8ab2303e": "获取基准分支",
   "3086508951da85a5": "检出文件",
   "fcf990eb937638a9": "初始化子模块",
@@ -6197,9 +6198,9 @@
   "f438670e424867a6": "复制路径失败",
   "715bb3406a22f84d": "每个仓库从各自的默认分支开始",
   "5b971ee9c0fee782": ["仓库中有 ", ["branch"], " 时从该分支开始"],
-  "094778b30d68d027": "每个模型都会在各自的工作树中启动。",
   "a1ebe663f55465b5": "运行于",
   "3ee53199085cd423": ["运行上下文：", ["context"]],
+  "094778b30d68d027": "每个模型都会在各自的工作树中启动。",
   "e7fa4b36cd271dda": "自动分配",
   "0835c108d19201de": "运行于",
   "b969a1b480d68ad4": "工作区",
@@ -6457,6 +6458,7 @@
   "518bcedca1107e81": "置顶项目",
   "48ac658eee08010e": "项目设置",
   "7bb1f03cc97c271a": "添加项目失败",
+  "49bebc42afdc9546": "文件夹名称末尾有空白字符，项目路径无法保留这些字符。请重命名文件夹后重新选择。",
   "26e917e1e9996511": "仅 Windows 支持 Windows 风格路径。",
   "2f2d2f8df1924538": "相对路径需要先有活动项目。",
   "d147f1131d17866e": "无法取消归档项目",
@@ -8316,6 +8318,8 @@
   "4e4aef4304d3d46b": "返回主窗口",
   "fdce7a834dd0dc4e": "弹出到独立窗口",
   "4412f47232ce48f8": "移交",
+  "3e8600bbd366d3b6": "复制链接",
+  "dbffeb94bb6f66bb": "复制其他",
   "232e5d23fb153493": "归档",
   "3929694003d683ca": "删除…",
   "22cdd22bba830acc": "删除",
@@ -9545,6 +9549,9 @@
   "a8175464e9a87042": "更多审批选项",
   "6c11f1262e9345cf": "显示问题及其选项",
   "8d81f55316b149aa": "隐藏问题及其选项",
+  "4664bc74668eba7f": "问题",
+  "495fcf43280549d1": [["provider"], " 需要你回答"],
+  "f2491d1cd8ba6272": "智能体需要你回答",
   "2b5e43938bc6c7cf": "不回答并关闭问题",
   "22fd06b218d9da8a": "正在提交…",
   "90fb00d7799dd2a1": "提交",
@@ -9697,12 +9704,12 @@
   "51e0f242bd644054": "展开的视频预览",
   "3ec8b826fe5d5456": "展开的图片预览",
   "d9a3a57899d29e65": "取消绘制",
+  "5e042a9c692125e7": "上一个媒体",
+  "99a118d99dd0626c": "在图片上绘制",
   "10f12314e3757c24": "关闭视频预览",
   "1b151e9e571d226f": "关闭图片预览",
-  "5e042a9c692125e7": "上一个媒体",
   "ee904ce2d9eb12e8": "这张图片无法加载。",
   "66641d0669ac2b37": "图片不可用，文件可能已被移动或删除。",
-  "99a118d99dd0626c": "在图片上绘制",
   "2b36dc7c5be8ad4e": "下一个媒体",
   "49e543f73bb88d18": "请重新连接这个环境，然后再打开媒体。",
   "d6b607cda6d4b09c": "环境返回了无效的媒体 URL。",
@@ -9710,8 +9717,8 @@
   "87d0ae0723ba75d1": "只有这些内容会从你的机器发送出去。点击“发送”前，不会发送任何内容。",
   "bf19826f81484328": "包含对话",
   "ddb7e6f8ce99e657": "只有能在这台机器上运行智能体的人，才能发送或拒绝这份报告。",
-  "03c1eb603c112f47": "不发送",
   "653405e4ed498d9f": "发送",
+  "03c1eb603c112f47": "不发送",
   "f983c86e40757526": ["第 ", ["lineStart"], " 行"],
   "a2d36524ccd2b5fb": ["第 ", ["lineStart"], "–", ["lineEnd"], " 行"],
   "f63fb71a692af97e": "文件内容",
@@ -9767,9 +9774,9 @@
   "f857fb59247dda45": "将此会话移动到另一台机器？",
   "1ad453f8658db1fe": "它会连同对话和代码一起移动，包括未提交的更改。此副本将变为只读。",
   "6b2743e5e1d65c18": "只有能在这台机器上运行智能体的人，才能移动此会话或拒绝。",
-  "21d0ab2cb7685f9c": "暂不",
   "599ad83173ef7607": "移动",
   "8d565e4ae2a09706": "关联并移动",
+  "21d0ab2cb7685f9c": "暂不",
   "7a8be2a02eeeb420": ["展开的 ", ["title"], " 预览"],
   "d14a69aabac45068": "缩小",
   "f4dee37d2c7da429": "重置缩放",
@@ -10619,6 +10626,8 @@
   "552e139c0166cffe": "用量消耗适中",
   "e9a32d3bc6c4b17d": "用量消耗偏慢",
   "0424f7ef1bbd30f8": "限制",
+  "1d28859f957f9a4b": "已用",
+  "b542cf2e60ab1a0a": "剩余",
   "4dd4656ecbf1e048": "设置",
   "f70dcd91536eb023": "上下文窗口",
   "000eb0d8ff801e9b": "上下文",
@@ -10630,16 +10639,16 @@
   "f706aecb14cff5d5": ["输入：", ["tokens"], ", ", ["cached"], " 已缓存"],
   "4dfea773d58f15a8": ["输入：", ["tokens"]],
   "a9de1f058a7e1f55": ["输出：", ["tokens"]],
-  "95937b8d260b6a03": ["窗口剩余 ", ["timeLeft"], "%"],
-  "faee49a94a7f52f7": [["duration"], " 后重置 · ", ["time"]],
-  "97e259062514b692": ["剩余 ", ["left"], "%"],
-  "ce5c14971ba74aae": [["label"], "：已用 ", ["used"], "%"],
-  "b2623d5adf5b4887": [["label"], "：剩余 ", ["left"], "%"],
   "8e3bdf76bd97ef90": "已登录的账号",
+  "95937b8d260b6a03": ["窗口剩余 ", ["timeLeft"], "%"],
   "f6729ad1815600e9": [["duration"], "后 +", ["percent"], "% · ", ["time"]],
+  "faee49a94a7f52f7": [["duration"], " 后重置 · ", ["time"]],
   "cc79e9adf707d227": ["来自 ", ["sources"]],
   "ca834f7ebabb9f37": [["label"], "：", ["accounts"], " 个账号共已用 ", ["used"], "%"],
+  "ce5c14971ba74aae": [["label"], "：已用 ", ["used"], "%"],
   "bdcef6cf8a531442": [["label"], "：", ["accounts"], " 个账号共剩余 ", ["left"], "%"],
+  "b2623d5adf5b4887": [["label"], "：剩余 ", ["left"], "%"],
+  "97e259062514b692": ["剩余 ", ["left"], "%"],
   "fb9a968239b0bfc2": [["label"], "：", ["value"]],
   "3484ce88f43275a5": "复制管理员请求时剪贴板 API 不可用。",
   "2009fe299751c846": "无法将管理员请求复制到剪贴板。",
@@ -11223,6 +11232,7 @@
   "c9be494877701d18": "工作树设置已取消",
   "0064c9cb5e658322": "已跳过",
   "b45e82f739d3d83f": "工作树设置",
+  "80d58a3fd4e4212a": "项目",
   "8747248ce40d33be": "分支",
   "6769d95831ddd2d2": "基准",
   "8a26eab2f53bfc4e": "路径",
@@ -13506,7 +13516,6 @@
   "a975c5abe737b109": "Hide app pane",
   "aad799ddb3be5d22": "已复制 URL",
   "a648ff3ea5ccb1f3": "无法复制",
-  "3e8600bbd366d3b6": "复制链接",
   "8bf2eb80feacb72c": "Uninstall…",
   "719a7d9394b6f56f": "Could not load the listing.",
   "96ca6837803d0b34": "Could not reopen this app. Try again from My Apps.",
@@ -15519,8 +15528,8 @@
   "7bc6e64273d2c380": "Could not open the sign-in page. Please try opening it again.",
   "bbbee19af41b8c55": "Sign-in did not finish. Please try again.",
   "11b9351c6eb9d4a1": "Could not start sign-in. Please try again.",
-  "145fae0ae3551d20": "Could not start the download. Please try again.",
   "dcb43a0140f05707": "Could not finish downloading. Please try again.",
+  "145fae0ae3551d20": "Could not start the download. Please try again.",
   "8f131ac54561cf52": "Could not check Claude Code. Check your connection and try again.",
   "fa1e05252b7c6863": "Claude Code still needs an update. Please try again.",
   "03ad2c6a854a5976": "This account cannot be connected here right now.",
@@ -16916,6 +16925,12 @@
   "4b06ecc433d44388": "没有匹配的有权访问此仓库的人员。",
   "5b111d965d62ac52": "无法读取有访问权限的人员。",
   "6f3a7b3922cc79e5": "已请求",
+  "f123603fdca4349c": "检查失败",
+  "f73f0112ae73e143": "你的审查",
+  "a96d64f451f486ff": "检查运行中",
+  "c4da46c1c7f9360f": "需要审查",
+  "8bab2d861adc005b": "可以合并",
+  "6b283ade3bc91978": "检查通过",
   "3625557b4fc8ba68": "在描述中匹配到",
   "ad822604a0059e71": "在描述中匹配到",
   "e11c623ba869d152": "此仓库没有可用的合并方式。",
@@ -17439,6 +17454,32 @@
   "4b45e056cfaefaf6": "从会话中忽略",
   "5f029a6440de2840": "已关联项不可用",
   "f4c3f09d10b451b3": "此会话的环境不可用。",
+  "d2645d42c8609ac7": [
+    [
+      "count",
+      "plural",
+      {
+        "other": ["已关联 ", ["count"], " 个"]
+      }
+    ]
+  ],
+  "5b244ccb8a5d771e": [
+    [
+      "count",
+      "plural",
+      {
+        "other": [["count"], " 个开放"]
+      }
+    ]
+  ],
+  "a3d03da7c8b9912e": [
+    "关联于",
+    " ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
   "106c1bf3308a8c33": "关注中：检查完成、有人评论或分支出现冲突时，智能体会被唤醒",
   "15a560968264b0ed": "打开",
   "a4e0e1e0bad3dcd8": "没有已关联的 PR",
@@ -19291,9 +19332,9 @@
   "71a539c9aca0e0b6": "Export diagnostics",
   "f7c8ab4712a1eb94": "Save one .zip with app and system details and recent logs, with tokens and emails removed, to send to the team. Chats, files and sign-in data are never included.",
   "d6eb499a08ce5196": "Export…",
+  "6a328224de0502b9": "默认",
   "66900542779613c5": ["“", ["font"], "”不是等宽字体"],
   "dda62607690bac8e": "代码和终端需要等宽字体，已保留当前字体。",
-  "6a328224de0502b9": "默认",
   "3a6db4ed8fb7bb53": "搜索字体…",
   "ea08337bcadd35b4": "未找到字体。",
   "552e844450a93349": "无法清除浏览器配置数据。",
@@ -19577,6 +19618,7 @@
   "7ec0b13f9ec978d0": "Agents send no feedback.",
   "95af9392e4459701": "When you ask, agents show you a short report about Agent-Native and send it if you approve.",
   "dee8ecd54189f811": "Agents also report Agent-Native problems they hit on their own, such as an Agent-Native tool that failed.",
+  "7fb7ec3e37bcad13": "无法保存，请重试。",
   "9d32746c0e493ffb": "测试版",
   "1a059bb0ecfbb154": "Automatic follows your provider. Styles only change how chat looks.",
   "81323f6453b6b6ad": "A full-window browser with the agent beside it. Open it from the sidebar or with its keyboard shortcut, and the agent can see and use the pages you have open.",
@@ -19616,6 +19658,11 @@
   "f7d893a2575e5231": "Let agents see and control apps on this Mac. Each thread asks first, and Stop ends it.",
   "c883c4e2a030429c": "所选机器使用的智能体反馈模式不同。",
   "81db114dcfa23e26": "智能体反馈",
+  "6a1d62b29c4562f0": "Labs 功能尚不稳定",
+  "d35a2f7b216acf35": "Labs 中的所有功能仍在开发中。这些功能可能在任何更新中发生变化、出现故障或被移除，其中一些会影响你的线程和机器。",
+  "66825eec862c9c1c": "只开启你想尝试的功能。之后可以随时在这里关闭。",
+  "454bb336dd9f898e": "返回",
+  "0cba1f5dd57f69fe": "我明白了",
   "3a7cfdfff3a0fd5b": [
     "Connect hosted or local workspaces, add their apps to the sidebar, and manage them in",
     " ",
@@ -21454,7 +21501,7 @@
   "515276a96c03e6f4": ["此环境由 ", ["organization"], " 管理，部分设置和功能遵循其策略。"],
   "44f51fcca43e5273": "Connect ChatGPT, Claude, or Builder.",
   "4caaafb5bd6e5556": "法律信息",
-  "dac796e1b43704cf": "How we handle your data, including the anonymous usage data Agent-Native collects.",
+  "9a3c05d54214fb45": "How we handle your data, including the usage data Agent-Native collects.",
   "839480a750be0623": ["我们如何处理你的数据。", ["telemetryOff"]],
   "8aa82c7cb62d5376": "Notices for dependencies, assets, and optional tools used by Agent-Native.",
   "e39a57514be028e9": "查看",
@@ -22426,7 +22473,6 @@
   "bd4222786f070821": "删除保存超过设定天数的浏览器截图和录制。旧的截图和录制链接将无法打开。",
   "2c7c50c2fa083703": "删除旧轮转日志",
   "9b4cb2120752a649": "删除超过设定天数且不再写入的轮转日志文件。保留当前日志。",
-  "80d58a3fd4e4212a": "项目",
   "de770505be25f1ff": "文件夹",
   "ada7b9a4d96959d2": "会话",
   "3c0300c97b7abfeb": [
@@ -24137,8 +24183,6 @@
   "41f3328940bf1211": ["账户 ", ["initials"]],
   "21fbd82ecb2862c7": "套餐",
   "542b6cc324265cb6": "来源",
-  "1d28859f957f9a4b": "已用",
-  "b542cf2e60ab1a0a": "剩余",
   "d842db45f35ec58e": "重置时间",
   "e686e0ac1986b577": "匀速进度",
   "4817dcff4ca87b3a": ["此时应已用 ", ["elapsed"], "%"],
@@ -25038,49 +25082,5 @@
   "2cdef78f606c87de": "Could not update voice settings.",
   "a68b0a279e521762": "Loading voice settings…",
   "05121e11e921087c": "Sign in to a Voice workspace to change settings.",
-  "cf8cde4493404d55": "Voice setup",
-  "d168aa43f84324d6": "检查项目和基准分支",
-  "49bebc42afdc9546": "文件夹名称末尾有空白字符，项目路径无法保留这些字符。请重命名文件夹后重新选择。",
-  "4664bc74668eba7f": "问题",
-  "495fcf43280549d1": [["provider"], " 需要你回答"],
-  "f2491d1cd8ba6272": "智能体需要你回答",
-  "a3d03da7c8b9912e": [
-    "关联于",
-    " ",
-    {
-      "i": 1,
-      "v": "v"
-    }
-  ],
-  "d2645d42c8609ac7": [
-    [
-      "count",
-      "plural",
-      {
-        "other": ["已关联 ", ["count"], " 个"]
-      }
-    ]
-  ],
-  "5b244ccb8a5d771e": [
-    [
-      "count",
-      "plural",
-      {
-        "other": [["count"], " 个开放"]
-      }
-    ]
-  ],
-  "dbffeb94bb6f66bb": "复制其他",
-  "f123603fdca4349c": "检查失败",
-  "f73f0112ae73e143": "你的审查",
-  "a96d64f451f486ff": "检查运行中",
-  "c4da46c1c7f9360f": "需要审查",
-  "8bab2d861adc005b": "可以合并",
-  "6b283ade3bc91978": "检查通过",
-  "6a1d62b29c4562f0": "Labs 功能尚不稳定",
-  "d35a2f7b216acf35": "Labs 中的所有功能仍在开发中。这些功能可能在任何更新中发生变化、出现故障或被移除，其中一些会影响你的线程和机器。",
-  "66825eec862c9c1c": "只开启你想尝试的功能。之后可以随时在这里关闭。",
-  "454bb336dd9f898e": "返回",
-  "0cba1f5dd57f69fe": "我明白了",
-  "7fb7ec3e37bcad13": "无法保存，请重试。"
+  "cf8cde4493404d55": "Voice setup"
 }
