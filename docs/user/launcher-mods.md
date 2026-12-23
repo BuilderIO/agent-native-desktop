@@ -1,12 +1,12 @@
 # Review and install launcher mods
 
-On Intel and Apple silicon Macs, get FigCraft or PhotoCraft from the App Store. T3 is also available on Apple silicon. Open the app and choose **Mods → Make your own mod**. The first edit prepares a private source checkout. Have the agent make a real code change, review the diff, then choose **Build preview**. Check the exact screen or behavior you changed. **Keep** promotes the running build across relaunches. **Roll back** restores the previous edition (or returns to stock).
+On Intel and Apple silicon Macs, get FigCraft or PhotoCraft from Apps & Mods. T3 is also available on Apple silicon. Open the app and choose **Mods → Make your own mod**. The first edit prepares a private source checkout. Have the agent make a real code change, review the diff, then choose **Build preview**. Check the exact screen or behavior you changed. **Keep** promotes the running build across relaunches. **Roll back** restores the previous edition (or returns to stock).
 
 For T3, **Share mod** offers the latest independently applicable change. A second change that depends on an earlier mod may be unavailable to share.
 
 ## Add reviewed changes
 
-Browse the Store or open installed apps without connecting AI. Choose **Get** for an app or **Add** for a mod. The first build can download tools and take several minutes. Allow about 6 GB for T3 Code or 5 GB per editor. You can leave the Store and keep working.
+Browse Apps & Mods or open installed apps without connecting AI. Choose **Get** for an app or **Add** for a mod. The first build can download tools and take several minutes. Allow about 6 GB for T3 Code or 5 GB per editor. You can leave Apps & Mods and keep working.
 
 **Installation in chat is in development.** Earlier builds may start setup directly. In builds with this flow, **Connect AI** keeps your selections while you connect. Connecting continues the installation automatically. Dismiss the prompt to cancel the request. Mods for the same app queue in one chat, where you can follow progress and cancel individual items.
 
@@ -33,13 +33,13 @@ Styles never load files or addresses from the network (`@import` and remote `url
 | Other packaged editors (CSS) | Other pinned web editors in [the editor catalog](../../agent-native/shell/artcraftCatalog.ts) without a source build manifest use [custom styles](../../apps/desktop/src/electron/EditorStyles.ts) (`mod.css`, up to 64 KiB local CSS). Pause restores normal appearance. Preview again after a version change.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
 | Drawing tools and appearance | Get or remove a bundled canvas tool or theme preference. A recipe shares settings. These actions do not build code or count as source installs.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
 
-## Publish a community mod in the Store
+## Publish a community mod in Apps & Mods
 
 Choose **Publish mod** beside your saved change in chat or beside the current change in **History**. If you skipped AI setup, connect when prompted. The agent opens the app’s chat and prepares the listing locally. You can also ask it to prepare a saved change or update the listing.
 
-Check the Store account, name, description and both screenshots. Choose **View files** to inspect the code. **Submit for review** sends this version to Store reviewers privately. You can refresh the review status without uploading the files again.
+Check the Apps & Mods account, name, description and both screenshots. Choose **View files** to inspect the code. **Submit for review** sends this version to reviewers privately. You can refresh the review status without uploading the files again.
 
-After approval, check the GitHub account and repository shown in the listing. **Publish on GitHub** makes the approved package, listing, patch, screenshots and metadata public. The Store checks the files against that version. If the account or files change, open the listing again. Withdrawing the listing leaves the GitHub repository public.
+After approval, check the GitHub account and repository shown in the listing. **Publish on GitHub** makes the approved package, listing, patch, screenshots and metadata public. Apps & Mods checks the files against that version. If the account or files change, open the listing again. Withdrawing the listing leaves the GitHub repository public.
 
 Choose **View source on GitHub** to inspect the listed commit before downloading. Source availability lets you inspect a change. Review the patch before applying it.
 
@@ -51,9 +51,9 @@ Anyone can propose a mod. No team account, token or GitHub CLI is needed, and th
 2. Save the `.t3mod.json` file when the save dialog opens. Cancel to send nothing.
 3. GitHub opens the upload page for [`BuilderIO/agent-native`](https://github.com/BuilderIO/agent-native) at `community-mods/t3/<base>`. Drop the saved file in and choose **Propose changes**. GitHub forks the repository under your own account and opens a pull request.
 
-Open **App Store → T3 → Mods** before installing T3. A new public profile can browse Simple Sidebar and Inbox offline. Browser Element Picker appears on compatible hosts. Desktop includes these reviewed patches from the [public manifest](https://github.com/BuilderIO/agent-native/blob/49ec10287caa7ebaaea593bb4ee27a5d447a917e/community-mods/t3/manifest.json). Browsing makes no catalog request. The first build can require downloads.
+Open **Apps & Mods → T3 → Mods** before installing T3. A new public profile can browse Simple Sidebar and Inbox offline. Browser Element Picker appears on compatible hosts. Desktop includes these reviewed patches from the [public manifest](https://github.com/BuilderIO/agent-native/blob/49ec10287caa7ebaaea593bb4ee27a5d447a917e/community-mods/t3/manifest.json). Browsing makes no catalog request. The first build can require downloads.
 
-**Mod Store → Refresh T3 mods** replaces that snapshot with the current compatible listings, even when the new list is empty. Desktop reads the manifest and files anonymously from `raw.githubusercontent.com`, checks the listed sizes, Git blob IDs and mod format, and keeps the last successful page for offline use. The directory is owned by CODEOWNERS. Only changes reviewed and merged into `main` appear. Private and local catalogs stay separate.
+**Apps & Mods → Refresh T3 mods** replaces that snapshot with the current compatible listings, even when the new list is empty. Desktop reads the manifest and files anonymously from `raw.githubusercontent.com`, checks the listed sizes, Git blob IDs and mod format, and keeps the last successful page for offline use. The directory is owned by CODEOWNERS. Only changes reviewed and merged into `main` appear. Private and local catalogs stay separate.
 
 Reviewers use the same checklist as below, on the exact pull request head:
 

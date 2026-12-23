@@ -134,7 +134,7 @@ it("opens the requested app's page once, then returns to Discover", async () => 
   await expect.element(screen.getByRole("button", { name: "Back", exact: true })).toBeVisible();
   await expect.element(screen.getByTestId("probe")).toHaveTextContent("store:none");
   await screen.getByRole("button", { name: "Back", exact: true }).click();
-  await expect.element(screen.getByRole("heading", { name: "Store" })).toBeVisible();
+  await expect.element(screen.getByRole("heading", { name: "Apps & Mods" })).toBeVisible();
   await expect
     .element(screen.getByRole("button", { name: "Back", exact: true }))
     .not.toBeInTheDocument();

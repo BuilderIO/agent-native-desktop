@@ -267,7 +267,7 @@ export async function showAppMenu(
           ]
         : []),
       ...(actions.publish ? [{ id: "publish", label: gt`Publish app` }] : []),
-      ...(actions.copyLink ? [{ id: "copy", label: gt`Copy Store link` }] : []),
+      ...(actions.copyLink ? [{ id: "copy", label: gt`Copy link` }] : []),
       ...(actions.uninstall
         ? [{ id: "uninstall", label: gt`Uninstall...`, destructive: true, separatorBefore: true }]
         : []),

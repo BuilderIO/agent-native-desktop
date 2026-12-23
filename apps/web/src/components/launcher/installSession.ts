@@ -787,9 +787,9 @@ async function dispatch(
             ? "Inspect the preceding failed tool result. Check and fix the specific prerequisite in the managed app before using this exact tool once. Do not call it if nothing has changed:"
             : [
                 item.redirected
-                  ? "The previous response missed the requested Store tool. The workspace listing cannot establish availability."
+                  ? "The previous response missed the requested Apps & Mods tool. The workspace listing cannot establish availability."
                   : "",
-                "The Store already resolved this selection. Skip discovery. Call this exact tool first. If deferred, use tool_search for its exact name:",
+                "Apps & Mods already resolved this selection. Skip discovery. Call this exact tool first. If deferred, use tool_search for its exact name:",
               ].join(" "),
           action,
           "Install only this selection. Respect cancellation, permissions, user files and existing changes. No duplicate installs.",

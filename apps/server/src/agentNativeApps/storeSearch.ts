@@ -128,6 +128,6 @@ export async function searchGitHubApps(
       license: item.license?.spdx_id ?? null,
       pushedAt: item.pushed_at.slice(0, 10),
       description: (item.description ?? "").slice(0, 160),
-      importHint: `Import from GitHub in the Store: ${item.full_name}`,
+      importHint: `Import from GitHub in Apps & Mods: ${item.full_name}`,
     }));
 }

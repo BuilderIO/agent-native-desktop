@@ -235,7 +235,7 @@ it("opens the first working preview, respects a closed pane and saves the app", 
   }
   await options.click();
   await item("Publish app").click();
-  const listing = page.getByRole("region", { name: "Store listing" });
+  const listing = page.getByRole("region", { name: "Listing" });
   await expect
     .element(listing.getByText(/Only reviewers receive .*public on GitHub/))
     .toBeVisible();

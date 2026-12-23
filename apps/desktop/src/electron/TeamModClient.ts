@@ -1,6 +1,6 @@
 // oxlint-disable effecttsgo/node-builtin-import -- the preview directory service stores listings in the launcher's own profile data.
 /**
- * Team Mod Store client. Team mods are never "reviewed": they carry no review status and never
+ * Team mods client. Team mods are never "reviewed": they carry no review status and never
  * reach the one-click reviewed installer, and installing stays a manual import. The directory
  * service is a Preview stand-in that lets two profiles share listings through a folder.
  */

@@ -2016,7 +2016,7 @@ function OpenCommandPaletteDialog(props: {
     actionItems.push({
       kind: "action",
       value: "action:launcher",
-      searchTerms: ["apps", "home", "app store", "launcher"],
+      searchTerms: ["apps", "mods", "apps & mods", "store", "home", "app store", "launcher"],
       title: gt({ context: "the home screen" })`Home`,
       icon: <HouseIcon className={ITEM_ICON_CLASS} />,
       run: navigateToLauncher,

@@ -184,7 +184,9 @@ it("keeps My Apps personal and recommends only Store apps below it", async () =>
   await expect
     .element(screen.getByRole("heading", { name: "Add your first app to My Apps" }))
     .toBeVisible();
-  await expect.element(screen.getByRole("button", { name: "Browse Store" }).first()).toBeVisible();
+  await expect
+    .element(screen.getByRole("button", { name: "Browse Apps & Mods" }).first())
+    .toBeVisible();
   expect(screen.getByRole("region", { name: "Ready to open" }).query()).toBeNull();
   const recommended = screen.getByRole("region", { name: "Recommended apps" });
   await expect

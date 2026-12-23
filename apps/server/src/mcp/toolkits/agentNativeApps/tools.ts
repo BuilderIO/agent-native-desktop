@@ -291,13 +291,16 @@ const ToolSearchTool = Tool.make("agent_native_tool_search", {
   .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
 
 const StoreFindAppsTool = Tool.make("store_find_apps", {
-  description: "Find Store apps and mods locally by task. If empty, offer store_search_github.",
+  description:
+    "Find apps and mods in Apps & Mods locally by task. If empty, offer store_search_github.",
   parameters: Schema.Struct({
     query: Schema.optional(
       Schema.String.annotate({ description: "What the user wants to do, in their words." }),
     ),
     category: Schema.optional(
-      Schema.String.annotate({ description: "Limit to one Store category, such as Drawing." }),
+      Schema.String.annotate({
+        description: "Limit to one Apps & Mods category, such as Drawing.",
+      }),
     ),
   }),
   success: Schema.Struct({
@@ -316,7 +319,7 @@ const StoreFindAppsTool = Tool.make("store_find_apps", {
   failure: OrchestratorMcpFailure,
   failureMode: "return" as const,
 })
-  .annotate(Tool.Title, "Find Store apps")
+  .annotate(Tool.Title, "Find apps and mods")
   .annotate(Tool.Readonly, true)
   .annotate(Tool.Destructive, false)
   .annotate(Tool.OpenWorld, false)
@@ -325,7 +328,7 @@ const StoreFindAppsTool = Tool.make("store_find_apps", {
 const StoreSearchGithubTool = Tool.make("store_search_github", {
   ...shared,
   description:
-    "Ask to search GitHub after a Store miss. Users edit and approve terms. Respect declines.",
+    "Ask to search GitHub after a miss in Apps & Mods. Users edit and approve terms. Respect declines.",
   parameters: Schema.Struct({
     terms: AppGithubSearchRequest.fields.terms,
   }),
@@ -507,7 +510,7 @@ const ReadElementsTool = Tool.make("agent_native_read_elements", {
 const AppGetTool = Tool.make("agent_native_app_get", {
   ...shared,
   description:
-    "Get or open a Store app by id. For CLI apps open an-mod to list, then open its cli- id. Find mods via store_find_apps, app_list_mods and app_install_mod. Never use a website or shell.",
+    "Get or open an app by its Apps & Mods id. For CLI apps open an-mod to list, then open its cli- id. Find mods via store_find_apps, app_list_mods and app_install_mod. Never use a website or shell.",
   parameters: Schema.Struct({
     app: AppAcquireRequest.fields.app,
     action: Schema.Literals(["get", "open"]),
@@ -522,7 +525,7 @@ const AppGetTool = Tool.make("agent_native_app_get", {
 const AppPinTool = Tool.make("agent_native_app_pin_to_dock", {
   ...shared,
   description:
-    "Only when asked, pin an installed custom app to the Mac Dock. Pass its Store id (ghostty for managed Ghostty, t3 for T3 (Custom)). Repeating keeps one pin. Never pin a stock copy.",
+    "Only when asked, pin an installed custom app to the Mac Dock. Pass its Apps & Mods id (ghostty for managed Ghostty, t3 for T3 (Custom)). Repeating keeps one pin. Never pin a stock copy.",
   parameters: Schema.Struct({ app: AppAcquireRequest.fields.app }),
   success: AppAcquireResult,
 })
@@ -549,7 +552,7 @@ const TabsTool = Tool.make("agent_native_tabs", {
 const AppImportGithubTool = Tool.make("agent_native_app_import_github", {
   ...shared,
   description:
-    "Import a GitHub repository as a local app (owner/repo). For catalog apps use agent_native_app_get. For an authorized Store import, follow the returned workspace instructions in this chat and call agent_native_app_verify_import. Otherwise the launcher handles confirmation and setup. An opened result alone does not mean the app is installed.",
+    "Import a GitHub repository as a local app (owner/repo). For catalog apps use agent_native_app_get. For an authorized Apps & Mods import, follow the returned workspace instructions in this chat and call agent_native_app_verify_import. Otherwise the launcher handles confirmation and setup. An opened result alone does not mean the app is installed.",
   parameters: Schema.Struct({ repo: AppImportRequest.fields.repo }),
   success: AppAcquireResult,
 })
@@ -660,7 +663,7 @@ const appTool = <const Name extends string, Parameters extends Schema.Struct.Fie
 const AppGetStateTool = appTool(
   "app_get_state",
   "Read app state",
-  "Check live Store app state before assuming failure: running, mode, dev server health, installs, builds, restarts, mods and last error. If supportsSourceEditing is false, permissions cannot enable source edits or dev mode.",
+  "Check live app state in Apps & Mods before assuming failure: running, mode, dev server health, installs, builds, restarts, mods and last error. If supportsSourceEditing is false, permissions cannot enable source edits or dev mode.",
   { app: LauncherApp },
   true,
 );
@@ -674,7 +677,7 @@ const AppSettingTool = appTool(
 const AppListModsTool = appTool(
   "app_list_mods",
   "List app mods",
-  "List a Store or launcher app's mods, installed or not.",
+  "List an Apps & Mods or launcher app's mods, installed or not.",
   { app: LauncherApp },
   true,
 );
@@ -688,7 +691,7 @@ const AppInstallModTool = appTool(
 const AppRemoveModTool = appTool(
   "app_remove_mod",
   "Remove app mods",
-  "Remove installed mods exactly like Remove in the Store.",
+  "Remove installed mods exactly like Remove in Apps & Mods.",
   { app: LauncherApp, mods: ModIds },
   false,
 );
@@ -712,7 +715,7 @@ const AppPublishModTool = appTool(
 const AppPublishAppTool = appTool(
   "app_open_publish_app",
   "Review the app listing",
-  "Review this chat's saved app for the Store. Submit or publish only with this turn's Desktop button confirmation.",
+  "Review this chat's saved app for Apps & Mods. Submit or publish only with this turn's Desktop button confirmation.",
   { confirmation: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(128))) },
   false,
 );

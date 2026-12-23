@@ -14914,7 +14914,7 @@
   "81490767c86cff16": "Supprimer les données",
   "022976bde5e2a797": "Chat with Agent Native",
   "5d951bbad16901a1": "Pinned",
-  "bcb00bd7666d08a8": "App Store",
+  "88de55e644a47037": "Apps et mods",
   "780db219fe9a1902": "Search mods",
   "d4fd34a7dc28ad2b": "Search apps",
   "f3d098bea18ce46d": "Back to Apps",
@@ -14952,13 +14952,13 @@
   "72c6b7436463f88a": "Site web",
   "878eae246e352333": "Personnaliser sur le Mac",
   "dc886c77d4c77894": ["Personnalise ", ["app"], " pour que je puisse l’ouvrir sur mon téléphone."],
+  "8c8a2c8570dba618": "Impossible de supprimer les données",
   "3d02c6329aaf287b": ["Supprimer les données de ", ["name"], " ?"],
   "9166a7443dd593f8": [
     "L’app sera fermée et ses données pour ",
     ["mac"],
     " seront supprimées de cet iPhone."
   ],
-  "8c8a2c8570dba618": "Impossible de supprimer les données",
   "1e4b44be4e81ee20": ["La vôtre, sur ", ["mac"]],
   "71acbda0b25b2a9b": ["La vôtre, sur ", ["count"], " Mac"],
   "0bf804ce72ff4110": ["Sur ", ["mac"], ", non personnalisée"],
@@ -15015,10 +15015,10 @@
   "b2f850b0f048198d": "Create a mod",
   "30f22dbc3cb338fd": ["Requires ", ["app"]],
   "0db634bbe07785d9": "On your Mac, open T3 Code in Agent-Native and check Mods for this feature. Availability depends on the version installed.",
-  "c25acd49aab849ff": [
-    "In Agent-Native on your Mac, open Mod Store and choose ",
+  "642fe96ac3ea00a0": [
+    "Dans Agent-Native sur votre Mac, ouvrez Apps et mods et choisissez ",
     ["app"],
-    " to review or manage this feature."
+    " pour examiner ou gérer cette fonctionnalité."
   ],
   "8ccdd9c33046414e": "Start from scratch",
   "e1471a8921c87e96": "Help me make a mod. Ask which app I want to change and what it should do. Show a preview before applying any changes.",

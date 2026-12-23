@@ -35,7 +35,7 @@ export function TeamSourceLine({ by, revision }: { by: string; revision: number 
   const gt = useGT();
   return (
     <p role="status" className="text-xs text-muted-foreground">
-      {gt`Shared by ${{ name: by }}, version ${{ revision }}. Not reviewed for the public Mod Store.`}
+      {gt`Shared by ${{ name: by }}, version ${{ revision }}. Not reviewed for Apps & Mods.`}
     </p>
   );
 }
@@ -395,7 +395,7 @@ export function TeamShare({
       <p>
         {ready.preview
           ? gt`Only the local team preview will receive this mod.`
-          : gt`Your Builder teammates will immediately see this patch and listing without public Store review.`}
+          : gt`Your Builder teammates will immediately see this patch and listing without public review.`}
       </p>
       {error && <p role="alert">{error}</p>}
       <Button disabled={busy} onClick={() => void share()}>
