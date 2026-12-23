@@ -16,6 +16,7 @@ import { intelMac } from "./MacToolReleases.ts";
 import { unpackNodeWithNpm } from "./T3BuildTools.ts";
 
 const version = lock.packages[""].dependencies.hyperframes;
+const setupTimeoutMs = 30 * 60_000;
 const execFile = NodeUtil.promisify(NodeChildProcess.execFile);
 const cli = "node_modules/hyperframes/dist/cli.js";
 const starter = `<!doctype html>
@@ -42,7 +43,7 @@ export async function installStudioRuntime(
 ) {
   const root = await directory(base);
   signal.throwIfAborted();
-  await install(root, AbortSignal.any([signal, AbortSignal.timeout(600_000)]), beforePublish);
+  await install(root, AbortSignal.any([signal, AbortSignal.timeout(setupTimeoutMs)]), beforePublish);
   return version;
 }
 
@@ -133,7 +134,7 @@ export async function startStudio(base: string, signal: AbortSignal) {
   const root = await directory(base);
   const { runtime, tools } = await install(
     root,
-    AbortSignal.any([signal, AbortSignal.timeout(600_000)]),
+    AbortSignal.any([signal, AbortSignal.timeout(setupTimeoutMs)]),
   );
   const home = await directory(NodePath.join(root, "profile"));
   const tmp = await directory(NodePath.join(home, "tmp"));
@@ -241,7 +242,7 @@ export async function startStudio(base: string, signal: AbortSignal) {
       void exited.then(() => setup.abort());
       pending = installExportTools(
         runtime,
-        AbortSignal.any([signal, setup.signal, AbortSignal.timeout(600_000)]),
+        AbortSignal.any([signal, setup.signal, AbortSignal.timeout(setupTimeoutMs)]),
       ).catch(() => {});
     }
     return { ...target, version, exited, stop };
