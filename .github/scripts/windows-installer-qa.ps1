@@ -90,7 +90,13 @@ enum Observation {
     OldVersionRemovalFailed
     InstallerBlockedByRunningApp
     InstallerTimedOut
-    ModButtonVisible
+    ExpandPatternUsed
+    KeyboardActivationUsed
+    ProgramFileInUse
+    ProgramFileAccessDenied
+    ProgramFileReadableExclusively
+    RuntimeStillInstalled
+    UninstallerStillPresent
     ModButtonInvoked
     ModListVisible
     ModLoadError
@@ -226,6 +232,16 @@ function Wait-Installer($Process) {
     if ($Process.ExitCode -ne 0) { throw 'Installer failed' }
 }
 
+function Test-ProgramFile {
+    if (![IO.File]::Exists($exe)) { return }
+    try {
+        $stream = [IO.File]::Open($exe, 'Open', 'Read', 'None')
+        $stream.Dispose()
+        Observe ProgramFileReadableExclusively
+    } catch [UnauthorizedAccessException] { Observe ProgramFileAccessDenied }
+      catch [IO.IOException] { if (($_.Exception.HResult -band 0xffff) -eq 32) { Observe ProgramFileInUse } }
+}
+
 function Install-Release($Version, $Digest) {
     $base = 'https://github.com/BuilderIO/agent-native-desktop-releases/releases'
     $name = "Agent-Native-$Version-x64.exe"
@@ -257,6 +273,7 @@ function Install-Release($Version, $Digest) {
         Observe DesktopProcessRemaining
         Wait-For { !(Get-Process -Name Agent-Native -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $exe }) } | Out-Null
     }
+    if ($exe) { Test-ProgramFile }
     $setup = Step RunInstaller {
         Start-Process $file -ArgumentList "/S /D=$target" -PassThru
     }
@@ -285,6 +302,9 @@ function Start-Desktop($Scale = '1.5') {
 
 function Close-Desktop {
     if (!$desktop.CloseMainWindow() -or !$desktop.WaitForExit(30000) -or $desktop.ExitCode -ne 0) { throw 'Unclean exit' }
+    $script:window = $null
+    $desktop.Dispose()
+    $script:desktop = $null
 }
 
 function Find-Control($Pattern, $Role = '', [switch]$Scroll, $InWindow = $window) {
@@ -309,8 +329,22 @@ function Find-Control($Pattern, $Role = '', [switch]$Scroll, $InWindow = $window
 function Press-Control($Pattern, $Role = 'Button') {
     $item = Wait-For { Find-Control $Pattern $Role -Scroll }
     if (!$item.Current.IsEnabled) { throw 'Control disabled' }
-    if ($Role -eq 'TabItem') { $item.GetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern).Select() }
-    else { $item.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke() }
+    if ($Role -eq 'TabItem') {
+        $item.GetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern).Select()
+        return
+    }
+    $action = $null
+    if ($item.TryGetCurrentPattern([Windows.Automation.InvokePattern]::Pattern, [ref]$action)) {
+        $action.Invoke()
+    } elseif ($item.TryGetCurrentPattern([Windows.Automation.ExpandCollapsePattern]::Pattern, [ref]$action)) {
+        Observe ExpandPatternUsed
+        $action.Expand()
+    } else {
+        $item.SetFocus()
+        if (!$item.Current.HasKeyboardFocus) { throw 'Button did not take focus' }
+        Observe KeyboardActivationUsed
+        Send-Keys '{ENTER}'
+    }
 }
 
 function Send-Keys($Keys) {
@@ -414,7 +448,6 @@ function Test-Store {
         if ((Find-Control $actions Button -Scroll) -or (Find-Control '^Go to app$' Button)) {
             Observe EditorDrawerOpen
         } else {
-            Observe ModButtonVisible
             Press-Control '^Mods$'
             Observe ModButtonInvoked
         }
@@ -592,7 +625,16 @@ public static class Capture {
                     if (!$remove.WaitForExit(90000)) { Observe UninstallerTimedOut; throw 'Uninstaller still running' }
                     if ($remove.ExitCode -ne 0) { throw 'Uninstall failed' }
                 }
-                Step RemoveExecutable { Wait-For { !(Test-Path $exe) } 60 | Out-Null }
+                # NSIS copies the uninstaller to a temporary process before removing itself.
+                Step RemoveExecutable {
+                    try { Wait-For { !(Test-Path $exe) } 90 | Out-Null }
+                    catch {
+                        Test-ProgramFile
+                        if (Test-Path "$dir\resources\app.asar") { Observe RuntimeStillInstalled }
+                        if (Test-Path $uninstaller) { Observe UninstallerStillPresent }
+                        throw
+                    }
+                }
                 Step RemoveDirectory { Wait-For { !(Test-Path $dir) } 60 | Out-Null }
             }
         } catch {}
