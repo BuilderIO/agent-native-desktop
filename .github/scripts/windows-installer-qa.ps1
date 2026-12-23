@@ -31,6 +31,7 @@ enum QaStep {
     HashInstaller
     VerifyDigest
     RunInstaller
+    LocateExecutable
     VerifyInstalledVersion
     LaunchWindow
     FindWelcome
@@ -159,14 +160,22 @@ function Install-Release($Version, $Digest) {
     Step VerifyDigest {
         if ($actual -ne $Digest) { throw 'Download failed verification' }
     }
+    # NSIS consumes everything after /D=, including spaces. Keep it last and unquoted.
+    $target = "$env:LOCALAPPDATA\Programs\Agent Native"
     Step RunInstaller {
-        $setup = Start-Process $file -ArgumentList '/S' -Wait -PassThru
+        $setup = Start-Process $file -ArgumentList "/S /D=$target" -Wait -PassThru
         if ($setup.ExitCode -ne 0) { throw 'Installer failed' }
     }
+    Step LocateExecutable {
+        $installed = "$target\Agent-Native.exe"
+        if (![IO.File]::Exists($installed)) { throw 'Executable missing' }
+        $script:exe = $installed
+    }
     Step VerifyInstalledVersion {
-        $app = @(Get-ChildItem "$env:LOCALAPPDATA\Programs" -Recurse -Filter Agent-Native.exe)
-        if ($app.Count -ne 1 -or $app[0].VersionInfo.FileVersion.Split('.')[0..2] -join '.' -ne $Version) { throw 'Wrong installed version' }
-        $script:exe = $app[0].FullName
+        $info = [Diagnostics.FileVersionInfo]::GetVersionInfo($exe)
+        if (($info.FileMajorPart,$info.FileMinorPart,$info.FileBuildPart -join '.') -ne $Version) {
+            throw 'Wrong installed version'
+        }
     }
 }
 
