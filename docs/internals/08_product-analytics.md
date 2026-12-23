@@ -159,6 +159,30 @@ visiting hosted web without an authenticated connection does not count as produc
   [PrecisionModelInput](../../apps/server/src/telemetry/PrecisionModelInput.ts).
   - Intel Macs keep the linear classifier: `onnxruntime-node` has no library for them, so their
     installer leaves the model out.
+  - `bge-small-miss-v2` passed the false-alarm limit set before it was tested, about 1 in 500.
+    That is not proof it is better than 1 in 500. On new Builder chats, over five processor
+    types and with the final labels that decided the result:
+
+    | Accounts | Limit | v2 false alarms  | v1 false alarms | v2 caught           | v1 caught  |
+    | -------- | ----- | ---------------- | --------------- | ------------------- | ---------- |
+    | Paid     | 7     | 4 of 3,727       | 2 to 3          | 375 to 381 of 1,440 | 254 to 258 |
+    | Free     | 6     | 5 to 6 of 3,211  | 2 to 3          | 463 to 466 of 1,625 | 320 to 323 |
+    | Both     |       | 9 to 10 of 6,938 | 4 to 6          | 840 to 847 of 3,065 | 576 to 581 |
+
+    With the first of three judges' labels alone, free accounts are over the limit:
+
+    | Accounts | Limit | v2 false alarms | v1 false alarms | v2 caught           | v1 caught  |
+    | -------- | ----- | --------------- | --------------- | ------------------- | ---------- |
+    | Paid     | 7     | 5 of 3,739      | 2 to 3          | 375 to 381 of 1,431 | 255 to 259 |
+    | Free     | 6     | 7 to 8 of 3,221 | 4 to 5          | 465 to 468 of 1,621 | 321 to 324 |
+    - It raises about twice version 1's false alarms (about 10 against 5) and catches about 265
+      more misses. The true rate for free accounts could be as high as about 1 in 300.
+    - It caught 27% on Builder chats but only about 15% (15 of 98) of short, indirect complaints
+      made up for Desktop, with 0 false alarms in 83 (version 1: 1 caught, 0 false alarms). On 50
+      longer, blunter made-up complaints it caught 22 or 23, with 0 false alarms in 50 (version 1:
+      15 or 16, and 0).
+    - No real Desktop chats were tested.
+
   - `bge-small-miss-v1` caught about 19% of missed requests (at least 260 of 1,409) and raised 3
     false alarms in 3,039 ordinary messages on new free accounts. Paid accounts are not
     independently confirmed: it raised 3 in 391 on a reused test set, and at most 2 in 2,260 on
