@@ -157,8 +157,10 @@ async function time(triple) {
     await answer(triple);
     times.push(performance.now() - before);
   }
+  const all = times.map((ms) => Math.round(ms));
   times.sort((a, b) => a - b);
   return {
+    all,
     median: Math.round(times[20]),
     p95: Math.round(times[37]),
     worst: Math.round(times[39]),
@@ -189,7 +191,11 @@ const mb = (bytes) => (bytes / 1048576).toFixed(1);
 report(`model ${last.version} cutoff ${last.cutoff} on ${NodeOS.cpus()[0].model}`);
 report(`first answer with load ${load}ms`);
 report(`384 tokens median ${long.median}ms p95 ${long.p95}ms worst ${long.worst}ms`);
+// In run order, so slow runs can be counted and placed.
+report(`384 tokens over 500ms: ${long.all.filter((ms) => ms > 500).length} of ${long.all.length}`);
+report(`384 tokens every run ${long.all.join(",")}`);
 report(`~100 tokens median ${short.median}ms p95 ${short.p95}ms worst ${short.worst}ms`);
+report(`~100 tokens every run ${short.all.join(",")}`);
 report(`worker peak memory ${memory}MB`);
 report(`model folder ${mb(size)}MB, ${mb(compressed)}MB compressed`);
 report(`fires ${logits.filter((logit) => logit >= last.cutoff).length} of ${logits.length}`);
