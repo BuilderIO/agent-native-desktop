@@ -3257,6 +3257,7 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
       // Resource editing sets product icons even when code signing is disabled.
       signAndEditExecutable: true,
     };
+    if (signed) buildConfig.forceCodeSigning = true;
     if (signed && (yield* HostProcess.Platform) === "win32") {
       winConfig.azureSignOptions = yield* AzureTrustedSigningOptionsConfig;
     } else if (signed) {

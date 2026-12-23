@@ -149,7 +149,8 @@ jobs:
           git -c checkout.workers=0 checkout --detach FETCH_HEAD
 
       # A cold editor build can outlast several merges. Later main commits belong to the next sync.
-      - name: Verify the synced main commit and app layer
+      - &verify-team-source
+        name: Verify the synced main commit and app layer
         if: github.ref == 'refs/heads/team-dmg' && !inputs.background_proof
         shell: bash
         env:
@@ -802,6 +803,7 @@ jobs:
     name: Windows installer (x64)
     if: ${{ !inputs.background_proof }}
     needs: editors
+    permissions: *build-permissions
     runs-on: windows-2025
     timeout-minutes: 70
     steps:
@@ -810,6 +812,11 @@ jobs:
           git config --global core.autocrlf false
           git config --global core.longpaths true
       - *release-checkout-source
+      - *verify-team-source
+      - name: Allow signing only for verified team releases
+        id: trusted
+        if: github.repository == 'BuilderIO/agent-native-desktop' && github.ref == 'refs/heads/team-dmg' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && !inputs.background_proof
+        run: '"release=true" >> $env:GITHUB_OUTPUT'
       - uses: voidzero-dev/setup-vp@250f29ce396baf5e8f24498e17c0dfdebabc26eb
         with:
           node-version-file: package.json
@@ -832,16 +839,50 @@ jobs:
       - name: Build the Windows resource monitor
         run: cargo build --locked --release --manifest-path native/resource-monitor/Cargo.toml --target x86_64-pc-windows-msvc
       - name: Build and verify the Windows installer
+        id: installer
         env:
+          AZURE_TENANT_ID: ${{ steps.trusted.outputs.release == 'true' && secrets.AZURE_TENANT_ID || '' }}
+          AZURE_CLIENT_ID: ${{ steps.trusted.outputs.release == 'true' && secrets.AZURE_CLIENT_ID || '' }}
+          AZURE_CLIENT_SECRET: ${{ steps.trusted.outputs.release == 'true' && secrets.AZURE_CLIENT_SECRET || '' }}
+          AZURE_TRUSTED_SIGNING_ENDPOINT: ${{ steps.trusted.outputs.release == 'true' && secrets.AZURE_TRUSTED_SIGNING_ENDPOINT || '' }}
+          AZURE_TRUSTED_SIGNING_ACCOUNT_NAME: ${{ steps.trusted.outputs.release == 'true' && secrets.AZURE_TRUSTED_SIGNING_ACCOUNT_NAME || '' }}
+          AZURE_TRUSTED_SIGNING_CERTIFICATE_PROFILE_NAME: ${{ steps.trusted.outputs.release == 'true' && secrets.AZURE_TRUSTED_SIGNING_CERTIFICATE_PROFILE_NAME || '' }}
+          AZURE_TRUSTED_SIGNING_PUBLISHER_NAME: ${{ steps.trusted.outputs.release == 'true' && secrets.AZURE_TRUSTED_SIGNING_PUBLISHER_NAME || '' }}
           T3CODE_DESKTOP_REUSE_RESOURCE_MONITOR: "true"
           AGENT_NATIVE_BUILD_ORIGIN: ${{ github.ref == 'refs/heads/team-dmg' && github.event_name != 'pull_request' && 'team-dmg' || 'local' }}
-        run: vp run dist:desktop:artifact --platform win --target nsis --arch x64 --build-version "0.2.$env:GITHUB_RUN_NUMBER"
+        run: |
+          $mode = node .github/scripts/team-dmg-windows-signing.cjs
+          if ($LASTEXITCODE -ne 0 -or $mode -notin 'signed','unsigned') { throw "Invalid Windows signing configuration" }
+          $flags = @()
+          if ($mode -eq 'signed') { $flags += '--signed' }
+          vp run dist:desktop:artifact --platform win --target nsis --arch x64 --build-version "0.2.$env:GITHUB_RUN_NUMBER" @flags
+          if ($LASTEXITCODE -ne 0) { throw "Windows build failed" }
+          if ($mode -eq 'signed') {
+            $signature = Get-AuthenticodeSignature -LiteralPath "release/Agent-Native-0.2.$env:GITHUB_RUN_NUMBER-x64.exe"
+            if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Subject -cne $env:AZURE_TRUSTED_SIGNING_PUBLISHER_NAME) {
+              throw "Invalid Windows installer signature or unexpected publisher"
+            }
+          }
+          "mode=$mode" >> $env:GITHUB_OUTPUT
+          "feed=$([bool]$env:T3CODE_DESKTOP_UPDATE_REPOSITORY)" >> $env:GITHUB_OUTPUT
       - name: Install and open the packaged app
         run: |
           $file = Get-Item "release/Agent-Native-0.2.$env:GITHUB_RUN_NUMBER-x64.exe"
           $target = Join-Path $env:RUNNER_TEMP 'Agent Native'
           $installer = Start-Process -FilePath $file.FullName -ArgumentList "/S /D=$target" -Wait -PassThru
           if ($installer.ExitCode -ne 0) { throw "Installer failed with exit code $($installer.ExitCode)" }
+          if ('${{ steps.installer.outputs.mode }}' -eq 'signed') {
+            $env:EXPECTED_PUBLISHER = (Get-AuthenticodeSignature -LiteralPath $file.FullName).SignerCertificate.Subject
+            $app = Get-AuthenticodeSignature -LiteralPath "$target/Agent-Native.exe"
+            if ($app.Status -ne 'Valid' -or $app.SignerCertificate.Subject -cne $env:EXPECTED_PUBLISHER) {
+              throw "Invalid Windows app signature or unexpected publisher"
+            }
+            $manifest = "$target/resources/app-update.yml"
+            if ('${{ steps.installer.outputs.feed }}' -eq 'True' -or (Test-Path $manifest)) {
+              node .github/scripts/team-dmg-windows-signing.cjs "$manifest"
+              if ($LASTEXITCODE -ne 0) { throw "Invalid Windows update configuration" }
+            }
+          }
           $null = Get-Item "$target/resources/editor-mods/source-lock.json"
           node scripts/smoke-desktop-app.ts --executable "$target/Agent-Native.exe" --artifacts-dir "$env:RUNNER_TEMP/launch"
       - name: Save Windows screenshots
