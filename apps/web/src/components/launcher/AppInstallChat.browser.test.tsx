@@ -1085,16 +1085,25 @@ it("uses a connected Pi provider after Browse the Store without another sign-in"
 it("offers Retry when the GridCraft release is unavailable", async () => {
   using _agent = setupAgent();
   connected = false;
-  ensure.mockRejectedValueOnce(
-    new Error("The Agent Native download is unavailable. Try again later."),
+  const missing = new Error("The Agent Native download is unavailable. Try again later.");
+  ensure.mockRejectedValueOnce(missing).mockRejectedValueOnce(missing);
+  await using screen = await render(
+    <GTProvider translations={{ en: {} }} locale="en">
+      <TooltipProvider>
+        <LauncherHome entries={[]} initialPage="home" onOpenApp={vi.fn()} onOpenMods={vi.fn()} />
+      </TooltipProvider>
+    </GTProvider>,
   );
-  await using screen = await render(<View id="gridcraft" />);
   try {
-    await screen.getByRole("button", { name: "Get GridCraft" }).click();
+    await screen.getByRole("searchbox", { name: "Search" }).fill("GridCraft");
+    await screen.getByRole("button", { name: "Get GridCraft", exact: true }).first().click();
     await expect.element(screen.getByText("Could not download GridCraft")).toBeVisible();
-    expect(screen.getByRole("button", { name: "Fix with AI" }).query()).toBeNull();
-    expect(isAppInstalled("gridcraft")).toBe(false);
+    expect(screen.getByRole("button", { name: "Connect AI", exact: true }).query()).toBeNull();
     expect(ensure).toHaveBeenCalledExactlyOnceWith("gridcraft", "weekly");
+    await screen.getByRole("button", { name: "Retry", exact: true }).click();
+    await vi.waitFor(() => expect(ensure).toHaveBeenCalledTimes(2));
+    await expect.element(screen.getByText("Could not download GridCraft")).toBeVisible();
+    expect(isAppInstalled("gridcraft")).toBe(false);
   } finally {
     clearError();
   }

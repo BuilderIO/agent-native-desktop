@@ -137,10 +137,10 @@ jobs:
           ' > "$RUNNER_TEMP/publisher.json"
           node .github/scripts/pin-editor-downloads.mjs "$RUNNER_TEMP/editors" "0.2.$GITHUB_RUN_NUMBER"
           node apps/web/node_modules/playwright/cli.js install --only-shell chromium
-          cp .github/scripts/gridcraft-proof.ts apps/web/src/components/launcher/GridCraftRelease.test.ts
           cd apps/web
           vp test run src/components/launcher/AppInstallChat.browser.test.tsx -t 'GridCraft release'
-          vp test run src/components/launcher/GridCraftRelease.test.ts --testTimeout=180000
+          GRIDCRAFT_PROOF_DIR="$RUNNER_TEMP" vp test run src/components/launcher/library.test.ts -t 'compares GridCraft Get' --testTimeout=180000
+          test -s "$RUNNER_TEMP/gridcraft-proof/result.json"
       - if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:

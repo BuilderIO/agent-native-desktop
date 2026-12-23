@@ -1,40 +1,38 @@
-// Staged beside library.test.ts on a clean macOS runner. Keep the installer and
-// the two real web editors intact. Only the unpublished release asset is local.
-import { expect, it, vi } from "vite-plus/test";
+import { expect, vi } from "vite-plus/test";
 import { chromium } from "playwright";
-import * as fs from "node:fs/promises";
-import { join } from "node:path";
-import { createLauncherPackages } from "../../../../desktop/src/electron/LauncherPackages.ts";
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- Exercise actual archive and workbook files on the macOS runner.
+import * as NodeFSP from "node:fs/promises";
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- Resolve the runner paths supplied to Playwright.
+import * as NodePath from "node:path";
+import { createLauncherPackages } from "../../desktop/src/electron/LauncherPackages.ts";
 
-vi.mock("~/shortcuts/dispatcher", () => ({ dispatchMenuAction: vi.fn() }));
-vi.mock("~/lib/analytics", () => ({
-  trackDesktopEvent: vi.fn(),
-  classifyErrorCategory: () => "unknown",
-}));
+type GridCell = { value: number; formula: string | null; text: string; style: unknown };
+type GridPage = Window & {
+  gridcraft: {
+    execute: (name: string, args: object) => Promise<unknown>;
+  };
+};
 
-it("compares the published GridCraft workbook with a clean Get and an update", async () => {
-  const dir = process.env.RUNNER_TEMP!;
-  const output = join(dir, "gridcraft-proof");
-  await fs.mkdir(output);
+export async function proveGridCraftRelease(dir: string) {
+  const output = NodePath.join(dir, "gridcraft-proof");
+  await NodeFSP.mkdir(output);
   const id = "gridcraft";
   const origin = "https://desktop.invalid";
-  const publisher = JSON.parse(await fs.readFile(join(dir, "publisher.json"), "utf8"));
+  const publisher = JSON.parse(
+    await NodeFSP.readFile(NodePath.join(dir, "publisher.json"), "utf8"),
+  );
   const maker = {
     id,
     web: { version: publisher.version, url: publisher.url, sha256: publisher.sha256 },
   };
-  const storage = new Map<string, string>();
-  vi.stubGlobal("localStorage", {
-    getItem: (key: string) => storage.get(key) ?? null,
-    setItem: (key: string, value: string) => storage.set(key, value),
-  });
-  const upgrade = join(dir, "update");
+  const upgrade = NodePath.join(dir, "update");
   let host = createLauncherPackages(upgrade, origin, [maker]);
   vi.stubGlobal("launcherPackages", {
-    ensure: (...args: Parameters<typeof host.ensure>) => host.ensure(...args),
+    ensure: (appId: string, frequency: Parameters<typeof host.ensure>[1], closedVersion?: string) =>
+      host.ensure(appId, frequency, undefined, closedVersion),
     status: (app: string) => host.status(app),
   });
-  const library = await import("./library");
+  const library = await import("../src/components/launcher/library");
   const app = library.editors.find((entry) => entry.id === id)!;
   expect(app.web).toMatchObject({ version: "0.20.0", teamOnly: true });
   expect(publisher.version).toBe(app.web!.version);
@@ -57,38 +55,44 @@ it("compares the published GridCraft workbook with a clean Get and an update", a
   let page = migrated;
   async function load(url: string) {
     await page.goto(url + "?control");
-    await page.waitForFunction(() => !!window.gridcraft?.execute);
+    await page.waitForFunction(() => typeof (window as GridPage).gridcraft?.execute === "function");
   }
-  const command = (name: string, args = {}) =>
-    page.evaluate(([name, args]) => window.gridcraft.execute(name, args), [name, args] as const);
+  const command = <T = unknown>(name: string, args: object = {}) =>
+    page.evaluate(({ name, args }) => (window as GridPage).gridcraft.execute(name, args), {
+      name,
+      args,
+    }) as Promise<T>;
   const open = async (path: string) =>
-    command("file.open", { name: "totals.xlsx", base64: await fs.readFile(path, "base64") });
+    command("file.open", { name: "totals.xlsx", base64: await NodeFSP.readFile(path, "base64") });
   const save = async (path: string) => {
-    const { base64 } = await command("file.saveBytes", { format: "xlsx" });
-    await fs.writeFile(path, Buffer.from(base64, "base64"));
+    const { base64 } = await command<{ base64: string }>("file.saveBytes", { format: "xlsx" });
+    await NodeFSP.writeFile(path, Buffer.from(base64, "base64"));
   };
-  const input = join(output, "input.xlsx");
+  const input = NodePath.join(output, "input.xlsx");
   async function roundTrip(label: string, url: string) {
     await load(url);
     await open(input);
-    expect(await command("cell.get", { cell: "B1" })).toMatchObject({ value: 6, text: "6.00" });
+    expect(await command<GridCell>("cell.get", { cell: "B1" })).toMatchObject({
+      value: 6,
+      text: "6.00",
+    });
     await command("cell.set", { cell: "A1", input: "21" });
-    const path = join(output, label + ".xlsx");
+    const path = NodePath.join(output, label + ".xlsx");
     await save(path);
     await load(url);
     await open(path);
-    const a = await command("cell.get", { cell: "A1" });
-    const b = await command("cell.get", { cell: "B1" });
+    const a = await command<GridCell>("cell.get", { cell: "A1" });
+    const b = await command<GridCell>("cell.get", { cell: "B1" });
     expect(a.value).toBe(21);
     expect(b).toMatchObject({ value: 42, formula: "=A1*2", text: "42.00" });
-    await page.screenshot({ path: join(output, label + ".png") });
+    await page.screenshot({ path: NodePath.join(output, label + ".png") });
     const cells = [a, b].map(({ value, formula, text, style }) => ({
       value,
       formula,
       text,
       style,
     }));
-    await fs.writeFile(join(output, label + ".json"), JSON.stringify(cells, null, 2));
+    await NodeFSP.writeFile(NodePath.join(output, label + ".json"), JSON.stringify(cells, null, 2));
     return cells;
   }
   try {
@@ -105,38 +109,38 @@ it("compares the published GridCraft workbook with a clean Get and an update", a
       () => JSON.parse(localStorage.getItem("gridcraft.ui") ?? "{}").animations === false,
     );
     await page.goto("about:blank");
-    const existing = await fs.readFile(input);
-    const index = join(upgrade, id, "installed.json");
-    const before = await fs.readFile(index, "utf8");
+    const existing = await NodeFSP.readFile(input);
+    const index = NodePath.join(upgrade, id, "installed.json");
+    const before = await NodeFSP.readFile(index, "utf8");
     host.close();
     host = createLauncherPackages(upgrade, origin, [app]);
-    const asset = join(dir, "editors/gridcraft.zip");
+    const asset = NodePath.join(dir, "editors/gridcraft.zip");
     const hidden = asset + ".held";
     const requests: string[] = [];
     using _fetch = vi.spyOn(globalThis, "fetch").mockImplementation(async (target) => {
       requests.push(String(target));
       if (target !== app.web!.url) throw new Error("Unexpected download");
       try {
-        return new Response(await fs.readFile(asset));
+        return new Response(new Uint8Array(await NodeFSP.readFile(asset)));
       } catch (error) {
-        if (error.code !== "ENOENT") throw error;
+        if (!(error instanceof Error) || !("code" in error) || error.code !== "ENOENT") throw error;
         return new Response(null, { status: 404 });
       }
     });
-    await fs.rename(asset, hidden);
+    await NodeFSP.rename(asset, hidden);
     try {
       await expect(host.ensure(id, "now", undefined, publisher.version)).rejects.toThrow(
         "download failed",
       );
-      expect(await fs.readFile(index, "utf8")).toBe(before);
+      expect(await NodeFSP.readFile(index, "utf8")).toBe(before);
       expect(await host.status(id)).toEqual({ canRollback: false });
       host.close();
-      host = createLauncherPackages(join(dir, "clean"), origin, [app]);
+      host = createLauncherPackages(NodePath.join(dir, "clean"), origin, [app]);
       await library.acquire(app, "get");
       expect(library.isAppInstalled(id)).toBe(false);
       expect(host.version(id)).toBeUndefined();
     } finally {
-      await fs.rename(hidden, asset);
+      await NodeFSP.rename(hidden, asset);
     }
     page = await guest();
     await library.acquire(app, "get");
@@ -148,19 +152,31 @@ it("compares the published GridCraft workbook with a clean Get and an update", a
     page = migrated;
     host.close();
     host = createLauncherPackages(upgrade, origin, [app]);
-    const updated = await host.ensure(id, "now", undefined, publisher.version);
-    expect(updated.url).toBe(url);
-    expect(JSON.parse(await fs.readFile(index, "utf8")).sha256).toBe(app.web!.sha256);
-    expect(await fs.readFile(input)).toEqual(existing);
-    expect(await roundTrip("updated", updated.url)).toEqual(reference);
+    library.rememberNativeInstall(id, publisher.version);
+    library.preferences(id, { schedule: "manual" });
+    const updated = await library.applyPackageChange(app, new AbortController().signal);
+    expect(updated).toMatchObject({ status: "ok", version: publisher.version, installed: true });
+    expect(JSON.parse(await NodeFSP.readFile(index, "utf8")).sha256).toBe(app.web!.sha256);
+    expect(await NodeFSP.readFile(input)).toEqual(existing);
+    expect(await roundTrip("updated", url)).toEqual(reference);
     expect(
       await page.evaluate(() => JSON.parse(localStorage.getItem("gridcraft.ui")!).animations),
     ).toBe(false);
     expect(requests).toEqual(Array(4).fill(app.web!.url));
-    console.log("GridCraft 0.20.0 passed fresh Get, 404, retry, update and XLSX parity", reference);
+    await NodeFSP.writeFile(
+      NodePath.join(output, "result.json"),
+      JSON.stringify(
+        {
+          version: app.web!.version,
+          checks: ["clean", "missing", "retry", "updated"],
+          cells: reference,
+        },
+        null,
+        2,
+      ),
+    );
   } finally {
     host.close();
     await browser.close();
-    vi.unstubAllGlobals();
   }
-});
+}
