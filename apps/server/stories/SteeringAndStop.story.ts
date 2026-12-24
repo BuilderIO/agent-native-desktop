@@ -953,6 +953,46 @@ describe("Spec: Agent auto sends that miss the running turn", () => {
     );
   });
 
+  it.effect("keeps the rest queued until the provider takes the one before", () => {
+    const t = Thread.ref("auto-one-at-a-time");
+    return story(
+      ...sentBeforeTurnRuns(
+        t,
+        Thread.send(t, "a one", auto("a")),
+        Thread.send(t, "a two", auto("a")),
+        Thread.send(t, "b one", auto("b")),
+      ),
+      Story.emit(Provider.turnRunning(t)),
+      Story.call(Provider.steerTurn, { threadId: t, text: /a one$/ }),
+      Story.emit(Provider.turnRunning(t, 10)),
+      Story.runs(t, ["running", "cancelled", "queued", "queued"]),
+      Story.fail(Provider.steerTurn, Provider.steerDeclined()),
+      // Its sender's next message waits behind it; another sender's does not.
+      joins(t, /b one$/),
+      Story.emit(Provider.turnCompleted(t)),
+      Story.turnStarts(t, /a one$/),
+      joins(t, /a two$/),
+    );
+  });
+
+  it.effect("lets each follow-up to a finished child settle its own task", () => {
+    const parent = Thread.ref("follow-up-parent");
+    const child = Thread.ref("follow-up-child");
+    const fromParent = { ...auto("unused"), senderThreadId: parent };
+    return story(
+      Story.runningTurn(parent, "coordinate"),
+      Story.when(Thread.delegate(parent, "review", { as: child, completionWake: "settled_only" })),
+      Story.turnStarts(child, /review/),
+      Story.emit(Provider.turnCompleted(child)),
+      Story.when(Thread.send(child, "follow one", fromParent)),
+      Story.call(Provider.startTurn, { threadId: child, text: /follow one$/ }),
+      Story.when(Thread.send(child, "follow two", fromParent)),
+      Story.succeed(Provider.startTurn),
+      Story.emit(Provider.turnRunning(child)),
+      Story.runs(child, ["completed", "running", "queued"]),
+    );
+  });
+
   it.effect.each<{ readonly name: string; readonly message: (t: ThreadId) => CommandBuilder }>([
     {
       name: "an agent's explicitly queued message",
