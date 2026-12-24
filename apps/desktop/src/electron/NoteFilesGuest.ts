@@ -45,6 +45,13 @@ function installNoteFiles(origin: string) {
     }
   };
 
+  // Deleting a page, section or notebook names only its folder.
+  const erase = (path: string) =>
+    void change((files) => {
+      files.delete(path);
+      files.delete(IDBKeyRange.bound(path + "/", path + "0", false, true));
+    });
+
   // Its web build can't start the thread that autosaves a page, so press its Save shortcut instead.
   let saving: number | undefined;
   const mac = navigator.platform.startsWith("Mac");
@@ -60,14 +67,21 @@ function installNoteFiles(origin: string) {
         bubbles: true,
       }),
     );
+  const save = () => {
+    press("keydown", true);
+    window.setTimeout(() => press("keyup", false), 50);
+  };
   const saveWhenIdle = () => {
     window.clearTimeout(saving);
     saving = window.setTimeout(() => {
-      press("keydown", true);
-      window.setTimeout(() => press("keyup", false), 50);
+      save();
       if (unsaved) saveWhenIdle();
     }, 600);
   };
+  // It ignores keys once the person clicks elsewhere, such as in the chat, so save on the way there.
+  document.documentElement.addEventListener("pointerleave", () => {
+    if (unsaved) save();
+  });
   for (const type of ["keydown", "pointerdown", "pointermove"])
     window.addEventListener(
       type,
@@ -143,10 +157,16 @@ function installNoteFiles(origin: string) {
         void change((files) => added.forEach((content, to) => files.put(content, to)));
       },
       remove(path: string) {
-        if (!path.startsWith(welcome)) return void change((files) => files.delete(path));
+        if (!path.startsWith(welcome)) return erase(path);
         const [folder = "", file = ""] = split(path);
-        const to = folders.get(folder);
-        if (to) void change((files) => files.delete(to + "/" + file));
+        const page = folders.get(folder);
+        if (page) return erase(page + "/" + file);
+        const gone = path.slice(welcome.length);
+        for (const [from, to] of folders)
+          if (from === gone || from.startsWith(gone + "/")) {
+            folders.delete(from);
+            erase(to);
+          }
       },
       setUnsaved(value: boolean) {
         unsaved = value;
