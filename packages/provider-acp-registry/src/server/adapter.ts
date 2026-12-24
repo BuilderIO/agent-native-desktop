@@ -162,6 +162,7 @@ function makeAcpRegistryRuntime(
         AcpSessionRuntime.layer({
           ...runtimeInput,
           httpMcpUnadvertised: acceptsHttpMcpWithoutAdvertising(options.settings),
+          clientCapabilities: { ...runtimeInput.clientCapabilities, plan: {} },
           spawn:
             processEnvironment === undefined
               ? resolved.spawn

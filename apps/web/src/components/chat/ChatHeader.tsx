@@ -35,6 +35,7 @@ import { toastManager } from "../ui/toast";
 import { useThreadActionMenu } from "~/hooks/useThreadActionMenu";
 import { readLocalApi } from "~/localApi";
 import { useProjects } from "../../state/entities";
+import { useProjectIconFallbacks } from "../../state/projects";
 import { threadEnvironment } from "../../state/threads";
 import { canShareWithGuestAtom } from "./guestShareAvailability";
 import { shortcutLabelForCommand } from "../../keybindings";
@@ -102,6 +103,7 @@ export const ChatHeader = memo(function ChatHeader({
   const activeThreadTitle = useModChatTitle(activeThreadEnvironmentId, activeThreadId, storedTitle);
   const projects = useProjects();
   const projectGroupingSettings = useClientSettings(selectProjectGroupingSettings);
+  const iconFallbacks = useProjectIconFallbacks(activeProject, projectGroupingSettings);
   // A chat without a project has no folder worth naming, so it gets no breadcrumb segment.
   const breadcrumbProject = IS_AGENT_NATIVE || activeProject?.isScratch ? null : activeProject;
   const activeProjectName = breadcrumbProject
@@ -281,7 +283,11 @@ export const ChatHeader = memo(function ChatHeader({
   };
   const projectLabel = activeProject ? (
     <>
-      <ProjectFavicon project={activeProject} className="size-3.5" />
+      <ProjectFavicon
+        project={activeProject}
+        fallbackProjects={iconFallbacks}
+        className="size-3.5"
+      />
       <MiddleTruncate
         data-slot="workspace-breadcrumb-text"
         value={activeProjectName ?? ""}

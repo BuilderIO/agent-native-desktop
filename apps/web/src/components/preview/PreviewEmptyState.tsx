@@ -77,7 +77,11 @@ export function PreviewEmptyState({
     environmentId,
     configuredUrls,
   });
-  const recents = recentEntries.filter((entry) => parseUrl(entry.url) !== null).slice(0, 8);
+  const recents: BrowserHistoryEntry[] = [];
+  for (const entry of recentEntries) {
+    if (parseUrl(entry.url) !== null) recents.push(entry);
+    if (recents.length === 8) break;
+  }
 
   const bookmarks = library?.bookmarks.slice(0, 12) ?? [];
   const topSites = library?.topSites ?? [];
