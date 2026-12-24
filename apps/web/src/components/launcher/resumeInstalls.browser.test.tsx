@@ -1,24 +1,31 @@
 import "~/index.css";
-import { CHECK_INSTALLS_EVENT } from "@agent-native/shell/unsavedEditors";
+import { CHECK_INSTALLS_EVENT, QUITTING_EVENT } from "@agent-native/shell/unsavedEditors";
 import {
   EnvironmentId,
   ProviderInstanceId,
   ThreadId,
+  type MessageId,
   type ScopedThreadRef,
 } from "@t3tools/contracts";
+import * as Effect from "effect/Effect";
 import { Atom } from "effect/reactivity";
 import { GTProvider } from "gt-react";
 import { expect, it, vi } from "vite-plus/test";
+import { APP_VERSION } from "~/branding";
 import { threadSelection } from "~/launcherThreadTabs";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { primaryEnvironmentIdAtom } from "~/state/primaryEnvironment";
 import { environmentServerConfigsAtom } from "~/state/server";
-import { environmentThreadDetails, environmentThreadShells } from "~/state/threads";
+import {
+  environmentThreadDetails,
+  environmentThreadShells,
+  threadEnvironment,
+} from "~/state/threads";
 import { render } from "../../../test/render";
 import { TooltipProvider } from "../ui/tooltip";
 import { PendingInstalls, useHasPendingInstalls } from "./InstallStatus";
 import { acquireFromChat } from "./installChat";
-import { installRevision, matchesInstallRun, startCatalogInstall } from "./installSession";
+import { matchesInstallRun, startCatalogInstall } from "./installSession";
 import { acquire, editors, isAppInstalled } from "./library";
 import { claimModTool } from "./modInstall";
 import { modJobGateway } from "./modJobGateway";
@@ -30,15 +37,25 @@ import { reviewedModsForAgent } from "./useReviewedMods";
 // The desktop's own bridge, in place before the launcher reads it.
 const source = vi.hoisted(() => {
   const answer = vi.fn();
-  Object.assign(globalThis, { launcherPackages: { source: answer } });
+  const desktop = (request: { action: string; id: string; ids?: string[] }) =>
+    request.action === "installRevision" ? pinned.answer(request) : answer(request);
+  Object.assign(globalThis, { launcherPackages: { source: desktop } });
   return answer;
 });
+// What the desktop would install now for an app, or for a mod in it.
+const pinned = vi.hoisted(() => {
+  const answer = vi.fn<(request: { id: string; ids?: string[] }) => Promise<object>>();
+  return { answer };
+});
+const cancelRun = vi.spyOn(threadEnvironment.cancelQueuedRun, "run");
+const pin = (id: string, mod?: string) => [id, mod, "patch 1"].join(" ");
+const revision = (id: string, mod?: string) => JSON.stringify([APP_VERSION, pin(id, mod)]);
 const createThread = vi.spyOn(modJobGateway, "createThread");
 const sendTurn = vi.spyOn(modJobGateway, "sendTurn");
 
 const local = EnvironmentId.make("local");
 const model = { instanceId: ProviderInstanceId.make("codex"), model: "test" };
-type Turn = { messageId: string; status: string; context: unknown };
+type Turn = { messageId: string; status: string; context: unknown; queueHeld?: boolean };
 type Detail = {
   projection: { runs: object[]; messages: object[]; turnItems: object[]; runtimeRequests: [] };
 };
@@ -52,11 +69,14 @@ let now = Date.UTC(2026, 0, 1);
 function setup() {
   vi.clearAllMocks();
   localStorage.clear();
-  // Far enough on that the last test's quit is over.
+  quitting(false);
+  pinned.answer.mockImplementation(async ({ id, ids }) => ({ installRevision: pin(id, ids?.[0]) }));
+  cancelRun.mockReturnValue(Effect.succeed({ sequence: 1 } as never));
   vi.setSystemTime((now += 10 * 60_000));
   const details = new Map<string, Atom.Atom<Detail | null>>();
   const readers = new Map<string, () => void>();
   const turns = new Map<string, Turn[]>();
+  const liveAtSend: string[][] = [];
   const shell = Atom.make({ source: { activeRunId: null, latestRunStopRequested: false } });
   const snapshot = (id: string): Detail => ({
     projection: {
@@ -65,6 +85,7 @@ function setup() {
         id: "run-" + turn.messageId,
         userMessageId: turn.messageId,
         status: turn.status,
+        ...(turn.queueHeld && { queueHeld: true }),
       })),
       messages: (turns.get(id) ?? []).map((turn) => ({
         id: turn.messageId,
@@ -133,6 +154,10 @@ function setup() {
   }));
   sendTurn.mockImplementation(async (ref, _text, context, install) => {
     const messageId = install!.messageId;
+    const live = (turns.get(ref.threadId) ?? []).filter((turn) =>
+      ["queued", "running"].includes(turn.status),
+    );
+    liveAtSend.push(live.map((turn) => turn.messageId));
     turns.set(ref.threadId, [
       ...(turns.get(ref.threadId) ?? []).filter((turn) => turn.messageId !== messageId),
       { messageId, status: "running", context },
@@ -140,6 +165,13 @@ function setup() {
     publish(ref.threadId);
   });
   return {
+    /** The turns still going in a chat each time a new one was sent to it. */
+    liveAtSend,
+    /** What the server shows for a chat, sent by an earlier window. */
+    show(id: string, ...next: Turn[]) {
+      turns.set(id, next);
+      publish(id);
+    },
     end(id: string, status = "completed") {
       turns.set(
         id,
@@ -162,14 +194,26 @@ function get(id: string) {
   return { install, done };
 }
 
-/** What the desktop does on Quit: it asks for running installs, then ends the turns. */
-function quit() {
+/** The desktop asks this before a quit, and also before a close or a reload. */
+function runningInstalls() {
   const names: string[] = [];
   window.dispatchEvent(new CustomEvent(CHECK_INSTALLS_EVENT, { detail: { names } }));
   return names;
 }
+function quitting(next: boolean) {
+  window.dispatchEvent(new CustomEvent(QUITTING_EVENT, { detail: { quitting: next } }));
+}
+/** What the desktop does on Quit: it asks for running installs, then says the quit goes ahead. */
+function quit() {
+  const names = runningInstalls();
+  quitting(true);
+  return names;
+}
 const launcher = () => ({ router: {} as never, host: { currentConfig: () => null } as never });
-const reopen = () => resumeInstalls(local, launcher);
+const reopen = () => {
+  quitting(false);
+  return resumeInstalls(local, launcher);
+};
 /** The desktop's answers for an app that is not there yet and then finishes its download. */
 function downloads(id: string, first?: Promise<object>) {
   let asked = 0;
@@ -276,7 +320,7 @@ it("continues exactly the chosen mod after quitting mid-build", async () => {
     appId: "excalidraw",
     modId: "excalidraw:one",
     name: "one",
-    revision: installRevision("excalidraw", "excalidraw:one"),
+    revision: revision("excalidraw", "excalidraw:one"),
     createdAt: now,
     resumes: 0,
   });
@@ -325,7 +369,7 @@ function save(id: string, change: Partial<ReturnType<typeof savedInstalls>[numbe
     threadId: ThreadId.make("chat-" + id),
     appId: id,
     name: editors.find((app) => app.id === id)!.name,
-    revision: installRevision(id, undefined),
+    revision: revision(id),
     createdAt: now,
     resumes: 0,
     ...change,
@@ -381,6 +425,7 @@ it("continues two installs at once, each in its own chat", async () => {
 it.each([
   ["expired", { createdAt: 0 }, "because too much time passed"],
   ["changed", { revision: "another version" }, "because it changed since you chose Get"],
+  ["not known exactly", { revision: undefined }, "because Agent-Native closed"],
   ["resumed too often", { resumes: 3 }, "because Agent-Native closed"],
 ])("does not continue a choice that is %s, and says why", async (_case, change, reason) => {
   using _agent = setup();
@@ -432,4 +477,222 @@ it("follows a turn that outlived its window instead of sending a second one", as
   agent.end(thread.threadId);
   await vi.waitFor(() => expect(savedInstalls()).toEqual([]));
   expect(sendTurn).not.toHaveBeenCalled();
+});
+
+const chat = (id: string) => ({ environmentId: local, threadId: ThreadId.make("chat-" + id) });
+const outcome = (id: string) => savedInstalls().find((row) => row.id === "row-" + id)?.ended;
+
+it("saves the exact build and patch the desktop names at Get", async () => {
+  using _agent = setup();
+  downloads("squoosh");
+  const { install, done } = get("squoosh");
+  await vi.waitFor(() => expect(savedInstalls()[0]?.revision).toBe(revision("squoosh")));
+  install.cancel();
+  await done;
+});
+
+it("does not continue the same mod with a new patch", async () => {
+  using _agent = setup();
+  save("excalidraw", {
+    modId: "excalidraw:one",
+    revision: revision("excalidraw", "excalidraw:one"),
+  });
+  pinned.answer.mockResolvedValue({ installRevision: "excalidraw excalidraw:one patch 2" });
+  await reopen();
+  expect(pinned.answer).toHaveBeenCalledWith(
+    expect.objectContaining({ id: "excalidraw", ids: ["excalidraw:one"] }),
+  );
+  expect(sendTurn).not.toHaveBeenCalled();
+  expect(outcome("excalidraw")).toBe("changed");
+});
+
+it("stops when the desktop cannot say what it would install", async () => {
+  using _agent = setup();
+  save("squoosh");
+  pinned.answer.mockRejectedValue(new Error("Unknown action."));
+  await reopen();
+  expect(sendTurn).not.toHaveBeenCalled();
+  expect(outcome("squoosh")).toBe("stopped");
+});
+
+it("checks the build again when the continued install starts", async () => {
+  using _agent = setup();
+  downloads("squoosh");
+  save("squoosh");
+  await reopen();
+  await vi.waitFor(() => expect(sendTurn).toHaveBeenCalledOnce());
+  pinned.answer.mockResolvedValue({ installRevision: "squoosh  patch 2" });
+  expect(await acquireFromChat(chat("squoosh"), "squoosh", "get", () => false)).not.toMatchObject({
+    installed: true,
+  });
+  await vi.waitFor(() => expect(outcome("squoosh")).toBe("changed"));
+  expect(source).not.toHaveBeenCalledWith(expect.objectContaining({ action: "editorInstall" }));
+});
+
+/** A second window of the app, with its own copy of the module and the same storage and locks. */
+async function secondWindow() {
+  const frame = document.createElement("iframe");
+  document.body.append(frame);
+  const view = frame.contentWindow as Window & typeof globalThis;
+  const load = new view.Function("url", "return import(url)") as (
+    url: string,
+  ) => Promise<typeof import("./savedInstalls")>;
+  const installs = await load(new URL("./savedInstalls.ts", import.meta.url).href);
+  return { installs, [Symbol.dispose]: () => frame.remove() };
+}
+
+it.each(["finished", "cancelled", "ended with a notice"])(
+  "does not continue a Get another window has just %s",
+  async (how) => {
+    using agent = setup();
+    using other = await secondWindow();
+    expect(other.installs).not.toBe(await import("./savedInstalls"));
+    const held = (await other.installs.saveInstall(
+      { appId: "squoosh", modId: undefined, name: "Squoosh" },
+      chat("squoosh"),
+    ))!;
+    held.record = {
+      ...held.record,
+      messageId: "earlier" as MessageId,
+      revision: revision("squoosh"),
+    };
+    other.installs.writeSavedInstall(held.record);
+    agent.show("chat-squoosh", {
+      messageId: "earlier",
+      status: how === "finished" ? "completed" : "interrupted",
+      context: undefined,
+    });
+    await vi.waitFor(() => expect(savedInstalls()[0]?.messageId).toBe("earlier"));
+    // This window has read the Get and is on its way to the lock when the other one lets go.
+    const resumed = reopen();
+    if (how === "ended with a notice")
+      other.installs.writeSavedInstall({ ...held.record, ended: "stopped" });
+    else other.installs.forgetSavedInstall(held.record.id);
+    held.release();
+    await resumed;
+    await reopen();
+    expect(sendTurn).not.toHaveBeenCalled();
+    // And its list follows without a restart.
+    await vi.waitFor(() =>
+      expect(savedInstalls().map((row) => row.ended)).toEqual(
+        how === "ended with a notice" ? ["stopped"] : [],
+      ),
+    );
+  },
+);
+
+const carried = (id: string, mods?: string[]): Turn["context"] => ({
+  version: 1,
+  records: [
+    {
+      version: 1,
+      id: "context",
+      kind: "app-view",
+      label: id,
+      payload: {
+        mod: true,
+        installAppId: id,
+        installTool: mods ? "app_install_mod" : "agent_native_app_get",
+        ...(mods && { installMods: mods }),
+      },
+    },
+  ],
+});
+
+it("replaces a held turn only once the server has withdrawn it", async () => {
+  using agent = setup();
+  const turn = { messageId: "held", context: carried("squoosh"), queueHeld: true };
+  agent.show("chat-squoosh", { ...turn, status: "queued" });
+  save("squoosh", { messageId: "held" as MessageId });
+  await reopen();
+  await vi.waitFor(() =>
+    expect(cancelRun).toHaveBeenCalledWith(expect.anything(), {
+      environmentId: local,
+      input: { threadId: "chat-squoosh", runId: "run-held" },
+    }),
+  );
+  // The command was accepted, but the chat still shows the turn.
+  expect(sendTurn).not.toHaveBeenCalled();
+  agent.show("chat-squoosh", { ...turn, status: "cancelled" });
+  await vi.waitFor(() => expect(sendTurn).toHaveBeenCalledOnce());
+  expect(agent.liveAtSend).toEqual([[]]);
+});
+
+it("sends nothing when the held turn cannot be withdrawn, and says it stopped", async () => {
+  using agent = setup();
+  cancelRun.mockReturnValue(Effect.fail(new Error("refused") as never));
+  agent.show("chat-squoosh", {
+    messageId: "held",
+    status: "queued",
+    context: carried("squoosh"),
+    queueHeld: true,
+  });
+  save("squoosh", { messageId: "held" as MessageId });
+  await reopen();
+  await vi.waitFor(() => expect(outcome("squoosh")).toBe("stopped"), { timeout: 8_000 });
+  expect(sendTurn).not.toHaveBeenCalled();
+});
+
+it("lets a running turn for more than this mod end before it sends another", async () => {
+  using agent = setup();
+  source.mockImplementation(async ({ action }) =>
+    action.startsWith("reviewed")
+      ? {
+          reviewedStatus: {
+            items: ["one", "two"].map((name) => ({
+              id: "excalidraw:" + name,
+              appId: "excalidraw",
+              name,
+              description: name,
+              installed: name === "two",
+              canUndo: false,
+              phase: name === "two" ? "installed" : "idle",
+            })),
+            busy: false,
+            canRetry: false,
+            hostRecovery: true,
+          },
+        }
+      : {},
+  );
+  const turn = {
+    messageId: "both",
+    context: carried("excalidraw", ["excalidraw:one", "excalidraw:two"]),
+  };
+  agent.show("chat-excalidraw", { ...turn, status: "running" });
+  save("excalidraw", {
+    modId: "excalidraw:one",
+    name: "one",
+    revision: revision("excalidraw", "excalidraw:one"),
+    messageId: "both" as MessageId,
+  });
+  await reopen();
+  await vi.waitFor(() => expect(runningInstalls()).toEqual(["one"]));
+  expect(sendTurn).not.toHaveBeenCalled();
+  agent.show("chat-excalidraw", { ...turn, status: "completed" });
+  await vi.waitFor(() => expect(sendTurn).toHaveBeenCalledOnce());
+  expect(agent.liveAtSend).toEqual([[]]);
+  expect(sent(0).record).toMatchObject({ payload: { installMods: ["excalidraw:one"] } });
+});
+
+it.each([
+  ["a close or reload that only asked", () => void runningInstalls()],
+  [
+    "a quit that did not go through",
+    () => {
+      quit();
+      quitting(false);
+    },
+  ],
+])("forgets a Get the person stops after %s", async (_case, before) => {
+  using agent = setup();
+  downloads("squoosh");
+  const { done } = get("squoosh");
+  await vi.waitFor(() => expect(savedInstalls()[0]?.messageId).toBeTruthy());
+  before();
+  agent.end(sent(0).thread.threadId, "interrupted");
+  await done;
+  expect(savedInstalls()).toEqual([]);
+  await reopen();
+  expect(sendTurn).toHaveBeenCalledOnce();
 });
