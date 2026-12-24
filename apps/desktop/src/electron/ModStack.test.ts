@@ -34,9 +34,6 @@ function preimages(patches: string[]) {
 }
 
 const known: Record<string, string[]> = {
-  openpencil: [
-    "openpencil-remap-fonts openpencil-stress-test-text src/app/shell/menu/schema/text.ts",
-  ],
   openslide: ["player.tsx", "present/control-bar.tsx", "../routes/presenter.tsx"].map(
     (file) =>
       "openslide-loop-slides openslide-skip-slides " +
