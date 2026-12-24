@@ -3374,11 +3374,11 @@ describe("OpenCodeAdapterV2 fork behavior", () => {
             ? [event.turnItem.prompt]
             : [],
         );
-      const unavailable = "App call details unavailable\nOpenCode permission pattern: *";
+      const unavailable = "Use a connected app";
       assert.deepEqual(prompts, [
         unavailable,
         unavailable,
-        "Calendar · list-events\n2026-12-13T23:00:00Z to 2026-12-14T00:00:00Z\nNo connection specified\nOpenCode permission pattern: *",
+        "Calendar · list-events\n2026-12-13T23:00:00Z to 2026-12-14T00:00:00Z\nNo connection specified",
         "/outside/*",
       ]);
     }).pipe(Effect.scoped, Effect.provide(testLayer)),
@@ -3644,6 +3644,39 @@ describe("OpenCodeAdapterV2 fork behavior", () => {
         { requestID: "list", reply: "once" },
       ]);
       assert.equal(approvals()[0]?.prompt, "Install a mod");
+    }).pipe(Effect.scoped, Effect.provide(testLayer)),
+  );
+
+  it.effect("says what one of our own tools wants before and after its arguments arrive", () =>
+    Effect.gen(function* () {
+      yield* setUserTools(ThreadId.make("thread-opencode-own-tool-questions"), {});
+      const { harness, thread, push } = yield* openHarness({
+        suffix: "own-tool-questions",
+        sdk: { mcp: { add: async () => ok({ "t3-code": { status: "connected" } }) } },
+      });
+      yield* thread.startTurn("Tidy up");
+      const remove = "t3-code_app_remove_mod";
+      const send = "t3-code_t3_thread_send";
+      yield* push(
+        installPart("remove", remove, null),
+        askTool("remove", remove),
+        installPart("send", send, null),
+        askTool("send", send),
+        installPart("send", send, { threadId: "one", message: "private words" }),
+        installPart("docs", "docs_app_remove_mod", null),
+        askTool("docs", "docs_app_remove_mod"),
+        ev.compacted(),
+      );
+      yield* harness.awaitEventOf("turn_item.updated", (e) => e.turnItem.type === "compaction");
+      const prompts = harness
+        .events()
+        .flatMap((event) =>
+          event.type === "turn_item.updated" && event.turnItem.type === "approval_request"
+            ? [event.turnItem.prompt]
+            : [],
+        );
+      // Another server's tool never borrows our words.
+      assert.deepEqual([...new Set(prompts)], ["Remove a mod", "Send to a T3 thread", "*"]);
     }).pipe(Effect.scoped, Effect.provide(testLayer)),
   );
 
