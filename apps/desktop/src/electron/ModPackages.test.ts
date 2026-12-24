@@ -32,9 +32,8 @@ const pins: Record<string, string> = JSON.parse(
 );
 
 it("keeps source mods for native apps out of the Store and ships their other mods", async () => {
-  const { nativeApps } = await import(
-    "../../../../agent-native/upstream/packages/mods/src/native-apps.ts"
-  );
+  const { nativeApps } =
+    await import("../../../../agent-native/upstream/packages/mods/src/native-apps.ts");
   const nativeIds = new Set(nativeApps.map((app) => app.id));
   const offered = new Set(desktopSourcePackages.map(({ manifest }) => manifest.id));
   expect(offered.has("ghostty-tag-agent")).toBe(false);
