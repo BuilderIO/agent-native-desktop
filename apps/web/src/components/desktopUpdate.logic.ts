@@ -52,6 +52,13 @@ export function getDesktopUpdateReleaseHistoryUrl(
   return desktopReleaseRepositoryUrl(repository);
 }
 
+/** A refused check still leaves a known update to act on. */
+export function hasDesktopUpdateOffer(state: DesktopUpdateState): boolean {
+  // Manual installs never enable the updater, but the found version is still an offer.
+  if (state.status === "manual") return true;
+  return state.enabled && (state.status === "available" || state.status === "downloaded");
+}
+
 export function resolveDesktopUpdateButtonAction(
   state: DesktopUpdateState,
 ): DesktopUpdateButtonAction {
