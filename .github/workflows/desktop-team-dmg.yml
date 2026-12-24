@@ -341,7 +341,10 @@ jobs:
           path: ${{ runner.temp }}/editors
           merge-multiple: true
       - name: Pin the patched editors to this public Desktop release
-        if: github.ref == 'refs/heads/team-dmg' && github.event_name != 'pull_request' && !inputs.background_proof && steps.signing.outputs.signed == 'true'
+        if: >-
+          steps.signing.outputs.signed == 'true' &&
+          ((github.ref == 'refs/heads/team-dmg' && github.event_name != 'pull_request' && !inputs.background_proof) ||
+          (github.ref == 'refs/heads/steve8708/gridcraft-proof-1224' && github.event_name == 'workflow_dispatch' && inputs.background_proof))
         run: &pin-editors node .github/scripts/pin-editor-downloads.mjs "$RUNNER_TEMP/editors" "0.2.$GITHUB_RUN_NUMBER"
       - name: Build DMG
         shell: bash

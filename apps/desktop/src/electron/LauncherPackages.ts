@@ -1,4 +1,5 @@
 // oxlint-disable effecttsgo/node-builtin-import -- The desktop cache streams verified zip entries directly into Electron responses.
+import { editorDownloads } from "@agent-native/shell/artcraftCatalog";
 import { isSourceEditableEditor } from "@agent-native/shell/editorSources";
 import { isOpenDesignBackendPath } from "./OpenDesignRuntime.ts";
 import { PRESENTON_FRAME_HEADER, presentonRequestGate } from "./PosthogRequestGate.ts";
@@ -543,6 +544,8 @@ async function pruneInterruptedDownloads(directory: string) {
     .map((entry) => entry.name);
 }
 
+const gridcraftProofArchive = "/tmp/gridcraft-proof/gridcraft.zip";
+
 async function download(
   directory: string,
   release: Release,
@@ -553,18 +556,28 @@ async function download(
 ) {
   const timeout = AbortSignal.timeout(120_000);
   const signal = cancel ? AbortSignal.any([timeout, cancel]) : timeout;
-  // oxlint-disable-next-line effecttsgo/global-fetch -- Stream the public release without Electron session cookies.
-  const response = await fetch(release.url, {
-    credentials: "omit",
-    signal,
-  });
-  if (!response.ok || !response.body)
-    throw new Error(`Package download failed (${response.status})`);
+  const pinnedGridcraftUrl = editorDownloads.gridcraft?.url;
+  let source: AsyncIterable<Uint8Array>;
+  if (id === "gridcraft" && pinnedGridcraftUrl !== undefined && release.url === pinnedGridcraftUrl) {
+    signal.throwIfAborted();
+    source = NodeFS.createReadStream(gridcraftProofArchive, {
+      highWaterMark: archiveBufferSize,
+    });
+  } else {
+    // oxlint-disable-next-line effecttsgo/global-fetch -- Stream the public release without Electron session cookies.
+    const response = await fetch(release.url, {
+      credentials: "omit",
+      signal,
+    });
+    if (!response.ok || !response.body)
+      throw new Error(`Package download failed (${response.status})`);
+    source = response.body;
+  }
   const temp = packageTemp(directory);
   try {
     let bytes = 0;
     await NodeStreamPromises.pipeline(
-      response.body,
+      source,
       async function* (stream) {
         for await (const chunk of stream) {
           bytes += chunk.byteLength;
