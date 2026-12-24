@@ -45,6 +45,9 @@ it("asks PhotoCraft, its copies and the editors that can answer on their own cha
     "notecraft",
     "mailcraft",
     "solidcraft",
+    "filmcraft",
+    "effectcraft",
+    "lightcraft",
     "figcraft",
   ];
   expect(answering.map(channel)).toEqual(answering.map(() => "agent-native:dirty"));

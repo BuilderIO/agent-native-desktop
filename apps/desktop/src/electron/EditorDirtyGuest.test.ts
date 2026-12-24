@@ -90,6 +90,14 @@ it.each(["mailcraft", "solidcraft"])("asks %s whether its page may be left", asy
   expect((await ask(2)).at(-1)).toEqual({ channel, syncId: 2, dirty: false });
 });
 
+it.each(["filmcraft", "effectcraft", "lightcraft"])(
+  "reports unsaved work in %s only while a cancelled save is open",
+  async (app) => {
+    expect(await mount(app, {}, false, true).ask(1)).toEqual([{ channel, syncId: 1, dirty: true }]);
+    expect(await mount(app, {}).ask(1)).toEqual([{ channel, syncId: 1, dirty: false }]);
+  },
+);
+
 it("answers only its own host on its own channel", async () => {
   const { ask, parent } = mount("deckcraft", { execute: async () => ({ dirty: true }) });
   expect(await ask(1, { source: {}, origin })).toEqual([]);

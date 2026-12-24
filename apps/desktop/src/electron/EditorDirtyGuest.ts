@@ -25,7 +25,15 @@ function installDirty(origin: string, id: string) {
   // MailCraft and SolidCraft keep this to their own "leave this page?" question.
   const leaving = async () =>
     !window.dispatchEvent(new Event("beforeunload", { cancelable: true }));
-  const pages: Record<string, () => Promise<unknown>> = { mailcraft: leaving, solidcraft: leaving };
+  // These bring their work back after a restart, except a cancelled save, which `held` adds below.
+  const restored = async () => false;
+  const pages: Record<string, () => Promise<unknown>> = {
+    mailcraft: leaving,
+    solidcraft: leaving,
+    filmcraft: restored,
+    effectcraft: restored,
+    lightcraft: restored,
+  };
   const readers: Record<string, (api: Editor) => Promise<unknown>> = {
     // The same reading as FigCraft's unified tab strip: its own tabs, only while a file is open
     // for editing with exactly one active tab.
@@ -72,7 +80,17 @@ export function editorDirtyScript(
   origin: string,
 ): string {
   const editor = catalogFrame(url, app, origin);
-  const reports = ["wordcraft", "deckcraft", "gridcraft", "figcraft", "mailcraft", "solidcraft"];
+  const reports = [
+    "wordcraft",
+    "deckcraft",
+    "gridcraft",
+    "figcraft",
+    "mailcraft",
+    "solidcraft",
+    "filmcraft",
+    "effectcraft",
+    "lightcraft",
+  ];
   if (!editor || !reports.includes(editor.id)) return "";
   const target = JSON.stringify(origin).replaceAll("<", "\\u003c");
   return `<script>(${installDirty.toString()})(${target},${JSON.stringify(editor.id)});</script>`;
