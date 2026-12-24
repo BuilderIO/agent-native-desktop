@@ -1360,26 +1360,46 @@ const APPLE_COMMAND_LINE_TOOLS = "/Library/Developer/CommandLineTools";
 // Spawning this fails with ENOENT, as `git` does where none is installed. Only macOS writes to /usr/bin.
 const MISSING_MACOS_GIT = "/usr/bin/git-not-installed";
 
-// `xcode-select -p` never opens the installer. Only a clear "no tools" answer counts: a timeout
-// or a failed launch reads as installed.
-function probeAppleToolsMissing(env: NodeJS.ProcessEnv): Promise<boolean> {
-  return new Promise<boolean>((resolve) => {
+export type AppleDeveloperDirectory =
+  | { readonly status: "selected"; readonly directory: string }
+  | { readonly status: "missing" | "unknown" };
+
+/** Reads Apple's selected developer directory without opening the installer. */
+export async function probeAppleDeveloperDirectory(
+  env: NodeJS.ProcessEnv,
+  signal?: AbortSignal,
+): Promise<AppleDeveloperDirectory> {
+  signal?.throwIfAborted();
+  const result = await new Promise<AppleDeveloperDirectory>((resolve) => {
     NodeChildProcess.execFile(
       "/usr/bin/xcode-select",
       ["-p"],
-      { encoding: "utf8", env, timeout: 5_000 },
+      { encoding: "utf8", env, timeout: 5_000, ...(signal && { signal }) },
       (error, stdout) => {
-        if (error) return resolve(typeof error.code === "number" && !error.killed);
+        if (error)
+          return resolve({
+            status: typeof error.code === "number" && !error.killed ? "missing" : "unknown",
+          });
         const directory = stdout.trim();
-        if (!NodePath.posix.isAbsolute(directory)) return resolve(false);
+        if (!NodePath.posix.isAbsolute(directory)) return resolve({ status: "unknown" });
         // An unfinished install has this folder, but not its git yet. An Xcode may lack git for good.
         const expected =
           directory === APPLE_COMMAND_LINE_TOOLS ? `${directory}/usr/bin/git` : directory;
-        NodeFS.stat(expected, (statError) => resolve(statError?.code === "ENOENT"));
+        NodeFS.stat(expected, (statError) => {
+          if (statError)
+            return resolve({ status: statError.code === "ENOENT" ? "missing" : "unknown" });
+          resolve({ status: "selected", directory });
+        });
       },
     );
     // A launch can also fail at once, for example with an oversized environment.
-  }).catch(() => false);
+  }).catch((): AppleDeveloperDirectory => ({ status: "unknown" }));
+  signal?.throwIfAborted();
+  return result;
+}
+
+async function probeAppleToolsMissing(env: NodeJS.ProcessEnv): Promise<boolean> {
+  return (await probeAppleDeveloperDirectory(env)).status === "missing";
 }
 
 export const AppleToolsProbe = Context.Reference<(env: NodeJS.ProcessEnv) => Promise<boolean>>(

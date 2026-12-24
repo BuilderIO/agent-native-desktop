@@ -33,6 +33,7 @@ import {
   mergePathValues,
   npmShimExecutable,
   preferGitForWindowsBinary,
+  probeAppleDeveloperDirectory,
   readEnvironmentFromLoginShell,
   readEnvironmentFromWindowsShell,
   resolveCommandPath,
@@ -777,6 +778,18 @@ effectIt.layer(NodeServices.layer)("resolveSpawnCommand", (it) => {
                 expect(yield* resolve).toBe(XCODE_GIT);
               }),
             ),
+        ),
+      );
+
+      it.effect("propagates cancellation during the developer directory probe", () =>
+        withXcodeSelect(TOOLS, (select) =>
+          Effect.promise(async () => {
+            const controller = new AbortController();
+            const pending = probeAppleDeveloperDirectory({}, controller.signal);
+            controller.abort();
+            await expect(pending).rejects.toBe(controller.signal.reason);
+            expect(select.calls).toBe(1);
+          }),
         ),
       );
 
