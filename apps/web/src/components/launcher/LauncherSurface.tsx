@@ -590,7 +590,9 @@ export function LauncherSurface({
     !appPaneHidden &&
     (!active || active === app.id) &&
     request.signal !== dismissed &&
-    (["queued", "starting", "installing", "connecting", "storage"].includes(request.state) ||
+    (["queued", "starting", "installing", "connecting", "storage", "model"].includes(
+      request.state,
+    ) ||
       (arriving && isExternalNativeApp(app))) &&
     hasSource &&
     (isExternalNativeApp(app) || isSourceEditableEditor(app.id) || hasLocalWebMods(app.id))
@@ -606,6 +608,7 @@ export function LauncherSurface({
     (request?.signal === expandedSetup ||
       request?.state === "storage" ||
       request?.state === "connecting" ||
+      request?.state === "model" ||
       installShell?.hasPendingApprovals ||
       installShell?.hasPendingUserInput);
   const native =

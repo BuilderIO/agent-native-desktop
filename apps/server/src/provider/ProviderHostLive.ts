@@ -6,6 +6,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 
+import { describeStoreCall } from "../agentNativeApps/storeSearch.ts";
 import { resolveAttachmentPath } from "../attachmentStore.ts";
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as BackgroundPolicy from "../background/BackgroundPolicy.ts";
@@ -76,6 +77,7 @@ export const layer = Layer.effect(
         Effect.provideService(FileSystem.FileSystem, fileSystem),
       ),
       resolveImageDimensions: readAttachmentImageDimensions,
+      describeStoreCall,
       // DocumentText owns the path-resolution span.
       resolveExtractedTextPath: Effect.fnUntraced(
         function* (path) {
