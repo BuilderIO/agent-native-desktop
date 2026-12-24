@@ -7,12 +7,14 @@ permissions:
   contents: read
 jobs:
   cli:
-    name: ${{ matrix.cli }}
+    name: ${{ matrix.cli }} · ${{ matrix.guard }}
     runs-on: macos-latest
     timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
+        cli: [claude, codex, opencode]
+        guard: [as today, with DEVELOPER_DIR]
         include:
           - { cli: claude, package: "@anthropic-ai/claude-code" }
           - { cli: codex, package: "@openai/codex" }
@@ -20,12 +22,16 @@ jobs:
     env:
       CLI: ${{ matrix.cli }}
       PACKAGE: ${{ matrix.package }}
+      GUARD_MODE: ${{ matrix.guard }}
     steps:
       - name: Install the tool, then hide Apple's tools
         run: |
           mkdir -p "$RUNNER_TEMP/cli/bin" "$RUNNER_TEMP/hidden" "$RUNNER_TEMP/home" "$RUNNER_TEMP/plain"
           npm install -g --prefix "$RUNNER_TEMP/cli" "$PACKAGE" 2>&1 | tail -3
-          cp "$(node -p process.execPath)" "$RUNNER_TEMP/cli/bin/node"
+          if [[ $CLI == codex ]]; then
+            native=$(find "$RUNNER_TEMP/cli/lib" -type f -name codex -perm +111 | grep -v '\.js' | head -1); echo "native $native"
+            rm -f "$RUNNER_TEMP/cli/bin/codex"; ln -s "$native" "$RUNNER_TEMP/cli/bin/codex"
+          fi
           project="$RUNNER_TEMP/project"; mkdir -p "$project"; cd "$project"
           git init -q -b main; echo hi > a.txt; git add .; git -c user.name=a -c user.email=a@example.com commit -qm one
           hide="$RUNNER_TEMP/hidden"
@@ -38,10 +44,12 @@ jobs:
           log="$RUNNER_TEMP/execs.txt"
           sudo dtrace -qn 'proc:::exec { printf("%d %s -> %s\n", pid, execname, stringof(args[0])); }' 2> "$RUNNER_TEMP/dtrace.err" | tee "$log" > /dev/null &
           sleep 5
+          guard=(GUARD=none); if [[ $GUARD_MODE == with* ]]; then guard=(DEVELOPER_DIR=/Library/Developer/CommandLineTools); fi
           try() {
+            local extra=() ; if [[ -n ${EXTRA:-} ]]; then read -ra extra <<< "$EXTRA"; guard+=("${extra[@]}"); fi
             local name=$1 dir=$2 seconds=$3 from; shift 3
             from=$(wc -l < "$log"); echo "=== $name"
-            (cd "$dir" && env -i HOME="$RUNNER_TEMP/home" PATH="$RUNNER_TEMP/cli/bin:/usr/bin:/bin:/usr/sbin:/sbin" TMPDIR="$TMPDIR" TERM=xterm-256color LANG=en_US.UTF-8 DO_NOT_TRACK=1 \
+            (cd "$dir" && env -i HOME="$RUNNER_TEMP/home" PATH="$RUNNER_TEMP/cli/bin:/usr/bin:/bin:/usr/sbin:/sbin" TMPDIR="$TMPDIR" TERM=xterm-256color LANG=en_US.UTF-8 DO_NOT_TRACK=1 "${guard[@]}" \
               /usr/bin/perl -e 'alarm shift; exec @ARGV' "$seconds" "$@") < "${INPUT:-/dev/null}" 2>&1 | tr -cd '[:print:]\n' | tail -4 | cut -c1-200 || true
             sleep 3
             echo "placeholders started:"
@@ -56,12 +64,15 @@ jobs:
               try "auth status" "$RUNNER_TEMP/plain" 20 claude auth status
               echo '{"type":"control_request","request_id":"1","request":{"subtype":"initialize"}}' > "$RUNNER_TEMP/in"
               INPUT="$RUNNER_TEMP/in" try "as the app checks it" "$RUNNER_TEMP/plain" 30 claude --print --input-format stream-json --output-format stream-json --verbose
+              # A made-up key and a dead local address: it prepares a turn like a signed-in person's, and nothing leaves the Mac.
+              EXTRA="ANTHROPIC_API_KEY=made-up ANTHROPIC_BASE_URL=http://127.0.0.1:9" try "as if signed in, one question, git folder" "$RUNNER_TEMP/project" 30 claude -p hi
               try "terminal window" "$RUNNER_TEMP/project" 20 script -q /dev/null claude ;;
             codex)
               try "signed out, one question, git folder" "$RUNNER_TEMP/project" 30 codex exec hi
               try "login status" "$RUNNER_TEMP/plain" 20 codex login status
               echo '{"id":1,"method":"initialize","params":{"clientInfo":{"name":"check","title":"check","version":"1"}}}' > "$RUNNER_TEMP/in"
               INPUT="$RUNNER_TEMP/in" try "as the app checks it" "$RUNNER_TEMP/plain" 20 codex app-server
+              EXTRA="OPENAI_API_KEY=made-up OPENAI_BASE_URL=http://127.0.0.1:9" try "as if signed in, one question, git folder" "$RUNNER_TEMP/project" 30 codex exec hi
               try "terminal window" "$RUNNER_TEMP/project" 20 script -q /dev/null codex ;;
             opencode)
               try "models" "$RUNNER_TEMP/plain" 30 opencode models
