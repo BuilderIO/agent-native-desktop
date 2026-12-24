@@ -34,6 +34,8 @@ const SILENT = new Set([
   "cadcraft",
   "texturecraft",
   "materialcraft",
+  "mailcraft",
+  "solidcraft",
   "openpencil",
   "openslide",
 ]);

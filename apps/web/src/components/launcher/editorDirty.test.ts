@@ -32,15 +32,22 @@ function setup() {
   return { frame, flush, reply, postMessage, askedIds, disconnect };
 }
 
-it("asks PhotoCraft, its copies and the Word, Grid, Deck, Note and original-tabs FigCraft on their own channels", () => {
+it("asks PhotoCraft, its copies and the editors that can answer on their own channels", () => {
   const channel = (id: string) => dirtyChannel(id, false);
   expect(["photocraft", "photo-copy-3"].map(channel)).toEqual([
     "photocraft:dirty",
     "photocraft:dirty",
   ]);
-  expect(["wordcraft", "gridcraft", "deckcraft", "notecraft", "figcraft"].map(channel)).toEqual(
-    Array(5).fill("agent-native:dirty"),
-  );
+  const answering = [
+    "wordcraft",
+    "gridcraft",
+    "deckcraft",
+    "notecraft",
+    "mailcraft",
+    "solidcraft",
+    "figcraft",
+  ];
+  expect(answering.map(channel)).toEqual(answering.map(() => "agent-native:dirty"));
   expect(["pdfcraft", "excalidraw"].map(channel)).toEqual([undefined, undefined]);
   // FigCraft's unified tab strip already reports its documents.
   expect(dirtyChannel("figcraft", true)).toBeUndefined();
