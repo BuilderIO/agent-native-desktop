@@ -15,39 +15,53 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { version: "0.2.2068", apple: without, minutes: 1, settle: 30 }
-          - { version: "0.2.2068", apple: with, minutes: 1, settle: 30 }
+          - { version: G, apple: without, minutes: 15, settle: 180 }
     env:
       VERSION: ${{ matrix.version }}
       MINUTES: ${{ matrix.minutes }}
       SETTLE: ${{ matrix.settle }}
       RUN: "51648068520"
       COMMIT: 10a896ff0e432fbf1653fdef346b32d470e750d7
-      DMG_SHA256: "@SHA@"
+      ARTIFACT: "17796182226"
+      ZIP_SIZE: "438890662"
+      ZIP_SHA256: 054a87e28f550b987564671b8760fe28a930682b435e0846072a4dbfeef7f96f
+      DMG_SIZE: "440104408"
+      DMG_SHA256: "11382c262a9ba33ecc97de9a2d9a4c93a95cd34acb19ee669ae6fa4ee80b85a2"
     steps:
-      - name: Get the signed test package of that run
-        if: matrix.version == 'G'
+      - name: Get the signed test package, check it and install it
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          [[ $(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN" -q .head_sha) == "$COMMIT" ]]
-          gh run download "$RUN" -R "$GITHUB_REPOSITORY" -n Agent-Native-Proof-arm64-notarized-QA-only -D "$RUNNER_TEMP/package"
+          out="$RUNNER_TEMP/out"; mkdir -p "$out/shots" "$RUNNER_TEMP/hidden" "$RUNNER_TEMP/package"
+          same() { if [[ $2 != "$3" ]]; then echo "$1 differs: $2"; exit 1; fi; echo "$1 ok: $2"; }
+          same "commit of the run" "$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN" -q .head_sha)" "$COMMIT"
+          same "run of the artifact" "$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$ARTIFACT" -q .workflow_run.id)" "$RUN"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$ARTIFACT/zip" > "$RUNNER_TEMP/package.zip"
+          same "ZIP size" "$(stat -f %z "$RUNNER_TEMP/package.zip")" "$ZIP_SIZE"
+          same "ZIP SHA-256" "$(shasum -a 256 "$RUNNER_TEMP/package.zip" | cut -d' ' -f1)" "$ZIP_SHA256"
+          ditto -x -k "$RUNNER_TEMP/package.zip" "$RUNNER_TEMP/package"
           find "$RUNNER_TEMP/package" -name "*.dmg" -exec mv {} "$RUNNER_TEMP/app.dmg" \;
-          echo "$DMG_SHA256  $RUNNER_TEMP/app.dmg" | shasum -a 256 -c -
-          rm -rf "$RUNNER_TEMP/package"
-      - name: Install the released app and prepare a folder
-        run: |
-          out="$RUNNER_TEMP/out"; mkdir -p "$out/shots" "$RUNNER_TEMP/hidden"
-          if [[ $VERSION != G ]]; then curl -fsSL -o "$RUNNER_TEMP/app.dmg" "https://github.com/BuilderIO/agent-native-desktop-releases/releases/download/v$VERSION/Agent-Native-$VERSION-arm64.dmg"; fi
-          shasum -a 256 "$RUNNER_TEMP/app.dmg"
+          same "DMG size" "$(stat -f %z "$RUNNER_TEMP/app.dmg")" "$DMG_SIZE"
+          same "DMG SHA-256" "$(shasum -a 256 "$RUNNER_TEMP/app.dmg" | cut -d' ' -f1)" "$DMG_SHA256"
           hdiutil attach -nobrowse -readonly -mountpoint "$RUNNER_TEMP/dmg" "$RUNNER_TEMP/app.dmg" > /dev/null
-          ditto "$RUNNER_TEMP/dmg/Agent-Native.app" /Applications/Agent-Native.app
+          app=/Applications/Agent-Native.app
+          ditto "$RUNNER_TEMP/dmg/Agent-Native.app" "$app"
           hdiutil detach "$RUNNER_TEMP/dmg" > /dev/null
-          defaults read /Applications/Agent-Native.app/Contents/Info CFBundleShortVersionString
-          codesign --verify --deep --strict /Applications/Agent-Native.app && echo "signature ok"
-          spctl --assess --type execute -vv /Applications/Agent-Native.app 2>&1
-          xcrun stapler validate /Applications/Agent-Native.app
-          shasum -a 256 /Applications/Agent-Native.app/Contents/Resources/app.asar | tee "$RUNNER_TEMP/asar.sha256"
+          same "version" "$(defaults read "$app/Contents/Info" CFBundleShortVersionString)" 0.2.2094
+          codesign --verify --deep --strict "$app"
+          same "team" "$(codesign -dv "$app" 2>&1 | sed -n 's/^TeamIdentifier=//p')" W3PMF2T3MW
+          gate=$(spctl --assess --type execute -vv "$app" 2>&1); echo "$gate"
+          same "Gatekeeper source" "$(sed -n 's/^source=//p' <<< "$gate")" "Notarized Developer ID"
+          xcrun stapler validate "$app"
+          shasum -a 256 "$app/Contents/Resources/app.asar" | tee "$RUNNER_TEMP/asar.sha256"
+          built=$(LC_ALL=C grep -aoE '"t3codeCommitHash": ?"[0-9a-f]+"' "$app/Contents/Resources/app.asar" | head -1 | grep -oE '[0-9a-f]{12,40}')
+          echo "commit in the package: $built"
+          if [[ $COMMIT != "$built"* || -z $built ]]; then echo "commit in the package differs"; exit 1; fi
+          for commit in 138b04d3e101f033e7557edce52b34d5e79df5df 1238502a0d7349b71ab8b99165dc646864d2ca83 a889097a6aabcb76e3e12ac0e7db0b42abb7c82a dab96ffea3a2d3a9ada07fd8cc2e592fafe38dce 2abc7e781dabb37af8c09f56d84b687c5d3cf509 969d5c7dd7914052616c234648c299737bcd04d3 096cd0e8dbc8793c6d68732fefe4204343daf34c b2ca1b51c83a2c462c5f0c4489a4516968bf45f2 395d27c2048df5812fc9be53fb4f9594a0885930 ec2444a64ea05807c806ba8c64d777447ab1f7fa 2345786140cd1c625d08252a6d716e274e8153ff 4423c703264914dbc14ce340b3f694cdd29d0a57 1fb2622feefdb51eeb6c086bb74f02d20f21a709; do
+            same "contains $commit" "$(gh api "repos/$GITHUB_REPOSITORY/compare/$commit...$COMMIT?per_page=1" -q .status)" ahead
+          done
+      - name: Prepare a folder and hide Homebrew
+        run: |
           project="$HOME/made-up-project"; mkdir -p "$project"; cd "$project"
           git init -q -b main; echo hi > a.txt; git add .; git -c user.name=a -c user.email=a@example.com commit -qm one; echo more >> a.txt
           for dir in /opt/homebrew/bin /usr/local/bin; do if [[ -d $dir ]]; then sudo mv "$dir" "$RUNNER_TEMP/hidden/$(echo "$dir" | tr / _)"; fi; done
@@ -122,7 +136,8 @@ jobs:
             console.log(items().filter((item) => /StaticText|Heading/.test(item.role)).map((item) => item.text).join("\n"));
           }
           EOF
-          OUT="$out" /usr/bin/perl -e 'alarm shift; exec @ARGV' 240 /usr/bin/osascript -l JavaScript "$RUNNER_TEMP/ui.js" > "$out/ui.txt" 2>&1 || true
+          # Nothing is pressed once Apple's box is there.
+          if grep -q BOX "$out/box.txt"; then echo "skipped, the box is there" > "$out/ui.txt"; else OUT="$out" /usr/bin/perl -e 'alarm shift; exec @ARGV' 240 /usr/bin/osascript -l JavaScript "$RUNNER_TEMP/ui.js" > "$out/ui.txt" 2>&1 || true; fi
           echo "$(date -u +%H:%M:%S) end" | tee -a "$out/steps.txt"
           pgrep -fl "/Applications/Agent-Native.app/Contents/MacOS/Agent-Native" | cut -c1-160 | head -5 || true
           touch "$out/stop"; sleep 6
