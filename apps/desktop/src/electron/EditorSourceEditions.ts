@@ -232,6 +232,8 @@ export interface EditorSourceEditionsOptions {
   /** A first build moves from download to install to build; null when the job ends. */
   readonly onStage?: (app: string, stage: GetStage | null, startedAt: number) => void;
   readonly basePatchesDir?: (id: string) => string | undefined;
+  /** A checked mod that was reviewed after this app was built, by digest. */
+  readonly livePatch?: (spec: EditorSourceSpec, digest: string) => Promise<string | undefined>;
   /** The unmodified build shipped inside the app, for editors that have one. */
   readonly bundledStock?: (
     id: string,
@@ -629,6 +631,9 @@ export function createEditorSourceEditions(
   const resolveSpec = options.resolveSpec ?? editorSourceById;
   const now = options.now ?? Date.now;
   const basePatchesDir = options.basePatchesDir ?? defaultBasePatchesDir;
+  const reviewedPatch = async (spec: EditorSourceSpec, digest = spec.reviewedPatchSha256) =>
+    (await loadReviewedPatch(spec, basePatchesDir(spec.id), digest)) ??
+    (digest ? await options.livePatch?.(spec, digest) : undefined);
   const home = NodePath.join(root, "home");
   const temp = NodePath.join(root, "tmp");
   const cargoHome = NodePath.join(root, "cargo-home");
@@ -2497,9 +2502,11 @@ export function createEditorSourceEditions(
       return loadReviewedPatch(spec, dir);
     }
 
-    async function batchPatch(digest?: string) {
-      const text = await loadReviewedPatch(spec, basePatchesDir(id), digest);
-      if (!text) return;
+    // A listed mod is offered before its patch is downloaded, so its text is still empty.
+    // `earlier` names downloaded versions of a mod that this app now ships, oldest first.
+    async function batchPatch(digest?: string, listed = false, earlier: readonly string[] = []) {
+      const text = await reviewedPatch(spec, digest);
+      if (!text && !listed) return;
       const published = () => NodeFSP.readFile(paths.stateFile, "utf8").catch(() => undefined);
       const before = await published();
       const state = await read();
@@ -2518,7 +2525,7 @@ export function createEditorSourceEditions(
         },
       };
       let older: string | undefined;
-      if (state?.saved) {
+      if (text && state?.saved) {
         await verify(state.saved);
         const records = await readAdapted(paths.dir(state.saved));
         const receiptFor = (patch: string) => {
@@ -2539,17 +2546,16 @@ export function createEditorSourceEditions(
               () => false,
             );
           installed = await matches(actual);
-          const previousIds =
+          const shipped =
             !digest || digest === spec.reviewedPatchSha256
               ? spec.previousReviewedPatchSha256
               : spec.additionalReviewedPatches?.find((patch) => patch.sha256 === digest)
                   ?.previousPatchIds;
-          if (!installed && !mismatch && !state.preview && previousIds?.length) {
+          const previousIds = [...(shipped ?? []), ...earlier];
+          if (!installed && !mismatch && !state.preview && previousIds.length) {
             // Offer Update on the current card for the newest exact older match.
             const texts = await Promise.all(
-              previousIds
-                .toReversed()
-                .map((sha) => loadReviewedPatch(spec, basePatchesDir(id), sha)),
+              previousIds.toReversed().map((sha) => reviewedPatch(spec, sha)),
             );
             for (const prior of texts) {
               if (prior && (await matches(receiptFor(prior)?.patch ?? prior))) {
@@ -2564,9 +2570,9 @@ export function createEditorSourceEditions(
       // they read, so the caller retries in the queue.
       if ((await published()) !== before) throw new Error("The saved edition changed.");
       return {
-        text: older ?? text,
+        text: older ?? text ?? "",
         installed: installed || !!older,
-        ...(older
+        ...(older && text
           ? { replacement: { id: id + ":" + NodeCrypto.hash("sha256", text), patch: text } }
           : {}),
         prepared: !!state,
@@ -2853,7 +2859,7 @@ export function createEditorSourceEditions(
       ]) {
         if (!digest || receipts.some((m) => m.version === digest || m.id === id + ":" + digest))
           continue;
-        const patch = await loadReviewedPatch(spec, basePatchesDir(id), digest);
+        const patch = await reviewedPatch(spec, digest);
         if (!patch || !extractPatchFiles(spec.id, patch)?.some((file) => pathsChanged.has(file)))
           continue;
         await repo.indexed(["read-tree", saved]);
@@ -2874,18 +2880,13 @@ export function createEditorSourceEditions(
     ) {
       const state = await read();
       const trusted = await Promise.all(
-        change.patches.map((item) =>
-          loadReviewedPatch(spec, basePatchesDir(id), NodeCrypto.hash("sha256", item.patch)),
-        ),
+        change.patches.map((item) => reviewedPatch(spec, NodeCrypto.hash("sha256", item.patch))),
       );
       const replacements = await Promise.all(
         change.patches.map(async (item) =>
           item.replacement
-            ? (await loadReviewedPatch(
-                spec,
-                basePatchesDir(id),
-                NodeCrypto.hash("sha256", item.replacement.patch),
-              )) === item.replacement.patch && item.replacement.id === item.id
+            ? (await reviewedPatch(spec, NodeCrypto.hash("sha256", item.replacement.patch))) ===
+                item.replacement.patch && item.replacement.id === item.id
             : change.operation !== "update",
         ),
       );
@@ -4598,10 +4599,10 @@ export function createEditorSourceEditions(
     adapt: (id: string, request: AdaptationRequest) =>
       serial(id, () => appManager(id).adapt(request)),
     // Listing reads only published state, so it never waits behind a queued build.
-    batchPatch: (id: string, digest?: string) =>
+    batchPatch: (id: string, digest?: string, listed?: boolean, earlier?: readonly string[]) =>
       appManager(id)
-        .batchPatch(digest)
-        .catch(() => serial(id, () => appManager(id).batchPatch(digest))),
+        .batchPatch(digest, listed, earlier)
+        .catch(() => serial(id, () => appManager(id).batchPatch(digest, listed, earlier))),
     applyReviewed: (id: string, change: ReviewedChange) =>
       serial(id, () => appManager(id).applyReviewed(change)),
     async reviewedIds() {

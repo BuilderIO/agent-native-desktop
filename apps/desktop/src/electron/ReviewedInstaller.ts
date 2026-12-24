@@ -31,6 +31,12 @@ export type ReviewedItem = ReviewedChange["patches"][number] & {
   disabledReason?: string;
   setupGB?: number;
   drift?: boolean;
+  // The Store offers a newer version, which cannot go on top of this one.
+  removeToUpdate?: boolean;
+  // Not part of this app. Every Get must confirm that the Store still offers it.
+  live?: true;
+  // Removed and no longer offered. Only Undo can use it, from the card with this ID.
+  undoCard?: string;
 };
 type Task = {
   attemptId: string;
@@ -90,6 +96,8 @@ export function createReviewedInstaller(driver: {
   jobs?: ReturnType<typeof createReviewedJobStore>;
   catalog(appId?: string): Promise<ReviewedItem[]>;
   prepare(appId: string, signal: AbortSignal): Promise<void>;
+  /** Confirms that a live mod is still offered, and fetches its patch unless it is on this Mac. */
+  download?(item: ReviewedItem, signal: AbortSignal): Promise<string>;
   apply(appId: string, change: ReviewedChange): Promise<void>;
   freeBytes(): Promise<number>;
 }) {
@@ -115,6 +123,17 @@ export function createReviewedInstaller(driver: {
   const busy = () => running.size > 0 || [...tasks.values()].some(pending);
   const untrack = trackLocalModWork(busy);
   const find = (id: string) => items.find((item) => item.id === id);
+  const undoOnly = (row: ReviewedItem) => !!row.undoCard && !row.installed;
+  // The removed version whose Undo another card carries, such as the new version's.
+  const carried = (id: string) =>
+    items.find((row) => undoOnly(row) && row.undoCard === id && row.id !== id);
+  const hidden = (row: ReviewedItem) =>
+    undoOnly(row) && row.undoCard !== row.id && !!find(row.undoCard!);
+  // Retry and Cancel on that card mean its Undo, unless the card has work of its own.
+  function taskId(id: string) {
+    const row = tasks.has(id) ? undefined : carried(id);
+    return row && tasks.has(row.id) ? row.id : id;
+  }
   // A failed install whose patch reached the saved edition anyway (for example through a
   // concurrent agent save) is installed. Keeping the failure would leave a dead Retry.
   const settled = (operation: Operation, row: ReviewedItem | undefined) =>
@@ -297,61 +316,67 @@ export function createReviewedInstaller(driver: {
         ...(driver.jobs && { hostRecovery: true }),
         busy: busy(),
         canRetry: [...tasks.values()].some((t) => !pending(t)),
-        items: items.map(({ patch: _patch, replacement, ...item }) => {
-          const task = tasks.get(item.id);
-          const attempt: ReviewedAttempt | undefined = task
-            ? {
-                id: task.attemptId,
-                requestedId: item.id,
-                operation: task.operation,
-                phase:
-                  task.phase === "failed" || task.phase === "cancelled" ? task.phase : "pending",
-              }
-            : committed.get(item.id)?.attempt;
-          const canAdapt =
-            (!item.installed && !!conflicts(item)) ||
-            (item.appId !== "t3" &&
-              item.installed &&
-              replacement?.id === item.id &&
-              task?.operation === "update" &&
-              task.phase === "failed" &&
-              task.failure?.kind === "conflict");
-          const batch = running.get(item.appId);
-          // An applying driver can still report a commit after its signal is aborted.
-          // Once this card is out of apply, unrelated work need not delay its retry.
-          const finalCancellation =
-            task?.phase === "cancelled" &&
-            task.operation === "install" &&
-            !item.installed &&
-            !(batch?.applying && batch.ids.includes(item.id));
-          return {
-            ...item,
-            ...(attempt && { attempt }),
-            ...(finalCancellation && { finalCancellation: true as const }),
-            ...(item.installed && replacement ? { updateAvailable: true } : {}),
-            ...(task ? { operation: task.operation } : {}),
-            canAdapt,
-            ...(task?.agent && task.conflicts && { selection: task.conflicts }),
-            ...(task?.needsSetup && { needsSetup: true }),
-            ...(typeof task?.diagnosis === "object" && { diagnosisThread: task.diagnosis }),
-            canDiagnose:
-              task?.diagnosis === "ready" &&
-              !item.disabledReason &&
-              !item.drift &&
-              (task.operation === "install"
-                ? !item.installed
-                : item.installed && !!replacement && replacement.id === task.replacementId),
-            canBatch:
+        items: items
+          .filter((row) => !hidden(row))
+          .map((row) => {
+            const { patch: _patch, live: _live, undoCard: _card, replacement, ...item } = row;
+            const task = tasks.get(taskId(item.id));
+            const attempt: ReviewedAttempt | undefined = task
+              ? {
+                  id: task.attemptId,
+                  requestedId: item.id,
+                  operation: task.operation,
+                  phase:
+                    task.phase === "failed" || task.phase === "cancelled" ? task.phase : "pending",
+                }
+              : committed.get(item.id)?.attempt;
+            const canAdapt =
+              (!item.installed && task?.operation !== "undo" && !!conflicts(item)) ||
+              (item.appId !== "t3" &&
+                item.installed &&
+                replacement?.id === item.id &&
+                task?.operation === "update" &&
+                task.phase === "failed" &&
+                task.failure?.kind === "conflict");
+            const batch = running.get(item.appId);
+            // An applying driver can still report a commit after its signal is aborted.
+            // Once this card is out of apply, unrelated work need not delay its retry.
+            const finalCancellation =
+              task?.phase === "cancelled" &&
+              task.operation === "install" &&
               !item.installed &&
-              !item.disabledReason &&
-              !item.drift &&
-              !canAdapt &&
-              (!task || task.operation === "install"),
-            phase: task?.phase ?? (item.installed ? "installed" : "idle"),
-            ...(task?.failure ? { failure: task.failure } : {}),
-            ...(task?.error ? { error: task.error } : {}),
-          };
-        }),
+              !(batch?.applying && batch.ids.includes(item.id));
+            return {
+              ...item,
+              ...(carried(item.id)?.canUndo && { canUndo: true, undoReplaced: true as const }),
+              ...(undoOnly(row) && { undoOnly: true as const }),
+              ...(attempt && { attempt }),
+              ...(finalCancellation && { finalCancellation: true as const }),
+              ...(item.installed && replacement ? { updateAvailable: true } : {}),
+              ...(task ? { operation: task.operation } : {}),
+              canAdapt,
+              ...(task?.agent && task.conflicts && { selection: task.conflicts }),
+              ...(task?.needsSetup && { needsSetup: true }),
+              ...(typeof task?.diagnosis === "object" && { diagnosisThread: task.diagnosis }),
+              canDiagnose:
+                task?.diagnosis === "ready" &&
+                !item.disabledReason &&
+                !item.drift &&
+                (task.operation === "install"
+                  ? !item.installed
+                  : item.installed && !!replacement && replacement.id === task.replacementId),
+              canBatch:
+                !item.installed &&
+                !undoOnly(row) &&
+                !item.disabledReason &&
+                !item.drift &&
+                !canAdapt &&
+                (!task || task.operation === "install"),
+              phase: task?.phase ?? (item.installed ? "installed" : "idle"),
+              ...(task?.failure ? { failure: task.failure } : {}),
+              ...(task?.error ? { error: task.error } : {}),
+            };
+          }),
       },
     };
   }
@@ -384,6 +409,11 @@ export function createReviewedInstaller(driver: {
       next();
     } else compiling--;
   }
+  // A live mod starts its own batch, so a failed check or download stays its own.
+  function joins(id: string, appId: string) {
+    const row = find(id);
+    return row?.appId === appId && !row.live;
+  }
   let reserved = 0;
   async function run(appId: string, batch: Batch) {
     const { controller, operation } = batch;
@@ -400,6 +430,13 @@ export function createReviewedInstaller(driver: {
           "Not enough free space. Free space and retry this install.",
         );
       signal.throwIfAborted();
+      const first = find(batch.ids[0]!);
+      // A copy from an earlier Get does not prove that the mod is still offered.
+      if (operation === "install" && first?.live && driver.download) {
+        const patch = await driver.download(first, signal);
+        signal.throwIfAborted();
+        first.patch = patch;
+      }
       await driver.prepare(appId, signal);
       // Capture identities before applying. A late publication can outlive a cancel or retry.
       const publishing = new Map<string, string>();
@@ -420,7 +457,7 @@ export function createReviewedInstaller(driver: {
               task.agent === agent &&
               task.phase === "waiting" &&
               task.operation === operation &&
-              find(id)?.appId === appId
+              joins(id, appId)
             )
               batch.ids.push(id);
           }
@@ -521,7 +558,7 @@ export function createReviewedInstaller(driver: {
             task.agent &&
             task.phase === "waiting" &&
             task.operation === "install" &&
-            find(id)?.appId === appId
+            joins(id, appId)
           ) {
             batch.ids.push(id);
             tasks.set(id, { ...task, phase: "preparing" });
@@ -600,7 +637,7 @@ export function createReviewedInstaller(driver: {
               t.agent === task.agent &&
               t.operation === "install" &&
               t.phase === "waiting" &&
-              find(key)?.appId === appId,
+              (key === id || (!row.live && joins(key, appId))),
           )
           .map(([key]) => key);
       }
@@ -617,7 +654,7 @@ export function createReviewedInstaller(driver: {
   }
   async function handle(
     action: ReviewedCommand,
-    ids: readonly string[] = [],
+    requested: readonly string[] = [],
     expectedAttempt?: string,
     agent = false,
   ) {
@@ -627,6 +664,8 @@ export function createReviewedInstaller(driver: {
       return status();
     }
     if (action === "reviewedRetry" && !busy()) await refresh();
+    const ids =
+      action === "reviewedRetry" || action === "reviewedCancel" ? requested.map(taskId) : requested;
     if (action === "reviewedCancel") {
       for (const [id, task] of tasks) {
         if ((ids.length && !ids.includes(id)) || !pending(task)) continue;
@@ -687,6 +726,7 @@ export function createReviewedInstaller(driver: {
                 : "install";
       if (!row || row.disabledReason || (operation === "undo" && !row.canUndo))
         throw new Error(row?.disabledReason ?? "This version needs review. Refresh the catalog.");
+      if (operation === "install" && undoOnly(row)) throw reviewedBlock("stale-revision");
       if (removing.has(row.appId)) throw new Error("Wait for this app to finish.");
       if (operation === "update" && (!row.installed || !row.replacement))
         throw reviewedBlock("stale-revision");
@@ -715,6 +755,8 @@ export function createReviewedInstaller(driver: {
         if (prev?.phase === "failed") tasks.delete(row.id);
         continue;
       }
+      // Undo replaces the failed Get on the card that carries it, so its progress and Retry show.
+      if (operation === "undo" && row.undoCard) tasks.delete(row.undoCard);
       committed.delete(row.id);
       tasks.set(row.id, {
         attemptId: SecureRandom.uuidV4Unsafe(),
