@@ -1,0 +1,96 @@
+# Temporary: starts the packaged app on a Mac without Apple's tools and watches it. Delete with its branch.
+name: Temporary Apple tools app check
+on:
+  push:
+    branches: ["steve/no-apple-tools-box-app*"]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  app:
+    name: ${{ matrix.version }} · ${{ matrix.apple }} tools
+    runs-on: macos-latest
+    timeout-minutes: 50
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { version: "0.2.2068", apple: without, minutes: 15 }
+          - { version: "0.2.2068", apple: with, minutes: 2 }
+    env:
+      VERSION: ${{ matrix.version }}
+      MINUTES: ${{ matrix.minutes }}
+    steps:
+      - name: Install the released app and prepare a folder
+        run: |
+          out="$RUNNER_TEMP/out"; mkdir -p "$out/shots" "$RUNNER_TEMP/hidden"
+          curl -fsSL -o "$RUNNER_TEMP/app.dmg" "https://github.com/BuilderIO/agent-native-desktop-releases/releases/download/v$VERSION/Agent-Native-$VERSION-arm64.dmg"
+          shasum -a 256 "$RUNNER_TEMP/app.dmg"
+          hdiutil attach -nobrowse -readonly -mountpoint "$RUNNER_TEMP/dmg" "$RUNNER_TEMP/app.dmg" > /dev/null
+          ditto "$RUNNER_TEMP/dmg/Agent-Native.app" /Applications/Agent-Native.app
+          hdiutil detach "$RUNNER_TEMP/dmg" > /dev/null
+          defaults read /Applications/Agent-Native.app/Contents/Info CFBundleShortVersionString
+          codesign --verify --deep --strict /Applications/Agent-Native.app && echo "signature ok"
+          spctl --assess --type execute -vv /Applications/Agent-Native.app 2>&1 || true
+          project="$HOME/made-up-project"; mkdir -p "$project"; cd "$project"
+          git init -q -b main; echo hi > a.txt; git add .; git -c user.name=a -c user.email=a@example.com commit -qm one; echo more >> a.txt
+          for dir in /opt/homebrew/bin /usr/local/bin; do if [[ -d $dir ]]; then sudo mv "$dir" "$RUNNER_TEMP/hidden/$(echo "$dir" | tr / _)"; fi; done
+          sw_vers; env | cut -d= -f1 | grep -iE 'anthropic|openai|claude|codex' || echo "no agent keys in the environment"
+      - name: Put Apple's tools out of reach
+        if: matrix.apple == 'without'
+        run: |
+          hide="$RUNNER_TEMP/hidden"
+          for path in /Applications/Xcode*.app /Library/Developer/CommandLineTools; do if [[ -e $path || -L $path ]]; then sudo mv "$path" "$hide/$(basename "$path")"; fi; done
+          sudo xcode-select --reset || true
+          if /usr/bin/xcode-select -p; then echo "still selected"; exit 1; fi
+          ls -d /Library/Developer/CommandLineTools || true
+      - name: Start the app, wait, open the folder
+        run: |
+          out="$RUNNER_TEMP/out"; profile="$RUNNER_TEMP/profile"; project="$HOME/made-up-project"
+          mkdir -p "$profile/.t3" "$profile/.claude" "$profile/.codex" "$profile/.pi/agent" "$profile/electron-user-data"
+          # Each line: time, pid, the program that starts it, the file it starts.
+          sudo dtrace -qn 'proc:::exec { printf("%Y %d %s -> %s\n", walltimestamp, pid, execname, stringof(args[0])); }' 2> "$out/dtrace.err" | tee "$out/execs.txt" > /dev/null &
+          sleep 5
+          box() { pgrep -fl "Install Command Line Developer Tools" || true; }
+          (
+            n=0
+            while [[ ! -e $out/stop ]]; do
+              now=$(date -u +%H:%M:%S)
+              screencapture -x -t jpg "$out/shots/$(printf %04d "$n")-${now//:/}.jpg" 2>> "$out/shots.err" || true
+              found=$(box); if [[ -n $found ]]; then echo "$now BOX $found"; else echo "$now no box"; fi >> "$out/box.txt"
+              n=$((n + 1)); sleep 4
+            done
+          ) &
+          echo "$(date -u +%H:%M:%S) start" | tee -a "$out/steps.txt"
+          open -n --env AGENT_NATIVE_PROFILE_ROOT="$profile" --env T3CODE_HOME="$profile/.t3" \
+            --env CLAUDE_CONFIG_DIR="$profile/.claude" --env CODEX_HOME="$profile/.codex" --env PI_CODING_AGENT_DIR="$profile/.pi/agent" \
+            --env T3CODE_TELEMETRY_ENABLED=false --env DO_NOT_TRACK=1 --env AGENT_NATIVE_DISABLE_AUTO_UPDATE=true \
+            -a /Applications/Agent-Native.app --args "--user-data-dir=$profile/electron-user-data"
+          sleep $((MINUTES * 60))
+          echo "$(date -u +%H:%M:%S) open the folder" | tee -a "$out/steps.txt"
+          ELECTRON_RUN_AS_NODE=1 T3CODE_HOME="$profile/.t3" /Applications/Agent-Native.app/Contents/MacOS/Agent-Native \
+            /Applications/Agent-Native.app/Contents/Resources/app.asar/apps/server/dist/bin.mjs app "$project" 2>&1 | tail -5 || true
+          sleep 180
+          echo "$(date -u +%H:%M:%S) end" | tee -a "$out/steps.txt"
+          pgrep -fl "/Applications/Agent-Native.app/Contents/MacOS/Agent-Native" | cut -c1-160 | head -5 || true
+          touch "$out/stop"; sleep 6
+          echo "=== install box"; echo "$(grep -c BOX "$out/box.txt" || true) of $(wc -l < "$out/box.txt") looks show it"; grep -m1 BOX "$out/box.txt" || echo "never"
+          echo "=== Apple placeholders started"
+          grep -E ' -> /usr/bin/(git|xcrun|python3|make|clang|cc|c\+\+|swift|swiftc|xcodebuild|simctl|xcode-select|codesign|lipo|otool)' "$out/execs.txt" | tee "$out/apple.txt" | head -80 || true
+          echo "=== counts"; awk '{ $1=$2=$3=$4=$5=""; print }' "$out/apple.txt" | sort | uniq -c
+          wc -l "$out/execs.txt"; cat "$out/dtrace.err"; find "$out/shots" -name "*.jpg" | wc -l
+      - name: Put everything back for the runner
+        if: always()
+        run: |
+          hide="$RUNNER_TEMP/hidden"; sudo mkdir -p /Library/Developer
+          touch "$RUNNER_TEMP/out/stop"
+          mkdir -p "$RUNNER_TEMP/out/logs"; find "$RUNNER_TEMP/profile" -name '*.log' -size -20M -exec cp {} "$RUNNER_TEMP/out/logs/" \; || true
+          if [[ -e $hide/CommandLineTools ]]; then sudo mv "$hide/CommandLineTools" /Library/Developer/; fi
+          for app in "$hide"/Xcode*.app; do if [[ -e $app || -L $app ]]; then sudo mv "$app" /Applications/; fi; done
+          if [[ -e $hide/_opt_homebrew_bin ]]; then sudo mv "$hide/_opt_homebrew_bin" /opt/homebrew/bin; fi
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        if: always()
+        with:
+          name: app-check-${{ matrix.version }}-${{ matrix.apple }}
+          path: ${{ runner.temp }}/out
+          retention-days: 7
