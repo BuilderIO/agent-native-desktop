@@ -45,6 +45,14 @@ function open(id: string, answer: "copies" | "refuses" | "is taken" = "copies", 
     ClipboardEvent: function (type: string, fields: { clipboardData: Transfer }) {
       return clipboardEvent(type, fields.clipboardData);
     },
+    KeyboardEvent: function (
+      type: string,
+      { bubbles = false, cancelable = false, ...fields }: KeyboardEventInit,
+    ) {
+      return Object.assign(new Event(type, { bubbles, cancelable }), fields);
+    },
+    setTimeout,
+    clearTimeout,
   });
   return { window, clipboard, copied, blocked, execute };
 }
@@ -127,17 +135,32 @@ it("leaves a paste into one of WordCraft's text fields, or of a picture, to Word
   expect(page.window.dispatchEvent(paste({ Files: "" }))).toBe(true);
 });
 
-// What reaches the editor after pressing these keys with Cmd.
-const presses = (id: string, ...keys: [key: string, code: string, shiftKey?: boolean][]) => {
+// What reaches the editor after pressing these keys with Cmd (or the given modifiers).
+const presses = (
+  id: string,
+  ...keys: [
+    key: string,
+    code: string,
+    shiftKey?: boolean,
+    modifiers?: { ctrlKey?: boolean; metaKey?: boolean; altKey?: boolean },
+  ][]
+) => {
   const { window } = open(id);
   const received: string[] = [];
   window.addEventListener("keydown", (event) => received.push((event as KeyboardEvent).key));
-  for (const [key, code, shiftKey = false] of keys) {
+  for (const [key, code, shiftKey = false, modifiers] of keys) {
     const down = new Event("keydown", { cancelable: true });
+    const event = Object.assign(down, {
+      key,
+      code,
+      metaKey: true,
+      ctrlKey: false,
+      altKey: false,
+      shiftKey,
+      ...modifiers,
+    });
     // Cancelling the key press would stop the browser's own copy or paste too.
-    expect(window.dispatchEvent(Object.assign(down, { key, code, metaKey: true, shiftKey }))).toBe(
-      true,
-    );
+    expect(window.dispatchEvent(event)).toBe(true);
   }
   return received;
 };
@@ -153,7 +176,34 @@ it("keeps shortcuts from editors that also act on the browser's event", () => {
   expect(presses("deckcraft", ...all)).toEqual(["V", "b"]);
   expect(presses("wordcraft", ...all)).toEqual(["c", "x", "V", "b"]);
   expect(presses("notecraft", ...all)).toEqual(["c", "x", "b"]);
+  expect(presses("effectcraft", ...all)).toEqual(["b"]);
+  expect(presses("filmcraft", ...all)).toEqual(["b"]);
   expect(presses("gridcraft", ...all)).toEqual(["c", "x", "v", "V", "b"]);
+});
+
+it("keeps non-clipboard chords and Ctrl shortcuts working in EffectCraft and FilmCraft", () => {
+  for (const id of ["effectcraft", "filmcraft"]) {
+    for (const mod of [
+      { metaKey: true, ctrlKey: false },
+      { metaKey: false, ctrlKey: true },
+    ]) {
+      expect(
+        presses(
+          id,
+          ["c", "KeyC", false, mod],
+          ["x", "KeyX", false, mod],
+          ["v", "KeyV", false, mod],
+          ["V", "KeyV", true, mod],
+          ["C", "KeyC", true, mod],
+          ["X", "KeyX", true, mod],
+          ["c", "KeyC", false, { ...mod, altKey: true }],
+          ["v", "KeyV", false, { ...mod, altKey: true }],
+          ["d", "KeyD", false, mod],
+          ["?", "Slash", true, mod],
+        ),
+      ).toEqual(["C", "X", "c", "v", "d", "?"]);
+    }
+  }
 });
 
 it("finds those shortcuts on other keyboards as the editors do", () => {
@@ -161,4 +211,229 @@ it("finds those shortcuts on other keyboards as the editors do", () => {
   expect(
     presses("deckcraft", ["м", "KeyV"], ["и", "KeyB"], ["k", "KeyV"], ["v", "Period"]),
   ).toEqual(["и", "k"]);
+  for (const id of ["effectcraft", "filmcraft"]) {
+    expect(
+      presses(
+        id,
+        ["м", "KeyV"],
+        ["М", "KeyV", true],
+        ["и", "KeyB"],
+        ["k", "KeyV"],
+        ["v", "Period"],
+      ),
+    ).toEqual(["и", "k"]);
+  }
+});
+
+it("passes browser copy, cut and paste events through to EffectCraft and FilmCraft", () => {
+  for (const id of ["effectcraft", "filmcraft"]) {
+    const editor = open(id);
+    const seen: string[] = [];
+    editor.window.addEventListener("cut", (event) => {
+      editor.window.event = event;
+      void editor.clipboard.writeText(`${id}: 1 item`);
+      seen.push("cut");
+    });
+    editor.window.addEventListener("paste", (event) => {
+      const text = (event as ReturnType<typeof paste>).clipboardData.getData("text/plain");
+      seen.push(`paste:${text}`);
+    });
+    const cut = clipboardEvent("cut");
+    editor.window.dispatchEvent(cut);
+    expect(cut.clipboardData.data).toEqual({ "text/plain": `${id}: 1 item` });
+    expect(cut.defaultPrevented).toBe(true);
+
+    const external = paste({ "text/plain": "<svg/>" });
+    expect(editor.window.dispatchEvent(external)).toBe(true);
+    expect(seen).toEqual(["cut", "paste:<svg/>"]);
+  }
+
+  // Copying in one editor puts plain text on the clipboard that another editor receives on paste.
+  const source = open("effectcraft");
+  const target = open("filmcraft");
+  source.window.addEventListener("copy", (event) => {
+    source.window.event = event;
+    void source.clipboard.writeText("copied from EffectCraft");
+  });
+  const received: string[] = [];
+  target.window.addEventListener("paste", (event) => {
+    received.push((event as ReturnType<typeof paste>).clipboardData.getData("text/plain"));
+  });
+  const copy = clipboardEvent("copy");
+  source.window.dispatchEvent(copy);
+  target.window.dispatchEvent(paste(copy.clipboardData.data));
+  expect(received).toEqual(["copied from EffectCraft"]);
+});
+
+// oxlint-disable-next-line effecttsgo/global-timers, t3code/no-real-time-wait-in-tests -- Tests real next-task ordering against the paste event.
+const nextTask = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
+
+it("resends Cmd+V when no text paste follows, and drops it when text arrives", async () => {
+  for (const id of ["effectcraft", "filmcraft"]) {
+    const editor = open(id);
+    const seen: string[] = [];
+    editor.window.addEventListener("keydown", (event) => {
+      const key = event as KeyboardEvent;
+      seen.push(`key:${key.key}:${key.shiftKey ? "shift" : "plain"}:${key.repeat}`);
+    });
+    editor.window.addEventListener("paste", (event) => {
+      const text = (event as ReturnType<typeof paste>).clipboardData.getData("text/plain");
+      if (text) seen.push(`paste:${text}`);
+    });
+    const pressV = (shiftKey = false, repeat = false) => {
+      const down = new Event("keydown", { cancelable: true });
+      expect(
+        editor.window.dispatchEvent(
+          Object.assign(down, {
+            key: shiftKey ? "V" : "v",
+            code: "KeyV",
+            metaKey: true,
+            ctrlKey: false,
+            altKey: false,
+            shiftKey,
+            repeat,
+          }),
+        ),
+      ).toBe(true);
+    };
+
+    // Picture-only clipboard (no text): the held key press is resent once.
+    pressV();
+    editor.window.dispatchEvent(paste({ Files: "" }));
+    // A later textless paste without a key press must not replay the earlier key press.
+    editor.window.dispatchEvent(paste({ Files: "" }));
+    // Empty clipboard text: also resent once.
+    pressV();
+    editor.window.dispatchEvent(paste({ "text/plain": "" }));
+    // Shift+V with a picture-only clipboard keeps Shift on the resent key press.
+    pressV(true);
+    editor.window.dispatchEvent(paste({ Files: "" }));
+    // Text on the clipboard: only the paste event reaches the editor, never the key press.
+    pressV();
+    editor.window.dispatchEvent(paste({ "text/plain": `${id}: 1 item` }));
+    await nextTask();
+    expect(seen).toEqual([
+      "key:v:plain:false",
+      "key:v:plain:false",
+      "key:V:shift:false",
+      `paste:${id}: 1 item`,
+    ]);
+  }
+
+  // NoteCraft must keep holding back V even on a picture-only paste or with no paste event.
+  const notecraft = open("notecraft");
+  const keys: string[] = [];
+  notecraft.window.addEventListener("keydown", (event) => keys.push((event as KeyboardEvent).key));
+  const down = new Event("keydown", { cancelable: true });
+  notecraft.window.dispatchEvent(
+    Object.assign(down, { key: "v", code: "KeyV", metaKey: true, shiftKey: false }),
+  );
+  notecraft.window.dispatchEvent(paste({ Files: "" }));
+  await nextTask();
+  expect(keys).toEqual([]);
+});
+
+it("delivers Cmd+V in the next task when no paste event follows", async () => {
+  for (const id of ["effectcraft", "filmcraft"]) {
+    const editor = open(id);
+    const seen: string[] = [];
+    editor.window.addEventListener("keydown", (event) => {
+      const key = event as KeyboardEvent;
+      seen.push(`key:${key.key}:${key.shiftKey ? "shift" : "plain"}`);
+    });
+    const down = new Event("keydown", { cancelable: true });
+    editor.window.dispatchEvent(
+      Object.assign(down, { key: "v", code: "KeyV", metaKey: true, shiftKey: false }),
+    );
+    expect(seen).toEqual([]);
+    await nextTask();
+    expect(seen).toEqual(["key:v:plain"]);
+    // A later menu paste without text must not replay the earlier key press.
+    editor.window.dispatchEvent(paste({ Files: "" }));
+    await nextTask();
+    expect(seen).toEqual(["key:v:plain"]);
+  }
+});
+
+it("keeps two Cmd+V key presses separate before the first paste event", async () => {
+  for (const id of ["effectcraft", "filmcraft"]) {
+    const editor = open(id);
+    const seen: string[] = [];
+    editor.window.addEventListener("keydown", (event) => {
+      const key = event as KeyboardEvent;
+      seen.push(`key:${key.key}:${key.shiftKey ? "shift" : "plain"}`);
+    });
+    editor.window.addEventListener("paste", (event) => {
+      const text = (event as ReturnType<typeof paste>).clipboardData.getData("text/plain");
+      if (text) seen.push(`paste:${text}`);
+    });
+    const pressV = (shiftKey = false) => {
+      const down = new Event("keydown", { cancelable: true });
+      editor.window.dispatchEvent(
+        Object.assign(down, {
+          key: shiftKey ? "V" : "v",
+          code: "KeyV",
+          metaKey: true,
+          shiftKey,
+        }),
+      );
+    };
+
+    // First key press gets text paste; second gets a textless paste.
+    pressV(false);
+    pressV(true);
+    editor.window.dispatchEvent(paste({ "text/plain": "first" }));
+    editor.window.dispatchEvent(paste({ Files: "" }));
+    await nextTask();
+    // First key press gets text paste; second gets no paste event at all.
+    pressV(false);
+    pressV(true);
+    editor.window.dispatchEvent(paste({ "text/plain": "second" }));
+    await nextTask();
+    // Neither key press gets a paste event: both are delivered in order.
+    pressV(false);
+    pressV(true);
+    await nextTask();
+    expect(seen).toEqual([
+      "paste:first",
+      "key:V:shift",
+      "paste:second",
+      "key:V:shift",
+      "key:v:plain",
+      "key:V:shift",
+    ]);
+  }
+});
+
+it("delivers one paste per repeat when Cmd+V is held in EffectCraft and FilmCraft", async () => {
+  for (const id of ["effectcraft", "filmcraft"]) {
+    const editor = open(id);
+    const seen: string[] = [];
+    editor.window.addEventListener("keydown", (event) => {
+      seen.push(`key:${(event as KeyboardEvent).repeat}`);
+    });
+    editor.window.addEventListener("paste", (event) => {
+      const text = (event as ReturnType<typeof paste>).clipboardData.getData("text/plain");
+      if (text) seen.push(`paste:${text}`);
+    });
+    for (const repeat of [false, true, true]) {
+      const down = new Event("keydown", { cancelable: true });
+      expect(
+        editor.window.dispatchEvent(
+          Object.assign(down, {
+            key: "v",
+            code: "KeyV",
+            metaKey: true,
+            ctrlKey: false,
+            altKey: false,
+            shiftKey: false,
+            repeat,
+          }),
+        ),
+      ).toBe(true);
+      editor.window.dispatchEvent(paste({ "text/plain": "copied" }));
+    }
+    await nextTask();
+    expect(seen).toEqual(["paste:copied", "paste:copied", "paste:copied"]);
+  }
 });
