@@ -1,6 +1,7 @@
 import { describe, expect, it } from "@effect/vitest";
 import * as NodePath from "@effect/platform-node/NodePath";
 import * as HostProcess from "@t3tools/shared/HostProcess";
+import { AppleToolsProbe, CommandResolutionCache } from "@t3tools/shared/shell";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
@@ -443,6 +444,25 @@ it.effect.each([
       );
     expect(result.EXPO_DEVICE_HUB_EMULATOR_EXTRA_ARGS).toBe(expected);
   }),
+);
+
+// Needs a Mac: every one has /usr/bin/xcrun, with or without the tools behind it.
+it.effect.skipIf(process.platform !== "darwin")(
+  "offers iOS Simulators through Apple's own xcrun only with its tools installed",
+  () =>
+    Effect.gen(function* () {
+      const reason = (missing: boolean) =>
+        LocalDeviceHost.__testing.platformReason("ios").pipe(
+          Effect.provideService(AppleToolsProbe, async () => missing),
+          Effect.provideService(CommandResolutionCache, new Map()),
+        );
+      expect(yield* reason(true)).toBe("Xcode command line tools were not found.");
+      expect(yield* reason(false)).toBeNull();
+    }).pipe(
+      Effect.provideService(HostProcess.Platform, "darwin"),
+      Effect.provideService(HostProcess.Environment, { PATH: "/usr/bin" }),
+      Effect.provide(NodeServices.layer),
+    ),
 );
 
 it.effect("keeps local Android and iOS available without ffmpeg", () =>
