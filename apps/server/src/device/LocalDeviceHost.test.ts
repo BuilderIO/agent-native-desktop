@@ -1,4 +1,4 @@
-import { describe, expect, it } from "@effect/vitest";
+import { describe, expect, it, vi } from "@effect/vitest";
 import * as NodePath from "@effect/platform-node/NodePath";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Deferred from "effect/Deferred";
@@ -24,6 +24,22 @@ import {
   DEVICE_HUB_VERSION,
   agentDeviceStateDir,
 } from "./DeviceToolchain.ts";
+
+const appleTools = vi.hoisted(() => ({ missing: undefined as boolean | undefined }));
+vi.mock("@t3tools/shared/shell", async (importOriginal) => {
+  const original = await importOriginal<typeof import("@t3tools/shared/shell")>();
+  return {
+    ...original,
+    resolveCommandPath: (...input: Parameters<typeof original.resolveCommandPath>) =>
+      appleTools.missing === undefined
+        ? original.resolveCommandPath(...input)
+        : Effect.succeed(`/usr/bin/${input[0]}`),
+    appleDeveloperToolsMissing: (env: NodeJS.ProcessEnv) =>
+      appleTools.missing === undefined
+        ? original.appleDeveloperToolsMissing(env)
+        : Effect.succeed(appleTools.missing),
+  };
+});
 
 const processOutput = (code: number, stdout = "", stderr = "", timedOut = false) => ({
   code: ChildProcessSpawner.ExitCode(code),
@@ -443,6 +459,20 @@ it.effect.each([
       );
     expect(result.EXPO_DEVICE_HUB_EMULATOR_EXTRA_ARGS).toBe(expected);
   }),
+);
+
+it.effect("offers iOS Simulators through Apple's own xcrun only with its tools installed", () =>
+  Effect.gen(function* () {
+    const reason = LocalDeviceHost.__testing.platformReason("ios");
+    appleTools.missing = true;
+    expect(yield* reason).toBe("Xcode command line tools were not found.");
+    appleTools.missing = false;
+    expect(yield* reason).toBeNull();
+  }).pipe(
+    Effect.ensuring(Effect.sync(() => (appleTools.missing = undefined))),
+    Effect.provideService(HostProcess.Platform, "darwin"),
+    Effect.provide(NodeServices.layer),
+  ),
 );
 
 it.effect("keeps local Android and iOS available without ffmpeg", () =>

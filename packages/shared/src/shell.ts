@@ -1362,7 +1362,7 @@ const MISSING_MACOS_GIT = "/usr/bin/git-not-installed";
 // `xcode-select -p` never opens the installer. Only a clear "no tools" answer counts: a timeout
 // or a failed launch reads as installed.
 function probeAppleToolsMissing(env: NodeJS.ProcessEnv): Promise<boolean> {
-  return new Promise((resolve) => {
+  return new Promise<boolean>((resolve) => {
     NodeChildProcess.execFile(
       "/usr/bin/xcode-select",
       ["-p"],
@@ -1371,10 +1371,14 @@ function probeAppleToolsMissing(env: NodeJS.ProcessEnv): Promise<boolean> {
         if (error) return resolve(typeof error.code === "number" && !error.killed);
         const directory = stdout.trim();
         if (!NodePath.posix.isAbsolute(directory)) return resolve(false);
-        NodeFS.stat(directory, (statError) => resolve(statError?.code === "ENOENT"));
+        // An unfinished install has the folder, but not the tools yet.
+        NodeFS.stat(NodePath.posix.join(directory, "usr/bin/git"), (statError) =>
+          resolve(statError?.code === "ENOENT"),
+        );
       },
     );
-  });
+    // A launch can also fail at once, for example with an oversized environment.
+  }).catch(() => false);
 }
 
 /**
@@ -1395,6 +1399,18 @@ export const appleDeveloperToolsMissing = Effect.fnUntraced(function* (env: Node
     cacheCommandResolution(cache, cacheKey, null, nowNanos, APPLE_TOOLS_MISSING_CACHE_TTL_NANOS);
   }
   return missing;
+});
+
+/**
+ * An environment for programs that start git or python3 themselves. Without Apple's developer
+ * tools, naming their folder makes the placeholders fail with one line instead of opening the
+ * install dialog, and they work as soon as the tools are there. `xcode-select --install` still opens it.
+ */
+export const withoutAppleToolsDialog = Effect.fnUntraced(function* (env: NodeJS.ProcessEnv) {
+  // `env` can be an overlay that the caller adds to the host's.
+  const effective = { ...(yield* HostProcess.Environment), ...env };
+  if (effective.DEVELOPER_DIR || !(yield* appleDeveloperToolsMissing(effective))) return env;
+  return { ...env, DEVELOPER_DIR: "/Library/Developer/CommandLineTools" };
 });
 
 /**

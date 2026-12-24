@@ -1,6 +1,7 @@
 import type { ProviderInstanceEnvironment } from "@t3tools/contracts";
 import { stripAppImageRuntimeEnv } from "@t3tools/shared/appImageRuntimeEnv";
 import * as HostProcess from "@t3tools/shared/HostProcess";
+import { withoutAppleToolsDialog } from "@t3tools/shared/shell";
 import { vendorCliInstallDirectories } from "@t3tools/shared/vendorCliInstall";
 import * as Effect from "effect/Effect";
 
@@ -44,7 +45,7 @@ export const mergeProviderInstanceEnvironment = Effect.fn(function* (
   baseEnv: NodeJS.ProcessEnv = process.env,
 ) {
   // Commands the agent runs inherit this env; the AppImage mount's libraries would shadow the system's.
-  const hostEnv = stripAppImageRuntimeEnv(baseEnv);
+  const hostEnv = yield* withoutAppleToolsDialog(stripAppImageRuntimeEnv(baseEnv));
   if (!environment || environment.length === 0) {
     return hostEnv;
   }

@@ -1,5 +1,5 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import { describe, expect, it } from "@effect/vitest";
+import { describe, expect, it, vi } from "@effect/vitest";
 import { SecretProviderId } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Path from "effect/Path";
@@ -11,6 +11,12 @@ import {
   mergeProviderInstanceEnvironment,
   withVendorCliInstallPath,
 } from "./instanceEnvironment.ts";
+
+const appleTools = vi.hoisted(() => ({ missing: false }));
+vi.mock("@t3tools/shared/shell", () => ({
+  withoutAppleToolsDialog: (env: NodeJS.ProcessEnv) =>
+    Effect.succeed(appleTools.missing ? { ...env, DEVELOPER_DIR: "/tools" } : env),
+}));
 
 // Effect's spawner extends the real process.env, so these cases set it and return what was there.
 function replaceServerEnv(values: Record<string, string | undefined>) {
