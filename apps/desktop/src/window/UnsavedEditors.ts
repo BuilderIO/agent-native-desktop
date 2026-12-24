@@ -1,5 +1,6 @@
 import {
   CHECK_CHAT_IMAGES_EVENT,
+  CHECK_INSTALLS_EVENT,
   FLUSH_EDITORS_EVENT,
   protectedEditors,
   type EditorProtection,
@@ -8,7 +9,7 @@ import type { BrowserWindow, MessageBoxOptions, MessageBoxReturnValue } from "el
 import { msg } from "gt-i18n";
 import { m } from "../i18n/messages.ts";
 
-type UnsavedWork = EditorProtection | "chatImages";
+type UnsavedWork = EditorProtection | "chatImages" | { readonly installing: string };
 
 /**
  * Editor frames sit inside the host window, so Electron's guest beforeunload never sees them.
@@ -21,7 +22,9 @@ const EDITOR_FRAMES_SCRIPT = `(async () => {
   const synced = (await Promise.all(pending)).every(Boolean);
   await new Promise((resolve) => setTimeout(resolve, 0));
   const unsavedChatImages = !window.dispatchEvent(new Event(${JSON.stringify(CHECK_CHAT_IMAGES_EVENT)}, { cancelable: true }));
-  return { synced, unsavedChatImages, frames: Array.from(document.querySelectorAll("iframe[data-launcher-app-frame]"), (frame) => ({ id: frame.dataset.editorId || "", title: frame.title || "", unsaved: frame.dataset.unsavedChanges ?? null })) };
+  const names = [];
+  window.dispatchEvent(new CustomEvent(${JSON.stringify(CHECK_INSTALLS_EVENT)}, { detail: { names } }));
+  return { synced, unsavedChatImages, installs: names, frames: Array.from(document.querySelectorAll("iframe[data-launcher-app-frame]"), (frame) => ({ id: frame.dataset.editorId || "", title: frame.title || "", unsaved: frame.dataset.unsavedChanges ?? null })) };
 })()`;
 const QUERY_TIMEOUT_MS = 1_000;
 
@@ -66,7 +69,13 @@ async function readEditors(window: BrowserWindow): Promise<UnsavedWork[] | null>
       }),
     ]);
     const editors = protectedEditors(reply);
-    return editors && reply.unsavedChatImages === true ? [...editors, "chatImages"] : editors;
+    if (!editors) return null;
+    const installs: unknown[] = Array.isArray(reply.installs) ? reply.installs : [];
+    return [
+      ...editors,
+      ...(reply.unsavedChatImages === true ? (["chatImages"] as const) : []),
+      ...installs.flatMap((name) => (typeof name === "string" ? [{ installing: name }] : [])),
+    ];
   } catch {
     return null;
   } finally {
@@ -93,12 +102,21 @@ export async function confirmDiscardUnsavedEditors(
   let host: BrowserWindow | undefined;
   const editors: EditorProtection[] = [];
   let chatImages = false;
+  const installs = new Set<string>();
   for (const window of windows) {
-    const found = await editorsToConfirm(window);
+    // Installs run in the host, so only quitting ends them.
+    const found = (await editorsToConfirm(window)).filter(
+      (item) =>
+        action === "quit" ||
+        action === "restart" ||
+        item === "chatImages" ||
+        !("installing" in item),
+    );
     if (found.length === 0) continue;
     host ??= window;
     for (const item of found) {
       if (item === "chatImages") chatImages = true;
+      else if ("installing" in item) installs.add(item.installing);
       else editors.push(item);
     }
   }
@@ -120,17 +138,20 @@ export async function confirmDiscardUnsavedEditors(
     chatImages
       ? m(msg("Some chat images are not saved yet. Cancel to keep them, or discard them."))
       : "",
+    installs.size ? m(msg`Still installing: ${{ names: [...installs].join(", ") }}.`) : "",
   ]
     .filter(Boolean)
     .join(" ");
+  const unsaved = chatImages || editors.length > 0;
   const show = deps?.showMessageBox ?? defaultShowMessageBox;
   const { response } = await show(host, {
     type: "warning",
-    buttons: ["Cancel", `Discard and ${verb}`],
+    buttons: ["Cancel", unsaved ? `Discard and ${verb}` : verb],
     defaultId: 0,
     cancelId: 0,
-    message:
-      chatImages || known.length
+    message: !unsaved
+      ? `${verb} during an install?`
+      : chatImages || known.length
         ? `${verb} with unsaved changes?`
         : `${verb} with possibly unsaved changes?`,
     detail,

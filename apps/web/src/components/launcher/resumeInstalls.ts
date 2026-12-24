@@ -1,0 +1,172 @@
+import { CHECK_INSTALLS_EVENT } from "@agent-native/shell/unsavedEditors";
+import type { EnvironmentId, ScopedThreadRef } from "@t3tools/contracts";
+import type { AnyRouter } from "@tanstack/react-router";
+import { appAtomRegistry } from "~/rpc/atomRegistry";
+import { environmentServerConfigsAtom } from "~/state/server";
+import { environmentThreadDetails, environmentThreadShells } from "~/state/threads";
+import { waitForAtomValue } from "~/state/waitForAtomValue";
+import { changeHostMod, changeRuntimeMod } from "./hostMods";
+import {
+  hasAppProvider,
+  installRevision,
+  runningInstallNames,
+  startCatalogInstall,
+} from "./installSession";
+import { acquire, editors, isAppInstalled } from "./library";
+import { localWebModListings } from "./developerToolsCatalog";
+import { runModInstall } from "./modInstall";
+import { isExternalNativeApp } from "./nativeExternalClient";
+import { runtimeMods } from "./runtimeMods";
+import {
+  forgetSavedInstall,
+  holdSavedInstall,
+  isQuitting,
+  noteQuitting,
+  pruneSavedInstalls,
+  savedInstallEnd,
+  savedInstalls,
+  writeSavedInstall,
+  type HeldInstall,
+  type SavedInstall,
+  type SavedInstallEnd,
+} from "./savedInstalls";
+import type { useAdaptationHost } from "./useAdaptationHost";
+import { reviewedModsForAgent } from "./useReviewedMods";
+
+type Launcher = { router: AnyRouter; host: ReturnType<typeof useAdaptationHost> };
+
+if (typeof window !== "undefined")
+  window.addEventListener(CHECK_INSTALLS_EVENT, (event) => {
+    noteQuitting();
+    (event as CustomEvent<{ names?: string[] }>).detail?.names?.push(...runningInstallNames());
+  });
+
+function end(held: HeldInstall, ended: SavedInstallEnd) {
+  writeSavedInstall({ ...held.record, ended });
+  held.release();
+}
+
+/** False once the person stopped it, or the chat it belongs to is gone. */
+async function stillWanted(record: SavedInstall, thread: ScopedThreadRef) {
+  const atom = environmentThreadDetails.quietThreadAtom(thread);
+  await waitForAtomValue({
+    registry: appAtomRegistry,
+    atom,
+    predicate: (detail) => !!detail?.projection,
+    timeoutMs: 30_000,
+  });
+  const projection = appAtomRegistry.get(atom)?.projection;
+  // An unread chat proves nothing. Leave the Get for the next start.
+  if (!projection) return;
+  const shell = appAtomRegistry.get(environmentThreadShells.quietThreadShellAtom(thread));
+  if (shell?.archivedAt || shell?.deletedAt) return false;
+  const run = projection.runs.find((entry) => entry.userMessageId === record.messageId);
+  return !(
+    run &&
+    (run.status === "rolled_back" ||
+      (shell?.source?.latestRunStopRequested && shell.latestRun?.runId === run.id))
+  );
+}
+
+/** Presses Get again for exactly this app or mod, in its own chat. Returns once it has begun. */
+async function start(
+  held: HeldInstall,
+  { router, host }: Launcher,
+): Promise<{ finished: Promise<unknown> } | undefined> {
+  const { appId, modId, name } = held.record;
+  const app = editors.find((entry) => entry.id === appId);
+  if (!modId) {
+    if (!app) return void end(held, "stopped");
+    if (isAppInstalled(appId)) return void end(held, "installed");
+    const install = startCatalogInstall(appId, () => false, { router, resume: held });
+    return { finished: acquire(app, { current: () => false, install }) };
+  }
+  const runtime = Object.values(runtimeMods).find((mod) => mod.id === modId && mod.supports(appId));
+  if (
+    runtime ||
+    (app && isExternalNativeApp(app)) ||
+    localWebModListings.some((mod) => mod.appId === appId && mod.id === modId)
+  ) {
+    const apply = async (signal: AbortSignal) => {
+      if (runtime) return changeRuntimeMod(appId, modId, true, signal);
+      const outcome = await changeHostMod(appId, modId, true, signal);
+      return outcome === "reload" ? outcome : outcome === "changed";
+    };
+    const options = { nativeMod: true, resume: held };
+    return { finished: runModInstall(appId, modId, name, router, apply, options) };
+  }
+  const row = (await reviewedModsForAgent.read()).items.find(
+    (item) => item.id === modId && item.appId === appId,
+  );
+  if (!row) return void end(held, "stopped");
+  if (row.installed) return void end(held, "installed");
+  return { finished: reviewedModsForAgent.resume(modId, { router, host }, held) };
+}
+
+/** Returns once the Get runs again, so the next one keeps its place behind it. */
+async function resume(id: string, launcher: () => Launcher) {
+  // Another window may still be installing it, or have picked it up first.
+  const unlock = await holdSavedInstall(id);
+  if (!unlock) return;
+  const record = savedInstalls().find((row) => row.id === id);
+  if (!record || record.ended) return unlock();
+  const thread = { environmentId: record.environmentId, threadId: record.threadId };
+  // An unwatched chat is dropped at once. Without its runs, a turn that is still going looks
+  // gone and would be sent a second time.
+  let unwatch: (() => void) | undefined = appAtomRegistry.mount(
+    environmentThreadDetails.quietThreadAtom(thread),
+  );
+  const release = () => {
+    unwatch?.();
+    unwatch = undefined;
+    unlock();
+  };
+  let held: HeldInstall = { record, release };
+  const wanted = await stillWanted(record, thread);
+  if (wanted === undefined) return release();
+  if (!wanted) {
+    forgetSavedInstall(id);
+    return release();
+  }
+  const ended = savedInstallEnd(record, installRevision(record.appId, record.modId), Date.now());
+  if (ended) {
+    const installed = !record.modId && isAppInstalled(record.appId);
+    return end(held, installed ? "installed" : ended);
+  }
+  held = { record: { ...record, resumes: record.resumes + 1 }, release };
+  writeSavedInstall(held.record);
+  const settle = () => {
+    // An install that ran removed its own record. One that could not start still has to say so.
+    if (!isQuitting() && savedInstalls().some((row) => row.id === id && !row.ended))
+      end(held, "stopped");
+    else release();
+  };
+  const begun = await start(held, launcher()).catch(() => undefined);
+  if (begun) void begun.finished.catch(() => undefined).then(settle);
+  else settle();
+}
+
+/** Continues the Gets a quit or crash cut short, each once, without asking again. */
+export async function resumeInstalls(environmentId: EnvironmentId, launcher: () => Launcher) {
+  pruneSavedInstalls(Date.now());
+  const pending = savedInstalls().filter(
+    (row) => !row.ended && row.environmentId === environmentId,
+  );
+  if (!pending.length) return;
+  const ready = await waitForAtomValue({
+    registry: appAtomRegistry,
+    atom: environmentServerConfigsAtom,
+    predicate: () => hasAppProvider(),
+    timeoutMs: 60_000,
+  });
+  // No account answered yet. Keep the Gets for a start that has one.
+  if (!ready) return;
+  await Promise.all(
+    [...new Set(pending.map((row) => row.appId))].map(async (appId) => {
+      const rows = pending.filter((row) => row.appId === appId);
+      // The app before its mods, then the mods in click order.
+      for (const row of [...rows.filter((entry) => !entry.modId), ...rows.filter((e) => e.modId)])
+        await resume(row.id, launcher);
+    }),
+  );
+}

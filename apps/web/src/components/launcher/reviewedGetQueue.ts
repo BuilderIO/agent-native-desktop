@@ -41,6 +41,7 @@ import {
   waitForModAccount,
   installTarget,
 } from "./reviewedGet";
+import type { HeldInstall } from "./savedInstalls";
 import type { useAdaptationHost } from "./useAdaptationHost";
 import type { ReviewedMod, ReviewedStatus } from "./useReviewedMods";
 
@@ -528,6 +529,8 @@ type GetInput = {
   appId?: string | undefined;
   router: AnyRouter;
   host: ReturnType<typeof useAdaptationHost>;
+  /** The saved Get this one continues after a restart. */
+  resume?: HeldInstall | undefined;
   provider?: ProviderInstanceId | undefined;
   diagnosisAttempt?: string | undefined;
   catalog: readonly ReviewedMod[];
@@ -736,6 +739,7 @@ export function enqueueGet(input: GetInput) {
     entry.session = startModInstall(appId, id, item.name, input.router, {
       fromEditor: inApp,
       sourceMod: true,
+      resume: input.resume,
       batchable: !!entry.submitted && item.canBatch === true && !input.update,
       cancel,
       signal,
