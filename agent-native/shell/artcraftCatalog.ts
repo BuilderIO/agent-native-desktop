@@ -282,9 +282,9 @@ export const artcraftCatalog: readonly ArtcraftApp[] = [
     source: "https://github.com/AlienTechSoftware/notecraft",
     url: "",
     web: {
-      version: "0.0.34",
-      url: "https://github.com/AlienTechSoftware/notecraft/releases/download/v0.0.34/notecraft-web-0.0.34.zip",
-      sha256: "a7fd1f08c77facc5ddb01ce8bc39ce9bde51c62c099c8e60e0a5e8924104bd43",
+      version: "0.0.42",
+      url: "https://github.com/AlienTechSoftware/notecraft/releases/download/v0.0.42/notecraft-web-0.0.42.zip",
+      sha256: "01cc0e1942ad316d429895eb758312b802e662c6144222674bbc6e2798d14d18",
     },
   },
   {
