@@ -1915,23 +1915,34 @@ describe("progress of a reviewed Get", () => {
     },
   );
 
-  it("asks for Apple's tools in the background, but only names them in a background check", async () => {
+  it("keeps the Apple tools question cancellable during a quiet check for the same app", async () => {
     using _platform = vi.spyOn(HostProcess.Platform, "defaultValue").mockReturnValue("darwin");
     await using stand = await standIn(true);
     const owner = windowOwner();
-    const run = (request: object) =>
-      stand.app.handle({ ...request, id: "pdfcraft", background: true } as never, owner);
+    const dialog = Promise.withResolvers<{ response: number }>();
     appleTools.present = false;
-    desktop.showMessageBox.mockClear().mockResolvedValueOnce({ response: 1 });
+    desktop.showMessageBox.mockClear().mockReturnValueOnce(dialog.promise);
+    const prepare = stand.app.handle(
+      { action: "editorPrepare", id: "pdfcraft", background: true },
+      owner,
+    );
     try {
-      expect(await run({ action: "editorPrepare" })).toMatchObject({ setupIssue: "cancelled" });
-      expect(desktop.showMessageBox).toHaveBeenCalledOnce();
-      expect(await run({ action: "editorPreview", reviewedPatch: "patch" })).toMatchObject({
+      await vi.waitFor(() => expect(desktop.showMessageBox).toHaveBeenCalledOnce());
+      const preview = await stand.app.handle(
+        { action: "editorPreview", id: "pdfcraft", reviewedPatch: "patch", background: true },
+        windowOwner(),
+      );
+      expect(preview).toMatchObject({
         setupIssue: "failed",
         setupError: "This needs Apple’s developer tools.",
       });
       expect(desktop.showMessageBox).toHaveBeenCalledOnce();
+      await expect(
+        stand.app.handle({ action: "cancelApproval", id: "pdfcraft" }, owner),
+      ).resolves.toEqual({ cancelled: true });
+      await expect(prepare).resolves.toMatchObject({ setupIssue: "cancelled" });
     } finally {
+      dialog.resolve({ response: 1 });
       appleTools.present = true;
     }
   });

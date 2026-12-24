@@ -17,15 +17,19 @@ it("reports missing tools only when macOS says so", async () => {
 });
 
 /** A Mac where `script` lists, per check, whether the tools work and Apple's installer is open. */
-function mac(script: Array<"open" | "closed" | "ready">) {
+function mac(script: Array<"open" | "closed" | "partial" | "ready">) {
   const calls: string[] = [];
   let state: (typeof script)[number] = "closed";
-  const exec = async (file: string, args: string[]) => {
+  const exec = async (file: string, args: string[], env: NodeJS.ProcessEnv) => {
     const call = [file.split("/").pop(), args[0]].join(" ");
     calls.push(call);
     if (call === "xcode-select -p") {
-      if (state !== "ready") throw missing;
+      if (state !== "ready" && state !== "partial") throw missing;
       return reply(folder);
+    }
+    if (file === "/usr/bin/xcrun") {
+      expect(env.DEVELOPER_DIR).toBe(folder);
+      if (call === "xcrun --show-sdk-path" && state === "partial") throw missing;
     }
     if (call === "pgrep -f") {
       const open = state === "open";
@@ -45,6 +49,17 @@ it("continues by itself when Apple's installer finishes", async () => {
   expect(ask).toHaveBeenCalledOnce();
   // xcrun opens another install prompt while the tools are missing.
   expect(calls.indexOf("xcrun --find")).toBeGreaterThan(calls.lastIndexOf("pgrep -f"));
+});
+
+it("asks again when the installer closes before the SDK is ready", async () => {
+  const { calls, exec } = mac(["open", "partial"]);
+  const signal = new AbortController().signal;
+  const ask = vi.fn(async () => false).mockResolvedValueOnce(true);
+  expect(await installAppleTools(ask, {}, signal, exec, 0)).toBe(false);
+  expect(ask).toHaveBeenCalledTimes(2);
+  expect(calls).toContain("xcrun --show-sdk-path");
+  // A second Get sees the same unfinished installation after a restart.
+  expect(await hasAppleTools({}, signal, exec)).toBe(false);
 });
 
 it("asks again after Apple's installer is closed and stops when declined", async () => {

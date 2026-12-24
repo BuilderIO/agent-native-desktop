@@ -1,6 +1,7 @@
 // oxlint-disable effecttsgo/node-builtin-import -- Checks for Apple's command line tools and opens their installer.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFSP from "node:fs/promises";
+import * as NodePath from "node:path";
 import * as NodeTimersPromises from "node:timers/promises";
 import * as NodeUtil from "node:util";
 
@@ -13,23 +14,34 @@ const run = (
 ): Promise<{ stdout: string }> =>
   execFile(file, args, { timeout: 4_000, env, ...(signal && { signal }) });
 
-/**
- * False only when macOS itself reports no developer folder, or names one that is gone. A slow Mac
- * that does not answer in time keeps its normal build setup.
- */
-export async function hasAppleTools(env: NodeJS.ProcessEnv, signal?: AbortSignal, exec = run) {
+async function appleToolsStatus(env: NodeJS.ProcessEnv, signal?: AbortSignal, exec = run) {
   let folder: string;
   try {
     folder = (await exec("/usr/bin/xcode-select", ["-p"], env, signal)).stdout.trim();
   } catch (error) {
     signal?.throwIfAborted();
     const code = error instanceof Error && "code" in error ? error.code : undefined;
-    return !(typeof code === "number" || code === "ENOENT");
+    return typeof code === "number" ? "missing" : "unknown";
   }
-  return NodeFSP.access(folder).then(
-    () => true,
-    () => false,
-  );
+  if (!NodePath.isAbsolute(folder)) return "unknown";
+  try {
+    await NodeFSP.access(folder);
+    // Pin xcrun to the selected directory so it fails quietly if the installer has only created
+    // the folder or the selection disappears while the check runs.
+    const selected = { ...env, DEVELOPER_DIR: folder };
+    await exec("/usr/bin/xcrun", ["--find", "clang"], selected, signal);
+    await exec("/usr/bin/xcrun", ["--show-sdk-path"], selected, signal);
+  } catch {
+    signal?.throwIfAborted();
+    return "missing";
+  }
+  signal?.throwIfAborted();
+  return "ready";
+}
+
+export async function hasAppleTools(env: NodeJS.ProcessEnv, signal?: AbortSignal, exec = run) {
+  // An inconclusive selection check keeps the normal build setup on a slow Mac.
+  return (await appleToolsStatus(env, signal, exec)) !== "missing";
 }
 
 /**
@@ -48,24 +60,20 @@ export async function installAppleTools(
       () => true,
       () => false,
     );
-  while (!(await hasAppleTools(env, signal, exec))) {
+  let status = await appleToolsStatus(env, signal, exec);
+  if (status === "unknown") return true;
+  while (status !== "ready") {
     if (!(await ask())) return false;
     await works("/usr/bin/xcode-select", ["--install"]);
     let opened = false;
     for (let checks = 1; ; checks++) {
       await NodeTimersPromises.setTimeout(pause, undefined, { signal });
-      // The folder appears before its contents do. xcrun may only run once the folder is there,
-      // because without one it opens another install prompt.
-      if (
-        (await hasAppleTools(env, signal, exec)) &&
-        (await works("/usr/bin/xcrun", ["--find", "clang"])) &&
-        (await works("/usr/bin/xcrun", ["--show-sdk-path"]))
-      )
-        return true;
+      if ((await appleToolsStatus(env, signal, exec)) === "ready") return true;
       const open = await works("/usr/bin/pgrep", ["-f", "MacOS/Install Command Line Developer"]);
       opened ||= open;
       if (!open && (opened || checks >= 10)) break;
     }
+    status = await appleToolsStatus(env, signal, exec);
   }
   return true;
 }

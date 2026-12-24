@@ -1887,6 +1887,7 @@ export function createSourceLauncher(
       !owner.isDestroyed() &&
       request.action !== "cancelOpen" &&
       !isBackgroundOpen &&
+      !approvals.has(requestApp) &&
       !gets.has(requestApp)
     ) {
       requesters.set(requestApp, owner);
@@ -3245,19 +3246,19 @@ export function createSourceLauncher(
         let cancelled = false;
         const setup = new AbortController();
         const signal = cancel ? AbortSignal.any([cancel, setup.signal]) : setup.signal;
-        try {
-          // The abort lets the store's Cancel close this question, like the one below.
+        // Background checks cannot ask for approval or take over a pending question.
+        const quiet = background && (action === "editorReview" || action === "editorPreview");
+        if (!quiet) {
+          if (approvals.has(id!)) return "cancelled";
           approvals.set(id!, setup);
-          // A background check never opens a question. Its setup stops with the same text instead.
-          const quiet = background && (action === "editorReview" || action === "editorPreview");
+        }
+        try {
           if (!quiet && !(await appleToolsReady(id!, owner ?? shellWindow, signal)))
             return "cancelled";
           await editorEditions.ensureTools(
             id!,
             async (plan) => {
-              if (background && (action === "editorReview" || action === "editorPreview"))
-                return false;
-              approvals.set(plan.appId, setup);
+              if (quiet) return false;
               // A Get, or a chat edit in Auto mode, already authorized it, so a built-in editor's
               // pinned, profile-local setup runs without asking, as a reviewed Get does.
               // Background installs and preparation still require confirmation.
