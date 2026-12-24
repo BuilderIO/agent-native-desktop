@@ -24733,7 +24733,6 @@
   "68c33a10a09002e4": "Correct a name or phrase across captions without changing their timing.",
   "6bc335ad95c6cb2a": "Compare a set of photos and save the finished JPEGs together.",
   "44d76e269e8f48ed": "Put a transparent logo on the exact brand color before exporting a JPEG.",
-  "6dcdcdde49bf8f32": "Fit a JPEG under 200 KB without guessing at the quality slider.",
   "974f05c260537637": "Pick a recipe for web images, avatars or social posts, then fine-tune the quality.",
   "c72318fb014c3811": "Pin up to three tasks in Today and fold the rest away without hiding urgent work.",
   "f26611c369c18b1c": "Move missed plans together without changing deadlines.",
@@ -27011,5 +27010,11 @@
   "a68b0a279e521762": "Loading voice settings…",
   "05121e11e921087c": "Sign in to a Voice workspace to change settings.",
   "cf8cde4493404d55": "Voice setup",
-  "3faaa93e1d0f1944": "Home Screen widgets aren't supported on this platform. The next version of the Agent-Native phone app can add this widget."
+  "3faaa93e1d0f1944": "Home Screen widgets aren't supported on this platform. The next version of the Agent-Native phone app can add this widget.",
+  "9ac896a5565fa8d9": "Remplissez l'adresse localhost pour Vite, Next.js, Astro ou Storybook en un clic. Vos ports ne sont pas analysés.",
+  "17a3376768f1ad1b": "Voyez la capture en échec sous le test Playwright qui l'a détectée et faites-la glisser pour comparer.",
+  "4b9bb403d7ea8a6f": "Tapez @claude ou @codex à une invite vide pour poser une question sur une erreur du terminal, puis poursuivez l'échange.",
+  "7d3b1ff320a9716d": "Lancez un test de capture Playwright depuis l'éditeur. En cas d'échec, faites glisser l'image sous la ligne en échec pour comparer la page attendue et la page réelle, ou n'affichez que les pixels modifiés. L'image disparaît lorsque vous relancez le test.",
+  "d3d59750b85bbde3": "Votre agent connecté explique l'erreur et place une commande suggérée à l'invite. Appuyez sur ⌘R pour demander autre chose, modifiez-la, ou appuyez sur Return pour l'exécuter.",
+  "35c494ce59241844": "Adaptez un JPEG à une limite de taille, par exemple 50 Ko, sans deviner avec le curseur de qualité."
 }

@@ -73,8 +73,12 @@ it("binds every offered source mod to the reviewed package, base and installed i
       expect(manifest).toHaveProperty("target", { repo: "excalidraw/excalidraw", subdir: "." });
       expect(manifest.base).toBe(editorSourceById("excalidraw")?.revision);
     } else if ("target" in manifest) {
-      expect(manifest.target).toEqual({ repo: "microsoft/vscode", subdir: "." });
-      expect(manifest.app).toBe("vscode");
+      const repos: Record<string, string> = {
+        vscode: "microsoft/vscode",
+        ghostty: "ghostty-org/ghostty",
+        zed: "zed-industries/zed",
+      };
+      expect(manifest.target).toEqual({ repo: repos[manifest.app], subdir: "." });
       expect(editorSourceById(manifest.app)).toBeUndefined();
     } else if (!t3) expect(editorSourceById(manifest.app)?.revision).toBe(manifest.base);
     else {

@@ -25,7 +25,7 @@ export interface ArtcraftApp {
 // override just the URL and digest, never the editor's compatibility version.
 export const editorDownloads: Partial<
   Record<
-    "figcraft" | "photocraft" | "filmcraft" | "gridcraft",
+    "figcraft" | "photocraft" | "filmcraft" | "effectcraft" | "gridcraft",
     Pick<NonNullable<ArtcraftApp["web"]>, "url" | "sha256">
   >
 > = teamPins;
@@ -136,6 +136,7 @@ export const artcraftCatalog: readonly ArtcraftApp[] = [
       version: "0.26.0",
       url: "https://github.com/storytold/effectcraft/releases/download/v0.26.0/effectcraft-web-0.26.0.zip",
       sha256: "90a61a506926a33ea283c4949bbb3eb0856373e91dae989dd5ce2b213e663c9a",
+      ...editorDownloads.effectcraft,
       matchTheme: true,
     },
   },
