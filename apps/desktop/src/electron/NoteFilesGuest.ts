@@ -91,7 +91,10 @@ function installNoteFiles(origin: string) {
     window.addEventListener(
       type,
       (event) => {
-        if (unsaved && event.isTrusted) saveWhenIdle();
+        if (!unsaved || !event.isTrusted) return;
+        // A click can stop it, as File does, so the words typed just before have to go first.
+        if (type === "pointerdown") save();
+        saveWhenIdle();
       },
       true,
     );
