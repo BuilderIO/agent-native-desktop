@@ -109,7 +109,7 @@ const OPENCODE_T3_TOOL_PREFIX = `${OPENCODE_T3_MCP_SERVER}_`;
 // request_secret can wait an hour, and OpenCode 1.x otherwise ends every call after 60 s.
 const OPENCODE_T3_MCP_TOOL_TIMEOUT_MS = 65 * 60 * 1_000;
 /** T3 tools that only read app state. Claude and Codex run these without asking too. */
-const OPENCODE_UNASKED_T3_TOOLS: ReadonlySet<string> = new Set(["app_get_state"]);
+const OPENCODE_UNASKED_T3_TOOLS: ReadonlySet<string> = new Set(["app_get_state", "app_list_mods"]);
 
 /** The servers an OpenCode tool name can belong to; names may hold "_", so there can be several. */
 const mcpServersForTool = (serverNames: ReadonlyArray<string> | undefined, tool: string) =>
@@ -404,6 +404,8 @@ interface ActiveOpenCodeTurn {
       name: string;
       messageId: string;
       summary: string | undefined;
+      /** OpenCode has parsed the whole call. A pending one may lack arguments. */
+      final: boolean;
       /** Final arguments, kept only for the tool Get chose. */
       input: unknown;
     }
@@ -573,6 +575,8 @@ interface PendingOpenCodeRequest {
   readonly requestKind: OpenCodePermissionRequestKind | "user_input";
   readonly createdAt: DateTime.Utc;
   readonly permission?: PermissionRequest;
+  /** Until the call's final arguments arrive or the person answers, whichever is first. */
+  awaitingCall: boolean;
   permissionSummary?: string | undefined;
   readonly question?: QuestionRequest;
 }
@@ -2435,6 +2439,7 @@ export const makeOpenCodeAdapter = Effect.fn("makeOpenCodeAdapter")(function* (
             turnItemId,
             requestKind,
             createdAt: now,
+            awaitingCall: request.type === "permission" && permissionTool?.final !== true,
             ...(request.type === "permission"
               ? {
                   permission: request.value,
@@ -3139,13 +3144,15 @@ export const makeOpenCodeAdapter = Effect.fn("makeOpenCodeAdapter")(function* (
               name: part.tool,
               messageId: part.messageID,
               summary,
+              final: part.state.status !== "pending",
               input:
                 t3Tool !== undefined && t3Tool === turn.storeInstall?.tool
                   ? toolInput(part)
                   : undefined,
             });
             // OpenCode can ask between the empty pending part and the running part with arguments.
-            if (summary && part.state.status === "running") {
+            if (part.state.status === "running") {
+              const owner = topLevelRequestOwner(state);
               for (const pending of pendingRequests.values()) {
                 const permission = pending.permission;
                 if (
@@ -3154,10 +3161,19 @@ export const makeOpenCodeAdapter = Effect.fn("makeOpenCodeAdapter")(function* (
                   permission.tool.callID !== part.callID ||
                   permission.permission !== part.tool ||
                   permission.patterns.length !== 1 ||
-                  permission.patterns[0] !== "*" ||
-                  pending.permissionSummary === summary
+                  permission.patterns[0] !== "*"
                 )
                   continue;
+                if (pending.awaitingCall) {
+                  pending.awaitingCall = false;
+                  if (
+                    owner !== undefined &&
+                    acceptsWithoutAsking(owner, permission) &&
+                    (yield* acceptOnce(pending.nativeRequestId))
+                  )
+                    continue;
+                }
+                if (!summary || pending.permissionSummary === summary) continue;
                 pending.permissionSummary = summary;
                 yield* emitProviderEvent({
                   type: "turn_item.updated",
@@ -5356,6 +5372,7 @@ export const makeOpenCodeAdapter = Effect.fn("makeOpenCodeAdapter")(function* (
                   `OpenCode approval request ${requestInput.requestId} requires a decision`,
                 );
               }
+              pending.awaitingCall = false;
               yield* replyToPermission(
                 pending.nativeRequestId,
                 OpenCodeRuntime.toOpenCodePermissionReply(requestInput.decision),
