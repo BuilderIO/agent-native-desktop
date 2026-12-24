@@ -914,6 +914,7 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
     cargoProfile: "debug",
     wasmBindgen: "0.2.129",
     minRustMinor: 95,
+    needsAppleTools: true,
     fontsSource: "https://github.com/storytold/craft-fonts",
     fontsRevision: "16bbfc3d451fad51971ca3f2a28c1e69e279b67c",
     canvasId: "vectorcraft_canvas",

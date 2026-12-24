@@ -157,11 +157,11 @@ it("uses the bundled linker only without Apple's tools, and never for apps that 
   const { createEditorBuildTools: create } = await import("./EditorBuildTools.ts");
   const hasAppleTools = async () => present;
   const tools = create(root.path, { PATH: "" }, { autoInstall: true, hasAppleTools });
-  const pdfcraft = editorSourceById("pdfcraft")!;
+  const appsThatNeedAppleTools = [editorSourceById("pdfcraft")!, editorSourceById("vectorcraft")!];
   const zig = "Zig (Mac linker)";
   const confirm = vi.fn(async (_plan: { tools: string[] }) => false);
   try {
-    for (const spec of [figcraft, pdfcraft])
+    for (const spec of [figcraft, ...appsThatNeedAppleTools])
       await expect(tools.ensure(spec, true, confirm)).rejects.toThrow("cancelled");
     for (const [plan] of confirm.mock.calls) expect(plan.tools).not.toContain(zig);
     confirm.mockClear();
@@ -169,7 +169,8 @@ it("uses the bundled linker only without Apple's tools, and never for apps that 
     await expect(tools.ensure(figcraft, true, confirm)).rejects.toThrow("cancelled");
     expect(confirm.mock.calls[0]![0].tools).toContain(zig);
     confirm.mockClear();
-    await expect(tools.ensure(pdfcraft, true, confirm)).rejects.toThrow("Apple’s developer tools");
+    for (const spec of appsThatNeedAppleTools)
+      await expect(tools.ensure(spec, true, confirm)).rejects.toThrow("Apple’s developer tools");
     expect(confirm).not.toHaveBeenCalled();
   } finally {
     vi.resetModules();
