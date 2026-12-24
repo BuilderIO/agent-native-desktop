@@ -423,22 +423,29 @@ const holdFollowUp =
     release: Deferred.Deferred<void>,
     queueChecked: Deferred.Deferred<void>,
   ) =>
-  (store: ProjectionStore.ProjectionStoreV2Shape): ProjectionStore.ProjectionStoreV2Shape => ({
-    ...store,
-    // The root checkpoint emits a run update. Its queue check runs under the command lock.
-    canStartQueuedRun: (threadId) =>
-      store
-        .canStartQueuedRun(threadId)
-        .pipe(Effect.tap(() => Deferred.succeed(queueChecked, undefined))),
-    getThreadRecords: (threadId, fields, filter) =>
-      Effect.gen(function* () {
-        if (fields.join() === "messages,runs,providerTurns") {
-          yield* Deferred.succeed(reached, undefined);
-          yield* Deferred.await(release);
-        }
-        return yield* store.getThreadRecords(threadId, fields, filter);
-      }),
-  });
+  (store: ProjectionStore.ProjectionStoreV2Shape): ProjectionStore.ProjectionStoreV2Shape => {
+    let queueChecks = 0;
+    return {
+      ...store,
+      // Call 1 runs during the initial message dispatch; call 2 is the root checkpoint's run-update
+      // reaction, which is the final command-lock step before the thread is idle.
+      canStartQueuedRun: (threadId) =>
+        store.canStartQueuedRun(threadId).pipe(
+          Effect.tap(() => {
+            queueChecks += 1;
+            return queueChecks >= 2 ? Deferred.succeed(queueChecked, undefined) : Effect.void;
+          }),
+        ),
+      getThreadRecords: (threadId, fields, filter) =>
+        Effect.gen(function* () {
+          if (fields.join() === "messages,runs,providerTurns") {
+            yield* Deferred.succeed(reached, undefined);
+            yield* Deferred.await(release);
+          }
+          return yield* store.getThreadRecords(threadId, fields, filter);
+        }),
+    };
+  };
 
 /** Completes `held` once a command is waiting for a pause to end. */
 const reportHeldCommand =
@@ -524,8 +531,21 @@ describe("automatic restart while an agent's follow-up is not yet saved", () => 
           { type: "await_run_status", threadId, runId: rootRunId, status: "completed" },
         ]);
         yield* Deferred.await(reached);
-        // Wait for the ended subagent to save; its owed wake stays on pendingBackgroundTasks until
-        // the follow-up run starts.
+        // Wait for both the owed-wake roster and the ended subagent from the task notification to
+        // save; the owed wake stays on pendingBackgroundTasks until the follow-up run starts.
+        yield* orchestrator
+          .streamStoredEventsFrom({ threadId, eventType: "provider-thread.updated" })
+          .pipe(
+            Stream.filter(
+              (stored) =>
+                stored.event.type === "provider-thread.updated" &&
+                (stored.event.payload.pendingBackgroundTasks ?? []).some(
+                  (task) => task.taskId === AGENT_TASK_ID && task.kind === "background_task",
+                ),
+            ),
+            Stream.take(1),
+            Stream.runDrain,
+          );
         yield* orchestrator
           .streamStoredEventsFrom({ threadId, eventType: "subagent.updated" })
           .pipe(
