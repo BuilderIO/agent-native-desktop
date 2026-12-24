@@ -117,10 +117,7 @@ it("plans only Intel host tools and the portable wasm target for Intel editor bu
   using _arch = vi.spyOn(HostProcess.Architecture, "defaultValue").mockReturnValue("x64");
   const { createEditorBuildTools: create } = await import("./EditorBuildTools.ts");
   // Without Apple's tools, a build needs its own linker for Rust's build scripts.
-  const clean = create(root.path, {
-    PATH: "",
-    DEVELOPER_DIR: NodePath.join(root.path, "absent"),
-  });
+  const clean = create(root.path, { PATH: "" }, { hasAppleTools: async () => false });
   const confirm = vi.fn(async () => false);
   try {
     await expect(clean.ensure(figcraft, true, confirm)).rejects.toThrow("cancelled");
