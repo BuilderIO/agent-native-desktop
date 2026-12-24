@@ -28,7 +28,7 @@ it.live("removes only this turn's files on success, failure and cancellation", (
     });
     const images = path.join(home, "generated_images");
     yield* fs.makeDirectory(path.join(images, "another-turn"), { recursive: true });
-    for (const action of ["success", "limit", "cancelled"]) {
+    for (const action of ["success", "limit", "cancelled", "symlink", "hardlink"]) {
       const receipt = path.join(home, action);
       yield* fs.writeFileString(
         binaryPath,
@@ -39,7 +39,11 @@ test "$1" = exec && test -f crop.png && test -f mask-input.png || exit 1
 echo '{"type":"thread.started","thread_id":"00000000-0429-4000-8000-000000000401"}'
 dest="$CODEX_HOME/generated_images/00000000-0429-4000-8000-000000000401"
 mkdir "$dest"
-cp crop.png "$dest/result.png"
+case ${action} in
+  symlink) ln -s "$PWD/crop.png" "$dest/result.png" ;;
+  hardlink) ln crop.png "$dest/result.png" ;;
+  *) cp crop.png "$dest/result.png" ;;
+esac
 pwd > "$CODEX_HOME/receipt"
 mv "$CODEX_HOME/receipt" "$CODEX_HOME/${action}"
 case ${action} in
@@ -70,7 +74,8 @@ echo '{"type":"turn.completed"}'
           signal: controller.signal,
         },
       ).pipe(Effect.match({ onSuccess: (bytes) => [...bytes], onFailure: (error) => error }));
-      assert.deepEqual(turn, action === "success" ? [...image] : action);
+      const expected = action === "symlink" || action === "hardlink" ? "failed" : action;
+      assert.deepEqual(turn, action === "success" ? [...image] : expected);
       const cwd = (yield* fs.readFileString(receipt)).trim();
       assert.isFalse(yield* fs.exists(cwd));
       assert.deepEqual(yield* fs.readDirectory(images), ["another-turn"]);

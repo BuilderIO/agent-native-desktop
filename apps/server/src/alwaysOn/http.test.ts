@@ -68,6 +68,7 @@ it("authorizes mentions and rejects remote or unapproved image edits before usin
   let serve!: (id: string) => Promise<void>;
   let session = AuthSessionId.make("test-session");
   let current = provider;
+  let beforeSnapshot: (() => Promise<void>) | undefined;
   let instance: ProviderInstance | undefined;
   const getInstance = vi.fn(() => Effect.succeed(instance));
   const routes = HttpApiBuilder.layer(
@@ -98,7 +99,14 @@ it("authorizes mentions and rejects remote or unapproved image edits before usin
         }),
       ).pipe(Layer.provide(ServerConfig.layerTest(process.cwd(), { prefix: "photo-fill-" }))),
     ),
-    Layer.provide(Layer.mock(ProviderRegistry)({ getProviders: Effect.sync(() => [current]) })),
+    Layer.provide(
+      Layer.mock(ProviderRegistry)({
+        getProviders: Effect.promise(async () => {
+          await beforeSnapshot?.();
+          return [current];
+        }),
+      }),
+    ),
     Layer.provide(Layer.mock(ProviderInstanceRegistry)({ getInstance })),
     Layer.provide(
       Layer.mock(AlwaysOn.AlwaysOnService)({
@@ -219,6 +227,23 @@ it("authorizes mentions and rejects remote or unapproved image edits before usin
     expect(await fill("allow")).toMatchObject({ error: "not_allowed" });
     expect(await fill("enable")).toMatchObject({ ready: false });
     expect(await fill("allow")).toMatchObject({ ready: true });
+    const entered = Promise.withResolvers<void>();
+    const resume = Promise.withResolvers<void>();
+    beforeSnapshot = () => {
+      entered.resolve();
+      return resume.promise;
+    };
+    const early = fill("edit");
+    await entered.promise;
+    beforeSnapshot = undefined;
+    try {
+      await fill("cancel");
+    } finally {
+      resume.resolve();
+    }
+    expect(await early).toMatchObject({ error: "cancelled" });
+    expect(getInstance).toHaveBeenCalledTimes(1);
+
     for (const outcome of ["ok", "cancel", "switch", "missing", "edition", "revoke"]) {
       const started = Promise.withResolvers<AbortSignal>();
       const release = Promise.withResolvers<void>();
