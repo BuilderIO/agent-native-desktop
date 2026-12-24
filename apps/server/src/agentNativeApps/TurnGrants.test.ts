@@ -53,8 +53,8 @@ import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.t
 import * as TurnGrants from "./TurnGrants.ts";
 import { callAppTool, type AgentNativeAppTool } from "./AgentNativeAppClient.ts";
 import { loadMcpBridge } from "../../../../packages/provider-pi/src/server/mcpBridge.testkit.ts";
-import { ClaudeProviderCapabilities } from "../orchestration-v2/Adapters/ClaudeAdapter.ts";
-import { CodexProviderCapabilities } from "../orchestration-v2/Adapters/CodexAdapter.ts";
+import { ClaudeProviderCapabilities } from "../orchestration-v2/Adapters/ClaudeAdapterSupport.ts";
+import { CodexProviderCapabilities } from "../orchestration-v2/Adapters/CodexAdapterSupport.ts";
 
 const app = {
   app: "calendar",
