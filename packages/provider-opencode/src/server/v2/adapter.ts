@@ -2956,7 +2956,11 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
     });
 
     const onPermissionAsked = Effect.fnUntraced(function* (data: Permission.Request) {
-      const turn = threads.get(data.sessionID)?.active;
+      const asking = threads.get(data.sessionID);
+      const turn = asking?.active;
+      // Each thread registers our server under a name of its own.
+      const server = asking && rootOf(asking).mcp?.name;
+      const ownPrefix = server && `${server}_`;
       const tool = data.source === undefined ? undefined : turn?.tools.get(data.source.id);
       const save = data.save ?? [];
       yield* showRequest(
@@ -2968,6 +2972,9 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
           prompt: openCodePermissionPrompt(
             data.action,
             data.resources,
+            ownPrefix !== undefined && data.action.startsWith(ownPrefix)
+              ? data.action.slice(ownPrefix.length)
+              : undefined,
             tool?.name === data.action ? appCallSummary(tool.name, tool.input) : undefined,
           ),
           options: [

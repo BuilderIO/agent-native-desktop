@@ -120,6 +120,14 @@ const OPENCODE_UNASKED_T3_TOOLS: ReadonlySet<string> = new Set(["app_get_state",
 const mcpServersForTool = (serverNames: ReadonlyArray<string> | undefined, tool: string) =>
   serverNames?.filter((name) => tool.startsWith(`${name.replace(/[^a-zA-Z0-9_-]/g, "_")}_`));
 
+/** The tool's name without our server's, or undefined when another server may own it. */
+const ownToolName = (serverNames: ReadonlyArray<string> | undefined, tool: string) => {
+  const servers = mcpServersForTool(serverNames, tool);
+  return servers?.length === 1 && servers[0] === OPENCODE_T3_MCP_SERVER
+    ? tool.slice(OPENCODE_T3_TOOL_PREFIX.length)
+    : undefined;
+};
+
 const makeOpenCodeMessageId = Effect.fnUntraced(function* (
   clock: Ref.Ref<{ readonly epochMillis: number; readonly counter: number }>,
 ) {
@@ -584,6 +592,8 @@ interface PendingOpenCodeRequest {
   readonly permission?: PermissionRequest;
   /** Until the call's final arguments arrive or the person answers, whichever is first. */
   awaitingCall: boolean;
+  /** Set when the question is about a tool that is clearly ours. */
+  ownTool?: string | undefined;
   permissionSummary?: string | undefined;
   readonly question?: QuestionRequest;
 }
@@ -2082,6 +2092,28 @@ export const makeOpenCodeAdapter = Effect.fn("makeOpenCodeAdapter")(function* (
           }
         });
 
+        /** Learns which servers there are, once per turn. Without it no tool has a clear owner. */
+        const readMcpServerNames = Effect.fnUntraced(function* (
+          turn: ActiveOpenCodeTurn,
+          tool: string,
+        ) {
+          if (
+            turn.mcpServerNames !== undefined ||
+            !tool.includes("_") ||
+            tool === "code_search" ||
+            tool === "apply_patch"
+          )
+            return;
+          const serverNames = yield* OpenCodeRuntime.runOpenCodeSdk("mcp.status", (signal) =>
+            client.mcp.status(undefined, { signal, throwOnError: true }),
+          ).pipe(
+            Effect.timeout("1 second"),
+            Effect.map((response) => Object.keys(response.data ?? {})),
+            Effect.catch(() => Effect.void),
+          );
+          if (serverNames !== undefined) turn.mcpServerNames = serverNames;
+        });
+
         const emitToolPart = Effect.fnUntraced(function* (
           state: OpenCodeThreadState,
           turn: ActiveOpenCodeTurn,
@@ -2141,16 +2173,6 @@ export const makeOpenCodeAdapter = Effect.fn("makeOpenCodeAdapter")(function* (
           const input = toolInput(part);
           const output = toolOutput(part);
           const isNativeTool = part.tool === "code_search" || part.tool === "apply_patch";
-          if (!isNativeTool && part.tool.includes("_") && turn.mcpServerNames === undefined) {
-            const serverNames = yield* OpenCodeRuntime.runOpenCodeSdk("mcp.status", (signal) =>
-              client.mcp.status(undefined, { signal, throwOnError: true }),
-            ).pipe(
-              Effect.timeout("1 second"),
-              Effect.map((response) => Object.keys(response.data ?? {})),
-              Effect.catch(() => Effect.void),
-            );
-            if (serverNames !== undefined) turn.mcpServerNames = serverNames;
-          }
           const matchingServers = isNativeTool
             ? undefined
             : mcpServersForTool(turn.mcpServerNames, part.tool);
@@ -2371,6 +2393,7 @@ export const makeOpenCodeAdapter = Effect.fn("makeOpenCodeAdapter")(function* (
             prompt: openCodePermissionPrompt(
               permission.permission,
               permission.patterns,
+              pending.ownTool,
               pending.permissionSummary,
             ),
           };
@@ -2399,8 +2422,8 @@ export const makeOpenCodeAdapter = Effect.fn("makeOpenCodeAdapter")(function* (
             !request.permission.startsWith(OPENCODE_T3_TOOL_PREFIX)
           )
             return false;
-          const servers = mcpServersForTool(asking.mcpServerNames, request.permission);
-          if (servers?.length !== 1 || servers[0] !== OPENCODE_T3_MCP_SERVER) return false;
+          const tool = ownToolName(asking.mcpServerNames, request.permission);
+          if (tool === undefined) return false;
           const policy = turn.runtimePolicy;
           if (
             asking !== turn ||
@@ -2410,7 +2433,6 @@ export const makeOpenCodeAdapter = Effect.fn("makeOpenCodeAdapter")(function* (
             policy.sandboxPolicy !== undefined
           )
             return false;
-          const tool = request.permission.slice(OPENCODE_T3_TOOL_PREFIX.length);
           if (OPENCODE_UNASKED_T3_TOOLS.has(tool)) return true;
           const { callID, messageID } = request.tool;
           const call = turn.toolsByCallId.get(callID);
@@ -2452,6 +2474,13 @@ export const makeOpenCodeAdapter = Effect.fn("makeOpenCodeAdapter")(function* (
             return;
           }
           const { state, turn, subagent } = owner;
+          let ownTool: string | undefined;
+          if (request.type === "permission") {
+            const asking = threads.get(request.value.sessionID)?.activeTurn ?? turn;
+            yield* readMcpServerNames(asking, request.value.permission);
+            if (pendingRequestsByNativeId.has(nativeRequestId)) return;
+            ownTool = ownToolName(asking.mcpServerNames, request.value.permission);
+          }
           const now = yield* DateTime.now;
           const requestId = yield* idAllocator.allocate.runtimeRequest({
             driver: OPENCODE_PROVIDER,
@@ -2484,6 +2513,7 @@ export const makeOpenCodeAdapter = Effect.fn("makeOpenCodeAdapter")(function* (
             requestKind,
             createdAt: now,
             awaitingCall: request.type === "permission" && permissionTool?.final !== true,
+            ownTool,
             ...(request.type === "permission"
               ? {
                   permission: request.value,
@@ -3176,6 +3206,8 @@ export const makeOpenCodeAdapter = Effect.fn("makeOpenCodeAdapter")(function* (
             return;
           }
           if (part.type === "tool") {
+            yield* readMcpServerNames(turn, part.tool);
+            const ownTool = ownToolName(turn.mcpServerNames, part.tool);
             const t3Tool =
               hasT3Mcp &&
               part.state.status === "running" &&
@@ -3183,10 +3215,12 @@ export const makeOpenCodeAdapter = Effect.fn("makeOpenCodeAdapter")(function* (
                 ? part.tool.slice(OPENCODE_T3_TOOL_PREFIX.length)
                 : undefined;
             const summary =
-              appCallSummary(part.tool, toolInput(part)) ??
-              (t3Tool &&
-                (host.describeStoreCall?.(t3Tool, toolInput(part)) ??
-                  ownToolQuestion(t3Tool, toolInput(part))));
+              ownTool &&
+              (appCallSummary(part.tool, toolInput(part)) ??
+                (part.state.status === "running"
+                  ? (host.describeStoreCall?.(ownTool, toolInput(part)) ??
+                    ownToolQuestion(ownTool, toolInput(part)))
+                  : undefined));
             turn.toolsByCallId.set(part.callID, {
               name: part.tool,
               messageId: part.messageID,
@@ -3221,6 +3255,7 @@ export const makeOpenCodeAdapter = Effect.fn("makeOpenCodeAdapter")(function* (
                     continue;
                 }
                 if (!summary || pending.permissionSummary === summary) continue;
+                pending.ownTool = ownTool;
                 pending.permissionSummary = summary;
                 yield* emitProviderEvent({
                   type: "turn_item.updated",
