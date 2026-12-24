@@ -116,7 +116,7 @@ it("shows an older thread's failure through a pending retry, then opens the reco
     .toBeVisible();
   const failure = screen.getByText("Could not load this thread");
   await expect.element(failure, { timeout: 3000 }).toBeVisible();
-  await expect.element(screen.getByText("Connection interrupted")).toBeVisible();
+  await expect.element(screen.getByText("Could not synchronize the thread.")).toBeVisible();
   expect(router.state.location.pathname).toBe(path);
   recovery.resolve();
   await expect.element(screen.getByText("older-retry: question 0")).toBeVisible();
