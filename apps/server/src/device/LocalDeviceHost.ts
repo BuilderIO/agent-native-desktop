@@ -16,7 +16,7 @@ import {
   type NodeRuntimeUnavailableError,
 } from "@t3tools/shared/nodeRuntime";
 import * as NetService from "@t3tools/shared/Net";
-import { isCommandAvailable } from "@t3tools/shared/shell";
+import { appleDeveloperToolsMissing, resolveCommandPath } from "@t3tools/shared/shell";
 import * as Clock from "effect/Clock";
 import * as Deferred from "effect/Deferred";
 import * as Duration from "effect/Duration";
@@ -116,7 +116,14 @@ const platformReason = Effect.fn("LocalDeviceHost.platformReason")(function* (
   const hostPlatform = yield* HostProcess.Platform;
   if (platform === "ios") {
     if (hostPlatform !== "darwin") return "iOS Simulators need macOS with Xcode.";
-    if (!(yield* isCommandAvailable("xcrun"))) return "Xcode command line tools were not found.";
+    const xcrun = yield* resolveCommandPath("xcrun");
+    // macOS always has /usr/bin/xcrun; without the tools it only opens their installer.
+    if (
+      xcrun === null ||
+      (xcrun === "/usr/bin/xcrun" &&
+        (yield* appleDeveloperToolsMissing(yield* HostProcess.Environment)))
+    )
+      return "Xcode command line tools were not found.";
     return null;
   }
   const sdk = yield* androidSdk;
