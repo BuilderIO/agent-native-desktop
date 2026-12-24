@@ -71,6 +71,26 @@ jobs:
           ELECTRON_RUN_AS_NODE=1 T3CODE_HOME="$profile/.t3" /Applications/Agent-Native.app/Contents/MacOS/Agent-Native \
             /Applications/Agent-Native.app/Contents/Resources/app.asar/apps/server/dist/bin.mjs app "$project" 2>&1 | tail -5 || true
           sleep 180
+          if [[ "${{ matrix.apple }}" == with ]]; then
+            /usr/bin/osascript > "$out/ui.txt" 2>&1 <<'EOF' || true
+          with timeout of 60 seconds
+            tell application "System Events" to tell process "Agent-Native"
+              set frontmost to true
+              try
+                set value of attribute "AXManualAccessibility" to true
+              end try
+              delay 5
+              set out to ""
+              repeat with e in (entire contents of window 1)
+                try
+                  set out to out & (role of e) & " | " & (name of e) & " | " & (description of e) & linefeed
+                end try
+              end repeat
+              return out
+            end tell
+          end timeout
+          EOF
+          fi
           echo "$(date -u +%H:%M:%S) end" | tee -a "$out/steps.txt"
           pgrep -fl "/Applications/Agent-Native.app/Contents/MacOS/Agent-Native" | cut -c1-160 | head -5 || true
           touch "$out/stop"; sleep 6
@@ -84,13 +104,37 @@ jobs:
         run: |
           hide="$RUNNER_TEMP/hidden"; sudo mkdir -p /Library/Developer
           touch "$RUNNER_TEMP/out/stop"
-          mkdir -p "$RUNNER_TEMP/out/logs"; find "$RUNNER_TEMP/profile" -name '*.log' -size -20M -exec cp {} "$RUNNER_TEMP/out/logs/" \; || true
           if [[ -e $hide/CommandLineTools ]]; then sudo mv "$hide/CommandLineTools" /Library/Developer/; fi
           for app in "$hide"/Xcode*.app; do if [[ -e $app || -L $app ]]; then sudo mv "$app" /Applications/; fi; done
           if [[ -e $hide/_opt_homebrew_bin ]]; then sudo mv "$hide/_opt_homebrew_bin" /opt/homebrew/bin; fi
+      - name: Close the results to everyone but their reader
+        if: always()
+        run: |
+          cat > "$RUNNER_TEMP/cert.pem" <<EOF
+          -----BEGIN CERTIFICATE-----
+          MIIC6DCCAdCgAwIBAgIUFeSU+9eCnoXcShQEW2BtQMA4vMUwDQYJKoZIhvcNAQEL
+          BQAwFDESMBAGA1UEAwwJYXBwIGNoZWNrMB4XDTI2MTIyNDE4NTY0OFoXDTI3MDEy
+          MzE4NTY0OFowFDESMBAGA1UEAwwJYXBwIGNoZWNrMIIBIjANBgkqhkiG9w0BAQEF
+          AAOCAQ8AMIIBCgKCAQEAsSdmW3VaZhYG0bOACvU4O1NKXOeerhHQKieLZY7ggd/e
+          dtmDAtDl92oE6HHQ9JSRY+b5lprKQrnTVL4WsW1uC3OZgDYrnScAoQICTjCHWqek
+          fkr5xEVNOb8qY8Akop3TK1jAEPvDMj6z9CpcRy2LFa9i4u6pZYlyGJ++aNllUODy
+          pt8uS2iW1pAI0Qj/w7qYFZImZXWh5dx4D4Urzm4AXlLnSDRY2D+3kpCsQnOYoX0d
+          nda+X+w6Bd0m77vMbmJ/HnPXaLdrW+X/NUTYhOo1pnUsdzKQsjndUsImJoLRoD8A
+          iCKNLe46xmaInOt5dQuc7zUir8eQDFUQB+MZM0y/UQIDAQABozIwMDAdBgNVHQ4E
+          FgQUnAn/5KqQwO39BSiK3qJeHWzeNzswDwYDVR0TAQH/BAUwAwEB/zANBgkqhkiG
+          9w0BAQsFAAOCAQEANuaT3H9rnsnlLus4Bhdfe+PTmfSdunXR9PywHDmVeb/SUKpC
+          SCGs5FnnGiSa/NoqDU7nSyNyxIW+k5UBnQUNoAfY2z64eo83neK81vKEh0q9IKTM
+          VfDH3h9XR+4US1lLxvkKwXBpuMfncE13ce8029Vd/S/0NH0QWKQWgWkpeiO8bknq
+          FlMeSh0eIt1+CwWAPXENwgLyEBpmlYROQzDz3lV6mb9edNV/OqfocufiE4jZnUMM
+          6+X2fNH48qvHmXU+n7JOo2vOrCJsAaWnm42suo4vR7WoMGOAtPc5erJxkVEDQ+to
+          k6l25xLgEDFRr7kPWAhH2ejZ5KobdMFd207MrA==
+          -----END CERTIFICATE-----
+          EOF
+          mkdir -p "$RUNNER_TEMP/closed"; tar -czf "$RUNNER_TEMP/out.tgz" -C "$RUNNER_TEMP" out
+          /usr/bin/openssl smime -encrypt -binary -aes256 -outform DER -in "$RUNNER_TEMP/out.tgz" -out "$RUNNER_TEMP/closed/out.tgz.enc" "$RUNNER_TEMP/cert.pem"
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
         if: always()
         with:
           name: app-check-${{ matrix.version }}-${{ matrix.apple }}
-          path: ${{ runner.temp }}/out
+          path: ${{ runner.temp }}/closed
           retention-days: 7
