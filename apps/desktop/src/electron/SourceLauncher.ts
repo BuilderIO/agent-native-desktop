@@ -325,7 +325,11 @@ async function appleToolsReady(
   signal: AbortSignal,
 ) {
   const spec = editorSourceById(appId);
-  if (process.platform !== "darwin" || spec?.kind !== "rust-trunk" || !spec.needsAppleTools)
+  if (
+    HostProcess.Platform.defaultValue() !== "darwin" ||
+    spec?.kind !== "rust-trunk" ||
+    !spec.needsAppleTools
+  )
     return true;
   const { m } = await import("../i18n/messages.ts");
   return installAppleTools(

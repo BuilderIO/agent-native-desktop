@@ -185,21 +185,29 @@ it("drops only the compiler arguments that Zig rejects", async () => {
   await NodeFSP.writeFile(linker, launchers.cc, { mode: 0o755 });
   await writeExe(root.path, "zig", `printf '%s\\n' "$@"`);
   const list = "-exported_symbols_list";
-  const { stdout } = await execFile(linker, [
-    ...["1.0", "12abc.o", "a b.o", "", `-Wl,${list}`, "-Wl,/tmp/list 1", "1:x"],
-    ...["-Xlinker", list, "-Xlinker", "/tmp/list", "-Xlinker", "-dead_strip"],
-    ...[`-Wl,${list},/tmp/list`, "$HOME", "path:x", "-o", "out"],
-  ]);
-  expect(stdout.split("\n").slice(3, -1)).toEqual([
-    ...["1.0", "12abc.o", "a b.o", "", "1:x", "-Xlinker", "-dead_strip"],
-    ...["$HOME", "path:x", "-o", "out"],
-  ]);
+  const { stdout } = await execFile(
+    linker,
+    [
+      ["1.0", "12abc.o", "a b.o", "", `-Wl,${list}`, "-Wl,/tmp/list 1", "1:x"],
+      ["-Xlinker", list, "-Xlinker", "/tmp/list", "-Xlinker", "-dead_strip"],
+      [`-Wl,${list},/tmp/list`, "$HOME", "path:x", "-o", "out"],
+    ].flat(),
+  );
+  expect(stdout.split("\n").slice(3, -1)).toEqual(
+    [
+      ["1.0", "12abc.o", "a b.o", "", "1:x", "-Xlinker", "-dead_strip"],
+      ["$HOME", "path:x", "-o", "out"],
+    ].flat(),
+  );
   const compiler = NodePath.join(root.path, "c++");
   await NodeFSP.writeFile(compiler, launchers["compile-c++"], { mode: 0o755 });
-  const compiled = await execFile(compiler, [
-    ...["--target=arm64-apple-macosx11.0", "-mmacosx-version-min=11.0", "-arch", "arm64"],
-    ...["-isysroot", "/tmp/SDK", "-DNAME=a b", "-c", "arch.cc"],
-  ]);
+  const compiled = await execFile(
+    compiler,
+    [
+      ["--target=arm64-apple-macosx11.0", "-mmacosx-version-min=11.0", "-arch", "arm64"],
+      ["-isysroot", "/tmp/SDK", "-DNAME=a b", "-c", "arch.cc"],
+    ].flat(),
+  );
   expect(compiled.stdout.split("\n").slice(3, -1)).toEqual(["-DNAME=a b", "-c", "arch.cc"]);
 });
 

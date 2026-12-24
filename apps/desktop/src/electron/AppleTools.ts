@@ -1,7 +1,7 @@
 // oxlint-disable effecttsgo/node-builtin-import -- Checks for Apple's command line tools and opens their installer.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFSP from "node:fs/promises";
-import * as NodeTimers from "node:timers/promises";
+import * as NodeTimersPromises from "node:timers/promises";
 import * as NodeUtil from "node:util";
 
 const execFile = NodeUtil.promisify(NodeChildProcess.execFile);
@@ -48,7 +48,7 @@ export async function installAppleTools(
     await works("/usr/bin/xcode-select", ["--install"]);
     let opened = false;
     for (let checks = 1; ; checks++) {
-      await NodeTimers.setTimeout(pause, undefined, { signal });
+      await NodeTimersPromises.setTimeout(pause, undefined, { signal });
       // The folder appears before its contents do. xcrun may only run once the folder is there,
       // because without one it opens another install prompt.
       if (
