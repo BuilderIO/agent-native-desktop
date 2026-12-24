@@ -8,6 +8,8 @@ import {
   startAppInstall,
 } from "./installSession";
 
+import { stillChosen, type HeldInstall } from "./savedInstalls";
+
 type Options = {
   batchable?: boolean;
   sourceMod?: boolean;
@@ -15,6 +17,7 @@ type Options = {
   fromEditor?: boolean;
   cancel?: () => void;
   signal?: AbortSignal;
+  resume?: HeldInstall | undefined;
 };
 type Reply = (status: AppControlResult["status"], message: string) => void;
 type Request = {
@@ -91,6 +94,7 @@ export function startModInstall(
     nativeMod: options.nativeMod,
     modId,
     name,
+    resume: options.resume,
     ...(options.cancel && { cancel: options.cancel }),
   });
   const signal = options.signal ? AbortSignal.any([handle.signal, options.signal]) : handle.signal;
@@ -103,8 +107,16 @@ export function startModInstall(
     modId,
     take() {
       if (signal.aborted) return Promise.resolve(unavailable);
-      claimed.resolve(reply);
-      return response.promise;
+      if (!options.resume) {
+        claimed.resolve(reply);
+        return response.promise;
+      }
+      return stillChosen(options.resume).then((same) => {
+        if (!same) handle.cancel();
+        if (signal.aborted) return unavailable;
+        claimed.resolve(reply);
+        return response.promise;
+      });
     },
   };
   const release = () => {

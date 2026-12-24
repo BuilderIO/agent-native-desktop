@@ -41,6 +41,7 @@ import {
   waitForModAccount,
   installTarget,
 } from "./reviewedGet";
+import { stillChosen, type HeldInstall } from "./savedInstalls";
 import type { useAdaptationHost } from "./useAdaptationHost";
 import type { ReviewedMod, ReviewedStatus } from "./useReviewedMods";
 
@@ -528,6 +529,8 @@ type GetInput = {
   appId?: string | undefined;
   router: AnyRouter;
   host: ReturnType<typeof useAdaptationHost>;
+  /** The saved Get this one continues after a restart. */
+  resume?: HeldInstall | undefined;
   provider?: ProviderInstanceId | undefined;
   diagnosisAttempt?: string | undefined;
   catalog: readonly ReviewedMod[];
@@ -736,6 +739,7 @@ export function enqueueGet(input: GetInput) {
     entry.session = startModInstall(appId, id, item.name, input.router, {
       fromEditor: inApp,
       sourceMod: true,
+      resume: input.resume,
       batchable: !!entry.submitted && item.canBatch === true && !input.update,
       cancel,
       signal,
@@ -779,6 +783,11 @@ export function enqueueGet(input: GetInput) {
       (!attemptId || !row.attempt || matchesInstall(member, row))
     );
   }
+  /** Another install can hold this one back for longer than a continued choice lasts. */
+  async function stillInTime() {
+    if (!signal.aborted && !(await stillChosen(input.resume))) controller.abort();
+    signal.throwIfAborted();
+  }
   async function execute() {
     if (session) {
       const reply = await session.claimed;
@@ -803,7 +812,7 @@ export function enqueueGet(input: GetInput) {
         await other.done;
       }),
     );
-    signal.throwIfAborted();
+    await stillInTime();
     entry.phase = "preparing";
     recordBatchItem(appId, item, "installing");
     notify();
@@ -819,7 +828,7 @@ export function enqueueGet(input: GetInput) {
           throw new Error(reason ?? "The app is not ready.");
         }
       }
-      signal.throwIfAborted();
+      await stillInTime();
     }
     signal.throwIfAborted();
     const current = input.latest();
@@ -936,6 +945,8 @@ export function enqueueGet(input: GetInput) {
       for (const member of selected)
         modJobStore.patch(member.jobId, (j) => ({ ...j, repair: { phase: "repairing" } }));
       if (session && !(await session.continueInChat())) throw new RepairError({ kind: "stopped" });
+      // An install the desktop already tried is under way. A copy it never tried starts only here.
+      if (!nativeId) await stillInTime();
       combined.throwIfAborted();
       const liveHost =
         session || input.update?.thread ? { ...host, config: host.currentConfig() } : host;

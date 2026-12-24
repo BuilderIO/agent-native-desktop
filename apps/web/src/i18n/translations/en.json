@@ -23966,6 +23966,19 @@
   "3e840bcd8ef3d302": [["model"], " isn’t available."],
   "5fd3e9d8430ef53c": "Queued",
   "e1a6035767206e65": ["Cancel ", ["name"]],
+  "f20b4d89b9e39185": [["name"], " is installed."],
+  "86182eb44a10421f": [
+    ["name"],
+    " wasn’t installed because too much time passed. Choose Get to try again."
+  ],
+  "6301e54b86dc84bc": [
+    ["name"],
+    " wasn’t installed because it changed since you chose Get. Choose Get to try again."
+  ],
+  "7599ff13e2be2085": [
+    ["name"],
+    " wasn’t installed because Agent-Native closed. Choose Get to try again."
+  ],
   "16f4d1aa274c8f95": [["app"], " did not start."],
   "e4793f496d9d5e9a": "Details:",
   "c60ec8f5abda3c76": "Copy help draft",
