@@ -46,6 +46,7 @@ export type ReviewedMod = {
   needsSetup?: boolean;
   canDiagnose?: boolean;
   updateAvailable?: boolean;
+  removeToUpdate?: boolean;
   installed: boolean;
   reopenRequired?: boolean;
   submitting?: boolean;

@@ -4792,3 +4792,88 @@ it("never offers to quit Ghostty to reload it, and leaves other native apps rest
     nativeReload: { applyMode: "restart" },
   });
 });
+
+it("offers a mod reviewed after this app shipped only while the open Store's index lists it", async () => {
+  await using tmp = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "live-store-"));
+  const { editorOpts } = await squooshTestSource(tmp);
+  const revision = editorSourceById("squoosh")!.revision;
+  const digest = "d".repeat(64);
+  const patches = editorOpts.basePatchesDir();
+  const recipe = await Promise.all(
+    (await NodeFSP.readdir(patches))
+      .filter((name) => name.endsWith(".patch"))
+      .map(async (file) => ({
+        file,
+        digest: NodeCrypto.hash(
+          "sha256",
+          await NodeFSP.readFile(NodePath.join(patches, file), "utf8"),
+        ),
+      })),
+  );
+  const listing = {
+    id: "new-mod",
+    app: "squoosh",
+    title: "New mod",
+    summary: "Does a new thing.",
+    status: "source",
+    source: { id: "squoosh-new", base: revision, version: 1, manifest: digest, patch: digest },
+  };
+  let mods = [listing];
+  const request = vi.fn(async (url: string | URL | Request) => {
+    if (url !== "https://www.agent-native.com/mods/index.json") throw new Error("offline");
+    return Response.json({
+      schemaVersion: 1,
+      repository: "BuilderIO/agent-native",
+      apps: [{ id: "squoosh", recipe }],
+      mods,
+    });
+  });
+  vi.stubGlobal("fetch", request);
+  const launch = () =>
+    createSourceLauncher(
+      NodePath.join(tmp.path, "store"),
+      "t3code://app",
+      () => undefined,
+      false,
+      undefined,
+      undefined,
+      async () => ({ status: 200, json: { mods: [] } }),
+      undefined,
+      // The Store lists the real apps, so keep their own specs.
+      { basePatchesDir: editorOpts.basePatchesDir, env: editorOpts.env },
+    );
+  let app = launch();
+  const id = "squoosh:" + digest;
+  const read = async () => {
+    const reply = (await app.handle({ action: "reviewedList" }, windowOwner())) as {
+      reviewedStatus: { items: { id: string }[] };
+    };
+    return reply.reviewedStatus.items.find((item) => item.id === id);
+  };
+  const indexReads = () =>
+    request.mock.calls.filter(([url]) => String(url).endsWith("/mods/index.json")).length;
+  try {
+    // Listing mods, or starting Desktop, never contacts the website.
+    expect(await read()).toBeUndefined();
+    expect(indexReads()).toBe(0);
+    await expect(app.handle({ action: "modRefresh" }, windowOwner())).resolves.toEqual({
+      modsChanged: true,
+    });
+    expect(await read()).toMatchObject({
+      name: "New mod",
+      description: "Does a new thing.",
+      installed: false,
+      phase: "idle",
+    });
+    await app.dispose();
+    mods = [];
+    app = launch();
+    expect(await read()).toBeDefined();
+    await app.handle({ action: "modRefresh" }, windowOwner());
+    expect(await read()).toBeUndefined();
+    expect(indexReads()).toBe(2);
+  } finally {
+    vi.unstubAllGlobals();
+    await app.dispose();
+  }
+});

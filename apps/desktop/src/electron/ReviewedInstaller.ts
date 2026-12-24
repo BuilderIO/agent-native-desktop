@@ -31,6 +31,8 @@ export type ReviewedItem = ReviewedChange["patches"][number] & {
   disabledReason?: string;
   setupGB?: number;
   drift?: boolean;
+  // The Store offers a newer version, which cannot go on top of this one.
+  removeToUpdate?: boolean;
 };
 type Task = {
   attemptId: string;
@@ -90,6 +92,8 @@ export function createReviewedInstaller(driver: {
   jobs?: ReturnType<typeof createReviewedJobStore>;
   catalog(appId?: string): Promise<ReviewedItem[]>;
   prepare(appId: string, signal: AbortSignal): Promise<void>;
+  /** Fetches a listed mod whose patch is not on this Mac yet. */
+  download?(item: ReviewedItem, signal: AbortSignal): Promise<string>;
   apply(appId: string, change: ReviewedChange): Promise<void>;
   freeBytes(): Promise<number>;
 }) {
@@ -384,6 +388,11 @@ export function createReviewedInstaller(driver: {
       next();
     } else compiling--;
   }
+  // A mod that still needs its download starts its own batch, so its failure stays its own.
+  function joins(id: string, appId: string) {
+    const row = find(id);
+    return row?.appId === appId && !!row.patch;
+  }
   let reserved = 0;
   async function run(appId: string, batch: Batch) {
     const { controller, operation } = batch;
@@ -400,6 +409,11 @@ export function createReviewedInstaller(driver: {
           "Not enough free space. Free space and retry this install.",
         );
       signal.throwIfAborted();
+      const first = find(batch.ids[0]!);
+      if (first && !first.patch && driver.download) {
+        first.patch = await driver.download(first, signal);
+        signal.throwIfAborted();
+      }
       await driver.prepare(appId, signal);
       // Capture identities before applying. A late publication can outlive a cancel or retry.
       const publishing = new Map<string, string>();
@@ -420,7 +434,7 @@ export function createReviewedInstaller(driver: {
               task.agent === agent &&
               task.phase === "waiting" &&
               task.operation === operation &&
-              find(id)?.appId === appId
+              joins(id, appId)
             )
               batch.ids.push(id);
           }
@@ -521,7 +535,7 @@ export function createReviewedInstaller(driver: {
             task.agent &&
             task.phase === "waiting" &&
             task.operation === "install" &&
-            find(id)?.appId === appId
+            joins(id, appId)
           ) {
             batch.ids.push(id);
             tasks.set(id, { ...task, phase: "preparing" });
@@ -600,7 +614,7 @@ export function createReviewedInstaller(driver: {
               t.agent === task.agent &&
               t.operation === "install" &&
               t.phase === "waiting" &&
-              find(key)?.appId === appId,
+              (key === id || (row.patch && joins(key, appId))),
           )
           .map(([key]) => key);
       }

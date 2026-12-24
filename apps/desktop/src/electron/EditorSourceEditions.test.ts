@@ -245,6 +245,7 @@ async function createTestHarness(basePath: string, earlierFooter = "Default") {
         id: string,
       ) => { dir: string; verifyAsset?: (name: string, data: Uint8Array) => boolean } | undefined,
       disk?: { freeBytes: () => Promise<number>; diskPollMs: number; autoInstall?: boolean },
+      livePatch?: (spec: EditorSourceSpec, digest: string) => Promise<string | undefined>,
     ) {
       return createEditorSourceEditions(profile, {
         ...(onStage && { onStage }),
@@ -252,6 +253,7 @@ async function createTestHarness(basePath: string, earlierFooter = "Default") {
         // Cold Rust builds ask for 10 GiB. Tests never depend on the runner's disk.
         freeBytes: async () => 64 * 1024 ** 3,
         ...disk,
+        ...(livePatch && { livePatch }),
         resolveSpec,
         basePatchesDir: (id) => (id === "figcraft" ? patchesDir : undefined),
         env: { PATH: toolPath },
@@ -3216,6 +3218,50 @@ it("installs the exact reviewed editor patch and restores stock on removal with 
   expect((await relaunched.batchPatch(id))?.installed).toBe(false);
 });
 
+it("installs a mod reviewed after this app shipped, and removes it, only from its checked copy", async () => {
+  await using tmp = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "live-editor-"));
+  const fixture = await createTestHarness(tmp.path);
+  const id = "figcraft";
+  const checked = new Map<string, string>();
+  const make = () =>
+    fixture.makeManager(
+      fixture.buildCommand,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      async (_spec, digest) => checked.get(digest),
+    );
+  const mgr = make();
+  const patch = fixture.earlierPatch.replace("Custom V0", "Live");
+  const digest = NodeCrypto.hash("sha256", patch);
+  // Unknown until the index lists it, and without text until its Get.
+  expect(await mgr.batchPatch(id, digest)).toBeUndefined();
+  expect(await mgr.batchPatch(id, digest, true)).toMatchObject({ text: "", installed: false });
+  await mgr.ensureReviewed(id, async () => true);
+  await mgr.prepare(id);
+  const change = (text: string) => ({
+    operation: "install" as const,
+    patches: [{ id: id + ":" + digest, name: "Live", patch: text }],
+    signal: new AbortController().signal,
+  });
+  await expect(mgr.applyReviewed(id, change(patch))).rejects.toThrow("changed");
+  await expect(mgr.applyReviewed(id, change(""))).rejects.toThrow("changed");
+  checked.set(digest, patch);
+  await mgr.applyReviewed(id, change(patch));
+  const cold = make();
+  expect(await cold.batchPatch(id, digest)).toMatchObject({ text: patch, installed: true });
+  const dist = (await cold.activeDist(id))!;
+  expect(await NodeFSP.readFile(NodePath.join(dist.dir, "figcraft-web.js"), "utf8")).toContain(
+    "Live",
+  );
+  await cold.applyReviewed(id, { ...change(patch), operation: "remove" });
+  expect((await cold.batchPatch(id, digest))?.installed).toBe(false);
+  expect(await cold.activeDist(id)).toBeUndefined();
+  await cold.applyReviewed(id, { ...change(patch), operation: "undo" });
+  expect((await cold.batchPatch(id, digest))?.installed).toBe(true);
+});
+
 it("offers an installed earlier reviewed version an Update that replaces it in place", async () => {
   await using tmp = await NodeFSP.mkdtempDisposable(
     NodePath.join(NodeOS.tmpdir(), "reviewed-update-"),
@@ -3322,6 +3368,92 @@ it.each(["Default", "Old footer"])(
       installed: true,
       text: fixture.earlierPatch,
     });
+  },
+);
+
+it.each(["the same version", "a newer version"])(
+  "takes over a downloaded mod when the next Desktop ships %s",
+  async (next) => {
+    await using tmp = await NodeFSP.mkdtempDisposable(
+      NodePath.join(NodeOS.tmpdir(), "live-takeover-"),
+    );
+    const fixture = await createTestHarness(tmp.path);
+    const id = "figcraft";
+    const menu = (footer: string) =>
+      [
+        "diff --git a/crates/ui-egui/src/menus.rs b/crates/ui-egui/src/menus.rs",
+        "--- a/crates/ui-egui/src/menus.rs",
+        "+++ b/crates/ui-egui/src/menus.rs",
+        "@@ -1,2 +1,2 @@",
+        ' pub const MENU: &str = "Edit copy in PhotoCraft";',
+        '-pub const FOOTER: &str = "Default";',
+        `+pub const FOOTER: &str = "${footer}";`,
+        "",
+      ].join("\n");
+    const live = menu("Live one");
+    const liveSha = NodeCrypto.hash("sha256", live);
+    const open = () =>
+      fixture.makeManager(
+        fixture.buildCommand,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        async (_, digest) => (digest === liveSha ? live : undefined),
+      );
+    const signal = new AbortController().signal;
+    const mgr = open();
+    await mgr.ensureReviewed(id, async () => true);
+    await mgr.prepare(id);
+    const extra = (await mgr.batchPatch(id, fixture.extra))!.text;
+    await mgr.applyReviewed(id, {
+      operation: "install",
+      patches: [
+        { id: id + ":" + liveSha, name: "Live", patch: live },
+        { id: id + ":" + fixture.extra, name: "Title", patch: extra },
+      ],
+      signal,
+    });
+    const bundle = async (manager: typeof mgr) =>
+      NodeFSP.readFile(
+        NodePath.join((await manager.activeDist(id))!.dir, "figcraft-web.js"),
+        "utf8",
+      );
+    expect(await bundle(mgr)).toContain("Live one");
+
+    // The next Desktop has the mod inside, and the downloaded copy is still on this Mac.
+    const same = next === "the same version";
+    const shipped = await fixture.add("Live", same ? live : menu("Shipped two"));
+    const earlier = same ? [] : [liveSha];
+    const desktop = open();
+    const row = (await desktop.batchPatch(id, shipped, false, earlier))!;
+    expect(row).toMatchObject({ installed: true, text: live });
+    if (same) expect(row.replacement).toBeUndefined();
+    else {
+      expect(await bundle(desktop)).toContain("Live one");
+      await desktop.applyReviewed(id, {
+        operation: "update",
+        patches: [
+          { id: row.replacement!.id, name: "Live", patch: live, replacement: row.replacement! },
+        ],
+        signal,
+      });
+      expect(await bundle(desktop)).toContain("Shipped two");
+      expect((await open().batchPatch(id, liveSha))?.installed).toBe(false);
+    }
+    const reopened = open();
+    const current = (await reopened.batchPatch(id, shipped, false, earlier))!;
+    expect(current.installed).toBe(true);
+    expect(current.replacement).toBeUndefined();
+    expect((await reopened.batchPatch(id, fixture.extra))?.installed).toBe(true);
+    await reopened.applyReviewed(id, {
+      operation: "remove",
+      patches: [{ id: id + ":" + shipped, name: "Live", patch: current.text }],
+      signal,
+    });
+    expect(await bundle(reopened)).toContain('"Default"');
+    expect((await reopened.batchPatch(id, shipped, false, earlier))?.installed).toBe(false);
+    expect((await reopened.batchPatch(id, fixture.extra))?.installed).toBe(true);
   },
 );
 

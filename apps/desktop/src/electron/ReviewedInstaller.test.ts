@@ -6,7 +6,7 @@ import { createReviewedJobStore } from "./ReviewedJobStore.ts";
 import { expect, it, vi } from "vite-plus/test";
 import { createReviewedInstaller, type ReviewedItem } from "./ReviewedInstaller.ts";
 import { ReviewedConflict, type ReviewedChange } from "./ReviewedTransaction.ts";
-import { withFailureEvidence } from "./ReviewedFailure.ts";
+import { ReviewedError, withFailureEvidence } from "./ReviewedFailure.ts";
 
 function fixture(jobs?: ReturnType<typeof createReviewedJobStore>) {
   const items: ReviewedItem[] = ["t3:a", "t3:b", "editor:c"].map((id) => ({
@@ -1127,4 +1127,114 @@ it("ignores corrupt, oversized and linked recovery files", async () => {
   await jobs.save([{ id: "t3:b", phase: "preparing" }]);
   expect(await jobs.read()).toEqual([{ id: "t3:b", phase: "preparing" }]);
   expect(await NodeFSP.readFile(other, "utf8")).toContain("t3:a");
+});
+
+it("keeps a failed download from failing the mods chosen with it", async () => {
+  const job = fixture();
+  job.items.find((row) => row.id === "t3:a")!.patch = "";
+  const download = vi.fn(async () => {
+    throw new ReviewedError("network", "Could not download this mod.");
+  });
+  const installer = createReviewedInstaller({
+    catalog: async () => structuredClone(job.items),
+    prepare: job.prepare,
+    apply: job.apply,
+    freeBytes: job.freeBytes,
+    download,
+  });
+  const log = vi.spyOn(console, "error").mockImplementation(() => {});
+  try {
+    await installer.handle("reviewedInstall", ["t3:b", "t3:a"]);
+    await installer.idle("t3");
+    const { items } = installer.status().reviewedStatus;
+    expect(items).toContainEqual(expect.objectContaining({ id: "t3:b", installed: true }));
+    expect(items).toContainEqual(expect.objectContaining({ id: "t3:a", phase: "failed" }));
+    expect(download).toHaveBeenCalledOnce();
+  } finally {
+    log.mockRestore();
+    await installer.close();
+    await job.close();
+  }
+});
+
+it("downloads a listed mod before setup, keeps the app untouched on failure, and installs on retry", async () => {
+  const job = fixture();
+  job.items.find((row) => row.id === "t3:a")!.patch = "";
+  const download = vi.fn(async (_item: ReviewedItem, _signal: AbortSignal) => "checked patch");
+  const installer = createReviewedInstaller({
+    catalog: async () => structuredClone(job.items),
+    prepare: job.prepare,
+    apply: job.apply,
+    freeBytes: job.freeBytes,
+    download,
+  });
+  const log = vi.spyOn(console, "error").mockImplementation(() => {});
+  try {
+    await installer.handle("reviewedList");
+    expect(download).not.toHaveBeenCalled();
+    download.mockRejectedValueOnce(new ReviewedError("network", "Could not download this mod."));
+    await installer.handle("reviewedInstall", ["t3:a"]);
+    await installer.idle("t3");
+    expect(installer.status().reviewedStatus.items).toContainEqual(
+      expect.objectContaining({ id: "t3:a", phase: "failed", failure: { kind: "network" } }),
+    );
+    // Nothing retries on its own.
+    expect(download).toHaveBeenCalledOnce();
+    expect(job.prepare).not.toHaveBeenCalled();
+    expect(job.apply).not.toHaveBeenCalled();
+    await installer.handle("reviewedRetry", ["t3:a"]);
+    await installer.idle("t3");
+    expect(download).toHaveBeenCalledTimes(2);
+    expect(job.apply.mock.calls[0]![1].patches).toMatchObject([
+      { id: "t3:a", patch: "checked patch" },
+    ]);
+    // Mods that shipped with the app are never downloaded.
+    await installer.handle("reviewedInstall", ["editor:c"]);
+    await installer.idle("editor");
+    expect(download).toHaveBeenCalledTimes(2);
+  } finally {
+    log.mockRestore();
+    await installer.close();
+    await job.close();
+  }
+});
+
+it("keeps an interrupted download on its card after a restart and downloads once on Retry", async () => {
+  await using temp = await NodeFSP.mkdtempDisposable(
+    NodePath.join(NodeOS.tmpdir(), "reviewed-job-"),
+  );
+  const open = (download: () => Promise<string>) => {
+    const job = fixture();
+    job.items[0]!.patch = "";
+    const installer = createReviewedInstaller({
+      jobs: createReviewedJobStore(temp.path),
+      catalog: async () => structuredClone(job.items),
+      prepare: job.prepare,
+      apply: job.apply,
+      freeBytes: job.freeBytes,
+      download,
+    });
+    return { job, installer };
+  };
+  const hold = Promise.withResolvers<string>();
+  const started = vi.fn(() => hold.promise);
+  const first = open(started);
+  await first.installer.handle("reviewedInstall", ["t3:a"]);
+  await vi.waitFor(() => expect(started).toHaveBeenCalledOnce());
+  await first.installer.close();
+  hold.resolve("late patch");
+  await vi.waitFor(() => expect(first.installer.active("t3")).toBe(false));
+  expect(first.job.apply).not.toHaveBeenCalled();
+  const download = vi.fn(async () => "checked patch");
+  const next = open(download);
+  const status = (await next.installer.handle("reviewedList")).reviewedStatus;
+  expect(status.items[0]).toMatchObject({ id: "t3:a", phase: "failed", installed: false });
+  expect(download).not.toHaveBeenCalled();
+  await next.installer.handle("reviewedRetry", ["t3:a"]);
+  await next.installer.idle("t3");
+  expect(download).toHaveBeenCalledOnce();
+  expect(next.job.apply).toHaveBeenCalledOnce();
+  await next.installer.close();
+  await first.job.close();
+  await next.job.close();
 });
