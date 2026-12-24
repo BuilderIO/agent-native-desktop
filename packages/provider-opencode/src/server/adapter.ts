@@ -9,6 +9,7 @@ import type {
   Todo as OpenCodeTodo,
   ToolPart,
 } from "@opencode-ai/sdk/v2";
+import { ownToolQuestion } from "@t3tools/shared/appActionApproval";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as KeyedLock from "@t3tools/shared/KeyedLock";
 import { getModelSelectionStringOptionValue, trimMessageText } from "@t3tools/shared/model";
@@ -100,6 +101,8 @@ import {
   openCodeCommandFailed,
   openCodeToolOutput,
   openCodeToolTurnItem,
+  OPENCODE_T3_MCP_SERVER,
+  OPENCODE_T3_TOOL_PREFIX,
 } from "./toolItems.ts";
 
 export const OPENCODE_PROVIDER = ProviderDriverKind.make("opencode");
@@ -108,8 +111,6 @@ export const OPENCODE_SDK_PROTOCOL = "opencode-sdk.sse" as const;
 /** OpenCode waits out a rate limit by itself; past this the person has to hear about it. */
 const OPENCODE_LONGEST_SILENT_WAIT_MS = 5 * 60 * 1_000;
 const OPENCODE_STOP_CONFIRM_TIMEOUT_MS = 10_000;
-const OPENCODE_T3_MCP_SERVER = "t3-code";
-const OPENCODE_T3_TOOL_PREFIX = `${OPENCODE_T3_MCP_SERVER}_`;
 // request_secret can wait an hour, and OpenCode 1.x otherwise ends every call after 60 s.
 const OPENCODE_T3_MCP_TOOL_TIMEOUT_MS = 65 * 60 * 1_000;
 /** T3 tools that only read app state. Claude and Codex run these without asking too. */
@@ -3183,7 +3184,9 @@ export const makeOpenCodeAdapter = Effect.fn("makeOpenCodeAdapter")(function* (
                 : undefined;
             const summary =
               appCallSummary(part.tool, toolInput(part)) ??
-              (t3Tool && host.describeStoreCall?.(t3Tool, toolInput(part)));
+              (t3Tool &&
+                (host.describeStoreCall?.(t3Tool, toolInput(part)) ??
+                  ownToolQuestion(t3Tool, toolInput(part))));
             turn.toolsByCallId.set(part.callID, {
               name: part.tool,
               messageId: part.messageID,

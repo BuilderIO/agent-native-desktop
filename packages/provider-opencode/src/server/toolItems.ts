@@ -1,4 +1,5 @@
 import type { OrchestrationV2TurnItem } from "@t3tools/contracts";
+import { ownToolQuestion } from "@t3tools/shared/appActionApproval";
 import { splitsSurrogatePair } from "@t3tools/shared/assistantCitations";
 import { parseGrepOutput } from "@t3tools/shared/grepOutput";
 import { HTML_RENDER_TOOL_NAME } from "@t3tools/shared/htmlRender";
@@ -47,23 +48,23 @@ export function appCallSummary(name: string, input: Record<string, unknown>) {
   return lines.join("\n");
 }
 
+export const OPENCODE_T3_MCP_SERVER = "t3-code";
+/** OpenCode names a tool `<server>_<tool>`. */
+export const OPENCODE_T3_TOOL_PREFIX = `${OPENCODE_T3_MCP_SERVER}_`;
+
 export function openCodePermissionPrompt(
   action: string,
   patterns: readonly string[],
   summary?: string,
 ) {
-  if (
-    patterns.length === 1 &&
-    patterns[0] === "*" &&
-    /(?:^|_)agent_native_app_call$/.test(action)
-  ) {
-    return (summary ?? "App call details unavailable") + "\nOpenCode permission pattern: *";
-  }
   if (patterns.length === 1 && patterns[0] === "*") {
     if (summary !== undefined) return summary;
-    // OpenCode can ask before it reports which app and mod the call names.
-    if (action === "t3-code_app_install_mod") return "Install a mod";
-    if (action === "t3-code_agent_native_app_get") return "Get or open an app";
+    if (/(?:^|_)agent_native_app_call$/.test(action)) return "Use a connected app";
+    // OpenCode can ask before it reports what the call names.
+    const question = action.startsWith(OPENCODE_T3_TOOL_PREFIX)
+      ? ownToolQuestion(action.slice(OPENCODE_T3_TOOL_PREFIX.length))
+      : undefined;
+    if (question !== undefined) return question;
   }
   return patterns.length === 0 ? action : patterns.join("\n");
 }
