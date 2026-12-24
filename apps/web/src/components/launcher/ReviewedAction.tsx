@@ -208,13 +208,13 @@ function modActionState(
   const action = primaryAction(item, controller, gt, refreshing);
   if (
     action.pending ||
-    action.adapt ||
-    action.connectAI ||
+    ((action.adapt || action.connectAI) && !item.undoReplaced) ||
     (action.retry && !item.installed && (item.operation === "undo" || !item.undoReplaced)) ||
     controller.error
   )
     return action;
-  // A failed Get offers only Retry, unless this card is the only way back to the replaced version.
+  // A Get that failed or needs help offers only its own next step, unless this card is the only
+  // way back to the replaced version.
   const singleUndo =
     (management || item.appId !== "t3") &&
     item.canUndo &&
@@ -582,9 +582,9 @@ export function ReviewedAction({
   if (activity && !item.installed && !action.pending && !failedGet)
     return <span className="text-destructive">{gt`Needs attention`}</span>;
   const error =
-    action.pending || action.adapt
+    action.pending || (action.adapt && !action.undoError)
       ? undefined
-      : (failure ?? action.undoError ?? (controller.error && gt`Could not load mods.`));
+      : (action.undoError ?? failure ?? (controller.error && gt`Could not load mods.`));
   return (
     <div
       className={`flex min-w-0 items-center gap-2 text-xs text-muted-foreground empty:hidden ${menuAction && !hasRepairChat ? "" : "flex-wrap"} ${error ? "basis-full" : "justify-end"}`}

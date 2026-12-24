@@ -331,7 +331,7 @@ export function createReviewedInstaller(driver: {
                 }
               : committed.get(item.id)?.attempt;
             const canAdapt =
-              (!item.installed && !!conflicts(item)) ||
+              (!item.installed && task?.operation !== "undo" && !!conflicts(item)) ||
               (item.appId !== "t3" &&
                 item.installed &&
                 replacement?.id === item.id &&
@@ -755,6 +755,8 @@ export function createReviewedInstaller(driver: {
         if (prev?.phase === "failed") tasks.delete(row.id);
         continue;
       }
+      // Undo replaces the failed Get on the card that carries it, so its progress and Retry show.
+      if (operation === "undo" && row.undoCard) tasks.delete(row.undoCard);
       committed.delete(row.id);
       tasks.set(row.id, {
         attemptId: SecureRandom.uuidV4Unsafe(),

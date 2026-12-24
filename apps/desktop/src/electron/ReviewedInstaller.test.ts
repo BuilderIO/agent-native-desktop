@@ -1285,41 +1285,75 @@ it("checks a live mod again at the next Get, even after a cancelled Get left its
   }
 });
 
-it("carries a removed version's Undo, its failure and its Retry on the new version's card", async () => {
-  const job = fixture();
-  const [old, next] = job.items as [ReviewedItem, ReviewedItem];
-  Object.assign(old, { live: true, canUndo: true, undoCard: next.id });
-  Object.assign(next, { live: true, patch: "" });
-  const card = async () => {
-    const { items } = (await job.handle("reviewedList")).reviewedStatus;
-    expect(items.map((item) => item.id)).not.toContain(old.id);
-    return items.find((item) => item.id === next.id)!;
-  };
-  const log = vi.spyOn(console, "error").mockImplementation(() => {});
-  try {
-    expect(await card()).toMatchObject({
-      canUndo: true,
-      undoReplaced: true,
-      installed: false,
-      phase: "idle",
-    });
-    expect(await card()).not.toHaveProperty("undoCard");
-    await expect(job.handle("reviewedInstall", [old.id])).rejects.toThrow();
-    job.apply.mockRejectedValueOnce(new Error("build failed"));
-    await job.handle("reviewedUndo", ["t3"]);
-    await job.idle("t3");
-    expect(await card()).toMatchObject({ phase: "failed", operation: "undo", canUndo: true });
-    job.apply.mockImplementationOnce(async (_, change) => {
-      expect(change).toMatchObject({ operation: "undo", patches: [{ id: old.id }] });
-      Object.assign(old, { installed: true, canUndo: false });
-    });
-    await job.handle("reviewedRetry", [next.id]);
-    await job.idle("t3");
-    expect((await job.handle("reviewedList")).reviewedStatus.items).toContainEqual(
-      expect.objectContaining({ id: old.id, installed: true, phase: "installed" }),
-    );
-  } finally {
-    log.mockRestore();
-    await job.close();
-  }
-});
+it.each([
+  ["nothing", undefined, false],
+  ["a failed Get", new ReviewedError("network", "Offline."), false],
+  ["a conflict", new ReviewedConflict({ message: "collision", cause: undefined }), true],
+])(
+  "carries a removed version's Undo on the new version's card after %s",
+  async (_, getError, canAdapt) => {
+    const job = fixture();
+    const [old, next] = job.items as [ReviewedItem, ReviewedItem];
+    Object.assign(old, { live: true, canUndo: true, undoCard: next.id });
+    Object.assign(next, { live: true, patch: "" });
+    const card = async () => {
+      const { items } = (await job.handle("reviewedList")).reviewedStatus;
+      expect(items.map((item) => item.id)).not.toContain(old.id);
+      return items.find((item) => item.id === next.id)!;
+    };
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      expect(await card()).toMatchObject({
+        canUndo: true,
+        undoReplaced: true,
+        installed: false,
+        phase: "idle",
+      });
+      expect(await card()).not.toHaveProperty("undoCard");
+      await expect(job.handle("reviewedInstall", [old.id])).rejects.toThrow();
+      if (getError) {
+        job.apply.mockRejectedValueOnce(getError);
+        await job.handle("reviewedInstall", [next.id]);
+        await job.idle("t3");
+        expect(await card()).toMatchObject({
+          phase: "failed",
+          operation: "install",
+          canAdapt,
+          undoReplaced: true,
+        });
+      }
+      const building = Promise.withResolvers<void>();
+      job.apply.mockImplementationOnce(() => building.promise);
+      await job.handle("reviewedUndo", ["t3"]);
+      await vi.waitFor(async () =>
+        expect(await card()).toMatchObject({
+          phase: "building",
+          operation: "undo",
+          canAdapt: false,
+        }),
+      );
+      expect(await card()).not.toHaveProperty("failure");
+      building.reject(new Error("build failed"));
+      await job.idle("t3");
+      expect(await card()).toMatchObject({
+        phase: "failed",
+        operation: "undo",
+        failure: { kind: "unknown" },
+        canAdapt: false,
+        canUndo: true,
+      });
+      job.apply.mockImplementationOnce(async (_, change) => {
+        expect(change).toMatchObject({ operation: "undo", patches: [{ id: old.id }] });
+        Object.assign(old, { installed: true, canUndo: false });
+      });
+      await job.handle("reviewedRetry", [next.id]);
+      await job.idle("t3");
+      expect((await job.handle("reviewedList")).reviewedStatus.items).toContainEqual(
+        expect.objectContaining({ id: old.id, installed: true, phase: "installed" }),
+      );
+    } finally {
+      log.mockRestore();
+      await job.close();
+    }
+  },
+);
