@@ -23,6 +23,7 @@ it("guards only the pinned entry page of DeckCraft, GridCraft and PdfCraft", () 
 
 function mount(size = { w: 800, h: 600 }) {
   const calls: string[] = [];
+  const clock = { now: 0 };
   class Element {
     focus(_options?: object) {
       calls.push("element");
@@ -49,10 +50,12 @@ function mount(size = { w: 800, h: 600 }) {
       HTMLElement: Element,
       IntersectionObserver: Observer,
       document: { documentElement: {} },
+      performance: { now: () => clock.now },
     },
   );
   return {
     calls,
+    clock,
     win,
     element: new Element(),
     report: (...entries: Parameters<typeof report>[0]) => report(entries),
@@ -62,7 +65,6 @@ function mount(size = { w: 800, h: 600 }) {
 it("keeps focus() to itself until the frame has reported itself painted", () => {
   const frame = mount();
   expect(frame.win).toMatchObject({ observerOptions: { trackVisibility: true } });
-  frame.element.focus();
   frame.win.focus();
   expect(frame.calls).toEqual([]);
 
@@ -70,6 +72,26 @@ it("keeps focus() to itself until the frame has reported itself painted", () => 
   frame.element.focus();
   frame.win.focus();
   expect(frame.calls).toEqual(["element", "window"]);
+});
+
+it("focuses an editor that started in front once the first report arrives", () => {
+  const frame = mount();
+  frame.element.focus();
+  frame.clock.now = 500;
+  frame.report({ isIntersecting: false, isVisible: false });
+  expect(frame.calls).toEqual([]);
+  frame.report({ isIntersecting: true, isVisible: true });
+  expect(frame.calls).toEqual(["element"]);
+  frame.report({ isIntersecting: true, isVisible: true });
+  expect(frame.calls).toEqual(["element"]);
+});
+
+it("does not take focus when a frame that started hidden is shown later", () => {
+  const frame = mount();
+  frame.element.focus();
+  frame.clock.now = 3_001;
+  frame.report({ isIntersecting: true, isVisible: true });
+  expect(frame.calls).toEqual([]);
 });
 
 it.each([
@@ -82,6 +104,7 @@ it.each([
   frame.element.focus();
   frame.win.focus();
   expect(frame.calls).toEqual([]);
+  frame.clock.now = 10_000;
   frame.report({ isIntersecting: true, isVisible: true });
   frame.element.focus();
   expect(frame.calls).toEqual(["element"]);
