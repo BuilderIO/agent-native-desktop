@@ -25,6 +25,7 @@ import { editorStylesScript } from "./EditorStylesGuest.ts";
 import { editorAgentScript } from "./EditorAgentGuest.ts";
 import { editorDirtyScript } from "./EditorDirtyGuest.ts";
 import { editorFocusScript } from "./EditorFocusGuest.ts";
+import { editorKeysScript } from "./EditorKeysGuest.ts";
 import { editorDialogsScript } from "./EditorDialogsGuest.ts";
 import { editorThemeScript } from "./EditorThemeGuest.ts";
 import { noteFilesScript } from "./NoteFilesGuest.ts";
@@ -1184,6 +1185,7 @@ export function createLauncherPackages(
         const script =
           (id === "notecraft" ? noteFilesScript(origin) : "") +
           (app ? editorFocusScript(url, app, origin) : "") +
+          editorKeysScript(id) +
           editorStylesScript(origin) +
           framePaintScript(origin) +
           theme +
