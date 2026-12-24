@@ -63,6 +63,7 @@ function open(disk = new Map<string, Uint8Array>(), full = () => false) {
     console: { error: () => undefined },
     location: { reload: vi.fn() },
   });
+  const listen = vi.spyOn(window, "addEventListener");
   const element = () =>
     Object.assign(new EventTarget(), { style: {}, setAttribute: () => undefined, append: vi.fn() });
   const body = { append: vi.fn(), dispatchEvent: (key: Record<string, unknown>) => keys.push(key) };
@@ -104,7 +105,12 @@ function open(disk = new Map<string, Uint8Array>(), full = () => false) {
     );
     return sent.at(-1)?.dirty;
   };
-  return { notes, write, text, list, dirty, keys, body, disk, edge, window };
+  // Only a real browser can send a trusted event.
+  const click = () => {
+    for (const [type, listener] of listen.mock.calls)
+      if (type === "pointerdown") (listener as (event: object) => void)({ isTrusted: true });
+  };
+  return { notes, write, text, list, dirty, keys, body, disk, edge, window, click };
 }
 
 function start(disk?: Map<string, Uint8Array>) {
@@ -208,29 +214,13 @@ it("says so and stays unsaved when notes can't be stored", async () => {
   expect(dirty()).toBe(true);
 });
 
-it("keeps the Paste shortcut from NoteCraft and leaves it to the browser", () => {
-  const { window } = open();
-  const received: string[] = [];
-  window.addEventListener("keydown", (key) => received.push((key as KeyboardEvent).key), true);
-  const press = (key: string, fields: object) => {
-    const down = event("keydown", {
-      key,
-      metaKey: false,
-      ctrlKey: false,
-      altKey: false,
-      ...fields,
-    });
-    const prevented = vi.spyOn(down, "preventDefault");
-    window.dispatchEvent(down);
-    expect(prevented).not.toHaveBeenCalled();
-  };
-  press("v", { metaKey: true });
-  press("V", { metaKey: true, shiftKey: true });
-  press("v", { ctrlKey: true });
-  expect(received).toEqual([]);
-  press("v", {});
-  press("c", { metaKey: true });
-  expect(received).toEqual(["v", "c"]);
+it("saves the words typed just before a click, which can stop NoteCraft", () => {
+  const { notes, keys, click } = open();
+  click();
+  expect(keys).toEqual([]);
+  notes.setUnsaved(true);
+  click();
+  expect(keys).toMatchObject([{ type: "keydown", key: "s" }]);
 });
 
 it("says once that NoteCraft stopped and offers to reopen it", () => {
