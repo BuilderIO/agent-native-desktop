@@ -49,6 +49,8 @@ export type ReviewedMod = {
   removeToUpdate?: boolean;
   // Removed and no longer offered, so Roll back is its only action.
   undoOnly?: true;
+  // Roll back on this card returns to the version it replaced, which has no card.
+  undoReplaced?: true;
   installed: boolean;
   reopenRequired?: boolean;
   submitting?: boolean;

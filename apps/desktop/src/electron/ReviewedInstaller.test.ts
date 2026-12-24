@@ -1297,7 +1297,12 @@ it("carries a removed version's Undo, its failure and its Retry on the new versi
   };
   const log = vi.spyOn(console, "error").mockImplementation(() => {});
   try {
-    expect(await card()).toMatchObject({ canUndo: true, installed: false, phase: "idle" });
+    expect(await card()).toMatchObject({
+      canUndo: true,
+      undoReplaced: true,
+      installed: false,
+      phase: "idle",
+    });
     expect(await card()).not.toHaveProperty("undoCard");
     await expect(job.handle("reviewedInstall", [old.id])).rejects.toThrow();
     job.apply.mockRejectedValueOnce(new Error("build failed"));

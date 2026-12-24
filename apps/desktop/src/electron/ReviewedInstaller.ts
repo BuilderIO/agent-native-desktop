@@ -348,7 +348,7 @@ export function createReviewedInstaller(driver: {
               !(batch?.applying && batch.ids.includes(item.id));
             return {
               ...item,
-              ...(carried(item.id)?.canUndo && { canUndo: true }),
+              ...(carried(item.id)?.canUndo && { canUndo: true, undoReplaced: true as const }),
               ...(undoOnly(row) && { undoOnly: true as const }),
               ...(attempt && { attempt }),
               ...(finalCancellation && { finalCancellation: true as const }),

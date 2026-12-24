@@ -210,11 +210,11 @@ function modActionState(
     action.pending ||
     action.adapt ||
     action.connectAI ||
-    (action.retry && !item.installed && (item.operation === "undo" || !item.canUndo)) ||
+    (action.retry && !item.installed && (item.operation === "undo" || !item.undoReplaced)) ||
     controller.error
   )
     return action;
-  // A failed Get must not take away the way back to the version removed before it.
+  // A failed Get offers only Retry, unless this card is the only way back to the replaced version.
   const singleUndo =
     (management || item.appId !== "t3") &&
     item.canUndo &&

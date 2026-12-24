@@ -129,7 +129,10 @@ it("shows no undo failure when nothing failed", async () => {
 });
 
 it.each([
-  ["a new version that could not be downloaded", { phase: "failed", failure: { kind: "network" } }],
+  [
+    "a new version that could not be downloaded",
+    { phase: "failed", failure: { kind: "network" }, undoReplaced: true },
+  ],
   ["a removed mod that is no longer offered", { undoOnly: true }],
 ] as const)("offers Roll back on the card of %s", async (_, extra) => {
   const item = mod("squoosh", "One", { installed: false, ...extra });
