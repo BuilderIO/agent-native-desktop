@@ -97,12 +97,14 @@ function installLibraryCopy(version: string) {
 function installStopNotice() {
   // A reload drops a file that isn't closed yet, and storage goes on writing after the stop.
   const writes = new Set<object>();
+  let started = 0;
   const files = globalThis.FileSystemFileHandle?.prototype;
   if (files) {
     const createWritable = files.createWritable;
     files.createWritable = async function (options) {
       const write = {};
       writes.add(write);
+      started++;
       try {
         const stream = await createWritable.call(this, options);
         const { close, abort } = stream;
@@ -122,7 +124,7 @@ function installStopNotice() {
       return;
     checking = true;
     const notice = document.createElement("div");
-    let reopening: ReturnType<typeof setInterval> | undefined;
+    let reopening: ReturnType<typeof setTimeout> | undefined;
     const show = () => {
       if (document.getElementById("lightcraft_blocking")) return;
       notice.id = "lightcraft_blocking";
@@ -141,20 +143,17 @@ function installStopNotice() {
         if (reopen.textContent === "Reopen anyway") return location.reload();
         reopen.disabled = true;
         reopen.style.opacity = "0.6";
-        // LightCraft writes its files one after another, so wait for a short pause.
-        let checks = 0;
-        let quiet = 0;
+        // LightCraft writes its files one after another, with pauses in which none is open. So if it
+        // saves anything around the click, only the person decides when to reload.
+        const saving = writes.size > 0;
+        const before = started;
         // oxlint-disable-next-line effecttsgo/global-timers -- Serialized into the guest, which has no Effect clock.
-        reopening = setInterval(() => {
-          quiet = writes.size ? 0 : quiet + 1;
-          if (quiet < 5 && ++checks < 50) return;
-          clearInterval(reopening);
-          if (quiet === 5) return location.reload();
-          // After 5 seconds only the person decides to drop a file that is still open.
+        reopening = setTimeout(() => {
+          if (!saving && started === before) return location.reload();
           reopen.textContent = "Reopen anyway";
           reopen.disabled = false;
           reopen.style.opacity = "";
-        }, 100);
+        }, 2000);
       });
       notice.append(text, reopen);
       document.body.append(notice);
@@ -175,7 +174,7 @@ function installStopNotice() {
       wait(start);
       const running = () => {
         cancelAnimationFrame(frame);
-        clearInterval(reopening);
+        clearTimeout(reopening);
         notice.remove();
         checking = false;
       };

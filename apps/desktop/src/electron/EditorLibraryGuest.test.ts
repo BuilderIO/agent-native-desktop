@@ -176,8 +176,8 @@ function page() {
     location: { reload },
     requestAnimationFrame: (run: typeof frame) => (frame = run),
     cancelAnimationFrame: () => (frame = undefined),
-    setInterval,
-    clearInterval,
+    setTimeout,
+    clearTimeout,
     FileSystemFileHandle: { prototype: files },
     WebAssembly,
     lightcraft: { command: () => new Promise<void>((resolve) => (answer = resolve)) },
@@ -205,6 +205,8 @@ function page() {
     answer: () => answer(),
   };
 }
+
+type Saving = { opens: number; closes?: number; next?: number };
 
 describe("when LightCraft runs out of memory", () => {
   beforeEach(() => void vi.useFakeTimers());
@@ -250,28 +252,41 @@ describe("when LightCraft runs out of memory", () => {
     expect(shown).toEqual([]);
   });
 
-  it("finishes open writes before it reopens", async () => {
-    const { shown, fail, seconds, reload, openFile } = page();
-    const file = await openFile();
+  it("reopens by itself only when nothing is being saved", async () => {
+    const { shown, fail, seconds, reload } = page();
     await fail();
     await seconds(5);
     const reopen = shown[0]!.children[1]!;
     reopen.click();
     reopen.click();
-    await seconds(2);
-    expect(reload).not.toHaveBeenCalled();
-    await file.close();
-    await seconds(1);
+    await seconds(3);
     expect(reload).toHaveBeenCalledTimes(1);
   });
 
-  it("drops an open write only when the person says so", async () => {
+  // Between two files LightCraft has none open for a while, and a short write fits between two looks.
+  it.each([
+    ["a file that never closes", { opens: 0 }],
+    ["a second file 600 ms after the first one closed", { opens: 0, closes: 0.3, next: 0.9 }],
+    ["one short write after the click", { opens: 0.61, closes: 0.61 }],
+  ])("leaves reloading to the person after %s", async (_, { opens, closes, next }: Saving) => {
     const { shown, fail, seconds, reload, openFile } = page();
-    await openFile();
     await fail();
     await seconds(5);
+    let file = opens === 0 ? await openFile() : undefined;
     const reopen = shown[0]!.children[1]!;
     reopen.click();
+    if (opens) {
+      await seconds(opens);
+      file = await openFile();
+    }
+    if (closes !== undefined) {
+      await seconds(closes - opens);
+      await file!.close();
+    }
+    if (next) {
+      await seconds(next - closes!);
+      await openFile();
+    }
     await seconds(60);
     expect(reload).not.toHaveBeenCalled();
     expect(reopen.textContent).toBe("Reopen anyway");
@@ -280,14 +295,12 @@ describe("when LightCraft runs out of memory", () => {
   });
 
   it("doesn't reopen a LightCraft that answers after the click", async () => {
-    const { shown, fail, seconds, reload, openFile, answer } = page();
-    const file = await openFile();
+    const { shown, fail, seconds, reload, answer } = page();
     await fail();
     await seconds(5);
     shown[0]!.children[1]!.click();
     await seconds(1);
     answer();
-    await file.close();
     await seconds(10);
     expect(shown).toEqual([]);
     expect(reload).not.toHaveBeenCalled();
