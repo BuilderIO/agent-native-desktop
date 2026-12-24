@@ -12,6 +12,9 @@ class FakeElement extends EventTarget {
   href = "";
   download = "";
   setAttribute() {}
+  get firstElementChild() {
+    return this.children[0];
+  }
   append(...added: FakeElement[]) {
     for (const child of added) child.parent = this;
     this.children.push(...added);
@@ -27,6 +30,7 @@ class FakeElement extends EventTarget {
 function editor(app: string) {
   class Anchor extends FakeElement {}
   const body = new FakeElement();
+  const marks = new Set<string>();
   const drawings = [
     { title: "sound.svg", dirty: false },
     { title: "other.svg", dirty: false },
@@ -43,7 +47,7 @@ function editor(app: string) {
   let count = 0;
   const links = { createObjectURL: () => `blob:${count++}`, revokeObjectURL: () => {} };
   const script = editorSaveScript(
-    new URL(`t3code://${app}.artcraft.invalid/?control`),
+    new URL(`t3code://${app}.artcraft.invalid/`),
     artcraftCatalog.find((item) => item.id === app)!.web!,
     "t3code://desktop.invalid",
   );
@@ -55,22 +59,27 @@ function editor(app: string) {
     HTMLAnchorElement: Anchor,
     document: {
       body,
+      documentElement: {
+        toggleAttribute: (name: string, on: boolean) =>
+          void (on ? marks.add(name) : marks.delete(name)),
+      },
       createElement: (tag: string) => (tag === "a" ? new Anchor() : new FakeElement()),
     },
   });
-  const save = (name: string) => {
+  const save = (name: string, contents = "work") => {
     const link = new Anchor();
     link.download = name;
-    link.href = (links.createObjectURL as (blob: Blob) => string)(new Blob(["work"]));
+    link.href = (links.createObjectURL as (blob: Blob) => string)(new Blob([contents]));
     link.click();
   };
   const finish = async (state: string) => {
     win.dispatchEvent(
       new CustomEvent("agentNative.download", { detail: { url: `blob:${count - 1}`, state } }),
     );
-    for (let index = 0; index < 20; index++) await Promise.resolve();
+    await new Promise((resolve) => setTimeout(resolve, 5));
   };
-  return { save, finish, drawings, notices: () => body.children };
+  const unsaved = () => marks.has("data-agent-native-not-saved");
+  return { save, finish, drawings, unsaved, notices: () => body.children[0]?.children ?? [] };
 }
 
 it.each(["cancelled", "interrupted"])(
@@ -94,4 +103,32 @@ it("leaves a saved drawing alone", async () => {
   await finish("completed");
   expect(drawings.map((drawing) => drawing.dirty)).toEqual([false, false]);
   expect(notices()).toEqual([]);
+});
+
+it("counts as unsaved while the save window is open", async () => {
+  const { save, finish, unsaved } = editor("designcraft");
+  save("poster.design");
+  expect(unsaved()).toBe(true);
+  await finish("completed");
+  expect(unsaved()).toBe(false);
+});
+
+it("keeps every cancelled file when two documents have the same name", async () => {
+  const { save, finish, unsaved, notices } = editor("wordcraft");
+  save("Notes.docx", "first");
+  await finish("cancelled");
+  save("Notes.docx", "second");
+  await finish("cancelled");
+  expect(notices()).toHaveLength(2);
+
+  save("Notes.docx", "second");
+  await finish("completed");
+  expect(notices()).toHaveLength(1);
+  expect(notices()[0]!.children[0]!.textContent).toBe("An earlier “Notes.docx” wasn't saved.");
+  expect(unsaved()).toBe(true);
+
+  notices()[0]!.children[1]!.click();
+  await finish("completed");
+  expect(notices()).toEqual([]);
+  expect(unsaved()).toBe(false);
 });
