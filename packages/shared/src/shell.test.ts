@@ -12,6 +12,7 @@ import * as Path from "effect/Path";
 import * as Option from "effect/Option";
 import * as TestClock from "effect/testing/TestClock";
 import * as NodeFS from "node:fs";
+import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import { describe, expect, it, vi } from "vite-plus/test";
 
@@ -702,6 +703,92 @@ effectIt.layer(NodeServices.layer)("resolveSpawnCommand", (it) => {
         expect(yield* linux.resolve).toBe("git");
       }).pipe(Effect.provideService(CommandResolutionCache, new Map())),
     );
+
+    describe("without Apple's developer tools", () => {
+      type Answer = { readonly error?: object; readonly stdout?: string };
+      const NO_TOOLS: Answer = { error: { code: 2, killed: false } };
+      const TOOLS: Answer = { stdout: `${NodeOS.tmpdir()}\n` };
+
+      const withXcodeSelect = <A, E, R>(
+        first: Answer,
+        body: (host: { answer: Answer; calls: number }) => Effect.Effect<A, E, R>,
+      ) => {
+        const host = { answer: first, calls: 0 };
+        return Effect.acquireUseRelease(
+          Effect.sync(() =>
+            nativeProbe.execFile.mockImplementation(((
+              file: string,
+              args: ReadonlyArray<string>,
+              _options: object,
+              done: (error: object | null, stdout: string, stderr: string) => void,
+            ) => {
+              expect([file, ...args]).toEqual(["/usr/bin/xcode-select", "-p"]);
+              host.calls += 1;
+              done(host.answer.error ?? null, host.answer.stdout ?? "", "");
+            }) as never),
+          ),
+          () => body(host),
+          () => Effect.sync(() => nativeProbe.execFile.mockImplementation(nativeProbe.original)),
+        ).pipe(Effect.provideService(CommandResolutionCache, new Map()));
+      };
+
+      it.effect("starts neither xcrun nor git, and finds git soon after an install", () =>
+        withXcodeSelect(NO_TOOLS, (select) =>
+          Effect.gen(function* () {
+            const { host, resolve } = setup({ gitOnPath: "/usr/bin/git", xcrunGit: XCODE_GIT });
+            const missing = yield* resolve;
+            expect(host.xcrunCalls).toBe(0);
+            expect(["git", "/usr/bin/git"]).not.toContain(missing);
+            expect(NodeFS.existsSync(missing)).toBe(false);
+            yield* resolve;
+            expect(select.calls).toBe(1);
+
+            select.answer = TOOLS;
+            yield* TestClock.adjust("6 seconds");
+            expect(yield* resolve).toBe(XCODE_GIT);
+          }),
+        ),
+      );
+
+      it.effect("treats a selected folder that is gone as missing tools", () =>
+        withXcodeSelect({ stdout: "/nonexistent/CommandLineTools\n" }, () =>
+          Effect.gen(function* () {
+            const { host, resolve } = setup({ gitOnPath: "/usr/bin/git", xcrunGit: XCODE_GIT });
+            expect(yield* resolve).not.toBe(XCODE_GIT);
+            expect(host.xcrunCalls).toBe(0);
+          }),
+        ),
+      );
+
+      it.effect("keeps using git when xcode-select times out or cannot start", () =>
+        Effect.forEach(
+          [
+            { error: { code: null, killed: true, signal: "SIGTERM" } },
+            { error: { code: "ENOENT" } },
+          ],
+          (answer) =>
+            withXcodeSelect(answer, () =>
+              Effect.gen(function* () {
+                const { resolve } = setup({ gitOnPath: "/usr/bin/git", xcrunGit: XCODE_GIT });
+                expect(yield* resolve).toBe(XCODE_GIT);
+              }),
+            ),
+        ),
+      );
+
+      it.effect("uses another git first on PATH without asking xcode-select", () =>
+        withXcodeSelect(NO_TOOLS, (select) =>
+          Effect.gen(function* () {
+            const { host, resolve } = setup({
+              gitOnPath: "/opt/homebrew/bin/git",
+              xcrunGit: XCODE_GIT,
+            });
+            expect(yield* resolve).toBe("git");
+            expect([select.calls, host.xcrunCalls]).toEqual([0, 0]);
+          }),
+        ),
+      );
+    });
   });
 
   it.effect("does not fall back to a shell for unresolved Windows commands", () =>
