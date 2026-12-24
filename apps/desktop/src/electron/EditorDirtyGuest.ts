@@ -49,22 +49,53 @@ function installDirty(origin: string, id: string) {
     mailcraft: leaving,
     solidcraft: leaving,
   };
-  // FilmCraft writes its recovery details and then the project. Only a project written by this page,
-  // after details that name its current revision, holds the latest change.
-  const recovered = async (revision: unknown) => {
-    const folder = await (await navigator.storage.getDirectory()).getDirectoryHandle("recovery");
-    const [meta, project] = await Promise.all(
-      ["meta.json", "snapshot.fcproj"].map(async (name) =>
-        (await folder.getFileHandle(name)).getFile(),
-      ),
+  // All windows of FilmCraft, and all of EffectCraft, share one pair of recovery files. Remember the
+  // files this page wrote, so that another window's project or a refused write never counts as saved.
+  const pair = {
+    filmcraft: ["recovery", "meta.json", "snapshot.fcproj"],
+    effectcraft: ["effectcraft", "config%2Fsession.json", "config%2Fsession.ecproj"],
+  }[id];
+  const known = new Map<string, File>();
+  if (pair) {
+    const [folder, ...names] = pair;
+    // EffectCraft opens these at its start and rewrites the project only after a change.
+    if (id === "effectcraft")
+      void navigator.storage
+        .getDirectory()
+        .then((root) => root.getDirectoryHandle(folder!))
+        .then((directory) =>
+          names.map(async (name) => {
+            const file = await (await directory.getFileHandle(name)).getFile();
+            if (!known.has(name)) known.set(name, file);
+          }),
+        )
+        .then((reads) => Promise.allSettled(reads))
+        .catch(() => {});
+    const files = FileSystemFileHandle.prototype;
+    const create = files.createWritable;
+    files.createWritable = async function (...options) {
+      const stream = await create.apply(this, options);
+      if (!names.includes(this.name)) return stream;
+      const close = stream.close;
+      stream.close = async () => {
+        await close.call(stream);
+        known.set(this.name, await this.getFile());
+      };
+      return stream;
+    };
+  }
+  // The pair as this page last wrote it, or undefined once either file is missing or another's.
+  const recovery = async () => {
+    const [folder, ...names] = pair!;
+    const directory = await (await navigator.storage.getDirectory()).getDirectoryHandle(folder!);
+    const stored = await Promise.all(
+      names.map(async (name) => (await directory.getFileHandle(name)).getFile()),
     );
-    const details = JSON.parse(await meta!.text());
-    return (
-      details.dirty === true &&
-      details.revision === revision &&
-      meta!.lastModified >= performance.timeOrigin &&
-      project!.lastModified >= meta!.lastModified
-    );
+    const own = stored.every((file, index) => {
+      const last = known.get(names[index]!);
+      return last?.lastModified === file.lastModified && last.size === file.size;
+    });
+    return own ? { details: stored[0]!, project: stored[1]! } : undefined;
   };
   const readers: Record<string, (api: Editor) => Promise<unknown>> = {
     // The same reading as FigCraft's unified tab strip: its own tabs, only while a file is open
@@ -91,12 +122,18 @@ function installDirty(origin: string, id: string) {
         revision?: unknown;
       };
       if (project.dirty !== true) return project.dirty;
-      return !(await recovered(project.revision).catch(() => false));
+      const files = await recovery().catch(() => undefined);
+      // It writes the details first, so an older project means that its own write was refused.
+      if (!files || files.project.lastModified < files.details.lastModified) return true;
+      const details = JSON.parse(await files.details.text());
+      return details.dirty !== true || details.revision !== project.revision;
     },
     effectcraft: async (api) => {
-      if (recent() || api.info!().storage?.backend === "memory") return true;
+      const project = (await api.execute("project.summary", {})) as { dirty?: unknown };
+      if (project.dirty !== true) return project.dirty;
+      if (recent() || api.info!().storage?.backend !== "opfs") return true;
       return api.flush!().then(
-        () => false,
+        async () => !(await recovery().catch(() => undefined)),
         () => true,
       );
     },
