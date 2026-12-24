@@ -23072,7 +23072,6 @@
   "68c33a10a09002e4": "Correct a name or phrase across captions without changing their timing.",
   "6bc335ad95c6cb2a": "Compare a set of photos and save the finished JPEGs together.",
   "44d76e269e8f48ed": "Put a transparent logo on the exact brand color before exporting a JPEG.",
-  "6dcdcdde49bf8f32": "Fit a JPEG under 200 KB without guessing at the quality slider.",
   "974f05c260537637": "Pick a recipe for web images, avatars or social posts, then fine-tune the quality.",
   "c72318fb014c3811": "Pin up to three tasks in Today and fold the rest away without hiding urgent work.",
   "f26611c369c18b1c": "Move missed plans together without changing deadlines.",
@@ -25344,5 +25343,11 @@
   "a68b0a279e521762": "Loading voice settings…",
   "05121e11e921087c": "Sign in to a Voice workspace to change settings.",
   "cf8cde4493404d55": "Voice setup",
-  "3faaa93e1d0f1944": "Home Screen widgets aren't supported on this platform. The next version of the Agent-Native phone app can add this widget."
+  "3faaa93e1d0f1944": "Home Screen widgets aren't supported on this platform. The next version of the Agent-Native phone app can add this widget.",
+  "9ac896a5565fa8d9": "一键填入 Vite、Next.js、Astro 或 Storybook 的 localhost 地址。不会扫描你的端口。",
+  "17a3376768f1ad1b": "在捕获它的 Playwright 测试下方查看失败的截图，并拖动进行比较。",
+  "4b9bb403d7ea8a6f": "在空提示符下输入 @claude 或 @codex，询问终端错误，然后继续追问。",
+  "7d3b1ff320a9716d": "在编辑器中运行 Playwright 截图测试。失败时，拖动失败行下方的图片，可对比预期页面与实际页面，或只显示变化的像素。再次运行测试时图片会消失。",
+  "d3d59750b85bbde3": "你已登录的代理会解释错误，并把建议的命令放到提示符处。按 ⌘R 询问其他内容，编辑后按 Return 执行。",
+  "35c494ce59241844": "将 JPEG 压缩到例如 50 KB 的大小限制内，无需猜测质量滑块。"
 }

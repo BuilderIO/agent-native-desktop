@@ -26271,7 +26271,6 @@
   "68c33a10a09002e4": "Correct a name or phrase across captions without changing their timing.",
   "6bc335ad95c6cb2a": "Compare a set of photos and save the finished JPEGs together.",
   "44d76e269e8f48ed": "Put a transparent logo on the exact brand color before exporting a JPEG.",
-  "6dcdcdde49bf8f32": "Fit a JPEG under 200 KB without guessing at the quality slider.",
   "974f05c260537637": "Pick a recipe for web images, avatars or social posts, then fine-tune the quality.",
   "c72318fb014c3811": "Pin up to three tasks in Today and fold the rest away without hiding urgent work.",
   "f26611c369c18b1c": "Move missed plans together without changing deadlines.",
@@ -28549,5 +28548,11 @@
   "a68b0a279e521762": "Loading voice settings…",
   "05121e11e921087c": "Sign in to a Voice workspace to change settings.",
   "cf8cde4493404d55": "Voice setup",
-  "3faaa93e1d0f1944": "Home Screen widgets aren't supported on this platform. The next version of the Agent-Native phone app can add this widget."
+  "3faaa93e1d0f1944": "Home Screen widgets aren't supported on this platform. The next version of the Agent-Native phone app can add this widget.",
+  "9ac896a5565fa8d9": "Wypełnij adres localhost dla Vite, Next.js, Astro lub Storybook jednym kliknięciem. Nie skanuje to twoich portów.",
+  "17a3376768f1ad1b": "Zobacz nieudany zrzut ekranu pod testem Playwright, który go wykrył, i przeciągnij, aby porównać.",
+  "4b9bb403d7ea8a6f": "Wpisz @claude lub @codex przy pustym wierszu poleceń, aby zapytać o błąd terminala, a potem kontynuuj rozmowę.",
+  "7d3b1ff320a9716d": "Uruchom test zrzutu ekranu Playwright z edytora. Gdy test się nie powiedzie, przeciągnij obraz pod niepowodzoną linią, aby porównać oczekiwaną i rzeczywistą stronę lub pokazać tylko zmienione piksele. Obraz znika po ponownym uruchomieniu testu.",
+  "d3d59750b85bbde3": "Zalogowany agent wyjaśnia błąd i umieszcza sugerowane polecenie w wierszu poleceń. Naciśnij ⌘R, aby zapytać o coś innego, edytuj je lub naciśnij Return, aby je uruchomić.",
+  "35c494ce59241844": "Dopasuj JPEG do limitu rozmiaru, na przykład 50 KB, bez zgadywania przy suwaku jakości."
 }

@@ -13479,7 +13479,6 @@
   "77bc1eca38280f3a": "Responsive Viewport Bar",
   "fb0fe7a27f4ff94e": "Find elements that push a local page past the edge of the viewport.",
   "6e27cae977f65b66": "Quick Dev Server Presets",
-  "15b291c15cac7637": "Fill common localhost ports (Vite, Next.js, Astro, Storybook) in one click without scanning.",
   "81c2d909c6c64f24": "Quick Story Jump",
   "6d39d3c31e352bcd": "Jump straight to any story from your local Storybook index directly from the top bar.",
   "45358a92926bea59": "Check whether a story spills past the selected width.",
@@ -14461,5 +14460,6 @@
   "1200e62a6d540c14": [["hop"], " · 未確認"],
   "35191466396e93e0": ["今すぐ +", ["percent"], "%"],
   "eb1790e015a8b351": ["+", ["percent"], "% まもなくリセット"],
-  "8e371011c030c973": [["duration"], "後に +", ["percent"], "%"]
+  "8e371011c030c973": [["duration"], "後に +", ["percent"], "%"],
+  "9ac896a5565fa8d9": "Vite、Next.js、Astro、Storybook の localhost アドレスをワンクリックで入力できます。ポートはスキャンされません。"
 }
