@@ -94,8 +94,8 @@ import {
 } from "./lib/composerContextRecords";
 import { threadContextRecord } from "@t3tools/shared/composerContextReferences";
 import { formatTerminalContextReference, type TerminalContextDraft } from "./lib/terminalContext";
-import { questionAttachmentDraftId } from "./questionAttachments";
 import { createDeferredStorage } from "./lib/storage";
+import { questionAttachmentDraftId } from "./questionAttachments";
 
 function makeImage(input: {
   id: string;
@@ -1245,6 +1245,58 @@ describe("composerDraftStore project draft thread mapping", () => {
     }
   });
 
+  it("clears an environment's question attachment drafts", () => {
+    const store = useComposerDraftStore.getState();
+    const localQuestionDraftId = questionAttachmentDraftId(
+      TEST_ENVIRONMENT_ID,
+      threadId,
+      "request-1",
+      "question-1",
+    );
+    const originalRevokeObjectUrl = URL.revokeObjectURL;
+    const revokeSpy = vi.fn<(url: string) => void>();
+    URL.revokeObjectURL = revokeSpy;
+
+    try {
+      store.setPrompt(localQuestionDraftId, "question answer");
+      store.addImages(localQuestionDraftId, [
+        makeImage({ id: "img-question", previewUrl: "blob:local-question" }),
+      ]);
+
+      clearComposerDraftsEnvironment(TEST_ENVIRONMENT_ID);
+
+      const next = useComposerDraftStore.getState();
+      expect(next.getComposerDraft(localQuestionDraftId)).toBeNull();
+      expect(partializeComposerDraftStoreState(next).draftsByThreadKey).not.toHaveProperty(
+        localQuestionDraftId,
+      );
+      expect(revokeSpy).toHaveBeenCalledWith("blob:local-question");
+    } finally {
+      URL.revokeObjectURL = originalRevokeObjectUrl;
+    }
+  });
+
+  it("does not save an environment's message that is still uploading after it is removed", () => {
+    const store = useComposerDraftStore.getState();
+    const localThreadRef = scopeThreadRef(TEST_ENVIRONMENT_ID, threadId);
+    const localThreadKey = threadKeyFor(threadId, TEST_ENVIRONMENT_ID);
+    const upload = Promise.withResolvers<void>();
+    store.setPrompt(localThreadRef, "message being sent");
+    store.clearComposerContent(localThreadRef, { keepSavedUntil: upload.promise });
+    expect(useComposerDraftStore.getState().sendingDraftsByThreadKey).toHaveProperty(
+      localThreadKey,
+    );
+
+    clearComposerDraftsEnvironment(TEST_ENVIRONMENT_ID);
+
+    const next = useComposerDraftStore.getState();
+    expect(next.sendingDraftsByThreadKey).not.toHaveProperty(localThreadKey);
+    expect(partializeComposerDraftStoreState(next).draftsByThreadKey).not.toHaveProperty(
+      localThreadKey,
+    );
+    upload.resolve();
+  });
+
   it("keeps a group draft apart from the project's ordinary draft, through a reload", () => {
     const store = useComposerDraftStore.getState();
     const group = { id: "group-1", name: "Launch" };
@@ -1388,58 +1440,6 @@ describe("composerDraftStore project draft thread mapping", () => {
     );
   });
 
-  it("clears an environment's question attachment drafts", () => {
-    const store = useComposerDraftStore.getState();
-    const localQuestionDraftId = questionAttachmentDraftId(
-      TEST_ENVIRONMENT_ID,
-      threadId,
-      "request-1",
-      "question-1",
-    );
-    const originalRevokeObjectUrl = URL.revokeObjectURL;
-    const revokeSpy = vi.fn<(url: string) => void>();
-    URL.revokeObjectURL = revokeSpy;
-
-    try {
-      store.setPrompt(localQuestionDraftId, "question answer");
-      store.addImages(localQuestionDraftId, [
-        makeImage({ id: "img-question", previewUrl: "blob:local-question" }),
-      ]);
-
-      clearComposerDraftsEnvironment(TEST_ENVIRONMENT_ID);
-
-      const next = useComposerDraftStore.getState();
-      expect(next.getComposerDraft(localQuestionDraftId)).toBeNull();
-      expect(partializeComposerDraftStoreState(next).draftsByThreadKey).not.toHaveProperty(
-        localQuestionDraftId,
-      );
-      expect(revokeSpy).toHaveBeenCalledWith("blob:local-question");
-    } finally {
-      URL.revokeObjectURL = originalRevokeObjectUrl;
-    }
-  });
-
-  it("does not save an environment's message that is still uploading after it is removed", () => {
-    const store = useComposerDraftStore.getState();
-    const localThreadRef = scopeThreadRef(TEST_ENVIRONMENT_ID, threadId);
-    const localThreadKey = scopedThreadKey(localThreadRef);
-    const upload = Promise.withResolvers<void>();
-    store.setPrompt(localThreadRef, "message being sent");
-    store.clearComposerContent(localThreadRef, { keepSavedUntil: upload.promise });
-    expect(useComposerDraftStore.getState().sendingDraftsByThreadKey).toHaveProperty(
-      localThreadKey,
-    );
-
-    clearComposerDraftsEnvironment(TEST_ENVIRONMENT_ID);
-
-    const next = useComposerDraftStore.getState();
-    expect(next.sendingDraftsByThreadKey).not.toHaveProperty(localThreadKey);
-    expect(partializeComposerDraftStoreState(next).draftsByThreadKey).not.toHaveProperty(
-      localThreadKey,
-    );
-    upload.resolve();
-  });
-
   it("keeps the next draft if an earlier upload settles after more typing", async () => {
     const store = useComposerDraftStore.getState();
     const ref = scopeThreadRef(TEST_ENVIRONMENT_ID, threadId);
@@ -1457,7 +1457,6 @@ describe("composerDraftStore project draft thread mapping", () => {
     await upload.promise;
     expect(saved()).toBe("second");
   });
-
   it("clears branch and worktree but keeps env mode when remapping a draft to another environment", () => {
     const store = useComposerDraftStore.getState();
     store.setProjectDraftThreadId(projectRef, draftId, {
