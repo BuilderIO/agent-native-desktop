@@ -1,20 +1,18 @@
 import { createRef, type ComponentProps } from "react";
 import { expect, it, vi } from "vite-plus/test";
-import { EnvironmentId, RunId, ThreadId } from "@t3tools/contracts";
+import { EnvironmentId, MessageId, RunId, ThreadId } from "@t3tools/contracts";
+import * as DateTime from "effect/DateTime";
+import { Atom } from "effect/reactivity";
+import { modContext } from "~/lib/appViewContext";
+import { environmentThreadDetails } from "~/state/threads";
 import { render } from "../../../test/render";
 import { ThreadTimeline } from "./ThreadTimeline";
 import "~/index.css";
 
-const { items } = vi.hoisted(() => ({ items: vi.fn() }));
-vi.mock("~/state/entities", async (original) => ({
-  ...(await original<typeof import("~/state/entities")>()),
-  useTimelineVisibleTurnItems: items,
-}));
-
 const sentence =
   "The model opencode/beam-free isn't available. Choose another model and try again.";
 const environmentId = EnvironmentId.make("environment-local");
-const at = new Date("2026-11-13T00:00:00Z");
+const at = DateTime.makeUnsafe("2026-11-13T00:00:00Z");
 
 function failedRun(id: string) {
   const runId = RunId.make(id);
@@ -89,10 +87,48 @@ const props = (runs: string[]): ComponentProps<typeof ThreadTimeline> => {
 
 it("says once why a Store Get ended when every model was refused before any answer", async () => {
   const runs = ["first", "second", "third"];
-  items.mockReturnValue(runs.flatMap(failedRun));
+  using _items = vi
+    .spyOn(environmentThreadDetails, "timelineVisibleTurnItemsAtom")
+    .mockReturnValue(Atom.make(runs.flatMap(failedRun)) as never);
   const container = document.createElement("div");
   container.style.height = "600px";
   await using screen = await render(<ThreadTimeline {...props(runs)} />, { container });
   await expect.element(screen.getByText(sentence)).toBeVisible();
   expect(screen.getByText(sentence).elements()).toHaveLength(1);
+});
+
+it("says in the chat which model a Get went on with", async () => {
+  const container = document.createElement("div");
+  container.style.height = "600px";
+  const createdAt = "2026-11-13T00:00:00Z";
+  const record = modContext("Notes", "", "opendaw", "app_install_mod", undefined, ["notes"], {
+    from: "Beam Free",
+    to: "Big Pickle",
+  });
+  await using screen = await render(
+    <ThreadTimeline
+      {...props(["retry"])}
+      draftEntries={[
+        {
+          id: "retry",
+          kind: "message",
+          createdAt,
+          message: {
+            id: MessageId.make("retry"),
+            role: "user",
+            runId: RunId.make("retry"),
+            text: "Continue setup",
+            context: { version: 1, records: [record] },
+            streaming: false,
+            createdAt,
+            updatedAt: createdAt,
+          },
+        },
+      ]}
+    />,
+    { container },
+  );
+  await expect
+    .element(screen.getByText("Beam Free isn’t available, so Get is using Big Pickle."))
+    .toBeVisible();
 });

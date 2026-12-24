@@ -1355,9 +1355,13 @@ it("moves a Get off a retired model to the ones that are still free, twice at mo
   refuse(thread);
   expect(await result).toBe(false);
   expect(models()).toEqual(["opencode/beam-free", "opencode/one-free", "opencode/two-free"]);
-  expect(sendTurn.mock.calls[1]![2].records[0].payload.instructions).toContain(
-    JSON.stringify({ from: "beam-free", to: "one-free" }),
-  );
+  expect(
+    sendTurn.mock.calls.map(([, , context]) => context.records[0].payload.replacedModel),
+  ).toEqual([
+    undefined,
+    { from: "beam-free", to: "one-free" },
+    { from: "one-free", to: "two-free" },
+  ]);
   expect(createThread).toHaveBeenCalledOnce();
   expect(readConnectAi()).toBeFalsy();
   expect(handle.failureCategory).toBe("provider_error");

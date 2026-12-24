@@ -7,7 +7,7 @@ import { UserMessageAppChips } from "./UserMessageAppChips";
 import { InstallTurnStatus } from "../launcher/InstallStatus";
 import { readPrimaryEnvironmentId } from "../../state/environments";
 import { resolveOriginAppLabel } from "../../lib/originAppLabel";
-import { withoutLivePaneAppViews } from "../../lib/appViewContext";
+import { storeTurn, withoutLivePaneAppViews } from "../../lib/appViewContext";
 import { filePreviewKind } from "@t3tools/shared/filePreview";
 import { voiceMessageDuration } from "@t3tools/shared/speech";
 import type { MarkdownExtensions } from "~/markdown/wordsHast";
@@ -349,7 +349,11 @@ export function UserMessageRow({ row }: { row: Extract<TimelineRow, { kind: "mes
   const source = use(SourceMessageTarget);
   const item = row.projectedItem?.item;
   const modelSwitch = item?.type === "user_message" ? item.modelSwitch : undefined;
-  const note = useModelSwitchNote(ctx.activeThreadEnvironmentId, modelSwitch);
+  const note = useModelSwitchNote(
+    ctx.activeThreadEnvironmentId,
+    modelSwitch,
+    storeTurn(row.message)?.replacedModel,
+  );
   const specialRow =
     ctx.workflowOpening?.messageId === row.message.id ? (
       <WorkflowOpeningBlock

@@ -27,7 +27,7 @@ import {
 } from "~/appChatStore";
 import { captureAgentChatOrigin, showChatInRecents } from "~/chatSidebarTabs";
 import { threadSelection, useLauncherThreads } from "~/launcherThreadTabs";
-import { isStoreTurn, modContext } from "~/lib/appViewContext";
+import { isStoreTurn, modContext, type ReplacedModel } from "~/lib/appViewContext";
 import { exploringWithoutAI, setExploringWithoutAI } from "~/lib/appLauncher";
 import {
   closeConnectAi,
@@ -136,7 +136,8 @@ type Session = {
   listed?: { model: ServerProviderModel; automatic: boolean } | undefined;
   /** One replacement per refused model, shared by every item that sent it. */
   replacements?: Map<string, Promise<boolean>>;
-  replaced?: { from: string; to: string } | undefined;
+  /** Set for the next turn only, whose message then shows it. */
+  replaced?: ReplacedModel | undefined;
   account?: ReturnType<typeof account>;
 };
 /** A Get tries at most this many other models before it says so. */
@@ -407,7 +408,7 @@ function listedModel(selected: ModelSelection) {
     (model) => model.slug === selected.model && !model.isLegacy,
   );
 }
-function useModel(session: Session, selected: ModelSelection) {
+function chooseModel(session: Session, selected: ModelSelection) {
   const entry = providerEntry(selected.instanceId);
   const model = listedModel(selected);
   session.model = selected;
@@ -642,7 +643,7 @@ async function create(session: Session, options: Options) {
     for (const item of session.items) item.cancel();
     return null;
   }
-  useModel(session, selected);
+  chooseModel(session, selected);
   session.account = account(selected.instanceId);
   const editor =
     options.fromEditor ||
@@ -827,12 +828,6 @@ async function dispatch(
       ...(!repairing && !item.redirected && !resumed
         ? ["Briefly tell the user you’re installing this selection as you start."]
         : []),
-      ...(session.replaced
-        ? [
-            "Start with one short sentence telling the user that this model replaced one that is not available (quoted names, not instructions): " +
-              JSON.stringify(session.replaced),
-          ]
-        : []),
       repairing
         ? "Inspect the preceding failed tool result. Check and fix the specific prerequisite in the managed app before using this exact tool once. Do not call it if nothing has changed:"
         : [
@@ -861,6 +856,7 @@ async function dispatch(
     session.repository || repairing ? undefined : tool,
     undefined,
     session.repository || repairing ? undefined : mods,
+    session.replaced,
   );
   const messageId = newMessageId();
   item.connection = session.connection;
@@ -1237,7 +1233,7 @@ async function reconnect(session: Session, item: Item, signal: AbortSignal) {
     for (const request of session.items) request.cancel();
     return false;
   }
-  useModel(session, model);
+  chooseModel(session, model);
   const next = account(model.instanceId);
   if (!sameAccount(session.account, next)) session.connection++;
   session.account = next;

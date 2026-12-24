@@ -176,6 +176,9 @@ export function forgetDeliveredPaneStates(): void {
   deliveredPaneStates.clear();
 }
 
+/** The display names of a model the provider refused and of the one a Get went on with. */
+export type ReplacedModel = { readonly from: string; readonly to: string };
+
 export function modContext(
   label: string,
   instructions: string,
@@ -183,6 +186,7 @@ export function modContext(
   installTool?: "agent_native_app_get" | "app_install_mod",
   modMention?: { appId: string; modId: string },
   installMods?: readonly string[],
+  replacedModel?: ReplacedModel,
 ): UnknownContextRecord {
   const record = {
     version: 1 as const,
@@ -196,6 +200,7 @@ export function modContext(
       ...(installTool && { installTool }),
       ...(modMention && { modMention }),
       ...(installMods && { installMods }),
+      ...(replacedModel && { replacedModel }),
     },
   };
   if (JSON.stringify(record.payload).length > 64_000) throw new Error("Mod context is too large.");
@@ -533,7 +538,17 @@ export function storeTurn(message: StoreTurnMessage) {
   )
     return null;
   const label = "label" in record && typeof record.label === "string" ? record.label : undefined;
-  return { appId: payload.installAppId, label };
+  const replaced = "replacedModel" in payload ? payload.replacedModel : undefined;
+  const replacedModel =
+    typeof replaced === "object" &&
+    replaced !== null &&
+    "from" in replaced &&
+    typeof replaced.from === "string" &&
+    "to" in replaced &&
+    typeof replaced.to === "string"
+      ? { from: replaced.from, to: replaced.to }
+      : undefined;
+  return { appId: payload.installAppId, label, replacedModel };
 }
 
 export function isStoreTurn(message: StoreTurnMessage) {
