@@ -47,6 +47,8 @@ type PersistedSession = {
   version: 1;
   activeKey: string | null;
   docs: PersistedDoc[];
+  // Set while stored designs are being opened, so a crash caused by one isn't repeated.
+  opening?: boolean;
 };
 
 const FIGCRAFT_VERSION = "0.20.0";
@@ -63,6 +65,9 @@ function installSession(origin: string) {
 
   let touched = false;
   let restoring = false;
+  let loaded = false;
+  // Stored designs that have no tab yet. Every save keeps them.
+  let unopened: PersistedDoc[] = [];
   let started = false;
   let nextKey = 1;
   let timer: number | undefined;
@@ -190,7 +195,9 @@ function installSession(origin: string) {
 
   async function restoreOnce() {
     const saved = await readSession();
-    if (!saved || saved.docs.length === 0) return;
+    unopened = (saved?.docs ?? []).filter((entry) => typeof entry?.data === "string" && entry.data);
+    loaded = true;
+    if (!saved || unopened.length === 0) return;
     if (touched) return;
     const api = getApi();
     if (!api) return;
@@ -200,52 +207,80 @@ function installSession(origin: string) {
       api.request("document.inspect", { depth: 1 }),
     ]);
     if (touched || ui.presenting || !!ui.viewOnly || ui.presentTabs.length > 0) return;
-    if (!isBlankDefault(tabs, doc)) return;
-    const initialId = tabs[0]!.id;
+    // After a crash FigCraft opens its own recovery copies. Open the other designs beside them.
+    const recovered = !isBlankDefault(tabs, doc);
+    if (recovered && saved.opening) return;
+    const initialIds = new Set(tabs.map((tab) => tab.id));
+    const activeId = tabs.find((tab) => tab.active)?.id;
     restoring = true;
     try {
+      await writeSession({ ...saved, docs: unopened, opening: true });
+      if (recovered) await matchRecovered(api, tabs);
       let restoredCount = 0;
-      for (const entry of saved.docs) {
-        if (!entry || typeof entry.data !== "string" || !entry.data) continue;
+      for (const entry of unopened) {
         const name =
           typeof entry.name === "string" && entry.name ? entry.name : "Untitled.figcraft";
         try {
           await api.execute("file.open", { name, data: entry.data });
           const after = await api.execute("doc.list", {});
           const opened =
-            after.find((tab) => tab.active && tab.id !== initialId && !idToKey.has(tab.id)) ??
-            after.find((tab) => tab.id !== initialId && !idToKey.has(tab.id));
+            after.find((tab) => tab.active && !initialIds.has(tab.id) && !idToKey.has(tab.id)) ??
+            after.find((tab) => !initialIds.has(tab.id) && !idToKey.has(tab.id));
           if (opened) {
-            idToKey.set(opened.id, entry.key);
-            cachedDocs.set(entry.key, entry);
+            adopt(opened.id, entry);
             restoredCount += 1;
           }
         } catch {
           // Skip a corrupt entry without blocking remaining designs.
         }
       }
-      if (restoredCount > 0) {
+      if (restoredCount > 0 && !recovered) {
         const current = await api.execute("doc.list", {});
-        const initialTab = current.find((tab) => tab.id === initialId);
+        const initialTab = current.find((tab) => initialIds.has(tab.id));
         if (initialTab && current.length > 1) {
           await api.execute("file.close", { index: initialTab.index }).catch(() => undefined);
         }
-        if (saved.activeKey) {
-          const finalTabs = await api.execute("doc.list", {});
-          const target = finalTabs.find((tab) => idToKey.get(tab.id) === saved.activeKey);
-          if (target && !target.active) {
-            await api.execute("doc.switch", { index: target.index }).catch(() => undefined);
-          }
-        }
-        window.dispatchEvent(new CustomEvent("agent-native:figcraft-restored"));
       }
+      const finalTabs = await api.execute("doc.list", {});
+      const target = finalTabs.find((tab) =>
+        recovered ? tab.id === activeId : idToKey.get(tab.id) === saved.activeKey,
+      );
+      if (target && !target.active) {
+        await api.execute("doc.switch", { index: target.index }).catch(() => undefined);
+      }
+      if (restoredCount > 0)
+        window.dispatchEvent(new CustomEvent("agent-native:figcraft-restored"));
     } finally {
       restoring = false;
+      // A design that stops FigCraft does so when it's drawn. Saving again clears the mark.
+      window.setTimeout(schedule, 2_000);
+    }
+  }
+
+  function adopt(id: number, entry: PersistedDoc) {
+    idToKey.set(id, entry.key);
+    cachedDocs.set(entry.key, entry);
+    unopened = unopened.filter((other) => other !== entry);
+  }
+
+  /** A stored design with the same content as a recovered tab is that tab. Don't open it twice. */
+  async function matchRecovered(api: SessionFigcraft, tabs: SessionDocTab[]) {
+    for (const tab of tabs) {
+      try {
+        await api.execute("doc.switch", { index: tab.index });
+        const { data } = await api.execute("file.saveAs", { data: true });
+        const same = unopened.find((entry) => entry.data === data);
+        if (same) adopt(tab.id, same);
+      } catch {
+        // Opening a second copy is safer than dropping one.
+      }
     }
   }
 
   async function snapshotNow(): Promise<boolean> {
     if (restoring) return true;
+    // Nothing may replace the stored designs before they've been read.
+    if (!loaded) return false;
     const api = getApi();
     if (!api) return false;
     const [tabs, ui] = await Promise.all([api.execute("doc.list", {}), api.uiInspect()]);
@@ -293,6 +328,7 @@ function installSession(origin: string) {
       const entry = key ? cachedDocs.get(key) : undefined;
       if (entry) docs.push(entry);
     }
+    docs.push(...unopened);
 
     if (docs.length === 0) {
       return await writeSession(null);

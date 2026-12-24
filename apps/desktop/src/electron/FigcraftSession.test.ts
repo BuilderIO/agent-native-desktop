@@ -306,3 +306,60 @@ it("does not clobber active user input if touched before restore finishes", asyn
   expect(guest.docs).toHaveLength(1);
   expect(guest.docs[0]?.name).toBe("Untitled");
 });
+
+const stored = (...names: string[]) => ({
+  version: 1,
+  activeKey: "doc-0",
+  docs: names.map((name, i) => ({
+    key: `doc-${i}`,
+    name: `${name}.figcraft`,
+    data: `data-${name}`,
+    updatedAt: 1,
+  })),
+});
+const recoveredTab = (name: string): FakeDoc => ({
+  id: 7,
+  name,
+  dirty: true,
+  active: true,
+  data: `data-${name}`,
+  children: 2,
+});
+const keptNames = (idb: ReturnType<typeof createMemoryIndexedDb>) =>
+  (idb.stores.get("session")?.get("current") as ReturnType<typeof stored> | undefined)?.docs
+    .map((doc) => doc.name)
+    .sort();
+
+it("opens the other stored designs beside FigCraft's own copy after a crash", async () => {
+  const idb = createMemoryIndexedDb();
+  idb.stores.set("session", new Map([["current", stored("A", "B")]]));
+  const guest = mountGuest(idb, [recoveredTab("B")]);
+  await vi.waitFor(() => expect(guest.restoredEvents.length).toBe(1));
+  await guest.flushHost();
+  expect(guest.docs.map((d) => [d.name, d.active])).toEqual([
+    ["B", true],
+    ["A", false],
+  ]);
+  expect(keptNames(idb)).toEqual(["A.figcraft", "B.figcraft"]);
+});
+
+it("keeps stored designs that could not be opened yet", async () => {
+  const idb = createMemoryIndexedDb();
+  idb.stores.set("session", new Map([["current", stored("A")]]));
+  const guest = mountGuest(idb);
+  // A click while FigCraft loads leaves the stored design closed.
+  guest.dispatchEvent({ type: "pointerdown" });
+  Object.assign(guest.docs[0]!, { name: "New", dirty: true, data: "data-New", children: 1 });
+  await guest.flushHost();
+  expect(guest.docs.map((d) => d.name)).toEqual(["New"]);
+  expect(keptNames(idb)).toEqual(["A.figcraft", "New.figcraft"]);
+});
+
+it("does not reopen a stored design that just stopped FigCraft, but keeps it", async () => {
+  const idb = createMemoryIndexedDb();
+  idb.stores.set("session", new Map([["current", { ...stored("Bad"), opening: true }]]));
+  const guest = mountGuest(idb, [recoveredTab("B")]);
+  await guest.flushHost();
+  expect(guest.docs.map((d) => d.name)).toEqual(["B"]);
+  expect(keptNames(idb)).toEqual(["B.figcraft", "Bad.figcraft"]);
+});
