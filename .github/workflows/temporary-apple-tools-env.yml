@@ -15,9 +15,7 @@ jobs:
       matrix:
         include:
           - { name: "no variable", dir: "" }
-          - { name: "Apple's own folder, not there", dir: "/Library/Developer/CommandLineTools" }
-          - { name: "other folder, not there", dir: "/nonexistent-tools" }
-          - { name: "empty folder", dir: "/private/tmp/empty-tools" }
+          - { name: "with DEVELOPER_DIR", dir: "/Library/Developer/CommandLineTools" }
     env:
       DIR: ${{ matrix.dir }}
     steps:
@@ -30,10 +28,9 @@ jobs:
           vars=(PATH=/usr/bin:/bin:/usr/sbin:/sbin HOME="$HOME"); if [[ -n $DIR ]]; then vars+=(DEVELOPER_DIR="$DIR"); fi
           box() { pgrep -fl "Install Command Line Developer Tools" || echo "no box"; }
           echo "=== xcode-select -p"; env -i "${vars[@]}" /usr/bin/xcode-select -p || echo "exit $?"
-          for tool in git python3 clang make xcrun; do
-            echo "=== $tool"; env -i "${vars[@]}" "$tool" --version 2>&1 | head -3 || true
-            sleep 6; box
-          done
+          box
+          echo "=== xcode-select --install"; env -i "${vars[@]}" /usr/bin/xcode-select --install 2>&1 || echo "exit $?"
+          sleep 8; box
           echo "=== tools back"
           if [[ -e $hide/CommandLineTools ]]; then sudo mv "$hide/CommandLineTools" /Library/Developer/; fi
           env -i "${vars[@]}" git --version || true
