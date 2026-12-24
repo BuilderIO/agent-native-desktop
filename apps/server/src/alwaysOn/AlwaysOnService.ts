@@ -401,6 +401,27 @@ const make = Effect.gen(function* () {
     Effect.catch((error) => Effect.logWarning("always-on welcome did not run", error)),
   );
 
+  /**
+   * Moves a chat from the earlier full-access default to the current one, once. The command's
+   * receipt marks the chat as done, so every mode the person picks afterwards stays.
+   */
+  const applyDefaultRuntimeMode = Effect.fn("AlwaysOnService.applyDefaultRuntimeMode")(
+    function* (threadId: ThreadId) {
+      const commandId = CommandId.make(`always-on-default-runtime-mode:${threadId}`);
+      if (yield* threads.hasReceipt(commandId)) return;
+      const shell = yield* threads.getThreadShell(threadId);
+      if (shell === null) return;
+      yield* threads.dispatch({
+        type: "thread.runtime-mode.set",
+        threadId,
+        commandId,
+        runtimeMode:
+          shell.runtimeMode === "full-access" ? ALWAYS_ON_RUNTIME_MODE : shell.runtimeMode,
+      });
+    },
+    Effect.catch((error) => Effect.logWarning("always-on default mode not applied yet", error)),
+  );
+
   const ensureBotLocked = Effect.fn("AlwaysOnService.ensureBot")(function* (id: AlwaysOnBotId) {
     const bot = yield* store.getBot(id);
     if (bot === null) return yield* failure("That bot no longer exists.", { botId: id });
@@ -426,21 +447,8 @@ const make = Effect.gen(function* () {
             ),
           );
       }
-      if (bound.isDefault && shell !== null && shell.runtimeMode !== ALWAYS_ON_RUNTIME_MODE) {
-        yield* threads
-          .dispatch({
-            type: "thread.runtime-mode.set",
-            threadId,
-            commandId: CommandId.make(`always-on-runtime-mode:${yield* random.uuidV4()}`),
-            runtimeMode: ALWAYS_ON_RUNTIME_MODE,
-          })
-          .pipe(
-            Effect.mapError((cause) =>
-              failure("Could not update the Agent's chat permissions.", { cause }),
-            ),
-          );
-      }
     }
+    if (bound.threadId !== null) yield* applyDefaultRuntimeMode(bound.threadId);
     const synced = yield* syncWakes(bound);
     yield* notify;
     if (firstOpen && synced.isDefault) yield* welcome(synced);
@@ -1085,6 +1093,11 @@ const make = Effect.gen(function* () {
   // Seeds the Assistant, opens its thread and schedules its wakes without waiting for a visit to
   // the tab, then follows Labs changes. A failure is logged and retried at the next change.
   const startup = Effect.gen(function* () {
+    for (const bot of yield* store.listBots) {
+      if (bot.threadId !== null) {
+        yield* lifecycle.withPermit(applyDefaultRuntimeMode(bot.threadId));
+      }
+    }
     const current = yield* getSettings;
     if (current.alwaysOnAgentEnabled) {
       yield* ensureDefaultBot;

@@ -10,6 +10,7 @@ import {
   ServerProvider,
   TextGenerationError,
   type ProactiveCard,
+  type RuntimeMode,
   ThreadId,
 } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
@@ -47,8 +48,10 @@ const card = (prompt: string): ProactiveCard => ({
   actions: [{ label: "Prepare agenda", prompt }],
 });
 
-it.effect("creates the default assistant on the first settings change that enables it", () =>
+it.effect("creates the default assistant when enabled and applies its default mode once", () =>
   Effect.gen(function* () {
+    const mode = yield* Ref.make<RuntimeMode>("full-access");
+    const receipts = new Set<string>();
     const settings = yield* Ref.make(DEFAULT_SERVER_SETTINGS);
     const enabled = yield* Deferred.make<typeof DEFAULT_SERVER_SETTINGS>();
     const dependencies = Layer.mergeAll(
@@ -58,7 +61,18 @@ it.effect("creates the default assistant on the first settings change that enabl
         getSettings: Ref.get(settings),
         streamChanges: Stream.fromEffect(Deferred.await(enabled)),
       }),
-      Layer.mock(ThreadManagement.ThreadManagementService)({}),
+      Layer.mock(ThreadManagement.ThreadManagementService)({
+        getThreadShell: () =>
+          Ref.get(mode).pipe(Effect.map((runtimeMode) => ({ ...shell, runtimeMode }))),
+        hasReceipt: (id) => Effect.sync(() => receipts.has(id)),
+        dispatch: (command) =>
+          command.type === "thread.runtime-mode.set"
+            ? Ref.set(mode, command.runtimeMode).pipe(
+                Effect.tap(() => Effect.sync(() => receipts.add(command.commandId))),
+                Effect.as({} as never),
+              )
+            : Effect.die(command.type),
+      }),
       Layer.mock(ThreadLaunch.ThreadLaunchService)({}),
       Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({
         namedProjectsRoot: "/unused",
@@ -87,6 +101,19 @@ it.effect("creates the default assistant on the first settings change that enabl
         state._tag === "Some" ? state.value.bots[0]?.id : null,
         ALWAYS_ON_DEFAULT_BOT_ID,
       );
+
+      const store = yield* AlwaysOnStore;
+      yield* store.saveBot({
+        ...defaultAgentBot(DateTime.formatIso(DateTime.makeUnsafe(NOW))),
+        wakes: [],
+        threadId: THREAD,
+        projectId: shell.projectId,
+      });
+      yield* assistant.ensureBot(ALWAYS_ON_DEFAULT_BOT_ID);
+      assert.strictEqual(yield* Ref.get(mode), "auto");
+      yield* Ref.set(mode, "full-access");
+      yield* assistant.ensureBot(ALWAYS_ON_DEFAULT_BOT_ID);
+      assert.strictEqual(yield* Ref.get(mode), "full-access");
     }).pipe(
       Effect.provide(
         layer.pipe(
