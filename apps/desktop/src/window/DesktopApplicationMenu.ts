@@ -206,9 +206,21 @@ const checkForUpdatesFromMenu = Effect.gen(function* () {
         download = yield* updates.download;
       }
       if (!download.accepted) {
+        // The check that ran while the first dialog was open may have moved the update on.
+        const refused = download.state;
         yield* electronDialog.showMessageBox({
           type: "info",
-          message: m(msg("An update is already in progress.")),
+          ...(refused.status === "up-to-date" ? { title: m(msg("You're up to date!")) } : {}),
+          message:
+            refused.status === "up-to-date"
+              ? formatUpToDateMessage(environment.displayName, refused.currentVersion)
+              : refused.status === "checking" || refused.status === "downloading"
+                ? m(msg("An update is already in progress."))
+                : refused.status === "manual" && refused.availableVersion
+                  ? m(
+                      msg`Agent-Native ${{ version: refused.availableVersion }} is available, but this copy can't install it automatically.`,
+                    )
+                  : (refused.message ?? m(msg("The update could not be started."))),
           buttons: [m(msg("OK"))],
         });
       }

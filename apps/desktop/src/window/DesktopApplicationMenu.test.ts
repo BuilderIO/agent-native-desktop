@@ -586,4 +586,37 @@ describe("DesktopApplicationMenu", () => {
       assert.include(shown[1] ?? "", "already in progress");
     }),
   );
+
+  it.effect("says up to date when the running check withdrew the offer", () =>
+    Effect.gen(function* () {
+      const shown: string[] = [];
+      const offered: DesktopUpdateState = {
+        ...createInitialDesktopUpdateState(
+          "0.1.5",
+          { hostArch: "arm64", appArch: "arm64", runningUnderArm64Translation: false },
+          "latest",
+        ),
+        enabled: true,
+        status: "available",
+        availableVersion: "0.1.7",
+      };
+      const withdrawn: DesktopUpdateState = {
+        ...offered,
+        status: "up-to-date",
+        availableVersion: null,
+      };
+      yield* checkForUpdatesFromMacMenu(
+        offered,
+        false,
+        (options) => {
+          shown.push(options.message);
+          return 0;
+        },
+        Effect.succeed({ accepted: false, completed: false, state: withdrawn }),
+      );
+      assert.equal(shown.length, 2);
+      assert.include(shown[1] ?? "", "newest version");
+      assert.notInclude(shown[1] ?? "", "already in progress");
+    }),
+  );
 });

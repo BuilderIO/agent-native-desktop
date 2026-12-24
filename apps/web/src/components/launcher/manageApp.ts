@@ -8,7 +8,11 @@ import {
 import { msg } from "gt-react";
 import { m } from "~/i18n/messages";
 import { readThreadShells } from "~/state/entities";
-import { hasDesktopUpdateOffer, resolveDesktopUpdateButtonAction } from "../desktopUpdate.logic";
+import {
+  getDesktopUpdateReleaseHistoryUrl,
+  hasDesktopUpdateOffer,
+  resolveDesktopUpdateButtonAction,
+} from "../desktopUpdate.logic";
 import {
   confirmInstallWhileWorking,
   downloadLocalUpdate,
@@ -341,13 +345,16 @@ async function desktop({ action }: Request): Promise<Result> {
   const read = async (checkedState?: Awaited<ReturnType<typeof bridge.getUpdateState>>) => {
     const state = checkedState ?? (await bridge.getUpdateState());
     const snapshot = describe(state);
-    const message = !state.enabled
-      ? (state.message ?? say.desktopOff)
-      : snapshot.updateReady
-        ? `Desktop ${state.downloadedVersion} is downloaded and ready (updateReady). Use action update to restart into it.`
-        : snapshot.updateAvailable
-          ? `Desktop ${state.availableVersion} is available. Use action update to download and install it.`
-          : say.desktopCurrent;
+    const message =
+      state.status === "manual" && state.availableVersion
+        ? `Desktop ${state.availableVersion} is available, but this copy can't install updates itself. Download it from ${getDesktopUpdateReleaseHistoryUrl()}.`
+        : !state.enabled
+          ? (state.message ?? say.desktopOff)
+          : snapshot.updateReady
+            ? `Desktop ${state.downloadedVersion} is downloaded and ready (updateReady). Use action update to restart into it.`
+            : snapshot.updateAvailable
+              ? `Desktop ${state.availableVersion} is available. Use action update to download and install it.`
+              : say.desktopCurrent;
     return { state, snapshot, message };
   };
   const check = action === "check" ? await bridge.checkForUpdate() : undefined;
