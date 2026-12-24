@@ -1,10 +1,9 @@
 import { artcraftCatalog } from "@agent-native/shell/artcraftCatalog";
 
-// Serialized into the offline guest. A newer LightCraft rewrites the library in its own format as
-// it opens, an older one can't read that, and in a browser LightCraft keeps no copy. Its first
-// storage call comes after it has locked the library to this page and before it reads anything, so
-// that call waits here until the library files are copied. Photos are stored by content and never
-// rewritten, so they need no copy. Without a verified copy the library stays closed and unchanged.
+// Serialized into the offline guest. A newer LightCraft rewrites the library in a format older ones
+// can't read. Its first storage call comes before it reads anything, so that call waits here until
+// the library files are copied. Photos are never rewritten, so they need no copy. Without a verified
+// copy the library stays closed and unchanged.
 function installLibraryCopy(version: string) {
   const storage = navigator.storage;
   if (!storage?.getDirectory) return;
@@ -58,6 +57,7 @@ function installLibraryCopy(version: string) {
     let copy: string | undefined;
     if (files.some(([name]) => name.startsWith("catalog."))) {
       // LightCraft accepts this name in "active-library", which is how a copy is put back.
+      // oxlint-disable-next-line effecttsgo/global-date -- Serialized into the guest, which has no Effect clock.
       copy = `library-before-${version.replaceAll(/[^A-Za-z0-9]/g, "-")}-${Date.now()}`;
       try {
         const folder = await root.getDirectoryHandle(copy, { create: true });
@@ -77,6 +77,7 @@ function installLibraryCopy(version: string) {
     try {
       await ready;
     } catch (error) {
+      // oxlint-disable-next-line effecttsgo/global-console -- The guest page has no other log.
       console.error("LightCraft library copy failed:", error);
       const status = document.getElementById("lightcraft_loading");
       if (status) {
