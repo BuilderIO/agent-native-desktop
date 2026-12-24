@@ -299,7 +299,7 @@ it("queues another T3 Get while the first is building and retries only the faile
   await act(() => {
     window.dispatchEvent(new Event("launcher-mods-changed"));
   });
-  expect(screen.getByRole("alert").query()).toBeNull();
+  await expect.element(screen.getByText("Free space and retry.")).toBeVisible();
   await button("Get Short titles").click();
   await vi.waitFor(() =>
     expect(
@@ -751,7 +751,7 @@ it("shows a single Code window ring through Get, failure, retry and success", as
   await act(() => {
     window.dispatchEvent(new Event("launcher-mods-changed"));
   });
-  expect(screen.getByRole("alert").query()).toBeNull();
+  await expect.element(screen.getByText("Free space and retry.")).toBeVisible();
   await expect.element(screen.getByRole("progressbar")).not.toBeInTheDocument();
   await button("Get Code window").click();
   await expect.element(pending).toBeVisible();
