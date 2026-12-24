@@ -136,6 +136,8 @@ export const Addresses = Context.Reference<Effect.Effect<ReadonlySet<string>>>(
       const interfaces = Object.values(NodeOS.networkInterfaces())
         .flat()
         .flatMap((entry) => (entry ? [entry.address] : []));
+      // A Mac's own name ends in .local. Looking that up asks for local network access, and adds no address.
+      if ((yield* Platform) === "darwin") return new Set(interfaces);
       const hostname = NodeOS.hostname();
       const resolved = yield* Effect.tryPromise({
         try: () => NodeDns.promises.lookup(hostname, { all: true }),

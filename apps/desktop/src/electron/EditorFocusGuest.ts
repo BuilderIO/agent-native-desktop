@@ -1,27 +1,32 @@
 import { artcraftCatalog } from "@agent-native/shell/artcraftCatalog";
 
-// Serialized into the offline guest. An egui editor calls focus() on its canvas as it starts, and
-// Chromium lets a hidden frame's script take focus from the visible frame. A frame that has no size,
-// is not painted (display, visibility or opacity) or has not yet reported itself shown keeps its
-// focus() calls to itself; a person's later click or key still focuses it.
+// Serialized into the offline guest. egui focuses its canvas once, as it starts, and Chromium lets
+// even a hidden frame take the keyboard that way. So focus() waits until the frame is painted and
+// the shell or a click has given it the keyboard. The shell doesn't while someone types in the chat.
 function installFocusGuard() {
   if (window.parent === window) return;
   let seen = false;
-  const hidden = () => !window.innerWidth || !window.innerHeight || !seen;
+  let held: { element: HTMLElement; options: FocusOptions | undefined } | undefined;
   const focus = HTMLElement.prototype.focus;
+  const release = () => {
+    if (!held || !seen || !window.innerWidth || !window.innerHeight || !document.hasFocus()) return;
+    const { element, options } = held;
+    held = undefined;
+    focus.call(element, options);
+  };
   HTMLElement.prototype.focus = function (this: HTMLElement, options?: FocusOptions) {
-    if (!hidden()) focus.call(this, options);
+    held = { element: this, options };
+    release();
   };
-  const own = window.focus;
-  window.focus = function () {
-    if (!hidden()) own.call(window);
-  };
+  window.focus = () => {};
+  window.addEventListener("focus", release);
   // Version 2 of the observer also reports a frame that is hidden, transparent or covered.
-  const options = { trackVisibility: true, delay: 100 } as IntersectionObserverInit;
+  const observe = { trackVisibility: true, delay: 100 } as IntersectionObserverInit;
   new IntersectionObserver((entries) => {
     const entry = entries[entries.length - 1] as { isIntersecting: boolean; isVisible?: boolean };
     seen = !!entry?.isIntersecting && !!entry.isVisible;
-  }, options).observe(document.documentElement);
+    release();
+  }, observe).observe(document.documentElement);
 }
 
 const guarded = new Set(["deckcraft", "gridcraft", "pdfcraft"]);

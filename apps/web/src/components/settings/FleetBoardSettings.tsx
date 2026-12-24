@@ -95,7 +95,7 @@ export function FleetBoardSettings({
   };
 
   const handleTogglePreference = async (
-    key: "shareActiveWorktreePaths" | "sharePullRequestActivity",
+    key: "shareActiveWorktreePaths" | "sharePullRequestActivity" | "allowMessages",
     value: boolean,
   ) => {
     setBusyAction("prefs");
@@ -106,7 +106,7 @@ export function FleetBoardSettings({
     setBusyAction(null);
     if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
       failureToast(
-        "Could not update Fleet Board sharing",
+        "Could not update Fleet Board settings",
         String(squashAtomCommandFailure(result)),
       );
     }
@@ -254,6 +254,14 @@ export function FleetBoardSettings({
               onCheckedChange={(checked) =>
                 void handleTogglePreference("sharePullRequestActivity", checked)
               }
+            />
+          </SettingsRow>
+          <SettingsRow title="Let this board message my agents">
+            <Switch
+              aria-label="Let this board message my agents"
+              checked={status.preferences.messagesAllowedSince !== null}
+              disabled={!canUpdatePreferences || busyAction !== null}
+              onCheckedChange={(checked) => void handleTogglePreference("allowMessages", checked)}
             />
           </SettingsRow>
         </>
