@@ -753,24 +753,14 @@ const pluralize = (count: number, singular: string, plural = `${singular}s`) =>
 function summarizeCanvasShapeCounts(elements: ReadonlyArray<unknown>): string {
   const counts = new Map<string, number>();
   let frames = 0;
-  const frameNames: string[] = [];
-  const itemNames: string[] = [];
   for (const item of elements) {
     if (typeof item !== "object" || item === null) continue;
     const record = item as Record<string, unknown>;
     const type = typeof record.type === "string" ? record.type.toLowerCase() : "";
-    const label =
-      typeof record.name === "string" && record.name.trim()
-        ? shortText(record.name, 40)
-        : typeof record.text === "string" && record.text.trim()
-          ? shortText(record.text, 40)
-          : "";
     if (type === "frame") {
       frames++;
-      if (label && frameNames.length < 3 && !frameNames.includes(label)) frameNames.push(label);
       continue;
     }
-    if (label && itemNames.length < 3 && !itemNames.includes(label)) itemNames.push(label);
     const kind =
       type === "ellipse" && record.width !== undefined && record.width === record.height
         ? "circle"
@@ -788,14 +778,12 @@ function summarizeCanvasShapeCounts(elements: ReadonlyArray<unknown>): string {
     kind === "text" ? pluralize(count, "text item") : pluralize(count, kind),
   );
   if (frames > 0) {
-    const names = frameNames.length ? ` (${frameNames.join(", ")})` : "";
     const withShapes = shapeParts.length ? ` with ${shapeParts.join(", ")}` : "";
-    return `Create ${pluralize(frames, "frame")}${names}${withShapes} in the open app.`;
+    return `Create ${pluralize(frames, "frame")}${withShapes} in the open app.`;
   }
   const total = Array.from(counts.values()).reduce((sum, n) => sum + n, 0);
   const breakdown = shapeParts.length ? ` (${shapeParts.join(", ")})` : "";
-  const sample = itemNames.length ? `: ${itemNames.join(", ")}` : "";
-  return `Add ${pluralize(total || elements.length, "editable object")}${breakdown} to the canvas${sample}.`;
+  return `Add ${pluralize(total || elements.length, "editable object")}${breakdown} to the canvas.`;
 }
 
 export function summarizeAgentNativeToolCall(toolName: string, input: unknown): string | null {
@@ -814,8 +802,7 @@ export function summarizeAgentNativeToolCall(toolName: string, input: unknown): 
     }
     case "agent_native_edit_selection": {
       const changes: string[] = [];
-      if (typeof record.name === "string" && record.name.trim())
-        changes.push(`rename to "${shortText(record.name, 50)}"`);
+      if (typeof record.name === "string" && record.name.trim()) changes.push("rename");
       if (typeof record.fill === "string" && record.fill.trim())
         changes.push(`fill ${shortText(record.fill, 30)}`);
       if (typeof record.opacity === "number" && Number.isFinite(record.opacity))
@@ -840,10 +827,8 @@ export function summarizeAgentNativeToolCall(toolName: string, input: unknown): 
       const described = describeAppTool("agent_native_app_call", record, undefined, "running");
       return described?.title ?? null;
     }
-    case "agent_native_app_open": {
-      const described = describeAppTool("agent_native_app_open", record, undefined, "running");
-      return described?.title ?? "Open an app.";
-    }
+    case "agent_native_app_open":
+      return callQuestion(canonical, record, plainNames);
     case "agent_native_app_pin_to_dock":
     case "agent_native_app_get": {
       const app =
@@ -868,11 +853,8 @@ export function summarizeAgentNativeToolCall(toolName: string, input: unknown): 
     }
     case "agent_native_app_verify_import":
       return "Verify the imported local app preview.";
-    case "agent_native_app_open_recent": {
-      const query =
-        typeof record.query === "string" && record.query.trim() ? shortText(record.query, 60) : "";
-      return query ? `Open recent item "${query}".` : "Open a recent item.";
-    }
+    case "agent_native_app_open_recent":
+      return "Open a recent item.";
     case "agent_native_manage_app": {
       if (record.target === "personal") {
         const app = typeof record.app === "string" ? shortText(record.app, 80) : "the app";
@@ -933,6 +915,144 @@ export function summarizeAgentNativeToolCall(toolName: string, input: unknown): 
   }
 }
 
+/** Turns ids in a call into the names a person knows. */
+interface CallNames {
+  readonly app: (id: string) => string;
+  readonly mods: (app: string | undefined, ids: readonly string[]) => string;
+}
+const plainNames: CallNames = {
+  app: (id) =>
+    (/^[\w.:-]{1,40}$/.test(id) &&
+      describeAppTool("agent_native_app_open", { app: id })?.appName) ||
+    "another app",
+  mods: (_app, ids) => pluralize(ids.length, "mod"),
+};
+
+type Words = (app: string, call: { readonly mods: string; readonly action: unknown }) => string;
+
+/**
+ * The only calls that get our own words, each with every argument it may have. A sentence that
+ * leaves something out could make a call sound harmless, so any other call or argument gets
+ * `plainCall`. Before adding one, check that its sentence says all the call can do.
+ */
+const KNOWN_CALLS = new Map<string, { readonly args: readonly string[]; readonly say: Words }>([
+  ["agent_native_apps", { args: [], say: () => "List your apps" }],
+  ["agent_native_screenshot", { args: [], say: () => "Take a picture of the open app" }],
+  ["agent_native_app_open", { args: ["app"], say: (app) => `Open ${app}` }],
+  [
+    "agent_native_app_get",
+    {
+      args: ["app", "action"],
+      say: (app, { action }) => `${action === "open" ? "Open" : "Install"} ${app}`,
+    },
+  ],
+  ["agent_native_app_pin_to_dock", { args: ["app"], say: (app) => `Pin ${app} to the Dock` }],
+  ["app_get_state", { args: ["app"], say: (app) => `Check ${app}` }],
+  ["app_list_mods", { args: ["app"], say: (app) => `List the mods for ${app}` }],
+  [
+    "app_install_mod",
+    { args: ["app", "mods"], say: (app, { mods }) => `Install ${mods} in ${app}` },
+  ],
+  [
+    "app_remove_mod",
+    { args: ["app", "mods"], say: (app, { mods }) => `Remove ${mods} from ${app}` },
+  ],
+  ["app_rebuild_and_reload", { args: ["app"], say: (app) => `Rebuild and reload ${app}` }],
+]);
+
+/** True of every call to these tools, so it may stand before a call's arguments are known. */
+const EARLY_QUESTIONS = new Map([
+  ["agent_native_app_get", "Get or open an app"],
+  ["app_install_mod", "Install a mod"],
+  ["app_remove_mod", "Remove a mod"],
+]);
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+// Any other word could be something private.
+const OPERATIONS: ReadonlySet<unknown> = new Set(
+  (
+    "get list read search status check open close focus preview create add update edit set rename " +
+    "move copy restore install send reply forward share publish invite accept decline delete remove trash archive cancel uninstall"
+  ).split(" "),
+);
+
+/** A tool's own name and what it is told to do. Never what someone wrote. */
+function plainCall(tool: string, input: unknown): string {
+  const call = isRecord(input) ? input : {};
+  const connected = tool === "agent_native_app_call";
+  const args = !connected ? call : isRecord(call.arguments) ? call.arguments : {};
+  const name =
+    connected && typeof call.tool === "string" && /^[\w.-]{1,80}$/.test(call.tool)
+      ? call.tool
+      : tool;
+  const app =
+    connected && typeof call.app === "string" && /^[\w.:-]{1,80}$/.test(call.app)
+      ? `${call.app} · `
+      : "";
+  // All of them, so one that sounds harmless cannot hide another.
+  const operations = new Set(
+    [
+      args.operation,
+      isRecord(args.operation) ? args.operation.type : undefined,
+      args.action,
+      connected ? args.type : undefined,
+    ].filter((operation) => OPERATIONS.has(operation)),
+  );
+  const operation = [...operations].join(", ");
+  return `${app}${name}${operation ? `: ${operation}` : ""}`;
+}
+
+function callQuestion(tool: string, input: unknown, names: CallNames): string {
+  if (input === undefined) return EARLY_QUESTIONS.get(tool) ?? tool;
+  const known = KNOWN_CALLS.get(tool);
+  if (!known || !isRecord(input)) return plainCall(tool, input);
+  const { app, mods, action } = input;
+  const takes = (name: string) => known.args.includes(name);
+  if (
+    !Object.keys(input).every(takes) ||
+    (app !== undefined && (typeof app !== "string" || !app)) ||
+    (takes("action") && action !== "get" && action !== "open") ||
+    (takes("mods") &&
+      !(Array.isArray(mods) && mods.length > 0 && mods.every((mod) => typeof mod === "string")))
+  )
+    return plainCall(tool, input);
+  return known.say(app === undefined ? "this app" : names.app(app), {
+    mods: takes("mods") ? names.mods(app, mods as string[]) : "",
+    action,
+  });
+}
+
+const MAX_DETAIL_TEXT = 500;
+const MAX_DETAILS = 4_000;
+
+/** The call's arguments, for Show details only. Long text is shortened and says so. */
+export function questionDetails(input: unknown): string {
+  const details =
+    JSON.stringify(input, (_key, value: unknown) =>
+      typeof value === "string" && value.length > MAX_DETAIL_TEXT
+        ? `${value.slice(0, MAX_DETAIL_TEXT)}… (${value.length - MAX_DETAIL_TEXT} more characters)`
+        : value,
+    ) ?? "";
+  return details.length > MAX_DETAILS ? `${details.slice(0, MAX_DETAILS)}…` : details;
+}
+
+// A connected app's arguments can hold private messages, and a publish call holds the one-time
+// confirmation from Desktop's own button. Other tools can carry a pasted secret.
+const SHOWN_ARGUMENTS =
+  /^(?!agent_native_app_call$|app_open_publish_)(?:agent_native_|app_|custom_app_)/;
+
+/**
+ * What a question about one of our own tools says, then the exact arguments, which clients keep
+ * behind Show details. `tool` has no server prefix. Leave `input` out until the call has reported
+ * its final arguments.
+ */
+export function ownToolQuestion(tool: string, input?: unknown, names = plainNames): string {
+  const question = callQuestion(tool, input, names);
+  const details = isRecord(input) && SHOWN_ARGUMENTS.test(tool) ? questionDetails(input) : "{}";
+  return details === "{}" ? question : `${question}\n\n${details}`;
+}
+
 export interface ApprovalSummaryDetail {
   readonly summary: string;
   readonly rawDetail: string;
@@ -989,6 +1109,8 @@ export function splitApprovalSummaryDetail(
     const summary = summarizeAgentNativeToolCall(
       toolName,
       parsed ?? {
+        // Cut off, so there may be more to it than its first arguments.
+        incomplete: true,
         ...(extractTruncatedStringField(jsonPart, "app")
           ? { app: extractTruncatedStringField(jsonPart, "app") }
           : {}),

@@ -3,6 +3,7 @@ import {
   guestModListings,
   nativeToolListings,
 } from "@t3tools/shared/storeModListings";
+import { ownToolQuestion } from "@t3tools/shared/appActionApproval";
 import * as DateTime from "effect/DateTime";
 import { firstPartyAppName, T3_APP_ID, T3_APP_NAME } from "@agent-native/shell/appNames";
 import { DESKTOP_WORKSPACES, GUEST_STARTER_APPS } from "@agent-native/shell/appProfile";
@@ -106,40 +107,26 @@ function storeModTitle(appId: string, modId: string) {
 
 const MAX_NAMED_MODS = 3;
 
-/**
- * What an approval for this Apps & Mods call says: the app and mods by name, then the exact
- * arguments, which clients keep behind Show details. Undefined for any other tool.
- */
-export function describeStoreCall(tool: string, input: unknown): string | undefined {
-  if (typeof input !== "object" || input === null) return undefined;
-  const { app, action, mods } = input as Record<string, unknown>;
-  const appName =
-    typeof app === "string"
-      ? (storeSearchCatalog.find((entry) => entry.id === app)?.name ??
-        (/^[\w.-]{1,40}$/.test(app) ? app : "another app"))
-      : undefined;
-  let summary: string;
-  if (tool === "agent_native_app_get" && (action === "get" || action === "open") && appName) {
-    summary = `${action === "get" ? "Install" : "Open"} ${appName}`;
-  } else if (tool === "app_install_mod" && Array.isArray(mods) && mods.length > 0) {
+const storeNames = {
+  app: (id: string) =>
+    storeSearchCatalog.find((entry) => entry.id === id)?.name ??
+    (/^[\w.-]{1,40}$/.test(id) ? id : "another app"),
+  mods: (app: string | undefined, mods: readonly string[]) => {
     const named = mods
-      .flatMap((mod) =>
-        typeof app === "string" && typeof mod === "string" ? (storeModTitle(app, mod) ?? []) : [],
-      )
+      .flatMap((mod) => (app === undefined ? [] : (storeModTitle(app, mod) ?? [])))
       .slice(0, MAX_NAMED_MODS);
     const unnamed = mods.length - named.length;
     const other = named.length > 0 ? "other " : "";
-    const names = [
+    return new Intl.ListFormat("en", { type: "conjunction" }).format([
       ...named,
       ...(unnamed === 0 ? [] : [`${unnamed} ${other}${unnamed === 1 ? "mod" : "mods"}`]),
-    ];
-    const list = new Intl.ListFormat("en", { type: "conjunction" }).format(names);
-    summary = `Install ${list} in ${appName ?? "this app"}`;
-  } else {
-    return undefined;
-  }
-  return `${summary}\n\n${JSON.stringify(input).slice(0, 4_000)}`;
-}
+    ]);
+  },
+};
+
+/** `ownToolQuestion` with the names Apps & Mods shows. */
+export const describeStoreCall = (tool: string, input: unknown): string =>
+  ownToolQuestion(tool, input, storeNames);
 
 interface GitHubSearchResponse {
   readonly items?: ReadonlyArray<{

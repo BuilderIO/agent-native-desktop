@@ -2866,7 +2866,17 @@ it.layer(testLayer)("OpenCodeAdapter", (it) => {
           method: "message.part.delta",
           payload: { type: "message.part.delta", properties: { delta: secret } },
         });
-        assert.lengthOf(records, 1);
+        // What a question may show under Show details still stays out of the log.
+        yield* log({
+          direction: "incoming",
+          messageKind: "notification",
+          method: "message.part.updated",
+          payload: {
+            type: "message.part.updated",
+            properties: { part: { state: { input: { app: "mail", type: secret } } } },
+          },
+        });
+        assert.lengthOf(records, 2);
         const serialized = encodeJson(records);
         assert.notInclude(serialized, secret);
         for (const exp of [
@@ -3286,7 +3296,17 @@ describe("OpenCodeAdapterV2 fork behavior", () => {
 
   it.effect("renders app call details on matching OpenCode approval requests", () =>
     Effect.gen(function* () {
-      const { harness, thread, push } = yield* openHarness({ suffix: "app-approval" });
+      yield* setUserTools(ThreadId.make("thread-opencode-app-approval"), {});
+      const { harness, thread, push } = yield* openHarness({
+        suffix: "app-approval",
+        exitCode: Effect.never,
+        sdk: {
+          mcp: {
+            add: async () => ok({ "t3-code": { status: "connected" } }),
+            status: async () => ok({ "t3-code": {} }),
+          },
+        },
+      });
       const turn = yield* thread.startTurn("Check my calendar");
       const appCall = "t3-code_agent_native_app_call";
       yield* push(
@@ -3374,11 +3394,11 @@ describe("OpenCodeAdapterV2 fork behavior", () => {
             ? [event.turnItem.prompt]
             : [],
         );
-      const unavailable = "App call details unavailable\nOpenCode permission pattern: *";
+      const unavailable = "agent_native_app_call";
       assert.deepEqual(prompts, [
         unavailable,
         unavailable,
-        "Calendar · list-events\n2026-12-13T23:00:00Z to 2026-12-14T00:00:00Z\nNo connection specified\nOpenCode permission pattern: *",
+        "Calendar · list-events\n2026-12-13T23:00:00Z to 2026-12-14T00:00:00Z\nNo connection specified",
         "/outside/*",
       ]);
     }).pipe(Effect.scoped, Effect.provide(testLayer)),
@@ -3391,6 +3411,8 @@ describe("OpenCodeAdapterV2 fork behavior", () => {
     options: {
       interactionMode?: Policy["interactionMode"];
       mcpStatus?: string;
+      /** OpenCode never says which servers there are. */
+      serversUnknown?: boolean;
       /** OpenCode's first MCP answer waits for the person's own servers. */
       ownServers?: Promise<unknown>;
       onMcpCall?: (name: "add" | "status") => void;
@@ -3417,6 +3439,7 @@ describe("OpenCodeAdapterV2 fork behavior", () => {
           status: async () => {
             options.onMcpCall?.("status");
             await options.ownServers;
+            if (options.serversUnknown) throw new Error("unavailable");
             return ok({ "t3-code": {}, docs: {} });
           },
         },
@@ -3644,6 +3667,146 @@ describe("OpenCodeAdapterV2 fork behavior", () => {
         { requestID: "list", reply: "once" },
       ]);
       assert.equal(approvals()[0]?.prompt, "Install a mod");
+    }).pipe(Effect.scoped, Effect.provide(testLayer)),
+  );
+
+  it.effect("says what one of our own tools wants before and after its arguments arrive", () =>
+    Effect.gen(function* () {
+      yield* setUserTools(ThreadId.make("thread-opencode-own-tool-questions"), {});
+      const { harness, thread, push } = yield* openHarness({
+        suffix: "own-tool-questions",
+        exitCode: Effect.never,
+        sdk: {
+          mcp: {
+            add: async () => ok({ "t3-code": { status: "connected" } }),
+            status: async () => ok({ "t3-code": {}, docs: {} }),
+          },
+        },
+      });
+      yield* thread.startTurn("Tidy up");
+      const remove = "t3-code_app_remove_mod";
+      const send = "t3-code_t3_thread_send";
+      yield* push(
+        installPart("remove", remove, null),
+        askTool("remove", remove),
+        installPart("send", send, null),
+        askTool("send", send),
+        installPart("send", send, { threadId: "one", message: "private words" }),
+        installPart("reply", "t3-code_agent_native_app_open", {
+          app: "mail",
+          navigate: { threadId: "one", compose: "reply", body: "private words" },
+        }),
+        askTool("reply", "t3-code_agent_native_app_open"),
+        installPart("docs", "docs_app_remove_mod", null),
+        askTool("docs", "docs_app_remove_mod"),
+        ev.compacted(),
+      );
+      yield* harness.awaitEventOf("turn_item.updated", (e) => e.turnItem.type === "compaction");
+      const prompts = harness
+        .events()
+        .flatMap((event) =>
+          event.type === "turn_item.updated" && event.turnItem.type === "approval_request"
+            ? [event.turnItem.prompt]
+            : [],
+        );
+      // Another server's tool never borrows our words.
+      assert.deepEqual(
+        [...new Set(prompts.map((prompt) => prompt?.split("\n")[0]))],
+        ["Remove a mod", "t3_thread_send", "agent_native_app_open", "docs_app_remove_mod"],
+      );
+    }).pipe(Effect.scoped, Effect.provide(testLayer)),
+  );
+
+  // Server "t3-code_app" with the tool "remove_mod" has the same full name as our own tool.
+  it.effect.each([
+    [
+      "OpenCode is not ours to add a server to",
+      async () => ok({ "t3-code": {} }),
+      ["t3-code_app_remove_mod", "t3-code_agent_native_app_call"],
+    ],
+    [
+      "another server could own it",
+      async () => ok({ "t3-code": {}, "t3-code_app": {} }),
+      // Only our server can own the second one.
+      ["t3-code_app_remove_mod", "mail · send-email"],
+    ],
+    [
+      "the servers are unknown",
+      async () => Promise.reject(new Error("unavailable")),
+      ["t3-code_app_remove_mod", "t3-code_agent_native_app_call"],
+    ],
+  ] as const)("shows the plain tool name when %s", ([name, status, expected]) =>
+    Effect.gen(function* () {
+      const suffix = `unclear-owner-${name.split(" ")[0]}`;
+      yield* setUserTools(ThreadId.make(`thread-opencode-${suffix}`), {});
+      const { harness, thread, push } = yield* openHarness({
+        suffix,
+        ...(name !== "OpenCode is not ours to add a server to" && { exitCode: Effect.never }),
+        sdk: {
+          mcp: { add: async () => ok({ "t3-code": { status: "connected" } }), status },
+        },
+      });
+      yield* thread.startTurn("Tidy up");
+      const remove = "t3-code_app_remove_mod";
+      const call = "t3-code_agent_native_app_call";
+      yield* push(
+        installPart("remove", remove, null),
+        askTool("remove", remove),
+        installPart("remove", remove, { app: "photocraft", mods: ["one"] }),
+        installPart("call", call, { app: "mail", tool: "send-email" }),
+        askTool("call", call),
+        ev.compacted(),
+      );
+      yield* harness.awaitEventOf("turn_item.updated", (e) => e.turnItem.type === "compaction");
+      const prompts = harness
+        .events()
+        .flatMap((event) =>
+          event.type === "turn_item.updated" && event.turnItem.type === "approval_request"
+            ? [event.turnItem.prompt]
+            : [],
+        );
+      assert.deepEqual([...new Set(prompts)], [...expected]);
+    }).pipe(Effect.scoped, Effect.provide(testLayer)),
+  );
+
+  it.effect.each([
+    ["it is clearly ours", {}, ["Remove a mod", "Named app_remove_mod"]],
+    ["the servers are unknown", { serversUnknown: true }, undefined],
+    ["our server is not connected", { mcpStatus: "failed" }, undefined],
+  ] as const)("allows a call only once its arguments are there when %s", ([name, options, ours]) =>
+    Effect.gen(function* () {
+      const { harness, push, pushAll, replies, approvals } = yield* openInstallTurn(
+        `early-allow-${name.split(" ")[1]}`,
+        options,
+      );
+      const remove = "t3-code_app_remove_mod";
+      yield* push(installPart("late", remove, null), askTool("late", remove));
+      const late = (yield* harness.awaitRequest()).id;
+      const choices = () =>
+        harness
+          .events()
+          .flatMap((event) =>
+            event.type === "turn_item.updated" && event.turnItem.type === "approval_request"
+              ? [event.turnItem.options?.map(({ decision }) => decision)]
+              : [],
+          );
+      assert.deepEqual(choices(), [["cancel", "decline"]]);
+      for (const decision of ["accept", "acceptForSession"] as const) {
+        const refused = yield* harness.session
+          .respondToRuntimeRequest({ requestId: late, decision })
+          .pipe(Effect.result);
+        assert.equal(refused._tag, "Failure");
+      }
+      assert.deepEqual(replies, []);
+      yield* pushAll(installPart("late", remove, CHOSEN));
+      assert.deepEqual(choices(), [["cancel", "decline"], undefined]);
+      // Without a clear owner the plain name stays. Only the wait is the same.
+      assert.deepEqual(
+        approvals().map(({ prompt }) => prompt?.split("\n")[0]),
+        [...(ours ?? [remove, remove])],
+      );
+      yield* harness.session.respondToRuntimeRequest({ requestId: late, decision: "accept" });
+      assert.deepEqual(replies, [{ requestID: "late", reply: "once" }]);
     }).pipe(Effect.scoped, Effect.provide(testLayer)),
   );
 
