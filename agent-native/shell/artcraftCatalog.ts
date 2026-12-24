@@ -103,9 +103,9 @@ export const artcraftCatalog: readonly ArtcraftApp[] = [
     source: "https://github.com/storytold/lightcraft",
     url: "",
     web: {
-      version: "0.22.0",
-      url: "https://github.com/storytold/lightcraft/releases/download/v0.22.0/lightcraft-web-0.22.0.zip",
-      sha256: "396e1bc37c89a9066aa11ecc7362aea3842fd9c4cb85c9f8d6e1f2143cd23d28",
+      version: "0.23.0",
+      url: "https://github.com/storytold/lightcraft/releases/download/v0.23.0/lightcraft-web-0.23.0.zip",
+      sha256: "faacfa9880e271130ddb2fa7f732a0fa5c9a10ce9cabe1b9aa8b193b4e60ed27",
       matchTheme: true,
     },
   },

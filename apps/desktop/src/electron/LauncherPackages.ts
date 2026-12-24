@@ -25,6 +25,7 @@ import { editorStylesScript } from "./EditorStylesGuest.ts";
 import { editorAgentScript } from "./EditorAgentGuest.ts";
 import { editorDirtyScript } from "./EditorDirtyGuest.ts";
 import { editorFocusScript } from "./EditorFocusGuest.ts";
+import { editorLibraryScript, libraryRestoreBlocked } from "./EditorLibraryGuest.ts";
 import { editorDialogsScript } from "./EditorDialogsGuest.ts";
 import { editorThemeScript } from "./EditorThemeGuest.ts";
 import { noteFilesScript } from "./NoteFilesGuest.ts";
@@ -810,10 +811,9 @@ export function createLauncherPackages(
         : undefined;
     const rollbackBlockedReason =
       previous &&
-      inspected?.rollbackBlockedReason &&
-      inspected.rollbackBlockedReason.trim().length > 0
-        ? inspected.rollbackBlockedReason
-        : undefined;
+      (libraryRestoreBlocked(id, active.version, previous.version) ||
+        inspected?.rollbackBlockedReason?.trim() ||
+        undefined);
     return {
       version: active.version,
       ...(previous ? { previousVersion: previous.version } : {}),
@@ -1036,6 +1036,11 @@ export function createLauncherPackages(
           if (!wasMounted && current) current.zip.close();
           throw new Error("No previous package version available to roll back.");
         }
+        const blocked = libraryRestoreBlocked(id, current.version, target.version);
+        if (blocked) {
+          if (!wasMounted) current.zip.close();
+          throw new Error(blocked);
+        }
         const restored = await fromDisk(directory, target.sha256, {
           id,
           version: target.version,
@@ -1184,6 +1189,7 @@ export function createLauncherPackages(
         const script =
           (id === "notecraft" ? noteFilesScript(origin) : "") +
           (app ? editorFocusScript(url, app, origin) : "") +
+          (app ? editorLibraryScript(url, app, origin) : "") +
           editorStylesScript(origin) +
           framePaintScript(origin) +
           theme +
