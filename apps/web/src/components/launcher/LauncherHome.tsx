@@ -1544,10 +1544,11 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
       <PromoCard
         key={mod.key}
         palette={palette}
-        modBadge={modAppBadge(mod.appId)}
+        mod
+        badge={modAppBadge(mod.appId)}
         id={mod.id}
         name={mod.name}
-        pitch={mod.pitch}
+        pitch={mod.pitch ?? ""}
         image={mod.image}
         video={modVideo(mod.id)}
         cta={<T>View mod</T>}

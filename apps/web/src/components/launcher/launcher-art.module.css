@@ -41,68 +41,92 @@
   }
 }
 
-.cover {
-  background-image: linear-gradient(#f7f5f94d, #f7f5f94d), var(--promo-day);
+.tile {
   position: relative;
   isolation: isolate;
-  overflow: hidden;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  width: 100%;
+}
+.picture {
+  position: relative;
+  flex-shrink: 0;
+  border-radius: 14px 14px 0 0;
+}
+.cover {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: flex-start;
+  min-width: 0;
+  padding: 22px 20px 18px;
+  background-image: linear-gradient(#f7f5f94d, #f7f5f94d), var(--promo-day);
+  border-radius: 0 0 14px 14px;
+}
+.cover:first-child {
   border-radius: 14px;
 }
 :global(.dark) .cover {
   background-image: linear-gradient(#eae8f140, #eae8f140), var(--promo-night);
 }
-.promo {
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-  padding-block: calc(clamp(16px, 5cqw, 30px) / 2 + 13px);
-  padding-inline: 5% calc(57% + clamp(16px, 4cqw, 26px));
-  min-height: clamp(172px, 41cqw, 265px);
-}
 .feature {
   display: flex;
+  flex: 1;
   flex-direction: column;
+  align-items: flex-start;
   width: 100%;
+  cursor: pointer;
   text-align: start;
 }
-/* The action sits outside this button, so the button's hit area and focus ring cover the card. */
+/* The action sits outside this button, so the button's hit area and focus ring cover the tile. */
 .feature::after {
   content: "";
   position: absolute;
   inset: 0;
+  z-index: 10;
   border-radius: 14px;
 }
 .feature:focus-visible {
   outline: none;
 }
 .feature:focus-visible::after {
-  outline: 2px solid currentColor;
-  outline-offset: -4px;
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+.coverName,
+.coverPitch {
+  width: 100%;
 }
 .coverName {
   font-weight: 700;
-  letter-spacing: -0.04em;
-  font-size: clamp(18px, 5.6cqw, 34px);
+  letter-spacing: -0.035em;
+  font-size: clamp(18px, 4.6cqw, 28px);
   line-height: 1.12;
 }
 .coverPitch {
-  margin-top: 0.55em;
-  font-size: clamp(13px, 2.55cqw, 16px);
+  margin-block: 0.5em 14px;
+  font-size: 15px;
   font-weight: 450;
   line-height: 1.35;
   text-wrap: pretty;
 }
-.previewLink,
-.action {
-  align-self: flex-start;
-  margin-top: 16px;
+.previewLink {
+  margin-top: auto;
 }
-.action {
+.action,
+.modActions {
   position: relative;
-  z-index: 1;
+  z-index: 20;
   display: flex;
   align-items: center;
+  max-width: 100%;
+}
+.action {
   height: 30px;
+}
+.modActions {
+  gap: 6px;
 }
 .previewLink,
 .action > button,
@@ -122,43 +146,35 @@
 .action [data-store-action]:hover {
   background: white;
 }
-.screen {
-  position: absolute;
-  top: 50%;
-  transform: translateY(-50%);
-  inset-inline-end: 4%;
-  width: auto;
-  max-height: 90%;
-  max-width: 53%;
-  height: auto;
-  border-radius: 7px;
-  box-shadow:
-    0 9px 24px #0003,
-    0 0 0 1px #0001;
-}
-[data-mod] .screen {
-  width: 51%;
-  max-height: none;
-}
+/* Featured shows one app at a time, so the picture sits beside the text when there is room. */
 .hero {
   grid-auto-columns: 100%;
 }
-.hero .screen {
-  object-fit: cover;
-  object-position: top;
-  border-radius: 9px 9px 0 0;
+.hero > article {
+  align-items: center;
 }
-@container (width >= 390px) {
-  .hero .promo {
-    padding-inline-end: calc(60% + clamp(16px, 3cqw, 32px));
-    min-height: clamp(180px, 30cqw, 300px);
+@container (width >= 480px) {
+  .hero .tile {
+    flex-direction: row-reverse;
+    gap: 12px;
   }
-  .hero .screen {
-    top: 11%;
-    transform: none;
-    width: 56%;
-    max-width: none;
-    height: 89%;
+  .hero .picture {
+    align-self: center;
+    width: 62%;
+  }
+  .hero .picture,
+  .hero .cover {
+    border-radius: 14px;
+  }
+  .hero .cover {
+    justify-content: center;
+    padding: clamp(16px, 3cqw, 40px);
+  }
+  .hero .feature {
+    flex: none;
+  }
+  .hero .coverName {
+    font-size: clamp(20px, 3.4cqw, 40px);
   }
 }
 .appBadge {
@@ -177,110 +193,23 @@
   height: 100%;
   object-fit: contain;
 }
-/* Cards with inline actions need extra room for Get and progress.
-   A detail link fits beside artwork even in the narrower chat column. */
-@container (width < 390px) {
-  .promo:not([data-art]:has(.previewLink)) {
-    padding: 16px 16px 0;
-    min-height: 0;
-  }
-  .promo:not([data-art]:has(.previewLink)) .feature {
-    flex: 1;
-  }
-  .cover:has(.action) .coverName {
-    margin-inline-end: 4rem;
-
-    /* Reserve the action's height and its 3px offset before the pitch. */
-    min-height: 33px;
-  }
-  :where(.cover:not([data-art]:has(.previewLink))) .screen {
-    position: relative;
-    inset: auto;
-    transform: none;
-    max-height: none;
-    max-width: none;
-    width: 100%;
-    margin: 14px 0 16px;
-  }
-  .hero .coverPitch {
-    margin-bottom: 14px;
-  }
-  .hero .screen {
-    margin-block: auto 0;
-    aspect-ratio: 2 / 1;
-  }
-  .action [data-get-progress] {
-    flex-direction: row-reverse;
-  }
-  .cover:has([data-view-progress]) .coverName {
-    margin-inline-end: 6.5rem;
-  }
-  .action {
-    position: absolute;
-    top: 19px;
-    inset-inline-end: 12px;
-    margin-top: 0;
-  }
-  [data-mod] .previewLink {
-    margin-top: 12px;
-  }
-  .previewLink,
-  .action > button,
-  .action [data-store-action] {
-    font-size: 11px;
-    padding: 0 9px;
-  }
+.picture .appBadge {
+  bottom: -12px;
+  left: auto;
+  inset-inline-start: 16px;
+  height: 36px;
+  transform: none;
 }
 .orcaIcon {
   background: linear-gradient(135deg, #4085fc, #0b152b);
 }
-.cover[data-mod] {
-  flex: 1;
-  display: flex;
+.tile[data-mod] .cover {
   --contrast-muted-foreground: currentColor;
   --contrast-foreground: currentColor;
   --secondary: #ffffffeb;
   --contrast-secondary-foreground: var(--promo-ink);
   --background: #ffffffeb;
   --border: #0002;
-}
-.modFeature {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  /* Half-width 16:10 frame plus the app icon overhang on wide cards. */
-  min-height: max(clamp(206px, 44cqw, 265px), 35cqw + 16px);
-  width: 100%;
-  padding-block: 4.5%;
-  padding-inline: 5% calc(54% + clamp(16px, 4cqw, 26px));
-}
-.modFeature > img {
-  width: clamp(32px, 8cqw, 44px);
-  height: auto;
-  border-radius: 24%;
-  margin-bottom: 10px;
-}
-.modFeature > button {
-  width: 100%;
-  line-height: 1.1;
-}
-.modFeature .coverName {
-  display: block;
-  text-wrap: balance;
-  font-size: clamp(18px, 4.17cqw, 30px);
-}
-.modFeature .coverPitch {
-  width: 100%;
-}
-.modActions {
-  position: relative;
-  z-index: 20;
-  margin-top: auto;
-  padding-top: 14px;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  max-width: 100%;
 }
 /* Store Get uses foreground for the pill and background for its label. */
 .modActions [data-store-action="get"] {
@@ -290,46 +219,4 @@
 .modActions [data-store-action="open"] {
   background: var(--secondary);
   color: var(--contrast-secondary-foreground);
-}
-.featureFrame {
-  position: absolute;
-  top: 50%;
-  transform: translateY(-50%);
-  inset-inline-end: 4%;
-  width: 50%;
-  aspect-ratio: 16 / 10;
-}
-.featureFrame .capture {
-  position: absolute;
-  inset: 0;
-}
-.capture {
-  display: block;
-  overflow: hidden;
-  width: 100%;
-  height: 100%;
-  border-radius: 8px;
-  box-shadow:
-    0 9px 24px #0003,
-    0 0 0 1px #0001;
-}
-.featureFrame[data-mod="local-assistant-mentions"] .capture {
-  background: #1b1b1b;
-}
-@container (width < 450px) {
-  .modFeature {
-    min-height: 0;
-    padding: 16px 16px 0;
-  }
-  .modActions {
-    margin-top: 0;
-    padding-top: 10px;
-  }
-  .featureFrame {
-    position: relative;
-    inset: auto;
-    width: 100%;
-    transform: none;
-    margin: 14px 0 16px;
-  }
 }

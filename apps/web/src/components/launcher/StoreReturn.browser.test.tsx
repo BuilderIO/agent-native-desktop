@@ -221,8 +221,7 @@ it.each([370, 1280])(
     const pitch = first.querySelector("button")!.querySelectorAll("span")[1]!;
     const bounds = pitch.getBoundingClientRect();
     const image = img.getBoundingClientRect();
-    if (first.clientWidth >= 390) expect(image.left - bounds.right).toBeGreaterThanOrEqual(15);
-    else expect(image.top - bounds.bottom).toBeGreaterThanOrEqual(13);
+    expect(bounds.top - image.bottom).toBeGreaterThanOrEqual(13);
     const calendar = shelf.getByRole("button", { name: /^Agent-Native Calendar/ });
     await expect.element(calendar).toBeVisible();
     await expect
