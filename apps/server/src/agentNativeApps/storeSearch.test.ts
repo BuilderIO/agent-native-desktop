@@ -134,7 +134,23 @@ describe("store search", () => {
     expect(summary("agent_native_app_get", { app: "photocraft", action: "get" })).toBe(
       "Install PhotoCraft",
     );
-    expect(describeStoreCall("app_remove_mod", install)).toBeUndefined();
+    expect(describeStoreCall("app_remove_mod", install)).toBe(
+      `Remove Darkroom Layout from PhotoCraft\n\n${JSON.stringify(install)}`,
+    );
+    expect(summary("app_remove_mod", { app: "photocraft", mods: [] })).toBe(
+      "Remove a mod from PhotoCraft",
+    );
+    expect(summary("app_rebuild_and_reload", { app: "photocraft" })).toBe(
+      "Rebuild and reload PhotoCraft",
+    );
+    expect(summary("custom_app_revert", { appId: "photocraft" })).toBe(
+      "Delete your version of PhotoCraft and its unsaved changes",
+    );
+    // The confirmation from Desktop's button never shows.
+    expect(
+      describeStoreCall("app_open_publish_mod", { app: "photocraft", confirmation: "one-time" }),
+    ).toBe("Review or publish a mod for PhotoCraft");
+    expect(describeStoreCall("t3_thread_send", { message: "private" })).toBeUndefined();
   });
 
   it("ranks every eligible full name first and never expands the selected category", () => {
