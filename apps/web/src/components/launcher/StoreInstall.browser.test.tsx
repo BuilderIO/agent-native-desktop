@@ -363,17 +363,24 @@ it("gets Excalidraw by building its local edition, then labels it by its live ed
     expect(
       source.mock.calls.filter(([request]) => request.action === "editorInstall"),
     ).toHaveLength(2);
+    const requests = source.mock.calls.map(([request]) => request);
+    // The open Store checks for newly reviewed mods.
+    expect(requests).toContainEqual({ action: "modRefresh" });
+    // List the unexpected requests, so a failure names them.
     expect(
-      source.mock.calls.every(
-        ([request]) =>
-          request.action === "localList" ||
-          request.action === "communityList" ||
-          request.action === "catalog" ||
-          request.action === "reviewedList" ||
-          (["editorStatus", "editorStock", "editorInstall"].includes(request.action) &&
-            request.id === "excalidraw"),
+      requests.filter(
+        (request) =>
+          !(
+            request.action === "localList" ||
+            request.action === "communityList" ||
+            request.action === "catalog" ||
+            request.action === "reviewedList" ||
+            (request.action === "modRefresh" && Object.keys(request).length === 1) ||
+            (["editorStatus", "editorStock", "editorInstall"].includes(request.action) &&
+              request.id === "excalidraw")
+          ),
       ),
-    ).toBe(true);
+    ).toEqual([]);
   } finally {
     closeEditor(app.id);
     await removeEditor(app);
