@@ -47,7 +47,7 @@ function mount(platform = "MacIntel") {
     up,
     cmd,
     cmdDown: () => down("MetaLeft", { key: "Meta", ...cmd }),
-    cmdUp: () => up("MetaLeft", { key: "Meta" }),
+    cmdUp: (init: Omit<Keys, "code"> = {}) => up("MetaLeft", { key: "Meta", ...init }),
     read: () => page.splice(0).filter((entry) => !entry.includes("Meta")),
   };
 }
@@ -84,6 +84,39 @@ it("releases every shortcut key once after Cmd goes up", () => {
   down("KeyV");
   up("KeyV");
   expect(read()).toEqual(["+KeyV", "-KeyV"]);
+});
+
+it("leaves modifier keys to their real releases", () => {
+  const { cmdDown, cmdUp, down, up, cmd, read } = mount();
+  cmdDown();
+  down("ShiftLeft", { key: "Shift", ...cmd, shiftKey: true });
+  cmdUp();
+  vi.runAllTimers();
+  expect(read()).toEqual(["+ShiftLeft"]);
+  up("ShiftLeft", { key: "Shift" });
+  expect(read()).toEqual(["-ShiftLeft"]);
+});
+
+it("releases a shortcut key with the modifiers that are still down", () => {
+  const { window, cmdDown, cmdUp, down, cmd } = mount();
+  const modifiers: unknown[] = [];
+  window.addEventListener("keyup", (event) => {
+    const { code, metaKey, shiftKey } = event as Key & Keys;
+    if (code === "KeyZ") modifiers.push({ metaKey, shiftKey });
+  });
+  cmdDown();
+  down("KeyZ", { ...cmd, shiftKey: true });
+  cmdUp({ shiftKey: true });
+  vi.runAllTimers();
+  cmdDown();
+  down("KeyZ", cmd);
+  cmdUp();
+  cmdDown();
+  vi.runAllTimers();
+  expect(modifiers).toEqual([
+    { metaKey: false, shiftKey: true },
+    { metaKey: true, shiftKey: false },
+  ]);
 });
 
 it("keeps to the real release of a key let go after Cmd or still held", () => {

@@ -8,6 +8,7 @@ function installKeyReleases() {
   // Released here while maybe still down: the page must not get the real release as a second one.
   const sent = new Set<string>();
   let sending = false;
+  let last: KeyboardEvent | undefined;
   const release = (code: string, now?: KeyboardEvent | MouseEvent) => {
     const down = held.get(code);
     if (!down) return;
@@ -39,6 +40,7 @@ function installKeyReleases() {
     "keydown",
     (event) => {
       const { code } = event;
+      last = event;
       if (event.repeat) {
         // Still down, so its own release can come again once Cmd is up.
         sent.delete(code);
@@ -49,7 +51,8 @@ function installKeyReleases() {
       release(code, event);
       sent.delete(code);
       if (!event.metaKey) releaseAll(event);
-      else if (event.key !== "Meta") held.set(code, event);
+      // macOS always reports these itself.
+      else if (!/^(Meta|Shift|Control|Alt|CapsLock)$/.test(event.key)) held.set(code, event);
     },
     true,
   );
@@ -57,13 +60,14 @@ function installKeyReleases() {
     "keyup",
     (event) => {
       if (sending) return;
+      last = event;
       if (event.key === "Meta") {
         if (event.metaKey) return;
         // A key let go just after Cmd reports its own release, and one still held repeats.
         const now = [...held];
         // oxlint-disable-next-line effecttsgo/global-timers -- Runs in the editor page, where there is no Effect runtime.
         setTimeout(() => {
-          for (const [code, down] of now) if (held.get(code) === down) release(code);
+          for (const [code, down] of now) if (held.get(code) === down) release(code, last);
         }, 100);
       } else if (sent.delete(event.code)) event.stopImmediatePropagation();
       else held.delete(event.code);
