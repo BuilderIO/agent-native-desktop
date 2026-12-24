@@ -14,6 +14,7 @@ export const inlineModIds = [
   "zen-agent-split-view",
   "zen-ask-my-tabs",
   "figcraft-compare-gaps",
+  "excalidraw-dark",
   "comfyui-trace-inputs",
   "photocraft-darkroom",
   "pdfcraft-find-blanks",
@@ -731,6 +732,7 @@ const picks = [
     name: sourcePackages["excalidraw-run-diagram"].manifest.title,
     search: "run diagram",
   },
+  { id: "excalidraw-dark", appId: "excalidraw", name: msg("Fixed Dark Mode"), search: "dark mode" },
   { id: "excalidraw-code", appId: "excalidraw", name: msg("Code window"), search: "code window" },
   { id: "simple-sidebar", appId: "t3", name: msg("Simple Sidebar"), search: "sidebar" },
   {
