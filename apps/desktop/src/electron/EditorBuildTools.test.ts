@@ -152,11 +152,11 @@ it("uses the bundled linker only without Apple's tools, and never for apps that 
   );
   let present = true;
   vi.resetModules();
-  vi.doMock("./AppleTools.ts", () => ({ hasAppleTools: async () => present }));
   const HostProcess = await import("@t3tools/shared/HostProcess");
   using _platform = vi.spyOn(HostProcess.Platform, "defaultValue").mockReturnValue("darwin");
   const { createEditorBuildTools: create } = await import("./EditorBuildTools.ts");
-  const tools = create(root.path, { PATH: "" }, { autoInstall: true });
+  const hasAppleTools = async () => present;
+  const tools = create(root.path, { PATH: "" }, { autoInstall: true, hasAppleTools });
   const pdfcraft = editorSourceById("pdfcraft")!;
   const zig = "Zig (Mac linker)";
   const confirm = vi.fn(async (_plan: { tools: string[] }) => false);
@@ -172,7 +172,6 @@ it("uses the bundled linker only without Apple's tools, and never for apps that 
     await expect(tools.ensure(pdfcraft, true, confirm)).rejects.toThrow("Apple’s developer tools");
     expect(confirm).not.toHaveBeenCalled();
   } finally {
-    vi.doUnmock("./AppleTools.ts");
     vi.resetModules();
   }
 });

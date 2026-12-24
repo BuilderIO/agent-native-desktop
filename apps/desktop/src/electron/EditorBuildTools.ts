@@ -504,7 +504,10 @@ async function installRust(
 export function createEditorBuildTools(
   root: string,
   env: NodeJS.ProcessEnv,
-  options: { readonly autoInstall?: boolean } = {},
+  options: {
+    readonly autoInstall?: boolean;
+    readonly hasAppleTools?: typeof hasAppleTools;
+  } = {},
 ) {
   const search = [...new Set(env.PATH?.split(NodePath.delimiter).filter(NodePath.isAbsolute))];
   const gitDir = () => NodePath.join(root, `tool-git-${gitRelease.hash.slice(0, 12)}`);
@@ -801,8 +804,8 @@ export function createEditorBuildTools(
   async function macLinker(spec: EditorSourceSpec, signal?: AbortSignal) {
     // Rust runs native build scripts even for a WASM target. Avoid invoking Apple's
     // cc shim without the command line tools, which would prompt for a global install.
-    if (HostProcess.Platform.defaultValue() !== "darwin" || (await hasAppleTools(env, signal)))
-      return {};
+    const check = options.hasAppleTools ?? hasAppleTools;
+    if (HostProcess.Platform.defaultValue() !== "darwin" || (await check(env, signal))) return {};
     if (spec.kind === "rust-trunk" && spec.needsAppleTools)
       throw new EditorPrerequisiteError(appleToolsNeeded);
     return managedLinker(linkerDir, signal).catch(() => {

@@ -69,7 +69,8 @@ function matchesUpdate(
 }
 
 /** Only the user can fix this one, and its own text says how. */
-const needsUser = (error: Error) => error.name === "EditorPrerequisiteError";
+const needsUser = (error: unknown): error is Error & { name: "EditorPrerequisiteError" } =>
+  error instanceof Error && error.name === "EditorPrerequisiteError";
 
 function canExplain(error: unknown, allowSetup = false) {
   if (!(error instanceof Error)) return false;
