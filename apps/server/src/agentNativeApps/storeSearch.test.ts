@@ -4,9 +4,12 @@ import {
   nativeToolListings,
 } from "@t3tools/shared/storeModListings";
 import { GUEST_STARTER_APPS } from "@agent-native/shell/appProfile";
+import { editorSourceById } from "@agent-native/shell/editorSources";
+import { splitApprovalSummaryDetail } from "@t3tools/shared/appActionApproval";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
+  describeStoreCall,
   searchGitHubApps,
   searchStoreApps,
   storeSearchCatalog,
@@ -114,6 +117,24 @@ describe("store search", () => {
       ).toEqual([expect.objectContaining({ title: name })]);
       expect(ids(key)[0], key).toBe(appId);
     }
+  });
+
+  it("names the app and mods an approval is about, with the exact call behind it", () => {
+    const patches = editorSourceById("photocraft")!.additionalReviewedPatches!;
+    const darkroom = `photocraft:${patches.find(({ name }) => name === "Darkroom Layout")!.sha256}`;
+    const install = { app: "photocraft", mods: [darkroom] };
+    const summary = (tool: string, input: unknown) =>
+      splitApprovalSummaryDetail(describeStoreCall(tool, input))?.summary;
+    expect(describeStoreCall("app_install_mod", install)).toBe(
+      `Install Darkroom Layout in PhotoCraft\n\n${JSON.stringify(install)}`,
+    );
+    expect(summary("app_install_mod", { ...install, mods: [darkroom, "photocraft:gone"] })).toBe(
+      "Install Darkroom Layout and 1 other mod in PhotoCraft",
+    );
+    expect(summary("agent_native_app_get", { app: "photocraft", action: "get" })).toBe(
+      "Install PhotoCraft",
+    );
+    expect(describeStoreCall("app_remove_mod", install)).toBeUndefined();
   });
 
   it("ranks every eligible full name first and never expands the selected category", () => {

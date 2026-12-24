@@ -69,7 +69,16 @@ vi.mock("~/lib/appLauncher", () => ({
 }));
 vi.mock("~/state/environments", () => ({ readPrimaryEnvironmentId: () => "local" }));
 vi.mock("~/rpc/atomRegistry", () => ({
-  appAtomRegistry: { subscribe: () => () => {}, get: () => new Map([["local", { settings: {} }]]) },
+  appAtomRegistry: {
+    subscribe: () => () => {},
+    get: () =>
+      new Map([
+        [
+          "local",
+          { settings: { providerInstances: {}, projectSettingsOverrides: {} }, providers: [] },
+        ],
+      ]),
+  },
 }));
 vi.mock("~/state/server", () => ({ environmentServerConfigsAtom: "accounts" }));
 vi.mock("~/state/threads", () => ({
