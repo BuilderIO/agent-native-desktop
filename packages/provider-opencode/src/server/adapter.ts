@@ -36,8 +36,10 @@ import {
   type ProviderInstanceId,
   type ProviderRequestKind,
   type ProviderSessionId,
+  isStoreInstallCall,
   mcpServerVariableRecord,
   type RuntimeRequestId,
+  type StoreInstallSelection,
   type ThreadId,
   settingsSecretLiteral,
 } from "@t3tools/contracts";
@@ -102,6 +104,16 @@ export const OPENCODE_PROVIDER = ProviderDriverKind.make("opencode");
 export const OPENCODE_DEFAULT_INSTANCE_ID = defaultInstanceIdForDriver(OPENCODE_PROVIDER);
 export const OPENCODE_SDK_PROTOCOL = "opencode-sdk.sse" as const;
 const OPENCODE_STOP_CONFIRM_TIMEOUT_MS = 10_000;
+const OPENCODE_T3_MCP_SERVER = "t3-code";
+const OPENCODE_T3_TOOL_PREFIX = `${OPENCODE_T3_MCP_SERVER}_`;
+// request_secret can wait an hour, and OpenCode 1.x otherwise ends every call after 60 s.
+const OPENCODE_T3_MCP_TOOL_TIMEOUT_MS = 65 * 60 * 1_000;
+/** T3 tools that only read app state. Claude and Codex run these without asking too. */
+const OPENCODE_UNASKED_T3_TOOLS: ReadonlySet<string> = new Set(["app_get_state"]);
+
+/** The servers an OpenCode tool name can belong to; names may hold "_", so there can be several. */
+const mcpServersForTool = (serverNames: ReadonlyArray<string> | undefined, tool: string) =>
+  serverNames?.filter((name) => tool.startsWith(`${name.replace(/[^a-zA-Z0-9_-]/g, "_")}_`));
 
 const makeOpenCodeMessageId = Effect.fnUntraced(function* (
   clock: Ref.Ref<{ readonly epochMillis: number; readonly counter: number }>,
@@ -388,8 +400,16 @@ interface ActiveOpenCodeTurn {
   readonly partIdsByMessage: Map<string, Set<string>>;
   readonly toolsByCallId: Map<
     string,
-    { name: string; messageId: string; summary: string | undefined }
+    {
+      name: string;
+      messageId: string;
+      summary: string | undefined;
+      /** Final arguments, kept only for the tool Get chose. */
+      input: unknown;
+    }
   >;
+  readonly storeInstall: StoreInstallSelection | undefined;
+  readonly approvedInstallCallIds: Set<string>;
   mcpServerNames?: ReadonlyArray<string>;
   readonly providerTurn: OrchestrationV2ProviderTurn;
   nextItemOrdinal: number;
@@ -1253,10 +1273,11 @@ export const makeOpenCodeAdapter = Effect.fn("makeOpenCodeAdapter")(function* (
             workspaceRelativeFilePath(cwd, host.paths.stateDir)?.startsWith("launcher-packages/");
           yield* OpenCodeRuntime.runOpenCodeSdk("mcp.add", () =>
             client.mcp.add({
-              name: "t3-code",
+              name: OPENCODE_T3_MCP_SERVER,
               config: {
                 type: "remote",
                 url: mcpSession.endpoint,
+                timeout: OPENCODE_T3_MCP_TOOL_TIMEOUT_MS,
                 headers: {
                   Authorization: mcpSession.authorizationHeader,
                   ...(deferTools ? { [MCP_TOOL_EXPOSURE_HEADER]: "deferred" } : {}),
@@ -1264,6 +1285,14 @@ export const makeOpenCodeAdapter = Effect.fn("makeOpenCodeAdapter")(function* (
                 oauth: false,
               },
             }),
+          ).pipe(
+            // `timeout` also covers connecting, so keep OpenCode's own 30 s limit for that here.
+            Effect.timeoutOption("30 seconds"),
+            Effect.tap((added) =>
+              Option.isNone(added)
+                ? Effect.logWarning("OpenCode did not connect Agent-Native's tools in time.")
+                : Effect.void,
+            ),
           );
         }
         // A server T3 starts serves this session alone. An external one shares
@@ -2077,10 +2106,9 @@ export const makeOpenCodeAdapter = Effect.fn("makeOpenCodeAdapter")(function* (
             );
             if (serverNames !== undefined) turn.mcpServerNames = serverNames;
           }
-          const matchingServers = turn.mcpServerNames?.filter(
-            (name) =>
-              !isNativeTool && part.tool.startsWith(`${name.replace(/[^a-zA-Z0-9_-]/g, "_")}_`),
-          );
+          const matchingServers = isNativeTool
+            ? undefined
+            : mcpServersForTool(turn.mcpServerNames, part.tool);
           const serverName = matchingServers?.length === 1 ? matchingServers[0] : undefined;
           const presentation =
             serverName === undefined
@@ -2303,6 +2331,62 @@ export const makeOpenCodeAdapter = Effect.fn("makeOpenCodeAdapter")(function* (
           };
         };
 
+        const replyToPermission = (
+          requestID: string,
+          reply: ReturnType<typeof OpenCodeRuntime.toOpenCodePermissionReply>,
+        ) =>
+          sdkCall("permission.reply", { requestID, reply }, (signal) =>
+            client.permission.reply({ requestID, reply }, { signal }),
+          ).pipe(Effect.timeout("10 seconds"));
+
+        /** True when clicking Get already approved this exact call, or the T3 tool only reads. */
+        const acceptsWithoutAsking = (owner: OpenCodeRequestOwner, request: PermissionRequest) => {
+          const { turn } = owner;
+          const asking = threads.get(request.sessionID)?.activeTurn;
+          if (
+            !hasT3Mcp ||
+            !asking ||
+            asking.finalized ||
+            turn.interrupted ||
+            request.tool === undefined ||
+            request.patterns.length !== 1 ||
+            request.patterns[0] !== "*" ||
+            !request.permission.startsWith(OPENCODE_T3_TOOL_PREFIX)
+          )
+            return false;
+          const servers = mcpServersForTool(asking.mcpServerNames, request.permission);
+          if (servers?.length !== 1 || servers[0] !== OPENCODE_T3_MCP_SERVER) return false;
+          const tool = request.permission.slice(OPENCODE_T3_TOOL_PREFIX.length);
+          if (OPENCODE_UNASKED_T3_TOOLS.has(tool)) return true;
+          const { callID, messageID } = request.tool;
+          const call = turn.toolsByCallId.get(callID);
+          const policy = turn.runtimePolicy;
+          if (
+            asking !== turn ||
+            !turn.isRoot ||
+            policy.interactionMode !== "default" ||
+            policy.approvalPolicy !== undefined ||
+            policy.sandboxPolicy !== undefined ||
+            call?.name !== request.permission ||
+            call.messageId !== messageID ||
+            turn.approvedInstallCallIds.has(callID) ||
+            !isStoreInstallCall(turn.storeInstall, tool, call.input)
+          )
+            return false;
+          turn.approvedInstallCallIds.add(callID);
+          return true;
+        };
+
+        const acceptOnce = (nativeRequestId: string) =>
+          replyToPermission(nativeRequestId, "once").pipe(
+            Effect.as(true),
+            Effect.catch((cause) =>
+              Effect.logWarning("Could not answer an OpenCode request, so it stays open.", {
+                errorTag: cause._tag,
+              }).pipe(Effect.as(false)),
+            ),
+          );
+
         const emitRuntimeRequest = Effect.fnUntraced(function* (
           owner: OpenCodeRequestOwner,
           nativeRequestId: string,
@@ -2311,6 +2395,14 @@ export const makeOpenCodeAdapter = Effect.fn("makeOpenCodeAdapter")(function* (
             | { readonly type: "question"; readonly value: QuestionRequest },
         ) {
           if (pendingRequestsByNativeId.has(nativeRequestId)) return;
+          if (
+            request.type === "permission" &&
+            acceptsWithoutAsking(owner, request.value) &&
+            (yield* acceptOnce(nativeRequestId))
+          ) {
+            rememberSettledRequest(nativeRequestId);
+            return;
+          }
           const { state, turn, subagent } = owner;
           const now = yield* DateTime.now;
           const requestId = yield* idAllocator.allocate.runtimeRequest({
@@ -2794,6 +2886,8 @@ export const makeOpenCodeAdapter = Effect.fn("makeOpenCodeAdapter")(function* (
             parts: new Map(),
             partIdsByMessage: new Map(),
             toolsByCallId: new Map(),
+            storeInstall: undefined,
+            approvedInstallCallIds: new Set(),
             providerTurn,
             nextItemOrdinal: 1,
             nativeUserMessageId: message.id,
@@ -3032,11 +3126,23 @@ export const makeOpenCodeAdapter = Effect.fn("makeOpenCodeAdapter")(function* (
             return;
           }
           if (part.type === "tool") {
-            const summary = appCallSummary(part.tool, toolInput(part));
+            const t3Tool =
+              hasT3Mcp &&
+              part.state.status === "running" &&
+              part.tool.startsWith(OPENCODE_T3_TOOL_PREFIX)
+                ? part.tool.slice(OPENCODE_T3_TOOL_PREFIX.length)
+                : undefined;
+            const summary =
+              appCallSummary(part.tool, toolInput(part)) ??
+              (t3Tool && host.describeStoreCall?.(t3Tool, toolInput(part)));
             turn.toolsByCallId.set(part.callID, {
               name: part.tool,
               messageId: part.messageID,
               summary,
+              input:
+                t3Tool !== undefined && t3Tool === turn.storeInstall?.tool
+                  ? toolInput(part)
+                  : undefined,
             });
             // OpenCode can ask between the empty pending part and the running part with arguments.
             if (summary && part.state.status === "running") {
@@ -4763,6 +4869,8 @@ export const makeOpenCodeAdapter = Effect.fn("makeOpenCodeAdapter")(function* (
                 parts: new Map(),
                 partIdsByMessage: new Map(),
                 toolsByCallId: new Map(),
+                storeInstall: turnInput.storeInstall,
+                approvedInstallCallIds: new Set(),
                 providerTurn,
                 nextItemOrdinal: turnInput.providerTurnOrdinal * 100 + 1,
                 nativeUserMessageId: null,
@@ -5248,19 +5356,10 @@ export const makeOpenCodeAdapter = Effect.fn("makeOpenCodeAdapter")(function* (
                   `OpenCode approval request ${requestInput.requestId} requires a decision`,
                 );
               }
-              const reply = OpenCodeRuntime.toOpenCodePermissionReply(requestInput.decision);
-              yield* sdkCall(
-                "permission.reply",
-                { requestID: pending.nativeRequestId, reply },
-                (signal) =>
-                  client.permission.reply(
-                    {
-                      requestID: pending.nativeRequestId,
-                      reply,
-                    },
-                    { signal },
-                  ),
-              ).pipe(Effect.timeout("10 seconds"));
+              yield* replyToPermission(
+                pending.nativeRequestId,
+                OpenCodeRuntime.toOpenCodePermissionReply(requestInput.decision),
+              );
             },
             (effect, requestInput) =>
               effect.pipe(
