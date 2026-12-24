@@ -31,6 +31,7 @@ function editor(app: string) {
   class Anchor extends FakeElement {}
   const body = new FakeElement();
   const marks = new Set<string>();
+  const made: Anchor[] = [];
   const drawings = [
     { title: "sound.svg", dirty: false },
     { title: "other.svg", dirty: false },
@@ -63,7 +64,11 @@ function editor(app: string) {
         toggleAttribute: (name: string, on: boolean) =>
           void (on ? marks.add(name) : marks.delete(name)),
       },
-      createElement: (tag: string) => (tag === "a" ? new Anchor() : new FakeElement()),
+      createElement: (tag: string) => {
+        if (tag !== "a") return new FakeElement();
+        made.push(new Anchor());
+        return made.at(-1);
+      },
     },
   });
   const save = (name: string, contents = "work") => {
@@ -79,7 +84,9 @@ function editor(app: string) {
     await new Promise((resolve) => setTimeout(resolve, 5));
   };
   const unsaved = () => marks.has("data-agent-native-not-saved");
-  return { save, finish, drawings, unsaved, notices: () => body.children[0]?.children ?? [] };
+  const suggested = () => made.at(-1)?.download;
+  const notices = () => body.children[0]?.children ?? [];
+  return { save, finish, drawings, unsaved, suggested, notices };
 }
 
 it.each(["cancelled", "interrupted"])(
@@ -114,8 +121,10 @@ it("counts as unsaved while the save window is open", async () => {
 });
 
 it("keeps every cancelled file when two documents have the same name", async () => {
-  const { save, finish, unsaved, notices } = editor("wordcraft");
+  const { save, finish, unsaved, suggested, notices } = editor("wordcraft");
   save("Notes.docx", "first");
+  await finish("cancelled");
+  save("Notes.docx", "second");
   await finish("cancelled");
   save("Notes.docx", "second");
   await finish("cancelled");
@@ -128,7 +137,21 @@ it("keeps every cancelled file when two documents have the same name", async () 
   expect(unsaved()).toBe(true);
 
   notices()[0]!.children[1]!.click();
+  expect(suggested()).toBe("Notes (earlier).docx");
   await finish("completed");
   expect(notices()).toEqual([]);
   expect(unsaved()).toBe(false);
+});
+
+it("suggests another name for an older file once a newer one is saved from its notice", async () => {
+  const { save, finish, suggested, notices } = editor("wordcraft");
+  save("Notes.docx", "first");
+  await finish("cancelled");
+  save("Notes.docx", "second");
+  await finish("cancelled");
+  notices()[1]!.children[1]!.click();
+  expect(suggested()).toBe("Notes.docx");
+  await finish("completed");
+  notices()[0]!.children[1]!.click();
+  expect(suggested()).toBe("Notes (earlier).docx");
 });

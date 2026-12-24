@@ -1,6 +1,6 @@
 import { catalogFrame } from "./EditorThemeGuest.ts";
 
-type Save = { name: string; blob: Blob; notice?: HTMLElement };
+type Save = { name: string; blob: Blob; order: number; notice?: HTMLElement; earlier?: boolean };
 
 type VectorCraft = {
   uiInspect(): Promise<{ documents: { title: string; dirty: boolean }[] }>;
@@ -14,6 +14,7 @@ function installSaveResult(id: string) {
   const blobs = new Map<string, Blob>();
   const saves = new Map<string, Save>();
   const notices = new Set<Save>();
+  let count = 0;
   const create = URL.createObjectURL.bind(URL);
   const revoke = URL.revokeObjectURL.bind(URL);
   URL.createObjectURL = (object) => {
@@ -29,7 +30,7 @@ function installSaveResult(id: string) {
   const click = HTMLElement.prototype.click;
   HTMLAnchorElement.prototype.click = function () {
     const blob = this.download && blobs.get(this.href);
-    if (blob) saves.set(this.href, { name: this.download, blob });
+    if (blob) saves.set(this.href, { name: this.download, blob, order: count++ });
     report();
     click.call(this);
   };
@@ -42,7 +43,8 @@ function installSaveResult(id: string) {
 
   const retry = (kept: Save) => {
     const link = document.createElement("a");
-    link.download = kept.name;
+    // Saving it under the same name would replace the newer file.
+    link.download = kept.earlier ? kept.name.replace(/(\.[^.]*)?$/, " (earlier)$1") : kept.name;
     link.href = URL.createObjectURL(kept.blob);
     const url = link.href;
     link.click();
@@ -60,6 +62,20 @@ function installSaveResult(id: string) {
     const [a, b] = await Promise.all([one.arrayBuffer(), other.arrayBuffer()]);
     const bytes = new Uint8Array(b);
     return new Uint8Array(a).every((byte, index) => byte === bytes[index]);
+  };
+  const settle = (saved: Save, completed: boolean) => {
+    for (const kept of notices)
+      if (kept !== saved && kept.name === saved.name)
+        same(kept.blob, saved.blob).then(
+          (settled) => {
+            if (settled) return dismiss(kept);
+            const text = kept.notice?.firstElementChild;
+            if (!completed || !text || kept.order > saved.order) return;
+            kept.earlier = true;
+            text.textContent = `An earlier “${kept.name}” wasn't saved.`;
+          },
+          () => {},
+        );
   };
   const button = (label: string, press: () => void) => {
     const element = document.createElement("button");
@@ -108,24 +124,15 @@ function installSaveResult(id: string) {
     report();
     const { name } = saved;
     if (state === "completed") {
-      if (saved.notice) return dismiss(saved);
-      for (const kept of notices)
-        if (kept.name === name)
-          same(kept.blob, saved.blob).then(
-            (settled) => {
-              if (settled) return dismiss(kept);
-              const text = kept.notice?.firstElementChild;
-              if (text) text.textContent = `An earlier “${name}” wasn't saved.`;
-            },
-            () => {},
-          );
-      return;
+      if (saved.notice) dismiss(saved);
+      return settle(saved, true);
     }
     // A second Cancel in a notice's own save window.
     if (saved.notice) return;
     // Pictures and videos are exports. The document itself is untouched.
     if (/\.(png|jpe?g|gif|webp|tiff?|bmp|mp4|mov|webm)$/i.test(name)) return;
     keep(saved);
+    settle(saved, false);
     report();
     // If VectorCraft can't answer, the notice still holds the drawing.
     if (id === "vectorcraft") markUnsaved(name).catch(() => {});
