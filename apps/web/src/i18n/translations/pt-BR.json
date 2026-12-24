@@ -11064,6 +11064,7 @@
   "576dfa37e05731fb": "Abrir fork",
   "1e18736c5a0b0c8f": ["em ", ["environment"]],
   "173bb3a942561a0e": "Nova sessão",
+  "9b34a42783bc7350": [["from"], " não está disponível, então o Get está usando ", ["to"], "."],
   "e068ab7312d3a55a": "Transferência de contexto pendente",
   "50f167ba2a9765f4": "Transferência de contexto",
   "37c5c772522019f5": [
@@ -24242,6 +24243,7 @@
   "6e2b3750ca03b177": "Use app",
   "4e415ad9585a5a29": ["Connect AI to finish installing ", ["name"]],
   "3ab4f5b45417d755": "Local storage is unavailable or full.",
+  "3e840bcd8ef3d302": [["model"], " não está disponível."],
   "5fd3e9d8430ef53c": "Queued",
   "e1a6035767206e65": ["Cancel ", ["name"]],
   "16f4d1aa274c8f95": [["app"], " did not start."],

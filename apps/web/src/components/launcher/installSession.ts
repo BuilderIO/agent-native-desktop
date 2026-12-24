@@ -4,13 +4,16 @@ import { shellAppKey, type ShellAppEntry } from "@agent-native/shell";
 import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
 import type { AnyRouter } from "@tanstack/react-router";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
-import type {
-  MessageId,
-  ModelSelection,
-  OrchestrationV2ProviderFailureClass,
-  InstallRecovery,
-  ProviderInstanceId,
-  ScopedThreadRef,
+import {
+  ORCHESTRATION_V2_MODEL_UNAVAILABLE_FAILURE_CODE,
+  type MessageId,
+  type ModelSelection,
+  type OrchestrationV2ProviderFailureClass,
+  type OrchestrationV2TurnItem,
+  type InstallRecovery,
+  type ProviderInstanceId,
+  type ScopedThreadRef,
+  type ServerProviderModel,
 } from "@t3tools/contracts";
 import { formatComposerContextReference } from "@t3tools/shared/composerContextReferences";
 import { msg } from "gt-react";
@@ -24,7 +27,7 @@ import {
 } from "~/appChatStore";
 import { captureAgentChatOrigin, showChatInRecents } from "~/chatSidebarTabs";
 import { threadSelection, useLauncherThreads } from "~/launcherThreadTabs";
-import { isStoreTurn, modContext } from "~/lib/appViewContext";
+import { isStoreTurn, modContext, type ReplacedModel } from "~/lib/appViewContext";
 import { exploringWithoutAI, setExploringWithoutAI } from "~/lib/appLauncher";
 import {
   closeConnectAi,
@@ -33,6 +36,8 @@ import {
   subscribeConnectAi,
 } from "~/lib/connectAi";
 import { newMessageId } from "~/lib/utils";
+import { isAutomaticModel, standInModel } from "~/modelPreference";
+import { providerInstanceEntriesFor } from "~/providerInstances";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { readPrimaryEnvironmentId } from "~/state/environments";
 import { environmentServerConfigsAtom, serverEnvironment } from "~/state/server";
@@ -76,7 +81,9 @@ type Item = {
   modId: string | undefined;
   cancel: () => void;
   signal: AbortSignal;
-  state: "queued" | "starting" | "installing" | "connecting" | "storage" | Outcome;
+  state: "queued" | "starting" | "installing" | "connecting" | "storage" | "model" | Outcome;
+  /** The person's own model was refused; this is the one Get may use instead. */
+  offer?: { refused: string; model: string } | undefined;
   claimed: boolean;
   messageId?: MessageId;
   proceed?: (() => void) | undefined;
@@ -125,8 +132,16 @@ type Session = {
   tail: Promise<unknown>;
   setup?: Promise<Outcome>;
   model?: ModelSelection;
+  /** The catalog entry of `model` when it was chosen; a refresh can drop it. */
+  listed?: { model: ServerProviderModel; automatic: boolean } | undefined;
+  /** One replacement per refused model, shared by every item that sent it. */
+  replacements?: Map<string, Promise<boolean>>;
+  /** Set for the next turn only, whose message then shows it. */
+  replaced?: ReplacedModel | undefined;
   account?: ReturnType<typeof account>;
 };
+/** A Get tries at most this many other models before it says so. */
+const MAX_REPLACEMENTS = 2;
 const sessions = new Map<string, Session>();
 const threads = new Map<string, Session>();
 const listeners = new Set<() => void>();
@@ -210,12 +225,30 @@ export function hasQueuedInstall(thread: ScopedThreadRef) {
 }
 
 function authorized(session: Session) {
-  return (
-    !!session.ref &&
-    session.ref.environmentId === readPrimaryEnvironmentId() &&
-    !session.controller.signal.aborted &&
-    !!session.model &&
-    sameAccount(session.account, account(session.model.instanceId))
+  if (
+    !session.ref ||
+    session.ref.environmentId !== readPrimaryEnvironmentId() ||
+    session.controller.signal.aborted ||
+    !session.model
+  )
+    return false;
+  // A refreshed model list can change the default model, not the account the person connected.
+  return sameLogin(session.account, account(session.model.instanceId));
+}
+
+/** The install failure a chat still has to explain: nothing is running and nothing got installed. */
+export function installFailureShown(
+  snapshot: Session["snapshot"],
+  sent: OrchestrationV2TurnItem | undefined,
+  shownWithoutSession: (sent: OrchestrationV2TurnItem | undefined) => boolean,
+) {
+  const messageId = sent?.type === "user_message" ? sent.messageId : "";
+  const owners = snapshot?.items.filter((item) => item.messageIds?.includes(messageId)) ?? [];
+  if (!owners.length) return shownWithoutSession(sent);
+  return owners.some(
+    (item) =>
+      item.messageIds?.at(-1) === messageId &&
+      (item.state === "unverified" || item.state === "cancelled"),
   );
 }
 
@@ -358,15 +391,43 @@ function account(provider?: ProviderInstanceId) {
   return preferredAppChoice(config, { instanceId: provider });
 }
 
+/** Undefined when it cannot be read. It only helps to replace a model, so it never ends a Get. */
+function providerEntry(instanceId: ProviderInstanceId) {
+  const env = readPrimaryEnvironmentId();
+  const config = env && appAtomRegistry.get(environmentServerConfigsAtom).get(env);
+  if (!config) return;
+  try {
+    return providerInstanceEntriesFor(config.providers, config.settings, null).find(
+      (entry) => entry.instanceId === instanceId,
+    );
+  } catch {
+    return;
+  }
+}
+function listedModel(selected: ModelSelection) {
+  return providerEntry(selected.instanceId)?.models.find(
+    (model) => model.slug === selected.model && !model.isLegacy,
+  );
+}
+function chooseModel(session: Session, selected: ModelSelection) {
+  const entry = providerEntry(selected.instanceId);
+  const model = listedModel(selected);
+  session.model = selected;
+  session.listed =
+    entry && model ? { model, automatic: isAutomaticModel(entry, selected.model) } : undefined;
+}
+
 function selection(provider?: ProviderInstanceId) {
   return account(provider)?.selection;
 }
 function sameAccount(a: ReturnType<typeof account>, b: ReturnType<typeof account>) {
+  return sameLogin(a, b) && a?.selection.model === b?.selection.model;
+}
+function sameLogin(a: ReturnType<typeof account>, b: ReturnType<typeof account>) {
   return (
     !!a &&
     !!b &&
     a.selection.instanceId === b.selection.instanceId &&
-    a.selection.model === b.selection.model &&
     a.auth?.profileId === b.auth?.profileId &&
     a.auth?.email === b.auth?.email &&
     a.auth?.workspaceId === b.auth?.workspaceId &&
@@ -583,7 +644,7 @@ async function create(session: Session, options: Options) {
     for (const item of session.items) item.cancel();
     return null;
   }
-  session.model = selected;
+  chooseModel(session, selected);
   session.account = account(selected.instanceId);
   const editor =
     options.fromEditor ||
@@ -601,7 +662,7 @@ async function create(session: Session, options: Options) {
     ref.environmentId !== environmentId ||
     environmentId !== readPrimaryEnvironmentId() ||
     session.controller.signal.aborted ||
-    !sameAccount(session.account, account(selected.instanceId)) ||
+    !sameLogin(session.account, account(selected.instanceId)) ||
     threads.get(scopedThreadKey(ref))?.active
   )
     return null;
@@ -751,7 +812,7 @@ async function dispatch(
       notify(session);
     }
   }
-  const { appId } = session;
+  const { appId, model: sentModel } = session;
   const tool = item.modId ? "app_install_mod" : "agent_native_app_get";
   const mods = item.modId
     ? (item.members?.flatMap((member) => member.modId ?? []) ?? [item.modId])
@@ -796,6 +857,7 @@ async function dispatch(
     session.repository || repairing ? undefined : tool,
     undefined,
     session.repository || repairing ? undefined : mods,
+    session.replaced,
   );
   const messageId = newMessageId();
   item.connection = session.connection;
@@ -810,6 +872,7 @@ async function dispatch(
     repairing || resumed || item.redirected
       ? m(msg("Continue setup")) + " " + reference
       : m(msg`Install ${{ name: reference }}`);
+  session.replaced = undefined;
   if (item.nativeMod) (session.nativeTurns ??= new Set()).add(item);
   else session.serial = item;
   notify(session);
@@ -862,7 +925,7 @@ async function dispatch(
       thread,
       text,
       { version: 1, records: [context] },
-      { messageId, modelSelection: session.model },
+      { messageId, modelSelection: sentModel },
     );
     sent = true;
     let failure = false;
@@ -918,6 +981,30 @@ async function dispatch(
         )
       : undefined;
     const error = items?.findLast((entry) => entry.type === "error")?.failure;
+    // A provider can list a model it no longer serves. Only a turn that did nothing else moves
+    // to another one, and a newer request of the person's keeps its place.
+    if (
+      run &&
+      error?.code === ORCHESTRATION_V2_MODEL_UNAVAILABLE_FAILURE_CODE &&
+      items?.every((entry) => entry.type === "error" || entry.type === "checkpoint") &&
+      projection?.runs
+        .slice(projection.runs.indexOf(run) + 1)
+        .every((later) =>
+          session.items.some((entry) => entry.messageIds?.includes(later.userMessageId ?? "")),
+        ) &&
+      !run.queueHeld &&
+      !projection.runtimeRequests?.some((request) => request.nodeId === run.rootNodeId) &&
+      !item.claimed &&
+      !item.repair &&
+      item.state === "starting" &&
+      !signal.aborted
+    ) {
+      if (await replaceModel(session, item, sentModel, signal)) {
+        item.firstRecovery ??= "provider_retry";
+        return await dispatch(session, item, signal, true);
+      }
+      if (signal.aborted) return false;
+    }
     // A saved sign-in can look connected until its first request is refused.
     if (
       failure &&
@@ -1047,10 +1134,55 @@ async function installWithoutAgent(
   return item.claimed || !!item.repair;
 }
 
+/** Moves the session off a refused model. False leaves the chat to say what the person can do. */
+async function replaceModel(
+  session: Session,
+  item: Item,
+  sent: ModelSelection,
+  signal: AbortSignal,
+) {
+  // A plain Get finishes without AI, so the person's own model can stay as it is. A mod queued
+  // behind it still gets to ask.
+  if (item.catalog && session.listed && !session.listed.automatic) return false;
+  const replacements = (session.replacements ??= new Map());
+  const started = replacements.get(sent.model);
+  if (started) return started;
+  if (replacements.size >= MAX_REPLACEMENTS) return false;
+  const replacing = findReplacement(session, item, sent, signal);
+  replacements.set(sent.model, replacing);
+  return replacing;
+}
+
+async function findReplacement(
+  session: Session,
+  item: Item,
+  sent: ModelSelection,
+  signal: AbortSignal,
+) {
+  const { listed } = session;
+  if (!listed || !authorized(session)) return false;
+  await refreshModels(session, signal, () => !listedModel(sent));
+  const entry = providerEntry(sent.instanceId);
+  const next =
+    entry && standInModel(entry, listed.model, [...(session.replacements?.keys() ?? [])]);
+  if (!next || signal.aborted || !authorized(session)) return false;
+  if (!listed.automatic) {
+    for (const target of [item, ...(item.members ?? [])])
+      target.offer = { refused: listed.model.name, model: next.name };
+    await pause(session, item, "model", signal);
+    if (signal.aborted || !authorized(session)) return false;
+  }
+  session.model = { instanceId: sent.instanceId, model: next.slug };
+  session.listed = { model: next, automatic: true };
+  session.account = account(sent.instanceId);
+  session.replaced = { from: listed.model.name, to: next.name };
+  return true;
+}
+
 async function pause(
   session: Session,
   item: Item,
-  state: "connecting" | "storage",
+  state: "connecting" | "storage" | "model",
   signal: AbortSignal,
 ) {
   if (signal.aborted) return;
@@ -1071,7 +1203,10 @@ async function pause(
 }
 
 /** Asks the provider again, so a refused sign-in stops showing as connected everywhere. */
-async function recheckConnection(session: Session, signal: AbortSignal) {
+const recheckConnection = (session: Session, signal: AbortSignal) =>
+  refreshModels(session, signal, () => !authorized(session));
+
+async function refreshModels(session: Session, signal: AbortSignal, settled: () => boolean) {
   const environmentId = session.ref?.environmentId;
   const instanceId = session.model?.instanceId;
   if (!environmentId || !instanceId) return;
@@ -1085,7 +1220,7 @@ async function recheckConnection(session: Session, signal: AbortSignal) {
   await waitForAtomValue({
     registry: appAtomRegistry,
     atom: environmentServerConfigsAtom,
-    predicate: () => !authorized(session),
+    predicate: settled,
     signal,
     timeoutMs: 2_000,
   });
@@ -1100,7 +1235,7 @@ async function reconnect(session: Session, item: Item, signal: AbortSignal) {
     for (const request of session.items) request.cancel();
     return false;
   }
-  session.model = model;
+  chooseModel(session, model);
   const next = account(model.instanceId);
   if (!sameAccount(session.account, next)) session.connection++;
   session.account = next;

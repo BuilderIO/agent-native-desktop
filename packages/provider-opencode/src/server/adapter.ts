@@ -30,6 +30,7 @@ import {
   type OrchestrationV2RuntimeRequest,
   type OrchestrationV2Subagent,
   type OrchestrationV2TurnItem,
+  ORCHESTRATION_V2_MODEL_UNAVAILABLE_FAILURE_CODE,
   type PlanId,
   ProviderDriverKind,
   ProviderSetupError,
@@ -43,6 +44,7 @@ import {
 } from "@t3tools/contracts";
 import type { OpenCodeSettings } from "../settings.ts";
 import * as Cause from "effect/Cause";
+import * as Clock from "effect/Clock";
 import * as Digest from "effect/crypto/Digest";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
@@ -101,6 +103,8 @@ import {
 export const OPENCODE_PROVIDER = ProviderDriverKind.make("opencode");
 export const OPENCODE_DEFAULT_INSTANCE_ID = defaultInstanceIdForDriver(OPENCODE_PROVIDER);
 export const OPENCODE_SDK_PROTOCOL = "opencode-sdk.sse" as const;
+/** OpenCode waits out a rate limit by itself; past this the person has to hear about it. */
+const OPENCODE_LONGEST_SILENT_WAIT_MS = 5 * 60 * 1_000;
 const OPENCODE_STOP_CONFIRM_TIMEOUT_MS = 10_000;
 
 const makeOpenCodeMessageId = Effect.fnUntraced(function* (
@@ -1070,6 +1074,27 @@ function openCodeErrorMessage(event: Extract<OpenCodeEvent, { type: "session.err
       recordString(error.data, "responseBody"),
     ) ?? error.name
   );
+}
+
+/** OpenCode names a missing model only in text; its own gateway names one it retired in the body. */
+function unavailableModelMessage(
+  event: Extract<OpenCodeEvent, { type: "session.error" }>,
+): string | undefined {
+  const error = event.properties.error;
+  if (error === undefined) return undefined;
+  const missing =
+    error.name === "UnknownError"
+      ? /^Model not found: (.+?)\.(?: Did you mean: .*)?$/su.exec(
+          recordString(error.data, "message") ?? "",
+        )?.[1]
+      : undefined;
+  const refused =
+    error.name === "APIError" &&
+    /"(?:type|code)"\s*:\s*"(?:ModelError|model_not_found)"/u.test(
+      recordString(error.data, "responseBody") ?? "",
+    );
+  if (missing === undefined && !refused) return undefined;
+  return `${missing === undefined ? "This model" : `The model ${missing}`} isn't available. Choose another model and try again.`;
 }
 
 function terminalStatusForError(
@@ -3434,6 +3459,30 @@ export const makeOpenCodeAdapter = Effect.fn("makeOpenCodeAdapter")(function* (
                 yield* updateProviderThread(state, { status: "active" });
                 return;
               }
+              if (event.properties.status.type === "retry") {
+                const { activeTurn } = state;
+                const { next } = event.properties.status;
+                const wait = next - (yield* Clock.currentTimeMillis);
+                if (
+                  activeTurn === null ||
+                  activeTurn.interrupted ||
+                  activeTurn.priorWakeSettled !== null ||
+                  !(wait > OPENCODE_LONGEST_SILENT_WAIT_MS)
+                )
+                  return;
+                // A free model's daily limit can wait for hours, with nothing in the chat.
+                yield* abortRootSession(state).pipe(Effect.ignore);
+                yield* finalizeTurn(state, activeTurn, "failed", {
+                  failure: makeProviderFailure({
+                    message: "The usage limit for this model is reached.",
+                    code: "retry_after",
+                    class: "usage_limit",
+                    resetAt: DateTime.formatIso(DateTime.makeUnsafe(next)),
+                  }),
+                  threadDisposition: "reusable",
+                });
+                return;
+              }
               if (event.properties.status.type === "idle" && state.activeTurn !== null) {
                 if (state.activeTurn.priorWakeSettled !== null) {
                   if (state.activeTurn.contextOverflow !== null) {
@@ -3510,9 +3559,13 @@ export const makeOpenCodeAdapter = Effect.fn("makeOpenCodeAdapter")(function* (
                     );
               const error = event.properties.error;
               const usageLimit = error?.name === "APIError" && error.data.statusCode === 429;
+              const modelUnavailable = unavailableModelMessage(event);
               const failure = makeProviderFailure({
-                message: openCodeErrorMessage(event),
-                code: error?.name ?? null,
+                message: modelUnavailable ?? openCodeErrorMessage(event),
+                code:
+                  modelUnavailable === undefined
+                    ? (error?.name ?? null)
+                    : ORCHESTRATION_V2_MODEL_UNAVAILABLE_FAILURE_CODE,
                 class: usageLimit ? "usage_limit" : "provider_error",
               });
               if (
