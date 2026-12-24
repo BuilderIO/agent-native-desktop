@@ -65,6 +65,8 @@ export class ProviderHost extends Context.Service<
       | ((path: string) => Effect.Effect<ImageDimensions | null>)
       | undefined;
     readonly resolveExtractedTextPath?: (path: string) => Effect.Effect<string | undefined>;
+    /** Names the app and mods of an Apps & Mods call for an approval; undefined for other tools. */
+    readonly describeStoreCall?: (tool: string, input: unknown) => string | undefined;
     /**
      * Counts a running agent for local server discovery, so listeners carrying its
      * T3CODE_THREAD_ID show under its thread. Call the returned function when it stops.

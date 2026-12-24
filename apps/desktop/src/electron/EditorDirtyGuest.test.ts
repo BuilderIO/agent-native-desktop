@@ -7,19 +7,17 @@ const origin = "t3code://desktop.invalid";
 const channel = "agent-native:dirty";
 const releaseOf = (app: string) => artcraftCatalog.find((item) => item.id === app)!.web!;
 const scriptFor = (app: string) =>
-  editorDirtyScript(
-    new URL("t3code://" + app + ".artcraft.invalid/?control"),
-    releaseOf(app),
-    origin,
-  );
+  editorDirtyScript(new URL("t3code://" + app + ".artcraft.invalid/"), releaseOf(app), origin);
 
-function mount(app: string, engine: object, stopped = false) {
+function mount(app: string, engine: object, stopped = false, held = false) {
   const sent: unknown[] = [];
   const parent = { postMessage: (message: unknown) => void sent.push(message) };
   const win = new EventTarget() as EventTarget & Record<string, unknown>;
   Object.assign(win, { parent, [app]: engine });
   const document = {
     getElementById: (id: string) => (stopped && id === "figcraft_stopped" ? {} : null),
+    querySelector: (selector: string) =>
+      held && selector === "[data-agent-native-not-saved]" ? {} : null,
   };
   NodeVM.runInNewContext(scriptFor(app).replace(/^<script>|<\/script>$/g, ""), {
     window: win,
@@ -67,6 +65,11 @@ it.each([
 ])("reports %s's own dirty state to the host", async (app, engine, dirty) => {
   const { ask } = mount(app, engine);
   expect(await ask(7)).toEqual([{ channel, syncId: 7, dirty }]);
+});
+
+it("reports a cancelled save the editor counts as saved", async () => {
+  const { ask } = mount("deckcraft", { execute: async () => ({ dirty: false }) }, false, true);
+  expect(await ask(1)).toEqual([{ channel, syncId: 1, dirty: true }]);
 });
 
 it.each([

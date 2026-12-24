@@ -164,7 +164,10 @@ async function buildStaticWebSite(
   const build = staticSite.build;
   if (!build) return;
   const sourceDir = inside(stage, build.sourceRoot);
-  const tools = createT3BuildTools(NodePath.join(root, ".build-tools"), process.env);
+  const tools = createT3BuildTools(
+    await directory(NodePath.join(root, ".build-tools")),
+    process.env,
+  );
   await tools.ensure(false, async () => true);
   const { program, env } = await tools.command("pnpm");
   const runEnv = {

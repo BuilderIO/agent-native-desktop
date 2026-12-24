@@ -45,7 +45,14 @@ vi.mock("~/state/environments", async (original) => ({
 }));
 vi.mock("~/state/server", async (original) => ({
   ...(await original<typeof import("~/state/server")>()),
-  environmentServerConfigsAtom: Atom.make(new Map([["local", { settings: {} }]])),
+  environmentServerConfigsAtom: Atom.make(
+    new Map([
+      [
+        "local",
+        { settings: { providerInstances: {}, projectSettingsOverrides: {} }, providers: [] },
+      ],
+    ]),
+  ),
 }));
 vi.mock("./sourceAgent", async (original) => ({
   ...(await original<typeof import("./sourceAgent")>()),
