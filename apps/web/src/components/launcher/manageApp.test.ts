@@ -491,6 +491,14 @@ describe("manageApp", () => {
       });
       expect(mocks.download).not.toHaveBeenCalled();
       expect(mocks.install).not.toHaveBeenCalled();
+
+      // Installing stays refused on a manual install.
+      stubDesktop([manual]);
+      expect(await manageApp({ target: "desktop", action: "install" })).toMatchObject({
+        status: "unavailable",
+        updateAvailable: true,
+      });
+      expect(mocks.install).not.toHaveBeenCalled();
     });
 
     it("turns an unexpected rejection into a failed result", async () => {

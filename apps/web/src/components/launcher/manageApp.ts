@@ -380,7 +380,8 @@ async function desktop({ action }: Request): Promise<Result> {
     return {
       // A manual install can be read (version and downloads page are known); only installing is refused.
       status:
-        current.state.enabled || (current.state.status === "manual" && action !== "update")
+        current.state.enabled ||
+        (current.state.status === "manual" && (action === "status" || action === "check"))
           ? "ok"
           : "unavailable",
       ...current.snapshot,
