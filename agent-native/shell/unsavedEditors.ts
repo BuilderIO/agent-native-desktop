@@ -38,11 +38,12 @@ const SILENT = new Set([
   "solidcraft",
   "openpencil",
   "openslide",
+  "univer",
 ]);
 
 /**
  * Editors that may hold work without telling the host: the Craft apps, PhotoCraft's copies, and the
- * source-built OpenPencil and Open Slide, which keep their unsaved state private.
+ * source-built OpenPencil, Open Slide and Univer Sheets, which keep their unsaved state private.
  */
 export function reportsNothing(id: string) {
   return SILENT.has(id) || id.startsWith("photo-copy-");

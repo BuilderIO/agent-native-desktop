@@ -1,4 +1,4 @@
-import { catalogEditor } from "./EditorThemeGuest.ts";
+import { catalogFrame } from "./EditorThemeGuest.ts";
 
 type Editor = {
   execute(command: string, args: object): Promise<unknown>;
@@ -56,8 +56,10 @@ function installDirty(origin: string, id: string) {
     const syncId = data.syncId;
     read().then(
       (dirty) => {
+        // A save the person cancelled looks finished to the editor. EditorSaveGuest holds its file.
+        const held = document.querySelector("[data-agent-native-not-saved]") !== null;
         if (typeof dirty === "boolean")
-          window.parent.postMessage({ channel, syncId, dirty }, origin);
+          window.parent.postMessage({ channel, syncId, dirty: dirty || held }, origin);
       },
       () => {},
     );
@@ -69,7 +71,7 @@ export function editorDirtyScript(
   app: { version: string; sha256: string },
   origin: string,
 ): string {
-  const editor = catalogEditor(url, app, origin);
+  const editor = catalogFrame(url, app, origin);
   const reports = ["wordcraft", "deckcraft", "gridcraft", "figcraft", "mailcraft", "solidcraft"];
   if (!editor || !reports.includes(editor.id)) return "";
   const target = JSON.stringify(origin).replaceAll("<", "\\u003c");

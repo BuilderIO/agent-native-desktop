@@ -195,13 +195,19 @@ jobs:
           fetch_commit() {
             AUTH_HEADER="$header" git --config-env=http.extraheader=AUTH_HEADER fetch --no-tags --depth=2 origin "$GITHUB_SHA"
           }
-          if ! failure=$(fetch_commit 2>&1); then
+          attempt=1
+          while true; do
+            if failure=$(fetch_commit 2>&1); then
+              break
+            fi
             printf '%s\n' "$failure" >&2
-            # Retry interrupted transfers once. A bad ref or denied access must fail immediately.
-            grep -Eq 'RPC failed; curl (18|28|52|55|56|92) ' <<< "$failure" || exit 1
-            sleep 5
-            fetch_commit
-          fi
+            # Retry interrupted transfers up to three attempts. A bad ref or denied access must fail immediately.
+            if (( attempt >= 3 )) || ! grep -Eq 'RPC failed; curl (18|28|52|55|56|92) |Failed to connect to .* port [0-9]+ after [0-9]+ ms|Could not resolve host' <<< "$failure"; then
+              exit 1
+            fi
+            if (( attempt == 1 )); then sleep 5; else sleep 15; fi
+            attempt=$((attempt + 1))
+          done
           git sparse-checkout set --no-cone '/*' '!/.repos/'
           git -c checkout.workers=0 checkout --detach FETCH_HEAD
 
