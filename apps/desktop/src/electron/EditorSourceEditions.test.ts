@@ -3714,6 +3714,8 @@ async function excalidrawFixture(
   root: string,
   onBuild?: (workspace: string) => Promise<void>,
   afterTitle: readonly string[] = [],
+  beforeTitle: readonly string[] = [],
+  titleOf = (name: string) => `export const title = '${name}';`,
 ) {
   const upstreamDir = NodePath.join(root, "upstream-ex");
   const patchesDir = NodePath.join(root, "patches");
@@ -3735,17 +3737,20 @@ async function excalidrawFixture(
 
   const rev = await makeFixtureRepo(upstreamDir, {
     "excalidraw-app/index.html": "<html><body>Excalidraw Stock</body></html>\n",
-    "excalidraw-app/app.ts": ["export const title = 'Stock';", ...afterTitle, ""].join("\n"),
+    "excalidraw-app/app.ts": [...beforeTitle, titleOf("Stock"), ...afterTitle, ""].join("\n"),
   });
   const context = afterTitle.slice(0, 3);
-  const count = 1 + context.length;
+  const above = beforeTitle.slice(-3);
+  const start = beforeTitle.length - above.length + 1;
+  const count = above.length + 1 + context.length;
   const patchA = [
     "diff --git a/excalidraw-app/app.ts b/excalidraw-app/app.ts",
     "--- a/excalidraw-app/app.ts",
     "+++ b/excalidraw-app/app.ts",
-    `@@ -1,${count} +1,${count} @@`,
-    "-export const title = 'Stock';",
-    "+export const title = 'CodeWindow';",
+    `@@ -${start},${count} +${start},${count} @@`,
+    ...above.map((line) => " " + line),
+    "-" + titleOf("Stock"),
+    "+" + titleOf("CodeWindow"),
     ...context.map((line) => " " + line),
     "",
   ].join("\n");
@@ -4170,6 +4175,63 @@ it.each(["undo", "remove"] as const)(
     expect(build).toHaveBeenCalledTimes(operation === "remove" ? 2 : 1);
   },
 );
+
+describe.each(["install", "remove", "undo"] as const)("an unsaved draft on %s", (operation) => {
+  const [from, to] = operation === "install" ? ["Stock", "CodeWindow"] : ["CodeWindow", "Stock"];
+  const titleOf = (name: string) => `  title = '${name}';`;
+  const many = (name: string, count: number) =>
+    Array.from({ length: count }, (_, i) => `export const ${name}${i} = ${i};`);
+  const block = (name: string, title: string) => [
+    `function ${name}() {`,
+    ...["  open();", "  resize();", "  focus();"],
+    titleOf(title),
+    ...["  zoom();", "  draw();", "  close();"],
+    "}",
+  ];
+  // The person changed the function the mod is in, so its exact text is no longer there.
+  const edited = ["function menu() {", "  resize();", titleOf(from), "  draw(2);", "}"];
+  const withDraft = async (body: readonly string[]) => {
+    await using tmp = await NodeFSP.mkdtempDisposable(
+      NodePath.join(NodeOS.tmpdir(), "ex-draft-place-"),
+    );
+    const [head, ...rest] = block("menu", from);
+    const at = rest.indexOf(titleOf(from));
+    const { mgr1, appFile, change } = await excalidrawFixture(
+      tmp.path,
+      undefined,
+      [...rest.slice(at + 1), ...many("end", 5)],
+      [...many("top", 5), head!, ...rest.slice(0, at)],
+      titleOf,
+    );
+    if (operation !== "install") await mgr1.applyReviewed("excalidraw", change);
+    const draft = [...many("top", 5), ...body, ...many("end", 5), ""].join("\n");
+    await NodeFSP.writeFile(appFile, draft);
+    const error = await mgr1.applyReviewed("excalidraw", { ...change, operation }).then(
+      () => undefined,
+      (cause: unknown) => cause,
+    );
+    return { draft, error, text: await NodeFSP.readFile(appFile, "utf8") };
+  };
+
+  it.each([
+    ["similar code in the old place", [...block("mine", from), ...many("middle", 30), ...edited]],
+    ["similar code beside it", [...block("mine", from), ...edited]],
+    ["a copy in a comment", ["/*", ...block("menu", from), "*/", ...many("middle", 30), ...edited]],
+  ])("is left alone when there is %s", async (_, body) => {
+    const { draft, error, text } = await withDraft(body);
+    expect(text).toBe(draft);
+    expect(error).toMatchObject({ _tag: "ReviewedConflict" });
+  });
+
+  it.each([
+    ["the function only moved", [...many("middle", 30), ...block("menu", from)]],
+    ["another function changed", [...block("menu", from), "function mine() {", "  own();", "}"]],
+  ])("still takes the change when %s", async (_, body) => {
+    const { draft, error, text } = await withDraft(body);
+    expect(error).toBeUndefined();
+    expect(text).toBe(draft.replace(titleOf(from), titleOf(to)));
+  });
+});
 
 it("clears only its own pending journal if a draft changes before the live write", async () => {
   await using tmp = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "ex-race-"));
