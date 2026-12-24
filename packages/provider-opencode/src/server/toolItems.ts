@@ -17,34 +17,36 @@ import {
   type ToolOutputImage,
 } from "@t3tools/shared/toolOutput";
 
-// Keep only bounded display fields. A tool payload can include private message bodies and credentials.
-export function appCallSummary(name: string, input: Record<string, unknown>) {
-  if (!/(?:^|_)agent_native_app_call$/.test(name)) return undefined;
-  const { app, tool, arguments: args } = input;
+/** What a question about a call to one of our own tools says, once its arguments are final. */
+export function ownCallQuestion(
+  tool: string,
+  input: Record<string, unknown>,
+  describe: (tool: string, input: unknown) => string = ownToolQuestion,
+) {
+  const question = describe(tool, input);
+  const { app, arguments: args } = input;
+  // A payload can include private message bodies and credentials. These dates are all it shows.
   if (
+    tool !== "agent_native_app_call" ||
     typeof app !== "string" ||
-    !/^[\w.:-]{1,80}$/.test(app) ||
-    typeof tool !== "string" ||
-    !/^[\w.-]{1,80}$/.test(tool)
+    !/(?:^|:)calendar(?:-2)?$/i.test(app) ||
+    input.tool !== "list-events" ||
+    !args ||
+    typeof args !== "object"
   )
-    return undefined;
-  const lines = [app + " · " + tool];
-  if (
-    /(?:^|:)calendar(?:-2)?$/i.test(app) &&
-    tool === "list-events" &&
-    args &&
-    typeof args === "object"
-  ) {
-    const { from, to, connectionId, format } = args as Record<string, unknown>;
-    const boundary = (value: unknown) =>
-      typeof value === "string" &&
-      /^\d{4}-\d\d-\d\d[T\d:.+Z-]{0,30}$/.test(value) &&
-      Number.isFinite(Date.parse(value));
-    lines.push(boundary(from) && boundary(to) ? `${from} to ${to}` : "Date range unavailable");
-    lines.push(connectionId == null ? "No connection specified" : "Specific connection requested");
-    if (format === "inventory" || format === "calendar" || format === "summary")
-      lines.push("Format: " + format);
-  }
+    return question;
+  const { from, to, connectionId, format } = args as Record<string, unknown>;
+  const boundary = (value: unknown) =>
+    typeof value === "string" &&
+    /^\d{4}-\d\d-\d\d[T\d:.+Z-]{0,30}$/.test(value) &&
+    Number.isFinite(Date.parse(value));
+  const lines = [
+    question,
+    boundary(from) && boundary(to) ? `${from} to ${to}` : "Date range unavailable",
+    connectionId == null ? "No connection specified" : "Specific connection requested",
+  ];
+  if (format === "inventory" || format === "calendar" || format === "summary")
+    lines.push("Format: " + format);
   return lines.join("\n");
 }
 
@@ -65,7 +67,7 @@ export function openCodePermissionPrompt(
   if (patterns.length === 1 && patterns[0] === "*") {
     if (ownTool === undefined) return action;
     // OpenCode can ask before it reports what the call names.
-    return summary ?? ownToolQuestion(ownTool) ?? action;
+    return summary ?? ownToolQuestion(ownTool);
   }
   return patterns.length === 0 ? action : patterns.join("\n");
 }

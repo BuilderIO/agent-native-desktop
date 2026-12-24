@@ -54,10 +54,14 @@ const served = [
   .filter((value): value is Toolkit.Any => typeof value === "function" && "tools" in value)
   .flatMap((toolkit) => Object.keys(toolkit.tools));
 
-// A provider may know only the tool's name when it asks, and "*" tells the person nothing.
-it("says in words what each of our tools wants, before its arguments are known", () => {
+// "*" tells the person nothing, and an argument we do not know must never read as something friendly.
+it("names each of our tools, and falls back to its plain name for an unknown argument", () => {
   expect(served).toContain("app_remove_mod");
-  const questions = served.map((tool) => [tool, ownToolQuestion(tool)] as const);
-  expect(questions.filter(([, question]) => !question)).toEqual([]);
-  expect(questions.filter(([, question]) => /[*_{}\n]/.test(question!))).toEqual([]);
+  for (const tool of served) {
+    expect(ownToolQuestion(tool)).toMatch(/^[\w ]+$/);
+    const question = ownToolQuestion(tool, { app: "mail", unknown: { text: "private" } });
+    expect(question.split("\n")[0]).toBe(
+      tool === "agent_native_app_call" ? `mail · ${tool}` : tool,
+    );
+  }
 });
