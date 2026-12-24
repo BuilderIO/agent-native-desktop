@@ -21,96 +21,56 @@ it("guards only the pinned entry page of DeckCraft, GridCraft and PdfCraft", () 
   ).toBe("");
 });
 
-function mount(size = { w: 800, h: 600 }) {
+function mount(hasKeyboard: boolean) {
   const calls: string[] = [];
-  const keyboard = { here: true };
   class Element {
-    focus(_options?: object) {
-      calls.push("element");
+    readonly name: string;
+    constructor(name: string) {
+      this.name = name;
+    }
+    focus() {
+      calls.push(this.name);
+      page.activeElement = this;
     }
   }
-  let report!: (entries: { isIntersecting: boolean; isVisible: boolean }[]) => void;
+  const canvas = new Element("canvas");
+  const body = new Element("body");
+  const page = {
+    body,
+    activeElement: body,
+    hasFocus: () => hasKeyboard,
+    querySelector: () => canvas,
+  };
   const win = Object.assign(new EventTarget(), {
     parent: {},
-    innerWidth: size.w,
-    innerHeight: size.h,
     focus: () => void calls.push("window"),
   });
-  class Observer {
-    constructor(callback: typeof report, options: object) {
-      report = callback;
-      Object.assign(win, { observerOptions: options });
-    }
-    observe() {}
-  }
   NodeVM.runInNewContext(
     editorFocusScript(entry("deckcraft"), pin("deckcraft"), origin).slice(8, -9),
-    {
-      window: win,
-      HTMLElement: Element,
-      IntersectionObserver: Observer,
-      document: { documentElement: {}, hasFocus: () => keyboard.here },
-    },
+    { window: win, HTMLElement: Element, document: page },
   );
-  return {
-    calls,
-    win,
-    giveKeyboard: (here: boolean) => {
-      keyboard.here = here;
-      win.dispatchEvent(new Event(here ? "focus" : "blur"));
-    },
-    element: new Element(),
-    report: (...entries: Parameters<typeof report>[0]) => report(entries),
+  const giveKeyboard = () => {
+    hasKeyboard = true;
+    win.dispatchEvent(new Event("focus"));
   };
+  return { calls, win, giveKeyboard, input: new Element("input") };
 }
 
-const shown = { isIntersecting: true, isVisible: true };
-
-it("focuses an editor once, when its frame is first reported painted", () => {
-  const frame = mount();
-  expect(frame.win).toMatchObject({ observerOptions: { trackVisibility: true } });
-  frame.element.focus();
-  frame.report({ isIntersecting: false, isVisible: false });
-  expect(frame.calls).toEqual([]);
-  frame.report(shown);
-  expect(frame.calls).toEqual(["element"]);
-  frame.report(shown);
-  expect(frame.calls).toEqual(["element"]);
-  frame.element.focus();
-  expect(frame.calls).toEqual(["element", "element"]);
+it("lets an editor focus itself while its frame has the keyboard", () => {
+  const { calls, input, giveKeyboard } = mount(true);
+  input.focus();
+  // Coming back to the frame leaves the keyboard where the editor put it.
+  giveKeyboard();
+  expect(calls).toEqual(["input"]);
 });
 
-it("leaves the keyboard with the chat until the shell or a click gives it to the frame", () => {
-  const frame = mount();
-  frame.giveKeyboard(false);
-  frame.element.focus();
-  frame.report(shown);
-  frame.element.focus();
-  frame.win.focus();
-  expect(frame.calls).toEqual([]);
-  frame.giveKeyboard(true);
-  expect(frame.calls).toEqual(["element"]);
-});
-
-it.each([
-  ["display:none", { isIntersecting: false, isVisible: false }],
-  ["visibility:hidden or opacity:0", { isIntersecting: true, isVisible: false }],
-])("holds focus() while %s, even if the hidden frame has the keyboard", (_name, hidden) => {
-  const frame = mount();
-  frame.report(shown);
-  frame.report(hidden);
-  frame.element.focus();
-  frame.giveKeyboard(true);
-  expect(frame.calls).toEqual([]);
-  frame.report(shown);
-  expect(frame.calls).toEqual(["element"]);
-});
-
-it("suppresses focus() in a frame with no size", () => {
-  const frame = mount({ w: 0, h: 0 });
-  frame.report({ isIntersecting: true, isVisible: true });
-  frame.element.focus();
-  expect(frame.calls).toEqual([]);
+it("takes no keyboard on its own, and focuses the canvas once the shell or a click gives it", () => {
+  const { calls, win, input, giveKeyboard } = mount(false);
+  input.focus();
+  win.focus();
+  expect(calls).toEqual([]);
+  giveKeyboard();
+  expect(calls).toEqual(["canvas"]);
 });
 
 it("does nothing outside a frame", () => {
