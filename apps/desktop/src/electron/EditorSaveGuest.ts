@@ -37,6 +37,7 @@ function installSaveResult(id: string) {
     const blob = this.download && blobs.get(this.href);
     // Other windows compare it too, so it is a time, and never the same twice.
     if (blob) {
+      // oxlint-disable-next-line effecttsgo/global-date -- Serialized guest code runs in an isolated browser frame without Effect.
       last = Math.max(Date.now(), last + 1);
       saves.set(this.href, { name: this.download, blob, order: last });
     }
@@ -53,6 +54,7 @@ function installSaveResult(id: string) {
   const retry = (kept: Save) => {
     const link = document.createElement("a");
     // Under the same name it would replace the newer file. Its time tells older files apart too.
+    // oxlint-disable-next-line effecttsgo/global-date -- Serialized guest code runs in an isolated browser frame without Effect.
     const time = new Date(kept.order);
     const clock = time.toTimeString().slice(0, 8).replaceAll(":", ".");
     const part = String(time.getMilliseconds()).padStart(3, "0");
@@ -150,6 +152,7 @@ function installSaveResult(id: string) {
       // An earlier file was offered under another name, so it didn't replace the newest.
       if (!earlier(saved)) {
         complete(name, saved.order);
+        // oxlint-disable-next-line unicorn/require-post-message-target-origin -- A BroadcastChannel only reaches its own origin.
         windows.postMessage({ name, order: saved.order });
       }
       if (saved.notice) dismiss(saved);
