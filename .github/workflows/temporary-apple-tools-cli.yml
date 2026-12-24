@@ -1,0 +1,78 @@
+# Temporary: do AI command line tools start Apple's git placeholder by themselves? Delete with its branch.
+name: Temporary Apple tools CLI check
+on:
+  push:
+    branches: ["steve/no-apple-tools-box-cli*"]
+permissions:
+  contents: read
+jobs:
+  cli:
+    name: ${{ matrix.cli }}
+    runs-on: macos-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { cli: claude, package: "@anthropic-ai/claude-code" }
+          - { cli: codex, package: "@openai/codex" }
+          - { cli: opencode, package: "opencode-ai" }
+    env:
+      CLI: ${{ matrix.cli }}
+      PACKAGE: ${{ matrix.package }}
+    steps:
+      - name: Install the tool, then hide Apple's tools
+        run: |
+          mkdir -p "$RUNNER_TEMP/cli/bin" "$RUNNER_TEMP/hidden" "$RUNNER_TEMP/home" "$RUNNER_TEMP/plain"
+          npm install -g --prefix "$RUNNER_TEMP/cli" "$PACKAGE" 2>&1 | tail -3
+          cp "$(node -p process.execPath)" "$RUNNER_TEMP/cli/bin/node"
+          project="$RUNNER_TEMP/project"; mkdir -p "$project"; cd "$project"
+          git init -q -b main; echo hi > a.txt; git add .; git -c user.name=a -c user.email=a@example.com commit -qm one
+          hide="$RUNNER_TEMP/hidden"
+          for dir in /opt/homebrew/bin /usr/local/bin; do if [[ -d $dir ]]; then sudo mv "$dir" "$hide/$(echo "$dir" | tr / _)"; fi; done
+          for path in /Applications/Xcode*.app /Library/Developer/CommandLineTools; do if [[ -e $path || -L $path ]]; then sudo mv "$path" "$hide/$(basename "$path")"; fi; done
+          sudo xcode-select --reset || true
+          if /usr/bin/xcode-select -p; then echo "still selected"; exit 1; fi
+      - name: Start it in the ways the app and a person do
+        run: |
+          log="$RUNNER_TEMP/execs.txt"
+          sudo dtrace -qn 'proc:::exec { printf("%d %s -> %s\n", pid, execname, stringof(args[0])); }' 2> "$RUNNER_TEMP/dtrace.err" | tee "$log" > /dev/null &
+          sleep 5
+          try() {
+            local name=$1 dir=$2 seconds=$3 from; shift 3
+            from=$(wc -l < "$log"); echo "=== $name"
+            (cd "$dir" && env -i HOME="$RUNNER_TEMP/home" PATH="$RUNNER_TEMP/cli/bin:/usr/bin:/bin:/usr/sbin:/sbin" TMPDIR="$TMPDIR" TERM=xterm-256color LANG=en_US.UTF-8 DO_NOT_TRACK=1 \
+              /usr/bin/perl -e 'alarm shift; exec @ARGV' "$seconds" "$@") < "${INPUT:-/dev/null}" 2>&1 | tr -cd '[:print:]\n' | tail -4 | cut -c1-200 || true
+            sleep 3
+            echo "placeholders started:"
+            tail -n +"$((from + 1))" "$log" | grep -E ' -> /usr/bin/(git|xcrun|python3|make|clang|cc|c\+\+|swift|xcode-select|xcodebuild|security)$' | cut -d' ' -f2- | sort | uniq -c || echo "  none"
+            pgrep -fl "Install Command Line Developer Tools" || echo "no box"
+          }
+          try "version" "$RUNNER_TEMP/plain" 20 "$CLI" --version
+          case $CLI in
+            claude)
+              try "signed out, one question, plain folder" "$RUNNER_TEMP/plain" 30 claude -p hi
+              try "signed out, one question, git folder" "$RUNNER_TEMP/project" 30 claude -p hi
+              try "auth status" "$RUNNER_TEMP/plain" 20 claude auth status
+              echo '{"type":"control_request","request_id":"1","request":{"subtype":"initialize"}}' > "$RUNNER_TEMP/in"
+              INPUT="$RUNNER_TEMP/in" try "as the app checks it" "$RUNNER_TEMP/plain" 30 claude --print --input-format stream-json --output-format stream-json --verbose
+              try "terminal window" "$RUNNER_TEMP/project" 20 script -q /dev/null claude ;;
+            codex)
+              try "signed out, one question, git folder" "$RUNNER_TEMP/project" 30 codex exec hi
+              try "login status" "$RUNNER_TEMP/plain" 20 codex login status
+              echo '{"id":1,"method":"initialize","params":{"clientInfo":{"name":"check","title":"check","version":"1"}}}' > "$RUNNER_TEMP/in"
+              INPUT="$RUNNER_TEMP/in" try "as the app checks it" "$RUNNER_TEMP/plain" 20 codex app-server
+              try "terminal window" "$RUNNER_TEMP/project" 20 script -q /dev/null codex ;;
+            opencode)
+              try "models" "$RUNNER_TEMP/plain" 30 opencode models
+              try "server, as the app starts it" "$RUNNER_TEMP/project" 20 opencode serve --port 4990
+              try "terminal window" "$RUNNER_TEMP/project" 20 script -q /dev/null opencode ;;
+          esac
+          wc -l "$log"; cat "$RUNNER_TEMP/dtrace.err"
+      - name: Put everything back for the runner
+        if: always()
+        run: |
+          hide="$RUNNER_TEMP/hidden"; sudo mkdir -p /Library/Developer
+          if [[ -e $hide/CommandLineTools ]]; then sudo mv "$hide/CommandLineTools" /Library/Developer/; fi
+          for app in "$hide"/Xcode*.app; do if [[ -e $app || -L $app ]]; then sudo mv "$app" /Applications/; fi; done
+          if [[ -e $hide/_opt_homebrew_bin ]]; then sudo mv "$hide/_opt_homebrew_bin" /opt/homebrew/bin; fi
