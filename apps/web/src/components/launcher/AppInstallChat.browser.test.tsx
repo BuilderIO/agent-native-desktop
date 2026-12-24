@@ -118,6 +118,7 @@ const local = EnvironmentId.make("local");
 const model = { instanceId: ProviderInstanceId.make("codex"), model: "test" };
 let connected = true;
 let provider = model;
+let catalog: object[] | undefined;
 let active = 0;
 const controls = new Map<string, ReturnType<typeof makeTurn>>();
 function makeTurn() {
@@ -162,6 +163,7 @@ function end(
 function setupAgent() {
   connected = true;
   provider = model;
+  catalog = undefined;
   vi.clearAllMocks();
   controls.clear();
   const read = appAtomRegistry.get.bind(appAtomRegistry);
@@ -193,7 +195,7 @@ function setupAgent() {
                     installed: true,
                     status: "ready",
                     auth: { status: "authenticated" },
-                    models: [
+                    models: catalog ?? [
                       {
                         slug: "catalog-first",
                         name: "Catalog first",
@@ -1307,6 +1309,100 @@ it("keeps an app Get for customizing or a mod with the agent when its turn fails
   expect(resume).not.toHaveBeenCalled();
   expect(handle.failureCategory).toBe("usage_limit");
   handle.finish("unverified");
+});
+
+const zen = (id: string, input = 0) => ({
+  slug: "opencode/" + id,
+  name: id,
+  subProvider: "OpenCode Zen",
+  isCustom: false,
+  cost: { input, output: input },
+});
+/** An account whose saved model the service has just retired, but which still lists it. */
+function retiredModel(models: object[]) {
+  provider = { instanceId: ProviderInstanceId.make("opencode"), model: "opencode/beam-free" };
+  catalog = models;
+}
+const refuse = (thread: { threadId: ThreadId }, tools: string[] = []) =>
+  end(thread.threadId, "failed", tools, "provider_error", "model_unavailable");
+
+it("moves a Get off a retired model to the ones that are still free, twice at most", async () => {
+  using _agent = setupAgent();
+  const thread = nextThread();
+  createThread.mockResolvedValueOnce(thread);
+  retiredModel([
+    zen("beam-free"),
+    zen("costly", 3),
+    { ...zen("elsewhere"), subProvider: "Another service" },
+    { ...zen("unpriced"), cost: undefined },
+    zen("one-free"),
+    zen("two-free"),
+    zen("three-free"),
+  ]);
+  const listed = catalog!;
+  // The first question about the models is also what makes the provider drop the retired one.
+  refreshProviders.mockImplementationOnce(() => {
+    catalog = listed.slice(1);
+  });
+  const handle = startAppInstall("opendaw", () => true, { modId: "notes", name: "Notes" });
+  const result = handle.run();
+  const models = () => sendTurn.mock.calls.map(([, , , options]) => options.modelSelection.model);
+  await vi.waitFor(() => expect(models()).toEqual(["opencode/beam-free"]));
+  refuse(thread);
+  await vi.waitFor(() => expect(sendTurn).toHaveBeenCalledTimes(2), { timeout: 5_000 });
+  refuse(thread);
+  await vi.waitFor(() => expect(sendTurn).toHaveBeenCalledTimes(3), { timeout: 5_000 });
+  refuse(thread);
+  expect(await result).toBe(false);
+  expect(models()).toEqual(["opencode/beam-free", "opencode/one-free", "opencode/two-free"]);
+  expect(sendTurn.mock.calls[1]![2].records[0].payload.instructions).toContain(
+    JSON.stringify({ from: "beam-free", to: "one-free" }),
+  );
+  expect(createThread).toHaveBeenCalledOnce();
+  expect(readConnectAi()).toBeFalsy();
+  expect(handle.failureCategory).toBe("provider_error");
+  handle.finish("unverified");
+});
+
+it.each(["a tool ran", "only a dearer model is left"])(
+  "does not change the model when %s",
+  async (reason) => {
+    using _agent = setupAgent();
+    const thread = nextThread();
+    createThread.mockResolvedValueOnce(thread);
+    const tool = reason === "a tool ran";
+    retiredModel([zen("beam-free"), zen("other", tool ? 0 : 3)]);
+    const handle = startAppInstall("opendaw", () => true, { modId: "notes", name: "Notes" });
+    const result = handle.run();
+    await vi.waitFor(() => expect(sendTurn).toHaveBeenCalledOnce());
+    refuse(thread, tool ? ["app_install_mod"] : []);
+    expect(await result).toBe(false);
+    expect(sendTurn).toHaveBeenCalledOnce();
+    handle.finish("unverified");
+  },
+);
+
+it("asks before it replaces a model the person picked", async () => {
+  using _agent = setupAgent();
+  const thread = nextThread();
+  createThread.mockResolvedValueOnce(thread);
+  // The first listed model is Desktop's own choice, so the saved one was picked by hand.
+  retiredModel([zen("another-free"), zen("beam-free")]);
+  refreshProviders.mockImplementationOnce(() => {
+    catalog = [zen("another-free")];
+  });
+  const handle = startAppInstall("opendaw", () => true, { modId: "notes", name: "Notes" });
+  const result = handle.run();
+  await vi.waitFor(() => expect(sendTurn).toHaveBeenCalledOnce());
+  refuse(thread);
+  await using screen = await render(<Timeline thread={thread} />);
+  await expect.element(screen.getByText("beam-free isn’t available. · Notes")).toBeVisible();
+  expect(sendTurn).toHaveBeenCalledOnce();
+  await screen.getByRole("button", { name: "Use another-free" }).click();
+  await vi.waitFor(() => expect(sendTurn).toHaveBeenCalledTimes(2));
+  expect(sendTurn.mock.calls[1]![3].modelSelection.model).toBe("opencode/another-free");
+  handle.cancel();
+  expect(await result).toBe(false);
 });
 
 it.each(["installed", "unverified", "reload", "review"] as const)(

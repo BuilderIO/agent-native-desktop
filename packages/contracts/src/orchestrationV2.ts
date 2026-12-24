@@ -932,6 +932,9 @@ export type OrchestrationV2ThreadLaunchWorkspaceStrategy =
 
 export const ORCHESTRATION_V2_WORKSPACE_PREPARATION_FAILURE_CODE = "workspace_preparation_failed";
 
+/** The provider does not have, or no longer offers, the model the turn asked for. */
+export const ORCHESTRATION_V2_MODEL_UNAVAILABLE_FAILURE_CODE = "model_unavailable";
+
 /** What a run returned as data: a value the server accepted against the run's `outputSchema`. */
 export const OrchestrationV2RunOutput = Schema.Struct({
   value: Schema.Json,

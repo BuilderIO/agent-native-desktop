@@ -835,6 +835,43 @@ it.layer(testLayer)("OpenCodeAdapter", (it) => {
       }),
   );
 
+  it.effect.each([
+    [
+      "UnknownError",
+      { message: "Model not found: opencode/beam-1.0-free. Did you mean: big-pickle?" },
+      "The model opencode/beam-1.0-free isn't available. Choose another model and try again.",
+    ],
+    [
+      "APIError",
+      {
+        message: "Unauthorized",
+        statusCode: 401,
+        responseBody:
+          '{"type":"error","error":{"type":"ModelError","message":"Model beam-free is not supported"}}',
+      },
+      "This model isn't available. Choose another model and try again.",
+    ],
+    [
+      "APIError",
+      {
+        message: "Invalid API key.",
+        statusCode: 401,
+        responseBody: '{"type":"error","error":{"type":"AuthError","message":"Invalid API key."}}',
+      },
+      undefined,
+    ],
+  ] as const)("names a refused model before any answer (%s, %s)", ([name, data, expected]) =>
+    Effect.gen(function* () {
+      const { thread, push } = yield* openHarness({ suffix: "refused-model" });
+      const turn = yield* thread.startTurn("hello");
+      yield* push(ev.error(name, data));
+      const { status, failure } = yield* turn.awaitTerminal();
+      assert.equal(status, "failed");
+      assert.equal(failure?.code, expected === undefined ? name : "model_unavailable");
+      assert.equal(failure?.message, expected ?? data.message);
+    }),
+  );
+
   it.effect(
     "keeps first-line indentation, applies policy changes, and moves session on worktree handoff",
     () =>

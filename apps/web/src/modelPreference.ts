@@ -2,6 +2,7 @@ import {
   DEFAULT_MODEL_BY_PROVIDER,
   type ModelSelection,
   ProviderInstanceId,
+  type ServerProviderModel,
 } from "@t3tools/contracts";
 import { useComposerDraftStore } from "./composerDraftStore";
 import { availableModelSelection } from "./lib/chatThreadActions";
@@ -43,6 +44,39 @@ function catalogDefaultModel(entry: ProviderInstanceEntry, strict = false): stri
     usable.find((model) => model.slug === preferred)?.slug ??
     pool.find((model) => model.isDefault)?.slug ??
     pool[0]?.slug
+  );
+}
+
+/** Whether Desktop chose this model by itself, rather than the person. */
+export const isAutomaticModel = (entry: ProviderInstanceEntry, model: string) =>
+  catalogDefaultModel(entry) === model;
+
+/**
+ * Another model that can take over from one the provider refused: the same service of the same
+ * account, and never a dearer one. A model without a known price has no stand-in.
+ */
+export function standInModel(
+  entry: ProviderInstanceEntry,
+  refused: ServerProviderModel,
+  tried: ReadonlyArray<string>,
+): ServerProviderModel | undefined {
+  const { cost } = refused;
+  if (!cost) return undefined;
+  const pool = entry.models.filter(
+    (model) =>
+      !model.isLegacy &&
+      !model.isCustom &&
+      !tried.includes(model.slug) &&
+      model.subProvider === refused.subProvider &&
+      model.cost !== undefined &&
+      model.cost.input <= cost.input &&
+      model.cost.output <= cost.output,
+  );
+  const preferred = DEFAULT_MODEL_BY_PROVIDER[entry.driverKind];
+  return (
+    pool.find((model) => model.slug === preferred) ??
+    pool.find((model) => model.isDefault) ??
+    pool[0]
   );
 }
 

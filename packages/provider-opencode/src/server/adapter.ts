@@ -30,6 +30,7 @@ import {
   type OrchestrationV2RuntimeRequest,
   type OrchestrationV2Subagent,
   type OrchestrationV2TurnItem,
+  ORCHESTRATION_V2_MODEL_UNAVAILABLE_FAILURE_CODE,
   type PlanId,
   ProviderDriverKind,
   ProviderSetupError,
@@ -1064,6 +1065,27 @@ function openCodeErrorMessage(event: Extract<OpenCodeEvent, { type: "session.err
       recordString(error.data, "responseBody"),
     ) ?? error.name
   );
+}
+
+/** OpenCode names a missing model only in text; its own gateway names one it retired in the body. */
+function unavailableModelMessage(
+  event: Extract<OpenCodeEvent, { type: "session.error" }>,
+): string | undefined {
+  const error = event.properties.error;
+  if (error === undefined) return undefined;
+  const missing =
+    error.name === "UnknownError"
+      ? /^Model not found: (.+?)\.(?: Did you mean: .*)?$/su.exec(
+          recordString(error.data, "message") ?? "",
+        )?.[1]
+      : undefined;
+  const refused =
+    error.name === "APIError" &&
+    /"(?:type|code)"\s*:\s*"(?:ModelError|model_not_found)"/u.test(
+      recordString(error.data, "responseBody") ?? "",
+    );
+  if (missing === undefined && !refused) return undefined;
+  return `${missing === undefined ? "This model" : `The model ${missing}`} isn't available. Choose another model and try again.`;
 }
 
 function terminalStatusForError(
@@ -3504,9 +3526,13 @@ export const makeOpenCodeAdapter = Effect.fn("makeOpenCodeAdapter")(function* (
                     );
               const error = event.properties.error;
               const usageLimit = error?.name === "APIError" && error.data.statusCode === 429;
+              const modelUnavailable = unavailableModelMessage(event);
               const failure = makeProviderFailure({
-                message: openCodeErrorMessage(event),
-                code: error?.name ?? null,
+                message: modelUnavailable ?? openCodeErrorMessage(event),
+                code:
+                  modelUnavailable === undefined
+                    ? (error?.name ?? null)
+                    : ORCHESTRATION_V2_MODEL_UNAVAILABLE_FAILURE_CODE,
                 class: usageLimit ? "usage_limit" : "provider_error",
               });
               if (

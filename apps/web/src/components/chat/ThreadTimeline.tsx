@@ -1,8 +1,13 @@
 import type { RunId, ScopedThreadRef } from "@t3tools/contracts";
-import { type ComponentProps, useLayoutEffect } from "react";
+import { type ComponentProps, useLayoutEffect, useSyncExternalStore } from "react";
 import { useIncrementalTimelineEntries } from "../../hooks/useIncrementalTimelineEntries";
 import type { TimelineEntriesInput, TimelineEntry } from "../../session-logic";
 import { useTimelineVisibleTurnItems } from "../../state/entities";
+import {
+  installFailureShown,
+  sessionForThread,
+  subscribeInstalls,
+} from "../launcher/installSession";
 import {
   peekRememberedThreadTimeline,
   rememberReadyThreadTimeline,
@@ -47,14 +52,24 @@ export function ThreadTimeline({
   detailLoading: boolean;
 }) {
   const items = useTimelineVisibleTurnItems(threadDetailRef);
-  // Only Store-generated runs delegate provider recovery to the install chip.
+  const installs = useSyncExternalStore(subscribeInstalls, () =>
+    threadDetailRef ? sessionForThread(threadDetailRef)?.snapshot : undefined,
+  );
+  // A Store run first recovers by itself. Its error shows once that is over without an install.
   const visibleTurnItems = installRuns?.length
     ? items.filter(
         ({ item }) =>
           item.type !== "error" ||
           !item.runId ||
           item.failure.class === "usage_limit" ||
-          !installRuns.includes(item.runId),
+          !installRuns.includes(item.runId) ||
+          installFailureShown(
+            installs,
+            items.find(
+              ({ item: sent }) => sent.type === "user_message" && sent.runId === item.runId,
+            )?.item,
+            item.runId === installRuns.at(-1),
+          ),
       )
     : items;
   const remembered = peekRememberedThreadTimeline<ReadonlyArray<TimelineEntry>>(activeThreadKey);

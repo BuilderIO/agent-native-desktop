@@ -316,6 +316,16 @@ interface OpenCodeRelease {
 export const openCodePrice = (cost: { readonly input: number; readonly output: number }) =>
   `${cost.input}/${cost.output}`;
 
+function openCodeCost(price: string | undefined): Pick<ServerProviderModel, "cost"> {
+  const [input, output] = price?.split("/").map(Number) ?? [];
+  return input !== undefined &&
+    output !== undefined &&
+    Number.isFinite(input) &&
+    Number.isFinite(output)
+    ? { cost: { input, output } }
+    : {};
+}
+
 /**
  * `claude-opus-5` and `claude-opus-5-5` are one release line; `gemini-4-carbon` is another.
  * A parameter count such as `8b` or `70b` names a size, so it stays in the line.
@@ -390,12 +400,14 @@ function flattenOpenCodeModels(
 
       const subProvider = nonEmptyTrimmed(provider.name);
       const released = Date.parse(model.release_date);
+      const price = model.cost ? openCodePrice(model.cost) : undefined;
       entries.push({
         model: {
           slug: `${provider.id}/${model.id}`,
           name,
           ...(subProvider ? { subProvider } : {}),
           isCustom: false,
+          ...openCodeCost(price),
           capabilities: openCodeCapabilitiesForModel({
             providerID: provider.id,
             model,
@@ -408,7 +420,7 @@ function flattenOpenCodeModels(
           family: model.family,
           released: Number.isNaN(released) ? undefined : released,
           deprecated: model.status === "deprecated",
-          price: model.cost ? openCodePrice(model.cost) : undefined,
+          price,
         },
       });
     }
@@ -930,6 +942,7 @@ export function openCode2ProviderModels(
             name: model.name,
             ...(subProvider ? { subProvider } : {}),
             isCustom: false,
+            ...openCodeCost(model.price),
             capabilities: openCode2ModelCapabilities(model),
           },
           release: model,

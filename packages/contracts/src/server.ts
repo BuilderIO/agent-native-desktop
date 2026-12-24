@@ -102,6 +102,8 @@ export const ServerProviderModel = Schema.Struct({
   // application text generation. Absent means supported.
   supportsTextGeneration: Schema.optional(Schema.Boolean),
   supportsAudioInput: Schema.optional(Schema.Boolean),
+  // List price per million tokens, when the provider publishes one. Zero is free.
+  cost: Schema.optional(Schema.Struct({ input: Schema.Number, output: Schema.Number })),
   capabilities: Schema.NullOr(ModelCapabilities),
 });
 export type ServerProviderModel = typeof ServerProviderModel.Type;
