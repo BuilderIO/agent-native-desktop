@@ -929,6 +929,150 @@ it.each(["figcraft", "photocraft", "filmcraft", "lightcraft"] as const)(
   },
 );
 
+it("offers and verifies same-version rollback by sha256 while still rejecting self-referential digests", async () => {
+  const { ensure, remove, saved } = setup();
+  const oldSha = "1".repeat(64);
+  const newSha = "2".repeat(64);
+  let currentStatus: {
+    version: string;
+    sha256?: string;
+    previousVersion?: string;
+    previousSha256?: string;
+    canRollback: boolean;
+    skippedSha256?: string;
+  };
+  const rollback = vi.fn();
+  vi.stubGlobal("launcherPackages", {
+    ensure,
+    remove,
+    status: async () => currentStatus,
+    rollback,
+  });
+  const library = await import("./library");
+  const app = library.editors.find((entry) => entry.id === "lightcraft")!;
+  const ver = app.web!.version;
+  ensure.mockResolvedValue({
+    url: "t3code://lightcraft.artcraft.invalid/",
+    version: ver,
+    checkedAt: 1000,
+  });
+  await library.acquire(app, "open");
+  library.closeEditor(app.id);
+
+  // Self-referential same-version + same-sha256 stays rejected.
+  currentStatus = {
+    version: ver,
+    sha256: newSha,
+    previousVersion: ver,
+    previousSha256: newSha,
+    canRollback: true,
+  };
+  expect((await library.packageHistory(app))?.previousVersion).toBeUndefined();
+
+  // Distinct sha256 under the same version is restorable.
+  currentStatus = {
+    version: ver,
+    sha256: newSha,
+    previousVersion: ver,
+    previousSha256: oldSha,
+    canRollback: true,
+  };
+  expect(await library.packageHistory(app)).toMatchObject({
+    version: ver,
+    previousVersion: ver,
+    previousSha256: oldSha,
+  });
+
+  // Restore fails if the active sha256 did not actually switch to previousSha256.
+  rollback.mockResolvedValueOnce({
+    url: "t3code://lightcraft.artcraft.invalid/",
+    version: ver,
+    checkedAt: 1000,
+  });
+  const unchanged = await library.applyPackageChange(app, new AbortController().signal, {
+    version: ver,
+    sha256: oldSha,
+  });
+  expect(unchanged.status).toBe("failed");
+  expect(rollback).toHaveBeenCalledExactlyOnceWith(app.id, ver, oldSha);
+
+  // Restore succeeds once status confirms oldSha is active.
+  rollback.mockImplementationOnce(async () => {
+    currentStatus = {
+      version: ver,
+      sha256: oldSha,
+      canRollback: false,
+      skippedSha256: newSha,
+    };
+    return { url: "t3code://lightcraft.artcraft.invalid/", version: ver, checkedAt: 1000 };
+  });
+  const ok = await library.applyPackageChange(app, new AbortController().signal, {
+    version: ver,
+    sha256: oldSha,
+  });
+  expect(ok).toMatchObject({ status: "ok", version: ver, installed: true });
+  expect(saved().installed.lightcraft).toMatchObject({ version: ver, checkedAt: 1000 });
+});
+
+it("repairs damaged scheduled attempt storage and keeps the throttle across ordinary opens and restarts", async () => {
+  const attemptKey = "agent-native:launcher-update-attempt:v1";
+  const { ensure, remove } = setup();
+  const status = vi.fn();
+  const rollback = vi.fn();
+  vi.stubGlobal("launcherPackages", { ensure, remove, status, rollback });
+  const now = Date.UTC(2026, 11, 24, 12);
+  using _clock = vi.spyOn(Date, "now").mockReturnValue(now);
+
+  // Corrupt the stored attempt record before any scheduled check runs.
+  localStorage.setItem(attemptKey, "{corrupt");
+
+  let library = await import("./library");
+  const app = library.editors.find((entry) => entry.id === "figcraft")!;
+  const ver = app.web!.version;
+  const oldSha = "0".repeat(64);
+  ensure.mockResolvedValue({
+    url: "t3code://figcraft.artcraft.invalid/",
+    version: ver,
+    checkedAt: 1000,
+  });
+  status.mockResolvedValue({ version: ver, sha256: oldSha, canRollback: false });
+  await library.acquire(app, "open");
+  library.preferences(app.id, { schedule: "daily" });
+
+  // Closing runs a scheduled check that fails (no AI / backgroundAction unavailable in node test),
+  // repairing the broken storage record with a valid attempt entry.
+  library.closeEditor(app.id);
+  await vi.waitFor(() => {
+    const parsed = JSON.parse(localStorage.getItem(attemptKey) ?? "null");
+    expect(parsed?.figcraft).toEqual({ sha256: app.web!.sha256, at: now });
+  });
+
+  // Ordinary reopen + close and no-op schedule preference must not clear the attempt time.
+  const statusAfterFailure = status.mock.calls.length;
+  await library.acquire(app, "open");
+  library.preferences(app.id, { schedule: "daily" });
+  library.closeEditor(app.id);
+  await Promise.resolve();
+  expect(status).toHaveBeenCalledTimes(statusAfterFailure);
+  expect(JSON.parse(localStorage.getItem(attemptKey) ?? "null")?.figcraft).toEqual({
+    sha256: app.web!.sha256,
+    at: now,
+  });
+
+  // After a restart (fresh module state), the repaired record still throttles retries.
+  vi.resetModules();
+  library = await import("./library");
+  const reloadedApp = library.editors.find((entry) => entry.id === "figcraft")!;
+  await library.acquire(reloadedApp, "open");
+  library.closeEditor(reloadedApp.id);
+  await Promise.resolve();
+  expect(status).toHaveBeenCalledTimes(statusAfterFailure);
+
+  // Changing the schedule clears the stored attempt time.
+  library.preferences(reloadedApp.id, { schedule: "weekly" });
+  expect(JSON.parse(localStorage.getItem(attemptKey) ?? "{}").figcraft).toBeUndefined();
+});
+
 it("strips known launcher IPC and package wrappers while preserving details and fallbacks", async () => {
   setup();
   const { formatLauncherError } = await import("./library");

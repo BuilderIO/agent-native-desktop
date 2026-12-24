@@ -153,12 +153,7 @@ function validPrevious(
   active: { readonly version: string; readonly sha256: string },
   previous: PinnedRef | undefined,
 ): PinnedRef | undefined {
-  if (
-    !previous ||
-    previous.version.trim().length === 0 ||
-    previous.sha256 === active.sha256 ||
-    previous.version === active.version
-  ) {
+  if (!previous || previous.version.trim().length === 0 || previous.sha256 === active.sha256) {
     return undefined;
   }
   return previous;
@@ -819,7 +814,7 @@ export function createLauncherPackages(
     return {
       version: active.version,
       sha256: active.sha256,
-      ...(previous ? { previousVersion: previous.version } : {}),
+      ...(previous ? { previousVersion: previous.version, previousSha256: previous.sha256 } : {}),
       canRollback: Boolean(previous) && !rollbackBlockedReason,
       ...(active.skippedSha256 ? { skippedSha256: active.skippedSha256 } : {}),
       ...(sourceVersion ? { sourceVersion } : {}),
@@ -1026,7 +1021,7 @@ export function createLauncherPackages(
       });
     },
 
-    rollback(id: string, expectedVersion?: string) {
+    rollback(id: string, expectedVersion?: string, expectedSha256?: string) {
       return serialize(id, undefined, async (directory, release) => {
         const job = staging.get(id);
         job?.controller.abort();
@@ -1035,7 +1030,12 @@ export function createLauncherPackages(
         const wasMounted = mounted.has(id);
         const current = mounted.get(id) ?? (await cached(directory, release, id, hooks));
         const target = current ? validPrevious(current, current.previous) : undefined;
-        if (!current || !target || (expectedVersion && target.version !== expectedVersion)) {
+        if (
+          !current ||
+          !target ||
+          (expectedVersion && target.version !== expectedVersion) ||
+          (expectedSha256 && target.sha256 !== expectedSha256)
+        ) {
           if (!wasMounted && current) current.zip.close();
           throw new Error("No previous package version available to roll back.");
         }

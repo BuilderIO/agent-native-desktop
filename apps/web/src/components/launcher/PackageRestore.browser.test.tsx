@@ -545,3 +545,77 @@ it("updates a same-version package when its pinned checksum changes, honors skip
     await removeEditor(app);
   }
 });
+
+it("offers clear wording to restore a same-version update and skips the rolled-back build on schedule", async () => {
+  const app = editors.find((editor) => editor.id === "figcraft")!;
+  const url = "t3code://figcraft.artcraft.invalid/";
+  const ver = app.web!.version;
+  const oldSha = "1".repeat(64);
+  const newSha = app.web!.sha256;
+  const updated = { url, version: ver, checkedAt: Date.UTC(2026, 11, 24, 10) };
+  let activeSha = newSha;
+  let previousSha: string | undefined = oldSha;
+  let skippedSha: string | undefined;
+
+  runtime.ensure.mockResolvedValue(updated);
+  runtime.status.mockImplementation(async () => ({
+    version: ver,
+    sha256: activeSha,
+    ...(previousSha ? { previousVersion: ver, previousSha256: previousSha } : {}),
+    canRollback: Boolean(previousSha),
+    ...(skippedSha ? { skippedSha256: skippedSha } : {}),
+  }));
+  runtime.rollback.mockImplementationOnce(async () => {
+    activeSha = oldSha;
+    previousSha = undefined;
+    skippedSha = newSha;
+    return updated;
+  });
+
+  let now = Date.UTC(2026, 11, 24, 12);
+  using _clock = vi.spyOn(Date, "now").mockImplementation(() => now);
+  await acquire(app, "open");
+  preferences(app.id, { schedule: "daily" });
+  try {
+    await using screen = await renderLauncher();
+    await screen.getByRole("button", { name: "Apps & Mods", exact: true }).click();
+    await screen.getByRole("tab", { name: "Installed", exact: true }).click();
+
+    await expect
+      .element(screen.getByText("Close FigCraft to restore the previous version."))
+      .toBeVisible();
+    const restore = screen.getByRole("button", { name: "Restore previous version" });
+    await expect.element(restore).not.toBeInTheDocument();
+
+    await act(() => closeEditor(app.id));
+    await expect.element(restore).toBeVisible();
+    await restore.click();
+    await expect
+      .element(page.getByRole("alertdialog").getByText("Restore the previous version of FigCraft?"))
+      .toBeVisible();
+    await page
+      .getByRole("alertdialog")
+      .getByRole("button", { name: "Confirm", exact: true })
+      .click();
+
+    await expect.element(restore).not.toBeInTheDocument();
+    expect(runtime.rollback).toHaveBeenCalledExactlyOnceWith(app.id, ver, oldSha);
+    expect(activeSha).toBe(oldSha);
+    expect(skippedSha).toBe(newSha);
+
+    // A later due scheduled check must not reinstall the rolled-back digest.
+    now += 2 * 86_400_000;
+    const runsAfterRestore = agent.runs.size;
+    await act(() => acquire(app, "open"));
+    const statusBeforeClose = runtime.status.mock.calls.length;
+    await act(() => closeEditor(app.id));
+    await vi.waitFor(() =>
+      expect(runtime.status.mock.calls.length).toBeGreaterThan(statusBeforeClose),
+    );
+    expect(agent.runs.size).toBe(runsAfterRestore);
+    expect(activeSha).toBe(oldSha);
+  } finally {
+    closeEditor(app.id);
+    await removeEditor(app);
+  }
+});

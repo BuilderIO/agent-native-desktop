@@ -24130,6 +24130,7 @@
     ["sourceVersion"],
     " differ. Your custom build is inactive. Open Mods to review your edits."
   ],
+  "f79f5beae384d3c2": ["Close ", ["name"], " to restore the previous version."],
   "13bf5fb6004ea508": ["Close ", ["name"], " to restore ", ["version"], "."],
   "e5f522a96e824d92": ["Restore ", ["version"]],
   "954c09cef5cce1b5": ["Upstream ", ["version"], " awaits review."],
