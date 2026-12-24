@@ -1,0 +1,98 @@
+name: Temporary linker proof
+on:
+  push:
+    branches: [steve/rust-linker-proof3-1224]
+permissions:
+  contents: read
+jobs:
+  build:
+    name: ${{ matrix.code }} · ${{ matrix.apple }} · ${{ matrix.app }}
+    runs-on: macos-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      max-parallel: 10
+      matrix:
+        include:
+          - { code: after, apple: without, app: "photocraft", mod: "d99e8de53e5d3501c0e22d0535c591f5b45d1f33977a8bb1758048b35026bf7e" }
+          - { code: after, apple: with, app: "photocraft", mod: "d99e8de53e5d3501c0e22d0535c591f5b45d1f33977a8bb1758048b35026bf7e" }
+          - { code: after, apple: without, app: "wordcraft", mod: "-" }
+          - { code: after, apple: without, app: "texturecraft", mod: "-" }
+          - { code: after, apple: without, app: "pdfcraft", mod: "-" }
+          - { code: after, apple: without, app: "lightcraft", mod: "-" }
+          - { code: after, apple: without, app: "effectcraft", mod: "-" }
+          - { code: after, apple: without, app: "filmcraft", mod: "-" }
+          - { code: after, apple: without, app: "solidcraft", mod: "-" }
+          - { code: after, apple: without, app: "figcraft", mod: "-" }
+          - { code: after, apple: without, app: "deckcraft", mod: "-" }
+          - { code: after, apple: without, app: "designcraft", mod: "-" }
+          - { code: after, apple: without, app: "cadcraft", mod: "-" }
+          - { code: after, apple: without, app: "materialcraft", mod: "-" }
+          - { code: after, apple: without, app: "gridcraft", mod: "-" }
+          - { code: after, apple: without, app: "notecraft", mod: "-" }
+          - { code: after, apple: without, app: "mailcraft", mod: "-" }
+          - { code: after, apple: without, app: "vectorcraft", mod: "-" }
+          - { code: after, apple: without, app: "photocraft+soundcraft", mod: "-" }
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            /*
+            !/.repos/
+          sparse-checkout-cone-mode: false
+      - uses: ./.github/actions/setup-ci-deps
+        with:
+          install-args: --filter=@t3tools/desktop...
+      - name: Use the code on main
+        if: matrix.code == 'before'
+        run: |
+          git fetch --depth 1 origin 6b4e72d74e1285a442b87c2d7bd30da915c597b9
+          git checkout 6b4e72d74e1285a442b87c2d7bd30da915c597b9 -- apps/desktop/src
+      - name: Make room and hide other developer tools
+        run: |
+          selected=$(xcode-select -p); echo "selected $selected"
+          for app in /Applications/Xcode*.app; do
+            [[ -L $app || "$selected" == "$(cd "$app" && pwd -P)"/* || "$selected" == "$app"/* ]] || sudo rm -rf "$app"
+          done
+          sudo rm -rf ~/Library/Android /Library/Developer/CoreSimulator
+          node -p process.execPath > "$RUNNER_TEMP/node"
+          hide="$RUNNER_TEMP/hidden"; mkdir -p "$hide"
+          for dir in /opt/homebrew/bin /usr/local/bin; do [[ -d $dir ]] && sudo mv "$dir" "$hide/$(echo $dir | tr / _)"; done
+          df -h /System/Volumes/Data; sw_vers; sysctl -n machdep.cpu.brand_string hw.ncpu
+      - name: Put Apple's tools out of reach
+        if: matrix.apple == 'without'
+        run: |
+          hide="$RUNNER_TEMP/hidden"
+          for path in /Applications/Xcode*.app /Library/Developer/CommandLineTools; do [[ -e $path || -L $path ]] && sudo mv "$path" "$hide/$(basename "$path")"; done
+          sudo xcode-select --reset || true
+          if /usr/bin/xcode-select -p; then echo "still selected"; exit 1; fi
+          /usr/sbin/pkgutil --pkg-info=com.apple.pkg.CLTools_Executables || true
+      - name: Build like the app
+        run: |
+          export CLEAN="$RUNNER_TEMP/clean-home"; mkdir -p "$CLEAN"
+          node=$(cat "$RUNNER_TEMP/node")
+          for p in /usr/bin /bin /usr/sbin /sbin; do [[ -e $p/cc ]] && echo "cc at $p/cc"; done
+          env -i HOME="$CLEAN" PATH=/usr/bin:/bin:/usr/sbin:/sbin TMPDIR="$TMPDIR" LANG=en_US.UTF-8 \
+            "$node" apps/desktop/scripts/linker-proof.ts ${{ matrix.app }} ${{ matrix.mod }} "$RUNNER_TEMP/proof/out"
+      - name: Open the finished build
+        if: success() && !contains(matrix.app, '+')
+        run: '"$(cat "$RUNNER_TEMP/node")" apps/desktop/scripts/linker-open.ts "$RUNNER_TEMP/proof/out"'
+      - name: What asked for Apple's tools
+        if: always()
+        run: /usr/bin/log show --last 40m --style compact --predicate 'process CONTAINS "Install Command Line" OR process == "xcrun" OR (process == "xcode-select" AND eventMessage CONTAINS "install")' | tail -40 || true
+      - name: Put everything back for the runner
+        if: always()
+        run: |
+          hide="$RUNNER_TEMP/hidden"
+          sudo mkdir -p /Library/Developer
+          [[ -e $hide/CommandLineTools ]] && sudo mv "$hide/CommandLineTools" /Library/Developer/
+          for app in "$hide"/Xcode*.app; do [[ -e $app || -L $app ]] && sudo mv "$app" /Applications/; done
+          [[ -e $hide/_opt_homebrew_bin ]] && sudo mv "$hide/_opt_homebrew_bin" /opt/homebrew/bin
+          true
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: proof-${{ matrix.code }}-${{ matrix.apple }}-${{ matrix.app }}
+          path: ${{ runner.temp }}/proof/out
+          retention-days: 7
