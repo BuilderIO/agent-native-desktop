@@ -7,6 +7,8 @@ import {
   needsReviewNotice,
   hidesCallText,
   readMailNotice,
+  ownToolQuestion,
+  questionDetails,
   splitApprovalSummaryDetail,
   summarizeAgentNativeToolCall,
   unlistedEvents,
@@ -426,9 +428,7 @@ describe("summarizeAgentNativeToolCall and splitApprovalSummaryDetail", () => {
           { type: "text", text: "Hello" },
         ],
       }),
-    ).toBe(
-      "Create 1 frame (Winter Cottage) with 1 rectangle, 1 ellipse, 1 circle, 1 text item in the open app.",
-    );
+    ).toBe("Create 1 frame with 1 rectangle, 1 ellipse, 1 circle, 1 text item in the open app.");
 
     expect(
       summarizeAgentNativeToolCall("agent_native_create_content", {
@@ -449,7 +449,7 @@ describe("summarizeAgentNativeToolCall and splitApprovalSummaryDetail", () => {
         fill: "#22c55e",
         opacity: 0.5,
       }),
-    ).toBe('Edit the selected object (rename to "Header", fill #22c55e, opacity 50%).');
+    ).toBe("Edit the selected object (rename, fill #22c55e, opacity 50%).");
 
     expect(
       summarizeAgentNativeToolCall("mcp__t3-code__agent_native_update_elements", {
@@ -467,6 +467,46 @@ describe("summarizeAgentNativeToolCall and splitApprovalSummaryDetail", () => {
     ).toBe("Change the canvas background to #0f172a.");
 
     expect(summarizeAgentNativeToolCall("bash", { command: "rm -rf /tmp/x" })).toBeNull();
+  });
+
+  it("says that a call replaces text, and never calls that opening the app", () => {
+    const open = (input: object) =>
+      summarizeAgentNativeToolCall("mcp__t3-code__agent_native_app_open", {
+        app: "mail",
+        ...input,
+      });
+    expect(open({ type: "New words" })).toBe("Replace the text in the open field in Mail.");
+    expect(open({ click: "Subject", type: "New words" })).toBe(
+      "Click in Mail and replace the text there.",
+    );
+    expect(open({ click: "Subject" })).toBe("Click in Mail.");
+    expect(ownToolQuestion("agent_native_app_open", { type: "" })).toBe(
+      "Replace the text in the open field in an app",
+    );
+    expect(ownToolQuestion("agent_native_app_open")).toBe("Open an app, or type in it");
+  });
+
+  it("keeps what someone wrote out of the question and shortens it in the details", () => {
+    const words = "private words";
+    for (const [tool, input] of [
+      ["agent_native_create_content", { elements: [{ type: "frame", name: words }] }],
+      ["agent_native_create_content", { elements: [{ type: "text", text: words }] }],
+      ["agent_native_edit_selection", { name: words }],
+      ["agent_native_app_open_recent", { query: words }],
+    ] as const) {
+      const question = ownToolQuestion(tool, input);
+      expect(splitApprovalSummaryDetail(question)?.summary).not.toContain(words);
+      expect(question).toContain(JSON.stringify(input));
+    }
+    expect(ownToolQuestion("agent_native_app_call", { app: "mail", arguments: { words } })).toBe(
+      "Use a connected app",
+    );
+    const details = questionDetails({ app: "mail", type: "x".repeat(600) });
+    expect(JSON.parse(details)).toEqual({
+      app: "mail",
+      type: "x".repeat(500) + "… (100 more characters)",
+    });
+    expect(questionDetails({ mods: Array(2_000).fill("mod") })).toHaveLength(4_001);
   });
 
   it("splits summary+JSON, prefixed tool JSON, and raw app JSON while ignoring shell commands", () => {
