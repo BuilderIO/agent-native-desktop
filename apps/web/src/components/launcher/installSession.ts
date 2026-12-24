@@ -50,6 +50,7 @@ import { modJobGateway } from "./modJobGateway";
 import { preferredAppChoice } from "./sourceAgent";
 
 type Options = {
+  catalog?: boolean;
   repairRequested?: boolean;
   batchable?: boolean | undefined;
   sourceMod?: boolean | undefined;
@@ -65,6 +66,8 @@ type Options = {
 };
 type Outcome = "review" | "reload" | "installed" | "cancelled" | "unverified";
 type Item = {
+  /** The person asked for just this app, so its installer may run without an agent. */
+  catalog?: boolean | undefined;
   members?: Item[];
   connection?: number;
   receipt?: PromiseWithResolvers<void>;
@@ -892,6 +895,10 @@ async function dispatch(
       return false;
     }
     if (item.needsSpace && !signal.aborted) {
+      if (failure && item.catalog) {
+        await installWithoutAgent(session, item, thread, signal);
+        return item.claimed && !signal.aborted;
+      }
       await pause(session, item, "storage", signal);
       if (signal.aborted) return false;
       item.needsSpace = false;
@@ -1016,28 +1023,28 @@ async function dispatch(
   }
 }
 
-/** Runs the installer the agent never reached. False means there was nothing to run. */
+/** Runs the installer the agent never finished. False means there was nothing to run. */
 async function installWithoutAgent(
   session: Session,
   item: Item,
   thread: ScopedThreadRef,
   signal: AbortSignal,
 ) {
-  // Fix with AI follows an install that already failed on its own.
-  if (session.repository || session.repairRequested) return false;
-  let install = claimInstallApp(thread, session.appId);
-  if (!install) return false;
-  while (install) {
-    await install(() => true);
-    if (!item.needsSpace || signal.aborted) break;
-    await pause(session, item, "storage", signal);
-    if (signal.aborted) break;
-    item.needsSpace = false;
-    item.claimed = false;
-    item.state = "starting";
-    install = claimInstallApp(thread, session.appId);
-  }
-  return true;
+  if (!item.catalog) return false;
+  const { acquireFromChat } = await import("./installChat");
+  const visible = () => threadSelection.current === scopedThreadKey(thread);
+  do {
+    if (item.needsSpace) {
+      await pause(session, item, "storage", signal);
+      if (signal.aborted) break;
+      item.needsSpace = false;
+      item.claimed = false;
+      item.state = "starting";
+    }
+    await acquireFromChat(thread, session.appId, "get", visible);
+  } while (item.needsSpace && !signal.aborted);
+  // A missing prerequisite releases the claim again and marks the item for repair.
+  return item.claimed || !!item.repair;
 }
 
 async function pause(
@@ -1244,6 +1251,7 @@ export function startAppInstall(appId: string, current: () => boolean, options: 
     nativeMod: options.nativeMod,
     ...(options.sourceMod && { receipt: Promise.withResolvers<void>() }),
     modId: options.modId,
+    catalog: options.catalog,
     cancel,
     signal,
     state: "queued",
@@ -1379,6 +1387,7 @@ export function startCatalogInstall(
       ...options,
       fromEditor: false,
       repairRequested: repair,
+      catalog: !repair,
     });
   }
   const controller = new AbortController();

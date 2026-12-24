@@ -43,6 +43,7 @@ import {
   sessionForThread,
   matchesInstallRun,
   resolveAppInstallThread,
+  startCatalogInstall,
   subscribeInstalls,
 } from "./installSession";
 import { fakeTimers, render } from "../../../test/render";
@@ -291,7 +292,7 @@ it.each([
   else createThread.mockResolvedValue(thread);
   if (scenario === "rejected send")
     sendTurn.mockRejectedValueOnce(new Error("Offline /Users/private"));
-  const install = startAppInstall(app.id, () => false);
+  const install = startAppInstall(app.id, () => false, { catalog: true });
   const request = acquire(app, { current: () => false, install });
   const atSetup = capture.events.map((event) => event.event);
   const duplicate = startAppInstall(app.id, () => false);
@@ -1268,6 +1269,45 @@ it.each(["Continue", "Cancel"])(
     expect(createThread).toHaveBeenCalledOnce();
   },
 );
+
+it("installs without AI after space is freed when the turn also failed", async () => {
+  using _agent = setupAgent();
+  const thread = nextThread();
+  createThread.mockResolvedValueOnce(thread);
+  const handle = startCatalogInstall("opendaw", () => true, {});
+  const resume = vi
+    .fn()
+    .mockResolvedValueOnce({
+      status: "failed",
+      detail: "There is insufficient storage. Do not delete personal files.",
+    })
+    .mockResolvedValueOnce({ status: "superseded", detail: "openDAW" });
+  const result = handle.run(resume, () => true);
+  await vi.waitFor(() => expect(sendTurn).toHaveBeenCalledOnce());
+  await acquireFromChat(thread, "opendaw", "get", () => false);
+  end(thread.threadId, "failed");
+  await using screen = await render(<Timeline thread={thread} />);
+  await screen.getByRole("button", { name: /^Continue/ }).click();
+  expect(await result).toBe(true);
+  handle.finish("installed");
+  expect(resume).toHaveBeenCalledTimes(2);
+  expect(sendTurn).toHaveBeenCalledOnce();
+});
+
+it("keeps an app Get for customizing or a mod with the agent when its turn fails", async () => {
+  using _agent = setupAgent();
+  const thread = nextThread();
+  createThread.mockResolvedValueOnce(thread);
+  const handle = startAppInstall("opendaw", () => true);
+  const resume = vi.fn();
+  const result = handle.run(resume);
+  await vi.waitFor(() => expect(sendTurn).toHaveBeenCalledOnce());
+  end(thread.threadId, "failed", [], "usage_limit");
+  expect(await result).toBe(false);
+  expect(resume).not.toHaveBeenCalled();
+  expect(handle.failureCategory).toBe("usage_limit");
+  handle.finish("unverified");
+});
 
 it.each(["installed", "unverified", "reload", "review"] as const)(
   "offers a supported change only on the final verified mod after a sibling is %s",
