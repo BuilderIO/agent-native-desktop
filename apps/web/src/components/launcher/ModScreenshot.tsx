@@ -60,6 +60,7 @@ const captures = [
   "vectorcraft-flag-fractional-edges",
   "lightcraft-focus-peaking",
   "lightcraft-blink-compare",
+  "lightcraft-darkroom",
   "solidcraft-check-bed-fit",
   "solidcraft-compare-blanks",
   "texturecraft-check-seams",
@@ -152,6 +153,7 @@ export function modScreenshots(id: string): readonly string[] {
     id === "vectorcraft-flag-fractional-edges" ||
     id === "lightcraft-focus-peaking" ||
     id === "lightcraft-blink-compare" ||
+    id === "lightcraft-darkroom" ||
     id === "solidcraft-check-bed-fit" ||
     id === "solidcraft-compare-blanks" ||
     id === "texturecraft-check-seams" ||

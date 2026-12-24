@@ -1124,13 +1124,19 @@ describe("Pi tool discovery permissions", () => {
     const bridge = await loadMcpBridge({
       modern: true,
       runtimeMode: "auto",
-      extraTools: [{ name: "agent_native_app_call", description: "Call an app tool." }],
+      unattendedTools: "t3_share_with_user",
+      extraTools: [
+        { name: "agent_native_app_call", description: "Call an app tool." },
+        { name: "t3_share_with_user", description: "Share a card." },
+      ],
     });
     const hook = bridge.handlers.get("tool_call") as unknown as (
       event: { toolName: string; input: unknown },
       ctx: { ui: { confirm: () => Promise<boolean> } },
     ) => Promise<{ block: boolean } | undefined>;
     const ctx = { ui: { confirm: async () => false } };
+    const share = { toolName: "mcp__t3-code__t3_share_with_user", input: {} };
+    assert.isUndefined(await hook(share, ctx));
     const read = { app: "notes", tool: "list-notes", arguments: {} };
     for (const prefix of ["mcp__t3-code__", "mcp__t3_code__"]) {
       const toolName = prefix + "agent_native_app_call";
@@ -1139,6 +1145,7 @@ describe("Pi tool discovery permissions", () => {
       assert.isTrue((await hook({ toolName: prefix + "delegate_task", input: {} }, ctx))?.block);
     }
     bridge.setBridgeSourcePath("/replacement.ts");
+    assert.isTrue((await hook(share, ctx))?.block);
     assert.isTrue(
       (await hook({ toolName: "mcp__t3-code__agent_native_app_call", input: read }, ctx))?.block,
     );

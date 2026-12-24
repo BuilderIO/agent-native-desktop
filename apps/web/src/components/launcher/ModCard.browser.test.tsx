@@ -111,11 +111,25 @@ it.each(["View progress", "View chat"])(
 );
 
 it("keeps local drafts in their own galleries and omits unrelated setup views", () => {
+  const saved = "figcraft:" + sourcePackages["figcraft-explode-layers"].patchId;
+  expect(modImages(saved)).toEqual([]);
+  expect(modImages("figcraft-explode-layers")).toEqual([]);
   const installed = "pdfcraft:" + sourcePackages["pdfcraft-find-duplicates"].patchId;
   expect(modIcon(installed)).toBeTruthy();
   expect(modIcon(installed)).toBe(modIcon("pdfcraft-find-duplicates"));
   expect(modIcon(installed)).not.toBe(modIcon("pdfcraft-find-blanks"));
   expect(modImages(installed)).toEqual(galleryImages("pdfcraft-find-duplicates"));
+  for (const id of [
+    "hyperframes-copy-chapters",
+    "jspaint-mirror-brush",
+    "univer-keep-latest",
+    "photocraft-history",
+    "vectorcraft-compare-gaps",
+    "vectorcraft-flag-fractional-edges",
+  ]) {
+    expect(modImages(id), id).toHaveLength(1);
+  }
+  expect(modImages("lightcraft-darkroom")).toHaveLength(3);
   const images = new Set<string>();
   for (const id of [
     "photocraft:agent-mentions",
@@ -158,10 +172,9 @@ it("keeps local drafts in their own galleries and omits unrelated setup views", 
     "notecraft-find-broken-links",
     "mailcraft-split-inbox",
     "mailcraft-check-audience",
-    "vectorcraft-compare-gaps",
-    "vectorcraft-flag-fractional-edges",
     "lightcraft-focus-peaking",
     "lightcraft-blink-compare",
+    "excalidraw-run-diagram",
     "solidcraft-check-bed-fit",
     "solidcraft-compare-blanks",
     "texturecraft-check-seams",
@@ -242,6 +255,7 @@ it("keeps local drafts in their own galleries and omits unrelated setup views", 
     "vectorcraft-flag-fractional-edges",
     "lightcraft-focus-peaking",
     "lightcraft-blink-compare",
+    "lightcraft-darkroom",
   ]) {
     expect(modImages(id)).toEqual(galleryImages(id));
   }

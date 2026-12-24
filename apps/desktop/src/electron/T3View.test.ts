@@ -23,6 +23,7 @@ const mocks = await vi.hoisted(async () => {
       removeChildView: (view: View) => this.contentView.children.delete(view),
     };
     webContents = {
+      on: vi.fn(),
       getZoomFactor: () => 1.25,
       isDestroyed: () => false,
       send: (channel: string, ...args: unknown[]) => report(channel, ...args),
@@ -118,7 +119,7 @@ vi.mock("./ElectronWindow.ts", () => ({
 }));
 
 const url = "http://127.0.0.1:4000/pair#token=fixture";
-const owner = mocks.owner.webContents as Electron.WebContents;
+const owner = mocks.owner.webContents as unknown as Electron.WebContents;
 const rect = { x: 40, y: 80, width: 520, height: 400 };
 const popup = () => mocks.electron.BrowserWindow.popup;
 

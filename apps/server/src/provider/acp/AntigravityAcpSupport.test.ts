@@ -223,6 +223,17 @@ describe("Antigravity Auto", () => {
       ]) {
         expect(antigravityPermissionDisposition(policy, otherCall)).toBe("ask");
       }
+      const listed = {
+        ...policy,
+        runtimeMode: "approval-required" as const,
+        unattendedTools: ["t3_thread_list"],
+      };
+      expect(
+        antigravityPermissionDisposition(listed, request("Run mcp_t3-code_t3_thread_list?")),
+      ).toBe("allow");
+      expect(
+        antigravityPermissionDisposition(listed, request("Run mcp_t3-code_delegate_task?")),
+      ).toBe("ask");
     },
   );
 });

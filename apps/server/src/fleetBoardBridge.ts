@@ -72,6 +72,8 @@ const FLEET_BOARD_ACTION_LIST_UNREAD_MENTIONS = "list-unread-mentions";
 const FLEET_BOARD_ACTION_ACK_MENTIONS = "ack-mentions";
 const MAX_SEEN_EVENT_IDS = 1_000;
 const MAX_PENDING_STEERS = 200;
+const MAX_SKIP_PAGES_PER_POLL = 20;
+const SKIP_PAGE_SIZE = 200;
 const PAIRED_TOKEN_PREFIX = "fleet-board-token/v2\n";
 const MAX_SUMMARY_CHARS = 500;
 const DEFAULT_LEASE_TTL_SECONDS = 300;
@@ -264,6 +266,8 @@ interface BridgeRuntimeState {
   readonly seenEventIds: ReadonlyArray<string>;
   readonly deliveredEventIds: ReadonlyArray<string>;
   readonly acknowledgedEventIds: ReadonlyArray<string>;
+  /** The board lists oldest first, so reads start after the messages the setting leaves there. */
+  readonly skippedThroughId: number | null;
   /** [boardThreadId, localThreadId] pairs, oldest first, so the cap always evicts the oldest. */
   readonly boardThreadBindings: ReadonlyArray<readonly [string, string]>;
   readonly totalReceived: number;
@@ -283,6 +287,7 @@ const INITIAL_RUNTIME_STATE: BridgeRuntimeState = {
   seenEventIds: [],
   deliveredEventIds: [],
   acknowledgedEventIds: [],
+  skippedThroughId: null,
   boardThreadBindings: [],
   totalReceived: 0,
   totalApplied: 0,
@@ -375,10 +380,10 @@ function resolveEventType(record: Record<string, unknown>): FleetBoardMentionEve
   return "mention";
 }
 
-function parseMentionEventsPayload(
-  raw: unknown,
-  fallbackNow: DateTime.Utc,
-): Array<FleetBoardMentionEvent> {
+// An event without a readable time counts as older than any choice to allow messages.
+const UNDATED_EVENT_TIME = DateTime.makeUnsafe(0);
+
+function parseMentionEventsPayload(raw: unknown): Array<FleetBoardMentionEvent> {
   let items: ReadonlyArray<unknown> = [];
   if (Array.isArray(raw)) {
     items = raw;
@@ -421,7 +426,7 @@ function parseMentionEventsPayload(
       boardThreadId: boardThreadId ? boardThreadId.slice(0, 128) : null,
       localThreadId: localThreadId ? localThreadId.slice(0, 128) : null,
       body: body.slice(0, 8_000),
-      createdAt: Option.isSome(parsedCreatedAt) ? parsedCreatedAt.value : fallbackNow,
+      createdAt: Option.isSome(parsedCreatedAt) ? parsedCreatedAt.value : UNDATED_EVENT_TIME,
     });
   }
   return events;
@@ -489,6 +494,47 @@ function isSameConnection(
   b: { readonly boardUrl: string; readonly actorName: string } | null | undefined,
 ): boolean {
   return a != null && b != null && a.boardUrl === b.boardUrl && a.actorName === b.actorName;
+}
+
+function patchPreferences(
+  stored: FleetBoardPreferences,
+  patch: FleetBoardPreferencesPatch | undefined,
+  now: DateTime.Utc,
+): FleetBoardPreferences {
+  return {
+    shareActiveWorktreePaths: patch?.shareActiveWorktreePaths ?? stored.shareActiveWorktreePaths,
+    sharePullRequestActivity: patch?.sharePullRequestActivity ?? stored.sharePullRequestActivity,
+    messagesAllowedSince:
+      patch?.allowMessages === undefined
+        ? stored.messagesAllowedSince
+        : patch.allowMessages
+          ? (stored.messagesAllowedSince ?? now)
+          : null,
+  };
+}
+
+/** Messages from before the user allowed them stay on the board. */
+function allowsMessage(
+  config: FleetBoardConnectionConfig | null,
+  event: FleetBoardMentionEvent,
+): boolean {
+  const since = config?.preferences.messagesAllowedSince ?? null;
+  return since !== null && DateTime.isGreaterThanOrEqualTo(event.createdAt, since);
+}
+
+/** Where to read on after a page's leading earlier messages, or null when none lead it. */
+function skippedThrough(
+  raw: unknown,
+  events: ReadonlyArray<FleetBoardMentionEvent>,
+  firstAllowed: number,
+): number | null {
+  const id =
+    firstAllowed === -1
+      ? typeof raw === "object" && raw !== null && "cursor" in raw
+        ? raw.cursor
+        : null
+      : Number(events[firstAllowed - 1]?.id);
+  return typeof id === "number" && Number.isSafeInteger(id) ? id : null;
 }
 
 function toStatus(state: BridgeRuntimeState, hasToken: boolean): FleetBoardConnectionStatus {
@@ -1313,23 +1359,26 @@ const make = Effect.gen(function* () {
     const host = (input.host ?? parsedFromCommand?.host ?? defaultHostname).trim();
 
     const existing = yield* ensureLoaded();
-    const basePrefs: FleetBoardPreferences =
-      existing.config?.preferences ?? DEFAULT_FLEET_BOARD_PREFERENCES;
-    const preferences: FleetBoardPreferences = {
-      shareActiveWorktreePaths:
-        input.preferences?.shareActiveWorktreePaths ?? basePrefs.shareActiveWorktreePaths,
-      sharePullRequestActivity:
-        input.preferences?.sharePullRequestActivity ?? basePrefs.sharePullRequestActivity,
-    };
-
     const now = yield* DateTime.now;
+    // Letting a board message agents is a choice for one connection, so another starts without it.
+    const connectPreferences = (stored: FleetBoardConnectionConfig | null) =>
+      patchPreferences(
+        {
+          ...(stored?.preferences ?? DEFAULT_FLEET_BOARD_PREFERENCES),
+          ...(isSameConnection(stored, { boardUrl, actorName })
+            ? {}
+            : { messagesAllowedSince: null }),
+        },
+        input.preferences,
+        now,
+      );
     const nextConfig: FleetBoardConnectionConfig = {
       boardUrl,
       humanName,
       actorName,
       host,
       harness,
-      preferences,
+      preferences: connectPreferences(existing.config),
       connectedAt: now,
     };
 
@@ -1347,17 +1396,9 @@ const make = Effect.gen(function* () {
           current.config?.boardUrl === boardUrl && current.config?.actorName === actorName;
         const savedBindings = sameBoard ? null : yield* loadBindings(nextConfig);
         // Preferences the caller left out come from what is stored now, not the pre-probe read.
-        const storedPreferences = current.config?.preferences ?? DEFAULT_FLEET_BOARD_PREFERENCES;
         const savedConfig: FleetBoardConnectionConfig = {
           ...nextConfig,
-          preferences: {
-            shareActiveWorktreePaths:
-              input.preferences?.shareActiveWorktreePaths ??
-              storedPreferences.shareActiveWorktreePaths,
-            sharePullRequestActivity:
-              input.preferences?.sharePullRequestActivity ??
-              storedPreferences.sharePullRequestActivity,
-          },
+          preferences: connectPreferences(current.config),
         };
         // If the config can't be saved, put the previous token back so the old connection survives.
         const previousToken = yield* readRawToken();
@@ -1468,15 +1509,16 @@ const make = Effect.gen(function* () {
           return yield* changedElsewhere();
         const nextConfig: FleetBoardConnectionConfig = {
           ...stored,
-          preferences: {
-            shareActiveWorktreePaths:
-              patch.shareActiveWorktreePaths ?? stored.preferences.shareActiveWorktreePaths,
-            sharePullRequestActivity:
-              patch.sharePullRequestActivity ?? stored.preferences.sharePullRequestActivity,
-          },
+          preferences: patchPreferences(stored.preferences, patch, yield* DateTime.now),
         };
         yield* saveConfigToDisk(nextConfig);
-        return yield* Ref.updateAndGet(runtimeRef, (prev) => ({ ...prev, config: nextConfig }));
+        return yield* Ref.updateAndGet(runtimeRef, (prev) => ({
+          ...prev,
+          config: nextConfig,
+          ...(nextConfig.preferences.messagesAllowedSince === null
+            ? { steerQueue: [], skippedThroughId: null }
+            : {}),
+        }));
       }),
     );
     return toStatus(updated, true);
@@ -1745,12 +1787,14 @@ const make = Effect.gen(function* () {
               queuedAt: steer.queuedAt,
             };
 
-            // A CLI leave or switch since the drain began stops it before the next delivery.
-            const stillConnected = yield* storageLock(readStorageIntoRuntime()).pipe(
-              Effect.map((stored) => isSameConnection(stored.config, current.config)),
-              Effect.orElseSucceed(() => false),
+            // A CLI leave or switch since the drain began stops it before the next delivery, and
+            // the setting is read again here so nothing arrives after it is turned off.
+            const stored = yield* storageLock(readStorageIntoRuntime()).pipe(
+              Effect.map((state) => state.config),
+              Effect.orElseSucceed(() => null),
             );
-            if (!stillConnected) break;
+            if (!isSameConnection(stored, current.config)) break;
+            if (!allowsMessage(stored, steer.event)) continue;
 
             const delivery = yield* consumer
               .deliverSteer(resolved.session, plannedSteer, resolutionContext)
@@ -1838,24 +1882,50 @@ const make = Effect.gen(function* () {
     input: FleetBoardPollMentionsInput = {},
   ) {
     const { config, token } = yield* requireConnection();
+    if (config.preferences.messagesAllowedSince === null) {
+      return {
+        received: 0,
+        applied: [],
+        queued: [],
+        queuedDeliveries: [],
+        telemetry: { received: 0, applied: 0, queued: 0, pending: 0 },
+        acknowledgedIds: [],
+        ackError: null,
+      } satisfies FleetBoardPollMentionsResult;
+    }
     const now = yield* DateTime.now;
-    const raw = yield* postAction(
-      config.boardUrl,
-      token,
-      FLEET_BOARD_ACTION_LIST_UNREAD_MENTIONS,
-      { actor: config.actorName },
-      "unread mention poll",
-      { allowArray: true },
-    ).pipe(
-      Effect.tapError((error) =>
-        Ref.update(runtimeRef, (prev) => ({
-          ...prev,
-          lastError: error.message,
-        })),
-      ),
-    );
-
-    const parsedEvents = parseMentionEventsPayload(raw, now);
+    let parsedEvents: ReadonlyArray<FleetBoardMentionEvent> = [];
+    let afterId = (yield* Ref.get(runtimeRef)).skippedThroughId;
+    for (let page = 0; page < MAX_SKIP_PAGES_PER_POLL; page++) {
+      const raw = yield* postAction(
+        config.boardUrl,
+        token,
+        FLEET_BOARD_ACTION_LIST_UNREAD_MENTIONS,
+        {
+          actor: config.actorName,
+          ...(afterId === null ? {} : { afterId, limit: SKIP_PAGE_SIZE }),
+        },
+        "unread mention poll",
+        { allowArray: true },
+      ).pipe(
+        Effect.tapError((error) =>
+          Ref.update(runtimeRef, (prev) => ({
+            ...prev,
+            lastError: error.message,
+          })),
+        ),
+      );
+      const events = parseMentionEventsPayload(raw);
+      const firstAllowed = events.findIndex((event) => allowsMessage(config, event));
+      parsedEvents = events.filter((event) => allowsMessage(config, event));
+      const skipped = skippedThrough(raw, events, firstAllowed);
+      if (skipped === null || skipped <= (afterId ?? 0)) break;
+      afterId = skipped;
+      yield* Ref.update(runtimeRef, (prev) =>
+        isSameConnection(prev.config, config) ? { ...prev, skippedThroughId: skipped } : prev,
+      );
+      if (firstAllowed !== -1) break;
+    }
     const sessionState: LocalSessionSteerState = input.session ?? {
       isTurnActive: false,
       supportsActiveSteering: true,

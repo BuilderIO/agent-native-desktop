@@ -25,7 +25,9 @@ import { editorStylesScript } from "./EditorStylesGuest.ts";
 import { editorAgentScript } from "./EditorAgentGuest.ts";
 import { editorDirtyScript } from "./EditorDirtyGuest.ts";
 import { editorFocusScript } from "./EditorFocusGuest.ts";
+import { editorDialogsScript } from "./EditorDialogsGuest.ts";
 import { editorThemeScript } from "./EditorThemeGuest.ts";
+import { noteFilesScript } from "./NoteFilesGuest.ts";
 import {
   listBundledExcalidrawAssistantFonts,
   rewriteExcalidrawLocalCss,
@@ -1180,12 +1182,14 @@ export function createLauncherPackages(
           });
         else if (!url.searchParams.has("photoCopy")) served.delete(id);
         const script =
+          (id === "notecraft" ? noteFilesScript(origin) : "") +
           (app ? editorFocusScript(url, app, origin) : "") +
           editorStylesScript(origin) +
           framePaintScript(origin) +
           theme +
           (app ? editorAgentScript(url, app, origin) : "") +
           (app ? editorDirtyScript(url, app, origin) : "") +
+          (app ? editorDialogsScript(url, app, origin) : "") +
           (app ? (figcraftTabsScript(url, app, origin) ?? "") : "") +
           (figcraftSessionScript(url, app, origin) ?? "") +
           (app ? photoImportScript(url, app, origin) : "");

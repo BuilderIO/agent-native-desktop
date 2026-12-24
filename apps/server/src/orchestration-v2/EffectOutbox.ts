@@ -315,6 +315,7 @@ export interface EffectOutboxV2Shape {
   readonly firstSteer: (
     threadId: ThreadId,
     messageId: MessageId,
+    providerTurnId?: ProviderTurnId,
   ) => Effect.Effect<Option.Option<OrchestrationEffectV2>, EffectOutboxError>;
   readonly cancelUnsettled: (input: {
     readonly threadId: ThreadId;
@@ -663,13 +664,14 @@ export const layer: Layer.Layer<EffectOutboxV2, never, SqlClient.SqlClient> = La
               : new EffectOutboxError({ operation: "list", cause }),
           ),
         ),
-      firstSteer: (threadId, messageId) =>
+      firstSteer: (threadId, messageId, providerTurnId) =>
         sql<EffectRow>`
           SELECT *
           FROM orchestration_v2_effect_outbox
           WHERE thread_id = ${threadId}
             AND effect_type = 'provider-turn.steer'
             AND json_extract(payload_json, '$.messageId') = ${messageId}
+            ${providerTurnId === undefined ? sql`` : sql`AND json_extract(payload_json, '$.providerTurnId') = ${providerTurnId}`}
           ORDER BY rowid ASC
           LIMIT 1
         `.pipe(

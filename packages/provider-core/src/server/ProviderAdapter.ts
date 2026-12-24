@@ -76,6 +76,8 @@ export const ProviderAdapterRuntimePolicy = Schema.Struct({
    * it; adapters use it to refuse native mode choices a user makes beside Agent-Native's own.
    */
   maxRuntimeMode: Schema.optional(RuntimeMode),
+  /** Agent-Native's own tools that run unasked in this thread, for adapters that ask by default. */
+  unattendedTools: Schema.optional(Schema.Array(Schema.String)),
   workspace: Schema.optional(ProviderAdapterRuntimeWorkspace),
 });
 export type ProviderAdapterRuntimePolicy = typeof ProviderAdapterRuntimePolicy.Type;

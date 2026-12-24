@@ -593,6 +593,7 @@ export const makePiAdapter = Effect.fn("makePiAdapter")(function* (options: PiAd
                 input.runtimePolicy.sandboxPolicy !== undefined)
                 ? "approval-required"
                 : input.runtimePolicy.runtimeMode,
+            unattendedTools: input.runtimePolicy.unattendedTools,
             noProject: input.runtimePolicy.noProject,
             ...(sourceWorkspace ? { workspace: sourceWorkspace } : {}),
           });
