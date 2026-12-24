@@ -511,15 +511,20 @@ describe("summarizeAgentNativeToolCall and splitApprovalSummaryDetail", () => {
         tool: "manage-event",
         arguments: { operation: "update", updates: [{ eventId: "one" }, { eventId: "two" }] },
       }),
-    ).toBe("calendar · manage-event: update (2)");
+    ).toBe("calendar · manage-event: update");
     expect(call({ tool: "manage-event", arguments: { operation: { type: "delete" } } })).toBe(
       "manage-event: delete",
     );
     expect(call({ tool: "manage-event", arguments: { operation: "get", action: "delete" } })).toBe(
       "manage-event: get, delete",
     );
-    expect(call({ tool: "send-email", arguments: { operation: "private words" } })).toBe(
-      "send-email",
+    // Only words we know. Any other one could be private.
+    for (const word of ["ProjectOrchid", "private words", "deleted"])
+      expect(
+        call({ tool: "manage-event", arguments: { operation: word, action: word, type: word } }),
+      ).toBe("manage-event");
+    expect(ownToolQuestion("agent_native_tabs", { action: "ProjectOrchid" }).split("\n")[0]).toBe(
+      "agent_native_tabs",
     );
     expect(call({ tool: "not a name", arguments: {} })).toBe("agent_native_app_call");
   });
@@ -540,8 +545,8 @@ describe("summarizeAgentNativeToolCall and splitApprovalSummaryDetail", () => {
     ];
     for (const [tool, input, words] of known) {
       expect(headline(ownToolQuestion(tool, input))).toBe(words);
-      // Its own name, at most with the operation and a count.
-      const plain = new RegExp(`^${tool}(: (get|open))?( \\(2\\))?$`);
+      // Its own name, at most with the operation.
+      const plain = new RegExp(`^${tool}(: (get|open))?$`);
       for (const extra of ["surprise", { compose: "reply" }, ["private words"], true, null])
         expect(headline(ownToolQuestion(tool, { ...input, unknown: extra }))).toMatch(plain);
       expect(headline(ownToolQuestion(tool, { ...input, app: { id: "mail" } }))).toMatch(plain);

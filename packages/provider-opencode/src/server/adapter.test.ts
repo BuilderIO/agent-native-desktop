@@ -3766,6 +3766,35 @@ describe("OpenCodeAdapterV2 fork behavior", () => {
     }).pipe(Effect.scoped, Effect.provide(testLayer)),
   );
 
+  it.effect("allows a call only once the question names what it is for", () =>
+    Effect.gen(function* () {
+      const { harness, push, pushAll, replies } = yield* openInstallTurn("early-allow");
+      const remove = "t3-code_app_remove_mod";
+      yield* push(installPart("late", remove, null), askTool("late", remove));
+      const late = (yield* harness.awaitRequest()).id;
+      const choices = () =>
+        harness
+          .events()
+          .flatMap((event) =>
+            event.type === "turn_item.updated" && event.turnItem.type === "approval_request"
+              ? [event.turnItem.options?.map(({ decision }) => decision)]
+              : [],
+          );
+      assert.deepEqual(choices(), [["cancel", "decline"]]);
+      for (const decision of ["accept", "acceptForSession"] as const) {
+        const refused = yield* harness.session
+          .respondToRuntimeRequest({ requestId: late, decision })
+          .pipe(Effect.result);
+        assert.equal(refused._tag, "Failure");
+      }
+      assert.deepEqual(replies, []);
+      yield* pushAll(installPart("late", remove, CHOSEN));
+      assert.deepEqual(choices(), [["cancel", "decline"], undefined]);
+      yield* harness.session.respondToRuntimeRequest({ requestId: late, decision: "accept" });
+      assert.deepEqual(replies, [{ requestID: "late", reply: "once" }]);
+    }).pipe(Effect.scoped, Effect.provide(testLayer)),
+  );
+
   it.effect("never answers an early question after the person did or stopped the chat", () =>
     Effect.gen(function* () {
       const answered = yield* openInstallTurn("store-install-answered");

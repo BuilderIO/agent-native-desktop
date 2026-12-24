@@ -13223,6 +13223,23 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           cause: "Changing project tool approvals requires permission to change settings.",
         });
       }
+      // Some questions cannot say yet what they are for. Recording an approval now would close one
+      // that the person never got to read.
+      if (
+        command.decision !== undefined &&
+        command.decision !== "decline" &&
+        command.decision !== "cancel" &&
+        approvalTurnItem?.type === "approval_request" &&
+        approvalTurnItem.options?.every(
+          ({ decision }) => decision === "decline" || decision === "cancel",
+        )
+      ) {
+        return yield* new OrchestratorDispatchError({
+          commandId: command.commandId,
+          commandType: command.type,
+          cause: "This request can't be approved yet. Decline it or try again in a moment.",
+        });
+      }
       // Adapters forward answer keys verbatim, so a key that names no question is lost silently.
       if (
         runtimeRequest.responseCapability.type === "live" &&
