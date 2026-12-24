@@ -505,9 +505,12 @@ export function canLaunch(app: ArtcraftApp) {
 export function localPackage(app: ArtcraftApp) {
   return Boolean(runtime && app.web);
 }
+// LightCraft 0.22.0 stops when a raw photo is edited. Remove it here with the update to 0.23.0.
+const paused = new Set(["lightcraft"]);
 export function canGet(app: ArtcraftApp) {
   // Keep existing copies openable and removable while these apps are off the Store.
   if (
+    paused.has(app.id) ||
     app.id === mailspringApp.id ||
     app.id === skylineApp.id ||
     (isExternalNativeApp(app) && !isExternalNativeStoreEnabled(app.id))
@@ -521,7 +524,9 @@ export function canGet(app: ArtcraftApp) {
   return canOpenSourceEdition(app);
 }
 export function canImportEditor(app: ArtcraftApp) {
-  return hasSource && isGitHubEditor(app.id) && !canGet(app) && !opensWebsite(app);
+  return (
+    hasSource && isGitHubEditor(app.id) && !paused.has(app.id) && !canGet(app) && !opensWebsite(app)
+  );
 }
 // JS Paint opens its website when desktop source editing is unavailable and no release package
 // is pinned. It must work with no AI connection, so it never goes through the GitHub import.

@@ -491,6 +491,19 @@ it("does not pull the user back after leaving a download or launch a website on 
   expect(ensure).toHaveBeenCalledOnce();
 });
 
+it("pauses Get for LightCraft but still opens an existing copy", async () => {
+  const { ensure } = setup();
+  const source = vi.fn(async () => ({ version: "web" }));
+  vi.stubGlobal("launcherPackages", { source, ensure, t3Supported: true });
+  const library = await import("./library");
+  const app = library.editors.find(({ id }) => id === "lightcraft")!;
+  expect(library.canGet(app)).toBe(false);
+  expect(library.canImportEditor(app)).toBe(false);
+  await library.acquire(app, "get");
+  expect(ensure).not.toHaveBeenCalled();
+  expect(library.canLaunch(app)).toBe(true);
+});
+
 it("never installs a bookmark: Get is a no-op without a package, native app or source checkout", async () => {
   const { ensure, saved } = setup();
   const source = vi.fn(async () => ({ version: "web" }));
