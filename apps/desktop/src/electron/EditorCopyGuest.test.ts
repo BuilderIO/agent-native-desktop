@@ -265,6 +265,7 @@ it("passes browser copy, cut and paste events through to EffectCraft and FilmCra
   expect(received).toEqual(["copied from EffectCraft"]);
 });
 
+// oxlint-disable-next-line effecttsgo/global-timers, t3code/no-real-time-wait-in-tests -- Tests real next-task ordering against the paste event.
 const nextTask = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
 
 it("resends Cmd+V when no text paste follows, and drops it when text arrives", async () => {

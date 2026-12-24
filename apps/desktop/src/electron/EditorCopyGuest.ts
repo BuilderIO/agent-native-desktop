@@ -148,6 +148,7 @@ function holdBackShortcuts(letters: string[], withShift: boolean, resendWithoutT
           bubbles: true,
           cancelable: true,
         },
+        // oxlint-disable-next-line effecttsgo/global-timers -- Runs in the editor page without an Effect runtime; paste clears the timer.
         timer: setTimeout(() => {
           const index = held.indexOf(entry);
           if (index < 0) return;
