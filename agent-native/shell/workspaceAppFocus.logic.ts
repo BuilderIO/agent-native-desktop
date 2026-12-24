@@ -21,12 +21,46 @@ const SHELL_CHROME =
 
 export interface FocusElement {
   closest(selector: string): unknown;
+  readonly isConnected?: boolean;
   shadowRoot?: { activeElement: FocusElement | null } | null;
 }
 
 export interface FocusDocument {
   readonly activeElement: FocusElement | null;
   querySelector(selector: string): unknown;
+}
+
+export interface FocusGuestFrameElement {
+  focus(): void;
+  readonly contentWindow?: { focus(): void } | null;
+  readonly inert?: boolean;
+  readonly isConnected?: boolean;
+  closest?(selector: string): unknown;
+  checkVisibility?(options?: { visibilityProperty?: boolean; opacityProperty?: boolean }): boolean;
+}
+
+export interface FocusGuestDocument extends FocusDocument {
+  readonly visibilityState: string;
+  readonly body?: FocusElement | null;
+  readonly defaultView?: {
+    readonly top?: {
+      readonly document?: { hasFocus?(): boolean } | null;
+    } | null;
+  } | null;
+  hasFocus?(): boolean;
+}
+
+function hostWindowInFront(doc: FocusGuestDocument): boolean {
+  if (doc.hasFocus?.() === true) return true;
+  try {
+    const topDoc = doc.defaultView?.top?.document;
+    if (topDoc && topDoc !== doc && typeof topDoc.hasFocus === "function") {
+      return topDoc.hasFocus();
+    }
+  } catch {
+    // Cross-origin ancestor: fall back to this document's focus state.
+  }
+  return doc.hasFocus?.() !== false;
 }
 
 export type AppFocusBlock = "composer" | "typing" | "overlay";
@@ -62,19 +96,31 @@ export function isShellChromeTarget(target: FocusElement | null): boolean {
 }
 
 /**
- * Gives a launcher guest iframe the keyboard when its app is switched to, so typing works without a
- * click. Same hand-off rules as the webview: a visible window only, never over the composer, a text
- * field or an open overlay.
+ * Gives a launcher guest iframe the keyboard when its app is opened or switched to, so typing and
+ * shortcuts work without a click. Checks right before focusing that the window is in front, the
+ * frame is visible with no inert ancestor, focus stayed where the opening started (when given),
+ * and nothing in the shell holds the keyboard (composer, text field or open overlay).
  */
 export function focusGuestFrame(
-  doc: FocusDocument & { readonly visibilityState: string },
-  frame: {
-    focus(): void;
-    readonly contentWindow?: { focus(): void } | null;
-    readonly inert?: boolean;
-  } | null,
+  doc: FocusGuestDocument,
+  frame: FocusGuestFrameElement | null,
+  options: { readonly expectedActive?: FocusElement | null } = {},
 ): boolean {
-  if (!frame || frame.inert || doc.visibilityState !== "visible") return false;
+  if (!frame || frame.isConnected === false || frame.inert || doc.visibilityState !== "visible")
+    return false;
+  if (!hostWindowInFront(doc)) return false;
+  if (frame.closest?.("[inert]") != null) return false;
+  if (frame.checkVisibility?.({ visibilityProperty: true, opacityProperty: true }) === false)
+    return false;
+  if ("expectedActive" in options) {
+    const expected = options.expectedActive;
+    const expectedStillConnected =
+      expected != null && (!("isConnected" in expected) || expected.isConnected !== false);
+    const matchesExpected = expectedStillConnected
+      ? doc.activeElement === expected
+      : doc.activeElement === null || doc.activeElement === doc.body;
+    if (!matchesExpected && doc.activeElement !== frame) return false;
+  }
   if (appFocusBlock(doc) !== null) return false;
   try {
     frame.focus();
@@ -85,6 +131,116 @@ export function focusGuestFrame(
     return false;
   }
   return true;
+}
+
+export interface GuestFrameFocusHost {
+  readonly doc: FocusGuestDocument & {
+    addEventListener(
+      type: string,
+      listener: (event: { readonly target: unknown }) => void,
+      capture?: boolean,
+    ): void;
+    removeEventListener(
+      type: string,
+      listener: (event: { readonly target: unknown }) => void,
+      capture?: boolean,
+    ): void;
+  };
+  readonly win: {
+    addEventListener(type: "blur", listener: () => void): void;
+    removeEventListener(type: "blur", listener: () => void): void;
+  };
+  readonly afterPaint: (run: () => void) => () => void;
+}
+
+export interface GuestFrameFocusController {
+  /** Arms one focus handoff for a user-initiated open, switch, or reload. */
+  arm(options: { readonly waitForLoad: boolean }): void;
+  /** Completes an armed handoff waiting for the guest's load; ignores unrequested loads. */
+  onLoad(): void;
+  /** Cancels any pending handoff and detaches listeners. */
+  disarm(): void;
+}
+
+/**
+ * One-shot focus handoff for a launcher guest iframe. Focus moves at most once for an opening or
+ * reload the user started; any key press, pointer interaction, focus change elsewhere, or window
+ * blur in between cancels it, and unrequested reloads never move focus.
+ */
+export function createGuestFrameFocus(
+  getFrame: () => FocusGuestFrameElement | null,
+  host: GuestFrameFocusHost,
+): GuestFrameFocusController {
+  const { doc, win } = host;
+  let armed = false;
+  let waitingForLoad = false;
+  let expectedActive: FocusElement | null = null;
+  let cancelPaint: (() => void) | null = null;
+
+  const onKeyDown = () => {
+    disarm();
+  };
+  const onPointerOrClick = (event: { readonly target: unknown }) => {
+    if (event.target !== getFrame()) disarm();
+  };
+  const onFocusIn = (event: { readonly target: unknown }) => {
+    if (event.target !== getFrame()) disarm();
+  };
+  const onWindowBlur = () => {
+    // Focusing a cross-origin iframe blurs the host window while leaving activeElement on the frame.
+    if (doc.activeElement !== getFrame()) disarm();
+  };
+
+  function detach() {
+    doc.removeEventListener("keydown", onKeyDown, true);
+    doc.removeEventListener("pointerdown", onPointerOrClick, true);
+    doc.removeEventListener("click", onPointerOrClick, true);
+    doc.removeEventListener("focusin", onFocusIn, true);
+    win.removeEventListener("blur", onWindowBlur);
+  }
+
+  function disarm() {
+    if (cancelPaint) {
+      cancelPaint();
+      cancelPaint = null;
+    }
+    if (armed) detach();
+    armed = false;
+    waitingForLoad = false;
+    expectedActive = null;
+  }
+
+  function deliver() {
+    cancelPaint?.();
+    cancelPaint = host.afterPaint(() => {
+      cancelPaint = null;
+      if (!armed) return;
+      const expected = expectedActive;
+      disarm();
+      focusGuestFrame(doc, getFrame(), { expectedActive: expected });
+    });
+  }
+
+  return {
+    arm(options) {
+      disarm();
+      expectedActive = doc.activeElement;
+      armed = true;
+      waitingForLoad = options.waitForLoad;
+      doc.addEventListener("keydown", onKeyDown, true);
+      doc.addEventListener("pointerdown", onPointerOrClick, true);
+      doc.addEventListener("click", onPointerOrClick, true);
+      doc.addEventListener("focusin", onFocusIn, true);
+      win.addEventListener("blur", onWindowBlur);
+      if (!waitingForLoad) deliver();
+    },
+    onLoad() {
+      if (!armed || !waitingForLoad) return;
+      waitingForLoad = false;
+      deliver();
+    },
+    disarm,
+  };
 }
 
 export interface AppFocusGuest {

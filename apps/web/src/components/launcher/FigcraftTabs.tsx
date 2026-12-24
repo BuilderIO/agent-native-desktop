@@ -1,4 +1,4 @@
-import { focusGuestFrame, registerAppCaptureTarget } from "@agent-native/shell";
+import { createGuestFrameFocus, registerAppCaptureTarget } from "@agent-native/shell";
 import {
   activeEditor,
   closeEditor,
@@ -198,6 +198,7 @@ type FrameProps = {
   pending?: ReadonlySet<string> | undefined;
   suspended?: boolean;
   visible: boolean;
+  autoFocus?: boolean;
   editorId: string;
   photo?: File | undefined;
   name: string;
@@ -240,27 +241,16 @@ function frameSource(url: string, route: string | undefined, control: boolean) {
   return base + (params.length ? "?" + params.join("&") : "") + hash;
 }
 
-function cancelPendingFocus(pending: { current: number | undefined }) {
-  if (pending.current === undefined) return;
-  cancelAnimationFrame(pending.current);
-  pending.current = undefined;
-}
-
-function scheduleGuestFocus(
-  pending: { current: number | undefined },
-  frame: { current: HTMLIFrameElement | null },
-) {
-  cancelPendingFocus(pending);
-  pending.current = requestAnimationFrame(() => {
-    pending.current = undefined;
-    focusGuestFrame(document, frame.current);
-  });
+function afterPaint(run: () => void) {
+  const id = requestAnimationFrame(run);
+  return () => cancelAnimationFrame(id);
 }
 
 export function EditorFrame({
   pending,
   suspended,
   visible,
+  autoFocus = true,
   editorId,
   photo,
   name,
@@ -270,15 +260,32 @@ export function EditorFrame({
 }: FrameProps) {
   const container = useRef<HTMLDivElement>(null);
   const frame = useRef<HTMLIFrameElement>(null);
-  const pendingFocus = useRef<number | undefined>(undefined);
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Chromium keeps routing keys to a focused cross-origin frame even after its parent is hidden.
+  const hasLoaded = useRef(false);
+  const autoFocusOnMount = useRef(autoFocus);
+  const focusController = useRef<ReturnType<typeof createGuestFrameFocus> | null>(null);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Chromium keeps routing keys to a focused cross-origin frame even after its parent is hidden; user openings arm one-shot focus.
   useLayoutEffect(() => {
-    if (!visible) frame.current?.blur();
-  }, [visible]);
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- switching to this app hands the keyboard to its guest, which a hidden-then-shown frame does not take by itself.
-  useLayoutEffect(() => {
-    if (visible) scheduleGuestFocus(pendingFocus, frame);
-    return () => cancelPendingFocus(pendingFocus);
+    const controller =
+      focusController.current ??
+      (focusController.current = createGuestFrameFocus(() => frame.current, {
+        doc: document,
+        win: window,
+        afterPaint,
+      }));
+    const shouldFocusOnMount = autoFocusOnMount.current;
+    autoFocusOnMount.current = true;
+    if (!visible) {
+      controller.disarm();
+      frame.current?.blur();
+      return;
+    }
+    const isLoaded =
+      hasLoaded.current ||
+      (frame.current?.getAttribute("src") === "about:blank" &&
+        frame.current.contentDocument?.readyState === "complete");
+    if (!isLoaded && !shouldFocusOnMount) return;
+    controller.arm({ waitForLoad: !isLoaded });
+    return () => controller.disarm();
   }, [visible]);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a reload counts as loaded only once this frame paints it.
   useLayoutEffect(() => trackFramePaint(editorId), [editorId]);
@@ -342,16 +349,20 @@ export function EditorFrame({
   const reloading = useRef<ReadonlySet<string> | undefined>(undefined);
   const cancelPaint = useRef<(() => void) | undefined>(undefined);
   const ready = load > 0;
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- keyboard reload and Reopen must acknowledge only the edition they requested.
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- keyboard reload and Reopen must acknowledge only the edition they requested, and only user Reload App re-arms focus.
   useLayoutEffect(() => {
     const target = frame.current;
-    if (!target || editorId !== "photocraft") return;
-    const capture = () => {
-      reloading.current = pending;
+    if (!target) return;
+    const capture = (event: Event) => {
+      if (editorId === "photocraft") reloading.current = pending;
+      const detail = (event as CustomEvent<{ focus?: boolean }>).detail;
+      if (visible && detail?.focus === true) {
+        focusController.current?.arm({ waitForLoad: true });
+      }
     };
     target.addEventListener(RELOAD_EDITOR_EVENT, capture);
     return () => target.removeEventListener(RELOAD_EDITOR_EVENT, capture);
-  }, [editorId, pending]);
+  }, [editorId, pending, visible]);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a visible PhotoCraft can answer the document probe on its next animation frame.
   useLayoutEffect(() => {
     if (
@@ -417,7 +428,6 @@ export function EditorFrame({
             true,
           );
         });
-        scheduleGuestFocus(pendingFocus, frame);
       },
       controller.signal,
     )
@@ -546,7 +556,8 @@ export function EditorFrame({
                 window.location.protocol + "//photocraft.artcraft.invalid",
               );
             setLoad((n) => n + 1);
-            if (visible) scheduleGuestFocus(pendingFocus, frame);
+            hasLoaded.current = true;
+            focusController.current?.onLoad();
             // A reload counts as loaded once the guest shows content, not when its load event fires.
             const loaded = event.currentTarget;
             const requested = reloading.current;

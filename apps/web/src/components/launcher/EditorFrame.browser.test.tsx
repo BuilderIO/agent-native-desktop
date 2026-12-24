@@ -3,6 +3,7 @@ import { settleTabMods } from "./library";
 import { refreshPhotoCraft } from "./editorDirty";
 import { framePaintScript } from "@t3tools/shared/framePaint";
 import { expect, it, vi } from "vite-plus/test";
+import { commands, userEvent } from "vite-plus/test/browser";
 import { render } from "../../../test/render";
 import { EditorFrame } from "./FigcraftTabs";
 
@@ -248,42 +249,300 @@ it("acknowledges only the changes pending when keyboard reload started", async (
   }
 });
 
-it("focuses the guest window after initial load and in-place reload without stealing composer focus", async () => {
-  const url = location.origin + "/__editor-reload__/";
-  await using screen = await render(
-    <>
-      <div data-testid="composer-editor" tabIndex={0} />
+function crossSiteGuestHtml(tag: string) {
+  // Mirrors EditorFocusGuest's guard: startup focus only succeeds while the frame has keyboard focus,
+  // and canvas focus follows a real window focus event inside the guest.
+  return `<!doctype html><body><canvas id="c" tabindex="0"></canvas><script>
+    const tag = ${JSON.stringify(tag)};
+    const focus = HTMLElement.prototype.focus;
+    HTMLElement.prototype.focus = function (options) {
+      if (document.hasFocus()) focus.call(this, options);
+    };
+    window.focus = () => {};
+    window.addEventListener("focus", () => {
+      if (document.activeElement === document.body) document.querySelector("canvas")?.focus();
+      parent.postMessage({ channel: "test:guest", tag, type: "focus" }, "*");
+    });
+    window.addEventListener("keydown", (event) => {
+      if ((event.metaKey || event.ctrlKey) && (event.key.toLowerCase() === "o" || event.key.toLowerCase() === "s")) {
+        event.preventDefault();
+      }
+      parent.postMessage(
+        {
+          channel: "test:guest",
+          tag,
+          type: "keydown",
+          key: event.key,
+          meta: event.metaKey,
+          active: navigator.userActivation?.isActive === true,
+        },
+        "*",
+      );
+    });
+    window.addEventListener("message", (event) => {
+      if (event.data === "self-reload") location.reload();
+    });
+    document.querySelector("canvas").focus();
+    window.addEventListener("load", () => {
+      parent.postMessage({ channel: "test:guest", tag, type: "ready" }, "*");
+    });
+  </script></body>`;
+}
+
+type GuestMessage = {
+  channel: "test:guest";
+  tag: string;
+  type: "ready" | "focus" | "keydown";
+  key?: string;
+  meta?: boolean;
+  active?: boolean;
+};
+
+it("delivers the first Cmd+O and Cmd+S once across sites on open and Reload App", async () => {
+  const url = "http://cmd-o-open.guest.test/";
+  const messages: GuestMessage[] = [];
+  const onMessage = (event: MessageEvent) => {
+    if (event.data?.channel === "test:guest") messages.push(event.data as GuestMessage);
+  };
+  await commands.routeCrossSiteHtml(url, crossSiteGuestHtml("deckcraft"));
+  window.addEventListener("message", onMessage);
+  window.focus();
+  try {
+    await using screen = await render(
       <EditorFrame
         editorId="deckcraft"
         name="DeckCraft"
         url={url}
         unified={false}
-        appearance="dark"
+        appearance={undefined}
         visible
-      />
-    </>,
-  );
-  const frame = screen.container.querySelector("iframe")!;
-  const composer = screen.container.querySelector<HTMLElement>('[data-testid="composer-editor"]')!;
-  const focused: number[] = [];
-  let loads = 0;
-  frame.addEventListener("load", () => {
-    const loadNumber = ++loads;
-    const guestWindow = frame.contentWindow!;
-    const originalFocus = guestWindow.focus.bind(guestWindow);
-    guestWindow.focus = () => {
-      focused.push(loadNumber);
-      originalFocus();
-    };
-  });
-  await vi.waitFor(() => expect(focused).toEqual([1]));
-  expect(document.activeElement).toBe(frame);
-  frame.contentWindow!.location.replace(frame.src);
-  await vi.waitFor(() => expect(focused).toEqual([1, 2]));
-  expect(document.activeElement).toBe(frame);
-  composer.focus();
-  frame.contentWindow!.location.replace(frame.src);
-  await vi.waitFor(() => expect(loads).toBe(3));
-  expect(document.activeElement).toBe(composer);
-  expect(focused).toEqual([1, 2]);
+      />,
+    );
+    const frame = screen.container.querySelector("iframe")!;
+    await vi.waitFor(() => expect(messages.filter((m) => m.type === "ready")).toHaveLength(1));
+    await vi.waitFor(() => expect(messages.filter((m) => m.type === "focus")).toHaveLength(1));
+    await userEvent.keyboard("{Meta>}o{/Meta}");
+    await userEvent.keyboard("{Meta>}s{/Meta}");
+    await vi.waitFor(() =>
+      expect(
+        messages.filter((m) => m.type === "keydown" && (m.key === "o" || m.key === "s")),
+      ).toEqual([
+        {
+          channel: "test:guest",
+          tag: "deckcraft",
+          type: "keydown",
+          key: "o",
+          meta: true,
+          active: true,
+        },
+        {
+          channel: "test:guest",
+          tag: "deckcraft",
+          type: "keydown",
+          key: "s",
+          meta: true,
+          active: true,
+        },
+      ]),
+    );
+    // User-initiated Reload App re-arms focus once for the reloaded cross-site document.
+    reloadEditorFrame(frame, { focus: true });
+    await vi.waitFor(() => expect(messages.filter((m) => m.type === "ready")).toHaveLength(2));
+    await userEvent.keyboard("{Meta>}o{/Meta}");
+    await vi.waitFor(() =>
+      expect(messages.filter((m) => m.type === "keydown" && m.key === "o")).toEqual([
+        {
+          channel: "test:guest",
+          tag: "deckcraft",
+          type: "keydown",
+          key: "o",
+          meta: true,
+          active: true,
+        },
+        {
+          channel: "test:guest",
+          tag: "deckcraft",
+          type: "keydown",
+          key: "o",
+          meta: true,
+          active: true,
+        },
+      ]),
+    );
+  } finally {
+    window.removeEventListener("message", onMessage);
+    await commands.unrouteCrossSiteHtml(url);
+  }
+});
+
+it("keeps real keystrokes in the chat, on a button, or in another app across unrequested reloads and inert/hidden overlays", async () => {
+  const appAUrl = "http://app-a.guest.test/";
+  const appBUrl = "http://app-b.guest.test/";
+  const messages: GuestMessage[] = [];
+  const buttonKeys: string[] = [];
+  const onMessage = (event: MessageEvent) => {
+    if (event.data?.channel === "test:guest") messages.push(event.data as GuestMessage);
+  };
+  await commands.routeCrossSiteHtml(appAUrl, crossSiteGuestHtml("app-a"));
+  await commands.routeCrossSiteHtml(appBUrl, crossSiteGuestHtml("app-b"));
+  window.addEventListener("message", onMessage);
+  try {
+    const view = (opts: {
+      inertB?: boolean;
+      hiddenB?: boolean;
+      bKey?: number;
+      autoFocusB?: boolean;
+    }) => (
+      <div>
+        <textarea data-testid="composer-editor" aria-label="Chat" />
+        <button type="button" onKeyDown={(e) => buttonKeys.push(e.key)}>
+          Desktop action
+        </button>
+        <div style={{ width: 200, height: 120, position: "relative" }}>
+          <EditorFrame
+            editorId="deckcraft"
+            name="DeckCraft"
+            url={appAUrl}
+            unified={false}
+            appearance={undefined}
+            visible
+          />
+        </div>
+        <div
+          inert={opts.inertB || undefined}
+          hidden={opts.hiddenB || undefined}
+          style={{ width: 200, height: 120, position: "relative" }}
+        >
+          <EditorFrame
+            key={opts.bKey ?? 0}
+            editorId="gridcraft"
+            name="GridCraft"
+            url={appBUrl}
+            unified={false}
+            appearance={undefined}
+            autoFocus={opts.autoFocusB ?? true}
+            visible
+          />
+        </div>
+      </div>
+    );
+    await using screen = await render(view({}));
+    const composer = screen.container.querySelector<HTMLTextAreaElement>(
+      '[data-testid="composer-editor"]',
+    )!;
+    const button = screen.container.querySelector<HTMLButtonElement>("button")!;
+    const frames = () => Array.from(screen.container.querySelectorAll<HTMLIFrameElement>("iframe"));
+    await vi.waitFor(() => {
+      expect(messages.some((m) => m.tag === "app-a" && m.type === "ready")).toBe(true);
+      expect(messages.some((m) => m.tag === "app-b" && m.type === "ready")).toBe(true);
+    });
+
+    // 1. Typing in chat stays in chat across an unrequested self-reload and a background reload.
+    composer.focus();
+    frames()[1]!.contentWindow!.postMessage("self-reload", "*");
+    await vi.waitFor(() =>
+      expect(messages.filter((m) => m.tag === "app-b" && m.type === "ready")).toHaveLength(2),
+    );
+    reloadEditorFrame(frames()[1]!);
+    await vi.waitFor(() =>
+      expect(messages.filter((m) => m.tag === "app-b" && m.type === "ready")).toHaveLength(3),
+    );
+    await userEvent.keyboard("hi");
+    expect(composer.value).toBe("hi");
+    expect(messages.filter((m) => m.tag === "app-b" && m.type === "keydown")).toEqual([]);
+
+    // 2. Keys on a Desktop button stay there across a self-reload, inert parent (Mods overlay),
+    //    hidden parent, and background edition remount (autoFocus={false}).
+    button.focus();
+    frames()[1]!.contentWindow!.postMessage("self-reload", "*");
+    await vi.waitFor(() =>
+      expect(messages.filter((m) => m.tag === "app-b" && m.type === "ready")).toHaveLength(4),
+    );
+    await screen.rerender(view({ inertB: true, bKey: 1, autoFocusB: true }));
+    await vi.waitFor(() =>
+      expect(messages.filter((m) => m.tag === "app-b" && m.type === "ready")).toHaveLength(5),
+    );
+    await userEvent.keyboard("a");
+    expect(document.activeElement).toBe(button);
+    await screen.rerender(view({ hiddenB: true, bKey: 2, autoFocusB: true }));
+    await vi.waitFor(() =>
+      expect(messages.filter((m) => m.tag === "app-b" && m.type === "ready")).toHaveLength(6),
+    );
+    await userEvent.keyboard("b");
+    expect(document.activeElement).toBe(button);
+    await screen.rerender(view({ bKey: 3, autoFocusB: false }));
+    await vi.waitFor(() =>
+      expect(messages.filter((m) => m.tag === "app-b" && m.type === "ready")).toHaveLength(7),
+    );
+    await userEvent.keyboard("c");
+    expect(document.activeElement).toBe(button);
+    expect(buttonKeys).toEqual(["a", "b", "c"]);
+    expect(messages.filter((m) => m.tag === "app-b" && m.type === "keydown")).toEqual([]);
+
+    // 3. Typing in another cross-site app (app-a) stays there when app-b self-reloads.
+    frames()[0]!.focus();
+    frames()[0]!.contentWindow!.focus();
+    await vi.waitFor(() => expect(document.activeElement).toBe(frames()[0]));
+    frames()[1]!.contentWindow!.postMessage("self-reload", "*");
+    await vi.waitFor(() =>
+      expect(messages.filter((m) => m.tag === "app-b" && m.type === "ready")).toHaveLength(8),
+    );
+    await userEvent.keyboard("z");
+    await vi.waitFor(() =>
+      expect(
+        messages.filter((m) => m.tag === "app-a" && m.type === "keydown" && m.key === "z"),
+      ).toHaveLength(1),
+    );
+    expect(messages.filter((m) => m.tag === "app-b" && m.type === "keydown")).toEqual([]);
+  } finally {
+    window.removeEventListener("message", onMessage);
+    await commands.unrouteCrossSiteHtml(appAUrl);
+    await commands.unrouteCrossSiteHtml(appBUrl);
+  }
+});
+
+it("cancels a pending cross-site opening when the user clicks or types elsewhere before load finishes", async () => {
+  const slowUrl = "http://slow-open.guest.test/";
+  const messages: GuestMessage[] = [];
+  const buttonKeys: string[] = [];
+  const onMessage = (event: MessageEvent) => {
+    if (event.data?.channel === "test:guest") messages.push(event.data as GuestMessage);
+  };
+  await commands.holdCrossSiteHtml(slowUrl, crossSiteGuestHtml("slow-app"));
+  window.addEventListener("message", onMessage);
+  window.focus();
+  try {
+    await using screen = await render(
+      <div>
+        <button type="button" onKeyDown={(e) => buttonKeys.push(e.key)}>
+          Other control
+        </button>
+        <div style={{ width: 200, height: 120, position: "relative" }}>
+          <EditorFrame
+            editorId="pdfcraft"
+            name="PdfCraft"
+            url={slowUrl}
+            unified={false}
+            appearance={undefined}
+            visible
+          />
+        </div>
+      </div>,
+    );
+    const button = screen.container.querySelector<HTMLButtonElement>("button")!;
+    // User moves to a Desktop button and presses a key while the cross-site frame is still loading.
+    await userEvent.click(button);
+    await userEvent.keyboard("k");
+    await commands.releaseCrossSiteHtml(slowUrl);
+    await vi.waitFor(() =>
+      expect(messages.filter((m) => m.tag === "slow-app" && m.type === "ready")).toHaveLength(1),
+    );
+    await userEvent.keyboard("m");
+    expect(document.activeElement).toBe(button);
+    expect(buttonKeys).toEqual(["k", "m"]);
+    expect(messages.filter((m) => m.tag === "slow-app" && m.type === "keydown")).toEqual([]);
+  } finally {
+    window.removeEventListener("message", onMessage);
+    await commands.unrouteCrossSiteHtml(slowUrl);
+  }
 });

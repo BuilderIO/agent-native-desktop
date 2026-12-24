@@ -11,10 +11,15 @@ export const CHECK_CHAT_IMAGES_EVENT = "agent-native:check-chat-images";
 // Tell the mounted editor which changes this navigation can acknowledge after paint.
 export const RELOAD_EDITOR_EVENT = "agent-native:reload-editor";
 
-export function reloadEditorFrame(frame: HTMLIFrameElement) {
+export function reloadEditorFrame(
+  frame: HTMLIFrameElement,
+  options?: { readonly focus?: boolean },
+) {
   const guest = frame.contentWindow;
   if (!guest) return;
-  frame.dispatchEvent(new Event(RELOAD_EDITOR_EVENT));
+  frame.dispatchEvent(
+    new CustomEvent(RELOAD_EDITOR_EVENT, { detail: { focus: options?.focus === true } }),
+  );
   guest.location.replace(frame.src);
 }
 

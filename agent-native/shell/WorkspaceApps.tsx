@@ -1032,7 +1032,7 @@ export function useWorkspaceAppHistory(entry: ShellAppEntry): WorkspaceAppHistor
 function openLauncherFrame(): HTMLIFrameElement | undefined {
   return Array.from(
     document.querySelectorAll<HTMLIFrameElement>("iframe[data-launcher-app-frame]:not([inert])"),
-  ).find((candidate) => candidate.checkVisibility());
+  ).find((candidate) => candidate.closest("[inert]") == null && candidate.checkVisibility());
 }
 
 const FLUSH_TIMEOUT_MS = 1_000;
@@ -1096,7 +1096,7 @@ function reloadLauncherFrame(): boolean {
       )
     )
       return;
-    reloadEditorFrame(frame);
+    reloadEditorFrame(frame, { focus: true });
   });
   return true;
 }

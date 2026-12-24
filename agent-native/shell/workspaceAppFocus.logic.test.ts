@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import {
   appFocusBlock,
   createChromeClickArm,
+  createGuestFrameFocus,
   focusGuestFrame,
   isShellChromeTarget,
   keepAppKeyboardFocus,
@@ -63,30 +64,148 @@ describe("appFocusBlock", () => {
 });
 
 describe("focusGuestFrame", () => {
-  const frame = () => ({ focus: vi.fn(), contentWindow: { focus: vi.fn() } });
+  const frame = (
+    overrides: Partial<{
+      inert: boolean;
+      isConnected: boolean;
+      inertParent: boolean;
+      visible: boolean;
+    }> = {},
+  ) => ({
+    focus: vi.fn(),
+    contentWindow: { focus: vi.fn() },
+    inert: overrides.inert ?? false,
+    isConnected: overrides.isConnected ?? true,
+    closest: (selector: string) =>
+      overrides.inertParent && selector.includes("[inert]") ? {} : null,
+    checkVisibility: () => overrides.visible ?? true,
+  });
   it("focuses the guest iframe and its window after an app switch or load", () => {
     const guest = frame();
     expect(focusGuestFrame(fakeDocument(sidebarRow), guest)).toBe(true);
     expect(guest.focus).toHaveBeenCalledOnce();
     expect(guest.contentWindow.focus).toHaveBeenCalledOnce();
   });
-  it("leaves focus with the composer, text fields, overlays, hidden windows and inert frames", () => {
+  it("leaves focus with the composer, text fields, overlays, blurred/hidden windows, inert parents and moved focus", () => {
+    const body = element("body");
+    const button = element("button");
     for (const doc of [
       fakeDocument(composer),
       fakeDocument(renameInput),
       fakeDocument(sidebarRow, true),
       { ...fakeDocument(null), visibilityState: "hidden" },
+      { ...fakeDocument(null), hasFocus: () => false },
     ]) {
       const guest = frame();
       expect(focusGuestFrame(doc, guest)).toBe(false);
       expect(guest.focus).not.toHaveBeenCalled();
       expect(guest.contentWindow.focus).not.toHaveBeenCalled();
     }
-    const inert = { ...frame(), inert: true };
-    expect(focusGuestFrame(fakeDocument(null), inert)).toBe(false);
-    expect(inert.focus).not.toHaveBeenCalled();
-    expect(inert.contentWindow.focus).not.toHaveBeenCalled();
+    for (const blocked of [
+      frame({ inert: true }),
+      frame({ inertParent: true }),
+      frame({ visible: false }),
+      frame({ isConnected: false }),
+    ]) {
+      expect(focusGuestFrame(fakeDocument(null), blocked)).toBe(false);
+      expect(blocked.focus).not.toHaveBeenCalled();
+      expect(blocked.contentWindow.focus).not.toHaveBeenCalled();
+    }
+    const moved = frame();
+    expect(
+      focusGuestFrame({ ...fakeDocument(button), body }, moved, { expectedActive: sidebarRow }),
+    ).toBe(false);
+    expect(moved.focus).not.toHaveBeenCalled();
+    // An unmounted opener resets focus to body without moving it to another control.
+    const removedOpener: FocusElement = { closest: () => null, isConnected: false };
+    const afterUnmount = frame();
+    expect(
+      focusGuestFrame({ ...fakeDocument(body), body }, afterUnmount, {
+        expectedActive: removedOpener,
+      }),
+    ).toBe(true);
+    expect(afterUnmount.focus).toHaveBeenCalledOnce();
     expect(focusGuestFrame(fakeDocument(null), null)).toBe(false);
+  });
+});
+
+describe("createGuestFrameFocus", () => {
+  function setup(active: FocusElement | null = sidebarRow) {
+    const doc = fakeDocument(active);
+    const blurListeners = new Set<() => void>();
+    const win = {
+      addEventListener: (_type: "blur", listener: () => void) => void blurListeners.add(listener),
+      removeEventListener: (_type: "blur", listener: () => void) =>
+        void blurListeners.delete(listener),
+      emitBlur: () => blurListeners.forEach((listener) => listener()),
+    };
+    const guest = {
+      focus: vi.fn(),
+      contentWindow: { focus: vi.fn() },
+      inert: false,
+      isConnected: true,
+      closest: () => null,
+      checkVisibility: () => true,
+    };
+    const pending = new Set<() => void>();
+    const afterPaint = (run: () => void) => {
+      pending.add(run);
+      return () => void pending.delete(run);
+    };
+    const flushPaint = () => {
+      const batch = [...pending];
+      pending.clear();
+      for (const run of batch) run();
+    };
+    const controller = createGuestFrameFocus(() => guest, { doc, win, afterPaint });
+    return { doc, win, guest, controller, flushPaint, blurListeners };
+  }
+
+  it("focuses once on load and ignores subsequent unrequested loads", () => {
+    const { doc, guest, controller, flushPaint, blurListeners } = setup();
+    controller.arm({ waitForLoad: true });
+    flushPaint();
+    expect(guest.focus).not.toHaveBeenCalled();
+    controller.onLoad();
+    flushPaint();
+    expect(guest.focus).toHaveBeenCalledOnce();
+    expect(guest.contentWindow.focus).toHaveBeenCalledOnce();
+    expect(doc.listenerCount()).toBe(0);
+    expect(blurListeners.size).toBe(0);
+    // Self-reloads after the opening finished must never move focus again.
+    controller.onLoad();
+    flushPaint();
+    expect(guest.focus).toHaveBeenCalledOnce();
+  });
+
+  it("cancels a pending handoff on any key press, click, focus change elsewhere, or window blur", () => {
+    for (const interrupt of [
+      ({ doc }: ReturnType<typeof setup>) => doc.emit("keydown", sidebarRow),
+      ({ doc }: ReturnType<typeof setup>) => doc.emit("pointerdown", sidebarRow),
+      ({ doc }: ReturnType<typeof setup>) => doc.emit("click", sidebarRow),
+      ({ doc }: ReturnType<typeof setup>) => doc.emit("focusin", element("button")),
+      ({ win }: ReturnType<typeof setup>) => win.emitBlur(),
+    ]) {
+      const fixture = setup();
+      fixture.controller.arm({ waitForLoad: true });
+      interrupt(fixture);
+      fixture.controller.onLoad();
+      fixture.flushPaint();
+      expect(fixture.guest.focus).not.toHaveBeenCalled();
+      expect(fixture.doc.listenerCount()).toBe(0);
+    }
+  });
+
+  it("keeps the handoff armed when focus enters the frame itself before load commits", () => {
+    const { doc, win, guest, controller, flushPaint } = setup();
+    controller.arm({ waitForLoad: true });
+    doc.activeElement = guest as unknown as FocusElement;
+    doc.emit("focusin", guest);
+    win.emitBlur();
+    controller.onLoad();
+    flushPaint();
+    expect(guest.focus).toHaveBeenCalledOnce();
+    expect(guest.contentWindow.focus).toHaveBeenCalledOnce();
   });
 });
 
