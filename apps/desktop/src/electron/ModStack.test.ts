@@ -53,9 +53,6 @@ const known: Record<string, string[]> = {
   posthog: [
     "posthog-pin-baseline posthog-rotate-dashboards products/dashboards/frontend/DashboardSceneMenuBar.tsx",
   ],
-  figcraft: [
-    "figcraft-simulate-colorblindness figcraft-stress-test-text crates/engine/src/cmd/view.rs",
-  ],
 };
 it.each([
   "excalidraw",

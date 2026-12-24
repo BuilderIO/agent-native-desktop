@@ -101,26 +101,31 @@ test("the team DMG queues whole runs: one runs, only the newest waits, none is c
   assert.match(file, /published_build > current_build/);
 });
 
-test("desktop checkout retries an interrupted pack once, always for the pinned commit", () => {
+test("desktop checkout retries transient failures three times, always for the pinned commit", () => {
   const checkout = steps(jobs("workflows/desktop-team-dmg.yml").arm64)
     .find((step) => step.includes("name: Checkout"))
     .split("        run: |\n")[1];
   const sha = "a".repeat(40);
-  const attempt = (failure, recover) => {
+  // The fetch runs inside command substitution, so its counter would be lost
+  // in the subshell; the sleep stub runs in the outer shell and advances the
+  // index into the injected failures. A missing entry recovers.
+  const attempt = (failures) => {
     const { status, stdout } = spawnSync(
       "bash",
       [
         "-c",
         `
       exec 3>&1
-      recovered=no
-      sleep() { recovered=$RECOVER; echo delay >&3; }
+      index=0
+      sleep() { index=$((index + 1)); echo "delay $1" >&3; }
       git() {
         case " $* " in
           *" fetch "*)
             echo "fetch \${!#}" >&3
-            if [[ "$recovered" == yes ]]; then return 0; fi
-            echo "$FAILURE" >&2
+            name="FAILURE$index"
+            failure=\${!name:-}
+            if [[ -z "$failure" ]]; then return 0; fi
+            printf '%s\\n' "$failure" >&2
             return 128 ;;
           *" checkout "*) echo checkout >&3 ;;
         esac
@@ -135,19 +140,38 @@ test("desktop checkout retries an interrupted pack once, always for the pinned c
           GITHUB_REPOSITORY: "fixture",
           GITHUB_SHA: sha,
           TOKEN: "",
-          FAILURE: failure,
-          RECOVER: recover ? "yes" : "no",
+          ...Object.fromEntries(failures.map((failure, i) => [`FAILURE${i}`, failure])),
         },
       },
     );
     return [status === 0, stdout.trim().split("\n")];
   };
-  const timeout =
+  const fetchLine = `fetch ${sha}`;
+  const interrupted =
     "error: RPC failed; curl 56 Recv failure: Operation timed out\nfatal: protocol error: bad pack header";
-  const retry = [`fetch ${sha}`, "delay", `fetch ${sha}`];
-  assert.deepEqual(attempt(timeout, true), [true, [...retry, "checkout"]]);
-  assert.deepEqual(attempt(timeout, false), [false, retry]);
-  assert.deepEqual(attempt("fatal: remote error: not our ref", false), [false, [`fetch ${sha}`]]);
+  const connectTimeout =
+    "Failed to connect to github.com port 443 after 75005 ms: Connection timed out";
+  const authDenied = "fatal: Authentication failed";
+  const badRef = "fatal: remote error: not our ref";
+  // A successful first fetch checks out the pinned commit at once.
+  assert.deepEqual(attempt([]), [true, [fetchLine, "checkout"]]);
+  // One transient failure retries once after 5s.
+  assert.deepEqual(attempt([interrupted]), [true, [fetchLine, "delay 5", fetchLine, "checkout"]]);
+  // The incident sequence: interrupted pack, then connection timeout, then success.
+  assert.deepEqual(attempt([interrupted, connectTimeout]), [
+    true,
+    [fetchLine, "delay 5", fetchLine, "delay 15", fetchLine, "checkout"],
+  ]);
+  // Persistent transient failure stops after three attempts and never checks out.
+  assert.deepEqual(attempt([interrupted, interrupted, interrupted]), [
+    false,
+    [fetchLine, "delay 5", fetchLine, "delay 15", fetchLine],
+  ]);
+  // Permanent failures fail immediately, even after a transient one.
+  assert.deepEqual(attempt([authDenied]), [false, [fetchLine]]);
+  assert.deepEqual(attempt([badRef]), [false, [fetchLine]]);
+  assert.deepEqual(attempt([interrupted, authDenied]), [false, [fetchLine, "delay 5", fetchLine]]);
+  assert.deepEqual(attempt([interrupted, badRef]), [false, [fetchLine, "delay 5", fetchLine]]);
 });
 
 test("release deploys give the Vercel token to the deploy step only", () => {

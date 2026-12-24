@@ -333,9 +333,11 @@ const OpenCodeRuntimeTestDouble: OpenCodeRuntime.OpenCodeRuntime["Service"] = {
         : Effect.succeed({ stdout: runtimeMock.state.versionStdout, stderr: "", code: 0 }),
   createOpenCodeSdkClient: (input) => {
     runtimeMock.state.sdkClientInputs.push(input);
-    return {} as unknown as ReturnType<
-      OpenCodeRuntime.OpenCodeRuntime["Service"]["createOpenCodeSdkClient"]
-    >;
+    return Effect.succeed(
+      {} as unknown as Effect.Success<
+        ReturnType<OpenCodeRuntime.OpenCodeRuntime["Service"]["createOpenCodeSdkClient"]>
+      >,
+    );
   },
   loadOpenCodeInventory: () =>
     runtimeMock.state.inventoryError
@@ -649,6 +651,8 @@ it.layer(layerTest)("checkOpenCodeProviderStatus", (it) => {
         ["opencode", "muse-ember-1.0", "muse", "2026-11-09", "active", [0.1, 0.5]],
         ["opencode", "llama-3.1-8b", "llama", "2026-07-23", "active", [0.05, 0.08]],
         ["opencode", "llama-3.3-70b", "llama", "2026-12-06", "active", [0.6, 0.8]],
+        ["opencode", "pickle-free", "pickle", "2026-12-06", "active", [0, 0]],
+        ["openrouter", "auto", "auto", "2026-12-06", "active", [0, 0]],
       ] as const;
       const legacySlugs = (
         models: ReadonlyArray<{ readonly slug: string; readonly isLegacy?: boolean | undefined }>,
@@ -688,10 +692,22 @@ it.layer(layerTest)("checkOpenCodeProviderStatus", (it) => {
         },
         agents: [],
       };
-      NodeAssert.deepEqual(
-        legacySlugs((yield* checkProvider(makeOpenCodeSettings())).models),
-        expected,
-      );
+      const costs = (models: ReadonlyArray<{ readonly slug: string; readonly cost?: unknown }>) =>
+        [
+          "opencode/gemini-4-hydrogen",
+          "opencode/big-pickle",
+          "opencode/pickle-free",
+          "openrouter/auto",
+        ].map((slug) => models.find((model) => model.slug === slug)?.cost);
+      const expectedCosts = [
+        { input: 1.5, output: 7.5 },
+        undefined,
+        { input: 0, output: 0 },
+        undefined,
+      ];
+      const openCode1 = yield* checkProvider(makeOpenCodeSettings());
+      NodeAssert.deepEqual(legacySlugs(openCode1.models), expected);
+      NodeAssert.deepEqual(costs(openCode1.models), expectedCosts);
 
       runtimeMock.state.versionStdout = "opencode v2.0.18\n";
       const openCode2 = yield* checkProvider(
@@ -713,6 +729,7 @@ it.layer(layerTest)("checkOpenCodeProviderStatus", (it) => {
         ),
       );
       NodeAssert.deepEqual(legacySlugs(openCode2.models), expected);
+      NodeAssert.deepEqual(costs(openCode2.models), expectedCosts);
     }),
   );
 });

@@ -20,7 +20,6 @@ import auditorSheet from "../../../../../agent-native/upstream/mods/univer/unive
 import zoomClicks1 from "../../../../../agent-native/upstream/mods/hyperframes/hyperframes-zoom-clicks/assets/preview-1.webp";
 import zoomClicks2 from "../../../../../agent-native/upstream/mods/hyperframes/hyperframes-zoom-clicks/assets/preview-2.webp";
 import chapters1 from "../../../../../agent-native/upstream/mods/hyperframes/hyperframes-copy-chapters/assets/preview-1.webp";
-import chapters2 from "../../../../../agent-native/upstream/mods/hyperframes/hyperframes-copy-chapters/assets/preview-2.webp";
 import narrationDetail from "../../../../../agent-native/upstream/mods/hyperframes/hyperframes-narration/assets/preview-1.webp";
 import narrationStudio from "../../../../../agent-native/upstream/mods/hyperframes/hyperframes-narration/assets/preview-2.webp";
 import unpivotDetail from "../../../../../agent-native/upstream/mods/univer/univer-unpivot-columns/assets/preview-1.webp";
@@ -34,7 +33,6 @@ import univerQuickPivot1 from "../../../../../agent-native/upstream/mods/univer/
 import univerKeepLatest1 from "../../../../../agent-native/upstream/mods/univer/univer-keep-latest/assets/preview-1.webp";
 import univerSplitRows2 from "../../../../../agent-native/upstream/mods/univer/univer-split-rows/assets/preview-2.webp";
 import univerQuickPivot2 from "../../../../../agent-native/upstream/mods/univer/univer-quick-pivot/assets/preview-2.webp";
-import univerKeepLatest2 from "../../../../../agent-native/upstream/mods/univer/univer-keep-latest/assets/preview-2.webp";
 import univerHighlightDuplicates1 from "../../../../../agent-native/upstream/mods/univer/univer-highlight-duplicates/assets/preview-1.webp";
 import univerHighlightDuplicates2 from "../../../../../agent-native/upstream/mods/univer/univer-highlight-duplicates/assets/preview-2.webp";
 import queryGrid from "./mod-promo/dbeaver-query-studio/preview-1.webp";
@@ -48,7 +46,6 @@ import interleaveMenu from "../../../../../agent-native/upstream/mods/pdfcraft/p
 import splitSpreadsDialog from "../../../../../agent-native/upstream/mods/pdfcraft/pdfcraft-split-spreads/assets/preview-1.webp";
 import splitSpreadsResult from "../../../../../agent-native/upstream/mods/pdfcraft/pdfcraft-split-spreads/assets/preview-2.webp";
 import jspaintMirrorBrush1 from "../../../../../agent-native/upstream/mods/jspaint/jspaint-mirror-brush/assets/preview-1.webp";
-import jspaintMirrorBrush2 from "../../../../../agent-native/upstream/mods/jspaint/jspaint-mirror-brush/assets/preview-2.webp";
 import jspaintTilePreview1 from "../../../../../agent-native/upstream/mods/jspaint/jspaint-tile-preview/assets/preview-1.webp";
 import jspaintTilePreview2 from "../../../../../agent-native/upstream/mods/jspaint/jspaint-tile-preview/assets/preview-2.webp";
 import deckcraftEstimatePacing1 from "../../../../../agent-native/upstream/mods/deckcraft/deckcraft-estimate-pacing/assets/preview-1.webp";
@@ -96,13 +93,14 @@ import mailcraftSplit2 from "../../../../../agent-native/upstream/mods/mailcraft
 import mailcraftAudience1 from "../../../../../agent-native/upstream/mods/mailcraft/mailcraft-check-audience/assets/preview-1.webp";
 import mailcraftAudience2 from "../../../../../agent-native/upstream/mods/mailcraft/mailcraft-check-audience/assets/preview-2.webp";
 import vectorCompareGaps1 from "../../../../../agent-native/upstream/mods/vectorcraft/vectorcraft-compare-gaps/assets/preview-1.webp";
-import vectorCompareGaps2 from "../../../../../agent-native/upstream/mods/vectorcraft/vectorcraft-compare-gaps/assets/preview-2.webp";
 import vectorFractionalEdges1 from "../../../../../agent-native/upstream/mods/vectorcraft/vectorcraft-flag-fractional-edges/assets/preview-1.webp";
-import vectorFractionalEdges2 from "../../../../../agent-native/upstream/mods/vectorcraft/vectorcraft-flag-fractional-edges/assets/preview-2.webp";
 import lightFocusPeaking1 from "../../../../../agent-native/upstream/mods/lightcraft/lightcraft-focus-peaking/assets/preview-1.webp";
 import lightFocusPeaking2 from "../../../../../agent-native/upstream/mods/lightcraft/lightcraft-focus-peaking/assets/preview-2.webp";
 import lightBlinkCompare1 from "../../../../../agent-native/upstream/mods/lightcraft/lightcraft-blink-compare/assets/preview-1.webp";
 import lightBlinkCompare2 from "../../../../../agent-native/upstream/mods/lightcraft/lightcraft-blink-compare/assets/preview-2.webp";
+import lightDarkroom1 from "../../../../../agent-native/upstream/mods/lightcraft/lightcraft-darkroom/assets/preview-1.webp";
+import lightDarkroom2 from "../../../../../agent-native/upstream/mods/lightcraft/lightcraft-darkroom/assets/preview-2.webp";
+import lightDarkroom3 from "../../../../../agent-native/upstream/mods/lightcraft/lightcraft-darkroom/assets/preview-3.webp";
 import solidcraftBedFit1 from "../../../../../agent-native/upstream/mods/solidcraft/solidcraft-check-bed-fit/assets/preview-1.webp";
 import solidcraftBedFit2 from "../../../../../agent-native/upstream/mods/solidcraft/solidcraft-check-bed-fit/assets/preview-2.webp";
 import solidcraftBlanks1 from "../../../../../agent-native/upstream/mods/solidcraft/solidcraft-compare-blanks/assets/preview-1.webp";
@@ -128,25 +126,25 @@ const galleries = new Map<string, string[]>([
   ["univer-agent-mentions", [mentionReply, mentionQuestion]],
   ["univer-formula-auditor", [auditorDetail, auditorSheet]],
   ["hyperframes-zoom-clicks", [zoomClicks1, zoomClicks2]],
-  ["hyperframes-copy-chapters", [chapters1, chapters2]],
+  ["hyperframes-copy-chapters", [chapters1]],
   ["hyperframes-narration", [narrationDetail, narrationStudio]],
-  ["pdfcraft-find-blanks", [blanksMenu, blanksSelection]],
+  ["pdfcraft-find-blanks", [blanksSelection, blanksMenu]],
   ["pdfcraft-find-duplicates", [duplicateMatches, duplicatePages]],
   ["pdfcraft-interleave-scans", [interleaveDialog, interleaveMenu]],
   ["pdfcraft-split-spreads", [splitSpreadsDialog, splitSpreadsResult]],
-  ["jspaint-mirror-brush", [jspaintMirrorBrush1, jspaintMirrorBrush2]],
+  ["jspaint-mirror-brush", [jspaintMirrorBrush1]],
   ["jspaint-tile-preview", [jspaintTilePreview1, jspaintTilePreview2]],
   ["deckcraft-estimate-pacing", [deckcraftEstimatePacing1, deckcraftEstimatePacing2]],
   ["deckcraft-flag-overflow", [deckcraftFlagOverflow1, deckcraftFlagOverflow2]],
-  ["wordcraft-find-repeats", [wordcraftFindRepeats1, wordcraftFindRepeats2]],
-  ["wordcraft-check-acronyms", [wordcraftCheckAcronyms1, wordcraftCheckAcronyms2]],
+  ["wordcraft-find-repeats", [wordcraftFindRepeats2, wordcraftFindRepeats1]],
+  ["wordcraft-check-acronyms", [wordcraftCheckAcronyms2, wordcraftCheckAcronyms1]],
   ["designcraft-size-cover", [designcraftSizeCover1, designcraftSizeCover2]],
   ["designcraft-weigh-copies", [designcraftWeighCopies1, designcraftWeighCopies2]],
   ["cadcraft-total-paths", [cadcraftTotalPaths1, cadcraftTotalPaths2]],
   ["cadcraft-group-circles", [cadcraftGroupCircles1, cadcraftGroupCircles2]],
   ["filmcraft-copy-chapters", [filmcraftCopyChapters1, filmcraftCopyChapters2]],
   ["filmcraft-zoom-clicks", [filmcraftZoomClicks1, filmcraftZoomClicks2]],
-  ["soundcraft-select-alternates", [soundcraftSelectAlternates1, soundcraftSelectAlternates2]],
+  ["soundcraft-select-alternates", [soundcraftSelectAlternates2, soundcraftSelectAlternates1]],
   ["soundcraft-strum-chords", [soundcraftStrumChords1, soundcraftStrumChords2]],
   ["materialcraft-find-dead-ends", [materialcraftFindDeadEnds1, materialcraftFindDeadEnds2]],
   ["materialcraft-trace-impact", [materialcraftTraceImpact1, materialcraftTraceImpact2]],
@@ -158,10 +156,11 @@ const galleries = new Map<string, string[]>([
   ["notecraft-find-broken-links", [notecraftBroken1, notecraftBroken2]],
   ["mailcraft-split-inbox", [mailcraftSplit1, mailcraftSplit2]],
   ["mailcraft-check-audience", [mailcraftAudience1, mailcraftAudience2]],
-  ["vectorcraft-compare-gaps", [vectorCompareGaps1, vectorCompareGaps2]],
-  ["vectorcraft-flag-fractional-edges", [vectorFractionalEdges1, vectorFractionalEdges2]],
+  ["vectorcraft-compare-gaps", [vectorCompareGaps1]],
+  ["vectorcraft-flag-fractional-edges", [vectorFractionalEdges1]],
   ["lightcraft-focus-peaking", [lightFocusPeaking1, lightFocusPeaking2]],
   ["lightcraft-blink-compare", [lightBlinkCompare1, lightBlinkCompare2]],
+  ["lightcraft-darkroom", [lightDarkroom1, lightDarkroom2, lightDarkroom3]],
   ["solidcraft-check-bed-fit", [solidcraftBedFit1, solidcraftBedFit2]],
   ["solidcraft-compare-blanks", [solidcraftBlanks1, solidcraftBlanks2]],
   ["texturecraft-check-seams", [texturecraftSeams1, texturecraftSeams2]],
@@ -171,7 +170,7 @@ const galleries = new Map<string, string[]>([
   ["univer-compare-sheets", [univerCompareSheets1, univerCompareSheets2]],
   ["univer-split-rows", [univerSplitRows1, univerSplitRows2]],
   ["univer-quick-pivot", [univerQuickPivot1, univerQuickPivot2]],
-  ["univer-keep-latest", [univerKeepLatest1, univerKeepLatest2]],
+  ["univer-keep-latest", [univerKeepLatest1]],
   ["univer-highlight-duplicates", [univerHighlightDuplicates1, univerHighlightDuplicates2]],
   ["super-productivity-freshstart", [missedPlans, movedPlans]],
   ["dbeaver-query-studio", [queryGrid, queryWorkspace]],

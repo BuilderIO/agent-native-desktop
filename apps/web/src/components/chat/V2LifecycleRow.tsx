@@ -21,6 +21,7 @@ import { MiddleTruncate } from "../ui/middle-truncate";
 import ChatMarkdown from "../ChatMarkdown";
 import { sliceThoughtPreviewSource } from "./TimelineWorkEntryRow.logic";
 import * as DateTime from "effect/DateTime";
+import type { ReplacedModel } from "~/lib/appViewContext";
 import { TimelineRowCtx } from "./timelineRowContext";
 import { WorkLogButton, WorkLogRow } from "./WorkLog";
 import {
@@ -272,10 +273,12 @@ function SubagentAvatar({
     <span
       aria-hidden
       className={cn(
-        "relative inline-flex size-6 shrink-0 items-center justify-center",
+        "relative inline-flex shrink-0 items-center justify-center",
+        // The inset keeps the logo where a centered 16px icon sits in the 24px timeline column.
+        plain && showBadge ? "h-6 min-w-6 pl-1" : "size-6",
         !plain && "rounded-full border border-border/70 bg-muted ring-2 ring-background",
         // Room for the account tab, so the next stacked avatar does not cover it.
-        driver && showBadge && "mr-5",
+        driver && showBadge && !plain && "mr-5",
       )}
     >
       {driver ? (
@@ -285,10 +288,11 @@ function SubagentAvatar({
           accentColor={accentColor}
           acpRegistryIconUrl={iconUrl}
           showBadge={showBadge}
-          badgePlacement="corner"
+          badgePlacement={plain ? "inline" : "corner"}
           size="compact"
           className="z-auto"
           iconClassName={plain ? "size-4" : "size-3.5"}
+          indicatorBackground={plain ? "var(--background)" : "var(--card)"}
         />
       ) : (
         <BotIcon className={plain ? "size-4 text-icon-muted" : "size-3.5 text-muted-foreground"} />
@@ -460,7 +464,7 @@ export function SubagentTurnItemLink({
     childThreadId: ThreadId | null | undefined;
     fallbackTitle: string;
     action: ReactNode;
-    onOpen: () => void;
+    onOpen?: () => void;
   };
 }) {
   const gt = useGT();
@@ -492,7 +496,7 @@ function SubagentTimelineLink(props: {
     | {
         readonly prompt: string;
         readonly action: ReactNode;
-        readonly onOpen: () => void;
+        readonly onOpen?: (() => void) | undefined;
       }
     | undefined;
   readonly parentRef: ScopedThreadRef;
@@ -584,7 +588,7 @@ function SubagentTimelineLink(props: {
               {...(open
                 ? trigger(
                     (intent) => {
-                      onOpen();
+                      onOpen?.();
                       open(intent);
                     },
                     { panel },
@@ -593,29 +597,32 @@ function SubagentTimelineLink(props: {
             />
           }
         >
-          <span className="flex min-w-0 flex-1 items-baseline gap-2">
+          <span className="flex min-w-0 flex-1 items-baseline gap-1.5">
             <span
-              className={cn("truncate text-foreground", showDetail && "sm:max-w-3/5 sm:shrink-0")}
+              className={cn(
+                "truncate text-xs font-normal text-muted-foreground transition-colors group-hover/subagent:text-foreground",
+                showDetail && "sm:max-w-3/5 sm:shrink-0",
+              )}
               dir={textDirection(props.title)}
             >
               {props.title}
             </span>
             {showDetail ? (
-              <span className="truncate text-xs font-normal text-muted-foreground max-sm:hidden">
+              <span className="truncate text-xs font-normal text-muted-foreground/60 max-sm:hidden">
                 {detail}
               </span>
             ) : null}
           </span>
           <span
             className={cn(
-              "shrink-0 text-xs font-normal text-muted-foreground",
+              "shrink-0 text-xs font-normal text-muted-foreground/70",
               failed && "text-destructive-foreground",
             )}
           >
             {open && action ? action : statusLabel}
           </span>
           {timing.startedAt ? (
-            <span className="min-w-9 shrink-0 text-end text-xs font-normal text-muted-foreground tabular-nums">
+            <span className="min-w-8 shrink-0 text-end text-xs font-normal text-muted-foreground/70 tabular-nums">
               <AgentElapsed agent={timing} compact />
             </span>
           ) : null}
@@ -792,15 +799,23 @@ export function FreshSessionRow() {
 
 const noSwitchProviders = Atom.make(EMPTY_SERVER_PROVIDERS);
 
-/** A same-harness model or effort change. Shows only what changed. */
+/** A same-harness model or effort change. Shows only what changed, or why a Get changed it. */
 export function useModelSwitchNote(
   environmentId: EnvironmentId,
   modelSwitch: OrchestrationV2ModelSwitch | undefined,
+  replaced?: ReplacedModel,
 ) {
+  const gt = useGT();
   const providers =
     useAtomValue(
       modelSwitch ? serverEnvironment.providersValueAtom(environmentId) : noSwitchProviders,
     ) ?? EMPTY_SERVER_PROVIDERS;
+  if (replaced)
+    return (
+      <ModelSwitchNote>
+        {gt`${{ from: replaced.from }} isn’t available, so Get is using ${{ to: replaced.to }}.`}
+      </ModelSwitchNote>
+    );
   if (!modelSwitch) return null;
   const change = resolveModelSwitchChange(modelSwitch, providers);
   if (change === null) return null;
@@ -812,8 +827,14 @@ export function useModelSwitchNote(
   };
   const { from, to } = modelSwitch;
   const label = `${describe(from, change.effort?.from)} → ${describe(to, change.effort?.to)}`;
+  return <ModelSwitchNote>{label}</ModelSwitchNote>;
+}
+
+function ModelSwitchNote({ children }: { children: string }) {
   return (
-    <span className="min-w-0 text-end text-xs text-muted-foreground wrap-break-word">{label}</span>
+    <span className="min-w-0 text-end text-xs text-muted-foreground wrap-break-word">
+      {children}
+    </span>
   );
 }
 
@@ -902,7 +923,6 @@ function HandoffEndpoint(props: {
             acpRegistryIconUrl={entry?.acpRegistryIconUrl}
             showBadge={showBadge}
             size="compact"
-            iconClassName={cn(showBadge && "opacity-60")}
             indicatorBackground="var(--background)"
           />
           <span

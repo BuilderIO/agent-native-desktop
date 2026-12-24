@@ -7,23 +7,22 @@ const origin = "t3code://desktop.invalid";
 const channel = "agent-native:dirty";
 const releaseOf = (app: string) => artcraftCatalog.find((item) => item.id === app)!.web!;
 const scriptFor = (app: string) =>
-  editorDirtyScript(
-    new URL("t3code://" + app + ".artcraft.invalid/?control"),
-    releaseOf(app),
-    origin,
-  );
+  editorDirtyScript(new URL("t3code://" + app + ".artcraft.invalid/"), releaseOf(app), origin);
 
-function mount(app: string, engine: object, stopped = false) {
+function mount(app: string, engine: object, stopped = false, held = false) {
   const sent: unknown[] = [];
   const parent = { postMessage: (message: unknown) => void sent.push(message) };
   const win = new EventTarget() as EventTarget & Record<string, unknown>;
   Object.assign(win, { parent, [app]: engine });
   const document = {
     getElementById: (id: string) => (stopped && id === "figcraft_stopped" ? {} : null),
+    querySelector: (selector: string) =>
+      held && selector === "[data-agent-native-not-saved]" ? {} : null,
   };
   NodeVM.runInNewContext(scriptFor(app).replace(/^<script>|<\/script>$/g, ""), {
     window: win,
     document,
+    Event,
   });
   const ask = async (
     syncId: unknown,
@@ -36,7 +35,7 @@ function mount(app: string, engine: object, stopped = false) {
     for (let index = 0; index < 20; index++) await Promise.resolve();
     return sent;
   };
-  return { ask, parent };
+  return { ask, parent, win };
 }
 
 it.each([
@@ -68,6 +67,11 @@ it.each([
   expect(await ask(7)).toEqual([{ channel, syncId: 7, dirty }]);
 });
 
+it("reports a cancelled save the editor counts as saved", async () => {
+  const { ask } = mount("deckcraft", { execute: async () => ({ dirty: false }) }, false, true);
+  expect(await ask(1)).toEqual([{ channel, syncId: 1, dirty: true }]);
+});
+
 it.each([
   ["a failed read", { execute: async () => Promise.reject(new Error("busy")) }],
   ["a reply with no dirty flag", { execute: async () => ({}) }],
@@ -75,6 +79,15 @@ it.each([
 ])("stays silent on %s so the host keeps asking", async (_, engine) => {
   const app = "execute" in engine ? "deckcraft" : "gridcraft";
   expect(await mount(app, engine).ask(1)).toEqual([]);
+});
+
+it.each(["mailcraft", "solidcraft"])("asks %s whether its page may be left", async (app) => {
+  const { ask, win } = mount(app, {});
+  let unsaved = true;
+  win.addEventListener("beforeunload", (event) => unsaved && event.preventDefault());
+  expect(await ask(1)).toEqual([{ channel, syncId: 1, dirty: true }]);
+  unsaved = false;
+  expect((await ask(2)).at(-1)).toEqual({ channel, syncId: 2, dirty: false });
 });
 
 it("answers only its own host on its own channel", async () => {

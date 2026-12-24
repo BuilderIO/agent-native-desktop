@@ -1,3 +1,4 @@
+import { ensureDeviceDirectory } from "./DeviceDirectory.ts";
 import { pruneLocalDeviceTools } from "./deviceToolMaintenance.ts";
 import { deviceToolInstallMessage } from "@t3tools/contracts";
 // The hub runs at origin root; T3 strips its prefix and the Device panel derives stream URLs from it.
@@ -15,7 +16,7 @@ import {
   type NodeRuntimeUnavailableError,
 } from "@t3tools/shared/nodeRuntime";
 import * as NetService from "@t3tools/shared/Net";
-import { isCommandAvailable } from "@t3tools/shared/shell";
+import { appleDeveloperToolsMissing, resolveCommandPath } from "@t3tools/shared/shell";
 import * as Clock from "effect/Clock";
 import * as Deferred from "effect/Deferred";
 import * as Duration from "effect/Duration";
@@ -115,7 +116,14 @@ const platformReason = Effect.fn("LocalDeviceHost.platformReason")(function* (
   const hostPlatform = yield* HostProcess.Platform;
   if (platform === "ios") {
     if (hostPlatform !== "darwin") return "iOS Simulators need macOS with Xcode.";
-    if (!(yield* isCommandAvailable("xcrun"))) return "Xcode command line tools were not found.";
+    const xcrun = yield* resolveCommandPath("xcrun");
+    // macOS always has /usr/bin/xcrun; without the tools it only opens their installer.
+    if (
+      xcrun === null ||
+      (xcrun === "/usr/bin/xcrun" &&
+        (yield* appleDeveloperToolsMissing(yield* HostProcess.Environment)))
+    )
+      return "Xcode command line tools were not found.";
     return null;
   }
   const sdk = yield* androidSdk;
@@ -429,6 +437,20 @@ export const make = Effect.fn("LocalDeviceHost.make")(function* () {
     return `${Option.getOrUndefined(info.value.mtime)?.getTime()}:${info.value.size}`;
   });
 
+  const prepareDirectory = (directory: string) =>
+    ensureDeviceDirectory(config.stateDir, directory).pipe(
+      Effect.provideService(FileSystem.FileSystem, fs),
+      Effect.provideService(Path.Path, path),
+      Effect.mapError(
+        (cause) =>
+          new DeviceHost.DeviceHostError({
+            hostId,
+            step: "preparing the device state directory",
+            cause,
+          }),
+      ),
+    );
+
   const spawnHub = Effect.fn("LocalDeviceHost.spawnHub")(function* (
     hubTool: DeviceToolPaths,
     nodePath: string,
@@ -436,12 +458,10 @@ export const make = Effect.fn("LocalDeviceHost.make")(function* () {
   ): Effect.fn.Return<HubProcess, DeviceHost.DeviceHostError> {
     yield* reapStaleHub;
     const stamp = yield* emulatorStamp;
-    yield* fs
-      .makeDirectory(agentDeviceStateDir(path, config.stateDir), { recursive: true })
-      .pipe(Effect.ignore);
+    yield* prepareDirectory(agentDeviceStateDir(path, config.stateDir));
     // The hub records its token in this folder, kept with the rest of the server's state.
     const hubStateDir = path.join(config.stateDir, "device", "hub");
-    yield* fs.makeDirectory(hubStateDir, { recursive: true, mode: 0o700 }).pipe(Effect.ignore);
+    yield* prepareDirectory(hubStateDir);
     const port = yield* net.reserveLoopbackPort("127.0.0.1").pipe(
       Effect.mapError(
         (cause) =>
@@ -612,7 +632,7 @@ export const make = Effect.fn("LocalDeviceHost.make")(function* () {
     | DeviceHost.AgentDeviceStartError
   > {
     const stateDir = agentDeviceStateDir(path, config.stateDir);
-    yield* fs.makeDirectory(stateDir, { recursive: true }).pipe(Effect.ignore);
+    yield* prepareDirectory(stateDir);
     const existing = yield* readDaemonFile().pipe(Effect.option);
     const daemonEnvironment: NodeJS.ProcessEnv = {
       ...(yield* currentHostEnvironment),

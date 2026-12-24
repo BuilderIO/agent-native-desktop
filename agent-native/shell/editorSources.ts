@@ -480,6 +480,7 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
         name: "Stress test text",
         description: sourcePackages["figcraft-stress-test-text"].manifest.description,
         sha256: sourcePackages["figcraft-stress-test-text"].patchId,
+        previousPatchIds: sourcePackages["figcraft-stress-test-text"].previousPatchIds,
       },
       {
         name: sourcePackages["figcraft-simulate-colorblindness"].manifest.title,
@@ -522,9 +523,12 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
       {
         name: "Darkroom Layout",
         description:
-          "Edge-to-edge canvas under a compact dark header, translucent info bar, floating frosted Layers and Color Adjustments cards, and a separate far-right tool rail.",
-        sha256: "0f623def90cec591777470524e8c3c1876a0da2f9cb6178bac42efe303e54729",
-        previousPatchIds: ["ba3550b99850438fc8c00ebf0ae41ba035b07a67be2d74eff78221f603653e7b"],
+          "Edge-to-edge canvas under a compact dark header, floating frosted Layers and Color Adjustments cards, and a separate far-right tool rail.",
+        sha256: "d99e8de53e5d3501c0e22d0535c591f5b45d1f33977a8bb1758048b35026bf7e",
+        previousPatchIds: [
+          "0f623def90cec591777470524e8c3c1876a0da2f9cb6178bac42efe303e54729",
+          "ba3550b99850438fc8c00ebf0ae41ba035b07a67be2d74eff78221f603653e7b",
+        ],
       },
       {
         name: sourcePackages["photocraft-separate-texture"].manifest.title,
@@ -915,14 +919,22 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
     id: "lightcraft",
     name: "LightCraft",
     source: "https://github.com/storytold/lightcraft",
-    version: "0.22.0",
-    revision: "84fad67b66816941bd8b35adf86f60ec5155413c",
+    version: "0.23.0",
+    revision: "4ddea79fae78d10b3d2b86ac108a26fa9ed01581",
     reviewedPatchSha256: sourcePackages["lightcraft-focus-peaking"].patchId,
+    previousReviewedPatchSha256: sourcePackages["lightcraft-focus-peaking"].previousPatchIds,
     additionalReviewedPatches: [
       {
         name: sourcePackages["lightcraft-blink-compare"].manifest.title,
         description: sourcePackages["lightcraft-blink-compare"].manifest.description,
         sha256: sourcePackages["lightcraft-blink-compare"].patchId,
+        previousPatchIds: sourcePackages["lightcraft-blink-compare"].previousPatchIds,
+      },
+      {
+        name: sourcePackages["lightcraft-darkroom"].manifest.title,
+        description: sourcePackages["lightcraft-darkroom"].manifest.description,
+        sha256: sourcePackages["lightcraft-darkroom"].patchId,
+        previousPatchIds: sourcePackages["lightcraft-darkroom"].previousPatchIds,
       },
     ],
     webDir: "apps/lightcraft-web",
@@ -1042,6 +1054,11 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
         sha256: sourcePackages["excalidraw-tidy-diagram"].patchId,
       },
       {
+        name: sourcePackages["excalidraw-run-diagram"].manifest.title,
+        description: sourcePackages["excalidraw-run-diagram"].manifest.description,
+        sha256: sourcePackages["excalidraw-run-diagram"].patchId,
+      },
+      {
         name: "Agent mentions",
         description: sourcePackages["excalidraw-agent-mentions"].manifest.description,
         sha256: sourcePackages["excalidraw-agent-mentions"].patchId,
@@ -1075,6 +1092,7 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
         name: sourcePackages["squoosh-crop-freely"].manifest.title,
         description: sourcePackages["squoosh-crop-freely"].manifest.description,
         sha256: sourcePackages["squoosh-crop-freely"].patchId,
+        previousPatchIds: sourcePackages["squoosh-crop-freely"].previousPatchIds,
       },
       {
         name: sourcePackages["squoosh-choose-background"].manifest.title,

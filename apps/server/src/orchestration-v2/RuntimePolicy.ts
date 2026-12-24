@@ -8,6 +8,7 @@ import {
   RuntimeMode,
   ThreadId,
 } from "@t3tools/contracts";
+import { ALWAYS_ON_UNATTENDED_TOOLS, isAlwaysOnThreadId } from "@t3tools/shared/alwaysOnPolicy";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -215,6 +216,9 @@ export const layerFromProjectStore: Layer.Layer<
           cwd,
           ...(noProject ? { noProject } : {}),
           ...(maxRuntimeMode === undefined ? {} : { maxRuntimeMode }),
+          ...(isAlwaysOnThreadId(input.thread.id) && input.thread.runtimeMode === "auto"
+            ? { unattendedTools: ALWAYS_ON_UNATTENDED_TOOLS }
+            : {}),
         };
         if (input.includeWorkspace === false)
           return ProviderAdapter.ProviderAdapterRuntimePolicy.make(policy);

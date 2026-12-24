@@ -1,4 +1,4 @@
-import { catalogEditor } from "./EditorThemeGuest.ts";
+import { catalogFrame } from "./EditorThemeGuest.ts";
 
 type Editor = {
   execute(command: string, args: object): Promise<unknown>;
@@ -22,6 +22,10 @@ function installDirty(origin: string, id: string) {
     Array.isArray(list) && list.every((item) => typeof item?.dirty === "boolean")
       ? list.some((item: { dirty: boolean }) => item.dirty)
       : undefined;
+  // MailCraft and SolidCraft keep this to their own "leave this page?" question.
+  const leaving = async () =>
+    !window.dispatchEvent(new Event("beforeunload", { cancelable: true }));
+  const pages: Record<string, () => Promise<unknown>> = { mailcraft: leaving, solidcraft: leaving };
   const readers: Record<string, (api: Editor) => Promise<unknown>> = {
     // The same reading as FigCraft's unified tab strip: its own tabs, only while a file is open
     // for editing with exactly one active tab.
@@ -47,13 +51,15 @@ function installDirty(origin: string, id: string) {
     if (event.source !== window.parent || event.origin !== origin) return;
     if (data?.channel !== channel || typeof data.syncId !== "number") return;
     const api = globals[id];
-    const read = readers[id];
-    if (!api || !read) return;
+    const read = pages[id] ?? (api && readers[id]?.bind(null, api));
+    if (!read) return;
     const syncId = data.syncId;
-    read(api).then(
+    read().then(
       (dirty) => {
+        // A save the person cancelled looks finished to the editor. EditorSaveGuest holds its file.
+        const held = document.querySelector("[data-agent-native-not-saved]") !== null;
         if (typeof dirty === "boolean")
-          window.parent.postMessage({ channel, syncId, dirty }, origin);
+          window.parent.postMessage({ channel, syncId, dirty: dirty || held }, origin);
       },
       () => {},
     );
@@ -65,9 +71,9 @@ export function editorDirtyScript(
   app: { version: string; sha256: string },
   origin: string,
 ): string {
-  const editor = catalogEditor(url, app, origin);
-  if (!editor || !["wordcraft", "deckcraft", "gridcraft", "figcraft"].includes(editor.id))
-    return "";
+  const editor = catalogFrame(url, app, origin);
+  const reports = ["wordcraft", "deckcraft", "gridcraft", "figcraft", "mailcraft", "solidcraft"];
+  if (!editor || !reports.includes(editor.id)) return "";
   const target = JSON.stringify(origin).replaceAll("<", "\\u003c");
   return `<script>(${installDirty.toString()})(${target},${JSON.stringify(editor.id)});</script>`;
 }

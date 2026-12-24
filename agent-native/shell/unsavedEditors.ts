@@ -23,17 +23,27 @@ export type EditorProtection = { readonly title: string; readonly known: boolean
 const SILENT = new Set([
   "figcraft",
   "photocraft",
+  "vectorcraft",
+  "designcraft",
   "wordcraft",
   "pdfcraft",
   "gridcraft",
   "deckcraft",
+  "notecraft",
+  "soundcraft",
+  "cadcraft",
+  "texturecraft",
+  "materialcraft",
+  "mailcraft",
+  "solidcraft",
   "openpencil",
   "openslide",
+  "univer",
 ]);
 
 /**
  * Editors that may hold work without telling the host: the Craft apps, PhotoCraft's copies, and the
- * source-built OpenPencil and Open Slide, which keep their unsaved state private.
+ * source-built OpenPencil, Open Slide and Univer Sheets, which keep their unsaved state private.
  */
 export function reportsNothing(id: string) {
   return SILENT.has(id) || id.startsWith("photo-copy-");

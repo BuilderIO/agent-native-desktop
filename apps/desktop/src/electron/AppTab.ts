@@ -5,6 +5,7 @@ import {
   LAUNCHER_LOCAL_WEB_SELECTION_CHANNEL,
   LAUNCHER_TAB_STOPPED_CHANNEL,
 } from "../ipc/channels.ts";
+import { watchUnsavedView } from "../window/UnsavedEditors.ts";
 import type { LocalWebAssistantAction } from "./LocalWebManifest.ts";
 import {
   createDrawDBTab,
@@ -66,6 +67,10 @@ interface TabSession {
   rect?: Electron.Rectangle | null;
   hidden?: boolean;
 }
+
+// These lose unsaved work when they close, and only answer beforeunload with it. Others may shut
+// parts of themselves down on that event, so read an app's handler before adding it.
+const asksBeforeLeaving = new Set<string>(["opendaw", "svgedit", "jsoncrack"]);
 
 export function createAppTab(app: TabApp) {
   let current: TabSession | undefined;
@@ -198,6 +203,10 @@ export function createAppTab(app: TabApp) {
     }
     signal.throwIfAborted();
     session.loaded = true;
+    if ("name" in app && asksBeforeLeaving.has(app.id)) {
+      const host = Electron.BrowserWindow.fromWebContents(session.owner);
+      if (host) watchUnsavedView(host, contents, app.name);
+    }
     if (session.rect) layout(session);
     return {
       version: server?.version ?? ("createView" in app ? app.version : undefined) ?? "web",

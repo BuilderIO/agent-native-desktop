@@ -264,6 +264,12 @@ const summaries = new Map([
     ),
   ],
   [
+    "lightcraft-darkroom",
+    msg(
+      "A charcoal theme with rounded floating panels, a slim tool rail and pink accents. Switch back to Charcoal at any time.",
+    ),
+  ],
+  [
     "solidcraft-check-bed-fit",
     msg(
       "Test a solid in all six axis orientations against your printer volume and edge clearance.",
@@ -321,12 +327,6 @@ const summaries = new Map([
     msg("Correct a name or phrase across captions without changing their timing."),
   ],
   ["squoosh-batch", msg("Compare a set of photos and save the finished JPEGs together.")],
-  [
-    "squoosh-crop-freely",
-    msg(
-      "Drag a crop around the face you want to keep and compare both encoders on that exact image.",
-    ),
-  ],
   [
     "squoosh-choose-background",
     msg("Put a transparent logo on the exact brand color before exporting a JPEG."),

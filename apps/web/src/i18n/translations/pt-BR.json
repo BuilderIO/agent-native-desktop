@@ -2679,7 +2679,16 @@
   "fa8574804caba656": ["Dormindo em ", ["step"]],
   "2f83677044ff3a39": ["Na fila de ", ["pool"]],
   "9857884318f5d36c": ["Executa ", ["run"]],
-  "b587ba15d20394a8": [["count"], " execuções em andamento"],
+  "9be4e622660e62f6": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " execução em andamento"],
+        "other": [["count"], " execuções em andamento"]
+      }
+    ]
+  ],
   "6826ad7049c1da32": "Aguardando",
   "3f4c4394275ba960": ["Aguardando ", ["step"]],
   "96e261ec462ae465": "Concluída",
@@ -3872,11 +3881,19 @@
   "9993eae2878cea04": "Compactando o contexto",
   "652d49a870f94e28": ["Contexto compactado de ", ["before"], " → ", ["after"], " tokens"],
   "16c02d4e869171fd": "Contexto compactado",
+  "5ef0f0c490befdec": ["Recusado · ", ["label"]],
+  "dd7a0e610bf902ea": ["Interrompido · ", ["label"]],
+  "9853fc48123a72bc": ["Falha · ", ["label"]],
   "72161971be7a78f6": "Executando comando",
   "0ab0a23e9ef2d537": "Comando com falha",
   "f1a5c9265c6696b0": "Comando recusado",
   "0e2fac3a29f00795": "Comando interrompido",
   "88a050751d858e0e": "Comando executado",
+  "07376fb60aafbb40": ["Recusado · ", ["path"]],
+  "fab434b13ad60559": ["Interrompido · ", ["path"]],
+  "ab679a5ba95bf9b2": ["Falha ao criar ", ["label"]],
+  "ff98175d9ea0ed3b": ["Falha ao editar ", ["label"]],
+  "2c35be7a859941f0": ["Criando ", ["label"]],
   "c86bded629290a45": [
     [
       "count",
@@ -3959,7 +3976,6 @@
     ]
   ],
   "55be5bf2ac6ed38e": [["first"], " e ", ["second"]],
-  "b3b574a4fc90cc14": [["items"], " e ", ["last"]],
   "645318050ff9cf71": "Raciocínio",
   "fa44b4c161a9e427": ["Raciocínio (×", ["count"], ")"],
   "db156f54150910d9": [
@@ -8373,6 +8389,8 @@
   "455a49ba1fb24aef": "Novo terminal",
   "cbbd08753f9cc234": ["Fechar terminal (", ["shortcut"], ")"],
   "c058cbab7f260701": "Fechar terminal",
+  "f438fadd0a448d3c": ["Ocultar terminal (", ["shortcut"], ")"],
+  "e78f574e0e98f656": "Ocultar terminal",
   "9b1326a11cfe3308": "Ainda não há sessões de terminal nesta thread.",
   "f49a87f1d9610d58": "Executado quando uma thread em worktree começa e quando a pasta dela é restaurada",
   "98afc858aabb8604": "Executado quando o worktree de uma thread é removido",
@@ -9324,7 +9342,8 @@
   "d3287679a6193a80": "Executando",
   "2188eee8f81b0f51": "Abrir subagente",
   "b90e87f4b7125237": "Detalhes",
-  "16dc67f5429d8bae": "Trabalho em segundo plano",
+  "d95c0ec500affcbd": "Ocultar",
+  "a3a757da09429992": "Trabalho em segundo plano",
   "cd4d7b3556bc9fdf": "A imagem colada ainda não terminou de ser copiada. Cole novamente em instantes.",
   "3a630343c380cc91": "A saída do terminal não pode ser adicionada à resposta de uma pergunta.",
   "f18898795b277134": "Responda ou dispense a pergunta primeiro e depois adicione ao chat.",
@@ -11059,6 +11078,7 @@
   "576dfa37e05731fb": "Abrir fork",
   "1e18736c5a0b0c8f": ["em ", ["environment"]],
   "173bb3a942561a0e": "Nova sessão",
+  "9b34a42783bc7350": [["from"], " não está disponível, então o Get está usando ", ["to"], "."],
   "e068ab7312d3a55a": "Transferência de contexto pendente",
   "50f167ba2a9765f4": "Transferência de contexto",
   "37c5c772522019f5": [
@@ -11239,6 +11259,8 @@
   "8adb8d5bf0dd8021": "Carga da máquina",
   "65ffeb57c792abf4": "Linhagem e conversas paralelas",
   "be81ceabbb653b72": ["Editando ", ["label"]],
+  "0f8f5455c3cd666f": ["Criou ", ["label"]],
+  "e33b2780c2056117": ["Editou ", ["label"]],
   "42f51f3ddf0d05fa": ["Pesquisando ", ["label"], " na web"],
   "d5e49858274cf431": ["Pesquisando ", ["label"]],
   "d68b45e475008816": [["text"], " Mais na thread."],
@@ -12230,6 +12252,7 @@
   "56d3f4a265db57b9": "Atualizando…",
   "17b6d4a362afabc4": "Atualizar arquivos",
   "3e7ac644de5ef747": "Pesquisar arquivos",
+  "fa7de5b27d4622aa": "Abrir em uma nova aba",
   "c505637f45050dc1": "Abrir pré-visualização",
   "9b06e8601b5b3727": "Copiar menção",
   "b0e67819483ba238": "Falha ao copiar a menção",
@@ -14928,6 +14951,7 @@
   "7b11edc242a29002": "Revisando",
   "5fdab46eb9ca236f": "De sua autoria",
   "bfe64d19a9ab2aa8": "Pronto para merge",
+  "414c9ade40857df8": "Número",
   "b6edb2d330721604": "Aguardando você",
   "331f9006b4859f9c": "Mais recentes",
   "982b7558f3bba684": "Mais antigos",
@@ -16900,6 +16924,8 @@
   "7e162f5e585f704e": "Thread: parar",
   "fc6b079f314157b8": "Thread: anterior",
   "1c49865d3474a6fc": "Thread: próxima",
+  "b81f5fc9003057ee": "Thread: turno anterior",
+  "173fd40dfa216f55": "Thread: próximo turno",
   "30d79ff11cedf981": "Thread: alternar entre lida e não lida",
   "f3d8f81de0f3f663": "Thread: concluir",
   "81af34b9e2bb4ed7": "Thread: fixar",
@@ -20037,7 +20063,9 @@
   "c8d5543577ecec87": "Redefinir as instruções de título da thread para o padrão",
   "4a1a459e284d0d3e": "Mantenha os títulos com poucas palavras. Comece pelo assunto principal.",
   "66029954dc3532cb": "Servidores MCP",
-  "c5f83d20a9dc96d6": "Servidores MCP se aplicam a todo o ambiente. Selecione Todos os projetos para alterá-los.",
+  "1ed037385c0ab77b": "Servidores deste projeto",
+  "c05d6d0dace18dc4": "Só os agentes que trabalham neste projeto os recebem.",
+  "a9a28873cfcc18bd": "Estes servidores se aplicam a todo o ambiente. Selecione Todos os projetos para alterá-los.",
   "87fb3f6be3f8e816": ["Revogar a aprovação de ", ["tool"]],
   "f0636125267e255b": ["Não foi possível sair de ", ["server"]],
   "7f29049c25857579": ["Você saiu de ", ["server"]],
@@ -20067,8 +20095,10 @@
   "56f2dbd498ad43c7": "Não foi possível acessá-lo para verificar se pede login.",
   "6e26e63dc5feafca": "Usa cabeçalhos",
   "f32721eb9465ffc3": "Usa os cabeçalhos definidos aqui. Todo agente o recebe.",
+  "2c61b7165fa9c4bb": "Usa os cabeçalhos definidos aqui. Todo agente deste projeto o recebe.",
   "599789f783e8fee1": "Sem login",
   "9eac33b5dfe37339": "Não precisa de login. Todo agente o recebe.",
+  "c81395b5770debd2": "Não precisa de login. Todo agente deste projeto o recebe.",
   "df44fd2648fe2216": "Roda nesta máquina; os agentes o iniciam por conta própria.",
   "87f474254f5564fe": "Desativado nas configurações.",
   "d7bf7c4fdd617190": "Verificando seus servidores MCP…",
@@ -20188,6 +20218,7 @@
   "635dac88b4f0e978": ["Cancelar o download de ", ["name"]],
   "0387aace40c65bee": ["Parar de usar seu arquivo ", ["name"], "; o arquivo continua no disco"],
   "d810ec7c6078968a": ["Excluir ", ["name"]],
+  "929573e3cfc82ae9": "Só é possível baixar ou alterar um modelo por vez. Aguarde a conclusão do atual e tente novamente.",
   "07eef13e9bd59a25": "Adicione palavras separadas por vírgulas",
   "79bd76f73cb78738": ["Adicionar uma palavra ou frase ao ", ["label"]],
   "77c7740b0f77268b": ["Alias de ", ["term"]],
@@ -22850,6 +22881,89 @@
       }
     ]
   ],
+  "b4ed5e8267765416": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Definiu um widget da Tela de Início ", ["count"], " vez"],
+        "other": ["Definiu widgets da Tela de Início ", ["count"], " vezes"]
+      }
+    ]
+  ],
+  "47aa325158f38dbc": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Tentou definir um widget da Tela de Início ", ["count"], " vez"],
+        "other": ["Tentou definir widgets da Tela de Início ", ["count"], " vezes"]
+      }
+    ]
+  ],
+  "b987a78de71290c0": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Listou os widgets da Tela de Início ", ["count"], " vez"],
+        "other": ["Listou os widgets da Tela de Início ", ["count"], " vezes"]
+      }
+    ]
+  ],
+  "a08fea400d088350": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Tentou listar os widgets da Tela de Início ", ["count"], " vez"],
+        "other": ["Tentou listar os widgets da Tela de Início ", ["count"], " vezes"]
+      }
+    ]
+  ],
+  "08021c171417a26b": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Excluiu um widget da Tela de Início ", ["count"], " vez"],
+        "other": ["Excluiu widgets da Tela de Início ", ["count"], " vezes"]
+      }
+    ]
+  ],
+  "e80093ecda79faa5": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Tentou excluir um widget da Tela de Início ", ["count"], " vez"],
+        "other": ["Tentou excluir widgets da Tela de Início ", ["count"], " vezes"]
+      }
+    ]
+  ],
+  "c9dfe145a351c5d0": "Widget da Tela de Início",
+  "a0a40e4f3b7652dd": ["Entradas do ", ["label"]],
+  "6bfbb7478e35f0f6": "dicionário",
+  "08af79b31299d04c": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    {
+      "t": "span",
+      "i": 2,
+      "c": [
+        " via ",
+        {
+          "i": 3,
+          "v": "v"
+        }
+      ]
+    }
+  ],
+  "1d39176684bf17b3": "Não foi possível inserir as instruções da habilidade. Escolha um arquivo de habilidade local completo e legível.",
+  "215ec8bfe5df602c": "Ainda inserindo as instruções da habilidade nesta mensagem.",
+  "3f03e263cdc77407": "Envie novamente quando elas aparecerem no rascunho.",
   "5794fbdca1b97157": "Check Postman import",
   "31c45287a19baeed": "Compare folders, methods and query names in Postman and Bruno JSON exports.",
   "7e015068629f8e7f": "Compare environments",
@@ -24146,6 +24260,7 @@
   "6e2b3750ca03b177": "Use app",
   "4e415ad9585a5a29": ["Connect AI to finish installing ", ["name"]],
   "3ab4f5b45417d755": "Local storage is unavailable or full.",
+  "3e840bcd8ef3d302": [["model"], " não está disponível."],
   "5fd3e9d8430ef53c": "Queued",
   "e1a6035767206e65": ["Cancel ", ["name"]],
   "16f4d1aa274c8f95": [["app"], " did not start."],
@@ -24490,6 +24605,7 @@
   "beea886790d863ab": "List shapes whose edges land between whole pixels at your export scale before you export.",
   "98b32f1262643d5f": "Highlight sharp edges to check focus.",
   "33bb79025f93a20a": "Flip between two shots at the exact same pan and zoom so small focus and exposure shifts stand out.",
+  "bc694fe68e6da17c": "Um tema grafite com painéis flutuantes arredondados, uma barra de ferramentas estreita e detalhes em rosa. Volte para Charcoal quando quiser.",
   "a31ecc7c1694d053": "Test a solid in all six axis orientations against your printer volume and edge clearance.",
   "947d0449c89fc393": "Compare rectangular billet and round bar stock, allowance, volume removed, and yield per solid.",
   "8dd1eeba42bd1611": "Compare opposite edges of a composed channel against nearby gradients and mark the worst wrap seams.",
@@ -24505,7 +24621,6 @@
   "4cb3a4ea37ec331a": "Bring an SRT file onto the timeline as editable captions.",
   "68c33a10a09002e4": "Correct a name or phrase across captions without changing their timing.",
   "6bc335ad95c6cb2a": "Compare a set of photos and save the finished JPEGs together.",
-  "f33bec29ad5cf229": "Drag a crop around the face you want to keep and compare both encoders on that exact image.",
   "44d76e269e8f48ed": "Put a transparent logo on the exact brand color before exporting a JPEG.",
   "6dcdcdde49bf8f32": "Fit a JPEG under 200 KB without guessing at the quality slider.",
   "974f05c260537637": "Pick a recipe for web images, avatars or social posts, then fine-tune the quality.",
@@ -24728,7 +24843,7 @@
   "5b97f9cb6373f0c1": "Check fringes",
   "72599d5cde3e029f": "Inspect translucent mask edges on dark and light matte previews to spot halo fringes.",
   "a2798b06a2f28157": "Darkroom Layout",
-  "ebb1505bf01ea2b4": "Edge-to-edge canvas under a compact dark header, translucent info bar, floating frosted Layers and Color Adjustments cards, and a separate far-right tool rail.",
+  "e9c3bb92ec2750dc": "Tela de ponta a ponta sob um cabeçalho escuro compacto, cartões flutuantes foscos de Camadas e Ajustes de cor e uma barra de ferramentas separada à direita.",
   "b2d5ee9e72925645": "Masked adjustment",
   "5ff2e56bc9059786": "Crop board",
   "70254d0b5fc75c2d": "Compare scanned text",
@@ -24763,6 +24878,7 @@
   "b03be5a8576f5a0a": "Flag fractional edges",
   "7e3a3b817973e7a8": "Focus peaking",
   "f4bf75c1bc1b4f73": "Blink compare",
+  "d0bd58f0196116a8": "Tema Darkroom",
   "bb76e2983e293dcc": "Check bed fit",
   "f23c423c2efce65d": "Compare blanks",
   "c41e1c1c08f615ac": "Check seams",
@@ -25464,7 +25580,7 @@
   "f462a4b0820ac1be": "TextureCraft is an open-source alternative to Substance Painter for painting 3D models, game props and digital sets. Paint directly onto meshes in layers with physically based surface controls, geometry masks and texture baking locally on your Mac.",
   "254d7eab0ae1f569": "MaterialCraft is an open-source alternative to Substance Designer for authoring procedural materials like wood, stone, fabric and metal. Build node graphs with live 3D lighting previews locally on your Mac, then tweak parameters to generate endless variations and texture maps.",
   "379fba9ac872d477": "SolidCraft is an open-source alternative to SolidWorks and Fusion for parametric 3D mechanical design and physical parts. Turn constrained sketches into editable solids locally on your Mac, with full feature history so changing one dimension updates every dependent feature.",
-  "e033ddbeae9dc7c9": "NoteCraft is an open-source alternative to OneNote for keeping freeform notes, sketches and reference files together. Mix typed text, drawings and PDFs on any page while storing every notebook in ordinary folders on your Mac.",
+  "cf78929ebe49b44d": "NoteCraft is an open-source alternative to OneNote for keeping freeform notes, sketches and reference files together. Mix typed text, drawings and PDFs on any page.",
   "3bc5df507c0e94bb": "MailCraft is an open-source alternative to Outlook that unites email, calendar, contacts and tasks in one desktop window. Triage messages with a classic three-pane layout, inbox rules and fast search while keeping appointments and follow-ups in view.",
   "b92f4320de05e63d": "AniCraft is an open-source alternative to Adobe Animate for 2D cartoons, character animation and motion graphics. Draw vector artwork on a layered timeline locally on your Mac, combining frame-by-frame onion skinning with smooth keyframe tweening and motion guides.",
   "b24214f9f0e171ac": "FontCraft is a local font manager for organizing typefaces across brands, publications and digital products. Bring your font folders into one visual library on your Mac to compare families side by side, inspect character coverage and curate project shortlists.",
@@ -25759,7 +25875,7 @@
   "e8c4c185aa62c9d8": "Freeform pages combining typed text, handwriting and sketches",
   "321d5eaa1df0c855": "Embedded images, PDFs and file attachments alongside notes",
   "67bca8743f9253a7": "Sectioned notebooks organized by subject, client or project",
-  "0bcf598f1ae7b7f8": "Plain local folder storage for easy backup and sync",
+  "3a35b06be538f04e": "Search across every page in your notebooks",
   "1b7c16eb23844224": "Classic folder list, message list and reading pane layout",
   "e62c279c0b85b801": "Fast mailbox search by sender, date or attachment",
   "5eedebb2a8437a90": "Categories, flags and automated rules for inbox organization",
@@ -26784,90 +26900,6 @@
   "a68b0a279e521762": "Loading voice settings…",
   "05121e11e921087c": "Sign in to a Voice workspace to change settings.",
   "cf8cde4493404d55": "Voice setup",
-  "4e3942af3dfcf2dc": "Sincronizar o minimapa com o áudio do sistema",
-  "73b77a70fe8f8de2": "Quando visível, o minimapa acompanha automaticamente todo o áudio deste dispositivo, incluindo chamadas e alertas. É preciso acessar a tela para iniciar. O vídeo para imediatamente. O áudio fica neste dispositivo e nunca é salvo.",
-  "823d3d690f50920d": "Não foi possível iniciar a sincronização com o áudio do sistema. Verifique as permissões de acesso à tela e ao áudio do sistema.",
-  "414c9ade40857df8": "Número",
-  "b4ed5e8267765416": [
-    [
-      "count",
-      "plural",
-      {
-        "one": ["Definiu um widget da Tela de Início ", ["count"], " vez"],
-        "other": ["Definiu widgets da Tela de Início ", ["count"], " vezes"]
-      }
-    ]
-  ],
-  "47aa325158f38dbc": [
-    [
-      "count",
-      "plural",
-      {
-        "one": ["Tentou definir um widget da Tela de Início ", ["count"], " vez"],
-        "other": ["Tentou definir widgets da Tela de Início ", ["count"], " vezes"]
-      }
-    ]
-  ],
-  "b987a78de71290c0": [
-    [
-      "count",
-      "plural",
-      {
-        "one": ["Listou os widgets da Tela de Início ", ["count"], " vez"],
-        "other": ["Listou os widgets da Tela de Início ", ["count"], " vezes"]
-      }
-    ]
-  ],
-  "a08fea400d088350": [
-    [
-      "count",
-      "plural",
-      {
-        "one": ["Tentou listar os widgets da Tela de Início ", ["count"], " vez"],
-        "other": ["Tentou listar os widgets da Tela de Início ", ["count"], " vezes"]
-      }
-    ]
-  ],
-  "08021c171417a26b": [
-    [
-      "count",
-      "plural",
-      {
-        "one": ["Excluiu um widget da Tela de Início ", ["count"], " vez"],
-        "other": ["Excluiu widgets da Tela de Início ", ["count"], " vezes"]
-      }
-    ]
-  ],
-  "e80093ecda79faa5": [
-    [
-      "count",
-      "plural",
-      {
-        "one": ["Tentou excluir um widget da Tela de Início ", ["count"], " vez"],
-        "other": ["Tentou excluir widgets da Tela de Início ", ["count"], " vezes"]
-      }
-    ]
-  ],
-  "c9dfe145a351c5d0": "Widget da Tela de Início",
   "3faaa93e1d0f1944": "Home Screen widgets aren't supported on this platform. The next version of the Agent-Native phone app can add this widget.",
-  "a0a40e4f3b7652dd": ["Entradas do ", ["label"]],
-  "6bfbb7478e35f0f6": "dicionário",
-  "08af79b31299d04c": [
-    {
-      "i": 1,
-      "v": "v"
-    },
-    {
-      "t": "span",
-      "i": 2,
-      "c": [
-        " via ",
-        {
-          "i": 3,
-          "v": "v"
-        }
-      ]
-    }
-  ],
   "5025ff216b427b37": ["Desfazer ", ["name"]]
 }
