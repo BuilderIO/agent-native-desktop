@@ -25871,9 +25871,5 @@
   "cf8cde4493404d55": "Voice setup",
   "3faaa93e1d0f1944": "Home Screen widgets aren't supported on this platform. The next version of the Agent-Native phone app can add this widget.",
   "9ac896a5565fa8d9": "Vite、Next.js、Astro、Storybook の localhost アドレスをワンクリックで入力できます。ポートはスキャンされません。",
-  "17a3376768f1ad1b": "失敗したスクリーンショットを、それを検出した Playwright テストの下に表示し、ドラッグして比較します。",
-  "4b9bb403d7ea8a6f": "空のプロンプトで @claude または @codex と入力してターミナルのエラーについて聞き、フォローアップします。",
-  "7d3b1ff320a9716d": "エディターから Playwright のスクリーンショットテストを実行します。失敗すると、失敗行の下の画像をドラッグして期待ページと実際のページを比較したり、変更されたピクセルだけを表示したりできます。テストを再実行すると画像は消えます。",
-  "d3d59750b85bbde3": "サインイン中のエージェントがエラーを説明し、プロンプトに提案コマンドを表示します。⌘R で別のことを聞き、編集して、Return で実行できます。",
   "35c494ce59241844": "50 KB などのサイズ制限に合わせて JPEG を調整し、品質スライダーを当てっこにしません。"
 }

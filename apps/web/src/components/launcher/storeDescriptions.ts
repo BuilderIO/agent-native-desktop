@@ -511,9 +511,6 @@ const descriptions: Readonly<Record<string, string | Msg>> = {
   "zed-minimal-focus": msg(
     "Strip Zed down to the code, with no tab bar, breadcrumbs, scrollbars, gutter icons or extra panel buttons, for a calmer editor than VS Code or Cursor. Turn it off and every setting returns to what it was.",
   ),
-  "zed-test-screenshot": msg(
-    "Run a Playwright screenshot test from the editor. When it fails, drag across the picture under the failing line to compare the expected and actual page, or show only the changed pixels. The picture goes away when you run the test again.",
-  ),
   "lapce-modal-editing": msg(
     "Edit with Vim keybindings in Lapce, a fast native editor, without learning a new set of shortcuts. A mode indicator shows when you are in normal or insert mode. Turn it off to return to standard editing.",
   ),
@@ -558,9 +555,6 @@ const descriptions: Readonly<Record<string, string | Msg>> = {
   ),
   "ghostty-toggle-tabs": msg(
     "Press ⌘B to return to the last tab you used in this window. Press it again to switch back, even while a command is running.",
-  ),
-  "ghostty-tag-agent": msg(
-    "Your signed-in agent explains the error and puts a suggested command at the prompt. Press ⌘R to ask for something else, edit it, or press Return to run it.",
   ),
   ghostty: msg(
     "Ghostty is a fast, native macOS terminal built in Zig, an alternative to iTerm2 and Terminal with GPU acceleration, tabs and splits. It runs the verified official release with its own isolated configuration, so your personal Ghostty settings stay untouched.",

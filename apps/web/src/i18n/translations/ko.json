@@ -25719,9 +25719,5 @@
   "cf8cde4493404d55": "Voice setup",
   "3faaa93e1d0f1944": "Home Screen widgets aren't supported on this platform. The next version of the Agent-Native phone app can add this widget.",
   "9ac896a5565fa8d9": "Vite, Next.js, Astro 또는 Storybook의 localhost 주소를 한 번의 클릭으로 채웁니다. 포트를 검사하지 않습니다.",
-  "17a3376768f1ad1b": "실패한 스크린샷을 그것을 쪽아낸 Playwright 테스트 아래에서 보고 드래그하여 비교합니다.",
-  "4b9bb403d7ea8a6f": "빈 프롬프트에서 @claude 또는 @codex를 입력해 터미널 오류를 묻고 후속 질문을 이어갑니다.",
-  "7d3b1ff320a9716d": "에디터에서 Playwright 스크린샷 테스트를 실행합니다. 실패하면 실패 행 아래 이미지를 드래그하여 예상 페이지와 실제 페이지를 비교하거나 변경된 픽셀만 표시할 수 있습니다. 테스트를 다승 실행하면 이미지가 사라집니다.",
-  "d3d59750b85bbde3": "로그인한 에이전트가 오류를 설명하고 프롬프트에 제안 명령을 넣습니다. ⌘R을 눌러 다른 것을 묻고, 편집한 뒤 Return을 눌러 실행하세요.",
   "35c494ce59241844": "50 KB 같은 용량 한계에 JPEG를 맞추고 품질 슬라이더를 추측하지 않습니다."
 }

@@ -4,7 +4,12 @@ import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import { expect, it } from "vite-plus/test";
-import { sourcePackages, packageForPatch, t3Artwork } from "@agent-native/shell/sourcePackages";
+import {
+  sourcePackages,
+  packageForPatch,
+  t3Artwork,
+  desktopSourcePackages,
+} from "@agent-native/shell/sourcePackages";
 import {
   dbeaverComparePatchSha256,
   appFlowyMentionsSha256,
@@ -25,6 +30,28 @@ const root = NodePath.resolve(import.meta.dirname, "../../../../agent-native/ups
 const pins: Record<string, string> = JSON.parse(
   NodeFS.readFileSync(NodePath.join(root, "source-lock.json"), "utf8"),
 );
+
+it("keeps source mods for native apps out of the Store and ships their other mods", async () => {
+  const { nativeApps } = await import(
+    "../../../../agent-native/upstream/packages/mods/src/native-apps.ts"
+  );
+  const nativeIds = new Set(nativeApps.map((app) => app.id));
+  const offered = new Set(desktopSourcePackages.map(({ manifest }) => manifest.id));
+  expect(offered.has("ghostty-tag-agent")).toBe(false);
+  expect(offered.has("zed-test-screenshot")).toBe(false);
+  expect([...offered].some((id) => id.startsWith("vscode-"))).toBe(false);
+  // Only source mods for native apps (and Explode layers) leave; presets stay.
+  const removed = Object.values(sourcePackages)
+    .map(({ manifest }) => manifest)
+    .filter(({ id }) => !offered.has(id));
+  for (const manifest of removed) {
+    expect(
+      manifest.id === "figcraft-explode-layers" ||
+        (manifest.kind === "source" && nativeIds.has(manifest.app)),
+    ).toBe(true);
+  }
+  expect(removed.length).toBeGreaterThan(0);
+});
 
 it("pins the Compare results source, bundle and gallery", () => {
   const pkg = readDBeaverPackage(
