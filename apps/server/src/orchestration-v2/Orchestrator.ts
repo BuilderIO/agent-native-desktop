@@ -7775,12 +7775,16 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             providerTurnId: providerTurn.id,
             messageId: input.messageId,
             ...(steerCarriesSelection ? { modelSelection: input.modelSelection } : {}),
-            // A promoted message that comes back keeps its send order, however often it was queued.
+            // A message the server handed over and gets back keeps its send order, however often it
+            // was queued. One that was promoted on request already jumped the queue, so it runs next.
             steerFollowUpAfterRunOrdinal: Math.max(
               0,
-              messageRunOrdinals.length === 0
-                ? Math.max(...input.projection.runs.map((run) => run.ordinal))
-                : Math.min(...messageRunOrdinals) - 1,
+              input.command.type === "queued-message.promote-to-steer" &&
+                input.command.unattended !== true
+                ? 0
+                : messageRunOrdinals.length === 0
+                  ? Math.max(...input.projection.runs.map((run) => run.ordinal))
+                  : Math.min(...messageRunOrdinals) - 1,
             ),
           },
         } satisfies PendingOrchestrationEffectV2,

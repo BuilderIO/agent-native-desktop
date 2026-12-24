@@ -37,6 +37,73 @@ describe("Spec: Steering & Completion Races", () => {
     },
   );
 
+  it.effect("runs a promoted message next when the turn ends before the provider takes it", () => {
+    const t1 = Thread.ref("promote-race-rejected");
+    return story(
+      Story.runningTurn(t1, "first"),
+      Story.when(Thread.queue(t1, "older")),
+      Story.when(Thread.queue(t1, "urgent")),
+      Story.when(Thread.promoteQueued(t1, 1)),
+      Story.call(Provider.steerTurn, { threadId: t1, text: "urgent" }),
+      Story.emit(Provider.turnCompleted(t1)),
+      Story.fail(Provider.steerTurn, Provider.steerError("turn already completed")),
+
+      Story.turnStarts(t1, "urgent"),
+      Story.emit(Provider.turnCompleted(t1)),
+      Story.turnStarts(t1, "older"),
+      Story.emit(Provider.turnCompleted(t1)),
+    );
+  });
+
+  it.effect("runs a promoted message next when the provider ends the turn first", () => {
+    const t1 = Thread.ref("promote-race-declined");
+    return story(
+      Story.runningTurn(t1, "first"),
+      Story.when(Thread.queue(t1, "older")),
+      Story.when(Thread.queue(t1, "urgent")),
+      Story.when(Thread.promoteQueued(t1, 1)),
+      Story.call(Provider.steerTurn, { threadId: t1, text: "urgent" }),
+      // The provider is already done, but the server has not seen the turn end yet.
+      Story.fail(Provider.steerTurn, Provider.steerDeclined()),
+      Story.runs(t1, ["running", "queued", "cancelled", "queued"]),
+      Story.emit(Provider.turnCompleted(t1)),
+
+      Story.turnStarts(t1, "urgent"),
+      Story.emit(Provider.turnCompleted(t1)),
+      Story.turnStarts(t1, "older"),
+      Story.emit(Provider.turnCompleted(t1)),
+    );
+  });
+
+  it.effect(
+    "runs promoted messages next, in order, when the turn ends without reading them",
+    () => {
+      const t1 = Thread.ref("promote-race-unread");
+      return story(
+        Story.runningTurn(t1, "first"),
+        Story.when(Thread.queue(t1, "older")),
+        Story.when(Thread.queue(t1, "urgent one")),
+        Story.when(Thread.queue(t1, "urgent two")),
+        Story.when(Thread.promoteQueued(t1, 1)),
+        Story.call(Provider.steerTurn, { threadId: t1, text: "urgent one" }),
+        Story.succeed(Provider.steerTurn),
+        Story.emit(Provider.steerUpdated(t1, { status: "pending" })),
+        Story.when(Thread.promoteQueued(t1, 1)),
+        Story.call(Provider.steerTurn, { threadId: t1, text: "urgent two" }),
+        Story.succeed(Provider.steerTurn),
+        Story.emit(Provider.steerUpdated(t1, { status: "pending" })),
+        Story.emit(Provider.turnCompleted(t1)),
+
+        Story.turnStarts(t1, "urgent one"),
+        Story.emit(Provider.turnCompleted(t1)),
+        Story.turnStarts(t1, "urgent two"),
+        Story.emit(Provider.turnCompleted(t1)),
+        Story.turnStarts(t1, "older"),
+        Story.emit(Provider.turnCompleted(t1)),
+      );
+    },
+  );
+
   it.effect("a failed run's unanswered steer does not block the next send", () => {
     const t1 = Thread.ref("failed-with-unanswered-steer");
     return story(
