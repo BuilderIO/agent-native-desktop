@@ -820,7 +820,6 @@ export function enqueueGet(input: GetInput) {
       if (opening) {
         // The Store owns setup errors. Mods that never reached the installer can be retried.
         if (!(await waitForAppSetup(opening, signal))) controller.abort();
-        await stillInTime();
       } else {
         const app = editors.find((candidate) => candidate.id === appId);
         if (!app || !(await acquireForMod(app, signal, { authorized: true }))) {
@@ -829,7 +828,7 @@ export function enqueueGet(input: GetInput) {
           throw new Error(reason ?? "The app is not ready.");
         }
       }
-      signal.throwIfAborted();
+      await stillInTime();
     }
     signal.throwIfAborted();
     const current = input.latest();
@@ -946,6 +945,8 @@ export function enqueueGet(input: GetInput) {
       for (const member of selected)
         modJobStore.patch(member.jobId, (j) => ({ ...j, repair: { phase: "repairing" } }));
       if (session && !(await session.continueInChat())) throw new RepairError({ kind: "stopped" });
+      // An install the desktop already tried is under way. A copy it never tried starts only here.
+      if (!nativeId) await stillInTime();
       combined.throwIfAborted();
       const liveHost =
         session || input.update?.thread ? { ...host, config: host.currentConfig() } : host;
