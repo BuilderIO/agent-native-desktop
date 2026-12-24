@@ -3316,26 +3316,42 @@ describe("OpenCodeAdapterV2 fork behavior", () => {
   const INSTALL = "t3-code_app_install_mod";
   const openInstallTurn = Effect.fn("openInstallTurn")(function* (
     suffix: string,
-    options: { interactionMode?: Policy["interactionMode"] } = {},
+    options: {
+      interactionMode?: Policy["interactionMode"];
+      mcpStatus?: string;
+      /** OpenCode's first MCP answer waits for the person's own servers. */
+      ownServers?: Promise<unknown>;
+      abort?: () => Promise<unknown>;
+      reply?: () => Promise<unknown>;
+    } = {},
   ) {
     const replies: Array<{ requestID: string; reply: string }> = [];
     const configs: Array<{ name: string; config: { timeout?: number } }> = [];
     yield* setUserTools(ThreadId.make(`thread-opencode-${suffix}`), {});
     const opened = yield* openHarness({
       suffix,
-      ...options,
+      ...(options.interactionMode ? { interactionMode: options.interactionMode } : {}),
       exitCode: Effect.never,
       host: { describeStoreCall: (tool) => `Named ${tool}` },
       sdk: {
         mcp: {
-          add: async (input: (typeof configs)[number]) => (configs.push(input), ok({})),
-          status: async () => ok({ "t3-code": {}, docs: {} }),
+          add: async (input: (typeof configs)[number]) => {
+            configs.push(input);
+            return ok({ "t3-code": { status: options.mcpStatus ?? "connected" } });
+          },
+          status: async () => (await options.ownServers, ok({ "t3-code": {}, docs: {} })),
         },
         permission: {
-          reply: async (input: (typeof replies)[number]) => (replies.push(input), ok(true)),
+          reply: async (input: (typeof replies)[number]) => {
+            replies.push(input);
+            return options.reply ? options.reply() : ok(true);
+          },
         },
       },
-      session: { status: async () => ok({ root: { type: "busy" } }) },
+      session: {
+        status: async () => ok({ root: { type: "busy" } }),
+        ...(options.abort ? { abort: options.abort } : {}),
+      },
     });
     const turn = yield* opened.thread.startTurn("Install Darkroom Layout", {
       storeInstall: { tool: "app_install_mod", input: CHOSEN },
@@ -3402,8 +3418,6 @@ describe("OpenCodeAdapterV2 fork behavior", () => {
     Effect.gen(function* () {
       const { push, pushAll, replies, configs, approvals } =
         yield* openInstallTurn("store-install");
-      // OpenCode 1.x ends a call after 60 s unless the server entry carries a limit.
-      assert.equal(configs[0]?.config.timeout, 65 * 60 * 1_000);
       const calls: ReadonlyArray<readonly [string, string, Record<string, unknown>]> = [
         ["exact", INSTALL, CHOSEN],
         ["other-app", INSTALL, { ...CHOSEN, app: "figcraft" }],
@@ -3425,6 +3439,7 @@ describe("OpenCodeAdapterV2 fork behavior", () => {
         installPart("subagent", INSTALL, CHOSEN),
         ev.task("prt_task", "running", "child"),
         askTool("subagent", INSTALL, { sessionID: "child" }),
+        askTool("subagent-state", "t3-code_app_get_state", { sessionID: "child" }),
       );
       assert.deepEqual(replies, [
         { requestID: "exact", reply: "once" },
@@ -3443,24 +3458,76 @@ describe("OpenCodeAdapterV2 fork behavior", () => {
           "exact-again",
           "other-message",
           "subagent",
+          "subagent-state",
         ],
       );
       assert.equal(approvals()[0]?.prompt, "Named app_install_mod");
+      // OpenCode 1.x ends a call after 60 s unless the server entry carries a limit.
+      assert.equal(configs[0]?.config.timeout, 65 * 60 * 1_000);
     }).pipe(Effect.scoped, Effect.provide(testLayer)),
   );
 
-  it.effect("asks about the chosen install in Plan mode", () =>
+  it.effect.each([
+    ["Plan mode", { interactionMode: "plan" }],
+    ["a tool server that did not connect", { mcpStatus: "failed" }],
+  ] as const)("asks about the chosen install and app state with %s", ([, options]) =>
     Effect.gen(function* () {
-      const { pushAll, replies, approvals } = yield* openInstallTurn("store-install-plan", {
-        interactionMode: "plan",
-      });
+      const { pushAll, replies, approvals } = yield* openInstallTurn("store-install-asks", options);
       yield* pushAll(
         installPart("exact", INSTALL, null),
         installPart("exact", INSTALL, CHOSEN),
         askTool("exact", INSTALL),
+        askTool("state", "t3-code_app_get_state"),
       );
       assert.deepEqual(replies, []);
+      assert.deepEqual([...new Set(approvals().map(({ id }) => id))], ["exact", "state"]);
+    }).pipe(Effect.scoped, Effect.provide(testLayer)),
+  );
+
+  it.effect("adds its tools only after the person's own slow servers, then accepts the call", () =>
+    Effect.gen(function* () {
+      const ownServers = Promise.withResolvers<void>();
+      const opening = yield* openInstallTurn("store-install-slow", {
+        ownServers: ownServers.promise,
+      }).pipe(Effect.forkScoped);
+      yield* Effect.promise(() => new Promise((resolve) => setTimeout(resolve, 50)));
+      yield* TestClock.adjust("60 seconds");
+      assert.equal(opening.pollUnsafe(), undefined);
+      ownServers.resolve();
+      const { pushAll, replies, configs } = yield* Fiber.join(opening);
+      assert.equal(configs.length, 1);
+      yield* pushAll(installPart("exact", INSTALL, CHOSEN), askTool("exact", INSTALL));
+      assert.deepEqual(replies, [{ requestID: "exact", reply: "once" }]);
+    }).pipe(Effect.scoped, Effect.provide(testLayer)),
+  );
+
+  it.effect("keeps asking after a Stop that OpenCode did not confirm", () =>
+    Effect.gen(function* () {
+      const { turn, pushAll, replies, approvals } = yield* openInstallTurn(
+        "store-install-unstopped",
+        {
+          abort: async () => {
+            throw new Error("offline");
+          },
+        },
+      );
+      assert.equal((yield* Effect.exit(turn.interrupt()))._tag, "Failure");
+      yield* pushAll(installPart("exact", INSTALL, CHOSEN), askTool("exact", INSTALL));
+      assert.deepEqual(replies, []);
       assert.deepEqual([...new Set(approvals().map(({ id }) => id))], ["exact"]);
+    }).pipe(Effect.scoped, Effect.provide(testLayer)),
+  );
+
+  it.effect("shows the question when OpenCode does not take the answer", () =>
+    Effect.gen(function* () {
+      const { pushAll, replies, approvals } = yield* openInstallTurn("store-install-unanswered", {
+        reply: async () => {
+          throw new Error("offline");
+        },
+      });
+      yield* pushAll(installPart("exact", INSTALL, CHOSEN), askTool("exact", INSTALL));
+      assert.deepEqual(replies, [{ requestID: "exact", reply: "once" }]);
+      assert.equal(approvals().at(-1)?.status, "waiting");
     }).pipe(Effect.scoped, Effect.provide(testLayer)),
   );
 
@@ -3473,7 +3540,12 @@ describe("OpenCodeAdapterV2 fork behavior", () => {
         // Still pending, so these arguments may be half written and never count.
         ev.tool(id, tool, { status: "pending", input: CHOSEN, raw: "{" }, "root", "msg_install"),
       ];
-      yield* push(...early("no-arguments"), ...early("match"), ...early("mismatch"));
+      yield* push(
+        ...early("no-arguments"),
+        ...early("match"),
+        askTool("match-again", INSTALL, { callID: "match" }),
+        ...early("mismatch"),
+      );
       assert.deepEqual(replies, []);
       yield* pushAll(
         installPart("match", INSTALL, CHOSEN),

@@ -421,6 +421,8 @@ interface ActiveOpenCodeTurn {
   readonly priorWakePromptIds: Set<string>;
   priorWakeSettled: Deferred.Deferred<void> | null;
   interrupted: boolean;
+  /** The person pressed Stop. Stays true when OpenCode did not confirm it. */
+  stopRequested: boolean;
   finalized: boolean;
   contextOverflow: OrchestrationV2ProviderFailure | null;
   planId: PlanId | null;
@@ -1263,6 +1265,8 @@ export const makeOpenCodeAdapter = Effect.fn("makeOpenCodeAdapter")(function* (
 
         const mcpSession = yield* mcpSessions.read(input.threadId);
         const hasT3Mcp = mcpSession !== undefined && !connection.external;
+        /** OpenCode confirmed that the server named t3-code is the one this session added. */
+        let t3McpConnected = false;
         const orchestrationSystemPrompt = t3OrchestrationSystemPrompt(
           hasT3Mcp,
           mcpSession?.capabilities?.has("device") === true,
@@ -1275,7 +1279,12 @@ export const makeOpenCodeAdapter = Effect.fn("makeOpenCodeAdapter")(function* (
           const deferTools =
             input.modelSelection.model.startsWith("ollama/") &&
             workspaceRelativeFilePath(cwd, host.paths.stateDir)?.startsWith("launcher-packages/");
-          yield* OpenCodeRuntime.runOpenCodeSdk("mcp.add", () =>
+          // Any first MCP request waits until OpenCode has tried every server of its own config, and
+          // a dead one takes a minute. Wait for that here, outside the limit on our own server.
+          yield* OpenCodeRuntime.runOpenCodeSdk("mcp.status", () => client.mcp.status()).pipe(
+            Effect.ignore,
+          );
+          const added = yield* OpenCodeRuntime.runOpenCodeSdk("mcp.add", () =>
             client.mcp.add({
               name: OPENCODE_T3_MCP_SERVER,
               config: {
@@ -1292,12 +1301,12 @@ export const makeOpenCodeAdapter = Effect.fn("makeOpenCodeAdapter")(function* (
           ).pipe(
             // `timeout` also covers connecting, so keep OpenCode's own 30 s limit for that here.
             Effect.timeoutOption("30 seconds"),
-            Effect.tap((added) =>
-              Option.isNone(added)
-                ? Effect.logWarning("OpenCode did not connect Agent-Native's tools in time.")
-                : Effect.void,
-            ),
           );
+          t3McpConnected =
+            Option.isSome(added) &&
+            added.value.data?.[OPENCODE_T3_MCP_SERVER]?.status === "connected";
+          if (!t3McpConnected)
+            yield* Effect.logWarning("OpenCode did not connect Agent-Native's tools.");
         }
         // A server T3 starts serves this session alone. An external one shares
         // added servers with every client in the directory, including threads
@@ -2348,10 +2357,10 @@ export const makeOpenCodeAdapter = Effect.fn("makeOpenCodeAdapter")(function* (
           const { turn } = owner;
           const asking = threads.get(request.sessionID)?.activeTurn;
           if (
-            !hasT3Mcp ||
+            !t3McpConnected ||
             !asking ||
             asking.finalized ||
-            turn.interrupted ||
+            turn.stopRequested ||
             request.tool === undefined ||
             request.patterns.length !== 1 ||
             request.patterns[0] !== "*" ||
@@ -2360,17 +2369,20 @@ export const makeOpenCodeAdapter = Effect.fn("makeOpenCodeAdapter")(function* (
             return false;
           const servers = mcpServersForTool(asking.mcpServerNames, request.permission);
           if (servers?.length !== 1 || servers[0] !== OPENCODE_T3_MCP_SERVER) return false;
-          const tool = request.permission.slice(OPENCODE_T3_TOOL_PREFIX.length);
-          if (OPENCODE_UNASKED_T3_TOOLS.has(tool)) return true;
-          const { callID, messageID } = request.tool;
-          const call = turn.toolsByCallId.get(callID);
           const policy = turn.runtimePolicy;
           if (
             asking !== turn ||
             !turn.isRoot ||
             policy.interactionMode !== "default" ||
             policy.approvalPolicy !== undefined ||
-            policy.sandboxPolicy !== undefined ||
+            policy.sandboxPolicy !== undefined
+          )
+            return false;
+          const tool = request.permission.slice(OPENCODE_T3_TOOL_PREFIX.length);
+          if (OPENCODE_UNASKED_T3_TOOLS.has(tool)) return true;
+          const { callID, messageID } = request.tool;
+          const call = turn.toolsByCallId.get(callID);
+          if (
             call?.name !== request.permission ||
             call.messageId !== messageID ||
             turn.approvedInstallCallIds.has(callID) ||
@@ -2901,6 +2913,7 @@ export const makeOpenCodeAdapter = Effect.fn("makeOpenCodeAdapter")(function* (
             priorWakePromptIds: new Set(),
             priorWakeSettled: null,
             interrupted: false,
+            stopRequested: false,
             finalized: false,
             contextOverflow: null,
             planId: null,
@@ -4895,6 +4908,7 @@ export const makeOpenCodeAdapter = Effect.fn("makeOpenCodeAdapter")(function* (
                 priorWakePromptIds: new Set(),
                 priorWakeSettled: null,
                 interrupted: false,
+                stopRequested: false,
                 finalized: false,
                 contextOverflow: null,
                 planId: null,
@@ -5277,6 +5291,7 @@ export const makeOpenCodeAdapter = Effect.fn("makeOpenCodeAdapter")(function* (
                     );
                   }
                   turn.interrupted = true;
+                  turn.stopRequested = true;
                   for (const controller of commandControllers.get(sessionId) ?? [])
                     controller.abort();
                   const admissionWasPending = turn.admissionPending;
