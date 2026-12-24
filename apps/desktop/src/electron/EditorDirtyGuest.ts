@@ -74,7 +74,7 @@ function installDirty(origin: string, id: string) {
         .then((directory) =>
           names.map(async (name) => {
             const file = await (await directory.getFileHandle(name)).getFile();
-            if (!known.has(name)) known.set(name, file);
+            if (!known.has(name) && !(await shared())) known.set(name, file);
           }),
         )
         .then((reads) => Promise.allSettled(reads))
@@ -100,7 +100,8 @@ function installDirty(origin: string, id: string) {
             await (closing = close.call(stream));
             // The editor's own write is done, so a failed read must not make it look failed.
             const file = await this.getFile().catch(() => undefined);
-            if (file) known.set(this.name, file);
+            // One that is open now could still store a file with the same time and size after this.
+            if (file && !(await shared().catch(() => true))) known.set(this.name, file);
           })
           .catch(() => closing ?? close.call(stream));
       };

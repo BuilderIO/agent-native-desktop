@@ -350,6 +350,26 @@ it("doesn't take a project for its own that a window wrote while this one was pa
   expect(shared.read("config%2Fsession.ecproj")).toBe("first");
 });
 
+it("protects an EffectCraft project that another window replaced in the same millisecond", async () => {
+  const shared = storage();
+  const earlier = mount("effectcraft", effectcraft(true), false, false, shared);
+  await effectFiles(earlier);
+  earlier.close();
+  const [first, second] = [0, 1].map(() =>
+    mount("effectcraft", effectcraft(true), false, false, shared),
+  );
+  shared.stopClock();
+  await effectFiles(first!, "first");
+  await effectFiles(second!, "other");
+  second!.close();
+  // Only the view changed, so EffectCraft doesn't store its project again.
+  await first!.write("config%2Fsession.json", "{}");
+  first!.clock.now = 60_000;
+  expect(await answer(first!)).toBe(true);
+  await effectFiles(first!, "first");
+  expect(await answer(first!)).toBe(false);
+});
+
 it("passes a refused write on to the editor once", async () => {
   const page = mount("filmcraft", filmcraft(true));
   await filmFiles(page, 7);
