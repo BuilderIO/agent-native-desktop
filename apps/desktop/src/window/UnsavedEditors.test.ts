@@ -136,6 +136,7 @@ describe("quit with unsaved editors", () => {
     ["a background PdfCraft document that reports nothing", [figcraft(), craft("pdfcraft")]],
     ["a GridCraft workbook that reports nothing", [craft("gridcraft")]],
     ["a DeckCraft deck that reports nothing", [craft("deckcraft")]],
+    ["a FilmCraft project that reports nothing", [craft("filmcraft")]],
     ["an OpenPencil design that reports nothing", [craft("openpencil")]],
     ["a background Open Slide deck that reports nothing", [figcraft(), craft("openslide")]],
   ] as const)("warns that %s may have unsaved changes", async (_name, frames) => {
