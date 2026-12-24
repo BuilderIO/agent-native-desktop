@@ -23587,7 +23587,6 @@
   "68c33a10a09002e4": "Correct a name or phrase across captions without changing their timing.",
   "6bc335ad95c6cb2a": "Compare a set of photos and save the finished JPEGs together.",
   "44d76e269e8f48ed": "Put a transparent logo on the exact brand color before exporting a JPEG.",
-  "6dcdcdde49bf8f32": "Fit a JPEG under 200 KB without guessing at the quality slider.",
   "974f05c260537637": "Pick a recipe for web images, avatars or social posts, then fine-tune the quality.",
   "c72318fb014c3811": "Pin up to three tasks in Today and fold the rest away without hiding urgent work.",
   "f26611c369c18b1c": "Move missed plans together without changing deadlines.",
@@ -25870,5 +25869,11 @@
   "a68b0a279e521762": "Loading voice settings…",
   "05121e11e921087c": "Sign in to a Voice workspace to change settings.",
   "cf8cde4493404d55": "Voice setup",
-  "3faaa93e1d0f1944": "Home Screen widgets aren't supported on this platform. The next version of the Agent-Native phone app can add this widget."
+  "3faaa93e1d0f1944": "Home Screen widgets aren't supported on this platform. The next version of the Agent-Native phone app can add this widget.",
+  "9ac896a5565fa8d9": "Vite、Next.js、Astro、Storybook の localhost アドレスをワンクリックで入力できます。ポートはスキャンされません。",
+  "17a3376768f1ad1b": "失敗したスクリーンショットを、それを検出した Playwright テストの下に表示し、ドラッグして比較します。",
+  "4b9bb403d7ea8a6f": "空のプロンプトで @claude または @codex と入力してターミナルのエラーについて聞き、フォローアップします。",
+  "7d3b1ff320a9716d": "エディターから Playwright のスクリーンショットテストを実行します。失敗すると、失敗行の下の画像をドラッグして期待ページと実際のページを比較したり、変更されたピクセルだけを表示したりできます。テストを再実行すると画像は消えます。",
+  "d3d59750b85bbde3": "サインイン中のエージェントがエラーを説明し、プロンプトに提案コマンドを表示します。⌘R で別のことを聞き、編集して、Return で実行できます。",
+  "35c494ce59241844": "50 KB などのサイズ制限に合わせて JPEG を調整し、品質スライダーを当てっこにしません。"
 }
