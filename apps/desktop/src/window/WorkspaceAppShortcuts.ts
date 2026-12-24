@@ -90,11 +90,42 @@ export function registerPaletteHost(window: BrowserWindow) {
   host.on("did-attach-webview", (_event, guest) => forwardPaletteShortcuts(guest, () => host));
 }
 
+const viewWindows = new WeakMap<WebContentsView, BrowserWindow>();
+const keyboardViews = new WeakMap<BrowserWindow, { view?: WebContentsView | undefined }>();
+/**
+ * On macOS Electron gives a reactivated window's keyboard to its host page, even when an app view
+ * had it, so typing after switching apps went nowhere. Hand it back to the view that had it.
+ */
+function keepViewKeyboard(window: BrowserWindow, view: WebContentsView) {
+  if (!keyboardViews.has(window)) {
+    const keyboard: { view?: WebContentsView | undefined } = {};
+    keyboardViews.set(window, keyboard);
+    let last: WebContentsView | undefined;
+    window.webContents.on("focus", () => {
+      keyboard.view = undefined;
+    });
+    window.on("blur", () => {
+      last = keyboard.view;
+    });
+    window.on("focus", () => {
+      if (last && window.contentView.children.includes(last)) last.webContents.focus();
+      last = undefined;
+    });
+  }
+  if (!viewWindows.has(view))
+    view.webContents.on("focus", () => {
+      const keyboard = keyboardViews.get(viewWindows.get(view)!);
+      if (keyboard) keyboard.view = view;
+    });
+  viewWindows.set(view, window);
+}
+
 // Local tabs move between the launcher and separate windows. Only an embedded view yields
 // its shortcuts. The renderer detaches it while a dialog covers its slot.
 const embedded = new WeakMap<WebContentsView, { window: BrowserWindow; restore: boolean }>();
 export function attachAppView(window: BrowserWindow, view: WebContentsView) {
   window.contentView.addChildView(view);
+  keepViewKeyboard(window, view);
   if (!paletteHosts.has(window)) return;
   const previous = embedded.get(view);
   if (previous) {

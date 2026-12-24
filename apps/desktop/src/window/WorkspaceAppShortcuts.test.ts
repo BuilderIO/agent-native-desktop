@@ -1,9 +1,13 @@
 import * as NodeEvents from "node:events";
-import type { BrowserWindow, WebContents } from "electron";
+import type { BrowserWindow, WebContents, WebContentsView } from "electron";
 import type { PreviewForwardedShortcut } from "@t3tools/contracts";
 import { expect, it, vi } from "vite-plus/test";
 import { MENU_ACTION_CHANNEL } from "../ipc/channels.ts";
-import { forwardPaletteShortcuts, forwardWorkspaceAppShortcuts } from "./WorkspaceAppShortcuts.ts";
+import {
+  attachAppView,
+  forwardPaletteShortcuts,
+  forwardWorkspaceAppShortcuts,
+} from "./WorkspaceAppShortcuts.ts";
 
 it.each([
   "thread.jump.1",
@@ -321,4 +325,40 @@ it.each(["k", "i", "p"])("takes Cmd+%s once from an embedded guest only", (key) 
   expect(event.preventDefault).toHaveBeenCalledTimes(2);
   expect(host.focus).toHaveBeenCalledOnce();
   expect(host.send).toHaveBeenCalledExactlyOnceWith(MENU_ACTION_CHANNEL, "commandPalette.toggle");
+});
+
+it("returns the keyboard to the app view that had it when the window is active again", () => {
+  const children: unknown[] = [];
+  const host = new NodeEvents.EventEmitter();
+  const window = Object.assign(new NodeEvents.EventEmitter(), {
+    webContents: host,
+    contentView: { children, addChildView: (view: unknown) => children.push(view) },
+  });
+  const guest = Object.assign(new NodeEvents.EventEmitter(), { focus: vi.fn() });
+  const view = { webContents: guest } as unknown as WebContentsView;
+  // Electron restores the host page first, then reports the window as focused.
+  const switchAppAndBack = () => {
+    window.emit("blur");
+    host.emit("focus");
+    window.emit("focus");
+  };
+  attachAppView(window as unknown as BrowserWindow, view);
+
+  switchAppAndBack();
+  expect(guest.focus).not.toHaveBeenCalled();
+
+  guest.emit("focus");
+  switchAppAndBack();
+  expect(guest.focus).toHaveBeenCalledOnce();
+
+  guest.emit("focus");
+  host.emit("focus");
+  switchAppAndBack();
+  expect(guest.focus).toHaveBeenCalledOnce();
+
+  guest.emit("focus");
+  window.emit("blur");
+  children.length = 0;
+  window.emit("focus");
+  expect(guest.focus).toHaveBeenCalledOnce();
 });

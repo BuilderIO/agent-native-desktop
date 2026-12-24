@@ -1,3 +1,4 @@
+import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 
 import { NonNegativeInt, TrimmedNonEmptyString } from "./baseSchemas.ts";
@@ -87,17 +88,23 @@ export type FleetBoardHarnessKind = typeof FleetBoardHarnessKind.Type;
 export const FleetBoardPreferences = Schema.Struct({
   shareActiveWorktreePaths: Schema.Boolean,
   sharePullRequestActivity: Schema.Boolean,
+  /** When the user let this board message their agents; earlier messages stay on the board. */
+  messagesAllowedSince: Schema.NullOr(Schema.DateTimeUtc).pipe(
+    Schema.withDecodingDefault(Effect.succeed(null)),
+  ),
 });
 export type FleetBoardPreferences = typeof FleetBoardPreferences.Type;
 
 export const DEFAULT_FLEET_BOARD_PREFERENCES: FleetBoardPreferences = {
   shareActiveWorktreePaths: true,
   sharePullRequestActivity: true,
+  messagesAllowedSince: null,
 };
 
 export const FleetBoardPreferencesPatch = Schema.Struct({
   shareActiveWorktreePaths: Schema.optionalKey(Schema.Boolean),
   sharePullRequestActivity: Schema.optionalKey(Schema.Boolean),
+  allowMessages: Schema.optionalKey(Schema.Boolean),
 });
 export type FleetBoardPreferencesPatch = typeof FleetBoardPreferencesPatch.Type;
 

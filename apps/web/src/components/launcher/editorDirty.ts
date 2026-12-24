@@ -11,7 +11,9 @@ let syncCount = 0;
 export function dirtyChannel(editorId: string, unifiedTabs: boolean) {
   if (editorId === "photocraft" || editorId.startsWith("photo-copy-")) return "photocraft:dirty";
   if (
-    ["wordcraft", "gridcraft", "deckcraft"].includes(editorId) ||
+    ["wordcraft", "gridcraft", "deckcraft", "notecraft", "mailcraft", "solidcraft"].includes(
+      editorId,
+    ) ||
     (editorId === "figcraft" && !unifiedTabs)
   )
     return "agent-native:dirty";

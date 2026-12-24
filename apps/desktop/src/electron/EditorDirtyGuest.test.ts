@@ -24,6 +24,7 @@ function mount(app: string, engine: object, stopped = false) {
   NodeVM.runInNewContext(scriptFor(app).replace(/^<script>|<\/script>$/g, ""), {
     window: win,
     document,
+    Event,
   });
   const ask = async (
     syncId: unknown,
@@ -36,7 +37,7 @@ function mount(app: string, engine: object, stopped = false) {
     for (let index = 0; index < 20; index++) await Promise.resolve();
     return sent;
   };
-  return { ask, parent };
+  return { ask, parent, win };
 }
 
 it.each([
@@ -75,6 +76,15 @@ it.each([
 ])("stays silent on %s so the host keeps asking", async (_, engine) => {
   const app = "execute" in engine ? "deckcraft" : "gridcraft";
   expect(await mount(app, engine).ask(1)).toEqual([]);
+});
+
+it.each(["mailcraft", "solidcraft"])("asks %s whether its page may be left", async (app) => {
+  const { ask, win } = mount(app, {});
+  let unsaved = true;
+  win.addEventListener("beforeunload", (event) => unsaved && event.preventDefault());
+  expect(await ask(1)).toEqual([{ channel, syncId: 1, dirty: true }]);
+  unsaved = false;
+  expect((await ask(2)).at(-1)).toEqual({ channel, syncId: 2, dirty: false });
 });
 
 it("answers only its own host on its own channel", async () => {
