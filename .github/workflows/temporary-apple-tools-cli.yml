@@ -13,10 +13,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        cli: [claude, codex, opencode]
+        cli: [codex, opencode]
         guard: [as today, with DEVELOPER_DIR]
         include:
-          - { cli: claude, package: "@anthropic-ai/claude-code" }
           - { cli: codex, package: "@openai/codex" }
           - { cli: opencode, package: "opencode-ai" }
     env:
@@ -50,7 +49,7 @@ jobs:
             local name=$1 dir=$2 seconds=$3 from; shift 3
             from=$(wc -l < "$log"); echo "=== $name"
             (cd "$dir" && env -i HOME="$RUNNER_TEMP/home" PATH="$RUNNER_TEMP/cli/bin:/usr/bin:/bin:/usr/sbin:/sbin" TMPDIR="$TMPDIR" TERM=xterm-256color LANG=en_US.UTF-8 DO_NOT_TRACK=1 "${guard[@]}" \
-              /usr/bin/perl -e 'alarm shift; exec @ARGV' "$seconds" "$@") < "${INPUT:-/dev/null}" 2>&1 | tr -cd '[:print:]\n' | tail -4 | cut -c1-200 || true
+              /usr/bin/perl -e 'alarm shift; exec @ARGV' "$seconds" "$@") < <(cat "${INPUT:-/dev/null}"; if [[ -n ${INPUT:-} ]]; then sleep 12; fi) 2>&1 | tr -cd '[:print:]\n' | tail -4 | cut -c1-200 || true
             sleep 3
             echo "placeholders started:"
             tail -n +"$((from + 1))" "$log" | grep -E ' -> /usr/bin/(git|xcrun|python3|make|clang|cc|c\+\+|swift|xcode-select|xcodebuild|security)$' | cut -d' ' -f2- | sort | uniq -c || echo "  none"
@@ -58,26 +57,16 @@ jobs:
           }
           try "version" "$RUNNER_TEMP/plain" 20 "$CLI" --version
           case $CLI in
-            claude)
-              try "signed out, one question, plain folder" "$RUNNER_TEMP/plain" 30 claude -p hi
-              try "signed out, one question, git folder" "$RUNNER_TEMP/project" 30 claude -p hi
-              try "auth status" "$RUNNER_TEMP/plain" 20 claude auth status
-              echo '{"type":"control_request","request_id":"1","request":{"subtype":"initialize"}}' > "$RUNNER_TEMP/in"
-              INPUT="$RUNNER_TEMP/in" try "as the app checks it" "$RUNNER_TEMP/plain" 30 claude --print --input-format stream-json --output-format stream-json --verbose
-              # A made-up key and a dead local address: it prepares a turn like a signed-in person's, and nothing leaves the Mac.
-              EXTRA="ANTHROPIC_API_KEY=made-up ANTHROPIC_BASE_URL=http://127.0.0.1:9" try "as if signed in, one question, git folder" "$RUNNER_TEMP/project" 30 claude -p hi
-              try "terminal window" "$RUNNER_TEMP/project" 20 script -q /dev/null claude ;;
             codex)
-              try "signed out, one question, git folder" "$RUNNER_TEMP/project" 30 codex exec hi
-              try "login status" "$RUNNER_TEMP/plain" 20 codex login status
-              echo '{"id":1,"method":"initialize","params":{"clientInfo":{"name":"check","title":"check","version":"1"}}}' > "$RUNNER_TEMP/in"
-              INPUT="$RUNNER_TEMP/in" try "as the app checks it" "$RUNNER_TEMP/plain" 20 codex app-server
-              EXTRA="OPENAI_API_KEY=made-up OPENAI_BASE_URL=http://127.0.0.1:9" try "as if signed in, one question, git folder" "$RUNNER_TEMP/project" 30 codex exec hi
-              try "terminal window" "$RUNNER_TEMP/project" 20 script -q /dev/null codex ;;
+              # A provider at a dead local address needs no sign-in, and nothing leaves the Mac.
+              try "a turn, git folder" "$RUNNER_TEMP/project" 25 codex exec -c 'model_providers.none={name="none",base_url="http://127.0.0.1:9/v1",wire_api="responses"}' -c model_provider=none hi
+              { echo '{"id":1,"method":"initialize","params":{"clientInfo":{"name":"check","title":"check","version":"1"}}}'; echo '{"method":"initialized"}'
+                echo "{\"id\":2,\"method\":\"thread/start\",\"params\":{\"cwd\":\"$RUNNER_TEMP/project\"}}"; } > "$RUNNER_TEMP/in"
+              INPUT="$RUNNER_TEMP/in" try "app server, thread in a git folder" "$RUNNER_TEMP/plain" 20 codex app-server ;;
             opencode)
-              try "models" "$RUNNER_TEMP/plain" 30 opencode models
-              try "server, as the app starts it" "$RUNNER_TEMP/project" 20 opencode serve --port 4990
-              try "terminal window" "$RUNNER_TEMP/project" 20 script -q /dev/null opencode ;;
+              (sleep 10; for path in path project/current vcs session file/status; do echo "GET /$path: $(curl -s -m 5 -o /dev/null -w '%{http_code}' -H "x-opencode-directory: $RUNNER_TEMP/project" "http://127.0.0.1:4990/$path")"; done > "$RUNNER_TEMP/gets") &
+              try "server, a git folder opened" "$RUNNER_TEMP/plain" 30 opencode serve --port 4990
+              cat "$RUNNER_TEMP/gets" ;;
           esac
           wc -l "$log"; cat "$RUNNER_TEMP/dtrace.err"
       - name: Put everything back for the runner
