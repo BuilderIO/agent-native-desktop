@@ -9,14 +9,13 @@ jobs:
   cli:
     name: ${{ matrix.cli }} · ${{ matrix.guard }}
     runs-on: macos-latest
-    timeout-minutes: 20
+    timeout-minutes: 10
     strategy:
       fail-fast: false
       matrix:
-        cli: [codex, opencode]
+        cli: [opencode]
         guard: [as today, with DEVELOPER_DIR]
         include:
-          - { cli: codex, package: "@openai/codex" }
           - { cli: opencode, package: "opencode-ai" }
     env:
       CLI: ${{ matrix.cli }}
@@ -55,7 +54,6 @@ jobs:
             tail -n +"$((from + 1))" "$log" | grep -E ' -> /usr/bin/(git|xcrun|python3|make|clang|cc|c\+\+|swift|xcode-select|xcodebuild|security)$' | cut -d' ' -f2- | sort | uniq -c || echo "  none"
             pgrep -fl "Install Command Line Developer Tools" || echo "no box"
           }
-          try "version" "$RUNNER_TEMP/plain" 20 "$CLI" --version
           case $CLI in
             codex)
               # A provider at a dead local address needs no sign-in, and nothing leaves the Mac.
@@ -64,9 +62,17 @@ jobs:
                 echo "{\"id\":2,\"method\":\"thread/start\",\"params\":{\"cwd\":\"$RUNNER_TEMP/project\"}}"; } > "$RUNNER_TEMP/in"
               INPUT="$RUNNER_TEMP/in" try "app server, thread in a git folder" "$RUNNER_TEMP/plain" 20 codex app-server ;;
             opencode)
-              (sleep 10; for path in path project/current vcs session file/status; do echo "GET /$path: $(curl -s -m 5 -o /dev/null -w '%{http_code}' -H "x-opencode-directory: $RUNNER_TEMP/project" "http://127.0.0.1:4990/$path")"; done > "$RUNNER_TEMP/gets") &
-              try "server, a git folder opened" "$RUNNER_TEMP/plain" 30 opencode serve --port 4990
-              cat "$RUNNER_TEMP/gets" ;;
+              echo "=== server, a git folder opened and a session started"
+              cd "$RUNNER_TEMP/plain"
+              env -i HOME="$RUNNER_TEMP/home" PATH="$RUNNER_TEMP/cli/bin:/usr/bin:/bin:/usr/sbin:/sbin" TMPDIR="$TMPDIR" LANG=en_US.UTF-8 DO_NOT_TRACK=1 "${guard[@]}" opencode serve --port 4990 > "$RUNNER_TEMP/server.log" 2>&1 &
+              server=$!; sleep 12
+              ask() { echo "$1 $2: $(curl -s -m 8 -X "$1" -o "$RUNNER_TEMP/answer" -w '%{http_code}' -H "content-type: application/json" -H "x-opencode-directory: $RUNNER_TEMP/project" ${3:+-d "$3"} "http://127.0.0.1:4990/$2") $(head -c 160 "$RUNNER_TEMP/answer")"; }
+              ask GET project/current; ask GET vcs; ask GET file/status; ask POST session '{}'
+              sleep 5; kill -9 "$server" || true
+              tail -5 "$RUNNER_TEMP/server.log"
+              echo "placeholders started:"
+              grep -E ' -> /usr/bin/(git|xcrun|python3|make|clang|cc|xcode-select)$' "$log" | cut -d' ' -f2- | sort | uniq -c || echo "  none"
+              pgrep -fl "Install Command Line Developer Tools" || echo "no box" ;;
           esac
           wc -l "$log"; cat "$RUNNER_TEMP/dtrace.err"
       - name: Put everything back for the runner
