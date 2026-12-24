@@ -1,0 +1,117 @@
+# Temporary: proves one change on Linux and on real Macs. Delete with its branch.
+name: Temporary Apple tools proof
+on:
+  push:
+    branches: ["steve/no-apple-tools-box-proof*"]
+permissions:
+  contents: read
+jobs:
+  tests:
+    name: Tests · ${{ matrix.code }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        code: [before, after]
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          fetch-depth: 3
+          sparse-checkout: |
+            /*
+            !/.repos/
+          sparse-checkout-cone-mode: false
+      - uses: ./.github/actions/setup-ci-deps
+      - name: Use the code on main with the new tests
+        if: matrix.code == 'before'
+        run: git checkout HEAD~2 -- packages/shared/src/shell.ts apps/server/src/device/LocalDeviceHost.ts
+      - name: Shell tests
+        run: vp test run packages/shared/src/shell.test.ts
+      - name: Device and git tests
+        if: always() && matrix.code == 'after'
+        run: cd apps/server && vp test run src/device/LocalDeviceHost.test.ts src/processRunner.test.ts src/vcs src/sourceControl/SourceControlDiscovery.test.ts src/project/ManagedProjectFolders.test.ts
+      - name: Types, lint and format
+        if: always() && matrix.code == 'after'
+        run: vp run check packages/shared/src/shell.ts packages/shared/src/shell.test.ts apps/server/src/device/LocalDeviceHost.ts
+  mac:
+    name: Mac ${{ matrix.apple }} tools · ${{ matrix.code }}
+    runs-on: macos-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        code: [before, after]
+        apple: [without, with]
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          fetch-depth: 3
+          sparse-checkout: |
+            /*
+            !/.repos/
+          sparse-checkout-cone-mode: false
+      - uses: ./.github/actions/setup-ci-deps
+        with:
+          install-args: --filter=t3...
+          save-pnpm-store: "false"
+      - name: Prepare
+        run: |
+          if [[ "${{ matrix.code }}" == before ]]; then git checkout HEAD~2 -- packages/shared/src/shell.ts apps/server/src/device/LocalDeviceHost.ts; fi
+          node -p process.execPath > "$RUNNER_TEMP/node"
+          project="$RUNNER_TEMP/project"; mkdir -p "$project"; cd "$project"
+          git init -q -b main; echo hi > a.txt; git add .; git -c user.name=a -c user.email=a@example.com commit -qm one; echo more >> a.txt
+          hide="$RUNNER_TEMP/hidden"; mkdir -p "$hide"
+          for dir in /opt/homebrew/bin /usr/local/bin; do [[ -d $dir ]] && sudo mv "$dir" "$hide/$(echo $dir | tr / _)"; done
+          sw_vers; csrutil status
+      - name: Put Apple's tools out of reach
+        if: matrix.apple == 'without'
+        run: |
+          hide="$RUNNER_TEMP/hidden"
+          for path in /Applications/Xcode*.app /Library/Developer/CommandLineTools; do [[ -e $path || -L $path ]] && sudo mv "$path" "$hide/$(basename "$path")"; done
+          sudo xcode-select --reset || true
+          if /usr/bin/xcode-select -p; then echo "still selected"; exit 1; else echo "xcode-select exit $?"; fi
+          cat > "$RUNNER_TEMP/restore.sh" <<EOF
+          sudo mkdir -p /Library/Developer
+          [[ -e $hide/CommandLineTools ]] && sudo mv $hide/CommandLineTools /Library/Developer/
+          for app in $hide/Xcode*.app; do [[ -e \$app || -L \$app ]] && sudo mv "\$app" /Applications/; done
+          /usr/bin/xcode-select -p
+          EOF
+      - name: Run the server, then its checks
+        run: |
+          # shellcheck disable=SC2009,SC2024,SC2046,SC2086
+          node=$(cat "$RUNNER_TEMP/node"); project="$RUNNER_TEMP/project"; server="$PWD/apps/server"; clean="$RUNNER_TEMP/home"; mkdir -p "$clean"
+          sudo dtrace -qn 'proc:::exec-success { printf("%d %d %s\n", ppid, pid, curpsinfo->pr_psargs); }' > "$RUNNER_TEMP/dtrace.txt" 2> "$RUNNER_TEMP/dtrace.err" &
+          sudo eslogger exec > "$RUNNER_TEMP/es.jsonl" 2> "$RUNNER_TEMP/es.err" &
+          sleep 5
+          boxes() { ps -axo pid,etime,command | grep "Install Command Line" | grep -v grep || echo "no install box"; }
+          execs() {
+            echo "--- Apple placeholders started"
+            /usr/bin/perl -ne 'while (/"executable":\{[^{}]*?"path":"(\/usr\/bin\/(?:git|xcrun|python3|make|cc|clang|swift|swiftc|xcodebuild|simctl|xcode-select)[^"]*)"/g) { $n{$1}++ } END { print "eslogger $n{$_} $_\n" for sort keys %n }' "$RUNNER_TEMP/es.jsonl" || true
+            grep -E ' (/usr/bin/)?(git|xcrun|python3|make|cc|clang|swift|xcodebuild|simctl|xcode-select)( |$)' "$RUNNER_TEMP/dtrace.txt" | head -40 || true
+          }
+          run() { env -i HOME="$clean" PATH=/usr/bin:/bin:/usr/sbin:/sbin TMPDIR="$TMPDIR" LANG=en_US.UTF-8 "$@"; }
+          echo "=== server"; boxes
+          (cd "$project" && run "$node" "$server/src/bin.ts" --mode web --port 4983 --host 127.0.0.1 --no-browser --base-dir "$clean/base" --auto-bootstrap-project-from-cwd > "$RUNNER_TEMP/server.log" 2>&1) &
+          sleep 75
+          curl -s -o /dev/null -w 'server answered %{http_code}\n' http://127.0.0.1:4983/ || true
+          boxes; execs
+          grep -vi token "$RUNNER_TEMP/server.log" | tail -40 || true
+          pid=$(lsof -tiTCP:4983 -sTCP:LISTEN || true); [[ -n $pid ]] && kill $pid
+          echo "=== checks"
+          (cd "$server" && run "$node" scripts/apple-tools-probe.ts "$project" $([[ "${{ matrix.apple }}" == without ]] && echo "$RUNNER_TEMP/restore.sh")) || echo "probe failed"
+          boxes; execs
+          wc -l "$RUNNER_TEMP/es.jsonl" "$RUNNER_TEMP/dtrace.txt"; head -3 "$RUNNER_TEMP/es.err" "$RUNNER_TEMP/dtrace.err"
+          echo "=== control: the placeholder is what the log would show"; /usr/bin/xcrun --find git || true; sleep 2; execs
+      - name: What asked for Apple's tools
+        if: always()
+        run: /usr/bin/log show --last 10m --style compact --predicate 'process CONTAINS "Install Command Line" OR process == "xcrun"' | tail -20 || true
+      - name: Put everything back for the runner
+        if: always()
+        run: |
+          hide="$RUNNER_TEMP/hidden"
+          [[ -f $RUNNER_TEMP/restore.sh ]] && bash "$RUNNER_TEMP/restore.sh"
+          [[ -e $hide/_opt_homebrew_bin ]] && sudo mv "$hide/_opt_homebrew_bin" /opt/homebrew/bin
+          true
