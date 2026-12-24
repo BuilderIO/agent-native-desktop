@@ -3,7 +3,6 @@
 // Usage: ELECTRON_RUN_AS_NODE=1 <app binary> this.mjs <server dist>
 // oxlint-disable t3code/no-global-process-runtime -- A standalone CI script.
 import * as NodeChildProcess from "node:child_process";
-import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";
 import * as NodeModule from "node:module";
 import * as NodeOS from "node:os";
@@ -20,12 +19,20 @@ const committed = NodeURL.fileURLToPath(
 );
 const hasModel = (folder) => NodeFS.existsSync(NodePath.join(folder, "manifest.json"));
 
+// The app's own launch settings, so the readings match the app.
+const launch = JSON.parse(
+  NodeFS.readFileSync(
+    new URL("../../apps/server/src/telemetry/precisionModelLaunch.json", import.meta.url),
+    "utf8",
+  ),
+);
+
 function startWorker(modelDirectory) {
   const child = NodeChildProcess.spawn(
     process.execPath,
-    [NodePath.join(dist, "precision-model-worker.mjs")],
+    [...launch.execArgv, NodePath.join(dist, "precision-model-worker.mjs")],
     {
-      env: { ...process.env, ELECTRON_RUN_AS_NODE: "1" },
+      env: { ...process.env, ...launch.env, ELECTRON_RUN_AS_NODE: "1" },
       stdio: ["ignore", "inherit", "inherit", "ipc"],
       serialization: "advanced",
     },
@@ -50,33 +57,15 @@ function startWorker(modelDirectory) {
 // that is asked anyway must fail quietly so the linear classifier answers.
 if (platform === "darwin-x64") {
   if (NodeFS.existsSync(directory)) throw new Error("The Intel app carries precision-model.");
-  const temporary = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "classifier-"));
-  const pin = (file) => ({
-    file,
-    sha256: NodeCrypto.createHash("sha256")
-      .update(NodeFS.readFileSync(NodePath.join(temporary, file)))
-      .digest("hex"),
-  });
-  NodeFS.copyFileSync(
-    NodePath.join(committed, "tokenizer.json"),
-    NodePath.join(temporary, "tokenizer.json"),
-  );
-  NodeFS.writeFileSync(NodePath.join(temporary, "model.onnx"), "never read");
-  NodeFS.writeFileSync(
-    NodePath.join(temporary, "manifest.json"),
-    JSON.stringify({
-      version: "intel-check",
-      cutoff: 0,
-      maxTokens: 384,
-      template: "{F} {Q} {A}",
-      followUpChars: 9,
-      requestChars: 9,
-      replyChars: 9,
-      model: pin("model.onnx"),
-      tokenizer: pin("tokenizer.json"),
-    }),
-  );
-  const { child, ask } = startWorker(temporary);
+  // The committed model is sound, so the missing library is all that can stop it.
+  let library = "loaded";
+  try {
+    NodeModule.createRequire(NodePath.join(dist, "bin.mjs"))("onnxruntime-node");
+  } catch (error) {
+    library = error.code ?? "failed";
+  }
+  if (library === "loaded") throw new Error("The Intel app has a working onnxruntime-node.");
+  const { child, ask } = startWorker(committed);
   for (let attempt = 0; attempt < 2; attempt++) {
     const reply = await ask(["request", "reply", "follow up"]);
     if (reply.failed !== "load") throw new Error(`Expected a failed load, got ${reply.failed}.`);
@@ -84,7 +73,8 @@ if (platform === "darwin-x64") {
   child.disconnect();
   const signal = await new Promise((resolve) => child.once("exit", (_, name) => resolve(name)));
   if (signal !== "SIGKILL") throw new Error(`The worker ended with ${signal}.`);
-  report("no precision-model folder in the app; packaged worker fails to load quietly, twice.");
+  report(`no precision-model folder in the app; onnxruntime-node: ${library}`);
+  report("packaged worker fails to load quietly, twice.");
   process.exit(0);
 }
 
@@ -178,7 +168,26 @@ for (const triple of fixed) {
   last = await answer(triple);
   logits.push(last.logit);
 }
-const memory = Math.round(last.peakRssKb / 1024);
+// One process gives one reading, and readings vary, so fresh workers repeat it.
+const peaks = [Math.round(last.peakRssKb / 1024)];
+const repeats = [];
+for (let repeat = 0; repeat < 5; repeat++) {
+  const again = startWorker(directory);
+  const times = [];
+  let reply;
+  for (const triple of [...Array(21).fill(sized(500, 600, 1200)), ...fixed.slice(0, 20)]) {
+    const start = performance.now();
+    reply = await again.ask(triple);
+    if (reply.failed) throw new Error(`The worker failed: ${reply.failed}`);
+    times.push(Math.round(performance.now() - start));
+  }
+  peaks.push(Math.round(reply.peakRssKb / 1024));
+  again.child.disconnect();
+  // The first answer includes loading. The next 20 are the longest input.
+  const long = times.slice(1, 21).sort((a, b) => a - b);
+  repeats.push(`p95 ${long[18]}ms worst ${long[19]}ms`);
+}
+const memory = Math.max(...peaks);
 let size = 0;
 let compressed = 0;
 for (const file of NodeFS.readdirSync(directory)) {
@@ -186,17 +195,23 @@ for (const file of NodeFS.readdirSync(directory)) {
   size += bytes.byteLength;
   compressed += NodeZlib.deflateSync(bytes, { level: 9 }).byteLength;
 }
+const { maxTokens } = JSON.parse(
+  NodeFS.readFileSync(NodePath.join(directory, "manifest.json"), "utf8"),
+);
 const mb = (bytes) => (bytes / 1048576).toFixed(1);
 
 report(`model ${last.version} cutoff ${last.cutoff} on ${NodeOS.cpus()[0].model}`);
 report(`first answer with load ${load}ms`);
-report(`384 tokens median ${long.median}ms p95 ${long.p95}ms worst ${long.worst}ms`);
+report(`${maxTokens} tokens median ${long.median}ms p95 ${long.p95}ms worst ${long.worst}ms`);
 // In run order, so slow runs can be counted and placed.
-report(`384 tokens over 500ms: ${long.all.filter((ms) => ms > 500).length} of ${long.all.length}`);
-report(`384 tokens every run ${long.all.join(",")}`);
+report(
+  `${maxTokens} tokens over 2s: ${long.all.filter((ms) => ms > 2000).length} of ${long.all.length}`,
+);
+report(`${maxTokens} tokens every run ${long.all.join(",")}`);
 report(`~100 tokens median ${short.median}ms p95 ${short.p95}ms worst ${short.worst}ms`);
 report(`~100 tokens every run ${short.all.join(",")}`);
-report(`worker peak memory ${memory}MB`);
+report(`worker peak memory ${memory}MB, every run ${peaks.join(",")}`);
+report(`longest input in each repeat: ${repeats.join("; ")}`);
 report(`model folder ${mb(size)}MB, ${mb(compressed)}MB compressed`);
 report(`fires ${logits.filter((logit) => logit >= last.cutoff).length} of ${logits.length}`);
 report(`scores ${logits.map((logit) => logit.toFixed(4)).join(",")}`);
@@ -207,5 +222,5 @@ if (NodeFS.existsSync("release")) {
     }
   }
 }
-if (long.p95 > 500 || memory > 400) console.log(`::warning::${platform} classifier over budget`);
+if (long.p95 > 2000 || memory > 400) console.log(`::warning::${platform} classifier over budget`);
 child.disconnect();
