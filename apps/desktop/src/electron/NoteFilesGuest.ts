@@ -15,7 +15,6 @@ function installNoteFiles(origin: string) {
   let unsaved = false;
   let pending = 0;
   let failed = false;
-  let reopening: (() => void) | undefined;
   const alert = (text: string) => {
     const notice = document.createElement("p");
     notice.setAttribute("role", "alert");
@@ -47,7 +46,7 @@ function installNoteFiles(origin: string) {
     } catch (error) {
       fail(error);
     } finally {
-      if (--pending === 0) reopening?.();
+      pending--;
     }
   };
 
@@ -109,21 +108,8 @@ function installNoteFiles(origin: string) {
     reopen.textContent = "Reopen NoteCraft";
     reopen.style.cssText =
       "margin-left:12px;padding:2px 10px;border:1px solid;border-radius:6px;background:none;color:inherit;font:inherit;cursor:pointer";
-    const reload = () => window.location.reload();
-    reopen.addEventListener("click", () => {
-      if (!pending || reopening) return reload();
-      // Let a running write finish. If it fails, stay, so the words can still be read. A second
-      // click doesn't wait.
-      const before = failed;
-      reopening = () => {
-        if (failed === before) reload();
-      };
-    });
-    alert(
-      unsaved || failed
-        ? "NoteCraft stopped working and your last words weren't saved. Write them down before you reopen it."
-        : "NoteCraft stopped working. Anything you type now is lost.",
-    ).append(reopen);
+    reopen.addEventListener("click", () => window.location.reload());
+    alert("NoteCraft stopped working. Anything you type now is lost.").append(reopen);
   });
 
   // NoteCraft reinstalls its Welcome notebook at every start, over anything written in it. Its first

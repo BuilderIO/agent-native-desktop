@@ -234,26 +234,3 @@ it("says once that NoteCraft stopped and offers to reopen it", () => {
   (notice.append.mock.calls[0]![0] as EventTarget).dispatchEvent(new Event("click"));
   expect(window.location.reload).toHaveBeenCalledOnce();
 });
-
-it("says when NoteCraft stops before the last words are saved", async () => {
-  const { notes, window, body } = open();
-  notes.setUnsaved(true);
-  window.dispatchEvent(event("error", { error: new WebAssembly.RuntimeError("unreachable") }));
-  const notice = body.append.mock.calls[0]![0] as { textContent: string };
-  expect(notice.textContent).toContain("your last words weren't saved");
-});
-
-it.each([
-  ["reopens once a running write is stored", false, 1],
-  ["stays open when a running write fails", true, 0],
-])("%s", async (_, full, reloads) => {
-  const { write, window, body } = open(new Map(), () => full);
-  write("notes/page.toml", "last words");
-  window.dispatchEvent(event("error", { error: new WebAssembly.RuntimeError("unreachable") }));
-  const notice = body.append.mock.calls[0]![0] as { append: ReturnType<typeof vi.fn> };
-  const button = notice.append.mock.calls[0]![0] as EventTarget;
-  button.dispatchEvent(new Event("click"));
-  expect(window.location.reload).not.toHaveBeenCalled();
-  await vi.advanceTimersByTimeAsync(1);
-  expect(window.location.reload).toHaveBeenCalledTimes(reloads);
-});
