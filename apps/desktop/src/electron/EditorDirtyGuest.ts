@@ -56,8 +56,16 @@ function installDirty(origin: string, id: string) {
     effectcraft: ["effectcraft", "config%2Fsession.json", "config%2Fsession.ecproj"],
   }[id];
   const known = new Map<string, File>();
+  // Every open window holds this lock, so more than one means that another can replace the pair at
+  // any moment, even while Desktop is still asking the rest.
+  const slot = "agent-native-recovery";
+  const shared = async () => {
+    const { held } = await navigator.locks.query();
+    return held!.filter((lock) => lock.name === slot).length !== 1;
+  };
   if (pair) {
     const [folder, ...names] = pair;
+    void navigator.locks.request(slot, { mode: "shared" }, () => new Promise(() => {}));
     // EffectCraft opens these at its start and rewrites the project only after a change.
     if (id === "effectcraft")
       void navigator.storage
@@ -66,7 +74,7 @@ function installDirty(origin: string, id: string) {
         .then((directory) =>
           names.map(async (name) => {
             const file = await (await directory.getFileHandle(name)).getFile();
-            if (!known.has(name)) known.set(name, file);
+            if (!known.has(name) && !(await shared())) known.set(name, file);
           }),
         )
         .then((reads) => Promise.allSettled(reads))
@@ -78,14 +86,20 @@ function installDirty(origin: string, id: string) {
       if (!names.includes(this.name)) return stream;
       const close = stream.close;
       stream.close = async () => {
+        known.delete(this.name);
+        const before = await shared().catch(() => true);
         await close.call(stream);
-        known.set(this.name, await this.getFile());
+        // The editor's own write is done, so nothing below may make it look failed.
+        const file = await this.getFile().catch(() => undefined);
+        // With another window open, the file read back may already be that window's.
+        if (file && !before && !(await shared().catch(() => true))) known.set(this.name, file);
       };
       return stream;
     };
   }
-  // The pair as this page last wrote it, or undefined once either file is missing or another's.
+  // The pair as this page last wrote it, or undefined if either file is missing or may be another's.
   const recovery = async () => {
+    if (await shared()) return undefined;
     const [folder, ...names] = pair!;
     const directory = await (await navigator.storage.getDirectory()).getDirectoryHandle(folder!);
     const stored = await Promise.all(

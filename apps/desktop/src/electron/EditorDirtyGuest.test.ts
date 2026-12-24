@@ -15,13 +15,21 @@ type Stored = { text: string; size: number; lastModified: number };
 function storage() {
   const disk = new Map<string, Stored>();
   let time = 0;
+  let unreadable = false;
+  const held = new Set<object>();
   const page = () => {
+    const window = {};
+    const locks = {
+      request: async (name: string) => void held.add(Object.assign(window, { name })),
+      query: async () => ({ held: [...held] }),
+    };
     class FileHandle {
       readonly name: string;
       constructor(name: string) {
         this.name = name;
       }
       async getFile() {
+        if (unreadable) throw new Error("cannot be read");
         const file = disk.get(this.name)!;
         return { ...file, text: async () => file.text };
       }
@@ -46,9 +54,9 @@ function storage() {
       await stream.write(text);
       await stream.close();
     };
-    return { FileHandle, open, write };
+    return { FileHandle, open, write, locks, close: () => void held.delete(window) };
   };
-  return { page };
+  return { page, breakReading: () => void (unreadable = true) };
 }
 
 function mount(app: string, engine: object, stopped = false, held = false, shared = storage()) {
@@ -70,6 +78,7 @@ function mount(app: string, engine: object, stopped = false, held = false, share
     performance: { now: () => clock.now },
     FileSystemFileHandle: files.FileHandle,
     navigator: {
+      locks: files.locks,
       storage: {
         getDirectory: async () => ({
           getDirectoryHandle: async () => ({
@@ -90,7 +99,7 @@ function mount(app: string, engine: object, stopped = false, held = false, share
     for (let index = 0; index < 100; index++) await Promise.resolve();
     return sent;
   };
-  return { ask, clock, parent, win, write: files.write };
+  return { ask, clock, parent, win, write: files.write, close: files.close };
 }
 
 it.each([
@@ -202,32 +211,73 @@ it.each<[string, boolean, (page: Page) => Promise<void>]>([
 
 it("doesn't take FilmCraft files of an earlier session for its own", async () => {
   const shared = storage();
-  await filmFiles(mount("filmcraft", filmcraft(true), false, false, shared), 7);
+  const earlier = mount("filmcraft", filmcraft(true), false, false, shared);
+  await filmFiles(earlier, 7);
+  earlier.close();
   expect(await answer(mount("filmcraft", filmcraft(true), false, false, shared))).toBe(true);
 });
 
-it.each<[string, () => object, (page: Page) => Promise<void>]>([
-  ["filmcraft", () => filmcraft(true), (page) => filmFiles(page, 7)],
-  ["effectcraft", () => effectcraft(true), (page) => effectFiles(page)],
-])("protects the %s window whose files another one replaced", async (app, engine, save) => {
+it("lets FilmCraft finish a write that can't be read back", async () => {
   const shared = storage();
-  const [first, second] = [0, 1].map(() => mount(app, engine(), false, false, shared));
-  await save(first!);
-  first!.clock.now = second!.clock.now = 60_000;
-  expect(await answer(first!)).toBe(false);
-  await save(second!);
-  expect(await answer(first!)).toBe(true);
-  expect(await answer(second!)).toBe(false);
+  const page = mount("filmcraft", filmcraft(true), false, false, shared);
+  shared.breakReading();
+  await filmFiles(page, 7);
+  expect(await answer(page)).toBe(true);
 });
 
-it("notices when another window replaced a project EffectCraft only reopened", async () => {
+const recovering: [string, (dirty: boolean) => object, (page: Page) => Promise<void>][] = [
+  ["filmcraft", filmcraft, (page) => filmFiles(page, 7)],
+  ["effectcraft", effectcraft, (page) => effectFiles(page)],
+];
+
+it.each(recovering)("protects unsaved work while %s has two windows", async (app, engine, save) => {
   const shared = storage();
-  await effectFiles(mount("effectcraft", effectcraft(true), false, false, shared));
+  const open = (dirty: boolean) => {
+    const page = mount(app, engine(dirty), false, false, shared);
+    page.clock.now = 60_000;
+    return page;
+  };
+  const first = open(true);
+  await save(first);
+  expect(await answer(first)).toBe(false);
+  // The second one can still replace the files after the first has answered.
+  const second = open(true);
+  expect(await answer(first)).toBe(true);
+  expect(await answer(second)).toBe(true);
+  second.close();
+  expect(await answer(first)).toBe(false);
+  expect(await answer(open(false))).toBe(false);
+});
+
+it.each(recovering)("protects %s work that a closed window replaced", async (app, engine, save) => {
+  const shared = storage();
+  const [first, second] = [0, 1].map(() => mount(app, engine(true), false, false, shared));
+  await save(first!);
+  await save(second!);
+  second!.close();
+  expect(await answer(first!)).toBe(true);
+  await save(first!);
+  expect(await answer(first!)).toBe(false);
+});
+
+it("doesn't trust an EffectCraft project written beside another window", async () => {
+  const shared = storage();
+  const [first, second] = [0, 1].map(() =>
+    mount("effectcraft", effectcraft(true), false, false, shared),
+  );
+  await effectFiles(first!);
+  second!.close();
+  await first!.write("config%2Fsession.json", "{}");
+  expect(await answer(first!)).toBe(true);
+});
+
+it("trusts a project EffectCraft only reopened", async () => {
+  const shared = storage();
+  const earlier = mount("effectcraft", effectcraft(true), false, false, shared);
+  await effectFiles(earlier);
+  earlier.close();
   const reopened = mount("effectcraft", effectcraft(true), false, false, shared);
   expect(await answer(reopened)).toBe(false);
-  await effectFiles(mount("effectcraft", effectcraft(true), false, false, shared), "another");
-  await reopened.write("config%2Fsession.json", "{}");
-  expect(await answer(reopened)).toBe(true);
 });
 
 it.each([
