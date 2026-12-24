@@ -1,0 +1,41 @@
+# Temporary: does DEVELOPER_DIR keep Apple's placeholders from opening the installer? Delete with its branch.
+name: Temporary Apple tools environment check
+on:
+  push:
+    branches: ["steve/no-apple-tools-box-env*"]
+permissions:
+  contents: read
+jobs:
+  env:
+    name: ${{ matrix.name }}
+    runs-on: macos-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: "no variable", dir: "" }
+          - { name: "Apple's own folder, not there", dir: "/Library/Developer/CommandLineTools" }
+          - { name: "other folder, not there", dir: "/nonexistent-tools" }
+          - { name: "empty folder", dir: "/private/tmp/empty-tools" }
+    env:
+      DIR: ${{ matrix.dir }}
+    steps:
+      - name: Hide Apple's tools and start the placeholders
+        run: |
+          mkdir -p "$RUNNER_TEMP/hidden" /private/tmp/empty-tools; hide="$RUNNER_TEMP/hidden"
+          for path in /Applications/Xcode*.app /Library/Developer/CommandLineTools; do if [[ -e $path || -L $path ]]; then sudo mv "$path" "$hide/$(basename "$path")"; fi; done
+          sudo xcode-select --reset || true
+          if /usr/bin/xcode-select -p; then echo "still selected"; exit 1; fi
+          vars=(PATH=/usr/bin:/bin:/usr/sbin:/sbin HOME="$HOME"); if [[ -n $DIR ]]; then vars+=(DEVELOPER_DIR="$DIR"); fi
+          box() { pgrep -fl "Install Command Line Developer Tools" || echo "no box"; }
+          echo "=== xcode-select -p"; env -i "${vars[@]}" /usr/bin/xcode-select -p || echo "exit $?"
+          for tool in git python3 clang make xcrun; do
+            echo "=== $tool"; env -i "${vars[@]}" "$tool" --version 2>&1 | head -3 || true
+            sleep 6; box
+          done
+          echo "=== tools back"
+          if [[ -e $hide/CommandLineTools ]]; then sudo mv "$hide/CommandLineTools" /Library/Developer/; fi
+          env -i "${vars[@]}" git --version || true
+          for app in "$hide"/Xcode*.app; do if [[ -e $app || -L $app ]]; then sudo mv "$app" /Applications/; fi; done
+          ls -d /Library/Developer/CommandLineTools
