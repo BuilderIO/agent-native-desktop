@@ -483,6 +483,7 @@ describe("manageApp", () => {
       const bridge = stubDesktop([manual]);
       bridge.checkForUpdate.mockResolvedValueOnce({ checked: false, state: manual });
       expect(await manageApp({ target: "desktop", action: "check" })).toMatchObject({
+        status: "ok",
         updateAvailable: true,
         message: expect.stringContaining(
           "Download it from https://github.com/BuilderIO/agent-native-desktop-releases/releases",

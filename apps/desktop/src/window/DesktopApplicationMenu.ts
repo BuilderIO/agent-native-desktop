@@ -214,7 +214,10 @@ const checkForUpdatesFromMenu = Effect.gen(function* () {
           message:
             refused.status === "up-to-date"
               ? formatUpToDateMessage(environment.displayName, refused.currentVersion)
-              : refused.status === "checking" || refused.status === "downloading"
+              : refused.status === "checking" ||
+                  refused.status === "downloading" ||
+                  // Still available means another window holds the running action.
+                  refused.status === "available"
                 ? m(msg("An update is already in progress."))
                 : refused.status === "manual" && refused.availableVersion
                   ? m(
