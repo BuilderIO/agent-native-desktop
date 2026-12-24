@@ -122,6 +122,7 @@ function installStopNotice() {
       return;
     checking = true;
     const notice = document.createElement("div");
+    let reopening: ReturnType<typeof setInterval> | undefined;
     const show = () => {
       if (document.getElementById("lightcraft_blocking")) return;
       notice.id = "lightcraft_blocking";
@@ -137,17 +138,22 @@ function installStopNotice() {
       reopen.style.cssText =
         "font:inherit;padding:8px 16px;border:0;border-radius:8px;background:#e0e0e0;color:#1c1c1c";
       reopen.addEventListener("click", () => {
+        if (reopen.textContent === "Reopen anyway") return location.reload();
         reopen.disabled = true;
         reopen.style.opacity = "0.6";
-        // LightCraft writes its files one after another, so wait for a short pause, 5 seconds at most.
+        // LightCraft writes its files one after another, so wait for a short pause.
         let checks = 0;
         let quiet = 0;
         // oxlint-disable-next-line effecttsgo/global-timers -- Serialized into the guest, which has no Effect clock.
-        const timer = setInterval(() => {
+        reopening = setInterval(() => {
           quiet = writes.size ? 0 : quiet + 1;
           if (quiet < 5 && ++checks < 50) return;
-          clearInterval(timer);
-          location.reload();
+          clearInterval(reopening);
+          if (quiet === 5) return location.reload();
+          // After 5 seconds only the person decides to drop a file that is still open.
+          reopen.textContent = "Reopen anyway";
+          reopen.disabled = false;
+          reopen.style.opacity = "";
         }, 100);
       });
       notice.append(text, reopen);
@@ -155,7 +161,7 @@ function installStopNotice() {
       reopen.focus();
     };
     // A running LightCraft answers on its next frame. A hidden page has no frames, so only frames
-    // count as waiting time, and a late answer takes the message away again.
+    // count as waiting time, and a late answer takes back the message and a reload that still waits.
     requestAnimationFrame((start) => {
       let waited = 0;
       let last = start;
@@ -169,6 +175,7 @@ function installStopNotice() {
       wait(start);
       const running = () => {
         cancelAnimationFrame(frame);
+        clearInterval(reopening);
         notice.remove();
         checking = false;
       };

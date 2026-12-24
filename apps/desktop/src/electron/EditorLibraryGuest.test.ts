@@ -250,7 +250,7 @@ describe("when LightCraft runs out of memory", () => {
     expect(shown).toEqual([]);
   });
 
-  it("finishes open writes before it reopens, but doesn't wait forever", async () => {
+  it("finishes open writes before it reopens", async () => {
     const { shown, fail, seconds, reload, openFile } = page();
     const file = await openFile();
     await fail();
@@ -263,14 +263,34 @@ describe("when LightCraft runs out of memory", () => {
     await file.close();
     await seconds(1);
     expect(reload).toHaveBeenCalledTimes(1);
+  });
 
-    const stuck = page();
-    await stuck.openFile();
-    await stuck.fail();
-    await stuck.seconds(5);
-    stuck.shown[0]!.children[1]!.click();
-    await stuck.seconds(6);
-    expect(stuck.reload).toHaveBeenCalledTimes(1);
+  it("drops an open write only when the person says so", async () => {
+    const { shown, fail, seconds, reload, openFile } = page();
+    await openFile();
+    await fail();
+    await seconds(5);
+    const reopen = shown[0]!.children[1]!;
+    reopen.click();
+    await seconds(60);
+    expect(reload).not.toHaveBeenCalled();
+    expect(reopen.textContent).toBe("Reopen anyway");
+    reopen.click();
+    expect(reload).toHaveBeenCalledTimes(1);
+  });
+
+  it("doesn't reopen a LightCraft that answers after the click", async () => {
+    const { shown, fail, seconds, reload, openFile, answer } = page();
+    const file = await openFile();
+    await fail();
+    await seconds(5);
+    shown[0]!.children[1]!.click();
+    await seconds(1);
+    answer();
+    await file.close();
+    await seconds(10);
+    expect(shown).toEqual([]);
+    expect(reload).not.toHaveBeenCalled();
   });
 });
 
