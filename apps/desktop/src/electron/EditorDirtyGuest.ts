@@ -9,6 +9,11 @@ type Editor = {
     viewOnly?: unknown;
     presentTabs?: unknown;
   }>;
+  // EffectCraft: rejects when browser storage refused a change.
+  flush?(): Promise<unknown>;
+  info?(): { storage?: { backend?: unknown } };
+  // LightCraft: answers with JSON text.
+  command?(id: string, params: string): Promise<string>;
 };
 
 // Serialized into the offline guest. On each host flush the frame answers whether its
@@ -25,10 +30,10 @@ function installDirty(origin: string, id: string) {
   // MailCraft and SolidCraft keep this to their own "leave this page?" question.
   const leaving = async () =>
     !window.dispatchEvent(new Event("beforeunload", { cancelable: true }));
-  // These bring their work back after a restart, once they have stored it: FilmCraft every five
-  // seconds, the others every second. `held` below adds a cancelled save.
+  // FilmCraft, EffectCraft and LightCraft bring their work back after a restart, but only what
+  // reached browser storage. EffectCraft and LightCraft hand a change over within a second.
   let changed = -Infinity;
-  const restored = async () => performance.now() - changed < (id === "filmcraft" ? 6000 : 2000);
+  const recent = () => performance.now() - changed < 2000;
   for (const type of ["keydown", "pointerup", "paste", "drop"])
     window.addEventListener(
       type,
@@ -43,9 +48,23 @@ function installDirty(origin: string, id: string) {
   const pages: Record<string, () => Promise<unknown>> = {
     mailcraft: leaving,
     solidcraft: leaving,
-    filmcraft: restored,
-    effectcraft: restored,
-    lightcraft: restored,
+  };
+  // FilmCraft writes its recovery details and then the project. Only a project written by this page,
+  // after details that name its current revision, holds the latest change.
+  const recovered = async (revision: unknown) => {
+    const folder = await (await navigator.storage.getDirectory()).getDirectoryHandle("recovery");
+    const [meta, project] = await Promise.all(
+      ["meta.json", "snapshot.fcproj"].map(async (name) =>
+        (await folder.getFileHandle(name)).getFile(),
+      ),
+    );
+    const details = JSON.parse(await meta!.text());
+    return (
+      details.dirty === true &&
+      details.revision === revision &&
+      meta!.lastModified >= performance.timeOrigin &&
+      project!.lastModified >= meta!.lastModified
+    );
   };
   const readers: Record<string, (api: Editor) => Promise<unknown>> = {
     // The same reading as FigCraft's unified tab strip: its own tabs, only while a file is open
@@ -66,6 +85,28 @@ function installDirty(origin: string, id: string) {
     gridcraft: async (api) => any(await api.request("window.list", {})),
     wordcraft: async (api) =>
       any(((await api.execute("view.switchWindows", {})) as { documents?: unknown }).documents),
+    filmcraft: async (api) => {
+      const project = (await api.execute("project.inspect", {})) as {
+        dirty?: unknown;
+        revision?: unknown;
+      };
+      if (project.dirty !== true) return project.dirty;
+      return !(await recovered(project.revision).catch(() => false));
+    },
+    effectcraft: async (api) => {
+      if (recent() || api.info!().storage?.backend === "memory") return true;
+      return api.flush!().then(
+        () => false,
+        () => true,
+      );
+    },
+    lightcraft: async (api) => {
+      const stats = JSON.parse(await api.command!("web.stats", "{}"));
+      if (typeof stats.dirty !== "boolean") return undefined;
+      return (
+        recent() || stats.dirty || stats.flushing || !!stats.saveError || stats.storage === "memory"
+      );
+    },
   };
   window.addEventListener("message", (event) => {
     const data = event.data as { channel?: unknown; syncId?: unknown } | null;
