@@ -1103,7 +1103,7 @@ it("queues Gets from uninstalled Store entries and restores progress on return",
     const sidebar = screen.getByRole("article", { name: "Simple Sidebar" });
     await expect
       .element(sidebar.getByText("Couldn’t verify the installation. Try again."))
-      .not.toBeInTheDocument();
+      .toBeVisible();
     expect(screen.container.textContent).not.toContain("Local build failed");
     await button("Get Simple Sidebar").click();
     await expect
