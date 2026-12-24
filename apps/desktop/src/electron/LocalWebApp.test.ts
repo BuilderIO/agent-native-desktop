@@ -83,6 +83,7 @@ beforeEach(async () => {
   });
 });
 afterEach(async () => {
+  vi.unstubAllEnvs();
   for (const stop of stops.splice(0)) await stop();
   await NodeFSP.rm(NodePath.dirname(base), { recursive: true, force: true });
 });
@@ -668,6 +669,46 @@ it("refuses opt-in loopback apps without per-launch upstream authentication", as
   await expect(start(createLocalWebApp(base, staticHeader))).rejects.toThrow(
     "Loopback local web apps must use a per-launch upstream secret.",
   );
+});
+
+it("builds a source-only app on its first install", async () => {
+  // Stand-ins for the tools the build finds on the person's Mac.
+  const bin = NodePath.join(NodePath.dirname(base), "bin");
+  await NodeFSP.mkdir(bin);
+  const tools = {
+    git: 'echo "git version 2.50.0"',
+    node: 'echo "v26.1.0"',
+    pnpm: [
+      'if [ "$1" = "--version" ]; then echo "12.26.0"; fi',
+      'if [ "$3" = "build" ]; then /bin/mkdir -p out; echo built > out/index.html; fi',
+    ].join("\n"),
+  };
+  for (const [name, body] of Object.entries(tools))
+    await NodeFSP.writeFile(NodePath.join(bin, name), `#!/bin/sh\n${body}\n`, { mode: 0o755 });
+  vi.stubEnv("PATH", bin);
+  vi.mocked(unpackPinnedTool).mockImplementation(async (stage) => {
+    await NodeFSP.mkdir(NodePath.join(stage, "source"));
+  });
+  const source = {
+    ...release,
+    extract: ["source"],
+    entry: "site/index.html",
+    entrySha256: "",
+  };
+  await installLocalWebRuntime(
+    {
+      ...manifest,
+      release: { arm64: source, x64: source },
+      staticSite: {
+        root: "site",
+        build: { sourceRoot: "source", buildFilter: "www", outputDir: "out" },
+      },
+    },
+    base,
+    new AbortController().signal,
+  );
+  const page = NodePath.join(base, "runtime", "1.2.3", "site", "index.html");
+  expect(await NodeFSP.readFile(page, "utf8")).toBe("built\n");
 });
 
 it("serves staticSite local web apps over a private socket, injects enabled mods, and refuses path escapes", async () => {
