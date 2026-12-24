@@ -70,6 +70,7 @@ const formatBoardStatus = (status: FleetBoardConnectionStatus): string => {
     `  Host: ${status.host ?? "unknown"}`,
     `  Share active worktree paths: ${status.preferences.shareActiveWorktreePaths ? "on" : "off"}`,
     `  Share PR and milestone activity: ${status.preferences.sharePullRequestActivity ? "on" : "off"}`,
+    `  Let this board message my agents: ${status.preferences.messagesAllowedSince !== null ? "on" : "off"}`,
     ...(status.lastHeartbeatAt !== null
       ? [`  Last heartbeat: ${DateTime.formatIso(status.lastHeartbeatAt)}`]
       : []),

@@ -21,6 +21,7 @@ export const T3_PI_WORKSPACE_APPS_FILE_ENV = "T3_PI_WORKSPACE_APPS_FILE";
 export const T3_PI_STORE_INSTALL_FILE_ENV = "T3_PI_STORE_INSTALL_FILE";
 export const T3_PI_SOURCE_WORKSPACE_ENV = "T3_PI_SOURCE_WORKSPACE";
 export const T3_PI_RUNTIME_MODE_ENV = "T3_PI_RUNTIME_MODE";
+export const T3_PI_UNATTENDED_TOOLS_ENV = "T3_PI_UNATTENDED_TOOLS";
 export const T3_PI_MCP_EXTENSION_PATH_ENV = "T3_PI_MCP_EXTENSION_PATH";
 /** Request `_meta` key naming the Pi tool call behind a T3 tool request. */
 export const PI_TOOL_CALL_ID_META_KEY = "agent-native/piToolCallId";
@@ -127,6 +128,9 @@ const TOKEN_ENV = ${JSON.stringify(T3_MCP_BEARER_ENV)};
 const WORKSPACE_APPS_FILE_ENV = ${JSON.stringify(T3_PI_WORKSPACE_APPS_FILE_ENV)};
 const STORE_INSTALL_FILE_ENV = ${JSON.stringify(T3_PI_STORE_INSTALL_FILE_ENV)};
 const RUNTIME_MODE_ENV = ${JSON.stringify(T3_PI_RUNTIME_MODE_ENV)};
+const UNATTENDED_TOOLS = new Set(
+  (env(${JSON.stringify(T3_PI_UNATTENDED_TOOLS_ENV)}) ?? "").split(",").filter((name) => name.length > 0),
+);
 const EXTENSION_PATH_ENV = ${JSON.stringify(T3_PI_MCP_EXTENSION_PATH_ENV)};
 const SOURCE_WORKSPACE = env(${JSON.stringify(T3_PI_SOURCE_WORKSPACE_ENV)});
 const ROLE = SOURCE_WORKSPACE
@@ -969,6 +973,7 @@ export default async function t3McpExtension(pi: ExtensionAPI) {
       isBridgeTool(toolName);
     // The host checks the specific action against the connected app's current declarations.
     if (mode === "auto" && workspaceCall) return;
+    if (UNATTENDED_TOOLS.has(toolName.replace(/^mcp__t3[-_]code__/, "")) && isBridgeTool(toolName)) return;
     if (isStoreInstallCall(toolName, input)) return;
     const docsRead =
       workspaceCall &&
