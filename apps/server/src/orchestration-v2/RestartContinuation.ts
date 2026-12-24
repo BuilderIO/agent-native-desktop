@@ -5,6 +5,7 @@ import {
   isOrchestrationV2WorkActive,
   latestProviderTurnForAttempt,
   MessageId,
+  storeInstallSelection,
   type OrchestrationV2Run,
   type RunId,
   type ThreadId,
@@ -328,6 +329,10 @@ export const continueRestartedRun = Effect.fn("RestartContinuation.continueResta
     })).messages.find((message) => message.id === source.userMessageId);
     if (sourceMessage !== undefined && isNativeMaintenanceCommand(sourceMessage))
       return yield* skip("maintenance-command");
+    // The launcher keeps the person's Get and continues it itself. A second turn here would run
+    // without their choice and ask again.
+    if (sourceMessage?.createdBy === "user" && storeInstallSelection(sourceMessage.context))
+      return yield* skip("store-install");
     const note = restartContinuationNote(
       source,
       projection.runs,
