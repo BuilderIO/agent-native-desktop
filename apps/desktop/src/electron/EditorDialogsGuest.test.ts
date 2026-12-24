@@ -1,11 +1,11 @@
 import * as NodeVM from "node:vm";
 import { artcraftCatalog } from "@agent-native/shell/artcraftCatalog";
 import { expect, it } from "vite-plus/test";
-import { editorSaveNameScript } from "./EditorSaveNameGuest.ts";
+import { editorDialogsScript } from "./EditorDialogsGuest.ts";
 
 const origin = "t3code://desktop.invalid";
 const scriptFor = (app: string) =>
-  editorSaveNameScript(
+  editorDialogsScript(
     new URL("t3code://" + app + ".artcraft.invalid/?control"),
     artcraftCatalog.find((item) => item.id === app)!.web!,
     origin,
@@ -29,5 +29,19 @@ it("names an EffectCraft project without a prompt and never reuses the open proj
     new RegExp(`^Intro copy ${stamp}\\.ecprojx$`),
   );
   expect(win.prompt("Another question", "x")).toBeNull();
-  expect(scriptFor("filmcraft")).toBe("");
+  expect(scriptFor("deckcraft")).toBe("");
+});
+
+it.each(["filmcraft", "solidcraft"])("lets %s open files with an ordinary file field", (app) => {
+  const run = (framed: boolean) => {
+    const win: Record<string, unknown> = {
+      showOpenFilePicker: () => {},
+      showSaveFilePicker: () => {},
+    };
+    win.parent = framed ? {} : win;
+    NodeVM.runInNewContext(scriptFor(app).replace(/^<script>|<\/script>$/g, ""), { window: win });
+    return Object.keys(win);
+  };
+  expect(run(true)).toEqual(["showSaveFilePicker", "parent"]);
+  expect(run(false)).toContain("showOpenFilePicker");
 });
