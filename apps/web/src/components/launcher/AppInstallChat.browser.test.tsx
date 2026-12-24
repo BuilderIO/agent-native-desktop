@@ -119,6 +119,8 @@ const model = { instanceId: ProviderInstanceId.make("codex"), model: "test" };
 let connected = true;
 let provider = model;
 let catalog: object[] | undefined;
+const driverOf = () =>
+  provider === model ? "codex" : provider.instanceId === "opencode" ? "opencode" : "pi";
 let active = 0;
 const controls = new Map<string, ReturnType<typeof makeTurn>>();
 function makeTurn() {
@@ -178,7 +180,7 @@ function setupAgent() {
               defaultModelSelection: provider,
               providerInstances: {
                 [provider.instanceId]: {
-                  driver: provider === model ? "codex" : "pi",
+                  driver: driverOf(),
                   enabled: true,
                   config: {},
                 },
@@ -189,7 +191,7 @@ function setupAgent() {
               ? [
                   {
                     instanceId: provider.instanceId,
-                    driver: provider === model ? "codex" : "pi",
+                    driver: driverOf(),
                     displayName: "Codex",
                     enabled: true,
                     installed: true,
@@ -1323,8 +1325,65 @@ function retiredModel(models: object[]) {
   provider = { instanceId: ProviderInstanceId.make("opencode"), model: "opencode/beam-free" };
   catalog = models;
 }
-const refuse = (thread: { threadId: ThreadId }, tools: string[] = []) =>
+/** The server closes every ended run with a checkpoint, also one that did nothing. */
+function refuse(thread: { threadId: ThreadId }, tools: string[] = []) {
   end(thread.threadId, "failed", tools, "provider_error", "model_unavailable");
+  const turn = controls.get(thread.threadId)!;
+  const { projection } = appAtomRegistry.get(turn);
+  appAtomRegistry.set(turn, {
+    projection: {
+      ...projection,
+      turnItems: [...projection.turnItems, { runId: "run", type: "checkpoint" }],
+    },
+  });
+}
+
+it("finishes a Get that started with an old model list once, without Connect AI", async () => {
+  using _agent = setupAgent();
+  const thread = nextThread();
+  createThread.mockResolvedValueOnce(thread);
+  retiredModel([zen("beam-free"), zen("costly", 3)]);
+  const handle = startCatalogInstall("opendaw", () => true, {});
+  const resume = vi.fn().mockResolvedValue({ status: "superseded", detail: "openDAW" });
+  const result = handle.run(resume, () => true);
+  await vi.waitFor(() => expect(sendTurn).toHaveBeenCalledOnce());
+  // The new list arrives before the refusal, and with it another default model.
+  catalog = [zen("big-pickle"), zen("another-free"), zen("costly", 3)];
+  refuse(thread);
+  await vi.waitFor(() => expect(sendTurn).toHaveBeenCalledTimes(2));
+  expect(sendTurn.mock.calls[1]![3].modelSelection.model).toBe("opencode/big-pickle");
+  await acquireFromChat(thread, "opendaw", "get", () => false);
+  end(thread.threadId);
+  expect(await result).toBe(true);
+  handle.finish("installed");
+  expect(resume).toHaveBeenCalledOnce();
+  expect(createThread).toHaveBeenCalledOnce();
+  expect(readConnectAi()).toBeFalsy();
+});
+
+it("still asks for a mod's model after its app was installed without AI", async () => {
+  using _agent = setupAgent();
+  const thread = nextThread();
+  createThread.mockResolvedValueOnce(thread);
+  retiredModel([zen("another-free"), zen("beam-free")]);
+  const app = startCatalogInstall("opendaw", () => true, {});
+  const mod = startAppInstall("opendaw", () => true, { modId: "notes", name: "Notes" });
+  const resume = vi.fn().mockResolvedValue({ status: "superseded", detail: "openDAW" });
+  const first = app.run(resume, () => true);
+  const second = mod.run();
+  await vi.waitFor(() => expect(sendTurn).toHaveBeenCalledOnce());
+  refuse(thread);
+  expect(await first).toBe(true);
+  app.finish("installed");
+  await vi.waitFor(() => expect(sendTurn).toHaveBeenCalledTimes(2));
+  catalog = [zen("another-free")];
+  refuse(thread);
+  await using screen = await render(<Timeline thread={thread} />);
+  await expect.element(screen.getByRole("button", { name: "Use another-free" })).toBeVisible();
+  expect(resume).toHaveBeenCalledOnce();
+  mod.cancel();
+  expect(await second).toBe(false);
+});
 
 it("moves a Get off a retired model to the ones that are still free, twice at most", async () => {
   using _agent = setupAgent();
@@ -1333,7 +1392,7 @@ it("moves a Get off a retired model to the ones that are still free, twice at mo
   retiredModel([
     zen("beam-free"),
     zen("costly", 3),
-    { ...zen("elsewhere"), subProvider: "Another service" },
+    { ...zen("elsewhere"), slug: "openrouter/elsewhere" },
     { ...zen("unpriced"), cost: undefined },
     zen("one-free"),
     zen("two-free"),
@@ -1355,9 +1414,13 @@ it("moves a Get off a retired model to the ones that are still free, twice at mo
   refuse(thread);
   expect(await result).toBe(false);
   expect(models()).toEqual(["opencode/beam-free", "opencode/one-free", "opencode/two-free"]);
-  expect(sendTurn.mock.calls[1]![2].records[0].payload.instructions).toContain(
-    JSON.stringify({ from: "beam-free", to: "one-free" }),
-  );
+  expect(
+    sendTurn.mock.calls.map(([, , context]) => context.records[0].payload.replacedModel),
+  ).toEqual([
+    undefined,
+    { from: "beam-free", to: "one-free" },
+    { from: "one-free", to: "two-free" },
+  ]);
   expect(createThread).toHaveBeenCalledOnce();
   expect(readConnectAi()).toBeFalsy();
   expect(handle.failureCategory).toBe("provider_error");

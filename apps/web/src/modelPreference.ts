@@ -52,8 +52,9 @@ export const isAutomaticModel = (entry: ProviderInstanceEntry, model: string) =>
   catalogDefaultModel(entry) === model;
 
 /**
- * Another model that can take over from one the provider refused: the same service of the same
- * account, and never a dearer one. A model without a known price has no stand-in.
+ * Another model that can take over from one the provider refused: the same service (the part of
+ * the slug before the slash) of the same account, and never a dearer one. A model without a known
+ * price has no stand-in.
  */
 export function standInModel(
   entry: ProviderInstanceEntry,
@@ -62,12 +63,13 @@ export function standInModel(
 ): ServerProviderModel | undefined {
   const { cost } = refused;
   if (!cost) return undefined;
+  const service = (slug: string) => slug.slice(0, slug.indexOf("/") + 1);
   const pool = entry.models.filter(
     (model) =>
       !model.isLegacy &&
       !model.isCustom &&
       !tried.includes(model.slug) &&
-      model.subProvider === refused.subProvider &&
+      service(model.slug) === service(refused.slug) &&
       model.cost !== undefined &&
       model.cost.input <= cost.input &&
       model.cost.output <= cost.output,

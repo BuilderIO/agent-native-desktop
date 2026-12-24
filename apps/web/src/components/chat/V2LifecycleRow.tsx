@@ -21,6 +21,7 @@ import { MiddleTruncate } from "../ui/middle-truncate";
 import ChatMarkdown from "../ChatMarkdown";
 import { sliceThoughtPreviewSource } from "./TimelineWorkEntryRow.logic";
 import * as DateTime from "effect/DateTime";
+import type { ReplacedModel } from "~/lib/appViewContext";
 import { TimelineRowCtx } from "./timelineRowContext";
 import { WorkLogButton, WorkLogRow } from "./WorkLog";
 import {
@@ -795,15 +796,23 @@ export function FreshSessionRow() {
 
 const noSwitchProviders = Atom.make(EMPTY_SERVER_PROVIDERS);
 
-/** A same-harness model or effort change. Shows only what changed. */
+/** A same-harness model or effort change. Shows only what changed, or why a Get changed it. */
 export function useModelSwitchNote(
   environmentId: EnvironmentId,
   modelSwitch: OrchestrationV2ModelSwitch | undefined,
+  replaced?: ReplacedModel,
 ) {
+  const gt = useGT();
   const providers =
     useAtomValue(
       modelSwitch ? serverEnvironment.providersValueAtom(environmentId) : noSwitchProviders,
     ) ?? EMPTY_SERVER_PROVIDERS;
+  if (replaced)
+    return (
+      <ModelSwitchNote>
+        {gt`${{ from: replaced.from }} isn’t available, so Get is using ${{ to: replaced.to }}.`}
+      </ModelSwitchNote>
+    );
   if (!modelSwitch) return null;
   const change = resolveModelSwitchChange(modelSwitch, providers);
   if (change === null) return null;
@@ -815,8 +824,14 @@ export function useModelSwitchNote(
   };
   const { from, to } = modelSwitch;
   const label = `${describe(from, change.effort?.from)} → ${describe(to, change.effort?.to)}`;
+  return <ModelSwitchNote>{label}</ModelSwitchNote>;
+}
+
+function ModelSwitchNote({ children }: { children: string }) {
   return (
-    <span className="min-w-0 text-end text-xs text-muted-foreground wrap-break-word">{label}</span>
+    <span className="min-w-0 text-end text-xs text-muted-foreground wrap-break-word">
+      {children}
+    </span>
   );
 }
 
