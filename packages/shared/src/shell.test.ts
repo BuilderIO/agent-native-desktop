@@ -14,7 +14,7 @@ import * as TestClock from "effect/testing/TestClock";
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
-import { afterAll, describe, expect, it, vi } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 
 import {
   applyShellEnvironment,
@@ -708,9 +708,8 @@ effectIt.layer(NodeServices.layer)("resolveSpawnCommand", (it) => {
     describe("without Apple's developer tools", () => {
       type Answer = { readonly error?: object; readonly stdout?: string; readonly throws?: Error };
       const NO_TOOLS: Answer = { error: { code: 2, killed: false } };
-      const toolsFolder = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "apple-tools-"));
-      const TOOLS: Answer = { stdout: `${toolsFolder}\n` };
-      afterAll(() => NodeFS.rmSync(toolsFolder, { recursive: true, force: true }));
+      // A folder without git, as in an Xcode that lacks it, still has compilers and simulators.
+      const TOOLS: Answer = { stdout: `${NodeOS.tmpdir()}\n` };
 
       const withXcodeSelect = <A, E, R>(
         first: Answer,
@@ -747,13 +746,7 @@ effectIt.layer(NodeServices.layer)("resolveSpawnCommand", (it) => {
             yield* resolve;
             expect(select.calls).toBe(1);
 
-            // Apple's installer creates the folder before git is in it.
             select.answer = TOOLS;
-            yield* TestClock.adjust("6 seconds");
-            expect(yield* resolve).toBe(missing);
-
-            NodeFS.mkdirSync(NodePath.join(toolsFolder, "usr/bin"), { recursive: true });
-            NodeFS.writeFileSync(NodePath.join(toolsFolder, "usr/bin/git"), "");
             yield* TestClock.adjust("6 seconds");
             expect(yield* resolve).toBe(XCODE_GIT);
           }),
