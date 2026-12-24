@@ -55,6 +55,12 @@ export function openCodePermissionPrompt(
   ) {
     return (summary ?? "App call details unavailable") + "\nOpenCode permission pattern: *";
   }
+  if (patterns.length === 1 && patterns[0] === "*") {
+    if (summary !== undefined) return summary;
+    // OpenCode can ask before it reports which app and mod the call names.
+    if (action === "t3-code_app_install_mod") return "Install a mod";
+    if (action === "t3-code_agent_native_app_get") return "Get or open an app";
+  }
   return patterns.length === 0 ? action : patterns.join("\n");
 }
 
