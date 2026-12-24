@@ -1058,13 +1058,6 @@ const ideas = new Map(
         instructions: sourcePackages["excalidraw-tidy-diagram"].manifest.metadata.intent,
       },
       {
-        name: sourcePackages["excalidraw-run-diagram"].manifest.title,
-        patchSha256: sourcePackages["excalidraw-run-diagram"].patchId,
-        patchSummary: sourcePackages["excalidraw-run-diagram"].manifest.description,
-        icon: PlayIcon,
-        instructions: sourcePackages["excalidraw-run-diagram"].manifest.metadata.intent,
-      },
-      {
         name: msg("Agent mentions"),
         patchSha256: sourcePackages["excalidraw-agent-mentions"].patchId,
         patchSummary: msg(

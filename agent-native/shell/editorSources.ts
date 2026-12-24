@@ -1054,11 +1054,6 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
         sha256: sourcePackages["excalidraw-tidy-diagram"].patchId,
       },
       {
-        name: sourcePackages["excalidraw-run-diagram"].manifest.title,
-        description: sourcePackages["excalidraw-run-diagram"].manifest.description,
-        sha256: sourcePackages["excalidraw-run-diagram"].patchId,
-      },
-      {
         name: "Agent mentions",
         description: sourcePackages["excalidraw-agent-mentions"].manifest.description,
         sha256: sourcePackages["excalidraw-agent-mentions"].patchId,
