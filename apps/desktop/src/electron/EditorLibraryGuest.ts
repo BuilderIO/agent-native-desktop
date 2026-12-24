@@ -95,16 +95,35 @@ function installLibraryCopy(version: string) {
 // Serialized into the offline guest. When LightCraft runs out of memory, for example while it exports
 // a very large photo, its page freezes without a word. Its own message covers only other failures.
 function installStopNotice() {
+  // A reload drops a file that isn't closed yet, and storage goes on writing after the stop.
+  const writes = new Set<object>();
+  const files = globalThis.FileSystemFileHandle?.prototype;
+  if (files) {
+    const createWritable = files.createWritable;
+    files.createWritable = async function (options) {
+      const write = {};
+      writes.add(write);
+      try {
+        const stream = await createWritable.call(this, options);
+        const { close, abort } = stream;
+        stream.close = () => close.call(stream).finally(() => writes.delete(write));
+        stream.abort = (reason) => abort.call(stream, reason).finally(() => writes.delete(write));
+        return stream;
+      } catch (error) {
+        writes.delete(write);
+        throw error;
+      }
+    };
+  }
+
   let checking = false;
   window.addEventListener("error", ({ error }) => {
     if (checking || !(error instanceof WebAssembly.RuntimeError) || error.message !== "unreachable")
       return;
     checking = true;
-    // LightCraft keeps a • in its title while a change isn't in storage yet. Then promise nothing.
-    const saved = !document.title.includes("•");
+    const notice = document.createElement("div");
     const show = () => {
       if (document.getElementById("lightcraft_blocking")) return;
-      const notice = document.createElement("div");
       notice.id = "lightcraft_blocking";
       notice.setAttribute("role", "alert");
       notice.style.cssText =
@@ -112,24 +131,45 @@ function installStopNotice() {
       const text = document.createElement("div");
       text.style.maxWidth = "440px";
       text.textContent =
-        "LightCraft ran out of memory and stopped. " +
-        (saved ? "The photos and edits LightCraft already saved are still there. " : "") +
-        "To export a very large photo, choose a smaller size, such as 4000 pixels on the long edge.";
+        "LightCraft ran out of memory and stopped. Your very last change may be missing. To export a very large photo, choose a smaller size, such as 4000 pixels on the long edge.";
       const reopen = document.createElement("button");
       reopen.textContent = "Reopen LightCraft";
       reopen.style.cssText =
         "font:inherit;padding:8px 16px;border:0;border-radius:8px;background:#e0e0e0;color:#1c1c1c";
-      reopen.addEventListener("click", () => location.reload());
+      reopen.addEventListener("click", () => {
+        reopen.disabled = true;
+        reopen.style.opacity = "0.6";
+        // LightCraft writes its files one after another, so wait for a short pause, 5 seconds at most.
+        let checks = 0;
+        let quiet = 0;
+        // oxlint-disable-next-line effecttsgo/global-timers -- Serialized into the guest, which has no Effect clock.
+        const timer = setInterval(() => {
+          quiet = writes.size ? 0 : quiet + 1;
+          if (quiet < 5 && ++checks < 50) return;
+          clearInterval(timer);
+          location.reload();
+        }, 100);
+      });
       notice.append(text, reopen);
       document.body.append(notice);
       reopen.focus();
     };
-    // A running LightCraft answers on its next frame. Hidden pages have no frames, so wait for one.
-    requestAnimationFrame(() => {
-      // oxlint-disable-next-line effecttsgo/global-timers -- Serialized into the guest, which has no Effect clock.
-      const stopped = setTimeout(show, 3000);
+    // A running LightCraft answers on its next frame. A hidden page has no frames, so only frames
+    // count as waiting time, and a late answer takes the message away again.
+    requestAnimationFrame((start) => {
+      let waited = 0;
+      let last = start;
+      let frame = 0;
+      const wait = (now: number) => {
+        waited += Math.min(now - last, 100);
+        last = now;
+        if (waited < 3000) frame = requestAnimationFrame(wait);
+        else show();
+      };
+      wait(start);
       const running = () => {
-        clearTimeout(stopped);
+        cancelAnimationFrame(frame);
+        notice.remove();
         checking = false;
       };
       const { lightcraft } = globalThis as unknown as {

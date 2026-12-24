@@ -126,85 +126,151 @@ it("keeps the library closed when the copy fails", async () => {
   expect(root.folders.get("library")!.files.get("catalog.snap")).toEqual(new Uint8Array([1, 2, 3]));
 });
 
-/** LightCraft's page: `alive` answers commands, as a running LightCraft does. */
-function page(alive: boolean) {
+/** LightCraft's page. `answer` resolves its next command, as a running LightCraft does on a frame. */
+interface Node {
+  id: string;
+  style: object;
+  textContent: string;
+  disabled: boolean;
+  children: Node[];
+  click(): void;
+  setAttribute(): void;
+  addEventListener(type: string, listen: () => void): void;
+  focus(): void;
+  append(...nodes: Node[]): void;
+  remove(): void;
+}
+function page() {
   const heard: ((event: { error: unknown }) => void)[] = [];
-  const shown: { id: string; text: string }[] = [];
+  const reload = vi.fn();
   const element = () => {
-    const node = {
+    const node: Node = {
       id: "",
       style: {},
       textContent: "",
-      children: [] as { textContent: string }[],
+      disabled: false,
+      children: [],
+      click: () => {},
       setAttribute() {},
-      addEventListener() {},
+      addEventListener: (_, listen) => void (node.click = () => void (node.disabled || listen())),
       focus() {},
-      append: (...nodes: { textContent: string }[]) => node.children.push(...nodes),
+      append: (...nodes) => void node.children.push(...nodes),
+      remove: () => void shown.splice(0, shown.length, ...shown.filter((other) => other !== node)),
     };
     return node;
   };
-  const document = {
-    title: "lake.arw — LightCraft",
-    createElement: element,
-    getElementById: (id: string) => shown.find((notice) => notice.id === id) ?? null,
-    body: {
-      append: (notice: ReturnType<typeof element>) =>
-        shown.push({
-          id: notice.id,
-          text: notice.children.map((child) => child.textContent).join(" | "),
-        }),
-    },
-  };
+  const shown: Node[] = [];
+  let now = 0;
+  let frame: ((now: number) => void) | undefined;
+  let answer = () => {};
+  const stream = { write: async () => {}, close: async () => {}, abort: async () => {} };
+  const files = { createWritable: async () => stream };
   const context = NodeVM.createContext({
     navigator: {},
-    document,
+    document: {
+      createElement: element,
+      getElementById: (id: string) => shown.find((notice) => notice.id === id) ?? null,
+      body: { append: (notice: Node) => shown.push(notice) },
+    },
     window: { addEventListener: (_: string, listen: (typeof heard)[number]) => heard.push(listen) },
-    requestAnimationFrame: (frame: () => void) => frame(),
-    setTimeout,
-    clearTimeout,
+    location: { reload },
+    requestAnimationFrame: (run: typeof frame) => (frame = run),
+    cancelAnimationFrame: () => (frame = undefined),
+    setInterval,
+    clearInterval,
+    FileSystemFileHandle: { prototype: files },
     WebAssembly,
-    lightcraft: { command: () => (alive ? Promise.resolve("{}") : new Promise(() => {})) },
+    lightcraft: { command: () => new Promise<void>((resolve) => (answer = resolve)) },
   });
   NodeVM.runInContext(editorLibraryScript(entry(), pin, origin).slice(8, -9), context);
-  const fail = async (error: unknown) => {
-    for (const listen of heard) listen({ error });
-    await vi.advanceTimersByTimeAsync(5000);
+  const seconds = async (count: number, visible = true) => {
+    for (let step = 0; step < count * 10; step++) {
+      now += 100;
+      const run = visible ? frame : undefined;
+      if (run) frame = undefined;
+      run?.(now);
+      await vi.advanceTimersByTimeAsync(100);
+    }
   };
-  return { document, shown, fail };
+  const fail = async (error: unknown = new WebAssembly.RuntimeError("unreachable")) => {
+    for (const listen of heard) listen({ error });
+    await seconds(0.1);
+  };
+  return {
+    shown,
+    fail,
+    seconds,
+    reload,
+    openFile: () => files.createWritable(),
+    answer: () => answer(),
+  };
 }
-const outOfMemory = () => new WebAssembly.RuntimeError("unreachable");
 
 describe("when LightCraft runs out of memory", () => {
   beforeEach(() => void vi.useFakeTimers());
   afterEach(() => void vi.useRealTimers());
 
-  it("says so once and offers to reopen it", async () => {
-    const { shown, fail } = page(false);
-    await fail(outOfMemory());
-    await fail(outOfMemory());
+  it("says so once, and that the last change may be missing", async () => {
+    const { shown, fail, seconds } = page();
+    await fail();
+    await seconds(5);
+    await fail();
+    await seconds(5);
     expect(shown).toHaveLength(1);
-    expect(shown[0]!.text).toContain("LightCraft ran out of memory and stopped.");
-    expect(shown[0]!.text).toContain("already saved are still there.");
-    expect(shown[0]!.text).toContain("| Reopen LightCraft");
-  });
-
-  it("promises nothing about edits while one isn't stored yet", async () => {
-    const { document, shown, fail } = page(false);
-    document.title = "lake.arw • — LightCraft";
-    await fail(outOfMemory());
-    expect(shown).toHaveLength(1);
-    expect(shown[0]!.text).not.toContain("saved");
+    expect(shown[0]!.children.map((child) => child.textContent)).toEqual([
+      expect.stringMatching(
+        /^LightCraft ran out of memory and stopped\. Your very last change may/,
+      ),
+      "Reopen LightCraft",
+    ]);
   });
 
   it("stays quiet while LightCraft still runs, and after other errors", async () => {
-    const running = page(true);
-    await running.fail(outOfMemory());
-    expect(running.shown).toEqual([]);
-    const other = page(false);
-    await other.fail(new Error("unreachable"));
-    await other.fail(null);
-    await other.fail(new WebAssembly.RuntimeError("memory access out of bounds"));
-    expect(other.shown).toEqual([]);
+    const { shown, fail, seconds, answer } = page();
+    await fail();
+    answer();
+    await seconds(5);
+    await fail(new Error("unreachable"));
+    await fail(null);
+    await fail(new WebAssembly.RuntimeError("memory access out of bounds"));
+    await seconds(5);
+    expect(shown).toEqual([]);
+  });
+
+  it("doesn't count hidden time, and a late answer takes the message away", async () => {
+    const { shown, fail, seconds, answer } = page();
+    await fail();
+    await seconds(60, false);
+    await seconds(1);
+    expect(shown).toEqual([]);
+    await seconds(5);
+    expect(shown).toHaveLength(1);
+    answer();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(shown).toEqual([]);
+  });
+
+  it("finishes open writes before it reopens, but doesn't wait forever", async () => {
+    const { shown, fail, seconds, reload, openFile } = page();
+    const file = await openFile();
+    await fail();
+    await seconds(5);
+    const reopen = shown[0]!.children[1]!;
+    reopen.click();
+    reopen.click();
+    await seconds(2);
+    expect(reload).not.toHaveBeenCalled();
+    await file.close();
+    await seconds(1);
+    expect(reload).toHaveBeenCalledTimes(1);
+
+    const stuck = page();
+    await stuck.openFile();
+    await stuck.fail();
+    await stuck.seconds(5);
+    stuck.shown[0]!.children[1]!.click();
+    await stuck.seconds(6);
+    expect(stuck.reload).toHaveBeenCalledTimes(1);
   });
 });
 
