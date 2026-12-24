@@ -2977,12 +2977,11 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
           : undefined;
       const tool =
         data.source === undefined ? undefined : asking?.active?.tools.get(data.source.id);
+      const call = tool?.called && tool.name === data.action ? tool : undefined;
       const summary =
-        ownTool && tool?.called && tool.name === data.action
-          ? ownCallQuestion(ownTool, tool.input, host.describeStoreCall)
-          : undefined;
+        ownTool && call ? ownCallQuestion(ownTool, call.input, host.describeStoreCall) : undefined;
       const save = data.save ?? [];
-      const awaiting = awaitsArguments(data.resources, ownTool, summary);
+      const awaiting = awaitsArguments(data.action, data.resources, call !== undefined);
       return {
         prompt: openCodePermissionPrompt(data.action, data.resources, ownTool, summary),
         requestKind: openCodePermissionRequestKind(data.action, tool?.name),
@@ -3003,6 +3002,25 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
             ],
       };
     };
+
+    /** A question that came before its call's arguments can now name them and offer Approve. */
+    const nameCall = Effect.fnUntraced(function* (toolId: string) {
+      for (const entry of pending.values()) {
+        const { awaiting, item } = entry;
+        if (awaiting?.source?.id !== toolId || item.type !== "approval_request") continue;
+        const question = permissionQuestion(awaiting);
+        if (question.awaiting) continue;
+        entry.awaiting = undefined;
+        entry.item = {
+          ...item,
+          prompt: question.prompt,
+          options: question.options,
+          updatedAt: yield* DateTime.now,
+        };
+        if (!entry.answering)
+          yield* emit({ type: "turn_item.updated", driver, turnItem: entry.item });
+      }
+    });
 
     const onPermissionAsked = (data: Permission.Request) =>
       showRequest(
@@ -3175,22 +3193,7 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
             tool.input = event.data.input;
             tool.called = true;
             tool.canBackground = tool.name === "shell" && tool.input["background"] !== true;
-            for (const entry of pending.values()) {
-              const { awaiting, item } = entry;
-              if (awaiting?.source?.id !== event.data.id || item.type !== "approval_request")
-                continue;
-              const question = permissionQuestion(awaiting);
-              if (question.awaiting) continue;
-              entry.awaiting = undefined;
-              entry.item = {
-                ...item,
-                prompt: question.prompt,
-                options: question.options,
-                updatedAt: yield* DateTime.now,
-              };
-              if (!entry.answering)
-                yield* emit({ type: "turn_item.updated", driver, turnItem: entry.item });
-            }
+            yield* nameCall(event.data.id);
           }
           return yield* emitTool(state, turn, event.data.id, "running");
         }
@@ -4087,6 +4090,11 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
                 });
                 turn.tools.delete(part.id);
               } else {
+                // The call's own event can be among those missed while disconnected.
+                if (part.state.status === "running") {
+                  tool.called = true;
+                  yield* nameCall(part.id);
+                }
                 yield* emitTool(state, turn, part.id, "running");
               }
             }
