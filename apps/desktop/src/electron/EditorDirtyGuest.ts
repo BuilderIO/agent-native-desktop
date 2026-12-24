@@ -1,4 +1,4 @@
-import { catalogEditor } from "./EditorThemeGuest.ts";
+import { catalogFrame } from "./EditorThemeGuest.ts";
 
 type Editor = {
   execute(command: string, args: object): Promise<unknown>;
@@ -69,7 +69,7 @@ export function editorDirtyScript(
   app: { version: string; sha256: string },
   origin: string,
 ): string {
-  const editor = catalogEditor(url, app, origin);
+  const editor = catalogFrame(url, app, origin);
   const reports = ["wordcraft", "deckcraft", "gridcraft", "figcraft", "mailcraft", "solidcraft"];
   if (!editor || !reports.includes(editor.id)) return "";
   const target = JSON.stringify(origin).replaceAll("<", "\\u003c");
