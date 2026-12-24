@@ -134,6 +134,11 @@ export function editorCopyScript(id: string) {
     // It cuts and pastes for the key press and again for the event. The second cut finds nothing and
     // empties the clipboard, and its own copy arrives twice or next to other text.
     deckcraft: run(holdBackShortcuts, ["c", "x", "v"], false),
+    // Both turn the browser's copy, cut and paste events back into C/X/V shortcuts while still
+    // handling the key presses, so one shortcut runs twice. Shift stays on C/X (other shortcuts)
+    // and is held back on V (Paste Reversed Keyframes / Paste Insert).
+    effectcraft: run(holdBackShortcuts, ["c", "x"], false) + run(holdBackShortcuts, ["v"], true),
+    filmcraft: run(holdBackShortcuts, ["c", "x"], false) + run(holdBackShortcuts, ["v"], true),
   };
   return `<script>${run(installEditorCopy)}${own[id] ?? ""}</script>`;
 }
