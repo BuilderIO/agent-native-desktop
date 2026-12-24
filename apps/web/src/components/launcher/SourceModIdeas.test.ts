@@ -34,6 +34,7 @@ it("gives each Excalidraw mod its own card and never borrows the Code window", (
     "Highlight words",
     "Select branch",
     "Tidy diagram",
+    "Run diagram",
     "Agent mentions",
   ]);
   expect(editorPatchIdea("excalidraw", "0".repeat(64))).toBeNull();
@@ -43,6 +44,7 @@ it("gives each Excalidraw mod its own card and never borrows the Code window", (
 });
 
 it("gives each FigCraft, PDFCraft, Squoosh and openDAW mod its own card", () => {
+  expect(editorPatchIdea("figcraft", sourcePackages["figcraft-explode-layers"].patchId)).toBeNull();
   for (const [appId, expected] of [
     [
       "figcraft",
@@ -235,6 +237,10 @@ it("maps VectorCraft and LightCraft source patches to their own distinct cards",
     expect(other!.instructions).toBe(second.manifest.metadata.intent);
     expect(editorPatchIdea(app, "unknown")).toBeNull();
   }
+  const darkroom = sourcePackages["lightcraft-darkroom"];
+  const theme = editorPatchIdea("lightcraft", darkroom.patchId);
+  expect(theme!.name).toBe("Darkroom theme");
+  expect(theme!.patchSummary).toBe(darkroom.manifest.description);
 });
 
 it("maps SolidCraft source patches to their own distinct cards", () => {
