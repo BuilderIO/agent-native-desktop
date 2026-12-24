@@ -31,7 +31,7 @@ import { claimModTool } from "./modInstall";
 import { modJobGateway } from "./modJobGateway";
 import { resumeInstalls } from "./resumeInstalls";
 import { hasPendingGets } from "./reviewedGetQueue";
-import { savedInstalls, writeSavedInstall } from "./savedInstalls";
+import { savedInstalls, stillChosen, writeSavedInstall, type SavedInstall } from "./savedInstalls";
 import { reviewedModsForAgent } from "./useReviewedMods";
 
 // The desktop's own bridge, in place before the launcher reads it.
@@ -684,6 +684,107 @@ it("lets a running turn for more than this mod end before it sends another", asy
   await stop(agent, "excalidraw");
 });
 
+const HOUR = 60 * 60_000;
+
+/** Mods the desktop lists for Excalidraw. `install` runs once for each install it is asked for. */
+function mods(names: string[], install: (id: string) => Promise<void>) {
+  const installed = new Set<string>();
+  const asked: string[] = [];
+  source.mockImplementation(async ({ action, ids }) => {
+    if (action === "editorInstall")
+      return { editionUrl: "t3code://excalidraw.artcraft.invalid/", activeVersion: "1.0" };
+    if (action === "reviewedInstall") {
+      asked.push(ids[0]);
+      await install(ids[0]);
+      installed.add(ids[0]);
+    }
+    if (!action.startsWith("reviewed")) return {};
+    const items = names.map((name) => ({
+      id: "excalidraw:" + name,
+      appId: "excalidraw",
+      name,
+      description: name,
+      installed: installed.has("excalidraw:" + name),
+      canUndo: false,
+      phase: installed.has("excalidraw:" + name) ? "installed" : "idle",
+    }));
+    return { reviewedStatus: { items, busy: false, canRetry: false, hostRecovery: true } };
+  });
+  return asked;
+}
+const savedMod = (name: string, change: Partial<SavedInstall> = {}) =>
+  save("excalidraw", {
+    id: "row-" + name,
+    modId: "excalidraw:" + name,
+    name,
+    revision: revision("excalidraw", "excalidraw:" + name),
+    ...change,
+  });
+
+it("sends nothing when the hour ends while it waits for an earlier turn", async () => {
+  using agent = setup();
+  const asked = mods(["three", "four"], async () => {});
+  const turn = {
+    messageId: "both",
+    context: carried("excalidraw", ["excalidraw:three", "excalidraw:four"]),
+  };
+  agent.show("chat-excalidraw", { ...turn, status: "running" });
+  savedMod("three", { messageId: "both" as MessageId, createdAt: now - HOUR + 1_000 });
+  await reviewedModsForAgent.read();
+  await reopen();
+  await vi.waitFor(() => expect(runningInstalls()).toEqual(["three"]));
+  vi.setSystemTime(now + 2_000);
+  agent.show("chat-excalidraw", { ...turn, status: "completed" });
+  await vi.waitFor(() => expect(outcome("three")).toBe("expired"));
+  expect(sendTurn).not.toHaveBeenCalled();
+  expect(asked).toEqual([]);
+  await using screen = await render(<Notices id="chat-excalidraw" />);
+  await expect
+    .element(screen.getByText("because too much time passed", { exact: false }))
+    .toBeVisible();
+});
+
+it("lets a running mod finish when the hour ends, but does not start the next one", async () => {
+  using agent = setup();
+  const build = Promise.withResolvers<void>();
+  const asked = mods(["five", "six"], () => build.promise);
+  savedMod("five", { createdAt: now - HOUR + 1_000 });
+  savedMod("six", { createdAt: now - HOUR + 1_001 });
+  await reviewedModsForAgent.read();
+  const resumed = reopen();
+  await vi.waitFor(() => expect(sendTurn).toHaveBeenCalledOnce());
+  const first = claimModTool(chat("excalidraw"), {
+    operation: "appControl",
+    action: "installMod",
+    app: "excalidraw",
+    mods: ["excalidraw:five"],
+  });
+  await vi.waitFor(() => expect(asked).toEqual(["excalidraw:five"]));
+  await resumed;
+  vi.setSystemTime(now + 2_000);
+  build.resolve();
+  expect(await first).toMatchObject({ status: "ok" });
+  agent.end("chat-excalidraw");
+  await vi.waitFor(() => expect(outcome("six")).toBe("expired"));
+  expect(outcome("five")).toBeUndefined();
+  expect(asked).toEqual(["excalidraw:five"]);
+  expect(sendTurn).toHaveBeenCalledOnce();
+});
+
+it("does not start an install the chat asks for after the hour", async () => {
+  using _agent = setup();
+  downloads("squoosh");
+  save("squoosh", { createdAt: now - HOUR + 1_000 });
+  await reopen();
+  await vi.waitFor(() => expect(sendTurn).toHaveBeenCalledOnce());
+  vi.setSystemTime(now + 2_000);
+  expect(await acquireFromChat(chat("squoosh"), "squoosh", "get", () => false)).not.toMatchObject({
+    installed: true,
+  });
+  await vi.waitFor(() => expect(outcome("squoosh")).toBe("expired"));
+  expect(source).not.toHaveBeenCalledWith(expect.objectContaining({ action: "editorInstall" }));
+});
+
 it.each([
   ["a close or reload that only asked", () => void runningInstalls()],
   [
@@ -704,4 +805,20 @@ it.each([
   expect(savedInstalls()).toEqual([]);
   await reopen();
   expect(sendTurn).toHaveBeenCalledOnce();
+});
+
+it("still runs the third and last attempt just inside the hour", async () => {
+  using agent = setup();
+  downloads("squoosh");
+  save("squoosh", { resumes: 2, createdAt: now - HOUR + 1_000 });
+  await reopen();
+  await vi.waitFor(() => expect(sendTurn).toHaveBeenCalledOnce());
+  expect(savedInstalls()[0]?.resumes).toBe(3);
+  const [record] = savedInstalls();
+  expect(await stillChosen({ record: record!, release: () => {} })).toBe(true);
+  expect(await acquireFromChat(chat("squoosh"), "squoosh", "get", () => false)).toMatchObject({
+    installed: true,
+  });
+  agent.end("chat-squoosh");
+  await vi.waitFor(() => expect(savedInstalls()).toEqual([]));
 });

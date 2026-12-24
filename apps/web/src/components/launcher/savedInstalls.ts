@@ -171,13 +171,26 @@ export async function installRevision(appId: string, modId: string | undefined) 
   }
 }
 
-/** Asks once more as the install begins. False ends a continued Get that is no longer the same. */
+function expired({ createdAt }: SavedInstall, now: number) {
+  const age = now - createdAt;
+  return age < 0 || age > LIFETIME_MS;
+}
+
+/** True for a continued Get whose time ran out while it waited. Ask before each new step. */
+export function expireInstall(held: HeldInstall | undefined) {
+  if (!held?.record.resumes || !expired(held.record, Date.now())) return false;
+  held.ended = "expired";
+  return true;
+}
+
+/** Asks once more as the install begins. False ends a continued Get that may no longer run. */
 export async function stillChosen(held: HeldInstall | undefined) {
   if (!held?.record.resumes) return true;
   const { appId, modId, revision } = held.record;
-  if (revision && (await installRevision(appId, modId)) === revision) return true;
-  held.ended = "changed";
-  return false;
+  const same = !!revision && (await installRevision(appId, modId)) === revision;
+  if (expireInstall(held)) return false;
+  if (!same) held.ended = "changed";
+  return same;
 }
 
 /** Why a saved Get may no longer run, or undefined while it still may. */
@@ -186,8 +199,7 @@ export function savedInstallEnd(
   revision: string | undefined,
   now: number,
 ): SavedInstallEnd | undefined {
-  const age = now - record.createdAt;
-  if (age < 0 || age > LIFETIME_MS) return "expired";
+  if (expired(record, now)) return "expired";
   if (!record.revision || !revision) return "stopped";
   if (record.revision !== revision) return "changed";
   return record.resumes >= MAX_RESUMES ? "stopped" : undefined;

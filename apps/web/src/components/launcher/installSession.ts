@@ -58,6 +58,7 @@ import {
   forgetSavedInstall,
   installRevision,
   isQuitting,
+  expireInstall,
   savedInstalls,
   saveInstall,
   stillChosen,
@@ -948,6 +949,9 @@ async function dispatch(
     item.cancel();
     return false;
   }
+  // The wait can outlast the choice. A turn that already carries it goes on.
+  if (!surviving && !item.messageIds?.length)
+    for (const member of item.members ?? [item]) if (expireInstall(member.saved)) member.cancel();
   if (signal.aborted || thread.environmentId !== readPrimaryEnvironmentId()) return false;
   if (!authorized(session)) {
     if (resumed) return false;
@@ -962,7 +966,9 @@ async function dispatch(
   const { appId, model: sentModel } = session;
   const tool = item.modId ? "app_install_mod" : "agent_native_app_get";
   const mods = item.modId
-    ? (item.members?.flatMap((member) => member.modId ?? []) ?? [item.modId])
+    ? (item.members?.flatMap((member) => (member.saved?.ended ? [] : (member.modId ?? []))) ?? [
+        item.modId,
+      ])
     : undefined;
   const action = session.repository
     ? "agent_native_app_import_github " + JSON.stringify({ repo: session.repository.repo })
