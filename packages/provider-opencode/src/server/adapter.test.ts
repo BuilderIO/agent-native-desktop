@@ -3411,6 +3411,8 @@ describe("OpenCodeAdapterV2 fork behavior", () => {
     options: {
       interactionMode?: Policy["interactionMode"];
       mcpStatus?: string;
+      /** OpenCode never says which servers there are. */
+      serversUnknown?: boolean;
       /** OpenCode's first MCP answer waits for the person's own servers. */
       ownServers?: Promise<unknown>;
       onMcpCall?: (name: "add" | "status") => void;
@@ -3437,6 +3439,7 @@ describe("OpenCodeAdapterV2 fork behavior", () => {
           status: async () => {
             options.onMcpCall?.("status");
             await options.ownServers;
+            if (options.serversUnknown) throw new Error("unavailable");
             return ok({ "t3-code": {}, docs: {} });
           },
         },
@@ -3766,9 +3769,16 @@ describe("OpenCodeAdapterV2 fork behavior", () => {
     }).pipe(Effect.scoped, Effect.provide(testLayer)),
   );
 
-  it.effect("allows a call only once the question names what it is for", () =>
+  it.effect.each([
+    ["it is clearly ours", {}, ["Remove a mod", "Named app_remove_mod"]],
+    ["the servers are unknown", { serversUnknown: true }, undefined],
+    ["our server is not connected", { mcpStatus: "failed" }, undefined],
+  ] as const)("allows a call only once its arguments are there when %s", ([name, options, ours]) =>
     Effect.gen(function* () {
-      const { harness, push, pushAll, replies } = yield* openInstallTurn("early-allow");
+      const { harness, push, pushAll, replies, approvals } = yield* openInstallTurn(
+        `early-allow-${name.split(" ")[1]}`,
+        options,
+      );
       const remove = "t3-code_app_remove_mod";
       yield* push(installPart("late", remove, null), askTool("late", remove));
       const late = (yield* harness.awaitRequest()).id;
@@ -3790,6 +3800,11 @@ describe("OpenCodeAdapterV2 fork behavior", () => {
       assert.deepEqual(replies, []);
       yield* pushAll(installPart("late", remove, CHOSEN));
       assert.deepEqual(choices(), [["cancel", "decline"], undefined]);
+      // Without a clear owner the plain name stays. Only the wait is the same.
+      assert.deepEqual(
+        approvals().map(({ prompt }) => prompt?.split("\n")[0]),
+        [...(ours ?? [remove, remove])],
+      );
       yield* harness.session.respondToRuntimeRequest({ requestId: late, decision: "accept" });
       assert.deepEqual(replies, [{ requestID: "late", reply: "once" }]);
     }).pipe(Effect.scoped, Effect.provide(testLayer)),
