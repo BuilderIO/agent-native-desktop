@@ -57,7 +57,7 @@ function mount(
     win.dispatchEvent(
       Object.assign(new Event("message"), from, { data: { channel: name, syncId } }),
     );
-    await new Promise((resolve) => setTimeout(resolve));
+    for (let index = 0; index < 100; index++) await Promise.resolve();
     return sent;
   };
   return { ask, clock, parent, win };
