@@ -1,4 +1,7 @@
 import { artcraftCatalog } from "@agent-native/shell/artcraftCatalog";
+import { msg } from "gt-i18n";
+
+import { m } from "../i18n/messages.ts";
 
 // Serialized into the offline guest. A newer LightCraft rewrites the library in a format older ones
 // can't read. Its first storage call comes before it reads anything, so that call waits here until
@@ -92,9 +95,23 @@ function installLibraryCopy(version: string) {
   };
 }
 
-// Serialized into the offline guest. When LightCraft runs out of memory, for example while it exports
-// a very large photo, its page freezes without a word. Its own message covers only other failures.
-function installStopNotice() {
+const stopNoticeText = () => ({
+  stopped: m(
+    msg(
+      "LightCraft stopped responding. Your photos and saved edits are safe, but your very last change may be missing. Exported files you already saved are still there. If you were exporting, try large photos one at a time or at a smaller size.",
+    ),
+  ),
+  reopen: m(msg("Reopen LightCraft")),
+  saving: m(
+    msg("LightCraft may still be saving. If you reopen it now, your last change can be lost."),
+  ),
+  anyway: m(msg("Reopen anyway")),
+});
+
+// Serialized into the offline guest. When LightCraft crashes, for example while it exports a very
+// large photo, its page freezes without a word. Its own message covers only other failures, and the
+// error doesn't name a cause, so neither does this message.
+function installStopNotice(words: ReturnType<typeof stopNoticeText>) {
   // A reload drops a file that isn't closed yet, and storage goes on writing after the stop.
   const writes = new Set<object>();
   let started = 0;
@@ -133,14 +150,15 @@ function installStopNotice() {
         "position:fixed;inset:0;z-index:10;display:flex;flex-direction:column;gap:20px;align-items:center;justify-content:center;padding:32px;background:#1c1c1c;color:#e0e0e0;font:15px/1.5 system-ui,sans-serif;text-align:center";
       const text = document.createElement("div");
       text.style.maxWidth = "440px";
-      text.textContent =
-        "LightCraft ran out of memory and stopped. Your very last change may be missing. To export a very large photo, choose a smaller size, such as 4000 pixels on the long edge.";
+      text.textContent = words.stopped;
       const reopen = document.createElement("button");
-      reopen.textContent = "Reopen LightCraft";
+      reopen.id = "lightcraft_reopen";
+      reopen.textContent = words.reopen;
       reopen.style.cssText =
         "font:inherit;padding:8px 16px;border:0;border-radius:8px;background:#e0e0e0;color:#1c1c1c";
+      let warned = false;
       reopen.addEventListener("click", () => {
-        if (reopen.textContent === "Reopen anyway") return location.reload();
+        if (warned) return location.reload();
         reopen.disabled = true;
         reopen.style.opacity = "0.6";
         // LightCraft writes its files one after another, with pauses in which none is open. So if it
@@ -150,7 +168,9 @@ function installStopNotice() {
         // oxlint-disable-next-line effecttsgo/global-timers -- Serialized into the guest, which has no Effect clock.
         reopening = setTimeout(() => {
           if (!saving && started === before) return location.reload();
-          reopen.textContent = "Reopen anyway";
+          warned = true;
+          text.textContent = words.saving;
+          reopen.textContent = words.anyway;
           reopen.disabled = false;
           reopen.style.opacity = "";
         }, 2000);
@@ -188,7 +208,7 @@ function installStopNotice() {
 
 /**
  * Copies LightCraft's library before a version it was not opened with yet can rewrite it, and says
- * so when LightCraft stops because it ran out of memory.
+ * so when LightCraft crashes.
  */
 export function editorLibraryScript(
   url: URL,
@@ -204,7 +224,7 @@ export function editorLibraryScript(
     (url.pathname !== "/" && url.pathname !== "/index.html")
   )
     return "";
-  return `<script>(${installLibraryCopy.toString()})(${JSON.stringify(app.version)});(${installStopNotice.toString()})();</script>`;
+  return `<script>(${installLibraryCopy.toString()})(${JSON.stringify(app.version)});(${installStopNotice.toString()})(${JSON.stringify(stopNoticeText())});</script>`;
 }
 
 /** LightCraft 0.23 rewrites the library in a format that earlier versions can't open. */

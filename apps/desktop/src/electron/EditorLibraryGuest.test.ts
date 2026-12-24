@@ -1,5 +1,6 @@
 import * as NodeVM from "node:vm";
 import { artcraftCatalog } from "@agent-native/shell/artcraftCatalog";
+import { setLocale } from "gt-i18n";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { editorLibraryScript, libraryRestoreBlocked } from "./EditorLibraryGuest.ts";
 
@@ -208,23 +209,24 @@ function page() {
 
 type Saving = { opens: number; closes?: number; next?: number };
 
-describe("when LightCraft runs out of memory", () => {
+describe("when LightCraft crashes", () => {
   beforeEach(() => void vi.useFakeTimers());
   afterEach(() => void vi.useRealTimers());
 
-  it("says so once, and that the last change may be missing", async () => {
+  it("says so once, without naming a cause it can't know", async () => {
     const { shown, fail, seconds } = page();
     await fail();
     await seconds(5);
     await fail();
     await seconds(5);
     expect(shown).toHaveLength(1);
-    expect(shown[0]!.children.map((child) => child.textContent)).toEqual([
-      expect.stringMatching(
-        /^LightCraft ran out of memory and stopped\. Your very last change may/,
-      ),
-      "Reopen LightCraft",
-    ]);
+    const [text, reopen] = shown[0]!.children;
+    expect(text!.textContent).toMatch(
+      /^LightCraft stopped responding\. Your photos and saved edits/,
+    );
+    expect(text!.textContent).toContain("your very last change may be missing");
+    expect(text!.textContent).not.toContain("memory");
+    expect(reopen).toMatchObject({ id: "lightcraft_reopen", textContent: "Reopen LightCraft" });
   });
 
   it("stays quiet while LightCraft still runs, and after other errors", async () => {
@@ -289,6 +291,7 @@ describe("when LightCraft runs out of memory", () => {
     }
     await seconds(60);
     expect(reload).not.toHaveBeenCalled();
+    expect(shown[0]!.children[0]!.textContent).toContain("your last change can be lost");
     expect(reopen.textContent).toBe("Reopen anyway");
     reopen.click();
     expect(reload).toHaveBeenCalledTimes(1);
@@ -305,6 +308,28 @@ describe("when LightCraft runs out of memory", () => {
     expect(shown).toEqual([]);
     expect(reload).not.toHaveBeenCalled();
   });
+});
+
+it("shows the message in the app's language, where the button does the same", async () => {
+  vi.useFakeTimers();
+  await setLocale("de");
+  try {
+    const { shown, fail, seconds, reload, openFile } = page();
+    await openFile();
+    await fail();
+    await seconds(5);
+    const [text, reopen] = shown[0]!.children;
+    expect(text!.textContent).toMatch(/^LightCraft reagiert nicht mehr\./);
+    reopen!.click();
+    await seconds(3);
+    expect(reload).not.toHaveBeenCalled();
+    expect(reopen!.textContent).toBe("Trotzdem erneut öffnen");
+    reopen!.click();
+    expect(reload).toHaveBeenCalledTimes(1);
+  } finally {
+    await setLocale("en");
+    vi.useRealTimers();
+  }
 });
 
 it("offers no LightCraft version that can't read the updated library", () => {
