@@ -18,8 +18,26 @@ afterEach(() => void vi.useRealTimers());
 const event = (type: string, fields: object) => Object.assign(new Event(type), fields);
 const later = (work: () => void) => void Promise.resolve().then(work);
 
+type FakeElement = EventTarget & {
+  tagName: string;
+  type: string;
+  disabled: boolean;
+  tabIndex: number;
+  textContent: string;
+  style: { cssText?: string };
+  children: FakeElement[];
+  attributes: Map<string, string>;
+  setAttribute: (name: string, value: string) => void;
+  append: (...nodes: FakeElement[]) => void;
+  focus: () => void;
+};
+
 // The few IndexedDB calls the guest makes, over a map that outlives the page.
-function database(disk: Map<string, Uint8Array>, full: () => boolean) {
+function database(
+  disk: Map<string, Uint8Array>,
+  full: () => boolean,
+  hang: () => boolean = () => false,
+) {
   const answer = (result: unknown) => {
     const request = Object.assign(new EventTarget(), { result });
     later(() => request.dispatchEvent(new Event("success")));
@@ -30,6 +48,7 @@ function database(disk: Map<string, Uint8Array>, full: () => boolean) {
     const work: (() => void)[] = [];
     later(() =>
       later(() => {
+        if (hang()) return;
         if (full()) return void done.dispatchEvent(new Event("abort"));
         for (const change of work) change();
         done.dispatchEvent(new Event("complete"));
@@ -52,7 +71,7 @@ function database(disk: Map<string, Uint8Array>, full: () => boolean) {
   return { open: () => answer({ transaction }) };
 }
 
-function open(disk = new Map<string, Uint8Array>(), full = () => false) {
+function open(disk = new Map<string, Uint8Array>(), full = () => false, hang = () => false) {
   const sent: { dirty?: boolean }[] = [];
   const keys: Record<string, unknown>[] = [];
   const parent = { postMessage: (message: object) => void sent.push(message) };
@@ -64,20 +83,67 @@ function open(disk = new Map<string, Uint8Array>(), full = () => false) {
     location: { reload: vi.fn() },
   });
   const listen = vi.spyOn(window, "addEventListener");
-  const element = () =>
-    Object.assign(new EventTarget(), { style: {}, setAttribute: () => undefined, append: vi.fn() });
-  const body = { append: vi.fn(), dispatchEvent: (key: Record<string, unknown>) => keys.push(key) };
+  const bodyChildren: FakeElement[] = [];
+  const body = {
+    children: bodyChildren,
+    append: vi.fn((...nodes: FakeElement[]) => {
+      bodyChildren.push(...nodes);
+    }),
+    dispatchEvent: (key: Record<string, unknown>) => keys.push(key),
+  };
   const edge = new EventTarget();
+  const documentState: {
+    body: typeof body;
+    documentElement: EventTarget;
+    activeElement: FakeElement | null;
+    createElement: (tag: string) => FakeElement;
+  } = {
+    body,
+    documentElement: edge,
+    activeElement: null,
+    createElement: (tag: string) => {
+      const upper = tag.toUpperCase();
+      let ownText = "";
+      const children: FakeElement[] = [];
+      const attributes = new Map<string, string>();
+      const node: FakeElement = Object.assign(new EventTarget(), {
+        tagName: upper,
+        type: upper === "BUTTON" ? "submit" : "",
+        disabled: false,
+        tabIndex: upper === "BUTTON" ? 0 : -1,
+        style: {},
+        children,
+        attributes,
+        setAttribute: (name: string, value: string) => void attributes.set(name, value),
+        append: (...nodes: FakeElement[]) => {
+          children.push(...nodes);
+        },
+        focus: () => {
+          if (!node.disabled) documentState.activeElement = node;
+        },
+        textContent: "",
+      });
+      Object.defineProperty(node, "textContent", {
+        enumerable: true,
+        get() {
+          return ownText + children.map((child) => child.textContent).join("");
+        },
+        set(value: string) {
+          if (documentState.activeElement && children.includes(documentState.activeElement)) {
+            documentState.activeElement = null;
+          }
+          children.length = 0;
+          ownText = value;
+        },
+      });
+      return node;
+    },
+  };
   const page: Record<string, unknown> = {
     window,
-    indexedDB: database(disk, full),
+    indexedDB: database(disk, full, hang),
     IDBKeyRange: { bound: (from: string, to: string) => ({ from, to }) },
-    document: {
-      body,
-      documentElement: edge,
-      activeElement: null,
-      createElement: element,
-    },
+    document: documentState,
     navigator: { platform: "MacIntel" },
     KeyboardEvent: function (type: string, fields: object) {
       return { type, ...fields };
@@ -110,7 +176,28 @@ function open(disk = new Map<string, Uint8Array>(), full = () => false) {
     for (const [type, listener] of listen.mock.calls)
       if (type === "pointerdown") (listener as (event: object) => void)({ isTrusted: true });
   };
-  return { notes, write, text, list, dirty, keys, body, disk, edge, window, click };
+  const crash = () =>
+    window.dispatchEvent(event("error", { error: new WebAssembly.RuntimeError("unreachable") }));
+  const reopenButton = () => {
+    const notice = bodyChildren.at(-1);
+    return notice?.children.find((child) => child.tagName === "BUTTON");
+  };
+  return {
+    notes,
+    write,
+    text,
+    list,
+    dirty,
+    keys,
+    body,
+    document: documentState,
+    disk,
+    edge,
+    window,
+    click,
+    crash,
+    reopenButton,
+  };
 }
 
 function start(disk?: Map<string, Uint8Array>) {
@@ -224,13 +311,101 @@ it("saves the words typed just before a click, which can stop NoteCraft", () => 
 });
 
 it("says once that NoteCraft stopped and offers to reopen it", () => {
-  const { window, body } = open();
+  const { window, body, crash, reopenButton } = open();
   window.dispatchEvent(event("error", { error: new Error("a picture did not load") }));
   expect(body.append).not.toHaveBeenCalled();
-  for (let times = 0; times < 2; times++)
-    window.dispatchEvent(event("error", { error: new WebAssembly.RuntimeError("unreachable") }));
+  for (let times = 0; times < 2; times++) crash();
   expect(body.append).toHaveBeenCalledOnce();
-  const notice = body.append.mock.calls[0]![0] as { append: ReturnType<typeof vi.fn> };
-  (notice.append.mock.calls[0]![0] as EventTarget).dispatchEvent(new Event("click"));
+  reopenButton()!.dispatchEvent(new Event("click"));
+  expect(window.location.reload).toHaveBeenCalledOnce();
+});
+
+it("says when NoteCraft stops before the last words are saved", () => {
+  const { notes, body, crash } = open();
+  notes.setUnsaved(true);
+  crash();
+  expect(body.children).toHaveLength(1);
+  expect(body.children[0]!.textContent).toContain("your last words weren't saved");
+});
+
+it("waits for a running write before reopening and ignores a double click", async () => {
+  const { write, window, disk, crash, reopenButton } = open();
+  write("notes/page.toml", "last words");
+  crash();
+  const button = reopenButton()!;
+  button.dispatchEvent(new Event("click"));
+  button.dispatchEvent(new Event("click"));
+  expect(window.location.reload).not.toHaveBeenCalled();
+  await vi.advanceTimersByTimeAsync(1);
+  expect(window.location.reload).toHaveBeenCalledOnce();
+  expect(new TextDecoder().decode(disk.get(root + "notes/page.toml"))).toBe("last words");
+});
+
+it("stays open with a reachable Reopen button when a running write fails", async () => {
+  const { write, window, body, document, crash, reopenButton } = open(new Map(), () => true);
+  write("notes/page.toml", "last words");
+  crash();
+  const button = reopenButton()!;
+  button.focus();
+  button.dispatchEvent(new Event("click"));
+  expect(window.location.reload).not.toHaveBeenCalled();
+  await vi.advanceTimersByTimeAsync(1);
+  expect(window.location.reload).not.toHaveBeenCalled();
+  expect(body.children).toHaveLength(1);
+  expect(body.children[0]!.textContent).toContain("your last words weren't saved");
+  expect(body.children[0]!.children).toContain(button);
+  expect(button.type).toBe("button");
+  expect(button.disabled).toBe(false);
+  expect(button.tabIndex).toBe(0);
+  expect(document.activeElement).toBe(button);
+  button.dispatchEvent(new Event("click"));
+  expect(window.location.reload).toHaveBeenCalledOnce();
+});
+
+it.each([
+  ["failure before a crash", true],
+  ["failure after a crash", false],
+])("keeps one notice with a reachable Reopen button on %s", async (_, failFirst) => {
+  const { write, window, body, crash, reopenButton } = open(new Map(), () => true);
+  write("notes/page.toml", "last words");
+  if (failFirst) {
+    await vi.advanceTimersByTimeAsync(1);
+    crash();
+  } else {
+    crash();
+    await vi.advanceTimersByTimeAsync(1);
+  }
+  expect(body.children).toHaveLength(1);
+  expect(body.children[0]!.textContent).toContain("your last words weren't saved");
+  const button = reopenButton()!;
+  expect(button.type).toBe("button");
+  expect(button.disabled).toBe(false);
+  expect(button.tabIndex).toBe(0);
+  button.dispatchEvent(new Event("click"));
+  expect(window.location.reload).toHaveBeenCalledOnce();
+});
+
+it("lets someone reopen anyway if a running write never finishes", async () => {
+  const { write, window, body, document, crash, reopenButton } = open(
+    new Map(),
+    () => false,
+    () => true,
+  );
+  write("notes/page.toml", "last words");
+  crash();
+  const button = reopenButton()!;
+  button.focus();
+  button.dispatchEvent(new Event("click"));
+  await vi.advanceTimersByTimeAsync(1_000);
+  button.dispatchEvent(new Event("click"));
+  expect(window.location.reload).not.toHaveBeenCalled();
+  await vi.advanceTimersByTimeAsync(4_000);
+  expect(window.location.reload).not.toHaveBeenCalled();
+  expect(body.children).toHaveLength(1);
+  expect(body.children[0]!.textContent).toContain("your last words may not be saved");
+  expect(body.children[0]!.children).toContain(button);
+  expect(button.disabled).toBe(false);
+  expect(document.activeElement).toBe(button);
+  button.dispatchEvent(new Event("click"));
   expect(window.location.reload).toHaveBeenCalledOnce();
 });

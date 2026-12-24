@@ -14,22 +14,41 @@ function installNoteFiles(origin: string) {
   const opening = settle(request);
   let unsaved = false;
   let pending = 0;
-  let failed = false;
-  const alert = (text: string) => {
-    const notice = document.createElement("p");
-    notice.setAttribute("role", "alert");
-    notice.textContent = text;
-    notice.style.cssText =
-      "position:fixed;inset:0 0 auto;z-index:1;margin:0;padding:10px 16px;background:#b3261e;color:#fff;font:14px system-ui";
-    document.body.append(notice);
+  let failures = 0;
+  let stopped = false;
+  let waiting = false;
+  let timedOut = false;
+  let waitTimer: number | undefined;
+  let finishReopen: (() => void) | undefined;
+  let notice: HTMLParagraphElement | undefined;
+  let message: HTMLSpanElement | undefined;
+  // Reuse one fixed notice and swap only its text span so later failures never cover Reopen or drop focus.
+  const showNotice = (text: string) => {
+    if (!notice || !message) {
+      notice = document.createElement("p");
+      notice.setAttribute("role", "alert");
+      notice.style.cssText =
+        "position:fixed;inset:0 0 auto;z-index:2147483647;margin:0;padding:10px 16px;background:#b3261e;color:#fff;font:14px system-ui";
+      message = document.createElement("span");
+      notice.append(message);
+      document.body.append(notice);
+    }
+    message.textContent = text;
     return notice;
   };
+  const stoppedText = () =>
+    unsaved || failures > 0
+      ? "NoteCraft stopped working and your last words weren't saved. Write them down before you reopen it."
+      : timedOut
+        ? "NoteCraft stopped working and your last words may not be saved. Write them down before you reopen it."
+        : "NoteCraft stopped working. Anything you type now is lost.";
   const fail = (error: unknown) => {
     // oxlint-disable-next-line effecttsgo/global-console -- Serialized guest code runs in an isolated browser frame without Effect.
     window.console.error("Could not save notes", error);
-    if (failed) return;
-    failed = true;
-    alert(
+    failures++;
+    if (stopped) return void showNotice(stoppedText());
+    if (failures > 1) return;
+    showNotice(
       "Your notes can't be saved right now. Copy them somewhere else before you close this tab.",
     );
   };
@@ -46,7 +65,7 @@ function installNoteFiles(origin: string) {
     } catch (error) {
       fail(error);
     } finally {
-      pending--;
+      if (--pending === 0) finishReopen?.();
     }
   };
 
@@ -85,13 +104,13 @@ function installNoteFiles(origin: string) {
   };
   // It ignores keys once the person clicks elsewhere, such as in the chat, so save on the way there.
   document.documentElement.addEventListener("pointerleave", () => {
-    if (unsaved) save();
+    if (!stopped && unsaved) save();
   });
   for (const type of ["keydown", "pointerdown", "pointermove"])
     window.addEventListener(
       type,
       (event) => {
-        if (!unsaved || !event.isTrusted) return;
+        if (stopped || !unsaved || !event.isTrusted) return;
         // A click can stop it, as File does, so the words typed just before have to go first.
         if (type === "pointerdown") save();
         saveWhenIdle();
@@ -100,16 +119,40 @@ function installNoteFiles(origin: string) {
     );
 
   // Once its code stops, the page still looks normal but takes no more input.
-  let stopped = false;
   window.addEventListener("error", (event) => {
     if (stopped || !(event.error instanceof WebAssembly.RuntimeError)) return;
     stopped = true;
+    window.clearTimeout(saving);
     const reopen = document.createElement("button");
+    reopen.type = "button";
     reopen.textContent = "Reopen NoteCraft";
     reopen.style.cssText =
       "margin-left:12px;padding:2px 10px;border:1px solid;border-radius:6px;background:none;color:inherit;font:inherit;cursor:pointer";
-    reopen.addEventListener("click", () => window.location.reload());
-    alert("NoteCraft stopped working. Anything you type now is lost.").append(reopen);
+    reopen.addEventListener("click", () => {
+      if (waiting) return;
+      if (!pending || timedOut) return window.location.reload();
+      // Let a running write finish before reopening, up to 5 seconds so a stuck write can't trap the page.
+      waiting = true;
+      reopen.textContent = "Saving…";
+      const before = failures;
+      finishReopen = () => {
+        window.clearTimeout(waitTimer);
+        waitTimer = undefined;
+        waiting = false;
+        finishReopen = undefined;
+        if (failures === before) return window.location.reload();
+        reopen.textContent = "Reopen NoteCraft";
+      };
+      waitTimer = window.setTimeout(() => {
+        waitTimer = undefined;
+        waiting = false;
+        finishReopen = undefined;
+        timedOut = true;
+        showNotice(stoppedText());
+        reopen.textContent = "Reopen anyway";
+      }, 5_000);
+    });
+    showNotice(stoppedText()).append(reopen);
   });
 
   // NoteCraft reinstalls its Welcome notebook at every start, over anything written in it. Its first
@@ -202,7 +245,7 @@ function installNoteFiles(origin: string) {
     if (event.source !== window.parent || event.origin !== origin) return;
     if (data?.channel !== "agent-native:dirty" || typeof data.syncId !== "number") return;
     window.parent.postMessage(
-      { channel: data.channel, syncId: data.syncId, dirty: unsaved || failed || pending > 0 },
+      { channel: data.channel, syncId: data.syncId, dirty: unsaved || failures > 0 || pending > 0 },
       origin,
     );
   });
