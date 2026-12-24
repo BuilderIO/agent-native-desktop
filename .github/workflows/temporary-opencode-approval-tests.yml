@@ -1,0 +1,62 @@
+# Temporary: runs the focused tests for one change. Delete with its branch.
+name: Temporary OpenCode approval tests
+on:
+  push:
+    branches: ["steve/opencode-get-approval-proof"]
+permissions:
+  contents: read
+jobs:
+  test:
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: "Before (main with the new tests)", ref: "HEAD~2", tests_only: "yes" }
+          - { name: "Commit 1", ref: "HEAD~2", tests_only: "no" }
+          - { name: "Commit 2", ref: "HEAD~1", tests_only: "no" }
+    steps:
+      - name: Check out
+        run: |
+          git clone --no-checkout --filter=blob:none "https://github.com/${{ github.repository }}.git" src
+          cd src
+          git sparse-checkout init --no-cone
+          git sparse-checkout set '/*' '!/.repos/'
+          git fetch origin "${{ github.sha }}"
+          target=$(git rev-parse "${{ github.sha }}$(echo '${{ matrix.ref }}' | sed 's/HEAD//')")
+          if [ "${{ matrix.tests_only }}" = yes ]; then
+            git checkout --detach "$target~1"
+            git checkout "$target" -- packages/provider-opencode/src/server/adapter.test.ts apps/server/src/agentNativeApps/storeSearch.test.ts
+          else
+            git checkout --detach "$target"
+          fi
+          git log --oneline -1
+          git status --short
+      - uses: actions/setup-node@v6
+        with:
+          node-version-file: src/package.json
+      - name: Install
+        working-directory: src
+        env:
+          ELECTRON_SKIP_BINARY_DOWNLOAD: "1"
+        run: |
+          corepack enable
+          corepack prepare "$(node -p "require('./package.json').packageManager")" --activate
+          pnpm install --frozen-lockfile --ignore-scripts
+          node agent-native/sync-mods.ts
+      - name: OpenCode tests
+        if: always()
+        working-directory: src/packages/provider-opencode
+        run: pnpm exec vp test run --config ../../vite.config.ts --dir .
+      - name: Store wording tests
+        if: always()
+        working-directory: src/apps/server
+        run: pnpm exec vp test run src/agentNativeApps/storeSearch.test.ts
+      - name: Types, lint and format
+        if: always() && matrix.tests_only == 'no'
+        working-directory: src
+        run: |
+          pnpm exec effect-tsgo vp check --no-fmt --no-lint packages/provider-opencode
+          pnpm exec vp check packages/provider-opencode packages/provider-core/src/server/ProviderHost.ts apps/server/src/agentNativeApps apps/server/src/provider/ProviderHostLive.ts
