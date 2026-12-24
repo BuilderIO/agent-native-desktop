@@ -58,6 +58,21 @@ export const OPENCODE_T3_TOOL_PREFIX = `${OPENCODE_T3_MCP_SERVER}_`;
  * `ownTool` is the tool's name without its server, only when Agent-Native's server clearly owns
  * it. Another server's tool can have the same full name, so it never gets our words.
  */
+/**
+ * True while a question about one of our tools cannot say yet what the call is for. Nobody should
+ * allow that. OpenCode asks with "*" and reports the arguments right after.
+ */
+export const awaitsArguments = (
+  patterns: readonly string[],
+  ownTool: string | undefined,
+  summary: string | undefined,
+) => ownTool !== undefined && summary === undefined && patterns.length === 1 && patterns[0] === "*";
+
+export const DECLINE_ONLY = [
+  { decision: "cancel", label: "Cancel" },
+  { decision: "decline", label: "Decline" },
+] as const;
+
 export function openCodePermissionPrompt(
   action: string,
   patterns: readonly string[],

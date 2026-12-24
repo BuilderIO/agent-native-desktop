@@ -969,11 +969,16 @@ const EARLY_QUESTIONS = new Map([
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
-const isWord = (value: unknown): value is string =>
-  typeof value === "string" && /^[a-z][\w-]{0,39}$/i.test(value);
+// Any other word could be something private.
+const OPERATIONS: ReadonlySet<unknown> = new Set(
+  (
+    "get list read search status check open close focus preview create add update edit set rename " +
+    "move copy restore install send reply forward share publish invite accept decline delete remove trash archive cancel uninstall"
+  ).split(" "),
+);
 
-/** A tool's own name, what it is told to do and to how many things. Never what someone wrote. */
-export function plainCall(tool: string, input: unknown): string {
+/** A tool's own name and what it is told to do. Never what someone wrote. */
+function plainCall(tool: string, input: unknown): string {
   const call = isRecord(input) ? input : {};
   const connected = tool === "agent_native_app_call";
   const args = !connected ? call : isRecord(call.arguments) ? call.arguments : {};
@@ -992,11 +997,10 @@ export function plainCall(tool: string, input: unknown): string {
       isRecord(args.operation) ? args.operation.type : undefined,
       args.action,
       connected ? args.type : undefined,
-    ].filter(isWord),
+    ].filter((operation) => OPERATIONS.has(operation)),
   );
   const operation = [...operations].join(", ");
-  const count = Math.max(0, ...Object.values(args).map((v) => (Array.isArray(v) ? v.length : 0)));
-  return `${app}${name}${operation ? `: ${operation}` : ""}${count > 1 ? ` (${count})` : ""}`;
+  return `${app}${name}${operation ? `: ${operation}` : ""}`;
 }
 
 function callQuestion(tool: string, input: unknown, names: CallNames): string {

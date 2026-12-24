@@ -2898,6 +2898,79 @@ it.layer(testLayer)("OpenCode2 adapter", (it) => {
       }),
   );
 
+  it.effect("allows a call to one of our tools only once the question names what it is for", () =>
+    Effect.gen(function* () {
+      const mcp = yield* McpProviderSessions.McpProviderSessions;
+      yield* Effect.addFinalizer(() => mcp.clear(threadId));
+      yield* setMcpSession(mcp);
+      const server = "t3-code-c26f2f1fb6fbbcc2";
+      const name = `${server}_app_remove_mod`;
+      const ask = (id: string) => [
+        ev("session.tool.input.started", { ...toolOf(SESSION, `call_${id}`), name }),
+        ev("permission.asked", {
+          id: `per_${id}`,
+          sessionID: SESSION,
+          action: name,
+          resources: ["*"],
+          save: ["*"],
+          source: { type: "tool", messageID: "msg_assistant", id: `call_${id}` },
+        }),
+      ];
+      const input = { app: "photocraft", mods: ["one"] };
+      const { harness, thread } = yield* openResumed([
+        out("mcp.add", "<any>"),
+        reply("mcp.add", null),
+        ...promptSeq(),
+        ...ask("early"),
+        ...ask("known"),
+        ev("session.tool.called", {
+          ...toolOf(SESSION, "call_known"),
+          name,
+          input,
+          executed: false,
+        }),
+        ...permReply("per_early", SESSION, "reject"),
+        ...permReply("per_known"),
+        execOk(),
+        ...req("mcp.remove", { server, "location[directory]": WORK }),
+      ]);
+      const started = yield* thread.startTurn("hi").pipe(Effect.forkScoped);
+      yield* TestClock.adjust("250 millis");
+      const turn = yield* Fiber.join(started);
+      const early = yield* turn.awaitRequest();
+      const known = yield* turn.awaitRequest((request) => request.id !== early.id);
+      yield* harness.awaitEventOf(
+        "turn_item.updated",
+        ({ turnItem }) =>
+          turnItem.type === "approval_request" && turnItem.prompt?.includes("photocraft") === true,
+      );
+      const questions = harness
+        .events()
+        .flatMap((event) =>
+          event.type === "turn_item.updated" && event.turnItem.type === "approval_request"
+            ? [
+                [
+                  event.turnItem.prompt?.split("\n")[0],
+                  event.turnItem.options?.map(({ decision }) => decision).join(" "),
+                ],
+              ]
+            : [],
+        );
+      assert.deepEqual(questions, [
+        ["Remove a mod", "cancel decline"],
+        ["Remove a mod", "cancel decline"],
+        ["Remove 1 mod from Photocraft", "cancel decline acceptForSession accept"],
+      ]);
+      for (const decision of ["accept", "acceptForSession"] as const) {
+        const refused = yield* turn.respond({ requestId: early.id, decision }).pipe(Effect.result);
+        assert.equal(refused._tag, "Failure");
+      }
+      yield* turn.respond({ requestId: early.id, decision: "cancel" });
+      yield* turn.respond({ requestId: known.id, decision: "accept" });
+      assert.equal((yield* turn.awaitTerminal()).status, "completed");
+    }),
+  );
+
   it.effect(
     "re-registers T3 MCP each turn, drops instructions on failure, and names servers within limits",
     () =>

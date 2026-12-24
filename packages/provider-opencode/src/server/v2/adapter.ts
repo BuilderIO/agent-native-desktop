@@ -110,6 +110,8 @@ import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter"
 import { turnScopedSelectionTransition } from "@t3tools/provider-core/server/selectionTransition";
 import { OPENCODE_PROVIDER, openCodePermissionRequestKind } from "../adapter.ts";
 import {
+  awaitsArguments,
+  DECLINE_ONLY,
   openCodePermissionPrompt,
   ownCallQuestion,
   openCodeCodeModeHtmlRenders,
@@ -164,7 +166,13 @@ interface ActiveTurn {
   closingText: OpenBlock | undefined;
   readonly tools: Map<
     string,
-    { readonly name: string; input: Record<string, unknown>; canBackground?: boolean }
+    {
+      readonly name: string;
+      input: Record<string, unknown>;
+      /** Its arguments are final. */
+      called?: boolean;
+      canBackground?: boolean;
+    }
   >;
   readonly startedAt: Map<string, DateTime.Utc>;
   readonly ordinals: Map<string, number>;
@@ -341,11 +349,13 @@ type NativeForm = EventOf<"form.created">["data"]["form"];
 
 interface PendingRequest {
   readonly request: OrchestrationV2RuntimeRequest;
-  readonly item: OrchestrationV2TurnItem;
+  item: OrchestrationV2TurnItem;
   readonly node: OrchestrationV2ExecutionNode;
   readonly state: ThreadState;
   readonly turn: ActiveTurn;
   readonly sessionId: string;
+  /** Set until the call it is about reports its arguments. Until then only Decline works. */
+  awaiting?: Permission.Request | undefined;
   answering: boolean;
   readonly native:
     | {
@@ -2855,6 +2865,7 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
               OrchestrationV2TurnItem,
               { type: "approval_request" }
             >["options"];
+            readonly awaiting?: Permission.Request | undefined;
           }
         | {
             readonly type: "user_input_request";
@@ -2940,6 +2951,7 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
         state,
         turn,
         sessionId,
+        awaiting: body.type === "approval_request" ? body.awaiting : undefined,
         answering: false,
         native,
       });
@@ -2955,48 +2967,55 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
       yield* setSessionStatus("waiting", null);
     });
 
-    const onPermissionAsked = Effect.fnUntraced(function* (data: Permission.Request) {
+    const permissionQuestion = (data: Permission.Request) => {
       const asking = threads.get(data.sessionID);
-      const turn = asking?.active;
       // Each thread registers our server under a name of its own.
       const server = asking && rootOf(asking).mcp?.name;
       const ownTool =
         server && data.action.startsWith(`${server}_`)
           ? data.action.slice(server.length + 1)
           : undefined;
-      const tool = data.source === undefined ? undefined : turn?.tools.get(data.source.id);
+      const tool =
+        data.source === undefined ? undefined : asking?.active?.tools.get(data.source.id);
+      const summary =
+        ownTool && tool?.called && tool.name === data.action
+          ? ownCallQuestion(ownTool, tool.input, host.describeStoreCall)
+          : undefined;
       const save = data.save ?? [];
-      yield* showRequest(
+      const awaiting = awaitsArguments(data.resources, ownTool, summary);
+      return {
+        prompt: openCodePermissionPrompt(data.action, data.resources, ownTool, summary),
+        requestKind: openCodePermissionRequestKind(data.action, tool?.name),
+        awaiting: awaiting ? data : undefined,
+        options: awaiting
+          ? DECLINE_ONLY
+          : [
+              ...DECLINE_ONLY,
+              ...(save.length > 0
+                ? [
+                    {
+                      decision: "acceptForSession" as const,
+                      label: sessionGrantLabel(data.action, save),
+                    },
+                  ]
+                : []),
+              { decision: "accept" as const, label: "Approve" },
+            ],
+      };
+    };
+
+    const onPermissionAsked = (data: Permission.Request) =>
+      showRequest(
         data.sessionID,
-        { type: "permission", id: data.id, action: data.action, resources: data.resources, save },
         {
-          type: "approval_request",
-          requestKind: openCodePermissionRequestKind(data.action, tool?.name),
-          prompt: openCodePermissionPrompt(
-            data.action,
-            data.resources,
-            ownTool,
-            // Empty until the call reports its arguments.
-            ownTool && tool?.name === data.action && Object.keys(tool.input).length > 0
-              ? ownCallQuestion(ownTool, tool.input, host.describeStoreCall)
-              : undefined,
-          ),
-          options: [
-            { decision: "cancel", label: "Cancel" },
-            { decision: "decline", label: "Decline" },
-            ...(save.length > 0
-              ? [
-                  {
-                    decision: "acceptForSession" as const,
-                    label: sessionGrantLabel(data.action, save),
-                  },
-                ]
-              : []),
-            { decision: "accept", label: "Approve" },
-          ],
+          type: "permission",
+          id: data.id,
+          action: data.action,
+          resources: data.resources,
+          save: data.save ?? [],
         },
+        { type: "approval_request", ...permissionQuestion(data) },
       );
-    });
 
     const onFormCreated = Effect.fnUntraced(function* (form: NativeForm) {
       const target = requestTurn(form.sessionID);
@@ -3154,7 +3173,24 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
           const tool = turn.tools.get(event.data.id);
           if (tool !== undefined) {
             tool.input = event.data.input;
+            tool.called = true;
             tool.canBackground = tool.name === "shell" && tool.input["background"] !== true;
+            for (const entry of pending.values()) {
+              const { awaiting, item } = entry;
+              if (awaiting?.source?.id !== event.data.id || item.type !== "approval_request")
+                continue;
+              const question = permissionQuestion(awaiting);
+              if (question.awaiting) continue;
+              entry.awaiting = undefined;
+              entry.item = {
+                ...item,
+                prompt: question.prompt,
+                options: question.options,
+                updatedAt: yield* DateTime.now,
+              };
+              if (!entry.answering)
+                yield* emit({ type: "turn_item.updated", driver, turnItem: entry.item });
+            }
           }
           return yield* emitTool(state, turn, event.data.id, "running");
         }
@@ -6037,6 +6073,12 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
             return yield* new ProviderAdapter.ProviderAdapterProtocolError({
               driver,
               detail: `OpenCode approval request ${requestInput.requestId} requires a decision`,
+            });
+          }
+          if (entry.awaiting !== undefined && decision !== "decline" && decision !== "cancel") {
+            return yield* new ProviderAdapter.ProviderAdapterProtocolError({
+              driver,
+              detail: `OpenCode request ${requestInput.requestId} does not say yet what it is for`,
             });
           }
           entry.answering = true;

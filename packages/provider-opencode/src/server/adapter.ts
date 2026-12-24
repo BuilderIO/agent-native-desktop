@@ -95,6 +95,8 @@ import {
   subagentThreadTitle,
 } from "@t3tools/provider-core/server/subagentProjection";
 import {
+  awaitsArguments,
+  DECLINE_ONLY,
   openCodePermissionPrompt,
   ownCallQuestion,
   openCodeCommandFailed,
@@ -596,6 +598,13 @@ interface PendingOpenCodeRequest {
   permissionSummary?: string | undefined;
   readonly question?: QuestionRequest;
 }
+
+const requestAwaitsArguments = ({
+  permission,
+  ownTool,
+  permissionSummary,
+}: PendingOpenCodeRequest) =>
+  permission !== undefined && awaitsArguments(permission.patterns, ownTool, permissionSummary);
 
 export interface OpenCodeAdapterOptions {
   readonly instanceId: ProviderInstanceId;
@@ -2395,6 +2404,7 @@ export const makeOpenCodeAdapter = Effect.fn("makeOpenCodeAdapter")(function* (
               pending.ownTool,
               pending.permissionSummary,
             ),
+            ...(requestAwaitsArguments(pending) && { options: DECLINE_ONLY }),
           };
         };
 
@@ -5482,6 +5492,15 @@ export const makeOpenCodeAdapter = Effect.fn("makeOpenCodeAdapter")(function* (
               if (requestInput.decision === undefined) {
                 return yield* protocolError(
                   `OpenCode approval request ${requestInput.requestId} requires a decision`,
+                );
+              }
+              if (
+                requestAwaitsArguments(pending) &&
+                requestInput.decision !== "decline" &&
+                requestInput.decision !== "cancel"
+              ) {
+                return yield* protocolError(
+                  `OpenCode request ${requestInput.requestId} does not say yet what it is for`,
                 );
               }
               pending.awaitingCall = false;
