@@ -1872,6 +1872,49 @@ it("does not copy a finished sibling's reason to an item that never settled", as
   }
 });
 
+it("repeats a failed Roll back instead of the Get whose repair failed before it", async () => {
+  const mod = row("squoosh", "undo-after-repair");
+  const job = modJobStore.begin([mod.id], [mod])!;
+  modJobStore.patch(job.id, (saved) => ({
+    ...saved,
+    status: "failed",
+    thread: { environmentId: "local", threadId: "repair" },
+    repairMessageId: "message",
+    repairRequestId: "request",
+  }));
+  let reject = true;
+  source.mockReset().mockImplementation(async ({ action }: { action: string }) => {
+    if (action === "reviewedRetry" && reject) throw new Error("ipc closed");
+    return {
+      reviewedStatus: {
+        busy: false,
+        canRetry: true,
+        items: [{ ...mod, phase: "failed", operation: "undo", failure: { kind: "unknown" } }],
+      },
+    };
+  });
+  attachChat.mockClear();
+  vi.stubGlobal("window", new EventTarget());
+  try {
+    const { useReviewedMods: snapshot } = await import("./useReviewedMods");
+    const { hasGet } = await import("./reviewedGetQueue");
+    await snapshot().refresh();
+    expect(hasGet(mod.id)).toBe(true);
+    await snapshot().retry(mod.id);
+    reject = false;
+    await snapshot().retry(mod.id);
+    const sent = source.mock.calls.map(([call]) => call).filter((c) => c.action !== "reviewedList");
+    expect(sent).toEqual([
+      expect.objectContaining({ action: "reviewedRetry", ids: [mod.id] }),
+      expect.objectContaining({ action: "reviewedRetry", ids: [mod.id] }),
+    ]);
+    expect(modJobStore.get(job.id)?.status).toBe("failed");
+    expect(attachChat).not.toHaveBeenCalled();
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
 it("reports a rejected single-mod request as unknown once the host gave no reason", async () => {
   const mod = row("excalidraw", "ipc-alone");
   modJobStore.begin([mod.id], [mod]);
