@@ -8,6 +8,7 @@ import {
   hidesCallText,
   readMailNotice,
   ownToolQuestion,
+  ownToolSummary,
   questionDetails,
   splitApprovalSummaryDetail,
   summarizeAgentNativeToolCall,
@@ -560,6 +561,20 @@ describe("summarizeAgentNativeToolCall and splitApprovalSummaryDetail", () => {
     // Before a call reports its arguments, nobody knows what else it holds.
     expect(ownToolQuestion("agent_native_app_open")).toBe("agent_native_app_open");
     expect(ownToolQuestion("app_remove_mod")).toBe("Remove a mod");
+  });
+
+  it("says the same for every provider, and never leaves an argument out", () => {
+    for (const [tool, input, words] of [
+      ["app_remove_mod", { app: "mail", mods: ["one"] }, "Remove 1 mod from Mail"],
+      ["app_remove_mod", { app: "mail", mods: ["one"], extra: true }, "app_remove_mod"],
+      ["agent_native_app_get", { app: "mail", action: "get" }, "Install Mail"],
+      ["agent_native_app_get", { query: "private words" }, "agent_native_app_get"],
+      ["agent_native_app_pin_to_dock", { query: "private words" }, "agent_native_app_pin_to_dock"],
+      ["agent_native_set_canvas_background", {}, "Change the canvas background in the open app."],
+      ["t3_thread_send", { message: "private words" }, "t3_thread_send"],
+    ] as const)
+      expect(ownToolSummary(tool, input)).toBe(words);
+    expect(ownToolSummary("app_remove_mod", {}, () => "Remove Layout\n\n{}")).toBe("Remove Layout");
   });
 
   it("keeps what someone wrote out of the question and shortens it in the details", () => {

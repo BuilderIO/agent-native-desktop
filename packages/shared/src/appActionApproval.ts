@@ -828,20 +828,9 @@ export function summarizeAgentNativeToolCall(toolName: string, input: unknown): 
       return described?.title ?? null;
     }
     case "agent_native_app_open":
-      return callQuestion(canonical, record, plainNames);
     case "agent_native_app_pin_to_dock":
-    case "agent_native_app_get": {
-      const app =
-        typeof record.query === "string" && record.query.trim()
-          ? shortText(record.query, 60)
-          : typeof record.app === "string" && record.app.trim()
-            ? shortText(record.app, 60)
-            : "";
-      if (canonical === "agent_native_app_pin_to_dock")
-        return `Pin ${app || "an app"} to the Dock.`;
-      const action = record.action === "open" ? "Open" : "Install";
-      return app ? `${action} ${app}.` : `${action} an app.`;
-    }
+    case "agent_native_app_get":
+      return callQuestion(canonical, record, plainNames);
     case "agent_native_app_import_github": {
       const repo =
         typeof record.repo === "string" && record.repo.trim()
@@ -1051,6 +1040,18 @@ export function ownToolQuestion(tool: string, input?: unknown, names = plainName
   const question = callQuestion(tool, input, names);
   const details = isRecord(input) && SHOWN_ARGUMENTS.test(tool) ? questionDetails(input) : "{}";
   return details === "{}" ? question : `${question}\n\n${details}`;
+}
+
+/**
+ * One line for providers that show a call's arguments in their own way. `question` is
+ * `ownToolQuestion`, or the same with better names.
+ */
+export function ownToolSummary(
+  tool: string,
+  input: unknown,
+  question: (tool: string, input: unknown) => string = ownToolQuestion,
+): string {
+  return summarizeAgentNativeToolCall(tool, input) ?? question(tool, input).split("\n\n")[0]!;
 }
 
 export interface ApprovalSummaryDetail {

@@ -1844,6 +1844,50 @@ describe("ClaudeAdapter approvals, permissions, settings restrictions & plan mod
     }).pipe(Effect.provide(layerAdapterTest)),
   );
 
+  it.effect("says what a call to one of our own tools does, not only its name", () =>
+    Effect.gen(function* () {
+      const runtimePolicy = {
+        runtimeMode: "approval-required",
+        interactionMode: "default",
+      } as const;
+      const h = yield* makeClaudeHarness({ runtimePolicy });
+      yield* h.startTurn("Tidy up.", { runtimePolicy });
+      const remove = { app: "photocraft", mods: ["darkroom-layout", "other"] };
+      const reply = { app: "mail", navigate: { compose: "reply", body: "private words" } };
+      const seen: string[] = [];
+      for (const [toolName, toolInput, summary] of [
+        ["mcp__t3-code__app_remove_mod", remove, /^Remove .+ from PhotoCraft$/],
+        ["mcp__t3-code__agent_native_app_open", reply, /^agent_native_app_open$/],
+        [
+          "mcp__t3-code__agent_native_app_get",
+          { app: "zen", query: "words" },
+          /^agent_native_app_get$/,
+        ],
+        // Another server's tool keeps Claude's own words.
+        ["mcp__docs__app_remove_mod", remove, /^Claude wants to use a tool$/],
+      ] as const) {
+        yield* h.claude
+          .requestToolPermission({
+            toolName,
+            toolInput,
+            toolUseID: `tool-${seen.length}`,
+            description: "Claude wants to use a tool",
+          })
+          .pipe(Effect.forkScoped);
+        const request = yield* h.harness.awaitRequest((req) => !seen.includes(req.id));
+        seen.push(request.id);
+        const { turnItem } = yield* h.harness.awaitEventOf(
+          "turn_item.updated",
+          (event) =>
+            event.turnItem.type === "approval_request" && event.turnItem.requestId === request.id,
+        );
+        const prompt = turnItem.type === "approval_request" ? (turnItem.prompt ?? "") : "";
+        assert.match(prompt.split("\n")[0]!, summary);
+        assert.equal(prompt.includes(JSON.stringify(toolInput)), toolName.includes("t3-code"));
+      }
+    }).pipe(Effect.provide(layerAdapterTest)),
+  );
+
   it.effect(
     "handles full-access safety checks, AskUserQuestion, ExitPlanMode, and SDK resume dialog",
     () =>
