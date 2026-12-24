@@ -2,6 +2,7 @@
 import type { EditorSourceSpec } from "@agent-native/shell/editorSources";
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
+import { privateSocketDirectory } from "./LocalWebApp.ts";
 
 export interface OpenDawBuild {
   readonly workspace: string;
@@ -45,16 +46,27 @@ export async function buildOpenDaw({
     ? options
     : `${options} --max-old-space-size=4096`.trim();
   // Turbo's strict environment drops the host's private Cargo and rustup paths.
-  await run(
-    spec,
-    workspace,
-    "npm",
-    ["run", "build", "--", "--filter=@opendaw/app-studio", "--env-mode=loose"],
-    {
-      env: { ...env, NPM_CONFIG_NODE_OPTIONS: undefined, npm_config_node_options: nodeOptions },
-      timeout: 1_800_000,
-    },
-  );
+  // tsx opens a socket in TMPDIR. Under a long home folder its path passes the macOS limit.
+  const { folder: temp } = await privateSocketDirectory();
+  try {
+    await run(
+      spec,
+      workspace,
+      "npm",
+      ["run", "build", "--", "--filter=@opendaw/app-studio", "--env-mode=loose"],
+      {
+        env: {
+          ...env,
+          TMPDIR: temp,
+          NPM_CONFIG_NODE_OPTIONS: undefined,
+          npm_config_node_options: nodeOptions,
+        },
+        timeout: 1_800_000,
+      },
+    );
+  } finally {
+    await NodeFSP.rm(temp, { recursive: true, force: true });
+  }
 
   const dist = NodePath.join(webDir, "dist");
   if (!(await NodeFSP.lstat(dist)).isDirectory()) throw new Error("Missing openDAW studio.");
