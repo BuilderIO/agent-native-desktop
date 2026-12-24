@@ -1239,6 +1239,38 @@ function queuedRunModelSelection(
     : run.modelSelection;
 }
 
+type AgentSender = Pick<
+  OrchestrationV2ConversationMessage,
+  "createdBy" | "linkedSender" | "senderThreadId"
+>;
+
+/** One agent's messages must reach the thread in the order it sent them. */
+function isSameAgentSender(left: AgentSender, right: AgentSender): boolean {
+  if (left.createdBy !== "agent" || right.createdBy !== "agent") return false;
+  if (left.linkedSender !== undefined) {
+    return (
+      right.linkedSender?.environmentId === left.linkedSender.environmentId &&
+      right.linkedSender.threadId === left.linkedSender.threadId
+    );
+  }
+  return right.linkedSender === undefined && right.senderThreadId === left.senderThreadId;
+}
+
+/** A queued message an agent sent without asking for a separate turn. */
+function isQueuedAgentAutoSend(
+  run: OrchestrationV2Run,
+  message: OrchestrationV2ConversationMessage | undefined,
+): message is OrchestrationV2ConversationMessage {
+  return (
+    run.explicitQueue !== true &&
+    message?.createdBy === "agent" &&
+    message.creationSource === "mcp" &&
+    message.scheduledTaskId === undefined &&
+    message.notification === undefined &&
+    message.delegatedCompletion === undefined
+  );
+}
+
 /** The selection the thread will be on once every queued run has started. */
 function queueTailModelSelection(
   projection: Pick<OrchestrationV2ThreadProjection, "thread" | "runs" | "messages">,
@@ -8694,21 +8726,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             queuedRuns.map((run) => run.userMessageId),
           )
           .pipe(mapDispatchError(command));
-        if (
-          [...queuedMessages.values()].some((message) => {
-            if (message.createdBy !== "agent") return false;
-            if (command.linkedSender !== undefined) {
-              return (
-                message.linkedSender?.environmentId === command.linkedSender.environmentId &&
-                message.linkedSender.threadId === command.linkedSender.threadId
-              );
-            }
-            return (
-              message.linkedSender === undefined &&
-              message.senderThreadId === command.senderThreadId
-            );
-          })
-        ) {
+        if ([...queuedMessages.values()].some((message) => isSameAgentSender(command, message))) {
           dispatchMode = { type: "queue_after_active" };
         }
       }
@@ -19634,18 +19652,78 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
                 candidate.activeAttemptId === turn.runAttemptId && candidate.status === "running",
             );
             if (run === undefined) return;
-            const pending = projection.runs
-              .filter(
-                (queued) => queued.status === "queued" && queued.steerWhenReadyRunId === run.id,
-              )
+            const queuedRuns = projection.runs
+              .filter((queued) => queued.status === "queued")
               .toSorted(
                 (left, right) =>
                   (left.queuePosition ?? left.ordinal) - (right.queuePosition ?? right.ordinal),
               );
+            const isParked = (queued: OrchestrationV2Run) => queued.steerWhenReadyRunId === run.id;
+            const records = queuedRuns.some(
+              (queued) => !isParked(queued) && queued.explicitQueue !== true,
+            )
+              ? yield* projectionStore.getThreadRecords(
+                  threadId,
+                  [
+                    "runs",
+                    "messages",
+                    "attempts",
+                    "providerTurns",
+                    "providerThreads",
+                    "providerSessions",
+                    "runtimeRequests",
+                  ],
+                  {
+                    runStatuses: ["queued", "running"],
+                    messageIds: [run.userMessageId, ...queuedRuns.map((row) => row.userMessageId)],
+                    ...(turn.runAttemptId === null ? {} : { attemptIds: [turn.runAttemptId] }),
+                    runningProviderTurnsOnly: true,
+                    runtimeRequestStatuses: ["pending"],
+                  },
+                )
+              : undefined;
+            // An agent's auto send can queue in a gap between turns, or behind its own earlier
+            // message. It joins whichever turn runs next, not only the one it was sent to.
+            const pending = queuedRuns
+              .map((queued) => {
+                const message = records?.messages.find((row) => row.id === queued.userMessageId);
+                return {
+                  queued,
+                  autoSend:
+                    !isParked(queued) && isQueuedAgentAutoSend(queued, message)
+                      ? message
+                      : undefined,
+                };
+              })
+              .filter(({ queued, autoSend }) => isParked(queued) || autoSend !== undefined);
             if (pending.length === 0 && turn.runAttemptId !== null)
               checkedSteers.set(threadId, turn.runAttemptId);
-            for (const queued of pending) {
-              yield* dispatchWithReceiptEffect({
+            const stillQueued: Array<OrchestrationV2ConversationMessage> = [];
+            for (const { queued, autoSend } of pending) {
+              // Checked before dispatch: a refused command id stays refused for the whole turn,
+              // while an approval, a held queue or a model switch can clear during it.
+              if (
+                autoSend !== undefined &&
+                (records === undefined ||
+                  stillQueued.some((earlier) => isSameAgentSender(earlier, autoSend)) ||
+                  !unattendedSteerAllowed(
+                    records,
+                    run.id,
+                    queuedRunModelSelection(records, queued),
+                    autoSend.attachments.length > 0,
+                  ) ||
+                  // Its own turn would run in the thread's modes, so it never joins a broader one.
+                  exceededDispatchModeLimit(
+                    records.thread,
+                    turnStartedModes(records.attempts, run),
+                  ) !== undefined ||
+                  // A turn that declined the message would decline it again.
+                  Option.isSome(yield* effectOutbox.firstSteer(threadId, autoSend.id, turn.id)))
+              ) {
+                stillQueued.push(autoSend);
+                continue;
+              }
+              const delivered = yield* dispatchWithReceiptEffect({
                 type: "queued-message.promote-to-steer",
                 commandId: CommandId.make(
                   `command:deferred-steer:${queued.id}:${run.id}:${turn.runAttemptId}`,
@@ -19653,15 +19731,21 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
                 threadId,
                 queuedRunId: queued.id,
                 targetRunId: run.id,
+                ...(autoSend === undefined ? {} : { unattended: true }),
               }).pipe(
+                Effect.as(true),
+                Effect.catchTags({
+                  OrchestratorCommandPreviouslyRejectedError: () => Effect.succeed(false),
+                }),
                 Effect.catchCause((cause) =>
                   Effect.logWarning("Failed to deliver a deferred steer", {
                     threadId,
                     runId: queued.id,
                     cause,
-                  }),
+                  }).pipe(Effect.as(false)),
                 ),
               );
+              if (!delivered && autoSend !== undefined) stillQueued.push(autoSend);
             }
           },
           (effect, stored) => threadDispatch.withLock(stored.event.threadId, effect),
