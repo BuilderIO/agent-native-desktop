@@ -75,7 +75,23 @@ visiting hosted web without an authenticated connection does not count as produc
   city. [`AnalyticsService`](../../apps/server/src/telemetry/AnalyticsService.ts) now does this
   for that event at every sink: a random v4 ID, the UTC day as its time, no app version, `$ip`
   overwritten and `$geoip_disable` for PostHog, and a send of its own after a random 5 minutes to
-  2 hours. It waits in memory only, so quitting the app or a failed send loses it.
+  2 hours. A failed send loses it.
+  - While it waits it is saved, so quitting does not lose it. It is saved once `nextStep` is
+    known, up to 30 minutes after the follow-up. A shutdown during that wait finishes it with the
+    label it has by then, or the one a full wait gives (`stopped`, `moved_on` or `other`), checks
+    usage data again and saves it. All waiting signals share 250 ms for that; the rest are lost,
+    as they are in a crash.
+    [`WaitingSignals`](../../apps/server/src/telemetry/WaitingSignals.ts) writes one file per
+    signal in `userdata/follow-up-signals`. The file holds the random ID, the UTC day and the
+    signal's fields, and nothing else. Its name is random and its modification time is set to
+    the day; the file system still records when it was created. The next start picks a new
+    random delay. At most 64 wait. Files older than 7 days, damaged files and extras are
+    deleted unsent.
+  - It is sent at most once. The file is removed, and the folder synced, before the send, so a
+    crash or a second server on the same folder loses it rather than repeating it.
+  - Usage data off deletes the folder: within one background check while running, and at the
+    next start when it was turned off while the app was closed. A start that is still waiting
+    for the desktop shell's answer keeps the files. Nothing is saved while usage data is off.
   - There is no app version because each team build has its own number, and a coarser label such
     as the week of the build would still single out an install that lags behind. Compare before
     and after a fix by day, or by `modelVersion` for a model change.
@@ -145,13 +161,28 @@ visiting hosted web without an authenticated connection does not count as produc
   [PrecisionShadowReview](../../apps/server/src/telemetry/PrecisionShadowReview.ts) checks the
   existing usage analytics setting before reading conversation text, scoring and reporting.
   It keeps bounded, in-memory run markers without text. On an immediate human follow-up it
-  checks the prior run in the background for a completed file edit. It scores eligible English
-  exchanges locally, retains no transcripts, and never changes chat or raises alerts.
+  checks the prior run in the background for a completed file edit, or for a completed change in a
+  Store app and no file edit. It scores eligible English exchanges locally, retains no transcripts,
+  and never changes chat or raises alerts.
+  A run with a failed command, tool call or file edit now counts too, when the run finished
+  normally, at least one real edit (or, for `app_action`, one real app change) went through, and
+  the final reply came after the last of them and after the last failed edit or app call. A
+  stopped, cancelled, interrupted or unfinished step, a refused or unapproved one, a failed
+  approval and a failure whose result reads as a refusal still rule the run out:
+  when a refusal cannot be told from an ordinary failure, the run is left out.
   `desktop.precision_review.shadow` is [sent on its own](#follow-up-signal-delivery), with
-  product and build-channel metadata. Its fields are `slice` (`file_change`), `modelVersion`,
-  `outcome` (`abstain`, `persistent_issue` or `value_mismatch`) and the
-  [labels below](#follow-up-signal-labels). No stable identifiers, text or scores are included.
+  product and build-channel metadata. Its fields are `slice` (`file_change` or `app_action`),
+  `modelVersion`, `outcome` (`abstain`, `persistent_issue` or `value_mismatch`), `hadFailedStep`
+  (`true` when any command, tool call or file edit in the run failed; never which, how many or
+  why) and the [labels below](#follow-up-signal-labels). No stable identifiers, text or scores are
+  included. Events from before `hadFailedStep` never counted a run with a failed step and do not carry
+  the field, so compare across the change with `hadFailedStep` missing or false.
   Keep these estimates separate from confirmed failures.
+  `app_action` needs the app tool's own word that something changed: a receipt, or `applied: true`.
+  Reading an app and a refused, unapproved or undone change are skipped, and changes from apps that
+  return no receipt are missed. A run that also edited files counts once, as `file_change`. **This
+  slice is unproven:** the model was tested on Builder chats and made-up tasks, never on real app
+  actions, so report it separately from `file_change`.
   When a build bundles `apps/server/precision-model`, that model decides whether to report and
   the [linear classifier](../../apps/server/src/telemetry/PrecisionReviewClassifier.ts) answers
   only when it cannot. `modelVersion` names whichever scored. The model runs in a low-priority
@@ -202,8 +233,9 @@ visiting hosted web without an authenticated connection does not count as produc
   - `activity`, from the run's own tools and never from message text: `publish` (opened the
     publish screen), `install` (got a Store app or imported one from GitHub), `mod` (used a mod or
     app source tool, or changed an app's editable copy), `create` (every file change added a
-    file), `edit` (other file changes) or `other`. Only runs that edited a file are reviewed, and
-    runs that call some app tools are left out, so `publish` and `install` are rare.
+    file), `edit` (other file changes) or `other`. Only runs that edited a file or changed a Store
+    app are reviewed, and runs that call some structured app tools are left out, so `publish` and
+    `install` are rare, and ordinary `app_action` runs report `other`.
   - `nextStep`, waiting 30 minutes at most: `kept_chatting` (the next message in that chat ran on
     the same model, or restarted the follow-up's run; it may be thanks or a new request, so it
     does not count retries), `switched_model` (the follow-up or the next message used another

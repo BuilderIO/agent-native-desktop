@@ -194,21 +194,30 @@
   "84ebfe7e8d93b403": "Agent-Native will use the Windows backend for this launch and retry WSL the next time the app starts.",
   "09da6c23416cd900": "Falling back to the Windows backend so Agent-Native can open. Re-enable the WSL backend from Settings > Sharing & access once the WSL distro is fixed.",
   "b09563ed5e817ec8": "Another Agent-Native server, such as the background service, is using this data directory, or an older background service is set up for it. Stop that server or try `t3 update`. If the older launcher cannot update, run `t3 service uninstall` and optionally reinstall with `t3 service install` from a current CLI. If `t3` is missing or outdated, install it from Agent-Native desktop Settings → About → t3 command. Pass `--base-dir` with the service's T3 home to each command. Then reopen Agent-Native. You can also set a separate T3CODE_HOME and pair with the running server.",
-  "d1524b8931377025": [
+  "79b9e6c6f323cba9": [
+    "Another Agent-Native server, such as the background service, is using this data directory, or an older background service is set up for it. Stop that server or try `t3 update`. If the older launcher cannot update, run `t3 service uninstall` and optionally reinstall with `t3 service install` from a current CLI. If `t3` is missing or outdated, install it from Agent-Native desktop Settings → About → t3 command, and pass `",
+    ["flag"],
+    "` to each command. Then reopen Agent-Native. You can also set a separate T3CODE_HOME and pair with the running server."
+  ],
+  "ff8eaf7fd6f4c92d": [
     "The Agent-Native background service is using this T3 home (PID ",
     ["pid"],
     ", port ",
     ["port"],
     ", version ",
     ["version"],
-    "). Stop it with `t3 service uninstall`, passing `--base-dir` with this T3 home, and reopen Agent-Native. You can also set a separate T3CODE_HOME and pair with the running server."
+    "). Stop it with `",
+    ["command"],
+    "` and reopen Agent-Native. You can also set a separate T3CODE_HOME and pair with the running server."
   ],
-  "c8ab496aab7696b3": [
+  "94157bf8edb7cd8b": [
     "The Agent-Native background service is using this T3 home (PID ",
     ["pid"],
     ", port ",
     ["port"],
-    "). Stop it with `t3 service uninstall`, passing `--base-dir` with this T3 home, and reopen Agent-Native. You can also set a separate T3CODE_HOME and pair with the running server."
+    "). Stop it with `",
+    ["command"],
+    "` and reopen Agent-Native. You can also set a separate T3CODE_HOME and pair with the running server."
   ],
   "26badf26189f30c4": [
     "Another Agent-Native server (for example `t3 serve`, or one started over SSH) is using this T3 home (PID ",
