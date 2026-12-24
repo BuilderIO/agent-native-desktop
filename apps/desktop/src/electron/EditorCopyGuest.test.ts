@@ -45,6 +45,12 @@ function open(id: string, answer: "copies" | "refuses" | "is taken" = "copies", 
     ClipboardEvent: function (type: string, fields: { clipboardData: Transfer }) {
       return clipboardEvent(type, fields.clipboardData);
     },
+    KeyboardEvent: function (
+      type: string,
+      { bubbles = false, cancelable = false, ...fields }: KeyboardEventInit,
+    ) {
+      return Object.assign(new Event(type, { bubbles, cancelable }), fields);
+    },
   });
   return { window, clipboard, copied, blocked, execute };
 }
@@ -255,4 +261,91 @@ it("passes browser copy, cut and paste events through to EffectCraft and FilmCra
   source.window.dispatchEvent(copy);
   target.window.dispatchEvent(paste(copy.clipboardData.data));
   expect(received).toEqual(["copied from EffectCraft"]);
+});
+
+it("resends Cmd+V when a paste has only a picture, and keeps it back when text arrives", () => {
+  for (const id of ["effectcraft", "filmcraft"]) {
+    const editor = open(id);
+    const seen: string[] = [];
+    editor.window.addEventListener("keydown", (event) => {
+      const key = event as KeyboardEvent;
+      seen.push(`key:${key.key}:${key.shiftKey ? "shift" : "plain"}:${key.repeat}`);
+    });
+    editor.window.addEventListener("paste", (event) => {
+      const text = (event as ReturnType<typeof paste>).clipboardData.getData("text/plain");
+      if (text) seen.push(`paste:${text}`);
+    });
+    const pressV = (shiftKey = false, repeat = false) => {
+      const down = new Event("keydown", { cancelable: true });
+      expect(
+        editor.window.dispatchEvent(
+          Object.assign(down, {
+            key: shiftKey ? "V" : "v",
+            code: "KeyV",
+            metaKey: true,
+            ctrlKey: false,
+            altKey: false,
+            shiftKey,
+            repeat,
+          }),
+        ),
+      ).toBe(true);
+    };
+
+    // Picture-only clipboard (no text): the held key press is resent once.
+    pressV();
+    editor.window.dispatchEvent(paste({ Files: "" }));
+    // A later textless paste without a key press must not replay the earlier key press.
+    editor.window.dispatchEvent(paste({ Files: "" }));
+    // Shift+V with a picture-only clipboard keeps Shift on the resent key press.
+    pressV(true);
+    editor.window.dispatchEvent(paste({ Files: "" }));
+    // Text on the clipboard: only the paste event reaches the editor, never the key press.
+    pressV();
+    editor.window.dispatchEvent(paste({ "text/plain": `${id}: 1 item` }));
+    expect(seen).toEqual(["key:v:plain:false", "key:V:shift:false", `paste:${id}: 1 item`]);
+  }
+
+  // NoteCraft must keep holding back V even on a picture-only paste.
+  const notecraft = open("notecraft");
+  const keys: string[] = [];
+  notecraft.window.addEventListener("keydown", (event) => keys.push((event as KeyboardEvent).key));
+  const down = new Event("keydown", { cancelable: true });
+  notecraft.window.dispatchEvent(
+    Object.assign(down, { key: "v", code: "KeyV", metaKey: true, shiftKey: false }),
+  );
+  notecraft.window.dispatchEvent(paste({ Files: "" }));
+  expect(keys).toEqual([]);
+});
+
+it("delivers one paste per repeat when Cmd+V is held in EffectCraft and FilmCraft", () => {
+  for (const id of ["effectcraft", "filmcraft"]) {
+    const editor = open(id);
+    const seen: string[] = [];
+    editor.window.addEventListener("keydown", (event) => {
+      seen.push(`key:${(event as KeyboardEvent).repeat}`);
+    });
+    editor.window.addEventListener("paste", (event) => {
+      const text = (event as ReturnType<typeof paste>).clipboardData.getData("text/plain");
+      if (text) seen.push(`paste:${text}`);
+    });
+    for (const repeat of [false, true, true]) {
+      const down = new Event("keydown", { cancelable: true });
+      expect(
+        editor.window.dispatchEvent(
+          Object.assign(down, {
+            key: "v",
+            code: "KeyV",
+            metaKey: true,
+            ctrlKey: false,
+            altKey: false,
+            shiftKey: false,
+            repeat,
+          }),
+        ),
+      ).toBe(true);
+      editor.window.dispatchEvent(paste({ "text/plain": "copied" }));
+    }
+    expect(seen).toEqual(["paste:copied", "paste:copied", "paste:copied"]);
+  }
 });
