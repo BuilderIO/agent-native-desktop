@@ -34,8 +34,10 @@ function mount(platform = "MacIntel") {
     page.push((repeat ? "~" : "+") + code);
   });
   window.addEventListener("keyup", (event) => void page.push("-" + (event as Key).code));
-  const send = (type: string) => (code: string, init: Omit<Keys, "code"> = {}) =>
-    void window.dispatchEvent(new Key(type, { code, ...init }));
+  const send =
+    (type: string) =>
+    (code: string, init: Omit<Keys, "code"> = {}) =>
+      void window.dispatchEvent(new Key(type, { code, ...init }));
   const down = send("keydown");
   const up = send("keyup");
   const cmd = { metaKey: true };
