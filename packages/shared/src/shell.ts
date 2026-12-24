@@ -766,6 +766,8 @@ function resolveCommandCandidates(
 
 // Explicit paths bypass the cache for new installs; cached misses can otherwise hide binaries for 30 seconds.
 const COMMAND_RESOLUTION_CACHE_TTL_NANOS = 30_000_000_000n;
+// Short, so git works right after someone installs Apple's developer tools.
+const APPLE_TOOLS_MISSING_CACHE_TTL_NANOS = 5_000_000_000n;
 const COMMAND_RESOLUTION_CACHE_MAX_ENTRIES = 512;
 const COMMAND_RESOLUTION_CACHE_KEY_SEPARATOR = String.fromCharCode(0);
 
@@ -1007,6 +1009,7 @@ function cacheCommandResolution(
   cacheKey: string,
   resolvedPath: string | null,
   nowNanos: bigint,
+  ttlNanos = COMMAND_RESOLUTION_CACHE_TTL_NANOS,
 ): void {
   if (cache.size >= COMMAND_RESOLUTION_CACHE_MAX_ENTRIES) {
     const oldestKey = cache.keys().next().value;
@@ -1016,7 +1019,7 @@ function cacheCommandResolution(
   }
   cache.set(cacheKey, {
     resolvedPath,
-    expiresAtNanos: nowNanos + COMMAND_RESOLUTION_CACHE_TTL_NANOS,
+    expiresAtNanos: nowNanos + ttlNanos,
   });
 }
 
@@ -1353,10 +1356,51 @@ export const XcodeGitLocation = Context.Reference<XcodeGitLocator>(
 );
 
 const MACOS_GIT_SHIM = "/usr/bin/git";
+// Spawning this fails with ENOENT, as `git` does where none is installed. Only macOS writes to /usr/bin.
+const MISSING_MACOS_GIT = "/usr/bin/git-not-installed";
+
+// `xcode-select -p` never opens the installer. Only a clear "no tools" answer counts: a timeout
+// or a failed launch reads as installed.
+function probeAppleToolsMissing(env: NodeJS.ProcessEnv): Promise<boolean> {
+  return new Promise((resolve) => {
+    NodeChildProcess.execFile(
+      "/usr/bin/xcode-select",
+      ["-p"],
+      { encoding: "utf8", env, timeout: 5_000 },
+      (error, stdout) => {
+        if (error) return resolve(typeof error.code === "number" && !error.killed);
+        const directory = stdout.trim();
+        if (!NodePath.posix.isAbsolute(directory)) return resolve(false);
+        NodeFS.stat(directory, (statError) => resolve(statError?.code === "ENOENT"));
+      },
+    );
+  });
+}
+
+/**
+ * Whether Apple's command line developer tools are missing on macOS. Starting one of their
+ * placeholders in /usr/bin (git, python3, xcrun, clang) then opens the system's install dialog.
+ */
+export const appleDeveloperToolsMissing = Effect.fnUntraced(function* (env: NodeJS.ProcessEnv) {
+  if ((yield* HostProcess.Platform) !== "darwin") return false;
+  const cache = yield* CommandResolutionCache;
+  const cacheKey = ["apple-tools-missing", env.DEVELOPER_DIR ?? ""].join(
+    COMMAND_RESOLUTION_CACHE_KEY_SEPARATOR,
+  );
+  const nowNanos = yield* Clock.currentTimeNanos;
+  const cached = cache.get(cacheKey);
+  if (cached !== undefined && cached.expiresAtNanos > nowNanos) return true;
+  const missing = yield* Effect.promise(() => probeAppleToolsMissing(env));
+  if (missing) {
+    cacheCommandResolution(cache, cacheKey, null, nowNanos, APPLE_TOOLS_MISSING_CACHE_TTL_NANOS);
+  }
+  return missing;
+});
 
 /**
  * Skip the xcrun shim's per-spawn lookup only when git resolves to /usr/bin/git.
  * User-selected git on PATH still wins, children keep PATH, and lookup failures use `git`.
+ * Without Apple's developer tools the shim counts as no git at all.
  */
 const resolveMacosGit = Effect.fnUntraced(function* (
   env: NodeJS.ProcessEnv,
@@ -1389,6 +1433,9 @@ const resolveMacosGit = Effect.fnUntraced(function* (
     }
   }
   const pathGit = yield* Effect.promise(async () => resolveExecutable("git", "darwin", env));
+  if (pathGit === MACOS_GIT_SHIM && (yield* appleDeveloperToolsMissing(env))) {
+    return MISSING_MACOS_GIT;
+  }
   const located = pathGit === MACOS_GIT_SHIM ? locateXcodeGit(env) : undefined;
   const realGit =
     located !== undefined &&
