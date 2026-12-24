@@ -1601,6 +1601,64 @@ describe("FleetBoardBridge", () => {
     }).pipe(Effect.provide(NodeServices.layer)),
   );
 
+  it.effect("reads past a full page of earlier unread mentions to a new one", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const tmpDir = yield* fs.makeTempDirectoryScoped({ prefix: "fleet-board-earlier-page-" });
+      const unread = Array.from({ length: 51 }, (_, index) => ({
+        id: index + 1,
+        targetActor: "codex-local",
+        author: "sid",
+        reason: "mention",
+        excerpt: "Please check this",
+        createdAt: index < 50 ? "2026-11-23T11:00:00.000Z" : "2026-11-23T12:00:00.000Z",
+      }));
+      const { layer, requests } = makeTestLayer(tmpDir, (req) => {
+        if (req.url.endsWith("/_agent-native/actions/list-unread-mentions")) {
+          const { afterId = 0, limit = 50 } = req.body as { afterId?: number; limit?: number };
+          const mentions = unread.filter((item) => item.id > afterId).slice(0, limit);
+          return { status: 200, body: { mentions, cursor: mentions.at(-1)?.id ?? afterId } };
+        }
+        return { status: 200, body: { ok: true } };
+      });
+
+      yield* Effect.gen(function* () {
+        const bridge = yield* FleetBoardBridge.FleetBoardBridge;
+        yield* TestClock.setTime(Date.parse("2026-11-23T11:30:00.000Z"));
+        yield* bridge.connect({
+          boardUrl: "http://127.0.0.1:4350",
+          token: "tok_earlier_page",
+          actorName: "codex-local",
+          preferences: { allowMessages: true },
+        });
+        const delivered: Array<string> = [];
+        const consumer: FleetBoardBridge.FleetBoardSteerConsumer = {
+          resolveSession: () =>
+            Effect.succeed({
+              threadId: "thread-new",
+              projectId: "proj-new",
+              isTurnActive: false,
+              supportsActiveSteering: true,
+            }),
+          deliverSteer: (_session, steer) =>
+            Effect.sync(() => {
+              delivered.push(steer.event.id);
+              return { outcome: "applied" as const, killsSession: false as const };
+            }),
+        };
+        const poll = yield* bridge.pollUnreadMentions({ consumer });
+        expect(delivered).toEqual(["51"]);
+        expect(poll.acknowledgedIds).toEqual(["51"]);
+        const acks = requests.filter((req) => req.url.endsWith("/ack-mentions"));
+        expect(acks.map((req) => req.body)).toEqual([{ actor: "codex-local", ids: [51] }]);
+
+        yield* bridge.pollUnreadMentions({ consumer });
+        expect(requests.at(-1)?.body).toMatchObject({ afterId: 50 });
+        expect(delivered).toEqual(["51"]);
+      }).pipe(Effect.provide(layer));
+    }).pipe(Effect.provide(NodeServices.layer)),
+  );
+
   it.effect("stops using a token another process removed", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;

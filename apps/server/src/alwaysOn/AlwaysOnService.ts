@@ -402,19 +402,27 @@ const make = Effect.gen(function* () {
   );
 
   /**
-   * Moves a chat from the earlier full-access default to the current one, once. The command's
-   * receipt marks the chat as done, so every mode the person picks afterwards stays.
+   * Moves a chat from the earlier full-access default to the current one, once. An accepted
+   * receipt marks the chat as done, so every mode the person picks afterwards stays. A busy
+   * session can refuse the change; the next call then tries again under a new command id.
    */
   const applyDefaultRuntimeMode = Effect.fn("AlwaysOnService.applyDefaultRuntimeMode")(
     function* (threadId: ThreadId) {
-      const commandId = CommandId.make(`always-on-default-runtime-mode:${threadId}`);
-      if (yield* threads.hasReceipt(commandId)) return;
+      const attemptId = (attempt: number) =>
+        CommandId.make(`always-on-default-runtime-mode:${threadId}:${attempt}`);
+      let attempt = 0;
+      let status = yield* threads.receiptStatus(attemptId(attempt));
+      while (status === "rejected") {
+        attempt += 1;
+        status = yield* threads.receiptStatus(attemptId(attempt));
+      }
+      if (status === "accepted") return;
       const shell = yield* threads.getThreadShell(threadId);
       if (shell === null) return;
       yield* threads.dispatch({
         type: "thread.runtime-mode.set",
         threadId,
-        commandId,
+        commandId: attemptId(attempt),
         runtimeMode:
           shell.runtimeMode === "full-access" ? ALWAYS_ON_RUNTIME_MODE : shell.runtimeMode,
       });

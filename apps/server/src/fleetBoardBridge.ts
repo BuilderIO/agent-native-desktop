@@ -72,6 +72,8 @@ const FLEET_BOARD_ACTION_LIST_UNREAD_MENTIONS = "list-unread-mentions";
 const FLEET_BOARD_ACTION_ACK_MENTIONS = "ack-mentions";
 const MAX_SEEN_EVENT_IDS = 1_000;
 const MAX_PENDING_STEERS = 200;
+const MAX_SKIP_PAGES_PER_POLL = 20;
+const SKIP_PAGE_SIZE = 200;
 const PAIRED_TOKEN_PREFIX = "fleet-board-token/v2\n";
 const MAX_SUMMARY_CHARS = 500;
 const DEFAULT_LEASE_TTL_SECONDS = 300;
@@ -264,6 +266,8 @@ interface BridgeRuntimeState {
   readonly seenEventIds: ReadonlyArray<string>;
   readonly deliveredEventIds: ReadonlyArray<string>;
   readonly acknowledgedEventIds: ReadonlyArray<string>;
+  /** The board lists oldest first, so reads start after the messages the setting leaves there. */
+  readonly skippedThroughId: number | null;
   /** [boardThreadId, localThreadId] pairs, oldest first, so the cap always evicts the oldest. */
   readonly boardThreadBindings: ReadonlyArray<readonly [string, string]>;
   readonly totalReceived: number;
@@ -283,6 +287,7 @@ const INITIAL_RUNTIME_STATE: BridgeRuntimeState = {
   seenEventIds: [],
   deliveredEventIds: [],
   acknowledgedEventIds: [],
+  skippedThroughId: null,
   boardThreadBindings: [],
   totalReceived: 0,
   totalApplied: 0,
@@ -515,6 +520,21 @@ function allowsMessage(
 ): boolean {
   const since = config?.preferences.messagesAllowedSince ?? null;
   return since !== null && DateTime.isGreaterThanOrEqualTo(event.createdAt, since);
+}
+
+/** Where to read on after a page's leading earlier messages, or null when none lead it. */
+function skippedThrough(
+  raw: unknown,
+  events: ReadonlyArray<FleetBoardMentionEvent>,
+  firstAllowed: number,
+): number | null {
+  const id =
+    firstAllowed === -1
+      ? typeof raw === "object" && raw !== null && "cursor" in raw
+        ? raw.cursor
+        : null
+      : Number(events[firstAllowed - 1]?.id);
+  return typeof id === "number" && Number.isSafeInteger(id) ? id : null;
 }
 
 function toStatus(state: BridgeRuntimeState, hasToken: boolean): FleetBoardConnectionStatus {
@@ -1495,7 +1515,9 @@ const make = Effect.gen(function* () {
         return yield* Ref.updateAndGet(runtimeRef, (prev) => ({
           ...prev,
           config: nextConfig,
-          steerQueue: nextConfig.preferences.messagesAllowedSince === null ? [] : prev.steerQueue,
+          ...(nextConfig.preferences.messagesAllowedSince === null
+            ? { steerQueue: [], skippedThroughId: null }
+            : {}),
         }));
       }),
     );
@@ -1872,25 +1894,38 @@ const make = Effect.gen(function* () {
       } satisfies FleetBoardPollMentionsResult;
     }
     const now = yield* DateTime.now;
-    const raw = yield* postAction(
-      config.boardUrl,
-      token,
-      FLEET_BOARD_ACTION_LIST_UNREAD_MENTIONS,
-      { actor: config.actorName },
-      "unread mention poll",
-      { allowArray: true },
-    ).pipe(
-      Effect.tapError((error) =>
-        Ref.update(runtimeRef, (prev) => ({
-          ...prev,
-          lastError: error.message,
-        })),
-      ),
-    );
-
-    const parsedEvents = parseMentionEventsPayload(raw).filter((event) =>
-      allowsMessage(config, event),
-    );
+    let parsedEvents: ReadonlyArray<FleetBoardMentionEvent> = [];
+    let afterId = (yield* Ref.get(runtimeRef)).skippedThroughId;
+    for (let page = 0; page < MAX_SKIP_PAGES_PER_POLL; page++) {
+      const raw = yield* postAction(
+        config.boardUrl,
+        token,
+        FLEET_BOARD_ACTION_LIST_UNREAD_MENTIONS,
+        {
+          actor: config.actorName,
+          ...(afterId === null ? {} : { afterId, limit: SKIP_PAGE_SIZE }),
+        },
+        "unread mention poll",
+        { allowArray: true },
+      ).pipe(
+        Effect.tapError((error) =>
+          Ref.update(runtimeRef, (prev) => ({
+            ...prev,
+            lastError: error.message,
+          })),
+        ),
+      );
+      const events = parseMentionEventsPayload(raw);
+      const firstAllowed = events.findIndex((event) => allowsMessage(config, event));
+      parsedEvents = events.filter((event) => allowsMessage(config, event));
+      const skipped = skippedThrough(raw, events, firstAllowed);
+      if (skipped === null || skipped <= (afterId ?? 0)) break;
+      afterId = skipped;
+      yield* Ref.update(runtimeRef, (prev) =>
+        isSameConnection(prev.config, config) ? { ...prev, skippedThroughId: skipped } : prev,
+      );
+      if (firstAllowed !== -1) break;
+    }
     const sessionState: LocalSessionSteerState = input.session ?? {
       isTurnActive: false,
       supportsActiveSteering: true,

@@ -23,6 +23,7 @@ import * as TestClock from "effect/testing/TestClock";
 
 import * as ServerConfig from "../config.ts";
 import { liveThreadShell } from "../mcp/McpToolAccess.testkit.ts";
+import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
 import * as ThreadLaunch from "../orchestration-v2/ThreadLaunchService.ts";
 import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
@@ -51,7 +52,8 @@ const card = (prompt: string): ProactiveCard => ({
 it.effect("creates the default assistant when enabled and applies its default mode once", () =>
   Effect.gen(function* () {
     const mode = yield* Ref.make<RuntimeMode>("full-access");
-    const receipts = new Set<string>();
+    const receipts = new Map<string, "accepted" | "rejected">();
+    let busy = true;
     const settings = yield* Ref.make(DEFAULT_SERVER_SETTINGS);
     const enabled = yield* Deferred.make<typeof DEFAULT_SERVER_SETTINGS>();
     const dependencies = Layer.mergeAll(
@@ -64,14 +66,21 @@ it.effect("creates the default assistant when enabled and applies its default mo
       Layer.mock(ThreadManagement.ThreadManagementService)({
         getThreadShell: () =>
           Ref.get(mode).pipe(Effect.map((runtimeMode) => ({ ...shell, runtimeMode }))),
-        hasReceipt: (id) => Effect.sync(() => receipts.has(id)),
+        receiptStatus: (id) => Effect.sync(() => receipts.get(id) ?? null),
         dispatch: (command) =>
-          command.type === "thread.runtime-mode.set"
-            ? Ref.set(mode, command.runtimeMode).pipe(
-                Effect.tap(() => Effect.sync(() => receipts.add(command.commandId))),
-                Effect.as({} as never),
-              )
-            : Effect.die(command.type),
+          Effect.gen(function* () {
+            if (command.type !== "thread.runtime-mode.set") return yield* Effect.die(command.type);
+            if (busy || receipts.get(command.commandId) === "rejected") {
+              receipts.set(command.commandId, "rejected");
+              return yield* new Orchestrator.OrchestratorDispatchError({
+                commandId: command.commandId,
+                commandType: command.type,
+              });
+            }
+            receipts.set(command.commandId, "accepted");
+            yield* Ref.set(mode, command.runtimeMode);
+            return {} as never;
+          }),
       }),
       Layer.mock(ThreadLaunch.ThreadLaunchService)({}),
       Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({
@@ -109,6 +118,9 @@ it.effect("creates the default assistant when enabled and applies its default mo
         threadId: THREAD,
         projectId: shell.projectId,
       });
+      yield* assistant.ensureBot(ALWAYS_ON_DEFAULT_BOT_ID);
+      assert.strictEqual(yield* Ref.get(mode), "full-access");
+      busy = false;
       yield* assistant.ensureBot(ALWAYS_ON_DEFAULT_BOT_ID);
       assert.strictEqual(yield* Ref.get(mode), "auto");
       yield* Ref.set(mode, "full-access");
@@ -456,6 +468,7 @@ it.effect("routes assistant mentions across apps according to the sharing settin
       }),
       Layer.mock(ThreadManagement.ThreadManagementService)({
         getThreadShell: () => Effect.succeed(shell),
+        receiptStatus: () => Effect.succeed("accepted" as const),
         hasReceipt: (id) =>
           Ref.get(sends).pipe(Effect.map((all) => all.some((send) => send.commandId === id))),
         sendToThread: (input) =>
