@@ -1,9 +1,9 @@
 import { artcraftCatalog } from "@agent-native/shell/artcraftCatalog";
 
 // Serialized into the offline guest. egui focuses its canvas as it starts, and Chromium lets even a
-// hidden frame take focus that way. So a frame without a size, or not yet reported as painted,
-// holds back focus() until it is. A call from the last moments then runs, because an editor that
-// opens in front can focus before the first report; an older one is dropped.
+// hidden frame take focus that way. So focus() is held until the frame has a size and is reported as
+// painted. A recent call then runs if the shell gave this frame the keyboard, which it does not do
+// while someone types in the chat.
 function installFocusGuard() {
   if (window.parent === window) return;
   const recentMs = 3_000;
@@ -27,7 +27,7 @@ function installFocusGuard() {
     if (hidden() || !held) return;
     const { element, options, at } = held;
     held = undefined;
-    if (performance.now() - at <= recentMs) element.focus(options);
+    if (performance.now() - at <= recentMs && document.hasFocus()) element.focus(options);
   }, observe).observe(document.documentElement);
 }
 

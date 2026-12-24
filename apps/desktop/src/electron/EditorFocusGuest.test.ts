@@ -23,7 +23,7 @@ it("guards only the pinned entry page of DeckCraft, GridCraft and PdfCraft", () 
 
 function mount(size = { w: 800, h: 600 }) {
   const calls: string[] = [];
-  const clock = { now: 0 };
+  const clock = { now: 0, focused: true };
   class Element {
     focus(_options?: object) {
       calls.push("element");
@@ -49,7 +49,7 @@ function mount(size = { w: 800, h: 600 }) {
       window: win,
       HTMLElement: Element,
       IntersectionObserver: Observer,
-      document: { documentElement: {} },
+      document: { documentElement: {}, hasFocus: () => clock.focused },
       performance: { now: () => clock.now },
     },
   );
@@ -84,6 +84,16 @@ it("focuses an editor that started in front once the first report arrives", () =
   expect(frame.calls).toEqual(["element"]);
   frame.report({ isIntersecting: true, isVisible: true });
   expect(frame.calls).toEqual(["element"]);
+});
+
+it("leaves the keyboard with the chat when an editor opens while someone types there", () => {
+  const frame = mount();
+  frame.clock.focused = false;
+  frame.element.focus();
+  frame.report({ isIntersecting: true, isVisible: true });
+  frame.clock.focused = true;
+  frame.report({ isIntersecting: true, isVisible: true });
+  expect(frame.calls).toEqual([]);
 });
 
 it("does not take focus when a frame that started hidden is shown later", () => {
