@@ -61,7 +61,10 @@ function open(disk = new Map<string, Uint8Array>(), full = () => false) {
     setTimeout,
     clearTimeout,
     console: { error: () => undefined },
+    location: { reload: vi.fn() },
   });
+  const element = () =>
+    Object.assign(new EventTarget(), { style: {}, setAttribute: () => undefined, append: vi.fn() });
   const body = { append: vi.fn(), dispatchEvent: (key: Record<string, unknown>) => keys.push(key) };
   const edge = new EventTarget();
   const page: Record<string, unknown> = {
@@ -72,7 +75,7 @@ function open(disk = new Map<string, Uint8Array>(), full = () => false) {
       body,
       documentElement: edge,
       activeElement: null,
-      createElement: () => ({ style: {}, setAttribute: () => undefined }),
+      createElement: element,
     },
     navigator: { platform: "MacIntel" },
     KeyboardEvent: function (type: string, fields: object) {
@@ -80,6 +83,7 @@ function open(disk = new Map<string, Uint8Array>(), full = () => false) {
     },
     TextDecoder,
     TextEncoder,
+    WebAssembly,
   };
   NodeVM.runInNewContext(
     noteFilesScript(origin).replace(/^<script>|<\/script>$/g, ""),
@@ -100,7 +104,7 @@ function open(disk = new Map<string, Uint8Array>(), full = () => false) {
     );
     return sent.at(-1)?.dirty;
   };
-  return { notes, write, text, list, dirty, keys, body, disk, edge };
+  return { notes, write, text, list, dirty, keys, body, disk, edge, window };
 }
 
 function start(disk?: Map<string, Uint8Array>) {
@@ -202,4 +206,41 @@ it("says so and stays unsaved when notes can't be stored", async () => {
   await vi.runAllTimersAsync();
   expect(body.append).toHaveBeenCalledOnce();
   expect(dirty()).toBe(true);
+});
+
+it("keeps the Paste shortcut from NoteCraft and leaves it to the browser", () => {
+  const { window } = open();
+  const received: string[] = [];
+  window.addEventListener("keydown", (key) => received.push((key as KeyboardEvent).key), true);
+  const press = (key: string, fields: object) => {
+    const down = event("keydown", {
+      key,
+      metaKey: false,
+      ctrlKey: false,
+      altKey: false,
+      ...fields,
+    });
+    const prevented = vi.spyOn(down, "preventDefault");
+    window.dispatchEvent(down);
+    expect(prevented).not.toHaveBeenCalled();
+  };
+  press("v", { metaKey: true });
+  press("V", { metaKey: true, shiftKey: true });
+  press("v", { ctrlKey: true });
+  expect(received).toEqual([]);
+  press("v", {});
+  press("c", { metaKey: true });
+  expect(received).toEqual(["v", "c"]);
+});
+
+it("says once that NoteCraft stopped and offers to reopen it", () => {
+  const { window, body } = open();
+  window.dispatchEvent(event("error", { error: new Error("a picture did not load") }));
+  expect(body.append).not.toHaveBeenCalled();
+  for (let times = 0; times < 2; times++)
+    window.dispatchEvent(event("error", { error: new WebAssembly.RuntimeError("unreachable") }));
+  expect(body.append).toHaveBeenCalledOnce();
+  const notice = body.append.mock.calls[0]![0] as { append: ReturnType<typeof vi.fn> };
+  (notice.append.mock.calls[0]![0] as EventTarget).dispatchEvent(new Event("click"));
+  expect(window.location.reload).toHaveBeenCalledOnce();
 });

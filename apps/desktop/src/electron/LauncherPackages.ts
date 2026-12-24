@@ -27,6 +27,7 @@ import { editorDirtyScript } from "./EditorDirtyGuest.ts";
 import { editorFocusScript } from "./EditorFocusGuest.ts";
 import { editorDialogsScript } from "./EditorDialogsGuest.ts";
 import { editorThemeScript } from "./EditorThemeGuest.ts";
+import { editorCopyScript } from "./EditorCopyGuest.ts";
 import { noteFilesScript } from "./NoteFilesGuest.ts";
 import {
   listBundledExcalidrawAssistantFonts,
@@ -1183,6 +1184,7 @@ export function createLauncherPackages(
         else if (!url.searchParams.has("photoCopy")) served.delete(id);
         const script =
           (id === "notecraft" ? noteFilesScript(origin) : "") +
+          (app ? editorCopyScript(id) : "") +
           (app ? editorFocusScript(url, app, origin) : "") +
           editorStylesScript(origin) +
           framePaintScript(origin) +
