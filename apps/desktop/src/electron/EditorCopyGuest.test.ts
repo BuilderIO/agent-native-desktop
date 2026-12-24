@@ -126,3 +126,19 @@ it("leaves a paste into one of WordCraft's text fields, or of a picture, to Word
   // Taking over a paste always cancels the browser's own.
   expect(page.window.dispatchEvent(paste({ Files: "" }))).toBe(true);
 });
+
+it("lets DeckCraft cut and paste once, for the browser's event and not for the key press too", () => {
+  const { window } = open("deckcraft");
+  const received: string[] = [];
+  for (const type of ["keydown", "cut", "paste"])
+    window.addEventListener(type, (event) => received.push((event as KeyboardEvent).key ?? type));
+  const press = (key: string, shiftKey = false) =>
+    window.dispatchEvent(Object.assign(new Event("keydown"), { key, metaKey: true, shiftKey }));
+  press("x");
+  window.dispatchEvent(clipboardEvent("cut"));
+  press("v");
+  window.dispatchEvent(paste({ "text/plain": "one" }));
+  press("b");
+  press("V", true);
+  expect(received).toEqual(["cut", "paste", "b", "V"]);
+});
