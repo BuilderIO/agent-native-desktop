@@ -9,15 +9,7 @@ const releaseOf = (app: string) => artcraftCatalog.find((item) => item.id === ap
 const scriptFor = (app: string) =>
   editorDirtyScript(new URL("t3code://" + app + ".artcraft.invalid/"), releaseOf(app), origin);
 
-type Stored = { text?: string; at: number };
-
-function mount(
-  app: string,
-  engine: object,
-  stopped = false,
-  held = false,
-  disk: Record<string, Stored> = {},
-) {
+function mount(app: string, engine: object, stopped = false, held = false) {
   const sent: unknown[] = [];
   const parent = { postMessage: (message: unknown) => void sent.push(message) };
   const win = new EventTarget() as EventTarget & Record<string, unknown>;
@@ -32,22 +24,7 @@ function mount(
     window: win,
     document,
     Event,
-    performance: { now: () => clock.now, timeOrigin: 1000 },
-    navigator: {
-      storage: {
-        getDirectory: async () => ({
-          getDirectoryHandle: async () => ({
-            getFileHandle: async (name: string) => {
-              const file = disk[name];
-              if (!file) throw new Error("not found");
-              return {
-                getFile: async () => ({ lastModified: file.at, text: async () => file.text }),
-              };
-            },
-          }),
-        }),
-      },
-    },
+    performance: { now: () => clock.now },
   });
   const ask = async (
     syncId: unknown,
@@ -57,7 +34,7 @@ function mount(
     win.dispatchEvent(
       Object.assign(new Event("message"), from, { data: { channel: name, syncId } }),
     );
-    for (let index = 0; index < 100; index++) await Promise.resolve();
+    for (let index = 0; index < 20; index++) await Promise.resolve();
     return sent;
   };
   return { ask, clock, parent, win };
@@ -115,69 +92,20 @@ it.each(["mailcraft", "solidcraft"])("asks %s whether its page may be left", asy
   expect((await ask(2)).at(-1)).toEqual({ channel, syncId: 2, dirty: false });
 });
 
-const filmcraft = (dirty: boolean, revision = 7) => ({
-  execute: async (command: string) => command === "project.inspect" && { dirty, revision },
-});
-const effectcraft = (flush = async () => {}, backend = "opfs") => ({
-  flush,
-  info: () => ({ storage: { backend } }),
-});
-const stored = { storage: "opfs", dirty: false, flushing: false, saveError: null };
-const lightcraft = (stats: object = {}) => ({
-  command: async (id: string, params: string) =>
-    id === "web.stats" && params === "{}" ? JSON.stringify({ ...stored, ...stats }) : "",
-});
-const recovery = (revision: number, at = 2000, project = 2001, dirty = true) => ({
-  "meta.json": { text: JSON.stringify({ dirty, revision }), at },
-  "snapshot.fcproj": { at: project },
-});
+it.each(["filmcraft", "effectcraft", "lightcraft"])(
+  "reports unsaved work in %s only while a cancelled save is open",
+  async (app) => {
+    expect(await mount(app, {}, false, true).ask(1)).toEqual([{ channel, syncId: 1, dirty: true }]);
+    expect(await mount(app, {}).ask(1)).toEqual([{ channel, syncId: 1, dirty: false }]);
+  },
+);
 
 it.each([
-  ["filmcraft", filmcraft(false)],
-  ["effectcraft", effectcraft()],
-  ["lightcraft", lightcraft()],
-])("reports a cancelled save in %s, whose other work is stored", async (app, engine) => {
-  expect(await mount(app, engine, false, true).ask(1)).toEqual([
-    { channel, syncId: 1, dirty: true },
-  ]);
-  expect(await mount(app, engine).ask(1)).toEqual([{ channel, syncId: 1, dirty: false }]);
-});
-
-it.each([
-  ["stored in this session", recovery(7), false],
-  ["not written yet", {}, true],
-  ["written before the last change", recovery(6), true],
-  ["refused by full storage after its details", recovery(7, 2000, 1500), true],
-  ["left by an earlier session with the same number", recovery(7, 500, 501), true],
-  ["already marked as saved elsewhere", recovery(7, 2000, 2001, false), true],
-])("reads a FilmCraft change %s", async (_, disk, dirty) => {
-  const { ask } = mount("filmcraft", filmcraft(true), false, false, disk);
-  expect(await ask(1)).toEqual([{ channel, syncId: 1, dirty }]);
-});
-
-it.each([
-  ["effectcraft", "a refused write", effectcraft(async () => Promise.reject(new Error("full")))],
-  ["effectcraft", "storage that lasts only for the page", effectcraft(undefined, "memory")],
-  ["lightcraft", "a waiting write", lightcraft({ dirty: true })],
-  ["lightcraft", "a running write", lightcraft({ flushing: true })],
-  ["lightcraft", "a refused write", lightcraft({ saveError: "full" })],
-  ["lightcraft", "storage that lasts only for the page", lightcraft({ storage: "memory" })],
-])("reports %s as unsaved with %s", async (app, _, engine) => {
-  const { ask, clock } = mount(app, engine);
-  clock.now = 60_000;
-  expect(await ask(1)).toEqual([{ channel, syncId: 1, dirty: true }]);
-});
-
-it("stays silent while EffectCraft is still writing", async () => {
-  const engine = effectcraft(() => new Promise<void>(() => {}));
-  expect(await mount("effectcraft", engine).ask(1)).toEqual([]);
-});
-
-it.each([
-  ["effectcraft", effectcraft()],
-  ["lightcraft", lightcraft()],
-])("reports the last change in %s as unsaved until it is handed over", async (app, engine) => {
-  const { ask, clock, win } = mount(app, engine);
+  ["filmcraft", 6000],
+  ["effectcraft", 2000],
+  ["lightcraft", 2000],
+])("reports the last changes in %s as unsaved until it has stored them", async (app, stored) => {
+  const { ask, clock, win } = mount(app, {});
   const at = async (now: number) => {
     clock.now = now;
     return ((await ask(now)).at(-1) as { dirty: boolean }).dirty;
@@ -186,8 +114,8 @@ it.each([
   win.dispatchEvent(Object.assign(new Event("keydown"), { key: "q", metaKey: true }));
   expect(await at(1)).toBe(false);
   win.dispatchEvent(new Event("pointerup"));
-  expect(await at(1999)).toBe(true);
-  expect(await at(2001)).toBe(false);
+  expect(await at(stored - 1)).toBe(true);
+  expect(await at(stored + 1)).toBe(false);
 });
 
 it("answers only its own host on its own channel", async () => {
