@@ -1,0 +1,91 @@
+# Temporary: runs the focused tests for one change. Delete with its branch.
+name: Temporary resume install tests
+on:
+  push:
+    branches: ["steve/resume-install-proof*"]
+permissions:
+  contents: read
+jobs:
+  test:
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: "Before (old code, new tests)", tests_only: "yes" }
+          - { name: "After", tests_only: "no" }
+    steps:
+      - name: Check out
+        run: |
+          git clone --no-checkout --filter=blob:none "https://github.com/${{ github.repository }}.git" src
+          cd src
+          git sparse-checkout init --no-cone
+          git sparse-checkout set '/*' '!/.repos/'
+          git fetch origin "${{ github.sha }}"
+          target=$(git rev-parse "${{ github.sha }}~1")
+          if [ "${{ matrix.tests_only }}" = yes ]; then
+            git checkout --detach "$target~1"
+            git checkout "$target" -- $(git diff --name-only "$target~1" "$target" | grep '\.test\.')
+          else
+            git checkout --detach "$target"
+          fi
+          git log --oneline -1
+          git status --short
+      - uses: actions/setup-node@v6
+        with:
+          node-version-file: src/package.json
+      - name: Install
+        working-directory: src
+        env:
+          ELECTRON_SKIP_BINARY_DOWNLOAD: "1"
+        run: |
+          corepack enable
+          corepack prepare "$(node -p "require('./package.json').packageManager")" --activate
+          pnpm install --frozen-lockfile --ignore-scripts
+          node agent-native/sync-mods.ts
+          node apps/web/node_modules/playwright/cli.js install --with-deps --only-shell chromium
+      - name: Translations
+        if: always() && matrix.tests_only == 'no'
+        working-directory: src
+        run: |
+          for app in web desktop; do pnpm exec vp run --filter @t3tools/$app i18n:generate || (cd apps/$app && pnpm exec gt generate); done
+          cat > /tmp/i18n.cjs <<'JS'
+          const { execFileSync } = require("node:child_process");
+          const { readFileSync } = require("node:fs");
+          const files = execFileSync("git", ["ls-files", "apps/*/src/i18n/translations/*.json"], { encoding: "utf8" }).trim().split("\n");
+          let bad = 0;
+          for (const file of files) {
+            const old = JSON.parse(execFileSync("git", ["show", "HEAD:" + file], { encoding: "utf8", maxBuffer: 1e8 }));
+            const now = JSON.parse(readFileSync(file, "utf8"));
+            const keys = Object.keys(now);
+            const added = keys.filter((key) => !(key in old));
+            const gone = Object.keys(old).filter((key) => !(key in now));
+            bad += added.length + gone.length;
+            for (const key of added) if (/en\.json$/.test(file)) console.log("NEW", file, key, "after", keys[keys.indexOf(key) - 1], JSON.stringify(now[key]));
+            console.log(file, "new", added.length, "gone", gone.length, gone.slice(0, 5).join(" "));
+          }
+          process.exitCode = bad ? 1 : 0;
+          JS
+          code=0; node /tmp/i18n.cjs || code=$?
+          git checkout -- apps
+          exit $code
+      - name: Web tests
+        if: always()
+        working-directory: src/apps/web
+        run: pnpm exec vp test run src/components/launcher src/components/chat/ThreadTimeline.browser.test.tsx src/modelPreference.test.ts src/components/preview
+      - name: Desktop tests
+        if: always()
+        working-directory: src/apps/desktop
+        run: pnpm exec vp test run src/window/UnsavedEditors.test.ts src/app/DesktopLifecycle.test.ts src/window/DesktopWindow.test.ts src/electron/InstallRevision.test.ts src/electron/ReviewedInstaller.test.ts src/updates/DesktopUpdates.test.ts src/electron/SourceLauncher.test.ts
+      - name: Server tests
+        if: always()
+        working-directory: src/apps/server
+        run: pnpm exec vp test run src/orchestration-v2/EffectWorker.test.ts src/orchestration-v2/ProjectionRecovery.test.ts
+      - name: Types, lint and format
+        if: always() && matrix.tests_only == 'no'
+        working-directory: src
+        run: |
+          pnpm exec effect-tsgo vp check --no-fmt --no-lint apps/web apps/desktop apps/server agent-native/shell
+          pnpm exec effect-tsgo vp check apps/web apps/desktop apps/server agent-native/shell
