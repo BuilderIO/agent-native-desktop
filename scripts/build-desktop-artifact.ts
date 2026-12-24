@@ -3019,6 +3019,10 @@ export const stageEditorResources = Effect.fn("stageEditorResources")(function* 
       if (!(yield* fs.exists(source))) continue;
       yield* fs.makeDirectory(path.dirname(target), { recursive: true });
       yield* fs.copy(source, target);
+      yield* fs.remove(path.join(target, "excalidraw/excalidraw-run-diagram"), {
+        recursive: true,
+        force: true,
+      });
     }
     staged.push(resource);
   }

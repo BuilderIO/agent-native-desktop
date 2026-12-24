@@ -31,7 +31,7 @@ import { Button } from "../ui/button";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { StoreActionButton } from "./StoreActionButton";
 import { ModBatchRow, ModManageMenu } from "./ModManageMenu";
-import type { ReviewedMod, ReviewedMods } from "./useReviewedMods";
+import { isPending, type ReviewedMod, type ReviewedMods } from "./useReviewedMods";
 
 // The installer reports one app-wide preview lock on every reviewed item.
 export function previewLocked(item: Pick<ReviewedMod, "disabledReason">) {
@@ -126,13 +126,18 @@ function repairNote(item: ReviewedMod, gt: ReturnType<typeof useGT>) {
   if (!item.adaptationChat || !running || item.installed || item.stopping) return undefined;
   return gt`Overlap found.`;
 }
+/** The Store has a newer version that cannot replace this one in place. */
+export function newerVersionNote(item: ReviewedMod, gt: ReturnType<typeof useGT>) {
+  if (!item.removeToUpdate || !item.installed || item.stopping || isPending(item)) return undefined;
+  return gt`Remove to get the new version.`;
+}
 export function useFirstSetupNote(item: ReviewedMod) {
   const gt = useGT();
   const progress = useGetStage(item.appId);
   const stage = progress?.stage;
   const timing = useBuildTiming(item.appId, item.phase === "building" || stage === "building");
   const note = firstSetupNote(item, gt, stage, timing);
-  if (!note) return repairNote(item, gt);
+  if (!note) return repairNote(item, gt) ?? newerVersionNote(item, gt);
   return (
     <>
       <span>{note}</span> <Elapsed startedAt={progress?.startedAt} />
@@ -204,12 +209,13 @@ function modActionState(
   const action = primaryAction(item, controller, gt, refreshing);
   if (
     action.pending ||
-    action.adapt ||
-    action.connectAI ||
-    (action.retry && !item.installed) ||
+    ((action.adapt || action.connectAI) && !item.undoReplaced) ||
+    (action.retry && !item.installed && (item.operation === "undo" || !item.undoReplaced)) ||
     controller.error
   )
     return action;
+  // A Get that failed or needs help offers only its own next step, unless this card is the only
+  // way back to the replaced version.
   const singleUndo =
     (management || item.appId !== "t3") &&
     item.canUndo &&
@@ -274,6 +280,7 @@ function primaryAction(
   if (item.installed && item.updateAvailable)
     return { label: gt`Update`, update: true, run: () => void controller.update(id) };
   if (item.installed) return { label: gt`Installed`, ready: true };
+  if (item.undoOnly) return { label: "" };
   return { label: gt`Get`, run: () => void controller.install([id]) };
 }
 
@@ -576,9 +583,9 @@ export function ReviewedAction({
   if (activity && !item.installed && !action.pending && !failedGet)
     return <span className="text-destructive">{gt`Needs attention`}</span>;
   const error =
-    action.pending || action.adapt
+    action.pending || (action.adapt && !action.undoError)
       ? undefined
-      : (failure ?? action.undoError ?? (controller.error && gt`Could not load mods.`));
+      : (action.undoError ?? failure ?? (controller.error && gt`Could not load mods.`));
   return (
     <div
       className={`flex min-w-0 items-center gap-2 text-xs text-muted-foreground empty:hidden ${menuAction && !hasRepairChat ? "" : "flex-wrap"} ${error ? "basis-full" : "justify-end"}`}
