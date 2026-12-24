@@ -127,18 +127,38 @@ it("leaves a paste into one of WordCraft's text fields, or of a picture, to Word
   expect(page.window.dispatchEvent(paste({ Files: "" }))).toBe(true);
 });
 
-it("lets DeckCraft cut and paste once, for the browser's event and not for the key press too", () => {
-  const { window } = open("deckcraft");
+// What reaches the editor after pressing these keys with Cmd.
+const presses = (id: string, ...keys: [key: string, code: string, shiftKey?: boolean][]) => {
+  const { window } = open(id);
   const received: string[] = [];
-  for (const type of ["keydown", "cut", "paste"])
-    window.addEventListener(type, (event) => received.push((event as KeyboardEvent).key ?? type));
-  const press = (key: string, shiftKey = false) =>
-    window.dispatchEvent(Object.assign(new Event("keydown"), { key, metaKey: true, shiftKey }));
-  press("x");
-  window.dispatchEvent(clipboardEvent("cut"));
-  press("v");
-  window.dispatchEvent(paste({ "text/plain": "one" }));
-  press("b");
-  press("V", true);
-  expect(received).toEqual(["cut", "paste", "b", "V"]);
+  window.addEventListener("keydown", (event) => received.push((event as KeyboardEvent).key));
+  for (const [key, code, shiftKey = false] of keys) {
+    const down = new Event("keydown", { cancelable: true });
+    // Cancelling the key press would stop the browser's own copy or paste too.
+    expect(window.dispatchEvent(Object.assign(down, { key, code, metaKey: true, shiftKey }))).toBe(
+      true,
+    );
+  }
+  return received;
+};
+
+it("keeps shortcuts from editors that also act on the browser's event", () => {
+  const all: Parameters<typeof presses>[1][] = [
+    ["c", "KeyC"],
+    ["x", "KeyX"],
+    ["v", "KeyV"],
+    ["V", "KeyV", true],
+    ["b", "KeyB"],
+  ];
+  expect(presses("deckcraft", ...all)).toEqual(["V", "b"]);
+  expect(presses("wordcraft", ...all)).toEqual(["c", "x", "V", "b"]);
+  expect(presses("notecraft", ...all)).toEqual(["c", "x", "b"]);
+  expect(presses("gridcraft", ...all)).toEqual(["c", "x", "v", "V", "b"]);
+});
+
+it("finds those shortcuts on other keyboards as the editors do", () => {
+  // Russian: V is the key with м. Dvorak: the key in V's place types k.
+  expect(
+    presses("deckcraft", ["м", "KeyV"], ["и", "KeyB"], ["k", "KeyV"], ["v", "Period"]),
+  ).toEqual(["и", "k"]);
 });

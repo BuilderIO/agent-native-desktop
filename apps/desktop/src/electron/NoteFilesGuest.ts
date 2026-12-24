@@ -99,16 +99,6 @@ function installNoteFiles(origin: string) {
       true,
     );
 
-  // Its own Paste shortcut looks for a picture first, which stops its web build for good. Without
-  // that key press, the browser's paste event still brings the text.
-  window.addEventListener(
-    "keydown",
-    (event) => {
-      if (event.key.toLowerCase() === "v" && (event.metaKey || event.ctrlKey) && !event.altKey)
-        event.stopImmediatePropagation();
-    },
-    true,
-  );
   // Once its code stops, the page still looks normal but takes no more input.
   let stopped = false;
   window.addEventListener("error", (event) => {

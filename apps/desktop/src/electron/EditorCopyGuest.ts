@@ -65,9 +65,6 @@ function installWordPaste() {
       type,
       (event) => {
         shift = event.shiftKey;
-        // Its own shortcut would only add "the clipboard is empty".
-        const command = (event.metaKey || event.ctrlKey) && !event.altKey && !shift;
-        if (command && event.key.toLowerCase() === "v") event.stopImmediatePropagation();
       },
       true,
     );
@@ -108,16 +105,17 @@ function installWordPaste() {
   );
 }
 
-// DeckCraft cuts and pastes for the key press and again for the browser's cut or paste. The second cut
-// finds nothing and empties the clipboard, and its own copy arrives twice or next to other text. The
-// browser's events alone do all of it.
-function installSingleClipboard() {
+// Keeps shortcuts from an editor that also acts on the browser's own copy, cut or paste event. The
+// event still comes.
+function holdBackShortcuts(letters: string[], withShift: boolean) {
   window.addEventListener(
     "keydown",
     (event) => {
-      const command = (event.metaKey || event.ctrlKey) && !event.altKey && !event.shiftKey;
-      if (command && ["c", "x", "v"].includes(event.key.toLowerCase()))
-        event.stopImmediatePropagation();
+      if (!(event.metaKey || event.ctrlKey) || event.altKey) return;
+      if (event.shiftKey && !withShift) return;
+      // On a keyboard without Latin letters the editors go by the key's place, so do the same.
+      const letter = /^[ -~]$/.test(event.key) ? event.key : event.code.replace("Key", "");
+      if (letters.includes(letter.toLowerCase())) event.stopImmediatePropagation();
     },
     true,
   );
@@ -126,8 +124,16 @@ function installSingleClipboard() {
 export function editorCopyScript(id: string) {
   // The frames of these two may use the clipboard themselves.
   if (id === "figcraft" || id === "excalidraw") return "";
-  const installs = [installEditorCopy];
-  if (id === "wordcraft") installs.push(installWordPaste);
-  if (id === "deckcraft") installs.push(installSingleClipboard);
-  return `<script>${installs.map((install) => `(${install.toString()})();`).join("")}</script>`;
+  const run = (install: (...args: never[]) => void, ...args: unknown[]) =>
+    `(${install.toString()})(${args.map((arg) => JSON.stringify(arg)).join()});`;
+  const own: Record<string, string> = {
+    // Its Paste shortcut looks for a picture first, which stops its web build for good.
+    notecraft: run(holdBackShortcuts, ["v"], true),
+    // Its own shortcut would only add "the clipboard is empty".
+    wordcraft: run(installWordPaste) + run(holdBackShortcuts, ["v"], false),
+    // It cuts and pastes for the key press and again for the event. The second cut finds nothing and
+    // empties the clipboard, and its own copy arrives twice or next to other text.
+    deckcraft: run(holdBackShortcuts, ["c", "x", "v"], false),
+  };
+  return `<script>${run(installEditorCopy)}${own[id] ?? ""}</script>`;
 }
