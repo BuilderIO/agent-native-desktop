@@ -98,6 +98,7 @@ import type { HtmlRenderReference } from "@t3tools/shared/htmlRender";
 import type { McpAppReference } from "@t3tools/shared/mcpApp";
 import {
   compactDynamicToolOutput,
+  homeWidgetIdFromToolItem,
   htmlRenderFromToolItem,
   sentMessageFromToolItem,
   mcpAppFromToolItem,
@@ -219,6 +220,13 @@ type RawThreadFeedEntry = (
       readonly hasInlineApp?: boolean;
       /** The message that introduces the card, which stays in view with it. */
       readonly leadId?: MessageId;
+    }
+  | {
+      readonly type: "home-widget";
+      readonly id: string;
+      readonly createdAt: string;
+      readonly runId: RunId | null;
+      readonly widgetId: string;
     }
   | {
       readonly type: "sent-message";
@@ -1499,6 +1507,7 @@ function feedEntryFoldRunId(entry: ThreadFeedEntry, runlessKey: RunId | null): R
   return entry.type === "activity-group" ||
     entry.type === "html-render" ||
     entry.type === "proactive-card" ||
+    entry.type === "home-widget" ||
     entry.type === "sent-message" ||
     entry.type === "action-receipt" ||
     entry.type === "mcp-app"
@@ -1933,6 +1942,7 @@ function staysOutOfFold(entry: ThreadFeedEntry): boolean {
   return (
     entry.type === "html-render" ||
     entry.type === "proactive-card" ||
+    entry.type === "home-widget" ||
     entry.type === "sent-message" ||
     entry.type === "action-receipt" ||
     entry.type === "mcp-app" ||
@@ -3397,6 +3407,24 @@ export function buildThreadFeed(
         runId: item.runId,
         card,
         ...(feedItemId === undefined ? {} : { feedItemId }),
+      };
+      projectedEntriesCache.set(row, { attemptId, locale, entries: [entry] });
+      entries.push(entry);
+      entryRows.push(index);
+      continue;
+    }
+    const homeWidgetId =
+      item.type === "dynamic_tool" && item.status === "completed"
+        ? homeWidgetIdFromToolItem(item)
+        : undefined;
+    if (homeWidgetId !== undefined) {
+      const entry: RawThreadFeedEntry = {
+        type: "home-widget",
+        id: `home-widget:${row.visibility}:${row.sourceThreadId}:${row.sourceItemId}`,
+        historyEndOrdinal: item.ordinal,
+        createdAt,
+        runId: item.runId,
+        widgetId: homeWidgetId,
       };
       projectedEntriesCache.set(row, { attemptId, locale, entries: [entry] });
       entries.push(entry);
