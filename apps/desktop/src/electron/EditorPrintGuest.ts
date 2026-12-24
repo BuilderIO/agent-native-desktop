@@ -1,4 +1,5 @@
 export const PRINT_CHANNEL = "artcraft:print";
+export const PRINT_DONE_CHANNEL = "artcraft:print:done";
 
 export const PRINT_EDITORS = ["wordcraft", "gridcraft", "pdfcraft"] as const;
 export type PrintableEditorId = (typeof PRINT_EDITORS)[number];
@@ -17,8 +18,22 @@ function installEditorPrint(id: string, origin: string) {
   const maxPdfBytes = 64 * 1024 * 1024;
   const maxSheetBytes = 256 * 1024 * 1024;
   const maxSheets = 1000;
+  const doneFallbackMs = 180_000;
   const trackedMime = id === "pdfcraft" ? "image/png" : "application/pdf";
   const blobs = new Map<string, Blob>();
+  const disarmed = new WeakSet<HTMLIFrameElement>();
+  const pending = new Map<number, () => void>();
+  let nextJobId = 0;
+
+  if (typeof window.addEventListener === "function") {
+    window.addEventListener("message", (event: MessageEvent) => {
+      if (event.source !== window.parent || event.origin !== origin) return;
+      const data = event.data as { channel?: unknown; jobId?: unknown } | null;
+      if (!data || typeof data !== "object") return;
+      if (data.channel !== "artcraft:print:done" || typeof data.jobId !== "number") return;
+      pending.get(data.jobId)?.();
+    });
+  }
 
   const create = URL.createObjectURL.bind(URL);
   const revoke = URL.revokeObjectURL.bind(URL);
@@ -33,6 +48,66 @@ function installEditorPrint(id: string, origin: string) {
   };
 
   const iframeProto = HTMLIFrameElement.prototype;
+  const nativeAddEventListener = iframeProto.addEventListener;
+  if (typeof nativeAddEventListener === "function") {
+    iframeProto.addEventListener = function (
+      type: string,
+      listener: EventListenerOrEventListenerObject | null,
+      options?: boolean | AddEventListenerOptions,
+    ) {
+      if (type === "load" && disarmed.has(this)) return;
+      if (!listener) return;
+      nativeAddEventListener.call(this, type, listener, options);
+    };
+  }
+
+  const beginJob = (frame: HTMLIFrameElement, urls: readonly string[]) => {
+    const jobId = ++nextJobId;
+    disarmed.add(frame);
+    frame.onload = null;
+    let urlsRevoked = false;
+    let finished = false;
+    const revokeUrls = () => {
+      if (urlsRevoked) return;
+      urlsRevoked = true;
+      for (const u of urls) revoke(u);
+    };
+    const finish = () => {
+      if (finished) return;
+      finished = true;
+      window.clearTimeout(timer);
+      pending.delete(jobId);
+      frame.onload = null;
+      frame.remove();
+      revokeUrls();
+      try {
+        if (typeof window.dispatchEvent === "function" && typeof Event === "function") {
+          window.dispatchEvent(new Event("afterprint"));
+        }
+      } catch {
+        // Ignore if host environment disallows synthetic window events.
+      }
+    };
+    const timer = window.setTimeout(finish, doneFallbackMs);
+    pending.set(jobId, finish);
+    // PdfCraft appends the frame after setting srcdoc; detach it on the next microtask.
+    void Promise.resolve().then(() => {
+      frame.onload = null;
+      frame.remove();
+    });
+    return { jobId, finish, revokeUrls };
+  };
+
+  const postError = (jobId: number, reason: string, finish: () => void) => {
+    try {
+      window.parent.postMessage(
+        { channel: "artcraft:print", kind: "error", jobId, reason },
+        origin,
+      );
+    } catch {
+      finish();
+    }
+  };
 
   if (id === "pdfcraft") {
     const parsePt = (value: string | null | undefined) => {
@@ -59,22 +134,44 @@ function installEditorPrint(id: string, origin: string) {
         blob: Blob;
         url: string;
       }[] = [];
+      const allUrls: string[] = [];
       let totalBytes = 0;
+      let rejectReason: string | undefined;
       for (const div of Array.from(parsed.body.children)) {
         if (div.tagName !== "DIV") continue;
         const img = div.querySelector("img");
         const src = img?.getAttribute("src") ?? "";
         const blob = blobs.get(src);
         if (!blob) return false;
+        allUrls.push(src);
+        if (rejectReason) continue;
+        if (blob.size === 0) {
+          rejectReason = "empty";
+          continue;
+        }
         totalBytes += blob.size;
-        if (entries.length >= maxSheets || totalBytes > maxSheetBytes) return true;
+        if (entries.length >= maxSheets) {
+          rejectReason = "too-many-pages";
+          continue;
+        }
+        if (totalBytes > maxSheetBytes) {
+          rejectReason = "too-large";
+          continue;
+        }
         const turned = div.classList.contains("turned");
         const widthPt = turned ? paperHeightPt : (parsePt(img?.style.width) ?? paperWidthPt);
         const heightPt = turned ? paperWidthPt : (parsePt(img?.style.height) ?? paperHeightPt);
         entries.push({ widthPt, heightPt, turned, blob, url: src });
       }
-      if (entries.length === 0) return false;
-      for (const entry of entries) blobs.delete(entry.url);
+      if (allUrls.length === 0) return false;
+      for (const u of allUrls) blobs.delete(u);
+
+      const job = beginJob(frame, allUrls);
+      if (rejectReason) {
+        job.revokeUrls();
+        postError(job.jobId, rejectReason, job.finish);
+        return true;
+      }
 
       const title = parsed.title || document.title || "PdfCraft";
       void Promise.all(
@@ -86,11 +183,13 @@ function installEditorPrint(id: string, origin: string) {
         })),
       )
         .then((sheets) => {
+          job.revokeUrls();
           const buffers = sheets.map((sheet) => sheet.png);
           window.parent.postMessage(
             {
               channel: "artcraft:print",
               kind: "sheets",
+              jobId: job.jobId,
               title,
               paperWidthPt,
               paperHeightPt,
@@ -100,11 +199,9 @@ function installEditorPrint(id: string, origin: string) {
             buffers,
           );
         })
-        .catch(() => {})
-        .finally(() => {
-          frame.onload = null;
-          frame.remove();
-          for (const entry of entries) revoke(entry.url);
+        .catch(() => {
+          job.revokeUrls();
+          postError(job.jobId, "read-failed", job.finish);
         });
       return true;
     };
@@ -134,28 +231,32 @@ function installEditorPrint(id: string, origin: string) {
     const blob = blobs.get(url);
     if (!blob) return false;
     blobs.delete(url);
-    if (blob.size > 0 && blob.size <= maxPdfBytes) {
-      const title = document.title || id;
-      void blob
-        .arrayBuffer()
-        .then((bytes) => {
-          window.parent.postMessage(
-            { channel: "artcraft:print", kind: "pdf", title, bytes },
-            origin,
-            [bytes],
-          );
-        })
-        .catch(() => {})
-        .finally(() => {
-          frame.onload = null;
-          frame.remove();
-          revoke(url);
-        });
-    } else {
-      frame.onload = null;
-      frame.remove();
-      revoke(url);
+    const job = beginJob(frame, [url]);
+    if (blob.size === 0) {
+      job.revokeUrls();
+      postError(job.jobId, "empty", job.finish);
+      return true;
     }
+    if (blob.size > maxPdfBytes) {
+      job.revokeUrls();
+      postError(job.jobId, "too-large", job.finish);
+      return true;
+    }
+    const title = document.title || id;
+    void blob
+      .arrayBuffer()
+      .then((bytes) => {
+        job.revokeUrls();
+        window.parent.postMessage(
+          { channel: "artcraft:print", kind: "pdf", jobId: job.jobId, title, bytes },
+          origin,
+          [bytes],
+        );
+      })
+      .catch(() => {
+        job.revokeUrls();
+        postError(job.jobId, "read-failed", job.finish);
+      });
     return true;
   };
 

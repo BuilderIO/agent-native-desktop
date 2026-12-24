@@ -1,4 +1,9 @@
+import { msg } from "gt-react";
+import { m } from "~/i18n/messages";
+import { toastManager } from "../ui/toast";
+
 const PRINT_CHANNEL = "artcraft:print";
+const PRINT_DONE_CHANNEL = "artcraft:print:done";
 const PRINT_EDITORS = new Set(["wordcraft", "gridcraft", "pdfcraft"]);
 const PDF_PRINT_EDITORS = new Set(["wordcraft", "gridcraft"]);
 const MAX_PDF_BYTES = 64 * 1024 * 1024;
@@ -6,13 +11,28 @@ const MAX_SHEET_BYTES = 256 * 1024 * 1024;
 const MAX_PRINT_PAGES = 1000;
 const MAX_SHEET_PT = 14_400;
 const MIN_SHEET_PT = 1;
-const MIN_DPI = 72;
 // Stay under pdfDocument.ts's 32 MiB canvasMaxAreaInBytes (8,388,608 RGBA pixels).
 const MAX_RENDER_PIXELS = 8_000_000;
+// PNG header dimension caps block decompression bombs before images are decoded.
+const MAX_PNG_SIDE = 16_384;
+const MAX_PNG_SHEET_PIXELS = 25_000_000;
+const MAX_JOB_PIXELS = 512_000_000;
 const MAX_TITLE_CHARS = 120;
+
+const PDF_OPEN_TIMEOUT_MS = 15_000;
+const PDF_PAGE_TIMEOUT_MS = 10_000;
+const PRINT_FRAME_TIMEOUT_MS = 15_000;
+const AFTERPRINT_SETTLE_TIMEOUT_MS = 60_000;
+const PENDING_RETURN_TIMEOUT_MS = 60_000;
+const PRINT_COOLDOWN_MS = 1_500;
+const PRINT_BURST_WINDOW_MS = 30_000;
+const MAX_PRINTS_PER_WINDOW = 3;
+const REFUSAL_TOAST_COOLDOWN_MS = 3_000;
 
 const PDF_MAGIC = [0x25, 0x50, 0x44, 0x46, 0x2d] as const; // %PDF-
 const PNG_MAGIC = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a] as const;
+const PNG_IHDR_TYPE = [0x49, 0x48, 0x44, 0x52] as const;
+const PNG_IHDR_MIN_BYTES = 33;
 
 export interface PrintPaper {
   readonly widthPt: number;
@@ -39,6 +59,55 @@ export type PrintRequest =
       readonly sheets: readonly PrintableSheet[];
     };
 
+export type PrintFailureReason =
+  | "empty"
+  | "too-large"
+  | "too-many-pages"
+  | "image-too-large"
+  | "damaged"
+  | "read-failed"
+  | "busy"
+  | "not-activated"
+  | "rate-limited"
+  | "timeout"
+  | "print-failed"
+  | "tab-switched";
+
+export type ParsedPrintMessage =
+  | {
+      readonly ok: true;
+      readonly request: PrintRequest;
+      readonly jobId: number | undefined;
+    }
+  | {
+      readonly ok: false;
+      readonly reason: PrintFailureReason;
+      readonly jobId: number | undefined;
+    };
+
+interface PrintJobFailure {
+  readonly reason: PrintFailureReason | "cancelled";
+  readonly message: string;
+}
+
+function makePrintFailure(
+  reason: PrintFailureReason | "cancelled",
+  message?: string,
+): PrintJobFailure {
+  return { reason, message: message ?? reason };
+}
+
+function isPrintJobFailure(value: unknown): value is PrintJobFailure {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    "reason" in value &&
+    typeof (value as { readonly reason?: unknown }).reason === "string" &&
+    "message" in value &&
+    typeof (value as { readonly message?: unknown }).message === "string"
+  );
+}
+
 export function isPrintableEditor(editorId: string): boolean {
   return PRINT_EDITORS.has(editorId);
 }
@@ -60,6 +129,22 @@ function hasMagic(bytes: Uint8Array, magic: readonly number[]): boolean {
   return true;
 }
 
+/** Reads width and height directly from a PNG's IHDR chunk without decoding pixels. */
+export function readPngDimensions(
+  bytes: Uint8Array,
+): { readonly width: number; readonly height: number } | undefined {
+  if (bytes.byteLength < PNG_IHDR_MIN_BYTES || !hasMagic(bytes, PNG_MAGIC)) return undefined;
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  if (view.getUint32(8, false) !== 13) return undefined;
+  for (let i = 0; i < PNG_IHDR_TYPE.length; i++) {
+    if (bytes[12 + i] !== PNG_IHDR_TYPE[i]) return undefined;
+  }
+  const width = view.getUint32(16, false);
+  const height = view.getUint32(20, false);
+  if (width < 1 || height < 1) return undefined;
+  return { width, height };
+}
+
 function toBytes(value: unknown): Uint8Array<ArrayBuffer> | undefined {
   if (value instanceof ArrayBuffer) return new Uint8Array(value);
   if (ArrayBuffer.isView(value) && value.buffer instanceof ArrayBuffer) {
@@ -79,50 +164,92 @@ function sanitizeTitle(value: unknown, fallback: string): string {
   return cleaned || fallback;
 }
 
-export function parsePrintRequest(editorId: string, data: unknown): PrintRequest | undefined {
+function parseGuestErrorReason(value: unknown): PrintFailureReason {
+  switch (value) {
+    case "empty":
+    case "too-large":
+    case "too-many-pages":
+    case "read-failed":
+      return value;
+    default:
+      return "print-failed";
+  }
+}
+
+export function parsePrintMessage(editorId: string, data: unknown): ParsedPrintMessage | undefined {
   if (!isPrintableEditor(editorId) || !data || typeof data !== "object") return undefined;
   const record = data as Record<string, unknown>;
   if (record.channel !== PRINT_CHANNEL) return undefined;
+  const jobId =
+    typeof record.jobId === "number" && Number.isSafeInteger(record.jobId)
+      ? record.jobId
+      : undefined;
+
+  if (record.kind === "error") {
+    return { ok: false, reason: parseGuestErrorReason(record.reason), jobId };
+  }
+
   const title = sanitizeTitle(record.title, editorId);
 
   if (record.kind === "pdf") {
-    if (!PDF_PRINT_EDITORS.has(editorId)) return undefined;
+    if (!PDF_PRINT_EDITORS.has(editorId)) return { ok: false, reason: "damaged", jobId };
     const bytes = toBytes(record.bytes);
-    if (!bytes || bytes.byteLength === 0 || bytes.byteLength > MAX_PDF_BYTES) return undefined;
-    if (!hasMagic(bytes, PDF_MAGIC)) return undefined;
+    if (!bytes || bytes.byteLength === 0) return { ok: false, reason: "empty", jobId };
+    if (bytes.byteLength > MAX_PDF_BYTES) return { ok: false, reason: "too-large", jobId };
+    if (!hasMagic(bytes, PDF_MAGIC)) return { ok: false, reason: "damaged", jobId };
     return {
-      kind: "pdf",
-      title,
-      bytes: bytes.buffer,
+      ok: true,
+      jobId,
+      request: {
+        kind: "pdf",
+        title,
+        bytes: bytes.buffer,
+      },
     };
   }
 
   if (record.kind === "sheets") {
-    if (editorId !== "pdfcraft") return undefined;
-    if (!isValidPt(record.paperWidthPt) || !isValidPt(record.paperHeightPt)) return undefined;
-    if (
-      !Array.isArray(record.sheets) ||
-      record.sheets.length === 0 ||
-      record.sheets.length > MAX_PRINT_PAGES
-    ) {
-      return undefined;
+    if (editorId !== "pdfcraft") return { ok: false, reason: "damaged", jobId };
+    if (!isValidPt(record.paperWidthPt) || !isValidPt(record.paperHeightPt)) {
+      return { ok: false, reason: "damaged", jobId };
+    }
+    if (!Array.isArray(record.sheets) || record.sheets.length === 0) {
+      return { ok: false, reason: "empty", jobId };
+    }
+    if (record.sheets.length > MAX_PRINT_PAGES) {
+      return { ok: false, reason: "too-many-pages", jobId };
     }
     const sheets: PrintableSheet[] = [];
     let totalBytes = 0;
+    let totalPixels = 0;
     for (const item of record.sheets) {
-      if (!item || typeof item !== "object") return undefined;
+      if (!item || typeof item !== "object") return { ok: false, reason: "damaged", jobId };
       const candidate = item as Record<string, unknown>;
       if (
         !isValidPt(candidate.widthPt) ||
         !isValidPt(candidate.heightPt) ||
         typeof candidate.turned !== "boolean"
       ) {
-        return undefined;
+        return { ok: false, reason: "damaged", jobId };
       }
       const png = toBytes(candidate.png);
-      if (!png || !hasMagic(png, PNG_MAGIC)) return undefined;
+      if (!png || png.byteLength === 0) return { ok: false, reason: "empty", jobId };
+      const dims = readPngDimensions(png);
+      if (!dims) return { ok: false, reason: "damaged", jobId };
+      const pixels = dims.width * dims.height;
+      if (
+        dims.width > MAX_PNG_SIDE ||
+        dims.height > MAX_PNG_SIDE ||
+        pixels > MAX_PNG_SHEET_PIXELS
+      ) {
+        return { ok: false, reason: "image-too-large", jobId };
+      }
+      totalPixels += pixels;
+      if (totalPixels > MAX_JOB_PIXELS) {
+        return { ok: false, reason: "image-too-large", jobId };
+      }
       totalBytes += png.byteLength;
-      if (totalBytes > MAX_SHEET_BYTES) return undefined;
+      if (totalBytes > MAX_SHEET_BYTES) return { ok: false, reason: "too-large", jobId };
       sheets.push({
         widthPt: candidate.widthPt,
         heightPt: candidate.heightPt,
@@ -131,14 +258,18 @@ export function parsePrintRequest(editorId: string, data: unknown): PrintRequest
       });
     }
     return {
-      kind: "sheets",
-      title,
-      paper: { widthPt: record.paperWidthPt, heightPt: record.paperHeightPt },
-      sheets,
+      ok: true,
+      jobId,
+      request: {
+        kind: "sheets",
+        title,
+        paper: { widthPt: record.paperWidthPt, heightPt: record.paperHeightPt },
+        sheets,
+      },
     };
   }
 
-  return undefined;
+  return { ok: false, reason: "damaged", jobId };
 }
 
 function pt(value: number): string {
@@ -158,12 +289,14 @@ function escapeHtml(value: string): string {
 }
 
 export function planPdfPrintDpi(sheets: readonly PrintPaper[]): number[] {
-  const base = sheets.length <= 100 ? 300 : sheets.length <= 300 ? 200 : 150;
+  const count = Math.max(1, sheets.length);
+  const base = count <= 100 ? 300 : count <= 300 ? 200 : 150;
+  const perPagePixelCap = Math.min(MAX_RENDER_PIXELS, Math.floor(MAX_JOB_PIXELS / count));
   return sheets.map(({ widthPt, heightPt }) => {
     const squareInches = (widthPt / 72) * (heightPt / 72);
-    const cap = Math.sqrt(MAX_RENDER_PIXELS / squareInches);
-    const dpi = Number.isFinite(cap) ? Math.min(base, cap) : base;
-    return Math.max(MIN_DPI, dpi);
+    if (!Number.isFinite(squareInches) || squareInches <= 0) return base;
+    const cap = Math.sqrt(perPagePixelCap / squareInches);
+    return Number.isFinite(cap) && cap > 0 ? Math.min(base, cap) : base;
   });
 }
 
@@ -198,8 +331,6 @@ export function buildPrintDocumentHtml(
       body += `<div class="turned"><img alt="" src="${src}"></div>`;
     } else if (sameSize(size, paper)) {
       body += `<div><img alt="" style="width:${pw};height:${ph}" src="${src}"></div>`;
-    } else if (sameSize({ widthPt: sheet.heightPt, heightPt: sheet.widthPt }, paper)) {
-      body += `<div class="turned"><img alt="" src="${src}"></div>`;
     } else {
       let index = others.findIndex((other) => sameSize(other, size));
       if (index === -1) {
@@ -222,25 +353,130 @@ export function buildPrintDocumentHtml(
   );
 }
 
+function raceTimeoutAndAbort<T>(
+  promise: Promise<T>,
+  timeoutMs: number,
+  signal: AbortSignal | undefined,
+  onStop: () => void,
+): Promise<T> {
+  if (signal?.aborted) {
+    onStop();
+    return Promise.reject(makePrintFailure("cancelled"));
+  }
+  return new Promise<T>((resolve, reject) => {
+    let settled = false;
+    const settle = (fn: () => void) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      signal?.removeEventListener("abort", onAbort);
+      fn();
+    };
+    const onAbort = () => {
+      onStop();
+      settle(() => reject(makePrintFailure("cancelled")));
+    };
+    const timer = setTimeout(() => {
+      onStop();
+      settle(() => reject(makePrintFailure("timeout")));
+    }, timeoutMs);
+    signal?.addEventListener("abort", onAbort, { once: true });
+    promise.then(
+      (value) => settle(() => resolve(value)),
+      (error: unknown) => settle(() => reject(error)),
+    );
+  });
+}
+
 async function canvasToPng(canvas: HTMLCanvasElement): Promise<Uint8Array<ArrayBuffer>> {
   const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/png"));
-  if (!blob) throw new Error("Failed to encode print page.");
+  if (!blob) throw makePrintFailure("print-failed", "Failed to encode print page.");
   return new Uint8Array(await blob.arrayBuffer());
 }
 
-async function renderPdfToPrintSheets(
+export interface IsolatedPdfHandle {
+  readonly task: {
+    readonly promise: Promise<{
+      readonly numPages: number;
+      getPage: (pageNumber: number) => Promise<{
+        getViewport: (params: { readonly scale: number }) => {
+          readonly width: number;
+          readonly height: number;
+        };
+        render: (params: {
+          readonly canvas: HTMLCanvasElement;
+          readonly canvasContext: CanvasRenderingContext2D;
+          readonly scale: number;
+          readonly background: string;
+          readonly intent: string;
+        }) => { readonly promise: Promise<void>; cancel: () => void };
+        cleanup: () => void;
+      }>;
+    }>;
+  };
+  readonly destroy: () => void;
+}
+
+async function loadDefaultIsolatedPdf(): Promise<(bytes: ArrayBuffer) => IsolatedPdfHandle> {
+  const { openIsolatedPdf } = await import("../files/pdfDocument");
+  return (data) => {
+    const handle = openIsolatedPdf(data);
+    return {
+      destroy: handle.destroy,
+      task: {
+        promise: handle.task.promise.then((pdf) => ({
+          numPages: pdf.numPages,
+          getPage: async (pageNumber) => {
+            const page = await pdf.getPage(pageNumber);
+            return {
+              getViewport: ({ scale }) => page.getViewport({ scale }),
+              render: ({ canvas, canvasContext, scale, background, intent }) => {
+                const viewport = page.getViewport({ scale });
+                return page.render({ canvas, canvasContext, viewport, background, intent });
+              },
+              cleanup: () => page.cleanup(),
+            };
+          },
+        })),
+      },
+    };
+  };
+}
+
+export interface RenderPdfOptions {
+  readonly signal?: AbortSignal;
+  readonly onProgress?: (page: number, totalPages: number) => void;
+  readonly openTimeoutMs?: number;
+  readonly pageTimeoutMs?: number;
+  readonly openIsolatedPdf?: (bytes: ArrayBuffer) => IsolatedPdfHandle;
+  readonly createCanvas?: () => HTMLCanvasElement;
+  readonly encodeCanvas?: (canvas: HTMLCanvasElement) => Promise<Uint8Array<ArrayBuffer>>;
+}
+
+export async function renderPdfToPrintSheets(
   bytes: ArrayBuffer,
+  options?: RenderPdfOptions,
 ): Promise<{ readonly paper: PrintPaper; readonly sheets: readonly PrintableSheet[] }> {
-  const { openPdf } = await import("../files/pdfDocument");
-  const task = openPdf(bytes);
+  const signal = options?.signal;
+  const openTimeoutMs = options?.openTimeoutMs ?? PDF_OPEN_TIMEOUT_MS;
+  const pageTimeoutMs = options?.pageTimeoutMs ?? PDF_PAGE_TIMEOUT_MS;
+  const openIsolated = options?.openIsolatedPdf ?? (await loadDefaultIsolatedPdf());
+  const createCanvas = options?.createCanvas ?? (() => document.createElement("canvas"));
+  const encodeCanvas = options?.encodeCanvas ?? canvasToPng;
+
+  const isolated = openIsolated(bytes);
   try {
-    const pdf = await task.promise;
-    if (pdf.numPages < 1 || pdf.numPages > MAX_PRINT_PAGES) {
-      throw new Error(`Unsupported page count: ${pdf.numPages}`);
-    }
+    const pdf = await raceTimeoutAndAbort(isolated.task.promise, openTimeoutMs, signal, () =>
+      isolated.destroy(),
+    );
+    if (pdf.numPages < 1) throw makePrintFailure("empty");
+    if (pdf.numPages > MAX_PRINT_PAGES) throw makePrintFailure("too-many-pages");
+
     const sizes: PrintPaper[] = [];
     for (let pageNumber = 1; pageNumber <= pdf.numPages; pageNumber++) {
-      const page = await pdf.getPage(pageNumber);
+      const page = await raceTimeoutAndAbort(pdf.getPage(pageNumber), pageTimeoutMs, signal, () =>
+        isolated.destroy(),
+      );
       try {
         const natural = page.getViewport({ scale: 1 });
         sizes.push({
@@ -251,32 +487,53 @@ async function renderPdfToPrintSheets(
         page.cleanup();
       }
     }
+
     const dpis = planPdfPrintDpi(sizes);
     const sheets: PrintableSheet[] = [];
     let totalBytes = 0;
-    const canvas = document.createElement("canvas");
+    const canvas = createCanvas();
     for (let index = 0; index < sizes.length; index++) {
-      const page = await pdf.getPage(index + 1);
+      options?.onProgress?.(index + 1, sizes.length);
+      let renderTask: { readonly promise: Promise<void>; cancel: () => void } | undefined;
+      const stopPage = () => {
+        try {
+          renderTask?.cancel();
+        } catch {
+          // Ignore cancel errors when worker is being terminated.
+        }
+        isolated.destroy();
+      };
+      const page = await raceTimeoutAndAbort(
+        pdf.getPage(index + 1),
+        pageTimeoutMs,
+        signal,
+        stopPage,
+      );
       try {
         const scale = dpis[index]! / 72;
         const viewport = page.getViewport({ scale });
-        canvas.width = Math.max(1, Math.round(viewport.width));
-        canvas.height = Math.max(1, Math.round(viewport.height));
+        canvas.width = Math.max(1, Math.floor(viewport.width));
+        canvas.height = Math.max(1, Math.floor(viewport.height));
         const context = canvas.getContext("2d", { alpha: false });
-        if (!context) throw new Error("Print canvas unavailable.");
+        if (!context) throw makePrintFailure("print-failed", "Print canvas unavailable.");
         context.fillStyle = "#ffffff";
         context.fillRect(0, 0, canvas.width, canvas.height);
-        await page.render({
+        renderTask = page.render({
           canvas,
           canvasContext: context,
-          viewport,
+          scale,
           background: "white",
           intent: "print",
-        }).promise;
-        const png = await canvasToPng(canvas);
+        });
+        await raceTimeoutAndAbort(renderTask.promise, pageTimeoutMs, signal, stopPage);
+        const png = await raceTimeoutAndAbort(
+          encodeCanvas(canvas),
+          pageTimeoutMs,
+          signal,
+          stopPage,
+        );
         totalBytes += png.byteLength;
-        if (totalBytes > MAX_SHEET_BYTES)
-          throw new Error("Rendered print job exceeded size limit.");
+        if (totalBytes > MAX_SHEET_BYTES) throw makePrintFailure("too-large");
         sheets.push({
           widthPt: sizes[index]!.widthPt,
           heightPt: sizes[index]!.heightPt,
@@ -290,22 +547,47 @@ async function renderPdfToPrintSheets(
       }
     }
     return { paper: sizes[0]!, sheets };
+  } catch (error) {
+    if (isPrintJobFailure(error)) throw error;
+    throw makePrintFailure("damaged", error instanceof Error ? error.message : String(error));
   } finally {
-    await task.destroy();
+    isolated.destroy();
   }
 }
 
 interface ActivePrint {
-  cleanup: () => void;
+  readonly cleanup: () => void;
 }
 
-let activePrint: ActivePrint | undefined;
-let printing = false;
+export interface PrintCoordinator {
+  activeController: AbortController | undefined;
+  activePrint: ActivePrint | undefined;
+  lastPrintEndedAt: number;
+  readonly recentPrintsByEditor: Map<string, number[]>;
+  readonly lastLoopToastByEditor: Map<
+    string,
+    { readonly reason: PrintFailureReason; readonly at: number }
+  >;
+}
 
-function clearActivePrint() {
-  const current = activePrint;
-  activePrint = undefined;
-  current?.cleanup();
+export function createPrintCoordinator(): PrintCoordinator {
+  return {
+    activeController: undefined,
+    activePrint: undefined,
+    lastPrintEndedAt: Number.NEGATIVE_INFINITY,
+    recentPrintsByEditor: new Map(),
+    lastLoopToastByEditor: new Map(),
+  };
+}
+
+const defaultCoordinator = createPrintCoordinator();
+
+export interface PrintSheetsOptions {
+  readonly signal?: AbortSignal;
+  readonly frameTimeoutMs?: number;
+  readonly afterPrintTimeoutMs?: number;
+  readonly coordinator?: PrintCoordinator;
+  readonly onBeforePrintDialog?: () => void;
 }
 
 export async function printSheetsInHost(
@@ -313,10 +595,16 @@ export async function printSheetsInHost(
   title: string,
   paper: PrintPaper,
   sheets: readonly PrintableSheet[],
+  options?: PrintSheetsOptions,
 ): Promise<void> {
-  clearActivePrint();
+  const coordinator = options?.coordinator ?? defaultCoordinator;
+  if (coordinator.activePrint) throw makePrintFailure("busy");
   const body = doc.body;
-  if (!body) throw new Error("No host document body.");
+  if (!body) throw makePrintFailure("print-failed", "No host document body.");
+
+  const signal = options?.signal;
+  const frameTimeoutMs = options?.frameTimeoutMs ?? PRINT_FRAME_TIMEOUT_MS;
+  const afterPrintTimeoutMs = options?.afterPrintTimeoutMs ?? AFTERPRINT_SETTLE_TIMEOUT_MS;
 
   const urls = sheets.map((sheet) =>
     URL.createObjectURL(new Blob([sheet.png], { type: "image/png" })),
@@ -332,14 +620,19 @@ export async function printSheetsInHost(
   frame.tabIndex = -1;
 
   let cleaned = false;
+  let settleTimer: ReturnType<typeof setTimeout> | undefined;
   const cleanup = () => {
     if (cleaned) return;
     cleaned = true;
+    if (settleTimer !== undefined) {
+      clearTimeout(settleTimer);
+      settleTimer = undefined;
+    }
     frame.remove();
     for (const url of urls) URL.revokeObjectURL(url);
-    if (activePrint?.cleanup === cleanup) activePrint = undefined;
+    if (coordinator.activePrint?.cleanup === cleanup) coordinator.activePrint = undefined;
   };
-  activePrint = { cleanup };
+  coordinator.activePrint = { cleanup };
 
   try {
     const html = buildPrintDocumentHtml(
@@ -354,34 +647,228 @@ export async function printSheetsInHost(
     );
     const loaded = new Promise<void>((resolve, reject) => {
       frame.addEventListener("load", () => resolve(), { once: true });
-      frame.addEventListener("error", () => reject(new Error("Print frame failed to load.")), {
+      frame.addEventListener("error", () => reject(makePrintFailure("print-failed")), {
         once: true,
       });
     });
     frame.srcdoc = html;
     body.appendChild(frame);
-    await loaded;
+    await raceTimeoutAndAbort(loaded, frameTimeoutMs, signal, cleanup);
 
     const contentWindow = frame.contentWindow;
     const contentDoc = frame.contentDocument;
-    if (!contentWindow || !contentDoc) throw new Error("Print frame unavailable.");
+    if (!contentWindow || !contentDoc) throw makePrintFailure("print-failed");
 
     for (const img of Array.from(contentDoc.images)) {
-      if (typeof img.decode === "function") await img.decode();
+      if (typeof img.decode === "function") {
+        await raceTimeoutAndAbort(img.decode(), frameTimeoutMs, signal, cleanup);
+      }
     }
 
-    contentWindow.addEventListener("afterprint", cleanup, { once: true });
+    if (signal?.aborted) throw makePrintFailure("cancelled");
+
+    const finished = Promise.withResolvers<void>();
+    const finishPrint = () => {
+      contentWindow.removeEventListener("afterprint", finishPrint);
+      signal?.removeEventListener("abort", finishPrint);
+      cleanup();
+      finished.resolve();
+    };
+    contentWindow.addEventListener("afterprint", finishPrint, { once: true });
+    signal?.addEventListener("abort", finishPrint, { once: true });
+
+    options?.onBeforePrintDialog?.();
     contentWindow.focus();
     contentWindow.print();
+
+    if (!cleaned) {
+      settleTimer = setTimeout(finishPrint, afterPrintTimeoutMs);
+      await finished.promise;
+    }
   } catch (error) {
     cleanup();
     throw error;
   }
 }
 
+function failureNotice(reason: PrintFailureReason): {
+  readonly type: "error" | "info";
+  readonly title: string;
+  readonly description: string;
+} {
+  switch (reason) {
+    case "empty":
+      return {
+        type: "error",
+        title: m(msg("Couldn't print this document")),
+        description: m(msg("The document is empty.")),
+      };
+    case "too-large":
+      return {
+        type: "error",
+        title: m(msg("Couldn't print this document")),
+        description: m(msg("The document is too large to print.")),
+      };
+    case "too-many-pages":
+      return {
+        type: "error",
+        title: m(msg("Couldn't print this document")),
+        description: m(msg("The document has too many pages to print.")),
+      };
+    case "image-too-large":
+      return {
+        type: "error",
+        title: m(msg("Couldn't print this document")),
+        description: m(msg("One or more pages are too large to print.")),
+      };
+    case "damaged":
+      return {
+        type: "error",
+        title: m(msg("Couldn't print this document")),
+        description: m(msg("The document could not be read.")),
+      };
+    case "timeout":
+      return {
+        type: "error",
+        title: m(msg("Printing timed out")),
+        description: m(msg("The document took too long to prepare.")),
+      };
+    case "busy":
+      return {
+        type: "info",
+        title: m(msg("Another document is already printing")),
+        description: m(msg("Wait for it to finish, then try again.")),
+      };
+    case "not-activated":
+      return {
+        type: "info",
+        title: m(msg("Printing was blocked")),
+        description: m(msg("Start printing from the app's menu or keyboard shortcut.")),
+      };
+    case "rate-limited":
+      return {
+        type: "info",
+        title: m(msg("Too many print requests")),
+        description: m(msg("Wait a moment, then try printing again.")),
+      };
+    case "tab-switched":
+      return {
+        type: "info",
+        title: m(msg("Printing stopped")),
+        description: m(msg("Switch back to the app and try printing again.")),
+      };
+    case "read-failed":
+    case "print-failed":
+      return {
+        type: "error",
+        title: m(msg("Couldn't print this document")),
+        description: m(msg("Try printing again.")),
+      };
+  }
+}
+
+export interface PrintNotifier {
+  readonly showFailure: (
+    reason: PrintFailureReason,
+    notice: {
+      readonly type: "error" | "info";
+      readonly title: string;
+      readonly description: string;
+    },
+  ) => void;
+  readonly startProgress: (onCancel: () => void) => {
+    readonly update: (description: string) => void;
+    readonly markReadyOnReturn: (onCancel: () => void) => void;
+    readonly close: () => void;
+  };
+}
+
+const defaultNotifier: PrintNotifier = {
+  showFailure: (_reason, notice) => {
+    toastManager.add({
+      type: notice.type,
+      title: notice.title,
+      description: notice.description,
+    });
+  },
+  startProgress: (onCancel) => {
+    const cancelLabel = m(msg({ context: "verb, cancels a print job" })`Cancel`);
+    let closed = false;
+    const id = toastManager.add({
+      type: "loading",
+      title: m(msg("Preparing to print")),
+      description: m(msg("Getting your document ready…")),
+      timeout: 0,
+      actionProps: {
+        children: cancelLabel,
+        onClick: onCancel,
+      },
+      data: {
+        onClose: onCancel,
+      },
+    });
+    return {
+      update: (description) => {
+        if (closed) return;
+        toastManager.update(id, { description });
+      },
+      markReadyOnReturn: (cancelPending) => {
+        if (closed) return;
+        toastManager.update(id, {
+          type: "info",
+          title: m(msg("Document ready to print")),
+          description: m(msg("Switch back to this tab to open the print dialog.")),
+          timeout: 0,
+          actionProps: {
+            children: cancelLabel,
+            onClick: cancelPending,
+          },
+          data: {
+            onClose: cancelPending,
+          },
+        });
+      },
+      close: () => {
+        if (closed) return;
+        closed = true;
+        toastManager.close(id);
+      },
+    };
+  },
+};
+
+function defaultHasUserActivation(host: Window): boolean {
+  const activation = (
+    host.navigator as { readonly userActivation?: { readonly isActive: boolean } } | undefined
+  )?.userActivation;
+  return activation ? activation.isActive : true;
+}
+
 export interface ConnectEditorPrintOptions {
   readonly renderPdf?: typeof renderPdfToPrintSheets;
   readonly printSheets?: typeof printSheetsInHost;
+  readonly coordinator?: PrintCoordinator;
+  readonly notifier?: PrintNotifier;
+  readonly now?: () => number;
+  readonly hasUserActivation?: () => boolean;
+  readonly cooldownMs?: number;
+  readonly burstWindowMs?: number;
+  readonly maxPrintsPerWindow?: number;
+  readonly pendingReturnTimeoutMs?: number;
+}
+
+export interface EditorPrintHandle {
+  readonly disconnect: () => void;
+  readonly onVisible: () => void;
+}
+
+interface PendingReturnPrint {
+  readonly jobId: number | undefined;
+  readonly title: string;
+  readonly paper: PrintPaper;
+  readonly sheets: readonly PrintableSheet[];
+  readonly progress: ReturnType<PrintNotifier["startProgress"]>;
+  readonly timer: ReturnType<typeof setTimeout>;
 }
 
 export function connectEditorPrint(
@@ -391,44 +878,256 @@ export function connectEditorPrint(
   origin: string,
   isVisible: () => boolean,
   options?: ConnectEditorPrintOptions,
-): () => void {
-  if (!isPrintableEditor(editorId)) return () => {};
+): EditorPrintHandle {
+  if (!isPrintableEditor(editorId)) {
+    return { disconnect: () => {}, onVisible: () => {} };
+  }
   const renderPdf = options?.renderPdf ?? renderPdfToPrintSheets;
   const printSheets = options?.printSheets ?? printSheetsInHost;
-  let active = true;
+  const coordinator = options?.coordinator ?? defaultCoordinator;
+  const notifier = options?.notifier ?? defaultNotifier;
+  const now = options?.now ?? Date.now;
+  const hasUserActivation = options?.hasUserActivation ?? (() => defaultHasUserActivation(host));
+  const cooldownMs = options?.cooldownMs ?? PRINT_COOLDOWN_MS;
+  const burstWindowMs = options?.burstWindowMs ?? PRINT_BURST_WINDOW_MS;
+  const maxPrintsPerWindow = options?.maxPrintsPerWindow ?? MAX_PRINTS_PER_WINDOW;
+  const pendingReturnTimeoutMs = options?.pendingReturnTimeoutMs ?? PENDING_RETURN_TIMEOUT_MS;
 
-  const onMessage = (event: MessageEvent) => {
-    if (
-      !active ||
-      printing ||
-      event.source !== frame.contentWindow ||
-      event.origin !== origin ||
-      !isVisible()
-    ) {
+  let active = true;
+  let currentJobController: AbortController | undefined;
+  let pendingReturn: PendingReturnPrint | undefined;
+
+  const notifyGuestDone = (jobId: number | undefined) => {
+    if (jobId === undefined) return;
+    try {
+      frame.contentWindow?.postMessage({ channel: PRINT_DONE_CHANNEL, jobId }, origin);
+    } catch {
+      // Frame may already be detached or navigated.
+    }
+  };
+
+  const showFailure = (reason: PrintFailureReason, throttleLoop = false) => {
+    if (throttleLoop && (reason === "not-activated" || reason === "rate-limited")) {
+      const currentTime = now();
+      const last = coordinator.lastLoopToastByEditor.get(editorId);
+      if (last && last.reason === reason && currentTime - last.at < REFUSAL_TOAST_COOLDOWN_MS) {
+        return;
+      }
+      coordinator.lastLoopToastByEditor.set(editorId, { reason, at: currentTime });
+    }
+    notifier.showFailure(reason, failureNotice(reason));
+  };
+
+  const releaseJobLock = (controller: AbortController) => {
+    if (coordinator.activeController === controller) coordinator.activeController = undefined;
+    if (currentJobController === controller) currentJobController = undefined;
+  };
+
+  const clearPendingReturn = (notifyReason?: PrintFailureReason) => {
+    const waiting = pendingReturn;
+    if (!waiting) return;
+    pendingReturn = undefined;
+    clearTimeout(waiting.timer);
+    waiting.progress.close();
+    notifyGuestDone(waiting.jobId);
+    if (notifyReason) showFailure(notifyReason);
+  };
+
+  const runPrintDialog = async (
+    jobId: number | undefined,
+    title: string,
+    paper: PrintPaper,
+    sheets: readonly PrintableSheet[],
+    controller: AbortController,
+    progress: ReturnType<PrintNotifier["startProgress"]>,
+  ) => {
+    try {
+      await printSheets(host.document, title, paper, sheets, {
+        signal: controller.signal,
+        coordinator,
+        onBeforePrintDialog: () => progress.close(),
+      });
+    } catch (error) {
+      progress.close();
+      if (controller.signal.aborted || (isPrintJobFailure(error) && error.reason === "cancelled")) {
+        return;
+      }
+      const reason =
+        isPrintJobFailure(error) && error.reason !== "cancelled" ? error.reason : "print-failed";
+      showFailure(reason);
+    } finally {
+      progress.close();
+      coordinator.lastPrintEndedAt = now();
+      releaseJobLock(controller);
+      notifyGuestDone(jobId);
+    }
+  };
+
+  const onVisible = () => {
+    if (!active || !isVisible() || !pendingReturn) return;
+    const waiting = pendingReturn;
+    pendingReturn = undefined;
+    clearTimeout(waiting.timer);
+    if (coordinator.activeController || coordinator.activePrint) {
+      waiting.progress.close();
+      notifyGuestDone(waiting.jobId);
+      showFailure("busy");
       return;
     }
-    const request = parsePrintRequest(editorId, event.data);
-    if (!request) return;
-    printing = true;
+    const controller = new AbortController();
+    coordinator.activeController = controller;
+    currentJobController = controller;
+    void runPrintDialog(
+      waiting.jobId,
+      waiting.title,
+      waiting.paper,
+      waiting.sheets,
+      controller,
+      waiting.progress,
+    );
+  };
+
+  const onMessage = (event: MessageEvent) => {
+    if (!active || event.source !== frame.contentWindow || event.origin !== origin) return;
+    const parsed = parsePrintMessage(editorId, event.data);
+    if (!parsed) return;
+
+    if (!isVisible()) {
+      notifyGuestDone(parsed.jobId);
+      if (hasUserActivation()) showFailure("tab-switched");
+      return;
+    }
+
+    if (!parsed.ok) {
+      notifyGuestDone(parsed.jobId);
+      showFailure(parsed.reason);
+      return;
+    }
+
+    if (coordinator.activeController || coordinator.activePrint) {
+      notifyGuestDone(parsed.jobId);
+      showFailure("busy");
+      return;
+    }
+
+    if (!hasUserActivation()) {
+      notifyGuestDone(parsed.jobId);
+      showFailure("not-activated", true);
+      return;
+    }
+
+    const currentTime = now();
+    if (
+      currentTime >= coordinator.lastPrintEndedAt &&
+      currentTime - coordinator.lastPrintEndedAt < cooldownMs
+    ) {
+      notifyGuestDone(parsed.jobId);
+      showFailure("rate-limited", true);
+      return;
+    }
+
+    const history = (coordinator.recentPrintsByEditor.get(editorId) ?? []).filter(
+      (timestamp) => currentTime - timestamp < burstWindowMs,
+    );
+    if (history.length >= maxPrintsPerWindow) {
+      coordinator.recentPrintsByEditor.set(editorId, history);
+      notifyGuestDone(parsed.jobId);
+      showFailure("rate-limited", true);
+      return;
+    }
+    history.push(currentTime);
+    coordinator.recentPrintsByEditor.set(editorId, history);
+
+    clearPendingReturn();
+    const controller = new AbortController();
+    coordinator.activeController = controller;
+    currentJobController = controller;
+    const progress = notifier.startProgress(() => {
+      releaseJobLock(controller);
+      controller.abort();
+      progress.close();
+    });
+
+    const { request, jobId } = parsed;
     void (async () => {
+      let handedOffToReturn = false;
+      let dialogStarted = false;
       try {
         const prepared =
           request.kind === "pdf"
-            ? await renderPdf(request.bytes)
+            ? await renderPdf(request.bytes, {
+                signal: controller.signal,
+                onProgress: (page, total) => {
+                  if (total > 1) {
+                    progress.update(m(msg`Preparing page ${{ page }} of ${{ total }}…`));
+                  }
+                },
+              })
             : { paper: request.paper, sheets: request.sheets };
-        if (!active || !isVisible()) return;
-        await printSheets(host.document, request.title, prepared.paper, prepared.sheets);
-      } catch {
-        // Malformed or cancelled print jobs fail silently rather than interrupting the editor.
+
+        if (!active || controller.signal.aborted) return;
+
+        if (!isVisible()) {
+          handedOffToReturn = true;
+          releaseJobLock(controller);
+          const timer = setTimeout(() => {
+            clearPendingReturn("tab-switched");
+          }, pendingReturnTimeoutMs);
+          pendingReturn = {
+            jobId,
+            title: request.title,
+            paper: prepared.paper,
+            sheets: prepared.sheets,
+            progress,
+            timer,
+          };
+          progress.markReadyOnReturn(() => clearPendingReturn());
+          return;
+        }
+
+        dialogStarted = true;
+        await runPrintDialog(
+          jobId,
+          request.title,
+          prepared.paper,
+          prepared.sheets,
+          controller,
+          progress,
+        );
+      } catch (error) {
+        progress.close();
+        if (
+          !controller.signal.aborted &&
+          !(isPrintJobFailure(error) && error.reason === "cancelled")
+        ) {
+          const reason =
+            isPrintJobFailure(error) && error.reason !== "cancelled"
+              ? error.reason
+              : "print-failed";
+          showFailure(reason);
+        }
       } finally {
-        printing = false;
+        if (!handedOffToReturn && !dialogStarted) {
+          progress.close();
+          releaseJobLock(controller);
+          notifyGuestDone(jobId);
+        }
       }
     })();
   };
 
   host.addEventListener("message", onMessage);
-  return () => {
-    active = false;
-    host.removeEventListener("message", onMessage);
+  return {
+    onVisible,
+    disconnect: () => {
+      active = false;
+      host.removeEventListener("message", onMessage);
+      clearPendingReturn();
+      const controller = currentJobController;
+      if (controller) {
+        releaseJobLock(controller);
+        controller.abort();
+      }
+    },
   };
 }

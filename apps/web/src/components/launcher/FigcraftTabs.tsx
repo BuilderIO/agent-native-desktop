@@ -18,7 +18,7 @@ import { isClassicTools, refreshFigcraft } from "./figcraftRefresh";
 import { forgetEditorChats } from "./useEditorChat";
 import { attachEditorBridge, isDrawingFrame } from "./editorBridge";
 import { connectEditorDirty, dirtyChannel, refreshPhotoCraft } from "./editorDirty";
-import { connectEditorPrint, isPrintableEditor } from "./editorPrint";
+import { connectEditorPrint, isPrintableEditor, type EditorPrintHandle } from "./editorPrint";
 import { FLUSH_EDITORS_EVENT, RELOAD_EDITOR_EVENT } from "@agent-native/shell/unsavedEditors";
 import { SKYLINE_ID, attachSkylineBridge } from "./skylineBridge";
 import { useEditionFrozen } from "./editionFreeze";
@@ -254,11 +254,13 @@ export function EditorFrame({
 }: FrameProps) {
   const container = useRef<HTMLDivElement>(null);
   const frame = useRef<HTMLIFrameElement>(null);
+  const printControl = useRef<EditorPrintHandle | null>(null);
   const visibleRef = useRef(visible);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Chromium keeps routing keys to a focused cross-origin frame even after its parent is hidden.
   useLayoutEffect(() => {
     visibleRef.current = visible;
     if (!visible) frame.current?.blur();
+    else printControl.current?.onVisible();
   }, [visible]);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- switching to this app hands the keyboard to its guest, which a hidden-then-shown frame does not take by itself.
   useLayoutEffect(() => {
@@ -461,13 +463,18 @@ export function EditorFrame({
       guestOrigin !== expectedOrigin
     )
       return;
-    return connectEditorPrint(
+    const handle = connectEditorPrint(
       window,
       frame.current,
       editorId,
       guestOrigin,
       () => visibleRef.current,
     );
+    printControl.current = handle;
+    return () => {
+      if (printControl.current === handle) printControl.current = null;
+      handle.disconnect();
+    };
   }, [load, editorId, url]);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- publish only the clipped visible container rect so unified FigCraft never leaks top shell chrome.
   useLayoutEffect(() => {
