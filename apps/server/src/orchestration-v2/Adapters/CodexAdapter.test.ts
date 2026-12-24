@@ -27,6 +27,7 @@ import {
   ProviderTurnId,
   RunAttemptId,
   RunId,
+  ScheduledTaskId,
   ServerSettingsError,
   ThreadId,
   TurnItemId,
@@ -65,6 +66,7 @@ import * as PortScanner from "../../preview/PortScanner.ts";
 import * as ModelManifest from "../../provider/ModelManifest.ts";
 import { resolveProviderCompatibility } from "../../provider/providerCompatibility.ts";
 import * as ProviderReplayHarness from "../../../testkit/ProviderReplayHarness.ts";
+import { CODEX_DEFAULT_INSTANCE_ID, CODEX_DRIVER_KIND } from "./CodexAdapterSupport.ts";
 import * as CodexAdapter from "./CodexAdapter.ts";
 import { makeAgentNativeApps } from "../../agentNativeApps/AgentNativeApps.testkit.ts";
 import {
@@ -691,13 +693,13 @@ describe("CodexAdapter rollback mapping", () => {
       const providerThreadId = ProviderThreadId.make("provider-thread-codex-rollback");
       const providerThread: OrchestrationV2ProviderThread = {
         id: providerThreadId,
-        driver: CodexAdapter.CODEX_DRIVER_KIND,
+        driver: CODEX_DRIVER_KIND,
         providerInstanceId: ProviderInstanceId.make("codex"),
         providerSessionId: ProviderSessionId.make("provider-session-codex-rollback"),
         appThreadId: ThreadId.make("thread-codex-rollback"),
         ownerNodeId: null,
         nativeThreadRef: {
-          driver: CodexAdapter.CODEX_DRIVER_KIND,
+          driver: CODEX_DRIVER_KIND,
           nativeId: "native-thread-codex-rollback",
           strength: "strong",
         },
@@ -720,7 +722,7 @@ describe("CodexAdapter rollback mapping", () => {
         nodeId: NodeId.make(`node-${id}`),
         runAttemptId: RunAttemptId.make(`run-attempt-${id}`),
         nativeTurnRef: {
-          driver: CodexAdapter.CODEX_DRIVER_KIND,
+          driver: CODEX_DRIVER_KIND,
           nativeId: `native-${id}`,
           strength: "strong",
         },
@@ -758,13 +760,13 @@ describe("CodexAdapter fork boundary", () => {
   const providerThreadId = ProviderThreadId.make("provider-thread-codex-fork-boundary");
   const makeProviderThread = (now: DateTime.Utc): OrchestrationV2ProviderThread => ({
     id: providerThreadId,
-    driver: CodexAdapter.CODEX_DRIVER_KIND,
+    driver: CODEX_DRIVER_KIND,
     providerInstanceId: ProviderInstanceId.make("codex"),
     providerSessionId: ProviderSessionId.make("provider-session-codex-fork-boundary"),
     appThreadId: ThreadId.make("thread-codex-fork-boundary"),
     ownerNodeId: null,
     nativeThreadRef: {
-      driver: CodexAdapter.CODEX_DRIVER_KIND,
+      driver: CODEX_DRIVER_KIND,
       nativeId: "native-thread-codex-fork-boundary",
       strength: "strong",
     },
@@ -789,8 +791,8 @@ describe("CodexAdapter fork boundary", () => {
     runAttemptId: RunAttemptId.make(`run-attempt-${id}`),
     nativeTurnRef:
       nativeId === null
-        ? { driver: CodexAdapter.CODEX_DRIVER_KIND, nativeId: null, strength: "none" }
-        : { driver: CodexAdapter.CODEX_DRIVER_KIND, nativeId, strength: "strong" },
+        ? { driver: CODEX_DRIVER_KIND, nativeId: null, strength: "none" }
+        : { driver: CODEX_DRIVER_KIND, nativeId, strength: "strong" },
     ordinal,
     status: "completed",
     startedAt: now,
@@ -839,7 +841,7 @@ const DEFAULT_CODEX_SETTINGS = Schema.decodeSync(CodexSettings)({});
 const CHATGPT_SHARING_LIMIT_MESSAGE =
   "stream disconnected before completion: The ChatGPT user has reached their Subscription Sharing usage limit. Ask the user to try again after their usage limit resets or use an API key instead.";
 const CODEX_TEST_MODEL_SELECTION = {
-  instanceId: CodexAdapter.CODEX_DEFAULT_INSTANCE_ID,
+  instanceId: CODEX_DEFAULT_INSTANCE_ID,
   model: "gpt-5.4",
 } satisfies ModelSelection;
 const CODEX_TEST_RUNTIME_POLICY = ProviderAdapter.ProviderAdapterRuntimePolicy.make({
@@ -866,8 +868,8 @@ const makeSourceTurn = (input: {
   runAttemptId: RunAttemptId.make(`run-attempt-${input.id}`),
   nativeTurnRef:
     input.nativeId === null
-      ? { driver: CodexAdapter.CODEX_DRIVER_KIND, nativeId: null, strength: "none" }
-      : { driver: CodexAdapter.CODEX_DRIVER_KIND, nativeId: input.nativeId, strength: "strong" },
+      ? { driver: CODEX_DRIVER_KIND, nativeId: null, strength: "none" }
+      : { driver: CODEX_DRIVER_KIND, nativeId: input.nativeId, strength: "strong" },
   ordinal: input.ordinal,
   status: "completed",
   startedAt: input.now,
@@ -880,7 +882,7 @@ const assistantMessages = (harness: AdapterHarness.AdapterHarness) =>
 const deriveCodexTurnId = (nativeTurnId: string) =>
   Effect.map(IdAllocator.IdAllocatorV2, (allocator) =>
     allocator.derive.providerTurn({
-      driver: CodexAdapter.CODEX_DRIVER_KIND,
+      driver: CODEX_DRIVER_KIND,
       nativeTurnId,
     }),
   );
@@ -914,7 +916,7 @@ const openCodexHarness = Effect.fn("CodexAdapter.test.openCodexHarness")(functio
     ? { ...baseServerConfig, attachmentsDir: options.attachmentsDir }
     : baseServerConfig;
   const adapter = yield* CodexAdapter.makeCodexAdapter({
-    instanceId: CodexAdapter.CODEX_DEFAULT_INSTANCE_ID,
+    instanceId: CODEX_DEFAULT_INSTANCE_ID,
     settings: DEFAULT_CODEX_SETTINGS,
     environment: {},
     clientFactory: {
@@ -1070,7 +1072,7 @@ describe("CodexAdapter session lifecycle & initialize", () => {
           Effect.succeed(
             resolveProviderCompatibility(
               ModelManifest.BUNDLED_MODEL_MANIFEST.compatibility,
-              CodexAdapter.CODEX_DRIVER_KIND,
+              CODEX_DRIVER_KIND,
               version,
             ),
           ),
@@ -1351,7 +1353,7 @@ describe("CodexAdapter model, approvals, MCP & steering", () => {
           environmentId: EnvironmentId.make("test"),
           threadId: ThreadId.make(`thread-${scenario}`),
           providerSessionId: `provider-session-${scenario}`,
-          providerInstanceId: CodexAdapter.CODEX_DEFAULT_INSTANCE_ID,
+          providerInstanceId: CODEX_DEFAULT_INSTANCE_ID,
           endpoint: "http://127.0.0.1:43123/mcp",
           authorizationHeader: "Bearer test",
           browserToolsAvailable: true,
@@ -1402,7 +1404,7 @@ describe("CodexAdapter model, approvals, MCP & steering", () => {
 
       const saved = {
         projectId: first.thread.appThread.projectId,
-        instanceId: CodexAdapter.CODEX_DEFAULT_INSTANCE_ID,
+        instanceId: CODEX_DEFAULT_INSTANCE_ID,
         server: "t3-code-direct",
         tool: "delegate_task",
       } as const;
@@ -1611,6 +1613,54 @@ describe("CodexAdapter model, approvals, MCP & steering", () => {
     }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
   );
 
+  it.effect.each([
+    { name: "composer", options: { creationSource: "web" }, expected: "user" },
+    {
+      name: "a task created by the user",
+      options: { scheduledTaskId: ScheduledTaskId.make("scheduled-test") },
+      expected: "automation",
+    },
+    {
+      name: "a task created through MCP",
+      options: {
+        createdBy: "agent",
+        creationSource: "mcp",
+        scheduledTaskId: ScheduledTaskId.make("scheduled-mcp-test"),
+      },
+      expected: "automation",
+    },
+    {
+      name: "a message from an MCP tool",
+      options: { createdBy: "agent", creationSource: "mcp" },
+      expected: "agent",
+    },
+    {
+      name: "a message from another thread",
+      options: {
+        createdBy: "agent",
+        creationSource: "server",
+        senderThreadId: ThreadId.make("sender"),
+      },
+      expected: "agent",
+    },
+    {
+      name: "provider continuation",
+      options: { createdBy: "agent", creationSource: "provider" },
+      expected: undefined,
+    },
+  ] as const)("reports the Codex turn trigger for $name", ({ options, expected }) =>
+    Effect.gen(function* () {
+      const { thread, controller } = yield* openCodexHarness();
+      const turn = yield* thread.startTurn("Hello", options);
+      yield* turn.awaitTerminal();
+      const start = controller.requests().find((request) => request.method === "turn/start");
+      assert.isDefined(start);
+      const params = start.params as { readonly turnTrigger?: string };
+      if (expected === undefined) assert.notProperty(params, "turnTrigger");
+      else assert.equal(params.turnTrigger, expected);
+    }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
+  );
+
   it.effect("resumes Codex without a prompt for an existing conversation", () =>
     Effect.gen(function* () {
       const { harness, thread, controller } = yield* openCodexHarness({
@@ -1634,9 +1684,36 @@ describe("CodexAdapter model, approvals, MCP & steering", () => {
       });
       yield* harness.awaitEventOf("turn.terminal");
       const startReq = controller.requests().find((request) => request.method === "turn/start");
-      assert.deepEqual((startReq?.params as { readonly input?: unknown })?.input, []);
+      const params = startReq?.params as { readonly input: unknown };
+      assert.deepEqual(params.input, []);
+      assert.notProperty(params, "turnTrigger");
       assert.equal(harness.terminals()[0]?.status, "completed");
       void now;
+    }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
+  );
+
+  it.effect("sends the restart continuation prompt to Codex when no goal is active", () =>
+    Effect.gen(function* () {
+      const { thread, controller } = yield* openCodexHarness({
+        scenario: "restart-continuation-without-goal",
+      });
+      const restartRunId = RunId.make("run-restart-continuation");
+      yield* thread.resume({
+        runtimePolicy: { runtimeMode: "approval-required" },
+        restartContinuationRunId: restartRunId,
+      });
+      const prompt =
+        "Continue where you left off. Your last turn was cut short, so a command or other action it started may have finished or may still be running.";
+      yield* thread.turn(prompt, {
+        runId: restartRunId,
+        restartContinuationOfRunId: RunId.make("run-before-restart"),
+      });
+      const start = controller.requests().find((request) => request.method === "turn/start");
+      assert.isDefined(start);
+      const input = (
+        start?.params as { readonly input?: ReadonlyArray<{ readonly text?: string }> }
+      )?.input;
+      assert.isTrue(input?.some((item) => item.text?.includes(prompt)) ?? false);
     }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
   );
 
@@ -2029,15 +2106,16 @@ describe("CodexAdapter model, approvals, MCP & steering", () => {
       const config = startParams?.config ?? {};
       assert.equal(config[T3_THREAD_ENV_KEY], `thread-${scenario}`);
       assert.equal(config["mcp_servers.envprobe.env.T3CODE_THREAD_ID"], `thread-${scenario}`);
+      assert.equal(config["mcp_servers.envprobe.env.T3CODE_MCP_SERVER"], "1");
       assert.deepEqual(config["mcp_servers.shared"], {
         command: "node",
         args: ["shared.js"],
-        env: { SOURCE: "pilot", T3CODE_THREAD_ID: `thread-${scenario}` },
+        env: { SOURCE: "pilot", T3CODE_THREAD_ID: `thread-${scenario}`, T3CODE_MCP_SERVER: "1" },
       });
       assert.deepEqual(config["mcp_servers.managed"], {
         command: "node",
         args: [],
-        env: { T3CODE_THREAD_ID: `thread-${scenario}` },
+        env: { T3CODE_THREAD_ID: `thread-${scenario}`, T3CODE_MCP_SERVER: "1" },
       });
       assert.deepEqual(config["mcp_servers.switched"], {
         url: "https://example.com/mcp",
@@ -2247,7 +2325,7 @@ describe("CodexAdapter model, approvals, MCP & steering", () => {
       const suggestion = yield* harness.awaitEventOf("prompt_suggestion.updated");
       assert.deepEqual(suggestion, {
         type: "prompt_suggestion.updated",
-        driver: CodexAdapter.CODEX_DRIVER_KIND,
+        driver: CODEX_DRIVER_KIND,
         threadId: thread.threadId,
         runId: first.runId,
         text: "add tests for subtract",
@@ -2255,7 +2333,7 @@ describe("CodexAdapter model, approvals, MCP & steering", () => {
 
       const fs = yield* FileSystem.FileSystem;
       const receipt = yield* fs.readFileString(
-        `${CodexSampleUsage.instanceDirectory(yield* Path.Path, serverConfig.stateDir, CodexAdapter.CODEX_DEFAULT_INSTANCE_ID)}/${encodeURIComponent(nativeThreadId())}.jsonl`,
+        `${CodexSampleUsage.instanceDirectory(yield* Path.Path, serverConfig.stateDir, CODEX_DEFAULT_INSTANCE_ID)}/${encodeURIComponent(nativeThreadId())}.jsonl`,
       );
       assert.include(receipt, '"response_id":"resp-suggest"');
       assert.include(receipt, '"cached_input_tokens":11264');
@@ -2267,10 +2345,12 @@ describe("CodexAdapter model, approvals, MCP & steering", () => {
         .requests()
         .filter((request) => request.method === "thread/sample");
       assert.lengthOf(sampleRequests, 1);
-      assert.equal(
-        (sampleRequests[0]?.params as { readonly prompt?: string })?.prompt,
-        PROMPT_SUGGESTION_INSTRUCTION,
-      );
+      const sample = sampleRequests[0]?.params;
+      assert.isObject(sample);
+      assert.deepInclude(sample, {
+        prompt: PROMPT_SUGGESTION_INSTRUCTION,
+        turnTrigger: "automation",
+      });
     }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
   );
 
@@ -3783,7 +3863,9 @@ describe("CodexAdapter retries, failure classification, reasoning & media", () =
         const starts = controller.requests().filter((r) => r.method === "turn/start");
         assert.lengthOf(starts, mode === "stop-preparing" ? 2 : 1 + maxRetries);
         for (const start of starts.slice(1)) {
-          assert.deepEqual((start.params as { readonly input: unknown }).input, []);
+          const params = start.params as { readonly input: unknown };
+          assert.deepEqual(params.input, []);
+          assert.notProperty(params, "turnTrigger");
         }
         const retryItems = harness.turnItems().filter((item) => item.type === "error");
         if (progress) {

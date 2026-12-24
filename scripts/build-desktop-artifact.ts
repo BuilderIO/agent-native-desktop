@@ -3147,9 +3147,9 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
         NSCalendarsWriteOnlyAccessUsageDescription:
           "Commands you run in Agent-Native may need to add events to your calendars.",
         NSScreenCaptureUsageDescription:
-          "Agent-Native captures the active window with the window capture shortcut, and lets agents see your screen when you turn on computer use.",
+          "Agent-Native captures the active window with the window capture shortcut, lets agents see your screen when you turn on computer use, and starts chat minimap audio sync (stopping video immediately).",
         NSAudioCaptureUsageDescription:
-          "Agent-Native records system audio when you enable Record system audio for a screen recording.",
+          "Agent-Native records system audio when you enable Record system audio for a screen recording, and powers the chat minimap's system audio reaction locally on this Mac.",
         NSCameraUsageDescription:
           "Agent-Native lets commands run by terminals and coding agents use the camera.",
         NSMicrophoneUsageDescription:

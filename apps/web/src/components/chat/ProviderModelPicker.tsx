@@ -29,7 +29,11 @@ import { ProviderInstanceIcon } from "./ProviderInstanceIcon";
 import { ModelEsque, getDisplayModelName, getTriggerDisplayModelName } from "./providerIconUtils";
 import { ModelCreatorIcon, NeutralModelIcon } from "./ModelCreatorIcon";
 import { isCreatorlessModel, resolveModelCreatorFamily } from "./modelCreatorFamily";
-import { shouldShowInstanceBadge, type ProviderInstanceEntry } from "../../providerInstances";
+import {
+  resolveProviderInstanceInitials,
+  shouldShowInstanceBadge,
+  type ProviderInstanceEntry,
+} from "../../providerInstances";
 import { ComposerControl, type ComposerControlSize } from "./ComposerControl";
 import { takeOpenTarget, useComposerMenuProps } from "./composerEventScope";
 import { shortcutLabelForCommand } from "../../keybindings";
@@ -202,6 +206,10 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
   const activeCreatorless =
     activeCreatorFamily === null &&
     isCreatorlessModel({ slug: selectedModel?.slug, name: selectedModel?.name });
+  const instanceBadgeText =
+    activeEntry !== null && showInstanceBadge
+      ? resolveProviderInstanceInitials(activeEntry, props.instanceEntries)
+      : undefined;
 
   const setIsMenuOpen = (open: boolean) => {
     props.onOpenChange?.(open);
@@ -504,10 +512,11 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
                   acpRegistryAgentId={activeEntry.acpRegistryAgentId}
                   acpRegistryIconUrl={activeEntry.acpRegistryIconUrl}
                   showBadge={showInstanceBadge}
-                  // The account tab reaches past the icon; the margin keeps it off the label.
-                  className={cn("size-4", showInstanceBadge && "mr-1")}
+                  badgeText={instanceBadgeText}
+                  className="h-4"
                   size="compact"
-                  iconClassName={cn("size-4", props.activeProviderIconClassName)}
+                  // The control's -mx-0.5 on SVGs would let the tab cover more of the logo.
+                  iconClassName={cn("size-4 mx-0!", props.activeProviderIconClassName)}
                   indicatorBackground={props.instanceIndicatorBackground ?? "var(--contrast-input)"}
                 />
               )}
