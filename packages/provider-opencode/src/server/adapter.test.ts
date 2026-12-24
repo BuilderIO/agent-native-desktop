@@ -3453,20 +3453,54 @@ describe("OpenCodeAdapterV2 fork behavior", () => {
     }).pipe(Effect.scoped, Effect.provide(testLayer)),
   );
 
-  it.effect("asks when OpenCode's question comes before the call's arguments", () =>
+  it.effect("decides an early question once, when the call's final arguments arrive", () =>
     Effect.gen(function* () {
       const { push, replies, approvals } = yield* openInstallTurn("store-install-late");
+      const early = (id: string, tool = INSTALL) => [
+        installPart(id, tool, null),
+        askTool(id, tool),
+        // Still pending, so these arguments may be half written and never count.
+        ev.tool(id, tool, { status: "pending", input: CHOSEN, raw: "{" }, "root", "msg_install"),
+      ];
+      yield* push(...early("no-arguments"), ...early("match"), ...early("mismatch"));
+      assert.deepEqual(replies, []);
       yield* push(
-        installPart("late", INSTALL, null),
-        askTool("late", INSTALL),
-        installPart("late", INSTALL, CHOSEN),
+        installPart("match", INSTALL, CHOSEN),
+        installPart("match", INSTALL, CHOSEN),
+        installPart("mismatch", INSTALL, { ...CHOSEN, mods: ["photocraft:layers"] }),
+        installPart("mismatch", INSTALL, CHOSEN),
+        ...early("list", "t3-code_app_list_mods"),
+        installPart("list", "t3-code_app_list_mods", { app: "photocraft" }),
+        ...early("docs-list", "docs_app_list_mods"),
+        installPart("docs-list", "docs_app_list_mods", { app: "photocraft" }),
         ev.compacted(),
       );
-      assert.deepEqual(replies, []);
-      assert.deepEqual(
-        approvals().map(({ prompt }) => prompt),
-        ["Install a mod", "Named app_install_mod"],
-      );
+      assert.deepEqual(replies, [
+        { requestID: "match", reply: "once" },
+        { requestID: "list", reply: "once" },
+      ]);
+      assert.equal(approvals()[0]?.prompt, "Install a mod");
+    }).pipe(Effect.scoped, Effect.provide(testLayer)),
+  );
+
+  it.effect("never answers an early question after the person did or stopped the chat", () =>
+    Effect.gen(function* () {
+      const answered = yield* openInstallTurn("store-install-answered");
+      yield* answered.push(installPart("late", INSTALL, null), askTool("late", INSTALL));
+      yield* answered.harness.session.respondToRuntimeRequest({
+        requestId: answered.approvals()[0]!.requestId,
+        decision: "decline",
+      });
+      yield* answered.push(installPart("late", INSTALL, CHOSEN), ev.compacted());
+      assert.deepEqual(answered.replies, [{ requestID: "late", reply: "reject" }]);
+
+      const stopped = yield* openInstallTurn("store-install-stopped");
+      yield* stopped.push(installPart("late", INSTALL, null), askTool("late", INSTALL));
+      yield* stopped.turn.interrupt();
+      yield* stopped.push(installPart("late", INSTALL, CHOSEN), ev.status("idle"));
+      assert.equal((yield* stopped.turn.awaitTerminal()).status, "interrupted");
+      assert.deepEqual(stopped.replies, []);
+      assert.equal(stopped.approvals().at(-1)?.status, "cancelled");
     }).pipe(Effect.scoped, Effect.provide(testLayer)),
   );
 });
