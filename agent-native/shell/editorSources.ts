@@ -492,11 +492,6 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
         description: sourcePackages["figcraft-check-tap-zones"].manifest.description,
         sha256: sourcePackages["figcraft-check-tap-zones"].patchId,
       },
-      {
-        name: sourcePackages["figcraft-explode-layers"].manifest.title,
-        description: sourcePackages["figcraft-explode-layers"].manifest.description,
-        sha256: sourcePackages["figcraft-explode-layers"].patchId,
-      },
     ],
     webDir: "apps/figcraft-web",
     cargoBin: "figcraft-web",
@@ -1094,6 +1089,7 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
         name: sourcePackages["squoosh-crop-freely"].manifest.title,
         description: sourcePackages["squoosh-crop-freely"].manifest.description,
         sha256: sourcePackages["squoosh-crop-freely"].patchId,
+        previousPatchIds: sourcePackages["squoosh-crop-freely"].previousPatchIds,
       },
       {
         name: sourcePackages["squoosh-choose-background"].manifest.title,

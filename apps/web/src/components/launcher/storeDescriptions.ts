@@ -1,4 +1,5 @@
 import { staticEditorListings } from "./developerToolsCatalog";
+import { sourcePackages } from "@agent-native/shell/sourcePackages";
 import { T3_APP_NAME } from "@agent-native/shell/appNames";
 import { m } from "~/i18n/messages";
 import { msg, type Msg } from "gt-react";
@@ -171,9 +172,7 @@ const descriptions: Readonly<Record<string, string | Msg>> = {
     "Correct a name or phrase across captions without changing their timing.",
   ),
   "squoosh-batch": msg("Compare a set of photos and save the finished JPEGs together."),
-  "squoosh-crop-freely": msg(
-    "Drag a crop around the face you want to keep and compare both encoders on that exact image.",
-  ),
+  "squoosh-crop-freely": sourcePackages["squoosh-crop-freely"].manifest.description,
   "squoosh-choose-background": msg(
     "Put a transparent logo on the exact brand color before exporting a JPEG.",
   ),

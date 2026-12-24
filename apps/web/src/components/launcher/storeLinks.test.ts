@@ -229,7 +229,6 @@ it("round-trips public mod aliases and nested details", () => {
     "vectorcraft-flag-fractional-edges",
     "lightcraft-focus-peaking",
     "lightcraft-blink-compare",
-    "figcraft-explode-layers",
     "excalidraw-run-diagram",
     "lightcraft-darkroom",
     "solidcraft-check-bed-fit",
@@ -290,6 +289,7 @@ it.each(["compare-answers", "collect-code"])("opens the Open WebUI %s listing", 
 });
 
 it.each([
+  ["figcraft-explode-layers", "figcraft-explode-layers"],
   ["zen:little-browser", "zen-little-browser"],
   ["zen:command-center", "zen-command-center"],
   ["brave:command-center", "brave-command-center"],

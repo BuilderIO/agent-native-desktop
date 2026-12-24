@@ -328,12 +328,6 @@ const summaries = new Map([
   ],
   ["squoosh-batch", msg("Compare a set of photos and save the finished JPEGs together.")],
   [
-    "squoosh-crop-freely",
-    msg(
-      "Drag a crop around the face you want to keep and compare both encoders on that exact image.",
-    ),
-  ],
-  [
     "squoosh-choose-background",
     msg("Put a transparent logo on the exact brand color before exporting a JPEG."),
   ],

@@ -145,13 +145,6 @@ const ideas = new Map(
         instructions: sourcePackages["figcraft-check-tap-zones"].manifest.metadata.intent,
       },
       {
-        name: sourcePackages["figcraft-explode-layers"].manifest.title,
-        patchSha256: sourcePackages["figcraft-explode-layers"].patchId,
-        patchSummary: sourcePackages["figcraft-explode-layers"].manifest.description,
-        icon: LayersIcon,
-        instructions: sourcePackages["figcraft-explode-layers"].manifest.metadata.intent,
-      },
-      {
         name: msg("Linked SVG refresh"),
         icon: RefreshCwIcon,
         instructions:
@@ -963,9 +956,7 @@ const ideas = new Map(
       {
         name: msg("Crop freely"),
         patchSha256: sourcePackages["squoosh-crop-freely"].patchId,
-        patchSummary: msg(
-          "Drag a crop around the face you want to keep and compare both encoders on that exact image.",
-        ),
+        patchSummary: sourcePackages["squoosh-crop-freely"].manifest.description,
         icon: CropIcon,
         instructions: sourcePackages["squoosh-crop-freely"].manifest.metadata.intent,
       },

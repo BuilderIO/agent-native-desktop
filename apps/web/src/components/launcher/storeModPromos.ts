@@ -727,12 +727,6 @@ const picks = [
     search: "check tap zones",
   },
   {
-    id: "figcraft-explode-layers",
-    appId: "figcraft",
-    name: sourcePackages["figcraft-explode-layers"].manifest.title,
-    search: "explode layers",
-  },
-  {
     id: "excalidraw-run-diagram",
     appId: "excalidraw",
     name: sourcePackages["excalidraw-run-diagram"].manifest.title,

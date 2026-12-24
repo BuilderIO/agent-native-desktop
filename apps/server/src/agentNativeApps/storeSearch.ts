@@ -8,7 +8,7 @@ import { firstPartyAppName, T3_APP_ID, T3_APP_NAME } from "@agent-native/shell/a
 import { DESKTOP_WORKSPACES, GUEST_STARTER_APPS } from "@agent-native/shell/appProfile";
 import { artcraftCatalog } from "@agent-native/shell/artcraftCatalog";
 import { editorSourceSpecs, isSourceEditableEditor } from "@agent-native/shell/editorSources";
-import { sourcePackages } from "@agent-native/shell/sourcePackages";
+import { desktopSourcePackages } from "@agent-native/shell/sourcePackages";
 import { firstPartyStoreApps } from "@t3tools/shared/storeLink";
 
 import {
@@ -52,7 +52,7 @@ function modsFor(id: string) {
     seen.add(key);
     mods.push({ ...(modId && { id: modId }), title, summary });
   };
-  for (const pkg of Object.values(sourcePackages)) {
+  for (const pkg of desktopSourcePackages) {
     if (pkg.manifest.app === id) add(pkg.manifest.title, pkg.manifest.summary);
   }
   const spec = editorSourceSpecs.find((entry) => entry.id === id);

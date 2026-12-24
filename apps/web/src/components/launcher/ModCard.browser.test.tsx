@@ -111,6 +111,9 @@ it.each(["View progress", "View chat"])(
 );
 
 it("keeps local drafts in their own galleries and omits unrelated setup views", () => {
+  const saved = "figcraft:" + sourcePackages["figcraft-explode-layers"].patchId;
+  expect(modImages(saved)).toEqual([]);
+  expect(modImages("figcraft-explode-layers")).toEqual([]);
   const installed = "pdfcraft:" + sourcePackages["pdfcraft-find-duplicates"].patchId;
   expect(modIcon(installed)).toBeTruthy();
   expect(modIcon(installed)).toBe(modIcon("pdfcraft-find-duplicates"));
@@ -121,6 +124,8 @@ it("keeps local drafts in their own galleries and omits unrelated setup views", 
     "jspaint-mirror-brush",
     "univer-keep-latest",
     "photocraft-history",
+    "vectorcraft-compare-gaps",
+    "vectorcraft-flag-fractional-edges",
   ]) {
     expect(modImages(id), id).toHaveLength(1);
   }
@@ -167,11 +172,8 @@ it("keeps local drafts in their own galleries and omits unrelated setup views", 
     "notecraft-find-broken-links",
     "mailcraft-split-inbox",
     "mailcraft-check-audience",
-    "vectorcraft-compare-gaps",
-    "vectorcraft-flag-fractional-edges",
     "lightcraft-focus-peaking",
     "lightcraft-blink-compare",
-    "figcraft-explode-layers",
     "excalidraw-run-diagram",
     "solidcraft-check-bed-fit",
     "solidcraft-compare-blanks",
