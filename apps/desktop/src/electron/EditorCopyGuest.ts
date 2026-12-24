@@ -106,16 +106,70 @@ function installWordPaste() {
 }
 
 // Keeps shortcuts from an editor that also acts on the browser's own copy, cut or paste event. The
-// event still comes.
-function holdBackShortcuts(letters: string[], withShift: boolean) {
+// event still comes. With `resendWithoutText`, each held key press is resent in the next task
+// unless a paste event with text arrives for it first (for editors whose web build ignores
+// textless pastes).
+function holdBackShortcuts(letters: string[], withShift: boolean, resendWithoutText = false) {
+  const held: {
+    target: EventTarget;
+    init: KeyboardEventInit;
+    timer: ReturnType<typeof setTimeout>;
+  }[] = [];
+  let resending = false;
+  const resend = (entry: { target: EventTarget; init: KeyboardEventInit }) => {
+    resending = true;
+    try {
+      entry.target.dispatchEvent(new KeyboardEvent("keydown", entry.init));
+    } finally {
+      resending = false;
+    }
+  };
   window.addEventListener(
     "keydown",
     (event) => {
+      if (resending) return;
       if (!(event.metaKey || event.ctrlKey) || event.altKey) return;
       if (event.shiftKey && !withShift) return;
       // On a keyboard without Latin letters the editors go by the key's place, so do the same.
       const letter = /^[ -~]$/.test(event.key) ? event.key : event.code.replace("Key", "");
-      if (letters.includes(letter.toLowerCase())) event.stopImmediatePropagation();
+      if (!letters.includes(letter.toLowerCase())) return;
+      event.stopImmediatePropagation();
+      if (!resendWithoutText) return;
+      const entry: (typeof held)[number] = {
+        target: event.target ?? window,
+        init: {
+          key: event.key,
+          code: event.code,
+          ctrlKey: event.ctrlKey,
+          metaKey: event.metaKey,
+          shiftKey: event.shiftKey,
+          altKey: event.altKey,
+          repeat: event.repeat,
+          bubbles: true,
+          cancelable: true,
+        },
+        // oxlint-disable-next-line effecttsgo/global-timers -- Runs in the editor page without an Effect runtime; paste clears the timer.
+        timer: setTimeout(() => {
+          const index = held.indexOf(entry);
+          if (index < 0) return;
+          held.splice(index, 1);
+          resend(entry);
+        }, 0),
+      };
+      held.push(entry);
+    },
+    true,
+  );
+  if (!resendWithoutText) return;
+  window.addEventListener(
+    "paste",
+    (event) => {
+      const entry = held.shift();
+      if (!entry) return;
+      clearTimeout(entry.timer);
+      const from = event.clipboardData;
+      if (from?.getData("text/plain") || from?.getData("text")) return;
+      resend(entry);
     },
     true,
   );
@@ -134,6 +188,13 @@ export function editorCopyScript(id: string) {
     // It cuts and pastes for the key press and again for the event. The second cut finds nothing and
     // empties the clipboard, and its own copy arrives twice or next to other text.
     deckcraft: run(holdBackShortcuts, ["c", "x", "v"], false),
+    // Both turn the browser's copy, cut and paste events back into C/X/V shortcuts while still
+    // handling the key presses, so one shortcut runs twice. Shift stays on C/X (other shortcuts)
+    // and is held back on V unless no paste with text follows (e.g. a picture-only clipboard).
+    effectcraft:
+      run(holdBackShortcuts, ["c", "x"], false) + run(holdBackShortcuts, ["v"], true, true),
+    filmcraft:
+      run(holdBackShortcuts, ["c", "x"], false) + run(holdBackShortcuts, ["v"], true, true),
   };
   return `<script>${run(installEditorCopy)}${own[id] ?? ""}</script>`;
 }
