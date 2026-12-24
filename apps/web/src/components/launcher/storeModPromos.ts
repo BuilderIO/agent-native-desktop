@@ -1,3 +1,4 @@
+import { sourcePackages } from "@agent-native/shell/sourcePackages";
 import { immichModListings, staticEditorListings } from "./developerToolsCatalog";
 import { msg } from "gt-react";
 import { supportsStoreMods } from "./library";
@@ -247,6 +248,12 @@ const picks = [
     appId: "lightcraft",
     name: msg("Blink compare"),
     search: "blink compare",
+  },
+  {
+    id: "lightcraft-darkroom",
+    appId: "lightcraft",
+    name: msg("Darkroom theme"),
+    search: "darkroom",
   },
   {
     id: "solidcraft-check-bed-fit",
@@ -718,6 +725,12 @@ const picks = [
     appId: "figcraft",
     name: msg({ context: "FigCraft Dev Mode Measurements command" })`Check tap zones`,
     search: "check tap zones",
+  },
+  {
+    id: "excalidraw-run-diagram",
+    appId: "excalidraw",
+    name: sourcePackages["excalidraw-run-diagram"].manifest.title,
+    search: "run diagram",
   },
   { id: "excalidraw-dark", appId: "excalidraw", name: msg("Fixed Dark Mode"), search: "dark mode" },
   { id: "excalidraw-code", appId: "excalidraw", name: msg("Code window"), search: "code window" },

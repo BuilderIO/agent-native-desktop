@@ -2932,6 +2932,11 @@ it.layer(testLayer)("OpenCodeAdapter", (it) => {
       question: "allow",
     });
     checkPerms(rOf("auto-accept-edits"), { edit: "allow", bash: "ask" });
+    checkPerms(rOf("auto", { unattendedTools: ["agent_native_app_call"] }), {
+      "t3-code_agent_native_app_call": "allow",
+      "t3-code_delegate_task": "ask",
+      bash: "ask",
+    });
     checkPerms(full, { bash: "allow", edit: "allow" });
     checkPerms(
       rOf("full-access", { approvalPolicy: { granular: { request_permissions: true } } }),

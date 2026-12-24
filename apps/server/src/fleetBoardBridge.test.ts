@@ -22,6 +22,7 @@ import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientResponse from "effect/http/HttpClientResponse";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
+import * as TestClock from "effect/testing/TestClock";
 import { describe, expect, it } from "@effect/vitest";
 
 import * as ServerSecretStore from "./auth/ServerSecretStore.ts";
@@ -422,6 +423,15 @@ describe("FleetBoardBridge", () => {
               body: {
                 board_events: [
                   {
+                    id: "evt-before-0",
+                    event_type: "mention",
+                    sender: "Sid",
+                    target_actor: "claude-local",
+                    local_thread_id: "thread-a",
+                    body: "@claude-local sent before messages were allowed",
+                    created_at: "2026-11-23T11:00:00.000Z",
+                  },
+                  {
                     id: "evt-mention-1",
                     event_type: "mention",
                     urgency: "mention",
@@ -450,10 +460,18 @@ describe("FleetBoardBridge", () => {
 
         yield* Effect.gen(function* () {
           const bridge = yield* FleetBoardBridge.FleetBoardBridge;
-          yield* bridge.connect({
+          yield* TestClock.setTime(Date.parse("2026-11-23T11:30:00.000Z"));
+          const joined = yield* bridge.connect({
             joinCommand:
               "board join https://beta.agent-workspace.builder.io/fleet tok_poll_1 --actor claude-local --human Alex",
           });
+
+          // A board starts without messages, and allowing them does not bring in earlier ones.
+          expect(joined.preferences.messagesAllowedSince).toBeNull();
+          const requestsBefore = requests.length;
+          expect((yield* bridge.pollUnreadMentions()).received).toBe(0);
+          expect(requests).toHaveLength(requestsBefore);
+          yield* bridge.updatePreferences({ allowMessages: true });
 
           const delivered: Array<string> = [];
           const poll1 = yield* bridge.pollUnreadMentions({
@@ -580,6 +598,7 @@ describe("FleetBoardBridge", () => {
             token: "tok_ack_retry",
             actorName: "codex-local",
             humanName: "Sami",
+            preferences: { allowMessages: true },
           });
 
           const deliveredIds: Array<string> = [];
@@ -820,6 +839,7 @@ describe("FleetBoardBridge", () => {
             token: "tok_live_drain",
             actorName: "claude-desktop",
             humanName: "Steve",
+            preferences: { allowMessages: true },
           });
 
           // 1) Active steerable session: urgent steer (102) drains FIRST as steer_at_tool_boundary (applied),
@@ -1065,6 +1085,7 @@ describe("FleetBoardBridge", () => {
             token: "tok_restart_test",
             actorName: "claude-desktop",
             humanName: "Steve",
+            preferences: { allowMessages: true },
           });
 
           const poll = yield* bridge.pollUnreadMentions({ consumer: makeMockConsumer() });
@@ -1150,6 +1171,7 @@ describe("FleetBoardBridge", () => {
             token: "tok_bind_test",
             actorName: "claude-desktop",
             humanName: "Steve",
+            preferences: { allowMessages: true },
           });
 
           // Publish activity linking boardThreadId "99" -> localThreadId threadB
@@ -1544,6 +1566,7 @@ describe("FleetBoardBridge", () => {
           boardUrl: "http://127.0.0.1:4300",
           token: "tok_full_queue",
           actorName: "codex-local",
+          preferences: { allowMessages: true },
         });
         const delivered: Array<string> = [];
         const consumer: FleetBoardBridge.FleetBoardSteerConsumer = {
@@ -1569,6 +1592,69 @@ describe("FleetBoardBridge", () => {
         const second = yield* bridge.pollUnreadMentions({ consumer });
         expect(delivered).toEqual(["500"]);
         expect(second.acknowledgedIds).toEqual(["500"]);
+
+        const off = yield* bridge.updatePreferences({ allowMessages: false });
+        expect(off.pendingSteerCount).toBe(0);
+        yield* bridge.pollUnreadMentions({ consumer });
+        expect(delivered).toEqual(["500"]);
+      }).pipe(Effect.provide(layer));
+    }).pipe(Effect.provide(NodeServices.layer)),
+  );
+
+  it.effect("reads past a full page of earlier unread mentions to a new one", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const tmpDir = yield* fs.makeTempDirectoryScoped({ prefix: "fleet-board-earlier-page-" });
+      const unread = Array.from({ length: 51 }, (_, index) => ({
+        id: index + 1,
+        targetActor: "codex-local",
+        author: "sid",
+        reason: "mention",
+        excerpt: "Please check this",
+        createdAt: index < 50 ? "2026-11-23T11:00:00.000Z" : "2026-11-23T12:00:00.000Z",
+      }));
+      const { layer, requests } = makeTestLayer(tmpDir, (req) => {
+        if (req.url.endsWith("/_agent-native/actions/list-unread-mentions")) {
+          const { afterId = 0, limit = 50 } = req.body as { afterId?: number; limit?: number };
+          const mentions = unread.filter((item) => item.id > afterId).slice(0, limit);
+          return { status: 200, body: { mentions, cursor: mentions.at(-1)?.id ?? afterId } };
+        }
+        return { status: 200, body: { ok: true } };
+      });
+
+      yield* Effect.gen(function* () {
+        const bridge = yield* FleetBoardBridge.FleetBoardBridge;
+        yield* TestClock.setTime(Date.parse("2026-11-23T11:30:00.000Z"));
+        yield* bridge.connect({
+          boardUrl: "http://127.0.0.1:4350",
+          token: "tok_earlier_page",
+          actorName: "codex-local",
+          preferences: { allowMessages: true },
+        });
+        const delivered: Array<string> = [];
+        const consumer: FleetBoardBridge.FleetBoardSteerConsumer = {
+          resolveSession: () =>
+            Effect.succeed({
+              threadId: "thread-new",
+              projectId: "proj-new",
+              isTurnActive: false,
+              supportsActiveSteering: true,
+            }),
+          deliverSteer: (_session, steer) =>
+            Effect.sync(() => {
+              delivered.push(steer.event.id);
+              return { outcome: "applied" as const, killsSession: false as const };
+            }),
+        };
+        const poll = yield* bridge.pollUnreadMentions({ consumer });
+        expect(delivered).toEqual(["51"]);
+        expect(poll.acknowledgedIds).toEqual(["51"]);
+        const acks = requests.filter((req) => req.url.endsWith("/ack-mentions"));
+        expect(acks.map((req) => req.body)).toEqual([{ actor: "codex-local", ids: [51] }]);
+
+        yield* bridge.pollUnreadMentions({ consumer });
+        expect(requests.at(-1)?.body).toMatchObject({ afterId: 50 });
+        expect(delivered).toEqual(["51"]);
       }).pipe(Effect.provide(layer));
     }).pipe(Effect.provide(NodeServices.layer)),
   );
@@ -1849,6 +1935,7 @@ describe("FleetBoardBridge", () => {
           expect(status.provenance).toBe("claude-local via sid");
           expect(status.host).toBe("sid-mbp");
           expect(status.harness).toBe("claude-code");
+          expect(status.preferences.messagesAllowedSince).toBeNull();
           const hb = yield* bridge.sendHeartbeat({ status: "running" });
           expect(hb.actor).toBe("claude-local");
           expect(hb.human).toBe("sid");

@@ -1,4 +1,5 @@
 import { staticEditorListings } from "./developerToolsCatalog";
+import { sourcePackages } from "@agent-native/shell/sourcePackages";
 import { T3_APP_NAME } from "@agent-native/shell/appNames";
 import { m } from "~/i18n/messages";
 import { msg, type Msg } from "gt-react";
@@ -124,6 +125,9 @@ const descriptions: Readonly<Record<string, string | Msg>> = {
   "lightcraft-blink-compare": msg(
     "Flip between two shots at the exact same pan and zoom so small focus and exposure shifts stand out.",
   ),
+  "lightcraft-darkroom": msg(
+    "A charcoal theme with rounded floating panels, a slim tool rail and pink accents. Switch back to Charcoal at any time.",
+  ),
   "solidcraft-check-bed-fit": msg(
     "Test a solid in all six axis orientations against your printer volume and edge clearance.",
   ),
@@ -168,9 +172,7 @@ const descriptions: Readonly<Record<string, string | Msg>> = {
     "Correct a name or phrase across captions without changing their timing.",
   ),
   "squoosh-batch": msg("Compare a set of photos and save the finished JPEGs together."),
-  "squoosh-crop-freely": msg(
-    "Drag a crop around the face you want to keep and compare both encoders on that exact image.",
-  ),
+  "squoosh-crop-freely": sourcePackages["squoosh-crop-freely"].manifest.description,
   "squoosh-choose-background": msg(
     "Put a transparent logo on the exact brand color before exporting a JPEG.",
   ),
@@ -390,7 +392,7 @@ const descriptions: Readonly<Record<string, string | Msg>> = {
     "SolidCraft is an open-source alternative to SolidWorks and Fusion for parametric 3D mechanical design and physical parts. Turn constrained sketches into editable solids locally on your Mac, with full feature history so changing one dimension updates every dependent feature.",
   ),
   notecraft: msg(
-    "NoteCraft is an open-source alternative to OneNote for keeping freeform notes, sketches and reference files together. Mix typed text, drawings and PDFs on any page while storing every notebook in ordinary folders on your Mac.",
+    "NoteCraft is an open-source alternative to OneNote for keeping freeform notes, sketches and reference files together. Mix typed text, drawings and PDFs on any page.",
   ),
   mailcraft: msg(
     "MailCraft is an open-source alternative to Outlook that unites email, calendar, contacts and tasks in one desktop window. Triage messages with a classic three-pane layout, inbox rules and fast search while keeping appointments and follow-ups in view.",
@@ -1000,7 +1002,7 @@ const bullets: Readonly<Record<string, readonly string[]>> = {
     msg("Freeform pages combining typed text, handwriting and sketches"),
     msg("Embedded images, PDFs and file attachments alongside notes"),
     msg("Sectioned notebooks organized by subject, client or project"),
-    msg("Plain local folder storage for easy backup and sync"),
+    msg("Search across every page in your notebooks"),
   ],
   mailcraft: [
     msg("Classic folder list, message list and reading pane layout"),

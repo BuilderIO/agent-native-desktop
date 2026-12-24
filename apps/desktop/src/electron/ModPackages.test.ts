@@ -67,7 +67,12 @@ it("binds every offered source mod to the reviewed package, base and installed i
     expect(packageForPatch("wrong", patchId)).toBeUndefined();
     const t3 = manifest.app === "t3";
     expect(NodeCrypto.hash("sha256", (t3 ? manifest.base : "") + pkg.patch)).toBe(patchId);
-    if ("target" in manifest) {
+    if (patchId === sourcePackages["excalidraw-run-diagram"].patchId) {
+      expect(manifest.id).toBe("excalidraw-run-diagram");
+      expect(manifest.app).toBe("excalidraw");
+      expect(manifest).toHaveProperty("target", { repo: "excalidraw/excalidraw", subdir: "." });
+      expect(manifest.base).toBe(editorSourceById("excalidraw")?.revision);
+    } else if ("target" in manifest) {
       expect(manifest.target).toEqual({ repo: "microsoft/vscode", subdir: "." });
       expect(manifest.app).toBe("vscode");
       expect(editorSourceById(manifest.app)).toBeUndefined();
@@ -192,6 +197,9 @@ it("validates additional source patches against their editor path policies", () 
     "vectorcraft-flag-fractional-edges",
     "lightcraft-focus-peaking",
     "lightcraft-blink-compare",
+    "figcraft-explode-layers",
+    "excalidraw-run-diagram",
+    "lightcraft-darkroom",
     "solidcraft-check-bed-fit",
     "solidcraft-compare-blanks",
     "texturecraft-check-seams",
