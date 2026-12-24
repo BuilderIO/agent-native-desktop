@@ -1,8 +1,8 @@
 // oxlint-disable effecttsgo/node-builtin-import -- Stage Vite's static output in the editor edition directory.
 import type { EditorSourceSpec } from "@agent-native/shell/editorSources";
 import * as NodeFSP from "node:fs/promises";
+import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
-import { privateSocketDirectory } from "./LocalWebApp.ts";
 
 export interface OpenDawBuild {
   readonly workspace: string;
@@ -17,6 +17,13 @@ export interface OpenDawBuild {
     args: string[],
     options: { env: NodeJS.ProcessEnv; timeout: number },
   ) => Promise<string>;
+}
+
+// tsx opens a socket in TMPDIR, and macOS limits that path to 103 characters. The app's own
+// temporary folder passes the limit under a long home folder. This one is private and removed.
+async function shortTemp() {
+  const base = NodeOS.tmpdir().length <= 60 ? NodeOS.tmpdir() : "/tmp";
+  return NodeFSP.mkdtemp(NodePath.join(base, "anw-"));
 }
 
 export async function buildOpenDaw({
@@ -46,8 +53,7 @@ export async function buildOpenDaw({
     ? options
     : `${options} --max-old-space-size=4096`.trim();
   // Turbo's strict environment drops the host's private Cargo and rustup paths.
-  // tsx opens a socket in TMPDIR. Under a long home folder its path passes the macOS limit.
-  const { folder: temp } = await privateSocketDirectory();
+  const temp = await shortTemp();
   try {
     await run(
       spec,
