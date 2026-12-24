@@ -121,14 +121,22 @@ try {
   step = "waiting for the first window";
   const context = browser.contexts()[0];
   if (!context) throw new Error("The app exposed no browser context over DevTools.");
-  const page =
-    context.pages()[0] ?? (await context.waitForEvent("page", { timeout: STEP_TIMEOUT_MS }));
-  // CDP can attach to a blank window while Electron is still loading the app.
+  // DevTools lists every page the app opens, not only its window, and a wait for one page ends at
+  // the first blocked load in it. So look for the page that shows the app until the time is up.
   step = "waiting for the desktop renderer";
-  await page.waitForURL((url) => url.hostname === "app", {
-    waitUntil: "domcontentloaded",
-    timeout: STEP_TIMEOUT_MS,
-  });
+  const deadline = Date.now() + STEP_TIMEOUT_MS;
+  const findRenderer = () =>
+    context.pages().find((candidate) => URL.parse(candidate.url())?.hostname === "app");
+  let page = findRenderer();
+  while (!page) {
+    if (Date.now() > deadline)
+      throw new Error(
+        `No page showed the app within ${STEP_TIMEOUT_MS}ms, only ${context.pages().length} other pages.`,
+      );
+    await NodeTimersPromises.setTimeout(250);
+    page = findRenderer();
+  }
+  await page.waitForLoadState("domcontentloaded", { timeout: STEP_TIMEOUT_MS });
   const applicationUrl = page.url();
   step = "checking loopback smoke boundaries";
   loopbackServer = NodeHttp.createServer((_request, response) => {
