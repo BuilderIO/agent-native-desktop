@@ -624,6 +624,43 @@ function updateFixture(jobs?: ReturnType<typeof createReviewedJobStore>) {
   return job;
 }
 
+it.each(["reviewedRemove", "reviewedUpdate"] as const)(
+  "%s passes only other installed patches from the same app after preparation",
+  async (action) => {
+    const job = updateFixture();
+    job.items[1]!.installed = false;
+    job.prepare.mockImplementationOnce(async () => {
+      job.items[1]!.installed = true;
+    });
+    await job.handle(action, ["t3:a"]);
+    await job.idle("t3");
+    expect(job.apply.mock.calls[0]?.[1].installed).toEqual(["t3:b"]);
+    await job.close();
+  },
+);
+
+it.each(["reviewedRemove", "reviewedUpdate"] as const)(
+  "%s leaves ambiguous edits alone without starting an agent",
+  async (action) => {
+    const job = updateFixture();
+    job.apply.mockRejectedValueOnce(
+      new ReviewedConflict({ message: "ambiguous", unclearPlace: true, cause: undefined }),
+    );
+    await job.handle(action, ["editor:c"]);
+    await job.idle("editor");
+    const row = (await job.handle("reviewedList")).reviewedStatus.items[2]!;
+    expect(row).toMatchObject({
+      installed: true,
+      phase: "failed",
+      failure: { kind: "unclear-place" },
+      canDiagnose: false,
+      canAdapt: false,
+    });
+    expect(job.apply).toHaveBeenCalledTimes(1);
+    await job.close();
+  },
+);
+
 it("admits the first Update per app, deduplicates and cancels before a busy writer releases", async () => {
   const job = updateFixture();
   const started = Promise.withResolvers<void>();

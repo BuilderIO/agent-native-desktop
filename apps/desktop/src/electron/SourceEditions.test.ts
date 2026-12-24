@@ -64,7 +64,11 @@ new file mode 100644
 
 const builder = '#!/bin/sh\nset -eu\nmkdir "$3"\ncat src/index.css > "$3/index.html"\n';
 
-async function setup(root: string, initial = "body {}\n") {
+async function setup(
+  root: string,
+  initial = "body {}\n",
+  files: Readonly<Record<string, string>> = {},
+) {
   const origin = NodePath.join(root, "upstream");
   fixture.origin = origin;
   const git = (cwd: string, ...args: string[]) =>
@@ -89,6 +93,10 @@ async function setup(root: string, initial = "body {}\n") {
     mode: 0o755,
   });
   await NodeFSP.writeFile(NodePath.join(web, "vite.config.ts"), "// pinned\n");
+  for (const [path, text] of Object.entries(files)) {
+    await NodeFSP.mkdir(NodePath.dirname(NodePath.join(origin, path)), { recursive: true });
+    await NodeFSP.writeFile(NodePath.join(origin, path), text);
+  }
   git(origin, "init", "--quiet");
   git(origin, "commit", "--quiet", "--allow-empty", "--no-gpg-sign", "-m", "older history");
   async function update(css: string, script: string | null = builder) {
@@ -651,6 +659,57 @@ it("commits a reviewed batch once, isolates conflicts, removes one and undoes af
     cold.applyReviewed({ ...change, operation: "remove", patches: [primary] }),
   ).rejects.toThrow("draft");
   expect(await NodeFSP.readFile(css, "utf8")).toBe("user work");
+});
+
+/** The lines the shipped patches expect to find, with unique lines between them. */
+function sourceOf(patches: readonly string[]) {
+  const files: Record<string, string[]> = {};
+  for (const diff of patches.flatMap((patch) => patch.split(/^diff --git /m).slice(1))) {
+    if (diff.includes("\n--- /dev/null\n")) continue;
+    const lines = (files[diff.slice(2, diff.indexOf(" b/"))] ??= []);
+    for (const hunk of diff.split(/^@@ -/m).slice(1))
+      for (const [i, line] of hunk
+        .split("\n")
+        .slice(1, -1)
+        .filter((text) => !/^[+\\]/.test(text))
+        .entries())
+        lines[Number.parseInt(hunk, 10) - 1 + i] = line.slice(1);
+  }
+  return Object.fromEntries(
+    Object.entries(files).map(([path, lines]) => [
+      path,
+      Array.from(lines, (line, i) => line ?? `gap ${i}`).join("\n") + "\n",
+    ]),
+  );
+}
+
+it("removes either of two shipped T3 mods while the other stays", async () => {
+  await using root = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "t3-pair-"));
+  const mods = await Promise.all(
+    ["agent-inbox", "simple-sidebar"].map(async (id) => ({
+      id,
+      name: id,
+      patch: await NodeFSP.readFile(
+        new URL(`../../../../agent-native/upstream/mods/t3/${id}/changes.patch`, import.meta.url),
+        "utf8",
+      ),
+    })),
+  );
+  const patches = mods.map((mod) => mod.patch);
+  const { engine } = await setup(root.path, undefined, sourceOf(patches));
+  const { signal } = new AbortController();
+  for (const [i, mod] of mods.entries()) {
+    await engine.applyReviewed({ operation: "install", patches: [mod], signal });
+    expect(await engine.installedPatches(patches)).toEqual(patches.slice(0, i + 1));
+  }
+  for (const [i, mod] of mods.entries()) {
+    const other = mods[1 - i]!;
+    const change = { patches: [mod], installed: [other.patch], signal };
+    await engine.applyReviewed({ ...change, operation: "remove" });
+    expect(await engine.installedPatches(patches)).toEqual([other.patch]);
+    await engine.applyReviewed({ operation: "undo", patches: [], signal });
+    expect(await engine.installedPatches(patches)).toEqual(patches);
+  }
 });
 
 it("recovers an exact interrupted install on restart but never cleans a later user edit", async () => {

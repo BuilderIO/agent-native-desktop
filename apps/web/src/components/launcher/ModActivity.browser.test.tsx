@@ -578,6 +578,7 @@ it("opens its own conversation with one recovery turn only for failures an agent
     "stale-revision",
     "deletion-prevented",
     "no-change",
+    "unclear-place",
     "irreversible",
     "draft-changed",
     "unsaved-edits",
