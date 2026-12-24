@@ -331,7 +331,10 @@ const summaries = new Map([
     "squoosh-choose-background",
     msg("Put a transparent logo on the exact brand color before exporting a JPEG."),
   ],
-  ["squoosh-limit-size", msg("Fit a JPEG under 200 KB without guessing at the quality slider.")],
+  [
+    "squoosh-limit-size",
+    msg("Fit a JPEG under a size limit, such as 50 KB, without guessing at the quality slider."),
+  ],
   [
     "squoosh-presets",
     msg("Pick a recipe for web images, avatars or social posts, then fine-tune the quality."),
@@ -422,6 +425,16 @@ const summaries = new Map([
   ],
   ["zen-arc-command-chrome", msg("Float the address bar over a full-bleed page, Arc style.")],
   ["zed-minimal-focus", msg("Hide tabs, breadcrumbs, scrollbars and gutter icons.")],
+  [
+    "zed-test-screenshot",
+    msg(
+      "See the failed screenshot under the Playwright test that caught it, and drag to compare it.",
+    ),
+  ],
+  [
+    "ghostty-tag-agent",
+    msg("Type @claude or @codex at an empty prompt to ask about a terminal error, then follow up."),
+  ],
   [compareResults.id, msg("Find added, removed and changed cells across two open SQL results.")],
   [copyMermaid.id, msg("Paste an editable database relationship diagram straight into a README.")],
   ["dbeaver-query-studio", msg("Scan results with right-aligned numbers.")],
