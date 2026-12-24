@@ -56,8 +56,10 @@ function installDirty(origin: string, id: string) {
     const syncId = data.syncId;
     read().then(
       (dirty) => {
+        // A save the person cancelled looks finished to the editor. EditorSaveGuest holds its file.
+        const held = document.querySelector("[data-agent-native-not-saved]") !== null;
         if (typeof dirty === "boolean")
-          window.parent.postMessage({ channel, syncId, dirty }, origin);
+          window.parent.postMessage({ channel, syncId, dirty: dirty || held }, origin);
       },
       () => {},
     );
