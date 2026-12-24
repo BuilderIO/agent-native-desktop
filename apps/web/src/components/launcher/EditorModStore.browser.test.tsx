@@ -751,7 +751,7 @@ it("shows a single Code window ring through Get, failure, retry and success", as
   await act(() => {
     window.dispatchEvent(new Event("launcher-mods-changed"));
   });
-  await expect.element(screen.getByText("Free space and retry.")).toBeVisible();
+  await expect.element(screen.getByRole("alert")).toHaveTextContent("Free space and retry.");
   await expect.element(screen.getByRole("progressbar")).not.toBeInTheDocument();
   await button("Get Code window").click();
   await expect.element(pending).toBeVisible();
