@@ -1,0 +1,70 @@
+# Temporary: runs the focused tests for one change. Delete with its branch.
+name: Temporary Get model tests
+on:
+  push:
+    branches: ["steve/get-model-proof*"]
+permissions:
+  contents: read
+jobs:
+  test:
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: "Before (old code, new tests)", tests_only: "yes" }
+          - { name: "After", tests_only: "no" }
+    steps:
+      - name: Check out
+        run: |
+          git clone --no-checkout --filter=blob:none "https://github.com/${{ github.repository }}.git" src
+          cd src
+          git sparse-checkout init --no-cone
+          git sparse-checkout set '/*' '!/.repos/'
+          git fetch origin "${{ github.sha }}"
+          target=$(git rev-parse "${{ github.sha }}~1")
+          if [ "${{ matrix.tests_only }}" = yes ]; then
+            git checkout --detach "$target~3"
+            git checkout "$target" -- $(git diff --name-only "$target~3" "$target" | grep '\.test\.')
+          else
+            git checkout --detach "$target"
+          fi
+          git log --oneline -1
+          git status --short
+      - uses: actions/setup-node@v6
+        with:
+          node-version-file: src/package.json
+      - name: Install
+        working-directory: src
+        env:
+          ELECTRON_SKIP_BINARY_DOWNLOAD: "1"
+        run: |
+          corepack enable
+          corepack prepare "$(node -p "require('./package.json').packageManager")" --activate
+          pnpm install --frozen-lockfile --ignore-scripts
+          node agent-native/sync-mods.ts
+          node apps/web/node_modules/playwright/cli.js install --with-deps --only-shell chromium
+      - name: Translations
+        if: always() && matrix.tests_only == 'no'
+        working-directory: src
+        run: |
+          pnpm exec vp run --filter @t3tools/web i18n:generate || (cd apps/web && pnpm exec gt generate)
+          git diff --stat
+          git diff -U1 -- apps/web/src/i18n/translations
+          git checkout -- apps/web/src/i18n || true
+      - name: OpenCode tests
+        if: always()
+        working-directory: src/packages/provider-opencode
+        run: pnpm exec vp test run --config ../../vite.config.ts --dir .
+      - name: Web tests
+        if: always()
+        working-directory: src/apps/web
+        run: pnpm exec vp test run src/components/launcher/AppInstallChat.browser.test.tsx src/components/chat/ThreadTimeline.browser.test.tsx src/modelPreference.test.ts
+      - name: Types, lint and format
+        if: always() && matrix.tests_only == 'no'
+        working-directory: src
+        run: |
+          pnpm exec effect-tsgo vp check --no-fmt --no-lint packages/provider-opencode packages/contracts apps/web
+          pnpm exec effect-tsgo vp check packages/provider-opencode packages/contracts apps/web
