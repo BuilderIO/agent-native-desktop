@@ -11020,6 +11020,7 @@
   "576dfa37e05731fb": "Abrir bifurcación",
   "1e18736c5a0b0c8f": ["en ", ["environment"]],
   "173bb3a942561a0e": "Sesión nueva",
+  "9b34a42783bc7350": [["from"], " no está disponible, así que Get usa ", ["to"], "."],
   "e068ab7312d3a55a": "Traspaso de contexto pendiente",
   "50f167ba2a9765f4": "Traspaso de contexto",
   "37c5c772522019f5": [
@@ -24242,6 +24243,7 @@
   "6e2b3750ca03b177": "Use app",
   "4e415ad9585a5a29": ["Connect AI to finish installing ", ["name"]],
   "3ab4f5b45417d755": "Local storage is unavailable or full.",
+  "3e840bcd8ef3d302": [["model"], " no está disponible."],
   "5fd3e9d8430ef53c": "Queued",
   "e1a6035767206e65": ["Cancel ", ["name"]],
   "16f4d1aa274c8f95": [["app"], " did not start."],

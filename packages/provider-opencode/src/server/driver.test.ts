@@ -879,10 +879,16 @@ it.layer(Layer.mergeAll(layer, Layer.succeed(OpenCodeRuntime.OpenCodeRuntime, op
         const current = Effect.map(instance.snapshot.getSnapshot, (snapshot) =>
           snapshot.models.filter((model) => !model.isLegacy).map((model) => model.slug),
         );
+        // The check runs in the background, so let it finish instead of counting on the clock.
+        const listed = (count: number) =>
+          current.pipe(
+            Effect.tap(() => Effect.yieldNow),
+            Effect.repeat({ until: (models) => models.length === count }),
+          );
         yield* TestClock.adjust("1 second");
-        assert.deepStrictEqual(yield* current, ["opencode/beam-free", "opencode/big-pickle"]);
+        assert.deepStrictEqual(yield* listed(2), ["opencode/beam-free", "opencode/big-pickle"]);
         yield* TestClock.adjust("31 seconds");
-        assert.deepStrictEqual(yield* current, ["opencode/big-pickle"]);
+        assert.deepStrictEqual(yield* listed(1), ["opencode/big-pickle"]);
         yield* TestClock.adjust("30 minutes");
         assert.strictEqual(starts, 2);
       }).pipe(Effect.scoped, Effect.provide(TestClock.layer())),

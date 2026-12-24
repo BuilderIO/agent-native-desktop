@@ -316,14 +316,15 @@ interface OpenCodeRelease {
 export const openCodePrice = (cost: { readonly input: number; readonly output: number }) =>
   `${cost.input}/${cost.output}`;
 
-function openCodeCost(price: string | undefined): Pick<ServerProviderModel, "cost"> {
-  const [input, output] = price?.split("/").map(Number) ?? [];
-  return input !== undefined &&
-    output !== undefined &&
-    Number.isFinite(input) &&
-    Number.isFinite(output)
-    ? { cost: { input, output } }
-    : {};
+/** OpenCode reports a missing price as 0, so a 0 means free only for its own service. */
+function openCodeCost(
+  providerID: string,
+  price: string | undefined,
+): Pick<ServerProviderModel, "cost"> {
+  const [input = Number.NaN, output = Number.NaN] = price?.split("/").map(Number) ?? [];
+  const known = (value: number) =>
+    Number.isFinite(value) && (value > 0 || (value === 0 && providerID === "opencode"));
+  return known(input) && known(output) ? { cost: { input, output } } : {};
 }
 
 /**
@@ -407,7 +408,7 @@ function flattenOpenCodeModels(
           name,
           ...(subProvider ? { subProvider } : {}),
           isCustom: false,
-          ...openCodeCost(price),
+          ...openCodeCost(provider.id, price),
           capabilities: openCodeCapabilitiesForModel({
             providerID: provider.id,
             model,
@@ -942,7 +943,7 @@ export function openCode2ProviderModels(
             name: model.name,
             ...(subProvider ? { subProvider } : {}),
             isCustom: false,
-            ...openCodeCost(model.price),
+            ...openCodeCost(model.providerID, model.price),
             capabilities: openCode2ModelCapabilities(model),
           },
           release: model,
