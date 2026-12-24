@@ -329,8 +329,8 @@ it.each([
 );
 
 it.each([
-  [3, 3],
-  [4, 2],
+  [1, 0],
+  [3, 2],
 ])("shows an app with %i mods as %i tiles, then rows", async (count, tiles) => {
   await page.viewport(1100, 900);
   const ids = [

@@ -394,7 +394,7 @@ it("shows native app mods with their pictures and independent toggles", async ()
     );
 
     // Tiles show the screenshot and the app icon. Rows show the mod icon.
-    const tiles = expectedMods.length < 4 ? expectedMods.length : 2;
+    const tiles = expectedMods.length < 2 ? 0 : 2;
     expect(screen.container.querySelectorAll("[data-mod-card]")).toHaveLength(tiles);
     for (const [index, [modId, modName]] of expectedMods.entries()) {
       const card = screen.getByRole("article", { name: modName, exact: true }).element();

@@ -19,7 +19,7 @@ import { ScreenshotGallery } from "./StoreGallery";
 import { StoreTile, TilePicture } from "./FeaturedRail";
 
 const SetupCards = createContext(false);
-const RowOnly = createContext(false);
+const GridSlot = createContext<"tile" | "row" | null>(null);
 const DetailHost = createContext<HTMLDivElement | null>(null);
 
 // Keep the list mounted, including its subscriptions, while a card fills the same pane.
@@ -98,18 +98,13 @@ export function isPromoTile(
   );
 }
 
+// `promo` ignores whether the mod is installed, so a tile stays a tile after Get.
 type ModGridItem = { key: string; promo: boolean; node: ReactNode };
 
-/** An app with four or more mods leads with two tiles. The rest are rows, as on the website. */
-function leadTiles(items: readonly ModGridItem[]) {
-  const promos = items.filter((item) => item.promo);
-  if (items.length < 4) return promos;
-  return promos.length < 2 ? [] : promos.slice(0, 2);
-}
-
-/** One app's mods, tiles first, for a grid. */
+/** One app's mods for a grid: two tiles, then rows, as on the website. A lone tile would leave a gap. */
 export function promosFirst(items: readonly ModGridItem[]) {
-  const lead = leadTiles(items);
+  const promos = items.filter((item) => item.promo).slice(0, 2);
+  const lead = promos.length === 2 ? promos : [];
   const rows = items.filter((item) => !lead.includes(item));
   return [...lead, ...rows].map((item, index) => (
     <Fragment key={item.key}>
@@ -117,7 +112,7 @@ export function promosFirst(items: readonly ModGridItem[]) {
         <div aria-hidden className="col-span-full -mb-2 border-t" />
       )}
       <div className="min-w-0">
-        <RowOnly value={index >= lead.length}>{item.node}</RowOnly>
+        <GridSlot value={index < lead.length ? "tile" : "row"}>{item.node}</GridSlot>
       </div>
     </Fragment>
   ));
@@ -126,15 +121,7 @@ export function promosFirst(items: readonly ModGridItem[]) {
 /** Keep the Store artwork and grid positions stable as Get turns into Manage. */
 export function ModGrid({ items }: { items: readonly ModGridItem[] }) {
   return (
-    <div
-      className={cn(
-        "grid gap-x-6 gap-y-6 empty:hidden",
-        "@2xl:grid-cols-2",
-        leadTiles(items).length === 3 && "@2xl/native:grid-cols-3",
-      )}
-    >
-      {promosFirst(items)}
-    </div>
+    <div className="grid gap-x-6 gap-y-6 empty:hidden @2xl:grid-cols-2">{promosFirst(items)}</div>
   );
 }
 
@@ -229,8 +216,8 @@ export function ModCard(props: ModCardProps) {
     control
   );
   const viewProgress = "viewProgress" in props ? props.viewProgress : undefined;
-  const rowOnly = useContext(RowOnly);
-  const tile = !rowOnly && isPromoTile({ ...props, promoId });
+  const slot = useContext(GridSlot);
+  const tile = slot ? slot === "tile" : isPromoTile({ ...props, promoId });
   const chat = viewProgress ? (
     <ModChatLink
       progress={"pending" in props && !!props.pending}
@@ -420,7 +407,7 @@ export function ModCard(props: ModCardProps) {
           triggerRef={restoreTrigger}
           action={
             <>
-              {action}
+              {props.installedStatus || action}
               {chat}
               {!chat && setupNote && (
                 <span role="status" className="min-w-0 truncate text-xs font-medium">
