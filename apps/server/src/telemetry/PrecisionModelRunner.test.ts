@@ -9,9 +9,10 @@ import { describe, expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
+import * as Schedule from "effect/Schedule";
 
 import * as PrecisionModelRunner from "./PrecisionModelRunner.ts";
-import { formatPrecisionModelInput } from "./PrecisionModelInput.ts";
+import { encodePrecisionModelInput } from "./PrecisionModelInput.ts";
 
 // logit = sum(input_ids * attention_mask): 265 bytes standing in for a classifier.
 const TINY_MODEL = Buffer.from(
@@ -44,8 +45,9 @@ const modelFolder = Effect.fn(function* (
     JSON.stringify({
       version: "test-v1",
       cutoff: 0,
-      maxTokens: 384,
-      template: "Follow-up: {F}\nRequest: {Q}\nReply: {A}",
+      maxTokens: 320,
+      followUpTokens: 160,
+      requestTokens: 56,
       followUpChars: 1200,
       requestChars: 500,
       replyChars: 600,
@@ -86,6 +88,51 @@ describe("PrecisionModelRunner", () => {
       for (const directory of directories) {
         expect(yield* scoreWith({ directory })).toBeNull();
       }
+    }).pipe(Effect.provide(NodeServices.layer)),
+  );
+
+  it.live("never loads a working model whose hash is not the pinned one", () =>
+    Effect.gen(function* () {
+      const file = { ...pin("model.onnx", TINY_MODEL), sha256: "0".repeat(64) };
+      expect(yield* scoreWith({ directory: yield* modelFolder({ model: file }) })).toBeNull();
+    }).pipe(Effect.provide(NodeServices.layer)),
+  );
+
+  it.live("stops the process when it has been idle, and starts it again when needed", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const directory = yield* modelFolder();
+      const started = path.join(directory, "started");
+      const workerPath = path.join(directory, "worker.mjs");
+      yield* fs.writeFileString(
+        workerPath,
+        `import fs from "node:fs";
+fs.appendFileSync(${JSON.stringify(started)}, process.pid + " ");
+process.on("message", ({ id }) => process.send({ id, logit: 1, cutoff: 0, version: "v" }));
+`,
+      );
+      const model = yield* PrecisionModelRunner.make({ directory, workerPath, idle: "300 millis" });
+      const pids = Effect.map(fs.readFileString(started), (text) => text.trim().split(" "));
+      const running = (pid: string) => {
+        try {
+          return process.kill(Number(pid), 0);
+        } catch {
+          return false;
+        }
+      };
+      yield* model.score(TRIPLE);
+      yield* model.score(TRIPLE);
+      const [first, ...others] = yield* pids;
+      expect(others).toEqual([]);
+      expect(running(first!)).toBe(true);
+      yield* Effect.sync(() => running(first!)).pipe(
+        // oxlint-disable-next-line t3code/no-real-time-wait-in-tests -- Another process ending sends this one no event.
+        Effect.repeat({ while: (alive) => alive, schedule: Schedule.spaced("50 millis") }),
+        Effect.timeout("10 seconds"),
+      );
+      expect(yield* model.score(TRIPLE)).toEqual({ fired: true, version: "v" });
+      expect((yield* pids).length).toBe(2);
     }).pipe(Effect.provide(NodeServices.layer)),
   );
 
@@ -140,19 +187,43 @@ describe("PrecisionModelRunner", () => {
 });
 
 describe("precision model input", () => {
-  const limits = {
-    template: "Follow-up: {F}\nRequest: {Q}\nReply: {A}",
-    followUpChars: 5,
-    requestChars: 3,
-    replyChars: 3,
-  };
-
-  it("slices by code point before collapsing Python whitespace", () => {
+  it("slices by code point before collapsing Python whitespace, and leaves braces alone", () => {
+    const parts: Array<string> = [];
+    const tokenizer = {
+      encode: (text: string) => {
+        parts.push(text);
+        return [7];
+      },
+      open: 1,
+      close: 2,
+    };
+    const limits = {
+      maxTokens: 320,
+      followUpTokens: 160,
+      requestTokens: 56,
+      followUpChars: 5,
+      requestChars: 3,
+      replyChars: 3,
+    };
     expect(
-      formatPrecisionModelInput(["\u0085a\u001cbcd", "xyz😀😀 ", "👍👍\n\t👍👍ignored"], limits),
-    ).toBe("Follow-up: 👍👍 👍\nRequest: a\nReply: 😀😀");
-    expect(formatPrecisionModelInput(["{A}", "r", "{Q}"], limits)).toBe(
-      "Follow-up: {Q}\nRequest: {A}\nReply: r",
-    );
+      encodePrecisionModelInput(
+        [
+          "\u0085a\u001cbcd",
+          "xyz\u{1f600}\u{1f600} ",
+          "\u{1f44d}\u{1f44d}\n\t\u{1f44d}\u{1f44d}ignored",
+        ],
+        limits,
+        tokenizer,
+      ),
+    ).toEqual([1, 7, 7, 7, 7, 2]);
+    expect(parts).toEqual([
+      "Follow-up: \u{1f44d}\u{1f44d} \u{1f44d}",
+      "Request: a",
+      "Reply:",
+      "\u{1f600}\u{1f600}",
+    ]);
+    parts.length = 0;
+    encodePrecisionModelInput(["{A}", "r", "{Q}"], limits, tokenizer);
+    expect(parts).toEqual(["Follow-up: {Q}", "Request: {A}", "Reply:", "r"]);
   });
 });

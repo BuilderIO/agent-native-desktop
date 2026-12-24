@@ -192,6 +192,21 @@ visiting hosted web without an authenticated connection does not count as produc
   [PrecisionModelInput](../../apps/server/src/telemetry/PrecisionModelInput.ts).
   - Intel Macs keep the linear classifier: `onnxruntime-node` has no library for them, so their
     installer leaves the model out.
+  - `nli-deberta-miss-v3` is the bundled model. It replaced `bge-small-miss-v2` after one test, with
+    rules set beforehand, on 22,570 new messages from Builder chats that neither model trained on:
+
+    |                                          | v3                   | v2                   |
+    | ---------------------------------------- | -------------------- | -------------------- |
+    | Missed requests caught, of 7,123         | 2,200 to 2,241 (31%) | 1,745 to 1,759 (25%) |
+    | Clear false alarms, of 15,447            | 4                    | 3                    |
+    | False alarms with close calls, of 15,447 | 17                   | 18 to 20             |
+    - No real Desktop chats were tested. On made-up and public coding chats together, at equal false
+      alarms, it caught 13.2 points more than version 2 (8.5 to 18.3). On the public chats alone the
+      gain was 8.2 points, and the range just touches zero (-0.1 to 13.3).
+    - The paid accounts had been used in earlier tests, though these messages were new.
+    - On a processor from around 2015 a check took about 1.3 seconds for a typical message and 2.0
+      to 2.3 for the longest. That was a rented server, not a laptop.
+
   - `bge-small-miss-v2` passed the false-alarm limit set before it was tested, about 1 in 500.
     That is not proof it is better than 1 in 500. On new Builder chats, over five processor
     types and with the final labels that decided the result:
@@ -214,6 +229,13 @@ visiting hosted web without an authenticated connection does not count as produc
       made up for Desktop, with 0 false alarms in 83 (version 1: 1 caught, 0 false alarms). On 50
       longer, blunter made-up complaints it caught 22 or 23, with 0 false alarms in 50 (version 1:
       15 or 16, and 0).
+    - The 27% leaves out about one in five messages the app scores, because the test's filter
+      dropped them: messages with no common English word (about 11%), with symbols such as emoji
+      or bullets (6%), and with accents or the person's own name (3%). Later checks of the two
+      largest groups found few false alarms but fewer catches. With no common English word, it
+      caught 73 of 535 misses and no message was a false alarm to both judges, in 2,372 messages.
+      With symbols, it caught 89 of 751 misses and raised 1 false alarm in 1,551 ordinary
+      messages, labelled by one judge.
     - No real Desktop chats were tested.
 
   - `bge-small-miss-v1` caught about 19% of missed requests (at least 260 of 1,409) and raised 3

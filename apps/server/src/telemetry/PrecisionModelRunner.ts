@@ -16,6 +16,7 @@ import * as Fiber from "effect/Fiber";
 import * as Semaphore from "effect/Semaphore";
 
 import type { PrecisionReviewTriple } from "./PrecisionReviewClassifier.ts";
+import precisionModelLaunch from "./precisionModelLaunch.json" with { type: "json" };
 
 export interface PrecisionModelRequest {
   readonly id: number;
@@ -88,9 +89,15 @@ export const make = Effect.fn("PrecisionModel.make")(function* (
   const start = () => {
     const started = NodeChildProcess.spawn(
       executablePath,
-      [...(fromSource ? ["--experimental-strip-types"] : []), workerPath],
+      [
+        ...(fromSource ? ["--experimental-strip-types"] : []),
+        // These settings keep the peak down. Node's young heap can otherwise add 50 MB, and
+        // Linux holds on to freed blocks. The packaged-build measurement reads the same file.
+        ...precisionModelLaunch.execArgv,
+        workerPath,
+      ],
       {
-        env: { ...environment, ELECTRON_RUN_AS_NODE: "1" },
+        env: { ...environment, ...precisionModelLaunch.env, ELECTRON_RUN_AS_NODE: "1" },
         stdio: ["ignore", "ignore", "ignore", "ipc"],
         serialization: "advanced",
         windowsHide: true,
