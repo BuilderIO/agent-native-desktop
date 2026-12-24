@@ -108,9 +108,26 @@ function installWordPaste() {
   );
 }
 
+// DeckCraft cuts and pastes for the key press and again for the browser's cut or paste. The second cut
+// finds nothing and empties the clipboard, and its own copy arrives twice or next to other text. The
+// browser's events alone do all of it.
+function installSingleClipboard() {
+  window.addEventListener(
+    "keydown",
+    (event) => {
+      const command = (event.metaKey || event.ctrlKey) && !event.altKey && !event.shiftKey;
+      if (command && ["c", "x", "v"].includes(event.key.toLowerCase()))
+        event.stopImmediatePropagation();
+    },
+    true,
+  );
+}
+
 export function editorCopyScript(id: string) {
   // The frames of these two may use the clipboard themselves.
   if (id === "figcraft" || id === "excalidraw") return "";
-  const paste = id === "wordcraft" ? `(${installWordPaste.toString()})();` : "";
-  return `<script>(${installEditorCopy.toString()})();${paste}</script>`;
+  const installs = [installEditorCopy];
+  if (id === "wordcraft") installs.push(installWordPaste);
+  if (id === "deckcraft") installs.push(installSingleClipboard);
+  return `<script>${installs.map((install) => `(${install.toString()})();`).join("")}</script>`;
 }
