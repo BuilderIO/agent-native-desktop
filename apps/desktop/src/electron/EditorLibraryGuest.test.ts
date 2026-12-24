@@ -1,6 +1,6 @@
 import * as NodeVM from "node:vm";
 import { artcraftCatalog } from "@agent-native/shell/artcraftCatalog";
-import { expect, it, vi } from "vite-plus/test";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { editorLibraryScript, libraryRestoreBlocked } from "./EditorLibraryGuest.ts";
 
 const origin = "t3code-dev://app";
@@ -61,6 +61,7 @@ function open(root: Folder) {
     navigator: { storage },
     document: { getElementById: () => status },
     console: { error() {} },
+    window: { addEventListener() {} },
     TextEncoder,
     TextDecoder,
     Uint8Array,
@@ -123,6 +124,88 @@ it("keeps the library closed when the copy fails", async () => {
   expect(opened).toBe(false);
   expect(copies(root)).toEqual([]);
   expect(root.folders.get("library")!.files.get("catalog.snap")).toEqual(new Uint8Array([1, 2, 3]));
+});
+
+/** LightCraft's page: `alive` answers commands, as a running LightCraft does. */
+function page(alive: boolean) {
+  const heard: ((event: { error: unknown }) => void)[] = [];
+  const shown: { id: string; text: string }[] = [];
+  const element = () => {
+    const node = {
+      id: "",
+      style: {},
+      textContent: "",
+      children: [] as { textContent: string }[],
+      setAttribute() {},
+      addEventListener() {},
+      focus() {},
+      append: (...nodes: { textContent: string }[]) => node.children.push(...nodes),
+    };
+    return node;
+  };
+  const document = {
+    title: "lake.arw — LightCraft",
+    createElement: element,
+    getElementById: (id: string) => shown.find((notice) => notice.id === id) ?? null,
+    body: {
+      append: (notice: ReturnType<typeof element>) =>
+        shown.push({
+          id: notice.id,
+          text: notice.children.map((child) => child.textContent).join(" | "),
+        }),
+    },
+  };
+  const context = NodeVM.createContext({
+    navigator: {},
+    document,
+    window: { addEventListener: (_: string, listen: (typeof heard)[number]) => heard.push(listen) },
+    requestAnimationFrame: (frame: () => void) => frame(),
+    setTimeout,
+    clearTimeout,
+    WebAssembly,
+    lightcraft: { command: () => (alive ? Promise.resolve("{}") : new Promise(() => {})) },
+  });
+  NodeVM.runInContext(editorLibraryScript(entry(), pin, origin).slice(8, -9), context);
+  const fail = async (error: unknown) => {
+    for (const listen of heard) listen({ error });
+    await vi.advanceTimersByTimeAsync(5000);
+  };
+  return { document, shown, fail };
+}
+const outOfMemory = () => new WebAssembly.RuntimeError("unreachable");
+
+describe("when LightCraft runs out of memory", () => {
+  beforeEach(() => void vi.useFakeTimers());
+  afterEach(() => void vi.useRealTimers());
+
+  it("says so once and offers to reopen it", async () => {
+    const { shown, fail } = page(false);
+    await fail(outOfMemory());
+    await fail(outOfMemory());
+    expect(shown).toHaveLength(1);
+    expect(shown[0]!.text).toContain("LightCraft ran out of memory and stopped.");
+    expect(shown[0]!.text).toContain("already saved are still there.");
+    expect(shown[0]!.text).toContain("| Reopen LightCraft");
+  });
+
+  it("promises nothing about edits while one isn't stored yet", async () => {
+    const { document, shown, fail } = page(false);
+    document.title = "lake.arw • — LightCraft";
+    await fail(outOfMemory());
+    expect(shown).toHaveLength(1);
+    expect(shown[0]!.text).not.toContain("saved");
+  });
+
+  it("stays quiet while LightCraft still runs, and after other errors", async () => {
+    const running = page(true);
+    await running.fail(outOfMemory());
+    expect(running.shown).toEqual([]);
+    const other = page(false);
+    await other.fail(new Error("unreachable"));
+    await other.fail(null);
+    await other.fail(new WebAssembly.RuntimeError("memory access out of bounds"));
+    expect(other.shown).toEqual([]);
+  });
 });
 
 it("offers no LightCraft version that can't read the updated library", () => {
