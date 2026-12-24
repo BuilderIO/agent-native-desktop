@@ -98,12 +98,14 @@ function installLibraryCopy(version: string) {
 const stopNoticeText = () => ({
   stopped: m(
     msg(
-      "LightCraft stopped responding. Your photos and saved edits are safe, but your very last change may be missing. Exported files you already saved are still there. If you were exporting, try large photos one at a time or at a smaller size.",
+      "LightCraft stopped responding. Recent unsaved changes may be lost. Your original photo files and finished exports are not affected. If you were exporting, try large photos one at a time or at a smaller size.",
     ),
   ),
   reopen: m(msg("Reopen LightCraft")),
   saving: m(
-    msg("LightCraft may still be saving. If you reopen it now, your last change can be lost."),
+    msg(
+      "LightCraft may still be saving. If you reopen it now, recent unsaved changes may be lost.",
+    ),
   ),
   anyway: m(msg("Reopen anyway")),
 });
@@ -173,6 +175,8 @@ function installStopNotice(words: ReturnType<typeof stopNoticeText>) {
           reopen.textContent = words.anyway;
           reopen.disabled = false;
           reopen.style.opacity = "";
+          // A disabled button loses the keyboard focus.
+          reopen.focus();
         }, 2000);
       });
       notice.append(text, reopen);

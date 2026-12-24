@@ -153,8 +153,13 @@ function page() {
       children: [],
       click: () => {},
       setAttribute() {},
-      addEventListener: (_, listen) => void (node.click = () => void (node.disabled || listen())),
-      focus() {},
+      addEventListener: (_, listen) =>
+        void (node.click = () => {
+          if (!node.disabled) listen();
+          // As in a browser, a button that gets disabled loses the focus.
+          if (node.disabled && focused === node) focused = undefined;
+        }),
+      focus: () => void (focused = node.disabled ? focused : node),
       append: (...nodes) => void node.children.push(...nodes),
       remove: () => void shown.splice(0, shown.length, ...shown.filter((other) => other !== node)),
     };
@@ -164,6 +169,7 @@ function page() {
   let now = 0;
   let frame: ((now: number) => void) | undefined;
   let answer = () => {};
+  let focused: Node | undefined;
   const stream = { write: async () => {}, close: async () => {}, abort: async () => {} };
   const files = { createWritable: async () => stream };
   const context = NodeVM.createContext({
@@ -204,6 +210,7 @@ function page() {
     reload,
     openFile: () => files.createWritable(),
     answer: () => answer(),
+    focused: () => focused,
   };
 }
 
@@ -222,9 +229,8 @@ describe("when LightCraft crashes", () => {
     expect(shown).toHaveLength(1);
     const [text, reopen] = shown[0]!.children;
     expect(text!.textContent).toMatch(
-      /^LightCraft stopped responding\. Your photos and saved edits/,
+      /^LightCraft stopped responding\. Recent unsaved changes may be lost\./,
     );
-    expect(text!.textContent).toContain("your very last change may be missing");
     expect(text!.textContent).not.toContain("memory");
     expect(reopen).toMatchObject({ id: "lightcraft_reopen", textContent: "Reopen LightCraft" });
   });
@@ -271,7 +277,7 @@ describe("when LightCraft crashes", () => {
     ["a second file 600 ms after the first one closed", { opens: 0, closes: 0.3, next: 0.9 }],
     ["one short write after the click", { opens: 0.61, closes: 0.61 }],
   ])("leaves reloading to the person after %s", async (_, { opens, closes, next }: Saving) => {
-    const { shown, fail, seconds, reload, openFile } = page();
+    const { shown, fail, seconds, reload, openFile, focused } = page();
     await fail();
     await seconds(5);
     let file = opens === 0 ? await openFile() : undefined;
@@ -291,8 +297,9 @@ describe("when LightCraft crashes", () => {
     }
     await seconds(60);
     expect(reload).not.toHaveBeenCalled();
-    expect(shown[0]!.children[0]!.textContent).toContain("your last change can be lost");
+    expect(shown[0]!.children[0]!.textContent).toContain("recent unsaved changes may be lost");
     expect(reopen.textContent).toBe("Reopen anyway");
+    expect(focused()).toBe(reopen);
     reopen.click();
     expect(reload).toHaveBeenCalledTimes(1);
   });
