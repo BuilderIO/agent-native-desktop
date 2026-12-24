@@ -524,7 +524,19 @@ describe("automatic restart while an agent's follow-up is not yet saved", () => 
           { type: "await_run_status", threadId, runId: rootRunId, status: "completed" },
         ]);
         yield* Deferred.await(reached);
-        yield* advance([{ type: "await_no_background_work", threadId }]);
+        // Wait for the ended subagent to save; its owed wake stays on pendingBackgroundTasks until
+        // the follow-up run starts.
+        yield* orchestrator
+          .streamStoredEventsFrom({ threadId, eventType: "subagent.updated" })
+          .pipe(
+            Stream.filter(
+              (stored) =>
+                stored.event.type === "subagent.updated" &&
+                stored.event.payload.status === "completed",
+            ),
+            Stream.take(1),
+            Stream.runDrain,
+          );
         // The daemon can already own the root checkpoint when drain finds nothing to claim.
         yield* outbox.awaitSettled(`effect:checkpoint.capture:${rootRunId}`);
         // Join the separate run-update reaction before probing the pause.
@@ -597,12 +609,19 @@ describe("automatic restart while an agent's follow-up is not yet saved", () => 
             DesktopUpdateSafety.layer.pipe(
               Layer.provide(
                 Layer.mergeAll(
-                  ProjectionStore.layer.pipe(
-                    Layer.provide(layerDatabase),
-                    Layer.provide(NodeCrypto.layerDigest),
-                  ),
+                  // The control leaves the owed-wake roster and queue out, so the command lock
+                  // alone has to refuse it.
+                  (arrivesDuringPause
+                    ? Layer.effect(
+                        ProjectionStore.ProjectionStoreV2,
+                        Effect.map(ProjectionStore.ProjectionStoreV2, (store) => ({
+                          ...store,
+                          hasUpdateBlockingWork: Effect.succeed(false),
+                        })),
+                      ).pipe(Layer.provide(ProjectionStore.layer))
+                    : ProjectionStore.layer
+                  ).pipe(Layer.provide(layerDatabase), Layer.provide(NodeCrypto.layerDigest)),
                   layerCommandExecutor,
-                  // The control leaves the queue out, so the command lock alone has to refuse it.
                   arrivesDuringPause ? Layer.empty : ProviderContinuationRequests.layer,
                   AppActionApprovalState.layer,
                   NodeCrypto.layer,
