@@ -15,18 +15,23 @@ function installNoteFiles(origin: string) {
   let unsaved = false;
   let pending = 0;
   let failed = false;
+  const alert = (text: string) => {
+    const notice = document.createElement("p");
+    notice.setAttribute("role", "alert");
+    notice.textContent = text;
+    notice.style.cssText =
+      "position:fixed;inset:0 0 auto;z-index:1;margin:0;padding:10px 16px;background:#b3261e;color:#fff;font:14px system-ui";
+    document.body.append(notice);
+    return notice;
+  };
   const fail = (error: unknown) => {
     // oxlint-disable-next-line effecttsgo/global-console -- Serialized guest code runs in an isolated browser frame without Effect.
     window.console.error("Could not save notes", error);
     if (failed) return;
     failed = true;
-    const notice = document.createElement("p");
-    notice.setAttribute("role", "alert");
-    notice.textContent =
-      "Your notes can't be saved right now. Copy them somewhere else before you close this tab.";
-    notice.style.cssText =
-      "position:fixed;inset:0 0 auto;z-index:1;margin:0;padding:10px 16px;background:#b3261e;color:#fff;font:14px system-ui";
-    document.body.append(notice);
+    alert(
+      "Your notes can't be saved right now. Copy them somewhere else before you close this tab.",
+    );
   };
   opening.catch(fail);
   const change = async (work: (files: IDBObjectStore) => void) => {
@@ -86,10 +91,26 @@ function installNoteFiles(origin: string) {
     window.addEventListener(
       type,
       (event) => {
-        if (unsaved && event.isTrusted) saveWhenIdle();
+        if (!unsaved || !event.isTrusted) return;
+        // A click can stop it, as File does, so the words typed just before have to go first.
+        if (type === "pointerdown") save();
+        saveWhenIdle();
       },
       true,
     );
+
+  // Once its code stops, the page still looks normal but takes no more input.
+  let stopped = false;
+  window.addEventListener("error", (event) => {
+    if (stopped || !(event.error instanceof WebAssembly.RuntimeError)) return;
+    stopped = true;
+    const reopen = document.createElement("button");
+    reopen.textContent = "Reopen NoteCraft";
+    reopen.style.cssText =
+      "margin-left:12px;padding:2px 10px;border:1px solid;border-radius:6px;background:none;color:inherit;font:inherit;cursor:pointer";
+    reopen.addEventListener("click", () => window.location.reload());
+    alert("NoteCraft stopped working. Anything you type now is lost.").append(reopen);
+  });
 
   // NoteCraft reinstalls its Welcome notebook at every start, over anything written in it. Its first
   // batch of writes is that install. Later changes go to a notebook of their own, which it leaves alone.
