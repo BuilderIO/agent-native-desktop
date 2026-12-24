@@ -18,10 +18,23 @@ function storage() {
   let tick = 1;
   let unreadable = false;
   const held = new Set<object>();
+  const turns = new Map<string, Promise<void>>();
+  let paused: Promise<void> | undefined;
   const page = () => {
     const window = {};
+    let gone = false;
+    let full = false;
+    let refusals = 0;
     const locks = {
-      request: async (name: string) => void held.add(Object.assign(window, { name })),
+      request: async (name: string, options: object, run = options as () => Promise<void>) => {
+        if (run !== options) return void held.add(Object.assign(window, { name }));
+        const turn = (turns.get(name) ?? Promise.resolve()).then(() => (gone ? undefined : run()));
+        turns.set(
+          name,
+          turn.catch(() => {}),
+        );
+        return turn;
+      },
       query: async () => ({ held: [...held] }),
     };
     class FileHandle {
@@ -41,8 +54,16 @@ function storage() {
         let text = "";
         return {
           write: async (data: string) => void (text = data),
-          close: async () =>
-            void disk.set(name, { text, size: text.length, lastModified: (time += tick) }),
+          close: async () => {
+            if (full) {
+              refusals++;
+              throw new Error("full");
+            }
+            const wait = paused;
+            paused = undefined;
+            disk.set(name, { text, size: text.length, lastModified: (time += tick) });
+            await wait;
+          },
         };
       }
     }
@@ -60,12 +81,24 @@ function storage() {
       await stream.write(text);
       await stream.close();
     };
-    return { FileHandle, open, write, locks, close: () => void held.delete(window) };
+    const close = () => {
+      gone = true;
+      held.delete(window);
+    };
+    const refuse = () => void (full = true);
+    return { FileHandle, open, write, locks, close, refuse, refused: () => refusals };
   };
   return {
     page,
     breakReading: () => void (unreadable = true),
     stopClock: () => void (tick = 0),
+    read: (name: string) => disk.get(name)?.text,
+    // The next window to store a file stops there until this is called.
+    pause: () => {
+      let resume = () => {};
+      paused = new Promise((done) => (resume = done));
+      return resume;
+    },
   };
 }
 
@@ -115,7 +148,8 @@ function mount(app: string, engine: object, stopped = false, held = false, share
     for (let index = 0; index < 100; index++) await Promise.resolve();
     return sent;
   };
-  return { ask, clock, parent, win, write: files.write, close: files.close };
+  const { write, close, refuse, refused } = files;
+  return { ask, clock, parent, win, write, close, refuse, refused };
 }
 
 it.each([
@@ -295,15 +329,36 @@ it.each(recovering)("protects %s work that a closed window replaced", async (app
   expect(await answer(first!)).toBe(false);
 });
 
-it("doesn't trust an EffectCraft project written beside another window", async () => {
+it("doesn't take a project for its own that a window wrote while this one was paused", async () => {
   const shared = storage();
   const [first, second] = [0, 1].map(() =>
     mount("effectcraft", effectcraft(true), false, false, shared),
   );
-  await effectFiles(first!);
+  const rest = async () => {
+    for (let index = 0; index < 100; index++) await Promise.resolve();
+  };
+  const resume = shared.pause();
+  const saving = effectFiles(first!, "first");
+  await rest();
+  void second!.write("config%2Fsession.ecproj", "second");
+  await rest();
   second!.close();
-  await first!.write("config%2Fsession.json", "{}");
-  expect(await answer(first!)).toBe(true);
+  resume();
+  await saving;
+  first!.clock.now = 60_000;
+  expect(await answer(first!)).toBe(false);
+  expect(shared.read("config%2Fsession.ecproj")).toBe("first");
+});
+
+it("passes a refused write on to the editor once", async () => {
+  const page = mount("filmcraft", filmcraft(true));
+  await filmFiles(page, 7);
+  page.refuse();
+  let error = "";
+  await page.write("snapshot.fcproj", "newer").catch((cause: Error) => (error = cause.message));
+  expect(error).toBe("full");
+  expect(page.refused()).toBe(1);
+  expect(await answer(page)).toBe(true);
 });
 
 it("trusts a project EffectCraft only reopened", async () => {

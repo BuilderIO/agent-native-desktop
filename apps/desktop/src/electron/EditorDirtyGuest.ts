@@ -74,7 +74,7 @@ function installDirty(origin: string, id: string) {
         .then((directory) =>
           names.map(async (name) => {
             const file = await (await directory.getFileHandle(name)).getFile();
-            if (!known.has(name) && !(await shared())) known.set(name, file);
+            if (!known.has(name)) known.set(name, file);
           }),
         )
         .then((reads) => Promise.allSettled(reads))
@@ -93,12 +93,16 @@ function installDirty(origin: string, id: string) {
         known.delete(this.name);
         // FilmCraft writes its project after the details, so an earlier one no longer belongs to them.
         if (id === "filmcraft" && this.name === names[0]) known.delete(names[1]!);
-        const before = await shared().catch(() => true);
-        await close.call(stream);
-        // The editor's own write is done, so nothing below may make it look failed.
-        const file = await this.getFile().catch(() => undefined);
-        // With another window open, the file read back may already be that window's.
-        if (file && !before && !(await shared().catch(() => true))) known.set(this.name, file);
+        let closing: Promise<void> | undefined;
+        // No other window may replace the file before it is read back, or it would pass for this one's.
+        await navigator.locks
+          .request(slot + "/" + this.name, async () => {
+            await (closing = close.call(stream));
+            // The editor's own write is done, so a failed read must not make it look failed.
+            const file = await this.getFile().catch(() => undefined);
+            if (file) known.set(this.name, file);
+          })
+          .catch(() => closing ?? close.call(stream));
       };
       return stream;
     };
