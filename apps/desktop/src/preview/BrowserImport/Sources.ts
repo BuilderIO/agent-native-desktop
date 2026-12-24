@@ -2,6 +2,7 @@ import type { BrowserImportSourceId, BrowserImportSourceProfile } from "@t3tools
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { directoryCandidateNames } from "@t3tools/shared/directoryEntries";
+import { withoutAppleToolsDialog } from "@t3tools/shared/shell";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
@@ -660,7 +661,6 @@ const firefoxSymlinkLockIsHeld = Effect.fnUntraced(function* (
 /** Dock launches have a bare PATH; try the absolute interpreter before relying on shell discovery. */
 const FCNTL_PROBE_INTERPRETERS = ["/usr/bin/python3", "python3"] as const;
 
-/** Apple's python3 shim can fail with an install prompt before the probe script runs. */
 const FCNTL_PROBE_SCRIPT =
   "import fcntl,os,sys\n" +
   "fd=os.open(sys.argv[1],os.O_WRONLY)\n" +
@@ -681,7 +681,7 @@ const posixLockIsHeld = Effect.fnUntraced(function* (
   interpreters: ReadonlyArray<string> = FCNTL_PROBE_INTERPRETERS,
 ) {
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
-  const environment = yield* HostProcess.Environment;
+  const environment = yield* withoutAppleToolsDialog(yield* HostProcess.Environment);
   for (const interpreter of interpreters) {
     const verdict = yield* Effect.scoped(
       Effect.gen(function* () {
