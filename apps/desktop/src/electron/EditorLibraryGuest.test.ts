@@ -90,6 +90,18 @@ it("copies the library before LightCraft can open it, once per version", async (
   expect(copies(root)).toEqual([copy]);
 });
 
+it.each(["", '{"version":"0.2', "null"])(
+  "copies again when the marker reads %j",
+  async (marker) => {
+    const root = library();
+    root.files.set("agent-native-library.json", new TextEncoder().encode(marker));
+    await open(root).storage.getDirectory();
+    expect(copies(root)).toHaveLength(1);
+    await open(root).storage.getDirectory();
+    expect(copies(root)).toHaveLength(1);
+  },
+);
+
 it("opens a new library without a copy", async () => {
   const root = new Folder({ full: false });
   await open(root).storage.getDirectory();

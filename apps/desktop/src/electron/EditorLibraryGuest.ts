@@ -42,8 +42,13 @@ function installLibraryCopy(version: string) {
   async function keep(root: FileSystemDirectoryHandle) {
     const active = text(await read(root, "active-library")) ?? "";
     const from = /^library-[A-Za-z0-9-]{1,64}$/.test(active) ? active : "library";
-    const seen = JSON.parse(text(await read(root, marker)) || "{}") as Record<string, unknown>;
-    if (seen.version === version && seen.from === from) return;
+    let seen: { version?: unknown; from?: unknown } | null | undefined;
+    try {
+      seen = JSON.parse(text(await read(root, marker)) || "{}");
+    } catch {
+      // An unreadable marker says nothing about the copy, so make another one.
+    }
+    if (seen?.version === version && seen?.from === from) return;
     const library = await found(root.getDirectoryHandle(from));
     const files: [string, Uint8Array][] = [];
     for (const name of library ? names : []) {
