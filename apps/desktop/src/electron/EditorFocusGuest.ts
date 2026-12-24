@@ -1,33 +1,31 @@
 import { artcraftCatalog } from "@agent-native/shell/artcraftCatalog";
 
-// Serialized into the offline guest. egui focuses its canvas as it starts, and Chromium lets even a
-// hidden frame take focus that way. So focus() is held until the frame has a size and is reported as
-// painted. A recent call then runs if the shell gave this frame the keyboard, which it does not do
-// while someone types in the chat.
+// Serialized into the offline guest. egui focuses its canvas once, as it starts, and Chromium lets
+// even a hidden frame take the keyboard that way. So focus() waits until the frame is painted and
+// the shell or a click has given it the keyboard. The shell doesn't while someone types in the chat.
 function installFocusGuard() {
   if (window.parent === window) return;
-  const recentMs = 3_000;
   let seen = false;
-  let held: { element: HTMLElement; options: FocusOptions | undefined; at: number } | undefined;
-  const hidden = () => !window.innerWidth || !window.innerHeight || !seen;
+  let held: { element: HTMLElement; options: FocusOptions | undefined } | undefined;
   const focus = HTMLElement.prototype.focus;
+  const release = () => {
+    if (!held || !seen || !window.innerWidth || !window.innerHeight || !document.hasFocus()) return;
+    const { element, options } = held;
+    held = undefined;
+    focus.call(element, options);
+  };
   HTMLElement.prototype.focus = function (this: HTMLElement, options?: FocusOptions) {
-    if (!hidden()) focus.call(this, options);
-    else held = { element: this, options, at: performance.now() };
+    held = { element: this, options };
+    release();
   };
-  const own = window.focus;
-  window.focus = function () {
-    if (!hidden()) own.call(window);
-  };
+  window.focus = () => {};
+  window.addEventListener("focus", release);
   // Version 2 of the observer also reports a frame that is hidden, transparent or covered.
   const observe = { trackVisibility: true, delay: 100 } as IntersectionObserverInit;
   new IntersectionObserver((entries) => {
     const entry = entries[entries.length - 1] as { isIntersecting: boolean; isVisible?: boolean };
     seen = !!entry?.isIntersecting && !!entry.isVisible;
-    if (hidden() || !held) return;
-    const { element, options, at } = held;
-    held = undefined;
-    if (performance.now() - at <= recentMs && document.hasFocus()) element.focus(options);
+    release();
   }, observe).observe(document.documentElement);
 }
 
