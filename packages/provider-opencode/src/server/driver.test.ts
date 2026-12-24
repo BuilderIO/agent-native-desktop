@@ -881,7 +881,14 @@ it.layer(Layer.mergeAll(layer, Layer.succeed(OpenCodeRuntime.OpenCodeRuntime, op
         );
         yield* TestClock.adjust("1 second");
         assert.deepStrictEqual(yield* current, ["opencode/beam-free", "opencode/big-pickle"]);
+        const reread = yield* instance.snapshot.streamChanges.pipe(
+          Stream.filter(({ models }) => models.some((model) => model.isLegacy)),
+          Stream.take(1),
+          Stream.runDrain,
+          Effect.forkChild({ startImmediately: true }),
+        );
         yield* TestClock.adjust("31 seconds");
+        yield* Fiber.join(reread);
         assert.deepStrictEqual(yield* current, ["opencode/big-pickle"]);
         yield* TestClock.adjust("30 minutes");
         assert.strictEqual(starts, 2);

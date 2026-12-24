@@ -42,8 +42,20 @@ vi.mock("~/rpc/atomRegistry", () => ({
         [
           "local",
           {
-            settings: {},
-            providers: [{ instanceId: "codex", enabled: true, auth: { status: "authenticated" } }],
+            settings: { providerInstances: {}, projectSettingsOverrides: {} },
+            providers: [
+              {
+                instanceId: "codex",
+                driver: "codex",
+                enabled: true,
+                installed: true,
+                status: "ready",
+                auth: { status: "authenticated" },
+                models: [],
+                slashCommands: [],
+                skills: [],
+              },
+            ],
           },
         ],
       ]),

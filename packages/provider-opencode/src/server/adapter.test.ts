@@ -872,6 +872,36 @@ it.layer(testLayer)("OpenCodeAdapter", (it) => {
     }),
   );
 
+  it.effect("ends a turn that OpenCode would hold for hours at a usage limit", () =>
+    Effect.gen(function* () {
+      const aborted: Array<string> = [];
+      const { thread, push } = yield* openHarness({
+        suffix: "long-limit",
+        session: {
+          abort: async ({ sessionID }: { sessionID: string }) => (
+            aborted.push(sessionID),
+            ok(true)
+          ),
+        },
+      });
+      const turn = yield* thread.startTurn("hello");
+      const retry = (next: number) => ({
+        type: "session.status",
+        properties: {
+          sessionID: "root",
+          status: { type: "retry", attempt: 1, message: "Free usage exceeded", next },
+        },
+      });
+      const hours = 6 * 60 * 60 * 1_000;
+      yield* push(ev.status("busy"), retry(30_000), retry(hours));
+      const { status, failure } = yield* turn.awaitTerminal();
+      assert.equal(status, "failed");
+      assert.equal(failure?.class, "usage_limit");
+      assert.equal(Date.parse(failure?.resetAt ?? ""), hours);
+      assert.deepEqual(aborted, ["root"]);
+    }),
+  );
+
   it.effect(
     "keeps first-line indentation, applies policy changes, and moves session on worktree handoff",
     () =>
