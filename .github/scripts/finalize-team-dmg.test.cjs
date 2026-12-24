@@ -138,7 +138,7 @@ test("each Desktop version pins the standalone editor archives without following
     });
     return JSON.parse(readFileSync(pins, "utf8").split(" = ")[1].split(";")[0]);
   };
-  const apps = ["figcraft", "photocraft", "filmcraft", "gridcraft"];
+  const apps = ["figcraft", "photocraft", "filmcraft", "gridcraft", "lightcraft"];
   assert.deepEqual(
     (await import("../../agent-native/shell/artcraftCatalog.ts")).artcraftCatalog
       .filter((app) => app.web?.teamOnly)
