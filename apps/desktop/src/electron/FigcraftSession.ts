@@ -218,15 +218,15 @@ function installSession(origin: string) {
     if (touched || ui.presenting || !!ui.viewOnly || ui.presentTabs.length > 0) return;
     // After a crash FigCraft opens its own recovery copies. Open the other designs beside them.
     const recovered = !isBlankDefault(tabs, doc);
-    if (recovered && saved.opening) return;
     const initialIds = new Set(tabs.map((tab) => tab.id));
     const activeId = tabs.find((tab) => tab.active)?.id;
     restoring = true;
     try {
-      await writeSession({ ...saved, docs: unopened, opening: true });
       if (recovered) await matchRecovered(api, tabs);
+      const toOpen = recovered && saved.opening ? [] : unopened;
+      if (toOpen.length > 0) await writeSession({ ...saved, opening: true });
       let restoredCount = 0;
-      for (const entry of unopened) {
+      for (const entry of toOpen) {
         const name =
           typeof entry.name === "string" && entry.name ? entry.name : "Untitled.figcraft";
         try {
