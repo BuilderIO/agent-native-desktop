@@ -801,6 +801,56 @@ describe("ClaudeAdapter query policy, launch args, MCP config & redaction", () =
     );
   });
 
+  it("isolates the final canvas query from built-ins, personal servers and launch flags", () => {
+    const mcpSession = makeMcpSession(ThreadId.make("thread-claude-canvas"), {
+      tools: {
+        servers: [
+          {
+            name: "personal",
+            transport: { type: "http", url: "https://tools.example/mcp", headers: [] },
+          },
+        ],
+        disabledSkills: [],
+        fingerprint: "personal",
+      },
+    });
+    const query = (canvas: boolean) =>
+      ClaudeAdapter.makeClaudeQueryOptions({
+        ...ClaudeAdapter.claudeMcpQueryOverrides({ mcpSession, readOnlySandbox: false, canvas }),
+        canvas,
+        modelSelection: CLAUDE_TEST_MODEL_SELECTION,
+        nativeThreadId: "native-canvas",
+        environment: { CLAUDE_CODE_ENABLE_CFC: "1" },
+        browserToolsAvailable: true,
+        claudeInChrome: true,
+        resume: false,
+        cwd: "/workspace",
+        tools: ["Read"],
+        settings: {
+          ...AUTO_COMPACT_CLAUDE_SETTINGS,
+          launchArgs: "--plugin-dir /plugins/local --verbose",
+        },
+      });
+    const isolated = query(true);
+    assert.isTrue(isolated.strictMcpConfig);
+    assert.deepEqual(Object.keys(isolated.mcpServers ?? {}), ["t3-code"]);
+    assert.deepEqual(isolated.tools, []);
+    assert.isUndefined(isolated.plugins);
+    assert.isUndefined(isolated.extraArgs?.verbose);
+    assert.deepEqual(isolated.settingSources, []);
+    assert.isNull(isolated.extraArgs?.["no-chrome"]);
+    assert.equal(isolated.env?.CLAUDE_CODE_ENABLE_CFC, "0");
+    assert.equal(isolated.env?.CLAUDE_CODE_DISABLE_AUTO_MEMORY, "1");
+    const chat = query(false);
+    assert.isDefined(chat.mcpServers?.personal);
+    assert.isUndefined(chat.strictMcpConfig);
+    assert.deepEqual(chat.tools, ["Read"]);
+    assert.isDefined(chat.plugins);
+    assert.property(chat.extraArgs ?? {}, "verbose");
+    assert.isUndefined(chat.extraArgs?.["no-chrome"]);
+    assert.equal(chat.env?.CLAUDE_CODE_ENABLE_CFC, "1");
+  });
+
   it("adds Desktop's PostHog proxy only when one is signed in, and never in desktop smoke", () => {
     const mcpSession = makeMcpSession(ThreadId.make("thread-claude-posthog"));
     const posthogMcpUrl = "http://127.0.0.1:4321/run-secret/mcp";

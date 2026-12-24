@@ -9,10 +9,10 @@ import { NativeModCard } from "./NativeMods";
 
 const title = (app: string) => msg`Agent mentions for ${{ app }}`;
 
-export function editorRecommendations(appId: string, query = "", resolve: typeof m = m) {
+export function editorModCatalog(appId: string, resolve: typeof m = m) {
   if (!hasEditorRecommendations(appId)) return [];
   const fig = appId === "figcraft";
-  const choices = [
+  return [
     {
       mod: runtimeMods.mentions,
       name: resolve(title(fig ? "FigCraft" : "PhotoCraft")),
@@ -42,9 +42,12 @@ export function editorRecommendations(appId: string, query = "", resolve: typeof
       name: resolve(msg("Use Agent-Native tabs")),
       text: resolve(msg("Open each file in its own tab.")),
     },
-  ].filter(
-    ({ mod }) =>
-      mod.supports(appId) && (mod !== runtimeMods.photoFill || !!editorDownloads.photocraft),
+  ].filter(({ mod }) => mod.supports(appId));
+}
+
+export function editorRecommendations(appId: string, query = "", resolve: typeof m = m) {
+  const choices = editorModCatalog(appId, resolve).filter(
+    ({ mod }) => mod !== runtimeMods.photoFill || !!editorDownloads.photocraft,
   );
   return rankStore(choices, query, (item) => ({ ...item, modFor: appId }));
 }

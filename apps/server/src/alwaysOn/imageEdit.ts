@@ -59,6 +59,24 @@ export const makePhotoFill = Effect.gen(function* () {
   let revision = 0;
   let running: { id: string; session: string; controller: AbortController } | undefined;
 
+  // Reserve before inspecting the package or account so Cancel can reach an edit
+  // during those asynchronous checks. Release even on interruption or refusal.
+  const reserve = (id: string, session: string) =>
+    Effect.acquireRelease(
+      Effect.sync(() => {
+        if (running) return undefined;
+        const job = { id, session, controller: new AbortController() };
+        running = job;
+        return job;
+      }),
+      (job) =>
+        Effect.sync(() => {
+          if (!job) return;
+          job.controller.abort();
+          if (running === job) running = undefined;
+        }),
+    );
+
   const state = Effect.gen(function* () {
     const edition = yield* installed;
     const saved = yield* store.get(grant);
@@ -114,8 +132,9 @@ export const makePhotoFill = Effect.gen(function* () {
         return { ready: false, connected: (yield* state).connected };
       }
       const start = revision;
+      const job = payload.action === "edit" ? yield* reserve(payload.id, session) : undefined;
       const { provider, ready, connected, edition } = yield* state;
-      if (start !== revision) return unavailable("cancelled");
+      if (start !== revision || job?.controller.signal.aborted) return unavailable("cancelled");
       if (payload.action === "enable" && edition) enabledSession = session;
       if (payload.action === "status" || payload.action === "enable")
         return { ready: ready && enabledSession === session, connected };
@@ -132,14 +151,12 @@ export const makePhotoFill = Effect.gen(function* () {
         return { ready: edition.active, connected: true };
       }
       if (payload.action !== "edit" || !ready) return unavailable("not_allowed");
+      if (!job) return { ready, connected, error: "busy" as const };
       const instance = yield* instances.getInstance(provider.instanceId);
+      if (start !== revision || enabledSession !== session || job.controller.signal.aborted)
+        return unavailable("cancelled");
       if (!instance?.enabled || !instance.editImage || instance.driverKind !== "codex")
         return unavailable("not_connected");
-      if (start !== revision || enabledSession !== session) return unavailable("cancelled");
-      if (running) return { ready, connected, error: "busy" as const };
-      // oxlint-disable-next-line effecttsgo/abort-controller-in-effect -- Independent cancel and revoke HTTP requests must also interrupt this process, beyond the lifetime of the calling Effect.
-      const job = { id: payload.id, session, controller: new AbortController() };
-      running = job;
       const edit = instance.editImage;
       const authorized = (returning: boolean) =>
         state.pipe(
@@ -193,12 +210,9 @@ export const makePhotoFill = Effect.gen(function* () {
             error: typeof error === "string" ? error : ("failed" as const),
           }),
         ),
-        Effect.ensuring(
-          Effect.sync(() => {
-            job.controller.abort();
-            if (running === job) running = undefined;
-          }),
-        ),
       );
-    }).pipe(Effect.orElseSucceed(() => unavailable("failed")));
+    }).pipe(
+      Effect.scoped,
+      Effect.orElseSucceed(() => unavailable("failed")),
+    );
 });

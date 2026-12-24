@@ -1,11 +1,9 @@
-import type { ImageEditRequest, ImageEditResponse } from "@t3tools/contracts";
+import { EnvironmentId, type ImageEditRequest, type ImageEditResponse } from "@t3tools/contracts";
 import { afterEach, expect, it, vi } from "vite-plus/test";
+import * as environments from "~/state/environments";
+import * as primaryEnvironment from "~/state/primaryEnvironment";
 import { addPhotoFill, attachPhotoFill } from "./imageEdit";
 import { photoFillAccess } from "./photoFillAccess";
-
-vi.mock("~/state/environments", () => ({ readPrimaryEnvironmentId: () => "local" }));
-vi.mock("~/state/primaryEnvironment", () => ({ readHostEnvironmentId: () => "local" }));
-vi.mock("~/lib/runtime", () => ({ runPrimaryHttp: vi.fn() }));
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -30,6 +28,9 @@ it("rejects guest permission messages and recovers the saved switch after a serv
     location: { protocol: "t3code:" },
   });
   vi.stubGlobal("window", host);
+  const local = EnvironmentId.make("local");
+  vi.spyOn(environments, "readPrimaryEnvironmentId").mockReturnValue(local);
+  vi.spyOn(primaryEnvironment, "readHostEnvironmentId").mockReturnValue(local);
   const ready = { ready: true, connected: true };
   const activate = vi.spyOn(photoFillAccess, "activate").mockResolvedValue(ready);
   const request = vi

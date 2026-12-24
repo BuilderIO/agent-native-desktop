@@ -8,7 +8,7 @@ import { storeStarterMods } from "../mods/modState";
 import { modIcon, catalogModIcon } from "./ModArtwork";
 import { sidebarListing } from "./SidebarModCard";
 import { it, expect } from "vite-plus/test";
-import { editorRecommendations } from "./EditorRecommendations";
+import { editorModCatalog } from "./EditorRecommendations";
 
 it("decodes distinct artwork for every Store mod, including editor recommendations", async () => {
   const ids = new Set([
@@ -49,7 +49,7 @@ it("decodes distinct artwork for every Store mod, including editor recommendatio
       ),
     ),
     ...["figcraft", "photocraft"].flatMap((app) =>
-      editorRecommendations(app).map(({ mod }) => app + ":" + mod.id),
+      editorModCatalog(app).map(({ mod }) => app + ":" + mod.id),
     ),
     "t3:independent-theme",
   ]);

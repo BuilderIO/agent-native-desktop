@@ -1,3 +1,4 @@
+import { editorDownloads } from "@agent-native/shell/artcraftCatalog";
 import { workspaceAppArtwork } from "@agent-native/shell";
 import { descriptionFor } from "./storeDescriptions";
 import { GTProvider } from "gt-react";
@@ -9,7 +10,8 @@ import { refreshTheme } from "~/hooks/useTheme";
 import { univerEditorSpec, univerFormulaHelperSha256 } from "@agent-native/shell/editorSources";
 import { sourcePackages } from "@agent-native/shell/sourcePackages";
 import pdfcraftIcon from "./icons/pdfcraft.png";
-import { modIcon, modImages } from "./ModArtwork";
+import { editorModCatalog, editorRecommendations } from "./EditorRecommendations";
+import { catalogModIcon, modIcon, modImages } from "./ModArtwork";
 import { ModCard } from "./ModCard";
 import { galleryImages, ScreenshotGallery } from "./StoreGallery";
 import "~/index.css";
@@ -37,6 +39,45 @@ it.each([
     }
   },
 );
+
+it("shows AI Fill and its disclosure without borrowing a screenshot", async () => {
+  const { mod, name, text } = editorModCatalog("photocraft").find(
+    (item) => item.mod.id === "photo-fill",
+  )!;
+  const promoId = "photocraft:" + mod.id;
+  const listed = editorRecommendations("photocraft").some((item) => item.mod.id === mod.id);
+  expect(listed).toBe(Boolean(editorDownloads.photocraft));
+  expect(name).toBe("AI Fill");
+  expect(text).toBe(
+    "AI Fill sends your selected area, its surroundings and any description to ChatGPT.",
+  );
+  expect(modImages(promoId)).toEqual([]);
+  await using screen = await render(
+    <GTProvider translations={{ en: {} }} locale="en">
+      <ModCard
+        appId="photocraft"
+        promoId={promoId}
+        name={name}
+        summary={text}
+        compact
+        installed={false}
+        onGet={vi.fn()}
+      />
+    </GTProvider>,
+  );
+  const checkCard = async () => {
+    const card = screen.getByRole("article", { name }).element();
+    const images = card.querySelectorAll("img");
+    expect(images).toHaveLength(1);
+    expect(images[0]!.getAttribute("src")).toBe(catalogModIcon(promoId));
+    await images[0]!.decode();
+    await expect.element(screen.getByText(text, { exact: true })).toBeVisible();
+    expect(screen.getByRole("group", { name: "Screenshots" }).elements()).toHaveLength(0);
+  };
+  await checkCard();
+  await screen.getByRole("button", { name, exact: true }).click();
+  await checkCard();
+});
 
 it("keeps Get, cancellation and removal separate from opening a mod", async () => {
   const get = vi.fn();

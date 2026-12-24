@@ -3,6 +3,10 @@ import * as NodeFS from "node:fs";
 import * as NodeVM from "node:vm";
 import { expect, it, vi } from "vite-plus/test";
 
+// FigCraft hands its canvas every answer on a pin as JSON.
+const shown = (rows: string) =>
+  (JSON.parse(rows) as { name: string; text: string }[]).map((row) => row.name + " · " + row.text);
+
 function editor(id: string) {
   const patch = NodeFS.readFileSync(
     new URL(`../../../../agent-native/upstream/mods/${id}/001-native.patch`, import.meta.url),
@@ -402,10 +406,10 @@ it.each(["unchanged", "edited", "deleted", "reused on another page"])(
       if (command === "comment.reply") replies.push(params);
     });
     expect(api.response("7", "1", "10")).toContain("Local");
-    expect(api.response("7", "1", "11")).toBe("");
+    expect(shown(api.response("7", "1", "11"))).toEqual([]);
     const answer = "Try #123456";
     await receive({ type: "reply", deliveryId: message.mention.deliveryId, text: answer });
-    expect(api.response("7", "1", "10")).toBe("");
+    expect(shown(api.response("7", "1", "10"))).toEqual([]);
     const live = state === "unchanged";
     expect(replies).toEqual(live ? [{ id: 1, author: "Local (assistant)", text: answer }] : []);
     expect(api.suggestedColor("7", "2")).toBe(live ? "#123456" : undefined);
@@ -697,8 +701,8 @@ it("locates a pin, reads only its page and leaves a single design edit on top of
   const reply = { type: "reply", deliveryId: mention.deliveryId, edited: true, text: "Three" };
   await receive(reply);
   await receive(reply);
-  expect(api.response("7", "1", "10")).toBe("Local · Three");
-  expect(api.response("9", "1", "10")).toBe("");
+  expect(shown(api.response("7", "1", "10"))).toEqual(["Local · Three"]);
+  expect(shown(api.response("9", "1", "10"))).toEqual([]);
   expect(request).toHaveBeenCalledTimes(2);
   expect(request).toHaveBeenLastCalledWith(
     "engine.execute",
