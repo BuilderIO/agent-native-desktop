@@ -14,6 +14,7 @@ function mount(app: string, engine: object, stopped = false, held = false) {
   const parent = { postMessage: (message: unknown) => void sent.push(message) };
   const win = new EventTarget() as EventTarget & Record<string, unknown>;
   Object.assign(win, { parent, [app]: engine });
+  const clock = { now: 0 };
   const document = {
     getElementById: (id: string) => (stopped && id === "figcraft_stopped" ? {} : null),
     querySelector: (selector: string) =>
@@ -23,6 +24,7 @@ function mount(app: string, engine: object, stopped = false, held = false) {
     window: win,
     document,
     Event,
+    performance: { now: () => clock.now },
   });
   const ask = async (
     syncId: unknown,
@@ -35,7 +37,7 @@ function mount(app: string, engine: object, stopped = false, held = false) {
     for (let index = 0; index < 20; index++) await Promise.resolve();
     return sent;
   };
-  return { ask, parent, win };
+  return { ask, clock, parent, win };
 }
 
 it.each([
@@ -97,6 +99,24 @@ it.each(["filmcraft", "effectcraft", "lightcraft"])(
     expect(await mount(app, {}).ask(1)).toEqual([{ channel, syncId: 1, dirty: false }]);
   },
 );
+
+it.each([
+  ["filmcraft", 6000],
+  ["effectcraft", 2000],
+  ["lightcraft", 2000],
+])("reports the last changes in %s as unsaved until it has stored them", async (app, stored) => {
+  const { ask, clock, win } = mount(app, {});
+  const at = async (now: number) => {
+    clock.now = now;
+    return ((await ask(now)).at(-1) as { dirty: boolean }).dirty;
+  };
+  win.dispatchEvent(Object.assign(new Event("keydown"), { key: "Meta", metaKey: true }));
+  win.dispatchEvent(Object.assign(new Event("keydown"), { key: "q", metaKey: true }));
+  expect(await at(1)).toBe(false);
+  win.dispatchEvent(new Event("pointerup"));
+  expect(await at(stored - 1)).toBe(true);
+  expect(await at(stored + 1)).toBe(false);
+});
 
 it("answers only its own host on its own channel", async () => {
   const { ask, parent } = mount("deckcraft", { execute: async () => ({ dirty: true }) });

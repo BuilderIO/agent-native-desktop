@@ -54,6 +54,9 @@ function windows() {
   };
 }
 
+// The time tells two older versions apart.
+const older = /^Notes \(earlier \d\d\.\d\d\.\d\d\.\d{3}\)\.docx$/;
+
 function editor(app: string, BroadcastChannel = windows()) {
   class Anchor extends FakeElement {}
   const body = new FakeElement();
@@ -165,7 +168,7 @@ it("keeps every cancelled file when two documents have the same name", async () 
   expect(unsaved()).toBe(true);
 
   notices()[0]!.children[1]!.click();
-  expect(suggested()).toBe("Notes (earlier).docx");
+  expect(suggested()).toMatch(older);
   await finish("completed");
   expect(notices()).toEqual([]);
   expect(unsaved()).toBe(false);
@@ -181,7 +184,7 @@ it("suggests another name for an older file once a newer one is saved from its n
   expect(suggested()).toBe("Notes.docx");
   await finish("completed");
   notices()[0]!.children[1]!.click();
-  expect(suggested()).toBe("Notes (earlier).docx");
+  expect(suggested()).toMatch(older);
 });
 
 it("suggests another name for an older file once another window saved a newer one", async () => {
@@ -193,7 +196,24 @@ it("suggests another name for an older file once another window saved a newer on
   second.save("Notes.docx", "second");
   await second.finish("completed");
   first.notices()[0]!.children[1]!.click();
-  expect(first.suggested()).toBe("Notes (earlier).docx");
+  expect(first.suggested()).toMatch(older);
+});
+
+it("suggests a name of its own for each older file", async () => {
+  const { save, finish, suggested, notices } = editor("wordcraft");
+  for (const contents of ["first", "second"]) {
+    save("Notes.docx", contents);
+    await finish("cancelled");
+  }
+  save("Notes.docx", "third");
+  await finish("completed");
+  notices()[1]!.children[1]!.click();
+  const second = suggested();
+  await finish("completed");
+  notices()[0]!.children[1]!.click();
+  expect(second).toMatch(older);
+  expect(suggested()).toMatch(older);
+  expect(suggested() === second).toBe(false);
 });
 
 it("suggests another name when a save fails after a newer one completed", async () => {
@@ -204,7 +224,7 @@ it("suggests another name when a save fails after a newer one completed", async 
   await finish("interrupted", 0);
   expect(notices()[0]!.children[0]!.textContent).toBe("An earlier “Notes.docx” wasn't saved.");
   notices()[0]!.children[1]!.click();
-  expect(suggested()).toBe("Notes (earlier).docx");
+  expect(suggested()).toMatch(older);
 });
 
 it("keeps the file but marks no drawing when two have the same title", async () => {

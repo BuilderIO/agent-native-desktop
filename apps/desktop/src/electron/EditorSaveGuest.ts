@@ -52,8 +52,13 @@ function installSaveResult(id: string) {
 
   const retry = (kept: Save) => {
     const link = document.createElement("a");
-    // Saving it under the same name would replace the newer file.
-    link.download = earlier(kept) ? kept.name.replace(/(\.[^.]*)?$/, " (earlier)$1") : kept.name;
+    // Under the same name it would replace the newer file. Its time tells older files apart too.
+    const time = new Date(kept.order);
+    const clock = time.toTimeString().slice(0, 8).replaceAll(":", ".");
+    const part = String(time.getMilliseconds()).padStart(3, "0");
+    link.download = earlier(kept)
+      ? kept.name.replace(/(\.[^.]*)?$/, ` (earlier ${clock}.${part})$1`)
+      : kept.name;
     link.href = URL.createObjectURL(kept.blob);
     const url = link.href;
     link.click();
@@ -131,8 +136,7 @@ function installSaveResult(id: string) {
     // With two of that name there is no telling which was saved. The notice still holds the file.
     if (index < 0 || documents.some((drawing, other) => drawing.title === name && other !== index))
       return;
-    if (!documents[index]!.dirty)
-      await api.execute("document.setSaved", { index, saved: false });
+    if (!documents[index]!.dirty) await api.execute("document.setSaved", { index, saved: false });
   };
 
   window.addEventListener("agentNative.download", (event) => {

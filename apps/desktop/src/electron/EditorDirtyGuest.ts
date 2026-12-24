@@ -25,8 +25,21 @@ function installDirty(origin: string, id: string) {
   // MailCraft and SolidCraft keep this to their own "leave this page?" question.
   const leaving = async () =>
     !window.dispatchEvent(new Event("beforeunload", { cancelable: true }));
-  // These bring their work back after a restart, except a cancelled save, which `held` adds below.
-  const restored = async () => false;
+  // These bring their work back after a restart, once they have stored it: FilmCraft every five
+  // seconds, the others every second. `held` below adds a cancelled save.
+  let changed = -Infinity;
+  const restored = async () => performance.now() - changed < (id === "filmcraft" ? 6000 : 2000);
+  for (const type of ["keydown", "pointerup", "paste", "drop"])
+    window.addEventListener(
+      type,
+      (event) => {
+        const { key, metaKey } = event as KeyboardEvent;
+        // Quitting or closing is not a change.
+        if (key === "Meta" || (metaKey && (key === "q" || key === "w"))) return;
+        changed = performance.now();
+      },
+      true,
+    );
   const pages: Record<string, () => Promise<unknown>> = {
     mailcraft: leaving,
     solidcraft: leaving,
