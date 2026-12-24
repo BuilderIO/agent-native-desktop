@@ -23,10 +23,17 @@ export type EditorProtection = { readonly title: string; readonly known: boolean
 const SILENT = new Set([
   "figcraft",
   "photocraft",
+  "vectorcraft",
+  "designcraft",
   "wordcraft",
   "pdfcraft",
   "gridcraft",
   "deckcraft",
+  "notecraft",
+  "soundcraft",
+  "cadcraft",
+  "texturecraft",
+  "materialcraft",
   "openpencil",
   "openslide",
 ]);
