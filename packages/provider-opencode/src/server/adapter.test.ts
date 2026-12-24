@@ -3201,6 +3201,7 @@ describe("OpenCodeAdapterV2 fork behavior", () => {
             type: "remote",
             url: "http://test.invalid/mcp",
             oauth: false,
+            timeout: 65 * 60 * 1_000,
             headers: {
               Authorization: "Bearer test",
               ...(deferred ? { "t3-tool-exposure": "deferred" } : {}),
@@ -3308,6 +3309,173 @@ describe("OpenCodeAdapterV2 fork behavior", () => {
         "Calendar · list-events\n2026-12-13T23:00:00Z to 2026-12-14T00:00:00Z\nNo connection specified\nOpenCode permission pattern: *",
         "/outside/*",
       ]);
+    }).pipe(Effect.scoped, Effect.provide(testLayer)),
+  );
+
+  const CHOSEN = { app: "photocraft", mods: ["photocraft:darkroom"] };
+  const INSTALL = "t3-code_app_install_mod";
+  const openInstallTurn = Effect.fn("openInstallTurn")(function* (
+    suffix: string,
+    options: { interactionMode?: Policy["interactionMode"] } = {},
+  ) {
+    const replies: Array<{ requestID: string; reply: string }> = [];
+    const configs: Array<{ name: string; config: { timeout?: number } }> = [];
+    yield* setUserTools(ThreadId.make(`thread-opencode-${suffix}`), {});
+    const opened = yield* openHarness({
+      suffix,
+      ...options,
+      exitCode: Effect.never,
+      host: { describeStoreCall: (tool) => `Named ${tool}` },
+      sdk: {
+        mcp: {
+          add: async (input: (typeof configs)[number]) => (configs.push(input), ok({})),
+          status: async () => ok({ "t3-code": {}, docs: {} }),
+        },
+        permission: {
+          reply: async (input: (typeof replies)[number]) => (replies.push(input), ok(true)),
+        },
+      },
+      session: { status: async () => ok({ root: { type: "busy" } }) },
+    });
+    const turn = yield* opened.thread.startTurn("Install Darkroom Layout", {
+      storeInstall: { tool: "app_install_mod", input: CHOSEN },
+    });
+    const approvals = () =>
+      opened.harness.events().flatMap((event) =>
+        event.type === "turn_item.updated" && event.turnItem.type === "approval_request"
+          ? [
+              {
+                id: event.turnItem.nativeItemRef?.nativeId,
+                prompt: event.turnItem.prompt,
+              },
+            ]
+          : [],
+      );
+    /** Pushes, then waits until every event those produced was recorded. */
+    const pushAll = (...events: ReadonlyArray<unknown>) =>
+      opened
+        .push(...events, ev.compacted())
+        .pipe(
+          Effect.andThen(
+            opened.harness.awaitEventOf(
+              "turn_item.updated",
+              (event) => event.turnItem.type === "compaction",
+            ),
+          ),
+        );
+    return { ...opened, turn, pushAll, replies, configs, approvals };
+  });
+  const installPart = (
+    id: string,
+    tool: string,
+    input: Record<string, unknown> | null,
+    sessionID = "root",
+  ) =>
+    ev.tool(
+      id,
+      tool,
+      input === null
+        ? { status: "pending", input: {}, raw: "" }
+        : { status: "running", input, time: { start: 1 } },
+      sessionID,
+      "msg_install",
+    );
+  const askTool = (
+    id: string,
+    permission: string,
+    { callID = id, messageID = "msg_install", sessionID = "root" } = {},
+  ) => ({
+    type: "permission.asked",
+    properties: {
+      id,
+      sessionID,
+      permission,
+      patterns: ["*"],
+      always: ["*"],
+      metadata: {},
+      tool: { messageID, callID },
+    },
+  });
+
+  it.effect("answers only the exact call Get chose, once, and still asks about any other", () =>
+    Effect.gen(function* () {
+      const { push, pushAll, replies, configs, approvals } =
+        yield* openInstallTurn("store-install");
+      // OpenCode 1.x ends a call after 60 s unless the server entry carries a limit.
+      assert.equal(configs[0]?.config.timeout, 65 * 60 * 1_000);
+      const calls: ReadonlyArray<readonly [string, string, Record<string, unknown>]> = [
+        ["exact", INSTALL, CHOSEN],
+        ["other-app", INSTALL, { ...CHOSEN, app: "figcraft" }],
+        ["other-mod", INSTALL, { ...CHOSEN, mods: ["photocraft:layers"] }],
+        ["extra-mod", INSTALL, { ...CHOSEN, mods: [...CHOSEN.mods, "photocraft:layers"] }],
+        ["extra-argument", INSTALL, { ...CHOSEN, confirmation: "yes" }],
+        ["other-tool", "t3-code_app_remove_mod", CHOSEN],
+        ["other-server", "docs_app_install_mod", CHOSEN],
+        ["read-state", "t3-code_app_get_state", { app: "photocraft" }],
+        ["other-server-state", "docs_app_get_state", { app: "photocraft" }],
+      ];
+      for (const [id, tool, input] of calls) {
+        yield* push(installPart(id, tool, null), installPart(id, tool, input), askTool(id, tool));
+      }
+      yield* pushAll(
+        askTool("exact-again", INSTALL, { callID: "exact" }),
+        installPart("other-message", INSTALL, CHOSEN),
+        askTool("other-message", INSTALL, { messageID: "msg_other" }),
+        installPart("subagent", INSTALL, CHOSEN),
+        ev.task("prt_task", "running", "child"),
+        askTool("subagent", INSTALL, { sessionID: "child" }),
+      );
+      assert.deepEqual(replies, [
+        { requestID: "exact", reply: "once" },
+        { requestID: "read-state", reply: "once" },
+      ]);
+      assert.deepEqual(
+        [...new Set(approvals().map(({ id }) => id))],
+        [
+          "other-app",
+          "other-mod",
+          "extra-mod",
+          "extra-argument",
+          "other-tool",
+          "other-server",
+          "other-server-state",
+          "exact-again",
+          "other-message",
+          "subagent",
+        ],
+      );
+      assert.equal(approvals()[0]?.prompt, "Named app_install_mod");
+    }).pipe(Effect.scoped, Effect.provide(testLayer)),
+  );
+
+  it.effect("asks about the chosen install in Plan mode", () =>
+    Effect.gen(function* () {
+      const { pushAll, replies, approvals } = yield* openInstallTurn("store-install-plan", {
+        interactionMode: "plan",
+      });
+      yield* pushAll(
+        installPart("exact", INSTALL, null),
+        installPart("exact", INSTALL, CHOSEN),
+        askTool("exact", INSTALL),
+      );
+      assert.deepEqual(replies, []);
+      assert.deepEqual([...new Set(approvals().map(({ id }) => id))], ["exact"]);
+    }).pipe(Effect.scoped, Effect.provide(testLayer)),
+  );
+
+  it.effect("asks when OpenCode's question comes before the call's arguments", () =>
+    Effect.gen(function* () {
+      const { pushAll, replies, approvals } = yield* openInstallTurn("store-install-late");
+      yield* pushAll(
+        installPart("late", INSTALL, null),
+        askTool("late", INSTALL),
+        installPart("late", INSTALL, CHOSEN),
+      );
+      assert.deepEqual(replies, []);
+      assert.deepEqual(
+        approvals().map(({ prompt }) => prompt),
+        ["Install a mod", "Named app_install_mod"],
+      );
     }).pipe(Effect.scoped, Effect.provide(testLayer)),
   );
 });
