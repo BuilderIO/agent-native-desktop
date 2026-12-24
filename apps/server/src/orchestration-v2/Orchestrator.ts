@@ -19774,6 +19774,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     const runningTurn = records?.providerTurns.find(
       (row) => row.runAttemptId === turn.runAttemptId,
     );
+    const now = pending.some(({ queued }) => !isParked(queued))
+      ? DateTime.toEpochMillis(yield* DateTime.now)
+      : 0;
     const stillQueued: Array<OrchestrationV2ConversationMessage> = [];
     for (const { queued, message } of pending) {
       const parked = isParked(queued);
@@ -19786,6 +19789,15 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           runningTurn === undefined ||
           autoSteersInFlight.has(threadId) ||
           stillQueued.some((earlier) => isSameAgentSender(earlier, message)) ||
+          // Deferred auto-steers must not overtake another unheld queued turn that has waited
+          // past the steer window, or steady steers could starve it.
+          queuedRuns.some(
+            (other) =>
+              other.id !== queued.id &&
+              other.queueHeld !== true &&
+              other.steerWhenReadyRunId === undefined &&
+              now - DateTime.toEpochMillis(other.requestedAt) >= QUEUED_TURN_STEER_WINDOW_MS,
+          ) ||
           // A follow-up task settles with its own run, so joining another task's run would cancel it.
           (queued.delegatedTaskId !== undefined &&
             queued.delegatedTaskId !== run.delegatedTaskId) ||
