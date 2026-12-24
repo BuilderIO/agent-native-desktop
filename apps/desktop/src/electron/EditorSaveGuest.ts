@@ -1,6 +1,6 @@
 import { catalogFrame } from "./EditorThemeGuest.ts";
 
-type Save = { name: string; blob: Blob; order: number; notice?: HTMLElement; earlier?: boolean };
+type Save = { name: string; blob: Blob; order: number; notice?: HTMLElement };
 
 type VectorCraft = {
   uiInspect(): Promise<{ documents: { title: string; dirty: boolean }[] }>;
@@ -14,7 +14,12 @@ function installSaveResult(id: string) {
   const blobs = new Map<string, Blob>();
   const saves = new Map<string, Save>();
   const notices = new Set<Save>();
-  let count = 0;
+  // When the newest completed save under each name began, in any window of this app.
+  const newest = new Map<string, number>();
+  const windows = new BroadcastChannel("agent-native-saves");
+  // Equal times come from two windows, so their order is unknown.
+  const earlier = (kept: Save) => (newest.get(kept.name) ?? 0) >= kept.order;
+  let last = 0;
   const create = URL.createObjectURL.bind(URL);
   const revoke = URL.revokeObjectURL.bind(URL);
   URL.createObjectURL = (object) => {
@@ -30,7 +35,11 @@ function installSaveResult(id: string) {
   const click = HTMLElement.prototype.click;
   HTMLAnchorElement.prototype.click = function () {
     const blob = this.download && blobs.get(this.href);
-    if (blob) saves.set(this.href, { name: this.download, blob, order: count++ });
+    // Other windows compare it too, so it is a time, and never the same twice.
+    if (blob) {
+      last = Math.max(Date.now(), last + 1);
+      saves.set(this.href, { name: this.download, blob, order: last });
+    }
     report();
     click.call(this);
   };
@@ -44,7 +53,7 @@ function installSaveResult(id: string) {
   const retry = (kept: Save) => {
     const link = document.createElement("a");
     // Saving it under the same name would replace the newer file.
-    link.download = kept.earlier ? kept.name.replace(/(\.[^.]*)?$/, " (earlier)$1") : kept.name;
+    link.download = earlier(kept) ? kept.name.replace(/(\.[^.]*)?$/, " (earlier)$1") : kept.name;
     link.href = URL.createObjectURL(kept.blob);
     const url = link.href;
     link.click();
@@ -63,19 +72,27 @@ function installSaveResult(id: string) {
     const bytes = new Uint8Array(b);
     return new Uint8Array(a).every((byte, index) => byte === bytes[index]);
   };
-  const settle = (saved: Save, completed: boolean) => {
+  // The same contents under the same name need one notice at most, and none once they are saved.
+  const settle = (saved: Save) => {
     for (const kept of notices)
       if (kept !== saved && kept.name === saved.name)
         same(kept.blob, saved.blob)
-          .catch(() => false)
-          .then((settled) => {
-            if (settled) return dismiss(kept);
-            const text = kept.notice?.firstElementChild;
-            if (!completed || !text || kept.order > saved.order) return;
-            kept.earlier = true;
-            text.textContent = `An earlier “${kept.name}” wasn't saved.`;
-          });
+          .then((settled) => settled && dismiss(kept))
+          .catch(() => {});
   };
+  const describe = (kept: Save) => {
+    const text = kept.notice?.firstElementChild;
+    if (text)
+      text.textContent = `${earlier(kept) ? "An earlier " : ""}“${kept.name}” wasn't saved.`;
+  };
+  const complete = (name: string, order: number) => {
+    newest.set(name, Math.max(order, newest.get(name) ?? 0));
+    notices.forEach(describe);
+  };
+  windows.addEventListener("message", (event) => {
+    const { name, order } = (event as MessageEvent<{ name: string; order: number }>).data;
+    complete(name, order);
+  });
   const button = (label: string, press: () => void) => {
     const element = document.createElement("button");
     element.textContent = label;
@@ -93,7 +110,6 @@ function installSaveResult(id: string) {
     notice.style.cssText =
       "display:flex;align-items:center;gap:8px;max-width:100%;box-sizing:border-box;padding:7px 8px 7px 14px;border-radius:10px;background:#262626;color:#fff;font:13px system-ui;box-shadow:0 4px 16px #0006";
     const text = document.createElement("span");
-    text.textContent = `“${kept.name}” wasn't saved.`;
     text.style.marginRight = "6px";
     notice.append(
       text,
@@ -101,6 +117,7 @@ function installSaveResult(id: string) {
       button("Don't save", () => dismiss(kept)),
     );
     kept.notice = notice;
+    describe(kept);
     notices.add(kept);
     stack.append(notice);
     document.body.append(stack);
@@ -110,9 +127,12 @@ function installSaveResult(id: string) {
   const markUnsaved = async (name: string) => {
     const api = (window as unknown as { vectorcraft: VectorCraft }).vectorcraft;
     const { documents } = await api.uiInspect();
-    for (const [index, drawing] of documents.entries())
-      if (drawing.title === name && !drawing.dirty)
-        await api.execute("document.setSaved", { index, saved: false });
+    const index = documents.findIndex((drawing) => drawing.title === name);
+    // With two of that name there is no telling which was saved. The notice still holds the file.
+    if (index < 0 || documents.some((drawing, other) => drawing.title === name && other !== index))
+      return;
+    if (!documents[index]!.dirty)
+      await api.execute("document.setSaved", { index, saved: false });
   };
 
   window.addEventListener("agentNative.download", (event) => {
@@ -123,15 +143,20 @@ function installSaveResult(id: string) {
     report();
     const { name } = saved;
     if (state === "completed") {
+      // An earlier file was offered under another name, so it didn't replace the newest.
+      if (!earlier(saved)) {
+        complete(name, saved.order);
+        windows.postMessage({ name, order: saved.order });
+      }
       if (saved.notice) dismiss(saved);
-      return settle(saved, true);
+      return settle(saved);
     }
     // A second Cancel in a notice's own save window.
     if (saved.notice) return;
     // Pictures and videos are exports. The document itself is untouched.
     if (/\.(png|jpe?g|gif|webp|tiff?|bmp|mp4|mov|webm)$/i.test(name)) return;
     keep(saved);
-    settle(saved, false);
+    settle(saved);
     report();
     // If VectorCraft can't answer, the notice still holds the drawing.
     if (id === "vectorcraft") markUnsaved(name).catch(() => {});
