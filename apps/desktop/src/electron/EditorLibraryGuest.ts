@@ -92,7 +92,58 @@ function installLibraryCopy(version: string) {
   };
 }
 
-/** Copies LightCraft's library before a version it was not opened with yet can rewrite it. */
+// Serialized into the offline guest. When LightCraft runs out of memory, for example while it exports
+// a very large photo, its page freezes without a word. Its own message covers only other failures.
+function installStopNotice() {
+  let checking = false;
+  window.addEventListener("error", ({ error }) => {
+    if (checking || !(error instanceof WebAssembly.RuntimeError) || error.message !== "unreachable")
+      return;
+    checking = true;
+    // LightCraft keeps a • in its title while a change isn't in storage yet. Then promise nothing.
+    const saved = !document.title.includes("•");
+    const show = () => {
+      if (document.getElementById("lightcraft_blocking")) return;
+      const notice = document.createElement("div");
+      notice.id = "lightcraft_blocking";
+      notice.setAttribute("role", "alert");
+      notice.style.cssText =
+        "position:fixed;inset:0;z-index:10;display:flex;flex-direction:column;gap:20px;align-items:center;justify-content:center;padding:32px;background:#1c1c1c;color:#e0e0e0;font:15px/1.5 system-ui,sans-serif;text-align:center";
+      const text = document.createElement("div");
+      text.style.maxWidth = "440px";
+      text.textContent =
+        "LightCraft ran out of memory and stopped. " +
+        (saved ? "The photos and edits LightCraft already saved are still there. " : "") +
+        "To export a very large photo, choose a smaller size, such as 4000 pixels on the long edge.";
+      const reopen = document.createElement("button");
+      reopen.textContent = "Reopen LightCraft";
+      reopen.style.cssText =
+        "font:inherit;padding:8px 16px;border:0;border-radius:8px;background:#e0e0e0;color:#1c1c1c";
+      reopen.addEventListener("click", () => location.reload());
+      notice.append(text, reopen);
+      document.body.append(notice);
+      reopen.focus();
+    };
+    // A running LightCraft answers on its next frame. Hidden pages have no frames, so wait for one.
+    requestAnimationFrame(() => {
+      // oxlint-disable-next-line effecttsgo/global-timers -- Serialized into the guest, which has no Effect clock.
+      const stopped = setTimeout(show, 3000);
+      const running = () => {
+        clearTimeout(stopped);
+        checking = false;
+      };
+      const { lightcraft } = globalThis as unknown as {
+        lightcraft: { command(id: string, params: string): Promise<unknown> };
+      };
+      lightcraft.command("library.info", "{}").then(running, running);
+    });
+  });
+}
+
+/**
+ * Copies LightCraft's library before a version it was not opened with yet can rewrite it, and says
+ * so when LightCraft stops because it ran out of memory.
+ */
 export function editorLibraryScript(
   url: URL,
   app: { version: string; sha256: string },
@@ -107,7 +158,7 @@ export function editorLibraryScript(
     (url.pathname !== "/" && url.pathname !== "/index.html")
   )
     return "";
-  return `<script>(${installLibraryCopy.toString()})(${JSON.stringify(app.version)});</script>`;
+  return `<script>(${installLibraryCopy.toString()})(${JSON.stringify(app.version)});(${installStopNotice.toString()})();</script>`;
 }
 
 /** LightCraft 0.23 rewrites the library in a format that earlier versions can't open. */
