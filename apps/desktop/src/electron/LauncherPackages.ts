@@ -1184,8 +1184,7 @@ export function createLauncherPackages(
         else if (!url.searchParams.has("photoCopy")) served.delete(id);
         const script =
           (id === "notecraft" ? noteFilesScript(origin) : "") +
-          // The frames of these two may use the clipboard themselves.
-          (app && id !== "figcraft" && id !== "excalidraw" ? editorCopyScript : "") +
+          (app ? editorCopyScript(id) : "") +
           (app ? editorFocusScript(url, app, origin) : "") +
           editorStylesScript(origin) +
           framePaintScript(origin) +
