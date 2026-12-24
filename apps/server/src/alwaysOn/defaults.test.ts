@@ -37,8 +37,8 @@ it("names the agent Agent and runs only the scheduled wakes on a timer", () => {
   assert.isTrue(bot.wakes.every((wake) => wake.manual === true || wake.weekdays !== undefined));
 });
 
-it("runs the always-on Agent with full access", () => {
-  assert.strictEqual(ALWAYS_ON_RUNTIME_MODE, "full-access");
+it("runs the always-on Agent in Auto", () => {
+  assert.strictEqual(ALWAYS_ON_RUNTIME_MODE, "auto");
   assert.include(
     bot.instructions,
     "Keep Assistant memory in three sections: State (current facts, replace or remove stale facts), Preferences (durable preferences learned from direct edits and feedback), and Reminders (future commitments and follow-ups).",

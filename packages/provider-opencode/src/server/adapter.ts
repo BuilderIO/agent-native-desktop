@@ -807,6 +807,12 @@ function openCodeRuntimePermissionRules(
     { permission: "read", pattern: "*.env.example", action: "allow" },
   );
 
+  if (requiresApproval && rawApprovalPolicy === undefined) {
+    for (const tool of runtimePolicy.unattendedTools ?? []) {
+      rules.push({ permission: `t3-code_${tool}`, pattern: "*", action: "allow" });
+    }
+  }
+
   if (
     runtimePolicy.runtimeMode === "auto-accept-edits" ||
     (!requiresApproval && sandboxType === "workspaceWrite")
