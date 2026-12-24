@@ -1,4 +1,6 @@
-import { catalogEditor } from "./EditorThemeGuest.ts";
+import { catalogFrame } from "./EditorThemeGuest.ts";
+
+type Save = { name: string; blob: Blob; order: number; notice?: HTMLElement };
 
 type VectorCraft = {
   uiInspect(): Promise<{ documents: { title: string; dirty: boolean }[] }>;
@@ -10,8 +12,14 @@ type VectorCraft = {
 // failed save has to be undone here: the file stays available, and the host sees unsaved work.
 function installSaveResult(id: string) {
   const blobs = new Map<string, Blob>();
-  const saves = new Map<string, { name: string; blob: Blob }>();
-  const notices = new Map<string, HTMLElement>();
+  const saves = new Map<string, Save>();
+  const notices = new Set<Save>();
+  // When the newest completed save under each name began, in any window of this app.
+  const newest = new Map<string, number>();
+  const windows = new BroadcastChannel("agent-native-saves");
+  // Equal times come from two windows, so their order is unknown.
+  const earlier = (kept: Save) => (newest.get(kept.name) ?? 0) >= kept.order;
+  let last = 0;
   const create = URL.createObjectURL.bind(URL);
   const revoke = URL.revokeObjectURL.bind(URL);
   URL.createObjectURL = (object) => {
@@ -27,22 +35,71 @@ function installSaveResult(id: string) {
   const click = HTMLElement.prototype.click;
   HTMLAnchorElement.prototype.click = function () {
     const blob = this.download && blobs.get(this.href);
-    if (blob) saves.set(this.href, { name: this.download, blob });
+    // Other windows compare it too, so it is a time, and never the same twice.
+    if (blob) {
+      // oxlint-disable-next-line effecttsgo/global-date -- Serialized guest code runs in an isolated browser frame without Effect.
+      last = Math.max(Date.now(), last + 1);
+      saves.set(this.href, { name: this.download, blob, order: last });
+    }
+    report();
     click.call(this);
   };
+  // EditorDirtyGuest counts the page as unsaved while a save window or a notice is open.
+  const report = () =>
+    document.documentElement.toggleAttribute(
+      "data-agent-native-not-saved",
+      saves.size + notices.size > 0,
+    );
 
-  const save = (name: string, blob: Blob) => {
+  const retry = (kept: Save) => {
     const link = document.createElement("a");
-    link.download = name;
-    link.href = URL.createObjectURL(blob);
+    // Under the same name it would replace the newer file. Its time tells older files apart too.
+    // oxlint-disable-next-line effecttsgo/global-date -- Serialized guest code runs in an isolated browser frame without Effect.
+    const time = new Date(kept.order);
+    const clock = time.toTimeString().slice(0, 8).replaceAll(":", ".");
+    const part = String(time.getMilliseconds()).padStart(3, "0");
+    link.download = earlier(kept)
+      ? kept.name.replace(/(\.[^.]*)?$/, ` (earlier ${clock}.${part})$1`)
+      : kept.name;
+    link.href = URL.createObjectURL(kept.blob);
     const url = link.href;
     link.click();
+    saves.set(url, kept);
     window.setTimeout(() => URL.revokeObjectURL(url), 10_000);
   };
-  const dismiss = (name: string) => {
-    notices.get(name)?.remove();
-    notices.delete(name);
+  const dismiss = (kept: Save) => {
+    kept.notice?.remove();
+    notices.delete(kept);
+    report();
   };
+  // Another document can have the same name, so only the same contents settle a kept file.
+  const same = async (one: Blob, other: Blob) => {
+    if (one.size !== other.size) return false;
+    const [a, b] = await Promise.all([one.arrayBuffer(), other.arrayBuffer()]);
+    const bytes = new Uint8Array(b);
+    return new Uint8Array(a).every((byte, index) => byte === bytes[index]);
+  };
+  // The same contents under the same name need one notice at most, and none once they are saved.
+  const settle = (saved: Save) => {
+    for (const kept of notices)
+      if (kept !== saved && kept.name === saved.name)
+        same(kept.blob, saved.blob)
+          .then((settled) => settled && dismiss(kept))
+          .catch(() => {});
+  };
+  const describe = (kept: Save) => {
+    const text = kept.notice?.firstElementChild;
+    if (text)
+      text.textContent = `${earlier(kept) ? "An earlier " : ""}“${kept.name}” wasn't saved.`;
+  };
+  const complete = (name: string, order: number) => {
+    newest.set(name, Math.max(order, newest.get(name) ?? 0));
+    notices.forEach(describe);
+  };
+  windows.addEventListener("message", (event) => {
+    const { name, order } = (event as MessageEvent<{ name: string; order: number }>).data;
+    complete(name, order);
+  });
   const button = (label: string, press: () => void) => {
     const element = document.createElement("button");
     element.textContent = label;
@@ -51,31 +108,37 @@ function installSaveResult(id: string) {
     element.addEventListener("click", press);
     return element;
   };
-  const keep = (name: string, blob: Blob) => {
-    dismiss(name);
+  const stack = document.createElement("div");
+  stack.style.cssText =
+    "position:fixed;left:50%;bottom:40px;transform:translateX(-50%);z-index:2147483647;display:flex;flex-direction:column;align-items:center;gap:8px;max-width:90%";
+  const keep = (kept: Save) => {
     const notice = document.createElement("div");
-    notice.dataset.agentNativeNotSaved = "";
     notice.setAttribute("role", "alert");
-    notice.style.cssText = `position:fixed;left:50%;bottom:${40 + notices.size * 48}px;transform:translateX(-50%);z-index:2147483647;display:flex;align-items:center;gap:8px;max-width:90%;box-sizing:border-box;padding:7px 8px 7px 14px;border-radius:10px;background:#262626;color:#fff;font:13px system-ui;box-shadow:0 4px 16px #0006`;
+    notice.style.cssText =
+      "display:flex;align-items:center;gap:8px;max-width:100%;box-sizing:border-box;padding:7px 8px 7px 14px;border-radius:10px;background:#262626;color:#fff;font:13px system-ui;box-shadow:0 4px 16px #0006";
     const text = document.createElement("span");
-    text.textContent = `“${name}” wasn't saved.`;
     text.style.marginRight = "6px";
     notice.append(
       text,
-      button("Save…", () => save(name, blob)),
-      button("Don't save", () => dismiss(name)),
+      button("Save…", () => retry(kept)),
+      button("Don't save", () => dismiss(kept)),
     );
-    notices.set(name, notice);
-    document.body.append(notice);
+    kept.notice = notice;
+    describe(kept);
+    notices.add(kept);
+    stack.append(notice);
+    document.body.append(stack);
   };
 
   // Its Save and Save As name the drawing after the file, and its exports don't.
   const markUnsaved = async (name: string) => {
     const api = (window as unknown as { vectorcraft: VectorCraft }).vectorcraft;
     const { documents } = await api.uiInspect();
-    for (const [index, drawing] of documents.entries())
-      if (drawing.title === name && !drawing.dirty)
-        await api.execute("document.setSaved", { index, saved: false });
+    const index = documents.findIndex((drawing) => drawing.title === name);
+    // With two of that name there is no telling which was saved. The notice still holds the file.
+    if (index < 0 || documents.some((drawing, other) => drawing.title === name && other !== index))
+      return;
+    if (!documents[index]!.dirty) await api.execute("document.setSaved", { index, saved: false });
   };
 
   window.addEventListener("agentNative.download", (event) => {
@@ -83,11 +146,25 @@ function installSaveResult(id: string) {
     const saved = saves.get(url);
     if (!saved) return;
     saves.delete(url);
-    const { name, blob } = saved;
-    if (state === "completed") return dismiss(name);
+    report();
+    const { name } = saved;
+    if (state === "completed") {
+      // An earlier file was offered under another name, so it didn't replace the newest.
+      if (!earlier(saved)) {
+        complete(name, saved.order);
+        // oxlint-disable-next-line unicorn/require-post-message-target-origin -- A BroadcastChannel only reaches its own origin.
+        windows.postMessage({ name, order: saved.order });
+      }
+      if (saved.notice) dismiss(saved);
+      return settle(saved);
+    }
+    // A second Cancel in a notice's own save window.
+    if (saved.notice) return;
     // Pictures and videos are exports. The document itself is untouched.
     if (/\.(png|jpe?g|gif|webp|tiff?|bmp|mp4|mov|webm)$/i.test(name)) return;
-    keep(name, blob);
+    keep(saved);
+    settle(saved);
+    report();
     // If VectorCraft can't answer, the notice still holds the drawing.
     if (id === "vectorcraft") markUnsaved(name).catch(() => {});
   });
@@ -98,8 +175,9 @@ export function editorSaveScript(
   app: { version: string; sha256: string },
   origin: string,
 ): string {
-  const id = catalogEditor(url, app, origin)?.id;
-  // The team builds of these two wait for the save window themselves.
-  if (!id || id === "figcraft" || id === "photocraft") return "";
+  const id = catalogFrame(url, app, origin)?.id;
+  // The team builds of FigCraft and PhotoCraft wait for the save window themselves. NoteCraft keeps
+  // its notes in its own storage, so its downloads are only copies.
+  if (!id || ["figcraft", "photocraft", "notecraft"].includes(id)) return "";
   return `<script>(${installSaveResult.toString()})(${JSON.stringify(id)});</script>`;
 }
