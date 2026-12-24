@@ -38,6 +38,12 @@
   "84da4a267b180590": "Compilez l’application web dans ce dossier. La fenêtre se recharge dès que index.html apparaît.",
   "248cca9d2ff58753": "Frontend personnalisé indisponible",
   "54aa046892677e0e": "Try again",
+  "137319ec905a8959": [
+    "Agent-Native ",
+    ["version"],
+    " est disponible, mais cette copie ne peut pas l'installer automatiquement."
+  ],
+  "4ce854c0a6f7805e": "La mise à jour n'a pas pu être démarrée.",
   "986a47a9a75b3176": "Utiliser le frontend intégré",
   "90ccaf218f2b1927": "Configurer l’enregistrement de l’écran",
   "bec9cd92b8557fb9": "Configurer l’accessibilité",

@@ -43,6 +43,7 @@ import {
   WindowsPathRegistry,
   WindowsShellEnvironment,
   type WindowsShellEnvironmentReader,
+  withoutAppleToolsDialog,
   XcodeGitLocation,
 } from "./shell.ts";
 
@@ -705,8 +706,9 @@ effectIt.layer(NodeServices.layer)("resolveSpawnCommand", (it) => {
     );
 
     describe("without Apple's developer tools", () => {
-      type Answer = { readonly error?: object; readonly stdout?: string };
+      type Answer = { readonly error?: object; readonly stdout?: string; readonly throws?: Error };
       const NO_TOOLS: Answer = { error: { code: 2, killed: false } };
+      // A folder without git, as in an Xcode that lacks it, still has compilers and simulators.
       const TOOLS: Answer = { stdout: `${NodeOS.tmpdir()}\n` };
 
       const withXcodeSelect = <A, E, R>(
@@ -724,6 +726,7 @@ effectIt.layer(NodeServices.layer)("resolveSpawnCommand", (it) => {
             ) => {
               expect([file, ...args]).toEqual(["/usr/bin/xcode-select", "-p"]);
               host.calls += 1;
+              if (host.answer.throws) throw host.answer.throws;
               done(host.answer.error ?? null, host.answer.stdout ?? "", "");
             }) as never),
           ),
@@ -765,6 +768,7 @@ effectIt.layer(NodeServices.layer)("resolveSpawnCommand", (it) => {
           [
             { error: { code: null, killed: true, signal: "SIGTERM" } },
             { error: { code: "ENOENT" } },
+            { throws: new Error("spawn E2BIG") },
           ],
           (answer) =>
             withXcodeSelect(answer, () =>
@@ -773,6 +777,27 @@ effectIt.layer(NodeServices.layer)("resolveSpawnCommand", (it) => {
                 expect(yield* resolve).toBe(XCODE_GIT);
               }),
             ),
+        ),
+      );
+
+      it.effect("names Apple's folder for programs that start git, only while it is missing", () =>
+        withXcodeSelect(NO_TOOLS, (select) =>
+          Effect.gen(function* () {
+            const env = { PATH: "/usr/bin" };
+            const own = { ...env, DEVELOPER_DIR: "/Applications/Xcode-beta.app" };
+            expect(yield* withoutAppleToolsDialog(env)).toEqual({
+              ...env,
+              DEVELOPER_DIR: "/Library/Developer/CommandLineTools",
+            });
+            expect(yield* withoutAppleToolsDialog(own)).toBe(own);
+
+            select.answer = { error: { code: null, killed: true, signal: "SIGTERM" } };
+            yield* TestClock.adjust("6 seconds");
+            expect(yield* withoutAppleToolsDialog(env)).toBe(env);
+          }).pipe(
+            Effect.provideService(HostProcess.Platform, "darwin"),
+            Effect.provideService(HostProcess.Environment, {}),
+          ),
         ),
       );
 

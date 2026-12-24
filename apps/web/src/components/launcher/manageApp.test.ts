@@ -457,6 +457,50 @@ describe("manageApp", () => {
       expect(mocks.install).not.toHaveBeenCalled();
     });
 
+    it("reports the known update when another check is already running", async () => {
+      const offer = desktopState({ status: "available", availableVersion: "2.0.0" });
+      const bridge = stubDesktop([]);
+      bridge.checkForUpdate.mockResolvedValueOnce({ checked: false, state: offer });
+      expect(await manageApp({ target: "desktop", action: "check" })).toMatchObject({
+        status: "ok",
+        updateAvailable: true,
+        message: expect.stringContaining("2.0.0"),
+      });
+
+      const downloading = desktopState({ status: "downloading", availableVersion: "2.0.0" });
+      bridge.checkForUpdate.mockResolvedValueOnce({ checked: false, state: downloading });
+      expect(await manageApp({ target: "desktop", action: "check" })).toMatchObject({
+        status: "busy",
+      });
+    });
+
+    it("points a manual install at the downloads page instead of calling it unavailable", async () => {
+      const manual = desktopState({
+        enabled: false,
+        status: "manual",
+        availableVersion: "2.0.0",
+      });
+      const bridge = stubDesktop([manual]);
+      bridge.checkForUpdate.mockResolvedValueOnce({ checked: false, state: manual });
+      expect(await manageApp({ target: "desktop", action: "check" })).toMatchObject({
+        status: "ok",
+        updateAvailable: true,
+        message: expect.stringContaining(
+          "Download it from https://github.com/BuilderIO/agent-native-desktop-releases/releases",
+        ),
+      });
+      expect(mocks.download).not.toHaveBeenCalled();
+      expect(mocks.install).not.toHaveBeenCalled();
+
+      // Installing stays refused on a manual install.
+      stubDesktop([manual]);
+      expect(await manageApp({ target: "desktop", action: "install" })).toMatchObject({
+        status: "unavailable",
+        updateAvailable: true,
+      });
+      expect(mocks.install).not.toHaveBeenCalled();
+    });
+
     it("turns an unexpected rejection into a failed result", async () => {
       mocks.source.mockRejectedValue(new Error("Install Agent Native in Applications first."));
       expect(await manageApp({ target: "mac_app", action: "status" })).toMatchObject({
