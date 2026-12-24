@@ -84,9 +84,15 @@ function installDirty(origin: string, id: string) {
     files.createWritable = async function (...options) {
       const stream = await create.apply(this, options);
       if (!names.includes(this.name)) return stream;
+      // An imported file may have the same name in another folder.
+      const root = await navigator.storage.getDirectory().catch(() => undefined);
+      const path = await root?.resolve(this).catch(() => undefined);
+      if (path && path[0] !== folder) return stream;
       const close = stream.close;
       stream.close = async () => {
         known.delete(this.name);
+        // FilmCraft writes its project after the details, so an earlier one no longer belongs to them.
+        if (id === "filmcraft" && this.name === names[0]) known.delete(names[1]!);
         const before = await shared().catch(() => true);
         await close.call(stream);
         // The editor's own write is done, so nothing below may make it look failed.
@@ -137,8 +143,7 @@ function installDirty(origin: string, id: string) {
       };
       if (project.dirty !== true) return project.dirty;
       const files = await recovery().catch(() => undefined);
-      // It writes the details first, so an older project means that its own write was refused.
-      if (!files || files.project.lastModified < files.details.lastModified) return true;
+      if (!files) return true;
       const details = JSON.parse(await files.details.text());
       return details.dirty !== true || details.revision !== project.revision;
     },

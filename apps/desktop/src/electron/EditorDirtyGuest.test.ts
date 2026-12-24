@@ -15,6 +15,7 @@ type Stored = { text: string; size: number; lastModified: number };
 function storage() {
   const disk = new Map<string, Stored>();
   let time = 0;
+  let tick = 1;
   let unreadable = false;
   const held = new Set<object>();
   const page = () => {
@@ -25,28 +26,33 @@ function storage() {
     };
     class FileHandle {
       readonly name: string;
-      constructor(name: string) {
+      readonly folder: string;
+      constructor(name: string, folder: string) {
         this.name = name;
+        this.folder = folder;
       }
       async getFile() {
         if (unreadable) throw new Error("cannot be read");
-        const file = disk.get(this.name)!;
+        const file = disk.get(this.folder + this.name)!;
         return { ...file, text: async () => file.text };
       }
       async createWritable() {
-        const { name } = this;
+        const name = this.folder + this.name;
         let text = "";
         return {
           write: async (data: string) => void (text = data),
-          close: async () => void disk.set(name, { text, size: text.length, lastModified: ++time }),
+          close: async () =>
+            void disk.set(name, { text, size: text.length, lastModified: (time += tick) }),
         };
       }
     }
-    const open = (name: string, create = false) => {
+    const open = (path: string, create = false) => {
+      const name = path.slice(path.indexOf("/") + 1);
+      const folder = path.slice(0, -name.length);
       // The browser creates an empty file before anything is written to it.
-      if (create && !disk.has(name)) disk.set(name, { text: "", size: 0, lastModified: ++time });
-      if (!disk.has(name)) throw new Error("not found");
-      return new FileHandle(name);
+      if (create && !disk.has(path)) disk.set(path, { text: "", size: 0, lastModified: ++time });
+      if (!disk.has(path)) throw new Error("not found");
+      return new FileHandle(name, folder);
     };
     const write = async (name: string, text: string, full = false) => {
       const stream = await open(name, true).createWritable();
@@ -56,7 +62,11 @@ function storage() {
     };
     return { FileHandle, open, write, locks, close: () => void held.delete(window) };
   };
-  return { page, breakReading: () => void (unreadable = true) };
+  return {
+    page,
+    breakReading: () => void (unreadable = true),
+    stopClock: () => void (tick = 0),
+  };
 }
 
 function mount(app: string, engine: object, stopped = false, held = false, shared = storage()) {
@@ -66,6 +76,7 @@ function mount(app: string, engine: object, stopped = false, held = false, share
   Object.assign(win, { parent, [app]: engine });
   const clock = { now: 0 };
   const files = shared.page();
+  const own = app === "filmcraft" ? "recovery" : "effectcraft";
   const document = {
     getElementById: (id: string) => (stopped && id === "figcraft_stopped" ? {} : null),
     querySelector: (selector: string) =>
@@ -81,6 +92,11 @@ function mount(app: string, engine: object, stopped = false, held = false, share
       locks: files.locks,
       storage: {
         getDirectory: async () => ({
+          // Files outside the editor's own folder keep it in their test path.
+          resolve: async (file: { name: string; folder: string }) => [
+            file.folder.slice(0, -1) || own,
+            file.name,
+          ],
           getDirectoryHandle: async () => ({
             getFileHandle: async (name: string) => files.open(name),
           }),
@@ -223,6 +239,25 @@ it("lets FilmCraft finish a write that can't be read back", async () => {
   shared.breakReading();
   await filmFiles(page, 7);
   expect(await answer(page)).toBe(true);
+});
+
+it("doesn't take an older FilmCraft project written in the same millisecond for the last one", async () => {
+  const shared = storage();
+  const page = mount("filmcraft", filmcraft(true), false, false, shared);
+  shared.stopClock();
+  await filmFiles(page, 6);
+  await filmFiles(page, 7, true);
+  expect(await answer(page)).toBe(true);
+  await filmFiles(page, 7);
+  expect(await answer(page)).toBe(false);
+});
+
+it("keeps FilmCraft's stored change apart from imported files with the same names", async () => {
+  const page = mount("filmcraft", filmcraft(true));
+  await filmFiles(page, 7);
+  await page.write("media/meta.json", "imported");
+  await page.write("media/snapshot.fcproj", "imported");
+  expect(await answer(page)).toBe(false);
 });
 
 const recovering: [string, (dirty: boolean) => object, (page: Page) => Promise<void>][] = [
