@@ -34,6 +34,12 @@
   "84da4a267b180590": "Compile o app web nesta pasta. A janela recarrega quando o index.html aparecer.",
   "248cca9d2ff58753": "Frontend personalizado indisponível",
   "54aa046892677e0e": "Try again",
+  "137319ec905a8959": [
+    "Agent-Native ",
+    ["version"],
+    " está disponível, mas esta cópia não pode instalá-la automaticamente."
+  ],
+  "4ce854c0a6f7805e": "Não foi possível iniciar a atualização.",
   "986a47a9a75b3176": "Usar o frontend incluído",
   "90ccaf218f2b1927": "Configurar Gravação de Tela",
   "bec9cd92b8557fb9": "Configurar Acessibilidade",

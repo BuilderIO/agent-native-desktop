@@ -2,6 +2,7 @@ import { resolveProviderProbeTimeoutMs } from "@t3tools/provider-core/server/sna
 import {
   ProviderDriverKind,
   settingsSecretLiteral,
+  type ServerProvider,
   type ServerProviderModel,
 } from "@t3tools/contracts";
 import { OpenCodeSettings } from "../settings.ts";
@@ -42,7 +43,7 @@ import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAda
 import type { ProviderTextGeneration } from "@t3tools/provider-core/server/textGeneration";
 import { ProviderDriverError } from "@t3tools/provider-core/server/errors";
 import { openCodeUsageReader, type OpenCodeUsageReaderEnv } from "./usage.ts";
-import { withUsageAccess } from "@t3tools/provider-core/server/usageLimits";
+import { withUsageAccess, workspaceUsage } from "@t3tools/provider-core/server/usageLimits";
 import { readOpenCodeGoUsageLimits } from "./usageLimits.ts";
 import { loadOpenCode2Catalog, loadOpenCode2DirectoryCatalog } from "./openCode2Catalog.ts";
 import {
@@ -628,6 +629,10 @@ export const OpenCodeDriver: ProviderDriver<
       if (limits !== undefined && limits.unavailable?.reason !== "unsupported") return limits;
       // Without a Console workspace the server reports nothing, but a local Go key still has usage.
       const legacy = yield* legacyUsageLimits;
+      if (limits?.credentialFingerprint && legacy.windows.length)
+        workspaceUsage.set(legacy, limits);
+      if (limits?.credentialFingerprint && legacy.needsUsageAccess)
+        return { ...legacy, credentialFingerprint: limits.credentialFingerprint };
       return limits !== undefined && legacy.unavailable?.reason === "unsupported" ? limits : legacy;
     }).pipe(
       // Each inner stage (version probe, server startup/verify, usage HTTP reads) bounds itself,
@@ -643,7 +648,24 @@ export const OpenCodeDriver: ProviderDriver<
         })),
       ),
     );
-    const checkProvider = Effect.all(
+    // OpenCode 1.x keeps the models each folder first reads. Right after a start those can be its
+    // built-in or saved list, with retired models, while the current one still downloads. So read
+    // them once more from a new server. OpenCode 2 announces catalog changes instead.
+    let rereadModels = false;
+    let modelsRead = 0;
+    const rereadModelsAfter = (snapshot: ServerProvider) => {
+      const ownV1Server =
+        snapshot.enabled &&
+        effectiveConfig.serverUrl.trim().length === 0 &&
+        snapshot.version?.startsWith("1.") === true;
+      if (ownV1Server && snapshot.status === "ready") modelsRead += 1;
+      rereadModels =
+        ownV1Server &&
+        modelsRead === 1 &&
+        (snapshot.status === "ready" || snapshot.status === "error");
+      return rereadModels;
+    };
+    const checkProviderStatus = Effect.all(
       {
         // A configured loopback server reports its running version. Probe the local
         // CLI separately so a completed npm update is not mistaken for a failure
@@ -682,6 +704,9 @@ export const OpenCodeDriver: ProviderDriver<
       Effect.provideService(OpenCodeServerOwner.OpenCodeServerOwner, serverOwner),
       Effect.provideService(OpenCodeRuntime.OpenCodeRuntime, openCodeRuntime),
     );
+    const checkProvider = Effect.suspend(() =>
+      rereadModels ? serverOwner.closeIdle : Effect.void,
+    ).pipe(Effect.andThen(checkProviderStatus));
     // The CLI writes its full JSON inventory to stdout, but the Bun-compiled binary does not
     // flush more than one 64KB pipe buffer to a non-TTY stdout, so the piped output arrives
     // truncated and unparseable — which degrades to an empty skill list and poisons the workspace
@@ -796,10 +821,12 @@ export const OpenCodeDriver: ProviderDriver<
       // A failed or still-loading catalog must recover without a manual
       // refresh. Healthy instances need no recurring server starts.
       refreshOnInterval: (snapshot) =>
-        snapshot.enabled &&
-        snapshot.installed &&
-        snapshot.status !== "ready" &&
-        snapshot.auth.status === "unknown",
+        rereadModels ||
+        (snapshot.enabled &&
+          snapshot.installed &&
+          snapshot.status !== "ready" &&
+          snapshot.auth.status === "unknown"),
+      retryCheckSoon: rereadModelsAfter,
       initialSnapshot: (settings) =>
         makePendingOpenCodeProvider(settings.provider).pipe(Effect.map(stampIdentity)),
       checkProvider,

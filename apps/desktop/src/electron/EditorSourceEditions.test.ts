@@ -2766,13 +2766,13 @@ it("registers managed VectorCraft 0.25.3 rust-trunk source spec and enforces edi
   expect(validEditorPatch(spec, blockedPatch)).toBe(false);
 });
 
-it("registers managed LightCraft 0.22.0 rust source spec built by its own xtask bundler", async () => {
+it("registers managed LightCraft 0.23.0 rust source spec built by its own xtask bundler", async () => {
   const { editorSourceById, isSourceEditableEditor } =
     await import("@agent-native/shell/editorSources");
   const spec = editorSourceById("lightcraft");
   expect(spec?.kind).toBe("rust-trunk");
-  expect(spec?.version).toBe("0.22.0");
-  expect(spec?.revision).toBe("84fad67b66816941bd8b35adf86f60ec5155413c");
+  expect(spec?.version).toBe("0.23.0");
+  expect(spec?.revision).toBe("4ddea79fae78d10b3d2b86ac108a26fa9ed01581");
   expect(isSourceEditableEditor("lightcraft")).toBe(true);
   if (!spec || spec.kind !== "rust-trunk") throw new Error("Expected rust spec for lightcraft");
   expect(spec.build).toBe("xtask-web");

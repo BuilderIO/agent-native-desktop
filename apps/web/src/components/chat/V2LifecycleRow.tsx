@@ -21,6 +21,7 @@ import { MiddleTruncate } from "../ui/middle-truncate";
 import ChatMarkdown from "../ChatMarkdown";
 import { sliceThoughtPreviewSource } from "./TimelineWorkEntryRow.logic";
 import * as DateTime from "effect/DateTime";
+import type { ReplacedModel } from "~/lib/appViewContext";
 import { TimelineRowCtx } from "./timelineRowContext";
 import { WorkLogButton, WorkLogRow } from "./WorkLog";
 import {
@@ -463,7 +464,7 @@ export function SubagentTurnItemLink({
     childThreadId: ThreadId | null | undefined;
     fallbackTitle: string;
     action: ReactNode;
-    onOpen: () => void;
+    onOpen?: () => void;
   };
 }) {
   const gt = useGT();
@@ -495,7 +496,7 @@ function SubagentTimelineLink(props: {
     | {
         readonly prompt: string;
         readonly action: ReactNode;
-        readonly onOpen: () => void;
+        readonly onOpen?: (() => void) | undefined;
       }
     | undefined;
   readonly parentRef: ScopedThreadRef;
@@ -587,7 +588,7 @@ function SubagentTimelineLink(props: {
               {...(open
                 ? trigger(
                     (intent) => {
-                      onOpen();
+                      onOpen?.();
                       open(intent);
                     },
                     { panel },
@@ -596,29 +597,32 @@ function SubagentTimelineLink(props: {
             />
           }
         >
-          <span className="flex min-w-0 flex-1 items-baseline gap-2">
+          <span className="flex min-w-0 flex-1 items-baseline gap-1.5">
             <span
-              className={cn("truncate text-foreground", showDetail && "sm:max-w-3/5 sm:shrink-0")}
+              className={cn(
+                "truncate text-xs font-normal text-muted-foreground transition-colors group-hover/subagent:text-foreground",
+                showDetail && "sm:max-w-3/5 sm:shrink-0",
+              )}
               dir={textDirection(props.title)}
             >
               {props.title}
             </span>
             {showDetail ? (
-              <span className="truncate text-xs font-normal text-muted-foreground max-sm:hidden">
+              <span className="truncate text-xs font-normal text-muted-foreground/60 max-sm:hidden">
                 {detail}
               </span>
             ) : null}
           </span>
           <span
             className={cn(
-              "shrink-0 text-xs font-normal text-muted-foreground",
+              "shrink-0 text-xs font-normal text-muted-foreground/70",
               failed && "text-destructive-foreground",
             )}
           >
             {open && action ? action : statusLabel}
           </span>
           {timing.startedAt ? (
-            <span className="min-w-9 shrink-0 text-end text-xs font-normal text-muted-foreground tabular-nums">
+            <span className="min-w-8 shrink-0 text-end text-xs font-normal text-muted-foreground/70 tabular-nums">
               <AgentElapsed agent={timing} compact />
             </span>
           ) : null}
@@ -795,15 +799,23 @@ export function FreshSessionRow() {
 
 const noSwitchProviders = Atom.make(EMPTY_SERVER_PROVIDERS);
 
-/** A same-harness model or effort change. Shows only what changed. */
+/** A same-harness model or effort change. Shows only what changed, or why a Get changed it. */
 export function useModelSwitchNote(
   environmentId: EnvironmentId,
   modelSwitch: OrchestrationV2ModelSwitch | undefined,
+  replaced?: ReplacedModel,
 ) {
+  const gt = useGT();
   const providers =
     useAtomValue(
       modelSwitch ? serverEnvironment.providersValueAtom(environmentId) : noSwitchProviders,
     ) ?? EMPTY_SERVER_PROVIDERS;
+  if (replaced)
+    return (
+      <ModelSwitchNote>
+        {gt`${{ from: replaced.from }} isn’t available, so Get is using ${{ to: replaced.to }}.`}
+      </ModelSwitchNote>
+    );
   if (!modelSwitch) return null;
   const change = resolveModelSwitchChange(modelSwitch, providers);
   if (change === null) return null;
@@ -815,8 +827,14 @@ export function useModelSwitchNote(
   };
   const { from, to } = modelSwitch;
   const label = `${describe(from, change.effort?.from)} → ${describe(to, change.effort?.to)}`;
+  return <ModelSwitchNote>{label}</ModelSwitchNote>;
+}
+
+function ModelSwitchNote({ children }: { children: string }) {
   return (
-    <span className="min-w-0 text-end text-xs text-muted-foreground wrap-break-word">{label}</span>
+    <span className="min-w-0 text-end text-xs text-muted-foreground wrap-break-word">
+      {children}
+    </span>
   );
 }
 

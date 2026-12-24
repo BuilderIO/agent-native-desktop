@@ -169,8 +169,8 @@ function installTheme(origin: string, id: string) {
   }).observe(document.documentElement);
 }
 
-/** The catalog editor a pinned, controllable offline frame belongs to; nothing for any other page. */
-export function catalogEditor(url: URL, app: { version: string; sha256: string }, origin: string) {
+/** The catalog editor a pinned offline frame belongs to; nothing for any other page. */
+export function catalogFrame(url: URL, app: { version: string; sha256: string }, origin: string) {
   const id = /^([a-z0-9-]+)\.artcraft\.invalid$/.exec(url.host)?.[1];
   const release = artcraftCatalog.find((item) => item.id === id)?.web;
   if (
@@ -179,11 +179,15 @@ export function catalogEditor(url: URL, app: { version: string; sha256: string }
     release.version !== app.version ||
     release.sha256 !== app.sha256 ||
     url.protocol !== new URL(origin).protocol ||
-    (url.pathname !== "/" && url.pathname !== "/index.html") ||
-    !url.searchParams.has("control")
+    (url.pathname !== "/" && url.pathname !== "/index.html")
   )
     return undefined;
   return { id, matchTheme: release.matchTheme === true };
+}
+
+/** The same, but only for a frame an agent or the app's theme may control. */
+export function catalogEditor(...frame: Parameters<typeof catalogFrame>) {
+  return frame[0].searchParams.has("control") ? catalogFrame(...frame) : undefined;
 }
 
 export function editorThemeScript(

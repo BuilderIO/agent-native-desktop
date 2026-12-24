@@ -38,6 +38,12 @@
   "84da4a267b180590": "Compila la app web en esta carpeta. La ventana se recarga cuando aparece index.html.",
   "248cca9d2ff58753": "Frontend personalizado no disponible",
   "54aa046892677e0e": "Try again",
+  "137319ec905a8959": [
+    "Agent-Native ",
+    ["version"],
+    " está disponible, pero esta copia no puede instalarlo automáticamente."
+  ],
+  "4ce854c0a6f7805e": "No se pudo iniciar la actualización.",
   "986a47a9a75b3176": "Usar el frontend incluido",
   "90ccaf218f2b1927": "Configurar Grabación de pantalla",
   "bec9cd92b8557fb9": "Configurar Accesibilidad",
