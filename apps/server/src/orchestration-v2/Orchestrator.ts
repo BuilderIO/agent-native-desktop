@@ -7759,8 +7759,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         providerThreadId: providerThread.id,
         providerInstanceId: targetRun.providerInstanceId,
       });
-      const promotedRun = input.projection.runs.find(
-        (run) => run.status === "queued" && run.userMessageId === input.messageId,
+      const messageRunOrdinals = input.projection.runs.flatMap((run) =>
+        run.userMessageId === input.messageId ? [run.ordinal] : [],
       );
       yield* Ref.update(input.effects, (existing) => [
         ...existing,
@@ -7775,12 +7775,12 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             providerTurnId: providerTurn.id,
             messageId: input.messageId,
             ...(steerCarriesSelection ? { modelSelection: input.modelSelection } : {}),
-            // A promoted message that comes back keeps its place among the messages still queued.
+            // A promoted message that comes back keeps its send order, however often it was queued.
             steerFollowUpAfterRunOrdinal: Math.max(
               0,
-              promotedRun === undefined
+              messageRunOrdinals.length === 0
                 ? Math.max(...input.projection.runs.map((run) => run.ordinal))
-                : promotedRun.ordinal - 1,
+                : Math.min(...messageRunOrdinals) - 1,
             ),
           },
         } satisfies PendingOrchestrationEffectV2,
@@ -19687,6 +19687,10 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       .filter(({ queued, message }) => isParked(queued) || isQueuedAgentAutoSend(queued, message));
     if (pending.length === 0 && turn.runAttemptId !== null)
       checkedSteers.set(threadId, turn.runAttemptId);
+    // An attempt can move on to another provider turn; steers go to the one running now.
+    const runningTurn = records?.providerTurns.find(
+      (row) => row.runAttemptId === turn.runAttemptId,
+    );
     const stillQueued: Array<OrchestrationV2ConversationMessage> = [];
     for (const { queued, message } of pending) {
       const parked = isParked(queued);
@@ -19696,6 +19700,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         !parked &&
         (records === undefined ||
           message === undefined ||
+          runningTurn === undefined ||
           autoSteersInFlight.has(threadId) ||
           stillQueued.some((earlier) => isSameAgentSender(earlier, message)) ||
           // A follow-up task settles with its own run, so joining another task's run would cancel it.
@@ -19711,7 +19716,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           exceededDispatchModeLimit(records.thread, turnStartedModes(records.attempts, run)) !==
             undefined ||
           // A message this turn declined waits for the next one.
-          Option.isSome(yield* effectOutbox.firstSteer(threadId, message.id, turn.id)))
+          Option.isSome(yield* effectOutbox.firstSteer(threadId, message.id, runningTurn.id)))
       ) {
         if (message !== undefined) stillQueued.push(message);
         continue;
@@ -19741,12 +19746,12 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       );
       if (!delivered) {
         if (message !== undefined) stillQueued.push(message);
-      } else if (!parked) {
+      } else if (!parked && runningTurn !== undefined) {
         // The rest stay safely queued until the provider answers this one, in case it declines
         // it or the turn fails.
         autoSteersInFlight.add(threadId);
         yield* effectOutbox
-          .awaitSettled(`effect:${commandId}:provider-turn.steer:${turn.id}`)
+          .awaitSettled(`effect:${commandId}:provider-turn.steer:${runningTurn.id}`)
           .pipe(
             Effect.ignore,
             Effect.ensuring(Effect.sync(() => autoSteersInFlight.delete(threadId))),

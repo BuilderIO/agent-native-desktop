@@ -975,6 +975,30 @@ describe("Spec: Agent auto sends that miss the running turn", () => {
     );
   });
 
+  it.effect("keeps send order when the provider declines a message in two turns", () => {
+    const t = Thread.ref("auto-declined-twice");
+    const declinesFirst = [
+      Story.call(Provider.steerTurn, { threadId: t, text: /a one$/ }),
+      Story.fail(Provider.steerTurn, Provider.steerDeclined()),
+    ];
+    return story(
+      ...sentBeforeTurnRuns(
+        t,
+        Thread.send(t, "/context", auto("c")),
+        Thread.send(t, "a one", auto("a")),
+        Thread.send(t, "a two", auto("a")),
+      ),
+      Story.emit(Provider.turnRunning(t)),
+      declinesFirst,
+      Story.emit(Provider.turnCompleted(t)),
+      Story.turnStarts(t, /\/context$/),
+      declinesFirst,
+      Story.emit(Provider.turnCompleted(t)),
+      Story.turnStarts(t, /a one$/),
+      joins(t, /a two$/),
+    );
+  });
+
   it.effect("lets each follow-up to a finished child settle its own task", () => {
     const parent = Thread.ref("follow-up-parent");
     const child = Thread.ref("follow-up-child");
@@ -990,6 +1014,20 @@ describe("Spec: Agent auto sends that miss the running turn", () => {
       Story.succeed(Provider.startTurn),
       Story.emit(Provider.turnRunning(child)),
       Story.runs(child, ["completed", "running", "queued"]),
+      Story.emit(Provider.turnCompleted(child)),
+      Story.turnStarts(child, /follow two$/),
+      Story.emit(Provider.turnCompleted(child)),
+      Story.projection(parent, (p) => {
+        assert.deepEqual(
+          p.subagents.map((task) => task.status),
+          ["completed", "completed", "completed"],
+        );
+      }),
+      // The parent hears about each of them.
+      Story.call(Provider.steerTurn, { threadId: parent }),
+      Story.succeed(Provider.steerTurn),
+      Story.call(Provider.steerTurn, { threadId: parent }),
+      Story.succeed(Provider.steerTurn),
     );
   });
 
