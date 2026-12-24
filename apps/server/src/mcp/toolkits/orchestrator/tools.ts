@@ -290,7 +290,7 @@ const ThreadUpdateTool = Tool.make("t3_thread_update", {
 
 const ThreadSendTool = Tool.make("t3_thread_send", {
   description:
-    "Message a thread whose modes are within yours; if `readOnly`, message its parent. Leave out `mode`: it starts an idle thread or steers a running turn. One that gets `queued` joins the running turn if it can, else runs after it. Don't pass `queue`, which waits for the turn to end. `steer`: read between tool calls. `restart`: interrupts the turn's work, never a way to get a message through. A send to a finished child thread starts a new task; returns its `taskId`. In your reply, name it as its `link` verbatim.",
+    "Message a thread whose modes are within yours; if `readOnly`, message its parent. Leave out `mode`: starts an idle thread or steers a running turn; if `queued`, joins the turn when it can, else runs after it. Not `queue`: waits for the turn to end. `steer`: read between tool calls. `restart`: interrupts the turn; never for delivery. A send to a finished child thread starts a new task; returns its `taskId`. In your reply, name it as its `link` verbatim.",
   parameters: OrchestratorMcpThreadSendInput,
   success: OrchestratorMcpThreadSendResult,
   failure: OrchestratorMcpFailure,
