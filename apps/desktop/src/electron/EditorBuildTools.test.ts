@@ -7,7 +7,7 @@ import * as NodePath from "node:path";
 import * as NodeUtil from "node:util";
 import { expect, it, vi } from "vite-plus/test";
 import { createEditorBuildTools } from "./EditorBuildTools.ts";
-import { linkerLauncher, placeTool } from "./OpenDawTools.ts";
+import { launchers, placeTool } from "./OpenDawTools.ts";
 
 const execFile = NodeUtil.promisify(NodeChildProcess.execFile);
 const figcraft = editorSourceById("figcraft")!;
@@ -157,11 +157,11 @@ it("uses the bundled linker only without Apple's tools, and never for apps that 
   using _platform = vi.spyOn(HostProcess.Platform, "defaultValue").mockReturnValue("darwin");
   const { createEditorBuildTools: create } = await import("./EditorBuildTools.ts");
   const tools = create(root.path, { PATH: "" }, { autoInstall: true });
-  const wordcraft = editorSourceById("wordcraft")!;
+  const pdfcraft = editorSourceById("pdfcraft")!;
   const zig = "Zig (Mac linker)";
   const confirm = vi.fn(async (_plan: { tools: string[] }) => false);
   try {
-    for (const spec of [figcraft, wordcraft])
+    for (const spec of [figcraft, pdfcraft])
       await expect(tools.ensure(spec, true, confirm)).rejects.toThrow("cancelled");
     for (const [plan] of confirm.mock.calls) expect(plan.tools).not.toContain(zig);
     confirm.mockClear();
@@ -169,7 +169,7 @@ it("uses the bundled linker only without Apple's tools, and never for apps that 
     await expect(tools.ensure(figcraft, true, confirm)).rejects.toThrow("cancelled");
     expect(confirm.mock.calls[0]![0].tools).toContain(zig);
     confirm.mockClear();
-    await expect(tools.ensure(wordcraft, true, confirm)).rejects.toThrow("Apple’s developer tools");
+    await expect(tools.ensure(pdfcraft, true, confirm)).rejects.toThrow("Apple’s developer tools");
     expect(confirm).not.toHaveBeenCalled();
   } finally {
     vi.doUnmock("./AppleTools.ts");
@@ -177,12 +177,12 @@ it("uses the bundled linker only without Apple's tools, and never for apps that 
   }
 });
 
-it("drops only the export list from linker arguments", async () => {
+it("drops only the compiler arguments that Zig rejects", async () => {
   await using root = await NodeFSP.mkdtempDisposable(
     NodePath.join(NodeOS.tmpdir(), "editor-tools-linker-"),
   );
   const linker = NodePath.join(root.path, "cc");
-  await NodeFSP.writeFile(linker, linkerLauncher, { mode: 0o755 });
+  await NodeFSP.writeFile(linker, launchers.cc, { mode: 0o755 });
   await writeExe(root.path, "zig", `printf '%s\\n' "$@"`);
   const list = "-exported_symbols_list";
   const { stdout } = await execFile(linker, [
@@ -194,6 +194,13 @@ it("drops only the export list from linker arguments", async () => {
     ...["1.0", "12abc.o", "a b.o", "", "1:x", "-Xlinker", "-dead_strip"],
     ...["$HOME", "path:x", "-o", "out"],
   ]);
+  const compiler = NodePath.join(root.path, "c++");
+  await NodeFSP.writeFile(compiler, launchers["compile-c++"], { mode: 0o755 });
+  const compiled = await execFile(compiler, [
+    ...["--target=arm64-apple-macosx11.0", "-mmacosx-version-min=11.0", "-arch", "arm64"],
+    ...["-isysroot", "/tmp/SDK", "-DNAME=a b", "-c", "arch.cc"],
+  ]);
+  expect(compiled.stdout.split("\n").slice(3, -1)).toEqual(["-DNAME=a b", "-c", "arch.cc"]);
 });
 
 it("keeps a tool that another setup finished first", async () => {

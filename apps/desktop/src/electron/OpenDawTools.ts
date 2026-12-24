@@ -116,8 +116,7 @@ export const linkerRelease = {
 };
 // Zig has no -exported_symbols_list, which Rust passes when it links a proc macro. Drop it with
 // its path, in the forms that Rust and Clang use, and pass on everything else unchanged.
-export const linkerLauncher =
-  `#!/bin/sh
+const linker = `#!/bin/sh
 next=
 for arg do
   shift
@@ -131,19 +130,44 @@ for arg do
     *) set -- "$@" "$arg" ;;
   esac
 done
-exec "\${0%/*}/zig" cc -target ` +
-  arch +
-  '-macos-none "$@"\n';
+exec "\${0%/*}/zig" cc -target ${arch}-macos-none "$@"
+`;
+// Build scripts compile C and C++ with options for Apple's SDK, which Zig brings itself.
+const compiler = (language: string) => `#!/bin/sh
+next=
+for arg do
+  shift
+  case "$next:$arg" in
+    value:*) next= ;;
+    :-isysroot | :-arch) next=value ;;
+    :--target=* | :-mmacosx-version-min=*) ;;
+    *) set -- "$@" "$arg" ;;
+  esac
+done
+exec "\${0%/*}/zig" ${language} -target ${arch}-macos-none "$@"
+`;
+export const launchers = {
+  cc: linker,
+  "compile-c": compiler("cc"),
+  "compile-c++": compiler("c++"),
+  ar: '#!/bin/sh\nexec "${0%/*}/zig" ar "$@"\n',
+};
 
 export async function managedLinker(directory: string, signal?: AbortSignal) {
-  const linker = NodePath.join(directory, "cc");
   await verifyTool(NodePath.join(directory, "zig"), linkerRelease.executable, signal);
-  if ((await NodeFSP.readFile(linker, "utf8")) !== linkerLauncher)
-    throw new Error("Invalid linker.");
+  for (const [name, script] of Object.entries(launchers))
+    if ((await NodeFSP.readFile(NodePath.join(directory, name), "utf8")) !== script)
+      throw new Error("Invalid linker.");
+  const target = arch + "_apple_darwin";
   return {
-    ["CARGO_TARGET_" + arch.toUpperCase() + "_APPLE_DARWIN_LINKER"]: linker,
-    // Without it rustc runs Apple's xcrun shim, which opens the same install prompt.
+    ["CARGO_TARGET_" + target.toUpperCase() + "_LINKER"]: NodePath.join(directory, "cc"),
+    ["CC_" + target]: NodePath.join(directory, "compile-c"),
+    ["CXX_" + target]: NodePath.join(directory, "compile-c++"),
+    ["AR_" + target]: NodePath.join(directory, "ar"),
+    // Without these, Rust and its build scripts run Apple's xcrun shim, which opens the same
+    // install prompt.
     SDKROOT: NodePath.join(directory, "lib/libc/darwin"),
+    MACOSX_DEPLOYMENT_TARGET: "11.0",
   };
 }
 
@@ -176,7 +200,8 @@ export async function installRuntime(
         signal,
       );
       out = NodePath.join(stage, zig);
-      await NodeFSP.writeFile(NodePath.join(out, "cc"), linkerLauncher, { mode: 0o755 });
+      for (const [name, script] of Object.entries(launchers))
+        await NodeFSP.writeFile(NodePath.join(out, name), script, { mode: 0o755 });
       await managedLinker(out, signal);
     } else {
       out = await unpackNodeWithNpm(stage, signal);
