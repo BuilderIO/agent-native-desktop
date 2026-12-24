@@ -17,12 +17,13 @@ import { useGT, useMessages, T } from "gt-react";
 import { ModInformation, starterBatchEntries, useModUninstall } from "../mods/ModsPage";
 import { DiscoverGrid, HighlightGrid } from "./FeaturedRail";
 import { StoreShare } from "./StoreShare";
-import { ModCard, ModCollection } from "./ModCard";
+import { isPromoTile, ModCard, ModCollection, promosFirst } from "./ModCard";
 import { EditorRecommendation, editorRecommendations } from "./EditorRecommendations";
 import { sidebarListing } from "./SidebarModCard";
 import { ModScreenshot } from "./ModScreenshot";
 import { RefreshCwIcon } from "lucide-react";
 import {
+  isValidElement,
   type ReactNode,
   useContext,
   useEffect,
@@ -394,6 +395,8 @@ function SourceList({
   });
   const editorId = ({ item, fallbackId }: (typeof candidates)[number]) =>
     item ? sidebarListing(item).promoId : (fallbackId ?? "");
+  const installedRow = ({ item }: (typeof candidates)[number]) =>
+    !!item && (item.installed || !!item.reopenRequired);
   const patches = rankStore(
     candidates.filter((row) => !highlighted.includes(editorId(row))),
     query,
@@ -513,7 +516,23 @@ function SourceList({
     );
   const appflowy = useAppFlowyDetailMods(readNative("appflowy"));
   const dbeaver = useDBeaverDetailMods(readNative("dbeaver"));
-  function withArt<T>(items: readonly T[], id: (row: T) => string, render: (row: T) => ReactNode) {
+  function withArt<T>(
+    items: readonly T[],
+    id: (row: T) => string,
+    compact: (row: T) => boolean,
+    render: (row: T) => ReactNode,
+  ) {
+    if (active !== "all")
+      return promosFirst(
+        items.map((row) => {
+          const node = render(row);
+          return {
+            key: (isValidElement(node) && node.key) || id(row),
+            promo: isPromoTile({ promoId: id(row), compact: compact(row) }),
+            node,
+          };
+        }),
+      );
     if (!spotlights?.size || items.length < 6) return items.map(render);
     const available = new Set(items.map(id));
     const picks = [...spotlights.keys()].filter((key) => available.has(key));
@@ -544,40 +563,45 @@ function SourceList({
     if (!items.length) return null;
     return (
       <div className="grid min-w-0 gap-x-6 gap-y-4 @2xl:grid-cols-2">
-        {withArt(items, listingId, ({ app, modId, name, summary }) => {
-          const detail =
-            app.id === "appflowy" ? appflowy : app.id === "dbeaver" ? dbeaver : undefined;
-          if (detail) {
-            const mod = detail.mods.find((item) => item.id === modId);
-            if (!mod)
-              return detail.error ? (
-                <p role="alert" key={app.id + ":" + modId}>
-                  {detail.error}
-                </p>
-              ) : null;
+        {withArt(
+          items,
+          listingId,
+          () => false,
+          ({ app, modId, name, summary }) => {
+            const detail =
+              app.id === "appflowy" ? appflowy : app.id === "dbeaver" ? dbeaver : undefined;
+            if (detail) {
+              const mod = detail.mods.find((item) => item.id === modId);
+              if (!mod)
+                return detail.error ? (
+                  <p role="alert" key={app.id + ":" + modId}>
+                    {detail.error}
+                  </p>
+                ) : null;
+              return (
+                <NativeModCard
+                  key={app.id + ":" + modId}
+                  appId={app.id}
+                  appName={app.name}
+                  compact={active === "all"}
+                  mod={mod}
+                />
+              );
+            }
             return (
-              <NativeModCard
-                key={app.id + ":" + modId}
-                appId={app.id}
-                appName={app.name}
-                compact={active === "all"}
-                mod={mod}
-              />
+              <div key={`${app.id}:${modId}`} className="min-w-0">
+                <ListingModCard
+                  app={app}
+                  modId={modId}
+                  name={name}
+                  summary={summary}
+                  compact={active === "all"}
+                  requiresApp={appInstalledByMod(app.id, library.installed)?.name}
+                />
+              </div>
             );
-          }
-          return (
-            <div key={`${app.id}:${modId}`} className="min-w-0">
-              <ListingModCard
-                app={app}
-                modId={modId}
-                name={name}
-                summary={summary}
-                compact={active === "all"}
-                requiresApp={appInstalledByMod(app.id, library.installed)?.name}
-              />
-            </div>
-          );
-        })}
+          },
+        )}
       </div>
     );
   }
@@ -591,7 +615,7 @@ function SourceList({
     return (
       <>
         <div className="grid min-w-0 gap-x-6 gap-y-4 @2xl:grid-cols-2">
-          {withArt(items, editorId, (row) => {
+          {withArt(items, editorId, installedRow, (row) => {
             const { app, name, summary, item, fallbackId } = row;
             const listing = item && sidebarListing(item);
             const stage = stages.get(app.id)?.stage;
@@ -606,9 +630,7 @@ function SourceList({
                   appName={app.name}
                   promoId={listing?.promoId ?? fallbackId}
                   actionsDisabled={blocked}
-                  compact={
-                    active === "all" || (!!item && (item.installed || !!item.reopenRequired))
-                  }
+                  compact={active === "all" || installedRow(row)}
                   fallbackGallery={
                     listing?.capture && <ModScreenshot id={listing.capture} name={name} />
                   }
@@ -659,7 +681,7 @@ function SourceList({
           {extras.map(({ app, choice }) => (
             <EditorRecommendation
               choice={choice}
-              compact={active === "all"}
+              compact={active === "all" || items.length > 0}
               key={app.id + ":" + choice.mod.id}
               appId={app.id}
             />
@@ -991,7 +1013,18 @@ export function BuiltInMods({
         ))
       ) : (
         <div className="grid min-w-0 gap-x-6 gap-y-4 @2xl:grid-cols-2">
-          {catalog.map((mod) => modCard(mod))}
+          {active === "all"
+            ? catalog.map((mod) => modCard(mod))
+            : promosFirst(
+                catalog.map((mod) => ({
+                  key: mod.id,
+                  promo: isPromoTile({
+                    promoId: mod.id,
+                    compact: modStatus(mods.state, mod.id) !== "available",
+                  }),
+                  node: modCard(mod),
+                })),
+              )}
         </div>
       )}
     </section>

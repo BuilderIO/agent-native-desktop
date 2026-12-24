@@ -1,4 +1,4 @@
-import { storePalettes, type StorePalette } from "./storePalette";
+import type { StorePalette } from "./storePalette";
 import { cn } from "~/lib/utils";
 import { ModChatLink } from "./ModChatLink";
 import { StoreTitle } from "./StoreTitle";
@@ -15,10 +15,11 @@ import { ReviewedProgress } from "./ReviewedProgress";
 import { ModArtwork, modDescription, modImages, modVideo, modSummary } from "./ModArtwork";
 import { isExternalNativeApp } from "./nativeExternalClient";
 import { modAppBadge } from "./StoreArt";
-import { ScreenshotGallery, StoreScreenshot } from "./StoreGallery";
-import styles from "./launcher-art.module.css";
+import { ScreenshotGallery } from "./StoreGallery";
+import { StoreTile, TilePicture } from "./FeaturedRail";
 
 const SetupCards = createContext(false);
+const RowOnly = createContext(false);
 const DetailHost = createContext<HTMLDivElement | null>(null);
 
 // Keep the list mounted, including its subscriptions, while a card fills the same pane.
@@ -97,31 +98,42 @@ export function isPromoTile(
   );
 }
 
+type ModGridItem = { key: string; promo: boolean; node: ReactNode };
+
+/** An app with four or more mods leads with two tiles. The rest are rows, as on the website. */
+function leadTiles(items: readonly ModGridItem[]) {
+  const promos = items.filter((item) => item.promo);
+  if (items.length < 4) return promos;
+  return promos.length < 2 ? [] : promos.slice(0, 2);
+}
+
+/** One app's mods, tiles first, for a grid. */
+export function promosFirst(items: readonly ModGridItem[]) {
+  const lead = leadTiles(items);
+  const rows = items.filter((item) => !lead.includes(item));
+  return [...lead, ...rows].map((item, index) => (
+    <Fragment key={item.key}>
+      {lead.length > 0 && index === lead.length && (
+        <div aria-hidden className="col-span-full -mb-2 border-t" />
+      )}
+      <div className="min-w-0">
+        <RowOnly value={index >= lead.length}>{item.node}</RowOnly>
+      </div>
+    </Fragment>
+  ));
+}
+
 /** Keep the Store artwork and grid positions stable as Get turns into Manage. */
-export function ModGrid({
-  items,
-}: {
-  items: readonly { key: string; promo: boolean; node: ReactNode }[];
-}) {
-  const ordered = [...items.filter((item) => item.promo), ...items.filter((item) => !item.promo)];
-  const split = items.some((item) => item.promo) && items.some((item) => !item.promo);
-  const divider = ordered.findIndex((item) => !item.promo);
+export function ModGrid({ items }: { items: readonly ModGridItem[] }) {
   return (
     <div
       className={cn(
         "grid gap-x-6 gap-y-6 empty:hidden",
         "@2xl:grid-cols-2",
-        (divider === 3 || (divider === -1 && items.length === 3)) && "@2xl/native:grid-cols-3",
+        leadTiles(items).length === 3 && "@2xl/native:grid-cols-3",
       )}
     >
-      {ordered.map((item, index) => (
-        <Fragment key={item.key}>
-          {split && index === divider && (
-            <div aria-hidden className="col-span-full -mb-2 border-t" />
-          )}
-          <div className="min-w-0">{item.node}</div>
-        </Fragment>
-      ))}
+      {promosFirst(items)}
     </div>
   );
 }
@@ -217,7 +229,8 @@ export function ModCard(props: ModCardProps) {
     control
   );
   const viewProgress = "viewProgress" in props ? props.viewProgress : undefined;
-  const tile = isPromoTile({ ...props, promoId });
+  const rowOnly = useContext(RowOnly);
+  const tile = !rowOnly && isPromoTile({ ...props, promoId });
   const chat = viewProgress ? (
     <ModChatLink
       progress={"pending" in props && !!props.pending}
@@ -351,17 +364,15 @@ export function ModCard(props: ModCardProps) {
         data-mod-card={promoId}
         className="relative flex h-full min-w-0 flex-col gap-2"
       >
-        <div className="hidden @min-[600px]/native:flex items-center justify-center aspect-2/1 overflow-hidden rounded-xl bg-muted px-2">
-          {images[0] ? (
-            <img
-              src={images[0]}
-              alt=""
-              className="mt-3 h-[calc(100%-0.75rem)] w-full rounded-t-md object-cover object-top shadow-sm"
-            />
-          ) : (
+        {images[0] ? (
+          <div className="group hidden rounded-xl @min-[600px]/native:block">
+            <TilePicture src={images[0]} video={video} />
+          </div>
+        ) : (
+          <div className="hidden aspect-2/1 items-center justify-center rounded-xl bg-muted @min-[600px]/native:flex">
             <ModArtwork id={promoId} />
-          )}
-        </div>
+          </div>
+        )}
         <div className="mt-1 flex items-center gap-2">
           {images[0] ? icon : <span className="@min-[600px]/native:hidden">{icon}</span>}
           <button
@@ -389,39 +400,26 @@ export function ModCard(props: ModCardProps) {
       </article>
     );
   if (images[0] && tile) {
-    const palette = props.palette ?? storePalettes([promoId!])[0]!;
     return (
       <article
         aria-label={name}
         data-mod-card={promoId}
         className="@container flex h-full min-w-0 flex-col"
       >
-        <div
-          className={cn(styles.cover, video && "group")}
-          data-mod={promoId}
-          data-palette={palette.family}
-          style={palette.style}
-        >
-          <div className={styles.modFeature}>
-            {icon}
-            <button
-              type="button"
-              ref={restoreTrigger}
-              aria-label={name}
-              onClick={showDetails}
-              className="cursor-pointer text-start outline-none after:absolute after:inset-0 after:z-10 after:rounded-2xl focus-visible:after:inset-ring-2 focus-visible:after:inset-ring-current"
-            >
-              <StoreTitle className={styles.coverName}>{name}</StoreTitle>
-            </button>
-            {app && (
-              <span className="mt-1 text-xs">
-                <ModAppLabel app={app} />
-              </span>
-            )}
-            <span data-mod-summary="" className={styles.coverPitch}>
-              <StoreTitle>{pitch || summary}</StoreTitle>
-            </span>
-            <div className={styles.modActions}>
+        <StoreTile
+          id={promoId!}
+          mod
+          name={name}
+          app={app}
+          pitch={pitch || summary}
+          image={images[0]}
+          video={video}
+          badge={badge}
+          palette={props.palette}
+          onSelect={showDetails}
+          triggerRef={restoreTrigger}
+          action={
+            <>
               {action}
               {chat}
               {!chat && setupNote && (
@@ -429,10 +427,9 @@ export function ModCard(props: ModCardProps) {
                   {setupNote}
                 </span>
               )}
-            </div>
-            <StoreScreenshot video={video} src={images[0]} modId={promoId} alt="" badge={badge} />
-          </div>
-        </div>
+            </>
+          }
+        />
         {message}
       </article>
     );

@@ -256,7 +256,9 @@ it("gets Excalidraw by building its local edition, then labels it by its live ed
     ]);
     for (const card of cards) await card.querySelector("img")!.decode();
     for (const card of cards) {
-      expect(getComputedStyle(card).backgroundImage).not.toBe("none");
+      expect(getComputedStyle(card.querySelector("[data-palette]")!).backgroundImage).not.toBe(
+        "none",
+      );
       expect(card.querySelector('[id^="feature-scope-"]')).toBeNull();
       expect(card.textContent).not.toMatch(
         /Reviewed mods|Mods in Preview|Local review|Source only|Website only/,
