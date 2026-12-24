@@ -210,10 +210,11 @@ function modActionState(
     action.pending ||
     action.adapt ||
     action.connectAI ||
-    (action.retry && !item.installed) ||
+    (action.retry && !item.installed && (item.operation === "undo" || !item.canUndo)) ||
     controller.error
   )
     return action;
+  // A failed Get must not take away the way back to the version removed before it.
   const singleUndo =
     (management || item.appId !== "t3") &&
     item.canUndo &&
@@ -278,6 +279,7 @@ function primaryAction(
   if (item.installed && item.updateAvailable)
     return { label: gt`Update`, update: true, run: () => void controller.update(id) };
   if (item.installed) return { label: gt`Installed`, ready: true };
+  if (item.undoOnly) return { label: "" };
   return { label: gt`Get`, run: () => void controller.install([id]) };
 }
 

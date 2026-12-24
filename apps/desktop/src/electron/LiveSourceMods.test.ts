@@ -144,6 +144,23 @@ it("keeps the last list offline, and keeps a downloaded mod after it is withdraw
   await expect(mods.get(spec, sha(patch), live)).rejects.toThrow("no longer available");
 });
 
+it("reports a change when only the app's base recipe makes a mod available or unavailable", async () => {
+  const { open, index, clock } = await store();
+  const mods = open();
+  await mods.refresh();
+  const { recipe } = index.apps[0]!;
+  index.apps[0]!.recipe = [{ file: "001-base.patch", digest: sha("another base") }];
+  clock.now += 120_000;
+  expect(await mods.refresh()).toBe(true);
+  expect(await mods.list(spec)).toEqual([]);
+  index.apps[0]!.recipe = recipe;
+  clock.now += 120_000;
+  expect(await mods.refresh()).toBe(true);
+  expect(await mods.list(spec)).toHaveLength(1);
+  clock.now += 120_000;
+  expect(await mods.refresh()).toBe(false);
+});
+
 it.each([
   ["another source version", { source: { base: "0".repeat(40) } }],
   ["a mod this app already ships", { source: { id: "shipped" } }],
@@ -314,6 +331,25 @@ it("says on a downloaded mod's card to remove it when the Store offers a newer v
   expect(cards(await sourceModRows([], [liveRow(1)], holding("live-1")))).toEqual([
     ["live-1", true, false],
   ]);
+});
+
+it("keeps a removed version for Undo alone, on the new version's card or its own", async () => {
+  const next = liveRow(2, { offered: true, downloaded: false });
+  const undo = ["app:live-1"];
+  const read = async () => ({ installed: false, drift: false, undo });
+  const kept = (rows: Awaited<ReturnType<typeof sourceModRows>>) =>
+    rows.map(({ patch, undoCard }) => [patch.sha256, undoCard]);
+  expect(kept(await sourceModRows([], [liveRow(1), next], read))).toEqual([
+    ["live-1", "live-2"],
+    ["live-2", undefined],
+  ]);
+  expect(kept(await sourceModRows([], [liveRow(1)], read))).toEqual([["live-1", "live-1"]]);
+  // Still offered, or nothing left to undo.
+  expect(kept(await sourceModRows([], [liveRow(1, { offered: true })], read))).toEqual([
+    ["live-1", undefined],
+  ]);
+  undo.length = 0;
+  expect(await sourceModRows([], [liveRow(1)], read)).toEqual([]);
 });
 
 it("does not ask to remove a mod for a version that needs an app update first", async () => {

@@ -47,6 +47,8 @@ export type ReviewedMod = {
   canDiagnose?: boolean;
   updateAvailable?: boolean;
   removeToUpdate?: boolean;
+  // Removed and no longer offered, so Roll back is its only action.
+  undoOnly?: true;
   installed: boolean;
   reopenRequired?: boolean;
   submitting?: boolean;

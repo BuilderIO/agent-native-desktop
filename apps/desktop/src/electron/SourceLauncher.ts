@@ -1408,7 +1408,7 @@ export function createSourceLauncher(
           live,
           (sha, listed, earlier) => editorEditions.batchPatch(spec.id, sha, listed, earlier),
         );
-        for (const { patch, entry, removeToUpdate } of rows) {
+        for (const { patch, entry, isLive, removeToUpdate, undoCard } of rows) {
           const id = spec.id + ":" + patch.sha256;
           result.push({
             appId: spec.id,
@@ -1420,7 +1420,9 @@ export function createSourceLauncher(
             drift: entry.drift,
             installed: entry.installed,
             canUndo: !!entry.undo?.includes(id),
+            ...(isLive ? { live: true as const } : {}),
             ...(removeToUpdate ? { removeToUpdate } : {}),
+            ...(undoCard ? { undoCard: spec.id + ":" + undoCard } : {}),
             // Excalidraw (examples excluded) needs about 3.1 GB plus staging headroom.
             // Rust editors reserve their 10 GiB cold build start (8 GiB budget over the
             // 6,063 MiB measured peak, plus the 2 GiB floor) as 11 decimal GB.

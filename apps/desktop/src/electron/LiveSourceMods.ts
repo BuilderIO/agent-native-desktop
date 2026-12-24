@@ -56,8 +56,19 @@ type ShippedMod = {
   readonly mod: { readonly id: string; readonly version: number } | undefined;
 };
 
+type ModRow<Entry> = {
+  readonly patch: ShippedMod | LiveMod;
+  readonly entry: Entry;
+  readonly isLive: boolean;
+  readonly removeToUpdate: boolean;
+  /** Set on a removed version kept for Undo alone: the digest of the card that offers it. */
+  readonly undoCard: string | undefined;
+};
+
 /** One row per mod, from the ones this app ships and the live ones. */
-export async function sourceModRows<Entry extends { installed: boolean; drift: boolean }>(
+export async function sourceModRows<
+  Entry extends { installed: boolean; drift: boolean; undo?: readonly string[] | undefined },
+>(
   shipped: readonly ShippedMod[],
   live: readonly LiveMod[],
   read: (sha256: string, listed: boolean, earlier: readonly string[]) => Promise<Entry | undefined>,
@@ -89,12 +100,23 @@ export async function sourceModRows<Entry extends { installed: boolean; drift: b
     const other = installed.get(row.mod.id)?.mod;
     if (!other || row.mod.version > other.version) installed.set(row.mod.id, row);
   }
-  return found.flatMap((row) => {
+  return found.flatMap((row): ModRow<Entry>[] => {
     const { patch, mod, entry, isLive, available } = row;
-    if (!entry || (!entry.installed && !available)) return [];
+    if (!entry) return [];
     // Another version cannot go on top of a downloaded one, so it gets no card of its own.
     const current = mod && installed.get(mod.id);
     if (current && current !== row && (isLive || current.isLive)) return [];
+    if (!entry.installed && !available) {
+      // Undo accepts only the removed version's own ID, so keep that version for Undo alone.
+      if (entry.drift || !entry.undo?.some((id) => id.endsWith(":" + patch.sha256))) return [];
+      const next = found
+        .filter(
+          (other) => other !== row && other.available && other.entry && other.mod?.id === mod?.id,
+        )
+        .sort((a, b) => b.mod!.version - a.mod!.version)[0];
+      const undoCard = (next ?? row).patch.sha256;
+      return [{ patch, entry, isLive, removeToUpdate: false, undoCard }];
+    }
     // The downloaded one's card says how to get it instead.
     const removeToUpdate =
       isLive &&
@@ -108,7 +130,7 @@ export async function sourceModRows<Entry extends { installed: boolean; drift: b
           other.mod?.id === mod?.id &&
           other.mod!.version >= mod!.version,
       );
-    return [{ patch, entry, removeToUpdate }];
+    return [{ patch, entry, isLive, removeToUpdate, undoCard: undefined }];
   });
 }
 
@@ -168,6 +190,14 @@ function parseIndex(text: string): Index {
   }
   return { listings, recipes };
 }
+
+// Everything that decides which mods are offered. A changed recipe alone can offer or hide one.
+const offerKey = (index: Index | undefined) =>
+  index &&
+  JSON.stringify([
+    index.listings,
+    [...index.recipes].map(([app, files]) => [app, [...files].sort()]).sort(),
+  ]);
 
 export function createLiveSourceMods(
   root: string,
@@ -269,7 +299,7 @@ export function createLiveSourceMods(
     index = parseIndex(text);
     checkedAt = now();
     await write(indexFile, text).catch(() => undefined);
-    return JSON.stringify(before?.listings) !== JSON.stringify(index.listings);
+    return offerKey(before) !== offerKey(index);
   }
 
   /** Reads the public index. Resolves true when the offered mods may have changed. */
@@ -361,7 +391,7 @@ export function createLiveSourceMods(
       const text = (await stored(spec.id, sha))?.patch;
       return text !== undefined && validEditorPatch(spec, text) ? text : undefined;
     },
-    /** Downloads and checks one offered mod after its Get. */
+    /** Checks that a mod is still offered at its Get, and downloads it unless it is already here. */
     async get(spec: EditorSourceSpec, sha: string, signal: AbortSignal) {
       try {
         if (now() - checkedAt >= FRESH_MS) await check(signal);

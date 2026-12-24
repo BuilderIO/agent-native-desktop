@@ -4877,3 +4877,139 @@ it("offers a mod reviewed after this app shipped only while the open Store's ind
     await app.dispose();
   }
 });
+
+it("rolls back to a downloaded mod after its replacement fails to download, or after it is withdrawn", async () => {
+  await using tmp = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "live-undo-"));
+  const { editorOpts } = await squooshTestSource(tmp);
+  const file = "src/client/lazy-app/Compress/index.tsx";
+  const release = (version: number) => {
+    const patch = [
+      `diff --git a/${file} b/${file}`,
+      `--- a/${file}`,
+      `+++ b/${file}`,
+      "@@ -1 +1 @@",
+      '-export const LABEL = "Stock Squoosh";',
+      `+export const LABEL = "Live ${version}";`,
+      "",
+    ].join("\n");
+    const text = { title: "New mod", summary: "Does a new thing." };
+    const source = {
+      id: "squoosh-new",
+      base: editorSourceById("squoosh")!.revision,
+      version,
+    };
+    const manifest = JSON.stringify({
+      schemaVersion: 1,
+      kind: "source",
+      app: "squoosh",
+      ...source,
+      ...text,
+    });
+    const digests = {
+      manifest: NodeCrypto.hash("sha256", manifest),
+      patch: NodeCrypto.hash("sha256", patch),
+    };
+    return {
+      id: "squoosh:" + digests.patch,
+      files: { "mod.json": manifest, "changes.patch": patch } as Record<string, string>,
+      listing: {
+        id: "new-mod",
+        app: "squoosh",
+        ...text,
+        status: "source",
+        source: { ...source, ...digests },
+      },
+    };
+  };
+  const one = release(1);
+  const two = release(2);
+  let listed: (typeof one)[] = [one];
+  let files: Record<string, string> = one.files;
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (url: string | URL | Request) => {
+      if (url === "https://www.agent-native.com/mods/index.json")
+        return Response.json({
+          schemaVersion: 1,
+          repository: "BuilderIO/agent-native",
+          apps: [{ id: "squoosh", recipe: [] }],
+          mods: listed.map((mod) => mod.listing),
+        });
+      const text = files[NodePath.basename(String(url))];
+      return text ? new Response(text) : new Response(null, { status: 503 });
+    }),
+  );
+  const log = vi.spyOn(console, "error").mockImplementation(() => {});
+  const owner = windowOwner();
+  const open = async () => {
+    const next = createSourceLauncher(
+      NodePath.join(tmp.path, "store"),
+      "t3code://app",
+      () => undefined,
+      false,
+      undefined,
+      undefined,
+      async () => ({ status: 200, json: { mods: [] } }),
+      undefined,
+      {
+        ...editorOpts,
+        // The Store lists every app. Only Squoosh is built here.
+        resolveSpec: (id) => editorOpts.resolveSpec(id) ?? editorSourceById(id),
+        freeBytes: async () => 64 * 1024 ** 3,
+      },
+    );
+    await next.handle({ action: "modRefresh" }, owner);
+    return next;
+  };
+  type Status = { busy: boolean; items: { id: string; appId: string }[] };
+  let app = await open();
+  const cards = () =>
+    vi.waitFor(
+      async () => {
+        const reply = (await app.handle({ action: "reviewedList" }, owner)) as {
+          reviewedStatus: Status;
+        };
+        expect(reply.reviewedStatus.busy).toBe(false);
+        return reply.reviewedStatus.items.filter((item) => item.appId === "squoosh");
+      },
+      { timeout: 20_000, interval: 50 },
+    );
+  const run = async (action: "reviewedInstall" | "reviewedRemove" | "reviewedUndo", id: string) => {
+    await app.handle({ action, ids: [id] }, owner);
+    return cards();
+  };
+  const installed = expect.objectContaining({ id: one.id, installed: true });
+  try {
+    expect(await run("reviewedInstall", one.id)).toEqual([installed]);
+    await app.dispose();
+
+    // The Store replaces it, and the new version cannot be downloaded.
+    listed = [two];
+    files = {};
+    app = await open();
+    expect(await cards()).toEqual([
+      expect.objectContaining({ id: one.id, installed: true, removeToUpdate: true }),
+    ]);
+    const next = { id: two.id, installed: false, canUndo: true };
+    expect(await run("reviewedRemove", one.id)).toEqual([expect.objectContaining(next)]);
+    expect(await run("reviewedInstall", two.id)).toEqual([
+      expect.objectContaining({ ...next, phase: "failed", failure: { kind: "network" } }),
+    ]);
+    expect(await run("reviewedUndo", "squoosh")).toEqual([installed]);
+    expect(await run("reviewedRemove", one.id)).toEqual([expect.objectContaining(next)]);
+    await app.dispose();
+
+    // Withdrawn with nothing new: its own card offers only the way back.
+    listed = [];
+    app = await open();
+    expect(await cards()).toEqual([
+      expect.objectContaining({ id: one.id, installed: false, canUndo: true, undoOnly: true }),
+    ]);
+    await expect(app.handle({ action: "reviewedInstall", ids: [one.id] }, owner)).rejects.toThrow();
+    expect(await run("reviewedUndo", "squoosh")).toEqual([installed]);
+  } finally {
+    log.mockRestore();
+    vi.unstubAllGlobals();
+    await app.dispose();
+  }
+});

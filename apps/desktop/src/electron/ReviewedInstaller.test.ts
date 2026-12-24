@@ -1131,7 +1131,10 @@ it("ignores corrupt, oversized and linked recovery files", async () => {
 
 it("keeps a failed download from failing the mods chosen with it", async () => {
   const job = fixture();
-  job.items.find((row) => row.id === "t3:a")!.patch = "";
+  Object.assign(
+    job.items.find((row) => row.id === "t3:a")!,
+    { patch: "", live: true },
+  );
   const download = vi.fn(async () => {
     throw new ReviewedError("network", "Could not download this mod.");
   });
@@ -1159,7 +1162,10 @@ it("keeps a failed download from failing the mods chosen with it", async () => {
 
 it("downloads a listed mod before setup, keeps the app untouched on failure, and installs on retry", async () => {
   const job = fixture();
-  job.items.find((row) => row.id === "t3:a")!.patch = "";
+  Object.assign(
+    job.items.find((row) => row.id === "t3:a")!,
+    { patch: "", live: true },
+  );
   const download = vi.fn(async (_item: ReviewedItem, _signal: AbortSignal) => "checked patch");
   const installer = createReviewedInstaller({
     catalog: async () => structuredClone(job.items),
@@ -1205,7 +1211,7 @@ it("keeps an interrupted download on its card after a restart and downloads once
   );
   const open = (download: () => Promise<string>) => {
     const job = fixture();
-    job.items[0]!.patch = "";
+    Object.assign(job.items[0]!, { patch: "", live: true });
     const installer = createReviewedInstaller({
       jobs: createReviewedJobStore(temp.path),
       catalog: async () => structuredClone(job.items),
@@ -1237,4 +1243,78 @@ it("keeps an interrupted download on its card after a restart and downloads once
   await next.installer.close();
   await first.job.close();
   await next.job.close();
+});
+
+it("checks a live mod again at the next Get, even after a cancelled Get left its patch behind", async () => {
+  const job = fixture();
+  const row = job.items.find((item) => item.id === "t3:a")!;
+  Object.assign(row, { patch: "", live: true });
+  const download = vi.fn(async (_item: ReviewedItem, _signal: AbortSignal) => "checked patch");
+  const installer = createReviewedInstaller({
+    catalog: async () => structuredClone(job.items),
+    prepare: job.prepare,
+    apply: job.apply,
+    freeBytes: job.freeBytes,
+    download,
+  });
+  const log = vi.spyOn(console, "error").mockImplementation(() => {});
+  const setup = Promise.withResolvers<void>();
+  job.prepare.mockImplementationOnce(() => setup.promise);
+  try {
+    await installer.handle("reviewedInstall", ["t3:a"]);
+    await vi.waitFor(() => expect(job.prepare).toHaveBeenCalledOnce());
+    await installer.handle("reviewedCancel", ["t3:a"]);
+    setup.resolve();
+    await installer.idle("t3");
+    expect(download).toHaveBeenCalledOnce();
+    expect(job.apply).not.toHaveBeenCalled();
+    // The Store withdrew it meanwhile. Neither copy may skip the check.
+    download.mockRejectedValue(new ReviewedError("stale-revision", "No longer available."));
+    await installer.handle("reviewedInstall", ["t3:a"]);
+    await installer.idle("t3");
+    row.patch = "checked patch";
+    await installer.handle("reviewedList");
+    await installer.handle("reviewedInstall", ["t3:a"]);
+    await installer.idle("t3");
+    expect(download).toHaveBeenCalledTimes(3);
+    expect(job.apply).not.toHaveBeenCalled();
+  } finally {
+    log.mockRestore();
+    await installer.close();
+    await job.close();
+  }
+});
+
+it("carries a removed version's Undo, its failure and its Retry on the new version's card", async () => {
+  const job = fixture();
+  const [old, next] = job.items as [ReviewedItem, ReviewedItem];
+  Object.assign(old, { live: true, canUndo: true, undoCard: next.id });
+  Object.assign(next, { live: true, patch: "" });
+  const card = async () => {
+    const { items } = (await job.handle("reviewedList")).reviewedStatus;
+    expect(items.map((item) => item.id)).not.toContain(old.id);
+    return items.find((item) => item.id === next.id)!;
+  };
+  const log = vi.spyOn(console, "error").mockImplementation(() => {});
+  try {
+    expect(await card()).toMatchObject({ canUndo: true, installed: false, phase: "idle" });
+    expect(await card()).not.toHaveProperty("undoCard");
+    await expect(job.handle("reviewedInstall", [old.id])).rejects.toThrow();
+    job.apply.mockRejectedValueOnce(new Error("build failed"));
+    await job.handle("reviewedUndo", ["t3"]);
+    await job.idle("t3");
+    expect(await card()).toMatchObject({ phase: "failed", operation: "undo", canUndo: true });
+    job.apply.mockImplementationOnce(async (_, change) => {
+      expect(change).toMatchObject({ operation: "undo", patches: [{ id: old.id }] });
+      Object.assign(old, { installed: true, canUndo: false });
+    });
+    await job.handle("reviewedRetry", [next.id]);
+    await job.idle("t3");
+    expect((await job.handle("reviewedList")).reviewedStatus.items).toContainEqual(
+      expect.objectContaining({ id: old.id, installed: true, phase: "installed" }),
+    );
+  } finally {
+    log.mockRestore();
+    await job.close();
+  }
 });
