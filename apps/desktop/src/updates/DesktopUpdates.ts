@@ -2,6 +2,7 @@ import { cancelForcedQuit, prepareForcedQuit } from "../app/QuitConfirmation.ts"
 import {
   confirmUnsavedEditorsQuit,
   flushWatchedEditors,
+  withdrawQuit,
   hasWatchedEditorWindows,
 } from "../window/UnsavedEditors.ts";
 import { localModWorkActive } from "../electron/LocalModActivity.ts";
@@ -1149,6 +1150,7 @@ export const make = Effect.gen(function* () {
     }
 
     yield* Ref.set(desktopState.quitting, false);
+    withdrawQuit();
     yield* Effect.all(
       [
         cancelForcedQuit,
