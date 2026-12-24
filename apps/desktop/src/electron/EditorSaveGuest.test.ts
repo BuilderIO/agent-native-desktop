@@ -27,6 +27,18 @@ class FakeElement extends EventTarget {
   }
 }
 
+// Node reads a blob outside the promise queue, so a test couldn't tell when it is done.
+class Work extends Blob {
+  contents: string;
+  constructor(contents: string) {
+    super([contents]);
+    this.contents = contents;
+  }
+  override async arrayBuffer() {
+    return new TextEncoder().encode(this.contents).buffer;
+  }
+}
+
 function editor(app: string) {
   class Anchor extends FakeElement {}
   const body = new FakeElement();
@@ -74,14 +86,14 @@ function editor(app: string) {
   const save = (name: string, contents = "work") => {
     const link = new Anchor();
     link.download = name;
-    link.href = (links.createObjectURL as (blob: Blob) => string)(new Blob([contents]));
+    link.href = (links.createObjectURL as (blob: Blob) => string)(new Work(contents));
     link.click();
   };
   const finish = async (state: string) => {
     win.dispatchEvent(
       new CustomEvent("agentNative.download", { detail: { url: `blob:${count - 1}`, state } }),
     );
-    await new Promise((resolve) => setTimeout(resolve, 5));
+    for (let index = 0; index < 20; index++) await Promise.resolve();
   };
   const unsaved = () => marks.has("data-agent-native-not-saved");
   const suggested = () => made.at(-1)?.download;

@@ -66,16 +66,15 @@ function installSaveResult(id: string) {
   const settle = (saved: Save, completed: boolean) => {
     for (const kept of notices)
       if (kept !== saved && kept.name === saved.name)
-        same(kept.blob, saved.blob).then(
-          (settled) => {
+        same(kept.blob, saved.blob)
+          .catch(() => false)
+          .then((settled) => {
             if (settled) return dismiss(kept);
             const text = kept.notice?.firstElementChild;
             if (!completed || !text || kept.order > saved.order) return;
             kept.earlier = true;
             text.textContent = `An earlier “${kept.name}” wasn't saved.`;
-          },
-          () => {},
-        );
+          });
   };
   const button = (label: string, press: () => void) => {
     const element = document.createElement("button");
