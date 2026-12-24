@@ -25,7 +25,7 @@ import { editorStylesScript } from "./EditorStylesGuest.ts";
 import { editorAgentScript } from "./EditorAgentGuest.ts";
 import { editorDirtyScript } from "./EditorDirtyGuest.ts";
 import { editorFocusScript } from "./EditorFocusGuest.ts";
-import { editorSaveNameScript } from "./EditorSaveNameGuest.ts";
+import { editorDialogsScript } from "./EditorDialogsGuest.ts";
 import { editorThemeScript } from "./EditorThemeGuest.ts";
 import {
   listBundledExcalidrawAssistantFonts,
@@ -1187,7 +1187,7 @@ export function createLauncherPackages(
           theme +
           (app ? editorAgentScript(url, app, origin) : "") +
           (app ? editorDirtyScript(url, app, origin) : "") +
-          (app ? editorSaveNameScript(url, app, origin) : "") +
+          (app ? editorDialogsScript(url, app, origin) : "") +
           (app ? (figcraftTabsScript(url, app, origin) ?? "") : "") +
           (figcraftSessionScript(url, app, origin) ?? "") +
           (app ? photoImportScript(url, app, origin) : "");

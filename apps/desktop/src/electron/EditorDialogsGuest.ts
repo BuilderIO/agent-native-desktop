@@ -21,11 +21,24 @@ function installSaveName() {
   };
 }
 
-export function editorSaveNameScript(
+// Chromium refuses its file picker inside a frame from another origin, so Open did nothing. Without
+// the picker these editors use an ordinary file field, which works there.
+function removeOpenPicker() {
+  if (window.parent !== window) Reflect.deleteProperty(window, "showOpenFilePicker");
+}
+
+const scripts: Record<string, () => void> = {
+  effectcraft: installSaveName,
+  filmcraft: removeOpenPicker,
+  solidcraft: removeOpenPicker,
+};
+
+// Replaces the browser dialogs an editor relies on where the desktop app can't show them.
+export function editorDialogsScript(
   url: URL,
   app: { version: string; sha256: string },
   origin: string,
 ): string {
-  if (catalogEditor(url, app, origin)?.id !== "effectcraft") return "";
-  return `<script>(${installSaveName.toString()})();</script>`;
+  const script = scripts[catalogEditor(url, app, origin)?.id ?? ""];
+  return script ? `<script>(${script.toString()})();</script>` : "";
 }
