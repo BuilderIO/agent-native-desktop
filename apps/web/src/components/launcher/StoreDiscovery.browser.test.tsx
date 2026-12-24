@@ -408,7 +408,7 @@ it("lists a featured app once per Discover category", async () => {
 
 it.each([
   ["OpenPencil", "FigCraft", 1080, "light"],
-  ["PhotoCraft", "LightCraft", 450, "dark"],
+  ["FigCraft", "OpenPencil", 450, "dark"],
 ] as const)(
   "opens a related editor from %s and returns to the same row and search",
   async (name, other, width, theme) => {
