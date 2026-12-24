@@ -837,6 +837,56 @@ it.layer(Layer.mergeAll(layer, Layer.succeed(OpenCodeRuntime.OpenCodeRuntime, op
         assert.strictEqual(unreadable.workspaceModelsPending, true);
       }),
     );
+
+    it.effect("reads the models once more after a start, so a retired one is not the default", () =>
+      Effect.gen(function* () {
+        let starts = 0;
+        const retired = { id: "beam-free", name: "Beam Free", release_date: "2026-01-01" };
+        // OpenCode keeps a server's first list, so only a new server has the current one.
+        const listOf = (server: number) => ({
+          all: [
+            {
+              id: "opencode",
+              name: "opencode",
+              models: {
+                "beam-free": server === 1 ? retired : { ...retired, status: "deprecated" },
+                "big-pickle": { id: "big-pickle", name: "Big Pickle", release_date: "2026-01-01" },
+              },
+            },
+          ],
+          connected: ["opencode"],
+          default: {},
+        });
+        const instance = yield* create({}, noHttp).pipe(
+          Effect.provideService(OpenCodeRuntime.OpenCodeRuntime, {
+            ...openCode1Runtime,
+            startOpenCodeServerProcess: () =>
+              Effect.sync(() => {
+                starts += 1;
+                return {
+                  url: `http://127.0.0.1:${starts}`,
+                  version: "1.18.18",
+                  isRunning: Effect.succeed(true),
+                  exitCode: Effect.never,
+                };
+              }),
+            createOpenCodeSdkClient: ({ baseUrl }: { readonly baseUrl: string }) =>
+              Effect.succeed({ server: Number(new URL(baseUrl).port) }),
+            loadOpenCodeInventory: ({ server }: { readonly server: number }) =>
+              Effect.succeed({ providerList: listOf(server), agents: [], skills: [] }),
+          } as unknown as OpenCodeRuntime.OpenCodeRuntime["Service"]),
+        );
+        const current = Effect.map(instance.snapshot.getSnapshot, (snapshot) =>
+          snapshot.models.filter((model) => !model.isLegacy).map((model) => model.slug),
+        );
+        yield* TestClock.adjust("1 second");
+        assert.deepStrictEqual(yield* current, ["opencode/beam-free", "opencode/big-pickle"]);
+        yield* TestClock.adjust("31 seconds");
+        assert.deepStrictEqual(yield* current, ["opencode/big-pickle"]);
+        yield* TestClock.adjust("30 minutes");
+        assert.strictEqual(starts, 2);
+      }).pipe(Effect.scoped, Effect.provide(TestClock.layer())),
+    );
   },
 );
 
