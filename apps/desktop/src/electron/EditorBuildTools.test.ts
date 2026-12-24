@@ -1,11 +1,15 @@
 // oxlint-disable effecttsgo/node-builtin-import -- Probe isolated fake toolchains in a temporary folder.
 import { editorSourceById } from "@agent-native/shell/editorSources";
+import * as NodeChildProcess from "node:child_process";
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
+import * as NodeUtil from "node:util";
 import { expect, it, vi } from "vite-plus/test";
 import { createEditorBuildTools } from "./EditorBuildTools.ts";
+import { linkerLauncher, placeTool } from "./OpenDawTools.ts";
 
+const execFile = NodeUtil.promisify(NodeChildProcess.execFile);
 const figcraft = editorSourceById("figcraft")!;
 const photocraft = editorSourceById("photocraft")!;
 const excalidraw = editorSourceById("excalidraw")!;
@@ -140,6 +144,75 @@ it("plans only Intel host tools and the portable wasm target for Intel editor bu
     vi.unstubAllEnvs();
     vi.resetModules();
   }
+});
+
+it("uses the bundled linker only without Apple's tools, and never for apps that need them", async () => {
+  await using root = await NodeFSP.mkdtempDisposable(
+    NodePath.join(NodeOS.tmpdir(), "editor-tools-apple-"),
+  );
+  let present = true;
+  vi.resetModules();
+  vi.doMock("./AppleTools.ts", () => ({ hasAppleTools: async () => present }));
+  const HostProcess = await import("@t3tools/shared/HostProcess");
+  using _platform = vi.spyOn(HostProcess.Platform, "defaultValue").mockReturnValue("darwin");
+  const { createEditorBuildTools: create } = await import("./EditorBuildTools.ts");
+  const tools = create(root.path, { PATH: "" }, { autoInstall: true });
+  const wordcraft = editorSourceById("wordcraft")!;
+  const zig = "Zig (Mac linker)";
+  const confirm = vi.fn(async (_plan: { tools: string[] }) => false);
+  try {
+    for (const spec of [figcraft, wordcraft])
+      await expect(tools.ensure(spec, true, confirm)).rejects.toThrow("cancelled");
+    for (const [plan] of confirm.mock.calls) expect(plan.tools).not.toContain(zig);
+    confirm.mockClear();
+    present = false;
+    await expect(tools.ensure(figcraft, true, confirm)).rejects.toThrow("cancelled");
+    expect(confirm.mock.calls[0]![0].tools).toContain(zig);
+    confirm.mockClear();
+    await expect(tools.ensure(wordcraft, true, confirm)).rejects.toThrow("Apple’s developer tools");
+    expect(confirm).not.toHaveBeenCalled();
+  } finally {
+    vi.doUnmock("./AppleTools.ts");
+    vi.resetModules();
+  }
+});
+
+it("drops only the export list from linker arguments", async () => {
+  await using root = await NodeFSP.mkdtempDisposable(
+    NodePath.join(NodeOS.tmpdir(), "editor-tools-linker-"),
+  );
+  const linker = NodePath.join(root.path, "cc");
+  await NodeFSP.writeFile(linker, linkerLauncher, { mode: 0o755 });
+  await writeExe(root.path, "zig", `printf '%s\\n' "$@"`);
+  const list = "-exported_symbols_list";
+  const { stdout } = await execFile(linker, [
+    ...["1.0", "12abc.o", "a b.o", "", `-Wl,${list}`, "-Wl,/tmp/list 1", "1:x"],
+    ...["-Xlinker", list, "-Xlinker", "/tmp/list", "-Xlinker", "-dead_strip"],
+    ...[`-Wl,${list},/tmp/list`, "$HOME", "path:x", "-o", "out"],
+  ]);
+  expect(stdout.split("\n").slice(3, -1)).toEqual([
+    ...["1.0", "12abc.o", "a b.o", "", "1:x", "-Xlinker", "-dead_strip"],
+    ...["$HOME", "path:x", "-o", "out"],
+  ]);
+});
+
+it("keeps a tool that another setup finished first", async () => {
+  await using root = await NodeFSP.mkdtempDisposable(
+    NodePath.join(NodeOS.tmpdir(), "editor-tools-race-"),
+  );
+  const destination = NodePath.join(root.path, "tool");
+  const marker = NodePath.join(destination, "owner");
+  const place = async (owner: string) => {
+    const out = NodePath.join(root.path, owner);
+    await NodeFSP.mkdir(out);
+    await NodeFSP.writeFile(NodePath.join(out, "owner"), owner);
+    await placeTool(out, destination, () => NodeFSP.readFile(marker));
+  };
+  await NodeFSP.mkdir(destination);
+  await Promise.all([place("first"), place("second")]);
+  const kept = await NodeFSP.readFile(marker, "utf8");
+  await place("third");
+  expect(await NodeFSP.readFile(marker, "utf8")).toBe(kept);
 });
 
 it("rejects tampered tool downloads and leaves the managed folder clean", async () => {

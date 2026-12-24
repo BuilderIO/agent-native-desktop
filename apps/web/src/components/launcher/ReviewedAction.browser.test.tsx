@@ -376,6 +376,7 @@ it("opens the same Store conversation after a reviewed mod finishes and its row 
   } as const;
   await screen.rerender(view(failed));
   await expect.element(screen.getByRole("button", { name: "Get Dark" })).toBeVisible();
+  await expect.element(screen.getByText("Check your connection and try again.")).toBeVisible();
   await screen.rerender(<ModBatchRow value={{ queued: false }}>{view(failed)}</ModBatchRow>);
   await expect.element(screen.getByText("Check your connection.")).toBeVisible();
   await screen.getByRole("button", { name: "Continue in chat" }).click();

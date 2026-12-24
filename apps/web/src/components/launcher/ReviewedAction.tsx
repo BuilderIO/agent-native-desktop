@@ -73,7 +73,8 @@ function savedUpdate(item: ReviewedMod) {
 export function useReviewedError(item: ReviewedMod) {
   const m = useMessages();
   const gt = useGT();
-  if (item.installChat || savedUpdate(item)) return;
+  if ((item.installChat && (item.installed || item.phase !== "failed")) || savedUpdate(item))
+    return;
   if (item.connectAI) return gt`Connect AI to finish installing ${{ name: item.name }}`;
   if ((item.canAdapt && !item.installed) || item.submitting) return;
   if (item.phase !== "failed") {
@@ -82,12 +83,7 @@ export function useReviewedError(item: ReviewedMod) {
     return;
   }
   if (undoUnavailable(item)) return m(MOD_JOB_FAILURE_TEXT["operation-unavailable"]);
-  return m(
-    modFailureMessage(item.failure?.kind, item.error, {
-      hasChat: !!repairChat(item),
-      cause: item.failure?.cause,
-    }),
-  );
+  return m(modFailureMessage(item.failure?.kind, item.error, { hasChat: !!repairChat(item) }));
 }
 
 /**
@@ -546,7 +542,7 @@ export function ReviewedAction({
 }) {
   const gt = useGT();
   const activity = useContext(ModBatchRow);
-  // The individual Get card leaves failures in its chat. The expanded batch needs
+  // The individual Get card starts over in a new chat. The expanded batch needs
   // the normal error and recovery action for each failed item, even with a chat.
   const failedGet = activity && !mod.installed && mod.phase === "failed";
   const item = failedGet && mod.installChat ? { ...mod, installChat: false } : mod;

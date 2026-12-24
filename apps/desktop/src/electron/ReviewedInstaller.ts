@@ -68,12 +68,17 @@ function matchesUpdate(
   );
 }
 
+/** Only the user can fix this one, and its own text says how. */
+const needsUser = (error: unknown): error is Error =>
+  error instanceof Error && error.name === "EditorPrerequisiteError";
+
 function canExplain(error: unknown, allowSetup = false) {
   if (!(error instanceof Error)) return false;
   for (let depth = 0; depth < 5 && error instanceof Error; depth++) {
     if (
       ("code" in error && (!allowSetup || error.code !== "ENOENT")) ||
       error.name === "AbortError" ||
+      needsUser(error) ||
       /permission|not allowed|denied|cancel|abort|network|disk|free space|memory|EACCES|EPERM|ENOSPC/i.test(
         error.message,
       ) ||
@@ -564,7 +569,10 @@ export function createReviewedInstaller(driver: {
                   : conflict
                     ? { conflicts: culprit ? [culprit] : batch.ids }
                     : {}),
-                error: !agent && error instanceof Error ? error.message : "Installation failed.",
+                error:
+                  (!agent && error instanceof Error) || needsUser(error)
+                    ? error.message
+                    : "Installation failed.",
               },
         );
       }

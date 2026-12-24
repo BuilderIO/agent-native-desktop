@@ -192,7 +192,7 @@ const chatRepairMessages: Partial<Record<RepairFailure, string>> = {
 export function modFailureMessage(
   kind: ModJobFailureKind | undefined,
   detail?: string,
-  options?: { hasChat?: boolean; cause?: ReviewedFailure["cause"] | undefined },
+  options?: { hasChat?: boolean },
 ) {
   const hasChat = options?.hasChat === true;
   if (kind && kind !== "unknown") {
@@ -200,11 +200,11 @@ export function modFailureMessage(
   }
   const repair = repairKinds.find((key) => repairErrors[key] === detail);
   if (repair) return (hasChat && chatRepairMessages[repair]) || repairMessages[repair];
-  if (options?.cause === "tool-missing")
-    return msg("Couldn’t set up the build tools. Check your connection and try again.");
   switch (detail) {
     case "The install stopped before any changes were applied.":
       return msg("The install stopped before any changes were applied.");
+    case "This needs Apple’s developer tools.":
+      return msg("This needs Apple’s developer tools. Try again to install them.");
     case "Build failed":
       return msg("Build failed");
     case "Free space and retry.":

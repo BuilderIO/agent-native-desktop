@@ -72,6 +72,8 @@ export interface RustTrunkEditorSourceSpec {
   readonly build?: "xtask-web";
   readonly wasmBindgen: "0.2.129" | "0.2.130";
   readonly minRustMinor: number;
+  /** Its build scripts link Apple's frameworks or compile C++, which the bundled linker cannot. */
+  readonly needsAppleTools?: true;
   readonly fontsSource: string;
   readonly fontsRevision: string;
   readonly canvasId: string;
@@ -591,6 +593,7 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
     cargoProfile: "release",
     wasmBindgen: "0.2.129",
     minRustMinor: 95,
+    needsAppleTools: true,
     fontsSource: "https://github.com/storytold/craft-fonts",
     fontsRevision: "b076417b5880bd4154bd22f00695b1d28c6bea83",
     canvasId: "pdfcraft",
@@ -643,6 +646,7 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
     cargoProfile: "release",
     wasmBindgen: "0.2.129",
     minRustMinor: 95,
+    needsAppleTools: true,
     fontsSource: "https://github.com/storytold/craft-fonts",
     fontsRevision: "b076417b5880bd4154bd22f00695b1d28c6bea83",
     canvasId: "wordcraft_canvas",
@@ -794,6 +798,7 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
     cargoProfile: "release",
     wasmBindgen: "0.2.129",
     minRustMinor: 95,
+    needsAppleTools: true,
     fontsSource: "https://github.com/storytold/craft-fonts",
     fontsRevision: "b076417b5880bd4154bd22f00695b1d28c6bea83",
     canvasId: "effectcraft_canvas",
@@ -990,6 +995,7 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
     cargoProfile: "wasm-release",
     wasmBindgen: "0.2.129",
     minRustMinor: 95,
+    needsAppleTools: true,
     fontsSource: "https://github.com/storytold/craft-fonts",
     fontsRevision: "aced4137c022f1f587624d48e81ec77e1914a9cc",
     canvasId: "texturecraft_canvas",

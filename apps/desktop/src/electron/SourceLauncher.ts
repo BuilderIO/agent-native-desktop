@@ -65,7 +65,12 @@ import {
   NATIVE_EXTERNAL_APP_MANIFESTS,
 } from "./NativeExternalApp.ts";
 import { createNativeAppReload, type NativeReloadAdapter } from "./NativeAppReload.ts";
-import { createEditorBuildTools, EditorPrerequisiteError } from "./EditorBuildTools.ts";
+import { installAppleTools } from "./AppleTools.ts";
+import {
+  appleToolsNeeded,
+  createEditorBuildTools,
+  EditorPrerequisiteError,
+} from "./EditorBuildTools.ts";
 import { createCliApps } from "./CliApps.ts";
 import { createAppUsage } from "./AppUsage.ts";
 import { checkListing, createGitHubApps } from "./GitHubApps.ts";
@@ -311,6 +316,40 @@ async function confirmEditorSetup(
     cancelId: 1,
   };
   return showSetupDialog(options, owner, signal);
+}
+
+/** Settles before any download, so macOS never opens its own install prompt during a build. */
+async function appleToolsReady(
+  appId: string,
+  owner: Electron.WebContents | undefined,
+  signal: AbortSignal,
+) {
+  const spec = editorSourceById(appId);
+  if (process.platform !== "darwin" || spec?.kind !== "rust-trunk" || !spec.needsAppleTools)
+    return true;
+  const { m } = await import("../i18n/messages.ts");
+  return installAppleTools(
+    async () =>
+      !!owner &&
+      showSetupDialog(
+        {
+          type: "question",
+          message: m(msg`${{ name: spec.name }} needs Apple’s developer tools`),
+          detail: m(
+            msg(
+              "They’re free, and Apple’s installer downloads them. Setup continues by itself when they’re ready.",
+            ),
+          ),
+          buttons: [m(msg("Open Apple’s installer")), m(msg("Cancel"))],
+          defaultId: 0,
+          cancelId: 1,
+        },
+        owner,
+        signal,
+      ),
+    process.env,
+    signal,
+  );
 }
 
 export function resolveBundledEditorDir(
@@ -1434,6 +1473,11 @@ export function createSourceLauncher(
     }
     const spec = editorSourceById(appId);
     if (!spec) throw new Error("Unknown editor.");
+    // Apple's installer can take many minutes. Wait here so that other apps' setups don't.
+    const owner = gets.ownerOf(appId) ?? requesters.get(appId) ?? shellWindow;
+    if (!(await appleToolsReady(appId, owner, signal)))
+      throw new EditorPrerequisiteError(appleToolsNeeded);
+    signal.throwIfAborted();
     // Editor toolchains share a cache. Source downloads are independent.
     const setup = new Promise<void>((resolve, reject) => {
       if (signal.aborted) {
@@ -3198,6 +3242,10 @@ export function createSourceLauncher(
         const setup = new AbortController();
         const signal = cancel ? AbortSignal.any([cancel, setup.signal]) : setup.signal;
         try {
+          // The abort lets the store's Cancel close this question, like the one below.
+          approvals.set(id!, setup);
+          if (!background && !(await appleToolsReady(id!, owner ?? shellWindow, signal)))
+            return "cancelled";
           await editorEditions.ensureTools(
             id!,
             async (plan) => {

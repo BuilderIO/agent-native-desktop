@@ -114,15 +114,20 @@ export const linkerRelease = {
     ? "f76ad95c3f2ba6c8fd2ae0337bfb0fedd27e1223183597cfa0ddc517db1d5b20"
     : "c65cd34917923f575448cc0603dd7c2326da0af0e5c323043d090662dcdf351c",
 };
-// Zig has no -exported_symbols_list, which Rust passes when it links a proc macro.
-const linkerLauncher =
+// Zig has no -exported_symbols_list, which Rust passes when it links a proc macro. Drop it with
+// its path, in the forms that Rust and Clang use, and pass on everything else unchanged.
+export const linkerLauncher =
   `#!/bin/sh
-skip=
+next=
 for arg do
   shift
-  case $skip$arg in
-    -Wl,-exported_symbols_list) skip=1 ;;
-    1*) skip= ;;
+  case "$next:$arg" in
+    :-Wl,-exported_symbols_list | linker:-exported_symbols_list) next=path ;;
+    :-Wl,-exported_symbols_list,*) ;;
+    path:-Xlinker) ;;
+    path:*) next= ;;
+    :-Xlinker) next=linker ;;
+    linker:*) set -- "$@" -Xlinker "$arg"; next= ;;
     *) set -- "$@" "$arg" ;;
   esac
 done
@@ -140,6 +145,18 @@ export async function managedLinker(directory: string, signal?: AbortSignal) {
     // Without it rustc runs Apple's xcrun shim, which opens the same install prompt.
     SDKROOT: NodePath.join(directory, "lib/libc/darwin"),
   };
+}
+
+let placing: Promise<unknown> = Promise.resolve();
+/** Two apps can set up at once. Keep a working copy, because the other build may be using it. */
+export function placeTool(out: string, destination: string, valid: () => Promise<unknown>) {
+  const placed = placing.then(async () => {
+    if (await valid().catch(() => false)) return;
+    await NodeFSP.rm(destination, { recursive: true, force: true });
+    await NodeFSP.rename(out, destination);
+  });
+  placing = placed.catch(() => undefined);
+  return placed;
 }
 
 export async function installRuntime(
@@ -172,8 +189,9 @@ export async function installRuntime(
       }
     }
     signal.throwIfAborted();
-    await NodeFSP.rm(destination, { recursive: true, force: true });
-    await NodeFSP.rename(out, destination);
+    await placeTool(out, destination, async () =>
+      release === linkerRelease ? managedLinker(destination) : false,
+    );
   } finally {
     await NodeFSP.rm(stage, { recursive: true, force: true });
   }
