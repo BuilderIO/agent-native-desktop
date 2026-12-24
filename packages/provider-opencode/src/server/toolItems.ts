@@ -52,19 +52,20 @@ export const OPENCODE_T3_MCP_SERVER = "t3-code";
 /** OpenCode names a tool `<server>_<tool>`. */
 export const OPENCODE_T3_TOOL_PREFIX = `${OPENCODE_T3_MCP_SERVER}_`;
 
+/**
+ * `ownTool` is the tool's name without its server, only when Agent-Native's server clearly owns
+ * it. Another server's tool can have the same full name, so it never gets our words.
+ */
 export function openCodePermissionPrompt(
   action: string,
   patterns: readonly string[],
+  ownTool: string | undefined,
   summary?: string,
 ) {
   if (patterns.length === 1 && patterns[0] === "*") {
-    if (summary !== undefined) return summary;
-    if (/(?:^|_)agent_native_app_call$/.test(action)) return "Use a connected app";
+    if (ownTool === undefined) return action;
     // OpenCode can ask before it reports what the call names.
-    const question = action.startsWith(OPENCODE_T3_TOOL_PREFIX)
-      ? ownToolQuestion(action.slice(OPENCODE_T3_TOOL_PREFIX.length))
-      : undefined;
-    if (question !== undefined) return question;
+    return summary ?? ownToolQuestion(ownTool) ?? action;
   }
   return patterns.length === 0 ? action : patterns.join("\n");
 }

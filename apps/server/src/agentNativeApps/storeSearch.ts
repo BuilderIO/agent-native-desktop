@@ -3,7 +3,7 @@ import {
   guestModListings,
   nativeToolListings,
 } from "@t3tools/shared/storeModListings";
-import { appToolQuestion } from "@t3tools/shared/appActionApproval";
+import { appToolQuestion, questionDetails } from "@t3tools/shared/appActionApproval";
 import * as DateTime from "effect/DateTime";
 import { firstPartyAppName, T3_APP_ID, T3_APP_NAME } from "@agent-native/shell/appNames";
 import { DESKTOP_WORKSPACES, GUEST_STARTER_APPS } from "@agent-native/shell/appProfile";
@@ -114,7 +114,9 @@ const PUBLISH_TOOLS = new Set(["app_open_publish_mod", "app_open_publish_app"]);
  * which clients keep behind Show details. Undefined for any other tool.
  */
 export function describeStoreCall(tool: string, input: unknown): string | undefined {
-  if (typeof input !== "object" || input === null) return undefined;
+  // The adapter names a connected app's call itself and leaves out its private arguments.
+  if (typeof input !== "object" || input === null || tool === "agent_native_app_call")
+    return undefined;
   const { appId, app = appId, action, mods } = input as Record<string, unknown>;
   const appName =
     typeof app === "string"
@@ -145,10 +147,10 @@ export function describeStoreCall(tool: string, input: unknown): string | undefi
     summary =
       tool === "app_install_mod" ? `Install ${list} in ${target}` : `Remove ${list} from ${target}`;
   } else {
-    summary = appToolQuestion(tool, appName);
+    summary = appToolQuestion(tool, appName, input);
   }
   if (summary === undefined || PUBLISH_TOOLS.has(tool)) return summary;
-  return `${summary}\n\n${JSON.stringify(input).slice(0, 4_000)}`;
+  return `${summary}\n\n${questionDetails(input)}`;
 }
 
 interface GitHubSearchResponse {

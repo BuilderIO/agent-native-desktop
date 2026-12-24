@@ -754,24 +754,14 @@ const pluralize = (count: number, singular: string, plural = `${singular}s`) =>
 function summarizeCanvasShapeCounts(elements: ReadonlyArray<unknown>): string {
   const counts = new Map<string, number>();
   let frames = 0;
-  const frameNames: string[] = [];
-  const itemNames: string[] = [];
   for (const item of elements) {
     if (typeof item !== "object" || item === null) continue;
     const record = item as Record<string, unknown>;
     const type = typeof record.type === "string" ? record.type.toLowerCase() : "";
-    const label =
-      typeof record.name === "string" && record.name.trim()
-        ? shortText(record.name, 40)
-        : typeof record.text === "string" && record.text.trim()
-          ? shortText(record.text, 40)
-          : "";
     if (type === "frame") {
       frames++;
-      if (label && frameNames.length < 3 && !frameNames.includes(label)) frameNames.push(label);
       continue;
     }
-    if (label && itemNames.length < 3 && !itemNames.includes(label)) itemNames.push(label);
     const kind =
       type === "ellipse" && record.width !== undefined && record.width === record.height
         ? "circle"
@@ -789,14 +779,12 @@ function summarizeCanvasShapeCounts(elements: ReadonlyArray<unknown>): string {
     kind === "text" ? pluralize(count, "text item") : pluralize(count, kind),
   );
   if (frames > 0) {
-    const names = frameNames.length ? ` (${frameNames.join(", ")})` : "";
     const withShapes = shapeParts.length ? ` with ${shapeParts.join(", ")}` : "";
-    return `Create ${pluralize(frames, "frame")}${names}${withShapes} in the open app.`;
+    return `Create ${pluralize(frames, "frame")}${withShapes} in the open app.`;
   }
   const total = Array.from(counts.values()).reduce((sum, n) => sum + n, 0);
   const breakdown = shapeParts.length ? ` (${shapeParts.join(", ")})` : "";
-  const sample = itemNames.length ? `: ${itemNames.join(", ")}` : "";
-  return `Add ${pluralize(total || elements.length, "editable object")}${breakdown} to the canvas${sample}.`;
+  return `Add ${pluralize(total || elements.length, "editable object")}${breakdown} to the canvas.`;
 }
 
 export function summarizeAgentNativeToolCall(toolName: string, input: unknown): string | null {
@@ -815,8 +803,7 @@ export function summarizeAgentNativeToolCall(toolName: string, input: unknown): 
     }
     case "agent_native_edit_selection": {
       const changes: string[] = [];
-      if (typeof record.name === "string" && record.name.trim())
-        changes.push(`rename to "${shortText(record.name, 50)}"`);
+      if (typeof record.name === "string" && record.name.trim()) changes.push("rename");
       if (typeof record.fill === "string" && record.fill.trim())
         changes.push(`fill ${shortText(record.fill, 30)}`);
       if (typeof record.opacity === "number" && Number.isFinite(record.opacity))
@@ -843,6 +830,8 @@ export function summarizeAgentNativeToolCall(toolName: string, input: unknown): 
     }
     case "agent_native_app_open": {
       const described = describeAppTool("agent_native_app_open", record, undefined, "running");
+      if (described && (typeof record.type === "string" || typeof record.click === "string"))
+        return `${appOpenQuestion(described.appName, record)}.`;
       return described?.title ?? "Open an app.";
     }
     case "agent_native_app_pin_to_dock":
@@ -869,11 +858,8 @@ export function summarizeAgentNativeToolCall(toolName: string, input: unknown): 
     }
     case "agent_native_app_verify_import":
       return "Verify the imported local app preview.";
-    case "agent_native_app_open_recent": {
-      const query =
-        typeof record.query === "string" && record.query.trim() ? shortText(record.query, 60) : "";
-      return query ? `Open recent item "${query}".` : "Open a recent item.";
-    }
+    case "agent_native_app_open_recent":
+      return "Open a recent item.";
     case "agent_native_manage_app": {
       if (record.target === "personal") {
         const app = typeof record.app === "string" ? shortText(record.app, 80) : "the app";
@@ -937,9 +923,23 @@ export function summarizeAgentNativeToolCall(toolName: string, input: unknown): 
 const about = (sentence: (app: string) => string, unnamed: string) => (app: string | undefined) =>
   app === undefined ? unnamed : sentence(app);
 
-const APP_TOOL_QUESTIONS = new Map<string, (app: string | undefined) => string>([
+/** This tool can also click, and replace the text in a field or draft. That must never read as Open. */
+function appOpenQuestion(app: string | undefined, input: unknown) {
+  if (typeof input !== "object" || input === null)
+    return app === undefined ? "Open an app, or type in it" : `Open ${app}, or type in it`;
+  const { click, type } = input as Record<string, unknown>;
+  const target = app ?? "an app";
+  if (typeof type === "string")
+    return typeof click === "string"
+      ? `Click in ${target} and replace the text there`
+      : `Replace the text in the open field in ${target}`;
+  return typeof click === "string" ? `Click in ${target}` : `Open ${target}`;
+}
+
+const APP_TOOL_QUESTIONS = new Map<string, (app: string | undefined, input?: unknown) => string>([
+  ["agent_native_app_call", () => "Use a connected app"],
   ["agent_native_app_get", about((app) => `Get or open ${app}`, "Get or open an app")],
-  ["agent_native_app_open", about((app) => `Open ${app}`, "Open an app")],
+  ["agent_native_app_open", appOpenQuestion],
   [
     "agent_native_app_pin_to_dock",
     about((app) => `Pin ${app} to the Dock`, "Pin an app to the Dock"),
@@ -1019,20 +1019,39 @@ const APP_TOOL_QUESTIONS = new Map<string, (app: string | undefined) => string>(
 ]);
 
 /** What a question about one of our app tools says. `app` is its display name, if known. */
-export function appToolQuestion(tool: string, app: string | undefined): string | undefined {
-  return APP_TOOL_QUESTIONS.get(tool)?.(app);
+export function appToolQuestion(
+  tool: string,
+  app: string | undefined,
+  input?: unknown,
+): string | undefined {
+  return APP_TOOL_QUESTIONS.get(tool)?.(app, input);
+}
+
+const MAX_DETAIL_TEXT = 500;
+const MAX_DETAILS = 4_000;
+
+/** The call's arguments, for Show details only. Long text is shortened and says so. */
+export function questionDetails(input: unknown): string {
+  const details =
+    JSON.stringify(input, (_key, value: unknown) =>
+      typeof value === "string" && value.length > MAX_DETAIL_TEXT
+        ? `${value.slice(0, MAX_DETAIL_TEXT)}… (${value.length - MAX_DETAIL_TEXT} more characters)`
+        : value,
+    ) ?? "";
+  return details.length > MAX_DETAILS ? `${details.slice(0, MAX_DETAILS)}…` : details;
 }
 
 /**
  * What a question about any of our own tools says when nothing names its app or mod. `tool` has no
- * server prefix. It never quotes a message or another long argument.
+ * server prefix. It never quotes what someone wrote; an edit's arguments go behind Show details.
  */
 export function ownToolQuestion(tool: string, input?: unknown): string | undefined {
-  return (
-    appToolQuestion(tool, undefined) ??
-    summarizeAgentNativeToolCall(tool, input) ??
-    resolveT3McpToolPresentation(tool, input)?.displayName
-  );
+  const named = appToolQuestion(tool, undefined, input);
+  if (named !== undefined) return named;
+  const summary = summarizeAgentNativeToolCall(tool, input);
+  if (summary === null) return resolveT3McpToolPresentation(tool, input)?.displayName;
+  const details = typeof input === "object" && input !== null ? questionDetails(input) : "{}";
+  return details === "{}" ? summary : `${summary}\n\n${details}`;
 }
 
 export interface ApprovalSummaryDetail {

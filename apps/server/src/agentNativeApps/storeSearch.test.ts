@@ -146,6 +146,11 @@ describe("store search", () => {
     expect(summary("custom_app_revert", { appId: "photocraft" })).toBe(
       "Delete your version of PhotoCraft and its unsaved changes",
     );
+    expect(summary("agent_native_app_open", { app: "photocraft" })).toBe("Open PhotoCraft");
+    expect(summary("agent_native_app_open", { app: "photocraft", type: "New words" })).toBe(
+      "Replace the text in the open field in PhotoCraft",
+    );
+    expect(describeStoreCall("agent_native_app_call", { app: "mail" })).toBeUndefined();
     // The confirmation from Desktop's button never shows.
     expect(
       describeStoreCall("app_open_publish_mod", { app: "photocraft", confirmation: "one-time" }),

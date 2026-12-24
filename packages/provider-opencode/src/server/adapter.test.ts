@@ -2866,7 +2866,17 @@ it.layer(testLayer)("OpenCodeAdapter", (it) => {
           method: "message.part.delta",
           payload: { type: "message.part.delta", properties: { delta: secret } },
         });
-        assert.lengthOf(records, 1);
+        // What a question may show under Show details still stays out of the log.
+        yield* log({
+          direction: "incoming",
+          messageKind: "notification",
+          method: "message.part.updated",
+          payload: {
+            type: "message.part.updated",
+            properties: { part: { state: { input: { app: "mail", type: secret } } } },
+          },
+        });
+        assert.lengthOf(records, 2);
         const serialized = encodeJson(records);
         assert.notInclude(serialized, secret);
         for (const exp of [
@@ -3286,7 +3296,10 @@ describe("OpenCodeAdapterV2 fork behavior", () => {
 
   it.effect("renders app call details on matching OpenCode approval requests", () =>
     Effect.gen(function* () {
-      const { harness, thread, push } = yield* openHarness({ suffix: "app-approval" });
+      const { harness, thread, push } = yield* openHarness({
+        suffix: "app-approval",
+        sdk: { mcp: { status: async () => ok({ "t3-code": {} }) } },
+      });
       const turn = yield* thread.startTurn("Check my calendar");
       const appCall = "t3-code_agent_native_app_call";
       yield* push(
@@ -3652,7 +3665,12 @@ describe("OpenCodeAdapterV2 fork behavior", () => {
       yield* setUserTools(ThreadId.make("thread-opencode-own-tool-questions"), {});
       const { harness, thread, push } = yield* openHarness({
         suffix: "own-tool-questions",
-        sdk: { mcp: { add: async () => ok({ "t3-code": { status: "connected" } }) } },
+        sdk: {
+          mcp: {
+            add: async () => ok({ "t3-code": { status: "connected" } }),
+            status: async () => ok({ "t3-code": {}, docs: {} }),
+          },
+        },
       });
       yield* thread.startTurn("Tidy up");
       const remove = "t3-code_app_remove_mod";
@@ -3676,9 +3694,50 @@ describe("OpenCodeAdapterV2 fork behavior", () => {
             : [],
         );
       // Another server's tool never borrows our words.
-      assert.deepEqual([...new Set(prompts)], ["Remove a mod", "Send to a T3 thread", "*"]);
+      assert.deepEqual(
+        [...new Set(prompts)],
+        ["Remove a mod", "Send to a T3 thread", "docs_app_remove_mod"],
+      );
     }).pipe(Effect.scoped, Effect.provide(testLayer)),
   );
+
+  // Server "t3-code_app" with the tool "remove_mod" has the same full name as our own tool.
+  for (const [name, status] of [
+    ["another server could own it", async () => ok({ "t3-code": {}, "t3-code_app": {} })],
+    ["the servers are unknown", async () => Promise.reject(new Error("unavailable"))],
+  ] as const)
+    it.effect(`shows the plain tool name when ${name}`, () =>
+      Effect.gen(function* () {
+        const suffix = `unclear-owner-${name.split(" ")[0]}`;
+        yield* setUserTools(ThreadId.make(`thread-opencode-${suffix}`), {});
+        const { harness, thread, push } = yield* openHarness({
+          suffix,
+          sdk: {
+            mcp: { add: async () => ok({ "t3-code": { status: "connected" } }), status },
+          },
+        });
+        yield* thread.startTurn("Tidy up");
+        const remove = "t3-code_app_remove_mod";
+        const call = "t3-code_agent_native_app_call";
+        yield* push(
+          installPart("remove", remove, null),
+          askTool("remove", remove),
+          installPart("remove", remove, { app: "photocraft", mods: ["one"] }),
+          installPart("call", call, { app: "mail", tool: "send-email" }),
+          askTool("call", call),
+          ev.compacted(),
+        );
+        yield* harness.awaitEventOf("turn_item.updated", (e) => e.turnItem.type === "compaction");
+        const prompts = harness
+          .events()
+          .flatMap((event) =>
+            event.type === "turn_item.updated" && event.turnItem.type === "approval_request"
+              ? [event.turnItem.prompt]
+              : [],
+          );
+        assert.deepEqual([...new Set(prompts)], [remove, call]);
+      }).pipe(Effect.scoped, Effect.provide(testLayer)),
+    );
 
   it.effect("never answers an early question after the person did or stopped the chat", () =>
     Effect.gen(function* () {
