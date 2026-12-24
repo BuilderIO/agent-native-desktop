@@ -824,6 +824,7 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
     cargoProfile: "release",
     wasmBindgen: "0.2.129",
     minRustMinor: 95,
+    needsAppleTools: true,
     fontsSource: "https://github.com/storytold/craft-fonts",
     fontsRevision: "b076417b5880bd4154bd22f00695b1d28c6bea83",
     canvasId: "gridcraft_canvas",

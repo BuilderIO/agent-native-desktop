@@ -3248,7 +3248,9 @@ export function createSourceLauncher(
         try {
           // The abort lets the store's Cancel close this question, like the one below.
           approvals.set(id!, setup);
-          if (!background && !(await appleToolsReady(id!, owner ?? shellWindow, signal)))
+          // A background check never opens a question. Its setup stops with the same text instead.
+          const quiet = background && (action === "editorReview" || action === "editorPreview");
+          if (!quiet && !(await appleToolsReady(id!, owner ?? shellWindow, signal)))
             return "cancelled";
           await editorEditions.ensureTools(
             id!,

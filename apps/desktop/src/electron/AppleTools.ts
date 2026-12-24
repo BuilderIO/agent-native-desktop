@@ -5,7 +5,12 @@ import * as NodeTimersPromises from "node:timers/promises";
 import * as NodeUtil from "node:util";
 
 const execFile = NodeUtil.promisify(NodeChildProcess.execFile);
-const run = (file: string, args: string[], env: NodeJS.ProcessEnv, signal?: AbortSignal) =>
+const run = (
+  file: string,
+  args: string[],
+  env: NodeJS.ProcessEnv,
+  signal?: AbortSignal,
+): Promise<{ stdout: string }> =>
   execFile(file, args, { timeout: 4_000, env, ...(signal && { signal }) });
 
 /**

@@ -214,9 +214,14 @@ export async function installRuntime(
       }
     }
     signal.throwIfAborted();
-    await placeTool(out, destination, async () =>
-      release === linkerRelease ? managedLinker(destination) : false,
-    );
+    await placeTool(out, destination, async () => {
+      if (release === linkerRelease) return managedLinker(destination);
+      await verifyTool(NodePath.join(destination, "bin/node"), nodeWithNpm.executable);
+      // Both are links, so this also finds an incomplete npm folder.
+      for (const name of ["npm", "npx"])
+        await NodeFSP.access(NodePath.join(destination, "bin", name));
+      return true;
+    });
   } finally {
     await NodeFSP.rm(stage, { recursive: true, force: true });
   }

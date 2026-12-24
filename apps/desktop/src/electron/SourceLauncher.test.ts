@@ -108,6 +108,11 @@ const desktop = vi.hoisted(() => ({
   preview: vi.fn(async () => "candidate"),
   save: vi.fn(async () => {}),
 }));
+const appleTools = vi.hoisted(() => ({ present: true }));
+vi.mock("./AppleTools.ts", () => ({
+  hasAppleTools: async () => appleTools.present,
+  installAppleTools: async (ask: () => Promise<boolean>) => appleTools.present || ask(),
+}));
 vi.mock("electron", () => ({
   dialog: desktop,
   shell: { openPath: desktop.openPath },
@@ -1810,7 +1815,7 @@ it.each([
 
 describe("progress of a reviewed Get", () => {
   const apps = ["figcraft", "pdfcraft"] as const;
-  async function standIn() {
+  async function standIn(realSetup = false) {
     const emit = (app: string, stage: "downloading" | "building" | null) =>
       editorHooks.options!.onStage!(app, stage, 1);
     const gates = new Map(apps.map((app) => [app, Promise.withResolvers<void>()]));
@@ -1822,7 +1827,7 @@ describe("progress of a reviewed Get", () => {
           ? ({ text: "patch " + id, drift: false, installed: false, prepared: false } as never)
           : undefined,
       ensureReviewed: async () => {},
-      ensureTools: async () => {},
+      ensureTools: realSetup ? editions.ensureTools : async () => {},
       prepare: (async (id: string) => {
         emit(id, "downloading");
         await gates.get(id as (typeof apps)[number])!.promise;
@@ -1876,6 +1881,59 @@ describe("progress of a reviewed Get", () => {
       ["figcraft", "building"],
       ["figcraft", null],
     ]);
+  });
+
+  it.each([false, true])(
+    "asks for Apple's tools before a Get downloads anything and says why it stopped (agent=%s)",
+    async (authorized) => {
+      using _platform = vi.spyOn(HostProcess.Platform, "defaultValue").mockReturnValue("darwin");
+      await using stand = await standIn();
+      const { app } = stand;
+      const owner = windowOwner();
+      const key = await ids(app, owner);
+      appleTools.present = false;
+      desktop.showMessageBox.mockClear().mockResolvedValueOnce({ response: 1 });
+      try {
+        await app.handle(
+          { action: "reviewedInstall", ids: [key.pdfcraft!], authorized } as never,
+          owner,
+        );
+        await vi.waitFor(async () => {
+          const list = (await app.handle({ action: "reviewedList" } as never, owner)) as {
+            reviewedStatus: { items: { id: string }[] };
+          };
+          expect(list.reviewedStatus.items.find((row) => row.id === key.pdfcraft)).toMatchObject({
+            phase: "failed",
+            error: "This needs Apple’s developer tools.",
+          });
+        });
+        expect(desktop.showMessageBox).toHaveBeenCalledOnce();
+        expect(stagesOf(owner)).toEqual([]);
+      } finally {
+        appleTools.present = true;
+      }
+    },
+  );
+
+  it("asks for Apple's tools in the background, but only names them in a background check", async () => {
+    using _platform = vi.spyOn(HostProcess.Platform, "defaultValue").mockReturnValue("darwin");
+    await using stand = await standIn(true);
+    const owner = windowOwner();
+    const run = (request: object) =>
+      stand.app.handle({ ...request, id: "pdfcraft", background: true } as never, owner);
+    appleTools.present = false;
+    desktop.showMessageBox.mockClear().mockResolvedValueOnce({ response: 1 });
+    try {
+      expect(await run({ action: "editorPrepare" })).toMatchObject({ setupIssue: "cancelled" });
+      expect(desktop.showMessageBox).toHaveBeenCalledOnce();
+      expect(await run({ action: "editorPreview", reviewedPatch: "patch" })).toMatchObject({
+        setupIssue: "failed",
+        setupError: "This needs Apple’s developer tools.",
+      });
+      expect(desktop.showMessageBox).toHaveBeenCalledOnce();
+    } finally {
+      appleTools.present = true;
+    }
   });
 
   it("sends each window only the progress of the app it asked for", async () => {
