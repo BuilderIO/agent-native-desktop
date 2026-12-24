@@ -198,7 +198,9 @@ export function createReviewedInstaller(driver: {
                 saved.attemptId &&
                 saved.phase === "failed" &&
                 saved.diagnosis &&
-                (saved.failure?.kind === "conflict" || saved.failure?.kind === "unknown") && {
+                // An older version could leave a conflict waiting for an agent. Only keep its chat.
+                (saved.failure?.kind === "unknown" ||
+                  (saved.failure?.kind === "conflict" && saved.diagnosis !== "pending")) && {
                   diagnosis: saved.diagnosis,
                 }),
               phase: "failed",
@@ -506,8 +508,8 @@ export function createReviewedInstaller(driver: {
       const diagnose =
         uncommitted &&
         (operation === "install" || operation === "update") &&
-        ((operation === "update" && failure.kind === "conflict") ||
-          (failure.kind === "unknown" && canExplain(error)));
+        failure.kind === "unknown" &&
+        canExplain(error);
       const culprit =
         conflict?.modId && batch.ids.includes(conflict.modId) ? conflict.modId : undefined;
       const handoff =

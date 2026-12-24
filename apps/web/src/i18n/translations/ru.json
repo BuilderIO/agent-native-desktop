@@ -26815,7 +26815,7 @@
   "ecba888d57fda8cb": "Этот мод изменился с тех пор, как вы открыли Приложения и моды. Снова откройте Приложения и моды и попробуйте ещё раз.",
   "6307641381e6fcd9": "This update would delete a file. Your current version was kept.",
   "8a3c00567aeb08f4": "This mod overlaps another one you installed. Retry to have an agent combine them.",
-  "70c659a7d46de8ad": "Неясно, какие строки добавил мод, а какие принадлежат вам, поэтому ничего не изменилось. Попросите помощи в чате или отмените свои правки в этом месте и повторите попытку.",
+  "001f46f101d0447c": "Неясно, какие строки добавил мод, а какие принадлежат вам, поэтому ничего не изменилось. Если эти строки меняет другой мод, сначала удалите его и повторите попытку. В противном случае отмените свои правки в этом месте или попросите помощи в чате.",
   "4425b2cdec63baa2": "This change could not be made safely reversible, so it was not installed.",
   "e7cd8f9fdd3ed5b4": "Your edits changed while this installed. Nothing was overwritten.",
   "d5adbf310bcd878b": "Your unsaved changes are in the way. Save or discard them, then try again.",

@@ -814,10 +814,12 @@ it.each(["team", "linked"])(
       await cold.rollback(app);
       expect(await NodeFSP.readFile(menu, "utf8")).toBe(kept);
     } else {
-      await cold.applyReviewed(app, { ...change, operation: "remove" });
-      expect(await NodeFSP.readFile(menu, "utf8")).toBe(combined.replace("Custom V1", "Default"));
-      await fixture.makeManager().applyReviewed(app, { ...change, operation: "undo" });
+      // The person changed this file too, and its lines aren't inside a block of their own.
+      await expect(
+        cold.applyReviewed(app, { ...change, operation: "remove" }),
+      ).rejects.toMatchObject({ unclearPlace: true });
       expect(await NodeFSP.readFile(menu, "utf8")).toBe(combined);
+      expect((await cold.batchPatch(app))?.installed).toBe(true);
     }
     expect(await cold.diff(app)).toBe("");
   },
@@ -5991,7 +5993,7 @@ describe.each(["batch", "sequential", "context", "update"])(
             const status = (await upgrade.handle("reviewedList")).reviewedStatus.items[0]!;
             expect(status).toMatchObject({
               canAdapt: true,
-              canDiagnose: true,
+              canDiagnose: false,
               failure: { kind: "conflict" },
             });
             expect(upgrade.canAdaptUpdate(row.id, status.attempt!.id, row)).toBe(true);
@@ -6023,15 +6025,18 @@ describe.each(["batch", "sequential", "context", "update"])(
                 candidate,
                 ...request,
               });
-              await mgr.adapt(app, {
-                action: "reviewedApply",
-                candidate,
-                expected: patch,
-                ...request,
-              });
-              expect((await mgr.batchPatch(app))?.replacement).toBeUndefined();
+              // The combined line belongs to both mods, so neither place is certain.
+              await expect(
+                mgr.adapt(app, {
+                  action: "reviewedApply",
+                  candidate,
+                  expected: patch,
+                  ...request,
+                }),
+              ).rejects.toMatchObject({ unclearPlace: true });
+              expect((await mgr.batchPatch(app))?.replacement?.patch).toBe(latest);
               expect(await NodeFSP.readFile(NodePath.join(cwd, file), "utf8")).toContain(
-                "Custom V1 + Tools",
+                "Custom V0 + Tools",
               );
             } finally {
               await NodeFSP.rm(candidate.workspace, { recursive: true, force: true });
@@ -6052,10 +6057,45 @@ describe.each(["batch", "sequential", "context", "update"])(
             patches: [item],
             signal: new AbortController().signal,
           });
-        await remove(a);
-        expect((await cold.batchPatch(app, digest))?.installed).toBe(true);
-        expect(await NodeFSP.readFile(NodePath.join(cwd, file), "utf8")).toContain("Tools");
+        // Both mods share one line. The one added last comes out first.
+        const files = async (folder: string) =>
+          Object.fromEntries(
+            await Promise.all(
+              (await NodeFSP.readdir(folder, { recursive: true, withFileTypes: true }))
+                .filter((item) => item.isFile() && !item.parentPath.includes("/.git"))
+                .map(async (item) => {
+                  const path = NodePath.join(item.parentPath, item.name);
+                  return [path, await NodeFSP.readFile(path, "utf8")] as const;
+                }),
+            ),
+          );
+        // Everything the person has: their source, the version that opens, and the mods in it.
+        const kept = async () => {
+          const { dir } = (await cold.activeDist(app))!;
+          return {
+            dir,
+            source: await files(cwd),
+            edition: await files(NodePath.dirname(dir)),
+            draft: await cold.diff(app),
+            installed: [
+              (await cold.batchPatch(app))?.installed,
+              (await cold.batchPatch(app, digest))?.installed,
+              (await cold.batchPatch(app, fixture.extra))?.installed,
+            ],
+          };
+        };
+        const before = await kept();
+        const line = classic + " + Tools";
+        expect(before.source[NodePath.join(cwd, file)]).toContain(line);
+        expect(before.edition[NodePath.join(before.dir, "figcraft-web.js")]).toContain(line);
+        expect(Object.keys(before.edition).join()).toContain("adapted.json");
+        expect(before.installed).toEqual([true, true, true]);
+        await expect(remove(a)).rejects.toMatchObject({ unclearPlace: true });
+        expect(await kept()).toEqual(before);
         await remove(b);
+        expect((await cold.batchPatch(app))?.installed).toBe(true);
+        expect(await NodeFSP.readFile(NodePath.join(cwd, file), "utf8")).toContain(classic);
+        await remove(a);
         expect(await NodeFSP.readFile(NodePath.join(cwd, file), "utf8")).toContain("Default");
         expect((await cold.batchPatch(app, fixture.extra))?.installed).toBe(true);
       } finally {

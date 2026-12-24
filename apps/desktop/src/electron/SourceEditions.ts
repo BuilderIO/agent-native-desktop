@@ -58,10 +58,26 @@ interface Edition {
   id: string;
   digest: string;
   sourceDigest?: string;
+  /** The IDs of its reviewed mods, in the order they were installed. */
+  order?: string[];
 }
 interface Checkout {
   id: string;
   revision: string;
+}
+
+const modId = (revision: string, patch: string) =>
+  "t3:" + NodeCrypto.hash("sha256", revision + patch);
+
+/** The lines a patch adds and removes, each with its file. */
+function editedLines(patch: string) {
+  let file = "";
+  const lines = new Set<string>();
+  for (const line of patch.split("\n")) {
+    if (line.startsWith("diff --git ")) file = line;
+    else if (/^[+-](?!\+\+ |-- )/.test(line)) lines.add(file + "\n" + line);
+  }
+  return lines;
 }
 
 interface State extends ReviewedState {
@@ -730,7 +746,10 @@ export function createSourceEditions(root: string, pin: string = t3Guest.revisio
     const adapted = state.saved
       ? await carryAdapted(await readAdapted(dir(state.saved)), active, before)
       : [];
-    const candidate = await active.build(before, personal ? undefined : latest, adapted);
+    const candidate: Edition = {
+      ...(await active.build(before, personal ? undefined : latest, adapted)),
+      ...(state.saved?.order && { order: state.saved.order }),
+    };
     try {
       if (applyWorkspace !== undefined) {
         await verify(candidate);
@@ -834,7 +853,7 @@ export function createSourceEditions(root: string, pin: string = t3Guest.revisio
     for (const text of patches) {
       if (Buffer.byteLength(text) > maxPatch || !validPatch(text)) continue;
       try {
-        const id = "t3:" + NodeCrypto.hash("sha256", pin + text);
+        const id = modId(pin, text);
         const receipt = adapted.find((mod) => mod.id === id);
         if (mismatch && !receipt) continue;
         const actual = receipt?.patch ?? text;
@@ -845,6 +864,29 @@ export function createSourceEditions(root: string, pin: string = t3Guest.revisio
       }
     }
     return installed;
+  }
+  // The catalog lists mods in its own order, and can be older than the saved version. Keep only
+  // the patches that are in it now, in the order they went in.
+  async function inInstallOrder(state: State, patches: readonly string[]) {
+    const receipts = await readAdapted(state.saved && dir(state.saved));
+    const order = state.saved?.order ?? [];
+    // Versions saved before the order was kept only have the history of their changes.
+    const past = (await history.list().catch(() => []))
+      .filter((entry) => entry.kind === "reviewed" && entry.base === state.active.revision)
+      .map((entry) => editedLines(entry.patch));
+    const place = (text: string) => {
+      const at = order.indexOf(modId(pin, text));
+      if (at >= 0) return past.length + at;
+      const lines = [...editedLines(text)];
+      return past.findLastIndex((entry) => lines.every((line) => entry.has(line)));
+    };
+    return (await installedPatches([...new Set(patches)]))
+      .map((text) => ({
+        at: place(text),
+        patch: receipts.find((mod) => mod.id === modId(pin, text))?.patch ?? text,
+      }))
+      .toSorted((a, b) => a.at - b.at)
+      .map(({ patch }) => patch);
   }
   async function teamUpdatePatch(input: string, team: TeamUpdate) {
     const revisions = createTeamRevisions(NodePath.join(root, "team-revisions.json"));
@@ -1008,11 +1050,24 @@ export function createSourceEditions(root: string, pin: string = t3Guest.revisio
     const repo = checkout(state.active);
     await verify(state.saved);
     const resolved = adaptedChange(stored, change, addition);
+    if (change.installed) resolved.change.installed = await inInstallOrder(state, change.installed);
+    const ids = change.patches.map((item) => item.id);
+    const before = state.saved?.order ?? [];
+    const order =
+      change.operation === "update"
+        ? before.map((item) =>
+            item === ids[0] ? (change.patches[0]?.replacement?.id ?? item) : item,
+          )
+        : before.filter((item) => !ids.includes(item));
+    if (change.operation === "install") order.push(...(change.combinedIds ?? ids));
     checkpointTitle = reviewedTitle(change);
     await commitReviewed<Edition, State>(state, repo, resolved.change, {
       verify,
       publish,
-      build: (tree, delta) => repo.build(tree, delta, resolved.mods),
+      build: async (tree, delta) => ({
+        ...(await repo.build(tree, delta, resolved.mods)),
+        order: [...new Set(order)],
+      }),
       retire: (edition) => NodeFSP.rm(dir(edition), { recursive: true, force: true }),
     });
     const installed = (await read()).saved;

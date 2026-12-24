@@ -25331,7 +25331,7 @@
   "ecba888d57fda8cb": "Este mod cambió desde que abriste Apps y mods. Vuelve a abrir Apps y mods e inténtalo de nuevo.",
   "6307641381e6fcd9": "This update would delete a file. Your current version was kept.",
   "8a3c00567aeb08f4": "This mod overlaps another one you installed. Retry to have an agent combine them.",
-  "70c659a7d46de8ad": "No está claro qué líneas añadió el mod y cuáles son tuyas, así que no se cambió nada. Pide ayuda en el chat o deshaz tus cambios en esa zona y vuelve a intentarlo.",
+  "001f46f101d0447c": "No está claro qué líneas añadió el mod y cuáles son tuyas, así que no se cambió nada. Si otro mod cambia estas líneas, quita primero ese mod y vuelve a intentarlo. Si no, deshaz tus cambios en esa zona o pide ayuda en el chat.",
   "4425b2cdec63baa2": "This change could not be made safely reversible, so it was not installed.",
   "e7cd8f9fdd3ed5b4": "Your edits changed while this installed. Nothing was overwritten.",
   "d5adbf310bcd878b": "Your unsaved changes are in the way. Save or discard them, then try again.",

@@ -24301,7 +24301,7 @@
   "ecba888d57fda8cb": "アプリとModを開いてからこのModが変更されています。アプリとModを開き直して、もう一度お試しください。",
   "6307641381e6fcd9": "This update would delete a file. Your current version was kept.",
   "8a3c00567aeb08f4": "This mod overlaps another one you installed. Retry to have an agent combine them.",
-  "70c659a7d46de8ad": "Mod が追加した行とあなたが追加した行を区別できないため、何も変更しませんでした。チャットでサポートを求めるか、該当箇所の編集を元に戻してから、もう一度お試しください。",
+  "001f46f101d0447c": "Mod が追加した行とあなたが追加した行を区別できないため、何も変更しませんでした。別の Mod がこれらの行を変更している場合は、先にその Mod を削除してから、もう一度お試しください。そうでない場合は、該当箇所の編集を元に戻すか、チャットでサポートを求めてください。",
   "4425b2cdec63baa2": "This change could not be made safely reversible, so it was not installed.",
   "e7cd8f9fdd3ed5b4": "Your edits changed while this installed. Nothing was overwritten.",
   "d5adbf310bcd878b": "Your unsaved changes are in the way. Save or discard them, then try again.",

@@ -23775,7 +23775,7 @@
   "ecba888d57fda8cb": "自你打开应用和模组后，这个模组已发生变化。请重新打开应用和模组，然后重试。",
   "6307641381e6fcd9": "This update would delete a file. Your current version was kept.",
   "8a3c00567aeb08f4": "This mod overlaps another one you installed. Retry to have an agent combine them.",
-  "70c659a7d46de8ad": "无法区分哪些行是模组添加的，哪些是你写的，因此未做任何更改。请在聊天中寻求帮助，或撤销这些行附近的修改后重试。",
+  "001f46f101d0447c": "无法区分哪些行是模组添加的，哪些是你写的，因此未做任何更改。如果另一个模组也修改了这些行，请先移除那个模组，然后重试。否则，请撤销这些行附近的修改，或在聊天中寻求帮助。",
   "4425b2cdec63baa2": "This change could not be made safely reversible, so it was not installed.",
   "e7cd8f9fdd3ed5b4": "Your edits changed while this installed. Nothing was overwritten.",
   "d5adbf310bcd878b": "Your unsaved changes are in the way. Save or discard them, then try again.",

@@ -1,6 +1,7 @@
 // oxlint-disable effecttsgo/node-builtin-import -- Exercise real Git patches and an offline production-builder fixture in disposable directories.
 import { localModWorkActive } from "./LocalModActivity.ts";
 import * as NodeChildProcess from "node:child_process";
+import * as NodeCrypto from "node:crypto";
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
@@ -615,6 +616,65 @@ it("recognizes saved mods across draft drift and failed preview retries", async 
   expect(await reopened.current()).toBe(kept);
   expect(await NodeFSP.readFile(outside, "utf8")).toBe("keep this draft");
 });
+
+it.each(["saved order", "history only"])(
+  "takes a mod out by the order its neighbors went in, not the catalog's (%s)",
+  async (known) => {
+    await using root = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "t3-order-"));
+    const path = "apps/web/src/list.ts";
+    const { engine, cwd, pin } = await setup(root.path, undefined, {
+      [path]: "one\ntwo\nthree\nfour\nfive\nsix\nseven\neight\n",
+    });
+    const { signal } = new AbortController();
+    const mod = (id: string, at: string, ...lines: string[]) => ({
+      id,
+      name: id,
+      patch: [
+        `diff --git a/${path} b/${path}`,
+        `--- a/${path}`,
+        `+++ b/${path}`,
+        at,
+        ...lines,
+        "",
+      ].join("\n"),
+    });
+    const first = mod("first", "@@ -1,2 +1,2 @@", "-one", "+uno", " two");
+    // Only fits once the first one is in.
+    const second = mod("second", "@@ -1,4 +1,4 @@", " uno", " two", "-three", "+tres", " four");
+    const target = mod("target", "@@ -7,2 +7,2 @@", " seven", "-eight", "+ocho");
+    const gone = mod("gone", "@@ -5,3 +5,3 @@", " five", "-six", "+seis", " seven");
+    const mods = [first, second, target, gone].map((item) => ({
+      ...item,
+      id: "t3:" + NodeCrypto.hash("sha256", pin + item.patch),
+    }));
+    for (const item of mods)
+      await engine.applyReviewed({ operation: "install", patches: [item], signal });
+    await engine.applyReviewed({
+      operation: "remove",
+      patches: [mods[3]!],
+      installed: mods.slice(0, 3).map((item) => item.patch),
+      signal,
+    });
+    if (known === "history only") {
+      const file = NodePath.join(root.path, "editions.json");
+      const state = JSON.parse(await NodeFSP.readFile(file, "utf8"));
+      expect(state.saved.order).toEqual(mods.slice(0, 3).map((item) => item.id));
+      delete state.saved.order;
+      await NodeFSP.writeFile(file, JSON.stringify(state));
+    }
+    const cold = createSourceEditions(root.path, pin);
+    await cold.applyReviewed({
+      operation: "remove",
+      patches: [mods[2]!],
+      // The catalog's order is the other way round, and it still lists the one that is gone.
+      installed: [gone.patch, second.patch, first.patch],
+      signal,
+    });
+    expect(await NodeFSP.readFile(NodePath.join(cwd, path), "utf8")).toBe(
+      "uno\ntwo\ntres\nfour\nfive\nsix\nseven\neight\n",
+    );
+  },
+);
 
 it("commits a reviewed batch once, isolates conflicts, removes one and undoes after restart", async () => {
   await using root = await NodeFSP.mkdtempDisposable(

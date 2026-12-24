@@ -149,7 +149,7 @@ export const MOD_JOB_FAILURE_TEXT: Record<ModJobFailureKind, string> = {
     "This mod overlaps another one you installed. Retry to have an agent combine them.",
   ),
   "unclear-place": msg(
-    "It’s unclear which lines the mod added and which are yours, so nothing was changed. Ask for help in chat, or undo your edits around those lines and try again.",
+    "It’s unclear which lines the mod added and which are yours, so nothing was changed. If another mod changes these lines, remove that mod first and try again. Otherwise, undo your edits around them or ask for help in chat.",
   ),
   irreversible: msg("This change could not be made safely reversible, so it was not installed."),
   "draft-changed": msg("Your edits changed while this installed. Nothing was overwritten."),
