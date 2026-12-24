@@ -51,6 +51,8 @@ function open(id: string, answer: "copies" | "refuses" | "is taken" = "copies", 
     ) {
       return Object.assign(new Event(type, { bubbles, cancelable }), fields);
     },
+    setTimeout,
+    clearTimeout,
   });
   return { window, clipboard, copied, blocked, execute };
 }
@@ -263,7 +265,9 @@ it("passes browser copy, cut and paste events through to EffectCraft and FilmCra
   expect(received).toEqual(["copied from EffectCraft"]);
 });
 
-it("resends Cmd+V when a paste has only a picture, and keeps it back when text arrives", () => {
+const nextTask = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
+
+it("resends Cmd+V when no text paste follows, and drops it when text arrives", async () => {
   for (const id of ["effectcraft", "filmcraft"]) {
     const editor = open(id);
     const seen: string[] = [];
@@ -297,16 +301,25 @@ it("resends Cmd+V when a paste has only a picture, and keeps it back when text a
     editor.window.dispatchEvent(paste({ Files: "" }));
     // A later textless paste without a key press must not replay the earlier key press.
     editor.window.dispatchEvent(paste({ Files: "" }));
+    // Empty clipboard text: also resent once.
+    pressV();
+    editor.window.dispatchEvent(paste({ "text/plain": "" }));
     // Shift+V with a picture-only clipboard keeps Shift on the resent key press.
     pressV(true);
     editor.window.dispatchEvent(paste({ Files: "" }));
     // Text on the clipboard: only the paste event reaches the editor, never the key press.
     pressV();
     editor.window.dispatchEvent(paste({ "text/plain": `${id}: 1 item` }));
-    expect(seen).toEqual(["key:v:plain:false", "key:V:shift:false", `paste:${id}: 1 item`]);
+    await nextTask();
+    expect(seen).toEqual([
+      "key:v:plain:false",
+      "key:v:plain:false",
+      "key:V:shift:false",
+      `paste:${id}: 1 item`,
+    ]);
   }
 
-  // NoteCraft must keep holding back V even on a picture-only paste.
+  // NoteCraft must keep holding back V even on a picture-only paste or with no paste event.
   const notecraft = open("notecraft");
   const keys: string[] = [];
   notecraft.window.addEventListener("keydown", (event) => keys.push((event as KeyboardEvent).key));
@@ -315,10 +328,83 @@ it("resends Cmd+V when a paste has only a picture, and keeps it back when text a
     Object.assign(down, { key: "v", code: "KeyV", metaKey: true, shiftKey: false }),
   );
   notecraft.window.dispatchEvent(paste({ Files: "" }));
+  await nextTask();
   expect(keys).toEqual([]);
 });
 
-it("delivers one paste per repeat when Cmd+V is held in EffectCraft and FilmCraft", () => {
+it("delivers Cmd+V in the next task when no paste event follows", async () => {
+  for (const id of ["effectcraft", "filmcraft"]) {
+    const editor = open(id);
+    const seen: string[] = [];
+    editor.window.addEventListener("keydown", (event) => {
+      const key = event as KeyboardEvent;
+      seen.push(`key:${key.key}:${key.shiftKey ? "shift" : "plain"}`);
+    });
+    const down = new Event("keydown", { cancelable: true });
+    editor.window.dispatchEvent(
+      Object.assign(down, { key: "v", code: "KeyV", metaKey: true, shiftKey: false }),
+    );
+    expect(seen).toEqual([]);
+    await nextTask();
+    expect(seen).toEqual(["key:v:plain"]);
+    // A later menu paste without text must not replay the earlier key press.
+    editor.window.dispatchEvent(paste({ Files: "" }));
+    await nextTask();
+    expect(seen).toEqual(["key:v:plain"]);
+  }
+});
+
+it("keeps two Cmd+V key presses separate before the first paste event", async () => {
+  for (const id of ["effectcraft", "filmcraft"]) {
+    const editor = open(id);
+    const seen: string[] = [];
+    editor.window.addEventListener("keydown", (event) => {
+      const key = event as KeyboardEvent;
+      seen.push(`key:${key.key}:${key.shiftKey ? "shift" : "plain"}`);
+    });
+    editor.window.addEventListener("paste", (event) => {
+      const text = (event as ReturnType<typeof paste>).clipboardData.getData("text/plain");
+      if (text) seen.push(`paste:${text}`);
+    });
+    const pressV = (shiftKey = false) => {
+      const down = new Event("keydown", { cancelable: true });
+      editor.window.dispatchEvent(
+        Object.assign(down, {
+          key: shiftKey ? "V" : "v",
+          code: "KeyV",
+          metaKey: true,
+          shiftKey,
+        }),
+      );
+    };
+
+    // First key press gets text paste; second gets a textless paste.
+    pressV(false);
+    pressV(true);
+    editor.window.dispatchEvent(paste({ "text/plain": "first" }));
+    editor.window.dispatchEvent(paste({ Files: "" }));
+    await nextTask();
+    // First key press gets text paste; second gets no paste event at all.
+    pressV(false);
+    pressV(true);
+    editor.window.dispatchEvent(paste({ "text/plain": "second" }));
+    await nextTask();
+    // Neither key press gets a paste event: both are delivered in order.
+    pressV(false);
+    pressV(true);
+    await nextTask();
+    expect(seen).toEqual([
+      "paste:first",
+      "key:V:shift",
+      "paste:second",
+      "key:V:shift",
+      "key:v:plain",
+      "key:V:shift",
+    ]);
+  }
+});
+
+it("delivers one paste per repeat when Cmd+V is held in EffectCraft and FilmCraft", async () => {
   for (const id of ["effectcraft", "filmcraft"]) {
     const editor = open(id);
     const seen: string[] = [];
@@ -346,6 +432,7 @@ it("delivers one paste per repeat when Cmd+V is held in EffectCraft and FilmCraf
       ).toBe(true);
       editor.window.dispatchEvent(paste({ "text/plain": "copied" }));
     }
+    await nextTask();
     expect(seen).toEqual(["paste:copied", "paste:copied", "paste:copied"]);
   }
 });
