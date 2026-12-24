@@ -7,11 +7,7 @@ const origin = "t3code://desktop.invalid";
 const channel = "agent-native:dirty";
 const releaseOf = (app: string) => artcraftCatalog.find((item) => item.id === app)!.web!;
 const scriptFor = (app: string) =>
-  editorDirtyScript(
-    new URL("t3code://" + app + ".artcraft.invalid/?control"),
-    releaseOf(app),
-    origin,
-  );
+  editorDirtyScript(new URL("t3code://" + app + ".artcraft.invalid/"), releaseOf(app), origin);
 
 function mount(app: string, engine: object, stopped = false, held = false) {
   const sent: unknown[] = [];
