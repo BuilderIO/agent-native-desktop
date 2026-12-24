@@ -457,6 +457,23 @@ describe("manageApp", () => {
       expect(mocks.install).not.toHaveBeenCalled();
     });
 
+    it("reports the known update when another check is already running", async () => {
+      const offer = desktopState({ status: "available", availableVersion: "2.0.0" });
+      const bridge = stubDesktop([]);
+      bridge.checkForUpdate.mockResolvedValueOnce({ checked: false, state: offer });
+      expect(await manageApp({ target: "desktop", action: "check" })).toMatchObject({
+        status: "ok",
+        updateAvailable: true,
+        message: expect.stringContaining("2.0.0"),
+      });
+
+      const downloading = desktopState({ status: "downloading", availableVersion: "2.0.0" });
+      bridge.checkForUpdate.mockResolvedValueOnce({ checked: false, state: downloading });
+      expect(await manageApp({ target: "desktop", action: "check" })).toMatchObject({
+        status: "busy",
+      });
+    });
+
     it("turns an unexpected rejection into a failed result", async () => {
       mocks.source.mockRejectedValue(new Error("Install Agent Native in Applications first."));
       expect(await manageApp({ target: "mac_app", action: "status" })).toMatchObject({

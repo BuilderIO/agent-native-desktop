@@ -8,7 +8,7 @@ import {
 import { msg } from "gt-react";
 import { m } from "~/i18n/messages";
 import { readThreadShells } from "~/state/entities";
-import { resolveDesktopUpdateButtonAction } from "../desktopUpdate.logic";
+import { hasDesktopUpdateOffer, resolveDesktopUpdateButtonAction } from "../desktopUpdate.logic";
 import {
   confirmInstallWhileWorking,
   downloadLocalUpdate,
@@ -359,7 +359,10 @@ async function desktop({ action }: Request): Promise<Result> {
       message: current.state.message || say.desktopCheckFailed,
     };
   }
-  if ((check && !check.checked) || (action === "status" && current.state.status === "checking")) {
+  if (
+    (check && !check.checked && !hasDesktopUpdateOffer(check.state)) ||
+    (action === "status" && current.state.status === "checking")
+  ) {
     return {
       status: current.state.enabled ? "busy" : "unavailable",
       ...current.snapshot,

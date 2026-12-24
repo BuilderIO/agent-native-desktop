@@ -133,12 +133,16 @@ const checkForUpdatesFromMenu = Effect.gen(function* () {
   } else if (
     updateState.status === "checking" ||
     updateState.status === "idle" ||
-    (!checkResult.checked && updateState.status !== "downloading")
+    (!checkResult.checked &&
+      updateState.status !== "downloading" &&
+      // A background check keeps the offer it already found, so show that offer.
+      updateState.status !== "available" &&
+      updateState.status !== "manual")
   ) {
     yield* electronDialog.showMessageBox({
       type: "info",
       message:
-        updateState.status === "checking"
+        updateState.status === "checking" || updateState.status === "idle"
           ? m(msg("Checking for a newer version…"))
           : m(msg("An update is already in progress.")),
       buttons: [m(msg("OK"))],
@@ -201,6 +205,13 @@ const checkForUpdatesFromMenu = Effect.gen(function* () {
         if (retry.response !== 0) break;
         download = yield* updates.download;
       }
+      if (!download.accepted) {
+        yield* electronDialog.showMessageBox({
+          type: "info",
+          message: m(msg("An update is already in progress.")),
+          buttons: [m(msg("OK"))],
+        });
+      }
     }
   } else if (updateState.status === "downloading") {
     yield* electronDialog.showMessageBox({
@@ -212,6 +223,9 @@ const checkForUpdatesFromMenu = Effect.gen(function* () {
           : m(
               msg`${{ appName: environment.displayName }} ${{ version: updateState.availableVersion }} is already downloading.`,
             ),
+      ...(updateState.downloadPercent === null
+        ? {}
+        : { detail: `${Math.floor(updateState.downloadPercent)}%` }),
       buttons: [m(msg("OK"))],
     });
   } else if (updateState.status === "error") {

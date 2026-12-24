@@ -11,6 +11,7 @@ import {
   getDesktopUpdateButtonTooltip,
   getDesktopUpdateDisabledReason,
   getDesktopUpdateReleaseUrl,
+  hasDesktopUpdateOffer,
 } from "./desktopUpdate.logic";
 import {
   AlertDialog,
@@ -35,7 +36,7 @@ export async function checkLocalUpdate(
   try {
     const { checked, state } = await bridge.checkForUpdate();
     // checked means the updater ran, including when the feed request failed.
-    if (checked && state.status !== "error") return;
+    if ((checked && state.status !== "error") || hasDesktopUpdateOffer(state)) return;
     const disabled = getDesktopUpdateDisabledReason(state, denial, m);
     if (!disabled && (state.status === "checking" || state.status === "downloading")) {
       toastManager.add({

@@ -69,6 +69,7 @@ const layerElectronApp = Layer.succeed(ElectronApp.ElectronApp, {
 interface MenuServices {
   readonly exportedDiagnostics?: Deferred.Deferred<void>;
   readonly checkResult?: DesktopUpdateCheckResult;
+  readonly download?: DesktopUpdates.DesktopUpdates["Service"]["download"];
   readonly respond?: (options: Electron.MessageBoxOptions) => number;
   readonly shownMessageBox?: Deferred.Deferred<Electron.MessageBoxOptions>;
 }
@@ -89,7 +90,7 @@ const layerElectronDialog = ({ shownMessageBox, respond }: MenuServices) =>
     showErrorBox: () => Effect.void,
   } satisfies ElectronDialog.ElectronDialog["Service"]);
 
-const layerDesktopUpdates = ({ checkResult }: MenuServices) =>
+const layerDesktopUpdates = ({ checkResult, download }: MenuServices) =>
   Layer.succeed(DesktopUpdates.DesktopUpdates, {
     getState: Effect.die("unexpected getState"),
     isActionActive: Effect.succeed(false),
@@ -100,7 +101,7 @@ const layerDesktopUpdates = ({ checkResult }: MenuServices) =>
     configure: Effect.void,
     setChannel: () => Effect.die("unexpected setChannel"),
     check: () => (checkResult ? Effect.succeed(checkResult) : Effect.die("unexpected check")),
-    download: Effect.die("unexpected download"),
+    download: download ?? Effect.die("unexpected download"),
     install: Effect.die("unexpected install"),
     installPrepared: () => Effect.die("unexpected installPrepared"),
   } satisfies DesktopUpdates.DesktopUpdates["Service"]);
@@ -202,6 +203,7 @@ const checkForUpdatesFromMacMenu = (
   state: Partial<DesktopUpdateState>,
   checked = true,
   respond?: MenuServices["respond"],
+  download?: MenuServices["download"],
 ) =>
   Effect.gen(function* () {
     const applicationMenuTemplate =
@@ -226,6 +228,7 @@ const checkForUpdatesFromMacMenu = (
         },
         shownMessageBox,
         ...(respond && { respond }),
+        ...(download && { download }),
       },
     );
 
@@ -520,6 +523,67 @@ describe("DesktopApplicationMenu", () => {
         availableVersion: "0.1.7",
       });
       assert.include(`${dialog.title ?? ""} ${dialog.message} ${dialog.detail ?? ""}`, "0.1.7");
+    }),
+  );
+
+  it.effect("shows the known update while a background check is running", () =>
+    Effect.gen(function* () {
+      const available = yield* checkForUpdatesFromMacMenu(
+        { status: "available", availableVersion: "0.1.7" },
+        false,
+      );
+      assert.include(available.message, "0.1.7");
+      assert.deepEqual(available.buttons, ["Download", "Later"]);
+
+      const manual = yield* checkForUpdatesFromMacMenu(
+        { status: "manual", availableVersion: "0.1.7" },
+        false,
+      );
+      assert.deepEqual(manual.buttons, ["Open downloads", "Later"]);
+    }),
+  );
+
+  it.effect("does not claim an update is running before the first check", () =>
+    Effect.gen(function* () {
+      const dialog = yield* checkForUpdatesFromMacMenu({ status: "idle" }, false);
+      assert.include(dialog.message, "Checking");
+    }),
+  );
+
+  it.effect("shows how far a running download has got", () =>
+    Effect.gen(function* () {
+      const dialog = yield* checkForUpdatesFromMacMenu(
+        { status: "downloading", availableVersion: "0.1.7", downloadPercent: 42.6 },
+        false,
+      );
+      assert.equal(dialog.detail, "42%");
+    }),
+  );
+
+  it.effect("says so when Download is refused because an update action is running", () =>
+    Effect.gen(function* () {
+      const shown: string[] = [];
+      const state: DesktopUpdateState = {
+        ...createInitialDesktopUpdateState(
+          "0.1.5",
+          { hostArch: "arm64", appArch: "arm64", runningUnderArm64Translation: false },
+          "latest",
+        ),
+        enabled: true,
+        status: "available",
+        availableVersion: "0.1.7",
+      };
+      yield* checkForUpdatesFromMacMenu(
+        state,
+        false,
+        (options) => {
+          shown.push(options.message);
+          return 0;
+        },
+        Effect.succeed({ accepted: false, completed: false, state }),
+      );
+      assert.equal(shown.length, 2);
+      assert.include(shown[1] ?? "", "already in progress");
     }),
   );
 });
