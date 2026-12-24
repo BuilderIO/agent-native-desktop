@@ -43,9 +43,12 @@ export const withVendorCliInstallPath = Effect.fnUntraced(function* (
 export const mergeProviderInstanceEnvironment = Effect.fn(function* (
   environment: ProviderInstanceEnvironment | undefined,
   baseEnv: NodeJS.ProcessEnv = process.env,
+  // Off for a provider that starts no git itself while Apple's tools are missing.
+  { guardAppleTools = true }: { readonly guardAppleTools?: boolean } = {},
 ) {
   // Commands the agent runs inherit this env; the AppImage mount's libraries would shadow the system's.
-  const hostEnv = yield* withoutAppleToolsDialog(stripAppImageRuntimeEnv(baseEnv));
+  const scrubbedEnv = stripAppImageRuntimeEnv(baseEnv);
+  const hostEnv = guardAppleTools ? yield* withoutAppleToolsDialog(scrubbedEnv) : scrubbedEnv;
   if (!environment || environment.length === 0) {
     return hostEnv;
   }

@@ -1356,6 +1356,7 @@ export const XcodeGitLocation = Context.Reference<XcodeGitLocator>(
 );
 
 const MACOS_GIT_SHIM = "/usr/bin/git";
+const APPLE_COMMAND_LINE_TOOLS = "/Library/Developer/CommandLineTools";
 // Spawning this fails with ENOENT, as `git` does where none is installed. Only macOS writes to /usr/bin.
 const MISSING_MACOS_GIT = "/usr/bin/git-not-installed";
 
@@ -1371,10 +1372,10 @@ function probeAppleToolsMissing(env: NodeJS.ProcessEnv): Promise<boolean> {
         if (error) return resolve(typeof error.code === "number" && !error.killed);
         const directory = stdout.trim();
         if (!NodePath.posix.isAbsolute(directory)) return resolve(false);
-        // An unfinished install has the folder, but not the tools yet.
-        NodeFS.stat(NodePath.posix.join(directory, "usr/bin/git"), (statError) =>
-          resolve(statError?.code === "ENOENT"),
-        );
+        // An unfinished install has this folder, but not its git yet. An Xcode may lack git for good.
+        const expected =
+          directory === APPLE_COMMAND_LINE_TOOLS ? `${directory}/usr/bin/git` : directory;
+        NodeFS.stat(expected, (statError) => resolve(statError?.code === "ENOENT"));
       },
     );
     // A launch can also fail at once, for example with an oversized environment.
@@ -1416,7 +1417,7 @@ export const withoutAppleToolsDialog = Effect.fnUntraced(function* (env: NodeJS.
   // `env` can be an overlay that the caller adds to the host's.
   const effective = { ...(yield* HostProcess.Environment), ...env };
   if (effective.DEVELOPER_DIR || !(yield* appleDeveloperToolsMissing(effective))) return env;
-  return { ...env, DEVELOPER_DIR: "/Library/Developer/CommandLineTools" };
+  return { ...env, DEVELOPER_DIR: APPLE_COMMAND_LINE_TOOLS };
 });
 
 /**

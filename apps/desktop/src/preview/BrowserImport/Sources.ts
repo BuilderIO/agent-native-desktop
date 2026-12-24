@@ -2,7 +2,7 @@ import type { BrowserImportSourceId, BrowserImportSourceProfile } from "@t3tools
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { directoryCandidateNames } from "@t3tools/shared/directoryEntries";
-import { appleDeveloperToolsMissing } from "@t3tools/shared/shell";
+import { withoutAppleToolsDialog } from "@t3tools/shared/shell";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
@@ -672,17 +672,16 @@ const FCNTL_PROBE_SCRIPT =
   "  print('free')";
 
 /**
- * Without an interpreter the probe is unavailable, so report "not held": "held" would block
- * Firefox import forever, and the SQLite snapshot already copes with a live WAL. Without Apple's
- * developer tools, starting python3 would only open their installer.
+ * A missing or refusing interpreter (Apple's shim without developer tools) means
+ * the probe is unavailable, so report "not held": "held" would block Firefox import
+ * forever, and the SQLite snapshot already copes with a live WAL.
  */
 const posixLockIsHeld = Effect.fnUntraced(function* (
   path: string,
   interpreters: ReadonlyArray<string> = FCNTL_PROBE_INTERPRETERS,
 ) {
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
-  const environment = yield* HostProcess.Environment;
-  if (yield* appleDeveloperToolsMissing(environment)) return false;
+  const environment = yield* withoutAppleToolsDialog(yield* HostProcess.Environment);
   for (const interpreter of interpreters) {
     const verdict = yield* Effect.scoped(
       Effect.gen(function* () {

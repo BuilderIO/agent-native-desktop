@@ -2097,7 +2097,9 @@ export const resolveProviderInstanceTerminalEnvironment = Effect.fn(
     return yield* new TerminalProviderInstanceNotFoundError({ providerInstanceId });
   }
 
-  let resolved = yield* mergeProviderInstanceEnvironment(instance.environment, input.env ?? {});
+  let resolved = yield* mergeProviderInstanceEnvironment(instance.environment, input.env ?? {}, {
+    guardAppleTools: instance.driver !== "claudeAgent",
+  });
   let vendorCli = instance.driver === "antigravity";
   if (instance.driver === "codex") {
     const config = decodeCodexSettings(instance.config ?? {});
@@ -2968,7 +2970,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
     const decoder = new TextDecoder("utf-8", { ignoreBOM: true });
     let sequenceState = TERMINAL_SEQUENCE_GROUND;
     const skipped = new Uint8Array(Math.min(Number(offset), 64 * 1024));
-    for (let remaining = Number(offset); remaining > 0;) {
+    for (let remaining = Number(offset); remaining > 0; ) {
       const read = Number(yield* file.read(skipped.subarray(0, remaining)));
       if (read === 0) break;
       remaining -= read;
