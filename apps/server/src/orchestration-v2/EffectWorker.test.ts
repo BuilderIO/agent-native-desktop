@@ -3,6 +3,7 @@ import {
   CheckpointId,
   CheckpointScopeId,
   CommandId,
+  MessageId,
   ProviderThreadId,
   RunId,
   ThreadId,
@@ -211,6 +212,111 @@ it.effect("settles a delegated child once its restart continuation fails for goo
       );
       assert.deepEqual(yield* Ref.get(recovered), [threadId]);
     }).pipe(Effect.provide(layer));
+  }),
+);
+
+it.effect.each([
+  ["an ordinary message", undefined, 1],
+  ["a Get that the launcher continues itself", "app_install_mod", 0],
+] as const)("continues %s after a restart as its owner expects", ([_name, installTool, expected]) =>
+  Effect.gen(function* () {
+    const now = yield* DateTime.now;
+    const timestamp = DateTime.formatIso(now);
+    const dispatched = yield* Ref.make<ReadonlyArray<string>>([]);
+    const messageId = MessageId.make("message:effect-worker-restart");
+    const message = {
+      id: messageId,
+      role: "user",
+      text: "Install Darkroom Layout",
+      createdBy: "user",
+      context: {
+        version: 1,
+        records: [
+          {
+            version: 1,
+            kind: "app-view",
+            contextId: "app-view:install",
+            label: "Darkroom Layout",
+            payload: {
+              mod: true,
+              instructions: "Install it.",
+              ...(installTool && {
+                installTool,
+                installAppId: "photocraft",
+                installMods: ["darkroom-layout"],
+              }),
+            },
+          },
+        ],
+      },
+    };
+    const source = {
+      id: runId,
+      threadId,
+      ordinal: 1,
+      status: "cancelled",
+      userMessageId: messageId,
+      activeAttemptId: null,
+      providerInstanceId: "codex",
+      modelSelection: { instanceId: "codex", model: "gpt-5.4" },
+      requestedAt: now,
+      startedAt: now,
+      completedAt: now,
+    };
+    const records = {
+      thread: {
+        id: threadId,
+        projectId: "project:restart",
+        providerInstanceId: "codex",
+        archivedAt: null,
+        deletedAt: null,
+        settledOverride: null,
+        lineage: { parentThreadId: null, relationshipToParent: null, rootThreadId: threadId },
+        forkedFrom: null,
+      },
+      runs: [source],
+      providerTurns: [],
+      attempts: [],
+      runtimeRequests: [],
+      turnItems: [],
+    };
+    const layer = makeExecutorLayer({
+      continueAfterRestart: true,
+      decorateThreads: (threads) => ({
+        ...threads,
+        getThreadRecords: (_threadId, _fields, filter) =>
+          Effect.succeed({
+            ...records,
+            messages: filter?.messageIds?.includes(messageId) ? [message] : [],
+          } as never),
+        recoverDelegatedTask: () => Effect.void,
+        dispatch: (command) =>
+          Ref.update(dispatched, (types) => [...types, command.type]).pipe(
+            Effect.as({ sequence: 1, storedEvents: [], replayed: false }),
+          ),
+      }),
+    });
+    yield* Effect.gen(function* () {
+      const executor = yield* EffectWorker.OrchestrationEffectExecutorV2;
+      yield* executor.execute(
+        {
+          id: `effect:restart-continuation:${runId}`,
+          commandId: CommandId.make("command:restart-continuation"),
+          threadId,
+          request: { type: "provider-runtime.continue", sourceRunId: runId },
+          status: "running",
+          attemptCount: 1,
+          availableAt: timestamp,
+          leaseOwner: "test-worker",
+          createdAt: timestamp,
+          updatedAt: timestamp,
+          completedAt: null,
+          lastError: null,
+        },
+        { willRetry: false },
+      );
+    }).pipe(Effect.provide(layer));
+    assert.lengthOf(yield* Ref.get(dispatched), expected);
   }),
 );
 
