@@ -4,6 +4,23 @@ function installNoteFiles(origin: string) {
   const root = "browser:/NoteCraft/";
   const welcome = root + "welcome-to-notecraft/";
   const mine = root + "welcome-notes/";
+  const settingsPath = root + ".notecraft/settings.toml";
+  const welcomePageKey = "agent-native:notecraft:welcome-page";
+  const readWelcomePage = () => {
+    try {
+      return window.localStorage?.getItem(welcomePageKey) ?? undefined;
+    } catch {
+      return undefined;
+    }
+  };
+  const writeWelcomePage = (path: string | undefined) => {
+    try {
+      if (path) window.localStorage?.setItem(welcomePageKey, path);
+      else window.localStorage?.removeItem(welcomePageKey);
+    } catch {
+      return;
+    }
+  };
   const settle = <T>(request: IDBRequest<T>) =>
     new Promise<T>((resolve, reject) => {
       request.addEventListener("success", () => resolve(request.result));
@@ -53,7 +70,7 @@ function installNoteFiles(origin: string) {
     );
   };
   opening.catch(fail);
-  const change = async (work: (files: IDBObjectStore) => void) => {
+  const change = async (work: (files: IDBObjectStore) => void, after?: () => void) => {
     pending++;
     try {
       const transaction = (await opening).transaction("files", "readwrite");
@@ -62,6 +79,7 @@ function installNoteFiles(origin: string) {
         transaction.addEventListener("complete", () => resolve());
         transaction.addEventListener("abort", () => reject(transaction.error));
       });
+      after?.();
     } catch (error) {
       fail(error);
     } finally {
@@ -71,10 +89,16 @@ function installNoteFiles(origin: string) {
 
   // Deleting a page, section or notebook names only its folder.
   const erase = (path: string) =>
-    void change((files) => {
-      files.delete(path);
-      files.delete(IDBKeyRange.bound(path + "/", path + "0", false, true));
-    });
+    void change(
+      (files) => {
+        files.delete(path);
+        files.delete(IDBKeyRange.bound(path + "/", path + "0", false, true));
+      },
+      () => {
+        const saved = readWelcomePage();
+        if (saved && (saved === path || saved.startsWith(path + "/"))) writeWelcomePage(undefined);
+      },
+    );
 
   // Its web build can't start the thread that autosaves a page, so press its Save shortcut instead.
   let saving: number | undefined;
@@ -196,20 +220,60 @@ function installNoteFiles(origin: string) {
     }
     return files.set(to + "/" + file, bytes);
   };
+  let openFile: ((file: { name: string; path: string }) => void) | undefined;
+  let loaded = false;
+  let reopenedWelcome = false;
+  const openWelcomePage = () => {
+    if (reopenedWelcome || !loaded || !openFile) return;
+    reopenedWelcome = true;
+    const page = readWelcomePage();
+    if (!page) return;
+    if (!page.startsWith(mine) || !kept.has(page)) return writeWelcomePage(undefined);
+    openFile({ name: "", path: page });
+  };
   Object.assign(globalThis, {
     playgroundFiles: {
+      onOpen(callback: (file: { name: string; path: string }) => void) {
+        openFile = callback;
+        openWelcomePage();
+      },
       async files(prefix: string) {
         const paths = await settle(
           (await opening).transaction("files").objectStore("files").getAllKeys(),
         );
         for (const path of paths) kept.add(String(path));
-        return [...kept].filter((path) => path.startsWith(prefix + "/"));
+        loaded = true;
+        openWelcomePage();
+        const list = [...kept].filter((path) => path.startsWith(prefix + "/"));
+        if (settingsPath.startsWith(prefix + "/") && !kept.has(settingsPath))
+          list.push(settingsPath);
+        return list;
       },
       async read(path: string) {
-        return settle<unknown>((await opening).transaction("files").objectStore("files").get(path));
+        const stored = await settle<unknown>(
+          (await opening).transaction("files").objectStore("files").get(path),
+        );
+        if (path !== settingsPath) return stored;
+        // Web NoteCraft cannot load external fonts; default new pages to its built-in interface font.
+        const text = ArrayBuffer.isView(stored) ? new TextDecoder().decode(stored) : "";
+        if (/^\s*new_page_body_font\s*=/m.test(text)) return stored;
+        const prefix = text && !text.endsWith("\n") ? text + "\n" : text;
+        return new TextEncoder().encode(prefix + 'new_page_body_font = "interface"\n');
       },
       write(path: string, bytes: Uint8Array) {
-        if (!path.startsWith(welcome)) return void change((files) => files.put(bytes, path));
+        if (!path.startsWith(welcome)) {
+          let after: (() => void) | undefined;
+          if (!path.startsWith(root + ".") && !path.endsWith(".ocr.json")) {
+            if (path.startsWith(mine)) {
+              const rel = path.slice(mine.length);
+              if (rel.includes("/") && !rel.endsWith("/_node.toml") && !rel.includes("/assets/"))
+                after = () => writeWelcomePage(path);
+            } else {
+              after = () => writeWelcomePage(undefined);
+            }
+          }
+          return void change((files) => files.put(bytes, path), after);
+        }
         if (installing === undefined) {
           installing = true;
           window.setTimeout(() => (installing = false));
@@ -217,8 +281,17 @@ function installNoteFiles(origin: string) {
         if (installing) return void stock.set(path, bytes);
         // Text it recognized in its own pictures is not something the person wrote.
         if (path.endsWith(".ocr.json")) return;
+        const [folder = "", file = ""] = split(path);
         const added = copies(path, bytes);
-        void change((files) => added.forEach((content, to) => files.put(content, to)));
+        const pageDir =
+          folder && file !== "_node.toml" && !file.startsWith("assets/")
+            ? folders.get(folder)
+            : undefined;
+        const target = pageDir ? pageDir + "/" + file : undefined;
+        void change(
+          (files) => added.forEach((content, to) => files.put(content, to)),
+          target ? () => writeWelcomePage(target) : undefined,
+        );
       },
       remove(path: string) {
         if (!path.startsWith(welcome)) return erase(path);

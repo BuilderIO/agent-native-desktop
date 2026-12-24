@@ -5,6 +5,7 @@ import { noteFilesScript } from "./NoteFilesGuest.ts";
 const origin = "t3code://desktop.invalid";
 const root = "browser:/NoteCraft/";
 type Files = {
+  onOpen?: (callback: (file: { name: string; path: string }) => void) => void;
   files: (prefix: string) => Promise<string[]>;
   read: (path: string) => Promise<Uint8Array>;
   write: (path: string, bytes: Uint8Array) => void;
@@ -71,16 +72,28 @@ function database(
   return { open: () => answer({ transaction }) };
 }
 
-function open(disk = new Map<string, Uint8Array>(), full = () => false, hang = () => false) {
+function open(
+  disk = new Map<string, Uint8Array>(),
+  full = () => false,
+  hang = () => false,
+  storage = new Map<string, string>(),
+) {
   const sent: { dirty?: boolean }[] = [];
   const keys: Record<string, unknown>[] = [];
+  const opened: { name: string; path: string }[] = [];
   const parent = { postMessage: (message: object) => void sent.push(message) };
+  const localStorage = {
+    getItem: (key: string) => storage.get(key) ?? null,
+    setItem: (key: string, value: string) => void storage.set(key, value),
+    removeItem: (key: string) => void storage.delete(key),
+  };
   const window = Object.assign(new EventTarget(), {
     parent,
     setTimeout,
     clearTimeout,
     console: { error: () => undefined },
     location: { reload: vi.fn() },
+    localStorage,
   });
   const listen = vi.spyOn(window, "addEventListener");
   const bodyChildren: FakeElement[] = [];
@@ -157,6 +170,7 @@ function open(disk = new Map<string, Uint8Array>(), full = () => false, hang = (
     NodeVM.createContext(page),
   );
   const notes = page.playgroundFiles as Files;
+  notes.onOpen?.((file) => void opened.push(file));
   const write = (path: string, text: string) =>
     notes.write(root + path, new TextEncoder().encode(text));
   const text = async (path: string) => new TextDecoder().decode(await notes.read(root + path));
@@ -189,6 +203,8 @@ function open(disk = new Map<string, Uint8Array>(), full = () => false, hang = (
     list,
     dirty,
     keys,
+    opened,
+    storage,
     body,
     document: documentState,
     disk,
@@ -200,8 +216,8 @@ function open(disk = new Map<string, Uint8Array>(), full = () => false, hang = (
   };
 }
 
-function start(disk?: Map<string, Uint8Array>) {
-  const app = open(disk);
+function start(disk?: Map<string, Uint8Array>, storage?: Map<string, string>) {
+  const app = open(disk, undefined, undefined, storage);
   app.write("welcome-to-notecraft/_node.toml", 'title = "Welcome to NoteCraft"\n');
   app.write("welcome-to-notecraft/00-start/_node.toml", 'title = "Start here"\n');
   app.write("welcome-to-notecraft/00-start/welcome/index.html", "stock");
@@ -217,7 +233,10 @@ it("keeps notebooks across a restart and reports work still being saved", async 
   expect(first.dirty()).toBe(false);
 
   const second = open(first.disk);
-  expect(await second.list()).toEqual([root + "trip/plan/index.html"]);
+  expect(await second.list()).toEqual([
+    root + ".notecraft/settings.toml",
+    root + "trip/plan/index.html",
+  ]);
   expect(await second.text("trip/plan/index.html")).toBe("pack");
   second.notes.remove(root + "trip/plan/index.html");
   await vi.runAllTimersAsync();
@@ -231,15 +250,16 @@ it("keeps what someone writes in the Welcome notebook in a notebook the next sta
   first.write("welcome-to-notecraft/00-start/welcome/index.html", "mine");
   await vi.runAllTimersAsync();
 
-  const second = start(first.disk);
+  const second = start(first.disk, first.storage);
   expect(await second.list()).toEqual(
     [
-      "_node.toml",
-      "00-start/_node.toml",
-      "00-start/welcome/assets/banner.png",
-      "00-start/welcome/index.html",
+      ".notecraft/settings.toml",
+      "welcome-notes/_node.toml",
+      "welcome-notes/00-start/_node.toml",
+      "welcome-notes/00-start/welcome/assets/banner.png",
+      "welcome-notes/00-start/welcome/index.html",
     ]
-      .map((path) => root + "welcome-notes/" + path)
+      .map((path) => root + path)
       .toSorted(),
   );
   expect(await second.text("welcome-notes/_node.toml")).toBe('title = "Welcome notes"\n');
@@ -263,9 +283,12 @@ it("forgets a deleted page or section with everything in it", async () => {
   app.notes.remove(root + "welcome-to-notecraft/00-start/welcome");
   await vi.runAllTimersAsync();
   expect(await open(app.disk).list()).toEqual(
-    ["trip/plan-2/index.html", "welcome-notes/00-start/_node.toml", "welcome-notes/_node.toml"].map(
-      (path) => root + path,
-    ),
+    [
+      ".notecraft/settings.toml",
+      "trip/plan-2/index.html",
+      "welcome-notes/00-start/_node.toml",
+      "welcome-notes/_node.toml",
+    ].map((path) => root + path),
   );
 });
 
@@ -408,4 +431,71 @@ it("lets someone reopen anyway if a running write never finishes", async () => {
   expect(document.activeElement).toBe(button);
   button.dispatchEvent(new Event("click"));
   expect(window.location.reload).toHaveBeenCalledOnce();
+});
+
+it("opens Welcome notes at the last edited page after a restart", async () => {
+  const first = start();
+  await vi.runAllTimersAsync();
+  first.write("welcome-to-notecraft/00-start/welcome/index.html", "mine");
+  first.write(".notecraft/settings.toml", 'privacy_welcome_seen = "true"\n');
+  await vi.runAllTimersAsync();
+
+  const second = start(first.disk, first.storage);
+  await second.list();
+  expect(second.opened).toEqual([
+    { name: "", path: root + "welcome-notes/00-start/welcome/index.html" },
+  ]);
+  await vi.runAllTimersAsync();
+  second.write("welcome-to-notecraft/00-start/welcome/index.html", "second copy");
+  await vi.runAllTimersAsync();
+
+  const third = start(first.disk, first.storage);
+  await third.list();
+  expect(third.opened).toEqual([
+    { name: "", path: root + "welcome-notes/00-start/welcome-2/index.html" },
+  ]);
+});
+
+it("does not change what opens on restart after editing another notebook or deleting the page", async () => {
+  const first = start();
+  await vi.runAllTimersAsync();
+  first.write("welcome-to-notecraft/00-start/welcome/index.html", "mine");
+  first.write("trip/plan/index.html", "pack");
+  await vi.runAllTimersAsync();
+
+  const second = start(first.disk, first.storage);
+  await second.list();
+  expect(second.opened).toEqual([]);
+
+  await vi.runAllTimersAsync();
+  second.write("welcome-to-notecraft/00-start/welcome/index.html", "again");
+  await vi.runAllTimersAsync();
+  second.notes.remove(root + "welcome-to-notecraft/00-start/welcome");
+  await vi.runAllTimersAsync();
+
+  const third = start(first.disk, first.storage);
+  await third.list();
+  expect(third.opened).toEqual([]);
+});
+
+it("defaults new pages to the built-in interface font while keeping saved settings", async () => {
+  const fresh = open();
+  expect(await fresh.list()).toEqual([root + ".notecraft/settings.toml"]);
+  expect(await fresh.text(".notecraft/settings.toml")).toBe('new_page_body_font = "interface"\n');
+
+  fresh.write(".notecraft/settings.toml", 'privacy_welcome_seen = "true"\n');
+  await vi.runAllTimersAsync();
+  const upgraded = open(fresh.disk);
+  expect(await upgraded.text(".notecraft/settings.toml")).toBe(
+    'privacy_welcome_seen = "true"\nnew_page_body_font = "interface"\n',
+  );
+
+  upgraded.write(
+    ".notecraft/settings.toml",
+    'new_page_body_font = "noto-sans"\nprivacy_welcome_seen = "true"\n',
+  );
+  await vi.runAllTimersAsync();
+  expect(await open(fresh.disk).text(".notecraft/settings.toml")).toBe(
+    'new_page_body_font = "noto-sans"\nprivacy_welcome_seen = "true"\n',
+  );
 });
