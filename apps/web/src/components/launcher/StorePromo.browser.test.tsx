@@ -175,7 +175,7 @@ it.each([1160, 480])("rotates and wraps Featured at %i pixels", async (width) =>
     <div className="@container">
       <FeaturedRail interval={500}>
         {["one", "two"].map((id) => (
-          <PromoCard key={id} id={id} name={id} cta="View" onSelect={vi.fn()} />
+          <PromoCard key={id} id={id} name={id} pitch={id} cta="View" onSelect={vi.fn()} />
         ))}
       </FeaturedRail>
     </div>,

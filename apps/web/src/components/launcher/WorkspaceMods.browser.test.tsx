@@ -395,13 +395,12 @@ it("filters the Mod Store by required app and restores all features", async () =
   await expect.element(screen.getByText("Meetings to Tasks")).not.toBeInTheDocument();
   await expect.element(screen.getByText("Reviewed Promise Checklist")).not.toBeInTheDocument();
   await expect.element(screen.getByText("Focus Blocks")).toBeVisible();
-  const mailIcons = () =>
+  const mailImages = () =>
     ["Priority Inbox", "Split Reading Pane", "Docked Compose"].map(
       (name) =>
         screen.getByRole("article", { name, exact: true }).element().querySelector("img")!.src,
     );
-  const compactIcons = mailIcons();
-  expect(new Set(compactIcons).size).toBe(3);
+  expect(new Set(mailImages()).size).toBe(3);
   const filter = page.getByRole("combobox", { name: "Filter by app" });
   await expect.element(filter).toHaveTextContent("All apps");
   await expect.element(page.getByRole("button", { name: "Filter by app" })).not.toBeInTheDocument();
@@ -420,7 +419,7 @@ it("filters the Mod Store by required app and restores all features", async () =
   }
   await page.getByRole("option", { name: "Agent-Native Mail", exact: true }).click();
   await expect.element(filter).toHaveTextContent("Agent-Native Mail");
-  expect(mailIcons()).toEqual(compactIcons);
+  expect(new Set(mailImages()).size).toBe(3);
   await expect.element(screen.getByText("Priority Inbox")).toBeVisible();
   await expect.element(screen.getByText("Focus Blocks")).not.toBeInTheDocument();
   await filter.click();

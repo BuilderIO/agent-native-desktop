@@ -1,6 +1,5 @@
 import { StoreVideo, type StoreClip } from "./StoreVideo";
 import { StoreTitle } from "./StoreTitle";
-import styles from "./launcher-art.module.css";
 import { StoreHighlights } from "./StoreHighlights";
 import { useGT } from "gt-react";
 import { ChevronLeftIcon, ChevronRightIcon, Maximize2Icon } from "lucide-react";
