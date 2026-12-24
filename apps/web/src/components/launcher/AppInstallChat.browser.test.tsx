@@ -253,6 +253,7 @@ it.each([
   "expired sign-in",
   "tool before failure",
   "rejected send",
+  "declined approval",
   "repair",
   "success",
 ])("measures one catalog Get from accepted selection through %s", async (scenario) => {
@@ -267,6 +268,23 @@ it.each([
   const app = editors.find((entry) => entry.id === id)!;
   const thread = nextThread();
   const clock = vi.spyOn(Date, "now").mockReturnValue(1_000);
+  // An account that fails before the installer starts must not block a plain Get.
+  const withoutAgent = [
+    "failed turn",
+    "usage limit",
+    "expired sign-in",
+    "tool before failure",
+    "transport exhausted",
+  ].includes(scenario);
+  if (scenario === "transport exhausted")
+    source
+      .mockResolvedValueOnce({})
+      .mockResolvedValueOnce({
+        editionUrl: `t3code://${app.id}.artcraft.invalid/`,
+        activeVersion: "1.0",
+      })
+      .mockResolvedValueOnce({});
+  else if (withoutAgent) source.mockResolvedValueOnce({ saved: true });
   connected = false;
   if (scenario === "creation failure")
     createThread.mockRejectedValueOnce(new Error("/Users/private"));
@@ -287,6 +305,21 @@ it.each([
       await vi.waitFor(() => expect(sendTurn).toHaveBeenCalledOnce());
       if (scenario === "stop") end(thread.threadId, "interrupted");
       if (scenario === "failed turn") end(thread.threadId, "failed");
+      if (scenario === "declined approval")
+        appAtomRegistry.set(controls.get(thread.threadId)!, {
+          projection: {
+            runs: [
+              {
+                id: "run",
+                rootNodeId: "root",
+                userMessageId: sendTurn.mock.calls[0]![3].messageId,
+                status: "failed",
+              },
+            ],
+            runtimeRequests: [{ nodeId: "root" }],
+            turnItems: [],
+          },
+        } as never);
       if (scenario === "expired sign-in")
         end(thread.threadId, "failed", [], "provider_error", "api_error_401");
       if (scenario === "no tool") {
@@ -347,7 +380,10 @@ it.each([
   const outcome =
     scenario === "dismiss" || scenario === "stop"
       ? "install_cancelled"
-      : scenario === "repair" || scenario === "success" || scenario === "transport recovery"
+      : withoutAgent ||
+          scenario === "repair" ||
+          scenario === "success" ||
+          scenario === "transport recovery"
         ? "installed"
         : scenario === "no tool"
           ? "install_unverified"
@@ -376,24 +412,19 @@ it.each([
     expect(capture.events[1]?.properties?.errorCategory).toBe("install_thread");
   if (scenario === "rejected send")
     expect(capture.events[1]?.properties?.errorCategory).toBe("turn_send");
-  if (scenario === "expired sign-in") {
-    expect(sendTurn).toHaveBeenCalledOnce();
-    expect(terminal?.errorCategory).toBe("auth");
-  }
-  if (
-    scenario === "transport exhausted" ||
-    scenario === "usage limit" ||
-    scenario === "tool before failure"
-  ) {
+  if (withoutAgent) {
     expect(sendTurn).toHaveBeenCalledTimes(scenario === "transport exhausted" ? 2 : 1);
-    expect(capture.events[1]?.properties?.errorCategory).toBe(
-      scenario === "usage limit" ? "usage_limit" : "transport_error",
-    );
+    expect(isAppInstalled(app.id)).toBe(true);
+    expect(terminal?.errorCategory).toBeUndefined();
+  }
+  if (scenario === "declined approval") {
+    expect(source).not.toHaveBeenCalled();
+    expect(terminal?.errorCategory).toBe("provider_turn");
   }
   expect(capture.events[1]?.properties).toMatchObject({
     appId: app.id,
     source: "store",
-    durationMs: outcome === "installed" ? 6_000 : 2_000,
+    durationMs: outcome === "installed" && !withoutAgent ? 6_000 : 2_000,
   });
   expect(JSON.stringify(capture.events)).not.toContain("private");
 });
@@ -808,6 +839,7 @@ it.each(["failed turn", "rejected send"])(
     const thread = nextThread();
     createThread.mockResolvedValueOnce(thread);
     if (failure === "rejected send") sendTurn.mockRejectedValueOnce(new Error("offline"));
+    else source.mockResolvedValueOnce({ setupIssue: "failed" });
     await using screen = await render(<View id="pireel" />);
     const get = screen.getByRole("button", { name: "Get Pireel" });
     await get.click();
@@ -816,7 +848,8 @@ it.each(["failed turn", "rejected send"])(
     await expect.element(get).toBeEnabled();
     expect(readConnectAi()).toBeFalsy();
     expect(await resolveAppInstallThread("pireel")).toBeNull();
-    expect(source).not.toHaveBeenCalled();
+    // The installer still runs once without AI, and its own failure ends the Get.
+    expect(source).toHaveBeenCalledTimes(failure === "failed turn" ? 1 : 0);
     expect(sendTurn).toHaveBeenCalledOnce();
   },
 );

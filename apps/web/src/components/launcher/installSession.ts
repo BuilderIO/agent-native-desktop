@@ -948,6 +948,13 @@ async function dispatch(
         item.firstRecovery ??= "provider_retry";
         return await dispatch(session, item, signal, true);
       }
+      // A plain Get needs no AI, so an account that can't answer must not block it.
+      // An unanswered or declined approval still decides for the person.
+      if (
+        !projection?.runtimeRequests?.some((request) => request.nodeId === run?.rootNodeId) &&
+        (await installWithoutAgent(session, item, thread, signal))
+      )
+        return item.claimed && !signal.aborted;
       item.failureCategory =
         error?.code === "api_error_401"
           ? "auth"
@@ -1007,6 +1014,30 @@ async function dispatch(
     if (session.serial === item) session.serial = undefined;
     notify(session);
   }
+}
+
+/** Runs the installer the agent never reached. False means there was nothing to run. */
+async function installWithoutAgent(
+  session: Session,
+  item: Item,
+  thread: ScopedThreadRef,
+  signal: AbortSignal,
+) {
+  // Fix with AI follows an install that already failed on its own.
+  if (session.repository || session.repairRequested) return false;
+  let install = claimInstallApp(thread, session.appId);
+  if (!install) return false;
+  while (install) {
+    await install(() => true);
+    if (!item.needsSpace || signal.aborted) break;
+    await pause(session, item, "storage", signal);
+    if (signal.aborted) break;
+    item.needsSpace = false;
+    item.claimed = false;
+    item.state = "starting";
+    install = claimInstallApp(thread, session.appId);
+  }
+  return true;
 }
 
 async function pause(
