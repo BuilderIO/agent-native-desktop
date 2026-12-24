@@ -4,7 +4,12 @@ import {
   protectedEditors,
   type EditorProtection,
 } from "@agent-native/shell/unsavedEditors";
-import type { BrowserWindow, MessageBoxOptions, MessageBoxReturnValue } from "electron";
+import type {
+  BrowserWindow,
+  MessageBoxOptions,
+  MessageBoxReturnValue,
+  WebContents,
+} from "electron";
 import { msg } from "gt-i18n";
 import { m } from "../i18n/messages.ts";
 
@@ -23,6 +28,13 @@ const EDITOR_FRAMES_SCRIPT = `(async () => {
   const unsavedChatImages = !window.dispatchEvent(new Event(${JSON.stringify(CHECK_CHAT_IMAGES_EVENT)}, { cancelable: true }));
   return { synced, unsavedChatImages, frames: Array.from(document.querySelectorAll("iframe[data-launcher-app-frame]"), (frame) => ({ id: frame.dataset.editorId || "", title: frame.title || "", unsaved: frame.dataset.unsavedChanges ?? null })) };
 })()`;
+// Some pages only set the event's returnValue, which works on the browser's own event type alone.
+const LEAVE_SCRIPT = `(() => {
+  const event = document.createEvent("BeforeUnloadEvent");
+  event.initEvent("beforeunload", false, true);
+  window.dispatchEvent(event);
+  return event.defaultPrevented || event.returnValue !== "";
+})()`;
 const QUERY_TIMEOUT_MS = 1_000;
 
 export interface UnsavedEditorsDeps {
@@ -33,6 +45,7 @@ export interface UnsavedEditorsDeps {
 }
 
 const watched = new Set<BrowserWindow>();
+const views = new Map<WebContents, { window: BrowserWindow; title: string }>();
 let deps: UnsavedEditorsDeps | undefined;
 
 async function defaultShowMessageBox(window: BrowserWindow, options: MessageBoxOptions) {
@@ -50,28 +63,48 @@ export function watchUnsavedEditors(window: BrowserWindow): () => void {
   return stop;
 }
 
+/** Registers an app shown in its own view, whose page can tell whether leaving it would lose work. */
+export function watchUnsavedView(window: BrowserWindow, contents: WebContents, title: string) {
+  views.set(contents, { window, title });
+  contents.once("destroyed", () => views.delete(contents));
+}
+
 /** Test seam: replaces the native dialog. */
 export function setUnsavedEditorsDeps(next: UnsavedEditorsDeps | undefined) {
   deps = next;
 }
 
-async function readEditors(window: BrowserWindow): Promise<UnsavedWork[] | null> {
+/** The page's answer, or null when it fails or takes too long. */
+async function ask(contents: WebContents, script: string) {
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
-    const reply = await Promise.race([
-      window.webContents.executeJavaScript(EDITOR_FRAMES_SCRIPT),
+    return await Promise.race([
+      contents.executeJavaScript(script),
       new Promise<null>((resolve) => {
         // oxlint-disable-next-line effecttsgo/global-timers -- Bound a renderer query outside the Effect runtime.
         timer = setTimeout(() => resolve(null), QUERY_TIMEOUT_MS);
       }),
     ]);
-    const editors = protectedEditors(reply);
-    return editors && reply.unsavedChatImages === true ? [...editors, "chatImages"] : editors;
   } catch {
     return null;
   } finally {
     clearTimeout(timer);
   }
+}
+
+async function readEditors(window: BrowserWindow): Promise<UnsavedWork[] | null> {
+  const reply = await ask(window.webContents, EDITOR_FRAMES_SCRIPT);
+  const editors = protectedEditors(reply);
+  return editors && reply.unsavedChatImages === true ? [...editors, "chatImages"] : editors;
+}
+
+/** Apps in their own view that would lose work, or that did not say they wouldn't. */
+async function readViews(window: BrowserWindow): Promise<EditorProtection[]> {
+  const open = [...views].filter(([, view]) => view.window === window);
+  const leaving = await Promise.all(open.map(([contents]) => ask(contents, LEAVE_SCRIPT)));
+  return open
+    .filter((_, index) => leaving[index] !== false)
+    .map(([, { title }]) => ({ title, known: false }));
 }
 
 /**
@@ -80,9 +113,10 @@ async function readEditors(window: BrowserWindow): Promise<UnsavedWork[] | null>
  */
 async function editorsToConfirm(window: BrowserWindow): Promise<UnsavedWork[]> {
   if (window.isDestroyed()) return [];
+  const apps = await readViews(window);
   const answer = (await readEditors(window)) ?? (await readEditors(window));
-  if (answer) return answer;
-  return window.isDestroyed() ? [] : [{ title: "Your open editors", known: false }];
+  if (answer) return [...answer, ...apps];
+  return window.isDestroyed() ? [] : [{ title: "Your open editors", known: false }, ...apps];
 }
 
 /** Resolves true when it is fine to go on: nothing to protect, or the person chose to discard it. */

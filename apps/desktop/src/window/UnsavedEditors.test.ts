@@ -1,5 +1,6 @@
 import * as NodeEvents from "node:events";
-import type { BrowserWindow, MessageBoxOptions } from "electron";
+import * as NodeVM from "node:vm";
+import type { BrowserWindow, MessageBoxOptions, WebContents } from "electron";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { confirmQuit, setQuitConfirmation } from "../app/QuitConfirmation.ts";
 import {
@@ -8,6 +9,7 @@ import {
   flushWatchedEditors,
   setUnsavedEditorsDeps,
   watchUnsavedEditors,
+  watchUnsavedView,
 } from "./UnsavedEditors.ts";
 import { protectWorkspaceWindowClose } from "./WorkspaceAppClose.ts";
 
@@ -96,6 +98,51 @@ it.each(["reload", "close", "restart", "quit"] as const)(
     expect(asked(discard).detail).toMatch(/chat images/i);
   },
 );
+
+/** An app in its own view whose page handles beforeunload like this. */
+function view(window: object, title: string, leave: (event: { returnValue: string }) => void) {
+  const event = {
+    returnValue: "",
+    defaultPrevented: false,
+    initEvent: () => undefined,
+    preventDefault: () => void (event.defaultPrevented = true),
+  };
+  const contents = Object.assign(new NodeEvents.EventEmitter(), {
+    executeJavaScript: async (script: string) => {
+      Object.assign(event, { returnValue: "", defaultPrevented: false });
+      return NodeVM.runInNewContext(script, {
+        document: { createEvent: () => event },
+        window: { dispatchEvent: () => leave(event) },
+      });
+    },
+  });
+  cleanup.push(() => void contents.emit("destroyed"));
+  watchUnsavedView(window as BrowserWindow, contents as unknown as WebContents, title);
+  return contents;
+}
+
+describe("quit with unsaved work in an app's own view", () => {
+  it("asks for every way a page can object, and not for a page that lets go", async () => {
+    const window = host([]);
+    view(window, "openDAW", (event) => (event as unknown as Event).preventDefault());
+    view(window, "SVG-Edit", (event) => void (event.returnValue = "Unsaved changes"));
+    view(window, "JSON Crack", () => undefined);
+    view(window, "Stuck", () => {
+      throw new Error("busy");
+    });
+    const box = choose(0);
+    expect(await confirmQuit()).toBe(false);
+    expect(asked(box).detail).toContain("openDAW, SVG-Edit, Stuck may have changes");
+  });
+
+  it("forgets a closed view", async () => {
+    const contents = view(host([]), "openDAW", (event) => void (event.returnValue = "Unsaved"));
+    contents.emit("destroyed");
+    const box = choose(0);
+    expect(await confirmQuit()).toBe(true);
+    expect(box).not.toHaveBeenCalled();
+  });
+});
 
 describe("quit with unsaved editors", () => {
   it("quits at once with no dialog when FigCraft reports clean and no PhotoCraft tab is open", async () => {
