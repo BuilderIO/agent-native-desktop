@@ -1,0 +1,75 @@
+# Temporary: runs the focused tests for one change. Delete with its branch.
+name: Temporary resume install tests
+on:
+  push:
+    branches: ["steve/resume-install-proof*"]
+permissions:
+  contents: read
+jobs:
+  test:
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: "Before (old code, new tests)", tests_only: "yes" }
+          - { name: "After", tests_only: "no" }
+    steps:
+      - name: Check out
+        run: |
+          git clone --no-checkout --filter=blob:none "https://github.com/${{ github.repository }}.git" src
+          cd src
+          git sparse-checkout init --no-cone
+          git sparse-checkout set '/*' '!/.repos/'
+          git fetch origin "${{ github.sha }}"
+          target=$(git rev-parse "${{ github.sha }}~1")
+          if [ "${{ matrix.tests_only }}" = yes ]; then
+            git checkout --detach "$target~1"
+            git checkout "$target" -- $(git diff --name-only "$target~1" "$target" | grep '\.test\.')
+          else
+            git checkout --detach "$target"
+          fi
+          git log --oneline -1
+          git status --short
+      - uses: actions/setup-node@v6
+        with:
+          node-version-file: src/package.json
+      - name: Install
+        working-directory: src
+        env:
+          ELECTRON_SKIP_BINARY_DOWNLOAD: "1"
+        run: |
+          corepack enable
+          corepack prepare "$(node -p "require('./package.json').packageManager")" --activate
+          pnpm install --frozen-lockfile --ignore-scripts
+          node agent-native/sync-mods.ts
+          node apps/web/node_modules/playwright/cli.js install --with-deps --only-shell chromium
+      - name: Translations
+        if: always() && matrix.tests_only == 'no'
+        working-directory: src
+        run: |
+          for app in web desktop; do pnpm exec vp run --filter @t3tools/$app i18n:generate || (cd apps/$app && pnpm exec gt generate); done
+          git diff --stat
+          git diff -U1 -- '*translations*' > /tmp/i18n; head -c 9000 /tmp/i18n
+          git checkout -- apps
+          test ! -s /tmp/i18n
+      - name: Web tests
+        if: always()
+        working-directory: src/apps/web
+        run: pnpm exec vp test run src/components/launcher/resumeInstalls.browser.test.tsx src/components/launcher/AppInstallChat.browser.test.tsx src/components/chat/ThreadTimeline.browser.test.tsx src/modelPreference.test.ts src/components/launcher/installSession.test.ts src/components/launcher/storeAcquisition.test.ts src/components/launcher/ModInstallChat.browser.test.tsx src/components/launcher/modInstall.test.ts src/components/launcher/reviewedGetQueue.test.ts src/components/launcher/StoreInstall.browser.test.tsx src/components/preview
+      - name: Desktop tests
+        if: always()
+        working-directory: src/apps/desktop
+        run: pnpm exec vp test run src/window/UnsavedEditors.test.ts src/app/DesktopLifecycle.test.ts src/window/DesktopWindow.test.ts
+      - name: Server tests
+        if: always()
+        working-directory: src/apps/server
+        run: pnpm exec vp test run src/orchestration-v2/EffectWorker.test.ts src/orchestration-v2/ProjectionRecovery.test.ts
+      - name: Types, lint and format
+        if: always() && matrix.tests_only == 'no'
+        working-directory: src
+        run: |
+          pnpm exec effect-tsgo vp check --no-fmt --no-lint apps/web apps/desktop apps/server agent-native/shell
+          pnpm exec effect-tsgo vp check apps/web apps/desktop apps/server agent-native/shell
