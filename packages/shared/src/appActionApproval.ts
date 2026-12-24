@@ -1,4 +1,5 @@
 import type { PendingAppActionApproval } from "@t3tools/contracts";
+import { resolveT3McpToolPresentation } from "./t3McpToolPresentation.ts";
 
 const approvalWords = (text: string) =>
   text
@@ -931,6 +932,107 @@ export function summarizeAgentNativeToolCall(toolName: string, input: unknown): 
     default:
       return null;
   }
+}
+
+const about = (sentence: (app: string) => string, unnamed: string) => (app: string | undefined) =>
+  app === undefined ? unnamed : sentence(app);
+
+const APP_TOOL_QUESTIONS = new Map<string, (app: string | undefined) => string>([
+  ["agent_native_app_get", about((app) => `Get or open ${app}`, "Get or open an app")],
+  ["agent_native_app_open", about((app) => `Open ${app}`, "Open an app")],
+  [
+    "agent_native_app_pin_to_dock",
+    about((app) => `Pin ${app} to the Dock`, "Pin an app to the Dock"),
+  ],
+  ["agent_native_app_tools", about((app) => `See what ${app} can do`, "See what an app can do")],
+  ["agent_native_apps", () => "List your apps"],
+  ["agent_native_tool_search", () => "Search what your apps can do"],
+  ["agent_native_screenshot", () => "Take a picture of the open app"],
+  ["agent_native_read_elements", () => "Read the open drawing"],
+  ["agent_native_selected_chart", () => "Read the selected chart"],
+  ["app_get_state", about((app) => `Check ${app}`, "Check an app")],
+  ["app_list_mods", about((app) => `List the mods for ${app}`, "List an app's mods")],
+  ["app_install_mod", about((app) => `Install a mod in ${app}`, "Install a mod")],
+  ["app_remove_mod", about((app) => `Remove a mod from ${app}`, "Remove a mod")],
+  ["app_set_setting", about((app) => `Change a setting in ${app}`, "Change an app setting")],
+  [
+    "app_rebuild_and_reload",
+    about((app) => `Rebuild and reload ${app}`, "Rebuild and reload an app"),
+  ],
+  [
+    "app_switch_to_dev_mode",
+    about((app) => `Prepare ${app} for changes`, "Prepare an app for changes"),
+  ],
+  [
+    "app_open_publish_mod",
+    about((app) => `Review or publish a mod for ${app}`, "Review or publish a mod"),
+  ],
+  ["app_open_publish_app", () => "Review or publish this app"],
+  [
+    "custom_app_prepare",
+    about((app) => `Prepare ${app} for changes`, "Prepare an app for changes"),
+  ],
+  [
+    "custom_app_fork",
+    about((app) => `Make your own version of ${app}`, "Make your own version of an app"),
+  ],
+  [
+    "custom_app_status",
+    about((app) => `Check your version of ${app}`, "Check your own app versions"),
+  ],
+  ["custom_app_stop", about((app) => `Stop editing ${app}`, "Stop editing an app")],
+  [
+    "custom_app_publish",
+    about(
+      (app) => `Save your version of ${app} on this computer`,
+      "Save your version of an app on this computer",
+    ),
+  ],
+  ["custom_app_list_mods", about((app) => `List the mods for ${app}`, "List an app's mods")],
+  [
+    "custom_app_install_mod",
+    about((app) => `Prepare a mod for ${app}`, "Prepare a mod for an app"),
+  ],
+  [
+    "custom_app_select",
+    about((app) => `Switch the version of ${app}`, "Switch the version of an app"),
+  ],
+  [
+    "custom_app_resync",
+    about((app) => `Update your version of ${app}`, "Update your version of an app"),
+  ],
+  [
+    "custom_app_revert",
+    about(
+      (app) => `Delete your version of ${app} and its unsaved changes`,
+      "Delete your version of an app and its unsaved changes",
+    ),
+  ],
+  ["store_find_apps", () => "Find apps and mods"],
+  ["store_search_github", () => "Search GitHub for apps"],
+  ["preview_capture", () => "Capture a web page"],
+  ["preview_sign_in", () => "Fill in a saved sign-in"],
+  ["browser_recall", () => "Search pages you visited"],
+  ["mailspring_read", () => "Read mail in Mailspring"],
+  ["t3_slack_watch_read", () => "Read your watched Slack channels"],
+  ["t3_assistant_memory", () => "Read or change what Assistant remembers"],
+]);
+
+/** What a question about one of our app tools says. `app` is its display name, if known. */
+export function appToolQuestion(tool: string, app: string | undefined): string | undefined {
+  return APP_TOOL_QUESTIONS.get(tool)?.(app);
+}
+
+/**
+ * What a question about any of our own tools says when nothing names its app or mod. `tool` has no
+ * server prefix. It never quotes a message or another long argument.
+ */
+export function ownToolQuestion(tool: string, input?: unknown): string | undefined {
+  return (
+    appToolQuestion(tool, undefined) ??
+    summarizeAgentNativeToolCall(tool, input) ??
+    resolveT3McpToolPresentation(tool, input)?.displayName
+  );
 }
 
 export interface ApprovalSummaryDetail {

@@ -3,6 +3,7 @@ import {
   guestModListings,
   nativeToolListings,
 } from "@t3tools/shared/storeModListings";
+import { appToolQuestion } from "@t3tools/shared/appActionApproval";
 import * as DateTime from "effect/DateTime";
 import { firstPartyAppName, T3_APP_ID, T3_APP_NAME } from "@agent-native/shell/appNames";
 import { DESKTOP_WORKSPACES, GUEST_STARTER_APPS } from "@agent-native/shell/appProfile";
@@ -105,23 +106,29 @@ function storeModTitle(appId: string, modId: string) {
 }
 
 const MAX_NAMED_MODS = 3;
+// Their arguments can hold the one-time confirmation from Desktop's own button.
+const PUBLISH_TOOLS = new Set(["app_open_publish_mod", "app_open_publish_app"]);
 
 /**
- * What an approval for this Apps & Mods call says: the app and mods by name, then the exact
- * arguments, which clients keep behind Show details. Undefined for any other tool.
+ * What an approval for this app call says: the app and mods by name, then the exact arguments,
+ * which clients keep behind Show details. Undefined for any other tool.
  */
 export function describeStoreCall(tool: string, input: unknown): string | undefined {
   if (typeof input !== "object" || input === null) return undefined;
-  const { app, action, mods } = input as Record<string, unknown>;
+  const { appId, app = appId, action, mods } = input as Record<string, unknown>;
   const appName =
     typeof app === "string"
       ? (storeSearchCatalog.find((entry) => entry.id === app)?.name ??
         (/^[\w.-]{1,40}$/.test(app) ? app : "another app"))
       : undefined;
-  let summary: string;
+  let summary: string | undefined;
   if (tool === "agent_native_app_get" && (action === "get" || action === "open") && appName) {
     summary = `${action === "get" ? "Install" : "Open"} ${appName}`;
-  } else if (tool === "app_install_mod" && Array.isArray(mods) && mods.length > 0) {
+  } else if (
+    (tool === "app_install_mod" || tool === "app_remove_mod") &&
+    Array.isArray(mods) &&
+    mods.length > 0
+  ) {
     const named = mods
       .flatMap((mod) =>
         typeof app === "string" && typeof mod === "string" ? (storeModTitle(app, mod) ?? []) : [],
@@ -134,10 +141,13 @@ export function describeStoreCall(tool: string, input: unknown): string | undefi
       ...(unnamed === 0 ? [] : [`${unnamed} ${other}${unnamed === 1 ? "mod" : "mods"}`]),
     ];
     const list = new Intl.ListFormat("en", { type: "conjunction" }).format(names);
-    summary = `Install ${list} in ${appName ?? "this app"}`;
+    const target = appName ?? "this app";
+    summary =
+      tool === "app_install_mod" ? `Install ${list} in ${target}` : `Remove ${list} from ${target}`;
   } else {
-    return undefined;
+    summary = appToolQuestion(tool, appName);
   }
+  if (summary === undefined || PUBLISH_TOOLS.has(tool)) return summary;
   return `${summary}\n\n${JSON.stringify(input).slice(0, 4_000)}`;
 }
 
