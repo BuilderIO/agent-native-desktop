@@ -19,7 +19,7 @@ import { ScreenshotGallery } from "./StoreGallery";
 import { StoreTile, TilePicture } from "./FeaturedRail";
 
 const SetupCards = createContext(false);
-const GridSlot = createContext<"tile" | "row" | null>(null);
+const RowOnly = createContext(false);
 const DetailHost = createContext<HTMLDivElement | null>(null);
 
 // Keep the list mounted, including its subscriptions, while a card fills the same pane.
@@ -98,7 +98,7 @@ export function isPromoTile(
   );
 }
 
-// `promo` ignores whether the mod is installed, so a tile stays a tile after Get.
+// `promo` ignores whether the mod is installed, so Get never moves other mods.
 type ModGridItem = { key: string; promo: boolean; node: ReactNode };
 
 /** One app's mods for a grid: two tiles, then rows, as on the website. A lone tile would leave a gap. */
@@ -112,7 +112,7 @@ export function promosFirst(items: readonly ModGridItem[]) {
         <div aria-hidden className="col-span-full -mb-2 border-t" />
       )}
       <div className="min-w-0">
-        <GridSlot value={index < lead.length ? "tile" : "row"}>{item.node}</GridSlot>
+        <RowOnly value={index >= lead.length}>{item.node}</RowOnly>
       </div>
     </Fragment>
   ));
@@ -216,8 +216,8 @@ export function ModCard(props: ModCardProps) {
     control
   );
   const viewProgress = "viewProgress" in props ? props.viewProgress : undefined;
-  const slot = useContext(GridSlot);
-  const tile = slot ? slot === "tile" : isPromoTile({ ...props, promoId });
+  const rowOnly = useContext(RowOnly);
+  const tile = !rowOnly && isPromoTile({ ...props, promoId });
   const chat = viewProgress ? (
     <ModChatLink
       progress={"pending" in props && !!props.pending}
@@ -407,7 +407,7 @@ export function ModCard(props: ModCardProps) {
           triggerRef={restoreTrigger}
           action={
             <>
-              {props.installedStatus || action}
+              {action}
               {chat}
               {!chat && setupNote && (
                 <span role="status" className="min-w-0 truncate text-xs font-medium">
@@ -425,7 +425,7 @@ export function ModCard(props: ModCardProps) {
     <div className="min-w-0">
       <ModListing
         name={name}
-        summary={props.installedStatus ? undefined : summary}
+        summary={props.installedStatus ? undefined : pitch || summary}
         setupNote={setupNote}
         app={app}
         icon={icon}
