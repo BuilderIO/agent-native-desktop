@@ -9,7 +9,6 @@ import type {
   Todo as OpenCodeTodo,
   ToolPart,
 } from "@opencode-ai/sdk/v2";
-import { ownToolQuestion } from "@t3tools/shared/appActionApproval";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as KeyedLock from "@t3tools/shared/KeyedLock";
 import { getModelSelectionStringOptionValue, trimMessageText } from "@t3tools/shared/model";
@@ -96,8 +95,8 @@ import {
   subagentThreadTitle,
 } from "@t3tools/provider-core/server/subagentProjection";
 import {
-  appCallSummary,
   openCodePermissionPrompt,
+  ownCallQuestion,
   openCodeCommandFailed,
   openCodeToolOutput,
   openCodeToolTurnItem,
@@ -2479,7 +2478,9 @@ export const makeOpenCodeAdapter = Effect.fn("makeOpenCodeAdapter")(function* (
             const asking = threads.get(request.value.sessionID)?.activeTurn ?? turn;
             yield* readMcpServerNames(asking, request.value.permission);
             if (pendingRequestsByNativeId.has(nativeRequestId)) return;
-            ownTool = ownToolName(asking.mcpServerNames, request.value.permission);
+            // An external OpenCode can have a server of someone else's under our server's name.
+            if (t3McpConnected)
+              ownTool = ownToolName(asking.mcpServerNames, request.value.permission);
           }
           const now = yield* DateTime.now;
           const requestId = yield* idAllocator.allocate.runtimeRequest({
@@ -3207,7 +3208,9 @@ export const makeOpenCodeAdapter = Effect.fn("makeOpenCodeAdapter")(function* (
           }
           if (part.type === "tool") {
             yield* readMcpServerNames(turn, part.tool);
-            const ownTool = ownToolName(turn.mcpServerNames, part.tool);
+            const ownTool = t3McpConnected
+              ? ownToolName(turn.mcpServerNames, part.tool)
+              : undefined;
             const t3Tool =
               hasT3Mcp &&
               part.state.status === "running" &&
@@ -3215,12 +3218,9 @@ export const makeOpenCodeAdapter = Effect.fn("makeOpenCodeAdapter")(function* (
                 ? part.tool.slice(OPENCODE_T3_TOOL_PREFIX.length)
                 : undefined;
             const summary =
-              ownTool &&
-              (appCallSummary(part.tool, toolInput(part)) ??
-                (part.state.status === "running"
-                  ? (host.describeStoreCall?.(ownTool, toolInput(part)) ??
-                    ownToolQuestion(ownTool, toolInput(part)))
-                  : undefined));
+              ownTool && part.state.status === "running"
+                ? ownCallQuestion(ownTool, toolInput(part), host.describeStoreCall)
+                : undefined;
             turn.toolsByCallId.set(part.callID, {
               name: part.tool,
               messageId: part.messageID,

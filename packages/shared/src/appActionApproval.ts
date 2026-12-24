@@ -1,5 +1,4 @@
 import type { PendingAppActionApproval } from "@t3tools/contracts";
-import { resolveT3McpToolPresentation } from "./t3McpToolPresentation.ts";
 
 const approvalWords = (text: string) =>
   text
@@ -828,12 +827,8 @@ export function summarizeAgentNativeToolCall(toolName: string, input: unknown): 
       const described = describeAppTool("agent_native_app_call", record, undefined, "running");
       return described?.title ?? null;
     }
-    case "agent_native_app_open": {
-      const described = describeAppTool("agent_native_app_open", record, undefined, "running");
-      if (described && (typeof record.type === "string" || typeof record.click === "string"))
-        return `${appOpenQuestion(described.appName, record)}.`;
-      return described?.title ?? "Open an app.";
-    }
+    case "agent_native_app_open":
+      return callQuestion(canonical, record, plainNames);
     case "agent_native_app_pin_to_dock":
     case "agent_native_app_get": {
       const app =
@@ -920,111 +915,108 @@ export function summarizeAgentNativeToolCall(toolName: string, input: unknown): 
   }
 }
 
-const about = (sentence: (app: string) => string, unnamed: string) => (app: string | undefined) =>
-  app === undefined ? unnamed : sentence(app);
-
-/** This tool can also click, and replace the text in a field or draft. That must never read as Open. */
-function appOpenQuestion(app: string | undefined, input: unknown) {
-  if (typeof input !== "object" || input === null)
-    return app === undefined ? "Open an app, or type in it" : `Open ${app}, or type in it`;
-  const { click, type } = input as Record<string, unknown>;
-  const target = app ?? "an app";
-  if (typeof type === "string")
-    return typeof click === "string"
-      ? `Click in ${target} and replace the text there`
-      : `Replace the text in the open field in ${target}`;
-  return typeof click === "string" ? `Click in ${target}` : `Open ${target}`;
+/** Turns ids in a call into the names a person knows. */
+interface CallNames {
+  readonly app: (id: string) => string;
+  readonly mods: (app: string | undefined, ids: readonly string[]) => string;
 }
+const plainNames: CallNames = {
+  app: (id) =>
+    (/^[\w.:-]{1,40}$/.test(id) &&
+      describeAppTool("agent_native_app_open", { app: id })?.appName) ||
+    "another app",
+  mods: (_app, ids) => pluralize(ids.length, "mod"),
+};
 
-const APP_TOOL_QUESTIONS = new Map<string, (app: string | undefined, input?: unknown) => string>([
-  ["agent_native_app_call", () => "Use a connected app"],
-  ["agent_native_app_get", about((app) => `Get or open ${app}`, "Get or open an app")],
-  ["agent_native_app_open", appOpenQuestion],
+type Words = (app: string, call: { readonly mods: string; readonly action: unknown }) => string;
+
+/**
+ * The only calls that get our own words, each with every argument it may have. A sentence that
+ * leaves something out could make a call sound harmless, so any other call or argument gets
+ * `plainCall`. Before adding one, check that its sentence says all the call can do.
+ */
+const KNOWN_CALLS = new Map<string, { readonly args: readonly string[]; readonly say: Words }>([
+  ["agent_native_apps", { args: [], say: () => "List your apps" }],
+  ["agent_native_screenshot", { args: [], say: () => "Take a picture of the open app" }],
+  ["agent_native_app_open", { args: ["app"], say: (app) => `Open ${app}` }],
   [
-    "agent_native_app_pin_to_dock",
-    about((app) => `Pin ${app} to the Dock`, "Pin an app to the Dock"),
+    "agent_native_app_get",
+    {
+      args: ["app", "action"],
+      say: (app, { action }) => `${action === "open" ? "Open" : "Install"} ${app}`,
+    },
   ],
-  ["agent_native_app_tools", about((app) => `See what ${app} can do`, "See what an app can do")],
-  ["agent_native_apps", () => "List your apps"],
-  ["agent_native_tool_search", () => "Search what your apps can do"],
-  ["agent_native_screenshot", () => "Take a picture of the open app"],
-  ["agent_native_read_elements", () => "Read the open drawing"],
-  ["agent_native_selected_chart", () => "Read the selected chart"],
-  ["app_get_state", about((app) => `Check ${app}`, "Check an app")],
-  ["app_list_mods", about((app) => `List the mods for ${app}`, "List an app's mods")],
-  ["app_install_mod", about((app) => `Install a mod in ${app}`, "Install a mod")],
-  ["app_remove_mod", about((app) => `Remove a mod from ${app}`, "Remove a mod")],
-  ["app_set_setting", about((app) => `Change a setting in ${app}`, "Change an app setting")],
+  ["agent_native_app_pin_to_dock", { args: ["app"], say: (app) => `Pin ${app} to the Dock` }],
+  ["app_get_state", { args: ["app"], say: (app) => `Check ${app}` }],
+  ["app_list_mods", { args: ["app"], say: (app) => `List the mods for ${app}` }],
   [
-    "app_rebuild_and_reload",
-    about((app) => `Rebuild and reload ${app}`, "Rebuild and reload an app"),
-  ],
-  [
-    "app_switch_to_dev_mode",
-    about((app) => `Prepare ${app} for changes`, "Prepare an app for changes"),
+    "app_install_mod",
+    { args: ["app", "mods"], say: (app, { mods }) => `Install ${mods} in ${app}` },
   ],
   [
-    "app_open_publish_mod",
-    about((app) => `Review or publish a mod for ${app}`, "Review or publish a mod"),
+    "app_remove_mod",
+    { args: ["app", "mods"], say: (app, { mods }) => `Remove ${mods} from ${app}` },
   ],
-  ["app_open_publish_app", () => "Review or publish this app"],
-  [
-    "custom_app_prepare",
-    about((app) => `Prepare ${app} for changes`, "Prepare an app for changes"),
-  ],
-  [
-    "custom_app_fork",
-    about((app) => `Make your own version of ${app}`, "Make your own version of an app"),
-  ],
-  [
-    "custom_app_status",
-    about((app) => `Check your version of ${app}`, "Check your own app versions"),
-  ],
-  ["custom_app_stop", about((app) => `Stop editing ${app}`, "Stop editing an app")],
-  [
-    "custom_app_publish",
-    about(
-      (app) => `Save your version of ${app} on this computer`,
-      "Save your version of an app on this computer",
-    ),
-  ],
-  ["custom_app_list_mods", about((app) => `List the mods for ${app}`, "List an app's mods")],
-  [
-    "custom_app_install_mod",
-    about((app) => `Prepare a mod for ${app}`, "Prepare a mod for an app"),
-  ],
-  [
-    "custom_app_select",
-    about((app) => `Switch the version of ${app}`, "Switch the version of an app"),
-  ],
-  [
-    "custom_app_resync",
-    about((app) => `Update your version of ${app}`, "Update your version of an app"),
-  ],
-  [
-    "custom_app_revert",
-    about(
-      (app) => `Delete your version of ${app} and its unsaved changes`,
-      "Delete your version of an app and its unsaved changes",
-    ),
-  ],
-  ["store_find_apps", () => "Find apps and mods"],
-  ["store_search_github", () => "Search GitHub for apps"],
-  ["preview_capture", () => "Capture a web page"],
-  ["preview_sign_in", () => "Fill in a saved sign-in"],
-  ["browser_recall", () => "Search pages you visited"],
-  ["mailspring_read", () => "Read mail in Mailspring"],
-  ["t3_slack_watch_read", () => "Read your watched Slack channels"],
-  ["t3_assistant_memory", () => "Read or change what Assistant remembers"],
+  ["app_rebuild_and_reload", { args: ["app"], say: (app) => `Rebuild and reload ${app}` }],
 ]);
 
-/** What a question about one of our app tools says. `app` is its display name, if known. */
-export function appToolQuestion(
-  tool: string,
-  app: string | undefined,
-  input?: unknown,
-): string | undefined {
-  return APP_TOOL_QUESTIONS.get(tool)?.(app, input);
+/** True of every call to these tools, so it may stand before a call's arguments are known. */
+const EARLY_QUESTIONS = new Map([
+  ["agent_native_app_get", "Get or open an app"],
+  ["app_install_mod", "Install a mod"],
+  ["app_remove_mod", "Remove a mod"],
+]);
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+const isWord = (value: unknown): value is string =>
+  typeof value === "string" && /^[a-z][\w-]{0,39}$/i.test(value);
+
+/** A tool's own name, what it is told to do and to how many things. Never what someone wrote. */
+export function plainCall(tool: string, input: unknown): string {
+  const call = isRecord(input) ? input : {};
+  const connected = tool === "agent_native_app_call";
+  const args = !connected ? call : isRecord(call.arguments) ? call.arguments : {};
+  const name =
+    connected && typeof call.tool === "string" && /^[\w.-]{1,80}$/.test(call.tool)
+      ? call.tool
+      : tool;
+  const app =
+    connected && typeof call.app === "string" && /^[\w.:-]{1,80}$/.test(call.app)
+      ? `${call.app} · `
+      : "";
+  // All of them, so one that sounds harmless cannot hide another.
+  const operations = new Set(
+    [
+      args.operation,
+      isRecord(args.operation) ? args.operation.type : undefined,
+      args.action,
+      connected ? args.type : undefined,
+    ].filter(isWord),
+  );
+  const operation = [...operations].join(", ");
+  const count = Math.max(0, ...Object.values(args).map((v) => (Array.isArray(v) ? v.length : 0)));
+  return `${app}${name}${operation ? `: ${operation}` : ""}${count > 1 ? ` (${count})` : ""}`;
+}
+
+function callQuestion(tool: string, input: unknown, names: CallNames): string {
+  if (input === undefined) return EARLY_QUESTIONS.get(tool) ?? tool;
+  const known = KNOWN_CALLS.get(tool);
+  if (!known || !isRecord(input)) return plainCall(tool, input);
+  const { app, mods, action } = input;
+  const takes = (name: string) => known.args.includes(name);
+  if (
+    !Object.keys(input).every(takes) ||
+    (app !== undefined && (typeof app !== "string" || !app)) ||
+    (takes("action") && action !== "get" && action !== "open") ||
+    (takes("mods") &&
+      !(Array.isArray(mods) && mods.length > 0 && mods.every((mod) => typeof mod === "string")))
+  )
+    return plainCall(tool, input);
+  return known.say(app === undefined ? "this app" : names.app(app), {
+    mods: takes("mods") ? names.mods(app, mods as string[]) : "",
+    action,
+  });
 }
 
 const MAX_DETAIL_TEXT = 500;
@@ -1041,17 +1033,20 @@ export function questionDetails(input: unknown): string {
   return details.length > MAX_DETAILS ? `${details.slice(0, MAX_DETAILS)}…` : details;
 }
 
+// A connected app's arguments can hold private messages, and a publish call holds the one-time
+// confirmation from Desktop's own button. Other tools can carry a pasted secret.
+const SHOWN_ARGUMENTS =
+  /^(?!agent_native_app_call$|app_open_publish_)(?:agent_native_|app_|custom_app_)/;
+
 /**
- * What a question about any of our own tools says when nothing names its app or mod. `tool` has no
- * server prefix. It never quotes what someone wrote; an edit's arguments go behind Show details.
+ * What a question about one of our own tools says, then the exact arguments, which clients keep
+ * behind Show details. `tool` has no server prefix. Leave `input` out until the call has reported
+ * its final arguments.
  */
-export function ownToolQuestion(tool: string, input?: unknown): string | undefined {
-  const named = appToolQuestion(tool, undefined, input);
-  if (named !== undefined) return named;
-  const summary = summarizeAgentNativeToolCall(tool, input);
-  if (summary === null) return resolveT3McpToolPresentation(tool, input)?.displayName;
-  const details = typeof input === "object" && input !== null ? questionDetails(input) : "{}";
-  return details === "{}" ? summary : `${summary}\n\n${details}`;
+export function ownToolQuestion(tool: string, input?: unknown, names = plainNames): string {
+  const question = callQuestion(tool, input, names);
+  const details = isRecord(input) && SHOWN_ARGUMENTS.test(tool) ? questionDetails(input) : "{}";
+  return details === "{}" ? question : `${question}\n\n${details}`;
 }
 
 export interface ApprovalSummaryDetail {
@@ -1110,6 +1105,8 @@ export function splitApprovalSummaryDetail(
     const summary = summarizeAgentNativeToolCall(
       toolName,
       parsed ?? {
+        // Cut off, so there may be more to it than its first arguments.
+        incomplete: true,
         ...(extractTruncatedStringField(jsonPart, "app")
           ? { app: extractTruncatedStringField(jsonPart, "app") }
           : {}),

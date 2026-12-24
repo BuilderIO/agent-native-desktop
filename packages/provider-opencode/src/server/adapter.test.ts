@@ -3296,9 +3296,16 @@ describe("OpenCodeAdapterV2 fork behavior", () => {
 
   it.effect("renders app call details on matching OpenCode approval requests", () =>
     Effect.gen(function* () {
+      yield* setUserTools(ThreadId.make("thread-opencode-app-approval"), {});
       const { harness, thread, push } = yield* openHarness({
         suffix: "app-approval",
-        sdk: { mcp: { status: async () => ok({ "t3-code": {} }) } },
+        exitCode: Effect.never,
+        sdk: {
+          mcp: {
+            add: async () => ok({ "t3-code": { status: "connected" } }),
+            status: async () => ok({ "t3-code": {} }),
+          },
+        },
       });
       const turn = yield* thread.startTurn("Check my calendar");
       const appCall = "t3-code_agent_native_app_call";
@@ -3387,7 +3394,7 @@ describe("OpenCodeAdapterV2 fork behavior", () => {
             ? [event.turnItem.prompt]
             : [],
         );
-      const unavailable = "Use a connected app";
+      const unavailable = "agent_native_app_call";
       assert.deepEqual(prompts, [
         unavailable,
         unavailable,
@@ -3665,6 +3672,7 @@ describe("OpenCodeAdapterV2 fork behavior", () => {
       yield* setUserTools(ThreadId.make("thread-opencode-own-tool-questions"), {});
       const { harness, thread, push } = yield* openHarness({
         suffix: "own-tool-questions",
+        exitCode: Effect.never,
         sdk: {
           mcp: {
             add: async () => ok({ "t3-code": { status: "connected" } }),
@@ -3681,6 +3689,11 @@ describe("OpenCodeAdapterV2 fork behavior", () => {
         installPart("send", send, null),
         askTool("send", send),
         installPart("send", send, { threadId: "one", message: "private words" }),
+        installPart("reply", "t3-code_agent_native_app_open", {
+          app: "mail",
+          navigate: { threadId: "one", compose: "reply", body: "private words" },
+        }),
+        askTool("reply", "t3-code_agent_native_app_open"),
         installPart("docs", "docs_app_remove_mod", null),
         askTool("docs", "docs_app_remove_mod"),
         ev.compacted(),
@@ -3695,14 +3708,19 @@ describe("OpenCodeAdapterV2 fork behavior", () => {
         );
       // Another server's tool never borrows our words.
       assert.deepEqual(
-        [...new Set(prompts)],
-        ["Remove a mod", "Send to a T3 thread", "docs_app_remove_mod"],
+        [...new Set(prompts.map((prompt) => prompt?.split("\n")[0]))],
+        ["Remove a mod", "t3_thread_send", "agent_native_app_open", "docs_app_remove_mod"],
       );
     }).pipe(Effect.scoped, Effect.provide(testLayer)),
   );
 
   // Server "t3-code_app" with the tool "remove_mod" has the same full name as our own tool.
   it.effect.each([
+    [
+      "OpenCode is not ours to add a server to",
+      async () => ok({ "t3-code": {} }),
+      ["t3-code_app_remove_mod", "t3-code_agent_native_app_call"],
+    ],
     [
       "another server could own it",
       async () => ok({ "t3-code": {}, "t3-code_app": {} }),
@@ -3720,6 +3738,7 @@ describe("OpenCodeAdapterV2 fork behavior", () => {
       yield* setUserTools(ThreadId.make(`thread-opencode-${suffix}`), {});
       const { harness, thread, push } = yield* openHarness({
         suffix,
+        ...(name !== "OpenCode is not ours to add a server to" && { exitCode: Effect.never }),
         sdk: {
           mcp: { add: async () => ok({ "t3-code": { status: "connected" } }), status },
         },

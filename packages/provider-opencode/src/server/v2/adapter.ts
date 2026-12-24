@@ -110,8 +110,8 @@ import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter"
 import { turnScopedSelectionTransition } from "@t3tools/provider-core/server/selectionTransition";
 import { OPENCODE_PROVIDER, openCodePermissionRequestKind } from "../adapter.ts";
 import {
-  appCallSummary,
   openCodePermissionPrompt,
+  ownCallQuestion,
   openCodeCodeModeHtmlRenders,
   openCodeCodeModeSentMessages,
   openCodeCommandFailed,
@@ -2960,7 +2960,10 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
       const turn = asking?.active;
       // Each thread registers our server under a name of its own.
       const server = asking && rootOf(asking).mcp?.name;
-      const ownPrefix = server && `${server}_`;
+      const ownTool =
+        server && data.action.startsWith(`${server}_`)
+          ? data.action.slice(server.length + 1)
+          : undefined;
       const tool = data.source === undefined ? undefined : turn?.tools.get(data.source.id);
       const save = data.save ?? [];
       yield* showRequest(
@@ -2972,10 +2975,11 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
           prompt: openCodePermissionPrompt(
             data.action,
             data.resources,
-            ownPrefix !== undefined && data.action.startsWith(ownPrefix)
-              ? data.action.slice(ownPrefix.length)
+            ownTool,
+            // Empty until the call reports its arguments.
+            ownTool && tool?.name === data.action && Object.keys(tool.input).length > 0
+              ? ownCallQuestion(ownTool, tool.input, host.describeStoreCall)
               : undefined,
-            tool?.name === data.action ? appCallSummary(tool.name, tool.input) : undefined,
           ),
           options: [
             { decision: "cancel", label: "Cancel" },
