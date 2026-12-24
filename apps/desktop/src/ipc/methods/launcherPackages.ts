@@ -70,6 +70,7 @@ export interface DesktopLauncherHandoffRuntime {
     ) => Promise<{ readonly url: string; readonly version: string; readonly checkedAt: number }>;
     readonly status: (id: string) => Promise<{
       readonly version?: string;
+      readonly sha256?: string;
       readonly previousVersion?: string;
       readonly canRollback: boolean;
       readonly skippedSha256?: string;
@@ -244,6 +245,7 @@ export const installLauncherPackages = Effect.fn("desktop.ipc.launcherPackages")
       payload: Schema.String,
       result: Schema.Struct({
         version: Schema.optional(Schema.String),
+        sha256: Schema.optional(Schema.String),
         previousVersion: Schema.optional(Schema.String),
         canRollback: Schema.Boolean,
         skippedSha256: Schema.optional(Schema.String),

@@ -62,6 +62,7 @@ type Runtime = {
   appOpened?(id: string): Promise<void>;
   status?(id: string): Promise<{
     version?: string;
+    sha256?: string;
     previousVersion?: string;
     canRollback: boolean;
     skippedSha256?: string;
@@ -1504,6 +1505,7 @@ export function preferences(id: string, change: Partial<Pick<Install, "mods" | "
       },
       { requireSave: true },
     );
+  if (prev && change.schedule) writeScheduledAttempt(id);
   if (prev && change.mods) globalThis.window?.dispatchEvent?.(new Event("launcher-mods-changed"));
 }
 /** The app's runtime mod flags, as subscribeEditorMod reads them. */
@@ -1579,6 +1581,7 @@ function downloading<T>(id: string, work: Promise<T>) {
 
 function rememberInstall(app: ArtcraftApp, result: Edition) {
   // A mod can join an ordinary Get. Both paths need a saved parent before enabling it.
+  writeScheduledAttempt(app.id);
   patch({ library: withInstall(app.id, result.version, result.checkedAt) }, { requireSave: true });
 }
 
@@ -3001,12 +3004,57 @@ const packageMessages = {
   failed: "The package could not be verified. Check the installed version and retained copy.",
 };
 
+type ScheduledAttempt = { readonly sha256: string; readonly at: number };
+const scheduledUpdateAttemptKey = "agent-native:launcher-update-attempt:v1";
+const scheduledUpdateAttempts = new Map<string, ScheduledAttempt>();
+
+function readScheduledAttempt(id: string) {
+  const cached = scheduledUpdateAttempts.get(id);
+  if (cached) return cached;
+  try {
+    const raw = JSON.parse(localStorage.getItem(scheduledUpdateAttemptKey) ?? "null")?.[id];
+    if (typeof raw?.sha256 === "string" && typeof raw?.at === "number" && Number.isFinite(raw.at)) {
+      const entry = { sha256: raw.sha256, at: raw.at };
+      scheduledUpdateAttempts.set(id, entry);
+      return entry;
+    }
+  } catch {
+    // Ignore unreadable localStorage; the memory map still bounds retries in this session.
+  }
+  return undefined;
+}
+
+function writeScheduledAttempt(id: string, entry?: ScheduledAttempt) {
+  const hadCached = scheduledUpdateAttempts.has(id);
+  if (entry) scheduledUpdateAttempts.set(id, entry);
+  else scheduledUpdateAttempts.delete(id);
+  try {
+    const raw = localStorage.getItem(scheduledUpdateAttemptKey);
+    if (!entry && !hadCached && !raw) return;
+    const parsed = JSON.parse(raw ?? "null");
+    const data: Record<string, ScheduledAttempt> =
+      parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : {};
+    if (!entry && !(id in data)) return;
+    if (entry) data[id] = entry;
+    else delete data[id];
+    localStorage.setItem(scheduledUpdateAttemptKey, JSON.stringify(data));
+  } catch {
+    // Ignore storage failures; the in-memory throttle still prevents retry loops.
+  }
+}
+
 async function schedulePackageUpdate(app: ArtcraftApp) {
   const saved = session.library.installed[app.id];
   if (!saved || !app.web || !runtime?.status || saved.schedule === "manual" || appBusy(app.id))
     return;
   const interval = (saved.schedule === "daily" ? 1 : 7) * 86_400_000;
-  if (Date.now() - saved.checkedAt < interval) return;
+  const now = Date.now();
+  const priorAttempt = readScheduledAttempt(app.id);
+  const lastAttempt =
+    priorAttempt?.sha256 === app.web.sha256 && now >= priorAttempt.at
+      ? Math.max(saved.checkedAt, priorAttempt.at)
+      : saved.checkedAt;
+  if (now >= lastAttempt && now - lastAttempt < interval) return;
   const status = await runtime.status(app.id).catch(() => null);
   if (
     !status?.version ||
@@ -3016,8 +3064,14 @@ async function schedulePackageUpdate(app: ArtcraftApp) {
     packageTab(session.tabs, app.id)
   )
     return;
-  if (status.version === app.web.version && !status.skippedSha256) return;
-  await requestPackageChange(app, undefined, saved);
+  if (
+    status.version === app.web.version &&
+    (status.sha256 ? status.sha256 === app.web.sha256 : !status.skippedSha256)
+  )
+    return;
+  writeScheduledAttempt(app.id, { sha256: app.web.sha256, at: Date.now() });
+  const result = await requestPackageChange(app, undefined, saved);
+  if (result?.status === "ok") writeScheduledAttempt(app.id);
 }
 
 export async function confirmPackageRestore(
@@ -3105,9 +3159,12 @@ export async function applyPackageChange(
       : await runtime.ensure(id, automatic?.schedule ?? "now", before!.version);
     const after = await runtime.status(id);
     const expected = restore?.version ?? app.web.version;
+    if (!restore && after.skippedSha256 === app.web.sha256 && after.sha256 !== app.web.sha256)
+      return { status: "busy", message: packageMessages.blocked };
     if (
       after.version !== result.version ||
       result.version !== expected ||
+      (!restore && after.sha256 && after.sha256 !== app.web.sha256) ||
       (after.sourceVersion && after.sourceVersion !== expected) ||
       !session.library.installed[id]
     )
@@ -3197,6 +3254,7 @@ export async function removeEditor(app: ArtcraftApp, verify?: () => Promise<bool
       { requireSave: true },
     );
     if (isAppInstalled(app.id)) return false;
+    writeScheduledAttempt(app.id);
     const link = personalLinkKey(app.id);
     if (localStorage.getItem(link)) localStorage.removeItem(link);
     window.dispatchEvent(new Event("launcher-mods-changed"));

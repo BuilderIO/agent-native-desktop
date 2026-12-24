@@ -463,3 +463,85 @@ it("runs a due update after closing the last document and verifies the package b
     await removeEditor(app);
   }
 });
+
+it("updates a same-version package when its pinned checksum changes, honors skipped digests, and throttles failed retries", async () => {
+  const app = editors.find((editor) => editor.id === "figcraft")!;
+  const url = "t3code://figcraft.artcraft.invalid/";
+  const oldSha = "1".repeat(64);
+  const newSha = app.web!.sha256;
+  const original = { url, version: app.web!.version, checkedAt: 123 };
+  const patched = { url, version: app.web!.version, checkedAt: Date.UTC(2026, 11, 24, 18) };
+  let activeSha = oldSha;
+  let skippedSha: string | undefined;
+  let failDownload = true;
+
+  runtime.ensure.mockImplementation(async (_id, _frequency, closedVersion) => {
+    if (!closedVersion) return original;
+    if (failDownload) throw new Error("Package SHA-256 mismatch");
+    activeSha = newSha;
+    skippedSha = undefined;
+    return patched;
+  });
+  runtime.status.mockImplementation(async () => ({
+    version: app.web!.version,
+    sha256: activeSha,
+    canRollback: false,
+    ...(skippedSha ? { skippedSha256: skippedSha } : {}),
+  }));
+
+  let now = Date.UTC(2026, 11, 24, 12);
+  using _clock = vi.spyOn(Date, "now").mockImplementation(() => now);
+  await acquire(app, "open");
+  try {
+    preferences(app.id, { schedule: "daily" });
+    const startRuns = agent.runs.size;
+
+    // 1. A failed download / checksum mismatch does not loop on repeated closes within the interval.
+    const firstAttempt = Promise.withResolvers<void>();
+    agent.receipts.mockImplementationOnce(() => firstAttempt.resolve());
+    closeEditor(app.id);
+    await firstAttempt.promise;
+    expect(agent.runs.size).toBe(startRuns + 1);
+    expect(agent.receipts).toHaveBeenLastCalledWith(expect.objectContaining({ status: "failed" }));
+
+    const statusAfterFirst = runtime.status.mock.calls.length;
+    await acquire(app, "open");
+    closeEditor(app.id);
+    await Promise.resolve();
+    expect(runtime.status).toHaveBeenCalledTimes(statusAfterFirst);
+    expect(agent.runs.size).toBe(startRuns + 1);
+
+    // 2. A skipped digest stays skipped even after the schedule interval passes.
+    now += 2 * 86_400_000;
+    skippedSha = newSha;
+    const statusBeforeSkipped = runtime.status.mock.calls.length;
+    await acquire(app, "open");
+    closeEditor(app.id);
+    await vi.waitFor(() => expect(runtime.status).toHaveBeenCalledTimes(statusBeforeSkipped + 1));
+    expect(agent.runs.size).toBe(startRuns + 1);
+
+    // 3. When not skipped and due, the same-version new-checksum update runs and verifies sha256.
+    skippedSha = undefined;
+    failDownload = false;
+    const upgraded = Promise.withResolvers<void>();
+    agent.receipts.mockImplementationOnce(() => upgraded.resolve());
+    await acquire(app, "open");
+    closeEditor(app.id);
+    await upgraded.promise;
+    expect(agent.runs.size).toBe(startRuns + 2);
+    expect(runtime.ensure).toHaveBeenLastCalledWith(app.id, "daily", app.web!.version);
+    expect(agent.receipts).toHaveBeenLastCalledWith(
+      expect.objectContaining({ status: "ok", version: app.web!.version }),
+    );
+    expect(activeSha).toBe(newSha);
+    await vi.waitFor(() =>
+      expect(
+        JSON.parse(localStorage.getItem("agent-native:launcher-update-attempt:v1") ?? "{}")
+          .figcraft,
+      ).toBeUndefined(),
+    );
+  } finally {
+    closeEditor(app.id);
+    await removeEditor(app);
+  }
+});

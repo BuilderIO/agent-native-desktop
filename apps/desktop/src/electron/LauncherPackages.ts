@@ -818,6 +818,7 @@ export function createLauncherPackages(
         undefined);
     return {
       version: active.version,
+      sha256: active.sha256,
       ...(previous ? { previousVersion: previous.version } : {}),
       canRollback: Boolean(previous) && !rollbackBlockedReason,
       ...(active.skippedSha256 ? { skippedSha256: active.skippedSha256 } : {}),

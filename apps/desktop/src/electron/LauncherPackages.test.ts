@@ -672,7 +672,11 @@ it("retains the previous verified release across clean upgrades, supports rollba
     .mockResolvedValueOnce(new Response(v3));
   try {
     const first = await packages.ensure(app.id, "manual");
-    expect(await packages.status(app.id)).toEqual({ version: "0.19.0", canRollback: false });
+    expect(await packages.status(app.id)).toEqual({
+      version: "0.19.0",
+      sha256: pin(v1, "0.19.0").sha256,
+      canRollback: false,
+    });
 
     app.web = pin(v2, "0.20.0");
     now += day;
@@ -681,6 +685,7 @@ it("retains the previous verified release across clean upgrades, supports rollba
     expect(await (await packages.serve(new Request(first.url))).text()).toContain("v2");
     expect(await packages.status(app.id)).toEqual({
       version: "0.20.0",
+      sha256: app.web.sha256,
       previousVersion: "0.19.0",
       canRollback: true,
     });
@@ -691,6 +696,7 @@ it("retains the previous verified release across clean upgrades, supports rollba
     expect(await (await packages.serve(new Request(first.url))).text()).toContain("v1");
     expect(await packages.status(app.id)).toEqual({
       version: "0.19.0",
+      sha256: pin(v1, "0.19.0").sha256,
       canRollback: false,
       skippedSha256: app.web.sha256,
     });
@@ -708,6 +714,7 @@ it("retains the previous verified release across clean upgrades, supports rollba
     expect(newest.version).toBe("0.21.0");
     expect(await packages.status(app.id)).toEqual({
       version: "0.21.0",
+      sha256: app.web.sha256,
       previousVersion: "0.19.0",
       canRollback: true,
     });
@@ -939,11 +946,13 @@ it("persists fallback metadata after active archive truncation or removal so col
     expect(packages.version("photocraft")).toBeUndefined();
     expect(await packages.status("figcraft")).toEqual({
       version: "0.19.0",
+      sha256: pin(fig19, "0.19.0").sha256,
       canRollback: false,
       skippedSha256: figApp.web.sha256,
     });
     expect(await packages.status("photocraft")).toEqual({
       version: "0.24.5",
+      sha256: pin(photo245, "0.24.5").sha256,
       canRollback: false,
       skippedSha256: photoApp.web.sha256,
     });
@@ -956,11 +965,13 @@ it("persists fallback metadata after active archive truncation or removal so col
     expect((await packages.ensure("photocraft", "now")).version).toBe("0.24.6");
     expect(await packages.status("figcraft")).toEqual({
       version: "0.20.0",
+      sha256: figApp.web.sha256,
       previousVersion: "0.19.0",
       canRollback: true,
     });
     expect(await packages.status("photocraft")).toEqual({
       version: "0.24.6",
+      sha256: photoApp.web.sha256,
       previousVersion: "0.24.5",
       canRollback: true,
     });
@@ -1000,6 +1011,7 @@ it("reconciles unmounted status against disk corruption before editors reopen an
     await NodeFSP.truncate(v1Zip, 0);
     expect(await packages.status("figcraft")).toEqual({
       version: "0.20.0",
+      sha256: app.web.sha256,
       canRollback: false,
     });
     await expect(packages.rollback("figcraft")).rejects.toThrow("missing or corrupted");
@@ -1011,6 +1023,7 @@ it("reconciles unmounted status against disk corruption before editors reopen an
     await NodeFSP.truncate(v2Zip, 0);
     expect(await packages.status("figcraft")).toEqual({
       version: "0.19.0",
+      sha256: pin(v1, "0.19.0").sha256,
       canRollback: false,
       skippedSha256: app.web.sha256,
     });
@@ -1028,6 +1041,7 @@ it("reconciles unmounted status against disk corruption before editors reopen an
     );
     expect(await packages.status("figcraft")).toEqual({
       version: "0.19.0",
+      sha256: pin(v1, "0.19.0").sha256,
       canRollback: false,
     });
     await expect(packages.rollback("figcraft")).rejects.toThrow("No previous package version");
@@ -1108,6 +1122,7 @@ it("coordinates two-phase rollback with kept source editions, surfaces status bl
     await packages.ensure("figcraft", "manual");
     expect(await packages.status("figcraft")).toEqual({
       version: "0.19.0",
+      sha256: pin(v1, "0.19.0").sha256,
       canRollback: false,
       sourceVersion: "0.20.0",
     });
@@ -1120,6 +1135,7 @@ it("coordinates two-phase rollback with kept source editions, surfaces status bl
     // 1. When blocked, status() disables canRollback while surfacing previousVersion, sourceVersion, and rollbackBlockedReason.
     expect(await packages.status("figcraft")).toEqual({
       version: "0.20.0",
+      sha256: app.web.sha256,
       previousVersion: "0.19.0",
       canRollback: false,
       sourceVersion: "0.20.0",
@@ -1133,6 +1149,7 @@ it("coordinates two-phase rollback with kept source editions, surfaces status bl
     rollbackBlockedReason = undefined;
     expect(await packages.status("figcraft")).toEqual({
       version: "0.20.0",
+      sha256: app.web.sha256,
       previousVersion: "0.19.0",
       canRollback: true,
       sourceVersion: "0.20.0",
@@ -1218,6 +1235,7 @@ it("recovers cleanly from mid-commit failures, package write failures, and inter
     expect((await readIndex()).pendingRollback).toEqual(pending);
     expect(await packages.status("figcraft")).toEqual({
       version: v2Pin.version,
+      sha256: v2Pin.sha256,
       previousVersion: v1Pin.version,
       canRollback: true,
     });
@@ -1247,6 +1265,7 @@ it("recovers cleanly from mid-commit failures, package write failures, and inter
     await NodeFSP.rename(v1ZipPath + ".offline", v1ZipPath);
     expect(await packages.status("figcraft")).toEqual({
       version: "0.19.0",
+      sha256: v1Pin.sha256,
       canRollback: false,
       skippedSha256: v2Pin.sha256,
     });
@@ -1655,6 +1674,75 @@ it("keeps Presenton server files private and only lets its editor use the local 
       403,
     );
     expect(handleRuntime).toHaveBeenCalledTimes(3);
+  } finally {
+    packages.close();
+  }
+});
+
+it("exposes active sha256 in status and updates same-version packages when the pinned digest changes", async () => {
+  await using cache = await tempCache();
+  const original = zip({ "index.html": '<canvas id="lightcraft_canvas"></canvas>original' });
+  const patched = zip({ "index.html": '<canvas id="lightcraft_canvas"></canvas>patched' });
+  const origPin = pin(original, "0.23.0");
+  const patchedPin = pin(patched, "0.23.0");
+  const app = { id: "lightcraft", web: origPin };
+  let now = day;
+  let blockUpgrade = true;
+  const upgradeCalls: Array<{ automatic: boolean; from: string; to: string }> = [];
+  const packages = createLauncherPackages(cache.path, origin, [app], () => now, {
+    async onBeforeUpgrade({ automatic, from, to }) {
+      upgradeCalls.push({ automatic, from: from.sha256, to: to.sha256 });
+      if (blockUpgrade) throw new Error("Saved edits conflict with update");
+    },
+  });
+  using download = vi
+    .spyOn(globalThis, "fetch")
+    .mockResolvedValueOnce(new Response(original))
+    .mockResolvedValueOnce(new Response(patched));
+  try {
+    await packages.ensure(app.id, "manual");
+    expect(await packages.status(app.id)).toEqual({
+      version: "0.23.0",
+      sha256: origPin.sha256,
+      canRollback: false,
+    });
+
+    // When mod replay fails on an automatic same-version update, keep the working app and skip the digest.
+    app.web = patchedPin;
+    now += 2 * day;
+    const skipped = await packages.ensure(app.id, "daily", undefined, "0.23.0");
+    expect(skipped.version).toBe("0.23.0");
+    expect(await packages.status(app.id)).toEqual({
+      version: "0.23.0",
+      sha256: origPin.sha256,
+      canRollback: false,
+      skippedSha256: patchedPin.sha256,
+    });
+    expect(await (await packages.serve(new Request(skipped.url))).text()).toContain("original");
+    expect(upgradeCalls).toEqual([
+      { automatic: true, from: origPin.sha256, to: patchedPin.sha256 },
+    ]);
+
+    // A later automatic check honors skippedSha256 without re-downloading or re-running onBeforeUpgrade.
+    now += 10 * day;
+    await packages.ensure(app.id, "daily", undefined, "0.23.0");
+    expect(download).toHaveBeenCalledTimes(2);
+    expect(upgradeCalls).toHaveLength(1);
+
+    // Once resolved, a fresh digest upgrades cleanly on a due scheduled check.
+    const patched2 = zip({ "index.html": '<canvas id="lightcraft_canvas"></canvas>patched-2' });
+    const patched2Pin = pin(patched2, "0.23.0");
+    app.web = patched2Pin;
+    blockUpgrade = false;
+    download.mockResolvedValueOnce(new Response(patched2));
+    const upgraded = await packages.ensure(app.id, "daily", undefined, "0.23.0");
+    expect(upgraded.version).toBe("0.23.0");
+    expect(await packages.status(app.id)).toEqual({
+      version: "0.23.0",
+      sha256: patched2Pin.sha256,
+      canRollback: false,
+    });
+    expect(await (await packages.serve(new Request(upgraded.url))).text()).toContain("patched-2");
   } finally {
     packages.close();
   }

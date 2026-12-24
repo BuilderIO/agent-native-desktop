@@ -873,6 +873,62 @@ it("ignores a delayed recovery after a manual check reinstalls the same release"
   expect(saved().installed.figcraft).toMatchObject({ version: "1", checkedAt: 2000 });
 });
 
+it.each(["figcraft", "photocraft", "filmcraft", "lightcraft"] as const)(
+  "verifies the active sha256 on same-version updates for %s and stops when skipped or unchanged",
+  async (id) => {
+    const { ensure, remove, saved } = setup();
+    const oldSha = "0".repeat(64);
+    let currentStatus: {
+      version: string;
+      sha256: string;
+      canRollback: boolean;
+      skippedSha256?: string;
+    };
+    vi.stubGlobal("launcherPackages", {
+      ensure,
+      remove,
+      status: async () => currentStatus,
+      rollback: vi.fn(),
+    });
+    const library = await import("./library");
+    const app = library.editors.find((entry) => entry.id === id)!;
+    const ver = app.web!.version;
+    const newSha = app.web!.sha256;
+    currentStatus = { version: ver, sha256: oldSha, canRollback: false };
+    ensure.mockResolvedValue({
+      url: `t3code://${id}.artcraft.invalid/`,
+      version: ver,
+      checkedAt: 1000,
+    });
+    await library.acquire(app, "open");
+    library.preferences(id, { schedule: "manual" });
+    library.closeEditor(id);
+
+    // 1. Automatic upgrade skipped by mod conflict (same version, old sha256, skippedSha256 set) -> busy/blocked.
+    currentStatus = { version: ver, sha256: oldSha, canRollback: false, skippedSha256: newSha };
+    const blocked = await library.applyPackageChange(app, new AbortController().signal);
+    expect(blocked.status).toBe("busy");
+    expect(saved().installed[id]).toMatchObject({ version: ver, checkedAt: 1000 });
+
+    // 2. Unchanged sha256 without skip -> failed, never recorded as verified.
+    currentStatus = { version: ver, sha256: oldSha, canRollback: false };
+    const unchanged = await library.applyPackageChange(app, new AbortController().signal);
+    expect(unchanged.status).toBe("failed");
+    expect(saved().installed[id]).toMatchObject({ version: ver, checkedAt: 1000 });
+
+    // 3. Matching new sha256 -> verified and timestamp updated.
+    ensure.mockResolvedValueOnce({
+      url: `t3code://${id}.artcraft.invalid/`,
+      version: ver,
+      checkedAt: 2000,
+    });
+    currentStatus = { version: ver, sha256: newSha, canRollback: false };
+    const ok = await library.applyPackageChange(app, new AbortController().signal);
+    expect(ok).toMatchObject({ status: "ok", version: ver, installed: true });
+    expect(saved().installed[id]).toMatchObject({ version: ver, checkedAt: 2000 });
+  },
+);
+
 it("strips known launcher IPC and package wrappers while preserving details and fallbacks", async () => {
   setup();
   const { formatLauncherError } = await import("./library");
