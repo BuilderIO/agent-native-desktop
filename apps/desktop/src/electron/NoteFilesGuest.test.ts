@@ -40,7 +40,12 @@ function database(disk: Map<string, Uint8Array>, full: () => boolean) {
         getAllKeys: () => answer([...disk.keys()]),
         get: (path: string) => answer(disk.get(path)),
         put: (bytes: Uint8Array, path: string) => work.push(() => disk.set(path, bytes)),
-        delete: (path: string) => work.push(() => disk.delete(path)),
+        delete: (at: string | { from: string; to: string }) =>
+          work.push(() => {
+            for (const path of disk.keys())
+              if (typeof at === "string" ? path === at : path >= at.from && path < at.to)
+                disk.delete(path);
+          }),
       }),
     });
   };
@@ -58,11 +63,14 @@ function open(disk = new Map<string, Uint8Array>(), full = () => false) {
     console: { error: () => undefined },
   });
   const body = { append: vi.fn(), dispatchEvent: (key: Record<string, unknown>) => keys.push(key) };
+  const edge = new EventTarget();
   const page: Record<string, unknown> = {
     window,
     indexedDB: database(disk, full),
+    IDBKeyRange: { bound: (from: string, to: string) => ({ from, to }) },
     document: {
       body,
+      documentElement: edge,
       activeElement: null,
       createElement: () => ({ style: {}, setAttribute: () => undefined }),
     },
@@ -92,7 +100,7 @@ function open(disk = new Map<string, Uint8Array>(), full = () => false) {
     );
     return sent.at(-1)?.dirty;
   };
-  return { notes, write, text, list, dirty, keys, body, disk };
+  return { notes, write, text, list, dirty, keys, body, disk, edge };
 }
 
 function start(disk?: Map<string, Uint8Array>) {
@@ -144,6 +152,33 @@ it("keeps what someone writes in the Welcome notebook in a notebook the next sta
   // A later start never overwrites the earlier copy.
   expect(await second.text("welcome-notes/00-start/welcome/index.html")).toBe("mine");
   expect(await second.text("welcome-notes/00-start/welcome-2/index.html")).toBe("again");
+});
+
+it("forgets a deleted page or section with everything in it", async () => {
+  const app = start();
+  await vi.runAllTimersAsync();
+  app.write("trip/plan/index.html", "pack");
+  app.write("trip/plan/assets/map.png", "map");
+  app.write("trip/plan-2/index.html", "keep");
+  app.write("welcome-to-notecraft/00-start/welcome/index.html", "mine");
+  await vi.runAllTimersAsync();
+  app.notes.remove(root + "trip/plan");
+  app.notes.remove(root + "welcome-to-notecraft/00-start/welcome");
+  await vi.runAllTimersAsync();
+  expect(await open(app.disk).list()).toEqual(
+    ["trip/plan-2/index.html", "welcome-notes/00-start/_node.toml", "welcome-notes/_node.toml"].map(
+      (path) => root + path,
+    ),
+  );
+});
+
+it("saves at once when the pointer leaves for the chat", () => {
+  const { notes, keys, edge } = open();
+  edge.dispatchEvent(new Event("pointerleave"));
+  expect(keys).toEqual([]);
+  notes.setUnsaved(true);
+  edge.dispatchEvent(new Event("pointerleave"));
+  expect(keys).toMatchObject([{ type: "keydown", key: "s" }]);
 });
 
 it("presses Save once typing pauses, until the page is saved", async () => {
