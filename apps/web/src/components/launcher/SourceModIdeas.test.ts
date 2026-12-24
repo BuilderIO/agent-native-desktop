@@ -34,6 +34,7 @@ it("gives each Excalidraw mod its own card and never borrows the Code window", (
     "Highlight words",
     "Select branch",
     "Tidy diagram",
+    "Run diagram",
     "Agent mentions",
   ]);
   expect(editorPatchIdea("excalidraw", "0".repeat(64))).toBeNull();
@@ -56,6 +57,7 @@ it("gives each FigCraft, PDFCraft, Squoosh and openDAW mod its own card", () => 
         "Stress test text",
         "Simulate colorblindness",
         "Check tap zones",
+        "Explode layers",
       ],
     ],
     [

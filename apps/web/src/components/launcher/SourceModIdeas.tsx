@@ -145,6 +145,13 @@ const ideas = new Map(
         instructions: sourcePackages["figcraft-check-tap-zones"].manifest.metadata.intent,
       },
       {
+        name: sourcePackages["figcraft-explode-layers"].manifest.title,
+        patchSha256: sourcePackages["figcraft-explode-layers"].patchId,
+        patchSummary: sourcePackages["figcraft-explode-layers"].manifest.description,
+        icon: LayersIcon,
+        instructions: sourcePackages["figcraft-explode-layers"].manifest.metadata.intent,
+      },
+      {
         name: msg("Linked SVG refresh"),
         icon: RefreshCwIcon,
         instructions:
@@ -1058,6 +1065,13 @@ const ideas = new Map(
         ),
         icon: Rows3Icon,
         instructions: sourcePackages["excalidraw-tidy-diagram"].manifest.metadata.intent,
+      },
+      {
+        name: sourcePackages["excalidraw-run-diagram"].manifest.title,
+        patchSha256: sourcePackages["excalidraw-run-diagram"].patchId,
+        patchSummary: sourcePackages["excalidraw-run-diagram"].manifest.description,
+        icon: PlayIcon,
+        instructions: sourcePackages["excalidraw-run-diagram"].manifest.metadata.intent,
       },
       {
         name: msg("Agent mentions"),

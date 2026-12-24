@@ -102,6 +102,7 @@ import lightBlinkCompare1 from "../../../../../agent-native/upstream/mods/lightc
 import lightBlinkCompare2 from "../../../../../agent-native/upstream/mods/lightcraft/lightcraft-blink-compare/assets/preview-2.webp";
 import lightDarkroom1 from "../../../../../agent-native/upstream/mods/lightcraft/lightcraft-darkroom/assets/preview-1.webp";
 import lightDarkroom2 from "../../../../../agent-native/upstream/mods/lightcraft/lightcraft-darkroom/assets/preview-2.webp";
+import lightDarkroom3 from "../../../../../agent-native/upstream/mods/lightcraft/lightcraft-darkroom/assets/preview-3.webp";
 import solidcraftBedFit1 from "../../../../../agent-native/upstream/mods/solidcraft/solidcraft-check-bed-fit/assets/preview-1.webp";
 import solidcraftBedFit2 from "../../../../../agent-native/upstream/mods/solidcraft/solidcraft-check-bed-fit/assets/preview-2.webp";
 import solidcraftBlanks1 from "../../../../../agent-native/upstream/mods/solidcraft/solidcraft-compare-blanks/assets/preview-1.webp";
@@ -161,7 +162,7 @@ const galleries = new Map<string, string[]>([
   ["vectorcraft-flag-fractional-edges", [vectorFractionalEdges1, vectorFractionalEdges2]],
   ["lightcraft-focus-peaking", [lightFocusPeaking1, lightFocusPeaking2]],
   ["lightcraft-blink-compare", [lightBlinkCompare1, lightBlinkCompare2]],
-  ["lightcraft-darkroom", [lightDarkroom1, lightDarkroom2]],
+  ["lightcraft-darkroom", [lightDarkroom1, lightDarkroom2, lightDarkroom3]],
   ["solidcraft-check-bed-fit", [solidcraftBedFit1, solidcraftBedFit2]],
   ["solidcraft-compare-blanks", [solidcraftBlanks1, solidcraftBlanks2]],
   ["texturecraft-check-seams", [texturecraftSeams1, texturecraftSeams2]],

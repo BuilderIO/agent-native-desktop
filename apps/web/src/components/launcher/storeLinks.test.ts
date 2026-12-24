@@ -229,6 +229,8 @@ it("round-trips public mod aliases and nested details", () => {
     "vectorcraft-flag-fractional-edges",
     "lightcraft-focus-peaking",
     "lightcraft-blink-compare",
+    "figcraft-explode-layers",
+    "excalidraw-run-diagram",
     "lightcraft-darkroom",
     "solidcraft-check-bed-fit",
     "solidcraft-compare-blanks",

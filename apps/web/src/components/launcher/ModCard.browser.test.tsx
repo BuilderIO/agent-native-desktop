@@ -116,6 +116,15 @@ it("keeps local drafts in their own galleries and omits unrelated setup views", 
   expect(modIcon(installed)).toBe(modIcon("pdfcraft-find-duplicates"));
   expect(modIcon(installed)).not.toBe(modIcon("pdfcraft-find-blanks"));
   expect(modImages(installed)).toEqual(galleryImages("pdfcraft-find-duplicates"));
+  for (const id of [
+    "hyperframes-copy-chapters",
+    "jspaint-mirror-brush",
+    "univer-keep-latest",
+    "photocraft-history",
+  ]) {
+    expect(modImages(id), id).toHaveLength(1);
+  }
+  expect(modImages("lightcraft-darkroom")).toHaveLength(3);
   const images = new Set<string>();
   for (const id of [
     "photocraft:agent-mentions",
@@ -162,7 +171,8 @@ it("keeps local drafts in their own galleries and omits unrelated setup views", 
     "vectorcraft-flag-fractional-edges",
     "lightcraft-focus-peaking",
     "lightcraft-blink-compare",
-    "lightcraft-darkroom",
+    "figcraft-explode-layers",
+    "excalidraw-run-diagram",
     "solidcraft-check-bed-fit",
     "solidcraft-compare-blanks",
     "texturecraft-check-seams",

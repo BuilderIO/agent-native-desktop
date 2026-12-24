@@ -2243,7 +2243,6 @@ agent-native/upstream/mods/openslide/openslide-print-handouts/assets/preview-2.w
   Product Launch Brief in a local Open Slide build with Print handouts enabled.
 
 agent-native/upstream/mods/openslide/openslide-loop-slides/assets/preview-1.webp
-agent-native/upstream/mods/openslide/openslide-loop-slides/assets/preview-2.webp
   Product Launch Brief in a local Open Slide build with Loop slides enabled.
 
 agent-native/upstream/mods/opencode/opencode-diff-bookmarks/assets/preview-1.webp
@@ -2350,10 +2349,15 @@ agent-native/upstream/mods/lightcraft/lightcraft-blink-compare/assets/preview-1.
 agent-native/upstream/mods/lightcraft/lightcraft-blink-compare/assets/preview-2.webp
 agent-native/upstream/mods/lightcraft/lightcraft-darkroom/assets/preview-1.webp
 agent-native/upstream/mods/lightcraft/lightcraft-darkroom/assets/preview-2.webp
+agent-native/upstream/mods/lightcraft/lightcraft-darkroom/assets/preview-3.webp
 Captured locally in LightCraft 0.22.0 with each source mod applied. Focus peaking shows
 Ansel Adams, The Tetons and the Snake River (1942), U.S. National Archives, public domain.
 The photo was cropped from LightCraft's docs/images/hero-tetons.jpg and imported into the Loupe.
-Blink compare and Darkroom theme use bundled demo photos. Icon SVGs are original artwork under the MIT license
+Blink compare and Darkroom previews 1 and 3 use bundled demo photos.
+Darkroom preview 2 shows the Matterhorn. Photo by Tingwei Zhang on Unsplash.
+https://unsplash.com/photos/majestic-snow-capped-matterhorn-peak-under-a-clear-blue-sky-3GQEHUHzghw
+https://unsplash.com/license
+Icon SVGs are original artwork under the MIT license
 of this repository.
 
 DeckCraft 0.20.0, https://github.com/storytold/deckcraft (MIT OR Apache-2.0)

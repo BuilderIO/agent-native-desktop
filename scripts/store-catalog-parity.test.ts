@@ -123,7 +123,7 @@ it.layer(NodeServices.layer)("Desktop Store catalog", (it) => {
         expect.objectContaining({
           id: "photocraft-history",
           appId: "photocraft",
-          promo: "agent-native/upstream/mods/photocraft/photocraft-history/assets/promo.png",
+          promo: "agent-native/upstream/mods/photocraft/photocraft-history/assets/preview-1.webp",
         }),
       );
       expect(catalog.mods.map(({ id }) => id)).toContain("photocraft-separate-texture");

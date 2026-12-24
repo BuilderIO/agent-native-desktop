@@ -192,6 +192,8 @@ it("validates additional source patches against their editor path policies", () 
     "vectorcraft-flag-fractional-edges",
     "lightcraft-focus-peaking",
     "lightcraft-blink-compare",
+    "figcraft-explode-layers",
+    "excalidraw-run-diagram",
     "lightcraft-darkroom",
     "solidcraft-check-bed-fit",
     "solidcraft-compare-blanks",

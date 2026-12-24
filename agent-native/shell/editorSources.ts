@@ -480,6 +480,7 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
         name: "Stress test text",
         description: sourcePackages["figcraft-stress-test-text"].manifest.description,
         sha256: sourcePackages["figcraft-stress-test-text"].patchId,
+        previousPatchIds: sourcePackages["figcraft-stress-test-text"].previousPatchIds,
       },
       {
         name: sourcePackages["figcraft-simulate-colorblindness"].manifest.title,
@@ -490,6 +491,11 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
         name: sourcePackages["figcraft-check-tap-zones"].manifest.title,
         description: sourcePackages["figcraft-check-tap-zones"].manifest.description,
         sha256: sourcePackages["figcraft-check-tap-zones"].patchId,
+      },
+      {
+        name: sourcePackages["figcraft-explode-layers"].manifest.title,
+        description: sourcePackages["figcraft-explode-layers"].manifest.description,
+        sha256: sourcePackages["figcraft-explode-layers"].patchId,
       },
     ],
     webDir: "apps/figcraft-web",
@@ -1048,6 +1054,11 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
         name: "Tidy diagram",
         description: sourcePackages["excalidraw-tidy-diagram"].manifest.description,
         sha256: sourcePackages["excalidraw-tidy-diagram"].patchId,
+      },
+      {
+        name: sourcePackages["excalidraw-run-diagram"].manifest.title,
+        description: sourcePackages["excalidraw-run-diagram"].manifest.description,
+        sha256: sourcePackages["excalidraw-run-diagram"].patchId,
       },
       {
         name: "Agent mentions",
