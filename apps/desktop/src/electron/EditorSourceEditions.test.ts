@@ -6217,22 +6217,20 @@ it.each([
   },
 );
 
-it("allows FilmCraft's encoder manifests only in the bundled base patch", async () => {
-  const spec = editorSourceById("filmcraft")!;
+it.each([
+  ["filmcraft", "crates/codecs/", "crates/export/"],
+  ["effectcraft", "crates/export/", "crates/media/"],
+])("allows %s's build files only in the bundled base patch", async (id, crate, other) => {
+  const spec = editorSourceById(id)!;
   const bundled = await NodeFSP.readFile(
-    new URL(
-      "../../../../agent-native/upstream/mods/filmcraft/001-wasm-h264.patch",
-      import.meta.url,
-    ),
+    new URL(`../../../../agent-native/upstream/mods/${id}/001-wasm-h264.patch`, import.meta.url),
     "utf8",
   );
   expect(validEditorPatch(spec, bundled, "base")).toBe(true);
-  for (const patch of bundled.split(/(?=^diff --git )/m)) {
-    expect(validEditorPatch(spec, patch)).toBe(false);
-  }
-  expect(
-    validEditorPatch(spec, bundled.replaceAll("crates/codecs/", "crates/export/"), "base"),
-  ).toBe(false);
+  expect(validEditorPatch(spec, bundled)).toBe(false);
+  for (const patch of bundled.split(/(?=^diff --git )/m))
+    if (/^diff --git \S*Cargo\./.test(patch)) expect(validEditorPatch(spec, patch)).toBe(false);
+  expect(validEditorPatch(spec, bundled.replaceAll(crate, other), "base")).toBe(false);
 });
 
 it("builds the FilmCraft library with its own loader and audio worklet", async () => {
