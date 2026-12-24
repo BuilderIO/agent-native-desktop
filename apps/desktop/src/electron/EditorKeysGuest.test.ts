@@ -24,7 +24,7 @@ function mount(platform = "MacIntel") {
     window,
     document,
     navigator: { platform },
-    Node: class {},
+    Node: EventTarget,
     KeyboardEvent: Key,
     setTimeout,
   });

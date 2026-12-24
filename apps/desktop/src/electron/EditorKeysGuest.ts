@@ -61,6 +61,7 @@ function installKeyReleases() {
         if (event.metaKey) return;
         // A key let go just after Cmd reports its own release, and one still held repeats.
         const now = [...held];
+        // oxlint-disable-next-line effecttsgo/global-timers -- Runs in the editor page, where there is no Effect runtime.
         setTimeout(() => {
           for (const [code, down] of now) if (held.get(code) === down) release(code);
         }, 100);
