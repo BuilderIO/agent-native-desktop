@@ -931,7 +931,7 @@ export function BuiltInMods({
         grouped={grouped && !!workspaceAppArtwork(mod.appCatalogId)}
         appId={mod.appCatalogId}
         promoId={mod.id}
-        compact={active === "all" || status !== "available"}
+        compact={active === "all" || (sidebar && status !== "available")}
         fallbackGallery={<StoreModArt modId={mod.id} name={name} detail />}
         name={name}
         appName={m(mod.appName)}

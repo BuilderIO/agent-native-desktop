@@ -363,9 +363,10 @@ it("disables saving while the workspace is unavailable and hides stale opt-in li
   expect(change).not.toHaveBeenCalled();
 });
 
-it("filters the Mod Store by required app and restores all features", async () => {
-  installer.mockReturnValue({
-    state: { enabledStarterMods: [], pausedStarterMods: [] },
+it("filters the Mod Store by app and keeps the same Mail tiles after Get", async () => {
+  let state: ModState = { enabledStarterMods: [], pausedStarterMods: [] };
+  installer.mockImplementation(() => ({
+    state,
     ready: true,
     resolved: true,
     available: [
@@ -378,15 +379,19 @@ it("filters the Mod Store by required app and restores all features", async () =
       "calendar-focus-blocks",
     ],
     change: vi.fn(),
-  });
+    queueInstall: (id: string) => {
+      state = changeModStatus(state, id, "installed");
+    },
+  }));
   await page.viewport(1120, 800);
-  await using screen = await render(
+  const view = () => (
     <GTProvider translations={{ en: {} }} locale="en">
       <TooltipProvider>
         <LauncherHome initialPage="mods" entries={entries} onOpenApp={open} onOpenMods={vi.fn()} />
       </TooltipProvider>
-    </GTProvider>,
+    </GTProvider>
   );
+  await using screen = await render(view());
   await expect.element(screen.getByText("Meeting Follow-ups")).not.toBeInTheDocument();
   await expect.element(screen.getByText("Review draft tray")).not.toBeInTheDocument();
   await expect.element(screen.getByText("Priority Feed")).not.toBeInTheDocument();
@@ -422,6 +427,20 @@ it("filters the Mod Store by required app and restores all features", async () =
   expect(new Set(mailImages()).size).toBe(3);
   await expect.element(screen.getByText("Priority Inbox")).toBeVisible();
   await expect.element(screen.getByText("Focus Blocks")).not.toBeInTheDocument();
+  const mailTiles = () =>
+    Array.from(screen.container.querySelectorAll("article [data-mod^='mail-']"), (tile) =>
+      tile.getAttribute("data-mod"),
+    );
+  const leadingTiles = mailTiles();
+  expect(leadingTiles).toEqual(["mail-priority-inbox", "mail-split-pane"]);
+  for (const name of ["Priority Inbox", "Split Reading Pane"]) {
+    await screen.getByRole("button", { name: `Get ${name}`, exact: true }).click();
+    await screen.rerender(view());
+    await expect
+      .element(screen.getByRole("button", { name: `Manage ${name}`, exact: true }))
+      .toBeVisible();
+    expect(mailTiles()).toEqual(leadingTiles);
+  }
   await filter.click();
   await page.getByRole("option", { name: "All apps", exact: true }).click();
   await expect.element(screen.getByText("Focus Blocks")).toBeVisible();
