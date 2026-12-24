@@ -23,7 +23,7 @@ afterEach(() => {
 type Frame = { id: string; title: string; unsaved: string | null };
 type Reply =
   | Frame[]
-  | { synced: boolean; frames: Frame[]; unsavedChatImages?: boolean }
+  | { synced: boolean; frames: Frame[]; unsavedChatImages?: boolean; installs?: string[] }
   | "reject"
   | "hang"
   | "malformed";
@@ -141,6 +141,50 @@ describe("quit with unsaved work in an app's own view", () => {
     const box = choose(0);
     expect(await confirmQuit()).toBe(true);
     expect(box).not.toHaveBeenCalled();
+  });
+});
+
+describe("quit during an install", () => {
+  const installing = (frames: Frame[] = []) => ({
+    synced: true,
+    frames,
+    installs: ["Darkroom Layout", "openDAW"],
+  });
+
+  it.each(["quit", "restart"] as const)("names the running installs before %s", async (action) => {
+    const window = host(installing());
+    const confirm = () =>
+      confirmDiscardUnsavedEditors([window as unknown as BrowserWindow], action);
+    const box = choose(0);
+    expect(await confirm()).toBe(false);
+    expect(asked(box)).toMatchObject({
+      buttons: ["Cancel", action === "quit" ? "Quit" : "Restart"],
+      message: expect.stringContaining("during an install?"),
+      detail: "Still installing: Darkroom Layout, openDAW.",
+    });
+    choose(1);
+    expect(await confirm()).toBe(true);
+  });
+
+  it.each(["close", "reload"] as const)("does not ask before %s", async (action) => {
+    const window = host(installing());
+    const box = choose(0);
+    expect(await confirmDiscardUnsavedEditors([window as unknown as BrowserWindow], action)).toBe(
+      true,
+    );
+    expect(box).not.toHaveBeenCalled();
+  });
+
+  it("asks once about unsaved work and an install", async () => {
+    host(installing([figcraft("true")]));
+    const box = choose(0);
+    expect(await confirmQuit()).toBe(false);
+    expect(box).toHaveBeenCalledOnce();
+    expect(asked(box)).toMatchObject({
+      buttons: ["Cancel", "Discard and Quit"],
+      message: "Quit with unsaved changes?",
+      detail: expect.stringMatching(/FigCraft has changes.*Still installing: Darkroom Layout/),
+    });
   });
 });
 

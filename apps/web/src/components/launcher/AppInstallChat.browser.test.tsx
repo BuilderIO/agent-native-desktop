@@ -151,6 +151,8 @@ function end(
       runs: [{ id: "run", userMessageId: turn[3].messageId, status }],
       turnItems: [
         ...tools.map((toolName) => ({ runId: "run", type: "dynamic_tool", toolName })),
+        // The server closes every ended run with one.
+        ...(failureClass ? [{ runId: "run", type: "checkpoint" }] : []),
         failureClass
           ? {
               runId: "run",
