@@ -1,6 +1,6 @@
 import * as NodeVM from "node:vm";
 import { artcraftCatalog } from "@agent-native/shell/artcraftCatalog";
-import { expect, it } from "vite-plus/test";
+import { expect, it, vi } from "vite-plus/test";
 import { editorLibraryScript, libraryRestoreBlocked } from "./EditorLibraryGuest.ts";
 
 const origin = "t3code-dev://app";
@@ -12,7 +12,10 @@ const missing = () => Object.assign(new Error("missing"), { name: "NotFoundError
 class Folder {
   files = new Map<string, Uint8Array>();
   folders = new Map<string, Folder>();
-  constructor(readonly disk: { full: boolean }) {}
+  disk: { full: boolean };
+  constructor(disk: { full: boolean }) {
+    this.disk = disk;
+  }
   async getFileHandle(name: string, options?: { create?: boolean }) {
     if (!this.files.has(name)) {
       if (!options?.create) throw missing();
@@ -114,9 +117,10 @@ it("keeps the library closed when the copy fails", async () => {
   const page = open(root);
   let opened = false;
   void page.storage.getDirectory().then(() => (opened = true));
-  await new Promise((resolve) => setTimeout(resolve, 20));
+  await vi.waitFor(() =>
+    expect(page.status.textContent).toContain("Your photos and edits are unchanged."),
+  );
   expect(opened).toBe(false);
-  expect(page.status.textContent).toContain("Your photos and edits are unchanged.");
   expect(copies(root)).toEqual([]);
   expect(root.folders.get("library")!.files.get("catalog.snap")).toEqual(new Uint8Array([1, 2, 3]));
 });
