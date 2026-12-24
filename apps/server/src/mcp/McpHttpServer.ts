@@ -10,6 +10,7 @@ import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as FeatureFlags from "@t3tools/shared/FeatureFlags";
 import * as Predicate from "effect/Predicate";
 import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
@@ -111,6 +112,8 @@ import * as ThemeHandlers from "./toolkits/theme/handlers.ts";
 import * as AlwaysOnSlackWatch from "../alwaysOn/slackWatch.ts";
 import * as AlwaysOnHandlers from "./toolkits/alwaysOn/handlers.ts";
 import { AlwaysOnToolkit } from "./toolkits/alwaysOn/tools.ts";
+import { HomeWidgetToolkit } from "./toolkits/homeWidgets/tools.ts";
+import * as HomeWidgetHandlers from "./toolkits/homeWidgets/handlers.ts";
 import { ProjectToolkit } from "./toolkits/project/tools.ts";
 import * as ProjectHandlers from "./toolkits/project/handlers.ts";
 import { AttachmentToolkit } from "./toolkits/attachment/tools.ts";
@@ -473,6 +476,10 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
     return {
       context: {
         ...limited,
+        questionCursor:
+          limited.client?.linked === true
+            ? request.headers[McpInvocationContext.QUESTION_CURSOR_HEADER]
+            : undefined,
         linkedEnvironments: linksDisabled === undefined,
         agentFeedback,
         workflows,
@@ -1711,6 +1718,14 @@ export const layerMailspringToolkit = toolkitRegistration(
   MailspringHandlers.layer,
 ).pipe(Layer.provide(MailspringLocalMail.layer));
 
+// Only the unreleased Nitro app can place these widgets, so agents see the tools behind a flag.
+const layerHomeWidgetToolkit = Layer.unwrap(
+  Effect.map(Effect.serviceOption(FeatureFlags.FeatureFlags), (flags) =>
+    Option.exists(flags, ({ homeWidgets }) => homeWidgets)
+      ? servedToolkitRegistration(HomeWidgetToolkit, HomeWidgetHandlers.layer)
+      : Layer.empty,
+  ),
+);
 export const layerProjectRegistration = servedToolkitRegistration(
   ProjectToolkit,
   ProjectHandlers.layer,
@@ -1846,6 +1861,7 @@ export const layerTools = Layer.mergeAll(
   layerThemeToolkit,
   layerMailspringToolkit,
   layerAlwaysOnToolkit,
+  layerHomeWidgetToolkit,
   layerPreviewControlsRegistration,
   layerWorktreeToolkitRegistration,
   layerPullRequestsToolkit,
@@ -1894,6 +1910,23 @@ const layerToolExposure = Layer.effect(
 );
 
 const isMcpInternalError = Schema.is(McpSchema.InternalError);
+
+/**
+ * agy requires a display-only `toolSummary` on every MCP call and models copy it into the
+ * proxied arguments, where the target tool's strict argument check would reject the call.
+ */
+const withoutUndeclaredToolSummary = (
+  args: Record<string, unknown>,
+  inputSchema: unknown,
+): Record<string, unknown> => {
+  if (!("toolSummary" in args)) return args;
+  const properties = Predicate.isObject(inputSchema)
+    ? (inputSchema as { readonly properties?: unknown }).properties
+    : undefined;
+  if (Predicate.isObject(properties) && "toolSummary" in properties) return args;
+  const { toolSummary: _toolSummary, ...rest } = args;
+  return rest;
+};
 
 /**
  * Runs a deferred T3 MCP tool by name for ACP harnesses that freeze their tool list
@@ -1977,7 +2010,10 @@ const registerToolCall = Effect.fn("McpHttpServer.registerToolCall")(function* (
         return server
           .callTool({
             name,
-            arguments: (rawArgs as Record<string, unknown> | undefined) ?? {},
+            arguments: withoutUndeclaredToolSummary(
+              (rawArgs as Record<string, unknown> | undefined) ?? {},
+              server.tools.find((candidate) => candidate.tool.name === name)?.tool.inputSchema,
+            ),
           })
           .pipe(
             Effect.provideService(McpSchema.McpServerClient, client),

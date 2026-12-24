@@ -2,6 +2,7 @@
 import {
   T3_CODE_BROWSER_TOOL_INSTRUCTIONS,
   T3_CODE_ORCHESTRATION_INSTRUCTIONS,
+  t3CodeOrchestrationSections,
 } from "@t3tools/provider-core/server/orchestrationInstructions";
 import {
   AGENT_NATIVE_ASSISTANT_INSTRUCTIONS,
@@ -137,6 +138,7 @@ const ROLE = SOURCE_WORKSPACE
 const BROWSER_TOOLS_ENV = ${JSON.stringify(T3_MCP_BROWSER_TOOLS_ENV)};
 const BROWSER_INSTRUCTIONS = ${JSON.stringify(T3_CODE_BROWSER_TOOL_INSTRUCTIONS.trim())};
 const ORCHESTRATION_INSTRUCTIONS = ${JSON.stringify(T3_CODE_ORCHESTRATION_INSTRUCTIONS.trim())} + "\\n\\n" + ROLE;
+const DELEGATE_ONLY_INSTRUCTIONS = ${JSON.stringify(t3CodeOrchestrationSections(false).join("\n\n"))} + "\\n\\n" + ROLE;
 const SERVICE_TIER_COMMAND = ${JSON.stringify(PI_T3_SERVICE_TIER_COMMAND)};
 const TOOL_CALL_ID_META_KEY = ${JSON.stringify(PI_TOOL_CALL_ID_META_KEY)};
 const PREPARED_COMPACTION_COMMAND = ${JSON.stringify(PI_T3_PREPARED_COMPACTION_COMMAND)};
@@ -181,9 +183,14 @@ function cacheFixedGuidance(system: unknown): unknown[] | undefined {
   if (!Array.isArray(system)) return undefined;
   for (const [index, block] of system.entries()) {
     if (block?.type !== "text" || typeof block.text !== "string" || !block.cache_control) continue;
-    const start = block.text.lastIndexOf(ORCHESTRATION_INSTRUCTIONS);
-    if (start === -1) continue;
-    const end = start + ORCHESTRATION_INSTRUCTIONS.length;
+    const fixed = block.text.includes(ORCHESTRATION_INSTRUCTIONS)
+      ? ORCHESTRATION_INSTRUCTIONS
+      : block.text.includes(DELEGATE_ONLY_INSTRUCTIONS)
+        ? DELEGATE_ONLY_INSTRUCTIONS
+        : undefined;
+    if (!fixed) continue;
+    const start = block.text.lastIndexOf(fixed);
+    const end = start + fixed.length;
     if (block.text.slice(end).trim() === "") return undefined;
     const { cache_control: _marker, ...rest } = block;
     return [
@@ -1141,7 +1148,7 @@ export default async function t3McpExtension(pi: ExtensionAPI) {
   await ensureStarted().catch(() => undefined);
 
   let activatedInstall: string | undefined;
-  const reconcileDiscovery = (ctx: Pick<ExtensionContext, "model">) => {
+  const reconcileDiscovery = (ctx?: Pick<ExtensionContext, "model">) => {
     if (!supportsExposure) return;
     // A disabled or replaced search builtin cannot discover deferred tools.
     const hasToolSearch = hasBuiltin("tool_search");
@@ -1156,9 +1163,9 @@ export default async function t3McpExtension(pi: ExtensionAPI) {
     // list. Keep Pi's normal discovery path when its own search is available.
     // The catalog is tens of thousands of tokens: past a quarter of the model's
     // window it crowds out the task, so small-context models keep discovery.
-    const window = ctx.model?.contextWindow;
+    const window = ctx?.model?.contextWindow;
     const fitsContext = typeof window !== "number" || window <= 0 || JSON.stringify(catalog).length / 4 <= window / 4;
-    const eagerSchemas = ctx.model?.api === "openai-completions" && !(hasToolSearch && ctx.model.provider === "ollama") &&
+    const eagerSchemas = ctx?.model?.api === "openai-completions" && !(hasToolSearch && ctx?.model?.provider === "ollama") &&
       (fitsContext || !hasToolSearch);
     const required = [
       // Pi leaves these inactive by default. Source chats can inspect the checkout
@@ -1221,7 +1228,9 @@ export default async function t3McpExtension(pi: ExtensionAPI) {
   pi.on("session_tree", (_event, ctx) => reconcileDiscovery(ctx));
   pi.on("model_select", (_event, ctx) => reconcileDiscovery(ctx));
   pi.on("session_start", async (_event, ctx) => {
-    reconcileDiscovery(ctx);
+    // T3 selects the thread's model over RPC after session_start. Eager tools
+    // loaded for Pi's default model would stay active after that switch.
+    reconcileDiscovery();
     try {
       await ensureStarted();
     } catch (error) {
@@ -1244,7 +1253,8 @@ export default async function t3McpExtension(pi: ExtensionAPI) {
     reconcileDiscovery(ctx);
     redirectDiscovery = !!selectedInstall && pi.getActiveTools().includes(selectedInstall);
     if (selectedInstall && tool) workspaceApps = workspaceApps.replace(tool, selectedInstall);
-    const instructions = ORCHESTRATION_INSTRUCTIONS + (env(BROWSER_TOOLS_ENV) === "1" ? "\\n\\n" + BROWSER_INSTRUCTIONS : "") + (workspaceApps ? "\\n\\n" + workspaceApps : "");
+    const orchestration = pi.getActiveTools().includes("subagent") ? ORCHESTRATION_INSTRUCTIONS : DELEGATE_ONLY_INSTRUCTIONS;
+    const instructions = orchestration + (env(BROWSER_TOOLS_ENV) === "1" ? "\\n\\n" + BROWSER_INSTRUCTIONS : "") + (workspaceApps ? "\\n\\n" + workspaceApps : "");
     const sections = event.systemPromptOptions?.sections;
     if (sections && typeof sections === "object" && event.systemPromptOptions?.forceSystemPrompt === undefined) {
       // A full prompt override bypasses Pi's later section rendering.
