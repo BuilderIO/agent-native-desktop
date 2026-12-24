@@ -2,10 +2,7 @@ import {
   ALWAYS_ON_DEFAULT_BOT_ID,
   DEFAULT_RUNTIME_MODE,
   type AlwaysOnBot,
-  type AlwaysOnExternalProvider,
   type AlwaysOnWake,
-  type ModelSelection,
-  ProviderInstanceId,
 } from "@t3tools/contracts";
 import {
   ALWAYS_ON_SILENT_REPLY,
@@ -26,41 +23,7 @@ export const WELCOME_WAKE_ID = "welcome";
 export const ALWAYS_ON_RUNTIME_MODE = DEFAULT_RUNTIME_MODE;
 const FIRST_FINDINGS_WAKE_ID = "first-findings";
 
-const EXTERNAL_PROVIDER_DRIVERS: Partial<Record<AlwaysOnExternalProvider, string>> = {
-  "claude-code": "claudeAgent",
-  codex: "codex",
-  "grok-bot": "grok",
-  muse: "muse",
-};
-
-export const selectExternalAssistantModel = <
-  P extends {
-    readonly instanceId: string;
-    readonly driver?: string | undefined;
-    readonly enabled: boolean;
-    readonly status: string;
-    readonly models: ReadonlyArray<{
-      readonly slug: string;
-      readonly isDefault?: boolean | undefined;
-    }>;
-  },
->(
-  externalProvider: AlwaysOnExternalProvider | undefined,
-  providers: ReadonlyArray<P>,
-): ModelSelection | undefined => {
-  if (externalProvider === undefined) return undefined;
-  const driver = EXTERNAL_PROVIDER_DRIVERS[externalProvider];
-  if (driver === undefined) return undefined;
-  for (const provider of providers) {
-    if (!provider.enabled || provider.status !== "ready") continue;
-    if (provider.driver !== driver && provider.instanceId !== driver) continue;
-    const model = provider.models.find((entry) => entry.isDefault) ?? provider.models[0];
-    if (model !== undefined) {
-      return { instanceId: ProviderInstanceId.make(provider.instanceId), model: model.slug };
-    }
-  }
-  return undefined;
-};
+export { selectExternalAssistantModel } from "@t3tools/shared/alwaysOnPolicy";
 
 const LEGACY_WEEKDAY_BRIEF_PROMPT =
   "Look at today's calendar and the mail that needs a reply. If something changed since your last brief, share one card (calendar_glance or mail_digest, at most five items) that opens the matching app view. If nothing changed, reply " +

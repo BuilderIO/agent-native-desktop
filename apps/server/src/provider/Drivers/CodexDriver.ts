@@ -1,3 +1,4 @@
+import { editWithCodex } from "../imageEdit/codex.ts";
 import { resolveProviderProbeTimeoutMs } from "@t3tools/provider-core/server/snapshotProbe";
 import { CodexSettings, ProviderDriverKind } from "@t3tools/contracts";
 import * as Context from "effect/Context";
@@ -559,6 +560,7 @@ export const CodexDriver: ProviderDriver<
       orchestrationAdapter,
       textGeneration,
       streamTerminalAssist,
+      editImage: (request) => editWithCodex(effectiveConfig, processEnv, request),
       investigatesCheckout: true,
     } satisfies ProviderInstance;
   }),

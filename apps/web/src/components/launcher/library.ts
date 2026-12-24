@@ -1,3 +1,4 @@
+import { photoFillAccess } from "./photoFillAccess";
 import { plannotatorHint } from "~/lib/plannotatorHint";
 import type { AppManageResult, ClientTelemetryProperties } from "@t3tools/contracts";
 import type { AnyRouter } from "@tanstack/react-router";
@@ -777,6 +778,10 @@ export function subscribeEditorMod(id: string, mod: string, listener: (enabled: 
   update();
   return subscribe(update);
 }
+// Observe the library, not the editor lifetime. This includes uninstall,
+// undo and changes from another window even when PhotoCraft is closed.
+subscribeEditorMod("photocraft", runtimeMods.photoFill.id, photoFillAccess.setEnabled);
+
 export function activeSourceChat(workspace: string) {
   return session.sideChat && session.sourceChat && session.styleWorkspace === workspace
     ? session.active

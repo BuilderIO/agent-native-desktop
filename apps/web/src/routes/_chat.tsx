@@ -41,9 +41,15 @@ import { useEffect, useEffectEvent, useLayoutEffect, useRef } from "react";
 
 import { useAtomValue } from "@effect/atom-react";
 import { primaryServerProvidersAtom } from "~/state/server";
-import { editorRecipients } from "@t3tools/shared/alwaysOnPolicy";
+import {
+  editorRecipients,
+  selectNativeAssistantModel,
+  selectExternalAssistantModel,
+  supportsCanvas,
+} from "@t3tools/shared/alwaysOnPolicy";
 import { m } from "~/i18n/messages";
 import { grantSelectedChartRead } from "~/components/launcher/editorBridge";
+import { threadEnvironment } from "~/state/threads";
 import { watchEditorAnswer } from "~/components/launcher/editorReply";
 import { LauncherSurface } from "~/components/launcher/LauncherSurface";
 import { AppPanePicker } from "~/components/launcher/AppPanePicker";
@@ -167,9 +173,11 @@ const getWorkspaceAppConfig = (environmentId: EnvironmentId, profileId: string) 
 function useAppAssistantMentions(environmentId: EnvironmentId | null, enabled: boolean) {
   const router = useRouter();
   const providers = useAtomValue(primaryServerProvidersAtom);
+  const configured = usePrimarySettings((settings) => settings.defaultModelSelection);
   const defaultEnabled = usePrimarySettings((settings) => settings.alwaysOnAgentEnabled);
   const activeEnvironmentId = isElectron ? environmentId : null;
   const { data: state } = useAlwaysOnStateForEnvironment(activeEnvironmentId);
+  const interrupt = useAtomCommand(threadEnvironment.interruptTurn);
   const deliver = useEffectEvent(
     async (
       appId: string,
@@ -180,6 +188,7 @@ function useAppAssistantMentions(environmentId: EnvironmentId | null, enabled: b
         deliveryId,
         prompt,
         response,
+        bindCanvas,
         editorProvider,
       }: WorkspaceAppAssistantMention,
     ) => {
@@ -204,11 +213,29 @@ function useAppAssistantMentions(environmentId: EnvironmentId | null, enabled: b
         ),
       );
       const ref = { environmentId: activeEnvironmentId, threadId };
+      bindCanvas?.(threadId);
       // The prompt and its live answer belong in the visible chat beside the app.
       void showAppMention(router, appKey, ref);
       if (appKey.startsWith("editor:") && response) {
         grantSelectedChartRead(appKey, threadId, deliveryId);
-        watchEditorAnswer(ref, deliveryId, response.signal, response.send);
+        watchEditorAnswer(
+          ref,
+          deliveryId,
+          response.signal,
+          response.send,
+          response.stopRequested
+            ? {
+                signal: response.stopRequested,
+                interrupt: async (runId) => {
+                  const result = await interrupt({
+                    environmentId: activeEnvironmentId,
+                    input: { threadId, runId },
+                  });
+                  return result._tag === "Success";
+                },
+              }
+            : undefined,
+        );
       }
       return true;
     },
@@ -221,14 +248,29 @@ function useAppAssistantMentions(environmentId: EnvironmentId | null, enabled: b
         ? [{ handle: bot.handle, name: bot.name }]
         : [],
     );
+    const addresses = editorRecipients(providers, state.bots);
+    const capable = (id: string | undefined) =>
+      supportsCanvas(providers.find((provider) => provider.instanceId === id));
+    const canvasHandles = new Set(
+      addresses.filter((a) => capable(a.editorProvider)).map((a) => a.handle),
+    );
+    for (const bot of state.bots) {
+      const model =
+        bot.modelSelection && bot.modelSelection.instanceId !== "hermes"
+          ? bot.modelSelection
+          : (selectExternalAssistantModel(bot.externalProvider, providers) ??
+            selectNativeAssistantModel(configured, providers));
+      if (bot.handle && capable(model?.instanceId)) canvasHandles.add(bot.handle);
+    }
     return registerWorkspaceAppAssistantMentions({
       environmentId: activeEnvironmentId,
       assistants,
-      editorRecipients: editorRecipients(providers, state.bots),
+      editorRecipients: addresses,
+      canvasHandles,
       editorsOnly: !enabled,
       deliver: (appId, appKey, mention) => deliver(appId, appKey, mention),
     });
-  }, [activeEnvironmentId, state, enabled, defaultEnabled, providers]);
+  }, [activeEnvironmentId, state, enabled, defaultEnabled, providers, configured]);
 }
 
 function ChatRouteLayout() {
