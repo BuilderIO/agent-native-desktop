@@ -27,6 +27,7 @@ const SILENT = new Set([
   "pdfcraft",
   "gridcraft",
   "deckcraft",
+  "notecraft",
   "openpencil",
   "openslide",
 ]);
