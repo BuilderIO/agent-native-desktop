@@ -82,7 +82,12 @@ export function useReviewedError(item: ReviewedMod) {
     return;
   }
   if (undoUnavailable(item)) return m(MOD_JOB_FAILURE_TEXT["operation-unavailable"]);
-  return m(modFailureMessage(item.failure?.kind, item.error, { hasChat: !!repairChat(item) }));
+  return m(
+    modFailureMessage(item.failure?.kind, item.error, {
+      hasChat: !!repairChat(item),
+      cause: item.failure?.cause,
+    }),
+  );
 }
 
 /**

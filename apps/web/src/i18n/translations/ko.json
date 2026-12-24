@@ -24151,6 +24151,7 @@
   "7346d80f48b19011": "The agent stopped before finishing.",
   "2d90e2b6cf147a6f": "The agent made no changes.",
   "b7cb78cce62af5f4": "Couldn’t apply the changes.",
+  "17f256862b01d028": "빌드 도구를 설정할 수 없습니다. 연결을 확인하고 다시 시도하세요.",
   "32a441cc41a31340": "The install stopped before any changes were applied.",
   "8e0eb9029806d939": "Free space and retry.",
   "43090eaa71c54bf8": ["Updated ", ["appName"], " and replayed your mods"],

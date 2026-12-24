@@ -14,6 +14,7 @@ import {
 } from "./OpenDawTools.ts";
 import { createT3BuildTools, nodeWithNpm, downloadPinned, verifyTool } from "./T3BuildTools.ts";
 import { gitRelease, intelMac } from "./MacToolReleases.ts";
+import { withFailureEvidence } from "./ReviewedFailure.ts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as NodeChildProcess from "node:child_process";
 import * as NodeCrypto from "node:crypto";
@@ -29,6 +30,7 @@ export class EditorPrerequisiteError extends Error {
   constructor(message: string, options?: ErrorOptions) {
     super(message, options);
     this.name = "EditorPrerequisiteError";
+    withFailureEvidence(this, { stage: "dependencies", cause: "tool-missing" });
   }
 }
 
@@ -790,7 +792,7 @@ export function createEditorBuildTools(
     return undefined;
   }
 
-  async function openDawLinker(signal?: AbortSignal) {
+  async function macLinker(signal?: AbortSignal) {
     // Rust runs native build scripts even for a WASM target. Avoid invoking Apple's
     // cc shim without the command line tools, which would prompt for a global install.
     if (HostProcess.Platform.defaultValue() !== "darwin") return {};
@@ -988,7 +990,7 @@ export function createEditorBuildTools(
         findGit("probe", signal),
         findNpmNode(spec, signal),
         daw ? openDawRust(signal) : undefined,
-        daw ? openDawLinker(signal) : undefined,
+        daw ? macLinker(signal) : undefined,
       ]);
       signal?.throwIfAborted();
       const missing = [];
@@ -1156,17 +1158,20 @@ export function createEditorBuildTools(
     }
 
     const needsTrunk = requiresTrunk(spec);
-    const [git, rust, trunk, bindgen] = await Promise.all([
+    const [git, rust, trunk, bindgen, linker] = await Promise.all([
       findGit(),
       findRust(spec.minRustMinor),
       needsTrunk ? findTrunk() : Promise.resolve(undefined),
       findWasmBindgen(spec.wasmBindgen),
+      macLinker(signal),
     ]);
-    const missing: Array<"git" | "rust" | "trunk" | "wasm-bindgen"> = [];
+    signal?.throwIfAborted();
+    const missing: Array<"git" | "rust" | "trunk" | "wasm-bindgen" | "linker"> = [];
     if (!git) missing.push("git");
     if (!rust) missing.push("rust");
     if (needsTrunk && !trunk) missing.push("trunk");
     if (!bindgen) missing.push("wasm-bindgen");
+    if (!linker) missing.push("linker");
     if (!missing.length && !checkout) return;
     if (missing.length && !canAutoInstall()) {
       throw new Error(
@@ -1179,12 +1184,14 @@ export function createEditorBuildTools(
       rust: rustRelease.title,
       trunk: trunkRelease.title,
       "wasm-bindgen": wbSpec.title,
+      linker: linkerRelease.title,
     };
     const sizes: Record<(typeof missing)[number], number> = {
       git: gitRelease.bytes,
       rust: rustTotalBytes,
       trunk: trunkRelease.bytes,
       "wasm-bindgen": wbSpec.bytes,
+      linker: linkerRelease.bytes,
     };
     const approved = await confirm({
       appId: spec.id,
@@ -1204,11 +1211,23 @@ export function createEditorBuildTools(
           return installSingleBinary(root, trunkRelease, "trunk", trunkDir());
         case "wasm-bindgen":
           return installSingleBinary(root, wbSpec, "wasm-bindgen", bindgenDir(spec.wasmBindgen));
+        case "linker": {
+          const timeout = AbortSignal.timeout(300_000);
+          return installRuntime(
+            root,
+            linkerDir,
+            linkerRelease,
+            signal ? AbortSignal.any([signal, timeout]) : timeout,
+          );
+        }
       }
     });
     const results = await Promise.allSettled(tasks);
     for (const result of results) {
-      if (result.status === "rejected") throw result.reason;
+      if (result.status !== "rejected") continue;
+      if (result.reason instanceof Error)
+        withFailureEvidence(result.reason, { stage: "dependencies", cause: "tool-missing" });
+      throw result.reason;
     }
   }
 
@@ -1247,7 +1266,7 @@ export function createEditorBuildTools(
         throw new EditorPrerequisiteError(
           "Set up Rust nightly with rust-src and wasm32 for openDAW.",
         );
-      const linker = nightly ? await openDawLinker() : {};
+      const linker = nightly ? await macLinker() : {};
       if (!linker) throw new EditorPrerequisiteError("Set up the Mac linker for openDAW.");
       return {
         program: node,
@@ -1369,13 +1388,19 @@ export function createEditorBuildTools(
       throw new Error(`trunk is not used for ${spec.name}.`);
     }
     const needsTrunk = requiresTrunk(spec);
-    const [rust, trunk, bindgen] = await Promise.all([
+    const [rust, trunk, bindgen, linker] = await Promise.all([
       findRust(spec.minRustMinor),
       needsTrunk ? findTrunk() : Promise.resolve(undefined),
       findWasmBindgen(spec.wasmBindgen),
+      macLinker(),
     ]);
     if (!rust || (needsTrunk && !trunk) || !bindgen || (program === "trunk" && !trunk)) {
       throw new Error(`Set up ${spec.name} source editing to finish installing build tools.`);
+    }
+    if (!linker) {
+      throw new EditorPrerequisiteError(
+        `Could not set up the build tools for ${spec.name}. Check your connection and try again.`,
+      );
     }
     const path = [
       NodePath.dirname(bindgen),
@@ -1394,6 +1419,7 @@ export function createEditorBuildTools(
         RUSTC: rust.rustc,
         CARGO: rust.cargo,
         RUSTC_BOOTSTRAP: "1",
+        ...linker,
         ...(NodePath.dirname(git) === gitDir()
           ? { GIT_EXEC_PATH: gitDir(), GIT_TEMPLATE_DIR: "" }
           : {}),

@@ -271,7 +271,9 @@ async function snapshot(appId: string, threadId?: string): Promise<Snapshot | nu
     status?.setupError ??
     status?.updateError ??
     (lastBuildFailed ? (status?.lastBuild?.message ?? "The last build failed.") : undefined) ??
-    (failed ? modFailureMessage(failed.failure?.kind, failed.error) : undefined) ??
+    (failed
+      ? modFailureMessage(failed.failure?.kind, failed.error, { cause: failed.failure?.cause })
+      : undefined) ??
     reviewed.find((row) => row.undoError)?.undoError ??
     (stopped ? `${name} stopped answering. Reopen it to continue.` : null);
   const prepared = status?.prepared === true;

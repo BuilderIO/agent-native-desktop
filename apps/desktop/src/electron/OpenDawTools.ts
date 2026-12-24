@@ -114,14 +114,32 @@ export const linkerRelease = {
     ? "f76ad95c3f2ba6c8fd2ae0337bfb0fedd27e1223183597cfa0ddc517db1d5b20"
     : "c65cd34917923f575448cc0603dd7c2326da0af0e5c323043d090662dcdf351c",
 };
-const linkerLauncher = '#!/bin/sh\nexec "${0%/*}/zig" cc -target ' + arch + '-macos-none "$@"\n';
+// Zig has no -exported_symbols_list, which Rust passes when it links a proc macro.
+const linkerLauncher =
+  `#!/bin/sh
+skip=
+for arg do
+  shift
+  case $skip$arg in
+    -Wl,-exported_symbols_list) skip=1 ;;
+    1*) skip= ;;
+    *) set -- "$@" "$arg" ;;
+  esac
+done
+exec "\${0%/*}/zig" cc -target ` +
+  arch +
+  '-macos-none "$@"\n';
 
 export async function managedLinker(directory: string, signal?: AbortSignal) {
   const linker = NodePath.join(directory, "cc");
   await verifyTool(NodePath.join(directory, "zig"), linkerRelease.executable, signal);
   if ((await NodeFSP.readFile(linker, "utf8")) !== linkerLauncher)
     throw new Error("Invalid linker.");
-  return { ["CARGO_TARGET_" + arch.toUpperCase() + "_APPLE_DARWIN_LINKER"]: linker };
+  return {
+    ["CARGO_TARGET_" + arch.toUpperCase() + "_APPLE_DARWIN_LINKER"]: linker,
+    // Without it rustc runs Apple's xcrun shim, which opens the same install prompt.
+    SDKROOT: NodePath.join(directory, "lib/libc/darwin"),
+  };
 }
 
 export async function installRuntime(

@@ -112,16 +112,21 @@ it("plans only Intel host tools and the portable wasm target for Intel editor bu
   using _platform = vi.spyOn(HostProcess.Platform, "defaultValue").mockReturnValue("darwin");
   using _arch = vi.spyOn(HostProcess.Architecture, "defaultValue").mockReturnValue("x64");
   const { createEditorBuildTools: create } = await import("./EditorBuildTools.ts");
-  const tools = create(root.path, { PATH: "" });
+  // Without Apple's tools, a build needs its own linker for Rust's build scripts.
+  const clean = create(root.path, {
+    PATH: "",
+    DEVELOPER_DIR: NodePath.join(root.path, "absent"),
+  });
   const confirm = vi.fn(async () => false);
   try {
-    await expect(tools.ensure(figcraft, true, confirm)).rejects.toThrow("cancelled");
-    expect(confirm).toHaveBeenCalledWith(expect.objectContaining({ downloadBytes: 210_160_618 }));
+    await expect(clean.ensure(figcraft, true, confirm)).rejects.toThrow("cancelled");
+    expect(confirm).toHaveBeenCalledWith(
+      expect.objectContaining({
+        tools: expect.arrayContaining(["Zig (Mac linker)"]),
+        downloadBytes: 265_961_078,
+      }),
+    );
     vi.stubEnv("HOME", root.path);
-    const clean = create(root.path, {
-      PATH: "",
-      DEVELOPER_DIR: NodePath.join(root.path, "absent"),
-    });
     await expect(clean.ensure(editorSourceById("opendaw")!, true, confirm)).rejects.toThrow(
       "cancelled",
     );
