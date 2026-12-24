@@ -55,7 +55,14 @@ const sendTurn = vi.spyOn(modJobGateway, "sendTurn");
 
 const local = EnvironmentId.make("local");
 const model = { instanceId: ProviderInstanceId.make("codex"), model: "test" };
-type Turn = { messageId: string; status: string; context: unknown; queueHeld?: boolean };
+type Turn = {
+  messageId: string;
+  status: string;
+  context: unknown;
+  queueHeld?: boolean;
+  /** What the agent wrote. */
+  said?: string;
+};
 type Detail = {
   projection: { runs: object[]; messages: object[]; turnItems: object[]; runtimeRequests: [] };
 };
@@ -93,6 +100,11 @@ function setup() {
         role: "user",
         context: turn.context,
       })),
+      turnItems: (turns.get(id) ?? []).flatMap((turn) =>
+        turn.said
+          ? [{ runId: "run-" + turn.messageId, type: "assistant_message", text: turn.said }]
+          : [],
+      ),
     },
   });
   // Like the app: a chat loads after its first reader and is dropped with its last one.
@@ -685,41 +697,70 @@ it("lets a running turn for more than this mod end before it sends another", asy
 });
 
 const HOUR = 60 * 60_000;
+/** Which app downloads the desktop was asked for since `mods`. */
+const downloading: string[] = [];
 
-/** Mods the desktop lists for Excalidraw. `install` runs once for each install it is asked for. */
-function mods(names: string[], install: (id: string) => Promise<void>) {
+/**
+ * Mods the desktop lists for an app. `install` runs once for each install it is asked for, and the
+ * app's own download ends with `download`.
+ */
+function mods(
+  names: string[],
+  install: (id: string) => Promise<void>,
+  app = "excalidraw",
+  download = Promise.resolve(),
+) {
   const installed = new Set<string>();
   const asked: string[] = [];
+  downloading.length = 0;
   source.mockImplementation(async ({ action, ids }) => {
-    if (action === "editorInstall")
-      return { editionUrl: "t3code://excalidraw.artcraft.invalid/", activeVersion: "1.0" };
-    if (action === "reviewedInstall") {
-      asked.push(ids[0]);
-      await install(ids[0]);
-      installed.add(ids[0]);
+    if (["editorStock", "editorInstall", "open"].includes(action)) {
+      downloading.push(action);
+      await download;
+      const editionUrl = `t3code://${app}.artcraft.invalid/`;
+      return { saved: true, editionUrl, activeVersion: "1.0", version: "1.0" };
     }
+    if (action === "reviewedInstall")
+      for (const id of ids) {
+        asked.push(id);
+        await install(id);
+        installed.add(id);
+      }
     if (!action.startsWith("reviewed")) return {};
     const items = names.map((name) => ({
-      id: "excalidraw:" + name,
-      appId: "excalidraw",
+      id: `${app}:${name}`,
+      appId: app,
       name,
       description: name,
-      installed: installed.has("excalidraw:" + name),
+      installed: installed.has(`${app}:${name}`),
       canUndo: false,
-      phase: installed.has("excalidraw:" + name) ? "installed" : "idle",
+      canBatch: app !== "excalidraw",
+      phase: installed.has(`${app}:${name}`) ? "installed" : "idle",
     }));
     return { reviewedStatus: { items, busy: false, canRetry: false, hostRecovery: true } };
   });
   return asked;
 }
-const savedMod = (name: string, change: Partial<SavedInstall> = {}) =>
-  save("excalidraw", {
+const savedMod = (name: string, change: Partial<SavedInstall> = {}, app = "excalidraw") =>
+  save(app, {
     id: "row-" + name,
-    modId: "excalidraw:" + name,
+    modId: `${app}:${name}`,
     name,
-    revision: revision("excalidraw", "excalidraw:" + name),
+    revision: revision(app, `${app}:${name}`),
     ...change,
   });
+const askFor = (app: string, ...names: string[]) =>
+  claimModTool(chat(app), {
+    operation: "appControl",
+    action: "installMod",
+    app,
+    mods: names.map((name) => `${app}:${name}`),
+  });
+/** The next test must not queue behind this one's turns or find a lock taken. */
+async function settled() {
+  await vi.waitFor(() => expect(runningInstalls()).toEqual([]));
+  await vi.waitFor(async () => expect((await navigator.locks.query()).held).toEqual([]));
+}
 
 it("sends nothing when the hour ends while it waits for an earlier turn", async () => {
   using agent = setup();
@@ -753,12 +794,7 @@ it("lets a running mod finish when the hour ends, but does not start the next on
   await reviewedModsForAgent.read();
   const resumed = reopen();
   await vi.waitFor(() => expect(sendTurn).toHaveBeenCalledOnce());
-  const first = claimModTool(chat("excalidraw"), {
-    operation: "appControl",
-    action: "installMod",
-    app: "excalidraw",
-    mods: ["excalidraw:five"],
-  });
+  const first = askFor("excalidraw", "five");
   await vi.waitFor(() => expect(asked).toEqual(["excalidraw:five"]));
   await resumed;
   vi.setSystemTime(now + 2_000);
@@ -783,10 +819,109 @@ it("does not start an install the chat asks for after the hour", async () => {
   });
   await vi.waitFor(() => expect(outcome("squoosh")).toBe("expired"));
   expect(source).not.toHaveBeenCalledWith(expect.objectContaining({ action: "editorInstall" }));
-  // The next test must not queue behind this turn or find its lock taken.
   agent.end("chat-squoosh", "interrupted");
-  await vi.waitFor(() => expect(runningInstalls()).toEqual([]));
-  await vi.waitFor(async () => expect((await navigator.locks.query()).held).toEqual([]));
+  await settled();
+});
+
+it("does not add a mod when the hour ends while its app downloads", async () => {
+  using agent = setup();
+  const download = Promise.withResolvers<void>();
+  const asked = mods(["seven"], async () => {}, "univer", download.promise);
+  savedMod("seven", { createdAt: now - HOUR + 1_000 }, "univer");
+  await reviewedModsForAgent.read();
+  await reopen();
+  await vi.waitFor(() => expect(sendTurn).toHaveBeenCalledOnce());
+  const claimed = askFor("univer", "seven");
+  await vi.waitFor(() => expect(downloading).not.toEqual([]));
+  vi.setSystemTime(now + 2_000);
+  download.resolve();
+  expect(await claimed).not.toMatchObject({ status: "ok" });
+  agent.end("chat-univer", "interrupted");
+  await vi.waitFor(() => expect(outcome("seven")).toBe("expired"));
+  expect(isAppInstalled("univer")).toBe(true);
+  expect(asked).toEqual([]);
+  await using screen = await render(<Notices id="chat-univer" />);
+  await expect
+    .element(screen.getByText("because too much time passed", { exact: false }))
+    .toBeVisible();
+  await settled();
+});
+
+it("does not switch on an app's own mod when the hour ends while the app downloads", async () => {
+  using agent = setup();
+  const download = Promise.withResolvers<void>();
+  mods([], async () => {}, "open-webui", download.promise);
+  save("open-webui", {
+    modId: "compare-answers",
+    name: "Compare answers",
+    revision: revision("open-webui", "compare-answers"),
+    createdAt: now - HOUR + 1_000,
+  });
+  await reopen();
+  await vi.waitFor(() => expect(sendTurn).toHaveBeenCalledOnce());
+  const claimed = claimModTool(chat("open-webui"), {
+    operation: "appControl",
+    action: "installMod",
+    app: "open-webui",
+    mods: ["compare-answers"],
+  });
+  await vi.waitFor(() => expect(downloading).not.toEqual([]));
+  vi.setSystemTime(now + 2_000);
+  download.resolve();
+  expect(await claimed).not.toMatchObject({ status: "ok" });
+  agent.end("chat-open-webui", "interrupted");
+  await vi.waitFor(() => expect(outcome("open-webui")).toBe("expired"));
+  expect(source).not.toHaveBeenCalledWith(expect.objectContaining({ action: "localWebSetMod" }));
+  await settled();
+});
+
+it("sends no second request after the hour when the first reply did not install it", async () => {
+  using agent = setup();
+  downloads("squoosh");
+  save("squoosh", { createdAt: now - HOUR + 1_000 });
+  await reopen();
+  await vi.waitFor(() => expect(sendTurn).toHaveBeenCalledOnce());
+  vi.setSystemTime(now + 2_000);
+  const { messageId } = sent(0);
+  agent.show("chat-squoosh", {
+    messageId,
+    status: "completed",
+    context: carried("squoosh"),
+    said: "I could not find that app.",
+  });
+  await vi.waitFor(() => expect(outcome("squoosh")).toBe("expired"));
+  expect(sendTurn).toHaveBeenCalledOnce();
+  await settled();
+});
+
+it("still installs the mods in time when another one's hour ends while they wait", async () => {
+  using agent = setup();
+  const asked = mods(["eight", "nine", "ten"], async () => {}, "pireel");
+  save("pireel");
+  await reviewedModsForAgent.read();
+  await reopen();
+  await vi.waitFor(() => expect(sendTurn).toHaveBeenCalledOnce());
+  // All three wait for the app, so one request will ask for them together.
+  savedMod("eight", { createdAt: now - HOUR + 1_000 }, "pireel");
+  savedMod("nine", {}, "pireel");
+  savedMod("ten", {}, "pireel");
+  await reopen();
+  await vi.waitFor(() => expect(runningInstalls()).toHaveLength(4));
+  vi.setSystemTime(now + 2_000);
+  expect(await acquireFromChat(chat("pireel"), "pireel", "get", () => false)).toMatchObject({
+    installed: true,
+  });
+  agent.end("chat-pireel");
+  await vi.waitFor(() => expect(sendTurn).toHaveBeenCalledTimes(2));
+  expect(sent(1).record).toMatchObject({
+    payload: { installMods: ["pireel:nine", "pireel:ten"] },
+  });
+  await vi.waitFor(() => expect(outcome("eight")).toBe("expired"));
+  expect(await askFor("pireel", "nine", "ten")).toMatchObject({ status: "ok" });
+  agent.end("chat-pireel");
+  await settled();
+  expect(asked.toSorted()).toEqual(["pireel:nine", "pireel:ten"]);
+  expect(sendTurn).toHaveBeenCalledTimes(2);
 });
 
 it.each([

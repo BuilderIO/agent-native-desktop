@@ -13,6 +13,7 @@ import { runModInstall } from "./modInstall";
 import { isExternalNativeApp } from "./nativeExternalClient";
 import { runtimeMods } from "./runtimeMods";
 import {
+  expireInstall,
   forgetSavedInstall,
   holdSavedInstall,
   installRevision,
@@ -88,12 +89,18 @@ async function start(
     (app && isExternalNativeApp(app)) ||
     localWebModListings.some((mod) => mod.appId === appId && mod.id === modId)
   ) {
+    const late = new AbortController();
+    // Getting the app first can take longer than the choice lasts.
+    const saving = () => {
+      if (expireInstall(held)) late.abort();
+      late.signal.throwIfAborted();
+    };
     const apply = async (signal: AbortSignal) => {
-      if (runtime) return changeRuntimeMod(appId, modId, true, signal);
-      const outcome = await changeHostMod(appId, modId, true, signal);
+      if (runtime) return changeRuntimeMod(appId, modId, true, signal, saving);
+      const outcome = await changeHostMod(appId, modId, true, signal, saving);
       return outcome === "reload" ? outcome : outcome === "changed";
     };
-    const options = { nativeMod: true, resume: held };
+    const options = { nativeMod: true, resume: held, signal: late.signal };
     return { finished: runModInstall(appId, modId, name, router, apply, options) };
   }
   const row = (await reviewedModsForAgent.read()).items.find(
