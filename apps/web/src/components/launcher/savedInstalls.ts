@@ -13,8 +13,8 @@ export type SavedInstall = {
   appId: string;
   modId?: string | undefined;
   name: string;
-  /** The app and mod as they were at Get. A different one needs a new Get. */
-  revision: string;
+  /** Exactly what the desktop would have installed at Get. Without it the Get cannot continue. */
+  revision?: string | undefined;
   /** The turn that last carried it. */
   messageId?: MessageId | undefined;
   createdAt: number;
@@ -25,7 +25,12 @@ export type SavedInstall = {
 };
 export type SavedInstallEnd = "installed" | "expired" | "changed" | "stopped";
 /** A record this window owns. No other window can pick it up before `release`. */
-export type HeldInstall = { record: SavedInstall; release: () => void };
+export type HeldInstall = {
+  record: SavedInstall;
+  release: () => void;
+  /** Set when it must not go on. Its chat then says why instead of forgetting it. */
+  ended?: SavedInstallEnd;
+};
 
 const PREFIX = "agent-native.savedInstall.v1.";
 const LIFETIME_MS = 60 * 60_000;
@@ -39,11 +44,12 @@ function parse(raw: string | null): SavedInstall | undefined {
     const row = JSON.parse(raw) as Partial<Record<keyof SavedInstall, unknown>> | null;
     if (
       !row ||
-      [row.id, row.environmentId, row.threadId, row.appId, row.name, row.revision].some(
+      [row.id, row.environmentId, row.threadId, row.appId, row.name].some(
         (value) => typeof value !== "string" || !value,
       ) ||
       typeof row.createdAt !== "number" ||
       typeof row.resumes !== "number" ||
+      (row.revision !== undefined && typeof row.revision !== "string") ||
       (row.modId !== undefined && typeof row.modId !== "string") ||
       (row.messageId !== undefined && typeof row.messageId !== "string") ||
       (row.ended !== undefined && !ENDS.includes(row.ended))
@@ -73,7 +79,21 @@ function changed() {
   for (const listener of listeners) listener();
 }
 
-/** Oldest first. The same array until something changes. */
+if (typeof window !== "undefined")
+  window.addEventListener("storage", (event) => {
+    if (event.key === null || event.key.startsWith(PREFIX)) changed();
+  });
+
+/** Straight from storage. Another window may have ended it since this one last looked. */
+export function readSavedInstall(id: string) {
+  try {
+    return parse(localStorage.getItem(PREFIX + id));
+  } catch {
+    return;
+  }
+}
+
+/** Oldest first. The same array until something changes. For display; decide on `readSavedInstall`. */
 export function savedInstalls() {
   return (rows ??= read());
 }
@@ -119,7 +139,7 @@ export function holdSavedInstall(id: string): Promise<(() => void) | null> {
 
 /** Keeps a new Get. An older notice for the same target has nothing left to say. */
 export async function saveInstall(
-  target: Pick<SavedInstall, "appId" | "modId" | "name" | "revision">,
+  target: Pick<SavedInstall, "appId" | "modId" | "name">,
   thread: ScopedThreadRef,
 ): Promise<HeldInstall | undefined> {
   const id = randomUUID();
@@ -140,18 +160,39 @@ export async function saveInstall(
   return { record, release };
 }
 
-export function savedRevision(version: string | undefined, modId: string | undefined) {
-  return JSON.stringify([APP_VERSION, version ?? null, modId ?? null]);
+/** What the desktop would install now, or undefined when it cannot tell. */
+export async function installRevision(appId: string, modId: string | undefined) {
+  try {
+    const { source } = await import("./sourceClient");
+    const reply = await source({
+      action: "installRevision",
+      id: appId,
+      ...(modId && { ids: [modId] }),
+    });
+    return reply.installRevision && JSON.stringify([APP_VERSION, reply.installRevision]);
+  } catch {
+    return;
+  }
+}
+
+/** Asks once more as the install begins. False ends a continued Get that is no longer the same. */
+export async function stillChosen(held: HeldInstall | undefined) {
+  if (!held?.record.resumes) return true;
+  const { appId, modId, revision } = held.record;
+  if (revision && (await installRevision(appId, modId)) === revision) return true;
+  held.ended = "changed";
+  return false;
 }
 
 /** Why a saved Get may no longer run, or undefined while it still may. */
 export function savedInstallEnd(
   record: SavedInstall,
-  revision: string,
+  revision: string | undefined,
   now: number,
 ): SavedInstallEnd | undefined {
   const age = now - record.createdAt;
   if (age < 0 || age > LIFETIME_MS) return "expired";
+  if (!record.revision || !revision) return "stopped";
   if (record.revision !== revision) return "changed";
   return record.resumes >= MAX_RESUMES ? "stopped" : undefined;
 }
@@ -161,9 +202,9 @@ export function pruneSavedInstalls(now: number) {
     if (row.ended && now - row.createdAt > NOTICE_MS) forgetSavedInstall(row.id);
 }
 
-let quittingUntil = 0;
+let quitting = false;
 /** A quit ends running turns before the window goes. That must not read as the person's Stop. */
-export function noteQuitting() {
-  quittingUntil = Date.now() + 30_000;
+export function noteQuitting(next: boolean) {
+  quitting = next;
 }
-export const isQuitting = () => Date.now() < quittingUntil;
+export const isQuitting = () => quitting;

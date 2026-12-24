@@ -2,6 +2,7 @@ import {
   CHECK_CHAT_IMAGES_EVENT,
   CHECK_INSTALLS_EVENT,
   FLUSH_EDITORS_EVENT,
+  QUITTING_EVENT,
   protectedEditors,
   type EditorProtection,
 } from "@agent-native/shell/unsavedEditors";
@@ -202,7 +203,26 @@ export function confirmUnsavedEditorsQuit(
   action: "quit" | "restart" = "quit",
 ): Promise<boolean> | null {
   const windows = [...watched].filter((window) => !window.isDestroyed());
-  return windows.length ? confirmDiscardUnsavedEditors(windows, action) : null;
+  if (!windows.length) return null;
+  return confirmDiscardUnsavedEditors(windows, action).then(async (accepted) => {
+    if (accepted) await tellQuitting(true);
+    return accepted;
+  });
+}
+
+/** Ending the running turns must read as this quit, not as the person's Stop. */
+async function tellQuitting(quitting: boolean) {
+  const script = `void window.dispatchEvent(new CustomEvent(${JSON.stringify(QUITTING_EVENT)}, { detail: { quitting: ${quitting} } }))`;
+  await Promise.all(
+    [...watched]
+      .filter((window) => !window.isDestroyed())
+      .map((window) => ask(window.webContents, script)),
+  );
+}
+
+/** An accepted quit did not go through, so the windows stay. */
+export function withdrawQuit() {
+  void tellQuitting(false);
 }
 
 /**

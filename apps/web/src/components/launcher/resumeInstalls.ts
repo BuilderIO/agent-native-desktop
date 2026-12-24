@@ -1,4 +1,4 @@
-import { CHECK_INSTALLS_EVENT } from "@agent-native/shell/unsavedEditors";
+import { CHECK_INSTALLS_EVENT, QUITTING_EVENT } from "@agent-native/shell/unsavedEditors";
 import type { EnvironmentId, ScopedThreadRef } from "@t3tools/contracts";
 import type { AnyRouter } from "@tanstack/react-router";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
@@ -6,12 +6,7 @@ import { environmentServerConfigsAtom } from "~/state/server";
 import { environmentThreadDetails, environmentThreadShells } from "~/state/threads";
 import { waitForAtomValue } from "~/state/waitForAtomValue";
 import { changeHostMod, changeRuntimeMod } from "./hostMods";
-import {
-  hasAppProvider,
-  installRevision,
-  runningInstallNames,
-  startCatalogInstall,
-} from "./installSession";
+import { hasAppProvider, runningInstallNames, startCatalogInstall } from "./installSession";
 import { acquire, editors, isAppInstalled } from "./library";
 import { localWebModListings } from "./developerToolsCatalog";
 import { runModInstall } from "./modInstall";
@@ -20,9 +15,11 @@ import { runtimeMods } from "./runtimeMods";
 import {
   forgetSavedInstall,
   holdSavedInstall,
+  installRevision,
   isQuitting,
   noteQuitting,
   pruneSavedInstalls,
+  readSavedInstall,
   savedInstallEnd,
   savedInstalls,
   writeSavedInstall,
@@ -35,11 +32,15 @@ import { reviewedModsForAgent } from "./useReviewedMods";
 
 type Launcher = { router: AnyRouter; host: ReturnType<typeof useAdaptationHost> };
 
-if (typeof window !== "undefined")
+if (typeof window !== "undefined") {
+  // Asked before a close, a reload or a quit that can still be cancelled, so it only answers.
   window.addEventListener(CHECK_INSTALLS_EVENT, (event) => {
-    noteQuitting();
     (event as CustomEvent<{ names?: string[] }>).detail?.names?.push(...runningInstallNames());
   });
+  window.addEventListener(QUITTING_EVENT, (event) => {
+    noteQuitting((event as CustomEvent<{ quitting?: boolean }>).detail?.quitting === true);
+  });
+}
 
 function end(held: HeldInstall, ended: SavedInstallEnd) {
   writeSavedInstall({ ...held.record, ended });
@@ -108,7 +109,7 @@ async function resume(id: string, launcher: () => Launcher) {
   // Another window may still be installing it, or have picked it up first.
   const unlock = await holdSavedInstall(id);
   if (!unlock) return;
-  const record = savedInstalls().find((row) => row.id === id);
+  const record = readSavedInstall(id);
   if (!record || record.ended) return unlock();
   const thread = { environmentId: record.environmentId, threadId: record.threadId };
   // An unwatched chat is dropped at once. Without its runs, a turn that is still going looks
@@ -128,17 +129,21 @@ async function resume(id: string, launcher: () => Launcher) {
     forgetSavedInstall(id);
     return release();
   }
-  const ended = savedInstallEnd(record, installRevision(record.appId, record.modId), Date.now());
+  const revision = await installRevision(record.appId, record.modId);
+  // The chat and the desktop took a moment to answer. Only the Get as it is now may go on.
+  const latest = readSavedInstall(id);
+  if (!latest || latest.ended) return release();
+  const ended = savedInstallEnd(latest, revision, Date.now());
   if (ended) {
     const installed = !record.modId && isAppInstalled(record.appId);
     return end(held, installed ? "installed" : ended);
   }
-  held = { record: { ...record, resumes: record.resumes + 1 }, release };
+  held = { record: { ...latest, resumes: latest.resumes + 1 }, release };
   writeSavedInstall(held.record);
   const settle = () => {
     // An install that ran removed its own record. One that could not start still has to say so.
-    if (!isQuitting() && savedInstalls().some((row) => row.id === id && !row.ended))
-      end(held, "stopped");
+    const row = readSavedInstall(id);
+    if (!isQuitting() && row && !row.ended) end(held, held.ended ?? "stopped");
     else release();
   };
   const begun = await start(held, launcher()).catch(() => undefined);

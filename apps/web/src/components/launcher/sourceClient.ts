@@ -151,6 +151,7 @@ type Request = {
     | "reviewedAdapt"
     | "reviewedResume"
     | "reviewedClaimDiagnosis"
+    | "installRevision"
     | "reviewedInspect"
     | "reviewedDiscard"
     | ReviewedCommand
@@ -469,6 +470,8 @@ type Reply = Partial<SourceStatus> & {
   prompt?: string;
   applied?: boolean;
   claimed?: boolean;
+  /** Exactly what a Get would install now. Missing when the desktop cannot tell. */
+  installRevision?: string;
   repair?: string;
   reviewedStatus?: import("./useReviewedMods").ReviewedStatus;
   version?: string;

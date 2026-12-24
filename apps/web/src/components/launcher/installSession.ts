@@ -56,10 +56,11 @@ import { openModChat } from "./modAppChat";
 import { modJobGateway } from "./modJobGateway";
 import {
   forgetSavedInstall,
+  installRevision,
   isQuitting,
   savedInstalls,
-  savedRevision,
   saveInstall,
+  stillChosen,
   writeSavedInstall,
   type HeldInstall,
 } from "./savedInstalls";
@@ -260,10 +261,6 @@ async function resumedInstall(thread: ScopedThreadRef) {
   await promise;
   clearTimeout(timer);
   off();
-}
-
-export function installRevision(appId: string, modId: string | undefined) {
-  return savedRevision(editors.find((app) => app.id === appId)?.web?.version, modId);
 }
 
 export function runningInstallNames() {
@@ -834,45 +831,78 @@ function nextSteps(session: Session, item: Item) {
     .join(" ");
 }
 
-/** The turn that already carries exactly this Get, if it outlived the window that sent it. */
-function survivingTurn(thread: ScopedThreadRef, session: Session, item: Item) {
+const LIVE_RUN: readonly string[] = ["preparing", "queued", "starting", "running", "waiting"];
+
+/**
+ * What became of the turns that already carried this Get. One that still runs with exactly this
+ * selection goes on. Any other must have ended on the server before a new one may be sent. Null
+ * when that cannot be known.
+ */
+async function earlierTurn(
+  thread: ScopedThreadRef,
+  session: Session,
+  item: Item,
+  signal: AbortSignal,
+): Promise<{ attach?: MessageId } | null> {
+  if (item.messageIds?.length) return {};
   const members = item.members ?? [item];
-  const messageId = members[0]?.saved?.record.messageId;
-  if (
-    !messageId ||
-    item.messageIds?.length ||
-    members.some((member) => member.saved?.record.messageId !== messageId)
-  )
-    return;
-  const projection = appAtomRegistry.get(
-    environmentThreadDetails.quietThreadAtom(thread),
-  )?.projection;
-  const run = projection?.runs.find((entry) => entry.userMessageId === messageId);
-  if (!run || !["preparing", "queued", "starting", "running", "waiting"].includes(run.status))
-    return;
-  if (run.status === "queued" && run.queueHeld) {
-    // A restart holds the queue until the person releases it. The new turn replaces this one.
-    void runAtomCommand(
-      appAtomRegistry,
-      threadEnvironment.cancelQueuedRun,
-      {
-        environmentId: thread.environmentId,
-        input: { threadId: thread.threadId, runId: run.id },
-      },
-      { reportFailure: false },
+  const messageIds = new Set(members.flatMap((member) => member.saved?.record.messageId ?? []));
+  const atom = environmentThreadDetails.quietThreadAtom(thread);
+  const until = (done: () => boolean, stop: AbortSignal, timeoutMs: number) =>
+    waitForAtomValue({
+      registry: appAtomRegistry,
+      atom,
+      signal: stop,
+      timeoutMs,
+      predicate: (detail) => !!detail?.projection && done(),
+    });
+  for (const messageId of messageIds) {
+    const live = () => {
+      const run = appAtomRegistry
+        .get(atom)
+        ?.projection?.runs.find((entry) => entry.userMessageId === messageId);
+      return run && LIVE_RUN.includes(run.status) ? run : undefined;
+    };
+    const held = () => {
+      const run = live();
+      return run?.status === "queued" && run.queueHeld ? run : undefined;
+    };
+    const waiting = held();
+    if (waiting) {
+      // A restart holds the queue until the person releases it. A new turn replaces this one.
+      const refused = new AbortController();
+      void runAtomCommand(
+        appAtomRegistry,
+        threadEnvironment.cancelQueuedRun,
+        {
+          environmentId: thread.environmentId,
+          input: { threadId: thread.threadId, runId: waiting.id },
+        },
+        { reportFailure: false },
+      ).then((result) => {
+        // It may be refused because the run just moved on. That shows in the chat shortly.
+        if (result._tag !== "Success") setTimeout(() => refused.abort(), 2_000);
+      });
+      if (!(await until(() => !held(), AbortSignal.any([signal, refused.signal]), 30_000)))
+        return null;
+    }
+    if (!live()) continue;
+    const sent = storeInstallSelection(
+      appAtomRegistry.get(atom)?.projection?.messages.find((message) => message.id === messageId)
+        ?.context,
     );
-    return;
+    if (
+      messageIds.size === 1 &&
+      members.every((member) => member.saved?.record.messageId === messageId) &&
+      sent?.input.app === session.appId &&
+      JSON.stringify(sent.input.mods ?? []) ===
+        JSON.stringify(members.flatMap((member) => member.modId ?? []))
+    )
+      return { attach: messageId };
+    // It carries more or less than this. Its tool calls are refused; let it end first.
+    if (!(await until(() => !live(), signal, 30 * 60_000))) return null;
   }
-  const sent = storeInstallSelection(
-    projection?.messages.find((message) => message.id === messageId)?.context,
-  );
-  const mods = members.flatMap((member) => member.modId ?? []);
-  if (
-    sent?.input.app !== session.appId ||
-    JSON.stringify(sent.input.mods ?? []) !== JSON.stringify(mods)
-  )
-    return;
-  return messageId;
+  return {};
 }
 
 async function dispatch(
@@ -891,7 +921,15 @@ async function dispatch(
     return false;
   // A source repair may need its own turn in the same chat. Let earlier work drain first.
   const atom = environmentThreadDetails.quietThreadAtom(thread);
-  const surviving = survivingTurn(thread, session, item);
+  const earlier = await earlierTurn(thread, session, item, signal);
+  if (!earlier) {
+    // The first request may still act, so a second one could install twice. Say it stopped.
+    for (const member of item.members ?? [item])
+      if (member.saved && !member.signal.aborted) member.saved.ended ??= "stopped";
+    item.cancel();
+    return false;
+  }
+  const surviving = earlier.attach;
   if (
     item.modId &&
     !surviving &&
@@ -1454,7 +1492,7 @@ export function startAppInstall(appId: string, current: () => boolean, options: 
     done = true;
     item.state = outcome;
     if (item.saved) {
-      if (!item.lost || outcome === "installed" || outcome === "reload")
+      if ((!item.lost && !item.saved.ended) || outcome === "installed" || outcome === "reload")
         forgetSavedInstall(item.saved.record.id);
       item.saved.release();
     }
@@ -1532,7 +1570,6 @@ export function startAppInstall(appId: string, current: () => boolean, options: 
             appId,
             modId: options.modId,
             name: item.name,
-            revision: installRevision(appId, options.modId),
           },
           ref,
         );
@@ -1548,6 +1585,10 @@ export function startAppInstall(appId: string, current: () => boolean, options: 
           writeSavedInstall(saved.record);
         }
         item.saved = saved;
+        const revision = await installRevision(appId, options.modId);
+        if (done || !revision) return;
+        saved.record = { ...saved.record, revision };
+        writeSavedInstall(saved.record);
       });
   }
   const router = options.router;
@@ -1593,7 +1634,15 @@ export function startAppInstall(appId: string, current: () => boolean, options: 
     run(resume?: ContinueInstall, hasVerifiedReceipt?: () => boolean) {
       if (done) return result ?? Promise.resolve(false);
       if (!result) {
-        item.resume = resume;
+        // A continued Get is checked once more as its installer starts, whoever starts it.
+        item.resume =
+          resume && options.resume
+            ? async (visible) => {
+                if (await stillChosen(item.saved)) return resume(visible);
+                cancel();
+                return { status: "declined" as const, detail: appId };
+              }
+            : resume;
         item.hasVerifiedReceipt = hasVerifiedReceipt;
         const previous = owner.batch;
         const boundary = options.batchable ? batchBoundary(owner) : null;
