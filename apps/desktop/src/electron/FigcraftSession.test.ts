@@ -357,7 +357,7 @@ it("keeps stored designs that could not be opened yet", async () => {
 
 it("does not reopen a stored design that just stopped FigCraft, but keeps it", async () => {
   const idb = createMemoryIndexedDb();
-  idb.stores.set("session", new Map([["current", { ...stored("Bad"), opening: true }]]));
+  idb.stores.set("session", new Map([["current", { ...stored("Bad", "B"), opening: true }]]));
   const guest = mountGuest(idb, [recoveredTab("B")]);
   await guest.flushHost();
   expect(guest.docs.map((d) => d.name)).toEqual(["B"]);
