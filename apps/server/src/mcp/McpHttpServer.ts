@@ -10,6 +10,7 @@ import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as FeatureFlags from "@t3tools/shared/FeatureFlags";
 import * as Predicate from "effect/Predicate";
 import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
@@ -111,6 +112,8 @@ import * as ThemeHandlers from "./toolkits/theme/handlers.ts";
 import * as AlwaysOnSlackWatch from "../alwaysOn/slackWatch.ts";
 import * as AlwaysOnHandlers from "./toolkits/alwaysOn/handlers.ts";
 import { AlwaysOnToolkit } from "./toolkits/alwaysOn/tools.ts";
+import { HomeWidgetToolkit } from "./toolkits/homeWidgets/tools.ts";
+import * as HomeWidgetHandlers from "./toolkits/homeWidgets/handlers.ts";
 import { ProjectToolkit } from "./toolkits/project/tools.ts";
 import * as ProjectHandlers from "./toolkits/project/handlers.ts";
 import { AttachmentToolkit } from "./toolkits/attachment/tools.ts";
@@ -1711,6 +1714,14 @@ export const layerMailspringToolkit = toolkitRegistration(
   MailspringHandlers.layer,
 ).pipe(Layer.provide(MailspringLocalMail.layer));
 
+// Only the unreleased Nitro app can place these widgets, so agents see the tools behind a flag.
+const layerHomeWidgetToolkit = Layer.unwrap(
+  Effect.map(Effect.serviceOption(FeatureFlags.FeatureFlags), (flags) =>
+    Option.exists(flags, ({ homeWidgets }) => homeWidgets)
+      ? servedToolkitRegistration(HomeWidgetToolkit, HomeWidgetHandlers.layer)
+      : Layer.empty,
+  ),
+);
 export const layerProjectRegistration = servedToolkitRegistration(
   ProjectToolkit,
   ProjectHandlers.layer,
@@ -1846,6 +1857,7 @@ export const layerTools = Layer.mergeAll(
   layerThemeToolkit,
   layerMailspringToolkit,
   layerAlwaysOnToolkit,
+  layerHomeWidgetToolkit,
   layerPreviewControlsRegistration,
   layerWorktreeToolkitRegistration,
   layerPullRequestsToolkit,

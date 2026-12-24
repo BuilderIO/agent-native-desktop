@@ -26784,5 +26784,90 @@
   "a68b0a279e521762": "Loading voice settings…",
   "05121e11e921087c": "Sign in to a Voice workspace to change settings.",
   "cf8cde4493404d55": "Voice setup",
+  "4e3942af3dfcf2dc": "Sincronizar el minimapa con el audio del sistema",
+  "73b77a70fe8f8de2": "Cuando el minimapa esté visible, seguirá automáticamente todo el audio del dispositivo, incluidas llamadas y alertas. Para empezar se requiere acceso a la pantalla. El vídeo se detiene de inmediato. El audio permanece en el dispositivo y nunca se guarda.",
+  "823d3d690f50920d": "No se pudo iniciar la sincronización con el audio del sistema. Comprueba los permisos de acceso a la pantalla y al audio del sistema.",
+  "414c9ade40857df8": "Número",
+  "b4ed5e8267765416": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Configuró un widget de la pantalla de inicio ", ["count"], " vez"],
+        "other": ["Configuró widgets de la pantalla de inicio ", ["count"], " veces"]
+      }
+    ]
+  ],
+  "47aa325158f38dbc": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Intentó configurar un widget de la pantalla de inicio ", ["count"], " vez"],
+        "other": ["Intentó configurar widgets de la pantalla de inicio ", ["count"], " veces"]
+      }
+    ]
+  ],
+  "b987a78de71290c0": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Listó los widgets de la pantalla de inicio ", ["count"], " vez"],
+        "other": ["Listó los widgets de la pantalla de inicio ", ["count"], " veces"]
+      }
+    ]
+  ],
+  "a08fea400d088350": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Intentó listar los widgets de la pantalla de inicio ", ["count"], " vez"],
+        "other": ["Intentó listar los widgets de la pantalla de inicio ", ["count"], " veces"]
+      }
+    ]
+  ],
+  "08021c171417a26b": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Eliminó un widget de la pantalla de inicio ", ["count"], " vez"],
+        "other": ["Eliminó widgets de la pantalla de inicio ", ["count"], " veces"]
+      }
+    ]
+  ],
+  "e80093ecda79faa5": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Intentó eliminar un widget de la pantalla de inicio ", ["count"], " vez"],
+        "other": ["Intentó eliminar widgets de la pantalla de inicio ", ["count"], " veces"]
+      }
+    ]
+  ],
+  "c9dfe145a351c5d0": "Widget de la pantalla de inicio",
+  "3faaa93e1d0f1944": "Home Screen widgets aren't supported on this platform. The next version of the Agent-Native phone app can add this widget.",
+  "a0a40e4f3b7652dd": ["Entradas del ", ["label"]],
+  "6bfbb7478e35f0f6": "diccionario",
+  "08af79b31299d04c": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    {
+      "t": "span",
+      "i": 2,
+      "c": [
+        " a través de ",
+        {
+          "i": 3,
+          "v": "v"
+        }
+      ]
+    }
+  ],
   "5025ff216b427b37": ["Deshacer ", ["name"]]
 }

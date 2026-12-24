@@ -79,3 +79,42 @@ it("shows unified batch progress during work and mixed outcomes with an expandab
   await expect.element(screen.getByText("Grid Snap")).toBeVisible();
   await expect.element(screen.getByText("Needs attention")).toBeVisible();
 });
+
+it("keeps a failed install recoverable in the expanded batch after rows change order", async () => {
+  const retry = vi.fn();
+  const install = vi.fn();
+  const failed: ReviewedMod = {
+    ...mod("grid", "failed"),
+    name: "Grid Snap",
+    installChat: true,
+    failure: { kind: "conflict" },
+  };
+  const other = { ...mod("dark", "installed"), reopenRequired: true };
+  const batch = (items: ReviewedMod[]) => (
+    <GTProvider translations={{ en: {} }} locale="en">
+      <ModReopenNotice
+        appId="excalidraw"
+        controller={{
+          items,
+          busy: false,
+          canRetry: true,
+          retry,
+          install,
+          update: vi.fn(),
+          remove: vi.fn(),
+          undo: vi.fn(),
+          refresh: vi.fn(),
+          cancel: vi.fn(),
+        }}
+      />
+    </GTProvider>
+  );
+  await using screen = await render(batch([other, failed]));
+  await screen.getByRole("button", { name: "Show mods" }).click();
+  await expect.element(screen.getByText(/This mod overlaps another one/)).toBeVisible();
+  await screen.rerender(batch([failed, other]));
+  expect(retry).not.toHaveBeenCalled();
+  await screen.getByRole("button", { name: "Retry Grid Snap" }).click();
+  expect(retry).toHaveBeenCalledExactlyOnceWith("grid");
+  expect(install).not.toHaveBeenCalled();
+});

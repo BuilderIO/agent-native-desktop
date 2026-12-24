@@ -530,7 +530,7 @@ export function InstalledModChat({ item }: { item: ReviewedMod }) {
 
 export function ReviewedAction({
   hideReopen = false,
-  item,
+  item: mod,
   controller,
   management = false,
 }: {
@@ -541,6 +541,10 @@ export function ReviewedAction({
 }) {
   const gt = useGT();
   const activity = useContext(ModBatchRow);
+  // The individual Get card leaves failures in its chat. The expanded batch needs
+  // the normal error and recovery action for each failed item, even with a chat.
+  const failedGet = activity && !mod.installed && mod.phase === "failed";
+  const item = failedGet && mod.installChat ? { ...mod, installChat: false } : mod;
   const action = useReviewedAction(item, controller, management)!;
   const disabled = controller.busy || !!item.disabledReason;
   const menuAction =
@@ -568,7 +572,7 @@ export function ReviewedAction({
   ];
   const hasRepairChat = item.phase === "failed" && !!repairChat(item);
   const failure = useReviewedError(item);
-  if (activity && !item.installed && !action.pending)
+  if (activity && !item.installed && !action.pending && !failedGet)
     return <span className="text-destructive">{gt`Needs attention`}</span>;
   const error =
     action.pending || action.adapt

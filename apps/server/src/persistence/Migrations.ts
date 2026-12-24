@@ -173,6 +173,8 @@ import Migration0154 from "./Migrations/154_ScheduledTaskSendMode.ts";
 import Migration0155 from "./Migrations/155_SubagentResultTransferIndex.ts";
 import Migration0156 from "./Migrations/156_EffectOutboxPruneIndex.ts";
 import Migration0157 from "./Migrations/157_WorkflowStepThreadIndex.ts";
+import Migration0158 from "./Migrations/158_HomeWidgets.ts";
+import Migration0159 from "./Migrations/159_HomeWidgetInlineWorkOutput.ts";
 
 const migrationEntries = [
   [1, "OrchestrationEvents", Migration0001],
@@ -333,14 +335,16 @@ const migrationEntries = [
   [155, "SubagentResultTransferIndex", Migration0155],
   [156, "EffectOutboxPruneIndex", Migration0156],
   [157, "WorkflowStepThreadIndex", Migration0157],
+  [158, "HomeWidgets", Migration0158],
+  [159, "HomeWidgetInlineWorkOutput", Migration0159],
 ] as const;
 
 export const migrationManifest = migrationEntries.map(([id, name]) => [id, name] as const);
 
-// Each of these scans or rewrites every turn item, event, or message: 149 took 38s on a 10 GB
+// Each of these scans or rewrites every turn item, event, or message: 159 took 38s on a 10 GB
 // database while the rest took milliseconds. Startup screens warn before these, so tag new ones.
 const LONG_MIGRATION_IDS: ReadonlySet<number> = new Set([
-  60, 62, 64, 66, 68, 69, 72, 73, 81, 82, 85, 86, 88, 92, 94, 95, 99, 140, 143, 144, 149,
+  60, 62, 64, 66, 68, 69, 72, 73, 81, 82, 85, 86, 88, 92, 94, 95, 99, 140, 143, 144, 149, 159,
 ]);
 
 const makeMigrationLoader = (throughId?: number) =>

@@ -17,6 +17,7 @@ import packageJson from "../package.json" with { type: "json" };
 import { acpMcpBridgeCommand, acpMcpCallCommand } from "./cli/acpMcpBridge.ts";
 import { authCommand } from "./cli/auth.ts";
 import { boardCommand } from "./cli/board.ts";
+import { mcpCommand } from "./cli/connect.ts";
 import { environmentCommand } from "./cli/environment.ts";
 import { appCommand } from "./cli/app.ts";
 import { browserCommand } from "./cli/browser.ts";
@@ -102,6 +103,7 @@ export const makeCli = ({ cloudEnabled = hasCloudPublicConfig } = {}) =>
       authCommand,
       boardCommand,
       environmentCommand,
+      mcpCommand,
       browserCommand,
       projectCommand,
       threadCommand,
