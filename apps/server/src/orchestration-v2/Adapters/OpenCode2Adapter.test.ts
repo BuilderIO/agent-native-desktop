@@ -2971,6 +2971,150 @@ it.layer(testLayer)("OpenCode2 adapter", (it) => {
     }),
   );
 
+  it.effect("waits for the arguments of a call that only may be ours, under its plain name", () =>
+    Effect.gen(function* () {
+      const name = "t3-code-c26f2f1fb6fbbcc2_app_remove_mod";
+      const call = toolOf(SESSION, "call_remove");
+      const { harness, thread } = yield* openResumed([
+        ...promptSeq(),
+        ev("session.tool.input.started", { ...call, name }),
+        ev("permission.asked", {
+          id: "per_remove",
+          sessionID: SESSION,
+          action: name,
+          resources: ["*"],
+          source: { type: "tool", messageID: "msg_assistant", id: "call_remove" },
+        }),
+        ev("session.tool.called", {
+          ...call,
+          name,
+          input: { app: "photocraft", mods: ["one"] },
+          executed: false,
+        }),
+        ...permReply("per_remove"),
+        execOk(),
+      ]);
+      const turn = yield* thread.startTurn("hi");
+      const request = yield* turn.awaitRequest();
+      yield* harness.awaitEventOf(
+        "turn_item.updated",
+        ({ turnItem }) =>
+          turnItem.type === "approval_request" &&
+          turnItem.options?.some(({ decision }) => decision === "accept") === true,
+      );
+      yield* turn.respond({ requestId: request.id, decision: "accept" });
+      assert.equal((yield* turn.awaitTerminal()).status, "completed");
+      const questions = harness
+        .events()
+        .flatMap((event) =>
+          event.type === "turn_item.updated" &&
+          event.turnItem.type === "approval_request" &&
+          event.turnItem.status === "waiting"
+            ? [
+                [
+                  event.turnItem.prompt,
+                  event.turnItem.options?.map(({ decision }) => decision).join(" "),
+                ],
+              ]
+            : [],
+        );
+      assert.deepEqual(questions, [
+        [name, "cancel decline"],
+        [name, "cancel decline accept"],
+      ]);
+    }),
+  );
+
+  it.effect("offers Approve again for a call whose arguments arrived while disconnected", () =>
+    Effect.gen(function* () {
+      const mcp = yield* McpProviderSessions.McpProviderSessions;
+      yield* Effect.addFinalizer(() => mcp.clear(threadId));
+      yield* setMcpSession(mcp);
+      const name = "t3-code-c26f2f1fb6fbbcc2_app_remove_mod";
+      const asked = (id: string) => ({
+        id: `per_${id}`,
+        sessionID: SESSION,
+        action: name,
+        resources: ["*"],
+        save: ["*"],
+        source: { type: "tool", messageID: "msg_assistant_gap", id: `call_${id}` },
+      });
+      const part = (id: string, state: Record<string, unknown>) => ({
+        type: "tool",
+        id: `call_${id}`,
+        name,
+        state,
+        time: { created: 2 },
+      });
+      const running = (mods: ReadonlyArray<string>) => ({
+        status: "running",
+        input: { app: "photocraft", mods },
+        content: [],
+        metadata: {},
+      });
+      const { harness, thread } = yield* openResumed([
+        out("mcp.add", "<any>"),
+        reply("mcp.add", null),
+        ...promptSeq("<any>", PROMPT_ID),
+        ...["shown", "early"].flatMap((id) => [
+          ev("session.tool.input.started", {
+            ...toolOf(SESSION, `call_${id}`, "msg_assistant_gap"),
+            name,
+          }),
+          ev("permission.asked", asked(id)),
+        ]),
+        ...reconnected({ [SESSION]: { type: "running" } }, undefined, {
+          content: [
+            part("shown", running(["one"])),
+            part("early", { status: "streaming", input: "{" }),
+            part("missed", running(["one", "two"])),
+          ],
+          finish: undefined,
+        }),
+        ...openRequests([asked("shown"), asked("early"), asked("missed")]),
+        ...permReply("per_shown"),
+        ...permReply("per_missed"),
+        ...permReply("per_early", SESSION, "reject"),
+        execOk(),
+      ]);
+      const started = yield* thread.startTurn("hi").pipe(Effect.forkScoped);
+      yield* TestClock.adjust("250 millis");
+      const turn = yield* Fiber.join(started);
+      const requestFor = (id: string) =>
+        turn.awaitRequest((request) => request.nativeRequestRef?.nativeId === `per_${id}`);
+      const shown = yield* requestFor("shown");
+      const early = yield* requestFor("early");
+      const missed = yield* requestFor("missed");
+      const questions = harness
+        .events()
+        .flatMap((event) =>
+          event.type === "turn_item.updated" && event.turnItem.type === "approval_request"
+            ? [
+                [
+                  event.turnItem.prompt?.split("\n")[0],
+                  event.turnItem.options?.map(({ decision }) => decision).join(" "),
+                ],
+              ]
+            : [],
+        );
+      assert.deepEqual(questions, [
+        ["Remove a mod", "cancel decline"],
+        ["Remove a mod", "cancel decline"],
+        // A restarted OpenCode may no longer have our server, so nothing shows who owns the tool.
+        [name, "cancel decline acceptForSession accept"],
+        [name, "cancel decline acceptForSession accept"],
+      ]);
+      const refused = yield* turn
+        .respond({ requestId: early.id, decision: "accept" })
+        .pipe(Effect.result);
+      assert.equal(refused._tag, "Failure");
+      yield* turn.respond({ requestId: shown.id, decision: "accept" });
+      yield* turn.respond({ requestId: missed.id, decision: "accept" });
+      yield* turn.respond({ requestId: early.id, decision: "cancel" });
+      assert.equal((yield* turn.awaitTerminal()).status, "completed");
+    }),
+  );
+
   it.effect(
     "re-registers T3 MCP each turn, drops instructions on failure, and names servers within limits",
     () =>

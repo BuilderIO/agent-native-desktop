@@ -593,18 +593,16 @@ interface PendingOpenCodeRequest {
   readonly permission?: PermissionRequest;
   /** Until the call's final arguments arrive or the person answers, whichever is first. */
   awaitingCall: boolean;
+  /** The call's final arguments arrived, whoever owns the tool. */
+  called: boolean;
   /** Set when the question is about a tool that is clearly ours. */
   ownTool?: string | undefined;
   permissionSummary?: string | undefined;
   readonly question?: QuestionRequest;
 }
 
-const requestAwaitsArguments = ({
-  permission,
-  ownTool,
-  permissionSummary,
-}: PendingOpenCodeRequest) =>
-  permission !== undefined && awaitsArguments(permission.patterns, ownTool, permissionSummary);
+const requestAwaitsArguments = ({ permission, called }: PendingOpenCodeRequest) =>
+  permission !== undefined && awaitsArguments(permission.permission, permission.patterns, called);
 
 export interface OpenCodeAdapterOptions {
   readonly instanceId: ProviderInstanceId;
@@ -2506,6 +2504,15 @@ export const makeOpenCodeAdapter = Effect.fn("makeOpenCodeAdapter")(function* (
                   .get(request.value.sessionID)
                   ?.activeTurn?.toolsByCallId.get(request.value.tool.callID)
               : undefined;
+          const call =
+            request.type === "permission" &&
+            permissionTool?.final &&
+            permissionTool.name === request.value.permission &&
+            permissionTool.messageId === request.value.tool?.messageID
+              ? permissionTool
+              : undefined;
+          // The servers were still unknown when the arguments arrived, so nothing names them.
+          if (call && call.summary === undefined) ownTool = undefined;
           const permissionRequestKind =
             request.type === "permission"
               ? openCodePermissionRequestKind(request.value.permission, permissionTool?.name)
@@ -2524,16 +2531,10 @@ export const makeOpenCodeAdapter = Effect.fn("makeOpenCodeAdapter")(function* (
             requestKind,
             createdAt: now,
             awaitingCall: request.type === "permission" && permissionTool?.final !== true,
+            called: call !== undefined,
             ownTool,
             ...(request.type === "permission"
-              ? {
-                  permission: request.value,
-                  permissionSummary:
-                    permissionTool?.name === request.value.permission &&
-                    permissionTool.messageId === request.value.tool?.messageID
-                      ? permissionTool.summary
-                      : undefined,
-                }
+              ? { permission: request.value, permissionSummary: call?.summary }
               : { question: request.value }),
           };
           pendingRequests.set(String(requestId), pending);
@@ -3264,7 +3265,9 @@ export const makeOpenCodeAdapter = Effect.fn("makeOpenCodeAdapter")(function* (
                   )
                     continue;
                 }
-                if (!summary || pending.permissionSummary === summary) continue;
+                const waited = requestAwaitsArguments(pending);
+                pending.called = true;
+                if (!waited && pending.permissionSummary === summary) continue;
                 pending.ownTool = ownTool;
                 pending.permissionSummary = summary;
                 yield* emitProviderEvent({
