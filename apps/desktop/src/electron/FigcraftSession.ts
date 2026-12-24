@@ -66,6 +66,7 @@ function installSession(origin: string) {
   let touched = false;
   let restoring = false;
   let loaded = false;
+  let readFailed = false;
   // Stored designs that have no tab yet. Every save keeps them.
   let unopened: PersistedDoc[] = [];
   let started = false;
@@ -113,11 +114,12 @@ function installSession(origin: string) {
     });
   }
 
-  async function readSession(): Promise<PersistedSession | null> {
+  /** Undefined means the store could not be read, so what it holds is unknown. */
+  async function readSession(): Promise<PersistedSession | null | undefined> {
     const db = await openDb();
-    if (!db) return null;
+    if (!db) return undefined;
     try {
-      return await new Promise<PersistedSession | null>((resolve) => {
+      return await new Promise<PersistedSession | null | undefined>((resolve) => {
         try {
           const tx = db.transaction(storeName, "readonly");
           const req = tx.objectStore(storeName).get(recordKey);
@@ -125,14 +127,23 @@ function installSession(origin: string) {
             const val = req.result as PersistedSession | undefined;
             resolve(val && val.version === 1 && Array.isArray(val.docs) ? val : null);
           };
-          req.onerror = () => resolve(null);
+          req.onerror = () => resolve(undefined);
         } catch {
-          resolve(null);
+          resolve(undefined);
         }
       });
     } finally {
       db.close();
     }
+  }
+
+  async function loadSession() {
+    const saved = await readSession();
+    readFailed = saved === undefined;
+    if (readFailed) return null;
+    unopened = (saved?.docs ?? []).filter((entry) => typeof entry?.data === "string" && entry.data);
+    loaded = true;
+    return saved;
   }
 
   async function writeSession(value: PersistedSession | null): Promise<boolean> {
@@ -194,9 +205,7 @@ function installSession(origin: string) {
   }
 
   async function restoreOnce() {
-    const saved = await readSession();
-    unopened = (saved?.docs ?? []).filter((entry) => typeof entry?.data === "string" && entry.data);
-    loaded = true;
+    const saved = await loadSession();
     if (!saved || unopened.length === 0) return;
     if (touched) return;
     const api = getApi();
@@ -267,7 +276,10 @@ function installSession(origin: string) {
   async function matchRecovered(api: SessionFigcraft, tabs: SessionDocTab[]) {
     for (const tab of tabs) {
       try {
-        await api.execute("doc.switch", { index: tab.index });
+        const current = await api.execute("doc.list", {});
+        const index = current.find((other) => other.id === tab.id)?.index;
+        if (index === undefined) continue;
+        await api.execute("doc.switch", { index });
         const { data } = await api.execute("file.saveAs", { data: true });
         const same = unopened.find((entry) => entry.data === data);
         if (same) adopt(tab.id, same);
@@ -280,6 +292,7 @@ function installSession(origin: string) {
   async function snapshotNow(): Promise<boolean> {
     if (restoring) return true;
     // Nothing may replace the stored designs before they've been read.
+    if (readFailed) await loadSession();
     if (!loaded) return false;
     const api = getApi();
     if (!api) return false;

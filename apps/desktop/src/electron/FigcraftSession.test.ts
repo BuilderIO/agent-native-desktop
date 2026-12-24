@@ -363,3 +363,30 @@ it("does not reopen a stored design that just stopped FigCraft, but keeps it", a
   expect(guest.docs.map((d) => d.name)).toEqual(["B"]);
   expect(keptNames(idb)).toEqual(["B.figcraft", "Bad.figcraft"]);
 });
+
+it("reads the stored designs again when the first read fails", async () => {
+  const idb = createMemoryIndexedDb();
+  idb.stores.set("session", new Map([["current", stored("A")]]));
+  const open = idb.indexedDB.open;
+  let failures = 1;
+  idb.indexedDB.open = (name, version) => {
+    const req = open(name, version);
+    if (failures-- > 0) {
+      let fail: (() => void) | undefined;
+      return Object.defineProperties({} as typeof req, {
+        onerror: {
+          set(cb: () => void) {
+            fail = cb;
+            queueMicrotask(cb);
+          },
+          get: () => fail,
+        },
+      });
+    }
+    return req;
+  };
+  const guest = mountGuest(idb);
+  Object.assign(guest.docs[0]!, { name: "New", dirty: true, data: "data-New", children: 1 });
+  await guest.flushHost();
+  expect(keptNames(idb)).toEqual(["A.figcraft", "New.figcraft"]);
+});
