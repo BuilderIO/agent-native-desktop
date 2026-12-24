@@ -247,3 +247,43 @@ it("acknowledges only the changes pending when keyboard reload started", async (
     URL.revokeObjectURL(url);
   }
 });
+
+it("focuses the guest window after initial load and in-place reload without stealing composer focus", async () => {
+  const url = location.origin + "/__editor-reload__/";
+  await using screen = await render(
+    <>
+      <div data-testid="composer-editor" tabIndex={0} />
+      <EditorFrame
+        editorId="deckcraft"
+        name="DeckCraft"
+        url={url}
+        unified={false}
+        appearance="dark"
+        visible
+      />
+    </>,
+  );
+  const frame = screen.container.querySelector("iframe")!;
+  const composer = screen.container.querySelector<HTMLElement>('[data-testid="composer-editor"]')!;
+  const focused: number[] = [];
+  let loads = 0;
+  frame.addEventListener("load", () => {
+    const loadNumber = ++loads;
+    const guestWindow = frame.contentWindow!;
+    const originalFocus = guestWindow.focus.bind(guestWindow);
+    guestWindow.focus = () => {
+      focused.push(loadNumber);
+      originalFocus();
+    };
+  });
+  await vi.waitFor(() => expect(focused).toEqual([1]));
+  expect(document.activeElement).toBe(frame);
+  frame.contentWindow!.location.replace(frame.src);
+  await vi.waitFor(() => expect(focused).toEqual([1, 2]));
+  expect(document.activeElement).toBe(frame);
+  composer.focus();
+  frame.contentWindow!.location.replace(frame.src);
+  await vi.waitFor(() => expect(loads).toBe(3));
+  expect(document.activeElement).toBe(composer);
+  expect(focused).toEqual([1, 2]);
+});

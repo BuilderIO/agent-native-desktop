@@ -63,11 +63,12 @@ describe("appFocusBlock", () => {
 });
 
 describe("focusGuestFrame", () => {
-  const frame = () => ({ focus: vi.fn() });
-  it("focuses the guest iframe after an app switch", () => {
+  const frame = () => ({ focus: vi.fn(), contentWindow: { focus: vi.fn() } });
+  it("focuses the guest iframe and its window after an app switch or load", () => {
     const guest = frame();
     expect(focusGuestFrame(fakeDocument(sidebarRow), guest)).toBe(true);
     expect(guest.focus).toHaveBeenCalledOnce();
+    expect(guest.contentWindow.focus).toHaveBeenCalledOnce();
   });
   it("leaves focus with the composer, text fields, overlays, hidden windows and inert frames", () => {
     for (const doc of [
@@ -79,10 +80,12 @@ describe("focusGuestFrame", () => {
       const guest = frame();
       expect(focusGuestFrame(doc, guest)).toBe(false);
       expect(guest.focus).not.toHaveBeenCalled();
+      expect(guest.contentWindow.focus).not.toHaveBeenCalled();
     }
     const inert = { ...frame(), inert: true };
     expect(focusGuestFrame(fakeDocument(null), inert)).toBe(false);
     expect(inert.focus).not.toHaveBeenCalled();
+    expect(inert.contentWindow.focus).not.toHaveBeenCalled();
     expect(focusGuestFrame(fakeDocument(null), null)).toBe(false);
   });
 });

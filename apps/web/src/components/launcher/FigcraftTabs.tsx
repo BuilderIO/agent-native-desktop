@@ -240,6 +240,23 @@ function frameSource(url: string, route: string | undefined, control: boolean) {
   return base + (params.length ? "?" + params.join("&") : "") + hash;
 }
 
+function cancelPendingFocus(pending: { current: number | undefined }) {
+  if (pending.current === undefined) return;
+  cancelAnimationFrame(pending.current);
+  pending.current = undefined;
+}
+
+function scheduleGuestFocus(
+  pending: { current: number | undefined },
+  frame: { current: HTMLIFrameElement | null },
+) {
+  cancelPendingFocus(pending);
+  pending.current = requestAnimationFrame(() => {
+    pending.current = undefined;
+    focusGuestFrame(document, frame.current);
+  });
+}
+
 export function EditorFrame({
   pending,
   suspended,
@@ -253,15 +270,15 @@ export function EditorFrame({
 }: FrameProps) {
   const container = useRef<HTMLDivElement>(null);
   const frame = useRef<HTMLIFrameElement>(null);
+  const pendingFocus = useRef<number | undefined>(undefined);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Chromium keeps routing keys to a focused cross-origin frame even after its parent is hidden.
   useLayoutEffect(() => {
     if (!visible) frame.current?.blur();
   }, [visible]);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- switching to this app hands the keyboard to its guest, which a hidden-then-shown frame does not take by itself.
   useLayoutEffect(() => {
-    if (!visible) return;
-    const id = requestAnimationFrame(() => focusGuestFrame(document, frame.current));
-    return () => cancelAnimationFrame(id);
+    if (visible) scheduleGuestFocus(pendingFocus, frame);
+    return () => cancelPendingFocus(pendingFocus);
   }, [visible]);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a reload counts as loaded only once this frame paints it.
   useLayoutEffect(() => trackFramePaint(editorId), [editorId]);
@@ -400,6 +417,7 @@ export function EditorFrame({
             true,
           );
         });
+        scheduleGuestFocus(pendingFocus, frame);
       },
       controller.signal,
     )
@@ -528,6 +546,7 @@ export function EditorFrame({
                 window.location.protocol + "//photocraft.artcraft.invalid",
               );
             setLoad((n) => n + 1);
+            if (visible) scheduleGuestFocus(pendingFocus, frame);
             // A reload counts as loaded once the guest shows content, not when its load event fires.
             const loaded = event.currentTarget;
             const requested = reloading.current;

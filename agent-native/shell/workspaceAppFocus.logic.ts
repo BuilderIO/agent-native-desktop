@@ -68,12 +68,19 @@ export function isShellChromeTarget(target: FocusElement | null): boolean {
  */
 export function focusGuestFrame(
   doc: FocusDocument & { readonly visibilityState: string },
-  frame: { focus(): void; readonly inert?: boolean } | null,
+  frame: {
+    focus(): void;
+    readonly contentWindow?: { focus(): void } | null;
+    readonly inert?: boolean;
+  } | null,
 ): boolean {
   if (!frame || frame.inert || doc.visibilityState !== "visible") return false;
   if (appFocusBlock(doc) !== null) return false;
   try {
     frame.focus();
+    // Cross-site iframe loads swap processes while leaving document.activeElement on the iframe,
+    // making a second frame.focus() a no-op; focusing its window hands keyboard input to the guest.
+    frame.contentWindow?.focus();
   } catch {
     return false;
   }

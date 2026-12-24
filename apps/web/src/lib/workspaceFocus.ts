@@ -226,6 +226,7 @@ export function createWorkspaceFocusController(doc: Document) {
       );
       if (!frame) return false;
       frame.focus({ preventScroll: true });
+      frame.contentWindow?.focus();
       return doc.activeElement === frame;
     }
     const areas = Array.from(doc.querySelectorAll<HTMLElement>(AREA_SELECTOR)).filter(
