@@ -558,7 +558,11 @@ async function download(
   const signal = cancel ? AbortSignal.any([timeout, cancel]) : timeout;
   const pinnedGridcraftUrl = editorDownloads.gridcraft?.url;
   let source: AsyncIterable<Uint8Array>;
-  if (id === "gridcraft" && pinnedGridcraftUrl !== undefined && release.url === pinnedGridcraftUrl) {
+  if (
+    id === "gridcraft" &&
+    pinnedGridcraftUrl !== undefined &&
+    release.url === pinnedGridcraftUrl
+  ) {
     signal.throwIfAborted();
     source = NodeFS.createReadStream(gridcraftProofArchive, {
       highWaterMark: archiveBufferSize,
