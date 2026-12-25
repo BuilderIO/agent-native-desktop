@@ -4,6 +4,11 @@ import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import { beforeEach, expect, it, vi } from "vite-plus/test";
+import { comfyui } from "./localWeb/comfyui.ts";
+import { memos } from "./localWeb/memos.ts";
+import { openWebui } from "./localWeb/openWebui.ts";
+import { graphviz } from "./localWeb/graphviz.ts";
+import { jsoncrack } from "./localWeb/jsoncrack.ts";
 import { createLocalTab } from "./LocalTab.ts";
 
 vi.mock("node:fs/promises", async (original) => ({
@@ -17,6 +22,8 @@ const electron = vi.hoisted(() => {
     view: vi.fn(),
     save: vi.fn(),
     error: vi.fn(),
+    warning: vi.fn(),
+    owner: vi.fn(),
     fromPartition: vi.fn(),
     fromPath: vi.fn(),
   };
@@ -41,8 +48,12 @@ vi.mock("electron", () => ({
     fromPartition: (name: string) => electron.fromPartition(name),
     fromPath: (path: string) => electron.fromPath(path),
   },
-  dialog: { showSaveDialog: electron.save, showErrorBox: electron.error },
-  BrowserWindow: { fromWebContents: () => null },
+  dialog: {
+    showSaveDialog: electron.save,
+    showErrorBox: electron.error,
+    showMessageBox: electron.warning,
+  },
+  BrowserWindow: { fromWebContents: electron.owner },
   WebContentsView: class {
     constructor(options: unknown) {
       electron.view(options);
@@ -56,6 +67,10 @@ const guest = { storage: "/profile/opencode/web", headers: { "x-launch": "token-
 
 beforeEach(() => {
   electron.sessions.clear();
+  electron.save.mockReset();
+  electron.warning.mockReset().mockResolvedValue(undefined);
+  electron.owner.mockReset().mockReturnValue(null);
+  electron.error.mockClear();
   electron.fromPartition.mockReset().mockImplementation(() => fakeSession());
   electron.fromPath.mockReset().mockImplementation((path: string) => {
     const known = electron.sessions.get(path) ?? fakeSession();
@@ -219,6 +234,210 @@ it("hides native file pickers even in guests with no export permission", () => {
   expect(webPreferences.preload).toBeUndefined();
 });
 
+const png = "data:image/png;base64,iVBORw0KGgo=";
+const svg = "data:image/svg+xml;charset=utf-8,%3Csvg%2F%3E";
+const blob = "blob:" + origin + "/export";
+
+it("stages each app’s own exports and the enabled patch download without adding a file picker", async () => {
+  const storagePath = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "exports-"));
+  const frame = { origin, isDestroyed: () => false, send: vi.fn() };
+  try {
+    for (const [app, name, url] of [
+      [jsoncrack, "jsoncrack.json", blob],
+      [jsoncrack, "jsoncrack.yaml", blob],
+      [jsoncrack, "jsoncrack.xml", blob],
+      [jsoncrack, "jsoncrack.csv", blob],
+      [jsoncrack, "patch.json", blob],
+      [jsoncrack, "chart.png", png],
+      [jsoncrack, "chart.jpeg", "data:image/jpeg;base64,/9j/2Q=="],
+      [jsoncrack, "chart.svg", svg],
+      [graphviz, "graphviz.png", png],
+      [graphviz, "graphviz.svg", svg],
+    ] as const) {
+      createLocalTab(origin, undefined, {
+        ...guest,
+        ...app.guest,
+        downloadFilenames: [
+          ...(app.guest?.downloadFilenames ?? []),
+          ...(name === "patch.json" ? ["patch.json"] : []),
+        ],
+      });
+      expect(electron.view.mock.calls.at(-1)![0].webPreferences.preload).toBeUndefined();
+      const session = electron.sessions.get(guest.storage) as FakeSession;
+      expect(session.downloads.size).toBe(1);
+      const download = session.on.mock.calls.at(-1)![1] as (...args: unknown[]) => void;
+      const event = {
+        defaultPrevented: false,
+        preventDefault() {
+          this.defaultPrevented = true;
+        },
+      };
+      const bytes =
+        url === blob
+          ? Buffer.from('{"title":"é"}')
+          : url === svg
+            ? Buffer.from("<svg/>")
+            : Buffer.from(url.split(",")[1]!, "base64");
+      const setSavePath = vi.fn();
+      const once = vi.fn();
+      const target = NodePath.join(storagePath, name);
+      electron.save.mockResolvedValueOnce({ canceled: false, filePath: target });
+      download(
+        event,
+        {
+          getURL: () => url,
+          getURLChain: () => [url],
+          getFilename: () => name,
+          setSavePath,
+          once,
+          getReceivedBytes: () => bytes.length,
+          getTotalBytes: () => bytes.length,
+        },
+        { mainFrame: frame, session: { storagePath } },
+        frame,
+      );
+      expect(event.defaultPrevented, name).toBe(false);
+      await NodeFSP.writeFile(setSavePath.mock.calls[0]![0], bytes);
+      await once.mock.calls[0]![1]({}, "completed");
+      expect(electron.save).toHaveBeenLastCalledWith(
+        expect.objectContaining({ defaultPath: name }),
+      );
+      expect(await NodeFSP.readFile(target)).toEqual(bytes);
+    }
+    expect(electron.warning).not.toHaveBeenCalled();
+    expect(electron.error).not.toHaveBeenCalled();
+    expect(frame.send.mock.calls.some(([, url]) => url.startsWith("data:"))).toBe(false);
+  } finally {
+    await NodeFSP.rm(storagePath, { recursive: true, force: true });
+  }
+});
+
+it("refuses unsupported downloads once per attempt, including after a relaunch", async () => {
+  const frame = { origin, isDestroyed: () => false, send: vi.fn() };
+  for (const [policy, name, url, source = frame, chain = [url]] of [
+    [jsoncrack.guest, "patch.json", blob],
+    [jsoncrack.guest, "other.json", blob],
+    [jsoncrack.guest, "jsoncrack.json", "blob:https://other.example/export"],
+    [jsoncrack.guest, "jsoncrack.json", blob, frame, ["https://example.org/", blob]],
+    [jsoncrack.guest, "chart.png", "https://example.org/image.png"],
+    [jsoncrack.guest, "chart.png", png, frame, ["https://example.org/", png]],
+    [jsoncrack.guest, "chart.png", png, { ...frame }],
+    [jsoncrack.guest, "chart.png", png, { ...frame, origin: "https://example.org" }],
+    [jsoncrack.guest, "chart.png", "data:text/html,hello"],
+    [jsoncrack.guest, "chart.svg", png],
+    [jsoncrack.guest, "chart.png", "data:image/png;charset=utf-8,hello"],
+    [jsoncrack.guest, "chart.png.js", png],
+    [graphviz.guest, "graphviz.jpeg", "data:image/jpeg;base64,/9j/2Q=="],
+    [graphviz.guest, "graphviz.png", blob],
+    [{ savePicker: { extension: "svg" }, exportExtensions: ["svg"] }, "drawing.svg", svg],
+    [{}, "chart.png", png],
+    [{}, "other.json", blob],
+  ] as const) {
+    createLocalTab(origin, undefined, { ...guest, ...policy });
+    const session = electron.sessions.get(guest.storage) as FakeSession;
+    const event = {
+      defaultPrevented: false,
+      preventDefault() {
+        this.defaultPrevented = true;
+      },
+    };
+    const setSavePath = vi.fn();
+    electron.warning.mockClear();
+    for (const listener of session.downloads) {
+      const download = listener as (...args: unknown[]) => void;
+      download(
+        event,
+        { getURL: () => url, getURLChain: () => chain, getFilename: () => name, setSavePath },
+        { mainFrame: source.origin === origin ? frame : source, session: {} },
+        source,
+      );
+    }
+    expect(event.defaultPrevented, name).toBe(true);
+    expect(setSavePath).not.toHaveBeenCalled();
+    expect(electron.warning).toHaveBeenCalledTimes(1);
+    await Promise.resolve();
+    expect(electron.error).not.toHaveBeenCalled();
+    expect(electron.save).not.toHaveBeenCalled();
+  }
+});
+
+it("shows one refusal sheet for a burst and allows another after dismissal", async () => {
+  const owner = {};
+  const contents = {};
+  const closed = Promise.withResolvers<void>();
+  electron.owner.mockReturnValue(owner);
+  electron.warning.mockReturnValueOnce(closed.promise);
+  createLocalTab(origin, undefined, guest);
+  const session = electron.sessions.get(guest.storage) as FakeSession;
+  const download = session.on.mock.calls.at(-1)![1] as (...args: unknown[]) => void;
+  const refuse = () => {
+    const event = {
+      defaultPrevented: false,
+      preventDefault() {
+        this.defaultPrevented = true;
+      },
+    };
+    download(event, { getURL: () => "https://example.org/file" }, contents, null);
+    expect(event.defaultPrevented).toBe(true);
+  };
+  for (let i = 0; i < 10; i++) refuse();
+  expect(electron.warning).toHaveBeenCalledTimes(1);
+  expect(electron.owner).toHaveBeenCalledWith(contents);
+  expect(electron.warning).toHaveBeenCalledExactlyOnceWith(
+    owner,
+    expect.objectContaining({ type: "warning" }),
+  );
+  closed.resolve();
+  await closed.promise;
+  refuse();
+  expect(electron.warning).toHaveBeenCalledTimes(2);
+});
+
+it("only stages the listed workflow, chat and memo blob exports", async () => {
+  const storagePath = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "guest-"));
+  const frame = { origin, isDestroyed: () => false, send: vi.fn() };
+  try {
+    for (const [app, allowed, denied] of [
+      [comfyui, ["workflow.json", "workflow.png"], ["layer.psd"]],
+      [
+        openWebui,
+        ["chat-example.txt", "chat-example.pdf", "usage-2026.png", "users.csv"],
+        ["config-1.json", "webui.db", "other.csv"],
+      ],
+      [memos, ["memo-1.png"], ["memos-export.zip"]],
+    ] as const) {
+      createLocalTab(origin, undefined, {
+        ...guest,
+        ...app.guest,
+        savePicker: {},
+        exportExtensions: app.guest?.saveExtensions ?? [],
+      });
+      const session = electron.sessions.get(guest.storage) as FakeSession;
+      const download = session.on.mock.calls.at(-1)![1] as (...args: unknown[]) => void;
+      for (const name of [...allowed, ...denied]) {
+        const event = {
+          defaultPrevented: false,
+          preventDefault() {
+            this.defaultPrevented = true;
+          },
+        };
+        const setSavePath = vi.fn();
+        download(
+          event,
+          { getURL: () => blob, getFilename: () => name, setSavePath, once: vi.fn() },
+          { mainFrame: frame, session: { storagePath } },
+          frame,
+        );
+        const permitted = allowed.some((filename) => filename === name);
+        expect(event.defaultPrevented, name).toBe(!permitted);
+        expect(setSavePath).toHaveBeenCalledTimes(permitted ? 1 : 0);
+      }
+    }
+  } finally {
+    await NodeFSP.rm(storagePath, { recursive: true, force: true });
+  }
+});
+
 it("only replaces the chosen drawing after a complete, permitted download", async () => {
   createLocalTab(origin, undefined, {
     ...guest,
@@ -275,9 +494,8 @@ it("only replaces the chosen drawing after a complete, permitted download", asyn
     }
     await save(target, drawing, "drawing.js");
     expect(electron.save).not.toHaveBeenCalled();
-    expect(electron.error).toHaveBeenLastCalledWith(
-      expect.any(String),
-      expect.stringMatching(/type/),
+    expect(electron.warning).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ message: expect.stringMatching(/save/) }),
     );
     electron.error.mockClear();
     await save(undefined, drawing);

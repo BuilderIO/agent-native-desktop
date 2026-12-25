@@ -52,6 +52,7 @@ export const memos: LocalWebManifest = {
     folders: ["data", "config"],
     ready: "/healthz",
   },
+  guest: { blobUrls: true, saveExtensions: ["png"] },
   mods: memosMods,
   assistant: {
     actions: [

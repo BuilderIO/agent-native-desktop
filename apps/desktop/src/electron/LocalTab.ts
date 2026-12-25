@@ -3,7 +3,7 @@ import * as NodePath from "node:path";
 import * as Electron from "electron";
 import { attachAppView } from "../window/WorkspaceAppShortcuts.ts";
 import { localAppOrigin } from "../preview/customAppOrigin.ts";
-import { localSave } from "./LocalSave.ts";
+import { localSave, showDownloadRefusal, type ImageDownloads } from "./LocalSave.ts";
 import type { LocalAppCapabilities, LocalAppPermission } from "./LocalApps.ts";
 
 export const webPreferences = {
@@ -21,6 +21,7 @@ let nextPartition = 0;
 export interface LocalGuest {
   readonly storage: string;
   readonly headers: Readonly<Record<string, string>>;
+  readonly imageDataExtensions?: readonly string[];
   readonly downloadFilenames?: readonly string[];
   readonly savePicker?: { extension?: string | undefined };
   readonly exportExtensions?: readonly string[];
@@ -62,6 +63,9 @@ export function createLocalTab(origin: string, preload?: string, guest?: LocalGu
     guest && {
       session: Electron.session.fromPath(guest.storage),
       ...(guest.savePicker ? { savePicker: guest.savePicker } : {}),
+      ...(guest.imageDataExtensions?.length
+        ? { images: { origin, extensions: guest.imageDataExtensions } }
+        : {}),
       download(event, item) {
         const url = URL.parse(item.getURL());
         if (
@@ -128,12 +132,24 @@ export function drawDBRequest(url: URL, method: string) {
   return url.origin === drawDBOrigin && !url.username && !url.password;
 }
 
+export const drawDBExportExtensions = [
+  "sql",
+  "json",
+  "dbml",
+  "md",
+  "png",
+  "jpg",
+  "jpeg",
+  "svg",
+  "pdf",
+] as const;
+
 export function allowDrawDBExport(url: string, name: string) {
   const source = URL.parse(url);
   return (
     source?.protocol === "blob:" &&
     source.origin === drawDBOrigin &&
-    /\.(sql|json|dbml|md|png|jpe?g)$/i.test(name)
+    drawDBExportExtensions.some((extension) => name.toLowerCase().endsWith("." + extension))
   );
 }
 
@@ -300,6 +316,7 @@ export function isolatedView(
     download: typeof saveDrawDBExport;
     savePicker?: LocalGuest["savePicker"];
     stageDownloads?: boolean;
+    images?: ImageDownloads;
     stamp?: { origins: ReadonlySet<string>; headers: Readonly<Record<string, string>> };
     protocol?: { scheme: string; serve: (request: Request) => Promise<Response> };
     permissions?: {
@@ -321,10 +338,14 @@ export function isolatedView(
     if (session.protocol.isProtocolHandled(scheme)) session.protocol.unhandle(scheme);
     session.protocol.handle(scheme, serve);
   }
+  const check = website?.download ?? blockDownload;
   const download =
-    website?.savePicker || website?.stageDownloads
-      ? localSave(website.download)
-      : (website?.download ?? blockDownload);
+    website?.savePicker || website?.stageDownloads || website?.images
+      ? localSave(check, website.images)
+      : (event: Electron.Event, item: Electron.DownloadItem, contents: Electron.WebContents) => {
+          check(event, item);
+          if (event.defaultPrevented) showDownloadRefusal(contents);
+        };
   if (website?.permissions) {
     const { check, request } = website.permissions;
     session.setPermissionCheckHandler((_contents, permission, requestingOrigin, details) =>

@@ -102,6 +102,7 @@ const start = (app = createLocalWebApp(base, manifest)) =>
           exportExtensions?: readonly string[];
           savePicker?: { extension?: string };
           downloadFilenames?: readonly string[];
+          imageDataExtensions?: readonly string[];
           allowedReadOrigins?: readonly string[];
         };
         exited: Promise<void>;
@@ -525,12 +526,20 @@ it("allows the bundle download only on launches with Collect code enabled", asyn
 it("forwards opt-in manifest guest allowlist and blob settings to the isolated tab", async () => {
   const withGuest: LocalWebManifest = {
     ...manifest,
-    guest: { allowedReadOrigins: ["https://open-vsx.org"], blobUrls: true },
+    guest: {
+      allowedReadOrigins: ["https://open-vsx.org"],
+      blobUrls: true,
+      downloadFilenames: ["jsoncrack.json"],
+      imageDataExtensions: ["png"],
+    },
   };
   const app = createLocalWebApp(base, withGuest);
   const started = await start(app);
   expect(started.guest.allowedReadOrigins).toEqual(["https://open-vsx.org"]);
   expect(started.guest.blobUrls).toBe(true);
+  expect(started.guest.downloadFilenames).toEqual(["jsoncrack.json"]);
+  expect(started.guest.imageDataExtensions).toEqual(["png"]);
+  expect(started.guest.savePicker).toBeUndefined();
 });
 
 it("still stops the process and removes sockets when closing the gateway throws", async () => {
