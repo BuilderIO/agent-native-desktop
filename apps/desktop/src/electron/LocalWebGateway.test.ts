@@ -221,6 +221,18 @@ it("inserts mod tags before the head closes, or at the end of a fragment", () =>
   expect(injectMods("<p>x</p>", [])).toBe("<p>x</p>");
 });
 
+it("emits an early pageFix without defer before body scripts while keeping mods deferred", () => {
+  const html = '<head><title>Graphviz</title></head><body><script src="main.js"></script></body>';
+  const result = injectMods(html, [
+    { id: "app-fix", name: "", description: "", script: "window.early = 1;", early: true },
+    { id: "trace-branch", name: "Trace", description: "", script: "window.mod = 1;" },
+  ]);
+  expect(result).toContain('<script src="/__local-web/app-fix.js"></script>');
+  expect(result).not.toContain('<script defer src="/__local-web/app-fix.js"></script>');
+  expect(result).toContain('<script defer src="/__local-web/trace-branch.js"></script>');
+  expect(result.indexOf("/__local-web/app-fix.js")).toBeLessThan(result.indexOf('src="main.js"'));
+});
+
 it("never lets the browser keep an older copy of a page that mods change", async () => {
   let on: readonly LocalWebMod[] = [];
   const { origin, seen } = await gateway({ mods: () => on });

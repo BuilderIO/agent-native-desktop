@@ -8,6 +8,8 @@ import type { LocalWebMod } from "./LocalWebManifest.ts";
 export const LOCAL_WEB_TOKEN_HEADER = "x-agent-native-launch";
 const LOCAL_WEB_MOD_PREFIX = "/__local-web/";
 
+export type LocalWebGatewayMod = LocalWebMod & { readonly early?: boolean };
+
 export interface LocalWebGatewayOptions {
   readonly staticFile?: (
     pathname: string,
@@ -28,7 +30,7 @@ export interface LocalWebGatewayOptions {
   readonly hiddenCookies?: readonly string[];
   readonly onCodeEvent?: (selection: string, action: "inline" | "theme") => boolean;
   // Read on every page load, so turning a mod on or off applies at the next reload.
-  readonly mods?: () => readonly LocalWebMod[];
+  readonly mods?: () => readonly LocalWebGatewayMod[];
 }
 
 interface LocalWebGateway {
@@ -40,16 +42,22 @@ interface LocalWebGateway {
 const text = { "Content-Type": "text/plain; charset=utf-8" };
 const hopByHop = new Set(["connection", "keep-alive", "transfer-encoding", "upgrade", "te"]);
 
-function modTags(mods: readonly LocalWebMod[]) {
+function modTags(mods: readonly LocalWebGatewayMod[]) {
   return mods
     .flatMap((mod) => [
       ...(mod.style ? [`<link rel="stylesheet" href="${LOCAL_WEB_MOD_PREFIX}${mod.id}.css">`] : []),
-      ...(mod.script ? [`<script defer src="${LOCAL_WEB_MOD_PREFIX}${mod.id}.js"></script>`] : []),
+      ...(mod.script
+        ? [
+            mod.early
+              ? `<script src="${LOCAL_WEB_MOD_PREFIX}${mod.id}.js"></script>`
+              : `<script defer src="${LOCAL_WEB_MOD_PREFIX}${mod.id}.js"></script>`,
+          ]
+        : []),
     ])
     .join("");
 }
 
-export function injectMods(html: string, mods: readonly LocalWebMod[]) {
+export function injectMods(html: string, mods: readonly LocalWebGatewayMod[]) {
   const tags = modTags(mods);
   if (!tags) return html;
   const head = /<\/head\s*>/i.exec(html);
