@@ -8,6 +8,7 @@ import {
 } from "@t3tools/contracts";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import { directoryCandidateNames } from "@t3tools/shared/directoryEntries";
+import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import { FetchHttpClient, HttpBody, HttpClient, HttpClientResponse } from "effect/http";
@@ -33,12 +34,29 @@ import {
   unknownRecord,
   type AcpRuntimePolicy,
 } from "@t3tools/provider-acp/server/clientPolicy";
-import type { AcpSessionModeState } from "@t3tools/provider-acp/server/runtimeModel";
 import { imageMimeTypeFromBytes } from "@t3tools/shared/image";
 import { T3_MCP_TOOL_NAMES } from "@t3tools/shared/t3McpToolPresentation";
 import packageJson from "../../../package.json" with { type: "json" };
 import { TOOL_CALL, TOOL_SEARCH } from "../../mcp/McpToolExposure.ts";
 import { ANTIGRAVITY_PLUGIN_MANIFEST_PATHS } from "../Drivers/AntigravitySkills.ts";
+import {
+  antigravityModelOptions,
+  antigravityServesT3Code,
+  antigravitySessionMode,
+  antigravityThinkingConfig,
+  compareAntigravityVersions,
+  legacyAntigravityFamily,
+  OPEN_MODEL_ACCESS_RELEASE,
+  parseAntigravityVersion,
+} from "./AntigravityConfig.ts";
+export {
+  antigravityModelOptions,
+  antigravityServesT3Code,
+  antigravitySessionMode,
+  antigravityThinkingConfig,
+  legacyAntigravityFamily,
+  OPEN_MODEL_ACCESS_RELEASE,
+};
 import { normalizeAntigravitySessionUpdate } from "./AntigravityProtocol.ts";
 
 export interface AntigravityAcpRuntimeInput extends Omit<
@@ -68,45 +86,15 @@ export interface AntigravityAcpRuntimeInput extends Omit<
   readonly profileMcpNames?: ReadonlyArray<string>;
 }
 
-function parseAntigravityVersion(version: string | null | undefined) {
-  const match = /^(?:v|agy_acp_server_)?(\d+)\.(\d+)\.(\d+)/.exec(version?.trim() ?? "");
-  return match === null ? undefined : [Number(match[1]), Number(match[2]), Number(match[3])];
-}
-
-function compareVersions(left: ReadonlyArray<number>, right: ReadonlyArray<number>) {
-  for (let index = 0; index < 3; index++) {
-    const difference = (left[index] ?? 0) - (right[index] ?? 0);
-    if (difference !== 0) return difference;
-  }
-  return 0;
-}
-
-// `agy acp` 1.5.1 offers every model to every ACP client; older runtimes allowlist editors.
-export const OPEN_MODEL_ACCESS_RELEASE = [1, 5, 1] as const;
 // `agy acp` 1.5.0 steers a running turn with the next prompt; the 1.4 harness queues it.
 const PROMPT_STEERING_RELEASE = [1, 5, 0] as const;
 // `agy` 1.5.26 lazy-loads client MCP servers via `call_mcp_tool` unless `_meta` names them eager.
 const EAGER_MCP_SERVERS_RELEASE = [1, 5, 26] as const;
-// `agy` 1.5.30 expands a leading `~` in the user's skills.json; older runtimes keep it relative.
-const SKILLS_CONFIG_HOME_RELEASE = [1, 5, 30] as const;
-
-/** False for an unknown version, so an unverified runtime keeps the older resolution. */
-export const antigravityExpandsSkillsConfigHome = (version: string | null | undefined) => {
-  const parsed = parseAntigravityVersion(version);
-  return parsed !== undefined && compareVersions(parsed, SKILLS_CONFIG_HOME_RELEASE) >= 0;
-};
-
 export const antigravitySteersWithPrompt = (
   initializeResult: EffectAcpSchema.InitializeResponse,
 ) => {
   const parsed = parseAntigravityVersion(initializeResult.agentInfo?.version);
-  return parsed !== undefined && compareVersions(parsed, PROMPT_STEERING_RELEASE) >= 0;
-};
-
-/** Whether a runtime that reported its version serves T3 Code, not only allowlisted editors. */
-export const antigravityServesT3Code = (version: string) => {
-  const parsed = parseAntigravityVersion(version);
-  return parsed === undefined || compareVersions(parsed, OPEN_MODEL_ACCESS_RELEASE) >= 0;
+  return parsed !== undefined && compareAntigravityVersions(parsed, PROMPT_STEERING_RELEASE) >= 0;
 };
 
 export const antigravityAppendsSystemPrompt = (
@@ -132,7 +120,7 @@ export function antigravitySessionMeta(
       : {}),
     ...(eagerMcpServers.length > 0 &&
     version !== undefined &&
-    compareVersions(version, EAGER_MCP_SERVERS_RELEASE) >= 0
+    compareAntigravityVersions(version, EAGER_MCP_SERVERS_RELEASE) >= 0
       ? { eagerMcpServers: [...eagerMcpServers] }
       : {}),
   };
@@ -235,18 +223,6 @@ export function antigravityPermissionMode(runtimeMode: RuntimeMode): string {
  * Those stay in `default`, where it asks before acting and T3 answers from the live runtime
  * policy, so permission changes apply on the next turn without a restart.
  */
-export function antigravitySessionMode(
-  modeId: string,
-  modeState: AcpSessionModeState | undefined,
-): string {
-  if (modeId === "auto") {
-    return modeState?.availableModes.some((mode) => mode.id === "auto") === true
-      ? "auto"
-      : "default";
-  }
-  return modeId === "yolo" || modeId === "auto_edit" ? "default" : modeId;
-}
-
 // Only calls that name T3's server: before agy 1.5.8 "Running <tool>" names no server, so another
 // MCP server's tool of the same name would pass.
 const ANTIGRAVITY_T3_MCP_TITLE = /^Run mcp_t3-code_(?<tool>[A-Za-z0-9_]+)\??$/;
@@ -255,35 +231,33 @@ const ANTIGRAVITY_T3_MCP_TITLE = /^Run mcp_t3-code_(?<tool>[A-Za-z0-9_]+)\??$/;
 // rawInput is the tool's own arguments.
 const ANTIGRAVITY_PROXIED_MCP_TITLE = /^MCP Tool (?<tool>[A-Za-z0-9_]+)\??$/;
 
-const isAntigravityT3McpTool = (
+/** The T3 tool a call runs, looking through `tool_call` to its target. */
+const antigravityT3McpTool = (
   tool: string,
   toolArgs: Record<string, unknown> | undefined,
-): boolean => {
-  if (T3_MCP_TOOL_NAMES.has(tool) || tool === TOOL_SEARCH) return true;
-  if (tool !== TOOL_CALL) return false;
+): string | undefined => {
+  if (T3_MCP_TOOL_NAMES.has(tool) || tool === TOOL_SEARCH) return tool;
+  if (tool !== TOOL_CALL) return undefined;
   const target = typeof toolArgs?.name === "string" ? toolArgs.name.trim() : "";
-  return (
-    target.length > 0 &&
-    target !== TOOL_CALL &&
-    target !== TOOL_SEARCH &&
-    T3_MCP_TOOL_NAMES.has(target)
-  );
+  return target !== TOOL_CALL && target !== TOOL_SEARCH && T3_MCP_TOOL_NAMES.has(target)
+    ? target
+    : undefined;
 };
 
-function isAntigravityT3McpRequest(request: EffectAcpSchema.RequestPermissionRequest): boolean {
+function antigravityT3McpRequestTool(
+  request: EffectAcpSchema.RequestPermissionRequest,
+): string | undefined {
   const title = request.toolCall.title?.trim() ?? "";
   const rawInput = unknownRecord(request.toolCall.rawInput);
   const proxiedTool = ANTIGRAVITY_PROXIED_MCP_TITLE.exec(title)?.groups?.tool;
   if (proxiedTool !== undefined) {
-    return (
-      rawInput?.ServerName === "t3-code" &&
-      rawInput.ToolName === proxiedTool &&
-      isAntigravityT3McpTool(proxiedTool, unknownRecord(rawInput.Arguments))
-    );
+    return rawInput?.ServerName === "t3-code" && rawInput.ToolName === proxiedTool
+      ? antigravityT3McpTool(proxiedTool, unknownRecord(rawInput.Arguments))
+      : undefined;
   }
-  if (typeof rawInput?.CommandLine === "string") return false;
+  if (typeof rawInput?.CommandLine === "string") return undefined;
   const tool = ANTIGRAVITY_T3_MCP_TITLE.exec(title)?.groups?.tool;
-  return tool !== undefined && isAntigravityT3McpTool(tool, rawInput);
+  return tool === undefined ? undefined : antigravityT3McpTool(tool, rawInput);
 }
 
 export function antigravityPermissionDisposition(
@@ -293,12 +267,16 @@ export function antigravityPermissionDisposition(
   const disposition = acpPermissionDisposition(policy, request);
   if (disposition === "deny") return "deny";
   // T3 authorizes its own MCP server, so Auto and Auto-accept edits run it unasked, as Claude does.
-  if (
-    (policy.runtimeMode === "auto" || policy.runtimeMode === "auto-accept-edits") &&
-    (policy.approvalPolicy === undefined || policy.approvalPolicy === "never") &&
-    isAntigravityT3McpRequest(request)
-  ) {
-    return "allow";
+  if (policy.approvalPolicy === undefined || policy.approvalPolicy === "never") {
+    const tool = antigravityT3McpRequestTool(request);
+    if (
+      tool !== undefined &&
+      (policy.runtimeMode === "auto" ||
+        policy.runtimeMode === "auto-accept-edits" ||
+        policy.unattendedTools?.includes(tool) === true)
+    ) {
+      return "allow";
+    }
   }
   // agy's Auto has already reviewed what it sends; the user decides unless the sandbox forbids it.
   return policy.runtimeMode === "auto" ? "ask" : disposition;
@@ -318,33 +296,6 @@ export function antigravityRuntimeModeForSessionMode(modeId: string): RuntimeMod
     default:
       return undefined;
   }
-}
-
-export function antigravityModelOptions(
-  configOptions: ReadonlyArray<EffectAcpSchema.SessionConfigOption>,
-) {
-  const model = configOptions.find((option) => option.id === "model");
-  if (model?.type !== "select") return [];
-  return model.options.flatMap((entry) => ("value" in entry ? [entry] : entry.options));
-}
-
-/** Runtime 1.4 reports thinking as its own option; 1.3 encoded it in the model ID. */
-export function antigravityThinkingConfig(
-  configOptions: ReadonlyArray<EffectAcpSchema.SessionConfigOption> | null | undefined,
-) {
-  const option = configOptions?.find((candidate) => candidate.category === "thought_level");
-  return option?.type === "select" ? option : undefined;
-}
-
-/**
- * The listed model a runtime 1.3 ID belongs to: 1.4 lists `gemini-3.8-flash` where 1.3 listed
- * `gemini-3.8-flash-high`. The agent still accepts a saved old ID, so pass it through; the
- * current model may have no thinking option.
- */
-export function legacyAntigravityFamily(listed: ReadonlyArray<string>, model: string) {
-  return listed
-    .filter((family) => model.startsWith(`${family}-`))
-    .toSorted((left, right) => right.length - left.length)[0];
 }
 
 function resolveAntigravityModel(input: {
@@ -735,6 +686,26 @@ const terminalProfileMcpStatuses = new Set([
   "MCP_SERVER_STATUS_DISABLED_BY_ADMIN",
 ]);
 
+const PROFILE_MCP_EARLY_POLL_DELAYS: ReadonlyArray<Duration.Duration> = [
+  Duration.millis(25),
+  Duration.millis(50),
+  Duration.millis(75),
+  Duration.millis(100),
+  Duration.millis(125),
+  Duration.millis(125),
+];
+const PROFILE_MCP_STEADY_POLL_DELAY = Duration.millis(250);
+
+// Poll shortly after session setup so fast servers do not sit through a 250ms tick,
+// while staying aligned to 250ms/500ms boundaries before settling to the 250ms cadence.
+export const antigravityProfileMcpPollSchedule = Schedule.spaced(
+  PROFILE_MCP_STEADY_POLL_DELAY,
+).pipe(
+  Schedule.modifyDelay(({ attempt, duration }) =>
+    Effect.succeed(PROFILE_MCP_EARLY_POLL_DELAYS[attempt - 1] ?? duration),
+  ),
+);
+
 // agy registers profile MCP tools asynchronously. The language server in this process knows
 // which servers have settled; the shared schema cache belongs to the whole profile.
 export const waitForAntigravityProfileMcpServers = Effect.fn("waitForAntigravityProfileMcpServers")(
@@ -772,7 +743,7 @@ export const waitForAntigravityProfileMcpServers = Effect.fn("waitForAntigravity
       Effect.orElseSucceed(() => true),
     );
     yield* settled.pipe(
-      Effect.repeat({ schedule: Schedule.spaced("250 millis"), while: (ready) => !ready }),
+      Effect.repeat({ schedule: antigravityProfileMcpPollSchedule, while: (ready) => !ready }),
       Effect.timeoutOption("10 seconds"),
       Effect.provideService(FetchHttpClient.RequestInit, { redirect: "error" }),
       Effect.provideService(HttpClient.TracerPropagationEnabled, false),

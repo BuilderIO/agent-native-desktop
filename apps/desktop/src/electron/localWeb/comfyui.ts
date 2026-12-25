@@ -162,7 +162,27 @@ export const comfyui: LocalWebManifest = {
     ready: "/system_stats",
     websockets: true,
   },
-  guest: { blobUrls: true },
+  guest: {
+    blobUrls: true,
+    saveExtensions: ["json", "png"],
+    // Save Image and the starter's Preview Image both download the original PNG.
+    serverDownload: {
+      path: "/api/view",
+      extension: "png",
+      contentType: "image/png",
+      filename(query) {
+        const fields = ["filename", "type", "subfolder", "rand", "metadata", "id", "preview_id"];
+        for (const key of query.keys()) {
+          if (!fields.includes(key) || query.getAll(key).length !== 1) return null;
+        }
+        const folder = query.get("subfolder");
+        if (folder && !folder.split("/").every((part) => /^[\p{L}\p{M}\p{N}_ -]+$/u.test(part)))
+          return null;
+        const type = query.get("type");
+        return type === "output" || type === "temp" ? query.get("filename") : null;
+      },
+    },
+  },
   pageFix: earlyResultScript,
   mods: comfyuiMods,
 };

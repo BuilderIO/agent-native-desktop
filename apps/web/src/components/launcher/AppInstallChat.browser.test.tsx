@@ -43,6 +43,7 @@ import {
   sessionForThread,
   matchesInstallRun,
   resolveAppInstallThread,
+  startCatalogInstall,
   subscribeInstalls,
 } from "./installSession";
 import { fakeTimers, render } from "../../../test/render";
@@ -117,6 +118,9 @@ const local = EnvironmentId.make("local");
 const model = { instanceId: ProviderInstanceId.make("codex"), model: "test" };
 let connected = true;
 let provider = model;
+let catalog: object[] | undefined;
+const driverOf = () =>
+  provider === model ? "codex" : provider.instanceId === "opencode" ? "opencode" : "pi";
 let active = 0;
 const controls = new Map<string, ReturnType<typeof makeTurn>>();
 function makeTurn() {
@@ -161,6 +165,7 @@ function end(
 function setupAgent() {
   connected = true;
   provider = model;
+  catalog = undefined;
   vi.clearAllMocks();
   controls.clear();
   const read = appAtomRegistry.get.bind(appAtomRegistry);
@@ -175,7 +180,7 @@ function setupAgent() {
               defaultModelSelection: provider,
               providerInstances: {
                 [provider.instanceId]: {
-                  driver: provider === model ? "codex" : "pi",
+                  driver: driverOf(),
                   enabled: true,
                   config: {},
                 },
@@ -186,13 +191,13 @@ function setupAgent() {
               ? [
                   {
                     instanceId: provider.instanceId,
-                    driver: provider === model ? "codex" : "pi",
+                    driver: driverOf(),
                     displayName: "Codex",
                     enabled: true,
                     installed: true,
                     status: "ready",
                     auth: { status: "authenticated" },
-                    models: [
+                    models: catalog ?? [
                       {
                         slug: "catalog-first",
                         name: "Catalog first",
@@ -253,6 +258,7 @@ it.each([
   "expired sign-in",
   "tool before failure",
   "rejected send",
+  "declined approval",
   "repair",
   "success",
 ])("measures one catalog Get from accepted selection through %s", async (scenario) => {
@@ -267,13 +273,30 @@ it.each([
   const app = editors.find((entry) => entry.id === id)!;
   const thread = nextThread();
   const clock = vi.spyOn(Date, "now").mockReturnValue(1_000);
+  // An account that fails before the installer starts must not block a plain Get.
+  const withoutAgent = [
+    "failed turn",
+    "usage limit",
+    "expired sign-in",
+    "tool before failure",
+    "transport exhausted",
+  ].includes(scenario);
+  if (scenario === "transport exhausted")
+    source
+      .mockResolvedValueOnce({})
+      .mockResolvedValueOnce({
+        editionUrl: `t3code://${app.id}.artcraft.invalid/`,
+        activeVersion: "1.0",
+      })
+      .mockResolvedValueOnce({});
+  else if (withoutAgent) source.mockResolvedValueOnce({ saved: true });
   connected = false;
   if (scenario === "creation failure")
     createThread.mockRejectedValueOnce(new Error("/Users/private"));
   else createThread.mockResolvedValue(thread);
   if (scenario === "rejected send")
     sendTurn.mockRejectedValueOnce(new Error("Offline /Users/private"));
-  const install = startAppInstall(app.id, () => false);
+  const install = startAppInstall(app.id, () => false, { catalog: true });
   const request = acquire(app, { current: () => false, install });
   const atSetup = capture.events.map((event) => event.event);
   const duplicate = startAppInstall(app.id, () => false);
@@ -287,6 +310,21 @@ it.each([
       await vi.waitFor(() => expect(sendTurn).toHaveBeenCalledOnce());
       if (scenario === "stop") end(thread.threadId, "interrupted");
       if (scenario === "failed turn") end(thread.threadId, "failed");
+      if (scenario === "declined approval")
+        appAtomRegistry.set(controls.get(thread.threadId)!, {
+          projection: {
+            runs: [
+              {
+                id: "run",
+                rootNodeId: "root",
+                userMessageId: sendTurn.mock.calls[0]![3].messageId,
+                status: "failed",
+              },
+            ],
+            runtimeRequests: [{ nodeId: "root" }],
+            turnItems: [],
+          },
+        } as never);
       if (scenario === "expired sign-in")
         end(thread.threadId, "failed", [], "provider_error", "api_error_401");
       if (scenario === "no tool") {
@@ -347,7 +385,10 @@ it.each([
   const outcome =
     scenario === "dismiss" || scenario === "stop"
       ? "install_cancelled"
-      : scenario === "repair" || scenario === "success" || scenario === "transport recovery"
+      : withoutAgent ||
+          scenario === "repair" ||
+          scenario === "success" ||
+          scenario === "transport recovery"
         ? "installed"
         : scenario === "no tool"
           ? "install_unverified"
@@ -376,24 +417,19 @@ it.each([
     expect(capture.events[1]?.properties?.errorCategory).toBe("install_thread");
   if (scenario === "rejected send")
     expect(capture.events[1]?.properties?.errorCategory).toBe("turn_send");
-  if (scenario === "expired sign-in") {
-    expect(sendTurn).toHaveBeenCalledOnce();
-    expect(terminal?.errorCategory).toBe("auth");
-  }
-  if (
-    scenario === "transport exhausted" ||
-    scenario === "usage limit" ||
-    scenario === "tool before failure"
-  ) {
+  if (withoutAgent) {
     expect(sendTurn).toHaveBeenCalledTimes(scenario === "transport exhausted" ? 2 : 1);
-    expect(capture.events[1]?.properties?.errorCategory).toBe(
-      scenario === "usage limit" ? "usage_limit" : "transport_error",
-    );
+    expect(isAppInstalled(app.id)).toBe(true);
+    expect(terminal?.errorCategory).toBeUndefined();
+  }
+  if (scenario === "declined approval") {
+    expect(source).not.toHaveBeenCalled();
+    expect(terminal?.errorCategory).toBe("provider_turn");
   }
   expect(capture.events[1]?.properties).toMatchObject({
     appId: app.id,
     source: "store",
-    durationMs: outcome === "installed" ? 6_000 : 2_000,
+    durationMs: outcome === "installed" && !withoutAgent ? 6_000 : 2_000,
   });
   expect(JSON.stringify(capture.events)).not.toContain("private");
 });
@@ -808,6 +844,7 @@ it.each(["failed turn", "rejected send"])(
     const thread = nextThread();
     createThread.mockResolvedValueOnce(thread);
     if (failure === "rejected send") sendTurn.mockRejectedValueOnce(new Error("offline"));
+    else source.mockResolvedValueOnce({ setupIssue: "failed" });
     await using screen = await render(<View id="pireel" />);
     const get = screen.getByRole("button", { name: "Get Pireel" });
     await get.click();
@@ -816,7 +853,8 @@ it.each(["failed turn", "rejected send"])(
     await expect.element(get).toBeEnabled();
     expect(readConnectAi()).toBeFalsy();
     expect(await resolveAppInstallThread("pireel")).toBeNull();
-    expect(source).not.toHaveBeenCalled();
+    // The installer still runs once without AI, and its own failure ends the Get.
+    expect(source).toHaveBeenCalledTimes(failure === "failed turn" ? 1 : 0);
     expect(sendTurn).toHaveBeenCalledOnce();
   },
 );
@@ -1235,6 +1273,200 @@ it.each(["Continue", "Cancel"])(
     expect(createThread).toHaveBeenCalledOnce();
   },
 );
+
+it("installs without AI after space is freed when the turn also failed", async () => {
+  using _agent = setupAgent();
+  const thread = nextThread();
+  createThread.mockResolvedValueOnce(thread);
+  const handle = startCatalogInstall("opendaw", () => true, {});
+  const resume = vi
+    .fn()
+    .mockResolvedValueOnce({
+      status: "failed",
+      detail: "There is insufficient storage. Do not delete personal files.",
+    })
+    .mockResolvedValueOnce({ status: "superseded", detail: "openDAW" });
+  const result = handle.run(resume, () => true);
+  await vi.waitFor(() => expect(sendTurn).toHaveBeenCalledOnce());
+  await acquireFromChat(thread, "opendaw", "get", () => false);
+  end(thread.threadId, "failed");
+  await using screen = await render(<Timeline thread={thread} />);
+  await screen.getByRole("button", { name: /^Continue/ }).click();
+  expect(await result).toBe(true);
+  handle.finish("installed");
+  expect(resume).toHaveBeenCalledTimes(2);
+  expect(sendTurn).toHaveBeenCalledOnce();
+});
+
+it("keeps an app Get for customizing or a mod with the agent when its turn fails", async () => {
+  using _agent = setupAgent();
+  const thread = nextThread();
+  createThread.mockResolvedValueOnce(thread);
+  const handle = startAppInstall("opendaw", () => true);
+  const resume = vi.fn();
+  const result = handle.run(resume);
+  await vi.waitFor(() => expect(sendTurn).toHaveBeenCalledOnce());
+  end(thread.threadId, "failed", [], "usage_limit");
+  expect(await result).toBe(false);
+  expect(resume).not.toHaveBeenCalled();
+  expect(handle.failureCategory).toBe("usage_limit");
+  handle.finish("unverified");
+});
+
+const zen = (id: string, input = 0) => ({
+  slug: "opencode/" + id,
+  name: id,
+  subProvider: "OpenCode Zen",
+  isCustom: false,
+  cost: { input, output: input },
+});
+/** An account whose saved model the service has just retired, but which still lists it. */
+function retiredModel(models: object[]) {
+  provider = { instanceId: ProviderInstanceId.make("opencode"), model: "opencode/beam-free" };
+  catalog = models;
+}
+/** The server closes every ended run with a checkpoint, also one that did nothing. */
+function refuse(thread: { threadId: ThreadId }, tools: string[] = []) {
+  end(thread.threadId, "failed", tools, "provider_error", "model_unavailable");
+  const turn = controls.get(thread.threadId)!;
+  const { projection } = appAtomRegistry.get(turn);
+  appAtomRegistry.set(turn, {
+    projection: {
+      ...projection,
+      turnItems: [...projection.turnItems, { runId: "run", type: "checkpoint" }],
+    },
+  });
+}
+
+it("finishes a Get that started with an old model list once, without Connect AI", async () => {
+  using _agent = setupAgent();
+  const thread = nextThread();
+  createThread.mockResolvedValueOnce(thread);
+  retiredModel([zen("beam-free"), zen("costly", 3)]);
+  const handle = startCatalogInstall("opendaw", () => true, {});
+  const resume = vi.fn().mockResolvedValue({ status: "superseded", detail: "openDAW" });
+  const result = handle.run(resume, () => true);
+  await vi.waitFor(() => expect(sendTurn).toHaveBeenCalledOnce());
+  // The new list arrives before the refusal, and with it another default model.
+  catalog = [zen("big-pickle"), zen("another-free"), zen("costly", 3)];
+  refuse(thread);
+  await vi.waitFor(() => expect(sendTurn).toHaveBeenCalledTimes(2));
+  expect(sendTurn.mock.calls[1]![3].modelSelection.model).toBe("opencode/big-pickle");
+  await acquireFromChat(thread, "opendaw", "get", () => false);
+  end(thread.threadId);
+  expect(await result).toBe(true);
+  handle.finish("installed");
+  expect(resume).toHaveBeenCalledOnce();
+  expect(createThread).toHaveBeenCalledOnce();
+  expect(readConnectAi()).toBeFalsy();
+});
+
+it("still asks for a mod's model after its app was installed without AI", async () => {
+  using _agent = setupAgent();
+  const thread = nextThread();
+  createThread.mockResolvedValueOnce(thread);
+  retiredModel([zen("another-free"), zen("beam-free")]);
+  const app = startCatalogInstall("opendaw", () => true, {});
+  const mod = startAppInstall("opendaw", () => true, { modId: "notes", name: "Notes" });
+  const resume = vi.fn().mockResolvedValue({ status: "superseded", detail: "openDAW" });
+  const first = app.run(resume, () => true);
+  const second = mod.run();
+  await vi.waitFor(() => expect(sendTurn).toHaveBeenCalledOnce());
+  refuse(thread);
+  expect(await first).toBe(true);
+  app.finish("installed");
+  await vi.waitFor(() => expect(sendTurn).toHaveBeenCalledTimes(2));
+  catalog = [zen("another-free")];
+  refuse(thread);
+  await using screen = await render(<Timeline thread={thread} />);
+  await expect.element(screen.getByRole("button", { name: "Use another-free" })).toBeVisible();
+  expect(resume).toHaveBeenCalledOnce();
+  mod.cancel();
+  expect(await second).toBe(false);
+});
+
+it("moves a Get off a retired model to the ones that are still free, twice at most", async () => {
+  using _agent = setupAgent();
+  const thread = nextThread();
+  createThread.mockResolvedValueOnce(thread);
+  retiredModel([
+    zen("beam-free"),
+    zen("costly", 3),
+    { ...zen("elsewhere"), slug: "openrouter/elsewhere" },
+    { ...zen("unpriced"), cost: undefined },
+    zen("one-free"),
+    zen("two-free"),
+    zen("three-free"),
+  ]);
+  const listed = catalog!;
+  // The first question about the models is also what makes the provider drop the retired one.
+  refreshProviders.mockImplementationOnce(() => {
+    catalog = listed.slice(1);
+  });
+  const handle = startAppInstall("opendaw", () => true, { modId: "notes", name: "Notes" });
+  const result = handle.run();
+  const models = () => sendTurn.mock.calls.map(([, , , options]) => options.modelSelection.model);
+  await vi.waitFor(() => expect(models()).toEqual(["opencode/beam-free"]));
+  refuse(thread);
+  await vi.waitFor(() => expect(sendTurn).toHaveBeenCalledTimes(2), { timeout: 5_000 });
+  refuse(thread);
+  await vi.waitFor(() => expect(sendTurn).toHaveBeenCalledTimes(3), { timeout: 5_000 });
+  refuse(thread);
+  expect(await result).toBe(false);
+  expect(models()).toEqual(["opencode/beam-free", "opencode/one-free", "opencode/two-free"]);
+  expect(
+    sendTurn.mock.calls.map(([, , context]) => context.records[0].payload.replacedModel),
+  ).toEqual([
+    undefined,
+    { from: "beam-free", to: "one-free" },
+    { from: "one-free", to: "two-free" },
+  ]);
+  expect(createThread).toHaveBeenCalledOnce();
+  expect(readConnectAi()).toBeFalsy();
+  expect(handle.failureCategory).toBe("provider_error");
+  handle.finish("unverified");
+});
+
+it.each(["a tool ran", "only a dearer model is left"])(
+  "does not change the model when %s",
+  async (reason) => {
+    using _agent = setupAgent();
+    const thread = nextThread();
+    createThread.mockResolvedValueOnce(thread);
+    const tool = reason === "a tool ran";
+    retiredModel([zen("beam-free"), zen("other", tool ? 0 : 3)]);
+    const handle = startAppInstall("opendaw", () => true, { modId: "notes", name: "Notes" });
+    const result = handle.run();
+    await vi.waitFor(() => expect(sendTurn).toHaveBeenCalledOnce());
+    refuse(thread, tool ? ["app_install_mod"] : []);
+    expect(await result).toBe(false);
+    expect(sendTurn).toHaveBeenCalledOnce();
+    handle.finish("unverified");
+  },
+);
+
+it("asks before it replaces a model the person picked", async () => {
+  using _agent = setupAgent();
+  const thread = nextThread();
+  createThread.mockResolvedValueOnce(thread);
+  // The first listed model is Desktop's own choice, so the saved one was picked by hand.
+  retiredModel([zen("another-free"), zen("beam-free")]);
+  refreshProviders.mockImplementationOnce(() => {
+    catalog = [zen("another-free")];
+  });
+  const handle = startAppInstall("opendaw", () => true, { modId: "notes", name: "Notes" });
+  const result = handle.run();
+  await vi.waitFor(() => expect(sendTurn).toHaveBeenCalledOnce());
+  refuse(thread);
+  await using screen = await render(<Timeline thread={thread} />);
+  await expect.element(screen.getByText("beam-free isn’t available. · Notes")).toBeVisible();
+  expect(sendTurn).toHaveBeenCalledOnce();
+  await screen.getByRole("button", { name: "Use another-free" }).click();
+  await vi.waitFor(() => expect(sendTurn).toHaveBeenCalledTimes(2));
+  expect(sendTurn.mock.calls[1]![3].modelSelection.model).toBe("opencode/another-free");
+  handle.cancel();
+  expect(await result).toBe(false);
+});
 
 it.each(["installed", "unverified", "reload", "review"] as const)(
   "offers a supported change only on the final verified mod after a sibling is %s",

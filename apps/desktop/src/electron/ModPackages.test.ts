@@ -4,7 +4,12 @@ import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import { expect, it } from "vite-plus/test";
-import { sourcePackages, packageForPatch, t3Artwork } from "@agent-native/shell/sourcePackages";
+import {
+  sourcePackages,
+  packageForPatch,
+  t3Artwork,
+  desktopSourcePackages,
+} from "@agent-native/shell/sourcePackages";
 import {
   dbeaverComparePatchSha256,
   appFlowyMentionsSha256,
@@ -25,6 +30,27 @@ const root = NodePath.resolve(import.meta.dirname, "../../../../agent-native/ups
 const pins: Record<string, string> = JSON.parse(
   NodeFS.readFileSync(NodePath.join(root, "source-lock.json"), "utf8"),
 );
+
+it("keeps source mods for native apps out of the Store and ships their other mods", async () => {
+  const { nativeApps } =
+    await import("../../../../agent-native/upstream/packages/mods/src/native-apps.ts");
+  const nativeIds = new Set(nativeApps.map((app) => app.id));
+  const offered = new Set(desktopSourcePackages.map(({ manifest }) => manifest.id));
+  expect(offered.has("ghostty-tag-agent")).toBe(false);
+  expect(offered.has("zed-test-screenshot")).toBe(false);
+  expect([...offered].some((id) => id.startsWith("vscode-"))).toBe(false);
+  // Only source mods for native apps (and Explode layers) leave; presets stay.
+  const removed = Object.values(sourcePackages)
+    .map(({ manifest }) => manifest)
+    .filter(({ id }) => !offered.has(id));
+  for (const manifest of removed) {
+    expect(
+      manifest.id === "figcraft-explode-layers" ||
+        (manifest.kind === "source" && nativeIds.has(manifest.app)),
+    ).toBe(true);
+  }
+  expect(removed.length).toBeGreaterThan(0);
+});
 
 it("pins the Compare results source, bundle and gallery", () => {
   const pkg = readDBeaverPackage(
@@ -67,9 +93,18 @@ it("binds every offered source mod to the reviewed package, base and installed i
     expect(packageForPatch("wrong", patchId)).toBeUndefined();
     const t3 = manifest.app === "t3";
     expect(NodeCrypto.hash("sha256", (t3 ? manifest.base : "") + pkg.patch)).toBe(patchId);
-    if ("target" in manifest) {
-      expect(manifest.target).toEqual({ repo: "microsoft/vscode", subdir: "." });
-      expect(manifest.app).toBe("vscode");
+    if (patchId === sourcePackages["excalidraw-run-diagram"].patchId) {
+      expect(manifest.id).toBe("excalidraw-run-diagram");
+      expect(manifest.app).toBe("excalidraw");
+      expect(manifest).toHaveProperty("target", { repo: "excalidraw/excalidraw", subdir: "." });
+      expect(manifest.base).toBe(editorSourceById("excalidraw")?.revision);
+    } else if ("target" in manifest) {
+      const repos: Record<string, string> = {
+        vscode: "microsoft/vscode",
+        ghostty: "ghostty-org/ghostty",
+        zed: "zed-industries/zed",
+      };
+      expect(manifest.target).toEqual({ repo: repos[manifest.app], subdir: "." });
       expect(editorSourceById(manifest.app)).toBeUndefined();
     } else if (!t3) expect(editorSourceById(manifest.app)?.revision).toBe(manifest.base);
     else {
@@ -192,6 +227,9 @@ it("validates additional source patches against their editor path policies", () 
     "vectorcraft-flag-fractional-edges",
     "lightcraft-focus-peaking",
     "lightcraft-blink-compare",
+    "figcraft-explode-layers",
+    "excalidraw-run-diagram",
+    "lightcraft-darkroom",
     "solidcraft-check-bed-fit",
     "solidcraft-compare-blanks",
     "texturecraft-check-seams",

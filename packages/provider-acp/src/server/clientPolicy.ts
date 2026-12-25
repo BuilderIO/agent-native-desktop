@@ -9,6 +9,7 @@ export interface AcpRuntimePolicy {
   readonly cwd: string | null;
   readonly approvalPolicy?: unknown;
   readonly sandboxPolicy?: unknown;
+  readonly unattendedTools?: ReadonlyArray<string> | undefined;
   readonly workspace?: { readonly extraRoots: ReadonlyArray<string> } | undefined;
 }
 

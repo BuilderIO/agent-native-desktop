@@ -98,3 +98,25 @@ it.each([
     expect(merged.npm_config_node_options).toBe(expected);
   },
 );
+
+it("builds with a temporary folder short enough for a socket and removes it", async () => {
+  const run = vi
+    .fn<OpenDawBuild["run"]>()
+    .mockResolvedValueOnce("")
+    .mockRejectedValueOnce(new Error("stop"));
+  const long = "/Users/" + "a-long-account-name/".repeat(5);
+  await expect(
+    buildOpenDaw({
+      run,
+      baseEnv: { TMPDIR: long },
+      spec: editorSourceById("opendaw")!,
+      workspace: "root",
+      webDir: "web",
+      outDir: "out",
+    }),
+  ).rejects.toThrow("stop");
+  const temp = { TMPDIR: long, ...run.mock.calls[1]![4].env }.TMPDIR!;
+  // macOS allows 103 characters. tsx adds its own folder and the process number.
+  expect(`${temp}/tsx-501/4194304.pipe`.length).toBeLessThanOrEqual(103);
+  await expect(NodeFSP.stat(temp)).rejects.toThrow("ENOENT");
+});

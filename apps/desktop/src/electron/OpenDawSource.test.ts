@@ -76,7 +76,9 @@ it("keeps remote samples and other origins out of Studio and limits downloads to
   expect(openDawRequest(new URL(blob), "GET")).toBe(true);
   expect(openDawNavigation(blob)).toBe(false);
   expect(openDawNavigation("data:text/html,hello")).toBe(false);
+  expect(openDawExport(blob, "song.od")).toBe(true);
   expect(openDawExport(blob, "song.odb")).toBe(true);
+  expect(openDawExport(blob, "download.dawproject")).toBe(true);
   expect(openDawExport(blob, "mix.wav")).toBe(true);
   expect(openDawExport(blob, "mix.wav.command")).toBe(false);
 });

@@ -2,6 +2,8 @@ import * as NodeOS from "node:os";
 
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { describe, expect, it } from "@effect/vitest";
+import * as HostProcess from "@t3tools/shared/HostProcess";
+import { AppleToolsProbe, CommandResolutionCache } from "@t3tools/shared/shell";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
@@ -49,6 +51,22 @@ it.layer(NodeServices.layer)("ClaudeHome", (it) => {
       }),
     );
   });
+
+  it.effect("leaves DEVELOPER_DIR unset without Apple's tools, so Claude keeps skipping git", () =>
+    Effect.gen(function* () {
+      const env = yield* mergeClaudeProcessEnvironment(
+        { homePath: "", enabled: false },
+        undefined,
+        { PATH: "/usr/bin" },
+      );
+      expect(env.DEVELOPER_DIR).toBeUndefined();
+    }).pipe(
+      Effect.provideService(HostProcess.Platform, "darwin"),
+      Effect.provideService(HostProcess.Environment, {}),
+      Effect.provideService(AppleToolsProbe, async () => true),
+      Effect.provideService(CommandResolutionCache, new Map()),
+    ),
+  );
 
   it.effect(
     "drops the launching Claude session and Electron's run-as-Node flag, and labels processes t3-code unless overridden, without reading settings while turned off",

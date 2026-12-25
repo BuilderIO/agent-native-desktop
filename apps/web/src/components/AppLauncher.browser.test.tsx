@@ -430,6 +430,7 @@ it("gives each Recent its own tabs and keeps a shared canvas when the copy close
           projectByKey={new Map()}
           projectDisplayNameByKey={labels}
           onDraftContextMenu={() => {}}
+          onFileDropDraft={() => {}}
           onNavigateToDraft={(id) => void select(id)}
         />
       </ul>

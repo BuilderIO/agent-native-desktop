@@ -19,6 +19,26 @@ export const ALWAYS_ON_DEFAULT_THREAD_ID = `always-on-${ALWAYS_ON_DEFAULT_BOT_ID
 export const isAlwaysOnThreadId = (threadId: string) => threadId.startsWith("always-on-");
 
 /**
+ * Agent-Native tools a scheduled Assistant run needs to read connected apps and report back.
+ * Nobody is there to answer a prompt, so providers without their own review run these unasked.
+ */
+export const ALWAYS_ON_UNATTENDED_TOOLS: ReadonlyArray<string> = [
+  "tool_search",
+  "agent_native_apps",
+  "agent_native_app_tools",
+  "agent_native_tool_search",
+  "agent_native_app_call",
+  "html_preview",
+  "html_render",
+  "t3_share_with_user",
+  "t3_share_workflow_suggestions",
+  "t3_slack_watch_read",
+  "t3_assistant_memory",
+  "t3_thread_list",
+  "t3_thread_read",
+];
+
+/**
  * A mention from an app's editor or discussion opens a chat whose id starts with this. A PostHog
  * chart mention's chat is `assistant-discussion-posthog-<hash>`: the server derives the id, so
  * a page cannot claim it, and the chart tool is listed to that chat alone.

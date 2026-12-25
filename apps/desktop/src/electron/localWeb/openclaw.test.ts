@@ -78,7 +78,10 @@ describe("openclaw manifest", () => {
     expect(openclaw.run.upstreamHeaders).toBeUndefined();
     expect(openclaw.run.websockets).toBe(true);
     expect(openclaw.run.startPath?.(context)).toBe(`/#token=${encodeURIComponent(context.secret)}`);
-    expect(openclaw.guest).toEqual({ blobUrls: true });
+    expect(openclaw.guest).toEqual({
+      blobUrls: true,
+      saveExtensions: ["pdf", "txt", "md", "csv", "png", "jpg", "jpeg"],
+    });
     expect(openclaw.promptHint).toBe(openclawEditHint);
     expect(isLocalWebId(openclaw.id)).toBe(true);
     expect(isLocalWebEditable(openclaw.id)).toBe(false);

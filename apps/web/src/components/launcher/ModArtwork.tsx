@@ -264,6 +264,12 @@ const summaries = new Map([
     ),
   ],
   [
+    "lightcraft-darkroom",
+    msg(
+      "A charcoal theme with rounded floating panels, a slim tool rail and pink accents. Switch back to Charcoal at any time.",
+    ),
+  ],
+  [
     "solidcraft-check-bed-fit",
     msg(
       "Test a solid in all six axis orientations against your printer volume and edge clearance.",
@@ -322,16 +328,13 @@ const summaries = new Map([
   ],
   ["squoosh-batch", msg("Compare a set of photos and save the finished JPEGs together.")],
   [
-    "squoosh-crop-freely",
-    msg(
-      "Drag a crop around the face you want to keep and compare both encoders on that exact image.",
-    ),
-  ],
-  [
     "squoosh-choose-background",
     msg("Put a transparent logo on the exact brand color before exporting a JPEG."),
   ],
-  ["squoosh-limit-size", msg("Fit a JPEG under 200 KB without guessing at the quality slider.")],
+  [
+    "squoosh-limit-size",
+    msg("Fit a JPEG under a size limit, such as 50 KB, without guessing at the quality slider."),
+  ],
   [
     "squoosh-presets",
     msg("Pick a recipe for web images, avatars or social posts, then fine-tune the quality."),

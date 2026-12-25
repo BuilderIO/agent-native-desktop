@@ -266,6 +266,14 @@ it.layer(layerTest)("RuntimePolicyV2", (it) => {
       assert.equal(yield* modeFor(grokInstanceId, "auto"), "auto");
       assert.equal(yield* modeFor(grokInstanceId, "full-access"), "full-access");
       assert.equal(yield* modeFor(providerInstanceId, "auto-accept-edits"), "auto-accept-edits");
+
+      const thread = makeThread({ now, worktreePath: "/worktree", runtimeMode: "auto" });
+      const unattended = (id: string) =>
+        policy
+          .resolve({ thread: { ...thread, id: ThreadId.make(id) }, modelSelection })
+          .pipe(Effect.map((resolved) => resolved.unattendedTools));
+      assert.include((yield* unattended("always-on-assistant")) ?? [], "agent_native_app_call");
+      assert.isUndefined(yield* unattended("thread:other"));
     }),
   );
 

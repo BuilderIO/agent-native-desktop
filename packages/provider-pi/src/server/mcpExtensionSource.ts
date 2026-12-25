@@ -21,6 +21,7 @@ export const T3_PI_WORKSPACE_APPS_FILE_ENV = "T3_PI_WORKSPACE_APPS_FILE";
 export const T3_PI_STORE_INSTALL_FILE_ENV = "T3_PI_STORE_INSTALL_FILE";
 export const T3_PI_SOURCE_WORKSPACE_ENV = "T3_PI_SOURCE_WORKSPACE";
 export const T3_PI_RUNTIME_MODE_ENV = "T3_PI_RUNTIME_MODE";
+export const T3_PI_UNATTENDED_TOOLS_ENV = "T3_PI_UNATTENDED_TOOLS";
 export const T3_PI_MCP_EXTENSION_PATH_ENV = "T3_PI_MCP_EXTENSION_PATH";
 /** Request `_meta` key naming the Pi tool call behind a T3 tool request. */
 export const PI_TOOL_CALL_ID_META_KEY = "agent-native/piToolCallId";
@@ -127,6 +128,9 @@ const TOKEN_ENV = ${JSON.stringify(T3_MCP_BEARER_ENV)};
 const WORKSPACE_APPS_FILE_ENV = ${JSON.stringify(T3_PI_WORKSPACE_APPS_FILE_ENV)};
 const STORE_INSTALL_FILE_ENV = ${JSON.stringify(T3_PI_STORE_INSTALL_FILE_ENV)};
 const RUNTIME_MODE_ENV = ${JSON.stringify(T3_PI_RUNTIME_MODE_ENV)};
+const UNATTENDED_TOOLS = new Set(
+  (env(${JSON.stringify(T3_PI_UNATTENDED_TOOLS_ENV)}) ?? "").split(",").filter((name) => name.length > 0),
+);
 const EXTENSION_PATH_ENV = ${JSON.stringify(T3_PI_MCP_EXTENSION_PATH_ENV)};
 const SOURCE_WORKSPACE = env(${JSON.stringify(T3_PI_SOURCE_WORKSPACE_ENV)});
 const ROLE = SOURCE_WORKSPACE
@@ -969,6 +973,7 @@ export default async function t3McpExtension(pi: ExtensionAPI) {
       isBridgeTool(toolName);
     // The host checks the specific action against the connected app's current declarations.
     if (mode === "auto" && workspaceCall) return;
+    if (UNATTENDED_TOOLS.has(toolName.replace(/^mcp__t3[-_]code__/, "")) && isBridgeTool(toolName)) return;
     if (isStoreInstallCall(toolName, input)) return;
     const docsRead =
       workspaceCall &&
@@ -1065,7 +1070,7 @@ export default async function t3McpExtension(pi: ExtensionAPI) {
   const registerTools = () => {
     // Preserve public names for saved loadouts and tool selectors. The alias,
     // Pi's own MCP name for T3, reserves it against Pi's configured MCP servers.
-    // model-only keeps it out of codemode; it hides its own declaration.
+    // model-only keeps it out of codemode.
     const prefixes = supportsExposure ? ["mcp__t3-code__", ALIAS_PREFIX] : ["mcp__t3-code__"];
     readOnlyMcpTools.clear();
     for (const tool of catalog) {
@@ -1084,8 +1089,12 @@ export default async function t3McpExtension(pi: ExtensionAPI) {
           description: isAlias ? "Same as mcp__t3-code__" + name + "." : (tool.description ?? name),
           parameters: jsonSchemaToTypebox(isAlias ? { type: "object" } : tool.inputSchema),
           ...(supportsExposure ? { outputSchema: mcpOutputSchema(tool) } : {}),
-          ...(supportsExposure ? { exposure } : {}),
-          ...(isAlias ? { prepareLoadout: () => ({ hiddenDeclarations: [toolName] }) } : {}),
+          // Pi projects the whole transcript through the active tools' hooks. The
+          // public tool hides its alias too, so a model switch that turns the alias
+          // off leaves its past declarations hidden.
+          ...(supportsExposure
+            ? { exposure, prepareLoadout: () => ({ hiddenDeclarations: [ALIAS_PREFIX + name] }) }
+            : {}),
           async execute(toolCallId, params, signal) {
             // Another extension may switch the public tool off after reconciliation.
             if (
@@ -1148,7 +1157,7 @@ export default async function t3McpExtension(pi: ExtensionAPI) {
   await ensureStarted().catch(() => undefined);
 
   let activatedInstall: string | undefined;
-  const reconcileDiscovery = (ctx: Pick<ExtensionContext, "model">) => {
+  const reconcileDiscovery = (ctx?: Pick<ExtensionContext, "model">) => {
     if (!supportsExposure) return;
     // A disabled or replaced search builtin cannot discover deferred tools.
     const hasToolSearch = hasBuiltin("tool_search");
@@ -1163,9 +1172,9 @@ export default async function t3McpExtension(pi: ExtensionAPI) {
     // list. Keep Pi's normal discovery path when its own search is available.
     // The catalog is tens of thousands of tokens: past a quarter of the model's
     // window it crowds out the task, so small-context models keep discovery.
-    const window = ctx.model?.contextWindow;
+    const window = ctx?.model?.contextWindow;
     const fitsContext = typeof window !== "number" || window <= 0 || JSON.stringify(catalog).length / 4 <= window / 4;
-    const eagerSchemas = ctx.model?.api === "openai-completions" && !(hasToolSearch && ctx.model.provider === "ollama") &&
+    const eagerSchemas = ctx?.model?.api === "openai-completions" && !(hasToolSearch && ctx?.model?.provider === "ollama") &&
       (fitsContext || !hasToolSearch);
     const required = [
       // Pi leaves these inactive by default. Source chats can inspect the checkout
@@ -1228,7 +1237,9 @@ export default async function t3McpExtension(pi: ExtensionAPI) {
   pi.on("session_tree", (_event, ctx) => reconcileDiscovery(ctx));
   pi.on("model_select", (_event, ctx) => reconcileDiscovery(ctx));
   pi.on("session_start", async (_event, ctx) => {
-    reconcileDiscovery(ctx);
+    // T3 selects the thread's model over RPC after session_start. Eager tools
+    // loaded for Pi's default model would stay active after that switch.
+    reconcileDiscovery();
     try {
       await ensureStarted();
     } catch (error) {

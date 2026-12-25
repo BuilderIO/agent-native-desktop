@@ -2686,7 +2686,16 @@
   "fa8574804caba656": ["Sover vid ", ["step"]],
   "2f83677044ff3a39": ["Köar för ", ["pool"]],
   "9857884318f5d36c": ["Kör ", ["run"]],
-  "b587ba15d20394a8": [["count"], " körningar pågår"],
+  "9be4e622660e62f6": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " körning pågår"],
+        "other": [["count"], " körningar pågår"]
+      }
+    ]
+  ],
   "6826ad7049c1da32": "Väntar",
   "3f4c4394275ba960": ["Väntar på ", ["step"]],
   "96e261ec462ae465": "Klar",
@@ -3837,11 +3846,19 @@
   "9993eae2878cea04": "Komprimerar kontext",
   "652d49a870f94e28": ["Kontexten komprimerades ", ["before"], " → ", ["after"], " token"],
   "16c02d4e869171fd": "Kontexten komprimerades",
+  "5ef0f0c490befdec": ["Nekad · ", ["label"]],
+  "dd7a0e610bf902ea": ["Stoppad · ", ["label"]],
+  "9853fc48123a72bc": ["Misslyckades · ", ["label"]],
   "72161971be7a78f6": "Kör kommando",
   "0ab0a23e9ef2d537": "Misslyckat kommando",
   "f1a5c9265c6696b0": "Avböjt kommando",
   "0e2fac3a29f00795": "Stoppat kommando",
   "88a050751d858e0e": "Körde kommando",
+  "07376fb60aafbb40": ["Nekad · ", ["path"]],
+  "fab434b13ad60559": ["Stoppad · ", ["path"]],
+  "ab679a5ba95bf9b2": ["Kunde inte skapa ", ["label"]],
+  "ff98175d9ea0ed3b": ["Kunde inte redigera ", ["label"]],
+  "2c35be7a859941f0": ["Skapar ", ["label"]],
   "c86bded629290a45": [
     [
       "count",
@@ -3924,7 +3941,6 @@
     ]
   ],
   "55be5bf2ac6ed38e": [["first"], " och ", ["second"]],
-  "b3b574a4fc90cc14": [["items"], " och ", ["last"]],
   "645318050ff9cf71": "Tanke",
   "fa44b4c161a9e427": ["Tanke (×", ["count"], ")"],
   "db156f54150910d9": [
@@ -8279,6 +8295,8 @@
   "455a49ba1fb24aef": "Ny terminal",
   "cbbd08753f9cc234": ["Stäng terminal (", ["shortcut"], ")"],
   "c058cbab7f260701": "Stäng terminal",
+  "f438fadd0a448d3c": ["Dölj terminal (", ["shortcut"], ")"],
+  "e78f574e0e98f656": "Dölj terminal",
   "9b1326a11cfe3308": "Inga terminalsessioner för den här tråden än.",
   "f49a87f1d9610d58": "Körs när en worktree-tråd startar och när dess mapp återställs",
   "98afc858aabb8604": "Körs när en tråds worktree tas bort",
@@ -9240,7 +9258,8 @@
   "d3287679a6193a80": "Körs",
   "2188eee8f81b0f51": "Öppna subagent",
   "b90e87f4b7125237": "Detaljer",
-  "16dc67f5429d8bae": "Bakgrundsarbete",
+  "d95c0ec500affcbd": "Dölj",
+  "a3a757da09429992": "Bakgrundsarbete",
   "cd4d7b3556bc9fdf": "Den inklistrade bilden har inte kopierats klart. Klistra in igen om en stund.",
   "3a630343c380cc91": "Terminalutdata kan inte läggas till i ett svar på en fråga.",
   "f18898795b277134": "Svara på eller stäng frågan först och lägg sedan till det i chatten.",
@@ -10984,6 +11003,7 @@
   "576dfa37e05731fb": "Öppna fork",
   "1e18736c5a0b0c8f": ["på ", ["environment"]],
   "173bb3a942561a0e": "Ny session",
+  "9b34a42783bc7350": [["from"], " är inte tillgänglig, så Get använder ", ["to"], "."],
   "e068ab7312d3a55a": "Kontextöverlämning väntar",
   "50f167ba2a9765f4": "Kontextöverlämning",
   "37c5c772522019f5": [
@@ -11164,6 +11184,8 @@
   "8adb8d5bf0dd8021": "Datorns belastning",
   "65ffeb57c792abf4": "Härkomst och sidochattar",
   "be81ceabbb653b72": ["Redigerar ", ["label"]],
+  "0f8f5455c3cd666f": ["Skapade ", ["label"]],
+  "e33b2780c2056117": ["Redigerade ", ["label"]],
   "42f51f3ddf0d05fa": ["Söker på webben efter ", ["label"]],
   "d5e49858274cf431": ["Söker efter ", ["label"]],
   "d68b45e475008816": [["text"], " Mer i tråden."],
@@ -12142,6 +12164,7 @@
   "56d3f4a265db57b9": "Uppdaterar…",
   "17b6d4a362afabc4": "Uppdatera filer",
   "3e7ac644de5ef747": "Sök filer",
+  "fa7de5b27d4622aa": "Öppna i ny flik",
   "c505637f45050dc1": "Öppna förhandsvisning",
   "9b06e8601b5b3727": "Kopiera omnämnande",
   "b0e67819483ba238": "Det gick inte att kopiera omnämnandet",
@@ -14830,6 +14853,7 @@
   "7b11edc242a29002": "Granskar",
   "5fdab46eb9ca236f": "Skapade av mig",
   "bfe64d19a9ab2aa8": "Redo för merge",
+  "414c9ade40857df8": "Nummer",
   "b6edb2d330721604": "Väntar på mig",
   "331f9006b4859f9c": "Nyaste visas",
   "982b7558f3bba684": "Äldsta visas",
@@ -16787,6 +16811,8 @@
   "7e162f5e585f704e": "Tråd: stoppa",
   "fc6b079f314157b8": "Tråd: föregående",
   "1c49865d3474a6fc": "Tråd: nästa",
+  "b81f5fc9003057ee": "Tråd: föregående omgång",
+  "173fd40dfa216f55": "Tråd: nästa omgång",
   "30d79ff11cedf981": "Tråd: Växla mellan läst och oläst",
   "f3d8f81de0f3f663": "Tråd: markera som klar",
   "81af34b9e2bb4ed7": "Tråd: fäst",
@@ -19928,7 +19954,9 @@
   "c8d5543577ecec87": "Återställ instruktioner för trådtitlar till standard",
   "4a1a459e284d0d3e": "Håll titlarna till några ord. Börja med huvudämnet.",
   "66029954dc3532cb": "MCP-servrar",
-  "c5f83d20a9dc96d6": "MCP-servrar gäller hela miljön. Välj Alla projekt för att ändra dem.",
+  "1ed037385c0ab77b": "Det här projektets servrar",
+  "c05d6d0dace18dc4": "Bara agenter som arbetar i det här projektet får dem.",
+  "a9a28873cfcc18bd": "De här servrarna gäller hela miljön. Välj Alla projekt för att ändra dem.",
   "87fb3f6be3f8e816": ["Återkalla godkännandet för ", ["tool"]],
   "f0636125267e255b": ["Kunde inte logga ut från ", ["server"]],
   "7f29049c25857579": ["Utloggad från ", ["server"]],
@@ -19958,8 +19986,10 @@
   "56f2dbd498ad43c7": "Kunde inte nå den för att kontrollera inloggning.",
   "6e26e63dc5feafca": "Använder rubriker",
   "f32721eb9465ffc3": "Använder rubrikerna som anges här. Alla agenter får den.",
+  "2c61b7165fa9c4bb": "Använder rubrikerna som anges här. Alla agenter i det här projektet får den.",
   "599789f783e8fee1": "Ingen inloggning",
   "9eac33b5dfe37339": "Behöver ingen inloggning. Alla agenter får den.",
+  "c81395b5770debd2": "Behöver ingen inloggning. Alla agenter i det här projektet får den.",
   "df44fd2648fe2216": "Körs på den här datorn; agenter startar den själva.",
   "87f474254f5564fe": "Avstängd i inställningarna.",
   "d7bf7c4fdd617190": "Kontrollerar dina MCP-servrar …",
@@ -20079,6 +20109,7 @@
   "635dac88b4f0e978": ["Avbryt nedladdningen av ", ["name"]],
   "0387aace40c65bee": ["Sluta använda din ", ["name"], "-fil; filen ligger kvar på disken"],
   "d810ec7c6078968a": ["Ta bort ", ["name"]],
+  "929573e3cfc82ae9": "Endast en modell kan laddas ned eller ändras åt gången. Vänta tills den pågående åtgärden är klar och försök igen.",
   "07eef13e9bd59a25": "Lägg till ord, avgränsade med kommatecken",
   "79bd76f73cb78738": ["Lägg till ett ord eller en fras i ", ["label"]],
   "77c7740b0f77268b": ["Alias för ", ["term"]],
@@ -22699,6 +22730,89 @@
       }
     ]
   ],
+  "b4ed5e8267765416": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Ställde in en hemskärmswidget ", ["count"], " gång"],
+        "other": ["Ställde in hemskärmswidgetar ", ["count"], " gånger"]
+      }
+    ]
+  ],
+  "47aa325158f38dbc": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Försökte ställa in en hemskärmswidget ", ["count"], " gång"],
+        "other": ["Försökte ställa in hemskärmswidgetar ", ["count"], " gånger"]
+      }
+    ]
+  ],
+  "b987a78de71290c0": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Listade hemskärmswidgetar ", ["count"], " gång"],
+        "other": ["Listade hemskärmswidgetar ", ["count"], " gånger"]
+      }
+    ]
+  ],
+  "a08fea400d088350": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Försökte lista hemskärmswidgetar ", ["count"], " gång"],
+        "other": ["Försökte lista hemskärmswidgetar ", ["count"], " gånger"]
+      }
+    ]
+  ],
+  "08021c171417a26b": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Tog bort en hemskärmswidget ", ["count"], " gång"],
+        "other": ["Tog bort hemskärmswidgetar ", ["count"], " gånger"]
+      }
+    ]
+  ],
+  "e80093ecda79faa5": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Försökte ta bort en hemskärmswidget ", ["count"], " gång"],
+        "other": ["Försökte ta bort hemskärmswidgetar ", ["count"], " gånger"]
+      }
+    ]
+  ],
+  "c9dfe145a351c5d0": "Hemskärmswidget",
+  "a0a40e4f3b7652dd": ["Poster i ", ["label"]],
+  "6bfbb7478e35f0f6": "ordlistan",
+  "08af79b31299d04c": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    {
+      "t": "span",
+      "i": 2,
+      "c": [
+        " via ",
+        {
+          "i": 3,
+          "v": "v"
+        }
+      ]
+    }
+  ],
+  "1d39176684bf17b3": "Det gick inte att infoga färdighetens instruktioner. Välj en fullständig, läsbar lokal färdighetsfil.",
+  "215ec8bfe5df602c": "Infogar fortfarande färdighetens instruktioner i det här meddelandet.",
+  "3f03e263cdc77407": "Skicka igen när de visas i utkastet.",
   "5794fbdca1b97157": "Check Postman import",
   "31c45287a19baeed": "Compare folders, methods and query names in Postman and Bruno JSON exports.",
   "7e015068629f8e7f": "Compare environments",
@@ -22715,7 +22829,7 @@
   "51c698e6360754a1": "Rank sharpness",
   "dd1ae92180372211": "See which near-duplicate has the clearest detail before choosing what to keep.",
   "cbd2924f7f182f81": "Compare details",
-  "dc6ccb3572f880d4": "Zoom into the same face in two photos at once and pick the better expression.",
+  "32d93bfc32992e55": "Zooma och panorera två foton tillsammans för att jämföra samma plats sida vid sida.",
   "ed40a5f52e696c34": "Copy join",
   "56a682b65b9943bd": "Copy the shortest SQL join between two tables.",
   "3059cb55352f51f8": "Find unindexed keys",
@@ -22727,15 +22841,15 @@
   "d54f6b75efdacdf9": "Preview rename",
   "cd87cc69cf83d8b4": "See every affected line before renaming a node ID.",
   "e81656a9536ca056": "Number edges",
-  "59dc16f8d47877d6": "See linkStyle numbers and jump from an edge to its code.",
+  "3eb89b252e45d8cf": "Klicka på numret bredvid en pil i flödesschemat för att hoppa till dess kodrad.",
   "be47c748237df10d": "Compare answers",
   "120d10fc7f44e4bd": "See which words or lines changed between two replies to the same prompt.",
   "e1df800d7f20cf8a": "Collect code",
   "f8dfce87c6871461": "Download every code block in a reply as one Markdown file, in order.",
   "217d5bcd03522a2b": "Check before sending",
-  "56f94c85c4d8d253": "Spot a risky action in your prompt before it runs.",
+  "0e70ac7589d1cc34": "Granska varningar om riskfyllda kommandon i din prompt innan du skickar den.",
   "27799ddb7863d2eb": "Copy a handoff",
-  "548135d4a71b3593": "Take a clean summary of this session into another workspace.",
+  "82891cf4859e564b": "Kopiera utdrag från din första begäran och senaste meddelanden till en redigerbar överlämning.",
   "21234d0aabcd5249": "Route comments",
   "ec79bae38d13ac68": "Turn a // @Claude or // @ChatGPT review note into a targeted edit you can inspect before applying.",
   "5bb43f78d1fa0d2d": "Ask about selected code",
@@ -22763,19 +22877,21 @@
   "fb0fe7a27f4ff94e": "Find elements that push a local page past the edge of the viewport.",
   "6e27cae977f65b66": "Quick Dev Server Presets",
   "15b291c15cac7637": "Fill common localhost ports (Vite, Next.js, Astro, Storybook) in one click without scanning.",
-  "81c2d909c6c64f24": "Quick Story Jump",
   "6d39d3c31e352bcd": "Jump straight to any story from your local Storybook index directly from the top bar.",
   "45358a92926bea59": "Check whether a story spills past the selected width.",
+  "81c2d909c6c64f24": "Quick Story Jump",
+  "6e2783247b827a5c": "Välj valfri story i den övre raden för att öppna den i din lokala Storybook.",
+  "2c8c2d92f9a1582d": "Kontrollera om en story passar på mobil-, surfplatte- och fullbreddsskärmar.",
   "6f8e965cec44872e": "Select matching paint",
-  "bac5b195d0870438": "Select unlocked visible shapes with the same solid fill or stroke without touching gradients or inherited styles.",
+  "baaf2400d2a79067": "Markera synliga, olåsta former med samma fyllnings- eller konturfärg.",
   "ca1c64de5c5d98e6": "Merge shades",
   "922399674234f147": "Preview similar fills on the canvas, then merge them in one undoable step.",
   "32a538a282f7b066": "Trace branch",
   "10f6d397609bca43": "Right-click any rendered node to dim unreachable nodes without rewriting your DOT source. Press Escape to clear.",
   "adc68b7b9be8ecf4": "Shortest route",
-  "c261d30042487456": "Right-click a start node and pick a destination to highlight the fewest directed edges between them. Press Escape to clear.",
+  "36b4f3f40f6cd5f4": "Högerklicka på en startnod, klicka på en destination och se rutten med minst antal kanter markerad.",
   "f498980f2a6c7b9c": "Create patch",
-  "0ca683ca34fa8ebd": "Open Tools to generate and export an RFC 6902 JSON Patch edit list against pasted JSON.",
+  "cf4cb498d387f9f5": "Jämför två versioner av din JSON och kopiera eller ladda ned ändringarna som en patch.",
   "e07700886547edc1": "Find outliers",
   "f21d7ca391964671": "Right-click an array to jump to objects with missing keys or inconsistent value types. Press Escape to clear.",
   "a26c1652bfa55736": "Copy chapters",
@@ -23993,6 +24109,7 @@
   "6e2b3750ca03b177": "Use app",
   "4e415ad9585a5a29": ["Connect AI to finish installing ", ["name"]],
   "3ab4f5b45417d755": "Local storage is unavailable or full.",
+  "3e840bcd8ef3d302": [["model"], " är inte tillgänglig."],
   "5fd3e9d8430ef53c": "Queued",
   "e1a6035767206e65": ["Cancel ", ["name"]],
   "16f4d1aa274c8f95": [["app"], " did not start."],
@@ -24337,6 +24454,7 @@
   "beea886790d863ab": "List shapes whose edges land between whole pixels at your export scale before you export.",
   "98b32f1262643d5f": "Highlight sharp edges to check focus.",
   "33bb79025f93a20a": "Flip between two shots at the exact same pan and zoom so small focus and exposure shifts stand out.",
+  "bc694fe68e6da17c": "Ett koltgrått tema med rundade svävande paneler, ett smalt verktygsfält och rosa accenter. Byt tillbaka till Charcoal när du vill.",
   "a31ecc7c1694d053": "Test a solid in all six axis orientations against your printer volume and edge clearance.",
   "947d0449c89fc393": "Compare rectangular billet and round bar stock, allowance, volume removed, and yield per solid.",
   "8dd1eeba42bd1611": "Compare opposite edges of a composed channel against nearby gradients and mark the worst wrap seams.",
@@ -24352,9 +24470,7 @@
   "4cb3a4ea37ec331a": "Bring an SRT file onto the timeline as editable captions.",
   "68c33a10a09002e4": "Correct a name or phrase across captions without changing their timing.",
   "6bc335ad95c6cb2a": "Compare a set of photos and save the finished JPEGs together.",
-  "f33bec29ad5cf229": "Drag a crop around the face you want to keep and compare both encoders on that exact image.",
   "44d76e269e8f48ed": "Put a transparent logo on the exact brand color before exporting a JPEG.",
-  "6dcdcdde49bf8f32": "Fit a JPEG under 200 KB without guessing at the quality slider.",
   "974f05c260537637": "Pick a recipe for web images, avatars or social posts, then fine-tune the quality.",
   "c72318fb014c3811": "Pin up to three tasks in Today and fold the rest away without hiding urgent work.",
   "f26611c369c18b1c": "Move missed plans together without changing deadlines.",
@@ -24428,12 +24544,17 @@
   "97a13e1257a87cbf": "Close duplicate and idle tabs in one pass and restore them later.",
   "67a0f97f5d6d7317": "Send a research tab away until tomorrow morning and have it reopen in its workspace.",
   "fd6b6e86317a7a47": "Scroll two versions of a document together in split view.",
+  "56f94c85c4d8d253": "Spot a risky action in your prompt before it runs.",
+  "548135d4a71b3593": "Take a clean summary of this session into another workspace.",
   "4e81af875045d242": "Search a site within a date range from your keyboard.",
   "eafc6ddfb4d738d9": "Check the sources and wording before sharing a question.",
   "08c1ce2aea314335": "Step through parallel 5ths and octaves between two parts using native selection.",
   "854a4fa9f07eac18": "Jump to part page breaks with too little rest to turn the page.",
   "46e0b96e3a0c3019": "Label the pops and thumps in a voice recording so you can fix each one.",
   "372f03e27cfc31a3": "Soften harsh S and SH sounds in a voice recording.",
+  "bac5b195d0870438": "Select unlocked visible shapes with the same solid fill or stroke without touching gradients or inherited styles.",
+  "c261d30042487456": "Right-click a start node and pick a destination to highlight the fewest directed edges between them. Press Escape to clear.",
+  "0ca683ca34fa8ebd": "Open Tools to generate and export an RFC 6902 JSON Patch edit list against pasted JSON.",
   "e5430252cb838b08": "View chat",
   "434e56cd74e98446": "Pause",
   "201d23b39a70d0df": "Resume",
@@ -24576,7 +24697,7 @@
   "5b97f9cb6373f0c1": "Check fringes",
   "72599d5cde3e029f": "Inspect translucent mask edges on dark and light matte previews to spot halo fringes.",
   "a2798b06a2f28157": "Darkroom Layout",
-  "ebb1505bf01ea2b4": "Edge-to-edge canvas under a compact dark header, translucent info bar, floating frosted Layers and Color Adjustments cards, and a separate far-right tool rail.",
+  "e9c3bb92ec2750dc": "Arbetsyta från kant till kant under ett kompakt mörkt sidhuvud, svävande frostade kort för Lager och Färgjusteringar och ett separat verktygsfält längst till höger.",
   "b2d5ee9e72925645": "Masked adjustment",
   "5ff2e56bc9059786": "Crop board",
   "70254d0b5fc75c2d": "Compare scanned text",
@@ -24611,6 +24732,7 @@
   "b03be5a8576f5a0a": "Flag fractional edges",
   "7e3a3b817973e7a8": "Focus peaking",
   "f4bf75c1bc1b4f73": "Blink compare",
+  "d0bd58f0196116a8": "Darkroom-tema",
   "bb76e2983e293dcc": "Check bed fit",
   "f23c423c2efce65d": "Compare blanks",
   "c41e1c1c08f615ac": "Check seams",
@@ -25063,6 +25185,7 @@
   "ecba888d57fda8cb": "Den här modden ändrades sedan du öppnade Appar och moddar. Öppna Appar och moddar igen och försök på nytt.",
   "6307641381e6fcd9": "This update would delete a file. Your current version was kept.",
   "8a3c00567aeb08f4": "This mod overlaps another one you installed. Retry to have an agent combine them.",
+  "001f46f101d0447c": "Det är oklart vilka rader modden lade till och vilka som är dina, så inget ändrades. Om en annan modd ändrar de här raderna tar du bort den modden först och försöker igen. Annars kan du ångra dina ändringar vid raderna eller be om hjälp i chatten.",
   "4425b2cdec63baa2": "This change could not be made safely reversible, so it was not installed.",
   "e7cd8f9fdd3ed5b4": "Your edits changed while this installed. Nothing was overwritten.",
   "d5adbf310bcd878b": "Your unsaved changes are in the way. Save or discard them, then try again.",
@@ -25312,7 +25435,7 @@
   "f462a4b0820ac1be": "TextureCraft is an open-source alternative to Substance Painter for painting 3D models, game props and digital sets. Paint directly onto meshes in layers with physically based surface controls, geometry masks and texture baking locally on your Mac.",
   "254d7eab0ae1f569": "MaterialCraft is an open-source alternative to Substance Designer for authoring procedural materials like wood, stone, fabric and metal. Build node graphs with live 3D lighting previews locally on your Mac, then tweak parameters to generate endless variations and texture maps.",
   "379fba9ac872d477": "SolidCraft is an open-source alternative to SolidWorks and Fusion for parametric 3D mechanical design and physical parts. Turn constrained sketches into editable solids locally on your Mac, with full feature history so changing one dimension updates every dependent feature.",
-  "e033ddbeae9dc7c9": "NoteCraft is an open-source alternative to OneNote for keeping freeform notes, sketches and reference files together. Mix typed text, drawings and PDFs on any page while storing every notebook in ordinary folders on your Mac.",
+  "cf78929ebe49b44d": "NoteCraft is an open-source alternative to OneNote for keeping freeform notes, sketches and reference files together. Mix typed text, drawings and PDFs on any page.",
   "3bc5df507c0e94bb": "MailCraft is an open-source alternative to Outlook that unites email, calendar, contacts and tasks in one desktop window. Triage messages with a classic three-pane layout, inbox rules and fast search while keeping appointments and follow-ups in view.",
   "b92f4320de05e63d": "AniCraft is an open-source alternative to Adobe Animate for 2D cartoons, character animation and motion graphics. Draw vector artwork on a layered timeline locally on your Mac, combining frame-by-frame onion skinning with smooth keyframe tweening and motion guides.",
   "b24214f9f0e171ac": "FontCraft is a local font manager for organizing typefaces across brands, publications and digital products. Bring your font folders into one visual library on your Mac to compare families side by side, inspect character coverage and curate project shortlists.",
@@ -25434,6 +25557,7 @@
   "da4e510187c28270": "Storybook connects directly to your running local Storybook server inside an isolated workspace tab, keeping your component stories, interactive controls and starter CSF3 examples right beside your coding agents. It verifies only the exact localhost URL you enter and never scans ports or executes project scripts automatically.",
   "d9181c21a3a53ea5": "Switch between phone, tablet and full width. Check the local page for sideways overflow and see which elements extend past the edge.",
   "dc8e522c1913077c": "Speed up local web debugging with one-click localhost port presets for Vite (:5173), Next.js (:3000), Astro (:4321) and Storybook (:6006) right on the Chrome DevTools Connect screen. Clicking a chip fills the URL field without scanning ports or probing background servers.",
+  "dc6ccb3572f880d4": "Zoom into the same face in two photos at once and pick the better expression.",
   "477c371128e49c4c": "Add a Quick Story Jump selector directly to the connected Storybook top bar, populated from your local Storybook's /index.json or /stories.json manifest. Switch between component stories in one click while keeping all navigation strictly locked to your localhost origin.",
   "3bc28778359a6f79": "Choose a phone, tablet or full-width view and check the story for sideways overflow.",
   "aa156379d4eeb205": "Analyze two selected monophonic parts at shared note attacks to spot parallel 5ths, parallel octaves and parallel unisons without writing colors or text into your score. Open Plugins > Find parallels to step through each suspect pair with Previous and Next using MuseScore's native note selection. Turn it off anytime to remove the QML plugin cleanly.",
@@ -25607,7 +25731,7 @@
   "e8c4c185aa62c9d8": "Freeform pages combining typed text, handwriting and sketches",
   "321d5eaa1df0c855": "Embedded images, PDFs and file attachments alongside notes",
   "67bca8743f9253a7": "Sectioned notebooks organized by subject, client or project",
-  "0bcf598f1ae7b7f8": "Plain local folder storage for easy backup and sync",
+  "3a35b06be538f04e": "Search across every page in your notebooks",
   "1b7c16eb23844224": "Classic folder list, message list and reading pane layout",
   "e62c279c0b85b801": "Fast mailbox search by sender, date or attachment",
   "5eedebb2a8437a90": "Categories, flags and automated rules for inbox organization",
@@ -26632,89 +26756,7 @@
   "a68b0a279e521762": "Loading voice settings…",
   "05121e11e921087c": "Sign in to a Voice workspace to change settings.",
   "cf8cde4493404d55": "Voice setup",
-  "4e3942af3dfcf2dc": "Synkronisera minikartan med systemljudet",
-  "73b77a70fe8f8de2": "När minikartan visas följer den automatiskt allt ljud på enheten, inklusive samtal och aviseringar. Skärmåtkomst krävs för att starta. Videon stoppas omedelbart. Ljudet stannar på enheten och sparas aldrig.",
-  "823d3d690f50920d": "Det gick inte att starta synkroniseringen med systemljudet. Kontrollera behörigheterna för skärmen och systemljudet.",
-  "414c9ade40857df8": "Nummer",
-  "b4ed5e8267765416": [
-    [
-      "count",
-      "plural",
-      {
-        "one": ["Ställde in en hemskärmswidget ", ["count"], " gång"],
-        "other": ["Ställde in hemskärmswidgetar ", ["count"], " gånger"]
-      }
-    ]
-  ],
-  "47aa325158f38dbc": [
-    [
-      "count",
-      "plural",
-      {
-        "one": ["Försökte ställa in en hemskärmswidget ", ["count"], " gång"],
-        "other": ["Försökte ställa in hemskärmswidgetar ", ["count"], " gånger"]
-      }
-    ]
-  ],
-  "b987a78de71290c0": [
-    [
-      "count",
-      "plural",
-      {
-        "one": ["Listade hemskärmswidgetar ", ["count"], " gång"],
-        "other": ["Listade hemskärmswidgetar ", ["count"], " gånger"]
-      }
-    ]
-  ],
-  "a08fea400d088350": [
-    [
-      "count",
-      "plural",
-      {
-        "one": ["Försökte lista hemskärmswidgetar ", ["count"], " gång"],
-        "other": ["Försökte lista hemskärmswidgetar ", ["count"], " gånger"]
-      }
-    ]
-  ],
-  "08021c171417a26b": [
-    [
-      "count",
-      "plural",
-      {
-        "one": ["Tog bort en hemskärmswidget ", ["count"], " gång"],
-        "other": ["Tog bort hemskärmswidgetar ", ["count"], " gånger"]
-      }
-    ]
-  ],
-  "e80093ecda79faa5": [
-    [
-      "count",
-      "plural",
-      {
-        "one": ["Försökte ta bort en hemskärmswidget ", ["count"], " gång"],
-        "other": ["Försökte ta bort hemskärmswidgetar ", ["count"], " gånger"]
-      }
-    ]
-  ],
-  "c9dfe145a351c5d0": "Hemskärmswidget",
   "3faaa93e1d0f1944": "Home Screen widgets aren't supported on this platform. The next version of the Agent-Native phone app can add this widget.",
-  "a0a40e4f3b7652dd": ["Poster i ", ["label"]],
-  "6bfbb7478e35f0f6": "ordlistan",
-  "08af79b31299d04c": [
-    {
-      "i": 1,
-      "v": "v"
-    },
-    {
-      "t": "span",
-      "i": 2,
-      "c": [
-        " via ",
-        {
-          "i": 3,
-          "v": "v"
-        }
-      ]
-    }
-  ]
+  "9ac896a5565fa8d9": "Fyll i localhost-adressen för Vite, Next.js, Astro eller Storybook med ett klick. Den skannar inte dina portar.",
+  "35c494ce59241844": "Anpassa en JPEG till en storleksgräns, till exempel 50 KB, utan att gissa med kvalitetsreglaget."
 }

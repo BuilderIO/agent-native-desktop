@@ -2700,7 +2700,16 @@
   "fa8574804caba656": ["Schläft bei ", ["step"]],
   "2f83677044ff3a39": ["Wartet auf ", ["pool"]],
   "9857884318f5d36c": ["Führt ", ["run"], " aus"],
-  "b587ba15d20394a8": [["count"], " Ausführungen laufen"],
+  "9be4e622660e62f6": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " Ausführung läuft"],
+        "other": [["count"], " Ausführungen laufen"]
+      }
+    ]
+  ],
   "6826ad7049c1da32": "Wartet",
   "3f4c4394275ba960": ["Wartet auf ", ["step"]],
   "96e261ec462ae465": "Abgeschlossen",
@@ -3896,11 +3905,19 @@
   "9993eae2878cea04": "Kontext wird komprimiert",
   "652d49a870f94e28": ["Kontext komprimiert: ", ["before"], " → ", ["after"], " Tokens"],
   "16c02d4e869171fd": "Kontext komprimiert",
+  "5ef0f0c490befdec": ["Abgelehnt · ", ["label"]],
+  "dd7a0e610bf902ea": ["Gestoppt · ", ["label"]],
+  "9853fc48123a72bc": ["Fehlgeschlagen · ", ["label"]],
   "72161971be7a78f6": "Befehl läuft",
   "0ab0a23e9ef2d537": "Befehl fehlgeschlagen",
   "f1a5c9265c6696b0": "Befehl abgelehnt",
   "0e2fac3a29f00795": "Befehl gestoppt",
   "88a050751d858e0e": "Befehl ausgeführt",
+  "07376fb60aafbb40": ["Abgelehnt · ", ["path"]],
+  "fab434b13ad60559": ["Gestoppt · ", ["path"]],
+  "ab679a5ba95bf9b2": [["label"], " konnte nicht erstellt werden"],
+  "ff98175d9ea0ed3b": [["label"], " konnte nicht bearbeitet werden"],
+  "2c35be7a859941f0": [["label"], " wird erstellt"],
   "c86bded629290a45": [
     [
       "count",
@@ -3983,7 +4000,6 @@
     ]
   ],
   "55be5bf2ac6ed38e": [["first"], " und ", ["second"]],
-  "b3b574a4fc90cc14": [["items"], " und ", ["last"]],
   "645318050ff9cf71": "Gedanke",
   "fa44b4c161a9e427": ["Gedanke (×", ["count"], ")"],
   "db156f54150910d9": [
@@ -8377,6 +8393,8 @@
   "455a49ba1fb24aef": "Neues Terminal",
   "cbbd08753f9cc234": ["Terminal schließen (", ["shortcut"], ")"],
   "c058cbab7f260701": "Terminal schließen",
+  "f438fadd0a448d3c": ["Terminal ausblenden (", ["shortcut"], ")"],
+  "e78f574e0e98f656": "Terminal ausblenden",
   "9b1326a11cfe3308": "Noch keine Terminal-Sitzungen für diesen Thread.",
   "f49a87f1d9610d58": "Läuft, wenn ein Worktree-Thread startet und wenn sein Ordner wiederhergestellt wird",
   "98afc858aabb8604": "Läuft, wenn der Worktree eines Threads entfernt wird",
@@ -9363,7 +9381,8 @@
   "d3287679a6193a80": "Läuft",
   "2188eee8f81b0f51": "Subagent öffnen",
   "b90e87f4b7125237": "Details",
-  "16dc67f5429d8bae": "Hintergrundarbeit",
+  "d95c0ec500affcbd": "Ausblenden",
+  "a3a757da09429992": "Hintergrundarbeit",
   "cd4d7b3556bc9fdf": "Das eingefügte Bild ist noch nicht vollständig kopiert. Füge es gleich noch einmal ein.",
   "3a630343c380cc91": "Terminal-Ausgabe kann nicht zu einer Antwort auf eine Frage hinzugefügt werden.",
   "f18898795b277134": "Beantworte oder verwirf zuerst die Frage und füge sie dann zum Chat hinzu.",
@@ -11143,6 +11162,7 @@
   "576dfa37e05731fb": "Fork öffnen",
   "1e18736c5a0b0c8f": ["auf ", ["environment"]],
   "173bb3a942561a0e": "Neue Sitzung",
+  "9b34a42783bc7350": [["from"], " ist nicht verfügbar, daher verwendet Get ", ["to"], "."],
   "e068ab7312d3a55a": "Kontextübergabe ausstehend",
   "50f167ba2a9765f4": "Kontextübergabe",
   "37c5c772522019f5": [
@@ -11323,6 +11343,8 @@
   "8adb8d5bf0dd8021": "Rechnerauslastung",
   "65ffeb57c792abf4": "Herkunft und Nebenchats",
   "be81ceabbb653b72": ["Bearbeitet ", ["label"]],
+  "0f8f5455c3cd666f": [["label"], " erstellt"],
+  "e33b2780c2056117": [["label"], " bearbeitet"],
   "42f51f3ddf0d05fa": ["Sucht im Web nach ", ["label"]],
   "d5e49858274cf431": ["Sucht nach ", ["label"]],
   "d68b45e475008816": [["text"], " Mehr im Thread."],
@@ -12312,6 +12334,7 @@
   "56d3f4a265db57b9": "Wird aktualisiert…",
   "17b6d4a362afabc4": "Dateien aktualisieren",
   "3e7ac644de5ef747": "Dateien durchsuchen",
+  "fa7de5b27d4622aa": "In neuem Tab öffnen",
   "c505637f45050dc1": "Vorschau öffnen",
   "9b06e8601b5b3727": "Erwähnung kopieren",
   "b0e67819483ba238": "Erwähnung konnte nicht kopiert werden",
@@ -14934,6 +14957,7 @@
   "7b11edc242a29002": "Im Review",
   "5fdab46eb9ca236f": "Verfasst",
   "bfe64d19a9ab2aa8": "Merge-Bereitschaft",
+  "414c9ade40857df8": "Nummer",
   "b6edb2d330721604": "Wartet auf mich",
   "331f9006b4859f9c": "Neueste angezeigt",
   "982b7558f3bba684": "Älteste angezeigt",
@@ -16930,6 +16954,8 @@
   "7e162f5e585f704e": "Thread: Stoppen",
   "fc6b079f314157b8": "Thread: Vorheriger",
   "1c49865d3474a6fc": "Thread: Nächster",
+  "b81f5fc9003057ee": "Thread: Vorherige Runde",
+  "173fd40dfa216f55": "Thread: Nächste Runde",
   "30d79ff11cedf981": "Thread: Zwischen gelesen und ungelesen wechseln",
   "f3d8f81de0f3f663": "Thread: Erledigen",
   "81af34b9e2bb4ed7": "Thread: Anheften",
@@ -20070,7 +20096,9 @@
   "c8d5543577ecec87": "Anweisungen für Thread-Titel auf Standard zurücksetzen",
   "4a1a459e284d0d3e": "Titel auf wenige Wörter beschränken. Mit dem Hauptthema beginnen.",
   "66029954dc3532cb": "MCP-Server",
-  "c5f83d20a9dc96d6": "MCP-Server gelten für die gesamte Umgebung. Wähle „Alle Projekte“, um sie zu ändern.",
+  "1ed037385c0ab77b": "Server dieses Projekts",
+  "c05d6d0dace18dc4": "Nur Agenten, die in diesem Projekt arbeiten, erhalten diese.",
+  "a9a28873cfcc18bd": "Diese Server gelten für die gesamte Umgebung. Wähle „Alle Projekte“, um sie zu ändern.",
   "87fb3f6be3f8e816": ["Genehmigung für ", ["tool"], " widerrufen"],
   "f0636125267e255b": ["Abmelden fehlgeschlagen: ", ["server"]],
   "7f29049c25857579": ["Abgemeldet von ", ["server"]],
@@ -20100,8 +20128,10 @@
   "56f2dbd498ad43c7": "Konnte ihn nicht erreichen, um eine Anmeldung zu prüfen.",
   "6e26e63dc5feafca": "Nutzt Header",
   "f32721eb9465ffc3": "Nutzt die hier gesetzten Header. Jeder Agent erhält ihn.",
+  "2c61b7165fa9c4bb": "Nutzt die hier gesetzten Header. Jeder Agent in diesem Projekt erhält ihn.",
   "599789f783e8fee1": "Keine Anmeldung",
   "9eac33b5dfe37339": "Braucht keine Anmeldung. Jeder Agent erhält ihn.",
+  "c81395b5770debd2": "Braucht keine Anmeldung. Jeder Agent in diesem Projekt erhält ihn.",
   "df44fd2648fe2216": "Läuft auf diesem Rechner; Agenten starten ihn selbst.",
   "87f474254f5564fe": "In den Einstellungen deaktiviert.",
   "d7bf7c4fdd617190": "MCP-Server werden geprüft …",
@@ -20226,6 +20256,7 @@
     " nicht mehr verwenden; die Datei bleibt auf der Festplatte"
   ],
   "d810ec7c6078968a": [["name"], " löschen"],
+  "929573e3cfc82ae9": "Es kann immer nur ein Modell gleichzeitig heruntergeladen oder geändert werden. Warten Sie, bis der aktuelle Vorgang abgeschlossen ist, und versuchen Sie es dann erneut.",
   "07eef13e9bd59a25": "Wörter hinzufügen, durch Kommas getrennt",
   "79bd76f73cb78738": ["Ein Wort oder eine Phrase zu ", ["label"], " hinzufügen"],
   "77c7740b0f77268b": ["Alias für ", ["term"]],
@@ -22891,6 +22922,89 @@
       }
     ]
   ],
+  "b4ed5e8267765416": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Home-Bildschirm-Widget ", ["count"], "-mal festgelegt"],
+        "other": ["Home-Bildschirm-Widgets ", ["count"], "-mal festgelegt"]
+      }
+    ]
+  ],
+  "47aa325158f38dbc": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Versucht, ein Home-Bildschirm-Widget ", ["count"], "-mal festzulegen"],
+        "other": ["Versucht, Home-Bildschirm-Widgets ", ["count"], "-mal festzulegen"]
+      }
+    ]
+  ],
+  "b987a78de71290c0": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Home-Bildschirm-Widgets ", ["count"], "-mal aufgelistet"],
+        "other": ["Home-Bildschirm-Widgets ", ["count"], "-mal aufgelistet"]
+      }
+    ]
+  ],
+  "a08fea400d088350": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Versucht, Home-Bildschirm-Widgets ", ["count"], "-mal aufzulisten"],
+        "other": ["Versucht, Home-Bildschirm-Widgets ", ["count"], "-mal aufzulisten"]
+      }
+    ]
+  ],
+  "08021c171417a26b": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Home-Bildschirm-Widget ", ["count"], "-mal gelöscht"],
+        "other": ["Home-Bildschirm-Widgets ", ["count"], "-mal gelöscht"]
+      }
+    ]
+  ],
+  "e80093ecda79faa5": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Versucht, ein Home-Bildschirm-Widget ", ["count"], "-mal zu löschen"],
+        "other": ["Versucht, Home-Bildschirm-Widgets ", ["count"], "-mal zu löschen"]
+      }
+    ]
+  ],
+  "c9dfe145a351c5d0": "Home-Bildschirm-Widget",
+  "a0a40e4f3b7652dd": [["label"], ": Einträge"],
+  "6bfbb7478e35f0f6": "Wörterbuch",
+  "08af79b31299d04c": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    {
+      "t": "span",
+      "i": 2,
+      "c": [
+        " über ",
+        {
+          "i": 3,
+          "v": "v"
+        }
+      ]
+    }
+  ],
+  "1d39176684bf17b3": "Die Skill-Anweisungen konnten nicht eingefügt werden. Wähle eine vollständige, lesbare lokale Skill-Datei.",
+  "215ec8bfe5df602c": "Die Skill-Anweisungen werden noch in diese Nachricht eingefügt.",
+  "3f03e263cdc77407": "Sende erneut, sobald sie im Entwurf erscheinen.",
   "5794fbdca1b97157": "Check Postman import",
   "31c45287a19baeed": "Compare folders, methods and query names in Postman and Bruno JSON exports.",
   "7e015068629f8e7f": "Compare environments",
@@ -22907,7 +23021,7 @@
   "51c698e6360754a1": "Rank sharpness",
   "dd1ae92180372211": "See which near-duplicate has the clearest detail before choosing what to keep.",
   "cbd2924f7f182f81": "Compare details",
-  "dc6ccb3572f880d4": "Zoom into the same face in two photos at once and pick the better expression.",
+  "32d93bfc32992e55": "Zwei Fotos gemeinsam zoomen und verschieben, um dieselbe Stelle nebeneinander zu vergleichen.",
   "ed40a5f52e696c34": "Copy join",
   "56a682b65b9943bd": "Copy the shortest SQL join between two tables.",
   "3059cb55352f51f8": "Find unindexed keys",
@@ -22919,15 +23033,15 @@
   "d54f6b75efdacdf9": "Preview rename",
   "cd87cc69cf83d8b4": "See every affected line before renaming a node ID.",
   "e81656a9536ca056": "Number edges",
-  "59dc16f8d47877d6": "See linkStyle numbers and jump from an edge to its code.",
+  "3eb89b252e45d8cf": "Klicke auf die Zahl neben einem Flussdiagrammpfeil, um direkt zu seiner Codezeile zu springen.",
   "be47c748237df10d": "Compare answers",
   "120d10fc7f44e4bd": "See which words or lines changed between two replies to the same prompt.",
   "e1df800d7f20cf8a": "Collect code",
   "f8dfce87c6871461": "Download every code block in a reply as one Markdown file, in order.",
   "217d5bcd03522a2b": "Check before sending",
-  "56f94c85c4d8d253": "Spot a risky action in your prompt before it runs.",
+  "0e70ac7589d1cc34": "Prüfe Warnungen vor riskanten Befehlen in deinem Prompt, bevor du ihn absendest.",
   "27799ddb7863d2eb": "Copy a handoff",
-  "548135d4a71b3593": "Take a clean summary of this session into another workspace.",
+  "82891cf4859e564b": "Kopiere Auszüge aus deiner ersten Anfrage und den neuesten Nachrichten in eine bearbeitbare Übergabe.",
   "21234d0aabcd5249": "Route comments",
   "ec79bae38d13ac68": "Turn a // @Claude or // @ChatGPT review note into a targeted edit you can inspect before applying.",
   "5bb43f78d1fa0d2d": "Ask about selected code",
@@ -22955,19 +23069,21 @@
   "fb0fe7a27f4ff94e": "Find elements that push a local page past the edge of the viewport.",
   "6e27cae977f65b66": "Quick Dev Server Presets",
   "15b291c15cac7637": "Fill common localhost ports (Vite, Next.js, Astro, Storybook) in one click without scanning.",
-  "81c2d909c6c64f24": "Quick Story Jump",
   "6d39d3c31e352bcd": "Jump straight to any story from your local Storybook index directly from the top bar.",
   "45358a92926bea59": "Check whether a story spills past the selected width.",
+  "81c2d909c6c64f24": "Quick Story Jump",
+  "6e2783247b827a5c": "Wähle eine beliebige Story in der oberen Leiste, um sie in deinem lokalen Storybook zu öffnen.",
+  "2c8c2d92f9a1582d": "Prüfe, ob eine Story auf Mobilgeräten, Tablets und Bildschirmen in voller Breite passt.",
   "6f8e965cec44872e": "Select matching paint",
-  "bac5b195d0870438": "Select unlocked visible shapes with the same solid fill or stroke without touching gradients or inherited styles.",
+  "baaf2400d2a79067": "Wähle sichtbare, entsperrte Formen mit derselben Füll- oder Konturfarbe aus.",
   "ca1c64de5c5d98e6": "Merge shades",
   "922399674234f147": "Preview similar fills on the canvas, then merge them in one undoable step.",
   "32a538a282f7b066": "Trace branch",
   "10f6d397609bca43": "Right-click any rendered node to dim unreachable nodes without rewriting your DOT source. Press Escape to clear.",
   "adc68b7b9be8ecf4": "Shortest route",
-  "c261d30042487456": "Right-click a start node and pick a destination to highlight the fewest directed edges between them. Press Escape to clear.",
+  "36b4f3f40f6cd5f4": "Klicke mit der rechten Maustaste auf einen Startknoten, klicke auf ein Ziel und sieh den Pfad mit den wenigsten Kanten hervorgehoben.",
   "f498980f2a6c7b9c": "Create patch",
-  "0ca683ca34fa8ebd": "Open Tools to generate and export an RFC 6902 JSON Patch edit list against pasted JSON.",
+  "cf4cb498d387f9f5": "Vergleiche zwei Versionen deines JSON und kopiere oder lade die Änderungen als Patch herunter.",
   "e07700886547edc1": "Find outliers",
   "f21d7ca391964671": "Right-click an array to jump to objects with missing keys or inconsistent value types. Press Escape to clear.",
   "a26c1652bfa55736": "Copy chapters",
@@ -24197,6 +24313,7 @@
   "6e2b3750ca03b177": "Use app",
   "4e415ad9585a5a29": ["Connect AI to finish installing ", ["name"]],
   "3ab4f5b45417d755": "Local storage is unavailable or full.",
+  "3e840bcd8ef3d302": [["model"], " ist nicht verfügbar."],
   "5fd3e9d8430ef53c": "Queued",
   "e1a6035767206e65": ["Cancel ", ["name"]],
   "16f4d1aa274c8f95": [["app"], " did not start."],
@@ -24541,6 +24658,7 @@
   "beea886790d863ab": "List shapes whose edges land between whole pixels at your export scale before you export.",
   "98b32f1262643d5f": "Highlight sharp edges to check focus.",
   "33bb79025f93a20a": "Flip between two shots at the exact same pan and zoom so small focus and exposure shifts stand out.",
+  "bc694fe68e6da17c": "Ein anthrazitfarbenes Design mit abgerundeten schwebenden Bedienfeldern, schmaler Werkzeugleiste und pinken Akzenten. Du kannst jederzeit zu Charcoal zurückwechseln.",
   "a31ecc7c1694d053": "Test a solid in all six axis orientations against your printer volume and edge clearance.",
   "947d0449c89fc393": "Compare rectangular billet and round bar stock, allowance, volume removed, and yield per solid.",
   "8dd1eeba42bd1611": "Compare opposite edges of a composed channel against nearby gradients and mark the worst wrap seams.",
@@ -24556,9 +24674,7 @@
   "4cb3a4ea37ec331a": "Bring an SRT file onto the timeline as editable captions.",
   "68c33a10a09002e4": "Correct a name or phrase across captions without changing their timing.",
   "6bc335ad95c6cb2a": "Compare a set of photos and save the finished JPEGs together.",
-  "f33bec29ad5cf229": "Drag a crop around the face you want to keep and compare both encoders on that exact image.",
   "44d76e269e8f48ed": "Put a transparent logo on the exact brand color before exporting a JPEG.",
-  "6dcdcdde49bf8f32": "Fit a JPEG under 200 KB without guessing at the quality slider.",
   "974f05c260537637": "Pick a recipe for web images, avatars or social posts, then fine-tune the quality.",
   "c72318fb014c3811": "Pin up to three tasks in Today and fold the rest away without hiding urgent work.",
   "f26611c369c18b1c": "Move missed plans together without changing deadlines.",
@@ -24632,12 +24748,17 @@
   "97a13e1257a87cbf": "Close duplicate and idle tabs in one pass and restore them later.",
   "67a0f97f5d6d7317": "Send a research tab away until tomorrow morning and have it reopen in its workspace.",
   "fd6b6e86317a7a47": "Scroll two versions of a document together in split view.",
+  "56f94c85c4d8d253": "Spot a risky action in your prompt before it runs.",
+  "548135d4a71b3593": "Take a clean summary of this session into another workspace.",
   "4e81af875045d242": "Search a site within a date range from your keyboard.",
   "eafc6ddfb4d738d9": "Check the sources and wording before sharing a question.",
   "08c1ce2aea314335": "Step through parallel 5ths and octaves between two parts using native selection.",
   "854a4fa9f07eac18": "Jump to part page breaks with too little rest to turn the page.",
   "46e0b96e3a0c3019": "Label the pops and thumps in a voice recording so you can fix each one.",
   "372f03e27cfc31a3": "Soften harsh S and SH sounds in a voice recording.",
+  "bac5b195d0870438": "Select unlocked visible shapes with the same solid fill or stroke without touching gradients or inherited styles.",
+  "c261d30042487456": "Right-click a start node and pick a destination to highlight the fewest directed edges between them. Press Escape to clear.",
+  "0ca683ca34fa8ebd": "Open Tools to generate and export an RFC 6902 JSON Patch edit list against pasted JSON.",
   "e5430252cb838b08": "View chat",
   "434e56cd74e98446": "Pause",
   "201d23b39a70d0df": "Resume",
@@ -24780,7 +24901,7 @@
   "5b97f9cb6373f0c1": "Check fringes",
   "72599d5cde3e029f": "Inspect translucent mask edges on dark and light matte previews to spot halo fringes.",
   "a2798b06a2f28157": "Darkroom Layout",
-  "ebb1505bf01ea2b4": "Edge-to-edge canvas under a compact dark header, translucent info bar, floating frosted Layers and Color Adjustments cards, and a separate far-right tool rail.",
+  "e9c3bb92ec2750dc": "Randlose Arbeitsfläche unter einer kompakten dunklen Kopfzeile, schwebende mattierte Karten für Ebenen und Farbanpassungen und eine separate Werkzeugleiste ganz rechts.",
   "b2d5ee9e72925645": "Masked adjustment",
   "5ff2e56bc9059786": "Crop board",
   "70254d0b5fc75c2d": "Compare scanned text",
@@ -24815,6 +24936,7 @@
   "b03be5a8576f5a0a": "Flag fractional edges",
   "7e3a3b817973e7a8": "Focus peaking",
   "f4bf75c1bc1b4f73": "Blink compare",
+  "d0bd58f0196116a8": "Darkroom-Design",
   "bb76e2983e293dcc": "Check bed fit",
   "f23c423c2efce65d": "Compare blanks",
   "c41e1c1c08f615ac": "Check seams",
@@ -25267,6 +25389,7 @@
   "ecba888d57fda8cb": "Diese Mod hat sich geändert, seit du Apps & Mods geöffnet hast. Öffne Apps & Mods erneut und versuche es noch einmal.",
   "6307641381e6fcd9": "This update would delete a file. Your current version was kept.",
   "8a3c00567aeb08f4": "This mod overlaps another one you installed. Retry to have an agent combine them.",
+  "001f46f101d0447c": "Es ist unklar, welche Zeilen der Mod hinzugefügt hat und welche von dir stammen. Deshalb wurde nichts geändert. Wenn ein anderer Mod diese Zeilen ändert, entferne zuerst diesen Mod und versuche es erneut. Mache andernfalls deine Änderungen an dieser Stelle rückgängig oder bitte im Chat um Hilfe.",
   "4425b2cdec63baa2": "This change could not be made safely reversible, so it was not installed.",
   "e7cd8f9fdd3ed5b4": "Your edits changed while this installed. Nothing was overwritten.",
   "d5adbf310bcd878b": "Your unsaved changes are in the way. Save or discard them, then try again.",
@@ -25516,7 +25639,7 @@
   "f462a4b0820ac1be": "TextureCraft is an open-source alternative to Substance Painter for painting 3D models, game props and digital sets. Paint directly onto meshes in layers with physically based surface controls, geometry masks and texture baking locally on your Mac.",
   "254d7eab0ae1f569": "MaterialCraft is an open-source alternative to Substance Designer for authoring procedural materials like wood, stone, fabric and metal. Build node graphs with live 3D lighting previews locally on your Mac, then tweak parameters to generate endless variations and texture maps.",
   "379fba9ac872d477": "SolidCraft is an open-source alternative to SolidWorks and Fusion for parametric 3D mechanical design and physical parts. Turn constrained sketches into editable solids locally on your Mac, with full feature history so changing one dimension updates every dependent feature.",
-  "e033ddbeae9dc7c9": "NoteCraft is an open-source alternative to OneNote for keeping freeform notes, sketches and reference files together. Mix typed text, drawings and PDFs on any page while storing every notebook in ordinary folders on your Mac.",
+  "cf78929ebe49b44d": "NoteCraft is an open-source alternative to OneNote for keeping freeform notes, sketches and reference files together. Mix typed text, drawings and PDFs on any page.",
   "3bc5df507c0e94bb": "MailCraft is an open-source alternative to Outlook that unites email, calendar, contacts and tasks in one desktop window. Triage messages with a classic three-pane layout, inbox rules and fast search while keeping appointments and follow-ups in view.",
   "b92f4320de05e63d": "AniCraft is an open-source alternative to Adobe Animate for 2D cartoons, character animation and motion graphics. Draw vector artwork on a layered timeline locally on your Mac, combining frame-by-frame onion skinning with smooth keyframe tweening and motion guides.",
   "b24214f9f0e171ac": "FontCraft is a local font manager for organizing typefaces across brands, publications and digital products. Bring your font folders into one visual library on your Mac to compare families side by side, inspect character coverage and curate project shortlists.",
@@ -25638,6 +25761,7 @@
   "da4e510187c28270": "Storybook connects directly to your running local Storybook server inside an isolated workspace tab, keeping your component stories, interactive controls and starter CSF3 examples right beside your coding agents. It verifies only the exact localhost URL you enter and never scans ports or executes project scripts automatically.",
   "d9181c21a3a53ea5": "Switch between phone, tablet and full width. Check the local page for sideways overflow and see which elements extend past the edge.",
   "dc8e522c1913077c": "Speed up local web debugging with one-click localhost port presets for Vite (:5173), Next.js (:3000), Astro (:4321) and Storybook (:6006) right on the Chrome DevTools Connect screen. Clicking a chip fills the URL field without scanning ports or probing background servers.",
+  "dc6ccb3572f880d4": "Zoom into the same face in two photos at once and pick the better expression.",
   "477c371128e49c4c": "Add a Quick Story Jump selector directly to the connected Storybook top bar, populated from your local Storybook's /index.json or /stories.json manifest. Switch between component stories in one click while keeping all navigation strictly locked to your localhost origin.",
   "3bc28778359a6f79": "Choose a phone, tablet or full-width view and check the story for sideways overflow.",
   "aa156379d4eeb205": "Analyze two selected monophonic parts at shared note attacks to spot parallel 5ths, parallel octaves and parallel unisons without writing colors or text into your score. Open Plugins > Find parallels to step through each suspect pair with Previous and Next using MuseScore's native note selection. Turn it off anytime to remove the QML plugin cleanly.",
@@ -25811,7 +25935,7 @@
   "e8c4c185aa62c9d8": "Freeform pages combining typed text, handwriting and sketches",
   "321d5eaa1df0c855": "Embedded images, PDFs and file attachments alongside notes",
   "67bca8743f9253a7": "Sectioned notebooks organized by subject, client or project",
-  "0bcf598f1ae7b7f8": "Plain local folder storage for easy backup and sync",
+  "3a35b06be538f04e": "Search across every page in your notebooks",
   "1b7c16eb23844224": "Classic folder list, message list and reading pane layout",
   "e62c279c0b85b801": "Fast mailbox search by sender, date or attachment",
   "5eedebb2a8437a90": "Categories, flags and automated rules for inbox organization",
@@ -26836,89 +26960,7 @@
   "a68b0a279e521762": "Loading voice settings…",
   "05121e11e921087c": "Sign in to a Voice workspace to change settings.",
   "cf8cde4493404d55": "Voice setup",
-  "4e3942af3dfcf2dc": "Minikarte mit Systemaudio synchronisieren",
-  "73b77a70fe8f8de2": "Die sichtbare Minikarte reagiert automatisch auf alle Töne dieses Geräts, einschließlich Anrufen und Hinweisen. Zum Start ist Bildschirmzugriff erforderlich. Die Videoaufnahme stoppt sofort. Audio bleibt auf diesem Gerät und wird nie gespeichert.",
-  "823d3d690f50920d": "Die Synchronisierung mit Systemaudio konnte nicht gestartet werden. Überprüfe die Zugriffsrechte für Bildschirm und Systemaudio.",
-  "414c9ade40857df8": "Nummer",
-  "b4ed5e8267765416": [
-    [
-      "count",
-      "plural",
-      {
-        "one": ["Home-Bildschirm-Widget ", ["count"], "-mal festgelegt"],
-        "other": ["Home-Bildschirm-Widgets ", ["count"], "-mal festgelegt"]
-      }
-    ]
-  ],
-  "47aa325158f38dbc": [
-    [
-      "count",
-      "plural",
-      {
-        "one": ["Versucht, ein Home-Bildschirm-Widget ", ["count"], "-mal festzulegen"],
-        "other": ["Versucht, Home-Bildschirm-Widgets ", ["count"], "-mal festzulegen"]
-      }
-    ]
-  ],
-  "b987a78de71290c0": [
-    [
-      "count",
-      "plural",
-      {
-        "one": ["Home-Bildschirm-Widgets ", ["count"], "-mal aufgelistet"],
-        "other": ["Home-Bildschirm-Widgets ", ["count"], "-mal aufgelistet"]
-      }
-    ]
-  ],
-  "a08fea400d088350": [
-    [
-      "count",
-      "plural",
-      {
-        "one": ["Versucht, Home-Bildschirm-Widgets ", ["count"], "-mal aufzulisten"],
-        "other": ["Versucht, Home-Bildschirm-Widgets ", ["count"], "-mal aufzulisten"]
-      }
-    ]
-  ],
-  "08021c171417a26b": [
-    [
-      "count",
-      "plural",
-      {
-        "one": ["Home-Bildschirm-Widget ", ["count"], "-mal gelöscht"],
-        "other": ["Home-Bildschirm-Widgets ", ["count"], "-mal gelöscht"]
-      }
-    ]
-  ],
-  "e80093ecda79faa5": [
-    [
-      "count",
-      "plural",
-      {
-        "one": ["Versucht, ein Home-Bildschirm-Widget ", ["count"], "-mal zu löschen"],
-        "other": ["Versucht, Home-Bildschirm-Widgets ", ["count"], "-mal zu löschen"]
-      }
-    ]
-  ],
-  "c9dfe145a351c5d0": "Home-Bildschirm-Widget",
   "3faaa93e1d0f1944": "Home Screen widgets aren't supported on this platform. The next version of the Agent-Native phone app can add this widget.",
-  "a0a40e4f3b7652dd": [["label"], ": Einträge"],
-  "6bfbb7478e35f0f6": "Wörterbuch",
-  "08af79b31299d04c": [
-    {
-      "i": 1,
-      "v": "v"
-    },
-    {
-      "t": "span",
-      "i": 2,
-      "c": [
-        " über ",
-        {
-          "i": 3,
-          "v": "v"
-        }
-      ]
-    }
-  ]
+  "9ac896a5565fa8d9": "Tragen Sie die Localhost-Adresse für Vite, Next.js, Astro oder Storybook mit einem Klick ein. Ihre Ports werden nicht gescannt.",
+  "35c494ce59241844": "Passen Sie ein JPEG an eine Größengrenze an, zum Beispiel 50 KB, ohne am Qualitätsregler zu raten."
 }

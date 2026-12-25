@@ -38,6 +38,12 @@
   "84da4a267b180590": "이 폴더에 웹 앱을 빌드하세요. index.html이 생기면 창이 다시 로드됩니다.",
   "248cca9d2ff58753": "사용자 지정 프런트엔드를 사용할 수 없음",
   "54aa046892677e0e": "Try again",
+  "137319ec905a8959": [
+    "Agent-Native ",
+    ["version"],
+    " 버전을 사용할 수 있지만, 이 복사본은 자동으로 설치할 수 없습니다."
+  ],
+  "4ce854c0a6f7805e": "업데이트를 시작할 수 없었습니다.",
   "986a47a9a75b3176": "기본 제공 프런트엔드 사용",
   "90ccaf218f2b1927": "화면 기록 설정",
   "bec9cd92b8557fb9": "손쉬운 사용 설정",
@@ -304,5 +310,6 @@
   "7d0dfd2df25e9940": ["Stop matching the launcher theme in ", ["name"], "?"],
   "b41b84f6ecb9f9f4": ["Undo the last connector theme change in ", ["name"], "?"],
   "47e42d183b693f86": "Allow once",
-  "73b20759b4476933": "A local process requested this change through the Claude Desktop connector."
+  "73b20759b4476933": "A local process requested this change through the Claude Desktop connector.",
+  "d77c43c169931811": "이 앱은 아직 Agent-Native에서 이 파일을 저장할 수 없습니다."
 }

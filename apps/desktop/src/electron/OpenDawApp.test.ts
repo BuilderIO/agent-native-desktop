@@ -26,6 +26,7 @@ vi.mock("electron", () => ({
         if (index >= 0) this.contentView.children.splice(index, 1);
       }),
     };
+    on = vi.fn();
     isDestroyed = () => false;
     getContentBounds = () => ({ x: 0, y: 0, width: 1280, height: 800 });
     destroy = destroyWindow;

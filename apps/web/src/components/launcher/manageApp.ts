@@ -8,7 +8,11 @@ import {
 import { msg } from "gt-react";
 import { m } from "~/i18n/messages";
 import { readThreadShells } from "~/state/entities";
-import { resolveDesktopUpdateButtonAction } from "../desktopUpdate.logic";
+import {
+  getDesktopUpdateReleaseHistoryUrl,
+  hasDesktopUpdateOffer,
+  resolveDesktopUpdateButtonAction,
+} from "../desktopUpdate.logic";
 import {
   confirmInstallWhileWorking,
   downloadLocalUpdate,
@@ -341,13 +345,16 @@ async function desktop({ action }: Request): Promise<Result> {
   const read = async (checkedState?: Awaited<ReturnType<typeof bridge.getUpdateState>>) => {
     const state = checkedState ?? (await bridge.getUpdateState());
     const snapshot = describe(state);
-    const message = !state.enabled
-      ? (state.message ?? say.desktopOff)
-      : snapshot.updateReady
-        ? `Desktop ${state.downloadedVersion} is downloaded and ready (updateReady). Use action update to restart into it.`
-        : snapshot.updateAvailable
-          ? `Desktop ${state.availableVersion} is available. Use action update to download and install it.`
-          : say.desktopCurrent;
+    const message =
+      state.status === "manual" && state.availableVersion
+        ? `Desktop ${state.availableVersion} is available, but this copy can't install updates itself. Download it from ${getDesktopUpdateReleaseHistoryUrl()}.`
+        : !state.enabled
+          ? (state.message ?? say.desktopOff)
+          : snapshot.updateReady
+            ? `Desktop ${state.downloadedVersion} is downloaded and ready (updateReady). Use action update to restart into it.`
+            : snapshot.updateAvailable
+              ? `Desktop ${state.availableVersion} is available. Use action update to download and install it.`
+              : say.desktopCurrent;
     return { state, snapshot, message };
   };
   const check = action === "check" ? await bridge.checkForUpdate() : undefined;
@@ -359,7 +366,10 @@ async function desktop({ action }: Request): Promise<Result> {
       message: current.state.message || say.desktopCheckFailed,
     };
   }
-  if ((check && !check.checked) || (action === "status" && current.state.status === "checking")) {
+  if (
+    (check && !check.checked && !hasDesktopUpdateOffer(check.state)) ||
+    (action === "status" && current.state.status === "checking")
+  ) {
     return {
       status: current.state.enabled ? "busy" : "unavailable",
       ...current.snapshot,
@@ -368,7 +378,12 @@ async function desktop({ action }: Request): Promise<Result> {
   }
   if (action === "status" || action === "check" || !current.state.enabled)
     return {
-      status: current.state.enabled ? "ok" : "unavailable",
+      // A manual install can be read (version and downloads page are known); only installing is refused.
+      status:
+        current.state.enabled ||
+        (current.state.status === "manual" && (action === "status" || action === "check"))
+          ? "ok"
+          : "unavailable",
       ...current.snapshot,
       message: current.message,
     };

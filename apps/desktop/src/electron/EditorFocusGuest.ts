@@ -1,27 +1,18 @@
 import { artcraftCatalog } from "@agent-native/shell/artcraftCatalog";
 
-// Serialized into the offline guest. An egui editor calls focus() on its canvas as it starts, and
-// Chromium lets a hidden frame's script take focus from the visible frame. A frame that has no size,
-// is not painted (display, visibility or opacity) or has not yet reported itself shown keeps its
-// focus() calls to itself; a person's later click or key still focuses it.
+// Serialized into the offline guest. Chromium lets even a hidden frame take the keyboard with focus(),
+// so that only works while the frame has it. egui focuses itself once, as it starts; if that was too
+// early, its canvas is focused when the shell or a click hands the frame the keyboard.
 function installFocusGuard() {
   if (window.parent === window) return;
-  let seen = false;
-  const hidden = () => !window.innerWidth || !window.innerHeight || !seen;
   const focus = HTMLElement.prototype.focus;
   HTMLElement.prototype.focus = function (this: HTMLElement, options?: FocusOptions) {
-    if (!hidden()) focus.call(this, options);
+    if (document.hasFocus()) focus.call(this, options);
   };
-  const own = window.focus;
-  window.focus = function () {
-    if (!hidden()) own.call(window);
-  };
-  // Version 2 of the observer also reports a frame that is hidden, transparent or covered.
-  const options = { trackVisibility: true, delay: 100 } as IntersectionObserverInit;
-  new IntersectionObserver((entries) => {
-    const entry = entries[entries.length - 1] as { isIntersecting: boolean; isVisible?: boolean };
-    seen = !!entry?.isIntersecting && !!entry.isVisible;
-  }, options).observe(document.documentElement);
+  window.focus = () => {};
+  window.addEventListener("focus", () => {
+    if (document.activeElement === document.body) document.querySelector("canvas")?.focus();
+  });
 }
 
 const guarded = new Set(["deckcraft", "gridcraft", "pdfcraft"]);

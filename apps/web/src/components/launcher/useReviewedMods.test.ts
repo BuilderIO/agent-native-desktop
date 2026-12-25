@@ -1878,6 +1878,7 @@ it("repeats a failed Roll back instead of the Get whose repair failed before it"
   modJobStore.patch(job.id, (saved) => ({
     ...saved,
     status: "failed",
+    items: saved.items.map((item) => ({ ...item, phase: "failed" })),
     thread: { environmentId: "local", threadId: "repair" },
     repairMessageId: "message",
     repairRequestId: "request",
