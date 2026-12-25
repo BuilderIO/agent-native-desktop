@@ -65,7 +65,6 @@ export const makePhotoFill = Effect.gen(function* () {
     Effect.acquireRelease(
       Effect.sync(() => {
         if (running) return undefined;
-        // oxlint-disable-next-line effecttsgo/abort-controller-in-effect -- Cancel and revoke come from independent requests.
         const job = { id, session, controller: new AbortController() };
         running = job;
         return job;
