@@ -293,10 +293,11 @@ function crossSiteGuestHtml(tag: string) {
 type GuestMessage = {
   channel: "test:guest";
   tag: string;
-  type: "ready" | "focus" | "keydown";
+  type: "ready" | "focus" | "keydown" | "closed";
   key?: string;
   meta?: boolean;
   active?: boolean;
+  id?: number;
 };
 
 it("delivers the first Cmd+O and Cmd+S once across sites on open, after a background reload, and on Reload App", async () => {
@@ -614,6 +615,7 @@ it("returns real Cmd+O focus to FigCraft after closing a unified tab while anoth
       if (document.hasFocus()) document.getElementById("figcraft_canvas")?.focus();
       else focusCanvasOnWindowFocus = true;
       parent.postMessage({ channel: "figcraft:tabs", documents: docs, declined }, "*");
+      parent.postMessage({ channel: "test:guest", tag: "figcraft", type: "closed", id }, "*");
     }
     window.addEventListener("message", (event) => {
       const data = event.data;
@@ -706,6 +708,7 @@ it("returns real Cmd+O focus to FigCraft after closing a unified tab while anoth
     );
 
     // Slow saved close: moving to chat and typing "abc" while closing keeps "def" in chat afterwards.
+    messages.length = 0;
     await userEvent.click(
       screen.container.querySelector<HTMLButtonElement>('[data-close-doc="3"]')!,
     );
@@ -725,10 +728,13 @@ it("returns real Cmd+O focus to FigCraft after closing a unified tab while anoth
     await userEvent.click(composer);
     await userEvent.keyboard("123");
     frame.contentWindow!.postMessage("release-close", "*");
+    await vi.waitFor(() =>
+      expect(messages.some((m) => m.type === "closed" && m.id === 4)).toBe(true),
+    );
     await userEvent.keyboard("456");
     expect(composer.value).toBe("abcdef123456");
     expect(document.activeElement).toBe(composer);
-    expect(messages.filter((m) => m.type === "keydown" && m.key !== "o")).toEqual([]);
+    expect(messages.filter((m) => m.type === "keydown" || m.type === "focus")).toEqual([]);
   } finally {
     cancelGuestFrameFocus();
     window.removeEventListener("message", onMessage);
