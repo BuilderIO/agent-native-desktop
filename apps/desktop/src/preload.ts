@@ -215,7 +215,7 @@ if (process.isMainFrame && process.argv.includes(`--launcher-url=${location.orig
     },
     ensure: (
       id: string,
-      frequency: "weekly" | "daily" | "manual" | "now",
+      frequency: "weekly" | "daily" | "open" | "manual" | "now",
       closedVersion?: string,
     ) => invokeLauncher(IpcChannels.LAUNCHER_ENSURE_CHANNEL, { id, frequency, closedVersion }),
     appOpened: (id: string) =>
