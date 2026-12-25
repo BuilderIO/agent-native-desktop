@@ -6,6 +6,7 @@ import { msg, useGT } from "gt-react";
 import { m } from "~/i18n/messages";
 import { AppGetProgress, viewAppInstall } from "./AppGetProgress";
 import { useGetStage } from "./getProgress";
+import { Button } from "../ui/button";
 import { StoreActionButton } from "./StoreActionButton";
 import { useContext, useRef } from "react";
 import { flushSync } from "react-dom";
@@ -30,8 +31,10 @@ export function AppGet({
   prominent?: boolean;
 }) {
   const gt = useGT();
-  const { getting, cancelEditorGet } = useLibrary();
+  const { getting, cancelEditorGet, installFailures, errorAppId } = useLibrary();
   const pending = busyAppId === app.id || getting.includes(app.id);
+  const cardFailure =
+    !pending && !installed && errorAppId !== app.id ? installFailures.get(app.id) : undefined;
   const progress = useGetStage(app.id);
   const router = useRouter();
   const showSetup = useContext(LauncherSetupContext) === "store";
@@ -79,6 +82,22 @@ export function AppGet({
           : cancelEditorGet.get(app.id)
       }
     />
+  ) : cardFailure ? (
+    <div className="flex shrink-0 flex-wrap items-center gap-2">
+      <Button size="sm-pill" disabled={!!busyAppId} onClick={cardFailure.retry}>
+        {gt`Try again`}
+      </Button>
+      {prominent && cardFailure.fixWithAI ? (
+        <Button
+          size="sm-pill"
+          variant="outline"
+          disabled={!!busyAppId}
+          onClick={cardFailure.fixWithAI}
+        >
+          {gt`Connect AI`}
+        </Button>
+      ) : null}
+    </div>
   ) : (
     <StoreActionButton
       data-store-morph={prominent ? "action" : undefined}
@@ -109,7 +128,7 @@ function getCatalogApp(app: ArtcraftApp, router: AnyRouter, showSetup: boolean, 
   const current = () => router?.state.location === location;
   const install = startCatalogInstall(app.id, current, { router }, repair);
   const setup = showSetup ? showSetupPage(app) : undefined;
-  const failInline = reserveInstallFailure();
+  const failInline = reserveInstallFailure(app.id);
   const result = acquire(app, { current, install });
   if (setup && !("direct" in install)) void viewAppInstall(router, app.id, install.signal);
   void result.then((outcome) => {

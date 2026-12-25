@@ -543,7 +543,9 @@ function Detail({
   readonly back: () => void;
   readonly reviewed: ReviewedMods;
 }) {
-  const { busy, library, tabs } = useLibrary();
+  const { busy, library, tabs, installFailures, errorAppId } = useLibrary();
+  const detailFailure =
+    !library.installed[app.id] && errorAppId !== app.id ? installFailures.get(app.id) : undefined;
   const gt = useGT();
   const resolveMessage = useMessages();
   const tagline = desktopPromoIds.includes(app.id) ? featuredPitch(app.id) : undefined;
@@ -602,6 +604,11 @@ function Detail({
         ) : null}
       </div>
       <RequiresAccount app={app} />
+      {detailFailure ? (
+        <p role="status" className="text-sm text-foreground">
+          {detailFailure.message}
+        </p>
+      ) : null}
       <StoreCapability app={app} importing={!installed && canImportEditor(app)} />
       <AppDetailTabs
         name={app.name}
@@ -741,8 +748,10 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
     busy,
     getting,
     cancelEditorGet,
+    installFailures,
     choosing,
     error,
+    errorAppId,
     active,
     retry,
     fixWithAI,
@@ -1235,11 +1244,17 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
           )
         }
         summary={
-          "appId" in app
-            ? subtitle(app, !!query)
-            : isLocalApp(app)
-              ? app.category
-              : editorTagline(app, resolveMessage)
+          "appId" in app ? (
+            subtitle(app, !!query)
+          ) : isLocalApp(app) ? (
+            app.category
+          ) : errorAppId !== app.id && installFailures.has(app.id) ? (
+            <span role="status" className="text-foreground">
+              {installFailures.get(app.id)?.message}
+            </span>
+          ) : (
+            editorTagline(app, resolveMessage)
+          )
         }
         onSelect={(trigger) => {
           if ("appId" in app) {

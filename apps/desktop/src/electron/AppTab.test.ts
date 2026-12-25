@@ -257,23 +257,26 @@ it("only forwards code drafts from the visible, loaded tab to its current owner"
   expect(draft?.("stale", "inline")).toBe(false);
 });
 
-it("builds failure logs only from safe structured fields and filtered stderr without leaking names or tokens", async () => {
+it("builds failure logs strictly from fixed-form allowlisted fields with zero free text", async () => {
   const { owner } = fixture();
-  const rootCause = Object.assign(
-    new Error(
-      'open secret-quarterly-plan.docx failed with "tok_quoted_999" at https://user:pw@registry.npmjs.org/v1/secret-path-token-777/pkg.tgz?token=secret123 Bearer eyJsecret',
-    ),
-    {
-      code: "EACCES",
-      statusCode: 403,
-      stdout: "private document content that must never be logged",
-    },
-  );
+  const hostile = [
+    "Q4-salaries-2026.csv",
+    "Confidential board memo about acquisition",
+    "/Users/Jane Doe/Documents/budget.csv",
+    "/Users/Jane Doe/a;b;c/notes.txt",
+    '\\"tok_escaped_999\\"',
+    "https://private.internal.corp/v1/secret-path-token-777/pkg.tgz?token=secret123",
+    "Bearer eyJsecret",
+  ].join(" ");
+  const rootCause = Object.assign(new Error(`open failed: ${hostile}`), {
+    code: "EACCES",
+    statusCode: 403,
+    stdout: "private document content that must never be logged",
+  });
   const stderr = [
-    'confidential memo line about secret-quarterly-plan.docx and "tok_quoted_999"',
-    'sandbox-exec: deny(1) file-read-data /Users/alice/Documents/secret-quarterly-plan.docx "tok_quoted_999"',
-    "dyld[99]: Library not loaded: @rpath/libsecret.dylib",
-    "cookie=topsecret123 " + "x".repeat(1200),
+    hostile,
+    'sandbox-exec: deny(1) file-read-data /Users/Jane Doe/a;b;c/Q4-salaries-2026.csv \\"tok_escaped_999\\"',
+    "cookie=topsecret123 " + "x".repeat(400),
   ].join("\n");
   const tagged = appTabStepError("start", rootCause, stderr);
   const app = createAppTab({
@@ -292,52 +295,57 @@ it("builds failure logs only from safe structured fields and filtered stderr wit
   }
   expect(caught).toBeInstanceOf(Error);
   const err = caught as Error;
-  expect(err.message).toBe("Could not start HyperFrames. Check your connection and try again.");
-  expect(err.message).not.toContain("secret-quarterly-plan");
-  expect(err.message).not.toContain("tok_quoted_999");
+  expect(err.message).toBe("Could not start HyperFrames. Try again.");
   expect(err.cause).toBe(tagged);
   expect(errorLog).toHaveBeenCalledOnce();
   const logged = String(errorLog.mock.calls[0]?.[0] ?? "");
-  expect(logged).toContain("[app-tab] hyperframes open failed (step: start):");
-  expect(logged).toContain("code=EACCES");
-  expect(logged).toContain("http=403");
-  expect(logged).toContain("host=registry.npmjs.org");
-  expect(logged).toContain('| stderr: sandbox-exec: deny(1) file-read-data <path> "[redacted]"');
-  expect(logged).toContain("dyld[99]: Library not loaded: <path>");
-  expect(logged).not.toContain("secret-quarterly-plan");
-  expect(logged).not.toContain("tok_quoted_999");
-  expect(logged).not.toContain("secret-path-token-777");
-  expect(logged).not.toContain("confidential memo");
-  expect(logged).not.toContain("/Users/alice");
-  expect(logged).not.toContain("user:pw");
-  expect(logged).not.toContain("secret123");
-  expect(logged).not.toContain("eyJsecret");
-  expect(logged).not.toContain("topsecret123");
-  expect(logged).not.toContain("private document content");
-  expect(logged.length).toBeLessThan(900);
+  const expectedBytes = Buffer.byteLength(stderr, "utf8");
+  expect(logged).toBe(
+    `[app-tab] hyperframes open failed (step: start): error=Error, code=EACCES, http=403, host=other, sandbox=file-read-data, stderrBytes=${expectedBytes}`,
+  );
+  for (const forbidden of [
+    "Q4-salaries-2026.csv",
+    "Confidential",
+    "Jane Doe",
+    "a;b;c",
+    "tok_escaped_999",
+    "private.internal.corp",
+    "secret-path-token-777",
+    "secret123",
+    "eyJsecret",
+    "topsecret123",
+    "private document content",
+  ]) {
+    expect(logged).not.toContain(forbidden);
+  }
 
-  const unrecognized = formatAppTabFailureLog(
+  const unknownFields = formatAppTabFailureLog(
     "hyperframes",
     appTabStepError(
       "node",
-      new Error("unexpected free text secret-quarterly-plan.docx"),
-      "some arbitrary crash text",
+      Object.assign(new Error(hostile), {
+        name: "CustomSecretError",
+        code: "E_NOT_IN_LIST",
+        signal: "SIGKILL",
+      }),
+      hostile,
     ),
   );
-  expect(unrecognized).toBe(
-    "[app-tab] hyperframes open failed (step: node): unrecognized error | stderr: unrecognized output, 25 bytes",
+  expect(unknownFields).toBe(
+    `[app-tab] hyperframes open failed (step: node): error=other, code=other, signal=SIGKILL, host=other, stderrBytes=${Buffer.byteLength(hostile, "utf8")}`,
   );
 });
 
-it("reads execFile stderr on npm failures, scrubs URL paths, and classifies registry errors as download failures", async () => {
+it("reads execFile stderr on npm failures using only structured fields and classifies registry errors as downloads", async () => {
   const { owner } = fixture();
+  const stderr = [
+    "npm ERR! code E403",
+    "npm ERR! 403 Forbidden - GET https://registry.npmjs.org/v1/tok_npm_path_777/hyperframes.tgz",
+    'npm ERR! detail "tok_quoted_npm_888" Q4-salaries-2026.csv',
+  ].join("\n");
   const npmErr = Object.assign(new Error("Command failed: npm ci"), {
     code: 1,
-    stderr: [
-      "npm ERR! code E403",
-      "npm ERR! 403 Forbidden - GET https://registry.npmjs.org/v1/tok_npm_path_777/hyperframes.tgz",
-      'npm ERR! detail "tok_quoted_npm_888" secret-npm-file.docx',
-    ].join("\n"),
+    stderr,
   });
   const app = createAppTab({
     id: "hyperframes",
@@ -352,17 +360,15 @@ it("reads execFile stderr on npm failures, scrubs URL paths, and classifies regi
   );
   expect(errorLog).toHaveBeenCalledOnce();
   const logged = String(errorLog.mock.calls[0]?.[0] ?? "");
-  expect(logged).toContain("[app-tab] hyperframes open failed (step: npm):");
-  expect(logged).toContain("code=E403");
-  expect(logged).toContain("exit=1");
-  expect(logged).toContain("host=registry.npmjs.org");
-  expect(logged).toContain("npm ERR! code E403");
+  expect(logged).toBe(
+    `[app-tab] hyperframes open failed (step: npm): error=Error, code=E403, exit=1, http=403, host=registry.npmjs.org, stderrBytes=${Buffer.byteLength(stderr, "utf8")}`,
+  );
   expect(logged).not.toContain("tok_npm_path_777");
   expect(logged).not.toContain("tok_quoted_npm_888");
-  expect(logged).not.toContain("secret-npm-file");
+  expect(logged).not.toContain("Q4-salaries-2026.csv");
 });
 
-it("reports plain free-space and failed-download messages and walks inner loopback causes", async () => {
+it("reports plain free-space and failed-download messages and keeps local start failures free of connection copy", async () => {
   const { owner } = fixture();
   using _errorLog = vi.spyOn(console, "error").mockImplementation(() => {});
 
@@ -402,7 +408,7 @@ it("reports plain free-space and failed-download messages and walks inner loopba
     "Could not download HyperFrames. Check your connection and try again.",
   );
 
-  // Outer "fetch failed" with loopback address only in inner cause must NOT classify as download.
+  // Outer "fetch failed" with loopback address only in inner cause must NOT say "Check your connection".
   const innerLoopback = Object.assign(new Error("connect ECONNREFUSED 127.0.0.1:53782"), {
     code: "ECONNREFUSED",
     address: "127.0.0.1",
@@ -428,7 +434,7 @@ it("reports plain free-space and failed-download messages and walks inner loopba
     remove: async () => {},
   });
   await expect(loopbackStartApp.open(owner)).rejects.toThrow(
-    "Could not start HyperFrames. Check your connection and try again.",
+    "Could not start HyperFrames. Try again.",
   );
 });
 
@@ -453,10 +459,10 @@ it("gives a second concurrent opener the clean error message and logs once", asy
   expect(r1.status).toBe("rejected");
   expect(r2.status).toBe("rejected");
   expect((r1 as PromiseRejectedResult).reason.message).toBe(
-    "Could not start HyperFrames. Check your connection and try again.",
+    "Could not start HyperFrames. Try again.",
   );
   expect((r2 as PromiseRejectedResult).reason.message).toBe(
-    "Could not start HyperFrames. Check your connection and try again.",
+    "Could not start HyperFrames. Try again.",
   );
   expect(errorLog).toHaveBeenCalledOnce();
 });
@@ -478,7 +484,7 @@ it("does not log cancelled starts as failures while still logging timeouts", asy
   const opening = cancelledApp.open(owner);
   await started.promise;
   await cancelledApp.close();
-  await expect(opening).rejects.toThrow("Could not start HyperFrames");
+  await expect(opening).rejects.toThrow("Could not start HyperFrames. Try again.");
   expect(errorLog).not.toHaveBeenCalled();
 
   const { app: abortedNavApp, owner: navOwner, contents: navContents, ready: navReady } = fixture();
@@ -486,7 +492,9 @@ it("does not log cancelled starts as failures while still logging timeouts", asy
     Object.assign(new Error("aborted"), { code: "ERR_ABORTED" }),
   );
   navReady.resolve();
-  await expect(abortedNavApp.open(navOwner)).rejects.toThrow("Could not start OpenCode");
+  await expect(abortedNavApp.open(navOwner)).rejects.toThrow(
+    "Could not start OpenCode. Try again.",
+  );
   expect(errorLog).not.toHaveBeenCalled();
 
   const timedOutApp = createAppTab({
@@ -496,9 +504,11 @@ it("does not log cancelled starts as failures while still logging timeouts", asy
     },
     remove: async () => {},
   });
-  await expect(timedOutApp.open(owner)).rejects.toThrow("Could not start HyperFrames");
+  await expect(timedOutApp.open(owner)).rejects.toThrow("Could not start HyperFrames. Try again.");
   expect(errorLog).toHaveBeenCalledOnce();
-  expect(String(errorLog.mock.calls[0]?.[0] ?? "")).toContain("reason=TimeoutError");
+  expect(String(errorLog.mock.calls[0]?.[0] ?? "")).toBe(
+    "[app-tab] hyperframes open failed (step: start): error=TimeoutError",
+  );
   void contents;
   void ready;
 });

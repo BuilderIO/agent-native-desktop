@@ -76,8 +76,6 @@ interface AppTabStepMeta {
 }
 
 const MAX_EXEC_STDERR_BYTES = 8_192;
-const MAX_FILTERED_STDERR_LINES = 4;
-const MAX_FILTERED_STDERR_CHARS = 500;
 
 function readErrorStderr(cause: unknown): string | undefined {
   if (!cause || typeof cause !== "object" || !("stderr" in cause)) return undefined;
@@ -131,37 +129,135 @@ export function readAppTabStepMeta(error: unknown): AppTabStepMeta | undefined {
   return undefined;
 }
 
-const KNOWN_SAFE_MESSAGES = new Set([
-  "Studio stopped before opening.",
-  "Unexpected Studio server.",
-  "Unexpected Studio URL.",
-  "Unexpected Studio project.",
-  "Unexpected Studio render server.",
-  "Invalid Studio directory.",
-  "No free Studio port.",
-  "Free 600 MB to install Studio export tools.",
-  "The tool checksum did not match.",
-  "The tool download is too large.",
-  "Could not download Node.js.",
-  "Could not download Node.js 24.",
-  "Could not download Chrome Headless Shell.",
-  "Could not download FFmpeg.",
-  "Could not download pnpm.",
-  "Could not download Git.",
-  "The local app did not finish opening.",
-  "App location changed.",
-  "fetch failed",
+const ALLOWED_STEPS = new Set(["node", "npm", "render server", "export tools", "start"]);
+
+const ALLOWED_ERROR_CLASSES = new Set([
+  "Error",
+  "TypeError",
+  "RangeError",
+  "SyntaxError",
+  "DOMException",
+  "AbortError",
+  "TimeoutError",
 ]);
 
-const KNOWN_STDERR_LINE =
-  /^\s*npm\s+(?:ERR!|error)\s+(?:code|errno|syscall|status|network|E[A-Z0-9_]+|403|404|429|500|502|503|504)\b|\bsandbox(?:-exec)?\b.*\bdeny\b|\bdeny\(\d+\)\s+[a-z0-9_*-]+|\bdeny\s+(?:file-|network-|mach-|process-|sysctl-)[a-z0-9_*-]*|\bdyld(?:\[\d+\])?:|\b(?:ENOSPC|EDQUOT|EACCES|EPERM|EROFS|ENOENT|EEXIST|EISDIR|ENOTDIR|ECONNREFUSED|ECONNRESET|ETIMEDOUT|ENOTFOUND|EAI_AGAIN|EADDRINUSE|EMFILE|ENOMEM|EPIPE|EHOSTUNREACH|ENETUNREACH|ERR_TLS_[A-Z0-9_]+|CERT_[A-Z0-9_]+|UNABLE_TO_VERIFY_LEAF_SIGNATURE|SIGKILL|SIGSEGV|SIGABRT|Killed:\s*9|HTTP\s+[45]\d\d)\b/i;
+const ERROR_CODE_SHAPE = /^(?:E[A-Z0-9_]{2,30}|ERR_[A-Z0-9_]{2,40})$/;
 
-function extractHostnames(text: string): string[] {
+const ALLOWED_ERROR_CODES = new Set([
+  "ENOSPC",
+  "EDQUOT",
+  "EACCES",
+  "EPERM",
+  "EROFS",
+  "ENOENT",
+  "EEXIST",
+  "EISDIR",
+  "ENOTDIR",
+  "ECONNREFUSED",
+  "ECONNRESET",
+  "ETIMEDOUT",
+  "ENOTFOUND",
+  "EAI_AGAIN",
+  "EADDRINUSE",
+  "EMFILE",
+  "ENOMEM",
+  "EPIPE",
+  "EHOSTUNREACH",
+  "ENETUNREACH",
+  "EBUSY",
+  "ENOTEMPTY",
+  "EINVAL",
+  "ESRCH",
+  "E400",
+  "E401",
+  "E403",
+  "E404",
+  "E408",
+  "E429",
+  "E500",
+  "E502",
+  "E503",
+  "E504",
+  "EFETCH",
+  "ERR_ABORTED",
+  "ERR_NAME_NOT_RESOLVED",
+  "ERR_INTERNET_DISCONNECTED",
+  "ERR_NETWORK_CHANGED",
+  "ERR_CONNECTION_TIMED_OUT",
+  "ERR_CONNECTION_RESET",
+  "ERR_CONNECTION_REFUSED",
+  "ERR_TLS_CERT_ALTNAME_INVALID",
+  "ERR_SSL_WRONG_VERSION_NUMBER",
+  "ERR_INVALID_URL",
+]);
+
+const ALLOWED_SIGNALS = new Set([
+  "SIGABRT",
+  "SIGALRM",
+  "SIGBUS",
+  "SIGFPE",
+  "SIGHUP",
+  "SIGILL",
+  "SIGINT",
+  "SIGKILL",
+  "SIGPIPE",
+  "SIGQUIT",
+  "SIGSEGV",
+  "SIGTERM",
+  "SIGTRAP",
+]);
+
+const ALLOWED_DOWNLOAD_HOSTS = new Set([
+  "nodejs.org",
+  "registry.npmjs.org",
+  "storage.googleapis.com",
+  "github.com",
+  "objects.githubusercontent.com",
+  "release-assets.githubusercontent.com",
+  "raw.githubusercontent.com",
+  "127.0.0.1",
+  "localhost",
+]);
+
+const ALLOWED_SANDBOX_OPS = new Set([
+  "file-read-data",
+  "file-read-metadata",
+  "file-read-xattr",
+  "file-write-create",
+  "file-write-data",
+  "file-write-mode",
+  "file-write-owner",
+  "file-write-unlink",
+  "file-write-xattr",
+  "file-ioctl",
+  "file-map-executable",
+  "network-outbound",
+  "network-inbound",
+  "network-bind",
+  "mach-lookup",
+  "mach-register",
+  "process-exec",
+  "process-fork",
+  "sysctl-read",
+  "sysctl-write",
+  "ipc-posix-shm-read-data",
+  "ipc-posix-shm-write-data",
+  "forbidden-sandbox-reinit",
+]);
+
+function normalizeErrorCode(raw: string): string {
+  const upper = raw.toUpperCase();
+  return ERROR_CODE_SHAPE.test(upper) && ALLOWED_ERROR_CODES.has(upper) ? upper : "other";
+}
+
+function extractAllowedHosts(text: string): string[] {
   const hosts: string[] = [];
   for (const match of text.matchAll(/https?:\/\/[^\s"'`)<>]+/gi)) {
     try {
-      const hostname = new URL(match[0]).hostname;
-      if (hostname && !hosts.includes(hostname)) hosts.push(hostname);
+      const hostname = new URL(match[0]).hostname.toLowerCase();
+      if (!hostname) continue;
+      const mapped = ALLOWED_DOWNLOAD_HOSTS.has(hostname) ? hostname : "other";
+      if (!hosts.includes(mapped)) hosts.push(mapped);
     } catch {
       // Ignore malformed URL-like text.
     }
@@ -169,56 +265,36 @@ function extractHostnames(text: string): string[] {
   return hosts;
 }
 
-function scrubStderrLine(line: string): string {
-  return (
-    line
-      .replaceAll(/\p{Cc}/gu, " ")
-      // Replace every quoted string first so tokens, filenames, or document text in quotes never survive.
-      .replaceAll(/"[^"]*"|'[^']*'|`[^`]*`/g, '"[redacted]"')
-      // Replace every URL with hostname only (no userinfo, path, query, or fragment).
-      .replaceAll(/https?:\/\/[^\s,;)<>]+/gi, (raw) => {
-        try {
-          const host = new URL(raw).hostname;
-          return host || "<url>";
-        } catch {
-          return "<url>";
-        }
-      })
-      // Replace filesystem paths (absolute, home-relative, relative, dyld @rpath, or Windows paths).
-      .replaceAll(/(?:~|\.{1,2}|[A-Za-z]:|@[A-Za-z_]+)?(?:\/|\\)[^\s:;,)\]]+/g, "<path>")
-      // Replace standalone filenames with common extensions.
-      .replaceAll(
-        /\b[\w.-]+\.(?:docx?|xlsx?|pptx?|pdf|txt|md|json|ya?ml|png|jpe?g|mp4|mov|eml|mbox|mailcraft|tgz|tar\.gz|zip|key|pem|env|db|sqlite|dylib|so|node|js|mjs|cjs)\b/gi,
-        "<path>",
-      )
-      .replaceAll(/\bBearer\s+[A-Za-z0-9._~+/=-]+/gi, "Bearer [redacted]")
-      .replaceAll(
-        /\b(token|secret|password|passwd|api[_-]?key|authorization|cookie|set-cookie|x-launch)\s*([:=])\s*[^\s,;'"`]+/gi,
-        "$1$2[redacted]",
-      )
-      .replaceAll(/\s+/g, " ")
-      .trim()
-  );
+function extractSandboxOps(stderr: string): string[] {
+  const ops: string[] = [];
+  for (const line of stderr.split(/\r?\n/)) {
+    if (!/\bsandbox(?:-exec)?\b|\bdeny\b/i.test(line)) continue;
+    for (const match of line.matchAll(/\bdeny(?:\(\d+\))?\s+([a-z0-9_-]{3,40})\b/gi)) {
+      const op = match[1]?.toLowerCase();
+      if (op && ALLOWED_SANDBOX_OPS.has(op) && !ops.includes(op)) ops.push(op);
+    }
+    if (/\bforbidden-sandbox-reinit\b/i.test(line) && !ops.includes("forbidden-sandbox-reinit")) {
+      ops.push("forbidden-sandbox-reinit");
+    }
+  }
+  return ops;
 }
 
-function filterKnownStderr(raw: string): string {
-  const totalBytes = Buffer.byteLength(raw, "utf8");
-  const matched: string[] = [];
-  for (const line of raw.split(/\r?\n/)) {
-    if (!KNOWN_STDERR_LINE.test(line)) continue;
-    const scrubbed = scrubStderrLine(line);
-    if (scrubbed && !matched.includes(scrubbed)) matched.push(scrubbed);
-    if (matched.length >= MAX_FILTERED_STDERR_LINES) break;
+function extractHttpStatuses(text: string): number[] {
+  const statuses: number[] = [];
+  for (const match of text.matchAll(
+    /\b(?:HTTP|status(?:\s+code)?)\s*[:/]?\s*([1-5]\d\d)\b|\bnpm\s+(?:ERR!|error)\s+([45]\d\d)\b/gi,
+  )) {
+    const num = Number(match[1] ?? match[2]);
+    if (Number.isInteger(num) && num >= 100 && num <= 599 && !statuses.includes(num)) {
+      statuses.push(num);
+    }
   }
-  if (matched.length === 0) return `unrecognized output, ${totalBytes} bytes`;
-  const joined = matched.join("; ");
-  return joined.length > MAX_FILTERED_STDERR_CHARS
-    ? `${joined.slice(0, MAX_FILTERED_STDERR_CHARS - 1)}…`
-    : joined;
+  return statuses;
 }
 
 interface CauseNode {
-  readonly code?: string | undefined;
+  readonly rawCode?: string | undefined;
   readonly exitCode?: number | undefined;
   readonly signal?: string | undefined;
   readonly httpStatus?: number | undefined;
@@ -238,68 +314,102 @@ function collectCauseChain(cause: unknown): CauseNode[] {
       seen.add(current);
     }
     const obj = typeof current === "object" ? (current as Record<string, unknown>) : undefined;
-    const rawCode = obj?.code;
-    const code =
-      typeof rawCode === "string" && /^[A-Z][A-Z0-9_]{1,40}$/.test(rawCode) ? rawCode : undefined;
-    const rawExit =
-      typeof obj?.exitCode === "number"
+    const rawCodeVal = obj?.code;
+    const rawCode =
+      typeof rawCodeVal === "string" && rawCodeVal.trim() ? rawCodeVal.trim() : undefined;
+    const exitCode =
+      typeof obj?.exitCode === "number" &&
+      Number.isInteger(obj.exitCode) &&
+      obj.exitCode > 0 &&
+      obj.exitCode < 256
         ? obj.exitCode
-        : typeof obj?.status === "number" && obj.status > 0 && obj.status < 256
+        : typeof obj?.status === "number" &&
+            Number.isInteger(obj.status) &&
+            obj.status > 0 &&
+            obj.status < 256
           ? obj.status
-          : typeof rawCode === "number" && Number.isInteger(rawCode) && rawCode > 0 && rawCode < 256
-            ? rawCode
+          : !(current instanceof DOMException) &&
+              typeof rawCodeVal === "number" &&
+              Number.isInteger(rawCodeVal) &&
+              rawCodeVal > 0 &&
+              rawCodeVal < 256
+            ? rawCodeVal
             : undefined;
     const signal =
-      typeof obj?.signal === "string" && /^SIG[A-Z0-9]{1,12}$/.test(obj.signal)
-        ? obj.signal
-        : undefined;
+      typeof obj?.signal === "string" && ALLOWED_SIGNALS.has(obj.signal) ? obj.signal : undefined;
     const message =
       current instanceof Error ? current.message : typeof current === "string" ? current : "";
     const statusFromProp =
-      typeof obj?.statusCode === "number" && obj.statusCode >= 100 && obj.statusCode <= 599
+      typeof obj?.statusCode === "number" &&
+      Number.isInteger(obj.statusCode) &&
+      obj.statusCode >= 100 &&
+      obj.statusCode <= 599
         ? obj.statusCode
-        : typeof obj?.status === "number" && obj.status >= 400 && obj.status <= 599
+        : typeof obj?.status === "number" &&
+            Number.isInteger(obj.status) &&
+            obj.status >= 400 &&
+            obj.status <= 599
           ? obj.status
           : undefined;
-    const statusFromMsg = /\b(?:HTTP|status(?:\s+code)?)\s*[:/]?\s*([45]\d\d)\b/i.exec(
-      message,
-    )?.[1];
-    const httpStatus = statusFromProp ?? (statusFromMsg ? Number(statusFromMsg) : undefined);
+    const httpStatus = statusFromProp ?? extractHttpStatuses(message)[0];
     const name = current instanceof Error ? current.name : undefined;
     const address = typeof obj?.address === "string" ? obj.address : undefined;
     const stderr = readErrorStderr(current);
-    nodes.push({ code, exitCode: rawExit, signal, httpStatus, name, address, message, stderr });
+    nodes.push({ rawCode, exitCode, signal, httpStatus, name, address, message, stderr });
     current = obj && "cause" in obj ? obj.cause : undefined;
   }
   return nodes;
 }
 
+/** Formats a local diagnostic log line strictly from fixed-form allowlisted fields (zero free text). */
 export function formatAppTabFailureLog(appId: string, cause: unknown): string {
   const meta = readAppTabStepMeta(cause);
   const nodes = collectCauseChain(cause);
-  const fields: string[] = [];
-  const pushUnique = (item: string) => {
-    if (!fields.includes(item)) fields.push(item);
-  };
   let rawStderr = meta?.stderr;
+  let errorClass: string | undefined;
+  const codes: string[] = [];
+  const exits: number[] = [];
+  const signals: string[] = [];
+  const https: number[] = [];
+  const hosts: string[] = [];
+  const sandboxOps: string[] = [];
+  const add = <T>(list: T[], value: T) => {
+    if (!list.includes(value)) list.push(value);
+  };
   for (const node of nodes) {
     if (!rawStderr && node.stderr) rawStderr = node.stderr;
-    if (node.code) pushUnique(`code=${node.code}`);
-    if (node.exitCode !== undefined) pushUnique(`exit=${node.exitCode}`);
-    if (node.signal) pushUnique(`signal=${node.signal}`);
-    if (node.httpStatus !== undefined) pushUnique(`http=${node.httpStatus}`);
-    for (const host of extractHostnames(node.message)) pushUnique(`host=${host}`);
-    if (KNOWN_SAFE_MESSAGES.has(node.message)) pushUnique(`reason=${node.message}`);
-    else if (node.name === "TimeoutError") pushUnique("reason=TimeoutError");
+    if (node.name) {
+      const normalized = ALLOWED_ERROR_CLASSES.has(node.name) ? node.name : "other";
+      if (!errorClass || (errorClass === "Error" && normalized !== "Error")) {
+        errorClass = normalized;
+      }
+    }
+    if (node.rawCode) add(codes, normalizeErrorCode(node.rawCode));
+    if (node.exitCode !== undefined) add(exits, node.exitCode);
+    if (node.signal) add(signals, node.signal);
+    if (node.httpStatus !== undefined) add(https, node.httpStatus);
+    for (const host of extractAllowedHosts(node.message)) add(hosts, host);
   }
   if (rawStderr) {
-    for (const npmCode of extractNpmStderrCodes(rawStderr)) pushUnique(`code=${npmCode}`);
-    for (const host of extractHostnames(rawStderr)) pushUnique(`host=${host}`);
+    for (const npmCode of extractNpmStderrCodes(rawStderr)) {
+      add(codes, normalizeErrorCode(npmCode));
+    }
+    for (const status of extractHttpStatuses(rawStderr)) add(https, status);
+    for (const host of extractAllowedHosts(rawStderr)) add(hosts, host);
+    for (const op of extractSandboxOps(rawStderr)) add(sandboxOps, op);
   }
-  const summary = fields.join(", ") || "unrecognized error";
-  const stepPart = meta?.step ? ` (step: ${meta.step})` : "";
-  const stderrPart = rawStderr ? ` | stderr: ${filterKnownStderr(rawStderr)}` : "";
-  return `[app-tab] ${appId} open failed${stepPart}: ${summary}${stderrPart}`;
+  const fields: string[] = [];
+  if (errorClass) fields.push(`error=${errorClass}`);
+  for (const code of codes) fields.push(`code=${code}`);
+  for (const exit of exits) fields.push(`exit=${exit}`);
+  for (const signal of signals) fields.push(`signal=${signal}`);
+  for (const status of https) fields.push(`http=${status}`);
+  for (const host of hosts) fields.push(`host=${host}`);
+  for (const op of sandboxOps) fields.push(`sandbox=${op}`);
+  if (rawStderr) fields.push(`stderrBytes=${Buffer.byteLength(rawStderr, "utf8")}`);
+  const summary = fields.join(", ") || "error=other";
+  const stepPart = meta?.step && ALLOWED_STEPS.has(meta.step) ? ` (step: ${meta.step})` : "";
+  return `[app-tab] ${appId} open failed${stepPart}: ${summary}`;
 }
 
 const DOWNLOAD_CODES = new Set([
@@ -330,10 +440,8 @@ const DOWNLOAD_CODES = new Set([
 function extractNpmStderrCodes(stderr: string | undefined): string[] {
   if (!stderr) return [];
   const codes: string[] = [];
-  for (const match of stderr.matchAll(
-    /\bnpm\s+(?:ERR!|error)\s+code\s+([A-Z][A-Z0-9_]{1,40})\b/gi,
-  )) {
-    const code = match[1]?.toUpperCase();
+  for (const match of stderr.matchAll(/\bnpm\s+(?:ERR!|error)\s+(?:code|errno)\s+([^\s,;]+)/gi)) {
+    const code = match[1]?.trim();
     if (code && !codes.includes(code)) codes.push(code);
   }
   return codes;
@@ -347,8 +455,8 @@ function isLoopbackNode(node: CauseNode): boolean {
     return true;
   }
   if (/\b(?:127\.0\.0\.1|localhost)\b|\[::1\]/i.test(node.message)) return true;
-  for (const host of extractHostnames(node.message)) {
-    if (host === "localhost" || host === "127.0.0.1" || host === "::1" || host === "[::1]") {
+  for (const host of extractAllowedHosts(node.message)) {
+    if (host === "localhost" || host === "127.0.0.1") {
       return true;
     }
   }
@@ -361,11 +469,15 @@ function classifyAppTabFailure(cause: unknown): "space" | "download" | "general"
   const codes: string[] = [];
   let isLocal = meta?.step === "start";
   for (const node of nodes) {
-    if (node.code) codes.push(node.code);
-    for (const npmCode of extractNpmStderrCodes(node.stderr)) codes.push(npmCode);
+    if (node.rawCode) codes.push(normalizeErrorCode(node.rawCode));
+    for (const npmCode of extractNpmStderrCodes(node.stderr)) {
+      codes.push(normalizeErrorCode(npmCode));
+    }
     if (isLoopbackNode(node)) isLocal = true;
   }
-  for (const npmCode of extractNpmStderrCodes(meta?.stderr)) codes.push(npmCode);
+  for (const npmCode of extractNpmStderrCodes(meta?.stderr)) {
+    codes.push(normalizeErrorCode(npmCode));
+  }
 
   // Classify by error code first across the entire cause chain.
   if (codes.some((code) => code === "ENOSPC" || code === "EDQUOT")) return "space";
@@ -374,7 +486,7 @@ function classifyAppTabFailure(cause: unknown): "space" | "download" | "general"
     return "general";
   }
 
-  // Only inspect message text when no error code is present in the chain.
+  // Only inspect known host messages when no error code is present in the chain.
   for (const node of nodes) {
     if (
       /\bfree \d+\s*(?:mb|gb)\b|not enough (?:free )?space|no space left|disk is (?:almost )?full|free up (?:some )?disk space/i.test(
@@ -387,7 +499,7 @@ function classifyAppTabFailure(cause: unknown): "space" | "download" | "general"
   if (!isLocal) {
     for (const node of nodes) {
       if (
-        /could not download|tool checksum did not match|tool download is too large|fetch failed|failed to fetch/i.test(
+        /^Could not download |^The tool checksum did not match\.|^The tool download is too large\.|^(?:fetch failed|Failed to fetch)$/.test(
           node.message,
         )
       ) {
@@ -402,7 +514,7 @@ function isCancelledOpen(session: TabSession, cause: unknown): boolean {
   if (session.controller.signal.aborted || session.owner.isDestroyed()) return true;
   const nodes = collectCauseChain(cause);
   if (nodes.some((node) => node.name === "TimeoutError")) return false;
-  return nodes.some((node) => node.name === "AbortError" || node.code === "ERR_ABORTED");
+  return nodes.some((node) => node.name === "AbortError" || node.rawCode === "ERR_ABORTED");
 }
 
 function appTabDisplayName(app: TabApp): string {
@@ -428,17 +540,9 @@ function appTabFailureMessage(app: TabApp, cause: unknown): string {
     return `Not enough free space to install ${label}. Free up disk space and try again.`;
   if (kind === "download")
     return `Could not download ${label}. Check your connection and try again.`;
-  return "name" in app
-    ? `Could not start ${app.name}. Try again.`
-    : app.id === "hyperframes"
-      ? "Could not start HyperFrames. Check your connection and try again."
-      : app.id === "plannotator"
-        ? "Could not start Plannotator. Check your connection and try again."
-        : app.id === "opencode"
-          ? "Could not start OpenCode. Check your connection and try again."
-          : app.id === "drawdb"
-            ? "Could not open drawDB. Check your connection and try again."
-            : "Could not open World Monitor. Check your connection and try again.";
+  if (app.id === "drawdb") return "Could not open drawDB. Try again.";
+  if (app.id === "worldmonitor") return "Could not open World Monitor. Try again.";
+  return `Could not start ${label}. Try again.`;
 }
 
 // These lose unsaved work when they close, and only answer beforeunload with it. Others may shut

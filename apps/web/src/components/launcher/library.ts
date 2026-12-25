@@ -605,6 +605,14 @@ type NewApp =
   | { tag: "Created" | "Opening" | "OpenFailed"; id: string; workspace: string }
   | { tag: "Open"; id: string };
 
+export type InstallFailure = {
+  readonly appId: string;
+  readonly name: string;
+  readonly message: string;
+  readonly retry: () => void;
+  readonly fixWithAI?: (() => void) | undefined;
+};
+
 type Session = {
   appPublication?: "prepare" | { digest: string } | undefined;
   newApp?: NewApp;
@@ -616,6 +624,7 @@ type Session = {
   busy: string | null;
   getting: readonly string[];
   cancelEditorGet: ReadonlyMap<string, () => void>;
+  installFailures: ReadonlyMap<string, InstallFailure>;
   // The app whose Get is only waiting for the user's choice: nothing is running for it.
   choosing: string | null;
   setupPage?:
@@ -627,6 +636,7 @@ type Session = {
       }
     | undefined;
   error: string;
+  errorAppId?: string | undefined;
   retry?: (() => void) | undefined;
   fixWithAI?: (() => void) | undefined;
   // The draft route stays attached when both panels are closed or Mods is open.
@@ -709,6 +719,7 @@ let session: Session = {
   busy: null,
   getting: [],
   cancelEditorGet: new Map(),
+  installFailures: new Map(),
   choosing: null,
   error: "",
   sideChat: false,
@@ -761,9 +772,6 @@ async function reconcileGhosttyInstall() {
 }
 void reconcileGhosttyInstall();
 
-export function librarySnapshot() {
-  return session;
-}
 function snapshot() {
   return session;
 }
@@ -853,7 +861,10 @@ function patch(next: Partial<Session>, options?: { requireSave: true }) {
     next.opening = null;
   }
   if ("error" in next) {
-    if (!next.error) next.retry = undefined;
+    if (!next.error) {
+      next.retry = undefined;
+      next.errorAppId = undefined;
+    }
     next.fixWithAI ??= undefined;
   }
   if ("visit" in next || "active" in next || next.pickerOpen) {
@@ -1155,13 +1166,50 @@ export function setPickerOpen(open: boolean) {
 }
 let inlineFailureOwner = 0;
 
-/** Binds an inline Get's failure banner to the latest active request, like showSetupPage. */
-export function reserveInstallFailure() {
+/**
+ * Binds an inline Get's failure to its app. The latest active Get owns the top Store banner, while
+ * any other app's failure stays recorded on that app so it shows on its card or page with its own
+ * Try again even if the banner belongs to another app or is later dismissed/installed.
+ */
+export function reserveInstallFailure(appId: string) {
   const token = ++inlineFailureOwner;
+  clearInstallFailure(appId);
   return (name: string, retry: () => void, fixWithAI?: () => void, message?: string) => {
-    if (inlineFailureOwner !== token) return;
-    showInstallFailure(name, retry, fixWithAI, message);
+    const resolved =
+      message ??
+      (fixWithAI
+        ? m(msg`Could not install ${{ name }}. Try again.`)
+        : m(msg`Could not download ${{ name }}`));
+    const nextFailures = new Map(session.installFailures);
+    nextFailures.set(appId, { appId, name, message: resolved, retry, fixWithAI });
+    const ownsBanner =
+      inlineFailureOwner === token || !session.error || session.errorAppId === appId;
+    patch({
+      installFailures: nextFailures,
+      ...(ownsBanner && {
+        error: resolved,
+        errorAppId: appId,
+        retry,
+        fixWithAI,
+      }),
+    });
   };
+}
+
+export function clearInstallFailure(appId: string) {
+  const hadFailure = session.installFailures.has(appId);
+  const ownsBanner = session.errorAppId === appId;
+  if (!hadFailure && !ownsBanner) return;
+  let nextFailures: ReadonlyMap<string, InstallFailure> | undefined;
+  if (hadFailure) {
+    const copy = new Map(session.installFailures);
+    copy.delete(appId);
+    nextFailures = copy;
+  }
+  patch({
+    ...(nextFailures && { installFailures: nextFailures }),
+    ...(ownsBanner && { error: "", errorAppId: undefined }),
+  });
 }
 
 export function showInstallFailure(
@@ -1176,12 +1224,20 @@ export function showInstallFailure(
       (fixWithAI
         ? m(msg`Could not install ${{ name }}. Try again.`)
         : m(msg`Could not download ${{ name }}`)),
+    errorAppId: undefined,
     retry,
     fixWithAI,
   });
 }
 export function clearError() {
-  patch({ error: "" });
+  const appId = session.errorAppId;
+  if (appId && session.installFailures.has(appId)) {
+    const nextFailures = new Map(session.installFailures);
+    nextFailures.delete(appId);
+    patch({ error: "", errorAppId: undefined, installFailures: nextFailures });
+    return;
+  }
+  patch({ error: "", errorAppId: undefined });
 }
 // Closing the tab is immediate, but disposal of the guest view is asynchronous.
 // A rapid Open must finish that disposal before entering the host again.
@@ -1624,12 +1680,14 @@ function downloading<T>(id: string, work: Promise<T>) {
 }
 
 function rememberInstall(app: ArtcraftApp, result: Edition) {
+  clearInstallFailure(app.id);
   // A mod can join an ordinary Get. Both paths need a saved parent before enabling it.
   patch({ library: withInstall(app.id, result.version, result.checkedAt) }, { requireSave: true });
 }
 
 // A mod can finish installing its app while a different app is opening.
 export function rememberNativeInstall(id: string, version: string) {
+  clearInstallFailure(id);
   patch({ library: withInstall(id, version, Date.now()) }, { requireSave: true });
 }
 
@@ -2077,10 +2135,23 @@ const INSTALL_DOWNLOAD_CODES = new Set([
   "ERR_NETWORK_CHANGED",
   "ERR_CONNECTION_TIMED_OUT",
   "ERR_CONNECTION_RESET",
+  "ERR_TLS_CERT_ALTNAME_INVALID",
+  "UNABLE_TO_VERIFY_LEAF_SIGNATURE",
+  "CERT_HAS_EXPIRED",
+  "E403",
+  "E404",
+  "E429",
+  "E500",
+  "E502",
+  "E503",
+  "E504",
 ]);
 
-function collectErrorCodes(error: unknown): string[] {
+const INSTALL_DOWNLOAD_STEPS = new Set(["node", "npm", "export tools", "download"]);
+
+function collectErrorMeta(error: unknown): { codes: string[]; steps: string[] } {
   const codes: string[] = [];
+  const steps: string[] = [];
   let current: unknown = error;
   const seen = new Set<unknown>();
   for (let depth = 0; depth < 6 && current && typeof current === "object"; depth++) {
@@ -2088,14 +2159,30 @@ function collectErrorCodes(error: unknown): string[] {
     seen.add(current);
     const code = "code" in current && typeof current.code === "string" ? current.code : undefined;
     if (code) codes.push(code);
+    const step = "step" in current && typeof current.step === "string" ? current.step : undefined;
+    if (step) steps.push(step);
     current = "cause" in current ? (current as { cause?: unknown }).cause : undefined;
   }
-  return codes;
+  return { codes, steps };
+}
+
+function isKnownHostDownloadMessage(detail: string): boolean {
+  const trimmed = detail.trim();
+  return (
+    /^Could not download [^.\n/\\]+\. Check your connection and try again\.$/.test(trimmed) ||
+    /^Could not download (?:Node\.js(?: 24)?|Chrome Headless Shell|FFmpeg|pnpm|Git)\.$/.test(
+      trimmed,
+    ) ||
+    /^Package download failed \(\d{3}\)$/.test(trimmed) ||
+    /^PhotoCraft font download failed$/.test(trimmed) ||
+    /^The Agent Native download (?:failed|is unavailable)\./.test(trimmed) ||
+    /^(?:fetch failed|Failed to fetch)$/.test(trimmed)
+  );
 }
 
 function installIssue(detail: string, error?: unknown): keyof typeof installHints {
-  // Classify by error code first across the cause chain; fall back to text only when no code exists.
-  const codes = collectErrorCodes(error);
+  // Classify by error code first across the cause chain.
+  const { codes, steps } = collectErrorMeta(error);
   if (codes.some((code) => code === "ENOSPC" || code === "EDQUOT")) return "space";
   if (codes.length > 0) {
     if (codes.some((code) => INSTALL_DOWNLOAD_CODES.has(code))) return "download";
@@ -2108,6 +2195,7 @@ function installIssue(detail: string, error?: unknown): keyof typeof installHint
     )
   )
     return "space";
+  if (steps.some((step) => INSTALL_DOWNLOAD_STEPS.has(step))) return "download";
   if (/write permissions|permission denied|blocks installation|conflicting files/i.test(detail))
     return "unknown";
   if (
@@ -2123,7 +2211,9 @@ function installIssue(detail: string, error?: unknown): keyof typeof installHint
   )
     return "dependencies";
   if (/rust nightly|rustup|rust-src|wasm32-unknown-unknown/i.test(detail)) return "rust";
-  if (/download|fetch failed|network|offline/i.test(detail)) return "download";
+  // Download only from a known code, a known download step, or an exact host download message;
+  // never because the word "download" appears in free text or a file path.
+  if (isKnownHostDownloadMessage(detail)) return "download";
   return "unknown";
 }
 

@@ -664,7 +664,7 @@ it("offers Try again before Connect AI on the inline Store notice and retries tw
   }
 });
 
-it("keeps the newer inline Get failure and Try again when an earlier Get fails later", async () => {
+it("keeps B's failure in the top notice while showing A's failure and Try again on A's card, including after B is dismissed", async () => {
   const firstPending = Promise.withResolvers<never>();
   const secondPending = Promise.withResolvers<never>();
   let plannotatorAttempts = 0;
@@ -672,7 +672,8 @@ it("keeps the newer inline Get failure and Try again when an earlier Get fails l
   native.source.mockImplementation(async ({ action, id }) => {
     if (action === "open" && id === "hyperframes") {
       hyperframesAttempts += 1;
-      return firstPending.promise;
+      if (hyperframesAttempts === 1) return firstPending.promise;
+      return { version: "0.10.42" };
     }
     if (action === "open" && id === "plannotator") {
       plannotatorAttempts += 1;
@@ -693,7 +694,7 @@ it("keeps the newer inline Get failure and Try again when an earlier Get fails l
       expect(plannotatorAttempts).toBe(1);
     });
 
-    // B fails first, then A fails later: A must not replace B's message or its Try again.
+    // B fails first, then A fails later: B stays in the top notice while A shows on A's card.
     secondPending.reject(
       new Error("Could not download Plannotator. Check your connection and try again."),
     );
@@ -705,31 +706,56 @@ it("keeps the newer inline Get failure and Try again when an earlier Get fails l
     firstPending.reject(
       new Error("Not enough free space to install HyperFrames. Free up disk space and try again."),
     );
-    // Wait for HyperFrames's Get to finish rejecting and restore its Get button.
-    await expect
-      .element(page.getByRole("button", { name: "Get HyperFrames", exact: true }))
-      .toBeVisible();
-    await expect
-      .element(
-        page.getByText("Could not download Plannotator. Check your connection and try again."),
-      )
-      .toBeVisible();
     await expect
       .element(
         page.getByText(
           "Not enough free space to install HyperFrames. Free up disk space and try again.",
         ),
       )
+      .toBeVisible();
+    // B's message stays in the top notice and dismissing B leaves A's card failure and Try again intact.
+    await expect
+      .element(
+        page.getByText("Could not download Plannotator. Check your connection and try again."),
+      )
+      .toBeVisible();
+    await page.getByRole("button", { name: "Dismiss", exact: true }).click();
+    await expect
+      .element(
+        page.getByText("Could not download Plannotator. Check your connection and try again."),
+      )
       .not.toBeInTheDocument();
+    await expect
+      .element(
+        page.getByText(
+          "Not enough free space to install HyperFrames. Free up disk space and try again.",
+        ),
+      )
+      .toBeVisible();
 
-    await page.getByRole("button", { name: "Try again", exact: true }).first().click();
+    // Even after B succeeds and opens, returning to Store still shows A's failure and Try again on A's card.
+    await page.getByRole("button", { name: "Get Plannotator", exact: true }).click();
     await vi.waitFor(() => expect(plannotatorAttempts).toBe(2));
-    expect(hyperframesAttempts).toBe(1);
+    selectLauncherPage("store");
+    await page.getByRole("tab", { name: "Apps" }).click();
+    await expect
+      .element(
+        page.getByText(
+          "Not enough free space to install HyperFrames. Free up disk space and try again.",
+        ),
+      )
+      .toBeVisible();
+
+    // Retrying A from A's card runs HyperFrames again without re-running Plannotator.
+    await page.getByRole("button", { name: "Try again", exact: true }).first().click();
+    await vi.waitFor(() => expect(hyperframesAttempts).toBe(2));
+    expect(plannotatorAttempts).toBe(2);
   } finally {
     selectLauncherPage("home");
     closeEditor("plannotator");
     closeEditor("hyperframes");
     await removeEditor(editors.find((a) => a.id === "plannotator")!);
+    await removeEditor(editors.find((a) => a.id === "hyperframes")!);
     native.source.mockReset();
     setExploringWithoutAI(false);
   }
