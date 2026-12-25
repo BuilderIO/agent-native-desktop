@@ -22,6 +22,10 @@ import {
   patchMismatch,
 } from "./ReviewedTransaction.ts";
 import {
+  changesBetween,
+  doesOnly,
+} from "../../../../agent-native/upstream/packages/mods/desktop/place.ts";
+import {
   editorSourceById,
   editorSourceSpecs,
   isPnpmEditorSource,
@@ -2613,9 +2617,45 @@ export function createEditorSourceEditions(
       return next;
     }
 
-    // A shared file can contain independent edits. Check both application orders in
-    // the private index and require that removing the mod restores the exact draft.
+    // A reversible merge can still change a copy the person made. Check where it landed.
     async function combineDraft(
+      repo: ReturnType<typeof checkout>,
+      saved: string,
+      draft: string,
+      target: string,
+    ) {
+      const combined = await mergeDraft(repo, saved, draft, target);
+      if (!combined || combined === draft) return combined;
+      const changes = await changesBetween(repo, saved, target, "draft");
+      // A text-only page has no code blocks. Preserve independent insertions when
+      // every original line is still present exactly once and in its original order.
+      for (const change of changes) {
+        if (change.blocks || !change.path.endsWith(".html") || !change.before || !change.after)
+          continue;
+        const lines = async (tree: string) =>
+          (await repo.indexed(["show", tree + ":" + change.path])).split("\n");
+        const before = await lines(saved);
+        const after = await lines(target);
+        if (before.length !== after.length) continue;
+        const current = await lines(draft);
+        if ([before, after, current].some((file) => file.some((line) => /[<>]/.test(line))))
+          continue;
+        const original = new Set(before.filter(Boolean));
+        if (
+          original.size !== before.filter(Boolean).length ||
+          current.filter((line) => original.has(line)).join("\n") !== [...original].join("\n")
+        )
+          continue;
+        change.blocks = before.flatMap((line, i) =>
+          line === after[i] ? [] : [{ before: [line], after: [after[i]!] }],
+        );
+      }
+      return (await doesOnly(repo, draft, combined, changes)) ? combined : undefined;
+    }
+
+    // Check both application orders in the private index and require that removing
+    // the mod restores the exact draft.
+    async function mergeDraft(
       repo: ReturnType<typeof checkout>,
       saved: string,
       draft: string,

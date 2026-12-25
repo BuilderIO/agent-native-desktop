@@ -4183,9 +4183,13 @@ describe.each(["install", "remove", "undo"] as const)("an unsaved draft on %s", 
     Array.from({ length: count }, (_, i) => `export const ${name}${i} = ${i};`);
   const block = (name: string, title: string) => [
     `function ${name}() {`,
-    ...["  open();", "  resize();", "  focus();"],
+    "  open();",
+    "  resize();",
+    "  focus();",
     titleOf(title),
-    ...["  zoom();", "  draw();", "  close();"],
+    "  zoom();",
+    "  draw();",
+    "  close();",
     "}",
   ];
   // The person changed the function the mod is in, so its exact text is no longer there.
