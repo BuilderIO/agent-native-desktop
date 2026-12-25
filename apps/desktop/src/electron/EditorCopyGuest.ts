@@ -145,22 +145,10 @@ function holdBackShortcuts(letters: string[], withShift: boolean) {
   );
 }
 
-// EffectCraft and FilmCraft turn browser copy, cut and paste events back into C/X/V shortcuts on
-// the canvas (running each press twice when keydown also arrives), yet craft_ui swallows those
-// browser clipboard events when a non-canvas panel stop (like Properties after editing a field)
-// keeps keyboard focus. On macOS Desktop, Chromium routes unhandled Cmd+C/X/V through the main
-// process Edit menu before the browser event returns to the page, so the clipboard event can arrive
-// many milliseconds after keydown.
-// Pick one event per key press by browser focus, independent of arrival delay:
-// - Open text field: hold back keydown and let the browser copy, cut or paste event run.
-// - Canvas focus:
-//   - Cmd/Ctrl+C/X: let keydown through and drop its paired browser copy/cut event up to a 1 s cap
-//     (dropping the entry immediately if the editor called preventDefault on keydown).
-//   - Cmd/Ctrl+V (and Shift+V): hold keydown and wait up to 1 s for the paste event. If paste
-//     arrives in time, keep it for external plain text on plain Cmd/Ctrl+V (e.g. SVG from another
-//     app), or suppress paste and resend keydown once for own copies, picture-only/empty clipboards
-//     and Shift+V. Only if nothing arrives after 1 s, resend keydown once on the canvas (nothing in
-//     a text field) and drop the entry.
+// EffectCraft and FilmCraft run clipboard shortcuts from both keydown and browser copy/cut/paste
+// events on the canvas, while craft_ui swallows the browser event when a side panel holds focus.
+// Route by browser focus (field -> browser event; canvas -> keydown, keeping paste for external
+// text). macOS sends the browser event later than the key, so pairing waits up to 1,000 ms for it.
 function dedupeCraftClipboard(state: EditorCopyState) {
   const CLIPBOARD_WAIT_MS = 1000;
   const isTextField = (node: EventTarget | null | undefined) => {
