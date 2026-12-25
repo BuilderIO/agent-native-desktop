@@ -6,6 +6,14 @@ export type { LocalWebMod } from "../../../../agent-native/upstream/packages/mod
 import type { LocalWebId } from "@t3tools/shared/localWebApps";
 import type { LocalWebPythonPackages } from "./LocalWebPython.ts";
 
+// A direct file response from one GET route on this app's private gateway.
+export interface ServerDownload {
+  readonly path: string;
+  readonly extension: string;
+  readonly contentType: string;
+  readonly filename: (query: URLSearchParams) => string | null;
+}
+
 export interface LocalWebRelease {
   readonly url: string;
   readonly bytes: number;
@@ -101,6 +109,13 @@ export interface LocalWebManifest {
   readonly guest?: {
     readonly allowedReadOrigins?: readonly string[];
     readonly blobUrls?: boolean;
+    // Direct downloads from the page, without installing the file picker.
+    readonly downloadFilenames?: readonly string[];
+    readonly allowBlobExport?: (name: string, mimeType: string) => boolean;
+    readonly imageDataExtensions?: readonly ("png" | "jpeg" | "svg")[];
+    readonly serverDownload?: ServerDownload;
+    readonly saveExtensions?: readonly string[];
+    readonly defaultSaveExtension?: string;
   };
   // A fix for the app's own page that is always added. It is not a mod: the person cannot turn it off.
   readonly pageFix?: string;

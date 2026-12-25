@@ -23,7 +23,7 @@ export function openDawExport(input: string, name: string) {
   return (
     url?.protocol === "blob:" &&
     url.origin === openDawOrigin &&
-    /\.(odb|dawproject|wav|flac|mp3|ogg|m4a|mid|midi|zip|webm|mp4)$/i.test(name)
+    /\.(od|odb|dawproject|wav|flac|mp3|ogg|m4a|mid|midi|zip|webm|mp4)$/i.test(name)
   );
 }
 

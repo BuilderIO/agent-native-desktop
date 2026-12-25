@@ -25,6 +25,61 @@ import uvicorn
 uvicorn.run("open_webui.main:app", uds=sys.argv[1], log_level="error", access_log=False, server_header=False)
 `;
 
+const chatExportPrefixes = new Set([
+  "chat-export",
+  "all-chats-export",
+  "playground-chat",
+  // ArchivedChats.svelte uses the translated "archived-chat-export" as its prefix.
+  // Distinct values from the pinned locales, including the English fallback.
+  "archived-chat-export",
+  "Exportación de chats arquivados",
+  "archivierter-chat-export",
+  "archivált csevegés exportálása",
+  "arhiveeritud-vestluste-eksport",
+  "arhivēto-tērzēšanu-eksports",
+  "arkistoitu-keskustelu-vienti",
+  "arkiverad-chatt-export",
+  "arkiveret-chat-eksport",
+  "artxibatutako-txat-esportazioa",
+  "arxivlangan-chat-eksport",
+  "arxivləşdirilmiş-çat-ixracı",
+  "arşivlenmiş-sohbet-aktarımı",
+  "asifeḍ n yidiwenniyen i yettwaḥerzen",
+  "chat-archiviata-esportazione",
+  "ekspor-obrolan-diarsipkan",
+  "eksport-zarchiwizowanych-czatow",
+  "export-archivovanych-chatov",
+  "export-archivovanych-konverzaci",
+  "export-conversatii-arhivate",
+  "exportar chats archivados",
+  "exportar-conversa-arquivada",
+  "exportation de conversation archivée",
+  "exportação de chats arquivados",
+  "gcartlann-comhrá-onnmhairiú",
+  "gearchiveerde-chat-export",
+  "izvezena-arhiva",
+  "izvoz-arhiviranih-razgovora",
+  "pag-export-sa-naarkibong-panaghisgot",
+  "xuất-chat-lưu-trữ",
+  "útflutningur-av-savnað-kjatti",
+  "εξαγωγή-αρχείου-συνομιλίας",
+  "архивланган-чат-экспорт",
+  "експорт-архівованих-чатів",
+  "експорт-на-архивирани-чатове",
+  "экспорт-архивного-чата",
+  "ئارخىپلانغان-سۆھبەت-چىقىرىش",
+  "تصدير المحادثات المؤرشفة",
+  "خروجی-گفتگوی-بایگانی-شده",
+  "আর্কাইভ-করা-চ্যাট-রপ্তানি",
+  "காப்பகப்படுத்தப்பட்ட-அரட்டை-ஏற்றுமதி",
+  "ส่งออกการแชทที่เก็บ",
+  "ཡིག་མཛོད་ཁ་བརྡ་ཕྱིར་གཏོང་།",
+  "დაარქივებული-ჩატის-გატანა",
+  "アーカイブ済みチャットのエクスポート",
+  "导出已归档对话",
+  "보관된 채팅 내보내기",
+]);
+
 // Pinned from the open-webui/open-webui v0.14.0 tag. Open WebUI's license keeps its name and logo
 // in place wherever it is distributed. The runtime is upstream's
 // own slim install: every dependency is hash-locked, nothing needs torch, and no model is bundled.
@@ -62,6 +117,20 @@ export const openWebui: LocalWebManifest = {
       url: `https://files.pythonhosted.org/packages/1c/21/6cbb5c494c6248b6f3b34c5cd293495e1a72252f109742acb5ef65e6137f/open_webui-${version}-py3-none-any.whl`,
       bytes: 112_703_202,
       sha256: "0d00b4a6b5225f84743d2a45f98876fbb882aacdb1e1d51034373e250b53beab",
+    },
+  },
+  guest: {
+    blobUrls: true,
+    saveExtensions: ["txt", "pdf", "png"],
+    downloadFilenames: ["users.csv"],
+    // A chat title never supplies the JSON name. A folder name stays between two fixed parts.
+    // Keep the admin config and other JSON downloads outside the chat allowlist.
+    allowBlobExport(name, mimeType) {
+      if (mimeType !== "application/json") return false;
+      const prefix = /^([^/\\\p{Cc}\p{Bidi_Control}]+)-\d{13}\.json$/u.exec(
+        name.normalize("NFC"),
+      )?.[1];
+      return !!prefix && (chatExportPrefixes.has(prefix) || /^folder-.+-export$/u.test(prefix));
     },
   },
   mods: answerMods,

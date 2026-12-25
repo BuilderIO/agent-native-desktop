@@ -46,6 +46,7 @@ export interface UnsavedEditorsDeps {
 
 const watched = new Set<BrowserWindow>();
 const views = new Map<WebContents, { window: BrowserWindow; title: string }>();
+const pendingSaves = new Map<symbol, { window: BrowserWindow; title: string }>();
 let deps: UnsavedEditorsDeps | undefined;
 
 async function defaultShowMessageBox(window: BrowserWindow, options: MessageBoxOptions) {
@@ -67,6 +68,15 @@ export function watchUnsavedEditors(window: BrowserWindow): () => void {
 export function watchUnsavedView(window: BrowserWindow, contents: WebContents, title: string) {
   views.set(contents, { window, title });
   contents.once("destroyed", () => views.delete(contents));
+}
+
+/** Registers a staged editor save waiting for confirmation so quit, close, and updates protect it. */
+export function watchPendingSave(window: BrowserWindow, title: string): () => void {
+  const token = Symbol("pending-save");
+  pendingSaves.set(token, { window, title });
+  return () => {
+    pendingSaves.delete(token);
+  };
 }
 
 /** Test seam: replaces the native dialog. */
@@ -114,9 +124,14 @@ async function readViews(window: BrowserWindow): Promise<EditorProtection[]> {
 async function editorsToConfirm(window: BrowserWindow): Promise<UnsavedWork[]> {
   if (window.isDestroyed()) return [];
   const apps = await readViews(window);
+  const saves: EditorProtection[] = [...pendingSaves.values()]
+    .filter((entry) => entry.window === window)
+    .map(({ title }) => ({ title, known: true }));
   const answer = (await readEditors(window)) ?? (await readEditors(window));
-  if (answer) return [...answer, ...apps];
-  return window.isDestroyed() ? [] : [{ title: "Your open editors", known: false }, ...apps];
+  if (answer) return [...answer, ...apps, ...saves];
+  return window.isDestroyed()
+    ? []
+    : [{ title: "Your open editors", known: false }, ...apps, ...saves];
 }
 
 /** Resolves true when it is fine to go on: nothing to protect, or the person chose to discard it. */

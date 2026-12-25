@@ -3,6 +3,10 @@ import { FLUSH_EDITORS_EVENT, reloadEditorFrame } from "@agent-native/shell/unsa
 const TIMEOUT_MS = 400;
 let syncCount = 0;
 
+// These bring their work back after a restart and report only a cancelled save. Their "false" is too
+// little to reload them without asking, because the last seconds may not be stored yet.
+const RESTORED = ["filmcraft", "effectcraft", "lightcraft"];
+
 /**
  * The channel an editor frame answers on: PhotoCraft and its `photo-copy-*` session copies, or the
  * Crafts the host injects a reader into. FigCraft answers here only with its original tabs, since the
@@ -14,6 +18,7 @@ export function dirtyChannel(editorId: string, unifiedTabs: boolean) {
     ["wordcraft", "gridcraft", "deckcraft", "notecraft", "mailcraft", "solidcraft"].includes(
       editorId,
     ) ||
+    RESTORED.includes(editorId) ||
     (editorId === "figcraft" && !unifiedTabs)
   )
     return "agent-native:dirty";
@@ -49,6 +54,7 @@ export async function editorSaved(id: string) {
 }
 
 async function savedFrame(id: string) {
+  if (RESTORED.includes(id)) return false;
   const frames = () =>
     [...document.querySelectorAll<HTMLIFrameElement>("iframe[data-editor-id]")].filter(
       (frame) => frame.dataset.editorId === id,
