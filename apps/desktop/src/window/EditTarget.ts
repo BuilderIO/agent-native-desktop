@@ -50,7 +50,8 @@ const APP_KEY_SHORTCUTS: Record<AppKeyEditCommand, AppKeyShortcut> = {
   selectAll: { key: "a", code: "KeyA", keyCode: 65, shiftKey: false },
 };
 
-const REAL_KEY_ACCEL_WINDOW_MS = 250;
+const REAL_KEY_ACCEL_WINDOW_MS = 1000;
+const MAX_RECORDED_REAL_KEYS = 20;
 
 class EditCommandError extends Schema.TaggedError<EditCommandError>()("EditCommandError", {
   command: Schema.String,
@@ -68,7 +69,7 @@ const editKeyQueue = new WeakMap<Electron.WebContents, Promise<void>>();
 // Tracks real keyboard edit shortcuts via before-input-event because macOS reports
 // triggeredByAccelerator=true for keyboard menu navigation (Return) and AXPress too.
 const trackedRealKeyContents = new WeakSet<Electron.WebContents>();
-const recentRealEditKey = new WeakMap<Electron.WebContents, RecordedKeyInput>();
+const recentRealEditKeys = new WeakMap<Electron.WebContents, Array<RecordedKeyInput>>();
 let appContentsHooked = false;
 
 function matchesRecordedCommand(
@@ -96,15 +97,23 @@ function trackRealEditKeys(contents: Electron.WebContents): void {
     if (!input.meta && !input.control) return;
     const key = input.key.toLowerCase();
     if (key !== "z" && key !== "a" && input.code !== "KeyZ" && input.code !== "KeyA") return;
-    recentRealEditKey.set(contents, {
+    const now = performance.now();
+    const list = (recentRealEditKeys.get(contents) ?? []).filter(
+      (entry) => now - entry.at <= REAL_KEY_ACCEL_WINDOW_MS,
+    );
+    list.push({
       key,
       code: input.code,
       meta: input.meta,
       control: input.control,
       shift: input.shift,
       alt: input.alt,
-      at: performance.now(),
+      at: now,
     });
+    if (list.length > MAX_RECORDED_REAL_KEYS) {
+      list.splice(0, list.length - MAX_RECORDED_REAL_KEYS);
+    }
+    recentRealEditKeys.set(contents, list);
   });
 }
 
@@ -145,15 +154,19 @@ function isRealKeyAccelerator(
   if (options?.triggeredByAccelerator !== true) return false;
   if (!focused || focused.isDestroyed()) return true;
   if (!trackedRealKeyContents.has(focused)) return true;
-  const recent = recentRealEditKey.get(focused);
-  if (
-    recent &&
-    performance.now() - recent.at <= REAL_KEY_ACCEL_WINDOW_MS &&
-    matchesRecordedCommand(recent, command, platform)
-  ) {
-    recentRealEditKey.delete(focused);
+  const existing = recentRealEditKeys.get(focused);
+  if (!existing || existing.length === 0) return false;
+  const now = performance.now();
+  const fresh = existing.filter((entry) => now - entry.at <= REAL_KEY_ACCEL_WINDOW_MS);
+  const matchIndex = fresh.findIndex((entry) => matchesRecordedCommand(entry, command, platform));
+  if (matchIndex >= 0) {
+    fresh.splice(matchIndex, 1);
+    if (fresh.length > 0) recentRealEditKeys.set(focused, fresh);
+    else recentRealEditKeys.delete(focused);
     return true;
   }
+  if (fresh.length > 0) recentRealEditKeys.set(focused, fresh);
+  else recentRealEditKeys.delete(focused);
   return false;
 }
 
@@ -213,7 +226,16 @@ function buildDispatchKeyScript(shortcut: AppKeyShortcut, isDarwin: boolean): st
   const meta = JSON.stringify(isDarwin);
   const ctrl = JSON.stringify(!isDarwin);
   return `(() => {
-    const target = document.activeElement || document.body || window;
+    let target = document.activeElement;
+    while (
+      target &&
+      target.shadowRoot &&
+      target.shadowRoot.activeElement &&
+      target.shadowRoot.activeElement !== target
+    ) {
+      target = target.shadowRoot.activeElement;
+    }
+    target = target || document.body || window;
     const init = {
       key: ${key},
       code: ${code},

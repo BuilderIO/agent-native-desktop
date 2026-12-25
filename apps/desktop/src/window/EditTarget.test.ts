@@ -338,43 +338,124 @@ it.effect(
       assert.equal(canvasSteps, 1);
       assert.equal(vi.mocked(Electron.Menu.sendActionToFirstResponder).mock.calls.length, 0);
 
-      // Real Cmd+Z fires before-input-event first, then menu accelerator on unhandled -> must NOT
-      // dispatch a second synthetic keydown; runs native fallback once and consumes the record.
-      host.emit(
-        "before-input-event",
-        {},
-        {
-          type: "keyDown",
-          key: "z",
-          code: "KeyZ",
-          meta: true,
-          control: false,
-          shift: false,
-          alt: false,
-          isComposing: false,
-        },
-      );
+      // Real Cmd+Z with a 600 ms pause before the menu fallback still counts as a real key -> native only.
+      let nowMs = 10_000;
+      using _now = vi.spyOn(performance, "now").mockImplementation(() => nowMs);
+      const emitCmdZ = () =>
+        host.emit(
+          "before-input-event",
+          {},
+          {
+            type: "keyDown",
+            key: "z",
+            code: "KeyZ",
+            meta: true,
+            control: false,
+            shift: false,
+            alt: false,
+            isComposing: false,
+          },
+        );
+
+      emitCmdZ();
+      nowMs += 600;
       yield* runEditCommand("undo", "darwin", { triggeredByAccelerator: true });
       assert.equal(canvasSteps, 1);
       assert.deepEqual(vi.mocked(Electron.Menu.sendActionToFirstResponder).mock.calls, [["undo:"]]);
 
-      // A mouse click right after a real Cmd+Z still dispatches to the app.
-      host.emit(
-        "before-input-event",
-        {},
-        {
-          type: "keyDown",
-          key: "z",
-          code: "KeyZ",
-          meta: true,
-          control: false,
-          shift: false,
-          alt: false,
-          isComposing: false,
-        },
-      );
-      yield* runEditCommand("undo", "darwin", { triggeredByAccelerator: false });
+      // Two keydowns (e.g. held Cmd+Z key repeat) followed by two menu calls -> native only twice.
+      vi.mocked(Electron.Menu.sendActionToFirstResponder).mockClear();
+      emitCmdZ();
+      nowMs += 30;
+      emitCmdZ();
+      nowMs += 30;
+      yield* runEditCommand("undo", "darwin", { triggeredByAccelerator: true });
+      yield* runEditCommand("undo", "darwin", { triggeredByAccelerator: true });
+      assert.equal(canvasSteps, 1);
+      assert.deepEqual(vi.mocked(Electron.Menu.sendActionToFirstResponder).mock.calls, [
+        ["undo:"],
+        ["undo:"],
+      ]);
+
+      // Once both recorded keys are consumed, the next keyboard menu call dispatches to the app.
+      yield* runEditCommand("undo", "darwin", { triggeredByAccelerator: true });
       assert.equal(canvasSteps, 2);
+
+      // A mouse click right after a handled real Cmd+Z still reaches the app.
+      emitCmdZ();
+      yield* runEditCommand("undo", "darwin", { triggeredByAccelerator: false });
+      assert.equal(canvasSteps, 3);
+
+      // An unconsumed key older than 1,000 ms expires and does not swallow a later keyboard menu call.
+      nowMs += 1_100;
+      yield* runEditCommand("undo", "darwin", { triggeredByAccelerator: true });
+      assert.equal(canvasSteps, 4);
+    }),
+);
+
+it.effect(
+  "walks open shadowRoot.activeElement so a field inside a web component gets the key",
+  () =>
+    Effect.gen(function* () {
+      const outerHost = new EventTarget();
+      const innerHost = new EventTarget();
+      const innerField = new EventTarget();
+      Object.assign(outerHost, { shadowRoot: { activeElement: innerHost } });
+      Object.assign(innerHost, { shadowRoot: { activeElement: innerField } });
+
+      const hits: string[] = [];
+      outerHost.addEventListener("keydown", () => hits.push("outer"));
+      innerHost.addEventListener("keydown", () => hits.push("inner-host"));
+      let preventNext = true;
+      innerField.addEventListener("keydown", (event) => {
+        hits.push("inner-field");
+        if (preventNext) event.preventDefault();
+      });
+
+      class FakeKeyboardEventCtor extends Event {
+        readonly key: string;
+        readonly code: string;
+        readonly metaKey: boolean;
+        constructor(type: string, init: Record<string, unknown> = {}) {
+          super(type, {
+            bubbles: Boolean(init["bubbles"]),
+            cancelable: Boolean(init["cancelable"]),
+            composed: Boolean(init["composed"]),
+          });
+          this.key = String(init["key"] ?? "");
+          this.code = String(init["code"] ?? "");
+          this.metaKey = Boolean(init["metaKey"]);
+        }
+      }
+
+      const win = {
+        document: { activeElement: outerHost, body: outerHost },
+        KeyboardEvent: FakeKeyboardEventCtor,
+      } as Record<string, unknown>;
+      win["window"] = win;
+      const context = NodeVM.createContext(win);
+      const frame = {
+        detached: false,
+        executeJavaScript: vi.fn(async (script: string) => NodeVM.runInContext(script, context)),
+      };
+      const host = {
+        mainFrame: {},
+        focusedFrame: frame,
+        isDestroyed: () => false,
+        getType: () => "window",
+      };
+      vi.mocked(Electron.webContents.getFocusedWebContents).mockReturnValue(
+        host as unknown as Electron.WebContents,
+      );
+
+      yield* runEditCommand("undo", "darwin");
+      assert.deepEqual(hits, ["inner-field"]);
+      assert.equal(vi.mocked(Electron.Menu.sendActionToFirstResponder).mock.calls.length, 0);
+
+      preventNext = false;
+      yield* runEditCommand("undo", "darwin");
+      assert.deepEqual(hits, ["inner-field", "inner-field"]);
+      assert.deepEqual(vi.mocked(Electron.Menu.sendActionToFirstResponder).mock.calls, [["undo:"]]);
     }),
 );
 
