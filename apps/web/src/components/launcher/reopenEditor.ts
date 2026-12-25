@@ -25,11 +25,13 @@ import {
   visibleSourceWorkspace,
   setEditor,
   acquire,
+  closeAppTab,
   closeEditor,
   editors,
   liveTab,
   restoreEditorTab,
   tabGeneration,
+  watchesBeforeUnload,
 } from "./library";
 
 export async function confirmEditorReopen(
@@ -82,7 +84,8 @@ export async function reopenEditor(
     }
     return;
   }
-  if (!(await confirmEditorReopen(id, name))) return;
+  const watched = watchesBeforeUnload(id);
+  if (!watched && !(await confirmEditorReopen(id, name))) return;
   // While the dialog was open the change may have been undone or changed, or the tab closed or
   // reopened: what was confirmed no longer applies.
   const current = liveTab(id);
@@ -97,7 +100,11 @@ export async function reopenEditor(
   if (fromChat) {
     if (!owner || threadSelection.current !== owner || visibleChatEditor() !== id) return;
     const workspace = visibleSourceWorkspace();
-    closeEditor(id);
+    if (watched) {
+      if (!(await closeAppTab(id, { reload: true }))) return;
+    } else {
+      closeEditor(id);
+    }
     await acquire(tab.app, "open");
     if (threadSelection.current === owner && liveTab(id) && activeEditor() === id)
       setEditor(id, true, workspace ? { source: workspace } : null);
@@ -116,7 +123,11 @@ export async function reopenEditor(
         launchTab,
       })
     : null;
-  closeEditor(id);
+  if (watched) {
+    if (!(await closeAppTab(id, { reload: true }))) return;
+  } else {
+    closeEditor(id);
+  }
   const app = editors.find((entry) => entry.id === id);
   // With no chat to return to, open it as an ordinary Open: no side chat, so Home starts its
   // first chat. A restore always shows the side chat, which keeps Home from starting one.

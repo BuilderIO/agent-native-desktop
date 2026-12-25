@@ -21,6 +21,7 @@ import { readModProposal, modProposalFolder } from "./ModProposals.ts";
 import { createModReview, proposalHash } from "./CommunityModReview.ts";
 import { createDeveloperToolsApps, isDeveloperToolAppId } from "./DeveloperToolsApps.ts";
 import { createAppTab } from "./AppTab.ts";
+import { confirmCloseUnsavedViews, type UnsavedViewTarget } from "../window/UnsavedEditors.ts";
 import { createLocalAppView } from "./LocalTab.ts";
 import { verifyLocalApp } from "./LocalAppVerify.ts";
 import { captureAppView } from "./AppViewCapture.ts";
@@ -455,6 +456,7 @@ export const sourceRequest = Schema.Struct({
     "open",
     "reopenT3",
     "close",
+    "checkUnsaved",
     "prepare",
     "status",
     "review",
@@ -583,6 +585,8 @@ export const sourceRequest = Schema.Struct({
   ),
   reviewedUrl: Schema.optional(Schema.String.check(Schema.isMaxLength(256))),
   id: Schema.optional(Schema.String.check(Schema.isMaxLength(120))),
+  force: Schema.optional(Schema.Boolean),
+  reload: Schema.optional(Schema.Boolean),
   modId: Schema.optional(Schema.String.check(Schema.isMaxLength(64))),
   version: Schema.optional(Schema.String.check(Schema.isMaxLength(128))),
   deferMacAgents: Schema.optional(Schema.Boolean),
@@ -930,7 +934,15 @@ export function createSourceLauncher(
   });
   const tabs = new Map<
     string,
-    Pick<ReturnType<typeof createAppTab>, "open" | "close" | "remove" | "bounds" | "capture">
+    Pick<ReturnType<typeof createAppTab>, "open" | "remove" | "bounds" | "capture"> & {
+      close(options?: {
+        readonly confirm?: boolean;
+        readonly flush?: boolean;
+        readonly action?: "close" | "reload";
+      }): Promise<boolean | void>;
+      unsavedTarget?(): UnsavedViewTarget | undefined;
+      checkUnsaved?(): Promise<boolean>;
+    }
   >([
     ["worldmonitor", createAppTab({ id: "worldmonitor" })],
     ["drawdb", createAppTab({ id: "drawdb", profile: NodePath.join(root, "drawdb") })],
@@ -2028,6 +2040,8 @@ export function createSourceLauncher(
       displayName,
       frequency,
       id,
+      force,
+      reload,
       modId,
       version: release,
       workspace: expectedWorkspace,
@@ -3470,10 +3484,44 @@ export function createSourceLauncher(
       const applied: unknown = await contents.executeJavaScriptInIsolatedWorld(1005, [{ code }]);
       return { applied: applied === true && review.capture(owner) === contents };
     }
+    if (action === "checkUnsaved") {
+      const target = id && tabs.get(id);
+      return { unsaved: target?.checkUnsaved ? await target.checkUnsaved() : false };
+    }
+    if (action === "close" && ids?.length) {
+      const list = ids
+        .map((tabId) => tabs.get(tabId))
+        .filter((entry): entry is NonNullable<typeof entry> => !!entry);
+      if (!force && owner && !owner.isDestroyed()) {
+        const host = Electron.BrowserWindow.fromWebContents(owner);
+        const targets = list
+          .map((entry) => entry.unsavedTarget?.())
+          .filter((entry): entry is UnsavedViewTarget => !!entry);
+        if (host && targets.length > 0) {
+          const confirmed = await confirmCloseUnsavedViews(
+            host,
+            targets,
+            reload ? "reload" : "close",
+          );
+          if (!confirmed) return { closed: false };
+        }
+      }
+      await Promise.all(
+        list.map((entry) => entry.close({ confirm: false, flush: Boolean(force) })),
+      );
+      return { closed: true };
+    }
     const tab = id && tabs.get(id);
     if (tab) {
-      if (action === "close") await tab.close();
-      else if (action === "open" && owner) {
+      if (action === "close") {
+        const closed =
+          (await tab.close(
+            force
+              ? { confirm: false, flush: true }
+              : { confirm: true, action: reload ? "reload" : "close" },
+          )) !== false;
+        return { closed };
+      } else if (action === "open" && owner) {
         return tab.open(owner);
       } else if (action === "bounds" && owner) {
         if (still) return { still: await pictureOf(tab.capture(owner)) };

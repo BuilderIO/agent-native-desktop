@@ -57,6 +57,8 @@ import { Button } from "../ui/button";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { tabKey, useLauncherTabOrder, type Tab } from "./useLauncherTabOrder";
 import {
+  closeAppTab,
+  closeAppTabs,
   closeEditor,
   isChatShown,
   isLocalApp,
@@ -66,6 +68,7 @@ import {
   showModsDrawer,
   toggleDrawer,
   useLibrary,
+  watchesBeforeUnload,
 } from "./library";
 import { restoreWindowWidth } from "./windowWidth";
 import { useEditorChat } from "./useEditorChat";
@@ -202,10 +205,12 @@ export function LauncherTabs({
     if (owner && owned) {
       const key = tabKey(app);
       const shared = tabUsedElsewhere(owner, key);
+      const watched = !("appId" in app) && watchesBeforeUnload(app.id);
       if (
         !shared &&
         !confirmed &&
         !("appId" in app) &&
+        !watched &&
         !(await requestConfirmDialog(
           gt`Close ${{ name: app.name }}? Save your work first. Unsaved changes may be lost.`,
         ))
@@ -214,6 +219,8 @@ export function LauncherTabs({
       if (!shared) {
         if ("appId" in app) {
           if (!(await closeWorkspaceAppTab(app))) return;
+        } else if (watched) {
+          if (!(await closeAppTab(app.id, { force: confirmed }))) return;
         } else closeEditor(app.id);
       }
       const wasActive = useLauncherThreads.getState().get(owner)?.active === key;
@@ -228,7 +235,13 @@ export function LauncherTabs({
       await closeWorkspaceAppTab(app);
       return;
     }
+    if (watchesBeforeUnload(app.id)) {
+      if (!(await closeAppTab(app.id, { force: confirmed }))) return;
+      if (app === current && !index) void router.navigate({ to: "/", search: {} });
+      return;
+    }
     if (
+      !confirmed &&
       !(await requestConfirmDialog(
         gt`Close ${{ name: app.name }}? Save your work first. Unsaved changes may be lost.`,
       ))
@@ -285,17 +298,52 @@ export function LauncherTabs({
         : action === "right"
           ? right
           : ordered;
+    const isSharedTab = (app: ArtcraftApp | ShellAppEntry) =>
+      !!(owner && owned && tabUsedElsewhere(owner, tabKey(app)));
+    const needsGenericConfirm = closing.some(
+      ({ app, doc }) =>
+        !doc && !("appId" in app) && !isSharedTab(app) && !watchesBeforeUnload(app.id),
+    );
+    const watchedToClose = closing
+      .filter(
+        ({ app, doc }) =>
+          !doc && !("appId" in app) && !isSharedTab(app) && watchesBeforeUnload(app.id),
+      )
+      .map(({ app }) => (app as ArtcraftApp).id);
     // Ask before retiring any tabs. Workspace guests and individual documents
     // still have their own veto, including edits made while this menu was open.
     if (
-      closing.some(({ app, doc }) => !doc && !("appId" in app)) &&
+      needsGenericConfirm &&
       !(await requestConfirmDialog(
         gt`Close these tabs? Save your work first. Unsaved changes may be lost.`,
       ))
     )
       return;
+    let closedWatched = false;
+    if (!needsGenericConfirm && watchedToClose.length > 0) {
+      if (!(await closeAppTabs(watchedToClose))) return;
+      closedWatched = true;
+    }
     for (const item of closing) {
+      if (
+        closedWatched &&
+        !item.doc &&
+        !("appId" in item.app) &&
+        watchedToClose.includes(item.app.id)
+      ) {
+        if (owner && owned) {
+          const key = tabKey(item.app);
+          const wasActive = useLauncherThreads.getState().get(owner)?.active === key;
+          forgetThreadTab(owner, key);
+          if (wasActive && router.state.location.pathname === path) {
+            const next = useLauncherThreads.getState().get(owner);
+            restoreThreadTab(owner, next?.active ?? null, next?.chat ?? true);
+          }
+        }
+        continue;
+      }
       if (owned || item.doc || "appId" in item.app) await closeTab(item, true);
+      else if (watchesBeforeUnload(item.app.id)) await closeAppTab(item.app.id, { force: true });
       else closeEditor(item.app.id);
     }
     if (

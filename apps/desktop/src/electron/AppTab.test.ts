@@ -1,7 +1,12 @@
 import * as NodeEvents from "node:events";
-import { expect, it, vi } from "vite-plus/test";
+import { afterEach, expect, it, vi } from "vite-plus/test";
+import { setUnsavedEditorsDeps } from "../window/UnsavedEditors.ts";
 import { createAppTab } from "./AppTab.ts";
 import { createLocalTab } from "./LocalTab.ts";
+
+afterEach(() => {
+  setUnsavedEditorsDeps(undefined);
+});
 
 vi.mock("electron", () => ({
   BrowserWindow: {
@@ -255,4 +260,69 @@ it("only forwards code drafts from the visible, loaded tab to its current owner"
   expect(app.reviewReply(owner, "id", "stale")).toBeFalsy();
   expect(reviewReply).toHaveBeenCalledExactlyOnceWith("id", "proposal");
   expect(draft?.("stale", "inline")).toBe(false);
+});
+
+it("confirms beforeunload on watched AppTab close/reload and skips side-effect-excluded apps", async () => {
+  const { owner, ready } = fixture();
+  const makeContents = (veto: boolean) =>
+    Object.assign(new NodeEvents.EventEmitter(), {
+      loadURL: vi.fn(async () => {}),
+      getURL: () => origin + "/",
+      executeJavaScript: vi.fn(async (script: string) =>
+        script.includes("BeforeUnloadEvent") ? veto : false,
+      ),
+      executeJavaScriptInIsolatedWorld: vi.fn(async () => true),
+      isDestroyed: () => false,
+      close: vi.fn(),
+    });
+
+  // Watched app (Pireel): prompts once on veto, keeps open on Cancel, closes on Discard.
+  const pireelContents = makeContents(true);
+  const pireel = createAppTab({
+    id: "pireel",
+    name: "Pireel",
+    url: origin + "/",
+    createView: () =>
+      ({
+        view: { webContents: pireelContents, setBounds: vi.fn() },
+        detach: vi.fn(),
+        place: vi.fn(),
+        ready: Promise.resolve(),
+      }) as unknown as ReturnType<typeof createLocalTab>,
+  });
+  await pireel.open(owner);
+  expect(await pireel.checkUnsaved()).toBe(true);
+
+  const showMessageBox = vi.fn(async () => ({ response: 0, checkboxChecked: false }));
+  setUnsavedEditorsDeps({ showMessageBox });
+  expect(await pireel.close({ confirm: true })).toBe(false);
+  expect(showMessageBox).toHaveBeenCalledOnce();
+  expect(pireelContents.close).not.toHaveBeenCalled();
+
+  showMessageBox.mockResolvedValueOnce({ response: 1, checkboxChecked: false });
+  expect(await pireel.close({ confirm: true, action: "reload" })).toBe(true);
+  expect(showMessageBox).toHaveBeenCalledTimes(2);
+  expect(pireelContents.close).toHaveBeenCalledOnce();
+  pireelContents.emit("destroyed");
+
+  // Side-effect-excluded app (Actual Budget): never probes beforeunload on close or checkUnsaved.
+  const actualContents = makeContents(true);
+  const actual = createAppTab({
+    id: "actual-budget",
+    name: "Actual Budget",
+    url: origin + "/",
+    createView: () =>
+      ({
+        view: { webContents: actualContents, setBounds: vi.fn() },
+        detach: vi.fn(),
+        place: vi.fn(),
+        ready: Promise.resolve(),
+      }) as unknown as ReturnType<typeof createLocalTab>,
+  });
+  ready.resolve();
+  await actual.open(owner);
+  expect(await actual.checkUnsaved()).toBe(false);
+  expect(await actual.close({ confirm: true })).toBe(true);
+  expect(actualContents.executeJavaScript).not.toHaveBeenCalled();
+  expect(actualContents.close).toHaveBeenCalledOnce();
 });

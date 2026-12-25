@@ -1,11 +1,18 @@
 import * as Electron from "electron";
+import { canCheckBeforeUnload } from "@agent-native/shell/unsavedEditors";
 import type { LocalWebId } from "@t3tools/shared/localWebApps";
 import { loadLocalGuest, type GuestRecovery } from "./GuestRecovery.ts";
 import {
   LAUNCHER_LOCAL_WEB_SELECTION_CHANNEL,
   LAUNCHER_TAB_STOPPED_CHANNEL,
 } from "../ipc/channels.ts";
-import { watchUnsavedView } from "../window/UnsavedEditors.ts";
+import {
+  checkUnsavedView,
+  confirmCloseUnsavedViews,
+  flushUnsavedView,
+  watchUnsavedView,
+  type UnsavedViewTarget,
+} from "../window/UnsavedEditors.ts";
 import type { LocalWebAssistantAction } from "./LocalWebManifest.ts";
 import {
   createDrawDBTab,
@@ -68,17 +75,64 @@ interface TabSession {
   hidden?: boolean;
 }
 
-// These lose unsaved work when they close, and only answer beforeunload with it. Others may shut
-// parts of themselves down on that event, so read an app's handler before adding it.
-const asksBeforeLeaving = new Set<string>(["opendaw", "svgedit", "jsoncrack"]);
+interface AppTabCloseOptions {
+  readonly confirm?: boolean;
+  readonly flush?: boolean;
+  readonly action?: "close" | "reload";
+}
+
+function tabTitle(app: TabApp): string {
+  if ("name" in app) return app.name;
+  switch (app.id) {
+    case "hyperframes":
+      return "HyperFrames";
+    case "plannotator":
+      return "Plannotator";
+    case "opencode":
+      return "OpenCode";
+    case "drawdb":
+      return "drawDB";
+    case "worldmonitor":
+      return "World Monitor";
+  }
+}
 
 export function createAppTab(app: TabApp) {
   let current: TabSession | undefined;
   let closing = Promise.resolve();
+  const watchesUnload = canCheckBeforeUnload(app.id);
+  const title = tabTitle(app);
 
-  function close() {
+  async function close(options?: AppTabCloseOptions): Promise<boolean> {
+    const initial = current;
+    if (!initial) {
+      await closing;
+      return true;
+    }
+    if (watchesUnload && initial.loaded && initial.tab) {
+      const contents = initial.tab.view.webContents;
+      if (!contents.isDestroyed()) {
+        if (options?.confirm) {
+          const host =
+            !initial.owner.isDestroyed() && Electron.BrowserWindow.fromWebContents(initial.owner);
+          if (host) {
+            const confirmed = await confirmCloseUnsavedViews(
+              host,
+              [{ contents, title }],
+              options.action ?? "close",
+            );
+            if (!confirmed) return false;
+          }
+        } else if (options?.flush) {
+          await flushUnsavedView(contents);
+        }
+      }
+    }
     const session = current;
-    if (!session) return closing;
+    if (!session || session !== initial) {
+      await closing;
+      return true;
+    }
     current = undefined;
     session.controller.abort();
     session.owner.removeListener("destroyed", ownerGone);
@@ -88,7 +142,8 @@ export function createAppTab(app: TabApp) {
     const contents = session.tab?.view.webContents;
     if (contents && !contents.isDestroyed()) contents.close();
     closing = session.ready.catch(() => {}).then(() => session.server?.stop());
-    return closing;
+    await closing;
+    return true;
   }
   function ownerGone() {
     void close();
@@ -203,9 +258,9 @@ export function createAppTab(app: TabApp) {
     }
     signal.throwIfAborted();
     session.loaded = true;
-    if ("name" in app && asksBeforeLeaving.has(app.id)) {
+    if (watchesUnload) {
       const host = Electron.BrowserWindow.fromWebContents(session.owner);
-      if (host) watchUnsavedView(host, contents, app.name);
+      if (host) watchUnsavedView(host, contents, title);
     }
     if (session.rect) layout(session);
     return {
@@ -272,6 +327,19 @@ export function createAppTab(app: TabApp) {
       if (!session?.loaded || !session.server?.health) return "unknown";
       const answer = await session.server.health();
       return current === session ? answer : "unknown";
+    },
+    /** Returns the loaded view target for batched unload confirmation, when this app is watched. */
+    unsavedTarget(): UnsavedViewTarget | undefined {
+      if (!watchesUnload || !current?.loaded || !current.tab) return undefined;
+      const contents = current.tab.view.webContents;
+      return contents.isDestroyed() ? undefined : { contents, title };
+    },
+    /** Probes beforeunload without showing a dialog; true if the app objects or hangs. */
+    async checkUnsaved(): Promise<boolean> {
+      if (!watchesUnload || !current?.loaded || !current.tab) return false;
+      const contents = current.tab.view.webContents;
+      if (contents.isDestroyed()) return false;
+      return checkUnsavedView(contents);
     },
     close,
     remove() {
