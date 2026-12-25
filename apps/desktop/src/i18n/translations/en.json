@@ -33,6 +33,12 @@
   "84da4a267b180590": "Build the web app into this folder. The window reloads when index.html appears.",
   "248cca9d2ff58753": "Custom frontend unavailable",
   "54aa046892677e0e": "Try again",
+  "137319ec905a8959": [
+    "Agent-Native ",
+    ["version"],
+    " is available, but this copy can't install it automatically."
+  ],
+  "4ce854c0a6f7805e": "The update could not be started.",
   "986a47a9a75b3176": "Use bundled frontend",
   "90ccaf218f2b1927": "Set up Screen Recording",
   "bec9cd92b8557fb9": "Set up Accessibility",
