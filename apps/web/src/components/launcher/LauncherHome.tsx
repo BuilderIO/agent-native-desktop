@@ -29,6 +29,7 @@ import { GitHubModImport } from "./GitHubModImport";
 import {
   DESKTOP_ORIGIN_ALLOWLIST,
   DESKTOP_WORKSPACES,
+  requestGuestFrameFocus,
   resolveWorkspaceApps,
   type ShellAppEntry,
 } from "@agent-native/shell";
@@ -1203,8 +1204,10 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
           setOpening((current) => current.filter((id) => id !== app.profileId));
         });
     } else if (isLocalApp(app)) {
+      requestGuestFrameFocus(app.id);
       void openLocalApp(app);
     } else if (library.installed[app.id]) {
+      requestGuestFrameFocus(app.id);
       void acquire(app, isAppTab(app.id) ? "storeOpen" : "open");
     } else setDetail(app);
   }
@@ -1396,7 +1399,11 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
         installed
         prominent
         disabled={bundled ? opening.includes(target.profileId) : !!busy}
-        onClick={() => (bundled ? open(target) : void acquire(target, "storeOpen"))}
+        onClick={() => {
+          if (bundled) return void open(target);
+          requestGuestFrameFocus(target.id);
+          void acquire(target, "storeOpen");
+        }}
       >
         {gt`Open in ${{ app: bundled ? target.displayName : target.name }}`}
       </StoreActionButton>

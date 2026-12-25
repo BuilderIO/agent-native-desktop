@@ -9,6 +9,14 @@ declare module "vite-plus/test/browser" {
     pointerDown: () => Promise<void>;
     /** Defined in vite.config.ts. Releases the primary button. */
     pointerUp: () => Promise<void>;
+    /** Defined in vite.config.ts. Fulfills a cross-site iframe URL with HTML in Playwright. */
+    routeCrossSiteHtml: (url: string, html: string) => Promise<void>;
+    /** Defined in vite.config.ts. Holds a cross-site iframe response until releaseCrossSiteHtml runs. */
+    holdCrossSiteHtml: (url: string, html: string) => Promise<void>;
+    /** Defined in vite.config.ts. Releases a held cross-site iframe response. */
+    releaseCrossSiteHtml: (url: string) => Promise<void>;
+    /** Defined in vite.config.ts. Removes a cross-site iframe route registered by routeCrossSiteHtml. */
+    unrouteCrossSiteHtml: (url: string) => Promise<void>;
   }
 }
 

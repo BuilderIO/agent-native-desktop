@@ -3,6 +3,7 @@ import {
   hideWorkspaceApp,
   openWorkspaceApp,
   reportWorkspaceAppError,
+  requestGuestFrameFocus,
   type ShellAppEntry,
 } from "@agent-native/shell";
 import type { ArtcraftApp } from "@agent-native/shell/artcraftCatalog";
@@ -127,6 +128,7 @@ export function AppPanePicker({
       recordLaunch(app);
       setEditor(null);
     } else {
+      requestGuestFrameFocus(app.id);
       if (isLocalApp(app)) {
         const launched = await openLocalApp(app);
         if (app.cliMods) {
@@ -196,6 +198,8 @@ export function AppPanePicker({
           event.preventDefault();
           event.stopPropagation();
           if (opener.current instanceof HTMLElement) opener.current.focus({ preventScroll: true });
+          const current = activeEditor();
+          if (current) requestGuestFrameFocus(current);
           onDismiss();
           return;
         }

@@ -12,6 +12,7 @@ import {
   withEditorTheme,
 } from "./runtimeMods";
 import { LABS_ORIGIN, LABS_WORKSPACE_ID, type ShellAppEntry } from "@agent-native/shell/appProfile";
+import { requestGuestFrameFocus } from "@agent-native/shell/workspaceAppFocus";
 import { firstPartyStoreApps, isDesktopHostId } from "@t3tools/shared/storeLink";
 import type { StoreRequest } from "./storeLinks";
 import { editorShortcutHref } from "@t3tools/shared/appShortcutLink";
@@ -961,7 +962,7 @@ async function restoreLocalTab(id: string, chat: boolean, hidden: boolean) {
     const tab = await loadLocalTab(app);
     if (requestedFrom !== selection) return;
     patch({ tabs: [...session.tabs, tab] });
-    restoreEditorTab(id, chat, hidden);
+    restoreEditorTabInternal(id, chat, hidden, false);
   } catch {
     if (requestedFrom === selection)
       patch({ error: m(msg("Could not open this app. Try again.")) });
@@ -971,6 +972,16 @@ async function restoreLocalTab(id: string, chat: boolean, hidden: boolean) {
 let pendingRestore: { id: string; selection: number; chat: boolean; hidden: boolean } | undefined;
 
 export function restoreEditorTab(id: string, chat: boolean, hidden = false) {
+  return restoreEditorTabInternal(id, chat, hidden, true);
+}
+
+function restoreEditorTabInternal(
+  id: string,
+  chat: boolean,
+  hidden: boolean,
+  allowFocusRequest: boolean,
+) {
+  if (allowFocusRequest && !hidden && !chat) requestGuestFrameFocus(id);
   if (!session.tabs.some((tab) => tab.app.id === id)) {
     if (id.startsWith("local:")) return restoreLocalTab(id, chat, hidden);
     // Recents can share a guest. Keep the same open valid while its requested layout changes.
@@ -1007,7 +1018,7 @@ export function restoreEditorTab(id: string, chat: boolean, hidden = false) {
         // A different selection cancelled this open. Only retry the still-current Recent.
         if (latest.selection !== selection) return settled();
       }
-      restoreEditorTab(latest.id, latest.chat, latest.hidden);
+      restoreEditorTabInternal(latest.id, latest.chat, latest.hidden, false);
     });
     return;
   }
