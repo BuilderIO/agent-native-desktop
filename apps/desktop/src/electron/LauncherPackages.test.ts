@@ -248,6 +248,333 @@ it("opens the cached edition while a new pin downloads and keeps its assets unti
   }
 });
 
+it("moves an installed app to a new build of the same version at the next start, never while it is open", async () => {
+  await using cache = await tempCache();
+  const earlier = zip({ "index.html": "earlier" });
+  const original = zip({ "index.html": "original" });
+  const rebuilt = zip({ "index.html": "rebuilt" });
+  const older = pin(earlier, "1");
+  const installed = pin(original, "2");
+  const build = { ...pin(rebuilt, "2"), url: "https://example.org/rebuilt.zip" };
+  const directory = NodePath.join(cache.path, "editor");
+  const index = NodePath.join(directory, "installed.json");
+  await NodeFSP.mkdir(directory);
+  await NodeFSP.writeFile(NodePath.join(directory, older.sha256 + ".zip"), earlier);
+  await NodeFSP.writeFile(NodePath.join(directory, installed.sha256 + ".zip"), original);
+  const receipt = JSON.stringify({ ...installed, checkedAt: day, previous: older });
+  await NodeFSP.writeFile(index, receipt);
+  const onBeforeUpgrade = vi.fn(async () => {
+    throw new Error("A new build must not touch mods.");
+  });
+  const app = { id: "editor", web: build };
+  const start = () =>
+    createLauncherPackages(cache.path, origin, [app], () => 2 * day, { onBeforeUpgrade });
+  using download = vi.spyOn(globalThis, "fetch").mockRejectedValue(new Error("offline"));
+  const settled = () => vi.waitFor(() => expect(localModWorkActive()).toBe(false));
+  const page = async (packages: ReturnType<typeof start>, frequency: "open" | "manual") => {
+    const { url } = await packages.ensure(app.id, frequency);
+    return (await packages.serve(new Request(url))).text();
+  };
+
+  const first = start();
+  try {
+    expect(await page(first, "manual")).toContain("original");
+    expect(download).not.toHaveBeenCalled();
+    // Offline, then a damaged download: the working build and its receipt stay.
+    expect(await page(first, "open")).toContain("original");
+    await settled();
+    download.mockResolvedValueOnce(new Response(original));
+    expect(await page(first, "open")).toContain("original");
+    await settled();
+    expect(await NodeFSP.readFile(index, "utf8")).toBe(receipt);
+    download.mockResolvedValueOnce(new Response(rebuilt));
+    expect(await page(first, "open")).toContain("original");
+    await settled();
+    expect(await page(first, "open")).toContain("original");
+    expect(download).toHaveBeenCalledTimes(3);
+  } finally {
+    first.close();
+  }
+
+  const optedOut = start();
+  try {
+    expect(await page(optedOut, "manual")).toContain("original");
+  } finally {
+    optedOut.close();
+  }
+
+  const second = start();
+  try {
+    expect(await page(second, "open")).toContain("rebuilt");
+    expect(await second.status(app.id)).toMatchObject({ version: "2", previousVersion: "1" });
+    expect(onBeforeUpgrade).not.toHaveBeenCalled();
+    // A newer version still waits for its own update.
+    app.web = pin(zip({ "index.html": "next version" }), "3");
+    expect(await page(second, "open")).toContain("rebuilt");
+    expect(download).toHaveBeenCalledTimes(3);
+  } finally {
+    second.close();
+  }
+});
+
+it("keeps the earlier version available to restore when Check now applies a new build of the current version", async () => {
+  await using cache = await tempCache();
+  const v1 = zip({ "index.html": "version-1" });
+  const v2a = zip({ "index.html": "version-2-a" });
+  const v2b = zip({ "index.html": "version-2-b" });
+  const app = { id: "editor", web: { ...pin(v1, "1.0.0"), url: "https://example.org/v1.zip" } };
+  const onBeforeUpgrade = vi.fn(async () => {});
+  using download = vi
+    .spyOn(globalThis, "fetch")
+    .mockResolvedValueOnce(new Response(v1))
+    .mockResolvedValueOnce(new Response(v2a))
+    .mockResolvedValueOnce(new Response(v2b));
+
+  const first = createLauncherPackages(cache.path, origin, [app], () => day, {
+    desktopVersion: "0.2.2125",
+    onBeforeUpgrade,
+  });
+  try {
+    await first.ensure(app.id, "weekly");
+    app.web = { ...pin(v2a, "2.0.0"), url: "https://example.org/v2a.zip" };
+    await first.ensure(app.id, "now");
+    expect(await first.status(app.id)).toMatchObject({
+      version: "2.0.0",
+      previousVersion: "1.0.0",
+      canRollback: true,
+    });
+    expect(onBeforeUpgrade).toHaveBeenCalledTimes(1);
+  } finally {
+    first.close();
+  }
+
+  app.web = { ...pin(v2b, "2.0.0"), url: "https://example.org/v2b.zip" };
+  const second = createLauncherPackages(cache.path, origin, [app], () => 2 * day, {
+    desktopVersion: "0.2.2126",
+    onBeforeUpgrade,
+  });
+  try {
+    const { url } = await second.ensure(app.id, "now");
+    expect(await (await second.serve(new Request(url))).text()).toContain("version-2-b");
+    expect(onBeforeUpgrade).toHaveBeenCalledTimes(1);
+    expect(await second.status(app.id)).toMatchObject({
+      version: "2.0.0",
+      previousVersion: "1.0.0",
+      canRollback: true,
+    });
+    const restored = await second.rollback(app.id);
+    expect(restored.version).toBe("1.0.0");
+    expect(await (await second.serve(new Request(restored.url))).text()).toContain("version-1");
+    expect(download).toHaveBeenCalledTimes(3);
+  } finally {
+    second.close();
+  }
+});
+
+it("replaces a same-version build only from a newer Desktop, never bouncing between releases", async () => {
+  await using cache = await tempCache();
+  const oldBuild = zip({ "index.html": "old-build" });
+  const newBuild = zip({ "index.html": "new-build" });
+  const oldPin = { ...pin(oldBuild, "0.26.0"), url: "https://example.org/old.zip" };
+  const newPin = { ...pin(newBuild, "0.26.0"), url: "https://example.org/new.zip" };
+  const directory = NodePath.join(cache.path, "effectcraft");
+  await NodeFSP.mkdir(directory);
+  await NodeFSP.writeFile(NodePath.join(directory, oldPin.sha256 + ".zip"), oldBuild);
+  // Older install written before desktopVersion existed.
+  await NodeFSP.writeFile(
+    NodePath.join(directory, "installed.json"),
+    JSON.stringify({ version: oldPin.version, sha256: oldPin.sha256, checkedAt: day }),
+  );
+  using download = vi
+    .spyOn(globalThis, "fetch")
+    .mockImplementation(async () => new Response(newBuild));
+  const settled = () => vi.waitFor(() => expect(localModWorkActive()).toBe(false));
+  const run = (desktopVersion: string, web: typeof newPin, time = 2 * day) =>
+    createLauncherPackages(cache.path, origin, [{ id: "effectcraft", web }], () => time, {
+      desktopVersion,
+    });
+
+  // Newer Desktop replaces the unversioned install once (stages in background, promotes on next start).
+  const newer1 = run("0.2.2126", newPin);
+  try {
+    const { url } = await newer1.ensure("effectcraft", "open");
+    expect(await (await newer1.serve(new Request(url))).text()).toContain("old-build");
+    await settled();
+  } finally {
+    newer1.close();
+  }
+  const newer2 = run("0.2.2126", newPin);
+  try {
+    const { url } = await newer2.ensure("effectcraft", "open");
+    expect(await (await newer2.serve(new Request(url))).text()).toContain("new-build");
+  } finally {
+    newer2.close();
+  }
+
+  // Older Desktop must not overwrite it on open, weekly, or Check now.
+  const older = run("0.2.2125", oldPin, 10 * day);
+  try {
+    for (const freq of ["open", "weekly", "now"] as const) {
+      const { url } = await older.ensure("effectcraft", freq);
+      expect(await (await older.serve(new Request(url))).text()).toContain("new-build");
+    }
+  } finally {
+    older.close();
+  }
+
+  // Newer Desktop again: already on the new build, still one download total.
+  const newer3 = run("0.2.2126", newPin, 11 * day);
+  try {
+    const { url } = await newer3.ensure("effectcraft", "open");
+    expect(await (await newer3.serve(new Request(url))).text()).toContain("new-build");
+  } finally {
+    newer3.close();
+  }
+  expect(download).toHaveBeenCalledTimes(1);
+});
+
+it("keeps a restored app off rebuilt packages of the version the person left until Check now or a newer version", async () => {
+  await using cache = await tempCache();
+  const v1 = zip({ "index.html": "version-1" });
+  const v2a = zip({ "index.html": "version-2-a" });
+  const v2b = zip({ "index.html": "version-2-b" });
+  const v3 = zip({ "index.html": "version-3" });
+  const app = { id: "editor", web: { ...pin(v1, "1.0.0"), url: "https://example.org/v1.zip" } };
+  using download = vi
+    .spyOn(globalThis, "fetch")
+    .mockResolvedValueOnce(new Response(v1))
+    .mockResolvedValueOnce(new Response(v2a))
+    .mockResolvedValueOnce(new Response(v2b))
+    .mockResolvedValueOnce(new Response(v3));
+
+  const first = createLauncherPackages(cache.path, origin, [app], () => day, {
+    desktopVersion: "0.2.2125",
+  });
+  try {
+    await first.ensure(app.id, "weekly");
+    app.web = { ...pin(v2a, "2.0.0"), url: "https://example.org/v2a.zip" };
+    await first.ensure(app.id, "now");
+    await first.rollback(app.id);
+    expect(await first.status(app.id)).toMatchObject({
+      version: "1.0.0",
+      skippedSha256: pin(v2a, "2.0.0").sha256,
+      skippedVersion: "2.0.0",
+    });
+  } finally {
+    first.close();
+  }
+
+  // A rebuilt v2 (same version, new sha256) must still be skipped by automatic checks.
+  app.web = { ...pin(v2b, "2.0.0"), url: "https://example.org/v2b.zip" };
+  const auto = createLauncherPackages(cache.path, origin, [app], () => 10 * day, {
+    desktopVersion: "0.2.2126",
+  });
+  try {
+    for (const freq of ["open", "daily", "weekly"] as const) {
+      const { url, version } = await auto.ensure(app.id, freq);
+      expect(version).toBe("1.0.0");
+      expect(await (await auto.serve(new Request(url))).text()).toContain("version-1");
+    }
+    expect(download).toHaveBeenCalledTimes(2);
+
+    // Check now installs the rebuilt v2 when asked directly.
+    const { url, version } = await auto.ensure(app.id, "now");
+    expect(version).toBe("2.0.0");
+    expect(await (await auto.serve(new Request(url))).text()).toContain("version-2-b");
+    expect(download).toHaveBeenCalledTimes(3);
+
+    // Restore again, then a genuinely newer version v3 is picked up automatically.
+    await auto.rollback(app.id);
+  } finally {
+    auto.close();
+  }
+
+  app.web = { ...pin(v3, "3.0.0"), url: "https://example.org/v3.zip" };
+  const next = createLauncherPackages(cache.path, origin, [app], () => 20 * day, {
+    desktopVersion: "0.2.2127",
+  });
+  const settled = () => vi.waitFor(() => expect(localModWorkActive()).toBe(false));
+  try {
+    await next.ensure(app.id, "daily");
+    await settled();
+    expect(download).toHaveBeenCalledTimes(4);
+  } finally {
+    next.close();
+  }
+});
+
+it("records the highest Desktop version that verified an identical archive, even on open, and opens if the write fails", async () => {
+  await using cache = await tempCache();
+  const buildA = zip({ "index.html": "build-A" });
+  const buildB = zip({ "index.html": "build-B" });
+  const pinA = { ...pin(buildA, "0.26.0"), url: "https://example.org/a.zip" };
+  const pinB = { ...pin(buildB, "0.26.0"), url: "https://example.org/b.zip" };
+  const index = NodePath.join(cache.path, "effectcraft", "installed.json");
+  using download = vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(new Response(buildA));
+  const run = (desktopVersion: string, web: typeof pinA, time = day) =>
+    createLauncherPackages(cache.path, origin, [{ id: "effectcraft", web }], () => time, {
+      desktopVersion,
+    });
+
+  // Install A on 0.2.2099.
+  const p2099 = run("0.2.2099", pinA, day);
+  try {
+    await p2099.ensure("effectcraft", "weekly");
+    expect(JSON.parse(await NodeFSP.readFile(index, "utf8")).desktopVersion).toBe("0.2.2099");
+  } finally {
+    p2099.close();
+  }
+
+  // Opening the identical archive A on 0.2.10000 raises desktopVersion; a second open does not rewrite.
+  const p10000 = run("0.2.10000", pinA, 2 * day);
+  try {
+    const { url } = await p10000.ensure("effectcraft", "open");
+    expect(await (await p10000.serve(new Request(url))).text()).toContain("build-A");
+    expect(JSON.parse(await NodeFSP.readFile(index, "utf8")).desktopVersion).toBe("0.2.10000");
+
+    const writeSpy = vi.spyOn(NodeFSP, "writeFile");
+    try {
+      await p10000.ensure("effectcraft", "open");
+      expect(writeSpy).not.toHaveBeenCalled();
+    } finally {
+      writeSpy.mockRestore();
+    }
+  } finally {
+    p10000.close();
+  }
+
+  // Opening with B on older 0.2.2111 must not replace A.
+  const p2111 = run("0.2.2111", pinB, 10 * day);
+  try {
+    for (const freq of ["open", "daily", "now"] as const) {
+      const { url } = await p2111.ensure("effectcraft", freq);
+      expect(await (await p2111.serve(new Request(url))).text()).toContain("build-A");
+    }
+  } finally {
+    p2111.close();
+  }
+
+  // Check now with identical A on 0.2.20000 also raises desktopVersion, and a failed open write still opens.
+  const p15000 = run("0.2.15000", pinA, 11 * day);
+  try {
+    using failWrite = vi.spyOn(NodeFSP, "writeFile").mockRejectedValueOnce(new Error("read-only"));
+    const { url } = await p15000.ensure("effectcraft", "open");
+    expect(failWrite).toHaveBeenCalledTimes(1);
+    expect(await (await p15000.serve(new Request(url))).text()).toContain("build-A");
+    expect(JSON.parse(await NodeFSP.readFile(index, "utf8")).desktopVersion).toBe("0.2.10000");
+  } finally {
+    p15000.close();
+  }
+  const p20000 = run("0.2.20000", pinA, 12 * day);
+  try {
+    await p20000.ensure("effectcraft", "now");
+    expect(JSON.parse(await NodeFSP.readFile(index, "utf8")).desktopVersion).toBe("0.2.20000");
+  } finally {
+    p20000.close();
+  }
+  expect(download).toHaveBeenCalledTimes(1);
+});
+
 it("cancels a pending download on removal without recreating package files", async () => {
   await using cache = await tempCache();
   const first = zip({ "index.html": "first" });
@@ -694,6 +1021,7 @@ it("retains the previous verified release across clean upgrades, supports rollba
       version: "0.19.0",
       canRollback: false,
       skippedSha256: app.web.sha256,
+      skippedVersion: "0.20.0",
     });
     now += 10 * day;
     expect(await packages.ensure(app.id, "daily")).toEqual({
@@ -1252,6 +1580,7 @@ it("recovers cleanly from mid-commit failures, package write failures, and inter
       version: "0.19.0",
       canRollback: false,
       skippedSha256: v2Pin.sha256,
+      skippedVersion: "0.20.0",
     });
     const afterCompletedReconcile = await readIndex();
     expect(afterCompletedReconcile).toMatchObject({

@@ -40,13 +40,15 @@ function mount(app: string, engine: object, stopped = false, held = false) {
   return { ask, clock, parent, win };
 }
 
+const deckcraft = (...states: boolean[]) => ({
+  uiInspect: async () => ({ documents: states.map((dirty) => ({ dirty })) }),
+  execute: async () => ({ dirty: states.at(-1) }),
+});
+
 it.each([
-  [
-    "deckcraft",
-    { execute: async (command: string) => command === "file.info" && { dirty: true } },
-    true,
-  ],
-  ["deckcraft", { execute: async () => ({ dirty: false }) }, false],
+  ["deckcraft", deckcraft(true, false), true],
+  ["deckcraft", deckcraft(false, false), false],
+  ["deckcraft", deckcraft(true, true), true],
   ["gridcraft", { request: async () => [{ dirty: false }, { dirty: true }] }, true],
   ["gridcraft", { request: async () => [{ dirty: false }] }, false],
   [
@@ -70,16 +72,24 @@ it.each([
 });
 
 it("reports a cancelled save the editor counts as saved", async () => {
-  const { ask } = mount("deckcraft", { execute: async () => ({ dirty: false }) }, false, true);
+  const { ask } = mount("deckcraft", deckcraft(false), false, true);
   expect(await ask(1)).toEqual([{ channel, syncId: 1, dirty: true }]);
 });
 
 it.each([
-  ["a failed read", { execute: async () => Promise.reject(new Error("busy")) }],
-  ["a reply with no dirty flag", { execute: async () => ({}) }],
+  [
+    "an older DeckCraft with only a clean front document",
+    { execute: async () => ({ dirty: false }) },
+  ],
+  ["a failed read", { uiInspect: async () => Promise.reject(new Error("busy")) }],
+  ["a missing document list", { uiInspect: async () => ({}) }],
+  [
+    "an unreadable background deck",
+    { uiInspect: async () => ({ documents: [{}, { dirty: false }] }) },
+  ],
   ["a list it cannot read", { request: async () => [{ dirty: "yes" }] }],
 ])("stays silent on %s so the host keeps asking", async (_, engine) => {
-  const app = "execute" in engine ? "deckcraft" : "gridcraft";
+  const app = "request" in engine ? "gridcraft" : "deckcraft";
   expect(await mount(app, engine).ask(1)).toEqual([]);
 });
 
@@ -119,7 +129,7 @@ it.each([
 });
 
 it("answers only its own host on its own channel", async () => {
-  const { ask, parent } = mount("deckcraft", { execute: async () => ({ dirty: true }) });
+  const { ask, parent } = mount("deckcraft", deckcraft(true));
   expect(await ask(1, { source: {}, origin })).toEqual([]);
   expect(await ask(2, { source: parent, origin: "t3code://evil.invalid" })).toEqual([]);
   expect(await ask(3, { source: parent, origin }, "photocraft:dirty")).toEqual([]);

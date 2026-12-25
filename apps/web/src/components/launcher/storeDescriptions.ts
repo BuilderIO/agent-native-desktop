@@ -176,7 +176,9 @@ const descriptions: Readonly<Record<string, string | Msg>> = {
   "squoosh-choose-background": msg(
     "Put a transparent logo on the exact brand color before exporting a JPEG.",
   ),
-  "squoosh-limit-size": msg("Fit a JPEG under 200 KB without guessing at the quality slider."),
+  "squoosh-limit-size": msg(
+    "Fit a JPEG under a size limit, such as 50 KB, without guessing at the quality slider.",
+  ),
   "squoosh-presets": msg(
     "Pick a recipe for web images, avatars or social posts, then fine-tune the quality.",
   ),

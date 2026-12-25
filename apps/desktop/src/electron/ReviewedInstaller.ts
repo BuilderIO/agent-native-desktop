@@ -89,7 +89,7 @@ function canExplain(error: unknown, allowSetup = false) {
 export function createReviewedInstaller(driver: {
   jobs?: ReturnType<typeof createReviewedJobStore>;
   catalog(appId?: string): Promise<ReviewedItem[]>;
-  prepare(appId: string, signal: AbortSignal): Promise<void>;
+  prepare(appId: string, signal: AbortSignal, operation: Operation): Promise<void>;
   apply(appId: string, change: ReviewedChange): Promise<void>;
   freeBytes(): Promise<number>;
 }) {
@@ -198,7 +198,9 @@ export function createReviewedInstaller(driver: {
                 saved.attemptId &&
                 saved.phase === "failed" &&
                 saved.diagnosis &&
-                (saved.failure?.kind === "conflict" || saved.failure?.kind === "unknown") && {
+                // An older version could leave a conflict waiting for an agent. Only keep its chat.
+                (saved.failure?.kind === "unknown" ||
+                  (saved.failure?.kind === "conflict" && saved.diagnosis !== "pending")) && {
                   diagnosis: saved.diagnosis,
                 }),
               phase: "failed",
@@ -229,9 +231,8 @@ export function createReviewedInstaller(driver: {
       });
     return refreshing;
   }
-  async function currentUpdate(id: string, task: Task) {
+  function currentUpdate(id: string, task: Task, rows: readonly ReviewedItem[]) {
     if (!task.update) return false;
-    const rows = await driver.catalog(task.update.appId);
     const row = rows.find((item) => item.id === id);
     return (
       !!row &&
@@ -253,7 +254,7 @@ export function createReviewedInstaller(driver: {
       running.has(task.update.appId)
     )
       return false;
-    if (!(await currentUpdate(id, task))) return false;
+    if (!currentUpdate(id, task, await driver.catalog(task.update.appId))) return false;
     if (closed || tasks.get(id) !== task || running.has(task.update.appId)) return false;
 
     // Claim before dispatch. A lost reply or renderer restart must reconnect to the
@@ -400,7 +401,7 @@ export function createReviewedInstaller(driver: {
           "Not enough free space. Free space and retry this install.",
         );
       signal.throwIfAborted();
-      await driver.prepare(appId, signal);
+      await driver.prepare(appId, signal, operation);
       // Capture identities before applying. A late publication can outlive a cancel or retry.
       const publishing = new Map<string, string>();
       await acquireCompiler(signal);
@@ -436,16 +437,23 @@ export function createReviewedInstaller(driver: {
         signal.throwIfAborted();
         // Preparation and the compiler queue can both outlive the revision that
         // was clicked. Read only this app and never substitute a newer target.
-        if (operation === "update") {
+        let installed: string[] | undefined;
+        if (operation === "update" || operation === "remove") {
           const id = batch.ids[0]!;
           const task = tasks.get(id)!;
-          if (!(await currentUpdate(id, task))) throw reviewedBlock("stale-revision");
+          const rows = await driver.catalog(appId);
           signal.throwIfAborted();
+          if (operation === "update" && !currentUpdate(id, task, rows))
+            throw reviewedBlock("stale-revision");
+          installed = rows
+            .filter((row) => row.appId === appId && row.installed && !batch.ids.includes(row.id))
+            .map((row) => row.patch);
         }
         batch.applying = true;
         await driver.apply(appId, {
           operation,
           patches,
+          ...(installed && { installed }),
           signal,
           beforePublish: () => {
             signal.throwIfAborted();
@@ -492,7 +500,7 @@ export function createReviewedInstaller(driver: {
         uncommitted && operation === "install" && isReviewedConflict(error) ? error : undefined;
       const failure: ReviewedFailure =
         uncommitted && isReviewedConflict(error)
-          ? { kind: "conflict" }
+          ? { kind: error.unclearPlace ? "unclear-place" : "conflict" }
           : isDraftChanged(error)
             ? { kind: "draft-changed" }
             : reviewedFailure(error);
@@ -500,8 +508,8 @@ export function createReviewedInstaller(driver: {
       const diagnose =
         uncommitted &&
         (operation === "install" || operation === "update") &&
-        ((operation === "update" && failure.kind === "conflict") ||
-          (failure.kind === "unknown" && canExplain(error)));
+        failure.kind === "unknown" &&
+        canExplain(error);
       const culprit =
         conflict?.modId && batch.ids.includes(conflict.modId) ? conflict.modId : undefined;
       const handoff =

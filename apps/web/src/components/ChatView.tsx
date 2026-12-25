@@ -215,6 +215,7 @@ import { ChatSidebarTabs } from "./launcher/ChatSidebarTabs";
 import { SidebarBrand } from "./launcher/SidebarBrand";
 import { appChatHeading, sidebarAppearance } from "./launcher/sidebarAppearance";
 import {
+  exploringWithoutAI,
   LauncherSideChatContext,
   setExploringWithoutAI,
   useLauncherChatStyle,
@@ -1849,9 +1850,13 @@ export default function ChatView(props: ChatViewProps) {
   });
   const launch = useAppLaunch(activeThreadKey ?? "");
   // Closing the last editor tab leaves its unsent chat with the same placeholder model.
-  const initialAppChat =
+  const initialChatWithoutProvider =
     !embedded &&
-    (launcherChat || workspaceCompact || !!activeThread?.originApp || !!launch) &&
+    (launcherChat ||
+      workspaceCompact ||
+      !!activeThread?.originApp ||
+      !!launch ||
+      exploringWithoutAI()) &&
     environmentId === primaryEnvironment?.environmentId &&
     !threadHasStarted(activeThread) &&
     !composerModelSelectionExplicit &&
@@ -1861,15 +1866,23 @@ export default function ChatView(props: ChatViewProps) {
     settings,
     activeProject?.id ?? null,
   );
-  const providerInstanceEntries = initialAppChat
-    ? allProviderEntries.filter(
-        (entry) =>
-          entry.installed &&
-          entry.snapshot.auth.status !== "unauthenticated" &&
-          isProviderInstancePickerReady(entry),
-      )
+  const checking = allProviderEntries.some(
+    (entry) => entry.enabled && entry.snapshot.awaitingFirstCheck,
+  );
+  const checkTimedOut = useDelayedStatus(environmentId ?? "", checking ? true : null, 15_000);
+  const connected = allProviderEntries.filter(
+    (entry) =>
+      entry.enabled &&
+      entry.installed &&
+      (entry.snapshot.auth.status === "authenticated" ||
+        (entry.snapshot.auth.status === "unknown" &&
+          entry.models.length > 0 &&
+          isProviderInstancePickerReady(entry))),
+  );
+  const providerInstanceEntries = initialChatWithoutProvider
+    ? connected.filter(isProviderInstancePickerReady)
     : allProviderEntries;
-  const composerProviders = initialAppChat
+  const composerProviders = initialChatWithoutProvider
     ? providerInstanceEntries.map((entry) => entry.snapshot)
     : providerStatuses;
   const activeThreadModelInstanceId = activeThread?.modelSelection.instanceId;
@@ -3882,8 +3895,12 @@ export default function ChatView(props: ChatViewProps) {
     canManageProviders &&
     phase !== "running" &&
     multipleModelSelections === null &&
-    activeProviderStatus !== null &&
-    welcomeSetupFor(activeProviderStatus) !== null;
+    (activeProviderStatus === null
+      ? serverConfig !== null &&
+        lockedProvider === null &&
+        connected.length === 0 &&
+        (!checking || checkTimedOut === true)
+      : welcomeSetupFor(activeProviderStatus) !== null);
   const connectAiBeforeSend = useConnectAiBeforeSend({
     environmentId,
     appId: connectAiAppId,
@@ -5206,6 +5223,7 @@ export default function ChatView(props: ChatViewProps) {
                                 lockedProvider={modelPickerLockedProvider}
                                 providerStatuses={composerProviders as ServerProvider[]}
                                 providerCatalogKnown={serverConfig !== null}
+                                connectBeforeSend={providerNeedsSetup}
                                 activeProjectDefaultModelSelection={
                                   activeProjectDefaultModelSelection
                                 }

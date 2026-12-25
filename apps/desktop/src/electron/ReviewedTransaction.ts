@@ -5,6 +5,7 @@ export class ReviewedConflict extends Schema.TaggedError<ReviewedConflict>()("Re
   cause: Schema.Unknown,
   modId: Schema.optionalKey(Schema.String),
   sourceBuild: Schema.optionalKey(Schema.Boolean),
+  unclearPlace: Schema.optionalKey(Schema.Boolean),
   retryAlone: Schema.optionalKey(Schema.Boolean),
 }) {}
 export const isReviewedConflict = Schema.is(ReviewedConflict);
