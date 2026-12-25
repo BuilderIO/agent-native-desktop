@@ -165,7 +165,7 @@ export const comfyui: LocalWebManifest = {
   guest: {
     blobUrls: true,
     saveExtensions: ["json", "png"],
-    // Save Image downloads the original file. Preview conversions and inputs stay in the app.
+    // Save Image and the starter's Preview Image both download the original PNG.
     serverDownload: {
       path: "/api/view",
       extension: "png",
@@ -178,7 +178,8 @@ export const comfyui: LocalWebManifest = {
         const folder = query.get("subfolder");
         if (folder && !folder.split("/").every((part) => /^[\p{L}\p{M}\p{N}_ -]+$/u.test(part)))
           return null;
-        return query.get("type") === "output" ? query.get("filename") : null;
+        const type = query.get("type");
+        return type === "output" || type === "temp" ? query.get("filename") : null;
       },
     },
   },

@@ -336,64 +336,71 @@ it("allows only GET on the declared image endpoint and leaves workflow requests 
   expect(electron.warning).toHaveBeenCalledTimes(2);
 });
 
-it("saves only a complete ComfyUI output and keeps the previous image on cancel or interruption", async () => {
-  const storagePath = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "picture-"));
-  const frame = { origin, isDestroyed: () => false, send: vi.fn() };
-  const bytes = Buffer.from(
-    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=",
-    "base64",
-  );
-  try {
-    createLocalTab(origin, undefined, { ...guest, ...comfyui.guest, savePicker: {} });
-    const session = electron.sessions.get(guest.storage) as FakeSession;
-    const download = session.on.mock.calls.at(-1)![1] as (...args: unknown[]) => void;
-    const target = NodePath.join(storagePath, picture);
-    await NodeFSP.writeFile(target, "old");
-    for (const mode of ["cancel", "interrupted", "short", "save"]) {
-      const data = mode === "short" ? bytes.subarray(0, 16) : bytes;
-      const setSavePath = vi.fn();
-      const once = vi.fn();
-      const preventDefault = vi.fn();
-      electron.save
-        .mockReset()
-        .mockResolvedValue({ canceled: mode === "cancel", filePath: target });
-      let total = bytes.length;
-      download(
-        { preventDefault },
-        {
-          getURL: () => output,
-          getURLChain: () => [output],
-          getFilename: () => picture,
-          getMimeType: () => "image/png",
-          getContentDisposition: () => 'filename="' + picture + '"',
-          getTotalBytes: () => total,
-          getReceivedBytes: () => data.length,
-          setSavePath,
-          once,
-        },
-        { mainFrame: frame, session: { storagePath } },
-        frame,
-      );
-      expect(preventDefault).not.toHaveBeenCalled();
-      await NodeFSP.writeFile(setSavePath.mock.calls[0]![0], data);
-      total = data.length;
-      await once.mock.calls[0]![1]({}, mode === "interrupted" ? mode : "completed");
-      expect(await NodeFSP.readdir(NodePath.join(storagePath, "Local Exports"))).toEqual([]);
-      expect(await NodeFSP.readFile(target)).toEqual(mode === "save" ? bytes : Buffer.from("old"));
-      if (mode === "cancel" || mode === "save") {
-        expect(electron.save).toHaveBeenCalledExactlyOnceWith({
-          defaultPath: picture,
-          filters: [{ name: "PNG", extensions: ["png"] }],
-        });
-      } else expect(electron.save).not.toHaveBeenCalled();
+it.each(["output", "temp"])(
+  "saves only a complete ComfyUI %s PNG and keeps the previous image on cancel or interruption",
+  async (type) => {
+    const name = type === "temp" ? "ComfyUI_temp_abcde_00001_.png" : picture;
+    const url = output.replace(picture, name).replace("type=output", "type=" + type);
+    const storagePath = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "picture-"));
+    const frame = { origin, isDestroyed: () => false, send: vi.fn() };
+    const bytes = Buffer.from(
+      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=",
+      "base64",
+    );
+    try {
+      createLocalTab(origin, undefined, { ...guest, ...comfyui.guest, savePicker: {} });
+      const session = electron.sessions.get(guest.storage) as FakeSession;
+      const download = session.on.mock.calls.at(-1)![1] as (...args: unknown[]) => void;
+      const target = NodePath.join(storagePath, name);
+      await NodeFSP.writeFile(target, "old");
+      for (const mode of ["cancel", "interrupted", "short", "save"]) {
+        const data = mode === "short" ? bytes.subarray(0, 16) : bytes;
+        const setSavePath = vi.fn();
+        const once = vi.fn();
+        const preventDefault = vi.fn();
+        electron.save
+          .mockReset()
+          .mockResolvedValue({ canceled: mode === "cancel", filePath: target });
+        let total = bytes.length;
+        download(
+          { preventDefault },
+          {
+            getURL: () => url,
+            getURLChain: () => [url],
+            getFilename: () => name,
+            getMimeType: () => "image/png",
+            getContentDisposition: () => 'filename="' + name + '"',
+            getTotalBytes: () => total,
+            getReceivedBytes: () => data.length,
+            setSavePath,
+            once,
+          },
+          { mainFrame: frame, session: { storagePath } },
+          frame,
+        );
+        expect(preventDefault).not.toHaveBeenCalled();
+        await NodeFSP.writeFile(setSavePath.mock.calls[0]![0], data);
+        total = data.length;
+        await once.mock.calls[0]![1]({}, mode === "interrupted" ? mode : "completed");
+        expect(await NodeFSP.readdir(NodePath.join(storagePath, "Local Exports"))).toEqual([]);
+        expect(await NodeFSP.readFile(target)).toEqual(
+          mode === "save" ? bytes : Buffer.from("old"),
+        );
+        if (mode === "cancel" || mode === "save") {
+          expect(electron.save).toHaveBeenCalledExactlyOnceWith({
+            defaultPath: name,
+            filters: [{ name: "PNG", extensions: ["png"] }],
+          });
+        } else expect(electron.save).not.toHaveBeenCalled();
+      }
+      expect(electron.error).toHaveBeenCalledTimes(2);
+      expect(electron.warning).not.toHaveBeenCalled();
+      expect(frame.send).not.toHaveBeenCalled();
+    } finally {
+      await NodeFSP.rm(storagePath, { recursive: true, force: true });
     }
-    expect(electron.error).toHaveBeenCalledTimes(2);
-    expect(electron.warning).not.toHaveBeenCalled();
-    expect(frame.send).not.toHaveBeenCalled();
-  } finally {
-    await NodeFSP.rm(storagePath, { recursive: true, force: true });
-  }
-});
+  },
+);
 
 it("refuses unsupported downloads once per attempt, including after a relaunch", async () => {
   const frame = { origin, isDestroyed: () => false, send: vi.fn() };
@@ -414,6 +421,9 @@ it("refuses unsupported downloads once per attempt, including after a relaunch",
     [comfyui.guest, picture, output, { ...frame }],
     [comfyui.guest, picture, output, { ...frame, origin: "https://other.example" }],
     [comfyui.guest, picture, output.replace("output", "input")],
+    [comfyui.guest, picture, output.replace("&type=output", "")],
+    [comfyui.guest, picture, output.replace("output", "other")],
+    [comfyui.guest, picture, output + "&type=temp"],
     [comfyui.guest, picture, output.replace("subfolder=", "subfolder=..%2F")],
     [comfyui.guest, picture, output + "&filename=other.png"],
     [comfyui.guest, picture, output + "&preview=webp"],
