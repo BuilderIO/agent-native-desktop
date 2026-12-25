@@ -12,6 +12,9 @@ class FakeElement extends EventTarget {
   href = "";
   download = "";
   setAttribute() {}
+  get firstElementChild() {
+    return this.children[0];
+  }
   append(...added: FakeElement[]) {
     for (const child of added) child.parent = this;
     this.children.push(...added);
@@ -24,9 +27,41 @@ class FakeElement extends EventTarget {
   }
 }
 
-function editor(app: string) {
+// Node reads a blob outside the promise queue, so a test couldn't tell when it is done.
+class Work extends Blob {
+  contents: string;
+  constructor(contents: string) {
+    super([contents]);
+    this.contents = contents;
+  }
+  override async arrayBuffer() {
+    return new TextEncoder().encode(this.contents).buffer;
+  }
+}
+
+// The windows of one app: each channel hears what the others say, not itself.
+function windows() {
+  const open = new Set<EventTarget>();
+  return class extends EventTarget {
+    constructor() {
+      super();
+      open.add(this);
+    }
+    postMessage(data: unknown) {
+      for (const other of open)
+        if (other !== this) other.dispatchEvent(new MessageEvent("message", { data }));
+    }
+  };
+}
+
+// The time tells two older versions apart.
+const older = /^Notes \(earlier \d\d\.\d\d\.\d\d\.\d{3}\)\.docx$/;
+
+function editor(app: string, BroadcastChannel = windows()) {
   class Anchor extends FakeElement {}
   const body = new FakeElement();
+  const marks = new Set<string>();
+  const made: Anchor[] = [];
   const drawings = [
     { title: "sound.svg", dirty: false },
     { title: "other.svg", dirty: false },
@@ -43,7 +78,7 @@ function editor(app: string) {
   let count = 0;
   const links = { createObjectURL: () => `blob:${count++}`, revokeObjectURL: () => {} };
   const script = editorSaveScript(
-    new URL(`t3code://${app}.artcraft.invalid/?control`),
+    new URL(`t3code://${app}.artcraft.invalid/`),
     artcraftCatalog.find((item) => item.id === app)!.web!,
     "t3code://desktop.invalid",
   );
@@ -51,26 +86,38 @@ function editor(app: string) {
     window: win,
     URL: links,
     Blob,
+    BroadcastChannel,
     HTMLElement: FakeElement,
     HTMLAnchorElement: Anchor,
     document: {
       body,
-      createElement: (tag: string) => (tag === "a" ? new Anchor() : new FakeElement()),
+      documentElement: {
+        toggleAttribute: (name: string, on: boolean) =>
+          void (on ? marks.add(name) : marks.delete(name)),
+      },
+      createElement: (tag: string) => {
+        if (tag !== "a") return new FakeElement();
+        made.push(new Anchor());
+        return made.at(-1);
+      },
     },
   });
-  const save = (name: string) => {
+  const save = (name: string, contents = "work") => {
     const link = new Anchor();
     link.download = name;
-    link.href = (links.createObjectURL as (blob: Blob) => string)(new Blob(["work"]));
+    link.href = (links.createObjectURL as (blob: Blob) => string)(new Work(contents));
     link.click();
   };
-  const finish = async (state: string) => {
+  const finish = async (state: string, at = count - 1) => {
     win.dispatchEvent(
-      new CustomEvent("agentNative.download", { detail: { url: `blob:${count - 1}`, state } }),
+      new CustomEvent("agentNative.download", { detail: { url: `blob:${at}`, state } }),
     );
     for (let index = 0; index < 20; index++) await Promise.resolve();
   };
-  return { save, finish, drawings, notices: () => body.children };
+  const unsaved = () => marks.has("data-agent-native-not-saved");
+  const suggested = () => made.at(-1)?.download;
+  const notices = () => body.children[0]?.children ?? [];
+  return { save, finish, drawings, unsaved, suggested, notices };
 }
 
 it.each(["cancelled", "interrupted"])(
@@ -94,4 +141,98 @@ it("leaves a saved drawing alone", async () => {
   await finish("completed");
   expect(drawings.map((drawing) => drawing.dirty)).toEqual([false, false]);
   expect(notices()).toEqual([]);
+});
+
+it("counts as unsaved while the save window is open", async () => {
+  const { save, finish, unsaved } = editor("designcraft");
+  save("poster.design");
+  expect(unsaved()).toBe(true);
+  await finish("completed");
+  expect(unsaved()).toBe(false);
+});
+
+it("keeps every cancelled file when two documents have the same name", async () => {
+  const { save, finish, unsaved, suggested, notices } = editor("wordcraft");
+  save("Notes.docx", "first");
+  await finish("cancelled");
+  save("Notes.docx", "second");
+  await finish("cancelled");
+  save("Notes.docx", "second");
+  await finish("cancelled");
+  expect(notices()).toHaveLength(2);
+
+  save("Notes.docx", "second");
+  await finish("completed");
+  expect(notices()).toHaveLength(1);
+  expect(notices()[0]!.children[0]!.textContent).toBe("An earlier “Notes.docx” wasn't saved.");
+  expect(unsaved()).toBe(true);
+
+  notices()[0]!.children[1]!.click();
+  expect(suggested()).toMatch(older);
+  await finish("completed");
+  expect(notices()).toEqual([]);
+  expect(unsaved()).toBe(false);
+});
+
+it("suggests another name for an older file once a newer one is saved from its notice", async () => {
+  const { save, finish, suggested, notices } = editor("wordcraft");
+  save("Notes.docx", "first");
+  await finish("cancelled");
+  save("Notes.docx", "second");
+  await finish("cancelled");
+  notices()[1]!.children[1]!.click();
+  expect(suggested()).toBe("Notes.docx");
+  await finish("completed");
+  notices()[0]!.children[1]!.click();
+  expect(suggested()).toMatch(older);
+});
+
+it("suggests another name for an older file once another window saved a newer one", async () => {
+  const channel = windows();
+  const first = editor("wordcraft", channel);
+  const second = editor("wordcraft", channel);
+  first.save("Notes.docx", "first");
+  await first.finish("cancelled");
+  second.save("Notes.docx", "second");
+  await second.finish("completed");
+  first.notices()[0]!.children[1]!.click();
+  expect(first.suggested()).toMatch(older);
+});
+
+it("suggests a name of its own for each older file", async () => {
+  const { save, finish, suggested, notices } = editor("wordcraft");
+  for (const contents of ["first", "second"]) {
+    save("Notes.docx", contents);
+    await finish("cancelled");
+  }
+  save("Notes.docx", "third");
+  await finish("completed");
+  notices()[1]!.children[1]!.click();
+  const second = suggested();
+  await finish("completed");
+  notices()[0]!.children[1]!.click();
+  expect(second).toMatch(older);
+  expect(suggested()).toMatch(older);
+  expect(suggested() === second).toBe(false);
+});
+
+it("suggests another name when a save fails after a newer one completed", async () => {
+  const { save, finish, suggested, notices } = editor("wordcraft");
+  save("Notes.docx", "first");
+  save("Notes.docx", "second");
+  await finish("completed");
+  await finish("interrupted", 0);
+  expect(notices()[0]!.children[0]!.textContent).toBe("An earlier “Notes.docx” wasn't saved.");
+  notices()[0]!.children[1]!.click();
+  expect(suggested()).toMatch(older);
+});
+
+it("keeps the file but marks no drawing when two have the same title", async () => {
+  const { save, finish, drawings, unsaved, notices } = editor("vectorcraft");
+  drawings[1]!.title = "sound.svg";
+  save("sound.svg");
+  await finish("cancelled");
+  expect(drawings.map((drawing) => drawing.dirty)).toEqual([false, false]);
+  expect(notices()).toHaveLength(1);
+  expect(unsaved()).toBe(true);
 });
