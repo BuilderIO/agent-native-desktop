@@ -576,7 +576,9 @@ it("offers Try again before Connect AI on the setup page, retries twice in a row
     expect(document.body.innerText).not.toContain("Check your connection");
 
     const prompt = page.getByRole("textbox", { name: "What would you like to change?" });
-    await prompt.fill("Add chapter markers");
+    await prompt.click();
+    await insertText("Add chapter markers");
+    await expect.element(prompt).toHaveTextContent("Add chapter markers");
 
     await tryAgain.click();
     await expect
@@ -585,7 +587,7 @@ it("offers Try again before Connect AI on the setup page, retries twice in a row
       )
       .toBeVisible();
     expect(attempts).toBe(2);
-    await expect.element(prompt).toHaveValue("Add chapter markers");
+    await expect.element(prompt).toHaveTextContent("Add chapter markers");
 
     await tryAgain.click();
     await vi.waitFor(() => expect(attempts).toBe(3));
