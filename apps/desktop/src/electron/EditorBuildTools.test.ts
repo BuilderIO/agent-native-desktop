@@ -415,12 +415,10 @@ it("resolves direct sysroot rustc and cargo binaries to bypass rustup proxies an
   await writeExe(sysrootBin, "rustc", 'echo "rustc 1.100.0 (direct)"');
   await writeExe(sysrootBin, "cargo", 'echo "cargo 1.100.0 (direct)"');
 
+  const managed = NodePath.join(root.path, "managed");
+  await NodeFSP.mkdir(managed, { recursive: true });
   const notecraft = editorSourceById("notecraft")!;
-  const tools = createEditorBuildTools(
-    NodePath.join(root.path, "managed"),
-    { PATH: proxyBin },
-    { autoInstall: true },
-  );
+  const tools = createEditorBuildTools(managed, { PATH: proxyBin }, { autoInstall: true });
   const cargoCmd = await tools.command(notecraft, "cargo");
   const trunkCmd = await tools.command(notecraft, "trunk");
   expect(cargoCmd.program).toBe(NodePath.join(sysrootBin, "cargo"));
