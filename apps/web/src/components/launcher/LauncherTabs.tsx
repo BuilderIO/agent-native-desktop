@@ -172,8 +172,8 @@ export function LauncherTabs({
     current && !isLocalApp(current) && library.installed[current.id] ? current : null;
   const drawer = panel === "mods";
   const toggleChat = useEditorChat(current?.id, activeDocument);
-  function switchTo(app: ArtcraftApp | ShellAppEntry) {
-    if (!("appId" in app)) requestGuestFrameFocus(app.id);
+  function switchTo(app: ArtcraftApp | ShellAppEntry, focus = true) {
+    if (focus && !("appId" in app)) requestGuestFrameFocus(app.id);
     setPickerOpen(false);
     if (owner && owned && !styleWorkspace) {
       const key = tabKey(app);
@@ -296,17 +296,18 @@ export function LauncherTabs({
       ))
     )
       return;
+    const returnToTarget =
+      action === "others" ||
+      (action === "right" && closing.some((item) => item.app === current || item.app === selected));
+    if (returnToTarget && !("appId" in target.app)) requestGuestFrameFocus(target.app.id);
     for (const item of closing) {
       if (owned || item.doc || "appId" in item.app) await closeTab(item, true);
       else closeEditor(item.app.id);
     }
-    if (
-      action === "others" ||
-      (action === "right" && closing.some((item) => item.app === current || item.app === selected))
-    ) {
+    if (returnToTarget) {
       if (selectedKey !== ("appId" in target.app ? shellAppKey(target.app) : target.app.id))
-        switchTo(target.app);
-      if (target.doc) figcraft?.send({ action: "switch", id: target.doc.id });
+        switchTo(target.app, false);
+      if (target.doc) figcraft?.send({ action: "switch", id: target.doc.id, focus: false });
     } else if (!owned && !index && closing.some((item) => !item.doc && item.app === current))
       void router.navigate({ to: "/", search: {} });
   }

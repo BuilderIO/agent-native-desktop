@@ -927,7 +927,7 @@ async function restoreLocalTab(id: string, chat: boolean, hidden: boolean) {
     const tab = await loadLocalTab(app);
     if (requestedFrom !== selection) return;
     patch({ tabs: [...session.tabs, tab] });
-    restoreEditorTab(id, chat, hidden);
+    restoreEditorTabInternal(id, chat, hidden, false);
   } catch {
     if (requestedFrom === selection)
       patch({ error: m(msg("Could not open this app. Try again.")) });
@@ -937,7 +937,7 @@ async function restoreLocalTab(id: string, chat: boolean, hidden: boolean) {
 let pendingRestore: { id: string; selection: number; chat: boolean; hidden: boolean } | undefined;
 
 export function restoreEditorTab(id: string, chat: boolean, hidden = false) {
-  restoreEditorTabInternal(id, chat, hidden, true);
+  return restoreEditorTabInternal(id, chat, hidden, true);
 }
 
 function restoreEditorTabInternal(

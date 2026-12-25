@@ -83,7 +83,18 @@ export async function reopenEditor(
     }
     return;
   }
-  if (!(await confirmEditorReopen(id, name))) return;
+  if (!fromChat) requestGuestFrameFocus(id);
+  const skippedConfirm = id === "figcraft" && (await figcraftSaved());
+  if (!skippedConfirm) {
+    if (
+      !(await requestConfirmDialog(
+        m(msg`Reopen ${{ name }}? Save your work first. Unsaved changes may be lost.`),
+        { variant: "destructive" },
+      ))
+    )
+      return;
+    if (!fromChat) requestGuestFrameFocus(id);
+  }
   // While the dialog was open the change may have been undone or changed, or the tab closed or
   // reopened: what was confirmed no longer applies.
   const current = liveTab(id);
@@ -117,7 +128,6 @@ export async function reopenEditor(
         launchTab,
       })
     : null;
-  requestGuestFrameFocus(id);
   closeEditor(id);
   const app = editors.find((entry) => entry.id === id);
   // With no chat to return to, open it as an ordinary Open: no side chat, so Home starts its

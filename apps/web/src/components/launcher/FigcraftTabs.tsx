@@ -32,7 +32,10 @@ import { m } from "~/i18n/messages";
 import { toastManager } from "../ui/toast";
 
 export type FigcraftDocument = { id: number; name: string; dirty: boolean; active: boolean };
-type Command = { action: "new" } | { action: "switch" | "close" | "duplicate"; id: number };
+type Command =
+  | { action: "new" }
+  | { action: "switch"; id: number; focus?: boolean }
+  | { action: "close" | "duplicate"; id: number };
 let syncCount = 0;
 let sessionFlushCount = 0;
 
@@ -115,16 +118,26 @@ export function connectFigcraft(
   },
 ) {
   const channel = "figcraft:tabs";
-  let closing = false;
+  const closingIds = new Set<number>();
   function send(command: Command | { action: "sync"; syncId?: number } | { action: "off" }) {
     if (command.action === "close") {
-      closing = true;
+      closingIds.add(command.id);
       focus?.request();
     }
-    if (command.action === "switch" || command.action === "new" || command.action === "duplicate") {
-      guest.focus();
+    if (
+      (command.action === "switch" && command.focus !== false) ||
+      command.action === "new" ||
+      command.action === "duplicate"
+    ) {
+      if (focus) {
+        focus.request();
+        focus.fulfill();
+      } else {
+        guest.focus();
+      }
     }
-    guest.postMessage({ channel, ...command }, origin);
+    const payload = command.action === "switch" ? { action: "switch", id: command.id } : command;
+    guest.postMessage({ channel, ...payload }, origin);
   }
   // Only a reply that echoes this request's id answers it; an older read finishing late must not.
   const waiting = new Map<number, () => void>();
@@ -146,27 +159,35 @@ export function connectFigcraft(
   function receive(event: MessageEvent) {
     if (event.origin !== origin || event.source !== guest || event.data?.channel !== channel)
       return;
-    if (closing && event.data.closedLastDocument === true) {
-      closing = false;
+    if (closingIds.size > 0 && event.data.closedLastDocument === true) {
+      closingIds.clear();
       focus?.cancel();
       onEmpty();
       return;
     }
     const documents = readDocuments(event.data.documents);
-    if (closing && documents) {
-      closing = false;
-      focus?.fulfill();
+    if (closingIds.size > 0 && documents) {
+      const remainingIds = new Set(documents.map((doc) => doc.id));
+      for (const id of closingIds) {
+        if (!remainingIds.has(id)) closingIds.delete(id);
+      }
+      if (event.data.declined === true) {
+        const active = documents.find((doc) => doc.active);
+        if (active) closingIds.delete(active.id);
+      }
+      if (closingIds.size === 0) focus?.fulfill();
     }
     publish(documents ? { documents, send, sync } : null);
     if (documents && Number.isSafeInteger(event.data.syncId)) waiting.get(event.data.syncId)?.();
     if (documents && event.data.declined === true) {
-      guest.focus();
       declined();
     }
   }
   host.addEventListener("message", receive);
   send({ action: "sync" });
   return () => {
+    closingIds.clear();
+    focus?.cancel();
     host.removeEventListener("message", receive);
     send({ action: "off" });
     publish(null);

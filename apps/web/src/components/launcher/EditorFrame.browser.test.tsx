@@ -573,12 +573,19 @@ it("returns real Cmd+O focus to FigCraft after closing a unified tab while anoth
     if (event.data?.channel === "test:guest") messages.push(event.data as GuestMessage);
   };
   const figcraftHtml = `<!doctype html><body><canvas id="figcraft_canvas" tabindex="0"></canvas><script>
-    const docs = [
+    let docs = [
       { id: 1, name: "Untitled", dirty: false, active: false },
       { id: 2, name: "Opened.fig", dirty: false, active: true },
+      { id: 3, name: "Slow.fig", dirty: false, active: false },
+      { id: 4, name: "Dirty.fig", dirty: true, active: false },
     ];
+    let focusCanvasOnWindowFocus = false;
+    let pendingClose = null;
     window.addEventListener("focus", () => {
-      document.getElementById("figcraft_canvas")?.focus();
+      if (focusCanvasOnWindowFocus && document.hasFocus()) {
+        focusCanvasOnWindowFocus = false;
+        document.getElementById("figcraft_canvas")?.focus();
+      }
       parent.postMessage({ channel: "test:guest", tag: "figcraft", type: "focus" }, "*");
     });
     window.addEventListener("keydown", (event) => {
@@ -595,16 +602,33 @@ it("returns real Cmd+O focus to FigCraft after closing a unified tab while anoth
         "*",
       );
     });
+    function finishClose(id) {
+      const target = docs.find((d) => d.id === id);
+      const declined = !!target?.dirty;
+      if (!declined) {
+        docs = docs.filter((d) => d.id !== id);
+        docs[0].active = true;
+      } else {
+        docs = docs.map((d) => ({ ...d, active: d.id === id }));
+      }
+      if (document.hasFocus()) document.getElementById("figcraft_canvas")?.focus();
+      else focusCanvasOnWindowFocus = true;
+      parent.postMessage({ channel: "figcraft:tabs", documents: docs, declined }, "*");
+    }
     window.addEventListener("message", (event) => {
       const data = event.data;
+      if (data === "release-close" && pendingClose !== null) {
+        const id = pendingClose;
+        pendingClose = null;
+        finishClose(id);
+        return;
+      }
       if (data?.channel !== "figcraft:tabs") return;
       if (data.action === "sync") {
         parent.postMessage({ channel: "figcraft:tabs", documents: docs, syncId: data.syncId }, "*");
       } else if (data.action === "close") {
-        const remaining = docs.filter((d) => d.id !== data.id);
-        remaining[0].active = true;
-        document.getElementById("figcraft_canvas")?.focus();
-        parent.postMessage({ channel: "figcraft:tabs", documents: remaining }, "*");
+        if (data.id === 3 || data.id === 4) pendingClose = data.id;
+        else finishClose(data.id);
       }
     });
     window.addEventListener("load", () => {
@@ -637,6 +661,7 @@ it("returns real Cmd+O focus to FigCraft after closing a unified tab while anoth
     requestGuestFrameFocus("figcraft");
     await using screen = await render(
       <div>
+        <textarea data-testid="composer-editor" aria-label="Chat" />
         <FigcraftTabStrip />
         <div style={{ width: 200, height: 120, position: "relative" }}>
           <EditorFrame
@@ -650,6 +675,10 @@ it("returns real Cmd+O focus to FigCraft after closing a unified tab while anoth
         </div>
       </div>,
     );
+    const composer = screen.container.querySelector<HTMLTextAreaElement>(
+      '[data-testid="composer-editor"]',
+    )!;
+    const frame = screen.container.querySelector("iframe")!;
     await vi.waitFor(() => expect(messages.filter((m) => m.type === "ready")).toHaveLength(1));
     const closeOpened = await vi.waitFor(() => {
       const button = screen.container.querySelector<HTMLButtonElement>('[data-close-doc="2"]');
@@ -661,9 +690,7 @@ it("returns real Cmd+O focus to FigCraft after closing a unified tab while anoth
     await vi.waitFor(() =>
       expect(screen.container.querySelector('[data-close-doc="2"]')).toBeNull(),
     );
-    await vi.waitFor(() =>
-      expect(document.activeElement).toBe(screen.container.querySelector("iframe")),
-    );
+    await vi.waitFor(() => expect(document.activeElement).toBe(frame));
     await userEvent.keyboard("{Meta>}o{/Meta}");
     await vi.waitFor(() =>
       expect(messages.filter((m) => m.type === "keydown" && m.key === "o")).toEqual([
@@ -677,6 +704,31 @@ it("returns real Cmd+O focus to FigCraft after closing a unified tab while anoth
         },
       ]),
     );
+
+    // Slow saved close: moving to chat and typing "abc" while closing keeps "def" in chat afterwards.
+    await userEvent.click(
+      screen.container.querySelector<HTMLButtonElement>('[data-close-doc="3"]')!,
+    );
+    await userEvent.click(composer);
+    await userEvent.keyboard("abc");
+    frame.contentWindow!.postMessage("release-close", "*");
+    await vi.waitFor(() =>
+      expect(screen.container.querySelector('[data-close-doc="3"]')).toBeNull(),
+    );
+    await userEvent.keyboard("def");
+    expect(composer.value).toBe("abcdef");
+
+    // Slow unsaved (declined) close: moving to chat while closing also keeps focus in chat.
+    await userEvent.click(
+      screen.container.querySelector<HTMLButtonElement>('[data-close-doc="4"]')!,
+    );
+    await userEvent.click(composer);
+    await userEvent.keyboard("123");
+    frame.contentWindow!.postMessage("release-close", "*");
+    await userEvent.keyboard("456");
+    expect(composer.value).toBe("abcdef123456");
+    expect(document.activeElement).toBe(composer);
+    expect(messages.filter((m) => m.type === "keydown" && m.key !== "o")).toEqual([]);
   } finally {
     cancelGuestFrameFocus();
     window.removeEventListener("message", onMessage);
