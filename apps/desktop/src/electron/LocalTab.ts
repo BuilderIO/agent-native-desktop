@@ -22,7 +22,7 @@ export interface LocalGuest {
   readonly storage: string;
   readonly headers: Readonly<Record<string, string>>;
   readonly downloadFilenames?: readonly string[];
-  readonly savePicker?: boolean;
+  readonly savePicker?: { extension?: string | undefined };
   readonly exportExtensions?: readonly string[];
   readonly blobUrls?: boolean;
   readonly allowedReadOrigins?: readonly string[];
@@ -61,7 +61,7 @@ export function createLocalTab(origin: string, preload?: string, guest?: LocalGu
     preload,
     guest && {
       session: Electron.session.fromPath(guest.storage),
-      savePicker: guest.savePicker === true,
+      ...(guest.savePicker ? { savePicker: guest.savePicker } : {}),
       download(event, item) {
         const url = URL.parse(item.getURL());
         if (
@@ -298,7 +298,8 @@ export function isolatedView(
   website?: {
     session: Electron.Session;
     download: typeof saveDrawDBExport;
-    savePicker?: boolean;
+    savePicker?: LocalGuest["savePicker"];
+    stageDownloads?: boolean;
     stamp?: { origins: ReadonlySet<string>; headers: Readonly<Record<string, string>> };
     protocol?: { scheme: string; serve: (request: Request) => Promise<Response> };
     permissions?: {
@@ -320,9 +321,10 @@ export function isolatedView(
     if (session.protocol.isProtocolHandled(scheme)) session.protocol.unhandle(scheme);
     session.protocol.handle(scheme, serve);
   }
-  const download = website?.savePicker
-    ? localSave(website.download)
-    : (website?.download ?? blockDownload);
+  const download =
+    website?.savePicker || website?.stageDownloads
+      ? localSave(website.download)
+      : (website?.download ?? blockDownload);
   if (website?.permissions) {
     const { check, request } = website.permissions;
     session.setPermissionCheckHandler((_contents, permission, requestingOrigin, details) =>
@@ -383,7 +385,12 @@ export function isolatedView(
       // The native Save picker can truncate a file before the session denies the write.
       disableBlinkFeatures: "FileSystemAccessLocal",
       ...(website?.savePicker
-        ? { preload: NodePath.join(__dirname, "local-save-preload.cjs") }
+        ? {
+            preload: NodePath.join(__dirname, "local-save-preload.cjs"),
+            additionalArguments: website.savePicker.extension
+              ? ["--local-save-extension=." + website.savePicker.extension]
+              : [],
+          }
         : preload
           ? { preload }
           : {}),

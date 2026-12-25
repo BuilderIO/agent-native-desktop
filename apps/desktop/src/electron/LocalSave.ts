@@ -1,13 +1,57 @@
-// oxlint-disable effecttsgo/node-builtin-import -- Electron needs the intermediate path synchronously during will-download.
+// oxlint-disable effecttsgo/node-builtin-import -- Electron requires a private download path during will-download.
+import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
 import * as Electron from "electron";
 
 type Download = (event: Electron.Event, item: Electron.DownloadItem) => void;
+const writeError = "Check that you can write to this folder or choose another location.";
 
-// Electron uses the chosen path as its intermediate file too. Give it a private sibling
-// instead, and publish only a complete download with a single rename on the same volume.
+const stagedName = /^\.export-[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
+
+async function cleanOldExports(root: string, now: number) {
+  const entries = await NodeFSP.readdir(root, { withFileTypes: true });
+  for (const entry of entries) {
+    if (!entry.isFile() || !stagedName.test(entry.name)) continue;
+    const path = NodePath.join(root, entry.name);
+    const info = await NodeFSP.lstat(path).catch(() => undefined);
+    if (info?.isFile() && now - info.mtimeMs > 86_400_000) {
+      await NodeFSP.unlink(path).catch(() => {});
+    }
+  }
+}
+
+async function publish(stage: string, target: string) {
+  const existing = await NodeFSP.lstat(target).catch((error: NodeJS.ErrnoException) => {
+    if (error.code !== "ENOENT") throw error;
+    return undefined;
+  });
+  if (existing) {
+    if (!existing.isFile()) return "Choose a regular file instead of a folder or a link.";
+    await NodeFSP.access(target, NodeFSP.constants.W_OK);
+    await NodeFSP.chmod(stage, existing.mode & 0o777);
+  }
+  try {
+    await NodeFSP.rename(stage, target);
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code;
+    // A save panel can authorize creation of the chosen file without granting folder access.
+    if (!existing && (code === "EXDEV" || code === "EPERM" || code === "EACCES")) {
+      await NodeFSP.copyFile(stage, target, NodeFSP.constants.COPYFILE_EXCL);
+      return;
+    }
+    if (code !== "EXDEV") throw error;
+    const copy = NodePath.join(NodePath.dirname(target), NodePath.basename(stage));
+    await NodeFSP.copyFile(stage, copy, NodeFSP.constants.COPYFILE_EXCL);
+    try {
+      await NodeFSP.rename(copy, target);
+    } finally {
+      await NodeFSP.unlink(copy).catch(() => {});
+    }
+  }
+}
+
 export function localSave(check: Download) {
   return (
     event: Electron.Event,
@@ -25,67 +69,58 @@ export function localSave(check: Download) {
       return;
     }
     check(event, item);
-    const finish = (name: string | null) => {
-      if (name === null) {
-        Electron.dialog.showErrorBox("Could not save the file", "Try saving in another folder.");
-      }
+    const finish = (name: string | null, message?: string) => {
+      if (message) Electron.dialog.showErrorBox("Could not save the file", message);
       if (!frame.isDestroyed()) frame.send("local-save-result", url, name);
     };
-    if (event.defaultPrevented) return finish(null);
+    if (event.defaultPrevented) return finish(null, "This app cannot export that file type.");
 
-    let folder: string | undefined;
+    const storage = contents.session.storagePath;
+    if (!storage) {
+      event.preventDefault();
+      return finish(null, writeError);
+    }
+    const root = NodePath.join(storage, "Local Exports");
+    const stage = NodePath.join(root, ".export-" + NodeCrypto.randomUUID());
+    const defaultPath = NodePath.basename(item.getFilename());
+    const extension = NodePath.extname(defaultPath).slice(1).toLowerCase();
+    // Electron needs setSavePath synchronously. Download privately first so the native
+    // dialog can run asynchronously and never needs permission to create a sibling folder.
     try {
-      const options = { defaultPath: NodePath.basename(item.getFilename()) };
-      const owner = Electron.BrowserWindow.fromWebContents(contents);
-      const target = owner
-        ? Electron.dialog.showSaveDialogSync(owner, options)
-        : Electron.dialog.showSaveDialogSync(options);
-      if (!target) {
-        event.preventDefault();
-        finish("");
-        return;
-      }
-      folder = NodeFS.mkdtempSync(NodePath.join(NodePath.dirname(target), ".export-"));
-      const stage = NodePath.join(folder, "download");
+      NodeFS.mkdirSync(root, { recursive: true, mode: 0o700 });
       item.setSavePath(stage);
-      item.once("done", async (_, state) => {
-        const bytes = item.getReceivedBytes();
-        const total = item.getTotalBytes();
-        try {
-          if (state === "cancelled") return finish("");
-          if (
-            state !== "completed" ||
-            bytes <= 0 ||
-            bytes !== total ||
-            (await NodeFSP.stat(stage)).size !== bytes
-          ) {
-            return finish(null);
-          }
-          const existing = await NodeFSP.lstat(target).catch((error: NodeJS.ErrnoException) => {
-            if (error.code !== "ENOENT") throw error;
-            return undefined;
-          });
-          if (existing) {
-            if (!existing.isFile()) return finish(null);
-            await NodeFSP.access(target, NodeFS.constants.W_OK);
-            await NodeFSP.chmod(stage, existing.mode & 0o777);
-          }
-          await NodeFSP.rename(stage, target);
-          finish(NodePath.basename(target));
-        } catch {
-          finish(null);
-        } finally {
-          await cleanup(folder);
-        }
-      });
     } catch {
       event.preventDefault();
-      void cleanup(folder);
-      finish(null);
+      return finish(null, writeError);
     }
+    item.once("done", async (_, state) => {
+      const bytes = item.getReceivedBytes();
+      const total = item.getTotalBytes();
+      try {
+        if (state === "cancelled" || frame.isDestroyed()) return finish("");
+        if (state !== "completed") return finish(null, "The download was interrupted. Try again.");
+        const info = await NodeFSP.stat(stage);
+        await cleanOldExports(root, info.mtimeMs).catch(() => {});
+        if (bytes <= 0 || bytes !== total || info.size !== bytes) {
+          return finish(null, "The app produced an empty or incomplete file. Try exporting again.");
+        }
+        const options = {
+          defaultPath,
+          filters: [{ name: extension.toUpperCase(), extensions: [extension] }],
+        };
+        const owner = Electron.BrowserWindow.fromWebContents(contents);
+        const result = owner
+          ? await Electron.dialog.showSaveDialog(owner, options)
+          : await Electron.dialog.showSaveDialog(options);
+        if (result.canceled || !result.filePath || frame.isDestroyed()) return finish("");
+        const problem = await publish(stage, result.filePath);
+        if (problem) return finish(null, problem);
+        finish(NodePath.basename(result.filePath));
+      } catch {
+        finish(null, writeError);
+      } finally {
+        await NodeFSP.unlink(stage).catch(() => {});
+      }
+    });
   };
-}
-
-async function cleanup(folder: string | undefined) {
-  if (folder) await NodeFSP.rm(folder, { recursive: true, force: true }).catch(() => {});
 }

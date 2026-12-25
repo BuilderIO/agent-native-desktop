@@ -1,10 +1,15 @@
+interface PickerOptions {
+  suggestedName?: string;
+  types?: { accept?: Record<string, string | string[]> }[];
+}
+
 // Runs before feature detection. The only signal from Desktop is a download result, never
 // a path or a grant. A subsequent save always needs a new choice, even on the same handle.
-export function installLocalSave() {
+export function installLocalSave(defaultExtension = "") {
   const pending = new Map<string, (name: string | null) => void>();
   const cancelled = () => new DOMException("Save cancelled", "AbortError");
 
-  function handle(file: File) {
+  function handle(file: File, extension = defaultExtension) {
     return {
       kind: "file",
       get name() {
@@ -44,7 +49,10 @@ export function installLocalSave() {
           },
           async close() {
             const link = document.createElement("a");
-            link.download = file.name;
+            link.download =
+              extension && !file.name.toLowerCase().endsWith(extension)
+                ? file.name + extension
+                : file.name;
             link.href = URL.createObjectURL(data);
             try {
               const name = await new Promise<string | null>((resolve) => {
@@ -79,15 +87,23 @@ export function installLocalSave() {
 
   // browser-fs-access checks for the open picker when choosing *both* implementations.
   Object.assign(window, {
-    showSaveFilePicker: async ({ suggestedName = "download" } = {}) =>
-      handle(new File([], suggestedName)),
+    showSaveFilePicker: async ({ suggestedName, types = [] }: PickerOptions = {}) => {
+      const name = suggestedName || "download";
+      const extensions = types
+        .flatMap((type) => Object.values(type.accept ?? {}).flat())
+        .filter((ext) => /^\.[a-z0-9]+$/i.test(ext))
+        .map((ext) => ext.toLowerCase());
+      const extension =
+        extensions.find((ext) => name.toLowerCase().endsWith(ext)) ?? extensions[0];
+      return handle(new File([], name), extension);
+    },
     showOpenFilePicker: ({ multiple = false } = {}) =>
       new Promise((resolve, reject) => {
         const input = document.createElement("input");
         input.type = "file";
         input.multiple = multiple;
         input.oncancel = () => reject(cancelled());
-        input.onchange = () => resolve(Array.from(input.files ?? [], handle));
+        input.onchange = () => resolve(Array.from(input.files ?? [], (file) => handle(file)));
         input.click();
       }),
   });

@@ -24,7 +24,8 @@ export function createIsolatedEditorTab(options: {
       const tab = isolatedView(navigate, allow, undefined, {
         session,
         download,
-        savePicker: id === "opendaw" || id === "pireel",
+        savePicker: id === "opendaw" ? {} : undefined,
+        stageDownloads: id === "pireel",
       });
       const ready = Promise.all([
         tab.ready,

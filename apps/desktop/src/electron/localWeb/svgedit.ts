@@ -32,7 +32,8 @@ export const svgedit: LocalWebManifest = {
   },
   guest: {
     blobUrls: true,
-    saveExtensions: ["svg"],
+    saveExtensions: ["svg", "pdf"],
+    defaultSaveExtension: "svg",
   },
   mods: svgeditMods,
   promptHint:

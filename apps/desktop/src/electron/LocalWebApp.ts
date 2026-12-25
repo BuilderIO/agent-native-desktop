@@ -625,7 +625,10 @@ export function createLocalWebApp(
               blobUrls: manifest.guest?.blobUrls === true || downloadFilenames.length > 0,
               ...(downloadFilenames.length ? { downloadFilenames } : {}),
               ...(manifest.guest?.saveExtensions?.length
-                ? { savePicker: true, exportExtensions: manifest.guest.saveExtensions }
+                ? {
+                    savePicker: { extension: manifest.guest.defaultSaveExtension },
+                    exportExtensions: manifest.guest.saveExtensions,
+                  }
                 : {}),
               ...(manifest.guest?.allowedReadOrigins?.length
                 ? { allowedReadOrigins: manifest.guest.allowedReadOrigins }

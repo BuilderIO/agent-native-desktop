@@ -100,7 +100,7 @@ const start = (app = createLocalWebApp(base, manifest)) =>
           headers: Record<string, string>;
           blobUrls?: boolean;
           exportExtensions?: readonly string[];
-          savePicker?: boolean;
+          savePicker?: { extension?: string };
           downloadFilenames?: readonly string[];
           allowedReadOrigins?: readonly string[];
         };
@@ -748,8 +748,8 @@ it("serves staticSite local web apps over a private socket, injects enabled mods
 
   const app = createLocalWebApp(base, staticManifest);
   const stockServer = await start(app);
-  expect(stockServer.guest.savePicker).toBe(true);
-  expect(stockServer.guest.exportExtensions).toEqual(["svg"]);
+  expect(stockServer.guest.savePicker).toEqual({ extension: "svg" });
+  expect(stockServer.guest.exportExtensions).toEqual(["svg", "pdf"]);
   expect(await page(stockServer)).toContain("<h1>Static Local App</h1>");
   expect(await page(stockServer)).not.toContain("/__local-web/");
   expect(

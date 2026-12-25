@@ -37,7 +37,7 @@ vi.mock("electron", () => ({
     fromPartition: (name: string) => electron.fromPartition(name),
     fromPath: (path: string) => electron.fromPath(path),
   },
-  dialog: { showSaveDialogSync: electron.save, showErrorBox: electron.error },
+  dialog: { showSaveDialog: electron.save, showErrorBox: electron.error },
   BrowserWindow: { fromWebContents: () => null },
   WebContentsView: class {
     constructor(options: unknown) {
@@ -219,7 +219,7 @@ it("only replaces the chosen drawing after a complete, permitted download", asyn
   createLocalTab(origin, undefined, {
     ...guest,
     blobUrls: true,
-    savePicker: true,
+    savePicker: { extension: "svg" },
     exportExtensions: ["svg"],
   });
   const session = electron.sessions.get(guest.storage) as FakeSession;
@@ -228,11 +228,21 @@ it("only replaces the chosen drawing after a complete, permitted download", asyn
   const frame = { origin, isDestroyed: () => false, send: vi.fn() };
   const folder = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "drawing-"));
   const target = NodePath.join(folder, "existing.svg");
+  const storagePath = NodePath.join(folder, "profile");
+  const root = NodePath.join(storagePath, "Local Exports");
+  const old = ".export-12345678-1234-4321-8123-123456789abc";
+  const fresh = ".export-12345678-1234-4321-8123-123456789abd";
   const drawing = "<svg><circle r='4'/></svg>";
   try {
     await NodeFSP.writeFile(target, "original");
+    await NodeFSP.mkdir(root, { recursive: true });
+    for (const name of [old, fresh, ".export-unrelated"]) {
+      const path = NodePath.join(root, name);
+      await NodeFSP.writeFile(path, "saved");
+      if (name !== fresh) await NodeFSP.utimes(path, 1, 1);
+    }
     async function save(path: string | undefined, body: string, name = "drawing.svg") {
-      electron.save.mockReturnValue(path);
+      electron.save.mockResolvedValue({ canceled: !path, filePath: path });
       const event = {
         defaultPrevented: false,
         preventDefault() {
@@ -249,34 +259,50 @@ it("only replaces the chosen drawing after a complete, permitted download", asyn
         once,
         setSavePath,
       };
-      download(event, item, { mainFrame: frame }, frame);
+      download(event, item, { mainFrame: frame, session: { storagePath } }, frame);
       if (event.defaultPrevented) {
         expect(setSavePath).not.toHaveBeenCalled();
         return;
       }
       const stage = setSavePath.mock.calls[0]![0];
-      expect(stage).not.toBe(target);
+      expect(NodePath.dirname(stage)).toBe(root);
       await NodeFSP.writeFile(stage, body);
       await once.mock.calls[0]![1]({}, "completed");
     }
     await save(target, drawing, "drawing.js");
     expect(electron.save).not.toHaveBeenCalled();
+    expect(electron.error).toHaveBeenLastCalledWith(
+      expect.any(String),
+      expect.stringMatching(/type/),
+    );
     electron.error.mockClear();
     await save(undefined, drawing);
     expect(frame.send).toHaveBeenLastCalledWith("local-save-result", url, "");
     expect(electron.error).not.toHaveBeenCalled();
+    expect(electron.save).toHaveBeenCalledWith({
+      defaultPath: "drawing.svg",
+      filters: [{ name: "SVG", extensions: ["svg"] }],
+    });
     await save(target, "<svg>");
     expect(frame.send).toHaveBeenLastCalledWith("local-save-result", url, null);
+    expect(electron.error).toHaveBeenLastCalledWith(
+      expect.any(String),
+      expect.stringMatching(/incomplete/),
+    );
     await save(NodePath.join(target, "refused.svg"), drawing);
+    expect(electron.error).toHaveBeenLastCalledWith(
+      expect.any(String),
+      expect.stringMatching(/folder/),
+    );
     expect(electron.error).toHaveBeenCalledTimes(2);
     expect(await NodeFSP.readFile(target, "utf8")).toBe("original");
     await save(target, drawing);
     expect(await NodeFSP.readFile(target, "utf8")).toBe(drawing);
-    expect(await NodeFSP.readdir(folder)).toEqual(["existing.svg"]);
+    expect((await NodeFSP.readdir(root)).sort()).toEqual([fresh, ".export-unrelated"]);
     expect(frame.send).toHaveBeenLastCalledWith("local-save-result", url, "existing.svg");
-    expect(electron.view.mock.calls.at(-1)![0].webPreferences.preload).toMatch(
-      /local-save-preload\.cjs$/,
-    );
+    const { webPreferences } = electron.view.mock.calls.at(-1)![0];
+    expect(webPreferences.preload).toMatch(/local-save-preload\.cjs$/);
+    expect(webPreferences.additionalArguments).toEqual(["--local-save-extension=.svg"]);
   } finally {
     await NodeFSP.rm(folder, { recursive: true, force: true });
   }
