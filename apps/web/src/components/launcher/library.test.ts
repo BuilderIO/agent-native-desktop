@@ -1026,7 +1026,7 @@ it("opens one Studio tab, keeps it on tab switches and closes only its own runti
   await library.acquire(studio, "open");
   expect(source.mock.calls).toEqual([[{ action: "open", id: studio.id }]]);
   library.closeEditor(studio.id);
-  expect(source).toHaveBeenLastCalledWith({ action: "close", id: studio.id });
+  expect(source).toHaveBeenLastCalledWith({ action: "close", id: studio.id, force: true });
   await library.removeEditor(studio);
   expect(source).toHaveBeenLastCalledWith({ action: "studioRemove" });
   expect(ensure).not.toHaveBeenCalled();
@@ -1049,7 +1049,7 @@ it.each(["memos", "syncthing", "openclaw"])(
     await library.acquire(app, "get");
     expect(source.mock.calls).toEqual([[{ action: "open", id }]]);
     library.closeEditor(app.id);
-    expect(source).toHaveBeenLastCalledWith({ action: "close", id });
+    expect(source).toHaveBeenLastCalledWith({ action: "close", id, force: true });
     await library.removeEditor(app);
     expect(source).toHaveBeenLastCalledWith({ action: "localWebRemove", id });
   },
@@ -1075,7 +1075,9 @@ it("offers Code OSS Get on supported Macs and cancels open cleanly when the proj
 it("lists Open WebUI as an installable local web app through the shared runner", async () => {
   setup();
   const { isLocalWebEditable } = await import("@t3tools/shared/localWebApps");
-  const source = vi.fn(async () => ({ version: "0.14.0" }));
+  const source = vi.fn(async ({ action }: { action: string }) =>
+    action === "close" ? { closed: true } : { version: "0.14.0" },
+  );
   vi.stubGlobal("launcherPackages", { source, t3Supported: false, macToolsSupported: true });
   const library = await import("./library");
   const app = library.editors.find((entry) => entry.id === "open-webui")!;
@@ -1093,7 +1095,9 @@ it("lists Open WebUI as an installable local web app through the shared runner",
 it("lists ComfyUI as an Apple silicon only local web app with Get matching platform support", async () => {
   setup();
   const { isLocalWebEditable } = await import("@t3tools/shared/localWebApps");
-  const source = vi.fn(async () => ({ version: "0.49.0" }));
+  const source = vi.fn(async ({ action }: { action: string }) =>
+    action === "close" ? { closed: true } : { version: "0.49.0" },
+  );
   vi.stubGlobal("launcherPackages", { source, t3Supported: true, macToolsSupported: true });
   const library = await import("./library");
   const app = library.editors.find((entry) => entry.id === "comfyui")!;
@@ -1169,7 +1173,7 @@ it("does not leave Studio running if the user leaves during setup", async () => 
   pending.resolve({ version: "0.10.42" });
   await opening;
   expect(library.activeEditor()).toBeNull();
-  expect(source).toHaveBeenLastCalledWith({ action: "close", id: studio.id });
+  expect(source).toHaveBeenLastCalledWith({ action: "close", id: studio.id, force: true });
 });
 
 it.each(["worldmonitor", "drawdb"])(
@@ -1190,7 +1194,7 @@ it.each(["worldmonitor", "drawdb"])(
     library.closeEditor(site.id);
     expect(source.mock.calls).toEqual([
       [{ action: "open", id: site.id }],
-      [{ action: "close", id: site.id }],
+      [{ action: "close", id: site.id, force: true }],
     ]);
   },
 );
@@ -2141,4 +2145,39 @@ it("counts a frame paint only for the exact guest the tab shows now", async () =
   library.closeEditor("figcraft");
   await library.acquire(fig, "open");
   expect(library.framePainted("figcraft", url)).toBe(false);
+});
+
+it("treats any non-closed reply or error as not closed and aborts Remove on an open AppTab", async () => {
+  setup();
+  let closeMode: "reject" | "empty" | "false" | "true" = "reject";
+  const source = vi.fn(async ({ action }: { action: string }) => {
+    if (action === "open") return { version: "1" };
+    if (action === "close") {
+      if (closeMode === "reject") throw new Error("ipc failed");
+      if (closeMode === "empty") return {};
+      return { closed: closeMode === "true" };
+    }
+    if (action === "localWebRemove") return {};
+    return {};
+  });
+  vi.stubGlobal("launcherPackages", { source, t3Supported: false, macToolsSupported: true });
+  vi.stubGlobal("window", { dispatchEvent: vi.fn() });
+  const library = await import("./library");
+  const memos = library.editors.find((entry) => entry.id === "memos")!;
+  await library.acquire(memos, "get");
+  expect(library.liveTab(memos.id)).toBeDefined();
+
+  for (const mode of ["reject", "empty", "false"] as const) {
+    closeMode = mode;
+    expect(await library.closeAppTab(memos.id)).toBe(false);
+    expect(library.liveTab(memos.id)).toBeDefined();
+    expect(await library.removeEditor(memos)).toBe(false);
+    expect(source).not.toHaveBeenCalledWith({ action: "localWebRemove", id: memos.id });
+    expect(library.liveTab(memos.id)).toBeDefined();
+  }
+
+  closeMode = "true";
+  expect(await library.removeEditor(memos)).toBe(true);
+  expect(source).toHaveBeenCalledWith({ action: "localWebRemove", id: memos.id });
+  expect(library.liveTab(memos.id)).toBeUndefined();
 });

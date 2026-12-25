@@ -5,7 +5,7 @@ import { isMacPlatform } from "../lib/utils";
 
 const HOLD_HINT_LINGER_MS = 1200;
 
-type QuitHintMode = "hold" | "double-click";
+type QuitHintMode = "hold" | "double-click" | "saving";
 
 let visibleMode: QuitHintMode | null = null;
 let pressedMode: QuitHintMode = "hold";
@@ -30,7 +30,12 @@ function subscribeQuitHint(listener: () => void): () => void {
           setVisibleMode(hint.mode);
           return;
         }
-        if (pressedMode === "double-click") {
+        if (hint.state === "saving") {
+          pressedMode = "saving";
+          setVisibleMode("saving");
+          return;
+        }
+        if (pressedMode === "double-click" || pressedMode === "saving") {
           setVisibleMode(null);
           return;
         }
@@ -56,12 +61,15 @@ export function QuitHoldOverlay() {
   if (!visibleMode) return null;
   const shortcut = isMacPlatform(navigator.platform) ? "⌘Q" : "Ctrl+Q";
   const message =
-    visibleMode === "hold"
-      ? gt`Hold ${{ shortcut }} or press twice to quit`
-      : gt`Press ${{ shortcut }} again to quit`;
+    visibleMode === "saving"
+      ? gt`Saving…`
+      : visibleMode === "hold"
+        ? gt`Hold ${{ shortcut }} or press twice to quit`
+        : gt`Press ${{ shortcut }} again to quit`;
   return (
     <div
       role="status"
+      data-quit-overlay=""
       className="pointer-events-none fixed inset-x-0 top-[22%] z-[150] flex justify-center"
     >
       <div className="rounded-full bg-foreground/95 px-8 py-4 text-2xl font-bold text-background shadow-xl">

@@ -30,6 +30,33 @@ export interface QuitShortcutOptions {
   readonly notify: (event: QuitShortcutHintEvent) => void;
   readonly concealWindow: () => void;
   readonly quit: () => void;
+  /** True while a quit save/confirmation is already waiting; extra Cmd/Ctrl+Q presses are ignored. */
+  readonly isBusy?: () => boolean;
+}
+
+function isQKey(input: QuitHoldKeyInput): boolean {
+  return (
+    /^\p{L}$/u.test(input.key) &&
+    resolveEventKeys({
+      key: input.key,
+      code: input.code,
+      metaKey: input.meta,
+      ctrlKey: input.control,
+      shiftKey: input.shift,
+      altKey: input.alt,
+    }).has("q")
+  );
+}
+
+/** True for the quit shortcut itself (Cmd/Ctrl+Q or bare Cmd/Ctrl), which must not count as editing input. */
+export function isQuitShortcutInput(input: QuitHoldKeyInput, platform: NodeJS.Platform): boolean {
+  const modifierKey = platform === "darwin" ? "meta" : "control";
+  const key = input.key.toLowerCase();
+  const modifierDown = platform === "darwin" ? input.meta : input.control;
+  const extraModifierDown =
+    (platform === "darwin" ? input.control : input.meta) || input.alt || input.shift;
+  if (key === modifierKey && !extraModifierDown) return true;
+  return modifierDown && !extraModifierDown && isQKey(input);
 }
 
 export function makeQuitShortcutHandler(
@@ -94,16 +121,16 @@ export function makeQuitShortcutHandler(
     const key = input.key.toLowerCase();
     // A non-Latin letter falls back to its physical key, as the menu's quit accelerator does.
     // Punctuation on the Q key (Dvorak's ') does not.
-    const isQ =
-      /^\p{L}$/u.test(input.key) &&
-      resolveEventKeys({
-        key: input.key,
-        code: input.code,
-        metaKey: input.meta,
-        ctrlKey: input.control,
-        shiftKey: input.shift,
-        altKey: input.alt,
-      }).has("q");
+    const isQ = isQKey(input);
+    const modifierDown = options.platform === "darwin" ? input.meta : input.control;
+    const extraModifierDown =
+      (options.platform === "darwin" ? input.control : input.meta) || input.alt || input.shift;
+    if (options.isBusy?.()) {
+      if (input.type === "keyDown" && modifierDown && !extraModifierDown && isQ) {
+        event.preventDefault();
+      }
+      return;
+    }
     if (input.type === "keyUp") {
       if (isQ) {
         const shouldQuit = quitOnRelease;
@@ -120,9 +147,6 @@ export function makeQuitShortcutHandler(
     }
     if (input.type !== "keyDown") return;
 
-    const modifierDown = options.platform === "darwin" ? input.meta : input.control;
-    const extraModifierDown =
-      (options.platform === "darwin" ? input.control : input.meta) || input.alt || input.shift;
     if (input.isAutoRepeat && modifierDown && !extraModifierDown && isQ) {
       const now = Date.now();
       repeatCadenceMs = now - (lastRepeatAt === 0 ? heldSince : lastRepeatAt);
