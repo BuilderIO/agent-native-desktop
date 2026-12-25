@@ -22,6 +22,25 @@ async function cleanOldExports(root: string, now: number) {
   }
 }
 
+async function copyNewFile(stage: string, target: string) {
+  let created: NodeFS.BigIntStats | undefined;
+  try {
+    await using file = await NodeFSP.open(target, "wx", 0o600);
+    created = await file.stat({ bigint: true });
+    await file.writeFile(NodeFS.createReadStream(stage));
+    await file.sync();
+  } catch (error) {
+    // A failed exclusive open or a replacement during the copy leaves someone else's file.
+    if (created) {
+      const current = await NodeFSP.lstat(target, { bigint: true }).catch(() => undefined);
+      if (current?.dev === created.dev && current.ino === created.ino) {
+        await NodeFSP.unlink(target).catch(() => {});
+      }
+    }
+    throw error;
+  }
+}
+
 async function publish(stage: string, target: string) {
   const existing = await NodeFSP.lstat(target).catch((error: NodeJS.ErrnoException) => {
     if (error.code !== "ENOENT") throw error;
@@ -38,7 +57,7 @@ async function publish(stage: string, target: string) {
     const code = (error as NodeJS.ErrnoException).code;
     // A save panel can authorize creation of the chosen file without granting folder access.
     if (!existing && (code === "EXDEV" || code === "EPERM" || code === "EACCES")) {
-      await NodeFSP.copyFile(stage, target, NodeFSP.constants.COPYFILE_EXCL);
+      await copyNewFile(stage, target);
       return;
     }
     if (code !== "EXDEV") throw error;
@@ -112,7 +131,7 @@ export function localSave(check: Download) {
         const result = owner
           ? await Electron.dialog.showSaveDialog(owner, options)
           : await Electron.dialog.showSaveDialog(options);
-        if (result.canceled || !result.filePath || frame.isDestroyed()) return finish("");
+        if (result.canceled || !result.filePath) return finish("");
         const problem = await publish(stage, result.filePath);
         if (problem) return finish(null, problem);
         finish(NodePath.basename(result.filePath));

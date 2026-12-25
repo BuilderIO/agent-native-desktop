@@ -6,6 +6,10 @@ import * as NodePath from "node:path";
 import { beforeEach, expect, it, vi } from "vite-plus/test";
 import { createLocalTab } from "./LocalTab.ts";
 
+vi.mock("node:fs/promises", async (original) => ({
+  ...(await original<typeof import("node:fs/promises")>()),
+}));
+
 const electron = vi.hoisted(() => {
   const sessions = new Map<string, unknown>();
   return {
@@ -225,7 +229,7 @@ it("only replaces the chosen drawing after a complete, permitted download", asyn
   const session = electron.sessions.get(guest.storage) as FakeSession;
   const download = session.on.mock.calls.at(-1)![1] as (...args: unknown[]) => void;
   const url = "blob:" + origin + "/drawing";
-  const frame = { origin, isDestroyed: () => false, send: vi.fn() };
+  const frame = { origin, isDestroyed: vi.fn(() => false), send: vi.fn() };
   const folder = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "drawing-"));
   const target = NodePath.join(folder, "existing.svg");
   const storagePath = NodePath.join(folder, "profile");
@@ -303,6 +307,39 @@ it("only replaces the chosen drawing after a complete, permitted download", asyn
     const { webPreferences } = electron.view.mock.calls.at(-1)![0];
     expect(webPreferences.preload).toMatch(/local-save-preload\.cjs$/);
     expect(webPreferences.additionalArguments).toEqual(["--local-save-extension=.svg"]);
+
+    // A new destination on another volume must not retain a partial copy.
+    const other = NodePath.join(folder, "other.svg");
+    const crossDevice = Object.assign(new Error("Different volume"), { code: "EXDEV" });
+    using rename = vi.spyOn(NodeFSP, "rename");
+    rename.mockRejectedValueOnce(crossDevice);
+    const openFile = NodeFSP.open;
+    using open = vi.spyOn(NodeFSP, "open");
+    open.mockImplementationOnce(async (...args) => {
+      const file = await openFile(...args);
+      vi.spyOn(file, "sync").mockRejectedValueOnce(new Error("No space left"));
+      return file;
+    });
+    await save(other, drawing);
+    expect(frame.send).toHaveBeenLastCalledWith("local-save-result", url, null);
+    await expect(NodeFSP.stat(other)).rejects.toMatchObject({ code: "ENOENT" });
+
+    rename.mockImplementationOnce(async () => {
+      await NodeFSP.writeFile(other, "another writer");
+      throw crossDevice;
+    });
+    await save(other, drawing);
+    expect(await NodeFSP.readFile(other, "utf8")).toBe("another writer");
+
+    // The choice is final even when the originating tab closes as the dialog returns.
+    frame.send.mockClear();
+    electron.save.mockImplementationOnce(async () => {
+      frame.isDestroyed.mockReturnValue(true);
+      return { canceled: false, filePath: other };
+    });
+    await save(other, drawing);
+    expect(await NodeFSP.readFile(other, "utf8")).toBe(drawing);
+    expect(frame.send).not.toHaveBeenCalled();
   } finally {
     await NodeFSP.rm(folder, { recursive: true, force: true });
   }
