@@ -3437,6 +3437,7 @@ export function removalReceipt(id: string) {
 export async function removeEditor(app: ArtcraftApp, verify?: () => Promise<boolean>) {
   const receipt = removalReceipt(app.id);
   if (session.busy || appBusy(app.id)) return false;
+  clearInstallFailure(app.id);
   patch({ busy: app.id, error: "" });
   // The host can refuse cleanup while the user has pending edits. Keep the
   // live source document open until its removal has succeeded.
