@@ -255,7 +255,7 @@ describe("attachEditorDownloadBridge", () => {
     expect(await flushWatchedEditors()).toBe(true);
   });
 
-  it("deletes stage on explicit Cancel only after delivering cancelled to a live frame, and keeps stage if the frame is gone", async () => {
+  it("deletes stage on explicit Cancel only when the guest confirms ownership, and keeps stage after reload or gone frame", async () => {
     const dir = await makeTempDir();
     const session = new FakeSession(dir);
     const owner = new FakeWindow(true);
@@ -272,8 +272,8 @@ describe("attachEditorDownloadBridge", () => {
     });
     stoppers.push(detach);
 
-    // Case 1: Live frame receives "cancelled" (EditorSaveGuest holds the blob and offers Save...).
-    const liveExec = vi.fn().mockResolvedValue(undefined);
+    // Case 1: Live frame recognizes the blob URL (preventDefault -> returns true).
+    const liveExec = vi.fn().mockResolvedValue(true);
     const liveContents: EditorDownloadWebContentsLike = {
       isDestroyed: () => false,
       mainFrame: {
@@ -299,21 +299,103 @@ describe("attachEditorDownloadBridge", () => {
     expect(NodeFS.existsSync(item1.savePath!)).toBe(false);
     expect(showErrorBox).not.toHaveBeenCalled();
 
-    // Case 2: Frame destroyed before Cancel -> staged file stays on disk as the only copy.
+    // Case 2: Same-origin reloaded/replaced tab runs the script but does not recognize the blob URL (returns false).
+    const reloadedExec = vi.fn().mockResolvedValue(false);
+    const reloadedContents: EditorDownloadWebContentsLike = {
+      isDestroyed: () => false,
+      mainFrame: {
+        framesInSubtree: [
+          { url: "t3code://effectcraft.artcraft.invalid/", executeJavaScript: reloadedExec },
+        ],
+      },
+    };
+    const item2 = new FakeDownloadItem(
+      "blob:t3code://effectcraft.artcraft.invalid/cancel-reloaded",
+      "project-reloaded.ecproj",
+      "BYTES-RELOADED",
+    );
+    session.emit("will-download", {}, item2, reloadedContents);
+    item2.finish("completed");
+    await vi.waitFor(() => expect(showErrorBox).toHaveBeenCalledTimes(1));
+    expect(reloadedExec).toHaveBeenCalledOnce();
+    expect(showErrorBox).toHaveBeenLastCalledWith(
+      "Could not save the file",
+      "“project-reloaded.ecproj” wasn't saved.",
+    );
+    expect(NodeFS.existsSync(item2.savePath!)).toBe(true);
+    expect(await NodeFSP.readFile(item2.savePath!, "utf8")).toBe("BYTES-RELOADED");
+
+    // Case 3: Frame destroyed before Cancel -> staged file stays on disk as the only copy.
     const goneContents: EditorDownloadWebContentsLike = {
       isDestroyed: () => false,
       mainFrame: { framesInSubtree: [] },
     };
-    const item2 = new FakeDownloadItem(
-      "blob:t3code://effectcraft.artcraft.invalid/cancel-2",
+    const item3 = new FakeDownloadItem(
+      "blob:t3code://effectcraft.artcraft.invalid/cancel-gone",
       "project-orphan.ecproj",
       "BYTES-2",
     );
-    session.emit("will-download", {}, item2, goneContents);
-    item2.finish("completed");
-    await vi.waitFor(() => expect(showErrorBox).toHaveBeenCalledOnce());
-    expect(NodeFS.existsSync(item2.savePath!)).toBe(true);
-    expect(await NodeFSP.readFile(item2.savePath!, "utf8")).toBe("BYTES-2");
+    session.emit("will-download", {}, item3, goneContents);
+    item3.finish("completed");
+    await vi.waitFor(() => expect(showErrorBox).toHaveBeenCalledTimes(2));
+    expect(NodeFS.existsSync(item3.savePath!)).toBe(true);
+    expect(await NodeFSP.readFile(item3.savePath!, "utf8")).toBe("BYTES-2");
+  });
+
+  it("preserves will-download order so a newer small save finishes last and wins over an older large save", async () => {
+    const dir = await makeTempDir();
+    const target = NodePath.join(dir, "same.ecproj");
+    const session = new FakeSession(dir);
+    const owner = new FakeWindow(true);
+    const dialogOrder: string[] = [];
+    const showSaveDialog = vi.fn(
+      async (
+        _window: EditorDownloadWindowLike | undefined,
+        options: Electron.SaveDialogOptions,
+      ) => {
+        dialogOrder.push(options.defaultPath ?? "");
+        return { canceled: false, filePath: target };
+      },
+    );
+    const detach = attachEditorDownloadBridge(session, () => owner, { showSaveDialog });
+    stoppers.push(detach);
+
+    const exec = vi.fn().mockResolvedValue(true);
+    const contents: EditorDownloadWebContentsLike = {
+      isDestroyed: () => false,
+      mainFrame: {
+        framesInSubtree: [
+          { url: "t3code://effectcraft.artcraft.invalid/", executeJavaScript: exec },
+        ],
+      },
+    };
+    const olderLarge = new FakeDownloadItem(
+      "blob:t3code://effectcraft.artcraft.invalid/save-old",
+      "same.ecproj",
+      "OLDER-LARGE-BYTES",
+    );
+    const newerSmall = new FakeDownloadItem(
+      "blob:t3code://effectcraft.artcraft.invalid/save-new",
+      "same.ecproj",
+      "NEWER-SMALL-BYTES",
+    );
+
+    session.emit("will-download", {}, olderLarge, contents);
+    session.emit("will-download", {}, newerSmall, contents);
+    // Newer small download finishes writing to disk before the older large download.
+    newerSmall.finish("completed");
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(showSaveDialog).not.toHaveBeenCalled();
+
+    olderLarge.finish("completed");
+    await vi.waitFor(() => expect(exec).toHaveBeenCalledTimes(2));
+    expect(dialogOrder).toEqual(["same.ecproj", "same.ecproj"]);
+    expect(exec.mock.calls[0]?.[0]).toContain("save-old");
+    expect(exec.mock.calls[1]?.[0]).toContain("save-new");
+    expect(await NodeFSP.readFile(target, "utf8")).toBe("NEWER-SMALL-BYTES");
+    expect(NodeFS.existsSync(olderLarge.savePath!)).toBe(false);
+    expect(NodeFS.existsSync(newerSmall.savePath!)).toBe(false);
   });
 
   it("keeps the staged file and reports an error on failed move or window close", async () => {

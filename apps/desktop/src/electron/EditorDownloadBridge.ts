@@ -115,11 +115,12 @@ function frameOriginKey(frameUrl: string): string | undefined {
 
 export function formatEditorDownloadDispatchScript(detail: EditorDownloadEventDetail): string {
   // Never pass filesystem paths or file contents over IPC; only original blob URL + state.
+  // Returns true only when the guest recognized this blob URL and called event.preventDefault().
   const serialized = JSON.stringify({
     url: detail.url,
     state: detail.state,
   });
-  return `window.dispatchEvent(new CustomEvent("agentNative.download", { detail: ${serialized} }));`;
+  return `!window.dispatchEvent(new CustomEvent("agentNative.download", { cancelable: true, detail: ${serialized} }));`;
 }
 
 async function defaultShowSaveDialog(
@@ -194,18 +195,17 @@ export function attachEditorDownloadBridge(
     const frames = webContents.mainFrame?.framesInSubtree;
     if (!frames || frames.length === 0) return false;
     const script = formatEditorDownloadDispatchScript(detail);
-    let delivered = false;
+    let handled = false;
     for (const frame of frames) {
       if (frame.isDestroyed?.()) continue;
       if (frameOriginKey(frame.url) !== targetOriginKey) continue;
       try {
-        await frame.executeJavaScript(script);
-        delivered = true;
+        if ((await frame.executeJavaScript(script)) === true) handled = true;
       } catch {
         // Frame may navigate or unmount between check and dispatch; ignore safely.
       }
     }
-    return delivered;
+    return handled;
   };
 
   const enqueueWindowSave = (
@@ -326,8 +326,14 @@ export function attachEditorDownloadBridge(
       stopWatching?.();
     };
 
-    item.once("done", (_doneEvent, state) => {
-      void (async () => {
+    const downloaded = new Promise<EditorDownloadState>((resolve) => {
+      item.once("done", (_doneEvent, state) => resolve(state));
+    });
+
+    // Claim the window queue slot at will-download so an older large save never overtakes a newer small save.
+    void enqueueWindowSave(owner, async () => {
+      try {
+        const state = await downloaded;
         if (state !== "completed") {
           if (state === "cancelled") {
             await NodeFSP.unlink(stagePath).catch(() => {});
@@ -338,7 +344,6 @@ export function attachEditorDownloadBridge(
             );
           }
           await dispatchDownload(webContents, targetOriginKey, { url, state });
-          releaseWatch();
           return;
         }
 
@@ -353,81 +358,72 @@ export function attachEditorDownloadBridge(
               "The app produced an empty or incomplete file. Try saving again.",
             );
             await dispatchDownload(webContents, targetOriginKey, { url, state: "interrupted" });
-            releaseWatch();
             return;
           }
         } catch {
           reportError("Could not save the file", STAGED_SAVE_WRITE_ERROR);
           await dispatchDownload(webContents, targetOriginKey, { url, state: "interrupted" });
-          releaseWatch();
           return;
         }
 
-        await enqueueWindowSave(owner, async () => {
-          try {
-            if (owner) {
-              const focusState = await waitForWindowFocus(owner);
-              if (focusState === "closed" || owner.isDestroyed?.()) {
-                // Keep the staged file on disk on quit or window close.
-                return;
-              }
-            }
-            const options: Electron.SaveDialogOptions = {
-              defaultPath: suggestedName,
-              ...(extension
-                ? { filters: [{ name: extension.toUpperCase(), extensions: [extension] }] }
-                : {}),
-            };
-            const result = await showSaveDialog(owner, options);
-            if (result.canceled || !result.filePath) {
-              const delivered = await dispatchDownload(webContents, targetOriginKey, {
-                url,
-                state: "cancelled",
-              });
-              if (delivered) {
-                // EditorSaveGuest holds the blob and offers Save again in its notice.
-                await NodeFSP.unlink(stagePath).catch(() => {});
-              } else {
-                // Keep the staged file when the frame is gone so the only copy is never lost.
-                reportError(
-                  "Could not save the file",
-                  `“${suggestedName}” wasn't saved. A copy was kept in Desktop storage.`,
-                );
-              }
-              return;
-            }
-            let problem: string | undefined;
-            try {
-              problem = await publish(stagePath, result.filePath);
-            } catch {
-              problem = STAGED_SAVE_WRITE_ERROR;
-            }
-            if (problem) {
-              // Keep the staged file on failed move or full disk so the user can save again.
-              reportError("Could not save the file", problem);
-              await dispatchDownload(webContents, targetOriginKey, {
-                url,
-                state: "interrupted",
-              });
-              return;
-            }
-            await NodeFSP.unlink(stagePath).catch(() => {});
-            await dispatchDownload(webContents, targetOriginKey, {
-              url,
-              state: "completed",
-            });
-          } catch {
-            // Keep the staged file on unexpected dialog or publish failure.
-            reportError("Could not save the file", STAGED_SAVE_WRITE_ERROR);
-            await dispatchDownload(webContents, targetOriginKey, {
-              url,
-              state: "interrupted",
-            });
-          } finally {
-            releaseWatch();
+        if (owner) {
+          const focusState = await waitForWindowFocus(owner);
+          if (focusState === "closed" || owner.isDestroyed?.()) {
+            // Keep the staged file on disk on quit or window close.
+            return;
           }
+        }
+        const options: Electron.SaveDialogOptions = {
+          defaultPath: suggestedName,
+          ...(extension
+            ? { filters: [{ name: extension.toUpperCase(), extensions: [extension] }] }
+            : {}),
+        };
+        const result = await showSaveDialog(owner, options);
+        if (result.canceled || !result.filePath) {
+          const handled = await dispatchDownload(webContents, targetOriginKey, {
+            url,
+            state: "cancelled",
+          });
+          if (handled) {
+            // EditorSaveGuest confirmed it holds the blob and offers Save again in its notice.
+            await NodeFSP.unlink(stagePath).catch(() => {});
+          } else {
+            // Keep the staged file when no guest owns this blob URL so the only copy is not deleted.
+            reportError("Could not save the file", `“${suggestedName}” wasn't saved.`);
+          }
+          return;
+        }
+        let problem: string | undefined;
+        try {
+          problem = await publish(stagePath, result.filePath);
+        } catch {
+          problem = STAGED_SAVE_WRITE_ERROR;
+        }
+        if (problem) {
+          // Keep the staged file on failed move or full disk so the user can save again.
+          reportError("Could not save the file", problem);
+          await dispatchDownload(webContents, targetOriginKey, {
+            url,
+            state: "interrupted",
+          });
+          return;
+        }
+        await NodeFSP.unlink(stagePath).catch(() => {});
+        await dispatchDownload(webContents, targetOriginKey, {
+          url,
+          state: "completed",
         });
-      })();
+      } catch {
+        // Keep the staged file on unexpected dialog or publish failure.
+        reportError("Could not save the file", STAGED_SAVE_WRITE_ERROR);
+        await dispatchDownload(webContents, targetOriginKey, {
+          url,
+          state: "interrupted",
+        });
+      } finally {
+        releaseWatch();
+      }
     });
   };
 

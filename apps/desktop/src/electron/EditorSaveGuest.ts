@@ -145,6 +145,7 @@ function installSaveResult(id: string) {
     const { url, state } = (event as CustomEvent<{ url: string; state: string }>).detail;
     const saved = saves.get(url);
     if (!saved) return;
+    event.preventDefault();
     saves.delete(url);
     report();
     const { name } = saved;
