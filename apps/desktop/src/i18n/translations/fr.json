@@ -313,13 +313,5 @@
   "7d0dfd2df25e9940": ["Stop matching the launcher theme in ", ["name"], "?"],
   "b41b84f6ecb9f9f4": ["Undo the last connector theme change in ", ["name"], "?"],
   "47e42d183b693f86": "Allow once",
-  "73b20759b4476933": "A local process requested this change through the Claude Desktop connector.",
-  "7fa019b7f4d90f0d": "Un enregistrement est en cours et le redémarrage l’arrêtera.",
-  "8b68ef5a1e06c9c4": "Un enregistrement est en cours et quitter l’arrêtera.",
-  "573c4fb66c14aeb6": "Un enregistrement est en cours et fermer l’arrêtera.",
-  "5a054b28606869d2": "Un enregistrement est en cours et recharger l’arrêtera.",
-  "f5c94a3f633e814a": "Redémarrer pendant l’enregistrement ?",
-  "9c8299b38e5df00b": "Quitter pendant l’enregistrement ?",
-  "c8a7136eef5eb3d0": "Fermer pendant l’enregistrement ?",
-  "beb2147afa954497": "Recharger pendant l’enregistrement ?"
+  "73b20759b4476933": "A local process requested this change through the Claude Desktop connector."
 }

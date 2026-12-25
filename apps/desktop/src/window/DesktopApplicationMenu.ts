@@ -22,7 +22,6 @@ import { applyLanguage, m, onLocaleChange } from "../i18n/messages.ts";
 import * as DesktopAppSettings from "../settings/DesktopAppSettings.ts";
 import * as DesktopClientSettings from "../settings/DesktopClientSettings.ts";
 import * as DesktopUpdates from "../updates/DesktopUpdates.ts";
-import { recordingWorkActive } from "../electron/LocalModActivity.ts";
 import { pickCustomFrontend } from "./DesktopFrontendPicker.ts";
 import * as DesktopWindow from "./DesktopWindow.ts";
 import { runEditCommand, type EditCommand } from "./EditTarget.ts";
@@ -100,10 +99,6 @@ const checkForUpdatesFromMenu = Effect.gen(function* () {
   let updateState = checkResult.state;
   while (updateState.status === "downloaded") {
     const version = updateState.downloadedVersion ?? updateState.availableVersion;
-    const recording = recordingWorkActive();
-    const baseDetail = m(
-      msg`${{ appName: environment.displayName }} will restart to install it. Any running tasks will be interrupted.`,
-    );
     const { response } = yield* electronDialog.showMessageBox({
       type: "info",
       title: m(msg("Update ready")),
@@ -111,9 +106,9 @@ const checkForUpdatesFromMenu = Effect.gen(function* () {
         version === null
           ? m(msg`A new version of ${{ appName: environment.displayName }} is ready to install.`)
           : m(msg`${{ appName: environment.displayName }} ${{ version }} is ready to install.`),
-      detail: recording
-        ? `${baseDetail} ${m(msg("A recording is in progress and restarting will stop it."))}`
-        : baseDetail,
+      detail: m(
+        msg`${{ appName: environment.displayName }} will restart to install it. Any running tasks will be interrupted.`,
+      ),
       buttons: [m(msg({ context: "button, restarts the app" })`Restart`), m(msg("Later"))],
       defaultId: 0,
       cancelId: 1,
@@ -123,7 +118,7 @@ const checkForUpdatesFromMenu = Effect.gen(function* () {
       yield* updates.install;
       return false;
     }
-    const result = yield* updates.installPrepared(version, { recordingConfirmed: recording });
+    const result = yield* updates.installPrepared(version);
     if (result.accepted || result.state.downloadedVersion === version) return false;
     updateState = result.state;
   }

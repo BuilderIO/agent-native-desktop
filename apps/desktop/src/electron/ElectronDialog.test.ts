@@ -10,29 +10,19 @@ import { localModWorkActive } from "./LocalModActivity.ts";
 describe("ElectronDialog", () => {
   it.effect(
     "marks local work active while native open and save file dialogs are open and clears on settlement",
-    () =>
-      Effect.gen(function* () {
-        const openReplies: Array<Promise<Electron.OpenDialogReturnValue>> = [];
-        const saveReplies: Array<Promise<Electron.SaveDialogReturnValue>> = [];
-        const service = ElectronDialog.makeWith(() => ({
-          showOpenDialog: (() => openReplies.shift()!) as typeof Electron.dialog.showOpenDialog,
-          showSaveDialog: (() => saveReplies.shift()!) as typeof Electron.dialog.showSaveDialog,
-          showMessageBox: (() => {
-            throw new Error("unexpected showMessageBox");
-          }) as typeof Electron.dialog.showMessageBox,
-          showMessageBoxSync: (() => {
-            throw new Error("unexpected showMessageBoxSync");
-          }) as typeof Electron.dialog.showMessageBoxSync,
-          showErrorBox: () => {
-            throw new Error("unexpected showErrorBox");
-          },
-        }));
-
+    () => {
+      const openReplies: Array<Promise<Electron.OpenDialogReturnValue>> = [];
+      const saveReplies: Array<Promise<Electron.SaveDialogReturnValue>> = [];
+      ElectronDialog.setFileDialogsForTest(() => ({
+        showOpenDialog: (() => openReplies.shift()!) as typeof Electron.dialog.showOpenDialog,
+        showSaveDialog: (() => saveReplies.shift()!) as typeof Electron.dialog.showSaveDialog,
+      }));
+      return Effect.gen(function* () {
         assert.isFalse(localModWorkActive());
 
         const folderDialog = Promise.withResolvers<Electron.OpenDialogReturnValue>();
         openReplies.push(folderDialog.promise);
-        const pickFolder = yield* service
+        const pickFolder = yield* ElectronDialog.make
           .pickFolder({ owner: Option.none(), defaultPath: Option.none() })
           .pipe(Effect.forkChild);
         yield* Effect.yieldNow;
@@ -43,7 +33,7 @@ describe("ElectronDialog", () => {
 
         const filesDialog = Promise.withResolvers<Electron.OpenDialogReturnValue>();
         openReplies.push(filesDialog.promise);
-        const pickFiles = yield* service
+        const pickFiles = yield* ElectronDialog.make
           .pickFiles({
             owner: Option.none(),
             defaultPath: Option.none(),
@@ -62,7 +52,7 @@ describe("ElectronDialog", () => {
 
         const saveDialog = Promise.withResolvers<Electron.SaveDialogReturnValue>();
         saveReplies.push(saveDialog.promise);
-        const save = yield* service
+        const save = yield* ElectronDialog.make
           .showSaveDialog({ defaultPath: "document.pdf" })
           .pipe(Effect.forkChild);
         yield* Effect.yieldNow;
@@ -70,6 +60,7 @@ describe("ElectronDialog", () => {
         saveDialog.resolve({ canceled: true, filePath: "" });
         assert.deepEqual(yield* Fiber.join(save), Option.none());
         assert.isFalse(localModWorkActive());
-      }),
+      }).pipe(Effect.ensuring(Effect.sync(() => ElectronDialog.setFileDialogsForTest(undefined))));
+    },
   );
 });

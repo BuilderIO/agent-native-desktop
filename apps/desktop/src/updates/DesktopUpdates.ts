@@ -4,7 +4,7 @@ import {
   flushWatchedEditors,
   hasWatchedEditorWindows,
 } from "../window/UnsavedEditors.ts";
-import { localModWorkActive, recordingWorkActive } from "../electron/LocalModActivity.ts";
+import { localModWorkActive } from "../electron/LocalModActivity.ts";
 import * as DesktopUpdateSafety from "./DesktopUpdateSafety.ts";
 import { shouldAutoApplyUpdate } from "./autoApply.ts";
 import {
@@ -258,7 +258,6 @@ export class DesktopUpdates extends Context.Service<
     readonly install: Effect.Effect<DesktopUpdateActionResult>;
     readonly installPrepared: (
       expectedVersion: string,
-      options?: { readonly recordingConfirmed?: boolean },
     ) => Effect.Effect<DesktopPreparedUpdateInstallResult>;
   }
 >()("@t3tools/desktop/updates/DesktopUpdates") {}
@@ -1201,11 +1200,7 @@ export const make = Effect.gen(function* () {
   });
 
   let preparingInstall: { error: Option.Option<unknown> } | undefined;
-  const installDownloadedUpdate = (
-    expectedVersion?: string,
-    automatic = false,
-    recordingConfirmed = false,
-  ) =>
+  const installDownloadedUpdate = (expectedVersion?: string, automatic = false) =>
     Effect.scoped(
       Effect.gen(function* () {
         // Pause commands only after network work finishes. A slow feed or replacement
@@ -1248,12 +1243,11 @@ export const make = Effect.gen(function* () {
           return { accepted: false, completed: false, failed: false };
         }
 
-        const recording = !automatic && !recordingConfirmed && recordingWorkActive();
-        if (hasWatchedEditorWindows() || recording) {
+        if (hasWatchedEditorWindows()) {
           const editorsReady = yield* Effect.promise(() =>
             automatic
               ? flushWatchedEditors()
-              : (confirmUnsavedEditorsQuit("restart", { recording }) ?? Promise.resolve(true)),
+              : (confirmUnsavedEditorsQuit() ?? Promise.resolve(true)),
           );
           if (!editorsReady) {
             yield* recoverInstall();
@@ -1438,7 +1432,6 @@ export const make = Effect.gen(function* () {
   const installWithExpectedVersion = Effect.fn("desktop.updates.install")(function* (
     expectedVersion?: string,
     automatic = false,
-    recordingConfirmed = false,
   ) {
     if (yield* Ref.get(desktopState.quitting)) {
       return {
@@ -1472,7 +1465,6 @@ export const make = Effect.gen(function* () {
     const result = yield* installDownloadedUpdate(
       expectedVersion ?? retainedVersion ?? undefined,
       automatic,
-      recordingConfirmed,
     );
     return {
       accepted: result.accepted,
@@ -2001,15 +1993,9 @@ export const make = Effect.gen(function* () {
     install: installWithExpectedVersion().pipe(
       Effect.map(({ accepted, completed, state }) => ({ accepted, completed, state })),
     ),
-    installPrepared: Effect.fn("DesktopUpdates.installPrepared")(
-      function (expectedVersion, options) {
-        return installWithExpectedVersion(
-          expectedVersion,
-          false,
-          options?.recordingConfirmed === true,
-        );
-      },
-    ),
+    installPrepared: Effect.fn("DesktopUpdates.installPrepared")(function (expectedVersion) {
+      return installWithExpectedVersion(expectedVersion);
+    }),
   });
 });
 

@@ -302,13 +302,5 @@
   "7d0dfd2df25e9940": ["Stop matching the launcher theme in ", ["name"], "?"],
   "b41b84f6ecb9f9f4": ["Undo the last connector theme change in ", ["name"], "?"],
   "47e42d183b693f86": "Allow once",
-  "73b20759b4476933": "A local process requested this change through the Claude Desktop connector.",
-  "7fa019b7f4d90f0d": "正在录制，重新启动将会停止录制。",
-  "8b68ef5a1e06c9c4": "正在录制，退出将会停止录制。",
-  "573c4fb66c14aeb6": "正在录制，关闭将会停止录制。",
-  "5a054b28606869d2": "正在录制，重新加载将会停止录制。",
-  "f5c94a3f633e814a": "录制时重新启动？",
-  "9c8299b38e5df00b": "录制时退出？",
-  "c8a7136eef5eb3d0": "录制时关闭？",
-  "beb2147afa954497": "录制时重新加载？"
+  "73b20759b4476933": "A local process requested this change through the Claude Desktop connector."
 }

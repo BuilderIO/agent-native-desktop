@@ -305,13 +305,5 @@
   "7d0dfd2df25e9940": ["Stop matching the launcher theme in ", ["name"], "?"],
   "b41b84f6ecb9f9f4": ["Undo the last connector theme change in ", ["name"], "?"],
   "47e42d183b693f86": "Allow once",
-  "73b20759b4476933": "A local process requested this change through the Claude Desktop connector.",
-  "7fa019b7f4d90f0d": "A recording is in progress and restarting will stop it.",
-  "8b68ef5a1e06c9c4": "A recording is in progress and quitting will stop it.",
-  "573c4fb66c14aeb6": "A recording is in progress and closing will stop it.",
-  "5a054b28606869d2": "A recording is in progress and reloading will stop it.",
-  "f5c94a3f633e814a": "Restart while recording?",
-  "9c8299b38e5df00b": "Quit while recording?",
-  "c8a7136eef5eb3d0": "Close while recording?",
-  "beb2147afa954497": "Reload while recording?"
+  "73b20759b4476933": "A local process requested this change through the Claude Desktop connector."
 }

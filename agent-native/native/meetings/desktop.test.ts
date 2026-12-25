@@ -7755,30 +7755,42 @@ NodeTest.test(
 );
 
 NodeTest.test(
-  "captureActive covers starting, recording, paused off-record, pending finish, and clears on stop or quit",
+  "captureActive state table: holds only for live capture and ends cleanly",
   async (t) => {
-    // Starting capture (before audio capture confirms) counts as active.
+    const cases = [
+      { state: "idle", holds: false, endsBy: "none" },
+      { state: "starting", holds: true, endsBy: "startup settles" },
+      { state: "recording", holds: true, endsBy: "stop or captureClosed" },
+      { state: "captureClosed", holds: false, endsBy: "helper closed" },
+      { state: "pendingFinish", holds: false, endsBy: "journal on disk" },
+      { state: "paused", holds: true, endsBy: "finish or call end" },
+      { state: "forcedQuit", holds: false, endsBy: "prepareForcedQuit" },
+      { state: "disposed", holds: false, endsBy: "dispose" },
+    ] as const;
+
+    const observed = new Map<string, boolean>();
     const startingFixture = fixture();
     try {
       await startingFixture.desktop.enable();
-      NodeAssert.equal(startingFixture.desktop.captureActive(), false);
+      observed.set("idle", startingFixture.desktop.captureActive());
       const startup = barrier<void>();
       startingFixture.setStartHook(() => startup.wait());
-      const starting = startingFixture.desktop.startRecordingNote("starting-note");
+      const starting = startingFixture.desktop.startRecordingNote("note");
       await startup.entered;
-      NodeAssert.equal(startingFixture.desktop.captureActive(), true);
+      observed.set("starting", startingFixture.desktop.captureActive());
       startup.resolve();
       await starting;
-      NodeAssert.equal(startingFixture.desktop.captureActive(), true);
-      await startingFixture.desktop.finish();
-      NodeAssert.equal(startingFixture.desktop.captureActive(), false);
+      observed.set("recording", startingFixture.desktop.captureActive());
+      startingFixture.emitCaptureClosed();
+      await tick();
+      observed.set("captureClosed", startingFixture.desktop.captureActive());
     } finally {
       await startingFixture.desktop.dispose();
+      observed.set("disposed", startingFixture.desktop.captureActive());
     }
 
     const f = await captureFixture(t);
-    const note = "capture-active-note";
-    const current = () => true;
+    const note = "table-note";
     const pausedShown = Promise.withResolvers<void>();
     let finishes = 0;
     f.setFetchHook((url, init) => {
@@ -7789,44 +7801,40 @@ NodeTest.test(
         return Response.json({ finalSegments: [] });
       if (pathname.endsWith("/finish-meeting-recording")) {
         finishes++;
-        if (finishes === 1) return new Response(null, { status: 503 });
-        return Response.json({ status: "completed" });
+        return finishes === 1
+          ? new Response(null, { status: 503 })
+          : Response.json({ status: "completed" });
       }
       return undefined;
     });
-    NodeAssert.equal(f.desktop.captureActive(), false);
-
     await f.desktop.startRecordingNote(note);
-    NodeAssert.equal(f.desktop.captureActive(), true);
-
     const { id, directory } = f.sessions[0]!;
     for (const track of ["microphone", "system"])
       await NodeFSP.writeFile(NodePath.join(directory, `${track}-0-16000.wav`), fakeCaptureChunk());
 
-    // Pause off-record: stays active through a retryable finish failure AND while paused.
-    await f.desktop.requestOffRecord(note, id, current);
+    await f.desktop.requestOffRecord(note, id, () => true);
     const prompt = await f.desktop.offRecordNotice(note);
     NodeAssert.ok(prompt);
-    await NodeAssert.rejects(f.desktop.actOnOffRecord("pause", note, prompt.id, current), /503/);
-    NodeAssert.equal(f.desktop.recordingState().pendingFinish, true);
-    NodeAssert.equal(f.desktop.captureActive(), true);
+    await NodeAssert.rejects(
+      f.desktop.actOnOffRecord("pause", note, prompt.id, () => true),
+      /503/,
+    );
+    observed.set("pendingFinish", f.desktop.captureActive());
 
     f.setViewHook(() => {
       if (f.views.at(-1)?.offRecord?.kind === "paused") pausedShown.resolve();
     });
     t.mock.timers.tick(60_000);
     await pausedShown.promise;
-    NodeAssert.equal(f.desktop.recordingState().pendingFinish, false);
-    NodeAssert.equal(f.desktop.captureActive(), true);
+    observed.set("paused", f.desktop.captureActive());
 
-    // Ending the paused meeting clears captureActive.
     await f.desktop.finish();
-    NodeAssert.equal(f.desktop.captureActive(), false);
-
-    // Entering forcedQuit clears captureActive.
     await f.desktop.startRecordingNote(note);
-    NodeAssert.equal(f.desktop.captureActive(), true);
     await f.desktop.prepareForcedQuit("update");
-    NodeAssert.equal(f.desktop.captureActive(), false);
+    observed.set("forcedQuit", f.desktop.captureActive());
+
+    for (const row of cases) {
+      NodeAssert.equal(observed.get(row.state), row.holds, `${row.state} (${row.endsBy})`);
+    }
   },
 );

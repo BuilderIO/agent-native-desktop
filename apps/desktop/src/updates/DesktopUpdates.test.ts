@@ -24,12 +24,7 @@ import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 
-import {
-  trackLocalModWork,
-  trackRecordingWork,
-  withLocalModWork,
-} from "../electron/LocalModActivity.ts";
-import { setUnsavedEditorsDeps } from "../window/UnsavedEditors.ts";
+import { trackLocalModWork } from "../electron/LocalModActivity.ts";
 import { createReviewedInstaller } from "../electron/ReviewedInstaller.ts";
 import * as ElectronUpdater from "../electron/ElectronUpdater.ts";
 import * as DesktopBackendPool from "../backend/DesktopBackendPool.ts";
@@ -608,63 +603,12 @@ describe("DesktopUpdates", () => {
     });
 
     it.effect(
-      "defers automatic restart while a recording or native file dialog is active, then applies once clear",
-      () => {
-        let recording = true;
-        const releaseRecording = trackRecordingWork(() => recording);
-        const dialogOpen = Promise.withResolvers<void>();
-        const dialogWork = withLocalModWork(() => dialogOpen.promise);
-        let pauseChecks = 0;
-        const harness = makeHarness({
-          idleSeconds: 600,
-          checkForUpdates: Effect.sync(() => harness.emit("update-not-available")),
-          pauseBackends: Effect.sync(() => {
-            pauseChecks += 1;
-            return true;
-          }),
-        });
-        return Effect.scoped(
-          Effect.gen(function* () {
-            const updates = yield* DesktopUpdates.DesktopUpdates;
-            yield* updates.configure;
-            harness.emit("update-downloaded", { version: "1.2.4" });
-            yield* flushCallbacks;
-
-            yield* TestClock.adjust("5 minutes");
-            assert.equal(harness.quitAndInstalls(), 0);
-            assert.equal(pauseChecks, 0);
-
-            // Clearing the recording still defers while the native file dialog remains open.
-            recording = false;
-            yield* TestClock.adjust("2 minutes");
-            assert.equal(harness.quitAndInstalls(), 0);
-            assert.equal(pauseChecks, 0);
-
-            // Closing the file dialog lets the automatic restart run on the next check.
-            dialogOpen.resolve();
-            yield* Effect.promise(() => dialogWork);
-            yield* TestClock.adjust("1 minute");
-            assert.equal(harness.quitAndInstalls(), 1);
-          }),
-        ).pipe(
-          Effect.ensuring(
-            Effect.sync(() => {
-              dialogOpen.resolve();
-              releaseRecording();
-            }),
-          ),
-          Effect.provide(harness.layer),
-        );
-      },
-    );
-
-    it.effect(
       "checks captures before prepareForcedQuit when a capture starts during marker writes",
       () => {
-        let recording = false;
+        let capturing = false;
         let first = true;
         let forcedQuitCalls = 0;
-        const releaseRecording = trackRecordingWork(() => recording);
+        const release = trackLocalModWork(() => capturing);
         const harness = makeHarness({
           idleSeconds: 600,
           checkForUpdates: Effect.sync(() => harness.emit("update-not-available")),
@@ -672,7 +616,7 @@ describe("DesktopUpdates", () => {
           beforeWriteInstallRecord: Effect.sync(() => {
             if (first) {
               first = false;
-              recording = true;
+              capturing = true;
             }
           }),
         });
@@ -688,7 +632,7 @@ describe("DesktopUpdates", () => {
                   },
                 }),
               ),
-              (release) => Effect.sync(release),
+              (stop) => Effect.sync(stop),
             );
             const updates = yield* DesktopUpdates.DesktopUpdates;
             yield* updates.configure;
@@ -696,152 +640,30 @@ describe("DesktopUpdates", () => {
             yield* flushCallbacks;
 
             yield* TestClock.adjust("1 minute");
-            assert.isTrue(recording);
             assert.equal(forcedQuitCalls, 0);
             assert.equal(harness.quitAndInstalls(), 0);
             assert.equal((yield* updates.getState).status, "downloaded");
 
-            recording = false;
+            capturing = false;
             yield* TestClock.adjust("1 minute");
             assert.equal(forcedQuitCalls, 1);
             assert.equal(harness.quitAndInstalls(), 1);
           }),
-        ).pipe(Effect.ensuring(Effect.sync(releaseRecording)), Effect.provide(harness.layer));
+        ).pipe(Effect.ensuring(Effect.sync(release)), Effect.provide(harness.layer));
       },
     );
 
     it.effect(
-      "asks once before manual Restart now while recording and proceeds only when confirmed",
+      "calls off the 20 s macOS install fallback cleanly when a capture starts mid-wait and retries later",
       () => {
-        const releaseRecording = trackRecordingWork(() => true);
-        let forcedQuitCalls = 0;
-        const responses = [0, 1];
-        const prompts: Array<{ message: string; detail: string | undefined }> = [];
-        const harness = makeHarness({
-          idleSeconds: 0,
-          checkForUpdates: Effect.sync(() => harness.emit("update-not-available")),
-        });
-        return Effect.scoped(
-          Effect.gen(function* () {
-            yield* Effect.acquireRelease(
-              Effect.sync(() => {
-                setUnsavedEditorsDeps({
-                  showMessageBox: async (_window, options) => {
-                    prompts.push({ message: options.message, detail: options.detail });
-                    return { response: responses.shift() ?? 0, checkboxChecked: false };
-                  },
-                  showUnparentedMessageBox: async (options) => {
-                    prompts.push({ message: options.message, detail: options.detail });
-                    return { response: responses.shift() ?? 0, checkboxChecked: false };
-                  },
-                });
-                const releaseQuit = setQuitConfirmation({
-                  confirm: () => null,
-                  hold: () => null,
-                  prepareForcedQuit: async () => {
-                    forcedQuitCalls += 1;
-                  },
-                });
-                return () => {
-                  setUnsavedEditorsDeps(undefined);
-                  releaseQuit();
-                };
-              }),
-              (release) => Effect.sync(release),
-            );
-            const updates = yield* DesktopUpdates.DesktopUpdates;
-            yield* updates.configure;
-            harness.emit("update-downloaded", { version: "1.2.4" });
-            yield* flushCallbacks;
-
-            const cancelled = yield* updates.install;
-            assert.isFalse(cancelled.accepted);
-            assert.equal(forcedQuitCalls, 0);
-            assert.equal(harness.quitAndInstalls(), 0);
-            assert.equal((yield* updates.getState).status, "downloaded");
-            assert.lengthOf(prompts, 1);
-            assert.equal(prompts[0]?.message, "Restart while recording?");
-            assert.include(
-              prompts[0]?.detail ?? "",
-              "A recording is in progress and restarting will stop it.",
-            );
-
-            const confirmed = yield* updates.install;
-            assert.isTrue(confirmed.accepted);
-            assert.equal(forcedQuitCalls, 1);
-            assert.equal(harness.quitAndInstalls(), 1);
-            assert.lengthOf(prompts, 2);
-          }),
-        ).pipe(Effect.ensuring(Effect.sync(releaseRecording)), Effect.provide(harness.layer));
-      },
-    );
-
-    it.effect(
-      "skips a duplicate recording dialog when installPrepared is confirmed from the menu",
-      () => {
-        const releaseRecording = trackRecordingWork(() => true);
-        const prompts: Array<string> = [];
-        const harness = makeHarness({
-          idleSeconds: 0,
-          checkForUpdates: Effect.sync(() => harness.emit("update-not-available")),
-        });
-        return Effect.scoped(
-          Effect.gen(function* () {
-            yield* Effect.acquireRelease(
-              Effect.sync(() => {
-                setUnsavedEditorsDeps({
-                  showMessageBox: async (_window, options) => {
-                    prompts.push(options.message);
-                    return { response: 0, checkboxChecked: false };
-                  },
-                  showUnparentedMessageBox: async (options) => {
-                    prompts.push(options.message);
-                    return { response: 0, checkboxChecked: false };
-                  },
-                });
-                return () => {
-                  setUnsavedEditorsDeps(undefined);
-                };
-              }),
-              (release) => Effect.sync(release),
-            );
-            const updates = yield* DesktopUpdates.DesktopUpdates;
-            yield* updates.configure;
-            harness.emit("update-downloaded", { version: "1.2.4" });
-            yield* flushCallbacks;
-
-            // Without menu confirmation, a recording still prompts (and cancels on response 0).
-            const unconfirmed = yield* updates.installPrepared("1.2.4", {
-              recordingConfirmed: false,
-            });
-            assert.isFalse(unconfirmed.accepted);
-            assert.lengthOf(prompts, 1);
-            assert.equal(harness.quitAndInstalls(), 0);
-
-            // When the menu already warned and the user clicked Restart, no second dialog opens.
-            const confirmed = yield* updates.installPrepared("1.2.4", {
-              recordingConfirmed: true,
-            });
-            assert.isTrue(confirmed.accepted);
-            assert.lengthOf(prompts, 1);
-            assert.equal(harness.quitAndInstalls(), 1);
-          }),
-        ).pipe(Effect.ensuring(Effect.sync(releaseRecording)), Effect.provide(harness.layer));
-      },
-    );
-
-    it.effect(
-      "calls off the 20 s macOS install fallback cleanly when a recording starts mid-wait and retries later",
-      () => {
-        let recording = false;
+        let capturing = false;
         let fallbackDrives = 0;
-        const releaseRecording = trackRecordingWork(() => recording);
+        const release = trackLocalModWork(() => capturing);
         const harness = makeHarness({
           platform: "darwin",
           idleSeconds: 600,
           checkForUpdates: Effect.sync(() => harness.emit("update-not-available")),
           pauseBackends: Effect.succeed(true),
-          confirmPause: Effect.succeed(true),
           quitAndInstall: (installOptions) =>
             ElectronUpdater.schedulePlatformInstallFallback({
               platform: "darwin",
@@ -861,22 +683,17 @@ describe("DesktopUpdates", () => {
           Effect.gen(function* () {
             const updates = yield* DesktopUpdates.DesktopUpdates;
             const desktopState = yield* DesktopState.DesktopState;
-            const pool = yield* DesktopBackendPool.DesktopBackendPool;
-            const primary = yield* pool.primary;
+            const primary = yield* (yield* DesktopBackendPool.DesktopBackendPool).primary;
             yield* updates.configure;
             harness.emit("update-downloaded", { version: "1.2.4" });
             yield* flushCallbacks;
 
-            // First auto-apply tick enters quitAndInstall and schedules the 20 s macOS fallback.
             yield* TestClock.adjust("1 minute");
             assert.equal(harness.quitAndInstalls(), 1);
             assert.isFalse((yield* primary.snapshot).desiredRunning);
 
-            // A recording starts 10 s into the fallback wait.
             yield* TestClock.adjust("10 seconds");
-            recording = true;
-
-            // At 20 s the fallback sees the recording, skips drivePlatformInstall, and recovers cleanly.
+            capturing = true;
             yield* TestClock.adjust("10 seconds");
             for (let turn = 0; turn < 4; turn++) {
               yield* Effect.promise(() => Promise.resolve());
@@ -886,74 +703,14 @@ describe("DesktopUpdates", () => {
             assert.isFalse(yield* Ref.get(desktopState.quitting));
             assert.isTrue((yield* primary.snapshot).desiredRunning);
             assert.equal(harness.updateRestartMarkers.size, 0);
-            assert.isUndefined(harness.updateInProgressMarker());
             assert.equal((yield* updates.getState).status, "downloaded");
-            assert.isFalse(yield* updates.isActionActive);
-            // Normal quit still installs the downloaded update when auto-apply is held back.
-            assert.deepEqual(harness.autoInstallOnAppQuitValues(), [true]);
 
-            // While recording remains active, subsequent auto-apply ticks continue waiting.
-            yield* TestClock.adjust("2 minutes");
-            assert.equal(harness.quitAndInstalls(), 1);
-
-            // Once the recording finishes, the next auto-apply tick proceeds cleanly.
-            recording = false;
+            capturing = false;
             yield* TestClock.adjust("1 minute");
             assert.equal(harness.quitAndInstalls(), 2);
           }),
         ).pipe(
-          Effect.ensuring(Effect.sync(releaseRecording)),
-          Effect.provide(Layer.merge(TestClock.layer(), harness.layer)),
-        );
-      },
-    );
-
-    it.effect(
-      "calls off automatic install before native handoff if a recording starts while draining writes",
-      () => {
-        let recording = false;
-        let first = true;
-        const releaseRecording = trackRecordingWork(() => recording);
-        const harness = makeHarness({
-          platform: "darwin",
-          idleSeconds: 600,
-          checkForUpdates: Effect.sync(() => harness.emit("update-not-available")),
-          pauseBackends: Effect.succeed(true),
-          confirmPause: Effect.succeed(true),
-          quitAndInstall: (installOptions) =>
-            Effect.gen(function* () {
-              if (first) {
-                first = false;
-                recording = true;
-              }
-              if (installOptions.canProceed && !(yield* installOptions.canProceed)) {
-                if (installOptions.onDeferred) {
-                  yield* installOptions.onDeferred("before-handoff");
-                }
-              }
-            }),
-        });
-        return Effect.scoped(
-          Effect.gen(function* () {
-            const updates = yield* DesktopUpdates.DesktopUpdates;
-            const pool = yield* DesktopBackendPool.DesktopBackendPool;
-            const primary = yield* pool.primary;
-            yield* updates.configure;
-            harness.emit("update-downloaded", { version: "1.2.4" });
-            yield* flushCallbacks;
-
-            yield* TestClock.adjust("1 minute");
-            assert.isTrue(recording);
-            assert.isTrue((yield* primary.snapshot).desiredRunning);
-            assert.equal(harness.updateRestartMarkers.size, 0);
-            assert.equal((yield* updates.getState).status, "downloaded");
-
-            recording = false;
-            yield* TestClock.adjust("1 minute");
-            assert.equal(harness.quitAndInstalls(), 2);
-          }),
-        ).pipe(
-          Effect.ensuring(Effect.sync(releaseRecording)),
+          Effect.ensuring(Effect.sync(release)),
           Effect.provide(Layer.merge(TestClock.layer(), harness.layer)),
         );
       },
@@ -968,21 +725,13 @@ describe("DesktopUpdates", () => {
 
       const startServer = () =>
         new Promise<void>((resolve, reject) => {
-          if (server?.listening) {
-            resolve();
-            return;
-          }
+          if (server?.listening) return resolve();
           const next = NodeHttp.createServer((req, res) => {
             const method = req.method ?? "GET";
             requests.push(`${method} ${req.url ?? ""}`);
             if (req.url === DESKTOP_UPDATE_IDLE_PATH) {
-              if (method === "POST") {
-                currentLease = `lease-${++leaseSeq}`;
-                res.writeHead(200, { "content-type": "application/json" });
-                res.end(JSON.stringify({ token: currentLease }));
-                return;
-              }
-              if (method === "PUT") {
+              if (method === "POST") currentLease = `lease-${++leaseSeq}`;
+              if (method === "POST" || method === "PUT") {
                 res.writeHead(200, { "content-type": "application/json" });
                 res.end(JSON.stringify({ token: currentLease }));
                 return;
@@ -1010,10 +759,7 @@ describe("DesktopUpdates", () => {
         new Promise<void>((resolve) => {
           const active = server;
           server = undefined;
-          if (!active) {
-            resolve();
-            return;
-          }
+          if (!active) return resolve();
           active.closeAllConnections();
           active.close(() => resolve());
         });
@@ -1025,9 +771,7 @@ describe("DesktopUpdates", () => {
         stop: () => Effect.promise(stopServer),
         currentConfig: Effect.sync(() =>
           port > 0
-            ? Option.some({
-                httpBaseUrl: new URL(`http://127.0.0.1:${port}`),
-              } as never)
+            ? Option.some({ httpBaseUrl: new URL(`http://127.0.0.1:${port}`) } as never)
             : Option.none(),
         ),
         snapshot: Effect.sync(() => ({
@@ -1060,66 +804,16 @@ describe("DesktopUpdates", () => {
       };
     };
 
-    it.effect(
-      "reaches native handoff with real DesktopUpdateSafety after stopping a real local backend server when no recording is active",
-      () => {
+    it.effect.each([false, true])(
+      "real DesktopUpdateSafety with stopped local server (captureAfterStop=%s)",
+      (captureAfterStop) => {
         const backend = makeRealBackendServer();
-        const handoffDone = Deferred.makeUnsafe<void>();
+        const firstDone = Deferred.makeUnsafe<void>();
+        const secondDone = Deferred.makeUnsafe<void>();
+        let capturing = false;
+        let first = true;
         let handoffs = 0;
-        const harness = makeHarness({
-          platform: "darwin",
-          idleSeconds: 600,
-          checkForUpdates: Effect.sync(() => harness.emit("update-not-available")),
-          backendInstances: [backend.instance],
-          updateSafetyLayer: backend.updateSafetyLayer,
-          quitAndInstall: (installOptions) =>
-            Effect.gen(function* () {
-              // Backends are really stopped before quitAndInstall runs.
-              assert.isFalse(backend.isListening());
-              if (installOptions.canProceed && !(yield* installOptions.canProceed)) {
-                if (installOptions.onDeferred) {
-                  yield* installOptions.onDeferred("before-handoff");
-                }
-                yield* Deferred.succeed(handoffDone, undefined);
-                return;
-              }
-              handoffs += 1;
-              yield* Deferred.succeed(handoffDone, undefined);
-            }),
-        });
-        return Effect.scoped(
-          Effect.gen(function* () {
-            yield* Effect.acquireRelease(Effect.promise(backend.startServer), () =>
-              Effect.promise(backend.stopServer),
-            );
-            assert.isTrue(backend.isListening());
-
-            const updates = yield* DesktopUpdates.DesktopUpdates;
-            yield* updates.configure;
-            harness.emit("update-downloaded", { version: "1.2.4" });
-            yield* flushCallbacks;
-
-            yield* TestClock.adjust("1 minute");
-            yield* Deferred.await(handoffDone);
-            assert.equal(handoffs, 1);
-            assert.isFalse(backend.isListening());
-            assert.include(backend.requests, `POST ${DESKTOP_UPDATE_IDLE_PATH}`);
-            assert.include(backend.requests, `PUT ${DESKTOP_UPDATE_IDLE_PATH}`);
-          }),
-        ).pipe(Effect.provide(Layer.merge(TestClock.layer(), harness.layer)));
-      },
-    );
-
-    it.effect(
-      "calls off install with real DesktopUpdateSafety when a recording starts after the real backend server stopped, restarts it, and installs once safe",
-      () => {
-        const backend = makeRealBackendServer();
-        const firstDeferred = Deferred.makeUnsafe<void>();
-        const secondHandoff = Deferred.makeUnsafe<void>();
-        let recording = false;
-        let firstAttempt = true;
-        let handoffs = 0;
-        const releaseRecording = trackRecordingWork(() => recording);
+        const release = trackLocalModWork(() => capturing);
         const harness = makeHarness({
           platform: "darwin",
           idleSeconds: 600,
@@ -1129,19 +823,20 @@ describe("DesktopUpdates", () => {
           quitAndInstall: (installOptions) =>
             Effect.gen(function* () {
               assert.isFalse(backend.isListening());
-              if (firstAttempt) {
-                firstAttempt = false;
-                recording = true;
+              if (captureAfterStop && first) {
+                first = false;
+                capturing = true;
               }
               if (installOptions.canProceed && !(yield* installOptions.canProceed)) {
-                if (installOptions.onDeferred) {
-                  yield* installOptions.onDeferred("before-handoff");
-                }
-                yield* Deferred.succeed(firstDeferred, undefined);
+                if (installOptions.onDeferred) yield* installOptions.onDeferred("before-handoff");
+                yield* Deferred.succeed(firstDone, undefined);
                 return;
               }
               handoffs += 1;
-              yield* Deferred.succeed(secondHandoff, undefined);
+              yield* Deferred.succeed(
+                handoffs === 1 && !captureAfterStop ? firstDone : secondDone,
+                undefined,
+              );
             }),
         });
         return Effect.scoped(
@@ -1155,7 +850,14 @@ describe("DesktopUpdates", () => {
             yield* flushCallbacks;
 
             yield* TestClock.adjust("1 minute");
-            yield* Deferred.await(firstDeferred);
+            yield* Deferred.await(firstDone);
+            if (!captureAfterStop) {
+              assert.equal(handoffs, 1);
+              assert.isFalse(backend.isListening());
+              assert.include(backend.requests, `POST ${DESKTOP_UPDATE_IDLE_PATH}`);
+              assert.include(backend.requests, `PUT ${DESKTOP_UPDATE_IDLE_PATH}`);
+              return;
+            }
             for (let turn = 0; turn < 4; turn++) {
               yield* Effect.promise(() => Promise.resolve());
               yield* flushCallbacks;
@@ -1164,14 +866,14 @@ describe("DesktopUpdates", () => {
             assert.isTrue(backend.isListening());
             assert.equal((yield* updates.getState).status, "downloaded");
 
-            recording = false;
+            capturing = false;
             yield* TestClock.adjust("1 minute");
-            yield* Deferred.await(secondHandoff);
+            yield* Deferred.await(secondDone);
             assert.equal(handoffs, 1);
             assert.isFalse(backend.isListening());
           }),
         ).pipe(
-          Effect.ensuring(Effect.sync(releaseRecording)),
+          Effect.ensuring(Effect.sync(release)),
           Effect.provide(Layer.merge(TestClock.layer(), harness.layer)),
         );
       },

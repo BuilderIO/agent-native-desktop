@@ -245,19 +245,16 @@ const runWithSudoInBackground = (updater: DebUpdaterInternals, commandWithArgs: 
   });
 };
 
-let debPackageInstalledKey: string | undefined;
-
-const installDebPackageInBackground = async (updater: DebUpdaterInternals): Promise<boolean> => {
-  if (updater.quitAndInstallCalled) return false;
+const installDebInBackground = async (
+  updater: DebUpdaterInternals,
+  isSilent: boolean,
+  isForceRunAfter: boolean,
+) => {
+  if (updater.quitAndInstallCalled) return;
   const installerPath = updater.installerPath;
-  const fileInfo = updater.downloadedUpdateHelper?.downloadedFileInfo;
-  if (installerPath === null || fileInfo == null) {
+  if (installerPath === null || updater.downloadedUpdateHelper?.downloadedFileInfo == null) {
     throw new Error("No update filepath provided, can't quit and install");
   }
-  const packageKey = `${installerPath}:${(fileInfo as { sha512?: string }).sha512 ?? ""}`;
-  // If an earlier attempt installed this exact package and only deferred the restart, do not
-  // invoke dpkg/apt again — proceed directly to the restart check.
-  if (debPackageInstalledKey === packageKey) return true;
   if (!updater.hasCommand("dpkg") && !updater.hasCommand("apt")) {
     throw new Error("Neither dpkg nor apt command found. Cannot install .deb package.");
   }
@@ -281,18 +278,9 @@ const installDebPackageInBackground = async (updater: DebUpdaterInternals): Prom
       );
       return runWithSudoInBackground(updater, ["apt-get", "install", "-f", "-y"]);
     });
-    debPackageInstalledKey = packageKey;
   } finally {
     updater.quitAndInstallCalled = false;
   }
-  return true;
-};
-
-const finishDebQuitAndInstall = (
-  updater: DebUpdaterInternals,
-  isSilent: boolean,
-  isForceRunAfter: boolean,
-) => {
   // The package is installed; let electron-updater's own quitAndInstall relaunch and quit.
   updater.doInstall = function ({ isForceRunAfter }) {
     if (isForceRunAfter) this.app.relaunch();
@@ -551,7 +539,7 @@ export const make = ElectronUpdater.of({
       if (onDeferred) yield* onDeferred("before-handoff");
       return;
     }
-    const { marked, pending, debInstalled } = yield* Effect.tryPromise({
+    const { marked, pending } = yield* Effect.tryPromise({
       try: async () => {
         const applied = applyQaUpdaterConfig();
         // An isolated install may be relaunched by the platform installer, so it first marks its
@@ -562,17 +550,18 @@ export const make = ElectronUpdater.of({
         if (autoUpdater instanceof AppImageUpdater)
           relaunchWithoutInheritedDescriptors(autoUpdater);
         const pending = marked ? pendingMacInstall(platform) : undefined;
-        let debInstalled = false;
         if (!pending) {
           if (autoUpdater instanceof DebUpdater) {
-            debInstalled = await installDebPackageInBackground(
+            await installDebInBackground(
               autoUpdater as unknown as DebUpdaterInternals,
+              isSilent,
+              isForceRunAfter,
             );
           } else {
             autoUpdater.quitAndInstall(isSilent, isForceRunAfter);
           }
         }
-        return { marked, pending, debInstalled };
+        return { marked, pending };
       },
       catch: (cause) =>
         new ElectronUpdaterQuitAndInstallError({
@@ -582,27 +571,6 @@ export const make = ElectronUpdater.of({
           cause,
         }),
     });
-    if (debInstalled) {
-      if (canProceed && !(yield* canProceed)) {
-        if (onDeferred) yield* onDeferred("before-handoff");
-        return;
-      }
-      yield* Effect.try({
-        try: () =>
-          finishDebQuitAndInstall(
-            autoUpdater as unknown as DebUpdaterInternals,
-            isSilent,
-            isForceRunAfter,
-          ),
-        catch: (cause) =>
-          new ElectronUpdaterQuitAndInstallError({
-            channel,
-            isSilent,
-            isForceRunAfter,
-            cause,
-          }),
-      });
-    }
     if (marked)
       yield* schedulePlatformInstallFallback({
         platform,

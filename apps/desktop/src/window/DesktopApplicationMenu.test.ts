@@ -26,7 +26,6 @@ import * as DesktopConfig from "../app/DesktopConfig.ts";
 import * as DesktopEnvironment from "../app/DesktopEnvironment.ts";
 import * as DesktopDiagnostics from "../diagnostics/DesktopDiagnostics.ts";
 import * as DesktopUpdates from "../updates/DesktopUpdates.ts";
-import { trackRecordingWork } from "../electron/LocalModActivity.ts";
 import { createInitialDesktopUpdateState } from "../updates/updateMachine.ts";
 import * as DesktopWindow from "./DesktopWindow.ts";
 
@@ -71,7 +70,6 @@ interface MenuServices {
   readonly exportedDiagnostics?: Deferred.Deferred<void>;
   readonly checkResult?: DesktopUpdateCheckResult;
   readonly download?: DesktopUpdates.DesktopUpdates["Service"]["download"];
-  readonly installPrepared?: DesktopUpdates.DesktopUpdates["Service"]["installPrepared"];
   readonly respond?: (options: Electron.MessageBoxOptions) => number;
   readonly shownMessageBox?: Deferred.Deferred<Electron.MessageBoxOptions>;
 }
@@ -92,7 +90,7 @@ const layerElectronDialog = ({ shownMessageBox, respond }: MenuServices) =>
     showErrorBox: () => Effect.void,
   } satisfies ElectronDialog.ElectronDialog["Service"]);
 
-const layerDesktopUpdates = ({ checkResult, download, installPrepared }: MenuServices) =>
+const layerDesktopUpdates = ({ checkResult, download }: MenuServices) =>
   Layer.succeed(DesktopUpdates.DesktopUpdates, {
     getState: Effect.die("unexpected getState"),
     isActionActive: Effect.succeed(false),
@@ -105,7 +103,7 @@ const layerDesktopUpdates = ({ checkResult, download, installPrepared }: MenuSer
     check: () => (checkResult ? Effect.succeed(checkResult) : Effect.die("unexpected check")),
     download: download ?? Effect.die("unexpected download"),
     install: Effect.die("unexpected install"),
-    installPrepared: installPrepared ?? (() => Effect.die("unexpected installPrepared")),
+    installPrepared: () => Effect.die("unexpected installPrepared"),
   } satisfies DesktopUpdates.DesktopUpdates["Service"]);
 
 const layerDesktopDiagnostics = ({ exportedDiagnostics }: MenuServices) =>
@@ -206,7 +204,6 @@ const checkForUpdatesFromMacMenu = (
   checked = true,
   respond?: MenuServices["respond"],
   download?: MenuServices["download"],
-  installPrepared?: MenuServices["installPrepared"],
 ) =>
   Effect.gen(function* () {
     const applicationMenuTemplate =
@@ -232,7 +229,6 @@ const checkForUpdatesFromMacMenu = (
         shownMessageBox,
         ...(respond && { respond }),
         ...(download && { download }),
-        ...(installPrepared && { installPrepared }),
       },
     );
 
@@ -654,60 +650,5 @@ describe("DesktopApplicationMenu", () => {
       assert.include(shown[1] ?? "", "newest version");
       assert.notInclude(shown[1] ?? "", "already in progress");
     }),
-  );
-
-  it.effect(
-    "mentions an active recording in the single Check for Updates restart dialog and confirms it to installPrepared",
-    () =>
-      Effect.scoped(
-        Effect.gen(function* () {
-          yield* Effect.acquireRelease(
-            Effect.sync(() => trackRecordingWork(() => true)),
-            (release) => Effect.sync(release),
-          );
-          const downloaded: DesktopUpdateState = {
-            ...createInitialDesktopUpdateState(
-              "0.1.5",
-              { hostArch: "arm64", appArch: "arm64", runningUnderArm64Translation: false },
-              "latest",
-            ),
-            enabled: true,
-            status: "downloaded",
-            availableVersion: "0.1.7",
-            downloadedVersion: "0.1.7",
-          };
-          const shown: Electron.MessageBoxOptions[] = [];
-          const installCalls: Array<{
-            version: string;
-            options: { readonly recordingConfirmed?: boolean } | undefined;
-          }> = [];
-          const dialog = yield* checkForUpdatesFromMacMenu(
-            downloaded,
-            true,
-            (options) => {
-              shown.push(options);
-              return 0;
-            },
-            undefined,
-            (version, options) => {
-              installCalls.push({ version, options });
-              return Effect.succeed({
-                accepted: true,
-                completed: false,
-                failed: false,
-                state: downloaded,
-              });
-            },
-          );
-          assert.equal(shown.length, 1);
-          assert.include(
-            dialog.detail ?? "",
-            "A recording is in progress and restarting will stop it.",
-          );
-          assert.deepEqual(installCalls, [
-            { version: "0.1.7", options: { recordingConfirmed: true } },
-          ]);
-        }),
-      ),
   );
 });

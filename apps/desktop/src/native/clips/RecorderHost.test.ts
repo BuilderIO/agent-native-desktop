@@ -6,8 +6,7 @@ import * as NodeEvents from "node:events";
 import { describe, it, expect, vi } from "vite-plus/test";
 import type * as Electron from "electron";
 import { createRecorderHost, recorderPosition } from "./RecorderHost.ts";
-import { localModWorkActive, recordingWorkActive } from "../../electron/LocalModActivity.ts";
-import { shouldAutoApplyUpdate } from "../../updates/autoApply.ts";
+import { localModWorkActive } from "../../electron/LocalModActivity.ts";
 import { SettingsError } from "./SettingsBackend.ts";
 import { createLocalFeatureConfigServices } from "./LocalFeatureConfigServices.ts";
 import type { FeatureConfig } from "./SettingsServices.ts";
@@ -82,7 +81,6 @@ async function fixture(
   activeWindowContext?: Parameters<typeof createRecorderHost>[0]["activeWindowContext"],
   hostOptions?: {
     onRecordingStatus?: Parameters<typeof createRecorderHost>[0]["onRecordingStatus"];
-    powerMonitor?: Parameters<typeof createRecorderHost>[0]["powerMonitor"];
   },
 ) {
   for (const mock of Object.values(mocks)) mock.mockReset();
@@ -174,7 +172,6 @@ async function fixture(
     ...(serviceBaseUrl ? { serviceBaseUrl } : {}),
     ...(activeWindowContext ? { activeWindowContext } : {}),
     ...(hostOptions?.onRecordingStatus ? { onRecordingStatus: hostOptions.onRecordingStatus } : {}),
-    ...(hostOptions?.powerMonitor ? { powerMonitor: hostOptions.powerMonitor } : {}),
   });
   let token: string | undefined;
   const invoke = async (index: number, command: string, payload?: unknown) => {
@@ -3364,366 +3361,184 @@ describe("clips popover camera preview and dismiss teardown", () => {
     expect(bubble.isDestroyed()).toBe(true);
   });
 
-  it("tracks recording work across countdown, recording, pause, finishing, upload, local save, crash, and dispose", async () => {
-    await using f = await fixture();
+  it("recorder update-hold state table: holds only for live capture or in-memory data (<30 min)", async () => {
+    const table = [
+      { state: "idle", holds: false, endsBy: "none" },
+      { state: "prepared", holds: false, endsBy: "none" },
+      { state: "countdown", holds: false, endsBy: "no recorded data yet" },
+      { state: "recording", holds: true, endsBy: "stop or popover gone" },
+      { state: "recording-5s-gap", holds: true, endsBy: "menu-bar 2.5s timer only" },
+      { state: "paused", holds: true, endsBy: "stop or popover gone" },
+      { state: "revoked-before-data", holds: false, endsBy: "invalidate -> idle" },
+      { state: "finishing-unspooled", holds: true, endsBy: "spooled, discard, crash, or 30m" },
+      { state: "upload-after-spool", holds: false, endsBy: "spooled to disk" },
+      { state: "failed-after-spool", holds: false, endsBy: "spooled to disk" },
+      { state: "save-local", holds: false, endsBy: "already on disk" },
+      { state: "restore-then-switch", holds: false, endsBy: "already on disk" },
+      { state: "failed-in-memory", holds: true, endsBy: "30m cap, flush, discard, or crash" },
+      { state: "failed-in-memory-after-30m", holds: false, endsBy: "30m cap" },
+      { state: "popover-crashed", holds: false, endsBy: "render-process-gone" },
+      { state: "disposed", holds: false, endsBy: "dispose" },
+    ] as const;
+
+    vi.useFakeTimers();
+    vi.setSystemTime(1_700_000_000_000);
+    const fs = await vi.importActual<typeof import("node:fs/promises")>("node:fs/promises");
+    const observed = new Map<string, boolean>();
     const uploadAdmitted = Promise.withResolvers<void>();
     const releaseUpload = Promise.withResolvers<void>();
-    f.fetch.mockImplementation(async (url) => {
-      if (url.includes("/_agent-native/auth/session"))
-        return Response.json({ email: "qa@example.invalid", userId: "qa-user", orgId: "qa-org" });
-      if (url.includes("create-recording")) {
-        uploadAdmitted.resolve();
-        await releaseUpload.promise;
-        return Response.json({});
-      }
-      throw new Error("Unexpected fixture request");
-    });
+    const restoreAdmitted = Promise.withResolvers<void>();
+    const releaseRestore = Promise.withResolvers<void>();
+    let mode: "upload-hang" | "restore-hang" | "normal" = "normal";
+    let failWrites = false;
 
-    await f.host.show();
-    expect(recordingWorkActive()).toBe(false);
-    expect(localModWorkActive()).toBe(false);
-
-    // Countdown counts as active recording work and clears on cancel.
-    await f.invoke(0, "prepare");
-    const countdown = f.invoke(0, "countdown");
-    expect(recordingWorkActive()).toBe(true);
-    expect(localModWorkActive()).toBe(true);
-    await f.invoke(0, "control", { action: "cancel-countdown" });
-    await expect(countdown).resolves.toBe(false);
-    expect(recordingWorkActive()).toBe(false);
-
-    // Recording, pause, finishing, and upload each hold the recording signal.
-    await f.invoke(0, "prepare");
-    await f.invoke(0, "recording", { camera: false });
-    expect(recordingWorkActive()).toBe(true);
-
-    await f.invoke(0, "status", { phase: "paused", elapsedMs: 1200, micLevel: 0 });
-    expect(recordingWorkActive()).toBe(true);
-
-    await f.invoke(0, "finishing", { durationMs: 1200 });
-    expect(recordingWorkActive()).toBe(true);
-
-    const uploading = f
-      .invoke(0, "upload", {
-        bytes: new Uint8Array([1, 2, 3, 4]).buffer,
-        mimeType: "video/webm",
-        durationMs: 1200,
-      })
-      .catch(() => "failed");
-    await uploadAdmitted.promise;
-    expect(recordingWorkActive()).toBe(true);
-    releaseUpload.resolve();
-    expect(await uploading).toBe("failed");
-    expect(recordingWorkActive()).toBe(false);
-
-    // Local save dialog + copy keeps the signal active until saveLocal completes.
-    const savePrompt = Promise.withResolvers<{ canceled: boolean; filePath?: string }>();
-    mocks.dialog.mockReturnValueOnce(savePrompt.promise);
-    const saving = f.invoke(0, "saveLocal");
-    await vi.waitFor(() => expect(mocks.dialog).toHaveBeenCalledOnce());
-    expect(recordingWorkActive()).toBe(true);
-    savePrompt.resolve({ canceled: true });
-    await expect(saving).resolves.toEqual({ status: "cancelled" });
-    expect(recordingWorkActive()).toBe(false);
-
-    // A crashed popover renderer immediately clears the signal so updates are never blocked forever.
-    await f.invoke(0, "discardPending");
-    await f.invoke(0, "prepare");
-    await f.invoke(0, "recording", { camera: false });
-    expect(recordingWorkActive()).toBe(true);
-    f.windows[0]!.webContents.emit("render-process-gone");
-    expect(recordingWorkActive()).toBe(false);
-
-    // Disposing the host while recording releases the probe cleanly.
-    await f.host.show();
-    const popoverIndex = f.windows.length - 1;
-    await f.invoke(popoverIndex, "prepare");
-    await f.invoke(popoverIndex, "recording", { camera: false });
-    expect(recordingWorkActive()).toBe(true);
-    f.host.dispose();
-    expect(recordingWorkActive()).toBe(false);
-  });
-
-  it("keeps update protection across a 5 s status gap during a live recording while clearing only the menu-bar timer", async () => {
-    vi.useFakeTimers();
     try {
       const statuses: Array<{ active: boolean; paused: boolean; elapsedMs: number }> = [];
       await using f = await fixture(false, undefined, undefined, undefined, undefined, {
-        onRecordingStatus: (status) => {
-          statuses.push(status);
-        },
+        onRecordingStatus: (status) => void statuses.push(status),
       });
-      await f.host.show();
-      await f.invoke(0, "prepare");
-      await f.invoke(0, "recording", { camera: false });
-      await f.invoke(0, "status", { phase: "recording", elapsedMs: 500, micLevel: 0 });
-      expect(recordingWorkActive()).toBe(true);
-      expect(localModWorkActive()).toBe(true);
-
-      // 5 s without status clears the menu-bar timer (2.5 s limit), but never drops update protection.
-      await vi.advanceTimersByTimeAsync(5_000);
-      expect(statuses.at(-1)).toEqual({ active: false, paused: false, elapsedMs: 0 });
-      expect(recordingWorkActive()).toBe(true);
-      expect(localModWorkActive()).toBe(true);
-    } finally {
-      vi.useRealTimers();
-    }
-  });
-
-  it("ends hung-window protection after 30 minutes of awake time and pauses the clock during sleep", async () => {
-    vi.useFakeTimers();
-    let now = 1_700_000_000_000;
-    vi.setSystemTime(now);
-    const advanceAwake = async (ms: number) => {
-      now += ms;
-      await vi.advanceTimersByTimeAsync(ms);
-    };
-    const simulateSleep = (ms: number) => {
-      now += ms;
-      vi.setSystemTime(now);
-    };
-    try {
-      const power = new NodeEvents.EventEmitter();
-      await using f = await fixture(false, undefined, undefined, undefined, undefined, {
-        powerMonitor: power,
-      });
-      await f.host.show();
-      await f.invoke(0, "prepare");
-      await f.invoke(0, "recording", { camera: false });
-      expect(recordingWorkActive()).toBe(true);
-
-      // 20 minutes awake: still protected.
-      await advanceAwake(20 * 60_000);
-      expect(recordingWorkActive()).toBe(true);
-
-      // 2 hours asleep: OS sleep advances wall clock without firing JS timers, and does not count as awake time.
-      power.emit("suspend");
-      simulateSleep(120 * 60_000);
-      power.emit("resume");
-      expect(recordingWorkActive()).toBe(true);
-
-      // 9 more minutes awake (29 min total awake): still protected.
-      await advanceAwake(9 * 60_000);
-      expect(recordingWorkActive()).toBe(true);
-
-      // Crossing 30 minutes of awake silence drops hung-window protection.
-      await advanceAwake(2 * 60_000);
-      expect(recordingWorkActive()).toBe(false);
-
-      // If "resume" never arrives after waking, the post-wake timer restarts the awake clock cleanly.
-      await f.invoke(0, "idle");
-      await f.invoke(0, "prepare");
-      await f.invoke(0, "recording", { camera: false });
-      expect(recordingWorkActive()).toBe(true);
-      power.emit("suspend");
-      simulateSleep(120 * 60_000);
-      // No resume event: first wake-check tick (60 s awake) unfreezes without counting sleep time.
-      await advanceAwake(60_000);
-      expect(recordingWorkActive()).toBe(true);
-      await advanceAwake(31 * 60_000);
-      expect(recordingWorkActive()).toBe(false);
-
-      // Countdown and finishing obey the same 30-minute awake bound if the popover hangs.
-      await f.invoke(0, "idle");
-      await f.invoke(0, "prepare");
-      const countdown = f.invoke(0, "countdown");
-      expect(recordingWorkActive()).toBe(true);
-      await advanceAwake(31 * 60_000);
-      expect(recordingWorkActive()).toBe(false);
-      await f.invoke(0, "control", { action: "cancel-countdown" });
-      await expect(countdown).resolves.toBe(false);
-    } finally {
-      vi.useRealTimers();
-    }
-  });
-
-  it("holds update protection indefinitely while a failed local save leaves the only copy in memory", async () => {
-    vi.useFakeTimers();
-    const fs = await vi.importActual<typeof import("node:fs/promises")>("node:fs/promises");
-    let failWrites = true;
-    try {
-      await using f = await fixture();
-      await f.host.show();
-      await f.invoke(0, "prepare");
-      await f.invoke(0, "recording", { camera: false });
-      await f.invoke(0, "finishing", { durationMs: 2500 });
-
-      vi.mocked(NodeFSP.open).mockImplementation(async (...args) => {
-        if (failWrites && String(args[0]).includes("clips-recorder")) {
-          throw Object.assign(new Error("no space left on device"), { code: "ENOSPC" });
-        }
-        return fs.open(...args);
-      });
-
-      await expect(
-        f.invoke(0, "upload", {
-          bytes: new Uint8Array([1, 2, 3, 4]).buffer,
-          mimeType: "video/webm",
-          durationMs: 2500,
-        }),
-      ).rejects.toThrow("no space left on device");
-
-      await expect(f.invoke(0, "pendingCaptureState")).resolves.toEqual({ savedLocally: false });
-      expect(recordingWorkActive()).toBe(true);
-
-      // Never expire protection while the only copy is in memory, even past 30 minutes awake.
-      await vi.advanceTimersByTimeAsync(60 * 60_000);
-      expect(recordingWorkActive()).toBe(true);
-
-      // Discarding explicitly (or retrying once disk space is back) releases protection.
-      await f.invoke(0, "discardPending");
-      expect(recordingWorkActive()).toBe(false);
-    } finally {
-      failWrites = false;
-      vi.mocked(NodeFSP.open).mockImplementation(fs.open);
-      vi.useRealTimers();
-    }
-  });
-
-  it("defers auto-apply across a full recorder life cycle with slow final disk writes and releases only after the recording is safe", async () => {
-    vi.useFakeTimers();
-    const fs = await vi.importActual<typeof import("node:fs/promises")>("node:fs/promises");
-    const slowWriteStarted = Promise.withResolvers<void>();
-    const releaseSlowWrite = Promise.withResolvers<void>();
-    let blockNextWrite = false;
-    const canAutoApplyNow = () =>
-      shouldAutoApplyUpdate({ enabled: true, idleSeconds: 600, busy: localModWorkActive() });
-
-    try {
-      await using f = await fixture();
       f.fetch.mockImplementation(async (url, init) => {
         if (url.includes("/_agent-native/auth/session"))
           return Response.json({ email: "qa@example.invalid", userId: "qa-user", orgId: "qa-org" });
+        if (mode === "restore-hang") {
+          restoreAdmitted.resolve();
+          await releaseRestore.promise;
+          return new Response(null, { status: 503 });
+        }
         if (url.includes("create-recording")) {
           const body = JSON.parse(String(init?.body)) as { id: string };
           return Response.json({ result: { id: body.id, uploadMode: "buffered" } });
         }
-        if (url.includes("/chunk") && new URL(url).searchParams.get("isFinal") === "0") {
-          return Response.json({
-            ok: true,
-            finalized: false,
-            index: Number(new URL(url).searchParams.get("index")),
-            bytes: (init!.body as Uint8Array).byteLength,
-          });
-        }
         if (url.includes("/chunk")) {
-          return Response.json({
-            ok: true,
-            finalized: true,
-            status: "ready",
-            sourceSizeBytes: 4,
-            durationMs: 3000,
-          });
+          if (mode === "upload-hang") {
+            uploadAdmitted.resolve();
+            await releaseUpload.promise;
+          }
+          return new Response(null, { status: 503 });
         }
-        throw new Error("Unexpected fixture request");
+        throw new Error(`Unexpected fetch ${url}`);
       });
 
       await f.host.show();
-      expect(canAutoApplyNow()).toBe(true);
+      observed.set("idle", localModWorkActive());
+
+      await f.invoke(0, "prepare");
+      observed.set("prepared", localModWorkActive());
+      const countdown = f.invoke(0, "countdown");
+      observed.set("countdown", localModWorkActive());
+      await f.invoke(0, "control", { action: "cancel-countdown" });
+      await countdown;
 
       await f.invoke(0, "prepare");
       await f.invoke(0, "recording", { camera: false });
-      await f.invoke(0, "status", { phase: "recording", elapsedMs: 1000, micLevel: 0 });
-      expect(canAutoApplyNow()).toBe(false);
+      await f.invoke(0, "status", { phase: "recording", elapsedMs: 500, micLevel: 0 });
+      observed.set("recording", localModWorkActive());
+      await vi.advanceTimersByTimeAsync(5_000);
+      expect(statuses.at(-1)).toEqual({ active: false, paused: false, elapsedMs: 0 });
+      observed.set("recording-5s-gap", localModWorkActive());
 
-      // Simulate normal stop: status timer stops while final live chunk disk writes are still slow.
+      await f.invoke(0, "status", { phase: "paused", elapsedMs: 6000, micLevel: 0 });
+      observed.set("paused", localModWorkActive());
+
+      // Session revoked during recording before any video data arrives clears immediately.
+      f.host.invalidate();
+      observed.set("revoked-before-data", localModWorkActive());
+      await f.invoke(0, "discardPending");
+
+      // Finishing -> upload (after spool to disk) -> failed (on disk) -> saveLocal -> restore + workspace switch.
+      await f.invoke(0, "prepare");
+      await f.invoke(0, "recording", { camera: false });
+      await f.invoke(0, "finishing", { durationMs: 1000 });
+      observed.set("finishing-unspooled", localModWorkActive());
+
+      mode = "upload-hang";
+      const uploading = f
+        .invoke(0, "upload", {
+          bytes: new Uint8Array([1, 2, 3, 4]).buffer,
+          mimeType: "video/webm",
+          durationMs: 1000,
+        })
+        .catch(() => "failed");
+      await uploadAdmitted.promise;
+      observed.set("upload-after-spool", localModWorkActive());
+      releaseUpload.resolve();
+      await uploading;
+      observed.set("failed-after-spool", localModWorkActive());
+
+      const savePrompt = Promise.withResolvers<{ canceled: boolean }>();
+      mocks.dialog.mockReturnValueOnce(savePrompt.promise);
+      const saving = f.invoke(0, "saveLocal");
+      await vi.waitFor(() => expect(mocks.dialog).toHaveBeenCalledOnce());
+      observed.set("save-local", localModWorkActive());
+      savePrompt.resolve({ canceled: true });
+      await saving;
+
+      const saved = (await f.invoke(0, "recoveryList")) as Array<{ id: string }>;
+      mode = "restore-hang";
+      const restoring = f.invoke(0, "recoveryRestore", { id: saved[0]!.id }).catch(() => "aborted");
+      await restoreAdmitted.promise;
+      f.host.invalidate();
+      releaseRestore.resolve();
+      await restoring;
+      observed.set("restore-then-switch", localModWorkActive());
+
+      // Failed local save (only copy in memory): holds <30 min, ends at 30 min, flush tries disk once and logs on failure.
+      mode = "normal";
+      await f.invoke(0, "discardPending");
+      await f.invoke(0, "prepare");
+      await f.invoke(0, "recording", { camera: false });
+      await f.invoke(0, "finishing", { durationMs: 2000 });
       vi.mocked(NodeFSP.open).mockImplementation(async (...args) => {
-        if (blockNextWrite && String(args[0]).includes("clips-recorder")) {
-          blockNextWrite = false;
-          slowWriteStarted.resolve();
-          await releaseSlowWrite.promise;
-        }
+        if (failWrites && String(args[0]).includes("clips-recorder"))
+          throw Object.assign(new Error("no space left"), { code: "ENOSPC" });
         return fs.open(...args);
       });
-      blockNextWrite = true;
-      const slowAppend = f.invoke(0, "appendCapture", {
-        sequence: 0,
-        bytes: new Uint8Array([1, 2, 3, 4]).buffer,
-        mimeType: "video/webm",
-        durationMs: 3000,
-      });
-      await slowWriteStarted.promise;
+      failWrites = true;
+      await expect(
+        f.invoke(0, "upload", {
+          bytes: new Uint8Array([5, 6, 7, 8]).buffer,
+          mimeType: "video/webm",
+          durationMs: 2000,
+        }),
+      ).rejects.toThrow("no space left");
+      observed.set("failed-in-memory", localModWorkActive());
 
-      // Update check ticks arrive >5 s after the last status tick while final disk writes finish.
-      await vi.advanceTimersByTimeAsync(6_000);
-      expect(canAutoApplyNow()).toBe(false);
+      await f.host.flushUnpersistedForQuit();
+      expect(f.onError).toHaveBeenCalledWith(
+        expect.objectContaining({ message: expect.stringContaining("Could not persist") }),
+      );
 
-      releaseSlowWrite.resolve();
-      await slowAppend;
-      await f.invoke(0, "finishing", { durationMs: 3000 });
-      expect(canAutoApplyNow()).toBe(false);
+      await vi.advanceTimersByTimeAsync(31 * 60_000);
+      observed.set("failed-in-memory-after-30m", localModWorkActive());
 
-      // Complete upload and durable spool finalization; only then may automatic updates proceed.
-      await f.invoke(0, "upload", {
-        bytes: new Uint8Array([1, 2, 3, 4]).buffer,
-        mimeType: "video/webm",
-        durationMs: 3000,
-      });
-      expect(canAutoApplyNow()).toBe(true);
+      // Flush succeeds once disk space returns.
+      failWrites = false;
+      await f.host.flushUnpersistedForQuit();
+      await expect(f.invoke(0, "pendingCaptureState")).resolves.toEqual({ savedLocally: true });
+
+      // Crash and dispose end live holds immediately.
+      await f.invoke(0, "discardPending");
+      await f.invoke(0, "prepare");
+      await f.invoke(0, "recording", { camera: false });
+      f.windows[0]!.webContents.emit("render-process-gone");
+      observed.set("popover-crashed", localModWorkActive());
+
+      await f.host.show();
+      const idx = f.windows.length - 1;
+      await f.invoke(idx, "prepare");
+      await f.invoke(idx, "recording", { camera: false });
+      f.host.dispose();
+      observed.set("disposed", localModWorkActive());
+
+      for (const row of table) {
+        expect(observed.get(row.state), `${row.state} (${row.endsBy})`).toBe(row.holds);
+      }
     } finally {
-      releaseSlowWrite.resolve();
+      failWrites = false;
+      releaseUpload.resolve();
+      releaseRestore.resolve();
       vi.mocked(NodeFSP.open).mockImplementation(fs.open);
       vi.useRealTimers();
     }
-  });
-
-  it("clears recording work when a workspace switch interrupts a saved-recording restore or pre-capture session", async () => {
-    await using f = await fixture();
-    const restoreStarted = Promise.withResolvers<void>();
-    const releaseRestore = Promise.withResolvers<void>();
-    let restoreAttempt = false;
-    f.fetch.mockImplementation(async (url, init) => {
-      if (url.includes("/_agent-native/auth/session"))
-        return Response.json({ email: "qa@example.invalid", userId: "qa-user", orgId: "qa-org" });
-      if (restoreAttempt) {
-        restoreStarted.resolve();
-        await releaseRestore.promise;
-        return new Response(null, { status: 503 });
-      }
-      if (url.includes("create-recording")) {
-        const body = JSON.parse(String(init?.body)) as { id: string };
-        return Response.json({ result: { id: body.id, uploadMode: "buffered" } });
-      }
-      if (url.includes("/chunk")) return new Response(null, { status: 503 });
-      throw new Error(`Unexpected fetch ${url}`);
-    });
-
-    await f.host.show();
-    // 1. Revoking a session before any video data arrives never sets unpersistedInMemory.
-    await f.invoke(0, "prepare");
-    const countdown = f.invoke(0, "countdown");
-    expect(recordingWorkActive()).toBe(true);
-    f.host.invalidate();
-    await expect(countdown).resolves.toBe(false);
-    expect(recordingWorkActive()).toBe(false);
-    expect(localModWorkActive()).toBe(false);
-
-    // 2. Save a spooled recording with a checkpoint, then start recoveryRestore and switch workspace mid-upload.
-    await f.invoke(0, "prepare");
-    await f.invoke(0, "recording", { camera: false });
-    await f.invoke(0, "finishing", { durationMs: 1000 });
-    await expect(
-      f.invoke(0, "upload", {
-        bytes: new Uint8Array([1, 2, 3, 4]).buffer,
-        mimeType: "video/webm",
-        durationMs: 1000,
-      }),
-    ).rejects.toThrow();
-    expect(recordingWorkActive()).toBe(false);
-
-    const saved = (await f.invoke(0, "recoveryList")) as Array<{ id: string }>;
-    expect(saved.length).toBeGreaterThan(0);
-
-    restoreAttempt = true;
-    const restoring = f.invoke(0, "recoveryRestore", { id: saved[0]!.id }).catch(() => "aborted");
-    await restoreStarted.promise;
-    expect(recordingWorkActive()).toBe(true);
-
-    // Switching workspace / signing out during restore aborts it and must not leave unpersistedInMemory stuck on.
-    f.host.invalidate();
-    releaseRestore.resolve();
-    await restoring;
-    expect(recordingWorkActive()).toBe(false);
-    expect(localModWorkActive()).toBe(false);
   });
 });

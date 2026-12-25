@@ -122,7 +122,7 @@ import {
 import { resolveStartupLogin, STARTUP_LOGIN_STATUS_UNAVAILABLE } from "./StartupLoginDefault.ts";
 import { persistStartupLoginMarker } from "./StartupLoginMarker.ts";
 import { setQuitConfirmation } from "../app/QuitConfirmation.ts";
-import { trackRecordingWork } from "../electron/LocalModActivity.ts";
+import { trackLocalModWork } from "../electron/LocalModActivity.ts";
 
 const NativePreferences = Schema.fromJsonString(
   Schema.Struct({
@@ -1228,7 +1228,7 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
       ),
   });
   let quitNote: string | undefined;
-  const releaseMeetingWork = trackRecordingWork(
+  const releaseMeetingWork = trackLocalModWork(
     () => !disposed && (meeting?.captureActive() ?? false),
   );
   const releaseQuitConfirmation = setQuitConfirmation({
@@ -1241,7 +1241,11 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
         }) ?? null
       );
     },
-    prepareForcedQuit: (source) => meeting?.prepareForcedQuit(source).catch(report),
+    prepareForcedQuit: (source) =>
+      Promise.allSettled([
+        meeting?.prepareForcedQuit(source).catch(report),
+        recorder?.flushUnpersistedForQuit().catch(report),
+      ]).then(() => undefined),
     cancelForcedQuit: () => meeting?.cancelForcedQuit().catch(report),
     hold: () => {
       const note = quitNote;
