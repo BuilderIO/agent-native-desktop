@@ -161,7 +161,7 @@ describe("CodexAdapter canvas isolation", () => {
         threadId: ThreadId.make(id),
         mcpSession: undefined,
         backgroundCompaction: false,
-        mcpServerNames: { stdio: ["other"], all: ["other"] },
+        mcpServerNames: { stdio: ["other"], all: ["other"], defaultCompactLimit: false },
         posthogMcpUrl: "http://127.0.0.1:4321/mcp",
       }).config;
     const canvas = config("assistant-discussion-canvas-example");

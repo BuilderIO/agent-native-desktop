@@ -1,8 +1,4 @@
-import {
-  ALWAYS_ON_DEFAULT_BOT_ID,
-  type AlwaysOnBot,
-  type AlwaysOnWake,
-} from "@t3tools/contracts";
+import { ALWAYS_ON_DEFAULT_BOT_ID, type AlwaysOnBot, type AlwaysOnWake } from "@t3tools/contracts";
 import {
   ALWAYS_ON_SILENT_REPLY,
   ALWAYS_ON_WAKE_MARKER,
