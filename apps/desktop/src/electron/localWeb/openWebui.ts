@@ -64,6 +64,12 @@ export const openWebui: LocalWebManifest = {
       sha256: "0d00b4a6b5225f84743d2a45f98876fbb882aacdb1e1d51034373e250b53beab",
     },
   },
+  // Chat JSON shares its suffix with the admin configuration export.
+  guest: {
+    blobUrls: true,
+    saveExtensions: ["txt", "pdf", "png"],
+    downloadFilenames: ["users.csv"],
+  },
   mods: answerMods,
   run: {
     args: ({ socket }) => ["-c", bootstrap, socket],
