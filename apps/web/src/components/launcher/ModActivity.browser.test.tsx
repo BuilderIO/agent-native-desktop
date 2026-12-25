@@ -596,6 +596,9 @@ it("opens its own conversation with one recovery turn only for failures an agent
         },
       ],
     });
+    if (kind === "unclear-place") {
+      expect(toast.mock.calls.at(-1)![0].actionProps.children).toBe("Ask agent for help");
+    }
     if (kind === "stale-revision") {
       const refresh = vi.fn();
       window.addEventListener("launcher-source-updated", refresh, { once: true });
@@ -612,6 +615,15 @@ it("opens its own conversation with one recovery turn only for failures an agent
   expect(createThread).not.toHaveBeenCalled();
   expect(sendTurn).not.toHaveBeenCalled();
   expect(navigate).not.toHaveBeenCalled();
+
+  createThread.mockResolvedValueOnce({ ...dest, threadId: "manual-help" });
+  const ask = toast.mock.calls.find(
+    ([options]) => options.actionProps?.children === "Ask agent for help",
+  );
+  ask![0].actionProps.onClick();
+  await vi.waitFor(() => expect(navigate).toHaveBeenCalledOnce());
+  expect(sendTurn).toHaveBeenCalledOnce();
+  vi.clearAllMocks();
 
   createThread.mockResolvedValue(dest);
   const item = failedItem("Conflicting");

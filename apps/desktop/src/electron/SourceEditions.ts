@@ -864,6 +864,7 @@ export function createSourceEditions(root: string, pin: string = t3Guest.revisio
     const installed: string[] = [];
     let past: Set<string>[] | undefined;
     let current: Set<string> | undefined;
+    const stock = new Map<string, Set<string>>();
     for (const text of patches) {
       if (Buffer.byteLength(text) > maxPatch || !validPatch(text)) continue;
       const id = modId(pin, text);
@@ -878,13 +879,44 @@ export function createSourceEditions(root: string, pin: string = t3Guest.revisio
         // recorded installation against the saved changes, never the live draft.
         const lines = [...editedLines(actual)];
         if (!receipt && !saved.order?.includes(id)) {
-          if (saved.order) continue;
+          // An older install can predate the first recorded order.
           past ??= await reviewedHistory(active.revision);
           if (!past.some((entry) => lines.every((line) => entry.has(line)))) continue;
         }
         current ??= editedLines(await NodeFSP.readFile(changes(saved), "utf8"));
-        const added = lines.filter((line) => /\n\+.*[\p{L}\p{N}]/u.test(line));
-        if (!(added.length ? added : lines).some((line) => current?.has(line))) continue;
+        // Common context such as "import {" can outlive a manual removal.
+        // Count only additions that distinguish this patch from the base file.
+        const distinctive: string[] = [];
+        for (const line of lines) {
+          const [header, edit] = line.split("\n");
+          if (!edit?.startsWith("+") || !/[\p{L}\p{N}]/u.test(edit)) continue;
+          const path = header?.split(" b/")[1];
+          if (!path) continue;
+          let source = stock.get(path);
+          if (!source) {
+            const entry = await repo.indexed([
+              "--literal-pathspecs",
+              "ls-tree",
+              active.revision,
+              "--",
+              path,
+            ]);
+            const blob = entry.split("\t")[0]?.split(" ")[2];
+            source = new Set(
+              blob
+                ? (await repo.indexed(["cat-file", "blob", blob]))
+                    .split("\n")
+                    .map((value) => value.trim())
+                : [],
+            );
+            stock.set(path, source);
+          }
+          if (!source.has(edit.slice(1).trim())) distinctive.push(line);
+        }
+        const evidence = distinctive.length
+          ? distinctive
+          : lines.filter((line) => line.includes("\n-"));
+        if (evidence.filter((line) => current?.has(line)).length * 2 <= evidence.length) continue;
         changed?.add(text);
       }
       installed.push(text);

@@ -22,6 +22,8 @@ import {
   patchMismatch,
 } from "./ReviewedTransaction.ts";
 import {
+  alreadyApplied,
+  preservesSyntax,
   changesBetween,
   doesOnly,
   unclearPlace,
@@ -2626,7 +2628,9 @@ export function createEditorSourceEditions(
       target: string,
     ) {
       const combined = await mergeDraft(repo, saved, draft, target);
-      if (!combined || combined === draft) return combined;
+      if (!combined) return;
+      if (combined === draft)
+        return (await alreadyApplied(repo, saved, target, draft)) ? draft : undefined;
       return checkedDraft(repo, saved, draft, target, combined);
     }
 
@@ -2638,7 +2642,10 @@ export function createEditorSourceEditions(
       combined: string,
     ) {
       const changes = await changesBetween(repo, saved, target);
-      return (await doesOnly(repo, draft, combined, changes)) ? combined : undefined;
+      return (await doesOnly(repo, draft, combined, changes)) &&
+        (await preservesSyntax(repo, draft, combined))
+        ? combined
+        : undefined;
     }
 
     // Check both application orders in the private index and require that removing

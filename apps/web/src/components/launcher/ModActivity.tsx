@@ -131,10 +131,24 @@ export function ModNotifications() {
                   children: gt`Refresh`,
                   onClick: () => window.dispatchEvent(new Event("launcher-source-updated")),
                 }
-              : {
-                  children: job.repairMessageId ? gt`Continue in chat` : gt`Open chat`,
-                  onClick: () => void open(job),
-                },
+              : job.failure === "unclear-place" && !job.repairMessageId
+                ? {
+                    children: gt`Ask agent for help`,
+                    onClick: () =>
+                      void askModJobAgent(
+                        modJobStore,
+                        job.id,
+                        gt`What went wrong and how can we fix it?`,
+                        modJobGateway,
+                      ).then(
+                        () => open(job),
+                        () => open(job),
+                      ),
+                  }
+                : {
+                    children: job.repairMessageId ? gt`Continue in chat` : gt`Open chat`,
+                    onClick: () => void open(job),
+                  },
           onRemove: () => {
             // An earlier toast can finish exiting after the retry has failed again.
             if (failures.get(job.id) === toastId) failures.delete(job.id);

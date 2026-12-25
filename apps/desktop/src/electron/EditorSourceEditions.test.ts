@@ -4473,6 +4473,13 @@ describe.each(["install", "remove", "undo"] as const)("an unsaved draft on %s", 
     return { draft, error, text: await NodeFSP.readFile(appFile, "utf8") };
   };
 
+  it("never reports success while leaving a moved old line behind", async () => {
+    const body = [...block("menu", to), ...many("middle", 12), titleOf(from)];
+    const { draft, error, text } = await withDraft(body);
+    expect(error).toBeDefined();
+    expect(text).toBe(draft);
+  });
+
   it.each([
     ["a duplicate name", [...block("menu", from), ...edited]],
     [
