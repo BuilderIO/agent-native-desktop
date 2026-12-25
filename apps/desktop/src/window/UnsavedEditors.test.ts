@@ -10,6 +10,7 @@ import {
   flushWatchedEditors,
   isConfirmingUnsavedEditors,
   noteWindowInput,
+  QUIT_BLUR_INPUT_WINDOW_MS,
   QUIT_SAVING_HINT_DELAY_MS,
   QUIT_SETTLE_AFTER_INPUT_MS,
   QUIT_TOTAL_WAIT_CAP_MS,
@@ -560,6 +561,27 @@ describe("shared quit settle, focus restore, and per-frame checks", () => {
       key({ key: "q", code: "KeyQ", meta: true }),
       "darwin",
     );
+
+    expect(await confirmQuit()).toBe(true);
+    expect(hints).toEqual([]);
+  });
+
+  it("expires old keystrokes so typing long ago does not cause a 2.5 s saving wait on quit", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(35_000);
+    const hints: QuitShortcutHintEvent[] = [];
+    const { window, hostContents } = makeScriptedWindow({
+      frames: () => [],
+      blurResult: () => true,
+    });
+    hostContents.isFocused.mockReturnValue(true);
+    setUnsavedEditorsDeps({
+      showMessageBox: vi.fn(async () => ({ response: 0, checkboxChecked: false })),
+      notifySaving: (_win, hint) => hints.push(hint),
+    });
+
+    noteWindowInput(window as unknown as BrowserWindow, key(), "darwin");
+    await vi.advanceTimersByTimeAsync(QUIT_BLUR_INPUT_WINDOW_MS + 60_000);
 
     expect(await confirmQuit()).toBe(true);
     expect(hints).toEqual([]);

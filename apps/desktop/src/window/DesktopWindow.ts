@@ -965,7 +965,10 @@ export const make = Effect.gen(function* () {
         if (!window.isDestroyed()) noteFocusedGuest(window, contents);
       });
       contents.on("before-input-event", (event, input) => {
-        if (window.isDestroyed()) return;
+        // Agent input reaches unfocused pages too; only a guest holding keyboard focus counts.
+        if (window.isDestroyed() || !contents.isFocused() || contents.focusedFrame === null) {
+          return;
+        }
         noteWindowInput(window, input, environment.platform);
         quitShortcutHandler(event, input);
       });

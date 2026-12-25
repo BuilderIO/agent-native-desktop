@@ -75,6 +75,7 @@ const RESTORE_FOCUS_SCRIPT = `(() => {
 })()`;
 
 export const QUIT_SETTLE_AFTER_INPUT_MS = 2_500;
+export const QUIT_BLUR_INPUT_WINDOW_MS = 60_000;
 export const QUIT_SAVING_HINT_DELAY_MS = 500;
 const QUIT_QUERY_TIMEOUT_MS = 1_000;
 export const QUIT_TOTAL_WAIT_CAP_MS = 4_000;
@@ -239,6 +240,8 @@ async function blurWindowBeforeLeave(
   let triggeredBlurSave = false;
   let blurredHost = false;
 
+  const lastInput = lastInputAt.get(window) ?? 0;
+  const hasRecentInput = lastInput > 0 && currentTime() - lastInput < QUIT_BLUR_INPUT_WINDOW_MS;
   if (view && !view.webContents.isDestroyed?.()) {
     const blurred = await ask(view.webContents, BLUR_ACTIVE_SCRIPT, remainingFor(deadline));
     hostContents.focus?.();
@@ -247,7 +250,7 @@ async function blurWindowBeforeLeave(
     const blurred = await ask(guest, BLUR_ACTIVE_SCRIPT, remainingFor(deadline));
     hostContents.focus?.();
     triggeredBlurSave = blurred === true;
-  } else if (hostContents.isFocused?.() || lastInputAt.has(window)) {
+  } else if (hostContents.isFocused?.() || hasRecentInput) {
     const blurred = await ask(window.webContents, BLUR_ACTIVE_SCRIPT, remainingFor(deadline));
     blurredHost = true;
     triggeredBlurSave = blurred === true;
@@ -343,10 +346,16 @@ async function runConfirmDiscardUnsavedEditors(
       if (window.isDestroyed()) continue;
       const { saved, triggeredBlurSave } = await blurWindowBeforeLeave(window, totalDeadline);
       savedFocus.push(saved);
+      const now = currentTime();
       const lastInput = lastInputAt.get(window) ?? 0;
       const inputTarget = lastInput > 0 ? lastInput + QUIT_SETTLE_AFTER_INPUT_MS : 0;
       const blurTarget =
-        lastInput > 0 && triggeredBlurSave ? currentTime() + QUIT_SETTLE_AFTER_INPUT_MS : 0;
+        lastInput > 0 && now - lastInput < QUIT_BLUR_INPUT_WINDOW_MS && triggeredBlurSave
+          ? now + QUIT_SETTLE_AFTER_INPUT_MS
+          : 0;
+      if (lastInput > 0 && now - lastInput >= QUIT_BLUR_INPUT_WINDOW_MS) {
+        lastInputAt.delete(window);
+      }
       settleUntil = Math.max(settleUntil, inputTarget, blurTarget);
     }
 

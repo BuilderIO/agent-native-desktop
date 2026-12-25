@@ -204,6 +204,9 @@ export function attachAppView(window: BrowserWindow, view: WebContentsView) {
       if (prevented) {
         recentQuitViews.set(owner, view);
         pendingViewRestore.set(view, { window: owner });
+        // The quit overlay detaches this view; focus the host so repeats and a second Cmd+Q
+        // still hit quitShortcutHandler instead of the native menu's quit role.
+        (owner.webContents as { focus?: () => void }).focus?.();
       }
     });
   }

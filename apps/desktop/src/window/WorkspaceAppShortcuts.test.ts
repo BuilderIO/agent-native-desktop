@@ -366,9 +366,9 @@ it("returns the keyboard to the app view that had it when the window is active a
   expect(guest.focus).toHaveBeenCalledOnce();
 });
 
-it("applies the hold-or-double-press Cmd+Q rule inside an attached app view and restores focus on re-attach", async () => {
+it("applies the hold-or-double-press Cmd+Q rule inside an attached app view, focuses host while detached, and restores focus on re-attach", async () => {
   const children: unknown[] = [];
-  const host = new NodeEvents.EventEmitter();
+  const host = Object.assign(new NodeEvents.EventEmitter(), { focus: vi.fn() });
   const window = Object.assign(new NodeEvents.EventEmitter(), {
     isDestroyed: () => false,
     webContents: host,
@@ -395,6 +395,7 @@ it("applies the hold-or-double-press Cmd+Q rule inside an attached app view and 
     concealWindow: vi.fn(),
     quit,
   });
+  host.on("before-input-event", quitHandler);
   registerQuitShortcutHost(window as unknown as BrowserWindow, quitHandler, (input) =>
     inputs.push(input.key),
   );
@@ -417,27 +418,35 @@ it("applies the hold-or-double-press Cmd+Q rule inside an attached app view and 
   await Promise.resolve();
 
   expect(firstEvent.preventDefault).toHaveBeenCalledOnce();
+  expect(host.focus).toHaveBeenCalledOnce();
   expect(quit).not.toHaveBeenCalled();
   expect(notifications).toEqual([{ state: "down", mode: "hold" }]);
   expect(inputs).toEqual(["q"]);
 
-  // Even if the quit overlay temporarily detaches the view, focusedAppView still remembers it
-  // and re-attaching gives keyboard focus back.
+  // The quit overlay now detaches the view; repeats and a second Cmd+Q go to the focused host
+  // while the view is detached, so holding stays enforced and double-press still quits.
   children.length = 0;
   expect(focusedAppView(window as unknown as BrowserWindow)).toBe(view);
-  attachAppView(window as unknown as BrowserWindow, view);
-  expect(guest.focus).toHaveBeenCalledOnce();
 
-  // Releasing and pressing Cmd+Q a second time quits.
-  guest.emit(
+  const repeatEvent = { defaultPrevented: false, preventDefault: vi.fn() };
+  host.emit("before-input-event", repeatEvent, { ...cmdQ, isAutoRepeat: true });
+  await Promise.resolve();
+  expect(repeatEvent.preventDefault).toHaveBeenCalledOnce();
+  expect(quit).not.toHaveBeenCalled();
+
+  host.emit(
     "before-input-event",
     { defaultPrevented: false, preventDefault: vi.fn() },
     { ...cmdQ, type: "keyUp" },
   );
   const secondEvent = { defaultPrevented: false, preventDefault: vi.fn() };
-  guest.emit("before-input-event", secondEvent, cmdQ);
+  host.emit("before-input-event", secondEvent, cmdQ);
   await Promise.resolve();
   await Promise.resolve();
   expect(secondEvent.preventDefault).toHaveBeenCalledOnce();
   expect(quit).toHaveBeenCalledOnce();
+
+  // Re-attaching the view after the overlay closes gives keyboard focus back.
+  attachAppView(window as unknown as BrowserWindow, view);
+  expect(guest.focus).toHaveBeenCalledOnce();
 });
