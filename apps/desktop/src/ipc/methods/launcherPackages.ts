@@ -29,6 +29,7 @@ import {
 } from "../../electron/LauncherPackages.ts";
 import type { AppViewCaptureSources } from "../../electron/AppViewCapture.ts";
 import * as DesktopBackendPool from "../../backend/DesktopBackendPool.ts";
+import * as DesktopEnvironment from "../../app/DesktopEnvironment.ts";
 import * as DesktopLocalEnvironmentAuth from "../../backend/DesktopLocalEnvironmentAuth.ts";
 import * as DesktopWebLinks from "../../app/DesktopWebLinks.ts";
 import * as ElectronWindow from "../../electron/ElectronWindow.ts";
@@ -65,7 +66,7 @@ export interface DesktopLauncherHandoffRuntime {
     readonly version?: (id: string) => string | undefined;
     readonly ensure: (
       id: string,
-      frequency: "daily" | "weekly" | "manual" | "now",
+      frequency: "daily" | "weekly" | "open" | "manual" | "now",
       request?: LauncherRequest,
       closedVersion?: string,
     ) => Promise<{ readonly url: string; readonly version: string; readonly checkedAt: number }>;
@@ -74,6 +75,7 @@ export interface DesktopLauncherHandoffRuntime {
       readonly previousVersion?: string;
       readonly canRollback: boolean;
       readonly skippedSha256?: string;
+      readonly skippedVersion?: string;
       readonly sourceVersion?: string;
       readonly rollbackBlockedReason?: string;
     }>;
@@ -166,6 +168,7 @@ export const installLauncherPackages = Effect.fn("desktop.ipc.launcherPackages")
   const runHost = Effect.runPromiseWith(hostContext);
   const safeStorage = yield* Effect.serviceOption(ElectronSafeStorage.ElectronSafeStorage);
   const shell = yield* Effect.serviceOption(ElectronShell.ElectronShell);
+  const environment = yield* Effect.serviceOption(DesktopEnvironment.DesktopEnvironment);
   const posthogAuth = createPosthogAuth({
     store: createPosthogSecretStore(
       directory,
@@ -195,6 +198,7 @@ export const installLauncherPackages = Effect.fn("desktop.ipc.launcherPackages")
   }
   const posthogHost = createPosthogHost(posthogAuth, { gate: posthogRequestGate });
   const packages = createLauncherPackages(directory, origin, catalog, Date.now, {
+    ...(Option.isSome(environment) ? { desktopVersion: environment.value.appVersion } : {}),
     posthogHost,
     resolveEdition: (id, packageVersion) =>
       resolveEditorEdition?.(id, packageVersion) ?? Promise.resolve(undefined),
@@ -238,7 +242,7 @@ export const installLauncherPackages = Effect.fn("desktop.ipc.launcherPackages")
       channel: Channels.LAUNCHER_ENSURE_CHANNEL,
       payload: Schema.Struct({
         id: Schema.String,
-        frequency: Schema.Literals(["daily", "weekly", "manual", "now"]),
+        frequency: Schema.Literals(["daily", "weekly", "open", "manual", "now"]),
         closedVersion: Schema.optional(Schema.NonEmptyString),
       }),
       result: Schema.Struct({
@@ -259,6 +263,7 @@ export const installLauncherPackages = Effect.fn("desktop.ipc.launcherPackages")
         previousVersion: Schema.optional(Schema.String),
         canRollback: Schema.Boolean,
         skippedSha256: Schema.optional(Schema.String),
+        skippedVersion: Schema.optional(Schema.String),
         sourceVersion: Schema.optional(Schema.String),
         rollbackBlockedReason: Schema.optional(Schema.String),
       }),

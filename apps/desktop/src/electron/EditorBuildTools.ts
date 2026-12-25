@@ -590,36 +590,60 @@ export function createEditorBuildTools(
     return undefined;
   }
 
-  async function validRustPair(rustcPath: string, cargoPath: string, minMinor: number) {
+  async function validRustPair(
+    rustcPath: string,
+    cargoPath: string,
+    minMinor: number,
+  ): Promise<{ rustc: string; cargo: string } | undefined> {
+    const probeEnv = { ...env, RUSTUP_AUTO_INSTALL: "0" };
     try {
       await NodeFSP.access(rustcPath, NodeFS.constants.X_OK);
       await NodeFSP.access(cargoPath, NodeFS.constants.X_OK);
       const [version] = await Promise.all([
-        probeExec(rustcPath, ["--version"]),
-        probeExec(cargoPath, ["--version"]),
+        probeExec(rustcPath, ["--version"], probeEnv),
+        probeExec(cargoPath, ["--version"], probeEnv),
       ]);
-      if (!compatibleRust(version, minMinor)) return false;
-      const sysroot = await probeExec(rustcPath, ["--print", "sysroot"]);
-      return !!(
-        await exists(NodePath.join(sysroot, "lib/rustlib/wasm32-unknown-unknown/lib"))
-      )?.isDirectory();
+      if (!compatibleRust(version, minMinor)) return undefined;
+      const sysroot = await probeExec(rustcPath, ["--print", "sysroot"], probeEnv);
+      if (
+        !(
+          await exists(NodePath.join(sysroot, "lib/rustlib/wasm32-unknown-unknown/lib"))
+        )?.isDirectory()
+      ) {
+        return undefined;
+      }
+      // Prefer the resolved toolchain's direct rustc/cargo binaries over a rustup proxy on PATH
+      // so a repo's rust-toolchain.toml cannot fail offline or trigger an unasked toolchain download.
+      const directRustc = NodePath.join(sysroot, "bin/rustc");
+      const directCargo = NodePath.join(sysroot, "bin/cargo");
+      try {
+        await Promise.all([
+          NodeFSP.access(directRustc, NodeFS.constants.X_OK),
+          NodeFSP.access(directCargo, NodeFS.constants.X_OK),
+        ]);
+        return { rustc: directRustc, cargo: directCargo };
+      } catch {
+        return { rustc: rustcPath, cargo: cargoPath };
+      }
     } catch {
-      return false;
+      return undefined;
     }
   }
 
   async function findRust(minMinor: number): Promise<{ rustc: string; cargo: string } | undefined> {
-    const managedRustc = NodePath.join(rustDir(), "bin/rustc");
-    const managedCargo = NodePath.join(rustDir(), "bin/cargo");
-    if (await validRustPair(managedRustc, managedCargo, minMinor)) {
-      return { rustc: managedRustc, cargo: managedCargo };
-    }
+    const managed = await validRustPair(
+      NodePath.join(rustDir(), "bin/rustc"),
+      NodePath.join(rustDir(), "bin/cargo"),
+      minMinor,
+    );
+    if (managed) return managed;
     for (const bin of search) {
-      const rustc = NodePath.join(bin, "rustc");
-      const siblingCargo = NodePath.join(bin, "cargo");
-      if (await validRustPair(rustc, siblingCargo, minMinor)) {
-        return { rustc, cargo: siblingCargo };
-      }
+      const found = await validRustPair(
+        NodePath.join(bin, "rustc"),
+        NodePath.join(bin, "cargo"),
+        minMinor,
+      );
+      if (found) return found;
     }
     return undefined;
   }
@@ -1414,6 +1438,7 @@ export function createEditorBuildTools(
         RUSTC: rust.rustc,
         CARGO: rust.cargo,
         RUSTC_BOOTSTRAP: "1",
+        RUSTUP_AUTO_INSTALL: "0",
         ...(NodePath.dirname(git) === gitDir()
           ? { GIT_EXEC_PATH: gitDir(), GIT_TEMPLATE_DIR: "" }
           : {}),

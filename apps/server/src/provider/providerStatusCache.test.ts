@@ -53,6 +53,9 @@ it.layer(NodeServices.layer)("providerStatusCache", (it) => {
       ],
     });
     const fallbackCodex = makeProvider(CODEX_DRIVER, {
+      awaitingFirstCheck: true,
+      status: "warning",
+      auth: { status: "unknown" },
       models: [
         {
           slug: "gpt-5.4",

@@ -48,6 +48,11 @@ it("only offers file saves for drawDB exports produced in its own tab", () => {
   const blob = "blob:https://www.drawdb.app/diagram";
   expect(allowDrawDBExport(blob, "Library.sql")).toBe(true);
   expect(allowDrawDBExport(blob, "Library.json")).toBe(true);
+  expect(allowDrawDBExport(blob, "Library.svg")).toBe(true);
+  expect(allowDrawDBExport(blob, "Library.pdf")).toBe(true);
+  expect(allowDrawDBExport(blob, "Library.md")).toBe(true);
+  expect(allowDrawDBExport("blob:https://example.org/diagram", "Library.svg")).toBe(false);
+  expect(allowDrawDBExport(blob, "Library.pdf.app")).toBe(false);
   expect(allowDrawDBExport(blob, "Library.sql.app")).toBe(false);
   expect(allowDrawDBExport("blob:https://example.org/diagram", "Library.json")).toBe(false);
   expect(allowDrawDBExport(drawDBUrl, "Library.sql")).toBe(false);

@@ -1,11 +1,14 @@
 // oxlint-disable effecttsgo/node-builtin-import -- Exercise real Git patches and an offline production-builder fixture in disposable directories.
 import { localModWorkActive } from "./LocalModActivity.ts";
 import * as NodeChildProcess from "node:child_process";
+import * as NodeCrypto from "node:crypto";
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import { expect, it, vi } from "vite-plus/test";
 import { sourceModKey } from "./SourceModPackage.ts";
+import { simpleSidebar } from "./PackagedT3.ts";
+import { preimages } from "./modPreimages.ts";
 import { createSourceEditions } from "./SourceEditions.ts";
 
 const fixture = vi.hoisted(() => ({
@@ -70,7 +73,11 @@ new file mode 100644
 
 const builder = '#!/bin/sh\nset -eu\nmkdir "$3"\ncat src/index.css > "$3/index.html"\n';
 
-async function setup(root: string, initial = "body {}\n") {
+async function setup(
+  root: string,
+  initial = "body {}\n",
+  files: Readonly<Record<string, string>> = {},
+) {
   const origin = NodePath.join(root, "upstream");
   fixture.origin = origin;
   const git = (cwd: string, ...args: string[]) =>
@@ -95,6 +102,10 @@ async function setup(root: string, initial = "body {}\n") {
     mode: 0o755,
   });
   await NodeFSP.writeFile(NodePath.join(web, "vite.config.ts"), "// pinned\n");
+  for (const [path, text] of Object.entries(files)) {
+    await NodeFSP.mkdir(NodePath.dirname(NodePath.join(origin, path)), { recursive: true });
+    await NodeFSP.writeFile(NodePath.join(origin, path), text);
+  }
   git(origin, "init", "--quiet");
   git(origin, "commit", "--quiet", "--allow-empty", "--no-gpg-sign", "-m", "older history");
   async function update(css: string, script: string | null = builder) {
@@ -614,6 +625,65 @@ it("recognizes saved mods across draft drift and failed preview retries", async 
   expect(await NodeFSP.readFile(outside, "utf8")).toBe("keep this draft");
 });
 
+it.each(["saved order", "history only"])(
+  "takes a mod out by the order its neighbors went in, not the catalog's (%s)",
+  async (known) => {
+    await using root = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "t3-order-"));
+    const path = "apps/web/src/list.ts";
+    const { engine, cwd, pin } = await setup(root.path, undefined, {
+      [path]: "one\ntwo\nthree\nfour\nfive\nsix\nseven\neight\n",
+    });
+    const { signal } = new AbortController();
+    const mod = (id: string, at: string, ...lines: string[]) => ({
+      id,
+      name: id,
+      patch: [
+        `diff --git a/${path} b/${path}`,
+        `--- a/${path}`,
+        `+++ b/${path}`,
+        at,
+        ...lines,
+        "",
+      ].join("\n"),
+    });
+    const first = mod("first", "@@ -1,2 +1,2 @@", "-one", "+uno", " two");
+    // Only fits once the first one is in.
+    const second = mod("second", "@@ -1,4 +1,4 @@", " uno", " two", "-three", "+tres", " four");
+    const target = mod("target", "@@ -7,2 +7,2 @@", " seven", "-eight", "+ocho");
+    const gone = mod("gone", "@@ -5,3 +5,3 @@", " five", "-six", "+seis", " seven");
+    const mods = [first, second, target, gone].map((item) => ({
+      ...item,
+      id: "t3:" + NodeCrypto.hash("sha256", pin + item.patch),
+    }));
+    for (const item of mods)
+      await engine.applyReviewed({ operation: "install", patches: [item], signal });
+    await engine.applyReviewed({
+      operation: "remove",
+      patches: [mods[3]!],
+      installed: mods.slice(0, 3).map((item) => item.patch),
+      signal,
+    });
+    if (known === "history only") {
+      const file = NodePath.join(root.path, "editions.json");
+      const state = JSON.parse(await NodeFSP.readFile(file, "utf8"));
+      expect(state.saved.order).toEqual(mods.slice(0, 3).map((item) => item.id));
+      delete state.saved.order;
+      await NodeFSP.writeFile(file, JSON.stringify(state));
+    }
+    const cold = createSourceEditions(root.path, pin);
+    await cold.applyReviewed({
+      operation: "remove",
+      patches: [mods[2]!],
+      // The catalog's order is the other way round, and it still lists the one that is gone.
+      installed: [gone.patch, second.patch, first.patch],
+      signal,
+    });
+    expect(await NodeFSP.readFile(NodePath.join(cwd, path), "utf8")).toBe(
+      "uno\ntwo\ntres\nfour\nfive\nsix\nseven\neight\n",
+    );
+  },
+);
+
 it("commits a reviewed batch once, isolates conflicts, removes one and undoes after restart", async () => {
   await using root = await NodeFSP.mkdtempDisposable(
     NodePath.join(NodeOS.tmpdir(), "reviewed-t3-"),
@@ -657,6 +727,57 @@ it("commits a reviewed batch once, isolates conflicts, removes one and undoes af
     cold.applyReviewed({ ...change, operation: "remove", patches: [primary] }),
   ).rejects.toThrow("draft");
   expect(await NodeFSP.readFile(css, "utf8")).toBe("user work");
+});
+
+/** The lines the shipped patches expect to find, with unique lines between them. */
+function sourceOf(patches: readonly string[]) {
+  const files: Record<string, string[]> = {};
+  for (const diff of patches.flatMap((patch) => patch.split(/^diff --git /m).slice(1))) {
+    if (diff.includes("\n--- /dev/null\n")) continue;
+    const lines = (files[diff.slice(2, diff.indexOf(" b/"))] ??= []);
+    for (const hunk of diff.split(/^@@ -/m).slice(1))
+      for (const [i, line] of hunk
+        .split("\n")
+        .slice(1, -1)
+        .filter((text) => !/^[+\\]/.test(text))
+        .entries())
+        lines[Number.parseInt(hunk, 10) - 1 + i] = line.slice(1);
+  }
+  return Object.fromEntries(
+    Object.entries(files).map(([path, lines]) => [
+      path,
+      Array.from(lines, (line, i) => line ?? `gap ${i}`).join("\n") + "\n",
+    ]),
+  );
+}
+
+it("removes either of two shipped T3 mods while the other stays", async () => {
+  await using root = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "t3-pair-"));
+  const mods = await Promise.all(
+    ["agent-inbox", "simple-sidebar"].map(async (id) => ({
+      id,
+      name: id,
+      patch: await NodeFSP.readFile(
+        new URL(`../../../../agent-native/upstream/mods/t3/${id}/changes.patch`, import.meta.url),
+        "utf8",
+      ),
+    })),
+  );
+  const patches = mods.map((mod) => mod.patch);
+  const { engine } = await setup(root.path, undefined, sourceOf(patches));
+  const { signal } = new AbortController();
+  for (const [i, mod] of mods.entries()) {
+    await engine.applyReviewed({ operation: "install", patches: [mod], signal });
+    expect(await engine.installedPatches(patches)).toEqual(patches.slice(0, i + 1));
+  }
+  for (const [i, mod] of mods.entries()) {
+    const other = mods[1 - i]!;
+    const change = { patches: [mod], installed: [other.patch], signal };
+    await engine.applyReviewed({ ...change, operation: "remove" });
+    expect(await engine.installedPatches(patches)).toEqual([other.patch]);
+    await engine.applyReviewed({ operation: "undo", patches: [], signal });
+    expect(await engine.installedPatches(patches)).toEqual(patches);
+  }
 });
 
 it("recovers an exact interrupted install on restart but never cleans a later user edit", async () => {
@@ -1417,3 +1538,75 @@ it("restores only kept personal changes into a second checkout and can undo them
   expect(await cold.rollback()).toBe(current);
   expect(await cold.personalEdition()).toEqual(saved);
 });
+
+it.each(["current", "older install"])(
+  "keeps Simple Sidebar manageable after saving two lines beside its import (%s)",
+  async (origin) => {
+    await using root = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "sidebar-"));
+    const { patch, name } = simpleSidebar;
+    const files = Object.fromEntries(
+      Array.from(preimages([patch]), ([path, lines]) => [
+        path,
+        Array.from(lines, (line, i) => line ?? "gap " + i).join("\n") + "\n",
+      ]),
+    );
+    const { engine, cwd, pin, localGit } = await setup(root.path, undefined, files);
+    const item = { id: "t3:" + NodeCrypto.hash("sha256", pin + patch), name, patch };
+    const change = {
+      operation: "install" as const,
+      patches: [item],
+      signal: new AbortController().signal,
+    };
+    await engine.applyReviewed(change);
+    if (origin === "older install") {
+      const stateFile = NodePath.join(root.path, "editions.json");
+      const state = JSON.parse(await NodeFSP.readFile(stateFile, "utf8"));
+      delete state.saved.order;
+      await NodeFSP.writeFile(stateFile, JSON.stringify(state));
+      const patch = addition();
+      await engine.applyReviewed({
+        ...change,
+        patches: [{ id: "t3:" + NodeCrypto.hash("sha256", pin + patch), name: "Example", patch }],
+      });
+    }
+    const file = NodePath.join(cwd, "apps/web/src/components/Sidebar.tsx");
+    const lines = (await NodeFSP.readFile(file, "utf8")).split("\n");
+    const at = lines.findIndex(
+      (line) => line.startsWith("import") && line.includes("adjacentGroupMembers"),
+    );
+    expect(at).toBeGreaterThan(0);
+    const mine = [
+      'const MY_SIDEBAR_LABEL = "mine";',
+      'function mySidebarLabel(name: string) { return name ? MY_SIDEBAR_LABEL + ":" + name : MY_SIDEBAR_LABEL; }',
+    ];
+    lines.splice(at + 1, 0, ...mine);
+    await NodeFSP.writeFile(file, lines.join("\n"));
+    await engine.preview(await engine.diff());
+    await engine.save();
+    const cold = createSourceEditions(root.path, pin);
+    expect(await cold.installedPatches([patch])).toEqual([patch]);
+    const saved = await cold.current();
+    await expect(cold.applyReviewed(change)).rejects.toMatchObject({
+      failure: { kind: "stale-revision" },
+    });
+    expect(await cold.current()).toBe(saved);
+    await expect(cold.applyReviewed({ ...change, operation: "remove" })).rejects.toMatchObject({
+      unclearPlace: true,
+    });
+    expect(await cold.current()).toBe(saved);
+    expect(await cold.diff()).toBe("");
+    expect(await NodeFSP.readFile(file, "utf8")).toBe(lines.join("\n"));
+
+    // Manually return the source to stock, keeping only the two personal lines.
+    localGit("restore", "--source=" + pin, "--worktree", "--", "apps/web/src");
+    for (const path of ["simpleSidebarOrder.ts", "simpleSidebarOrder.test.ts"])
+      await NodeFSP.rm(NodePath.join(NodePath.dirname(file), path), { force: true });
+    await NodeFSP.appendFile(
+      file,
+      [...mine, "import {", "  mine,", '} from "./mine";', ""].join("\n"),
+    );
+    await cold.preview(await cold.diff());
+    await cold.save();
+    expect(await cold.installedPatches([patch])).toEqual([]);
+  },
+);

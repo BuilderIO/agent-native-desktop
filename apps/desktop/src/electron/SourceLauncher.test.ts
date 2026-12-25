@@ -215,7 +215,10 @@ beforeEach(() => {
   editorHooks.wrap = undefined;
   localWebHooks.openTab = undefined;
 });
-async function fixture(openExternal?: (url: string) => Promise<void>) {
+async function fixture(
+  openExternal?: (url: string) => Promise<void>,
+  ensurePackage?: Parameters<typeof createSourceLauncher>[5],
+) {
   const root = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "launcher-test-"));
   const launcher = createSourceLauncher(
     root.path,
@@ -223,6 +226,7 @@ async function fixture(openExternal?: (url: string) => Promise<void>) {
     () => undefined,
     true,
     openExternal,
+    ensurePackage,
   );
   return {
     root: root.path,
@@ -1805,6 +1809,59 @@ it.each([
         ...(installed ? { updateAvailable: true } : {}),
       },
     ]);
+  },
+);
+
+it.each(["reviewedRemove", "reviewedUndo"] as const)(
+  "allows %s on NoteCraft 0.0.34 but still requires an update for Get",
+  async (action) => {
+    const appId = "notecraft";
+    const spec = editorSourceById(appId)!;
+    expect(spec.version).toBe("0.0.42");
+    const digest = spec.additionalReviewedPatches![0]!.sha256;
+    const id = appId + ":" + digest;
+    let installed = true;
+    editorHooks.wrap = (editions) => ({
+      ...editions,
+      reviewedIds: async () => [appId],
+      batchPatch: async (app, sha) =>
+        app === appId && sha === digest
+          ? {
+              text: "Find broken links",
+              installed,
+              prepared: true,
+              drift: false,
+              blocked: undefined,
+              undo: installed ? [id] : undefined,
+            }
+          : undefined,
+      ensureReviewed: async () => {},
+      prepare: async () => "workspace",
+      applyReviewed: async (_, change) => {
+        installed = change.operation === "install";
+      },
+    });
+    const ensurePackage = vi.fn(async () => ({ version: "0.0.34" }));
+    await using app = await fixture(undefined, ensurePackage);
+    const owner = windowOwner();
+    const settled = async () => {
+      const result = await app.handle({ action: "reviewedList" }, owner);
+      if (!("reviewedStatus" in result)) throw new Error("Missing catalog");
+      expect(result.reviewedStatus.busy).toBe(false);
+      return result.reviewedStatus.items.find((row) => row.id === id);
+    };
+    expect(await settled()).toMatchObject({ installed: true });
+    await app.handle({ action, ids: [action === "reviewedUndo" ? appId : id] }, owner);
+    expect(await vi.waitFor(settled)).toMatchObject({ installed: false, phase: "idle" });
+    expect(ensurePackage).toHaveBeenCalledOnce();
+
+    await app.handle({ action: "reviewedInstall", ids: [id] }, owner);
+    expect(await vi.waitFor(settled)).toMatchObject({
+      installed: false,
+      phase: "failed",
+      error: "Update this editor before installing mods.",
+    });
+    expect(ensurePackage).toHaveBeenCalledTimes(2);
   },
 );
 

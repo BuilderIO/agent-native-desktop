@@ -77,7 +77,7 @@ import { createPhoneApps } from "./PhoneApps.ts";
 import { createLocalApps } from "./LocalApps.ts";
 import { createEditorStyles } from "./EditorStyles.ts";
 import type { AdaptationRequest } from "./ModAdaptation.ts";
-import { isReviewedConflict } from "./ReviewedTransaction.ts";
+import { isReviewedConflict, type ReviewedChange } from "./ReviewedTransaction.ts";
 import { createReviewedJobStore, ReviewedDiagnosisThread } from "./ReviewedJobStore.ts";
 import { createReviewedInstaller, type ReviewedItem } from "./ReviewedInstaller.ts";
 import {
@@ -1293,7 +1293,11 @@ export function createSourceLauncher(
     };
   }
   let verifiedPatches = new Set<string>();
-  async function t3Catalog(selected?: SourceMod, active?: ReadonlyMap<string, boolean>) {
+  async function t3Catalog(
+    selected?: SourceMod,
+    active?: ReadonlyMap<string, boolean>,
+    changed?: Set<string>,
+  ) {
     if (!reviewed) {
       const cached = await team.cached();
       reviewed ??= cached;
@@ -1325,7 +1329,9 @@ export function createSourceLauncher(
       ? []
       : active
         ? [...seen].filter((patch) => active.get(patch) ?? verifiedPatches.has(patch))
-        : await editions.installedPatches([...seen]);
+        : changed
+          ? await editions.installedPatches([...seen], changed)
+          : await editions.installedPatches([...seen]);
     if (!updating && !active && !selected) verifiedPatches = new Set(installedPatches);
     for (const [index, { current, previous }] of revisions) {
       const prior = previous.find(({ payload }) => installedPatches.includes(payload.patch));
@@ -1361,7 +1367,8 @@ export function createSourceLauncher(
   async function trustedMods(appId?: string) {
     const result: ReviewedItem[] = [];
     if (t3Supported && (appId === undefined || appId === "t3")) {
-      const { mods, installedPatches } = await t3Catalog();
+      const changed = new Set<string>();
+      const { mods, installedPatches } = await t3Catalog(undefined, undefined, changed);
       const stock = store.list();
       const undo = await editions.reviewedUndo();
       const status = await editions.status();
@@ -1389,7 +1396,9 @@ export function createSourceLauncher(
           appId: "t3",
           id,
           name,
-          description: mod.intent ?? mod.instructions,
+          description: changed.has(mod.patch)
+            ? "This mod is installed. Your saved changes overlap it. Ask for help in chat to remove it."
+            : (mod.intent ?? mod.instructions),
           drift: !!status.updatePending && !status.preview && !updating,
           patch: requireMod(mod).patch,
           installed,
@@ -1492,7 +1501,12 @@ export function createSourceLauncher(
     return result;
   }
   let editorSetup = Promise.resolve();
-  async function prepareReviewed(appId: string, signal: AbortSignal, phone?: PhoneCommit) {
+  async function prepareReviewed(
+    appId: string,
+    signal: AbortSignal,
+    operation: ReviewedChange["operation"],
+    phone?: PhoneCommit,
+  ) {
     // Add authorizes only the built-in, checksum-pinned, profile-local dependency plan.
     const localOnly = async (plan: T3SetupPlan | EditorSetupPlan) =>
       !disposed && !signal.aborted && (!phone || phoneRequests.approved(phone.messageId, plan));
@@ -1534,7 +1548,7 @@ export function createSourceLauncher(
     const packageCheck = async () => {
       if (spec.kind !== "rust-trunk" || !ensurePackage) return;
       const installed = await ensurePackage(appId, { signal });
-      if (installed.version !== spec.version)
+      if (operation !== "remove" && operation !== "undo" && installed.version !== spec.version)
         throw new Error("Update this editor before installing mods.");
     };
     const results = await Promise.allSettled([
@@ -2317,7 +2331,7 @@ export function createSourceLauncher(
         ) {
           if ((await freeBytes()) < (target.setupGB ?? 1) * 1_000_000_000)
             throw new Error("Not enough free space. Free space and retry this install.");
-          await prepareReviewed(target.appId, new AbortController().signal);
+          await prepareReviewed(target.appId, new AbortController().signal, "install");
           if (disposed || owner.isDestroyed() || installer.active(target.appId))
             throw new Error("The app changed. Refresh the catalog.");
         }

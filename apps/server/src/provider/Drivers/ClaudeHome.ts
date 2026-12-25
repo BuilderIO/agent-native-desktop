@@ -84,7 +84,10 @@ export const mergeClaudeProcessEnvironment = Effect.fn("mergeClaudeProcessEnviro
   // an Electron app they start (T3 Code itself, VS Code) would run as Node and exit.
   delete baseEnvironment.ELECTRON_RUN_AS_NODE;
   const environment = yield* withVendorCliInstallPath(
-    yield* mergeProviderInstanceEnvironment(instanceEnvironment, baseEnvironment),
+    // Claude Code skips git without Apple's tools, but runs it once DEVELOPER_DIR is set.
+    yield* mergeProviderInstanceEnvironment(instanceEnvironment, baseEnvironment, {
+      guardAppleTools: false,
+    }),
   );
   // A turned-off Claude never runs, so its settings stay unread.
   if (!config.enabled) return environment;
