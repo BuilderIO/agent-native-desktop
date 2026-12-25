@@ -10,6 +10,16 @@ import { EditorFrame } from "./FigcraftTabs";
 import { LauncherTabs } from "./LauncherTabs";
 import { acquire, activeEditor, closeEditor, editors, setEditor, useLibrary } from "./library";
 
+vi.hoisted(() => {
+  vi.stubGlobal("launcherPackages", {
+    ensure: async (id: string) => ({
+      url: `${window.location.protocol}//${id}.artcraft.invalid/`,
+      version: "0.20.0",
+      checkedAt: 1,
+    }),
+  });
+});
+
 const figcraftApp = editors.find((app) => app.id === "figcraft")!;
 const gridcraftApp = editors.find((app) => app.id === "gridcraft")!;
 const figcraftUrl = `${window.location.protocol}//figcraft.artcraft.invalid/`;
@@ -144,22 +154,11 @@ function Harness() {
   );
 }
 
-function stubPackages() {
-  vi.stubGlobal("launcherPackages", {
-    ensure: async (id: string) => ({
-      url: `${window.location.protocol}//${id}.artcraft.invalid/`,
-      version: "0.20.0",
-      checkedAt: 1,
-    }),
-  });
-}
-
 it("delivers Cmd+O to FigCraft after Close others closes another tab while FigCraft stays in front", async () => {
   const messages: GuestMessage[] = [];
   const onMessage = (event: MessageEvent) => {
     if (event.data?.channel === "test:guest") messages.push(event.data as GuestMessage);
   };
-  stubPackages();
   await commands.routeCrossSiteHtml(`${figcraftUrl}?control`, figcraftGuestHtml());
   await commands.routeCrossSiteHtml(gridcraftUrl, gridcraftGuestHtml());
   window.addEventListener("message", onMessage);
@@ -221,7 +220,6 @@ it("delivers Cmd+O to FigCraft after Close others closes another tab while FigCr
     cancelGuestFrameFocus();
     closeEditor("figcraft");
     closeEditor("gridcraft");
-    vi.unstubAllGlobals();
     window.removeEventListener("message", onMessage);
     await commands.unrouteCrossSiteHtml(`${figcraftUrl}?control`);
     await commands.unrouteCrossSiteHtml(gridcraftUrl);
@@ -233,7 +231,6 @@ it("keeps GridCraft's wish intact and delivers Cmd+O when Close others closes Fi
   const onMessage = (event: MessageEvent) => {
     if (event.data?.channel === "test:guest") messages.push(event.data as GuestMessage);
   };
-  stubPackages();
   await commands.routeCrossSiteHtml(`${figcraftUrl}?control`, figcraftGuestHtml());
   await commands.routeCrossSiteHtml(gridcraftUrl, gridcraftGuestHtml());
   window.addEventListener("message", onMessage);
@@ -290,7 +287,6 @@ it("keeps GridCraft's wish intact and delivers Cmd+O when Close others closes Fi
     cancelGuestFrameFocus();
     closeEditor("figcraft");
     closeEditor("gridcraft");
-    vi.unstubAllGlobals();
     window.removeEventListener("message", onMessage);
     await commands.unrouteCrossSiteHtml(`${figcraftUrl}?control`);
     await commands.unrouteCrossSiteHtml(gridcraftUrl);

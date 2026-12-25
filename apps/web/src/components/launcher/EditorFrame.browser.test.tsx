@@ -607,8 +607,7 @@ it("returns real Cmd+O focus to FigCraft after closing a unified tab while anoth
       const target = docs.find((d) => d.id === id);
       const declined = !!target?.dirty;
       if (!declined) {
-        docs = docs.filter((d) => d.id !== id);
-        docs[0].active = true;
+        docs = docs.filter((d) => d.id !== id).map((d, index) => ({ ...d, active: index === 0 }));
       } else {
         docs = docs.map((d) => ({ ...d, active: d.id === id }));
       }
