@@ -30,6 +30,7 @@ type FakeElement = EventTarget & {
   attributes: Map<string, string>;
   setAttribute: (name: string, value: string) => void;
   append: (...nodes: FakeElement[]) => void;
+  remove: () => void;
   focus: () => void;
 };
 
@@ -130,6 +131,10 @@ function open(
         setAttribute: (name: string, value: string) => void attributes.set(name, value),
         append: (...nodes: FakeElement[]) => {
           children.push(...nodes);
+        },
+        remove: () => {
+          const index = bodyChildren.indexOf(node);
+          if (index !== -1) bodyChildren.splice(index, 1);
         },
         focus: () => {
           if (!node.disabled) documentState.activeElement = node;
@@ -364,7 +369,7 @@ it("waits for a running write before reopening and ignores a double click", asyn
   expect(new TextDecoder().decode(disk.get(root + "notes/page.toml"))).toBe("last words");
 });
 
-it("stays open with a reachable Reopen button when a running write fails", async () => {
+it("stays open with a reachable Reopen button when a running write fails and needs a deliberate press", async () => {
   const { write, window, body, document, crash, reopenButton } = open(new Map(), () => true);
   write("notes/page.toml", "last words");
   crash();
@@ -381,8 +386,56 @@ it("stays open with a reachable Reopen button when a running write fails", async
   expect(button.disabled).toBe(false);
   expect(button.tabIndex).toBe(0);
   expect(document.activeElement).toBe(button);
+  // A second click of a double-click right after the failure warning must not reload yet.
+  button.dispatchEvent(new Event("click"));
+  expect(window.location.reload).not.toHaveBeenCalled();
+  // A held Enter key (repeat) must be ignored even after the cooldown elapses.
+  await vi.advanceTimersByTimeAsync(1_000);
+  const repeatedEnter = Object.assign(new Event("keydown", { cancelable: true }), {
+    key: "Enter",
+    repeat: true,
+  });
+  button.dispatchEvent(repeatedEnter);
+  expect(repeatedEnter.defaultPrevented).toBe(true);
+  button.dispatchEvent(new Event("click"));
+  expect(window.location.reload).not.toHaveBeenCalled();
+  // Lifting Enter and making a new deliberate press reopens NoteCraft.
+  button.dispatchEvent(Object.assign(new Event("keyup"), { key: "Enter" }));
+  const deliberateEnter = Object.assign(new Event("keydown", { cancelable: true }), {
+    key: "Enter",
+    repeat: false,
+  });
+  button.dispatchEvent(deliberateEnter);
+  expect(deliberateEnter.defaultPrevented).toBe(false);
   button.dispatchEvent(new Event("click"));
   expect(window.location.reload).toHaveBeenCalledOnce();
+});
+
+it("clears the unsaved failure warning once a newer write of the same page is stored", async () => {
+  let full = true;
+  const { write, dirty, body, crash } = open(new Map(), () => full);
+  write("notes/page-a.toml", "v1");
+  await vi.advanceTimersByTimeAsync(1);
+  expect(dirty()).toBe(true);
+  full = false;
+  write("notes/page-a.toml", "v2");
+  await vi.advanceTimersByTimeAsync(1);
+  expect(dirty()).toBe(false);
+  crash();
+  expect(body.children).toHaveLength(1);
+  expect(body.children[0]!.textContent).not.toContain("your last words weren't saved");
+  expect(body.children[0]!.textContent).toContain("Anything you type now is lost");
+
+  // Saving a different page must not clear an earlier failure on another page.
+  let secondFull = true;
+  const second = open(new Map(), () => secondFull);
+  second.write("notes/page-a.toml", "v1");
+  await vi.advanceTimersByTimeAsync(1);
+  secondFull = false;
+  second.write("notes/page-b.toml", "other");
+  await vi.advanceTimersByTimeAsync(1);
+  second.crash();
+  expect(second.body.children[0]!.textContent).toContain("your last words weren't saved");
 });
 
 it.each([
@@ -404,6 +457,7 @@ it.each([
   expect(button.type).toBe("button");
   expect(button.disabled).toBe(false);
   expect(button.tabIndex).toBe(0);
+  if (!failFirst) await vi.advanceTimersByTimeAsync(1_000);
   button.dispatchEvent(new Event("click"));
   expect(window.location.reload).toHaveBeenCalledOnce();
 });
@@ -429,6 +483,7 @@ it("lets someone reopen anyway if a running write never finishes", async () => {
   expect(body.children[0]!.children).toContain(button);
   expect(button.disabled).toBe(false);
   expect(document.activeElement).toBe(button);
+  await vi.advanceTimersByTimeAsync(1_000);
   button.dispatchEvent(new Event("click"));
   expect(window.location.reload).toHaveBeenCalledOnce();
 });
@@ -478,7 +533,20 @@ it("does not change what opens on restart after editing another notebook or dele
   expect(third.opened).toEqual([]);
 });
 
-it("defaults new pages to the built-in interface font while keeping saved settings", async () => {
+it("does not reopen Welcome notes if the person last viewed another notebook without editing", async () => {
+  const first = start();
+  await vi.runAllTimersAsync();
+  first.write("welcome-to-notecraft/00-start/welcome/index.html", "mine");
+  await vi.runAllTimersAsync();
+  first.write(".notecraft/settings.toml", 'last_page = "trip/plan"\n');
+  await vi.runAllTimersAsync();
+
+  const second = start(first.disk, first.storage);
+  await second.list();
+  expect(second.opened).toEqual([]);
+});
+
+it("defaults new pages to the built-in interface font at the top level while respecting quoted keys", async () => {
   const fresh = open();
   expect(await fresh.list()).toEqual([root + ".notecraft/settings.toml"]);
   expect(await fresh.text(".notecraft/settings.toml")).toBe('new_page_body_font = "interface"\n');
@@ -490,12 +558,23 @@ it("defaults new pages to the built-in interface font while keeping saved settin
     'privacy_welcome_seen = "true"\nnew_page_body_font = "interface"\n',
   );
 
+  // Quoted key must be recognized so a second entry is never added.
   upgraded.write(
     ".notecraft/settings.toml",
-    'new_page_body_font = "noto-sans"\nprivacy_welcome_seen = "true"\n',
+    '"new_page_body_font" = "noto-sans"\nprivacy_welcome_seen = "true"\n',
   );
   await vi.runAllTimersAsync();
   expect(await open(fresh.disk).text(".notecraft/settings.toml")).toBe(
-    'new_page_body_font = "noto-sans"\nprivacy_welcome_seen = "true"\n',
+    '"new_page_body_font" = "noto-sans"\nprivacy_welcome_seen = "true"\n',
+  );
+
+  // When sections exist, the default must be inserted at the top level, before any [section].
+  upgraded.write(
+    ".notecraft/settings.toml",
+    'privacy_welcome_seen = "true"\n[window]\nnew_page_body_font = "noto-sans"\nwidth = 800\n',
+  );
+  await vi.runAllTimersAsync();
+  expect(await open(fresh.disk).text(".notecraft/settings.toml")).toBe(
+    'privacy_welcome_seen = "true"\nnew_page_body_font = "interface"\n[window]\nnew_page_body_font = "noto-sans"\nwidth = 800\n',
   );
 });

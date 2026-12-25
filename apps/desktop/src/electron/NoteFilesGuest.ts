@@ -21,6 +21,83 @@ function installNoteFiles(origin: string) {
       return;
     }
   };
+  const unquoteToml = (raw: string) => {
+    const trimmed = raw.trim();
+    if (trimmed.startsWith('"')) {
+      let out = "";
+      for (let i = 1; i < trimmed.length; i++) {
+        const ch = trimmed[i]!;
+        if (ch === "\\" && i + 1 < trimmed.length) out += trimmed[++i]!;
+        else if (ch === '"') break;
+        else out += ch;
+      }
+      return out;
+    }
+    if (trimmed.startsWith("'")) {
+      const end = trimmed.indexOf("'", 1);
+      return end === -1 ? trimmed.slice(1) : trimmed.slice(1, end);
+    }
+    return trimmed.split("#")[0]!.trim();
+  };
+  const parseTopLevelKey = (line: string): [string, string] | undefined => {
+    const trimmed = line.trim();
+    if (!trimmed || trimmed.startsWith("#") || trimmed.startsWith("[")) return undefined;
+    if (trimmed.startsWith('"') || trimmed.startsWith("'")) {
+      const quote = trimmed[0]!;
+      let i = 1;
+      let key = "";
+      while (i < trimmed.length) {
+        const ch = trimmed[i]!;
+        if (quote === '"' && ch === "\\" && i + 1 < trimmed.length) {
+          key += trimmed[++i]!;
+          i++;
+          continue;
+        }
+        if (ch === quote) break;
+        key += ch;
+        i++;
+      }
+      if (trimmed[i] !== quote) return undefined;
+      const rest = trimmed.slice(i + 1).trimStart();
+      if (!rest.startsWith("=")) return undefined;
+      return [key, unquoteToml(rest.slice(1))];
+    }
+    const eq = trimmed.indexOf("=");
+    if (eq === -1) return undefined;
+    return [trimmed.slice(0, eq).trim(), unquoteToml(trimmed.slice(eq + 1))];
+  };
+  const readTopLevelSetting = (text: string, targetKey: string): string | undefined => {
+    for (const line of text.split(/\r?\n/)) {
+      if (line.trimStart().startsWith("[")) break;
+      const entry = parseTopLevelKey(line);
+      if (entry?.[0] === targetKey) return entry[1];
+    }
+    return undefined;
+  };
+  const withDefaultTopLevelSetting = (text: string, key: string, value: string): string => {
+    if (readTopLevelSetting(text, key) !== undefined) return text;
+    const entry = `${key} = ${JSON.stringify(value)}\n`;
+    if (!text) return entry;
+    const lines = text.split(/(?<=\n)/);
+    const section = lines.findIndex((line) => line.trimStart().startsWith("["));
+    if (section === -1) return (text.endsWith("\n") ? text : text + "\n") + entry;
+    const before = lines.slice(0, section).join("");
+    const after = lines.slice(section).join("");
+    const prefix = before && !before.endsWith("\n") ? before + "\n" : before;
+    return prefix + entry + after;
+  };
+  const isWelcomeNotebookPath = (value: string) => {
+    const normalized = value
+      .trim()
+      .replaceAll("\\", "/")
+      .replace(/^\/?NoteCraft\//, "");
+    return (
+      normalized === "welcome-to-notecraft" ||
+      normalized.startsWith("welcome-to-notecraft/") ||
+      normalized === "welcome-notes" ||
+      normalized.startsWith("welcome-notes/")
+    );
+  };
   const settle = <T>(request: IDBRequest<T>) =>
     new Promise<T>((resolve, reject) => {
       request.addEventListener("success", () => resolve(request.result));
@@ -31,16 +108,32 @@ function installNoteFiles(origin: string) {
   const opening = settle(request);
   let unsaved = false;
   let pending = 0;
-  let failures = 0;
+  let openFailed = false;
+  let failureCount = 0;
+  const writeSeq = new Map<string, number>();
+  const failedSeq = new Map<string, number>();
+  const hasFailed = () => openFailed || failedSeq.size > 0;
   let stopped = false;
+  let reopenShown = false;
   let waiting = false;
   let timedOut = false;
+  let locked = false;
   let waitTimer: number | undefined;
+  let lockTimer: number | undefined;
   let finishReopen: (() => void) | undefined;
   let notice: HTMLParagraphElement | undefined;
   let message: HTMLSpanElement | undefined;
+  const lockReopen = () => {
+    locked = true;
+    window.clearTimeout(lockTimer);
+    lockTimer = window.setTimeout(() => {
+      lockTimer = undefined;
+      locked = false;
+    }, 1_000);
+  };
   // Reuse one fixed notice and swap only its text span so later failures never cover Reopen or drop focus.
   const showNotice = (text: string) => {
+    const previous = message?.textContent;
     if (!notice || !message) {
       notice = document.createElement("p");
       notice.setAttribute("role", "alert");
@@ -51,10 +144,11 @@ function installNoteFiles(origin: string) {
       document.body.append(notice);
     }
     message.textContent = text;
+    if (reopenShown && previous !== text) lockReopen();
     return notice;
   };
   const stoppedText = () =>
-    unsaved || failures > 0
+    unsaved || hasFailed()
       ? "NoteCraft stopped working and your last words weren't saved. Write them down before you reopen it."
       : timedOut
         ? "NoteCraft stopped working and your last words may not be saved. Write them down before you reopen it."
@@ -62,16 +156,28 @@ function installNoteFiles(origin: string) {
   const fail = (error: unknown) => {
     // oxlint-disable-next-line effecttsgo/global-console -- Serialized guest code runs in an isolated browser frame without Effect.
     window.console.error("Could not save notes", error);
-    failures++;
+    failureCount++;
     if (stopped) return void showNotice(stoppedText());
-    if (failures > 1) return;
+    if (notice) return;
     showNotice(
       "Your notes can't be saved right now. Copy them somewhere else before you close this tab.",
     );
   };
-  opening.catch(fail);
-  const change = async (work: (files: IDBObjectStore) => void, after?: () => void) => {
+  opening.catch((error) => {
+    openFailed = true;
+    fail(error);
+  });
+  const change = async (
+    work: (files: IDBObjectStore) => void,
+    options?: { paths?: string[]; erasePrefix?: string; after?: () => void },
+  ) => {
     pending++;
+    const paths = options?.paths ?? [];
+    const seqs = paths.map((path) => {
+      const next = (writeSeq.get(path) ?? 0) + 1;
+      writeSeq.set(path, next);
+      return [path, next] as const;
+    });
     try {
       const transaction = (await opening).transaction("files", "readwrite");
       work(transaction.objectStore("files"));
@@ -79,8 +185,25 @@ function installNoteFiles(origin: string) {
         transaction.addEventListener("complete", () => resolve());
         transaction.addEventListener("abort", () => reject(transaction.error));
       });
-      after?.();
+      for (const [path, seq] of seqs) {
+        if ((failedSeq.get(path) ?? 0) <= seq) failedSeq.delete(path);
+      }
+      if (options?.erasePrefix) {
+        const prefix = options.erasePrefix;
+        for (const path of failedSeq.keys()) {
+          if (path === prefix || path.startsWith(prefix + "/")) failedSeq.delete(path);
+        }
+      }
+      if (!stopped && !hasFailed() && notice) {
+        notice.remove();
+        notice = undefined;
+        message = undefined;
+      }
+      options?.after?.();
     } catch (error) {
+      for (const [path, seq] of seqs) {
+        failedSeq.set(path, Math.max(failedSeq.get(path) ?? 0, seq));
+      }
       fail(error);
     } finally {
       if (--pending === 0) finishReopen?.();
@@ -94,9 +217,14 @@ function installNoteFiles(origin: string) {
         files.delete(path);
         files.delete(IDBKeyRange.bound(path + "/", path + "0", false, true));
       },
-      () => {
-        const saved = readWelcomePage();
-        if (saved && (saved === path || saved.startsWith(path + "/"))) writeWelcomePage(undefined);
+      {
+        paths: [path],
+        erasePrefix: path,
+        after: () => {
+          const saved = readWelcomePage();
+          if (saved && (saved === path || saved.startsWith(path + "/")))
+            writeWelcomePage(undefined);
+        },
       },
     );
 
@@ -152,20 +280,39 @@ function installNoteFiles(origin: string) {
     reopen.textContent = "Reopen NoteCraft";
     reopen.style.cssText =
       "margin-left:12px;padding:2px 10px;border:1px solid;border-radius:6px;background:none;color:inherit;font:inherit;cursor:pointer";
+    let ignoreRepeatedKeyClick = false;
+    reopen.addEventListener("keydown", (keyEvent) => {
+      if (keyEvent.key !== "Enter" && keyEvent.key !== " ") return;
+      if (keyEvent.repeat) {
+        keyEvent.preventDefault();
+        ignoreRepeatedKeyClick = true;
+        return;
+      }
+      ignoreRepeatedKeyClick = false;
+      if (waiting || locked) keyEvent.preventDefault();
+    });
+    reopen.addEventListener("keyup", (keyEvent) => {
+      if (keyEvent.key === "Enter" || keyEvent.key === " ") ignoreRepeatedKeyClick = false;
+    });
     reopen.addEventListener("click", () => {
-      if (waiting) return;
+      if (ignoreRepeatedKeyClick) {
+        ignoreRepeatedKeyClick = false;
+        return;
+      }
+      if (waiting || locked) return;
       if (!pending || timedOut) return window.location.reload();
       // Let a running write finish before reopening, up to 5 seconds so a stuck write can't trap the page.
       waiting = true;
       reopen.textContent = "Saving…";
-      const before = failures;
+      const before = failureCount;
       finishReopen = () => {
         window.clearTimeout(waitTimer);
         waitTimer = undefined;
         waiting = false;
         finishReopen = undefined;
-        if (failures === before) return window.location.reload();
+        if (failureCount === before) return window.location.reload();
         reopen.textContent = "Reopen NoteCraft";
+        lockReopen();
       };
       waitTimer = window.setTimeout(() => {
         waitTimer = undefined;
@@ -174,9 +321,11 @@ function installNoteFiles(origin: string) {
         timedOut = true;
         showNotice(stoppedText());
         reopen.textContent = "Reopen anyway";
+        lockReopen();
       }, 5_000);
     });
     showNotice(stoppedText()).append(reopen);
+    reopenShown = true;
   });
 
   // NoteCraft reinstalls its Welcome notebook at every start, over anything written in it. Its first
@@ -256,14 +405,18 @@ function installNoteFiles(origin: string) {
         if (path !== settingsPath) return stored;
         // Web NoteCraft cannot load external fonts; default new pages to its built-in interface font.
         const text = ArrayBuffer.isView(stored) ? new TextDecoder().decode(stored) : "";
-        if (/^\s*new_page_body_font\s*=/m.test(text)) return stored;
-        const prefix = text && !text.endsWith("\n") ? text + "\n" : text;
-        return new TextEncoder().encode(prefix + 'new_page_body_font = "interface"\n');
+        const updated = withDefaultTopLevelSetting(text, "new_page_body_font", "interface");
+        if (updated === text && stored !== undefined) return stored;
+        return new TextEncoder().encode(updated);
       },
       write(path: string, bytes: Uint8Array) {
         if (!path.startsWith(welcome)) {
           let after: (() => void) | undefined;
-          if (!path.startsWith(root + ".") && !path.endsWith(".ocr.json")) {
+          if (path === settingsPath) {
+            const lastPage = readTopLevelSetting(new TextDecoder().decode(bytes), "last_page");
+            if (lastPage && !isWelcomeNotebookPath(lastPage))
+              after = () => writeWelcomePage(undefined);
+          } else if (!path.startsWith(root + ".") && !path.endsWith(".ocr.json")) {
             if (path.startsWith(mine)) {
               const rel = path.slice(mine.length);
               if (rel.includes("/") && !rel.endsWith("/_node.toml") && !rel.includes("/assets/"))
@@ -272,7 +425,7 @@ function installNoteFiles(origin: string) {
               after = () => writeWelcomePage(undefined);
             }
           }
-          return void change((files) => files.put(bytes, path), after);
+          return void change((files) => files.put(bytes, path), { paths: [path], after });
         }
         if (installing === undefined) {
           installing = true;
@@ -288,10 +441,10 @@ function installNoteFiles(origin: string) {
             ? folders.get(folder)
             : undefined;
         const target = pageDir ? pageDir + "/" + file : undefined;
-        void change(
-          (files) => added.forEach((content, to) => files.put(content, to)),
-          target ? () => writeWelcomePage(target) : undefined,
-        );
+        void change((files) => added.forEach((content, to) => files.put(content, to)), {
+          paths: [...added.keys()],
+          after: target ? () => writeWelcomePage(target) : undefined,
+        });
       },
       remove(path: string) {
         if (!path.startsWith(welcome)) return erase(path);
@@ -318,7 +471,7 @@ function installNoteFiles(origin: string) {
     if (event.source !== window.parent || event.origin !== origin) return;
     if (data?.channel !== "agent-native:dirty" || typeof data.syncId !== "number") return;
     window.parent.postMessage(
-      { channel: data.channel, syncId: data.syncId, dirty: unsaved || failures > 0 || pending > 0 },
+      { channel: data.channel, syncId: data.syncId, dirty: unsaved || hasFailed() || pending > 0 },
       origin,
     );
   });
