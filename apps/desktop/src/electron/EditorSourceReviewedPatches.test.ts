@@ -130,4 +130,5 @@ it("withPackagedPreviousIds wires previousPatchIds for primary and additional mo
     (patch) => packageForPatch("figcraft", patch.sha256)?.id === "figcraft-swatch-pinning",
   );
   expect(swatch?.previousPatchIds?.length).toBeGreaterThan(0);
+  expect(withPackagedPreviousIds(figcraft!)).toBe(figcraft);
 });
