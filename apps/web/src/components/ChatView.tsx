@@ -1866,13 +1866,11 @@ export default function ChatView(props: ChatViewProps) {
     settings,
     activeProject?.id ?? null,
   );
+  const connectedOrChecking = allProviderEntries.filter(
+    (entry) => entry.enabled && entry.installed && entry.snapshot.auth.status !== "unauthenticated",
+  );
   const providerInstanceEntries = initialChatWithoutProvider
-    ? allProviderEntries.filter(
-        (entry) =>
-          entry.installed &&
-          entry.snapshot.auth.status !== "unauthenticated" &&
-          isProviderInstancePickerReady(entry),
-      )
+    ? connectedOrChecking.filter(isProviderInstancePickerReady)
     : allProviderEntries;
   const composerProviders = initialChatWithoutProvider
     ? providerInstanceEntries.map((entry) => entry.snapshot)
@@ -3888,7 +3886,7 @@ export default function ChatView(props: ChatViewProps) {
     phase !== "running" &&
     multipleModelSelections === null &&
     (activeProviderStatus === null
-      ? serverConfig !== null && lockedProvider === null
+      ? serverConfig !== null && lockedProvider === null && connectedOrChecking.length === 0
       : welcomeSetupFor(activeProviderStatus) !== null);
   const connectAiBeforeSend = useConnectAiBeforeSend({
     environmentId,

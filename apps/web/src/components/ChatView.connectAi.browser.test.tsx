@@ -21,7 +21,7 @@ import { DraftId, useComposerDraftStore } from "~/composerDraftStore";
 // The route loads ChatView lazily; importing it keeps its first transform out of the timeout.
 import "~/components/ChatView";
 import { setExploringWithoutAI } from "~/lib/appLauncher";
-import { closeConnectAi, requestConnectAi } from "~/lib/connectAi";
+import { closeConnectAi, readConnectAi, requestConnectAi } from "~/lib/connectAi";
 import { __setClientSettingsForTests } from "~/hooks/useSettings";
 import { getRouter } from "~/router";
 import { waitForProject } from "~/state/entities";
@@ -217,12 +217,11 @@ it("shows Connect AI instead of an unavailable default after Continue without AI
   }
 });
 
-it("keeps an app chat draft on dismissal and sends once on a new attempt", async () => {
+async function openAppChat(providers: ReadonlyArray<unknown>) {
   await page.viewport(1280, 800);
-  using _drafts = isolateDrafts();
   const thread = { ...threadWithHistory("app-chat", 0), originApp: "svgedit" };
-  using _environment = installFakeEnvironment([thread], { providers: [], acceptCommands: true });
-  setFakeProviders([], instances);
+  const environment = installFakeEnvironment([thread], { providers, acceptCommands: true });
+  setFakeProviders(providers, instances);
   __setClientSettingsForTests({
     ...DEFAULT_CLIENT_SETTINGS,
     onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
@@ -231,8 +230,39 @@ it("keeps an app chat draft on dismissal and sends once on a new attempt", async
     createMemoryHistory({ initialEntries: [`/${ENVIRONMENT_ID}/${thread.id}`] }),
   );
   await router.load();
-  await using _app = await render(<AppRoot router={router} />, { router: false });
+  const app = await render(<AppRoot router={router} />, { router: false });
   const editor = page.getByTestId("composer-editor");
+  return {
+    editor,
+    thread,
+    async [Symbol.asyncDispose]() {
+      closeConnectAi();
+      await app[Symbol.asyncDispose]();
+      environment[Symbol.dispose]();
+    },
+  };
+}
+
+it.each([
+  ["checking", checkingBuilder],
+  ["temporarily unavailable", { ...CODEX_PROVIDER, status: "error", models: [] }],
+] as const)("keeps Send disabled while an installed AI is %s", async (_, provider) => {
+  using _drafts = isolateDrafts();
+  await using chat = await openAppChat([provider]);
+  await chat.editor.click();
+  await userEvent.keyboard("Keep this edit{Enter}");
+  expect(readConnectAi()).toBeNull();
+  await expect.element(chat.editor).toHaveTextContent("Keep this edit");
+  await expect
+    .element(page.getByRole("button", { name: "Connect AI to send a message" }))
+    .toBeDisabled();
+  expect(dispatchedCommands().some((command) => command.type === "message.dispatch")).toBe(false);
+});
+
+it("keeps an app chat draft on dismissal and sends once on a new attempt", async () => {
+  using _drafts = isolateDrafts();
+  await using chat = await openAppChat([]);
+  const { editor, thread } = chat;
   const dialog = page.getByRole("dialog", { name: "Connect AI" });
   const sent = () => dispatchedCommands().filter((command) => command.type === "message.dispatch");
   await editor.click();
