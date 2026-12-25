@@ -285,7 +285,8 @@ async function enforceOpenLimit({ github, context, core, dryRun }) {
   // Who is trusted is decided here rather than by the vouch action, which reports its own failed
   // lookups as "not vouched". Every read below throws on failure, and a throw closes nothing.
   if (pr.user.type === "Bot") return "exempt:bot";
-  if (parseExemptions(fs.readFileSync(EXEMPTIONS_PATH, "utf8")).has(author.toLowerCase())) return "allow";
+  if (parseExemptions(fs.readFileSync(EXEMPTIONS_PATH, "utf8")).has(author.toLowerCase()))
+    return "allow";
   const { vouched, denounced } = parseVouchList(fs.readFileSync(VOUCHED_PATH, "utf8"));
   if (vouched.has(author.toLowerCase())) return "allow";
   const { data: access } = await github.rest.repos.getCollaboratorPermissionLevel({
@@ -296,7 +297,8 @@ async function enforceOpenLimit({ github, context, core, dryRun }) {
   if (pr.labels.some((label) => label.name === KEEP_OPEN_LABEL)) return "allow";
   // Someone else reopening a PR is a maintainer overriding the limit.
   const reopened = context.payload.action === "reopened";
-  if (reopened && context.payload.sender.login.toLowerCase() !== author.toLowerCase()) return "allow";
+  if (reopened && context.payload.sender.login.toLowerCase() !== author.toLowerCase())
+    return "allow";
 
   if (denounced.has(author.toLowerCase())) {
     if (dryRun) {
