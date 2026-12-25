@@ -50,7 +50,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        app: [figcraft, photocraft, filmcraft, gridcraft]
+        app: [figcraft, photocraft, filmcraft, gridcraft, lightcraft]
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
@@ -84,6 +84,13 @@ jobs:
             test "$(cat VERSION)" = 0.20.0
             grep -Fq 'id="gridcraft_canvas"' index.html
             for file in ./*.js NOTICE LICENSE-MIT LICENSE-APACHE LICENSE-brand.txt ATTRIBUTION.md font-notices/ATTRIBUTION.md; do
+              test -s "$file"
+            done
+          elif [[ "${{ matrix.app }}" == lightcraft ]]; then
+            test "$(cat VERSION)" = 0.23.0
+            grep -Fq 'id="lightcraft_canvas"' index.html
+            grep -Fq 'lightcraft_web.js' index.html
+            for file in lightcraft_web.js lightcraft_web_bg.wasm worker.js NOTICE LICENSE-MIT LICENSE-APACHE LICENSE-brand.txt ATTRIBUTION.md font-notices/ATTRIBUTION.md font-notices/LICENSE-*; do
               test -s "$file"
             done
           else
@@ -413,9 +420,10 @@ jobs:
           resources="$app/Contents/Resources"
           test ! -e "$resources/editor-defaults"
           test -s "$resources/editor-mods/filmcraft/001-wasm-h264.patch"
-          for editor in figcraft photocraft filmcraft; do
+          test -s "$resources/editor-mods/lightcraft/001-export-memory.patch"
+          for editor in figcraft photocraft filmcraft lightcraft; do
             mods="$resources/editor-mods/$editor"
-            if [[ "$editor" != filmcraft ]]; then test -s "$mods/001-native.patch"; fi
+            if [[ "$editor" != filmcraft && "$editor" != lightcraft ]]; then test -s "$mods/001-native.patch"; fi
             diff -rq "agent-native/upstream/mods/$editor" "$mods"
           done
           test -s "$resources/editor-mods/mailspring/001-standalone.patch"
@@ -572,7 +580,7 @@ jobs:
           version="0.2.$GITHUB_RUN_NUMBER"
           current_build=$GITHUB_RUN_NUMBER
           tag="v$version"
-          editors=("$RUNNER_TEMP"/editors/{figcraft,photocraft,filmcraft,gridcraft}.zip)
+          editors=("$RUNNER_TEMP"/editors/{figcraft,photocraft,filmcraft,gridcraft,lightcraft}.zip)
           assets=(release/* "${editors[@]}")
 
           repo=BuilderIO/agent-native-desktop-releases

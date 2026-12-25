@@ -946,6 +946,7 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
     fontsSource: "https://github.com/storytold/craft-fonts",
     fontsRevision: "b076417b5880bd4154bd22f00695b1d28c6bea83",
     canvasId: "lightcraft_canvas",
+    baseOnlyPaths: ["crates/engine/tests/export_memory.rs"],
     editableRoots: ["apps/lightcraft-web/", "crates/"],
   },
   {

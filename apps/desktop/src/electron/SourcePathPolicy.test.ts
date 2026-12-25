@@ -9,6 +9,10 @@ it("limits bundled exceptions to their exact path and rejects sponsored surfaces
   expect(sourcePathAllowed(drawing, fixture, "base")).toBe(true);
   expect(sourcePathAllowed(drawing, fixture + ".snap", "base")).toBe(false);
   expect(isAllowedSourceModPath(drawing.id, fixture)).toBe(false);
+  const lightcraft = editorSourceById("lightcraft")!;
+  const exportTest = "crates/engine/tests/export_memory.rs";
+  expect(sourcePathAllowed(lightcraft, exportTest, "base")).toBe(true);
+  expect(isAllowedSourceModPath(lightcraft.id, exportTest)).toBe(false);
   for (const path of skylineEditorSpec.baseOnlyPaths) {
     expect(sourcePathAllowed(skylineEditorSpec, path, "base")).toBe(true);
     expect(sourcePathAllowed(skylineEditorSpec, path)).toBe(false);
