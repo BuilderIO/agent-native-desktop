@@ -220,6 +220,16 @@ async function editorHarness(basePath: string) {
   await NodeFSP.mkdir(NodePath.join(sysroot, "lib/rustlib/wasm32-unknown-unknown/lib"), {
     recursive: true,
   });
+  // Direct sysroot binaries delegate to the PATH fakes below, mirroring a real toolchain
+  // sysroot whose bin/rustc and bin/cargo are the binaries builds actually run.
+  await NodeFSP.mkdir(NodePath.join(sysroot, "bin"), { recursive: true });
+  for (const name of ["rustc", "cargo"]) {
+    await NodeFSP.writeFile(
+      NodePath.join(sysroot, "bin", name),
+      `#!/bin/sh\nexec "${NodePath.join(binDir, name)}" "$@"\n`,
+      { mode: 0o755 },
+    );
+  }
   const writeExe = (name: string, script: string) =>
     NodeFSP.writeFile(NodePath.join(binDir, name), `#!/bin/sh\n${script}\n`, { mode: 0o755 });
   const realGit = NodeChildProcess.execFileSync("which", ["git"], { encoding: "utf8" }).trim();
