@@ -139,7 +139,10 @@ export function connectFigcraft(
         command.id,
         setTimeout(() => {
           closingIds.delete(command.id);
-          if (closingIds.size === 0) focusRequestedForClose = false;
+          if (closingIds.size === 0 && focusRequestedForClose) {
+            focusRequestedForClose = false;
+            focus?.cancel();
+          }
         }, CLOSE_TIMEOUT_MS),
       );
       if (command.focus !== false) {
@@ -198,7 +201,10 @@ export function connectFigcraft(
     const documents = readDocuments(event.data.documents);
     if (!documents) {
       clearAllCloses();
-      focusRequestedForClose = false;
+      if (focusRequestedForClose) {
+        focusRequestedForClose = false;
+        focus?.cancel();
+      }
     } else if (closingIds.size > 0) {
       const remainingIds = new Set(documents.map((doc) => doc.id));
       for (const id of closingIds.keys()) {

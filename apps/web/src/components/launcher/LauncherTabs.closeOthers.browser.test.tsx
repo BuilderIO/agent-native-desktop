@@ -3,6 +3,7 @@ import { cancelGuestFrameFocus } from "@agent-native/shell";
 import { GTProvider } from "gt-react";
 import { expect, it, vi } from "vite-plus/test";
 import { commands, page, userEvent } from "vite-plus/test/browser";
+import { isConfirmDialogActive } from "~/confirmDialog";
 import { render } from "../../../test/render";
 import { ConfirmDialogHost } from "../ConfirmDialogHost";
 import { TooltipProvider } from "../ui/tooltip";
@@ -196,11 +197,16 @@ it("delivers Cmd+O to FigCraft after Close others closes another tab while FigCr
     await vi.waitFor(() =>
       expect(screen.container.querySelector('iframe[data-editor-id="gridcraft"]')).toBeNull(),
     );
-    await vi.waitFor(() =>
-      expect(document.activeElement).toBe(
-        screen.container.querySelector('iframe[data-editor-id="figcraft"]'),
-      ),
-    );
+    const figcraftFrame = screen.container.querySelector('iframe[data-editor-id="figcraft"]');
+    await vi.waitFor(() => expect(document.activeElement).toBe(figcraftFrame));
+    // Wait until the confirm dialog's closing animation finishes and unmounts from the DOM
+    // so Base UI's finalFocus has already run before pressing Cmd+O.
+    await expect.element(page.getByRole("alertdialog")).not.toBeInTheDocument();
+    await vi.waitFor(() => {
+      expect(document.querySelector("[data-confirm-dialog-popup]")).toBeNull();
+      expect(isConfirmDialogActive()).toBe(false);
+    });
+    expect(document.activeElement).toBe(figcraftFrame);
     await userEvent.keyboard("{Meta>}o{/Meta}");
     await vi.waitFor(() =>
       expect(

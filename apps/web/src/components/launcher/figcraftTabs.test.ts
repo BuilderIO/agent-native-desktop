@@ -300,9 +300,11 @@ it("clears closingIds on close failure or timeout and still retires on a late cl
     });
     const session = publish.mock.lastCall![0]!;
 
-    // Failure (`documents: null`) clears pending close ids so a later close still fulfills focus.
+    // Failure (`documents: null`) clears pending close ids and cancels its focus wish
+    // so a later close still fulfills focus.
     session.send({ action: "close", id: 2 });
     reply({ documents: null });
+    expect(focus.cancel).toHaveBeenCalledOnce();
     reply({
       documents: [
         { id: 1, active: false, dirty: false, name: "Untitled" },
@@ -313,13 +315,16 @@ it("clears closingIds on close failure or timeout and still retires on a late cl
     reply({ documents: [{ id: 1, active: true, dirty: false, name: "Untitled" }] });
     expect(focus.fulfill).toHaveBeenCalledOnce();
 
-    // Timeout removes a stuck id without focusing, yet a late closedLastDocument still closes the app.
+    // Timeout removes a stuck id and cancels its wish without focusing, yet a late closedLastDocument still closes the app.
     focus.fulfill.mockClear();
+    focus.cancel.mockClear();
     session.send({ action: "close", id: 1 });
     vi.advanceTimersByTime(2_000);
     expect(focus.fulfill).not.toHaveBeenCalled();
+    expect(focus.cancel).toHaveBeenCalledOnce();
     reply({ closedLastDocument: true });
     expect(onEmpty).toHaveBeenCalledOnce();
+    expect(focus.cancel).toHaveBeenCalledOnce();
     disconnect();
   } finally {
     vi.useRealTimers();
