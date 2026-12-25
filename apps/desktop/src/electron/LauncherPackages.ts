@@ -925,7 +925,18 @@ export function createLauncherPackages(
           const done = withLocalModWork(() =>
             download(directory, release, id, hooks?.verifyArchive, controller.signal),
           )
-            .then((archive) => archive.zip.close())
+            .then(async (archive) => {
+              archive.zip.close();
+              if (controller.signal.aborted) return;
+              const active = mounted.get(id) ?? current;
+              const previous = validPrevious(active, active.previous);
+              const keep = new Set<string>([
+                active.sha256,
+                ...(previous ? [previous.sha256] : []),
+                release.sha256,
+              ]);
+              await pruneOldZips(directory, keep, priorZips);
+            })
             .catch(() => {
               // A failed automatic check leaves the working edition and timestamp untouched.
             })
@@ -970,16 +981,30 @@ export function createLauncherPackages(
             });
           } catch (error) {
             next.zip.close();
-            if (current && existing && frequency !== "now") {
-              current.skippedSha256 = sha256;
-              await writeMetadata(directory, {
-                version: current.version,
-                sha256: current.sha256,
-                checkedAt: current.checkedAt,
-                ...(current.previous ? { previous: current.previous } : {}),
-                skippedSha256: sha256,
-              }).catch(() => {});
-              return existing;
+            if (current) {
+              const previous = validPrevious(current, current.previous);
+              if (existing && frequency !== "now") {
+                current.skippedSha256 = sha256;
+                await writeMetadata(directory, {
+                  version: current.version,
+                  sha256: current.sha256,
+                  checkedAt: current.checkedAt,
+                  ...(previous ? { previous } : {}),
+                  skippedSha256: sha256,
+                }).catch(() => {});
+                const keep = new Set<string>([
+                  current.sha256,
+                  ...(previous ? [previous.sha256] : []),
+                ]);
+                await pruneOldZips(directory, keep, [...(priorZips ?? []), sha256 + ".zip"]);
+                return existing;
+              }
+              const keep = new Set<string>([
+                current.sha256,
+                ...(previous ? [previous.sha256] : []),
+                sha256,
+              ]);
+              await pruneOldZips(directory, keep, priorZips);
             }
             throw error;
           }

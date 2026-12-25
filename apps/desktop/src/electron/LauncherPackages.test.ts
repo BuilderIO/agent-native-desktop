@@ -1788,3 +1788,123 @@ it("exposes active sha256 in status and updates same-version packages when the p
     packages.close();
   }
 });
+
+it("prunes blocked same-version updates across restarts while keeping active, previous, and in-progress installs", async () => {
+  await using cache = await tempCache();
+  const v0 = zip({ "index.html": '<canvas id="lightcraft_canvas"></canvas>v0' });
+  const active = zip({ "index.html": '<canvas id="lightcraft_canvas"></canvas>active' });
+  const p1 = zip({ "index.html": '<canvas id="lightcraft_canvas"></canvas>patch-1' });
+  const p2 = zip({ "index.html": '<canvas id="lightcraft_canvas"></canvas>patch-2' });
+  const p3 = zip({ "index.html": '<canvas id="lightcraft_canvas"></canvas>patch-3' });
+  const p4 = zip({ "index.html": '<canvas id="lightcraft_canvas"></canvas>patch-4' });
+  const p5 = zip({ "index.html": '<canvas id="lightcraft_canvas"></canvas>patch-5' });
+  const v0Pin = pin(v0, "0.23.0");
+  const activePin = pin(active, "0.23.0");
+  const patches = [
+    { bytes: p1, release: pin(p1, "0.23.0") },
+    { bytes: p2, release: pin(p2, "0.23.0") },
+    { bytes: p3, release: pin(p3, "0.23.0") },
+  ];
+  const app = { id: "lightcraft", web: v0Pin };
+  let now = day;
+  let blockUpgrade = false;
+  const makePackages = () =>
+    createLauncherPackages(cache.path, origin, [app], () => now, {
+      async onBeforeUpgrade() {
+        if (blockUpgrade) throw new Error("Saved edits conflict with update");
+      },
+    });
+  const listZips = async () =>
+    (await NodeFSP.readdir(NodePath.join(cache.path, app.id)))
+      .filter((name) => name.endsWith(".zip"))
+      .toSorted();
+
+  // 1. Single install with no previous package: 3 blocked same-version patches across restarts leave only 1 ZIP.
+  {
+    let packages = makePackages();
+    using download = vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(new Response(v0));
+    try {
+      await packages.ensure(app.id, "manual");
+      packages.close();
+
+      blockUpgrade = true;
+      for (const patch of patches) {
+        app.web = patch.release;
+        now += 2 * day;
+        download.mockResolvedValueOnce(new Response(patch.bytes));
+        packages = makePackages();
+        const kept = await packages.ensure(app.id, "daily", undefined, "0.23.0");
+        expect(kept.version).toBe("0.23.0");
+        expect(await (await packages.serve(new Request(kept.url))).text()).toContain("v0");
+        packages.close();
+      }
+      expect(await listZips()).toEqual([v0Pin.sha256 + ".zip"]);
+    } finally {
+      packages.close();
+    }
+  }
+
+  // 2. With a retained previous package (Restore) and an active .tmp download: 3 blocked patches
+  // across restarts keep only active + previous + live .tmp, and a newer manual block replaces an older one.
+  {
+    app.web = activePin;
+    blockUpgrade = false;
+    now += 2 * day;
+    let packages = makePackages();
+    using download = vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(new Response(active));
+    const liveTemp = NodePath.join(
+      cache.path,
+      app.id,
+      `download-${process.pid}-11111111-1111-4111-8111-111111111111.tmp`,
+    );
+    try {
+      await packages.ensure(app.id, "now");
+      await NodeFSP.writeFile(liveTemp, "in-progress");
+      packages.close();
+
+      blockUpgrade = true;
+      for (const patch of patches) {
+        app.web = patch.release;
+        now += 2 * day;
+        download.mockResolvedValueOnce(new Response(patch.bytes));
+        packages = makePackages();
+        await packages.ensure(app.id, "daily", undefined, "0.23.0");
+        packages.close();
+      }
+      expect(await listZips()).toEqual(
+        [activePin.sha256 + ".zip", v0Pin.sha256 + ".zip"].toSorted(),
+      );
+      await expect(NodeFSP.access(liveTemp)).resolves.toBeUndefined();
+
+      packages = makePackages();
+      expect(await packages.status(app.id)).toEqual({
+        version: "0.23.0",
+        sha256: activePin.sha256,
+        previousVersion: "0.23.0",
+        previousSha256: v0Pin.sha256,
+        canRollback: true,
+        skippedSha256: patches[2]!.release.sha256,
+      });
+
+      // Manual Check now keeps only the latest blocked download for retry and removes replaced ones.
+      const p4Pin = pin(p4, "0.23.0");
+      const p5Pin = pin(p5, "0.23.0");
+      app.web = p4Pin;
+      download.mockResolvedValueOnce(new Response(p4));
+      await expect(packages.ensure(app.id, "now")).rejects.toThrow("Saved edits conflict");
+      expect(await listZips()).toEqual(
+        [activePin.sha256 + ".zip", v0Pin.sha256 + ".zip", p4Pin.sha256 + ".zip"].toSorted(),
+      );
+
+      app.web = p5Pin;
+      download.mockResolvedValueOnce(new Response(p5));
+      await expect(packages.ensure(app.id, "now")).rejects.toThrow("Saved edits conflict");
+      expect(await listZips()).toEqual(
+        [activePin.sha256 + ".zip", v0Pin.sha256 + ".zip", p5Pin.sha256 + ".zip"].toSorted(),
+      );
+      await expect(NodeFSP.access(liveTemp)).resolves.toBeUndefined();
+    } finally {
+      packages.close();
+    }
+  }
+});
