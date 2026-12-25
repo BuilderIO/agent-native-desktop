@@ -262,24 +262,42 @@ it.each([
 
 const muse = { ...checkingBuilder, instanceId: "muse", driver: "muse" };
 
-it("sends once through Muse with a usable model even without a sign-in signal", async () => {
-  using _drafts = isolateDrafts();
-  await using chat = await openAppChat([
-    {
-      ...muse,
-      status: "ready",
-      models: [{ slug: "muse-test", name: "Muse", isCustom: false, capabilities: null }],
-    },
-  ]);
-  await chat.editor.click();
-  await userEvent.keyboard("Send through Muse{Enter}");
-  await vi.waitFor(() =>
-    expect(
-      dispatchedCommands().filter((command) => command.type === "message.dispatch"),
-    ).toMatchObject([{ text: "Send through Muse", modelSelection: { instanceId: "muse" } }]),
-  );
-  expect(readConnectAi()).toBeNull();
-});
+const readyMuse = {
+  ...muse,
+  status: "ready",
+  models: [{ slug: "muse-test", name: "Muse", isCustom: false, capabilities: null }],
+};
+
+it.each([
+  [readyMuse, false, 0],
+  [readyMuse, true, 0],
+  [readyMuse, true, 15_001],
+  [CODEX_PROVIDER, true, 0],
+  [CODEX_PROVIDER, true, 15_001],
+] as const)(
+  "sends once with %s while checking=%s after %i ms",
+  async (provider, awaitingFirstCheck, delay) => {
+    using _drafts = isolateDrafts();
+    vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
+    try {
+      await using chat = await openAppChat([{ ...provider, awaitingFirstCheck }]);
+      await vi.advanceTimersByTimeAsync(delay);
+      vi.useRealTimers();
+      await chat.editor.click();
+      await userEvent.keyboard("Send once{Enter}");
+      await vi.waitFor(() =>
+        expect(
+          dispatchedCommands().filter((command) => command.type === "message.dispatch"),
+        ).toMatchObject([
+          { text: "Send once", modelSelection: { instanceId: provider.instanceId } },
+        ]),
+      );
+      expect(readConnectAi()).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  },
+);
 
 it("offers setup if the first provider check never finishes", async () => {
   using _drafts = isolateDrafts();

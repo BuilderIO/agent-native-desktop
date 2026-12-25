@@ -1874,7 +1874,6 @@ export default function ChatView(props: ChatViewProps) {
     (entry) =>
       entry.enabled &&
       entry.installed &&
-      !entry.snapshot.awaitingFirstCheck &&
       (entry.snapshot.auth.status === "authenticated" ||
         (entry.snapshot.auth.status === "unknown" &&
           entry.models.length > 0 &&
