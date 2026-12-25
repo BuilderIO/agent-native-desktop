@@ -11,7 +11,14 @@ import {
 } from "./AdaptedMods.ts";
 import { rebuildSaved } from "./ProductionBuild.ts";
 import { adaptSource, type AdaptationRequest } from "./ModAdaptation.ts";
-import { commitReviewed, type ReviewedChange, type ReviewedState } from "./ReviewedTransaction.ts";
+import { reviewedBlock } from "./ReviewedFailure.ts";
+import {
+  commitReviewed,
+  ReviewedConflict,
+  patchMismatch,
+  type ReviewedChange,
+  type ReviewedState,
+} from "./ReviewedTransaction.ts";
 import { t3Guest } from "@agent-native/shell/t3Guest";
 import * as NodeChildProcess from "node:child_process";
 import * as NodeCrypto from "node:crypto";
@@ -844,24 +851,43 @@ export function createSourceEditions(root: string, pin: string = t3Guest.revisio
     await repo.savedTree(saved);
     return { repo, saved, active };
   }
-  async function installedPatches(patches: readonly string[]): Promise<string[]> {
+  async function reviewedHistory(revision: string) {
+    return (await history.list().catch(() => []))
+      .filter((entry) => entry.kind === "reviewed" && entry.base === revision)
+      .map((entry) => editedLines(entry.patch));
+  }
+  async function installedPatches(patches: readonly string[], changed?: Set<string>) {
     const verified = await verifiedSaved(true, true).catch(() => undefined);
     if (!verified) return [];
-    const adapted = await readAdapted(dir(verified.saved));
-    const mismatch = verified.active.revision !== pin;
+    const { saved, active, repo } = verified;
+    const adapted = await readAdapted(dir(saved));
     const installed: string[] = [];
+    let past: Set<string>[] | undefined;
+    let current: Set<string> | undefined;
     for (const text of patches) {
       if (Buffer.byteLength(text) > maxPatch || !validPatch(text)) continue;
-      try {
-        const id = modId(pin, text);
-        const receipt = adapted.find((mod) => mod.id === id);
-        if (mismatch && !receipt) continue;
-        const actual = receipt?.patch ?? text;
-        await verified.repo.indexed(["apply", "--cached", "--reverse", "--check", "-"], actual);
-        installed.push(text);
-      } catch {
-        // A catalog patch need not be present in this edition.
+      const id = modId(pin, text);
+      const receipt = adapted.find((mod) => mod.id === id);
+      if (active.revision !== pin && !receipt) continue;
+      const actual = receipt?.patch ?? text;
+      const exact = await repo
+        .indexed(["apply", "--cached", "--reverse", "--check", "-"], actual)
+        .then(() => true, patchMismatch);
+      if (!exact) {
+        // Keep can change a hunk's context without removing the mod. Check the
+        // recorded installation against the saved changes, never the live draft.
+        const lines = [...editedLines(actual)];
+        if (!receipt && !saved.order?.includes(id)) {
+          if (saved.order) continue;
+          past ??= await reviewedHistory(active.revision);
+          if (!past.some((entry) => lines.every((line) => entry.has(line)))) continue;
+        }
+        current ??= editedLines(await NodeFSP.readFile(changes(saved), "utf8"));
+        const added = lines.filter((line) => /\n\+.*[\p{L}\p{N}]/u.test(line));
+        if (!(added.length ? added : lines).some((line) => current?.has(line))) continue;
+        changed?.add(text);
       }
+      installed.push(text);
     }
     return installed;
   }
@@ -871,9 +897,7 @@ export function createSourceEditions(root: string, pin: string = t3Guest.revisio
     const receipts = await readAdapted(state.saved && dir(state.saved));
     const order = state.saved?.order ?? [];
     // Versions saved before the order was kept only have the history of their changes.
-    const past = (await history.list().catch(() => []))
-      .filter((entry) => entry.kind === "reviewed" && entry.base === state.active.revision)
-      .map((entry) => editedLines(entry.patch));
+    const past = await reviewedHistory(state.active.revision);
     const place = (text: string) => {
       const at = order.indexOf(modId(pin, text));
       if (at >= 0) return past.length + at;
@@ -1049,6 +1073,27 @@ export function createSourceEditions(root: string, pin: string = t3Guest.revisio
       throw new Error("The reviewed patch or T3 version changed.");
     const repo = checkout(state.active);
     await verify(state.saved);
+    if (
+      !addition &&
+      state.saved &&
+      (change.operation === "install" || change.operation === "remove")
+    ) {
+      const changed = new Set<string>();
+      const installed = await installedPatches(
+        change.patches.map((item) => item.patch),
+        changed,
+      );
+      if (change.operation === "install" && installed.length) throw reviewedBlock("stale-revision");
+      const uncertain = change.patches.find((item) => changed.has(item.patch));
+      if (uncertain)
+        throw new ReviewedConflict({
+          modId: uncertain.id,
+          unclearPlace: true,
+          cause: undefined,
+          message:
+            "Your saved changes overlap this mod. Nothing was changed. Ask for help in chat to remove it.",
+        });
+    }
     const resolved = adaptedChange(stored, change, addition);
     if (change.installed) resolved.change.installed = await inInstallOrder(state, change.installed);
     const ids = change.patches.map((item) => item.id);

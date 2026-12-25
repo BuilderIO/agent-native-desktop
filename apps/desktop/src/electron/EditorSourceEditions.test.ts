@@ -4368,7 +4368,7 @@ describe("unsaved edits across editor transactions", () => {
       );
     } else {
       cases.push(
-        ["changed function", changed, false],
+        ["changed function", changed, true],
         ["duplicate name", [...original, ...changed], false],
         ["another copy", [...mine, ...original], true],
       );
@@ -6352,18 +6352,16 @@ describe.each(["batch", "sequential", "context", "update"])(
                 candidate,
                 ...request,
               });
-              // The combined line belongs to both mods, so neither place is certain.
-              await expect(
-                mgr.adapt(app, {
-                  action: "reviewedApply",
-                  candidate,
-                  expected: patch,
-                  ...request,
-                }),
-              ).rejects.toMatchObject({ unclearPlace: true });
-              expect((await mgr.batchPatch(app))?.replacement?.patch).toBe(latest);
+              // The recorded combination still matches the entire saved source.
+              await mgr.adapt(app, {
+                action: "reviewedApply",
+                candidate,
+                expected: patch,
+                ...request,
+              });
+              expect((await mgr.batchPatch(app))?.replacement).toBeUndefined();
               expect(await NodeFSP.readFile(NodePath.join(cwd, file), "utf8")).toContain(
-                "Custom V0 + Tools",
+                "Custom V1 + Tools",
               );
             } finally {
               await NodeFSP.rm(candidate.workspace, { recursive: true, force: true });
@@ -6417,7 +6415,14 @@ describe.each(["batch", "sequential", "context", "update"])(
         expect(before.edition[NodePath.join(before.dir, "figcraft-web.js")]).toContain(line);
         expect(Object.keys(before.edition).join()).toContain("adapted.json");
         expect(before.installed).toEqual([true, true, true]);
-        await expect(remove(a)).rejects.toMatchObject({ unclearPlace: true });
+        await remove(a);
+        expect((await kept()).installed).toEqual([false, true, true]);
+        expect(await NodeFSP.readFile(NodePath.join(cwd, file), "utf8")).toContain("Tools");
+        await cold.applyReviewed(app, {
+          operation: "undo",
+          patches: [a],
+          signal: new AbortController().signal,
+        });
         expect(await kept()).toEqual(before);
         await remove(b);
         expect((await cold.batchPatch(app))?.installed).toBe(true);

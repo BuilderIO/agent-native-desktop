@@ -3779,8 +3779,22 @@ export function createEditorSourceEditions(
                   })
                   .join("")
               : carried.patch;
-            if (remaining)
-              await candidate.indexed(["apply", "--cached", "--whitespace=nowarn", "-"], remaining);
+            if (remaining) {
+              try {
+                await candidate.indexed(
+                  ["apply", "--cached", "--whitespace=nowarn", "-"],
+                  remaining,
+                );
+              } catch (cause) {
+                patchMismatch(cause);
+                // A nearby edit may change only Git's context. Require a reversible
+                // merge and the same placement check below as a direct application.
+                const mergedDraft =
+                  !included && (await mergeIndependent(candidate, prior, draft, target));
+                if (!mergedDraft) throw cause;
+                await candidate.indexed(["read-tree", mergedDraft]);
+              }
+            }
           } catch (cause) {
             const files = extractPatchFiles(spec.id, carried.patch) ?? [];
             patchMismatch(cause);

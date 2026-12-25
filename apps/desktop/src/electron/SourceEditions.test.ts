@@ -7,6 +7,8 @@ import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import { expect, it, vi } from "vite-plus/test";
 import { sourceModKey } from "./SourceModPackage.ts";
+import { simpleSidebar } from "./PackagedT3.ts";
+import { preimages } from "./modPreimages.ts";
 import { createSourceEditions } from "./SourceEditions.ts";
 
 const fixture = vi.hoisted(() => ({
@@ -1483,4 +1485,59 @@ it("restores only kept personal changes into a second checkout and can undo them
   expect(await cold.personalEdition()).toEqual(stock);
   expect(await cold.rollback()).toBe(current);
   expect(await cold.personalEdition()).toEqual(saved);
+});
+
+it("keeps Simple Sidebar manageable after saving two lines beside its import", async () => {
+  await using root = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "sidebar-"));
+  const { patch, name } = simpleSidebar;
+  const files = Object.fromEntries(
+    Array.from(preimages([patch]), ([path, lines]) => [
+      path,
+      Array.from(lines, (line, i) => line ?? "gap " + i).join("\n") + "\n",
+    ]),
+  );
+  const { engine, cwd, pin, localGit } = await setup(root.path, undefined, files);
+  const item = { id: "t3:" + NodeCrypto.hash("sha256", pin + patch), name, patch };
+  const change = {
+    operation: "install" as const,
+    patches: [item],
+    signal: new AbortController().signal,
+  };
+  await engine.applyReviewed(change);
+  const file = NodePath.join(cwd, "apps/web/src/components/Sidebar.tsx");
+  const lines = (await NodeFSP.readFile(file, "utf8")).split("\n");
+  const at = lines.findIndex(
+    (line) => line.startsWith("import") && line.includes("adjacentGroupMembers"),
+  );
+  expect(at).toBeGreaterThan(0);
+  const mine = [
+    'const MY_SIDEBAR_LABEL = "mine";',
+    'function mySidebarLabel(name: string) { return name ? MY_SIDEBAR_LABEL + ":" + name : MY_SIDEBAR_LABEL; }',
+  ];
+  lines.splice(at + 1, 0, ...mine);
+  await NodeFSP.writeFile(file, lines.join("\n"));
+  await engine.preview(await engine.diff());
+  await engine.save();
+  const cold = createSourceEditions(root.path, pin);
+  expect(await cold.installedPatches([patch])).toEqual([patch]);
+  const saved = await cold.current();
+  await expect(cold.applyReviewed(change)).rejects.toMatchObject({
+    failure: { kind: "stale-revision" },
+  });
+  expect(await cold.current()).toBe(saved);
+  await expect(cold.applyReviewed({ ...change, operation: "remove" })).rejects.toMatchObject({
+    unclearPlace: true,
+  });
+  expect(await cold.current()).toBe(saved);
+  expect(await cold.diff()).toBe("");
+  expect(await NodeFSP.readFile(file, "utf8")).toBe(lines.join("\n"));
+
+  // Manually return the source to stock, keeping only the two personal lines.
+  localGit("restore", "--source=" + pin, "--worktree", "--", "apps/web/src");
+  for (const path of ["simpleSidebarOrder.ts", "simpleSidebarOrder.test.ts"])
+    await NodeFSP.rm(NodePath.join(NodePath.dirname(file), path), { force: true });
+  await NodeFSP.appendFile(file, mine.join("\n") + "\n");
+  await cold.preview(await cold.diff());
+  await cold.save();
+  expect(await cold.installedPatches([patch])).toEqual([]);
 });
