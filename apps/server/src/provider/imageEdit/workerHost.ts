@@ -52,7 +52,7 @@ export const makePixelWorker = Effect.gen(function* () {
               catch: (error): ImageEditError =>
                 signal.aborted
                   ? "cancelled"
-                  : error === "too_large" || error === "invalid_image"
+                  : error === "too_large" || error === "invalid_image" || error === "timeout"
                     ? error
                     : "failed",
             });

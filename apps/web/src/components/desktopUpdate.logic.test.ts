@@ -9,6 +9,7 @@ import {
   getDesktopUpdateReleaseHistoryUrl,
   getDesktopUpdateReleaseUrl,
   getDesktopUpdateActionError,
+  hasDesktopUpdateOffer,
   installDesktopUpdate,
   resolveDesktopUpdateButtonAction,
 } from "./desktopUpdate.logic";
@@ -33,6 +34,28 @@ const baseState: DesktopUpdateState = {
 };
 
 describe("desktop update button state", () => {
+  it("treats only a known, usable update as an offer", () => {
+    for (const status of ["available", "manual", "downloaded"] as const)
+      expect(hasDesktopUpdateOffer({ ...baseState, status })).toBe(true);
+    for (const status of ["idle", "checking", "up-to-date", "downloading", "error"] as const)
+      expect(hasDesktopUpdateOffer({ ...baseState, status })).toBe(false);
+    expect(hasDesktopUpdateOffer({ ...baseState, enabled: false, status: "available" })).toBe(
+      false,
+    );
+    // Unpacked Linux installs report manual with the updater disabled; the version still counts.
+    expect(
+      hasDesktopUpdateOffer({
+        ...baseState,
+        enabled: false,
+        status: "manual",
+        availableVersion: "1.1.0",
+      }),
+    ).toBe(true);
+    expect(hasDesktopUpdateOffer({ ...baseState, enabled: false, status: "downloaded" })).toBe(
+      false,
+    );
+  });
+
   it("explains a restart refused because the downloaded version changed", () => {
     const result = {
       accepted: false,

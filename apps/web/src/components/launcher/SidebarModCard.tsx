@@ -107,7 +107,7 @@ function InstallAction({
         <ReviewedButton item={item} action={action} />
       )}
       {item.installed && !action.pending && <InstalledModChat item={item} />}
-      {!action.pending && !action.adapt && (
+      {!action.pending && (
         <>
           {detail && action.rollback && (
             <Button
@@ -149,7 +149,8 @@ export function SidebarModCard({
 }) {
   const { item, summary, promoId } = listing;
   const reviewedAction = useReviewedAction(item, mods)!;
-  const error = useReviewedError(item) ?? reviewedAction.undoError;
+  const failure = useReviewedError(item);
+  const error = reviewedAction.undoError ?? failure;
   const setupNote = useFirstSetupNote(item);
   const action = (
     <InstallAction

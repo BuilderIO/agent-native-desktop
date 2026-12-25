@@ -1,6 +1,15 @@
+// oxlint-disable effecttsgo/node-builtin-import -- Resolve the sandboxed save preload beside the main bundle.
+import * as NodePath from "node:path";
 import * as Electron from "electron";
 import { attachAppView } from "../window/WorkspaceAppShortcuts.ts";
 import { localAppOrigin } from "../preview/customAppOrigin.ts";
+import {
+  localSave,
+  showDownloadRefusal,
+  type ImageDownloads,
+  type ServerDownloads,
+} from "./LocalSave.ts";
+import type { ServerDownload } from "./LocalWebManifest.ts";
 import type { LocalAppCapabilities, LocalAppPermission } from "./LocalApps.ts";
 
 export const webPreferences = {
@@ -18,7 +27,11 @@ let nextPartition = 0;
 export interface LocalGuest {
   readonly storage: string;
   readonly headers: Readonly<Record<string, string>>;
+  readonly serverDownload?: ServerDownload;
+  readonly imageDataExtensions?: readonly string[];
   readonly downloadFilenames?: readonly string[];
+  readonly allowBlobExport?: (name: string, mimeType: string) => boolean;
+  readonly savePicker?: { extension?: string | undefined };
   readonly exportExtensions?: readonly string[];
   readonly blobUrls?: boolean;
   readonly allowedReadOrigins?: readonly string[];
@@ -57,20 +70,30 @@ export function createLocalTab(origin: string, preload?: string, guest?: LocalGu
     preload,
     guest && {
       session: Electron.session.fromPath(guest.storage),
+      ...(guest.serverDownload
+        ? { server: { origin, rule: guest.serverDownload, headers: guest.headers } }
+        : {}),
+      ...(guest.savePicker ? { savePicker: guest.savePicker } : {}),
+      ...(guest.allowBlobExport ? { stageDownloads: true } : {}),
+      ...(guest.imageDataExtensions?.length
+        ? { images: { origin, extensions: guest.imageDataExtensions } }
+        : {}),
       download(event, item) {
         const url = URL.parse(item.getURL());
+        if (url?.protocol !== "blob:" || url.origin !== origin) return blockDownload(event);
+        const name = item.getFilename();
         if (
-          url?.protocol !== "blob:" ||
-          url.origin !== origin ||
-          (!guest.downloadFilenames?.includes(item.getFilename()) &&
-            !guest.exportExtensions?.some((ext) =>
-              item
-                .getFilename()
-                .toLowerCase()
-                .endsWith("." + ext),
-            ))
+          guest.downloadFilenames?.includes(name) ||
+          guest.exportExtensions?.some((ext) => name.toLowerCase().endsWith("." + ext))
         )
-          blockDownload(event);
+          return;
+        if (
+          guest.allowBlobExport &&
+          item.getURLChain().length === 1 &&
+          guest.allowBlobExport(name, item.getMimeType())
+        )
+          return;
+        blockDownload(event);
       },
       stamp: { origins: new Set([origin, socketOrigin]), headers: guest.headers },
     },
@@ -123,12 +146,24 @@ export function drawDBRequest(url: URL, method: string) {
   return url.origin === drawDBOrigin && !url.username && !url.password;
 }
 
+export const drawDBExportExtensions = [
+  "sql",
+  "json",
+  "dbml",
+  "md",
+  "png",
+  "jpg",
+  "jpeg",
+  "svg",
+  "pdf",
+] as const;
+
 export function allowDrawDBExport(url: string, name: string) {
   const source = URL.parse(url);
   return (
     source?.protocol === "blob:" &&
     source.origin === drawDBOrigin &&
-    /\.(sql|json|dbml|md|png|jpe?g)$/i.test(name)
+    drawDBExportExtensions.some((extension) => name.toLowerCase().endsWith("." + extension))
   );
 }
 
@@ -284,10 +319,7 @@ function blockDownload(event: Electron.Event) {
   event.preventDefault();
 }
 
-const sessionDownloads = new WeakMap<
-  Electron.Session,
-  (event: Electron.Event, item: Electron.DownloadItem) => void
->();
+const sessionDownloads = new WeakMap<Electron.Session, ReturnType<typeof localSave>>();
 
 export function isolatedView(
   canNavigate: (url: string) => boolean,
@@ -296,6 +328,10 @@ export function isolatedView(
   website?: {
     session: Electron.Session;
     download: typeof saveDrawDBExport;
+    savePicker?: LocalGuest["savePicker"];
+    stageDownloads?: boolean;
+    images?: ImageDownloads;
+    server?: ServerDownloads;
     stamp?: { origins: ReadonlySet<string>; headers: Readonly<Record<string, string>> };
     protocol?: { scheme: string; serve: (request: Request) => Promise<Response> };
     permissions?: {
@@ -317,7 +353,14 @@ export function isolatedView(
     if (session.protocol.isProtocolHandled(scheme)) session.protocol.unhandle(scheme);
     session.protocol.handle(scheme, serve);
   }
-  const download = website?.download ?? blockDownload;
+  const check = website?.download ?? blockDownload;
+  const download =
+    website?.savePicker || website?.stageDownloads || website?.images || website?.server
+      ? localSave(check, website.images, website.server)
+      : (event: Electron.Event, item: Electron.DownloadItem, contents: Electron.WebContents) => {
+          check(event, item);
+          if (event.defaultPrevented) showDownloadRefusal(contents);
+        };
   if (website?.permissions) {
     const { check, request } = website.permissions;
     session.setPermissionCheckHandler((_contents, permission, requestingOrigin, details) =>
@@ -352,6 +395,17 @@ export function isolatedView(
   session.on("will-download", download);
   session.webRequest.onBeforeRequest(({ url, method, resourceType }, answer) => {
     const target = URL.parse(url);
+    // DownloadItem does not expose the request method. Gate it before the request leaves.
+    const server = website?.server;
+    if (
+      server &&
+      target?.origin === server.origin &&
+      target.pathname === server.rule.path &&
+      method !== "GET"
+    ) {
+      answer({ cancel: true });
+      return showDownloadRefusal(contents);
+    }
     answer({
       cancel:
         !target || !allow(target, method) || (resourceType === "mainFrame" && !canNavigate(url)),
@@ -375,7 +429,18 @@ export function isolatedView(
     webPreferences: {
       ...webPreferences,
       session,
-      ...(preload ? { preload } : {}),
+      // The native Save picker can truncate a file before the session denies the write.
+      disableBlinkFeatures: "FileSystemAccessLocal",
+      ...(website?.savePicker
+        ? {
+            preload: NodePath.join(__dirname, "local-save-preload.cjs"),
+            additionalArguments: website.savePicker.extension
+              ? ["--local-save-extension=." + website.savePicker.extension]
+              : [],
+          }
+        : preload
+          ? { preload }
+          : {}),
     },
   });
   const contents = view.webContents;

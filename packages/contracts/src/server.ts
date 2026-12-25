@@ -102,6 +102,8 @@ export const ServerProviderModel = Schema.Struct({
   // application text generation. Absent means supported.
   supportsTextGeneration: Schema.optional(Schema.Boolean),
   supportsAudioInput: Schema.optional(Schema.Boolean),
+  // Known list price per million tokens. Zero is free; absent means unknown.
+  cost: Schema.optional(Schema.Struct({ input: Schema.Number, output: Schema.Number })),
   capabilities: Schema.NullOr(ModelCapabilities),
 });
 export type ServerProviderModel = typeof ServerProviderModel.Type;
@@ -151,6 +153,8 @@ export type ServerProviderSkill = typeof ServerProviderSkill.Type;
 
 export const ServerProviderWorkspaceSnapshot = Schema.Struct({
   cwd: TrimmedNonEmptyString,
+  /** The directory scanned in place of `cwd` while its folder was missing. */
+  fallbackCwd: Schema.optionalKey(TrimmedNonEmptyString),
   checkedAt: IsoDateTime,
   slashCommands: Schema.Array(ServerProviderSlashCommand),
   slashCommandsPending: Schema.optional(Schema.Boolean),
@@ -329,6 +333,8 @@ export const ServerProvider = Schema.Struct({
   installedVersion: Schema.optionalKey(Schema.NullOr(TrimmedNonEmptyString)),
   status: ServerProviderState,
   auth: ServerProviderAuth,
+  // Unknown auth can be a final result, including when a CLI has no sign-in probe.
+  awaitingFirstCheck: Schema.optionalKey(Schema.Boolean),
   checkedAt: IsoDateTime,
   message: Schema.optional(TrimmedNonEmptyString),
   availability: Schema.optional(ServerProviderAvailability),

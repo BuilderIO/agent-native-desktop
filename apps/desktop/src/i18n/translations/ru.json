@@ -34,6 +34,12 @@
   "84da4a267b180590": "Соберите веб-приложение в эту папку. Окно перезагрузится, когда появится index.html.",
   "248cca9d2ff58753": "Собственный фронтенд недоступен",
   "54aa046892677e0e": "Try again",
+  "137319ec905a8959": [
+    "Agent-Native ",
+    ["version"],
+    " доступна, но эта копия не может установить её автоматически."
+  ],
+  "4ce854c0a6f7805e": "Не удалось запустить обновление.",
   "986a47a9a75b3176": "Использовать встроенный фронтенд",
   "90ccaf218f2b1927": "Настроить запись экрана",
   "bec9cd92b8557fb9": "Настроить универсальный доступ",
@@ -303,5 +309,6 @@
   "7d0dfd2df25e9940": ["Stop matching the launcher theme in ", ["name"], "?"],
   "b41b84f6ecb9f9f4": ["Undo the last connector theme change in ", ["name"], "?"],
   "47e42d183b693f86": "Allow once",
-  "73b20759b4476933": "A local process requested this change through the Claude Desktop connector."
+  "73b20759b4476933": "A local process requested this change through the Claude Desktop connector.",
+  "d77c43c169931811": "Это приложение пока не может сохранить этот файл в Agent-Native."
 }

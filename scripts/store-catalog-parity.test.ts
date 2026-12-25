@@ -202,6 +202,7 @@ it.layer(NodeServices.layer)("Desktop Store catalog", (it) => {
         ]),
       );
       for (const retired of [
+        "figcraft-explode-layers",
         "zen-little-browser",
         "zen-command-center",
         "brave-command-center",

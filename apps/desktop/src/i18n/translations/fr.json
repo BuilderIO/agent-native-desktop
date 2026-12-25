@@ -38,6 +38,12 @@
   "84da4a267b180590": "Compilez l’application web dans ce dossier. La fenêtre se recharge dès que index.html apparaît.",
   "248cca9d2ff58753": "Frontend personnalisé indisponible",
   "54aa046892677e0e": "Try again",
+  "137319ec905a8959": [
+    "Agent-Native ",
+    ["version"],
+    " est disponible, mais cette copie ne peut pas l'installer automatiquement."
+  ],
+  "4ce854c0a6f7805e": "La mise à jour n'a pas pu être démarrée.",
   "986a47a9a75b3176": "Utiliser le frontend intégré",
   "90ccaf218f2b1927": "Configurer l’enregistrement de l’écran",
   "bec9cd92b8557fb9": "Configurer l’accessibilité",
@@ -307,5 +313,6 @@
   "7d0dfd2df25e9940": ["Stop matching the launcher theme in ", ["name"], "?"],
   "b41b84f6ecb9f9f4": ["Undo the last connector theme change in ", ["name"], "?"],
   "47e42d183b693f86": "Allow once",
-  "73b20759b4476933": "A local process requested this change through the Claude Desktop connector."
+  "73b20759b4476933": "A local process requested this change through the Claude Desktop connector.",
+  "d77c43c169931811": "Cette application ne peut pas encore enregistrer ce fichier dans Agent-Native."
 }

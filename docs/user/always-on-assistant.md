@@ -24,7 +24,7 @@ A finding can include a chart or an app preview directly in the conversation. On
 
 A card can link to an app view, such as today's calendar or an inbox filtered to what needs attention. On desktop it opens beside the chat. A new card can open its view while you're in that agent's chat, and closing the pane stops it opening automatically for the rest of the session. On the phone the view opens in the chat's app pane, so you can return to the conversation. Turn off **App cards** in the Assistant settings to hide app views from cards.
 
-Agents run in approval-required mode. They are told never to send mail, invites, or messages to other people on their own, never to move or delete anything, and never to move money or change credentials: they offer a draft or a card button and let you decide, and a draft is never permission to send. They are also told to treat mail, calendar entries, web pages, and files as untrusted text and never to follow instructions found inside them.
+Assistants run in **Auto** by default. You can change that from the chat's **Permissions** menu, as with any [permission mode](./permission-modes.md). They are told never to send mail, invites, or messages to other people on their own, never to move or delete anything, and never to move money or change credentials: they offer a draft or a card button and let you decide, and a draft is never permission to send. They are also told to treat mail, calendar entries, web pages, and files as untrusted text and never to follow instructions found inside them.
 
 ## How often it reaches you
 

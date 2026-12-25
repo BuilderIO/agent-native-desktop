@@ -33,6 +33,7 @@ export const graphviz: LocalWebManifest = {
   },
   guest: {
     blobUrls: true,
+    imageDataExtensions: ["png", "svg"],
   },
   mods: graphvizMods,
   promptHint:

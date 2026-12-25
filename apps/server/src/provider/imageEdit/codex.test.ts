@@ -28,7 +28,7 @@ it.live("removes only this turn's files on success, failure and cancellation", (
     });
     const images = path.join(home, "generated_images");
     yield* fs.makeDirectory(path.join(images, "another-turn"), { recursive: true });
-    for (const action of ["success", "limit", "cancelled", "symlink", "hardlink"]) {
+    for (const action of ["success", "limit", "cancelled", "timeout", "symlink", "hardlink"]) {
       const receipt = path.join(home, action);
       yield* fs.writeFileString(
         binaryPath,
@@ -48,7 +48,7 @@ pwd > "$CODEX_HOME/receipt"
 mv "$CODEX_HOME/receipt" "$CODEX_HOME/${action}"
 case ${action} in
   limit) echo '{"type":"turn.failed","error":{"message":"429 Too Many Requests"}}'; exit 1 ;;
-  cancelled) exec sleep 15 ;;
+  cancelled|timeout) exec sleep 15 ;;
 esac
 echo '{"type":"error","message":"reconnecting"}'
 echo '{"type":"turn.completed"}'
@@ -73,6 +73,7 @@ echo '{"type":"turn.completed"}'
           prompt: "",
           signal: controller.signal,
         },
+        action === "timeout" ? 250 : 240000,
       ).pipe(Effect.match({ onSuccess: (bytes) => [...bytes], onFailure: (error) => error }));
       const expected = action === "symlink" || action === "hardlink" ? "failed" : action;
       assert.deepEqual(turn, action === "success" ? [...image] : expected);

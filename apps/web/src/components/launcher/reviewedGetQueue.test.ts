@@ -1116,6 +1116,47 @@ it("offers account recovery when the provider disconnects before turn creation",
   expect(modJobStore.latestInstall(item)?.repair).toEqual({ phase: "needs-account" });
 });
 
+it("stops covering a card with its finished Get once the card shows a Roll back", async () => {
+  const { enqueueGet, getQueueSnapshot, getRow, hasGet, observeGets } =
+    await import("./reviewedGetQueue");
+  const item: ReviewedMod = {
+    id: "t3:new",
+    appId: "t3",
+    name: "New",
+    canAdapt: true,
+    description: "",
+    installed: false,
+    canUndo: true,
+    undoReplaced: true,
+    phase: "failed",
+  };
+  mocks.connected.mockReturnValueOnce(true);
+  mocks.applyReviewedGet.mockRejectedValueOnce(
+    new Error("The connected model changed. Choose the account again."),
+  );
+  await enqueueGet({
+    item,
+    router,
+    host,
+    catalog: [item],
+    install: vi.fn(),
+    refresh: vi.fn(),
+    latest: () => item,
+  });
+  const status = (row: ReviewedMod) => ({
+    items: [row],
+    busy: false,
+    canRetry: true,
+    loading: false,
+    snapshot: { sessionId: "host", sequence: 1 },
+  });
+  observeGets(status(item));
+  expect(getRow(item, getQueueSnapshot())).toMatchObject({ connectAI: true });
+  const undo: ReviewedMod = { ...item, operation: "undo", phase: "preparing", canAdapt: false };
+  expect(observeGets(status(undo)).items).toEqual([undo]);
+  expect(hasGet(item.id)).toBe(false);
+});
+
 it("clears a failed PDFCraft Retry when its parent is uninstalled and keeps other apps intact", async () => {
   const queue = await import("./reviewedGetQueue");
   const item: ReviewedMod = {

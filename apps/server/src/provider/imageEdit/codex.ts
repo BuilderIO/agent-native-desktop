@@ -158,10 +158,19 @@ export function editWithCodex(
   config: CodexSettings,
   environment: NodeJS.ProcessEnv,
   input: Request,
+  timeoutMs = 240000,
 ) {
+  let timedOut = false;
   return Effect.tryPromise({
     try: async (interrupt) => {
-      const deadline = AbortSignal.timeout(240000);
+      const deadline = AbortSignal.timeout(timeoutMs);
+      deadline.addEventListener(
+        "abort",
+        () => {
+          if (!input.signal.aborted && !interrupt.aborted) timedOut = true;
+        },
+        { once: true },
+      );
       const signal = AbortSignal.any([input.signal, interrupt, deadline]);
       const home =
         config.homePath ||
@@ -274,7 +283,9 @@ export function editWithCodex(
       }
     },
     catch: (cause): ImageEditError => {
+      if (timedOut && !input.signal.aborted) return "timeout";
       switch (cause) {
+        case "timeout":
         case "not_connected":
         case "refused":
         case "cancelled":

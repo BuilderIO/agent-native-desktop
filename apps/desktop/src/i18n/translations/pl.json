@@ -34,6 +34,12 @@
   "84da4a267b180590": "Zbuduj aplikację webową do tego folderu. Okno przeładuje się, gdy pojawi się index.html.",
   "248cca9d2ff58753": "Własny frontend jest niedostępny",
   "54aa046892677e0e": "Try again",
+  "137319ec905a8959": [
+    "Agent-Native ",
+    ["version"],
+    " jest dostępna, ale ta kopia nie może jej zainstalować automatycznie."
+  ],
+  "4ce854c0a6f7805e": "Nie można było uruchomić aktualizacji.",
   "986a47a9a75b3176": "Użyj wbudowanego frontendu",
   "90ccaf218f2b1927": "Skonfiguruj nagrywanie ekranu",
   "bec9cd92b8557fb9": "Skonfiguruj dostępność",
@@ -300,5 +306,6 @@
   "7d0dfd2df25e9940": ["Stop matching the launcher theme in ", ["name"], "?"],
   "b41b84f6ecb9f9f4": ["Undo the last connector theme change in ", ["name"], "?"],
   "47e42d183b693f86": "Allow once",
-  "73b20759b4476933": "A local process requested this change through the Claude Desktop connector."
+  "73b20759b4476933": "A local process requested this change through the Claude Desktop connector.",
+  "d77c43c169931811": "Ta aplikacja nie może jeszcze zapisać tego pliku w Agent-Native."
 }

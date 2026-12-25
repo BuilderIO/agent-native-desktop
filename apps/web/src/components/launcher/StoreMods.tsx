@@ -58,7 +58,12 @@ import { hasLocalWebListings } from "./developerToolsCatalog";
 import { hostModActions, useHostMods } from "./hostMods";
 import { NativeModCard } from "./NativeMods";
 import { isPending, useReviewedMods, type ReviewedMod, type ReviewedMods } from "./useReviewedMods";
-import { firstSetupNote, ReviewedAction, ReviewedGroupUndo } from "./ReviewedAction";
+import {
+  firstSetupNote,
+  newerVersionNote,
+  ReviewedAction,
+  ReviewedGroupUndo,
+} from "./ReviewedAction";
 import { hasSource, hasT3, source } from "./sourceClient";
 import { InstalledMod, orderedT3Mods, reviewedT3Id, reviewedT3Item, T3ModCard } from "./T3ModCard";
 import { AppFilterPicker } from "./AppFilterPicker";
@@ -616,6 +621,7 @@ function SourceList({
                   setupNote={
                     item &&
                     (firstSetupNote(item, gt, stage) ??
+                      newerVersionNote(item, gt) ??
                       (needsApp && stage ? getStageLabel(gt, app.name, stage) : undefined))
                   }
                   action={

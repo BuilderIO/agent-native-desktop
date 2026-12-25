@@ -59,13 +59,18 @@ type Runtime = {
   readonly immichSupported?: boolean;
   onPhoneEdit?(listener: (input: unknown) => Promise<string | undefined>): () => void;
   onControl?(listener: (command: LauncherControl) => LauncherResult): () => void;
-  ensure(id: string, frequency: Schedule | "now", closedVersion?: string): Promise<Edition>;
+  ensure(
+    id: string,
+    frequency: Schedule | "open" | "now",
+    closedVersion?: string,
+  ): Promise<Edition>;
   appOpened?(id: string): Promise<void>;
   status?(id: string): Promise<{
     version?: string;
     previousVersion?: string;
     canRollback: boolean;
     skippedSha256?: string;
+    skippedVersion?: string;
     sourceVersion?: string;
     rollbackBlockedReason?: string;
   }>;
@@ -2650,7 +2655,16 @@ export async function acquire(
           : app.web && runtime
             ? await downloading(
                 app.id,
-                runtime.ensure(app.id, action === "check" ? "now" : old ? "manual" : "weekly"),
+                runtime.ensure(
+                  app.id,
+                  action === "check"
+                    ? "now"
+                    : !old
+                      ? "weekly"
+                      : old.schedule === "manual"
+                        ? "manual"
+                        : "open",
+                ),
               )
             : managedSourceEdition?.editionUrl
               ? {
@@ -3018,6 +3032,7 @@ async function schedulePackageUpdate(app: ArtcraftApp) {
     saved !== session.library.installed[app.id] ||
     status.version !== saved.version ||
     status.skippedSha256 === app.web.sha256 ||
+    status.skippedVersion === app.web.version ||
     packageTab(session.tabs, app.id)
   )
     return;
