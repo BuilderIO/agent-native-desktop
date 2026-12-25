@@ -73,11 +73,24 @@ async function publish(stage: string, target: string) {
   }
 }
 
-export function showDownloadRefusal() {
-  void Electron.dialog.showMessageBox({
+// An isolated page can trigger downloads without a click. Never queue warnings.
+let refusalOpen = false;
+
+export function showDownloadRefusal(contents: Electron.WebContents | null) {
+  if (refusalOpen) return;
+  const owner = contents && Electron.BrowserWindow.fromWebContents(contents);
+  const options: Electron.MessageBoxOptions = {
     type: "warning",
     message: m(msg("This app can’t save this file in Agent-Native yet.")),
-  });
+  };
+  const sheet = owner
+    ? Electron.dialog.showMessageBox(owner, options)
+    : Electron.dialog.showMessageBox(options);
+  refusalOpen = true;
+  const closed = () => {
+    refusalOpen = false;
+  };
+  void sheet.then(closed, closed);
 }
 
 export interface ImageDownloads {
@@ -105,18 +118,18 @@ export function localSave(check: Download, images?: ImageDownloads) {
   ) => {
     if (!frame || frame.isDestroyed() || frame !== contents.mainFrame) {
       event.preventDefault();
-      return showDownloadRefusal();
+      return showDownloadRefusal(contents);
     }
     const url = item.getURL();
     const blob = url.startsWith("blob:" + frame.origin + "/");
     if (images && (frame.origin !== images.origin || item.getURLChain().length !== 1)) {
       event.preventDefault();
-      return showDownloadRefusal();
+      return showDownloadRefusal(contents);
     }
     if (blob) check(event, item);
     else if (!images || !allowedImage(item, url, images)) {
       event.preventDefault();
-      return showDownloadRefusal();
+      return showDownloadRefusal(contents);
     }
     const finish = (name: string | null, message?: string) => {
       if (message) Electron.dialog.showErrorBox("Could not save the file", message);
@@ -124,7 +137,7 @@ export function localSave(check: Download, images?: ImageDownloads) {
       if (blob && !frame.isDestroyed()) frame.send("local-save-result", url, name);
     };
     if (event.defaultPrevented) {
-      showDownloadRefusal();
+      showDownloadRefusal(contents);
       return finish(null);
     }
 

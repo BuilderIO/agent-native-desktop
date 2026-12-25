@@ -132,12 +132,24 @@ export function drawDBRequest(url: URL, method: string) {
   return url.origin === drawDBOrigin && !url.username && !url.password;
 }
 
+export const drawDBExportExtensions = [
+  "sql",
+  "json",
+  "dbml",
+  "md",
+  "png",
+  "jpg",
+  "jpeg",
+  "svg",
+  "pdf",
+] as const;
+
 export function allowDrawDBExport(url: string, name: string) {
   const source = URL.parse(url);
   return (
     source?.protocol === "blob:" &&
     source.origin === drawDBOrigin &&
-    /\.(sql|json|dbml|md|png|jpe?g)$/i.test(name)
+    drawDBExportExtensions.some((extension) => name.toLowerCase().endsWith("." + extension))
   );
 }
 
@@ -330,9 +342,9 @@ export function isolatedView(
   const download =
     website?.savePicker || website?.stageDownloads || website?.images
       ? localSave(check, website.images)
-      : (event: Electron.Event, item: Electron.DownloadItem) => {
+      : (event: Electron.Event, item: Electron.DownloadItem, contents: Electron.WebContents) => {
           check(event, item);
-          if (event.defaultPrevented) showDownloadRefusal();
+          if (event.defaultPrevented) showDownloadRefusal(contents);
         };
   if (website?.permissions) {
     const { check, request } = website.permissions;

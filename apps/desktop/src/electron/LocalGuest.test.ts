@@ -4,6 +4,9 @@ import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import { beforeEach, expect, it, vi } from "vite-plus/test";
+import { comfyui } from "./localWeb/comfyui.ts";
+import { memos } from "./localWeb/memos.ts";
+import { openWebui } from "./localWeb/openWebui.ts";
 import { graphviz } from "./localWeb/graphviz.ts";
 import { jsoncrack } from "./localWeb/jsoncrack.ts";
 import { createLocalTab } from "./LocalTab.ts";
@@ -20,6 +23,7 @@ const electron = vi.hoisted(() => {
     save: vi.fn(),
     error: vi.fn(),
     warning: vi.fn(),
+    owner: vi.fn(),
     fromPartition: vi.fn(),
     fromPath: vi.fn(),
   };
@@ -49,7 +53,7 @@ vi.mock("electron", () => ({
     showErrorBox: electron.error,
     showMessageBox: electron.warning,
   },
-  BrowserWindow: { fromWebContents: () => null },
+  BrowserWindow: { fromWebContents: electron.owner },
   WebContentsView: class {
     constructor(options: unknown) {
       electron.view(options);
@@ -64,7 +68,8 @@ const guest = { storage: "/profile/opencode/web", headers: { "x-launch": "token-
 beforeEach(() => {
   electron.sessions.clear();
   electron.save.mockReset();
-  electron.warning.mockClear();
+  electron.warning.mockReset().mockResolvedValue(undefined);
+  electron.owner.mockReset().mockReturnValue(null);
   electron.error.mockClear();
   electron.fromPartition.mockReset().mockImplementation(() => fakeSession());
   electron.fromPath.mockReset().mockImplementation((path: string) => {
@@ -307,7 +312,7 @@ it("stages each app’s own exports and the enabled patch download without addin
   }
 });
 
-it("refuses unsupported downloads once per attempt, including after a relaunch", () => {
+it("refuses unsupported downloads once per attempt, including after a relaunch", async () => {
   const frame = { origin, isDestroyed: () => false, send: vi.fn() };
   for (const [policy, name, url, source = frame, chain = [url]] of [
     [jsoncrack.guest, "patch.json", blob],
@@ -350,8 +355,86 @@ it("refuses unsupported downloads once per attempt, including after a relaunch",
     expect(event.defaultPrevented, name).toBe(true);
     expect(setSavePath).not.toHaveBeenCalled();
     expect(electron.warning).toHaveBeenCalledTimes(1);
+    await Promise.resolve();
     expect(electron.error).not.toHaveBeenCalled();
     expect(electron.save).not.toHaveBeenCalled();
+  }
+});
+
+it("shows one refusal sheet for a burst and allows another after dismissal", async () => {
+  const owner = {};
+  const contents = {};
+  const closed = Promise.withResolvers<void>();
+  electron.owner.mockReturnValue(owner);
+  electron.warning.mockReturnValueOnce(closed.promise);
+  createLocalTab(origin, undefined, guest);
+  const session = electron.sessions.get(guest.storage) as FakeSession;
+  const download = session.on.mock.calls.at(-1)![1] as (...args: unknown[]) => void;
+  const refuse = () => {
+    const event = {
+      defaultPrevented: false,
+      preventDefault() {
+        this.defaultPrevented = true;
+      },
+    };
+    download(event, { getURL: () => "https://example.org/file" }, contents, null);
+    expect(event.defaultPrevented).toBe(true);
+  };
+  for (let i = 0; i < 10; i++) refuse();
+  expect(electron.warning).toHaveBeenCalledTimes(1);
+  expect(electron.owner).toHaveBeenCalledWith(contents);
+  expect(electron.warning).toHaveBeenCalledExactlyOnceWith(
+    owner,
+    expect.objectContaining({ type: "warning" }),
+  );
+  closed.resolve();
+  await closed.promise;
+  refuse();
+  expect(electron.warning).toHaveBeenCalledTimes(2);
+});
+
+it("only stages the listed workflow, chat and memo blob exports", async () => {
+  const storagePath = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "guest-"));
+  const frame = { origin, isDestroyed: () => false, send: vi.fn() };
+  try {
+    for (const [app, allowed, denied] of [
+      [comfyui, ["workflow.json", "workflow.png"], ["layer.psd"]],
+      [
+        openWebui,
+        ["chat-example.txt", "chat-example.pdf", "usage-2026.png", "users.csv"],
+        ["config-1.json", "webui.db", "other.csv"],
+      ],
+      [memos, ["memo-1.png"], ["memos-export.zip"]],
+    ] as const) {
+      createLocalTab(origin, undefined, {
+        ...guest,
+        ...app.guest,
+        savePicker: {},
+        exportExtensions: app.guest?.saveExtensions ?? [],
+      });
+      const session = electron.sessions.get(guest.storage) as FakeSession;
+      const download = session.on.mock.calls.at(-1)![1] as (...args: unknown[]) => void;
+      for (const name of [...allowed, ...denied]) {
+        const event = {
+          defaultPrevented: false,
+          preventDefault() {
+            this.defaultPrevented = true;
+          },
+        };
+        const setSavePath = vi.fn();
+        download(
+          event,
+          { getURL: () => blob, getFilename: () => name, setSavePath, once: vi.fn() },
+          { mainFrame: frame, session: { storagePath } },
+          frame,
+        );
+        const permitted = allowed.some((filename) => filename === name);
+        expect(event.defaultPrevented, name).toBe(!permitted);
+        expect(setSavePath).toHaveBeenCalledTimes(permitted ? 1 : 0);
+      }
+    }
+  } finally {
+    await NodeFSP.rm(storagePath, { recursive: true, force: true });
   }
 });
 

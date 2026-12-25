@@ -162,7 +162,7 @@ export const comfyui: LocalWebManifest = {
     ready: "/system_stats",
     websockets: true,
   },
-  guest: { blobUrls: true },
+  guest: { blobUrls: true, saveExtensions: ["json", "png"] },
   pageFix: earlyResultScript,
   mods: comfyuiMods,
 };
