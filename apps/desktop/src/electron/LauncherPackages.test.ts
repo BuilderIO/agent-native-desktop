@@ -7,6 +7,7 @@ import * as NodePath from "node:path";
 import * as NodeZlib from "node:zlib";
 import { expect, it, vi } from "vite-plus/test";
 import { presentonRequestGate, PRESENTON_FRAME_HEADER } from "./PosthogRequestGate.ts";
+import { editorPrintScript } from "./EditorPrintGuest.ts";
 import { createLauncherPackages } from "./LauncherPackages.ts";
 
 vi.mock("node:fs/promises", async (original) => ({
@@ -1655,6 +1656,60 @@ it("keeps Presenton server files private and only lets its editor use the local 
       403,
     );
     expect(handleRuntime).toHaveBeenCalledTimes(3);
+  } finally {
+    packages.close();
+  }
+});
+
+it("injects the host print bridge only for WordCraft, GridCraft, and PdfCraft while keeping CSP and sandbox unchanged", async () => {
+  await using cache = await tempCache();
+  await NodeFSP.writeFile(NodePath.join(cache.path, "index.html"), "<body>editor</body>");
+  const packages = createLauncherPackages(cache.path, origin, [], Date.now, {
+    resolveEdition: async () => ({ dir: cache.path, id: "edition" }),
+  });
+  const expectedBasePolicy = [
+    "default-src 'self'",
+    "script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'",
+    "style-src 'self' 'unsafe-inline'",
+    "connect-src 'self' blob:",
+    "img-src 'self' blob: data:",
+    "worker-src 'self' blob:",
+    "media-src 'self' blob: data:",
+    "font-src 'self' data:",
+    "frame-src 'none'",
+    "object-src 'none'",
+    "base-uri 'none'",
+    "form-action 'none'",
+    `frame-ancestors ${origin}`,
+    "sandbox allow-scripts allow-same-origin allow-downloads",
+  ].join("; ");
+
+  try {
+    for (const id of ["wordcraft", "gridcraft", "pdfcraft"]) {
+      const reply = await packages.serve(new Request(`t3code-dev://${id}.artcraft.invalid/`));
+      expect(reply.status).toBe(200);
+      expect(reply.headers.get("content-security-policy")).toBe(expectedBasePolicy);
+      expect(reply.headers.get("content-security-policy")).not.toContain("allow-modals");
+      const html = await reply.text();
+      expect(html).toContain(editorPrintScript(id, origin));
+    }
+
+    for (const id of ["deckcraft", "figcraft", "photocraft", "openpencil", "excalidraw"]) {
+      const reply = await packages.serve(new Request(`t3code-dev://${id}.artcraft.invalid/`));
+      expect(reply.status).toBe(200);
+      expect(reply.headers.get("content-security-policy")).toBe(expectedBasePolicy);
+      expect(reply.headers.get("content-security-policy")).not.toContain("allow-modals");
+      const html = await reply.text();
+      expect(html).not.toContain("artcraft:print");
+    }
+
+    const opendesign = await packages.serve(
+      new Request("t3code-dev://opendesign.artcraft.invalid/"),
+    );
+    expect(opendesign.headers.get("content-security-policy")).toBe(
+      expectedBasePolicy.replace("frame-src 'none'", "frame-src 'self' blob:"),
+    );
+    expect(await opendesign.text()).not.toContain("artcraft:print");
   } finally {
     packages.close();
   }
