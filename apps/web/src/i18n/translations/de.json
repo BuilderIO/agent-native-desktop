@@ -24673,7 +24673,6 @@
   "68c33a10a09002e4": "Correct a name or phrase across captions without changing their timing.",
   "6bc335ad95c6cb2a": "Compare a set of photos and save the finished JPEGs together.",
   "44d76e269e8f48ed": "Put a transparent logo on the exact brand color before exporting a JPEG.",
-  "6dcdcdde49bf8f32": "Fit a JPEG under 200 KB without guessing at the quality slider.",
   "974f05c260537637": "Pick a recipe for web images, avatars or social posts, then fine-tune the quality.",
   "c72318fb014c3811": "Pin up to three tasks in Today and fold the rest away without hiding urgent work.",
   "f26611c369c18b1c": "Move missed plans together without changing deadlines.",
@@ -26951,5 +26950,11 @@
   "a68b0a279e521762": "Loading voice settings…",
   "05121e11e921087c": "Sign in to a Voice workspace to change settings.",
   "cf8cde4493404d55": "Voice setup",
-  "3faaa93e1d0f1944": "Home Screen widgets aren't supported on this platform. The next version of the Agent-Native phone app can add this widget."
+  "3faaa93e1d0f1944": "Home Screen widgets aren't supported on this platform. The next version of the Agent-Native phone app can add this widget.",
+  "9ac896a5565fa8d9": "Tragen Sie die Localhost-Adresse für Vite, Next.js, Astro oder Storybook mit einem Klick ein. Ihre Ports werden nicht gescannt.",
+  "17a3376768f1ad1b": "Sehen Sie den fehlgeschlagenen Screenshot unter dem Playwright-Test, der ihn gefunden hat, und ziehen Sie zum Vergleichen.",
+  "4b9bb403d7ea8a6f": "Tippen Sie @claude oder @codex an einer leeren Eingabeaufforderung, um zu einem Terminalfehler zu fragen, und fragen Sie dann nach.",
+  "7d3b1ff320a9716d": "Führen Sie einen Playwright-Screenshot-Test aus dem Editor aus. Wenn er fehlschlägt, ziehen Sie über das Bild unter der fehlgeschlagenen Zeile, um erwartete und tatsächliche Seite zu vergleichen oder nur geänderte Pixel zu zeigen. Das Bild verschwindet, wenn Sie den Test erneut ausführen.",
+  "d3d59750b85bbde3": "Ihr angemeldeter Agent erklärt den Fehler und legt einen vorgeschlagenen Befehl an der Eingabeaufforderung ab. Drücken Sie ⌘R, um etwas anderes zu fragen, bearbeiten Sie ihn, oder drücken Sie Return, um ihn auszuführen.",
+  "35c494ce59241844": "Passen Sie ein JPEG an eine Größengrenze an, zum Beispiel 50 KB, ohne am Qualitätsregler zu raten."
 }

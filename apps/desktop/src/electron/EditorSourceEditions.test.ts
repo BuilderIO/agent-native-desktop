@@ -1099,13 +1099,14 @@ function makeTestZip(files: Record<string, string>) {
 async function createCoordinatedHarness(
   basePath: string,
   app: {
-    readonly id: "figcraft" | "photocraft";
+    readonly id: "figcraft" | "photocraft" | "effectcraft";
     readonly name: string;
     readonly webDir: string;
     readonly canvasId: string;
     readonly wasmBindgen: "0.2.129" | "0.2.130";
     readonly v1: string;
     readonly v2: string;
+    readonly basePatchesDir?: (id: string) => string | undefined;
   },
 ) {
   const binDir = NodePath.join(basePath, `bin-${app.id}`);
@@ -1127,12 +1128,14 @@ async function createCoordinatedHarness(
     "Cargo.toml": "[workspace]\n",
     [`${app.webDir}/index.html`]: `<!doctype html><body><canvas id="${app.canvasId}"></canvas></body>\n`,
     [`${app.webDir}/src/web.rs`]: `pub const RELEASE: &str = "${app.v1}";\n// separator\npub const LABEL: &str = "Stock";\n`,
+    "crates/export/src/encode.rs": 'pub const CODEC: &str = "none";\n',
     "crates/ui-egui/src/lib.rs": "// ui\n",
   });
   const rev2 = await makeFixtureRepo(repoV2, {
     "Cargo.toml": "[workspace]\n",
     [`${app.webDir}/index.html`]: `<!doctype html><body><canvas id="${app.canvasId}"></canvas></body>\n`,
     [`${app.webDir}/src/web.rs`]: `pub const RELEASE: &str = "${app.v2}";\n// separator\npub const LABEL: &str = "Stock";\n`,
+    "crates/export/src/encode.rs": 'pub const CODEC: &str = "none";\n',
     "crates/ui-egui/src/lib.rs": "// ui\n",
   });
 
@@ -1181,9 +1184,10 @@ async function createCoordinatedHarness(
         }
       : undefined;
 
-  const makeStack = (now = 1000) => {
+  const makeStack = (now = 1000, desktopVersion?: string) => {
     const editions = createEditorSourceEditions(storeRoot, {
       resolveSpec,
+      ...(app.basePatchesDir ? { basePatchesDir: app.basePatchesDir } : {}),
       env: { PATH: toolPath },
       freeBytes: async () => 64 * 1024 ** 3,
       buildCommand: async ({ workspace, distDir, spec }) => {
@@ -1196,13 +1200,18 @@ async function createCoordinatedHarness(
           NodePath.join(workspace, `${spec.webDir}/src/web.rs`),
           "utf8",
         );
+        const encodeRs = await NodeFSP.readFile(
+          NodePath.join(workspace, "crates/export/src/encode.rs"),
+          "utf8",
+        ).catch(() => "");
         await NodeFSP.writeFile(
           NodePath.join(distDir, "app.wasm"),
-          `built:${spec.version}:${webRs}`,
+          `built:${spec.version}:${webRs}:${encodeRs}`,
         );
       },
     });
     const packages = createLauncherPackages(pkgRoot, "t3code-dev://app", catalog, () => now, {
+      ...(desktopVersion ? { desktopVersion } : {}),
       resolveEdition: async (id, packageVersion) => {
         if (!editions.supported(id)) return undefined;
         const active = await editions.activeDist(id);
@@ -1345,6 +1354,121 @@ it.each([
     }
   } finally {
     fetchSpy.mockRestore();
+  }
+});
+
+it("keeps EffectCraft saved and unsaved edits across a same-version build and offers Update in Mods for the new base patch", async () => {
+  await using tmp = await NodeFSP.mkdtempDisposable(
+    NodePath.join(NodeOS.tmpdir(), "editor-build-"),
+  );
+  const id = "effectcraft";
+  const webDir = "apps/effectcraft-web";
+  const patchesDir = NodePath.join(tmp.path, "base-patches");
+  await NodeFSP.mkdir(patchesDir, { recursive: true });
+  const h = await createCoordinatedHarness(tmp.path, {
+    id,
+    name: "EffectCraft",
+    webDir,
+    canvasId: "effectcraft_canvas",
+    wasmBindgen: "0.2.129",
+    v1: "0.26.0",
+    v2: "0.27.0",
+    basePatchesDir: () => patchesDir,
+  });
+  let bytes = h.zip1;
+  using _download = vi
+    .spyOn(globalThis, "fetch")
+    .mockImplementation(async () => new Response(new Uint8Array(bytes)));
+  const wasm = async (stack: ReturnType<typeof h.makeStack>) => {
+    const request = new Request(`t3code-dev://${id}.artcraft.invalid/app.wasm`);
+    return (await stack.packages.serve(request)).text();
+  };
+  const kept = `pub const RELEASE: &str = "0.26.0";\n// separator\npub const LABEL: &str = "User Keep";\n`;
+  const draft = `pub const RELEASE: &str = "0.26.0";\n// separator\npub const LABEL: &str = "Unsaved";\n`;
+  const h264Patch = [
+    "diff --git a/crates/export/src/encode.rs b/crates/export/src/encode.rs",
+    "--- a/crates/export/src/encode.rs",
+    "+++ b/crates/export/src/encode.rs",
+    "@@ -1 +1 @@",
+    '-pub const CODEC: &str = "none";',
+    '+pub const CODEC: &str = "h264";',
+    "",
+  ].join("\n");
+  let saved: string;
+  let webFile: string;
+
+  const first = h.makeStack(1000, "0.2.2125");
+  try {
+    await first.packages.ensure(id, "weekly");
+    await first.editions.ensureTools(id, async () => true);
+    webFile = NodePath.join(await first.editions.prepare(id), `${webDir}/src/web.rs`);
+    await NodeFSP.writeFile(webFile, kept);
+    await first.editions.preview(id, await first.editions.diff(id));
+    await first.editions.save(id);
+    await NodeFSP.writeFile(webFile, draft);
+    saved = await wasm(first);
+    expect(saved).toContain("User Keep");
+    expect(saved).toContain('CODEC: &str = "none"');
+    expect((await first.editions.status(id)).updatePending).toBeFalsy();
+  } finally {
+    first.packages.close();
+  }
+
+  // A newer Desktop adds the bundled H.264 base patch and ships a rebuilt same-version archive.
+  await NodeFSP.writeFile(NodePath.join(patchesDir, "001-wasm-h264.patch"), h264Patch);
+  bytes = makeTestZip({
+    "index.html": `<!doctype html><body><canvas id="effectcraft_canvas"></canvas>rebuilt</body>`,
+    "app.wasm": "rebuilt-wasm",
+  });
+  h.release1.sha256 = NodeCrypto.createHash("sha256").update(bytes).digest("hex");
+
+  const second = h.makeStack(2000, "0.2.2126");
+  try {
+    await second.packages.ensure(id, "open");
+    const archive = NodePath.join(h.pkgRoot, id, h.release1.sha256 + ".zip");
+    await vi.waitFor(() => NodeFSP.access(archive));
+  } finally {
+    second.packages.close();
+  }
+
+  const third = h.makeStack(3000, "0.2.2126");
+  try {
+    await third.packages.ensure(id, "open");
+    const index = JSON.parse(
+      await NodeFSP.readFile(NodePath.join(h.pkgRoot, id, "installed.json"), "utf8"),
+    );
+    expect(index.sha256).toBe(h.release1.sha256);
+    expect(index.desktopVersion).toBe("0.2.2126");
+    expect(await wasm(third)).toBe(saved);
+    expect(await NodeFSP.readFile(webFile, "utf8")).toBe(draft);
+    // Mods detects the new base patch and offers Update without touching local edits automatically.
+    expect(await third.editions.status(id)).toMatchObject({ saved: true, updatePending: true });
+  } finally {
+    third.packages.close();
+  }
+
+  // Check now on a still-newer Desktop also preserves the unsaved draft and saved edition.
+  bytes = makeTestZip({
+    "index.html": `<!doctype html><body><canvas id="effectcraft_canvas"></canvas>rebuilt-2</body>`,
+    "app.wasm": "rebuilt-wasm-2",
+  });
+  h.release1.sha256 = NodeCrypto.createHash("sha256").update(bytes).digest("hex");
+  const fourth = h.makeStack(4000, "0.2.2127");
+  try {
+    await fourth.packages.ensure(id, "now");
+    expect(await wasm(fourth)).toBe(saved);
+    expect(await NodeFSP.readFile(webFile, "utf8")).toBe(draft);
+    expect(await fourth.editions.status(id)).toMatchObject({ saved: true, updatePending: true });
+
+    // Choosing Update in Mods replays the saved edit onto the new H.264 base patch.
+    await NodeFSP.writeFile(webFile, kept);
+    await fourth.editions.upgrade(id);
+    expect((await fourth.editions.status(id)).updatePending).toBeFalsy();
+    const replayed = await wasm(fourth);
+    expect(replayed).toContain("User Keep");
+    expect(replayed).toContain('CODEC: &str = "h264"');
+  } finally {
+    fourth.packages.close();
   }
 });
 
@@ -6217,22 +6341,20 @@ it.each([
   },
 );
 
-it("allows FilmCraft's encoder manifests only in the bundled base patch", async () => {
-  const spec = editorSourceById("filmcraft")!;
+it.each([
+  ["filmcraft", "crates/codecs/", "crates/export/"],
+  ["effectcraft", "crates/export/", "crates/media/"],
+])("allows %s's build files only in the bundled base patch", async (id, crate, other) => {
+  const spec = editorSourceById(id)!;
   const bundled = await NodeFSP.readFile(
-    new URL(
-      "../../../../agent-native/upstream/mods/filmcraft/001-wasm-h264.patch",
-      import.meta.url,
-    ),
+    new URL(`../../../../agent-native/upstream/mods/${id}/001-wasm-h264.patch`, import.meta.url),
     "utf8",
   );
   expect(validEditorPatch(spec, bundled, "base")).toBe(true);
-  for (const patch of bundled.split(/(?=^diff --git )/m)) {
-    expect(validEditorPatch(spec, patch)).toBe(false);
-  }
-  expect(
-    validEditorPatch(spec, bundled.replaceAll("crates/codecs/", "crates/export/"), "base"),
-  ).toBe(false);
+  expect(validEditorPatch(spec, bundled)).toBe(false);
+  for (const patch of bundled.split(/(?=^diff --git )/m))
+    if (/^diff --git \S*Cargo\./.test(patch)) expect(validEditorPatch(spec, patch)).toBe(false);
+  expect(validEditorPatch(spec, bundled.replaceAll(crate, other), "base")).toBe(false);
 });
 
 it("builds the FilmCraft library with its own loader and audio worklet", async () => {
@@ -6299,6 +6421,8 @@ echo "worker" > "$dist/worker.js"
   const source = NodePath.join(tmp.path, "upstream");
   const revision = await makeFixtureRepo(source, {
     "Cargo.toml": "[workspace]\n",
+    "Cargo.lock": "version = 4\n",
+    "crates/export/Cargo.toml": "[package]\n",
     "apps/effectcraft-web/web/index.html": '<canvas id="effectcraft_canvas"></canvas>\n',
     "crates/ui-egui/src/lib.rs": 'pub const TITLE: &str = "Original";\n',
   });

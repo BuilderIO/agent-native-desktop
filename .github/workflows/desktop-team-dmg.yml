@@ -50,7 +50,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        app: [figcraft, photocraft, filmcraft, gridcraft]
+        app: [figcraft, photocraft, filmcraft, effectcraft, gridcraft]
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
@@ -80,6 +80,13 @@ jobs:
             test -s audio-worklet.js
             grep -Fq 'filmcraft_web.js' index.html
             if grep -Fq '__FC_BUILD__' index.html; then exit 1; fi
+          elif [[ "${{ matrix.app }}" == effectcraft ]]; then
+            for file in effectcraft_web.js effectcraft_web_bg.wasm worker.js sw.js audio-worklet.js NOTICE LICENSE-MIT LICENSE-APACHE ATTRIBUTION.md font-notices/ATTRIBUTION.md; do
+              test -s "$file"
+            done
+            find font-notices -maxdepth 1 -type f -name 'LICENSE-*' -size +0c | grep -q .
+            find font-notices/fonts -type f -name '*.txt' -size +0c | grep -q .
+            grep -Fq 'effectcraft_web.js' index.html
           elif [[ "${{ matrix.app }}" == gridcraft ]]; then
             test "$(cat VERSION)" = 0.20.0
             grep -Fq 'id="gridcraft_canvas"' index.html
@@ -412,10 +419,13 @@ jobs:
           # Validate the files the installed app reads outside app.asar, including hashed chunks.
           resources="$app/Contents/Resources"
           test ! -e "$resources/editor-defaults"
-          test -s "$resources/editor-mods/filmcraft/001-wasm-h264.patch"
-          for editor in figcraft photocraft filmcraft; do
+          for editor in filmcraft effectcraft; do
+            test -s "$resources/editor-mods/$editor/001-wasm-h264.patch"
+            diff -rq "agent-native/upstream/mods/$editor" "$resources/editor-mods/$editor"
+          done
+          for editor in figcraft photocraft; do
             mods="$resources/editor-mods/$editor"
-            if [[ "$editor" != filmcraft ]]; then test -s "$mods/001-native.patch"; fi
+            test -s "$mods/001-native.patch"
             diff -rq "agent-native/upstream/mods/$editor" "$mods"
           done
           test -s "$resources/editor-mods/mailspring/001-standalone.patch"
@@ -572,7 +582,7 @@ jobs:
           version="0.2.$GITHUB_RUN_NUMBER"
           current_build=$GITHUB_RUN_NUMBER
           tag="v$version"
-          editors=("$RUNNER_TEMP"/editors/{figcraft,photocraft,filmcraft,gridcraft}.zip)
+          editors=("$RUNNER_TEMP"/editors/{figcraft,photocraft,filmcraft,effectcraft,gridcraft}.zip)
           assets=(release/* "${editors[@]}")
 
           repo=BuilderIO/agent-native-desktop-releases

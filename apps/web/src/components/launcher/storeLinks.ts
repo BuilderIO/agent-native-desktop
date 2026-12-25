@@ -220,6 +220,8 @@ const mods = new Map([
     "zed:cursor-mode",
     "zed:compare-syntax",
     "zed:open-workspace",
+    "zed-test-screenshot",
+    "ghostty-tag-agent",
     "musescore:find-parallels",
     "musescore:check-page-turns",
     "audacity:detect-plosives",
