@@ -384,8 +384,15 @@ export function observeGets(status: ReviewedStatus) {
   lastHostStatus = status;
   for (const entry of entries.values()) {
     const attempt = accepted(entry);
-    if (status.snapshot && !attempt) continue;
     const row = status.items.find((item) => item.id === entry.item.id);
+    // This card now shows a Roll back. A finished Get, even one that never reached the host, must
+    // not cover its progress or take its Retry.
+    if (row?.operation === "undo" && !pending(entry)) {
+      entries.delete(entry.item.id);
+      notify();
+      continue;
+    }
+    if (status.snapshot && !attempt) continue;
     // A retry in another window owns its own outcome and any recovery chat.
     if (attempt?.attemptId && row?.attempt && attempt.attemptId !== row.attempt.id) {
       if (entry.native || (pending(entry) && entry.phase !== "building")) {
