@@ -103,6 +103,7 @@ interface SavedFocus {
 
 const watched = new Set<BrowserWindow>();
 const views = new Map<WebContents, { window: BrowserWindow; title: string }>();
+const pendingSaves = new Map<symbol, { window: BrowserWindow; title: string }>();
 const lastInputAt = new WeakMap<BrowserWindow, number>();
 const focusedGuests = new WeakMap<BrowserWindow, WebContents>();
 interface ConfirmKey {
@@ -170,6 +171,15 @@ export function watchUnsavedEditors(window: BrowserWindow): () => void {
 export function watchUnsavedView(window: BrowserWindow, contents: WebContents, title: string) {
   views.set(contents, { window, title });
   contents.once("destroyed", () => views.delete(contents));
+}
+
+/** Registers a staged editor save waiting for confirmation so quit, close, and updates protect it. */
+export function watchPendingSave(window: BrowserWindow, title: string): () => void {
+  const token = Symbol("pending-save");
+  pendingSaves.set(token, { window, title });
+  return () => {
+    pendingSaves.delete(token);
+  };
 }
 
 /** Records real keyboard input in a window or its views; ignores quit shortcut keys. */
@@ -360,12 +370,17 @@ async function readViews(window: BrowserWindow, deadline: number): Promise<Edito
 async function editorsToConfirm(window: BrowserWindow, deadline: number): Promise<UnsavedWork[]> {
   if (window.isDestroyed?.()) return [];
   const apps = await readViews(window, deadline);
+  const saves: EditorProtection[] = [...pendingSaves.values()]
+    .filter((entry) => entry.window === window)
+    .map(({ title }) => ({ title, known: true }));
   let answer = await readEditors(window, deadline);
   if (!answer && remainingFor(deadline) > 0) {
     answer = await readEditors(window, deadline);
   }
-  if (answer) return [...answer, ...apps];
-  return window.isDestroyed?.() ? [] : [{ title: "Your open editors", known: false }, ...apps];
+  if (answer) return [...answer, ...apps, ...saves];
+  return window.isDestroyed?.()
+    ? []
+    : [{ title: "Your open editors", known: false }, ...apps, ...saves];
 }
 
 function promptDiscardUnsaved(

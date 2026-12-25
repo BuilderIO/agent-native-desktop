@@ -145,6 +145,7 @@ function installSaveResult(id: string) {
     const { url, state } = (event as CustomEvent<{ url: string; state: string }>).detail;
     const saved = saves.get(url);
     if (!saved) return;
+    event.preventDefault();
     saves.delete(url);
     report();
     const { name } = saved;
@@ -170,6 +171,13 @@ function installSaveResult(id: string) {
   });
 }
 
+/** Packaged editors that manage save results themselves (no EditorSaveGuest injection). */
+export const SELF_MANAGED_SAVE_EDITORS: ReadonlySet<string> = new Set([
+  "figcraft",
+  "photocraft",
+  "notecraft",
+]);
+
 export function editorSaveScript(
   url: URL,
   app: { version: string; sha256: string },
@@ -178,6 +186,6 @@ export function editorSaveScript(
   const id = catalogFrame(url, app, origin)?.id;
   // The team builds of FigCraft and PhotoCraft wait for the save window themselves. NoteCraft keeps
   // its notes in its own storage, so its downloads are only copies.
-  if (!id || ["figcraft", "photocraft", "notecraft"].includes(id)) return "";
+  if (!id || SELF_MANAGED_SAVE_EDITORS.has(id)) return "";
   return `<script>(${installSaveResult.toString()})(${JSON.stringify(id)});</script>`;
 }
