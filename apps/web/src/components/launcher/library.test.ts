@@ -2290,3 +2290,115 @@ it.each([
   });
   expect(outcome).toBe(expected);
 });
+
+it.each<{
+  label: string;
+  error: () => Error;
+  userOutcome: "declined" | "downloadFailed" | "spaceFailed";
+  repairable: boolean;
+}>([
+  {
+    label: "generic 'The download failed' keeps repair turn without widening user banner",
+    error: () => new Error("The download failed"),
+    userOutcome: "declined",
+    repairable: true,
+  },
+  {
+    label: "'fetch failed at /Users/private' keeps repair turn without widening user banner",
+    error: () => new Error("fetch failed at /Users/private"),
+    userOutcome: "declined",
+    repairable: true,
+  },
+  {
+    label: "network text keeps repair turn without widening user banner",
+    error: () => new Error("Network error while contacting mirror"),
+    userOutcome: "declined",
+    repairable: true,
+  },
+  {
+    label: "offline text keeps repair turn without widening user banner",
+    error: () => new Error("System appears offline"),
+    userOutcome: "declined",
+    repairable: true,
+  },
+  {
+    label: "missing dependencies keeps repair turn",
+    error: () => new Error("npm ERESOLVE missing dependencies in node_modules"),
+    userOutcome: "declined",
+    repairable: true,
+  },
+  {
+    label: "missing Rust toolchain keeps repair turn",
+    error: () => new Error("rustup target wasm32-unknown-unknown is not installed"),
+    userOutcome: "declined",
+    repairable: true,
+  },
+  {
+    label: "strict host download error keeps both user banner and repair turn",
+    error: () => new Error("Excalidraw download failed (503)."),
+    userOutcome: "downloadFailed",
+    repairable: true,
+  },
+  {
+    label: "EACCES on a file named 'download' does NOT tell the user to check their connection",
+    error: () =>
+      Object.assign(new Error("EACCES: permission denied, open '/tmp/download/app.dmg'"), {
+        code: "EACCES",
+      }),
+    userOutcome: "declined",
+    repairable: true,
+  },
+  {
+    label: "insufficient space never gets an automatic repair turn",
+    error: () => new Error("ENOSPC: no space left on device"),
+    userOutcome: "spaceFailed",
+    repairable: false,
+  },
+  {
+    label: "heap OOM never gets an automatic repair turn",
+    error: () => new Error("FATAL ERROR: JavaScript heap out of memory"),
+    userOutcome: "declined",
+    repairable: false,
+  },
+  {
+    label: "unrelated generic error gets neither user download banner nor repair turn",
+    error: () => new Error("Process exited with code 1"),
+    userOutcome: "declined",
+    repairable: false,
+  },
+])(
+  "keeps user download message separate from agent repairability: $label",
+  async ({ error, userOutcome, repairable }) => {
+    setup();
+    const source = vi.fn(async ({ action }: { action: string }) => {
+      if (action === "editorStock") throw error();
+      return {};
+    });
+    vi.stubGlobal("launcherPackages", { source, t3Supported: true });
+    vi.stubGlobal("window", { dispatchEvent: vi.fn() });
+    const library = await import("./library");
+    const posthog = library.editors.find((entry) => entry.id === "posthog")!;
+    let seenRepairable = false;
+    const outcome = await library.acquire(posthog, {
+      current: () => true,
+      install: {
+        direct: true,
+        signal: new AbortController().signal,
+        current: () => true,
+        cancel: () => {},
+        finish: () => {},
+        run: async (
+          resume: (
+            visible: () => boolean,
+          ) => Promise<{ status: string; repairable?: boolean; detail?: string }>,
+        ) => {
+          const result = await resume(() => true);
+          seenRepairable = result.repairable === true;
+          return result.status === "opened";
+        },
+      } as never,
+    });
+    expect(outcome).toBe(userOutcome);
+    expect(seenRepairable).toBe(repairable);
+  },
+);

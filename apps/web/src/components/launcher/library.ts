@@ -2086,18 +2086,25 @@ async function acquireCatalogApp(
     }
   }
   let issue: string | undefined;
+  let repairable = false;
   const outcome = await acquire(app, {
     action,
     current: visible,
     signal,
     direct,
-    reportIssue: (message) => {
+    reportIssue: (message, canRepair = false) => {
       issue = message;
+      repairable = canRepair;
     },
   });
   if (signal?.aborted) return { status: "declined" as const, detail: app.name };
   if (outcome === "busy") return { status: "busy" as const };
-  if (issue) return { status: "failed" as const, detail: issue };
+  if (issue)
+    return {
+      status: "failed" as const,
+      detail: issue,
+      ...(repairable ? { repairable: true } : {}),
+    };
   // The app's tab stays selected after a failed Open, so check this before calling it opened.
   if (outcome === "failed") return { status: "failed" as const, detail: session.error ?? "" };
   if (outcome === "superseded" || outcome === "declined")
@@ -2284,6 +2291,20 @@ function installIssue(detail: string, error?: unknown): keyof typeof installHint
     return "download";
   }
   return "unknown";
+}
+
+function installRepairable(
+  detail: string,
+  category: keyof typeof installHints,
+  error?: unknown,
+): boolean {
+  if (category === "space" || category === "memory") return false;
+  if (category === "dependencies" || category === "rust" || category === "download") return true;
+  // Keep the agent's automatic repair turn as wide as public main without widening the
+  // user-facing "Check your connection" message.
+  const { messages } = collectErrorMeta(error);
+  const texts = detail && !messages.includes(detail) ? [detail, ...messages] : messages;
+  return texts.some((t) => /download|fetch failed|network|offline/i.test(t));
 }
 
 export type ContinueInstall = (visible: () => boolean) => ReturnType<typeof acquireCatalogApp>;
@@ -2499,7 +2520,7 @@ export async function acquire(
     | StoreInstall
     | {
         action: "get" | "open";
-        reportIssue: (message: string) => void;
+        reportIssue: (message: string, repairable?: boolean) => void;
         direct?: boolean;
         current: () => boolean;
         signal?: AbortSignal | undefined;
@@ -2994,6 +3015,7 @@ export async function acquire(
       const category = installIssue(detail, error);
       if (errorCategory === "unknown") errorCategory = category;
       let issue = installHints[category];
+      let repairable = installRepairable(detail, category, error);
       if (app.web?.teamOnly && category === "download")
         installSummary = m(msg`Could not download ${{ name: app.name }}`);
       if (
@@ -3006,9 +3028,10 @@ export async function acquire(
           msg("AppFlowy needs full Xcode with the macOS SDK. Open Xcode and finish its setup."),
         );
         issue = installSummary;
+        repairable = false;
       }
       if (chatRequest) {
-        chatRequest.reportIssue(issue);
+        chatRequest.reportIssue(issue, repairable);
         return;
       }
       if (!stillHere()) return;
