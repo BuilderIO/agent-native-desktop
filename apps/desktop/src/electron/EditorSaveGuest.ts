@@ -33,6 +33,29 @@ function installSaveResult(id: string) {
   };
   // SolidCraft's link is never in the page, so its click reaches no listener.
   const click = HTMLElement.prototype.click;
+  let pendingOpen: HTMLInputElement | null = null;
+  const cancelOpen = (input: HTMLInputElement | null) => {
+    if (input) input.dispatchEvent(new Event("cancel"));
+  };
+  const flushOpen = () => {
+    if (saves.size > 0 || !pendingOpen) return;
+    const held = pendingOpen;
+    pendingOpen = null;
+    const activation =
+      typeof navigator === "undefined"
+        ? undefined
+        : (navigator as Navigator & { userActivation?: { readonly isActive: boolean } })
+            .userActivation;
+    if (activation && !activation.isActive) {
+      cancelOpen(held);
+      return;
+    }
+    try {
+      click.call(held);
+    } catch {
+      cancelOpen(held);
+    }
+  };
   HTMLAnchorElement.prototype.click = function () {
     const blob = this.download && blobs.get(this.href);
     // Other windows compare it too, so it is a time, and never the same twice.
@@ -44,6 +67,30 @@ function installSaveResult(id: string) {
     report();
     click.call(this);
   };
+  // Saving and opening in the same tick races two native sheets on the same window:
+  // either Open suppresses Save (silent loss) or Save collides with the file chooser and
+  // leaves Open stuck. Deferring file-input clicks by a microtask guarantees Save always
+  // goes first regardless of click order, and holds Open until the Save sheet finishes.
+  HTMLInputElement.prototype.click = function () {
+    if (this.type !== "file") {
+      click.call(this);
+      return;
+    }
+    if (pendingOpen && pendingOpen !== this) cancelOpen(pendingOpen);
+    pendingOpen = this;
+    if (saves.size === 0) {
+      const target = this;
+      queueMicrotask(() => {
+        if (saves.size === 0 && pendingOpen === target) {
+          pendingOpen = null;
+          click.call(target);
+        }
+      });
+    }
+  };
+  window.addEventListener("pagehide", () => {
+    pendingOpen = null;
+  });
   // EditorDirtyGuest counts the page as unsaved while a save window or a notice is open.
   const report = () =>
     document.documentElement.toggleAttribute(
@@ -147,26 +194,31 @@ function installSaveResult(id: string) {
     if (!saved) return;
     saves.delete(url);
     report();
-    const { name } = saved;
-    if (state === "completed") {
-      // An earlier file was offered under another name, so it didn't replace the newest.
-      if (!earlier(saved)) {
-        complete(name, saved.order);
-        // oxlint-disable-next-line unicorn/require-post-message-target-origin -- A BroadcastChannel only reaches its own origin.
-        windows.postMessage({ name, order: saved.order });
+    try {
+      const { name } = saved;
+      if (state === "completed") {
+        // An earlier file was offered under another name, so it didn't replace the newest.
+        if (!earlier(saved)) {
+          complete(name, saved.order);
+          // oxlint-disable-next-line unicorn/require-post-message-target-origin -- A BroadcastChannel only reaches its own origin.
+          windows.postMessage({ name, order: saved.order });
+        }
+        if (saved.notice) dismiss(saved);
+        settle(saved);
+        return;
       }
-      if (saved.notice) dismiss(saved);
-      return settle(saved);
+      // A second Cancel in a notice's own save window.
+      if (saved.notice) return;
+      // Pictures and videos are exports. The document itself is untouched.
+      if (/\.(png|jpe?g|gif|webp|tiff?|bmp|mp4|mov|webm)$/i.test(name)) return;
+      keep(saved);
+      settle(saved);
+      report();
+      // If VectorCraft can't answer, the notice still holds the drawing.
+      if (id === "vectorcraft") markUnsaved(name).catch(() => {});
+    } finally {
+      flushOpen();
     }
-    // A second Cancel in a notice's own save window.
-    if (saved.notice) return;
-    // Pictures and videos are exports. The document itself is untouched.
-    if (/\.(png|jpe?g|gif|webp|tiff?|bmp|mp4|mov|webm)$/i.test(name)) return;
-    keep(saved);
-    settle(saved);
-    report();
-    // If VectorCraft can't answer, the notice still holds the drawing.
-    if (id === "vectorcraft") markUnsaved(name).catch(() => {});
   });
 }
 

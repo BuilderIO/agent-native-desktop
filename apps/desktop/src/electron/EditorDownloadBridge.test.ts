@@ -117,6 +117,7 @@ describe("attachEditorDownloadBridge", () => {
       expect(photoExec).toHaveBeenCalledTimes(1);
       expect(photoExec).toHaveBeenCalledWith(
         formatEditorDownloadDispatchScript({ url: blobUrl, state: "cancelled" }),
+        true,
       );
     } finally {
       detach();
@@ -258,6 +259,7 @@ describe("downloads from windows kept out of sight", () => {
     const { item, figExec } = save(owner);
     expect(item.cancel).toHaveBeenCalledOnce();
     expect(figExec.mock.calls[0]?.[0]).toContain(`"state":"cancelled"`);
+    expect(figExec.mock.calls[0]?.[1]).toBe(false);
   });
 
   it.each([
@@ -268,6 +270,7 @@ describe("downloads from windows kept out of sight", () => {
     expect(item.cancel).not.toHaveBeenCalled();
     expect(figExec).not.toHaveBeenCalled();
     item.finish("completed");
+    expect(figExec.mock.calls[0]?.[1]).toBe(true);
     expect(figExec.mock.calls[0]?.[0]).toContain(`"state":"completed"`);
   });
 });

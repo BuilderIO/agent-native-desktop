@@ -10,7 +10,7 @@ interface EditorDownloadEventDetail {
 export interface EditorDownloadFrameLike {
   readonly url: string;
   isDestroyed?: () => boolean;
-  executeJavaScript: (code: string) => Promise<unknown>;
+  executeJavaScript: (code: string, userGesture?: boolean) => Promise<unknown>;
 }
 
 export interface EditorDownloadWebContentsLike {
@@ -109,7 +109,11 @@ export function attachEditorDownloadBridge(
     webContents: EditorDownloadWebContentsLike,
   ) => EditorDownloadWindowLike | null | undefined,
 ): () => void {
-  const forward = (item: EditorDownloadItemLike, webContents: EditorDownloadWebContentsLike) => {
+  const forward = (
+    item: EditorDownloadItemLike,
+    webContents: EditorDownloadWebContentsLike,
+    userGesture: boolean,
+  ) => {
     const url = item.getURL();
     if (!url.startsWith("blob:") || webContents.isDestroyed?.()) return;
 
@@ -153,7 +157,7 @@ export function attachEditorDownloadBridge(
       for (const frame of frames) {
         if (frame.isDestroyed?.()) continue;
         if (frameOriginKey(frame.url) !== targetOriginKey) continue;
-        void Promise.resolve(frame.executeJavaScript(script)).catch(() => {
+        void Promise.resolve(frame.executeJavaScript(script, userGesture)).catch(() => {
           // Frame may navigate or unmount between check and dispatch; ignore safely.
         });
       }
@@ -165,12 +169,14 @@ export function attachEditorDownloadBridge(
     item: EditorDownloadItemLike,
     webContents: EditorDownloadWebContentsLike,
   ) => {
-    forward(item, webContents);
     // Electron attaches its Save As sheet to the owning window, and AppKit orders a hidden
     // window on screen to show it. A window kept out of sight cancels instead.
     const owner = webContents.isDestroyed?.() ? undefined : windowFor(webContents);
-    if (owner && (!owner.isFocusable() || (!owner.isVisible() && !owner.isMinimized())))
-      item.cancel();
+    const hidden = Boolean(
+      owner && (!owner.isFocusable() || (!owner.isVisible() && !owner.isMinimized())),
+    );
+    forward(item, webContents, !hidden);
+    if (hidden) item.cancel();
   };
 
   const typedSession = session as EditorDownloadSessionLike;

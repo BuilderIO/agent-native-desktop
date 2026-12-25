@@ -59,9 +59,14 @@ const older = /^Notes \(earlier \d\d\.\d\d\.\d\d\.\d{3}\)\.docx$/;
 
 function editor(app: string, BroadcastChannel = windows()) {
   class Anchor extends FakeElement {}
+  class Input extends FakeElement {
+    type = "";
+  }
   const body = new FakeElement();
   const marks = new Set<string>();
   const made: Anchor[] = [];
+  const events: string[] = [];
+  const activation = { isActive: true };
   const drawings = [
     { title: "sound.svg", dirty: false },
     { title: "other.svg", dirty: false },
@@ -84,11 +89,15 @@ function editor(app: string, BroadcastChannel = windows()) {
   );
   NodeVM.runInNewContext(script.replace(/^<script>|<\/script>$/g, ""), {
     window: win,
+    navigator: { userActivation: activation },
     URL: links,
     Blob,
+    Event,
     BroadcastChannel,
+    queueMicrotask,
     HTMLElement: FakeElement,
     HTMLAnchorElement: Anchor,
+    HTMLInputElement: Input,
     document: {
       body,
       documentElement: {
@@ -106,7 +115,16 @@ function editor(app: string, BroadcastChannel = windows()) {
     const link = new Anchor();
     link.download = name;
     link.href = (links.createObjectURL as (blob: Blob) => string)(new Work(contents));
+    link.addEventListener("click", () => events.push(`save:${name}`));
     link.click();
+  };
+  const pick = (label = "open", type = "file") => {
+    const input = new Input();
+    input.type = type;
+    input.addEventListener("click", () => events.push(`open:${label}`));
+    input.addEventListener("cancel", () => events.push(`cancel:${label}`));
+    input.click();
+    return input;
   };
   const finish = async (state: string, at = count - 1) => {
     win.dispatchEvent(
@@ -114,10 +132,25 @@ function editor(app: string, BroadcastChannel = windows()) {
     );
     for (let index = 0; index < 20; index++) await Promise.resolve();
   };
+  const flush = async () => {
+    for (let index = 0; index < 5; index++) await Promise.resolve();
+  };
   const unsaved = () => marks.has("data-agent-native-not-saved");
   const suggested = () => made.at(-1)?.download;
   const notices = () => body.children[0]?.children ?? [];
-  return { save, finish, drawings, unsaved, suggested, notices };
+  return {
+    save,
+    pick,
+    finish,
+    flush,
+    win,
+    activation,
+    events,
+    drawings,
+    unsaved,
+    suggested,
+    notices,
+  };
 }
 
 it.each(["cancelled", "interrupted"])(
@@ -235,4 +268,73 @@ it("keeps the file but marks no drawing when two have the same title", async () 
   expect(drawings.map((drawing) => drawing.dirty)).toEqual([false, false]);
   expect(notices()).toHaveLength(1);
   expect(unsaved()).toBe(true);
+});
+
+it.each([
+  ["save-then-open", "completed"],
+  ["save-then-open", "cancelled"],
+  ["save-then-open", "interrupted"],
+  ["open-then-save", "completed"],
+  ["open-then-save", "cancelled"],
+  ["open-then-save", "interrupted"],
+] as const)(
+  "puts save first and opens the held file picker after %s (%s), then allows a second open",
+  async (order, state) => {
+    const { save, pick, finish, flush, events, notices, unsaved } = editor("effectcraft");
+    if (order === "save-then-open") {
+      save("Project.ecproj");
+      pick("first");
+    } else {
+      pick("first");
+      save("Project.ecproj");
+    }
+    await flush();
+    expect(events).toEqual(["save:Project.ecproj"]);
+    expect(unsaved()).toBe(true);
+
+    await finish(state);
+    expect(events).toEqual(["save:Project.ecproj", "open:first"]);
+    if (state === "completed") {
+      expect(notices()).toHaveLength(0);
+      expect(unsaved()).toBe(false);
+    } else {
+      expect(notices()).toHaveLength(1);
+      expect(unsaved()).toBe(true);
+    }
+
+    pick("second");
+    await flush();
+    expect(events).toEqual(["save:Project.ecproj", "open:first", "open:second"]);
+  },
+);
+
+it("ends a held open as cancelled when no user gesture is active, keeps at most one, and drops on unload", async () => {
+  const { save, pick, finish, flush, win, activation, events } = editor("effectcraft");
+  // Non-file inputs click immediately even during a save.
+  save("Project.ecproj");
+  pick("checkbox", "checkbox");
+  expect(events).toEqual(["save:Project.ecproj", "open:checkbox"]);
+
+  // At most one held file picker: a second replaces and cancels the first.
+  pick("older");
+  pick("newer");
+  expect(events).toEqual(["save:Project.ecproj", "open:checkbox", "cancel:older"]);
+
+  // Without user activation when the save ends, the held request cancels cleanly instead of hanging.
+  activation.isActive = false;
+  await finish("completed");
+  expect(events).toEqual(["save:Project.ecproj", "open:checkbox", "cancel:older", "cancel:newer"]);
+
+  // A subsequent Cmd+O works normally.
+  activation.isActive = true;
+  pick("after");
+  await flush();
+  expect(events.at(-1)).toBe("open:after");
+
+  // Unload drops any held request.
+  save("Second.ecproj");
+  pick("before-unload");
+  win.dispatchEvent(new Event("pagehide"));
+  await finish("completed");
+  expect(events.at(-1)).toBe("save:Second.ecproj");
 });
