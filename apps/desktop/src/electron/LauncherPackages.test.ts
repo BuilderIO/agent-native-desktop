@@ -1020,6 +1020,7 @@ it("retains the previous verified release across clean upgrades, supports rollba
       version: "0.19.0",
       canRollback: false,
       skippedSha256: app.web.sha256,
+      skippedVersion: "0.20.0",
     });
     now += 10 * day;
     expect(await packages.ensure(app.id, "daily")).toEqual({
@@ -1576,6 +1577,7 @@ it("recovers cleanly from mid-commit failures, package write failures, and inter
       version: "0.19.0",
       canRollback: false,
       skippedSha256: v2Pin.sha256,
+      skippedVersion: "0.20.0",
     });
     const afterCompletedReconcile = await readIndex();
     expect(afterCompletedReconcile).toMatchObject({
