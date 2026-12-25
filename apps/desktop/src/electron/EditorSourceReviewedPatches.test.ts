@@ -1,6 +1,11 @@
 // oxlint-disable effecttsgo/node-builtin-import -- Reads the shipped reviewed patches from the repository.
 import { packageForPatch } from "@agent-native/shell/sourcePackages";
-import { editorSourceSpecs, photoCraftCommentsSha256 } from "@agent-native/shell/editorSources";
+import {
+  editorSourceSpecs,
+  photoCraftCommentsSha256,
+  withPackagedPreviousIds,
+  type EditorSourceSpec,
+} from "@agent-native/shell/editorSources";
 import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
@@ -71,3 +76,59 @@ it.each(editorSourceSpecs.filter((entry) => entry.previousReviewedPatchSha256?.l
     }
   },
 );
+
+it("every wired reviewed mod matches spec.revision and exposes all packaged previousPatchIds", () => {
+  for (const spec of editorSourceSpecs) {
+    if (spec.reviewedPatchSha256 && spec.id !== "univer") {
+      const primary = packageForPatch(spec.id, spec.reviewedPatchSha256);
+      expect(primary?.manifest.base, `${spec.id} primary base`).toBe(spec.revision);
+      const packagedPrev =
+        primary && "previousPatchIds" in primary ? primary.previousPatchIds : undefined;
+      if (packagedPrev?.length) {
+        for (const digest of packagedPrev) {
+          expect(
+            spec.previousReviewedPatchSha256 ?? [],
+            `${spec.id} primary missing previousPatchId ${digest}`,
+          ).toContain(digest);
+        }
+      }
+    }
+    for (const extra of spec.additionalReviewedPatches ?? []) {
+      const pkg = packageForPatch(spec.id, extra.sha256);
+      if (!pkg) continue;
+      expect(pkg.manifest.base, `${spec.id} additional ${pkg.id} base`).toBe(spec.revision);
+      const packagedPrev = "previousPatchIds" in pkg ? pkg.previousPatchIds : undefined;
+      if (packagedPrev?.length) {
+        for (const digest of packagedPrev) {
+          expect(
+            extra.previousPatchIds ?? [],
+            `${spec.id} additional ${pkg.id} missing previousPatchId ${digest}`,
+          ).toContain(digest);
+        }
+      }
+    }
+  }
+});
+
+it("withPackagedPreviousIds wires previousPatchIds for primary and additional mods when omitted", () => {
+  const figcraft = editorSourceSpecs.find((spec) => spec.id === "figcraft");
+  expect(figcraft).toBeDefined();
+  const { previousReviewedPatchSha256: _droppedPrimary, ...withoutPrimary } = figcraft!;
+  const stripped: EditorSourceSpec = {
+    ...withoutPrimary,
+    ...(withoutPrimary.additionalReviewedPatches
+      ? {
+          additionalReviewedPatches: withoutPrimary.additionalReviewedPatches.map(
+            ({ previousPatchIds: _dropped, ...rest }) => rest,
+          ),
+        }
+      : {}),
+  };
+  const wired = withPackagedPreviousIds(stripped);
+  expect(wired.previousReviewedPatchSha256?.length).toBeGreaterThan(0);
+  const swatch = wired.additionalReviewedPatches?.find(
+    (patch) => packageForPatch("figcraft", patch.sha256)?.id === "figcraft-swatch-pinning",
+  );
+  expect(swatch?.previousPatchIds?.length).toBeGreaterThan(0);
+  expect(withPackagedPreviousIds(figcraft!)).toBe(figcraft);
+});
