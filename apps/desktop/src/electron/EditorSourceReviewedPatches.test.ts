@@ -20,6 +20,25 @@ import {
 
 const mods = NodePath.resolve(import.meta.dirname, "../../../../agent-native/upstream/mods");
 
+it("keeps the FilmCraft save prompt's download code exclusive to the bundled patch", () => {
+  const spec = editorSourceSpecs.find((entry) => entry.id === "filmcraft")!;
+  const patch = NodeFS.readFileSync(
+    NodePath.join(mods, "filmcraft/003-await-save-before-replace.patch"),
+    "utf8",
+  );
+  const files = patch.split(/(?=^diff --git )/m);
+  for (const path of [
+    "apps/filmcraft-web/src/download_pacing.rs",
+    "apps/filmcraft-web/src/fs.rs",
+    "apps/filmcraft-web/tests/it/download_pacing.rs",
+  ]) {
+    const part = files.find((file) => file.startsWith(`diff --git a/${path} b/${path}\n`))!;
+    expect(validEditorPatch(spec, part, "base"), path).toBe(true);
+    expect(validEditorPatch(spec, part), path).toBe(false);
+    expect(validEditorPatch(spec, part.replaceAll(path, path + ".rs"), "base"), path).toBe(false);
+  }
+});
+
 it.each(editorSourceSpecs.filter((entry) => entry.reviewedPatchSha256))(
   "$id: shipped base and reviewed patches pass validation and reviewed digests match",
   async (spec) => {
