@@ -174,10 +174,10 @@ it("delivers Cmd+O to FigCraft after Close others closes another tab while FigCr
       expect(messages.some((m) => m.tag === "gridcraft" && m.type === "ready")).toBe(true);
     });
     const figTab = await vi.waitFor(() => {
-      const target = Array.from(
-        screen.container.querySelectorAll<HTMLButtonElement>("[data-launcher-tab-target]"),
-      ).find((el) => el.textContent?.includes("FigCraft"));
-      expect(target).toBeDefined();
+      const target = screen.container.querySelector<HTMLButtonElement>(
+        '[data-launcher-tab-target][aria-description="Drawing"]',
+      );
+      expect(target).not.toBeNull();
       return target!;
     });
 
@@ -245,6 +245,11 @@ it("keeps GridCraft's wish intact and delivers Cmd+O when Close others closes Fi
       expect(messages.some((m) => m.tag === "figcraft" && m.type === "ready")).toBe(true);
       expect(messages.some((m) => m.tag === "gridcraft" && m.type === "ready")).toBe(true);
     });
+    await vi.waitFor(() =>
+      expect(
+        screen.container.querySelector('[data-launcher-tab-target][aria-description="Drawing"]'),
+      ).not.toBeNull(),
+    );
     const gridTab = await vi.waitFor(() => {
       const target = Array.from(
         screen.container.querySelectorAll<HTMLButtonElement>("[data-launcher-tab-target]"),
