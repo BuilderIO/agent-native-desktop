@@ -11,6 +11,16 @@ interface RunEditCommandOptions {
   readonly triggeredByAccelerator?: boolean;
 }
 
+interface RecordedKeyInput {
+  readonly key: string;
+  readonly code: string;
+  readonly meta: boolean;
+  readonly control: boolean;
+  readonly shift: boolean;
+  readonly alt: boolean;
+  readonly at: number;
+}
+
 const FIRST_RESPONDER_ACTIONS: Record<EditCommand, string> = {
   undo: "undo:",
   redo: "redo:",
@@ -28,19 +38,19 @@ const EXEC_COMMAND_SCRIPTS: Record<StrandedHostCommand, string> = {
 };
 
 interface AppKeyShortcut {
-  readonly keyCode: string;
+  readonly key: string;
   readonly code: string;
+  readonly keyCode: number;
   readonly shiftKey: boolean;
 }
 
 const APP_KEY_SHORTCUTS: Record<AppKeyEditCommand, AppKeyShortcut> = {
-  undo: { keyCode: "z", code: "KeyZ", shiftKey: false },
-  redo: { keyCode: "z", code: "KeyZ", shiftKey: true },
-  selectAll: { keyCode: "a", code: "KeyA", shiftKey: false },
+  undo: { key: "z", code: "KeyZ", keyCode: 90, shiftKey: false },
+  redo: { key: "z", code: "KeyZ", keyCode: 90, shiftKey: true },
+  selectAll: { key: "a", code: "KeyA", keyCode: 65, shiftKey: false },
 };
 
-const KEY_PROBE_SYMBOL = "agent-native.editMenuKeyProbe";
-const KEY_PROBE_TIMEOUT_MS = 150;
+const REAL_KEY_ACCEL_WINDOW_MS = 250;
 
 class EditCommandError extends Schema.TaggedError<EditCommandError>()("EditCommandError", {
   command: Schema.String,
@@ -53,14 +63,98 @@ class EditCommandError extends Schema.TaggedError<EditCommandError>()("EditComma
 
 // The contents each host window's last press landed in: the host page or one of its <webview>s.
 const lastPressed = new WeakMap<Electron.WebContents, Electron.WebContents>();
-// Serializes app-key edit commands per WebContents so rapid clicks each observe their own keydown.
+// Serializes app-key edit commands per WebContents so rapid menu clicks run in strict order.
 const editKeyQueue = new WeakMap<Electron.WebContents, Promise<void>>();
+// Tracks real keyboard edit shortcuts via before-input-event because macOS reports
+// triggeredByAccelerator=true for keyboard menu navigation (Return) and AXPress too.
+const trackedRealKeyContents = new WeakSet<Electron.WebContents>();
+const recentRealEditKey = new WeakMap<Electron.WebContents, RecordedKeyInput>();
+let appContentsHooked = false;
+
+function matchesRecordedCommand(
+  recorded: RecordedKeyInput,
+  command: AppKeyEditCommand,
+  platform: string,
+): boolean {
+  if (recorded.alt) return false;
+  const isDarwin = platform === "darwin";
+  if (isDarwin ? !recorded.meta || recorded.control : !recorded.control || recorded.meta) {
+    return false;
+  }
+  const shortcut = APP_KEY_SHORTCUTS[command];
+  return (
+    (recorded.key === shortcut.key || recorded.code === shortcut.code) &&
+    recorded.shift === shortcut.shiftKey
+  );
+}
+
+function trackRealEditKeys(contents: Electron.WebContents): void {
+  if (trackedRealKeyContents.has(contents) || typeof contents.on !== "function") return;
+  trackedRealKeyContents.add(contents);
+  contents.on("before-input-event", (_event, input) => {
+    if (input.type !== "keyDown" || input.isComposing || input.alt) return;
+    if (!input.meta && !input.control) return;
+    const key = input.key.toLowerCase();
+    if (key !== "z" && key !== "a" && input.code !== "KeyZ" && input.code !== "KeyA") return;
+    recentRealEditKey.set(contents, {
+      key,
+      code: input.code,
+      meta: input.meta,
+      control: input.control,
+      shift: input.shift,
+      alt: input.alt,
+      at: performance.now(),
+    });
+  });
+}
+
+function ensureAppEditKeyTracking(): void {
+  if (appContentsHooked) return;
+  appContentsHooked = true;
+  if (typeof Electron.webContents?.getAllWebContents === "function") {
+    for (const contents of Electron.webContents.getAllWebContents()) {
+      if (!contents.isDestroyed()) trackRealEditKeys(contents);
+    }
+  }
+  if (typeof Electron.app?.on === "function") {
+    Electron.app.on("web-contents-created", (_event, contents) => {
+      trackRealEditKeys(contents);
+    });
+  }
+}
 
 /** Remembers which of `host` and its guests a person pressed last. */
 export function trackEditTarget(host: Electron.WebContents, contents: Electron.WebContents): void {
+  ensureAppEditKeyTracking();
+  trackRealEditKeys(contents);
   contents.on("before-mouse-event", (_event, mouse) => {
     if (mouse.type === "mouseDown" && !host.isDestroyed()) lastPressed.set(host, contents);
   });
+}
+
+/**
+ * Distinguishes a genuine keyboard shortcut fallback from a menu invocation (including keyboard
+ * menu Return and VoiceOver/AXPress, which macOS also flags with triggeredByAccelerator=true).
+ */
+function isRealKeyAccelerator(
+  focused: Electron.WebContents | null,
+  command: AppKeyEditCommand,
+  platform: string,
+  options: RunEditCommandOptions | undefined,
+): boolean {
+  if (options?.triggeredByAccelerator !== true) return false;
+  if (!focused || focused.isDestroyed()) return true;
+  if (!trackedRealKeyContents.has(focused)) return true;
+  const recent = recentRealEditKey.get(focused);
+  if (
+    recent &&
+    performance.now() - recent.at <= REAL_KEY_ACCEL_WINDOW_MS &&
+    matchesRecordedCommand(recent, command, platform)
+  ) {
+    recentRealEditKey.delete(focused);
+    return true;
+  }
+  return false;
 }
 
 /**
@@ -108,72 +202,42 @@ function focusedAppFrame(
   return null;
 }
 
-function buildKeyProbeInstallScript(
-  shortcut: AppKeyShortcut,
-  metaKey: boolean,
-  ctrlKey: boolean,
-): string {
-  const key = JSON.stringify(shortcut.keyCode);
+function buildDispatchKeyScript(shortcut: AppKeyShortcut, isDarwin: boolean): string {
+  // On macOS, Cmd+Shift+Z delivers lowercase "z"; on Windows/Linux, Ctrl+Shift+Z delivers "Z".
+  const key = JSON.stringify(
+    !isDarwin && shortcut.shiftKey ? shortcut.key.toUpperCase() : shortcut.key,
+  );
   const code = JSON.stringify(shortcut.code);
+  const keyCode = JSON.stringify(shortcut.keyCode);
   const shift = JSON.stringify(shortcut.shiftKey);
-  const meta = JSON.stringify(metaKey);
-  const ctrl = JSON.stringify(ctrlKey);
-  const sym = JSON.stringify(KEY_PROBE_SYMBOL);
+  const meta = JSON.stringify(isDarwin);
+  const ctrl = JSON.stringify(!isDarwin);
   return `(() => {
-    const sym = Symbol.for(${sym});
-    const prev = window[sym];
-    if (prev && typeof prev.cleanup === "function") prev.cleanup();
-    let settled = false;
-    let resolvePromise;
-    const promise = new Promise((resolve) => { resolvePromise = resolve; });
-    let timer = 0;
-    const finish = (prevented) => {
-      if (settled) return;
-      settled = true;
-      cleanup();
-      resolvePromise(Boolean(prevented));
+    const target = document.activeElement || document.body || window;
+    const init = {
+      key: ${key},
+      code: ${code},
+      keyCode: ${keyCode},
+      which: ${keyCode},
+      metaKey: ${meta},
+      ctrlKey: ${ctrl},
+      shiftKey: ${shift},
+      altKey: false,
+      bubbles: true,
+      cancelable: true,
+      composed: true,
     };
-    const onKeyDown = (event) => {
-      const eventKey = typeof event.key === "string" ? event.key.toLowerCase() : "";
-      if (
-        (event.code !== ${code} && eventKey !== ${key}) ||
-        Boolean(event.metaKey) !== ${meta} ||
-        Boolean(event.ctrlKey) !== ${ctrl} ||
-        Boolean(event.shiftKey) !== ${shift} ||
-        Boolean(event.altKey)
-      ) {
-        return;
-      }
-      window.removeEventListener("keydown", onKeyDown, true);
-      queueMicrotask(() => finish(event.defaultPrevented));
-    };
-    const cleanup = () => {
-      clearTimeout(timer);
-      window.removeEventListener("keydown", onKeyDown, true);
-      if (window[sym] && window[sym].cleanup === cleanup) delete window[sym];
-    };
-    window.addEventListener("keydown", onKeyDown, true);
-    timer = setTimeout(() => finish(false), ${KEY_PROBE_TIMEOUT_MS});
-    window[sym] = { cleanup, promise };
-    return true;
+    const down = new KeyboardEvent("keydown", init);
+    target.dispatchEvent(down);
+    target.dispatchEvent(new KeyboardEvent("keyup", init));
+    return down.defaultPrevented;
   })()`;
 }
 
-const READ_KEY_PROBE_SCRIPT = `(() => {
-  const sym = Symbol.for(${JSON.stringify(KEY_PROBE_SYMBOL)});
-  const probe = window[sym];
-  return probe && probe.promise ? probe.promise : false;
-})()`;
-
-const CLEANUP_KEY_PROBE_SCRIPT = `(() => {
-  const sym = Symbol.for(${JSON.stringify(KEY_PROBE_SYMBOL)});
-  const probe = window[sym];
-  if (probe && typeof probe.cleanup === "function") probe.cleanup();
-})()`;
-
 /**
- * Sends the same key chord the user presses on the keyboard to a focused app frame, and falls back
- * to the native edit command only when the app did not preventDefault() the keydown.
+ * Dispatches the shortcut keydown/keyup inside the focused app frame (including cross-origin
+ * OOPIFs where WebContents.sendInputEvent does not reach the subframe), and runs the native edit
+ * command only when the app did not preventDefault() the keydown.
  */
 async function dispatchAppEditKey(
   focused: Electron.WebContents,
@@ -183,27 +247,8 @@ async function dispatchAppEditKey(
 ): Promise<void> {
   const shortcut = APP_KEY_SHORTCUTS[command];
   const isDarwin = platform === "darwin";
-  const modifiers: Array<"meta" | "control" | "shift"> = [isDarwin ? "meta" : "control"];
-  if (shortcut.shiftKey) modifiers.push("shift");
 
   if (appFrame.detached || typeof appFrame.executeJavaScript !== "function") {
-    if (!focused.isDestroyed()) runNativeEditCommand(focused, command, platform);
-    return;
-  }
-
-  let probeInstalled = false;
-  try {
-    probeInstalled = Boolean(
-      await appFrame.executeJavaScript(
-        buildKeyProbeInstallScript(shortcut, isDarwin, !isDarwin),
-        false,
-      ),
-    );
-  } catch {
-    probeInstalled = false;
-  }
-
-  if (!probeInstalled) {
     if (!focused.isDestroyed()) runNativeEditCommand(focused, command, platform);
     return;
   }
@@ -213,24 +258,14 @@ async function dispatchAppEditKey(
     appFrame.detached ||
     (focused.focusedFrame ?? focused.mainFrame) !== appFrame
   ) {
-    if (!appFrame.detached) {
-      await appFrame.executeJavaScript(CLEANUP_KEY_PROBE_SCRIPT, false).catch(() => {});
-    }
-    return;
-  }
-
-  try {
-    focused.sendInputEvent({ type: "rawKeyDown", keyCode: shortcut.keyCode, modifiers });
-    focused.sendInputEvent({ type: "keyUp", keyCode: shortcut.keyCode, modifiers });
-  } catch {
-    await appFrame.executeJavaScript(CLEANUP_KEY_PROBE_SCRIPT, false).catch(() => {});
-    if (!focused.isDestroyed()) runNativeEditCommand(focused, command, platform);
     return;
   }
 
   let prevented = false;
   try {
-    prevented = Boolean(await appFrame.executeJavaScript(READ_KEY_PROBE_SCRIPT, false));
+    prevented = Boolean(
+      await appFrame.executeJavaScript(buildDispatchKeyScript(shortcut, isDarwin), true),
+    );
   } catch {
     prevented = false;
   }
@@ -268,6 +303,7 @@ export const runEditCommand = (
   options?: RunEditCommandOptions,
 ) =>
   Effect.suspend(() => {
+    ensureAppEditKeyTracking();
     const focused = Electron.webContents.getFocusedWebContents();
     const host = strandedHost(focused);
     if (host) {
@@ -286,7 +322,10 @@ export const runEditCommand = (
       }).pipe(Effect.asVoid);
     }
 
-    if (options?.triggeredByAccelerator !== true && isAppKeyEditCommand(command)) {
+    if (
+      isAppKeyEditCommand(command) &&
+      !isRealKeyAccelerator(focused, command, platform, options)
+    ) {
       const appFrame = focusedAppFrame(focused);
       if (focused && appFrame) {
         return Effect.tryPromise({

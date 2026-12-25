@@ -1,3 +1,4 @@
+import * as NodeEvents from "node:events";
 import * as NodeVM from "node:vm";
 
 import { assert, it } from "@effect/vitest";
@@ -8,8 +9,9 @@ import { beforeEach, vi } from "vite-plus/test";
 import { runEditCommand, trackEditTarget } from "./EditTarget.ts";
 
 vi.mock("electron", () => ({
+  app: { on: vi.fn() },
   BrowserWindow: { fromWebContents: vi.fn(() => null) },
-  webContents: { getFocusedWebContents: vi.fn() },
+  webContents: { getAllWebContents: vi.fn(() => []), getFocusedWebContents: vi.fn() },
   Menu: { sendActionToFirstResponder: vi.fn() },
 }));
 
@@ -17,42 +19,91 @@ beforeEach(() => {
   vi.clearAllMocks();
 });
 
-function makeAppFrameWindow(onKeyDown: (event: Event & Record<string, unknown>) => void) {
-  const target = new EventTarget();
-  const win = Object.assign(target, {
-    setTimeout,
-    clearTimeout,
-    queueMicrotask,
-    Symbol,
-    Promise,
-    Boolean,
-  }) as unknown as Record<string, unknown> & EventTarget;
-  win["window"] = win;
-  const context = NodeVM.createContext(win);
-  target.addEventListener("keydown", (event) => {
-    onKeyDown(event as Event & Record<string, unknown>);
+interface FakeKeyboardEvent extends Event {
+  readonly key: string;
+  readonly code: string;
+  readonly keyCode: number;
+  readonly which: number;
+  readonly metaKey: boolean;
+  readonly ctrlKey: boolean;
+  readonly shiftKey: boolean;
+  readonly altKey: boolean;
+}
+
+function makeAppFrameWindow(onKeyDown: (event: FakeKeyboardEvent) => void) {
+  const activeElement = new EventTarget();
+  const seenEvents: Array<{
+    type: string;
+    key: string;
+    code: string;
+    metaKey: boolean;
+    ctrlKey: boolean;
+    shiftKey: boolean;
+  }> = [];
+
+  class FakeKeyboardEventCtor extends Event {
+    readonly key: string;
+    readonly code: string;
+    readonly keyCode: number;
+    readonly which: number;
+    readonly metaKey: boolean;
+    readonly ctrlKey: boolean;
+    readonly shiftKey: boolean;
+    readonly altKey: boolean;
+    constructor(type: string, init: Record<string, unknown> = {}) {
+      super(type, {
+        bubbles: Boolean(init["bubbles"]),
+        cancelable: Boolean(init["cancelable"]),
+        composed: Boolean(init["composed"]),
+      });
+      this.key = String(init["key"] ?? "");
+      this.code = String(init["code"] ?? "");
+      this.keyCode = Number(init["keyCode"] ?? 0);
+      this.which = Number(init["which"] ?? 0);
+      this.metaKey = Boolean(init["metaKey"]);
+      this.ctrlKey = Boolean(init["ctrlKey"]);
+      this.shiftKey = Boolean(init["shiftKey"]);
+      this.altKey = Boolean(init["altKey"]);
+    }
+  }
+
+  activeElement.addEventListener("keydown", (event) => {
+    const keyEvent = event as FakeKeyboardEvent;
+    seenEvents.push({
+      type: keyEvent.type,
+      key: keyEvent.key,
+      code: keyEvent.code,
+      metaKey: keyEvent.metaKey,
+      ctrlKey: keyEvent.ctrlKey,
+      shiftKey: keyEvent.shiftKey,
+    });
+    onKeyDown(keyEvent);
+  });
+  activeElement.addEventListener("keyup", (event) => {
+    const keyEvent = event as FakeKeyboardEvent;
+    seenEvents.push({
+      type: keyEvent.type,
+      key: keyEvent.key,
+      code: keyEvent.code,
+      metaKey: keyEvent.metaKey,
+      ctrlKey: keyEvent.ctrlKey,
+      shiftKey: keyEvent.shiftKey,
+    });
   });
 
+  const win = {
+    document: { activeElement, body: activeElement },
+    KeyboardEvent: FakeKeyboardEventCtor,
+  } as Record<string, unknown>;
+  win["window"] = win;
+  const context = NodeVM.createContext(win);
+
   const executeJavaScript = vi.fn(async (script: string) => NodeVM.runInContext(script, context));
-  const frame = {
-    detached: false,
+  return {
+    frame: { detached: false, executeJavaScript },
     executeJavaScript,
+    seenEvents,
   };
-  const dispatchFromInput = (input: Electron.KeyboardInputEvent) => {
-    if (input.type !== "rawKeyDown") return;
-    const mods = new Set(input.modifiers ?? []);
-    const key = mods.has("shift") ? input.keyCode.toUpperCase() : input.keyCode.toLowerCase();
-    const event = Object.assign(new Event("keydown", { cancelable: true }), {
-      key,
-      code: `Key${input.keyCode.toUpperCase()}`,
-      metaKey: mods.has("meta"),
-      ctrlKey: mods.has("control"),
-      shiftKey: mods.has("shift"),
-      altKey: mods.has("alt"),
-    });
-    target.dispatchEvent(event);
-  };
-  return { frame, executeJavaScript, dispatchFromInput };
 }
 
 it.effect(
@@ -74,7 +125,8 @@ it.effect(
       vi.mocked(Electron.webContents.getFocusedWebContents).mockReturnValue(
         guest as unknown as Electron.WebContents,
       );
-      host.on.mock.calls[0]![1]({}, { type: "mouseDown" });
+      const mouseCall = host.on.mock.calls.find(([event]) => event === "before-mouse-event");
+      mouseCall![1]({}, { type: "mouseDown" });
       yield* runEditCommand("paste", "darwin");
       assert.equal(host.paste.mock.calls.length, 1);
       assert.equal(guest.paste.mock.calls.length, 0);
@@ -87,10 +139,9 @@ it.effect(
 );
 
 it.effect(
-  "keeps native behaviour for dialogs, chat, and Desktop text fields without sending keys",
+  "keeps native behaviour for dialogs, chat, and Desktop text fields without dispatching app keys",
   () =>
     Effect.gen(function* () {
-      // Native macOS dialog: no focused WebContents.
       vi.mocked(Electron.webContents.getFocusedWebContents).mockReturnValue(null);
       yield* runEditCommand("undo", "darwin");
       yield* runEditCommand("redo", "darwin");
@@ -103,14 +154,12 @@ it.effect(
 
       vi.clearAllMocks();
 
-      // Host mainFrame (chat composer or Desktop text field).
       const mainFrame = { detached: false, executeJavaScript: vi.fn() };
       const host = {
         mainFrame,
         focusedFrame: mainFrame,
         isDestroyed: () => false,
         getType: () => "window",
-        sendInputEvent: vi.fn(),
         undo: vi.fn(),
         redo: vi.fn(),
         selectAll: vi.fn(),
@@ -122,7 +171,6 @@ it.effect(
       yield* runEditCommand("undo", "darwin");
       yield* runEditCommand("redo", "darwin");
       yield* runEditCommand("selectAll", "darwin");
-      assert.equal(host.sendInputEvent.mock.calls.length, 0);
       assert.equal(mainFrame.executeJavaScript.mock.calls.length, 0);
       assert.deepEqual(vi.mocked(Electron.Menu.sendActionToFirstResponder).mock.calls, [
         ["undo:"],
@@ -131,52 +179,79 @@ it.effect(
       ]);
 
       yield* runEditCommand("undo", "linux");
-      assert.equal(host.sendInputEvent.mock.calls.length, 0);
       assert.equal(host.undo.mock.calls.length, 1);
     }),
 );
 
 it.effect.each([
-  { command: "undo" as const, platform: "darwin", keyCode: "z", modifiers: ["meta"] as const },
+  {
+    command: "undo" as const,
+    platform: "darwin",
+    key: "z",
+    code: "KeyZ",
+    metaKey: true,
+    ctrlKey: false,
+    shiftKey: false,
+  },
   {
     command: "redo" as const,
     platform: "darwin",
-    keyCode: "z",
-    modifiers: ["meta", "shift"] as const,
+    key: "z",
+    code: "KeyZ",
+    metaKey: true,
+    ctrlKey: false,
+    shiftKey: true,
   },
-  { command: "selectAll" as const, platform: "darwin", keyCode: "a", modifiers: ["meta"] as const },
-  { command: "undo" as const, platform: "linux", keyCode: "z", modifiers: ["control"] as const },
+  {
+    command: "selectAll" as const,
+    platform: "darwin",
+    key: "a",
+    code: "KeyA",
+    metaKey: true,
+    ctrlKey: false,
+    shiftKey: false,
+  },
+  {
+    command: "undo" as const,
+    platform: "linux",
+    key: "z",
+    code: "KeyZ",
+    metaKey: false,
+    ctrlKey: true,
+    shiftKey: false,
+  },
   {
     command: "redo" as const,
     platform: "linux",
-    keyCode: "z",
-    modifiers: ["control", "shift"] as const,
+    key: "Z",
+    code: "KeyZ",
+    metaKey: false,
+    ctrlKey: true,
+    shiftKey: true,
   },
   {
     command: "selectAll" as const,
     platform: "win32",
-    keyCode: "a",
-    modifiers: ["control"] as const,
+    key: "a",
+    code: "KeyA",
+    metaKey: false,
+    ctrlKey: true,
+    shiftKey: false,
   },
 ])(
   "delivers $command once to a canvas app on $platform without running native fallback",
-  ({ command, platform, keyCode, modifiers }) =>
+  ({ command, platform, key, code, metaKey, ctrlKey, shiftKey }) =>
     Effect.gen(function* () {
       let canvasSteps = 0;
       const app = makeAppFrameWindow((event) => {
         canvasSteps += 1;
         event.preventDefault();
       });
-      const mainFrame = {};
-      const sendInputEvent = vi.fn((input: Electron.KeyboardInputEvent) =>
-        app.dispatchFromInput(input),
-      );
       const host = {
-        mainFrame,
+        mainFrame: {},
         focusedFrame: app.frame,
         isDestroyed: () => false,
         getType: () => "window",
-        sendInputEvent,
         undo: vi.fn(),
         redo: vi.fn(),
         selectAll: vi.fn(),
@@ -188,9 +263,9 @@ it.effect.each([
       yield* runEditCommand(command, platform);
 
       assert.equal(canvasSteps, 1);
-      assert.deepEqual(sendInputEvent.mock.calls, [
-        [{ type: "rawKeyDown", keyCode, modifiers: [...modifiers] }],
-        [{ type: "keyUp", keyCode, modifiers: [...modifiers] }],
+      assert.deepEqual(app.seenEvents, [
+        { type: "keydown", key, code, metaKey, ctrlKey, shiftKey },
+        { type: "keyup", key, code, metaKey, ctrlKey, shiftKey },
       ]);
       assert.equal(vi.mocked(Electron.Menu.sendActionToFirstResponder).mock.calls.length, 0);
       assert.equal(host[command].mock.calls.length, 0);
@@ -208,19 +283,13 @@ it.effect.each([
     Effect.gen(function* () {
       let sawKeydown = 0;
       const app = makeAppFrameWindow(() => {
-        // An ordinary <input> inside the app does not preventDefault() the shortcut keydown.
         sawKeydown += 1;
       });
-      const mainFrame = {};
-      const sendInputEvent = vi.fn((input: Electron.KeyboardInputEvent) =>
-        app.dispatchFromInput(input),
-      );
       const host = {
-        mainFrame,
+        mainFrame: {},
         focusedFrame: app.frame,
         isDestroyed: () => false,
         getType: () => "window",
-        sendInputEvent,
         undo: vi.fn(),
         redo: vi.fn(),
         selectAll: vi.fn(),
@@ -244,45 +313,79 @@ it.effect.each([
     }),
 );
 
-it.effect("never sends a synthetic key when triggered by a real keyboard accelerator", () =>
-  Effect.gen(function* () {
-    const app = makeAppFrameWindow((event) => event.preventDefault());
-    const mainFrame = {};
-    const host = {
-      mainFrame,
-      focusedFrame: app.frame,
-      isDestroyed: () => false,
-      getType: () => "window",
-      sendInputEvent: vi.fn(),
-    };
-    vi.mocked(Electron.webContents.getFocusedWebContents).mockReturnValue(
-      host as unknown as Electron.WebContents,
-    );
+it.effect(
+  "distinguishes keyboard menu Return and AXPress from real Cmd+Z using before-input-event",
+  () =>
+    Effect.gen(function* () {
+      let canvasSteps = 0;
+      const app = makeAppFrameWindow((event) => {
+        canvasSteps += 1;
+        event.preventDefault();
+      });
+      const host = Object.assign(new NodeEvents.EventEmitter(), {
+        mainFrame: {},
+        focusedFrame: app.frame,
+        isDestroyed: () => false,
+        getType: () => "window",
+      });
+      const contents = host as unknown as Electron.WebContents;
+      trackEditTarget(contents, contents);
+      vi.mocked(Electron.webContents.getFocusedWebContents).mockReturnValue(contents);
 
-    yield* runEditCommand("undo", "darwin", { triggeredByAccelerator: true });
-    yield* runEditCommand("redo", "darwin", { triggeredByAccelerator: true });
-    yield* runEditCommand("selectAll", "darwin", { triggeredByAccelerator: true });
+      // macOS keyboard menu Return / VoiceOver AXPress reports triggeredByAccelerator=true
+      // without a matching before-input-event -> must still dispatch to the canvas app.
+      yield* runEditCommand("undo", "darwin", { triggeredByAccelerator: true });
+      assert.equal(canvasSteps, 1);
+      assert.equal(vi.mocked(Electron.Menu.sendActionToFirstResponder).mock.calls.length, 0);
 
-    assert.equal(host.sendInputEvent.mock.calls.length, 0);
-    assert.equal(app.executeJavaScript.mock.calls.length, 0);
-    assert.deepEqual(vi.mocked(Electron.Menu.sendActionToFirstResponder).mock.calls, [
-      ["undo:"],
-      ["redo:"],
-      ["selectAll:"],
-    ]);
-  }),
+      // Real Cmd+Z fires before-input-event first, then menu accelerator on unhandled -> must NOT
+      // dispatch a second synthetic keydown; runs native fallback once and consumes the record.
+      host.emit(
+        "before-input-event",
+        {},
+        {
+          type: "keyDown",
+          key: "z",
+          code: "KeyZ",
+          meta: true,
+          control: false,
+          shift: false,
+          alt: false,
+          isComposing: false,
+        },
+      );
+      yield* runEditCommand("undo", "darwin", { triggeredByAccelerator: true });
+      assert.equal(canvasSteps, 1);
+      assert.deepEqual(vi.mocked(Electron.Menu.sendActionToFirstResponder).mock.calls, [["undo:"]]);
+
+      // A mouse click right after a real Cmd+Z still dispatches to the app.
+      host.emit(
+        "before-input-event",
+        {},
+        {
+          type: "keyDown",
+          key: "z",
+          code: "KeyZ",
+          meta: true,
+          control: false,
+          shift: false,
+          alt: false,
+          isComposing: false,
+        },
+      );
+      yield* runEditCommand("undo", "darwin", { triggeredByAccelerator: false });
+      assert.equal(canvasSteps, 2);
+    }),
 );
 
 it.effect("leaves Cut, Copy, and Paste unchanged even when an app frame has focus", () =>
   Effect.gen(function* () {
     const app = makeAppFrameWindow((event) => event.preventDefault());
-    const mainFrame = {};
     const host = {
-      mainFrame,
+      mainFrame: {},
       focusedFrame: app.frame,
       isDestroyed: () => false,
       getType: () => "window",
-      sendInputEvent: vi.fn(),
     };
     vi.mocked(Electron.webContents.getFocusedWebContents).mockReturnValue(
       host as unknown as Electron.WebContents,
@@ -292,7 +395,6 @@ it.effect("leaves Cut, Copy, and Paste unchanged even when an app frame has focu
     yield* runEditCommand("copy", "darwin");
     yield* runEditCommand("paste", "darwin");
 
-    assert.equal(host.sendInputEvent.mock.calls.length, 0);
     assert.equal(app.executeJavaScript.mock.calls.length, 0);
     assert.deepEqual(vi.mocked(Electron.Menu.sendActionToFirstResponder).mock.calls, [
       ["cut:"],
@@ -302,7 +404,7 @@ it.effect("leaves Cut, Copy, and Paste unchanged even when an app frame has focu
   }),
 );
 
-it.effect("supports <webview> and WebContentsView apps and serializes rapid clicks", () =>
+it.effect("supports <webview> apps and serializes rapid clicks", () =>
   Effect.gen(function* () {
     let canvasSteps = 0;
     const app = makeAppFrameWindow((event) => {
@@ -315,17 +417,21 @@ it.effect("supports <webview> and WebContentsView apps and serializes rapid clic
       focusedFrame: app.frame,
       isDestroyed: () => false,
       getType: () => "webview",
-      sendInputEvent: vi.fn((input: Electron.KeyboardInputEvent) => app.dispatchFromInput(input)),
     };
     vi.mocked(Electron.webContents.getFocusedWebContents).mockReturnValue(
       guest as unknown as Electron.WebContents,
     );
 
-    yield* Effect.all([runEditCommand("undo", "darwin"), runEditCommand("undo", "darwin")], {
-      concurrency: "unbounded",
-    });
+    yield* Effect.all(
+      [
+        runEditCommand("undo", "darwin"),
+        runEditCommand("undo", "darwin"),
+        runEditCommand("undo", "darwin"),
+      ],
+      { concurrency: "unbounded" },
+    );
 
-    assert.equal(canvasSteps, 2);
+    assert.equal(canvasSteps, 3);
     assert.equal(vi.mocked(Electron.Menu.sendActionToFirstResponder).mock.calls.length, 0);
   }),
 );
@@ -343,7 +449,6 @@ it.effect("falls back to native once if an app frame rejects script execution", 
       focusedFrame: sandboxedFrame,
       isDestroyed: () => false,
       getType: () => "window",
-      sendInputEvent: vi.fn(),
     };
     vi.mocked(Electron.webContents.getFocusedWebContents).mockReturnValue(
       host as unknown as Electron.WebContents,
@@ -351,7 +456,6 @@ it.effect("falls back to native once if an app frame rejects script execution", 
 
     yield* runEditCommand("undo", "darwin");
 
-    assert.equal(host.sendInputEvent.mock.calls.length, 0);
     assert.deepEqual(vi.mocked(Electron.Menu.sendActionToFirstResponder).mock.calls, [["undo:"]]);
   }),
 );
