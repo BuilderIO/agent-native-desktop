@@ -388,53 +388,97 @@ it("reopens for a reviewed change that is still pending after the confirmation",
   }
 });
 
-it.each([true, undefined])(
-  "keeps the live PhotoCraft document when Reopen gets dirty=%s",
-  async (dirty) => {
-    using _environment = installFakeEnvironment([], { providers: [], acceptCommands: true });
-    const url = URL.createObjectURL(new Blob(["<body>Unsaved work</body>"], { type: "text/html" }));
-    try {
-      const { app } = await mount();
-      await using _app = app;
-      await acquire({ ...photo, url: "about:blank" }, "open");
-      const live = liveTab("photocraft");
-      await using screen = await render(
-        <>
-          {notice(reviewed(true))}
-          <iframe
-            sandbox="allow-same-origin"
-            title="PhotoCraft"
-            data-editor-id="photocraft"
-            src={url}
-          />
-        </>,
-      );
-      const frame = screen.container.querySelector("iframe")!;
-      await vi.waitFor(() => expect(frame.contentDocument?.body.textContent).toBe("Unsaved work"));
-      const original = frame.contentDocument;
-      frame.dataset.unsavedChanges = "false";
-      const probe = vi.spyOn(frame.contentWindow!, "postMessage").mockImplementation((message) => {
-        if (dirty !== undefined)
-          window.dispatchEvent(
-            new MessageEvent("message", {
-              source: frame.contentWindow,
-              origin: location.origin,
-              data: { ...message, dirty },
-            }),
-          );
-      });
-      await screen.getByRole("button", { name: "Reopen" }).click();
-      await vi.mocked(reopenEditor).mock.results.at(-1)?.value;
-      expect(probe).toHaveBeenCalledWith(
-        { channel: "photocraft:dirty", syncId: expect.any(Number) },
-        location.origin,
-      );
-      expect(liveTab("photocraft")).toBe(live);
-      expect(frame.contentDocument).toBe(original);
-      expect(readConfirmDialogState().status).toBe("idle");
-    } finally {
-      URL.revokeObjectURL(url);
-      cleanup("photocraft");
-    }
-  },
-);
+// PhotoCraft answers the host's `photocraft:dirty` probe: clean for its Home screen or a saved
+// file, dirty for an untitled drawing, and no answer at all when it cannot say.
+async function withReopenClicked(
+  dirty: boolean | undefined,
+  check: (run: {
+    live: ReturnType<typeof liveTab>;
+    probe: { mock: { calls: unknown[][] } };
+    frame: HTMLIFrameElement;
+    settle: () => Promise<unknown>;
+  }) => Promise<void>,
+) {
+  using _environment = installFakeEnvironment([], { providers: [], acceptCommands: true });
+  const url = URL.createObjectURL(new Blob(["<body>Unsaved work</body>"], { type: "text/html" }));
+  try {
+    const { app } = await mount();
+    await using _app = app;
+    await acquire({ ...photo, url: "about:blank" }, "open");
+    const live = liveTab("photocraft");
+    await using screen = await render(
+      <>
+        {notice(reviewed(true))}
+        <iframe
+          sandbox="allow-same-origin"
+          title="PhotoCraft"
+          data-editor-id="photocraft"
+          src={url}
+        />
+      </>,
+    );
+    const frame = screen.container.querySelector("iframe")!;
+    await vi.waitFor(() => expect(frame.contentDocument?.body.textContent).toBe("Unsaved work"));
+    const probe = vi.spyOn(frame.contentWindow!, "postMessage").mockImplementation((message) => {
+      if (dirty !== undefined)
+        window.dispatchEvent(
+          new MessageEvent("message", {
+            source: frame.contentWindow,
+            origin: location.origin,
+            data: { ...message, dirty },
+          }),
+        );
+    });
+    await screen.getByRole("button", { name: "Reopen" }).click();
+    await check({
+      live,
+      probe,
+      frame,
+      settle: async () => vi.mocked(reopenEditor).mock.results.at(-1)?.value,
+    });
+  } finally {
+    URL.revokeObjectURL(url);
+    cleanup("photocraft");
+  }
+}
+
+it.each([
+  ["a clean Home screen", false],
+  ["a saved file", false],
+])("reopens PhotoCraft with one click and no prompt for %s", async (_, dirty) => {
+  await withReopenClicked(dirty, async ({ live, probe, settle }) => {
+    await settle();
+    expect(probe).toHaveBeenCalledWith(
+      { channel: "photocraft:dirty", syncId: expect.any(Number) },
+      location.origin,
+    );
+    expect(readConfirmDialogState().status).toBe("idle");
+    await vi.waitFor(() => expect(liveTab("photocraft")).toBeDefined());
+    expect(liveTab("photocraft")).not.toBe(live);
+  });
+});
+
+it.each([
+  ["an untitled drawing", true],
+  ["a probe PhotoCraft does not answer", undefined],
+])("asks before reopening PhotoCraft with %s, and Cancel keeps it", async (_, dirty) => {
+  await withReopenClicked(dirty, async ({ live, frame, settle }) => {
+    const original = frame.contentDocument;
+    await vi.waitFor(() => expect(readConfirmDialogState().status).toBe("confirming"));
+    await userEvent.keyboard("{Escape}");
+    await settle();
+    await act(async () => completeConfirmDialogClose());
+    expect(liveTab("photocraft")).toBe(live);
+    expect(frame.contentDocument).toBe(original);
+    expect(readConfirmDialogState().status).toBe("idle");
+  });
+});
+
+it("reopens PhotoCraft with unsaved work once the user confirms", async () => {
+  await withReopenClicked(true, async ({ live, settle }) => {
+    await answer(true);
+    await settle();
+    await vi.waitFor(() => expect(liveTab("photocraft")).toBeDefined());
+    expect(liveTab("photocraft")).not.toBe(live);
+  });
+});
