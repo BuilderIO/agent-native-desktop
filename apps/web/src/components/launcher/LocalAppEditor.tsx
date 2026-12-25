@@ -1,6 +1,10 @@
 import { AppOptionsMenu } from "./AppOptionsMenu";
 import { AppPublishing, AppListingPane } from "./CommunityApps";
-import { registerAppCaptureTarget } from "@agent-native/shell";
+import {
+  cancelGuestFrameFocus,
+  fulfillGuestFrameFocus,
+  registerAppCaptureTarget,
+} from "@agent-native/shell";
 import { threadRuntimeIsActive } from "@t3tools/client-runtime/state/shell";
 import { useRouter } from "@tanstack/react-router";
 import { T, useGT } from "gt-react";
@@ -784,6 +788,18 @@ export function LocalAppEditor({
       getElement: () => frameRef.current,
     });
   }, [visible, app.id, app.name, activeUrl, activeCoi, revision, emptyReason, viewingListing]);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- fulfill one-shot user focus requests when this local app frame shows.
+  useLayoutEffect(() => {
+    const target = frameRef.current;
+    if (!visible || viewingListing || !activeUrl || activeCoi) {
+      if (target) cancelGuestFrameFocus(target);
+      return;
+    }
+    fulfillGuestFrameFocus(app.id, target, "visible");
+    return () => {
+      if (target) cancelGuestFrameFocus(target);
+    };
+  }, [app.id, visible, viewingListing, activeUrl, activeCoi]);
 
   function bindChat(node: HTMLDivElement | null) {
     if (!node) return;
@@ -1021,7 +1037,10 @@ export function LocalAppEditor({
               }
               referrerPolicy="no-referrer"
               src={activeUrl}
-              onLoad={staged ? revealPreview : undefined}
+              onLoad={(event) => {
+                if (staged) revealPreview();
+                fulfillGuestFrameFocus(app.id, event.currentTarget, "load");
+              }}
             />
           )
         ) : (

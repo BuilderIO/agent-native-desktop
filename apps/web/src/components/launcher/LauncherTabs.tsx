@@ -23,9 +23,11 @@ import { WindowModeMenu } from "./WindowModeMenu";
 import { hasT3Shortcut } from "./sourceClient";
 import {
   closeWorkspaceAppTab,
+  fulfillGuestFrameFocus,
   hideWorkspaceApp,
   openWorkspaceApp,
   reportWorkspaceAppError,
+  requestGuestFrameFocus,
   shellAppKey,
   useWorkspaceAppMode,
   type ShellAppEntry,
@@ -171,7 +173,8 @@ export function LauncherTabs({
     current && !isLocalApp(current) && library.installed[current.id] ? current : null;
   const drawer = panel === "mods";
   const toggleChat = useEditorChat(current?.id, activeDocument);
-  function switchTo(app: ArtcraftApp | ShellAppEntry) {
+  function switchTo(app: ArtcraftApp | ShellAppEntry, focus = true) {
+    if (focus && !("appId" in app)) requestGuestFrameFocus(app.id);
     setPickerOpen(false);
     if (owner && owned && !styleWorkspace) {
       const key = tabKey(app);
@@ -239,10 +242,10 @@ export function LauncherTabs({
   }
 
   type Action = "new-tab" | "new-file" | "duplicate" | "close" | "others" | "right" | "all";
-  async function closeTab({ app, doc }: Tab, confirmed = false) {
+  async function closeTab({ app, doc }: Tab, confirmed = false, focus = true) {
     if (!doc) return close(app, confirmed);
-    if (selectedKey !== "figcraft") switchTo(app);
-    figcraft?.send({ action: "close", id: doc.id });
+    if (selectedKey !== "figcraft") switchTo(app, focus);
+    figcraft?.send({ action: "close", id: doc.id, focus });
   }
   async function showMenu(event: React.MouseEvent, target: Tab) {
     const api = readLocalApi();
@@ -294,17 +297,31 @@ export function LauncherTabs({
       ))
     )
       return;
+    const returnToTarget =
+      action === "others" ||
+      (action === "right" && closing.some((item) => item.app === current || item.app === selected));
+    if (returnToTarget && !("appId" in target.app)) requestGuestFrameFocus(target.app.id);
     for (const item of closing) {
-      if (owned || item.doc || "appId" in item.app) await closeTab(item, true);
+      if (owned || item.doc || "appId" in item.app) await closeTab(item, true, !returnToTarget);
       else closeEditor(item.app.id);
     }
-    if (
-      action === "others" ||
-      (action === "right" && closing.some((item) => item.app === current || item.app === selected))
-    ) {
-      if (selectedKey !== ("appId" in target.app ? shellAppKey(target.app) : target.app.id))
-        switchTo(target.app);
-      if (target.doc) figcraft?.send({ action: "switch", id: target.doc.id });
+    if (returnToTarget) {
+      const targetId = "appId" in target.app ? shellAppKey(target.app) : target.app.id;
+      if (
+        selectedKey !== targetId ||
+        closing.some((item) => Boolean(item.doc) && item.app !== target.app)
+      )
+        switchTo(target.app, false);
+      if (target.doc) figcraft?.send({ action: "switch", id: target.doc.id, focus: false });
+      if (!("appId" in target.app)) {
+        fulfillGuestFrameFocus(
+          target.app.id,
+          document.querySelector<HTMLIFrameElement>(
+            `iframe[data-launcher-app-frame][data-editor-id="${CSS.escape(target.app.id)}"]`,
+          ),
+          "visible",
+        );
+      }
     } else if (!owned && !index && closing.some((item) => !item.doc && item.app === current))
       void router.navigate({ to: "/", search: {} });
   }
@@ -325,8 +342,13 @@ export function LauncherTabs({
         onClick={() => {
           if (preparing) return;
           if (selectedKey !== id) switchTo(app);
-          else if (pickerOpen) setPickerOpen(false);
-          else if (drawer) toggleDrawer();
+          else if (pickerOpen) {
+            if (!workspace) requestGuestFrameFocus(app.id);
+            setPickerOpen(false);
+          } else if (drawer) {
+            if (!workspace) requestGuestFrameFocus(app.id);
+            toggleDrawer();
+          }
           if (doc) figcraft?.send({ action: "switch", id: doc.id });
         }}
         aria-label={doc ? name : undefined}

@@ -1,3 +1,4 @@
+import { requestGuestFrameFocus } from "@agent-native/shell/workspaceAppFocus";
 import type { AnyRouter } from "@tanstack/react-router";
 import { useComposerDraftStore } from "~/composerDraftStore";
 import { readThreadLayout } from "~/appChatStore";
@@ -82,7 +83,18 @@ export async function reopenEditor(
     }
     return;
   }
-  if (!(await confirmEditorReopen(id, name))) return;
+  if (!fromChat) requestGuestFrameFocus(id);
+  const skippedConfirm = id === "figcraft" && (await figcraftSaved());
+  if (!skippedConfirm) {
+    if (
+      !(await requestConfirmDialog(
+        m(msg`Reopen ${{ name }}? Save your work first. Unsaved changes may be lost.`),
+        { variant: "destructive" },
+      ))
+    )
+      return;
+    if (!fromChat) requestGuestFrameFocus(id);
+  }
   // While the dialog was open the change may have been undone or changed, or the tab closed or
   // reopened: what was confirmed no longer applies.
   const current = liveTab(id);

@@ -1,6 +1,7 @@
 import { useStoreGet } from "./storeGet";
 import { useRouter, type AnyRouter } from "@tanstack/react-router";
 import { startCatalogInstall } from "./installSession";
+import { requestGuestFrameFocus } from "@agent-native/shell";
 import type { ArtcraftApp } from "@agent-native/shell/artcraftCatalog";
 import { useGT } from "gt-react";
 import { AppGetProgress, viewAppInstall } from "./AppGetProgress";
@@ -38,7 +39,10 @@ export function AppGet({
   const moving = useRef(false);
   function start() {
     if (pending || moving.current) return;
-    if (installed) return void acquire(app, "storeOpen");
+    if (installed) {
+      requestGuestFrameFocus(app.id);
+      return void acquire(app, "storeOpen");
+    }
     // A quick Get from a collection keeps the scroll position for the next selection.
     // View progress opens the same setup surface as a Get from the listing.
     const setup =

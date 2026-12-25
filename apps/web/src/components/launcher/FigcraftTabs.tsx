@@ -1,4 +1,9 @@
-import { focusGuestFrame, registerAppCaptureTarget } from "@agent-native/shell";
+import {
+  cancelGuestFrameFocus,
+  fulfillGuestFrameFocus,
+  registerAppCaptureTarget,
+  requestGuestFrameFocus,
+} from "@agent-native/shell";
 import {
   activeEditor,
   closeEditor,
@@ -27,7 +32,10 @@ import { m } from "~/i18n/messages";
 import { toastManager } from "../ui/toast";
 
 export type FigcraftDocument = { id: number; name: string; dirty: boolean; active: boolean };
-type Command = { action: "new" } | { action: "switch" | "close" | "duplicate"; id: number };
+type Command =
+  | { action: "new" }
+  | { action: "switch" | "close"; id: number; focus?: boolean }
+  | { action: "duplicate"; id: number };
 let syncCount = 0;
 let sessionFlushCount = 0;
 
@@ -74,6 +82,7 @@ type FigcraftSession = {
   sync: () => Promise<boolean>;
 };
 const SYNC_TIMEOUT_MS = 400;
+const CLOSE_TIMEOUT_MS = 2_000;
 
 function readDocuments(value: unknown): FigcraftDocument[] | null {
   if (!Array.isArray(value)) return null;
@@ -103,13 +112,61 @@ export function connectFigcraft(
   publish: (session: FigcraftSession | null) => void,
   declined: () => void,
   onEmpty: () => void,
+  focus?: {
+    readonly request: () => void;
+    readonly fulfill: () => void;
+    readonly cancel: () => void;
+  },
 ) {
   const channel = "figcraft:tabs";
-  let closing = false;
+  let hasClosed = false;
+  let focusRequestedForClose = false;
+  const closingIds = new Map<number, ReturnType<typeof setTimeout>>();
+  function clearClose(id: number) {
+    const timer = closingIds.get(id);
+    if (timer !== undefined) clearTimeout(timer);
+    closingIds.delete(id);
+  }
+  function clearAllCloses() {
+    for (const timer of closingIds.values()) clearTimeout(timer);
+    closingIds.clear();
+  }
   function send(command: Command | { action: "sync"; syncId?: number } | { action: "off" }) {
-    if (command.action === "close") closing = true;
-    if (command.action === "switch" || command.action === "new") guest.focus();
-    guest.postMessage({ channel, ...command }, origin);
+    if (command.action === "close") {
+      hasClosed = true;
+      clearClose(command.id);
+      closingIds.set(
+        command.id,
+        setTimeout(() => {
+          closingIds.delete(command.id);
+          if (closingIds.size === 0 && focusRequestedForClose) {
+            focusRequestedForClose = false;
+            focus?.cancel();
+          }
+        }, CLOSE_TIMEOUT_MS),
+      );
+      if (command.focus !== false) {
+        focusRequestedForClose = true;
+        focus?.request();
+      }
+    }
+    if (
+      (command.action === "switch" && command.focus !== false) ||
+      command.action === "new" ||
+      command.action === "duplicate"
+    ) {
+      if (focus) {
+        focus.request();
+        focus.fulfill();
+      } else {
+        guest.focus();
+      }
+    }
+    const payload =
+      command.action === "switch" || command.action === "close"
+        ? { action: command.action, id: command.id }
+        : command;
+    guest.postMessage({ channel, ...payload }, origin);
   }
   // Only a reply that echoes this request's id answers it; an older read finishing late must not.
   const waiting = new Map<number, () => void>();
@@ -131,22 +188,52 @@ export function connectFigcraft(
   function receive(event: MessageEvent) {
     if (event.origin !== origin || event.source !== guest || event.data?.channel !== channel)
       return;
-    if (closing && event.data.closedLastDocument === true) {
-      closing = false;
+    if (hasClosed && event.data.closedLastDocument === true) {
+      hasClosed = false;
+      clearAllCloses();
+      if (focusRequestedForClose) {
+        focusRequestedForClose = false;
+        focus?.cancel();
+      }
       onEmpty();
       return;
     }
     const documents = readDocuments(event.data.documents);
+    if (!documents) {
+      clearAllCloses();
+      if (focusRequestedForClose) {
+        focusRequestedForClose = false;
+        focus?.cancel();
+      }
+    } else if (closingIds.size > 0) {
+      const remainingIds = new Set(documents.map((doc) => doc.id));
+      for (const id of closingIds.keys()) {
+        if (!remainingIds.has(id)) clearClose(id);
+      }
+      if (event.data.declined === true) {
+        const active = documents.find((doc) => doc.active);
+        if (active) clearClose(active.id);
+      }
+      if (closingIds.size === 0 && focusRequestedForClose) {
+        focusRequestedForClose = false;
+        focus?.fulfill();
+      }
+    }
     publish(documents ? { documents, send, sync } : null);
     if (documents && Number.isSafeInteger(event.data.syncId)) waiting.get(event.data.syncId)?.();
     if (documents && event.data.declined === true) {
-      guest.focus();
       declined();
     }
   }
   host.addEventListener("message", receive);
   send({ action: "sync" });
   return () => {
+    hasClosed = false;
+    clearAllCloses();
+    if (focusRequestedForClose) {
+      focusRequestedForClose = false;
+      focus?.cancel();
+    }
     host.removeEventListener("message", receive);
     send({ action: "off" });
     publish(null);
@@ -253,16 +340,19 @@ export function EditorFrame({
 }: FrameProps) {
   const container = useRef<HTMLDivElement>(null);
   const frame = useRef<HTMLIFrameElement>(null);
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Chromium keeps routing keys to a focused cross-origin frame even after its parent is hidden.
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Chromium keeps routing keys to a focused cross-origin frame even after its parent is hidden; fulfill one-shot user focus requests.
   useLayoutEffect(() => {
-    if (!visible) frame.current?.blur();
-  }, [visible]);
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- switching to this app hands the keyboard to its guest, which a hidden-then-shown frame does not take by itself.
-  useLayoutEffect(() => {
-    if (!visible) return;
-    const id = requestAnimationFrame(() => focusGuestFrame(document, frame.current));
-    return () => cancelAnimationFrame(id);
-  }, [visible]);
+    const target = frame.current;
+    if (!visible) {
+      if (target) cancelGuestFrameFocus(target);
+      target?.blur();
+      return;
+    }
+    fulfillGuestFrameFocus(editorId, target, "visible");
+    return () => {
+      if (target) cancelGuestFrameFocus(target);
+    };
+  }, [editorId, visible]);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a reload counts as loaded only once this frame paints it.
   useLayoutEffect(() => trackFramePaint(editorId), [editorId]);
   const [load, setLoad] = useState(0);
@@ -328,7 +418,7 @@ export function EditorFrame({
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- keyboard reload and Reopen must acknowledge only the edition they requested.
   useLayoutEffect(() => {
     const target = frame.current;
-    if (!target || editorId !== "photocraft") return;
+    if (editorId !== "photocraft" || !target) return;
     const capture = () => {
       reloading.current = pending;
     };
@@ -428,9 +518,16 @@ export function EditorFrame({
   }, [appearance, load, url]);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- bind the adapter to the loaded iframe and detach it without reloading the editor
   useLayoutEffect(() => {
-    const guest = frame.current?.contentWindow;
-    if (!load || !guest || !local || !unified) return;
-    return connectFigcraft(window, guest, origin, publish, declined, () => closeEditor(editorId));
+    const target = frame.current;
+    const guest = target?.contentWindow;
+    if (!load || !target || !guest || !local || !unified) return;
+    return connectFigcraft(window, guest, origin, publish, declined, () => closeEditor(editorId), {
+      request: () => requestGuestFrameFocus(target),
+      fulfill: () => {
+        fulfillGuestFrameFocus(editorId, target, "visible");
+      },
+      cancel: () => cancelGuestFrameFocus(target),
+    });
   }, [load, local, origin, unified, editorId]);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- flush FigCraft's IndexedDB session snapshot whenever the host flushes open editors before quit, close, or update.
   useLayoutEffect(() => {
@@ -528,6 +625,7 @@ export function EditorFrame({
                 window.location.protocol + "//photocraft.artcraft.invalid",
               );
             setLoad((n) => n + 1);
+            fulfillGuestFrameFocus(editorId, event.currentTarget, "load");
             // A reload counts as loaded once the guest shows content, not when its load event fires.
             const loaded = event.currentTarget;
             const requested = reloading.current;
