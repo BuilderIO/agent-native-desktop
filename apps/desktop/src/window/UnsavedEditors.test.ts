@@ -472,6 +472,7 @@ describe("shared quit settle, focus restore, and per-frame checks", () => {
     let saved = false;
     noteWindowInput(window as unknown as BrowserWindow, key(), "darwin");
     // App schedules a 500 ms debounced save on typing.
+    // oxlint-disable-next-line effecttsgo/global-timers -- Simulates a debounced app save under fake timers.
     setTimeout(() => {
       saved = true;
     }, 500);
@@ -511,6 +512,7 @@ describe("shared quit settle, focus restore, and per-frame checks", () => {
       focus: vi.fn(),
       executeJavaScript: vi.fn((script: string) => {
         if (script.includes("active.blur")) {
+          // oxlint-disable-next-line effecttsgo/global-timers -- Simulates a blur-triggered app save under fake timers.
           setTimeout(() => {
             savedOnBlur = true;
           }, 500);
