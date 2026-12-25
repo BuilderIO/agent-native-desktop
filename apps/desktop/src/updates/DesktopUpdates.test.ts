@@ -1042,8 +1042,9 @@ describe("DesktopUpdates", () => {
 
       const updateSafetyLayer = DesktopUpdateSafety.layer.pipe(
         Layer.provide(
-          Layer.mock(DesktopLocalEnvironmentAuth.DesktopLocalEnvironmentAuth, {
+          Layer.succeed(DesktopLocalEnvironmentAuth.DesktopLocalEnvironmentAuth, {
             getBearerTokenFor: () => Effect.succeed("fixture-token"),
+            getBearerToken: Effect.succeed("fixture-token"),
           }),
         ),
         Layer.provide(NodeHttpClient.layerUndici),

@@ -3472,6 +3472,16 @@ describe("clips popover camera preview and dismiss teardown", () => {
 
   it("ends hung-window protection after 30 minutes of awake time and pauses the clock during sleep", async () => {
     vi.useFakeTimers();
+    let now = 1_700_000_000_000;
+    vi.setSystemTime(now);
+    const advanceAwake = async (ms: number) => {
+      now += ms;
+      await vi.advanceTimersByTimeAsync(ms);
+    };
+    const simulateSleep = (ms: number) => {
+      now += ms;
+      vi.setSystemTime(now);
+    };
     try {
       const power = new NodeEvents.EventEmitter();
       await using f = await fixture(false, undefined, undefined, undefined, undefined, {
@@ -3483,21 +3493,21 @@ describe("clips popover camera preview and dismiss teardown", () => {
       expect(recordingWorkActive()).toBe(true);
 
       // 20 minutes awake: still protected.
-      await vi.advanceTimersByTimeAsync(20 * 60_000);
+      await advanceAwake(20 * 60_000);
       expect(recordingWorkActive()).toBe(true);
 
       // 2 hours asleep: OS sleep advances wall clock without firing JS timers, and does not count as awake time.
       power.emit("suspend");
-      vi.setSystemTime(Date.now() + 120 * 60_000);
+      simulateSleep(120 * 60_000);
       power.emit("resume");
       expect(recordingWorkActive()).toBe(true);
 
       // 9 more minutes awake (29 min total awake): still protected.
-      await vi.advanceTimersByTimeAsync(9 * 60_000);
+      await advanceAwake(9 * 60_000);
       expect(recordingWorkActive()).toBe(true);
 
       // Crossing 30 minutes of awake silence drops hung-window protection.
-      await vi.advanceTimersByTimeAsync(2 * 60_000);
+      await advanceAwake(2 * 60_000);
       expect(recordingWorkActive()).toBe(false);
 
       // If "resume" never arrives after waking, the post-wake timer restarts the awake clock cleanly.
@@ -3506,11 +3516,11 @@ describe("clips popover camera preview and dismiss teardown", () => {
       await f.invoke(0, "recording", { camera: false });
       expect(recordingWorkActive()).toBe(true);
       power.emit("suspend");
-      vi.setSystemTime(Date.now() + 120 * 60_000);
+      simulateSleep(120 * 60_000);
       // No resume event: first wake-check tick (60 s awake) unfreezes without counting sleep time.
-      await vi.advanceTimersByTimeAsync(60_000);
+      await advanceAwake(60_000);
       expect(recordingWorkActive()).toBe(true);
-      await vi.advanceTimersByTimeAsync(31 * 60_000);
+      await advanceAwake(31 * 60_000);
       expect(recordingWorkActive()).toBe(false);
 
       // Countdown and finishing obey the same 30-minute awake bound if the popover hangs.
@@ -3518,7 +3528,7 @@ describe("clips popover camera preview and dismiss teardown", () => {
       await f.invoke(0, "prepare");
       const countdown = f.invoke(0, "countdown");
       expect(recordingWorkActive()).toBe(true);
-      await vi.advanceTimersByTimeAsync(31 * 60_000);
+      await advanceAwake(31 * 60_000);
       expect(recordingWorkActive()).toBe(false);
       await f.invoke(0, "control", { action: "cancel-countdown" });
       await expect(countdown).resolves.toBe(false);
