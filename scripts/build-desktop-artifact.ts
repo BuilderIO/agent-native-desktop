@@ -1987,8 +1987,10 @@ export const runCommand = Effect.fn("runCommand")(function* (
         output,
       );
     // macOS can briefly hold the finished DMG open while it is unmounted. The signing log in the
-    // same output always mentions certificates, so this exact error skips the check above.
+    // same output always mentions certificates, so this exact error skips the check above, unless
+    // electron-builder reports several failures at once ("Error #1 ----").
     const dmgBusy =
+      !/Error #\d+ -{10}/.test(output) &&
       /DMGError: Unable to detach device cleanly: hdiutil: couldn't eject "[^"\n]+" - Resource busy/.test(
         output,
       );

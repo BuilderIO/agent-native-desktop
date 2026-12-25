@@ -386,6 +386,7 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
     "action refused\nRequestError: read ECONNRESET",
     "permission denied\nRequestError: read ECONNRESET",
     'hdiutil: couldn\'t eject "disk24" - Permission denied',
+    `Cannot cleanup: \n\nError #1 ${"-".repeat(80)}\nDMGError: Unable to detach device cleanly: hdiutil: couldn't eject "disk24" - Resource busy\n\nError #2 ${"-".repeat(80)}\nZIP: permission denied`,
   ])("does not retry permanent packaging failure %s", (diagnostic) =>
     Effect.gen(function* () {
       let attempts = 0;
