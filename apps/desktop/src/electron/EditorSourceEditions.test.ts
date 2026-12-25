@@ -179,7 +179,12 @@ async function createTestHarness(basePath: string, earlierFooter = "Default") {
   let currentSource = upstreamDir;
   let currentRev = rev1;
   let currentVersion = "0.20.0";
-  const additions = [{ name: "Title", description: "Change title", sha256: extra }];
+  const additions: Array<{
+    name: string;
+    description: string;
+    sha256: string;
+    previousPatchIds?: readonly string[];
+  }> = [{ name: "Title", description: "Change title", sha256: extra }];
   const resolveSpec = (id: string): EditorSourceSpec | undefined =>
     id === "figcraft"
       ? {
@@ -224,9 +229,20 @@ async function createTestHarness(basePath: string, earlierFooter = "Default") {
     buildCommand,
     reviewedFile,
     earlierPatch,
-    async add(name: string, patch: string) {
+    async add(name: string, patch: string, previousPatches: readonly string[] = []) {
       const sha256 = NodeCrypto.hash("sha256", patch);
-      additions.push({ name, description: name, sha256 });
+      const previousPatchIds: string[] = [];
+      for (const prev of previousPatches) {
+        const prevSha = NodeCrypto.hash("sha256", prev);
+        previousPatchIds.push(prevSha);
+        await NodeFSP.writeFile(NodePath.join(patchesDir, "reviewed", prevSha + ".patch"), prev);
+      }
+      additions.push({
+        name,
+        description: name,
+        sha256,
+        ...(previousPatchIds.length > 0 ? { previousPatchIds } : {}),
+      });
       await NodeFSP.writeFile(NodePath.join(patchesDir, "reviewed", sha256 + ".patch"), patch);
       return sha256;
     },
@@ -3383,6 +3399,53 @@ it("offers an installed earlier reviewed version an Update that replaces it in p
   const bundle = await NodeFSP.readFile(NodePath.join(dist.dir, "figcraft-web.js"), "utf8");
   expect(bundle).toContain("Custom V1");
   expect(bundle).not.toContain("Custom V0");
+});
+
+it("offers an installed earlier additional reviewed mod an Update that replaces it in place", async () => {
+  await using tmp = await NodeFSP.mkdtempDisposable(
+    NodePath.join(NodeOS.tmpdir(), "additional-reviewed-update-"),
+  );
+  const fixture = await createTestHarness(tmp.path);
+  const v0Patch = [
+    "diff --git a/apps/figcraft-web/src/web.rs b/apps/figcraft-web/src/web.rs",
+    "--- a/apps/figcraft-web/src/web.rs",
+    "+++ b/apps/figcraft-web/src/web.rs",
+    "@@ -1 +1 @@",
+    '-pub const TITLE: &str = "Stock";',
+    '+pub const TITLE: &str = "Extra V0";',
+    "",
+  ].join("\n");
+  const v1Patch = v0Patch.replace("Extra V0", "Extra V1");
+  const v1Sha = await fixture.add("Extra mod", v1Patch, [v0Patch]);
+  const mgr = fixture.makeManager();
+  const id = "figcraft";
+  const newId = id + ":" + v1Sha;
+  await mgr.ensureReviewed(id, async () => true);
+  await mgr.prepare(id);
+  const signal = new AbortController().signal;
+  await mgr.applyReviewed(id, {
+    operation: "install",
+    patches: [{ id: "extra-earlier", name: "Extra mod", patch: v0Patch }],
+    signal,
+  });
+
+  const cold = fixture.makeManager();
+  const offered = (await cold.batchPatch(id, v1Sha))!;
+  expect(offered.installed).toBe(true);
+  expect(offered.text).toBe(v0Patch);
+  expect(offered.replacement).toEqual({ id: newId, patch: v1Patch });
+
+  await cold.applyReviewed(id, {
+    operation: "update",
+    patches: [
+      { id: newId, name: "Extra mod", patch: offered.text, replacement: offered.replacement! },
+    ],
+    signal,
+  });
+
+  const after = (await fixture.makeManager().batchPatch(id, v1Sha))!;
+  expect(after.installed).toBe(true);
+  expect(after.replacement).toBeUndefined();
 });
 
 it.each(["Default", "Old footer"])(
