@@ -101,6 +101,7 @@ export interface LocalWebManifest {
   readonly guest?: {
     readonly allowedReadOrigins?: readonly string[];
     readonly blobUrls?: boolean;
+    readonly saveExtensions?: readonly string[];
   };
   // A fix for the app's own page that is always added. It is not a mod: the person cannot turn it off.
   readonly pageFix?: string;

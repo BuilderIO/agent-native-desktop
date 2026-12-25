@@ -21,7 +21,11 @@ export function createIsolatedEditorTab(options: {
     url: origin + "/",
     createView(signal) {
       const session = Electron.session.fromPath(root);
-      const tab = isolatedView(navigate, allow, undefined, { session, download });
+      const tab = isolatedView(navigate, allow, undefined, {
+        session,
+        download,
+        savePicker: id === "opendaw" || id === "pireel",
+      });
       const ready = Promise.all([
         tab.ready,
         session.clearCache(),

@@ -1,4 +1,8 @@
+// oxlint-disable effecttsgo/node-builtin-import -- Exercise replacement and failed saves on real temporary files.
 import * as NodeEvents from "node:events";
+import * as NodeFSP from "node:fs/promises";
+import * as NodeOS from "node:os";
+import * as NodePath from "node:path";
 import { beforeEach, expect, it, vi } from "vite-plus/test";
 import { createLocalTab } from "./LocalTab.ts";
 
@@ -6,6 +10,9 @@ const electron = vi.hoisted(() => {
   const sessions = new Map<string, unknown>();
   return {
     sessions,
+    view: vi.fn(),
+    save: vi.fn(),
+    error: vi.fn(),
     fromPartition: vi.fn(),
     fromPath: vi.fn(),
   };
@@ -30,7 +37,12 @@ vi.mock("electron", () => ({
     fromPartition: (name: string) => electron.fromPartition(name),
     fromPath: (path: string) => electron.fromPath(path),
   },
+  dialog: { showSaveDialogSync: electron.save, showErrorBox: electron.error },
+  BrowserWindow: { fromWebContents: () => null },
   WebContentsView: class {
+    constructor(options: unknown) {
+      electron.view(options);
+    }
     webContents = Object.assign(new NodeEvents.EventEmitter(), { setWindowOpenHandler: vi.fn() });
   },
 }));
@@ -194,4 +206,114 @@ it("allows opt-in same-origin blob URLs and read-only origins without leaking la
   expect(cancelled("https://marketplace.visualstudio.com/items", "GET", "xhr")).toBe(true);
   expect(await headersFor("https://cdn.example.com/asset.png")).toEqual({});
   expect(await headersFor("https://open-vsx.org/icon.png")).toEqual({});
+});
+
+it("hides native file pickers even in guests with no export permission", () => {
+  createLocalTab(origin, undefined, guest);
+  const { webPreferences } = electron.view.mock.calls.at(-1)![0];
+  expect(webPreferences.disableBlinkFeatures).toBe("FileSystemAccessLocal");
+  expect(webPreferences.preload).toBeUndefined();
+});
+
+it("only replaces the chosen drawing after a complete, permitted download", async () => {
+  createLocalTab(origin, undefined, {
+    ...guest,
+    blobUrls: true,
+    savePicker: true,
+    exportExtensions: ["svg"],
+  });
+  const session = electron.sessions.get(guest.storage) as FakeSession;
+  const download = session.on.mock.calls.at(-1)![1] as (...args: unknown[]) => void;
+  const url = "blob:" + origin + "/drawing";
+  const frame = { origin, isDestroyed: () => false, send: vi.fn() };
+  const folder = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "drawing-"));
+  const target = NodePath.join(folder, "existing.svg");
+  const drawing = "<svg><circle r='4'/></svg>";
+  try {
+    await NodeFSP.writeFile(target, "original");
+    async function save(path: string | undefined, body: string, name = "drawing.svg") {
+      electron.save.mockReturnValue(path);
+      const event = {
+        defaultPrevented: false,
+        preventDefault() {
+          this.defaultPrevented = true;
+        },
+      };
+      const setSavePath = vi.fn();
+      const once = vi.fn();
+      const item = {
+        getURL: () => url,
+        getFilename: () => name,
+        getReceivedBytes: () => body.length,
+        getTotalBytes: () => drawing.length,
+        once,
+        setSavePath,
+      };
+      download(event, item, { mainFrame: frame }, frame);
+      if (event.defaultPrevented) {
+        expect(setSavePath).not.toHaveBeenCalled();
+        return;
+      }
+      const stage = setSavePath.mock.calls[0]![0];
+      expect(stage).not.toBe(target);
+      await NodeFSP.writeFile(stage, body);
+      await once.mock.calls[0]![1]({}, "completed");
+    }
+    await save(target, drawing, "drawing.js");
+    expect(electron.save).not.toHaveBeenCalled();
+    electron.error.mockClear();
+    await save(undefined, drawing);
+    expect(frame.send).toHaveBeenLastCalledWith("local-save-result", url, "");
+    expect(electron.error).not.toHaveBeenCalled();
+    await save(target, "<svg>");
+    expect(frame.send).toHaveBeenLastCalledWith("local-save-result", url, null);
+    await save(NodePath.join(target, "refused.svg"), drawing);
+    expect(electron.error).toHaveBeenCalledTimes(2);
+    expect(await NodeFSP.readFile(target, "utf8")).toBe("original");
+    await save(target, drawing);
+    expect(await NodeFSP.readFile(target, "utf8")).toBe(drawing);
+    expect(await NodeFSP.readdir(folder)).toEqual(["existing.svg"]);
+    expect(frame.send).toHaveBeenLastCalledWith("local-save-result", url, "existing.svg");
+    expect(electron.view.mock.calls.at(-1)![0].webPreferences.preload).toMatch(
+      /local-save-preload\.cjs$/,
+    );
+  } finally {
+    await NodeFSP.rm(folder, { recursive: true, force: true });
+  }
+});
+
+it("only updates a streamed save after confirmation and keeps the last copy on cancel", async () => {
+  const page = {} as {
+    showSaveFilePicker(options: { suggestedName: string }): Promise<FileSystemFileHandle>;
+  };
+  vi.stubGlobal("window", page);
+  try {
+    const { installLocalSave } = await import("./LocalSaveGuest.ts");
+    const finish = installLocalSave();
+    let reply: string | null = "first.svg";
+    vi.stubGlobal("document", {
+      createElement: () => ({
+        href: "",
+        click() {
+          finish(this.href, reply);
+        },
+      }),
+    });
+    const handle = await page.showSaveFilePicker({ suggestedName: "untitled.svg" });
+    const save = async (text: string) =>
+      new Blob([text]).stream().pipeTo(await handle.createWritable());
+    await save("<svg/>");
+    expect(handle.name).toBe("first.svg");
+    reply = "";
+    await expect(save("cancelled")).rejects.toMatchObject({ name: "AbortError" });
+    reply = null;
+    await expect(save("refused")).rejects.toMatchObject({ name: "NotAllowedError" });
+    expect(await (await handle.getFile()).text()).toBe("<svg/>");
+    reply = "second.svg";
+    await save("<svg><rect/></svg>");
+    expect(handle.name).toBe("second.svg");
+    expect(await (await handle.getFile()).text()).toBe("<svg><rect/></svg>");
+  } finally {
+    vi.unstubAllGlobals();
+  }
 });

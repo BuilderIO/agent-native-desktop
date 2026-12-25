@@ -18,6 +18,7 @@ import {
 import { LOCAL_WEB_TOKEN_HEADER } from "./LocalWebGateway.ts";
 import { answerMods } from "../../../../agent-native/upstream/packages/mods/desktop/localWeb/openWebuiMods.ts";
 import type { LocalWebManifest } from "./LocalWebManifest.ts";
+import { svgedit } from "./localWeb/svgedit.ts";
 import { unpackPinnedTool } from "./T3BuildTools.ts";
 
 vi.mock("./AppTab.ts", () => ({ createAppTab: (app: unknown) => app }));
@@ -98,6 +99,8 @@ const start = (app = createLocalWebApp(base, manifest)) =>
           storage: string;
           headers: Record<string, string>;
           blobUrls?: boolean;
+          exportExtensions?: readonly string[];
+          savePicker?: boolean;
           downloadFilenames?: readonly string[];
           allowedReadOrigins?: readonly string[];
         };
@@ -729,11 +732,7 @@ it("serves staticSite local web apps over a private socket, injects enabled mods
     entrySha256,
   };
   const staticManifest: LocalWebManifest = {
-    id: "svgedit",
-    name: "SVG-Edit",
-    version: "7.5.0",
-    repo: "https://github.com/SVG-Edit/svgedit",
-    license: "MIT",
+    ...svgedit,
     release: { arm64: staticRelease, x64: staticRelease },
     staticSite: { root: "site" },
     run: {
@@ -749,6 +748,8 @@ it("serves staticSite local web apps over a private socket, injects enabled mods
 
   const app = createLocalWebApp(base, staticManifest);
   const stockServer = await start(app);
+  expect(stockServer.guest.savePicker).toBe(true);
+  expect(stockServer.guest.exportExtensions).toEqual(["svg"]);
   expect(await page(stockServer)).toContain("<h1>Static Local App</h1>");
   expect(await page(stockServer)).not.toContain("/__local-web/");
   expect(

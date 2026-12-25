@@ -624,6 +624,9 @@ export function createLocalWebApp(
               headers: { [LOCAL_WEB_TOKEN_HEADER]: token },
               blobUrls: manifest.guest?.blobUrls === true || downloadFilenames.length > 0,
               ...(downloadFilenames.length ? { downloadFilenames } : {}),
+              ...(manifest.guest?.saveExtensions?.length
+                ? { savePicker: true, exportExtensions: manifest.guest.saveExtensions }
+                : {}),
               ...(manifest.guest?.allowedReadOrigins?.length
                 ? { allowedReadOrigins: manifest.guest.allowedReadOrigins }
                 : {}),
