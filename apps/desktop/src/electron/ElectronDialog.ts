@@ -138,112 +138,125 @@ const showMessageBoxError = (options: Electron.MessageBoxSyncOptions, cause: unk
     cause,
   });
 
-/** @public */
-export const make = ElectronDialog.of({
-  pickFolder: Effect.fn("desktop.electron.dialog.pickFolder")(function* (input) {
-    const ownerWindowId = Option.match(input.owner, {
-      onNone: () => null,
-      onSome: (owner) => owner.id,
-    });
-    const defaultPath = Option.getOrNull(input.defaultPath);
-    const openDialogOptions: Electron.OpenDialogOptions = Option.match(input.defaultPath, {
-      onNone: () => ({
-        properties: ["openDirectory", "createDirectory"],
-      }),
-      onSome: (defaultPath) => ({
-        properties: ["openDirectory", "createDirectory"],
-        defaultPath,
-      }),
-    });
-    const result = yield* Effect.tryPromise({
-      try: () =>
-        withLocalModWork(() =>
-          Option.match(input.owner, {
-            onNone: () => Electron.dialog.showOpenDialog(openDialogOptions),
-            onSome: (owner) => Electron.dialog.showOpenDialog(owner, openDialogOptions),
-          }),
-        ),
-      catch: (cause) =>
-        new ElectronDialogPickFolderError({
-          ownerWindowId,
-          defaultPath,
-          cause,
-        }),
-    });
+type NativeDialog = Pick<
+  typeof Electron.dialog,
+  "showOpenDialog" | "showSaveDialog" | "showMessageBox" | "showMessageBoxSync" | "showErrorBox"
+>;
 
-    if (result.canceled) {
-      return Option.none();
-    }
-    return Option.fromNullishOr(result.filePaths[0]);
-  }),
-  pickFiles: Effect.fn("desktop.electron.dialog.pickFiles")(function* (input) {
-    const ownerWindowId = Option.match(input.owner, {
-      onNone: () => null,
-      onSome: (owner) => owner.id,
-    });
-    const defaultPath = Option.getOrNull(input.defaultPath);
-    const openDialogOptions: Electron.OpenDialogOptions = {
-      properties: input.multiple ? ["openFile", "multiSelections"] : ["openFile"],
-      filters: [...input.filters],
-      ...(defaultPath === null ? {} : { defaultPath }),
-    };
-    const result = yield* Effect.tryPromise({
-      try: () =>
-        withLocalModWork(() =>
-          Option.match(input.owner, {
-            onNone: () => Electron.dialog.showOpenDialog(openDialogOptions),
-            onSome: (owner) => Electron.dialog.showOpenDialog(owner, openDialogOptions),
-          }),
-        ),
-      catch: (cause) =>
-        new ElectronDialogPickFilesError({
-          ownerWindowId,
+/** @public */
+export function makeWith(dialog: NativeDialog) {
+  return ElectronDialog.of({
+    pickFolder: Effect.fn("desktop.electron.dialog.pickFolder")(function* (input) {
+      const ownerWindowId = Option.match(input.owner, {
+        onNone: () => null,
+        onSome: (owner) => owner.id,
+      });
+      const defaultPath = Option.getOrNull(input.defaultPath);
+      const openDialogOptions: Electron.OpenDialogOptions = Option.match(input.defaultPath, {
+        onNone: () => ({
+          properties: ["openDirectory", "createDirectory"],
+        }),
+        onSome: (defaultPath) => ({
+          properties: ["openDirectory", "createDirectory"],
           defaultPath,
-          cause,
         }),
-    });
-    return result.canceled ? [] : result.filePaths;
-  }),
-  showSaveDialog: Effect.fn("ElectronDialog.showSaveDialog")(function* (options) {
-    const result = yield* Effect.tryPromise({
-      try: () => withLocalModWork(() => Electron.dialog.showSaveDialog(options)),
-      catch: (cause) =>
-        new ElectronDialogShowSaveDialogError({ defaultPath: options.defaultPath ?? null, cause }),
-    });
-    return result.canceled ? Option.none() : Option.fromNullishOr(result.filePath);
-  }),
-  showMessageBox: Effect.fn("ElectronDialog.showMessageBox")(function (options, owner) {
-    return Effect.tryPromise({
-      try: () =>
-        owner === undefined
-          ? Electron.dialog.showMessageBox(options)
-          : Electron.dialog.showMessageBox(owner, options),
-      catch: (cause) => showMessageBoxError(options, cause),
-    });
-  }),
-  showMessageBoxSync: Effect.fn("ElectronDialog.showMessageBoxSync")(function (options, owner) {
-    return Effect.try({
-      try: () =>
-        owner === undefined
-          ? Electron.dialog.showMessageBoxSync(options)
-          : Electron.dialog.showMessageBoxSync(owner, options),
-      catch: (cause) => showMessageBoxError(options, cause),
-    });
-  }),
-  showErrorBox: Effect.fn("ElectronDialog.showErrorBox")(function (title, content) {
-    if (process.env.AGENT_NATIVE_ISOLATED === "1") {
-      return Effect.logError("[proof-fatal-dialog-suppressed]", title);
-    }
-    return Effect.try({
-      try: () => Electron.dialog.showErrorBox(title, content),
-      catch: (cause) =>
-        new ElectronDialogShowErrorBoxError({
-          titleLength: title.length,
-          contentLength: content.length,
-          cause,
-        }),
-    }).pipe(Effect.orDie);
-  }),
-});
+      });
+      const result = yield* Effect.tryPromise({
+        try: () =>
+          withLocalModWork(() =>
+            Option.match(input.owner, {
+              onNone: () => dialog.showOpenDialog(openDialogOptions),
+              onSome: (owner) => dialog.showOpenDialog(owner, openDialogOptions),
+            }),
+          ),
+        catch: (cause) =>
+          new ElectronDialogPickFolderError({
+            ownerWindowId,
+            defaultPath,
+            cause,
+          }),
+      });
+
+      if (result.canceled) {
+        return Option.none();
+      }
+      return Option.fromNullishOr(result.filePaths[0]);
+    }),
+    pickFiles: Effect.fn("desktop.electron.dialog.pickFiles")(function* (input) {
+      const ownerWindowId = Option.match(input.owner, {
+        onNone: () => null,
+        onSome: (owner) => owner.id,
+      });
+      const defaultPath = Option.getOrNull(input.defaultPath);
+      const openDialogOptions: Electron.OpenDialogOptions = {
+        properties: input.multiple ? ["openFile", "multiSelections"] : ["openFile"],
+        filters: [...input.filters],
+        ...(defaultPath === null ? {} : { defaultPath }),
+      };
+      const result = yield* Effect.tryPromise({
+        try: () =>
+          withLocalModWork(() =>
+            Option.match(input.owner, {
+              onNone: () => dialog.showOpenDialog(openDialogOptions),
+              onSome: (owner) => dialog.showOpenDialog(owner, openDialogOptions),
+            }),
+          ),
+        catch: (cause) =>
+          new ElectronDialogPickFilesError({
+            ownerWindowId,
+            defaultPath,
+            cause,
+          }),
+      });
+      return result.canceled ? [] : result.filePaths;
+    }),
+    showSaveDialog: Effect.fn("ElectronDialog.showSaveDialog")(function* (options) {
+      const result = yield* Effect.tryPromise({
+        try: () => withLocalModWork(() => dialog.showSaveDialog(options)),
+        catch: (cause) =>
+          new ElectronDialogShowSaveDialogError({
+            defaultPath: options.defaultPath ?? null,
+            cause,
+          }),
+      });
+      return result.canceled ? Option.none() : Option.fromNullishOr(result.filePath);
+    }),
+    showMessageBox: Effect.fn("ElectronDialog.showMessageBox")(function (options, owner) {
+      return Effect.tryPromise({
+        try: () =>
+          owner === undefined
+            ? dialog.showMessageBox(options)
+            : dialog.showMessageBox(owner, options),
+        catch: (cause) => showMessageBoxError(options, cause),
+      });
+    }),
+    showMessageBoxSync: Effect.fn("ElectronDialog.showMessageBoxSync")(function (options, owner) {
+      return Effect.try({
+        try: () =>
+          owner === undefined
+            ? dialog.showMessageBoxSync(options)
+            : dialog.showMessageBoxSync(owner, options),
+        catch: (cause) => showMessageBoxError(options, cause),
+      });
+    }),
+    showErrorBox: Effect.fn("ElectronDialog.showErrorBox")(function (title, content) {
+      if (process.env.AGENT_NATIVE_ISOLATED === "1") {
+        return Effect.logError("[proof-fatal-dialog-suppressed]", title);
+      }
+      return Effect.try({
+        try: () => dialog.showErrorBox(title, content),
+        catch: (cause) =>
+          new ElectronDialogShowErrorBoxError({
+            titleLength: title.length,
+            contentLength: content.length,
+            cause,
+          }),
+      }).pipe(Effect.orDie);
+    }),
+  });
+}
+
+/** @public */
+export const make = makeWith(Electron.dialog);
 
 export const layer = Layer.succeed(ElectronDialog, make);

@@ -707,7 +707,7 @@ describe("DesktopUpdates", () => {
         const releaseRecording = trackRecordingWork(() => true);
         let forcedQuitCalls = 0;
         const responses = [0, 1];
-        const prompts: Array<{ message: string; detail?: string }> = [];
+        const prompts: Array<{ message: string; detail: string | undefined }> = [];
         const harness = makeHarness({
           idleSeconds: 0,
           checkForUpdates: Effect.sync(() => harness.emit("update-not-available")),

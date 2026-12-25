@@ -7824,7 +7824,7 @@ NodeTest.test(
     NodeAssert.equal(f.desktop.captureActive(), false);
 
     // Entering forcedQuit clears captureActive.
-    await f.desktop.startRecordingNote("forced-quit-note");
+    await f.desktop.startRecordingNote(note);
     NodeAssert.equal(f.desktop.captureActive(), true);
     await f.desktop.prepareForcedQuit("update");
     NodeAssert.equal(f.desktop.captureActive(), false);

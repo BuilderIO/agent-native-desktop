@@ -1,19 +1,8 @@
 import { assert, describe, it } from "@effect/vitest";
+import type * as Electron from "electron";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Option from "effect/Option";
-import { vi } from "vite-plus/test";
-
-const { dialog } = vi.hoisted(() => ({
-  dialog: {
-    showOpenDialog: vi.fn(),
-    showSaveDialog: vi.fn(),
-    showMessageBox: vi.fn(),
-    showMessageBoxSync: vi.fn(),
-  },
-}));
-
-vi.mock("electron", () => ({ dialog }));
 
 import * as ElectronDialog from "./ElectronDialog.ts";
 import { localModWorkActive } from "./LocalModActivity.ts";
@@ -23,11 +12,27 @@ describe("ElectronDialog", () => {
     "marks local work active while native open and save file dialogs are open and clears on settlement",
     () =>
       Effect.gen(function* () {
+        const openReplies: Array<Promise<Electron.OpenDialogReturnValue>> = [];
+        const saveReplies: Array<Promise<Electron.SaveDialogReturnValue>> = [];
+        const service = ElectronDialog.makeWith({
+          showOpenDialog: (() => openReplies.shift()!) as typeof Electron.dialog.showOpenDialog,
+          showSaveDialog: (() => saveReplies.shift()!) as typeof Electron.dialog.showSaveDialog,
+          showMessageBox: (() => {
+            throw new Error("unexpected showMessageBox");
+          }) as typeof Electron.dialog.showMessageBox,
+          showMessageBoxSync: (() => {
+            throw new Error("unexpected showMessageBoxSync");
+          }) as typeof Electron.dialog.showMessageBoxSync,
+          showErrorBox: () => {
+            throw new Error("unexpected showErrorBox");
+          },
+        });
+
         assert.isFalse(localModWorkActive());
 
-        const folderDialog = Promise.withResolvers<{ canceled: boolean; filePaths: string[] }>();
-        dialog.showOpenDialog.mockReturnValueOnce(folderDialog.promise);
-        const pickFolder = yield* ElectronDialog.make
+        const folderDialog = Promise.withResolvers<Electron.OpenDialogReturnValue>();
+        openReplies.push(folderDialog.promise);
+        const pickFolder = yield* service
           .pickFolder({ owner: Option.none(), defaultPath: Option.none() })
           .pipe(Effect.forkChild);
         yield* Effect.yieldNow;
@@ -36,9 +41,9 @@ describe("ElectronDialog", () => {
         assert.deepEqual(yield* Fiber.join(pickFolder), Option.some("/tmp/folder"));
         assert.isFalse(localModWorkActive());
 
-        const filesDialog = Promise.withResolvers<{ canceled: boolean; filePaths: string[] }>();
-        dialog.showOpenDialog.mockReturnValueOnce(filesDialog.promise);
-        const pickFiles = yield* ElectronDialog.make
+        const filesDialog = Promise.withResolvers<Electron.OpenDialogReturnValue>();
+        openReplies.push(filesDialog.promise);
+        const pickFiles = yield* service
           .pickFiles({
             owner: Option.none(),
             defaultPath: Option.none(),
@@ -55,14 +60,14 @@ describe("ElectronDialog", () => {
         );
         assert.isFalse(localModWorkActive());
 
-        const saveDialog = Promise.withResolvers<{ canceled: boolean; filePath?: string }>();
-        dialog.showSaveDialog.mockReturnValueOnce(saveDialog.promise);
-        const save = yield* ElectronDialog.make
+        const saveDialog = Promise.withResolvers<Electron.SaveDialogReturnValue>();
+        saveReplies.push(saveDialog.promise);
+        const save = yield* service
           .showSaveDialog({ defaultPath: "document.pdf" })
           .pipe(Effect.forkChild);
         yield* Effect.yieldNow;
         assert.isTrue(localModWorkActive());
-        saveDialog.resolve({ canceled: true });
+        saveDialog.resolve({ canceled: true, filePath: "" });
         assert.deepEqual(yield* Fiber.join(save), Option.none());
         assert.isFalse(localModWorkActive());
       }),
