@@ -3485,7 +3485,7 @@ export function createSourceLauncher(
       return { applied: applied === true && review.capture(owner) === contents };
     }
     if (action === "checkUnsaved") {
-      const target = id && tabs.get(id);
+      const target = id ? tabs.get(id) : undefined;
       return { unsaved: target?.checkUnsaved ? await target.checkUnsaved() : false };
     }
     if (action === "close" && ids?.length) {

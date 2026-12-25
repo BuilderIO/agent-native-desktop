@@ -1026,7 +1026,7 @@ it("opens one Studio tab, keeps it on tab switches and closes only its own runti
   await library.acquire(studio, "open");
   expect(source.mock.calls).toEqual([[{ action: "open", id: studio.id }]]);
   library.closeEditor(studio.id);
-  expect(source).toHaveBeenLastCalledWith({ action: "close", id: studio.id });
+  expect(source).toHaveBeenLastCalledWith({ action: "close", id: studio.id, force: true });
   await library.removeEditor(studio);
   expect(source).toHaveBeenLastCalledWith({ action: "studioRemove" });
   expect(ensure).not.toHaveBeenCalled();
@@ -1049,7 +1049,7 @@ it.each(["memos", "syncthing", "openclaw"])(
     await library.acquire(app, "get");
     expect(source.mock.calls).toEqual([[{ action: "open", id }]]);
     library.closeEditor(app.id);
-    expect(source).toHaveBeenLastCalledWith({ action: "close", id });
+    expect(source).toHaveBeenLastCalledWith({ action: "close", id, force: true });
     await library.removeEditor(app);
     expect(source).toHaveBeenLastCalledWith({ action: "localWebRemove", id });
   },
@@ -1169,7 +1169,7 @@ it("does not leave Studio running if the user leaves during setup", async () => 
   pending.resolve({ version: "0.10.42" });
   await opening;
   expect(library.activeEditor()).toBeNull();
-  expect(source).toHaveBeenLastCalledWith({ action: "close", id: studio.id });
+  expect(source).toHaveBeenLastCalledWith({ action: "close", id: studio.id, force: true });
 });
 
 it.each(["worldmonitor", "drawdb"])(
@@ -1190,7 +1190,7 @@ it.each(["worldmonitor", "drawdb"])(
     library.closeEditor(site.id);
     expect(source.mock.calls).toEqual([
       [{ action: "open", id: site.id }],
-      [{ action: "close", id: site.id }],
+      [{ action: "close", id: site.id, force: true }],
     ]);
   },
 );

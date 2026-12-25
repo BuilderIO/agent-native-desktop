@@ -316,11 +316,8 @@ function didBlurField(value: unknown) {
 }
 
 /**
- * Queries a set of isolated app views via beforeunload.
- * - `false` means the page answered cleanly (clears any unresponsive timestamp).
- * - `true` means the page explicitly objected (known unsaved changes).
- * - `null` means the page threw or timed out (possibly unsaved; tracked so one permanently hung
- *   view cannot block automatic background updates indefinitely).
+ * Queries isolated app views via beforeunload; tracks unresponsive timestamps so one hung view
+ * cannot block automatic background updates indefinitely.
  */
 async function probeViews(
   targets: readonly UnsavedViewTarget[],
