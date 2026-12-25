@@ -768,7 +768,12 @@ const rawEditorSourceSpecs: readonly EditorSourceSpec[] = [
     fontsSource: "https://github.com/storytold/craft-fonts",
     fontsRevision: "b076417b5880bd4154bd22f00695b1d28c6bea83",
     canvasId: "filmcraft_canvas",
-    baseOnlyPaths: ["Cargo.toml", "crates/codecs/Cargo.toml"],
+    baseOnlyPaths: [
+      "Cargo.toml",
+      "crates/codecs/Cargo.toml",
+      "apps/filmcraft-web/src/import.rs",
+      "crates/ui-egui/tests/it/clip_dialogs_ui.rs",
+    ],
     editableRoots: ["apps/filmcraft-web/", "crates/"],
   },
   {
@@ -844,7 +849,12 @@ const rawEditorSourceSpecs: readonly EditorSourceSpec[] = [
     fontsSource: "https://github.com/storytold/craft-fonts",
     fontsRevision: "b076417b5880bd4154bd22f00695b1d28c6bea83",
     canvasId: "effectcraft_canvas",
-    baseOnlyPaths: ["Cargo.lock", "crates/export/Cargo.toml"],
+    baseOnlyPaths: [
+      "Cargo.lock",
+      "crates/export/Cargo.toml",
+      "apps/effectcraft-web/src/app.rs",
+      "apps/effectcraft-web/src/files.rs",
+    ],
     editableRoots: ["apps/effectcraft-web/", "crates/"],
   },
   {
