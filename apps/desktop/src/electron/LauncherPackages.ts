@@ -1043,7 +1043,7 @@ export function createLauncherPackages(
         }
         request?.onProgress("Applying the verified package");
         const upgrading = prior && prior.sha256 !== sha256;
-        // Mods and local edits live in their own build, which follows its source by itself.
+        // Customized editors do not get base fixes automatically; the person must press Update.
         if (upgrading && !sameVersion && hooks?.onBeforeUpgrade) {
           try {
             await hooks.onBeforeUpgrade({
