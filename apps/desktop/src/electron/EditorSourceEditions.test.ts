@@ -3819,7 +3819,7 @@ async function excalidrawFixture(
     patches: [{ id: "excalidraw:" + digest, name: "Code window", patch }],
     signal: new AbortController().signal,
   };
-  return { profileDir, makeMgr, wsDir, appFile, patchA, rev, change, mgr1 };
+  return { profileDir, makeMgr, wsDir, appFile, patchA, rev, change, mgr1, spec, patchesDir };
 }
 
 it("removes a source-only Excalidraw and its reviewed mod before a cold Get", async () => {
@@ -4176,6 +4176,147 @@ it.each(["undo", "remove"] as const)(
   },
 );
 
+describe("unsaved edits across editor transactions", () => {
+  const id = "excalidraw";
+  const title = (value: string) => "  title = '" + value + "';";
+  const start = ["function menu() {", "  open();", "  focus();", "  fit();"];
+  const end = ["  resize();", "  zoom();", "  close();", "}", "export const footer = true;"];
+  const early = "export const mine = true;\n";
+  async function setup(root: string, agent: boolean) {
+    const fixture = await excalidrawFixture(root, undefined, end, start, title);
+    const { mgr1, appFile, rev, change } = fixture;
+    if (!agent) return fixture;
+    await NodeFSP.appendFile(appFile, early);
+    const mods = [
+      {
+        version: 1 as const,
+        app: id,
+        base: rev,
+        name: "Code window",
+        instructions: "Add a button.",
+        patch: change.patches[0]!.patch,
+      },
+    ] as const;
+    const { candidate } = await mgr1.adapt(id, { action: "reviewedAdapt", mods });
+    if (!candidate) throw new Error("No candidate");
+    try {
+      const dir = NodePath.join(candidate.workspace, "excalidraw-app");
+      const file = NodePath.join(dir, "app.ts");
+      await NodeFSP.writeFile(
+        file,
+        (await NodeFSP.readFile(file, "utf8")).replace("'Stock'", "'CodeWindow'"),
+      );
+      await NodeFSP.writeFile(NodePath.join(dir, "codeWindow.ts"), "export const code = true;\n");
+      const { patch } = await mgr1.adapt(id, { action: "reviewedInspect", mods, candidate });
+      await mgr1.adapt(id, { action: "reviewedApply", mods, candidate, expected: patch });
+    } finally {
+      await NodeFSP.rm(candidate.workspace, { recursive: true, force: true });
+    }
+    return fixture;
+  }
+  for (const operation of ["remove", "undo", "install"] as const) {
+    const agent = operation !== "install";
+    const line = title(agent ? "CodeWindow" : "Stock");
+    const original = [...start, line, ...end.slice(0, 4)];
+    const mine = original.with(0, "function mine() {");
+    const edited = ["function menu() {", line, "  changed();", "}"];
+    const cases: [string, string[], boolean][] = [
+      ["similar copy", [...mine, ...edited], false],
+      ["unrelated line", [...original, "const other = 1;"], true],
+      ...(agent
+        ? ([
+            ["comment", ["/*", ...original, "*/", ...edited], false],
+            [
+              "moved original",
+              [
+                ...mine,
+                ...Array.from({ length: 20 }, (_, i) => "const gap" + i + " = 1;"),
+                ...edited,
+              ],
+              false,
+            ],
+            ["no further edits", original, true],
+          ] as [string, string[], boolean][])
+        : ([
+            ["changed function", edited, false],
+            ["duplicate name", [...original, ...edited], false],
+            ["another copy", [...mine, ...original], false],
+          ] as [string, string[], boolean][])),
+    ];
+    it.each(cases)(operation + " with %s", async (_, body, safe) => {
+      await using tmp = await NodeFSP.mkdtempDisposable(
+        NodePath.join(NodeOS.tmpdir(), "editor-copy-"),
+      );
+      const { makeMgr, change, appFile } = await setup(tmp.path, agent);
+      const text = [...body, end[4], ""].join("\n") + (agent ? early : "");
+      await NodeFSP.writeFile(appFile, text);
+      if (!agent) await addBundledPatch(tmp.path, "excalidraw-app/defaults.ts");
+      const cold = makeMgr();
+      const result = cold.applyReviewed(id, { ...change, operation });
+      if (safe) {
+        await result;
+        expect(await NodeFSP.readFile(appFile, "utf8")).toBe(
+          text.replace(line, title(agent ? "Stock" : "CodeWindow")),
+        );
+      } else {
+        await expect(result).rejects.toMatchObject({
+          _tag: "ReviewedConflict",
+          ...(agent && {
+            unclearPlace: true,
+            message: expect.stringContaining("nothing was changed"),
+          }),
+        });
+        expect(await NodeFSP.readFile(appFile, "utf8")).toBe(text);
+        if (agent) expect((await cold.batchPatch(id))?.installed).toBe(true);
+      }
+    });
+  }
+  it.each([
+    [true, true],
+    [true, false],
+    [false, true],
+    [false, false],
+  ] as const)(
+    "preserves earlier edits on Update (agent %s, later edit %s)",
+    async (agent, later) => {
+      await using tmp = await NodeFSP.mkdtempDisposable(
+        NodePath.join(NodeOS.tmpdir(), "editor-update-"),
+      );
+      const { mgr1, makeMgr, change, appFile, rev, spec, patchesDir } = await setup(
+        tmp.path,
+        agent,
+      );
+      if (!agent) {
+        await NodeFSP.appendFile(appFile, early);
+        await mgr1.applyReviewed(id, change);
+      }
+      if (later) await NodeFSP.appendFile(appFile, "const later = true;\n");
+      const before = await NodeFSP.readFile(appFile, "utf8");
+      const old = change.patches[0]!;
+      const patch = old.patch.replace("'CodeWindow'", "'CodeWindow2'");
+      const digest = NodeCrypto.hash("sha256", patch);
+      const previous = NodeCrypto.hash("sha256", old.patch);
+      for (const [key, text] of [
+        [digest, patch],
+        [previous, old.patch],
+        [rev, patch],
+      ] as const)
+        await NodeFSP.writeFile(NodePath.join(patchesDir, "reviewed", key + ".patch"), text);
+      Object.assign(spec, { reviewedPatchSha256: digest, previousReviewedPatchSha256: [previous] });
+      const cold = makeMgr();
+      const replacement = { id: "excalidraw:" + digest, patch };
+      await cold.applyReviewed(id, {
+        ...change,
+        operation: "update",
+        patches: [{ ...old, id: replacement.id, replacement }],
+      });
+      expect(await NodeFSP.readFile(appFile, "utf8")).toBe(
+        before.replace("'CodeWindow'", "'CodeWindow2'"),
+      );
+    },
+  );
+});
+
 describe.each(["install", "remove", "undo"] as const)("an unsaved draft on %s", (operation) => {
   const [from, to] = operation === "install" ? ["Stock", "CodeWindow"] : ["CodeWindow", "Stock"];
   const titleOf = (name: string) => `  title = '${name}';`;
@@ -4218,6 +4359,11 @@ describe.each(["install", "remove", "undo"] as const)("an unsaved draft on %s", 
   };
 
   it.each([
+    ["a duplicate name", [...block("menu", from), ...edited]],
+    [
+      "a copy in a template after a regex",
+      ["if (a) /`/.test(b);", "const example = `", ...block("menu", from), "`;", ...edited],
+    ],
     ["similar code in the old place", [...block("mine", from), ...many("middle", 30), ...edited]],
     ["similar code beside it", [...block("mine", from), ...edited]],
     ["a copy in a comment", ["/*", ...block("menu", from), "*/", ...many("middle", 30), ...edited]],
