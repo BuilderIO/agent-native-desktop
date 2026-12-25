@@ -506,7 +506,10 @@ it("puts managed Rust first and strips host cargo-bin proxies from trunk build p
   );
   const managedRoot = NodePath.join(root.path, "managed");
   const rustSlice =
-    HostProcess.Architecture.defaultValue() === "arm64" ? "3fcd7f1709f6" : "d788934c1fdc";
+    HostProcess.Platform.defaultValue() === "darwin" &&
+    HostProcess.Architecture.defaultValue() === "x64"
+      ? "d788934c1fdc"
+      : "3fcd7f1709f6";
   const managedRust = NodePath.join(managedRoot, `tool-rust-1.100.0-${rustSlice}`);
   const managedBin = NodePath.join(managedRust, "bin");
   await NodeFSP.mkdir(managedBin, { recursive: true });
