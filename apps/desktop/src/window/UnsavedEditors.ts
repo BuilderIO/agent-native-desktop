@@ -76,7 +76,7 @@ const RESTORE_FOCUS_SCRIPT = `(() => {
 
 export const QUIT_SETTLE_AFTER_INPUT_MS = 2_500;
 export const QUIT_SAVING_HINT_DELAY_MS = 500;
-export const QUIT_QUERY_TIMEOUT_MS = 1_000;
+const QUIT_QUERY_TIMEOUT_MS = 1_000;
 export const QUIT_TOTAL_WAIT_CAP_MS = 4_000;
 
 export interface UnsavedEditorsDeps {
