@@ -125,6 +125,7 @@ type InstalledMetadata = {
   readonly checkedAt: number;
   readonly previous?: PinnedRef;
   readonly skippedSha256?: string;
+  readonly skippedVersion?: string;
   readonly pendingRollback?: PinnedRef;
   readonly desktopVersion?: string;
 };
@@ -152,6 +153,15 @@ function parsePinRef(value: unknown): PinnedRef | undefined {
     return { version: candidate.version, sha256: candidate.sha256 };
   }
   return undefined;
+}
+
+function higherDesktopVersion(
+  existing: string | undefined,
+  incoming: string | undefined,
+): string | undefined {
+  if (!incoming) return existing;
+  if (!existing) return incoming;
+  return compareSemverVersions(incoming, existing) > 0 ? incoming : existing;
 }
 
 function validPrevious(
@@ -204,6 +214,9 @@ async function readMetadata(directory: string): Promise<InstalledMetadata | unde
     ...(previous ? { previous } : {}),
     ...(typeof raw.skippedSha256 === "string" && digest.test(raw.skippedSha256)
       ? { skippedSha256: raw.skippedSha256 }
+      : {}),
+    ...(typeof raw.skippedVersion === "string" && raw.skippedVersion.trim().length > 0
+      ? { skippedVersion: raw.skippedVersion }
       : {}),
     ...(pendingRollback ? { pendingRollback } : {}),
     ...(typeof raw.desktopVersion === "string" && parseSemver(raw.desktopVersion)
@@ -329,6 +342,7 @@ type Mounted = Awaited<ReturnType<typeof mount>> & {
   checkedAt: number;
   previous?: PinnedRef;
   skippedSha256?: string;
+  skippedVersion?: string;
   desktopVersion?: string;
 };
 
@@ -396,10 +410,11 @@ async function settleRollback(
       ...selected,
       checkedAt: metadata.checkedAt,
       ...(switched
-        ? { skippedSha256: from.sha256 }
+        ? { skippedSha256: from.sha256, skippedVersion: from.version }
         : {
             previous: to,
             ...(metadata.skippedSha256 ? { skippedSha256: metadata.skippedSha256 } : {}),
+            ...(metadata.skippedVersion ? { skippedVersion: metadata.skippedVersion } : {}),
             ...(metadata.desktopVersion ? { desktopVersion: metadata.desktopVersion } : {}),
           }),
     };
@@ -466,6 +481,7 @@ async function cached(
         checkedAt: metadata.checkedAt,
         ...(!release?.teamOnly && metadata.previous ? { previous: metadata.previous } : {}),
         ...(metadata.skippedSha256 ? { skippedSha256: metadata.skippedSha256 } : {}),
+        ...(metadata.skippedVersion ? { skippedVersion: metadata.skippedVersion } : {}),
         ...(metadata.desktopVersion ? { desktopVersion: metadata.desktopVersion } : {}),
       };
     }
@@ -808,6 +824,7 @@ export function createLauncherPackages(
       readonly sha256: string;
       readonly previous?: PinnedRef;
       readonly skippedSha256?: string;
+      readonly skippedVersion?: string;
     },
   ) {
     const previous = await hasVerifiedPrevious(directory, id, active);
@@ -832,6 +849,7 @@ export function createLauncherPackages(
       ...(previous ? { previousVersion: previous.version } : {}),
       canRollback: Boolean(previous) && !rollbackBlockedReason,
       ...(active.skippedSha256 ? { skippedSha256: active.skippedSha256 } : {}),
+      ...(active.skippedVersion ? { skippedVersion: active.skippedVersion } : {}),
       ...(sourceVersion ? { sourceVersion } : {}),
       ...(rollbackBlockedReason ? { rollbackBlockedReason } : {}),
     };
@@ -918,6 +936,17 @@ export function createLauncherPackages(
           current !== undefined &&
           current.version === release.version &&
           current.sha256 !== release.sha256;
+        const sameArchive =
+          current !== undefined &&
+          current.version === release.version &&
+          current.sha256 === release.sha256;
+        const raisedDesktopVersion =
+          sameArchive &&
+          desktopVersion !== undefined &&
+          (!current.desktopVersion ||
+            compareSemverVersions(desktopVersion, current.desktopVersion) > 0)
+            ? desktopVersion
+            : undefined;
         // Replace a same-version build only from a newer Desktop, or once for older installs with no note.
         const allowSameVersion =
           sameVersion &&
@@ -932,10 +961,27 @@ export function createLauncherPackages(
                 (frequency === "open" && !allowSameVersion) ||
                 stagingJob ||
                 current.skippedSha256 === release.sha256 ||
+                current.skippedVersion === release.version ||
                 (checkedAt >= existing.checkedAt &&
                   checkedAt - existing.checkedAt < intervals[frequency]))))
-        )
+        ) {
+          if (raisedDesktopVersion) {
+            await writeMetadata(directory, {
+              version: current.version,
+              sha256: current.sha256,
+              checkedAt: current.checkedAt,
+              ...(current.previous ? { previous: current.previous } : {}),
+              ...(current.skippedSha256 ? { skippedSha256: current.skippedSha256 } : {}),
+              ...(current.skippedVersion ? { skippedVersion: current.skippedVersion } : {}),
+              desktopVersion: raisedDesktopVersion,
+            })
+              .then(() => {
+                current.desktopVersion = raisedDesktopVersion;
+              })
+              .catch(() => {});
+          }
           return existing;
+        }
         if (stagingJob) await stagingJob.done;
 
         // The bundled catalog is authoritative. Never follow an unpinned "latest" release.
@@ -1016,6 +1062,7 @@ export function createLauncherPackages(
                 checkedAt: current.checkedAt,
                 ...(current.previous ? { previous: current.previous } : {}),
                 skippedSha256: sha256,
+                ...(current.skippedVersion ? { skippedVersion: current.skippedVersion } : {}),
                 ...(current.desktopVersion ? { desktopVersion: current.desktopVersion } : {}),
               }).catch(() => {});
               return existing;
@@ -1030,7 +1077,9 @@ export function createLauncherPackages(
             : current?.previous,
         );
         const installedDesktopVersion =
-          current === next ? (current.desktopVersion ?? desktopVersion) : desktopVersion;
+          current === next
+            ? higherDesktopVersion(current.desktopVersion, desktopVersion)
+            : desktopVersion;
 
         try {
           await writeMetadata(directory, {
@@ -1106,6 +1155,7 @@ export function createLauncherPackages(
               previous: target,
               pendingRollback: target,
               ...(current.skippedSha256 ? { skippedSha256: current.skippedSha256 } : {}),
+              ...(current.skippedVersion ? { skippedVersion: current.skippedVersion } : {}),
               ...(current.desktopVersion ? { desktopVersion: current.desktopVersion } : {}),
             });
           }

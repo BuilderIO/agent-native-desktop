@@ -69,6 +69,7 @@ type Runtime = {
     previousVersion?: string;
     canRollback: boolean;
     skippedSha256?: string;
+    skippedVersion?: string;
     sourceVersion?: string;
     rollbackBlockedReason?: string;
   }>;
@@ -3026,6 +3027,7 @@ async function schedulePackageUpdate(app: ArtcraftApp) {
     saved !== session.library.installed[app.id] ||
     status.version !== saved.version ||
     status.skippedSha256 === app.web.sha256 ||
+    status.skippedVersion === app.web.version ||
     packageTab(session.tabs, app.id)
   )
     return;

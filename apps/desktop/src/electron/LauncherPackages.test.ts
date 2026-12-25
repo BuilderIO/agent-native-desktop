@@ -432,6 +432,148 @@ it("replaces a same-version build only from a newer Desktop, never bouncing betw
   expect(download).toHaveBeenCalledTimes(1);
 });
 
+it("keeps a restored app off rebuilt packages of the version the person left until Check now or a newer version", async () => {
+  await using cache = await tempCache();
+  const v1 = zip({ "index.html": "version-1" });
+  const v2a = zip({ "index.html": "version-2-a" });
+  const v2b = zip({ "index.html": "version-2-b" });
+  const v3 = zip({ "index.html": "version-3" });
+  const app = { id: "editor", web: { ...pin(v1, "1.0.0"), url: "https://example.org/v1.zip" } };
+  using download = vi
+    .spyOn(globalThis, "fetch")
+    .mockResolvedValueOnce(new Response(v1))
+    .mockResolvedValueOnce(new Response(v2a))
+    .mockResolvedValueOnce(new Response(v2b))
+    .mockResolvedValueOnce(new Response(v3));
+
+  const first = createLauncherPackages(cache.path, origin, [app], () => day, {
+    desktopVersion: "0.2.2125",
+  });
+  try {
+    await first.ensure(app.id, "weekly");
+    app.web = { ...pin(v2a, "2.0.0"), url: "https://example.org/v2a.zip" };
+    await first.ensure(app.id, "now");
+    await first.rollback(app.id);
+    expect(await first.status(app.id)).toMatchObject({
+      version: "1.0.0",
+      skippedSha256: pin(v2a, "2.0.0").sha256,
+      skippedVersion: "2.0.0",
+    });
+  } finally {
+    first.close();
+  }
+
+  // A rebuilt v2 (same version, new sha256) must still be skipped by automatic checks.
+  app.web = { ...pin(v2b, "2.0.0"), url: "https://example.org/v2b.zip" };
+  const auto = createLauncherPackages(cache.path, origin, [app], () => 10 * day, {
+    desktopVersion: "0.2.2126",
+  });
+  try {
+    for (const freq of ["open", "daily", "weekly"] as const) {
+      const { url, version } = await auto.ensure(app.id, freq);
+      expect(version).toBe("1.0.0");
+      expect(await (await auto.serve(new Request(url))).text()).toContain("version-1");
+    }
+    expect(download).toHaveBeenCalledTimes(2);
+
+    // Check now installs the rebuilt v2 when asked directly.
+    const { url, version } = await auto.ensure(app.id, "now");
+    expect(version).toBe("2.0.0");
+    expect(await (await auto.serve(new Request(url))).text()).toContain("version-2-b");
+    expect(download).toHaveBeenCalledTimes(3);
+
+    // Restore again, then a genuinely newer version v3 is picked up automatically.
+    await auto.rollback(app.id);
+  } finally {
+    auto.close();
+  }
+
+  app.web = { ...pin(v3, "3.0.0"), url: "https://example.org/v3.zip" };
+  const next = createLauncherPackages(cache.path, origin, [app], () => 20 * day, {
+    desktopVersion: "0.2.2127",
+  });
+  const settled = () => vi.waitFor(() => expect(localModWorkActive()).toBe(false));
+  try {
+    await next.ensure(app.id, "daily");
+    await settled();
+    expect(download).toHaveBeenCalledTimes(4);
+  } finally {
+    next.close();
+  }
+});
+
+it("records the highest Desktop version that verified an identical archive, even on open, and opens if the write fails", async () => {
+  await using cache = await tempCache();
+  const buildA = zip({ "index.html": "build-A" });
+  const buildB = zip({ "index.html": "build-B" });
+  const pinA = { ...pin(buildA, "0.26.0"), url: "https://example.org/a.zip" };
+  const pinB = { ...pin(buildB, "0.26.0"), url: "https://example.org/b.zip" };
+  const index = NodePath.join(cache.path, "effectcraft", "installed.json");
+  using download = vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(new Response(buildA));
+  const run = (desktopVersion: string, web: typeof pinA, time = day) =>
+    createLauncherPackages(cache.path, origin, [{ id: "effectcraft", web }], () => time, {
+      desktopVersion,
+    });
+
+  // Install A on 0.2.2099.
+  const p2099 = run("0.2.2099", pinA, day);
+  try {
+    await p2099.ensure("effectcraft", "weekly");
+    expect(JSON.parse(await NodeFSP.readFile(index, "utf8")).desktopVersion).toBe("0.2.2099");
+  } finally {
+    p2099.close();
+  }
+
+  // Opening the identical archive A on 0.2.10000 raises desktopVersion; a second open does not rewrite.
+  const p10000 = run("0.2.10000", pinA, 2 * day);
+  try {
+    const { url } = await p10000.ensure("effectcraft", "open");
+    expect(await (await p10000.serve(new Request(url))).text()).toContain("build-A");
+    expect(JSON.parse(await NodeFSP.readFile(index, "utf8")).desktopVersion).toBe("0.2.10000");
+
+    const writeSpy = vi.spyOn(NodeFSP, "writeFile");
+    try {
+      await p10000.ensure("effectcraft", "open");
+      expect(writeSpy).not.toHaveBeenCalled();
+    } finally {
+      writeSpy.mockRestore();
+    }
+  } finally {
+    p10000.close();
+  }
+
+  // Opening with B on older 0.2.2111 must not replace A.
+  const p2111 = run("0.2.2111", pinB, 10 * day);
+  try {
+    for (const freq of ["open", "daily", "now"] as const) {
+      const { url } = await p2111.ensure("effectcraft", freq);
+      expect(await (await p2111.serve(new Request(url))).text()).toContain("build-A");
+    }
+  } finally {
+    p2111.close();
+  }
+
+  // Check now with identical A on 0.2.20000 also raises desktopVersion, and a failed open write still opens.
+  const p15000 = run("0.2.15000", pinA, 11 * day);
+  try {
+    using failWrite = vi.spyOn(NodeFSP, "writeFile").mockRejectedValueOnce(new Error("read-only"));
+    const { url } = await p15000.ensure("effectcraft", "open");
+    expect(failWrite).toHaveBeenCalledTimes(1);
+    expect(await (await p15000.serve(new Request(url))).text()).toContain("build-A");
+    expect(JSON.parse(await NodeFSP.readFile(index, "utf8")).desktopVersion).toBe("0.2.10000");
+  } finally {
+    p15000.close();
+  }
+  const p20000 = run("0.2.20000", pinA, 12 * day);
+  try {
+    await p20000.ensure("effectcraft", "now");
+    expect(JSON.parse(await NodeFSP.readFile(index, "utf8")).desktopVersion).toBe("0.2.20000");
+  } finally {
+    p20000.close();
+  }
+  expect(download).toHaveBeenCalledTimes(1);
+});
+
 it("cancels a pending download on removal without recreating package files", async () => {
   await using cache = await tempCache();
   const first = zip({ "index.html": "first" });

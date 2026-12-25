@@ -74,6 +74,7 @@ export interface DesktopLauncherHandoffRuntime {
       readonly previousVersion?: string;
       readonly canRollback: boolean;
       readonly skippedSha256?: string;
+      readonly skippedVersion?: string;
       readonly sourceVersion?: string;
       readonly rollbackBlockedReason?: string;
     }>;
@@ -250,6 +251,7 @@ export const installLauncherPackages = Effect.fn("desktop.ipc.launcherPackages")
         previousVersion: Schema.optional(Schema.String),
         canRollback: Schema.Boolean,
         skippedSha256: Schema.optional(Schema.String),
+        skippedVersion: Schema.optional(Schema.String),
         sourceVersion: Schema.optional(Schema.String),
         rollbackBlockedReason: Schema.optional(Schema.String),
       }),

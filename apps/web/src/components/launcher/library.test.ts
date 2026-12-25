@@ -877,6 +877,27 @@ it("ignores a delayed recovery after a manual check reinstalls the same release"
   expect(saved().installed.figcraft).toMatchObject({ version: "1", checkedAt: 2000 });
 });
 
+it("skips a rebuilt package of a restored-from version during scheduled checks", async () => {
+  const { ensure, remove } = setup();
+  const status = vi.fn();
+  vi.stubGlobal("launcherPackages", { ensure, remove, status, rollback: vi.fn() });
+  const library = await import("./library");
+  const editor = library.editors.find((app) => app.id === "figcraft")!;
+  await library.acquire(editor, "open");
+  library.preferences(editor.id, { schedule: "daily" });
+  status.mockResolvedValueOnce({
+    version: "1",
+    canRollback: false,
+    skippedSha256: "b".repeat(64),
+    skippedVersion: editor.web!.version,
+  });
+  library.closeEditor(editor.id);
+  await Promise.resolve();
+  await Promise.resolve();
+  expect(status).toHaveBeenCalledWith("figcraft");
+  expect(ensure).toHaveBeenCalledTimes(1);
+});
+
 it("strips known launcher IPC and package wrappers while preserving details and fallbacks", async () => {
   setup();
   const { formatLauncherError } = await import("./library");

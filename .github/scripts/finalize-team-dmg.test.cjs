@@ -179,6 +179,47 @@ test("each Desktop version pins the standalone editor archives without following
   assert.notEqual(first.photocraft.sha256, second.photocraft.sha256);
 });
 
+test("EffectCraft archive step checks notices, licences, and font notices before zipping", (t) => {
+  const workflow = readFileSync(join(__dirname, "../workflows/desktop-team-dmg.yml"), "utf8");
+  const match = workflow.match(
+    /- name: Archive the patched editor for on-demand installation[\s\S]*?run: \|\n([\s\S]*?)\n      - uses:/,
+  );
+  assert.ok(match, "Archive step not found in desktop-team-dmg.yml");
+  const script = match[1]
+    .replace(/^ {10}/gm, "")
+    .replaceAll("${{ matrix.app }}", "effectcraft")
+    .split("\n# Stable metadata")[0];
+  const dir = mkdtempSync(join(tmpdir(), "effectcraft-archive-step-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const dist = join(dir, "dist");
+  mkdirSync(join(dist, "font-notices/fonts/inter"), { recursive: true });
+  writeFileSync(join(dist, "index.html"), '<script src="effectcraft_web.js"></script>\n');
+  for (const file of [
+    "effectcraft_web.js",
+    "effectcraft_web_bg.wasm",
+    "worker.js",
+    "sw.js",
+    "audio-worklet.js",
+    "NOTICE",
+    "LICENSE-MIT",
+    "LICENSE-APACHE",
+    "ATTRIBUTION.md",
+    "font-notices/ATTRIBUTION.md",
+    "font-notices/LICENSE-MIT",
+    "font-notices/fonts/inter/OFL.txt",
+  ]) {
+    writeFileSync(join(dist, file), "content\n");
+  }
+  const runStep = () =>
+    execFileSync("bash", ["-c", script], {
+      cwd: dist,
+      stdio: "pipe",
+    });
+  runStep();
+  rmSync(join(dist, "font-notices"), { recursive: true, force: true });
+  assert.throws(runStep);
+});
+
 test("Windows team feed verifies x64 installer checksum, blockmap, and latest.yml", (t) => {
   const root = mkdtempSync(join(tmpdir(), "team-win-feed-"));
   t.after(() => rmSync(root, { recursive: true, force: true }));

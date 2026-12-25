@@ -81,9 +81,11 @@ jobs:
             grep -Fq 'filmcraft_web.js' index.html
             if grep -Fq '__FC_BUILD__' index.html; then exit 1; fi
           elif [[ "${{ matrix.app }}" == effectcraft ]]; then
-            for file in effectcraft_web.js effectcraft_web_bg.wasm worker.js sw.js audio-worklet.js NOTICE LICENSE-MIT LICENSE-APACHE ATTRIBUTION.md; do
+            for file in effectcraft_web.js effectcraft_web_bg.wasm worker.js sw.js audio-worklet.js NOTICE LICENSE-MIT LICENSE-APACHE ATTRIBUTION.md font-notices/ATTRIBUTION.md; do
               test -s "$file"
             done
+            find font-notices -maxdepth 1 -type f -name 'LICENSE-*' -size +0c | grep -q .
+            find font-notices/fonts -type f -name '*.txt' -size +0c | grep -q .
             grep -Fq 'effectcraft_web.js' index.html
           elif [[ "${{ matrix.app }}" == gridcraft ]]; then
             test "$(cat VERSION)" = 0.20.0
