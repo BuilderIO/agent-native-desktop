@@ -16,6 +16,7 @@ import { cdp, page, userEvent } from "vite-plus/test/browser";
 import { setExploringWithoutAI } from "~/lib/appLauncher";
 import {
   acquire,
+  activeEditor,
   closeEditor,
   editors,
   pendingAppSetup,
@@ -735,8 +736,10 @@ it("keeps B's failure in the top notice while showing A's failure and Try again 
 
     // Even after B succeeds and opens, returning to Store still shows A's failure and Try again on A's card.
     await page.getByRole("button", { name: "Get Plannotator", exact: true }).click();
-    await vi.waitFor(() => expect(plannotatorAttempts).toBe(2));
+    await vi.waitFor(() => expect(activeEditor()).toBe("plannotator"));
+    closeEditor("plannotator");
     selectLauncherPage("store");
+    await launcher.router.navigate({ to: "/", hash: "store" });
     await page.getByRole("tab", { name: "Apps" }).click();
     await expect
       .element(
