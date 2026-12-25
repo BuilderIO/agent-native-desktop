@@ -1,4 +1,4 @@
-import { sourcePackages } from "./sourcePackages.ts";
+import { packageForPatch, sourcePackages } from "./sourcePackages.ts";
 import { jspaintSource } from "@agent-native/shell/jspaintSource";
 import { skylineRelease, skylineSource } from "@agent-native/shell/skylineSource";
 
@@ -394,7 +394,43 @@ export const univerEditorSpec: PnpmViteEditorSourceSpec & EditorSourceSpec = {
   ],
 };
 
-export const editorSourceSpecs: readonly EditorSourceSpec[] = [
+function mergePreviousPatchIds(
+  explicit: readonly string[] | undefined,
+  packaged: readonly string[] | undefined,
+): readonly string[] | undefined {
+  const merged = [...new Set([...(explicit ?? []), ...(packaged ?? [])])];
+  return merged.length > 0 ? merged : undefined;
+}
+
+function packagePreviousIds(
+  app: string,
+  digest: string | undefined,
+): readonly string[] | undefined {
+  if (!digest) return undefined;
+  const pkg = packageForPatch(app, digest);
+  return pkg && "previousPatchIds" in pkg ? pkg.previousPatchIds : undefined;
+}
+
+export function withPackagedPreviousIds<T extends EditorSourceSpec>(spec: T): T {
+  const previousReviewedPatchSha256 = mergePreviousPatchIds(
+    spec.previousReviewedPatchSha256,
+    packagePreviousIds(spec.id, spec.reviewedPatchSha256),
+  );
+  const additionalReviewedPatches = spec.additionalReviewedPatches?.map((patch) => {
+    const previousPatchIds = mergePreviousPatchIds(
+      patch.previousPatchIds,
+      packagePreviousIds(spec.id, patch.sha256),
+    );
+    return previousPatchIds ? { ...patch, previousPatchIds } : patch;
+  });
+  return {
+    ...spec,
+    ...(previousReviewedPatchSha256 ? { previousReviewedPatchSha256 } : {}),
+    ...(additionalReviewedPatches ? { additionalReviewedPatches } : {}),
+  };
+}
+
+const rawEditorSourceSpecs: readonly EditorSourceSpec[] = [
   {
     ...localEdition,
     kind: "yarn-workspace",
@@ -1472,6 +1508,9 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
   ...(skylineRelease ? [skylineEditorSpec] : []),
   univerEditorSpec,
 ];
+
+export const editorSourceSpecs: readonly EditorSourceSpec[] =
+  rawEditorSourceSpecs.map(withPackagedPreviousIds);
 
 // These curated editors run in dedicated cross-origin-isolated WebContentsView tabs.
 export const isolatedSourceTabs: ReadonlySet<string> = new Set([
