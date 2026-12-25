@@ -674,6 +674,10 @@ contextBridge.exposeInMainWorld("desktopBridge", {
         listener({ state: "up" });
         return;
       }
+      if (hint.state === "saving") {
+        listener({ state: "saving" });
+        return;
+      }
       if (
         hint.state === "down" &&
         "mode" in hint &&
