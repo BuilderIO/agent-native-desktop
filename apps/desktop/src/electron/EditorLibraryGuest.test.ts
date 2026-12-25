@@ -170,11 +170,13 @@ function page() {
   let frame: ((now: number) => void) | undefined;
   let answer = () => {};
   let focused: Node | undefined;
+  let present = true;
   const stream = { write: async () => {}, close: async () => {}, abort: async () => {} };
   const files = { createWritable: async () => stream };
   const context = NodeVM.createContext({
     navigator: {},
     document: {
+      hasFocus: () => present,
       createElement: element,
       getElementById: (id: string) => shown.find((notice) => notice.id === id) ?? null,
       body: { append: (notice: Node) => shown.push(notice) },
@@ -211,6 +213,7 @@ function page() {
     openFile: () => files.createWritable(),
     answer: () => answer(),
     focused: () => focused,
+    leave: () => void (present = false),
   };
 }
 
@@ -302,6 +305,33 @@ describe("when LightCraft crashes", () => {
     expect(focused()).toBe(reopen);
     reopen.click();
     expect(reload).toHaveBeenCalledTimes(1);
+  });
+
+  it("takes the keyboard focus only while the person is in LightCraft", async () => {
+    const { shown, fail, seconds, focused } = page();
+    await fail();
+    await seconds(5);
+    expect(focused()).toBe(shown[0]!.children[1]);
+
+    const elsewhere = page();
+    elsewhere.leave();
+    await elsewhere.fail();
+    await elsewhere.seconds(5);
+    expect(elsewhere.shown).toHaveLength(1);
+    expect(elsewhere.focused()).toBeUndefined();
+  });
+
+  it("leaves the keyboard focus alone when the person has gone elsewhere after the click", async () => {
+    const { shown, fail, seconds, openFile, focused, leave } = page();
+    await fail();
+    await seconds(5);
+    await openFile();
+    const reopen = shown[0]!.children[1]!;
+    reopen.click();
+    leave();
+    await seconds(5);
+    expect(reopen).toMatchObject({ textContent: "Reopen anyway", disabled: false });
+    expect(focused()).toBeUndefined();
   });
 
   it("doesn't reopen a LightCraft that answers after the click", async () => {

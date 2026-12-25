@@ -176,12 +176,13 @@ function installStopNotice(words: ReturnType<typeof stopNoticeText>) {
           reopen.disabled = false;
           reopen.style.opacity = "";
           // A disabled button loses the keyboard focus.
-          reopen.focus();
+          if (document.hasFocus()) reopen.focus();
         }, 2000);
       });
       notice.append(text, reopen);
       document.body.append(notice);
-      reopen.focus();
+      // If the person is typing elsewhere, in the chat for example, a space must not press the button.
+      if (document.hasFocus()) reopen.focus();
     };
     // A running LightCraft answers on its next frame. A hidden page has no frames, so only frames
     // count as waiting time, and a late answer takes back the message and a reload that still waits.
