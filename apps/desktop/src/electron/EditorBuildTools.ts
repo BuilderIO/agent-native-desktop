@@ -91,6 +91,7 @@ const rustTotalBytes = rustRelease.components.reduce((sum, item) => sum + item.b
 
 const trunkRelease = {
   title: "Trunk",
+  version: "0.22.2",
   url: `https://github.com/trunk-rs/trunk/releases/download/v0.22.2/trunk-${rustTarget}.tar.gz`,
   bytes: intelMac ? 9_206_909 : 8_272_810,
   hash: intelMac
@@ -244,20 +245,16 @@ function compatibleGit(version: string) {
   return !!match && (Number(match[1]) > 2 || (Number(match[1]) === 2 && Number(match[2]) >= 38));
 }
 
-function compatibleRust(version: string, minMinor: number) {
-  const match = /^rustc (\d+)\.(\d+)\./.exec(version);
-  return (
-    !!match && (Number(match[1]) > 1 || (Number(match[1]) === 1 && Number(match[2]) >= minMinor))
-  );
+function matchesPinnedRust(version: string) {
+  return /^rustc (\d+\.\d+\.\d+)\b/.exec(version)?.[1] === rustRelease.version;
 }
 
 function requiresTrunk(spec: RustTrunkEditorSourceSpec) {
   return spec.build !== "xtask-web" && spec.id !== "effectcraft" && spec.id !== "filmcraft";
 }
 
-function compatibleTrunk(version: string) {
-  const match = /^trunk (\d+)\.(\d+)\./.exec(version);
-  return !!match && (Number(match[1]) > 0 || Number(match[2]) >= 21);
+function compatibleTrunk(version: string, expected: string) {
+  return /^trunk (\d+\.\d+\.\d+)\b/.exec(version)?.[1] === expected;
 }
 
 function compatibleWasmBindgen(version: string, expected: string) {
@@ -587,9 +584,10 @@ export function createEditorBuildTools(
   async function validRustPair(
     rustcPath: string,
     cargoPath: string,
-    minMinor: number,
   ): Promise<{ rustc: string; cargo: string } | undefined> {
-    const probeEnv = { ...env, RUSTUP_AUTO_INSTALL: "0" };
+    // Probe outside any editor checkout and without an inherited toolchain override so a
+    // rustup proxy reports the host default, never an editor-pinned toolchain it may lack.
+    const probeEnv = { ...env, RUSTUP_TOOLCHAIN: undefined, RUSTUP_AUTO_INSTALL: "0" };
     try {
       await NodeFSP.access(rustcPath, NodeFS.constants.X_OK);
       await NodeFSP.access(cargoPath, NodeFS.constants.X_OK);
@@ -597,7 +595,7 @@ export function createEditorBuildTools(
         probeExec(rustcPath, ["--version"], probeEnv),
         probeExec(cargoPath, ["--version"], probeEnv),
       ]);
-      if (!compatibleRust(version, minMinor)) return undefined;
+      if (!matchesPinnedRust(version)) return undefined;
       const sysroot = await probeExec(rustcPath, ["--print", "sysroot"], probeEnv);
       if (
         !(
@@ -606,37 +604,29 @@ export function createEditorBuildTools(
       ) {
         return undefined;
       }
-      // Prefer the resolved toolchain's direct rustc/cargo binaries over a rustup proxy on PATH
-      // so a repo's rust-toolchain.toml cannot fail offline or trigger an unasked toolchain download.
+      // Use the resolved toolchain's direct rustc/cargo binaries, never the rustup proxies:
+      // a proxy would read the editor checkout's rust-toolchain.toml and fail when the host
+      // rustup lacks that pinned toolchain.
       const directRustc = NodePath.join(sysroot, "bin/rustc");
       const directCargo = NodePath.join(sysroot, "bin/cargo");
-      try {
-        await Promise.all([
-          NodeFSP.access(directRustc, NodeFS.constants.X_OK),
-          NodeFSP.access(directCargo, NodeFS.constants.X_OK),
-        ]);
-        return { rustc: directRustc, cargo: directCargo };
-      } catch {
-        return { rustc: rustcPath, cargo: cargoPath };
-      }
+      await Promise.all([
+        NodeFSP.access(directRustc, NodeFS.constants.X_OK),
+        NodeFSP.access(directCargo, NodeFS.constants.X_OK),
+      ]);
+      return { rustc: directRustc, cargo: directCargo };
     } catch {
       return undefined;
     }
   }
 
-  async function findRust(minMinor: number): Promise<{ rustc: string; cargo: string } | undefined> {
+  async function findRust(): Promise<{ rustc: string; cargo: string } | undefined> {
     const managed = await validRustPair(
       NodePath.join(rustDir(), "bin/rustc"),
       NodePath.join(rustDir(), "bin/cargo"),
-      minMinor,
     );
     if (managed) return managed;
     for (const bin of search) {
-      const found = await validRustPair(
-        NodePath.join(bin, "rustc"),
-        NodePath.join(bin, "cargo"),
-        minMinor,
-      );
+      const found = await validRustPair(NodePath.join(bin, "rustc"), NodePath.join(bin, "cargo"));
       if (found) return found;
     }
     return undefined;
@@ -646,7 +636,8 @@ export function createEditorBuildTools(
     const managed = NodePath.join(trunkDir(), "trunk");
     if ((await exists(managed))?.isFile()) {
       try {
-        if (compatibleTrunk(await probeExec(managed, ["--version"]))) return managed;
+        if (compatibleTrunk(await probeExec(managed, ["--version"]), trunkRelease.version))
+          return managed;
       } catch {
         // Damaged managed trunk will be replaced after consent.
       }
@@ -655,7 +646,8 @@ export function createEditorBuildTools(
       const file = NodePath.join(bin, "trunk");
       try {
         await NodeFSP.access(file, NodeFS.constants.X_OK);
-        if (compatibleTrunk(await probeExec(file, ["--version"]))) return file;
+        if (compatibleTrunk(await probeExec(file, ["--version"]), trunkRelease.version))
+          return file;
       } catch {
         continue;
       }
@@ -1182,7 +1174,7 @@ export function createEditorBuildTools(
     const needsTrunk = requiresTrunk(spec);
     const [git, rust, trunk, bindgen] = await Promise.all([
       findGit(),
-      findRust(spec.minRustMinor),
+      findRust(),
       needsTrunk ? findTrunk() : Promise.resolve(undefined),
       findWasmBindgen(spec.wasmBindgen),
     ]);
@@ -1394,19 +1386,28 @@ export function createEditorBuildTools(
     }
     const needsTrunk = requiresTrunk(spec);
     const [rust, trunk, bindgen] = await Promise.all([
-      findRust(spec.minRustMinor),
+      findRust(),
       needsTrunk ? findTrunk() : Promise.resolve(undefined),
       findWasmBindgen(spec.wasmBindgen),
     ]);
     if (!rust || (needsTrunk && !trunk) || !bindgen || (program === "trunk" && !trunk)) {
       throw new Error(`Set up ${spec.name} source editing to finish installing build tools.`);
     }
+    // The selected Rust binaries come first and every cargo bin directory (rustup proxies)
+    // leaves the tail, so trunk and build scripts can never resolve cargo/rustc through a
+    // host proxy that would read the editor's rust-toolchain.toml and fail offline.
+    const cargoBinDirs = new Set(
+      [
+        NodePath.join(NodeOS.homedir(), ".cargo", "bin"),
+        env.CARGO_HOME ? NodePath.join(env.CARGO_HOME, "bin") : undefined,
+      ].filter(Boolean),
+    );
     const path = [
+      NodePath.dirname(rust.rustc),
       NodePath.dirname(bindgen),
       trunk && NodePath.dirname(trunk),
-      NodePath.dirname(rust.rustc),
       NodePath.dirname(git),
-      env.PATH,
+      ...(env.PATH ?? "").split(NodePath.delimiter).filter((dir) => dir && !cargoBinDirs.has(dir)),
     ]
       .filter(Boolean)
       .join(NodePath.delimiter);
@@ -1418,6 +1419,7 @@ export function createEditorBuildTools(
         RUSTC: rust.rustc,
         CARGO: rust.cargo,
         RUSTC_BOOTSTRAP: "1",
+        RUSTUP_TOOLCHAIN: undefined,
         RUSTUP_AUTO_INSTALL: "0",
         ...(NodePath.dirname(git) === gitDir()
           ? { GIT_EXEC_PATH: gitDir(), GIT_TEMPLATE_DIR: "" }

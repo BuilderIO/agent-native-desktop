@@ -1,5 +1,6 @@
 // oxlint-disable effecttsgo/node-builtin-import -- Probe isolated fake toolchains in a temporary folder.
 import { editorSourceById } from "@agent-native/shell/editorSources";
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
@@ -53,14 +54,18 @@ it("requires exact wasm-bindgen version and wasm32 sysroot before reusing local 
   await NodeFSP.mkdir(NodePath.join(sysroot, "lib/rustlib/wasm32-unknown-unknown/lib"), {
     recursive: true,
   });
+  const sysrootBin = NodePath.join(sysroot, "bin");
+  await NodeFSP.mkdir(sysrootBin, { recursive: true });
+  await writeExe(sysrootBin, "rustc", `echo "rustc 1.100.0 (direct)"`);
+  await writeExe(sysrootBin, "cargo", `echo "cargo 1.100.0 (direct)"`);
 
   await writeExe(bin, "git", `echo "git version 2.45.0"`);
   await writeExe(
     bin,
     "rustc",
-    `if [ "$1" = "--print" ]; then echo "${sysroot}"; else echo "rustc 1.99.1 (abc)"; fi`,
+    `if [ "$1" = "--print" ]; then echo "${sysroot}"; else echo "rustc 1.100.0 (abc)"; fi`,
   );
-  await writeExe(bin, "cargo", `echo "cargo 1.99.1 (abc)"`);
+  await writeExe(bin, "cargo", `echo "cargo 1.100.0 (abc)"`);
   await writeExe(bin, "trunk", `echo "trunk 0.22.2"`);
   await writeExe(bin, "wasm-bindgen", `echo "wasm-bindgen 0.2.129"`);
 
@@ -71,19 +76,22 @@ it("requires exact wasm-bindgen version and wasm32 sysroot before reusing local 
   );
   const confirm = vi.fn(async () => false);
 
-  // FigCraft accepts Rust 1.99.1 + wasm-bindgen 0.2.129.
+  // FigCraft accepts the pinned Rust 1.100.0 + wasm-bindgen 0.2.129, resolved to the
+  // toolchain's direct binaries rather than the proxies on PATH.
   await tools.ensure(figcraft, false, confirm);
   expect(confirm).not.toHaveBeenCalled();
   expect((await tools.command(figcraft, "trunk")).program).toBe(NodePath.join(bin, "trunk"));
   const effectcraft = editorSourceById("effectcraft")!;
-  expect((await tools.command(effectcraft, "cargo")).program).toBe(NodePath.join(bin, "cargo"));
+  expect((await tools.command(effectcraft, "cargo")).program).toBe(
+    NodePath.join(sysrootBin, "cargo"),
+  );
 
-  // PhotoCraft requires Rust >= 1.100 and wasm-bindgen 0.2.130.
+  // PhotoCraft requires wasm-bindgen 0.2.130.
   await expect(tools.ensure(photocraft, false, confirm)).rejects.toThrow("cancelled");
   expect(confirm).toHaveBeenCalledWith(
     expect.objectContaining({
       appId: "photocraft",
-      tools: ["Rust 1.100.0 (wasm32)", "wasm-bindgen 0.2.130"],
+      tools: ["wasm-bindgen 0.2.130"],
     }),
   );
 
@@ -92,7 +100,9 @@ it("requires exact wasm-bindgen version and wasm32 sysroot before reusing local 
   const filmcraft = editorSourceById("filmcraft")!;
   await tools.ensure(filmcraft, false, confirm);
   expect(confirm).not.toHaveBeenCalled();
-  expect((await tools.command(filmcraft, "cargo")).program).toBe(NodePath.join(bin, "cargo"));
+  expect((await tools.command(filmcraft, "cargo")).program).toBe(
+    NodePath.join(sysrootBin, "cargo"),
+  );
   expect((await tools.command(filmcraft, "wasm-bindgen")).program).toBe(
     NodePath.join(bin, "wasm-bindgen"),
   );
@@ -428,4 +438,114 @@ it("resolves direct sysroot rustc and cargo binaries to bypass rustup proxies an
     RUSTUP_AUTO_INSTALL: "0",
   });
   expect(trunkCmd.env.PATH?.split(NodePath.delimiter)).toContain(sysrootBin);
+});
+
+it("requires the pinned Rust and Trunk versions before reusing host cargo-bin tools", async () => {
+  await using root = await NodeFSP.mkdtempDisposable(
+    NodePath.join(NodeOS.tmpdir(), "editor-tools-mismatch-"),
+  );
+  const cargoBin = NodePath.join(root.path, "home", ".cargo", "bin");
+  const sysroot = NodePath.join(root.path, "rustup/toolchains/1.101.0");
+  const sysrootBin = NodePath.join(sysroot, "bin");
+  await NodeFSP.mkdir(cargoBin, { recursive: true });
+  await NodeFSP.mkdir(sysrootBin, { recursive: true });
+  await NodeFSP.mkdir(NodePath.join(sysroot, "lib/rustlib/wasm32-unknown-unknown/lib"), {
+    recursive: true,
+  });
+  await writeExe(cargoBin, "git", `echo "git version 2.45.0"`);
+  await writeExe(
+    cargoBin,
+    "rustc",
+    `if [ "$1" = "--print" ]; then echo "${sysroot}"; else echo "rustc 1.101.0 (proxy)"; fi`,
+  );
+  await writeExe(cargoBin, "cargo", `echo "cargo 1.101.0 (proxy)"`);
+  // A developer host with a newer Rust and an older Trunk in ~/.cargo/bin.
+  await writeExe(cargoBin, "trunk", `echo "trunk 0.21.0"`);
+  await writeExe(cargoBin, "wasm-bindgen", `echo "wasm-bindgen 0.2.129"`);
+  await writeExe(sysrootBin, "rustc", `echo "rustc 1.101.0 (direct)"`);
+  await writeExe(sysrootBin, "cargo", `echo "cargo 1.101.0 (direct)"`);
+
+  const tools = createEditorBuildTools(
+    NodePath.join(root.path, "managed"),
+    { PATH: cargoBin },
+    { autoInstall: true },
+  );
+  const confirm = vi.fn(async () => false);
+  await expect(tools.ensure(figcraft, false, confirm)).rejects.toThrow("cancelled");
+  expect(confirm).toHaveBeenCalledWith(
+    expect.objectContaining({
+      appId: "figcraft",
+      tools: ["Rust 1.100.0 (wasm32)", "Trunk"],
+    }),
+  );
+
+  // With the pinned versions on the host, its sysroot binaries are reused directly.
+  await writeExe(
+    cargoBin,
+    "rustc",
+    `if [ "$1" = "--print" ]; then echo "${sysroot}"; else echo "rustc 1.100.0 (proxy)"; fi`,
+  );
+  await writeExe(cargoBin, "trunk", `echo "trunk 0.22.2"`);
+  confirm.mockClear();
+  await tools.ensure(figcraft, false, confirm);
+  expect(confirm).not.toHaveBeenCalled();
+  expect((await tools.command(figcraft, "cargo")).program).toBe(NodePath.join(sysrootBin, "cargo"));
+
+  // Without direct sysroot binaries the pair is only a rustup proxy: require managed Rust,
+  // whose real binaries cannot trip over a checkout's pinned rust-toolchain.toml.
+  await NodeFSP.unlink(NodePath.join(sysrootBin, "cargo"));
+  await expect(tools.ensure(figcraft, false, confirm)).rejects.toThrow("cancelled");
+  expect(confirm).toHaveBeenLastCalledWith(
+    expect.objectContaining({ tools: ["Rust 1.100.0 (wasm32)"] }),
+  );
+});
+
+it("puts managed Rust first and strips host cargo-bin proxies from trunk build paths", async () => {
+  await using root = await NodeFSP.mkdtempDisposable(
+    NodePath.join(NodeOS.tmpdir(), "editor-tools-path-"),
+  );
+  const managedRoot = NodePath.join(root.path, "managed");
+  const rustSlice =
+    HostProcess.Architecture.defaultValue() === "arm64" ? "3fcd7f1709f6" : "d788934c1fdc";
+  const managedRust = NodePath.join(managedRoot, `tool-rust-1.100.0-${rustSlice}`);
+  const managedBin = NodePath.join(managedRust, "bin");
+  await NodeFSP.mkdir(managedBin, { recursive: true });
+  await NodeFSP.mkdir(NodePath.join(managedRust, "lib/rustlib/wasm32-unknown-unknown/lib"), {
+    recursive: true,
+  });
+  await writeExe(
+    managedBin,
+    "rustc",
+    `if [ "$1" = "--print" ]; then echo "${managedRust}"; else echo "rustc 1.100.0 (managed)"; fi`,
+  );
+  await writeExe(managedBin, "cargo", `echo "cargo 1.100.0 (managed)"`);
+
+  const cargoHome = NodePath.join(root.path, "home", ".cargo");
+  const cargoBin = NodePath.join(cargoHome, "bin");
+  await NodeFSP.mkdir(cargoBin, { recursive: true });
+  await writeExe(cargoBin, "git", `echo "git version 2.45.0"`);
+  // The pinned Trunk is reused from the host cargo bin, but its cargo/rustc proxies must
+  // never shadow the managed Rust binaries it drives.
+  await writeExe(cargoBin, "trunk", `echo "trunk 0.22.2"`);
+  await writeExe(cargoBin, "wasm-bindgen", `echo "wasm-bindgen 0.2.129"`);
+  await writeExe(cargoBin, "rustc", `echo "rustc 1.101.0 (proxy)"`);
+  await writeExe(cargoBin, "cargo", `echo "cargo 1.101.0 (proxy)"`);
+
+  const tools = createEditorBuildTools(
+    managedRoot,
+    { PATH: cargoBin, CARGO_HOME: cargoHome, RUSTUP_TOOLCHAIN: "1.101.0" },
+    { autoInstall: true },
+  );
+  expect((await tools.command(figcraft, "cargo")).program).toBe(NodePath.join(managedBin, "cargo"));
+  const trunkCmd = await tools.command(figcraft, "trunk");
+  expect(trunkCmd.program).toBe(NodePath.join(cargoBin, "trunk"));
+  expect(trunkCmd.env).toMatchObject({
+    RUSTC: NodePath.join(managedBin, "rustc"),
+    CARGO: NodePath.join(managedBin, "cargo"),
+    RUSTUP_AUTO_INSTALL: "0",
+  });
+  expect(trunkCmd.env.RUSTUP_TOOLCHAIN).toBeUndefined();
+  const pathDirs = trunkCmd.env.PATH?.split(NodePath.delimiter) ?? [];
+  expect(pathDirs[0]).toBe(managedBin);
+  expect(pathDirs.indexOf(cargoBin)).toBeGreaterThan(pathDirs.indexOf(managedBin));
 });
