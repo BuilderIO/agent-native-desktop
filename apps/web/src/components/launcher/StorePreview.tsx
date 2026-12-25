@@ -33,7 +33,7 @@ export function StoreAppPromo({
       name={app.name}
       palette={palette}
       image={featureImage(app.id)}
-      pitch={pitch ? resolve(pitch) : editorTagline(app, resolve)}
+      pitch={(pitch ? resolve(pitch) : editorTagline(app, resolve)) ?? ""}
       cta={gt`View app`}
       ctaVisible={!action}
       onSelect={onSelect}

@@ -445,26 +445,13 @@ export function EditorModStore(props: Props & { fullPane?: boolean }) {
             {!steps && external && hostResults.length > 0 && (
               <div className="col-span-full">
                 <ModGrid
-                  items={hostResults.map((mod) => {
-                    const card = {
-                      appId: app.id,
-                      sidebar: true,
-                      installed: mod.installed,
-                      promoId: app.id + ":" + mod.id,
-                    };
-                    return {
-                      key: mod.id,
-                      promo: isPromoTile(card),
-                      node: (
-                        <NativeModCard
-                          sidebar
-                          appId={app.id}
-                          mod={mod}
-                          busy={restoring || editing}
-                        />
-                      ),
-                    };
-                  })}
+                  items={hostResults.map((mod) => ({
+                    key: mod.id,
+                    promo: isPromoTile({ promoId: app.id + ":" + mod.id }),
+                    node: (
+                      <NativeModCard sidebar appId={app.id} mod={mod} busy={restoring || editing} />
+                    ),
+                  }))}
                 />
               </div>
             )}
