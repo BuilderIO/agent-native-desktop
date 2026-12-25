@@ -26901,9 +26901,5 @@
   "cf8cde4493404d55": "Voice setup",
   "3faaa93e1d0f1944": "Home Screen widgets aren't supported on this platform. The next version of the Agent-Native phone app can add this widget.",
   "9ac896a5565fa8d9": "Rellena la dirección de localhost para Vite, Next.js, Astro o Storybook con un clic. No analiza tus puertos.",
-  "17a3376768f1ad1b": "Ve la captura fallida bajo la prueba de Playwright que la detectó y arrastra para compararla.",
-  "4b9bb403d7ea8a6f": "Escribe @claude o @codex en un prompt vacío para preguntar por un error de terminal y continúa la conversación.",
-  "7d3b1ff320a9716d": "Ejecuta una prueba de captura de Playwright desde el editor. Cuando falla, arrastra sobre la imagen bajo la línea con errores para comparar la página esperada con la actual, o muestra solo los píxeles cambiados. La imagen desaparece cuando vuelves a ejecutar la prueba.",
-  "d3d59750b85bbde3": "Tu agente con sesión iniciada explica el error y coloca un comando sugerido en el prompt. Pulsa ⌘R para pedir otra cosa, edítalo o pulsa Return para ejecutarlo.",
   "35c494ce59241844": "Ajusta un JPEG a un límite de tamaño, como 50 KB, sin jugar con el control de calidad."
 }

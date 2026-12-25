@@ -26604,9 +26604,5 @@
   "cf8cde4493404d55": "Voice setup",
   "3faaa93e1d0f1944": "Home Screen widgets aren't supported on this platform. The next version of the Agent-Native phone app can add this widget.",
   "9ac896a5565fa8d9": "Fill in the localhost address for Vite, Next.js, Astro or Storybook in one click. It doesn’t scan your ports.",
-  "17a3376768f1ad1b": "See the failed screenshot under the Playwright test that caught it, and drag to compare it.",
-  "4b9bb403d7ea8a6f": "Type @claude or @codex at an empty prompt to ask about a terminal error, then follow up.",
-  "7d3b1ff320a9716d": "Run a Playwright screenshot test from the editor. When it fails, drag across the picture under the failing line to compare the expected and actual page, or show only the changed pixels. The picture goes away when you run the test again.",
-  "d3d59750b85bbde3": "Your signed-in agent explains the error and puts a suggested command at the prompt. Press ⌘R to ask for something else, edit it, or press Return to run it.",
   "35c494ce59241844": "Fit a JPEG under a size limit, such as 50 KB, without guessing at the quality slider."
 }

@@ -26748,9 +26748,5 @@
   "cf8cde4493404d55": "Voice setup",
   "3faaa93e1d0f1944": "Home Screen widgets aren't supported on this platform. The next version of the Agent-Native phone app can add this widget.",
   "9ac896a5565fa8d9": "Fyll i localhost-adressen för Vite, Next.js, Astro eller Storybook med ett klick. Den skannar inte dina portar.",
-  "17a3376768f1ad1b": "Se den misslyckade skärmbilden under Playwright-testet som fångade den och dra för att jämföra.",
-  "4b9bb403d7ea8a6f": "Skriv @claude eller @codex vid en tom prompt för att fråga om ett terminalfel och följ sedan upp.",
-  "7d3b1ff320a9716d": "Kör ett Playwright-skärmbildstest från redigeraren. När det misslyckas drar du över bilden under den felande raden för att jämföra den förväntade sidan med den faktiska, eller visa bara ändrade pixlar. Bilden försvinner när du kör testet igen.",
-  "d3d59750b85bbde3": "Din inloggade agent förklarar felet och lägger ett föreslaget kommando vid prompten. Tryck på ⌘R för att fråga om något annat, redigera det eller tryck på Return för att köra det.",
   "35c494ce59241844": "Anpassa en JPEG till en storleksgräns, till exempel 50 KB, utan att gissa med kvalitetsreglaget."
 }
