@@ -599,7 +599,15 @@ export function createLocalWebApp(
                 : {}),
               mods: () => [
                 ...(manifest.pageFix
-                  ? [{ id: "app-fix", name: "", description: "", script: manifest.pageFix }]
+                  ? [
+                      {
+                        id: "app-fix",
+                        name: "",
+                        description: "",
+                        script: manifest.pageFix,
+                        ...(manifest.pageFixEarly ? { early: true } : {}),
+                      },
+                    ]
                   : []),
                 ...assets,
               ],

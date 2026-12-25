@@ -301,8 +301,9 @@ describe("Graphviz draft persistence pageFix", () => {
     };
   }
 
-  it("attaches the persistence script as Graphviz Online's pageFix", () => {
+  it("attaches the persistence script as Graphviz Online's early pageFix", () => {
     expect(graphviz.pageFix).toBe(graphvizPersistScript);
+    expect(graphviz.pageFixEarly).toBe(true);
   });
 
   it("persists DOT edits, real engine, and real format immediately and restores them on reopen", () => {
@@ -464,6 +465,26 @@ describe("Graphviz draft persistence pageFix", () => {
     const afterRecovery = { preventDefault: vi.fn(), returnValue: undefined as unknown };
     page.fireWindow("beforeunload", afterRecovery);
     expect(afterRecovery.preventDefault).not.toHaveBeenCalled();
+  });
+
+  it("treats an unstamped pushState matching the hash as own work instead of shared", () => {
+    const storage = new Map<string, string>([
+      [GRAPHVIZ_DRAFT_STORAGE_KEY, "digraph { Stored -> Own }"],
+    ]);
+    const defaultDot = "digraph G { a -> b }";
+    const encoded = encodeURIComponent(defaultDot);
+    // Simulate upstream main.js calling pushState({ content, engine }) before pageFix installed.
+    const page = runPage({
+      storage,
+      initialDot: defaultDot,
+      hash: "#" + encoded,
+      search: "?engine=dot",
+      historyState: { content: encoded, engine: "dot" },
+    });
+    expect(page.getDot()).toBe("digraph { Stored -> Own }");
+    page.typeDot("digraph { Stored -> EditedOwn }");
+    expect(storage.get(GRAPHVIZ_DRAFT_STORAGE_KEY)).toBe("digraph { Stored -> EditedOwn }");
+    expect(storage.has(GRAPHVIZ_SHARED_STORAGE_KEY)).toBe(false);
   });
 
   it("is idempotent if injected more than once", () => {

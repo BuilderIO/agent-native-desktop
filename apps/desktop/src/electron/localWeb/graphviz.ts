@@ -43,6 +43,16 @@ export const graphvizPersistScript = `(() => {
   let owner = "own";
   let linkIdentity = "";
   let restoredFromSaved = true;
+  if (typeof window.__anGraphvizOpenedBare !== "boolean") {
+    window.__anGraphvizOpenedBare = !hasQueryGraph && initialHash.length <= 1;
+  }
+  const unstampedOwnPush = Boolean(
+    initialState &&
+      initialState.anOwner === undefined &&
+      typeof initialState.content === "string" &&
+      initialHash === "#" + initialState.content &&
+      !hasQueryGraph,
+  );
   if (initialState?.anOwner === "shared") {
     owner = "shared";
     linkIdentity =
@@ -53,6 +63,10 @@ export const graphvizPersistScript = `(() => {
   } else if (initialState?.anOwner === "own") {
     owner = "own";
     restoredFromSaved = initialState.anSaved !== false;
+  } else if (unstampedOwnPush) {
+    // Safety net: an unstamped pushState({ content }) matching the hash must not flip own work to shared.
+    owner = "own";
+    restoredFromSaved = true;
   } else if (hasQueryGraph || initialHash.length > 1) {
     owner = "shared";
     linkIdentity = (window.location.search || "") + initialHash;
@@ -307,6 +321,7 @@ export const graphviz: LocalWebManifest = {
     blobUrls: true,
   },
   pageFix: graphvizPersistScript,
+  pageFixEarly: true,
   mods: graphvizMods,
   promptHint:
     "Graphviz Online renders DOT source from Ace editor (#editor) into an SVG inside #review with g.node and g.edge elements carrying node/edge IDs in <title>.",
