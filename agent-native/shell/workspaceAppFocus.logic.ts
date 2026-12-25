@@ -33,8 +33,11 @@ export interface FocusDocument {
 export interface FocusGuestFrameElement {
   focus(): void;
   readonly contentWindow?: { focus(): void } | null;
+  readonly contentDocument?: { readonly readyState?: string } | null;
+  readonly dataset?: { readonly editorId?: string };
   readonly inert?: boolean;
   readonly isConnected?: boolean;
+  getAttribute?(name: string): string | null;
   closest?(selector: string): unknown;
   checkVisibility?(options?: { visibilityProperty?: boolean; opacityProperty?: boolean }): boolean;
 }
@@ -153,42 +156,82 @@ export interface GuestFrameFocusHost {
   readonly afterPaint: (run: () => void) => () => void;
 }
 
-export interface GuestFrameFocusController {
-  /** Arms one focus handoff for a user-initiated open, switch, or reload. */
-  arm(options: { readonly waitForLoad: boolean }): void;
-  /** Completes an armed handoff waiting for the guest's load; ignores unrequested loads. */
-  onLoad(): void;
-  /** Cancels any pending handoff and detaches listeners. */
-  disarm(): void;
+export interface GuestFrameFocusIntent {
+  /**
+   * Records a one-shot wish to focus a guest iframe at the moment of the user's click or key press,
+   * before any async opening or unsaved-work check begins. Any later key press, pointer interaction,
+   * focus move elsewhere, or window blur cancels it.
+   */
+  request(
+    target: string | FocusGuestFrameElement,
+    options?: { readonly waitForLoad?: boolean },
+  ): void;
+  /** True while a wish is pending (optionally matching a specific target). */
+  pending(target?: string | FocusGuestFrameElement): boolean;
+  /**
+   * Claims and delivers a matching wish once the target frame is visible and loaded (or on load).
+   * Consumed at most once; unrequested reloads never move focus.
+   */
+  fulfill(
+    editorId: string,
+    frame: FocusGuestFrameElement | null,
+    phase: "visible" | "load",
+  ): boolean;
+  /** Cancels a pending wish (unconditionally, or when it matches `target`). */
+  cancel(target?: string | FocusGuestFrameElement): void;
 }
 
 /**
- * One-shot focus handoff for a launcher guest iframe. Focus moves at most once for an opening or
- * reload the user started; any key press, pointer interaction, focus change elsewhere, or window
- * blur in between cancels it, and unrequested reloads never move focus.
+ * Document-scoped one-shot focus wish for launcher guest iframes. Recorded at the click or key
+ * press that starts opening, switching to, or reloading an app; any user input or focus change
+ * elsewhere in between cancels it, and unrequested or background reloads never move focus.
  */
-export function createGuestFrameFocus(
-  getFrame: () => FocusGuestFrameElement | null,
-  host: GuestFrameFocusHost,
-): GuestFrameFocusController {
+export function createGuestFrameFocusIntent(host: GuestFrameFocusHost): GuestFrameFocusIntent {
   const { doc, win } = host;
-  let armed = false;
-  let waitingForLoad = false;
-  let expectedActive: FocusElement | null = null;
+  const loadedFrames = new WeakSet<FocusGuestFrameElement>();
+  let wish: {
+    readonly target: string | FocusGuestFrameElement;
+    readonly expectedActive: FocusElement | null;
+    readonly waitForLoad: boolean;
+  } | null = null;
+  let scheduledFrame: FocusGuestFrameElement | null = null;
   let cancelPaint: (() => void) | null = null;
 
+  const isFrameLoaded = (frame: FocusGuestFrameElement) =>
+    loadedFrames.has(frame) ||
+    (frame.getAttribute?.("src") === "about:blank" &&
+      frame.contentDocument?.readyState === "complete");
+
+  const matches = (
+    target: string | FocusGuestFrameElement,
+    editorId: string,
+    frame: FocusGuestFrameElement,
+  ) => (typeof target === "string" ? target === editorId : target === frame);
+
+  const matchesEventTarget = (eventTarget: unknown) => {
+    if (!wish) return false;
+    if (typeof wish.target !== "string") return eventTarget === wish.target;
+    if (scheduledFrame && eventTarget === scheduledFrame) return true;
+    return (
+      eventTarget != null &&
+      typeof eventTarget === "object" &&
+      "dataset" in eventTarget &&
+      (eventTarget as { dataset?: { editorId?: string } }).dataset?.editorId === wish.target
+    );
+  };
+
   const onKeyDown = () => {
-    disarm();
+    cancelAll();
   };
   const onPointerOrClick = (event: { readonly target: unknown }) => {
-    if (event.target !== getFrame()) disarm();
+    if (!matchesEventTarget(event.target)) cancelAll();
   };
   const onFocusIn = (event: { readonly target: unknown }) => {
-    if (event.target !== getFrame()) disarm();
+    if (!matchesEventTarget(event.target)) cancelAll();
   };
   const onWindowBlur = () => {
     // Focusing a cross-origin iframe blurs the host window while leaving activeElement on the frame.
-    if (doc.activeElement !== getFrame()) disarm();
+    if (!matchesEventTarget(doc.activeElement)) cancelAll();
   };
 
   function detach() {
@@ -199,48 +242,95 @@ export function createGuestFrameFocus(
     win.removeEventListener("blur", onWindowBlur);
   }
 
-  function disarm() {
+  function cancelAll() {
     if (cancelPaint) {
       cancelPaint();
       cancelPaint = null;
     }
-    if (armed) detach();
-    armed = false;
-    waitingForLoad = false;
-    expectedActive = null;
-  }
-
-  function deliver() {
-    cancelPaint?.();
-    cancelPaint = host.afterPaint(() => {
-      cancelPaint = null;
-      if (!armed) return;
-      const expected = expectedActive;
-      disarm();
-      focusGuestFrame(doc, getFrame(), { expectedActive: expected });
-    });
+    scheduledFrame = null;
+    if (wish) detach();
+    wish = null;
   }
 
   return {
-    arm(options) {
-      disarm();
-      expectedActive = doc.activeElement;
-      armed = true;
-      waitingForLoad = options.waitForLoad;
+    request(target, options = {}) {
+      cancelAll();
+      wish = {
+        target,
+        expectedActive: doc.activeElement,
+        waitForLoad: options.waitForLoad === true,
+      };
       doc.addEventListener("keydown", onKeyDown, true);
       doc.addEventListener("pointerdown", onPointerOrClick, true);
       doc.addEventListener("click", onPointerOrClick, true);
       doc.addEventListener("focusin", onFocusIn, true);
       win.addEventListener("blur", onWindowBlur);
-      if (!waitingForLoad) deliver();
     },
-    onLoad() {
-      if (!armed || !waitingForLoad) return;
-      waitingForLoad = false;
-      deliver();
+    pending(target) {
+      if (!wish) return false;
+      return target === undefined || wish.target === target;
     },
-    disarm,
+    fulfill(editorId, frame, phase) {
+      if (!frame) return false;
+      if (phase === "load") loadedFrames.add(frame);
+      if (!wish || !matches(wish.target, editorId, frame)) return false;
+      if (phase === "visible" && (wish.waitForLoad || !isFrameLoaded(frame))) return false;
+      const current = wish;
+      cancelPaint?.();
+      scheduledFrame = frame;
+      cancelPaint = host.afterPaint(() => {
+        cancelPaint = null;
+        if (wish !== current) return;
+        const expected = current.expectedActive;
+        cancelAll();
+        focusGuestFrame(doc, frame, { expectedActive: expected });
+      });
+      return true;
+    },
+    cancel(target) {
+      if (!wish) return;
+      if (target === undefined || wish.target === target || scheduledFrame === target) cancelAll();
+    },
   };
+}
+
+let browserGuestFrameFocus: GuestFrameFocusIntent | null = null;
+
+function defaultGuestFrameFocus(): GuestFrameFocusIntent | null {
+  if (browserGuestFrameFocus) return browserGuestFrameFocus;
+  if (typeof document === "undefined" || typeof window === "undefined") return null;
+  browserGuestFrameFocus = createGuestFrameFocusIntent({
+    doc: document,
+    win: window,
+    afterPaint: (run) => {
+      const id = requestAnimationFrame(run);
+      return () => cancelAnimationFrame(id);
+    },
+  });
+  return browserGuestFrameFocus;
+}
+
+export function requestGuestFrameFocus(
+  target: string | FocusGuestFrameElement,
+  options?: { readonly waitForLoad?: boolean },
+): void {
+  defaultGuestFrameFocus()?.request(target, options);
+}
+
+export function fulfillGuestFrameFocus(
+  editorId: string,
+  frame: FocusGuestFrameElement | null,
+  phase: "visible" | "load",
+): boolean {
+  return defaultGuestFrameFocus()?.fulfill(editorId, frame, phase) ?? false;
+}
+
+export function hasPendingGuestFrameFocus(target?: string | FocusGuestFrameElement): boolean {
+  return defaultGuestFrameFocus()?.pending(target) ?? false;
+}
+
+export function cancelGuestFrameFocus(target?: string | FocusGuestFrameElement): void {
+  defaultGuestFrameFocus()?.cancel(target);
 }
 
 export interface AppFocusGuest {

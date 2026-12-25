@@ -26,6 +26,7 @@ import {
   hideWorkspaceApp,
   openWorkspaceApp,
   reportWorkspaceAppError,
+  requestGuestFrameFocus,
   shellAppKey,
   useWorkspaceAppMode,
   type ShellAppEntry,
@@ -172,6 +173,7 @@ export function LauncherTabs({
   const drawer = panel === "mods";
   const toggleChat = useEditorChat(current?.id, activeDocument);
   function switchTo(app: ArtcraftApp | ShellAppEntry) {
+    if (!("appId" in app)) requestGuestFrameFocus(app.id);
     setPickerOpen(false);
     if (owner && owned && !styleWorkspace) {
       const key = tabKey(app);
@@ -325,8 +327,13 @@ export function LauncherTabs({
         onClick={() => {
           if (preparing) return;
           if (selectedKey !== id) switchTo(app);
-          else if (pickerOpen) setPickerOpen(false);
-          else if (drawer) toggleDrawer();
+          else if (pickerOpen) {
+            if (!workspace) requestGuestFrameFocus(app.id);
+            setPickerOpen(false);
+          } else if (drawer) {
+            if (!workspace) requestGuestFrameFocus(app.id);
+            toggleDrawer();
+          }
           if (doc) figcraft?.send({ action: "switch", id: doc.id });
         }}
         aria-label={doc ? name : undefined}

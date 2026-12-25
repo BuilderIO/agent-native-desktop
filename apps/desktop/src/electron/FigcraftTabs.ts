@@ -194,12 +194,6 @@ function installTabs(origin: string) {
       }
     }
     if (
-      enabled &&
-      (declined || action === "duplicate" || action === "new" || action === "switch")
-    ) {
-      document.getElementById("figcraft_canvas")?.focus({ preventScroll: true });
-    }
-    if (
       (action === "new" || action === "switch" || action === "duplicate" || closed) &&
       typeof window.dispatchEvent === "function" &&
       typeof CustomEvent === "function"
@@ -210,6 +204,12 @@ function installTabs(origin: string) {
     if (enabled && closed && tabs.length === 0) {
       window.parent.postMessage({ channel, closedLastDocument: true }, origin);
       return;
+    }
+    if (
+      enabled &&
+      (declined || closed || action === "duplicate" || action === "new" || action === "switch")
+    ) {
+      document.getElementById("figcraft_canvas")?.focus({ preventScroll: true });
     }
     const editor =
       ui.home === false && ui.presenting === false && !ui.viewOnly && ui.presentTabs.length === 0;

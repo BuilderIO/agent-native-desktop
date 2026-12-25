@@ -59,6 +59,7 @@ function editor() {
     },
   };
   const uiInspect = vi.fn(async () => ui);
+  const canvasFocus = vi.fn();
   const script = figcraftTabsScript(url, pin, origin)!;
   NodeVM.runInNewContext(script.slice("<script>".length, -"</script>".length), {
     window: {
@@ -76,7 +77,9 @@ function editor() {
         if (name === "pointerup") pointerUp = () => cb({});
       },
     },
-    document: { getElementById: () => null },
+    document: {
+      getElementById: (id: string) => (id === "figcraft_canvas" ? { focus: canvasFocus } : null),
+    },
     IntersectionObserver: class {
       constructor(callback: (entries: { isIntersecting: boolean }[]) => void) {
         setVisible = (visible) => callback([{ isIntersecting: visible }]);
@@ -127,6 +130,7 @@ function editor() {
     scheduled,
     nextReply,
     posted,
+    canvasFocus,
   };
 }
 
@@ -218,18 +222,23 @@ it("duplicates the right-clicked document even when it was in the background", a
   expect(docs[0]?.dirty).toBe(true);
 });
 
-it("only retires the app after the last file actually closes", async () => {
-  const { check, send, nextReply, docs } = editor();
+it("only retires the app after the last file actually closes, and focuses the canvas when another file stays open", async () => {
+  const { check, send, nextReply, docs, canvasFocus } = editor();
   await check("sync");
+  canvasFocus.mockClear();
   await check("close", 65);
+  expect(canvasFocus).toHaveBeenCalledOnce();
   await check("close", 42, true);
+  expect(canvasFocus).toHaveBeenCalledTimes(2);
   docs[0]!.dirty = false;
+  canvasFocus.mockClear();
   const reply = nextReply();
   send("close", 42);
   expect(await reply).toEqual({
     target: origin,
     message: { channel: "figcraft:tabs", closedLastDocument: true },
   });
+  expect(canvasFocus).not.toHaveBeenCalled();
 });
 
 function freshEditor() {

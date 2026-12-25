@@ -332,9 +332,9 @@ export function LauncherSurface({
   const home = useLocation({ select: isLauncherIndex });
   const gt = useGT();
   const [localAppActions, setLocalAppActions] = useState<HTMLDivElement | null>(null);
-  const [editions, setEditions] = useState<Record<string, { count: number; focus: boolean }>>({});
+  const [editions, setEditions] = useState<Record<string, number>>({});
   const [modernEdition, setModernEdition] = useState<number>();
-  const codeEdition = editions["code-server"]?.count ?? 0;
+  const codeEdition = editions["code-server"] ?? 0;
   const modern = active === "code-server" && modernEdition === codeEdition;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Read the desktop mod state when the active Code OSS tab starts or reloads.
   useEffect(() => {
@@ -433,10 +433,7 @@ export function LauncherSurface({
         );
         return "failed";
       }
-      setEditions((prev) => ({
-        ...prev,
-        [id]: { count: (prev[id]?.count ?? 0) + 1, focus: !automatic && !agent },
-      }));
+      setEditions((prev) => ({ ...prev, [id]: (prev[id] ?? 0) + 1 }));
       return verify();
     }
     if (!currentTab.app.web && hasSource && isSourceEditableEditor(id)) {
@@ -526,10 +523,7 @@ export function LauncherSurface({
       if (!current()) return "blocked";
       if (currentTab.pendingMods?.size) setTabEdition(id, currentTab.url);
     }
-    setEditions((prev) => ({
-      ...prev,
-      [id]: { count: (prev[id]?.count ?? 0) + 1, focus: !automatic && !agent },
-    }));
+    setEditions((prev) => ({ ...prev, [id]: (prev[id] ?? 0) + 1 }));
     return verify();
   };
   // A second reload that closes the app while the first is still starting aborts that start, and
@@ -827,7 +821,7 @@ export function LauncherSurface({
                           hosted={
                             app.id === "worldmonitor" || (app.id === "drawdb" && version === "web")
                           }
-                          key={editions[app.id]?.count ?? 0}
+                          key={editions[app.id] ?? 0}
                           id={app.id}
                           name={app.name}
                           visible={
@@ -839,8 +833,7 @@ export function LauncherSurface({
                       <ExcalidrawEditions
                         pending={pendingMods}
                         url={url}
-                        edition={editions[app.id]?.count ?? 0}
-                        autoFocus={editions[app.id]?.focus ?? true}
+                        edition={editions[app.id] ?? 0}
                         visible={
                           show && !listing && !pickerOpen && !showingMods && active === app.id
                         }
@@ -858,11 +851,10 @@ export function LauncherSurface({
                     ) : (
                       <>
                         <EditorFrame
-                          key={editions[app.id]?.count ?? 0}
+                          key={editions[app.id] ?? 0}
                           visible={
                             show && !listing && !pickerOpen && !showingMods && active === app.id
                           }
-                          autoFocus={editions[app.id]?.focus ?? true}
                           editorId={app.id}
                           pending={pendingMods}
                           photo={photo}

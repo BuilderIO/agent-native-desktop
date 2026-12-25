@@ -6,6 +6,7 @@ import {
   type CommandPaletteUiState,
   reduceCommandPaletteUiState,
 } from "./components/CommandPalette.logic";
+import { hasPendingGuestFrameFocus } from "@agent-native/shell/workspaceAppFocus";
 import { getWorkspaceFocusRequestVersion } from "./lib/workspaceFocus";
 
 const INITIAL_STATE: CommandPaletteUiState = {
@@ -41,7 +42,8 @@ export function getCommandPaletteReturnFocus(): HTMLElement | boolean {
   if (
     !returnFocus ||
     window.location.href !== returnFocus.href ||
-    getWorkspaceFocusRequestVersion() !== returnFocus.focusRequest
+    getWorkspaceFocusRequestVersion() !== returnFocus.focusRequest ||
+    hasPendingGuestFrameFocus()
   )
     return false;
   const { element } = returnFocus;

@@ -1,3 +1,4 @@
+import { requestGuestFrameFocus } from "@agent-native/shell/workspaceAppFocus";
 import type { AnyRouter } from "@tanstack/react-router";
 import { useComposerDraftStore } from "~/composerDraftStore";
 import { readThreadLayout } from "~/appChatStore";
@@ -116,6 +117,7 @@ export async function reopenEditor(
         launchTab,
       })
     : null;
+  requestGuestFrameFocus(id);
   closeEditor(id);
   const app = editors.find((entry) => entry.id === id);
   // With no chat to return to, open it as an ordinary Open: no side chat, so Home starts its

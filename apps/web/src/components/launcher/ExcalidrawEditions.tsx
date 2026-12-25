@@ -16,14 +16,12 @@ export function ExcalidrawEditions({
   url,
   edition,
   visible,
-  autoFocus = true,
   pending,
 }: {
   pending?: ReadonlySet<string> | undefined;
   url: string;
   edition: number;
   visible: boolean;
-  autoFocus?: boolean;
 }) {
   const gt = useGT();
   const website = useRef<HTMLDivElement>(null);
@@ -222,7 +220,6 @@ export function ExcalidrawEditions({
             name="Excalidraw"
             url={staged?.url ?? url}
             visible={visible && !onWebsite}
-            autoFocus={autoFocus}
             suspended={onWebsite}
             unified={false}
             appearance={undefined}

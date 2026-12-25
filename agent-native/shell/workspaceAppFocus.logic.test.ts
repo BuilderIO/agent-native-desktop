@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import {
   appFocusBlock,
   createChromeClickArm,
-  createGuestFrameFocus,
+  createGuestFrameFocusIntent,
   focusGuestFrame,
   isShellChromeTarget,
   keepAppKeyboardFocus,
@@ -142,6 +142,7 @@ describe("createGuestFrameFocus", () => {
     const guest = {
       focus: vi.fn(),
       contentWindow: { focus: vi.fn() },
+      dataset: { editorId: "deckcraft" },
       inert: false,
       isConnected: true,
       closest: () => null,
@@ -157,28 +158,46 @@ describe("createGuestFrameFocus", () => {
       pending.clear();
       for (const run of batch) run();
     };
-    const controller = createGuestFrameFocus(() => guest, { doc, win, afterPaint });
-    return { doc, win, guest, controller, flushPaint, blurListeners };
+    const intent = createGuestFrameFocusIntent({ doc, win, afterPaint });
+    return { doc, win, guest, intent, flushPaint, blurListeners };
   }
 
-  it("focuses once on load and ignores subsequent unrequested loads", () => {
-    const { doc, guest, controller, flushPaint, blurListeners } = setup();
-    controller.arm({ waitForLoad: true });
+  it("focuses once on load and ignores subsequent unrequested or background loads", () => {
+    const { doc, guest, intent, flushPaint, blurListeners } = setup();
+    intent.request("deckcraft");
+    // Before load commits, visibility alone waits for the load event.
+    expect(intent.fulfill("deckcraft", guest, "visible")).toBe(false);
     flushPaint();
     expect(guest.focus).not.toHaveBeenCalled();
-    controller.onLoad();
+    expect(intent.fulfill("deckcraft", guest, "load")).toBe(true);
     flushPaint();
     expect(guest.focus).toHaveBeenCalledOnce();
     expect(guest.contentWindow.focus).toHaveBeenCalledOnce();
     expect(doc.listenerCount()).toBe(0);
     expect(blurListeners.size).toBe(0);
-    // Self-reloads after the opening finished must never move focus again.
-    controller.onLoad();
+    // Unrequested or background reloads after the opening finished must never move focus again.
+    expect(intent.fulfill("deckcraft", guest, "load")).toBe(false);
+    flushPaint();
+    expect(guest.focus).toHaveBeenCalledOnce();
+    // A subsequent manual opening (e.g. after closing an agent-updated app) focuses again.
+    const nextGuest = { ...guest, focus: vi.fn(), contentWindow: { focus: vi.fn() } };
+    intent.request("deckcraft");
+    expect(intent.fulfill("deckcraft", nextGuest, "load")).toBe(true);
+    flushPaint();
+    expect(nextGuest.focus).toHaveBeenCalledOnce();
+  });
+
+  it("waits for the next load on Reload App even when the frame was already loaded", () => {
+    const { guest, intent, flushPaint } = setup();
+    intent.fulfill("deckcraft", guest, "load");
+    intent.request(guest, { waitForLoad: true });
+    expect(intent.fulfill("deckcraft", guest, "visible")).toBe(false);
+    expect(intent.fulfill("deckcraft", guest, "load")).toBe(true);
     flushPaint();
     expect(guest.focus).toHaveBeenCalledOnce();
   });
 
-  it("cancels a pending handoff on any key press, click, focus change elsewhere, or window blur", () => {
+  it("cancels a pending wish on any key press, click, focus change elsewhere, or window blur", () => {
     for (const interrupt of [
       ({ doc }: ReturnType<typeof setup>) => doc.emit("keydown", sidebarRow),
       ({ doc }: ReturnType<typeof setup>) => doc.emit("pointerdown", sidebarRow),
@@ -187,22 +206,27 @@ describe("createGuestFrameFocus", () => {
       ({ win }: ReturnType<typeof setup>) => win.emitBlur(),
     ]) {
       const fixture = setup();
-      fixture.controller.arm({ waitForLoad: true });
+      fixture.intent.request("deckcraft");
       interrupt(fixture);
-      fixture.controller.onLoad();
+      expect(fixture.intent.pending()).toBe(false);
+      expect(fixture.intent.fulfill("deckcraft", fixture.guest, "load")).toBe(false);
       fixture.flushPaint();
       expect(fixture.guest.focus).not.toHaveBeenCalled();
       expect(fixture.doc.listenerCount()).toBe(0);
     }
   });
 
-  it("keeps the handoff armed when focus enters the frame itself before load commits", () => {
-    const { doc, win, guest, controller, flushPaint } = setup();
-    controller.arm({ waitForLoad: true });
+  it("keeps the wish live when focus enters the target frame itself or an old frame unmounts during reopen", () => {
+    const { doc, win, guest, intent, flushPaint } = setup();
+    const oldFrame = { ...guest, focus: vi.fn(), contentWindow: { focus: vi.fn() } };
+    intent.request("deckcraft");
+    // Unmounting the old frame during Reopen must not clear the string-targeted wish for the new frame.
+    intent.cancel(oldFrame);
+    expect(intent.pending("deckcraft")).toBe(true);
     doc.activeElement = guest as unknown as FocusElement;
     doc.emit("focusin", guest);
     win.emitBlur();
-    controller.onLoad();
+    expect(intent.fulfill("deckcraft", guest, "load")).toBe(true);
     flushPaint();
     expect(guest.focus).toHaveBeenCalledOnce();
     expect(guest.contentWindow.focus).toHaveBeenCalledOnce();

@@ -1,4 +1,9 @@
-import { createGuestFrameFocus, registerAppCaptureTarget } from "@agent-native/shell";
+import {
+  cancelGuestFrameFocus,
+  fulfillGuestFrameFocus,
+  registerAppCaptureTarget,
+  requestGuestFrameFocus,
+} from "@agent-native/shell";
 import {
   activeEditor,
   closeEditor,
@@ -103,12 +108,22 @@ export function connectFigcraft(
   publish: (session: FigcraftSession | null) => void,
   declined: () => void,
   onEmpty: () => void,
+  focus?: {
+    readonly request: () => void;
+    readonly fulfill: () => void;
+    readonly cancel: () => void;
+  },
 ) {
   const channel = "figcraft:tabs";
   let closing = false;
   function send(command: Command | { action: "sync"; syncId?: number } | { action: "off" }) {
-    if (command.action === "close") closing = true;
-    if (command.action === "switch" || command.action === "new") guest.focus();
+    if (command.action === "close") {
+      closing = true;
+      focus?.request();
+    }
+    if (command.action === "switch" || command.action === "new" || command.action === "duplicate") {
+      guest.focus();
+    }
     guest.postMessage({ channel, ...command }, origin);
   }
   // Only a reply that echoes this request's id answers it; an older read finishing late must not.
@@ -133,10 +148,15 @@ export function connectFigcraft(
       return;
     if (closing && event.data.closedLastDocument === true) {
       closing = false;
+      focus?.cancel();
       onEmpty();
       return;
     }
     const documents = readDocuments(event.data.documents);
+    if (closing && documents) {
+      closing = false;
+      focus?.fulfill();
+    }
     publish(documents ? { documents, send, sync } : null);
     if (documents && Number.isSafeInteger(event.data.syncId)) waiting.get(event.data.syncId)?.();
     if (documents && event.data.declined === true) {
@@ -198,7 +218,6 @@ type FrameProps = {
   pending?: ReadonlySet<string> | undefined;
   suspended?: boolean;
   visible: boolean;
-  autoFocus?: boolean;
   editorId: string;
   photo?: File | undefined;
   name: string;
@@ -241,16 +260,10 @@ function frameSource(url: string, route: string | undefined, control: boolean) {
   return base + (params.length ? "?" + params.join("&") : "") + hash;
 }
 
-function afterPaint(run: () => void) {
-  const id = requestAnimationFrame(run);
-  return () => cancelAnimationFrame(id);
-}
-
 export function EditorFrame({
   pending,
   suspended,
   visible,
-  autoFocus = true,
   editorId,
   photo,
   name,
@@ -260,33 +273,19 @@ export function EditorFrame({
 }: FrameProps) {
   const container = useRef<HTMLDivElement>(null);
   const frame = useRef<HTMLIFrameElement>(null);
-  const hasLoaded = useRef(false);
-  const autoFocusOnMount = useRef(autoFocus);
-  const focusController = useRef<ReturnType<typeof createGuestFrameFocus> | null>(null);
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Chromium keeps routing keys to a focused cross-origin frame even after its parent is hidden; user openings arm one-shot focus.
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Chromium keeps routing keys to a focused cross-origin frame even after its parent is hidden; fulfill one-shot user focus requests.
   useLayoutEffect(() => {
-    const controller =
-      focusController.current ??
-      (focusController.current = createGuestFrameFocus(() => frame.current, {
-        doc: document,
-        win: window,
-        afterPaint,
-      }));
-    const shouldFocusOnMount = autoFocusOnMount.current;
-    autoFocusOnMount.current = true;
+    const target = frame.current;
     if (!visible) {
-      controller.disarm();
-      frame.current?.blur();
+      if (target) cancelGuestFrameFocus(target);
+      target?.blur();
       return;
     }
-    const isLoaded =
-      hasLoaded.current ||
-      (frame.current?.getAttribute("src") === "about:blank" &&
-        frame.current.contentDocument?.readyState === "complete");
-    if (!isLoaded && !shouldFocusOnMount) return;
-    controller.arm({ waitForLoad: !isLoaded });
-    return () => controller.disarm();
-  }, [visible]);
+    fulfillGuestFrameFocus(editorId, target, "visible");
+    return () => {
+      if (target) cancelGuestFrameFocus(target);
+    };
+  }, [editorId, visible]);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a reload counts as loaded only once this frame paints it.
   useLayoutEffect(() => trackFramePaint(editorId), [editorId]);
   const [load, setLoad] = useState(0);
@@ -349,20 +348,16 @@ export function EditorFrame({
   const reloading = useRef<ReadonlySet<string> | undefined>(undefined);
   const cancelPaint = useRef<(() => void) | undefined>(undefined);
   const ready = load > 0;
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- keyboard reload and Reopen must acknowledge only the edition they requested, and only user Reload App re-arms focus.
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- keyboard reload and Reopen must acknowledge only the edition they requested.
   useLayoutEffect(() => {
     const target = frame.current;
-    if (!target) return;
-    const capture = (event: Event) => {
-      if (editorId === "photocraft") reloading.current = pending;
-      const detail = (event as CustomEvent<{ focus?: boolean }>).detail;
-      if (visible && detail?.focus === true) {
-        focusController.current?.arm({ waitForLoad: true });
-      }
+    if (editorId !== "photocraft" || !target) return;
+    const capture = () => {
+      reloading.current = pending;
     };
     target.addEventListener(RELOAD_EDITOR_EVENT, capture);
     return () => target.removeEventListener(RELOAD_EDITOR_EVENT, capture);
-  }, [editorId, pending, visible]);
+  }, [editorId, pending]);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a visible PhotoCraft can answer the document probe on its next animation frame.
   useLayoutEffect(() => {
     if (
@@ -456,9 +451,16 @@ export function EditorFrame({
   }, [appearance, load, url]);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- bind the adapter to the loaded iframe and detach it without reloading the editor
   useLayoutEffect(() => {
-    const guest = frame.current?.contentWindow;
-    if (!load || !guest || !local || !unified) return;
-    return connectFigcraft(window, guest, origin, publish, declined, () => closeEditor(editorId));
+    const target = frame.current;
+    const guest = target?.contentWindow;
+    if (!load || !target || !guest || !local || !unified) return;
+    return connectFigcraft(window, guest, origin, publish, declined, () => closeEditor(editorId), {
+      request: () => requestGuestFrameFocus(target),
+      fulfill: () => {
+        fulfillGuestFrameFocus(editorId, target, "visible");
+      },
+      cancel: () => cancelGuestFrameFocus(target),
+    });
   }, [load, local, origin, unified, editorId]);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- flush FigCraft's IndexedDB session snapshot whenever the host flushes open editors before quit, close, or update.
   useLayoutEffect(() => {
@@ -556,8 +558,7 @@ export function EditorFrame({
                 window.location.protocol + "//photocraft.artcraft.invalid",
               );
             setLoad((n) => n + 1);
-            hasLoaded.current = true;
-            focusController.current?.onLoad();
+            fulfillGuestFrameFocus(editorId, event.currentTarget, "load");
             // A reload counts as loaded once the guest shows content, not when its load event fires.
             const loaded = event.currentTarget;
             const requested = reloading.current;
