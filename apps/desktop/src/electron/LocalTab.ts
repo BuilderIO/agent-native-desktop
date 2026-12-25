@@ -1,6 +1,9 @@
+// oxlint-disable effecttsgo/node-builtin-import -- Resolve the sandboxed save preload beside the main bundle.
+import * as NodePath from "node:path";
 import * as Electron from "electron";
 import { attachAppView } from "../window/WorkspaceAppShortcuts.ts";
 import { localAppOrigin } from "../preview/customAppOrigin.ts";
+import { localSave } from "./LocalSave.ts";
 import type { LocalAppCapabilities, LocalAppPermission } from "./LocalApps.ts";
 
 export const webPreferences = {
@@ -19,6 +22,7 @@ export interface LocalGuest {
   readonly storage: string;
   readonly headers: Readonly<Record<string, string>>;
   readonly downloadFilenames?: readonly string[];
+  readonly savePicker?: { extension?: string | undefined };
   readonly exportExtensions?: readonly string[];
   readonly blobUrls?: boolean;
   readonly allowedReadOrigins?: readonly string[];
@@ -57,6 +61,7 @@ export function createLocalTab(origin: string, preload?: string, guest?: LocalGu
     preload,
     guest && {
       session: Electron.session.fromPath(guest.storage),
+      ...(guest.savePicker ? { savePicker: guest.savePicker } : {}),
       download(event, item) {
         const url = URL.parse(item.getURL());
         if (
@@ -284,10 +289,7 @@ function blockDownload(event: Electron.Event) {
   event.preventDefault();
 }
 
-const sessionDownloads = new WeakMap<
-  Electron.Session,
-  (event: Electron.Event, item: Electron.DownloadItem) => void
->();
+const sessionDownloads = new WeakMap<Electron.Session, ReturnType<typeof localSave>>();
 
 export function isolatedView(
   canNavigate: (url: string) => boolean,
@@ -296,6 +298,8 @@ export function isolatedView(
   website?: {
     session: Electron.Session;
     download: typeof saveDrawDBExport;
+    savePicker?: LocalGuest["savePicker"];
+    stageDownloads?: boolean;
     stamp?: { origins: ReadonlySet<string>; headers: Readonly<Record<string, string>> };
     protocol?: { scheme: string; serve: (request: Request) => Promise<Response> };
     permissions?: {
@@ -317,7 +321,10 @@ export function isolatedView(
     if (session.protocol.isProtocolHandled(scheme)) session.protocol.unhandle(scheme);
     session.protocol.handle(scheme, serve);
   }
-  const download = website?.download ?? blockDownload;
+  const download =
+    website?.savePicker || website?.stageDownloads
+      ? localSave(website.download)
+      : (website?.download ?? blockDownload);
   if (website?.permissions) {
     const { check, request } = website.permissions;
     session.setPermissionCheckHandler((_contents, permission, requestingOrigin, details) =>
@@ -375,7 +382,18 @@ export function isolatedView(
     webPreferences: {
       ...webPreferences,
       session,
-      ...(preload ? { preload } : {}),
+      // The native Save picker can truncate a file before the session denies the write.
+      disableBlinkFeatures: "FileSystemAccessLocal",
+      ...(website?.savePicker
+        ? {
+            preload: NodePath.join(__dirname, "local-save-preload.cjs"),
+            additionalArguments: website.savePicker.extension
+              ? ["--local-save-extension=." + website.savePicker.extension]
+              : [],
+          }
+        : preload
+          ? { preload }
+          : {}),
     },
   });
   const contents = view.webContents;

@@ -108,6 +108,7 @@ export const openclaw: LocalWebManifest = {
   },
   guest: {
     blobUrls: true,
+    saveExtensions: ["pdf", "txt", "md", "csv", "png", "jpg", "jpeg"],
   },
   promptHint: openclawEditHint,
   mods: openclawMods,
