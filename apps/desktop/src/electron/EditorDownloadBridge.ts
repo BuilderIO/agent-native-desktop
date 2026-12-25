@@ -69,8 +69,6 @@ export interface EditorDownloadWindowLike {
   isMinimized: () => boolean;
   isDestroyed?: () => boolean;
   isFocused?: () => boolean;
-  once?: (event: "focus" | "closed", listener: () => void) => unknown;
-  removeListener?: (event: "focus" | "closed", listener: () => void) => unknown;
 }
 
 export interface EditorDownloadBridgeDeps {
@@ -146,17 +144,21 @@ async function defaultShowErrorBox(title: string, content: string) {
 function waitForWindowFocus(owner: EditorDownloadWindowLike): Promise<"focused" | "closed"> {
   if (owner.isDestroyed?.()) return Promise.resolve("closed");
   if (typeof owner.isFocused !== "function" || owner.isFocused()) return Promise.resolve("focused");
-  if (typeof owner.once !== "function") return Promise.resolve("focused");
+  const emitter = owner as {
+    once?: (event: string, listener: () => void) => unknown;
+    removeListener?: (event: string, listener: () => void) => unknown;
+  };
+  if (typeof emitter.once !== "function") return Promise.resolve("focused");
   return new Promise((resolve) => {
     const done = (outcome: "focused" | "closed") => {
-      owner.removeListener?.("focus", onFocus);
-      owner.removeListener?.("closed", onClosed);
+      emitter.removeListener?.("focus", onFocus);
+      emitter.removeListener?.("closed", onClosed);
       resolve(outcome);
     };
     const onFocus = () => done("focused");
     const onClosed = () => done("closed");
-    owner.once!("focus", onFocus);
-    owner.once!("closed", onClosed);
+    emitter.once!("focus", onFocus);
+    emitter.once!("closed", onClosed);
   });
 }
 

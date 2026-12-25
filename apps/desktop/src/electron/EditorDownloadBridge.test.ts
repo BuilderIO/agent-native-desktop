@@ -200,10 +200,20 @@ describe("attachEditorDownloadBridge", () => {
     const session = new FakeSession(dir);
     const owner = new FakeWindow(false); // Blurred because NSOpenPanel is up.
     stoppers.push(watchUnsavedEditors(owner as unknown as Electron.BrowserWindow));
-    const showMessageBox = vi.fn(async () => ({ response: 0, checkboxChecked: false }));
+    const showMessageBox = vi.fn(
+      async (_window: Electron.BrowserWindow, _options: Electron.MessageBoxOptions) => ({
+        response: 0,
+        checkboxChecked: false,
+      }),
+    );
     setUnsavedEditorsDeps({ showMessageBox });
 
-    const showSaveDialog = vi.fn(async () => ({ canceled: false, filePath: oldTarget }));
+    const showSaveDialog = vi.fn(
+      async (
+        _window: EditorDownloadWindowLike | undefined,
+        _options: Electron.SaveDialogOptions,
+      ) => ({ canceled: false, filePath: oldTarget }),
+    );
     const detach = attachEditorDownloadBridge(session, () => owner, { showSaveDialog });
     stoppers.push(detach);
 
@@ -249,7 +259,12 @@ describe("attachEditorDownloadBridge", () => {
     const dir = await makeTempDir();
     const session = new FakeSession(dir);
     const owner = new FakeWindow(true);
-    const showSaveDialog = vi.fn(async () => ({ canceled: true, filePath: undefined }));
+    const showSaveDialog = vi.fn(
+      async (
+        _window: EditorDownloadWindowLike | undefined,
+        _options: Electron.SaveDialogOptions,
+      ) => ({ canceled: true, filePath: "" }),
+    );
     const showErrorBox = vi.fn();
     const detach = attachEditorDownloadBridge(session, () => owner, {
       showSaveDialog,
