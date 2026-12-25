@@ -325,7 +325,12 @@ it.each(["installed", "missing", "partial", "dependencies"])(
   },
 );
 
-it("cancels an independent Update and explains only the winning attempt across reloads", async () => {
+it.each([
+  "explains only the winning attempt across reloads",
+  "starts no agent after a conflict until a new click",
+])("cancels an independent Update and %s", async (outcome) => {
+  const conflict = outcome.includes("conflict");
+  vi.clearAllMocks();
   const { createReviewedInstaller, ReviewedConflict } = await desktopInstaller();
   const { useReviewedMods: snapshot } = await import("./useReviewedMods");
   const installed = (appId: string, name: string) => ({
@@ -381,6 +386,7 @@ it("cancels an independent Update and explains only the winning attempt across r
           signal.throwIfAborted();
         }
         if (holdFailure) await failUpdate.promise;
+        if (!conflict) throw new Error("The change stopped.");
         throw new ReviewedConflict({ modId: id, message: "overlap", cause: undefined });
       },
     });
@@ -459,13 +465,17 @@ it("cancels an independent Update and explains only the winning attempt across r
     native = open();
     await snapshot().refresh();
     await snapshot().refresh();
-    expect(row(other)).toMatchObject({ installed: true, phase: "failed", adaptationChat: manual });
+    expect(row(other)).toMatchObject({ installed: true, phase: "failed" });
+    expect(row(other).adaptationChat).toEqual(conflict ? undefined : manual);
     expect(mutations()).toEqual([]);
     expect(bridge.start).not.toHaveBeenCalled();
 
     // A new public Update in this renderer provides the missing acknowledgement.
+    // The click itself is the only thing that hands the update to a chat.
     holdFailure = true;
-    await snapshot().update(other.id);
+    background.runBackgroundAction.mockClear();
+    await snapshot().retry(other.id);
+    expect(background.runBackgroundAction).toHaveBeenCalledTimes(1);
     expect(row(other).attempt?.phase).toBe("pending");
     const attemptId = row(other).attempt!.id;
     expect(attemptId).not.toBe(cancelled);
@@ -473,6 +483,44 @@ it("cancels an independent Update and explains only the winning attempt across r
     expect(row(other).attempt?.id).toBe(attemptId);
     failUpdate.resolve();
     await native.idle(other.appId);
+    if (conflict) {
+      const kept = () => {
+        expect(row(other)).toMatchObject({
+          installed: true,
+          updateAvailable: true,
+          canDiagnose: false,
+          phase: "failed",
+          failure: { kind: "conflict" },
+        });
+        expect(row(other).diagnosisThread).toBeUndefined();
+        expect(other.patch).toBe("original");
+        expect(mutations()).toEqual([{ action: "reviewedUpdate", ids: [other.id] }]);
+        expect(background.runBackgroundAction).toHaveBeenCalledTimes(1);
+        expect(bridge.createThread).not.toHaveBeenCalled();
+        expect(bridge.start).not.toHaveBeenCalled();
+      };
+      await snapshot().refresh();
+      await snapshot().refresh();
+      kept();
+      await native.close();
+      native = open();
+      await snapshot().refresh();
+      await snapshot().refresh();
+      kept();
+
+      // Only another click hands it to a chat again, and only once.
+      await Promise.all([snapshot().retry(other.id), snapshot().retry(other.id)]);
+      await native.idle(other.appId);
+      await snapshot().refresh();
+      await snapshot().refresh();
+      expect(background.runBackgroundAction).toHaveBeenCalledTimes(2);
+      expect(mutations()).toHaveLength(2);
+      expect(bridge.createThread).not.toHaveBeenCalled();
+      expect(bridge.start).not.toHaveBeenCalled();
+      expect(row(other)).toMatchObject({ installed: true, failure: { kind: "conflict" } });
+      expect(other.patch).toBe("original");
+      return;
+    }
     const explaining = snapshot().refresh();
     try {
       await Promise.race([claimed.promise, explaining]);
@@ -520,6 +568,7 @@ it("cancels an independent Update and explains only the winning attempt across r
     failUpdate.resolve();
     acknowledge.resolve();
     await native.close();
+    bridge.createThread.mockReset();
     vi.unstubAllGlobals();
   }
 });

@@ -21,6 +21,7 @@ export const ReviewedFailure = Schema.Struct({
     "deletion-prevented",
     "no-change",
     "conflict",
+    "unclear-place",
     "irreversible",
     "draft-changed",
     "unsaved-edits",

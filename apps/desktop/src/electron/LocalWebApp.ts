@@ -514,9 +514,10 @@ export function createLocalWebApp(
       const enabled = await readEnabled(root, catalog);
       const active = catalog.filter((mod) => enabled.has(mod.id));
       const assets = trackedAssets(active);
-      const downloadFilenames = active.flatMap((mod) =>
-        mod.downloadFilename ? [mod.downloadFilename] : [],
-      );
+      const downloadFilenames = [
+        ...(manifest.guest?.downloadFilenames ?? []),
+        ...active.flatMap((mod) => (mod.downloadFilename ? [mod.downloadFilename] : [])),
+      ];
       for (const mod of catalog) await mod.prepare?.(profile, enabled.has(mod.id));
       const project = await options?.project?.();
       const loopback = manifest.run.transport === "loopback";
@@ -624,6 +625,21 @@ export function createLocalWebApp(
               headers: { [LOCAL_WEB_TOKEN_HEADER]: token },
               blobUrls: manifest.guest?.blobUrls === true || downloadFilenames.length > 0,
               ...(downloadFilenames.length ? { downloadFilenames } : {}),
+              ...(manifest.guest?.allowBlobExport
+                ? { allowBlobExport: manifest.guest.allowBlobExport }
+                : {}),
+              ...(manifest.guest?.imageDataExtensions?.length
+                ? { imageDataExtensions: manifest.guest.imageDataExtensions }
+                : {}),
+              ...(manifest.guest?.serverDownload
+                ? { serverDownload: manifest.guest.serverDownload }
+                : {}),
+              ...(manifest.guest?.saveExtensions?.length
+                ? {
+                    savePicker: { extension: manifest.guest.defaultSaveExtension },
+                    exportExtensions: manifest.guest.saveExtensions,
+                  }
+                : {}),
               ...(manifest.guest?.allowedReadOrigins?.length
                 ? { allowedReadOrigins: manifest.guest.allowedReadOrigins }
                 : {}),

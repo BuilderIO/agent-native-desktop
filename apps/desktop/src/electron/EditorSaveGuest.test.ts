@@ -109,10 +109,14 @@ function editor(app: string, BroadcastChannel = windows()) {
     link.click();
   };
   const finish = async (state: string, at = count - 1) => {
-    win.dispatchEvent(
-      new CustomEvent("agentNative.download", { detail: { url: `blob:${at}`, state } }),
+    const handled = !win.dispatchEvent(
+      new CustomEvent("agentNative.download", {
+        cancelable: true,
+        detail: { url: `blob:${at}`, state },
+      }),
     );
     for (let index = 0; index < 20; index++) await Promise.resolve();
+    return handled;
   };
   const unsaved = () => marks.has("data-agent-native-not-saved");
   const suggested = () => made.at(-1)?.download;
@@ -235,4 +239,12 @@ it("keeps the file but marks no drawing when two have the same title", async () 
   expect(drawings.map((drawing) => drawing.dirty)).toEqual([false, false]);
   expect(notices()).toHaveLength(1);
   expect(unsaved()).toBe(true);
+});
+
+it("signals handled via preventDefault only when the guest owns that blob URL", async () => {
+  const { save, finish } = editor("effectcraft");
+  expect(await finish("cancelled", 99)).toBe(false);
+  save("project.ecproj");
+  expect(await finish("cancelled")).toBe(true);
+  expect(await finish("cancelled")).toBe(false);
 });

@@ -5,38 +5,37 @@ import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import { expect, it } from "vite-plus/test";
 
+import { composeEditorChange } from "./AdaptedMods.ts";
+import { preimages } from "./modPreimages.ts";
+
 const root = NodePath.resolve(import.meta.dirname, "../../../../agent-native/upstream/mods");
 
-// Reconstruct only the old lines each patch actually depends on. Unique filler
-// keeps unrelated hunks apart without downloading any upstream checkouts.
-function preimages(patches: string[]) {
-  const files = new Map<string, string[]>();
-  for (const patch of patches) {
-    for (const diff of patch.split(/^diff --git /m).slice(1)) {
-      const file = diff.split(" b/")[0]!.slice(2);
-      if (diff.includes("\n--- /dev/null\n")) continue;
-      const lines = files.get(file) ?? [];
-      files.set(file, lines);
-      for (const hunk of diff.split(/^@@ -/m).slice(1)) {
-        const [header, ...body] = hunk.split("\n");
-        let at = Number.parseInt(header!, 10) - 1;
-        const old = body
-          .slice(0, -1)
-          .filter((line) => line === "" || line.startsWith(" ") || line.startsWith("-"))
-          .map((line) => line.slice(1));
-        // Patches can carry stale line numbers. Git locates the context by content.
-        while (old.some((line, i) => lines[at + i] !== undefined && lines[at + i] !== line)) at++;
-        for (const line of old) lines[at++] = line;
-      }
-    }
+function indexFor(cwd: string, patches: string[]) {
+  const git = (args: string[], input?: string) =>
+    NodeChildProcess.execFileSync("git", ["-c", "core.hooksPath=/dev/null", ...args], {
+      cwd,
+      input,
+      encoding: "utf8",
+      stdio: "pipe",
+      maxBuffer: 8 * 1024 * 1024,
+      env: { PATH: process.env.PATH, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1" },
+    });
+  git(["init", "-q"]);
+  for (const [file, lines] of preimages(patches)) {
+    const path = NodePath.resolve(cwd, file);
+    if (!path.startsWith(cwd + NodePath.sep)) throw new Error("Unexpected patch path");
+    NodeFS.mkdirSync(NodePath.dirname(path), { recursive: true });
+    NodeFS.writeFileSync(
+      path,
+      Array.from(lines, (line, i) => line ?? "gap " + i).join("\n") + "\n",
+    );
   }
-  return files;
+  git(["add", "."]);
+  const base = git(["write-tree"]).trim();
+  return { git, base };
 }
 
 const known: Record<string, string[]> = {
-  openpencil: [
-    "openpencil-remap-fonts openpencil-stress-test-text src/app/shell/menu/schema/text.ts",
-  ],
   openslide: ["player.tsx", "present/control-bar.tsx", "../routes/presenter.tsx"].map(
     (file) =>
       "openslide-loop-slides openslide-skip-slides " +
@@ -74,15 +73,6 @@ it.each([
 ])("stacks every packaged %s pair against shared source", (app) => {
   using temp = NodeFS.mkdtempDisposableSync(NodePath.join(NodeOS.tmpdir(), "mod-pairs-"));
   const cwd = temp.path;
-  const git = (args: string[], input?: string) =>
-    NodeChildProcess.execFileSync("git", ["-c", "core.hooksPath=/dev/null", ...args], {
-      cwd,
-      input,
-      encoding: "utf8",
-      stdio: "pipe",
-      maxBuffer: 8 * 1024 * 1024,
-      env: { PATH: process.env.PATH, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1" },
-    });
   const dir = NodePath.join(root, app);
   const mods = NodeFS.globSync("*/changes.patch", { cwd: dir })
     .sort()
@@ -91,18 +81,10 @@ it.each([
       patch: NodeFS.readFileSync(NodePath.join(dir, path), "utf8"),
     }));
   expect(mods.length).toBeGreaterThan(1);
-  git(["init", "-q"]);
-  for (const [file, lines] of preimages(mods.map((m) => m.patch))) {
-    const path = NodePath.resolve(cwd, file);
-    if (!path.startsWith(cwd + NodePath.sep)) throw new Error("Unexpected patch path");
-    NodeFS.mkdirSync(NodePath.dirname(path), { recursive: true });
-    NodeFS.writeFileSync(
-      path,
-      Array.from(lines, (line, i) => line ?? "gap " + i).join("\n") + "\n",
-    );
-  }
-  git(["add", "."]);
-  const base = git(["write-tree"]).trim();
+  const { git, base } = indexFor(
+    cwd,
+    mods.map((m) => m.patch),
+  );
   const trees = mods.map(({ name, patch }) => {
     git(["read-tree", base]);
     // Mailspring installs each extension under its own package directory.
@@ -144,3 +126,108 @@ it.each([
     expect(stack(trees)).toBe(stack(trees.toReversed()));
   }
 });
+
+// These earlier revisions need help to install alongside Code or Slides.
+// Keep both sides in the same order as a successful manual resolution.
+it.each([
+  ["highlight-words", "code", true],
+  ["insert-equation", "code", false],
+  ["agent-mentions", "slides", false],
+  ["highlight-words", "slides", false],
+  ["insert-equation", "slides", true],
+] as const)(
+  "separates Excalidraw %s and %s after a combined install",
+  async (first, second, direct) => {
+    using temp = NodeFS.mkdtempDisposableSync(NodePath.join(NodeOS.tmpdir(), "combined-"));
+    const folder = (id: string) => NodePath.join(root, "excalidraw", "excalidraw-" + id);
+    const mod = (id: string) => ({
+      id,
+      name: id,
+      patch: NodeFS.readFileSync(NodePath.join(folder(id), "changes.patch"), "utf8"),
+    });
+    const latest = mod(first);
+    const previous = NodePath.join(folder(first), "previous");
+    const old = {
+      ...latest,
+      patch: NodeFS.readFileSync(NodePath.join(previous, NodeFS.readdirSync(previous)[0]!), "utf8"),
+    };
+    const sibling = mod(second);
+    const { git, base } = indexFor(temp.path, [old.patch, sibling.patch, latest.patch]);
+    const repo = {
+      indexed: async (args: string[], input?: string) => git(args, input),
+      tree: async () => git(["write-tree"]).trim(),
+      patch: async (a: string, b: string) => git(["diff", "--no-renames", "--full-index", a, b]),
+    };
+    const standalone = async (patch: string) => {
+      git(["read-tree", base]);
+      git(["apply", "--cached", "-"], patch);
+      return repo.tree();
+    };
+    const b = await standalone(sibling.patch);
+    const a = await standalone(old.patch);
+    // Materialize a full-index patch so Git can identify the common ancestor.
+    expect(() =>
+      git(["apply", "--cached", "--3way", "-"], git(["diff", "--full-index", base, b])),
+    ).toThrow();
+    const conflicts = git(["diff", "--cached", "--name-only", "--diff-filter=U"])
+      .trim()
+      .split("\n");
+    for (const path of conflicts) {
+      const paths = [2, 1, 3].map((stage) => {
+        const file = NodePath.join(temp.path, String(stage));
+        NodeFS.writeFileSync(file, git(["show", ":" + stage + ":" + path]));
+        return file;
+      });
+      const content = git(["merge-file", "--union", "-p", ...paths]);
+      const blob = git(["hash-object", "-w", "--stdin"], content).trim();
+      git(["update-index", "--add", "--cacheinfo", "100644," + blob + "," + path]);
+    }
+    const together = await repo.tree();
+    type Receipt = Parameters<typeof composeEditorChange>[3][number];
+    const change = async (
+      tree: string,
+      mods: readonly Receipt[],
+      operation: "remove" | "update" | "install",
+      item: typeof old,
+      addition?: Receipt,
+    ) =>
+      composeEditorChange(
+        repo,
+        base,
+        tree,
+        mods,
+        {
+          operation,
+          patches: [operation === "update" ? { ...item, replacement: latest } : item],
+          signal: new AbortController().signal,
+        },
+        addition,
+      );
+    const combined = await change(a, [old], "install", sibling, {
+      id: second,
+      patch: await repo.patch(a, together),
+    });
+    for (const receipts of [combined.mods, combined.mods.map(({ removal: _, ...rest }) => rest)]) {
+      for (const [one, two, left] of [
+        [old, sibling, b],
+        [sibling, old, a],
+      ] as const) {
+        const result = await change(together, receipts, "remove", one);
+        git(["read-tree", together]);
+        git(["apply", "--cached", "--reverse", "-"], result.change.patches[0]!.patch);
+        expect(await repo.tree()).toBe(left);
+        const last = await change(left, result.mods, "remove", two);
+        git(["read-tree", left]);
+        git(["apply", "--cached", "--reverse", "-"], last.change.patches[0]!.patch);
+        expect(await repo.tree()).toBe(base);
+      }
+      const update = change(together, receipts, "update", old);
+      if (direct) await expect(update).resolves.toBeDefined();
+      else {
+        const failure = await update.catch((error: unknown) => error);
+        expect(failure).toMatchObject({ _tag: "ReviewedConflict" });
+        expect(failure).not.toMatchObject({ unclearPlace: true });
+      }
+    }
+  },
+);

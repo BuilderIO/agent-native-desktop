@@ -4,6 +4,7 @@ type Editor = {
   execute(command: string, args: object): Promise<unknown>;
   request(method: string, args: object): Promise<unknown>;
   uiInspect?(): Promise<{
+    documents?: unknown;
     home?: unknown;
     presenting?: unknown;
     viewOnly?: unknown;
@@ -62,7 +63,7 @@ function installDirty(origin: string, id: string) {
       const active = Array.isArray(tabs) && tabs.filter((tab) => tab?.active === true).length === 1;
       return editing && active ? any(tabs) : undefined;
     },
-    deckcraft: async (api) => ((await api.execute("file.info", {})) as { dirty?: unknown }).dirty,
+    deckcraft: async (api) => any((await api.uiInspect?.())?.documents),
     gridcraft: async (api) => any(await api.request("window.list", {})),
     wordcraft: async (api) =>
       any(((await api.execute("view.switchWindows", {})) as { documents?: unknown }).documents),

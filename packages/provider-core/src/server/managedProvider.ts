@@ -755,7 +755,11 @@ export const makeManagedServerProvider = Effect.fn("makeManagedServerProvider")(
 
   return {
     resolveMaintenance: input.resolveMaintenance,
-    getSnapshot: Ref.get(snapshotStateRef).pipe(Effect.map((state) => state.snapshot)),
+    getSnapshot: Ref.get(snapshotStateRef).pipe(
+      Effect.map(({ checked, snapshot }) =>
+        checked ? snapshot : { ...snapshot, awaitingFirstCheck: true },
+      ),
+    ),
     isAwaitingFirstCheck: Ref.get(snapshotStateRef).pipe(Effect.map((state) => !state.checked)),
     refresh: input
       .resolveMaintenance({ fresh: true })
