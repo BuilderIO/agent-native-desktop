@@ -4179,14 +4179,26 @@ it.each(["undo", "remove"] as const)(
 describe("unsaved edits across editor transactions", () => {
   const id = "excalidraw";
   const title = (value: string) => "  title = '" + value + "';";
-  const start = ["function menu() {", "  open();", "  focus();", "  fit();"];
-  const end = ["  resize();", "  zoom();", "  close();", "}", "export const footer = true;"];
-  const early = "export const mine = true;\n";
-  async function setup(root: string, agent: boolean) {
-    const fixture = await excalidrawFixture(root, undefined, end, start, title);
+  const many = (name: string, count: number) =>
+    Array.from({ length: count }, (_, i) => `export const ${name}${i} = ${i};`);
+  const top = many("top", 5);
+  const footer = many("end", 5);
+  const start = ["function menu() {", "  open();", "  resize();", "  focus();"];
+  const end = ["  zoom();", "  draw();", "  close();", "}"];
+  const early = "export const mine = true;";
+  const full = (body: string[]) => [...top, ...body, ...footer, ""].join("\n");
+  async function setup(root: string, agent: boolean, upgrade = false) {
+    const fixture = await excalidrawFixture(
+      root,
+      undefined,
+      [...end, ...footer],
+      [...top, ...start],
+      title,
+    );
     const { mgr1, appFile, rev, change } = fixture;
     if (!agent) return fixture;
-    await NodeFSP.appendFile(appFile, early);
+    await NodeFSP.writeFile(appFile, full([...start, title("Stock"), ...end, early]));
+    if (upgrade) await addBundledPatch(root, "excalidraw-app/defaults.ts");
     const mods = [
       {
         version: 1 as const,
@@ -4214,49 +4226,59 @@ describe("unsaved edits across editor transactions", () => {
     }
     return fixture;
   }
+  it("keeps an approved contribution and personal line across a bundled change", async () => {
+    await using tmp = await NodeFSP.mkdtempDisposable(
+      NodePath.join(NodeOS.tmpdir(), "editor-base-"),
+    );
+    const { makeMgr } = await setup(tmp.path, true, true);
+    const dir = NodePath.join(await makeMgr().prepare(id), "excalidraw-app");
+    expect(await NodeFSP.readFile(NodePath.join(dir, "app.ts"), "utf8")).toBe(
+      full([...start, title("CodeWindow"), ...end, early]),
+    );
+    expect(await NodeFSP.readFile(NodePath.join(dir, "defaults.ts"), "utf8")).toContain(
+      "Bundled change",
+    );
+  });
   for (const operation of ["remove", "undo", "install"] as const) {
     const agent = operation !== "install";
     const line = title(agent ? "CodeWindow" : "Stock");
-    const original = [...start, line, ...end.slice(0, 4)];
+    const original = [...start, line, ...end];
     const mine = original.with(0, "function mine() {");
-    const edited = ["function menu() {", line, "  changed();", "}"];
+    const edited = ["function menu() {", "  resize();", line, "  draw(2);", "}"];
+    const changed = original.with(-2, "  close(1);");
     const cases: [string, string[], boolean][] = [
       ["similar copy", [...mine, ...edited], false],
       ["unrelated line", [...original, "const other = 1;"], true],
-      ...(agent
-        ? ([
-            ["comment", ["/*", ...original, "*/", ...edited], false],
-            [
-              "moved original",
-              [
-                ...mine,
-                ...Array.from({ length: 20 }, (_, i) => "const gap" + i + " = 1;"),
-                ...edited,
-              ],
-              false,
-            ],
-            ["no further edits", original, true],
-          ] as [string, string[], boolean][])
-        : ([
-            ["changed function", edited, false],
-            ["duplicate name", [...original, ...edited], false],
-            ["another copy", [...mine, ...original], false],
-          ] as [string, string[], boolean][])),
     ];
+    if (agent) {
+      cases.push(
+        ["comment", ["/*", ...original, "*/", ...many("gap", 30), ...edited], false],
+        ["moved original", [...mine, ...many("gap", 30), ...edited], false],
+        ["no further edits", original, true],
+      );
+    } else {
+      cases.push(
+        ["changed function", changed, false],
+        ["duplicate name", [...original, ...changed], false],
+        ["another copy", [...mine, ...original], true],
+      );
+    }
     it.each(cases)(operation + " with %s", async (_, body, safe) => {
       await using tmp = await NodeFSP.mkdtempDisposable(
         NodePath.join(NodeOS.tmpdir(), "editor-copy-"),
       );
       const { makeMgr, change, appFile } = await setup(tmp.path, agent);
-      const text = [...body, end[4], ""].join("\n") + (agent ? early : "");
+      const text = full(agent ? [...body, early] : body);
       await NodeFSP.writeFile(appFile, text);
       if (!agent) await addBundledPatch(tmp.path, "excalidraw-app/defaults.ts");
       const cold = makeMgr();
       const result = cold.applyReviewed(id, { ...change, operation });
       if (safe) {
         await result;
-        expect(await NodeFSP.readFile(appFile, "utf8")).toBe(
-          text.replace(line, title(agent ? "Stock" : "CodeWindow")),
+        const file = NodePath.join(await cold.prepare(id), "excalidraw-app/app.ts");
+        const at = text.lastIndexOf(line);
+        expect(await NodeFSP.readFile(file, "utf8")).toBe(
+          text.slice(0, at) + title(agent ? "Stock" : "CodeWindow") + text.slice(at + line.length),
         );
       } else {
         await expect(result).rejects.toMatchObject({
@@ -4287,7 +4309,7 @@ describe("unsaved edits across editor transactions", () => {
         agent,
       );
       if (!agent) {
-        await NodeFSP.appendFile(appFile, early);
+        await NodeFSP.writeFile(appFile, full([...start, title("Stock"), ...end, early]));
         await mgr1.applyReviewed(id, change);
       }
       if (later) await NodeFSP.appendFile(appFile, "const later = true;\n");
