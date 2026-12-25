@@ -1986,10 +1986,16 @@ export const runCommand = Effect.fn("runCommand")(function* (
       /Response code (?:502|503|504)\b|(?:read|write|connect) E(?:CONNRESET|TIMEDOUT)\b|socket hang up|Client network socket disconnected before secure TLS connection was established/i.test(
         output,
       );
-    if (attempt < maxAttempts && !permanent && transient) {
-      const delayMs = 2_000 * attempt;
+    // macOS can briefly hold the finished DMG open while it is unmounted. The signing log in the
+    // same output always mentions certificates, so this exact error skips the check above.
+    const dmgBusy =
+      /DMGError: Unable to detach device cleanly: hdiutil: couldn't eject "[^"\n]+" - Resource busy/.test(
+        output,
+      );
+    if (attempt < maxAttempts && (dmgBusy || (!permanent && transient))) {
+      const delayMs = (dmgBusy ? 10_000 : 2_000) * attempt;
       yield* Effect.logWarning(
-        `[desktop-artifact] Packaging network fetch failed (attempt ${attempt}/${maxAttempts}); retrying in ${delayMs}ms.`,
+        `[desktop-artifact] ${dmgBusy ? "DMG volume was busy" : "Packaging network fetch failed"} (attempt ${attempt}/${maxAttempts}); retrying in ${delayMs}ms.`,
       );
       yield* Effect.sleep(delayMs);
       continue;
