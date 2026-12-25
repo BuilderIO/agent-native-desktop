@@ -247,6 +247,75 @@ it("opens the cached edition while a new pin downloads and keeps its assets unti
   }
 });
 
+it("moves an installed app to a new build of the same version at the next start, never while it is open", async () => {
+  await using cache = await tempCache();
+  const earlier = zip({ "index.html": "earlier" });
+  const original = zip({ "index.html": "original" });
+  const rebuilt = zip({ "index.html": "rebuilt" });
+  const older = pin(earlier, "1");
+  const installed = pin(original, "2");
+  const build = { ...pin(rebuilt, "2"), url: "https://example.org/rebuilt.zip" };
+  const directory = NodePath.join(cache.path, "editor");
+  const index = NodePath.join(directory, "installed.json");
+  await NodeFSP.mkdir(directory);
+  await NodeFSP.writeFile(NodePath.join(directory, older.sha256 + ".zip"), earlier);
+  await NodeFSP.writeFile(NodePath.join(directory, installed.sha256 + ".zip"), original);
+  const receipt = JSON.stringify({ ...installed, checkedAt: day, previous: older });
+  await NodeFSP.writeFile(index, receipt);
+  const onBeforeUpgrade = vi.fn(async () => {
+    throw new Error("A new build must not touch mods.");
+  });
+  const app = { id: "editor", web: build };
+  const start = () =>
+    createLauncherPackages(cache.path, origin, [app], () => 2 * day, { onBeforeUpgrade });
+  using download = vi.spyOn(globalThis, "fetch").mockRejectedValue(new Error("offline"));
+  const settled = () => vi.waitFor(() => expect(localModWorkActive()).toBe(false));
+  const page = async (packages: ReturnType<typeof start>, frequency: "open" | "manual") => {
+    const { url } = await packages.ensure(app.id, frequency);
+    return (await packages.serve(new Request(url))).text();
+  };
+
+  const first = start();
+  try {
+    expect(await page(first, "manual")).toContain("original");
+    expect(download).not.toHaveBeenCalled();
+    // Offline, then a damaged download: the working build and its receipt stay.
+    expect(await page(first, "open")).toContain("original");
+    await settled();
+    download.mockResolvedValueOnce(new Response(original));
+    expect(await page(first, "open")).toContain("original");
+    await settled();
+    expect(await NodeFSP.readFile(index, "utf8")).toBe(receipt);
+    download.mockResolvedValueOnce(new Response(rebuilt));
+    expect(await page(first, "open")).toContain("original");
+    await settled();
+    expect(await page(first, "open")).toContain("original");
+    expect(download).toHaveBeenCalledTimes(3);
+  } finally {
+    first.close();
+  }
+
+  const optedOut = start();
+  try {
+    expect(await page(optedOut, "manual")).toContain("original");
+  } finally {
+    optedOut.close();
+  }
+
+  const second = start();
+  try {
+    expect(await page(second, "open")).toContain("rebuilt");
+    expect(await second.status(app.id)).toMatchObject({ version: "2", previousVersion: "1" });
+    expect(onBeforeUpgrade).not.toHaveBeenCalled();
+    // A newer version still waits for its own update.
+    app.web = pin(zip({ "index.html": "next version" }), "3");
+    expect(await page(second, "open")).toContain("rebuilt");
+    expect(download).toHaveBeenCalledTimes(3);
+  } finally {
+    second.close();
+  }
+});
+
 it("cancels a pending download on removal without recreating package files", async () => {
   await using cache = await tempCache();
   const first = zip({ "index.html": "first" });

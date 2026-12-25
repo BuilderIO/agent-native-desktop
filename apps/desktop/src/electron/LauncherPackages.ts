@@ -126,9 +126,11 @@ type InstalledMetadata = {
   readonly pendingRollback?: PinnedRef;
 };
 
-type Frequency = "manual" | "daily" | "weekly" | "now";
+// "open" keeps the installed version but takes a new build of it: downloaded in the background,
+// used from the next Desktop start. "manual" never downloads for an installed app.
+type Frequency = "manual" | "open" | "daily" | "weekly" | "now";
 const day = 86_400_000;
-const intervals = { manual: Infinity, daily: day, weekly: 7 * day, now: 0 };
+const intervals = { manual: Infinity, open: 0, daily: day, weekly: 7 * day, now: 0 };
 const archiveBufferSize = 512 * 1024;
 const maxDownload = 256 * 1024 * 1024;
 // Local Rust builds can produce a larger module than the entire compressed release.
@@ -868,7 +870,8 @@ export function createLauncherPackages(
         if (release.teamOnly && !hasTeamDownload(id, release))
           throw new Error("The Agent Native download is unavailable. Try again later.");
         // Cold recovery can reuse a ZIP without downloading, including after an interrupted index write.
-        let priorZips = mounted.has(id) ? undefined : await pruneInterruptedDownloads(directory);
+        const inUse = mounted.has(id);
+        let priorZips = inUse ? undefined : await pruneInterruptedDownloads(directory);
         const current = mounted.get(id) ?? (await cached(directory, release, id, hooks));
         const prior = current ?? (release.teamOnly ? await readMetadata(directory) : undefined);
         if (closedVersion && prior?.version !== closedVersion) {
@@ -898,10 +901,15 @@ export function createLauncherPackages(
           checkedAt: current.checkedAt,
         };
         const stagingJob = staging.get(id);
+        const rebuilt =
+          frequency === "open" &&
+          current?.version === release.version &&
+          current.sha256 !== release.sha256;
         if (
           existing &&
           frequency !== "now" &&
           (frequency === "manual" ||
+            (frequency === "open" && !rebuilt) ||
             stagingJob ||
             current.skippedSha256 === release.sha256 ||
             (checkedAt >= existing.checkedAt &&
@@ -921,6 +929,11 @@ export function createLauncherPackages(
                 version,
                 verifyArchive: hooks?.verifyArchive,
               }));
+        // An open document can still load files, so never swap the build underneath it.
+        if (existing && rebuilt && staged && inUse) {
+          staged.zip.close();
+          return existing;
+        }
         if (current !== staged) priorZips ??= await pruneInterruptedDownloads(directory);
         if (!staged && existing && frequency !== "now" && !closedVersion) {
           // Keep the mounted release serving every request for this session. A later open
@@ -964,7 +977,8 @@ export function createLauncherPackages(
         }
         request?.onProgress("Applying the verified package");
         const upgrading = prior && prior.sha256 !== sha256;
-        if (upgrading && hooks?.onBeforeUpgrade) {
+        // Mods and local edits live in their own build, which follows its source by itself.
+        if (upgrading && !rebuilt && hooks?.onBeforeUpgrade) {
           try {
             await hooks.onBeforeUpgrade({
               id,
@@ -990,7 +1004,7 @@ export function createLauncherPackages(
         }
         const previous = validPrevious(
           { version, sha256 },
-          upgrading && current && !release.teamOnly
+          upgrading && current && !rebuilt && !release.teamOnly
             ? { version: current.version, sha256: current.sha256 }
             : current?.previous,
         );

@@ -651,8 +651,12 @@ it("keeps open documents on one release until close, including manual checks and
   expect(ensure).toHaveBeenLastCalledWith("figcraft", "now");
   expect(appOpened.mock.calls).toEqual([["figcraft"], ["figcraft"]]);
   await library.acquire(editor, "open");
+  expect(ensure).toHaveBeenLastCalledWith("figcraft", "open");
+  library.closeEditor(editor.id);
+  library.preferences(editor.id, { schedule: "manual" });
+  await library.acquire(editor, "open");
   expect(ensure).toHaveBeenLastCalledWith("figcraft", "manual");
-  expect(appOpened).toHaveBeenCalledTimes(3);
+  expect(appOpened).toHaveBeenCalledTimes(4);
   expect(saved().installed.figcraft.mods).toEqual(["original-tabs", "alignment-grid"]);
   library.closeEditor(editor.id);
   await library.removeEditor(editor);

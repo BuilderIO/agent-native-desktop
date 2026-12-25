@@ -58,7 +58,11 @@ type Runtime = {
   readonly immichSupported?: boolean;
   onPhoneEdit?(listener: (input: unknown) => Promise<string | undefined>): () => void;
   onControl?(listener: (command: LauncherControl) => LauncherResult): () => void;
-  ensure(id: string, frequency: Schedule | "now", closedVersion?: string): Promise<Edition>;
+  ensure(
+    id: string,
+    frequency: Schedule | "open" | "now",
+    closedVersion?: string,
+  ): Promise<Edition>;
   appOpened?(id: string): Promise<void>;
   status?(id: string): Promise<{
     version?: string;
@@ -2645,7 +2649,16 @@ export async function acquire(
           : app.web && runtime
             ? await downloading(
                 app.id,
-                runtime.ensure(app.id, action === "check" ? "now" : old ? "manual" : "weekly"),
+                runtime.ensure(
+                  app.id,
+                  action === "check"
+                    ? "now"
+                    : !old
+                      ? "weekly"
+                      : old.schedule === "manual"
+                        ? "manual"
+                        : "open",
+                ),
               )
             : managedSourceEdition?.editionUrl
               ? {

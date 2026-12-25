@@ -1348,6 +1348,68 @@ it.each([
   }
 });
 
+it("keeps saved and unsaved edits when the installed build is replaced at the same version", async () => {
+  await using tmp = await NodeFSP.mkdtempDisposable(
+    NodePath.join(NodeOS.tmpdir(), "editor-build-"),
+  );
+  const id = "figcraft";
+  const webDir = "apps/figcraft-web";
+  const h = await createCoordinatedHarness(tmp.path, {
+    id,
+    name: "FigCraft",
+    webDir,
+    canvasId: "figcraft_canvas",
+    wasmBindgen: "0.2.129",
+    v1: "0.19.0",
+    v2: "0.20.0",
+  });
+  let bytes = h.zip1;
+  using _download = vi
+    .spyOn(globalThis, "fetch")
+    .mockImplementation(async () => new Response(new Uint8Array(bytes)));
+  const wasm = async (stack: ReturnType<typeof h.makeStack>) => {
+    const request = new Request(`t3code-dev://${id}.artcraft.invalid/app.wasm`);
+    return (await stack.packages.serve(request)).text();
+  };
+  const first = h.makeStack();
+  let saved: string;
+  let webFile: string;
+  const draft = `pub const RELEASE: &str = "0.19.0";\n// separator\npub const LABEL: &str = "Unsaved";\n`;
+  try {
+    await first.packages.ensure(id, "weekly");
+    await first.editions.ensureTools(id, async () => true);
+    webFile = NodePath.join(await first.editions.prepare(id), `${webDir}/src/web.rs`);
+    await NodeFSP.writeFile(webFile, draft.replace("Unsaved", "User Keep"));
+    await first.editions.preview(id, await first.editions.diff(id));
+    await first.editions.save(id);
+    await NodeFSP.writeFile(webFile, draft);
+    saved = await wasm(first);
+    expect(saved).toContain("User Keep");
+
+    bytes = makeTestZip({
+      "index.html": `<!doctype html><body><canvas id="figcraft_canvas"></canvas>rebuilt</body>`,
+      "app.wasm": "rebuilt-wasm",
+    });
+    h.release1.sha256 = NodeCrypto.createHash("sha256").update(bytes).digest("hex");
+    await first.packages.ensure(id, "open");
+    const archive = NodePath.join(h.pkgRoot, id, h.release1.sha256 + ".zip");
+    await vi.waitFor(() => NodeFSP.access(archive));
+  } finally {
+    first.packages.close();
+  }
+
+  const second = h.makeStack();
+  try {
+    await second.packages.ensure(id, "open");
+    const index = await NodeFSP.readFile(NodePath.join(h.pkgRoot, id, "installed.json"), "utf8");
+    expect(JSON.parse(index).sha256).toBe(h.release1.sha256);
+    expect(await wasm(second)).toBe(saved);
+    expect(await NodeFSP.readFile(webFile, "utf8")).toBe(draft);
+  } finally {
+    second.packages.close();
+  }
+});
+
 it("uninstalls PhotoCraft and its saved mod across restart", async () => {
   await using tmp = await NodeFSP.mkdtempDisposable(
     NodePath.join(NodeOS.tmpdir(), "editor-uninstall-"),

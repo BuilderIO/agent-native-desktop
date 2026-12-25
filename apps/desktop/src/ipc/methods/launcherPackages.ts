@@ -64,7 +64,7 @@ export interface DesktopLauncherHandoffRuntime {
     readonly version?: (id: string) => string | undefined;
     readonly ensure: (
       id: string,
-      frequency: "daily" | "weekly" | "manual" | "now",
+      frequency: "daily" | "weekly" | "open" | "manual" | "now",
       request?: LauncherRequest,
       closedVersion?: string,
     ) => Promise<{ readonly url: string; readonly version: string; readonly checkedAt: number }>;
@@ -226,7 +226,7 @@ export const installLauncherPackages = Effect.fn("desktop.ipc.launcherPackages")
       channel: Channels.LAUNCHER_ENSURE_CHANNEL,
       payload: Schema.Struct({
         id: Schema.String,
-        frequency: Schema.Literals(["daily", "weekly", "manual", "now"]),
+        frequency: Schema.Literals(["daily", "weekly", "open", "manual", "now"]),
         closedVersion: Schema.optional(Schema.NonEmptyString),
       }),
       result: Schema.Struct({
