@@ -366,6 +366,7 @@ async function readViews(
   const open = [...views]
     .filter(([, view]) => view.window === window)
     .map(([contents, { title }]) => ({ contents, title }));
+  if (open.length === 0) return [];
   return probeViews(open, deadline, options);
 }
 
@@ -388,7 +389,7 @@ async function editorsToConfirm(
   return window.isDestroyed?.() ? [] : [{ title: "Your open editors", known: false }, ...apps];
 }
 
-async function promptDiscardUnsaved(
+function promptDiscardUnsaved(
   host: BrowserWindow,
   action: "quit" | "close" | "restart" | "reload",
   editors: readonly EditorProtection[],
@@ -414,7 +415,7 @@ async function promptDiscardUnsaved(
     .filter(Boolean)
     .join(" ");
   const show = deps?.showMessageBox ?? defaultShowMessageBox;
-  const { response } = await show(host, {
+  return show(host, {
     type: "warning",
     buttons: ["Cancel", `Discard and ${verb}`],
     defaultId: 0,
@@ -424,8 +425,7 @@ async function promptDiscardUnsaved(
         ? `${verb} with unsaved changes?`
         : `${verb} with possibly unsaved changes?`,
     detail,
-  });
-  return response === 1;
+  }).then(({ response }) => response === 1);
 }
 
 async function runConfirmDiscardUnsavedEditors(
@@ -493,7 +493,9 @@ async function runConfirmDiscardUnsavedEditors(
   }
   const confirmed = await promptDiscardUnsaved(host, action, editors, chatImages);
   if (!confirmed) {
-    await restoreFocusAfterCancel(savedFocus);
+    if (savedFocus.some((saved) => saved.view || saved.guest || saved.blurredHost)) {
+      await restoreFocusAfterCancel(savedFocus);
+    }
     return false;
   }
   for (const window of live) clearRecentQuitView(window);
@@ -613,16 +615,26 @@ export async function checkUnsavedView(contents: WebContents): Promise<boolean> 
 }
 
 /** Resolves true when it is fine to go on: nothing to protect, or the person chose to discard it. */
-export async function confirmDiscardUnsavedEditors(
+export function confirmDiscardUnsavedEditors(
   windows: readonly BrowserWindow[],
   action: "quit" | "close" | "restart" | "reload",
 ): Promise<boolean> {
   if (action === "quit" && pendingQuitConfirm) return pendingQuitConfirm;
   confirmingCount += 1;
-  const task = runConfirmDiscardUnsavedEditors(windows, action).finally(() => {
+  const finish = () => {
     confirmingCount = Math.max(0, confirmingCount - 1);
     if (pendingQuitConfirm === task) pendingQuitConfirm = null;
-  });
+  };
+  const task = runConfirmDiscardUnsavedEditors(windows, action).then(
+    (result) => {
+      finish();
+      return result;
+    },
+    (error) => {
+      finish();
+      throw error;
+    },
+  );
   if (action === "quit") pendingQuitConfirm = task;
   return task;
 }

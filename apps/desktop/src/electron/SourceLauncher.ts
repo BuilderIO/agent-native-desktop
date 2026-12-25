@@ -3509,7 +3509,7 @@ export function createSourceLauncher(
       await Promise.all(
         list.map((entry) => entry.close({ confirm: false, flush: Boolean(force) })),
       );
-      return { closed: true };
+      return {};
     }
     const tab = id && tabs.get(id);
     if (tab) {
@@ -3520,7 +3520,7 @@ export function createSourceLauncher(
               ? { confirm: false, flush: true }
               : { confirm: true, action: reload ? "reload" : "close" },
           )) !== false;
-        return { closed };
+        return closed ? {} : { closed: false };
       } else if (action === "open" && owner) {
         return tab.open(owner);
       } else if (action === "bounds" && owner) {
