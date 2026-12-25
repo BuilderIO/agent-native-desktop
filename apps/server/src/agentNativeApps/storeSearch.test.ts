@@ -4,7 +4,9 @@ import {
   nativeToolListings,
 } from "@t3tools/shared/storeModListings";
 import { GUEST_STARTER_APPS } from "@agent-native/shell/appProfile";
-import { editorSourceById } from "@agent-native/shell/editorSources";
+import { T3_APP_ID } from "@agent-native/shell/appNames";
+import { editorSourceById, isSourceEditableEditor } from "@agent-native/shell/editorSources";
+import { desktopSourcePackages, sourcePackages } from "@agent-native/shell/sourcePackages";
 import { splitApprovalSummaryDetail } from "@t3tools/shared/appActionApproval";
 import { describe, expect, it } from "vite-plus/test";
 
@@ -428,6 +430,27 @@ describe("store search", () => {
         importHint: "Import from GitHub in Apps & Mods: acme/notes",
       },
     ]);
+  });
+
+  it("only offers source-mod packages that Desktop can actually install", () => {
+    for (const pkg of desktopSourcePackages) {
+      expect(
+        pkg.manifest.app === T3_APP_ID || isSourceEditableEditor(pkg.manifest.app),
+        `${pkg.manifest.id} (${pkg.manifest.app}) cannot be built or installed by Desktop`,
+      ).toBe(true);
+    }
+    for (const appId of ["zed", "ghostty", "vscode"]) {
+      const entry = storeSearchCatalog.find((app) => app.id === appId);
+      const cliOnlyTitles = Object.values(sourcePackages)
+        .filter(({ manifest }) => manifest.app === appId)
+        .map(({ manifest }) => manifest.title);
+      expect(cliOnlyTitles.length).toBeGreaterThan(0);
+      for (const title of cliOnlyTitles) {
+        expect(entry?.mods.map((mod) => mod.title) ?? [], `${appId}: ${title}`).not.toContain(
+          title,
+        );
+      }
+    }
   });
 
   it("rejects when GitHub is unreachable so no match is never confused with a failed search", async () => {
