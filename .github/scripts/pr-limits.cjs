@@ -284,24 +284,24 @@ async function enforceOpenLimit({ github, context, core, dryRun }) {
   const author = pr.user.login;
   // Who is trusted is decided here rather than by the vouch action, which reports its own failed
   // lookups as "not vouched". Every read below throws on failure, and a throw closes nothing.
-  if (pr.user.type === "Bot") return;
-  if (parseExemptions(fs.readFileSync(EXEMPTIONS_PATH, "utf8")).has(author.toLowerCase())) return;
+  if (pr.user.type === "Bot") return "exempt:bot";
+  if (parseExemptions(fs.readFileSync(EXEMPTIONS_PATH, "utf8")).has(author.toLowerCase())) return "allow";
   const { vouched, denounced } = parseVouchList(fs.readFileSync(VOUCHED_PATH, "utf8"));
-  if (vouched.has(author.toLowerCase())) return;
+  if (vouched.has(author.toLowerCase())) return "allow";
   const { data: access } = await github.rest.repos.getCollaboratorPermissionLevel({
     ...context.repo,
     username: author,
   });
-  if (WRITE_PERMISSIONS.has(access.permission)) return;
-  if (pr.labels.some((label) => label.name === KEEP_OPEN_LABEL)) return;
+  if (WRITE_PERMISSIONS.has(access.permission)) return "allow";
+  if (pr.labels.some((label) => label.name === KEEP_OPEN_LABEL)) return "allow";
   // Someone else reopening a PR is a maintainer overriding the limit.
   const reopened = context.payload.action === "reopened";
-  if (reopened && context.payload.sender.login.toLowerCase() !== author.toLowerCase()) return;
+  if (reopened && context.payload.sender.login.toLowerCase() !== author.toLowerCase()) return "allow";
 
   if (denounced.has(author.toLowerCase())) {
     if (dryRun) {
       core.notice(`Dry run. PR #${pr.number} would close: ${author} is denounced.`);
-      return;
+      return "would-close";
     }
     await closeWithComment(
       github,
@@ -310,7 +310,7 @@ async function enforceOpenLimit({ github, context, core, dryRun }) {
       `Closing: ${author} is banned from contributing here, so this PR will not be reviewed. See [bans](${guideLink(context, "bans")}).`,
     );
     core.info(`PR #${pr.number}: closed, ${author} is denounced.`);
-    return;
+    return "closed";
   }
 
   const q = `repo:${context.repo.owner}/${context.repo.repo} is:pr is:open author:${author} sort:created-asc`;
@@ -321,11 +321,11 @@ async function enforceOpenLimit({ github, context, core, dryRun }) {
   ).length;
   if (others < OPEN_LIMIT) {
     core.info(`PR #${pr.number}: ${author} has ${others} other open PRs.`);
-    return;
+    return "allow";
   }
   if (dryRun) {
     core.notice(`Dry run. PR #${pr.number} would close: ${author} has ${others} other open PRs.`);
-    return;
+    return "would-close";
   }
 
   await closeWithComment(
@@ -339,6 +339,76 @@ async function enforceOpenLimit({ github, context, core, dryRun }) {
     ].join("\n"),
   );
   core.info(`PR #${pr.number}: closed, ${author} has ${others} other open PRs.`);
+  return "closed";
 }
 
-module.exports = { decide, enforceOpenLimit, parseExemptions, sweep };
+// A dispatch runs on main. Read the PR metadata from GitHub, never from the caller or PR tree.
+const OPEN_LIMIT_QUERY = `
+  query ($owner: String!, $repo: String!, $number: Int!) {
+    repository(owner: $owner, name: $repo) {
+      pullRequest(number: $number) {
+        number state headRefOid
+        baseRef { name target { oid } }
+        headRef { target { oid } }
+        author { login type: __typename }
+        labels(first: 100) { nodes { name } pageInfo { hasNextPage } }
+        timelineItems(last: 1, itemTypes: [REOPENED_EVENT]) {
+          nodes { ... on ReopenedEvent { actor { login } } }
+        }
+      }
+    }
+  }`;
+
+async function verifyOpenLimit({ github, context, core }) {
+  const { pr_number, head_sha, base_sha } = context.payload.inputs;
+  if (!/^[1-9][0-9]*$/.test(pr_number) || !/^[a-f0-9]{40}$/.test(head_sha)) {
+    throw new Error("Provide a PR number and full head SHA.");
+  }
+  if (context.ref !== "refs/heads/main" || base_sha !== context.sha) {
+    throw new Error("Dispatch from main at the expected base SHA.");
+  }
+  const number = Number(pr_number);
+  async function currentPull() {
+    const { repository } = await read(github, OPEN_LIMIT_QUERY, { ...context.repo, number });
+    const pr = repository.pullRequest;
+    if (
+      pr?.state !== "OPEN" ||
+      pr.number !== number ||
+      pr.baseRef?.name !== "main" ||
+      pr.baseRef.target.oid !== base_sha ||
+      pr.headRef?.target.oid !== head_sha ||
+      pr.headRefOid !== head_sha
+    ) {
+      throw new Error("Expected an open PR at the requested head and main revisions.");
+    }
+    if (!pr.author || pr.labels.pageInfo.hasNextPage) throw new Error("Incomplete PR metadata.");
+    return pr;
+  }
+
+  const pr = await currentPull();
+  // The dispatcher is not the person who reopened the PR.
+  const reopen = pr.timelineItems.nodes[0];
+  if (reopen && !reopen.actor) throw new Error("Unknown reopen actor.");
+  const payload = {
+    pull_request: { number, user: pr.author, labels: pr.labels.nodes },
+    action: reopen ? "reopened" : "opened",
+    sender: reopen?.actor,
+  };
+  const result = await enforceOpenLimit({
+    github,
+    context: { repo: context.repo, payload },
+    core,
+    dryRun: true,
+  });
+  await currentPull();
+  if (!["exempt:bot", "allow", "would-close"].includes(result)) {
+    throw new Error("Missing open-limit decision.");
+  }
+  const summary = `PR #${number} | head ${head_sha} | main ${base_sha} | ${result}`;
+  core.info(summary);
+  await core.summary.addRaw(summary).write();
+  if (result === "would-close") core.setFailed("This PR would be closed by the open PR limit.");
+  return result;
+}
+
+module.exports = { decide, enforceOpenLimit, parseExemptions, sweep, verifyOpenLimit };
