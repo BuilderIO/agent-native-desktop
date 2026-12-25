@@ -249,12 +249,24 @@ function matchesPinnedRust(version: string) {
   return /^rustc (\d+\.\d+\.\d+)\b/.exec(version)?.[1] === rustRelease.version;
 }
 
+function compatibleRust(version: string, minMinor: number) {
+  const match = /^rustc (\d+)\.(\d+)\./.exec(version);
+  return (
+    !!match && (Number(match[1]) > 1 || (Number(match[1]) === 1 && Number(match[2]) >= minMinor))
+  );
+}
+
 function requiresTrunk(spec: RustTrunkEditorSourceSpec) {
   return spec.build !== "xtask-web" && spec.id !== "effectcraft" && spec.id !== "filmcraft";
 }
 
 function compatibleTrunk(version: string, expected: string) {
   return /^trunk (\d+\.\d+\.\d+)\b/.exec(version)?.[1] === expected;
+}
+
+function compatibleTrunkFloor(version: string) {
+  const match = /^trunk (\d+)\.(\d+)\./.exec(version);
+  return !!match && (Number(match[1]) > 0 || Number(match[2]) >= 21);
 }
 
 function compatibleWasmBindgen(version: string, expected: string) {
@@ -584,10 +596,14 @@ export function createEditorBuildTools(
   async function validRustPair(
     rustcPath: string,
     cargoPath: string,
+    minMinor: number,
   ): Promise<{ rustc: string; cargo: string } | undefined> {
     // Probe outside any editor checkout and without an inherited toolchain override so a
     // rustup proxy reports the host default, never an editor-pinned toolchain it may lack.
     const probeEnv = { ...env, RUSTUP_TOOLCHAIN: undefined, RUSTUP_AUTO_INSTALL: "0" };
+    // Exact pins only where Desktop can download its managed copies; everywhere else the
+    // host tools are the only option, so any version meeting the editor's floor is reused.
+    const exact = canAutoInstall();
     try {
       await NodeFSP.access(rustcPath, NodeFS.constants.X_OK);
       await NodeFSP.access(cargoPath, NodeFS.constants.X_OK);
@@ -595,7 +611,8 @@ export function createEditorBuildTools(
         probeExec(rustcPath, ["--version"], probeEnv),
         probeExec(cargoPath, ["--version"], probeEnv),
       ]);
-      if (!matchesPinnedRust(version)) return undefined;
+      if (!(exact ? matchesPinnedRust(version) : compatibleRust(version, minMinor)))
+        return undefined;
       const sysroot = await probeExec(rustcPath, ["--print", "sysroot"], probeEnv);
       if (
         !(
@@ -604,40 +621,55 @@ export function createEditorBuildTools(
       ) {
         return undefined;
       }
-      // Use the resolved toolchain's direct rustc/cargo binaries, never the rustup proxies:
+      // Prefer the resolved toolchain's direct rustc/cargo binaries over the rustup proxies:
       // a proxy would read the editor checkout's rust-toolchain.toml and fail when the host
       // rustup lacks that pinned toolchain.
       const directRustc = NodePath.join(sysroot, "bin/rustc");
       const directCargo = NodePath.join(sysroot, "bin/cargo");
-      await Promise.all([
-        NodeFSP.access(directRustc, NodeFS.constants.X_OK),
-        NodeFSP.access(directCargo, NodeFS.constants.X_OK),
-      ]);
-      return { rustc: directRustc, cargo: directCargo };
+      try {
+        await Promise.all([
+          NodeFSP.access(directRustc, NodeFS.constants.X_OK),
+          NodeFSP.access(directCargo, NodeFS.constants.X_OK),
+        ]);
+        return { rustc: directRustc, cargo: directCargo };
+      } catch {
+        // Without managed downloads a proxy pair at an acceptable version still builds;
+        // with them, never fall back to a proxy that reads the checkout's toolchain pin.
+        return exact ? undefined : { rustc: rustcPath, cargo: cargoPath };
+      }
     } catch {
       return undefined;
     }
   }
 
-  async function findRust(): Promise<{ rustc: string; cargo: string } | undefined> {
+  async function findRust(minMinor: number): Promise<{ rustc: string; cargo: string } | undefined> {
     const managed = await validRustPair(
       NodePath.join(rustDir(), "bin/rustc"),
       NodePath.join(rustDir(), "bin/cargo"),
+      minMinor,
     );
     if (managed) return managed;
     for (const bin of search) {
-      const found = await validRustPair(NodePath.join(bin, "rustc"), NodePath.join(bin, "cargo"));
+      const found = await validRustPair(
+        NodePath.join(bin, "rustc"),
+        NodePath.join(bin, "cargo"),
+        minMinor,
+      );
       if (found) return found;
     }
     return undefined;
   }
 
   async function findTrunk() {
+    // Exact Trunk pin only where managed downloads exist; elsewhere trunk 0.21+ builds.
+    const trunkOk = (version: string) =>
+      canAutoInstall()
+        ? compatibleTrunk(version, trunkRelease.version)
+        : compatibleTrunkFloor(version);
     const managed = NodePath.join(trunkDir(), "trunk");
     if ((await exists(managed))?.isFile()) {
       try {
-        if (compatibleTrunk(await probeExec(managed, ["--version"]), trunkRelease.version))
-          return managed;
+        if (trunkOk(await probeExec(managed, ["--version"]))) return managed;
       } catch {
         // Damaged managed trunk will be replaced after consent.
       }
@@ -646,8 +678,7 @@ export function createEditorBuildTools(
       const file = NodePath.join(bin, "trunk");
       try {
         await NodeFSP.access(file, NodeFS.constants.X_OK);
-        if (compatibleTrunk(await probeExec(file, ["--version"]), trunkRelease.version))
-          return file;
+        if (trunkOk(await probeExec(file, ["--version"]))) return file;
       } catch {
         continue;
       }
@@ -1174,7 +1205,7 @@ export function createEditorBuildTools(
     const needsTrunk = requiresTrunk(spec);
     const [git, rust, trunk, bindgen] = await Promise.all([
       findGit(),
-      findRust(),
+      findRust(spec.minRustMinor),
       needsTrunk ? findTrunk() : Promise.resolve(undefined),
       findWasmBindgen(spec.wasmBindgen),
     ]);
@@ -1185,8 +1216,14 @@ export function createEditorBuildTools(
     if (!bindgen) missing.push("wasm-bindgen");
     if (!missing.length && !checkout) return;
     if (missing.length && !canAutoInstall()) {
+      const needed: Record<(typeof missing)[number], string> = {
+        git: "git 2.38+",
+        rust: `Rust 1.${spec.minRustMinor}+ with wasm32-unknown-unknown target`,
+        trunk: "trunk 0.21+",
+        "wasm-bindgen": `wasm-bindgen ${spec.wasmBindgen}`,
+      };
       throw new Error(
-        `Install ${missing.join(", ")} (Rust with wasm32-unknown-unknown target and wasm-bindgen ${spec.wasmBindgen}) to edit ${spec.name} source on this platform.`,
+        `Install ${missing.join(", ")} (${missing.map((name) => needed[name]).join(", ")}) to edit ${spec.name} source on this platform.`,
       );
     }
     const wbSpec = wasmBindgenReleases[spec.wasmBindgen];
@@ -1386,7 +1423,7 @@ export function createEditorBuildTools(
     }
     const needsTrunk = requiresTrunk(spec);
     const [rust, trunk, bindgen] = await Promise.all([
-      findRust(),
+      findRust(spec.minRustMinor),
       needsTrunk ? findTrunk() : Promise.resolve(undefined),
       findWasmBindgen(spec.wasmBindgen),
     ]);
