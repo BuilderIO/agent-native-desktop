@@ -3,10 +3,13 @@ import type { BrowserWindow, WebContents, WebContentsView } from "electron";
 import type { PreviewForwardedShortcut } from "@t3tools/contracts";
 import { expect, it, vi } from "vite-plus/test";
 import { MENU_ACTION_CHANNEL } from "../ipc/channels.ts";
+import { makeQuitShortcutHandler } from "./QuitHold.ts";
 import {
   attachAppView,
+  focusedAppView,
   forwardPaletteShortcuts,
   forwardWorkspaceAppShortcuts,
+  registerQuitShortcutHost,
 } from "./WorkspaceAppShortcuts.ts";
 
 it.each([
@@ -361,4 +364,80 @@ it("returns the keyboard to the app view that had it when the window is active a
   children.length = 0;
   window.emit("focus");
   expect(guest.focus).toHaveBeenCalledOnce();
+});
+
+it("applies the hold-or-double-press Cmd+Q rule inside an attached app view and restores focus on re-attach", async () => {
+  const children: unknown[] = [];
+  const host = new NodeEvents.EventEmitter();
+  const window = Object.assign(new NodeEvents.EventEmitter(), {
+    isDestroyed: () => false,
+    webContents: host,
+    contentView: {
+      children,
+      addChildView: (view: unknown) => {
+        if (!children.includes(view)) children.push(view);
+      },
+    },
+  });
+  const guest = Object.assign(new NodeEvents.EventEmitter(), {
+    isDestroyed: () => false,
+    focus: vi.fn(),
+  });
+  const view = { webContents: guest } as unknown as WebContentsView;
+
+  const quit = vi.fn();
+  const notifications: unknown[] = [];
+  const inputs: string[] = [];
+  const quitHandler = makeQuitShortcutHandler({
+    platform: "darwin",
+    getMode: () => Promise.resolve("hold"),
+    notify: (hint) => notifications.push(hint),
+    concealWindow: vi.fn(),
+    quit,
+  });
+  registerQuitShortcutHost(window as unknown as BrowserWindow, quitHandler, (input) =>
+    inputs.push(input.key),
+  );
+  attachAppView(window as unknown as BrowserWindow, view);
+  guest.emit("focus");
+
+  const cmdQ = {
+    type: "keyDown",
+    key: "q",
+    code: "KeyQ",
+    meta: true,
+    control: false,
+    alt: false,
+    shift: false,
+    isAutoRepeat: false,
+  };
+  const firstEvent = { defaultPrevented: false, preventDefault: vi.fn() };
+  guest.emit("before-input-event", firstEvent, cmdQ);
+  await Promise.resolve();
+  await Promise.resolve();
+
+  expect(firstEvent.preventDefault).toHaveBeenCalledOnce();
+  expect(quit).not.toHaveBeenCalled();
+  expect(notifications).toEqual([{ state: "down", mode: "hold" }]);
+  expect(inputs).toEqual(["q"]);
+
+  // Even if the quit overlay temporarily detaches the view, focusedAppView still remembers it
+  // and re-attaching gives keyboard focus back.
+  children.length = 0;
+  expect(focusedAppView(window as unknown as BrowserWindow)).toBe(view);
+  attachAppView(window as unknown as BrowserWindow, view);
+  expect(guest.focus).toHaveBeenCalledOnce();
+
+  // Releasing and pressing Cmd+Q a second time quits.
+  guest.emit(
+    "before-input-event",
+    { defaultPrevented: false, preventDefault: vi.fn() },
+    { ...cmdQ, type: "keyUp" },
+  );
+  const secondEvent = { defaultPrevented: false, preventDefault: vi.fn() };
+  guest.emit("before-input-event", secondEvent, cmdQ);
+  await Promise.resolve();
+  await Promise.resolve();
+  expect(secondEvent.preventDefault).toHaveBeenCalledOnce();
+  expect(quit).toHaveBeenCalledOnce();
 });

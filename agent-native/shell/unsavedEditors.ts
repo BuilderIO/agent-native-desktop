@@ -50,9 +50,10 @@ export function reportsNothing(id: string) {
 }
 
 /**
- * The frames to protect, from `{ synced, frames: [{ id, title, unsaved }] }` read after a flush.
- * A frame reporting "false" that the flush did not confirm, or a reportsNothing editor with no
- * report at all, counts as possibly unsaved. Null when the answer cannot be read; clean is empty.
+ * The frames to protect, from `{ synced, frames: [{ id, title, unsaved, synced? }] }` read after a
+ * flush. A frame reporting "false" that confirmed its own flush stays clean even when a different
+ * editor timed out; one that did not confirm its flush, or a reportsNothing editor with no report
+ * at all, counts as possibly unsaved. Null when the answer cannot be read; clean is empty.
  */
 export function protectedEditors(reply: unknown): EditorProtection[] | null {
   if (!reply || typeof reply !== "object") return null;
@@ -61,11 +62,13 @@ export function protectedEditors(reply: unknown): EditorProtection[] | null {
   const found: EditorProtection[] = [];
   for (const frame of frames) {
     if (!frame || typeof frame !== "object") return null;
-    const { id, title, unsaved } = frame as Record<string, unknown>;
+    const { id, title, unsaved, synced: frameSynced } = frame as Record<string, unknown>;
     const name = typeof title === "string" ? title : "";
     if (unsaved === "true") found.push({ title: name, known: true });
-    else if (unsaved === "false" && !synced) found.push({ title: name, known: false });
-    else if (unsaved === null && typeof id === "string" && reportsNothing(id))
+    else if (unsaved === "false") {
+      if (frameSynced === false || (frameSynced !== true && !synced))
+        found.push({ title: name, known: false });
+    } else if (unsaved === null && typeof id === "string" && reportsNothing(id))
       found.push({ title: name, known: false });
   }
   return found;

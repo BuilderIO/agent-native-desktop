@@ -4,7 +4,13 @@ import {
   type PreviewForwardedShortcut,
 } from "@t3tools/contracts";
 import { isLauncherPaletteShortcut, matchesKeybindingShortcut } from "@t3tools/shared/keybindings";
-import type { BrowserWindow, WebContents, WebContentsView } from "electron";
+import type {
+  BrowserWindow,
+  Event as ElectronEvent,
+  Input,
+  WebContents,
+  WebContentsView,
+} from "electron";
 
 import { MENU_ACTION_CHANNEL } from "../ipc/channels.ts";
 
@@ -92,6 +98,57 @@ export function registerPaletteHost(window: BrowserWindow) {
 
 const viewWindows = new WeakMap<WebContentsView, BrowserWindow>();
 const keyboardViews = new WeakMap<BrowserWindow, { view?: WebContentsView | undefined }>();
+const quitShortcutHosts = new WeakMap<
+  BrowserWindow,
+  {
+    readonly onQuit: (event: ElectronEvent, input: Input) => void;
+    readonly onInput?: ((input: Input) => void) | undefined;
+  }
+>();
+const quitBoundViews = new WeakSet<WebContentsView>();
+const recentQuitViews = new WeakMap<BrowserWindow, WebContentsView>();
+const pendingViewRestore = new WeakMap<
+  WebContentsView,
+  { readonly window: BrowserWindow; readonly onAttach?: (() => void) | undefined }
+>();
+
+/** Registers the host window's quit shortcut and input tracker so embedded app views obey the same quit rule. */
+export function registerQuitShortcutHost(
+  window: BrowserWindow,
+  onQuit: (event: ElectronEvent, input: Input) => void,
+  onInput?: (input: Input) => void,
+) {
+  quitShortcutHosts.set(window, { onQuit, onInput });
+}
+
+/**
+ * The attached child WebContentsView currently holding keyboard focus in `window`, or the view
+ * that just received a quit shortcut before the quit overlay temporarily detached it.
+ */
+export function focusedAppView(window: BrowserWindow): WebContentsView | undefined {
+  const view = keyboardViews.get(window)?.view;
+  if (view && !view.webContents.isDestroyed?.() && window.contentView.children.includes(view)) {
+    return view;
+  }
+  const quitView = recentQuitViews.get(window);
+  if (quitView && !quitView.webContents.isDestroyed?.()) return quitView;
+  recentQuitViews.delete(window);
+  return undefined;
+}
+
+/** Clears any remembered quit-overlay view target once the host takes real input or quit finishes. */
+export function clearRecentQuitView(window: BrowserWindow) {
+  recentQuitViews.delete(window);
+}
+
+/** Restores keyboard focus to `view` as soon as the renderer re-attaches it after an overlay closes. */
+export function restoreAppViewOnAttach(
+  window: BrowserWindow,
+  view: WebContentsView,
+  onAttach?: () => void,
+) {
+  pendingViewRestore.set(view, { window, onAttach });
+}
 /**
  * On macOS Electron gives a reactivated window's keyboard to its host page, even when an app view
  * had it, so typing after switching apps went nowhere. Hand it back to the view that had it.
@@ -126,6 +183,38 @@ const embedded = new WeakMap<WebContentsView, { window: BrowserWindow; restore: 
 export function attachAppView(window: BrowserWindow, view: WebContentsView) {
   window.contentView.addChildView(view);
   keepViewKeyboard(window, view);
+  if (!quitBoundViews.has(view)) {
+    quitBoundViews.add(view);
+    view.webContents.on("before-input-event", (event, input) => {
+      const owner = viewWindows.get(view);
+      if (!owner || owner.isDestroyed() || !owner.contentView.children.includes(view)) return;
+      const host = quitShortcutHosts.get(owner);
+      if (!host) return;
+      host.onInput?.(input);
+      let prevented = false;
+      host.onQuit(
+        {
+          preventDefault: () => {
+            prevented = true;
+            event.preventDefault();
+          },
+        } as ElectronEvent,
+        input,
+      );
+      if (prevented) {
+        recentQuitViews.set(owner, view);
+        pendingViewRestore.set(view, { window: owner });
+      }
+    });
+  }
+  const restore = pendingViewRestore.get(view);
+  if (restore) {
+    pendingViewRestore.delete(view);
+    if (restore.window === window && !view.webContents.isDestroyed?.()) {
+      view.webContents.focus?.();
+      restore.onAttach?.();
+    }
+  }
   if (!paletteHosts.has(window)) return;
   const previous = embedded.get(view);
   if (previous) {
