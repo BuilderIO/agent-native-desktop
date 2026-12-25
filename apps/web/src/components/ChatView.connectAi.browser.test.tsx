@@ -43,7 +43,7 @@ import {
   userItem,
   type FakeDriver,
 } from "../../test/fakeEnvironment";
-import { render } from "../../test/render";
+import { fakeTimers, render } from "../../test/render";
 
 // The socket is the only fake layer; see test/appScenarios.renders.tsx.
 vi.mock("../../../../packages/client-runtime/src/connection/driver.ts", async (importOriginal) => {
@@ -278,44 +278,34 @@ it.each([
   "sends once with %s while checking=%s after %i ms",
   async (provider, awaitingFirstCheck, delay) => {
     using _drafts = isolateDrafts();
-    vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
-    try {
-      await using chat = await openAppChat([{ ...provider, awaitingFirstCheck }]);
-      await vi.advanceTimersByTimeAsync(delay);
-      vi.useRealTimers();
-      await chat.editor.click();
-      await userEvent.keyboard("Send once{Enter}");
-      await vi.waitFor(() =>
-        expect(
-          dispatchedCommands().filter((command) => command.type === "message.dispatch"),
-        ).toMatchObject([
-          { text: "Send once", modelSelection: { instanceId: provider.instanceId } },
-        ]),
-      );
-      expect(readConnectAi()).toBeNull();
-    } finally {
-      vi.useRealTimers();
-    }
+    using _timers = fakeTimers();
+    await using chat = await openAppChat([{ ...provider, awaitingFirstCheck }]);
+    await vi.advanceTimersByTimeAsync(delay);
+    vi.useRealTimers();
+    await chat.editor.click();
+    await userEvent.keyboard("Send once{Enter}");
+    await vi.waitFor(() =>
+      expect(
+        dispatchedCommands().filter((command) => command.type === "message.dispatch"),
+      ).toMatchObject([{ text: "Send once", modelSelection: { instanceId: provider.instanceId } }]),
+    );
+    expect(readConnectAi()).toBeNull();
   },
 );
 
 it("offers setup if the first provider check never finishes", async () => {
   using _drafts = isolateDrafts();
-  vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
-  try {
-    await using chat = await openAppChat([{ ...muse, awaitingFirstCheck: true }]);
-    await chat.editor.click();
-    await userEvent.keyboard("Keep this edit{Enter}");
-    expect(readConnectAi()).toBeNull();
-    await vi.advanceTimersByTimeAsync(15_001);
-    vi.useRealTimers();
-    await expect.element(page.getByRole("button", { name: "Submit message" })).toBeEnabled();
-    await userEvent.keyboard("{Enter}");
-    await expect.element(page.getByRole("dialog", { name: "Connect AI" })).toBeVisible();
-    await expect.element(chat.editor).toHaveTextContent("Keep this edit");
-  } finally {
-    vi.useRealTimers();
-  }
+  using _timers = fakeTimers();
+  await using chat = await openAppChat([{ ...muse, awaitingFirstCheck: true }]);
+  await chat.editor.click();
+  await userEvent.keyboard("Keep this edit{Enter}");
+  expect(readConnectAi()).toBeNull();
+  await vi.advanceTimersByTimeAsync(15_001);
+  vi.useRealTimers();
+  await expect.element(page.getByRole("button", { name: "Submit message" })).toBeEnabled();
+  await userEvent.keyboard("{Enter}");
+  await expect.element(page.getByRole("dialog", { name: "Connect AI" })).toBeVisible();
+  await expect.element(chat.editor).toHaveTextContent("Keep this edit");
 });
 
 it("offers setup when Muse finishes checking without usable models", async () => {
