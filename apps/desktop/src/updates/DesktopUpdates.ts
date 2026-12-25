@@ -1356,9 +1356,8 @@ export const make = Effect.gen(function* () {
             yield* recoverInstall();
             return { accepted: false, completed: false, failed: false };
           }
-          const canProceedWithAutoInstall = Effect.gen(function* () {
-            return (yield* updateSafety.confirmPause) && (yield* canAutoApply);
-          });
+          // Backends are already stopped here, so only re-check local activity / idle time —
+          // never confirmPause (which talks to those stopped backends and already ran pre-stop).
           let deferredBeforeHandoff = false;
           yield* electronUpdater
             .quitAndInstall({
@@ -1366,7 +1365,7 @@ export const make = Effect.gen(function* () {
               isForceRunAfter: true,
               ...(automatic
                 ? {
-                    canProceed: canProceedWithAutoInstall,
+                    canProceed: canAutoApply,
                     onDeferred: (phase) =>
                       phase === "before-handoff"
                         ? Effect.sync(() => {

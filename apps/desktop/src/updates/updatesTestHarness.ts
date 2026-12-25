@@ -48,6 +48,11 @@ export interface UpdatesHarnessOptions {
   readonly idleSeconds?: number;
   readonly pauseBackends?: Effect.Effect<boolean>;
   readonly confirmPause?: Effect.Effect<boolean>;
+  readonly updateSafetyLayer?: Layer.Layer<
+    DesktopUpdateSafety.DesktopUpdateSafety,
+    never,
+    DesktopBackendPool.DesktopBackendPool
+  >;
   /**
    * Persists to this directory on the real disk, so a second harness is a relaunch. Writes are
    * synchronous so TestClock never runs ahead of them.
@@ -404,10 +409,12 @@ export function makeHarness(options: UpdatesHarnessOptions = {}) {
 
   const layer = DesktopUpdates.layer.pipe(
     Layer.provide(
-      Layer.succeed(DesktopUpdateSafety.DesktopUpdateSafety, {
-        pauseBackends: options.pauseBackends ?? Effect.succeed(false),
-        confirmPause: options.confirmPause ?? Effect.succeed(true),
-      }),
+      options.updateSafetyLayer
+        ? options.updateSafetyLayer.pipe(Layer.provide(layerBackend))
+        : Layer.succeed(DesktopUpdateSafety.DesktopUpdateSafety, {
+            pauseBackends: options.pauseBackends ?? Effect.succeed(false),
+            confirmPause: options.confirmPause ?? Effect.succeed(true),
+          }),
     ),
     Layer.provide(Layer.succeed(HostProcess.UserId, 1000)),
     Layer.provide(options.home === undefined ? layerFileSystem : layerDiskFileSystem),

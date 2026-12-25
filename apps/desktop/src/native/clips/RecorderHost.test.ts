@@ -3486,9 +3486,9 @@ describe("clips popover camera preview and dismiss teardown", () => {
       await vi.advanceTimersByTimeAsync(20 * 60_000);
       expect(recordingWorkActive()).toBe(true);
 
-      // 2 hours asleep: sleep time does not consume the 30-minute awake limit.
+      // 2 hours asleep: OS sleep advances wall clock without firing JS timers, and does not count as awake time.
       power.emit("suspend");
-      await vi.advanceTimersByTimeAsync(120 * 60_000);
+      vi.setSystemTime(Date.now() + 120 * 60_000);
       power.emit("resume");
       expect(recordingWorkActive()).toBe(true);
 
@@ -3498,6 +3498,19 @@ describe("clips popover camera preview and dismiss teardown", () => {
 
       // Crossing 30 minutes of awake silence drops hung-window protection.
       await vi.advanceTimersByTimeAsync(2 * 60_000);
+      expect(recordingWorkActive()).toBe(false);
+
+      // If "resume" never arrives after waking, the post-wake timer restarts the awake clock cleanly.
+      await f.invoke(0, "idle");
+      await f.invoke(0, "prepare");
+      await f.invoke(0, "recording", { camera: false });
+      expect(recordingWorkActive()).toBe(true);
+      power.emit("suspend");
+      vi.setSystemTime(Date.now() + 120 * 60_000);
+      // No resume event: first wake-check tick (60 s awake) unfreezes without counting sleep time.
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(recordingWorkActive()).toBe(true);
+      await vi.advanceTimersByTimeAsync(31 * 60_000);
       expect(recordingWorkActive()).toBe(false);
 
       // Countdown and finishing obey the same 30-minute awake bound if the popover hangs.
@@ -3642,5 +3655,65 @@ describe("clips popover camera preview and dismiss teardown", () => {
       vi.mocked(NodeFSP.open).mockImplementation(fs.open);
       vi.useRealTimers();
     }
+  });
+
+  it("clears recording work when a workspace switch interrupts a saved-recording restore or pre-capture session", async () => {
+    await using f = await fixture();
+    const restoreStarted = Promise.withResolvers<void>();
+    const releaseRestore = Promise.withResolvers<void>();
+    let restoreAttempt = false;
+    f.fetch.mockImplementation(async (url, init) => {
+      if (url.includes("/_agent-native/auth/session"))
+        return Response.json({ email: "qa@example.invalid", userId: "qa-user", orgId: "qa-org" });
+      if (restoreAttempt) {
+        restoreStarted.resolve();
+        await releaseRestore.promise;
+        return new Response(null, { status: 503 });
+      }
+      if (url.includes("create-recording")) {
+        const body = JSON.parse(String(init?.body)) as { id: string };
+        return Response.json({ result: { id: body.id, uploadMode: "buffered" } });
+      }
+      if (url.includes("/chunk")) return new Response(null, { status: 503 });
+      throw new Error(`Unexpected fetch ${url}`);
+    });
+
+    await f.host.show();
+    // 1. Revoking a session before any video data arrives never sets unpersistedInMemory.
+    await f.invoke(0, "prepare");
+    const countdown = f.invoke(0, "countdown");
+    expect(recordingWorkActive()).toBe(true);
+    f.host.invalidate();
+    await expect(countdown).resolves.toBe(false);
+    expect(recordingWorkActive()).toBe(false);
+    expect(localModWorkActive()).toBe(false);
+
+    // 2. Save a spooled recording with a checkpoint, then start recoveryRestore and switch workspace mid-upload.
+    await f.invoke(0, "prepare");
+    await f.invoke(0, "recording", { camera: false });
+    await f.invoke(0, "finishing", { durationMs: 1000 });
+    await expect(
+      f.invoke(0, "upload", {
+        bytes: new Uint8Array([1, 2, 3, 4]).buffer,
+        mimeType: "video/webm",
+        durationMs: 1000,
+      }),
+    ).rejects.toThrow();
+    expect(recordingWorkActive()).toBe(false);
+
+    const saved = (await f.invoke(0, "recoveryList")) as Array<{ id: string }>;
+    expect(saved.length).toBeGreaterThan(0);
+
+    restoreAttempt = true;
+    const restoring = f.invoke(0, "recoveryRestore", { id: saved[0]!.id }).catch(() => "aborted");
+    await restoreStarted.promise;
+    expect(recordingWorkActive()).toBe(true);
+
+    // Switching workspace / signing out during restore aborts it and must not leave unpersistedInMemory stuck on.
+    f.host.invalidate();
+    releaseRestore.resolve();
+    await restoring;
+    expect(recordingWorkActive()).toBe(false);
+    expect(localModWorkActive()).toBe(false);
   });
 });

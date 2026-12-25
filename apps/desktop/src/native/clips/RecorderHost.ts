@@ -332,10 +332,19 @@ export async function createRecorderHost(options: {
   // Hung-window bound: end automatic-update protection only after 30 minutes of awake time with
   // zero messages from the recorder popover, and never while the only copy is in memory.
   const HUNG_RECORDER_AWAKE_MS = 30 * 60 * 1_000;
+  const WAKE_CHECK_MS = 60_000;
   let awakeIdleMs = 0;
   let lastAwakeAt = Date.now();
   let systemSuspended = false;
+  let wakeCheckTimer: ReturnType<typeof setTimeout> | undefined;
+  const clearWakeCheck = () => {
+    if (!wakeCheckTimer) return;
+    clearTimeout(wakeCheckTimer);
+    wakeCheckTimer = undefined;
+  };
   const notePopoverActivity = () => {
+    clearWakeCheck();
+    systemSuspended = false;
     awakeIdleMs = 0;
     lastAwakeAt = Date.now();
   };
@@ -345,8 +354,19 @@ export async function createRecorderHost(options: {
     if (systemSuspended) return;
     awakeIdleMs += Math.max(0, Date.now() - lastAwakeAt);
     systemSuspended = true;
+    clearWakeCheck();
+    // OS sleep pauses timers; if "resume" is missed after waking, the next timer tick restarts the awake clock.
+    wakeCheckTimer = setTimeout(() => {
+      wakeCheckTimer = undefined;
+      if (!disposed && systemSuspended) {
+        systemSuspended = false;
+        lastAwakeAt = Date.now();
+      }
+    }, WAKE_CHECK_MS);
+    wakeCheckTimer.unref?.();
   };
   const onSystemResume = () => {
+    clearWakeCheck();
     systemSuspended = false;
     lastAwakeAt = Date.now();
   };
@@ -2277,6 +2297,13 @@ export async function createRecorderHost(options: {
     reconcilingSession = undefined;
   }
   function invalidate() {
+    const liveUploadInFlight = uploadInFlight && restoreOperation === undefined;
+    const hasUnpersistedCapture =
+      !spooled &&
+      (active() ||
+        liveUploadInFlight ||
+        liveCaptureAttempted ||
+        completionState?.doneStage === "finishing");
     const retainingActiveCapture = active() || uploadInFlight || (liveCaptureAttempted && !spooled);
     stopWatching();
     stopWatching = () => {};
@@ -2290,7 +2317,7 @@ export async function createRecorderHost(options: {
     idle();
     ownedSession = undefined;
     completionState = undefined;
-    if (retainingActiveCapture && !spooled) unpersistedInMemory = true;
+    if (hasUnpersistedCapture) unpersistedInMemory = true;
     if (!retainingActiveCapture) releaseCapture();
   }
   // Adopt a replacement only after verifying its account and workspace. Existing in-flight
@@ -2477,6 +2504,7 @@ export async function createRecorderHost(options: {
       unpersistedInMemory = false;
       untrackRecording();
       stopStatusDeadman();
+      clearWakeCheck();
       powerMonitor?.removeListener?.("suspend", onSystemSuspend);
       powerMonitor?.removeListener?.("resume", onSystemResume);
       popoverOpen = false;

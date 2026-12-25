@@ -154,9 +154,18 @@ export async function confirmDiscardUnsavedEditors(
     (name) => !known.includes(name),
   );
   const verb = { quit: "Quit", close: "Close", restart: "Restart", reload: "Reload" }[action];
-  const gerund = { quit: "quitting", close: "closing", restart: "restarting", reload: "reloading" }[
-    action
-  ];
+  const recordingDetail = {
+    quit: m(msg("A recording is in progress and quitting will stop it.")),
+    close: m(msg("A recording is in progress and closing will stop it.")),
+    restart: m(msg("A recording is in progress and restarting will stop it.")),
+    reload: m(msg("A recording is in progress and reloading will stop it.")),
+  }[action];
+  const recordingTitle = {
+    quit: m(msg("Quit while recording?")),
+    close: m(msg("Close while recording?")),
+    restart: m(msg("Restart while recording?")),
+    reload: m(msg("Reload while recording?")),
+  }[action];
   const detail = [
     known.length
       ? `${known.join(", ")} ${known.length === 1 ? "has" : "have"} changes that are not saved.`
@@ -168,7 +177,7 @@ export async function confirmDiscardUnsavedEditors(
     chatImages
       ? m(msg("Some chat images are not saved yet. Cancel to keep them, or discard them."))
       : "",
-    recording ? `A recording is in progress and ${gerund} will stop it.` : "",
+    recording ? recordingDetail : "",
   ]
     .filter(Boolean)
     .join(" ");
@@ -182,7 +191,7 @@ export async function confirmDiscardUnsavedEditors(
         ? `${verb} with unsaved changes?`
         : unknown.length
           ? `${verb} with possibly unsaved changes?`
-          : `${verb} while recording?`,
+          : recordingTitle,
     detail,
   };
   const parent = host ?? windows.find((window) => !window.isDestroyed());

@@ -310,5 +310,13 @@
   "7d0dfd2df25e9940": ["Stop matching the launcher theme in ", ["name"], "?"],
   "b41b84f6ecb9f9f4": ["Undo the last connector theme change in ", ["name"], "?"],
   "47e42d183b693f86": "Allow once",
-  "73b20759b4476933": "A local process requested this change through the Claude Desktop connector."
+  "73b20759b4476933": "A local process requested this change through the Claude Desktop connector.",
+  "7fa019b7f4d90f0d": "녹화가 진행 중이며 다시 시작하면 중단됩니다.",
+  "8b68ef5a1e06c9c4": "녹화가 진행 중이며 종료하면 중단됩니다.",
+  "573c4fb66c14aeb6": "녹화가 진행 중이며 닫으면 중단됩니다.",
+  "5a054b28606869d2": "녹화가 진행 중이며 새로 고치면 중단됩니다.",
+  "f5c94a3f633e814a": "녹화 중에 다시 시작하시겠습니까?",
+  "9c8299b38e5df00b": "녹화 중에 종료하시겠습니까?",
+  "c8a7136eef5eb3d0": "녹화 중에 닫으시겠습니까?",
+  "beb2147afa954497": "녹화 중에 새로 고치시겠습니까?"
 }

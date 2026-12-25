@@ -112,7 +112,7 @@ const checkForUpdatesFromMenu = Effect.gen(function* () {
           ? m(msg`A new version of ${{ appName: environment.displayName }} is ready to install.`)
           : m(msg`${{ appName: environment.displayName }} ${{ version }} is ready to install.`),
       detail: recording
-        ? `${baseDetail} A recording is in progress and restarting will stop it.`
+        ? `${baseDetail} ${m(msg("A recording is in progress and restarting will stop it."))}`
         : baseDetail,
       buttons: [m(msg({ context: "button, restarts the app" })`Restart`), m(msg("Later"))],
       defaultId: 0,

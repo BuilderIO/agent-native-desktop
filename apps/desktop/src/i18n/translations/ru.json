@@ -309,5 +309,13 @@
   "7d0dfd2df25e9940": ["Stop matching the launcher theme in ", ["name"], "?"],
   "b41b84f6ecb9f9f4": ["Undo the last connector theme change in ", ["name"], "?"],
   "47e42d183b693f86": "Allow once",
-  "73b20759b4476933": "A local process requested this change through the Claude Desktop connector."
+  "73b20759b4476933": "A local process requested this change through the Claude Desktop connector.",
+  "7fa019b7f4d90f0d": "Идёт запись; перезапуск остановит её.",
+  "8b68ef5a1e06c9c4": "Идёт запись; выход остановит её.",
+  "573c4fb66c14aeb6": "Идёт запись; закрытие остановит её.",
+  "5a054b28606869d2": "Идёт запись; перезагрузка остановит её.",
+  "f5c94a3f633e814a": "Перезапустить во время записи?",
+  "9c8299b38e5df00b": "Выйти во время записи?",
+  "c8a7136eef5eb3d0": "Закрыть во время записи?",
+  "beb2147afa954497": "Перезагрузить во время записи?"
 }

@@ -245,12 +245,19 @@ const runWithSudoInBackground = (updater: DebUpdaterInternals, commandWithArgs: 
   });
 };
 
+let debPackageInstalledKey: string | undefined;
+
 const installDebPackageInBackground = async (updater: DebUpdaterInternals): Promise<boolean> => {
   if (updater.quitAndInstallCalled) return false;
   const installerPath = updater.installerPath;
-  if (installerPath === null || updater.downloadedUpdateHelper?.downloadedFileInfo == null) {
+  const fileInfo = updater.downloadedUpdateHelper?.downloadedFileInfo;
+  if (installerPath === null || fileInfo == null) {
     throw new Error("No update filepath provided, can't quit and install");
   }
+  const packageKey = `${installerPath}:${(fileInfo as { sha512?: string }).sha512 ?? ""}`;
+  // If an earlier attempt installed this exact package and only deferred the restart, do not
+  // invoke dpkg/apt again — proceed directly to the restart check.
+  if (debPackageInstalledKey === packageKey) return true;
   if (!updater.hasCommand("dpkg") && !updater.hasCommand("apt")) {
     throw new Error("Neither dpkg nor apt command found. Cannot install .deb package.");
   }
@@ -274,6 +281,7 @@ const installDebPackageInBackground = async (updater: DebUpdaterInternals): Prom
       );
       return runWithSudoInBackground(updater, ["apt-get", "install", "-f", "-y"]);
     });
+    debPackageInstalledKey = packageKey;
   } finally {
     updater.quitAndInstallCalled = false;
   }

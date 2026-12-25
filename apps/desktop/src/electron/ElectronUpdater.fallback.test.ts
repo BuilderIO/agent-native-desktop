@@ -1,9 +1,10 @@
 // The install fallback must drive the updater that staged the download: on installed 0.2.426 the
 // built-in Electron updater had nothing pending and threw "No update available, can't quit and
 // install" while electron-updater held the staged 0.2.427.
-import { expect, it } from "vite-plus/test";
+import { assert, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as TestClock from "effect/testing/TestClock";
+import { expect } from "vite-plus/test";
 
 import { schedulePlatformInstallFallback } from "./ElectronUpdater.ts";
 import { drivePlatformInstall } from "./PlatformInstallFallback.ts";
@@ -47,12 +48,13 @@ it("a fallback that cannot drive an installer reports it instead of claiming suc
   expect(failure.error).toBe("staging updater unavailable");
 });
 
-it("calls off the macOS fallback without driving a second quit if activity starts during the 20 s wait", async () => {
-  let active = false;
-  let driven = 0;
-  let deferred = 0;
-  await Effect.runPromise(
-    Effect.scoped(
+it.effect(
+  "calls off the macOS fallback without driving a second quit if activity starts during the 20 s wait",
+  () => {
+    let active = false;
+    let driven = 0;
+    let deferred = 0;
+    return Effect.scoped(
       Effect.gen(function* () {
         yield* schedulePlatformInstallFallback({
           platform: "darwin",
@@ -74,9 +76,9 @@ it("calls off the macOS fallback without driving a second quit if activity start
         active = true;
         yield* TestClock.adjust("10 seconds");
         yield* Effect.yieldNow;
+        assert.equal(driven, 0);
+        assert.equal(deferred, 1);
       }),
-    ).pipe(Effect.provide(TestClock.layer())),
-  );
-  expect(driven).toBe(0);
-  expect(deferred).toBe(1);
-});
+    );
+  },
+);
