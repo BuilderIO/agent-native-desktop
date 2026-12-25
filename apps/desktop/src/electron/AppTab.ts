@@ -1,4 +1,5 @@
 import * as Electron from "electron";
+import * as NodeOS from "node:os";
 import type { LocalWebId } from "@t3tools/shared/localWebApps";
 import { loadLocalGuest, type GuestRecovery } from "./GuestRecovery.ts";
 import {
@@ -66,6 +67,208 @@ interface TabSession {
   loaded?: boolean;
   rect?: Electron.Rectangle | null;
   hidden?: boolean;
+}
+
+const APP_TAB_STEP_META = Symbol("appTabStepMeta");
+
+interface AppTabStepMeta {
+  readonly step: string;
+  readonly stderr?: string | undefined;
+}
+
+const MAX_LOG_MESSAGE_CHARS = 240;
+const MAX_LOG_STDERR_CHARS = 800;
+
+/** Tags an error from an app runtime with the failing step and optional bounded stderr for local logs. */
+export function appTabStepError(step: string, cause: unknown, stderr?: string): Error {
+  const existing = readAppTabStepMeta(cause);
+  if (existing && (!stderr || existing.stderr)) {
+    return cause instanceof Error ? cause : new Error(String(cause), { cause });
+  }
+  const message = cause instanceof Error ? cause.message : String(cause);
+  const wrapped = new Error(message, { cause });
+  const code =
+    cause && typeof cause === "object" && "code" in cause && typeof cause.code === "string"
+      ? cause.code
+      : undefined;
+  if (code) Object.assign(wrapped, { code });
+  Object.defineProperty(wrapped, APP_TAB_STEP_META, {
+    value: {
+      step: existing?.step ?? step,
+      stderr: stderr ?? existing?.stderr,
+    } satisfies AppTabStepMeta,
+    enumerable: false,
+  });
+  return wrapped;
+}
+
+export function readAppTabStepMeta(error: unknown): AppTabStepMeta | undefined {
+  let current: unknown = error;
+  const seen = new Set<unknown>();
+  for (let depth = 0; depth < 6 && current && typeof current === "object"; depth++) {
+    if (seen.has(current)) break;
+    seen.add(current);
+    const meta = (current as Record<PropertyKey, unknown>)[APP_TAB_STEP_META] as
+      | AppTabStepMeta
+      | undefined;
+    if (meta) return meta;
+    current = "cause" in current ? (current as { cause?: unknown }).cause : undefined;
+  }
+  return undefined;
+}
+
+function sanitizeLogText(text: string, maxChars: number): string {
+  const home = NodeOS.homedir();
+  let clean = text.replaceAll(/\p{Cc}/gu, " ");
+  if (home && home.length > 1) clean = clean.replaceAll(home, "~");
+  clean = clean
+    .replaceAll(/\/(?:Users|home)\/[^/\s"'`]+/g, "~")
+    .replaceAll(/[A-Za-z]:\\Users\\[^\\\s"'`]+/g, "~")
+    // Strip URL userinfo, query strings, and fragments that may hold tokens.
+    .replaceAll(/(https?:\/\/)([^\s/@]+@)?([^\s/?#]+)(\/[^\s?#]*)?(?:[?#][^\s"'`)]*)?/gi, "$1$3$4")
+    // Redact common credential/token patterns.
+    .replaceAll(/\bBearer\s+[A-Za-z0-9._~+/=-]+/gi, "Bearer [redacted]")
+    .replaceAll(
+      /\b(token|secret|password|passwd|api[_-]?key|authorization|cookie|set-cookie|x-launch)\s*([:=])\s*[^\s,;'"`]+/gi,
+      "$1$2[redacted]",
+    )
+    .replaceAll(/\b(?:ghp_|gho_|ghs_|github_pat_|sk-)[A-Za-z0-9_-]{8,}\b/g, "[redacted]")
+    .replaceAll(/\s+/g, " ")
+    .trim();
+  if (clean.length > maxChars) return `${clean.slice(0, maxChars - 1)}…`;
+  return clean;
+}
+
+export function formatAppTabFailureLog(appId: string, cause: unknown): string {
+  const meta = readAppTabStepMeta(cause);
+  const parts: string[] = [];
+  let current: unknown = cause;
+  const seen = new Set<unknown>();
+  for (let depth = 0; depth < 4 && current !== undefined && current !== null; depth++) {
+    if (typeof current === "object") {
+      if (seen.has(current)) break;
+      seen.add(current);
+    }
+    const code =
+      typeof current === "object" && "code" in current && typeof current.code === "string"
+        ? current.code
+        : undefined;
+    const rawMessage =
+      current instanceof Error
+        ? current.message
+        : typeof current === "string"
+          ? current
+          : String(current);
+    const firstLine = rawMessage.split(/\r?\n/, 1)[0] ?? "";
+    const clean = sanitizeLogText(firstLine, MAX_LOG_MESSAGE_CHARS);
+    const entry = code ? `${code}: ${clean}` : clean;
+    if (entry && parts.at(-1) !== entry) parts.push(entry);
+    current =
+      typeof current === "object" && "cause" in current
+        ? (current as { cause?: unknown }).cause
+        : undefined;
+  }
+  const summary = parts.join(" <- ") || "unknown error";
+  const stderr = meta?.stderr ? sanitizeLogText(meta.stderr, MAX_LOG_STDERR_CHARS) : "";
+  const stepPart = meta?.step ? ` (step: ${meta.step})` : "";
+  const stderrPart = stderr ? ` | stderr: ${stderr}` : "";
+  return `[app-tab] ${appId} open failed${stepPart}: ${summary}${stderrPart}`;
+}
+
+const DOWNLOAD_CODES = new Set([
+  "ENOTFOUND",
+  "EAI_AGAIN",
+  "ECONNRESET",
+  "ETIMEDOUT",
+  "EPIPE",
+  "EHOSTUNREACH",
+  "ENETUNREACH",
+  "ERR_NAME_NOT_RESOLVED",
+  "ERR_INTERNET_DISCONNECTED",
+  "ERR_NETWORK_CHANGED",
+  "ERR_CONNECTION_TIMED_OUT",
+  "ERR_CONNECTION_RESET",
+  "ERR_TLS_CERT_ALTNAME_INVALID",
+  "UNABLE_TO_VERIFY_LEAF_SIGNATURE",
+  "CERT_HAS_EXPIRED",
+]);
+
+function classifyAppTabFailure(cause: unknown): "space" | "download" | "general" {
+  let current: unknown = cause;
+  const seen = new Set<unknown>();
+  let download = false;
+  for (let depth = 0; depth < 6 && current !== undefined && current !== null; depth++) {
+    if (typeof current === "object") {
+      if (seen.has(current)) break;
+      seen.add(current);
+    }
+    const code =
+      typeof current === "object" && "code" in current && typeof current.code === "string"
+        ? current.code
+        : undefined;
+    const msg =
+      current instanceof Error ? current.message : typeof current === "string" ? current : "";
+    if (
+      code === "ENOSPC" ||
+      code === "EDQUOT" ||
+      /\bfree \d+\s*(?:mb|gb)\b|not enough (?:free )?space|no space left|disk is (?:almost )?full/i.test(
+        msg,
+      )
+    ) {
+      return "space";
+    }
+    const loopback = /127\.0\.0\.1|localhost|\[::1\]/i.test(msg);
+    if (
+      !loopback &&
+      ((code && DOWNLOAD_CODES.has(code)) ||
+        /could not download|tool checksum did not match|tool download is too large|fetch failed|failed to fetch/i.test(
+          msg,
+        ))
+    ) {
+      download = true;
+    }
+    current =
+      typeof current === "object" && "cause" in current
+        ? (current as { cause?: unknown }).cause
+        : undefined;
+  }
+  return download ? "download" : "general";
+}
+
+function appTabDisplayName(app: TabApp): string {
+  if ("name" in app) return app.name;
+  switch (app.id) {
+    case "hyperframes":
+      return "HyperFrames";
+    case "plannotator":
+      return "Plannotator";
+    case "opencode":
+      return "OpenCode";
+    case "drawdb":
+      return "drawDB";
+    case "worldmonitor":
+      return "World Monitor";
+  }
+}
+
+function appTabFailureMessage(app: TabApp, cause: unknown): string {
+  const kind = classifyAppTabFailure(cause);
+  const label = appTabDisplayName(app);
+  if (kind === "space")
+    return `Not enough free space to install ${label}. Free up disk space and try again.`;
+  if (kind === "download")
+    return `Could not download ${label}. Check your connection and try again.`;
+  return "name" in app
+    ? `Could not start ${app.name}. Try again.`
+    : app.id === "hyperframes"
+      ? "Could not start HyperFrames. Check your connection and try again."
+      : app.id === "plannotator"
+        ? "Could not start Plannotator. Check your connection and try again."
+        : app.id === "opencode"
+          ? "Could not start OpenCode. Check your connection and try again."
+          : app.id === "drawdb"
+            ? "Could not open drawDB. Check your connection and try again."
+            : "Could not open World Monitor. Check your connection and try again.";
 }
 
 // These lose unsaved work when they close, and only answer beforeunload with it. Others may shut
@@ -231,21 +434,11 @@ export function createAppTab(app: TabApp) {
       owner.once("did-navigate", ownerGone);
       try {
         return await session.ready;
-      } catch {
+      } catch (cause) {
         if (current === session) await close();
-        throw new Error(
-          "name" in app
-            ? `Could not start ${app.name}. Try again.`
-            : app.id === "hyperframes"
-              ? "Could not start HyperFrames. Check your connection and try again."
-              : app.id === "plannotator"
-                ? "Could not start Plannotator. Check your connection and try again."
-                : app.id === "opencode"
-                  ? "Could not start OpenCode. Check your connection and try again."
-                  : app.id === "drawdb"
-                    ? "Could not open drawDB. Check your connection and try again."
-                    : "Could not open World Monitor. Check your connection and try again.",
-        );
+        // oxlint-disable-next-line effecttsgo/global-console -- Electron main process diagnostic log outside Effect runtime.
+        console.error(formatAppTabFailureLog(app.id, cause));
+        throw new Error(appTabFailureMessage(app, cause), { cause });
       }
     },
     bounds(owner: Electron.WebContents, rect: Electron.Rectangle | null) {

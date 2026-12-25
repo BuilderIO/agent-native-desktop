@@ -1680,11 +1680,22 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
                 {!fixWithAI && <CircleAlertIcon className="size-4 shrink-0" />}
                 <span className="flex-1 break-words">{errorText.summary}</span>
                 {fixWithAI ? (
-                  <Button size="sm-pill" disabled={!!busy} onClick={fixWithAI}>
-                    {gt`Connect AI`}
-                  </Button>
-                ) : null}
-                {retry ? (
+                  <>
+                    {retry ? (
+                      <Button size="sm-pill" disabled={!!busy} onClick={retry}>
+                        {gt`Try again`}
+                      </Button>
+                    ) : null}
+                    <Button
+                      size="sm-pill"
+                      variant={retry ? "outline" : "default"}
+                      disabled={!!busy}
+                      onClick={fixWithAI}
+                    >
+                      {gt`Connect AI`}
+                    </Button>
+                  </>
+                ) : retry ? (
                   <Button variant="outline" size="sm" disabled={!!busy} onClick={retry}>
                     {gt`Retry`}
                   </Button>

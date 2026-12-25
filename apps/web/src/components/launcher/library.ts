@@ -618,7 +618,14 @@ type Session = {
   cancelEditorGet: ReadonlyMap<string, () => void>;
   // The app whose Get is only waiting for the user's choice: nothing is running for it.
   choosing: string | null;
-  setupPage?: { app: ArtcraftApp; resume?: () => void } | undefined;
+  setupPage?:
+    | {
+        app: ArtcraftApp;
+        retry?: () => void;
+        resume?: () => void;
+        failureMessage?: string;
+      }
+    | undefined;
   error: string;
   retry?: (() => void) | undefined;
   fixWithAI?: (() => void) | undefined;
@@ -1095,9 +1102,22 @@ export function setAppPaneHidden(hidden: boolean) {
 export function showSetupPage(app: ArtcraftApp) {
   const page = { app };
   patch({ setupPage: page });
-  return (resume?: () => void) => {
+  return (
+    actions?: { retry?: () => void; resume?: () => void; failureMessage?: string } | (() => void),
+  ) => {
     if (session.setupPage !== page) return;
-    patch({ setupPage: resume ? { app, resume } : undefined });
+    const next = typeof actions === "function" ? { resume: actions } : actions;
+    patch({
+      setupPage:
+        next?.retry || next?.resume
+          ? {
+              app,
+              ...(next.retry && { retry: next.retry }),
+              ...(next.resume && { resume: next.resume }),
+              ...(next.failureMessage && { failureMessage: next.failureMessage }),
+            }
+          : undefined,
+    });
   };
 }
 export function dismissSetupPage() {
@@ -1125,11 +1145,18 @@ export function setPickerOpen(open: boolean) {
   selection++;
   patch({ pickerOpen: open });
 }
-export function showInstallFailure(name: string, retry: () => void, fixWithAI?: () => void) {
+export function showInstallFailure(
+  name: string,
+  retry: () => void,
+  fixWithAI?: () => void,
+  message?: string,
+) {
   patch({
-    error: fixWithAI
-      ? m(msg`Connect AI to finish installing ${{ name }}`)
-      : m(msg`Could not download ${{ name }}`),
+    error:
+      message ??
+      (fixWithAI
+        ? m(msg`Could not install ${{ name }}. Try again.`)
+        : m(msg`Could not download ${{ name }}`)),
     retry,
     fixWithAI,
   });
@@ -2264,7 +2291,7 @@ export async function acquire(
 ) {
   if (typeof input !== "string" && "install" in input) {
     const { install } = input;
-    let downloadFailed = false;
+    let failureReason: "spaceFailed" | "downloadFailed" | undefined;
     const done = await runStoreInstall(
       app.id,
       install,
@@ -2278,12 +2305,15 @@ export async function acquire(
           install.signal,
           "direct" in install,
         );
-        downloadFailed = result.status === "failed" && result.detail === installHints.download;
+        if (result.status === "failed") {
+          if (result.detail === installHints.space) failureReason = "spaceFailed";
+          else if (result.detail === installHints.download) failureReason = "downloadFailed";
+        }
         return result;
       },
       () => isAppInstalled(app.id),
     );
-    if (!done && downloadFailed && app.web?.teamOnly) return "downloadFailed" as const;
+    if (!done && failureReason) return failureReason;
     return done ? undefined : ("declined" as const);
   }
   const chatRequest = typeof input !== "string" ? input : undefined;

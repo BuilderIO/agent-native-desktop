@@ -1,6 +1,6 @@
 import * as NodeEvents from "node:events";
 import { expect, it, vi } from "vite-plus/test";
-import { createAppTab } from "./AppTab.ts";
+import { appTabStepError, createAppTab, formatAppTabFailureLog } from "./AppTab.ts";
 import { createLocalTab } from "./LocalTab.ts";
 
 vi.mock("electron", () => ({
@@ -255,4 +255,109 @@ it("only forwards code drafts from the visible, loaded tab to its current owner"
   expect(app.reviewReply(owner, "id", "stale")).toBeFalsy();
   expect(reviewReply).toHaveBeenCalledExactlyOnceWith("id", "proposal");
   expect(draft?.("stale", "inline")).toBe(false);
+});
+
+it("logs the real step, sanitized cause, and bounded stderr locally while keeping the renderer message clean", async () => {
+  const { owner } = fixture();
+  const rootCause = Object.assign(
+    new Error(
+      "sandbox-exec failed at /Users/alice/Library/Application Support/studio https://user:pw@example.com/dl?token=secret123 Bearer eyJsecret",
+    ),
+    { code: "EACCES", stdout: "private document content that must never be logged" },
+  );
+  const stderr =
+    "sandbox-exec: /Users/alice/project denied cookie=topsecret123 " + "x".repeat(1200);
+  const tagged = appTabStepError("start", rootCause, stderr);
+  const app = createAppTab({
+    id: "hyperframes",
+    start: async () => {
+      throw tagged;
+    },
+    remove: async () => {},
+  });
+  using errorLog = vi.spyOn(console, "error").mockImplementation(() => {});
+  let caught: unknown;
+  try {
+    await app.open(owner);
+  } catch (error) {
+    caught = error;
+  }
+  expect(caught).toBeInstanceOf(Error);
+  const err = caught as Error;
+  expect(err.message).toBe("Could not start HyperFrames. Check your connection and try again.");
+  expect(err.message).not.toContain("sandbox-exec");
+  expect(err.message).not.toContain("secret123");
+  expect(err.cause).toBe(tagged);
+  expect(errorLog).toHaveBeenCalledOnce();
+  const logged = String(errorLog.mock.calls[0]?.[0] ?? "");
+  expect(logged).toContain("[app-tab] hyperframes open failed (step: start):");
+  expect(logged).toContain("EACCES:");
+  expect(logged).toContain("~/Library/Application Support/studio");
+  expect(logged).toContain("https://example.com/dl");
+  expect(logged).toContain("Bearer [redacted]");
+  expect(logged).toContain("cookie=[redacted]");
+  expect(logged).toContain("| stderr:");
+  expect(logged).not.toContain("/Users/alice");
+  expect(logged).not.toContain("user:pw");
+  expect(logged).not.toContain("secret123");
+  expect(logged).not.toContain("eyJsecret");
+  expect(logged).not.toContain("topsecret123");
+  expect(logged).not.toContain("private document content");
+  expect(logged.length).toBeLessThan(1200);
+});
+
+it("reports plain free-space and failed-download messages instead of generic connection text", async () => {
+  const { owner } = fixture();
+  using _errorLog = vi.spyOn(console, "error").mockImplementation(() => {});
+
+  const spaceApp = createAppTab({
+    id: "hyperframes",
+    start: async () => {
+      throw appTabStepError(
+        "export tools",
+        new Error("Free 600 MB to install Studio export tools."),
+      );
+    },
+    remove: async () => {},
+  });
+  await expect(spaceApp.open(owner)).rejects.toThrow(
+    "Not enough free space to install HyperFrames. Free up disk space and try again.",
+  );
+
+  const enospcApp = createAppTab({
+    id: "hyperframes",
+    start: async () => {
+      throw appTabStepError("npm", Object.assign(new Error("write failed"), { code: "ENOSPC" }));
+    },
+    remove: async () => {},
+  });
+  await expect(enospcApp.open(owner)).rejects.toThrow(
+    "Not enough free space to install HyperFrames. Free up disk space and try again.",
+  );
+
+  const downloadApp = createAppTab({
+    id: "hyperframes",
+    start: async () => {
+      throw appTabStepError("export tools", new Error("Could not download Chrome Headless Shell."));
+    },
+    remove: async () => {},
+  });
+  await expect(downloadApp.open(owner)).rejects.toThrow(
+    "Could not download HyperFrames. Check your connection and try again.",
+  );
+
+  const loopbackApp = createAppTab({
+    id: "hyperframes",
+    start: async () => {
+      throw appTabStepError("start", new Error("fetch failed http://127.0.0.1:51234/api/projects"));
+    },
+    remove: async () => {},
+  });
+  await expect(loopbackApp.open(owner)).rejects.toThrow(
+    "Could not start HyperFrames. Check your connection and try again.",
+  );
+
+  expect(formatAppTabFailureLog("hyperframes", appTabStepError("node", new Error("bad tar")))).toBe(
+    "[app-tab] hyperframes open failed (step: node): bad tar",
+  );
 });

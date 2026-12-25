@@ -17,12 +17,16 @@ export function NativePaneAction({
   app,
   state,
   preparing,
+  retry,
   resume,
+  failureMessage,
   open,
   restoring,
 }: {
   open?: (() => void) | undefined;
+  retry?: (() => void) | undefined;
   resume?: (() => void) | undefined;
+  failureMessage?: string | undefined;
   preparing: boolean;
   restoring: boolean;
   app: ArtcraftApp;
@@ -65,8 +69,15 @@ export function NativePaneAction({
             {editorTagline(app, m)}
           </p>
           <div className="mt-3 flex min-h-7 flex-wrap items-center gap-2">
-            {resume ? (
-              <Button size="sm-pill" onClick={resume}>{gt`Connect AI to finish`}</Button>
+            {retry || resume ? (
+              <>
+                {retry ? <Button size="sm-pill" onClick={retry}>{gt`Try again`}</Button> : null}
+                {resume ? (
+                  <Button size="sm-pill" variant={retry ? "outline" : "default"} onClick={resume}>
+                    {gt`Connect AI`}
+                  </Button>
+                ) : null}
+              </>
             ) : preparing ? (
               <>
                 <span
@@ -117,7 +128,13 @@ export function NativePaneAction({
           </div>
         </div>
       </div>
-      {preparing ? null : blocked || error ? (
+      {preparing ? (
+        failureMessage ? (
+          <p role="alert" className="text-xs text-muted-foreground">
+            {failureMessage}
+          </p>
+        ) : null
+      ) : blocked || error ? (
         <p role="alert" className="text-xs text-muted-foreground">
           {blocked ? gt`Still open with the old version. Save your work, then reload.` : error}
         </p>

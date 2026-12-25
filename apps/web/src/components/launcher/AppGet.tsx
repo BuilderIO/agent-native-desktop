@@ -2,7 +2,8 @@ import { useStoreGet } from "./storeGet";
 import { useRouter, type AnyRouter } from "@tanstack/react-router";
 import { startCatalogInstall } from "./installSession";
 import type { ArtcraftApp } from "@agent-native/shell/artcraftCatalog";
-import { useGT } from "gt-react";
+import { msg, useGT } from "gt-react";
+import { m } from "~/i18n/messages";
 import { AppGetProgress, viewAppInstall } from "./AppGetProgress";
 import { useGetStage } from "./getProgress";
 import { StoreActionButton } from "./StoreActionButton";
@@ -92,6 +93,17 @@ export function AppGet({
   );
 }
 
+function installFailureText(
+  name: string,
+  outcome: Awaited<ReturnType<typeof acquire>>,
+): string | undefined {
+  if (outcome === "spaceFailed")
+    return m(msg`Not enough free space to install ${{ name }}. Free up disk space and try again.`);
+  if (outcome === "downloadFailed")
+    return m(msg`Could not download ${{ name }}. Check your connection and try again.`);
+  return undefined;
+}
+
 function getCatalogApp(app: ArtcraftApp, router: AnyRouter, showSetup: boolean, repair = false) {
   const location = router?.state.location;
   const current = () => router?.state.location === location;
@@ -100,17 +112,29 @@ function getCatalogApp(app: ArtcraftApp, router: AnyRouter, showSetup: boolean, 
   const result = acquire(app, { current, install });
   if (setup && !("direct" in install)) void viewAppInstall(router, app.id, install.signal);
   void result.then((outcome) => {
-    if (outcome === "downloadFailed" && !install.signal.aborted && install.current()) {
+    if (
+      outcome === "downloadFailed" &&
+      app.web?.teamOnly &&
+      !install.signal.aborted &&
+      install.current()
+    ) {
       setup?.();
       showInstallFailure(app.name, () => getCatalogApp(app, router, showSetup));
       return;
     }
+    const failureMessage = installFailureText(app.name, outcome);
     if (setup) {
-      setup(
+      const failed =
         outcome &&
-          current() &&
-          (repair || ("direct" in install && !install.signal.aborted && install.current()))
-          ? () => getCatalogApp(app, router, true, true)
+        current() &&
+        (repair || ("direct" in install && !install.signal.aborted && install.current()));
+      setup(
+        failed
+          ? {
+              retry: () => getCatalogApp(app, router, true),
+              resume: () => getCatalogApp(app, router, true, true),
+              ...(failureMessage && { failureMessage }),
+            }
           : undefined,
       );
       return;
@@ -120,6 +144,7 @@ function getCatalogApp(app: ArtcraftApp, router: AnyRouter, showSetup: boolean, 
         app.name,
         () => getCatalogApp(app, router, false),
         () => getCatalogApp(app, router, false, true),
+        failureMessage,
       );
     }
   });
