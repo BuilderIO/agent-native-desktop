@@ -2,6 +2,7 @@ import * as NodeEvents from "node:events";
 import type { BrowserWindow, WebContents, WebContentsView } from "electron";
 import type { PreviewForwardedShortcut } from "@t3tools/contracts";
 import { expect, it, vi } from "vite-plus/test";
+import { PRINT_EDITORS } from "../electron/EditorPrintGuest.ts";
 import { MENU_ACTION_CHANNEL } from "../ipc/channels.ts";
 import { makeQuitShortcutHandler } from "./QuitHold.ts";
 import {
@@ -9,6 +10,7 @@ import {
   focusedAppView,
   forwardPaletteShortcuts,
   forwardWorkspaceAppShortcuts,
+  registerPaletteHost,
   registerQuitShortcutHost,
 } from "./WorkspaceAppShortcuts.ts";
 
@@ -328,6 +330,120 @@ it.each(["k", "i", "p"])("takes Cmd+%s once from an embedded guest only", (key) 
   expect(event.preventDefault).toHaveBeenCalledTimes(2);
   expect(host.focus).toHaveBeenCalledOnce();
   expect(host.send).toHaveBeenCalledExactlyOnceWith(MENU_ACTION_CHANNEL, "commandPalette.toggle");
+});
+
+it.each(PRINT_EDITORS)(
+  "lets Cmd+P print inside %s while Cmd+K and Cmd+I still open the palette",
+  (editorId) => {
+    const mainFrame = { origin: "t3code://app", url: "t3code://app/" };
+    const editorFrame = {
+      origin: `t3code://${editorId}.artcraft.invalid`,
+      url: `t3code://${editorId}.artcraft.invalid/?control`,
+    };
+    const host = Object.assign(new NodeEvents.EventEmitter(), {
+      isDestroyed: () => false,
+      mainFrame,
+      focusedFrame: editorFrame,
+      getURL: () => mainFrame.url,
+      focus: vi.fn(),
+      send: vi.fn(),
+    });
+    registerPaletteHost({ webContents: host } as unknown as BrowserWindow);
+
+    const printEvent = { defaultPrevented: false, preventDefault: vi.fn() };
+    host.emit("before-input-event", printEvent, {
+      type: "keyDown",
+      key: "p",
+      meta: true,
+      control: false,
+      alt: false,
+      shift: false,
+      isComposing: false,
+      isAutoRepeat: false,
+    });
+    expect(printEvent.preventDefault).not.toHaveBeenCalled();
+    expect(host.send).not.toHaveBeenCalled();
+
+    for (const key of ["k", "i"] as const) {
+      const paletteEvent = { defaultPrevented: false, preventDefault: vi.fn() };
+      host.emit("before-input-event", paletteEvent, {
+        type: "keyDown",
+        key,
+        meta: true,
+        control: false,
+        alt: false,
+        shift: false,
+        isComposing: false,
+        isAutoRepeat: false,
+      });
+      expect(paletteEvent.preventDefault).toHaveBeenCalledOnce();
+    }
+    expect(host.send).toHaveBeenCalledTimes(2);
+    expect(host.send).toHaveBeenNthCalledWith(1, MENU_ACTION_CHANNEL, "commandPalette.toggle");
+    expect(host.send).toHaveBeenNthCalledWith(2, MENU_ACTION_CHANNEL, "commandPalette.toggle");
+  },
+);
+
+it("keeps Cmd+P opening the palette in non-print editors, in chat beside WordCraft, and on untrusted origins", () => {
+  const mainFrame = { origin: "t3code://app", url: "t3code://app/" };
+  const wordcraftFrame = {
+    origin: "t3code://wordcraft.artcraft.invalid",
+    url: "t3code://wordcraft.artcraft.invalid/",
+  };
+  const host = Object.assign(new NodeEvents.EventEmitter(), {
+    isDestroyed: () => false,
+    mainFrame: { ...mainFrame, framesInSubtree: [mainFrame, wordcraftFrame] },
+    focusedFrame: {
+      origin: "t3code://figcraft.artcraft.invalid",
+      url: "t3code://figcraft.artcraft.invalid/",
+    },
+    getURL: () => mainFrame.url,
+    focus: vi.fn(),
+    send: vi.fn(),
+  });
+  registerPaletteHost({ webContents: host } as unknown as BrowserWindow);
+
+  const emitCmdP = () => {
+    const event = { defaultPrevented: false, preventDefault: vi.fn() };
+    host.emit("before-input-event", event, {
+      type: "keyDown",
+      key: "p",
+      meta: true,
+      control: false,
+      alt: false,
+      shift: false,
+      isComposing: false,
+      isAutoRepeat: false,
+    });
+    return event;
+  };
+
+  // Another editor (FigCraft) still forwards Cmd+P to the palette.
+  const otherEditorEvent = emitCmdP();
+  expect(otherEditorEvent.preventDefault).toHaveBeenCalledOnce();
+  expect(host.send).toHaveBeenCalledTimes(1);
+
+  // Wrong scheme, non-default port, or opaque origin cannot bypass palette forwarding.
+  for (const untrusted of [
+    { origin: "https://wordcraft.artcraft.invalid", url: "https://wordcraft.artcraft.invalid/" },
+    {
+      origin: "t3code://wordcraft.artcraft.invalid:8080",
+      url: "t3code://wordcraft.artcraft.invalid:8080/",
+    },
+    { origin: "null", url: "t3code://wordcraft.artcraft.invalid/" },
+  ]) {
+    host.focusedFrame = untrusted;
+    const event = emitCmdP();
+    expect(event.preventDefault).toHaveBeenCalledOnce();
+  }
+  expect(host.send).toHaveBeenCalledTimes(4);
+
+  // Chat focused beside an open WordCraft frame: focusedFrame is mainFrame, so before-input-event
+  // leaves Cmd+P for the host renderer's command palette handler (not swallowed by subframe logic).
+  host.focusedFrame = host.mainFrame;
+  const chatEvent = emitCmdP();
+  expect(chatEvent.preventDefault).not.toHaveBeenCalled();
+  expect(host.send).toHaveBeenCalledTimes(4);
 });
 
 it("returns the keyboard to the app view that had it when the window is active again", () => {
