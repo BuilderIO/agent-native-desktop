@@ -653,69 +653,6 @@ describe("DesktopUpdates", () => {
       },
     );
 
-    it.effect(
-      "calls off the 20 s macOS install fallback cleanly when a capture starts mid-wait and retries later",
-      () => {
-        let capturing = false;
-        let fallbackDrives = 0;
-        const release = trackLocalModWork(() => capturing);
-        const harness = makeHarness({
-          platform: "darwin",
-          idleSeconds: 600,
-          checkForUpdates: Effect.sync(() => harness.emit("update-not-available")),
-          pauseBackends: Effect.succeed(true),
-          quitAndInstall: (installOptions) =>
-            ElectronUpdater.schedulePlatformInstallFallback({
-              platform: "darwin",
-              pending: undefined,
-              drain: async () => {},
-              drive: () => {
-                fallbackDrives += 1;
-                return { driven: "staging" };
-              },
-              ...(installOptions.canProceed ? { canProceed: installOptions.canProceed } : {}),
-              ...(installOptions.onDeferred
-                ? { onDeferred: installOptions.onDeferred("fallback") }
-                : {}),
-            }),
-        });
-        return Effect.scoped(
-          Effect.gen(function* () {
-            const updates = yield* DesktopUpdates.DesktopUpdates;
-            const desktopState = yield* DesktopState.DesktopState;
-            const primary = yield* (yield* DesktopBackendPool.DesktopBackendPool).primary;
-            yield* updates.configure;
-            harness.emit("update-downloaded", { version: "1.2.4" });
-            yield* flushCallbacks;
-
-            yield* TestClock.adjust("1 minute");
-            assert.equal(harness.quitAndInstalls(), 1);
-            assert.isFalse((yield* primary.snapshot).desiredRunning);
-
-            yield* TestClock.adjust("10 seconds");
-            capturing = true;
-            yield* TestClock.adjust("10 seconds");
-            for (let turn = 0; turn < 4; turn++) {
-              yield* Effect.promise(() => Promise.resolve());
-              yield* flushCallbacks;
-            }
-            assert.equal(fallbackDrives, 0);
-            assert.isFalse(yield* Ref.get(desktopState.quitting));
-            assert.isTrue((yield* primary.snapshot).desiredRunning);
-            assert.equal(harness.updateRestartMarkers.size, 0);
-            assert.equal((yield* updates.getState).status, "downloaded");
-
-            capturing = false;
-            yield* TestClock.adjust("1 minute");
-            assert.equal(harness.quitAndInstalls(), 2);
-          }),
-        ).pipe(
-          Effect.ensuring(Effect.sync(release)),
-          Effect.provide(Layer.merge(TestClock.layer(), harness.layer)),
-        );
-      },
-    );
-
     const makeRealBackendServer = () => {
       let server: NodeHttp.Server | undefined;
       let port = 0;
@@ -828,7 +765,7 @@ describe("DesktopUpdates", () => {
                 capturing = true;
               }
               if (installOptions.canProceed && !(yield* installOptions.canProceed)) {
-                if (installOptions.onDeferred) yield* installOptions.onDeferred("before-handoff");
+                if (installOptions.onDeferred) yield* installOptions.onDeferred;
                 yield* Deferred.succeed(firstDone, undefined);
                 return;
               }

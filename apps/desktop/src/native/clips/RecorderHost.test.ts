@@ -181,6 +181,7 @@ async function fixture(
       "selectRegion",
       "recording",
       "status",
+      "captureEnded",
       "finishing",
       "idle",
       "discardPending",
@@ -3366,14 +3367,19 @@ describe("clips popover camera preview and dismiss teardown", () => {
       { state: "idle", holds: false, endsBy: "none" },
       { state: "prepared", holds: false, endsBy: "none" },
       { state: "countdown", holds: false, endsBy: "no recorded data yet" },
-      { state: "recording", holds: true, endsBy: "stop or popover gone" },
+      { state: "recording", holds: true, endsBy: "stop, 5m silence, or popover gone" },
       { state: "recording-5s-gap", holds: true, endsBy: "menu-bar 2.5s timer only" },
-      { state: "paused", holds: true, endsBy: "stop or popover gone" },
+      { state: "recording-5m-silent", holds: true, endsBy: "30m in-memory hold starts at 5m" },
+      { state: "recording-35m-silent", holds: false, endsBy: "5m silence + 30m cap" },
+      { state: "paused", holds: true, endsBy: "stop, 5m silence, or popover gone" },
       { state: "revoked-before-data", holds: false, endsBy: "invalidate -> idle" },
+      { state: "capture-ended-write-hung", holds: true, endsBy: "30m cap even if write hangs" },
+      { state: "capture-ended-after-30m", holds: false, endsBy: "30m cap" },
       { state: "finishing-unspooled", holds: true, endsBy: "spooled, discard, crash, or 30m" },
       { state: "upload-after-spool", holds: false, endsBy: "spooled to disk" },
       { state: "failed-after-spool", holds: false, endsBy: "spooled to disk" },
-      { state: "save-local", holds: false, endsBy: "already on disk" },
+      { state: "save-local", holds: true, endsBy: "Save dialog closes" },
+      { state: "save-local-closed", holds: false, endsBy: "Save dialog closed" },
       { state: "restore-then-switch", holds: false, endsBy: "already on disk" },
       { state: "failed-in-memory", holds: true, endsBy: "30m cap, flush, discard, or crash" },
       { state: "failed-in-memory-after-30m", holds: false, endsBy: "30m cap" },
@@ -3389,8 +3395,9 @@ describe("clips popover camera preview and dismiss teardown", () => {
     const releaseUpload = Promise.withResolvers<void>();
     const restoreAdmitted = Promise.withResolvers<void>();
     const releaseRestore = Promise.withResolvers<void>();
+    const releaseHungFlush = Promise.withResolvers<void>();
     let mode: "upload-hang" | "restore-hang" | "normal" = "normal";
-    let failWrites = false;
+    let openFailureMode: "none" | "enospc" | "mid-write" | "hang" = "none";
 
     try {
       const statuses: Array<{ active: boolean; paused: boolean; elapsedMs: number }> = [];
@@ -3437,12 +3444,29 @@ describe("clips popover camera preview and dismiss teardown", () => {
       expect(statuses.at(-1)).toEqual({ active: false, paused: false, elapsedMs: 0 });
       observed.set("recording-5s-gap", localModWorkActive());
 
+      // Silent page for 5 minutes drops live status and starts the 30-minute in-memory hold.
+      await vi.advanceTimersByTimeAsync(5 * 60_000);
+      observed.set("recording-5m-silent", localModWorkActive());
+      await vi.advanceTimersByTimeAsync(30 * 60_000);
+      observed.set("recording-35m-silent", localModWorkActive());
+
+      // Heartbeat resumes live status for paused state.
       await f.invoke(0, "status", { phase: "paused", elapsedMs: 6000, micLevel: 0 });
       observed.set("paused", localModWorkActive());
 
       // Session revoked during recording before any video data arrives clears immediately.
       f.host.invalidate();
       observed.set("revoked-before-data", localModWorkActive());
+      await f.invoke(0, "discardPending");
+
+      // Stopping while a disk write hangs: captureEnded ends live status and starts the 30-minute hold immediately.
+      await f.invoke(0, "prepare");
+      await f.invoke(0, "recording", { camera: false });
+      await f.invoke(0, "captureEnded");
+      observed.set("capture-ended-write-hung", localModWorkActive());
+      await vi.advanceTimersByTimeAsync(31 * 60_000);
+      observed.set("capture-ended-after-30m", localModWorkActive());
+      await f.invoke(0, "idle");
       await f.invoke(0, "discardPending");
 
       // Finishing -> upload (after spool to disk) -> failed (on disk) -> saveLocal -> restore + workspace switch.
@@ -3472,6 +3496,7 @@ describe("clips popover camera preview and dismiss teardown", () => {
       observed.set("save-local", localModWorkActive());
       savePrompt.resolve({ canceled: true });
       await saving;
+      observed.set("save-local-closed", localModWorkActive());
 
       const saved = (await f.invoke(0, "recoveryList")) as Array<{ id: string }>;
       mode = "restore-hang";
@@ -3482,18 +3507,37 @@ describe("clips popover camera preview and dismiss teardown", () => {
       await restoring;
       observed.set("restore-then-switch", localModWorkActive());
 
-      // Failed local save (only copy in memory): holds <30 min, ends at 30 min, flush tries disk once and logs on failure.
+      // Failed local save (only copy in memory): holds <30 min, ends at 30 min.
+      // Flush writes via temp file (no partial .webm on failure), bounds itself to 10 s, and succeeds once disk recovers.
       mode = "normal";
       await f.invoke(0, "discardPending");
-      await f.invoke(0, "prepare");
+      const prepared = (await f.invoke(0, "prepare")) as { captureToken: string };
+      const inMemoryId = prepared.captureToken;
       await f.invoke(0, "recording", { camera: false });
       await f.invoke(0, "finishing", { durationMs: 2000 });
       vi.mocked(NodeFSP.open).mockImplementation(async (...args) => {
-        if (failWrites && String(args[0]).includes("clips-recorder"))
-          throw Object.assign(new Error("no space left"), { code: "ENOSPC" });
+        const path = String(args[0]);
+        if (path.includes("clips-recorder")) {
+          if (openFailureMode === "enospc") {
+            throw Object.assign(new Error("no space left"), { code: "ENOSPC" });
+          }
+          if (openFailureMode === "mid-write" && path.endsWith(".tmp")) {
+            const handle = await fs.open(...args);
+            const origWrite = handle.writeFile.bind(handle);
+            handle.writeFile = async (data) => {
+              await origWrite(data);
+              throw new Error("simulated mid-write interruption");
+            };
+            return handle;
+          }
+          if (openFailureMode === "hang" && path.endsWith(".tmp")) {
+            await releaseHungFlush.promise;
+            throw new Error("hung write cancelled");
+          }
+        }
         return fs.open(...args);
       });
-      failWrites = true;
+      openFailureMode = "enospc";
       await expect(
         f.invoke(0, "upload", {
           bytes: new Uint8Array([5, 6, 7, 8]).buffer,
@@ -3503,18 +3547,39 @@ describe("clips popover camera preview and dismiss teardown", () => {
       ).rejects.toThrow("no space left");
       observed.set("failed-in-memory", localModWorkActive());
 
+      // Mid-write failure leaves no partial .webm or stray .tmp file behind.
+      openFailureMode = "mid-write";
       await f.host.flushUnpersistedForQuit();
       expect(f.onError).toHaveBeenCalledWith(
         expect.objectContaining({ message: expect.stringContaining("Could not persist") }),
       );
+      const spoolDir = NodePath.join(f.dir, "clips-recorder");
+      await expect(NodeFSP.stat(NodePath.join(spoolDir, `${inMemoryId}.webm`))).rejects.toThrow();
+      expect((await NodeFSP.readdir(spoolDir)).filter((name) => name.endsWith(".tmp"))).toEqual([]);
+
+      // Hung flush hits its own 10-second timeout without leaving a partial recording.
+      openFailureMode = "hang";
+      const hungFlush = f.host.flushUnpersistedForQuit();
+      await vi.advanceTimersByTimeAsync(10_500);
+      await hungFlush;
+      expect(f.onError).toHaveBeenCalledWith(
+        expect.objectContaining({ message: expect.stringContaining("Timed out") }),
+      );
+      await expect(NodeFSP.stat(NodePath.join(spoolDir, `${inMemoryId}.webm`))).rejects.toThrow();
+      releaseHungFlush.resolve();
+      await Promise.resolve();
+      await Promise.resolve();
 
       await vi.advanceTimersByTimeAsync(31 * 60_000);
       observed.set("failed-in-memory-after-30m", localModWorkActive());
 
-      // Flush succeeds once disk space returns.
-      failWrites = false;
+      // Flush succeeds cleanly via temp file -> rename once disk space returns.
+      openFailureMode = "none";
       await f.host.flushUnpersistedForQuit();
       await expect(f.invoke(0, "pendingCaptureState")).resolves.toEqual({ savedLocally: true });
+      expect([...(await NodeFSP.readFile(NodePath.join(spoolDir, `${inMemoryId}.webm`)))]).toEqual([
+        5, 6, 7, 8,
+      ]);
 
       // Crash and dispose end live holds immediately.
       await f.invoke(0, "discardPending");
@@ -3534,9 +3599,10 @@ describe("clips popover camera preview and dismiss teardown", () => {
         expect(observed.get(row.state), `${row.state} (${row.endsBy})`).toBe(row.holds);
       }
     } finally {
-      failWrites = false;
+      openFailureMode = "none";
       releaseUpload.resolve();
       releaseRestore.resolve();
+      releaseHungFlush.resolve();
       vi.mocked(NodeFSP.open).mockImplementation(fs.open);
       vi.useRealTimers();
     }

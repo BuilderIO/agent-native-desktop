@@ -23,7 +23,7 @@ import { SettingsError } from "./SettingsBackend.ts";
 import { createSettingsHost, type SettingsHostOptions } from "./SettingsHost.ts";
 import { createLiveCaptureSpool } from "./LiveCaptureSpool.ts";
 import { createDurableSpool } from "./DurableSpool.ts";
-import { trackLocalModWork } from "../../electron/LocalModActivity.ts";
+import { trackLocalModWork, withLocalModWork } from "../../electron/LocalModActivity.ts";
 import { createRecoveryStore, exportRecordingFile } from "./RecoveryStore.ts";
 import { createRecordingFailureNotifier } from "./RecordingFailureNotification.ts";
 
@@ -321,7 +321,10 @@ export async function createRecorderHost(options: {
     clearInterval(statusDeadman);
     statusDeadman = undefined;
   };
+  const LIVE_STATUS_STALE_MS = 5 * 60 * 1_000;
   const MEMORY_CAPTURE_HOLD_MS = 30 * 60 * 1_000;
+  const FLUSH_QUIT_TIMEOUT_MS = 10_000;
+  let lastLiveHeartbeatAt: number | undefined;
   let lastCaptureEndedAt: number | undefined;
   let lastUnsavedUpload:
     | {
@@ -331,7 +334,6 @@ export async function createRecorderHost(options: {
         mimeType: string;
         durationMs: number;
         title: string;
-        live: boolean;
       }
     | undefined;
   const popoverAlive = () => {
@@ -339,8 +341,8 @@ export async function createRecorderHost(options: {
     return popover !== undefined && !popover.isDestroyed();
   };
   // Compute both update-hold reasons fresh from live objects:
-  // 1. Live capture right now: recorder popover exists and is recording or paused.
-  // 2. Recorded data only in memory (!spooled): at most 30 minutes after the capture ended.
+  // 1. Live capture right now: recorder popover exists and is recording or paused with recent status (<5 min).
+  // 2. Recorded data only in memory (!spooled): at most 30 minutes after the capture ended (or 5 min silence).
   const hasInMemoryOnlyData = () =>
     !disposed &&
     popoverAlive() &&
@@ -353,11 +355,23 @@ export async function createRecorderHost(options: {
       lastUnsavedUpload?.captureId === captureId);
   const untrackRecording = trackLocalModWork(() => {
     if (disposed || !popoverAlive()) return false;
-    if (lifetime.active) return true;
+    const now = Date.now();
+    if (lifetime.active) {
+      if (lastLiveHeartbeatAt === undefined) return true;
+      const silenceMs = now - lastLiveHeartbeatAt;
+      if (silenceMs < LIVE_STATUS_STALE_MS) return true;
+      const endedAt = lastLiveHeartbeatAt + LIVE_STATUS_STALE_MS;
+      return (
+        captureId !== undefined &&
+        !spooled &&
+        completed === undefined &&
+        now - endedAt < MEMORY_CAPTURE_HOLD_MS
+      );
+    }
     return (
       hasInMemoryOnlyData() &&
       lastCaptureEndedAt !== undefined &&
-      Date.now() - lastCaptureEndedAt < MEMORY_CAPTURE_HOLD_MS
+      now - lastCaptureEndedAt < MEMORY_CAPTURE_HOLD_MS
     );
   });
   const current = () => {
@@ -774,6 +788,7 @@ export async function createRecorderHost(options: {
     // Source tray.rs `reset_tray_recording` (lib.rs 188): the menu-bar item drops out of its recording state when the
     // recording does, whatever ended it - a normal stop, a crash of the popover, or dispose.
     stopStatusDeadman();
+    lastLiveHeartbeatAt = undefined;
     options.onRecordingStatus?.({ active: false, paused: false, elapsedMs: 0 });
     overlays.clear();
     void reconcileGuides();
@@ -908,9 +923,11 @@ export async function createRecorderHost(options: {
       const owner = windows.get("popover");
       const dialogOptions = { title: "Save recording", defaultPath: "Recording.webm" };
       assertBound();
-      const choice = owner
-        ? await Electron.dialog.showSaveDialog(owner, dialogOptions)
-        : await Electron.dialog.showSaveDialog(dialogOptions);
+      const choice = await withLocalModWork(() =>
+        owner
+          ? Electron.dialog.showSaveDialog(owner, dialogOptions)
+          : Electron.dialog.showSaveDialog(dialogOptions),
+      );
       assertBound();
       if (choice.canceled || !choice.filePath) return { status: "cancelled" };
       const source = await openSource();
@@ -1210,6 +1227,7 @@ export async function createRecorderHost(options: {
         "selectRegion",
         "recording",
         "status",
+        "captureEnded",
         "finishing",
         "idle",
         "discardPending",
@@ -1327,6 +1345,7 @@ export async function createRecorderHost(options: {
       captureId = NodeCrypto.randomUUID();
       spooled = false;
       liveCaptureAttempted = false;
+      lastLiveHeartbeatAt = undefined;
       lastCaptureEndedAt = undefined;
       lastUnsavedUpload = undefined;
       completed = undefined;
@@ -1563,6 +1582,7 @@ export async function createRecorderHost(options: {
         throw new Error("Recording workspace changed before capture");
       const epoch = uploadEpoch;
       if (lifetime.send("recording") === null) return;
+      lastLiveHeartbeatAt = Date.now();
       const area = captureDisplay().workArea;
       const controls = await windowFor("controls");
       if (!current() || epoch !== uploadEpoch) {
@@ -1657,12 +1677,22 @@ export async function createRecorderHost(options: {
             : 0,
       });
       send("controls", lastStatus);
+      lastLiveHeartbeatAt = Date.now();
       watchStatusDeadman();
       options.onRecordingStatus?.({
         active: true,
         paused: payload.phase === "paused",
         elapsedMs: payload.elapsedMs,
       });
+      return;
+    }
+    if (command === "captureEnded" && payload === undefined) {
+      stopStatusDeadman();
+      lastLiveHeartbeatAt = undefined;
+      if (lifetime.active) {
+        lifetime.send("finishing");
+        lastCaptureEndedAt ??= Date.now();
+      }
       return;
     }
     if (
@@ -1676,7 +1706,8 @@ export async function createRecorderHost(options: {
       const epoch = uploadEpoch;
       lifetime.send("finishing");
       stopStatusDeadman();
-      lastCaptureEndedAt = Date.now();
+      lastLiveHeartbeatAt = undefined;
+      lastCaptureEndedAt ??= Date.now();
       overlays.clear();
       destroyBubble();
       completionState = {
@@ -2044,7 +2075,6 @@ export async function createRecorderHost(options: {
             mimeType: input.mimeType,
             durationMs: input.durationMs,
             title: title ?? "Desktop recording",
-            live: liveCaptureAttempted,
           };
       try {
         if (!completionState) {
@@ -2263,6 +2293,7 @@ export async function createRecorderHost(options: {
     retainedCaptureIdentity = undefined;
     spooled = false;
     liveCaptureAttempted = false;
+    lastLiveHeartbeatAt = undefined;
     lastCaptureEndedAt = undefined;
     lastUnsavedUpload = undefined;
     send("popover", "release-capture");
@@ -2466,7 +2497,14 @@ export async function createRecorderHost(options: {
     },
     invalidate,
     async flushUnpersistedForQuit() {
-      if (disposed || !hasInMemoryOnlyData()) return;
+      const staleLive =
+        lifetime.active &&
+        captureId !== undefined &&
+        !spooled &&
+        completed === undefined &&
+        lastLiveHeartbeatAt !== undefined &&
+        Date.now() - lastLiveHeartbeatAt >= LIVE_STATUS_STALE_MS;
+      if (disposed || (!hasInMemoryOnlyData() && !staleLive)) return;
       const pending = lastUnsavedUpload;
       if (!pending || spooled || pending.captureId !== captureId) {
         options.onError(
@@ -2474,53 +2512,84 @@ export async function createRecorderHost(options: {
         );
         return;
       }
+      let timedOut = false;
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const assertLocal = () => {
+        if (timedOut) throw new Error("Timed out writing recording to disk");
+        if (
+          disposed ||
+          captureId !== pending.captureId ||
+          retainedCaptureIdentity !== pending.identity
+        )
+          throw new Error("Recording workspace changed");
+      };
+      const atomicWrite = async (targetPath: string, data: Uint8Array | string) => {
+        const stat = await NodeFSP.lstat(dir);
+        if (!stat.isDirectory() || stat.isSymbolicLink())
+          throw new Error("Recording directory unavailable");
+        assertLocal();
+        const tmpPath = NodePath.join(dir, `.${NodeCrypto.randomUUID()}.tmp`);
+        const flags =
+          NodeFSP.constants.O_CREAT |
+          NodeFSP.constants.O_EXCL |
+          NodeFSP.constants.O_WRONLY |
+          (NodeFSP.constants.O_NOFOLLOW ?? 0);
+        const handle = await NodeFSP.open(tmpPath, flags, 0o600);
+        let renamed = false;
+        try {
+          assertLocal();
+          await handle.writeFile(data);
+          await handle.sync();
+          await handle.close();
+          assertLocal();
+          await NodeFSP.rename(tmpPath, targetPath);
+          renamed = true;
+        } finally {
+          await handle.close().catch(() => {});
+          if (!renamed) await NodeFSP.unlink(tmpPath).catch(() => {});
+        }
+      };
+      const flushWork = spool.withCaptureLock(pending.captureId, async () => {
+        if (spooled) return;
+        const webmPath = NodePath.join(dir, `${pending.captureId}.webm`);
+        const metaPath = NodePath.join(dir, `${pending.captureId}.json`);
+        await atomicWrite(webmPath, new Uint8Array(pending.bytes));
+        await atomicWrite(
+          metaPath,
+          JSON.stringify({
+            id: pending.captureId,
+            localFile: `${pending.captureId}.webm`,
+            captureIdentity: pending.identity,
+            bytes: pending.bytes.byteLength,
+            mimeType: pending.mimeType,
+            durationMs: pending.durationMs,
+            title: pending.title,
+            savedAt: DateTime.formatIso(DateTime.nowUnsafe()),
+            phase: "saved",
+          }),
+        );
+        spooled = true;
+        lastCaptureEndedAt = undefined;
+        lastUnsavedUpload = undefined;
+      });
+      // Prevent unhandled rejection if a timed-out write later settles with an error.
+      void flushWork.catch(() => {});
+      const timeout = new Promise<never>((_, reject) => {
+        timer = setTimeout(() => {
+          timedOut = true;
+          reject(new Error("Timed out writing recording to disk"));
+        }, FLUSH_QUIT_TIMEOUT_MS);
+      });
       try {
-        const assertLocal = () => {
-          if (
-            disposed ||
-            captureId !== pending.captureId ||
-            retainedCaptureIdentity !== pending.identity
-          )
-            throw new Error("Recording workspace changed");
-        };
-        await spool.withCaptureLock(pending.captureId, async () => {
-          if (spooled) return;
-          if (pending.live) {
-            await liveSpool.finalize(
-              {
-                captureId: pending.captureId,
-                identity: pending.identity,
-                bytes: pending.bytes,
-                mimeType: pending.mimeType,
-                durationMs: pending.durationMs,
-                title: pending.title,
-              },
-              assertLocal,
-            );
-          } else {
-            await spool.createCapture(
-              {
-                captureId: pending.captureId,
-                identity: pending.identity,
-                bytes: pending.bytes,
-                mimeType: pending.mimeType,
-                durationMs: pending.durationMs,
-                title: pending.title,
-                savedAt: DateTime.formatIso(DateTime.nowUnsafe()),
-              },
-              assertLocal,
-            );
-          }
-          spooled = true;
-          lastCaptureEndedAt = undefined;
-          lastUnsavedUpload = undefined;
-        });
+        await Promise.race([flushWork, timeout]);
       } catch (error) {
         options.onError(
           new Error(
             `Could not persist in-memory Clips recording before update restart: ${error instanceof Error ? error.message : String(error)}`,
           ),
         );
+      } finally {
+        if (timer !== undefined) clearTimeout(timer);
       }
     },
     dispose() {
@@ -2528,6 +2597,7 @@ export async function createRecorderHost(options: {
       disposed = true;
       untrackRecording();
       stopStatusDeadman();
+      lastLiveHeartbeatAt = undefined;
       lastCaptureEndedAt = undefined;
       lastUnsavedUpload = undefined;
       popoverOpen = false;

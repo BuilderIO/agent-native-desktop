@@ -7761,9 +7761,12 @@ NodeTest.test(
       { state: "idle", holds: false, endsBy: "none" },
       { state: "starting", holds: true, endsBy: "startup settles" },
       { state: "recording", holds: true, endsBy: "stop or captureClosed" },
+      { state: "stopping-before-close", holds: true, endsBy: "captureClosed" },
       { state: "captureClosed", holds: false, endsBy: "helper closed" },
-      { state: "pendingFinish", holds: false, endsBy: "journal on disk" },
-      { state: "paused", holds: true, endsBy: "finish or call end" },
+      { state: "error", holds: false, endsBy: "helper error" },
+      { state: "pendingFinish", holds: false, endsBy: "failed pause, journal on disk" },
+      { state: "paused", holds: true, endsBy: "dismiss, finish, or call end" },
+      { state: "paused-dismissed", holds: false, endsBy: "dismissed pause notice" },
       { state: "forcedQuit", holds: false, endsBy: "prepareForcedQuit" },
       { state: "disposed", holds: false, endsBy: "dispose" },
     ] as const;
@@ -7781,9 +7784,17 @@ NodeTest.test(
       startup.resolve();
       await starting;
       observed.set("recording", startingFixture.desktop.captureActive());
+      startingFixture.emitState("stopping");
+      await tick();
+      observed.set("stopping-before-close", startingFixture.desktop.captureActive());
       startingFixture.emitCaptureClosed();
       await tick();
       observed.set("captureClosed", startingFixture.desktop.captureActive());
+      startingFixture.emitState("recording");
+      await tick();
+      startingFixture.emitState("error");
+      await tick();
+      observed.set("error", startingFixture.desktop.captureActive());
     } finally {
       await startingFixture.desktop.dispose();
       observed.set("disposed", startingFixture.desktop.captureActive());
@@ -7827,6 +7838,9 @@ NodeTest.test(
     t.mock.timers.tick(60_000);
     await pausedShown.promise;
     observed.set("paused", f.desktop.captureActive());
+
+    await f.desktop.actOnOffRecord("dismiss", note, prompt.id, () => true);
+    observed.set("paused-dismissed", f.desktop.captureActive());
 
     await f.desktop.finish();
     await f.desktop.startRecordingNote(note);

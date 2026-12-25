@@ -100,53 +100,29 @@ const trackSquirrelRestaging = Effect.acquireRelease(
   (release) => Effect.sync(() => release?.()),
 );
 
-export interface PlatformInstallFallbackOptions {
-  readonly platform: NodeJS.Platform;
-  readonly pending: Effect.Effect<void> | undefined;
-  readonly delayMs?: number;
-  readonly drain?: () => Promise<void>;
-  readonly drive?: () => {
-    readonly driven: "none" | "staging" | "unavailable";
-    readonly error?: string;
-  };
-  readonly canProceed?: Effect.Effect<boolean>;
-  readonly onDeferred?: Effect.Effect<void>;
-  readonly onError?: (error: Error) => void;
-}
-
-export function schedulePlatformInstallFallback({
-  platform,
-  pending,
-  delayMs = PLATFORM_INSTALL_FALLBACK_MS,
-  drain = drainT3Writes,
-  drive = () => drivePlatformInstall(platform, autoUpdater),
-  canProceed,
-  onDeferred,
-  onError = (error) => {
-    autoUpdater.emit("error", error, error.message);
-  },
-}: PlatformInstallFallbackOptions): Effect.Effect<void, never, Scope.Scope> {
+function schedulePlatformInstallFallback(
+  platform: NodeJS.Platform,
+  pending: Effect.Effect<void> | undefined,
+): Effect.Effect<void, never, Scope.Scope> {
   if (platform !== "darwin") return Effect.void;
   // A staged handoff keeps its bounded fallback. An unfinished one must never enqueue a
   // second quit or leave the backends stopped indefinitely.
   return Effect.gen(function* () {
     if (pending) {
-      const ready = yield* pending.pipe(Effect.timeoutOption(delayMs));
+      const ready = yield* pending.pipe(Effect.timeoutOption(PLATFORM_INSTALL_FALLBACK_MS));
       if (Option.isNone(ready)) {
-        onError(new Error("Timed out waiting for native update staging."));
+        const error = new Error("Timed out waiting for native update staging.");
+        autoUpdater.emit("error", error, error.message);
         return;
       }
     } else {
-      yield* Effect.sleep(delayMs);
+      yield* Effect.sleep(PLATFORM_INSTALL_FALLBACK_MS);
     }
-    yield* Effect.promise(drain);
-    if (canProceed && !(yield* canProceed)) {
-      if (onDeferred) yield* onDeferred;
-      return;
-    }
-    const result = drive();
+    yield* Effect.promise(drainT3Writes);
+    const result = drivePlatformInstall(platform, autoUpdater);
     if (result.error !== undefined || result.driven === "unavailable") {
-      onError(new Error(result.error ?? "Platform installer unavailable"));
+      const error = new Error(result.error ?? "Platform installer unavailable");
+      autoUpdater.emit("error", error, error.message);
     }
   }).pipe(Effect.forkScoped, Effect.asVoid);
 }
@@ -363,7 +339,7 @@ export class ElectronUpdater extends Context.Service<
       readonly isSilent: boolean;
       readonly isForceRunAfter: boolean;
       readonly canProceed?: Effect.Effect<boolean>;
-      readonly onDeferred?: (phase: "before-handoff" | "fallback") => Effect.Effect<void>;
+      readonly onDeferred?: Effect.Effect<void>;
     }) => Effect.Effect<void, ElectronUpdaterQuitAndInstallError, Scope.Scope>;
     readonly on: <Args extends ReadonlyArray<unknown>>(
       eventName: string,
@@ -536,7 +512,7 @@ export const make = ElectronUpdater.of({
     const channel = autoUpdater.channel;
     yield* Effect.promise(drainT3Writes);
     if (canProceed && !(yield* canProceed)) {
-      if (onDeferred) yield* onDeferred("before-handoff");
+      if (onDeferred) yield* onDeferred;
       return;
     }
     const { marked, pending } = yield* Effect.tryPromise({
@@ -571,13 +547,7 @@ export const make = ElectronUpdater.of({
           cause,
         }),
     });
-    if (marked)
-      yield* schedulePlatformInstallFallback({
-        platform,
-        pending,
-        ...(canProceed ? { canProceed } : {}),
-        ...(onDeferred ? { onDeferred: onDeferred("fallback") } : {}),
-      });
+    if (marked) yield* schedulePlatformInstallFallback(platform, pending);
   }),
   on: Effect.fn("ElectronUpdater.on")(function (eventName, listener) {
     const eventTarget = autoUpdater as unknown as {

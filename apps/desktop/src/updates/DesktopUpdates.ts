@@ -1360,12 +1360,9 @@ export const make = Effect.gen(function* () {
               ...(automatic
                 ? {
                     canProceed: canAutoApply,
-                    onDeferred: (phase) =>
-                      phase === "before-handoff"
-                        ? Effect.sync(() => {
-                            deferredBeforeHandoff = true;
-                          }).pipe(Effect.andThen(recoverInstall()))
-                        : Effect.forkIn(recoverInstall(), serviceScope).pipe(Effect.asVoid),
+                    onDeferred: Effect.sync(() => {
+                      deferredBeforeHandoff = true;
+                    }).pipe(Effect.andThen(recoverInstall())),
                   }
                 : {}),
             })
