@@ -29,6 +29,7 @@ import {
 } from "../../electron/LauncherPackages.ts";
 import type { AppViewCaptureSources } from "../../electron/AppViewCapture.ts";
 import * as DesktopBackendPool from "../../backend/DesktopBackendPool.ts";
+import * as DesktopEnvironment from "../../app/DesktopEnvironment.ts";
 import * as DesktopLocalEnvironmentAuth from "../../backend/DesktopLocalEnvironmentAuth.ts";
 import * as DesktopWebLinks from "../../app/DesktopWebLinks.ts";
 import * as ElectronWindow from "../../electron/ElectronWindow.ts";
@@ -154,6 +155,7 @@ export const installLauncherPackages = Effect.fn("desktop.ipc.launcherPackages")
   const runHost = Effect.runPromiseWith(hostContext);
   const safeStorage = yield* Effect.serviceOption(ElectronSafeStorage.ElectronSafeStorage);
   const shell = yield* Effect.serviceOption(ElectronShell.ElectronShell);
+  const environment = yield* Effect.serviceOption(DesktopEnvironment.DesktopEnvironment);
   const posthogAuth = createPosthogAuth({
     store: createPosthogSecretStore(
       directory,
@@ -183,6 +185,7 @@ export const installLauncherPackages = Effect.fn("desktop.ipc.launcherPackages")
   }
   const posthogHost = createPosthogHost(posthogAuth, { gate: posthogRequestGate });
   const packages = createLauncherPackages(directory, origin, catalog, Date.now, {
+    ...(Option.isSome(environment) ? { desktopVersion: environment.value.appVersion } : {}),
     posthogHost,
     resolveEdition: (id, packageVersion) =>
       resolveEditorEdition?.(id, packageVersion) ?? Promise.resolve(undefined),

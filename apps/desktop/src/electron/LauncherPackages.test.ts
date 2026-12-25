@@ -316,6 +316,122 @@ it("moves an installed app to a new build of the same version at the next start,
   }
 });
 
+it("keeps the earlier version available to restore when Check now applies a new build of the current version", async () => {
+  await using cache = await tempCache();
+  const v1 = zip({ "index.html": "version-1" });
+  const v2a = zip({ "index.html": "version-2-a" });
+  const v2b = zip({ "index.html": "version-2-b" });
+  const app = { id: "editor", web: { ...pin(v1, "1.0.0"), url: "https://example.org/v1.zip" } };
+  const onBeforeUpgrade = vi.fn(async () => {});
+  using download = vi
+    .spyOn(globalThis, "fetch")
+    .mockResolvedValueOnce(new Response(v1))
+    .mockResolvedValueOnce(new Response(v2a))
+    .mockResolvedValueOnce(new Response(v2b));
+
+  const first = createLauncherPackages(cache.path, origin, [app], () => day, {
+    desktopVersion: "0.2.2125",
+    onBeforeUpgrade,
+  });
+  try {
+    await first.ensure(app.id, "weekly");
+    app.web = { ...pin(v2a, "2.0.0"), url: "https://example.org/v2a.zip" };
+    await first.ensure(app.id, "now");
+    expect(await first.status(app.id)).toMatchObject({
+      version: "2.0.0",
+      previousVersion: "1.0.0",
+      canRollback: true,
+    });
+    expect(onBeforeUpgrade).toHaveBeenCalledTimes(1);
+  } finally {
+    first.close();
+  }
+
+  app.web = { ...pin(v2b, "2.0.0"), url: "https://example.org/v2b.zip" };
+  const second = createLauncherPackages(cache.path, origin, [app], () => 2 * day, {
+    desktopVersion: "0.2.2126",
+    onBeforeUpgrade,
+  });
+  try {
+    const { url } = await second.ensure(app.id, "now");
+    expect(await (await second.serve(new Request(url))).text()).toContain("version-2-b");
+    expect(onBeforeUpgrade).toHaveBeenCalledTimes(1);
+    expect(await second.status(app.id)).toMatchObject({
+      version: "2.0.0",
+      previousVersion: "1.0.0",
+      canRollback: true,
+    });
+    const restored = await second.rollback(app.id);
+    expect(restored.version).toBe("1.0.0");
+    expect(await (await second.serve(new Request(restored.url))).text()).toContain("version-1");
+    expect(download).toHaveBeenCalledTimes(3);
+  } finally {
+    second.close();
+  }
+});
+
+it("replaces a same-version build only from a newer Desktop, never bouncing between releases", async () => {
+  await using cache = await tempCache();
+  const oldBuild = zip({ "index.html": "old-build" });
+  const newBuild = zip({ "index.html": "new-build" });
+  const oldPin = { ...pin(oldBuild, "0.26.0"), url: "https://example.org/old.zip" };
+  const newPin = { ...pin(newBuild, "0.26.0"), url: "https://example.org/new.zip" };
+  const directory = NodePath.join(cache.path, "effectcraft");
+  await NodeFSP.mkdir(directory);
+  await NodeFSP.writeFile(NodePath.join(directory, oldPin.sha256 + ".zip"), oldBuild);
+  // Older install written before desktopVersion existed.
+  await NodeFSP.writeFile(
+    NodePath.join(directory, "installed.json"),
+    JSON.stringify({ version: oldPin.version, sha256: oldPin.sha256, checkedAt: day }),
+  );
+  using download = vi
+    .spyOn(globalThis, "fetch")
+    .mockImplementation(async () => new Response(newBuild));
+  const settled = () => vi.waitFor(() => expect(localModWorkActive()).toBe(false));
+  const run = (desktopVersion: string, web: typeof newPin, time = 2 * day) =>
+    createLauncherPackages(cache.path, origin, [{ id: "effectcraft", web }], () => time, {
+      desktopVersion,
+    });
+
+  // Newer Desktop replaces the unversioned install once (stages in background, promotes on next start).
+  const newer1 = run("0.2.2126", newPin);
+  try {
+    const { url } = await newer1.ensure("effectcraft", "open");
+    expect(await (await newer1.serve(new Request(url))).text()).toContain("old-build");
+    await settled();
+  } finally {
+    newer1.close();
+  }
+  const newer2 = run("0.2.2126", newPin);
+  try {
+    const { url } = await newer2.ensure("effectcraft", "open");
+    expect(await (await newer2.serve(new Request(url))).text()).toContain("new-build");
+  } finally {
+    newer2.close();
+  }
+
+  // Older Desktop must not overwrite it on open, weekly, or Check now.
+  const older = run("0.2.2125", oldPin, 10 * day);
+  try {
+    for (const freq of ["open", "weekly", "now"] as const) {
+      const { url } = await older.ensure("effectcraft", freq);
+      expect(await (await older.serve(new Request(url))).text()).toContain("new-build");
+    }
+  } finally {
+    older.close();
+  }
+
+  // Newer Desktop again: already on the new build, still one download total.
+  const newer3 = run("0.2.2126", newPin, 11 * day);
+  try {
+    const { url } = await newer3.ensure("effectcraft", "open");
+    expect(await (await newer3.serve(new Request(url))).text()).toContain("new-build");
+  } finally {
+    newer3.close();
+  }
+  expect(download).toHaveBeenCalledTimes(1);
+});
+
 it("cancels a pending download on removal without recreating package files", async () => {
   await using cache = await tempCache();
   const first = zip({ "index.html": "first" });

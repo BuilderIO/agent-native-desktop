@@ -81,7 +81,7 @@ jobs:
             grep -Fq 'filmcraft_web.js' index.html
             if grep -Fq '__FC_BUILD__' index.html; then exit 1; fi
           elif [[ "${{ matrix.app }}" == effectcraft ]]; then
-            for file in effectcraft_web.js effectcraft_web_bg.wasm worker.js sw.js audio-worklet.js; do
+            for file in effectcraft_web.js effectcraft_web_bg.wasm worker.js sw.js audio-worklet.js NOTICE LICENSE-MIT LICENSE-APACHE ATTRIBUTION.md; do
               test -s "$file"
             done
             grep -Fq 'effectcraft_web.js' index.html
