@@ -1,6 +1,6 @@
 import { expect, it } from "vite-plus/test";
 import { getGT } from "gt-react/testing";
-import { firstSetupNote, previewLocked } from "./ReviewedAction";
+import { firstSetupNote, newerVersionNote, previewLocked } from "./ReviewedAction";
 import type { ReviewedMod } from "./useReviewedMods";
 
 const testGt = await getGT();
@@ -75,4 +75,22 @@ it("makes no first-time claim in any phase", () => {
   };
   for (const stage of [undefined, "downloading", "installing", "building"] as const)
     expect(firstSetupNote(item, gt, stage)).not.toMatch(/first/i);
+});
+
+it("says how to get a newer version only while the older one is installed and idle", () => {
+  const item: ReviewedMod = {
+    id: "squoosh:a",
+    appId: "squoosh",
+    name: "Mod",
+    description: "",
+    canUndo: false,
+    installed: true,
+    removeToUpdate: true,
+    phase: "installed",
+  };
+  expect(newerVersionNote(item, testGt)).toBe("Remove to get the new version.");
+  expect(newerVersionNote({ ...item, phase: "building" }, testGt)).toBeUndefined();
+  expect(newerVersionNote({ ...item, installed: false }, testGt)).toBeUndefined();
+  const { removeToUpdate: _, ...current } = item;
+  expect(newerVersionNote(current, testGt)).toBeUndefined();
 });

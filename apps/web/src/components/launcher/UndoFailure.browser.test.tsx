@@ -127,3 +127,33 @@ it("shows no undo failure when nothing failed", async () => {
   );
   expect(screen.getByText(failure).query()).toBeNull();
 });
+
+it.each([
+  [
+    "a new version that could not be downloaded",
+    { phase: "failed", failure: { kind: "network" }, undoReplaced: true },
+    0,
+  ],
+  [
+    "a new version that conflicts with another mod",
+    { phase: "failed", failure: { kind: "conflict" }, canAdapt: true, undoReplaced: true },
+    1,
+  ],
+  ["a removed mod that is no longer offered", { undoOnly: true }, 0],
+] as const)("offers Roll back on the card of %s", async (_, extra, gets) => {
+  const item = mod("squoosh", "One", { installed: false, ...extra });
+  const mods = controller([item]);
+  await using screen = await render(
+    page(<SidebarModCard listing={sidebarListing(item)} mods={mods} />),
+  );
+  await expect.element(screen.getByRole("button", { name: "Roll back" })).toBeVisible();
+  expect(screen.getByRole("button", { name: /^Get/ }).elements()).toHaveLength(gets);
+  await screen.getByRole("button", { name: "Roll back" }).click();
+  expect(mods.undo).toHaveBeenCalledWith("squoosh");
+  // A refused Roll back is the newest news on the card.
+  const refused = { ...item, undoError: failure };
+  await screen.rerender(
+    page(<SidebarModCard listing={sidebarListing(refused)} mods={controller([refused])} />),
+  );
+  await expect.element(screen.getByText(failure)).toBeVisible();
+});

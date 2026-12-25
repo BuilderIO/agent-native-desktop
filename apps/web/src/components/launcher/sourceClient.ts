@@ -179,6 +179,7 @@ type Request = {
     | "modPublish"
     | "modWithdraw"
     | "modDirectory"
+    | "modRefresh"
     | "modDownload"
     | "modUrlPreview"
     | "githubImport"
@@ -455,6 +456,7 @@ type Reply = Partial<SourceStatus> & {
   /** A submitted draft whose review status could not be read. */
   receiptError?: string;
   publicMods?: PublishedMod[];
+  modsChanged?: boolean;
   modUrl?: GitHubModPreview;
   downloaded?: boolean;
   macApp?: { supported: boolean; installed: boolean };
