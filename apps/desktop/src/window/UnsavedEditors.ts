@@ -62,7 +62,7 @@ const BLUR_ACTIVE_SCRIPT = `(() => {
     active.isContentEditable === true;
   window.__anQuitFocus = active;
   if (typeof active.blur === "function") active.blur();
-  return editable;
+  return tag === "IFRAME" ? "app" : editable ? "field" : false;
 })()`;
 const RESTORE_FOCUS_SCRIPT = `(() => {
   const target = window.__anQuitFocus;
@@ -230,7 +230,7 @@ function remainingFor(deadline: number): number {
 async function blurWindowBeforeLeave(
   window: BrowserWindow,
   deadline: number,
-): Promise<{ saved: SavedFocus; triggeredBlurSave: boolean }> {
+): Promise<{ saved: SavedFocus; triggeredBlurSave: boolean; blurredApp: boolean }> {
   const view = focusedAppView(window);
   const guest = view ? undefined : activeGuest(window);
   const hostContents = window.webContents as WebContents & {
@@ -238,27 +238,32 @@ async function blurWindowBeforeLeave(
     isFocused?: () => boolean;
   };
   let triggeredBlurSave = false;
+  let blurredApp = false;
   let blurredHost = false;
 
+  const didBlur = (value: unknown) => value === true || value === "field" || value === "app";
   const lastInput = lastInputAt.get(window) ?? 0;
-  const hasRecentInput = lastInput > 0 && currentTime() - lastInput < QUIT_BLUR_INPUT_WINDOW_MS;
   if (view && !view.webContents.isDestroyed?.()) {
     const blurred = await ask(view.webContents, BLUR_ACTIVE_SCRIPT, remainingFor(deadline));
     hostContents.focus?.();
-    triggeredBlurSave = blurred === true;
+    triggeredBlurSave = didBlur(blurred);
+    blurredApp = triggeredBlurSave;
   } else if (guest) {
     const blurred = await ask(guest, BLUR_ACTIVE_SCRIPT, remainingFor(deadline));
     hostContents.focus?.();
-    triggeredBlurSave = blurred === true;
-  } else if (hostContents.isFocused?.() || hasRecentInput) {
+    triggeredBlurSave = didBlur(blurred);
+    blurredApp = triggeredBlurSave;
+  } else if (hostContents.isFocused?.() || lastInput > 0) {
     const blurred = await ask(window.webContents, BLUR_ACTIVE_SCRIPT, remainingFor(deadline));
     blurredHost = true;
-    triggeredBlurSave = blurred === true;
+    triggeredBlurSave = didBlur(blurred);
+    blurredApp = blurred === "app";
   }
 
   return {
     saved: { window, view, guest, blurredHost },
     triggeredBlurSave,
+    blurredApp,
   };
 }
 
@@ -344,18 +349,19 @@ async function runConfirmDiscardUnsavedEditors(
     let settleUntil = 0;
     for (const window of live) {
       if (window.isDestroyed()) continue;
-      const { saved, triggeredBlurSave } = await blurWindowBeforeLeave(window, totalDeadline);
+      const { saved, triggeredBlurSave, blurredApp } = await blurWindowBeforeLeave(
+        window,
+        totalDeadline,
+      );
       savedFocus.push(saved);
       const now = currentTime();
       const lastInput = lastInputAt.get(window) ?? 0;
       const inputTarget = lastInput > 0 ? lastInput + QUIT_SETTLE_AFTER_INPUT_MS : 0;
+      const blurWithinWindow = blurredApp || now - lastInput < QUIT_BLUR_INPUT_WINDOW_MS;
       const blurTarget =
-        lastInput > 0 && now - lastInput < QUIT_BLUR_INPUT_WINDOW_MS && triggeredBlurSave
+        lastInput > 0 && triggeredBlurSave && blurWithinWindow
           ? now + QUIT_SETTLE_AFTER_INPUT_MS
           : 0;
-      if (lastInput > 0 && now - lastInput >= QUIT_BLUR_INPUT_WINDOW_MS) {
-        lastInputAt.delete(window);
-      }
       settleUntil = Math.max(settleUntil, inputTarget, blurTarget);
     }
 

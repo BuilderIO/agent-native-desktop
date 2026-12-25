@@ -566,7 +566,7 @@ describe("shared quit settle, focus restore, and per-frame checks", () => {
     expect(hints).toEqual([]);
   });
 
-  it("expires old keystrokes so typing long ago does not cause a 2.5 s saving wait on quit", async () => {
+  it("expires old keystrokes for host fields so typing long ago in chat does not wait 2.5 s on quit", async () => {
     vi.useFakeTimers();
     vi.setSystemTime(35_000);
     const hints: QuitShortcutHintEvent[] = [];
@@ -585,6 +585,39 @@ describe("shared quit settle, focus restore, and per-frame checks", () => {
 
     expect(await confirmQuit()).toBe(true);
     expect(hints).toEqual([]);
+  });
+
+  it("still waits 2.5 s when blurring a field inside an app view even two minutes after typing", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(38_000);
+    const { window } = makeScriptedWindow({ frames: () => [] });
+    let savedOnBlur = false;
+    const guestContents = Object.assign(new NodeEvents.EventEmitter(), {
+      isDestroyed: () => false,
+      focus: vi.fn(),
+      executeJavaScript: vi.fn((script: string) => {
+        if (script.includes("active.blur")) {
+          // oxlint-disable-next-line effecttsgo/global-timers -- Simulates a blur-triggered app save under fake timers.
+          setTimeout(() => {
+            savedOnBlur = true;
+          }, 500);
+          return Promise.resolve("field");
+        }
+        return Promise.resolve(false);
+      }),
+    });
+    const appView = { webContents: guestContents } as unknown as WebContentsView;
+    attachAppView(window as unknown as BrowserWindow, appView);
+    guestContents.emit("focus");
+
+    noteWindowInput(window as unknown as BrowserWindow, key(), "darwin");
+    await vi.advanceTimersByTimeAsync(120_000);
+    expect(savedOnBlur).toBe(false);
+
+    const result = confirmQuit()!;
+    await vi.advanceTimersByTimeAsync(QUIT_SETTLE_AFTER_INPUT_MS + 100);
+    expect(savedOnBlur).toBe(true);
+    expect(await result).toBe(true);
   });
 
   it("caps a hung app so Discard and Quit still works and clears the saving hint", async () => {
