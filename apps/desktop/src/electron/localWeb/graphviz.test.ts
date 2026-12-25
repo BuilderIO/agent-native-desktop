@@ -232,7 +232,7 @@ describe("Graphviz draft persistence pageFix", () => {
       },
       tickIntervals: (count = 1) => {
         for (let i = 0; i < count; i++) {
-          for (const fn of [...intervals.values()]) fn();
+          for (const fn of Array.from(intervals.values())) fn();
         }
       },
       typeDot: (next: string) => {
