@@ -300,6 +300,7 @@ describe("attachEditorDownloadBridge", () => {
     expect(showErrorBox).not.toHaveBeenCalled();
 
     // Case 2: Same-origin reloaded/replaced tab runs the script but does not recognize the blob URL (returns false).
+    // No error box (the person pressed Cancel), but keep the staged file since no guest owns it.
     const reloadedExec = vi.fn().mockResolvedValue(false);
     const reloadedContents: EditorDownloadWebContentsLike = {
       isDestroyed: () => false,
@@ -316,16 +317,37 @@ describe("attachEditorDownloadBridge", () => {
     );
     session.emit("will-download", {}, item2, reloadedContents);
     item2.finish("completed");
-    await vi.waitFor(() => expect(showErrorBox).toHaveBeenCalledTimes(1));
-    expect(reloadedExec).toHaveBeenCalledOnce();
-    expect(showErrorBox).toHaveBeenLastCalledWith(
-      "Could not save the file",
-      "“project-reloaded.ecproj” wasn't saved.",
-    );
+    await vi.waitFor(() => expect(reloadedExec).toHaveBeenCalledOnce());
+    await Promise.resolve();
+    expect(showErrorBox).not.toHaveBeenCalled();
     expect(NodeFS.existsSync(item2.savePath!)).toBe(true);
     expect(await NodeFSP.readFile(item2.savePath!, "utf8")).toBe("BYTES-RELOADED");
 
-    // Case 3: Frame destroyed before Cancel -> staged file stays on disk as the only copy.
+    // Case 3: Self-managed editors (FigCraft, PhotoCraft, NoteCraft) never cancel the event;
+    // normal Cancel shows no error box and removes the staged file.
+    for (const editorId of ["figcraft", "photocraft", "notecraft"] as const) {
+      const exec = vi.fn().mockResolvedValue(false);
+      const contents: EditorDownloadWebContentsLike = {
+        isDestroyed: () => false,
+        mainFrame: {
+          framesInSubtree: [
+            { url: `t3code://${editorId}.artcraft.invalid/`, executeJavaScript: exec },
+          ],
+        },
+      };
+      const item = new FakeDownloadItem(
+        `blob:t3code://${editorId}.artcraft.invalid/cancel-self`,
+        `${editorId}.bin`,
+        "SELF-MANAGED-BYTES",
+      );
+      session.emit("will-download", {}, item, contents);
+      item.finish("completed");
+      await vi.waitFor(() => expect(exec).toHaveBeenCalledOnce());
+      await vi.waitFor(() => expect(NodeFS.existsSync(item.savePath!)).toBe(false));
+      expect(showErrorBox).not.toHaveBeenCalled();
+    }
+
+    // Case 4: Frame destroyed before Cancel -> staged file stays on disk and shows "wasn't saved".
     const goneContents: EditorDownloadWebContentsLike = {
       isDestroyed: () => false,
       mainFrame: { framesInSubtree: [] },
@@ -337,7 +359,11 @@ describe("attachEditorDownloadBridge", () => {
     );
     session.emit("will-download", {}, item3, goneContents);
     item3.finish("completed");
-    await vi.waitFor(() => expect(showErrorBox).toHaveBeenCalledTimes(2));
+    await vi.waitFor(() => expect(showErrorBox).toHaveBeenCalledTimes(1));
+    expect(showErrorBox).toHaveBeenLastCalledWith(
+      "Could not save the file",
+      "“project-orphan.ecproj” wasn't saved.",
+    );
     expect(NodeFS.existsSync(item3.savePath!)).toBe(true);
     expect(await NodeFSP.readFile(item3.savePath!, "utf8")).toBe("BYTES-2");
   });

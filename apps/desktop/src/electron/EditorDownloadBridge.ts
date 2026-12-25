@@ -5,6 +5,7 @@ import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
 import type * as Electron from "electron";
 import { watchPendingSave } from "../window/UnsavedEditors.ts";
+import { SELF_MANAGED_SAVE_EDITORS } from "./EditorSaveGuest.ts";
 import {
   cleanOldStagedFiles,
   publishStagedFile,
@@ -113,6 +114,17 @@ function frameOriginKey(frameUrl: string): string | undefined {
   return `${parsed.protocol.toLowerCase()}//${parsed.host.toLowerCase()}`;
 }
 
+function editorIdFromOriginKey(originKey: string): string | undefined {
+  let host: string;
+  try {
+    host = new URL(originKey).hostname.toLowerCase();
+  } catch {
+    return undefined;
+  }
+  if (!host.endsWith(ARTCRAFT_HOST_SUFFIX)) return undefined;
+  return host.slice(0, -ARTCRAFT_HOST_SUFFIX.length) || undefined;
+}
+
 export function formatEditorDownloadDispatchScript(detail: EditorDownloadEventDetail): string {
   // Never pass filesystem paths or file contents over IPC; only original blob URL + state.
   // Returns true only when the guest recognized this blob URL and called event.preventDefault().
@@ -190,22 +202,24 @@ export function attachEditorDownloadBridge(
     webContents: EditorDownloadWebContentsLike,
     targetOriginKey: string,
     detail: EditorDownloadEventDetail,
-  ): Promise<boolean> => {
-    if (webContents.isDestroyed?.()) return false;
+  ): Promise<"handled" | "delivered" | "missing"> => {
+    if (webContents.isDestroyed?.()) return "missing";
     const frames = webContents.mainFrame?.framesInSubtree;
-    if (!frames || frames.length === 0) return false;
+    if (!frames || frames.length === 0) return "missing";
     const script = formatEditorDownloadDispatchScript(detail);
-    let handled = false;
+    let outcome: "handled" | "delivered" | "missing" = "missing";
     for (const frame of frames) {
       if (frame.isDestroyed?.()) continue;
       if (frameOriginKey(frame.url) !== targetOriginKey) continue;
       try {
-        if ((await frame.executeJavaScript(script)) === true) handled = true;
+        const result = await frame.executeJavaScript(script);
+        if (result === true) outcome = "handled";
+        else if (outcome === "missing") outcome = "delivered";
       } catch {
         // Frame may navigate or unmount between check and dispatch; ignore safely.
       }
     }
-    return handled;
+    return outcome;
   };
 
   const enqueueWindowSave = (
@@ -381,17 +395,19 @@ export function attachEditorDownloadBridge(
         };
         const result = await showSaveDialog(owner, options);
         if (result.canceled || !result.filePath) {
-          const handled = await dispatchDownload(webContents, targetOriginKey, {
+          const delivery = await dispatchDownload(webContents, targetOriginKey, {
             url,
             state: "cancelled",
           });
-          if (handled) {
-            // EditorSaveGuest confirmed it holds the blob and offers Save again in its notice.
+          const editorId = editorIdFromOriginKey(targetOriginKey);
+          const selfManaged = !!editorId && SELF_MANAGED_SAVE_EDITORS.has(editorId);
+          if (delivery === "handled" || (delivery === "delivered" && selfManaged)) {
             await NodeFSP.unlink(stagePath).catch(() => {});
-          } else {
-            // Keep the staged file when no guest owns this blob URL so the only copy is not deleted.
+          } else if (delivery === "missing") {
             reportError("Could not save the file", `“${suggestedName}” wasn't saved.`);
           }
+          // When delivery === "delivered" for a reloaded non-self-managed editor, keep the stage
+          // without popping an error box because the person pressed Cancel.
           return;
         }
         let problem: string | undefined;
