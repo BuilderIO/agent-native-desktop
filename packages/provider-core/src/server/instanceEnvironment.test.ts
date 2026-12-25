@@ -6,6 +6,7 @@ import * as Path from "effect/Path";
 import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as HostProcess from "@t3tools/shared/HostProcess";
+import { AppleToolsProbe, CommandResolutionCache } from "@t3tools/shared/shell";
 
 import {
   mergeProviderInstanceEnvironment,
@@ -155,6 +156,24 @@ describe("mergeProviderInstanceEnvironment", () => {
 
       expect(JSON.parse(seen)).toEqual([]);
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
+
+  it.effect("keeps git from opening Apple's install dialog only while its tools are missing", () =>
+    Effect.gen(function* () {
+      const merge = (missing: boolean) =>
+        mergeProviderInstanceEnvironment(undefined, { PATH: "/usr/bin" }).pipe(
+          Effect.provideService(AppleToolsProbe, async () => missing),
+          Effect.provideService(CommandResolutionCache, new Map()),
+        );
+      expect(yield* merge(true)).toEqual({
+        PATH: "/usr/bin",
+        DEVELOPER_DIR: "/Library/Developer/CommandLineTools",
+      });
+      expect(yield* merge(false)).toEqual({ PATH: "/usr/bin" });
+    }).pipe(
+      Effect.provideService(HostProcess.Platform, "darwin"),
+      Effect.provideService(HostProcess.Environment, {}),
+    ),
   );
 
   it.effect("replaces every inherited spelling of a name on Windows, and only there", () =>
