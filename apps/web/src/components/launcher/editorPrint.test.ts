@@ -38,9 +38,14 @@ function createTestNotifier() {
   const progressUpdates: string[] = [];
   let cancelCallback: (() => void) | undefined;
   let readyCancelCallback: (() => void) | undefined;
+  let dialogOpenCancelCallback: (() => void) | undefined;
+  let slowPrintCallback: (() => void) | undefined;
+  let slowDismissCallback: (() => void) | undefined;
   let progressOpened = 0;
   let progressClosed = 0;
   let markedReadyOnReturn = 0;
+  let dialogOpenShown = 0;
+  let slowExportOffered = 0;
 
   const notifier: PrintNotifier = {
     showFailure: (reason, notice) => {
@@ -65,6 +70,17 @@ function createTestNotifier() {
         },
       };
     },
+    showDialogOpen: (onCancel) => {
+      dialogOpenShown++;
+      dialogOpenCancelCallback = onCancel;
+      return { close: () => {} };
+    },
+    offerSlowExportPrint: (onPrint, onDismiss) => {
+      slowExportOffered++;
+      slowPrintCallback = onPrint;
+      slowDismissCallback = onDismiss;
+      return { close: () => {} };
+    },
   };
 
   return {
@@ -73,7 +89,16 @@ function createTestNotifier() {
     progressUpdates,
     triggerCancel: () => cancelCallback?.(),
     triggerReadyCancel: () => readyCancelCallback?.(),
-    counts: () => ({ progressOpened, progressClosed, markedReadyOnReturn }),
+    triggerDialogOpenCancel: () => dialogOpenCancelCallback?.(),
+    triggerSlowPrint: () => slowPrintCallback?.(),
+    triggerSlowDismiss: () => slowDismissCallback?.(),
+    counts: () => ({
+      progressOpened,
+      progressClosed,
+      markedReadyOnReturn,
+      dialogOpenShown,
+      slowExportOffered,
+    }),
   };
 }
 
@@ -341,94 +366,97 @@ it("uses an isolated PDF worker, cancels and destroys it on per-page timeout", a
   }
 });
 
-it("does not replace a running print when print() returns early and cleans up even if afterprint never fires", async () => {
-  vi.useFakeTimers();
-  try {
-    const coordinator = createPrintCoordinator();
-    const events: string[] = [];
-    const attributes = new Map<string, string>();
-    let createdCount = 0;
-    const revoked: string[] = [];
-    using _create = vi
-      .spyOn(URL, "createObjectURL")
-      .mockImplementation(() => `blob:t3code://app/sheet-${++createdCount}`);
-    using _revoke = vi.spyOn(URL, "revokeObjectURL").mockImplementation((url) => {
-      revoked.push(url);
-    });
+it("does not replace a running print when print() returns early and keeps pages alive until afterprint", async () => {
+  const coordinator = createPrintCoordinator();
+  const events: string[] = [];
+  const attributes = new Map<string, string>();
+  let createdCount = 0;
+  const revoked: string[] = [];
+  using _create = vi
+    .spyOn(URL, "createObjectURL")
+    .mockImplementation(() => `blob:t3code://app/sheet-${++createdCount}`);
+  using _revoke = vi.spyOn(URL, "revokeObjectURL").mockImplementation((url) => {
+    revoked.push(url);
+  });
 
-    const makeFakeDoc = () => {
-      const contentWindow = Object.assign(new EventTarget(), {
-        focus: () => events.push("focus"),
-        print: () => events.push("print"),
-      }) as unknown as Window;
-      const fakeImg = {
-        decode: async () => {
-          events.push("decode");
-        },
-      };
-      const fakeFrame = Object.assign(new EventTarget(), {
-        srcdoc: "",
-        tabIndex: 0,
-        contentWindow,
-        contentDocument: { images: [fakeImg] },
-        setAttribute: (name: string, value: string) => attributes.set(name, value),
-        remove: () => events.push("remove"),
-      });
-      const fakeDoc = {
-        body: {
-          appendChild: () => {
-            queueMicrotask(() => fakeFrame.dispatchEvent(new Event("load")));
-          },
-        },
-        createElement: () => fakeFrame,
-      } as unknown as Document;
-      return { fakeDoc, contentWindow };
+  const makeFakeDoc = () => {
+    const contentWindow = Object.assign(new EventTarget(), {
+      focus: () => events.push("focus"),
+      print: () => {
+        events.push("print");
+        contentWindow.dispatchEvent(new Event("beforeprint"));
+      },
+    }) as unknown as Window;
+    const fakeImg = {
+      decode: async () => {
+        events.push("decode");
+      },
     };
+    const fakeFrame = Object.assign(new EventTarget(), {
+      srcdoc: "",
+      tabIndex: 0,
+      contentWindow,
+      contentDocument: { images: [fakeImg] },
+      setAttribute: (name: string, value: string) => attributes.set(name, value),
+      remove: () => events.push("remove"),
+    });
+    const fakeDoc = {
+      body: {
+        appendChild: () => {
+          queueMicrotask(() => fakeFrame.dispatchEvent(new Event("load")));
+        },
+      },
+      createElement: () => fakeFrame,
+    } as unknown as Document;
+    return { fakeDoc, contentWindow };
+  };
 
-    const first = makeFakeDoc();
-    const firstPromise = printSheetsInHost(
-      first.fakeDoc,
-      "Quarterly <Report>",
+  const first = makeFakeDoc();
+  const firstPromise = printSheetsInHost(
+    first.fakeDoc,
+    "Quarterly <Report>",
+    { widthPt: 612, heightPt: 792 },
+    [{ widthPt: 612, heightPt: 792, turned: false, png: letterPng }],
+    { coordinator },
+  );
+  await flushMicrotasks();
+
+  // print() fired beforeprint without afterprint yet: frame stays live and a second print is refused.
+  expect(attributes.get("sandbox")).toBe("allow-same-origin allow-modals");
+  expect(events).toEqual(["decode", "focus", "print"]);
+  expect(revoked).toEqual([]);
+
+  const second = makeFakeDoc();
+  await expect(
+    printSheetsInHost(
+      second.fakeDoc,
+      "Second",
       { widthPt: 612, heightPt: 792 },
       [{ widthPt: 612, heightPt: 792, turned: false, png: letterPng }],
-      { coordinator, afterPrintTimeoutMs: 5_000 },
-    );
-    await flushMicrotasks();
+      { coordinator },
+    ),
+  ).rejects.toMatchObject({ reason: "busy" });
 
-    // print() returned early without afterprint: frame is still live and a second print is refused.
-    expect(attributes.get("sandbox")).toBe("allow-same-origin allow-modals");
-    expect(events).toEqual(["decode", "focus", "print"]);
-    expect(revoked).toEqual([]);
-
-    const second = makeFakeDoc();
-    await expect(
-      printSheetsInHost(
-        second.fakeDoc,
-        "Second",
-        { widthPt: 612, heightPt: 792 },
-        [{ widthPt: 612, heightPt: 792, turned: false, png: letterPng }],
-        { coordinator },
-      ),
-    ).rejects.toMatchObject({ reason: "busy" });
-
-    // Even if afterprint never arrives, the settle timer cleans up and releases printing.
-    await vi.advanceTimersByTimeAsync(5_000);
-    await firstPromise;
-    expect(events).toEqual(["decode", "focus", "print", "remove"]);
-    expect(revoked).toEqual(["blob:t3code://app/sheet-1"]);
-    expect(coordinator.activePrint).toBeUndefined();
-  } finally {
-    vi.useRealTimers();
-  }
+  // Once afterprint arrives, cleanup removes the frame and releases printing.
+  first.contentWindow.dispatchEvent(new Event("afterprint"));
+  await firstPromise;
+  expect(events).toEqual(["decode", "focus", "print", "remove"]);
+  expect(revoked).toEqual(["blob:t3code://app/sheet-1"]);
+  expect(coordinator.activePrint).toBeUndefined();
 });
 
-it("shows plain notices on errors, blocks unprompted print loops, and enforces cooldown/burst limits", async () => {
-  const host = Object.assign(new EventTarget(), { document: {} as Document }) as unknown as Window;
+it("shows plain notices on errors, blocks unprompted print loops, and enforces burst limits", async () => {
+  const doc = { activeElement: null as unknown };
+  const host = Object.assign(new EventTarget(), {
+    document: doc as unknown as Document,
+  }) as unknown as Window;
   const guestMessages: unknown[] = [];
   const guest = {
     postMessage: (msg: unknown) => guestMessages.push(msg),
+    focus: vi.fn(),
   } as unknown as Window;
-  const frame = { contentWindow: guest } as unknown as HTMLIFrameElement;
+  const frame = { contentWindow: guest, focus: vi.fn() } as unknown as HTMLIFrameElement;
+  doc.activeElement = frame;
   const origin = "t3code://wordcraft.artcraft.invalid";
 
   let nowMs = 10_000;
@@ -490,18 +518,19 @@ it("shows plain notices on errors, blocks unprompted print loops, and enforces c
   expect(printSheets).not.toHaveBeenCalled();
   expect(failures.map((f) => f.reason)).toEqual(["empty", "damaged", "not-activated"]);
 
-  // With user activation, print #1 and immediate print #2 succeed; print #3 inside burst window is blocked.
+  // With fresh user activation per click, print #1 and print #2 succeed; print #3 inside burst window is blocked.
+  nowMs += 11_000;
   userActivated = true;
   send({ kind: "pdf", jobId: 6, title: "Doc1", bytes: pdfHeader });
   await flushMicrotasks();
   expect(printSheets).toHaveBeenCalledTimes(1);
 
-  nowMs += 200;
+  nowMs += 6_000;
   send({ kind: "pdf", jobId: 8, title: "Doc2", bytes: pdfHeader });
   await flushMicrotasks();
   expect(printSheets).toHaveBeenCalledTimes(2);
 
-  nowMs += 5_000;
+  nowMs += 6_000;
   send({ kind: "pdf", jobId: 9, title: "Doc3", bytes: pdfHeader });
   expect(printSheets).toHaveBeenCalledTimes(2);
   expect(failures.at(-1)?.reason).toBe("rate-limited");
@@ -512,14 +541,18 @@ it("shows plain notices on errors, blocks unprompted print loops, and enforces c
 it("shows progress with Cancel, frees printing when an app closes, and handles switching tabs", async () => {
   vi.useFakeTimers();
   try {
+    const doc = { activeElement: null as unknown };
     const host = Object.assign(new EventTarget(), {
-      document: {} as Document,
+      document: doc as unknown as Document,
     }) as unknown as Window;
     const wcGuestMessages: unknown[] = [];
-    const wcGuest = { postMessage: (m: unknown) => wcGuestMessages.push(m) } as unknown as Window;
-    const gcGuest = { postMessage: vi.fn() } as unknown as Window;
-    const wcFrame = { contentWindow: wcGuest } as unknown as HTMLIFrameElement;
-    const gcFrame = { contentWindow: gcGuest } as unknown as HTMLIFrameElement;
+    const wcGuest = {
+      postMessage: (m: unknown) => wcGuestMessages.push(m),
+      focus: vi.fn(),
+    } as unknown as Window;
+    const gcGuest = { postMessage: vi.fn(), focus: vi.fn() } as unknown as Window;
+    const wcFrame = { contentWindow: wcGuest, focus: vi.fn() } as unknown as HTMLIFrameElement;
+    const gcFrame = { contentWindow: gcGuest, focus: vi.fn() } as unknown as HTMLIFrameElement;
     const wcOrigin = "t3code://wordcraft.artcraft.invalid";
     const gcOrigin = "t3code://gridcraft.artcraft.invalid";
 
@@ -600,10 +633,12 @@ it("shows progress with Cancel, frees printing when an app closes, and handles s
       );
 
     // 1. WordCraft starts preparing; progress updates show and GridCraft sees busy notice.
+    doc.activeElement = wcFrame;
     sendFrom(wcGuest, wcOrigin, 1);
     await flushMicrotasks();
     expect(wcUi.progressUpdates).toHaveLength(2);
 
+    doc.activeElement = gcFrame;
     sendFrom(gcGuest, gcOrigin, 10);
     expect(gcUi.failures.map((f) => f.reason)).toEqual(["busy"]);
 
@@ -615,7 +650,8 @@ it("shows progress with Cancel, frees printing when an app closes, and handles s
     expect(wcGuestMessages).toContainEqual({ channel: "artcraft:print:done", jobId: 1 });
 
     // 3. Switch tabs while preparing: keep finished job and open print dialog on return.
-    nowMs += 5_000;
+    nowMs += 6_000;
+    doc.activeElement = wcFrame;
     deferred = Promise.withResolvers();
     sendFrom(wcGuest, wcOrigin, 2);
     await flushMicrotasks();
@@ -634,8 +670,9 @@ it("shows progress with Cancel, frees printing when an app closes, and handles s
     expect(wcPrint).toHaveBeenCalledTimes(1);
     expect(wcGuestMessages).toContainEqual({ channel: "artcraft:print:done", jobId: 2 });
 
-    // 3b. If the user does not return before the waiting job expires, discard and tell them.
-    nowMs += 5_000;
+    // 3b. If the user does not return before the waiting job expires, discard cleanly and notify guest.
+    nowMs += 6_000;
+    doc.activeElement = wcFrame;
     deferred = Promise.withResolvers();
     sendFrom(wcGuest, wcOrigin, 22);
     await flushMicrotasks();
@@ -643,19 +680,20 @@ it("shows progress with Cancel, frees printing when an app closes, and handles s
     deferred.resolve({ paper: { widthPt: 612, heightPt: 792 }, sheets: [fakeSheet] });
     await flushMicrotasks();
     await vi.advanceTimersByTimeAsync(5_000);
-    expect(wcUi.failures.map((f) => f.reason)).toContain("tab-switched");
     expect(wcGuestMessages).toContainEqual({ channel: "artcraft:print:done", jobId: 22 });
 
     // 4. Closing WordCraft while a job is preparing immediately frees printing for GridCraft.
     wcVisible = true;
     nowMs += 35_000;
+    doc.activeElement = wcFrame;
     deferred = Promise.withResolvers();
     sendFrom(wcGuest, wcOrigin, 3);
     await flushMicrotasks();
     wcHandle.disconnect();
     await flushMicrotasks();
 
-    nowMs += 5_000;
+    nowMs += 6_000;
+    doc.activeElement = gcFrame;
     sendFrom(gcGuest, gcOrigin, 11);
     await flushMicrotasks();
     expect(gcPrint).toHaveBeenCalledTimes(1);
@@ -666,11 +704,18 @@ it("shows progress with Cancel, frees printing when an app closes, and handles s
   }
 });
 
-it("keeps a captured print gesture across slow >5s exports and notifies if hidden during the delay", async () => {
-  const host = Object.assign(new EventTarget(), { document: {} as Document }) as unknown as Window;
+it("keeps a captured print gesture across slow >5s exports and shows no notices if hidden during the delay", async () => {
+  const doc = { activeElement: null as unknown };
+  const host = Object.assign(new EventTarget(), {
+    document: doc as unknown as Document,
+  }) as unknown as Window;
   const guestMessages: unknown[] = [];
-  const guest = { postMessage: (msg: unknown) => guestMessages.push(msg) } as unknown as Window;
-  const frame = { contentWindow: guest } as unknown as HTMLIFrameElement;
+  const guest = {
+    postMessage: (msg: unknown) => guestMessages.push(msg),
+    focus: vi.fn(),
+  } as unknown as Window;
+  const frame = { contentWindow: guest, focus: vi.fn() } as unknown as HTMLIFrameElement;
+  doc.activeElement = frame;
   const origin = "t3code://pdfcraft.artcraft.invalid";
 
   let nowMs = 10_000;
@@ -728,11 +773,12 @@ it("keeps a captured print gesture across slow >5s exports and notifies if hidde
   await flushMicrotasks();
   expect(printSheets).toHaveBeenCalledTimes(1);
 
-  // Switching away during a 5.6s export must show tab-switched notice instead of dropping silently.
+  // Hidden app shows no notices and still tells the guest it's done.
   nowMs += 1_000;
   userActivated = true;
-  host.dispatchEvent(new Event("keydown"));
+  sendMessage({ channel: "artcraft:print:gesture" });
   visible = false;
+  handle.onHidden();
   nowMs += 5_600;
   userActivated = false;
   sendMessage({
@@ -745,17 +791,24 @@ it("keeps a captured print gesture across slow >5s exports and notifies if hidde
     sheets: [{ widthPt: 612, heightPt: 792, turned: false, png: letterPng.buffer }],
   });
   await flushMicrotasks();
-  expect(failures.at(-1)?.reason).toBe("tab-switched");
+  expect(failures.map((f) => f.reason)).toEqual(["not-activated"]);
   expect(guestMessages).toContainEqual({ channel: "artcraft:print:done", jobId: 3 });
 
   handle.disconnect();
 });
 
 it("rebinds Cancel to the resumed job after switching away and returning to a ready print", async () => {
-  const host = Object.assign(new EventTarget(), { document: {} as Document }) as unknown as Window;
+  const doc = { activeElement: null as unknown };
+  const host = Object.assign(new EventTarget(), {
+    document: doc as unknown as Document,
+  }) as unknown as Window;
   const guestMessages: unknown[] = [];
-  const guest = { postMessage: (msg: unknown) => guestMessages.push(msg) } as unknown as Window;
-  const frame = { contentWindow: guest } as unknown as HTMLIFrameElement;
+  const guest = {
+    postMessage: (msg: unknown) => guestMessages.push(msg),
+    focus: vi.fn(),
+  } as unknown as Window;
+  const frame = { contentWindow: guest, focus: vi.fn() } as unknown as HTMLIFrameElement;
+  doc.activeElement = frame;
   const origin = "t3code://wordcraft.artcraft.invalid";
 
   const coordinator = createPrintCoordinator();
@@ -883,15 +936,19 @@ it("does not open the print window if the tab becomes hidden while the host fram
 });
 
 it("allows immediate deliberate reprints across apps once the previous print has finished", async () => {
-  const host = Object.assign(new EventTarget(), { document: {} as Document }) as unknown as Window;
-  const wcGuest = { postMessage: vi.fn() } as unknown as Window;
-  const gcGuest = { postMessage: vi.fn() } as unknown as Window;
-  const wcFrame = { contentWindow: wcGuest } as unknown as HTMLIFrameElement;
-  const gcFrame = { contentWindow: gcGuest } as unknown as HTMLIFrameElement;
+  const doc = { activeElement: null as unknown };
+  const host = Object.assign(new EventTarget(), {
+    document: doc as unknown as Document,
+  }) as unknown as Window;
+  const wcGuest = { postMessage: vi.fn(), focus: vi.fn() } as unknown as Window;
+  const gcGuest = { postMessage: vi.fn(), focus: vi.fn() } as unknown as Window;
+  const wcFrame = { contentWindow: wcGuest, focus: vi.fn() } as unknown as HTMLIFrameElement;
+  const gcFrame = { contentWindow: gcGuest, focus: vi.fn() } as unknown as HTMLIFrameElement;
   const wcOrigin = "t3code://wordcraft.artcraft.invalid";
   const gcOrigin = "t3code://gridcraft.artcraft.invalid";
 
   let nowMs = 10_000;
+  let userActivated = true;
   const coordinator = createPrintCoordinator();
   const wcUi = createTestNotifier();
   const gcUi = createTestNotifier();
@@ -913,7 +970,7 @@ it("allows immediate deliberate reprints across apps once the previous print has
     coordinator,
     notifier: wcUi.notifier,
     now: () => nowMs,
-    hasUserActivation: () => true,
+    hasUserActivation: () => userActivated,
   });
   const gcHandle = connectEditorPrint(host, gcFrame, "gridcraft", gcOrigin, () => true, {
     renderPdf,
@@ -921,7 +978,7 @@ it("allows immediate deliberate reprints across apps once the previous print has
     coordinator,
     notifier: gcUi.notifier,
     now: () => nowMs,
-    hasUserActivation: () => true,
+    hasUserActivation: () => userActivated,
   });
 
   const send = (source: Window, origin: string, jobId: number) =>
@@ -933,21 +990,27 @@ it("allows immediate deliberate reprints across apps once the previous print has
       }),
     );
 
+  doc.activeElement = wcFrame;
   send(wcGuest, wcOrigin, 1);
   await flushMicrotasks();
   expect(printSheets).toHaveBeenCalledTimes(1);
 
-  // Immediately reprint in another app (50ms later) and in the same app (100ms later).
+  // Immediately reprint in another app (50ms later) with its own click in its frame.
   nowMs += 50;
+  doc.activeElement = gcFrame;
   send(gcGuest, gcOrigin, 2);
   await flushMicrotasks();
   expect(printSheets).toHaveBeenCalledTimes(2);
 
+  // After a fresh activation in WordCraft, reprint succeeds immediately without any 1.5s cooldown.
+  userActivated = false;
   nowMs += 50;
+  doc.activeElement = wcFrame;
+  send(wcGuest, wcOrigin, 99);
+  userActivated = true;
   send(wcGuest, wcOrigin, 3);
   await flushMicrotasks();
   expect(printSheets).toHaveBeenCalledTimes(3);
-  expect(wcUi.failures).toEqual([]);
   expect(gcUi.failures).toEqual([]);
 
   wcHandle.disconnect();
@@ -990,4 +1053,398 @@ it("keeps rendered canvas pixels within 8M even when a PDF page exceeds MAX_SHEE
   expect(renderedWidth * renderedHeight).toBeGreaterThan(0);
   expect(renderedWidth * renderedHeight).toBeLessThanOrEqual(8_000_000);
   expect(result.paper).toEqual({ widthPt: 14_400, heightPt: 7_200 });
+});
+
+it("ignores clicks on tabs or typing in chat when focus is not in the editor frame", async () => {
+  const otherElement = {} as Element;
+  const host = Object.assign(new EventTarget(), {
+    document: { activeElement: otherElement } as unknown as Document,
+  }) as unknown as Window;
+  const guest = { postMessage: vi.fn(), focus: vi.fn() } as unknown as Window;
+  const frame = { contentWindow: guest, focus: vi.fn() } as unknown as HTMLIFrameElement;
+  const origin = "t3code://wordcraft.artcraft.invalid";
+
+  let nowMs = 1_000;
+  let userActivated = true;
+  const coordinator = createPrintCoordinator();
+  const ui = createTestNotifier();
+  const printSheets = vi.fn(async () => {});
+
+  const handle = connectEditorPrint(host, frame, "wordcraft", origin, () => true, {
+    renderPdf: async () => ({
+      paper: { widthPt: 612, heightPt: 792 },
+      sheets: [{ widthPt: 612, heightPt: 792, turned: false, png: letterPng }],
+    }),
+    printSheets,
+    coordinator,
+    notifier: ui.notifier,
+    now: () => nowMs,
+    hasUserActivation: () => userActivated,
+  });
+
+  const send = (data: Record<string, unknown>) =>
+    host.dispatchEvent(
+      Object.assign(new Event("message"), {
+        source: guest,
+        origin,
+        data,
+      }),
+    );
+
+  // Click on tab bar (focus outside frame), then guest sends print 55s later.
+  host.dispatchEvent(new Event("pointerdown"));
+  send({ channel: "artcraft:print:gesture" });
+  nowMs += 55_000;
+  userActivated = false;
+  send({ channel: "artcraft:print", kind: "pdf", jobId: 1, title: "TabClick", bytes: pdfHeader });
+  await flushMicrotasks();
+  expect(printSheets).not.toHaveBeenCalled();
+
+  // Five minutes of typing in chat beside the app (focus stays outside frame).
+  for (let i = 0; i < 30; i++) {
+    nowMs += 10_000;
+    userActivated = true;
+    host.dispatchEvent(new Event("keydown"));
+    send({ channel: "artcraft:print:gesture" });
+    send({
+      channel: "artcraft:print",
+      kind: "pdf",
+      jobId: 10 + i,
+      title: "ChatSpam",
+      bytes: pdfHeader,
+    });
+  }
+  await flushMicrotasks();
+  expect(printSheets).not.toHaveBeenCalled();
+
+  handle.disconnect();
+});
+
+it("allows exactly one print per click even while Chromium activation stays active, clears on hide, and honors menu Print", async () => {
+  const doc = { activeElement: null as unknown };
+  const host = Object.assign(new EventTarget(), {
+    document: doc as unknown as Document,
+  }) as unknown as Window;
+  const guest = { postMessage: vi.fn(), focus: vi.fn() } as unknown as Window;
+  const frame = { contentWindow: guest, focus: vi.fn() } as unknown as HTMLIFrameElement;
+  doc.activeElement = frame;
+  const origin = "t3code://wordcraft.artcraft.invalid";
+
+  let nowMs = 1_000;
+  let userActivated = true;
+  let visible = true;
+  const coordinator = createPrintCoordinator();
+  const ui = createTestNotifier();
+  const printSheets = vi.fn(async () => {});
+
+  const handle = connectEditorPrint(host, frame, "wordcraft", origin, () => visible, {
+    renderPdf: async () => ({
+      paper: { widthPt: 612, heightPt: 792 },
+      sheets: [{ widthPt: 612, heightPt: 792, turned: false, png: letterPng }],
+    }),
+    printSheets,
+    coordinator,
+    notifier: ui.notifier,
+    now: () => nowMs,
+    hasUserActivation: () => userActivated,
+  });
+
+  const send = (data: Record<string, unknown>) =>
+    host.dispatchEvent(
+      Object.assign(new Event("message"), {
+        source: guest,
+        origin,
+        data,
+      }),
+    );
+
+  // Single click at t=0: print at 0s succeeds; attempts at 2s (while activation still true) and 63s fail.
+  send({ channel: "artcraft:print:gesture" });
+  send({ channel: "artcraft:print", kind: "pdf", jobId: 1, title: "P1", bytes: pdfHeader });
+  await flushMicrotasks();
+  expect(printSheets).toHaveBeenCalledTimes(1);
+
+  nowMs += 2_000;
+  send({ channel: "artcraft:print:gesture" });
+  send({ channel: "artcraft:print", kind: "pdf", jobId: 2, title: "P2", bytes: pdfHeader });
+  await flushMicrotasks();
+  expect(printSheets).toHaveBeenCalledTimes(1);
+
+  nowMs += 61_000;
+  userActivated = false;
+  send({ channel: "artcraft:print", kind: "pdf", jobId: 3, title: "P3", bytes: pdfHeader });
+  await flushMicrotasks();
+  expect(printSheets).toHaveBeenCalledTimes(1);
+
+  // Hiding the app clears any captured gesture.
+  nowMs += 10_000;
+  userActivated = true;
+  send({ channel: "artcraft:print:gesture" });
+  visible = false;
+  handle.onHidden();
+  visible = true;
+  userActivated = false;
+  send({ channel: "artcraft:print", kind: "pdf", jobId: 4, title: "AfterHide", bytes: pdfHeader });
+  await flushMicrotasks();
+  expect(printSheets).toHaveBeenCalledTimes(1);
+
+  // Desktop's own Print menu item authorizes exactly one print for the front app even without frame focus.
+  doc.activeElement = {};
+  handle.authorizeMenuPrint();
+  send({ channel: "artcraft:print", kind: "pdf", jobId: 5, title: "MenuPrint", bytes: pdfHeader });
+  await flushMicrotasks();
+  expect(printSheets).toHaveBeenCalledTimes(2);
+
+  send({ channel: "artcraft:print", kind: "pdf", jobId: 6, title: "MenuPrint2", bytes: pdfHeader });
+  await flushMicrotasks();
+  expect(printSheets).toHaveBeenCalledTimes(2);
+
+  handle.disconnect();
+});
+
+it("releases immediately when print() emits neither beforeprint nor afterprint, and keeps Cancel when only afterprint is missing", async () => {
+  const coordinator = createPrintCoordinator();
+  const revoked: string[] = [];
+  let createdCount = 0;
+  using _create = vi
+    .spyOn(URL, "createObjectURL")
+    .mockImplementation(() => `blob:t3code://app/sheet-${++createdCount}`);
+  using _revoke = vi.spyOn(URL, "revokeObjectURL").mockImplementation((url) => {
+    revoked.push(url);
+  });
+
+  const makeFakeDoc = (fireBeforePrint: boolean) => {
+    let removed = false;
+    const contentWindow = Object.assign(new EventTarget(), {
+      focus: vi.fn(),
+      print: () => {
+        if (fireBeforePrint) contentWindow.dispatchEvent(new Event("beforeprint"));
+      },
+    }) as unknown as Window;
+    const fakeFrame = Object.assign(new EventTarget(), {
+      srcdoc: "",
+      tabIndex: 0,
+      contentWindow,
+      contentDocument: { images: [] },
+      setAttribute: () => {},
+      remove: () => {
+        removed = true;
+      },
+    });
+    const fakeDoc = {
+      body: {
+        appendChild: () => {
+          queueMicrotask(() => fakeFrame.dispatchEvent(new Event("load")));
+        },
+      },
+      createElement: () => fakeFrame,
+    } as unknown as Document;
+    return { fakeDoc, isRemoved: () => removed };
+  };
+
+  // Neither beforeprint nor afterprint: releases at once with print-not-started.
+  const noStart = makeFakeDoc(false);
+  await expect(
+    printSheetsInHost(
+      noStart.fakeDoc,
+      "NoStart",
+      { widthPt: 612, heightPt: 792 },
+      [{ widthPt: 612, heightPt: 792, turned: false, png: letterPng }],
+      { coordinator },
+    ),
+  ).rejects.toMatchObject({ reason: "print-not-started" });
+  expect(noStart.isRemoved()).toBe(true);
+  expect(coordinator.activePrint).toBeUndefined();
+
+  // Only beforeprint fires (afterprint missing): pages stay alive until Cancel aborts and releases.
+  const missingAfter = makeFakeDoc(true);
+  const controller = new AbortController();
+  const onWaitingForAfterPrint = vi.fn();
+  const pending = printSheetsInHost(
+    missingAfter.fakeDoc,
+    "OpenDialog",
+    { widthPt: 612, heightPt: 792 },
+    [{ widthPt: 612, heightPt: 792, turned: false, png: letterPng }],
+    {
+      coordinator,
+      signal: controller.signal,
+      onWaitingForAfterPrint,
+    },
+  );
+  await flushMicrotasks();
+  expect(onWaitingForAfterPrint).toHaveBeenCalledTimes(1);
+  expect(missingAfter.isRemoved()).toBe(false);
+  expect(coordinator.activePrint).toBeDefined();
+
+  controller.abort();
+  await pending;
+  expect(missingAfter.isRemoved()).toBe(true);
+  expect(coordinator.activePrint).toBeUndefined();
+  expect(revoked).toEqual(["blob:t3code://app/sheet-1", "blob:t3code://app/sheet-2"]);
+});
+
+it("limits error notices on guest floods and shows no notices for a hidden app", async () => {
+  const doc = { activeElement: null as unknown };
+  const host = Object.assign(new EventTarget(), {
+    document: doc as unknown as Document,
+  }) as unknown as Window;
+  const guest = { postMessage: vi.fn(), focus: vi.fn() } as unknown as Window;
+  const frame = { contentWindow: guest, focus: vi.fn() } as unknown as HTMLIFrameElement;
+  doc.activeElement = frame;
+  const origin = "t3code://wordcraft.artcraft.invalid";
+
+  let visible = true;
+  const ui = createTestNotifier();
+  const handle = connectEditorPrint(host, frame, "wordcraft", origin, () => visible, {
+    coordinator: createPrintCoordinator(),
+    notifier: ui.notifier,
+    now: () => 1_000,
+    hasUserActivation: () => true,
+  });
+
+  // 1,000 malformed guest messages must not create 1,000 notices.
+  for (let i = 0; i < 1000; i++) {
+    host.dispatchEvent(
+      Object.assign(new Event("message"), {
+        source: guest,
+        origin,
+        data: {
+          channel: "artcraft:print",
+          kind: "pdf",
+          jobId: i,
+          title: "Bad",
+          bytes: new ArrayBuffer(0),
+        },
+      }),
+    );
+  }
+  expect(ui.failures.length).toBeGreaterThan(0);
+  expect(ui.failures.length).toBeLessThanOrEqual(3);
+
+  // A hidden app shows no notices at all.
+  const hiddenUi = createTestNotifier();
+  visible = false;
+  const hiddenHandle = connectEditorPrint(
+    host,
+    frame,
+    "gridcraft",
+    "t3code://gridcraft.artcraft.invalid",
+    () => false,
+    {
+      coordinator: createPrintCoordinator(),
+      notifier: hiddenUi.notifier,
+      now: () => 1_000,
+      hasUserActivation: () => true,
+    },
+  );
+  for (let i = 0; i < 10; i++) {
+    host.dispatchEvent(
+      Object.assign(new Event("message"), {
+        source: guest,
+        origin: "t3code://gridcraft.artcraft.invalid",
+        data: {
+          channel: "artcraft:print",
+          kind: "pdf",
+          jobId: i,
+          title: "Hidden",
+          bytes: pdfHeader,
+        },
+      }),
+    );
+  }
+  expect(hiddenUi.failures).toEqual([]);
+
+  handle.disconnect();
+  hiddenHandle.disconnect();
+});
+
+it("does not count cancelled prints toward the burst limit, offers one-click print after >60s, and returns focus after printing", async () => {
+  const doc = { activeElement: null as unknown };
+  const host = Object.assign(new EventTarget(), {
+    document: doc as unknown as Document,
+  }) as unknown as Window;
+  const guestFocus = vi.fn();
+  const frameFocus = vi.fn();
+  const guest = { postMessage: vi.fn(), focus: guestFocus } as unknown as Window;
+  const frame = { contentWindow: guest, focus: frameFocus } as unknown as HTMLIFrameElement;
+  doc.activeElement = frame;
+  const origin = "t3code://wordcraft.artcraft.invalid";
+
+  let nowMs = 1_000;
+  let userActivated = true;
+  const coordinator = createPrintCoordinator();
+  const ui = createTestNotifier();
+  const fakeSheet: PrintableSheet = { widthPt: 612, heightPt: 792, turned: false, png: letterPng };
+  let slowMode = true;
+  const renderPdf = vi.fn(async (_bytes: ArrayBuffer, opts?: { signal?: AbortSignal }) => {
+    if (!slowMode) return { paper: { widthPt: 612, heightPt: 792 }, sheets: [fakeSheet] };
+    return await new Promise<{
+      paper: { widthPt: number; heightPt: number };
+      sheets: readonly PrintableSheet[];
+    }>((_, reject) => {
+      opts?.signal?.addEventListener("abort", () => reject(new Error("aborted")), { once: true });
+    });
+  });
+  const printSheets = vi.fn(async () => {});
+
+  const handle = connectEditorPrint(host, frame, "wordcraft", origin, () => true, {
+    renderPdf,
+    printSheets,
+    coordinator,
+    notifier: ui.notifier,
+    now: () => nowMs,
+    hasUserActivation: () => userActivated,
+    maxPrintsPerWindow: 2,
+    burstWindowMs: 30_000,
+  });
+
+  const send = (data: Record<string, unknown>) =>
+    host.dispatchEvent(
+      Object.assign(new Event("message"), {
+        source: guest,
+        origin,
+        data,
+      }),
+    );
+
+  // Cancel 3 prints in a row: none should count toward maxPrintsPerWindow=2.
+  for (let i = 1; i <= 3; i++) {
+    nowMs += 6_000;
+    userActivated = true;
+    send({ channel: "artcraft:print", kind: "pdf", jobId: i, title: `C${i}`, bytes: pdfHeader });
+    await flushMicrotasks();
+    ui.triggerCancel();
+    await flushMicrotasks();
+  }
+
+  // Two real prints still succeed, and focus returns to the app frame after each print.
+  slowMode = false;
+  nowMs += 6_000;
+  send({ channel: "artcraft:print", kind: "pdf", jobId: 10, title: "R1", bytes: pdfHeader });
+  await flushMicrotasks();
+  nowMs += 6_000;
+  send({ channel: "artcraft:print", kind: "pdf", jobId: 11, title: "R2", bytes: pdfHeader });
+  await flushMicrotasks();
+  expect(printSheets).toHaveBeenCalledTimes(2);
+  expect(frameFocus).toHaveBeenCalledTimes(2);
+  expect(guestFocus).toHaveBeenCalledTimes(2);
+  expect(ui.failures).toEqual([]);
+
+  // Export taking >60s offers a one-click Print prompt instead of "not-activated".
+  nowMs += 35_000;
+  userActivated = true;
+  send({ channel: "artcraft:print:gesture" });
+  nowMs += 65_000;
+  userActivated = false;
+  send({ channel: "artcraft:print", kind: "pdf", jobId: 12, title: "VerySlow", bytes: pdfHeader });
+  await flushMicrotasks();
+  expect(ui.failures).toEqual([]);
+  expect(printSheets).toHaveBeenCalledTimes(2);
+  expect(ui.counts().slowExportOffered).toBe(1);
+
+  ui.triggerSlowPrint();
+  await flushMicrotasks();
+  expect(printSheets).toHaveBeenCalledTimes(3);
+
+  handle.disconnect();
 });

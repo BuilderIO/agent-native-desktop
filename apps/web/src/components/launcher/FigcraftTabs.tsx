@@ -259,8 +259,12 @@ export function EditorFrame({
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Chromium keeps routing keys to a focused cross-origin frame even after its parent is hidden.
   useLayoutEffect(() => {
     visibleRef.current = visible;
-    if (!visible) frame.current?.blur();
-    else printControl.current?.onVisible();
+    if (!visible) {
+      frame.current?.blur();
+      printControl.current?.onHidden();
+    } else {
+      printControl.current?.onVisible();
+    }
   }, [visible]);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- switching to this app hands the keyboard to its guest, which a hidden-then-shown frame does not take by itself.
   useLayoutEffect(() => {
