@@ -28,6 +28,7 @@ import { createReviewedInstaller } from "./ReviewedInstaller.ts";
 import { reviewedFailure } from "./ReviewedFailure.ts";
 import { createLauncherPackages } from "./LauncherPackages.ts";
 import { localModWorkActive } from "./LocalModActivity.ts";
+import { preimages } from "./modPreimages.ts";
 import { shouldAutoApplyUpdate } from "../updates/autoApply.ts";
 
 // Records every temporary directory made, so a test can tell that a stopped build wrote nothing.
@@ -3690,7 +3691,26 @@ it("retains both reviewed editor listings over saved changes and protects an uns
   expect((await mgr.batchPatch(id, fixture.extra))?.installed).toBe(true);
   expect(await NodeFSP.readFile(path, "utf8")).toContain("Other");
   fixture.setRelease("a".repeat(40), "0.21.0");
+  // An installed mod stays visible and removable on the old base; uninstalled mods require adaptation.
   expect(await mgr.batchPatch(id, fixture.extra)).toMatchObject({
+    installed: true,
+    blocked: undefined,
+    drift: false,
+  });
+  const uninstalledExtra = await fixture.add(
+    "Uninstalled",
+    [
+      "diff --git a/apps/figcraft-web/src/web.rs b/apps/figcraft-web/src/web.rs",
+      "--- a/apps/figcraft-web/src/web.rs",
+      "+++ b/apps/figcraft-web/src/web.rs",
+      "@@ -1 +1 @@",
+      '-pub const TITLE: &str = "Stock";',
+      '+pub const TITLE: &str = "Uninstalled";',
+      "",
+    ].join("\n"),
+  );
+  expect(await mgr.batchPatch(id, uninstalledExtra)).toMatchObject({
+    installed: false,
     blocked: expect.stringContaining("adaptation"),
     drift: true,
   });
@@ -7330,4 +7350,729 @@ it("checks out repos without Git LFS unchanged and skips LFS filters when presen
       );
     }
   }
+});
+
+describe("base upgrades swap unchanged Store mods using real NoteCraft 0.0.34 and 0.0.42 patches", () => {
+  const notecraftModsRoot = NodePath.resolve(
+    import.meta.dirname,
+    "../../../../agent-native/upstream/mods/notecraft",
+  );
+
+  async function readRealNoteCraftPatches() {
+    const read = (rel: string) => NodeFSP.readFile(NodePath.join(notecraftModsRoot, rel), "utf8");
+    const broken034 = await read(
+      "notecraft-find-broken-links/previous/da18e42578d9ef948815b5ff86c71341b59e4f6dfc9e06644e74543f2d7b4f96.patch",
+    );
+    const broken042 = await read("notecraft-find-broken-links/changes.patch");
+    const backlinks034 = await read(
+      "notecraft-show-backlinks/previous/62e4d21ea55fb05a1c07c34b884d2d1232b49c37595cb99890cb9220412bf15f.patch",
+    );
+    const backlinks042 = await read("notecraft-show-backlinks/changes.patch");
+    return {
+      broken034,
+      broken034Sha: NodeCrypto.hash("sha256", broken034),
+      broken042,
+      broken042Sha: NodeCrypto.hash("sha256", broken042),
+      backlinks034,
+      backlinks034Sha: NodeCrypto.hash("sha256", backlinks034),
+      backlinks042,
+      backlinks042Sha: NodeCrypto.hash("sha256", backlinks042),
+    };
+  }
+
+  function renderPreimages(patches: string[], extra: Record<string, string>) {
+    const files: Record<string, string> = { ...extra };
+    for (const [file, lines] of preimages(patches)) {
+      files[file] = Array.from(lines, (line, index) => line ?? `// gap ${index}`).join("\n") + "\n";
+    }
+    return files;
+  }
+
+  async function createRealNoteCraftUpgradeFixture(basePath: string) {
+    const real = await readRealNoteCraftPatches();
+    const upstreamDir = NodePath.join(basePath, "upstream");
+    const fontsDir = NodePath.join(basePath, "fonts");
+    const patchesDir = NodePath.join(basePath, "patches");
+    const reviewedDir = NodePath.join(patchesDir, "reviewed");
+    const binDir = NodePath.join(basePath, "bin");
+    const sysroot = NodePath.join(basePath, "sysroot");
+    const storeRoot = NodePath.join(basePath, "store");
+    const toolPath = await makeFakeTools(binDir, sysroot);
+    const fontsRev = await makeFixtureRepo(fontsDir, { "README.md": "fonts\n" });
+
+    const common = {
+      "Cargo.toml": "[workspace]\n",
+      "apps/figcraft-web/index.html":
+        '<!doctype html><body><canvas id="figcraft_canvas"></canvas></body>\n',
+      "crates/ui-egui/src/personal.rs": 'pub const NOTE: &str = "stock";\n',
+    };
+    const rev034 = await makeFixtureRepo(
+      upstreamDir,
+      renderPreimages([real.broken034, real.backlinks034], common),
+    );
+    const files042 = renderPreimages([real.broken042, real.backlinks042], common);
+    for (const [rel, content] of Object.entries(files042)) {
+      const full = NodePath.join(upstreamDir, rel);
+      await NodeFSP.mkdir(NodePath.dirname(full), { recursive: true });
+      await NodeFSP.writeFile(full, content);
+    }
+    await git(upstreamDir, ["add", "."]);
+    await git(upstreamDir, ["commit", "--quiet", "-m", "notecraft 0.0.42"]);
+    const rev042 = await git(upstreamDir, ["rev-parse", "HEAD"]);
+
+    await NodeFSP.mkdir(reviewedDir, { recursive: true });
+    for (const [sha, text] of [
+      [real.broken034Sha, real.broken034],
+      [real.broken042Sha, real.broken042],
+      [real.backlinks034Sha, real.backlinks034],
+      [real.backlinks042Sha, real.backlinks042],
+    ] as const) {
+      await NodeFSP.writeFile(NodePath.join(reviewedDir, sha + ".patch"), text);
+    }
+
+    let currentRev = rev034;
+    let currentVersion = "0.0.34";
+    let currentMods: Array<{
+      name: string;
+      description: string;
+      sha256: string;
+      previousPatchIds?: readonly string[];
+    }> = [
+      {
+        name: "Find broken links",
+        description: "Find broken links",
+        sha256: real.broken034Sha,
+      },
+      {
+        name: "Show backlinks",
+        description: "Show backlinks",
+        sha256: real.backlinks034Sha,
+      },
+    ];
+
+    const id = "figcraft";
+    const resolveSpec = (editorId: string): EditorSourceSpec | undefined =>
+      editorId === id
+        ? {
+            kind: "rust-trunk",
+            id,
+            name: "NoteCraft",
+            source: upstreamDir,
+            version: currentVersion,
+            revision: currentRev,
+            additionalReviewedPatches: currentMods,
+            webDir: "apps/figcraft-web",
+            cargoBin: "figcraft-web",
+            cargoProfile: "release",
+            wasmBindgen: "0.2.129",
+            minRustMinor: 95,
+            fontsSource: fontsDir,
+            fontsRevision: fontsRev,
+            canvasId: "figcraft_canvas",
+            editableRoots: ["apps/figcraft-web/", "crates/"],
+          }
+        : undefined;
+
+    const buildCommand: BuildCommand = async ({ workspace, distDir }) => {
+      await NodeFSP.mkdir(distDir, { recursive: true });
+      const html = await NodeFSP.readFile(
+        NodePath.join(workspace, "apps/figcraft-web/index.html"),
+        "utf8",
+      );
+      const app = await NodeFSP.readFile(
+        NodePath.join(workspace, "crates/ui-egui/src/app.rs"),
+        "utf8",
+      );
+      const personal = await NodeFSP.readFile(
+        NodePath.join(workspace, "crates/ui-egui/src/personal.rs"),
+        "utf8",
+      );
+      const broken = await NodeFSP.readFile(
+        NodePath.join(workspace, "crates/store/src/broken_links.rs"),
+        "utf8",
+      ).catch(() => "");
+      await NodeFSP.writeFile(NodePath.join(distDir, "index.html"), html);
+      await NodeFSP.writeFile(
+        NodePath.join(distDir, "figcraft-web.js"),
+        JSON.stringify({ app, personal, broken }),
+      );
+      await NodeFSP.writeFile(NodePath.join(distDir, "figcraft-web_bg.wasm"), "wasm");
+    };
+
+    const makeManager = (customBuild: BuildCommand = buildCommand) =>
+      createEditorSourceEditions(storeRoot, {
+        env: { PATH: toolPath },
+        resolveSpec,
+        basePatchesDir: () => patchesDir,
+        buildCommand: customBuild,
+      });
+
+    const readActive = async (mgr: ReturnType<typeof makeManager>) => {
+      const dist = await mgr.activeDist(id);
+      if (!dist) return undefined;
+      return JSON.parse(
+        await NodeFSP.readFile(NodePath.join(dist.dir, "figcraft-web.js"), "utf8"),
+      ) as { app: string; personal: string; broken: string };
+    };
+
+    const switchTo042 = (options: { includeBacklinks?: boolean } = {}) => {
+      currentRev = rev042;
+      currentVersion = "0.0.42";
+      currentMods = [
+        {
+          name: "Find broken links",
+          description: "Find broken links",
+          sha256: real.broken042Sha,
+          previousPatchIds: [real.broken034Sha],
+        },
+        ...(options.includeBacklinks === false
+          ? []
+          : [
+              {
+                name: "Show backlinks",
+                description: "Show backlinks",
+                sha256: real.backlinks042Sha,
+                previousPatchIds: [real.backlinks034Sha],
+              },
+            ]),
+      ];
+    };
+
+    const installOn034 = async (mods: Array<"broken" | "backlinks">) => {
+      const mgr = makeManager();
+      await mgr.ensureReviewed(id, async () => true);
+      const workspace = await mgr.prepare(id);
+      for (const which of mods) {
+        const sha = which === "broken" ? real.broken034Sha : real.backlinks034Sha;
+        const name = which === "broken" ? "Find broken links" : "Show backlinks";
+        const entry = (await mgr.batchPatch(id, sha))!;
+        await mgr.applyReviewed(id, {
+          operation: "install",
+          patches: [{ id: `${id}:${sha}`, name, patch: entry.text }],
+          signal: new AbortController().signal,
+        });
+      }
+      return { mgr, workspace };
+    };
+
+    return {
+      id,
+      real,
+      rev034,
+      rev042,
+      storeRoot,
+      buildCommand,
+      makeManager,
+      readActive,
+      switchTo042,
+      installOn034,
+    };
+  }
+
+  it("swaps an unchanged Find Broken Links 0.0.34 build onto 0.0.42 and supports rollback", async () => {
+    await using tmp = await NodeFSP.mkdtempDisposable(
+      NodePath.join(NodeOS.tmpdir(), "notecraft-swap-only-"),
+    );
+    const fx = await createRealNoteCraftUpgradeFixture(tmp.path);
+    const { mgr } = await fx.installOn034(["broken"]);
+    const beforeDist = await mgr.activeDist(fx.id);
+
+    fx.switchTo042();
+    const next = fx.makeManager();
+    await next.upgrade(fx.id, false);
+
+    const status = await next.status(fx.id);
+    expect(status.version).toBe("0.0.42");
+    expect(status.updatePending).toBeUndefined();
+    expect(status.canRollback).toBe(true);
+    const card = await next.batchPatch(fx.id, fx.real.broken042Sha);
+    expect(card).toMatchObject({
+      installed: true,
+      drift: false,
+      blocked: undefined,
+      text: fx.real.broken042,
+    });
+    const built = await fx.readActive(next);
+    expect(built?.broken).toContain("BrokenReason");
+    expect(built?.app).toContain("broken_links");
+
+    await next.rollback(fx.id);
+    expect(await next.activeDist(fx.id)).toEqual(beforeDist);
+  });
+
+  it("swaps Find Broken Links onto 0.0.42 while keeping a personal change elsewhere", async () => {
+    await using tmp = await NodeFSP.mkdtempDisposable(
+      NodePath.join(NodeOS.tmpdir(), "notecraft-swap-personal-"),
+    );
+    const fx = await createRealNoteCraftUpgradeFixture(tmp.path);
+    const { mgr, workspace } = await fx.installOn034(["broken"]);
+    await NodeFSP.writeFile(
+      NodePath.join(workspace, "crates/ui-egui/src/personal.rs"),
+      'pub const NOTE: &str = "mine";\n',
+    );
+    await mgr.preview(fx.id, await mgr.diff(fx.id));
+    await mgr.save(fx.id);
+
+    fx.switchTo042();
+    const next = fx.makeManager();
+    await next.upgrade(fx.id, false);
+
+    const built = await fx.readActive(next);
+    expect(built?.personal).toBe('pub const NOTE: &str = "mine";\n');
+    expect(built?.broken).toContain("BrokenReason");
+    expect(await next.batchPatch(fx.id, fx.real.broken042Sha)).toMatchObject({
+      installed: true,
+      drift: false,
+      blocked: undefined,
+    });
+  });
+
+  it("refuses to upgrade when the person edited inside Find Broken Links, keeping 0.0.34 active", async () => {
+    await using tmp = await NodeFSP.mkdtempDisposable(
+      NodePath.join(NodeOS.tmpdir(), "notecraft-swap-edited-mod-"),
+    );
+    const fx = await createRealNoteCraftUpgradeFixture(tmp.path);
+    const { mgr, workspace } = await fx.installOn034(["broken"]);
+    const modFile = NodePath.join(workspace, "crates/store/src/broken_links.rs");
+    await NodeFSP.writeFile(
+      modFile,
+      (await NodeFSP.readFile(modFile, "utf8")).replace("Missing target", "Custom missing label"),
+    );
+    await mgr.preview(fx.id, await mgr.diff(fx.id));
+    await mgr.save(fx.id);
+    const beforeDist = await mgr.activeDist(fx.id);
+    const stateFile = NodePath.join(fx.storeRoot, fx.id, "editions.json");
+    const beforeState = await NodeFSP.readFile(stateFile, "utf8");
+
+    fx.switchTo042();
+    const next = fx.makeManager();
+    await expect(next.upgrade(fx.id, false)).rejects.toThrow(/conflict|merge/i);
+
+    expect(await next.activeDist(fx.id)).toEqual(beforeDist);
+    expect(await NodeFSP.readFile(stateFile, "utf8")).toBe(beforeState);
+    expect((await fx.readActive(next))?.broken).toContain("Custom missing label");
+  });
+
+  it("refuses to upgrade when one of two installed mods has no 0.0.42 version", async () => {
+    await using tmp = await NodeFSP.mkdtempDisposable(
+      NodePath.join(NodeOS.tmpdir(), "notecraft-swap-missing-mod-"),
+    );
+    const fx = await createRealNoteCraftUpgradeFixture(tmp.path);
+    const { mgr } = await fx.installOn034(["broken", "backlinks"]);
+    const beforeDist = await mgr.activeDist(fx.id);
+    const stateFile = NodePath.join(fx.storeRoot, fx.id, "editions.json");
+    const beforeState = await NodeFSP.readFile(stateFile, "utf8");
+
+    fx.switchTo042({ includeBacklinks: false });
+    const next = fx.makeManager();
+    await expect(next.upgrade(fx.id, false)).rejects.toThrow(/does not have an update/i);
+
+    expect(await next.activeDist(fx.id)).toEqual(beforeDist);
+    expect(await NodeFSP.readFile(stateFile, "utf8")).toBe(beforeState);
+  });
+
+  it("leaves 0.0.34 active when the upgrade is cancelled or crashes mid-build", async () => {
+    await using tmp = await NodeFSP.mkdtempDisposable(
+      NodePath.join(NodeOS.tmpdir(), "notecraft-swap-cancel-crash-"),
+    );
+    const fx = await createRealNoteCraftUpgradeFixture(tmp.path);
+    const { mgr } = await fx.installOn034(["broken"]);
+    const beforeDist = await mgr.activeDist(fx.id);
+    const appDir = NodePath.join(fx.storeRoot, fx.id);
+    const stateFile = NodePath.join(appDir, "editions.json");
+    const beforeState = await NodeFSP.readFile(stateFile, "utf8");
+    const stages = async () =>
+      (await NodeFSP.readdir(appDir)).filter((entry) => entry.startsWith("workspace-"));
+
+    fx.switchTo042();
+
+    // 1. Cancel in the middle of the build.
+    const abort = new AbortController();
+    const cancelled = fx.makeManager(async (ctx) => {
+      abort.abort(new Error("user cancelled"));
+      await fx.buildCommand(ctx);
+    });
+    await expect(cancelled.upgrade(fx.id, false, abort.signal)).rejects.toThrow("user cancelled");
+    expect(await cancelled.activeDist(fx.id)).toEqual(beforeDist);
+    expect(await NodeFSP.readFile(stateFile, "utf8")).toBe(beforeState);
+    expect(await stages()).toEqual([]);
+
+    // 2. Crash mid-build.
+    const crashed = fx.makeManager(async () => {
+      throw new Error("simulated crash during build");
+    });
+    await expect(crashed.upgrade(fx.id, false)).rejects.toThrow("simulated crash during build");
+    expect(await crashed.activeDist(fx.id)).toEqual(beforeDist);
+    expect(await NodeFSP.readFile(stateFile, "utf8")).toBe(beforeState);
+    expect(await stages()).toEqual([]);
+
+    // 3. Subsequent retry completes cleanly.
+    const recovered = fx.makeManager();
+    await recovered.upgrade(fx.id, false);
+    expect((await recovered.status(fx.id)).version).toBe("0.0.42");
+  });
+
+  it("shows Find Broken Links as installed on 0.0.34 and lets Remove succeed there", async () => {
+    await using tmp = await NodeFSP.mkdtempDisposable(
+      NodePath.join(NodeOS.tmpdir(), "notecraft-remove-on-034-"),
+    );
+    const fx = await createRealNoteCraftUpgradeFixture(tmp.path);
+    await fx.installOn034(["broken"]);
+
+    fx.switchTo042();
+    const next = fx.makeManager();
+    const card = await next.batchPatch(fx.id, fx.real.broken042Sha);
+    expect(card).toMatchObject({
+      installed: true,
+      drift: false,
+      blocked: undefined,
+      text: fx.real.broken034,
+    });
+    expect(card?.replacement).toBeUndefined();
+
+    await next.applyReviewed(fx.id, {
+      operation: "remove",
+      patches: [
+        {
+          id: `${fx.id}:${fx.real.broken042Sha}`,
+          name: "Find broken links",
+          patch: card!.text,
+        },
+      ],
+      signal: new AbortController().signal,
+    });
+
+    expect(await next.batchPatch(fx.id, fx.real.broken042Sha)).toMatchObject({
+      installed: false,
+      drift: true,
+      blocked: expect.stringContaining("adaptation"),
+    });
+    const state = JSON.parse(
+      await NodeFSP.readFile(NodePath.join(fx.storeRoot, fx.id, "editions.json"), "utf8"),
+    ) as { active: { revision: string; version?: string } };
+    expect(state.active.revision).toBe(fx.rev034);
+    expect(state.active.version).toBe("0.0.34");
+  });
+
+  it("refuses atomically when an installed mod carries a draftPatch alongside a distant personal edit and a normal sibling", async () => {
+    await using tmp = await NodeFSP.mkdtempDisposable(
+      NodePath.join(NodeOS.tmpdir(), "notecraft-swap-draftpatch-"),
+    );
+    const fx = await createRealNoteCraftUpgradeFixture(tmp.path);
+    const { mgr, workspace } = await fx.installOn034(["backlinks"]);
+    // Create a distant personal draft on 0.0.34 in a file shared with Find Broken Links (app.rs line 1, far from mod hunks) so reviewedApply creates a real draftPatch receipt.
+    const appFile = NodePath.join(workspace, "crates/ui-egui/src/app.rs");
+    await NodeFSP.writeFile(
+      appFile,
+      (await NodeFSP.readFile(appFile, "utf8")).replace("// gap 0", "// distant personal line"),
+    );
+    const mods = [
+      {
+        version: 1 as const,
+        app: fx.id as "figcraft",
+        base: fx.rev034,
+        name: "Find broken links",
+        instructions: "Install Find broken links beside draft.",
+        patch: fx.real.broken034,
+      },
+    ];
+    const { candidate } = await mgr.adapt(fx.id, { action: "reviewedAdapt", mods });
+    if (!candidate) throw new Error("Expected adapt candidate");
+    try {
+      await git(candidate.workspace, [
+        "apply",
+        "--whitespace=nowarn",
+        NodePath.join(tmp.path, "patches/reviewed", fx.real.broken034Sha + ".patch"),
+      ]);
+      const { patch } = await mgr.adapt(fx.id, { action: "reviewedInspect", mods, candidate });
+      await mgr.adapt(fx.id, { action: "reviewedApply", mods, candidate, expected: patch });
+    } finally {
+      await NodeFSP.rm(candidate.workspace, { recursive: true, force: true });
+    }
+    // reviewedApply already saved the adapted edition (distant personal line + draftPatch receipt) with a clean checkout.
+    const appDir = NodePath.join(fx.storeRoot, fx.id);
+    const stateFile = NodePath.join(appDir, "editions.json");
+    const beforeDist = await mgr.activeDist(fx.id);
+    const beforeState = await NodeFSP.readFile(stateFile, "utf8");
+
+    fx.switchTo042();
+    const next = fx.makeManager();
+    await expect(next.upgrade(fx.id, false)).rejects.toThrow(/personal edits/i);
+
+    expect(await next.activeDist(fx.id)).toEqual(beforeDist);
+    expect(await NodeFSP.readFile(stateFile, "utf8")).toBe(beforeState);
+    expect(await NodeFSP.readFile(appFile, "utf8")).toContain("distant personal line");
+  });
+
+  it("removes an old 0.0.34 draftPatch receipt using the current 0.0.42 card ID and cleans draftMods", async () => {
+    await using tmp = await NodeFSP.mkdtempDisposable(
+      NodePath.join(NodeOS.tmpdir(), "notecraft-remove-draftpatch-034-"),
+    );
+    const fx = await createRealNoteCraftUpgradeFixture(tmp.path);
+    const mgr = fx.makeManager();
+    await mgr.ensureReviewed(fx.id, async () => true);
+    const workspace = await mgr.prepare(fx.id);
+    // Live draft in a file shared with Find Broken Links (app.rs line 1, far from mod hunks) so reviewedApply records draftPatch + draftMods.
+    const appFile = NodePath.join(workspace, "crates/ui-egui/src/app.rs");
+    await NodeFSP.writeFile(
+      appFile,
+      (await NodeFSP.readFile(appFile, "utf8")).replace("// gap 0", "// live draft line"),
+    );
+    const mods = [
+      {
+        version: 1 as const,
+        app: fx.id as "figcraft",
+        base: fx.rev034,
+        name: "Find broken links",
+        instructions: "Install Find broken links beside live draft.",
+        patch: fx.real.broken034,
+      },
+    ];
+    const { candidate } = await mgr.adapt(fx.id, { action: "reviewedAdapt", mods });
+    if (!candidate) throw new Error("Expected adapt candidate");
+    try {
+      await git(candidate.workspace, [
+        "apply",
+        "--whitespace=nowarn",
+        NodePath.join(tmp.path, "patches/reviewed", fx.real.broken034Sha + ".patch"),
+      ]);
+      const { patch } = await mgr.adapt(fx.id, { action: "reviewedInspect", mods, candidate });
+      await mgr.adapt(fx.id, { action: "reviewedApply", mods, candidate, expected: patch });
+    } finally {
+      await NodeFSP.rm(candidate.workspace, { recursive: true, force: true });
+    }
+
+    const stateFile = NodePath.join(fx.storeRoot, fx.id, "editions.json");
+    const beforeState = JSON.parse(await NodeFSP.readFile(stateFile, "utf8")) as {
+      draftMods?: string[];
+    };
+    expect(beforeState.draftMods).toContain(`${fx.id}:${fx.real.broken034Sha}`);
+
+    fx.switchTo042();
+    const next = fx.makeManager();
+    const card = await next.batchPatch(fx.id, fx.real.broken042Sha);
+    expect(card).toMatchObject({
+      installed: true,
+      drift: false,
+      blocked: undefined,
+      text: fx.real.broken034,
+    });
+    expect(card?.replacement).toBeUndefined();
+
+    await next.applyReviewed(fx.id, {
+      operation: "remove",
+      patches: [
+        {
+          id: `${fx.id}:${fx.real.broken042Sha}`,
+          name: "Find broken links",
+          patch: card!.text,
+        },
+      ],
+      signal: new AbortController().signal,
+    });
+
+    const afterState = JSON.parse(await NodeFSP.readFile(stateFile, "utf8")) as {
+      draftMods?: string[];
+    };
+    expect(afterState.draftMods ?? []).not.toContain(`${fx.id}:${fx.real.broken034Sha}`);
+    expect(await NodeFSP.readFile(appFile, "utf8")).toContain("live draft line");
+    expect(await next.batchPatch(fx.id, fx.real.broken042Sha)).toMatchObject({
+      installed: false,
+      drift: true,
+    });
+  });
+
+  it("prefers the recorded family receipt over an overlapping v1 patch so Remove leaves neither v2 file behind", async () => {
+    await using tmp = await NodeFSP.mkdtempDisposable(
+      NodePath.join(NodeOS.tmpdir(), "notecraft-family-receipt-v2-"),
+    );
+    const fx = await createRealNoteCraftUpgradeFixture(tmp.path);
+    const v1 = [
+      "diff --git a/crates/store/src/file_a.rs b/crates/store/src/file_a.rs",
+      "new file mode 100644",
+      "--- /dev/null",
+      "+++ b/crates/store/src/file_a.rs",
+      "@@ -0,0 +1 @@",
+      "+pub const A: u32 = 1;",
+      "",
+    ].join("\n");
+    const v2 =
+      v1 +
+      [
+        "diff --git a/crates/store/src/file_b.rs b/crates/store/src/file_b.rs",
+        "new file mode 100644",
+        "--- /dev/null",
+        "+++ b/crates/store/src/file_b.rs",
+        "@@ -0,0 +1 @@",
+        "+pub const B: u32 = 2;",
+        "",
+      ].join("\n");
+    const v1Sha = NodeCrypto.hash("sha256", v1);
+    const v2Sha = NodeCrypto.hash("sha256", v2);
+    const reviewedDir = NodePath.join(tmp.path, "patches", "reviewed");
+    await NodeFSP.writeFile(NodePath.join(reviewedDir, v1Sha + ".patch"), v1);
+    await NodeFSP.writeFile(NodePath.join(reviewedDir, v2Sha + ".patch"), v2);
+
+    let rev = fx.rev034;
+    const id = fx.id;
+    const fontsRev = await git(NodePath.join(tmp.path, "fonts"), ["rev-parse", "HEAD"]);
+    const mgr = createEditorSourceEditions(fx.storeRoot, {
+      env: {
+        PATH: [NodePath.join(tmp.path, "bin"), NodePath.dirname(await gitBinary)].join(
+          NodePath.delimiter,
+        ),
+      },
+      resolveSpec: (editorId) =>
+        editorId === id
+          ? {
+              kind: "rust-trunk",
+              id,
+              name: "NoteCraft",
+              source: NodePath.join(tmp.path, "upstream"),
+              version: rev === fx.rev034 ? "0.0.34" : "0.0.42",
+              revision: rev,
+              additionalReviewedPatches: [
+                {
+                  name: "Two-file mod",
+                  description: "Adds A and B",
+                  sha256: v2Sha,
+                  previousPatchIds: [v1Sha],
+                },
+              ],
+              webDir: "apps/figcraft-web",
+              cargoBin: "figcraft-web",
+              cargoProfile: "release",
+              wasmBindgen: "0.2.129",
+              minRustMinor: 95,
+              fontsSource: NodePath.join(tmp.path, "fonts"),
+              fontsRevision: fontsRev,
+              canvasId: "figcraft_canvas",
+              editableRoots: ["apps/figcraft-web/", "crates/"],
+            }
+          : undefined,
+      basePatchesDir: () => NodePath.join(tmp.path, "patches"),
+      buildCommand: fx.buildCommand,
+    });
+    await mgr.ensureReviewed(id, async () => true);
+    const workspace = await mgr.prepare(id);
+    await mgr.applyReviewed(id, {
+      operation: "install",
+      patches: [{ id: `${id}:${v2Sha}`, name: "Two-file mod", patch: v2 }],
+      signal: new AbortController().signal,
+    });
+    // Switch base revision so mismatch is true; both v1 and v2 reverse-check, but v2's receipt must win.
+    rev = fx.rev042;
+    const card = await mgr.batchPatch(id, v2Sha);
+    expect(card).toMatchObject({ installed: true, drift: false, blocked: undefined, text: v2 });
+
+    await mgr.applyReviewed(id, {
+      operation: "remove",
+      patches: [{ id: `${id}:${v2Sha}`, name: "Two-file mod", patch: card!.text }],
+      signal: new AbortController().signal,
+    });
+    await expect(
+      NodeFSP.access(NodePath.join(workspace, "crates/store/src/file_a.rs")),
+    ).rejects.toThrow();
+    await expect(
+      NodeFSP.access(NodePath.join(workspace, "crates/store/src/file_b.rs")),
+    ).rejects.toThrow();
+  });
+
+  it("refuses ambiguous no-receipt v1/v2 fallback matches without modifying either file", async () => {
+    await using tmp = await NodeFSP.mkdtempDisposable(
+      NodePath.join(NodeOS.tmpdir(), "notecraft-ambiguous-fallback-"),
+    );
+    const fx = await createRealNoteCraftUpgradeFixture(tmp.path);
+    const v1 = [
+      "diff --git a/crates/store/src/file_a.rs b/crates/store/src/file_a.rs",
+      "new file mode 100644",
+      "--- /dev/null",
+      "+++ b/crates/store/src/file_a.rs",
+      "@@ -0,0 +1 @@",
+      "+pub const A: u32 = 1;",
+      "",
+    ].join("\n");
+    const v2 =
+      v1 +
+      [
+        "diff --git a/crates/store/src/file_b.rs b/crates/store/src/file_b.rs",
+        "new file mode 100644",
+        "--- /dev/null",
+        "+++ b/crates/store/src/file_b.rs",
+        "@@ -0,0 +1 @@",
+        "+pub const B: u32 = 2;",
+        "",
+      ].join("\n");
+    const v1Sha = NodeCrypto.hash("sha256", v1);
+    const v2Sha = NodeCrypto.hash("sha256", v2);
+    const reviewedDir = NodePath.join(tmp.path, "patches", "reviewed");
+    await NodeFSP.writeFile(NodePath.join(reviewedDir, v1Sha + ".patch"), v1);
+    await NodeFSP.writeFile(NodePath.join(reviewedDir, v2Sha + ".patch"), v2);
+
+    let rev = fx.rev034;
+    const id = fx.id;
+    const fontsRev = await git(NodePath.join(tmp.path, "fonts"), ["rev-parse", "HEAD"]);
+    const mgr = createEditorSourceEditions(fx.storeRoot, {
+      env: {
+        PATH: [NodePath.join(tmp.path, "bin"), NodePath.dirname(await gitBinary)].join(
+          NodePath.delimiter,
+        ),
+      },
+      resolveSpec: (editorId) =>
+        editorId === id
+          ? {
+              kind: "rust-trunk",
+              id,
+              name: "NoteCraft",
+              source: NodePath.join(tmp.path, "upstream"),
+              version: rev === fx.rev034 ? "0.0.34" : "0.0.42",
+              revision: rev,
+              additionalReviewedPatches: [
+                {
+                  name: "Two-file mod",
+                  description: "Adds A and B",
+                  sha256: v2Sha,
+                  previousPatchIds: [v1Sha],
+                },
+              ],
+              webDir: "apps/figcraft-web",
+              cargoBin: "figcraft-web",
+              cargoProfile: "release",
+              wasmBindgen: "0.2.129",
+              minRustMinor: 95,
+              fontsSource: NodePath.join(tmp.path, "fonts"),
+              fontsRevision: fontsRev,
+              canvasId: "figcraft_canvas",
+              editableRoots: ["apps/figcraft-web/", "crates/"],
+            }
+          : undefined,
+      basePatchesDir: () => NodePath.join(tmp.path, "patches"),
+      buildCommand: fx.buildCommand,
+    });
+    await mgr.ensureReviewed(id, async () => true);
+    const workspace = await mgr.prepare(id);
+    // Save both file_a.rs and file_b.rs manually (no adapted.json receipt), so both v1 and v2 reverse-check.
+    await NodeFSP.writeFile(
+      NodePath.join(workspace, "crates/store/src/file_a.rs"),
+      "pub const A: u32 = 1;\n",
+    );
+    await NodeFSP.writeFile(
+      NodePath.join(workspace, "crates/store/src/file_b.rs"),
+      "pub const B: u32 = 2;\n",
+    );
+    await mgr.preview(id, await mgr.diff(id));
+    await mgr.save(id);
+    const beforeDist = await mgr.activeDist(id);
+
+    rev = fx.rev042;
+    expect(await mgr.batchPatch(id, v2Sha)).toMatchObject({ installed: false, drift: true });
+    await expect(mgr.upgrade(id, false)).rejects.toThrow(/more than one version/i);
+    expect(await mgr.activeDist(id)).toEqual(beforeDist);
+    expect(
+      await NodeFSP.readFile(NodePath.join(workspace, "crates/store/src/file_a.rs"), "utf8"),
+    ).toBe("pub const A: u32 = 1;\n");
+    expect(
+      await NodeFSP.readFile(NodePath.join(workspace, "crates/store/src/file_b.rs"), "utf8"),
+    ).toBe("pub const B: u32 = 2;\n");
+  });
 });

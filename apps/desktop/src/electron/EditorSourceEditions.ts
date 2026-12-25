@@ -526,6 +526,34 @@ async function loadReviewedPatch(
   }
 }
 
+type ConfiguredReviewedMod = {
+  readonly id: string;
+  readonly name: string;
+  readonly sha256: string;
+  readonly previousPatchIds: readonly string[];
+};
+
+function specReviewedMods(spec: EditorSourceSpec): ConfiguredReviewedMod[] {
+  return [
+    ...(spec.reviewedPatchSha256
+      ? [
+          {
+            id: spec.id + ":" + spec.reviewedPatchSha256,
+            name: packageForPatch(spec.id, spec.reviewedPatchSha256)?.manifest.title ?? spec.name,
+            sha256: spec.reviewedPatchSha256,
+            previousPatchIds: spec.previousReviewedPatchSha256 ?? [],
+          },
+        ]
+      : []),
+    ...(spec.additionalReviewedPatches ?? []).map((patch) => ({
+      id: spec.id + ":" + patch.sha256,
+      name: patch.name,
+      sha256: patch.sha256,
+      previousPatchIds: patch.previousPatchIds ?? [],
+    })),
+  ];
+}
+
 async function loadBasePatches(spec: EditorSourceSpec, dir?: string) {
   if (!dir || !(await exists(dir))?.isDirectory()) {
     return { patches: [] as string[], digest: NodeCrypto.hash("sha256", "") };
@@ -1587,7 +1615,13 @@ export function createEditorSourceEditions(
         return draft;
       }
 
-      async function replay(base: Checkout, saved: Edition, expected: string, retiring?: string) {
+      async function replay(
+        base: Checkout,
+        saved: Edition,
+        expected: string,
+        retiring?: string,
+        prepare?: (trees: { priorBase: string; edited: string }) => Promise<string>,
+      ) {
         await git([
           "fetch",
           "--quiet",
@@ -1612,6 +1646,8 @@ export function createEditorSourceEditions(
           retained = await tree();
           await indexed(["apply", "--cached", "-"], retiring);
           if ((await tree()) !== edited) throw reviewedBlock("stale-revision");
+        } else if (prepare) {
+          retained = await prepare({ priorBase, edited });
         }
         const userPatch = await patch(priorBase, retained);
         const newBase = await baseTree();
@@ -2519,6 +2555,74 @@ export function createEditorSourceEditions(
       return loadReviewedPatch(spec, dir);
     }
 
+    type ResolvedModVersion =
+      | { readonly kind: "none" }
+      | { readonly kind: "ambiguous" }
+      | {
+          readonly kind: "matched";
+          readonly digest: string;
+          readonly patch: string;
+          readonly current: boolean;
+        };
+
+    // Single shared recognition rule for cards, receipt fallback, and base upgrades:
+    // trust a recorded family receipt first (never falling back to another raw version),
+    // and treat multiple raw matches without a receipt as ambiguous.
+    async function resolveModVersion(
+      repo: ReturnType<typeof checkout>,
+      saved: string,
+      records: readonly AdaptedMod[],
+      mod: ConfiguredReviewedMod,
+    ): Promise<ResolvedModVersion> {
+      const dir = basePatchesDir(id);
+      const digests = [...new Set([mod.sha256, ...mod.previousPatchIds.toReversed()])];
+      const matches = async (patch: string) => {
+        await repo.indexed(["read-tree", saved]);
+        return repo
+          .indexed(["apply", "--cached", "--reverse", "--check", "-"], patch)
+          .then(() => true, patchMismatch);
+      };
+      const receiptForDigest = (digest: string) =>
+        records.find((entry) =>
+          entry.version ? entry.version === digest : entry.id === id + ":" + digest,
+        );
+      const familyReceipts = digests
+        .map((digest) => ({ digest, receipt: receiptForDigest(digest) }))
+        .filter(
+          (item): item is { digest: string; receipt: AdaptedMod } => item.receipt !== undefined,
+        );
+      if (familyReceipts.length) {
+        for (const { digest, receipt } of familyReceipts) {
+          if (!(await matches(receipt.patch))) continue;
+          const published = await loadReviewedPatch(spec, dir, digest);
+          if (!published) continue;
+          return {
+            kind: "matched",
+            digest,
+            patch: published,
+            current: digest === mod.sha256,
+          };
+        }
+        return { kind: "none" };
+      }
+      const hits: Array<{ digest: string; patch: string }> = [];
+      for (const digest of digests) {
+        const published = await loadReviewedPatch(spec, dir, digest);
+        if (!published) continue;
+        if (await matches(published)) hits.push({ digest, patch: published });
+      }
+      if (hits.length === 1) {
+        const hit = hits[0]!;
+        return {
+          kind: "matched",
+          digest: hit.digest,
+          patch: hit.patch,
+          current: hit.digest === mod.sha256,
+        };
+      }
+      return hits.length > 1 ? { kind: "ambiguous" } : { kind: "none" };
+    }
+
     async function batchPatch(digest?: string) {
       const text = await loadReviewedPatch(spec, basePatchesDir(id), digest);
       if (!text) return;
@@ -2543,61 +2647,38 @@ export function createEditorSourceEditions(
       if (state?.saved) {
         await verify(state.saved);
         const records = await readAdapted(paths.dir(state.saved));
-        const receiptFor = (patch: string) => {
-          const hash = NodeCrypto.hash("sha256", patch);
-          return records.find((mod) =>
-            mod.version ? mod.version === hash : mod.id === id + ":" + hash,
-          );
+        const repo = checkout(state.active, indexName);
+        const saved = await repo.savedTree(state.saved);
+        const targetDigest = digest ?? spec.reviewedPatchSha256 ?? NodeCrypto.hash("sha256", text);
+        const mod = specReviewedMods(spec).find((entry) => entry.sha256 === targetDigest) ?? {
+          id: id + ":" + targetDigest,
+          name: spec.name,
+          sha256: targetDigest,
+          previousPatchIds: [],
         };
-        const actual = receiptFor(text)?.patch ?? (mismatch ? undefined : text);
-        if (actual) {
-          // All checks are read-only. Reconstruct this saved tree just once, even
-          // when the current version and every previous version are absent.
-          const repo = checkout(state.active, indexName);
-          await repo.savedTree(state.saved);
-          const matches = (patch: string) =>
-            repo.indexed(["apply", "--cached", "--reverse", "--check", "-"], patch).then(
-              () => true,
-              () => false,
-            );
-          installed = await matches(actual);
-          const previousIds =
-            !digest || digest === spec.reviewedPatchSha256
-              ? spec.previousReviewedPatchSha256
-              : spec.additionalReviewedPatches?.find((patch) => patch.sha256 === digest)
-                  ?.previousPatchIds;
-          if (!installed && !mismatch && !state.preview && previousIds?.length) {
-            // Offer Update on the current card for the newest exact older match.
-            const texts = await Promise.all(
-              previousIds
-                .toReversed()
-                .map((sha) => loadReviewedPatch(spec, basePatchesDir(id), sha)),
-            );
-            for (const prior of texts) {
-              if (prior && (await matches(receiptFor(prior)?.patch ?? prior))) {
-                older = prior;
-                break;
-              }
-            }
-          }
+        const resolved = await resolveModVersion(repo, saved, records, mod);
+        if (resolved.kind === "matched") {
+          if (resolved.current) installed = true;
+          else older = resolved.patch;
         }
       }
       // Listing runs outside the build queue. A publish during the checks can retire what
       // they read, so the caller retries in the queue.
       if ((await published()) !== before) throw new Error("The saved edition changed.");
+      const found = installed || !!older;
       return {
         text: older ?? text,
-        installed: installed || !!older,
-        ...(older
+        installed: found,
+        ...(older && !mismatch && !state?.preview
           ? { replacement: { id: id + ":" + NodeCrypto.hash("sha256", text), patch: text } }
           : {}),
         prepared: !!state,
         undo: state?.reviewedUndo,
-        drift: !!mismatch && !state?.preview,
-        blocked: mismatch
-          ? "This change needs adaptation to the current source."
-          : state?.preview
-            ? "Keep or discard your preview first."
+        drift: !!mismatch && !state?.preview && !found,
+        blocked: state?.preview
+          ? "Keep or discard your preview first."
+          : mismatch && !found
+            ? "This change needs adaptation to the current source."
             : undefined,
       };
     }
@@ -2931,28 +3012,44 @@ export function createEditorSourceEditions(
     ) {
       if (!state.saved) return [];
       const receipts = await readAdapted(paths.dir(state.saved));
-      if (state.active.revision !== spec.revision) return receipts;
       const pathsChanged = new Set(
         patches.flatMap((patch) => extractPatchFiles(spec.id, patch) ?? []),
       );
-      for (const digest of [
-        spec.reviewedPatchSha256,
-        ...(spec.additionalReviewedPatches ?? []).map((p) => p.sha256),
-      ]) {
-        if (!digest || receipts.some((m) => m.version === digest || m.id === id + ":" + digest))
-          continue;
-        const patch = await loadReviewedPatch(spec, basePatchesDir(id), digest);
-        if (!patch || !extractPatchFiles(spec.id, patch)?.some((file) => pathsChanged.has(file)))
-          continue;
-        await repo.indexed(["read-tree", saved]);
+      for (const mod of specReviewedMods(spec)) {
+        const family = [mod.sha256, ...mod.previousPatchIds];
         if (
-          await repo
-            .indexed(["apply", "--cached", "--reverse", "--check", "-"], patch)
-            .then(() => true, patchMismatch)
+          family.some((digest) =>
+            receipts.some((m) => m.version === digest || m.id === id + ":" + digest),
+          )
         )
-          receipts.push({ id: id + ":" + digest, patch, version: digest });
+          continue;
+        const resolved = await resolveModVersion(repo, saved, receipts, mod);
+        if (resolved.kind !== "matched") continue;
+        if (!extractPatchFiles(spec.id, resolved.patch)?.some((file) => pathsChanged.has(file)))
+          continue;
+        receipts.push({
+          id: id + ":" + resolved.digest,
+          patch: resolved.patch,
+          version: resolved.digest,
+        });
       }
       return receipts;
+    }
+
+    async function applyComposed(
+      repo: ReturnType<typeof checkout>,
+      from: string,
+      change: ReviewedChange,
+    ) {
+      await repo.indexed(["read-tree", from]);
+      const reverse = change.operation === "remove";
+      for (const item of change.patches) {
+        await repo.indexed(
+          ["apply", "--cached", "--whitespace=nowarn", ...(reverse ? ["--reverse"] : []), "-"],
+          item.patch,
+        );
+      }
+      return repo.tree();
     }
 
     async function applyReviewed(
@@ -2977,15 +3074,11 @@ export function createEditorSourceEditions(
             : change.operation !== "update",
         ),
       );
-      const storedForCheck = state?.saved ? await readAdapted(paths.dir(state.saved)) : [];
-      const adaptedMatch =
-        !!addition ||
-        change.operation === "undo" ||
-        (change.operation === "remove" &&
-          change.patches.every((item) => storedForCheck.some((mod) => mod.id === item.id)));
+      const allowOlderRevision =
+        !!addition || change.operation === "undo" || change.operation === "remove";
       if (
         !state ||
-        (!adaptedMatch && state.active.revision !== spec.revision) ||
+        (!allowOlderRevision && state.active.revision !== spec.revision) ||
         change.patches.some((item, index) => item.patch !== trusted[index]) ||
         replacements.includes(false)
       )
@@ -3014,9 +3107,33 @@ export function createEditorSourceEditions(
           saved,
           change.patches.map((item) => item.patch),
         );
-        const resolved = await composeEditorChange(repo, baseTree, saved, stored, change, addition);
+        const internalChange: ReviewedChange =
+          change.operation === "remove"
+            ? {
+                ...change,
+                patches: change.patches.map((item) => {
+                  const version = NodeCrypto.hash("sha256", item.patch);
+                  const receipt = stored.find(
+                    (mod) =>
+                      mod.id === item.id ||
+                      mod.version === version ||
+                      mod.id === id + ":" + version,
+                  );
+                  return receipt && receipt.id !== item.id ? { ...item, id: receipt.id } : item;
+                }),
+              }
+            : change;
+        const resolved = await composeEditorChange(
+          repo,
+          baseTree,
+          saved,
+          stored,
+          internalChange,
+          addition,
+        );
         checkpointTitle = reviewedTitle(change);
-        const affected = (mod: AdaptedMod) => change.patches.some((item) => item.id === mod.id);
+        const affected = (mod: AdaptedMod) =>
+          internalChange.patches.some((item) => item.id === mod.id);
         const combined =
           change.operation === "undo" && change.patches.length > 1
             ? stored.find((mod) => affected(mod) && mod.combinedDraftPatch)?.combinedDraftPatch
@@ -3619,10 +3736,13 @@ export function createEditorSourceEditions(
         addition?: AdaptedMod | undefined;
         expectedOriginal?: string | undefined;
       },
+      signal?: AbortSignal,
     ) {
       const existing = request?.state ?? (await read());
       if (!existing) return;
       const install = request?.change;
+      const upgradeSignal = install?.signal ?? signal ?? new AbortController().signal;
+      upgradeSignal.throwIfAborted();
       const old = checkout(existing.active);
       const base = await loadBasePatches(spec, basePatchesDir(id));
       const upToDate =
@@ -3690,7 +3810,7 @@ export function createEditorSourceEditions(
             ? await trackJob(
                 "upgrade",
                 () => candidate.build(patchedBase, undefined, []),
-                install?.signal,
+                upgradeSignal,
               )
             : undefined;
         // A new bundled patch can change the same lines as a retired mod. In that case the
@@ -3707,8 +3827,130 @@ export function createEditorSourceEditions(
             .then(() => true, patchMismatch);
           if (!compatible) retiring = prior;
         }
+        const swapped: Array<{
+          readonly mod: ConfiguredReviewedMod;
+          readonly currentPatch: string;
+        }> = [];
+        const stripStoreMods =
+          !sameRevision && state.saved && !retiring
+            ? async ({ priorBase, edited }: { priorBase: string; edited: string }) => {
+                upgradeSignal.throwIfAborted();
+                const dir = basePatchesDir(id);
+                const configured = await Promise.all(
+                  specReviewedMods(spec).map(async (mod) => ({
+                    mod,
+                    digests: new Set([mod.sha256, ...mod.previousPatchIds]),
+                    currentPatch: await loadReviewedPatch(spec, dir, mod.sha256),
+                  })),
+                );
+                const savedReceipts = await readAdapted(paths.dir(state.saved!));
+                const workingReceipts = [...savedReceipts];
+                const toRemove: Array<{
+                  readonly id: string;
+                  readonly mod: ConfiguredReviewedMod;
+                  readonly oldPatch: string;
+                  readonly currentPatch: string;
+                }> = [];
+                const matchedMods = new Set<string>();
+                for (const receipt of savedReceipts) {
+                  const digest =
+                    receipt.version ??
+                    (receipt.id.startsWith(id + ":") ? receipt.id.slice(id.length + 1) : undefined);
+                  const found = digest
+                    ? configured.find((entry) => entry.digests.has(digest))
+                    : undefined;
+                  if (found) matchedMods.add(found.mod.id);
+                  if (receipt.draftPatch) {
+                    throw new ReviewedConflict({
+                      message: `One of your installed ${spec.name} mods includes personal edits and cannot be updated automatically. Your current version is still active.`,
+                      cause: undefined,
+                    });
+                  }
+                  if (!found || !found.currentPatch) {
+                    throw new ReviewedConflict({
+                      message: `One of your installed ${spec.name} mods does not have an update for ${spec.version} yet. Your current version is still active.`,
+                      cause: undefined,
+                    });
+                  }
+                  const oldPatch =
+                    (digest ? await loadReviewedPatch(spec, dir, digest) : undefined) ??
+                    receipt.standalone ??
+                    receipt.patch;
+                  toRemove.push({
+                    id: receipt.id,
+                    mod: found.mod,
+                    oldPatch,
+                    currentPatch: found.currentPatch,
+                  });
+                }
+                for (const entry of configured.toSorted((a, b) =>
+                  a.mod.id.localeCompare(b.mod.id),
+                )) {
+                  if (matchedMods.has(entry.mod.id)) continue;
+                  const resolved = await resolveModVersion(
+                    candidate,
+                    edited,
+                    savedReceipts,
+                    entry.mod,
+                  );
+                  if (resolved.kind === "none") continue;
+                  if (resolved.kind === "ambiguous") {
+                    throw new ReviewedConflict({
+                      message: `${entry.mod.name} matches more than one version and cannot be updated automatically. Your current version is still active.`,
+                      cause: undefined,
+                    });
+                  }
+                  if (!entry.currentPatch) {
+                    throw new ReviewedConflict({
+                      message: `${entry.mod.name} does not have an update for ${spec.version} yet. Your current version is still active.`,
+                      cause: undefined,
+                    });
+                  }
+                  workingReceipts.push({
+                    id: entry.mod.id,
+                    patch: resolved.patch,
+                    version: resolved.digest,
+                  });
+                  matchedMods.add(entry.mod.id);
+                  toRemove.push({
+                    id: entry.mod.id,
+                    mod: entry.mod,
+                    oldPatch: resolved.patch,
+                    currentPatch: entry.currentPatch,
+                  });
+                }
+                if (!toRemove.length) return edited;
+                let currentTree = edited;
+                let currentReceipts = workingReceipts;
+                for (const item of toRemove.toReversed()) {
+                  const removed = await composeEditorChange(
+                    candidate,
+                    priorBase,
+                    currentTree,
+                    currentReceipts,
+                    {
+                      operation: "remove",
+                      patches: [{ id: item.id, name: item.mod.name, patch: item.oldPatch }],
+                      signal: upgradeSignal,
+                    },
+                  );
+                  currentTree = await applyComposed(candidate, currentTree, removed.change);
+                  currentReceipts = removed.mods;
+                }
+                for (const item of toRemove) {
+                  swapped.push({ mod: item.mod, currentPatch: item.currentPatch });
+                }
+                return currentTree;
+              }
+            : undefined;
         let merged = state.saved
-          ? await candidate.replay(state.active, state.saved, expected, retiring?.patch)
+          ? await candidate.replay(
+              state.active,
+              state.saved,
+              expected,
+              retiring?.patch,
+              stripStoreMods,
+            )
           : undefined;
         if (retiring?.replacement && merged) {
           const replacement = retiring.replacement.patch;
@@ -3722,9 +3964,26 @@ export function createEditorSourceEditions(
           await candidate.replace(merged, target);
           merged = target;
         }
-        install?.signal.throwIfAborted();
-        const mods =
-          sameRevision && state.saved && merged
+        let swappedMods: AdaptedMod[] | undefined;
+        if (swapped.length && merged) {
+          const applied = await composeEditorChange(candidate, patchedBase, merged, [], {
+            operation: "install",
+            patches: swapped.map((entry) => ({
+              id: entry.mod.id,
+              name: entry.mod.name,
+              patch: entry.currentPatch,
+            })),
+            signal: upgradeSignal,
+          });
+          const withMods = await applyComposed(candidate, merged, applied.change);
+          await candidate.replace(merged, withMods);
+          merged = withMods;
+          swappedMods = applied.mods;
+        }
+        upgradeSignal.throwIfAborted();
+        const mods = swappedMods
+          ? swappedMods
+          : sameRevision && state.saved && merged
             ? await carryAdapted(await readAdapted(paths.dir(state.saved)), candidate, merged)
             : [];
         if (merged) {
@@ -3734,7 +3993,7 @@ export function createEditorSourceEditions(
           saved = await trackJob(
             "upgrade",
             () => candidate.build(merged, undefined, mods),
-            install?.signal,
+            upgradeSignal,
           );
           if (retiring) await verify(saved);
         }
@@ -3851,7 +4110,7 @@ export function createEditorSourceEditions(
           await candidate.assertClean(next.saved);
           await old.assertClean(state.saved);
         }
-        install?.signal.throwIfAborted();
+        upgradeSignal.throwIfAborted();
         checkpointTitle = install ? reviewedTitle(install) : `Updated ${spec.name}`;
         install?.beforePublish?.();
         await publish(state, next);
@@ -4790,7 +5049,8 @@ export function createEditorSourceEditions(
       serial(id, () => appManager(id).restoreCheckpoint({ edition, expectedPatch })),
     restoreCheckpoint: (id: string, checkpointId: string) =>
       serial(id, () => appManager(id).restoreCheckpoint(checkpointId)),
-    upgrade: (id: string, automatic = false) => serial(id, () => appManager(id).upgrade(automatic)),
+    upgrade: (id: string, automatic = false, signal?: AbortSignal) =>
+      serial(id, () => appManager(id).upgrade(automatic, undefined, signal)),
     nativeBaseChanged: (id: string) => serial(id, () => appManager(id).nativeBaseChanged()),
     inspectPackageStatus: (
       id: string,
