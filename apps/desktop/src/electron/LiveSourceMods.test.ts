@@ -1,5 +1,6 @@
 // oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-fetch, effecttsgo/global-timers -- Serves real HTTP responses from a local server.
 import { editorSourceById, type EditorSourceSpec } from "@agent-native/shell/editorSources";
+import { packageForPatch } from "@agent-native/shell/sourcePackages";
 import * as NodeCrypto from "node:crypto";
 import * as NodeFSP from "node:fs/promises";
 import * as NodeHttp from "node:http";
@@ -358,6 +359,25 @@ it("does not ask to remove a mod for a version that needs an app update first", 
   expect(cards(await sourceModRows([], [liveRow(1), next], read))).toEqual([
     ["live-1", true, false],
   ]);
+});
+
+it.each([
+  ["photocraft-smooth-brush", "93ffccfe304d4324114606ba76caa954d308a8e8d992e8b56a2bc2c4173059fb"],
+  ["photocraft-keep-the-warp", "e0e849e365e67882613b121b72f3b0d67779252ea57936e66f7f3c3ac6998440"],
+] as const)("keeps one installed card when Desktop first bundles %s", async (id, sha256) => {
+  const photo = editorSourceById("photocraft")!;
+  const shipped = (photo.additionalReviewedPatches ?? []).flatMap((patch) => {
+    const mod = packageForPatch(photo.id, patch.sha256)?.manifest;
+    return mod?.id === id ? [{ ...patch, mod }] : [];
+  });
+  const downloaded = liveRow(1, { id, sha256 });
+  const rows = await sourceModRows(shipped, [downloaded], holding(sha256));
+  expect(rows).toHaveLength(1);
+  expect(rows[0]).toMatchObject({
+    isLive: false,
+    entry: { installed: true },
+    removeToUpdate: false,
+  });
 });
 
 it("shows a downloaded mod once after Desktop ships it, and never offers an older version", async () => {
