@@ -27,7 +27,7 @@ import { InstalledMod, artworkRank, currentT3Revision, reviewedT3Id } from "./T3
 import { SidebarModCard, sidebarListing } from "./SidebarModCard";
 import { useGT, useMessages } from "gt-react";
 import { ChevronLeftIcon, ChevronRightIcon, XIcon, SearchIcon, PencilIcon } from "lucide-react";
-import { type ReactNode, useRef, useState } from "react";
+import { Fragment, type ReactNode, useRef, useState } from "react";
 import { Button } from "../ui/button";
 import { toastManager } from "../ui/toast";
 import {
@@ -44,7 +44,14 @@ import {
 import { modSummary } from "./ModArtwork";
 import { hasPendingGets } from "./reviewedGetQueue";
 import { usePaging } from "./FeaturedRail";
-import { ModCard, ModCollection, ModGrid, isPromoTile } from "./ModCard";
+import {
+  ModCard,
+  ModCollection,
+  ModGrid,
+  type ModGridItem,
+  isPromoTile,
+  promosFirst,
+} from "./ModCard";
 import { ModAction } from "./ModListing";
 import { useModReopenNotice } from "./ModReopenNotice";
 import { ModRowsSkeleton } from "./StoreSkeleton";
@@ -239,14 +246,26 @@ export function EditorModStore(props: Props & { fullPane?: boolean }) {
       !!preparing ||
       (!!onGoToApp && !tab?.photo && canCustomize && (!hasChoices || setupDraft?.id === app.id)));
   // Keep one keyed list as a card moves from Get to Installed.
-  const cardsInOrder: ReactNode[] = [];
-  const installedCards: ReactNode[] = [];
-  const group = (installed: boolean) => (installed && !steps ? installedCards : cardsInOrder);
+  const availableCards: ModGridItem[] = [];
+  const installedCards: ModGridItem[] = [];
+  const grid = fullPane && !steps;
+  // Keep each card in its original group until the panel is reopened, even after Get.
+  const [arrival, setArrival] = useState(() => new Map<string, boolean>());
+  const additions = new Map<string, boolean>();
+  function addCard(key: string, promoId: string, enabled: boolean, node: ReactNode) {
+    const id = app.id + ":" + key;
+    if (grid && !arrival.has(id)) additions.set(id, enabled);
+    const installed = grid ? (arrival.get(id) ?? enabled) : enabled;
+    const group = installed && !steps ? installedCards : availableCards;
+    group.push({ key, promo: !!grid && !installed && isPromoTile({ promoId }), node });
+  }
   for (const row of results) {
-    group(row.item.installed).push(
+    addCard(
+      row.item.id,
+      row.promoId,
+      row.item.installed,
       <SidebarModCard
         hideReopen={hideReopen}
-        key={row.item.id}
         listing={row}
         mods={reviewed}
         onSelect={() => select(row.item.id)}
@@ -255,9 +274,11 @@ export function EditorModStore(props: Props & { fullPane?: boolean }) {
   }
   if (!external || steps) {
     for (const mod of hostResults) {
-      group(mod.installed).push(
+      addCard(
+        mod.id,
+        app.id + ":" + mod.id,
+        mod.installed,
         <NativeModCard
-          key={mod.id}
           sidebar
           appId={app.id}
           mod={mod}
@@ -268,10 +289,17 @@ export function EditorModStore(props: Props & { fullPane?: boolean }) {
   }
   for (const choice of recommendations) {
     const install = library.installed[app.id];
-    group(!!install && runtimeModEnabled(choice.mod, install.mods)).push(
-      <EditorRecommendation key={choice.mod.id} sidebar appId={app.id} choice={choice} />,
+    addCard(
+      choice.mod.id,
+      app.id + ":" + choice.mod.id,
+      !!install && runtimeModEnabled(choice.mod, install.mods),
+      <EditorRecommendation sidebar appId={app.id} choice={choice} />,
     );
   }
+  if (additions.size) setArrival(new Map([...arrival, ...additions]));
+  const renderCards = (cards: ModGridItem[]) =>
+    grid ? promosFirst(cards) : cards.map(({ key, node }) => <Fragment key={key}>{node}</Fragment>);
+  const cardsInOrder = renderCards(availableCards);
   if (installedCards.length && cardsInOrder.length) {
     cardsInOrder.push(
       <h3
@@ -282,7 +310,7 @@ export function EditorModStore(props: Props & { fullPane?: boolean }) {
       </h3>,
     );
   }
-  cardsInOrder.push(...installedCards);
+  cardsInOrder.push(...renderCards(installedCards));
   const { rail, onScroll, previous, next } = usePaging(steps ? cardsInOrder.length : 0, title);
   async function customize(idea: SetupSubmission) {
     if (preparing || editing) return;

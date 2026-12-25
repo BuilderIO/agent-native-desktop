@@ -3,6 +3,7 @@ import "../../../test/storeAgent";
 import { sha256 } from "@noble/hashes/sha2";
 import { hasAdvancedAction } from "./customModAdvanced";
 import { bytesToHex } from "@noble/hashes/utils";
+import { sourcePackages } from "@agent-native/shell/sourcePackages";
 import { editorSourceById } from "@agent-native/shell/editorSources";
 import { GTProvider } from "gt-react";
 import { expect, it, vi } from "vite-plus/test";
@@ -85,6 +86,44 @@ function choices(appId: string, count: number): ReviewedMod[] {
     name: `Choice ${index + 1}`,
   }));
 }
+
+it("pairs picture tiles above plain rows in an open app's Mods panel", async () => {
+  await page.viewport(1280, 900);
+  const app = editors.find((entry) => entry.id === "photocraft")!;
+  const picture = (pkg: { patchId: string; manifest: { title: string } }) => ({
+    ...patch(app.id),
+    id: app.id + ":" + pkg.patchId,
+    name: pkg.manifest.title,
+  });
+  const items = [
+    picture(sourcePackages["photocraft-history"]),
+    { ...choices(app.id, 1)[0]!, name: "Smooth brush" },
+    picture(sourcePackages["photocraft-layer-names"]),
+  ];
+  source.mockReset().mockImplementation(async () => ({
+    reviewedStatus: { items: items.map((item) => ({ ...item })), busy: false, canRetry: false },
+  }));
+  await using screen = await render(
+    <GTProvider translations={{ en: {} }} locale="en">
+      <div className="@container/native">
+        <EditorModStore fullPane tab={{ app, version: "1", url: "about:blank" }} />
+      </div>
+    </GTProvider>,
+  );
+  const row = screen.getByText("Smooth brush", { exact: true });
+  await expect.element(row).toBeVisible();
+  const tiles = screen.container.querySelectorAll("article[data-mod-card]");
+  expect(tiles).toHaveLength(2);
+  const first = tiles[0]!.getBoundingClientRect();
+  expect(tiles[1]!.getBoundingClientRect().top).toBe(first.top);
+  expect(row.element().getBoundingClientRect().top).toBeGreaterThan(first.bottom);
+  Object.assign(items[0]!, { installed: true, phase: "installed", canUndo: true });
+  await act(() => {
+    window.dispatchEvent(new Event("launcher-mods-changed"));
+  });
+  await expect.element(button("Manage History wipe")).toBeVisible();
+  expect(screen.container.querySelector("article[data-mod-card]")).toBe(tiles[0]);
+});
 
 it.each(["editor", "install"])(
   "offers search at eight mods and clears a hidden filter in the %s pane",

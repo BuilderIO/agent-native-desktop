@@ -199,7 +199,7 @@ export function DiscoverGrid({ children, label }: { children: ReactNode; label: 
     </div>
   );
 }
-// The one promo tile for apps and mods. The picture keeps its own shape. Color sits behind the text only.
+// The one promo tile for apps and mods. Color sits behind the text only.
 export function StoreTile({
   id,
   mod = false,

@@ -80,6 +80,33 @@ it("uses the single Squoosh start screen for tiles and keeps the comparison in d
   expect(featureImage("squoosh")).not.toBe(galleryImages("squoosh")![0]);
 });
 
+it("aligns neighboring app titles across different picture shapes", async () => {
+  await page.viewport(1100, 800);
+  const apps = ["effectcraft", "zen"];
+  await using screen = await render(
+    <div className="grid grid-cols-2 gap-4">
+      {apps.map((id) => (
+        <PromoCard
+          key={id}
+          id={id}
+          name={id}
+          pitch="Example"
+          image={featureImage(id)}
+          cta="View"
+          onSelect={vi.fn()}
+        />
+      ))}
+    </div>,
+  );
+  const images = [...screen.container.querySelectorAll("img")];
+  await Promise.all(images.map((image) => image.decode()));
+  expect(new Set(images.map((image) => image.naturalWidth / image.naturalHeight)).size).toBe(2);
+  const tops = apps.map(
+    (id) => screen.getByText(id, { exact: true }).element().getBoundingClientRect().top,
+  );
+  expect(tops[0]).toBe(tops[1]);
+});
+
 it("fits the longest word in a promo as the title, font and card width change", async () => {
   await page.viewport(1040, 760);
   const view = (width: number, name: string, zoom = 1) => (

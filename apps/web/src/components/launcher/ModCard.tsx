@@ -19,7 +19,7 @@ import { ScreenshotGallery } from "./StoreGallery";
 import { StoreTile, TilePicture } from "./FeaturedRail";
 
 const SetupCards = createContext(false);
-const RowOnly = createContext(false);
+const GridTile = createContext<boolean | null>(null);
 const DetailHost = createContext<HTMLDivElement | null>(null);
 
 // Keep the list mounted, including its subscriptions, while a card fills the same pane.
@@ -99,7 +99,7 @@ export function isPromoTile(
 }
 
 // `promo` ignores whether the mod is installed, so Get never moves other mods.
-type ModGridItem = { key: string; promo: boolean; node: ReactNode };
+export type ModGridItem = { key: string; promo: boolean; node: ReactNode };
 
 /** One app's mods for a grid: two tiles, then rows, as on the website. A lone tile would leave a gap. */
 export function promosFirst(items: readonly ModGridItem[]) {
@@ -112,7 +112,7 @@ export function promosFirst(items: readonly ModGridItem[]) {
         <div aria-hidden className="col-span-full -mb-2 border-t" />
       )}
       <div className="min-w-0">
-        <RowOnly value={index >= lead.length}>{item.node}</RowOnly>
+        <GridTile value={index < lead.length}>{item.node}</GridTile>
       </div>
     </Fragment>
   ));
@@ -216,8 +216,7 @@ export function ModCard(props: ModCardProps) {
     control
   );
   const viewProgress = "viewProgress" in props ? props.viewProgress : undefined;
-  const rowOnly = useContext(RowOnly);
-  const tile = !rowOnly && isPromoTile({ ...props, promoId });
+  const tile = useContext(GridTile) ?? isPromoTile({ ...props, promoId });
   const chat = viewProgress ? (
     <ModChatLink
       progress={"pending" in props && !!props.pending}
