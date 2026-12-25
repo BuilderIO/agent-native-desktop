@@ -33,94 +33,17 @@ function installSaveResult(id: string) {
   };
   // SolidCraft's link is never in the page, so its click reaches no listener.
   const click = HTMLElement.prototype.click;
-  const PENDING_OPEN_ATTR = "data-agent-native-pending-open";
-  let tickSaveUrl: string | null = null;
-  let tickOpen: HTMLInputElement | null = null;
-  let pendingOpen: { input: HTMLInputElement; saveUrl: string } | null = null;
-  const setPendingOpen = (next: { input: HTMLInputElement; saveUrl: string } | null) => {
-    pendingOpen = next;
-    if (next) document.documentElement.setAttribute(PENDING_OPEN_ATTR, next.saveUrl);
-    else document.documentElement.removeAttribute(PENDING_OPEN_ATTR);
-  };
-  const cancelOpen = (input: HTMLInputElement | null) => {
-    if (input) input.dispatchEvent(new Event("cancel"));
-  };
-  const flushOpenFor = (url: string) => {
-    if (!pendingOpen || pendingOpen.saveUrl !== url) return;
-    const held = pendingOpen.input;
-    setPendingOpen(null);
-    const activation =
-      typeof navigator === "undefined"
-        ? undefined
-        : (navigator as Navigator & { userActivation?: { readonly isActive: boolean } })
-            .userActivation;
-    if (activation && !activation.isActive) {
-      cancelOpen(held);
-      return;
-    }
-    try {
-      click.call(held);
-    } catch {
-      cancelOpen(held);
-    }
-  };
   HTMLAnchorElement.prototype.click = function () {
     const blob = this.download && blobs.get(this.href);
     // Other windows compare it too, so it is a time, and never the same twice.
     if (blob) {
       // oxlint-disable-next-line effecttsgo/global-date -- Serialized guest code runs in an isolated browser frame without Effect.
       last = Math.max(Date.now(), last + 1);
-      const url = this.href;
-      saves.set(url, { name: this.download, blob, order: last });
-      tickSaveUrl = url;
-      if (tickOpen) {
-        // Open came first in the same tick; hold it for this save so Save always runs first.
-        if (pendingOpen && pendingOpen.input !== tickOpen) cancelOpen(pendingOpen.input);
-        setPendingOpen({ input: tickOpen, saveUrl: url });
-        tickOpen = null;
-      }
-      queueMicrotask(() => {
-        if (tickSaveUrl === url) tickSaveUrl = null;
-      });
+      saves.set(this.href, { name: this.download, blob, order: last });
     }
     report();
     click.call(this);
   };
-  // Saving and opening in the same tick races two native sheets on the same window:
-  // either Open suppresses Save (silent loss) or Save collides with the file chooser and
-  // leaves Open stuck. Hold Open only against a save triggered in the same tick (in either
-  // order); a later Cmd+O from a new user action is never blocked by an old or slow save.
-  HTMLInputElement.prototype.click = function () {
-    if (this.type !== "file") {
-      click.call(this);
-      return;
-    }
-    if (tickSaveUrl) {
-      if (pendingOpen && pendingOpen.input !== this) cancelOpen(pendingOpen.input);
-      setPendingOpen({ input: this, saveUrl: tickSaveUrl });
-      return;
-    }
-    // A new user action in a later tick means no modal save sheet is blocking this window.
-    // Drop any stale held request from an earlier save and defer by one microtask only in
-    // case a save fires later in this same tick.
-    if (pendingOpen) {
-      cancelOpen(pendingOpen.input);
-      setPendingOpen(null);
-    }
-    if (tickOpen && tickOpen !== this) cancelOpen(tickOpen);
-    tickOpen = this;
-    const target = this;
-    queueMicrotask(() => {
-      if (tickOpen === target) {
-        tickOpen = null;
-        click.call(target);
-      }
-    });
-  };
-  window.addEventListener("pagehide", () => {
-    tickOpen = null;
-    setPendingOpen(null);
-  });
   // EditorDirtyGuest counts the page as unsaved while a save window or a notice is open.
   const report = () =>
     document.documentElement.toggleAttribute(
@@ -224,31 +147,26 @@ function installSaveResult(id: string) {
     if (!saved) return;
     saves.delete(url);
     report();
-    try {
-      const { name } = saved;
-      if (state === "completed") {
-        // An earlier file was offered under another name, so it didn't replace the newest.
-        if (!earlier(saved)) {
-          complete(name, saved.order);
-          // oxlint-disable-next-line unicorn/require-post-message-target-origin -- A BroadcastChannel only reaches its own origin.
-          windows.postMessage({ name, order: saved.order });
-        }
-        if (saved.notice) dismiss(saved);
-        settle(saved);
-        return;
+    const { name } = saved;
+    if (state === "completed") {
+      // An earlier file was offered under another name, so it didn't replace the newest.
+      if (!earlier(saved)) {
+        complete(name, saved.order);
+        // oxlint-disable-next-line unicorn/require-post-message-target-origin -- A BroadcastChannel only reaches its own origin.
+        windows.postMessage({ name, order: saved.order });
       }
-      // A second Cancel in a notice's own save window.
-      if (saved.notice) return;
-      // Pictures and videos are exports. The document itself is untouched.
-      if (/\.(png|jpe?g|gif|webp|tiff?|bmp|mp4|mov|webm)$/i.test(name)) return;
-      keep(saved);
-      settle(saved);
-      report();
-      // If VectorCraft can't answer, the notice still holds the drawing.
-      if (id === "vectorcraft") markUnsaved(name).catch(() => {});
-    } finally {
-      flushOpenFor(url);
+      if (saved.notice) dismiss(saved);
+      return settle(saved);
     }
+    // A second Cancel in a notice's own save window.
+    if (saved.notice) return;
+    // Pictures and videos are exports. The document itself is untouched.
+    if (/\.(png|jpe?g|gif|webp|tiff?|bmp|mp4|mov|webm)$/i.test(name)) return;
+    keep(saved);
+    settle(saved);
+    report();
+    // If VectorCraft can't answer, the notice still holds the drawing.
+    if (id === "vectorcraft") markUnsaved(name).catch(() => {});
   });
 }
 

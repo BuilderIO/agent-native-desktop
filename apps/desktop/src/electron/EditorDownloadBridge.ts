@@ -1,4 +1,15 @@
+// oxlint-disable effecttsgo/node-builtin-import -- Electron requires a private staged download path synchronously during will-download.
+import * as NodeCrypto from "node:crypto";
+import * as NodeFS from "node:fs";
+import * as NodeFSP from "node:fs/promises";
+import * as NodePath from "node:path";
 import type * as Electron from "electron";
+import { watchPendingSave } from "../window/UnsavedEditors.ts";
+import {
+  cleanOldStagedFiles,
+  publishStagedFile,
+  STAGED_SAVE_WRITE_ERROR,
+} from "./StagedSaveFiles.ts";
 
 export type EditorDownloadState = "completed" | "cancelled" | "interrupted";
 
@@ -10,7 +21,7 @@ interface EditorDownloadEventDetail {
 export interface EditorDownloadFrameLike {
   readonly url: string;
   isDestroyed?: () => boolean;
-  executeJavaScript: (code: string, userGesture?: boolean) => Promise<unknown>;
+  executeJavaScript: (code: string) => Promise<unknown>;
 }
 
 export interface EditorDownloadWebContentsLike {
@@ -23,12 +34,17 @@ export interface EditorDownloadWebContentsLike {
 
 export interface EditorDownloadItemLike {
   getURL: () => string;
+  getFilename?: () => string;
   getMimeType?: () => string;
+  getReceivedBytes?: () => number;
+  getTotalBytes?: () => number;
+  setSavePath?: (path: string) => void;
   cancel: () => void;
   once: (event: "done", listener: (_event: unknown, state: EditorDownloadState) => void) => unknown;
 }
 
 export interface EditorDownloadSessionLike {
+  readonly storagePath?: string | null;
   on: (
     event: "will-download",
     listener: (
@@ -51,16 +67,27 @@ export interface EditorDownloadWindowLike {
   isFocusable: () => boolean;
   isVisible: () => boolean;
   isMinimized: () => boolean;
+  isDestroyed?: () => boolean;
+  isFocused?: () => boolean;
+  once?: (event: "focus" | "closed", listener: () => void) => unknown;
+  removeListener?: (event: "focus" | "closed", listener: () => void) => unknown;
+}
+
+export interface EditorDownloadBridgeDeps {
+  readonly stageRoot?: string;
+  readonly showSaveDialog?: (
+    window: EditorDownloadWindowLike | undefined,
+    options: Electron.SaveDialogOptions,
+  ) => Promise<Electron.SaveDialogReturnValue>;
+  readonly showErrorBox?: (title: string, content: string) => void;
+  readonly publish?: (stage: string, target: string) => Promise<string | undefined>;
 }
 
 const ARTCRAFT_HOST_SUFFIX = ".artcraft.invalid";
 
 /**
- * Extract the scheme+host key (`<protocol>//<host>`) for a `blob:` download URL
- * whose inner origin belongs to a packaged editor (`*.artcraft.invalid`).
- *
- * Uses `${protocol}//${host}` instead of `URL.origin` because WHATWG URL returns
- * `"null"` as `.origin` for custom Electron schemes like `t3code://` and `t3code-dev://`.
+ * Extracts `<protocol>//<host>` for a `blob:` URL belonging to a packaged editor
+ * (`*.artcraft.invalid`), working around custom Electron schemes whose `.origin` is `"null"`.
  */
 export function parseEditorBlobOriginKey(downloadUrl: string): string | undefined {
   if (!downloadUrl.startsWith("blob:")) return undefined;
@@ -97,96 +124,135 @@ export function formatEditorDownloadDispatchScript(detail: EditorDownloadEventDe
   return `window.dispatchEvent(new CustomEvent("agentNative.download", { detail: ${serialized} }));`;
 }
 
-const PENDING_OPEN_ATTR = "data-agent-native-pending-open";
+async function defaultShowSaveDialog(
+  owner: EditorDownloadWindowLike | undefined,
+  options: Electron.SaveDialogOptions,
+): Promise<Electron.SaveDialogReturnValue> {
+  const { dialog } = await import("electron");
+  return owner
+    ? dialog.showSaveDialog(owner as unknown as Electron.BrowserWindow, options)
+    : dialog.showSaveDialog(options);
+}
 
-export function formatPendingOpenProbeScript(url: string): string {
-  return `document.documentElement.getAttribute(${JSON.stringify(PENDING_OPEN_ATTR)}) === ${JSON.stringify(url)}`;
+async function defaultShowErrorBox(title: string, content: string) {
+  const { dialog } = await import("electron");
+  dialog.showErrorBox(title, content);
 }
 
 /**
- * Forward Electron `will-download` completion (`completed` | `cancelled` | `interrupted`)
- * for packaged editor `blob:` downloads (`*.artcraft.invalid`) back to the matching
- * editor frame. Excalidraw image exports also work on the hosted board and
- * receive only the format and result, never the blob URL.
+ * Waits until an unfocused owner window regains focus (e.g. after an Open panel closes),
+ * or resolves `"closed"` if the window closes first. Never times out while a panel stays open.
+ */
+function waitForWindowFocus(owner: EditorDownloadWindowLike): Promise<"focused" | "closed"> {
+  if (owner.isDestroyed?.()) return Promise.resolve("closed");
+  if (typeof owner.isFocused !== "function" || owner.isFocused()) return Promise.resolve("focused");
+  if (typeof owner.once !== "function") return Promise.resolve("focused");
+  return new Promise((resolve) => {
+    const done = (outcome: "focused" | "closed") => {
+      owner.removeListener?.("focus", onFocus);
+      owner.removeListener?.("closed", onClosed);
+      resolve(outcome);
+    };
+    const onFocus = () => done("focused");
+    const onClosed = () => done("closed");
+    owner.once!("focus", onFocus);
+    owner.once!("closed", onClosed);
+  });
+}
+
+/**
+ * Forwards Electron `will-download` results for packaged editor `blob:` downloads (`*.artcraft.invalid`)
+ * back to the matching frame, staging bytes privately first so an open file panel cannot drop the Save sheet.
  */
 export function attachEditorDownloadBridge(
   session: Electron.Session | EditorDownloadSessionLike,
   windowFor: (
     webContents: EditorDownloadWebContentsLike,
   ) => EditorDownloadWindowLike | null | undefined,
+  deps?: EditorDownloadBridgeDeps,
 ): () => void {
-  const forward = (
+  const activeStages = new Set<string>();
+  const windowQueues = new WeakMap<EditorDownloadWindowLike, Promise<void>>();
+  const publish = deps?.publish ?? publishStagedFile;
+  const showSaveDialog = deps?.showSaveDialog ?? defaultShowSaveDialog;
+  const reportError = (title: string, message: string) => {
+    if (deps?.showErrorBox) {
+      deps.showErrorBox(title, message);
+      return;
+    }
+    void defaultShowErrorBox(title, message).catch(() => {});
+  };
+
+  const dispatchDownload = async (
+    webContents: EditorDownloadWebContentsLike,
+    targetOriginKey: string,
+    detail: EditorDownloadEventDetail,
+  ): Promise<boolean> => {
+    if (webContents.isDestroyed?.()) return false;
+    const frames = webContents.mainFrame?.framesInSubtree;
+    if (!frames || frames.length === 0) return false;
+    const script = formatEditorDownloadDispatchScript(detail);
+    let delivered = false;
+    for (const frame of frames) {
+      if (frame.isDestroyed?.()) continue;
+      if (frameOriginKey(frame.url) !== targetOriginKey) continue;
+      try {
+        await frame.executeJavaScript(script);
+        delivered = true;
+      } catch {
+        // Frame may navigate or unmount between check and dispatch; ignore safely.
+      }
+    }
+    return delivered;
+  };
+
+  const enqueueWindowSave = (
+    owner: EditorDownloadWindowLike | undefined,
+    task: () => Promise<void>,
+  ): Promise<void> => {
+    if (!owner) return task();
+    const prev = windowQueues.get(owner) ?? Promise.resolve();
+    const next = prev.catch(() => {}).then(task);
+    windowQueues.set(owner, next);
+    void next.finally(() => {
+      if (windowQueues.get(owner) === next) windowQueues.delete(owner);
+    });
+    return next;
+  };
+
+  const handleExcalidrawExport = (
     item: EditorDownloadItemLike,
     webContents: EditorDownloadWebContentsLike,
-    userGesture: boolean,
-  ) => {
-    const url = item.getURL();
-    if (!url.startsWith("blob:") || webContents.isDestroyed?.()) return;
-
+    url: string,
+  ): boolean => {
     // Image exports are distinct from document saves. Only the initiating
     // drawing gets the result, without sharing a blob URL with the hosted page.
     const frame = webContents.focusedFrame;
     const source = frame && !frame.isDestroyed?.() ? frame.url : undefined;
     if (
-      frame &&
-      source &&
-      (source === "https://excalidraw.com/" ||
-        /^[a-z][a-z0-9+.-]*:\/\/excalidraw\.artcraft\.invalid\/$/.test(source)) &&
-      url.startsWith("blob:" + source)
+      !frame ||
+      !source ||
+      (source !== "https://excalidraw.com/" &&
+        !/^[a-z][a-z0-9+.-]*:\/\/excalidraw\.artcraft\.invalid\/$/.test(source)) ||
+      !url.startsWith("blob:" + source)
     ) {
-      const mime = item.getMimeType?.();
-      const format = mime === "image/png" ? "PNG" : mime === "image/svg+xml" ? "SVG" : null;
-      if (format) {
-        item.once("done", (_event, state) => {
-          if (webContents.isDestroyed?.() || frame.isDestroyed?.() || frame.url !== source) return;
-          const detail = JSON.stringify({ format, state });
-          void frame
-            .executeJavaScript(
-              `window.dispatchEvent(new CustomEvent("agentNative.imageExport", {detail: ${detail}}));`,
-            )
-            .catch(() => {
-              // The originating guest may have closed during dispatch.
-            });
-        });
-        return;
-      }
+      return false;
     }
-    const targetOriginKey = parseEditorBlobOriginKey(url);
-    if (!targetOriginKey) return;
-
-    item.once("done", (_doneEvent, state) => {
-      if (webContents.isDestroyed?.()) return;
-      const frames = webContents.mainFrame?.framesInSubtree;
-      if (!frames || frames.length === 0) return;
-
-      const script = formatEditorDownloadDispatchScript({ url, state });
-      const probe = formatPendingOpenProbeScript(url);
-      for (const frame of frames) {
-        if (frame.isDestroyed?.()) continue;
-        if (frameOriginKey(frame.url) !== targetOriginKey) continue;
-        if (!userGesture) {
-          void Promise.resolve(frame.executeJavaScript(script, false)).catch(() => {
-            // Frame may navigate or unmount between check and dispatch; ignore safely.
-          });
-          continue;
-        }
-        // Only grant a user gesture when this frame actually holds a deferred file-open
-        // request waiting on this exact download URL. Ordinary downloads get none.
-        void Promise.resolve(frame.executeJavaScript(probe, false))
-          .then((held) => {
-            if (
-              webContents.isDestroyed?.() ||
-              frame.isDestroyed?.() ||
-              frameOriginKey(frame.url) !== targetOriginKey
-            )
-              return;
-            return frame.executeJavaScript(script, held === true);
-          })
-          .catch(() => {
-            // Frame may navigate or unmount between check and dispatch; ignore safely.
-          });
-      }
+    const mime = item.getMimeType?.();
+    const format = mime === "image/png" ? "PNG" : mime === "image/svg+xml" ? "SVG" : null;
+    if (!format) return false;
+    item.once("done", (_event, state) => {
+      if (webContents.isDestroyed?.() || frame.isDestroyed?.() || frame.url !== source) return;
+      const detail = JSON.stringify({ format, state });
+      void frame
+        .executeJavaScript(
+          `window.dispatchEvent(new CustomEvent("agentNative.imageExport", {detail: ${detail}}));`,
+        )
+        .catch(() => {
+          // The originating guest may have closed during dispatch.
+        });
     });
+    return true;
   };
 
   const handleWillDownload = (
@@ -194,14 +260,173 @@ export function attachEditorDownloadBridge(
     item: EditorDownloadItemLike,
     webContents: EditorDownloadWebContentsLike,
   ) => {
-    // Electron attaches its Save As sheet to the owning window, and AppKit orders a hidden
-    // window on screen to show it. A window kept out of sight cancels instead.
-    const owner = webContents.isDestroyed?.() ? undefined : windowFor(webContents);
-    const hidden = Boolean(
-      owner && (!owner.isFocusable() || (!owner.isVisible() && !owner.isMinimized())),
-    );
-    forward(item, webContents, !hidden);
-    if (hidden) item.cancel();
+    const url = item.getURL();
+    if (!url.startsWith("blob:") || webContents.isDestroyed?.()) return;
+    const owner = windowFor(webContents) ?? undefined;
+    const concealed =
+      !!owner && (!owner.isFocusable() || (!owner.isVisible() && !owner.isMinimized()));
+
+    if (handleExcalidrawExport(item, webContents, url)) {
+      if (concealed) item.cancel();
+      return;
+    }
+
+    const targetOriginKey = parseEditorBlobOriginKey(url);
+    if (!targetOriginKey) {
+      if (concealed) item.cancel();
+      return;
+    }
+
+    if (concealed) {
+      item.once("done", (_doneEvent, state) => {
+        void dispatchDownload(webContents, targetOriginKey, { url, state });
+      });
+      item.cancel();
+      return;
+    }
+
+    const typedSession = session as EditorDownloadSessionLike;
+    const stageRoot =
+      deps?.stageRoot ??
+      (typedSession.storagePath
+        ? NodePath.join(typedSession.storagePath, "Editor Saves")
+        : undefined);
+
+    if (typeof item.setSavePath !== "function" || !stageRoot) {
+      item.once("done", (_doneEvent, state) => {
+        void dispatchDownload(webContents, targetOriginKey, { url, state });
+      });
+      return;
+    }
+
+    const rawName = item.getFilename?.() || "untitled";
+    const suggestedName = NodePath.basename(rawName) || "untitled";
+    const extension = NodePath.extname(suggestedName).slice(1).toLowerCase();
+    const stagePath = NodePath.join(stageRoot, ".save-" + NodeCrypto.randomUUID());
+
+    try {
+      NodeFS.mkdirSync(stageRoot, { recursive: true, mode: 0o700 });
+      item.setSavePath(stagePath);
+    } catch {
+      item.cancel();
+      reportError("Could not save the file", STAGED_SAVE_WRITE_ERROR);
+      void dispatchDownload(webContents, targetOriginKey, { url, state: "interrupted" });
+      return;
+    }
+
+    activeStages.add(stagePath);
+    const stopWatching = owner
+      ? watchPendingSave(owner as unknown as Electron.BrowserWindow, suggestedName)
+      : undefined;
+
+    const releaseWatch = () => {
+      activeStages.delete(stagePath);
+      stopWatching?.();
+    };
+
+    item.once("done", (_doneEvent, state) => {
+      void (async () => {
+        if (state !== "completed") {
+          if (state === "cancelled") {
+            await NodeFSP.unlink(stagePath).catch(() => {});
+          } else {
+            reportError(
+              "Could not save the file",
+              "The download was interrupted. Try saving again.",
+            );
+          }
+          await dispatchDownload(webContents, targetOriginKey, { url, state });
+          releaseWatch();
+          return;
+        }
+
+        try {
+          const info = await NodeFSP.stat(stagePath);
+          const received = item.getReceivedBytes?.() ?? info.size;
+          const total = item.getTotalBytes?.() ?? info.size;
+          await cleanOldStagedFiles(stageRoot, info.mtimeMs, activeStages).catch(() => {});
+          if (info.size <= 0 || (total > 0 && (received !== total || info.size !== received))) {
+            reportError(
+              "Could not save the file",
+              "The app produced an empty or incomplete file. Try saving again.",
+            );
+            await dispatchDownload(webContents, targetOriginKey, { url, state: "interrupted" });
+            releaseWatch();
+            return;
+          }
+        } catch {
+          reportError("Could not save the file", STAGED_SAVE_WRITE_ERROR);
+          await dispatchDownload(webContents, targetOriginKey, { url, state: "interrupted" });
+          releaseWatch();
+          return;
+        }
+
+        await enqueueWindowSave(owner, async () => {
+          try {
+            if (owner) {
+              const focusState = await waitForWindowFocus(owner);
+              if (focusState === "closed" || owner.isDestroyed?.()) {
+                // Keep the staged file on disk on quit or window close.
+                return;
+              }
+            }
+            const options: Electron.SaveDialogOptions = {
+              defaultPath: suggestedName,
+              ...(extension
+                ? { filters: [{ name: extension.toUpperCase(), extensions: [extension] }] }
+                : {}),
+            };
+            const result = await showSaveDialog(owner, options);
+            if (result.canceled || !result.filePath) {
+              const delivered = await dispatchDownload(webContents, targetOriginKey, {
+                url,
+                state: "cancelled",
+              });
+              if (delivered) {
+                // EditorSaveGuest holds the blob and offers Save again in its notice.
+                await NodeFSP.unlink(stagePath).catch(() => {});
+              } else {
+                // Keep the staged file when the frame is gone so the only copy is never lost.
+                reportError(
+                  "Could not save the file",
+                  `“${suggestedName}” wasn't saved. A copy was kept in Desktop storage.`,
+                );
+              }
+              return;
+            }
+            let problem: string | undefined;
+            try {
+              problem = await publish(stagePath, result.filePath);
+            } catch {
+              problem = STAGED_SAVE_WRITE_ERROR;
+            }
+            if (problem) {
+              // Keep the staged file on failed move or full disk so the user can save again.
+              reportError("Could not save the file", problem);
+              await dispatchDownload(webContents, targetOriginKey, {
+                url,
+                state: "interrupted",
+              });
+              return;
+            }
+            await NodeFSP.unlink(stagePath).catch(() => {});
+            await dispatchDownload(webContents, targetOriginKey, {
+              url,
+              state: "completed",
+            });
+          } catch {
+            // Keep the staged file on unexpected dialog or publish failure.
+            reportError("Could not save the file", STAGED_SAVE_WRITE_ERROR);
+            await dispatchDownload(webContents, targetOriginKey, {
+              url,
+              state: "interrupted",
+            });
+          } finally {
+            releaseWatch();
+          }
+        });
+      })();
+    });
   };
 
   const typedSession = session as EditorDownloadSessionLike;
