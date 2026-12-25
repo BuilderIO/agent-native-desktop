@@ -25345,9 +25345,5 @@
   "cf8cde4493404d55": "Voice setup",
   "3faaa93e1d0f1944": "Home Screen widgets aren't supported on this platform. The next version of the Agent-Native phone app can add this widget.",
   "9ac896a5565fa8d9": "一键填入 Vite、Next.js、Astro 或 Storybook 的 localhost 地址。不会扫描你的端口。",
-  "17a3376768f1ad1b": "在捕获它的 Playwright 测试下方查看失败的截图，并拖动进行比较。",
-  "4b9bb403d7ea8a6f": "在空提示符下输入 @claude 或 @codex，询问终端错误，然后继续追问。",
-  "7d3b1ff320a9716d": "在编辑器中运行 Playwright 截图测试。失败时，拖动失败行下方的图片，可对比预期页面与实际页面，或只显示变化的像素。再次运行测试时图片会消失。",
-  "d3d59750b85bbde3": "你已登录的代理会解释错误，并把建议的命令放到提示符处。按 ⌘R 询问其他内容，编辑后按 Return 执行。",
   "35c494ce59241844": "将 JPEG 压缩到例如 50 KB 的大小限制内，无需猜测质量滑块。"
 }

@@ -1,4 +1,4 @@
-import { sourcePackages } from "../upstream/packages/mods/desktop/sourcePackages.ts";
+import { sourcePackages } from "./sourcePackages.ts";
 import { jspaintSource } from "@agent-native/shell/jspaintSource";
 import { skylineRelease, skylineSource } from "@agent-native/shell/skylineSource";
 

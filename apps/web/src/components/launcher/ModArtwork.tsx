@@ -425,16 +425,6 @@ const summaries = new Map([
   ],
   ["zen-arc-command-chrome", msg("Float the address bar over a full-bleed page, Arc style.")],
   ["zed-minimal-focus", msg("Hide tabs, breadcrumbs, scrollbars and gutter icons.")],
-  [
-    "zed-test-screenshot",
-    msg(
-      "See the failed screenshot under the Playwright test that caught it, and drag to compare it.",
-    ),
-  ],
-  [
-    "ghostty-tag-agent",
-    msg("Type @claude or @codex at an empty prompt to ask about a terminal error, then follow up."),
-  ],
   [compareResults.id, msg("Find added, removed and changed cells across two open SQL results.")],
   [copyMermaid.id, msg("Paste an editable database relationship diagram straight into a README.")],
   ["dbeaver-query-studio", msg("Scan results with right-aligned numbers.")],

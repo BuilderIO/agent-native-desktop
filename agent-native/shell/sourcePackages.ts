@@ -1,14 +1,16 @@
-import { T3_APP_ID } from "./appNames.ts";
-import { isSourceEditableEditor } from "./editorSources.ts";
+import { nativeApps } from "../upstream/packages/mods/src/native-apps.ts";
 import { sourcePackages } from "../upstream/packages/mods/desktop/sourcePackages.ts";
 
 export * from "../upstream/packages/mods/desktop/sourcePackages.ts";
 
-// Only offer source-mod packages whose app Desktop can actually build (plus Desktop itself).
-// Standalone CLI-only native apps (such as VS Code, Zed, and Ghostty) are excluded automatically.
+const nativeAppIds = new Set(nativeApps.map((app) => app.id));
+
+// The CLI can build standalone repositories that have no Desktop installer.
+// Source mods for native apps are built on the person's own computer with `npx an-mod`;
+// Desktop can't install them. Preset and other mods for those apps still ship.
+// Keep Explode layers bundled but out of the Store until its keyboard flow is verified.
 export const desktopSourcePackages = Object.values(sourcePackages).filter(
-  // Keep Explode layers bundled but out of the Store until its keyboard flow is verified.
   ({ manifest }) =>
-    (manifest.app === T3_APP_ID || isSourceEditableEditor(manifest.app)) &&
+    !(manifest.kind === "source" && nativeAppIds.has(manifest.app)) &&
     manifest.id !== "figcraft-explode-layers",
 );
