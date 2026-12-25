@@ -537,6 +537,7 @@ const rawEditorSourceSpecs: readonly EditorSourceSpec[] = [
         name: sourcePackages["figcraft-check-tap-zones"].manifest.title,
         description: sourcePackages["figcraft-check-tap-zones"].manifest.description,
         sha256: sourcePackages["figcraft-check-tap-zones"].patchId,
+        previousPatchIds: sourcePackages["figcraft-check-tap-zones"].previousPatchIds,
       },
     ],
     webDir: "apps/figcraft-web",
@@ -843,6 +844,7 @@ const rawEditorSourceSpecs: readonly EditorSourceSpec[] = [
     fontsSource: "https://github.com/storytold/craft-fonts",
     fontsRevision: "b076417b5880bd4154bd22f00695b1d28c6bea83",
     canvasId: "effectcraft_canvas",
+    baseOnlyPaths: ["Cargo.lock", "crates/export/Cargo.toml"],
     editableRoots: ["apps/effectcraft-web/", "crates/"],
   },
   {
@@ -1060,6 +1062,7 @@ const rawEditorSourceSpecs: readonly EditorSourceSpec[] = [
         name: "Fixed Dark Mode",
         description: sourcePackages["excalidraw-dark"].manifest.description,
         sha256: sourcePackages["excalidraw-dark"].patchId,
+        previousPatchIds: sourcePackages["excalidraw-dark"].previousPatchIds,
       },
       {
         name: sourcePackages["excalidraw-slides"].manifest.title,

@@ -6362,6 +6362,8 @@ echo "worker" > "$dist/worker.js"
   const source = NodePath.join(tmp.path, "upstream");
   const revision = await makeFixtureRepo(source, {
     "Cargo.toml": "[workspace]\n",
+    "Cargo.lock": "version = 4\n",
+    "crates/export/Cargo.toml": "[package]\n",
     "apps/effectcraft-web/web/index.html": '<canvas id="effectcraft_canvas"></canvas>\n',
     "crates/ui-egui/src/lib.rs": 'pub const TITLE: &str = "Original";\n',
   });
