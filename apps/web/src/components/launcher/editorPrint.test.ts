@@ -1901,61 +1901,194 @@ it("requires frame focus for direct print and clears stored clicks on later Desk
   handle.disconnect();
 });
 
-it("wires Base UI top-level onClose on the confirm toast so swipe or Escape resets state", async () => {
+async function attachRealToastStore(doc: Document) {
+  const { createRequire } = await import("node:module");
+  const { dirname, join } = await import("node:path");
+  const { pathToFileURL } = await import("node:url");
+  const require = createRequire(import.meta.url);
+  const storePath = join(dirname(require.resolve("@base-ui/react/toast")), "store.mjs");
+  const { ToastStore } = (await import(pathToFileURL(storePath).href)) as {
+    ToastStore: new (initialState: Record<string, unknown>) => {
+      state: {
+        toasts: Array<{
+          id: string;
+          title?: unknown;
+          description?: unknown;
+          transitionStatus?: string;
+          onClose?: () => void;
+          actionProps?: { onClick?: () => void };
+          data?: { onClose?: () => void };
+        }>;
+      };
+      addToast: (options: Record<string, unknown>) => string;
+      updateToast: (id: string, updates: Record<string, unknown>) => void;
+      closeToast: (id?: string) => void;
+      promiseToast: (
+        promise: Promise<unknown>,
+        options: Record<string, unknown>,
+      ) => Promise<unknown>;
+      disposeEffect: () => () => void;
+    };
+  };
+  const prevDocument = globalThis.document;
+  Object.defineProperty(globalThis, "document", {
+    configurable: true,
+    writable: true,
+    value: doc,
+  });
   const { toastManager } = await import("../ui/toast");
-  const addedOptions: Array<Record<string, unknown>> = [];
-  using _add = vi.spyOn(toastManager, "add").mockImplementation((opts) => {
-    addedOptions.push(opts as unknown as Record<string, unknown>);
-    return `toast-${addedOptions.length}`;
+  const store = new ToastStore({
+    timeout: 5000,
+    limit: 3,
+    viewport: null,
+    toasts: [],
+    hovering: false,
+    focused: false,
+    isWindowFocused: true,
+    prevFocusElement: null,
   });
-  using _close = vi.spyOn(toastManager, "close").mockImplementation(() => {});
-  using _update = vi.spyOn(toastManager, "update").mockImplementation(() => {});
-
-  const doc = { activeElement: {} as unknown, body: {} };
-  const host = Object.assign(new EventTarget(), {
-    document: doc as unknown as Document,
-  }) as unknown as Window;
-  const guest = { postMessage: vi.fn(), focus: vi.fn() } as unknown as Window;
-  const frame = { contentWindow: guest, focus: vi.fn() } as unknown as HTMLIFrameElement;
-  const origin = "t3code://wordcraft.artcraft.invalid";
-
-  const coordinator = createPrintCoordinator();
-  const handle = connectEditorPrint(host, frame, "wordcraft", origin, () => true, {
-    coordinator,
-    now: () => 20_000,
-    hasUserActivation: () => false,
+  const dispose = store.disposeEffect();
+  const unsubscribe = toastManager[" subscribe"](({ action, options }) => {
+    const opts = options as Record<string, unknown>;
+    const id = opts.id as string | undefined;
+    if (action === "promise" && opts.promise) {
+      void store.promiseToast(opts.promise as Promise<unknown>, opts);
+    } else if (action === "update" && id) {
+      store.updateToast(id, opts.updates as Record<string, unknown>);
+    } else if (action === "close") {
+      store.closeToast(id);
+    } else {
+      store.addToast(opts);
+    }
   });
+  return {
+    store,
+    toastManager,
+    activeToasts: () => store.state.toasts.filter((t) => t.transitionStatus !== "ending"),
+    clickX: (id: string) => {
+      const toast = store.state.toasts.find((t) => t.id === id);
+      toast?.data?.onClose?.();
+      toastManager.close(id);
+    },
+    cleanup: () => {
+      unsubscribe();
+      dispose();
+      if (prevDocument === undefined) {
+        Reflect.deleteProperty(globalThis, "document");
+      } else {
+        Object.defineProperty(globalThis, "document", {
+          configurable: true,
+          writable: true,
+          value: prevDocument,
+        });
+      }
+    },
+  };
+}
 
-  host.dispatchEvent(
-    Object.assign(new Event("message"), {
-      source: guest,
-      origin,
-      data: {
-        channel: "artcraft:print",
-        kind: "pdf",
-        jobId: 1,
-        title: "SwipeMe",
-        bytes: pdfHeader,
-      },
-    }),
-  );
-  expect(addedOptions).toHaveLength(1);
-  // Base UI calls top-level onClose (not data.onClose) on swipe or Escape.
-  const topOnClose = addedOptions[0]!.onClose as (() => void) | undefined;
-  expect(typeof topOnClose).toBe("function");
-  topOnClose?.();
+it("closes Preparing on Cancel and restores focus on X, swipe, and Escape against the real Base UI toast store", async () => {
+  const doc = { activeElement: null as unknown, body: {} as Element };
+  const realToast = await attachRealToastStore(doc as unknown as Document);
+  try {
+    const toastCloseBtn = {
+      focus: vi.fn(),
+      isConnected: true,
+      closest: (sel: string) => (sel.includes("toast") ? {} : null),
+    } as unknown as HTMLElement;
+    const toastCancelBtn = {
+      focus: vi.fn(),
+      isConnected: true,
+      closest: (sel: string) => (sel.includes("toast") ? {} : null),
+    } as unknown as HTMLElement;
+    const host = Object.assign(new EventTarget(), {
+      document: doc as unknown as Document,
+    }) as unknown as Window;
+    const guestFocus = vi.fn();
+    const frameFocus = vi.fn();
+    const guest = { postMessage: vi.fn(), focus: guestFocus } as unknown as Window;
+    const frame = {
+      contentWindow: guest,
+      focus: frameFocus,
+      isConnected: true,
+    } as unknown as HTMLIFrameElement;
+    const origin = "t3code://wordcraft.artcraft.invalid";
 
-  // Next Cmd+P must create a fresh toast instead of updating the dismissed one.
-  host.dispatchEvent(
-    Object.assign(new Event("message"), {
-      source: guest,
-      origin,
-      data: { channel: "artcraft:print", kind: "pdf", jobId: 2, title: "Retry", bytes: pdfHeader },
-    }),
-  );
-  expect(addedOptions).toHaveLength(2);
+    let nowMs = 20_000;
+    let userActivated = true;
+    const coordinator = createPrintCoordinator();
+    const renderDeferred = Promise.withResolvers<{
+      paper: { widthPt: number; heightPt: number };
+      sheets: readonly PrintableSheet[];
+    }>();
+    const handle = connectEditorPrint(host, frame, "wordcraft", origin, () => true, {
+      renderPdf: () => renderDeferred.promise,
+      printSheets: vi.fn(async () => {}),
+      coordinator,
+      now: () => nowMs,
+      hasUserActivation: () => userActivated,
+    });
 
-  handle.disconnect();
+    const send = (data: Record<string, unknown>) =>
+      host.dispatchEvent(Object.assign(new Event("message"), { source: guest, origin, data }));
+
+    // 1. Cancel on "Preparing to print" must remove the toast from the real Base UI store.
+    doc.activeElement = frame;
+    send({ channel: "artcraft:print", kind: "pdf", jobId: 1, title: "LongDoc", bytes: pdfHeader });
+    await flushMicrotasks();
+    const preparingToast = realToast.activeToasts()[0];
+    expect(preparingToast?.title).toBe("Preparing to print");
+    doc.activeElement = toastCancelBtn;
+    preparingToast!.actionProps?.onClick?.();
+    await flushMicrotasks();
+    expect(realToast.activeToasts()).toHaveLength(0);
+    expect(coordinator.activeController).toBeUndefined();
+    expect(frameFocus).toHaveBeenCalledTimes(1);
+
+    // 2. X on the Print notice must clear pendingConfirm, remove the toast, and return focus to the app.
+    nowMs += 1_000;
+    userActivated = false;
+    doc.activeElement = frame;
+    host.dispatchEvent(new Event("blur"));
+    send({ channel: "artcraft:print", kind: "pdf", jobId: 2, title: "ClickX", bytes: pdfHeader });
+    const noticeX = realToast.activeToasts()[0];
+    expect(noticeX?.title).toContain("ClickX");
+    doc.activeElement = toastCloseBtn;
+    realToast.clickX(noticeX!.id);
+    expect(realToast.activeToasts()).toHaveLength(0);
+    expect(coordinator.pendingConfirm).toBeUndefined();
+    expect(frameFocus).toHaveBeenCalledTimes(2);
+    expect(guestFocus).toHaveBeenCalledTimes(2);
+
+    // 3. Swipe on the Print notice closes via store.closeToast, resets state, and returns focus.
+    doc.activeElement = frame;
+    send({ channel: "artcraft:print", kind: "pdf", jobId: 3, title: "SwipeMe", bytes: pdfHeader });
+    const noticeSwipe = realToast.activeToasts()[0];
+    expect(noticeSwipe?.title).toContain("SwipeMe");
+    doc.activeElement = toastCloseBtn;
+    realToast.store.closeToast(noticeSwipe!.id);
+    expect(realToast.activeToasts()).toHaveLength(0);
+    expect(coordinator.pendingConfirm).toBeUndefined();
+    expect(frameFocus).toHaveBeenCalledTimes(3);
+
+    // 4. Escape on the Print notice closes via store.closeToast and allows the next Cmd+P to open a fresh toast.
+    doc.activeElement = frame;
+    send({ channel: "artcraft:print", kind: "pdf", jobId: 4, title: "EscapeMe", bytes: pdfHeader });
+    const noticeEsc = realToast.activeToasts()[0];
+    expect(noticeEsc?.title).toContain("EscapeMe");
+    doc.activeElement = toastCloseBtn;
+    realToast.store.closeToast(noticeEsc!.id);
+    expect(realToast.activeToasts()).toHaveLength(0);
+    expect(coordinator.pendingConfirm).toBeUndefined();
+    expect(frameFocus).toHaveBeenCalledTimes(4);
+
+    send({ channel: "artcraft:print", kind: "pdf", jobId: 5, title: "Retry", bytes: pdfHeader });
+    expect(realToast.activeToasts()).toHaveLength(1);
+    expect(realToast.activeToasts()[0]?.title).toContain("Retry");
+
+    handle.disconnect();
+  } finally {
+    realToast.cleanup();
+  }
 });
 
 it("never drops honest prints silently across >60s away, hidden failure, recent chat click, or queued second-app notice", async () => {
@@ -2225,4 +2358,268 @@ it("restores focus to the app after the notice's Print button and keeps focus in
   expect(frameFocus).toHaveBeenCalledTimes(1); // did NOT jump back to app!
 
   handle.disconnect();
+});
+
+it("never drops prints silently when leaving a notice, tabbing away twice during export, or exporting >60s while away", async () => {
+  const doc = { activeElement: null as unknown, body: {} };
+  const host = Object.assign(new EventTarget(), {
+    document: doc as unknown as Document,
+  }) as unknown as Window;
+  const wcGuest = { postMessage: vi.fn(), focus: vi.fn() } as unknown as Window;
+  const gcGuest = { postMessage: vi.fn(), focus: vi.fn() } as unknown as Window;
+  const wcFrame = { contentWindow: wcGuest, focus: vi.fn() } as unknown as HTMLIFrameElement;
+  const gcFrame = { contentWindow: gcGuest, focus: vi.fn() } as unknown as HTMLIFrameElement;
+  const wcOrigin = "t3code://wordcraft.artcraft.invalid";
+  const gcOrigin = "t3code://gridcraft.artcraft.invalid";
+
+  let nowMs = 20_000;
+  let wcVisible = true;
+  let gcVisible = true;
+  const coordinator = createPrintCoordinator();
+  const wcUi = createTestNotifier();
+  const gcUi = createTestNotifier();
+  const fakeSheet: PrintableSheet = { widthPt: 612, heightPt: 792, turned: false, png: letterPng };
+
+  const wcHandle = connectEditorPrint(host, wcFrame, "wordcraft", wcOrigin, () => wcVisible, {
+    renderPdf: async () => ({ paper: { widthPt: 612, heightPt: 792 }, sheets: [fakeSheet] }),
+    printSheets: vi.fn(async () => {}),
+    coordinator,
+    notifier: wcUi.notifier,
+    now: () => nowMs,
+    hasUserActivation: () => false,
+  });
+  const gcHandle = connectEditorPrint(host, gcFrame, "gridcraft", gcOrigin, () => gcVisible, {
+    renderPdf: async () => ({ paper: { widthPt: 612, heightPt: 792 }, sheets: [fakeSheet] }),
+    printSheets: vi.fn(async () => {}),
+    coordinator,
+    notifier: gcUi.notifier,
+    now: () => nowMs,
+    hasUserActivation: () => false,
+  });
+
+  const send = (source: Window, origin: string, data: Record<string, unknown>) =>
+    host.dispatchEvent(Object.assign(new Event("message"), { source, origin, data }));
+
+  // 2a. Leaving while the Print notice shows (including second app's notice) saves a "wasn't printed" note for return.
+  send(wcGuest, wcOrigin, {
+    channel: "artcraft:print",
+    kind: "pdf",
+    jobId: 1,
+    title: "LeftNotice",
+    bytes: pdfHeader,
+  });
+  send(gcGuest, gcOrigin, {
+    channel: "artcraft:print",
+    kind: "pdf",
+    jobId: 2,
+    title: "SecondNotice",
+    bytes: pdfHeader,
+  });
+  expect(wcUi.counts().confirmOpened).toBe(1);
+  wcVisible = false;
+  wcHandle.onHidden();
+  expect(gcUi.counts().confirmOpened).toBe(1);
+  gcVisible = false;
+  gcHandle.onHidden();
+
+  wcVisible = true;
+  wcHandle.onVisible();
+  expect(wcUi.failures.at(-1)?.description).toContain("LeftNotice");
+  gcVisible = true;
+  gcHandle.onVisible();
+  expect(gcUi.failures.at(-1)?.description).toContain("SecondNotice");
+
+  // 2b. Tab away, back, and away again during a 6s export -> hint survives and notice shows on return.
+  nowMs += 15_000;
+  doc.activeElement = wcFrame;
+  send(wcGuest, wcOrigin, { channel: "artcraft:print:gesture" });
+  nowMs += 1_000;
+  wcVisible = false;
+  wcHandle.onHidden();
+  nowMs += 1_000;
+  wcVisible = true;
+  wcHandle.onVisible();
+  nowMs += 1_000;
+  wcVisible = false;
+  wcHandle.onHidden();
+  nowMs += 3_000;
+  send(wcGuest, wcOrigin, {
+    channel: "artcraft:print",
+    kind: "pdf",
+    jobId: 3,
+    title: "TwoSwitches",
+    bytes: pdfHeader,
+  });
+  await flushMicrotasks();
+  wcVisible = true;
+  wcHandle.onVisible();
+  expect(wcUi.confirms.at(-1)?.title).toContain("TwoSwitches");
+  wcUi.triggerConfirmDismiss();
+
+  // 2c. Export over 60s that finishes while away -> saves a "wasn't printed" note shown on return.
+  nowMs += 15_000;
+  doc.activeElement = wcFrame;
+  send(wcGuest, wcOrigin, { channel: "artcraft:print:gesture" });
+  nowMs += 1_000;
+  wcVisible = false;
+  wcHandle.onHidden();
+  nowMs += 65_000;
+  send(wcGuest, wcOrigin, {
+    channel: "artcraft:print",
+    kind: "pdf",
+    jobId: 4,
+    title: "OverMinuteAway",
+    bytes: pdfHeader,
+  });
+  await flushMicrotasks();
+  wcVisible = true;
+  wcHandle.onVisible();
+  expect(wcUi.failures.at(-1)?.description).toContain("OverMinuteAway");
+
+  wcHandle.disconnect();
+  gcHandle.disconnect();
+});
+
+it("keeps chat focus after clicking Print on the notice and tracks clicks into the app frame via window blur", async () => {
+  const chatInput = { focus: vi.fn(), isConnected: true } as unknown as HTMLElement;
+  const toastBtn = {
+    focus: vi.fn(),
+    isConnected: true,
+    closest: (sel: string) => (sel.includes("toast") ? {} : null),
+  } as unknown as HTMLElement;
+  const doc = { activeElement: null as unknown, body: {} as Element };
+  const host = Object.assign(new EventTarget(), {
+    document: doc as unknown as Document,
+  }) as unknown as Window;
+  const guestFocus = vi.fn();
+  const frameFocus = vi.fn();
+  const guest = { postMessage: vi.fn(), focus: guestFocus } as unknown as Window;
+  const frame = {
+    contentWindow: guest,
+    focus: frameFocus,
+    isConnected: true,
+  } as unknown as HTMLIFrameElement;
+  const origin = "t3code://wordcraft.artcraft.invalid";
+
+  let nowMs = 20_000;
+  const coordinator = createPrintCoordinator();
+  const ui = createTestNotifier();
+  const fakeSheet: PrintableSheet = { widthPt: 612, heightPt: 792, turned: false, png: letterPng };
+  let renderDeferred:
+    | ReturnType<
+        typeof Promise.withResolvers<{
+          paper: { widthPt: number; heightPt: number };
+          sheets: readonly PrintableSheet[];
+        }>
+      >
+    | undefined;
+
+  const handle = connectEditorPrint(host, frame, "wordcraft", origin, () => true, {
+    renderPdf: () =>
+      renderDeferred
+        ? renderDeferred.promise
+        : Promise.resolve({ paper: { widthPt: 612, heightPt: 792 }, sheets: [fakeSheet] }),
+    printSheets: async (_d, _t, _p, _s, opts) => {
+      opts?.onBeforePrintDialog?.();
+      doc.activeElement = doc.body;
+    },
+    coordinator,
+    notifier: ui.notifier,
+    now: () => nowMs,
+    hasUserActivation: () => false,
+  });
+
+  const send = (data: Record<string, unknown>) =>
+    host.dispatchEvent(Object.assign(new Event("message"), { source: guest, origin, data }));
+
+  // 3a. Cmd+P, type in chat during 6s export, click Print on notice, close dialog -> focus stays in chat.
+  doc.activeElement = frame;
+  host.dispatchEvent(new Event("blur"));
+  send({ channel: "artcraft:print:gesture" });
+  nowMs += 1_000;
+  doc.activeElement = chatInput;
+  host.dispatchEvent(new Event("focusin"));
+  host.dispatchEvent(trustedEvent("keydown"));
+  nowMs += 5_000;
+  send({ channel: "artcraft:print", kind: "pdf", jobId: 1, title: "ChatExport", bytes: pdfHeader });
+  await flushMicrotasks();
+  nowMs += 600;
+  doc.activeElement = toastBtn;
+  ui.triggerConfirmPrint();
+  await flushMicrotasks();
+  expect(chatInput.focus).toHaveBeenCalledTimes(1);
+  expect(frameFocus).not.toHaveBeenCalled();
+
+  // 3b. Chat -> click back into app frame (fires window blur, no focusin) -> Cancel returns focus to app, not chat.
+  nowMs += 10_000;
+  doc.activeElement = frame;
+  host.dispatchEvent(new Event("blur"));
+  renderDeferred = Promise.withResolvers();
+  send({ channel: "artcraft:print", kind: "pdf", jobId: 2, title: "BackToApp", bytes: pdfHeader });
+  nowMs += 600;
+  doc.activeElement = toastBtn;
+  ui.triggerConfirmPrint();
+  await flushMicrotasks();
+  ui.triggerCancel();
+  await flushMicrotasks();
+  expect(frameFocus).toHaveBeenCalledTimes(1);
+  expect(guestFocus).toHaveBeenCalledTimes(1);
+  expect(chatInput.focus).toHaveBeenCalledTimes(1);
+
+  handle.disconnect();
+});
+
+it("preserves ZWNJ and ZWJ in titles, strips bidi overrides, and never truncates mid-emoji", () => {
+  const family = parsePrintMessage("wordcraft", {
+    channel: "artcraft:print",
+    kind: "pdf",
+    title: "👨‍👩‍👧 \u202eمی\u200cخواهم",
+    bytes: pdfHeader,
+  });
+  expect(family?.ok).toBe(true);
+  if (family?.ok) {
+    expect(family.request.title).toBe("👨‍👩‍👧 می‌خواهم");
+  }
+
+  const boundaryEmoji = parsePrintMessage("wordcraft", {
+    channel: "artcraft:print",
+    kind: "pdf",
+    title: `${"a".repeat(119)}👨‍👩‍👧`,
+    bytes: pdfHeader,
+  });
+  expect(boundaryEmoji?.ok).toBe(true);
+  if (boundaryEmoji?.ok) {
+    expect(boundaryEmoji.request.title).toBe("a".repeat(119));
+    // Must never contain an unpaired UTF-16 surrogate.
+    expect(boundaryEmoji.request.title).not.toMatch(
+      /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/,
+    );
+  }
+});
+
+it("provides localized print strings in every non-English translation file", async () => {
+  const { readFileSync } = await import("node:fs");
+  const { resolve } = await import("node:path");
+  const translationsDir = resolve(import.meta.dirname, "../../i18n/translations");
+  const english = JSON.parse(readFileSync(resolve(translationsDir, "en.json"), "utf8")) as Record<
+    string,
+    unknown
+  >;
+  const sampleKeys = [
+    "305fd156cb582375", // Couldn't print this document
+    "f86fe918f262da6d", // Preparing to print
+    "06e16f92d5167de0", // Print "{title}" from {app}?
+    "3157741a29e823d1", // "{title}" wasn't printed. Print from {app} again.
+  ];
+  for (const locale of ["de", "es", "fr", "ja", "ko", "pl", "pt-BR", "ru", "sv", "zh"]) {
+    const localeMap = JSON.parse(
+      readFileSync(resolve(translationsDir, `${locale}.json`), "utf8"),
+    ) as Record<string, unknown>;
+    for (const key of sampleKeys) {
+      expect(localeMap[key], `${locale}.json missing ${key}`).toBeDefined();
+      expect(JSON.stringify(localeMap[key]), `${locale}.json left ${key} in English`).not.toBe(
+        JSON.stringify(english[key]),
+      );
+    }
+  }
 });

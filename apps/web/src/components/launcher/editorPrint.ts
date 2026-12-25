@@ -170,13 +170,24 @@ function toBytes(value: unknown): Uint8Array<ArrayBuffer> | undefined {
 
 function sanitizeTitle(value: unknown, fallback: string): string {
   if (typeof value !== "string") return fallback;
-  // Strip control chars and Unicode format chars (including bidi overrides / invisible direction marks).
+  // Strip control chars and Unicode format chars (including bidi overrides / invisible direction marks),
+  // while keeping ZWNJ (U+200C) and ZWJ (U+200D) so Persian/Indic words and joined emoji stay intact.
   const cleaned = value
-    .replace(/[\p{Cc}\p{Cf}]/gu, " ")
+    .replace(/(?![\u200c\u200d])[\p{Cc}\p{Cf}]/gu, " ")
     .replace(/\s+/g, " ")
-    .trim()
-    .slice(0, MAX_TITLE_CHARS);
-  return cleaned || fallback;
+    .trim();
+  if (!cleaned) return fallback;
+  if (typeof Intl !== "undefined" && typeof Intl.Segmenter === "function") {
+    let result = "";
+    for (const { segment } of new Intl.Segmenter(undefined, { granularity: "grapheme" }).segment(
+      cleaned,
+    )) {
+      if (result.length + segment.length > MAX_TITLE_CHARS) break;
+      result += segment;
+    }
+    return result.trim() || fallback;
+  }
+  return Array.from(cleaned).slice(0, MAX_TITLE_CHARS).join("").trim() || fallback;
 }
 
 function parseGuestErrorReason(value: unknown): PrintFailureReason {
@@ -601,6 +612,7 @@ interface HostInputTrack {
 interface PendingConfirmSlot {
   readonly editorId: string;
   jobId: number | undefined;
+  title: string;
   shownAt: number;
   timer: ReturnType<typeof setTimeout>;
   readonly prompt: PrintConfirmHandle;
@@ -611,6 +623,7 @@ interface PendingConfirmSlot {
 interface QueuedConfirmEntry {
   readonly editorId: string;
   readonly jobId: number | undefined;
+  readonly title: string;
   readonly timer: ReturnType<typeof setTimeout>;
   readonly show: () => void;
   readonly cancel: () => void;
@@ -970,7 +983,10 @@ const defaultNotifier: PrintNotifier = {
       onClose: handleClose,
       actionProps: {
         children: cancelLabel,
-        onClick: handleClose,
+        onClick: () => {
+          if (closed) return;
+          toastManager.close(id);
+        },
       },
       data: {
         onClose: handleClose,
@@ -1006,9 +1022,7 @@ const defaultNotifier: PrintNotifier = {
         children: cancelLabel,
         onClick: () => {
           if (closed) return;
-          closed = true;
           toastManager.close(id);
-          onCancel();
         },
       },
       data: {
@@ -1213,7 +1227,6 @@ export function connectEditorPrint(
   let verifiedGestureAt: number | undefined;
   let verifiedGestureHostInputAt = Number.NEGATIVE_INFINITY;
   let recentGuestHintAt: number | undefined;
-  let hiddenWithHintAt: number | undefined;
   let lastRealFocus: Element | null = isRealFocusTarget(
     host.document,
     host.document?.activeElement ?? null,
@@ -1232,6 +1245,11 @@ export function connectEditorPrint(
     const current = host.document?.activeElement ?? null;
     if (isRealFocusTarget(host.document, current)) lastRealFocus = current;
     if (current !== frame) verifiedGestureAt = undefined;
+  };
+
+  // Clicking into a cross-origin iframe blurs the host window without firing focusin.
+  const onHostBlur = () => {
+    syncLastRealFocus();
   };
 
   const isActivationClean = (currentTime: number) => {
@@ -1254,6 +1272,7 @@ export function connectEditorPrint(
   const recordVerifiedGesture = () => {
     const currentTime = now();
     if (!active || !isVisible()) return;
+    syncLastRealFocus();
     recentGuestHintAt = currentTime;
     if (!isActivationClean(currentTime)) return;
     verifiedGestureAt = currentTime;
@@ -1263,14 +1282,19 @@ export function connectEditorPrint(
   const restoreFocusTarget = (target: Element | null, fromToastCancel = false) => {
     if (!active || !isVisible()) return;
     const doc = host.document;
+    const resolvedTarget = isRealFocusTarget(doc, target)
+      ? target
+      : isRealFocusTarget(doc, frame)
+        ? frame
+        : null;
     const current = doc?.activeElement ?? null;
-    if (!canRestoreFocus(doc, current, target, fromToastCancel)) return;
+    if (!canRestoreFocus(doc, current, resolvedTarget, fromToastCancel)) return;
     try {
-      if (target === frame) {
+      if (resolvedTarget === frame) {
         frame.focus?.();
         frame.contentWindow?.focus?.();
       } else {
-        (target as HTMLElement | null)?.focus?.();
+        (resolvedTarget as HTMLElement | null)?.focus?.();
       }
     } catch {
       // Ignore if the previously focused element is no longer focusable.
@@ -1453,6 +1477,7 @@ export function connectEditorPrint(
         clearTimeout(slot.timer);
         slot.prompt.close();
         onReject();
+        restoreFocusTarget(lastRealFocus, true);
         drainConfirmQueue(coordinator);
       };
       const handleExpire = () => {
@@ -1475,6 +1500,7 @@ export function connectEditorPrint(
         clearTimeout(existing.timer);
         existing.notifyOldDone();
         existing.jobId = jobId;
+        existing.title = docTitle;
         existing.shownAt = now();
         existing.timer = timer;
         existing.notifyOldDone = onReject;
@@ -1492,6 +1518,7 @@ export function connectEditorPrint(
       coordinator.pendingConfirm = {
         editorId,
         jobId,
+        title: docTitle,
         shownAt: now(),
         timer,
         prompt,
@@ -1512,6 +1539,7 @@ export function connectEditorPrint(
       coordinator.confirmQueue.push({
         editorId,
         jobId,
+        title: docTitle,
         timer,
         show: showNow,
         cancel: onReject,
@@ -1531,6 +1559,7 @@ export function connectEditorPrint(
     progress: ReturnType<PrintNotifier["startProgress"]>,
     burstEntry: PrintBurstEntry | undefined,
     initialFocusTarget: Element | null,
+    confirmedFromNotice = false,
   ) => {
     let handedOffToHidden = false;
     let dialogOpenNotice: { readonly close: () => void } | undefined;
@@ -1589,7 +1618,7 @@ export function connectEditorPrint(
         notifyGuestDone(jobId);
         restoreFocusTarget(
           cancelledFromToast ? lastRealFocus : focusBeforeDialog,
-          cancelledFromToast,
+          cancelledFromToast || confirmedFromNotice,
         );
       }
     }
@@ -1598,7 +1627,7 @@ export function connectEditorPrint(
   const startAuthorizedPrint = (
     jobId: number | undefined,
     request: PrintRequest,
-    opts: { readonly confirmed: boolean; readonly focusOverride?: Element | null },
+    opts: { readonly confirmed: boolean },
   ) => {
     if (coordinator.activeController || coordinator.activePrint) {
       notifyGuestDone(jobId);
@@ -1626,10 +1655,7 @@ export function connectEditorPrint(
     clearPendingHidden(true);
     clearOwnConfirm(true);
     syncLastRealFocus();
-    const initialFocus = opts.focusOverride !== undefined ? opts.focusOverride : lastRealFocus;
-    if (opts.focusOverride && isRealFocusTarget(host.document, opts.focusOverride)) {
-      lastRealFocus = opts.focusOverride;
-    }
+    const initialFocus = lastRealFocus;
     const controller = new AbortController();
     coordinator.activeController = controller;
     currentJobController = controller;
@@ -1687,6 +1713,7 @@ export function connectEditorPrint(
           progress,
           burstEntry,
           initialFocus,
+          opts.confirmed,
         );
       } catch (error) {
         progress.close();
@@ -1713,7 +1740,6 @@ export function connectEditorPrint(
   };
 
   const onVisible = () => {
-    hiddenWithHintAt = undefined;
     if (!active || !isVisible()) return;
     showMissedNoteOnReturn();
     if (!pendingHidden) return;
@@ -1733,7 +1759,6 @@ export function connectEditorPrint(
             showFailure("busy");
             return;
           }
-          lastRealFocus = frame;
           const controller = new AbortController();
           coordinator.activeController = controller;
           currentJobController = controller;
@@ -1752,7 +1777,8 @@ export function connectEditorPrint(
             controller,
             progress,
             waiting.burstEntry,
-            frame,
+            lastRealFocus,
+            true,
           );
         },
         () => {
@@ -1766,19 +1792,20 @@ export function connectEditorPrint(
     offerConfirmNotice(waiting.jobId, waiting.request.title, false, () => {
       startAuthorizedPrint(waiting.jobId, waiting.request, {
         confirmed: true,
-        focusOverride: frame,
       });
     });
   };
 
   const onHidden = () => {
-    const currentTime = now();
-    hiddenWithHintAt =
-      recentGuestHintAt !== undefined && currentTime - recentGuestHintAt <= gestureWindowMs
-        ? recentGuestHintAt
-        : undefined;
     verifiedGestureAt = undefined;
-    recentGuestHintAt = undefined;
+    // Save a lightweight note if this app still had an unanswered Print notice (shown or queued).
+    const ownShown =
+      coordinator.pendingConfirm?.editorId === editorId ? coordinator.pendingConfirm : undefined;
+    const ownQueued = coordinator.confirmQueue.find((entry) => entry.editorId === editorId);
+    const dismissedTitle = ownShown?.title ?? ownQueued?.title;
+    if (dismissedTitle) {
+      missedPrintNote = { kind: "expired", title: dismissedTitle };
+    }
     clearOwnConfirm(true);
   };
 
@@ -1794,22 +1821,28 @@ export function connectEditorPrint(
 
     if (!isVisible()) {
       const currentTime = now();
-      const hadHintBeforeHide =
-        hiddenWithHintAt !== undefined && currentTime - hiddenWithHintAt <= gestureWindowMs;
-      hiddenWithHintAt = undefined;
+      const hintAt = recentGuestHintAt;
+      recentGuestHintAt = undefined;
       verifiedGestureAt = undefined;
-      if (hadHintBeforeHide) {
-        if (parsed.ok) {
+      if (hintAt !== undefined) {
+        if (!parsed.ok) {
+          missedPrintNote = { kind: "failed", title: appName, reason: parsed.reason };
+        } else if (currentTime - hintAt <= gestureWindowMs) {
           holdWhileHidden({ kind: "request", jobId: parsed.jobId, request: parsed.request });
           return;
+        } else {
+          missedPrintNote = { kind: "expired", title: parsed.request.title };
         }
-        missedPrintNote = { kind: "failed", title: appName, reason: parsed.reason };
       }
       notifyGuestDone(parsed.jobId);
       return;
     }
 
+    syncLastRealFocus();
+
     if (!parsed.ok) {
+      verifiedGestureAt = undefined;
+      recentGuestHintAt = undefined;
       notifyGuestDone(parsed.jobId);
       showFailure(parsed.reason);
       return;
@@ -1847,12 +1880,12 @@ export function connectEditorPrint(
     offerConfirmNotice(parsed.jobId, parsed.request.title, isExpiredSlowExport, () => {
       startAuthorizedPrint(parsed.jobId, parsed.request, {
         confirmed: true,
-        focusOverride: frame,
       });
     });
   };
 
   host.addEventListener("focusin", onHostFocusIn, { capture: true, passive: true });
+  host.addEventListener("blur", onHostBlur, { passive: true });
   host.addEventListener("message", onMessage);
   return {
     onVisible,
@@ -1861,10 +1894,10 @@ export function connectEditorPrint(
       active = false;
       detachHostInput();
       host.removeEventListener("focusin", onHostFocusIn, { capture: true });
+      host.removeEventListener("blur", onHostBlur);
       host.removeEventListener("message", onMessage);
       verifiedGestureAt = undefined;
       recentGuestHintAt = undefined;
-      hiddenWithHintAt = undefined;
       missedPrintNote = undefined;
       clearOwnConfirm(true);
       clearPendingHidden(true);
