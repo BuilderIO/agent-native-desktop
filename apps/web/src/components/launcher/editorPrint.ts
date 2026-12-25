@@ -1313,22 +1313,25 @@ export function connectEditorPrint(
   const showFailure = (
     reason: PrintFailureReason,
     override?: { readonly title: string; readonly description: string },
+    bypassThrottle = false,
   ) => {
     if (!isVisible()) return;
     const currentTime = now();
     const recent = (coordinator.recentFailureToastsByEditor.get(editorId) ?? []).filter(
       (entry) => currentTime - entry.at < FAILURE_TOAST_WINDOW_MS,
     );
-    if (recent.length >= MAX_FAILURE_TOASTS_PER_WINDOW) {
-      coordinator.recentFailureToastsByEditor.set(editorId, recent);
-      return;
-    }
-    const sameReasonRecent = recent.some(
-      (entry) => entry.reason === reason && currentTime - entry.at < REFUSAL_TOAST_COOLDOWN_MS,
-    );
-    if (sameReasonRecent) {
-      coordinator.recentFailureToastsByEditor.set(editorId, recent);
-      return;
+    if (!bypassThrottle) {
+      if (recent.length >= MAX_FAILURE_TOASTS_PER_WINDOW) {
+        coordinator.recentFailureToastsByEditor.set(editorId, recent);
+        return;
+      }
+      const sameReasonRecent = recent.some(
+        (entry) => entry.reason === reason && currentTime - entry.at < REFUSAL_TOAST_COOLDOWN_MS,
+      );
+      if (sameReasonRecent) {
+        coordinator.recentFailureToastsByEditor.set(editorId, recent);
+        return;
+      }
     }
     recent.push({ reason, at: currentTime });
     coordinator.recentFailureToastsByEditor.set(editorId, recent);
@@ -1340,11 +1343,15 @@ export function connectEditorPrint(
     });
   };
 
-  const showExpiredNote = (title: string) => {
-    showFailure("tab-switched", {
-      title: m(msg("Printing stopped")),
-      description: m(msg`"${{ title }}" wasn't printed. Print from ${{ app: appName }} again.`),
-    });
+  const showExpiredNote = (title: string, bypassThrottle = false) => {
+    showFailure(
+      "tab-switched",
+      {
+        title: m(msg("Printing stopped")),
+        description: m(msg`"${{ title }}" wasn't printed. Print from ${{ app: appName }} again.`),
+      },
+      bypassThrottle,
+    );
   };
 
   const showMissedNoteOnReturn = () => {
@@ -1352,14 +1359,18 @@ export function connectEditorPrint(
     if (!note || !active || !isVisible()) return;
     missedPrintNote = undefined;
     if (note.kind === "expired") {
-      showExpiredNote(note.title);
+      showExpiredNote(note.title, true);
       return;
     }
     const base = failureNotice(note.reason);
-    showFailure(note.reason, {
-      title: m(msg`Couldn't print "${{ title: note.title }}"`),
-      description: base.description,
-    });
+    showFailure(
+      note.reason,
+      {
+        title: m(msg`Couldn't print "${{ title: note.title }}"`),
+        description: base.description,
+      },
+      true,
+    );
   };
 
   const recordFailure = (title: string, reason: PrintFailureReason) => {
