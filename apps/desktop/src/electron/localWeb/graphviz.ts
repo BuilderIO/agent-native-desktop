@@ -16,27 +16,59 @@ const release = {
 export const GRAPHVIZ_DRAFT_STORAGE_KEY = "agent-native:graphviz:dot";
 export const GRAPHVIZ_ENGINE_STORAGE_KEY = "agent-native:graphviz:engine";
 export const GRAPHVIZ_FORMAT_STORAGE_KEY = "agent-native:graphviz:format";
+export const GRAPHVIZ_OWN_HASH_KEY = "agent-native:graphviz:own-hash";
+export const GRAPHVIZ_SHARED_STORAGE_KEY = "agent-native:graphviz:shared";
+export const GRAPHVIZ_STORAGE_WARNING_ATTR = "data-an-graphviz-storage-warning";
 
-// Upstream GraphvizOnline stores edits only in the URL hash, which Desktop discards on reopen.
-// Keep the current DOT source, engine, and format in the app's private localStorage so edits
-// survive reload and quit, and warn via show_error + beforeunload if storage is full/disabled.
+// Upstream GraphvizOnline stores edits only in the URL hash after a 1.5 s render delay, and
+// Desktop discards the URL hash on reopen. Persist real user edits in localStorage (keeping shared
+// links in their own slot), show one persistent banner when storage fails, and veto beforeunload
+// so Desktop's shared unload rule protects unsaved edits on tab close, quit, reload, and updates.
 export const graphvizPersistScript = `(() => {
   if (window.__anGraphvizPersistInstalled) return;
   window.__anGraphvizPersistInstalled = true;
   const DOT_KEY = ${JSON.stringify(GRAPHVIZ_DRAFT_STORAGE_KEY)};
   const ENGINE_KEY = ${JSON.stringify(GRAPHVIZ_ENGINE_STORAGE_KEY)};
   const FORMAT_KEY = ${JSON.stringify(GRAPHVIZ_FORMAT_STORAGE_KEY)};
+  const OWN_HASH_KEY = ${JSON.stringify(GRAPHVIZ_OWN_HASH_KEY)};
+  const SHARED_KEY = ${JSON.stringify(GRAPHVIZ_SHARED_STORAGE_KEY)};
+  const WARNING_ATTR = ${JSON.stringify(GRAPHVIZ_STORAGE_WARNING_ATTR)};
 
-  let attempts = 0;
+  let attached = false;
   function attach() {
+    if (attached) return true;
     const app = globalThis.GraphvizOnline;
     const editor = app?.editor;
     if (!editor) return false;
+    const rootClasses = document.documentElement?.classList;
+    if (rootClasses && typeof rootClasses.contains === "function" && !rootClasses.contains("ready")) {
+      return false;
+    }
+    attached = true;
+
     const session = typeof editor.getSession === "function" ? editor.getSession() : editor.session;
     const engineEl = document.querySelector("#engine select");
     const formatEl = document.querySelector("#format select");
     let restoring = false;
+    let programmaticDepth = 0;
+    let hasUserEdit = false;
     let storageFailed = false;
+
+    const wrapProgrammatic = (obj, method) => {
+      if (!obj || typeof obj[method] !== "function") return;
+      const orig = obj[method];
+      obj[method] = function (...args) {
+        programmaticDepth += 1;
+        try {
+          return orig.apply(this, args);
+        } finally {
+          programmaticDepth -= 1;
+        }
+      };
+    };
+    wrapProgrammatic(session, "setValue");
+    wrapProgrammatic(session, "setValueAndRenderGraphImmediately");
+    wrapProgrammatic(editor, "setValue");
 
     const readDot = () => {
       const doc = session && typeof session.getDocument === "function" ? session.getDocument() : null;
@@ -44,27 +76,67 @@ export const graphvizPersistScript = `(() => {
       return typeof editor.getValue === "function" ? editor.getValue() : "";
     };
 
-    const save = () => {
-      if (restoring) return;
-      try {
-        window.localStorage.setItem(DOT_KEY, readDot());
-        if (engineEl && engineEl.value) window.localStorage.setItem(ENGINE_KEY, engineEl.value);
-        if (formatEl && formatEl.value) window.localStorage.setItem(FORMAT_KEY, formatEl.value);
-        storageFailed = false;
-      } catch {
-        storageFailed = true;
-        if (typeof app.show_error === "function") {
-          app.show_error({
-            message: "Could not save this graph locally: browser storage is full or unavailable.",
-          });
-        }
-      }
+    const showStorageWarning = () => {
+      if (!document.body || typeof document.createElement !== "function") return;
+      if (document.querySelector(\`[\${WARNING_ATTR}]\`)) return;
+      const banner = document.createElement("div");
+      banner.setAttribute(WARNING_ATTR, "true");
+      banner.setAttribute("role", "alert");
+      banner.textContent =
+        "Could not save this graph locally: browser storage is full or unavailable. Free space or copy your DOT source before closing.";
+      banner.style.cssText =
+        "position:fixed;left:50%;bottom:16px;transform:translateX(-50%);z-index:2147483647;max-width:90%;padding:8px 14px;border-radius:8px;background:#262626;color:#fff;font:13px system-ui;box-shadow:0 4px 16px #0006";
+      document.body.appendChild(banner);
     };
 
-    const hasExplicitUrlGraph = () => {
-      if (window.location.hash && window.location.hash.length > 1) return true;
-      const params = new URLSearchParams(window.location.search.replace(/^\\?/, ""));
-      return params.has("compressed") || params.has("url") || params.has("raw");
+    const clearStorageWarning = () => {
+      const existing = document.querySelector(\`[\${WARNING_ATTR}]\`);
+      existing?.remove();
+    };
+
+    const params = new URLSearchParams((window.location.search || "").replace(/^\\?/, ""));
+    const hasQueryGraph = params.has("compressed") || params.has("url") || params.has("raw");
+    const currentHash = window.location.hash || "";
+    let storedOwnHash = null;
+    try {
+      storedOwnHash = window.localStorage.getItem(OWN_HASH_KEY);
+    } catch {
+      // Storage unavailable.
+    }
+    const historyState = window.history?.state;
+    const hasOwnHistoryState = Boolean(
+      historyState && typeof historyState === "object" && historyState.content !== undefined,
+    );
+    const isOwnHash =
+      currentHash.length > 1 &&
+      (hasOwnHistoryState || (storedOwnHash !== null && currentHash === storedOwnHash));
+    const isExternalLink = hasQueryGraph || (currentHash.length > 1 && !isOwnHash);
+    const linkIdentity = (window.location.search || "") + currentHash;
+
+    const save = () => {
+      if (restoring || !hasUserEdit) return;
+      try {
+        if (isExternalLink) {
+          window.localStorage.setItem(
+            SHARED_KEY,
+            JSON.stringify({
+              link: linkIdentity,
+              dot: readDot(),
+              engine: engineEl?.value || "",
+              format: formatEl?.value || "",
+            }),
+          );
+        } else {
+          window.localStorage.setItem(DOT_KEY, readDot());
+          if (engineEl && engineEl.value) window.localStorage.setItem(ENGINE_KEY, engineEl.value);
+          if (formatEl && formatEl.value) window.localStorage.setItem(FORMAT_KEY, formatEl.value);
+        }
+        storageFailed = false;
+        clearStorageWarning();
+      } catch {
+        storageFailed = true;
+        showStorageWarning();
+      }
     };
 
     const selectOption = (el, value) => {
@@ -75,7 +147,27 @@ export const graphvizPersistScript = `(() => {
       return true;
     };
 
-    if (!hasExplicitUrlGraph()) {
+    const restoreValues = (savedDot, savedEngine, savedFormat) => {
+      restoring = true;
+      try {
+        const engineChanged = selectOption(engineEl, savedEngine);
+        const formatChanged = selectOption(formatEl, savedFormat);
+        if (savedDot !== null && savedDot !== undefined && savedDot !== readDot()) {
+          if (session && typeof session.setValueAndRenderGraphImmediately === "function") {
+            session.setValueAndRenderGraphImmediately(savedDot);
+          } else if (typeof editor.setValue === "function") {
+            editor.setValue(savedDot, -1);
+          }
+        } else {
+          if (engineChanged && engineEl) engineEl.dispatchEvent(new Event("change"));
+          if (formatChanged && formatEl) formatEl.dispatchEvent(new Event("change"));
+        }
+      } finally {
+        restoring = false;
+      }
+    };
+
+    if (!isExternalLink) {
       let savedDot = null;
       let savedEngine = null;
       let savedFormat = null;
@@ -84,34 +176,55 @@ export const graphvizPersistScript = `(() => {
         savedEngine = window.localStorage.getItem(ENGINE_KEY);
         savedFormat = window.localStorage.getItem(FORMAT_KEY);
       } catch {
-        // Storage unavailable; keep default graph.
+        // Storage unavailable; keep current graph.
       }
-      restoring = true;
+      restoreValues(savedDot, savedEngine, savedFormat);
+    } else {
+      let shared = null;
       try {
-        const engineChanged = selectOption(engineEl, savedEngine);
-        const formatChanged = selectOption(formatEl, savedFormat);
-        if (savedDot !== null && savedDot !== readDot()) {
-          if (session && typeof session.setValueAndRenderGraphImmediately === "function") {
-            session.setValueAndRenderGraphImmediately(savedDot);
-          } else if (typeof editor.setValue === "function") {
-            editor.setValue(savedDot, -1);
-          }
-        } else if (engineChanged && engineEl) {
-          engineEl.dispatchEvent(new Event("change"));
-        } else if (formatChanged && formatEl) {
-          formatEl.dispatchEvent(new Event("change"));
-        }
-      } finally {
-        restoring = false;
+        const raw = window.localStorage.getItem(SHARED_KEY);
+        if (raw) shared = JSON.parse(raw);
+      } catch {
+        shared = null;
+      }
+      if (shared && typeof shared === "object" && shared.link === linkIdentity) {
+        restoreValues(
+          typeof shared.dot === "string" ? shared.dot : null,
+          typeof shared.engine === "string" ? shared.engine : null,
+          typeof shared.format === "string" ? shared.format : null,
+        );
       }
     }
 
-    if (session && typeof session.on === "function") session.on("change", save);
-    engineEl?.addEventListener("change", save);
-    formatEl?.addEventListener("change", save);
-    window.addEventListener("pagehide", save);
-    window.addEventListener("beforeunload", (event) => {
+    if (!isExternalLink && typeof app.addEventListener === "function") {
+      app.addEventListener("updateState", () => {
+        try {
+          window.localStorage.setItem(OWN_HASH_KEY, "#" + encodeURIComponent(readDot()));
+        } catch {
+          // Own-hash marker write error is non-fatal; DOT save tracks storageFailed.
+        }
+      });
+    }
+
+    const onUserEdit = () => {
+      if (restoring || programmaticDepth > 0) return;
+      hasUserEdit = true;
       save();
+    };
+    const onOptionChange = () => {
+      if (restoring) return;
+      hasUserEdit = true;
+      save();
+    };
+
+    if (session && typeof session.on === "function") session.on("change", onUserEdit);
+    engineEl?.addEventListener("change", onOptionChange);
+    formatEl?.addEventListener("change", onOptionChange);
+    window.addEventListener("pagehide", () => {
+      if (hasUserEdit) save();
+    });
+    window.addEventListener("beforeunload", (event) => {
+      if (hasUserEdit) save();
       if (storageFailed) {
         event.preventDefault();
         event.returnValue = "";
@@ -121,10 +234,21 @@ export const graphvizPersistScript = `(() => {
   }
 
   if (!attach()) {
-    const timer = setInterval(() => {
-      attempts += 1;
-      if (attach() || attempts >= 200) clearInterval(timer);
-    }, 50);
+    let observer = null;
+    const stop = () => {
+      clearInterval(timer);
+      observer?.disconnect();
+    };
+    const tryAttach = () => {
+      if (attach()) stop();
+    };
+    const timer = setInterval(tryAttach, 50);
+    if (typeof MutationObserver === "function" && document.documentElement) {
+      observer = new MutationObserver(tryAttach);
+      observer.observe(document.documentElement, { attributes: true, attributeFilter: ["class"] });
+    }
+    window.addEventListener("DOMContentLoaded", tryAttach, { once: true });
+    window.addEventListener("load", tryAttach, { once: true });
   }
 })();
 `;
