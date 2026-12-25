@@ -38,11 +38,11 @@ export interface UpdatesHarnessOptions {
   readonly setAutoInstallOnAppQuit?: (value: boolean) => Effect.Effect<void>;
   readonly readyForAutomaticInstall?: ElectronUpdater.ElectronUpdater["Service"]["readyForAutomaticInstall"];
   readonly prepareInstall?: Effect.Effect<void, ElectronUpdater.ElectronUpdaterQuitAndInstallError>;
-  readonly quitAndInstall?: Effect.Effect<
-    void,
-    ElectronUpdater.ElectronUpdaterQuitAndInstallError,
-    Scope.Scope
-  >;
+  readonly quitAndInstall?:
+    | Effect.Effect<void, ElectronUpdater.ElectronUpdaterQuitAndInstallError, Scope.Scope>
+    | ((
+        options: Parameters<ElectronUpdater.ElectronUpdater["Service"]["quitAndInstall"]>[0],
+      ) => Effect.Effect<void, ElectronUpdater.ElectronUpdaterQuitAndInstallError, Scope.Scope>);
   readonly stopBackend?: Effect.Effect<void>;
   readonly startBackend?: Effect.Effect<void>;
   readonly idleSeconds?: number;
@@ -148,9 +148,18 @@ export function makeHarness(options: UpdatesHarnessOptions = {}) {
     quitAndInstall: (installOptions) =>
       Effect.sync(() => {
         quitAndInstallCount += 1;
-        quitAndInstallOptions.push(installOptions);
+        quitAndInstallOptions.push({
+          isSilent: installOptions.isSilent,
+          isForceRunAfter: installOptions.isForceRunAfter,
+        });
         installSteps.push("quitAndInstall");
-      }).pipe(Effect.andThen(options.quitAndInstall ?? Effect.void)),
+      }).pipe(
+        Effect.andThen(
+          typeof options.quitAndInstall === "function"
+            ? options.quitAndInstall(installOptions)
+            : (options.quitAndInstall ?? Effect.void),
+        ),
+      ),
     on: (eventName, listener) =>
       Effect.acquireRelease(
         Effect.sync(() => {

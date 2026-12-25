@@ -100,29 +100,53 @@ const trackSquirrelRestaging = Effect.acquireRelease(
   (release) => Effect.sync(() => release?.()),
 );
 
-function schedulePlatformInstallFallback(
-  platform: NodeJS.Platform,
-  pending: Effect.Effect<void> | undefined,
-): Effect.Effect<void, never, Scope.Scope> {
+export interface PlatformInstallFallbackOptions {
+  readonly platform: NodeJS.Platform;
+  readonly pending: Effect.Effect<void> | undefined;
+  readonly delayMs?: number;
+  readonly drain?: () => Promise<void>;
+  readonly drive?: () => {
+    readonly driven: "none" | "staging" | "unavailable";
+    readonly error?: string;
+  };
+  readonly canProceed?: Effect.Effect<boolean>;
+  readonly onDeferred?: Effect.Effect<void>;
+  readonly onError?: (error: Error) => void;
+}
+
+export function schedulePlatformInstallFallback({
+  platform,
+  pending,
+  delayMs = PLATFORM_INSTALL_FALLBACK_MS,
+  drain = drainT3Writes,
+  drive = () => drivePlatformInstall(platform, autoUpdater),
+  canProceed,
+  onDeferred,
+  onError = (error) => {
+    autoUpdater.emit("error", error, error.message);
+  },
+}: PlatformInstallFallbackOptions): Effect.Effect<void, never, Scope.Scope> {
   if (platform !== "darwin") return Effect.void;
   // A staged handoff keeps its bounded fallback. An unfinished one must never enqueue a
   // second quit or leave the backends stopped indefinitely.
   return Effect.gen(function* () {
     if (pending) {
-      const ready = yield* pending.pipe(Effect.timeoutOption(PLATFORM_INSTALL_FALLBACK_MS));
+      const ready = yield* pending.pipe(Effect.timeoutOption(delayMs));
       if (Option.isNone(ready)) {
-        const error = new Error("Timed out waiting for native update staging.");
-        autoUpdater.emit("error", error, error.message);
+        onError(new Error("Timed out waiting for native update staging."));
         return;
       }
     } else {
-      yield* Effect.sleep(PLATFORM_INSTALL_FALLBACK_MS);
+      yield* Effect.sleep(delayMs);
     }
-    yield* Effect.promise(drainT3Writes);
-    const result = drivePlatformInstall(platform, autoUpdater);
+    yield* Effect.promise(drain);
+    if (canProceed && !(yield* canProceed)) {
+      if (onDeferred) yield* onDeferred;
+      return;
+    }
+    const result = drive();
     if (result.error !== undefined || result.driven === "unavailable") {
-      const error = new Error(result.error ?? "Platform installer unavailable");
-      autoUpdater.emit("error", error, error.message);
+      onError(new Error(result.error ?? "Platform installer unavailable"));
     }
   }).pipe(Effect.forkScoped, Effect.asVoid);
 }
@@ -221,12 +245,8 @@ const runWithSudoInBackground = (updater: DebUpdaterInternals, commandWithArgs: 
   });
 };
 
-const installDebInBackground = async (
-  updater: DebUpdaterInternals,
-  isSilent: boolean,
-  isForceRunAfter: boolean,
-) => {
-  if (updater.quitAndInstallCalled) return;
+const installDebPackageInBackground = async (updater: DebUpdaterInternals): Promise<boolean> => {
+  if (updater.quitAndInstallCalled) return false;
   const installerPath = updater.installerPath;
   if (installerPath === null || updater.downloadedUpdateHelper?.downloadedFileInfo == null) {
     throw new Error("No update filepath provided, can't quit and install");
@@ -257,6 +277,14 @@ const installDebInBackground = async (
   } finally {
     updater.quitAndInstallCalled = false;
   }
+  return true;
+};
+
+const finishDebQuitAndInstall = (
+  updater: DebUpdaterInternals,
+  isSilent: boolean,
+  isForceRunAfter: boolean,
+) => {
   // The package is installed; let electron-updater's own quitAndInstall relaunch and quit.
   updater.doInstall = function ({ isForceRunAfter }) {
     if (isForceRunAfter) this.app.relaunch();
@@ -338,6 +366,8 @@ export class ElectronUpdater extends Context.Service<
     readonly quitAndInstall: (options: {
       readonly isSilent: boolean;
       readonly isForceRunAfter: boolean;
+      readonly canProceed?: Effect.Effect<boolean>;
+      readonly onDeferred?: (phase: "before-handoff" | "fallback") => Effect.Effect<void>;
     }) => Effect.Effect<void, ElectronUpdaterQuitAndInstallError, Scope.Scope>;
     readonly on: <Args extends ReadonlyArray<unknown>>(
       eventName: string,
@@ -503,11 +533,17 @@ export const make = ElectronUpdater.of({
   quitAndInstall: Effect.fn("ElectronUpdater.quitAndInstall")(function* ({
     isSilent,
     isForceRunAfter,
+    canProceed,
+    onDeferred,
   }) {
     const platform = yield* HostProcess.Platform;
     const channel = autoUpdater.channel;
     yield* Effect.promise(drainT3Writes);
-    const { marked, pending } = yield* Effect.tryPromise({
+    if (canProceed && !(yield* canProceed)) {
+      if (onDeferred) yield* onDeferred("before-handoff");
+      return;
+    }
+    const { marked, pending, debInstalled } = yield* Effect.tryPromise({
       try: async () => {
         const applied = applyQaUpdaterConfig();
         // An isolated install may be relaunched by the platform installer, so it first marks its
@@ -518,18 +554,17 @@ export const make = ElectronUpdater.of({
         if (autoUpdater instanceof AppImageUpdater)
           relaunchWithoutInheritedDescriptors(autoUpdater);
         const pending = marked ? pendingMacInstall(platform) : undefined;
+        let debInstalled = false;
         if (!pending) {
           if (autoUpdater instanceof DebUpdater) {
-            await installDebInBackground(
+            debInstalled = await installDebPackageInBackground(
               autoUpdater as unknown as DebUpdaterInternals,
-              isSilent,
-              isForceRunAfter,
             );
           } else {
             autoUpdater.quitAndInstall(isSilent, isForceRunAfter);
           }
         }
-        return { marked, pending };
+        return { marked, pending, debInstalled };
       },
       catch: (cause) =>
         new ElectronUpdaterQuitAndInstallError({
@@ -539,7 +574,34 @@ export const make = ElectronUpdater.of({
           cause,
         }),
     });
-    if (marked) yield* schedulePlatformInstallFallback(platform, pending);
+    if (debInstalled) {
+      if (canProceed && !(yield* canProceed)) {
+        if (onDeferred) yield* onDeferred("before-handoff");
+        return;
+      }
+      yield* Effect.try({
+        try: () =>
+          finishDebQuitAndInstall(
+            autoUpdater as unknown as DebUpdaterInternals,
+            isSilent,
+            isForceRunAfter,
+          ),
+        catch: (cause) =>
+          new ElectronUpdaterQuitAndInstallError({
+            channel,
+            isSilent,
+            isForceRunAfter,
+            cause,
+          }),
+      });
+    }
+    if (marked)
+      yield* schedulePlatformInstallFallback({
+        platform,
+        pending,
+        ...(canProceed ? { canProceed } : {}),
+        ...(onDeferred ? { onDeferred: onDeferred("fallback") } : {}),
+      });
   }),
   on: Effect.fn("ElectronUpdater.on")(function (eventName, listener) {
     const eventTarget = autoUpdater as unknown as {

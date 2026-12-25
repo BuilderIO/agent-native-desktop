@@ -766,6 +766,189 @@ describe("DesktopUpdates", () => {
         ).pipe(Effect.ensuring(Effect.sync(releaseRecording)), Effect.provide(harness.layer));
       },
     );
+
+    it.effect(
+      "skips a duplicate recording dialog when installPrepared is confirmed from the menu",
+      () => {
+        const releaseRecording = trackRecordingWork(() => true);
+        const prompts: Array<string> = [];
+        const harness = makeHarness({
+          idleSeconds: 0,
+          checkForUpdates: Effect.sync(() => harness.emit("update-not-available")),
+        });
+        return Effect.scoped(
+          Effect.gen(function* () {
+            yield* Effect.acquireRelease(
+              Effect.sync(() => {
+                setUnsavedEditorsDeps({
+                  showMessageBox: async (_window, options) => {
+                    prompts.push(options.message);
+                    return { response: 0, checkboxChecked: false };
+                  },
+                  showUnparentedMessageBox: async (options) => {
+                    prompts.push(options.message);
+                    return { response: 0, checkboxChecked: false };
+                  },
+                });
+                return () => {
+                  setUnsavedEditorsDeps(undefined);
+                };
+              }),
+              (release) => Effect.sync(release),
+            );
+            const updates = yield* DesktopUpdates.DesktopUpdates;
+            yield* updates.configure;
+            harness.emit("update-downloaded", { version: "1.2.4" });
+            yield* flushCallbacks;
+
+            // Without menu confirmation, a recording still prompts (and cancels on response 0).
+            const unconfirmed = yield* updates.installPrepared("1.2.4", {
+              recordingConfirmed: false,
+            });
+            assert.isFalse(unconfirmed.accepted);
+            assert.lengthOf(prompts, 1);
+            assert.equal(harness.quitAndInstalls(), 0);
+
+            // When the menu already warned and the user clicked Restart, no second dialog opens.
+            const confirmed = yield* updates.installPrepared("1.2.4", {
+              recordingConfirmed: true,
+            });
+            assert.isTrue(confirmed.accepted);
+            assert.lengthOf(prompts, 1);
+            assert.equal(harness.quitAndInstalls(), 1);
+          }),
+        ).pipe(Effect.ensuring(Effect.sync(releaseRecording)), Effect.provide(harness.layer));
+      },
+    );
+
+    it.effect(
+      "calls off the 20 s macOS install fallback cleanly when a recording starts mid-wait and retries later",
+      () => {
+        let recording = false;
+        let fallbackDrives = 0;
+        const releaseRecording = trackRecordingWork(() => recording);
+        const harness = makeHarness({
+          platform: "darwin",
+          idleSeconds: 600,
+          checkForUpdates: Effect.sync(() => harness.emit("update-not-available")),
+          pauseBackends: Effect.succeed(true),
+          confirmPause: Effect.succeed(true),
+          quitAndInstall: (installOptions) =>
+            ElectronUpdater.schedulePlatformInstallFallback({
+              platform: "darwin",
+              pending: undefined,
+              drain: async () => {},
+              drive: () => {
+                fallbackDrives += 1;
+                return { driven: "staging" };
+              },
+              ...(installOptions.canProceed ? { canProceed: installOptions.canProceed } : {}),
+              ...(installOptions.onDeferred
+                ? { onDeferred: installOptions.onDeferred("fallback") }
+                : {}),
+            }),
+        });
+        return Effect.scoped(
+          Effect.gen(function* () {
+            const updates = yield* DesktopUpdates.DesktopUpdates;
+            const desktopState = yield* DesktopState.DesktopState;
+            const pool = yield* DesktopBackendPool.DesktopBackendPool;
+            const primary = yield* pool.primary;
+            yield* updates.configure;
+            harness.emit("update-downloaded", { version: "1.2.4" });
+            yield* flushCallbacks;
+
+            // First auto-apply tick enters quitAndInstall and schedules the 20 s macOS fallback.
+            yield* TestClock.adjust("1 minute");
+            assert.equal(harness.quitAndInstalls(), 1);
+            assert.isFalse((yield* primary.snapshot).desiredRunning);
+
+            // A recording starts 10 s into the fallback wait.
+            yield* TestClock.adjust("10 seconds");
+            recording = true;
+
+            // At 20 s the fallback sees the recording, skips drivePlatformInstall, and recovers cleanly.
+            yield* TestClock.adjust("10 seconds");
+            for (let turn = 0; turn < 4; turn++) {
+              yield* Effect.promise(() => Promise.resolve());
+              yield* flushCallbacks;
+            }
+            assert.equal(fallbackDrives, 0);
+            assert.isFalse(yield* Ref.get(desktopState.quitting));
+            assert.isTrue((yield* primary.snapshot).desiredRunning);
+            assert.equal(harness.updateRestartMarkers.size, 0);
+            assert.isUndefined(harness.updateInProgressMarker());
+            assert.equal((yield* updates.getState).status, "downloaded");
+            assert.isFalse(yield* updates.isActionActive);
+            // Normal quit still installs the downloaded update when auto-apply is held back.
+            assert.deepEqual(harness.autoInstallOnAppQuitValues(), [true]);
+
+            // While recording remains active, subsequent auto-apply ticks continue waiting.
+            yield* TestClock.adjust("2 minutes");
+            assert.equal(harness.quitAndInstalls(), 1);
+
+            // Once the recording finishes, the next auto-apply tick proceeds cleanly.
+            recording = false;
+            yield* TestClock.adjust("1 minute");
+            assert.equal(harness.quitAndInstalls(), 2);
+          }),
+        ).pipe(
+          Effect.ensuring(Effect.sync(releaseRecording)),
+          Effect.provide(Layer.merge(TestClock.layer(), harness.layer)),
+        );
+      },
+    );
+
+    it.effect(
+      "calls off automatic install before native handoff if a recording starts while draining writes",
+      () => {
+        let recording = false;
+        let first = true;
+        const releaseRecording = trackRecordingWork(() => recording);
+        const harness = makeHarness({
+          platform: "darwin",
+          idleSeconds: 600,
+          checkForUpdates: Effect.sync(() => harness.emit("update-not-available")),
+          pauseBackends: Effect.succeed(true),
+          confirmPause: Effect.succeed(true),
+          quitAndInstall: (installOptions) =>
+            Effect.gen(function* () {
+              if (first) {
+                first = false;
+                recording = true;
+              }
+              if (installOptions.canProceed && !(yield* installOptions.canProceed)) {
+                if (installOptions.onDeferred) {
+                  yield* installOptions.onDeferred("before-handoff");
+                }
+              }
+            }),
+        });
+        return Effect.scoped(
+          Effect.gen(function* () {
+            const updates = yield* DesktopUpdates.DesktopUpdates;
+            const pool = yield* DesktopBackendPool.DesktopBackendPool;
+            const primary = yield* pool.primary;
+            yield* updates.configure;
+            harness.emit("update-downloaded", { version: "1.2.4" });
+            yield* flushCallbacks;
+
+            yield* TestClock.adjust("1 minute");
+            assert.isTrue(recording);
+            assert.isTrue((yield* primary.snapshot).desiredRunning);
+            assert.equal(harness.updateRestartMarkers.size, 0);
+            assert.equal((yield* updates.getState).status, "downloaded");
+
+            recording = false;
+            yield* TestClock.adjust("1 minute");
+            assert.equal(harness.quitAndInstalls(), 2);
+          }),
+        ).pipe(
+          Effect.ensuring(Effect.sync(releaseRecording)),
+          Effect.provide(Layer.merge(TestClock.layer(), harness.layer)),
+        );
+      },
+    );
   });
 
   it.effect("keeps the disabled reason available after configuration and channel changes", () => {

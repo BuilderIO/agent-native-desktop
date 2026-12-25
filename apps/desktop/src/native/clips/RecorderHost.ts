@@ -98,6 +98,11 @@ export async function createRecorderHost(options: {
   registerWindow(window: Electron.BrowserWindow): void;
   /** Source tray.rs `tray_recording_status`: the menu bar shows the timer and the stop glyph while a recording runs. */
   onRecordingStatus?(status: { active: boolean; paused: boolean; elapsedMs: number }): void;
+  /** Optional suspend/resume source so hung-recorder awake time pauses across sleep; injectable for tests. */
+  powerMonitor?: {
+    on(event: "suspend" | "resume", listener: () => void): unknown;
+    removeListener(event: "suspend" | "resume", listener: () => void): unknown;
+  };
   /** Source tray.rs 421-434: a menu-bar click toggles the popover when nothing is recording. */
   toggle?(): void;
   onError(error: unknown): void;
@@ -297,6 +302,8 @@ export async function createRecorderHost(options: {
   let uploadEpoch = 0;
   let saving = false;
   let uploadInFlight = false;
+  let pendingAppends = 0;
+  let unpersistedInMemory = false;
   let restoreOperation: { id: string; controller: AbortController } | undefined;
   const spool = createDurableSpool(dir);
   const recovery = createRecoveryStore(dir);
@@ -305,36 +312,66 @@ export async function createRecorderHost(options: {
   let lastStatus = JSON.stringify({ phase: "recording", elapsedMs: 0 });
   // Source tray.rs 451-462: a 1s loop clears the menu-bar recording state when the page stops writing status for 2.5s,
   // so a hung or crashed surface cannot leave a timer ticking in the menu bar.
+  // Keep this 2.5 s timeout strictly for the menu-bar timer, never for update protection.
   let lastStatusAt = 0;
   let statusDeadman: ReturnType<typeof setInterval> | undefined;
-  let statusStale = false;
   const watchStatusDeadman = () => {
     lastStatusAt = Date.now();
-    statusStale = false;
     if (statusDeadman) return;
     statusDeadman = setInterval(() => {
       if (disposed || !lifetime.active) return;
       if (Date.now() - lastStatusAt <= 2500) return;
-      statusStale = true;
       options.onRecordingStatus?.({ active: false, paused: false, elapsedMs: 0 });
     }, 1000);
   };
   const stopStatusDeadman = () => {
-    statusStale = false;
     if (!statusDeadman) return;
     clearInterval(statusDeadman);
     statusDeadman = undefined;
   };
+  // Hung-window bound: end automatic-update protection only after 30 minutes of awake time with
+  // zero messages from the recorder popover, and never while the only copy is in memory.
+  const HUNG_RECORDER_AWAKE_MS = 30 * 60 * 1_000;
+  let awakeIdleMs = 0;
+  let lastAwakeAt = Date.now();
+  let systemSuspended = false;
+  const notePopoverActivity = () => {
+    awakeIdleMs = 0;
+    lastAwakeAt = Date.now();
+  };
+  const currentAwakeIdleMs = () =>
+    systemSuspended ? awakeIdleMs : awakeIdleMs + Math.max(0, Date.now() - lastAwakeAt);
+  const onSystemSuspend = () => {
+    if (systemSuspended) return;
+    awakeIdleMs += Math.max(0, Date.now() - lastAwakeAt);
+    systemSuspended = true;
+  };
+  const onSystemResume = () => {
+    systemSuspended = false;
+    lastAwakeAt = Date.now();
+  };
+  const powerMonitor = (() => {
+    if (options.powerMonitor) return options.powerMonitor;
+    try {
+      return Electron.powerMonitor;
+    } catch {
+      return undefined;
+    }
+  })();
+  powerMonitor?.on?.("suspend", onSystemSuspend);
+  powerMonitor?.on?.("resume", onSystemResume);
   const untrackRecording = trackRecordingWork(() => {
     if (disposed) return false;
-    if (uploadInFlight || saving || restoreOperation !== undefined) return true;
+    if (uploadInFlight || saving || pendingAppends > 0 || restoreOperation !== undefined)
+      return true;
     const popover = windows.get("popover");
     const popoverAlive = popover !== undefined && !popover.isDestroyed();
-    return (
-      popoverAlive &&
-      !statusStale &&
-      (lifetime.active || lifetime.state === "countdown" || lifetime.state === "finishing")
-    );
+    if (!popoverAlive) return false;
+    if (unpersistedInMemory) return true;
+    if (lifetime.active || lifetime.state === "countdown" || lifetime.state === "finishing") {
+      return currentAwakeIdleMs() < HUNG_RECORDER_AWAKE_MS;
+    }
+    return false;
   });
   const current = () => {
     if (disposed || !ownedSession) return false;
@@ -1180,6 +1217,7 @@ export async function createRecorderHost(options: {
       throw new Error("Recorder operation unavailable");
     }
     if (mode !== "popover") throw new Error("Recorder operation unavailable");
+    notePopoverActivity();
     if (
       [
         "countdown",
@@ -1306,6 +1344,7 @@ export async function createRecorderHost(options: {
       retainedCaptureIdentity = undefined;
       captureId = NodeCrypto.randomUUID();
       spooled = false;
+      unpersistedInMemory = false;
       liveCaptureAttempted = false;
       completed = undefined;
       const owner = ownedSession;
@@ -1717,6 +1756,7 @@ export async function createRecorderHost(options: {
       uploader.discardPending();
       liveCaptureAttempted = false;
       spooled = false;
+      unpersistedInMemory = false;
       captureId = undefined;
       retainedCaptureIdentity = captureIdentity;
       completed = undefined;
@@ -1934,19 +1974,24 @@ export async function createRecorderHost(options: {
       };
       liveCaptureAttempted = true;
       if (Number.isFinite(payload.durationMs)) captureDurationMs = payload.durationMs;
-      return liveSpool.append(
-        {
-          captureId: id,
-          identity,
-          sequence: payload.sequence,
-          bytes: payload.bytes,
-          mimeType: payload.mimeType,
-          durationMs: payload.durationMs,
-          title: normalizeTitle(payload.title) ?? "Desktop recording",
-          savedAt: DateTime.formatIso(DateTime.nowUnsafe()),
-        },
-        assertLocal,
-      );
+      pendingAppends += 1;
+      try {
+        return await liveSpool.append(
+          {
+            captureId: id,
+            identity,
+            sequence: payload.sequence,
+            bytes: payload.bytes,
+            mimeType: payload.mimeType,
+            durationMs: payload.durationMs,
+            title: normalizeTitle(payload.title) ?? "Desktop recording",
+            savedAt: DateTime.formatIso(DateTime.nowUnsafe()),
+          },
+          assertLocal,
+        );
+      } finally {
+        pendingAppends = Math.max(0, pendingAppends - 1);
+      }
     }
     if (command === "discardCapture" && payload === undefined) {
       if (liveCaptureAttempted && captureId && retainedCaptureIdentity) {
@@ -1959,6 +2004,7 @@ export async function createRecorderHost(options: {
         if (disposed || captureId !== id || retainedCaptureIdentity !== identity)
           throw new Error("Recording workspace changed");
         liveCaptureAttempted = false;
+        unpersistedInMemory = false;
         if (!spooled && completionState?.doneStage === "finishing") completionState = undefined;
       }
       return;
@@ -2046,6 +2092,7 @@ export async function createRecorderHost(options: {
                 localAssert,
               );
             spooled = true;
+            unpersistedInMemory = false;
             if (completionState) {
               completionState = { ...completionState, savedLocally: true };
               publishCompletion();
@@ -2070,6 +2117,9 @@ export async function createRecorderHost(options: {
           return result;
         });
       } catch (error) {
+        if (!spooled && !disposed && epoch === uploadEpoch) {
+          unpersistedInMemory = true;
+        }
         if (completionState && epoch === uploadEpoch) {
           lifetime.send("failed");
           completionState = { ...completionState, doneStage: "failed" };
@@ -2219,6 +2269,7 @@ export async function createRecorderHost(options: {
     retainedCaptureIdentity = undefined;
     spooled = false;
     liveCaptureAttempted = false;
+    unpersistedInMemory = false;
     send("popover", "release-capture");
   }
   function cancelReconciliation() {
@@ -2239,6 +2290,7 @@ export async function createRecorderHost(options: {
     idle();
     ownedSession = undefined;
     completionState = undefined;
+    if (retainingActiveCapture && !spooled) unpersistedInMemory = true;
     if (!retainingActiveCapture) releaseCapture();
   }
   // Adopt a replacement only after verifying its account and workspace. Existing in-flight
@@ -2422,8 +2474,11 @@ export async function createRecorderHost(options: {
     dispose() {
       if (disposed) return;
       disposed = true;
+      unpersistedInMemory = false;
       untrackRecording();
       stopStatusDeadman();
+      powerMonitor?.removeListener?.("suspend", onSystemSuspend);
+      powerMonitor?.removeListener?.("resume", onSystemResume);
       popoverOpen = false;
       screenRecovery.close();
       cancelReconciliation();

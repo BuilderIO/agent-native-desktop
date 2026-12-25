@@ -258,6 +258,7 @@ export class DesktopUpdates extends Context.Service<
     readonly install: Effect.Effect<DesktopUpdateActionResult>;
     readonly installPrepared: (
       expectedVersion: string,
+      options?: { readonly recordingConfirmed?: boolean },
     ) => Effect.Effect<DesktopPreparedUpdateInstallResult>;
   }
 >()("@t3tools/desktop/updates/DesktopUpdates") {}
@@ -1200,7 +1201,11 @@ export const make = Effect.gen(function* () {
   });
 
   let preparingInstall: { error: Option.Option<unknown> } | undefined;
-  const installDownloadedUpdate = (expectedVersion?: string, automatic = false) =>
+  const installDownloadedUpdate = (
+    expectedVersion?: string,
+    automatic = false,
+    recordingConfirmed = false,
+  ) =>
     Effect.scoped(
       Effect.gen(function* () {
         // Pause commands only after network work finishes. A slow feed or replacement
@@ -1243,7 +1248,7 @@ export const make = Effect.gen(function* () {
           return { accepted: false, completed: false, failed: false };
         }
 
-        const recording = !automatic && recordingWorkActive();
+        const recording = !automatic && !recordingConfirmed && recordingWorkActive();
         if (hasWatchedEditorWindows() || recording) {
           const editorsReady = yield* Effect.promise(() =>
             automatic
@@ -1351,10 +1356,25 @@ export const make = Effect.gen(function* () {
             yield* recoverInstall();
             return { accepted: false, completed: false, failed: false };
           }
+          const canProceedWithAutoInstall = Effect.gen(function* () {
+            return (yield* updateSafety.confirmPause) && (yield* canAutoApply);
+          });
+          let deferredBeforeHandoff = false;
           yield* electronUpdater
             .quitAndInstall({
               isSilent: allowsSilentAutoInstall,
               isForceRunAfter: true,
+              ...(automatic
+                ? {
+                    canProceed: canProceedWithAutoInstall,
+                    onDeferred: (phase) =>
+                      phase === "before-handoff"
+                        ? Effect.sync(() => {
+                            deferredBeforeHandoff = true;
+                          }).pipe(Effect.andThen(recoverInstall()))
+                        : Effect.forkIn(recoverInstall(), serviceScope).pipe(Effect.asVoid),
+                  }
+                : {}),
             })
             .pipe(
               Scope.provide(installScope),
@@ -1363,6 +1383,9 @@ export const make = Effect.gen(function* () {
                 orElse: () => Effect.die("Installer handoff timed out"),
               }),
             );
+          if (deferredBeforeHandoff) {
+            return { accepted: false, completed: false, failed: false };
+          }
           return { accepted: true, completed: false, failed: false };
         }).pipe(
           Effect.catchTags({
@@ -1416,6 +1439,7 @@ export const make = Effect.gen(function* () {
   const installWithExpectedVersion = Effect.fn("desktop.updates.install")(function* (
     expectedVersion?: string,
     automatic = false,
+    recordingConfirmed = false,
   ) {
     if (yield* Ref.get(desktopState.quitting)) {
       return {
@@ -1449,6 +1473,7 @@ export const make = Effect.gen(function* () {
     const result = yield* installDownloadedUpdate(
       expectedVersion ?? retainedVersion ?? undefined,
       automatic,
+      recordingConfirmed,
     );
     return {
       accepted: result.accepted,
@@ -1977,9 +2002,15 @@ export const make = Effect.gen(function* () {
     install: installWithExpectedVersion().pipe(
       Effect.map(({ accepted, completed, state }) => ({ accepted, completed, state })),
     ),
-    installPrepared: Effect.fn("DesktopUpdates.installPrepared")(function (expectedVersion) {
-      return installWithExpectedVersion(expectedVersion);
-    }),
+    installPrepared: Effect.fn("DesktopUpdates.installPrepared")(
+      function (expectedVersion, options) {
+        return installWithExpectedVersion(
+          expectedVersion,
+          false,
+          options?.recordingConfirmed === true,
+        );
+      },
+    ),
   });
 });
 
