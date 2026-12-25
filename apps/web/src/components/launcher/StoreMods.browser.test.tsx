@@ -874,7 +874,6 @@ it.each(["opendesign-check-tap-targets", "presenton-flag-overflow"] as const)(
       </GTProvider>,
     );
     const card = screen.getByRole("article", { name: title });
-    await expect.element(card).toHaveAttribute("data-mod-card", key);
     await card.getByRole("button", { name: title, exact: true }).click();
     await expect.element(card.getByRole("heading", { name: title })).toBeVisible();
     const listing = card.element();

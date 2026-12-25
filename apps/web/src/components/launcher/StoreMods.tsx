@@ -17,12 +17,13 @@ import { useGT, useMessages, T } from "gt-react";
 import { ModInformation, starterBatchEntries, useModUninstall } from "../mods/ModsPage";
 import { DiscoverGrid, HighlightGrid } from "./FeaturedRail";
 import { StoreShare } from "./StoreShare";
-import { ModCard, ModCollection } from "./ModCard";
+import { isPromoTile, ModCard, ModCollection, promosFirst } from "./ModCard";
 import { EditorRecommendation, editorRecommendations } from "./EditorRecommendations";
 import { sidebarListing } from "./SidebarModCard";
 import { ModScreenshot } from "./ModScreenshot";
 import { RefreshCwIcon } from "lucide-react";
 import {
+  isValidElement,
   type ReactNode,
   useContext,
   useEffect,
@@ -519,6 +520,17 @@ function SourceList({
   const appflowy = useAppFlowyDetailMods(readNative("appflowy"));
   const dbeaver = useDBeaverDetailMods(readNative("dbeaver"));
   function withArt<T>(items: readonly T[], id: (row: T) => string, render: (row: T) => ReactNode) {
+    if (active !== "all")
+      return promosFirst(
+        items.map((row) => {
+          const node = render(row);
+          return {
+            key: (isValidElement(node) && node.key) || id(row),
+            promo: isPromoTile({ promoId: id(row) }),
+            node,
+          };
+        }),
+      );
     if (!spotlights?.size || items.length < 6) return items.map(render);
     const available = new Set(items.map(id));
     const picks = [...spotlights.keys()].filter((key) => available.has(key));
@@ -665,7 +677,7 @@ function SourceList({
           {extras.map(({ app, choice }) => (
             <EditorRecommendation
               choice={choice}
-              compact={active === "all"}
+              compact={active === "all" || items.length > 0}
               key={app.id + ":" + choice.mod.id}
               appId={app.id}
             />
@@ -925,7 +937,7 @@ export function BuiltInMods({
         grouped={grouped && !!workspaceAppArtwork(mod.appCatalogId)}
         appId={mod.appCatalogId}
         promoId={mod.id}
-        compact={active === "all" || status !== "available"}
+        compact={active === "all" || (sidebar && status !== "available")}
         fallbackGallery={<StoreModArt modId={mod.id} name={name} detail />}
         name={name}
         appName={m(mod.appName)}
@@ -997,7 +1009,15 @@ export function BuiltInMods({
         ))
       ) : (
         <div className="grid min-w-0 gap-x-6 gap-y-4 @2xl:grid-cols-2">
-          {catalog.map((mod) => modCard(mod))}
+          {active === "all"
+            ? catalog.map((mod) => modCard(mod))
+            : promosFirst(
+                catalog.map((mod) => ({
+                  key: mod.id,
+                  promo: isPromoTile({ promoId: mod.id }),
+                  node: modCard(mod),
+                })),
+              )}
         </div>
       )}
     </section>
