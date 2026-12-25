@@ -1,30 +1,49 @@
+type EditorCopyState = {
+  copied: string | undefined;
+};
+
 // Editors write copied text through the async clipboard, which their frame may not use. The write
 // fails quietly, so a cut followed by a paste swaps the words for whatever was copied before.
 // The browser's copy command needs no permission and only works right after a click or key press.
-function installEditorCopy() {
+function installEditorCopy(state: EditorCopyState) {
   const clipboard = navigator.clipboard;
   if (!clipboard) return;
+  let pending: { contents: [type: string, text: string][]; copied: boolean } | null = null;
+  const put = (event: ClipboardEvent, contents: [type: string, text: string][]) => {
+    if (!event.clipboardData) return false;
+    for (const [type, text] of contents) event.clipboardData.setData(type, text);
+    event.preventDefault();
+    return true;
+  };
+  // Register once before any other copy listener so execCommand("copy") is filled and stopped
+  // before the editor or shortcut guard ever sees it.
+  window.addEventListener(
+    "copy",
+    (event) => {
+      if (!pending) return;
+      if (put(event, pending.contents)) pending.copied = true;
+      event.stopImmediatePropagation();
+    },
+    true,
+  );
   const copy = (contents: [type: string, text: string][]) => {
     let copied = false;
-    const put = (event: ClipboardEvent) => {
-      if (!event.clipboardData) return;
-      for (const [type, text] of contents) event.clipboardData.setData(type, text);
-      event.preventDefault();
-      copied = true;
-    };
-    const ours = (event: ClipboardEvent) => {
-      put(event);
-      event.stopImmediatePropagation();
-    };
     // The browser refuses the command while it is already handling a copy, so fill in that one.
     const current = window.event;
-    if (current?.type === "copy" || current?.type === "cut") put(current as ClipboardEvent);
+    if (current?.type === "copy" || current?.type === "cut")
+      copied = put(current as ClipboardEvent, contents);
     else {
-      window.addEventListener("copy", ours, true);
-      document.execCommand("copy");
-      window.removeEventListener("copy", ours, true);
+      pending = { contents, copied: false };
+      try {
+        document.execCommand("copy");
+        copied = pending.copied;
+      } finally {
+        pending = null;
+      }
     }
     if (!copied) throw new DOMException("Could not copy", "NotAllowedError");
+    const text = contents.find(([type]) => type === "text/plain")?.[1];
+    if (text !== undefined) state.copied = text.replaceAll("\r\n", "\n");
   };
   const write = clipboard.write.bind(clipboard);
   clipboard.writeText = async (text) => copy([["text/plain", text]]);
@@ -106,20 +125,54 @@ function installWordPaste() {
 }
 
 // Keeps shortcuts from an editor that also acts on the browser's own copy, cut or paste event. The
-// event still comes. With `resendWithoutText`, each held key press is resent in the next task
-// unless a paste event with text arrives for it first (for editors whose web build ignores
-// textless pastes).
-function holdBackShortcuts(letters: string[], withShift: boolean, resendWithoutText = false) {
-  const held: {
+// event still comes.
+function holdBackShortcuts(letters: string[], withShift: boolean) {
+  window.addEventListener(
+    "keydown",
+    (event) => {
+      if (!(event.metaKey || event.ctrlKey) || event.altKey) return;
+      if (event.shiftKey && !withShift) return;
+      // On a keyboard without Latin letters the editors go by the key's place, so do the same.
+      const letter = /^[ -~]$/.test(event.key) ? event.key : event.code.replace("Key", "");
+      if (!letters.includes(letter.toLowerCase())) return;
+      event.stopImmediatePropagation();
+    },
+    true,
+  );
+}
+
+// EffectCraft and FilmCraft turn browser copy, cut and paste events back into C/X/V shortcuts on
+// the canvas (running each press twice when keydown also arrives), yet craft_ui swallows those
+// browser clipboard events when a non-canvas panel stop (like Properties after editing a field)
+// keeps keyboard focus. Pick one event per key press by browser focus:
+// - Open text field: hold back keydown and let the browser copy, cut or paste event run.
+// - Canvas focus: let Cmd/Ctrl+C/X keydown through and drop its paired browser copy/cut event;
+//   hold Cmd/Ctrl+V (with or without Shift) until its paste event (or next task) so external text
+//   pastes (such as SVG markup from another app) still arrive via paste, while own copies,
+//   picture-only clipboards and Shift+V resend keydown once.
+function dedupeCraftClipboard(state: EditorCopyState) {
+  const isTextField = (node: EventTarget | null | undefined) => {
+    const el = node as { tagName?: string; isContentEditable?: boolean } | null | undefined;
+    return !!el && (el.tagName === "INPUT" || el.tagName === "TEXTAREA" || !!el.isContentEditable);
+  };
+  const plain = (text: string) => text.replaceAll("\r\n", "\n");
+  const suppressed: { type: "copy" | "cut"; timer: ReturnType<typeof setTimeout> }[] = [];
+  const heldPaste: {
     target: EventTarget;
     init: KeyboardEventInit;
     timer: ReturnType<typeof setTimeout>;
   }[] = [];
   let resending = false;
   const resend = (entry: { target: EventTarget; init: KeyboardEventInit }) => {
+    const active = document.activeElement;
+    const detached = "isConnected" in entry.target && !(entry.target as Node).isConnected;
+    const target =
+      detached || (isTextField(entry.target) && !isTextField(active))
+        ? (active ?? window)
+        : entry.target;
     resending = true;
     try {
-      entry.target.dispatchEvent(new KeyboardEvent("keydown", entry.init));
+      target.dispatchEvent(new KeyboardEvent("keydown", entry.init));
     } finally {
       resending = false;
     }
@@ -129,13 +182,30 @@ function holdBackShortcuts(letters: string[], withShift: boolean, resendWithoutT
     (event) => {
       if (resending) return;
       if (!(event.metaKey || event.ctrlKey) || event.altKey) return;
-      if (event.shiftKey && !withShift) return;
       // On a keyboard without Latin letters the editors go by the key's place, so do the same.
-      const letter = /^[ -~]$/.test(event.key) ? event.key : event.code.replace("Key", "");
-      if (!letters.includes(letter.toLowerCase())) return;
+      const letter = (
+        /^[ -~]$/.test(event.key) ? event.key : event.code.replace("Key", "")
+      ).toLowerCase();
+      if (letter === "c" || letter === "x") {
+        if (event.shiftKey) return;
+        if (isTextField(document.activeElement)) {
+          event.stopImmediatePropagation();
+          return;
+        }
+        const entry: (typeof suppressed)[number] = {
+          type: letter === "c" ? "copy" : "cut",
+          // oxlint-disable-next-line effecttsgo/global-timers -- Runs in the editor page without an Effect runtime; clipboard event clears the timer.
+          timer: setTimeout(() => {
+            const index = suppressed.indexOf(entry);
+            if (index >= 0) suppressed.splice(index, 1);
+          }, 0),
+        };
+        suppressed.push(entry);
+        return;
+      }
+      if (letter !== "v") return;
       event.stopImmediatePropagation();
-      if (!resendWithoutText) return;
-      const entry: (typeof held)[number] = {
+      const entry: (typeof heldPaste)[number] = {
         target: event.target ?? window,
         init: {
           key: event.key,
@@ -150,25 +220,39 @@ function holdBackShortcuts(letters: string[], withShift: boolean, resendWithoutT
         },
         // oxlint-disable-next-line effecttsgo/global-timers -- Runs in the editor page without an Effect runtime; paste clears the timer.
         timer: setTimeout(() => {
-          const index = held.indexOf(entry);
+          const index = heldPaste.indexOf(entry);
           if (index < 0) return;
-          held.splice(index, 1);
-          resend(entry);
+          heldPaste.splice(index, 1);
+          if (!isTextField(document.activeElement)) resend(entry);
         }, 0),
       };
-      held.push(entry);
+      heldPaste.push(entry);
     },
     true,
   );
-  if (!resendWithoutText) return;
+  for (const type of ["copy", "cut"] as const)
+    window.addEventListener(
+      type,
+      (event) => {
+        const index = suppressed.findIndex((entry) => entry.type === type);
+        if (index < 0) return;
+        const [entry] = suppressed.splice(index, 1);
+        if (entry) clearTimeout(entry.timer);
+        event.stopImmediatePropagation();
+      },
+      true,
+    );
   window.addEventListener(
     "paste",
     (event) => {
-      const entry = held.shift();
+      const entry = heldPaste.shift();
       if (!entry) return;
       clearTimeout(entry.timer);
+      if (isTextField(document.activeElement)) return;
       const from = event.clipboardData;
-      if (from?.getData("text/plain") || from?.getData("text")) return;
+      const text = from?.getData("text/plain") || from?.getData("text") || "";
+      if (text && !entry.init.shiftKey && plain(text) !== state.copied) return;
+      event.stopImmediatePropagation();
       resend(entry);
     },
     true,
@@ -180,6 +264,8 @@ export function editorCopyScript(id: string) {
   if (id === "figcraft" || id === "excalidraw") return "";
   const run = (install: (...args: never[]) => void, ...args: unknown[]) =>
     `(${install.toString()})(${args.map((arg) => JSON.stringify(arg)).join()});`;
+  const runWithState = (install: (state: EditorCopyState) => void) =>
+    `(${install.toString()})(state);`;
   const own: Record<string, string> = {
     // Its Paste shortcut looks for a picture first, which stops its web build for good.
     notecraft: run(holdBackShortcuts, ["v"], true),
@@ -188,13 +274,8 @@ export function editorCopyScript(id: string) {
     // It cuts and pastes for the key press and again for the event. The second cut finds nothing and
     // empties the clipboard, and its own copy arrives twice or next to other text.
     deckcraft: run(holdBackShortcuts, ["c", "x", "v"], false),
-    // Both turn the browser's copy, cut and paste events back into C/X/V shortcuts while still
-    // handling the key presses, so one shortcut runs twice. Shift stays on C/X (other shortcuts)
-    // and is held back on V unless no paste with text follows (e.g. a picture-only clipboard).
-    effectcraft:
-      run(holdBackShortcuts, ["c", "x"], false) + run(holdBackShortcuts, ["v"], true, true),
-    filmcraft:
-      run(holdBackShortcuts, ["c", "x"], false) + run(holdBackShortcuts, ["v"], true, true),
+    effectcraft: runWithState(dedupeCraftClipboard),
+    filmcraft: runWithState(dedupeCraftClipboard),
   };
-  return `<script>${run(installEditorCopy)}${own[id] ?? ""}</script>`;
+  return `<script>(()=>{const state={copied:undefined};${runWithState(installEditorCopy)}${own[id] ?? ""}})();</script>`;
 }
