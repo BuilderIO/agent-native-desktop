@@ -101,6 +101,9 @@ export interface LocalWebManifest {
   readonly guest?: {
     readonly allowedReadOrigins?: readonly string[];
     readonly blobUrls?: boolean;
+    // Direct downloads from the page, without installing the file picker.
+    readonly downloadFilenames?: readonly string[];
+    readonly imageDataExtensions?: readonly ("png" | "jpeg" | "svg")[];
     readonly saveExtensions?: readonly string[];
     readonly defaultSaveExtension?: string;
   };

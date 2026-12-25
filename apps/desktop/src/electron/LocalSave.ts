@@ -4,6 +4,8 @@ import * as NodeFS from "node:fs";
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
 import * as Electron from "electron";
+import { msg } from "gt-i18n";
+import { m } from "../i18n/messages.ts";
 
 type Download = (event: Electron.Event, item: Electron.DownloadItem) => void;
 const writeError = "Check that you can write to this folder or choose another location.";
@@ -71,7 +73,30 @@ async function publish(stage: string, target: string) {
   }
 }
 
-export function localSave(check: Download) {
+export function showDownloadRefusal() {
+  void Electron.dialog.showMessageBox({
+    type: "warning",
+    message: m(msg("This app can’t save this file in Agent-Native yet.")),
+  });
+}
+
+export interface ImageDownloads {
+  readonly origin: string;
+  readonly extensions: readonly string[];
+}
+
+// Accept only the encodings used by the image exporters, with matching suffixes.
+function allowedImage(item: Electron.DownloadItem, url: string, images: ImageDownloads) {
+  const extension = NodePath.extname(item.getFilename()).slice(1).toLowerCase();
+  if (!images.extensions.includes(extension)) return false;
+  if (extension === "svg") return url.startsWith("data:image/svg+xml;charset=utf-8,");
+  return (
+    (extension === "png" || extension === "jpeg") &&
+    url.startsWith("data:image/" + extension + ";base64,")
+  );
+}
+
+export function localSave(check: Download, images?: ImageDownloads) {
   return (
     event: Electron.Event,
     item: Electron.DownloadItem,
@@ -80,19 +105,28 @@ export function localSave(check: Download) {
   ) => {
     if (!frame || frame.isDestroyed() || frame !== contents.mainFrame) {
       event.preventDefault();
-      return;
+      return showDownloadRefusal();
     }
     const url = item.getURL();
-    if (!url.startsWith("blob:" + frame.origin + "/")) {
+    const blob = url.startsWith("blob:" + frame.origin + "/");
+    if (images && (frame.origin !== images.origin || item.getURLChain().length !== 1)) {
       event.preventDefault();
-      return;
+      return showDownloadRefusal();
     }
-    check(event, item);
+    if (blob) check(event, item);
+    else if (!images || !allowedImage(item, url, images)) {
+      event.preventDefault();
+      return showDownloadRefusal();
+    }
     const finish = (name: string | null, message?: string) => {
       if (message) Electron.dialog.showErrorBox("Could not save the file", message);
-      if (!frame.isDestroyed()) frame.send("local-save-result", url, name);
+      // Only blob downloads can have a waiting picker. Keep image data out of IPC.
+      if (blob && !frame.isDestroyed()) frame.send("local-save-result", url, name);
     };
-    if (event.defaultPrevented) return finish(null, "This app cannot export that file type.");
+    if (event.defaultPrevented) {
+      showDownloadRefusal();
+      return finish(null);
+    }
 
     const storage = contents.session.storagePath;
     if (!storage) {
