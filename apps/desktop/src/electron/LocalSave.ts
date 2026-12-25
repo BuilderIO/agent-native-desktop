@@ -6,6 +6,7 @@ import * as NodePath from "node:path";
 import * as Electron from "electron";
 import { msg } from "gt-i18n";
 import { m } from "../i18n/messages.ts";
+import type { ServerDownload } from "./LocalWebManifest.ts";
 
 type Download = (event: Electron.Event, item: Electron.DownloadItem) => void;
 const writeError = "Check that you can write to this folder or choose another location.";
@@ -109,7 +110,37 @@ function allowedImage(item: Electron.DownloadItem, url: string, images: ImageDow
   );
 }
 
-export function localSave(check: Download, images?: ImageDownloads) {
+export interface ServerDownloads {
+  readonly origin: string;
+  readonly rule: ServerDownload;
+  readonly headers: Readonly<Record<string, string>>;
+}
+
+function allowedServerFile(item: Electron.DownloadItem, url: string, server: ServerDownloads) {
+  const { origin, rule } = server;
+  if (!url.startsWith(origin + rule.path + "?")) return false;
+  const target = URL.parse(url);
+  if (
+    !target ||
+    target.origin !== origin ||
+    target.pathname !== rule.path ||
+    target.hash ||
+    item.getURLChain().length !== 1
+  )
+    return false;
+  const name = rule.filename(target.searchParams);
+  return (
+    !!name &&
+    /^[\p{L}\p{M}\p{N}_ -]+\.[a-z0-9]+$/u.test(name) &&
+    NodePath.extname(name) === "." + rule.extension &&
+    !Object.values(server.headers).some((value) => value && name.includes(value)) &&
+    item.getFilename() === name &&
+    item.getContentDisposition() === 'filename="' + name + '"' &&
+    item.getMimeType() === rule.contentType
+  );
+}
+
+export function localSave(check: Download, images?: ImageDownloads, server?: ServerDownloads) {
   return (
     event: Electron.Event,
     item: Electron.DownloadItem,
@@ -126,8 +157,13 @@ export function localSave(check: Download, images?: ImageDownloads) {
       event.preventDefault();
       return showDownloadRefusal(contents);
     }
+    let expected: number | undefined;
     if (blob) check(event, item);
-    else if (!images || !allowedImage(item, url, images)) {
+    else if (server && frame.origin === server.origin && allowedServerFile(item, url, server)) {
+      // Keep the original length even if Chromium revises the total when the stream ends.
+      expected = item.getTotalBytes();
+      if (!Number.isSafeInteger(expected) || expected <= 0) event.preventDefault();
+    } else if (!images || !allowedImage(item, url, images)) {
       event.preventDefault();
       return showDownloadRefusal(contents);
     }
@@ -167,7 +203,12 @@ export function localSave(check: Download, images?: ImageDownloads) {
         if (state !== "completed") return finish(null, "The download was interrupted. Try again.");
         const info = await NodeFSP.stat(stage);
         await cleanOldExports(root, info.mtimeMs).catch(() => {});
-        if (bytes <= 0 || bytes !== total || info.size !== bytes) {
+        if (
+          bytes <= 0 ||
+          bytes !== total ||
+          info.size !== bytes ||
+          (expected !== undefined && bytes !== expected)
+        ) {
           return finish(null, "The app produced an empty or incomplete file. Try exporting again.");
         }
         const options = {

@@ -6,6 +6,14 @@ export type { LocalWebMod } from "../../../../agent-native/upstream/packages/mod
 import type { LocalWebId } from "@t3tools/shared/localWebApps";
 import type { LocalWebPythonPackages } from "./LocalWebPython.ts";
 
+// A direct file response from one GET route on this app's private gateway.
+export interface ServerDownload {
+  readonly path: string;
+  readonly extension: string;
+  readonly contentType: string;
+  readonly filename: (query: URLSearchParams) => string | null;
+}
+
 export interface LocalWebRelease {
   readonly url: string;
   readonly bytes: number;
@@ -104,6 +112,7 @@ export interface LocalWebManifest {
     // Direct downloads from the page, without installing the file picker.
     readonly downloadFilenames?: readonly string[];
     readonly imageDataExtensions?: readonly ("png" | "jpeg" | "svg")[];
+    readonly serverDownload?: ServerDownload;
     readonly saveExtensions?: readonly string[];
     readonly defaultSaveExtension?: string;
   };

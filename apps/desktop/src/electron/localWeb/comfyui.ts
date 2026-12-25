@@ -162,7 +162,26 @@ export const comfyui: LocalWebManifest = {
     ready: "/system_stats",
     websockets: true,
   },
-  guest: { blobUrls: true, saveExtensions: ["json", "png"] },
+  guest: {
+    blobUrls: true,
+    saveExtensions: ["json", "png"],
+    // Save Image downloads the original file. Preview conversions and inputs stay in the app.
+    serverDownload: {
+      path: "/api/view",
+      extension: "png",
+      contentType: "image/png",
+      filename(query) {
+        const fields = ["filename", "type", "subfolder", "rand", "metadata", "id", "preview_id"];
+        for (const key of query.keys()) {
+          if (!fields.includes(key) || query.getAll(key).length !== 1) return null;
+        }
+        const folder = query.get("subfolder");
+        if (folder && !folder.split("/").every((part) => /^[\p{L}\p{M}\p{N}_ -]+$/u.test(part)))
+          return null;
+        return query.get("type") === "output" ? query.get("filename") : null;
+      },
+    },
+  },
   pageFix: earlyResultScript,
   mods: comfyuiMods,
 };

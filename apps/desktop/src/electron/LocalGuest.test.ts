@@ -312,9 +312,123 @@ it("stages each app’s own exports and the enabled patch download without addin
   }
 });
 
+const picture = "ComfyUI_00001_.png";
+const output = origin + "/api/view?filename=" + picture + "&subfolder=&type=output&rand=0.5";
+
+it("allows only GET on the declared image endpoint and leaves workflow requests alone", async () => {
+  createLocalTab(origin, undefined, { ...guest, ...comfyui.guest });
+  const session = electron.sessions.get(guest.storage) as FakeSession;
+  const guard = session.webRequest.onBeforeRequest.mock.calls.at(-1)![0] as (
+    details: { url: string; method: string; resourceType: string },
+    answer: (response: { cancel: boolean }) => void,
+  ) => void;
+  for (const [url, method, cancel] of [
+    [output, "GET", false],
+    [output, "POST", true],
+    [output, "HEAD", true],
+    [origin + "/api/prompt", "POST", false],
+  ] as const) {
+    const answer = vi.fn();
+    guard({ url, method, resourceType: "other" }, answer);
+    expect(answer).toHaveBeenCalledWith({ cancel });
+    await Promise.resolve();
+  }
+  expect(electron.warning).toHaveBeenCalledTimes(2);
+});
+
+it("saves only a complete ComfyUI output and keeps the previous image on cancel or interruption", async () => {
+  const storagePath = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "picture-"));
+  const frame = { origin, isDestroyed: () => false, send: vi.fn() };
+  const bytes = Buffer.from(
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=",
+    "base64",
+  );
+  try {
+    createLocalTab(origin, undefined, { ...guest, ...comfyui.guest, savePicker: {} });
+    const session = electron.sessions.get(guest.storage) as FakeSession;
+    const download = session.on.mock.calls.at(-1)![1] as (...args: unknown[]) => void;
+    const target = NodePath.join(storagePath, picture);
+    await NodeFSP.writeFile(target, "old");
+    for (const mode of ["cancel", "interrupted", "short", "save"]) {
+      const data = mode === "short" ? bytes.subarray(0, 16) : bytes;
+      const setSavePath = vi.fn();
+      const once = vi.fn();
+      const preventDefault = vi.fn();
+      electron.save
+        .mockReset()
+        .mockResolvedValue({ canceled: mode === "cancel", filePath: target });
+      let total = bytes.length;
+      download(
+        { preventDefault },
+        {
+          getURL: () => output,
+          getURLChain: () => [output],
+          getFilename: () => picture,
+          getMimeType: () => "image/png",
+          getContentDisposition: () => 'filename="' + picture + '"',
+          getTotalBytes: () => total,
+          getReceivedBytes: () => data.length,
+          setSavePath,
+          once,
+        },
+        { mainFrame: frame, session: { storagePath } },
+        frame,
+      );
+      expect(preventDefault).not.toHaveBeenCalled();
+      await NodeFSP.writeFile(setSavePath.mock.calls[0]![0], data);
+      total = data.length;
+      await once.mock.calls[0]![1]({}, mode === "interrupted" ? mode : "completed");
+      expect(await NodeFSP.readdir(NodePath.join(storagePath, "Local Exports"))).toEqual([]);
+      expect(await NodeFSP.readFile(target)).toEqual(mode === "save" ? bytes : Buffer.from("old"));
+      if (mode === "cancel" || mode === "save") {
+        expect(electron.save).toHaveBeenCalledExactlyOnceWith({
+          defaultPath: picture,
+          filters: [{ name: "PNG", extensions: ["png"] }],
+        });
+      } else expect(electron.save).not.toHaveBeenCalled();
+    }
+    expect(electron.error).toHaveBeenCalledTimes(2);
+    expect(electron.warning).not.toHaveBeenCalled();
+    expect(frame.send).not.toHaveBeenCalled();
+  } finally {
+    await NodeFSP.rm(storagePath, { recursive: true, force: true });
+  }
+});
+
 it("refuses unsupported downloads once per attempt, including after a relaunch", async () => {
   const frame = { origin, isDestroyed: () => false, send: vi.fn() };
-  for (const [policy, name, url, source = frame, chain = [url]] of [
+  for (const [
+    policy,
+    name,
+    url,
+    source = frame,
+    chain = [url],
+    mime = "image/png",
+    disposition = `filename="${name}"`,
+    length = 100,
+  ] of [
+    [comfyui.guest, picture, output.replace("34567", "34568")],
+    [comfyui.guest, picture, output.replace("127.0.0.1", "user@127.0.0.1")],
+    [comfyui.guest, picture, output.replace("/view", "/viewer")],
+    [comfyui.guest, picture, output, frame, [origin + "/redirect", output]],
+    [comfyui.guest, picture, output, { ...frame }],
+    [comfyui.guest, picture, output, { ...frame, origin: "https://other.example" }],
+    [comfyui.guest, picture, output.replace("output", "input")],
+    [comfyui.guest, picture, output.replace("subfolder=", "subfolder=..%2F")],
+    [comfyui.guest, picture, output + "&filename=other.png"],
+    [comfyui.guest, picture, output + "&preview=webp"],
+    [comfyui.guest, picture, output.replace(picture, "..%2F" + picture)],
+    [comfyui.guest, "../" + picture, output],
+    [comfyui.guest, "a.js.png", output.replace(picture, "a.js.png")],
+    [comfyui.guest, "a.png.js", output.replace(picture, "a.png.js")],
+    [comfyui.guest, "a.jpeg", output.replace(picture, "a.jpeg")],
+    [comfyui.guest, "other.png", output],
+    [comfyui.guest, picture, output, frame, [output], "text/html"],
+    [comfyui.guest, picture, output, frame, [output], "image/png", 'filename="bad.png"'],
+    [comfyui.guest, picture, output, frame, [output], "image/png", undefined, 0],
+    [comfyui.guest, "token-1.png", output.replace(picture, "token-1.png")],
+    [comfyui.guest, picture, output + "&access_token=token-1"],
+    [memos.guest, picture, output],
     [jsoncrack.guest, "patch.json", blob],
     [jsoncrack.guest, "other.json", blob],
     [jsoncrack.guest, "jsoncrack.json", "blob:https://other.example/export"],
@@ -347,7 +461,15 @@ it("refuses unsupported downloads once per attempt, including after a relaunch",
       const download = listener as (...args: unknown[]) => void;
       download(
         event,
-        { getURL: () => url, getURLChain: () => chain, getFilename: () => name, setSavePath },
+        {
+          getURL: () => url,
+          getURLChain: () => chain,
+          getFilename: () => name,
+          getMimeType: () => mime,
+          getContentDisposition: () => disposition,
+          getTotalBytes: () => length,
+          setSavePath,
+        },
         { mainFrame: source.origin === origin ? frame : source, session: {} },
         source,
       );
@@ -355,6 +477,7 @@ it("refuses unsupported downloads once per attempt, including after a relaunch",
     expect(event.defaultPrevented, name).toBe(true);
     expect(setSavePath).not.toHaveBeenCalled();
     expect(electron.warning).toHaveBeenCalledTimes(1);
+    expect(JSON.stringify(electron.warning.mock.calls)).not.toContain("token-1");
     await Promise.resolve();
     expect(electron.error).not.toHaveBeenCalled();
     expect(electron.save).not.toHaveBeenCalled();

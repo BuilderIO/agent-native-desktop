@@ -628,6 +628,9 @@ export function createLocalWebApp(
               ...(manifest.guest?.imageDataExtensions?.length
                 ? { imageDataExtensions: manifest.guest.imageDataExtensions }
                 : {}),
+              ...(manifest.guest?.serverDownload
+                ? { serverDownload: manifest.guest.serverDownload }
+                : {}),
               ...(manifest.guest?.saveExtensions?.length
                 ? {
                     savePicker: { extension: manifest.guest.defaultSaveExtension },

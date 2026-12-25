@@ -3,7 +3,13 @@ import * as NodePath from "node:path";
 import * as Electron from "electron";
 import { attachAppView } from "../window/WorkspaceAppShortcuts.ts";
 import { localAppOrigin } from "../preview/customAppOrigin.ts";
-import { localSave, showDownloadRefusal, type ImageDownloads } from "./LocalSave.ts";
+import {
+  localSave,
+  showDownloadRefusal,
+  type ImageDownloads,
+  type ServerDownloads,
+} from "./LocalSave.ts";
+import type { ServerDownload } from "./LocalWebManifest.ts";
 import type { LocalAppCapabilities, LocalAppPermission } from "./LocalApps.ts";
 
 export const webPreferences = {
@@ -21,6 +27,7 @@ let nextPartition = 0;
 export interface LocalGuest {
   readonly storage: string;
   readonly headers: Readonly<Record<string, string>>;
+  readonly serverDownload?: ServerDownload;
   readonly imageDataExtensions?: readonly string[];
   readonly downloadFilenames?: readonly string[];
   readonly savePicker?: { extension?: string | undefined };
@@ -62,6 +69,9 @@ export function createLocalTab(origin: string, preload?: string, guest?: LocalGu
     preload,
     guest && {
       session: Electron.session.fromPath(guest.storage),
+      ...(guest.serverDownload
+        ? { server: { origin, rule: guest.serverDownload, headers: guest.headers } }
+        : {}),
       ...(guest.savePicker ? { savePicker: guest.savePicker } : {}),
       ...(guest.imageDataExtensions?.length
         ? { images: { origin, extensions: guest.imageDataExtensions } }
@@ -317,6 +327,7 @@ export function isolatedView(
     savePicker?: LocalGuest["savePicker"];
     stageDownloads?: boolean;
     images?: ImageDownloads;
+    server?: ServerDownloads;
     stamp?: { origins: ReadonlySet<string>; headers: Readonly<Record<string, string>> };
     protocol?: { scheme: string; serve: (request: Request) => Promise<Response> };
     permissions?: {
@@ -340,8 +351,8 @@ export function isolatedView(
   }
   const check = website?.download ?? blockDownload;
   const download =
-    website?.savePicker || website?.stageDownloads || website?.images
-      ? localSave(check, website.images)
+    website?.savePicker || website?.stageDownloads || website?.images || website?.server
+      ? localSave(check, website.images, website.server)
       : (event: Electron.Event, item: Electron.DownloadItem, contents: Electron.WebContents) => {
           check(event, item);
           if (event.defaultPrevented) showDownloadRefusal(contents);
@@ -380,6 +391,17 @@ export function isolatedView(
   session.on("will-download", download);
   session.webRequest.onBeforeRequest(({ url, method, resourceType }, answer) => {
     const target = URL.parse(url);
+    // DownloadItem does not expose the request method. Gate it before the request leaves.
+    const server = website?.server;
+    if (
+      server &&
+      target?.origin === server.origin &&
+      target.pathname === server.rule.path &&
+      method !== "GET"
+    ) {
+      answer({ cancel: true });
+      return showDownloadRefusal(contents);
+    }
     answer({
       cancel:
         !target || !allow(target, method) || (resourceType === "mainFrame" && !canNavigate(url)),
