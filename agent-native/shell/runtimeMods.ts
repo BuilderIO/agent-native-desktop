@@ -21,13 +21,17 @@ export const runtimeMods = {
       : defaultPhotoFill,
 };
 
-export const {
-  hasEditorRecommendations,
-  defaultMods,
-  runtimeModEnabled,
-  editorTheme,
-  withEditorTheme,
-} = created;
+export const { hasEditorRecommendations, defaultMods, editorTheme, withEditorTheme } = created;
+
+export function runtimeModEnabled(
+  mod: (typeof runtimeMods)[keyof typeof runtimeMods],
+  flags: Parameters<typeof created.runtimeModEnabled>[1],
+): boolean {
+  return created.runtimeModEnabled(
+    mod as Parameters<typeof created.runtimeModEnabled>[0],
+    flags,
+  );
+}
 
 export function portableFlags(id: string) {
   const allowed = Object.values(runtimeMods)
