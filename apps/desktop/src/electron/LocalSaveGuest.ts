@@ -93,8 +93,7 @@ export function installLocalSave(defaultExtension = "") {
         .flatMap((type) => Object.values(type.accept ?? {}).flat())
         .filter((ext) => /^\.[a-z0-9]+$/i.test(ext))
         .map((ext) => ext.toLowerCase());
-      const extension =
-        extensions.find((ext) => name.toLowerCase().endsWith(ext)) ?? extensions[0];
+      const extension = extensions.find((ext) => name.toLowerCase().endsWith(ext)) ?? extensions[0];
       return handle(new File([], name), extension);
     },
     showOpenFilePicker: ({ multiple = false } = {}) =>
