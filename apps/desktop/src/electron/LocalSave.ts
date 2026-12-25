@@ -27,7 +27,7 @@ async function copyNewFile(stage: string, target: string) {
   try {
     await using file = await NodeFSP.open(target, "wx", 0o600);
     created = await file.stat({ bigint: true });
-    await file.writeFile(NodeFS.createReadStream(stage));
+    await NodeFSP.writeFile(file, NodeFS.createReadStream(stage));
     await file.sync();
   } catch (error) {
     // A failed exclusive open or a replacement during the copy leaves someone else's file.
