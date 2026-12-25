@@ -832,8 +832,8 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
     id: "notecraft",
     name: "NoteCraft",
     source: "https://github.com/AlienTechSoftware/notecraft",
-    version: "0.0.34",
-    revision: "f3b267d4c2e13ea82058001ad140839b9d851b0e",
+    version: "0.0.42",
+    revision: "54e9c1ff76c9c4844569d90e18003cf6104edfe5",
     reviewedPatchSha256: sourcePackages["notecraft-show-backlinks"].patchId,
     additionalReviewedPatches: [
       {

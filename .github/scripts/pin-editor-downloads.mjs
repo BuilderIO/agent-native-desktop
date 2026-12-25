@@ -10,7 +10,15 @@ if (!folder || !/^0\.2\.\d+$/.test(version))
 const root =
   "https://github.com/BuilderIO/agent-native-desktop-releases/releases/download/v" + version;
 const downloads = {};
-for (const id of ["figcraft", "photocraft", "filmcraft", "effectcraft", "gridcraft"]) {
+for (const id of [
+  "figcraft",
+  "photocraft",
+  "filmcraft",
+  "effectcraft",
+  "wordcraft",
+  "gridcraft",
+  "notecraft",
+]) {
   const bytes = NodeFS.readFileSync(NodePath.join(folder, id + ".zip"));
   if (!bytes.length) throw new Error("Missing editor " + id);
   downloads[id] = { url: root + "/" + id + ".zip", sha256: NodeCrypto.hash("sha256", bytes) };
