@@ -6,6 +6,7 @@ import {
 import { isLauncherPaletteShortcut, matchesKeybindingShortcut } from "@t3tools/shared/keybindings";
 import type { BrowserWindow, WebContents, WebContentsView } from "electron";
 
+import { isPrintableEditorOrigin } from "../electron/EditorPrintGuest.ts";
 import { MENU_ACTION_CHANNEL } from "../ipc/channels.ts";
 
 const APP_GUEST_COMMANDS: ReadonlySet<string> = new Set(WORKSPACE_APP_SHELL_COMMANDS);
@@ -73,6 +74,13 @@ export function forwardPaletteShortcuts(
       return;
     const host = getHost();
     if (!host || host.isDestroyed()) return;
+    if (input.key.toLowerCase() === "p") {
+      const frame = guest.focusedFrame;
+      const frameOrigin =
+        frame?.origin !== undefined && frame.origin !== "" ? frame.origin : frame?.url;
+      const hostUrl = host.mainFrame?.url || host.getURL?.();
+      if (isPrintableEditorOrigin(frameOrigin, hostUrl)) return;
+    }
     event.preventDefault();
     if (input.isAutoRepeat) return;
     host.focus();

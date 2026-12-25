@@ -28,6 +28,7 @@ const MAX_TITLE_CHARS = 120;
 const PDF_OPEN_TIMEOUT_MS = 15_000;
 const PDF_PAGE_TIMEOUT_MS = 10_000;
 const PRINT_FRAME_TIMEOUT_MS = 15_000;
+const PRINT_PAINT_SETTLE_MS = 100;
 const PENDING_CONFIRM_TIMEOUT_MS = 60_000;
 const CONFIRM_CLICK_GUARD_MS = 500;
 const CHROMIUM_ACTIVATION_MS = 5_000;
@@ -721,6 +722,46 @@ function drainConfirmQueue(coordinator: PrintCoordinator) {
   }
 }
 
+/** Let the host renderer paint toast dismissal before a modal window.print() freezes the main thread. */
+function waitForHostPaint(doc: Document, signal?: AbortSignal): Promise<void> {
+  const view = doc.defaultView;
+  const raf = view?.requestAnimationFrame;
+  if (typeof raf !== "function") return Promise.resolve();
+  if (signal?.aborted) return Promise.reject(makePrintFailure("cancelled"));
+  return new Promise<void>((resolve, reject) => {
+    let firstId = 0;
+    let secondId = 0;
+    let settled = false;
+    const cancelRaf = view?.cancelAnimationFrame;
+    const cleanupWait = () => {
+      clearTimeout(fallbackTimer);
+      signal?.removeEventListener("abort", onAbort);
+      if (typeof cancelRaf === "function") {
+        if (firstId) cancelRaf.call(view, firstId);
+        if (secondId) cancelRaf.call(view, secondId);
+      }
+    };
+    const finish = () => {
+      if (settled) return;
+      settled = true;
+      cleanupWait();
+      resolve();
+    };
+    const onAbort = () => {
+      if (settled) return;
+      settled = true;
+      cleanupWait();
+      reject(makePrintFailure("cancelled"));
+    };
+    const fallbackTimer = setTimeout(finish, PRINT_PAINT_SETTLE_MS);
+    signal?.addEventListener("abort", onAbort, { once: true });
+    firstId = raf.call(view, () => {
+      if (settled) return;
+      secondId = raf.call(view, finish);
+    });
+  });
+}
+
 export interface PrintSheetsOptions {
   readonly signal?: AbortSignal;
   readonly frameTimeoutMs?: number;
@@ -804,9 +845,16 @@ export async function printSheetsInHost(
 
     let sawBeforePrint = false;
     let sawAfterPrint = false;
+    let notifiedBeforeDialog = false;
+    const notifyBeforeDialog = () => {
+      if (notifiedBeforeDialog) return;
+      notifiedBeforeDialog = true;
+      options?.onBeforePrintDialog?.();
+    };
     const finished = Promise.withResolvers<void>();
     const onBeforePrint = () => {
       sawBeforePrint = true;
+      notifyBeforeDialog();
     };
     const detach = () => {
       contentWindow.removeEventListener("beforeprint", onBeforePrint);
@@ -826,7 +874,16 @@ export async function printSheetsInHost(
     contentWindow.addEventListener("afterprint", onAfterPrint, { once: true });
     signal?.addEventListener("abort", finishPrint, { once: true });
 
-    options?.onBeforePrintDialog?.();
+    notifyBeforeDialog();
+    await waitForHostPaint(doc, signal);
+    if (signal?.aborted) {
+      detach();
+      throw makePrintFailure("cancelled");
+    }
+    if (options?.isVisible && !options.isVisible()) {
+      detach();
+      throw makePrintFailure("tab-switched");
+    }
     contentWindow.focus();
     contentWindow.print();
 
@@ -990,6 +1047,7 @@ const defaultNotifier: PrintNotifier = {
       },
       data: {
         onClose: handleClose,
+        instantDismiss: true,
       },
     });
     return {
@@ -1027,6 +1085,7 @@ const defaultNotifier: PrintNotifier = {
       },
       data: {
         onClose: handleClose,
+        instantDismiss: true,
       },
     });
     return {

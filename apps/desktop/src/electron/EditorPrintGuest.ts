@@ -6,9 +6,24 @@ export const PRINT_EDITORS = ["wordcraft", "gridcraft", "pdfcraft"] as const;
 export type PrintableEditorId = (typeof PRINT_EDITORS)[number];
 
 const PRINT_EDITOR_SET: ReadonlySet<string> = new Set(PRINT_EDITORS);
+const ARTCRAFT_EDITOR_HOST = /^([a-z0-9-]+)\.artcraft\.invalid$/;
 
-function isPrintableEditor(id: string): id is PrintableEditorId {
+export function isPrintableEditor(id: string): id is PrintableEditorId {
   return PRINT_EDITOR_SET.has(id);
+}
+
+/** True when a focused frame's origin belongs to one of `PRINT_EDITORS` on the host's scheme. */
+export function isPrintableEditorOrigin(
+  frameOrigin: string | undefined,
+  hostUrl?: string,
+): boolean {
+  if (!frameOrigin) return false;
+  const parsed = URL.parse(frameOrigin);
+  if (!parsed) return false;
+  const expectedProtocol = hostUrl ? URL.parse(hostUrl)?.protocol : undefined;
+  if (expectedProtocol && parsed.protocol !== expectedProtocol) return false;
+  const match = ARTCRAFT_EDITOR_HOST.exec(parsed.host);
+  return match !== null && isPrintableEditor(match[1]!);
 }
 
 // Serialized into the sandboxed offline guest. WordCraft/GridCraft assign an application/pdf

@@ -2717,3 +2717,92 @@ it("provides localized print strings in every non-English translation file", asy
     }
   }
 });
+
+it("dismisses Preparing and lets the host paint before window.print() blocks the thread", async () => {
+  const coordinator = createPrintCoordinator();
+  const events: string[] = [];
+  const rafQueue: Array<FrameRequestCallback> = [];
+  let nextRafId = 0;
+  let createdCount = 0;
+  using _create = vi
+    .spyOn(URL, "createObjectURL")
+    .mockImplementation(() => `blob:t3code://app/paint-${++createdCount}`);
+  using _revoke = vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => {});
+
+  const makePaintDoc = () => {
+    const contentWindow = Object.assign(new EventTarget(), {
+      focus: () => events.push("focus"),
+      print: () => {
+        events.push("print");
+        contentWindow.dispatchEvent(new Event("beforeprint"));
+        contentWindow.dispatchEvent(new Event("afterprint"));
+      },
+    }) as unknown as Window;
+    const fakeFrame = Object.assign(new EventTarget(), {
+      srcdoc: "",
+      tabIndex: 0,
+      contentWindow,
+      contentDocument: { images: [] },
+      setAttribute: () => {},
+      remove: () => events.push("remove"),
+    });
+    const fakeDoc = {
+      defaultView: {
+        requestAnimationFrame: (cb: FrameRequestCallback) => {
+          events.push("raf");
+          rafQueue.push(cb);
+          return ++nextRafId;
+        },
+        cancelAnimationFrame: () => {},
+      },
+      body: {
+        appendChild: () => {
+          queueMicrotask(() => fakeFrame.dispatchEvent(new Event("load")));
+        },
+      },
+      createElement: () => fakeFrame,
+    } as unknown as Document;
+    return fakeDoc;
+  };
+
+  const job = printSheetsInHost(
+    makePaintDoc(),
+    "MixedDoc",
+    { widthPt: 612, heightPt: 792 },
+    [{ widthPt: 612, heightPt: 792, turned: false, png: letterPng }],
+    {
+      coordinator,
+      onBeforePrintDialog: () => events.push("close-preparing"),
+    },
+  );
+  await flushMicrotasks();
+
+  // Preparing closed and first rAF queued; print() must NOT have fired yet.
+  expect(events).toEqual(["close-preparing", "raf"]);
+  rafQueue.shift()!(16);
+  expect(events).toEqual(["close-preparing", "raf", "raf"]);
+  rafQueue.shift()!(32);
+  await job;
+  expect(events).toEqual(["close-preparing", "raf", "raf", "focus", "print", "remove"]);
+
+  // Switching tabs during the paint frames aborts cleanly without opening the print dialog.
+  events.length = 0;
+  let visible = true;
+  const switched = printSheetsInHost(
+    makePaintDoc(),
+    "Switched",
+    { widthPt: 612, heightPt: 792 },
+    [{ widthPt: 612, heightPt: 792, turned: false, png: letterPng }],
+    {
+      coordinator,
+      isVisible: () => visible,
+      onBeforePrintDialog: () => events.push("close-preparing"),
+    },
+  );
+  await flushMicrotasks();
+  visible = false;
+  rafQueue.shift()!(48);
+  rafQueue.shift()!(64);
+  await expect(switched).rejects.toMatchObject({ reason: "tab-switched" });
+  expect(events).not.toContain("print");
+});
