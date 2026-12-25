@@ -9,6 +9,11 @@ type Editor = {
     viewOnly?: unknown;
     presentTabs?: unknown;
   }>;
+  // EffectCraft: rejects when browser storage refused a change.
+  flush?(): Promise<unknown>;
+  info?(): { storage?: { backend?: unknown } };
+  // LightCraft: answers with JSON text.
+  command?(id: string, params: string): Promise<string>;
 };
 
 // Serialized into the offline guest. On each host flush the frame answers whether its
@@ -25,10 +30,10 @@ function installDirty(origin: string, id: string) {
   // MailCraft and SolidCraft keep this to their own "leave this page?" question.
   const leaving = async () =>
     !window.dispatchEvent(new Event("beforeunload", { cancelable: true }));
-  // These bring their work back after a restart, once they have stored it: FilmCraft every five
-  // seconds, the others every second. `held` below adds a cancelled save.
+  // FilmCraft, EffectCraft and LightCraft bring their work back after a restart, but only what
+  // reached browser storage. EffectCraft and LightCraft hand a change over within a second.
   let changed = -Infinity;
-  const restored = async () => performance.now() - changed < (id === "filmcraft" ? 6000 : 2000);
+  const recent = () => performance.now() - changed < 2000;
   for (const type of ["keydown", "pointerup", "paste", "drop"])
     window.addEventListener(
       type,
@@ -43,9 +48,79 @@ function installDirty(origin: string, id: string) {
   const pages: Record<string, () => Promise<unknown>> = {
     mailcraft: leaving,
     solidcraft: leaving,
-    filmcraft: restored,
-    effectcraft: restored,
-    lightcraft: restored,
+  };
+  // All windows of FilmCraft, and all of EffectCraft, share one pair of recovery files. Remember the
+  // files this page wrote, so that another window's project or a refused write never counts as saved.
+  const pair = {
+    filmcraft: ["recovery", "meta.json", "snapshot.fcproj"],
+    effectcraft: ["effectcraft", "config%2Fsession.json", "config%2Fsession.ecproj"],
+  }[id];
+  const known = new Map<string, File>();
+  // Every open window holds this lock, so more than one means that another can replace the pair at
+  // any moment, even while Desktop is still asking the rest.
+  const slot = "agent-native-recovery";
+  const shared = async () => {
+    const { held } = await navigator.locks.query();
+    return held!.filter((lock) => lock.name === slot).length !== 1;
+  };
+  if (pair) {
+    const [folder, ...names] = pair;
+    void navigator.locks.request(slot, { mode: "shared" }, () => new Promise(() => {}));
+    // EffectCraft opens these at its start and rewrites the project only after a change.
+    if (id === "effectcraft")
+      void navigator.storage
+        .getDirectory()
+        .then((root) => root.getDirectoryHandle(folder!))
+        .then((directory) =>
+          names.map(async (name) => {
+            const file = await (await directory.getFileHandle(name)).getFile();
+            if (!known.has(name) && !(await shared())) known.set(name, file);
+          }),
+        )
+        .then((reads) => Promise.allSettled(reads))
+        .catch(() => {});
+    const files = FileSystemFileHandle.prototype;
+    const create = files.createWritable;
+    files.createWritable = async function (...options) {
+      const stream = await create.apply(this, options);
+      if (!names.includes(this.name)) return stream;
+      // An imported file may have the same name in another folder.
+      const root = await navigator.storage.getDirectory().catch(() => undefined);
+      const path = await root?.resolve(this).catch(() => undefined);
+      if (path && path[0] !== folder) return stream;
+      const close = stream.close;
+      stream.close = async () => {
+        known.delete(this.name);
+        // FilmCraft writes its project after the details, so an earlier one no longer belongs to them.
+        if (id === "filmcraft" && this.name === names[0]) known.delete(names[1]!);
+        let closing: Promise<void> | undefined;
+        // No other window may replace the file before it is read back, or it would pass for this one's.
+        await navigator.locks
+          .request(slot + "/" + this.name, async () => {
+            await (closing = close.call(stream));
+            // The editor's own write is done, so a failed read must not make it look failed.
+            const file = await this.getFile().catch(() => undefined);
+            // One that is open now could still store a file with the same time and size after this.
+            if (file && !(await shared().catch(() => true))) known.set(this.name, file);
+          })
+          .catch(() => closing ?? close.call(stream));
+      };
+      return stream;
+    };
+  }
+  // The pair as this page last wrote it, or undefined if either file is missing or may be another's.
+  const recovery = async () => {
+    if (await shared()) return undefined;
+    const [folder, ...names] = pair!;
+    const directory = await (await navigator.storage.getDirectory()).getDirectoryHandle(folder!);
+    const stored = await Promise.all(
+      names.map(async (name) => (await directory.getFileHandle(name)).getFile()),
+    );
+    const own = stored.every((file, index) => {
+      const last = known.get(names[index]!);
+      return last?.lastModified === file.lastModified && last.size === file.size;
+    });
+    return own ? { details: stored[0]!, project: stored[1]! } : undefined;
   };
   const readers: Record<string, (api: Editor) => Promise<unknown>> = {
     // The same reading as FigCraft's unified tab strip: its own tabs, only while a file is open
@@ -66,6 +141,33 @@ function installDirty(origin: string, id: string) {
     gridcraft: async (api) => any(await api.request("window.list", {})),
     wordcraft: async (api) =>
       any(((await api.execute("view.switchWindows", {})) as { documents?: unknown }).documents),
+    filmcraft: async (api) => {
+      const project = (await api.execute("project.inspect", {})) as {
+        dirty?: unknown;
+        revision?: unknown;
+      };
+      if (project.dirty !== true) return project.dirty;
+      const files = await recovery().catch(() => undefined);
+      if (!files) return true;
+      const details = JSON.parse(await files.details.text());
+      return details.dirty !== true || details.revision !== project.revision;
+    },
+    effectcraft: async (api) => {
+      const project = (await api.execute("project.summary", {})) as { dirty?: unknown };
+      if (project.dirty !== true) return project.dirty;
+      if (recent() || api.info!().storage?.backend !== "opfs") return true;
+      return api.flush!().then(
+        async () => !(await recovery().catch(() => undefined)),
+        () => true,
+      );
+    },
+    lightcraft: async (api) => {
+      const stats = JSON.parse(await api.command!("web.stats", "{}"));
+      if (typeof stats.dirty !== "boolean") return undefined;
+      return (
+        recent() || stats.dirty || stats.flushing || !!stats.saveError || stats.storage === "memory"
+      );
+    },
   };
   window.addEventListener("message", (event) => {
     const data = event.data as { channel?: unknown; syncId?: unknown } | null;

@@ -9,12 +9,107 @@ const releaseOf = (app: string) => artcraftCatalog.find((item) => item.id === ap
 const scriptFor = (app: string) =>
   editorDirtyScript(new URL("t3code://" + app + ".artcraft.invalid/"), releaseOf(app), origin);
 
-function mount(app: string, engine: object, stopped = false, held = false) {
+type Stored = { text: string; size: number; lastModified: number };
+
+// The app's browser storage, shared by all windows of one editor. Each page has its own file handles.
+function storage() {
+  const disk = new Map<string, Stored>();
+  let time = 0;
+  let tick = 1;
+  let unreadable = false;
+  const held = new Set<object>();
+  const turns = new Map<string, Promise<void>>();
+  let paused: Promise<void> | undefined;
+  const page = () => {
+    const window = {};
+    let gone = false;
+    let full = false;
+    let refusals = 0;
+    const locks = {
+      request: async (name: string, options: object, run = options as () => Promise<void>) => {
+        if (run !== options) return void held.add(Object.assign(window, { name }));
+        const turn = (turns.get(name) ?? Promise.resolve()).then(() => (gone ? undefined : run()));
+        turns.set(
+          name,
+          turn.catch(() => {}),
+        );
+        return turn;
+      },
+      query: async () => ({ held: [...held] }),
+    };
+    class FileHandle {
+      readonly name: string;
+      readonly folder: string;
+      constructor(name: string, folder: string) {
+        this.name = name;
+        this.folder = folder;
+      }
+      async getFile() {
+        if (unreadable) throw new Error("cannot be read");
+        const file = disk.get(this.folder + this.name)!;
+        return { ...file, text: async () => file.text };
+      }
+      async createWritable() {
+        const name = this.folder + this.name;
+        let text = "";
+        return {
+          write: async (data: string) => void (text = data),
+          close: async () => {
+            if (full) {
+              refusals++;
+              throw new Error("full");
+            }
+            const wait = paused;
+            paused = undefined;
+            disk.set(name, { text, size: text.length, lastModified: (time += tick) });
+            await wait;
+          },
+        };
+      }
+    }
+    const open = (path: string, create = false) => {
+      const name = path.slice(path.indexOf("/") + 1);
+      const folder = path.slice(0, -name.length);
+      // The browser creates an empty file before anything is written to it.
+      if (create && !disk.has(path)) disk.set(path, { text: "", size: 0, lastModified: ++time });
+      if (!disk.has(path)) throw new Error("not found");
+      return new FileHandle(name, folder);
+    };
+    const write = async (name: string, text: string, full = false) => {
+      const stream = await open(name, true).createWritable();
+      if (full) return;
+      await stream.write(text);
+      await stream.close();
+    };
+    const close = () => {
+      gone = true;
+      held.delete(window);
+    };
+    const refuse = () => void (full = true);
+    return { FileHandle, open, write, locks, close, refuse, refused: () => refusals };
+  };
+  return {
+    page,
+    breakReading: () => void (unreadable = true),
+    stopClock: () => void (tick = 0),
+    read: (name: string) => disk.get(name)?.text,
+    // The next window to store a file stops there until this is called.
+    pause: () => {
+      let resume = () => {};
+      paused = new Promise((done) => (resume = done));
+      return resume;
+    },
+  };
+}
+
+function mount(app: string, engine: object, stopped = false, held = false, shared = storage()) {
   const sent: unknown[] = [];
   const parent = { postMessage: (message: unknown) => void sent.push(message) };
   const win = new EventTarget() as EventTarget & Record<string, unknown>;
   Object.assign(win, { parent, [app]: engine });
   const clock = { now: 0 };
+  const files = shared.page();
+  const own = app === "filmcraft" ? "recovery" : "effectcraft";
   const document = {
     getElementById: (id: string) => (stopped && id === "figcraft_stopped" ? {} : null),
     querySelector: (selector: string) =>
@@ -25,6 +120,22 @@ function mount(app: string, engine: object, stopped = false, held = false) {
     document,
     Event,
     performance: { now: () => clock.now },
+    FileSystemFileHandle: files.FileHandle,
+    navigator: {
+      locks: files.locks,
+      storage: {
+        getDirectory: async () => ({
+          // Files outside the editor's own folder keep it in their test path.
+          resolve: async (file: { name: string; folder: string }) => [
+            file.folder.slice(0, -1) || own,
+            file.name,
+          ],
+          getDirectoryHandle: async () => ({
+            getFileHandle: async (name: string) => files.open(name),
+          }),
+        }),
+      },
+    },
   });
   const ask = async (
     syncId: unknown,
@@ -34,10 +145,11 @@ function mount(app: string, engine: object, stopped = false, held = false) {
     win.dispatchEvent(
       Object.assign(new Event("message"), from, { data: { channel: name, syncId } }),
     );
-    for (let index = 0; index < 20; index++) await Promise.resolve();
+    for (let index = 0; index < 100; index++) await Promise.resolve();
     return sent;
   };
-  return { ask, clock, parent, win };
+  const { write, close, refuse, refused } = files;
+  return { ask, clock, parent, win, write, close, refuse, refused };
 }
 
 it.each([
@@ -92,20 +204,221 @@ it.each(["mailcraft", "solidcraft"])("asks %s whether its page may be left", asy
   expect((await ask(2)).at(-1)).toEqual({ channel, syncId: 2, dirty: false });
 });
 
-it.each(["filmcraft", "effectcraft", "lightcraft"])(
-  "reports unsaved work in %s only while a cancelled save is open",
-  async (app) => {
-    expect(await mount(app, {}, false, true).ask(1)).toEqual([{ channel, syncId: 1, dirty: true }]);
-    expect(await mount(app, {}).ask(1)).toEqual([{ channel, syncId: 1, dirty: false }]);
-  },
-);
+const filmcraft = (dirty: boolean, revision = 7) => ({
+  execute: async (command: string) => command === "project.inspect" && { dirty, revision },
+});
+const effectcraft = (dirty: boolean, flush = async () => {}, backend = "opfs") => ({
+  execute: async (command: string) => command === "project.summary" && { dirty },
+  flush,
+  info: () => ({ storage: { backend } }),
+});
+const stored = { storage: "opfs", dirty: false, flushing: false, saveError: null };
+const lightcraft = (stats: object = {}) => ({
+  command: async (id: string, params: string) =>
+    id === "web.stats" && params === "{}" ? JSON.stringify({ ...stored, ...stats }) : "",
+});
+it.each([
+  ["filmcraft", filmcraft(false)],
+  ["effectcraft", effectcraft(false)],
+  ["lightcraft", lightcraft()],
+])("reports a cancelled save in %s, whose other work is stored", async (app, engine) => {
+  expect(await mount(app, engine, false, true).ask(1)).toEqual([
+    { channel, syncId: 1, dirty: true },
+  ]);
+  expect(await mount(app, engine).ask(1)).toEqual([{ channel, syncId: 1, dirty: false }]);
+});
+
+type Page = ReturnType<typeof mount>;
+const answer = async (page: Page) => ((await page.ask(1)).at(-1) as { dirty?: boolean })?.dirty;
+const filmFiles = async (page: Page, revision: number, full = false, dirty = true) => {
+  await page.write("meta.json", JSON.stringify({ dirty, revision }));
+  await page.write("snapshot.fcproj", "project", full);
+};
+const effectFiles = async (page: Page, project = "project") => {
+  await page.write("config%2Fsession.ecproj", project);
+  await page.write("config%2Fsession.json", "{}");
+};
+
+it.each<[string, boolean, (page: Page) => Promise<void>]>([
+  ["stored", false, (page) => filmFiles(page, 7)],
+  ["not written yet", true, async () => {}],
+  ["written before the last one", true, (page) => filmFiles(page, 6)],
+  ["whose first write was refused", true, (page) => filmFiles(page, 7, true)],
+  [
+    "whose later write was refused",
+    true,
+    async (page) => {
+      await filmFiles(page, 6);
+      await filmFiles(page, 7, true);
+    },
+  ],
+  ["whose details say saved", true, (page) => filmFiles(page, 7, false, false)],
+])("reads a FilmCraft change %s", async (_, dirty, save) => {
+  const page = mount("filmcraft", filmcraft(true));
+  await save(page);
+  expect(await answer(page)).toBe(dirty);
+});
+
+it("doesn't take FilmCraft files of an earlier session for its own", async () => {
+  const shared = storage();
+  const earlier = mount("filmcraft", filmcraft(true), false, false, shared);
+  await filmFiles(earlier, 7);
+  earlier.close();
+  expect(await answer(mount("filmcraft", filmcraft(true), false, false, shared))).toBe(true);
+});
+
+it("lets FilmCraft finish a write that can't be read back", async () => {
+  const shared = storage();
+  const page = mount("filmcraft", filmcraft(true), false, false, shared);
+  shared.breakReading();
+  await filmFiles(page, 7);
+  expect(await answer(page)).toBe(true);
+});
+
+it("doesn't take an older FilmCraft project written in the same millisecond for the last one", async () => {
+  const shared = storage();
+  const page = mount("filmcraft", filmcraft(true), false, false, shared);
+  shared.stopClock();
+  await filmFiles(page, 6);
+  await filmFiles(page, 7, true);
+  expect(await answer(page)).toBe(true);
+  await filmFiles(page, 7);
+  expect(await answer(page)).toBe(false);
+});
+
+it("keeps FilmCraft's stored change apart from imported files with the same names", async () => {
+  const page = mount("filmcraft", filmcraft(true));
+  await filmFiles(page, 7);
+  await page.write("media/meta.json", "imported");
+  await page.write("media/snapshot.fcproj", "imported");
+  expect(await answer(page)).toBe(false);
+});
+
+const recovering: [string, (dirty: boolean) => object, (page: Page) => Promise<void>][] = [
+  ["filmcraft", filmcraft, (page) => filmFiles(page, 7)],
+  ["effectcraft", effectcraft, (page) => effectFiles(page)],
+];
+
+it.each(recovering)("protects unsaved work while %s has two windows", async (app, engine, save) => {
+  const shared = storage();
+  const open = (dirty: boolean) => {
+    const page = mount(app, engine(dirty), false, false, shared);
+    page.clock.now = 60_000;
+    return page;
+  };
+  const first = open(true);
+  await save(first);
+  expect(await answer(first)).toBe(false);
+  // The second one can still replace the files after the first has answered.
+  const second = open(true);
+  expect(await answer(first)).toBe(true);
+  expect(await answer(second)).toBe(true);
+  second.close();
+  expect(await answer(first)).toBe(false);
+  expect(await answer(open(false))).toBe(false);
+});
+
+it.each(recovering)("protects %s work that a closed window replaced", async (app, engine, save) => {
+  const shared = storage();
+  const [first, second] = [0, 1].map(() => mount(app, engine(true), false, false, shared));
+  await save(first!);
+  await save(second!);
+  second!.close();
+  expect(await answer(first!)).toBe(true);
+  await save(first!);
+  expect(await answer(first!)).toBe(false);
+});
+
+it("doesn't take a project for its own that a window wrote while this one was paused", async () => {
+  const shared = storage();
+  const [first, second] = [0, 1].map(() =>
+    mount("effectcraft", effectcraft(true), false, false, shared),
+  );
+  const rest = async () => {
+    for (let index = 0; index < 100; index++) await Promise.resolve();
+  };
+  const resume = shared.pause();
+  const saving = effectFiles(first!, "first");
+  await rest();
+  void second!.write("config%2Fsession.ecproj", "second");
+  await rest();
+  second!.close();
+  resume();
+  await saving;
+  first!.clock.now = 60_000;
+  expect(await answer(first!)).toBe(false);
+  expect(shared.read("config%2Fsession.ecproj")).toBe("first");
+});
+
+it("protects an EffectCraft project that another window replaced in the same millisecond", async () => {
+  const shared = storage();
+  const earlier = mount("effectcraft", effectcraft(true), false, false, shared);
+  await effectFiles(earlier);
+  earlier.close();
+  const [first, second] = [0, 1].map(() =>
+    mount("effectcraft", effectcraft(true), false, false, shared),
+  );
+  shared.stopClock();
+  await effectFiles(first!, "first");
+  await effectFiles(second!, "other");
+  second!.close();
+  // Only the view changed, so EffectCraft doesn't store its project again.
+  await first!.write("config%2Fsession.json", "{}");
+  first!.clock.now = 60_000;
+  expect(await answer(first!)).toBe(true);
+  await effectFiles(first!, "first");
+  expect(await answer(first!)).toBe(false);
+});
+
+it("passes a refused write on to the editor once", async () => {
+  const page = mount("filmcraft", filmcraft(true));
+  await filmFiles(page, 7);
+  page.refuse();
+  let error = "";
+  await page.write("snapshot.fcproj", "newer").catch((cause: Error) => (error = cause.message));
+  expect(error).toBe("full");
+  expect(page.refused()).toBe(1);
+  expect(await answer(page)).toBe(true);
+});
+
+it("trusts a project EffectCraft only reopened", async () => {
+  const shared = storage();
+  const earlier = mount("effectcraft", effectcraft(true), false, false, shared);
+  await effectFiles(earlier);
+  earlier.close();
+  const reopened = mount("effectcraft", effectcraft(true), false, false, shared);
+  expect(await answer(reopened)).toBe(false);
+});
 
 it.each([
-  ["filmcraft", 6000],
-  ["effectcraft", 2000],
-  ["lightcraft", 2000],
-])("reports the last changes in %s as unsaved until it has stored them", async (app, stored) => {
-  const { ask, clock, win } = mount(app, {});
+  [
+    "effectcraft",
+    "a refused write",
+    effectcraft(true, async () => Promise.reject(new Error("full"))),
+  ],
+  ["effectcraft", "storage that lasts only for the page", effectcraft(true, undefined, "memory")],
+  ["lightcraft", "a waiting write", lightcraft({ dirty: true })],
+  ["lightcraft", "a running write", lightcraft({ flushing: true })],
+  ["lightcraft", "a refused write", lightcraft({ saveError: "full" })],
+  ["lightcraft", "storage that lasts only for the page", lightcraft({ storage: "memory" })],
+])("reports %s as unsaved with %s", async (app, _, engine) => {
+  const { ask, clock } = mount(app, engine);
+  clock.now = 60_000;
+  expect(await ask(1)).toEqual([{ channel, syncId: 1, dirty: true }]);
+});
+
+it("stays silent while EffectCraft is still writing", async () => {
+  const engine = effectcraft(true, () => new Promise<void>(() => {}));
+  expect(await mount("effectcraft", engine).ask(1)).toEqual([]);
+});
+
+it.each([
+  ["effectcraft", effectcraft(true)],
+  ["lightcraft", lightcraft()],
+])("reports the last change in %s as unsaved until it is handed over", async (app, engine) => {
+  const page = mount(app, engine);
+  const { ask, clock, win } = page;
+  if (app === "effectcraft") await effectFiles(page);
   const at = async (now: number) => {
     clock.now = now;
     return ((await ask(now)).at(-1) as { dirty: boolean }).dirty;
@@ -114,8 +427,8 @@ it.each([
   win.dispatchEvent(Object.assign(new Event("keydown"), { key: "q", metaKey: true }));
   expect(await at(1)).toBe(false);
   win.dispatchEvent(new Event("pointerup"));
-  expect(await at(stored - 1)).toBe(true);
-  expect(await at(stored + 1)).toBe(false);
+  expect(await at(1999)).toBe(true);
+  expect(await at(2001)).toBe(false);
 });
 
 it("answers only its own host on its own channel", async () => {
