@@ -3859,14 +3859,16 @@ export function createEditorSourceEditions(
                   const found = digest
                     ? configured.find((entry) => entry.digests.has(digest))
                     : undefined;
-                  if (found) matchedMods.add(found.mod.id);
                   if (receipt.draftPatch) {
                     throw new ReviewedConflict({
                       message: `One of your installed ${spec.name} mods includes personal edits and cannot be updated automatically. Your current version is still active.`,
                       cause: undefined,
                     });
                   }
-                  if (!found || !found.currentPatch) {
+                  // Unlisted mods stay in the saved tree and replay with the person's changes.
+                  if (!found) continue;
+                  matchedMods.add(found.mod.id);
+                  if (!found.currentPatch) {
                     throw new ReviewedConflict({
                       message: `One of your installed ${spec.name} mods does not have an update for ${spec.version} yet. Your current version is still active.`,
                       cause: undefined,

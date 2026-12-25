@@ -75,7 +75,7 @@ import { createPhoneApps } from "./PhoneApps.ts";
 import { createLocalApps } from "./LocalApps.ts";
 import { createEditorStyles } from "./EditorStyles.ts";
 import type { AdaptationRequest } from "./ModAdaptation.ts";
-import { isReviewedConflict } from "./ReviewedTransaction.ts";
+import { isReviewedConflict, type ReviewedChange } from "./ReviewedTransaction.ts";
 import { createReviewedJobStore, ReviewedDiagnosisThread } from "./ReviewedJobStore.ts";
 import { createReviewedInstaller, type ReviewedItem } from "./ReviewedInstaller.ts";
 import {
@@ -1429,7 +1429,11 @@ export function createSourceLauncher(
     return result.sort((a, b) => a.id.localeCompare(b.id));
   }
   let editorSetup = Promise.resolve();
-  async function prepareReviewed(appId: string, signal: AbortSignal) {
+  async function prepareReviewed(
+    appId: string,
+    signal: AbortSignal,
+    operation: ReviewedChange["operation"],
+  ) {
     // Add authorizes only the built-in, checksum-pinned, profile-local dependency plan.
     const localOnly = async () => !disposed && !signal.aborted;
     if (appId === "t3") {
@@ -1470,7 +1474,7 @@ export function createSourceLauncher(
     const packageCheck = async () => {
       if (spec.kind !== "rust-trunk" || !ensurePackage) return;
       const installed = await ensurePackage(appId, { signal });
-      if (installed.version !== spec.version)
+      if (operation !== "remove" && operation !== "undo" && installed.version !== spec.version)
         throw new Error("Update this editor before installing mods.");
     };
     const results = await Promise.allSettled([
@@ -2231,7 +2235,7 @@ export function createSourceLauncher(
         ) {
           if ((await freeBytes()) < (target.setupGB ?? 1) * 1_000_000_000)
             throw new Error("Not enough free space. Free space and retry this install.");
-          await prepareReviewed(target.appId, new AbortController().signal);
+          await prepareReviewed(target.appId, new AbortController().signal, "install");
           if (disposed || owner.isDestroyed() || installer.active(target.appId))
             throw new Error("The app changed. Refresh the catalog.");
         }

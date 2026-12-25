@@ -7450,7 +7450,7 @@ describe("base upgrades swap unchanged Store mods using real NoteCraft 0.0.34 an
       },
     ];
 
-    const id = "figcraft";
+    const id = "figcraft" as const;
     const resolveSpec = (editorId: string): EditorSourceSpec | undefined =>
       editorId === id
         ? {
@@ -7515,7 +7515,7 @@ describe("base upgrades swap unchanged Store mods using real NoteCraft 0.0.34 an
       ) as { app: string; personal: string; broken: string };
     };
 
-    const switchTo042 = (options: { includeBacklinks?: boolean } = {}) => {
+    const switchTo042 = () => {
       currentRev = rev042;
       currentVersion = "0.0.42";
       currentMods = [
@@ -7525,16 +7525,12 @@ describe("base upgrades swap unchanged Store mods using real NoteCraft 0.0.34 an
           sha256: real.broken042Sha,
           previousPatchIds: [real.broken034Sha],
         },
-        ...(options.includeBacklinks === false
-          ? []
-          : [
-              {
-                name: "Show backlinks",
-                description: "Show backlinks",
-                sha256: real.backlinks042Sha,
-                previousPatchIds: [real.backlinks034Sha],
-              },
-            ]),
+        {
+          name: "Show backlinks",
+          description: "Show backlinks",
+          sha256: real.backlinks042Sha,
+          previousPatchIds: [real.backlinks034Sha],
+        },
       ];
     };
 
@@ -7558,6 +7554,20 @@ describe("base upgrades swap unchanged Store mods using real NoteCraft 0.0.34 an
     return {
       id,
       real,
+      reviewedDir,
+      addMod: async (name: string, patch: string) => {
+        const sha256 = NodeCrypto.hash("sha256", patch);
+        await NodeFSP.writeFile(NodePath.join(reviewedDir, sha256 + ".patch"), patch);
+        currentMods.push({ name, description: name, sha256 });
+        return { id: id + ":" + sha256, name, patch };
+      },
+      versions: async (mgr: ReturnType<typeof makeManager>) => {
+        const dist = await mgr.activeDist(id);
+        if (!dist) throw new Error("Missing active edition");
+        return (await AdaptedMods.readAdapted(NodePath.dirname(dist.dir))).map(
+          (mod) => mod.version,
+        );
+      },
       rev034,
       rev042,
       storeRoot,
@@ -7598,6 +7608,94 @@ describe("base upgrades swap unchanged Store mods using real NoteCraft 0.0.34 an
 
     await next.rollback(fx.id);
     expect(await next.activeDist(fx.id)).toEqual(beforeDist);
+  });
+
+  it("swaps both NoteCraft mods exactly once and removes only the selected one", async () => {
+    await using tmp = await NodeFSP.mkdtempDisposable(
+      NodePath.join(NodeOS.tmpdir(), "notecraft-swap-both-"),
+    );
+    const fx = await createRealNoteCraftUpgradeFixture(tmp.path);
+    await fx.installOn034(["broken", "backlinks"]);
+    fx.switchTo042();
+    const next = fx.makeManager();
+    await next.upgrade(fx.id, false);
+
+    const { broken042Sha, backlinks042Sha } = fx.real;
+    expect(await fx.versions(next)).toEqual([broken042Sha, backlinks042Sha]);
+    const built = await fx.readActive(next);
+    expect(built?.app.match(/mod broken_links;/g)).toHaveLength(1);
+    expect(built?.app.match(/mod backlinks;/g)).toHaveLength(1);
+    const card = await next.batchPatch(fx.id, broken042Sha);
+    expect(card).toMatchObject({ installed: true, text: fx.real.broken042 });
+    await next.applyReviewed(fx.id, {
+      operation: "remove",
+      patches: [{ id: fx.id + ":" + broken042Sha, name: "Find broken links", patch: card!.text }],
+      signal: new AbortController().signal,
+    });
+    expect(await fx.versions(next)).toEqual([backlinks042Sha]);
+    const remaining = await fx.readActive(next);
+    expect(remaining?.broken).toBe("");
+    expect(remaining?.app).not.toContain("mod broken_links;");
+    expect(remaining?.app.match(/mod backlinks;/g)).toHaveLength(1);
+    expect(await next.batchPatch(fx.id, backlinks042Sha)).toMatchObject({
+      installed: true,
+      text: fx.real.backlinks042,
+    });
+  });
+
+  it("recognizes and upgrades a saved NoteCraft mod without receipts", async () => {
+    await using tmp = await NodeFSP.mkdtempDisposable(
+      NodePath.join(NodeOS.tmpdir(), "notecraft-swap-legacy-"),
+    );
+    const fx = await createRealNoteCraftUpgradeFixture(tmp.path);
+    const { mgr, workspace } = await fx.installOn034([]);
+    await git(workspace, ["apply", NodePath.join(fx.reviewedDir, fx.real.broken034Sha + ".patch")]);
+    await mgr.preview(fx.id, await mgr.diff(fx.id));
+    await mgr.save(fx.id);
+    expect(await fx.versions(mgr)).toEqual([]);
+
+    fx.switchTo042();
+    const next = fx.makeManager();
+    await next.upgrade(fx.id, false);
+    expect(await fx.versions(next)).toEqual([fx.real.broken042Sha]);
+    expect((await fx.readActive(next))?.app.match(/mod broken_links;/g)).toHaveLength(1);
+  });
+
+  it("replays an unknown saved mod while swapping a known NoteCraft mod", async () => {
+    await using tmp = await NodeFSP.mkdtempDisposable(
+      NodePath.join(NodeOS.tmpdir(), "notecraft-swap-unknown-"),
+    );
+    const fx = await createRealNoteCraftUpgradeFixture(tmp.path);
+    const unknown = await fx.addMod(
+      "Custom label",
+      [
+        "diff --git a/crates/ui-egui/src/personal.rs b/crates/ui-egui/src/personal.rs",
+        "--- a/crates/ui-egui/src/personal.rs",
+        "+++ b/crates/ui-egui/src/personal.rs",
+        "@@ -1 +1 @@",
+        '-pub const NOTE: &str = "stock";',
+        '+pub const NOTE: &str = "custom";',
+        "",
+      ].join("\n"),
+    );
+    const { mgr } = await fx.installOn034(["broken"]);
+    await mgr.applyReviewed(fx.id, {
+      operation: "install",
+      patches: [unknown],
+      signal: new AbortController().signal,
+    });
+    expect(await fx.versions(mgr)).toEqual([
+      fx.real.broken034Sha,
+      NodeCrypto.hash("sha256", unknown.patch),
+    ]);
+
+    fx.switchTo042();
+    const next = fx.makeManager();
+    await next.upgrade(fx.id, false);
+    expect(await fx.versions(next)).toEqual([fx.real.broken042Sha]);
+    const built = await fx.readActive(next);
+    expect(built?.personal).toBe('pub const NOTE: &str = "custom";\n');
+    expect(built?.broken).toContain("BrokenReason");
   });
 
   it("swaps Find Broken Links onto 0.0.42 while keeping a personal change elsewhere", async () => {
@@ -7663,7 +7761,8 @@ describe("base upgrades swap unchanged Store mods using real NoteCraft 0.0.34 an
     const stateFile = NodePath.join(fx.storeRoot, fx.id, "editions.json");
     const beforeState = await NodeFSP.readFile(stateFile, "utf8");
 
-    fx.switchTo042({ includeBacklinks: false });
+    fx.switchTo042();
+    await NodeFSP.unlink(NodePath.join(fx.reviewedDir, fx.real.backlinks042Sha + ".patch"));
     const next = fx.makeManager();
     await expect(next.upgrade(fx.id, false)).rejects.toThrow(/does not have an update/i);
 

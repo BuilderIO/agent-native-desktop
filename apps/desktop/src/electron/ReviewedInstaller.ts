@@ -89,7 +89,7 @@ function canExplain(error: unknown, allowSetup = false) {
 export function createReviewedInstaller(driver: {
   jobs?: ReturnType<typeof createReviewedJobStore>;
   catalog(appId?: string): Promise<ReviewedItem[]>;
-  prepare(appId: string, signal: AbortSignal): Promise<void>;
+  prepare(appId: string, signal: AbortSignal, operation: Operation): Promise<void>;
   apply(appId: string, change: ReviewedChange): Promise<void>;
   freeBytes(): Promise<number>;
 }) {
@@ -401,7 +401,7 @@ export function createReviewedInstaller(driver: {
           "Not enough free space. Free space and retry this install.",
         );
       signal.throwIfAborted();
-      await driver.prepare(appId, signal);
+      await driver.prepare(appId, signal, operation);
       // Capture identities before applying. A late publication can outlive a cancel or retry.
       const publishing = new Map<string, string>();
       await acquireCompiler(signal);
