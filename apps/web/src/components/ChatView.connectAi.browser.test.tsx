@@ -20,6 +20,7 @@ import { AppRoot } from "~/AppRoot";
 import { DraftId, useComposerDraftStore } from "~/composerDraftStore";
 // The route loads ChatView lazily; importing it keeps its first transform out of the timeout.
 import "~/components/ChatView";
+import { setExploringWithoutAI } from "~/lib/appLauncher";
 import { closeConnectAi, requestConnectAi } from "~/lib/connectAi";
 import { __setClientSettingsForTests } from "~/hooks/useSettings";
 import { getRouter } from "~/router";
@@ -31,12 +32,14 @@ import {
   PROJECT_ID,
   answerRpc,
   assistantItem,
+  dispatchedCommands,
   emitThreadEvent,
   installFakeEnvironment,
   isThreadSubscribed,
   launchFakeThread,
   runningRun,
   setFakeProviders,
+  threadWithHistory,
   userItem,
   type FakeDriver,
 } from "../../test/fakeEnvironment";
@@ -200,6 +203,57 @@ it("an explicit pick stays when another AI connects", async () => {
 
   await vi.waitFor(() => expect(chat.launched).toHaveLength(1));
   expect(chat.launched[0]?.modelSelection).toEqual({ instanceId: "pi", model: "default" });
+});
+
+it("shows Connect AI instead of an unavailable default after Continue without AI", async () => {
+  using _drafts = isolateDrafts();
+  setExploringWithoutAI(true);
+  try {
+    await using _chat = await openDraft("without-ai", [signedOutPi], SEEDED_PI);
+    await expect.element(page.getByRole("button", { name: "Connect AI" })).toBeVisible();
+    expect(pickerLabel()).toBeNull();
+  } finally {
+    setExploringWithoutAI(false);
+  }
+});
+
+it("keeps an app chat draft on dismissal and sends once on a new attempt", async () => {
+  await page.viewport(1280, 800);
+  using _drafts = isolateDrafts();
+  const thread = { ...threadWithHistory("app-chat", 0), originApp: "svgedit" };
+  using _environment = installFakeEnvironment([thread], { providers: [], acceptCommands: true });
+  setFakeProviders([], instances);
+  __setClientSettingsForTests({
+    ...DEFAULT_CLIENT_SETTINGS,
+    onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
+  });
+  const router = getRouter(
+    createMemoryHistory({ initialEntries: [`/${ENVIRONMENT_ID}/${thread.id}`] }),
+  );
+  await router.load();
+  await using _app = await render(<AppRoot router={router} />, { router: false });
+  const editor = page.getByTestId("composer-editor");
+  const dialog = page.getByRole("dialog", { name: "Connect AI" });
+  const sent = () => dispatchedCommands().filter((command) => command.type === "message.dispatch");
+  await editor.click();
+  await userEvent.keyboard("Keep this edit{Enter}");
+  await expect.element(dialog).toBeVisible();
+  await userEvent.keyboard("{Escape}");
+  await expect.element(dialog).not.toBeInTheDocument();
+  setFakeProviders([CLAUDE_PROVIDER], instances);
+  await vi.waitFor(() => expect(pickerLabel()).toContain("Opus"));
+  await expect.element(editor).toHaveTextContent("Keep this edit");
+  expect(sent()).toHaveLength(0);
+
+  setFakeProviders([], instances);
+  await expect.element(page.getByRole("button", { name: "Connect AI" })).toBeVisible();
+
+  await page.getByRole("button", { name: "Submit message", exact: true }).click();
+  await expect.element(dialog).toBeVisible();
+  setFakeProviders([CLAUDE_PROVIDER], instances);
+  await dialog.getByRole("button", { name: /Claude.*Connected.*Continue/ }).click();
+  await vi.waitFor(() => expect(sent()).toHaveLength(1));
+  expect(sent()).toMatchObject([{ threadId: thread.id, text: "Keep this edit" }]);
 });
 
 it("Connect AI opens the shared modal, keeps the unsent message, and sends it once to the AI connected there", async () => {
