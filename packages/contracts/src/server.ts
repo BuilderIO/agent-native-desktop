@@ -333,6 +333,8 @@ export const ServerProvider = Schema.Struct({
   installedVersion: Schema.optionalKey(Schema.NullOr(TrimmedNonEmptyString)),
   status: ServerProviderState,
   auth: ServerProviderAuth,
+  // Unknown auth can be a final result, including when a CLI has no sign-in probe.
+  awaitingFirstCheck: Schema.optionalKey(Schema.Boolean),
   checkedAt: IsoDateTime,
   message: Schema.optional(TrimmedNonEmptyString),
   availability: Schema.optional(ServerProviderAvailability),

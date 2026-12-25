@@ -90,6 +90,7 @@ const checkingBuilder = piSnapshot("builder", {
   auth: { status: "unknown" },
 });
 const instances = {
+  muse: { driver: "muse", enabled: true },
   pi: { driver: "pi", enabled: true },
   builder: { driver: "pi", enabled: true, displayName: "Builder.io" },
 } as never;
@@ -244,7 +245,7 @@ async function openAppChat(providers: ReadonlyArray<unknown>) {
 }
 
 it.each([
-  ["checking", checkingBuilder],
+  ["checking", { ...checkingBuilder, awaitingFirstCheck: true }],
   ["temporarily unavailable", { ...CODEX_PROVIDER, status: "error", models: [] }],
 ] as const)("keeps Send disabled while an installed AI is %s", async (_, provider) => {
   using _drafts = isolateDrafts();
@@ -257,6 +258,58 @@ it.each([
     .element(page.getByRole("button", { name: "Connect AI to send a message" }))
     .toBeDisabled();
   expect(dispatchedCommands().some((command) => command.type === "message.dispatch")).toBe(false);
+});
+
+const muse = { ...checkingBuilder, instanceId: "muse", driver: "muse" };
+
+it("sends once through Muse with a usable model even without a sign-in signal", async () => {
+  using _drafts = isolateDrafts();
+  await using chat = await openAppChat([
+    {
+      ...muse,
+      status: "ready",
+      models: [{ slug: "muse-test", name: "Muse", isCustom: false, capabilities: null }],
+    },
+  ]);
+  await chat.editor.click();
+  await userEvent.keyboard("Send through Muse{Enter}");
+  await vi.waitFor(() =>
+    expect(
+      dispatchedCommands().filter((command) => command.type === "message.dispatch"),
+    ).toMatchObject([{ text: "Send through Muse", modelSelection: { instanceId: "muse" } }]),
+  );
+  expect(readConnectAi()).toBeNull();
+});
+
+it("offers setup if the first provider check never finishes", async () => {
+  using _drafts = isolateDrafts();
+  vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
+  try {
+    await using chat = await openAppChat([{ ...muse, awaitingFirstCheck: true }]);
+    await chat.editor.click();
+    await userEvent.keyboard("Keep this edit{Enter}");
+    expect(readConnectAi()).toBeNull();
+    await vi.advanceTimersByTimeAsync(15_001);
+    vi.useRealTimers();
+    await expect.element(page.getByRole("button", { name: "Submit message" })).toBeEnabled();
+    await userEvent.keyboard("{Enter}");
+    await expect.element(page.getByRole("dialog", { name: "Connect AI" })).toBeVisible();
+    await expect.element(chat.editor).toHaveTextContent("Keep this edit");
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("offers setup when Muse finishes checking without usable models", async () => {
+  using _drafts = isolateDrafts();
+  await using chat = await openAppChat([{ ...muse, awaitingFirstCheck: true }]);
+  await chat.editor.click();
+  await userEvent.keyboard("Keep this edit{Enter}");
+  expect(readConnectAi()).toBeNull();
+  setFakeProviders([muse], instances);
+  await expect.element(page.getByRole("button", { name: "Submit message" })).toBeEnabled();
+  await userEvent.keyboard("{Enter}");
+  await expect.element(page.getByRole("dialog", { name: "Connect AI" })).toBeVisible();
 });
 
 it("keeps an app chat draft on dismissal and sends once on a new attempt", async () => {

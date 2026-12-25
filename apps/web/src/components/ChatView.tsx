@@ -1866,11 +1866,22 @@ export default function ChatView(props: ChatViewProps) {
     settings,
     activeProject?.id ?? null,
   );
-  const connectedOrChecking = allProviderEntries.filter(
-    (entry) => entry.enabled && entry.installed && entry.snapshot.auth.status !== "unauthenticated",
+  const checking = allProviderEntries.some(
+    (entry) => entry.enabled && entry.snapshot.awaitingFirstCheck,
+  );
+  const checkTimedOut = useDelayedStatus(environmentId ?? "", checking ? true : null, 15_000);
+  const connected = allProviderEntries.filter(
+    (entry) =>
+      entry.enabled &&
+      entry.installed &&
+      !entry.snapshot.awaitingFirstCheck &&
+      (entry.snapshot.auth.status === "authenticated" ||
+        (entry.snapshot.auth.status === "unknown" &&
+          entry.models.length > 0 &&
+          isProviderInstancePickerReady(entry))),
   );
   const providerInstanceEntries = initialChatWithoutProvider
-    ? connectedOrChecking.filter(isProviderInstancePickerReady)
+    ? connected.filter(isProviderInstancePickerReady)
     : allProviderEntries;
   const composerProviders = initialChatWithoutProvider
     ? providerInstanceEntries.map((entry) => entry.snapshot)
@@ -3886,7 +3897,10 @@ export default function ChatView(props: ChatViewProps) {
     phase !== "running" &&
     multipleModelSelections === null &&
     (activeProviderStatus === null
-      ? serverConfig !== null && lockedProvider === null && connectedOrChecking.length === 0
+      ? serverConfig !== null &&
+        lockedProvider === null &&
+        connected.length === 0 &&
+        (!checking || checkTimedOut === true)
       : welcomeSetupFor(activeProviderStatus) !== null);
   const connectAiBeforeSend = useConnectAiBeforeSend({
     environmentId,
