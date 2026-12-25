@@ -169,7 +169,7 @@ function installNoteFiles(origin: string) {
   });
   const change = async (
     work: (files: IDBObjectStore) => void,
-    options?: { paths?: string[]; erasePrefix?: string; after?: () => void },
+    options?: { paths?: string[]; erasePrefix?: string; after?: (() => void) | undefined },
   ) => {
     pending++;
     const paths = options?.paths ?? [];
