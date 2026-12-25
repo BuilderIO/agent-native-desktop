@@ -1,3 +1,4 @@
+import { hasPendingGuestFrameFocus } from "@agent-native/shell/workspaceAppFocus";
 import { msg, T, useMessages } from "gt-react";
 import { useSyncExternalStore } from "react";
 
@@ -74,7 +75,7 @@ export function ConfirmDialogHost() {
         if (!open) queue.completeClose(state);
       }}
     >
-      <AlertDialogPopup>
+      <AlertDialogPopup finalFocus={() => !hasPendingGuestFrameFocus()}>
         <AlertDialogHeader>
           <AlertDialogTitle>{copy.title}</AlertDialogTitle>
           {copy.description ? (

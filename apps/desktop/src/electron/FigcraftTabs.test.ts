@@ -61,6 +61,7 @@ function editor() {
   const uiInspect = vi.fn(async () => ui);
   const canvasFocus = vi.fn();
   let focused = false;
+  let activeElement: unknown = null;
   const focusListeners: (() => void)[] = [];
   const script = figcraftTabsScript(url, pin, origin)!;
   NodeVM.runInNewContext(script.slice("<script>".length, -"</script>".length), {
@@ -82,7 +83,9 @@ function editor() {
     },
     document: {
       body: {},
-      activeElement: null,
+      get activeElement() {
+        return activeElement;
+      },
       hasFocus: () => focused,
       getElementById: (id: string) => (id === "figcraft_canvas" ? { focus: canvasFocus } : null),
     },
@@ -139,6 +142,9 @@ function editor() {
     canvasFocus,
     setFocused: (next: boolean) => {
       focused = next;
+    },
+    setActiveElement: (next: unknown) => {
+      activeElement = next;
     },
     focusWindow: () => {
       focused = true;
@@ -236,7 +242,8 @@ it("duplicates the right-clicked document even when it was in the background", a
 });
 
 it("only retires the app after the last file actually closes, and never focuses the canvas unless the host focuses the frame", async () => {
-  const { check, send, nextReply, docs, canvasFocus, setFocused, focusWindow } = editor();
+  const { check, send, nextReply, docs, canvasFocus, setFocused, setActiveElement, focusWindow } =
+    editor();
   await check("sync");
   canvasFocus.mockClear();
   // Saved close while unfocused (user moved to chat or app is in background) must not steal focus.
@@ -246,6 +253,13 @@ it("only retires the app after the last file actually closes, and never focuses 
   // When Desktop fulfills the shared wish and focuses the frame, the canvas takes focus inside it.
   focusWindow();
   expect(canvasFocus).toHaveBeenCalledOnce();
+  // When a text field inside FigCraft is already active, tab actions must not move focus to the canvas.
+  canvasFocus.mockClear();
+  setFocused(true);
+  setActiveElement({ tagName: "INPUT" });
+  await check("switch", 42);
+  expect(canvasFocus).not.toHaveBeenCalled();
+  setActiveElement(null);
   // Declined unsaved close while unfocused must not steal focus either.
   setFocused(false);
   canvasFocus.mockClear();

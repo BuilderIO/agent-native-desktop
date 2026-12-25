@@ -146,6 +146,13 @@ function installTabs(origin: string) {
     }
   }
 
+  function focusCanvasIfIdle() {
+    const active = document.activeElement;
+    if (!active || active === document.body || active === document.documentElement) {
+      document.getElementById("figcraft_canvas")?.focus({ preventScroll: true });
+    }
+  }
+
   async function update(action: string, id?: number, syncId?: number) {
     if (!enabled || (!visible && action === "sync")) return;
     const api = (window as Window & { figcraft?: Figcraft }).figcraft;
@@ -212,7 +219,7 @@ function installTabs(origin: string) {
     ) {
       if (typeof document.hasFocus === "function" && document.hasFocus()) {
         focusCanvasOnWindowFocus = false;
-        document.getElementById("figcraft_canvas")?.focus({ preventScroll: true });
+        focusCanvasIfIdle();
       } else {
         focusCanvasOnWindowFocus = true;
       }
@@ -239,10 +246,7 @@ function installTabs(origin: string) {
     if (!enabled || !focusCanvasOnWindowFocus) return;
     if (typeof document.hasFocus === "function" && !document.hasFocus()) return;
     focusCanvasOnWindowFocus = false;
-    const active = document.activeElement;
-    if (!active || active === document.body || active === document.documentElement) {
-      document.getElementById("figcraft_canvas")?.focus({ preventScroll: true });
-    }
+    focusCanvasIfIdle();
   });
 
   window.addEventListener("message", (event) => {

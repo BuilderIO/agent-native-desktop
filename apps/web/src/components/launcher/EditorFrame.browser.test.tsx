@@ -707,6 +707,18 @@ it("returns real Cmd+O focus to FigCraft after closing a unified tab while anoth
       ]),
     );
 
+    // Reload App on unified FigCraft reconnects connectFigcraft on load without cancelling the wish.
+    requestGuestFrameFocus(frame, { waitForLoad: true });
+    reloadEditorFrame(frame);
+    await vi.waitFor(() => expect(messages.filter((m) => m.type === "ready")).toHaveLength(2));
+    await vi.waitFor(() =>
+      expect(screen.container.querySelector('[data-close-doc="3"]')).not.toBeNull(),
+    );
+    await userEvent.keyboard("{Meta>}o{/Meta}");
+    await vi.waitFor(() =>
+      expect(messages.filter((m) => m.type === "keydown" && m.key === "o")).toHaveLength(2),
+    );
+
     // Slow saved close: moving to chat and typing "abc" while closing keeps "def" in chat afterwards.
     messages.length = 0;
     await userEvent.click(

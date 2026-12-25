@@ -34,8 +34,8 @@ import { toastManager } from "../ui/toast";
 export type FigcraftDocument = { id: number; name: string; dirty: boolean; active: boolean };
 type Command =
   | { action: "new" }
-  | { action: "switch"; id: number; focus?: boolean }
-  | { action: "close" | "duplicate"; id: number };
+  | { action: "switch" | "close"; id: number; focus?: boolean }
+  | { action: "duplicate"; id: number };
 let syncCount = 0;
 let sessionFlushCount = 0;
 
@@ -82,6 +82,7 @@ type FigcraftSession = {
   sync: () => Promise<boolean>;
 };
 const SYNC_TIMEOUT_MS = 400;
+const CLOSE_TIMEOUT_MS = 2_000;
 
 function readDocuments(value: unknown): FigcraftDocument[] | null {
   if (!Array.isArray(value)) return null;
@@ -118,11 +119,33 @@ export function connectFigcraft(
   },
 ) {
   const channel = "figcraft:tabs";
-  const closingIds = new Set<number>();
+  let hasClosed = false;
+  let focusRequestedForClose = false;
+  const closingIds = new Map<number, ReturnType<typeof setTimeout>>();
+  function clearClose(id: number) {
+    const timer = closingIds.get(id);
+    if (timer !== undefined) clearTimeout(timer);
+    closingIds.delete(id);
+  }
+  function clearAllCloses() {
+    for (const timer of closingIds.values()) clearTimeout(timer);
+    closingIds.clear();
+  }
   function send(command: Command | { action: "sync"; syncId?: number } | { action: "off" }) {
     if (command.action === "close") {
-      closingIds.add(command.id);
-      focus?.request();
+      hasClosed = true;
+      clearClose(command.id);
+      closingIds.set(
+        command.id,
+        setTimeout(() => {
+          closingIds.delete(command.id);
+          if (closingIds.size === 0) focusRequestedForClose = false;
+        }, CLOSE_TIMEOUT_MS),
+      );
+      if (command.focus !== false) {
+        focusRequestedForClose = true;
+        focus?.request();
+      }
     }
     if (
       (command.action === "switch" && command.focus !== false) ||
@@ -136,7 +159,10 @@ export function connectFigcraft(
         guest.focus();
       }
     }
-    const payload = command.action === "switch" ? { action: "switch", id: command.id } : command;
+    const payload =
+      command.action === "switch" || command.action === "close"
+        ? { action: command.action, id: command.id }
+        : command;
     guest.postMessage({ channel, ...payload }, origin);
   }
   // Only a reply that echoes this request's id answers it; an older read finishing late must not.
@@ -159,23 +185,33 @@ export function connectFigcraft(
   function receive(event: MessageEvent) {
     if (event.origin !== origin || event.source !== guest || event.data?.channel !== channel)
       return;
-    if (closingIds.size > 0 && event.data.closedLastDocument === true) {
-      closingIds.clear();
-      focus?.cancel();
+    if (hasClosed && event.data.closedLastDocument === true) {
+      hasClosed = false;
+      clearAllCloses();
+      if (focusRequestedForClose) {
+        focusRequestedForClose = false;
+        focus?.cancel();
+      }
       onEmpty();
       return;
     }
     const documents = readDocuments(event.data.documents);
-    if (closingIds.size > 0 && documents) {
+    if (!documents) {
+      clearAllCloses();
+      focusRequestedForClose = false;
+    } else if (closingIds.size > 0) {
       const remainingIds = new Set(documents.map((doc) => doc.id));
-      for (const id of closingIds) {
-        if (!remainingIds.has(id)) closingIds.delete(id);
+      for (const id of closingIds.keys()) {
+        if (!remainingIds.has(id)) clearClose(id);
       }
       if (event.data.declined === true) {
         const active = documents.find((doc) => doc.active);
-        if (active) closingIds.delete(active.id);
+        if (active) clearClose(active.id);
       }
-      if (closingIds.size === 0) focus?.fulfill();
+      if (closingIds.size === 0 && focusRequestedForClose) {
+        focusRequestedForClose = false;
+        focus?.fulfill();
+      }
     }
     publish(documents ? { documents, send, sync } : null);
     if (documents && Number.isSafeInteger(event.data.syncId)) waiting.get(event.data.syncId)?.();
@@ -186,8 +222,12 @@ export function connectFigcraft(
   host.addEventListener("message", receive);
   send({ action: "sync" });
   return () => {
-    closingIds.clear();
-    focus?.cancel();
+    hasClosed = false;
+    clearAllCloses();
+    if (focusRequestedForClose) {
+      focusRequestedForClose = false;
+      focus?.cancel();
+    }
     host.removeEventListener("message", receive);
     send({ action: "off" });
     publish(null);

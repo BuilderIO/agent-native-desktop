@@ -23,6 +23,7 @@ import { WindowModeMenu } from "./WindowModeMenu";
 import { hasT3Shortcut } from "./sourceClient";
 import {
   closeWorkspaceAppTab,
+  fulfillGuestFrameFocus,
   hideWorkspaceApp,
   openWorkspaceApp,
   reportWorkspaceAppError,
@@ -241,10 +242,10 @@ export function LauncherTabs({
   }
 
   type Action = "new-tab" | "new-file" | "duplicate" | "close" | "others" | "right" | "all";
-  async function closeTab({ app, doc }: Tab, confirmed = false) {
+  async function closeTab({ app, doc }: Tab, confirmed = false, focus = true) {
     if (!doc) return close(app, confirmed);
-    if (selectedKey !== "figcraft") switchTo(app);
-    figcraft?.send({ action: "close", id: doc.id });
+    if (selectedKey !== "figcraft") switchTo(app, focus);
+    figcraft?.send({ action: "close", id: doc.id, focus });
   }
   async function showMenu(event: React.MouseEvent, target: Tab) {
     const api = readLocalApi();
@@ -301,13 +302,26 @@ export function LauncherTabs({
       (action === "right" && closing.some((item) => item.app === current || item.app === selected));
     if (returnToTarget && !("appId" in target.app)) requestGuestFrameFocus(target.app.id);
     for (const item of closing) {
-      if (owned || item.doc || "appId" in item.app) await closeTab(item, true);
+      if (owned || item.doc || "appId" in item.app) await closeTab(item, true, !returnToTarget);
       else closeEditor(item.app.id);
     }
     if (returnToTarget) {
-      if (selectedKey !== ("appId" in target.app ? shellAppKey(target.app) : target.app.id))
+      const targetId = "appId" in target.app ? shellAppKey(target.app) : target.app.id;
+      if (
+        selectedKey !== targetId ||
+        closing.some((item) => Boolean(item.doc) && item.app !== target.app)
+      )
         switchTo(target.app, false);
       if (target.doc) figcraft?.send({ action: "switch", id: target.doc.id, focus: false });
+      if (!("appId" in target.app)) {
+        fulfillGuestFrameFocus(
+          target.app.id,
+          document.querySelector<HTMLIFrameElement>(
+            `iframe[data-launcher-app-frame][data-editor-id="${CSS.escape(target.app.id)}"]`,
+          ),
+          "visible",
+        );
+      }
     } else if (!owned && !index && closing.some((item) => !item.doc && item.app === current))
       void router.navigate({ to: "/", search: {} });
   }

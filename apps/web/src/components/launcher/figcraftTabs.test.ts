@@ -262,3 +262,101 @@ it("does not focus guest directly on declined close; routes declined close throu
   expect(declined).toHaveBeenCalledOnce();
   disconnect();
 });
+
+it("does not cancel an external wish when disconnecting without an in-flight close focus", () => {
+  const origin = "t3code://figcraft.artcraft.invalid";
+  const host = new EventTarget() as Window;
+  const guest = { postMessage: vi.fn(), focus: vi.fn() } as unknown as Window;
+  const focus = { request: vi.fn(), fulfill: vi.fn(), cancel: vi.fn() };
+  const disconnect = connectFigcraft(host, guest, origin, vi.fn(), vi.fn(), vi.fn(), focus);
+  disconnect();
+  expect(focus.cancel).not.toHaveBeenCalled();
+});
+
+it("clears closingIds on close failure or timeout and still retires on a late closedLastDocument", () => {
+  vi.useFakeTimers();
+  try {
+    const origin = "t3code://figcraft.artcraft.invalid";
+    const host = new EventTarget() as Window;
+    const guest = { postMessage: vi.fn(), focus: vi.fn() } as unknown as Window;
+    const publish = vi.fn<Parameters<typeof connectFigcraft>[3]>();
+    const onEmpty = vi.fn();
+    const focus = { request: vi.fn(), fulfill: vi.fn(), cancel: vi.fn() };
+    const disconnect = connectFigcraft(host, guest, origin, publish, vi.fn(), onEmpty, focus);
+    const channel = "figcraft:tabs";
+    const reply = (data: Record<string, unknown>) =>
+      host.dispatchEvent(
+        Object.assign(new Event("message"), {
+          source: guest,
+          origin,
+          data: { channel, ...data },
+        }),
+      );
+    reply({
+      documents: [
+        { id: 1, active: false, dirty: false, name: "Untitled" },
+        { id: 2, active: true, dirty: false, name: "Broken" },
+      ],
+    });
+    const session = publish.mock.lastCall![0]!;
+
+    // Failure (`documents: null`) clears pending close ids so a later close still fulfills focus.
+    session.send({ action: "close", id: 2 });
+    reply({ documents: null });
+    reply({
+      documents: [
+        { id: 1, active: false, dirty: false, name: "Untitled" },
+        { id: 3, active: true, dirty: false, name: "Next" },
+      ],
+    });
+    session.send({ action: "close", id: 3 });
+    reply({ documents: [{ id: 1, active: true, dirty: false, name: "Untitled" }] });
+    expect(focus.fulfill).toHaveBeenCalledOnce();
+
+    // Timeout removes a stuck id without focusing, yet a late closedLastDocument still closes the app.
+    focus.fulfill.mockClear();
+    session.send({ action: "close", id: 1 });
+    vi.advanceTimersByTime(2_000);
+    expect(focus.fulfill).not.toHaveBeenCalled();
+    reply({ closedLastDocument: true });
+    expect(onEmpty).toHaveBeenCalledOnce();
+    disconnect();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("does not request or fulfill FigCraft focus when close is sent with focus: false", () => {
+  const origin = "t3code://figcraft.artcraft.invalid";
+  const host = new EventTarget() as Window;
+  const guest = { postMessage: vi.fn(), focus: vi.fn() } as unknown as Window;
+  const publish = vi.fn<Parameters<typeof connectFigcraft>[3]>();
+  const onEmpty = vi.fn();
+  const focus = { request: vi.fn(), fulfill: vi.fn(), cancel: vi.fn() };
+  const disconnect = connectFigcraft(host, guest, origin, publish, vi.fn(), onEmpty, focus);
+  const channel = "figcraft:tabs";
+  const reply = (data: Record<string, unknown>) =>
+    host.dispatchEvent(
+      Object.assign(new Event("message"), {
+        source: guest,
+        origin,
+        data: { channel, ...data },
+      }),
+    );
+  reply({
+    documents: [
+      { id: 1, active: false, dirty: false, name: "Untitled" },
+      { id: 2, active: true, dirty: false, name: "Other" },
+    ],
+  });
+  const session = publish.mock.lastCall![0]!;
+  session.send({ action: "close", id: 2, focus: false });
+  expect(focus.request).not.toHaveBeenCalled();
+  reply({ documents: [{ id: 1, active: true, dirty: false, name: "Untitled" }] });
+  expect(focus.fulfill).not.toHaveBeenCalled();
+  session.send({ action: "close", id: 1, focus: false });
+  reply({ closedLastDocument: true });
+  expect(focus.cancel).not.toHaveBeenCalled();
+  expect(onEmpty).toHaveBeenCalledOnce();
+  disconnect();
+});
