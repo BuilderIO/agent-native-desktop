@@ -14,7 +14,7 @@ describe("ElectronDialog", () => {
       Effect.gen(function* () {
         const openReplies: Array<Promise<Electron.OpenDialogReturnValue>> = [];
         const saveReplies: Array<Promise<Electron.SaveDialogReturnValue>> = [];
-        const service = ElectronDialog.makeWith({
+        const service = ElectronDialog.makeWith(() => ({
           showOpenDialog: (() => openReplies.shift()!) as typeof Electron.dialog.showOpenDialog,
           showSaveDialog: (() => saveReplies.shift()!) as typeof Electron.dialog.showSaveDialog,
           showMessageBox: (() => {
@@ -26,7 +26,7 @@ describe("ElectronDialog", () => {
           showErrorBox: () => {
             throw new Error("unexpected showErrorBox");
           },
-        });
+        }));
 
         assert.isFalse(localModWorkActive());
 

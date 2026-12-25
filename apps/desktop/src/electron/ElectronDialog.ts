@@ -144,7 +144,7 @@ type NativeDialog = Pick<
 >;
 
 /** @public */
-export function makeWith(dialog: NativeDialog) {
+export function makeWith(getDialog: () => NativeDialog) {
   return ElectronDialog.of({
     pickFolder: Effect.fn("desktop.electron.dialog.pickFolder")(function* (input) {
       const ownerWindowId = Option.match(input.owner, {
@@ -165,8 +165,8 @@ export function makeWith(dialog: NativeDialog) {
         try: () =>
           withLocalModWork(() =>
             Option.match(input.owner, {
-              onNone: () => dialog.showOpenDialog(openDialogOptions),
-              onSome: (owner) => dialog.showOpenDialog(owner, openDialogOptions),
+              onNone: () => getDialog().showOpenDialog(openDialogOptions),
+              onSome: (owner) => getDialog().showOpenDialog(owner, openDialogOptions),
             }),
           ),
         catch: (cause) =>
@@ -197,8 +197,8 @@ export function makeWith(dialog: NativeDialog) {
         try: () =>
           withLocalModWork(() =>
             Option.match(input.owner, {
-              onNone: () => dialog.showOpenDialog(openDialogOptions),
-              onSome: (owner) => dialog.showOpenDialog(owner, openDialogOptions),
+              onNone: () => getDialog().showOpenDialog(openDialogOptions),
+              onSome: (owner) => getDialog().showOpenDialog(owner, openDialogOptions),
             }),
           ),
         catch: (cause) =>
@@ -212,7 +212,7 @@ export function makeWith(dialog: NativeDialog) {
     }),
     showSaveDialog: Effect.fn("ElectronDialog.showSaveDialog")(function* (options) {
       const result = yield* Effect.tryPromise({
-        try: () => withLocalModWork(() => dialog.showSaveDialog(options)),
+        try: () => withLocalModWork(() => getDialog().showSaveDialog(options)),
         catch: (cause) =>
           new ElectronDialogShowSaveDialogError({
             defaultPath: options.defaultPath ?? null,
@@ -225,8 +225,8 @@ export function makeWith(dialog: NativeDialog) {
       return Effect.tryPromise({
         try: () =>
           owner === undefined
-            ? dialog.showMessageBox(options)
-            : dialog.showMessageBox(owner, options),
+            ? getDialog().showMessageBox(options)
+            : getDialog().showMessageBox(owner, options),
         catch: (cause) => showMessageBoxError(options, cause),
       });
     }),
@@ -234,8 +234,8 @@ export function makeWith(dialog: NativeDialog) {
       return Effect.try({
         try: () =>
           owner === undefined
-            ? dialog.showMessageBoxSync(options)
-            : dialog.showMessageBoxSync(owner, options),
+            ? getDialog().showMessageBoxSync(options)
+            : getDialog().showMessageBoxSync(owner, options),
         catch: (cause) => showMessageBoxError(options, cause),
       });
     }),
@@ -244,7 +244,7 @@ export function makeWith(dialog: NativeDialog) {
         return Effect.logError("[proof-fatal-dialog-suppressed]", title);
       }
       return Effect.try({
-        try: () => dialog.showErrorBox(title, content),
+        try: () => getDialog().showErrorBox(title, content),
         catch: (cause) =>
           new ElectronDialogShowErrorBoxError({
             titleLength: title.length,
@@ -257,6 +257,6 @@ export function makeWith(dialog: NativeDialog) {
 }
 
 /** @public */
-export const make = makeWith(Electron.dialog);
+export const make = makeWith(() => Electron.dialog);
 
 export const layer = Layer.succeed(ElectronDialog, make);

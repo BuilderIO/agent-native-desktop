@@ -3420,7 +3420,7 @@ describe("clips popover camera preview and dismiss teardown", () => {
     await vi.waitFor(() => expect(mocks.dialog).toHaveBeenCalledOnce());
     expect(recordingWorkActive()).toBe(true);
     savePrompt.resolve({ canceled: true });
-    await expect(saving).resolves.toEqual({ status: "canceled" });
+    await expect(saving).resolves.toEqual({ status: "cancelled" });
     expect(recordingWorkActive()).toBe(false);
 
     // A crashed popover renderer immediately clears the signal so updates are never blocked forever.
