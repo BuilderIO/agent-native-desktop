@@ -25,6 +25,7 @@ import { editorStylesScript } from "./EditorStylesGuest.ts";
 import { editorAgentScript } from "./EditorAgentGuest.ts";
 import { editorDirtyScript } from "./EditorDirtyGuest.ts";
 import { editorFocusScript } from "./EditorFocusGuest.ts";
+import { editorKeysScript } from "./EditorKeysGuest.ts";
 import { editorLibraryScript, libraryRestoreBlocked } from "./EditorLibraryGuest.ts";
 import { editorDialogsScript } from "./EditorDialogsGuest.ts";
 import { editorSaveScript } from "./EditorSaveGuest.ts";
@@ -1192,6 +1193,7 @@ export function createLauncherPackages(
           (id === "notecraft" ? noteFilesScript(origin) : "") +
           (app ? editorCopyScript(id) : "") +
           (app ? editorFocusScript(url, app, origin) : "") +
+          editorKeysScript(id) +
           (app ? editorLibraryScript(url, app, origin) : "") +
           editorStylesScript(origin) +
           framePaintScript(origin) +
