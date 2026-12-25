@@ -926,6 +926,8 @@ export function BuiltInMods({
           .entries(),
       ].sort(([a], [b]) => (a === "other" ? 1 : b === "other" ? -1 : 0))
     : [];
+  const compact = (mod: (typeof catalog)[number]) =>
+    active === "all" || (sidebar && modStatus(mods.state, mod.id) !== "available");
   const modCard = (mod: (typeof catalog)[number], batchRow = false) => {
     const status = modStatus(mods.state, mod.id);
     const name = m(mod.title);
@@ -937,7 +939,7 @@ export function BuiltInMods({
         grouped={grouped && !!workspaceAppArtwork(mod.appCatalogId)}
         appId={mod.appCatalogId}
         promoId={mod.id}
-        compact={active === "all" || (sidebar && status !== "available")}
+        compact={compact(mod)}
         fallbackGallery={<StoreModArt modId={mod.id} name={name} detail />}
         name={name}
         appName={m(mod.appName)}
@@ -1014,7 +1016,7 @@ export function BuiltInMods({
             : promosFirst(
                 catalog.map((mod) => ({
                   key: mod.id,
-                  promo: isPromoTile({ promoId: mod.id }),
+                  promo: isPromoTile({ promoId: mod.id, compact: compact(mod) }),
                   node: modCard(mod),
                 })),
               )}
