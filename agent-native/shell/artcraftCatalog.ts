@@ -29,9 +29,9 @@ export const editorDownloads: Partial<
     | "photocraft"
     | "filmcraft"
     | "effectcraft"
-    | "wordcraft"
     | "gridcraft"
-    | "notecraft",
+    | "notecraft"
+    | "mailcraft",
     Pick<NonNullable<ArtcraftApp["web"]>, "url" | "sha256">
   >
 > = teamPins;
@@ -172,7 +172,6 @@ export const artcraftCatalog: readonly ArtcraftApp[] = [
       version: "0.21.0",
       url: "https://github.com/storytold/wordcraft/releases/download/v0.21.0/wordcraft-web-0.21.0.zip",
       sha256: "56bb1f196094694004d5439115df44375d40f852d810f1506e2b443fa4451b3f",
-      ...editorDownloads.wordcraft,
       matchTheme: true,
     },
   },
@@ -308,6 +307,7 @@ export const artcraftCatalog: readonly ArtcraftApp[] = [
       version: "0.17.1",
       url: "https://github.com/UCSLabs/mailcraft/releases/download/v0.17.1/mailcraft-web-0.17.1.zip",
       sha256: "33e3bd54ed1d51875c5065fc0730cc914b3d83d97fa205df8deb76dc4edfb8d1",
+      ...editorDownloads.mailcraft,
     },
   },
   {

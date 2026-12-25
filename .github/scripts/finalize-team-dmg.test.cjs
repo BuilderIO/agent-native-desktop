@@ -143,9 +143,9 @@ test("each Desktop version pins the standalone editor archives without following
     "photocraft",
     "filmcraft",
     "effectcraft",
-    "wordcraft",
     "gridcraft",
     "notecraft",
+    "mailcraft",
   ];
   assert.deepEqual(
     (await import("../../agent-native/shell/artcraftCatalog.ts")).artcraftCatalog
@@ -229,50 +229,6 @@ test("EffectCraft archive step checks notices, licences, and font notices before
   assert.throws(runStep);
 });
 
-test("WordCraft archive step checks notices, licences, font notices, and i18n notices before zipping", (t) => {
-  const workflow = readFileSync(join(__dirname, "../workflows/desktop-team-dmg.yml"), "utf8");
-  const match = workflow.match(
-    /- name: Archive the patched editor for on-demand installation[\s\S]*?run: \|\n([\s\S]*?)\n      - uses:/,
-  );
-  assert.ok(match, "Archive step not found in desktop-team-dmg.yml");
-  const script = match[1]
-    .replace(/^ {10}/gm, "")
-    .replaceAll("${{ matrix.app }}", "wordcraft")
-    .split("\n# Stable metadata")[0];
-  const dir = mkdtempSync(join(tmpdir(), "wordcraft-archive-step-"));
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
-  const dist = join(dir, "dist");
-  mkdirSync(join(dist, "font-notices/fonts/inter"), { recursive: true });
-  mkdirSync(join(dist, "i18n-notices"), { recursive: true });
-  writeFileSync(join(dist, "index.html"), '<canvas id="wordcraft_canvas"></canvas>\n');
-  writeFileSync(join(dist, "VERSION"), "0.21.0\n");
-  for (const file of [
-    "wordcraft_web.js",
-    "wordcraft_web_bg.wasm",
-    "NOTICE",
-    "LICENSE-MIT",
-    "LICENSE-APACHE",
-    "LICENSE-brand.txt",
-    "ATTRIBUTION.md",
-    "font-notices/ATTRIBUTION.md",
-    "font-notices/LICENSE-MIT",
-    "font-notices/fonts/inter/OFL.txt",
-    "i18n-notices/ATTRIBUTION.md",
-    "i18n-notices/LICENSE-MIT",
-    "i18n-notices/LICENSE-APACHE",
-  ]) {
-    writeFileSync(join(dist, file), "content\n");
-  }
-  const runStep = () =>
-    execFileSync("bash", ["-c", script], {
-      cwd: dist,
-      stdio: "pipe",
-    });
-  runStep();
-  rmSync(join(dist, "i18n-notices"), { recursive: true, force: true });
-  assert.throws(runStep);
-});
-
 test("NoteCraft archive step checks notices, licences, and font notices before zipping", (t) => {
   const workflow = readFileSync(join(__dirname, "../workflows/desktop-team-dmg.yml"), "utf8");
   const match = workflow.match(
@@ -287,6 +243,7 @@ test("NoteCraft archive step checks notices, licences, and font notices before z
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const dist = join(dir, "dist");
   mkdirSync(join(dist, "licenses"), { recursive: true });
+  mkdirSync(join(dist, "font-notices"), { recursive: true });
   writeFileSync(join(dist, "index.html"), '<canvas id="notecraft_canvas"></canvas>\n');
   writeFileSync(join(dist, "VERSION"), "0.0.42\n");
   for (const file of [
@@ -298,6 +255,7 @@ test("NoteCraft archive step checks notices, licences, and font notices before z
     "ATTRIBUTION.md",
     "OFL-NotoSansCJKsc.txt",
     "licenses/PDF-RENDERING-NOTICES.txt",
+    "font-notices/OFL-NotoSans.txt",
   ]) {
     writeFileSync(join(dist, file), "content\n");
   }
@@ -307,7 +265,50 @@ test("NoteCraft archive step checks notices, licences, and font notices before z
       stdio: "pipe",
     });
   runStep();
-  rmSync(join(dist, "OFL-NotoSansCJKsc.txt"), { force: true });
+  rmSync(join(dist, "font-notices"), { recursive: true, force: true });
+  assert.throws(runStep);
+  mkdirSync(join(dist, "font-notices"), { recursive: true });
+  writeFileSync(join(dist, "font-notices/OFL-NotoSans.txt"), "content\n");
+  rmSync(join(dist, "licenses"), { recursive: true, force: true });
+  assert.throws(runStep);
+});
+
+test("MailCraft archive step checks notices, licences, and font notices before zipping", (t) => {
+  const workflow = readFileSync(join(__dirname, "../workflows/desktop-team-dmg.yml"), "utf8");
+  const match = workflow.match(
+    /- name: Archive the patched editor for on-demand installation[\s\S]*?run: \|\n([\s\S]*?)\n      - uses:/,
+  );
+  assert.ok(match, "Archive step not found in desktop-team-dmg.yml");
+  const script = match[1]
+    .replace(/^ {10}/gm, "")
+    .replaceAll("${{ matrix.app }}", "mailcraft")
+    .split("\n# Stable metadata")[0];
+  const dir = mkdtempSync(join(tmpdir(), "mailcraft-archive-step-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const dist = join(dir, "dist");
+  mkdirSync(join(dist, "font-notices/fonts/inter"), { recursive: true });
+  writeFileSync(join(dist, "index.html"), '<canvas id="mailcraft_canvas"></canvas>\n');
+  writeFileSync(join(dist, "VERSION"), "0.17.1\n");
+  for (const file of [
+    "mailcraft-web.js",
+    "mailcraft-web_bg.wasm",
+    "NOTICE",
+    "LICENSE-MIT",
+    "LICENSE-APACHE",
+    "ATTRIBUTION.md",
+    "font-notices/ATTRIBUTION.md",
+    "font-notices/LICENSE-MIT",
+    "font-notices/fonts/inter/OFL.txt",
+  ]) {
+    writeFileSync(join(dist, file), "content\n");
+  }
+  const runStep = () =>
+    execFileSync("bash", ["-c", script], {
+      cwd: dist,
+      stdio: "pipe",
+    });
+  runStep();
+  rmSync(join(dist, "font-notices"), { recursive: true, force: true });
   assert.throws(runStep);
 });
 

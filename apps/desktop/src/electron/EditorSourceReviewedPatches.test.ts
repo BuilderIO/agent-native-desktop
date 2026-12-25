@@ -1,5 +1,6 @@
 // oxlint-disable effecttsgo/node-builtin-import -- Reads the shipped reviewed patches from the repository.
-import { packageForPatch } from "@agent-native/shell/sourcePackages";
+import { artcraftCatalog } from "@agent-native/shell/artcraftCatalog";
+import { packageForPatch, sourcePackages } from "@agent-native/shell/sourcePackages";
 import {
   editorSourceSpecs,
   photoCraftCommentsSha256,
@@ -77,8 +78,27 @@ it.each(editorSourceSpecs.filter((entry) => entry.previousReviewedPatchSha256?.l
   },
 );
 
-it("every wired reviewed mod matches spec.revision and exposes all packaged previousPatchIds", () => {
+it("every wired reviewed mod matches spec.revision, catalog version, and packaged mods", () => {
+  const catalogById = new Map(artcraftCatalog.map((app) => [app.id, app]));
+  const packagedByApp = new Map<
+    string,
+    Array<[string, (typeof sourcePackages)[keyof typeof sourcePackages]]>
+  >();
+  for (const [id, pkg] of Object.entries(sourcePackages)) {
+    const list = packagedByApp.get(pkg.manifest.app) ?? [];
+    list.push([id, pkg]);
+    packagedByApp.set(pkg.manifest.app, list);
+  }
   for (const spec of editorSourceSpecs) {
+    const catalogApp = catalogById.get(spec.id);
+    if (catalogApp?.web) {
+      expect(catalogApp.web.version, `${spec.id} catalog/source version`).toBe(spec.version);
+    }
+    if (spec.id !== "univer") {
+      for (const [id, pkg] of packagedByApp.get(spec.id) ?? []) {
+        expect(pkg.manifest.base, `${spec.id} packaged mod ${id} base`).toBe(spec.revision);
+      }
+    }
     if (spec.reviewedPatchSha256 && spec.id !== "univer") {
       const primary = packageForPatch(spec.id, spec.reviewedPatchSha256);
       expect(primary?.manifest.base, `${spec.id} primary base`).toBe(spec.revision);

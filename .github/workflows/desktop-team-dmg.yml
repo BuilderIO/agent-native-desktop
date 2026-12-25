@@ -50,7 +50,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        app: [figcraft, photocraft, filmcraft, effectcraft, wordcraft, gridcraft, notecraft]
+        app: [figcraft, photocraft, filmcraft, effectcraft, gridcraft, notecraft, mailcraft]
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
@@ -91,14 +91,6 @@ jobs:
             find font-notices -maxdepth 1 -type f -name 'LICENSE-*' -size +0c | grep -q .
             find font-notices/fonts -type f -name '*.txt' -size +0c | grep -q .
             grep -Fq 'effectcraft_web.js' index.html
-          elif [[ "${{ matrix.app }}" == wordcraft ]]; then
-            test "$(cat VERSION)" = 0.21.0
-            grep -Fq 'id="wordcraft_canvas"' index.html
-            for file in ./*.js NOTICE LICENSE-MIT LICENSE-APACHE LICENSE-brand.txt ATTRIBUTION.md font-notices/ATTRIBUTION.md i18n-notices/ATTRIBUTION.md i18n-notices/LICENSE-MIT i18n-notices/LICENSE-APACHE; do
-              test -s "$file"
-            done
-            find font-notices -maxdepth 1 -type f -name 'LICENSE-*' -size +0c | grep -q .
-            find font-notices/fonts -type f -name '*.txt' -size +0c | grep -q .
           elif [[ "${{ matrix.app }}" == gridcraft ]]; then
             test "$(cat VERSION)" = 0.20.0
             grep -Fq 'id="gridcraft_canvas"' index.html
@@ -111,6 +103,15 @@ jobs:
             for file in ./*.js NOTICE LICENSE-MIT LICENSE-APACHE ATTRIBUTION.md OFL-NotoSansCJKsc.txt licenses/PDF-RENDERING-NOTICES.txt; do
               test -s "$file"
             done
+            find font-notices -maxdepth 1 -type f \( -name 'OFL-*.txt' -o -name 'LICENSE-*' \) -size +0c | grep -q .
+          elif [[ "${{ matrix.app }}" == mailcraft ]]; then
+            test "$(cat VERSION)" = 0.17.1
+            grep -Fq 'id="mailcraft_canvas"' index.html
+            for file in ./*.js NOTICE LICENSE-MIT LICENSE-APACHE ATTRIBUTION.md font-notices/ATTRIBUTION.md; do
+              test -s "$file"
+            done
+            find font-notices -maxdepth 1 -type f -name 'LICENSE-*' -size +0c | grep -q .
+            find font-notices/fonts -type f -name '*.txt' -size +0c | grep -q .
           else
             test -s agent-native.js
             grep -q 'agent-native.js' index.html
@@ -446,10 +447,10 @@ jobs:
             test -s "$mods/001-native.patch"
             diff -rq "agent-native/upstream/mods/$editor" "$mods"
           done
-          test -s "$resources/editor-mods/wordcraft/001-web-save-and-export.patch"
-          diff -rq agent-native/upstream/mods/wordcraft "$resources/editor-mods/wordcraft"
           test -s "$resources/editor-mods/notecraft/001-web-build.patch"
           diff -rq agent-native/upstream/mods/notecraft "$resources/editor-mods/notecraft"
+          test -s "$resources/editor-mods/mailcraft/001-save-mailbox-web.patch"
+          diff -rq agent-native/upstream/mods/mailcraft "$resources/editor-mods/mailcraft"
           test -s "$resources/editor-mods/mailspring/001-standalone.patch"
           test -s "$resources/editor-mods/mailspring/keyboard-triage/mod.json"
           test -s "$resources/editor-mods/mailspring/keyboard-triage/changes.patch"
@@ -604,7 +605,7 @@ jobs:
           version="0.2.$GITHUB_RUN_NUMBER"
           current_build=$GITHUB_RUN_NUMBER
           tag="v$version"
-          editors=("$RUNNER_TEMP"/editors/{figcraft,photocraft,filmcraft,effectcraft,wordcraft,gridcraft,notecraft}.zip)
+          editors=("$RUNNER_TEMP"/editors/{figcraft,photocraft,filmcraft,effectcraft,gridcraft,notecraft,mailcraft}.zip)
           assets=(release/* "${editors[@]}")
 
           repo=BuilderIO/agent-native-desktop-releases

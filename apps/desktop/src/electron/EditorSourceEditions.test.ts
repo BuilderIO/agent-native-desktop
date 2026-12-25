@@ -6874,3 +6874,81 @@ it("pins personal editions to bundled edits and keeps the restored source privat
   await expect(cold.personalEdition(id)).rejects.toThrow("Update");
   await expect(cold.restorePersonal(id, stock, saved.patch)).rejects.toThrow("Update");
 });
+
+it("checks out repos without Git LFS unchanged and skips LFS filters when present", async () => {
+  await using tmp = await NodeFSP.mkdtempDisposable(
+    NodePath.join(NodeOS.tmpdir(), "editor-fetch-lfs-"),
+  );
+  const binDir = NodePath.join(tmp.path, "bin");
+  const sysroot = NodePath.join(tmp.path, "sysroot");
+  const toolPath = await makeFakeTools(binDir, sysroot);
+  const fontsDir = NodePath.join(tmp.path, "fonts");
+  const fontsRev = await makeFixtureRepo(fontsDir, { "README.md": "fonts\n" });
+
+  for (const kind of ["plain", "lfs"] as const) {
+    const caseDir = NodePath.join(tmp.path, kind);
+    const upstreamDir = NodePath.join(caseDir, "upstream");
+    const patchesDir = NodePath.join(caseDir, "patches");
+    const storeRoot = NodePath.join(caseDir, "store");
+    await NodeFSP.mkdir(patchesDir, { recursive: true });
+    const lfsPointer =
+      "version https://git-lfs.github.com/spec/v1\noid sha256:0123456789abcdef\nsize 4\n";
+    const files: Record<string, string> = {
+      "Cargo.toml": "[workspace]\n",
+      "apps/notecraft-web/index.html":
+        '<!doctype html><body><canvas id="notecraft_canvas"></canvas></body>\n',
+      "crates/model/src/lib.rs": 'pub const VALUE: &str = "ok";\n',
+      ...(kind === "lfs"
+        ? {
+            ".gitattributes": "fixtures/*.one filter=lfs diff=lfs merge=lfs -text\n",
+            "fixtures/sample.one": lfsPointer,
+          }
+        : {}),
+    };
+    const rev = await makeFixtureRepo(upstreamDir, files);
+    const spec: EditorSourceSpec = {
+      kind: "rust-trunk",
+      id: "notecraft",
+      name: "NoteCraft",
+      source: upstreamDir,
+      version: "0.0.42",
+      revision: rev,
+      webDir: "apps/notecraft-web",
+      cargoBin: "notecraft-web",
+      cargoProfile: "release",
+      wasmBindgen: "0.2.129",
+      minRustMinor: 95,
+      fontsSource: fontsDir,
+      fontsRevision: fontsRev,
+      canvasId: "notecraft_canvas",
+      editableRoots: ["apps/notecraft-web/", "crates/"],
+    };
+    const mgr = createEditorSourceEditions(storeRoot, {
+      env: {
+        PATH: toolPath,
+        ...(kind === "lfs"
+          ? {
+              GIT_CONFIG_COUNT: "2",
+              GIT_CONFIG_KEY_0: "filter.lfs.smudge",
+              GIT_CONFIG_VALUE_0: "false",
+              GIT_CONFIG_KEY_1: "filter.lfs.required",
+              GIT_CONFIG_VALUE_1: "true",
+            }
+          : {}),
+      },
+      resolveSpec: (id) => (id === "notecraft" ? spec : undefined),
+      basePatchesDir: () => patchesDir,
+      buildCommand: async () => {},
+    });
+    await mgr.ensureTools("notecraft", async () => true);
+    const workspace = await mgr.prepare("notecraft");
+    expect(
+      await NodeFSP.readFile(NodePath.join(workspace, "crates/model/src/lib.rs"), "utf8"),
+    ).toBe('pub const VALUE: &str = "ok";\n');
+    if (kind === "lfs") {
+      expect(await NodeFSP.readFile(NodePath.join(workspace, "fixtures/sample.one"), "utf8")).toBe(
+        lfsPointer,
+      );
+    }
+  }
+});

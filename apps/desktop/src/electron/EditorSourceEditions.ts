@@ -1118,7 +1118,22 @@ export function createEditorSourceEditions(
       if (sparse) {
         await run(spec, stage, "git", ["sparse-checkout", "set", "--no-cone", ...sparseRules]);
       }
-      await run(spec, stage, "git", ["checkout", "--quiet", "--detach", revision]);
+      // Skip Git LFS smudge filters so repos with LFS test fixtures check out offline
+      // without invoking git-lfs, while repos without LFS behave identically.
+      await run(spec, stage, "git", [
+        "-c",
+        "filter.lfs.process=",
+        "-c",
+        "filter.lfs.smudge=cat",
+        "-c",
+        "filter.lfs.clean=cat",
+        "-c",
+        "filter.lfs.required=false",
+        "checkout",
+        "--quiet",
+        "--detach",
+        revision,
+      ]);
     }
 
     async function ensureFonts(): Promise<string> {

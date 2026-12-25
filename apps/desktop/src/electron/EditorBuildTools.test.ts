@@ -389,3 +389,45 @@ it("probes Node 22 with npm for node-angular editors and requests Node 22 with n
     vi.unstubAllEnvs();
   }
 });
+
+it("resolves direct sysroot rustc and cargo binaries to bypass rustup proxies and disables auto-install", async () => {
+  await using root = await NodeFSP.mkdtempDisposable(
+    NodePath.join(NodeOS.tmpdir(), "editor-tools-rustup-"),
+  );
+  const proxyBin = NodePath.join(root.path, "cargo-bin");
+  const sysroot = NodePath.join(root.path, "rustup/toolchains/1.100.0");
+  const sysrootBin = NodePath.join(sysroot, "bin");
+  await NodeFSP.mkdir(proxyBin, { recursive: true });
+  await NodeFSP.mkdir(sysrootBin, { recursive: true });
+  await NodeFSP.mkdir(NodePath.join(sysroot, "lib/rustlib/wasm32-unknown-unknown/lib"), {
+    recursive: true,
+  });
+
+  await writeExe(proxyBin, "git", 'echo "git version 2.45.0"');
+  await writeExe(
+    proxyBin,
+    "rustc",
+    `if [ "$1" = "--print" ]; then echo "${sysroot}"; else echo "rustc 1.100.0 (proxy)"; fi`,
+  );
+  await writeExe(proxyBin, "cargo", 'echo "cargo 1.100.0 (proxy)"');
+  await writeExe(proxyBin, "trunk", 'echo "trunk 0.22.2"');
+  await writeExe(proxyBin, "wasm-bindgen", 'echo "wasm-bindgen 0.2.129"');
+  await writeExe(sysrootBin, "rustc", 'echo "rustc 1.100.0 (direct)"');
+  await writeExe(sysrootBin, "cargo", 'echo "cargo 1.100.0 (direct)"');
+
+  const notecraft = editorSourceById("notecraft")!;
+  const tools = createEditorBuildTools(
+    NodePath.join(root.path, "managed"),
+    { PATH: proxyBin },
+    { autoInstall: true },
+  );
+  const cargoCmd = await tools.command(notecraft, "cargo");
+  const trunkCmd = await tools.command(notecraft, "trunk");
+  expect(cargoCmd.program).toBe(NodePath.join(sysrootBin, "cargo"));
+  expect(trunkCmd.env).toMatchObject({
+    RUSTC: NodePath.join(sysrootBin, "rustc"),
+    CARGO: NodePath.join(sysrootBin, "cargo"),
+    RUSTUP_AUTO_INSTALL: "0",
+  });
+  expect(trunkCmd.env.PATH?.split(NodePath.delimiter)).toContain(sysrootBin);
+});
