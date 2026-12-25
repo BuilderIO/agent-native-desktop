@@ -761,6 +761,9 @@ async function reconcileGhosttyInstall() {
 }
 void reconcileGhosttyInstall();
 
+export function librarySnapshot() {
+  return session;
+}
 function snapshot() {
   return session;
 }
@@ -853,7 +856,12 @@ function patch(next: Partial<Session>, options?: { requireSave: true }) {
     if (!next.error) next.retry = undefined;
     next.fixWithAI ??= undefined;
   }
-  if ("visit" in next || "active" in next || next.pickerOpen) next.setupPage = undefined;
+  if ("visit" in next || "active" in next || next.pickerOpen) {
+    next.setupPage = undefined;
+    inlineFailureOwner++;
+  } else if ("setupPage" in next && next.setupPage) {
+    inlineFailureOwner++;
+  }
   if ("active" in next) {
     selection++;
     next.styleWorkspace ??= null;
@@ -1145,6 +1153,17 @@ export function setPickerOpen(open: boolean) {
   selection++;
   patch({ pickerOpen: open });
 }
+let inlineFailureOwner = 0;
+
+/** Binds an inline Get's failure banner to the latest active request, like showSetupPage. */
+export function reserveInstallFailure() {
+  const token = ++inlineFailureOwner;
+  return (name: string, retry: () => void, fixWithAI?: () => void, message?: string) => {
+    if (inlineFailureOwner !== token) return;
+    showInstallFailure(name, retry, fixWithAI, message);
+  };
+}
+
 export function showInstallFailure(
   name: string,
   retry: () => void,
@@ -2045,10 +2064,52 @@ const installHints = {
   download: "The download failed. Check connectivity and the managed download before retrying.",
   unknown: "The automatic install did not finish. Check the app’s current state first.",
 };
-function installIssue(detail: string): keyof typeof installHints {
+const INSTALL_DOWNLOAD_CODES = new Set([
+  "ENOTFOUND",
+  "EAI_AGAIN",
+  "ECONNRESET",
+  "ETIMEDOUT",
+  "EPIPE",
+  "EHOSTUNREACH",
+  "ENETUNREACH",
+  "ERR_NAME_NOT_RESOLVED",
+  "ERR_INTERNET_DISCONNECTED",
+  "ERR_NETWORK_CHANGED",
+  "ERR_CONNECTION_TIMED_OUT",
+  "ERR_CONNECTION_RESET",
+]);
+
+function collectErrorCodes(error: unknown): string[] {
+  const codes: string[] = [];
+  let current: unknown = error;
+  const seen = new Set<unknown>();
+  for (let depth = 0; depth < 6 && current && typeof current === "object"; depth++) {
+    if (seen.has(current)) break;
+    seen.add(current);
+    const code = "code" in current && typeof current.code === "string" ? current.code : undefined;
+    if (code) codes.push(code);
+    current = "cause" in current ? (current as { cause?: unknown }).cause : undefined;
+  }
+  return codes;
+}
+
+function installIssue(detail: string, error?: unknown): keyof typeof installHints {
+  // Classify by error code first across the cause chain; fall back to text only when no code exists.
+  const codes = collectErrorCodes(error);
+  if (codes.some((code) => code === "ENOSPC" || code === "EDQUOT")) return "space";
+  if (codes.length > 0) {
+    if (codes.some((code) => INSTALL_DOWNLOAD_CODES.has(code))) return "download";
+    return "unknown";
+  }
   // Package managers and toolchains can wrap the host's disk guard.
-  if (/not enough (?:free )?space|disk is (?:almost )?full|no space left|ENOSPC/i.test(detail))
+  if (
+    /not enough (?:free )?space|free up (?:some )?disk space|free \d+\s*(?:mb|gb)|disk is (?:almost )?full|no space left|ENOSPC/i.test(
+      detail,
+    )
+  )
     return "space";
+  if (/write permissions|permission denied|blocks installation|conflicting files/i.test(detail))
+    return "unknown";
   if (
     /JavaScript heap out of memory|reached heap limit|ineffective mark-compacts near heap limit/i.test(
       detail,
@@ -2569,6 +2630,18 @@ export async function acquire(
         ? // Fetches the pinned release build when there is one. A failed download stops
           // here with Retry: it never falls back to the website or to source setup.
           await source({ action: "editorStock", id: app.id }).catch((cause: unknown) => {
+            const category = installIssue(formatLauncherError(cause, ""), cause);
+            if (category !== "download") {
+              if (chatRequest) throw cause;
+              throw installFailure(
+                category === "space"
+                  ? m(
+                      msg`Not enough free space to install ${{ name: app.name }}. Free up disk space and try again.`,
+                    )
+                  : m(msg`Could not install ${{ name: app.name }}. Try again.`),
+                cause,
+              );
+            }
             throw installFailure(m(msg`Could not download ${{ name: app.name }}`), cause);
           })
         : null;
@@ -2759,7 +2832,7 @@ export async function acquire(
     if (action === "get") {
       // Only known categories are safe for the model. Build logs may contain private paths.
       const detail = formatLauncherError(error, "");
-      const category = installIssue(detail);
+      const category = installIssue(detail, error);
       if (errorCategory === "unknown") errorCategory = category;
       let issue = installHints[category];
       if (app.web?.teamOnly && category === "download")

@@ -664,6 +664,77 @@ it("offers Try again before Connect AI on the inline Store notice and retries tw
   }
 });
 
+it("keeps the newer inline Get failure and Try again when an earlier Get fails later", async () => {
+  const firstPending = Promise.withResolvers<never>();
+  const secondPending = Promise.withResolvers<never>();
+  let plannotatorAttempts = 0;
+  let hyperframesAttempts = 0;
+  native.source.mockImplementation(async ({ action, id }) => {
+    if (action === "open" && id === "hyperframes") {
+      hyperframesAttempts += 1;
+      return firstPending.promise;
+    }
+    if (action === "open" && id === "plannotator") {
+      plannotatorAttempts += 1;
+      if (plannotatorAttempts === 1) return secondPending.promise;
+      return { version: "0.29.29" };
+    }
+    return { apps: [] };
+  });
+  setExploringWithoutAI(true);
+  try {
+    await using launcher = await docsLauncher([]);
+    await launcher.router.navigate({ to: "/", hash: "store" });
+    await page.getByRole("tab", { name: "Apps" }).click();
+    await page.getByRole("button", { name: "Get HyperFrames", exact: true }).click();
+    await page.getByRole("button", { name: "Get Plannotator", exact: true }).click();
+    await vi.waitFor(() => {
+      expect(hyperframesAttempts).toBe(1);
+      expect(plannotatorAttempts).toBe(1);
+    });
+
+    // B fails first, then A fails later: A must not replace B's message or its Try again.
+    secondPending.reject(
+      new Error("Could not download Plannotator. Check your connection and try again."),
+    );
+    await expect
+      .element(
+        page.getByText("Could not download Plannotator. Check your connection and try again."),
+      )
+      .toBeVisible();
+    firstPending.reject(
+      new Error("Not enough free space to install HyperFrames. Free up disk space and try again."),
+    );
+    // Wait for HyperFrames's Get to finish rejecting and restore its Get button.
+    await expect
+      .element(page.getByRole("button", { name: "Get HyperFrames", exact: true }))
+      .toBeVisible();
+    await expect
+      .element(
+        page.getByText("Could not download Plannotator. Check your connection and try again."),
+      )
+      .toBeVisible();
+    await expect
+      .element(
+        page.getByText(
+          "Not enough free space to install HyperFrames. Free up disk space and try again.",
+        ),
+      )
+      .not.toBeInTheDocument();
+
+    await page.getByRole("button", { name: "Try again", exact: true }).first().click();
+    await vi.waitFor(() => expect(plannotatorAttempts).toBe(2));
+    expect(hyperframesAttempts).toBe(1);
+  } finally {
+    selectLauncherPage("home");
+    closeEditor("plannotator");
+    closeEditor("hyperframes");
+    await removeEditor(editors.find((a) => a.id === "plannotator")!);
+    native.source.mockReset();
+    setExploringWithoutAI(false);
+  }
+});
+
 it("opens the managed Ghostty chat once and shares only a requested selection", async () => {
   native.source.mockClear();
   let selection = "";

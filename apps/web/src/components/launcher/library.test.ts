@@ -2142,3 +2142,85 @@ it("counts a frame paint only for the exact guest the tab shows now", async () =
   await library.acquire(fig, "open");
   expect(library.framePainted("figcraft", url)).toBe(false);
 });
+
+it("classifies shared-package disk full as space and keeps editor permission errors out of download failures", async () => {
+  setup();
+  let nextError: Error = new Error("Free up disk space and try again.");
+  const source = vi.fn(async ({ action }: { action: string }) => {
+    if (action === "editorStock") throw nextError;
+    return {};
+  });
+  vi.stubGlobal("launcherPackages", { source, t3Supported: true });
+  vi.stubGlobal("window", { dispatchEvent: vi.fn() });
+  const library = await import("./library");
+  const posthog = library.editors.find((entry) => entry.id === "posthog")!;
+  const runGet = () =>
+    library.acquire(posthog, {
+      current: () => true,
+      install: {
+        direct: true,
+        signal: new AbortController().signal,
+        current: () => true,
+        cancel: () => {},
+        finish: () => {},
+        run: async (resume: (visible: () => boolean) => Promise<{ status: string }>) =>
+          (await resume(() => true)).status === "opened",
+      } as never,
+    });
+
+  // Shared package disk-full message (LauncherPackages.ts:762) must be recognized as spaceFailed.
+  nextError = new Error("Free up disk space and try again.");
+  expect(await runGet()).toBe("spaceFailed");
+
+  // Direct non-chat Get also reports the plain free-space message.
+  await library.acquire(posthog, "get");
+  expect(library.librarySnapshot().error).toBe(
+    "Not enough free space to install PostHog. Free up disk space and try again.",
+  );
+
+  // Permission error (LauncherPackages.ts:766) must NOT be misclassified as downloadFailed.
+  nextError = new Error("Check write permissions for the app folder and try again.");
+  expect(await runGet()).toBe("declined");
+  await library.acquire(posthog, "get");
+  expect(library.librarySnapshot().error).toBe("Could not install PostHog. Try again.");
+
+  // Code classification takes precedence over text containing "download".
+  nextError = Object.assign(new Error("download target not writable"), { code: "EACCES" });
+  expect(await runGet()).toBe("declined");
+
+  // Unknown error without code falls back to general failure, not downloadFailed.
+  nextError = new Error("unexpected archive layout");
+  expect(await runGet()).toBe("declined");
+
+  // Real network/download error still reports downloadFailed.
+  nextError = new Error("fetch failed");
+  expect(await runGet()).toBe("downloadFailed");
+});
+
+it("binds inline failure notices to the active Get so an older Get cannot replace a newer failure", async () => {
+  setup();
+  const library = await import("./library");
+  const retryA = vi.fn();
+  const retryB = vi.fn();
+  const failA = library.reserveInstallFailure();
+  const failB = library.reserveInstallFailure();
+  // B fails first, then A fails later: A must not replace B's message or retry callback.
+  failB(
+    "OpenCode",
+    retryB,
+    undefined,
+    "Could not download OpenCode. Check your connection and try again.",
+  );
+  failA(
+    "HyperFrames",
+    retryA,
+    undefined,
+    "Not enough free space to install HyperFrames. Free up disk space and try again.",
+  );
+  const snap = library.librarySnapshot();
+  expect(snap.error).toContain("OpenCode");
+  expect(snap.error).not.toContain("HyperFrames");
+  snap.retry?.();
+  expect(retryB).toHaveBeenCalledOnce();
+  expect(retryA).not.toHaveBeenCalled();
+});

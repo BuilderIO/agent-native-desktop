@@ -13,7 +13,7 @@ import { LauncherSetupContext } from "~/lib/appLauncher";
 import { isExternalNativeApp } from "./nativeExternalClient";
 import { isSourceEditableEditor } from "@agent-native/shell/editorSources";
 import { hasLocalWebMods } from "./LocalWebMods";
-import { acquire, showSetupPage, showInstallFailure, useLibrary } from "./library";
+import { acquire, reserveInstallFailure, showSetupPage, useLibrary } from "./library";
 import { source } from "./sourceClient";
 
 export function AppGet({
@@ -109,6 +109,7 @@ function getCatalogApp(app: ArtcraftApp, router: AnyRouter, showSetup: boolean, 
   const current = () => router?.state.location === location;
   const install = startCatalogInstall(app.id, current, { router }, repair);
   const setup = showSetup ? showSetupPage(app) : undefined;
+  const failInline = reserveInstallFailure();
   const result = acquire(app, { current, install });
   if (setup && !("direct" in install)) void viewAppInstall(router, app.id, install.signal);
   void result.then((outcome) => {
@@ -119,7 +120,7 @@ function getCatalogApp(app: ArtcraftApp, router: AnyRouter, showSetup: boolean, 
       install.current()
     ) {
       setup?.();
-      showInstallFailure(app.name, () => getCatalogApp(app, router, showSetup));
+      failInline(app.name, () => getCatalogApp(app, router, showSetup));
       return;
     }
     const failureMessage = installFailureText(app.name, outcome);
@@ -140,7 +141,7 @@ function getCatalogApp(app: ArtcraftApp, router: AnyRouter, showSetup: boolean, 
       return;
     }
     if (outcome && "direct" in install && !install.signal.aborted && install.current()) {
-      showInstallFailure(
+      failInline(
         app.name,
         () => getCatalogApp(app, router, false),
         () => getCatalogApp(app, router, false, true),

@@ -1,5 +1,4 @@
 import * as Electron from "electron";
-import * as NodeOS from "node:os";
 import type { LocalWebId } from "@t3tools/shared/localWebApps";
 import { loadLocalGuest, type GuestRecovery } from "./GuestRecovery.ts";
 import {
@@ -76,13 +75,28 @@ interface AppTabStepMeta {
   readonly stderr?: string | undefined;
 }
 
-const MAX_LOG_MESSAGE_CHARS = 240;
-const MAX_LOG_STDERR_CHARS = 800;
+const MAX_EXEC_STDERR_BYTES = 8_192;
+const MAX_FILTERED_STDERR_LINES = 4;
+const MAX_FILTERED_STDERR_CHARS = 500;
+
+function readErrorStderr(cause: unknown): string | undefined {
+  if (!cause || typeof cause !== "object" || !("stderr" in cause)) return undefined;
+  const raw = (cause as { stderr?: unknown }).stderr;
+  let text: string | undefined;
+  if (typeof raw === "string") text = raw;
+  else if (Buffer.isBuffer(raw)) text = raw.subarray(0, MAX_EXEC_STDERR_BYTES).toString("utf8");
+  if (!text) return undefined;
+  if (Buffer.byteLength(text, "utf8") > MAX_EXEC_STDERR_BYTES) {
+    text = Buffer.from(text, "utf8").subarray(0, MAX_EXEC_STDERR_BYTES).toString("utf8");
+  }
+  return text.trim() ? text : undefined;
+}
 
 /** Tags an error from an app runtime with the failing step and optional bounded stderr for local logs. */
 export function appTabStepError(step: string, cause: unknown, stderr?: string): Error {
   const existing = readAppTabStepMeta(cause);
-  if (existing && (!stderr || existing.stderr)) {
+  const resolvedStderr = stderr ?? existing?.stderr ?? readErrorStderr(cause);
+  if (existing && (!resolvedStderr || existing.stderr)) {
     return cause instanceof Error ? cause : new Error(String(cause), { cause });
   }
   const message = cause instanceof Error ? cause.message : String(cause);
@@ -95,7 +109,7 @@ export function appTabStepError(step: string, cause: unknown, stderr?: string): 
   Object.defineProperty(wrapped, APP_TAB_STEP_META, {
     value: {
       step: existing?.step ?? step,
-      stderr: stderr ?? existing?.stderr,
+      stderr: resolvedStderr,
     } satisfies AppTabStepMeta,
     enumerable: false,
   });
@@ -117,61 +131,174 @@ export function readAppTabStepMeta(error: unknown): AppTabStepMeta | undefined {
   return undefined;
 }
 
-function sanitizeLogText(text: string, maxChars: number): string {
-  const home = NodeOS.homedir();
-  let clean = text.replaceAll(/\p{Cc}/gu, " ");
-  if (home && home.length > 1) clean = clean.replaceAll(home, "~");
-  clean = clean
-    .replaceAll(/\/(?:Users|home)\/[^/\s"'`]+/g, "~")
-    .replaceAll(/[A-Za-z]:\\Users\\[^\\\s"'`]+/g, "~")
-    // Strip URL userinfo, query strings, and fragments that may hold tokens.
-    .replaceAll(/(https?:\/\/)([^\s/@]+@)?([^\s/?#]+)(\/[^\s?#]*)?(?:[?#][^\s"'`)]*)?/gi, "$1$3$4")
-    // Redact common credential/token patterns.
-    .replaceAll(/\bBearer\s+[A-Za-z0-9._~+/=-]+/gi, "Bearer [redacted]")
-    .replaceAll(
-      /\b(token|secret|password|passwd|api[_-]?key|authorization|cookie|set-cookie|x-launch)\s*([:=])\s*[^\s,;'"`]+/gi,
-      "$1$2[redacted]",
-    )
-    .replaceAll(/\b(?:ghp_|gho_|ghs_|github_pat_|sk-)[A-Za-z0-9_-]{8,}\b/g, "[redacted]")
-    .replaceAll(/\s+/g, " ")
-    .trim();
-  if (clean.length > maxChars) return `${clean.slice(0, maxChars - 1)}…`;
-  return clean;
+const KNOWN_SAFE_MESSAGES = new Set([
+  "Studio stopped before opening.",
+  "Unexpected Studio server.",
+  "Unexpected Studio URL.",
+  "Unexpected Studio project.",
+  "Unexpected Studio render server.",
+  "Invalid Studio directory.",
+  "No free Studio port.",
+  "Free 600 MB to install Studio export tools.",
+  "The tool checksum did not match.",
+  "The tool download is too large.",
+  "Could not download Node.js.",
+  "Could not download Node.js 24.",
+  "Could not download Chrome Headless Shell.",
+  "Could not download FFmpeg.",
+  "Could not download pnpm.",
+  "Could not download Git.",
+  "The local app did not finish opening.",
+  "App location changed.",
+  "fetch failed",
+]);
+
+const KNOWN_STDERR_LINE =
+  /^\s*npm\s+(?:ERR!|error)\s+(?:code|errno|syscall|status|network|E[A-Z0-9_]+|403|404|429|500|502|503|504)\b|\bsandbox(?:-exec)?\b.*\bdeny\b|\bdeny\(\d+\)\s+[a-z0-9_*-]+|\bdeny\s+(?:file-|network-|mach-|process-|sysctl-)[a-z0-9_*-]*|\bdyld(?:\[\d+\])?:|\b(?:ENOSPC|EDQUOT|EACCES|EPERM|EROFS|ENOENT|EEXIST|EISDIR|ENOTDIR|ECONNREFUSED|ECONNRESET|ETIMEDOUT|ENOTFOUND|EAI_AGAIN|EADDRINUSE|EMFILE|ENOMEM|EPIPE|EHOSTUNREACH|ENETUNREACH|ERR_TLS_[A-Z0-9_]+|CERT_[A-Z0-9_]+|UNABLE_TO_VERIFY_LEAF_SIGNATURE|SIGKILL|SIGSEGV|SIGABRT|Killed:\s*9|HTTP\s+[45]\d\d)\b/i;
+
+function extractHostnames(text: string): string[] {
+  const hosts: string[] = [];
+  for (const match of text.matchAll(/https?:\/\/[^\s"'`)<>]+/gi)) {
+    try {
+      const hostname = new URL(match[0]).hostname;
+      if (hostname && !hosts.includes(hostname)) hosts.push(hostname);
+    } catch {
+      // Ignore malformed URL-like text.
+    }
+  }
+  return hosts;
 }
 
-export function formatAppTabFailureLog(appId: string, cause: unknown): string {
-  const meta = readAppTabStepMeta(cause);
-  const parts: string[] = [];
+function scrubStderrLine(line: string): string {
+  return (
+    line
+      .replaceAll(/\p{Cc}/gu, " ")
+      // Replace every quoted string first so tokens, filenames, or document text in quotes never survive.
+      .replaceAll(/"[^"]*"|'[^']*'|`[^`]*`/g, '"[redacted]"')
+      // Replace every URL with hostname only (no userinfo, path, query, or fragment).
+      .replaceAll(/https?:\/\/[^\s,;)<>]+/gi, (raw) => {
+        try {
+          const host = new URL(raw).hostname;
+          return host || "<url>";
+        } catch {
+          return "<url>";
+        }
+      })
+      // Replace filesystem paths (absolute, home-relative, relative, dyld @rpath, or Windows paths).
+      .replaceAll(/(?:~|\.{1,2}|[A-Za-z]:|@[A-Za-z_]+)?(?:\/|\\)[^\s:;,)\]]+/g, "<path>")
+      // Replace standalone filenames with common extensions.
+      .replaceAll(
+        /\b[\w.-]+\.(?:docx?|xlsx?|pptx?|pdf|txt|md|json|ya?ml|png|jpe?g|mp4|mov|eml|mbox|mailcraft|tgz|tar\.gz|zip|key|pem|env|db|sqlite|dylib|so|node|js|mjs|cjs)\b/gi,
+        "<path>",
+      )
+      .replaceAll(/\bBearer\s+[A-Za-z0-9._~+/=-]+/gi, "Bearer [redacted]")
+      .replaceAll(
+        /\b(token|secret|password|passwd|api[_-]?key|authorization|cookie|set-cookie|x-launch)\s*([:=])\s*[^\s,;'"`]+/gi,
+        "$1$2[redacted]",
+      )
+      .replaceAll(/\s+/g, " ")
+      .trim()
+  );
+}
+
+function filterKnownStderr(raw: string): string {
+  const totalBytes = Buffer.byteLength(raw, "utf8");
+  const matched: string[] = [];
+  for (const line of raw.split(/\r?\n/)) {
+    if (!KNOWN_STDERR_LINE.test(line)) continue;
+    const scrubbed = scrubStderrLine(line);
+    if (scrubbed && !matched.includes(scrubbed)) matched.push(scrubbed);
+    if (matched.length >= MAX_FILTERED_STDERR_LINES) break;
+  }
+  if (matched.length === 0) return `unrecognized output, ${totalBytes} bytes`;
+  const joined = matched.join("; ");
+  return joined.length > MAX_FILTERED_STDERR_CHARS
+    ? `${joined.slice(0, MAX_FILTERED_STDERR_CHARS - 1)}…`
+    : joined;
+}
+
+interface CauseNode {
+  readonly code?: string | undefined;
+  readonly exitCode?: number | undefined;
+  readonly signal?: string | undefined;
+  readonly httpStatus?: number | undefined;
+  readonly name?: string | undefined;
+  readonly address?: string | undefined;
+  readonly message: string;
+  readonly stderr?: string | undefined;
+}
+
+function collectCauseChain(cause: unknown): CauseNode[] {
+  const nodes: CauseNode[] = [];
   let current: unknown = cause;
   const seen = new Set<unknown>();
-  for (let depth = 0; depth < 4 && current !== undefined && current !== null; depth++) {
+  for (let depth = 0; depth < 6 && current !== undefined && current !== null; depth++) {
     if (typeof current === "object") {
       if (seen.has(current)) break;
       seen.add(current);
     }
+    const obj = typeof current === "object" ? (current as Record<string, unknown>) : undefined;
+    const rawCode = obj?.code;
     const code =
-      typeof current === "object" && "code" in current && typeof current.code === "string"
-        ? current.code
+      typeof rawCode === "string" && /^[A-Z][A-Z0-9_]{1,40}$/.test(rawCode) ? rawCode : undefined;
+    const rawExit =
+      typeof obj?.exitCode === "number"
+        ? obj.exitCode
+        : typeof obj?.status === "number" && obj.status > 0 && obj.status < 256
+          ? obj.status
+          : typeof rawCode === "number" && Number.isInteger(rawCode) && rawCode > 0 && rawCode < 256
+            ? rawCode
+            : undefined;
+    const signal =
+      typeof obj?.signal === "string" && /^SIG[A-Z0-9]{1,12}$/.test(obj.signal)
+        ? obj.signal
         : undefined;
-    const rawMessage =
-      current instanceof Error
-        ? current.message
-        : typeof current === "string"
-          ? current
-          : String(current);
-    const firstLine = rawMessage.split(/\r?\n/, 1)[0] ?? "";
-    const clean = sanitizeLogText(firstLine, MAX_LOG_MESSAGE_CHARS);
-    const entry = code ? `${code}: ${clean}` : clean;
-    if (entry && parts.at(-1) !== entry) parts.push(entry);
-    current =
-      typeof current === "object" && "cause" in current
-        ? (current as { cause?: unknown }).cause
-        : undefined;
+    const message =
+      current instanceof Error ? current.message : typeof current === "string" ? current : "";
+    const statusFromProp =
+      typeof obj?.statusCode === "number" && obj.statusCode >= 100 && obj.statusCode <= 599
+        ? obj.statusCode
+        : typeof obj?.status === "number" && obj.status >= 400 && obj.status <= 599
+          ? obj.status
+          : undefined;
+    const statusFromMsg = /\b(?:HTTP|status(?:\s+code)?)\s*[:/]?\s*([45]\d\d)\b/i.exec(
+      message,
+    )?.[1];
+    const httpStatus = statusFromProp ?? (statusFromMsg ? Number(statusFromMsg) : undefined);
+    const name = current instanceof Error ? current.name : undefined;
+    const address = typeof obj?.address === "string" ? obj.address : undefined;
+    const stderr = readErrorStderr(current);
+    nodes.push({ code, exitCode: rawExit, signal, httpStatus, name, address, message, stderr });
+    current = obj && "cause" in obj ? obj.cause : undefined;
   }
-  const summary = parts.join(" <- ") || "unknown error";
-  const stderr = meta?.stderr ? sanitizeLogText(meta.stderr, MAX_LOG_STDERR_CHARS) : "";
+  return nodes;
+}
+
+export function formatAppTabFailureLog(appId: string, cause: unknown): string {
+  const meta = readAppTabStepMeta(cause);
+  const nodes = collectCauseChain(cause);
+  const fields: string[] = [];
+  const pushUnique = (item: string) => {
+    if (!fields.includes(item)) fields.push(item);
+  };
+  let rawStderr = meta?.stderr;
+  for (const node of nodes) {
+    if (!rawStderr && node.stderr) rawStderr = node.stderr;
+    if (node.code) pushUnique(`code=${node.code}`);
+    if (node.exitCode !== undefined) pushUnique(`exit=${node.exitCode}`);
+    if (node.signal) pushUnique(`signal=${node.signal}`);
+    if (node.httpStatus !== undefined) pushUnique(`http=${node.httpStatus}`);
+    for (const host of extractHostnames(node.message)) pushUnique(`host=${host}`);
+    if (KNOWN_SAFE_MESSAGES.has(node.message)) pushUnique(`reason=${node.message}`);
+    else if (node.name === "TimeoutError") pushUnique("reason=TimeoutError");
+  }
+  if (rawStderr) {
+    for (const npmCode of extractNpmStderrCodes(rawStderr)) pushUnique(`code=${npmCode}`);
+    for (const host of extractHostnames(rawStderr)) pushUnique(`host=${host}`);
+  }
+  const summary = fields.join(", ") || "unrecognized error";
   const stepPart = meta?.step ? ` (step: ${meta.step})` : "";
-  const stderrPart = stderr ? ` | stderr: ${stderr}` : "";
+  const stderrPart = rawStderr ? ` | stderr: ${filterKnownStderr(rawStderr)}` : "";
   return `[app-tab] ${appId} open failed${stepPart}: ${summary}${stderrPart}`;
 }
 
@@ -191,48 +318,91 @@ const DOWNLOAD_CODES = new Set([
   "ERR_TLS_CERT_ALTNAME_INVALID",
   "UNABLE_TO_VERIFY_LEAF_SIGNATURE",
   "CERT_HAS_EXPIRED",
+  "E403",
+  "E404",
+  "E429",
+  "E500",
+  "E502",
+  "E503",
+  "E504",
 ]);
 
-function classifyAppTabFailure(cause: unknown): "space" | "download" | "general" {
-  let current: unknown = cause;
-  const seen = new Set<unknown>();
-  let download = false;
-  for (let depth = 0; depth < 6 && current !== undefined && current !== null; depth++) {
-    if (typeof current === "object") {
-      if (seen.has(current)) break;
-      seen.add(current);
+function extractNpmStderrCodes(stderr: string | undefined): string[] {
+  if (!stderr) return [];
+  const codes: string[] = [];
+  for (const match of stderr.matchAll(
+    /\bnpm\s+(?:ERR!|error)\s+code\s+([A-Z][A-Z0-9_]{1,40})\b/gi,
+  )) {
+    const code = match[1]?.toUpperCase();
+    if (code && !codes.includes(code)) codes.push(code);
+  }
+  return codes;
+}
+
+function isLoopbackNode(node: CauseNode): boolean {
+  if (
+    node.address &&
+    /^(?:127\.\d+\.\d+\.\d+|::1|::ffff:127\.\d+\.\d+\.\d+)$/i.test(node.address)
+  ) {
+    return true;
+  }
+  if (/\b(?:127\.0\.0\.1|localhost)\b|\[::1\]/i.test(node.message)) return true;
+  for (const host of extractHostnames(node.message)) {
+    if (host === "localhost" || host === "127.0.0.1" || host === "::1" || host === "[::1]") {
+      return true;
     }
-    const code =
-      typeof current === "object" && "code" in current && typeof current.code === "string"
-        ? current.code
-        : undefined;
-    const msg =
-      current instanceof Error ? current.message : typeof current === "string" ? current : "";
+  }
+  return false;
+}
+
+function classifyAppTabFailure(cause: unknown): "space" | "download" | "general" {
+  const meta = readAppTabStepMeta(cause);
+  const nodes = collectCauseChain(cause);
+  const codes: string[] = [];
+  let isLocal = meta?.step === "start";
+  for (const node of nodes) {
+    if (node.code) codes.push(node.code);
+    for (const npmCode of extractNpmStderrCodes(node.stderr)) codes.push(npmCode);
+    if (isLoopbackNode(node)) isLocal = true;
+  }
+  for (const npmCode of extractNpmStderrCodes(meta?.stderr)) codes.push(npmCode);
+
+  // Classify by error code first across the entire cause chain.
+  if (codes.some((code) => code === "ENOSPC" || code === "EDQUOT")) return "space";
+  if (codes.length > 0) {
+    if (!isLocal && codes.some((code) => DOWNLOAD_CODES.has(code))) return "download";
+    return "general";
+  }
+
+  // Only inspect message text when no error code is present in the chain.
+  for (const node of nodes) {
     if (
-      code === "ENOSPC" ||
-      code === "EDQUOT" ||
-      /\bfree \d+\s*(?:mb|gb)\b|not enough (?:free )?space|no space left|disk is (?:almost )?full/i.test(
-        msg,
+      /\bfree \d+\s*(?:mb|gb)\b|not enough (?:free )?space|no space left|disk is (?:almost )?full|free up (?:some )?disk space/i.test(
+        node.message,
       )
     ) {
       return "space";
     }
-    const loopback = /127\.0\.0\.1|localhost|\[::1\]/i.test(msg);
-    if (
-      !loopback &&
-      ((code && DOWNLOAD_CODES.has(code)) ||
-        /could not download|tool checksum did not match|tool download is too large|fetch failed|failed to fetch/i.test(
-          msg,
-        ))
-    ) {
-      download = true;
-    }
-    current =
-      typeof current === "object" && "cause" in current
-        ? (current as { cause?: unknown }).cause
-        : undefined;
   }
-  return download ? "download" : "general";
+  if (!isLocal) {
+    for (const node of nodes) {
+      if (
+        /could not download|tool checksum did not match|tool download is too large|fetch failed|failed to fetch/i.test(
+          node.message,
+        )
+      ) {
+        return "download";
+      }
+    }
+  }
+  return "general";
+}
+
+function isCancelledOpen(session: TabSession, cause: unknown): boolean {
+  if (session.controller.signal.aborted || session.owner.isDestroyed()) return true;
+  const nodes = collectCauseChain(cause);
+  if (nodes.some((node) => node.name === "TimeoutError")) return false;
+  return nodes.some((node) => node.name === "AbortError" || node.code === "ERR_ABORTED");
 }
 
 function appTabDisplayName(app: TabApp): string {
@@ -423,23 +593,41 @@ export function createAppTab(app: TabApp) {
         if (current.owner !== owner) throw new Error("App is open in another window.");
         return current.ready;
       }
+      const controller = new AbortController();
       const session: TabSession = {
         owner,
-        controller: new AbortController(),
-        ready: closing.then(() => launch(session, recovery)),
+        controller,
+        ready: Promise.resolve({ version: "" }),
       };
+      // Wrap errors on the shared ready promise so a second opener receives the same clean message
+      // instead of the raw error, and cancelled starts are not logged as failures.
+      const launched = closing.then(() => launch(session, recovery));
+      session.ready = launched.catch(async (cause) => {
+        const cancelled = isCancelledOpen(session, cause);
+        if (current === session) {
+          current = undefined;
+          session.controller.abort();
+          session.owner.removeListener("destroyed", ownerGone);
+          session.owner.removeListener("render-process-gone", ownerGone);
+          session.owner.removeListener("did-navigate", ownerGone);
+          session.tab?.detach();
+          const contents = session.tab?.view.webContents;
+          if (contents && !contents.isDestroyed()) contents.close();
+          const stopping = Promise.resolve().then(() => session.server?.stop());
+          closing = stopping;
+          await stopping;
+        }
+        if (!cancelled) {
+          // oxlint-disable-next-line effecttsgo/global-console -- Electron main process diagnostic log outside Effect runtime.
+          console.error(formatAppTabFailureLog(app.id, cause));
+        }
+        throw new Error(appTabFailureMessage(app, cause), { cause });
+      });
       current = session;
       owner.once("destroyed", ownerGone);
       owner.once("render-process-gone", ownerGone);
       owner.once("did-navigate", ownerGone);
-      try {
-        return await session.ready;
-      } catch (cause) {
-        if (current === session) await close();
-        // oxlint-disable-next-line effecttsgo/global-console -- Electron main process diagnostic log outside Effect runtime.
-        console.error(formatAppTabFailureLog(app.id, cause));
-        throw new Error(appTabFailureMessage(app, cause), { cause });
-      }
+      return session.ready;
     },
     bounds(owner: Electron.WebContents, rect: Electron.Rectangle | null) {
       if (!current || current.owner !== owner) {

@@ -257,16 +257,24 @@ it("only forwards code drafts from the visible, loaded tab to its current owner"
   expect(draft?.("stale", "inline")).toBe(false);
 });
 
-it("logs the real step, sanitized cause, and bounded stderr locally while keeping the renderer message clean", async () => {
+it("builds failure logs only from safe structured fields and filtered stderr without leaking names or tokens", async () => {
   const { owner } = fixture();
   const rootCause = Object.assign(
     new Error(
-      "sandbox-exec failed at /Users/alice/Library/Application Support/studio https://user:pw@example.com/dl?token=secret123 Bearer eyJsecret",
+      'open secret-quarterly-plan.docx failed with "tok_quoted_999" at https://user:pw@registry.npmjs.org/v1/secret-path-token-777/pkg.tgz?token=secret123 Bearer eyJsecret',
     ),
-    { code: "EACCES", stdout: "private document content that must never be logged" },
+    {
+      code: "EACCES",
+      statusCode: 403,
+      stdout: "private document content that must never be logged",
+    },
   );
-  const stderr =
-    "sandbox-exec: /Users/alice/project denied cookie=topsecret123 " + "x".repeat(1200);
+  const stderr = [
+    'confidential memo line about secret-quarterly-plan.docx and "tok_quoted_999"',
+    'sandbox-exec: deny(1) file-read-data /Users/alice/Documents/secret-quarterly-plan.docx "tok_quoted_999"',
+    "dyld[99]: Library not loaded: @rpath/libsecret.dylib",
+    "cookie=topsecret123 " + "x".repeat(1200),
+  ].join("\n");
   const tagged = appTabStepError("start", rootCause, stderr);
   const app = createAppTab({
     id: "hyperframes",
@@ -285,28 +293,76 @@ it("logs the real step, sanitized cause, and bounded stderr locally while keepin
   expect(caught).toBeInstanceOf(Error);
   const err = caught as Error;
   expect(err.message).toBe("Could not start HyperFrames. Check your connection and try again.");
-  expect(err.message).not.toContain("sandbox-exec");
-  expect(err.message).not.toContain("secret123");
+  expect(err.message).not.toContain("secret-quarterly-plan");
+  expect(err.message).not.toContain("tok_quoted_999");
   expect(err.cause).toBe(tagged);
   expect(errorLog).toHaveBeenCalledOnce();
   const logged = String(errorLog.mock.calls[0]?.[0] ?? "");
   expect(logged).toContain("[app-tab] hyperframes open failed (step: start):");
-  expect(logged).toContain("EACCES:");
-  expect(logged).toContain("~/Library/Application Support/studio");
-  expect(logged).toContain("https://example.com/dl");
-  expect(logged).toContain("Bearer [redacted]");
-  expect(logged).toContain("cookie=[redacted]");
-  expect(logged).toContain("| stderr:");
+  expect(logged).toContain("code=EACCES");
+  expect(logged).toContain("http=403");
+  expect(logged).toContain("host=registry.npmjs.org");
+  expect(logged).toContain('| stderr: sandbox-exec: deny(1) file-read-data <path> "[redacted]"');
+  expect(logged).toContain("dyld[99]: Library not loaded: <path>");
+  expect(logged).not.toContain("secret-quarterly-plan");
+  expect(logged).not.toContain("tok_quoted_999");
+  expect(logged).not.toContain("secret-path-token-777");
+  expect(logged).not.toContain("confidential memo");
   expect(logged).not.toContain("/Users/alice");
   expect(logged).not.toContain("user:pw");
   expect(logged).not.toContain("secret123");
   expect(logged).not.toContain("eyJsecret");
   expect(logged).not.toContain("topsecret123");
   expect(logged).not.toContain("private document content");
-  expect(logged.length).toBeLessThan(1200);
+  expect(logged.length).toBeLessThan(900);
+
+  const unrecognized = formatAppTabFailureLog(
+    "hyperframes",
+    appTabStepError(
+      "node",
+      new Error("unexpected free text secret-quarterly-plan.docx"),
+      "some arbitrary crash text",
+    ),
+  );
+  expect(unrecognized).toBe(
+    "[app-tab] hyperframes open failed (step: node): unrecognized error | stderr: unrecognized output, 25 bytes",
+  );
 });
 
-it("reports plain free-space and failed-download messages instead of generic connection text", async () => {
+it("reads execFile stderr on npm failures, scrubs URL paths, and classifies registry errors as download failures", async () => {
+  const { owner } = fixture();
+  const npmErr = Object.assign(new Error("Command failed: npm ci"), {
+    code: 1,
+    stderr: [
+      "npm ERR! code E403",
+      "npm ERR! 403 Forbidden - GET https://registry.npmjs.org/v1/tok_npm_path_777/hyperframes.tgz",
+      'npm ERR! detail "tok_quoted_npm_888" secret-npm-file.docx',
+    ].join("\n"),
+  });
+  const app = createAppTab({
+    id: "hyperframes",
+    start: async () => {
+      throw appTabStepError("npm", npmErr);
+    },
+    remove: async () => {},
+  });
+  using errorLog = vi.spyOn(console, "error").mockImplementation(() => {});
+  await expect(app.open(owner)).rejects.toThrow(
+    "Could not download HyperFrames. Check your connection and try again.",
+  );
+  expect(errorLog).toHaveBeenCalledOnce();
+  const logged = String(errorLog.mock.calls[0]?.[0] ?? "");
+  expect(logged).toContain("[app-tab] hyperframes open failed (step: npm):");
+  expect(logged).toContain("code=E403");
+  expect(logged).toContain("exit=1");
+  expect(logged).toContain("host=registry.npmjs.org");
+  expect(logged).toContain("npm ERR! code E403");
+  expect(logged).not.toContain("tok_npm_path_777");
+  expect(logged).not.toContain("tok_quoted_npm_888");
+  expect(logged).not.toContain("secret-npm-file");
+});
+
+it("reports plain free-space and failed-download messages and walks inner loopback causes", async () => {
   const { owner } = fixture();
   using _errorLog = vi.spyOn(console, "error").mockImplementation(() => {});
 
@@ -346,18 +402,103 @@ it("reports plain free-space and failed-download messages instead of generic con
     "Could not download HyperFrames. Check your connection and try again.",
   );
 
-  const loopbackApp = createAppTab({
-    id: "hyperframes",
+  // Outer "fetch failed" with loopback address only in inner cause must NOT classify as download.
+  const innerLoopback = Object.assign(new Error("connect ECONNREFUSED 127.0.0.1:53782"), {
+    code: "ECONNREFUSED",
+    address: "127.0.0.1",
+    port: 53782,
+  });
+  const namedLocalApp = createAppTab({
+    id: "code-server",
+    name: "VS Code (OSS)",
     start: async () => {
-      throw appTabStepError("start", new Error("fetch failed http://127.0.0.1:51234/api/projects"));
+      throw new TypeError("fetch failed", { cause: innerLoopback });
     },
     remove: async () => {},
   });
-  await expect(loopbackApp.open(owner)).rejects.toThrow(
-    "Could not start HyperFrames. Check your connection and try again.",
+  await expect(namedLocalApp.open(owner)).rejects.toThrow(
+    "Could not start VS Code (OSS). Try again.",
   );
 
-  expect(formatAppTabFailureLog("hyperframes", appTabStepError("node", new Error("bad tar")))).toBe(
-    "[app-tab] hyperframes open failed (step: node): bad tar",
+  const loopbackStartApp = createAppTab({
+    id: "hyperframes",
+    start: async () => {
+      throw appTabStepError("start", new TypeError("fetch failed", { cause: innerLoopback }));
+    },
+    remove: async () => {},
+  });
+  await expect(loopbackStartApp.open(owner)).rejects.toThrow(
+    "Could not start HyperFrames. Check your connection and try again.",
   );
+});
+
+it("gives a second concurrent opener the clean error message and logs once", async () => {
+  const { owner } = fixture();
+  const pending = Promise.withResolvers<never>();
+  const app = createAppTab({
+    id: "hyperframes",
+    start: () => pending.promise,
+    remove: async () => {},
+  });
+  using errorLog = vi.spyOn(console, "error").mockImplementation(() => {});
+  const first = app.open(owner);
+  const second = app.open(owner);
+  pending.reject(
+    appTabStepError(
+      "start",
+      new Error("raw internal error /Users/alice/secret-quarterly-plan.docx"),
+    ),
+  );
+  const [r1, r2] = await Promise.allSettled([first, second]);
+  expect(r1.status).toBe("rejected");
+  expect(r2.status).toBe("rejected");
+  expect((r1 as PromiseRejectedResult).reason.message).toBe(
+    "Could not start HyperFrames. Check your connection and try again.",
+  );
+  expect((r2 as PromiseRejectedResult).reason.message).toBe(
+    "Could not start HyperFrames. Check your connection and try again.",
+  );
+  expect(errorLog).toHaveBeenCalledOnce();
+});
+
+it("does not log cancelled starts as failures while still logging timeouts", async () => {
+  const { owner, contents, ready } = fixture();
+  const started = Promise.withResolvers<AbortSignal>();
+  const cancelledApp = createAppTab({
+    id: "hyperframes",
+    start: (signal) => {
+      started.resolve(signal);
+      return new Promise((_, reject) => {
+        signal.addEventListener("abort", () => reject(signal.reason), { once: true });
+      });
+    },
+    remove: async () => {},
+  });
+  using errorLog = vi.spyOn(console, "error").mockImplementation(() => {});
+  const opening = cancelledApp.open(owner);
+  await started.promise;
+  await cancelledApp.close();
+  await expect(opening).rejects.toThrow("Could not start HyperFrames");
+  expect(errorLog).not.toHaveBeenCalled();
+
+  const { app: abortedNavApp, owner: navOwner, contents: navContents, ready: navReady } = fixture();
+  navContents.loadURL.mockRejectedValueOnce(
+    Object.assign(new Error("aborted"), { code: "ERR_ABORTED" }),
+  );
+  navReady.resolve();
+  await expect(abortedNavApp.open(navOwner)).rejects.toThrow("Could not start OpenCode");
+  expect(errorLog).not.toHaveBeenCalled();
+
+  const timedOutApp = createAppTab({
+    id: "hyperframes",
+    start: async () => {
+      throw appTabStepError("start", new DOMException("The operation timed out.", "TimeoutError"));
+    },
+    remove: async () => {},
+  });
+  await expect(timedOutApp.open(owner)).rejects.toThrow("Could not start HyperFrames");
+  expect(errorLog).toHaveBeenCalledOnce();
+  expect(String(errorLog.mock.calls[0]?.[0] ?? "")).toContain("reason=TimeoutError");
+  void contents;
+  void ready;
 });
