@@ -441,13 +441,12 @@ it("delivers exactly one copy, cut or paste on canvas across same-task, delayed 
         editor.window.dispatchEvent(keyEvent("V", "KeyV", { shiftKey: true }));
         await deliver(paste({ "text/plain": "<svg/>" }));
 
-        // External text on plain Cmd+V: browser paste within 250 ms fallback; past 250 ms or
-        // never comes, fallback keydown fires once and any late paste is dropped (still 1).
+        // External text on plain Cmd+V: browser paste arrives cleanly across 0, 5, 50 and 400 ms;
+        // only when no paste event ever comes does the 1 s fallback resend keydown once.
         editor.window.dispatchEvent(keyEvent("v", "KeyV"));
         await deliver(paste({ "text/plain": "<svg/>" }));
 
-        const externalOutcome =
-          delay === "never" || delay >= 250 ? "key:v:plain:false" : "paste:<svg/>";
+        const externalOutcome = delay === "never" ? "key:v:plain:false" : "paste:<svg/>";
         expect(seen).toEqual([
           "key:c:plain:false",
           "key:v:plain:false",
@@ -622,8 +621,7 @@ it("clears last-copied state after a picture or non-plain-text write so outside 
 it("keeps outside text on plain Cmd+V after an eventless Cmd+Shift+V", async () => {
   await withFakeTimers(async () => {
     for (const id of ["effectcraft", "filmcraft"]) {
-      // Case 1: Cmd+Shift+V fires its 250 ms fallback first, then plain Cmd+V pastes outside text
-      // while the first entry is still within its 1 s late-event cap.
+      // Case 1: Cmd+Shift+V fires its 1 s fallback first, then plain Cmd+V pastes outside text.
       const afterFallback = open(id);
       const seenAfter: string[] = [];
       afterFallback.window.addEventListener("keydown", (event) => {
@@ -636,7 +634,7 @@ it("keeps outside text on plain Cmd+V after an eventless Cmd+Shift+V", async () 
         ),
       );
       afterFallback.window.dispatchEvent(keyEvent("V", "KeyV", { shiftKey: true }));
-      await vi.advanceTimersByTimeAsync(250);
+      await vi.advanceTimersByTimeAsync(1000);
       expect(seenAfter).toEqual(["key:V:shift"]);
       afterFallback.window.dispatchEvent(keyEvent("v", "KeyV"));
       await vi.advanceTimersByTimeAsync(20);
@@ -645,8 +643,8 @@ it("keeps outside text on plain Cmd+V after an eventless Cmd+Shift+V", async () 
       expect(seenAfter).toEqual(["key:V:shift", "paste:<svg/>"]);
 
       // Case 2: Cmd+Shift+V without a browser event, immediately followed by plain Cmd+V with
-      // outside text before the 250 ms fallback fires. Outside text is kept, and Shift+V still
-      // delivers via fallback.
+      // outside text before the 1 s fallback fires. Outside text is kept, and Shift+V still
+      // delivers via fallback at 1 s.
       const beforeFallback = open(id);
       const seenBefore: string[] = [];
       beforeFallback.window.addEventListener("keydown", (event) => {
@@ -664,6 +662,35 @@ it("keeps outside text on plain Cmd+V after an eventless Cmd+Shift+V", async () 
       beforeFallback.window.dispatchEvent(paste({ "text/plain": "<svg/>" }));
       await vi.advanceTimersByTimeAsync(1100);
       expect(seenBefore).toEqual(["paste:<svg/>", "key:V:shift"]);
+    }
+  });
+});
+
+it("pairs staggered Cmd+V presses (0 and 200 ms) with delayed pastes (300 and 320 ms) in order", async () => {
+  await withFakeTimers(async () => {
+    for (const id of ["effectcraft", "filmcraft"]) {
+      const editor = open(id);
+      const seen: string[] = [];
+      editor.window.addEventListener("keydown", (event) =>
+        seen.push(`key:${(event as KeyboardEvent).key}`),
+      );
+      editor.window.addEventListener("paste", (event) =>
+        seen.push(
+          `paste:${(event as ReturnType<typeof paste>).clipboardData.getData("text/plain")}`,
+        ),
+      );
+
+      // Press 1 at 0 ms, Press 2 at 200 ms, paste A at 300 ms, paste B at 320 ms.
+      editor.window.dispatchEvent(keyEvent("v", "KeyV"));
+      await vi.advanceTimersByTimeAsync(200);
+      editor.window.dispatchEvent(keyEvent("v", "KeyV"));
+      await vi.advanceTimersByTimeAsync(100);
+      editor.window.dispatchEvent(paste({ "text/plain": "A" }));
+      await vi.advanceTimersByTimeAsync(20);
+      editor.window.dispatchEvent(paste({ "text/plain": "B" }));
+      await vi.advanceTimersByTimeAsync(1100);
+
+      expect(seen).toEqual(["paste:A", "paste:B"]);
     }
   });
 });
@@ -705,6 +732,16 @@ it("delivers exactly one event when focus changes between keydown and clipboard 
         editor.window.dispatchEvent(paste({ "text/plain": `${id}: 1 item` }));
         await vi.advanceTimersByTimeAsync(1100);
 
+        // Round-trip focus: CANVAS at keydown(V) -> INPUT -> back to CANVAS before paste -> 1 key.
+        editor.setActiveElement(canvas);
+        editor.window.dispatchEvent(keyEvent("v", "KeyV"));
+        editor.setActiveElement(input);
+        if (delay > 0) await vi.advanceTimersByTimeAsync(Math.floor(delay / 2));
+        editor.setActiveElement(canvas);
+        if (delay > 0) await vi.advanceTimersByTimeAsync(delay - Math.floor(delay / 2));
+        editor.window.dispatchEvent(paste({ "text/plain": `${id}: 1 item` }));
+        await vi.advanceTimersByTimeAsync(1100);
+
         // Focus moves CANVAS -> INPUT between keydown(C) and copy -> paired copy is still dropped.
         editor.setActiveElement(canvas);
         editor.window.dispatchEvent(keyEvent("c", "KeyC"));
@@ -713,13 +750,18 @@ it("delivers exactly one event when focus changes between keydown and clipboard 
         editor.window.dispatchEvent(clipboardEvent("copy"));
         await vi.advanceTimersByTimeAsync(1100);
 
-        expect(seen).toEqual(["key@canvas:v", `paste:${id}: 1 item`, "key@window:c"]);
+        expect(seen).toEqual([
+          "key@canvas:v",
+          `paste:${id}: 1 item`,
+          "key@window:v",
+          "key@window:c",
+        ]);
       }
     }
   });
 });
 
-it("delivers Cmd+V after the fallback delay when no paste event follows on canvas", async () => {
+it("delivers Cmd+V at 1 s when no paste event follows on canvas, and nothing in a field", async () => {
   await withFakeTimers(async () => {
     for (const id of ["effectcraft", "filmcraft"]) {
       const editor = open(id);
@@ -730,18 +772,23 @@ it("delivers Cmd+V after the fallback delay when no paste event follows on canva
       });
       editor.window.addEventListener("paste", () => seen.push("paste"));
       editor.window.dispatchEvent(keyEvent("v", "KeyV"));
-      await vi.advanceTimersByTimeAsync(200);
+      await vi.advanceTimersByTimeAsync(999);
       expect(seen).toEqual([]);
-      await vi.advanceTimersByTimeAsync(50);
+      await vi.advanceTimersByTimeAsync(1);
       expect(seen).toEqual(["key:v:plain"]);
-      // A late browser paste arriving at 400 ms (within the 1 s cap) is dropped, not double-pasted.
-      await vi.advanceTimersByTimeAsync(150);
-      editor.window.dispatchEvent(paste({ "text/plain": "late" }));
-      expect(seen).toEqual(["key:v:plain"]);
-      // After the 1 s cap, a menu paste passes straight through.
-      await vi.advanceTimersByTimeAsync(1000);
+      // After the 1 s cap, the entry is forgotten and a later menu paste passes straight through.
       editor.window.dispatchEvent(paste({ "text/plain": "menu" }));
       expect(seen).toEqual(["key:v:plain", "paste"]);
+
+      // Open text field: no fallback keydown is ever sent onto the canvas.
+      const fieldEditor = open(id, "copies", true, fakeElement("INPUT"));
+      const fieldKeys: string[] = [];
+      fieldEditor.window.addEventListener("keydown", (event) =>
+        fieldKeys.push((event as KeyboardEvent).key),
+      );
+      fieldEditor.window.dispatchEvent(keyEvent("v", "KeyV"));
+      await vi.advanceTimersByTimeAsync(1100);
+      expect(fieldKeys).toEqual([]);
     }
   });
 });
