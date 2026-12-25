@@ -7,6 +7,7 @@ import * as NodePath from "node:path";
 import * as NodeZlib from "node:zlib";
 import { expect, it, vi } from "vite-plus/test";
 import { presentonRequestGate, PRESENTON_FRAME_HEADER } from "./PosthogRequestGate.ts";
+import { editorKeysScript } from "./EditorKeysGuest.ts";
 import { createLauncherPackages } from "./LauncherPackages.ts";
 
 vi.mock("node:fs/promises", async (original) => ({
@@ -720,7 +721,7 @@ it("retains the previous verified release across clean upgrades, supports rollba
 
 it("keeps the working version intact when a new update is incompatible, conflicts during mod replay, or corrupts on disk", async () => {
   await using cache = await tempCache();
-  const v1 = zip({ "index.html": '<canvas id="photocraft_canvas"></canvas>v1' });
+  const v1 = zip({ "index.html": '<body><canvas id="photocraft_canvas"></canvas>v1</body>' });
   const incompatible = zip({ "index.html": "<div>renamed canvas</div>" });
   const conflicting = zip({ "index.html": '<canvas id="photocraft_canvas"></canvas>v2-conflict' });
   const app = { id: "photocraft", web: pin(v1, "0.24.5") };
@@ -744,7 +745,9 @@ it("keeps the working version intact when a new update is incompatible, conflict
     .mockResolvedValueOnce(new Response(conflicting));
   try {
     const first = await packages.ensure(app.id, "manual");
-    expect(await (await packages.serve(new Request(first.url))).text()).toContain("v1");
+    const page = await (await packages.serve(new Request(first.url))).text();
+    expect(page).toContain("v1");
+    expect(page).toContain(editorKeysScript("photocraft"));
 
     // 1. Incompatible archive is rejected before activation; v1 stays active.
     app.web = pin(incompatible, "0.24.6-bad");
