@@ -81,7 +81,7 @@ it.skipIf(!appId || !evidenceDir)(
     // 1. Install and open with no mods: the real UI answers and the gate refuses a bare request.
     const baseline = await open("open, no mods");
     expect(baseline.response.status).toBe(200);
-    expect(baseline.tags).toEqual([]);
+    expect(baseline.tags).toEqual(manifest!.pageFix ? ["app-fix.js"] : []);
     expect(baseline.unauthenticated).toBe(403);
 
     // 2. Each starter mod: on shows its asset on the next open, off removes it again.
@@ -92,7 +92,7 @@ it.skipIf(!appId || !evidenceDir)(
       expect(Object.values(on.assets).every((status) => status === 200)).toBe(true);
       await app.setMod(mod.id, false);
       const off = await open(`${mod.id} undone`);
-      expect(off.tags).toEqual([]);
+      expect(off.tags).toEqual(baseline.tags);
     }
 
     // 3. An edit written to the custom folder is observed, and removing it is undone cleanly.
@@ -105,7 +105,7 @@ it.skipIf(!appId || !evidenceDir)(
     await app.setMod("custom", true);
     expect((await open("custom edit on")).tags).toContain("custom.css");
     await NodeFSP.rm(custom, { recursive: true, force: true });
-    expect((await open("custom edit removed")).tags).toEqual([]);
+    expect((await open("custom edit removed")).tags).toEqual(baseline.tags);
 
     // 4. The data stays inside the temporary profile.
     const profile = await NodeFSP.readdir(NodePath.join(base, "profile"));
