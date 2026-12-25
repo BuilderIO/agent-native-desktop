@@ -362,7 +362,7 @@ it("leaves a replacement session open if the tab was reopened while a close dial
   await tab.close();
   await tab.open(owner);
   expect(tab.sessionToken()).not.toBe(firstToken);
-  expect(await tab.close({ expectedSession: firstToken })).toBe(false);
+  expect(await tab.close({ expectedSession: firstToken! })).toBe(false);
   expect(views[1]!.close).not.toHaveBeenCalled();
 
   await tab.close();

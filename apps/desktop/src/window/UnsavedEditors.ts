@@ -105,9 +105,19 @@ const watched = new Set<BrowserWindow>();
 const views = new Map<WebContents, { window: BrowserWindow; title: string }>();
 const lastInputAt = new WeakMap<BrowserWindow, number>();
 const focusedGuests = new WeakMap<BrowserWindow, WebContents>();
+interface ConfirmKey {
+  readonly kind: "views" | "windows";
+  readonly action: "quit" | "close" | "restart" | "reload";
+  readonly targets: ReadonlySet<object>;
+}
+
+interface PendingConfirm {
+  readonly key: ConfirmKey;
+  promise: Promise<boolean>;
+}
+
 let deps: UnsavedEditorsDeps | undefined;
-let confirmingCount = 0;
-let activeConfirm: Promise<boolean> | null = null;
+const pendingConfirms: PendingConfirm[] = [];
 
 function currentTime() {
   return deps?.now?.() ?? Date.now();
@@ -184,7 +194,7 @@ export function noteFocusedGuest(window: BrowserWindow, contents: WebContents) {
 
 /** True while Desktop is settling saves or confirming unsaved work before quit/close/reload. */
 export function isConfirmingUnsavedEditors(): boolean {
-  return confirmingCount > 0;
+  return pendingConfirms.length > 0;
 }
 
 /** Test seam: replaces the native dialog, saving hint sink, or clock. */
@@ -528,18 +538,24 @@ async function runConfirmCloseUnsavedViews(
 }
 
 /**
- * Checks one or more isolated app views via beforeunload before closing or reloading them.
- * Runs at most one confirmation at a time app-wide; an overlapping request joins the active one.
+ * Checks isolated app views via beforeunload before closing or reloading them.
+ * Same-question calls join; different questions wait and run a fresh check.
  */
 export function confirmCloseUnsavedViews(
   window: BrowserWindow,
   targets: readonly UnsavedViewTarget[],
   action: "close" | "reload" = "close",
 ): Promise<boolean> {
-  if (activeConfirm) return activeConfirm;
   const live = targets.filter(({ contents }) => !contents.isDestroyed?.());
   if (live.length === 0 || window.isDestroyed?.()) return Promise.resolve(true);
-  return runExclusiveConfirm(() => runConfirmCloseUnsavedViews(window, live, action));
+  return enqueueConfirm(
+    { kind: "views", action, targets: new Set(live.map(({ contents }) => contents)) },
+    () => {
+      const remaining = live.filter(({ contents }) => !contents.isDestroyed?.());
+      if (remaining.length === 0 || window.isDestroyed?.()) return Promise.resolve(true);
+      return runConfirmCloseUnsavedViews(window, remaining, action);
+    },
+  );
 }
 
 /**
@@ -566,13 +582,37 @@ export async function checkUnsavedView(contents: WebContents): Promise<boolean> 
   return !contents.isDestroyed?.();
 }
 
-function runExclusiveConfirm(run: () => Promise<boolean>): Promise<boolean> {
-  confirmingCount += 1;
+function sameConfirmKey(a: ConfirmKey, b: ConfirmKey): boolean {
+  if (a.kind !== b.kind || a.action !== b.action || a.targets.size !== b.targets.size) return false;
+  for (const target of a.targets) {
+    if (!b.targets.has(target)) return false;
+  }
+  return true;
+}
+
+function enqueueConfirm(key: ConfirmKey, run: () => Promise<boolean>): Promise<boolean> {
+  const existing = pendingConfirms.find((entry) => sameConfirmKey(entry.key, key));
+  if (existing) return existing.promise;
+  const previous = pendingConfirms.at(-1)?.promise;
+  const start = previous
+    ? async () => {
+        let previousConfirmed = true;
+        try {
+          previousConfirmed = await previous;
+        } catch {
+          previousConfirmed = false;
+        }
+        // Cancel on the open dialog also drops a waiting quit/restart without popping a second one.
+        if (!previousConfirmed && (key.action === "quit" || key.action === "restart")) return false;
+        return run();
+      }
+    : run;
+  const entry: PendingConfirm = { key, promise: Promise.resolve(false) };
   const finish = () => {
-    confirmingCount = Math.max(0, confirmingCount - 1);
-    if (activeConfirm === task) activeConfirm = null;
+    const index = pendingConfirms.indexOf(entry);
+    if (index >= 0) pendingConfirms.splice(index, 1);
   };
-  const task = run().then(
+  const task = start().then(
     (result) => {
       finish();
       return result;
@@ -582,7 +622,8 @@ function runExclusiveConfirm(run: () => Promise<boolean>): Promise<boolean> {
       throw error;
     },
   );
-  activeConfirm = task;
+  entry.promise = task;
+  pendingConfirms.push(entry);
   return task;
 }
 
@@ -591,8 +632,11 @@ export function confirmDiscardUnsavedEditors(
   windows: readonly BrowserWindow[],
   action: "quit" | "close" | "restart" | "reload",
 ): Promise<boolean> {
-  if (activeConfirm) return activeConfirm;
-  return runExclusiveConfirm(() => runConfirmDiscardUnsavedEditors(windows, action));
+  const live = windows.filter((window) => !window.isDestroyed?.());
+  if (live.length === 0) return Promise.resolve(true);
+  return enqueueConfirm({ kind: "windows", action, targets: new Set(live) }, () =>
+    runConfirmDiscardUnsavedEditors(live, action),
+  );
 }
 
 export function hasWatchedEditorWindows(): boolean {
@@ -603,7 +647,6 @@ export function hasWatchedEditorWindows(): boolean {
 export function confirmUnsavedEditorsQuit(
   action: "quit" | "restart" = "quit",
 ): Promise<boolean> | null {
-  if (activeConfirm) return activeConfirm;
   const windows = [...watched].filter((window) => !window.isDestroyed());
   return windows.length ? confirmDiscardUnsavedEditors(windows, action) : null;
 }

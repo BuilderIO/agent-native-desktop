@@ -52,6 +52,7 @@ function host({ app, mod, name }: { app: string; mod: string; name: string }) {
   source.mockImplementation(async ({ action, id, enabled: on }) => {
     if (action === "catalog") return { mods: [], editorPatches: [] };
     if (action === "reviewedList") return { reviewedStatus: { items: [], busy: false } };
+    if (action === "close") return { closed: true };
     if (id !== app) return {};
     if (action === "localWebRemove" || action === "nativeExternalRemove") {
       installed = false;

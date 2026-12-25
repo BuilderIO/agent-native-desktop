@@ -3234,10 +3234,7 @@ export async function removeEditor(app: ArtcraftApp, verify?: () => Promise<bool
     window.dispatchEvent(new Event("launcher-mods-changed"));
     if (sourceEditor) {
       if (isAppTab(app.id)) {
-        if (liveTab(app.id) && !(await closeAppTab(app.id, { force: true }))) {
-          patch({ busy: null });
-          return false;
-        }
+        if (liveTab(app.id)) await closeAppTab(app.id, { force: true });
       } else closeEditor(app.id);
     }
     if (receipt) trackAppRemoved(app.id);

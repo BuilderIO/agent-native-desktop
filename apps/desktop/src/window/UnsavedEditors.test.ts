@@ -81,7 +81,7 @@ const choose = (response: number) => {
   setUnsavedEditorsDeps({ showMessageBox });
   return showMessageBox;
 };
-const asked = (box: ReturnType<typeof choose>) => box.mock.calls[0]![1];
+const asked = (box: ReturnType<typeof choose>, index = 0) => box.mock.calls[index]![1];
 
 it.each(["reload", "close", "restart", "quit"] as const)(
   "keeps unsaved chat images on cancel and checks again before %s",
@@ -887,29 +887,101 @@ describe("isolated view unload across quit, tab close, reload, and automatic upd
     expect(box).not.toHaveBeenCalled();
   });
 
-  it("runs at most one confirmation dialog app-wide and joins overlapping requests", async () => {
-    const window = host([]);
-    const firstView = makeView("veto");
-    const secondView = makeView("veto");
-    const pendingDialog = Promise.withResolvers<{ response: number; checkboxChecked: boolean }>();
-    const showMessageBox = vi.fn(() => pendingDialog.promise);
+  it("never inherits Discard from tab A's close dialog for a waiting quit with dirty editor B", async () => {
+    const window = host([{ id: "vectorcraft", title: "VectorCraft", unsaved: "true" }]);
+    const viewA = makeView("veto");
+    const dialogs: Array<PromiseWithResolvers<{ response: number; checkboxChecked: boolean }>> = [];
+    const showMessageBox = vi.fn((_window: BrowserWindow, _options: MessageBoxOptions) => {
+      const resolver = Promise.withResolvers<{ response: number; checkboxChecked: boolean }>();
+      dialogs.push(resolver);
+      return resolver.promise;
+    });
     setUnsavedEditorsDeps({ showMessageBox });
 
-    const first = confirmCloseUnsavedViews(
+    const closeA = confirmCloseUnsavedViews(
       window as unknown as BrowserWindow,
-      [{ contents: firstView.contents, title: "Pireel" }],
+      [{ contents: viewA.contents, title: "Pireel" }],
       "close",
     );
-    const second = confirmCloseUnsavedViews(
+    const quit = confirmDiscardUnsavedEditors([window as unknown as BrowserWindow], "quit");
+
+    await vi.waitFor(() => expect(showMessageBox).toHaveBeenCalledTimes(1));
+    expect(asked(showMessageBox, 0).detail).toContain("Pireel");
+
+    // Discard on A must NOT let quit bypass VectorCraft (editor B).
+    dialogs[0]!.resolve({ response: 1, checkboxChecked: false });
+    expect(await closeA).toBe(true);
+
+    await vi.waitFor(() => expect(showMessageBox).toHaveBeenCalledTimes(2));
+    expect(asked(showMessageBox, 1)).toMatchObject({
+      message: "Quit with unsaved changes?",
+      detail: expect.stringContaining("VectorCraft"),
+    });
+    dialogs[1]!.resolve({ response: 0, checkboxChecked: false });
+    expect(await quit).toBe(false);
+
+    // Cancel on A's close dialog drops a waiting quit without popping a second dialog.
+    const closeA2 = confirmCloseUnsavedViews(
       window as unknown as BrowserWindow,
-      [{ contents: secondView.contents, title: "Graphviz Online" }],
+      [{ contents: viewA.contents, title: "Pireel" }],
       "close",
     );
-    const third = confirmDiscardUnsavedEditors([window as unknown as BrowserWindow], "quit");
+    const quit2 = confirmDiscardUnsavedEditors([window as unknown as BrowserWindow], "quit");
+    await vi.waitFor(() => expect(showMessageBox).toHaveBeenCalledTimes(3));
+    dialogs[2]!.resolve({ response: 0, checkboxChecked: false });
+    expect(await Promise.all([closeA2, quit2])).toEqual([false, false]);
+    expect(showMessageBox).toHaveBeenCalledTimes(3);
+  });
+
+  it("queues a different tab's close question behind tab A and asks about tab B fresh", async () => {
+    const window = host([]);
+    const viewA = makeView("veto");
+    const viewB = makeView("veto");
+    const dialogs: Array<PromiseWithResolvers<{ response: number; checkboxChecked: boolean }>> = [];
+    const showMessageBox = vi.fn((_window: BrowserWindow, _options: MessageBoxOptions) => {
+      const resolver = Promise.withResolvers<{ response: number; checkboxChecked: boolean }>();
+      dialogs.push(resolver);
+      return resolver.promise;
+    });
+    setUnsavedEditorsDeps({ showMessageBox });
+
+    const closeA = confirmCloseUnsavedViews(
+      window as unknown as BrowserWindow,
+      [{ contents: viewA.contents, title: "Pireel" }],
+      "close",
+    );
+    const closeB = confirmCloseUnsavedViews(
+      window as unknown as BrowserWindow,
+      [{ contents: viewB.contents, title: "Graphviz Online" }],
+      "close",
+    );
+
+    await vi.waitFor(() => expect(showMessageBox).toHaveBeenCalledTimes(1));
+    expect(asked(showMessageBox, 0).detail).toContain("Pireel");
+
+    dialogs[0]!.resolve({ response: 1, checkboxChecked: false });
+    expect(await closeA).toBe(true);
+
+    await vi.waitFor(() => expect(showMessageBox).toHaveBeenCalledTimes(2));
+    expect(asked(showMessageBox, 1).detail).toContain("Graphviz Online");
+    dialogs[1]!.resolve({ response: 0, checkboxChecked: false });
+    expect(await closeB).toBe(false);
+  });
+
+  it("joins duplicate Cmd+Q requests into a single dialog", async () => {
+    const window = host([{ id: "vectorcraft", title: "VectorCraft", unsaved: "true" }]);
+    const pendingDialog = Promise.withResolvers<{ response: number; checkboxChecked: boolean }>();
+    const showMessageBox = vi.fn(
+      (_window: BrowserWindow, _options: MessageBoxOptions) => pendingDialog.promise,
+    );
+    setUnsavedEditorsDeps({ showMessageBox });
+
+    const first = confirmDiscardUnsavedEditors([window as unknown as BrowserWindow], "quit");
+    const second = confirmDiscardUnsavedEditors([window as unknown as BrowserWindow], "quit");
 
     await vi.waitFor(() => expect(showMessageBox).toHaveBeenCalledOnce());
     pendingDialog.resolve({ response: 0, checkboxChecked: false });
-    expect(await Promise.all([first, second, third])).toEqual([false, false, false]);
+    expect(await Promise.all([first, second])).toEqual([false, false]);
     expect(showMessageBox).toHaveBeenCalledOnce();
   });
 });

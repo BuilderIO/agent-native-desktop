@@ -230,6 +230,7 @@ it.each([
     let opens = 0;
     const bounds: (DOMRectReadOnly | null)[] = [];
     source.mockImplementation(async ({ id, action, rect }) => {
+      if (action === "close") return { closed: true };
       if (id === appId && action === "open") {
         opens++;
         return gate.promise;
@@ -632,6 +633,7 @@ it.each([
         ? sourcePackages["excalidraw-code"]
         : sourcePackages["super-productivity-freshstart"];
     source.mockImplementation(async ({ id, action }) => {
+      if (action === "close") return { closed: true };
       if (id === appId && action === "open") {
         if (!connection.ready) throw new Error("Setup failed");
         await hold?.promise;
@@ -763,6 +765,7 @@ it.each(["select", "finish", "dismiss"])(
     expect(await removeEditor(app)).toBe(true);
     selectLauncherPage("store");
     source.mockReset().mockImplementation(async ({ action, ids }) => {
+      if (action === "close") return { closed: true };
       if (action === "editorStock") {
         await stock.promise;
         return { version: spec.version, editionUrl: "t3code://excalidraw.artcraft.invalid/" };
@@ -935,6 +938,7 @@ it.each([true, false])(
     const installed: string[] = [];
     const ids = ["check-anchors", "check-overlaps"];
     source.mockReset().mockImplementation(async ({ action, id, modId }) => {
+      if (action === "close") return { closed: true };
       if (id === app.id && action === "open") {
         await gate.promise;
         return { version: "1" };
@@ -1084,6 +1088,7 @@ it("keeps a dirty open editor and its in-tab mods through three quick Gets, resi
     summary: "",
   };
   source.mockReset().mockImplementation(async ({ action, ids: chosen }) => {
+    if (action === "close") return { closed: true };
     if (action === "reviewedInstall") {
       await gate.promise;
       applied.push(...chosen);
@@ -1208,6 +1213,7 @@ it.each([
     let pending = false;
     let reloads = 0;
     source.mockReset().mockImplementation(async ({ action, id: target }) => {
+      if (action === "close") return { closed: true };
       if (id === target && action === "nativeExternalInstall") {
         started.resolve();
         await setup.promise;

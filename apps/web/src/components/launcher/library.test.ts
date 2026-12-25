@@ -1075,7 +1075,9 @@ it("offers Code OSS Get on supported Macs and cancels open cleanly when the proj
 it("lists Open WebUI as an installable local web app through the shared runner", async () => {
   setup();
   const { isLocalWebEditable } = await import("@t3tools/shared/localWebApps");
-  const source = vi.fn(async () => ({ version: "0.14.0" }));
+  const source = vi.fn(async ({ action }: { action: string }) =>
+    action === "close" ? { closed: true } : { version: "0.14.0" },
+  );
   vi.stubGlobal("launcherPackages", { source, t3Supported: false, macToolsSupported: true });
   const library = await import("./library");
   const app = library.editors.find((entry) => entry.id === "open-webui")!;
@@ -1093,7 +1095,9 @@ it("lists Open WebUI as an installable local web app through the shared runner",
 it("lists ComfyUI as an Apple silicon only local web app with Get matching platform support", async () => {
   setup();
   const { isLocalWebEditable } = await import("@t3tools/shared/localWebApps");
-  const source = vi.fn(async () => ({ version: "0.49.0" }));
+  const source = vi.fn(async ({ action }: { action: string }) =>
+    action === "close" ? { closed: true } : { version: "0.49.0" },
+  );
   vi.stubGlobal("launcherPackages", { source, t3Supported: true, macToolsSupported: true });
   const library = await import("./library");
   const app = library.editors.find((entry) => entry.id === "comfyui")!;
@@ -2157,6 +2161,7 @@ it("treats any non-closed reply or error as not closed and aborts Remove on an o
     return {};
   });
   vi.stubGlobal("launcherPackages", { source, t3Supported: false, macToolsSupported: true });
+  vi.stubGlobal("window", { dispatchEvent: vi.fn() });
   const library = await import("./library");
   const memos = library.editors.find((entry) => entry.id === "memos")!;
   await library.acquire(memos, "get");

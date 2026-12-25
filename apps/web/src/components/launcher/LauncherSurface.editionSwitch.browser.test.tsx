@@ -294,6 +294,7 @@ it("reports a placed app tab and propagates a failed host open", async () => {
   let fail = "";
   mocks.source.mockImplementation(async ({ action }) => {
     if (action === fail) throw new Error("host failure");
+    if (action === "close") return { closed: true };
     if (action !== "open") return {};
     return { version: "1" };
   });
