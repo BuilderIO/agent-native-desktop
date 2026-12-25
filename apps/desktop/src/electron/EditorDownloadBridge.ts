@@ -5,6 +5,7 @@ export type EditorDownloadState = "completed" | "cancelled" | "interrupted";
 interface EditorDownloadEventDetail {
   readonly url: string;
   readonly state: EditorDownloadState;
+  readonly name?: string;
 }
 
 export interface EditorDownloadFrameLike {
@@ -24,6 +25,7 @@ export interface EditorDownloadWebContentsLike {
 export interface EditorDownloadItemLike {
   getURL: () => string;
   getMimeType?: () => string;
+  getSavePath?: () => string;
   cancel: () => void;
   once: (event: "done", listener: (_event: unknown, state: EditorDownloadState) => void) => unknown;
 }
@@ -88,12 +90,41 @@ function frameOriginKey(frameUrl: string): string | undefined {
   return `${parsed.protocol.toLowerCase()}//${parsed.host.toLowerCase()}`;
 }
 
+function hasControlChar(value: string): boolean {
+  for (let i = 0; i < value.length; i += 1) {
+    const code = value.charCodeAt(i);
+    if (code < 0x20 || code === 0x7f) return true;
+  }
+  return false;
+}
+
+function bareFileName(raw: string | undefined): string | undefined {
+  if (!raw) return undefined;
+  const trimmed = raw.trim();
+  if (!trimmed) return undefined;
+  const lastSlash = Math.max(trimmed.lastIndexOf("/"), trimmed.lastIndexOf("\\"));
+  const base = lastSlash >= 0 ? trimmed.slice(lastSlash + 1) : trimmed;
+  if (
+    !base ||
+    base === "." ||
+    base === ".." ||
+    base.includes("/") ||
+    base.includes("\\") ||
+    hasControlChar(base)
+  ) {
+    return undefined;
+  }
+  return base;
+}
+
 export function formatEditorDownloadDispatchScript(detail: EditorDownloadEventDetail): string {
-  // Never pass filesystem paths or file contents over IPC; only original blob URL + state.
-  const serialized = JSON.stringify({
-    url: detail.url,
-    state: detail.state,
-  });
+  // Never pass filesystem paths, folders, or file contents over IPC; only original blob URL,
+  // state, and (on completion) the bare file name chosen in the Save dialog.
+  const name = detail.state === "completed" ? bareFileName(detail.name) : undefined;
+  const payload = name
+    ? { url: detail.url, state: detail.state, name }
+    : { url: detail.url, state: detail.state };
+  const serialized = JSON.stringify(payload);
   return `window.dispatchEvent(new CustomEvent("agentNative.download", { detail: ${serialized} }));`;
 }
 
@@ -144,16 +175,45 @@ export function attachEditorDownloadBridge(
     const targetOriginKey = parseEditorBlobOriginKey(url);
     if (!targetOriginKey) return;
 
+    const initiatingFrame =
+      frame && !frame.isDestroyed?.() && frameOriginKey(frame.url) === targetOriginKey
+        ? frame
+        : undefined;
+
     item.once("done", (_doneEvent, state) => {
       if (webContents.isDestroyed?.()) return;
+      const name = state === "completed" ? bareFileName(item.getSavePath?.()) : undefined;
+
+      if (initiatingFrame) {
+        if (initiatingFrame.isDestroyed?.()) return;
+        if (frameOriginKey(initiatingFrame.url) !== targetOriginKey) return;
+        const script = formatEditorDownloadDispatchScript({
+          url,
+          state,
+          ...(name ? { name } : {}),
+        });
+        void Promise.resolve(initiatingFrame.executeJavaScript(script)).catch(() => {
+          // Frame may navigate or unmount between check and dispatch; ignore safely.
+        });
+        return;
+      }
+
       const frames = webContents.mainFrame?.framesInSubtree;
       if (!frames || frames.length === 0) return;
+      const matching = frames.filter(
+        (candidate) =>
+          !candidate.isDestroyed?.() && frameOriginKey(candidate.url) === targetOriginKey,
+      );
+      if (matching.length === 0) return;
 
-      const script = formatEditorDownloadDispatchScript({ url, state });
-      for (const frame of frames) {
-        if (frame.isDestroyed?.()) continue;
-        if (frameOriginKey(frame.url) !== targetOriginKey) continue;
-        void Promise.resolve(frame.executeJavaScript(script)).catch(() => {
+      // Without a known initiating frame, never broadcast a saved file name to multiple siblings.
+      const script = formatEditorDownloadDispatchScript({
+        url,
+        state,
+        ...(matching.length === 1 && name ? { name } : {}),
+      });
+      for (const candidate of matching) {
+        void Promise.resolve(candidate.executeJavaScript(script)).catch(() => {
           // Frame may navigate or unmount between check and dispatch; ignore safely.
         });
       }
