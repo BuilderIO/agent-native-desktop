@@ -43,14 +43,18 @@ function installEditorCopy(state: EditorCopyState) {
     }
     if (!copied) throw new DOMException("Could not copy", "NotAllowedError");
     const text = contents.find(([type]) => type === "text/plain")?.[1];
-    if (text !== undefined) state.copied = text.replaceAll("\r\n", "\n");
+    state.copied = text === undefined ? undefined : text.replaceAll("\r\n", "\n");
   };
   const write = clipboard.write.bind(clipboard);
   clipboard.writeText = async (text) => copy([["text/plain", text]]);
   clipboard.write = async (items) => {
     const types = items.flatMap((item) => item.types.map((type) => ({ item, type })));
     // The copy command can't carry a picture.
-    if (types.some(({ type }) => !type.startsWith("text/"))) return write(items);
+    if (types.some(({ type }) => !type.startsWith("text/"))) {
+      await write(items);
+      state.copied = undefined;
+      return;
+    }
     copy(
       await Promise.all(
         types.map(async ({ item, type }): Promise<[string, string]> => [
@@ -144,25 +148,48 @@ function holdBackShortcuts(letters: string[], withShift: boolean) {
 // EffectCraft and FilmCraft turn browser copy, cut and paste events back into C/X/V shortcuts on
 // the canvas (running each press twice when keydown also arrives), yet craft_ui swallows those
 // browser clipboard events when a non-canvas panel stop (like Properties after editing a field)
-// keeps keyboard focus. Pick one event per key press by browser focus:
+// keeps keyboard focus. On macOS Desktop, Chromium routes unhandled Cmd+C/X/V through the main
+// process Edit menu before the browser event returns to the page, so the clipboard event can arrive
+// many milliseconds after keydown.
+// Pick one event per key press by browser focus, independent of arrival delay:
 // - Open text field: hold back keydown and let the browser copy, cut or paste event run.
-// - Canvas focus: let Cmd/Ctrl+C/X keydown through and drop its paired browser copy/cut event;
-//   hold Cmd/Ctrl+V (with or without Shift) until its paste event (or next task) so external text
-//   pastes (such as SVG markup from another app) still arrive via paste, while own copies,
-//   picture-only clipboards and Shift+V resend keydown once.
+// - Canvas focus:
+//   - Cmd/Ctrl+C/X: let keydown through and drop its paired browser copy/cut event up to a 1 s cap
+//     (dropping the entry immediately if the editor called preventDefault on keydown).
+//   - Cmd/Ctrl+V (and Shift+V): hold keydown and wait up to 250 ms for the paste event. If paste
+//     arrives in time, keep it for external plain text on plain Cmd/Ctrl+V (e.g. SVG from another
+//     app), or suppress paste and resend keydown once for own copies, picture-only/empty clipboards
+//     and Shift+V. If 250 ms elapses without paste, resend keydown once and drop one late paste
+//     event up to the 1 s cap (preferring any newer waiting press over a resent entry so an earlier
+//     eventless press such as Cmd+Shift+V never drops a following external paste).
 function dedupeCraftClipboard(state: EditorCopyState) {
+  const PASTE_FALLBACK_MS = 250;
+  const LATE_CLIPBOARD_CAP_MS = 1000;
   const isTextField = (node: EventTarget | null | undefined) => {
     const el = node as { tagName?: string; isContentEditable?: boolean } | null | undefined;
     return !!el && (el.tagName === "INPUT" || el.tagName === "TEXTAREA" || !!el.isContentEditable);
   };
   const plain = (text: string) => text.replaceAll("\r\n", "\n");
-  const suppressed: { type: "copy" | "cut"; timer: ReturnType<typeof setTimeout> }[] = [];
+  const suppressed: {
+    type: "copy" | "cut";
+    event: KeyboardEvent;
+    timer: ReturnType<typeof setTimeout>;
+  }[] = [];
   const heldPaste: {
     target: EventTarget;
     init: KeyboardEventInit;
+    state: "waiting" | "resent";
     timer: ReturnType<typeof setTimeout>;
   }[] = [];
   let resending = false;
+  const dropCancelled = () => {
+    for (let index = suppressed.length - 1; index >= 0; index -= 1) {
+      const entry = suppressed[index];
+      if (!entry?.event.defaultPrevented) continue;
+      clearTimeout(entry.timer);
+      suppressed.splice(index, 1);
+    }
+  };
   const resend = (entry: { target: EventTarget; init: KeyboardEventInit }) => {
     const active = document.activeElement;
     const detached = "isConnected" in entry.target && !(entry.target as Node).isConnected;
@@ -194,13 +221,15 @@ function dedupeCraftClipboard(state: EditorCopyState) {
         }
         const entry: (typeof suppressed)[number] = {
           type: letter === "c" ? "copy" : "cut",
+          event,
           // oxlint-disable-next-line effecttsgo/global-timers -- Runs in the editor page without an Effect runtime; clipboard event clears the timer.
           timer: setTimeout(() => {
             const index = suppressed.indexOf(entry);
             if (index >= 0) suppressed.splice(index, 1);
-          }, 0),
+          }, LATE_CLIPBOARD_CAP_MS),
         };
         suppressed.push(entry);
+        void Promise.resolve().then(dropCancelled);
         return;
       }
       if (letter !== "v") return;
@@ -218,13 +247,23 @@ function dedupeCraftClipboard(state: EditorCopyState) {
           bubbles: true,
           cancelable: true,
         },
+        state: "waiting",
         // oxlint-disable-next-line effecttsgo/global-timers -- Runs in the editor page without an Effect runtime; paste clears the timer.
         timer: setTimeout(() => {
           const index = heldPaste.indexOf(entry);
-          if (index < 0) return;
-          heldPaste.splice(index, 1);
-          if (!isTextField(document.activeElement)) resend(entry);
-        }, 0),
+          if (index < 0 || entry.state !== "waiting") return;
+          if (isTextField(document.activeElement)) {
+            heldPaste.splice(index, 1);
+            return;
+          }
+          entry.state = "resent";
+          // oxlint-disable-next-line effecttsgo/global-timers -- Runs in the editor page without an Effect runtime; late paste clears the cap timer.
+          entry.timer = setTimeout(() => {
+            const capIndex = heldPaste.indexOf(entry);
+            if (capIndex >= 0) heldPaste.splice(capIndex, 1);
+          }, LATE_CLIPBOARD_CAP_MS - PASTE_FALLBACK_MS);
+          resend(entry);
+        }, PASTE_FALLBACK_MS),
       };
       heldPaste.push(entry);
     },
@@ -234,8 +273,12 @@ function dedupeCraftClipboard(state: EditorCopyState) {
     window.addEventListener(
       type,
       (event) => {
+        dropCancelled();
         const index = suppressed.findIndex((entry) => entry.type === type);
-        if (index < 0) return;
+        if (index < 0) {
+          if (isTextField(document.activeElement)) state.copied = undefined;
+          return;
+        }
         const [entry] = suppressed.splice(index, 1);
         if (entry) clearTimeout(entry.timer);
         event.stopImmediatePropagation();
@@ -245,13 +288,28 @@ function dedupeCraftClipboard(state: EditorCopyState) {
   window.addEventListener(
     "paste",
     (event) => {
-      const entry = heldPaste.shift();
-      if (!entry) return;
-      clearTimeout(entry.timer);
-      if (isTextField(document.activeElement)) return;
       const from = event.clipboardData;
       const text = from?.getData("text/plain") || from?.getData("text") || "";
-      if (text && !entry.init.shiftKey && plain(text) !== state.copied) return;
+      const inField = isTextField(document.activeElement);
+      const isExternal = !inField && !!text && plain(text) !== state.copied;
+      let index = -1;
+      // Prefer a waiting plain Cmd+V when external text arrives so an earlier Shift+V without a
+      // browser paste event never steals the external text. Always prefer any waiting press over
+      // a resent entry so an earlier eventless fallback never eats a newer press's paste event.
+      if (isExternal)
+        index = heldPaste.findIndex((entry) => entry.state === "waiting" && !entry.init.shiftKey);
+      if (index < 0) index = heldPaste.findIndex((entry) => entry.state === "waiting");
+      if (index < 0) index = heldPaste.findIndex((entry) => entry.state === "resent");
+      if (index < 0) return;
+      const [entry] = heldPaste.splice(index, 1);
+      if (!entry) return;
+      clearTimeout(entry.timer);
+      if (entry.state === "resent") {
+        event.stopImmediatePropagation();
+        return;
+      }
+      if (inField) return;
+      if (isExternal && !entry.init.shiftKey) return;
       event.stopImmediatePropagation();
       resend(entry);
     },

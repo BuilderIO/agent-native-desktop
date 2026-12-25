@@ -358,8 +358,14 @@ it("passes menu copy, cut and paste events through to EffectCraft and FilmCraft"
   expect(received).toEqual(["copied from EffectCraft"]);
 });
 
-// oxlint-disable-next-line effecttsgo/global-timers, t3code/no-real-time-wait-in-tests -- Tests real next-task ordering against the paste event.
-const nextTask = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
+const withFakeTimers = async (run: () => Promise<void>) => {
+  vi.useFakeTimers();
+  try {
+    await run();
+  } finally {
+    vi.useRealTimers();
+  }
+};
 
 const keyEvent = (
   key: string,
@@ -376,237 +382,452 @@ const keyEvent = (
     repeat: options?.repeat ?? false,
   });
 
-it("uses keydown on canvas for C/X and own/picture-only/Shift V, while keeping external text paste", async () => {
-  for (const id of ["effectcraft", "filmcraft"]) {
-    const editor = open(id);
-    const seen: string[] = [];
-    editor.window.addEventListener("keydown", (event) => {
-      const key = event as KeyboardEvent;
-      seen.push(`key:${key.key}:${key.shiftKey ? "shift" : "plain"}:${key.repeat}`);
-      // Simulate the editor writing to the clipboard after receiving Cmd+C/X via keydown.
-      if (key.key === "c") void editor.clipboard.writeText(`${id}: 1 item`);
-      if (key.key === "x") void editor.clipboard.writeText(`${id}: cut item`);
-    });
-    for (const type of ["copy", "cut"] as const)
-      editor.window.addEventListener(type, () => seen.push(`clip:${type}`));
-    editor.window.addEventListener("paste", (event) => {
-      const text = (event as ReturnType<typeof paste>).clipboardData.getData("text/plain");
-      if (text) seen.push(`paste:${text}`);
-    });
+it("delivers exactly one copy, cut or paste on canvas across same-task, delayed and missing events", async () => {
+  await withFakeTimers(async () => {
+    const delays = [0, 5, 50, 400, "never"] as const;
+    for (const id of ["effectcraft", "filmcraft"]) {
+      for (const delay of delays) {
+        const editor = open(id);
+        const seen: string[] = [];
+        editor.window.addEventListener("keydown", (event) => {
+          const key = event as KeyboardEvent;
+          seen.push(`key:${key.key}:${key.shiftKey ? "shift" : "plain"}:${key.repeat}`);
+          if (key.key === "c") void editor.clipboard.writeText(`${id}: 1 item`);
+          if (key.key === "x") void editor.clipboard.writeText(`${id}: cut item`);
+        });
+        for (const type of ["copy", "cut"] as const)
+          editor.window.addEventListener(type, () => seen.push(`clip:${type}`));
+        editor.window.addEventListener("paste", (event) => {
+          const text = (event as ReturnType<typeof paste>).clipboardData.getData("text/plain");
+          if (text) seen.push(`paste:${text}`);
+        });
 
-    // Properties or timeline canvas focus: Cmd+C passes keydown, writes to OS clipboard via
-    // execCommand("copy") without being suppressed, and suppresses the paired browser copy event.
-    editor.window.dispatchEvent(keyEvent("c", "KeyC"));
-    editor.window.dispatchEvent(clipboardEvent("copy"));
-    expect(editor.copied).toEqual([{ "text/plain": `${id}: 1 item` }]);
+        const deliver = async (event: Event) => {
+          if (delay === "never") {
+            await vi.advanceTimersByTimeAsync(1100);
+            return;
+          }
+          if (delay > 0) await vi.advanceTimersByTimeAsync(delay);
+          editor.window.dispatchEvent(event);
+          await vi.advanceTimersByTimeAsync(1100);
+        };
 
-    // Cmd+V with the editor's own copied text suppresses browser paste and resends keydown once,
-    // so craft_ui panels like Properties never swallow the paste.
-    editor.window.dispatchEvent(keyEvent("v", "KeyV"));
-    editor.window.dispatchEvent(paste({ "text/plain": `${id}: 1 item` }));
+        // Properties or timeline canvas focus: Cmd+C passes keydown, writes to OS clipboard, and
+        // drops the paired browser copy event at every arrival delay.
+        editor.window.dispatchEvent(keyEvent("c", "KeyC"));
+        await deliver(clipboardEvent("copy"));
+        expect(editor.copied).toEqual([{ "text/plain": `${id}: 1 item` }]);
 
-    // Cmd+X on canvas: passes keydown, writes to clipboard, suppresses paired browser cut event.
-    editor.window.dispatchEvent(keyEvent("x", "KeyX"));
-    editor.window.dispatchEvent(clipboardEvent("cut"));
-    expect(editor.copied.at(-1)).toEqual({ "text/plain": `${id}: cut item` });
+        // Cmd+V with the editor's own copied text delivers keydown once and drops paste.
+        editor.window.dispatchEvent(keyEvent("v", "KeyV"));
+        await deliver(paste({ "text/plain": `${id}: 1 item` }));
 
-    // Picture-only clipboard (no text): the held key press is resent once.
-    editor.window.dispatchEvent(keyEvent("v", "KeyV"));
-    editor.window.dispatchEvent(paste({ Files: "" }));
-    // A later textless paste without a key press must not replay the earlier key press.
-    editor.window.dispatchEvent(paste({ Files: "" }));
-    // Empty clipboard text: also resent once.
-    editor.window.dispatchEvent(keyEvent("v", "KeyV"));
-    editor.window.dispatchEvent(paste({ "text/plain": "" }));
-    // Shift+V always resends keydown (with Shift) even when external text is on the clipboard.
-    editor.window.dispatchEvent(keyEvent("V", "KeyV", { shiftKey: true }));
-    editor.window.dispatchEvent(paste({ "text/plain": "<svg/>" }));
-    // External text on plain Cmd+V (e.g. SVG from another app): only browser paste reaches editor.
-    editor.window.dispatchEvent(keyEvent("v", "KeyV"));
-    editor.window.dispatchEvent(paste({ "text/plain": "<svg/>" }));
+        // Cmd+X on canvas: passes keydown, writes to clipboard, drops paired browser cut event.
+        editor.window.dispatchEvent(keyEvent("x", "KeyX"));
+        await deliver(clipboardEvent("cut"));
+        expect(editor.copied.at(-1)).toEqual({ "text/plain": `${id}: cut item` });
 
-    await nextTask();
-    expect(seen).toEqual([
-      "key:c:plain:false",
-      "key:v:plain:false",
-      "key:x:plain:false",
-      "key:v:plain:false",
-      "key:v:plain:false",
-      "key:V:shift:false",
-      "paste:<svg/>",
-    ]);
-  }
+        // Picture-only clipboard (no text): keydown resent once.
+        editor.window.dispatchEvent(keyEvent("v", "KeyV"));
+        await deliver(paste({ Files: "" }));
+        // A later textless menu paste without a key press must not replay the earlier key press.
+        editor.window.dispatchEvent(paste({ Files: "" }));
 
-  // NoteCraft must keep holding back V even on a picture-only paste or with no paste event.
-  const notecraft = open("notecraft");
-  const keys: string[] = [];
-  notecraft.window.addEventListener("keydown", (event) => keys.push((event as KeyboardEvent).key));
-  notecraft.window.dispatchEvent(keyEvent("v", "KeyV"));
-  notecraft.window.dispatchEvent(paste({ Files: "" }));
-  await nextTask();
-  expect(keys).toEqual([]);
+        // Empty clipboard text: keydown resent once.
+        editor.window.dispatchEvent(keyEvent("v", "KeyV"));
+        await deliver(paste({ "text/plain": "" }));
+
+        // Shift+V always delivers keydown (with Shift) once, even with external text.
+        editor.window.dispatchEvent(keyEvent("V", "KeyV", { shiftKey: true }));
+        await deliver(paste({ "text/plain": "<svg/>" }));
+
+        // External text on plain Cmd+V: browser paste within 250 ms fallback; past 250 ms or
+        // never comes, fallback keydown fires once and any late paste is dropped (still 1).
+        editor.window.dispatchEvent(keyEvent("v", "KeyV"));
+        await deliver(paste({ "text/plain": "<svg/>" }));
+
+        const externalOutcome =
+          delay === "never" || delay >= 250 ? "key:v:plain:false" : "paste:<svg/>";
+        expect(seen).toEqual([
+          "key:c:plain:false",
+          "key:v:plain:false",
+          "key:x:plain:false",
+          "key:v:plain:false",
+          "key:v:plain:false",
+          "key:V:shift:false",
+          externalOutcome,
+        ]);
+      }
+    }
+
+    // NoteCraft must keep holding back V even on a picture-only paste or with no paste event.
+    const notecraft = open("notecraft");
+    const keys: string[] = [];
+    notecraft.window.addEventListener("keydown", (event) =>
+      keys.push((event as KeyboardEvent).key),
+    );
+    notecraft.window.dispatchEvent(keyEvent("v", "KeyV"));
+    notecraft.window.dispatchEvent(paste({ Files: "" }));
+    await vi.advanceTimersByTimeAsync(1100);
+    expect(keys).toEqual([]);
+  });
 });
 
-it("uses browser copy, cut and paste inside an open text field in EffectCraft and FilmCraft", async () => {
-  for (const id of ["effectcraft", "filmcraft"]) {
-    const editor = open(id, "copies", true, fakeElement("INPUT"));
-    // Even if the editor copied earlier, open text field operations stay on browser clipboard events.
-    await editor.clipboard.writeText("90");
-    const seen: string[] = [];
-    editor.window.addEventListener("keydown", (event) =>
-      seen.push(`key:${(event as KeyboardEvent).key}`),
-    );
-    editor.window.addEventListener("copy", () => seen.push("clip:copy"));
-    editor.window.addEventListener("cut", () => seen.push("clip:cut"));
-    editor.window.addEventListener("paste", (event) =>
-      seen.push(`paste:${(event as ReturnType<typeof paste>).clipboardData.getData("text/plain")}`),
-    );
+it("keeps clipboard contents on cut then paste when the browser cut event arrives late", async () => {
+  await withFakeTimers(async () => {
+    for (const id of ["effectcraft", "filmcraft"]) {
+      for (const delay of [5, 50, 400]) {
+        const editor = open(id);
+        let selected: string | null = "Ocean_Sunset.mp4";
+        let internalClipboard: string | null = null;
+        const pasted: string[] = [];
 
-    editor.window.dispatchEvent(keyEvent("c", "KeyC"));
-    editor.window.dispatchEvent(clipboardEvent("copy"));
-    editor.window.dispatchEvent(keyEvent("x", "KeyX"));
-    editor.window.dispatchEvent(clipboardEvent("cut"));
-    editor.window.dispatchEvent(keyEvent("v", "KeyV"));
-    editor.window.dispatchEvent(paste({ "text/plain": "90" }));
-    // A textless paste in an open field must not resend keydown onto the canvas.
-    editor.window.dispatchEvent(keyEvent("v", "KeyV"));
-    editor.window.dispatchEvent(paste({ Files: "" }));
-    await nextTask();
-    expect(seen).toEqual(["clip:copy", "clip:cut", "paste:90", "paste:"]);
-  }
+        const runCut = () => {
+          internalClipboard = selected;
+          selected = null;
+          void editor.clipboard.writeText(internalClipboard ?? "");
+        };
+        editor.window.addEventListener("keydown", (event) => {
+          const key = event as KeyboardEvent;
+          if (key.key === "x") runCut();
+          if (key.key === "v" && internalClipboard) pasted.push(internalClipboard);
+        });
+        // A second cut arriving late would find nothing selected and clear the clipboard.
+        editor.window.addEventListener("cut", () => runCut());
+        editor.window.addEventListener("paste", () => {
+          if (internalClipboard) pasted.push(internalClipboard);
+        });
+
+        editor.window.dispatchEvent(keyEvent("x", "KeyX"));
+        await vi.advanceTimersByTimeAsync(delay);
+        editor.window.dispatchEvent(clipboardEvent("cut"));
+        expect(internalClipboard).toBe("Ocean_Sunset.mp4");
+        expect(editor.copied).toEqual([{ "text/plain": "Ocean_Sunset.mp4" }]);
+
+        editor.window.dispatchEvent(keyEvent("v", "KeyV"));
+        await vi.advanceTimersByTimeAsync(delay);
+        editor.window.dispatchEvent(paste({ "text/plain": "Ocean_Sunset.mp4" }));
+        await vi.advanceTimersByTimeAsync(1100);
+        expect(pasted).toEqual(["Ocean_Sunset.mp4"]);
+      }
+    }
+  });
+});
+
+it("uses browser copy, cut and paste inside an open text field across all arrival delays", async () => {
+  await withFakeTimers(async () => {
+    for (const id of ["effectcraft", "filmcraft"]) {
+      for (const delay of [0, 5, 50, 400, "never"] as const) {
+        const editor = open(id, "copies", true, fakeElement("INPUT"));
+        // Even if the editor copied earlier, open text field operations stay on browser events.
+        await editor.clipboard.writeText("90");
+        const seen: string[] = [];
+        editor.window.addEventListener("keydown", (event) =>
+          seen.push(`key:${(event as KeyboardEvent).key}`),
+        );
+        editor.window.addEventListener("copy", () => seen.push("clip:copy"));
+        editor.window.addEventListener("cut", () => seen.push("clip:cut"));
+        editor.window.addEventListener("paste", (event) =>
+          seen.push(
+            `paste:${(event as ReturnType<typeof paste>).clipboardData.getData("text/plain")}`,
+          ),
+        );
+
+        const deliver = async (event: Event) => {
+          if (delay === "never") {
+            await vi.advanceTimersByTimeAsync(1100);
+            return;
+          }
+          if (delay > 0) await vi.advanceTimersByTimeAsync(delay);
+          editor.window.dispatchEvent(event);
+          await vi.advanceTimersByTimeAsync(1100);
+        };
+
+        editor.window.dispatchEvent(keyEvent("c", "KeyC"));
+        await deliver(clipboardEvent("copy"));
+        editor.window.dispatchEvent(keyEvent("x", "KeyX"));
+        await deliver(clipboardEvent("cut"));
+        editor.window.dispatchEvent(keyEvent("v", "KeyV"));
+        await deliver(paste({ "text/plain": "90" }));
+        // A textless paste in an open field must not resend keydown onto the canvas.
+        editor.window.dispatchEvent(keyEvent("v", "KeyV"));
+        await deliver(paste({ Files: "" }));
+
+        expect(seen).toEqual(
+          delay === "never" ? [] : ["clip:copy", "clip:cut", "paste:90", "paste:"],
+        );
+      }
+    }
+  });
+});
+
+it("does not swallow a menu copy after a key press the editor cancelled itself", async () => {
+  await withFakeTimers(async () => {
+    for (const id of ["effectcraft", "filmcraft"]) {
+      const editor = open(id);
+      const seen: string[] = [];
+      editor.window.addEventListener("keydown", (event) => {
+        event.preventDefault();
+        seen.push(`key:${(event as KeyboardEvent).key}`);
+      });
+      editor.window.addEventListener("copy", () => seen.push("menu:copy"));
+      editor.window.addEventListener("cut", () => seen.push("menu:cut"));
+
+      editor.window.dispatchEvent(keyEvent("c", "KeyC"));
+      editor.window.dispatchEvent(clipboardEvent("copy"));
+
+      editor.window.dispatchEvent(keyEvent("x", "KeyX"));
+      await vi.advanceTimersByTimeAsync(50);
+      editor.window.dispatchEvent(clipboardEvent("cut"));
+
+      expect(seen).toEqual(["key:c", "menu:copy", "key:x", "menu:cut"]);
+    }
+  });
+});
+
+it("clears last-copied state after a picture or non-plain-text write so outside text pastes", async () => {
+  await withFakeTimers(async () => {
+    for (const id of ["effectcraft", "filmcraft"]) {
+      const editor = open(id);
+      const seen: string[] = [];
+      editor.window.addEventListener("keydown", (event) =>
+        seen.push(`key:${(event as KeyboardEvent).key}`),
+      );
+      editor.window.addEventListener("paste", (event) =>
+        seen.push(
+          `paste:${(event as ReturnType<typeof paste>).clipboardData.getData("text/plain")}`,
+        ),
+      );
+
+      // App copies text A, then writes a picture, then the user copies text A in another app.
+      await editor.clipboard.writeText("text A");
+      await editor.clipboard.write([item({ "image/png": "" })]);
+      editor.window.dispatchEvent(keyEvent("v", "KeyV"));
+      await vi.advanceTimersByTimeAsync(50);
+      editor.window.dispatchEvent(paste({ "text/plain": "text A" }));
+
+      // App copies text B, then writes HTML without text/plain, then outside text B is pasted.
+      await editor.clipboard.writeText("text B");
+      await editor.clipboard.write([item({ "text/html": "<b>only html</b>" })]);
+      editor.window.dispatchEvent(keyEvent("v", "KeyV"));
+      await vi.advanceTimersByTimeAsync(50);
+      editor.window.dispatchEvent(paste({ "text/plain": "text B" }));
+
+      await vi.advanceTimersByTimeAsync(1100);
+      expect(seen).toEqual(["paste:text A", "paste:text B"]);
+    }
+  });
+});
+
+it("keeps outside text on plain Cmd+V after an eventless Cmd+Shift+V", async () => {
+  await withFakeTimers(async () => {
+    for (const id of ["effectcraft", "filmcraft"]) {
+      // Case 1: Cmd+Shift+V fires its 250 ms fallback first, then plain Cmd+V pastes outside text
+      // while the first entry is still within its 1 s late-event cap.
+      const afterFallback = open(id);
+      const seenAfter: string[] = [];
+      afterFallback.window.addEventListener("keydown", (event) => {
+        const key = event as KeyboardEvent;
+        seenAfter.push(`key:${key.key}:${key.shiftKey ? "shift" : "plain"}`);
+      });
+      afterFallback.window.addEventListener("paste", (event) =>
+        seenAfter.push(
+          `paste:${(event as ReturnType<typeof paste>).clipboardData.getData("text/plain")}`,
+        ),
+      );
+      afterFallback.window.dispatchEvent(keyEvent("V", "KeyV", { shiftKey: true }));
+      await vi.advanceTimersByTimeAsync(250);
+      expect(seenAfter).toEqual(["key:V:shift"]);
+      afterFallback.window.dispatchEvent(keyEvent("v", "KeyV"));
+      await vi.advanceTimersByTimeAsync(20);
+      afterFallback.window.dispatchEvent(paste({ "text/plain": "<svg/>" }));
+      await vi.advanceTimersByTimeAsync(1100);
+      expect(seenAfter).toEqual(["key:V:shift", "paste:<svg/>"]);
+
+      // Case 2: Cmd+Shift+V without a browser event, immediately followed by plain Cmd+V with
+      // outside text before the 250 ms fallback fires. Outside text is kept, and Shift+V still
+      // delivers via fallback.
+      const beforeFallback = open(id);
+      const seenBefore: string[] = [];
+      beforeFallback.window.addEventListener("keydown", (event) => {
+        const key = event as KeyboardEvent;
+        seenBefore.push(`key:${key.key}:${key.shiftKey ? "shift" : "plain"}`);
+      });
+      beforeFallback.window.addEventListener("paste", (event) =>
+        seenBefore.push(
+          `paste:${(event as ReturnType<typeof paste>).clipboardData.getData("text/plain")}`,
+        ),
+      );
+      beforeFallback.window.dispatchEvent(keyEvent("V", "KeyV", { shiftKey: true }));
+      beforeFallback.window.dispatchEvent(keyEvent("v", "KeyV"));
+      await vi.advanceTimersByTimeAsync(20);
+      beforeFallback.window.dispatchEvent(paste({ "text/plain": "<svg/>" }));
+      await vi.advanceTimersByTimeAsync(1100);
+      expect(seenBefore).toEqual(["paste:<svg/>", "key:V:shift"]);
+    }
+  });
 });
 
 it("delivers exactly one event when focus changes between keydown and clipboard event", async () => {
-  for (const id of ["effectcraft", "filmcraft"]) {
-    const canvas = fakeElement("CANVAS");
-    const input = fakeElement("INPUT");
-    const editor = open(id, "copies", true, input);
-    await editor.clipboard.writeText(`${id}: 1 item`);
+  await withFakeTimers(async () => {
+    for (const id of ["effectcraft", "filmcraft"]) {
+      for (const delay of [0, 50, 400]) {
+        const canvas = fakeElement("CANVAS");
+        const input = fakeElement("INPUT");
+        const editor = open(id, "copies", true, input);
+        await editor.clipboard.writeText(`${id}: 1 item`);
 
-    const seen: string[] = [];
-    const onKey = (where: string) => (event: Event) =>
-      seen.push(`key@${where}:${(event as KeyboardEvent).key}`);
-    editor.window.addEventListener("keydown", onKey("window"));
-    canvas.addEventListener("keydown", onKey("canvas"));
-    editor.window.addEventListener("copy", () => seen.push("clip:copy"));
-    editor.window.addEventListener("paste", (event) =>
-      seen.push(`paste:${(event as ReturnType<typeof paste>).clipboardData.getData("text/plain")}`),
-    );
+        const seen: string[] = [];
+        const onKey = (where: string) => (event: Event) =>
+          seen.push(`key@${where}:${(event as KeyboardEvent).key}`);
+        editor.window.addEventListener("keydown", onKey("window"));
+        canvas.addEventListener("keydown", onKey("canvas"));
+        editor.window.addEventListener("copy", () => seen.push("clip:copy"));
+        editor.window.addEventListener("paste", (event) =>
+          seen.push(
+            `paste:${(event as ReturnType<typeof paste>).clipboardData.getData("text/plain")}`,
+          ),
+        );
 
-    // Fast Enter then Cmd+V: activeElement was INPUT at keydown, moved to CANVAS before paste.
-    const downFromInput = keyEvent("v", "KeyV");
-    Object.defineProperty(downFromInput, "target", { value: input });
-    editor.window.dispatchEvent(downFromInput);
-    editor.setActiveElement(canvas);
-    editor.window.dispatchEvent(paste({ "text/plain": `${id}: 1 item` }));
+        // Fast Enter then Cmd+V: activeElement was INPUT at keydown, moved to CANVAS before paste.
+        const downFromInput = keyEvent("v", "KeyV");
+        Object.defineProperty(downFromInput, "target", { value: input });
+        editor.window.dispatchEvent(downFromInput);
+        editor.setActiveElement(canvas);
+        if (delay > 0) await vi.advanceTimersByTimeAsync(delay);
+        editor.window.dispatchEvent(paste({ "text/plain": `${id}: 1 item` }));
+        await vi.advanceTimersByTimeAsync(1100);
 
-    // Reverse transition: CANVAS at keydown(V), moved to INPUT before paste -> paste to INPUT once.
-    editor.window.dispatchEvent(keyEvent("v", "KeyV"));
-    editor.setActiveElement(input);
-    editor.window.dispatchEvent(paste({ "text/plain": `${id}: 1 item` }));
+        // Reverse transition: CANVAS at keydown(V), moved to INPUT before paste -> paste to INPUT.
+        editor.window.dispatchEvent(keyEvent("v", "KeyV"));
+        editor.setActiveElement(input);
+        if (delay > 0) await vi.advanceTimersByTimeAsync(delay);
+        editor.window.dispatchEvent(paste({ "text/plain": `${id}: 1 item` }));
+        await vi.advanceTimersByTimeAsync(1100);
 
-    // Focus moves CANVAS -> INPUT between keydown(C) and copy -> paired copy is still suppressed.
-    editor.setActiveElement(canvas);
-    editor.window.dispatchEvent(keyEvent("c", "KeyC"));
-    editor.setActiveElement(input);
-    editor.window.dispatchEvent(clipboardEvent("copy"));
+        // Focus moves CANVAS -> INPUT between keydown(C) and copy -> paired copy is still dropped.
+        editor.setActiveElement(canvas);
+        editor.window.dispatchEvent(keyEvent("c", "KeyC"));
+        editor.setActiveElement(input);
+        if (delay > 0) await vi.advanceTimersByTimeAsync(delay);
+        editor.window.dispatchEvent(clipboardEvent("copy"));
+        await vi.advanceTimersByTimeAsync(1100);
 
-    await nextTask();
-    expect(seen).toEqual(["key@canvas:v", `paste:${id}: 1 item`, "key@window:c"]);
-  }
+        expect(seen).toEqual(["key@canvas:v", `paste:${id}: 1 item`, "key@window:c"]);
+      }
+    }
+  });
 });
 
-it("delivers Cmd+V in the next task when no paste event follows on canvas", async () => {
-  for (const id of ["effectcraft", "filmcraft"]) {
-    const editor = open(id);
-    const seen: string[] = [];
-    editor.window.addEventListener("keydown", (event) => {
-      const key = event as KeyboardEvent;
-      seen.push(`key:${key.key}:${key.shiftKey ? "shift" : "plain"}`);
-    });
-    editor.window.dispatchEvent(keyEvent("v", "KeyV"));
-    expect(seen).toEqual([]);
-    await nextTask();
-    expect(seen).toEqual(["key:v:plain"]);
-    // A later menu paste without text must not replay the earlier key press.
-    editor.window.dispatchEvent(paste({ Files: "" }));
-    await nextTask();
-    expect(seen).toEqual(["key:v:plain"]);
-  }
+it("delivers Cmd+V after the fallback delay when no paste event follows on canvas", async () => {
+  await withFakeTimers(async () => {
+    for (const id of ["effectcraft", "filmcraft"]) {
+      const editor = open(id);
+      const seen: string[] = [];
+      editor.window.addEventListener("keydown", (event) => {
+        const key = event as KeyboardEvent;
+        seen.push(`key:${key.key}:${key.shiftKey ? "shift" : "plain"}`);
+      });
+      editor.window.addEventListener("paste", () => seen.push("paste"));
+      editor.window.dispatchEvent(keyEvent("v", "KeyV"));
+      await vi.advanceTimersByTimeAsync(200);
+      expect(seen).toEqual([]);
+      await vi.advanceTimersByTimeAsync(50);
+      expect(seen).toEqual(["key:v:plain"]);
+      // A late browser paste arriving at 400 ms (within the 1 s cap) is dropped, not double-pasted.
+      await vi.advanceTimersByTimeAsync(150);
+      editor.window.dispatchEvent(paste({ "text/plain": "late" }));
+      expect(seen).toEqual(["key:v:plain"]);
+      // After the 1 s cap, a menu paste passes straight through.
+      await vi.advanceTimersByTimeAsync(1000);
+      editor.window.dispatchEvent(paste({ "text/plain": "menu" }));
+      expect(seen).toEqual(["key:v:plain", "paste"]);
+    }
+  });
 });
 
 it("keeps two Cmd+V key presses separate before the first paste event", async () => {
-  for (const id of ["effectcraft", "filmcraft"]) {
-    const editor = open(id);
-    const seen: string[] = [];
-    editor.window.addEventListener("keydown", (event) => {
-      const key = event as KeyboardEvent;
-      seen.push(`key:${key.key}:${key.shiftKey ? "shift" : "plain"}`);
-    });
-    editor.window.addEventListener("paste", (event) => {
-      const text = (event as ReturnType<typeof paste>).clipboardData.getData("text/plain");
-      if (text) seen.push(`paste:${text}`);
-    });
+  await withFakeTimers(async () => {
+    for (const id of ["effectcraft", "filmcraft"]) {
+      const editor = open(id);
+      const seen: string[] = [];
+      editor.window.addEventListener("keydown", (event) => {
+        const key = event as KeyboardEvent;
+        seen.push(`key:${key.key}:${key.shiftKey ? "shift" : "plain"}`);
+      });
+      editor.window.addEventListener("paste", (event) => {
+        const text = (event as ReturnType<typeof paste>).clipboardData.getData("text/plain");
+        if (text) seen.push(`paste:${text}`);
+      });
 
-    // First key press gets external text paste; second gets a textless paste.
-    editor.window.dispatchEvent(keyEvent("v", "KeyV"));
-    editor.window.dispatchEvent(keyEvent("V", "KeyV", { shiftKey: true }));
-    editor.window.dispatchEvent(paste({ "text/plain": "first" }));
-    editor.window.dispatchEvent(paste({ Files: "" }));
-    await nextTask();
-    // First key press gets external text paste; second gets no paste event at all.
-    editor.window.dispatchEvent(keyEvent("v", "KeyV"));
-    editor.window.dispatchEvent(keyEvent("V", "KeyV", { shiftKey: true }));
-    editor.window.dispatchEvent(paste({ "text/plain": "second" }));
-    await nextTask();
-    // Neither key press gets a paste event: both are delivered in order.
-    editor.window.dispatchEvent(keyEvent("v", "KeyV"));
-    editor.window.dispatchEvent(keyEvent("V", "KeyV", { shiftKey: true }));
-    await nextTask();
-    expect(seen).toEqual([
-      "paste:first",
-      "key:V:shift",
-      "paste:second",
-      "key:V:shift",
-      "key:v:plain",
-      "key:V:shift",
-    ]);
-  }
+      // First key press gets external text paste; second gets a textless paste.
+      editor.window.dispatchEvent(keyEvent("v", "KeyV"));
+      editor.window.dispatchEvent(keyEvent("V", "KeyV", { shiftKey: true }));
+      await vi.advanceTimersByTimeAsync(50);
+      editor.window.dispatchEvent(paste({ "text/plain": "first" }));
+      editor.window.dispatchEvent(paste({ Files: "" }));
+      await vi.advanceTimersByTimeAsync(1100);
+      // First key press gets external text paste; second gets no paste event at all.
+      editor.window.dispatchEvent(keyEvent("v", "KeyV"));
+      editor.window.dispatchEvent(keyEvent("V", "KeyV", { shiftKey: true }));
+      await vi.advanceTimersByTimeAsync(50);
+      editor.window.dispatchEvent(paste({ "text/plain": "second" }));
+      await vi.advanceTimersByTimeAsync(1100);
+      // Neither key press gets a paste event: both are delivered in order.
+      editor.window.dispatchEvent(keyEvent("v", "KeyV"));
+      editor.window.dispatchEvent(keyEvent("V", "KeyV", { shiftKey: true }));
+      await vi.advanceTimersByTimeAsync(1100);
+      expect(seen).toEqual([
+        "paste:first",
+        "key:V:shift",
+        "paste:second",
+        "key:V:shift",
+        "key:v:plain",
+        "key:V:shift",
+      ]);
+    }
+  });
 });
 
-it("delivers one paste per repeat when Cmd+V is held on canvas or in a text field", async () => {
-  for (const id of ["effectcraft", "filmcraft"]) {
-    // Canvas focus with editor's own copy: once per repeat via keydown.
-    const canvasEditor = open(id);
-    await canvasEditor.clipboard.writeText("copied");
-    const canvasSeen: string[] = [];
-    canvasEditor.window.addEventListener("keydown", (event) => {
-      canvasSeen.push(`key:${(event as KeyboardEvent).repeat}`);
-    });
-    canvasEditor.window.addEventListener("paste", () => canvasSeen.push("paste"));
-    for (const repeat of [false, true, true]) {
-      expect(canvasEditor.window.dispatchEvent(keyEvent("v", "KeyV", { repeat }))).toBe(true);
-      canvasEditor.window.dispatchEvent(paste({ "text/plain": "copied" }));
-    }
-    await nextTask();
-    expect(canvasSeen).toEqual(["key:false", "key:true", "key:true"]);
+it("delivers one paste per repeat FIFO when Cmd+V is held on canvas or in a text field", async () => {
+  await withFakeTimers(async () => {
+    for (const id of ["effectcraft", "filmcraft"]) {
+      for (const delay of [0, 50, 400]) {
+        // Canvas focus with editor's own copy: once per repeat via keydown, FIFO.
+        const canvasEditor = open(id);
+        await canvasEditor.clipboard.writeText("copied");
+        const canvasSeen: string[] = [];
+        canvasEditor.window.addEventListener("keydown", (event) => {
+          canvasSeen.push(`key:${(event as KeyboardEvent).repeat}`);
+        });
+        canvasEditor.window.addEventListener("paste", () => canvasSeen.push("paste"));
+        for (const repeat of [false, true, true]) {
+          expect(canvasEditor.window.dispatchEvent(keyEvent("v", "KeyV", { repeat }))).toBe(true);
+          if (delay > 0) await vi.advanceTimersByTimeAsync(delay);
+          canvasEditor.window.dispatchEvent(paste({ "text/plain": "copied" }));
+        }
+        await vi.advanceTimersByTimeAsync(1100);
+        expect(canvasSeen).toEqual(["key:false", "key:true", "key:true"]);
 
-    // Open text field focus: once per repeat via browser paste.
-    const fieldEditor = open(id, "copies", true, fakeElement("INPUT"));
-    await fieldEditor.clipboard.writeText("copied");
-    const fieldSeen: string[] = [];
-    fieldEditor.window.addEventListener("keydown", (event) => {
-      fieldSeen.push(`key:${(event as KeyboardEvent).repeat}`);
-    });
-    fieldEditor.window.addEventListener("paste", (event) => {
-      const text = (event as ReturnType<typeof paste>).clipboardData.getData("text/plain");
-      if (text) fieldSeen.push(`paste:${text}`);
-    });
-    for (const repeat of [false, true, true]) {
-      expect(fieldEditor.window.dispatchEvent(keyEvent("v", "KeyV", { repeat }))).toBe(true);
-      fieldEditor.window.dispatchEvent(paste({ "text/plain": "copied" }));
+        // Open text field focus: once per repeat via browser paste, FIFO.
+        const fieldEditor = open(id, "copies", true, fakeElement("INPUT"));
+        await fieldEditor.clipboard.writeText("copied");
+        const fieldSeen: string[] = [];
+        fieldEditor.window.addEventListener("keydown", (event) => {
+          fieldSeen.push(`key:${(event as KeyboardEvent).repeat}`);
+        });
+        fieldEditor.window.addEventListener("paste", (event) => {
+          const text = (event as ReturnType<typeof paste>).clipboardData.getData("text/plain");
+          if (text) fieldSeen.push(`paste:${text}`);
+        });
+        for (const repeat of [false, true, true]) {
+          expect(fieldEditor.window.dispatchEvent(keyEvent("v", "KeyV", { repeat }))).toBe(true);
+          if (delay > 0) await vi.advanceTimersByTimeAsync(delay);
+          fieldEditor.window.dispatchEvent(paste({ "text/plain": "copied" }));
+        }
+        await vi.advanceTimersByTimeAsync(1100);
+        expect(fieldSeen).toEqual(["paste:copied", "paste:copied", "paste:copied"]);
+      }
     }
-    await nextTask();
-    expect(fieldSeen).toEqual(["paste:copied", "paste:copied", "paste:copied"]);
-  }
+  });
 });
