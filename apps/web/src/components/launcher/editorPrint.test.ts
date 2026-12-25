@@ -2550,21 +2550,115 @@ it("keeps chat focus after clicking Print on the notice and tracks clicks into t
   expect(chatInput.focus).toHaveBeenCalledTimes(1);
   expect(frameFocus).not.toHaveBeenCalled();
 
-  // 3b. Chat -> click back into app frame (fires window blur, no focusin) -> Cancel returns focus to app, not chat.
+  // 3b. While Preparing is running: user clicks chat (focusin), then clicks back into the app frame
+  // (fires window blur, no focusin and no new message), then clicks Cancel -> focus returns to app, not chat.
   nowMs += 10_000;
-  doc.activeElement = frame;
-  host.dispatchEvent(new Event("blur"));
   renderDeferred = Promise.withResolvers();
   send({ channel: "artcraft:print", kind: "pdf", jobId: 2, title: "BackToApp", bytes: pdfHeader });
   nowMs += 600;
   doc.activeElement = toastBtn;
   ui.triggerConfirmPrint();
   await flushMicrotasks();
+
+  doc.activeElement = chatInput;
+  host.dispatchEvent(new Event("focusin"));
+  doc.activeElement = frame;
+  host.dispatchEvent(new Event("blur"));
+  doc.activeElement = toastBtn;
   ui.triggerCancel();
   await flushMicrotasks();
   expect(frameFocus).toHaveBeenCalledTimes(1);
   expect(guestFocus).toHaveBeenCalledTimes(1);
   expect(chatInput.focus).toHaveBeenCalledTimes(1);
+
+  handle.disconnect();
+});
+
+it("always shows saved return notes even within the 3s cooldown or after hitting the failure toast cap", async () => {
+  const doc = { activeElement: null as unknown, body: {} };
+  const host = Object.assign(new EventTarget(), {
+    document: doc as unknown as Document,
+  }) as unknown as Window;
+  const guest = { postMessage: vi.fn(), focus: vi.fn() } as unknown as Window;
+  const frame = {
+    contentWindow: guest,
+    focus: vi.fn(),
+    isConnected: true,
+  } as unknown as HTMLIFrameElement;
+  const origin = "t3code://wordcraft.artcraft.invalid";
+
+  let nowMs = 20_000;
+  let visible = true;
+  const coordinator = createPrintCoordinator();
+  const ui = createTestNotifier();
+  const handle = connectEditorPrint(host, frame, "wordcraft", origin, () => visible, {
+    renderPdf: async () => ({
+      paper: { widthPt: 612, heightPt: 792 },
+      sheets: [{ widthPt: 612, heightPt: 792, turned: false, png: letterPng }],
+    }),
+    printSheets: vi.fn(async () => {}),
+    coordinator,
+    notifier: ui.notifier,
+    now: () => nowMs,
+    hasUserActivation: () => false,
+  });
+
+  const send = (data: Record<string, unknown>) =>
+    host.dispatchEvent(Object.assign(new Event("message"), { source: guest, origin, data }));
+
+  // 1. Leave while Print notice shows, return (note 1), print again, switch away and back within 3s (note 2).
+  send({ channel: "artcraft:print", kind: "pdf", jobId: 1, title: "FirstLeave", bytes: pdfHeader });
+  visible = false;
+  handle.onHidden();
+  visible = true;
+  handle.onVisible();
+  expect(ui.failures).toHaveLength(1);
+  expect(ui.failures[0]!.description).toContain("FirstLeave");
+
+  nowMs += 1_000;
+  send({
+    channel: "artcraft:print",
+    kind: "pdf",
+    jobId: 2,
+    title: "SecondLeave",
+    bytes: pdfHeader,
+  });
+  visible = false;
+  handle.onHidden();
+  nowMs += 500;
+  visible = true;
+  handle.onVisible();
+  expect(ui.failures).toHaveLength(2);
+  expect(ui.failures[1]!.description).toContain("SecondLeave");
+
+  // 2. Ordinary failures remain throttled once the 3-per-10s cap is reached, while a saved return note still shows.
+  nowMs += 15_000;
+  send({ channel: "artcraft:print", kind: "error", jobId: 3, reason: "empty" });
+  send({ channel: "artcraft:print", kind: "error", jobId: 4, reason: "too-large" });
+  send({ channel: "artcraft:print", kind: "error", jobId: 5, reason: "too-many-pages" });
+  expect(ui.failures).toHaveLength(5);
+
+  // 4th ordinary failure within 10s is still capped.
+  send({ channel: "artcraft:print", kind: "error", jobId: 6, reason: "read-failed" });
+  expect(ui.failures).toHaveLength(5);
+
+  // Saved return note still shows even though the window cap is already full.
+  send({ channel: "artcraft:print", kind: "pdf", jobId: 7, title: "AfterCap", bytes: pdfHeader });
+  visible = false;
+  handle.onHidden();
+  nowMs += 500;
+  visible = true;
+  handle.onVisible();
+  expect(ui.failures).toHaveLength(6);
+  expect(ui.failures[5]!.description).toContain("AfterCap");
+
+  // And because the return note was recorded in the recent list, ordinary failures stay capped.
+  nowMs += 9_600; // clears the earlier 3 failures at t=36.5s, leaving only AfterCap at t=37s
+  send({ channel: "artcraft:print", kind: "error", jobId: 8, reason: "empty" });
+  send({ channel: "artcraft:print", kind: "error", jobId: 9, reason: "too-large" });
+  expect(ui.failures).toHaveLength(8);
+  send({ channel: "artcraft:print", kind: "error", jobId: 10, reason: "too-many-pages" });
+  expect(ui.failures).toHaveLength(8); // capped at 3 (AfterCap + empty + too-large)
 
   handle.disconnect();
 });
