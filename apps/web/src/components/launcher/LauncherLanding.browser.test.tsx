@@ -16,6 +16,7 @@ import { cdp, page, userEvent } from "vite-plus/test/browser";
 import { setExploringWithoutAI } from "~/lib/appLauncher";
 import {
   acquire,
+  activeEditor,
   closeEditor,
   editors,
   pendingAppSetup,
@@ -503,8 +504,14 @@ it("skips an empty mod step and keeps the prompt on the setup page when AI setup
     requestStoreDetail(app.id);
     await launcher.router.navigate({ to: "/", hash: "store" });
     await page.getByRole("button", { name: "Get openDAW" }).first().click();
-    const resume = page.getByRole("button", { name: "Connect AI to finish", exact: true }).first();
+    const tryAgain = page.getByRole("button", { name: "Try again", exact: true }).first();
+    const resume = page.getByRole("button", { name: "Connect AI", exact: true }).first();
+    await expect.element(tryAgain).toBeVisible();
     await expect.element(resume).toBeVisible();
+    expect(
+      tryAgain.element().compareDocumentPosition(resume.element()) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
     const prompt = page.getByRole("textbox", { name: "What would you like to change?" });
     await expect.element(prompt).toBeVisible();
     await expect
@@ -516,12 +523,242 @@ it("skips an empty mod step and keeps the prompt on the setup page when AI setup
     await expect.element(pane).toBeVisible();
     await expect.element(pane.getByText("Why?", { exact: true })).not.toBeInTheDocument();
     await pane.getByRole("button", { name: "Close", exact: true }).click();
+    await expect.element(tryAgain).toBeVisible();
     await expect.element(resume).toBeVisible();
     await expect.element(prompt).toBeVisible();
     expect(launcher.sent()).toHaveLength(0);
   } finally {
     requestStoreDetail(null);
     selectLauncherPage("home");
+    native.source.mockReset();
+    setExploringWithoutAI(false);
+  }
+});
+
+it("offers Try again before Connect AI on the setup page, retries twice in a row while keeping the user's draft, and shows plain space/download copy", async () => {
+  const app = editors.find((a) => a.id === "hyperframes")!;
+  let attempts = 0;
+  native.source.mockImplementation(async ({ action, id }) => {
+    if (action === "reviewedList") return { reviewedStatus: { items: [], busy: false } };
+    if (action === "open" && id === "hyperframes") {
+      attempts += 1;
+      if (attempts === 1)
+        throw new Error(
+          "Not enough free space to install HyperFrames. Free up disk space and try again.",
+        );
+      if (attempts === 2)
+        throw new Error("Could not download HyperFrames. Check your connection and try again.");
+      return { version: "0.10.42" };
+    }
+    return { apps: [] };
+  });
+  setExploringWithoutAI(true);
+  try {
+    await using launcher = await docsLauncher([]);
+    requestStoreDetail(app.id);
+    await launcher.router.navigate({ to: "/", hash: "store" });
+    await page.getByRole("button", { name: "Get HyperFrames" }).first().click();
+
+    const tryAgain = page.getByRole("button", { name: "Try again", exact: true }).first();
+    const connectAi = page.getByRole("button", { name: "Connect AI", exact: true }).first();
+    await expect.element(tryAgain).toBeVisible();
+    await expect.element(connectAi).toBeVisible();
+    expect(
+      tryAgain.element().compareDocumentPosition(connectAi.element()) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    await expect
+      .element(
+        page.getByText(
+          "Not enough free space to install HyperFrames. Free up disk space and try again.",
+        ),
+      )
+      .toBeVisible();
+    expect(document.body.innerText).not.toContain("Check your connection");
+
+    const prompt = page.getByRole("textbox", { name: "What would you like to change?" });
+    await prompt.click();
+    await insertText("Add chapter markers");
+    await expect.element(prompt).toHaveTextContent("Add chapter markers");
+
+    await tryAgain.click();
+    await expect
+      .element(
+        page.getByText("Could not download HyperFrames. Check your connection and try again."),
+      )
+      .toBeVisible();
+    expect(attempts).toBe(2);
+    await expect.element(prompt).toHaveTextContent("Add chapter markers");
+
+    await tryAgain.click();
+    await vi.waitFor(() => expect(attempts).toBe(3));
+    expect(launcher.sent()).toHaveLength(0);
+  } finally {
+    requestStoreDetail(null);
+    selectLauncherPage("home");
+    closeEditor(app.id);
+    await removeEditor(app);
+    native.source.mockReset();
+    setExploringWithoutAI(false);
+  }
+});
+
+it("offers Try again before Connect AI on the inline Store notice and retries twice in a row while keeping the Store filter", async () => {
+  const app = editors.find((a) => a.id === "hyperframes")!;
+  let attempts = 0;
+  native.source.mockImplementation(async ({ action, id }) => {
+    if (action === "open" && id === "hyperframes") {
+      attempts += 1;
+      if (attempts === 1)
+        throw new Error(
+          "Not enough free space to install HyperFrames. Free up disk space and try again.",
+        );
+      if (attempts === 2)
+        throw new Error("Could not download HyperFrames. Check your connection and try again.");
+      return { version: "0.10.42" };
+    }
+    return { apps: [] };
+  });
+  setExploringWithoutAI(true);
+  try {
+    await using launcher = await docsLauncher([]);
+    await launcher.router.navigate({ to: "/", hash: "store" });
+    const search = page.getByRole("searchbox").first();
+    await search.fill("HyperFrames");
+    await page.getByRole("button", { name: "Get HyperFrames" }).first().click();
+
+    const tryAgain = page.getByRole("button", { name: "Try again", exact: true }).first();
+    const connectAi = page.getByRole("button", { name: "Connect AI", exact: true }).first();
+    await expect.element(tryAgain).toBeVisible();
+    await expect.element(connectAi).toBeVisible();
+    expect(
+      tryAgain.element().compareDocumentPosition(connectAi.element()) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    await expect
+      .element(
+        page.getByText(
+          "Not enough free space to install HyperFrames. Free up disk space and try again.",
+        ),
+      )
+      .toBeVisible();
+    await expect.element(search).toHaveValue("HyperFrames");
+
+    await tryAgain.click();
+    await expect
+      .element(
+        page.getByText("Could not download HyperFrames. Check your connection and try again."),
+      )
+      .toBeVisible();
+    expect(attempts).toBe(2);
+    await expect.element(search).toHaveValue("HyperFrames");
+
+    await tryAgain.click();
+    await vi.waitFor(() => expect(attempts).toBe(3));
+    expect(launcher.sent()).toHaveLength(0);
+  } finally {
+    selectLauncherPage("home");
+    closeEditor(app.id);
+    await removeEditor(app);
+    native.source.mockReset();
+    setExploringWithoutAI(false);
+  }
+});
+
+it("keeps B's failure in the top notice while showing A's failure and Try again on A's card, including after B is dismissed", async () => {
+  const firstPending = Promise.withResolvers<never>();
+  const secondPending = Promise.withResolvers<never>();
+  let plannotatorAttempts = 0;
+  let hyperframesAttempts = 0;
+  native.source.mockImplementation(async ({ action, id }) => {
+    if (action === "open" && id === "hyperframes") {
+      hyperframesAttempts += 1;
+      if (hyperframesAttempts === 1) return firstPending.promise;
+      return { version: "0.10.42" };
+    }
+    if (action === "open" && id === "plannotator") {
+      plannotatorAttempts += 1;
+      if (plannotatorAttempts === 1) return secondPending.promise;
+      return { version: "0.29.29" };
+    }
+    return { apps: [] };
+  });
+  setExploringWithoutAI(true);
+  try {
+    await using launcher = await docsLauncher([]);
+    await launcher.router.navigate({ to: "/", hash: "store" });
+    await page.getByRole("tab", { name: "Apps" }).click();
+    await page.getByRole("button", { name: "Get HyperFrames", exact: true }).click();
+    await page.getByRole("button", { name: "Get Plannotator", exact: true }).click();
+    await vi.waitFor(() => {
+      expect(hyperframesAttempts).toBe(1);
+      expect(plannotatorAttempts).toBe(1);
+    });
+
+    // B fails first, then A fails later: B stays in the top notice while A shows on A's card.
+    secondPending.reject(
+      new Error("Could not download Plannotator. Check your connection and try again."),
+    );
+    await expect
+      .element(
+        page.getByText("Could not download Plannotator. Check your connection and try again."),
+      )
+      .toBeVisible();
+    firstPending.reject(
+      new Error("Not enough free space to install HyperFrames. Free up disk space and try again."),
+    );
+    await expect
+      .element(
+        page.getByText(
+          "Not enough free space to install HyperFrames. Free up disk space and try again.",
+        ),
+      )
+      .toBeVisible();
+    // B's message stays in the top notice and dismissing B leaves A's card failure and Try again intact.
+    await expect
+      .element(
+        page.getByText("Could not download Plannotator. Check your connection and try again."),
+      )
+      .toBeVisible();
+    await page.getByRole("button", { name: "Dismiss", exact: true }).click();
+    await expect
+      .element(
+        page.getByText("Could not download Plannotator. Check your connection and try again."),
+      )
+      .not.toBeInTheDocument();
+    await expect
+      .element(
+        page.getByText(
+          "Not enough free space to install HyperFrames. Free up disk space and try again.",
+        ),
+      )
+      .toBeVisible();
+
+    // Even after B succeeds and opens, returning to Store still shows A's failure and Try again on A's card.
+    await page.getByRole("button", { name: "Get Plannotator", exact: true }).click();
+    await vi.waitFor(() => expect(activeEditor()).toBe("plannotator"));
+    closeEditor("plannotator");
+    selectLauncherPage("store");
+    await launcher.router.navigate({ to: "/", hash: "store" });
+    await page.getByRole("tab", { name: "Apps" }).click();
+    await expect
+      .element(
+        page.getByText(
+          "Not enough free space to install HyperFrames. Free up disk space and try again.",
+        ),
+      )
+      .toBeVisible();
+
+    // Retrying A from A's card runs HyperFrames again without re-running Plannotator.
+    await page.getByRole("button", { name: "Try again", exact: true }).first().click();
+    await vi.waitFor(() => expect(hyperframesAttempts).toBe(2));
+    expect(plannotatorAttempts).toBe(2);
+  } finally {
+    selectLauncherPage("home");
+    closeEditor("plannotator");
+    closeEditor("hyperframes");
+    await removeEditor(editors.find((a) => a.id === "plannotator")!);
+    await removeEditor(editors.find((a) => a.id === "hyperframes")!);
     native.source.mockReset();
     setExploringWithoutAI(false);
   }

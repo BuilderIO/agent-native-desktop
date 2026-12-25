@@ -24009,6 +24009,15 @@
   "858f5ddc044e95a1": "Launching…",
   "470614bd34468f4f": "Launch AppFlowy",
   "59ded0c182c8ad2e": "AppFlowy wird auf diesem Mac erstellt und braucht einen Mac mit Apple-Chip.",
+  "f45eb74904256eb3": [
+    "Nicht genug freier Speicherplatz zum Installieren von ",
+    ["name"],
+    ". Gib Speicherplatz frei und versuche es erneut."
+  ],
+  "278b18b9f46053f5": [
+    ["name"],
+    " konnte nicht heruntergeladen werden. Prüfe deine Verbindung und versuche es erneut."
+  ],
   "cea19a1a20b54e79": "Preparing…",
   "27cfce9147f299b8": [["action"], " ", ["name"]],
   "75b4b9cc0aa20214": "View progress",
@@ -24779,7 +24788,6 @@
   "ed877ed4adf1eac6": ["Could not start prompt editing for ", ["name"], "."],
   "cff83f587a9f214b": "Customize",
   "1e2d1e0cf04c00b0": "Customize with a prompt",
-  "2b85e672f53841ac": "Zum Abschließen KI verbinden",
   "8ae05b41c945c89a": "Reloading…",
   "a63c43126ee27f04": ["Show ", ["name"]],
   "1bc54c9d1809e462": [["name"], " is open in a separate window"],

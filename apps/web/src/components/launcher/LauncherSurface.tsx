@@ -746,7 +746,13 @@ export function LauncherSurface({
             {modsApp ? (
               <div key={modsApp.id} data-style-tab={modsApp.id} className="absolute inset-0">
                 {installing ? (
-                  <EditorModStore fullPane preparing={installing} resume={setup?.resume} />
+                  <EditorModStore
+                    fullPane
+                    preparing={installing}
+                    retry={setup?.retry}
+                    resume={setup?.resume}
+                    failureMessage={setup?.failureMessage}
+                  />
                 ) : native ? (
                   <EditorModStore tab={native} />
                 ) : null}

@@ -55,7 +55,8 @@ vi.mock("../src/components/launcher/installSession", () => {
         if (
           result.status === "failed" &&
           !controller.signal.aborted &&
-          /download failed/i.test(result.detail ?? "")
+          "repairable" in result &&
+          result.repairable === true
         )
           await resume(current);
         return !controller.signal.aborted;

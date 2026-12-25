@@ -1,7 +1,7 @@
 import * as NodeEvents from "node:events";
 import { afterEach, expect, it, vi } from "vite-plus/test";
 import { setUnsavedEditorsDeps } from "../window/UnsavedEditors.ts";
-import { createAppTab } from "./AppTab.ts";
+import { appTabStepError, createAppTab, formatAppTabFailureLog } from "./AppTab.ts";
 import { createLocalTab } from "./LocalTab.ts";
 
 afterEach(() => {
@@ -368,4 +368,351 @@ it("leaves a replacement session open if the tab was reopened while a close dial
   await tab.close();
   expect(views[1]!.close).toHaveBeenCalledOnce();
   views.forEach((v) => v.emit("destroyed"));
+});
+
+it("builds failure logs strictly from fixed-form allowlisted fields with zero free text", async () => {
+  const { owner } = fixture();
+  const hostile = [
+    "Q4-salaries-2026.csv",
+    "Confidential board memo about acquisition",
+    "/Users/Jane Doe/Documents/budget.csv",
+    "/Users/Jane Doe/a;b;c/notes.txt",
+    '\\"tok_escaped_999\\"',
+    "https://private.internal.corp/v1/secret-path-token-777/pkg.tgz?token=secret123",
+    "Bearer eyJsecret",
+  ].join(" ");
+  const rootCause = Object.assign(new Error(`open failed: ${hostile}`), {
+    code: "EACCES",
+    statusCode: 403,
+    stdout: "private document content that must never be logged",
+  });
+  const stderr = [
+    hostile,
+    'sandbox-exec: deny(1) file-read-data /Users/Jane Doe/a;b;c/Q4-salaries-2026.csv \\"tok_escaped_999\\"',
+    "cookie=topsecret123 " + "x".repeat(400),
+  ].join("\n");
+  const tagged = appTabStepError("start", rootCause, stderr);
+  const app = createAppTab({
+    id: "hyperframes",
+    start: async () => {
+      throw tagged;
+    },
+    remove: async () => {},
+  });
+  using errorLog = vi.spyOn(console, "error").mockImplementation(() => {});
+  let caught: unknown;
+  try {
+    await app.open(owner);
+  } catch (error) {
+    caught = error;
+  }
+  expect(caught).toBeInstanceOf(Error);
+  const err = caught as Error;
+  expect(err.message).toBe("Could not start HyperFrames. Try again.");
+  expect(err.cause).toBe(tagged);
+  expect(errorLog).toHaveBeenCalledOnce();
+  const logged = String(errorLog.mock.calls[0]?.[0] ?? "");
+  const expectedBytes = Buffer.byteLength(stderr, "utf8");
+  expect(logged).toBe(
+    `[app-tab] hyperframes open failed (step: start): error=Error, code=EACCES, http=403, host=other, sandbox=file-read-data, stderrBytes=${expectedBytes}`,
+  );
+  for (const forbidden of [
+    "Q4-salaries-2026.csv",
+    "Confidential",
+    "Jane Doe",
+    "a;b;c",
+    "tok_escaped_999",
+    "private.internal.corp",
+    "secret-path-token-777",
+    "secret123",
+    "eyJsecret",
+    "topsecret123",
+    "private document content",
+  ]) {
+    expect(logged).not.toContain(forbidden);
+  }
+
+  const unknownFields = formatAppTabFailureLog(
+    "hyperframes",
+    appTabStepError(
+      "node",
+      Object.assign(new Error(hostile), {
+        name: "CustomSecretError",
+        code: "E_NOT_IN_LIST",
+        signal: "SIGKILL",
+      }),
+      hostile,
+    ),
+  );
+  expect(unknownFields).toBe(
+    `[app-tab] hyperframes open failed (step: node): error=other, code=other, signal=SIGKILL, host=other, stderrBytes=${Buffer.byteLength(hostile, "utf8")}`,
+  );
+});
+
+it("reads execFile stderr on npm failures using only structured fields and classifies registry errors as downloads", async () => {
+  const { owner } = fixture();
+  const stderr = [
+    "npm ERR! code E403",
+    "npm ERR! 403 Forbidden - GET https://registry.npmjs.org/v1/tok_npm_path_777/hyperframes.tgz",
+    'npm ERR! detail "tok_quoted_npm_888" Q4-salaries-2026.csv',
+  ].join("\n");
+  const npmErr = Object.assign(new Error("Command failed: npm ci"), {
+    code: 1,
+    stderr,
+  });
+  const app = createAppTab({
+    id: "hyperframes",
+    start: async () => {
+      throw appTabStepError("npm", npmErr);
+    },
+    remove: async () => {},
+  });
+  using errorLog = vi.spyOn(console, "error").mockImplementation(() => {});
+  await expect(app.open(owner)).rejects.toThrow(
+    "Could not download HyperFrames. Check your connection and try again.",
+  );
+  expect(errorLog).toHaveBeenCalledOnce();
+  const logged = String(errorLog.mock.calls[0]?.[0] ?? "");
+  expect(logged).toBe(
+    `[app-tab] hyperframes open failed (step: npm): error=Error, code=E403, exit=1, http=403, host=registry.npmjs.org, stderrBytes=${Buffer.byteLength(stderr, "utf8")}`,
+  );
+  expect(logged).not.toContain("tok_npm_path_777");
+  expect(logged).not.toContain("tok_quoted_npm_888");
+  expect(logged).not.toContain("Q4-salaries-2026.csv");
+});
+
+it("reports plain free-space and failed-download messages and keeps local start failures free of connection copy", async () => {
+  const { owner } = fixture();
+  using _errorLog = vi.spyOn(console, "error").mockImplementation(() => {});
+
+  const spaceApp = createAppTab({
+    id: "hyperframes",
+    start: async () => {
+      throw appTabStepError(
+        "export tools",
+        new Error("Free 600 MB to install Studio export tools."),
+      );
+    },
+    remove: async () => {},
+  });
+  await expect(spaceApp.open(owner)).rejects.toThrow(
+    "Not enough free space to install HyperFrames. Free up disk space and try again.",
+  );
+
+  const enospcApp = createAppTab({
+    id: "hyperframes",
+    start: async () => {
+      throw appTabStepError("npm", Object.assign(new Error("write failed"), { code: "ENOSPC" }));
+    },
+    remove: async () => {},
+  });
+  await expect(enospcApp.open(owner)).rejects.toThrow(
+    "Not enough free space to install HyperFrames. Free up disk space and try again.",
+  );
+
+  const downloadApp = createAppTab({
+    id: "hyperframes",
+    start: async () => {
+      throw appTabStepError("export tools", new Error("Could not download Chrome Headless Shell."));
+    },
+    remove: async () => {},
+  });
+  await expect(downloadApp.open(owner)).rejects.toThrow(
+    "Could not download HyperFrames. Check your connection and try again.",
+  );
+
+  // Outer "fetch failed" with loopback address only in inner cause must NOT say "Check your connection".
+  const innerLoopback = Object.assign(new Error("connect ECONNREFUSED 127.0.0.1:53782"), {
+    code: "ECONNREFUSED",
+    address: "127.0.0.1",
+    port: 53782,
+  });
+  const namedLocalApp = createAppTab({
+    id: "code-server",
+    name: "VS Code (OSS)",
+    start: async () => {
+      throw new TypeError("fetch failed", { cause: innerLoopback });
+    },
+    remove: async () => {},
+  });
+  await expect(namedLocalApp.open(owner)).rejects.toThrow(
+    "Could not start VS Code (OSS). Try again.",
+  );
+
+  const loopbackStartApp = createAppTab({
+    id: "hyperframes",
+    start: async () => {
+      throw appTabStepError("start", new TypeError("fetch failed", { cause: innerLoopback }));
+    },
+    remove: async () => {},
+  });
+  await expect(loopbackStartApp.open(owner)).rejects.toThrow(
+    "Could not start HyperFrames. Try again.",
+  );
+
+  // Unknown app IDs passed directly to the formatter log as "own-app".
+  expect(formatAppTabFailureLog("My Private App", new Error("boom"))).toBe(
+    "[app-tab] own-app open failed: error=Error",
+  );
+});
+
+it.each([
+  {
+    label: "fetch failed with UND_ERR_CONNECT_TIMEOUT",
+    error: () =>
+      appTabStepError(
+        "node",
+        new TypeError("fetch failed", {
+          cause: Object.assign(new Error("connect timeout"), { code: "UND_ERR_CONNECT_TIMEOUT" }),
+        }),
+      ),
+    expected: "Could not download HyperFrames. Check your connection and try again.",
+  },
+  {
+    label: "fetch failed with UND_ERR_SOCKET",
+    error: () =>
+      appTabStepError(
+        "node",
+        new TypeError("fetch failed", {
+          cause: Object.assign(new Error("other side closed"), { code: "UND_ERR_SOCKET" }),
+        }),
+      ),
+    expected: "Could not download HyperFrames. Check your connection and try again.",
+  },
+  {
+    label: "CERT_HAS_EXPIRED",
+    error: () =>
+      appTabStepError(
+        "export tools",
+        Object.assign(new Error("cert"), { code: "CERT_HAS_EXPIRED" }),
+      ),
+    expected: "Could not download HyperFrames. Check your connection and try again.",
+  },
+  {
+    label: "UNABLE_TO_VERIFY_LEAF_SIGNATURE",
+    error: () =>
+      appTabStepError(
+        "export tools",
+        Object.assign(new Error("leaf"), { code: "UNABLE_TO_VERIFY_LEAF_SIGNATURE" }),
+      ),
+    expected: "Could not download HyperFrames. Check your connection and try again.",
+  },
+  {
+    label: "unknown code does not block exact host download message",
+    error: () =>
+      appTabStepError(
+        "export tools",
+        Object.assign(new Error("Could not download FFmpeg."), { code: "CUSTOM_TRANSIENT" }),
+      ),
+    expected: "Could not download HyperFrames. Check your connection and try again.",
+  },
+  {
+    label: "EACCES blocks download message fallback",
+    error: () =>
+      appTabStepError(
+        "export tools",
+        Object.assign(new Error("Could not download FFmpeg."), { code: "EACCES" }),
+      ),
+    expected: "Could not start HyperFrames. Try again.",
+  },
+  {
+    label: "Downloads file path stays general",
+    error: () =>
+      appTabStepError(
+        "render server",
+        new Error("Could not read /Users/Jane Doe/Downloads/Q4-salaries.csv"),
+      ),
+    expected: "Could not start HyperFrames. Try again.",
+  },
+  {
+    label: "wrong-size and checksum mismatch stay general",
+    error: () => appTabStepError("export tools", new Error("The tool checksum did not match.")),
+    expected: "Could not start HyperFrames. Try again.",
+  },
+])("classifies AppTab failure: $label", async ({ error, expected }) => {
+  const { owner } = fixture();
+  using _errorLog = vi.spyOn(console, "error").mockImplementation(() => {});
+  const app = createAppTab({
+    id: "hyperframes",
+    start: async () => {
+      throw error();
+    },
+    remove: async () => {},
+  });
+  await expect(app.open(owner)).rejects.toThrow(expected);
+});
+
+it("gives a second concurrent opener the clean error message and logs once", async () => {
+  const { owner } = fixture();
+  const pending = Promise.withResolvers<never>();
+  const app = createAppTab({
+    id: "hyperframes",
+    start: () => pending.promise,
+    remove: async () => {},
+  });
+  using errorLog = vi.spyOn(console, "error").mockImplementation(() => {});
+  const first = app.open(owner);
+  const second = app.open(owner);
+  pending.reject(
+    appTabStepError(
+      "start",
+      new Error("raw internal error /Users/alice/secret-quarterly-plan.docx"),
+    ),
+  );
+  const [r1, r2] = await Promise.allSettled([first, second]);
+  expect(r1.status).toBe("rejected");
+  expect(r2.status).toBe("rejected");
+  expect((r1 as PromiseRejectedResult).reason.message).toBe(
+    "Could not start HyperFrames. Try again.",
+  );
+  expect((r2 as PromiseRejectedResult).reason.message).toBe(
+    "Could not start HyperFrames. Try again.",
+  );
+  expect(errorLog).toHaveBeenCalledOnce();
+});
+
+it("does not log cancelled starts as failures while still logging timeouts", async () => {
+  const { owner, contents, ready } = fixture();
+  const started = Promise.withResolvers<AbortSignal>();
+  const cancelledApp = createAppTab({
+    id: "hyperframes",
+    start: (signal) => {
+      started.resolve(signal);
+      return new Promise((_, reject) => {
+        signal.addEventListener("abort", () => reject(signal.reason), { once: true });
+      });
+    },
+    remove: async () => {},
+  });
+  using errorLog = vi.spyOn(console, "error").mockImplementation(() => {});
+  const opening = cancelledApp.open(owner);
+  await started.promise;
+  await cancelledApp.close();
+  await expect(opening).rejects.toThrow("Could not start HyperFrames. Try again.");
+  expect(errorLog).not.toHaveBeenCalled();
+
+  const { app: abortedNavApp, owner: navOwner, contents: navContents, ready: navReady } = fixture();
+  navContents.loadURL.mockRejectedValueOnce(
+    Object.assign(new Error("aborted"), { code: "ERR_ABORTED" }),
+  );
+  navReady.resolve();
+  await expect(abortedNavApp.open(navOwner)).rejects.toThrow(
+    "Could not start OpenCode. Try again.",
+  );
+  expect(errorLog).not.toHaveBeenCalled();
+
+  const timedOutApp = createAppTab({
+    id: "hyperframes",
+    start: async () => {
+      throw appTabStepError("start", new DOMException("The operation timed out.", "TimeoutError"));
+    },
+    remove: async () => {},
+  });
+  await expect(timedOutApp.open(owner)).rejects.toThrow("Could not start HyperFrames. Try again.");
+  expect(errorLog).toHaveBeenCalledOnce();
+  expect(String(errorLog.mock.calls[0]?.[0] ?? "")).toBe(
+    "[app-tab] hyperframes open failed (step: start): error=TimeoutError",
+  );
+  void contents;
+  void ready;
 });

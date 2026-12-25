@@ -63,7 +63,9 @@ type Props =
   | { tab: Parameters<typeof canMatchTheme>[0]; onGoToApp?: () => void }
   | {
       preparing: Parameters<typeof canMatchTheme>[0]["app"];
+      retry?: (() => void) | undefined;
       resume?: (() => void) | undefined;
+      failureMessage?: string | undefined;
       onDismiss?: () => void;
     }
   | {
@@ -301,7 +303,9 @@ export function EditorModStore(props: Props & { fullPane?: boolean }) {
     }
     setEditing(false);
   }
+  const retry = "preparing" in props ? props.retry : undefined;
   const resume = "preparing" in props ? props.resume : undefined;
+  const failureMessage = "preparing" in props ? props.failureMessage : undefined;
   const header = (
     <header className={cn("space-y-3", !steps && "px-4 py-3", !fullPane && "border-b")}>
       <div className="flex flex-wrap items-center gap-2">
@@ -539,7 +543,9 @@ export function EditorModStore(props: Props & { fullPane?: boolean }) {
                   app={app}
                   state={host.nativeStatus}
                   preparing={!!preparing}
+                  retry={retry}
                   resume={resume}
+                  failureMessage={failureMessage}
                   open={onGoToApp}
                   restoring={restoring}
                 />

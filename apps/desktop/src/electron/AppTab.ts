@@ -83,7 +83,502 @@ interface AppTabCloseOptions {
   readonly expectedSession?: symbol;
 }
 
-function tabTitle(app: TabApp): string {
+const APP_TAB_STEP_META = Symbol("appTabStepMeta");
+
+interface AppTabStepMeta {
+  readonly step: string;
+  readonly stderr?: string | undefined;
+}
+
+const MAX_EXEC_STDERR_BYTES = 8_192;
+
+function readErrorStderr(cause: unknown): string | undefined {
+  if (!cause || typeof cause !== "object" || !("stderr" in cause)) return undefined;
+  const raw = (cause as { stderr?: unknown }).stderr;
+  let text: string | undefined;
+  if (typeof raw === "string") text = raw;
+  else if (Buffer.isBuffer(raw)) text = raw.subarray(0, MAX_EXEC_STDERR_BYTES).toString("utf8");
+  if (!text) return undefined;
+  if (Buffer.byteLength(text, "utf8") > MAX_EXEC_STDERR_BYTES) {
+    text = Buffer.from(text, "utf8").subarray(0, MAX_EXEC_STDERR_BYTES).toString("utf8");
+  }
+  return text.trim() ? text : undefined;
+}
+
+/** Tags an error from an app runtime with the failing step and optional bounded stderr for local logs. */
+export function appTabStepError(step: string, cause: unknown, stderr?: string): Error {
+  const existing = readAppTabStepMeta(cause);
+  const resolvedStderr = stderr ?? existing?.stderr ?? readErrorStderr(cause);
+  if (existing && (!resolvedStderr || existing.stderr)) {
+    return cause instanceof Error ? cause : new Error(String(cause), { cause });
+  }
+  const message = cause instanceof Error ? cause.message : String(cause);
+  const wrapped = new Error(message, { cause });
+  const code =
+    cause && typeof cause === "object" && "code" in cause && typeof cause.code === "string"
+      ? cause.code
+      : undefined;
+  if (code) Object.assign(wrapped, { code });
+  Object.defineProperty(wrapped, APP_TAB_STEP_META, {
+    value: {
+      step: existing?.step ?? step,
+      stderr: resolvedStderr,
+    } satisfies AppTabStepMeta,
+    enumerable: false,
+  });
+  return wrapped;
+}
+
+export function readAppTabStepMeta(error: unknown): AppTabStepMeta | undefined {
+  let current: unknown = error;
+  const seen = new Set<unknown>();
+  for (let depth = 0; depth < 6 && current && typeof current === "object"; depth++) {
+    if (seen.has(current)) break;
+    seen.add(current);
+    const meta = (current as Record<PropertyKey, unknown>)[APP_TAB_STEP_META] as
+      | AppTabStepMeta
+      | undefined;
+    if (meta) return meta;
+    current = "cause" in current ? (current as { cause?: unknown }).cause : undefined;
+  }
+  return undefined;
+}
+
+const ALLOWED_STEPS = new Set(["node", "npm", "render server", "export tools", "start"]);
+
+const ALLOWED_ERROR_CLASSES = new Set([
+  "Error",
+  "TypeError",
+  "RangeError",
+  "SyntaxError",
+  "DOMException",
+  "AbortError",
+  "TimeoutError",
+]);
+
+const ERROR_CODE_SHAPE = /^(?:E[A-Z0-9_]{2,30}|ERR_[A-Z0-9_]{2,40})$/;
+
+const ALLOWED_ERROR_CODES = new Set([
+  "ENOSPC",
+  "EDQUOT",
+  "EACCES",
+  "EPERM",
+  "EROFS",
+  "ENOENT",
+  "EEXIST",
+  "EISDIR",
+  "ENOTDIR",
+  "ECONNREFUSED",
+  "ECONNRESET",
+  "ETIMEDOUT",
+  "ENOTFOUND",
+  "EAI_AGAIN",
+  "EADDRINUSE",
+  "EMFILE",
+  "ENOMEM",
+  "EPIPE",
+  "EHOSTUNREACH",
+  "ENETUNREACH",
+  "EBUSY",
+  "ENOTEMPTY",
+  "EINVAL",
+  "ESRCH",
+  "E400",
+  "E401",
+  "E403",
+  "E404",
+  "E408",
+  "E429",
+  "E500",
+  "E502",
+  "E503",
+  "E504",
+  "EFETCH",
+  "ERR_ABORTED",
+  "ERR_NAME_NOT_RESOLVED",
+  "ERR_INTERNET_DISCONNECTED",
+  "ERR_NETWORK_CHANGED",
+  "ERR_CONNECTION_TIMED_OUT",
+  "ERR_CONNECTION_RESET",
+  "ERR_CONNECTION_REFUSED",
+  "ERR_TLS_CERT_ALTNAME_INVALID",
+  "ERR_SSL_WRONG_VERSION_NUMBER",
+  "ERR_INVALID_URL",
+]);
+
+const ALLOWED_SIGNALS = new Set([
+  "SIGABRT",
+  "SIGALRM",
+  "SIGBUS",
+  "SIGFPE",
+  "SIGHUP",
+  "SIGILL",
+  "SIGINT",
+  "SIGKILL",
+  "SIGPIPE",
+  "SIGQUIT",
+  "SIGSEGV",
+  "SIGTERM",
+  "SIGTRAP",
+]);
+
+const ALLOWED_DOWNLOAD_HOSTS = new Set([
+  "nodejs.org",
+  "registry.npmjs.org",
+  "storage.googleapis.com",
+  "github.com",
+  "objects.githubusercontent.com",
+  "release-assets.githubusercontent.com",
+  "raw.githubusercontent.com",
+  "127.0.0.1",
+  "localhost",
+]);
+
+const ALLOWED_SANDBOX_OPS = new Set([
+  "file-read-data",
+  "file-read-metadata",
+  "file-read-xattr",
+  "file-write-create",
+  "file-write-data",
+  "file-write-mode",
+  "file-write-owner",
+  "file-write-unlink",
+  "file-write-xattr",
+  "file-ioctl",
+  "file-map-executable",
+  "network-outbound",
+  "network-inbound",
+  "network-bind",
+  "mach-lookup",
+  "mach-register",
+  "process-exec",
+  "process-fork",
+  "sysctl-read",
+  "sysctl-write",
+  "ipc-posix-shm-read-data",
+  "ipc-posix-shm-write-data",
+  "forbidden-sandbox-reinit",
+]);
+
+function normalizeErrorCode(raw: string): string {
+  const upper = raw.toUpperCase();
+  return ERROR_CODE_SHAPE.test(upper) && ALLOWED_ERROR_CODES.has(upper) ? upper : "other";
+}
+
+function extractAllowedHosts(text: string): string[] {
+  const hosts: string[] = [];
+  for (const match of text.matchAll(/https?:\/\/[^\s"'`)<>]+/gi)) {
+    try {
+      const hostname = new URL(match[0]).hostname.toLowerCase();
+      if (!hostname) continue;
+      const mapped = ALLOWED_DOWNLOAD_HOSTS.has(hostname) ? hostname : "other";
+      if (!hosts.includes(mapped)) hosts.push(mapped);
+    } catch {
+      // Ignore malformed URL-like text.
+    }
+  }
+  return hosts;
+}
+
+function extractSandboxOps(stderr: string): string[] {
+  const ops: string[] = [];
+  for (const line of stderr.split(/\r?\n/)) {
+    if (!/\bsandbox(?:-exec)?\b|\bdeny\b/i.test(line)) continue;
+    for (const match of line.matchAll(/\bdeny(?:\(\d+\))?\s+([a-z0-9_-]{3,40})\b/gi)) {
+      const op = match[1]?.toLowerCase();
+      if (op && ALLOWED_SANDBOX_OPS.has(op) && !ops.includes(op)) ops.push(op);
+    }
+    if (/\bforbidden-sandbox-reinit\b/i.test(line) && !ops.includes("forbidden-sandbox-reinit")) {
+      ops.push("forbidden-sandbox-reinit");
+    }
+  }
+  return ops;
+}
+
+function extractHttpStatuses(text: string): number[] {
+  const statuses: number[] = [];
+  for (const match of text.matchAll(
+    /\b(?:HTTP|status(?:\s+code)?)\s*[:/]?\s*([1-5]\d\d)\b|\bnpm\s+(?:ERR!|error)\s+([45]\d\d)\b/gi,
+  )) {
+    const num = Number(match[1] ?? match[2]);
+    if (Number.isInteger(num) && num >= 100 && num <= 599 && !statuses.includes(num)) {
+      statuses.push(num);
+    }
+  }
+  return statuses;
+}
+
+interface CauseNode {
+  readonly rawCode?: string | undefined;
+  readonly exitCode?: number | undefined;
+  readonly signal?: string | undefined;
+  readonly httpStatus?: number | undefined;
+  readonly name?: string | undefined;
+  readonly address?: string | undefined;
+  readonly message: string;
+  readonly stderr?: string | undefined;
+}
+
+function collectCauseChain(cause: unknown): CauseNode[] {
+  const nodes: CauseNode[] = [];
+  let current: unknown = cause;
+  const seen = new Set<unknown>();
+  for (let depth = 0; depth < 6 && current !== undefined && current !== null; depth++) {
+    if (typeof current === "object") {
+      if (seen.has(current)) break;
+      seen.add(current);
+    }
+    const obj = typeof current === "object" ? (current as Record<string, unknown>) : undefined;
+    const rawCodeVal = obj?.code;
+    const rawCode =
+      typeof rawCodeVal === "string" && rawCodeVal.trim() ? rawCodeVal.trim() : undefined;
+    const exitCode =
+      typeof obj?.exitCode === "number" &&
+      Number.isInteger(obj.exitCode) &&
+      obj.exitCode > 0 &&
+      obj.exitCode < 256
+        ? obj.exitCode
+        : typeof obj?.status === "number" &&
+            Number.isInteger(obj.status) &&
+            obj.status > 0 &&
+            obj.status < 256
+          ? obj.status
+          : !(current instanceof DOMException) &&
+              typeof rawCodeVal === "number" &&
+              Number.isInteger(rawCodeVal) &&
+              rawCodeVal > 0 &&
+              rawCodeVal < 256
+            ? rawCodeVal
+            : undefined;
+    const signal =
+      typeof obj?.signal === "string" && ALLOWED_SIGNALS.has(obj.signal) ? obj.signal : undefined;
+    const message =
+      current instanceof Error ? current.message : typeof current === "string" ? current : "";
+    const statusFromProp =
+      typeof obj?.statusCode === "number" &&
+      Number.isInteger(obj.statusCode) &&
+      obj.statusCode >= 100 &&
+      obj.statusCode <= 599
+        ? obj.statusCode
+        : typeof obj?.status === "number" &&
+            Number.isInteger(obj.status) &&
+            obj.status >= 400 &&
+            obj.status <= 599
+          ? obj.status
+          : undefined;
+    const httpStatus = statusFromProp ?? extractHttpStatuses(message)[0];
+    const name = current instanceof Error ? current.name : undefined;
+    const address = typeof obj?.address === "string" ? obj.address : undefined;
+    const stderr = readErrorStderr(current);
+    nodes.push({ rawCode, exitCode, signal, httpStatus, name, address, message, stderr });
+    current = obj && "cause" in obj ? obj.cause : undefined;
+  }
+  return nodes;
+}
+
+const ALLOWED_APP_IDS = new Set([
+  "hyperframes",
+  "plannotator",
+  "opencode",
+  "drawdb",
+  "stackedit",
+  "mermaid",
+  "memos",
+  "code-server",
+  "syncthing",
+  "openclaw",
+  "open-webui",
+  "comfyui",
+  "immich",
+  "svgedit",
+  "graphviz",
+  "jsoncrack",
+  "actual-budget",
+  "opendaw",
+  "pireel",
+  "worldmonitor",
+]);
+
+/** Formats a local diagnostic log line strictly from fixed-form allowlisted fields (zero free text). */
+export function formatAppTabFailureLog(appId: string, cause: unknown): string {
+  const safeAppId = ALLOWED_APP_IDS.has(appId) ? appId : "own-app";
+  const meta = readAppTabStepMeta(cause);
+  const nodes = collectCauseChain(cause);
+  let rawStderr = meta?.stderr;
+  let errorClass: string | undefined;
+  const codes: string[] = [];
+  const exits: number[] = [];
+  const signals: string[] = [];
+  const https: number[] = [];
+  const hosts: string[] = [];
+  const sandboxOps: string[] = [];
+  const add = <T>(list: T[], value: T) => {
+    if (!list.includes(value)) list.push(value);
+  };
+  for (const node of nodes) {
+    if (!rawStderr && node.stderr) rawStderr = node.stderr;
+    if (node.name) {
+      const normalized = ALLOWED_ERROR_CLASSES.has(node.name) ? node.name : "other";
+      if (!errorClass || (errorClass === "Error" && normalized !== "Error")) {
+        errorClass = normalized;
+      }
+    }
+    if (node.rawCode) add(codes, normalizeErrorCode(node.rawCode));
+    if (node.exitCode !== undefined) add(exits, node.exitCode);
+    if (node.signal) add(signals, node.signal);
+    if (node.httpStatus !== undefined) add(https, node.httpStatus);
+    for (const host of extractAllowedHosts(node.message)) add(hosts, host);
+  }
+  if (rawStderr) {
+    for (const npmCode of extractNpmStderrCodes(rawStderr)) {
+      add(codes, normalizeErrorCode(npmCode));
+    }
+    for (const status of extractHttpStatuses(rawStderr)) add(https, status);
+    for (const host of extractAllowedHosts(rawStderr)) add(hosts, host);
+    for (const op of extractSandboxOps(rawStderr)) add(sandboxOps, op);
+  }
+  const fields: string[] = [];
+  if (errorClass) fields.push(`error=${errorClass}`);
+  for (const code of codes) fields.push(`code=${code}`);
+  for (const exit of exits) fields.push(`exit=${exit}`);
+  for (const signal of signals) fields.push(`signal=${signal}`);
+  for (const status of https) fields.push(`http=${status}`);
+  for (const host of hosts) fields.push(`host=${host}`);
+  for (const op of sandboxOps) fields.push(`sandbox=${op}`);
+  if (rawStderr) fields.push(`stderrBytes=${Buffer.byteLength(rawStderr, "utf8")}`);
+  const summary = fields.join(", ") || "error=other";
+  const stepPart = meta?.step && ALLOWED_STEPS.has(meta.step) ? ` (step: ${meta.step})` : "";
+  return `[app-tab] ${safeAppId} open failed${stepPart}: ${summary}`;
+}
+
+const DOWNLOAD_CODES = new Set([
+  "ENOTFOUND",
+  "EAI_AGAIN",
+  "ECONNRESET",
+  "ETIMEDOUT",
+  "EPIPE",
+  "EHOSTUNREACH",
+  "ENETUNREACH",
+  "ERR_NAME_NOT_RESOLVED",
+  "ERR_INTERNET_DISCONNECTED",
+  "ERR_NETWORK_CHANGED",
+  "ERR_CONNECTION_TIMED_OUT",
+  "ERR_CONNECTION_RESET",
+  "ERR_TLS_CERT_ALTNAME_INVALID",
+  "UNABLE_TO_VERIFY_LEAF_SIGNATURE",
+  "CERT_HAS_EXPIRED",
+  "UND_ERR_CONNECT_TIMEOUT",
+  "UND_ERR_SOCKET",
+  "UND_ERR_HEADERS_TIMEOUT",
+  "UND_ERR_BODY_TIMEOUT",
+  "E403",
+  "E404",
+  "E429",
+  "E500",
+  "E502",
+  "E503",
+  "E504",
+]);
+
+const KNOWN_NON_DOWNLOAD_CODES = new Set([
+  "EACCES",
+  "EPERM",
+  "EROFS",
+  "ENOENT",
+  "EEXIST",
+  "EISDIR",
+  "ENOTDIR",
+  "EADDRINUSE",
+  "ECONNREFUSED",
+  "EMFILE",
+  "ENOMEM",
+  "EBUSY",
+  "ENOTEMPTY",
+  "EINVAL",
+  "ESRCH",
+  "ERR_ABORTED",
+]);
+
+function extractNpmStderrCodes(stderr: string | undefined): string[] {
+  if (!stderr) return [];
+  const codes: string[] = [];
+  for (const match of stderr.matchAll(/\bnpm\s+(?:ERR!|error)\s+(?:code|errno)\s+([^\s,;]+)/gi)) {
+    const code = match[1]?.trim();
+    if (code && !codes.includes(code)) codes.push(code);
+  }
+  return codes;
+}
+
+function isLoopbackNode(node: CauseNode): boolean {
+  if (
+    node.address &&
+    /^(?:127\.\d+\.\d+\.\d+|::1|::ffff:127\.\d+\.\d+\.\d+)$/i.test(node.address)
+  ) {
+    return true;
+  }
+  if (/\b(?:127\.0\.0\.1|localhost)\b|\[::1\]/i.test(node.message)) return true;
+  for (const host of extractAllowedHosts(node.message)) {
+    if (host === "localhost" || host === "127.0.0.1") {
+      return true;
+    }
+  }
+  return false;
+}
+
+function classifyAppTabFailure(cause: unknown): "space" | "download" | "general" {
+  const meta = readAppTabStepMeta(cause);
+  const nodes = collectCauseChain(cause);
+  const rawCodes: string[] = [];
+  let isLocal = meta?.step === "start";
+  for (const node of nodes) {
+    if (node.rawCode) rawCodes.push(node.rawCode.toUpperCase());
+    for (const npmCode of extractNpmStderrCodes(node.stderr)) {
+      rawCodes.push(npmCode.toUpperCase());
+    }
+    if (isLoopbackNode(node)) isLocal = true;
+  }
+  for (const npmCode of extractNpmStderrCodes(meta?.stderr)) {
+    rawCodes.push(npmCode.toUpperCase());
+  }
+
+  // Classify with raw error codes first across the entire cause chain (never through the log list).
+  if (rawCodes.some((code) => code === "ENOSPC" || code === "EDQUOT")) return "space";
+  if (!isLocal && rawCodes.some((code) => DOWNLOAD_CODES.has(code))) return "download";
+  // A known non-download code (such as EACCES) blocks message fallback; an unknown code does not.
+  if (rawCodes.some((code) => KNOWN_NON_DOWNLOAD_CODES.has(code))) return "general";
+
+  // Inspect exact host messages when no decisive code matched (wrong-size/checksum stay general).
+  for (const node of nodes) {
+    if (
+      /\bfree \d+\s*(?:mb|gb)\b|not enough (?:free )?space|no space left|disk is (?:almost )?full|free up (?:some )?disk space/i.test(
+        node.message,
+      )
+    ) {
+      return "space";
+    }
+  }
+  if (!isLocal) {
+    for (const node of nodes) {
+      if (
+        /^Could not download [^.\n/\\]+\.?$|^(?:fetch failed|Failed to fetch)$/.test(
+          node.message.trim(),
+        )
+      ) {
+        return "download";
+      }
+    }
+  }
+  return "general";
+}
+
+function isCancelledOpen(session: TabSession, cause: unknown): boolean {
+  if (session.controller.signal.aborted || session.owner.isDestroyed()) return true;
+  const nodes = collectCauseChain(cause);
+  if (nodes.some((node) => node.name === "TimeoutError")) return false;
+  return nodes.some((node) => node.name === "AbortError" || node.rawCode === "ERR_ABORTED");
+}
+
+function appTabDisplayName(app: TabApp): string {
   if ("name" in app) return app.name;
   switch (app.id) {
     case "hyperframes":
@@ -99,11 +594,23 @@ function tabTitle(app: TabApp): string {
   }
 }
 
+function appTabFailureMessage(app: TabApp, cause: unknown): string {
+  const kind = classifyAppTabFailure(cause);
+  const label = appTabDisplayName(app);
+  if (kind === "space")
+    return `Not enough free space to install ${label}. Free up disk space and try again.`;
+  if (kind === "download")
+    return `Could not download ${label}. Check your connection and try again.`;
+  if (app.id === "drawdb") return "Could not open drawDB. Try again.";
+  if (app.id === "worldmonitor") return "Could not open World Monitor. Try again.";
+  return `Could not start ${label}. Try again.`;
+}
+
 export function createAppTab(app: TabApp) {
   let current: TabSession | undefined;
   let closing = Promise.resolve();
   const watchesUnload = canCheckBeforeUnload(app.id);
-  const title = tabTitle(app);
+  const title = appTabDisplayName(app);
 
   async function close(options?: AppTabCloseOptions): Promise<boolean> {
     const initial = current;
@@ -282,34 +789,42 @@ export function createAppTab(app: TabApp) {
         if (current.owner !== owner) throw new Error("App is open in another window.");
         return current.ready;
       }
+      const controller = new AbortController();
       const session: TabSession = {
         token: Symbol("app-tab-session"),
         owner,
-        controller: new AbortController(),
-        ready: closing.then(() => launch(session, recovery)),
+        controller,
+        ready: Promise.resolve({ version: "" }),
       };
+      // Wrap errors on the shared ready promise so a second opener receives the same clean message
+      // instead of the raw error, and cancelled starts are not logged as failures.
+      const launched = closing.then(() => launch(session, recovery));
+      session.ready = launched.catch(async (cause) => {
+        const cancelled = isCancelledOpen(session, cause);
+        if (current === session) {
+          current = undefined;
+          session.controller.abort();
+          session.owner.removeListener("destroyed", ownerGone);
+          session.owner.removeListener("render-process-gone", ownerGone);
+          session.owner.removeListener("did-navigate", ownerGone);
+          session.tab?.detach();
+          const contents = session.tab?.view.webContents;
+          if (contents && !contents.isDestroyed()) contents.close();
+          const stopping = Promise.resolve().then(() => session.server?.stop());
+          closing = stopping;
+          await stopping;
+        }
+        if (!cancelled) {
+          // oxlint-disable-next-line effecttsgo/global-console -- Electron main process diagnostic log outside Effect runtime.
+          console.error(formatAppTabFailureLog(app.id, cause));
+        }
+        throw new Error(appTabFailureMessage(app, cause), { cause });
+      });
       current = session;
       owner.once("destroyed", ownerGone);
       owner.once("render-process-gone", ownerGone);
       owner.once("did-navigate", ownerGone);
-      try {
-        return await session.ready;
-      } catch {
-        if (current === session) await close();
-        throw new Error(
-          "name" in app
-            ? `Could not start ${app.name}. Try again.`
-            : app.id === "hyperframes"
-              ? "Could not start HyperFrames. Check your connection and try again."
-              : app.id === "plannotator"
-                ? "Could not start Plannotator. Check your connection and try again."
-                : app.id === "opencode"
-                  ? "Could not start OpenCode. Check your connection and try again."
-                  : app.id === "drawdb"
-                    ? "Could not open drawDB. Check your connection and try again."
-                    : "Could not open World Monitor. Check your connection and try again.",
-        );
-      }
+      return session.ready;
     },
     bounds(owner: Electron.WebContents, rect: Electron.Rectangle | null) {
       if (!current || current.owner !== owner) {
