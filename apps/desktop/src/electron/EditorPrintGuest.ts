@@ -8,7 +8,7 @@ export type PrintableEditorId = (typeof PRINT_EDITORS)[number];
 const PRINT_EDITOR_SET: ReadonlySet<string> = new Set(PRINT_EDITORS);
 const ARTCRAFT_EDITOR_HOST = /^([a-z0-9-]+)\.artcraft\.invalid$/;
 
-export function isPrintableEditor(id: string): id is PrintableEditorId {
+function isPrintableEditor(id: string): id is PrintableEditorId {
   return PRINT_EDITOR_SET.has(id);
 }
 
