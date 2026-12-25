@@ -39,7 +39,7 @@ function createTestNotifier() {
   const confirms: Array<{ title: string; description: string }> = [];
   let cancelCallback: (() => void) | undefined;
   let dialogOpenCancelCallback: (() => void) | undefined;
-  let confirmPrintCallback: (() => void) | undefined;
+  let confirmPrintCallback: (() => boolean) | undefined;
   let confirmDismissCallback: (() => void) | undefined;
   let progressOpened = 0;
   let progressClosed = 0;
@@ -95,7 +95,7 @@ function createTestNotifier() {
     confirms,
     triggerCancel: () => cancelCallback?.(),
     triggerDialogOpenCancel: () => dialogOpenCancelCallback?.(),
-    triggerConfirmPrint: () => confirmPrintCallback?.(),
+    triggerConfirmPrint: () => confirmPrintCallback?.() ?? false,
     triggerConfirmDismiss: () => confirmDismissCallback?.(),
     counts: () => ({
       progressOpened,
@@ -176,10 +176,10 @@ it("validates print payloads strictly by editor, magic bytes, and bounds", () =>
       channel: "artcraft:print",
       kind: "pdf",
       jobId: 1,
-      title: "Report\u0007",
+      title: "Report\u0007\u202Eevil\u200E",
       bytes: pdfHeader,
     }),
-  ).toMatchObject({ ok: true, jobId: 1, request: { kind: "pdf", title: "Report" } });
+  ).toMatchObject({ ok: true, jobId: 1, request: { kind: "pdf", title: "Report evil" } });
   expect(
     parsePrintMessage("gridcraft", {
       channel: "artcraft:print",
@@ -673,13 +673,17 @@ it("shows progress with Cancel, frees printing when an app closes, and handles s
     expect(wcUi.counts().confirmOpened).toBe(0);
     expect(coordinator.activeController).toBeUndefined();
 
-    // Returning to WordCraft shows the confirm notice naming the document; clicking Print opens the dialog.
+    // Returning to WordCraft shows the confirm notice naming the app & document; clicking Print after 500ms opens the dialog.
     wcVisible = true;
     wcHandle.onVisible();
     await flushMicrotasks();
     expect(wcUi.counts().confirmOpened).toBe(1);
     expect(wcUi.confirms.at(-1)?.title).toContain("Long Doc");
-    wcUi.triggerConfirmPrint();
+    expect(wcUi.confirms.at(-1)?.title).toContain("WordCraft");
+    // Click inside 500ms guard is ignored; click after 500ms proceeds.
+    expect(wcUi.triggerConfirmPrint()).toBe(false);
+    nowMs += 600;
+    expect(wcUi.triggerConfirmPrint()).toBe(true);
     await flushMicrotasks();
     expect(wcPrint).toHaveBeenCalledTimes(1);
     expect(wcGuestMessages).toContainEqual({ channel: "artcraft:print:done", jobId: 2 });
@@ -812,6 +816,8 @@ it("keeps a captured print gesture across slow >5s exports and shows no notices 
   handle.onVisible();
   expect(ui.counts().confirmOpened).toBe(2);
   expect(ui.confirms.at(-1)?.title).toContain("Slow Hidden");
+  expect(ui.confirms.at(-1)?.title).toContain("PdfCraft");
+  nowMs += 600;
   ui.triggerConfirmPrint();
   await flushMicrotasks();
   expect(printSheets).toHaveBeenCalledTimes(2);
@@ -866,6 +872,7 @@ it("rebinds Cancel to the resumed job after switching away and returning to a re
     coordinator,
     notifier: ui.notifier,
     hasUserActivation: () => true,
+    confirmClickGuardMs: 0,
   });
 
   host.dispatchEvent(
@@ -1206,7 +1213,7 @@ it("allows exactly one direct print per click, clears gestures on hide, and prev
   expect(printSheets).toHaveBeenCalledTimes(1);
   expect(ui.counts().confirmOpened).toBe(1);
 
-  // Another app cannot push out WordCraft's existing confirm notice.
+  // Another app's notice queues behind WordCraft's existing confirm notice (never pushes it out).
   send(
     { channel: "artcraft:print", kind: "pdf", jobId: 20, title: "OtherDoc", bytes: pdfHeader },
     otherGuest,
@@ -1215,12 +1222,14 @@ it("allows exactly one direct print per click, clears gestures on hide, and prev
   await flushMicrotasks();
   expect(otherUi.counts().confirmOpened).toBe(0);
 
-  // Hiding WordCraft clears its notice and captured gesture.
+  // Hiding WordCraft clears its notice and promotes GridCraft's queued notice.
   nowMs += 10_000;
   userActivated = true;
   send({ channel: "artcraft:print:gesture" });
   visible = false;
   handle.onHidden();
+  expect(otherUi.counts().confirmOpened).toBe(1);
+  otherUi.triggerConfirmDismiss();
   visible = true;
   userActivated = false;
   send({ channel: "artcraft:print", kind: "pdf", jobId: 4, title: "AfterHide", bytes: pdfHeader });
@@ -1474,6 +1483,7 @@ it("does not count cancelled prints toward the burst limit, offers one-click pri
   expect(ui.confirms.at(-1)?.title).toContain("VerySlow");
   expect(ui.confirms.at(-1)?.description).toContain("over a minute");
 
+  nowMs += 600;
   ui.triggerConfirmPrint();
   await flushMicrotasks();
   expect(printSheets).toHaveBeenCalledTimes(3);
@@ -1707,11 +1717,12 @@ it("offers one-click Print instead of 'blocked' when reprinting 0.5-3.5s after C
     expect(ui.counts().confirmOpened).toBe(1);
     expect(ui.confirms.at(-1)?.title).toContain("Notes");
   }
+  nowMs += 600;
   ui.triggerConfirmPrint();
   await flushMicrotasks();
   expect(printSheets).toHaveBeenCalledTimes(2);
 
-  // 2. Focus is in chat (idle >5s), user clicks app's own Print button directly before focus moves, 6s export.
+  // 2. Focus is in chat, user clicks app's own Print button directly before focus moves, 6s export -> one-click notice, never blocked.
   nowMs += 10_000;
   doc.activeElement = chatInput;
   userActivated = true;
@@ -1722,32 +1733,47 @@ it("offers one-click Print instead of 'blocked' when reprinting 0.5-3.5s after C
   send({ channel: "artcraft:print", kind: "pdf", jobId: 3, title: "FromChat", bytes: pdfHeader });
   await flushMicrotasks();
   expect(ui.failures).toEqual([]);
+  expect(ui.counts().confirmOpened).toBe(2);
+  expect(ui.confirms.at(-1)?.title).toContain("FromChat");
+  nowMs += 600;
+  ui.triggerConfirmPrint();
+  await flushMicrotasks();
   expect(printSheets).toHaveBeenCalledTimes(3);
 
-  // 3. Focus was in chat <5s ago, user clicks app's own Print button directly, 6s export -> one-click notice, never blocked.
-  nowMs += 35_000;
-  doc.activeElement = chatInput;
-  userActivated = true;
-  host.dispatchEvent(trustedEvent("keydown"));
-  nowMs += 1_000;
-  send({ channel: "artcraft:print:gesture" });
-  nowMs += 6_000;
-  userActivated = false;
+  // 3. Confirmed prints via the notice are never limited by the 3-per-30s direct-print burst cap.
+  for (let i = 4; i <= 6; i++) {
+    nowMs += 1_000;
+    userActivated = false;
+    send({
+      channel: "artcraft:print",
+      kind: "pdf",
+      jobId: i,
+      title: `Confirmed ${i}`,
+      bytes: pdfHeader,
+    });
+    nowMs += 600;
+    ui.triggerConfirmPrint();
+    await flushMicrotasks();
+  }
+  expect(ui.failures).toEqual([]);
+  expect(printSheets).toHaveBeenCalledTimes(6);
+
+  // 4. A file drop on Desktop counts as Desktop input and prevents direct print within 5s.
+  nowMs += 10_000;
   doc.activeElement = frame;
+  userActivated = true;
+  host.dispatchEvent(trustedEvent("drop"));
+  nowMs += 500;
   send({
     channel: "artcraft:print",
     kind: "pdf",
-    jobId: 4,
-    title: "FromRecentChat",
+    jobId: 7,
+    title: "AfterDrop",
     bytes: pdfHeader,
   });
   await flushMicrotasks();
-  expect(ui.failures).toEqual([]);
-  expect(ui.counts().confirmOpened).toBe(2);
-  expect(ui.confirms.at(-1)?.title).toContain("FromRecentChat");
-  ui.triggerConfirmPrint();
-  await flushMicrotasks();
-  expect(printSheets).toHaveBeenCalledTimes(4);
+  expect(printSheets).toHaveBeenCalledTimes(6);
+  expect(ui.confirms.at(-1)?.title).toContain("AfterDrop");
 
   handle.disconnect();
 });
@@ -1808,6 +1834,395 @@ it("preserves focus in chat after a slow print instead of stealing keyboard focu
   expect(chatInput.focus).toHaveBeenCalledTimes(1);
   expect(frameFocus).not.toHaveBeenCalled();
   expect(guestFocus).not.toHaveBeenCalled();
+
+  handle.disconnect();
+});
+
+it("requires frame focus for direct print and clears stored clicks on later Desktop input or focus leaving the app", async () => {
+  const otherIframe = { focus: vi.fn(), isConnected: true } as unknown as HTMLElement;
+  const chatInput = { focus: vi.fn(), isConnected: true } as unknown as HTMLElement;
+  const doc = { activeElement: otherIframe as unknown, body: {} };
+  const host = Object.assign(new EventTarget(), {
+    document: doc as unknown as Document,
+  }) as unknown as Window;
+  const guest = { postMessage: vi.fn(), focus: vi.fn() } as unknown as Window;
+  const frame = {
+    contentWindow: guest,
+    focus: vi.fn(),
+    isConnected: true,
+  } as unknown as HTMLIFrameElement;
+  const origin = "t3code://wordcraft.artcraft.invalid";
+
+  let nowMs = 20_000;
+  let userActivated = true;
+  const coordinator = createPrintCoordinator();
+  const ui = createTestNotifier();
+  const printSheets = vi.fn(async () => {});
+
+  const handle = connectEditorPrint(host, frame, "wordcraft", origin, () => true, {
+    renderPdf: async () => ({
+      paper: { widthPt: 612, heightPt: 792 },
+      sheets: [{ widthPt: 612, heightPt: 792, turned: false, png: letterPng }],
+    }),
+    printSheets,
+    coordinator,
+    notifier: ui.notifier,
+    now: () => nowMs,
+    hasUserActivation: () => userActivated,
+  });
+
+  const send = (data: Record<string, unknown>) =>
+    host.dispatchEvent(Object.assign(new Event("message"), { source: guest, origin, data }));
+
+  // 1. Click in another iframe (MCP app/HTML render): activeElement !== frame -> must NOT print directly.
+  send({ channel: "artcraft:print:gesture" });
+  send({ channel: "artcraft:print", kind: "pdf", jobId: 1, title: "OtherFrame", bytes: pdfHeader });
+  await flushMicrotasks();
+  expect(printSheets).not.toHaveBeenCalled();
+  expect(ui.counts().confirmOpened).toBe(1);
+  ui.triggerConfirmDismiss();
+
+  // 2. Click inside WordCraft, then move to chat and type for 40s -> stored click must be cleared.
+  nowMs += 10_000;
+  doc.activeElement = frame;
+  userActivated = true;
+  send({ channel: "artcraft:print:gesture" });
+
+  nowMs += 1_000;
+  doc.activeElement = chatInput;
+  host.dispatchEvent(new Event("focusin"));
+  nowMs += 39_000;
+  host.dispatchEvent(trustedEvent("keydown"));
+  userActivated = false;
+  send({ channel: "artcraft:print", kind: "pdf", jobId: 2, title: "StaleClick", bytes: pdfHeader });
+  await flushMicrotasks();
+  expect(printSheets).not.toHaveBeenCalled();
+
+  handle.disconnect();
+});
+
+it("wires Base UI top-level onClose on the confirm toast so swipe or Escape resets state", async () => {
+  const { toastManager } = await import("../ui/toast");
+  const addedOptions: Array<Record<string, unknown>> = [];
+  using _add = vi.spyOn(toastManager, "add").mockImplementation((opts) => {
+    addedOptions.push(opts as unknown as Record<string, unknown>);
+    return `toast-${addedOptions.length}`;
+  });
+  using _close = vi.spyOn(toastManager, "close").mockImplementation(() => {});
+  using _update = vi.spyOn(toastManager, "update").mockImplementation(() => {});
+
+  const doc = { activeElement: {} as unknown, body: {} };
+  const host = Object.assign(new EventTarget(), {
+    document: doc as unknown as Document,
+  }) as unknown as Window;
+  const guest = { postMessage: vi.fn(), focus: vi.fn() } as unknown as Window;
+  const frame = { contentWindow: guest, focus: vi.fn() } as unknown as HTMLIFrameElement;
+  const origin = "t3code://wordcraft.artcraft.invalid";
+
+  const coordinator = createPrintCoordinator();
+  const handle = connectEditorPrint(host, frame, "wordcraft", origin, () => true, {
+    coordinator,
+    now: () => 20_000,
+    hasUserActivation: () => false,
+  });
+
+  host.dispatchEvent(
+    Object.assign(new Event("message"), {
+      source: guest,
+      origin,
+      data: {
+        channel: "artcraft:print",
+        kind: "pdf",
+        jobId: 1,
+        title: "SwipeMe",
+        bytes: pdfHeader,
+      },
+    }),
+  );
+  expect(addedOptions).toHaveLength(1);
+  // Base UI calls top-level onClose (not data.onClose) on swipe or Escape.
+  const topOnClose = addedOptions[0]!.onClose as (() => void) | undefined;
+  expect(typeof topOnClose).toBe("function");
+  topOnClose?.();
+
+  // Next Cmd+P must create a fresh toast instead of updating the dismissed one.
+  host.dispatchEvent(
+    Object.assign(new Event("message"), {
+      source: guest,
+      origin,
+      data: { channel: "artcraft:print", kind: "pdf", jobId: 2, title: "Retry", bytes: pdfHeader },
+    }),
+  );
+  expect(addedOptions).toHaveLength(2);
+
+  handle.disconnect();
+});
+
+it("never drops honest prints silently across >60s away, hidden failure, recent chat click, or queued second-app notice", async () => {
+  vi.useFakeTimers();
+  try {
+    const doc = { activeElement: null as unknown, body: {} };
+    const host = Object.assign(new EventTarget(), {
+      document: doc as unknown as Document,
+    }) as unknown as Window;
+    const wcGuest = { postMessage: vi.fn(), focus: vi.fn() } as unknown as Window;
+    const gcGuest = { postMessage: vi.fn(), focus: vi.fn() } as unknown as Window;
+    const wcFrame = { contentWindow: wcGuest, focus: vi.fn() } as unknown as HTMLIFrameElement;
+    const gcFrame = { contentWindow: gcGuest, focus: vi.fn() } as unknown as HTMLIFrameElement;
+    const wcOrigin = "t3code://wordcraft.artcraft.invalid";
+    const gcOrigin = "t3code://gridcraft.artcraft.invalid";
+
+    let nowMs = 20_000;
+    let userActivated = true;
+    let wcVisible = true;
+    let gcVisible = false;
+    const coordinator = createPrintCoordinator();
+    const wcUi = createTestNotifier();
+    const gcUi = createTestNotifier();
+    const wcPrint = vi.fn(async () => {});
+    const fakeSheet: PrintableSheet = {
+      widthPt: 612,
+      heightPt: 792,
+      turned: false,
+      png: letterPng,
+    };
+
+    let renderDeferred = Promise.withResolvers<{
+      paper: { widthPt: number; heightPt: number };
+      sheets: readonly PrintableSheet[];
+    }>();
+    const wcHandle = connectEditorPrint(host, wcFrame, "wordcraft", wcOrigin, () => wcVisible, {
+      renderPdf: () => renderDeferred.promise,
+      printSheets: wcPrint,
+      coordinator,
+      notifier: wcUi.notifier,
+      now: () => nowMs,
+      hasUserActivation: () => userActivated,
+      pendingReturnTimeoutMs: 5_000,
+    });
+    const gcHandle = connectEditorPrint(host, gcFrame, "gridcraft", gcOrigin, () => gcVisible, {
+      renderPdf: async () => ({ paper: { widthPt: 612, heightPt: 792 }, sheets: [fakeSheet] }),
+      printSheets: vi.fn(async () => {}),
+      coordinator,
+      notifier: gcUi.notifier,
+      now: () => nowMs,
+      hasUserActivation: () => userActivated,
+    });
+
+    const send = (source: Window, origin: string, data: Record<string, unknown>) =>
+      host.dispatchEvent(Object.assign(new Event("message"), { source, origin, data }));
+
+    // 6a. Away >60s (5s in test) after pages are ready -> frees pages, shows missed-print note on return.
+    doc.activeElement = wcFrame;
+    send(wcGuest, wcOrigin, {
+      channel: "artcraft:print",
+      kind: "pdf",
+      jobId: 1,
+      title: "ExpiredDoc",
+      bytes: pdfHeader,
+    });
+    await flushMicrotasks();
+    wcVisible = false;
+    wcHandle.onHidden();
+    renderDeferred.resolve({ paper: { widthPt: 612, heightPt: 792 }, sheets: [fakeSheet] });
+    await flushMicrotasks();
+    await vi.advanceTimersByTimeAsync(5_500);
+    expect(wcUi.failures).toEqual([]); // still hidden -> no notice yet
+    wcVisible = true;
+    wcHandle.onVisible();
+    expect(wcUi.failures.length).toBe(1);
+    expect(wcUi.failures[0]!.description).toContain("ExpiredDoc");
+
+    // 6b. Export/render fails while hidden -> zero notice while hidden, shown on return.
+    nowMs += 15_000;
+    doc.activeElement = wcFrame;
+    renderDeferred = Promise.withResolvers();
+    send(wcGuest, wcOrigin, {
+      channel: "artcraft:print",
+      kind: "pdf",
+      jobId: 2,
+      title: "BrokenDoc",
+      bytes: pdfHeader,
+    });
+    await flushMicrotasks();
+    wcVisible = false;
+    wcHandle.onHidden();
+    renderDeferred.reject(new Error("corrupt"));
+    await flushMicrotasks();
+    expect(wcUi.failures).toHaveLength(1); // none while hidden
+    wcVisible = true;
+    wcHandle.onVisible();
+    expect(wcUi.failures).toHaveLength(2);
+
+    // 6c. Print clicked 2s after a chat message, 6s export, tab left meanwhile -> notice on return.
+    nowMs += 15_000;
+    host.dispatchEvent(trustedEvent("keydown"));
+    nowMs += 2_000;
+    doc.activeElement = wcFrame;
+    send(wcGuest, wcOrigin, { channel: "artcraft:print:gesture" });
+    nowMs += 1_000;
+    wcVisible = false;
+    wcHandle.onHidden();
+    nowMs += 5_000;
+    userActivated = false;
+    send(wcGuest, wcOrigin, {
+      channel: "artcraft:print",
+      kind: "pdf",
+      jobId: 3,
+      title: "AfterChatHidden",
+      bytes: pdfHeader,
+    });
+    await flushMicrotasks();
+    wcVisible = true;
+    wcHandle.onVisible();
+    expect(wcUi.confirms.at(-1)?.title).toContain("AfterChatHidden");
+    wcUi.triggerConfirmDismiss();
+
+    // 6d. Another app's notice is open when WordCraft returns -> queued and shown as soon as GridCraft clears.
+    nowMs += 15_000;
+    wcVisible = true;
+    gcVisible = true;
+    doc.activeElement = wcFrame;
+    userActivated = true;
+    renderDeferred = Promise.withResolvers();
+    send(wcGuest, wcOrigin, {
+      channel: "artcraft:print",
+      kind: "pdf",
+      jobId: 4,
+      title: "QueuedDoc",
+      bytes: pdfHeader,
+    });
+    await flushMicrotasks();
+    wcVisible = false;
+    wcHandle.onHidden();
+    renderDeferred.resolve({ paper: { widthPt: 612, heightPt: 792 }, sheets: [fakeSheet] });
+    await flushMicrotasks();
+
+    // GridCraft opens a confirm notice.
+    userActivated = false;
+    send(gcGuest, gcOrigin, {
+      channel: "artcraft:print",
+      kind: "pdf",
+      jobId: 5,
+      title: "GridNotice",
+      bytes: pdfHeader,
+    });
+    expect(gcUi.counts().confirmOpened).toBe(1);
+
+    // WordCraft returns BEFORE GridCraft clears its notice (effect order race).
+    wcVisible = true;
+    wcHandle.onVisible();
+    gcVisible = false;
+    gcHandle.onHidden();
+    expect(wcUi.confirms.at(-1)?.title).toContain("QueuedDoc");
+
+    wcHandle.disconnect();
+    gcHandle.disconnect();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("restores focus to the app after the notice's Print button and keeps focus in chat after Cancel on Preparing", async () => {
+  const chatInput = { focus: vi.fn(), isConnected: true } as unknown as HTMLElement;
+  const toastBtn = {
+    focus: vi.fn(),
+    isConnected: true,
+    closest: (sel: string) => (sel.includes("toast") ? {} : null),
+  } as unknown as HTMLElement;
+  const doc = { activeElement: null as unknown, body: {} as Element };
+  const host = Object.assign(new EventTarget(), {
+    document: doc as unknown as Document,
+  }) as unknown as Window;
+  const guestFocus = vi.fn();
+  const frameFocus = vi.fn();
+  const guest = { postMessage: vi.fn(), focus: guestFocus } as unknown as Window;
+  const frame = {
+    contentWindow: guest,
+    focus: frameFocus,
+    isConnected: true,
+  } as unknown as HTMLIFrameElement;
+  const origin = "t3code://wordcraft.artcraft.invalid";
+
+  let nowMs = 20_000;
+  const coordinator = createPrintCoordinator();
+  const ui = createTestNotifier();
+  const fakeSheet: PrintableSheet = { widthPt: 612, heightPt: 792, turned: false, png: letterPng };
+  let renderDeferred:
+    | ReturnType<
+        typeof Promise.withResolvers<{
+          paper: { widthPt: number; heightPt: number };
+          sheets: readonly PrintableSheet[];
+        }>
+      >
+    | undefined;
+
+  const handle = connectEditorPrint(host, frame, "wordcraft", origin, () => true, {
+    renderPdf: () =>
+      renderDeferred
+        ? renderDeferred.promise
+        : Promise.resolve({ paper: { widthPt: 612, heightPt: 792 }, sheets: [fakeSheet] }),
+    printSheets: async (_d, _t, _p, _s, opts) => {
+      opts?.onBeforePrintDialog?.();
+      doc.activeElement = doc.body;
+    },
+    coordinator,
+    notifier: ui.notifier,
+    now: () => nowMs,
+    hasUserActivation: () => false,
+  });
+
+  // 7a. Clicking Print on the notice (focus is on toast button / body) must return focus to the app frame.
+  doc.activeElement = doc.body;
+  host.dispatchEvent(
+    Object.assign(new Event("message"), {
+      source: guest,
+      origin,
+      data: {
+        channel: "artcraft:print",
+        kind: "pdf",
+        jobId: 1,
+        title: "NoticeDoc",
+        bytes: pdfHeader,
+      },
+    }),
+  );
+  nowMs += 600; // past 500ms accidental-click guard
+  doc.activeElement = toastBtn;
+  ui.triggerConfirmPrint();
+  await flushMicrotasks();
+  expect(frameFocus).toHaveBeenCalledTimes(1);
+  expect(guestFocus).toHaveBeenCalledTimes(1);
+
+  // 7b. Cancel on "Preparing to print" after moving to chat must keep focus in chat, NOT jump into the app.
+  nowMs += 1_000;
+  renderDeferred = Promise.withResolvers();
+  host.dispatchEvent(
+    Object.assign(new Event("message"), {
+      source: guest,
+      origin,
+      data: {
+        channel: "artcraft:print",
+        kind: "pdf",
+        jobId: 2,
+        title: "CancelDoc",
+        bytes: pdfHeader,
+      },
+    }),
+  );
+  nowMs += 600;
+  doc.activeElement = frame;
+  ui.triggerConfirmPrint();
+  await flushMicrotasks();
+
+  // User moves to chat while preparing, then clicks Cancel on the toast.
+  doc.activeElement = chatInput;
+  host.dispatchEvent(new Event("focusin"));
+  doc.activeElement = toastBtn;
+  ui.triggerCancel();
+  await flushMicrotasks();
+  expect(chatInput.focus).toHaveBeenCalledTimes(1);
+  expect(frameFocus).toHaveBeenCalledTimes(1); // did NOT jump back to app!
 
   handle.disconnect();
 });

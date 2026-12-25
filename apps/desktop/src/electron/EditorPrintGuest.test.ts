@@ -320,13 +320,15 @@ it("ignores bare modifier keys so Cmd followed by P 120ms later still reports a 
   let perfNow = 1_000;
   const { posted, winTarget } = runGuest("wordcraft", true, () => perfNow);
   winTarget.dispatchEvent(Object.assign(new Event("keydown"), { key: "Meta" }));
+  expect(
+    posted.filter((e) => (e.message as { channel?: string }).channel === PRINT_GESTURE_CHANNEL),
+  ).toHaveLength(0);
+
   perfNow += 120;
   winTarget.dispatchEvent(Object.assign(new Event("keydown"), { key: "p", metaKey: true }));
-
-  const gestures = posted.filter(
-    (entry) => (entry.message as { channel?: string }).channel === PRINT_GESTURE_CHANNEL,
-  );
-  expect(gestures).toHaveLength(1);
+  expect(
+    posted.filter((e) => (e.message as { channel?: string }).channel === PRINT_GESTURE_CHANNEL),
+  ).toHaveLength(1);
 });
 
 it("intercepts PdfCraft srcdoc sheet HTML, disarms load listeners, and posts PNG sheets", async () => {
