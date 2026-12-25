@@ -12,7 +12,6 @@ import {
   GRAPHVIZ_DRAFT_STORAGE_KEY,
   GRAPHVIZ_ENGINE_STORAGE_KEY,
   GRAPHVIZ_FORMAT_STORAGE_KEY,
-  GRAPHVIZ_OWN_HASH_KEY,
   GRAPHVIZ_SHARED_STORAGE_KEY,
   GRAPHVIZ_STORAGE_WARNING_ATTR,
   graphvizPersistScript,
@@ -147,10 +146,40 @@ describe("Graphviz draft persistence pageFix", () => {
         store.set(key, value);
       },
     };
+    const location = {
+      href: `http://127.0.0.1/index.html${options.search ?? ""}${options.hash ?? ""}`,
+      search: options.search ?? "",
+      hash: options.hash ?? "",
+    };
+    const history: {
+      state: unknown;
+      pushState: (state: unknown, unused: string, url?: string | URL | null) => void;
+      replaceState: (state: unknown, unused: string, url?: string | URL | null) => void;
+    } = {
+      state: options.historyState ?? null,
+      pushState(state, _unused, url) {
+        this.state = state;
+        if (url) {
+          const parsed = new URL(String(url), "http://127.0.0.1/index.html");
+          location.href = parsed.toString();
+          location.search = parsed.search;
+          location.hash = parsed.hash;
+        }
+      },
+      replaceState(state, _unused, url) {
+        this.state = state;
+        if (url) {
+          const parsed = new URL(String(url), "http://127.0.0.1/index.html");
+          location.href = parsed.toString();
+          location.search = parsed.search;
+          location.hash = parsed.hash;
+        }
+      },
+    };
     const win: Record<string, unknown> = {
       localStorage,
-      location: { hash: options.hash ?? "", search: options.search ?? "" },
-      history: { state: options.historyState ?? null },
+      location,
+      history,
       addEventListener: (type: string, fn: (event: unknown) => void) => {
         const list = windowListeners.get(type) ?? [];
         list.push(fn);
@@ -242,13 +271,29 @@ describe("Graphviz draft persistence pageFix", () => {
       programmaticLoad: (next: string) => {
         session.setValueAndRenderGraphImmediately(next);
       },
-      triggerUpdateState: () => {
-        graphvizOnline.dispatchEvent({ type: "updateState" });
-      },
+      location,
+      history,
       engineEl,
       formatEl,
       rendered,
       showError,
+      runUpdateState: () => {
+        // Mirrors upstream main.js:255-268: pushes hash + ?engine=<val> + { content, engine }.
+        const updated = new URL(location.href);
+        const content = encodeURIComponent(dot);
+        updated.hash = content;
+        updated.searchParams.set("engine", engineEl.value);
+        history.pushState({ content, engine: engineEl.value }, "", updated.toString());
+      },
+      reloadState: () => ({
+        hash: location.hash,
+        search: location.search,
+        historyState: history.state,
+        initialDot:
+          location.hash.length > 1
+            ? decodeURIComponent(location.hash.slice(1))
+            : "digraph G { a -> b }",
+      }),
       runAgain: () => NodeVM.runInNewContext(graphvizPersistScript, context),
       fireWindow: (type: string, event: Record<string, unknown> = {}) => {
         for (const fn of windowListeners.get(type) ?? []) fn(event);
@@ -284,75 +329,104 @@ describe("Graphviz draft persistence pageFix", () => {
     const storage = new Map<string, string>();
     const dotA = "digraph { A -> Old }";
     const dotB = "digraph { B -> UnrenderedOrBroken";
-    const hashA = "#" + encodeURIComponent(dotA);
 
     const first = runPage({ storage });
     first.typeDot(dotA);
-    first.triggerUpdateState();
-    expect(storage.get(GRAPHVIZ_OWN_HASH_KEY)).toBe(hashA);
+    first.runUpdateState();
 
-    // User types B and changes format to json, then reloads before the 1.5 s render delay updates the hash.
+    // User types B and switches format to json, then reloads before the 1.5 s render delay updates the hash.
     first.typeDot(dotB);
     first.formatEl.value = "json";
     first.formatEl.dispatchEvent();
 
-    // Reload with stale #A and history.state from updateState -> stored B and json must win.
-    const reloadedWithState = runPage({
-      storage,
-      initialDot: dotA,
-      hash: hashA,
-      historyState: { content: encodeURIComponent(dotA), engine: "dot" },
-    });
-    expect(reloadedWithState.getDot()).toBe(dotB);
-    expect(reloadedWithState.formatEl.value).toBe("json");
-
-    // Reopen at stale #A even without history.state -> matched via own-hash marker, B still wins.
-    const reopenedOwnHash = runPage({ storage, initialDot: dotA, hash: hashA });
-    expect(reopenedOwnHash.getDot()).toBe(dotB);
-    expect(reopenedOwnHash.formatEl.value).toBe("json");
+    // Reload with the exact hash, search (?engine=dot), and history.state produced by pushState -> B + json win.
+    const reloaded = runPage({ storage, ...first.reloadState() });
+    expect(reloaded.getDot()).toBe(dotB);
+    expect(reloaded.formatEl.value).toBe("json");
   });
 
-  it("keeps the user's own stored graph untouched across viewing, failed loading, and editing a shared link", () => {
+  it("keeps the newer rendered hash on reload when storage was full and retries saving it", () => {
+    const storage = new Map<string, string>([
+      [GRAPHVIZ_DRAFT_STORAGE_KEY, "digraph { Old -> Stored }"],
+    ]);
+    const page = runPage({ storage });
+    page.setThrowOnWrite(true);
+    page.typeDot("digraph { New -> RenderedOnly }");
+    page.runUpdateState();
+    expect(page.banners).toHaveLength(1);
+    expect(storage.get(GRAPHVIZ_DRAFT_STORAGE_KEY)).toBe("digraph { Old -> Stored }");
+
+    // Storage recovers before Reload: hash holds the newer rendered graph (anSaved === false), so it wins and saves.
+    const reloaded = runPage({ storage, throwOnWrite: false, ...page.reloadState() });
+    expect(reloaded.getDot()).toBe("digraph { New -> RenderedOnly }");
+    expect(storage.get(GRAPHVIZ_DRAFT_STORAGE_KEY)).toBe("digraph { New -> RenderedOnly }");
+    expect(reloaded.banners).toHaveLength(0);
+  });
+
+  it("keeps shared links isolated across render + pushState + reload, editing, and late ?url= loads", () => {
     const ownDot = "digraph { Mine -> Safe }";
     const storage = new Map<string, string>([[GRAPHVIZ_DRAFT_STORAGE_KEY, ownDot]]);
     const sharedHash = "#" + encodeURIComponent("digraph { Shared -> Graph }");
 
-    // Opening a shared link and closing without editing leaves own storage untouched.
+    // 1. Open shared #link -> upstream renders & calls pushState(?engine=dot#Shared) -> reload: stays on shared graph.
     const viewed = runPage({
       storage,
       initialDot: "digraph { Shared -> Graph }",
       hash: sharedHash,
     });
-    expect(viewed.getDot()).toBe("digraph { Shared -> Graph }");
-    expect(viewed.rendered).not.toHaveBeenCalled();
+    viewed.runUpdateState();
     viewed.fireWindow("pagehide");
     viewed.fireWindow("beforeunload", { preventDefault: vi.fn(), returnValue: undefined });
     expect(storage.get(GRAPHVIZ_DRAFT_STORAGE_KEY)).toBe(ownDot);
     expect(storage.has(GRAPHVIZ_SHARED_STORAGE_KEY)).toBe(false);
 
-    // Editing a shared link stores in the separate shared slot and never overwrites the own graph.
-    viewed.typeDot("digraph { Shared -> Edited }");
+    const reloadedViewed = runPage({ storage, ...viewed.reloadState() });
+    expect(reloadedViewed.getDot()).toBe("digraph { Shared -> Graph }");
     expect(storage.get(GRAPHVIZ_DRAFT_STORAGE_KEY)).toBe(ownDot);
-    expect(JSON.parse(storage.get(GRAPHVIZ_SHARED_STORAGE_KEY)!)).toMatchObject({
-      link: sharedHash,
-      dot: "digraph { Shared -> Edited }",
-    });
-    const reloadedShared = runPage({
-      storage,
-      initialDot: "digraph { Shared -> Graph }",
-      hash: sharedHash,
-    });
-    expect(reloadedShared.getDot()).toBe("digraph { Shared -> Edited }");
 
-    // A ?url=... link whose fetch settles late or fails never overwrites own storage.
+    // 2. Edit shared link -> pushState mutates search+hash -> reload: edited shared text comes back, own graph untouched.
+    reloadedViewed.typeDot("digraph { Shared -> Edited }");
+    reloadedViewed.formatEl.value = "ps";
+    reloadedViewed.formatEl.dispatchEvent();
+    reloadedViewed.runUpdateState();
+    expect(storage.get(GRAPHVIZ_DRAFT_STORAGE_KEY)).toBe(ownDot);
+
+    const reloadedEdited = runPage({ storage, ...reloadedViewed.reloadState() });
+    expect(reloadedEdited.getDot()).toBe("digraph { Shared -> Edited }");
+    expect(reloadedEdited.formatEl.value).toBe("ps");
+    expect(storage.get(GRAPHVIZ_DRAFT_STORAGE_KEY)).toBe(ownDot);
+
+    // 3. ?url= link that loads late: edits before or after late fetch stay in the shared slot, never marked own.
     const urlPage = runPage({
       storage,
       initialDot: "digraph G { sample }",
       search: "?url=https://example.com/diagram.dot",
     });
-    urlPage.programmaticLoad("digraph { Late -> Fetch }");
-    urlPage.fireWindow("pagehide");
+    // Edit before late fetch finishes -> must stay shared, never overwrite own graph.
+    urlPage.typeDot("digraph { Early -> EditBeforeFetch }");
+    urlPage.runUpdateState();
     expect(storage.get(GRAPHVIZ_DRAFT_STORAGE_KEY)).toBe(ownDot);
+    expect((urlPage.history.state as { anOwner?: string }).anOwner).toBe("shared");
+
+    // Late fetch settling via programmaticLoad does not mark own or overwrite own graph.
+    const urlPageLate = runPage({
+      storage: new Map<string, string>([[GRAPHVIZ_DRAFT_STORAGE_KEY, ownDot]]),
+      initialDot: "digraph G { sample }",
+      search: "?url=https://example.com/diagram.dot",
+    });
+    urlPageLate.programmaticLoad("digraph { Late -> Fetch }");
+    urlPageLate.runUpdateState();
+    urlPageLate.fireWindow("pagehide");
+    expect(urlPageLate.store.get(GRAPHVIZ_DRAFT_STORAGE_KEY)).toBe(ownDot);
+    expect(urlPageLate.store.has(GRAPHVIZ_SHARED_STORAGE_KEY)).toBe(false);
+    expect((urlPageLate.history.state as { anOwner?: string }).anOwner).toBe("shared");
+
+    urlPageLate.typeDot("digraph { Late -> UserEdit }");
+    urlPageLate.runUpdateState();
+    expect(urlPageLate.store.get(GRAPHVIZ_DRAFT_STORAGE_KEY)).toBe(ownDot);
+    const reloadedUrl = runPage({ storage: urlPageLate.store, ...urlPageLate.reloadState() });
+    expect(reloadedUrl.getDot()).toBe("digraph { Late -> UserEdit }");
+    expect(urlPageLate.store.get(GRAPHVIZ_DRAFT_STORAGE_KEY)).toBe(ownDot);
   });
 
   it("keeps waiting past 200 ticks until startup marks the page ready", () => {

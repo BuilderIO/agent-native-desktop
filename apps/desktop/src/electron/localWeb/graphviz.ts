@@ -16,23 +16,75 @@ const release = {
 export const GRAPHVIZ_DRAFT_STORAGE_KEY = "agent-native:graphviz:dot";
 export const GRAPHVIZ_ENGINE_STORAGE_KEY = "agent-native:graphviz:engine";
 export const GRAPHVIZ_FORMAT_STORAGE_KEY = "agent-native:graphviz:format";
-export const GRAPHVIZ_OWN_HASH_KEY = "agent-native:graphviz:own-hash";
 export const GRAPHVIZ_SHARED_STORAGE_KEY = "agent-native:graphviz:shared";
 export const GRAPHVIZ_STORAGE_WARNING_ATTR = "data-an-graphviz-storage-warning";
 
 // Upstream GraphvizOnline stores edits only in the URL hash after a 1.5 s render delay, and
 // Desktop discards the URL hash on reopen. Persist real user edits in localStorage (keeping shared
-// links in their own slot), show one persistent banner when storage fails, and veto beforeunload
-// so Desktop's shared unload rule protects unsaved edits on tab close, quit, reload, and updates.
+// links in their own slot), stamp history.pushState with owner/link/saved status for reloads, show
+// one persistent banner when storage fails, and veto beforeunload for Desktop's shared unload rule.
 export const graphvizPersistScript = `(() => {
   if (window.__anGraphvizPersistInstalled) return;
   window.__anGraphvizPersistInstalled = true;
   const DOT_KEY = ${JSON.stringify(GRAPHVIZ_DRAFT_STORAGE_KEY)};
   const ENGINE_KEY = ${JSON.stringify(GRAPHVIZ_ENGINE_STORAGE_KEY)};
   const FORMAT_KEY = ${JSON.stringify(GRAPHVIZ_FORMAT_STORAGE_KEY)};
-  const OWN_HASH_KEY = ${JSON.stringify(GRAPHVIZ_OWN_HASH_KEY)};
   const SHARED_KEY = ${JSON.stringify(GRAPHVIZ_SHARED_STORAGE_KEY)};
   const WARNING_ATTR = ${JSON.stringify(GRAPHVIZ_STORAGE_WARNING_ATTR)};
+
+  const params = new URLSearchParams((window.location.search || "").replace(/^\\?/, ""));
+  const hasQueryGraph = params.has("compressed") || params.has("url") || params.has("raw");
+  const initialHash = window.location.hash || "";
+  const initialState =
+    window.history?.state && typeof window.history.state === "object"
+      ? window.history.state
+      : null;
+
+  let owner = "own";
+  let linkIdentity = "";
+  let restoredFromSaved = true;
+  if (initialState?.anOwner === "shared") {
+    owner = "shared";
+    linkIdentity =
+      typeof initialState.anLink === "string"
+        ? initialState.anLink
+        : (window.location.search || "") + initialHash;
+    restoredFromSaved = initialState.anSaved !== false;
+  } else if (initialState?.anOwner === "own") {
+    owner = "own";
+    restoredFromSaved = initialState.anSaved !== false;
+  } else if (hasQueryGraph || initialHash.length > 1) {
+    owner = "shared";
+    linkIdentity = (window.location.search || "") + initialHash;
+    restoredFromSaved = true;
+  }
+
+  let storageFailed = false;
+  if (window.history && typeof window.history.pushState === "function") {
+    const origPushState = window.history.pushState.bind(window.history);
+    window.history.pushState = (state, unused, url) => {
+      const base = state && typeof state === "object" ? state : {};
+      return origPushState(
+        { ...base, anOwner: owner, anLink: linkIdentity, anSaved: !storageFailed },
+        unused,
+        url,
+      );
+    };
+  }
+
+  const syncHistorySaved = () => {
+    if (!window.history || typeof window.history.replaceState !== "function") return;
+    const current = window.history.state;
+    if (!current || typeof current !== "object" || !current.anOwner) return;
+    try {
+      window.history.replaceState(
+        { ...current, anOwner: owner, anLink: linkIdentity, anSaved: !storageFailed },
+        "",
+      );
+    } catch {
+      // Ignore history state update errors.
+    }
+  };
 
   let attached = false;
   function attach() {
@@ -52,7 +104,6 @@ export const graphvizPersistScript = `(() => {
     let restoring = false;
     let programmaticDepth = 0;
     let hasUserEdit = false;
-    let storageFailed = false;
 
     const wrapProgrammatic = (obj, method) => {
       if (!obj || typeof obj[method] !== "function") return;
@@ -94,29 +145,9 @@ export const graphvizPersistScript = `(() => {
       existing?.remove();
     };
 
-    const params = new URLSearchParams((window.location.search || "").replace(/^\\?/, ""));
-    const hasQueryGraph = params.has("compressed") || params.has("url") || params.has("raw");
-    const currentHash = window.location.hash || "";
-    let storedOwnHash = null;
-    try {
-      storedOwnHash = window.localStorage.getItem(OWN_HASH_KEY);
-    } catch {
-      // Storage unavailable.
-    }
-    const historyState = window.history?.state;
-    const hasOwnHistoryState = Boolean(
-      historyState && typeof historyState === "object" && historyState.content !== undefined,
-    );
-    const isOwnHash =
-      currentHash.length > 1 &&
-      (hasOwnHistoryState || (storedOwnHash !== null && currentHash === storedOwnHash));
-    const isExternalLink = hasQueryGraph || (currentHash.length > 1 && !isOwnHash);
-    const linkIdentity = (window.location.search || "") + currentHash;
-
-    const save = () => {
-      if (restoring || !hasUserEdit) return;
+    const writeCurrent = () => {
       try {
-        if (isExternalLink) {
+        if (owner === "shared") {
           window.localStorage.setItem(
             SHARED_KEY,
             JSON.stringify({
@@ -133,10 +164,17 @@ export const graphvizPersistScript = `(() => {
         }
         storageFailed = false;
         clearStorageWarning();
+        syncHistorySaved();
       } catch {
         storageFailed = true;
         showStorageWarning();
+        syncHistorySaved();
       }
+    };
+
+    const save = () => {
+      if (restoring || !hasUserEdit) return;
+      writeCurrent();
     };
 
     const selectOption = (el, value) => {
@@ -167,7 +205,11 @@ export const graphvizPersistScript = `(() => {
       }
     };
 
-    if (!isExternalLink) {
+    if (!restoredFromSaved) {
+      // Previous write failed (storage full): keep the newer hash rendered in the editor and retry saving it.
+      hasUserEdit = true;
+      writeCurrent();
+    } else if (owner === "own") {
       let savedDot = null;
       let savedEngine = null;
       let savedFormat = null;
@@ -194,16 +236,6 @@ export const graphvizPersistScript = `(() => {
           typeof shared.format === "string" ? shared.format : null,
         );
       }
-    }
-
-    if (!isExternalLink && typeof app.addEventListener === "function") {
-      app.addEventListener("updateState", () => {
-        try {
-          window.localStorage.setItem(OWN_HASH_KEY, "#" + encodeURIComponent(readDot()));
-        } catch {
-          // Own-hash marker write error is non-fatal; DOT save tracks storageFailed.
-        }
-      });
     }
 
     const onUserEdit = () => {
