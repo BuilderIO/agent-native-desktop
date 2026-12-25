@@ -5,6 +5,7 @@ import {
   PRINT_CHANNEL,
   PRINT_DONE_CHANNEL,
   PRINT_EDITORS,
+  PRINT_GESTURE_CHANNEL,
 } from "./EditorPrintGuest.ts";
 
 const desktopOrigin = "t3code://app";
@@ -164,6 +165,7 @@ function runGuest(id: string, framed = true) {
     revoked,
     afterPrintEvents,
     deliverHostDone,
+    winTarget,
   };
 }
 
@@ -293,24 +295,24 @@ it("reports empty, oversized, and unreadable PDF blobs to the host instead of fa
   expect(afterPrintEvents).toHaveLength(3);
 });
 
-it("cleans up and dispatches afterprint via fallback timeout even if host done never arrives", async () => {
-  vi.useFakeTimers();
-  try {
-    const { FakeIframe, urlApi, posted, afterPrintEvents } = runGuest("gridcraft");
-    const pdfUrl = urlApi.createObjectURL(new Blob(["%PDF-1.7"], { type: "application/pdf" }));
-    const frame = new FakeIframe();
-    frame.src = pdfUrl;
-    await flushMicrotasks();
+it("forwards user click/key gestures to Desktop and cleans up pending jobs on pagehide", async () => {
+  const { FakeIframe, urlApi, posted, afterPrintEvents, winTarget } = runGuest("gridcraft");
 
-    expect(posted).toHaveLength(1);
-    expect(afterPrintEvents).toHaveLength(0);
+  winTarget.dispatchEvent(new Event("keydown"));
+  expect(posted).toHaveLength(1);
+  expect(posted[0]!.message).toEqual({ channel: PRINT_GESTURE_CHANNEL });
 
-    await vi.advanceTimersByTimeAsync(180_000);
-    expect(afterPrintEvents).toHaveLength(1);
-    expect(frame.removed).toBe(true);
-  } finally {
-    vi.useRealTimers();
-  }
+  const pdfUrl = urlApi.createObjectURL(new Blob(["%PDF-1.7"], { type: "application/pdf" }));
+  const frame = new FakeIframe();
+  frame.src = pdfUrl;
+  await flushMicrotasks();
+
+  expect(posted).toHaveLength(2);
+  expect(afterPrintEvents).toHaveLength(0);
+
+  winTarget.dispatchEvent(new Event("pagehide"));
+  expect(afterPrintEvents).toHaveLength(1);
+  expect(frame.removed).toBe(true);
 });
 
 it("intercepts PdfCraft srcdoc sheet HTML, disarms load listeners, and posts PNG sheets", async () => {

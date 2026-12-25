@@ -4,6 +4,7 @@ import { toastManager } from "../ui/toast";
 
 const PRINT_CHANNEL = "artcraft:print";
 const PRINT_DONE_CHANNEL = "artcraft:print:done";
+const PRINT_GESTURE_CHANNEL = "artcraft:print:gesture";
 const PRINT_EDITORS = new Set(["wordcraft", "gridcraft", "pdfcraft"]);
 const PDF_PRINT_EDITORS = new Set(["wordcraft", "gridcraft"]);
 const MAX_PDF_BYTES = 64 * 1024 * 1024;
@@ -22,9 +23,9 @@ const MAX_TITLE_CHARS = 120;
 const PDF_OPEN_TIMEOUT_MS = 15_000;
 const PDF_PAGE_TIMEOUT_MS = 10_000;
 const PRINT_FRAME_TIMEOUT_MS = 15_000;
-const AFTERPRINT_SETTLE_TIMEOUT_MS = 60_000;
+const AFTERPRINT_SETTLE_TIMEOUT_MS = 10 * 60_000;
 const PENDING_RETURN_TIMEOUT_MS = 60_000;
-const PRINT_COOLDOWN_MS = 1_500;
+const GESTURE_WINDOW_MS = 60_000;
 const PRINT_BURST_WINDOW_MS = 30_000;
 const MAX_PRINTS_PER_WINDOW = 3;
 const REFUSAL_TOAST_COOLDOWN_MS = 3_000;
@@ -472,28 +473,37 @@ export async function renderPdfToPrintSheets(
     if (pdf.numPages < 1) throw makePrintFailure("empty");
     if (pdf.numPages > MAX_PRINT_PAGES) throw makePrintFailure("too-many-pages");
 
-    const sizes: PrintPaper[] = [];
+    const rawSizes: PrintPaper[] = [];
+    const paperSizes: PrintPaper[] = [];
     for (let pageNumber = 1; pageNumber <= pdf.numPages; pageNumber++) {
       const page = await raceTimeoutAndAbort(pdf.getPage(pageNumber), pageTimeoutMs, signal, () =>
         isolated.destroy(),
       );
       try {
         const natural = page.getViewport({ scale: 1 });
-        sizes.push({
-          widthPt: Math.min(MAX_SHEET_PT, Math.max(MIN_SHEET_PT, natural.width)),
-          heightPt: Math.min(MAX_SHEET_PT, Math.max(MIN_SHEET_PT, natural.height)),
+        const rawW = Math.max(MIN_SHEET_PT, Number.isFinite(natural.width) ? natural.width : 612);
+        const rawH = Math.max(MIN_SHEET_PT, Number.isFinite(natural.height) ? natural.height : 792);
+        rawSizes.push({ widthPt: rawW, heightPt: rawH });
+        const fit = Math.min(1, MAX_SHEET_PT / rawW, MAX_SHEET_PT / rawH);
+        paperSizes.push({
+          widthPt: Math.max(MIN_SHEET_PT, rawW * fit),
+          heightPt: Math.max(MIN_SHEET_PT, rawH * fit),
         });
       } finally {
         page.cleanup();
       }
     }
 
-    const dpis = planPdfPrintDpi(sizes);
+    const dpis = planPdfPrintDpi(rawSizes);
+    const perPagePixelCap = Math.min(
+      MAX_RENDER_PIXELS,
+      Math.floor(MAX_JOB_PIXELS / Math.max(1, rawSizes.length)),
+    );
     const sheets: PrintableSheet[] = [];
     let totalBytes = 0;
     const canvas = createCanvas();
-    for (let index = 0; index < sizes.length; index++) {
-      options?.onProgress?.(index + 1, sizes.length);
+    for (let index = 0; index < rawSizes.length; index++) {
+      options?.onProgress?.(index + 1, rawSizes.length);
       let renderTask: { readonly promise: Promise<void>; cancel: () => void } | undefined;
       const stopPage = () => {
         try {
@@ -510,8 +520,13 @@ export async function renderPdfToPrintSheets(
         stopPage,
       );
       try {
-        const scale = dpis[index]! / 72;
-        const viewport = page.getViewport({ scale });
+        let scale = dpis[index]! / 72;
+        let viewport = page.getViewport({ scale });
+        const viewportArea = viewport.width * viewport.height;
+        if (Number.isFinite(viewportArea) && viewportArea > perPagePixelCap) {
+          scale *= Math.sqrt(perPagePixelCap / viewportArea);
+          viewport = page.getViewport({ scale });
+        }
         canvas.width = Math.max(1, Math.floor(viewport.width));
         canvas.height = Math.max(1, Math.floor(viewport.height));
         const context = canvas.getContext("2d", { alpha: false });
@@ -535,8 +550,8 @@ export async function renderPdfToPrintSheets(
         totalBytes += png.byteLength;
         if (totalBytes > MAX_SHEET_BYTES) throw makePrintFailure("too-large");
         sheets.push({
-          widthPt: sizes[index]!.widthPt,
-          heightPt: sizes[index]!.heightPt,
+          widthPt: paperSizes[index]!.widthPt,
+          heightPt: paperSizes[index]!.heightPt,
           turned: false,
           png,
         });
@@ -546,7 +561,7 @@ export async function renderPdfToPrintSheets(
         canvas.height = 0;
       }
     }
-    return { paper: sizes[0]!, sheets };
+    return { paper: paperSizes[0]!, sheets };
   } catch (error) {
     if (isPrintJobFailure(error)) throw error;
     throw makePrintFailure("damaged", error instanceof Error ? error.message : String(error));
@@ -562,7 +577,6 @@ interface ActivePrint {
 export interface PrintCoordinator {
   activeController: AbortController | undefined;
   activePrint: ActivePrint | undefined;
-  lastPrintEndedAt: number;
   readonly recentPrintsByEditor: Map<string, number[]>;
   readonly lastLoopToastByEditor: Map<
     string,
@@ -574,7 +588,6 @@ export function createPrintCoordinator(): PrintCoordinator {
   return {
     activeController: undefined,
     activePrint: undefined,
-    lastPrintEndedAt: Number.NEGATIVE_INFINITY,
     recentPrintsByEditor: new Map(),
     lastLoopToastByEditor: new Map(),
   };
@@ -587,6 +600,7 @@ export interface PrintSheetsOptions {
   readonly frameTimeoutMs?: number;
   readonly afterPrintTimeoutMs?: number;
   readonly coordinator?: PrintCoordinator;
+  readonly isVisible?: () => boolean;
   readonly onBeforePrintDialog?: () => void;
 }
 
@@ -666,6 +680,7 @@ export async function printSheetsInHost(
     }
 
     if (signal?.aborted) throw makePrintFailure("cancelled");
+    if (options?.isVisible && !options.isVisible()) throw makePrintFailure("tab-switched");
 
     const finished = Promise.withResolvers<void>();
     const finishPrint = () => {
@@ -779,6 +794,7 @@ export interface PrintNotifier {
   readonly startProgress: (onCancel: () => void) => {
     readonly update: (description: string) => void;
     readonly markReadyOnReturn: (onCancel: () => void) => void;
+    readonly resumePreparing: (onCancel: () => void) => void;
     readonly close: () => void;
   };
 }
@@ -828,6 +844,22 @@ const defaultNotifier: PrintNotifier = {
           },
         });
       },
+      resumePreparing: (cancelResumed) => {
+        if (closed) return;
+        toastManager.update(id, {
+          type: "loading",
+          title: m(msg("Preparing to print")),
+          description: m(msg("Getting your document ready…")),
+          timeout: 0,
+          actionProps: {
+            children: cancelLabel,
+            onClick: cancelResumed,
+          },
+          data: {
+            onClose: cancelResumed,
+          },
+        });
+      },
       close: () => {
         if (closed) return;
         closed = true;
@@ -851,7 +883,7 @@ export interface ConnectEditorPrintOptions {
   readonly notifier?: PrintNotifier;
   readonly now?: () => number;
   readonly hasUserActivation?: () => boolean;
-  readonly cooldownMs?: number;
+  readonly gestureWindowMs?: number;
   readonly burstWindowMs?: number;
   readonly maxPrintsPerWindow?: number;
   readonly pendingReturnTimeoutMs?: number;
@@ -888,7 +920,7 @@ export function connectEditorPrint(
   const notifier = options?.notifier ?? defaultNotifier;
   const now = options?.now ?? Date.now;
   const hasUserActivation = options?.hasUserActivation ?? (() => defaultHasUserActivation(host));
-  const cooldownMs = options?.cooldownMs ?? PRINT_COOLDOWN_MS;
+  const gestureWindowMs = options?.gestureWindowMs ?? GESTURE_WINDOW_MS;
   const burstWindowMs = options?.burstWindowMs ?? PRINT_BURST_WINDOW_MS;
   const maxPrintsPerWindow = options?.maxPrintsPerWindow ?? MAX_PRINTS_PER_WINDOW;
   const pendingReturnTimeoutMs = options?.pendingReturnTimeoutMs ?? PENDING_RETURN_TIMEOUT_MS;
@@ -896,6 +928,21 @@ export function connectEditorPrint(
   let active = true;
   let currentJobController: AbortController | undefined;
   let pendingReturn: PendingReturnPrint | undefined;
+  let verifiedGestureAt: number | undefined;
+
+  const recordVerifiedGesture = () => {
+    if (!active || !isVisible() || !hasUserActivation()) return;
+    verifiedGestureAt = now();
+  };
+
+  const hasAuthorizedGesture = () => {
+    if (hasUserActivation()) return true;
+    return verifiedGestureAt !== undefined && now() - verifiedGestureAt <= gestureWindowMs;
+  };
+
+  const consumeGesture = () => {
+    verifiedGestureAt = undefined;
+  };
 
   const notifyGuestDone = (jobId: number | undefined) => {
     if (jobId === undefined) return;
@@ -933,6 +980,27 @@ export function connectEditorPrint(
     if (notifyReason) showFailure(notifyReason);
   };
 
+  const holdForTabReturn = (
+    jobId: number | undefined,
+    title: string,
+    paper: PrintPaper,
+    sheets: readonly PrintableSheet[],
+    progress: ReturnType<PrintNotifier["startProgress"]>,
+  ) => {
+    const timer = setTimeout(() => {
+      clearPendingReturn("tab-switched");
+    }, pendingReturnTimeoutMs);
+    pendingReturn = {
+      jobId,
+      title,
+      paper,
+      sheets,
+      progress,
+      timer,
+    };
+    progress.markReadyOnReturn(() => clearPendingReturn());
+  };
+
   const runPrintDialog = async (
     jobId: number | undefined,
     title: string,
@@ -941,13 +1009,27 @@ export function connectEditorPrint(
     controller: AbortController,
     progress: ReturnType<PrintNotifier["startProgress"]>,
   ) => {
+    let handedOffToReturn = false;
     try {
       await printSheets(host.document, title, paper, sheets, {
         signal: controller.signal,
         coordinator,
+        isVisible,
         onBeforePrintDialog: () => progress.close(),
       });
     } catch (error) {
+      if (
+        isPrintJobFailure(error) &&
+        error.reason === "tab-switched" &&
+        active &&
+        !controller.signal.aborted &&
+        !isVisible()
+      ) {
+        handedOffToReturn = true;
+        releaseJobLock(controller);
+        holdForTabReturn(jobId, title, paper, sheets, progress);
+        return;
+      }
       progress.close();
       if (controller.signal.aborted || (isPrintJobFailure(error) && error.reason === "cancelled")) {
         return;
@@ -956,10 +1038,11 @@ export function connectEditorPrint(
         isPrintJobFailure(error) && error.reason !== "cancelled" ? error.reason : "print-failed";
       showFailure(reason);
     } finally {
-      progress.close();
-      coordinator.lastPrintEndedAt = now();
-      releaseJobLock(controller);
-      notifyGuestDone(jobId);
+      if (!handedOffToReturn) {
+        progress.close();
+        releaseJobLock(controller);
+        notifyGuestDone(jobId);
+      }
     }
   };
 
@@ -977,6 +1060,11 @@ export function connectEditorPrint(
     const controller = new AbortController();
     coordinator.activeController = controller;
     currentJobController = controller;
+    waiting.progress.resumePreparing(() => {
+      releaseJobLock(controller);
+      controller.abort();
+      waiting.progress.close();
+    });
     void runPrintDialog(
       waiting.jobId,
       waiting.title,
@@ -987,14 +1075,26 @@ export function connectEditorPrint(
     );
   };
 
+  const onHostBlur = () => {
+    if (host.document?.activeElement === frame) recordVerifiedGesture();
+  };
+
   const onMessage = (event: MessageEvent) => {
     if (!active || event.source !== frame.contentWindow || event.origin !== origin) return;
+    const raw = event.data as { readonly channel?: unknown } | null;
+    if (raw && typeof raw === "object" && raw.channel === PRINT_GESTURE_CHANNEL) {
+      recordVerifiedGesture();
+      return;
+    }
     const parsed = parsePrintMessage(editorId, event.data);
     if (!parsed) return;
 
     if (!isVisible()) {
       notifyGuestDone(parsed.jobId);
-      if (hasUserActivation()) showFailure("tab-switched");
+      if (hasAuthorizedGesture()) {
+        consumeGesture();
+        showFailure("tab-switched");
+      }
       return;
     }
 
@@ -1010,22 +1110,14 @@ export function connectEditorPrint(
       return;
     }
 
-    if (!hasUserActivation()) {
+    if (!hasAuthorizedGesture()) {
       notifyGuestDone(parsed.jobId);
       showFailure("not-activated", true);
       return;
     }
+    consumeGesture();
 
     const currentTime = now();
-    if (
-      currentTime >= coordinator.lastPrintEndedAt &&
-      currentTime - coordinator.lastPrintEndedAt < cooldownMs
-    ) {
-      notifyGuestDone(parsed.jobId);
-      showFailure("rate-limited", true);
-      return;
-    }
-
     const history = (coordinator.recentPrintsByEditor.get(editorId) ?? []).filter(
       (timestamp) => currentTime - timestamp < burstWindowMs,
     );
@@ -1070,18 +1162,7 @@ export function connectEditorPrint(
         if (!isVisible()) {
           handedOffToReturn = true;
           releaseJobLock(controller);
-          const timer = setTimeout(() => {
-            clearPendingReturn("tab-switched");
-          }, pendingReturnTimeoutMs);
-          pendingReturn = {
-            jobId,
-            title: request.title,
-            paper: prepared.paper,
-            sheets: prepared.sheets,
-            progress,
-            timer,
-          };
-          progress.markReadyOnReturn(() => clearPendingReturn());
+          holdForTabReturn(jobId, request.title, prepared.paper, prepared.sheets, progress);
           return;
         }
 
@@ -1116,11 +1197,17 @@ export function connectEditorPrint(
     })();
   };
 
+  host.addEventListener("pointerdown", recordVerifiedGesture, { capture: true, passive: true });
+  host.addEventListener("keydown", recordVerifiedGesture, { capture: true, passive: true });
+  host.addEventListener("blur", onHostBlur);
   host.addEventListener("message", onMessage);
   return {
     onVisible,
     disconnect: () => {
       active = false;
+      host.removeEventListener("pointerdown", recordVerifiedGesture, { capture: true });
+      host.removeEventListener("keydown", recordVerifiedGesture, { capture: true });
+      host.removeEventListener("blur", onHostBlur);
       host.removeEventListener("message", onMessage);
       clearPendingReturn();
       const controller = currentJobController;

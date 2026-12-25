@@ -1,5 +1,6 @@
 export const PRINT_CHANNEL = "artcraft:print";
 export const PRINT_DONE_CHANNEL = "artcraft:print:done";
+export const PRINT_GESTURE_CHANNEL = "artcraft:print:gesture";
 
 export const PRINT_EDITORS = ["wordcraft", "gridcraft", "pdfcraft"] as const;
 export type PrintableEditorId = (typeof PRINT_EDITORS)[number];
@@ -18,20 +19,40 @@ function installEditorPrint(id: string, origin: string) {
   const maxPdfBytes = 64 * 1024 * 1024;
   const maxSheetBytes = 256 * 1024 * 1024;
   const maxSheets = 1000;
-  const doneFallbackMs = 180_000;
+  const maxPending = 16;
+  const gestureThrottleMs = 250;
   const trackedMime = id === "pdfcraft" ? "image/png" : "application/pdf";
   const blobs = new Map<string, Blob>();
   const disarmed = new WeakSet<HTMLIFrameElement>();
   const pending = new Map<number, () => void>();
   let nextJobId = 0;
+  let lastGestureAt = -gestureThrottleMs;
 
   if (typeof window.addEventListener === "function") {
+    const reportGesture = () => {
+      const now =
+        typeof window.performance?.now === "function"
+          ? window.performance.now()
+          : lastGestureAt + gestureThrottleMs;
+      if (now - lastGestureAt < gestureThrottleMs) return;
+      lastGestureAt = now;
+      try {
+        window.parent.postMessage({ channel: "artcraft:print:gesture" }, origin);
+      } catch {
+        // Ignore if parent frame is unavailable.
+      }
+    };
+    window.addEventListener("pointerdown", reportGesture, { capture: true, passive: true });
+    window.addEventListener("keydown", reportGesture, { capture: true, passive: true });
     window.addEventListener("message", (event: MessageEvent) => {
       if (event.source !== window.parent || event.origin !== origin) return;
       const data = event.data as { channel?: unknown; jobId?: unknown } | null;
       if (!data || typeof data !== "object") return;
       if (data.channel !== "artcraft:print:done" || typeof data.jobId !== "number") return;
       pending.get(data.jobId)?.();
+    });
+    window.addEventListener("pagehide", () => {
+      for (const finish of Array.from(pending.values())) finish();
     });
   }
 
@@ -75,7 +96,6 @@ function installEditorPrint(id: string, origin: string) {
     const finish = () => {
       if (finished) return;
       finished = true;
-      window.clearTimeout(timer);
       pending.delete(jobId);
       frame.onload = null;
       frame.remove();
@@ -88,7 +108,10 @@ function installEditorPrint(id: string, origin: string) {
         // Ignore if host environment disallows synthetic window events.
       }
     };
-    const timer = window.setTimeout(finish, doneFallbackMs);
+    if (pending.size >= maxPending) {
+      const oldest = pending.values().next().value;
+      oldest?.();
+    }
     pending.set(jobId, finish);
     // PdfCraft appends the frame after setting srcdoc; detach it on the next microtask.
     void Promise.resolve().then(() => {
@@ -132,7 +155,6 @@ function installEditorPrint(id: string, origin: string) {
         heightPt: number;
         turned: boolean;
         blob: Blob;
-        url: string;
       }[] = [];
       const allUrls: string[] = [];
       let totalBytes = 0;
@@ -161,7 +183,7 @@ function installEditorPrint(id: string, origin: string) {
         const turned = div.classList.contains("turned");
         const widthPt = turned ? paperHeightPt : (parsePt(img?.style.width) ?? paperWidthPt);
         const heightPt = turned ? paperWidthPt : (parsePt(img?.style.height) ?? paperHeightPt);
-        entries.push({ widthPt, heightPt, turned, blob, url: src });
+        entries.push({ widthPt, heightPt, turned, blob });
       }
       if (allUrls.length === 0) return false;
       for (const u of allUrls) blobs.delete(u);

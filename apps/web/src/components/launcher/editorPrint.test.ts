@@ -57,6 +57,9 @@ function createTestNotifier() {
           markedReadyOnReturn++;
           readyCancelCallback = onCancelPending;
         },
+        resumePreparing: (onCancelResumed) => {
+          cancelCallback = onCancelResumed;
+        },
         close: () => {
           progressClosed++;
         },
@@ -451,7 +454,6 @@ it("shows plain notices on errors, blocks unprompted print loops, and enforces c
     notifier,
     now: () => nowMs,
     hasUserActivation: () => userActivated,
-    cooldownMs: 1_500,
     burstWindowMs: 30_000,
     maxPrintsPerWindow: 2,
   });
@@ -488,20 +490,13 @@ it("shows plain notices on errors, blocks unprompted print loops, and enforces c
   expect(printSheets).not.toHaveBeenCalled();
   expect(failures.map((f) => f.reason)).toEqual(["empty", "damaged", "not-activated"]);
 
-  // With user activation, print #1 succeeds.
+  // With user activation, print #1 and immediate print #2 succeed; print #3 inside burst window is blocked.
   userActivated = true;
   send({ kind: "pdf", jobId: 6, title: "Doc1", bytes: pdfHeader });
   await flushMicrotasks();
   expect(printSheets).toHaveBeenCalledTimes(1);
 
-  // Immediate repeat inside cooldown is blocked.
   nowMs += 200;
-  send({ kind: "pdf", jobId: 7, title: "LoopAfterClose", bytes: pdfHeader });
-  expect(printSheets).toHaveBeenCalledTimes(1);
-  expect(failures.at(-1)?.reason).toBe("rate-limited");
-
-  // After cooldown, print #2 succeeds; print #3 inside burst window is blocked.
-  nowMs += 2_000;
   send({ kind: "pdf", jobId: 8, title: "Doc2", bytes: pdfHeader });
   await flushMicrotasks();
   expect(printSheets).toHaveBeenCalledTimes(2);
@@ -669,4 +664,330 @@ it("shows progress with Cancel, frees printing when an app closes, and handles s
   } finally {
     vi.useRealTimers();
   }
+});
+
+it("keeps a captured print gesture across slow >5s exports and notifies if hidden during the delay", async () => {
+  const host = Object.assign(new EventTarget(), { document: {} as Document }) as unknown as Window;
+  const guestMessages: unknown[] = [];
+  const guest = { postMessage: (msg: unknown) => guestMessages.push(msg) } as unknown as Window;
+  const frame = { contentWindow: guest } as unknown as HTMLIFrameElement;
+  const origin = "t3code://pdfcraft.artcraft.invalid";
+
+  let nowMs = 10_000;
+  let userActivated = false;
+  let visible = true;
+  const coordinator = createPrintCoordinator();
+  const { notifier, failures } = createTestNotifier();
+  const printSheets = vi.fn(async () => {});
+
+  const handle = connectEditorPrint(host, frame, "pdfcraft", origin, () => visible, {
+    printSheets,
+    coordinator,
+    notifier,
+    now: () => nowMs,
+    hasUserActivation: () => userActivated,
+  });
+
+  const sendMessage = (data: Record<string, unknown>) =>
+    host.dispatchEvent(
+      Object.assign(new Event("message"), {
+        source: guest,
+        origin,
+        data,
+      }),
+    );
+
+  // Forged gesture without real user activation must be ignored.
+  sendMessage({ channel: "artcraft:print:gesture" });
+  sendMessage({
+    channel: "artcraft:print",
+    kind: "sheets",
+    jobId: 1,
+    title: "Forged",
+    paperWidthPt: 612,
+    paperHeightPt: 792,
+    sheets: [{ widthPt: 612, heightPt: 792, turned: false, png: letterPng.buffer }],
+  });
+  expect(printSheets).not.toHaveBeenCalled();
+  expect(failures.map((f) => f.reason)).toEqual(["not-activated"]);
+
+  // Real click/Cmd+P at t=0 followed by a 5.6s export after transient activation expires.
+  userActivated = true;
+  sendMessage({ channel: "artcraft:print:gesture" });
+  nowMs += 5_600;
+  userActivated = false;
+  sendMessage({
+    channel: "artcraft:print",
+    kind: "sheets",
+    jobId: 2,
+    title: "Slow Doc",
+    paperWidthPt: 612,
+    paperHeightPt: 792,
+    sheets: [{ widthPt: 612, heightPt: 792, turned: false, png: letterPng.buffer }],
+  });
+  await flushMicrotasks();
+  expect(printSheets).toHaveBeenCalledTimes(1);
+
+  // Switching away during a 5.6s export must show tab-switched notice instead of dropping silently.
+  nowMs += 1_000;
+  userActivated = true;
+  host.dispatchEvent(new Event("keydown"));
+  visible = false;
+  nowMs += 5_600;
+  userActivated = false;
+  sendMessage({
+    channel: "artcraft:print",
+    kind: "sheets",
+    jobId: 3,
+    title: "Slow Hidden",
+    paperWidthPt: 612,
+    paperHeightPt: 792,
+    sheets: [{ widthPt: 612, heightPt: 792, turned: false, png: letterPng.buffer }],
+  });
+  await flushMicrotasks();
+  expect(failures.at(-1)?.reason).toBe("tab-switched");
+  expect(guestMessages).toContainEqual({ channel: "artcraft:print:done", jobId: 3 });
+
+  handle.disconnect();
+});
+
+it("rebinds Cancel to the resumed job after switching away and returning to a ready print", async () => {
+  const host = Object.assign(new EventTarget(), { document: {} as Document }) as unknown as Window;
+  const guestMessages: unknown[] = [];
+  const guest = { postMessage: (msg: unknown) => guestMessages.push(msg) } as unknown as Window;
+  const frame = { contentWindow: guest } as unknown as HTMLIFrameElement;
+  const origin = "t3code://wordcraft.artcraft.invalid";
+
+  const coordinator = createPrintCoordinator();
+  const ui = createTestNotifier();
+  let visible = true;
+  const fakeSheet: PrintableSheet = {
+    widthPt: 612,
+    heightPt: 792,
+    turned: false,
+    png: letterPng,
+  };
+  const renderDeferred = Promise.withResolvers<{
+    paper: { widthPt: number; heightPt: number };
+    sheets: readonly PrintableSheet[];
+  }>();
+  const printDeferred = Promise.withResolvers<void>();
+  let resumedSignal: AbortSignal | undefined;
+  let dialogOpened = false;
+
+  const handle = connectEditorPrint(host, frame, "wordcraft", origin, () => visible, {
+    renderPdf: async () => renderDeferred.promise,
+    printSheets: async (_doc, _title, _paper, _sheets, opts) => {
+      resumedSignal = opts?.signal;
+      await new Promise<void>((resolve, reject) => {
+        opts?.signal?.addEventListener("abort", () => reject(new Error("aborted")), { once: true });
+        void printDeferred.promise.then(() => {
+          if (!opts?.signal?.aborted) dialogOpened = true;
+          resolve();
+        });
+      });
+    },
+    coordinator,
+    notifier: ui.notifier,
+    hasUserActivation: () => true,
+  });
+
+  host.dispatchEvent(
+    Object.assign(new Event("message"), {
+      source: guest,
+      origin,
+      data: { channel: "artcraft:print", kind: "pdf", jobId: 1, title: "Doc", bytes: pdfHeader },
+    }),
+  );
+  await flushMicrotasks();
+  visible = false;
+  renderDeferred.resolve({ paper: { widthPt: 612, heightPt: 792 }, sheets: [fakeSheet] });
+  await flushMicrotasks();
+  expect(ui.counts().markedReadyOnReturn).toBe(1);
+
+  // Return to tab, then press Cancel while the print frame is still loading.
+  visible = true;
+  handle.onVisible();
+  await flushMicrotasks();
+  expect(resumedSignal).toBeDefined();
+  expect(resumedSignal?.aborted).toBe(false);
+
+  ui.triggerCancel();
+  await flushMicrotasks();
+  expect(resumedSignal?.aborted).toBe(true);
+  expect(coordinator.activeController).toBeUndefined();
+  expect(dialogOpened).toBe(false);
+  expect(ui.failures).toEqual([]);
+  expect(guestMessages).toContainEqual({ channel: "artcraft:print:done", jobId: 1 });
+
+  handle.disconnect();
+});
+
+it("does not open the print window if the tab becomes hidden while the host frame loads", async () => {
+  const coordinator = createPrintCoordinator();
+  const events: string[] = [];
+  const revoked: string[] = [];
+  let visible = true;
+  const decodeDeferred = Promise.withResolvers<void>();
+
+  using _create = vi
+    .spyOn(URL, "createObjectURL")
+    .mockImplementation(() => "blob:t3code://app/sheet-bg");
+  using _revoke = vi.spyOn(URL, "revokeObjectURL").mockImplementation((url) => {
+    revoked.push(url);
+  });
+
+  const contentWindow = Object.assign(new EventTarget(), {
+    focus: () => events.push("focus"),
+    print: () => events.push("print"),
+  }) as unknown as Window;
+  const fakeImg = {
+    decode: async () => {
+      events.push("decode-start");
+      await decodeDeferred.promise;
+    },
+  };
+  const fakeFrame = Object.assign(new EventTarget(), {
+    srcdoc: "",
+    tabIndex: 0,
+    contentWindow,
+    contentDocument: { images: [fakeImg] },
+    setAttribute: () => {},
+    remove: () => events.push("remove"),
+  });
+  const fakeDoc = {
+    body: {
+      appendChild: () => {
+        queueMicrotask(() => fakeFrame.dispatchEvent(new Event("load")));
+      },
+    },
+    createElement: () => fakeFrame,
+  } as unknown as Document;
+
+  const promise = printSheetsInHost(
+    fakeDoc,
+    "Hidden Print",
+    { widthPt: 612, heightPt: 792 },
+    [{ widthPt: 612, heightPt: 792, turned: false, png: letterPng }],
+    { coordinator, isVisible: () => visible },
+  );
+  const rejection = expect(promise).rejects.toMatchObject({ reason: "tab-switched" });
+  await flushMicrotasks();
+  visible = false;
+  decodeDeferred.resolve();
+  await rejection;
+
+  expect(events).toEqual(["decode-start", "remove"]);
+  expect(revoked).toEqual(["blob:t3code://app/sheet-bg"]);
+  expect(coordinator.activePrint).toBeUndefined();
+});
+
+it("allows immediate deliberate reprints across apps once the previous print has finished", async () => {
+  const host = Object.assign(new EventTarget(), { document: {} as Document }) as unknown as Window;
+  const wcGuest = { postMessage: vi.fn() } as unknown as Window;
+  const gcGuest = { postMessage: vi.fn() } as unknown as Window;
+  const wcFrame = { contentWindow: wcGuest } as unknown as HTMLIFrameElement;
+  const gcFrame = { contentWindow: gcGuest } as unknown as HTMLIFrameElement;
+  const wcOrigin = "t3code://wordcraft.artcraft.invalid";
+  const gcOrigin = "t3code://gridcraft.artcraft.invalid";
+
+  let nowMs = 10_000;
+  const coordinator = createPrintCoordinator();
+  const wcUi = createTestNotifier();
+  const gcUi = createTestNotifier();
+  const fakeSheet: PrintableSheet = {
+    widthPt: 612,
+    heightPt: 792,
+    turned: false,
+    png: letterPng,
+  };
+  const renderPdf = vi.fn(async () => ({
+    paper: { widthPt: 612, heightPt: 792 },
+    sheets: [fakeSheet],
+  }));
+  const printSheets = vi.fn(async () => {});
+
+  const wcHandle = connectEditorPrint(host, wcFrame, "wordcraft", wcOrigin, () => true, {
+    renderPdf,
+    printSheets,
+    coordinator,
+    notifier: wcUi.notifier,
+    now: () => nowMs,
+    hasUserActivation: () => true,
+  });
+  const gcHandle = connectEditorPrint(host, gcFrame, "gridcraft", gcOrigin, () => true, {
+    renderPdf,
+    printSheets,
+    coordinator,
+    notifier: gcUi.notifier,
+    now: () => nowMs,
+    hasUserActivation: () => true,
+  });
+
+  const send = (source: Window, origin: string, jobId: number) =>
+    host.dispatchEvent(
+      Object.assign(new Event("message"), {
+        source,
+        origin,
+        data: { channel: "artcraft:print", kind: "pdf", jobId, title: "Doc", bytes: pdfHeader },
+      }),
+    );
+
+  send(wcGuest, wcOrigin, 1);
+  await flushMicrotasks();
+  expect(printSheets).toHaveBeenCalledTimes(1);
+
+  // Immediately reprint in another app (50ms later) and in the same app (100ms later).
+  nowMs += 50;
+  send(gcGuest, gcOrigin, 2);
+  await flushMicrotasks();
+  expect(printSheets).toHaveBeenCalledTimes(2);
+
+  nowMs += 50;
+  send(wcGuest, wcOrigin, 3);
+  await flushMicrotasks();
+  expect(printSheets).toHaveBeenCalledTimes(3);
+  expect(wcUi.failures).toEqual([]);
+  expect(gcUi.failures).toEqual([]);
+
+  wcHandle.disconnect();
+  gcHandle.disconnect();
+});
+
+it("keeps rendered canvas pixels within 8M even when a PDF page exceeds MAX_SHEET_PT", async () => {
+  let renderedWidth = 0;
+  let renderedHeight = 0;
+  const fakeCanvas = {
+    width: 0,
+    height: 0,
+    getContext: () => ({ fillStyle: "", fillRect: vi.fn() }),
+  } as unknown as HTMLCanvasElement;
+
+  const openIsolatedPdf = (): IsolatedPdfHandle => ({
+    task: {
+      promise: Promise.resolve({
+        numPages: 1,
+        getPage: async () => ({
+          getViewport: ({ scale }) => ({ width: 28_800 * scale, height: 14_400 * scale }),
+          render: ({ canvas }) => {
+            renderedWidth = canvas.width;
+            renderedHeight = canvas.height;
+            return { promise: Promise.resolve(), cancel: vi.fn() };
+          },
+          cleanup: vi.fn(),
+        }),
+      }),
+    },
+    destroy: vi.fn(),
+  });
+
+  const result = await renderPdfToPrintSheets(pdfHeader, {
+    openIsolatedPdf,
+    createCanvas: () => fakeCanvas,
+    encodeCanvas: async () => letterPng,
+  });
+
+  expect(renderedWidth * renderedHeight).toBeGreaterThan(0);
+  expect(renderedWidth * renderedHeight).toBeLessThanOrEqual(8_000_000);
+  expect(result.paper).toEqual({ widthPt: 14_400, heightPt: 7_200 });
 });
