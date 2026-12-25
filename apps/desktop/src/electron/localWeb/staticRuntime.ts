@@ -6,6 +6,7 @@ import * as Mime from "effect/http/Mime";
 import * as Option from "effect/Option";
 import { bindAppGateway } from "../AppGateway.ts";
 import { createAppTab } from "../AppTab.ts";
+import { drawDBExportExtensions } from "../LocalTab.ts";
 import { loadLocalGuest } from "../GuestRecovery.ts";
 import { readEditionFile } from "../LauncherPackages.ts";
 import { createLocalWebModStore, directory } from "../LocalWebApp.ts";
@@ -160,7 +161,7 @@ export function createStaticEditor(editor: StaticEditor, base: string) {
             headers: { [LOCAL_WEB_TOKEN_HEADER]: token },
             blobUrls: true,
             exportExtensions: {
-              drawdb: ["sql", "json", "dbml", "md", "png", "jpg", "jpeg"],
+              drawdb: drawDBExportExtensions,
               stackedit: ["md", "html", "txt", "json"],
               mermaid: ["mmd", "svg", "png"],
             }[editor.id],
