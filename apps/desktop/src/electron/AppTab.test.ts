@@ -436,6 +436,97 @@ it("reports plain free-space and failed-download messages and keeps local start 
   await expect(loopbackStartApp.open(owner)).rejects.toThrow(
     "Could not start HyperFrames. Try again.",
   );
+
+  // Unknown app IDs passed directly to the formatter log as "own-app".
+  expect(formatAppTabFailureLog("My Private App", new Error("boom"))).toBe(
+    "[app-tab] own-app open failed: error=Error",
+  );
+});
+
+it.each([
+  {
+    label: "fetch failed with UND_ERR_CONNECT_TIMEOUT",
+    error: () =>
+      appTabStepError(
+        "node",
+        new TypeError("fetch failed", {
+          cause: Object.assign(new Error("connect timeout"), { code: "UND_ERR_CONNECT_TIMEOUT" }),
+        }),
+      ),
+    expected: "Could not download HyperFrames. Check your connection and try again.",
+  },
+  {
+    label: "fetch failed with UND_ERR_SOCKET",
+    error: () =>
+      appTabStepError(
+        "node",
+        new TypeError("fetch failed", {
+          cause: Object.assign(new Error("other side closed"), { code: "UND_ERR_SOCKET" }),
+        }),
+      ),
+    expected: "Could not download HyperFrames. Check your connection and try again.",
+  },
+  {
+    label: "CERT_HAS_EXPIRED",
+    error: () =>
+      appTabStepError(
+        "export tools",
+        Object.assign(new Error("cert"), { code: "CERT_HAS_EXPIRED" }),
+      ),
+    expected: "Could not download HyperFrames. Check your connection and try again.",
+  },
+  {
+    label: "UNABLE_TO_VERIFY_LEAF_SIGNATURE",
+    error: () =>
+      appTabStepError(
+        "export tools",
+        Object.assign(new Error("leaf"), { code: "UNABLE_TO_VERIFY_LEAF_SIGNATURE" }),
+      ),
+    expected: "Could not download HyperFrames. Check your connection and try again.",
+  },
+  {
+    label: "unknown code does not block exact host download message",
+    error: () =>
+      appTabStepError(
+        "export tools",
+        Object.assign(new Error("Could not download FFmpeg."), { code: "CUSTOM_TRANSIENT" }),
+      ),
+    expected: "Could not download HyperFrames. Check your connection and try again.",
+  },
+  {
+    label: "EACCES blocks download message fallback",
+    error: () =>
+      appTabStepError(
+        "export tools",
+        Object.assign(new Error("Could not download FFmpeg."), { code: "EACCES" }),
+      ),
+    expected: "Could not start HyperFrames. Try again.",
+  },
+  {
+    label: "Downloads file path stays general",
+    error: () =>
+      appTabStepError(
+        "render server",
+        new Error("Could not read /Users/Jane Doe/Downloads/Q4-salaries.csv"),
+      ),
+    expected: "Could not start HyperFrames. Try again.",
+  },
+  {
+    label: "wrong-size and checksum mismatch stay general",
+    error: () => appTabStepError("export tools", new Error("The tool checksum did not match.")),
+    expected: "Could not start HyperFrames. Try again.",
+  },
+])("classifies AppTab failure: $label", async ({ error, expected }) => {
+  const { owner } = fixture();
+  using _errorLog = vi.spyOn(console, "error").mockImplementation(() => {});
+  const app = createAppTab({
+    id: "hyperframes",
+    start: async () => {
+      throw error();
+    },
+    remove: async () => {},
+  });
+  await expect(app.open(owner)).rejects.toThrow(expected);
 });
 
 it("gives a second concurrent opener the clean error message and logs once", async () => {

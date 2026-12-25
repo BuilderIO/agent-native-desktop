@@ -2138,6 +2138,10 @@ const INSTALL_DOWNLOAD_CODES = new Set([
   "ERR_TLS_CERT_ALTNAME_INVALID",
   "UNABLE_TO_VERIFY_LEAF_SIGNATURE",
   "CERT_HAS_EXPIRED",
+  "UND_ERR_CONNECT_TIMEOUT",
+  "UND_ERR_SOCKET",
+  "UND_ERR_HEADERS_TIMEOUT",
+  "UND_ERR_BODY_TIMEOUT",
   "E403",
   "E404",
   "E429",
@@ -2147,73 +2151,138 @@ const INSTALL_DOWNLOAD_CODES = new Set([
   "E504",
 ]);
 
+const INSTALL_NON_DOWNLOAD_CODES = new Set([
+  "EACCES",
+  "EPERM",
+  "EROFS",
+  "ENOENT",
+  "EEXIST",
+  "EISDIR",
+  "ENOTDIR",
+  "EADDRINUSE",
+  "ECONNREFUSED",
+  "EMFILE",
+  "ENOMEM",
+  "EBUSY",
+  "ENOTEMPTY",
+  "EINVAL",
+  "ESRCH",
+  "ERR_ABORTED",
+]);
+
+const INSTALL_DOWNLOAD_CODE_WORD = new RegExp(`\\b(?:${[...INSTALL_DOWNLOAD_CODES].join("|")})\\b`);
+
 const INSTALL_DOWNLOAD_STEPS = new Set(["node", "npm", "export tools", "download"]);
 
-function collectErrorMeta(error: unknown): { codes: string[]; steps: string[] } {
+function collectErrorMeta(error: unknown): {
+  codes: string[];
+  steps: string[];
+  messages: string[];
+  loopback: boolean;
+} {
   const codes: string[] = [];
   const steps: string[] = [];
+  const messages: string[] = [];
+  let loopback = false;
   let current: unknown = error;
   const seen = new Set<unknown>();
   for (let depth = 0; depth < 6 && current && typeof current === "object"; depth++) {
     if (seen.has(current)) break;
     seen.add(current);
     const code = "code" in current && typeof current.code === "string" ? current.code : undefined;
-    if (code) codes.push(code);
+    if (code) codes.push(code.toUpperCase());
     const step = "step" in current && typeof current.step === "string" ? current.step : undefined;
     if (step) steps.push(step);
+    const address =
+      "address" in current && typeof current.address === "string" ? current.address : undefined;
+    if (address && /^(?:127\.\d+\.\d+\.\d+|::1|::ffff:127\.\d+\.\d+\.\d+)$/i.test(address)) {
+      loopback = true;
+    }
+    const message = current instanceof Error ? formatLauncherError(current, "") : "";
+    if (message) {
+      messages.push(message);
+      if (/\b(?:127\.0\.0\.1|localhost)\b|\[::1\]/i.test(message)) loopback = true;
+    }
     current = "cause" in current ? (current as { cause?: unknown }).cause : undefined;
   }
-  return { codes, steps };
+  return { codes, steps, messages, loopback };
 }
 
 function isKnownHostDownloadMessage(detail: string): boolean {
   const trimmed = detail.trim();
   return (
+    // AppTab.ts
     /^Could not download [^.\n/\\]+\. Check your connection and try again\.$/.test(trimmed) ||
+    // T3BuildTools.ts / HyperFramesExport.ts
     /^Could not download (?:Node\.js(?: 24)?|Chrome Headless Shell|FFmpeg|pnpm|Git)\.$/.test(
       trimmed,
     ) ||
-    /^Package download failed \(\d{3}\)$/.test(trimmed) ||
+    // EditorBuildTools.ts:224, DBeaverSource.ts:113
+    /^Could not download build tool \(\d{3}\)\.?$/.test(trimmed) ||
+    // EditorStock.ts:215, AppFlowySource.ts:556, MailspringApp.ts:597, T3Host.ts:325, LauncherPackages.ts:562
+    /^[A-Za-z0-9 .()-]{1,40} download failed \(\d{3}\)\.?$/.test(trimmed) ||
+    // DBeaverApp.ts:591, NativeExternalApp.ts:2845
+    /^[A-Za-z0-9 .()-]{1,40} download returned HTTP \d{3}\.?$/.test(trimmed) ||
+    // LauncherPackages.ts:625, 869, 954
     /^PhotoCraft font download failed$/.test(trimmed) ||
     /^The Agent Native download (?:failed|is unavailable)\./.test(trimmed) ||
+    // Node/undici fetch error crossing IPC as text
     /^(?:fetch failed|Failed to fetch)$/.test(trimmed)
   );
 }
 
 function installIssue(detail: string, error?: unknown): keyof typeof installHints {
-  // Classify by error code first across the cause chain.
-  const { codes, steps } = collectErrorMeta(error);
+  // Classify by raw error code first across the cause chain.
+  const { codes, steps, messages, loopback } = collectErrorMeta(error);
+  const texts = detail && !messages.includes(detail) ? [detail, ...messages] : messages;
+  const isLocal = loopback || texts.some((t) => /\b(?:127\.0\.0\.1|localhost)\b|\[::1\]/i.test(t));
   if (codes.some((code) => code === "ENOSPC" || code === "EDQUOT")) return "space";
-  if (codes.length > 0) {
-    if (codes.some((code) => INSTALL_DOWNLOAD_CODES.has(code))) return "download";
-    return "unknown";
-  }
+  if (!isLocal && codes.some((code) => INSTALL_DOWNLOAD_CODES.has(code))) return "download";
+  // Known non-download codes (such as EACCES) stop message fallback; unknown codes do not.
+  if (codes.some((code) => INSTALL_NON_DOWNLOAD_CODES.has(code))) return "unknown";
+
   // Package managers and toolchains can wrap the host's disk guard.
   if (
-    /not enough (?:free )?space|free up (?:some )?disk space|free \d+\s*(?:mb|gb)|disk is (?:almost )?full|no space left|ENOSPC/i.test(
-      detail,
+    texts.some((t) =>
+      /not enough (?:free )?space|free up (?:some )?disk space|free \d+\s*(?:mb|gb)|disk is (?:almost )?full|no space left|ENOSPC/i.test(
+        t,
+      ),
     )
   )
     return "space";
-  if (steps.some((step) => INSTALL_DOWNLOAD_STEPS.has(step))) return "download";
-  if (/write permissions|permission denied|blocks installation|conflicting files/i.test(detail))
+  if (!isLocal && steps.some((step) => INSTALL_DOWNLOAD_STEPS.has(step))) return "download";
+  if (
+    texts.some((t) =>
+      /write permissions|permission denied|blocks installation|conflicting files/i.test(t),
+    )
+  )
     return "unknown";
   if (
-    /JavaScript heap out of memory|reached heap limit|ineffective mark-compacts near heap limit/i.test(
-      detail,
+    texts.some((t) =>
+      /JavaScript heap out of memory|reached heap limit|ineffective mark-compacts near heap limit/i.test(
+        t,
+      ),
     )
   )
     return "memory";
   if (
-    /missing .*dependencies|dependency install|dependencies are incomplete|cannot find (?:module|package)|module_not_found|ERESOLVE|node_modules/i.test(
-      detail,
+    texts.some((t) =>
+      /missing .*dependencies|dependency install|dependencies are incomplete|cannot find (?:module|package)|module_not_found|ERESOLVE|node_modules/i.test(
+        t,
+      ),
     )
   )
     return "dependencies";
-  if (/rust nightly|rustup|rust-src|wasm32-unknown-unknown/i.test(detail)) return "rust";
-  // Download only from a known code, a known download step, or an exact host download message;
-  // never because the word "download" appears in free text or a file path.
-  if (isKnownHostDownloadMessage(detail)) return "download";
+  if (texts.some((t) => /rust nightly|rustup|rust-src|wasm32-unknown-unknown/i.test(t)))
+    return "rust";
+  // Download only from a known code, known download step, whole-word download code in text, or
+  // exact anchored host download message (wrong-size/checksum mismatches stay general).
+  if (
+    !isLocal &&
+    texts.some((t) => isKnownHostDownloadMessage(t) || INSTALL_DOWNLOAD_CODE_WORD.test(t))
+  ) {
+    return "download";
+  }
   return "unknown";
 }
 

@@ -361,8 +361,32 @@ function collectCauseChain(cause: unknown): CauseNode[] {
   return nodes;
 }
 
+const ALLOWED_APP_IDS = new Set([
+  "hyperframes",
+  "plannotator",
+  "opencode",
+  "drawdb",
+  "stackedit",
+  "mermaid",
+  "memos",
+  "code-server",
+  "syncthing",
+  "openclaw",
+  "open-webui",
+  "comfyui",
+  "immich",
+  "svgedit",
+  "graphviz",
+  "jsoncrack",
+  "actual-budget",
+  "opendaw",
+  "pireel",
+  "worldmonitor",
+]);
+
 /** Formats a local diagnostic log line strictly from fixed-form allowlisted fields (zero free text). */
 export function formatAppTabFailureLog(appId: string, cause: unknown): string {
+  const safeAppId = ALLOWED_APP_IDS.has(appId) ? appId : "own-app";
   const meta = readAppTabStepMeta(cause);
   const nodes = collectCauseChain(cause);
   let rawStderr = meta?.stderr;
@@ -409,7 +433,7 @@ export function formatAppTabFailureLog(appId: string, cause: unknown): string {
   if (rawStderr) fields.push(`stderrBytes=${Buffer.byteLength(rawStderr, "utf8")}`);
   const summary = fields.join(", ") || "error=other";
   const stepPart = meta?.step && ALLOWED_STEPS.has(meta.step) ? ` (step: ${meta.step})` : "";
-  return `[app-tab] ${appId} open failed${stepPart}: ${summary}`;
+  return `[app-tab] ${safeAppId} open failed${stepPart}: ${summary}`;
 }
 
 const DOWNLOAD_CODES = new Set([
@@ -428,6 +452,10 @@ const DOWNLOAD_CODES = new Set([
   "ERR_TLS_CERT_ALTNAME_INVALID",
   "UNABLE_TO_VERIFY_LEAF_SIGNATURE",
   "CERT_HAS_EXPIRED",
+  "UND_ERR_CONNECT_TIMEOUT",
+  "UND_ERR_SOCKET",
+  "UND_ERR_HEADERS_TIMEOUT",
+  "UND_ERR_BODY_TIMEOUT",
   "E403",
   "E404",
   "E429",
@@ -435,6 +463,25 @@ const DOWNLOAD_CODES = new Set([
   "E502",
   "E503",
   "E504",
+]);
+
+const KNOWN_NON_DOWNLOAD_CODES = new Set([
+  "EACCES",
+  "EPERM",
+  "EROFS",
+  "ENOENT",
+  "EEXIST",
+  "EISDIR",
+  "ENOTDIR",
+  "EADDRINUSE",
+  "ECONNREFUSED",
+  "EMFILE",
+  "ENOMEM",
+  "EBUSY",
+  "ENOTEMPTY",
+  "EINVAL",
+  "ESRCH",
+  "ERR_ABORTED",
 ]);
 
 function extractNpmStderrCodes(stderr: string | undefined): string[] {
@@ -466,27 +513,26 @@ function isLoopbackNode(node: CauseNode): boolean {
 function classifyAppTabFailure(cause: unknown): "space" | "download" | "general" {
   const meta = readAppTabStepMeta(cause);
   const nodes = collectCauseChain(cause);
-  const codes: string[] = [];
+  const rawCodes: string[] = [];
   let isLocal = meta?.step === "start";
   for (const node of nodes) {
-    if (node.rawCode) codes.push(normalizeErrorCode(node.rawCode));
+    if (node.rawCode) rawCodes.push(node.rawCode.toUpperCase());
     for (const npmCode of extractNpmStderrCodes(node.stderr)) {
-      codes.push(normalizeErrorCode(npmCode));
+      rawCodes.push(npmCode.toUpperCase());
     }
     if (isLoopbackNode(node)) isLocal = true;
   }
   for (const npmCode of extractNpmStderrCodes(meta?.stderr)) {
-    codes.push(normalizeErrorCode(npmCode));
+    rawCodes.push(npmCode.toUpperCase());
   }
 
-  // Classify by error code first across the entire cause chain.
-  if (codes.some((code) => code === "ENOSPC" || code === "EDQUOT")) return "space";
-  if (codes.length > 0) {
-    if (!isLocal && codes.some((code) => DOWNLOAD_CODES.has(code))) return "download";
-    return "general";
-  }
+  // Classify with raw error codes first across the entire cause chain (never through the log list).
+  if (rawCodes.some((code) => code === "ENOSPC" || code === "EDQUOT")) return "space";
+  if (!isLocal && rawCodes.some((code) => DOWNLOAD_CODES.has(code))) return "download";
+  // A known non-download code (such as EACCES) blocks message fallback; an unknown code does not.
+  if (rawCodes.some((code) => KNOWN_NON_DOWNLOAD_CODES.has(code))) return "general";
 
-  // Only inspect known host messages when no error code is present in the chain.
+  // Inspect exact host messages when no decisive code matched (wrong-size/checksum stay general).
   for (const node of nodes) {
     if (
       /\bfree \d+\s*(?:mb|gb)\b|not enough (?:free )?space|no space left|disk is (?:almost )?full|free up (?:some )?disk space/i.test(
@@ -499,8 +545,8 @@ function classifyAppTabFailure(cause: unknown): "space" | "download" | "general"
   if (!isLocal) {
     for (const node of nodes) {
       if (
-        /^Could not download |^The tool checksum did not match\.|^The tool download is too large\.|^(?:fetch failed|Failed to fetch)$/.test(
-          node.message,
+        /^Could not download [^.\n/\\]+\.?$|^(?:fetch failed|Failed to fetch)$/.test(
+          node.message.trim(),
         )
       ) {
         return "download";
