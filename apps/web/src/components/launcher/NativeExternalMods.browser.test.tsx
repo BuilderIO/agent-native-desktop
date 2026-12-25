@@ -332,7 +332,7 @@ it("resolves distinct native mod artwork for compact rows and catalog entries", 
   }
 });
 
-it("renders custom icons, 2-image 16:10 galleries and independent toggles for native app mods", async () => {
+it("shows native app mods with their pictures and independent toggles", async () => {
   await page.viewport(1200, 900);
   for (const [appId, appName, expectedMods] of [
     [
@@ -393,14 +393,13 @@ it("renders custom icons, 2-image 16:10 galleries and independent toggles for na
       </GTProvider>,
     );
 
-    // Every mod renders a real featured cover card with decoded icon and primary 16:10 screenshot
-    for (const [modId, modName] of expectedMods) {
-      const card = screen.container.querySelector<HTMLElement>(
-        `[data-mod-card="${appId}:${modId}"]`,
-      );
-      expect(card, `${appId}:${modId}`).toBeTruthy();
-      const imgs = Array.from(card!.querySelectorAll("img"));
-      expect(imgs.length, `${appId}:${modId} images`).toBeGreaterThanOrEqual(2);
+    // Tiles show the screenshot and the app icon. Rows show the mod icon.
+    const tiles = expectedMods.length < 2 ? 0 : 2;
+    expect(screen.container.querySelectorAll("[data-mod-card]")).toHaveLength(tiles);
+    for (const [index, [modId, modName]] of expectedMods.entries()) {
+      const card = screen.getByRole("article", { name: modName, exact: true }).element();
+      const imgs = Array.from(card.querySelectorAll("img"));
+      expect(imgs.length, `${appId}:${modId} images`).toBeGreaterThanOrEqual(index < tiles ? 2 : 1);
       await Promise.all(imgs.map((img) => img.decode()));
       await expect.element(screen.getByRole("button", { name: `Get ${modName}` })).toBeEnabled();
     }

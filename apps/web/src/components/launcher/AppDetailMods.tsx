@@ -85,7 +85,7 @@ function ReviewedCards({
       <ModGrid
         items={items.map((item) => ({
           key: item.id,
-          promo: isPromoTile(reviewedCardProps(item)),
+          promo: isPromoTile({ promoId: reviewedCardProps(item).promoId }),
           node: <ReviewedCard item={item} mods={mods} />,
         }))}
       />
