@@ -54,16 +54,27 @@
   flex-shrink: 0;
   border-radius: 14px 14px 0 0;
 }
-/* Adjacent tiles share a baseline. Featured keeps its natural media size. */
+/* Reserve a 16:10 frame in the gradient so media can't push neighboring titles apart. */
 .picture:not(.hero *) {
+  position: absolute;
+  inset: 0 0 auto;
   aspect-ratio: 16 / 10;
-  background: var(--muted);
+}
+.picture:not(.hero *) + .cover {
+  padding-top: calc(62.5% + 22px);
+  border-radius: 14px;
 }
 .picture:not(.hero *) > :first-child {
+  position: absolute;
+  inset: 0;
   height: 100%;
 }
-.picture:not(.hero *) img {
+.picture:not(.hero *) :is(img, video) {
   object-fit: contain;
+  object-position: top;
+}
+.picture:not(.hero *) video {
+  background: transparent;
 }
 .cover {
   display: flex;

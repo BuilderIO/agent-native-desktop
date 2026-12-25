@@ -114,6 +114,12 @@ it("pairs picture tiles above plain rows in an open app's Mods panel", async () 
   await expect.element(row).toBeVisible();
   const tiles = screen.container.querySelectorAll("article[data-mod-card]");
   expect(tiles).toHaveLength(2);
+  const images = [...tiles].map((tile) => tile.querySelector("img")!);
+  await Promise.all(images.map((image) => image.decode()));
+  expect(new Set(images.map((image) => image.naturalWidth / image.naturalHeight)).size).toBe(2);
+  const titleTop = (name: string) =>
+    screen.getByText(name, { exact: true }).element().getBoundingClientRect().top;
+  expect(titleTop("History wipe")).toBe(titleTop("Find and replace layer names"));
   const first = tiles[0]!.getBoundingClientRect();
   expect(tiles[1]!.getBoundingClientRect().top).toBe(first.top);
   expect(row.element().getBoundingClientRect().top).toBeGreaterThan(first.bottom);
