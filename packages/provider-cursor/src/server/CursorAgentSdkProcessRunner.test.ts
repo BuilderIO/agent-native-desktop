@@ -3,6 +3,7 @@ import { assert, describe, it } from "@effect/vitest";
 import { ProviderSessionId, ThreadId } from "@t3tools/contracts";
 import { AgentScope } from "@t3tools/shared/AgentScope";
 import * as HostProcess from "@t3tools/shared/HostProcess";
+import { AppleToolsProbe, CommandResolutionCache } from "@t3tools/shared/shell";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
@@ -49,7 +50,7 @@ rl.on("line", (line) => {
       return;
     }
     rawWrite("non-json noise that must be ignored\\n");
-    send({ type: "response", id: req.id, ok: true, result: { agentId: "agent-worker-1" } });
+    send({ type: "response", id: req.id, ok: true, result: { agentId: mode === "apple-tools" ? String(process.env.DEVELOPER_DIR) : "agent-worker-1" } });
     return;
   }
   if (req.type === "send") {
@@ -253,6 +254,27 @@ describe("CursorAgentSdkProcessRunner", () => {
     yield* fs.writeFileString(scriptPath, FAKE_WORKER_SCRIPT);
     return scriptPath;
   });
+
+  it.live("keeps the worker's git from opening Apple's install dialog", () =>
+    Effect.gen(function* () {
+      const runner = yield* CursorAgentSdkProcessRunner.makeCursorAgentSdkProcessRunner({
+        resolveLaunch: Effect.succeed({
+          command: yield* HostProcess.ExecutablePath,
+          args: [yield* writeFakeWorker],
+          env: { FAKE_WORKER_MODE: "apple-tools", DEVELOPER_DIR: undefined },
+        }),
+        protocolLoggerFor: () => undefined,
+      });
+      const session = yield* runner.open(openInput);
+      assert.equal(session.agentId, "/Library/Developer/CommandLineTools");
+    }).pipe(
+      Effect.provideService(HostProcess.Platform, "darwin"),
+      Effect.provideService(AppleToolsProbe, async () => true),
+      Effect.provideService(CommandResolutionCache, new Map()),
+      Effect.scoped,
+      Effect.provide(NodeServices.layer),
+    ),
+  );
 
   it.live(
     "runs a full session out of process with ordered deltas, scope hooks, and clean shutdown",

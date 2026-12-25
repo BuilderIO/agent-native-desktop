@@ -22,6 +22,7 @@ import { EnvironmentSupervisor } from "../connection/supervisor.ts";
 import { EnvironmentCacheStore } from "../platform/persistence.ts";
 import { layerRemoteHttpClient } from "../rpc/http.ts";
 import type { RpcSession } from "../rpc/session.ts";
+import { EnvironmentServers } from "./environmentServers.ts";
 import { runAtomCommand } from "./runtime.ts";
 import { createServerEnvironmentAtoms } from "./server.ts";
 
@@ -85,6 +86,11 @@ it.effect("omits refreshed providers unless the caller reads them, even at the s
               followStream,
             } as unknown as EnvironmentRegistry["Service"]),
             Layer.succeed(EnvironmentCacheStore, {} as unknown as EnvironmentCacheStore["Service"]),
+            Layer.succeed(EnvironmentServers, {
+              subscription: {},
+              registrationToken: () => Effect.undefined,
+              recordProviderRefresh: () => Effect.void,
+            } as unknown as EnvironmentServers["Service"]),
             layerRemoteHttpClient(async () => Response.json(SIGNED_IN)),
           ),
         ),

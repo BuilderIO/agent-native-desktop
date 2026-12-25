@@ -33,6 +33,12 @@
   "84da4a267b180590": "Build the web app into this folder. The window reloads when index.html appears.",
   "248cca9d2ff58753": "Custom frontend unavailable",
   "54aa046892677e0e": "Try again",
+  "137319ec905a8959": [
+    "Agent-Native ",
+    ["version"],
+    " is available, but this copy can't install it automatically."
+  ],
+  "4ce854c0a6f7805e": "The update could not be started.",
   "986a47a9a75b3176": "Use bundled frontend",
   "90ccaf218f2b1927": "Set up Screen Recording",
   "bec9cd92b8557fb9": "Set up Accessibility",
@@ -299,5 +305,6 @@
   "7d0dfd2df25e9940": ["Stop matching the launcher theme in ", ["name"], "?"],
   "b41b84f6ecb9f9f4": ["Undo the last connector theme change in ", ["name"], "?"],
   "47e42d183b693f86": "Allow once",
-  "73b20759b4476933": "A local process requested this change through the Claude Desktop connector."
+  "73b20759b4476933": "A local process requested this change through the Claude Desktop connector.",
+  "d77c43c169931811": "This app can’t save this file in Agent-Native yet."
 }

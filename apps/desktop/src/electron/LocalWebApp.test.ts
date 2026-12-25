@@ -18,6 +18,7 @@ import {
 import { LOCAL_WEB_TOKEN_HEADER } from "./LocalWebGateway.ts";
 import { answerMods } from "../../../../agent-native/upstream/packages/mods/desktop/localWeb/openWebuiMods.ts";
 import type { LocalWebManifest } from "./LocalWebManifest.ts";
+import { svgedit } from "./localWeb/svgedit.ts";
 import { unpackPinnedTool } from "./T3BuildTools.ts";
 
 vi.mock("./AppTab.ts", () => ({ createAppTab: (app: unknown) => app }));
@@ -83,6 +84,7 @@ beforeEach(async () => {
   });
 });
 afterEach(async () => {
+  vi.unstubAllEnvs();
   for (const stop of stops.splice(0)) await stop();
   await NodeFSP.rm(NodePath.dirname(base), { recursive: true, force: true });
 });
@@ -97,7 +99,10 @@ const start = (app = createLocalWebApp(base, manifest)) =>
           storage: string;
           headers: Record<string, string>;
           blobUrls?: boolean;
+          exportExtensions?: readonly string[];
+          savePicker?: { extension?: string };
           downloadFilenames?: readonly string[];
+          imageDataExtensions?: readonly string[];
           allowedReadOrigins?: readonly string[];
         };
         exited: Promise<void>;
@@ -521,12 +526,20 @@ it("allows the bundle download only on launches with Collect code enabled", asyn
 it("forwards opt-in manifest guest allowlist and blob settings to the isolated tab", async () => {
   const withGuest: LocalWebManifest = {
     ...manifest,
-    guest: { allowedReadOrigins: ["https://open-vsx.org"], blobUrls: true },
+    guest: {
+      allowedReadOrigins: ["https://open-vsx.org"],
+      blobUrls: true,
+      downloadFilenames: ["jsoncrack.json"],
+      imageDataExtensions: ["png"],
+    },
   };
   const app = createLocalWebApp(base, withGuest);
   const started = await start(app);
   expect(started.guest.allowedReadOrigins).toEqual(["https://open-vsx.org"]);
   expect(started.guest.blobUrls).toBe(true);
+  expect(started.guest.downloadFilenames).toEqual(["jsoncrack.json"]);
+  expect(started.guest.imageDataExtensions).toEqual(["png"]);
+  expect(started.guest.savePicker).toBeUndefined();
 });
 
 it("still stops the process and removes sockets when closing the gateway throws", async () => {
@@ -670,6 +683,46 @@ it("refuses opt-in loopback apps without per-launch upstream authentication", as
   );
 });
 
+it("builds a source-only app on its first install", async () => {
+  // Stand-ins for the tools the build finds on the person's Mac.
+  const bin = NodePath.join(NodePath.dirname(base), "bin");
+  await NodeFSP.mkdir(bin);
+  const tools = {
+    git: 'echo "git version 2.50.0"',
+    node: 'echo "v26.1.0"',
+    pnpm: [
+      'if [ "$1" = "--version" ]; then echo "12.26.0"; fi',
+      'if [ "$3" = "build" ]; then /bin/mkdir -p out; echo built > out/index.html; fi',
+    ].join("\n"),
+  };
+  for (const [name, body] of Object.entries(tools))
+    await NodeFSP.writeFile(NodePath.join(bin, name), `#!/bin/sh\n${body}\n`, { mode: 0o755 });
+  vi.stubEnv("PATH", bin);
+  vi.mocked(unpackPinnedTool).mockImplementation(async (stage) => {
+    await NodeFSP.mkdir(NodePath.join(stage, "source"));
+  });
+  const source = {
+    ...release,
+    extract: ["source"],
+    entry: "site/index.html",
+    entrySha256: "",
+  };
+  await installLocalWebRuntime(
+    {
+      ...manifest,
+      release: { arm64: source, x64: source },
+      staticSite: {
+        root: "site",
+        build: { sourceRoot: "source", buildFilter: "www", outputDir: "out" },
+      },
+    },
+    base,
+    new AbortController().signal,
+  );
+  const page = NodePath.join(base, "runtime", "1.2.3", "site", "index.html");
+  expect(await NodeFSP.readFile(page, "utf8")).toBe("built\n");
+});
+
 it("serves staticSite local web apps over a private socket, injects enabled mods, and refuses path escapes", async () => {
   const indexHtml =
     "<!doctype html><html><head></head><body><h1>Static Local App</h1></body></html>";
@@ -688,11 +741,7 @@ it("serves staticSite local web apps over a private socket, injects enabled mods
     entrySha256,
   };
   const staticManifest: LocalWebManifest = {
-    id: "svgedit",
-    name: "SVG-Edit",
-    version: "7.5.0",
-    repo: "https://github.com/SVG-Edit/svgedit",
-    license: "MIT",
+    ...svgedit,
     release: { arm64: staticRelease, x64: staticRelease },
     staticSite: { root: "site" },
     run: {
@@ -708,6 +757,8 @@ it("serves staticSite local web apps over a private socket, injects enabled mods
 
   const app = createLocalWebApp(base, staticManifest);
   const stockServer = await start(app);
+  expect(stockServer.guest.savePicker).toEqual({ extension: "svg" });
+  expect(stockServer.guest.exportExtensions).toEqual(["svg", "pdf"]);
   expect(await page(stockServer)).toContain("<h1>Static Local App</h1>");
   expect(await page(stockServer)).not.toContain("/__local-web/");
   expect(

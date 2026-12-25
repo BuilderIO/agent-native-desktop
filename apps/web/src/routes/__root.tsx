@@ -472,12 +472,12 @@ function errorReport(error: unknown, pathname: string): string {
 
 function EventRouter() {
   const projectGroupingSettings = useClientSettings(selectProjectGroupingSettings);
-  const serverConfig = useAtomValue(primaryServerConfigAtom);
   const serverWelcome = useAtomValue(primaryServerWelcomeAtom);
   const handleWelcome = useEffectEvent((payload: ServerLifecycleWelcomePayload | null) => {
     if (!payload) return;
 
     if (!payload.bootstrapProjectId || !payload.bootstrapThreadId) return;
+    const serverConfig = appAtomRegistry.get(primaryServerConfigAtom);
     const bootstrapProject = readProject(
       scopeProjectRef(payload.environment.environmentId, payload.bootstrapProjectId),
     );

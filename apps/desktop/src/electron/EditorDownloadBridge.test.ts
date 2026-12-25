@@ -1,5 +1,17 @@
+// oxlint-disable effecttsgo/node-builtin-import -- Verifies staged file lifecycle on a temporary directory.
 import * as NodeEvents from "node:events";
-import { describe, expect, it, vi } from "vite-plus/test";
+import * as NodeFS from "node:fs";
+import * as NodeFSP from "node:fs/promises";
+import * as NodeOS from "node:os";
+import * as NodePath from "node:path";
+import type * as Electron from "electron";
+import { afterEach, describe, expect, it, vi } from "vite-plus/test";
+import {
+  confirmDiscardUnsavedEditors,
+  flushWatchedEditors,
+  setUnsavedEditorsDeps,
+  watchUnsavedEditors,
+} from "../window/UnsavedEditors.ts";
 import {
   attachEditorDownloadBridge,
   formatEditorDownloadDispatchScript,
@@ -9,24 +21,107 @@ import {
   type EditorDownloadSessionLike,
   type EditorDownloadState,
   type EditorDownloadWebContentsLike,
+  type EditorDownloadWindowLike,
 } from "./EditorDownloadBridge.ts";
 
-class FakeSession extends NodeEvents.EventEmitter implements EditorDownloadSessionLike {}
+class FakeSession extends NodeEvents.EventEmitter implements EditorDownloadSessionLike {
+  readonly storagePath: string | null;
+  constructor(storagePath: string | null = null) {
+    super();
+    this.storagePath = storagePath;
+  }
+}
 
 class FakeDownloadItem extends NodeEvents.EventEmitter implements EditorDownloadItemLike {
   readonly #url: string;
-  constructor(url: string) {
+  readonly #filename: string;
+  readonly #payload: string;
+  savePath: string | undefined;
+  constructor(url: string, filename = "project.ecproj", payload = "old-project-bytes") {
     super();
     this.#url = url;
+    this.#filename = filename;
+    this.#payload = payload;
   }
   getURL() {
     return this.#url;
   }
+  getFilename() {
+    return this.#filename;
+  }
+  getReceivedBytes() {
+    return Buffer.byteLength(this.#payload);
+  }
+  getTotalBytes() {
+    return Buffer.byteLength(this.#payload);
+  }
+  setSavePath(path: string) {
+    this.savePath = path;
+  }
   readonly cancel = vi.fn(() => this.finish("cancelled"));
   finish(state: EditorDownloadState) {
+    if (state === "completed" && this.savePath) {
+      NodeFS.writeFileSync(this.savePath, this.#payload);
+    }
     this.emit("done", {}, state);
   }
 }
+
+class FakeWindow extends NodeEvents.EventEmitter implements EditorDownloadWindowLike {
+  focused: boolean;
+  destroyed = false;
+  visible = true;
+  minimized = false;
+  focusable = true;
+  webContents = {
+    executeJavaScript: vi.fn(async () => ({ synced: true, frames: [] })),
+  };
+  constructor(focused = true) {
+    super();
+    this.focused = focused;
+  }
+  isFocusable() {
+    return this.focusable;
+  }
+  isVisible() {
+    return this.visible;
+  }
+  isMinimized() {
+    return this.minimized;
+  }
+  isDestroyed() {
+    return this.destroyed;
+  }
+  isFocused() {
+    return this.focused;
+  }
+  focusNow() {
+    this.focused = true;
+    this.emit("focus");
+  }
+  closeNow() {
+    this.destroyed = true;
+    this.emit("closed");
+  }
+}
+
+const tempDirs: string[] = [];
+const stoppers: (() => void)[] = [];
+
+async function makeTempDir() {
+  const dir = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "an-save-bridge-"));
+  tempDirs.push(dir);
+  return dir;
+}
+
+afterEach(async () => {
+  stoppers.splice(0).forEach((stop) => stop());
+  setUnsavedEditorsDeps(undefined);
+  vi.useRealTimers();
+  for (const dir of tempDirs.splice(0)) {
+    await NodeFSP.rm(dir, { recursive: true, force: true }).catch(() => {});
+  }
+});
 
 describe("parseEditorBlobOriginKey", () => {
   it("extracts scheme+host for packaged artcraft editor blob URLs on custom schemes", () => {
@@ -51,223 +146,404 @@ describe("parseEditorBlobOriginKey", () => {
 });
 
 describe("attachEditorDownloadBridge", () => {
-  it.each(["completed", "cancelled", "interrupted"] as const)(
-    "dispatches agentNative.download (%s) only to the matching FigCraft frame without path or data",
-    (state) => {
-      const session = new FakeSession();
-      const detach = attachEditorDownloadBridge(session, () => undefined);
-      try {
-        const shellExec = vi.fn().mockResolvedValue(undefined);
-        const figExec = vi.fn().mockResolvedValue(undefined);
-        const photoExec = vi.fn().mockResolvedValue(undefined);
+  it("stages an ordinary save on a focused window, moves it on confirm, and cleans up the stage", async () => {
+    const dir = await makeTempDir();
+    const target = NodePath.join(dir, "saved-a.ecproj");
+    const session = new FakeSession(dir);
+    const owner = new FakeWindow(true);
+    const showSaveDialog = vi.fn(async () => ({ canceled: false, filePath: target }));
+    const showErrorBox = vi.fn();
+    const detach = attachEditorDownloadBridge(session, () => owner, {
+      showSaveDialog,
+      showErrorBox,
+    });
+    stoppers.push(detach);
 
-        const frames: EditorDownloadFrameLike[] = [
-          { url: "t3code://app/", executeJavaScript: shellExec },
-          { url: "t3code://figcraft.artcraft.invalid/index.html", executeJavaScript: figExec },
-          { url: "t3code://photocraft.artcraft.invalid/", executeJavaScript: photoExec },
-        ];
-        const webContents: EditorDownloadWebContentsLike = {
-          isDestroyed: () => false,
-          mainFrame: { framesInSubtree: frames },
-        };
-
-        const blobUrl = "blob:t3code://figcraft.artcraft.invalid/save-rev-1";
-        const item = new FakeDownloadItem(blobUrl);
-        session.emit("will-download", {}, item, webContents);
-
-        // Must not dispatch before the OS save dialog finishes.
-        expect(figExec).not.toHaveBeenCalled();
-
-        item.finish(state);
-
-        expect(shellExec).not.toHaveBeenCalled();
-        expect(photoExec).not.toHaveBeenCalled();
-        expect(figExec).toHaveBeenCalledTimes(1);
-        const dispatchedScript = figExec.mock.calls[0]?.[0] as string;
-        expect(dispatchedScript).toBe(formatEditorDownloadDispatchScript({ url: blobUrl, state }));
-        expect(dispatchedScript).toContain('"agentNative.download"');
-        expect(dispatchedScript).toContain(JSON.stringify({ url: blobUrl, state }));
-        expect(dispatchedScript).not.toContain("savePath");
-      } finally {
-        detach();
-      }
-    },
-  );
-
-  it("routes PhotoCraft blob downloads to the matching PhotoCraft frame on dev schemes", () => {
-    const session = new FakeSession();
-    const detach = attachEditorDownloadBridge(session, () => undefined);
-    try {
-      const figExec = vi.fn().mockResolvedValue(undefined);
-      const photoExec = vi.fn().mockResolvedValue(undefined);
-      const webContents: EditorDownloadWebContentsLike = {
-        mainFrame: {
-          framesInSubtree: [
-            { url: "t3code-dev://figcraft.artcraft.invalid/", executeJavaScript: figExec },
-            { url: "t3code-dev://photocraft.artcraft.invalid/", executeJavaScript: photoExec },
-          ],
-        },
-      };
-      const blobUrl = "blob:t3code-dev://photocraft.artcraft.invalid/doc-42";
-      const item = new FakeDownloadItem(blobUrl);
-      session.emit("will-download", {}, item, webContents);
-      item.finish("cancelled");
-
-      expect(figExec).not.toHaveBeenCalled();
-      expect(photoExec).toHaveBeenCalledTimes(1);
-      expect(photoExec).toHaveBeenCalledWith(
-        formatEditorDownloadDispatchScript({ url: blobUrl, state: "cancelled" }),
-      );
-    } finally {
-      detach();
-    }
-  });
-
-  it("ignores non-editor downloads and skips destroyed webContents or frames safely", () => {
-    const session = new FakeSession();
-    const detach = attachEditorDownloadBridge(session, () => undefined);
-    try {
-      const activeExec = vi.fn().mockResolvedValue(undefined);
-      const destroyedFrameExec = vi.fn().mockResolvedValue(undefined);
-      const webContents: EditorDownloadWebContentsLike = {
-        isDestroyed: () => false,
-        mainFrame: {
-          framesInSubtree: [
-            {
-              url: "t3code://figcraft.artcraft.invalid/",
-              isDestroyed: () => true,
-              executeJavaScript: destroyedFrameExec,
-            },
-            {
-              url: "t3code://figcraft.artcraft.invalid/",
-              isDestroyed: () => false,
-              executeJavaScript: activeExec,
-            },
-          ],
-        },
-      };
-
-      const nonEditor = new FakeDownloadItem("blob:https://example.com/123");
-      session.emit("will-download", {}, nonEditor, webContents);
-      nonEditor.finish("completed");
-      expect(activeExec).not.toHaveBeenCalled();
-
-      const editorItem = new FakeDownloadItem("blob:t3code://figcraft.artcraft.invalid/999");
-      session.emit("will-download", {}, editorItem, webContents);
-      editorItem.finish("completed");
-      expect(destroyedFrameExec).not.toHaveBeenCalled();
-      expect(activeExec).toHaveBeenCalledTimes(1);
-
-      // Destroyed webContents must not throw or dispatch.
-      const deadExec = vi.fn().mockResolvedValue(undefined);
-      const deadWebContents: EditorDownloadWebContentsLike = {
-        isDestroyed: () => true,
-        mainFrame: {
-          framesInSubtree: [
-            { url: "t3code://figcraft.artcraft.invalid/", executeJavaScript: deadExec },
-          ],
-        },
-      };
-      const deadItem = new FakeDownloadItem("blob:t3code://figcraft.artcraft.invalid/dead");
-      session.emit("will-download", {}, deadItem, deadWebContents);
-      deadItem.finish("interrupted");
-      expect(deadExec).not.toHaveBeenCalled();
-    } finally {
-      detach();
-    }
-  });
-
-  it("unregisters the session listener when detached", () => {
-    const session = new FakeSession();
-    const detach = attachEditorDownloadBridge(session, () => undefined);
-    expect(session.listenerCount("will-download")).toBe(1);
-    detach();
-    expect(session.listenerCount("will-download")).toBe(0);
-  });
-});
-
-it.each([
-  ["https://excalidraw.com/", "image/png", "PNG"],
-  ["t3code://excalidraw.artcraft.invalid/", "image/svg+xml", "SVG"],
-])(
-  "reports actual image export outcomes only to the originating drawing frame %s",
-  (url, mime, format) => {
-    const session = new FakeSession();
-    const detach = attachEditorDownloadBridge(session, () => undefined);
-    const frame = { url, executeJavaScript: vi.fn().mockResolvedValue(true) };
-    const sibling = { url, executeJavaScript: vi.fn().mockResolvedValue(true) };
-    const contents = { focusedFrame: frame, mainFrame: { framesInSubtree: [sibling, frame] } };
-    const begin = (source = url) => {
-      const item = Object.assign(new FakeDownloadItem("blob:" + source + "export-id"), {
-        getMimeType: () => mime,
-      });
-      session.emit("will-download", {}, item, contents);
-      return item;
-    };
-    for (const state of ["completed", "cancelled", "interrupted"] as const) {
-      frame.executeJavaScript.mockClear();
-      const item = begin();
-      expect(frame.executeJavaScript).not.toHaveBeenCalled();
-      item.finish(state);
-      const script = frame.executeJavaScript.mock.calls[0]?.[0];
-      expect(script).toContain("agentNative.imageExport");
-      expect(script).toContain(JSON.stringify({ format, state }));
-      expect(script).not.toContain("export-id");
-      expect(sibling.executeJavaScript).not.toHaveBeenCalled();
-    }
-    frame.executeJavaScript.mockClear();
-    begin("https://example.com/").finish("completed");
-    const pending = begin();
-    frame.url = "https://example.com/";
-    pending.finish("completed");
-    expect(frame.executeJavaScript).not.toHaveBeenCalled();
-    detach();
-  },
-);
-
-describe("downloads from windows kept out of sight", () => {
-  const window = (state: { focusable?: boolean; visible?: boolean; minimized?: boolean }) => ({
-    isFocusable: () => state.focusable ?? true,
-    isVisible: () => state.visible ?? true,
-    isMinimized: () => state.minimized ?? false,
-  });
-  const save = (owner: ReturnType<typeof window>) => {
-    const session = new FakeSession();
-    const figExec = vi.fn().mockResolvedValue(undefined);
+    const effectExec = vi.fn().mockResolvedValue(undefined);
+    const otherExec = vi.fn().mockResolvedValue(undefined);
     const webContents: EditorDownloadWebContentsLike = {
       isDestroyed: () => false,
       mainFrame: {
         framesInSubtree: [
-          { url: "t3code://figcraft.artcraft.invalid/index.html", executeJavaScript: figExec },
+          { url: "t3code://effectcraft.artcraft.invalid/", executeJavaScript: effectExec },
+          { url: "t3code://photocraft.artcraft.invalid/", executeJavaScript: otherExec },
         ],
       },
     };
-    const windowFor = vi.fn(() => owner);
-    const detach = attachEditorDownloadBridge(session, windowFor);
-    const item = new FakeDownloadItem("blob:t3code://figcraft.artcraft.invalid/save-1");
+    const blobUrl = "blob:t3code://effectcraft.artcraft.invalid/save-1";
+    const item = new FakeDownloadItem(blobUrl, "project-a.ecproj", "PROJECT-A-EDITED");
     session.emit("will-download", {}, item, webContents);
-    detach();
-    expect(windowFor).toHaveBeenCalledWith(webContents);
-    return { item, figExec };
-  };
+    expect(item.savePath).toContain("Editor Saves");
+    item.finish("completed");
 
-  it.each([
-    ["hidden and not minimized", window({ visible: false })],
-    ["not focusable", window({ focusable: false })],
-  ])("cancels a save from a %s window so no Save As sheet brings it on screen", (_name, owner) => {
-    const { item, figExec } = save(owner);
-    expect(item.cancel).toHaveBeenCalledOnce();
-    expect(figExec.mock.calls[0]?.[0]).toContain(`"state":"cancelled"`);
+    await vi.waitFor(() => expect(effectExec).toHaveBeenCalledOnce());
+    expect(showSaveDialog).toHaveBeenCalledWith(owner, {
+      defaultPath: "project-a.ecproj",
+      filters: [{ name: "ECPROJ", extensions: ["ecproj"] }],
+    });
+    expect(await NodeFSP.readFile(target, "utf8")).toBe("PROJECT-A-EDITED");
+    expect(NodeFS.existsSync(item.savePath!)).toBe(false);
+    expect(effectExec).toHaveBeenCalledWith(
+      formatEditorDownloadDispatchScript({ url: blobUrl, state: "completed" }),
+    );
+    expect(otherExec).not.toHaveBeenCalled();
+    expect(showErrorBox).not.toHaveBeenCalled();
   });
 
-  it.each([
-    ["visible", window({})],
-    ["minimized and focusable", window({ visible: false, minimized: true })],
-  ])("leaves a save from a %s window to the Save As sheet", (_name, owner) => {
-    const { item, figExec } = save(owner);
-    expect(item.cancel).not.toHaveBeenCalled();
-    expect(figExec).not.toHaveBeenCalled();
+  it("holds bytes while an Open panel keeps the window blurred (even 2 min), counts as unsaved, and opens Save with the old project name once focus returns", async () => {
+    vi.useFakeTimers();
+    const dir = await makeTempDir();
+    const oldTarget = NodePath.join(dir, "old-a-saved.ecproj");
+    const newProjectFile = NodePath.join(dir, "project-b.ecproj");
+    await NodeFSP.writeFile(newProjectFile, "PROJECT-B-UNTOUCHED");
+
+    const session = new FakeSession(dir);
+    const owner = new FakeWindow(false); // Blurred because NSOpenPanel is up.
+    stoppers.push(watchUnsavedEditors(owner as unknown as Electron.BrowserWindow));
+    const showMessageBox = vi.fn(
+      async (_window: Electron.BrowserWindow, _options: Electron.MessageBoxOptions) => ({
+        response: 0,
+        checkboxChecked: false,
+      }),
+    );
+    setUnsavedEditorsDeps({ showMessageBox });
+
+    const showSaveDialog = vi.fn(
+      async (
+        _window: EditorDownloadWindowLike | undefined,
+        _options: Electron.SaveDialogOptions,
+      ) => ({ canceled: false, filePath: oldTarget }),
+    );
+    const detach = attachEditorDownloadBridge(session, () => owner, { showSaveDialog });
+    stoppers.push(detach);
+
+    const effectExec = vi.fn().mockResolvedValue(undefined);
+    const webContents: EditorDownloadWebContentsLike = {
+      isDestroyed: () => false,
+      mainFrame: {
+        framesInSubtree: [
+          { url: "t3code://effectcraft.artcraft.invalid/", executeJavaScript: effectExec },
+        ],
+      },
+    };
+    const blobUrl = "blob:t3code://effectcraft.artcraft.invalid/save-a";
+    const item = new FakeDownloadItem(blobUrl, "project-a.ecproj", "PROJECT-A-EDITS");
+    session.emit("will-download", {}, item, webContents);
     item.finish("completed");
-    expect(figExec.mock.calls[0]?.[0]).toContain(`"state":"completed"`);
+
+    // Open panel stays up for 2 minutes: Save sheet waits, never times out, and quit counts as unsaved.
+    await vi.advanceTimersByTimeAsync(120_000);
+    expect(showSaveDialog).not.toHaveBeenCalled();
+    expect(effectExec).not.toHaveBeenCalled();
+    expect(NodeFS.existsSync(item.savePath!)).toBe(true);
+    expect(await flushWatchedEditors()).toBe(false);
+    expect(
+      await confirmDiscardUnsavedEditors([owner as unknown as Electron.BrowserWindow], "quit"),
+    ).toBe(false);
+    expect(showMessageBox).toHaveBeenCalledOnce();
+    expect(showMessageBox.mock.calls[0]?.[1].detail).toContain("project-a.ecproj");
+
+    // Open panel closes (file chosen or cancelled) -> window regains focus -> Save sheet opens for old project.
+    vi.useRealTimers();
+    owner.focusNow();
+    await vi.waitFor(() => expect(effectExec).toHaveBeenCalledOnce());
+    expect(showSaveDialog).toHaveBeenCalledOnce();
+    expect(showSaveDialog.mock.calls[0]?.[1].defaultPath).toBe("project-a.ecproj");
+    expect(await NodeFSP.readFile(oldTarget, "utf8")).toBe("PROJECT-A-EDITS");
+    expect(await NodeFSP.readFile(newProjectFile, "utf8")).toBe("PROJECT-B-UNTOUCHED");
+    expect(NodeFS.existsSync(item.savePath!)).toBe(false);
+    expect(await flushWatchedEditors()).toBe(true);
+  });
+
+  it("deletes stage on explicit Cancel only when the guest confirms ownership, and keeps stage after reload or gone frame", async () => {
+    const dir = await makeTempDir();
+    const session = new FakeSession(dir);
+    const owner = new FakeWindow(true);
+    const showSaveDialog = vi.fn(
+      async (
+        _window: EditorDownloadWindowLike | undefined,
+        _options: Electron.SaveDialogOptions,
+      ) => ({ canceled: true, filePath: "" }),
+    );
+    const showErrorBox = vi.fn();
+    const detach = attachEditorDownloadBridge(session, () => owner, {
+      showSaveDialog,
+      showErrorBox,
+    });
+    stoppers.push(detach);
+
+    // Case 1: Live frame recognizes the blob URL (preventDefault -> returns true).
+    const liveExec = vi.fn().mockResolvedValue(true);
+    const liveContents: EditorDownloadWebContentsLike = {
+      isDestroyed: () => false,
+      mainFrame: {
+        framesInSubtree: [
+          { url: "t3code://effectcraft.artcraft.invalid/", executeJavaScript: liveExec },
+        ],
+      },
+    };
+    const item1 = new FakeDownloadItem(
+      "blob:t3code://effectcraft.artcraft.invalid/cancel-1",
+      "project-a.ecproj",
+      "BYTES-1",
+    );
+    session.emit("will-download", {}, item1, liveContents);
+    item1.finish("completed");
+    await vi.waitFor(() => expect(liveExec).toHaveBeenCalledOnce());
+    expect(liveExec).toHaveBeenCalledWith(
+      formatEditorDownloadDispatchScript({
+        url: "blob:t3code://effectcraft.artcraft.invalid/cancel-1",
+        state: "cancelled",
+      }),
+    );
+    expect(NodeFS.existsSync(item1.savePath!)).toBe(false);
+    expect(showErrorBox).not.toHaveBeenCalled();
+
+    // Case 2: Same-origin reloaded/replaced tab runs the script but does not recognize the blob URL (returns false).
+    // No error box (the person pressed Cancel), but keep the staged file since no guest owns it.
+    const reloadedExec = vi.fn().mockResolvedValue(false);
+    const reloadedContents: EditorDownloadWebContentsLike = {
+      isDestroyed: () => false,
+      mainFrame: {
+        framesInSubtree: [
+          { url: "t3code://effectcraft.artcraft.invalid/", executeJavaScript: reloadedExec },
+        ],
+      },
+    };
+    const item2 = new FakeDownloadItem(
+      "blob:t3code://effectcraft.artcraft.invalid/cancel-reloaded",
+      "project-reloaded.ecproj",
+      "BYTES-RELOADED",
+    );
+    session.emit("will-download", {}, item2, reloadedContents);
+    item2.finish("completed");
+    await vi.waitFor(() => expect(reloadedExec).toHaveBeenCalledOnce());
+    await Promise.resolve();
+    expect(showErrorBox).not.toHaveBeenCalled();
+    expect(NodeFS.existsSync(item2.savePath!)).toBe(true);
+    expect(await NodeFSP.readFile(item2.savePath!, "utf8")).toBe("BYTES-RELOADED");
+
+    // Case 3: Self-managed editors (FigCraft, PhotoCraft, NoteCraft) never cancel the event;
+    // normal Cancel shows no error box and removes the staged file.
+    for (const editorId of ["figcraft", "photocraft", "notecraft"] as const) {
+      const exec = vi.fn().mockResolvedValue(false);
+      const contents: EditorDownloadWebContentsLike = {
+        isDestroyed: () => false,
+        mainFrame: {
+          framesInSubtree: [
+            { url: `t3code://${editorId}.artcraft.invalid/`, executeJavaScript: exec },
+          ],
+        },
+      };
+      const item = new FakeDownloadItem(
+        `blob:t3code://${editorId}.artcraft.invalid/cancel-self`,
+        `${editorId}.bin`,
+        "SELF-MANAGED-BYTES",
+      );
+      session.emit("will-download", {}, item, contents);
+      item.finish("completed");
+      await vi.waitFor(() => expect(exec).toHaveBeenCalledOnce());
+      await vi.waitFor(() => expect(NodeFS.existsSync(item.savePath!)).toBe(false));
+      expect(showErrorBox).not.toHaveBeenCalled();
+    }
+
+    // Case 4: Frame destroyed before Cancel -> staged file stays on disk and shows "wasn't saved".
+    const goneContents: EditorDownloadWebContentsLike = {
+      isDestroyed: () => false,
+      mainFrame: { framesInSubtree: [] },
+    };
+    const item3 = new FakeDownloadItem(
+      "blob:t3code://effectcraft.artcraft.invalid/cancel-gone",
+      "project-orphan.ecproj",
+      "BYTES-2",
+    );
+    session.emit("will-download", {}, item3, goneContents);
+    item3.finish("completed");
+    await vi.waitFor(() => expect(showErrorBox).toHaveBeenCalledTimes(1));
+    expect(showErrorBox).toHaveBeenLastCalledWith(
+      "Could not save the file",
+      "“project-orphan.ecproj” wasn't saved.",
+    );
+    expect(NodeFS.existsSync(item3.savePath!)).toBe(true);
+    expect(await NodeFSP.readFile(item3.savePath!, "utf8")).toBe("BYTES-2");
+  });
+
+  it("preserves will-download order so a newer small save finishes last and wins over an older large save", async () => {
+    const dir = await makeTempDir();
+    const target = NodePath.join(dir, "same.ecproj");
+    const session = new FakeSession(dir);
+    const owner = new FakeWindow(true);
+    const dialogOrder: string[] = [];
+    const showSaveDialog = vi.fn(
+      async (
+        _window: EditorDownloadWindowLike | undefined,
+        options: Electron.SaveDialogOptions,
+      ) => {
+        dialogOrder.push(options.defaultPath ?? "");
+        return { canceled: false, filePath: target };
+      },
+    );
+    const detach = attachEditorDownloadBridge(session, () => owner, { showSaveDialog });
+    stoppers.push(detach);
+
+    const exec = vi.fn().mockResolvedValue(true);
+    const contents: EditorDownloadWebContentsLike = {
+      isDestroyed: () => false,
+      mainFrame: {
+        framesInSubtree: [
+          { url: "t3code://effectcraft.artcraft.invalid/", executeJavaScript: exec },
+        ],
+      },
+    };
+    const olderLarge = new FakeDownloadItem(
+      "blob:t3code://effectcraft.artcraft.invalid/save-old",
+      "same.ecproj",
+      "OLDER-LARGE-BYTES",
+    );
+    const newerSmall = new FakeDownloadItem(
+      "blob:t3code://effectcraft.artcraft.invalid/save-new",
+      "same.ecproj",
+      "NEWER-SMALL-BYTES",
+    );
+
+    session.emit("will-download", {}, olderLarge, contents);
+    session.emit("will-download", {}, newerSmall, contents);
+    // Newer small download finishes writing to disk before the older large download.
+    newerSmall.finish("completed");
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(showSaveDialog).not.toHaveBeenCalled();
+
+    olderLarge.finish("completed");
+    await vi.waitFor(() => expect(exec).toHaveBeenCalledTimes(2));
+    expect(dialogOrder).toEqual(["same.ecproj", "same.ecproj"]);
+    expect(exec.mock.calls[0]?.[0]).toContain("save-old");
+    expect(exec.mock.calls[1]?.[0]).toContain("save-new");
+    expect(await NodeFSP.readFile(target, "utf8")).toBe("NEWER-SMALL-BYTES");
+    expect(NodeFS.existsSync(olderLarge.savePath!)).toBe(false);
+    expect(NodeFS.existsSync(newerSmall.savePath!)).toBe(false);
+  });
+
+  it("keeps the staged file and reports an error on failed move or window close", async () => {
+    const dir = await makeTempDir();
+    const session = new FakeSession(dir);
+    const owner = new FakeWindow(true);
+    const showSaveDialog = vi.fn(async () => ({
+      canceled: false,
+      filePath: NodePath.join(dir, "dest.ecproj"),
+    }));
+    const showErrorBox = vi.fn();
+    const publish = vi.fn(async () => {
+      throw Object.assign(new Error("ENOSPC"), { code: "ENOSPC" });
+    });
+    const detach = attachEditorDownloadBridge(session, () => owner, {
+      showSaveDialog,
+      showErrorBox,
+      publish,
+    });
+    stoppers.push(detach);
+
+    const exec = vi.fn().mockResolvedValue(undefined);
+    const contents: EditorDownloadWebContentsLike = {
+      isDestroyed: () => false,
+      mainFrame: {
+        framesInSubtree: [
+          { url: "t3code://effectcraft.artcraft.invalid/", executeJavaScript: exec },
+        ],
+      },
+    };
+    const item1 = new FakeDownloadItem(
+      "blob:t3code://effectcraft.artcraft.invalid/fail-move",
+      "full-disk.ecproj",
+      "PRECIOUS-BYTES",
+    );
+    session.emit("will-download", {}, item1, contents);
+    item1.finish("completed");
+    await vi.waitFor(() => expect(exec).toHaveBeenCalledOnce());
+    expect(showErrorBox).toHaveBeenCalledOnce();
+    expect(exec).toHaveBeenCalledWith(
+      formatEditorDownloadDispatchScript({
+        url: "blob:t3code://effectcraft.artcraft.invalid/fail-move",
+        state: "interrupted",
+      }),
+    );
+    expect(NodeFS.existsSync(item1.savePath!)).toBe(true);
+    expect(await NodeFSP.readFile(item1.savePath!, "utf8")).toBe("PRECIOUS-BYTES");
+
+    // Window closes while a second save is waiting for focus: staged file stays on disk.
+    owner.focused = false;
+    const item2 = new FakeDownloadItem(
+      "blob:t3code://effectcraft.artcraft.invalid/quit-wait",
+      "during-quit.ecproj",
+      "QUIT-BYTES",
+    );
+    session.emit("will-download", {}, item2, contents);
+    item2.finish("completed");
+    await Promise.resolve();
+    await Promise.resolve();
+    owner.closeNow();
+    await Promise.resolve();
+    expect(NodeFS.existsSync(item2.savePath!)).toBe(true);
+    expect(await NodeFSP.readFile(item2.savePath!, "utf8")).toBe("QUIT-BYTES");
+  });
+
+  it("cancels concealed windows without staging and forwards non-staged legacy items", async () => {
+    const session = new FakeSession(null);
+    const hidden = new FakeWindow(true);
+    hidden.visible = false;
+    const detach = attachEditorDownloadBridge(session, () => hidden);
+    stoppers.push(detach);
+
+    const exec = vi.fn().mockResolvedValue(undefined);
+    const contents: EditorDownloadWebContentsLike = {
+      isDestroyed: () => false,
+      mainFrame: {
+        framesInSubtree: [
+          { url: "t3code://vectorcraft.artcraft.invalid/", executeJavaScript: exec },
+        ],
+      },
+    };
+    const item = new FakeDownloadItem("blob:t3code://vectorcraft.artcraft.invalid/hidden-1");
+    session.emit("will-download", {}, item, contents);
+    await vi.waitFor(() => expect(exec).toHaveBeenCalledOnce());
+    expect(item.cancel).toHaveBeenCalledOnce();
+    expect(item.savePath).toBeUndefined();
+    expect(exec).toHaveBeenCalledWith(
+      formatEditorDownloadDispatchScript({
+        url: "blob:t3code://vectorcraft.artcraft.invalid/hidden-1",
+        state: "cancelled",
+      }),
+    );
+  });
+
+  it("ignores non-editor downloads and skips destroyed frames", async () => {
+    const session = new FakeSession(null);
+    const detach = attachEditorDownloadBridge(session, () => undefined);
+    stoppers.push(detach);
+
+    const activeExec = vi.fn().mockResolvedValue(undefined);
+    const destroyedExec = vi.fn().mockResolvedValue(undefined);
+    const frames: EditorDownloadFrameLike[] = [
+      {
+        url: "t3code://figcraft.artcraft.invalid/",
+        isDestroyed: () => true,
+        executeJavaScript: destroyedExec,
+      },
+      {
+        url: "t3code://figcraft.artcraft.invalid/",
+        isDestroyed: () => false,
+        executeJavaScript: activeExec,
+      },
+    ];
+    const contents: EditorDownloadWebContentsLike = {
+      isDestroyed: () => false,
+      mainFrame: { framesInSubtree: frames },
+    };
+    const nonEditor = new FakeDownloadItem("blob:https://example.com/123");
+    session.emit("will-download", {}, nonEditor, contents);
+    nonEditor.finish("completed");
+    await Promise.resolve();
+    expect(activeExec).not.toHaveBeenCalled();
+    expect(destroyedExec).not.toHaveBeenCalled();
   });
 });

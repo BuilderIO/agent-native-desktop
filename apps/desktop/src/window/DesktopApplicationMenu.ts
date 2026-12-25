@@ -133,12 +133,16 @@ const checkForUpdatesFromMenu = Effect.gen(function* () {
   } else if (
     updateState.status === "checking" ||
     updateState.status === "idle" ||
-    (!checkResult.checked && updateState.status !== "downloading")
+    (!checkResult.checked &&
+      updateState.status !== "downloading" &&
+      // A background check keeps the offer it already found, so show that offer.
+      updateState.status !== "available" &&
+      updateState.status !== "manual")
   ) {
     yield* electronDialog.showMessageBox({
       type: "info",
       message:
-        updateState.status === "checking"
+        updateState.status === "checking" || updateState.status === "idle"
           ? m(msg("Checking for a newer version…"))
           : m(msg("An update is already in progress.")),
       buttons: [m(msg("OK"))],
@@ -201,6 +205,28 @@ const checkForUpdatesFromMenu = Effect.gen(function* () {
         if (retry.response !== 0) break;
         download = yield* updates.download;
       }
+      if (!download.accepted) {
+        // The check that ran while the first dialog was open may have moved the update on.
+        const refused = download.state;
+        yield* electronDialog.showMessageBox({
+          type: "info",
+          ...(refused.status === "up-to-date" ? { title: m(msg("You're up to date!")) } : {}),
+          message:
+            refused.status === "up-to-date"
+              ? formatUpToDateMessage(environment.displayName, refused.currentVersion)
+              : refused.status === "checking" ||
+                  refused.status === "downloading" ||
+                  // Still available means another window holds the running action.
+                  refused.status === "available"
+                ? m(msg("An update is already in progress."))
+                : refused.status === "manual" && refused.availableVersion
+                  ? m(
+                      msg`Agent-Native ${{ version: refused.availableVersion }} is available, but this copy can't install it automatically.`,
+                    )
+                  : (refused.message ?? m(msg("The update could not be started."))),
+          buttons: [m(msg("OK"))],
+        });
+      }
     }
   } else if (updateState.status === "downloading") {
     yield* electronDialog.showMessageBox({
@@ -212,6 +238,9 @@ const checkForUpdatesFromMenu = Effect.gen(function* () {
           : m(
               msg`${{ appName: environment.displayName }} ${{ version: updateState.availableVersion }} is already downloading.`,
             ),
+      ...(updateState.downloadPercent === null
+        ? {}
+        : { detail: `${Math.floor(updateState.downloadPercent)}%` }),
       buttons: [m(msg("OK"))],
     });
   } else if (updateState.status === "error") {
@@ -548,12 +577,13 @@ export const make = Effect.gen(function* () {
                 label: m(msg({ context: "Window menu item" })`Minimize`),
                 click: (_item, window) => window?.minimize(),
               },
-          {
-            role: "zoom",
-            label: m(msg({ context: "Window menu item, resizes the window" })`Zoom`),
-          },
+          // Electron's zoom role does nothing off macOS.
           ...(environment.platform === "darwin"
             ? [
+                {
+                  role: "zoom" as const,
+                  label: m(msg({ context: "Window menu item, resizes the window" })`Zoom`),
+                },
                 { type: "separator" as const },
                 { role: "front" as const, label: m(msg("Bring All to Front")) },
               ]

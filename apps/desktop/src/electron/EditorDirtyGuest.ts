@@ -1,9 +1,10 @@
-import { catalogEditor } from "./EditorThemeGuest.ts";
+import { catalogFrame } from "./EditorThemeGuest.ts";
 
 type Editor = {
   execute(command: string, args: object): Promise<unknown>;
   request(method: string, args: object): Promise<unknown>;
   uiInspect?(): Promise<{
+    documents?: unknown;
     home?: unknown;
     presenting?: unknown;
     viewOnly?: unknown;
@@ -25,7 +26,28 @@ function installDirty(origin: string, id: string) {
   // MailCraft and SolidCraft keep this to their own "leave this page?" question.
   const leaving = async () =>
     !window.dispatchEvent(new Event("beforeunload", { cancelable: true }));
-  const pages: Record<string, () => Promise<unknown>> = { mailcraft: leaving, solidcraft: leaving };
+  // These bring their work back after a restart, once they have stored it: FilmCraft every five
+  // seconds, the others every second. `held` below adds a cancelled save.
+  let changed = -Infinity;
+  const restored = async () => performance.now() - changed < (id === "filmcraft" ? 6000 : 2000);
+  for (const type of ["keydown", "pointerup", "paste", "drop"])
+    window.addEventListener(
+      type,
+      (event) => {
+        const { key, metaKey } = event as KeyboardEvent;
+        // Quitting or closing is not a change.
+        if (key === "Meta" || (metaKey && (key === "q" || key === "w"))) return;
+        changed = performance.now();
+      },
+      true,
+    );
+  const pages: Record<string, () => Promise<unknown>> = {
+    mailcraft: leaving,
+    solidcraft: leaving,
+    filmcraft: restored,
+    effectcraft: restored,
+    lightcraft: restored,
+  };
   const readers: Record<string, (api: Editor) => Promise<unknown>> = {
     // The same reading as FigCraft's unified tab strip: its own tabs, only while a file is open
     // for editing with exactly one active tab.
@@ -41,7 +63,7 @@ function installDirty(origin: string, id: string) {
       const active = Array.isArray(tabs) && tabs.filter((tab) => tab?.active === true).length === 1;
       return editing && active ? any(tabs) : undefined;
     },
-    deckcraft: async (api) => ((await api.execute("file.info", {})) as { dirty?: unknown }).dirty,
+    deckcraft: async (api) => any((await api.uiInspect?.())?.documents),
     gridcraft: async (api) => any(await api.request("window.list", {})),
     wordcraft: async (api) =>
       any(((await api.execute("view.switchWindows", {})) as { documents?: unknown }).documents),
@@ -56,8 +78,10 @@ function installDirty(origin: string, id: string) {
     const syncId = data.syncId;
     read().then(
       (dirty) => {
+        // A save the person cancelled looks finished to the editor. EditorSaveGuest holds its file.
+        const held = document.querySelector("[data-agent-native-not-saved]") !== null;
         if (typeof dirty === "boolean")
-          window.parent.postMessage({ channel, syncId, dirty }, origin);
+          window.parent.postMessage({ channel, syncId, dirty: dirty || held }, origin);
       },
       () => {},
     );
@@ -69,8 +93,18 @@ export function editorDirtyScript(
   app: { version: string; sha256: string },
   origin: string,
 ): string {
-  const editor = catalogEditor(url, app, origin);
-  const reports = ["wordcraft", "deckcraft", "gridcraft", "figcraft", "mailcraft", "solidcraft"];
+  const editor = catalogFrame(url, app, origin);
+  const reports = [
+    "wordcraft",
+    "deckcraft",
+    "gridcraft",
+    "figcraft",
+    "mailcraft",
+    "solidcraft",
+    "filmcraft",
+    "effectcraft",
+    "lightcraft",
+  ];
   if (!editor || !reports.includes(editor.id)) return "";
   const target = JSON.stringify(origin).replaceAll("<", "\\u003c");
   return `<script>(${installDirty.toString()})(${target},${JSON.stringify(editor.id)});</script>`;

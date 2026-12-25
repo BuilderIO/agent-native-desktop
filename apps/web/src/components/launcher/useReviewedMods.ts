@@ -46,6 +46,11 @@ export type ReviewedMod = {
   needsSetup?: boolean;
   canDiagnose?: boolean;
   updateAvailable?: boolean;
+  removeToUpdate?: boolean;
+  // Removed and no longer offered, so Roll back is its only action.
+  undoOnly?: true;
+  // Roll back on this card returns to the version it replaced, which has no card.
+  undoReplaced?: true;
   installed: boolean;
   reopenRequired?: boolean;
   submitting?: boolean;
@@ -272,7 +277,10 @@ async function request(
   const job = queuedJob
     ? modJobStore.get(queuedJob.id)
     : action === "reviewedRetry" &&
-        !previousItems.some((item) => item.operation === "update" && ids.includes(item.id))
+        !previousItems.some(
+          (item) =>
+            (item.operation === "update" || item.operation === "undo") && ids.includes(item.id),
+        )
       ? modJobStore.resume(ids)
       : undefined;
   if (job) {
@@ -504,7 +512,15 @@ async function request(
             ? rows
             : rows.map((item) =>
                 ids.includes(item.id) && unchanged(item)
-                  ? { ...item, phase: "failed", operation: failedOperation, error: failure }
+                  ? {
+                      ...item,
+                      phase: "failed",
+                      operation:
+                        action === "reviewedRetry" && item.operation === "undo"
+                          ? "undo"
+                          : failedOperation,
+                      error: failure,
+                    }
                   : item,
               ),
       loading: false,
@@ -1147,7 +1163,10 @@ export function useReviewedMods(enabled = true, appId?: string): ReviewedMods {
       }
       if (row && !row.installed && (!row.operation || row.operation === "install"))
         return install([row.id], true);
-      return id && hasGet(id) ? install([id], true) : request("reviewedRetry", id ? [id] : []);
+      // A failed Roll back on a card must not restart that card's earlier Get.
+      return id && hasGet(id) && !(row && row.operation === "undo")
+        ? install([id], true)
+        : request("reviewedRetry", id ? [id] : []);
     },
   };
 }
