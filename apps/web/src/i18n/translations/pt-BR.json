@@ -22992,7 +22992,6 @@
   "d54f6b75efdacdf9": "Preview rename",
   "cd87cc69cf83d8b4": "See every affected line before renaming a node ID.",
   "e81656a9536ca056": "Number edges",
-  "59dc16f8d47877d6": "See linkStyle numbers and jump from an edge to its code.",
   "be47c748237df10d": "Compare answers",
   "120d10fc7f44e4bd": "See which words or lines changed between two replies to the same prompt.",
   "e1df800d7f20cf8a": "Collect code",
@@ -26900,5 +26899,15 @@
   "a68b0a279e521762": "Loading voice settings…",
   "05121e11e921087c": "Sign in to a Voice workspace to change settings.",
   "cf8cde4493404d55": "Voice setup",
-  "3faaa93e1d0f1944": "Home Screen widgets aren't supported on this platform. The next version of the Agent-Native phone app can add this widget."
+  "3faaa93e1d0f1944": "Home Screen widgets aren't supported on this platform. The next version of the Agent-Native phone app can add this widget.",
+  "32d93bfc32992e55": "Amplie e mova duas fotos juntas para comparar a mesma área lado a lado.",
+  "3eb89b252e45d8cf": "Clique no número ao lado de uma seta do fluxograma para ir até a linha de código correspondente.",
+  "0e70ac7589d1cc34": "Confira os avisos sobre comandos arriscados no seu prompt antes de enviá-lo.",
+  "82891cf4859e564b": "Copie trechos do primeiro pedido e das mensagens mais recentes para uma nota editável de passagem de trabalho.",
+  "9ac896a5565fa8d9": "Preencha o endereço localhost do Vite, Next.js, Astro ou Storybook com um clique. As portas não são verificadas.",
+  "6e2783247b827a5c": "Escolha uma história na barra superior para abri-la no Storybook local.",
+  "2c8c2d92f9a1582d": "Veja se uma história cabe em telas de celular, tablet e em largura total.",
+  "baaf2400d2a79067": "Selecione as formas visíveis e desbloqueadas com a mesma cor de preenchimento ou contorno.",
+  "36b4f3f40f6cd5f4": "Clique com o botão direito em um nó inicial e depois clique no destino para destacar a rota com menos arestas.",
+  "cf4cb498d387f9f5": "Compare duas versões do seu JSON e copie ou baixe as alterações como um patch."
 }

@@ -24639,7 +24639,6 @@
   "d54f6b75efdacdf9": "Preview rename",
   "cd87cc69cf83d8b4": "See every affected line before renaming a node ID.",
   "e81656a9536ca056": "Number edges",
-  "59dc16f8d47877d6": "See linkStyle numbers and jump from an edge to its code.",
   "be47c748237df10d": "Compare answers",
   "120d10fc7f44e4bd": "See which words or lines changed between two replies to the same prompt.",
   "e1df800d7f20cf8a": "Collect code",
@@ -28549,5 +28548,15 @@
   "a68b0a279e521762": "Loading voice settings…",
   "05121e11e921087c": "Sign in to a Voice workspace to change settings.",
   "cf8cde4493404d55": "Voice setup",
-  "3faaa93e1d0f1944": "Home Screen widgets aren't supported on this platform. The next version of the Agent-Native phone app can add this widget."
+  "3faaa93e1d0f1944": "Home Screen widgets aren't supported on this platform. The next version of the Agent-Native phone app can add this widget.",
+  "32d93bfc32992e55": "Powiększaj i przesuwaj oba zdjęcia jednocześnie, aby porównać ten sam fragment obok siebie.",
+  "3eb89b252e45d8cf": "Kliknij numer obok strzałki na schemacie blokowym, aby przejść do odpowiedniego wiersza kodu.",
+  "0e70ac7589d1cc34": "Przed wysłaniem polecenia sprawdź ostrzeżenia o ryzykownych komendach w jego treści.",
+  "82891cf4859e564b": "Skopiuj fragmenty pierwszej prośby i ostatnich wiadomości do edytowalnej notatki do przekazania pracy.",
+  "9ac896a5565fa8d9": "Jednym kliknięciem wpisz adres localhost dla Vite, Next.js, Astro lub Storybooka. Porty nie są skanowane.",
+  "6e2783247b827a5c": "Wybierz dowolną historię na górnym pasku, aby otworzyć ją w lokalnym Storybooku.",
+  "2c8c2d92f9a1582d": "Sprawdź, czy historia mieści się na ekranie telefonu, tabletu i przy pełnej szerokości ekranu.",
+  "baaf2400d2a79067": "Zaznacz widoczne, odblokowane kształty o tym samym kolorze wypełnienia lub konturu.",
+  "36b4f3f40f6cd5f4": "Kliknij prawym przyciskiem myszy węzeł początkowy, a następnie kliknij cel, aby wyróżnić trasę o najmniejszej liczbie krawędzi.",
+  "cf4cb498d387f9f5": "Porównaj dwie wersje JSON i skopiuj lub pobierz zmiany w postaci łatki."
 }

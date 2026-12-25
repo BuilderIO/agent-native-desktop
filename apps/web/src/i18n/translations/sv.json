@@ -22841,7 +22841,6 @@
   "d54f6b75efdacdf9": "Preview rename",
   "cd87cc69cf83d8b4": "See every affected line before renaming a node ID.",
   "e81656a9536ca056": "Number edges",
-  "59dc16f8d47877d6": "See linkStyle numbers and jump from an edge to its code.",
   "be47c748237df10d": "Compare answers",
   "120d10fc7f44e4bd": "See which words or lines changed between two replies to the same prompt.",
   "e1df800d7f20cf8a": "Collect code",
@@ -26747,5 +26746,15 @@
   "a68b0a279e521762": "Loading voice settings…",
   "05121e11e921087c": "Sign in to a Voice workspace to change settings.",
   "cf8cde4493404d55": "Voice setup",
-  "3faaa93e1d0f1944": "Home Screen widgets aren't supported on this platform. The next version of the Agent-Native phone app can add this widget."
+  "3faaa93e1d0f1944": "Home Screen widgets aren't supported on this platform. The next version of the Agent-Native phone app can add this widget.",
+  "32d93bfc32992e55": "Zooma och panorera två foton samtidigt för att jämföra samma område sida vid sida.",
+  "3eb89b252e45d8cf": "Klicka på numret bredvid en pil i flödesschemat för att gå till motsvarande kodrad.",
+  "0e70ac7589d1cc34": "Granska varningar om riskabla kommandon i din instruktion innan du skickar den.",
+  "82891cf4859e564b": "Kopiera utdrag från din första begäran och dina senaste meddelanden till en redigerbar överlämningsanteckning.",
+  "9ac896a5565fa8d9": "Fyll i localhost-adressen för Vite, Next.js, Astro eller Storybook med ett klick. Inga portar skannas.",
+  "6e2783247b827a5c": "Välj valfri story i det övre fältet för att öppna den i din lokala Storybook.",
+  "2c8c2d92f9a1582d": "Kontrollera att en story får plats på mobil, surfplatta och i full skärmbredd.",
+  "baaf2400d2a79067": "Markera synliga, olåsta former med samma fyllnings- eller konturfärg.",
+  "36b4f3f40f6cd5f4": "Högerklicka på en startnod och klicka sedan på ett mål för att markera vägen med minst antal kanter.",
+  "cf4cb498d387f9f5": "Jämför två versioner av din JSON och kopiera eller ladda ner ändringarna som en patch."
 }

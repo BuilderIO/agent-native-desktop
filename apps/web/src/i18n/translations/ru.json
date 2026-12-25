@@ -24476,7 +24476,6 @@
   "d54f6b75efdacdf9": "Preview rename",
   "cd87cc69cf83d8b4": "See every affected line before renaming a node ID.",
   "e81656a9536ca056": "Number edges",
-  "59dc16f8d47877d6": "See linkStyle numbers and jump from an edge to its code.",
   "be47c748237df10d": "Compare answers",
   "120d10fc7f44e4bd": "See which words or lines changed between two replies to the same prompt.",
   "e1df800d7f20cf8a": "Collect code",
@@ -28384,5 +28383,15 @@
   "a68b0a279e521762": "Loading voice settings…",
   "05121e11e921087c": "Sign in to a Voice workspace to change settings.",
   "cf8cde4493404d55": "Voice setup",
-  "3faaa93e1d0f1944": "Home Screen widgets aren't supported on this platform. The next version of the Agent-Native phone app can add this widget."
+  "3faaa93e1d0f1944": "Home Screen widgets aren't supported on this platform. The next version of the Agent-Native phone app can add this widget.",
+  "32d93bfc32992e55": "Масштабируйте и перемещайте два фото одновременно, чтобы сравнить один и тот же участок на снимках рядом.",
+  "3eb89b252e45d8cf": "Нажмите на номер рядом со стрелкой блок-схемы, чтобы перейти к соответствующей строке кода.",
+  "0e70ac7589d1cc34": "Перед отправкой запроса проверьте предупреждения о рискованных командах в нём.",
+  "82891cf4859e564b": "Скопируйте фрагменты первого запроса и последних сообщений в редактируемую заметку для передачи работы.",
+  "9ac896a5565fa8d9": "Вставьте адрес localhost для Vite, Next.js, Astro или Storybook одним нажатием. Порты не сканируются.",
+  "6e2783247b827a5c": "Выберите любую историю на верхней панели, чтобы открыть её в локальном Storybook.",
+  "2c8c2d92f9a1582d": "Проверьте, помещается ли история на экране телефона, планшета и при полной ширине экрана.",
+  "baaf2400d2a79067": "Выберите видимые незаблокированные фигуры с одинаковым цветом заливки или контура.",
+  "36b4f3f40f6cd5f4": "Щёлкните правой кнопкой мыши по начальной вершине, затем выберите цель, чтобы выделить путь с наименьшим числом рёбер.",
+  "cf4cb498d387f9f5": "Сравните две версии JSON и скопируйте или скачайте изменения в виде патча."
 }

@@ -421,6 +421,7 @@ jobs:
           test ! -e "$resources/editor-defaults"
           test -s "$resources/editor-mods/filmcraft/001-wasm-h264.patch"
           test -s "$resources/editor-mods/lightcraft/001-export-memory.patch"
+          test -s "$resources/editor-mods/lightcraft/002-toast-contrast.patch"
           for editor in figcraft photocraft filmcraft lightcraft; do
             mods="$resources/editor-mods/$editor"
             if [[ "$editor" != filmcraft && "$editor" != lightcraft ]]; then test -s "$mods/001-native.patch"; fi

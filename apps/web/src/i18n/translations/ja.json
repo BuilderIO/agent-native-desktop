@@ -21947,7 +21947,6 @@
   "d54f6b75efdacdf9": "Preview rename",
   "cd87cc69cf83d8b4": "See every affected line before renaming a node ID.",
   "e81656a9536ca056": "Number edges",
-  "59dc16f8d47877d6": "See linkStyle numbers and jump from an edge to its code.",
   "be47c748237df10d": "Compare answers",
   "120d10fc7f44e4bd": "See which words or lines changed between two replies to the same prompt.",
   "e1df800d7f20cf8a": "Collect code",
@@ -25870,5 +25869,15 @@
   "a68b0a279e521762": "Loading voice settings…",
   "05121e11e921087c": "Sign in to a Voice workspace to change settings.",
   "cf8cde4493404d55": "Voice setup",
-  "3faaa93e1d0f1944": "Home Screen widgets aren't supported on this platform. The next version of the Agent-Native phone app can add this widget."
+  "3faaa93e1d0f1944": "Home Screen widgets aren't supported on this platform. The next version of the Agent-Native phone app can add this widget.",
+  "32d93bfc32992e55": "2枚の写真を同時にズーム、移動して、同じ箇所を左右に並べて比較します。",
+  "3eb89b252e45d8cf": "フローチャートの矢印の横にある番号をクリックすると、対応するコード行に移動します。",
+  "0e70ac7589d1cc34": "プロンプトを送信する前に、危険なコマンドに関する警告を確認します。",
+  "82891cf4859e564b": "最初の依頼と直近のメッセージから抜粋をコピーして、編集可能な引き継ぎメモを作成します。",
+  "9ac896a5565fa8d9": "Vite、Next.js、Astro、Storybook の localhost アドレスをワンクリックで入力します。ポートはスキャンしません。",
+  "6e2783247b827a5c": "上部のバーでストーリーを選ぶと、ローカルの Storybook で開きます。",
+  "2c8c2d92f9a1582d": "スマートフォン、タブレット、画面幅いっぱいの表示でストーリーが収まるか確認します。",
+  "baaf2400d2a79067": "表示中でロックされていない図形のうち、塗りまたは輪郭の色が同じものを選択します。",
+  "36b4f3f40f6cd5f4": "開始ノードを右クリックし、目的地をクリックすると、辺の数が最も少ない経路が強調表示されます。",
+  "cf4cb498d387f9f5": "JSON の2つのバージョンを比較し、変更をパッチとしてコピーまたはダウンロードします。"
 }

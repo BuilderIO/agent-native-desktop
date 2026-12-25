@@ -22976,7 +22976,6 @@
   "d54f6b75efdacdf9": "Preview rename",
   "cd87cc69cf83d8b4": "See every affected line before renaming a node ID.",
   "e81656a9536ca056": "Number edges",
-  "59dc16f8d47877d6": "See linkStyle numbers and jump from an edge to its code.",
   "be47c748237df10d": "Compare answers",
   "120d10fc7f44e4bd": "See which words or lines changed between two replies to the same prompt.",
   "e1df800d7f20cf8a": "Collect code",
@@ -26900,5 +26899,15 @@
   "a68b0a279e521762": "Loading voice settings…",
   "05121e11e921087c": "Sign in to a Voice workspace to change settings.",
   "cf8cde4493404d55": "Voice setup",
-  "3faaa93e1d0f1944": "Home Screen widgets aren't supported on this platform. The next version of the Agent-Native phone app can add this widget."
+  "3faaa93e1d0f1944": "Home Screen widgets aren't supported on this platform. The next version of the Agent-Native phone app can add this widget.",
+  "32d93bfc32992e55": "Amplía y desplaza dos fotos a la vez para comparar la misma zona una al lado de la otra.",
+  "3eb89b252e45d8cf": "Haz clic en el número junto a una flecha del diagrama de flujo para ir a su línea de código.",
+  "0e70ac7589d1cc34": "Revisa los avisos sobre comandos de riesgo en tu petición antes de enviarla.",
+  "82891cf4859e564b": "Copia fragmentos de tu primera petición y de tus últimos mensajes en una nota editable para retomar el trabajo.",
+  "9ac896a5565fa8d9": "Rellena la dirección de localhost de Vite, Next.js, Astro o Storybook con un clic. No se escanean los puertos.",
+  "6e2783247b827a5c": "Elige una historia en la barra superior para abrirla en tu Storybook local.",
+  "2c8c2d92f9a1582d": "Comprueba si una historia cabe en pantallas de móvil, de tableta y de ancho completo.",
+  "baaf2400d2a79067": "Selecciona las formas visibles y desbloqueadas con el mismo color de relleno o de contorno.",
+  "36b4f3f40f6cd5f4": "Haz clic derecho en un nodo inicial y luego en un destino para resaltar la ruta con menos aristas.",
+  "cf4cb498d387f9f5": "Compara dos versiones de tu JSON y copia o descarga los cambios como parche."
 }
