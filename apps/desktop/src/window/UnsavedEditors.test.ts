@@ -395,3 +395,57 @@ describe("window close with unsaved editors", () => {
     expect(box).not.toHaveBeenCalled();
   });
 });
+
+describe("recording confirmation", () => {
+  it("asks before restarting while recording even when open editors are clean", async () => {
+    host([figcraft("false")]);
+    const cancel = choose(0);
+    expect(await confirmUnsavedEditorsQuit("restart", { recording: true })).toBe(false);
+    expect(cancel).toHaveBeenCalledOnce();
+    expect(asked(cancel)).toMatchObject({
+      type: "warning",
+      buttons: ["Cancel", "Restart"],
+      defaultId: 0,
+      cancelId: 0,
+      message: "Restart while recording?",
+      detail: "A recording is in progress and restarting will stop it.",
+    });
+
+    const proceed = choose(1);
+    expect(await confirmUnsavedEditorsQuit("restart", { recording: true })).toBe(true);
+    expect(proceed).toHaveBeenCalledOnce();
+  });
+
+  it("asks without a parent window when restarting while recording with no windows open", async () => {
+    const responses = [0, 1];
+    const showMessageBox = vi.fn();
+    const showUnparentedMessageBox = vi.fn(async (_options: MessageBoxOptions) => ({
+      response: responses.shift() ?? 0,
+      checkboxChecked: false,
+    }));
+    setUnsavedEditorsDeps({ showMessageBox, showUnparentedMessageBox });
+
+    expect(await confirmUnsavedEditorsQuit("restart", { recording: true })).toBe(false);
+    expect(await confirmUnsavedEditorsQuit("restart", { recording: true })).toBe(true);
+    expect(showMessageBox).not.toHaveBeenCalled();
+    expect(showUnparentedMessageBox).toHaveBeenCalledTimes(2);
+    expect(showUnparentedMessageBox.mock.calls[0]![0]).toMatchObject({
+      buttons: ["Cancel", "Restart"],
+      message: "Restart while recording?",
+      detail: "A recording is in progress and restarting will stop it.",
+    });
+  });
+
+  it("mentions an active recording inside the same dialog when editors have unsaved changes", async () => {
+    host([figcraft("true")]);
+    const box = choose(0);
+    expect(await confirmUnsavedEditorsQuit("restart", { recording: true })).toBe(false);
+    expect(box).toHaveBeenCalledOnce();
+    expect(asked(box)).toMatchObject({
+      buttons: ["Cancel", "Discard and Restart"],
+      message: "Restart with unsaved changes?",
+    });
+    expect(asked(box).detail).toContain("FigCraft");
+    expect(asked(box).detail).toContain("A recording is in progress and restarting will stop it.");
+  });
+});

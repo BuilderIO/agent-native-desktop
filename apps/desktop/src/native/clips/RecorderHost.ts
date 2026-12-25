@@ -23,6 +23,7 @@ import { SettingsError } from "./SettingsBackend.ts";
 import { createSettingsHost, type SettingsHostOptions } from "./SettingsHost.ts";
 import { createLiveCaptureSpool } from "./LiveCaptureSpool.ts";
 import { createDurableSpool } from "./DurableSpool.ts";
+import { trackRecordingWork } from "../../electron/LocalModActivity.ts";
 import { createRecoveryStore, exportRecordingFile } from "./RecoveryStore.ts";
 import { createRecordingFailureNotifier } from "./RecordingFailureNotification.ts";
 
@@ -306,20 +307,35 @@ export async function createRecorderHost(options: {
   // so a hung or crashed surface cannot leave a timer ticking in the menu bar.
   let lastStatusAt = 0;
   let statusDeadman: ReturnType<typeof setInterval> | undefined;
+  let statusStale = false;
   const watchStatusDeadman = () => {
     lastStatusAt = Date.now();
+    statusStale = false;
     if (statusDeadman) return;
     statusDeadman = setInterval(() => {
       if (disposed || !lifetime.active) return;
       if (Date.now() - lastStatusAt <= 2500) return;
+      statusStale = true;
       options.onRecordingStatus?.({ active: false, paused: false, elapsedMs: 0 });
     }, 1000);
   };
   const stopStatusDeadman = () => {
+    statusStale = false;
     if (!statusDeadman) return;
     clearInterval(statusDeadman);
     statusDeadman = undefined;
   };
+  const untrackRecording = trackRecordingWork(() => {
+    if (disposed) return false;
+    if (uploadInFlight || saving || restoreOperation !== undefined) return true;
+    const popover = windows.get("popover");
+    const popoverAlive = popover !== undefined && !popover.isDestroyed();
+    return (
+      popoverAlive &&
+      !statusStale &&
+      (lifetime.active || lifetime.state === "countdown" || lifetime.state === "finishing")
+    );
+  });
   const current = () => {
     if (disposed || !ownedSession) return false;
     try {
@@ -1194,7 +1210,11 @@ export async function createRecorderHost(options: {
         throw new Error("Recording workspace changed before capture");
       if (command === "countdown") lifetime.send("countdown");
       const result = await overlays.open(command === "countdown" ? "countdown" : "region");
-      if (command === "selectRegion" && result === false && lifetime.state === "prepared")
+      if (
+        result === false &&
+        ((command === "selectRegion" && lifetime.state === "prepared") ||
+          (command === "countdown" && lifetime.state === "countdown"))
+      )
         lifetime.send("idle");
       return result;
     }
@@ -1633,6 +1653,7 @@ export async function createRecorderHost(options: {
       if (!current() || !captureIdentity) throw new Error("Recorder workspace changed");
       const epoch = uploadEpoch;
       lifetime.send("finishing");
+      stopStatusDeadman();
       overlays.clear();
       destroyBubble();
       completionState = {
@@ -2401,6 +2422,8 @@ export async function createRecorderHost(options: {
     dispose() {
       if (disposed) return;
       disposed = true;
+      untrackRecording();
+      stopStatusDeadman();
       popoverOpen = false;
       screenRecovery.close();
       cancelReconciliation();

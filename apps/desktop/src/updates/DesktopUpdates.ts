@@ -4,7 +4,7 @@ import {
   flushWatchedEditors,
   hasWatchedEditorWindows,
 } from "../window/UnsavedEditors.ts";
-import { localModWorkActive } from "../electron/LocalModActivity.ts";
+import { localModWorkActive, recordingWorkActive } from "../electron/LocalModActivity.ts";
 import * as DesktopUpdateSafety from "./DesktopUpdateSafety.ts";
 import { shouldAutoApplyUpdate } from "./autoApply.ts";
 import {
@@ -1243,11 +1243,12 @@ export const make = Effect.gen(function* () {
           return { accepted: false, completed: false, failed: false };
         }
 
-        if (hasWatchedEditorWindows()) {
+        const recording = !automatic && recordingWorkActive();
+        if (hasWatchedEditorWindows() || recording) {
           const editorsReady = yield* Effect.promise(() =>
             automatic
               ? flushWatchedEditors()
-              : (confirmUnsavedEditorsQuit() ?? Promise.resolve(true)),
+              : (confirmUnsavedEditorsQuit("restart", { recording }) ?? Promise.resolve(true)),
           );
           if (!editorsReady) {
             yield* recoverInstall();

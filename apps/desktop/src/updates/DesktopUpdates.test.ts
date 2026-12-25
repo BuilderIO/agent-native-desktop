@@ -17,7 +17,12 @@ import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 
-import { trackLocalModWork } from "../electron/LocalModActivity.ts";
+import {
+  trackLocalModWork,
+  trackRecordingWork,
+  withLocalModWork,
+} from "../electron/LocalModActivity.ts";
+import { setUnsavedEditorsDeps } from "../window/UnsavedEditors.ts";
 import { createReviewedInstaller } from "../electron/ReviewedInstaller.ts";
 import * as ElectronUpdater from "../electron/ElectronUpdater.ts";
 import * as DesktopBackendPool from "../backend/DesktopBackendPool.ts";
@@ -592,6 +597,175 @@ describe("DesktopUpdates", () => {
         Effect.provide(harness.layer),
       );
     });
+
+    it.effect(
+      "defers automatic restart while a recording or native file dialog is active, then applies once clear",
+      () => {
+        let recording = true;
+        const releaseRecording = trackRecordingWork(() => recording);
+        const dialogOpen = Promise.withResolvers<void>();
+        const dialogWork = withLocalModWork(() => dialogOpen.promise);
+        let pauseChecks = 0;
+        const harness = makeHarness({
+          idleSeconds: 600,
+          checkForUpdates: Effect.sync(() => harness.emit("update-not-available")),
+          pauseBackends: Effect.sync(() => {
+            pauseChecks += 1;
+            return true;
+          }),
+        });
+        return Effect.scoped(
+          Effect.gen(function* () {
+            const updates = yield* DesktopUpdates.DesktopUpdates;
+            yield* updates.configure;
+            harness.emit("update-downloaded", { version: "1.2.4" });
+            yield* flushCallbacks;
+
+            yield* TestClock.adjust("5 minutes");
+            assert.equal(harness.quitAndInstalls(), 0);
+            assert.equal(pauseChecks, 0);
+
+            // Clearing the recording still defers while the native file dialog remains open.
+            recording = false;
+            yield* TestClock.adjust("2 minutes");
+            assert.equal(harness.quitAndInstalls(), 0);
+            assert.equal(pauseChecks, 0);
+
+            // Closing the file dialog lets the automatic restart run on the next check.
+            dialogOpen.resolve();
+            yield* Effect.promise(() => dialogWork);
+            yield* TestClock.adjust("1 minute");
+            assert.equal(harness.quitAndInstalls(), 1);
+          }),
+        ).pipe(
+          Effect.ensuring(
+            Effect.sync(() => {
+              dialogOpen.resolve();
+              releaseRecording();
+            }),
+          ),
+          Effect.provide(harness.layer),
+        );
+      },
+    );
+
+    it.effect(
+      "checks captures before prepareForcedQuit when a capture starts during marker writes",
+      () => {
+        let recording = false;
+        let first = true;
+        let forcedQuitCalls = 0;
+        const releaseRecording = trackRecordingWork(() => recording);
+        const harness = makeHarness({
+          idleSeconds: 600,
+          checkForUpdates: Effect.sync(() => harness.emit("update-not-available")),
+          pauseBackends: Effect.succeed(true),
+          beforeWriteInstallRecord: Effect.sync(() => {
+            if (first) {
+              first = false;
+              recording = true;
+            }
+          }),
+        });
+        return Effect.scoped(
+          Effect.gen(function* () {
+            yield* Effect.acquireRelease(
+              Effect.sync(() =>
+                setQuitConfirmation({
+                  confirm: () => null,
+                  hold: () => null,
+                  prepareForcedQuit: async () => {
+                    forcedQuitCalls += 1;
+                  },
+                }),
+              ),
+              (release) => Effect.sync(release),
+            );
+            const updates = yield* DesktopUpdates.DesktopUpdates;
+            yield* updates.configure;
+            harness.emit("update-downloaded", { version: "1.2.4" });
+            yield* flushCallbacks;
+
+            yield* TestClock.adjust("1 minute");
+            assert.isTrue(recording);
+            assert.equal(forcedQuitCalls, 0);
+            assert.equal(harness.quitAndInstalls(), 0);
+            assert.equal((yield* updates.getState).status, "downloaded");
+
+            recording = false;
+            yield* TestClock.adjust("1 minute");
+            assert.equal(forcedQuitCalls, 1);
+            assert.equal(harness.quitAndInstalls(), 1);
+          }),
+        ).pipe(Effect.ensuring(Effect.sync(releaseRecording)), Effect.provide(harness.layer));
+      },
+    );
+
+    it.effect(
+      "asks once before manual Restart now while recording and proceeds only when confirmed",
+      () => {
+        const releaseRecording = trackRecordingWork(() => true);
+        let forcedQuitCalls = 0;
+        const responses = [0, 1];
+        const prompts: Array<{ message: string; detail?: string }> = [];
+        const harness = makeHarness({
+          idleSeconds: 0,
+          checkForUpdates: Effect.sync(() => harness.emit("update-not-available")),
+        });
+        return Effect.scoped(
+          Effect.gen(function* () {
+            yield* Effect.acquireRelease(
+              Effect.sync(() => {
+                setUnsavedEditorsDeps({
+                  showMessageBox: async (_window, options) => {
+                    prompts.push({ message: options.message, detail: options.detail });
+                    return { response: responses.shift() ?? 0, checkboxChecked: false };
+                  },
+                  showUnparentedMessageBox: async (options) => {
+                    prompts.push({ message: options.message, detail: options.detail });
+                    return { response: responses.shift() ?? 0, checkboxChecked: false };
+                  },
+                });
+                const releaseQuit = setQuitConfirmation({
+                  confirm: () => null,
+                  hold: () => null,
+                  prepareForcedQuit: async () => {
+                    forcedQuitCalls += 1;
+                  },
+                });
+                return () => {
+                  setUnsavedEditorsDeps(undefined);
+                  releaseQuit();
+                };
+              }),
+              (release) => Effect.sync(release),
+            );
+            const updates = yield* DesktopUpdates.DesktopUpdates;
+            yield* updates.configure;
+            harness.emit("update-downloaded", { version: "1.2.4" });
+            yield* flushCallbacks;
+
+            const cancelled = yield* updates.install;
+            assert.isFalse(cancelled.accepted);
+            assert.equal(forcedQuitCalls, 0);
+            assert.equal(harness.quitAndInstalls(), 0);
+            assert.equal((yield* updates.getState).status, "downloaded");
+            assert.lengthOf(prompts, 1);
+            assert.equal(prompts[0]?.message, "Restart while recording?");
+            assert.include(
+              prompts[0]?.detail ?? "",
+              "A recording is in progress and restarting will stop it.",
+            );
+
+            const confirmed = yield* updates.install;
+            assert.isTrue(confirmed.accepted);
+            assert.equal(forcedQuitCalls, 1);
+            assert.equal(harness.quitAndInstalls(), 1);
+            assert.lengthOf(prompts, 2);
+          }),
+        ).pipe(Effect.ensuring(Effect.sync(releaseRecording)), Effect.provide(harness.layer));
+      },
+    );
   });
 
   it.effect("keeps the disabled reason available after configuration and channel changes", () => {

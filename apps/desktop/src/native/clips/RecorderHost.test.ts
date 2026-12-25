@@ -6,6 +6,7 @@ import * as NodeEvents from "node:events";
 import { describe, it, expect, vi } from "vite-plus/test";
 import type * as Electron from "electron";
 import { createRecorderHost, recorderPosition } from "./RecorderHost.ts";
+import { localModWorkActive, recordingWorkActive } from "../../electron/LocalModActivity.ts";
 import { SettingsError } from "./SettingsBackend.ts";
 import { createLocalFeatureConfigServices } from "./LocalFeatureConfigServices.ts";
 import type { FeatureConfig } from "./SettingsServices.ts";
@@ -3358,5 +3359,106 @@ describe("clips popover camera preview and dismiss teardown", () => {
     await f.invoke(0, "recording", { camera: false });
     expect(bubble.destroy).toHaveBeenCalledOnce();
     expect(bubble.isDestroyed()).toBe(true);
+  });
+
+  it("tracks recording work across countdown, recording, pause, finishing, upload, local save, crash, and dispose", async () => {
+    await using f = await fixture();
+    const uploadAdmitted = Promise.withResolvers<void>();
+    const releaseUpload = Promise.withResolvers<void>();
+    f.fetch.mockImplementation(async (url) => {
+      if (url.includes("/_agent-native/auth/session"))
+        return Response.json({ email: "qa@example.invalid", userId: "qa-user", orgId: "qa-org" });
+      if (url.includes("create-recording")) {
+        uploadAdmitted.resolve();
+        await releaseUpload.promise;
+        return Response.json({});
+      }
+      throw new Error("Unexpected fixture request");
+    });
+
+    await f.host.show();
+    expect(recordingWorkActive()).toBe(false);
+    expect(localModWorkActive()).toBe(false);
+
+    // Countdown counts as active recording work and clears on cancel.
+    await f.invoke(0, "prepare");
+    const countdown = f.invoke(0, "countdown");
+    expect(recordingWorkActive()).toBe(true);
+    expect(localModWorkActive()).toBe(true);
+    await f.invoke(0, "control", { action: "cancel-countdown" });
+    await expect(countdown).resolves.toBe(false);
+    expect(recordingWorkActive()).toBe(false);
+
+    // Recording, pause, finishing, and upload each hold the recording signal.
+    await f.invoke(0, "prepare");
+    await f.invoke(0, "recording", { camera: false });
+    expect(recordingWorkActive()).toBe(true);
+
+    await f.invoke(0, "status", { phase: "paused", elapsedMs: 1200, micLevel: 0 });
+    expect(recordingWorkActive()).toBe(true);
+
+    await f.invoke(0, "finishing", { durationMs: 1200 });
+    expect(recordingWorkActive()).toBe(true);
+
+    const uploading = f
+      .invoke(0, "upload", {
+        bytes: new Uint8Array([1, 2, 3, 4]).buffer,
+        mimeType: "video/webm",
+        durationMs: 1200,
+      })
+      .catch(() => "failed");
+    await uploadAdmitted.promise;
+    expect(recordingWorkActive()).toBe(true);
+    releaseUpload.resolve();
+    expect(await uploading).toBe("failed");
+    expect(recordingWorkActive()).toBe(false);
+
+    // Local save dialog + copy keeps the signal active until saveLocal completes.
+    const savePrompt = Promise.withResolvers<{ canceled: boolean; filePath?: string }>();
+    mocks.dialog.mockReturnValueOnce(savePrompt.promise);
+    const saving = f.invoke(0, "saveLocal");
+    await vi.waitFor(() => expect(mocks.dialog).toHaveBeenCalledOnce());
+    expect(recordingWorkActive()).toBe(true);
+    savePrompt.resolve({ canceled: true });
+    await expect(saving).resolves.toEqual({ status: "canceled" });
+    expect(recordingWorkActive()).toBe(false);
+
+    // A crashed popover renderer immediately clears the signal so updates are never blocked forever.
+    await f.invoke(0, "discardPending");
+    await f.invoke(0, "prepare");
+    await f.invoke(0, "recording", { camera: false });
+    expect(recordingWorkActive()).toBe(true);
+    f.windows[0]!.webContents.emit("render-process-gone");
+    expect(recordingWorkActive()).toBe(false);
+
+    // Disposing the host while recording releases the probe cleanly.
+    await f.host.show();
+    const popoverIndex = f.windows.length - 1;
+    await f.invoke(popoverIndex, "prepare");
+    await f.invoke(popoverIndex, "recording", { camera: false });
+    expect(recordingWorkActive()).toBe(true);
+    f.host.dispose();
+    expect(recordingWorkActive()).toBe(false);
+  });
+
+  it("drops recording work when the popover heartbeat goes stale", async () => {
+    vi.useFakeTimers();
+    try {
+      await using f = await fixture();
+      await f.host.show();
+      await f.invoke(0, "prepare");
+      await f.invoke(0, "recording", { camera: false });
+      await f.invoke(0, "status", { phase: "recording", elapsedMs: 500, micLevel: 0 });
+      expect(recordingWorkActive()).toBe(true);
+
+      await vi.advanceTimersByTimeAsync(4_000);
+      expect(recordingWorkActive()).toBe(false);
+
+      // A fresh heartbeat from a recovered surface restores active tracking.
+      await f.invoke(0, "status", { phase: "recording", elapsedMs: 4500, micLevel: 0 });
+      expect(recordingWorkActive()).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

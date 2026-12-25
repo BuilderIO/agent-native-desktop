@@ -3160,6 +3160,17 @@ export function createMeetingDesktop(options: DesktopMeetingOptions) {
         return stopPausedNote(offRecord);
       return finish();
     },
+    /** Live capture state (starting, recording, paused off-record, or finishing/retrying). */
+    captureActive() {
+      if (disposed || forcedQuit) return false;
+      const activeRun = current(flowOwner);
+      const activePause = offRecord?.notice.kind === "paused" && current(offRecord.owner);
+      return (
+        (activeRun && (recording || capturePhase === "stopping" || pendingFinish)) ||
+        (captureStarting && current()) ||
+        Boolean(activePause)
+      );
+    },
     finishForQuit() {
       const run = flowOwner;
       const version = recordingEpoch;

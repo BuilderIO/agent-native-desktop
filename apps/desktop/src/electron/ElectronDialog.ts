@@ -6,6 +6,8 @@ import * as Schema from "effect/Schema";
 
 import * as Electron from "electron";
 
+import { withLocalModWork } from "./LocalModActivity.ts";
+
 export class ElectronDialogPickFolderError extends Schema.TaggedError<ElectronDialogPickFolderError>()(
   "ElectronDialogPickFolderError",
   {
@@ -155,10 +157,12 @@ export const make = ElectronDialog.of({
     });
     const result = yield* Effect.tryPromise({
       try: () =>
-        Option.match(input.owner, {
-          onNone: () => Electron.dialog.showOpenDialog(openDialogOptions),
-          onSome: (owner) => Electron.dialog.showOpenDialog(owner, openDialogOptions),
-        }),
+        withLocalModWork(() =>
+          Option.match(input.owner, {
+            onNone: () => Electron.dialog.showOpenDialog(openDialogOptions),
+            onSome: (owner) => Electron.dialog.showOpenDialog(owner, openDialogOptions),
+          }),
+        ),
       catch: (cause) =>
         new ElectronDialogPickFolderError({
           ownerWindowId,
@@ -185,10 +189,12 @@ export const make = ElectronDialog.of({
     };
     const result = yield* Effect.tryPromise({
       try: () =>
-        Option.match(input.owner, {
-          onNone: () => Electron.dialog.showOpenDialog(openDialogOptions),
-          onSome: (owner) => Electron.dialog.showOpenDialog(owner, openDialogOptions),
-        }),
+        withLocalModWork(() =>
+          Option.match(input.owner, {
+            onNone: () => Electron.dialog.showOpenDialog(openDialogOptions),
+            onSome: (owner) => Electron.dialog.showOpenDialog(owner, openDialogOptions),
+          }),
+        ),
       catch: (cause) =>
         new ElectronDialogPickFilesError({
           ownerWindowId,
@@ -200,7 +206,7 @@ export const make = ElectronDialog.of({
   }),
   showSaveDialog: Effect.fn("ElectronDialog.showSaveDialog")(function* (options) {
     const result = yield* Effect.tryPromise({
-      try: () => Electron.dialog.showSaveDialog(options),
+      try: () => withLocalModWork(() => Electron.dialog.showSaveDialog(options)),
       catch: (cause) =>
         new ElectronDialogShowSaveDialogError({ defaultPath: options.defaultPath ?? null, cause }),
     });

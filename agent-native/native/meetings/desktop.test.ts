@@ -7753,3 +7753,80 @@ NodeTest.test(
     }
   },
 );
+
+NodeTest.test(
+  "captureActive covers starting, recording, paused off-record, pending finish, and clears on stop or quit",
+  async (t) => {
+    // Starting capture (before audio capture confirms) counts as active.
+    const startingFixture = fixture();
+    try {
+      await startingFixture.desktop.enable();
+      NodeAssert.equal(startingFixture.desktop.captureActive(), false);
+      const startup = barrier<void>();
+      startingFixture.setStartHook(() => startup.wait());
+      const starting = startingFixture.desktop.startRecordingNote("starting-note");
+      await startup.entered;
+      NodeAssert.equal(startingFixture.desktop.captureActive(), true);
+      startup.resolve();
+      await starting;
+      NodeAssert.equal(startingFixture.desktop.captureActive(), true);
+      await startingFixture.desktop.finish();
+      NodeAssert.equal(startingFixture.desktop.captureActive(), false);
+    } finally {
+      await startingFixture.desktop.dispose();
+    }
+
+    const f = await captureFixture(t);
+    const note = "capture-active-note";
+    const current = () => true;
+    const pausedShown = Promise.withResolvers<void>();
+    let finishes = 0;
+    f.setFetchHook((url, init) => {
+      const { pathname } = new URL(url);
+      if (pathname.endsWith("/get-meeting-note"))
+        return Response.json({ role: "owner", note: { id: note, title: "Call" } });
+      if (pathname === "/api/meeting-recording" && init?.body instanceof FormData)
+        return Response.json({ finalSegments: [] });
+      if (pathname.endsWith("/finish-meeting-recording")) {
+        finishes++;
+        if (finishes === 1) return new Response(null, { status: 503 });
+        return Response.json({ status: "completed" });
+      }
+      return undefined;
+    });
+    NodeAssert.equal(f.desktop.captureActive(), false);
+
+    await f.desktop.startRecordingNote(note);
+    NodeAssert.equal(f.desktop.captureActive(), true);
+
+    const { id, directory } = f.sessions[0]!;
+    for (const track of ["microphone", "system"])
+      await NodeFSP.writeFile(NodePath.join(directory, `${track}-0-16000.wav`), fakeCaptureChunk());
+
+    // Pause off-record: stays active through a retryable finish failure AND while paused.
+    await f.desktop.requestOffRecord(note, id, current);
+    const prompt = await f.desktop.offRecordNotice(note);
+    NodeAssert.ok(prompt);
+    await NodeAssert.rejects(f.desktop.actOnOffRecord("pause", note, prompt.id, current), /503/);
+    NodeAssert.equal(f.desktop.recordingState().pendingFinish, true);
+    NodeAssert.equal(f.desktop.captureActive(), true);
+
+    f.setViewHook(() => {
+      if (f.views.at(-1)?.offRecord?.kind === "paused") pausedShown.resolve();
+    });
+    t.mock.timers.tick(60_000);
+    await pausedShown.promise;
+    NodeAssert.equal(f.desktop.recordingState().pendingFinish, false);
+    NodeAssert.equal(f.desktop.captureActive(), true);
+
+    // Ending the paused meeting clears captureActive.
+    await f.desktop.finish();
+    NodeAssert.equal(f.desktop.captureActive(), false);
+
+    // Entering forcedQuit clears captureActive.
+    await f.desktop.startRecordingNote("forced-quit-note");
+    NodeAssert.equal(f.desktop.captureActive(), true);
+    await f.desktop.prepareForcedQuit("update");
+    NodeAssert.equal(f.desktop.captureActive(), false);
+  },
+);

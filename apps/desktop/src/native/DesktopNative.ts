@@ -122,6 +122,7 @@ import {
 import { resolveStartupLogin, STARTUP_LOGIN_STATUS_UNAVAILABLE } from "./StartupLoginDefault.ts";
 import { persistStartupLoginMarker } from "./StartupLoginMarker.ts";
 import { setQuitConfirmation } from "../app/QuitConfirmation.ts";
+import { trackRecordingWork } from "../electron/LocalModActivity.ts";
 
 const NativePreferences = Schema.fromJsonString(
   Schema.Struct({
@@ -1227,6 +1228,9 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
       ),
   });
   let quitNote: string | undefined;
+  const releaseMeetingWork = trackRecordingWork(
+    () => !disposed && (meeting?.captureActive() ?? false),
+  );
   const releaseQuitConfirmation = setQuitConfirmation({
     confirm: () => {
       const note = meetingRecordingNoteId;
@@ -2520,6 +2524,7 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
     appContents.dispose();
     for (const [session, listener] of watched) session.cookies.removeListener("changed", listener);
     for (const dispose of gatewayOriginDisposers.splice(0)) dispose();
+    releaseMeetingWork();
     releaseQuitConfirmation();
     await Promise.allSettled([
       voiceSetupOwner?.dispose(),
